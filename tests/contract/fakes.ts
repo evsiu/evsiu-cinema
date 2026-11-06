@@ -247,7 +247,7 @@ export function fakeDiscover(kind: 'movie' | 'tv', q: Record<string, string>) {
     const n = (offset + i * 7 + (page - 1) * 3) % size;
     const id = (kind === 'movie' ? 960000 : 970000) + n;
     const genre = Number((q.genre ?? '18').split('|')[0]);
-    const common = { id, overview: 'Placeholder fixture title.', posterPath: `/fx${id}.jpg`, backdropPath: `/fxb${id}.jpg`, genreIds: [genre], popularity: 500 - i * 10 - n, voteAverage: 7.1, voteCount: 400 + n * 10, originalLanguage: n % 9 === 0 ? 'ko' : 'en', mediaInfo: undefined };
+    const common = { id, overview: 'Placeholder fixture title.', posterPath: `/fx${id}.jpg`, backdropPath: `/fxb${id}.jpg`, genreIds: [genre], popularity: 500 - i * 10 - n, voteAverage: 7.1, voteCount: 400 + n * 10, originalLanguage: n % 9 === 0 ? 'ko' : n % 11 === 0 ? 'ja' : 'en', mediaInfo: undefined };
     return kind === 'movie'
       ? { ...common, mediaType: 'movie', title: `Fixture Film ${n}`, originalTitle: `Fixture Film ${n}`, releaseDate: q.primaryReleaseDateGte ?? '2024-03-01', adult: false, video: false }
       : { ...common, mediaType: 'tv', name: `Fixture Series ${n}`, originalName: `Fixture Series ${n}`, firstAirDate: q.firstAirDateGte ?? '2023-09-01', originCountry: ['US'] };

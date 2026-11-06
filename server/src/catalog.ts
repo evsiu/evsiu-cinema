@@ -903,9 +903,12 @@ export class LiveCatalog {
         const rank = official ? m.official[r.service!] : undefined;
         items.push(rank ? { title, rank } : { title });
       }
-      // ranks run 1..n with no gaps (an entry that couldn't be matched or shown doesn't leave a hole)
-      if (r.layout === 'top10') items.forEach((it, n) => { if (it.rank) it.rank = n + 1; });
-      const hidden = items.length < (onlyAvailable() ? 1 : 4);
+      // an official chart keeps the numbers it was published with (a title that couldn't be matched leaves a hole, never a wrong number);
+      // a popularity ranking has no published numbers and runs 1..n
+      if (r.layout === 'top10' && !official) items.forEach((it, n) => { if (it.rank) it.rank = n + 1; });
+      // a rail that cannot fill a row is left out, not shown as a few stray posters: 8 titles for rails (the Top 10s and Coming soon keep the old floor, a kids profile's smaller pool 4)
+      const floor = r.layout === 'top10' || r.id === 'coming-soon' || s.profile.isKids ? (onlyAvailable() ? 1 : 4) : 8;
+      const hidden = items.length < floor;
       stats.push({ id: r.id, title: r.title, returned: hidden ? 0 : items.length, planned: r.items.length, eligible: r.eligible ?? r.items.length, cap: r.cap ?? null, dropped: [...why].map(([reason, count]) => ({ reason, count })), hidden, seeAll: null, sample: items.slice(0, 3).map((i) => i.title.title) });
       if (hidden) continue;
       const seeAll = r.category && genreById(r.category) ? `/genre/${r.category}` : r.id.startsWith('svc-') ? `/service/${r.service}` : seeAllFor(r.id, tag);

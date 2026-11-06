@@ -257,6 +257,7 @@ function LeagueBody({ league }: { league: League }) {
       <div className="lg-body s4-body">
         {tab === 'scores' && (sb.error && !sb.data ? <ErrorNote error={sb.error} retry={sb.reload} /> : !sb.data ? <SkeletonRows n={6} tall /> : (
           <>
+            {offset === 0 && shown('timeline') && <div className="s4-bleed"><SportsTimeline channels={guide.data} rec={rec.data} scope={{ label: league.short, league, broadcasts: todays.map((g) => g.broadcast) }} title="Watch" liveGames={live.length} reload={() => { guide.reload(); rec.reload(); }} idPrefix="LGT" /></div>}
             <div className="s4-ov">
               <div className="s4-ov-main">
                 {offset === 0 && feature && league.kind === 'match' && <FeaturedGame league={league} g={feature} hide={hide} channels={channels} />}
@@ -272,7 +273,6 @@ function LeagueBody({ league }: { league: League }) {
                 </aside>
               )}
             </div>
-            {offset === 0 && shown('timeline') && <div className="s4-bleed"><SportsTimeline channels={guide.data} rec={rec.data} scope={{ label: league.short, league, broadcasts: todays.map((g) => g.broadcast) }} title="Watch" liveGames={live.length} reload={() => { guide.reload(); rec.reload(); }} idPrefix="LGT" /></div>}
             {offset === 0 && shown('channels') && carriers.length > 0 && <ChannelChips league={league} items={carriers} onAir={onAir} />}
           </>
         ))}

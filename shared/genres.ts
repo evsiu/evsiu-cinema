@@ -52,10 +52,14 @@ function genreByName(name: string): GenreDef | undefined {
 }
 
 /** Map a TMDB genre id (movie or tv) to our canonical genre(s). */
+/** TV-only TMDB genres (Kids → Family, Reality) have no GENRES entry */
 export function genresFromTmdb(ids: number[]): string[] {
   const out: string[] = [];
+  const add = (n: string) => out.includes(n) || out.push(n);
   for (const id of ids) {
-    for (const g of GENRES) {
+    if (id === 10762) add('Family');
+    else if (id === 10764) add('Reality');
+    else for (const g of GENRES) {
       if ((g.tmdbMovieId === id || g.tmdbTvId === id) && !out.includes(g.name)) {
         out.push(g.name);
         if (id !== 10759 && id !== 10765 && id !== 10768) break; // combined TV genres map to two of ours

@@ -290,6 +290,7 @@ export function ThemeShelves() {
   const nav = useNavigate();
   const [list, setList] = useState<ThemeList | null>(null);
   const [season, setSeason] = useState<{ theme: ThemeChip; items: TitleSummary[] } | null>(null);
+  const [gid, setGid] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     source
@@ -307,6 +308,7 @@ export function ThemeShelves() {
     return () => void (alive = false);
   }, [source]);
   if (!list) return <Spinner />;
+  const active = list.groups.find((g) => g.id === gid) ?? list.groups.find((g) => g.themes.some((t) => t.inSeason)) ?? list.groups[0];
   return (
     <div className="sm-shelves" data-testid="theme-shelves">
       {season && (
@@ -323,21 +325,23 @@ export function ThemeShelves() {
         </FocusSection>
       )}
       <h2 className="row-title sm-browse-h">Browse by theme</h2>
-      {list.groups.map((g) => (
-        <FocusSection key={g.id} focusKey={`TS-${g.id}`} className="row sm-shelf" row testId={`theme-group-${g.id}`}>
-          <div className="row-head">
-            <h3 className="row-title sm-group-title">{g.title}</h3>
-          </div>
-          <div className="row-track sm-tiles">
-            {g.themes.map((t) => (
-              <Focusable key={t.id} focusKey={`TS-${g.id}-${t.id}`} className={`sm-tile${t.inSeason ? ' season' : ''}`} onEnter={() => nav(`/theme/${t.id}`)} testId={`theme-tile-${t.id}`} label={`${t.label}${t.blurb ? `. ${t.blurb}` : ''}`}>
-                <span className="sm-tile-name">{t.label}</span>
-                {t.blurb && <span className="sm-tile-blurb">{t.blurb}</span>}
-              </Focusable>
-            ))}
-          </div>
+      <FocusSection focusKey="TS-TABS" className="sm-tabs" row testId="theme-tabs">
+        {list.groups.map((g) => (
+          <Focusable key={g.id} focusKey={`TS-TAB-${g.id}`} className={`chip sm-tab${g.id === active?.id ? ' on' : ''}`} onEnter={() => setGid(g.id)} testId={`theme-tab-${g.id}`} label={g.title}>
+            {g.title}
+          </Focusable>
+        ))}
+      </FocusSection>
+      {active && (
+        <FocusSection key={active.id} focusKey={`TS-${active.id}`} className="sm-grid" testId={`theme-group-${active.id}`}>
+          {active.themes.map((t) => (
+            <Focusable key={t.id} focusKey={`TS-${active.id}-${t.id}`} className={`sm-tile${t.inSeason ? ' season' : ''}`} onEnter={() => nav(`/theme/${t.id}`)} testId={`theme-tile-${t.id}`} label={`${t.label}${t.blurb ? `. ${t.blurb}` : ''}`}>
+              <span className="sm-tile-name">{t.label}</span>
+              {t.blurb && <span className="sm-tile-blurb">{t.blurb}</span>}
+            </Focusable>
+          ))}
         </FocusSection>
-      ))}
+      )}
     </div>
   );
 }

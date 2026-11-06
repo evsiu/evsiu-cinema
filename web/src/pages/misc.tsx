@@ -150,8 +150,8 @@ export function SportsPage() {
         <SportsHome around={around.data} hide={settings.spoilerFree} onWatch={() => choose('watch')} onLeagues={() => choose('scores')} />
       ) : view === 'watch' ? (
         <>
-          <LiveStage items={stage} hide={settings.spoilerFree} />
           <SportsTimeline channels={guide.data} rec={rec.data} chips previews={stage.length === 0} title="Timeline" reload={() => { guide.reload(); rec.reload(); }} idPrefix="HUB" />
+          <LiveStage items={stage} hide={settings.spoilerFree} />
           <SportsWatch guide={guide.data} rec={rec.data} events={data} />
         </>
       ) : (

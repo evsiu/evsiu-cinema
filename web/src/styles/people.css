@@ -84,3 +84,9 @@ html.layout-tv .psn .person-links a { font-size: var(--tv-lab); padding: 0.25rem
 html.layout-tv .psn .psn-tag b, html.layout-tv .psn .psn-tl-ends > span, html.layout-tv .psn .count, html.layout-tv .psn .chip .muted, html.layout-tv .psn .psn-tile .psn-sub,
 html.layout-tv .psn-decade .count { font-size: var(--tv-dat); }
 html.layout-tv .psn .psn-stats, html.layout-tv .psn .psn-n, html.layout-tv .search-filter .psn-n, html.layout-tv .psn [data-testid="person-life"], html.layout-tv .psn .card-caption.psn-sub { font-size: var(--tv-dat) !important; }
+
+/* Cast & Crew: one row at a time behind a strip of tabs (Cast, Directed by, Written by ...) */
+.cast-tabs { display: flex; gap: 0.5rem; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 0 var(--gutter) 0.35rem; min-width: 0; max-width: 100%; }
+.cast-tabs::-webkit-scrollbar { display: none; }
+.cast-tabs .rail-chip { flex: none; }
+.cast-tabs .count { opacity: 0.6; margin-left: 0.25rem; font-variant-numeric: tabular-nums; }

@@ -47,6 +47,7 @@ test('deep link from a title page: tapping the director opens the person on Dire
   await signIn(page, desktop);
   await page.goto('/title/movie/m-sundial');
   await expect(page.getByTestId('title-page')).toBeVisible();
+  await page.getByTestId('cast-tab-directed').click();
   await expect(page.getByTestId('cast-group-directed')).toBeVisible();
   await page.getByTestId('cast-group-directed').getByTestId('person-p-idris').click();
   await expect(page.getByTestId('person-page')).toBeVisible();

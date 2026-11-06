@@ -160,7 +160,8 @@ describe('Movies / TV pages, service pages, kids', () => {
     expect(r.rows.every((row) => row.items.every((i) => i.title.kind === 'movie'))).toBe(true);
     const calls = fakes.calls.slice(n).filter((c) => c.path.includes('/discover/'));
     expect(calls.every((c) => c.path.endsWith('/discover/movies'))).toBe(true);
-    expect(calls.some((c) => c.query.page === '2')).toBe(true);
+    // Home already fetched the 2-deep category pages (shared cache), so this load may add no new page-2 call: look at every call so far
+    expect(fakes.calls.some((c) => c.path.endsWith('/discover/movies') && c.query.page === '2')).toBe(true);
   });
   it('/api/service/max: only Max’s provider id; unknown service is a 404', async () => {
     const n = fakes.calls.length;

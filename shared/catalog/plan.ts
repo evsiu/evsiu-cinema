@@ -182,8 +182,10 @@ class Planner<D> {
     return Promise.all([this.q({ ...q, page: 1 }), this.q({ ...q, page: 2 })]).then(([a, b]) => [...a, ...b]);
   }
   serviceNew(id: ServiceId | undefined, kind: MediaKind) {
-    const since = new Date(this.o.now.getTime() - 30 * 86_400_000);
-    return this.q({ kind, providers: id ? this.providers[id] : this.allIds(), dateGte: iso(since), dateLte: iso(this.o.now), voteCountGte: kind === 'movie' ? FLOORS.newMovie : FLOORS.newTv });
+    // 45 days and two pages: a month's releases on one service can be a handful once the unreleased-on-it and the not-findable are filtered out
+    const since = new Date(this.o.now.getTime() - 45 * 86_400_000);
+    const q = { kind, providers: id ? this.providers[id] : this.allIds(), dateGte: iso(since), dateLte: iso(this.o.now), voteCountGte: kind === 'movie' ? FLOORS.newMovie : FLOORS.newTv };
+    return Promise.all([this.q({ ...q, page: 1 }), this.q({ ...q, page: 2 })]).then(([a, b]) => [...a, ...b]);
   }
   /** not out yet: released between tomorrow and four months from now, most anticipated first (no vote floor — nobody has voted) */
   comingSoon(kind: MediaKind) {
@@ -220,7 +222,7 @@ class Planner<D> {
     for (const k of kinds) void this.serviceNew(undefined, k);
     for (const cat of CATEGORIES) {
       if (cat.international || (this.o.kids && !KIDS_CATS.has(cat.id))) continue;
-      for (const k of kinds) void this.category(cat, k);
+      for (const k of kinds) void this.category(cat, k, undefined, 2);
     }
   }
 
@@ -228,7 +230,7 @@ class Planner<D> {
     if (service === 'netflix' && !this.o.kids) void this.netflix();
     for (const k of kinds) void this.servicePopular(service, k);
     for (const k of kinds) void this.serviceNew(service, k);
-    for (const { cat, ids } of cats) for (const k of kinds) void this.category(cat, k, ids, 3);
+    for (const { cat, ids } of cats) for (const k of kinds) void this.category(cat, k, ids, 4);
   }
 }
 
@@ -242,7 +244,7 @@ export function kidsCertOk(o: Pick<PlanOptions, 'kids' | 'kidsMaxCert'>): (c: Ca
 const opts = (o: PlanOptions, extra: Partial<Parameters<typeof fuse>[1]> = {}) => ({ now: o.now, floors: { movie: FLOORS.movie, tv: FLOORS.tv }, strictLanguage: true, ...extra });
 const ofKind = (o: PlanOptions) => (c: Candidate) => !o.kind || c.kind === o.kind;
 /** Anime has a section of its own: Japanese-language animation is not repeated in Animation (and the other way round it stays) */
-const apart = (cat: CategoryDef, ok: (c: Candidate) => boolean) => (c: Candidate) => ok(c) && !(cat.id === 'animation' && c.language === 'ja');
+const apart = (cat: CategoryDef, ok: (c: Candidate) => boolean) => (c: Candidate) => ok(c) && !(cat.id === 'animation' && c.language === 'ja') && !(cat.id === 'anime' && (c.language ?? 'ja') !== 'ja');
 const inCategory = (cat: CategoryDef) => (c: Candidate) => {
   if (cat.international) return !!c.language && c.language !== 'en';
   if (!c.genreIds?.length || !cat.genreIds) return false;
@@ -334,7 +336,7 @@ export async function planHome<D>(b: CatalogBackend<D>, providers: ProviderMap, 
         lists.push({ source: 'netflix-global-non-english', weight: WEIGHTS.official, service: 'netflix', items: nf.nonEnglish.filter(ofKind(o)) });
     } else {
       for (const k of kinds) {
-        const items = await p.category(cat, k);
+        const items = await p.category(cat, k, undefined, 2);
         if (items.length) lists.push({ source: `cat:${cat.id}:${k}`, weight: WEIGHTS.category, items });
       }
       if (!lists.length) continue;
@@ -399,7 +401,7 @@ export async function planService<D>(b: CatalogBackend<D>, providers: ProviderMa
     }
     const lists: SourceList<D>[] = [];
     for (const k of kinds) {
-      const items = await p.category(cat, k, ids, 3);
+      const items = await p.category(cat, k, ids, 4);
       if (items.length) lists.push({ source: `${service}:cat:${cat.id}:${k}`, weight: WEIGHTS.category, service, items });
     }
     if (lists.length) push({ id: `${service}-cat-${cat.id}`, title: cat.title, layout: 'poster', service, category: cat.id }, fuse(lists, opts(o, { filter: apart(cat, () => true), ...(cat.id === 'anime' ? { languages: ['ja', 'en'] } : {}) })), 20);

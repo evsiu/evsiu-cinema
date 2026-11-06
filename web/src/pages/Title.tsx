@@ -692,32 +692,38 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
   );
 }
 
-/** Cast, Directed by, Written by, Music by ... one row each; a tap opens the person's page on the matching role chip (?role=directing) */
+/** Cast, Directed by, Written by, Music by ...: ONE row at a time, picked from a strip of tabs (Cast is first), so the page stays short; a tap opens the person's page on the matching role chip (?role=directing) */
 function CastRow({ cast, crew, kind }: { cast: Credit[]; crew: Credit[]; kind: 'movie' | 'show' }) {
   const nav = useNavigate();
   const groups = groupTitleCredits(cast, crew, kind);
-  let n = 0;
+  const [pick, setPick] = useState(groups[0]?.key ?? '');
+  const g = groups.find((x) => x.key === pick) ?? groups[0];
+  if (!g) return null;
   return (
     <div className="cast-groups" data-testid="cast-groups">
-      {groups.map((g, gi) => (
-        <div key={g.key} className="cast-group" data-testid={`cast-group-${g.key}`}>
-          <h3 className="cast-group-h">{g.heading}</h3>
-          <FocusSection focusKey={gi === 0 ? 'CAST' : `CAST_${g.key}`} className="row-track flat cast-track" row>
-            {g.items.map((c) => {
-              const i = n++;
-              return (
-                <Focusable key={c.personId + c.role} as="div" focusKey={`CAST-${i}`} className="card person-card" onEnter={() => nav(`/person/${encodeURIComponent(c.personId)}${g.chip === 'acting' ? '' : `?role=${g.chip}`}`)} testId={`person-${c.personId}`} label={`${c.name}, ${c.role}`}>
-                  <span className="person-photo">
-                    <Art image={c.photo} alt={c.name} fb="person" />
-                  </span>
-                  <span className="card-title">{c.name}</span>
-                  <span className="card-caption">{c.role}</span>
-                </Focusable>
-              );
-            })}
-          </FocusSection>
-        </div>
-      ))}
+      {groups.length > 1 && (
+        <FocusSection focusKey="CAST_TABS" className="cast-tabs" row testId="cast-tabs">
+          {groups.map((x) => (
+            <Focusable key={x.key} focusKey={`CAST_TAB_${x.key}`} className={`rail-chip${x.key === g.key ? ' is-selected' : ''}`} selected={x.key === g.key} onEnter={() => setPick(x.key)} testId={`cast-tab-${x.key}`}>
+              {x.heading} <span className="count">{x.items.length}</span>
+            </Focusable>
+          ))}
+        </FocusSection>
+      )}
+      <div key={g.key} className="cast-group" data-testid={`cast-group-${g.key}`}>
+        {groups.length === 1 && <h3 className="cast-group-h">{g.heading}</h3>}
+        <FocusSection focusKey="CAST" className="row-track flat cast-track" row>
+          {g.items.map((c, i) => (
+            <Focusable key={c.personId + c.role} as="div" focusKey={`CAST-${i}`} className="card person-card" onEnter={() => nav(`/person/${encodeURIComponent(c.personId)}${g.chip === 'acting' ? '' : `?role=${g.chip}`}`)} testId={`person-${c.personId}`} label={`${c.name}, ${c.role}`}>
+              <span className="person-photo">
+                <Art image={c.photo} alt={c.name} fb="person" />
+              </span>
+              <span className="card-title">{c.name}</span>
+              <span className="card-caption">{c.role}</span>
+            </Focusable>
+          ))}
+        </FocusSection>
+      </div>
     </div>
   );
 }

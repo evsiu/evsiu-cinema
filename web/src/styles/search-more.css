@@ -18,8 +18,11 @@
 
 .sm-shelves { display: block; }
 .sm-browse-h { padding: 0 var(--gutter); margin: 1.2rem 0 0.4rem; font-weight: 500; }
-.sm-group-title { font-weight: 400; color: var(--ink2); font-size: 1.15rem; margin-top: 0.2rem; }
-.sm-tiles { display: flex; gap: 0.9rem; padding: 0.4rem var(--gutter) 0.8rem; overflow-x: auto; scrollbar-width: none; }
+.sm-tabs { display: flex; gap: 0.6rem; padding: 0.3rem var(--gutter) 0.9rem; overflow-x: auto; scrollbar-width: none; }
+.sm-tab { flex: 0 0 auto; font-weight: 400; }
+.sm-tab.on { background: var(--ink); color: var(--on-ink); font-weight: 500; }
+.sm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 0.8rem; padding: 0.2rem var(--gutter) 2rem; }
+.sm-grid .sm-tile { min-width: 0; max-width: none; min-height: 4.6rem; }
 .sm-tile {
   flex: 0 0 auto; display: flex; flex-direction: column; gap: 0.3rem; justify-content: center; text-align: left;
   min-width: 11rem; max-width: 15rem; min-height: 5rem; padding: 0.9rem 1.2rem; border-radius: 1rem;
@@ -41,7 +44,7 @@ html.layout-tv .sm-head { margin-top: calc(var(--tab-h) + 3rem); }
 html.layout-tv .sm-tile-name,
 html.layout-tv .sm-tile-blurb,
 html.layout-tv .sm-flabel { font-size: max(var(--tv-lab), 1em) !important; }
-html.layout-tv .sm-tile { max-width: 19rem; }
+html.layout-tv .sm-grid { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
 @media (max-width: 760px) {
   .sm-head { margin-top: 7rem; } /* clear of the floating Back control */
 }

@@ -38,7 +38,7 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
         const rep = validatePage(r.rows, { page: t.name, kind: t.kind, hero: r.hero, isPlaceholder: (x) => !x.id.startsWith('tmdb-') && !x.id.startsWith('jf-'), maxRowGroups: t.kind ? 2 : 3 });
         pages.push({
           page: t.name, rows: r.rows.length, titles: new Set(r.rows.flatMap((x) => x.items.map((i) => i.title.id))).size,
-          thinRows: r.rows.filter((x) => x.items.length < 12 && x.layout !== 'top10').map((x) => `${x.id} (${x.items.length})`),
+          thinRows: r.rows.filter((x) => x.items.length < 8 && x.layout !== 'top10' && x.id !== 'coming-soon').map((x) => `${x.id} (${x.items.length})`),
           problems: [...rep.page_problems, ...rep.rows.flatMap((x) => (x.problems ?? []).map((p) => `${x.id}: ${p}`))].slice(0, 20),
         });
       } catch (e) {
@@ -71,7 +71,8 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
       seasonal.push({ id: c.id, title: c.title, day, titles: n, sample: (row?.items ?? []).slice(0, 14).map((i) => `${i.title.title} (${i.title.year || '?'})`) });
     }
     const thinSeasonal = seasonal.filter((c) => c.titles < 8).map((c) => `${c.id} (${c.titles})`);
-    const thinCollections = collections.filter((c) => c.titles < 12).map((c) => `${c.id} (${c.titles})`);
+    const fixedSize = new Set(COLLECTIONS.filter((c) => c.group === 'franchises' && c.source.seeds?.length).map((c) => c.id)); // a film series is as long as it is (Middle-earth is six films)
+    const thinCollections = collections.filter((c) => c.titles < 12 && !fixedSize.has(c.id)).map((c) => `${c.id} (${c.titles})`);
     const bad = pages.filter((p) => p.error || p.problems.length).length;
     last = {
       at: new Date().toISOString(), ms: Date.now() - t0, pages, collections, thinCollections, seasonal, thinSeasonal,
