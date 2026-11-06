@@ -1,0 +1,6 @@
+/* Studio type (design canvases): Barlow Condensed (bold cut) for titles and numerals, Inter 400 / 500 for text.
+   The app never paints a weight above 500 (the Fire TV / Tizen WebView ships Roboto 400 / 500 / 700 and the layout gate rejects heavier text), so the
+   bold Barlow file is registered as weight 500: every `font-weight: 500` title or numeral draws the condensed bold glyphs the design shows. */
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-weight: 400 500; font-display: swap; src: url('../assets/fonts/barlow-condensed-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 400; font-display: swap; src: url('../assets/fonts/inter-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 500; font-display: swap; src: url('../assets/fonts/inter-latin-500-normal.woff2') format('woff2'); }

@@ -61,6 +61,8 @@ export function Face({ src: raw, name, height, className = '' }: { src?: string;
   if (src && !bad && isCutout(src)) return <img className={`ap-cutout ${className}`} src={src} width={Math.round(height * 0.8)} height={height} alt={name} loading="lazy" decoding="async" onError={() => setBad(true)} />;
   if (src && !bad) return <img className={`ap-circle ${className}`} src={src} width={height * 0.62} height={height * 0.62} alt={name} loading="lazy" decoding="async" onError={() => setBad(true)} />;
   // no picture (or a miss, or a kids profile): a silhouette in the team colour with the initials, same size as a photo so nothing shifts
+  // Studio: a large slot with no picture shows the silhouette bust of the design (head and shoulders in the team colour, the initials on the chest)
+  if (height >= 200) return <span className={`st-cut face ${className}`} role="img" aria-label={name} style={{ width: Math.round(height * 0.7), height, ['--tc' as string]: 'var(--a, #3a4a6b)' }}><i style={{ fontSize: height * 0.16 }}>{initials(name)}</i></span>;
   return <span className={`ap-circle ph ap-silh ${className}`} role="img" aria-label={name} style={{ width: height * 0.62, height: height * 0.62, fontSize: height * 0.2 }}><b>{initials(name)}</b></span>;
 }
 

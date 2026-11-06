@@ -27,7 +27,6 @@ import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
 import LiveDock from '../components/LiveDock';
-import { SegGoo } from '../fx/Libs';
 
 // four tabs at most (the TV rule): Scores carries what used to be the Overview (featured game, today, standings, Watch)
 type Tab = 'scores' | 'standings' | 'leaders' | 'news';
@@ -191,9 +190,12 @@ function LeagueBody({ league }: { league: League }) {
           <Focusable className="chip sm lg-back" onEnter={() => nav('/sports')} testId="league-back" label="All sports">
             <Icon name="back" size={16} /> All sports
           </Focusable>
-          <div className="lm-title">
-            <LeagueKicker group={league.group} tagline={theme.tagline} />
-            <h1>{league.name}</h1>
+          <div className="lm-id">
+            <span className="lm-tile" aria-hidden="true">{leagueMark(league.short)}</span>
+            <div className="lm-title">
+              <LeagueKicker group={league.group} tagline={theme.tagline} />
+              <h1>{league.name}</h1>
+            </div>
           </div>
           <FocusSection focusKey="LG-tools" className="lm-tools" row>
             {live.length > 0 && <Focusable className="lg-pill live" onEnter={() => setPill(pill === 'live' ? null : 'live')} testId="pill-live" selected={pill === 'live'} label={`${live.length} live now. Show which`}><i className="sg-dot" /> {live.length} live now</Focusable>}
@@ -236,7 +238,6 @@ function LeagueBody({ league }: { league: League }) {
       )}
       <div className="s4-nav">
         <FocusSection focusKey="LG-tabs" className="sg-seg glass-seg s4-tabs" row>
-          <SegGoo sel={tab} />
           {tabs.map((t) => (
             <Focusable key={t} focusKey={`LG-tab-${t}`} className={`seg${t === tab ? ' on' : ''}`} onEnter={() => pick(t)} testId={`league-tab-${t}`} selected={t === tab}>
               {label[t]}

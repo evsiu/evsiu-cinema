@@ -1,0 +1,41 @@
+/* Sports Studio: wash, league page (board 63/64). Same rules as sports-studio.css (selectors start with `body`, Chromium 85 safe). */
+
+/* ---------- wash for the whole page (the bar above it included): accent + violet fading into #080b10 ---------- */
+body .sports-page.sx2, body .sx2.league-page, body .sx2.game-page, body .sx2.athlete-page { background: none; position: relative; z-index: 0; }
+body .sx2.sports-page::before, body .sx2.league-page::before, body .sx2.game-page::before, body .sx2.athlete-page::before { content: ''; position: absolute; left: 0; right: 0; top: -9rem; height: 46rem; z-index: -1; pointer-events: none; background: radial-gradient(1200px 620px at 16% 14%, rgba(142, 193, 255, 0.2), transparent 70%), radial-gradient(1000px 600px at 90% 12%, rgba(120, 110, 200, 0.2), transparent 70%); }
+body .sx2 .b3-sec-h .b3-h { white-space: nowrap; }
+
+/* ---------- League page ---------- */
+body .sx2 .lm-head { background: none; overflow: visible; padding-bottom: 0.6rem; }
+body .sx2 .lm-head::before { opacity: 0.1; }
+body .sx2 .lm-head::after, body .sx2 .lm-mark { display: none; }
+body .sx2.lm .lg-back { flex: 1 0 100%; background: none; border: 0; box-shadow: none; padding: 0; min-height: 0; justify-content: flex-start; font-size: max(14px, 1.2rem); letter-spacing: 0.14em; text-transform: uppercase; color: var(--sx-mute, #a3afc0); }
+body .sx2 .lm-id { display: flex; align-items: center; gap: 1.4rem; flex: 1 1 24rem; min-width: 0; }
+body .sx2 .lm-tile { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 6.2rem; height: 6.2rem; padding: 0 0.8rem; border-radius: 16px; background: linear-gradient(160deg, var(--la, #3b6fe0), var(--lb, #1d3b8a)); border: 1px solid rgba(255, 255, 255, 0.25); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 14px 30px rgba(0, 0, 0, 0.5); font: 500 2.2rem/1 var(--font-display); letter-spacing: 0.02em; color: #fff; white-space: nowrap; }
+body .sx2 .lm-title h1 { font-size: 4.6rem; line-height: 0.95; letter-spacing: 0.01em; }
+html.layout-tv body .sx2 .lm-title h1 { font-size: 5rem; }
+body .sx2 .lm-title .lg-kicker { color: var(--st-accent); letter-spacing: 0.24em; opacity: 1; font-weight: 500; }
+body .sx2.lm .lg-pill, body .sx2.lm .chip { background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)); border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2); font-weight: 500; }
+body .sx2.lm .lg-pill.live { background: linear-gradient(180deg, #ff7377, #e0393e); color: #fff; font-weight: 500; border-color: rgba(255, 255, 255, 0.3); }
+@media (max-width: 760px) { body .sx2 .lm-title h1 { font-size: 2.8rem; } body .sx2 .lm-tile { min-width: 4.4rem; height: 4.4rem; font-size: 1.5rem; } }
+/* tabs + day pills */
+body .sx2 .s4-nav { background: none; border: 0; box-shadow: none; }
+body .sx2 .s4-days .sg-day { display: inline-flex; flex-direction: row; gap: 0.45rem; min-width: 0; padding: 0.55rem 1.1rem; border-radius: 999px; min-height: 44px; align-items: center; background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)); border: 1px solid rgba(255, 255, 255, 0.14); }
+body .sx2 .s4-days .sg-day small { font-size: max(14px, 1.15rem); opacity: 1; letter-spacing: 0; }
+body .sx2 .s4-days .sg-day b { font-size: max(14px, 1.15rem); font-family: var(--font-ui) !important; font-weight: 500 !important; line-height: 1; }
+body .sx2 .s4-days .sg-day.today small { color: inherit; }
+body .sx2 .s4-days .sg-day.on { background: linear-gradient(180deg, #fff, #dfe5ee); color: #0b1017; }
+html.layout-tv body .sx2 .s4-days .sg-day small, html.layout-tv body .sx2 .s4-days .sg-day b { font-size: max(1.4rem, var(--tv-lab)); }
+/* the featured game: the Studio live card */
+body .sx2 .s4-feat { overflow: visible; background: none; border: 0; box-shadow: none; padding: 3.4rem 0 0 2.2rem; margin-top: -2.4rem; gap: 0; }
+body .sx2 .s4-feat::before, body .sx2 .s4-feat::after { display: none; }
+body .sx2 .s4-feat-top { display: none; }
+body .sx2 .s4-feat-body { flex-direction: column; align-items: stretch; gap: 1rem; }
+body .sx2 .s4-feat-board.st-card { display: block; height: 20.6rem; padding: 0; max-width: 38rem; background: none; border: 0; border-radius: 22px; }
+body .sx2 .s4-feat-board.st-card[data-focused="true"] { outline: 0; }
+body .sx2 .s4-feat-watch { flex-direction: row; align-self: flex-start; min-width: 0; padding: 0.7rem 1.6rem; border-radius: 999px; max-width: 38rem; }
+body .sx2 .st-hidden { position: absolute; left: 1.5rem; bottom: 3.6rem; z-index: 6; }
+/* the blocks next to it: caps headings, plates */
+body .sx2.lm .lg-h { font-size: 2.4rem; text-transform: uppercase; font-family: var(--font-display) !important; font-weight: 500 !important; letter-spacing: 0.02em; }
+body .sx2 .lg-side, body .sx2 .lg-block .sg-card { background: var(--sx-g2); border: 1px solid var(--sx-line); }
+body .sx2 .sg-card.g4 { border-radius: 16px; }

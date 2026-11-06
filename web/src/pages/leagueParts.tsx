@@ -15,7 +15,8 @@ import type { LiveChannel } from '../../../shared/types';
 import { accent } from '../../../shared/sports-live';
 import { barFills, barKey } from '../../../shared/sports-ui';
 import { playerPath } from './PlayerPage';
-import { addDays, Badge, StateText } from './sportsHub';
+import { addDays, Badge } from './sportsHub';
+import { BoardInner, studioVars } from '../components/studioCards';
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
@@ -59,21 +60,9 @@ export function FeaturedGame({ league, g, hide, channels }: { league: League; g:
         {g.note && <span className="s4-feat-note">{g.note}</span>}
       </div>
       <FocusSection focusKey="LG-feature-sec" className="s4-feat-body" row>
-        <Focusable as="div" focusKey="LG-feature" className="s4-feat-board" onEnter={open} testId="league-feature" label={`${g.sides[0].name} versus ${g.sides[1].name}`}>
-          <div className="s4-feat-sides">
-            {g.sides.map((s) => (
-              <div key={s.name} className={`s4-feat-side${s.winner ? ' win' : g.state === 'post' && s.winner === false ? ' lose' : ''}`}>
-                <Badge s={s} size={84} />
-                <span className="s4-feat-name"><b>{s.name}</b>{s.record && <small>{s.record}</small>}</span>
-                {g.state !== 'pre' && <strong className="s4-feat-score">{hide ? '·' : s.score ?? ''}</strong>}
-              </div>
-            ))}
-          </div>
-          <div className="s4-feat-info">
-            <span className={`sx-chip ${g.state === 'in' ? 'live' : 'soon'}`}>{g.state === 'in' && <i className="sg-dot" />}<StateText g={g} hide={hide} /></span>
-            {hide && g.state !== 'pre' && <small className="s4-feat-hidden"><Icon name="eye" size={14} /> Scores hidden</small>}
-            <small>{[g.venue, g.broadcast].filter(Boolean).join(' · ')}</small>
-          </div>
+        <Focusable as="div" focusKey="LG-feature" className="s4-feat-board st-card" style={studioVars(g)} onEnter={open} testId="league-feature" label={`${g.sides[0].name} versus ${g.sides[1].name}`}>
+          <BoardInner g={g} league={league.id} hide={hide} />
+          {hide && g.state !== 'pre' && <small className="s4-feat-hidden st-hidden"><Icon name="eye" size={14} /> Scores hidden</small>}
         </Focusable>
         {carrier && (
           <Focusable className="btn btn-primary s4-feat-watch" onEnter={() => nav(`/play/${encodeURIComponent(carrier.id)}?channel=1`)} testId="league-feature-watch" label={`Watch on ${carrier.name}`}>
