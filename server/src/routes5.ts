@@ -4,6 +4,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import QRCode from 'qrcode';
 import { API } from '../../shared/api';
+import { holdMsError } from '../../shared/hold';
 import { keepOptionsFromEnv, protectedTitles } from '../../shared/protect';
 import { resolveAvatarId } from '../../shared/avatars';
 import type { AdminProfile, Profile, ProfileLimits, ProtectedTitleView, TwoFactorStatus } from '../../shared/types';
@@ -112,6 +113,8 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     const r = state.getSettings(s.userId);
     let settings: Record<string, unknown> | null = null;
     try { settings = r ? (JSON.parse(r.json) as Record<string, unknown>) : null; } catch { settings = null; }
+    // a stored hold speed that is not one of the offered ones (older / hand-edited) is dropped: the client falls back to the default
+    if (settings && holdMsError(settings)) delete settings.holdMs;
     return { settings, at: r?.at ?? 0 };
   });
   app.put<{ Body: { settings?: unknown } }>(API.settings, async (req) => {
@@ -119,6 +122,8 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     limit('request', s.userId);
     const v = req.body?.settings;
     if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'settings must be an object');
+    const bad = holdMsError(v as Record<string, unknown>);
+    if (bad) throw new HttpError(400, bad);
     const json = JSON.stringify(v);
     if (json.length > 64_000) throw new HttpError(413, 'settings too large');
     const at = Date.now();

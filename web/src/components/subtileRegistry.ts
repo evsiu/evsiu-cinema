@@ -7,7 +7,8 @@ import { isPlayable } from '../../../shared/availability';
 import { isUnreleased } from '../../../shared/release-gate';
 import { collectionById } from '../../../shared/catalog/collections';
 import { serviceById } from '../../../shared/catalog/services';
-import type { Episode, Genre, TitleSummary } from '../../../shared/types';
+import { leagueById, teamKey, type SportGame } from '../../../shared/sports';
+import type { Episode, Genre, LiveChannel, LiveProgram, Profile, TitleSummary } from '../../../shared/types';
 import type { BrandDef } from '../../../shared/catalog/brands';
 import type { CollectionDef } from '../../../shared/catalog/collections';
 
@@ -40,6 +41,13 @@ export interface SubtileEnv {
   setMyList: (t: TitleSummary, on: boolean) => Promise<void>;
   markWatched: (t: TitleSummary, watched: boolean, episodeId?: string) => Promise<void>;
   removeFromContinue: (titleId: string) => Promise<void>;
+  /** Live TV: favourite a channel, record / cancel a programme (the same calls the guide's sheet makes) */
+  setChannelFavorite: (channelId: string, on: boolean) => Promise<void>;
+  record: (programId: string, series?: boolean) => Promise<unknown>;
+  cancelRecording: (timerId: string, series?: boolean) => Promise<void>;
+  /** Sports: the followed teams ("league:teamId" keys, settings.favoriteTeams) and their saver */
+  favoriteTeams: string[];
+  setFavoriteTeams: (next: string[]) => void;
   /** pages refetch after a change */
   changed: () => void;
 }
@@ -54,6 +62,14 @@ export interface SubtileCtxMap {
   season: { key: string; label: string };
   collection: { def: CollectionDef };
   collectionGroup: { id: string; title: string };
+  /** a sports game / event tile (league = the league id) */
+  sportGame: { league: string; g: SportGame; carrier?: { id: string; name: string } };
+  /** a "Who's watching?" profile tile: enter / manage are the page's own handlers (PIN and admin steps stay there) */
+  profile: { p: Profile; current: boolean; enter: () => void; manage?: () => void };
+  /** a channel tile in Live -> Channels (p = what is on now) */
+  channel: { ch: LiveChannel; p?: LiveProgram; now?: number };
+  /** the focused programme cell of the guide */
+  guideCell: { ch: LiveChannel; p: LiveProgram; openSheet: () => void; now: number };
 }
 export type SubtileKind = keyof SubtileCtxMap;
 export type SubtileBuilder<K extends SubtileKind> = (ctx: SubtileCtxMap[K], env: SubtileEnv) => SubtileItem[];
@@ -223,3 +239,133 @@ registerSubtiles('collectionGroup', ({ id, title }, env) => [
   { id: 'open', label: `Open ${title}`, icon: 'grid', run: () => env.go(`/collections?group=${id}`) },
   { id: 'all', label: 'All collections', icon: 'list', run: () => env.go('/collections') },
 ]);
+
+// ---------- sports, profiles, Live TV ----------
+
+const sidesOf = (g: SportGame) => (g.sides ?? []).filter((x) => x.teamId);
+const gameLabel = (g: SportGame) => (g.sides ? `${g.sides[0].short || g.sides[0].name} v ${g.sides[1].short || g.sides[1].name}` : g.name);
+
+registerSubtiles('sportGame', ({ league, g, carrier }, env) => {
+  const out: SubtileItem[] = [];
+  const lg = leagueById(league);
+  const path = g.sides && lg?.kind === 'match' ? `/sports/game/${encodeURIComponent(league)}/${encodeURIComponent(g.id)}` : g.field || g.bouts ? `/sports/event/${encodeURIComponent(league)}/${encodeURIComponent(g.id)}` : `/sports/league/${encodeURIComponent(league)}`;
+  if (carrier && g.state !== 'post') {
+    out.push({ id: 'watch', label: g.state === 'in' ? 'Watch live' : 'Watch', hint: carrier.name, icon: 'play', run: () => env.go(`/play/${encodeURIComponent(carrier.id)}?channel=1`) });
+  }
+  out.push({ id: 'open', label: g.field || g.bouts ? 'Open event' : 'Open game', hint: gameLabel(g), icon: 'info', run: () => env.go(path) });
+  // follow / unfollow each side (team sports with a stable team id; never an athlete field)
+  if (lg?.kind === 'match') {
+    for (const s of sidesOf(g)) {
+      const k = teamKey(league, s.teamId)!;
+      const on = env.favoriteTeams.includes(k);
+      out.push({
+        id: `follow-${s.teamId}`,
+        label: on ? `Unfollow ${s.short || s.name}` : `Follow ${s.short || s.name}`,
+        icon: on ? 'check' : 'plus',
+        run: () => {
+          env.setFavoriteTeams(on ? env.favoriteTeams.filter((x) => x !== k) : [...env.favoriteTeams, k]);
+          env.toast(on ? `Unfollowed ${s.name}` : `Following ${s.name}`, 'ok');
+        },
+      });
+    }
+    out.push({ id: 'league', label: `More ${lg.short}`, icon: 'sports', run: () => env.go(`/sports/league/${encodeURIComponent(league)}`) });
+  }
+  return out;
+});
+
+registerSubtiles('profile', ({ p, current, enter, manage }) => {
+  const out: SubtileItem[] = [{ id: 'switch', label: current ? `Continue as ${p.name}` : `Switch to ${p.name}`, hint: p.hasPin ? 'PIN' : undefined, icon: 'people', run: enter }];
+  if (manage) out.push({ id: 'manage', label: 'Manage profiles', hint: 'Admin PIN', icon: 'settings', run: manage });
+  return out;
+});
+
+const watchPath = (ch: Pick<LiveChannel, 'id'>) => `/play/${encodeURIComponent(ch.id)}?channel=1`;
+const favItem = (ch: LiveChannel, env: SubtileEnv): SubtileItem => {
+  const on = !!ch.favorite;
+  return {
+    id: 'fav',
+    label: on ? 'Remove from favorites' : 'Add to favorites',
+    hint: ch.name,
+    icon: on ? 'check' : 'heart',
+    run: async () => {
+      await env.setChannelFavorite(ch.id, !on);
+      env.toast(on ? `${ch.name} removed from favorites` : `${ch.name} added to favorites`, 'ok');
+      env.changed();
+    },
+  };
+};
+/** the guide invents a one-block "Live" programme for a channel with no listings: it can't be recorded */
+const recordable = (p: LiveProgram, now: number) => !p.id.endsWith(':live') && Date.parse(p.end) > now;
+
+registerSubtiles('channel', ({ ch, p, now }, env) => {
+  const out: SubtileItem[] = [{ id: 'watch', label: 'Watch', hint: `${ch.number} ${ch.name}`, icon: 'play', run: () => env.go(watchPath(ch)) }];
+  out.push(favItem(ch, env));
+  if (p && !ch.dead && recordable(p, now ?? Date.now())) {
+    out.push({
+      id: 'record',
+      label: p.timerId ? 'Recording scheduled' : 'Record this',
+      hint: p.title,
+      icon: p.timerId ? 'check' : 'download',
+      notKids: true,
+      run: async () => {
+        if (p.timerId) return env.go('/live/recordings');
+        await env.record(p.id);
+        env.toast(`Recording ${p.title}`, 'ok');
+        env.changed();
+      },
+    });
+  }
+  return out;
+});
+
+registerSubtiles('guideCell', ({ ch, p, openSheet, now }, env) => {
+  if (!ch || !p) return []; // an empty guide
+  const out: SubtileItem[] = [];
+  const airing = Date.parse(p.start) <= now && Date.parse(p.end) > now;
+  if (airing) out.push({ id: 'watch', label: 'Watch now', hint: ch.name, icon: 'play', run: () => env.go(watchPath(ch)) });
+  out.push({ id: 'details', label: 'Programme details', hint: p.title, icon: 'info', run: openSheet });
+  if (recordable(p, now)) {
+    if (p.timerId) {
+      out.push({
+        id: 'cancel',
+        label: 'Cancel recording',
+        icon: 'close',
+        notKids: true,
+        danger: true,
+        run: async () => {
+          await env.cancelRecording(p.timerId!);
+          env.toast('Recording cancelled', 'ok');
+          env.changed();
+        },
+      });
+    } else {
+      out.push({
+        id: 'record',
+        label: 'Record',
+        hint: airing ? 'From now' : undefined,
+        icon: 'download',
+        notKids: true,
+        run: async () => {
+          await env.record(p.id);
+          env.toast(`Recording ${p.title}`, 'ok');
+          env.changed();
+        },
+      });
+      if (p.seriesId && !p.seriesTimerId) {
+        out.push({
+          id: 'series',
+          label: 'Record every new episode',
+          icon: 'list',
+          notKids: true,
+          run: async () => {
+            await env.record(p.id, true);
+            env.toast(`Recording every new ${p.title}`, 'ok');
+            env.changed();
+          },
+        });
+      }
+    }
+  }
+  out.push(favItem(ch, env));
+  return out;
+});

@@ -7,6 +7,7 @@ import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
 import { LeadBar } from '../components/LeadBar';
 import { SlideRow } from '../components/SlideRow';
+import { useSubtiles } from '../components/useSubtiles';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { channelForBroadcast, leagueById, leagueTheme, teamKey, type League, type SportGame, type SportNewsItem } from '../../../shared/sports';
 import { accent, leagueMark, pickHeroes, tickerOrder, type AroundGame } from '../../../shared/sports-live';
@@ -150,6 +151,7 @@ function HeroCarousel({ items, channels, hide }: { items: AroundGame[]; channels
 function TickerChip({ a, i, hide, favs, pre = 'SX-T' }: { a: AroundGame; i: number; hide: boolean; favs: Set<string>; pre?: string }) {
   const nav = useNavigate();
   const g = a.game;
+  const hold = useSubtiles('sportGame', { league: a.league, g }, g.sides ? `${g.sides[0].name} versus ${g.sides[1].name}` : g.name);
   if (!g.sides) return null;
   const lg = leagueById(a.league);
   const th = leagueTheme(a.league);
@@ -158,6 +160,7 @@ function TickerChip({ a, i, hide, favs, pre = 'SX-T' }: { a: AroundGame; i: numb
     <Focusable
       as="div"
       focusKey={`${pre}-${i}`}
+      extraProps={hold}
       className={`sx-t k-${g.state}${mine ? ' mine' : ''}`}
       style={{ ['--ta' as string]: accent(g.sides[0], th.a), ['--tb' as string]: accent(g.sides[1], th.b) }}
       onEnter={() => nav(`/sports/game/${encodeURIComponent(a.league)}/${encodeURIComponent(g.id)}`)}

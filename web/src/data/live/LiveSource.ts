@@ -8,6 +8,7 @@ import {
   type TitleDetail, type TitleKind, type TitleSummary,
 } from '../../../../shared/types';
 import { load, remove, save } from '../store';
+import { HOLD_DEFAULT_MS, normalizeHoldMs } from '../../../../shared/hold';
 import { reauth } from '../../app/reauth';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
 import type { IndexEntry } from '../../../../shared/search/local-index';
@@ -847,7 +848,8 @@ export class LiveSource implements CinemaSource {
     // round 9: settings saved before "prepareNext" existed carry the old prewarm default (On) — background downloads
     // become an explicit opt-in, so they start Off
     if (saved.prepareNext === undefined && saved.prewarm) saved.prewarm = false;
-    return { ...DEFAULT_SETTINGS, ...saved };
+    // the hold speed was device-local before it became a profile setting: a profile without one adopts this device's
+    return { ...DEFAULT_SETTINGS, ...saved, holdMs: normalizeHoldMs(saved.holdMs ?? load<number>('holdMs', HOLD_DEFAULT_MS)) };
   }
   saveSettings(s: Settings): void {
     const at = Date.now();

@@ -18,6 +18,8 @@ import { matchesAll, PageFind } from '../components/PageFind';
 import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
 import { Art, EmptyState, ErrorNote, Modal, ProgressBar, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
+import { useSubtiles } from '../components/useSubtiles';
+import { SegGoo } from '../fx/Libs';
 import '../styles/round5.css';
 import { hasRemembered, rememberedUi, usePageState, useUiEcho } from '../nav/restore';
 
@@ -94,6 +96,7 @@ export function LivePage() {
         </p>
         <div className="lv-bar">
           <FocusSection focusKey="LIVE-TABS" className="sg-seg" row>
+            <SegGoo sel={tab} />
             {TABS.map((t) => (
               <Focusable key={t.id} focusKey={`LIVE-TAB-${t.id}`} className={`seg${tab === t.id ? ' on' : ''}`} selected={tab === t.id} onEnter={() => nav(t.id === 'guide' ? '/live' : `/live/${t.id}`, { replace: true })} testId={`live-tab-${t.id}`}>
                 {t.label}
@@ -128,7 +131,7 @@ export function LivePage() {
       {data && data.length === 0 && <p className="empty" data-testid="live-no-channels">No channels yet. Add an HDHomeRun or an M3U playlist in Jellyfin → Live TV, with an XMLTV or Schedules Direct guide.</p>}
       {data && data.length > 0 && channels.length === 0 && tab !== 'recordings' && <p className="empty" data-testid="live-find-empty">No channel matches{find ? ` “${find}”` : ' these filters'}.</p>}
       {data && data.length > 0 && tab !== 'recordings' && !find && !group && !favOnly && <LivePreviewStrip channels={data} />}
-      {data && data.length > 0 && tab === 'guide' && channels.length > 0 && <GuideGrid channels={channels} onOpen={(ch, p) => (Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now() ? nav(`/play/${encodeURIComponent(ch.id)}?channel=1`) : setSheet({ ch, p }))} />}
+      {data && data.length > 0 && tab === 'guide' && channels.length > 0 && <GuideGrid channels={channels} onSheet={(ch, p) => setSheet({ ch, p })} onOpen={(ch, p) => (Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now() ? nav(`/play/${encodeURIComponent(ch.id)}?channel=1`) : setSheet({ ch, p }))} />}
       {data && tab === 'channels' && <ChannelsView channels={channels} />}
       {tab === 'recordings' && <RecordingsView version={version} onChanged={bump} />}
       <ProgramSheet
@@ -152,7 +155,7 @@ interface Geo {
 }
 const geo = (): Geo => (isPhone() ? { rowH: 64, slotPx: 168, chW: 100, headH: 36 } : isTv() ? { rowH: 86, slotPx: 300, chW: 260, headH: 44 } : { rowH: 76, slotPx: 260, chW: 230, headH: 42 });
 
-export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channels: LiveChannel[]; onOpen: (ch: LiveChannel, p: LiveProgram) => void }) {
+export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: { channels: LiveChannel[]; onOpen: (ch: LiveChannel, p: LiveProgram) => void; /** the programme details sheet itself (a press on a programme that is on now plays it instead) */ onSheet?: (ch: LiveChannel, p: LiveProgram) => void }) {
   const g = useMemo(geo, []);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -200,6 +203,9 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channel
 
   const focused = channels[focus.row] ? channels[focus.row].programs[programIndexAt(channels[focus.row].programs, focus.t)] : undefined;
   const focusedOv = useOverview(active ? focused : undefined);
+  // Hold-Select on the guide: the layer is about the focused programme cell (the host is the whole grid; `.gp.focused` is the anchor)
+  const focusedCh = channels[focus.row];
+  const hold = useSubtiles('guideCell', { ch: focusedCh as LiveChannel, p: focused as LiveProgram, openSheet: () => focused && focusedCh && (onSheet ?? onOpen)(focusedCh, focused), now }, focused ? `${focused.title}, ${focusedCh?.name ?? ''}` : 'Programme', { anchor: '.gp.focused' });
 
   /** keep the focused programme in view */
   const reveal = useCallback(
@@ -232,6 +238,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channel
     <Focusable
       as="div"
       focusKey="GUIDE"
+      extraProps={hold}
       className={`guide2${active ? ' active' : ''}`}
       label={focused ? `${channels[focus.row].number} ${channels[focus.row].name}: ${focused.title}, ${hhmm(focused.start)} to ${hhmm(focused.end)}` : 'TV guide'}
       testId="guide-grid"
@@ -293,6 +300,13 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channel
                         // a programme that began left of the view keeps its title readable next to the channel column
                         style={{ transform: `translateX(${x}px)`, width: Math.max(0, w - 4), paddingLeft: x < view.left ? `calc(0.75rem + ${Math.min(view.left - x, Math.max(0, w - 96))}px)` : undefined }}
                         data-testid={`prog-${p.id}`}
+                        onPointerDown={() => {
+                          // a press-and-hold on a cell is about that cell
+                          if (!on) {
+                            setFocusState({ row: r, t: Math.max(win.start, Date.parse(p.start)) });
+                            setActive(true);
+                          }
+                        }}
                         onClick={(e) => {
                           e.stopPropagation();
                           const f = { row: r, t: Math.max(win.start, Date.parse(p.start)) };
@@ -433,8 +447,38 @@ function FavStar({ c }: { c: LiveChannel }) {
 }
 
 // ---------- channels: now / next ----------
-function ChannelsView({ channels }: { channels: LiveChannel[] }) {
+function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now: number; p?: LiveProgram; n?: LiveProgram; warm: WarmScheduler }) {
   const nav = useNavigate();
+  const hold = useSubtiles('channel', { ch: c, p, now }, `${c.number} ${c.name}`);
+  return (
+    <Focusable as="div" focusKey={`CHT-${i}`} extraProps={hold} className={`channel-tile${c.dead ? ' dead' : ''}`} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => warm.rest(c.name)} label={`${c.number} ${c.name}${c.dead ? ', off air right now' : p ? `, now ${p.title}` : ''}`} testId={`chtile-${c.id}`}>
+      <div className="ct-art">
+        <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} />
+        <span className="ct-num mono">{c.number}</span>
+        <FavStar c={c} />
+      </div>
+      <div className="ct-meta">
+        <span className="ct-name">
+          <span className={`src-mark ${c.source ?? 'streaming'}`} /> {c.name}
+        </span>
+        {c.dead && <span className="ct-off" data-testid={`ct-off-${c.id}`}>Off air right now</span>}
+        {p && !c.dead && (
+          <>
+            <span className="ct-now">{p.title}</span>
+            <ProgressBar value={(now - Date.parse(p.start)) / (Date.parse(p.end) - Date.parse(p.start))} />
+          </>
+        )}
+        {n && (
+          <span className="ct-next muted">
+            {hhmm(n.start)} {n.title}
+          </span>
+        )}
+      </div>
+    </Focusable>
+  );
+}
+
+function ChannelsView({ channels }: { channels: LiveChannel[] }) {
   const warm = useWarmScheduler();
   const now = Date.now();
   return (
@@ -443,32 +487,7 @@ function ChannelsView({ channels }: { channels: LiveChannel[] }) {
         const k = programIndexAt(c.programs, now);
         const p = k >= 0 ? c.programs[k] : undefined;
         const n = k >= 0 ? c.programs[k + 1] : undefined;
-        return (
-          <Focusable key={c.id} as="div" focusKey={`CHT-${i}`} className={`channel-tile${c.dead ? ' dead' : ''}`} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => warm.rest(c.name)} label={`${c.number} ${c.name}${c.dead ? ', off air right now' : p ? `, now ${p.title}` : ''}`} testId={`chtile-${c.id}`}>
-            <div className="ct-art">
-              <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} />
-              <span className="ct-num mono">{c.number}</span>
-              <FavStar c={c} />
-            </div>
-            <div className="ct-meta">
-              <span className="ct-name">
-                <span className={`src-mark ${c.source ?? 'streaming'}`} /> {c.name}
-              </span>
-              {c.dead && <span className="ct-off" data-testid={`ct-off-${c.id}`}>Off air right now</span>}
-              {p && !c.dead && (
-                <>
-                  <span className="ct-now">{p.title}</span>
-                  <ProgressBar value={(now - Date.parse(p.start)) / (Date.parse(p.end) - Date.parse(p.start))} />
-                </>
-              )}
-              {n && (
-                <span className="ct-next muted">
-                  {hhmm(n.start)} {n.title}
-                </span>
-              )}
-            </div>
-          </Focusable>
-        );
+        return <ChannelTile key={c.id} c={c} i={i} now={now} p={p} n={n} warm={warm} />;
       })}
     </FocusSection>
   );

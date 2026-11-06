@@ -22,6 +22,7 @@ import { multiviewIdFor } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { usePageState } from '../nav/restore';
 import LiveDock from '../components/LiveDock';
+import { SegGoo } from '../fx/Libs';
 
 export function GenrePage() {
   const { id } = useParams();
@@ -122,6 +123,7 @@ export function SportsPage() {
       <div className="sp-titlebar">
         <h1 className="page-title">Sports</h1>
         <FocusSection focusKey="SPORTS-view" className="sg-seg glass-seg sp-views" row>
+          <SegGoo sel={view} />
           {(['home', 'watch', 'scores'] as const).map((v) => (
             <Focusable key={v} focusKey={`SPORTS-view-${v}`} className={`seg${view === v ? ' on' : ''}`} selected={view === v} onEnter={() => choose(v)} testId={`sports-view-${v}`}>
               {v === 'watch' ? <>Watch{watch.onNow.length > 0 && <span className="sw-badge">{watch.onNow.length} live</span>}</> : v === 'home' ? 'Home' : 'Leagues'}

@@ -11,7 +11,8 @@ import { useApp } from '../app/context';
 import { applyGlassMode } from '../app/glass';
 import { FX_LABEL, FX_PREFS, currentFx, loadFxPref, setFxPref, type FxPref } from '../app/fx';
 import { HOLD_SPEEDS } from '../nav/hold';
-import { holdMs, setHoldMs } from '../nav/holdKeys';
+import { setHoldMs } from '../nav/holdKeys';
+import { normalizeHoldMs } from '../../../shared/hold';
 import { forgetServer, savedServer } from '../app/ServerSetup';
 import { Icon } from '../components/Icon';
 import '../styles/sports.css';
@@ -180,9 +181,10 @@ function EffectsSetting() {
   );
 }
 
-/** Hold speed: how long OK is held on a tile before its options open (this device) */
+/** Hold speed: how long OK is held on a tile before its options open (saved with the profile, so every device follows it) */
 function HoldSpeedSetting() {
-  const [ms, setMs] = useState(holdMs);
+  const { settings, setSettings } = useApp();
+  const ms = normalizeHoldMs(settings.holdMs);
   const word = (v: number) => (v === 350 ? 'Quick' : v === 600 ? 'Slow' : 'Normal');
   return (
     <Focusable
@@ -190,15 +192,15 @@ function HoldSpeedSetting() {
       className="setting"
       onEnter={() => {
         const next = HOLD_SPEEDS[(HOLD_SPEEDS.indexOf(ms as never) + 1) % HOLD_SPEEDS.length]!;
-        setHoldMs(next);
-        setMs(next);
+        setHoldMs(next); // this device at once; the profile's copy goes to the server with the other settings
+        setSettings({ ...settings, holdMs: next });
       }}
       testId="setting-hold"
       label={`Hold speed: ${word(ms)}`}
     >
       <span className="setting-label">
         Hold speed
-        <small>How long to hold OK on a title for its options. Menu opens them at once</small>
+        <small>How long to hold OK on a tile for its options (kept with your profile). Menu opens them at once</small>
       </span>
       <span className="setting-val" data-hold-ms={ms}>
         {word(ms)} · {ms} ms <Icon name="chevronRight" size={16} />

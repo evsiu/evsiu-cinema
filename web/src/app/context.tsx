@@ -8,6 +8,8 @@ import { invalidateTitles } from '../data/prefetch';
 import { isPartial, loadPage, PARTIAL_REFETCH_MS, peekPage, sameData, setPageScope } from '../data/pages';
 import { savedServer } from './ServerSetup';
 import { setArtTheme } from '../art/procedural';
+import { normalizeHoldMs } from '../../../shared/hold';
+import { setHoldMs } from '../nav/holdKeys';
 
 const systemTheme = (): 'day' | 'night' => (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'day' : 'night');
 
@@ -92,6 +94,8 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
     void s.syncSettings?.();
     return () => void (s.onSettingsChanged = null);
   }, [source, profile?.id]);
+  // the Hold-Select speed is a profile setting (server-side): the detector follows it
+  useEffect(() => setHoldMs(normalizeHoldMs(settings.holdMs)), [settings.holdMs]);
   // games asked to be recorded before the guide listed them: tried again now and every 30 minutes
   useEffect(() => {
     if (!profile?.id) return;
