@@ -40,6 +40,7 @@ import './styles/responsive.css';
 import './styles/tv.css';
 import './styles/prepare.css';
 import './styles/downloads.css';
+import './styles/download.css';
 import './styles/about-sheet.css';
 import './styles/title-menu.css';
 import './styles/player-glass.css';

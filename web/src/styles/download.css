@@ -1,0 +1,37 @@
+/* Download controls on title pages (downloads/TitleDownloads.tsx): thin type, glass / tinted focus, no white borders. */
+.dl-btn { gap: .5rem; font-weight: 400; background: rgba(255, 255, 255, .1); box-shadow: none; border: 0; }
+.dl-btn .dl-label { font-weight: 400; }
+.dl-btn.dl-done { color: var(--accent, #9ad0ff); }
+.dl-btn.dl-failed { color: #ffb0a8; }
+.dl-btn:hover, html.kbd .dl-btn.is-focused, .dl-ep:hover, html.kbd .dl-ep.is-focused {
+  background: rgba(140, 190, 255, .26); color: var(--ink); box-shadow: none; transform: scale(1.04);
+}
+.dl-ring { display: block; flex: none; }
+.dl-ring-bg { fill: none; stroke: rgba(255, 255, 255, .22); stroke-width: 2.4; }
+.dl-ring-fg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; transition: stroke-dashoffset .4s; }
+.ep-cell { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; flex: none; }
+.dl-ep { width: 2.6rem; height: 2.6rem; margin-left: .2rem; background: rgba(255, 255, 255, .08); box-shadow: none; border: 0; }
+.dl-ep.dl-done { color: var(--accent, #9ad0ff); }
+.dl-ep.dl-failed { color: #ffb0a8; }
+.dl-menu-wrap { position: relative; display: inline-flex; }
+.dl-menu { position: absolute; z-index: 30; top: calc(100% + .4rem); left: 0; min-width: 20rem; padding: .4rem; border-radius: 1.1rem; background: rgba(22, 24, 32, .94); display: flex; flex-direction: column; }
+:root[data-theme='day'] .dl-menu { background: rgba(250, 248, 243, .96); }
+.dl-menu .season-opt.danger { color: #ffb0a8; }
+.dl-menu small { font-size: .85rem; }
+.dl-panel .dl-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; margin: 0 0 1rem; }
+.dl-panel .dl-facts dt { font-size: .85rem; color: var(--ink2); font-weight: 400; }
+.dl-panel .dl-facts dd { margin: .15rem 0 0; font-size: 1.15rem; font-weight: 500; }
+.dl-refuse { margin: 0 0 1rem; padding: .7rem 1rem; border-radius: 12px; background: rgba(255, 120, 100, .14); color: #ffb0a8; font-size: .95rem; }
+.dl-panel .btn.disabled { opacity: .45; }
+.dl-panel .dl-danger { color: #ffb0a8; }
+@media (max-width: 640px) { .dl-panel .dl-facts { grid-template-columns: 1fr; } }
+/* TV floors: 22 px labels / 28 px figures (15 / 19 at 720p) */
+html.layout-tv .dl-btn .dl-label, html.layout-tv .dl-panel .dl-facts dt, html.layout-tv .dl-panel .dl-note, html.layout-tv .dl-refuse, html.layout-tv .dl-menu small, html.layout-tv .dl-panel small { font-size: max(var(--tv-lab, 22px), 1em); }
+html.layout-tv .dl-panel .dl-facts dd { font-size: max(var(--tv-dat, 28px), 1.15rem); }
+html.layout-tv .dl-menu .season-opt, html.layout-tv .dl-panel .season-opt { font-size: max(var(--tv-lab, 22px), 1em); }
+html.layout-tv .dl-ep { width: 3.2rem; height: 3.2rem; }
+.dl-panel .modal-actions { display: flex; gap: .8rem; }
+.dl-panel .modal-actions > * + * { margin-left: .8rem; }
+.dl-panel .btn.btn-primary { background: rgba(140, 190, 255, .3) !important; color: var(--ink) !important; box-shadow: none !important; border: 0 !important; }
+html.kbd .dl-panel .btn.btn-primary.is-focused, .dl-panel .btn.btn-primary:hover { background: rgba(140, 190, 255, .46) !important; }
+.dl-menu .season-opt span { white-space: nowrap; }

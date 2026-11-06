@@ -23,7 +23,8 @@ import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { FxArt, PosterCard, playPath } from '../components/cards';
 import { supportsDownloads } from '../downloads';
-import { DownloadSheet } from '../downloads/ui';
+import { canDownloadProfile } from '../downloads/plan';
+import { DlEpisodeButton, DlMovieButton, DlProvider, DlShowMenu } from '../downloads/TitleDownloads';
 import { serviceById } from '../../../shared/catalog/services';
 import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { Icon } from '../components/Icon';
@@ -268,8 +269,8 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const [video, setVideo] = useState<{ key: string; name: string } | null>(null);
   // the secondary actions (restart, rating, watched, share, offline) live in one "⋯" menu: the row keeps Play / Get, My List and Trailer
   const [actionsOpen, setActionsOpen] = useState(false);
-  const [dlOpen, setDlOpen] = useState(false);
-  const canDownload = supportsDownloads(source) && !(t.availability.state === 'unavailable');
+  // Download = save a copy on this device for later (the long-term path). Never on Kids profiles / guests; watching normally needs no download
+  const canDownload = supportsDownloads(source) && canDownloadProfile(profile) && !(t.availability.state === 'unavailable');
   // "Notify me when it's ready" (live: the BFF's per-profile watch) — and its Cancel (DELETE /api/notify/:id)
   const notifier = source.notifyWhenReady && source.cancelNotify ? source : null;
   const [notifying, setNotifying] = useState(!!t.user?.notify);
@@ -297,6 +298,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const coming = comingLine(t.kind, t.facts);
   const popularOn = (t.providers ?? []).map((id) => ({ id, label: serviceById(id)?.label ?? id, rank: t.official?.[id] }));
   return (
+    <DlProvider t={t} enabled={canDownload} season={seasonShown}>
     <div className={`page title-page${enter ? '' : ' no-enter'}`} data-testid="title-page" data-title-id={t.id}>
       <div className="title-backdrop" aria-hidden="true">
         <Art image={t.backdrop} eager fb="backdrop" under={peekedBackdrop.get(t.id) ? shownArt.get(peekedBackdrop.get(t.id)!) : undefined} />
@@ -388,6 +390,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           <Focusable className="btn btn-circle" label={listed ? 'Remove from My List' : 'Add to My List'} onEnter={toggleList} testId="title-mylist" selected={listed}>
             <Icon name={listed ? 'check' : 'plus'} size={24} />
           </Focusable>
+          {canDownload && t.kind === 'movie' && (playable || !!gate.label) && <DlMovieButton gate={gate} />}
           {trailer && (
             <Focusable
               className="btn btn-circle"
@@ -468,12 +471,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
               <span>{watched ? 'Mark as unwatched' : 'Mark as watched'}</span>
               <Icon name="eye" size={20} />
             </Focusable>
-            {canDownload && (playable || !!gate.label) && (
-              <Focusable className="tmenu-row" onEnter={() => (setActionsOpen(false), setDlOpen(true))} {...gate.props} testId="title-download" label="Download to this device">
-                <span>{gate.label ? 'Download · not out yet' : 'Download'}</span>
-                <Icon name="download" size={20} />
-              </Focusable>
-            )}
             <Focusable className="tmenu-row" onEnter={() => (setActionsOpen(false), share())} testId="title-share" label="Share">
               <span>Share</span>
               <Icon name="share" size={20} />
@@ -494,7 +491,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             </FocusSection>
           </TitleMenu>
         </FocusSection>
-        {canDownload && <DownloadSheet t={t} open={dlOpen} onClose={() => setDlOpen(false)} season={seasonShown} />}
         <Modal open={dropAsk} onClose={() => setDropAsk(false)} title={`Remove ${t.title} from the NAS?`} focusKey="TITLE-REMOVE">
           <p className="muted">This deletes its files from the NAS and from Radarr / Sonarr, and it won’t be fetched again until someone requests it. Everyone’s place in it is kept.</p>
           <FocusSection focusKey="TITLE-REMOVE-ACT" className="modal-actions" row>
@@ -621,6 +617,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
         </div>
       </Modal>
     </div>
+    </DlProvider>
   );
 }
 
@@ -658,7 +655,8 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
           const gated = gateProps(why, toast);
           const ecta = playCta({ progress: e.user?.progress, played: e.user?.played, runtimeSec: (e.runtimeMin ?? 0) * 60 });
           return (
-            <Focusable key={e.id} as="div" focusKey={`EP-${s.number}-${i}`} onArrow={(dir) => (dir === 'up' && seasonCount > 1 ? (setFocus('SEASONS-btn'), false) : true)} className="card episode-tile" onEnter={() => nav(playPath(t, e.id))} {...gated} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}`}>
+            <div key={e.id} className="ep-cell">
+            <Focusable as="div" focusKey={`EP-${s.number}-${i}`} onArrow={(dir) => (dir === 'up' && seasonCount > 1 ? (setFocus('SEASONS-btn'), false) : true)} className="card episode-tile" onEnter={() => nav(playPath(t, e.id))} {...gated} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}`}>
               <div className="card-art land">
                 <Art image={e.still} />
                 <div className="land-scrim" />
@@ -682,6 +680,8 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
                 )}
               </div>
             </Focusable>
+            <DlEpisodeButton e={e} gated={notOut} />
+            </div>
           );
         })}
       </FocusSection>
@@ -839,7 +839,7 @@ function SeasonSelect({ seasons, season, setSeason }: { seasons: NonNullable<Tit
     setOpen(false);
     setTimeout(() => setFocus('SEASONS-btn'), 0);
   };
-  if (seasons.length < 2) return <div className="season-picker"><span className="season-single" data-testid="season-single">{cur.name}</span></div>;
+  if (seasons.length < 2) return <div className="season-picker"><span className="season-single" data-testid="season-single">{cur.name}</span><DlShowMenu /></div>;
   return (
     <div className="season-picker" ref={wrap}>
       <FocusSection focusKey="SEASONS" className="season-select" row>
@@ -885,6 +885,7 @@ function SeasonSelect({ seasons, season, setSeason }: { seasons: NonNullable<Tit
           ))}
         </FocusSection>
       )}
+      <DlShowMenu />
     </div>
   );
 }

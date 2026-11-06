@@ -20,8 +20,7 @@ async function signIn(page: Page) {
 test('download a movie, play it offline, delete it', async ({ page, context }) => {
   await signIn(page);
   await page.goto('/title/movie/tmdb-movie-900001');
-  await page.getByTestId('title-actions-more').click();
-  await page.getByTestId('title-download').click();
+  await page.getByTestId('title-download').click(); // the Download button on the movie page (no longer inside the ... menu)
   await page.getByTestId('dl-q-small').click();
   await page.getByTestId('dl-start').click();
 
