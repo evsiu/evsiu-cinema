@@ -52,6 +52,9 @@
   max-width: 72rem;
 }
 .avatar-tabs {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   /* 61 style rows: one scrolling line (wrapped, the D-pad would need a dozen Down presses to get past them to the faces) */
   display: flex;
   flex-wrap: nowrap;

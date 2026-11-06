@@ -66,7 +66,8 @@ html.layout-tv .psn .chip { font-size: var(--tv-lab); height: auto; min-height: 
 }
 
 /* title page: Cast & Crew groups (thin headings, no boxes) */
-.cast-groups { display: grid; gap: 1.1rem; }
+.cast-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; min-width: 0; max-width: 100%; }
+.cast-group { min-width: 0; max-width: 100%; }
 .cast-group-h { margin: 0 0 0.2rem; padding: 0 var(--gutter); font-size: 1.05rem; font-weight: 400; color: var(--ink2); letter-spacing: 0.02em; }
 html.layout-tv .cast-group-h { font-size: var(--tv-lab); }
 
