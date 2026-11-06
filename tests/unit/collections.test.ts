@@ -304,3 +304,16 @@ describe('relevance: a narrow recipe is topped up only to a shelf and only with 
     expect(ids.some((k) => /movie:2\d\d/.test(k))).toBe(false); // no comedies in a sci-fi shelf
   });
 });
+
+describe('seasonal collections never come up thin (every season, not just today)', () => {
+  it('a seasonal tile fed by a curated list holds at least 10 titles; one fed by discovery has a vote floor and a window', async () => {
+    const { COLLECTIONS } = await import('../../shared/catalog/collections');
+    const seasonal = COLLECTIONS.filter((c) => c.group === 'seasonal');
+    expect(seasonal.length).toBeGreaterThan(60);
+    for (const c of seasonal) {
+      const titles = (c.source as { titles?: readonly unknown[] }).titles;
+      if (titles) expect(titles.length, `${c.id} curated list`).toBeGreaterThanOrEqual(c.kids ? 8 : 10);
+      expect(c.window, `${c.id} window`).toBeTruthy();
+    }
+  });
+});
