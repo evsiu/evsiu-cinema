@@ -44,6 +44,7 @@ import './styles/about-sheet.css';
 import './styles/title-menu.css';
 import './styles/player-glass.css';
 import './styles/play-dock.css';
+import './styles/player-sleek.css';
 import './styles/phone-touch.css';
 import './styles/fx.css';
 import './styles/resume-ring.css';

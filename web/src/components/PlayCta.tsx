@@ -25,7 +25,7 @@ export function PlayWheel({ cta, size = 26, className = '' }: { cta: PlayCta; si
     <svg className={`pw pw-${cta.kind} ${className}`} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false" data-testid="play-wheel" data-kind={cta.kind} data-pct={Math.round(lit)}>
       <circle className="pw-track" cx="12" cy="12" r="10" fill="none" strokeWidth="2.4" />
       {cta.kind !== 'play' && <circle className="pw-arc" cx="12" cy="12" r="10" fill="none" strokeWidth="2.4" strokeLinecap="round" pathLength={100} strokeDasharray={`${lit} 100`} transform="rotate(-90 12 12)" />}
-      {cta.kind === 'again' ? <path className="pw-glyph" d="M8.2 12a3.8 3.8 0 103.8-3.8H10M10 6.4v3.6h3.6" fill="none" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /> : <path className="pw-tri" d="M10 8.2l5.6 3.8-5.6 3.8z" fill="currentColor" />}
+      {cta.kind === 'again' ? <path className="pw-glyph" d="M8.2 12a3.8 3.8 0 103.8-3.8H10M10 6.4v3.6h3.6" fill="none" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /> : <path className="pw-tri" d={cta.kind === 'play' ? 'M7.4 5.4L18 12 7.4 18.6z' : 'M9.5 7.1l6.9 4.9-6.9 4.9z'} fill="currentColor" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />}
     </svg>
   );
 }

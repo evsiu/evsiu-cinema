@@ -692,6 +692,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const [panel, setPanel] = useState<null | Panel>(null);
   const [strip, setStrip] = useState(false);
   const [more, setMore] = useState(false);
+  // TV layout: the bar is one clean row of primary controls; the volume (the remote already owns it) lives behind More
+  const tvBar = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
   const rootEl = useRef<HTMLDivElement>(null);
   // the Skip / Next cards sit just above the control panel whatever its height (More row, phone wrap)
   useEffect(() => {
@@ -2646,7 +2648,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           <Focusable className="vp-btn" focusKey="VP-play" label={playing ? 'Pause' : 'Play'} onEnter={() => (video.current!.paused ? playNow() : pauseNow())} testId="vp-playpause">
             <Icon name={playing ? 'pause' : 'play'} size={24} />
           </Focusable>
-          {!useAvPlay && (
+          {!useAvPlay && !tvBar && (
             <VolumeControl
               testId="vp-volume"
               buttonTestId="vp-mute"
@@ -2681,6 +2683,19 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         </FocusSection>
         {more && (
           <FocusSection focusKey="VP-MORE" className="vp-buttons vp-more-row" row testId="vp-more-row">
+          {!useAvPlay && tvBar && (
+            <VolumeControl
+              testId="vp-volume"
+              buttonTestId="vp-mute"
+              buttonClass="vp-btn"
+              keys="upDown"
+              slider={volumeSliderAllowed()}
+              value={vol.v}
+              muted={vol.muted}
+              onToggleMute={() => changeVolume({ v: vol.muted && vol.v === 0 ? 50 : vol.v, muted: !vol.muted })}
+              onChange={(v) => changeVolume({ v, muted: v === 0 })}
+            />
+          )}
           {!session.live && startedAt.current > 5 && (
             <Focusable className="vp-btn" label="Start over from the beginning" onEnter={() => (seekTo(0), setMore(false))} testId="vp-startover" title="Start over">
               <Icon name="restart" size={24} />
