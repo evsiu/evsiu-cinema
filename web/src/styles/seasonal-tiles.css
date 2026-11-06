@@ -1,0 +1,68 @@
+/* Season and holiday tiles (Home): the row has no heading, its tiles sit in the middle of it, and each tile's name is as large as it
+   can be without covering the art. Imported LAST (main.tsx). The size comes from components/seasonFit.ts (--bt-r = font-size / tile width,
+   set per tile from the name's length and words); here it is multiplied by the tile's own width token (--bt-w). Tile width, height and the
+   label's share of it are all derived from --bt-w, so the label can never take more than 35% of the tile's height. */
+.brand-tile-season {
+  --bt-w: 15.2rem;
+  --bt-min: 12px; /* 15 px at 720p / 22 px at 1080p on a TV: below */
+  --bt-chip: 11px;
+  --bt-r: 0.07;
+  width: var(--bt-w);
+  height: calc(var(--bt-w) / 1.7778);
+}
+@media (max-width: 760px) {
+  .brand-tile-season { --bt-w: 11.5rem; }
+}
+html.layout-tv .brand-tile-season { --bt-min: var(--tv-lab, 22px); --bt-chip: var(--tv-lab, 22px); }
+@media (min-width: 1501px) {
+  html.layout-tv .brand-tile-season { --bt-w: 19.5rem; } /* a 22 px two-line name still takes <= 35% of the tile */
+}
+
+/* the row: no heading, tiles centred when they fit; when they overflow the auto margins collapse to 0 and it scrolls from the start */
+.row-seasons .brand-track { padding-top: 1.3rem; }
+.row-seasons .brand-track > .brand-tile:first-child { margin-inline-start: auto; }
+.row-seasons .brand-track > .brand-tile:last-child { margin-inline-end: auto; }
+
+/* the label: a bounded strip along the bottom edge (its scrim is the per-art one from brands.css), type by name length */
+.brand-tile-season .bt-text {
+  max-height: 35%;
+  padding: 0 calc(var(--bt-w) * 0.06) calc(var(--bt-w) * 0.034);
+  gap: 0;
+  line-height: 1.12;
+}
+.brand-tile-season .bt-text::before { top: -1.1rem; }
+html .brand-tile-season .bt-title,
+html.layout-tv .brand-tile-season .bt-title {
+  font-size: max(var(--bt-min), calc(var(--bt-r) * var(--bt-w))) !important;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.12;
+  text-transform: none;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  /* the line boxes' glyph extent runs ~0.17em under the line height: give the clipping box that room (and take it back from the layout) so descenders are never cut and scrollHeight == clientHeight */
+  padding-bottom: 0.2em;
+  margin-bottom: -0.2em;
+  -webkit-line-clamp: 2; /* a last resort: the name is in title / aria-label in full */
+}
+/* "Coming up": a small chip in the top-right corner instead of a second text line */
+.brand-tile-season .bt-soon {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.55rem;
+  z-index: 2;
+  max-width: calc(100% - 3.2rem);
+  padding: 0.12em 0.6em;
+  border-radius: 999px;
+  background: rgba(10, 12, 18, 0.55);
+  color: rgba(255, 255, 255, 0.95);
+  font-size: max(var(--bt-chip), calc(var(--bt-w) * 0.046));
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+html.layout-tv .brand-tile-season .bt-soon { font-size: max(var(--tv-lab, 22px), calc(var(--bt-w) * 0.046)) !important; }

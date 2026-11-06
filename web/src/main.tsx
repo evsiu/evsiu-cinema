@@ -61,6 +61,7 @@ import './styles/sports-studio-events.css';
 import './styles/look-glass.css';
 import './styles/appletv.css';
 import './styles/art-fit.css'; // last of the look sheets: focal points + letterboxing of art that does not fit its slot
+import './styles/seasonal-tiles.css';
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
 startDiagnostics();

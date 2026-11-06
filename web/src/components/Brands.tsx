@@ -6,7 +6,7 @@
 // shared/catalog/brands.ts; the artwork itself arrives from GET /api/brands (signed proxy URLs).
 import { useEffect, useMemo, useState } from 'react';
 import { imgUrl } from './imgUrl';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { readSceneTone, toneVars } from './seasonTone';
 import { brandById, seasonTiles, shelfBrands, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
 import type { BrandArt, ImageRef } from '../../../shared/types';
@@ -17,6 +17,8 @@ import { Art, sizedUrl } from './art';
 import { SeasonOrnament, useCollectionsDate, useSeasonalFilled, useSeasonalOn } from './SeasonalDecor';
 import { SeasonScene } from './SeasonSceneLazy';
 import { BrandScene } from './BrandScene';
+import { fitLabel } from './seasonFit';
+import { seasonFixtures } from './seasonFixtures';
 
 // ---------- artwork (one fetch per session; absent in sources without it → wordmarks and plain glass) ----------
 
@@ -127,6 +129,8 @@ function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string
   const nav = useNavigate();
   const decor = useSeasonalOn();
   const hold = useSubtiles('season', { key: tile.key, label: tile.label }, tile.label);
+  const fit = fitLabel(tile.label); // font-size as a share of the tile's width, by the name's length and words (seasonal-tiles.css multiplies it by the tile width)
+  const soon = tile.live ? '' : tile.inDays === 1 ? 'Tomorrow' : tile.inDays ? `In ${tile.inDays} days` : 'Soon';
   /** the picture is read once (per theme) and the label's scrim set to what THIS art needs; until then the scrim is the one that is safe on anything */
   const readTone = (svg: SVGSVGElement) => {
     void readSceneTone(svg, tile.theme).then((t) => {
@@ -140,6 +144,8 @@ function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string
       focusKey={focusKey}
       extraProps={hold}
       className={`brand-tile brand-tile-season season-${tile.theme}${tile.live ? ' live' : ' upcoming'}${tile.kind === 'season' ? ' wide' : ''}`}
+      style={{ ['--bt-r' as string]: fit.ratio }}
+      title={tile.label}
       onEnter={() => nav(`/brand/${tile.key}`)}
       label={`${tile.label} — ${tile.line}`}
       testId={tile.key === 'season' ? 'brand-tile-season' : `brand-tile-${tile.key}`}
@@ -147,9 +153,10 @@ function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string
       <SeasonScene theme={tile.theme} className="bt-photo" onReady={readTone} />
       {decor && <SeasonOrnament theme={tile.theme} size={22} className="bt-orn" />}
       <span className="bt-text">
-        <span className="bt-title">{tile.label}</span>
-        <span className="bt-sub" data-testid="season-line">{tile.line}</span>
+        <span className="bt-title" data-lines={fit.lines}>{tile.label}</span>
+        {tile.live && <span className="bt-sub visually-hidden" data-testid="season-line">{tile.line}</span>}
       </span>
+      {!tile.live && <span className="bt-soon" data-testid="season-line">{soon}</span>}
     </Focusable>
   );
 }
@@ -200,15 +207,16 @@ export function BrandFamily({ brand }: { brand: BrandDef }) {
  * (Thanksgiving) or 3-4 (Christmas / Halloween), minor ones about a week; none stays past its day.
  */
 export function SeasonShelf() {
-  const { profile } = useApp();
+  const { profile, source } = useApp();
   const { at } = useCollectionsDate();
+  const loc = useLocation();
   const kids = !!profile?.isKids;
   const filled = useSeasonalFilled();
-  const seasons = useMemo(() => seasonTiles(at, { kids, only: filled }), [at, kids, filled]);
+  const fx = source.getSeasonalFilled ? undefined : seasonFixtures(loc.search); // ?seasonFx=n: synthetic names for the e2e (mock source only)
+  const seasons = useMemo(() => fx ?? seasonTiles(at, { kids, only: filled }), [fx, at, kids, filled]);
   if (!seasons.length) return null;
   return (
     <FocusSection as="section" focusKey="SEASONS" className="row row-brands row-seasons" row testId="season-shelf" ariaLabel="Seasons and holidays">
-      <div className="row-head"><h2 className="row-title">Seasons &amp; holidays</h2></div>
       <div className="row-track brand-track">
         {seasons.map((t, i) => <SeasonTileView key={t.key} tile={t} focusKey={`SEASONS-${i}`} />)}
       </div>
