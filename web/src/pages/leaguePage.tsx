@@ -7,7 +7,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
 import { SportsTimeline } from '../components/SportsTimeline';
-import { ErrorNote } from '../components/ui';
+import { EmptyState, ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { channelsForLeague, hasTable, leagueById, rankingKind, leagueTheme, teamKey, type League, type LeagueLeaders, type SportGame, type SportNewsItem, type SportSide } from '../../../shared/sports';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
@@ -69,10 +69,15 @@ function LeagueKicker({ group, tagline }: { group: string; tagline?: string }) {
   return <small className="lg-kicker" ref={ref} title={full}>{text}</small>;
 }
 
+function UnknownLeague() {
+  const nav = useNavigate();
+  return <EmptyState title="That league isn’t covered here" primary={{ label: 'All sports', onEnter: () => nav('/sports'), testId: 'league-back' }} />;
+}
+
 export function LeaguePage() {
   const { id = '' } = useParams();
   const league = leagueById(id);
-  if (!league) return <div className="page"><p className="empty">That league isn’t covered here.</p></div>;
+  if (!league) return <UnknownLeague />;
   return <LeagueBody key={league.id} league={league} />;
 }
 
