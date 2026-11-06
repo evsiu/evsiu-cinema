@@ -138,6 +138,8 @@ export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d:
   app.post<{ Body: CreateBody }>(API.downloads, { bodyLimit: 16 * 1024 }, async (req) => {
     const s = d.session(req);
     d.limit('request', s.userId);
+    // Kids profiles never download (the app hides the controls; this is the same rule on the server)
+    if (s.profile?.isKids) throw new HttpError(403, 'Downloads aren’t available on this profile.', undefined, 'download_not_allowed');
     if (d.tunnelBlocked(req)) throw new HttpError(403, 'Downloads don’t go through the Cloudflare tunnel. Use home Wi-Fi/Ethernet or Tailscale.');
     const b = req.body ?? ({} as CreateBody);
     const quality: DownloadQuality = b.quality && b.quality in DOWNLOAD_QUALITY ? b.quality : DEFAULT_DOWNLOAD_QUALITY;

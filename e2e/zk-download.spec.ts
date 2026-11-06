@@ -1,0 +1,108 @@
+// Download controls (mock project): a Download button on movie pages, per-episode icons and a Download menu on show pages, and no
+// "whole season / get season" wording on Home, rails or tiles. Pictures: SHOTS=<dir>.
+import { expect, test, type Page } from '@playwright/test';
+
+const SHOTS = process.env.SHOTS;
+const shot = async (page: Page, name: string) => void (SHOTS && (await page.screenshot({ path: `${SHOTS}/${name}.png` })));
+const BAD = /whole season|get season|get all|prepare season|download season|download all/i;
+
+/** the browser's storage estimate is the sandbox disk's: pin it so the guard is tested, not the machine */
+const disk = (page: Page, usage: number, quota: number) => page.addInitScript(([u, q]) => { Object.defineProperty(navigator.storage, 'estimate', { value: async () => ({ usage: u, quota: q }), configurable: true }); }, [usage, quota] as const);
+
+async function signIn(page: Page, who = 'edison', q = '') {
+  await page.goto(`/profiles?mockSpeed=6${q}`);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/profiles?mockSpeed=6${q}`);
+  await page.getByTestId(`profile-${who}`).click();
+  await expect(page.getByTestId('home')).toBeVisible();
+}
+
+test('Home and rails carry no season download wording or download buttons', async ({ page }) => {
+  await signIn(page);
+  await page.waitForTimeout(500);
+  expect(await page.getByTestId('home').innerText()).not.toMatch(BAD);
+  await expect(page.locator('[data-testid^="title-download"], [data-testid^="ep-download"], [data-testid="dl-menu"]')).toHaveCount(0);
+  await shot(page, 'home');
+  await page.goto('/movies?mockSpeed=6');
+  expect(await page.locator('body').innerText()).not.toMatch(BAD);
+});
+
+test('movie page: Download -> confirm panel (size, free space) -> downloading -> downloaded -> remove', async ({ page }) => {
+  await disk(page, 5e9, 500e9);
+  await signIn(page);
+  await page.goto('/title/movie/m-glasshouse');
+  const btn = page.getByTestId('title-download');
+  await expect(btn).toBeVisible();
+  await expect(btn).toContainText('Download');
+  await shot(page, 'movie');
+  await btn.click();
+  await expect(page.getByTestId('dl-size')).toContainText(/GB|MB/);
+  await expect(page.getByTestId('dl-free')).not.toHaveText('…');
+  await shot(page, 'movie-confirm');
+  await page.getByTestId('dl-q-small').click();
+  await page.getByTestId('dl-start').click();
+  await expect(btn).toContainText(/Downloading/);
+  await expect(page.getByTestId('dl-ring')).toBeVisible();
+  await expect(btn).toContainText('Downloaded', { timeout: 20_000 });
+  await btn.click();
+  await expect(page.getByTestId('dl-manage-note')).toContainText('Nothing is kept on the NAS');
+  await page.getByTestId('dl-remove').click();
+  await expect(btn).toContainText(/^\s*Download\s*$/);
+});
+
+test('show page: per-episode icon, Download menu with season / all, confirm shows count + size + free', async ({ page }) => {
+  await disk(page, 5e9, 500e9);
+  await signIn(page);
+  await page.goto('/title/show/s-lowtide');
+  await expect(page.getByTestId('title-download')).toHaveCount(0); // not a primary hero button on a show
+  const icon = page.getByTestId('ep-download-1-1');
+  await expect(icon).toBeVisible();
+  await page.getByTestId('dl-menu').click();
+  await expect(page.getByTestId('dl-menu-season')).toBeVisible();
+  await expect(page.getByTestId('dl-menu-all')).toBeVisible();
+  await page.evaluate(() => document.querySelector('[data-testid="section-episodes"]')?.scrollIntoView({ block: 'start' }));
+  await shot(page, 'show-menu');
+  await page.getByTestId('dl-menu-season').click();
+  await expect(page.getByTestId('dl-count')).toContainText(/\d+ episodes?/);
+  await expect(page.getByTestId('dl-size')).toContainText(/GB|MB/);
+  await expect(page.getByTestId('dl-free')).not.toHaveText('…');
+  await shot(page, 'show-confirm');
+  await page.getByTestId('dl-cancel').click();
+  // one episode
+  await icon.click();
+  await page.getByTestId('dl-q-small').click();
+  await page.getByTestId('dl-start').click();
+  await expect(icon).toHaveClass(/dl-working|dl-done/);
+  await expect(icon).toHaveClass(/dl-done/, { timeout: 20_000 });
+  await shot(page, 'show-episode-done');
+  expect(await page.getByTestId('title-page').innerText()).not.toMatch(/whole season|get season|prepare season/i);
+});
+
+test('Kids and guest profiles see no Download controls (an allowed title opens, the controls are absent)', async ({ page }) => {
+  for (const who of ['kids', 'guest']) {
+    await signIn(page, who);
+    await page.goto(who === 'kids' ? '/title/movie/m-bolt' : '/title/movie/m-glasshouse');
+    await expect(page.getByTestId('title-play')).toBeVisible();
+    await expect(page.getByTestId('title-download')).toHaveCount(0);
+    await page.goto(who === 'kids' ? '/title/show/s-tinker' : '/title/show/s-lowtide');
+    await expect(page.getByTestId('title-play')).toBeVisible();
+    await expect(page.getByTestId('dl-menu')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="ep-download"]')).toHaveCount(0);
+  }
+  // and the control is there for a regular profile on the same kind of page
+  await signIn(page);
+  await page.goto('/title/movie/m-bolt');
+  await expect(page.getByTestId('title-download')).toBeVisible();
+});
+
+test('the storage guard refuses a download that would not leave the reserve free (and says why)', async ({ page }) => {
+  await disk(page, 1e9, 3e9); // 2 GB free, 1 GB reserve
+  await signIn(page);
+  await page.goto('/title/movie/m-glasshouse');
+  await page.getByTestId('title-download').click();
+  await expect(page.getByTestId('dl-refuse')).toContainText(/only .* free on this device/);
+  await expect(page.getByTestId('dl-start')).toHaveClass(/disabled/);
+  await page.getByTestId('dl-start').click({ force: true });
+  await expect(page.getByTestId('dl-ring')).toHaveCount(0);
+  await shot(page, 'refuse');
+});

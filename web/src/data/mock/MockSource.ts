@@ -919,6 +919,30 @@ export class MockSource implements CinemaSource {
     return [...this.jobs.keys()];
   }
 
+  /** Downloads (demo / e2e): a licence ledger in memory and a tiny data: file in place of the stream, so the whole flow (confirm, progress, saved, remove) runs without a server */
+  private dlLedger = new Map<string, import('../../../../shared/downloads').DownloadView>();
+  downloadApi(): import('../../downloads/engine').DownloadApi {
+    const L = this.dlLedger;
+    const view = (r: import('../../../../shared/downloads').DownloadView) => ({ ...r, remainingMs: r.expiresAt - Date.now() });
+    return {
+      create: async (b) => {
+        await delay(1500);
+        const now = Date.now();
+        const id = `mock-dl-${now}-${L.size}`;
+        const rec = { id, profile: this.profile?.id ?? 'p', titleId: b.titleId, episodeId: b.episodeId, kind: b.kind ?? 'movie', title: this.get(b.titleId)?.title ?? 'Title', deviceId: b.deviceId, deviceName: b.deviceName, quality: b.quality, issuedAt: now, expiresAt: now + 14 * 86_400_000, state: 'issued', remainingMs: 14 * 86_400_000 } as import('../../../../shared/downloads').DownloadView;
+        L.set(id, rec);
+        const session = { protocol: 'direct', url: reelMp4, durationSec: 600, audioTracks: [], subtitleTracks: [], chapters: [] } as unknown as import('../../../../shared/types').PlaybackSession;
+        return { download: view(rec), session, estimateBytes: 1_000_000 };
+      },
+      complete: async (id) => { const r = L.get(id)!; r.state = 'ready'; return view(r); },
+      failed: async (id) => void (L.get(id) && (L.get(id)!.state = 'failed')),
+      played: async (id) => view(L.get(id)!),
+      renew: async (id) => view(L.get(id)!),
+      revoke: async (id) => void L.delete(id),
+      list: async () => [...L.values()].map(view),
+    };
+  }
+
   /**
    * "Cancel" on the Preparing screen, as the BFF does it (server/src/catalog.ts cancelPrepare): stop the fetch and keep nothing. A title (or
    * episode) the library already holds is kept; for a show, the episodes already in the library stay and are counted.
