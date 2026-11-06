@@ -125,6 +125,11 @@ export function TabGoo({ path }: { path: string }) {
  * selection (re-measure). Capable devices only: on a TV / Lite / Off it renders nothing and the plain pill stays.
  */
 export function SegGoo({ sel }: { sel: string }) {
+  void sel;
+  return null; // retired: the metaball look lives in the loader only (one consistent use); the plain pill stays
+}
+
+export function SegGooRetired({ sel }: { sel: string }) {
   const ok = useCanAfford();
   const Impl = gooeyTabs.use(ok);
   const probe = useRef<HTMLSpanElement>(null);

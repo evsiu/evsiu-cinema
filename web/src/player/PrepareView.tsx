@@ -41,8 +41,8 @@ function useStageWeights(kind: PrepareKind): StageWeights {
 function useLoaderSize(): number {
   const calc = () => {
     const w = window.innerWidth, h = window.innerHeight;
-    const byW = w >= 1600 ? 300 : w >= 861 ? 232 : 184;
-    return Math.max(150, Math.min(byW, Math.round(h * 0.36)));
+    const byW = w >= 1600 ? 560 : w >= 861 ? 400 : 260;
+    return Math.max(200, Math.min(byW, Math.round(h * 0.56)));
   };
   const [n, setN] = useState(calc);
   useEffect(() => {
@@ -173,7 +173,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
       <div className="prepare-layout">
         {/* the one indicator: the swarm. Always mounted (never remounted between states), so every change is a glide */}
         <div className="prepare-loader" data-testid="prepare-loader" data-progress={progress === null ? "" : progress.toFixed(2)}>
-          <GlassLoader size={loaderSize / 1.25} label={`Preparing: ${stageName}`} progress={progress} art={art} failed={failed} ready={last?.step === 'ready'} stalled={stalledNow} shedSeq={view.retries} taskKey={startKey} />
+          <GlassLoader size={loaderSize} label={`Preparing: ${stageName}`} progress={progress} art={art} failed={failed} ready={last?.step === 'ready'} stalled={stalledNow} shedSeq={view.retries} taskKey={startKey} />
           <span className="prepare-stage" data-testid="prepare-stage" aria-live="polite">{stageName}</span>
           {hint && <span className="prepare-hint" data-testid="prepare-hint">{hint}</span>}
         </div>
