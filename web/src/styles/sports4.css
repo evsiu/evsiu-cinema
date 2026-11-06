@@ -446,7 +446,7 @@ html.layout-tv .s4-hero.k-in::before, html.layout-tv .s4-slide { animation: none
   .s4-feat-body { flex-direction: column; }
   .s4-feat-board { grid-template-columns: minmax(0, 1fr); gap: .8rem; }
   .s4-feat-side { grid-template-columns: auto minmax(0, 1fr) auto; gap: .8rem; }
-  .s4-feat-side .tb { width: 56px !important; height: 56px !important; font-size: 1.1rem !important; }
+  .s4-feat-side .tb { width: 56px !important; height: 56px !important; }
   .s4-feat-name b { font-size: 1.15rem; }
   .s4-feat-score { font-size: 2.8rem; }
   .s4-feat-info { grid-auto-flow: column; justify-content: start; align-items: center; max-width: none; gap: .6rem; }
@@ -455,7 +455,7 @@ html.layout-tv .s4-hero.k-in::before, html.layout-tv .s4-slide { animation: none
   .st-l10, .st-l10c { display: none; }
   .st-name { font-size: .95rem; }
   .st-team { gap: .5rem; }
-  .st-team .tb { width: 24px !important; height: 24px !important; font-size: .55rem !important; }
+  .st-team .tb { width: 24px !important; height: 24px !important; }
   .st-grid > span { font-size: .92rem; }
   .st-head { top: 0; }
   .st-legend { font-size: .78rem; }
@@ -472,7 +472,7 @@ html.layout-tv .s4-hero.k-in::before, html.layout-tv .s4-slide { animation: none
   .s4-news-lead b { font-size: 1.25rem; }
   .s4-hero { min-height: 0; padding: 1rem 1rem 1.1rem; border-radius: 24px; }
   .s4-board { gap: .4rem; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
-  .s4-hs .tb { width: 64px !important; height: 64px !important; font-size: 1.2rem !important; }
+  .s4-hs .tb { width: 64px !important; height: 64px !important; }
   .s4-nums.vs span { font-size: 1.5rem; }
   .s4-nums span { font-size: 1.2rem; }
   .s4-mid small { font-size: .78rem; max-width: 7rem; }

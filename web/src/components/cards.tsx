@@ -47,21 +47,23 @@ function serviceChip(t: TitleSummary): string | undefined {
 /**
  * The layered artwork of a focusable card (focus engine): lift wrapper (scale + lift + shadow) → idle wobble →
  * tilt (3D, from --rx/--ry) → artwork layer and title/logo layer that parallax against the tilt, plus the sheen.
- * Placeholder posters draw their title as a separate Jost layer, so it floats above the art like a real logo layer.
+ * A placeholder poster (no picture, or one that failed) is a quiet gradient (no text in the art itself) with the title as ONE layer on it; the caption under it then leaves its title out (.fx-lift.ph + .card-meta, apple.css) -- it used to be printed three times (in the art, as a layer, in the caption). On a TV only the focused poster has a caption, so the layer is what names the others.
  */
-export function FxArt({ image, title, logo, variant, w, children }: { image: ImageRef; title: string; logo?: ImageRef; variant: 'poster' | 'land'; w: number; children?: ReactNode }) {
-  const placeholder = image.kind === 'proc' && image.variant === 'poster';
-  const art: ImageRef = placeholder ? { ...image, variant: 'cover' } : image;
+export function FxArt({ image, title, logo, variant, w, children }: { image: ImageRef; title?: string; logo?: ImageRef; variant: 'poster' | 'land'; w: number; children?: ReactNode }) {
+  // a poster with no picture (none given, or the picture failed to load) is a placeholder
+  const [failed, setFailed] = useState(false);
+  const placeholder = variant === 'poster' && !!title && ((image.kind === 'proc' && image.variant === 'poster') || failed);
+  const art: ImageRef = image.kind === 'proc' && image.variant === 'poster' ? { ...image, variant: 'cover' } : image;
   return (
-    <div className="fx-lift">
+    <div className={`fx-lift${placeholder ? ' ph' : ''}`}>
       <div className="fx-shadow" aria-hidden="true" />
       <div className="fx-breathe">
         <div className={`fx-tilt card-art ${variant === 'poster' ? 'poster' : 'land'}`}>
           <div className="fx-art">
-            <Art image={art} alt="" w={w} fb={variant === "poster" ? "cover" : "still"} />
+            <Art image={art} alt="" w={w} fb={variant === "poster" ? "cover" : "still"} onFallback={variant === 'poster' ? setFailed : undefined} />
           </div>
           {placeholder && (
-            <div className={`fx-logo poster-type pt-${typeStyleFor(image.seed)}`} aria-hidden="true">
+            <div className={`fx-logo poster-type pt-${typeStyleFor(image.kind === 'proc' ? image.seed : title!)}`} aria-hidden="true">
               <span>{title}</span>
             </div>
           )}
@@ -91,7 +93,7 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused }: { t: Tit
       as="div"
       focusKey={focusKey}
       extraProps={hold}
-      className="card poster-card fx"
+      className={`card poster-card fx${posterCta.kind === 'resume' ? ' poster-resuming' : ''}`}
       onEnter={
         onOpen ??
         (() => {
@@ -210,7 +212,7 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
     >
       <FxArt image={ep?.still ?? t.backdrop} title={t.title} logo={t.logo} variant="land" w={400}>
         <div className="land-scrim" />
-        <span className="land-title" aria-hidden="true">{t.title}</span>
+        {ep && <span className="land-title" aria-hidden="true">{t.title}</span>}
         {resuming && (
           <>
             <span className="pw-chip" data-testid="land-wheel"><PlayWheel cta={cta} /></span>

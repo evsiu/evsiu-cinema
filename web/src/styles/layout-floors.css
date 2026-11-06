@@ -244,3 +244,31 @@ html.layout-tv .bt-title { -webkit-line-clamp: 3; }
 html.layout-tv { --chip-h: 1.7rem; }
 .poster-chip { height: var(--chip-h); box-sizing: border-box; }
 .poster-avail { height: var(--chip-h); display: flex; align-items: center; justify-content: flex-end; }
+
+/* ---- the player's sheets (Info / InSight / Subtitles / Audio) and its time row: the same floors and sizes as every other page ----
+   They were 0.85 rem (11.9 px at 1280x720, 13.6 px at 1080p) on every layout, and on a TV the figures-and-labels row of the controls bar had its chapter
+   name at the figure size (28 px) next to a 22 px "Language" label, while the mono lines of the Info sheet were 1.375 rem and the text above them 12 px. */
+html:not(.layout-tv) .vp-panel h3,
+html:not(.layout-tv) .vp-panel p,
+html:not(.layout-tv) .vp-note,
+html:not(.layout-tv) .vp-cast-item small { font-size: max(14px, 0.85rem); }
+html.layout-tv .vp-panel h3,
+html.layout-tv .vp-panel p,
+html.layout-tv .vp-note,
+html.layout-tv .vp-cast-item b,
+html.layout-tv .vp-cast-item small,
+html.layout-tv .vp-opt,
+html.layout-tv .vp .vp-meta,
+html.layout-tv .vp .vp-why,
+html.layout-tv .vp .vp-why li,
+html.layout-tv .vp .vp-opt-time,
+html.layout-tv .vp .vp-state,
+html.layout-tv .vp .vp-status,
+html.layout-tv .vp .vp-times > span.vp-chapter-name { font-size: max(var(--tv-lab), 1rem) !important; }
+html.layout-tv .vp-panel h3 { letter-spacing: 0.1em; }
+
+/* a position restore owns the page's y: scroll anchoring would shift it when lanes above mount (r43 overshoot) */
+html.restoring, html.restoring #main { overflow-anchor: none; }
+
+/* the Resume pill fills the row on a tablet / phone: the 1.08 focus scale pushed its right edge 3 px past the screen (sideways scroll); the inverted colours carry the focus there */
+@media (max-width: 1000px) { html:not(.layout-tv).kbd .title-page .title-actions .btn-capsule.is-focused { transform: none; } }

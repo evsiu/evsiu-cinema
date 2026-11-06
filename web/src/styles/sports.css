@@ -33,9 +33,8 @@
 .sg-story { font-size: .8rem; opacity: .7; line-height: 1.35; }
 .tb { border-radius: 50%; object-fit: contain; flex: none; display: inline-block; }
 .tb.flag { object-fit: cover; box-shadow: 0 0 0 1px rgba(255,255,255,.15); }
-/* letters in a fallback badge: 14px floor (22px on the TV, 15px at 1280); the circle (--bs = its size) grows into a pill when three letters need more room */
-.tb-fallback { --tb-floor: 14px; display: inline-grid; place-items: center; font-weight: 500; letter-spacing: 0; font-size: max(var(--tb-floor), calc(var(--bs, 40) * .34px)); line-height: 1; padding: 0 .3em; box-sizing: border-box; min-width: max-content; border-radius: 999px; white-space: nowrap; overflow: visible; text-overflow: clip; }
-html.layout-tv .tb-fallback { --tb-floor: var(--tv-lab, 22px); }
+/* a missing crest: a disc in the team colour, exactly as big as the picture it replaces (never a pill), letters sized in Badge (pages/sportsHub.tsx) at no less than the text floor */
+html .tb.tb-fallback { display: inline-flex; align-items: center; justify-content: center; font-weight: 500; letter-spacing: 0; line-height: 1; padding: 0; min-width: 0; box-sizing: border-box; border-radius: 50%; white-space: nowrap; overflow: hidden; text-overflow: clip; font-synthesis: none; }
 .sg-field, .sg-bouts { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
 .sg-field li { display: flex; align-items: center; gap: 8px; font-size: .88rem; }
 .sg-field li b { width: 1.6em; opacity: .6; font-variant-numeric: tabular-nums; } .sg-field li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

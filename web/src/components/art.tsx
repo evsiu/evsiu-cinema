@@ -112,7 +112,7 @@ type Fallback = Extract<ImageRef, { kind: 'proc' }>['variant'] | 'text' | 'none'
  *    procedural art (or the alt text for logos) — never a blank or stuck placeholder;
  *  - the BlurHash shows while it loads; the request width is measured (never a small image upscaled).
  */
-export function Art({ image, alt = '', className = '', eager, w, fb = 'still', under }: { image?: ImageRef; alt?: string; className?: string; eager?: boolean; w?: number; fb?: Fallback; /** a picture already on screen to keep showing until this one has loaded */ under?: string }) {
+export function Art({ image, alt = '', className = '', eager, w, fb = 'still', under, onFallback }: { image?: ImageRef; /** called with true when the picture failed and the placeholder is showing, false when the real one is back */ onFallback?: (placeholder: boolean) => void; alt?: string; className?: string; eager?: boolean; w?: number; fb?: Fallback; /** a picture already on screen to keep showing until this one has loaded */ under?: string }) {
   const raw = imageUrl(image);
   const remote = !!raw && image?.kind === 'url';
   const [src, setSrc] = useState<string | undefined>(remote ? undefined : raw);
@@ -161,6 +161,12 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
   }, [raw]);
   const failedRef = useRef(false);
   failedRef.current = failed;
+  // a card tells its title layer when this picture has been replaced by the placeholder (see FxArt)
+  const told = useRef(false);
+  useEffect(() => {
+    if (!onFallback) return;
+    if (failed !== told.current) { told.current = failed; onFallback(failed); }
+  }, [failed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // eager art (heroes, backdrops, logos) is measured and requested before the first paint
   useLayoutEffect(() => {
