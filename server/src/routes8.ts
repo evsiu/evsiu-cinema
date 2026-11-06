@@ -523,7 +523,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (!admin) return;
     bootAudit = true;
     void runCatalogAudit(catalog, admin).then((r) => {
-      app.log.info({ audit: r.summary, thinSeasonal: r.thinSeasonal }, 'catalog audit (boot)');
+      app.log.info({ audit: r.summary, thinSeasonal: r.thinSeasonal, thinCollections: r.thinCollections, badPages: r.pages.filter((x) => x.error || x.problems.length).map((x) => ({ page: x.page, error: x.error, thinRows: x.thinRows, problems: x.problems.slice(0, 8) })) }, 'catalog audit (boot)');
       for (const c of r.seasonal) app.log.info({ seasonal: c.id, day: c.day, n: c.titles, sample: c.sample.join(' | ') }, 'seasonal tile');
     }).catch(() => undefined);
   }, 60_000).unref();
