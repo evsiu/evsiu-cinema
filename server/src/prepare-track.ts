@@ -6,6 +6,7 @@
 // The time left is not made up either: finished preparations are recorded (how long a movie / an episode really took here) and
 // the typical time is their median. Before there are any, a conservative default is used and flagged as such.
 import type { PrepareEvent, PrepareStep } from '../../shared/types';
+import { stageIdFor } from '../../shared/prepare-progress';
 
 const ORDER: PrepareStep[] = ['requested', 'searching', 'found', 'mounted', 'library', 'ready'];
 const idx = (s: PrepareStep): number => ORDER.indexOf(s);
@@ -20,6 +21,8 @@ export interface TrackedEvent extends PrepareEvent {
   typicalFrom: 'history' | 'default';
   /** the Ready was withdrawn (AltMount repaired / replaced the file, or the Ready probe failed): when it was noticed */
   replacingSince?: number;
+  /** ms since the stage, sub-progress, retry count or queue position last changed (the stall detector's input; survives a re-opened screen) */
+  idleMs: number;
 }
 
 interface Rec {
@@ -37,6 +40,9 @@ interface Rec {
   learned?: boolean;
   /** start() ran for this record (a request really went out). A record made by a status poll alone has no true start. */
   began: boolean;
+  /** the last time anything visible changed, and what "visible" looked like then */
+  changedAt: number;
+  sig: string;
 }
 
 export interface TrackStore {
@@ -97,7 +103,7 @@ export class PrepareTracker {
     // only a request that really began keeps its clock: a record a status poll made earlier (the title page asking, a screen opened before the
     // request went out) used to win here, and the screen then showed minutes "elapsed" for a request that had just started (stale 184 s)
     if (r && r.began && !r.doneAt && t - r.seen < STALE_MS) return;
-    this.recs.set(key, { startedAt: t, furthest: 0, progress: 0, message: '', reached: { requested: 0 }, seen: t, began: true });
+    this.recs.set(key, { startedAt: t, furthest: 0, progress: 0, message: '', reached: { requested: 0 }, seen: t, began: true, changedAt: t, sig: '' });
     this.listener?.onStart?.(key, key.split('|')[2] || key.includes('tmdb-tv') ? 'episode' : 'movie');
   }
 
@@ -119,7 +125,7 @@ export class PrepareTracker {
     if (r && (t - r.seen > STALE_MS || (r.doneAt !== undefined && t - r.doneAt > DONE_MS))) r = undefined;
     if (!r) {
       // already there when first asked about: nothing was waited for
-      r = { startedAt: t, furthest: 0, progress: 0, message: '', reached: {}, seen: t, began: false };
+      r = { startedAt: t, furthest: 0, progress: 0, message: '', reached: {}, seen: t, began: false, changedAt: t, sig: '' };
       this.recs.set(key, r);
     }
     r.seen = t;
@@ -164,6 +170,10 @@ export class PrepareTracker {
         r.replacingSince = undefined;
       }
     }
+    // the stage id of the event as it is NOW (not clamped forward: a retry says 'searching' again, `retries` says why), and how long nothing has changed
+    const stageId = out.stageId ?? stageIdFor(out);
+    const sig = `${out.step}|${out.stage ?? ''}|${stageId ?? ''}|${Math.round(out.progress * 100)}|${out.sub?.done ?? ''}|${out.queue?.ahead ?? ''}|${out.retries ?? ''}`;
+    if (sig !== r.sig) { r.sig = sig; r.changedAt = t; }
     const typ = this.typical(kind);
     let etaSec = out.etaSec;
     if (etaSec === undefined && out.step !== 'ready' && out.step !== 'failed') {
@@ -171,7 +181,7 @@ export class PrepareTracker {
       // past the typical time there is no honest number: say nothing rather than count down from a guess
       etaSec = left > 3 ? Math.ceil(left) : undefined;
     }
-    return { ...out, etaSec, elapsedMs: elapsed, reachedMs: { ...r.reached }, typicalSec: typ.sec, typicalFrom: typ.from, ...(r.replacingSince !== undefined && out.step !== 'ready' ? { replacingSince: r.replacingSince } : {}) };
+    return { ...out, ...(stageId ? { stageId } : {}), etaSec, idleMs: t - r.changedAt, elapsedMs: elapsed, reachedMs: { ...r.reached }, typicalSec: typ.sec, typicalFrom: typ.from, ...(r.replacingSince !== undefined && out.step !== 'ready' ? { replacingSince: r.replacingSince } : {}) };
   }
 
   private learn(kind: string, sec: number): void {
