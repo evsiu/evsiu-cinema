@@ -23,7 +23,7 @@
 // Sound (Settings → Preview sound, on by default): after the reveal, ramped over 400 ms, when the page has had a user
 // activation (TVs: always); refused → muted, and the toggle stays so one click enables it (saved as the setting).
 import { constrainedNetwork } from '../app/netinfo';
-import { previewLevel, TV_VOLUME_SCALE } from './previewGain';
+import { previewLevel, soundTogglePatch, TV_VOLUME_SCALE } from './previewGain';
 import { detectBars, fillTransform } from '../../../shared/letterbox';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../../../shared/types';
@@ -803,7 +803,7 @@ export function usePreviewSound(resetKey: unknown): { sound: boolean; toggle: ()
     sound,
     toggle: () => {
       setRefused(false);
-      setSettings({ ...settings, previewSound: !sound });
+      setSettings({ ...settings, ...soundTogglePatch(sound, volume) });
     },
     onBlocked: () => setRefused(true),
     volume,

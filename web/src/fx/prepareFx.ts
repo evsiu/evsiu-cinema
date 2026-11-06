@@ -18,7 +18,7 @@ export interface PrepareFxIn {
   offline: boolean;
   /** retries counted by the progress model (view.retries) */
   retries: number;
-  /** reduced motion / fx off: no spikes (a static ring), no forming shape */
+  /** reduced motion / fx off: a static outline ring, no forming shape */
   still: boolean;
 }
 
@@ -27,7 +27,7 @@ export const BASE_FX: FxInput = { stageColor: 'hybrid', lively: 0.6, hueDrift: 5
 /** below this canvas size the loader stays the plain solid swarm */
 export const FX_MIN_PX = 80;
 
-/** the first retry is quiet (the lab's gating note: one failed source is normal); from the second the crown flashes, each a little longer-lived (the engine's wear) */
+/** the first retry is quiet (the lab's gating note: one failed source is normal); from the second the swarm flashes red, each a little longer-lived (the engine's wear) */
 export const flashSeq = (retries: number): number => Math.max(0, retries - 1);
 
 export function prepareFx(i: PrepareFxIn): FxInput | undefined {
@@ -36,13 +36,14 @@ export function prepareFx(i: PrepareFxIn): FxInput | undefined {
   // a shape formed from the swarm only where motion is allowed; with it off the old merge-and-settle stays
   if (!i.still && !i.failed) fx.finish = 'check2';
   if (i.failed) {
-    // persistent failure: the crown stays, muted red (reduced motion: the static ring)
+    // persistent failure: the swarm forms an exclamation mark, muted red (reduced motion: the static ring)
     fx.err = 1;
     fx.errKind = 'fatal';
-    fx.errStyle = 'crown';
+    fx.glyph = 'g:exclaim';
   } else if (i.cancelling) {
     fx.err = 1;
     fx.errKind = 'cancelled';
+    fx.glyph = 'g:cross';
   } else if (i.offline) {
     fx.err = 1;
     fx.errKind = 'offline';
@@ -52,6 +53,7 @@ export function prepareFx(i: PrepareFxIn): FxInput | undefined {
   } else if (i.noRelease) {
     fx.err = 1;
     fx.errKind = 'nofound';
+    fx.glyph = 'g:question';
   } else if (i.paused) {
     fx.glyph = 'g:pause';
   }

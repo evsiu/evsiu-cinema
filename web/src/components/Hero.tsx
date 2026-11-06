@@ -28,6 +28,10 @@ const focalVars = (img: TitleSummary['backdrop'] | undefined) => {
   return f ? ({ '--focal-x': `${Math.round(f.x * 100)}%`, '--focal-y': `${Math.round(f.y * 100)}%` } as React.CSSProperties) : undefined;
 };
 
+/** phones held upright get the portrait poster (the 16:9 backdrop would be sliced to a strip); TV, tablets and landscape keep the backdrop */
+const portraitPhone = (): boolean => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 600px) and (orientation: portrait)').matches && !document.documentElement.classList.contains('layout-tv');
+const heroArt = (x: TitleSummary | undefined, p: boolean) => (p ? x?.poster : x?.backdrop);
+
 let heroVisible = true;
 let lastKeyAt = 0;
 if (typeof window !== 'undefined') window.addEventListener('keydown', () => (lastKeyAt = performance.now()), { capture: true, passive: true });
@@ -35,6 +39,7 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', () => (las
 
 export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary[]; kicker?: string; focusKey?: string }) {
   const [i, setI] = useState(0);
+  const [pp] = useState(portraitPhone);
   const [prev, setPrev] = useState<number | null>(null);
   const [inList, setInList] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState(false);
@@ -303,10 +308,10 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     // The focus region is only the text/buttons block: the rows below rise into the hero's bottom scrim, and
     // spatial navigation measures regions, so a full-height region would make Down skip the first row.
     <section className="hero" {...swipeHandlers} data-row="" data-top="" data-testid="hero" aria-label={kicker ?? 'Featured'} ref={root} data-rotated={prev !== null ? '' : undefined} data-slide={slide ?? undefined}>
-      <div className="hero-art" aria-hidden="true" ref={art} data-testid="hero-art" style={focalVars(t.backdrop)}>
-        {prev !== null && prev !== i && <Art key={`p${items[prev]?.id}`} image={items[prev]?.backdrop} className="hero-img out" eager />}
-        {peek !== null && peek !== i && <Art key={`k${items[peek]?.id}`} image={items[peek]?.backdrop} className="hero-img peek" eager />}
-        <Art key={t.id} image={t.backdrop} className="hero-img in kenburns" eager fb="backdrop" />
+      <div className="hero-art" aria-hidden="true" ref={art} data-testid="hero-art" style={focalVars(heroArt(t, pp))}>
+        {prev !== null && prev !== i && <Art key={`p${items[prev]?.id}`} image={heroArt(items[prev], pp)} className="hero-img out" eager />}
+        {peek !== null && peek !== i && <Art key={`k${items[peek]?.id}`} image={heroArt(items[peek], pp)} className="hero-img peek" eager />}
+        <Art key={t.id} image={heroArt(t, pp)} className="hero-img in kenburns" eager fb={pp ? 'poster' : 'backdrop'} />
         {pvFor === t.id && <TrailerPreview key={`v${t.id}`} t={t} active={preview} sound={sound} volume={pvVolume} onSoundBlocked={soundBlocked} onPlaying={setPlaying} onActivate={() => (noteTitle(t), nav(titlePath(t)))} className="hero-preview" testId="hero-preview" />}
         <div className="scrim-left" />
         <div className="scrim-bottom" />

@@ -13,3 +13,9 @@ export const playerGain = (volume: number): number => Math.pow(Math.max(0, Math.
 export const TV_VOLUME_SCALE = 1.0;
 /** the level a preview plays at for a Settings volume (0-100): the taper x the device scale, always within 0..1 */
 export const previewLevel = (volume: number, tv: boolean): number => Math.min(1, previewGain(volume) * (tv ? TV_VOLUME_SCALE : 1));
+
+/** The settings change a click on the speaker button makes. Turning sound ON while the level is 0 (the slider was dragged to 0, or playback is muted) would stay silent, so it comes back at the default 60 % (custom). */
+export const soundTogglePatch = (sound: boolean, volume: number): { previewSound: boolean; previewVolume?: number; previewVolumeMode?: 'custom' } => {
+  const on = !sound;
+  return on && volume <= 0 ? { previewSound: true, previewVolume: 60, previewVolumeMode: 'custom' } : { previewSound: on };
+};

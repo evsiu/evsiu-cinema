@@ -14,15 +14,8 @@ import type { RGB } from './swarm';
 export interface FxUniforms {
   live: number;
   ph: number;
-  spike: number;
-  /** glossy-ferrofluid shading amount (the cone crown) */
-  gloss?: number;
-  s1: number;
-  s2: number;
+  /** outline ring amount (reduced motion: an error cue that needs no motion) */
   ring: number;
-  /** spike style weights: [crown, hedgehog, horns, poles] and [horn, wave, tremble, horn direction] */
-  k: [number, number, number, number];
-  j: [number, number, number, number];
   /** gradient anchor bias -1..1 (palette coordinate shift) */
   bias?: number;
   /** layer weights of the livelier gradient: flow, iridescent rim, inner glow, specular (default all 1; the lab turns them off one by one) */
@@ -196,7 +189,7 @@ class GLRenderer implements SwarmRenderer {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('swarm shader: link failed');
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ['uA', 'uB', 'uC', 'uN', 'uP0', 'uP1', 'uP2', 'uP3', 'uAlpha', 'uPx', 'uL', 'uS', 'uM', 'uK', 'uJ']) this.loc[n] = gl.getUniformLocation(p, n);
+    for (const n of ['uA', 'uB', 'uC', 'uN', 'uP0', 'uP1', 'uP2', 'uP3', 'uAlpha', 'uPx', 'uL', 'uS', 'uM']) this.loc[n] = gl.getUniformLocation(p, n);
     this.buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -260,10 +253,8 @@ class GLRenderer implements SwarmRenderer {
     gl.uniform1f(this.loc.uAlpha!, alpha);
     gl.uniform1f(this.loc.uPx!, 1 / this.size);
     if (fx) {
-      gl.uniform4f(this.loc.uL!, fx.live, fx.ph, fx.spike, fx.gloss ?? 0);
-      gl.uniform4f(this.loc.uK!, fx.k[0], fx.k[1], fx.k[2], fx.k[3]);
-      gl.uniform4f(this.loc.uJ!, fx.j[0], fx.j[1], fx.j[2], fx.j[3]);
-      gl.uniform4f(this.loc.uS!, fx.s1, fx.s2, fx.ring, fx.bias ?? 0);
+      gl.uniform2f(this.loc.uL!, fx.live, fx.ph);
+      gl.uniform2f(this.loc.uS!, fx.ring, fx.bias ?? 0);
       const m = fx.layers ?? [1, 1, 1, 1];
       gl.uniform4f(this.loc.uM!, m[0], m[1], m[2], m[3]);
     }
@@ -373,8 +364,8 @@ class VecRenderer implements SwarmRenderer {
       }
     }
     ctx.restore();
-    // fx without WebGL: no spikes, but an error still reads: the body's outline is drawn as a ring (the same cue as reduced motion)
-    const rg = fx ? Math.min(1, fx.ring + fx.spike) : 0;
+    // fx without WebGL: an error still reads: the body's outline is drawn as a ring (the same cue as reduced motion)
+    const rg = fx ? Math.min(1, fx.ring) : 0;
     if (rg > 0.02) {
       ctx.globalAlpha = alpha * rg * 0.85;
       ctx.lineWidth = Math.max(1.5, 2.2) / W;

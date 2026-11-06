@@ -24,11 +24,11 @@ describe('prepareFx', () => {
     expect(fx({ retries: 1 }).errSeq).toBe(0);
     expect(fx({ retries: 3 }).errSeq).toBe(2);
   });
-  it('persistent failure = crown; quiet failures keep their calm looks; stalled is not an error', () => {
-    expect(fx({ failed: true })).toMatchObject({ err: 1, errKind: 'fatal', errStyle: 'crown' });
+  it('persistent failure = an exclamation mark; quiet failures keep their calm looks; stalled is not an error', () => {
+    expect(fx({ failed: true })).toMatchObject({ err: 1, errKind: 'fatal', glyph: 'g:exclaim' });
     expect(fx({ failed: true }).finish).toBeUndefined();
-    expect(fx({ noRelease: true })).toMatchObject({ err: 1, errKind: 'nofound' });
-    expect(fx({ cancelling: true })).toMatchObject({ err: 1, errKind: 'cancelled' });
+    expect(fx({ noRelease: true })).toMatchObject({ err: 1, errKind: 'nofound', glyph: 'g:question' });
+    expect(fx({ cancelling: true })).toMatchObject({ err: 1, errKind: 'cancelled', glyph: 'g:cross' });
     expect(fx({ offline: true })).toMatchObject({ err: 1, errKind: 'offline', glyph: 'g:wifioff' });
     expect(fx({ offline: true, size: 150 }).glyph).toBeUndefined();
   });
@@ -39,7 +39,7 @@ describe('prepareFx', () => {
     expect(fx({ paused: true, ready: true }).glyph).toBeUndefined();
   });
   it('every form and glyph it can ask for exists in the production fx module, and the padlock does not', () => {
-    for (const id of ['check2', 'g:pause', 'g:hourglass', 'g:exclaim', 'g:question', 'g:cross', 'g:wifioff']) expect(FORMS[id], id).toBeDefined();
+    for (const id of ['check2', 'g:pause', 'g:hourglass', 'g:exclaim', 'g:question', 'g:cross', 'g:wifioff', 'g:block', 'g:clock', 'g:drive']) expect(FORMS[id], id).toBeDefined();
     expect(FORMS['g:lock']).toBeUndefined();
     for (const o of [{ paused: true }, { notOut: true }, { offline: true }, {}] as Partial<PrepareFxIn>[]) {
       const f = fx(o);
@@ -50,29 +50,13 @@ describe('prepareFx', () => {
 });
 
 import { IDLE_INPUT } from '../../web/src/fx/swarm';
-import { composeBallsFx, SwarmEngineFx, type SwarmInputFx } from '../../web/src/fx/swarmFx';
-import { MAX_BALLS, TIGHT } from '../../web/src/fx/swarmScenes';
+import { SwarmEngineFx, type SwarmInputFx } from '../../web/src/fx/swarmFx';
 
-describe('persistent failure: the swarm is the crown', () => {
-  const settle = (motion: 'full' | 'still') => {
+describe('persistent failure: the swarm forms the error glyph, no spikes', () => {
+  it('reduced motion keeps the outline ring as a motion-free cue', () => {
     const eng = new SwarmEngineFx();
     let P!: ReturnType<SwarmEngineFx['step']>;
-    for (let i = 0; i < 200; i++) P = eng.step(1 / 30, { ...IDLE_INPUT, progress: 0.5, motion, err: 1, errKind: 'fatal', errStyle: 'crown' } as SwarmInputFx);
-    return { P, balls: composeBallsFx(TIGHT, P) };
-  };
-  it('8 cones (a base and a tip capsule each) plus a 2-ball exclamation mark fit in the 20 balls; no ball is left over', () => {
-    const { P, balls } = settle('full');
-    expect(P.cone).toBeGreaterThan(0.95);
-    expect(P.sym).toBeGreaterThan(0.95);
-    expect(balls.length).toBe(MAX_BALLS);
-    const live = balls.filter((b) => b.r > 0.005);
-    expect(live.length).toBe(18);
-    expect(Math.max(...balls.map((b) => Math.hypot(b.x2 ?? b.x, b.y2 ?? b.y)))).toBeLessThan(0.43);
-  });
-  it('reduced motion: no cones, the symbol and the outline ring stay', () => {
-    const { P } = settle('still');
-    expect(P.cone).toBe(0);
-    expect(P.sym).toBeGreaterThan(0.95);
+    for (let i = 0; i < 200; i++) P = eng.step(1 / 30, { ...IDLE_INPUT, progress: 0.5, motion: 'still', err: 1, errKind: 'fatal', glyph: 'g:exclaim' } as SwarmInputFx);
     expect(P.ring).toBeGreaterThan(0.5);
   });
 });

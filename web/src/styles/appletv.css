@@ -406,14 +406,17 @@ html.kbd .tmenu .chip.is-focused .muted { color: var(--ink1); }
 
 /* ---------- 7. hero: art-forward, a calm glass info plate under the title, a soft bottom fade ---------- */
 .page:not(.sx2) .hero-content {
-  /* an info plate with no edge: a soft left-to-right glass wash behind title, meta and actions (never a boxed card that grows into the top bar) */
-  padding: 1.2rem 2rem 1.4rem;
-  margin-left: -2rem;
-  border-radius: var(--atv-r-plate);
-  background: linear-gradient(90deg, rgba(10, 14, 24, 0.5), rgba(var(--atv-tint), 0.06) 70%, rgba(10, 14, 24, 0));
+  /* no plate, no edge: the title, meta and actions sit straight on the art (legibility comes from the bottom fade and a soft text shadow, never a box or a blur that shows a rectangle) */
+  padding: 1.2rem 0 1.4rem;
+  margin-left: 0;
+  background: none;
+  border-radius: 0;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
-@media (max-width: 760px) { .page:not(.sx2) .hero-content { margin-left: -12px; padding: 0.8rem 12px 1rem; border-radius: 22px; } }
-html:not(.layout-tv):not(.glass-lite):not([data-lite]) .page:not(.sx2) .hero-content { -webkit-backdrop-filter: blur(14px) saturate(140%); backdrop-filter: blur(14px) saturate(140%); }
+.page:not(.sx2) .hero-content .hero-meta, .page:not(.sx2) .hero-content .hero-overview, .page:not(.sx2) .hero-content .hero-title { text-shadow: 0 1px 14px rgba(0, 0, 0, 0.55), 0 0 2px rgba(0, 0, 0, 0.35); }
+.page:not(.sx2) .hero-content .hero-logo { filter: drop-shadow(0 2px 14px rgba(0, 0, 0, 0.5)); }
+@media (max-width: 760px) { .page:not(.sx2) .hero-content { margin-left: 0; padding: 0.8rem 0 1rem; } }
 .page:not(.sx2) .hero .hero-title { font-weight: 300; }
 .page:not(.sx2) .hero-overview { color: var(--ink1); font-weight: 400; }
 .page:not(.sx2) .hero-dots button { box-shadow: none; }
