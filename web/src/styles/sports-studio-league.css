@@ -36,6 +36,6 @@ body .sx2 .s4-feat-board.st-card[data-focused="true"] { outline: 0; }
 body .sx2 .s4-feat-watch { flex-direction: row; align-self: flex-start; min-width: 0; padding: 0.7rem 1.6rem; border-radius: 999px; max-width: 38rem; }
 body .sx2 .st-hidden { position: absolute; left: 1.5rem; bottom: 3.6rem; z-index: 6; }
 /* the blocks next to it: caps headings, plates */
-body .sx2.lm .lg-h { font-size: 2.4rem; text-transform: uppercase; font-family: var(--font-display) !important; font-weight: 500 !important; letter-spacing: 0.02em; }
+body .sx2.lm .lg-h { font-size: 2.4rem; text-transform: uppercase; font-family: var(--font-display) !important; font-weight: 400 !important; letter-spacing: 0.02em; }
 body .sx2 .lg-side, body .sx2 .lg-block .sg-card { background: var(--sx-g2); border: 1px solid var(--sx-line); }
 body .sx2 .sg-card.g4 { border-radius: 16px; }

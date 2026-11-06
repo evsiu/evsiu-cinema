@@ -6,9 +6,9 @@
 body .sx2, body .sx2 * { font-family: var(--font-ui); }
 body .sx2 h1, body .sx2 h2, body .sx2 .b3-h, body .sx2 .s4-hero h1, body .sx2 .page-title, body .sx2 .sx-h {
   font-family: var(--font-display) !important;
-  font-weight: 500 !important;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
+  font-weight: 300 !important;
+  text-transform: none;
+  letter-spacing: -0.01em;
 }
 body .sx2 .gm-score,
 body .sx2 .gm-score *,
@@ -71,7 +71,7 @@ body .sx2 .ev-fo-sets b *,
 body .sx2 .ev-pod-pos,
 body .sx2 .ev-pod-pos * {
   font-family: var(--font-display) !important;
-  font-weight: 500 !important;
+  font-weight: 400 !important;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
 }

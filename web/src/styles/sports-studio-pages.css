@@ -54,7 +54,7 @@ body .sx2 .tbl th, body .sx2 table th { letter-spacing: 0.1em; text-transform: u
 body .sx2 .bar, body .sx2 .b4-bar { border-radius: 6px; }
 
 /* review fixes: player name is Barlow 700 caps, team cutout stays clear of the next-game card and the bar */
-body .sx2 .pp-hero h1, body .sx2 .pp-who h1, body .sx2 .pp-hero h1 *, body .sx2 .pp-who h1 * { font-family: var(--font-display) !important; font-weight: 500 !important; text-transform: uppercase; }
+body .sx2 .pp-hero h1, body .sx2 .pp-who h1, body .sx2 .pp-hero h1 *, body .sx2 .pp-who h1 * { font-family: var(--font-display) !important; font-weight: 300 !important; text-transform: uppercase; }
 body .sx2 .tm-hero .tm-cut { right: 31rem; bottom: -1.2rem; height: 24rem; width: 17rem; }
 body .sx2.lm .lg-back { background: none !important; border: 0 !important; box-shadow: none !important; width: auto; }
 body .sx2 .lm-title h1 { white-space: normal; font-size: 4rem; }
