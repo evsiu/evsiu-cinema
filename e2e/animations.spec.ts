@@ -111,8 +111,10 @@ test('focus in / out: poster scale 1.10 + lift −8 px in 300 ms, tile 1.08, out
   await signIn(page);
   await page.keyboard.press('ArrowDown'); // Seasons & holidays (Home's first stop under the hero since v39)
   await page.keyboard.press('ArrowDown'); // brand shelf
+  await page.keyboard.press('ArrowDown'); // Up Next's Manage button (zk-manage: one more stop between the brand shelf and the row)
   await page.keyboard.press('ArrowDown'); // Up Next (16:9 tiles)
   await expect.poll(async () => parseMatrix((await styleOf(page, '.land-card.is-focused .fx-lift', ['transform']))?.transform ?? ''), { timeout: 3000 }).toEqual({ scale: 1.08, ty: -8 });
+  await page.keyboard.press('ArrowDown'); // Recently played's Manage button (zk-manage)
   const r = await pace(page, 'focus-move (desktop)', () => page.keyboard.press('ArrowDown'), 450, { budget: false }); // first poster row
   const focused = '.poster-card.is-focused .fx-lift, .top10-card.is-focused .fx-lift';
   const end = parseMatrix((await styleOf(page, focused, ['transform']))!.transform);
@@ -127,8 +129,8 @@ test('focus in / out: poster scale 1.10 + lift −8 px in 300 ms, tile 1.08, out
   expect(parseMatrix(out.transform).scale).toBe(1);
   expect((await styleOf(page, '.is-focused .fx-shadow', ['opacity']))!.opacity).toBe('1');
   // mid-animation sample (Web Animations API): the next poster's running transform transition is 300 ms long and,
-  // part-way through, its scale is between 1.0 and 1.1
-  await page.keyboard.press('ArrowRight');
+  // part-way through, its scale is between 1.0 and 1.1 (Down from Recently played's Manage pill lands on the row's right-most card, so the step is Left)
+  await page.keyboard.press('ArrowLeft');
   const sample = await page.evaluate(
     () =>
       new Promise<{ duration: number; progress: number; scale: number } | null>((resolve) => {
@@ -160,6 +162,7 @@ test('full glass: tilt toward the move + parallax art + sheen, relaxing over 600
   await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown'); // Up Next's cards (past its Manage button: zk-manage)
   await page.waitForTimeout(400);
   // the tilt toward the move shows right after the press and then relaxes: catch it with a rAF poll
   const tiltP = page.evaluate(
@@ -190,7 +193,9 @@ test('glass-lite (TVs): scale + shadow + sheen only — no tilt, no parallax, no
   await signIn(page, '?glass=lite');
   await page.keyboard.press('ArrowDown'); // Seasons & holidays (Home's first stop under the hero since v39)
   await page.keyboard.press('ArrowDown'); // brand shelf
+  await page.keyboard.press('ArrowDown'); // Up Next's Manage button (zk-manage: one more stop between the brand shelf and the row)
   await page.keyboard.press('ArrowDown'); // Up Next (16:9)
+  await page.keyboard.press('ArrowDown'); // Recently played's Manage button (zk-manage)
   await page.keyboard.press('ArrowDown'); // the first poster row
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(1600);
@@ -208,6 +213,7 @@ test('page backdrop: crossfade 600 ms, debounced 250 ms (fast moves don’t thra
   await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown'); // Up Next's cards (past its Manage button: zk-manage)
   await page.waitForTimeout(900);
   const onBefore = await page.evaluate(() => [...document.querySelectorAll('.pb-layer')].findIndex((x) => x.classList.contains('on')));
   expect((await styleOf(page, '.pb-layer', ['transition-duration', 'transition-property']))).toEqual({ 'transition-duration': '0.6s', 'transition-property': 'opacity' });
@@ -304,7 +310,9 @@ test.describe('FLIP timing', () => {
     await signIn(page, '?glass=full');
     await page.keyboard.press('ArrowDown'); // Seasons & holidays (Home's first stop under the hero since v39)
     await page.keyboard.press('ArrowDown'); // brand shelf
+    await page.keyboard.press('ArrowDown'); // Up Next's Manage button (zk-manage: one more stop between the brand shelf and the row)
     await page.keyboard.press('ArrowDown'); // Up Next (16:9)
+    await page.keyboard.press('ArrowDown'); // Recently played's Manage button (zk-manage)
     await page.keyboard.press('ArrowDown'); // the first poster row
     await page.waitForTimeout(500);
     await expect(page.locator('.poster-card.is-focused, .top10-card.is-focused')).toHaveCount(1);
@@ -404,6 +412,7 @@ test('prefers-reduced-motion: focus, sidebar, Ken Burns, page push and FLIP don�
   await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown'); // Up Next's cards (past its Manage button: zk-manage)
   await page.waitForTimeout(300);
   expect((await styleOf(page, '.is-focused .fx-lift', ['transition-duration']))!['transition-duration']).toBe('0s');
   expect((await styleOf(page, '.is-focused .fx-tilt', ['transform']))!.transform).toBe('none');
@@ -473,6 +482,7 @@ for (const mode of ['desktop', 'TV'] as const) {
       await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown'); // Up Next's cards (past its Manage button: zk-manage)
       await page.waitForTimeout(800);
       await fps('rows idle, glass-lite', null);
       await fps('rows moving (6 × Right), glass-lite', async () => {
@@ -491,6 +501,7 @@ for (const mode of ['desktop', 'TV'] as const) {
       await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown'); // Up Next's cards (past its Manage button: zk-manage)
       await page.waitForTimeout(800);
       expect(await page.evaluate(() => document.querySelector('.hero')!.classList.contains('idle'))).toBe(true);
       await fps('rows idle, full glass (Ken Burns paused)', null);
