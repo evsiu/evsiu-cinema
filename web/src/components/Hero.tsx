@@ -20,6 +20,13 @@ import { Art, AvailabilityMark } from './ui';
 import { gateLabel, gateProps } from './UnreleasedNote';
 import { HERO_DELAY_MS, HERO_RETURN_MS, prefetchPreview, previewsAllowed, TrailerPreview, usePreviewSound } from './Preview';
 import { VolumeControl } from './Volume';
+import { focalOf } from '../art/fit';
+
+/** the title's own focal point (when its picture has one) as CSS variables, so the still, the Ken Burns layer and the trailer all crop around it */
+const focalVars = (img: TitleSummary['backdrop'] | undefined) => {
+  const f = img?.kind === 'url' ? focalOf(img.focal) : undefined;
+  return f ? ({ '--focal-x': `${Math.round(f.x * 100)}%`, '--focal-y': `${Math.round(f.y * 100)}%` } as React.CSSProperties) : undefined;
+};
 
 let heroVisible = true;
 let lastKeyAt = 0;
@@ -296,7 +303,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     // The focus region is only the text/buttons block: the rows below rise into the hero's bottom scrim, and
     // spatial navigation measures regions, so a full-height region would make Down skip the first row.
     <section className="hero" {...swipeHandlers} data-row="" data-top="" data-testid="hero" aria-label={kicker ?? 'Featured'} ref={root} data-rotated={prev !== null ? '' : undefined} data-slide={slide ?? undefined}>
-      <div className="hero-art" aria-hidden="true" ref={art}>
+      <div className="hero-art" aria-hidden="true" ref={art} data-testid="hero-art" style={focalVars(t.backdrop)}>
         {prev !== null && prev !== i && <Art key={`p${items[prev]?.id}`} image={items[prev]?.backdrop} className="hero-img out" eager />}
         {peek !== null && peek !== i && <Art key={`k${items[peek]?.id}`} image={items[peek]?.backdrop} className="hero-img peek" eager />}
         <Art key={t.id} image={t.backdrop} className="hero-img in kenburns" eager fb="backdrop" />

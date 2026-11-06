@@ -4,11 +4,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ImageRef } from '../../../shared/types';
 import { hash, imageUrl } from '../art/procedural';
 import { currentCaps } from '../quality/detect';
-import { measureWidth } from '../art/sizes';
+import { measureWidth, requestWidth } from '../art/sizes';
 import { decodedLru, imageQueue, scrollGate, startRowPrefetch, startScrollWatch, syncQueueToLayout } from '../art/loader';
 import { watch } from '../art/observe';
 import { blurhashColor } from '../art/placeholder';
 import { artPriority } from '../art/priority';
+import { focalPos, stampFit } from '../art/fit';
 
 startScrollWatch();
 // the row below / above a D-pad focus move is warmed in the cache (priority 3): sized as its own cards will ask, from the placeholder cards' final size
@@ -80,6 +81,27 @@ export function sizedUrl(url: string, w?: number): string {
 
 export { measureWidth };
 
+/**
+ * A picture is asked for at its slot's WIDTH before its shape is known. A cover fit scales it until its short side fills the slot, so a square poster in a 2:3 tile
+ * (or a 2.39:1 still in a 16:9 one) is shown at max(slot width, slot height x its own aspect) and the width-sized copy is soft. Once it has loaded, the width it
+ * really needs is known: returns the better-sized URL (proxy size class, TV never above 1920) when the current copy is too small and the source has more, else undefined.
+ */
+export function fitUpgrade(im: HTMLImageElement, raw: string): string | undefined {
+  if (!raw.includes('/api/img?') || !im.naturalWidth || !im.naturalHeight) return undefined;
+  const m = /[?&]w=(\d+)/.exec(im.currentSrc || im.src);
+  if (!m) return undefined;
+  const asked = Number(m[1]);
+  if (im.naturalWidth < asked - 1) return undefined; // the source has no more to give
+  const bw = im.offsetWidth;
+  const bh = im.offsetHeight;
+  if (bw < 2 || bh < 2 || getComputedStyle(im).objectFit !== 'cover') return undefined;
+  const need = Math.max(bw, (bh * im.naturalWidth) / im.naturalHeight);
+  if (need <= bw * 1.06) return undefined; // the usual case: the shape fits its slot
+  const tv = document.documentElement.classList.contains('layout-tv');
+  const w = tv ? Math.min(1920, requestWidth(need, 1, 1)) : requestWidth(need, window.devicePixelRatio, 1.08);
+  return w > asked ? sizedUrl(raw, w) : undefined;
+}
+
 /** batch 9: the first Home hero picture's exact URL is kept for the next launch (public/boot-hints.js preloads it before the bundle has parsed). Only within 6 s of the launch: that is the first slide, before the hero rotates */
 function rememberHero(img: HTMLImageElement | null, url: string): void {
   try {
@@ -127,7 +149,9 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const el = useRef<HTMLImageElement>(null);
 
+  const upgraded = useRef(false);
   const start = (url: string) => {
+    upgraded.current = false;
     clearTimeout(timer.current);
     setSrc(url);
     timer.current = setTimeout(() => fail(), IMAGE_TIMEOUT_MS);
@@ -271,6 +295,17 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     release.current = undefined;
     const reveal = () => {
       if (im && !im.getAttribute('src')) return; // flung past while it decoded: nothing to show
+      if (im) {
+        stampFit(im);
+        const up = !upgraded.current ? fitUpgrade(im, raw ?? '') : undefined;
+        if (up) {
+          upgraded.current = true;
+          const probe = new Image();
+          probe.decoding = 'async';
+          probe.onload = () => { if (el.current === im && im.isConnected) { shownArt.set(raw ?? '', up); setSrc(up); } };
+          probe.src = up;
+        }
+      }
       if (!eager && performance.now() - startedAt.current > 60) fade.current = true;
       setLoaded(true);
       if (!eager && decodedLru.max !== Infinity) touchLru();
@@ -289,7 +324,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
       decoding="async"
       draggable={false}
       {...({ fetchpriority: eager ? 'high' : 'auto' } as Record<string, string>)}
-      style={!loaded && under ? { backgroundImage: `url(${under})`, backgroundSize: 'cover', backgroundPosition: 'center' } : !loaded && remote && image?.kind === 'url' && image.blurhash ? { backgroundColor: blurhashColor(image.blurhash), ...(ph ? { backgroundImage: `url(${ph})`, backgroundSize: 'cover' } : null) } : undefined}
+      style={image?.kind === 'url' && image.focal ? { objectPosition: focalPos(image.focal) } : !loaded && under ? { backgroundImage: `url(${under})`, backgroundSize: 'cover', backgroundPosition: 'center' } : !loaded && remote && image?.kind === 'url' && image.blurhash ? { backgroundColor: blurhashColor(image.blurhash), ...(ph ? { backgroundImage: `url(${ph})`, backgroundSize: 'cover' } : null) } : undefined}
       onLoad={src ? done : undefined}
       onError={src ? fail : undefined}
     />
