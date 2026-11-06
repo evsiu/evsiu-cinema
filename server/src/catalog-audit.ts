@@ -4,7 +4,7 @@
 import { COLLECTIONS, sampleDayInWindow } from '../../shared/catalog/collections';
 import { SERVICES } from '../../shared/catalog/services';
 import { validatePage } from '../../shared/catalog/validate';
-import type { HomeData, ServicePage } from '../../shared/types';
+import type { HomeData, Row, ServicePage } from '../../shared/types';
 import type { LiveCatalog, Session } from './catalog';
 
 export interface AuditReport {
@@ -47,16 +47,28 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
     }
     const collections: AuditReport['collections'] = [];
     const defs = COLLECTIONS.filter((c) => !c.window);
-    for (const c of defs) {
-      const r = await catalog.collectionRow(s, c.id, { limit: 120 }).catch(() => null);
-      collections.push({ id: c.id, titles: r?.row?.items.length ?? 0 });
-    }
+    // a cold collection read is cut short by the page budget (partial: few or no titles). That is a slow cache, not an empty collection, so a thin or partial result is read again
+    // (the first pass warmed the upstream caches) up to three more times before it is reported thin
+    const settle = async (read: () => Promise<{ row: { items: unknown[] } | null; partial: boolean } | null>, thin: number): Promise<number> => {
+      let n = 0;
+      for (let k = 0; k < 4; k++) {
+        const r = await read().catch(() => null);
+        n = r?.row?.items.length ?? 0;
+        if (n >= thin && !r?.partial) break;
+        if (k < 3) await new Promise((res) => setTimeout(res, k === 0 ? 3_000 : 15_000));
+      }
+      return n;
+    };
+    for (const c of defs) collections.push({ id: c.id, titles: await settle(() => catalog.collectionRow(s, c.id, { limit: 120 }), 12) });
     const seasonal: AuditReport['seasonal'] = [];
     const year = new Date().getFullYear();
     for (const c of COLLECTIONS.filter((x) => x.window)) {
       const day = sampleDayInWindow(c, year);
-      const r = await catalog.collectionRow(s, c.id, { limit: 60, date: new Date(`${day}T19:00:00Z`) }).catch(() => null);
-      seasonal.push({ id: c.id, title: c.title, day, titles: r?.row?.items.length ?? 0, sample: (r?.row?.items ?? []).slice(0, 14).map((i) => `${i.title.title} (${i.title.year || '?'})`) });
+      const when = new Date(`${day}T19:00:00Z`);
+      const got: { row: Row | null }[] = [];
+      const n = await settle(async () => { const x = await catalog.collectionRow(s, c.id, { limit: 60, date: when }); got.push(x); return x; }, 8);
+      const row = got[got.length - 1]?.row;
+      seasonal.push({ id: c.id, title: c.title, day, titles: n, sample: (row?.items ?? []).slice(0, 14).map((i) => `${i.title.title} (${i.title.year || '?'})`) });
     }
     const thinSeasonal = seasonal.filter((c) => c.titles < 8).map((c) => `${c.id} (${c.titles})`);
     const thinCollections = collections.filter((c) => c.titles < 12).map((c) => `${c.id} (${c.titles})`);
