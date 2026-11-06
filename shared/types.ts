@@ -886,6 +886,39 @@ export interface PrepareEvent {
   /** what this usually takes here, in seconds (median of finished ones, else a default) */
   typicalSec?: number;
   typicalFrom?: 'history' | 'default';
+  // ---- docs/pipeline-assessment-2026-11-05.md: honest-progress payload. Every field below is optional and additive (old clients ignore them) ----
+  /** the stage the pipeline is in right now (not clamped forward like `step`: a retry reports 'searching' again; use `retries`) */
+  stageId?: PrepareStageId;
+  /** real sub-progress inside the current stage, only when something measures it (the arr queue's size / sizeleft, AltMount's queue) */
+  sub?: PrepareSub;
+  /** where the chosen release waits in AltMount's queue (imports are serial): `ahead` = releases in front of it, `total` = queue length */
+  queue?: { ahead: number; total: number };
+  /** copies of this item that failed (taken down, import refused) since the search began; the pipeline tried or is trying another */
+  retries?: number;
+  /** the release being fetched: indexer name, size, release group, protocol (never a URL, guid or key) */
+  source?: PrepareSource;
+  /** how many indexers the running search covers */
+  indexers?: number;
+  /** a season / whole show: how many episodes are queued / imported / failed in this request so far */
+  items?: { queued: number; imported: number; failed: number };
+  /** ms since anything visible last changed (stage, sub-progress, retries, queue position) by the server's clock: survives a re-opened screen */
+  idleMs?: number;
+}
+
+/** the pipeline's stages in order (shared/prepare-progress.ts holds their weights) */
+export type PrepareStageId = 'request' | 'adding' | 'searching' | 'chosen' | 'fetching' | 'importing' | 'library' | 'verifying' | 'ready';
+
+export interface PrepareSub {
+  kind: 'bytes' | 'items';
+  done: number;
+  total: number;
+}
+
+export interface PrepareSource {
+  indexer?: string;
+  sizeBytes?: number;
+  group?: string;
+  protocol?: string;
 }
 
 /** the honest state of a request inside Radarr/Sonarr (queue + history + search command + health) */

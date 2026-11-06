@@ -9,7 +9,7 @@
 //              DownloadClientCheck / DownloadClientStatusCheck (error)
 //
 // Field names and enums are the published OpenAPI specs' (contracts/radarr-openapi.json, sonarr-openapi.json).
-import type { PrepareEvent, PrepareStage, PrepareStep } from './types';
+import type { PrepareEvent, PrepareSource, PrepareStage, PrepareStageId, PrepareStep, PrepareSub } from './types';
 import { parseTimeLeft } from './availability';
 import { notReleasedMessage } from './release-gate';
 
@@ -26,6 +26,10 @@ export interface ArrQueueItem {
   errorMessage?: string | null;
   statusMessages?: { title?: string | null; messages?: string[] | null }[] | null;
   title?: string | null;
+  /** QueueResource fields (both arrs): the indexer, the download client's name and its id for the item (AltMount's nzo_id) */
+  indexer?: string | null;
+  downloadClient?: string | null;
+  downloadId?: string | null;
 }
 
 export interface ArrHistoryItem {
@@ -33,6 +37,9 @@ export interface ArrHistoryItem {
   eventType?: string | null;
   date?: string;
   sourceTitle?: string | null;
+  downloadId?: string | null;
+  /** HistoryResource.data: indexer, releaseGroup, size, protocol ... (strings) */
+  data?: Record<string, string | null | undefined> | null;
 }
 
 export interface ArrCommand {
@@ -75,7 +82,12 @@ export interface StageResult {
   sizeBytes?: number;
   leftBytes?: number;
   stalled: boolean;
+  /** additive detail for the honest-progress payload (stage id, sub-progress, retries, source, indexers, items) */
+  detail?: PrepareDetail;
 }
+
+/** the optional PrepareEvent fields stageFromArr can fill from the arr alone */
+export type PrepareDetail = Partial<Pick<PrepareEvent, 'stageId' | 'sub' | 'retries' | 'source' | 'indexers' | 'items'>>;
 
 const t = (s?: string | null) => (s ? Date.parse(s) || 0 : 0);
 
@@ -128,7 +140,7 @@ export function arrTimeLeft(s?: string | null): number | undefined {
 
 const app = (s: ArrSnapshot) => (s.app === 'radarr' ? 'Radarr' : 'Sonarr');
 
-export function stageFromArr(s: ArrSnapshot): StageResult | null {
+function stageFromArrCore(s: ArrSnapshot): StageResult | null {
   if (!s.known) return null;
   // ---- something is in the download queue: the most advanced item speaks ----
   const q = [...s.queue].sort((a, b) => (RANK[b.trackedDownloadState ?? ''] ?? 2) - (RANK[a.trackedDownloadState ?? ''] ?? 2))[0];
@@ -204,6 +216,79 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
   return { stage: 'searching', message: 'Searching indexers', progress: 0.18, stalled: false };
 }
 
+/** the queue row that speaks (the most advanced one), as stageFromArr picks it */
+export function topQueueItem(s: Pick<ArrSnapshot, 'queue'>): ArrQueueItem | undefined {
+  return [...s.queue].sort((a, b) => (RANK[b.trackedDownloadState ?? ''] ?? 2) - (RANK[a.trackedDownloadState ?? ''] ?? 2))[0];
+}
+
+/** PrepareStage -> the finer stage id (the failed ones map to where the pipeline is working again: the search) */
+export const STAGE_ID: Record<PrepareStage, PrepareStageId> = {
+  searching: 'searching',
+  grabbed: 'chosen',
+  queued: 'fetching',
+  delayed: 'searching',
+  downloading: 'fetching',
+  importing: 'importing',
+  'import-blocked': 'importing',
+  'failed-download': 'searching',
+  'no-releases': 'searching',
+  'no-release': 'searching',
+  'not-released': 'searching',
+  'indexers-down': 'searching',
+  'downloader-down': 'fetching',
+};
+
+const num = (v: unknown): number | undefined => {
+  const n = typeof v === 'string' ? Number(v) : typeof v === 'number' ? v : NaN;
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+};
+
+/** what the arr alone can say beyond the stage: see PrepareEvent's optional fields. Pure; never throws. */
+export function detailFromArr(s: ArrSnapshot, r: StageResult): PrepareDetail {
+  const d: PrepareDetail = { stageId: STAGE_ID[r.stage] };
+  const since = Math.max(t(s.search?.queued), t(s.search?.started)) || s.now - 15 * 60_000;
+  const failedRows = s.history.filter((h) => h.eventType === 'downloadFailed' && t(h.date) >= since - 60_000);
+  // (the same 30 min window as the "N copies found so far had been taken down" message, so the number and the sentence agree)
+  const retries = Math.max(failedRows.length, s.history.filter((h) => h.eventType === 'downloadFailed' && t(h.date) >= s.now - 30 * 60_000).length);
+  if (retries) d.retries = retries;
+  const q = topQueueItem(s);
+  const grabbed = s.history.filter((h) => h.eventType === 'grabbed' && t(h.date) >= since - 60_000).sort((a, b) => t(b.date) - t(a.date))[0];
+  const src: PrepareSource = {};
+  const indexer = q?.indexer ?? grabbed?.data?.indexer;
+  if (indexer) src.indexer = String(indexer);
+  const size = q?.size && q.size > 0 ? q.size : num(grabbed?.data?.size);
+  if (size) src.sizeBytes = size;
+  const group = grabbed?.data?.releaseGroup;
+  if (group) src.group = String(group);
+  const protocol = q?.protocol ?? grabbed?.data?.protocol;
+  if (protocol) src.protocol = String(protocol).toLowerCase().replace(/^releaseprotocol\./, '');
+  if (Object.keys(src).length && (q || grabbed)) d.source = src;
+  const n = s.search && (s.search.status === 'queued' || s.search.status === 'started') ? activeIndexers(s.search.message) : null;
+  if (n) d.indexers = n;
+  if (r.stage === 'downloading' && r.sizeBytes && r.leftBytes !== undefined) {
+    const sub: PrepareSub = { kind: 'bytes', done: Math.max(0, r.sizeBytes - r.leftBytes), total: r.sizeBytes };
+    d.sub = sub;
+  }
+  // a season / whole show: how many of its episodes are in the queue / imported / failed in this request
+  if (s.app === 'sonarr' && !s.episodeScoped) {
+    const queued = new Set(s.queue.map((x) => x.episodeId).filter((x): x is number => x !== undefined));
+    const imported = new Set(s.history.filter((h) => /^(downloadFolderImported|episodeFileImported)$/i.test(h.eventType ?? '') && t(h.date) >= since - 60_000).map((h) => h.episodeId).filter((x): x is number => x !== undefined));
+    const failed = new Set(failedRows.map((h) => h.episodeId).filter((x): x is number => x !== undefined));
+    if (queued.size || imported.size || failed.size) d.items = { queued: queued.size, imported: imported.size, failed: failed.size };
+  }
+  return d;
+}
+
+export function stageFromArr(s: ArrSnapshot): StageResult | null {
+  const r = stageFromArrCore(s);
+  if (!r) return null;
+  try {
+    return { ...r, detail: detailFromArr(s, r) };
+  } catch {
+    return r; // the detail is a bonus: it never breaks the stage
+  }
+}
+
 /** the stage means "nothing can be had right now" and the UI offers a retry (terminal, but a later grab moves it on) */
 export const isNoRelease = (stage?: string | null): boolean => stage === 'no-release' || stage === 'no-releases';
 /** the title is not out yet (a date, or none known): not an error, and the UI says when */
@@ -248,5 +333,5 @@ export function withStage(ev: PrepareEvent, st: StageResult | null): PrepareEven
   if (st.stage === 'downloading') step = (st.progress ?? 0) >= 0.84 ? 'mounted' : 'found';
   // never step backwards: Seerr already saw a download / the library scan (Radarr's queue can lag or be cleared)
   if (RANK_STEP[step] < RANK_STEP[ev.step]) return ev;
-  return { ...ev, step, stage: st.stage, stalled: st.stalled, message: st.message, progress: Math.max(ev.progress, st.progress ?? 0), etaSec: st.etaSec ?? ev.etaSec, sizeBytes: st.sizeBytes, leftBytes: st.leftBytes };
+  return { ...ev, ...(st.detail ?? {}), step, stage: st.stage, stalled: st.stalled, message: st.message, progress: Math.max(ev.progress, st.progress ?? 0), etaSec: st.etaSec ?? ev.etaSec, sizeBytes: st.sizeBytes, leftBytes: st.leftBytes };
 }

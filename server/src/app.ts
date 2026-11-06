@@ -765,7 +765,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const lane: Lane = b.lane === 'best' ? 'best' : 'now';
     const r = await catalog.cancelPrepare(s, b.titleId, typeof b.episodeId === 'string' ? b.episodeId : undefined, lane, { season: Number.isInteger(b.season) && (b.season as number) >= 0 ? b.season : undefined });
     r8?.trackForget(s.userId, b.titleId, lane, typeof b.episodeId === 'string' ? b.episodeId : undefined);
-    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'prepare.cancel', target: `${b.titleId} ${b.episodeId ?? ''}`.trim(), ip: req.ip, ok: true, detail: { lane, ...(typeof b.season === 'number' ? { season: b.season } : {}), queueRemoved: r.queueRemoved, filesDeleted: r.filesDeleted ?? (r.fileDeleted ? 1 : 0), kept: !!r.kept } });
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'prepare.cancel', target: `${b.titleId} ${b.episodeId ?? ''}`.trim(), ip: req.ip, ok: true, detail: { lane, ...(typeof b.season === 'number' ? { season: b.season } : {}), queueRemoved: r.queueRemoved, clientRemoved: r.clientRemoved ?? 0, filesDeleted: r.filesDeleted ?? (r.fileDeleted ? 1 : 0), kept: !!r.kept } });
     return r;
   });
   // resolve-ahead: search + verify, never a download (the per-profile rate limit lives in resolve-ahead.ts)
