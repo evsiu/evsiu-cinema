@@ -196,6 +196,12 @@ describe('GET /api/collections/:id (BFF)', () => {
     const s = (await get('/api/collections/westerns?kind=show', sid)).json().row as Row | null;
     for (const i of s?.items ?? []) expect(i.title.kind).toBe('show');
   });
+  it('a small hand-made collection (Laika: six films) is served, not hidden by the 8-title rail floor', async () => {
+    const r = (await get('/api/collections/laika?limit=100', sid)).json().row as Row | null;
+    expect(r, 'laika row').not.toBeNull();
+    expect(r!.items.length).toBeGreaterThanOrEqual(4);
+    expect(r!.items.length).toBeLessThanOrEqual(6);
+  });
   it('seasonal: only in its window', async () => {
     expect((await get('/api/collections/christmas?date=2026-10-20', sid)).json().row).toBeNull();
     expect((await get('/api/collections/christmas?date=2026-12-20', sid)).json().row?.items.length).toBeGreaterThanOrEqual(4);

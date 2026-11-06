@@ -907,7 +907,8 @@ export class LiveCatalog {
       // a popularity ranking has no published numbers and runs 1..n
       if (r.layout === 'top10' && !official) items.forEach((it, n) => { if (it.rank) it.rank = n + 1; });
       // a rail that cannot fill a row is left out, not shown as a few stray posters: 8 titles for rails (the Top 10s and Coming soon keep the old floor, a kids profile's smaller pool 4)
-      const floor = r.layout === 'top10' || r.id === 'coming-soon' || s.profile.isKids ? (onlyAvailable() ? 1 : 4) : 8;
+      // a curated collection (col-…) is as long as its list (Laika has six films, Toy Story five): it only needs the 4 a brand page asks for
+      const floor = r.id.startsWith('col-') ? 4 : r.layout === 'top10' || r.id === 'coming-soon' || s.profile.isKids ? (onlyAvailable() ? 1 : 4) : 8;
       const hidden = items.length < floor;
       stats.push({ id: r.id, title: r.title, returned: hidden ? 0 : items.length, planned: r.items.length, eligible: r.eligible ?? r.items.length, cap: r.cap ?? null, dropped: [...why].map(([reason, count]) => ({ reason, count })), hidden, seeAll: null, sample: items.slice(0, 3).map((i) => i.title.title) });
       if (hidden) continue;
