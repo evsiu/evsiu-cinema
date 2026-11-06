@@ -3,7 +3,7 @@
 .oly .lg-pill { background: rgba(255, 255, 255, .14); -webkit-backdrop-filter: none; backdrop-filter: none; border: 0; color: inherit; font: inherit; font-size: .92rem; font-weight: 500; padding: .45rem 1rem; border-radius: 999px; }
 .oly .lg-pill.live { background: var(--s4-live, #ff3b30); color: #fff; }
 .oly .lg-back { position: static; flex: none; }
-.oly .lg-back[data-focused="true"], .oly .chip[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: 2px; }
+.oly .lg-back[data-focused="true"], .oly .chip[data-focused="true"] { outline: 3px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; }
 .oly-body { gap: 2rem; padding: 1.5rem var(--gutter) 4rem; }
 .oly-hero { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1.6rem; align-items: start; padding: 1.4rem 1.7rem 1.6rem; border-radius: 28px; background: linear-gradient(120deg, var(--la), #101218 85%); border: 1px solid var(--s4-line, rgba(255, 255, 255, .09)); position: relative; overflow: hidden; }
 .oly-hero::before { content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: 55%; background: radial-gradient(80% 120% at 100% 0%, var(--lb), transparent 70%); opacity: .28; pointer-events: none; }
@@ -19,7 +19,7 @@
 .oly-list { display: grid; gap: .5rem; align-content: start; }
 .oly-game { display: grid; gap: .1rem; padding: .7rem 1rem; border-radius: 18px; background: rgba(0, 0, 0, .3); text-align: left; color: inherit; border-left: 4px solid transparent; }
 .oly-game.on { background: rgba(255, 255, 255, .16); border-left-color: #fff; }
-.oly-game[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: 2px; }
+.oly-game[data-focused="true"] { outline: 3px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; }
 .oly-game b { font-size: 1.08rem; } .oly-game small { opacity: .72; }
 .oly-seg { display: flex; gap: .6rem; }
 .oly-seg .chip.on { background: #f5f1ea; color: #0e0f14; }

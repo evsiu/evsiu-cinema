@@ -36,7 +36,7 @@
 .lg-mini { display: grid; gap: 4px; padding: .9rem; border-radius: 22px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.07); }
 .lg-mini-head { display: flex; justify-content: space-between; padding: 0 .5rem .5rem; font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; opacity: .65; }
 .lg-mini-row { display: grid; grid-template-columns: 1.4rem minmax(24px, auto) minmax(0, 1fr) auto; align-items: center; gap: .7rem; padding: .5rem; border-radius: 12px; font-size: .92rem; }
-.lg-mini-row[data-focused="true"] { outline: 2px solid var(--focus, #fff); background: rgba(255,255,255,.08); }
+.lg-mini-row[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); background: rgba(255,255,255,.08); }
 .lg-mini-row i { opacity: .5; font-style: normal; font-variant-numeric: tabular-nums; }
 .lg-mini-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
 .lg-mini-row em { font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; margin-left: .5rem; } /* a full-width team name never touches the figure */
@@ -45,7 +45,7 @@
 /* leaders */
 .lg-leaders { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1.1rem; }
 .lg-leader { display: grid; gap: .9rem; align-content: start; padding: 1.15rem 1.2rem; border-radius: 24px; background: linear-gradient(160deg, color-mix(in srgb, var(--la) 38%, #14141a), #14141a 70%); border: 1px solid rgba(255,255,255,.08); color: inherit; text-align: left; }
-.lg-leader[data-focused="true"] { outline: 2px solid var(--focus, #fff); outline-offset: 2px; }
+.lg-leader[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; }
 .lg-leader h3 { margin: 0; font-size: .78rem; text-transform: uppercase; letter-spacing: .1em; opacity: .65; }
 .lg-leader-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .9rem; }
 .lg-leader-who { display: grid; gap: .15rem; min-width: 0; }
@@ -68,7 +68,7 @@ html.layout-tv .lg-face.ph { --tb-floor: var(--tv-lab, 22px); }
 .ld-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 1rem; }
 .ld-tile { position: relative; overflow: hidden; display: grid; align-content: end; gap: .25rem; min-height: 8.5rem; padding: 1.1rem 1.2rem; border-radius: 24px; color: #fff; text-align: left;
   background: radial-gradient(120% 120% at 100% 0%, color-mix(in srgb, var(--lb) 55%, transparent), transparent 60%), linear-gradient(140deg, color-mix(in srgb, var(--la) 85%, #0b0b10), #0b0b10 120%); border: 1px solid rgba(255,255,255,.1); transition: transform .18s ease; }
-.ld-tile[data-focused="true"], .ld-tile:hover { transform: translateY(-2px) scale(1.01); outline: 2px solid var(--focus, #fff); outline-offset: 2px; }
+.ld-tile[data-focused="true"], .ld-tile:hover { transform: translateY(-2px) scale(1.01); outline: 2px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; }
 .ld-short { font-size: 1.55rem; letter-spacing: -.02em; line-height: 1.1; }
 .ld-name { font-size: .82rem; opacity: .75; }
 .ld-fav { position: absolute; top: .8rem; right: .9rem; font-style: normal; font-size: .7rem; font-weight: 400; padding: .15rem .6rem; border-radius: 999px; background: rgba(255,255,255,.2); }
@@ -81,7 +81,7 @@ html.layout-tv .lg-face.ph { --tb-floor: var(--tv-lab, 22px); }
 .oly-count p { margin: 0; opacity: .7; max-width: 22rem; line-height: 1.45; }
 .oly-list { display: grid; gap: .5rem; }
 .oly-row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) auto; align-items: center; gap: 1rem; padding: .8rem 1rem; border-radius: 16px; background: rgba(255,255,255,.05); color: inherit; text-align: left; }
-.oly-row[data-focused="true"] { outline: 2px solid var(--focus, #fff); background: rgba(255,255,255,.1); }
+.oly-row[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); background: rgba(255,255,255,.1); }
 .oly-row b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oly-row em { font-style: normal; opacity: .65; font-size: .85rem; }
 .oly-when { font-size: .82rem; opacity: .7; } .oly-when.live { color: #ff5a5f; font-weight: 400; opacity: 1; }
@@ -101,7 +101,7 @@ html.layout-tv .lg-face.ph { --tb-floor: var(--tv-lab, 22px); }
 /* league channels shelf */
 .lg-chan-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .8rem; }
 .lg-chan { position: relative; display: grid; grid-template-columns: 4.2rem minmax(0, 1fr); align-items: center; gap: .9rem; padding: .8rem 1rem .8rem .8rem; border-radius: 20px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08); color: inherit; text-align: left; }
-.lg-chan[data-focused="true"] { outline: 2px solid var(--focus, #fff); outline-offset: 2px; background: rgba(255,255,255,.1); }
+.lg-chan[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; background: rgba(255,255,255,.1); }
 .lg-chan-art { display: grid; place-items: center; width: 4.2rem; height: 3rem; border-radius: 12px; background: rgba(255,255,255,.08); overflow: hidden; }
 .lg-chan-art img { width: 100%; height: 100%; object-fit: contain; padding: 14%; }
 .lg-chan-meta { display: grid; gap: .15rem; min-width: 0; }

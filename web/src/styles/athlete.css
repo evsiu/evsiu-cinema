@@ -31,7 +31,7 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
 .pp-chip.streak.k-L { background: rgba(255, 107, 95, .2); border-color: rgba(255, 107, 95, .55); color: #ff9d94; }
 .pp-team { display: inline-flex; align-items: center; gap: 10px; padding: 5px 16px 5px 8px; border-radius: 999px; background: rgba(0, 0, 0, .38); border: 1px solid rgba(255, 255, 255, .16); cursor: pointer; font-weight: 400; font-size: var(--fs-s); transition: background .2s, transform .2s; }
 .pp-team:hover, .pp-team[data-focused="true"] { background: rgba(255, 255, 255, .22); transform: translateY(-1px); }
-.pp-team[data-focused="true"] { outline: 3px solid var(--focus, #fff); }
+.pp-team[data-focused="true"] { outline: 3px solid rgba(142, 193, 255, 0.55); }
 
 /* player hero: text | the cutout standing in front of the number | a small radar */
 .pp-main { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) 590px minmax(0, 270px); gap: 8px; align-items: end; min-height: 450px; }
@@ -103,7 +103,7 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
 .pp-bar small { position: absolute; bottom: -26px; font-size: var(--fs-xs); opacity: .65; white-space: nowrap; }
 .pp-bar.on span, .pp-bar:hover span { opacity: 1; transform: scaleX(1.1); }
 .pp-bar.on b { opacity: 1; font-weight: 500; }
-.pp-bar[data-focused="true"] { outline: none; } .pp-bar[data-focused="true"] span { box-shadow: 0 0 0 3px #fff; opacity: 1; }
+.pp-bar[data-focused="true"] { outline: none; } .pp-bar[data-focused="true"] span { box-shadow: 0 0 0 3px rgba(142, 193, 255, 0.55); opacity: 1; }
 .pp-avg { position: absolute; left: 0; right: 0; border-top: 2px dashed rgba(255, 255, 255, .3); pointer-events: none; margin-bottom: 34px; }
 .pp-sel { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin: 12px 0 0; font-size: var(--fs-s); line-height: 1.4; }
 .pp-res { font-weight: 400; } .pp-res.r-W, .pp-dot.r-W { color: #52d17c; } .pp-res.r-L, .pp-dot.r-L { color: #ff6b6b; }
@@ -112,7 +112,7 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
 .pp-side .gp-panel { display: flex; flex-direction: column; } .pp-side .pp-nextcard { flex: 1; align-content: center; }
 .pp-nextcard { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 18px 20px; border-radius: 22px; background: linear-gradient(135deg, rgba(var(--ar, 90, 169, 255), .55), rgba(255, 255, 255, .06)); cursor: pointer; border: 1px solid rgba(255, 255, 255, .1); }
 .pp-hero ~ .pp-body .pp-nextcard { background: rgba(255, 255, 255, .08); }
-.pp-nextcard[data-focused="true"] { outline: 3px solid var(--focus, #fff); }
+.pp-nextcard[data-focused="true"] { outline: 3px solid rgba(142, 193, 255, 0.55); }
 .pp-nx-vs { grid-column: 1 / -1; font-size: var(--fs-s); text-transform: uppercase; letter-spacing: .14em; opacity: .7; font-weight: 400; }
 .pp-nx-opp { font-size: calc(var(--fs) * 1.5); font-weight: 400; line-height: 1.05; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .pp-nx-when { grid-column: 1 / -1; font-size: var(--fs-s); opacity: .85; margin-top: 4px; }
@@ -135,7 +135,7 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
 .pp-tr em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; } .pp-tr b { text-align: right; font-weight: 400; }
 .pp-tr b.hot, .pp-tr em.hot { color: var(--amber); font-weight: 400; }
 .pp-tr:not(.head):nth-child(even) { background: rgba(255, 255, 255, .04); }
-.pp-lg { cursor: pointer; transition: background .15s; } .pp-lg:hover, .pp-lg[data-focused="true"] { background: rgba(255, 255, 255, .13) !important; } .pp-lg[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: -3px; }
+.pp-lg { cursor: pointer; transition: background .15s; } .pp-lg:hover, .pp-lg[data-focused="true"] { background: rgba(255, 255, 255, .13) !important; } .pp-lg[data-focused="true"] { outline: 3px solid rgba(142, 193, 255, 0.55); outline-offset: -3px; }
 .pp-lg small { margin-left: 10px; opacity: .65; white-space: nowrap; }
 .pp-lg > span:first-child { white-space: nowrap; }
 .pp-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: currentColor; margin-right: 10px; }
@@ -148,7 +148,7 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
 .mr-row.static { grid-template-columns: 3.6rem minmax(0, 1fr) 5.4rem minmax(0, 1fr) 3.6rem; }
 .mr-row:not(.static) { cursor: pointer; transition: background .15s; }
 .mr-row.on { background: rgba(255, 255, 255, .08); }
-.mr-row[data-focused="true"] { background: rgba(255, 255, 255, .16); outline: 3px solid var(--focus, #fff); outline-offset: -3px; }
+.mr-row[data-focused="true"] { background: rgba(255, 255, 255, .16); outline: 3px solid rgba(142, 193, 255, 0.55); outline-offset: -3px; }
 .mr-v { font-variant-numeric: tabular-nums; font-size: var(--fs); font-weight: 400; opacity: .72; } .mr-v.l { text-align: right; } .mr-v.lead { opacity: 1; font-weight: 400; }
 .mr-label { text-align: center; font-weight: 400; letter-spacing: .06em; font-size: var(--fs-s); }
 .mr-label small { display: block; font-weight: 400; opacity: .65; letter-spacing: 0; font-size: var(--fs-xs); }
@@ -188,7 +188,7 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
 .tm-nx-when { font-size: var(--fs-s); opacity: .85; }
 .tm-nextcard em { font-style: normal; font-size: var(--fs-xs); font-weight: 400; padding: 3px 12px; border-radius: 999px; background: rgba(255, 255, 255, .18); }
 .tm-nextcard:hover, .tm-nextcard[data-focused="true"] { background: rgba(255, 255, 255, .18); transform: translateY(-2px); }
-.tm-nextcard[data-focused="true"] { outline: 3px solid var(--focus, #fff); }
+.tm-nextcard[data-focused="true"] { outline: 3px solid rgba(142, 193, 255, 0.55); }
 
 /* ---------- team body ---------- */
 .tm-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 8px var(--gx) 70px; }
@@ -197,7 +197,7 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
 .tm-top .pp-tile { background: linear-gradient(150deg, rgba(var(--ar), .5), rgba(255, 255, 255, .05)); }
 .tm-list { display: grid; gap: 8px; }
 .tm-game { display: grid; grid-template-columns: 8.2rem 2rem minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 18px; background: rgba(255, 255, 255, .05); cursor: pointer; transition: background .15s, transform .15s; font-size: var(--fs-s); }
-.tm-game:hover, .tm-game[data-focused="true"] { background: rgba(255, 255, 255, .15); transform: translateX(3px); } .tm-game[data-focused="true"] { outline: 3px solid var(--focus, #fff); }
+.tm-game:hover, .tm-game[data-focused="true"] { background: rgba(255, 255, 255, .15); transform: translateX(3px); } .tm-game[data-focused="true"] { outline: 3px solid rgba(142, 193, 255, 0.55); }
 .tm-date { opacity: .75; font-size: var(--fs-xs); font-weight: 400; text-transform: uppercase; letter-spacing: .05em; }
 .tm-ha { opacity: .55; font-weight: 400; text-transform: uppercase; font-size: var(--fs-xs); }
 .tm-teams { display: flex; flex-wrap: wrap; gap: 6px 18px; min-width: 0; }
@@ -222,12 +222,12 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
 .tm-card-name b { display: block; font-size: var(--fs-s); line-height: 1.15; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tm-card-name small { display: block; opacity: .75; font-size: var(--fs-xs); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tm-card-st { position: absolute; z-index: 3; top: 10px; right: 10px; font-style: normal; font-size: var(--fs-xs); font-weight: 400; padding: 3px 10px; border-radius: 999px; background: #ff5a4d; color: #fff; }
-.tm-card:hover, .tm-card[data-focused="true"] { transform: translateY(-5px) scale(1.02); } .tm-card[data-focused="true"] { outline: 4px solid var(--focus, #fff); outline-offset: 2px; }
+.tm-card:hover, .tm-card[data-focused="true"] { transform: translateY(-5px) scale(1.02); } .tm-card[data-focused="true"] { outline: 4px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; }
 
 /* stat rows: a bar out from the league median, from the rank */
 .tm-statrows { display: grid; gap: 6px; }
 .tm-statrow { display: grid; grid-template-columns: minmax(8rem, 1.1fr) 6.5rem minmax(0, 2fr) 7.5rem; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 16px; background: rgba(255, 255, 255, .04); animation: ap-rise .4s calc(var(--i) * 22ms) both; font-size: var(--fs-s); }
-.tm-statrow:hover, .tm-statrow[data-focused="true"] { background: rgba(255, 255, 255, .13); } .tm-statrow[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: -3px; }
+.tm-statrow:hover, .tm-statrow[data-focused="true"] { background: rgba(255, 255, 255, .13); } .tm-statrow[data-focused="true"] { outline: 3px solid rgba(142, 193, 255, 0.55); outline-offset: -3px; }
 .tm-sr-l { font-weight: 400; opacity: .88; }
 .tm-statrow strong { font-size: calc(var(--fs) * 1.25); font-variant-numeric: tabular-nums; text-align: right; font-weight: 500; }
 .tm-sr-track { position: relative; display: block; height: 14px; border-radius: 7px; background: rgba(255, 255, 255, .06); overflow: hidden; }

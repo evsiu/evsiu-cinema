@@ -10,7 +10,7 @@
 .f1h-mark { position: absolute; right: var(--gutter); top: 1rem; font-size: clamp(6rem, 14vw, 13rem); font-weight: 500; letter-spacing: -.06em; line-height: 1; color: rgba(255, 255, 255, .07); pointer-events: none; user-select: none; }
 .f1h-row { position: relative; z-index: 1; display: flex; align-items: center; flex-wrap: wrap; gap: .8rem 1.4rem; }
 .f1h .f1h-back { position: static; flex: none; }
-.f1h-back[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: 2px; }
+.f1h-back[data-focused="true"] { outline: 3px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; }
 .f1h-title { min-width: 0; flex: 1 1 14rem; }
 .f1h-title h1 { margin: .1rem 0; font-size: clamp(1.9rem, 3.4vw, 3rem); line-height: 1.05; letter-spacing: -.02em; text-shadow: none; }
 .f1h-title p { margin: 0; }
@@ -40,7 +40,7 @@
 .f1p .gp-panel { padding: 1.1rem 1.4rem 1.3rem; border-radius: var(--s4-r, 22px); background: var(--s4-card, #1b1c23); border: 1px solid var(--s4-line, rgba(255, 255, 255, .09)); }
 .f1p .gp-panel h3 { margin: 0 0 .8rem; font-size: .88rem; letter-spacing: .12em; display: flex; align-items: baseline; gap: .7rem; }
 .f1p .gp-panel h3 small { text-transform: none; letter-spacing: 0; font-weight: 400; opacity: .8; font-size: .92rem; }
-.f1p [data-focused="true"].f1-trow, .f1p [data-focused="true"].f1-round, .f1p [data-focused="true"].f1-chip { outline: 3px solid var(--focus, #fff); outline-offset: 2px; }
+.f1p [data-focused="true"].f1-trow, .f1p [data-focused="true"].f1-round, .f1p [data-focused="true"].f1-chip { outline: 3px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; }
 
 /* race weekend + circuit */
 .f1-sess { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }

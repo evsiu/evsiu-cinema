@@ -97,7 +97,7 @@ body .sx2 .st-hero-row { display: grid; grid-template-columns: repeat(3, minmax(
 body .sx2 .st-hero-row:empty { display: none; }
 .st-card { position: relative; height: 20.6rem; min-width: 0; border-radius: 22px; overflow: visible; cursor: pointer; color: var(--sx-ink, #eef2f7); }
 .st-card[data-focused="true"] { transform: scale(1.04); z-index: 6; }
-.st-card[data-focused="true"] .st-bgp { outline: 4px solid #fff; outline-offset: 4px; }
+.st-card[data-focused="true"] .st-bgp { outline: 4px solid rgba(142, 193, 255, 0.55); outline-offset: 4px; }
 .st-bgp { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 22px; overflow: hidden; background: linear-gradient(180deg, #131a26, #0a0e15); border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 30px 50px -18px rgba(0, 0, 0, 0.85); }
 .st-w1, .st-w2 { position: absolute; top: 0; height: 100%; width: 50%; }
 .st-w1 { left: 0; background: radial-gradient(16rem 15rem at 20% 55%, var(--c1, #d8344a), transparent 72%); }

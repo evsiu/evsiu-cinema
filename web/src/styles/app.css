@@ -2967,7 +2967,7 @@ html.kbd .remote-btn.is-focused {
 .ad-dot { width: 7px; height: 7px; border-radius: 50%; background: #ffd27a; box-shadow: 0 0 10px #ffd27a; }
 .ad-btn { font: inherit; font-weight: 500; font-size: 14px; padding: 8px 16px; border-radius: 999px; border: 0; color: #fff; cursor: pointer; }
 .ad-skip { background: rgba(255,255,255,.22); }
-.ad-btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.ad-btn:focus-visible { outline: 3px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; }
 .ad-foot { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 8px); padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 400; color: rgba(255,255,255,.92); font-variant-numeric: tabular-nums; }
 .ad-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.18); }
 .ad-bar span { display: block; height: 100%; background: linear-gradient(90deg, #ffd27a, #ff9a5a); transition: width .25s linear; }

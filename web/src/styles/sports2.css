@@ -9,7 +9,7 @@
 /* clickable players in game pages and league leaders */
 .gp-perf.link, .gp-box-row.link { cursor: pointer; transition: background .15s, transform .15s; border-radius: 14px; }
 .gp-perf.link:hover, .gp-box-row.link:hover { background: rgba(255,255,255,.09); }
-.gp-perf.link[data-focused="true"], .gp-box-row.link[data-focused="true"], .lg-leader-rest li[data-focused="true"] { outline: 2px solid var(--focus, #fff); outline-offset: -2px; background: rgba(255,255,255,.12); }
+.gp-perf.link[data-focused="true"], .gp-box-row.link[data-focused="true"], .lg-leader-rest li[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); outline-offset: -2px; background: rgba(255,255,255,.12); }
 .lg-leader-rest li { cursor: pointer; border-radius: 14px; transition: background .15s; }
 .lg-leader-rest li:hover { background: rgba(255,255,255,.08); }
 
@@ -24,7 +24,7 @@
 .f1-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .f1-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.07); cursor: pointer; font-weight: 500; transition: background .2s, transform .2s; }
 .f1-chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); } .f1-chip b { opacity: .7; font-variant-numeric: tabular-nums; }
-.f1-chip.on, .f1-chip[data-focused="true"] { background: rgba(255,255,255,.18); transform: translateY(-2px); } .f1-chip[data-focused="true"] { outline: 2px solid var(--focus, #fff); }
+.f1-chip.on, .f1-chip[data-focused="true"] { background: rgba(255,255,255,.18); transform: translateY(-2px); } .f1-chip[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); }
 .f1-podium { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; align-items: end; text-align: center; }
 .f1-step strong { display: block; font-size: 1.7rem; font-variant-numeric: tabular-nums; } .f1-step span { display: block; font-weight: 400; margin-top: 2px; } .f1-step small { display: block; opacity: .65; font-size: .72rem; min-height: 1.8em; }
 .f1-block { margin-top: 8px; border-radius: 12px 12px 0 0; background: linear-gradient(var(--c), color-mix(in srgb, var(--c) 30%, #000)); display: grid; place-items: center; transform-origin: bottom; animation: tp-grow .8s .2s both cubic-bezier(.2,.8,.2,1); color: #0b0b10; font-size: 1.6rem; }

@@ -322,7 +322,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           ))}
           {t.cert && <Badge>{t.cert}</Badge>}
           {t.facts?.score ? (
-            <span className="badge outline tm-score" data-testid="title-score" title={`TMDB · ${t.facts.votes?.toLocaleString('en-US') ?? ''} votes`}>
+            <span className="tm-score" data-testid="title-score" title={`TMDB · ${t.facts.votes?.toLocaleString('en-US') ?? ''} votes`}>
               <i aria-hidden="true">★</i>
               {t.facts.score.toFixed(1)}
             </span>

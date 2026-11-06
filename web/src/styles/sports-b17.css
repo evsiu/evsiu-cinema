@@ -24,7 +24,7 @@
 .oly-mrow.un { opacity: .6; }
 .oly-mhead { border-top: 0; color: var(--sx-mute, #a3afc0); font-size: max(14px, .85rem); letter-spacing: .08em; text-transform: uppercase; }
 .oly-mhead .g { color: #ffd166; } .oly-mhead .s { color: #cfd6e0; } .oly-mhead .b { color: #d9955b; }
-.oly-mrow[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: -3px; background: rgba(255, 255, 255, .08); }
+.oly-mrow[data-focused="true"] { outline: 3px solid rgba(142, 193, 255, 0.55); outline-offset: -3px; background: rgba(255, 255, 255, .08); }
 .oly-mfoot { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; margin-top: .8rem; }
 
 /* Olympics: LA 2028 schedule */
@@ -35,7 +35,7 @@
 .oly-day-chip i { font-style: normal; font-size: max(14px, .85rem); color: #ffd166; font-variant-numeric: tabular-nums; }
 .oly-day-chip.on { background: #f5f1ea; color: #0e0f14; }
 .oly-day-chip.on small { color: #4a4d57; } .oly-day-chip.on i { color: #7a5800; }
-.oly-day-chip[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: 2px; }
+.oly-day-chip[data-focused="true"] { outline: 3px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; }
 .oly-sday { display: grid; gap: .4rem; margin-top: .4rem; }
 
 html.layout-tv .ck-sub, html.layout-tv .ck-state, html.layout-tv .ev-rds, html.layout-tv .oly-mrow .nm, html.layout-tv .oly-mhead, html.layout-tv .oly-day-chip small { font-size: var(--tv-lab, 22px); }

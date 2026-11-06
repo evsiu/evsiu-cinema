@@ -27,7 +27,7 @@
   --font-display: 'Jost', 'Futura', 'Avenir Next', -apple-system, 'Segoe UI', system-ui, sans-serif;
   --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, Roboto, sans-serif;
   --st-plate: rgba(18, 24, 34, 0.86);
-  --st-line: rgba(255, 255, 255, 0.13);
+  --st-line: rgba(150, 180, 230, 0.09);
   --st-accent: #8ec1ff;
   --st-live: #ff5a5f;
 }
@@ -75,17 +75,17 @@ html.layout-tv .hero-title { font-size: 6.6rem; }
 html.kbd .tab.is-focused, .tab:focus-visible {
   background: #eef2f7;
   color: #0b1017;
-  outline: 4px solid #fff;
+  outline: 4px solid rgba(142, 193, 255, 0.55);
   outline-offset: 3px;
   transform: scale(1.04);
 }
 html.kbd .btn-capsule.is-focused, html.kbd .btn-circle.is-focused, html.kbd .btn-pill.is-focused, html.kbd .chip.is-focused, html.kbd .icon-btn.is-focused, html.kbd .avatar-btn.is-focused {
-  outline: 4px solid #fff;
+  outline: 4px solid rgba(142, 193, 255, 0.55);
   outline-offset: 3px;
   transform: scale(1.04);
 }
 html.kbd .poster-card.is-focused .card-art, html.kbd .land-card.is-focused .card-art, html.kbd .top10-card.is-focused .card-art {
-  outline: 4px solid #fff;
+  outline: 4px solid rgba(142, 193, 255, 0.55);
   outline-offset: 3px;
 }
 

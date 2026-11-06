@@ -74,7 +74,7 @@ export async function measureIcons(page: Page, vp: Vp): Promise<Defect[]> {
       }
     });
     // rating / certification / quality badges: same box language (a border or fill, radius > 0) and the text centred in it
-    document.querySelectorAll('.badge, .tm-score, .cert, [class*="rating-box"], .tag-box').forEach((b) => {
+    document.querySelectorAll('.badge, .cert, [class*="rating-box"], .tag-box').forEach((b) => {
       if (!vis(b)) return;
       const cs = getComputedStyle(b);
       const boxed = parseFloat(cs.borderTopWidth) > 0 || cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.boxShadow !== 'none'; // the badge rim is an inset box-shadow

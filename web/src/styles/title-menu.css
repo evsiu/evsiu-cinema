@@ -219,7 +219,7 @@
 }
 .tmenu-row.is-focused svg, .tmenu-rate.is-focused svg, .tmenu-chip.is-focused svg { color: #14163a; opacity: 1; }
 .tmenu-row.danger.is-focused { color: #b00020; }
-.tmenu-link.is-focused { background: rgba(255, 255, 255, 0.9); color: #14163a; box-shadow: 0 0 0 0.15em #fff; }
+.tmenu-link.is-focused { background: rgba(255, 255, 255, 0.9); color: #14163a; box-shadow: 0 0 0 0.15em rgba(142, 193, 255, 0.5); }
 
 /* ---- full glass (every device that is not glass-lite): the shared Liquid Glass material, web/src/styles/glass.css (.tmenu is in its REGULAR group and in the lens manager); this file keeps the glass-lite body above ---- */
 @media (prefers-reduced-transparency: reduce) {

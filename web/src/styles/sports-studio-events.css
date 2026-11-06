@@ -1,5 +1,5 @@
 /* Sports Studio: event pages (F1 / golf / tennis / MMA), the standings aside and the back crumb (design boards "Events", "Golf Tennis MMA", app-wide F1 / Golf / Tennis / MMA).
-   Selectors start with `body` so they win over sports-v2 / b5 / fit; Chromium 85 safe (no :is / :has / inset / aspect-ratio / color-mix). Weights: Barlow 500 only. */
+   Selectors start with `body` so they win over sports-v2 / b5 / fit; Chromium 85 safe (no :is / :has / inset / aspect-ratio / color-mix). Weights: thin Jost 300 for display, 400 UI. */
 
 /* ---------- the crumb is text, not a full-width bar: its focus ring hugs the words ---------- */
 body .sx2.lm .lg-back { flex: 0 0 auto; align-self: flex-start; padding: 0.4rem 1rem; margin-left: -1rem; }
@@ -40,16 +40,16 @@ body .sx2.ev .ev-split .ev-pod-c .ev-pod-name { flex: 1 1 10rem; justify-content
   body .sx2.ev .ev-split .ev-pod-c.p1 .ev-cut .st-cut.face { width: 17rem !important; height: 21rem !important; }
   body .sx2.ev .ev-split .ev-pod-c.p1 .ev-cut .ap-cutout { height: 22rem; }
   body .sx2.ev .ev-split .ev-pod-c.p1 .ev-pod-name, body .sx2.ev .ev-split .ev-pod-c.p1 em { position: relative; z-index: 2; align-self: flex-start; }
-  body .sx2.ev .ev-split .ev-pod-c.p1 .ev-pod-name { margin-top: auto; flex: 0 0 auto; font-family: var(--font-display) !important; font-weight: 500 !important; font-size: 2.6rem; text-transform: uppercase; }
-  body .sx2.ev .ev-split .ev-pod-c.p1 em { font-family: var(--font-display); font-weight: 500; font-size: 4.2rem; line-height: 1; }
+  body .sx2.ev .ev-split .ev-pod-c.p1 .ev-pod-name { margin-top: auto; flex: 0 0 auto; font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 2.6rem; }
+  body .sx2.ev .ev-split .ev-pod-c.p1 em { font-family: var(--font-display); font-weight: 300; font-size: 4.2rem; line-height: 1; }
   body .sx2.ev .ev-split .ev-pod-c.p1 .ev-pod-pos { position: absolute; font-size: 6rem; opacity: 0.2; }
 }
 /* the table: a lit plate, caps header, a leader row in the accent, the left bar the F1 board draws per team */
 body .sx2.ev .ev-table { background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 14px 34px rgba(0, 0, 0, 0.4); padding: 0.8rem 1rem 1rem; }
 body .sx2.ev .ev-tr:nth-child(2):not(.ev-th) { background: rgba(142, 193, 255, 0.1); }
-body .sx2.ev .ev-tr:nth-child(2):not(.ev-th) > b { color: var(--st-accent); font-family: var(--font-display); font-weight: 500; font-size: 1.3em; }
-body .sx2.ev .ev-tr > b { font-family: var(--font-display); font-weight: 500; font-size: 1.2em; }
-body .sx2.ev .ev-tr[data-focused="true"] { outline: 4px solid #fff; outline-offset: -2px; background: rgba(255, 255, 255, 0.12); }
+body .sx2.ev .ev-tr:nth-child(2):not(.ev-th) > b { color: var(--st-accent); font-family: var(--font-display); font-weight: 300; font-size: 1.3em; }
+body .sx2.ev .ev-tr > b { font-family: var(--font-display); font-weight: 300; font-size: 1.2em; }
+body .sx2.ev .ev-tr[data-focused="true"] { outline: 4px solid rgba(142, 193, 255, 0.55); outline-offset: -2px; background: rgba(255, 255, 255, 0.12); }
 
 /* ---------- MMA: the main event is the left card (face-off, VS, names and records in Barlow), the fight card the right plate ---------- */
 @media (min-width: 961px) {
@@ -62,13 +62,13 @@ body .sx2.ev .ev-tr[data-focused="true"] { outline: 4px solid #fff; outline-offs
 }
 body .sx2.ev .ev-main { position: relative; overflow: hidden; padding: 1.4rem 1.6rem 1.6rem; border-radius: 32px; background-image: linear-gradient(100deg, rgba(216, 52, 74, 0.5), rgba(18, 24, 34, 0.7) 50%, rgba(59, 111, 224, 0.5)); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 14px 34px rgba(0, 0, 0, 0.4); }
 body .sx2.ev-tennis .ev-main { background-image: linear-gradient(100deg, rgba(142, 193, 255, 0.2), rgba(18, 24, 34, 0.7) 50%, rgba(142, 193, 255, 0.12)); }
-body .sx2.ev .ev-main .s4-kick { display: block; text-align: center; color: #fff; letter-spacing: 0.14em; font-size: max(14px, 1.2rem); text-transform: uppercase; }
+body .sx2.ev .ev-main .s4-kick { display: block; text-align: center; color: #fff; letter-spacing: 0.14em; font-size: max(14px, 1.2rem); }
 body .sx2.ev .ev-corner { position: relative; z-index: 1; }
-body .sx2.ev .ev-corner b { font-family: var(--font-display) !important; font-weight: 500 !important; text-transform: uppercase; font-size: 3.2rem; letter-spacing: 0.02em; }
-body .sx2.ev .ev-corner span { font-family: var(--font-display); font-weight: 500; font-size: 3.4rem; line-height: 1; color: #fff; }
+body .sx2.ev .ev-corner b { font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 3.2rem; letter-spacing: 0.02em; }
+body .sx2.ev .ev-corner span { font-family: var(--font-display); font-weight: 300; font-size: 3.4rem; line-height: 1; color: #fff; }
 body .sx2.ev .ev-corner .st-cut.face { width: 17rem !important; height: 21rem !important; }
 body .sx2.ev .ev-corner .ap-cutout { height: 22rem; }
-body .sx2.ev .ev-vsmark { font-family: var(--font-display); font-weight: 500; font-size: 6rem; opacity: 0.9; text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6); }
+body .sx2.ev .ev-vsmark { font-family: var(--font-display); font-weight: 300; font-size: 6rem; opacity: 0.9; text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6); }
 body .sx2.ev .ev-sub { font-size: max(14px, 1.2rem); }
 body .sx2.ev .ev-bout { background: var(--sx-g2); }
 body .sx2.ev .ev-bout > em { font-family: var(--font-ui); font-size: 1rem; }
@@ -76,9 +76,9 @@ body .sx2.ev .ev-bout.k-in > em { background: var(--st-live); color: #fff; paddi
 
 /* ---------- tennis: the set table is the scoreboard (Barlow numerals), cutouts flank it ---------- */
 body .sx2.ev .ev-fo { grid-template-columns: minmax(0, 1fr) minmax(14rem, auto) minmax(0, 1fr); }
-body .sx2.ev .ev-fo-sets { font-family: var(--font-display) !important; font-weight: 500 !important; font-size: 5rem; line-height: 1; letter-spacing: 0.08em; gap: 0.4rem; }
-body .sx2.ev .ev-fo-sets small { font-family: var(--font-ui); font-size: max(14px, 1.1rem); letter-spacing: 0.1em; text-transform: uppercase; }
-body .sx2.ev .ev-fo-name b { font-family: var(--font-display); font-weight: 500; text-transform: uppercase; font-size: 2.6rem; }
+body .sx2.ev .ev-fo-sets { font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 5rem; line-height: 1; letter-spacing: 0.08em; gap: 0.4rem; }
+body .sx2.ev .ev-fo-sets small { font-family: var(--font-ui); font-size: max(14px, 1.1rem); letter-spacing: 0.1em; }
+body .sx2.ev .ev-fo-name b { font-family: var(--font-display); font-weight: 300; font-size: 2.6rem; }
 body .sx2.ev .ev-fo-mid { font-size: 2.6rem; }
 body .sx2.ev .ev-fo-side .st-cut.face { width: 17rem !important; height: 21rem !important; }
 body .sx2.ev .ev-fo-side .ap-cutout { height: 22rem; }
@@ -102,19 +102,19 @@ body .sx2.olympics::before { background: radial-gradient(800px 480px at 15% 4%, 
 body .sx2.olympics .lm-title h1 { font-size: 5.4rem; }
 html.layout-tv body .sx2.olympics .lm-title h1 { font-size: 5.6rem; }
 body .sx2.olympics .oly-hero { background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 14px 34px rgba(0, 0, 0, 0.4); }
-body .sx2.olympics .oly-hero h2 { font-family: var(--font-display) !important; font-weight: 500 !important; text-transform: uppercase; font-size: 4.4rem; line-height: 0.95; letter-spacing: 0.01em; }
+body .sx2.olympics .oly-hero h2 { font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 4.4rem; line-height: 0.95; letter-spacing: 0.01em; }
 body .sx2.olympics .oly-count > div { background: rgba(255, 255, 255, 0.07); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14); }
-body .sx2.olympics .oly-count strong { font-family: var(--font-display) !important; font-weight: 500 !important; font-size: 4.6rem; line-height: 0.95; }
+body .sx2.olympics .oly-count strong { font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 4.6rem; line-height: 0.95; }
 html.layout-tv body .sx2.olympics .oly-count strong { font-size: 5rem; }
 body .sx2.olympics .oly-game { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); border-left: 4px solid transparent; }
 body .sx2.olympics .oly-game.on { background: rgba(255, 255, 255, 0.14); border-left-color: var(--st-accent); }
-body .sx2.olympics .oly-game b { font-weight: 500; }
+body .sx2.olympics .oly-game b { font-weight: 300; }
 @media (min-width: 961px) {
   body .sx2.olympics .oly-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem; }
 }
 body .sx2 .oly-medal-table { background: var(--sx-g2); border: 1px solid var(--sx-line); border-radius: 24px; padding: 0.6rem 0.8rem 0.8rem; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 14px 34px rgba(0, 0, 0, 0.4); }
-body .sx2 .oly-mrow:not(.oly-mhead) > span:not(.nm) { font-family: var(--font-display); font-weight: 500; }
-body .sx2 .oly-mhead { text-transform: uppercase; letter-spacing: 0.1em; }
+body .sx2 .oly-mrow:not(.oly-mhead) > span:not(.nm) { font-family: var(--font-display); font-weight: 300; }
+body .sx2 .oly-mhead { letter-spacing: 0.1em; }
 body .sx2 .oly-day-chip { background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)); border: 1px solid rgba(255, 255, 255, 0.14); }
 body .sx2 .oly-day-chip.on { background: linear-gradient(180deg, #fff, #dfe5ee); color: #0b1017; }
 body .sx2 .oly-tags span { background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px; }
@@ -125,17 +125,17 @@ body .sx2.cricket-page .lm-title h1 { font-size: 5.4rem; }
 html.layout-tv body .sx2.cricket-page .lm-title h1 { font-size: 5.6rem; }
 body .sx2 .ck-card { background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 14px 34px rgba(0, 0, 0, 0.4); border-radius: 24px; padding: 1.2rem 1.5rem; }
 body .sx2 .ck-card.ck-live-card.k-in { background: linear-gradient(135deg, rgba(255, 90, 95, 0.26), rgba(18, 24, 34, 0.9) 62%); border-color: rgba(255, 90, 95, 0.7); }
-body .sx2 .ck-state { letter-spacing: 0.08em; text-transform: uppercase; }
+body .sx2 .ck-state { letter-spacing: 0.08em; }
 body .sx2 .ck-state.live { background: linear-gradient(180deg, #ff7377, #e0393e); color: #fff; padding: 0.15rem 0.8rem; border-radius: 999px; }
 body .sx2 .ck-state.live .sg-dot { background: #fff; }
 body .sx2 .ck-tn { display: inline-flex; align-items: center; gap: 0.8rem; min-width: 0; }
-body .sx2 .ck-crest { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.8rem; height: 2.8rem; border-radius: 50%; font-style: normal; font-family: var(--font-display); font-weight: 500; font-size: 1.2rem; color: #fff; background: linear-gradient(160deg, var(--la, #0c3b2e), var(--lb, #e8c547)); border: 1px solid rgba(255, 255, 255, 0.3); }
-body .sx2 .ck-live-inn b.ck-live-score, body .sx2 .ck-inn b { font-family: var(--font-display) !important; font-weight: 500 !important; font-size: 3rem; line-height: 1; letter-spacing: 0.02em; }
+body .sx2 .ck-crest { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.8rem; height: 2.8rem; border-radius: 50%; font-style: normal; font-family: var(--font-display); font-weight: 300; font-size: 1.2rem; color: #fff; background: linear-gradient(160deg, var(--la, #0c3b2e), var(--lb, #e8c547)); border: 1px solid rgba(255, 255, 255, 0.3); }
+body .sx2 .ck-live-inn b.ck-live-score, body .sx2 .ck-inn b { font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 3rem; line-height: 1; letter-spacing: 0.02em; }
 body .sx2 .ck-live-note { color: #fff; }
 body .sx2 .ck-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 1.6rem; align-items: start; }
 body .sx2 .ck-col .ck-list { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 961px) { body .sx2 .ck-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-body .sx2 .ck-sub { color: var(--st-accent); font-family: var(--font-display); font-weight: 500; font-size: 2rem; letter-spacing: 0.06em; }
+body .sx2 .ck-sub { color: var(--st-accent); font-family: var(--font-display); font-weight: 300; font-size: 2rem; letter-spacing: 0.06em; }
 
 /* ---------- Formula 1 championship page: crumb above the caps title, wash like the canvas, lit plates, Barlow digits ---------- */
 body .sx2.f1p .f1h { background: none; padding-bottom: 1.2rem; }
@@ -143,15 +143,15 @@ body .sx2.f1p .f1h::before { top: -4rem; width: 100%; height: 40rem; bottom: aut
 body .sx2.f1p .f1h::after { display: none; }
 body .sx2.f1p .f1h-mark { opacity: 0.5; }
 body .sx2.f1p .f1h-row::before { content: ''; order: -1; flex: 0 0 100%; height: 0; }
-body .sx2.f1p .f1h .f1h-back { order: -2; flex: 0 0 auto; background: none; border: 0; box-shadow: none; padding: 0.4rem 1rem; margin-left: -1rem; min-height: 44px; font-size: max(14px, 1.2rem); letter-spacing: 0.14em; text-transform: uppercase; color: var(--sx-mute, #a3afc0); }
+body .sx2.f1p .f1h .f1h-back { order: -2; flex: 0 0 auto; background: none; border: 0; box-shadow: none; padding: 0.4rem 1rem; margin-left: -1rem; min-height: 44px; font-size: max(14px, 1.2rem); letter-spacing: 0.14em; color: var(--sx-mute, #a3afc0); }
 html.layout-tv body .sx2.f1p .f1h .f1h-back { font-size: max(1.2rem, var(--tv-lab)); }
 body .sx2.f1p .f1h-title h1 { font-size: 5.4rem; line-height: 0.95; }
 html.layout-tv body .sx2.f1p .f1h-title h1 { font-size: 5.6rem; }
 body .sx2.f1p .f1h-title .s4-kick { color: var(--st-accent); letter-spacing: 0.22em; }
 body .sx2.f1p .f1h-card, body .sx2.f1p .gp-panel { background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 14px 34px rgba(0, 0, 0, 0.4); }
-body .sx2.f1p .f1h-card h2 { font-family: var(--font-display) !important; font-weight: 500 !important; text-transform: uppercase; font-size: 3rem; line-height: 0.95; }
+body .sx2.f1p .f1h-card h2 { font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 3rem; line-height: 0.95; }
 html.layout-tv body .sx2.f1p .f1h-card h2 { font-size: 3.2rem; }
-body .sx2.f1p .f1h-count strong { font-family: var(--font-display) !important; font-weight: 500 !important; font-size: 4rem; }
+body .sx2.f1p .f1h-count strong { font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 4rem; }
 html.layout-tv body .sx2.f1p .f1h-count strong { font-size: 4.4rem; }
 body .sx2.f1p .f1h-count > div { background: rgba(255, 255, 255, 0.07); border: 1px solid var(--sx-line); }
 body .sx2.f1p .f1-sess li.race { background: rgba(255, 90, 95, 0.16); }

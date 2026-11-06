@@ -30,7 +30,7 @@
   background: linear-gradient(160deg, color-mix(in srgb, var(--ta) 22%, #12141b), #12141b 62%); border: 1px solid rgba(255,255,255,.08); }
 .sx-t::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, var(--ta), var(--tb)); opacity: .9; }
 .sx-t.mine { border-color: rgba(255,255,255,.28); }
-.sx-t[data-focused="true"] { outline: 2px solid var(--focus, #fff); outline-offset: 2px; transform: translateY(-2px); }
+.sx-t[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; transform: translateY(-2px); }
 .sx-t-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .72rem; }
 .sx-t-head b { text-transform: uppercase; letter-spacing: .1em; opacity: .7; }
 .sx-t-head .sx-chip { padding: .12rem .55rem; font-size: .7rem; background: rgba(255,255,255,.1); }

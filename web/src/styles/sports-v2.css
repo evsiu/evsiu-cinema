@@ -3,7 +3,7 @@
    Rules kept from the plan: Chromium-85 safe (no color-mix / aspect-ratio / :is / :where / :has / dvh), transform + opacity only for motion,
    no backdrop-filter on big areas (G2 plates are solid-alpha), TV safe zone 96px sides / 54px top-bottom, focus = scale 1.04 + 4px ring. */
 .sx2 {
-  --sx-ink: #eef2f7; --sx-mute: #a3afc0; --sx-line: rgba(255, 255, 255, .13);
+  --sx-ink: #eef2f7; --sx-mute: #a3afc0; --sx-line: rgba(150, 180, 230, .09);
   --sx-g1: rgba(255, 255, 255, .08);         /* G1 chrome: small controls (blur allowed on small chips only) */
   --sx-g2: rgba(18, 24, 34, .86);            /* G2 plate: tables, cards, anything with numerals */
   --sx-g0: rgba(255, 255, 255, .04);         /* G0 flat: rails, secondary */
@@ -47,7 +47,7 @@ html.layout-tv .sx2 { --gutter: 6rem; padding-bottom: 3.4rem; }
 .sx2 .lg-pill.live { background: var(--sx-live); color: #0b1017; }
 .sx2 .sx-foot { margin-top: .4rem; }
 .sx2 .sx-foot .lg-mini { max-width: none; }
-.sx2 .lg-mini-row[data-focused="true"], .sx2 .sg-card.g4[data-focused="true"], .sx2 .sx-t[data-focused="true"] { outline: 4px solid #fff; outline-offset: 4px; transform: scale(1.04); }
+.sx2 .lg-mini-row[data-focused="true"], .sx2 .sg-card.g4[data-focused="true"], .sx2 .sx-t[data-focused="true"] { outline: 4px solid rgba(142, 193, 255, 0.55); outline-offset: 4px; transform: scale(1.04); }
 
 /* phone: the page starts under the app's top bar, so the back button and mark never sit behind the logo */
 @media (max-width: 760px) {
@@ -87,7 +87,7 @@ html.layout-tv .game-page.sx2 .gm-bx-row { padding: .7rem 0; }
 
 /* ---------- per-sport centrepiece modules (Summary tab) ---------- */
 .sm-mod { position: relative; }
-.sm-mod[data-focused="true"] { outline: 4px solid #fff; outline-offset: 4px; transform: scale(1.04); z-index: 2; }
+.sm-mod[data-focused="true"] { outline: 4px solid rgba(142, 193, 255, 0.55); outline-offset: 4px; transform: scale(1.04); z-index: 2; }
 .sm-t { font-size: 4.6px; font-weight: 400; fill: #eef2f7; font-variant-numeric: tabular-nums; } .sm-t.dim { fill: #a3afc0; font-size: 4px; font-weight: 400; }
 .sm-key { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; margin: .5rem 0 0; font-size: .85em; color: var(--sx-mute); }
 .sm-key i { display: inline-block; width: .8em; height: .8em; border-radius: 3px; margin-right: .35em; }
@@ -173,7 +173,7 @@ html.layout-tv .sm-t { font-size: 4.2px; }
 .sx2 .pp-nx-date small { font-size: .72em; letter-spacing: .12em; text-transform: uppercase; opacity: .85; } .sx2 .pp-nx-date b { font-size: 2rem; font-variant-numeric: tabular-nums; }
 .sx2 .pp-nx-body { display: flex; flex-direction: column; gap: .15rem; min-width: 0; flex: 1; }
 .sx2 .pp-nx-body .pp-nx-vs { grid-column: auto; opacity: .7; } .sx2 .pp-nx-body .pp-nx-when { grid-column: auto; margin-top: 0; font-weight: 400; } .sx2 .pp-nx-body .pp-nx-chips { grid-column: auto; margin-top: .4rem; }
-.sx2 .pp-nextcard[data-focused="true"] { outline: 4px solid #fff; outline-offset: 4px; transform: scale(1.04); }
+.sx2 .pp-nextcard[data-focused="true"] { outline: 4px solid rgba(142, 193, 255, 0.55); outline-offset: 4px; transform: scale(1.04); }
 @media (max-width: 900px) {
   .sx2 .pp-stage-foot { bottom: 0; }
   .sx2 .pp-stage { height: 340px; padding-bottom: 70px; border-radius: 24px 24px 0 0; }
@@ -188,9 +188,9 @@ html.layout-tv .sm-t { font-size: 4.2px; }
 /* tables and cards under numerals are G2 plates; zones keep their colour on the left edge */
 .sx2 .st-group { background: var(--sx-g2); border: 1px solid var(--sx-line); border-radius: 24px; padding: .5rem .6rem .8rem; }
 .sx2 .st-row { border-left: 6px solid var(--edge, transparent); }
-.sx2 .st-row[data-focused="true"] { outline: 4px solid #fff; outline-offset: 4px; transform: scale(1.04); z-index: 2; }
+.sx2 .st-row[data-focused="true"] { outline: 4px solid rgba(142, 193, 255, 0.55); outline-offset: 4px; transform: scale(1.04); z-index: 2; }
 .sx2 .s4-ld-top { background: linear-gradient(135deg, var(--la, #3b6fe0), rgba(14, 19, 27, .9) 70%); }
-.sx2 .s4-ld-top[data-focused="true"], .sx2 .s4-ld-rest > [data-focused="true"], .sx2 .s4-news-lead[data-focused="true"], .sx2 .s4-news-card[data-focused="true"], .sx2 .ld-tile[data-focused="true"], .sx2 .ev-bout[data-focused="true"], .sx2 .ev-tr[data-focused="true"], .sx2 .bk-game[data-focused="true"], .sx2 .oly-game[data-focused="true"] { outline: 4px solid #fff; outline-offset: 4px; transform: scale(1.04); z-index: 2; }
+.sx2 .s4-ld-top[data-focused="true"], .sx2 .s4-ld-rest > [data-focused="true"], .sx2 .s4-news-lead[data-focused="true"], .sx2 .s4-news-card[data-focused="true"], .sx2 .ld-tile[data-focused="true"], .sx2 .ev-bout[data-focused="true"], .sx2 .ev-tr[data-focused="true"], .sx2 .bk-game[data-focused="true"], .sx2 .oly-game[data-focused="true"] { outline: 4px solid rgba(142, 193, 255, 0.55); outline-offset: 4px; transform: scale(1.04); z-index: 2; }
 .sx2 .s4-news-lead, .sx2 .s4-news-card, .sx2 .oly-game, .sx2 .oly-hero { background: var(--sx-g2); border: 1px solid var(--sx-line); }
 .sx2 .oly-tags span { background: var(--sx-g1); border: 1px solid var(--sx-line); }
 

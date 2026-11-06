@@ -23,7 +23,7 @@
   --lg-a-read: 0.58;
   --lg-sat: 1.8;
   --lg-bri: 0.96;
-  --lg-hair: rgba(255, 255, 255, 0.1);
+  --lg-hair: rgba(150, 180, 230, 0.07);
   --lg-shadow: 0 1px 2px rgba(0, 0, 0, 0.38), 0 12px 30px -12px rgba(0, 0, 0, 0.6);
   --lg-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 14px -8px rgba(0, 0, 0, 0.5);
   --lg-shadow-pop: 0 2px 6px rgba(0, 0, 0, 0.45), 0 26px 56px -18px rgba(0, 0, 0, 0.75);
@@ -31,10 +31,10 @@
   --lg-shadow-lens: 0 1px 2px rgba(0, 0, 0, 0.32), 0 3px 7px -2px rgba(0, 0, 0, 0.3);
   --lg-solid: rgba(44, 46, 56, 0.94);
   /* the rim before the manager has measured an element (and for glass it does not manage): a hairline ring, lit top left */
-  --lg-rim-grad: linear-gradient(135deg, rgba(255, 255, 255, 0.8) 0%, rgba(255, 255, 255, 0.1) 26%, rgba(255, 255, 255, 0.08) 70%, rgba(255, 255, 255, 0.34) 100%);
+  --lg-rim-grad: linear-gradient(135deg, rgba(170, 200, 255, 0.2) 0%, rgba(170, 200, 255, 0.04) 26%, rgba(170, 200, 255, 0.03) 70%, rgba(170, 200, 255, 0.1) 100%);
   /* the lit selected segment / the legacy lite material */
   --lg-body: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.07) 38%, rgba(255, 255, 255, 0.05) 62%, rgba(255, 255, 255, 0.14) 100%);
-  --lg-spec: inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.6), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.24), inset 0 0 24px -10px rgba(255, 255, 255, 0.22), 0 14px 34px -10px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.22);
+  --lg-spec: inset 1.5px 1.5px 0 -0.5px rgba(170, 200, 255, 0.16), inset -1px -1px 0 -0.5px rgba(170, 200, 255, 0.06), inset 0 0 24px -10px rgba(255, 255, 255, 0.12), 0 14px 34px -10px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.22);
   --lg-blur: blur(18px) saturate(190%) brightness(1.07);
   --lg-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.07) 20%, rgba(255, 255, 255, 0) 44%), linear-gradient(332deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 26%);
   --lg-chroma: inset 1.5px 1.5px 0 -1px rgba(255, 140, 190, 0.2), inset -1.5px -1.5px 0 -1px rgba(110, 190, 255, 0.28);
@@ -73,7 +73,7 @@
   --lg-shadow: 0 1px 2px rgba(0, 0, 0, 0.38), 0 12px 30px -12px rgba(0, 0, 0, 0.6);
   --lg-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 14px -8px rgba(0, 0, 0, 0.5);
   --lg-shadow-pop: 0 2px 6px rgba(0, 0, 0, 0.45), 0 26px 56px -18px rgba(0, 0, 0, 0.75);
-  --lg-rim-grad: linear-gradient(135deg, rgba(255, 255, 255, 0.8) 0%, rgba(255, 255, 255, 0.1) 26%, rgba(255, 255, 255, 0.08) 70%, rgba(255, 255, 255, 0.34) 100%);
+  --lg-rim-grad: linear-gradient(135deg, rgba(170, 200, 255, 0.2) 0%, rgba(170, 200, 255, 0.04) 26%, rgba(170, 200, 255, 0.03) 70%, rgba(170, 200, 255, 0.1) 100%);
   --lg-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.07) 20%, rgba(255, 255, 255, 0) 44%), linear-gradient(332deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 26%);
   --lg-chroma: inset 1.5px 1.5px 0 -1px rgba(255, 140, 190, 0.2), inset -1.5px -1.5px 0 -1px rgba(110, 190, 255, 0.28);
   --lg-glow: inset 0 0 18px -8px rgba(255, 255, 255, 0.16);

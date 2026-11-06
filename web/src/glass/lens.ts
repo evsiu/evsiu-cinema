@@ -66,7 +66,7 @@ export function specPixels(W: number, H: number, s: number, R: number, gain: num
   const w = Math.max(1, Math.round(W * s)), h = Math.max(1, Math.round(H * s)), d = new Uint8ClampedArray(w * h * 4);
   const lx = -0.62, ly = -0.78;
   const reach = 0.9 * Math.min(W, H) + 80; // how far along the edge the lit rim holds before it fades
-  const PEAK = 0.85, OPP = 0.48, BASE = 0.16, SHOULDER = 0.16;
+  const PEAK = 0.34, OPP = 0.2, BASE = 0.04, SHOULDER = 0.1; // a faint cool edge, never a white stroke
   for (let j = 0; j < h; j++) {
     for (let i = 0; i < w; i++) {
       const px = (i + 0.5) / s, py = (j + 0.5) / s;
@@ -82,7 +82,7 @@ export function specPixels(W: number, H: number, s: number, R: number, gain: num
       const posL = 0.5 + 0.5 * Math.exp(-Math.hypot(px, py) / reach), posO = 0.5 + 0.5 * Math.exp(-Math.hypot(W - px, H - py) / reach);
       const shoulder = Math.exp(-Math.max(depth, 0) / 2.6) * (depth > 0.6 ? 1 : 0);
       const a = Math.min(1, (line * (lit * posL * PEAK + opp * posO * OPP + BASE) + shoulder * lit * posL * SHOULDER) * gain) * cov;
-      d[k] = 255; d[k + 1] = 255; d[k + 2] = 255; d[k + 3] = Math.round(a * 255);
+      d[k] = 175; d[k + 1] = 205; d[k + 2] = 255; d[k + 3] = Math.round(a * 255);
     }
   }
   return { data: d, w, h };
