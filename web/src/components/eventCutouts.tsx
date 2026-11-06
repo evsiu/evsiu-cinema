@@ -40,7 +40,7 @@ export function Podium({ field, golf }: { field: FieldEntry[]; golf: boolean }) 
       {top.map((f, i) => (
         <div key={f.pos + f.name} className={`ev-pod-c p${i + 1}`}>
           <b className="ev-pod-pos">{f.pos}</b>
-          <Cutout s={{ name: f.name, headshot: f.headshot, flag: f.flag }} h={240} />
+          <Cutout s={{ name: f.name, headshot: f.headshot, flag: f.flag }} h={i === 0 ? 300 : 240} />
           <span className="ev-pod-name"><Badge s={{ name: f.name, short: f.name, flag: f.flag }} size={28} />{f.name}</span>
           <em>{golf ? <ParChip value={f.value} /> : f.value ?? ''}</em>
         </div>

@@ -147,7 +147,7 @@ export function OlympicsPage() {
   const inGames = on.length > 0;
   useInitialFocus('OLY-back', []);
   return (
-    <div className="page league-page olympics oly sx2" data-testid="olympics-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
+    <div className="page league-page lm olympics oly sx2" data-testid="olympics-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
       <LiveDock />
       <header className="lm-head oly-head">
         <span className="lm-mark" aria-hidden="true">Games</span>

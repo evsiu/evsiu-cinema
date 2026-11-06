@@ -83,7 +83,7 @@ export function EventPage() {
   const feat = tennis ? bouts.find((b) => b.state === 'in' && b.sides) ?? bouts.find((b) => b.state === 'post' && b.sides) ?? bouts.find((b) => b.sides) : undefined;
   const segs = mma ? cardSegments(bouts.filter((b) => b !== main)) : [];
   return (
-    <div className="page league-page lm sx2 ev" data-testid="event-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
+    <div className={`page league-page lm sx2 ev ev-${league.sport}`} data-testid="event-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
       <LiveDock />
       <header className="lm-head">
         <div className="lm-row">
@@ -104,7 +104,7 @@ export function EventPage() {
           </div>
         </div>
       </header>
-      <div className="lg-body s4-body ev-body">
+      <div className={`lg-body s4-body ev-body${g.field && (golf || league.sport === 'racing') ? ' ev-split' : ''}${main?.sides ? ' ev-split-mma' : ''}`}>
         {main?.sides && (
           <section className="ev-main sx-g2" data-testid="event-main">
             <small className="s4-kick">{main.name}{main.state === 'in' ? ' · live' : ''}</small>

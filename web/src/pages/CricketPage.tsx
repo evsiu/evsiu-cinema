@@ -64,7 +64,7 @@ function LiveCard({ m, hide }: { m: CricketLiveMatch; hide: boolean }) {
       <div className="ck-meta"><span className={`ck-state${live ? ' live' : ''}`}>{live && <i className="sg-dot" />}{m.state === 'pre' ? 'Upcoming' : m.state === 'post' ? 'Finished' : m.status}</span><span>{m.league}</span>{m.venue && <span>{m.venue}</span>}</div>
       {m.teams.map((tm, k) => (
         <div key={k} className="ck-inn ck-live-inn">
-          <span>{tm.name}{!hide && tm.winner ? ' ·' : ''} {!hide && tm.winner && <em>won</em>}</span>
+          <span className="ck-tn"><i className="ck-crest" aria-hidden="true">{tm.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()}</i>{tm.name}{!hide && tm.winner ? ' ·' : ''} {!hide && tm.winner && <em>won</em>}</span>
           <b className="ck-live-score">{m.state === 'pre' ? '' : hide ? '·' : tm.score || 'Yet to bat'}</b>
         </div>
       ))}
@@ -126,8 +126,10 @@ export function CricketPage() {
           ) : (
             <>
               {liveNow.length > 0 && <div className="ck-list" data-testid="cricket-live-now">{liveNow.map((m) => <LiveCard key={m.id} m={m} hide={hide} />)}</div>}
-              {soon.length > 0 && <><h3 className="ck-sub">Coming up</h3><div className="ck-list" data-testid="cricket-live-soon">{soon.slice(0, 12).map((m) => <LiveCard key={m.id} m={m} hide={hide} />)}</div></>}
-              {done.length > 0 && <><h3 className="ck-sub">Just finished</h3><div className="ck-list" data-testid="cricket-live-done">{done.slice(0, 8).map((m) => <LiveCard key={m.id} m={m} hide={hide} />)}</div></>}
+              <div className="ck-cols">
+                {soon.length > 0 && <div className="ck-col"><h3 className="ck-sub">Coming up</h3><div className="ck-list" data-testid="cricket-live-soon">{soon.slice(0, 12).map((m) => <LiveCard key={m.id} m={m} hide={hide} />)}</div></div>}
+                {done.length > 0 && <div className="ck-col"><h3 className="ck-sub">Just finished</h3><div className="ck-list" data-testid="cricket-live-done">{done.slice(0, 8).map((m) => <LiveCard key={m.id} m={m} hide={hide} />)}</div></div>}
+              </div>
               <p className="ck-credit" data-testid="cricket-live-credit">{liveAns.credit ?? 'Scores and stats from ESPN'}. Refreshes every 30 seconds while a match is in play.{liveAns.stale ? ' Showing the last good copy.' : ''}</p>
             </>
           )}
