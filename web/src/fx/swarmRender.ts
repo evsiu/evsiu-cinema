@@ -15,10 +15,12 @@ export interface FxUniforms {
   live: number;
   ph: number;
   spike: number;
-  n: number;
   s1: number;
   s2: number;
   ring: number;
+  /** spike style weights: [crown, hedgehog, horns, poles] and [horn, wave, tremble, horn direction] */
+  k: [number, number, number, number];
+  j: [number, number, number, number];
   /** gradient anchor bias -1..1 (palette coordinate shift) */
   bias?: number;
   /** layer weights of the livelier gradient: flow, iridescent rim, inner glow, specular (default all 1; the lab turns them off one by one) */
@@ -191,7 +193,7 @@ class GLRenderer implements SwarmRenderer {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('swarm shader: link failed');
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ['uA', 'uB', 'uP0', 'uP1', 'uP2', 'uP3', 'uAlpha', 'uPx', 'uL', 'uS', 'uM']) this.loc[n] = gl.getUniformLocation(p, n);
+    for (const n of ['uA', 'uB', 'uP0', 'uP1', 'uP2', 'uP3', 'uAlpha', 'uPx', 'uL', 'uS', 'uM', 'uK', 'uJ']) this.loc[n] = gl.getUniformLocation(p, n);
     this.buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -236,7 +238,9 @@ class GLRenderer implements SwarmRenderer {
     gl.uniform1f(this.loc.uAlpha!, alpha);
     gl.uniform1f(this.loc.uPx!, 1 / this.size);
     if (fx) {
-      gl.uniform4f(this.loc.uL!, fx.live, fx.ph, fx.spike, fx.n);
+      gl.uniform4f(this.loc.uL!, fx.live, fx.ph, fx.spike, 0);
+      gl.uniform4f(this.loc.uK!, fx.k[0], fx.k[1], fx.k[2], fx.k[3]);
+      gl.uniform4f(this.loc.uJ!, fx.j[0], fx.j[1], fx.j[2], fx.j[3]);
       gl.uniform4f(this.loc.uS!, fx.s1, fx.s2, fx.ring, fx.bias ?? 0);
       const m = fx.layers ?? [1, 1, 1, 1];
       gl.uniform4f(this.loc.uM!, m[0], m[1], m[2], m[3]);

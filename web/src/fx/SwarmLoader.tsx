@@ -158,7 +158,7 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, faile
         lastSig = sig;
         if (fxMod) {
           const Pf = P as import('./swarmFx').SwarmParamsFx;
-          renderer.draw(fxMod.composeBallsFx(variantRef.current, Pf, lowAtMount), P.colors, P.alpha * Pf.fxAlpha, fxMod.fxUniforms(Pf, fxRef.current?.spikes));
+          renderer.draw(fxMod.composeBallsFx(variantRef.current, Pf, lowAtMount), P.colors, P.alpha * Pf.fxAlpha, fxMod.fxUniforms(Pf));
         } else renderer.draw(composeBalls(variantRef.current, P, lowAtMount), P.colors, P.alpha);
       }
     };

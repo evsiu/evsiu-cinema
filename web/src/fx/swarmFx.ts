@@ -8,7 +8,10 @@ import type { FxUniforms } from './swarmRender';
 
 type Lab = [number, number, number];
 export type ErrKind = 'source' | 'nofound' | 'offline' | 'disk' | 'timeout' | 'cancelled' | 'fatal' | 'warn';
-export type FinishId = 'drop' | 'check' | 'checkin' | 'smile' | 'play' | 'splitplay' | 'iris' | 'ring' | 'ripple' | 'splash' | 'pulse';
+/** 'drop' (or undefined) = today's merge. Any other id is a form in FORMS (production: check, play, window; the lab registers more via swarmForms.ts) */
+export type FinishId = string;
+/** how the whole swarm, as ONE ferrofluid body, grows spikes: a crown of 12, a hedgehog of 22, three big horns, two-pole field lines, a travelling wave, one horn pointing at `errDir`, a low tremble, or a pulsing crown */
+export type ErrStyle = 'crown' | 'hedgehog' | 'horns' | 'poles' | 'wave' | 'horn' | 'tremble' | 'pulse';
 export type StageColor = 'fixed' | 'hybrid';
 
 export interface FxInput {
@@ -27,13 +30,27 @@ export interface FxInput {
   wave?: number;
   /** 0..1 anchor the gradient to progress (the swarm's tone moves along the palette as work advances) */
   anchor?: number;
-  /** spike count / 2 (default 6 = 12 spikes); fewer reads better at small sizes. Constant per instance. */
-  spikes?: number;
+  /** spike style of the collective body for persistent errors (default 'crown') */
+  errStyle?: ErrStyle;
+  /** style of the transient flash (default: same as errStyle) */
+  flashStyle?: ErrStyle;
+  /** direction (radians, y down) of the single horn for style 'horn': away from the failing source */
+  errDir?: number;
+  /** id of a glyph from FORMS the whole swarm flows into (an icon, a code): the orbit speeds up, the blobs stream into it, and back out when it is cleared */
+  glyph?: string;
 }
 export type SwarmInputFx = SwarmInput & FxInput;
 export interface FxParams {
   spike: number; sp1: number; sp2: number; live: number; ph: number; ring: number;
   loose: number; flat: number; wave: number; bias: number; fin: number; hand: number; finish: FinishId; fxAlpha: number;
+  /** style weights [crown, hedgehog, horns, poles, horn, wave, tremble], pulse amount, horn direction */
+  sw: number[]; pulse: number; dir: number;
+  /** gather: how far the blobs have pulled into one body (0..1) */
+  gather: number;
+  /** seconds since ready began (the form timeline) */
+  fage: number;
+  glyph: string;
+  gl: number;
 }
 export type SwarmParamsFx = SwarmParams & FxParams;
 
@@ -95,8 +112,26 @@ const KIND: Record<ErrKind, number[]> = {
 };
 const NK = 8;
 
-// ---- finish shapes -------------------------------------------------------------------------------------------------------------------------
-const pts = (poly: [number, number][], n: number): [number, number][] => {
+// ---- forms: the swarm becomes the shape DIRECTLY (no intermediate circle) ------------------------------------------------------------------
+// When the work is done the orbit speeds up (engine, below) and every blob glides from its own orbit position to a target element of the
+// form: ball_i = lerp(orbit_i, element_i, q_i) with q_i staggered along the form so the shape streams in. The generic "merge to one drop"
+// of the base composeBalls is bypassed for forms (ready = 0 is passed down), the colours still glide to the ready palette by themselves.
+export interface El { x: number; y: number; r: number; x2?: number; y2?: number; c?: number; u?: number }
+export interface Form {
+  /** seconds the shape takes to form, how long it holds, how long the hand-off takes */
+  dur: number; hold: number; handT: number;
+  /** 1: the loader fades out during the hand-off; 0: the form leaves by itself (window, curtain) */
+  fade: number;
+  /** scale-up during the hand-off */
+  grow: number;
+  /** targets for 1..20 balls at formed amount F (0..1) and hand-off amount H (0..1). Balls beyond the list shrink into it. */
+  fn: (F: number, H: number, P: SwarmParamsFx) => El[];
+}
+export const FORMS: Record<string, Form> = {};
+export const FORM_LEAD = 0.35; // the orbit speeds up for this long before the first blob leaves it
+const TAU = Math.PI * 2;
+/** n points evenly spaced along a polyline */
+export const polyPts = (poly: [number, number][], n: number): [number, number][] => {
   const seg: number[] = [];
   let tot = 0;
   for (let i = 0; i < poly.length - 1; i++) {
@@ -115,9 +150,68 @@ const pts = (poly: [number, number][], n: number): [number, number][] => {
   return out;
 };
 const CHECK: [number, number][] = [[-0.2, 0.0], [-0.07, 0.14], [0.22, -0.17]];
-/** how long each finish takes after the merge (seconds), and how long it holds before the hand-off */
-export const FINISH_T: Record<FinishId, [number, number]> = { drop: [0, 0], check: [0.9, 0.9], checkin: [0.8, 1.0], smile: [0.9, 0.9], play: [0.9, 0.8], splitplay: [1.3, 0.7], iris: [1.7, 0.0], ring: [1.6, 0.0], ripple: [1.4, 0.3], splash: [1.0, 0.3], pulse: [1.2, 0.3] };
-const HAND_T = 0.8;
+FORMS.check = {
+  dur: 1.5, hold: 0.9, handT: 0.8, fade: 1, grow: 0.7,
+  fn: (_F, _H, P) => {
+    const els: El[] = polyPts(CHECK, 12).map(([x, y], i) => ({ x, y, r: 0.034, u: i / 11 }));
+    // a glint runs once along the finished tick
+    const g = sm((P.fage - FORM_LEAD - 1.5 - 0.1) / 0.8);
+    const [gx, gy] = polyPts(CHECK, 41)[Math.round(g * 40)]!;
+    els.push({ x: gx, y: gy, r: 0.05 * Math.sin(Math.PI * g), c: 3, u: 1 });
+    return els;
+  },
+};
+const TRI: [number, number][] = [[-0.1, -0.18], [-0.1, 0.18], [0.19, 0]];
+FORMS.play = {
+  dur: 1.5, hold: 0.8, handT: 0.8, fade: 1, grow: 0.7,
+  fn: () => {
+    const els: El[] = TRI.map(([x, y], i) => ({ x, y, r: 0.062, u: i * 0.1 }));
+    for (let e = 0; e < 3; e++) for (const t of [1 / 3, 2 / 3]) els.push({ x: lerp(TRI[e]![0], TRI[(e + 1) % 3]![0], t), y: lerp(TRI[e]![1], TRI[(e + 1) % 3]![1], t), r: 0.06, u: 0.3 });
+    for (let k = 0; k < 3; k++) els.push({ x: lerp(-0.0, TRI[k]![0], 0.3), y: lerp(0, TRI[k]![1], 0.3), r: 0.06, u: 0.35 });
+    return els;
+  },
+};
+/** ring that opens to a window: 20 capsules on a rounded rectangle that grows past the frame (the reveal) */
+FORMS.window = {
+  dur: 1.5, hold: 0.0, handT: 0.9, fade: 0, grow: 0,
+  fn: (F, H) => {
+    const a = lerp(0.12, 0.34, sm(F)) + 0.9 * H, b = lerp(0.12, 0.19, sm(F)) + 0.55 * H;
+    const pt = (i: number): [number, number] => {
+      const t = (i * TAU) / 20 + 0.0;
+      const c = Math.cos(t), s = Math.sin(t);
+      return [a * Math.sign(c) * Math.pow(Math.abs(c), 0.35), b * Math.sign(s) * Math.pow(Math.abs(s), 0.35)];
+    };
+    const out: El[] = [];
+    for (let i = 0; i < 20; i++) {
+      const [x, y] = pt(i), [x2, y2] = pt(i + 1);
+      out.push({ x, y, x2, y2, r: 0.026, u: i / 20 });
+    }
+    return out;
+  },
+};
+
+function assign(balls: Ball[], els: El[], F: number, form: Form, H: number): Ball[] {
+  const n = els.length;
+  const out: Ball[] = [];
+  for (let i = 0; i < balls.length; i++) {
+    const b = balls[i]!;
+    const T = i < n ? els[i]! : els[i % n]!;
+    const u = i < n ? (T.u ?? i / 19) : i / 19;
+    const q = sm((F * 1.3 - 0.5 * u) / 0.55);
+    const own = i < n;
+    const x = lerp(b.x, T.x, q), y = lerp(b.y, T.y, q);
+    const r = lerp(b.r, own ? T.r : 0, q);
+    const c = lerp(b.c, own ? T.c ?? 0 : 0, q);
+    const sx = form.grow ? 1 + form.grow * H : 1;
+    const ball: Ball = { x: x * sx, y: y * sx, r: r * sx, c };
+    if (own && T.x2 != null) {
+      ball.x2 = lerp(b.x, T.x2, q) * sx;
+      ball.y2 = lerp(b.y, T.y2!, q) * sx;
+    }
+    out.push(ball);
+  }
+  return out;
+}
 
 const padTo = (balls: Ball[], n: number): Ball[] => {
   const out = balls.slice(0, n);
@@ -125,110 +219,42 @@ const padTo = (balls: Ball[], n: number): Ball[] => {
   return out;
 };
 
-function shapeTargets(id: FinishId, n: number): { x: number; y: number; r: number; u: number }[] | null {
-  if (id === 'check') return pts(CHECK, n).map(([x, y], i) => ({ x, y, r: 0.034, u: i / (n - 1) }));
-  if (id === 'smile') {
-    const out: { x: number; y: number; r: number; u: number }[] = [{ x: -0.12, y: -0.11, r: 0.052, u: 0 }, { x: 0.12, y: -0.11, r: 0.052, u: 0.1 }];
-    for (let k = 0; k < n - 2; k++) {
-      const a = lerp(0.35, Math.PI - 0.35, k / (n - 3));
-      out.push({ x: Math.cos(a) * 0.19, y: 0.0 + Math.sin(a) * 0.17, r: 0.04, u: 0.2 + 0.8 * (k / (n - 3)) });
-    }
-    return out;
-  }
-  if (id === 'play' || id === 'splitplay') {
-    const V: [number, number][] = [[-0.1, -0.18], [-0.1, 0.18], [0.19, 0]];
-    const out: { x: number; y: number; r: number; u: number }[] = V.map(([x, y], i) => ({ x, y, r: 0.062, u: i * 0.1 }));
-    for (let e = 0; e < 3; e++) for (const t of [1 / 3, 2 / 3]) out.push({ x: lerp(V[e]![0], V[(e + 1) % 3]![0], t), y: lerp(V[e]![1], V[(e + 1) % 3]![1], t), r: 0.06, u: 0.3 });
-    const cx = (V[0]![0] + V[1]![0] + V[2]![0]) / 3;
-    for (let k = out.length; k < n; k++) out.push({ x: lerp(cx, V[k % 3]![0], 0.3), y: lerp(0, V[k % 3]![1], 0.3), r: 0.06, u: 0.3 });
-    return out.slice(0, n);
-  }
-  return null;
-}
-
-/** the balls for a variant plus the fx layers (scale-down for spikes, loose / flat, finish shapes, hand-off). Always MAX_BALLS long. */
+/** the balls for a variant plus the fx layers (gather into one body, loose / flat, forms). Always MAX_BALLS long. */
 export function composeBallsFx(v: SwarmVariant, P: SwarmParamsFx, low = false): Ball[] {
-  let balls = padTo(composeBalls(v, P, low), MAX_BALLS);
-  // loose: the swarm opens out and drifts; flat: it squashes toward the floor like a full container; spike headroom: shrinks a little so spikes stay inside the canvas
-  if (P.loose > 0 || P.flat > 0 || P.spike > 0) {
-    const k = 1 - 0.14 * P.spike;
+  const form = FORMS[P.finish];
+  const forming = !!form && P.ready > 0;
+  let balls = padTo(composeBalls(v, forming ? { ...P, ready: 0, pop: 0 } : P, low), MAX_BALLS);
+  // gather: the blobs pull into ONE body (the ferrofluid mass the spikes grow on); loose: the swarm opens out; flat: squashes toward the floor
+  if (P.loose > 0 || P.flat > 0 || P.gather > 0) {
+    const k = 1 - 0.5 * P.gather;
     balls = balls.map((b) => {
       const sx = (1 + 0.5 * P.loose) * k, sy = (1 + 0.5 * P.loose - 0.45 * P.flat) * k;
       const dy = 0.06 * P.flat;
-      return { x: b.x * sx, y: b.y * sy + dy, r: b.r * k * (1 - 0.1 * P.loose + 0.12 * P.flat), c: b.c, x2: b.x2 == null ? undefined : b.x2 * sx, y2: b.y2 == null ? undefined : b.y2! * sy + dy };
+      return { x: b.x * sx, y: b.y * sy + dy, r: b.r * (1 + 0.5 * P.gather) * (1 - 0.1 * P.loose + 0.12 * P.flat), c: b.c, x2: b.x2 == null ? undefined : b.x2 * sx, y2: b.y2 == null ? undefined : b.y2! * sy + dy };
     });
   }
   if (P.wave > 0.001) balls = balls.map((b, i) => (i < 12 && b.x2 == null ? { ...b, c: Math.max(0, Math.min(3, b.c + 1.1 * P.wave * Math.sin(Math.atan2(b.y, b.x) * 1 - P.ph * 1.6))) } : b));
-  const F = P.fin;
-  if (P.finish !== 'drop' && P.ready > 0.999 && (F > 0 || P.hand > 0)) {
-    const id = P.finish;
-    // 12 scene balls (9 + 3 shed): the 8 spare slots are for extra marks (check-in, ripple, splash)
-    const tg = shapeTargets(id, 12);
-    if (tg) {
-      const mid = id === 'splitplay' ? sm(F * 2) : 0;
-      const fin = id === 'splitplay' ? sm(F * 2 - 1) : sm(F);
-      balls = balls.map((b, i) => {
-        if (i >= 12) return b;
-        const T = tg[i]!;
-        const q = id === 'check' ? sm((F - 0.5 * T.u) / 0.5) : id === 'smile' ? sm((F - 0.5 * T.u) / 0.5) : fin;
-        let x = lerp(b.x, T.x, q), y = lerp(b.y, T.y, q);
-        if (id === 'splitplay') {
-          const V: [number, number][] = [[-0.1, -0.18], [-0.1, 0.18], [0.19, 0]];
-          const cx = lerp(b.x, V[i % 3]![0] * 0.9, mid), cy = lerp(b.y, V[i % 3]![1] * 0.9, mid);
-          x = lerp(cx, T.x, fin);
-          y = lerp(cy, T.y, fin);
-        }
-        const r0 = id === 'splitplay' ? lerp(b.r, 0.07, mid) : b.r;
-        return { x, y, r: lerp(r0, T.r, id === 'splitplay' ? fin : q), c: lerp(b.c, 0, q), x2: undefined, y2: undefined };
-      });
-    } else if (id === 'checkin') {
-      const T = pts(CHECK, 8);
-      for (let k = 0; k < 8; k++) {
-        const q = sm((F - 0.45 * (k / 7)) / 0.55);
-        balls[12 + k] = { x: T[k]![0] * 0.9, y: T[k]![1] * 0.9, r: 0.058 * q, c: 3 };
-      }
-      balls = balls.map((b, i) => (i < 12 ? { ...b, r: b.r * (1 + 0.1 * sm(F)) } : b));
-    } else if (id === 'iris' || id === 'ring') {
-      // iris: the blob grows into a disc; ring: it opens into an expanding ring (the hole is the reveal). 20 balls = 20 chords of the ring.
-      const n = MAX_BALLS;
-      const e = sm(F);
-      const R = lerp(0.0, 0.78, e);
-      if (id === 'iris') {
-        balls = balls.map((b, i) => ({ x: b.x * (1 - e), y: b.y * (1 - e), r: i === 0 ? lerp(b.r, 0.8, e) : b.r * (1 - e), c: b.c }));
-      } else {
-        const a0 = P.a * 0.3;
-        const ringPt = (i: number): [number, number] => [Math.cos(a0 + (i * Math.PI * 2) / n) * R, Math.sin(a0 + (i * Math.PI * 2) / n) * R];
-        balls = balls.map((b, i) => {
-          const [x, y] = ringPt(i), [x2, y2] = ringPt(i + 1);
-          const rr = lerp(b.r, 0.034, sm(F * 1.6));
-          return { x: lerp(b.x, x, e), y: lerp(b.y, y, e), r: rr, c: b.c, x2: e > 0.001 ? lerp(b.x, x2, e) : undefined, y2: e > 0.001 ? lerp(b.y, y2, e) : undefined };
-        });
-      }
-    } else if (id === 'ripple' || id === 'splash') {
-      const u = clamp01(F);
-      for (let k = 0; k < 8; k++) {
-        const a = (k * Math.PI * 2) / 8 + 0.4;
-        const e = Math.sin(Math.PI * u);
-        const d = id === 'ripple' ? lerp(0.22, 0.47, u) : 0.1 + 0.34 * Math.sin(Math.PI * 0.5 * u);
-        const r = id === 'ripple' ? 0.03 * e : 0.05 * e * (1 - 0.5 * u);
-        balls[12 + k] = { x: Math.cos(a) * d, y: Math.sin(a) * d + (id === 'splash' ? 0.25 * u * u * u : 0), r, c: 0 };
-      }
-    } else if (id === 'pulse') {
-      const bump = Math.sin(Math.PI * clamp01(F * 2)) * 0.18 + Math.sin(Math.PI * clamp01(F * 2 - 0.9)) * 0.1;
-      balls = balls.map((b) => ({ ...b, r: b.r * (1 + bump) }));
-    }
-    if (P.hand > 0 && id !== 'iris') {
-      const h = P.hand;
-      balls = balls.map((b) => ({ x: b.x * (1 + 0.7 * h), y: b.y * (1 + 0.7 * h), r: b.r * (1 + 0.7 * h), c: b.c, x2: b.x2 == null ? undefined : b.x2 * (1 + 0.7 * h), y2: b.y2 == null ? undefined : b.y2 * (1 + 0.7 * h) }));
-    }
-  }
+  if (forming && (P.fin > 0 || P.hand > 0)) balls = assign(balls, form!.fn(P.fin, P.hand, P), P.fin, form!, P.hand);
+  else if (!forming && P.glyph && P.gl > 0.0005 && FORMS[P.glyph]) balls = assign(balls, FORMS[P.glyph]!.fn(P.gl, 0, P), P.gl, FORMS[P.glyph]!, 0);
   return balls;
 }
 
 // ---- the engine ----------------------------------------------------------------------------------------------------------------------------
 
+/** style weights [crown, hedgehog, horns, poles, horn, wave, tremble] */
+const STYLE: Record<ErrStyle, number[]> = {
+  crown: [1, 0, 0, 0, 0, 0, 0], hedgehog: [0, 1, 0, 0, 0, 0, 0], horns: [0, 0, 1, 0, 0, 0, 0], poles: [0, 0, 0, 1, 0, 0, 0],
+  horn: [0, 0, 0, 0, 1, 0, 0], wave: [0, 0, 0, 0, 0, 1, 0], tremble: [0, 0, 0, 0, 0, 0, 1], pulse: [1, 0, 0, 0, 0, 0, 0],
+};
+
 export class SwarmEngineFx extends SwarmEngine {
   private kv = new Array<number>(NK).fill(0);
+  private sw = [1, 0, 0, 0, 0, 0, 0];
+  private fw = [1, 0, 0, 0, 0, 0, 0];
+  private pul = 0;
+  private pph = 0;
+  private dx = 0;
+  private dy = -1;
   private fl = 0;
   private flT = 0;
   private wear = 0;
@@ -243,6 +269,10 @@ export class SwarmEngineFx extends SwarmEngine {
   private anc = 0;
   private spk = 0;
   private ring = 0;
+  private ax = 0;
+  private g1 = 0;
+  private g2 = 0;
+  private gId = '';
   private lastStage = 0;
   private fAge = 0;
   private lastArt: Lab[] | null = null;
@@ -268,6 +298,15 @@ export class SwarmEngineFx extends SwarmEngine {
     const lvl = clamp01(inp.err ?? 0);
     const still = inp.motion === 'still';
     for (let i = 0; i < NK; i++) this.kv[i]! += (tgt[i]! * lvl - this.kv[i]!) * k1(this.kv[i]! < tgt[i]! * lvl ? 0.7 : 1.0);
+    const es = inp.errStyle ?? 'crown', fs = inp.flashStyle ?? es;
+    for (let i = 0; i < 7; i++) {
+      this.sw[i]! += (STYLE[es][i]! - this.sw[i]!) * k1(0.6);
+      this.fw[i]! += (STYLE[fs][i]! - this.fw[i]!) * k1(0.6);
+    }
+    this.pul += ((es === 'pulse' || fs === 'pulse' ? 1 : 0) - this.pul) * k1(0.6);
+    const dir = inp.errDir ?? -Math.PI / 2;
+    this.dx += (Math.cos(dir) - this.dx) * k1(0.5);
+    this.dy += (Math.sin(dir) - this.dy) * k1(0.5);
     if (!this.seqInit) {
       this.seq = inp.errSeq ?? 0;
       this.seqInit = true;
@@ -291,16 +330,20 @@ export class SwarmEngineFx extends SwarmEngine {
     this.ph += 0.55 * dt * mo;
     this.sph1 += (0.9 + 0.5 * this.fl) * dt * mo;
     this.sph2 -= 0.6 * dt * mo;
-    // spikes: persistent + flash, none under reduced motion (a static outline ring takes over)
-    const want = clamp01(this.kv[0]! + this.fl * (0.9 + 0.1 * this.wear));
+    this.pph += 5.5 * dt * mo;
+    // spikes: persistent + flash, none under reduced motion (a static outline ring takes over). The style weights of the persistent and the flash part are blended by their amounts.
+    const fAmt = this.fl * (0.9 + 0.1 * this.wear);
+    const want = clamp01(this.kv[0]! + fAmt);
+    const a = this.kv[0]!, tot = a + fAmt + 1e-6;
+    const W = this.sw.map((v, i) => (a * v + fAmt * this.fw[i]!) / tot);
     this.spk += ((still ? 0 : want) - this.spk) * k1(0.2);
     this.ring += ((still ? clamp01(this.kv[0]! + this.fl * 0.8) : 0) - this.ring) * k1(0.4);
     // colour: flush toward red (hot for a flash, muted when it persists), amber, grey
     const hot = Math.min(0.88, this.fl * (0.95 + 0.3 * this.wear));
     const colors: RGB[] = P.colors.map((c, i) => {
       let L = rgbToLab(c);
-      const mix = (T: Lab, a: number) => {
-        if (a > 0) L = [lerp(L[0], T[0], a), lerp(L[1], T[1], a), lerp(L[2], T[2], a)];
+      const mix = (T: Lab, a2: number) => {
+        if (a2 > 0) L = [lerp(L[0], T[0], a2), lerp(L[1], T[1], a2), lerp(L[2], T[2], a2)];
       };
       mix(RED_MUTED[i]!, this.kv[1]! * 0.95);
       mix(RED_HOT[i]!, hot);
@@ -312,29 +355,45 @@ export class SwarmEngineFx extends SwarmEngine {
       }
       return labToRgb(L);
     });
-    // finish
+    // glyph: latched id; a change glides out first, then in (no pop); two eased stages keep the speed of the blobs bounded
+    const gw = inp.glyph && FORMS[inp.glyph] ? inp.glyph : '';
+    if (gw !== this.gId && this.g2 < 0.002 && this.g1 < 0.004) this.gId = gw;
+    const gt = gw && gw === this.gId ? 1 : 0;
+    this.g1 += (gt - this.g1) * k1(0.4);
+    this.g2 += (this.g1 - this.g2) * k1(0.3);
+    // finish: a form. The orbit SPEEDS UP while the work completes (an extra integrated rate on top of the engine's own), then the blobs stream into the shape
     const fid: FinishId = inp.finish ?? 'drop';
-    const [dur, hold] = FINISH_T[fid];
+    const form = FORMS[fid];
     const rAge = this.fAge;
     this.fAge = P.ready > 0 && inp.state === 'ready' ? this.fAge + dt : 0;
-    const fin = fid === 'drop' ? 0 : sm((rAge - 1.0) / Math.max(0.01, dur));
-    const hand = fid === 'drop' ? 0 : sm((rAge - 1.0 - dur - hold) / HAND_T);
-    const handIris = fid === 'iris' || fid === 'ring' ? sm((rAge - 1.0 - dur * 0.85) / 0.5) : hand;
-    const done = fid === 'drop' ? P.done : rAge > 1.0 + dur + hold + HAND_T + 0.1;
-    const fxAlpha = fid === 'iris' || fid === 'ring' ? 1 - handIris : 1 - hand;
+    let fin = 0, hand = 0, done = P.done, fxAlpha = 1, boost = 0;
+    if (form) {
+      boost = 4.2 * sm(rAge / 0.7);
+      fin = sm((rAge - FORM_LEAD) / form.dur);
+      hand = sm((rAge - FORM_LEAD - form.dur - form.hold) / form.handT);
+      done = rAge > FORM_LEAD + form.dur + form.hold + form.handT + 0.1;
+      fxAlpha = 1 - hand * form.fade;
+    }
+    this.ax += Math.max(boost, 3.2 * this.g2) * dt * mo;
+    if (this.ax > 0) {
+      P.a += this.ax;
+      P.a2 -= 0.63 * this.ax;
+    }
     const alphaDim = 1 - 0.25 * this.kv[6]!;
     this.lastStage = P.stage;
     return Object.assign(P, {
       colors, alpha: P.alpha * alphaDim, done,
       spike: this.spk, sp1: this.sph1, sp2: this.sph2, live: this.live, ph: this.ph, ring: this.ring, loose: this.kv[4]!, flat: this.kv[5]!, wave: this.wv * (1 - P.ready), bias: (clamp01(P.p) - 0.5) * 2 * this.anc,
-      fin, hand: fid === 'iris' || fid === 'ring' ? handIris : hand, finish: fid, fxAlpha,
+      fin, hand, finish: fid, fxAlpha, sw: W, pulse: 1 - this.pul * 0.45 * (0.5 - 0.5 * Math.sin(this.pph)), dir: Math.atan2(this.dy, this.dx),
+      gather: this.spk * (1 - 0.6 * W[6]!), fage: rAge, glyph: this.gId, gl: this.g2,
     });
   }
 }
 
 /** shader uniforms for a frame */
-export function fxUniforms(P: SwarmParamsFx, spikes = 6): FxUniforms {
-  return { live: P.live, ph: P.ph, spike: P.spike, n: spikes, s1: P.sp1, s2: P.sp2, ring: P.ring, bias: P.bias };
+export function fxUniforms(P: SwarmParamsFx): FxUniforms {
+  const w = P.sw;
+  return { live: P.live, ph: P.ph, spike: P.spike * P.pulse, s1: P.sp1, s2: P.sp2, ring: P.ring, bias: P.bias, k: [w[0]!, w[1]!, w[2]!, w[3]!], j: [w[4]!, w[5]!, w[6]!, P.dir] };
 }
 
 // ---- the fragment shader with the fx layers (WebGL1). The default shader in swarmRender.ts is NOT changed. ---------------------------------
@@ -352,6 +411,8 @@ uniform float uPx;
 uniform vec4 uL;
 uniform vec4 uS;
 uniform vec4 uM;
+uniform vec4 uK;
+uniform vec4 uJ;
 varying vec2 vUv;
 vec3 pal(float c){return uP0*max(0.0,1.0-abs(c))+uP1*max(0.0,1.0-abs(c-1.0))+uP2*max(0.0,1.0-abs(c-2.0))+uP3*max(0.0,1.0-abs(c-3.0));}
 void main(){
@@ -374,11 +435,17 @@ void main(){
   float s0=s;
   if(uL.z>0.001){
     float th=atan(-g.y,-g.x);
-    float tri=1.0-abs(sin(uL.w*th+uS.x));
-    float hgt=0.62+0.38*sin((uL.w-1.0)*th+uS.y);
-    float sp=pow(tri,4.0)*hgt;
+    float p1=uS.x;float p2=uS.y;
+    float crown=pow(1.0-abs(sin(6.0*th+p1)),4.0)*(0.62+0.38*sin(5.0*th+p2));
+    float hedge=pow(1.0-abs(sin(11.0*th+p1*1.3)),5.0)*(0.7+0.3*sin(9.0*th+p2))*0.75;
+    float horns=pow(0.5+0.5*cos(3.0*th+p1*0.25),5.0)*2.6;
+    float poles=pow(1.0-abs(sin(8.0*th+p1*0.5)),4.0)*pow(abs(cos(th-uJ.w)),3.0)*1.3;
+    float horn1=pow(max(cos(th-uJ.w),0.0),26.0)*3.2+0.1*crown;
+    float wave=crown*pow(0.5+0.5*sin(th-p1*2.2),2.0)*1.5;
+    float trem=pow(1.0-abs(sin(9.0*th+uL.y*7.0)),3.0)*0.55;
+    float hh=uK.x*crown+uK.y*hedge+uK.z*horns+uK.w*poles+uJ.x*horn1+uJ.y*wave+uJ.z*trem;
     float fall=(1.0-smoothstep(1.3,3.0,s))*(1.0-smoothstep(0.36,0.47,rr))*smoothstep(4.0,9.0,length(g));
-    s*=1.0+uL.z*2.6*sp*fall;
+    s*=1.0+uL.z*2.6*hh*fall;
   }
   float gl=length(g)+0.0001;
   float aa=clamp(((s-1.0)/gl)/uPx*0.9+0.5,0.0,1.0)*uAlpha;

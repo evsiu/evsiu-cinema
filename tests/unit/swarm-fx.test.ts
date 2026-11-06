@@ -2,7 +2,8 @@
 // finish effects or the livelier gradient turn on, off or on again).
 import { describe, expect, it } from 'vitest';
 import { IDLE_INPUT, SwarmEngine, type SwarmInput } from '../../web/src/fx/swarm';
-import { composeBallsFx, FINISH_T, SwarmEngineFx, type ErrKind, type FinishId, type SwarmInputFx } from '../../web/src/fx/swarmFx';
+import { composeBallsFx, FORMS, SwarmEngineFx, type ErrKind, type ErrStyle, type SwarmInputFx } from '../../web/src/fx/swarmFx';
+import '../../web/src/fx/swarmForms';
 import { composeBalls, MAX_BALLS, VARIANTS } from '../../web/src/fx/swarmScenes';
 
 const FPS = 30;
@@ -93,6 +94,43 @@ describe('swarm fx: continuity', () => {
     const w = worst(f);
     expect(w.spike).toBeLessThan(SPIKE_STEP);
   });
+  const styles: ErrStyle[] = ['crown', 'hedgehog', 'horns', 'poles', 'wave', 'horn', 'tremble', 'pulse'];
+  for (const st of styles) {
+    it(`collective style ${st}: error on, off, on never jumps; gather keeps the orbit phase`, () => {
+      const f = run((t) => ({ err: (t > 20 && t < 40) || t > 60 ? 1 : 0, errKind: 'source', errStyle: st, errDir: t * 0.1 }), 90);
+      const w = worst(f);
+      expect(w.pos).toBeLessThan(POS_STEP);
+      expect(w.rad).toBeLessThan(RAD_STEP);
+      expect(w.spike).toBeLessThan(SPIKE_STEP);
+      expect(w.col).toBeLessThan(COLOR_STEP);
+      const g = run(() => ({}), 90);
+      expect(f[f.length - 1]!.P.a).toBeCloseTo(g[g.length - 1]!.P.a, 6);
+    });
+  }
+  it('a style switch while the error stays on glides', () => {
+    const w = worst(run((t) => ({ err: 1, errKind: 'source', errStyle: (t < 20 ? 'crown' : t < 40 ? 'horn' : 'tremble') as ErrStyle }), 60));
+    expect(w.pos).toBeLessThan(POS_STEP);
+    expect(w.spike).toBeLessThan(SPIKE_STEP);
+  });
+  it('spikes are one collective body: the blobs gather while the error is on', () => {
+    const f = run((t) => ({ err: t > 5 ? 1 : 0, errKind: 'source' }), 20);
+    const spread = (b: { x: number; y: number; r: number }[]) => Math.max(...b.filter((x) => x.r > 0.01).map((x) => Math.hypot(x.x, x.y)));
+    expect(spread(f[f.length - 1]!.balls)).toBeLessThan(spread(f[0]!.balls));
+  });
+  for (const id of Object.keys(FORMS).filter((k) => k.startsWith('g:'))) {
+    it(`glyph ${id}: flows in, out and in again without a jump; the orbit phase never goes back`, () => {
+      const f = run((t) => ({ glyph: (t > 10 && t < 25) || t > 40 ? id : '' }), 60);
+      const w = worst(f);
+      expect(w.pos, 'position').toBeLessThan(POS_STEP);
+      expect(w.rad, 'radius').toBeLessThan(RAD_STEP);
+      for (let i = 1; i < f.length; i++) expect(f[i]!.P.a).toBeGreaterThanOrEqual(f[i - 1]!.P.a);
+    });
+  }
+  it('switching glyphs while one is shown glides out first, then in', () => {
+    const w = worst(run((t) => ({ glyph: t < 15 ? 'g:exclaim' : t < 30 ? 'g:404' : 'g:pause' }), 45));
+    expect(w.pos).toBeLessThan(POS_STEP);
+    expect(w.rad).toBeLessThan(RAD_STEP);
+  });
   for (const mode of ['fixed', 'hybrid'] as const) {
     it(`stage colour ${mode}: every step glides`, () => {
       const w = worst(run((t) => ({ stageColor: mode, progress: t < 10 ? 0.05 : t < 20 ? 0.2 : t < 30 ? 0.45 : t < 40 ? 0.78 : 0.95, palette: t < 25 ? IDLE_INPUT.palette : ['#ff6b2c', '#ffb02e', '#ff4fa3', '#fff1c9'] }), 60));
@@ -104,7 +142,7 @@ describe('swarm fx: continuity', () => {
     const w = worst(run((t) => ({ lively: t > 10 && t < 30 ? 1 : 0 }), 50));
     expect(w.spike).toBeLessThan(0.1);
   });
-  for (const id of Object.keys(FINISH_T) as FinishId[]) {
+  for (const id of Object.keys(FORMS)) {
     it(`finish ${id}: ready, shape, hand-off never jumps and ends`, () => {
       const f = run((t) => ({ finish: id, state: t > 10 ? 'ready' : 'run', progress: t > 10 ? 1 : 0.9 }), 25);
       const w = worst(f);
