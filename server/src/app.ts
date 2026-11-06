@@ -549,6 +549,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Params: { kind: string; id: string } }>('/api/trailer/:kind/:id', async (req) => catalog.trailer(session(req), req.params.kind, req.params.id));
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id/similar', async (req) => catalog.similar(session(req), req.params.kind, req.params.id));
   app.get<{ Params: { id: string } }>('/api/person/:id', async (req) => catalog.person(session(req), req.params.id));
+  app.get<{ Params: { id: string } }>('/api/person/:id/collaborators', async (req) => catalog.personCollaborators(session(req), req.params.id));
   app.get<{ Querystring: { q?: string } }>(API.search, async (req) => catalog.search(session(req), (req.query.q ?? '').slice(0, 200)));
   app.get(API.sports, async (req) => {
     const s = session(req);

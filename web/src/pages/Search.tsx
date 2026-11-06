@@ -11,6 +11,8 @@ import { Art, AvailabilityMark, Spinner, StateScene } from '../components/ui';
 import { isUnreleased } from '../../../shared/release-gate';
 import { cachedSearch, SEARCH_DEBOUNCE_MS, typeaheadNow, warmTypeahead } from '../data/typeahead';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
+import { labelOfDepartment, matchesSearchRole, personKicker, SEARCH_ROLES, type RoleLabel, type SearchRole } from '../../../shared/people';
+import '../styles/people.css';
 
 const KEYS = 'abcdefghijklmnopqrstuvwxyz1234567890'.split('');
 const SUGGESTIONS = ['90s sci-fi', 'short comedies', 'movies with Hana Morikawa', 'directed by Mara Okonkwo-Reyes', '4K thrillers on my NAS', 'westerns'];
@@ -24,7 +26,10 @@ export default function SearchPage() {
   const [q, setQ] = useState(params.get('q') ?? '');
   // ?in=movie|show|live: opened from a page's own search field: only that kind of result
   const scopeParam = params.get('in');
-  const scope = scopeParam === 'movie' || scopeParam === 'show' || scopeParam === 'live' ? scopeParam : null;
+  const scope = scopeParam === 'movie' || scopeParam === 'show' || scopeParam === 'live' || scopeParam === 'people' ? scopeParam : null;
+  // ?in=people&role=director: only people, only those who are (mostly) directors
+  const roleParam = params.get('role');
+  const roleF: SearchRole | undefined = SEARCH_ROLES.find((r) => r.key === roleParam)?.key;
   // round 8: an empty search screen shows what's popular (the TV app's "Top Searches"), not a blank field
   const [popular, setPopular] = useState<TitleSummary[]>([]);
   useEffect(() => {
@@ -64,7 +69,7 @@ export default function SearchPage() {
     };
   }, [q, guide]); // eslint-disable-line react-hooks/exhaustive-deps
   const chanHits = useMemo(() => {
-    if (scope === 'movie' || scope === 'show') return [];
+    if (scope === 'movie' || scope === 'show' || scope === 'people') return [];
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length || !guide) return [];
     const rank = (c: LiveChannel) => {
@@ -92,7 +97,7 @@ export default function SearchPage() {
 
   useEffect(() => {
     const query = q.trim();
-    setParams(query ? { q: query, ...(scope ? { in: scope } : {}) } : scope ? { in: scope } : {}, { replace: true });
+    setParams({ ...(query ? { q: query } : {}), ...(scope ? { in: scope } : {}), ...(scope === 'people' && roleF ? { role: roleF } : {}) }, { replace: true });
     if (!query) {
       setRes(null);
       setFailed(null);
@@ -117,7 +122,7 @@ export default function SearchPage() {
       }
     }, attempt ? 0 : SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [q, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, attempt, scope, roleF]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const remember = () => {
     if (q.trim().length > 1) {
@@ -138,8 +143,11 @@ export default function SearchPage() {
     r.start();
   }, [SR]);
 
-  const empty = chanHits.length === 0 && res && !res.top && !res.people.length && !res.movies.length && !res.shows.length && !res.genres.length && !res.places?.length;
+  const empty = chanHits.length === 0 && scope !== 'people' && res && !res.top && !res.people.length && !res.movies.length && !res.shows.length && !res.genres.length && !res.places?.length;
   const topTitle = res?.top?.type === 'title' ? res.top.title : null;
+  const labelsOf = (pe: { roles?: string[]; knownFor?: string }): RoleLabel[] => (pe.roles?.length ? (pe.roles as RoleLabel[]) : [labelOfDepartment(pe.knownFor)]);
+  const peopleShown = (res?.people ?? []).filter((pe) => !roleF || matchesSearchRole(labelsOf(pe), roleF));
+  const setScopeTo = (next: 'people' | null, role?: SearchRole) => setParams({ ...(q.trim() ? { q: q.trim() } : {}), ...(next ? { in: next } : {}), ...(next && role ? { role } : {}) }, { replace: true });
   return (
     <div className="page search-page" data-testid="search-page">
       <div className="search-top">
@@ -149,7 +157,7 @@ export default function SearchPage() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && remember()}
-            placeholder={scope === 'movie' ? 'Search movies' : scope === 'show' ? 'Search TV shows' : scope === 'live' ? 'Search live channels' : 'Shows, Movies, People, “90s sci-fi”'}
+            placeholder={scope === 'movie' ? 'Search movies' : scope === 'show' ? 'Search TV shows' : scope === 'live' ? 'Search live channels' : scope === 'people' ? 'Search actors, directors, writers, composers' : 'Shows, Movies, People, “90s sci-fi”'}
             aria-label="Search"
             data-testid="search-input"
             autoComplete="off"
@@ -220,6 +228,21 @@ export default function SearchPage() {
             </FocusSection>
           )}
           {loading && !res && !suggestions.length && <Spinner />}
+          {res && (res.people.length > 0 || res.top?.type === 'person' || scope === 'people') && (scope === 'people' || scope === null) && (
+            <FocusSection focusKey="S-FILTER" className="search-filter psn-bar" row testId="search-filter" ariaLabel="Filter results">
+              <Focusable className={`chip${scope !== 'people' ? ' active' : ''}`} focusKey="S-FILTER-all" onEnter={() => setScopeTo(null)} selected={scope !== 'people'} testId="search-filter-all">Everything</Focusable>
+              <Focusable className={`chip${scope === 'people' && !roleF ? ' active' : ''}`} focusKey="S-FILTER-people" onEnter={() => setScopeTo('people')} selected={scope === 'people' && !roleF} testId="search-filter-people">People <span className="muted psn-n">{scope === 'people' ? res.people.length : res.people.length + (res.top?.type === 'person' ? 1 : 0)}</span></Focusable>
+              {scope === 'people' &&
+                SEARCH_ROLES.map((r) => {
+                  const n = res.people.filter((pe) => matchesSearchRole(labelsOf(pe), r.key)).length;
+                  return n || roleF === r.key ? (
+                    <Focusable key={r.key} className={`chip${roleF === r.key ? ' active' : ''}`} focusKey={`S-FILTER-${r.key}`} onEnter={() => setScopeTo('people', roleF === r.key ? undefined : r.key)} selected={roleF === r.key} testId={`search-role-${r.key}`}>
+                      {r.name} <span className="muted psn-n">{n}</span>
+                    </Focusable>
+                  ) : null;
+                })}
+            </FocusSection>
+          )}
           {res?.interpretation && (
             <p className="interpretation" data-testid="interpretation">
               <span className="muted">Showing</span> {res.interpretation}
@@ -280,7 +303,8 @@ export default function SearchPage() {
                   </span>
                   <div className="top-hit-meta">
                     <span className="top-hit-title">{res.top.person.name}</span>
-                    <span className="card-caption">{res.top.person.knownFor === 'Directing' ? 'Director' : 'Actor'} · {res.top.person.credits.length} titles</span>
+                    <span className="card-caption">{personKicker(res.top.person)}{res.top.person.credits.length ? ` · ${res.top.person.credits.length} titles` : ''}</span>
+                    {!!res.top.person.knownForTitles?.length && <span className="card-caption psn-kf-line">Known for {res.top.person.knownForTitles.join(', ')}</span>}
                   </div>
                 </Focusable>
               )}
@@ -310,17 +334,19 @@ export default function SearchPage() {
               </div>
             </FocusSection>
           )}
-          {res && res.people.length > 0 && (
+          {res && scope === 'people' && peopleShown.length === 0 && <p className="empty" data-testid="search-people-none">No {roleF ? SEARCH_ROLES.find((r) => r.key === roleF)!.name.toLowerCase() : 'people'} match “{q}”.</p>}
+          {res && peopleShown.length > 0 && (
             <FocusSection focusKey="S-PEOPLE" className="result-group" row>
-              <h2 className="row-title">Cast &amp; Crew</h2>
+              <h2 className="row-title">{scope === 'people' ? 'People' : 'Cast & Crew'} <span className="count">{peopleShown.length}</span></h2>
               <div className="row-track flat">
-                {res.people.map((p, i) => (
-                  <Focusable key={p.id} as="div" focusKey={`S-PEOPLE-${i}`} className="card person-card" onEnter={() => (remember(), nav(`/person/${encodeURIComponent(p.id)}`))} testId={`result-person-${p.id}`}>
+                {peopleShown.map((p, i) => (
+                  <Focusable key={p.id} as="div" focusKey={`S-PEOPLE-${i}`} className="card person-card psn-search-card" onEnter={() => (remember(), nav(`/person/${encodeURIComponent(p.id)}`))} testId={`result-person-${p.id}`}>
                     <span className="person-photo">
                       <Art image={p.photo} alt={p.name} fb="person" />
                     </span>
                     <span className="card-title">{p.name}</span>
-                    <span className="card-caption">{p.knownFor === 'Directing' ? 'Director' : 'Actor'}</span>
+                    <span className="card-caption psn-kicker-line">{personKicker(p)}</span>
+                    {!!p.knownForTitles?.length && <span className="card-caption psn-kf-line">{p.knownForTitles.slice(0, 2).join(', ')}</span>}
                   </Focusable>
                 ))}
               </div>
@@ -394,8 +420,9 @@ const LinearKeyboard = memo(function LinearKeyboard({ setQ, voice, listening }: 
 });
 
 /** limit a result set to what the page the search was started from is about */
-function scopeResults(r: SearchResults, scope: 'movie' | 'show' | 'live' | null): SearchResults {
+function scopeResults(r: SearchResults, scope: 'movie' | 'show' | 'live' | 'people' | null): SearchResults {
   if (!scope) return r;
+  if (scope === 'people') return { ...r, top: undefined, people: [...(r.top?.type === 'person' ? [r.top.person] : []), ...r.people.filter((x) => !(r.top?.type === 'person' && r.top.person.id === x.id))], genres: [], movies: [], shows: [], places: [] };
   return { ...r, top: undefined, people: [], genres: [], movies: scope === 'movie' ? r.movies : [], shows: scope === 'show' ? r.shows : [] };
 }
 

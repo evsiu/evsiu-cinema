@@ -1,6 +1,7 @@
 // Instant local typeahead (library titles + people + recent TMDB results) and a small cache for remote search.
 // The index is built once, at idle time after the home page settles, so the first keypress is answered locally
 // within a frame; the full remote search follows after a 150 ms debounce and is cached per query.
+import { personKicker } from '../../../shared/people';
 import { LocalIndex, type IndexEntry } from '../../../shared/search/local-index';
 import type { CinemaSource, SearchResults } from '../../../shared/types';
 
@@ -26,7 +27,7 @@ function learn(r: SearchResults): void {
   if (!index) return;
   index.add([
     ...[...r.movies, ...r.shows].slice(0, 20).map((t) => ({ id: t.id, label: t.title, kind: t.kind, sub: `${t.kind === 'movie' ? 'Movie' : 'Series'} · ${t.year}`, weight: 50 })),
-    ...r.people.slice(0, 10).map((p) => ({ id: p.id, label: p.name, kind: 'person' as const, sub: p.knownFor === 'Directing' ? 'Director' : 'Actor', weight: 40 })),
+    ...r.people.slice(0, 10).map((p) => ({ id: p.id, label: p.name, kind: 'person' as const, sub: personKicker(p), weight: 40 })),
   ]);
 }
 

@@ -213,10 +213,11 @@ test('search "hana morikawa" → person → On-demand title → Play → Prepari
   await shot(page, '13-search-person-1080');
   await page.getByTestId('top-hit').click();
   await expect(page.getByTestId('person-page')).toBeVisible();
-  await expect(page.getByTestId('credits-P-OD')).toContainText('Ashfall');
+  await page.getByTestId('person-scope-all').click(); // Ashfall is not on the NAS: "Everything they've done"
+  await expect(page.getByTestId('person-grid')).toContainText('Ashfall');
   await page.waitForTimeout(400);
   await shot(page, '14-person-1080');
-  await page.getByTestId('credits-P-OD').getByTestId('card-m-ashfall').click();
+  await page.getByTestId('person-grid').getByTestId('card-m-ashfall').click();
   await expect(page.getByTestId('title-page')).toBeVisible();
   await expect(page.getByText(/Not on your NAS|^Get$/).first()).toBeVisible();
   await shot(page, '15-title-ondemand-1080');

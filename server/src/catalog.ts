@@ -20,7 +20,7 @@ import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/inde
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import { API, prepareEventFrom, type FaultBody, type PrepareCancelResult, type PositionInfo, type ReportBody, type StatusResponse } from '../../shared/api';
 import { availabilityFromSeerr } from '../../shared/availability';
-import { allowedForProfile, applyFilters, certLevel } from '../../shared/filters';
+import { allowedForProfile, applyFilters, certLevel, isOnNas } from '../../shared/filters';
 import { GENRES, genreById, jellyfinGenreNames } from '../../shared/genres';
 import { filterRowsForProfile, myListRow, pickHero, readyRow, recentRow } from '../../shared/rows';
 import { upNextRow, withoutKnownShows } from '../../shared/upnext';
@@ -28,8 +28,9 @@ import { correctQuery } from '../../shared/search/fuzzy';
 import { discoverParams, discoverParamsFromQuery } from '../../shared/search/discover';
 import { parseQuery } from '../../shared/search/parse';
 import { personScore, rankAndGroup } from '../../shared/search/rank';
+import { classifyCredit, knownFor as knownForCredits, labelOfDepartment, pickTitleCrew, summarizePerson } from '../../shared/people';
 import type {
-  BrowseFilters, BrowseResult, Credit, Episode, Genre, Lane, QualityLane, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
+  BrowseFilters, BrowseResult, Credit, Episode, Genre, Lane, QualityLane, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCollaborator, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
   SportsEvent, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
 } from '../../shared/types';
 import type { Config } from './config';
@@ -1036,7 +1037,7 @@ export class LiveCatalog {
         const cert = d.releases?.results?.find((r) => r.iso_3166_1 === 'US')?.release_dates?.find((x) => x.certification)?.certification;
         base = { ...fromSeerr({ ...d, mediaType: 'movie', genreIds: d.genres?.map((g) => g.id) }, jfId), cert: cert || undefined, runtimeMin: d.runtime };
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
-        crew = (d.credits?.crew ?? []).filter((c) => c.job === 'Director' || c.job === 'Screenplay' || c.job === 'Writer').slice(0, 6).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.job ?? '', department: c.job === 'Director' ? 'Directing' : 'Writing', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
+        crew = pickTitleCrew(d.credits?.crew ?? []).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.job ?? '', department: c.job === 'Director' ? 'Directing' : c.department === 'Writing' ? 'Writing' : 'Production', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         tagline = d.tagline || undefined;
         collection = d.collection?.name;
         collectionTmdb = d.collection?.id;
@@ -1210,27 +1211,70 @@ export class LiveCatalog {
       const [p, credits, idx] = await Promise.all([this.cs!.person(pid.tmdbId, s.seerrUserId), this.cs!.combinedCredits(pid.tmdbId, s.seerrUserId), this.tmdbIndex()]);
       const all: PersonCredit[] = [];
       const seen = new Set<string>();
-      for (const c of [...credits.cast, ...credits.crew]) {
-        if (c.mediaType !== 'movie' && c.mediaType !== 'tv') continue;
-        const t = fromSeerr(c, idx.get(`${c.mediaType}:${c.id}`));
-        const key = t.id + (c.job ?? 'cast');
-        if (seen.has(key)) continue;
-        seen.add(key);
-        all.push({ title: t, role: c.character || c.job || '', department: c.job === 'Director' ? 'Directing' : c.department === 'Writing' ? 'Writing' : c.job ? 'Production' : 'Acting' });
+      for (const [side, list] of [['cast', credits.cast], ['crew', credits.crew]] as const) {
+        for (const c of list) {
+          if (c.mediaType !== 'movie' && c.mediaType !== 'tv') continue;
+          const t = fromSeerr(c, idx.get(`${c.mediaType}:${c.id}`));
+          const key = `${t.id}|${side}|${c.job ?? ''}|${c.character ?? ''}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const cls = classifyCredit({ mediaType: c.mediaType, side, character: c.character, job: c.job, department: c.department, episodeCount: c.episodeCount, genres: t.genres });
+          all.push({
+            title: t, role: c.character || c.job || '', side, cls,
+            department: cls.chip === 'directing' ? 'Directing' : cls.chip === 'writing' ? 'Writing' : side === 'crew' ? 'Production' : 'Acting',
+            ...(c.episodeCount ? { episodeCount: c.episodeCount } : {}),
+            ...(side === 'crew' && c.department ? { tmdbDepartment: c.department } : {}),
+          });
+        }
       }
       if (s.profile.isKids) {
         const ok = new Map((await this.kidsSafe(s, all.map((c) => c.title))).map((t) => [t.id, t]));
         all.splice(0, all.length, ...all.filter((c) => ok.has(c.title.id)).map((c) => ({ ...c, title: ok.get(c.title.id)! })));
       }
       all.sort((a, b) => b.title.year - a.title.year);
-      return { id, tmdbId: pid.tmdbId, name: p.name, knownFor: p.knownForDepartment ?? 'Acting', bio: p.biography ?? '', born: [p.birthday, p.placeOfBirth].filter(Boolean).join(', ') || undefined, ...personFacts(p), photo: tmdbImg('h632', p.profilePath) ?? { kind: 'proc', seed: id, label: p.name, variant: 'person' }, credits: all };
+      const prof = summarizePerson(all.map((c) => ({ title: c.title, cls: c.cls!, episodeCount: c.episodeCount })), p.knownForDepartment);
+      return {
+        id, tmdbId: pid.tmdbId, name: p.name, knownFor: p.knownForDepartment ?? 'Acting',
+        // a limited profile gets no outside biography text (it is written for adults and is not rating-checked)
+        bio: s.profile.isKids ? '' : (p.biography ?? ''),
+        born: [p.birthday, p.placeOfBirth].filter(Boolean).join(', ') || undefined, ...personFacts(p),
+        photo: tmdbImg('h632', p.profilePath) ?? { kind: 'proc', seed: id, label: p.name, variant: 'person' }, credits: all,
+        roles: prof.primary, knownForTitles: knownForCredits(all.map((c) => ({ title: c.title, cls: c.cls! })), 3).map((c) => c.title.title),
+      };
     }
     const item = await this.jf.item(s.token, s.userId, pid.itemId);
     const titles = await this.jf.items(s.token, s.userId, { personIds: [pid.itemId], limit: 100 });
     return {
       id, name: item.Name ?? '', knownFor: 'Acting', bio: item.Overview ?? '', photo: jfImg(item.Id, 'Primary', item.ImageTags?.Primary, 600) ?? { kind: 'proc', seed: id, label: item.Name ?? '', variant: 'person' },
-      credits: titles.map((t) => ({ title: fromJellyfin(t), role: '', department: 'Acting' as const })),
+      credits: titles.map((t) => ({ title: fromJellyfin(t), role: '', department: 'Acting' as const, side: 'cast' as const, cls: classifyCredit({ mediaType: t.Type === 'Series' ? 'tv' : 'movie', side: 'cast' }) })),
+      roles: ['Actor'],
     };
+  }
+
+  /** who this person works with most among the titles on the NAS (the person page asks after it has painted) */
+  async personCollaborators(s: Session, id: string): Promise<PersonCollaborator[]> {
+    const me = await this.person(s, id);
+    const mine = new Map<string, TitleSummary>();
+    for (const c of me.credits) if (isOnNas(c.title) && !mine.has(c.title.id)) mine.set(c.title.id, c.title);
+    const picks = [...mine.values()].sort((a, b) => b.year - a.year).slice(0, 10);
+    const found = new Map<string, { name: string; photo: PersonCollaborator['photo']; titles: Set<string>; roles: Map<string, number> }>();
+    const details = await Promise.allSettled(picks.map((t) => this.title(s, t.kind, t.id)));
+    for (const d of details) {
+      if (d.status !== 'fulfilled') continue;
+      for (const c of [...d.value.cast.slice(0, 12), ...d.value.crew]) {
+        if (c.personId === id) continue;
+        const e = found.get(c.personId) ?? { name: c.name, photo: c.photo, titles: new Set<string>(), roles: new Map<string, number>() };
+        e.titles.add(d.value.id);
+        const lab = c.department === 'Acting' ? 'Actor' : classifyCredit({ mediaType: 'movie', side: 'crew', job: c.role, department: c.department }).label;
+        e.roles.set(lab, (e.roles.get(lab) ?? 0) + 1);
+        found.set(c.personId, e);
+      }
+    }
+    return [...found.entries()]
+      .filter(([, e]) => e.titles.size >= 2)
+      .sort((a, b) => b[1].titles.size - a[1].titles.size || a[1].name.localeCompare(b[1].name))
+      .slice(0, 12)
+      .map(([personId, e]) => ({ personId, name: e.name, photo: e.photo, role: [...e.roles.entries()].sort((x, y) => y[1] - x[1])[0]![0], together: e.titles.size, titles: [...e.titles] }));
   }
 
   // ---------- search ----------
@@ -1266,7 +1310,7 @@ export class LiveCatalog {
       people = (remote?.results ?? [])
         .filter((x): x is Extract<SeerrResult, { mediaType: 'person' }> => x.mediaType === 'person')
         .map((p) => ({
-          id: tmdbPersonId(p.id), tmdbId: p.id, name: p.name, knownFor: 'Acting', bio: '', photo: tmdbImg('w185', p.profilePath) ?? { kind: 'proc', seed: String(p.id), label: p.name, variant: 'person' },
+          id: tmdbPersonId(p.id), tmdbId: p.id, name: p.name, knownFor: p.knownForDepartment ?? 'Acting', roles: [labelOfDepartment(p.knownForDepartment)], knownForTitles: (p.knownFor ?? []).map((k) => ('title' in k && k.title) || ('name' in k && k.name) || '').filter(Boolean).slice(0, 3), bio: '', photo: tmdbImg('w185', p.profilePath) ?? { kind: 'proc', seed: String(p.id), label: p.name, variant: 'person' },
           credits: (p.knownFor ?? []).map((k) => ({ title: fromSeerr(k, undefined), role: '', department: 'Acting' as const })),
         }));
     }

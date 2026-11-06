@@ -4,7 +4,7 @@ import type { DownloadView } from '../../../../shared/downloads';
 import { API, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
-  type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type Settings, type SportsEvent,
+  type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type Settings, type SportsEvent,
   type TitleDetail, type TitleKind, type TitleSummary,
 } from '../../../../shared/types';
 import { load, remove, save } from '../store';
@@ -349,6 +349,9 @@ export class LiveSource implements CinemaSource {
   }
   getPerson(id: string): Promise<Person> {
     return this.call(API.person(id));
+  }
+  getPersonCollaborators(id: string): Promise<PersonCollaborator[]> {
+    return this.call(API.personCollaborators(id), { background: true });
   }
   search(q: string): Promise<SearchResults> {
     return this.call(API.search, { query: { q } });

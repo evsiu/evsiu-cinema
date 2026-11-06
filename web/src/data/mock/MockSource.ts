@@ -9,6 +9,7 @@ import vttEs from '../../assets/media/reel.es.vtt?url';
 import supEn from '../../assets/media/reel.en.sup?url';
 import assEn from '../../assets/media/reel.en.ass?url';
 import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/filters';
+import { classifyJob, personKicker } from '../../../../shared/people';
 import { mockCricket, mockLeagueTeamStats, mockPlayerCareer, mockPlayerGameLog, mockPlayerSplits, mockRatings, mockTeamDepth, mockTeamInjuries } from './sportsB4';
 import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings, mockFollowedTeams } from './sportsHub';
 import type { AdInfo } from '../../../../shared/types';
@@ -22,7 +23,7 @@ import { parseQuery } from '../../../../shared/search/parse';
 import { rankAndGroup } from '../../../../shared/search/rank';
 import {
   DEFAULT_SETTINGS, type AppNotification, type Availability, type BrowseFilters, type CinemaSource, type Episode, type Genre,
-  type BrowseResult, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
+  type BrowseResult, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
   type ServicePage, type Settings, type SportsEvent, type Season, type TitleDetail, type TitleKind, type TitleSummary, type Lane, type QualityLane, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
   type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
   type ClearMediaView, type JanitorRunView, type JanitorStatus,
@@ -598,7 +599,35 @@ export class MockSource implements CinemaSource {
     }
     const p = this.people.find((x) => x.id === id);
     if (!p) throw new Error('Person not found');
-    return { ...p, credits: p.credits.filter((c) => this.allowed(c.title)).map((c) => ({ ...c, title: this.withUser(this.get(c.title.id)) })) };
+    return { ...p, bio: this.profile?.isKids ? '' : p.bio, credits: p.credits.filter((c) => this.allowed(c.title)).map((c) => ({ ...c, title: this.withUser(this.get(c.title.id)) })) };
+  }
+
+  async getPersonCollaborators(id: string): Promise<PersonCollaborator[]> {
+    await this.lat();
+    const me = this.people.find((x) => x.id === id);
+    if (!me) return [];
+    const mine = new Set(me.credits.filter((c) => this.allowed(c.title) && isOnNas(this.get(c.title.id))).map((c) => c.title.id));
+    const found = new Map<string, { titles: Set<string>; roles: Map<string, number> }>();
+    for (const tid of mine) {
+      const d = this.catalog.get(tid);
+      if (!d) continue;
+      for (const c of [...d.cast, ...d.crew]) {
+        if (c.personId === id) continue;
+        const e = found.get(c.personId) ?? { titles: new Set<string>(), roles: new Map<string, number>() };
+        e.titles.add(tid);
+        const lab = c.department === 'Acting' ? 'Actor' : classifyJob(c.role, c.department).label;
+        e.roles.set(lab, (e.roles.get(lab) ?? 0) + 1);
+        found.set(c.personId, e);
+      }
+    }
+    return [...found.entries()]
+      .filter(([, e]) => e.titles.size >= 2)
+      .sort((a, b) => b[1].titles.size - a[1].titles.size)
+      .slice(0, 12)
+      .flatMap(([pid, e]) => {
+        const p = this.people.find((x) => x.id === pid);
+        return p ? [{ personId: pid, name: p.name, photo: p.photo, role: [...e.roles.entries()].sort((x, y) => y[1] - x[1])[0]![0], together: e.titles.size, titles: [...e.titles] }] : [];
+      });
   }
 
   async search(query: string): Promise<SearchResults> {
@@ -1171,7 +1200,7 @@ export class MockSource implements CinemaSource {
     return [
       ...syntheticLibrary(mockLibrarySize()),
       ...titles.map((t) => ({ id: t.id, label: t.title, kind: t.kind, sub: `${t.kind === 'movie' ? 'Movie' : 'Series'} · ${t.year}`, weight: t.popularity, ready: t.availability.state === 'ready' })),
-      ...this.people.map((p) => ({ id: p.id, label: p.name, kind: 'person' as const, sub: p.knownFor === 'Directing' ? 'Director' : 'Actor', weight: 300 })),
+      ...this.people.map((p) => ({ id: p.id, label: p.name, kind: 'person' as const, sub: personKicker(p), weight: 300 })),
     ];
   }
 

@@ -1,11 +1,13 @@
 // Fictional in-memory catalog for MockSource. Every title, person, league and channel here is invented.
 import { proc } from '../../art/procedural';
+import { classifyCredit, knownFor as knownForCredits, summarizePerson } from '../../../../shared/people';
+import { FIXTURE_CREDITS, FIXTURE_PEOPLE } from './people-fixtures';
 import type { Availability, Credit, Episode, Person, Profile, Season, SportsEvent, TitleDetail, TitleKind } from '../../../../shared/types';
 
 export interface PersonSeed {
   id: string;
   name: string;
-  knownFor: 'Acting' | 'Directing';
+  knownFor: 'Acting' | 'Directing' | 'Sound';
   bio: string;
   born: string;
   birthday?: string;
@@ -14,7 +16,7 @@ export interface PersonSeed {
   imdbId?: string;
 }
 
-const PEOPLE: PersonSeed[] = [
+const BASE_PEOPLE: PersonSeed[] = [
   { id: 'p-mara', name: 'Mara Okonkwo-Reyes', knownFor: 'Directing', born: '1979, Lagos', bio: 'Director and screenwriter known for patient, widescreen dramas about distance and return. Her films favour long takes, natural light and ensembles who barely raise their voices.' },
   { id: 'p-elias', name: 'Elias Thorne', knownFor: 'Acting', born: '1961, Aberdeen', birthday: '1961-03-14', placeOfBirth: 'Aberdeen, Scotland', alsoKnownAs: ['E. Thorne'], imdbId: 'nm0000002', bio: 'Character actor with a grey beard and a famously quiet screen presence; a regular in westerns and slow-burn thrillers for three decades.' },
   { id: 'p-priya', name: 'Priya Venkataraman', knownFor: 'Acting', born: '1988, Chennai', bio: 'Actor with short black hair and a precise, unsentimental style; moved from stage to screen with a run of tense corporate and political dramas.' },
@@ -31,6 +33,11 @@ const PEOPLE: PersonSeed[] = [
   { id: 'p-ingrid', name: 'Ingrid Solberg', knownFor: 'Acting', born: '1958, Oslo', bio: 'Veteran actor and narrator of nature documentaries.' },
   { id: 'p-wes', name: 'Wes Callahan', knownFor: 'Acting', born: '1999, Galway', bio: 'Young actor known for animated voice work and comedies.' },
 ];
+
+const PEOPLE: PersonSeed[] = [...BASE_PEOPLE, ...FIXTURE_PEOPLE];
+
+/** episodes per `title|person|role` for TV credits (mock only) */
+const EPISODES = new Map(FIXTURE_CREDITS.filter((c) => c.eps).map((c) => [`${c.title}|${c.person}|${c.role}`, c.eps!]));
 
 type Seed = {
   id: string;
@@ -220,6 +227,12 @@ export function buildCatalog(): Map<string, TitleDetail> {
     if (detail.seasons) detail.nextEpisodeId = detail.seasons[0].episodes[0].id;
     map.set(s.id, detail);
   }
+  for (const f of FIXTURE_CREDITS) {
+    const d = map.get(f.title);
+    if (!d) continue;
+    if (f.job) d.crew.push(credit(f.person, f.role, f.dept === 'Directing' ? 'Directing' : f.dept === 'Writing' ? 'Writing' : 'Production'));
+    else d.cast.push(credit(f.person, f.role, 'Acting'));
+  }
   return map;
 }
 
@@ -227,10 +240,20 @@ export function buildPeople(catalog: Map<string, TitleDetail>): Person[] {
   return PEOPLE.map((p) => {
     const credits: Person['credits'] = [];
     for (const t of catalog.values()) {
-      for (const c of [...t.cast, ...t.crew]) if (c.personId === p.id) credits.push({ title: t, role: c.role, department: c.department });
+      for (const [side, list] of [['cast', t.cast], ['crew', t.crew]] as const) {
+        for (const c of list) {
+          if (c.personId !== p.id) continue;
+          const episodeCount = EPISODES.get(`${t.id}|${p.id}|${c.role}`);
+          const cls = classifyCredit({ mediaType: t.kind === 'show' ? 'tv' : 'movie', side, character: side === 'cast' ? c.role : undefined, job: side === 'crew' ? c.role : undefined, department: c.department, episodeCount, genres: t.genres });
+          credits.push({ title: t, role: c.role, department: c.department, side, cls, ...(episodeCount ? { episodeCount } : {}) });
+        }
+      }
     }
     credits.sort((a, b) => b.title.year - a.title.year);
+    const prof = summarizePerson(credits.map((c) => ({ title: c.title, cls: c.cls! })), p.knownFor);
     return {
+      roles: prof.primary,
+      knownForTitles: knownForCredits(credits.map((c) => ({ title: c.title, cls: c.cls! })), 3).map((c) => c.title.title),
       id: p.id,
       tmdbId: 800000 + PEOPLE.indexOf(p),
       name: p.name,

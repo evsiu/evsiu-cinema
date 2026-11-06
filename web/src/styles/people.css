@@ -1,0 +1,85 @@
+/* Person pages (round zk). Thin type (weights <= 500), no white borders: focus is a tinted/glass fill, never an outline ring.
+   TV: text floors from the --tv-lab / --tv-dat tokens; only transform / opacity animate. */
+.psn-head { display: flex; gap: 3rem; align-items: flex-start; padding: calc(var(--tab-h) + 3rem) var(--gutter) 1.5rem; max-width: 92rem; }
+.psn-head-text { min-width: 0; flex: 1; }
+.psn-kicker { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
+.psn-mixed { padding: 0.1rem 0.7rem; border-radius: 999px; background: rgba(90, 160, 255, 0.22);
+  background: color-mix(in srgb, var(--media, #5aa0ff) 22%, transparent); color: var(--ink); font-weight: 500; letter-spacing: 0; text-transform: none; }
+.psn .person-name { font-weight: 400; }
+.psn-bio { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0.8rem 0 0.4rem; font-weight: 300; }
+.psn-bio.open { -webkit-line-clamp: unset; display: block; }
+.psn-more { margin: 0.2rem 0 0.4rem; height: 2.2rem; }
+.psn-stats { margin: 0.5rem 0; }
+.psn-tags { display: flex; flex-wrap: wrap; gap: 0.4rem 0.6rem; margin: 0.4rem 0 0.8rem; }
+.psn-tag { color: var(--ink2); font-size: 0.95rem; font-weight: 400; }
+.psn-tag b { color: var(--ink); font-weight: 500; margin-left: 0.15rem; }
+.psn-tag + .psn-tag::before { content: '·'; margin-right: 0.6rem; opacity: 0.5; }
+
+.psn-timeline { display: grid; gap: 0.35rem; max-width: 44rem; margin-top: 0.4rem; }
+.psn-tl-row { display: grid; grid-template-columns: 9.5rem 1fr; align-items: center; gap: 0.8rem; font-size: 0.85rem; color: var(--ink2); }
+.psn-tl-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.psn-tl-track { position: relative; height: 0.5rem; border-radius: 999px; background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--ink) 8%, transparent); margin-right: 3px; }
+.psn-tl-track i { position: absolute; top: 0; width: 3px; height: 100%; border-radius: 2px; background: var(--media, #5aa0ff); opacity: 0.85; }
+.psn-tl-ends { display: flex; justify-content: space-between; width: 100%; }
+
+.psn-credits { padding-bottom: 3rem; }
+.psn-credits .row-head { padding: 0 var(--gutter); }
+.psn-note { padding: 0 var(--gutter); margin: 0 0 0.6rem; }
+.psn-bar { display: flex; flex-wrap: wrap; gap: 0.6rem; padding: 0.35rem var(--gutter); align-items: center; }
+.psn-find { height: 2.6rem; min-width: 14rem; padding: 0 1rem; border-radius: 999px; border: 0; outline: 0; background: rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); font: inherit; font-size: 0.98rem; font-weight: 400; }
+.psn-grid { margin-top: 1.2rem; }
+.psn-decade { grid-column: 1 / -1; margin: 0.8rem 0 -0.6rem; font-family: var(--font-display); font-weight: 400; font-size: 1.6rem; color: var(--ink); }
+.psn-decade .count { margin-left: 0.4rem; font-size: 0.9rem; color: var(--ink2); }
+.psn-showmore { grid-column: 1 / -1; justify-self: start; }
+.psn-tile .card-meta { gap: 0.1rem; }
+.psn-tile .psn-role { color: var(--ink1); }
+.psn-tile .psn-sub { color: var(--ink2); }
+.psn-tile:not(.in-lib) .card-art { opacity: 0.86; }
+.psn-tile .card-title, .psn-tile .card-caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.psn .chip { font-weight: 400; }
+.psn .chip.active { font-weight: 500; }
+
+/* focus: a tinted fill (the global chip/card focus already is one); never a white ring */
+html.kbd .psn .chip.is-focused { background: var(--ink); color: var(--on-ink); }
+
+/* TV: 22 / 28 px floors (15 / 19 at 720p), safe zone 96 px */
+html.layout-tv .psn-head { padding-left: max(var(--gutter), 96px); padding-right: max(var(--gutter), 96px); gap: 2.4rem; }
+html.layout-tv .psn-tag, html.layout-tv .psn-tl-row, html.layout-tv .psn-find, html.layout-tv .psn-decade .count, html.layout-tv .psn-mixed { font-size: var(--tv-lab); }
+html.layout-tv .psn-decade { font-size: var(--tv-dat); }
+html.layout-tv .psn-tl-row { grid-template-columns: 14rem 1fr; }
+html.layout-tv .psn-bio { font-size: var(--tv-lab); -webkit-line-clamp: 3; }
+html.layout-tv .psn-tile .card-title, html.layout-tv .psn-tile .card-caption { font-size: var(--tv-lab); }
+html.layout-tv .psn-tile:not(.in-lib) .card-art { opacity: 1; }
+html.layout-tv .psn .chip { font-size: var(--tv-lab); height: auto; min-height: 2.6rem; }
+
+@media (max-width: 760px) {
+  .psn-head { flex-direction: column; align-items: center; text-align: center; gap: 1.2rem; padding-top: 5rem; }
+  .psn-kicker { justify-content: center; }
+  .psn-tags { justify-content: center; }
+  .psn-timeline { width: 100%; }
+  .psn-tl-row { grid-template-columns: 6.5rem 1fr; text-align: left; }
+  .psn-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .psn-bar::-webkit-scrollbar { display: none; }
+  .psn-find { min-width: 10rem; }
+}
+
+/* title page: Cast & Crew groups (thin headings, no boxes) */
+.cast-groups { display: grid; gap: 1.1rem; }
+.cast-group-h { margin: 0 0 0.2rem; padding: 0 var(--gutter); font-size: 1.05rem; font-weight: 400; color: var(--ink2); letter-spacing: 0.02em; }
+html.layout-tv .cast-group-h { font-size: var(--tv-lab); }
+
+/* search: people cards say what they are and what they are known for; the People / role filter is a chip row */
+.psn-search-card { width: 11rem; }
+.psn-search-card .card-caption { white-space: normal; text-align: center; }
+.psn-kicker-line { color: var(--ink1); }
+.psn-kf-line { color: var(--ink2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.search-filter { margin-bottom: 0.4rem; }
+html.layout-tv .psn-search-card { width: 15rem; }
+html.layout-tv .psn .person-links a { font-size: var(--tv-lab); padding: 0.25rem 0.9rem; }
+
+/* TV figures (counts, years, episode counts) are "data": 28 px / 19 px at 720p */
+html.layout-tv .psn .psn-tag b, html.layout-tv .psn .psn-tl-ends > span, html.layout-tv .psn .count, html.layout-tv .psn .chip .muted, html.layout-tv .psn .psn-tile .psn-sub,
+html.layout-tv .psn-decade .count { font-size: var(--tv-dat); }
+html.layout-tv .psn .psn-stats, html.layout-tv .psn .psn-n, html.layout-tv .search-filter .psn-n, html.layout-tv .psn [data-testid="person-life"], html.layout-tv .psn .card-caption.psn-sub { font-size: var(--tv-dat) !important; }

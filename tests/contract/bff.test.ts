@@ -334,6 +334,23 @@ describe('details, people, images, kids', () => {
     expect(p.name).toBe('Hana Morikawa');
     expect(p.credits.map((c: { title: { availability: { state: string } } }) => c.title.availability.state)).toEqual(['ready', 'ready']); // Ashfall landed earlier in this run
   });
+  it('person page: every credit carries its role verdict, the person carries primary roles and known-for titles', async () => {
+    const p = (await app.inject({ method: 'GET', url: '/api/person/tmdb-p-800004', headers: H() })).json();
+    for (const c of p.credits) {
+      expect(['cast', 'crew']).toContain(c.side);
+      expect(c.cls.label).toEqual(expect.any(String));
+      expect(c.cls.chip).toEqual(expect.any(String));
+    }
+    expect(p.roles.length).toBeGreaterThan(0);
+    expect(p.knownForTitles.length).toBeGreaterThan(0);
+  });
+  it('person collaborators: 200 with a list (people who share 2+ NAS titles), 400 for a bad id', async () => {
+    const r = await app.inject({ method: 'GET', url: '/api/person/tmdb-p-800004/collaborators', headers: H() });
+    expect(r.statusCode).toBe(200);
+    expect(Array.isArray(r.json())).toBe(true);
+    for (const c of r.json()) expect(c.together).toBeGreaterThanOrEqual(2);
+    expect((await app.inject({ method: 'GET', url: '/api/person/not-an-id/collaborators', headers: H() })).statusCode).toBe(400);
+  });
   it('TMDB collection page lists every part in release order, with the announced one marked, and 404s for unknown ids', async () => {
     const c = (await app.inject({ method: 'GET', url: '/api/collection/col-531241', headers: H() })).json() as { name: string; items: { title: string; year: number; availability: { state: string } }[] };
     expect(c.name).toBe('Test Saga Collection');

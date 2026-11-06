@@ -18,6 +18,8 @@ export const APP_PAGES: AppPage[] = [
   { name: 'title-movie', url: '/title/movie/m-meridian', chrome: true, wait: '[data-testid="title-page"]' },
   { name: 'title-show', url: '/title/show/s-lowtide', chrome: true, wait: '[data-testid="title-page"]' },
   { name: 'live', url: '/live', chrome: true },
+  { name: 'person-actor-director', url: '/person/p-idris', chrome: true, wait: '[data-testid="person-page"]' },
+  { name: 'person-composer', url: '/person/p-lior', chrome: true, wait: '[data-testid="person-page"]' },
   { name: 'search', url: '/search', chrome: true, wait: '[data-testid="search-page"]' },
   { name: 'search-results', url: '/search?q=the', chrome: true, wait: '[data-testid="search-page"]' },
   { name: 'browse', url: '/browse', chrome: true },

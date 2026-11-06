@@ -295,8 +295,28 @@ export interface TitleDetail extends TitleSummary {
 
 export interface PersonCredit {
   title: TitleSummary;
+  /** the character (cast) or the job (crew) */
   role: string;
   department: Credit['department'];
+  /** round zk: TMDB's facts and the classifier's verdict (shared/people.ts); absent on older servers, the page classifies then */
+  side?: 'cast' | 'crew';
+  /** TV cast: episodes this person is in */
+  episodeCount?: number;
+  /** TMDB department of a crew credit (Sound, Camera ...) */
+  tmdbDepartment?: string;
+  cls?: import('./people').CreditClass;
+}
+
+/** someone who keeps turning up next to this person in titles on the NAS */
+export interface PersonCollaborator {
+  personId: string;
+  name: string;
+  photo: ImageRef;
+  /** what they are mostly there as: 'Director', 'Actor' ... */
+  role: string;
+  /** titles on the NAS they share */
+  together: number;
+  titles: string[];
 }
 
 export interface Person {
@@ -315,6 +335,9 @@ export interface Person {
   homepage?: string;
   photo: ImageRef;
   credits: PersonCredit[];
+  /** round zk: role labels (search cards, the People filter) and the titles they are known for */
+  roles?: string[];
+  knownForTitles?: string[];
 }
 
 export interface Profile {
@@ -1042,6 +1065,8 @@ export interface CinemaSource {
   /** round 11 (UI): is the server-direct preview clip ready? (GET /api/preview/:kind/:id/status; asking kicks its resolution) */
   getPreviewStatus?(kind: TitleKind, id: string, opts?: { prebuffer?: boolean }): Promise<PreviewStatus | null>;
   getPerson(id: string): Promise<Person>;
+  /** who they work with most among the titles on the NAS (lazy: the page asks after it has painted) */
+  getPersonCollaborators(id: string): Promise<PersonCollaborator[]>;
   search(query: string): Promise<SearchResults>;
   getSports(): Promise<SportsEvent[]>;
   /** Sports hub (round 21): a league's games / race / card on a day (YYYY-MM-DD, default today), its table, its headlines */

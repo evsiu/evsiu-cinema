@@ -55,6 +55,7 @@ export interface SeerrPersonResult {
   name: string;
   profilePath?: string | null;
   popularity?: number;
+  knownForDepartment?: string;
   knownFor?: (SeerrMovieResult | SeerrTvResult)[];
 }
 
@@ -199,6 +200,8 @@ export interface SeerrCredit {
   character?: string;
   job?: string;
   department?: string;
+  /** TV cast: episodes (TMDB combined_credits `episode_count`; unverified that Seerr passes it through) */
+  episodeCount?: number;
   mediaInfo?: SeerrMediaInfo;
 }
 
