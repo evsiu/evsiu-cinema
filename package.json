@@ -1,6 +1,6 @@
 {
   "name": "evsiu-cinema",
-  "version": "0.17.25-zzk",
+  "version": "0.17.26-zzl",
   "private": true,
   "type": "module",
   "description": "evsiu Media - self-hosted streaming front-end for Jellyfin + Seerr",

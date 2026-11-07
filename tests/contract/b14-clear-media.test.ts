@@ -234,10 +234,10 @@ describe('Clear Recently played (this profile only; the row only)', () => {
     expect(res.statusCode).toBe(200);
     rows = await rowIds();
     expect(rows.find((r) => r.id === 'recent')).toBeUndefined();
-    // watched / resume / Up Next are untouched
+    // the history itself is untouched; the three lists are one list now, so Up Next lets go of those titles too
     expect(catalog.state.ledger.all().length).toBe(before);
-    const up2 = rows.find((r) => r.id === 'upnext')!;
-    expect(up2.items.filter((i) => /^tmdb-tv-97000[123]$/.test(i.title.id)).map((i) => i.title.id)).toEqual(['tmdb-tv-970003', 'tmdb-tv-970002', 'tmdb-tv-970001']);
+    const up2 = rows.find((r) => r.id === 'upnext');
+    expect((up2?.items ?? []).filter((i) => /^tmdb-tv-97000[123]$/.test(i.title.id))).toEqual([]);
     expect(audit('recent.clear')[0]).toMatchObject({ ok: true });
     // playing a show again brings it back to the row (and only it)
     ep(edison, 970001, 3, Date.now() + 1000, { pos: 600 });
