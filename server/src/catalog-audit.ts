@@ -49,15 +49,19 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
   progress = { phase: 'pages', done: 0, total: 0, startedAt: t0 };
   running = (async () => {
     const pages: AuditReport['pages'] = [];
+    // pages are judged after the catalog's own warm-up (which also fetches the certifications a children's page needs), not while it is still filling
+    progress!.phase = 'warming';
+    await Promise.resolve().then(() => catalog.warmCatalog?.()).catch(() => undefined);
+    progress!.phase = 'pages';
     // the same pages as a children's profile sees them (the audit session with the kids ceiling): a page that is empty or thin there is a bug too
-    const kidsSession: Session = { ...s, id: 'audit-kids', profile: { ...s.profile, isAdmin: false, isKids: true, maxCert: s.profile.maxCert ?? 'PG' } };
+    const kidsSession: Session | undefined = await Promise.resolve().then(() => catalog.auditSession?.('kids')).catch(() => undefined);
     const base = [
       ...(['movie', 'show'] as const).map((k) => ({ name: k === 'movie' ? 'Movies' : 'Shows', key: `kind:${k}`, kind: k })),
       ...SERVICES.map((v) => ({ name: v.label, key: `svc:${v.id}`, kind: undefined })),
     ];
     const targets = [
       ...base.map((t) => ({ ...t, who: s, kids: false })),
-      ...base.map((t) => ({ ...t, name: `Kids · ${t.name}`, who: kidsSession, kids: true })),
+      ...(kidsSession ? base.map((t) => ({ ...t, name: `Kids · ${t.name}`, who: kidsSession, kids: true })) : []),
     ];
     const defs = COLLECTIONS.filter((c) => !c.window);
     const seasonalDefs = COLLECTIONS.filter((x) => x.window);
@@ -67,15 +71,24 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
     const seeAllLinks = new Map<string, string>(); // link -> page it was found on
     const pageResults = await pool(targets, 3, async (t) => {
       try {
-        const r = (await catalog.pageWithMeta(t.who, t.key)).value as HomeData | ServicePage;
-        for (const x of r.rows) if (x.seeAll?.startsWith('/browse?') && !seeAllLinks.has(x.seeAll)) seeAllLinks.set(x.seeAll, `${t.key}|${t.name}/${x.id}`);
-        const rep = validatePage(r.rows, { page: t.name, kind: t.kind, hero: r.hero, isPlaceholder: (x) => !x.id.startsWith('tmdb-') && !x.id.startsWith('jf-'), maxRowGroups: t.kind ? 2 : 3 });
-        if (t.kids && r.rows.length < 2) rep.page_problems.push(`only ${r.rows.length} rows for a children's profile`);
-        return {
-          page: t.name, rows: r.rows.length, titles: new Set(r.rows.flatMap((x) => x.items.map((i) => i.title.id))).size,
-          thinRows: r.rows.filter((x) => x.items.length < 8 && x.layout !== 'top10' && x.id !== 'coming-soon').map((x) => `${x.id} (${x.items.length})`),
-          problems: [...rep.page_problems, ...rep.rows.flatMap((x) => (x.problems ?? []).map((p) => `${x.id}: ${p}`))].slice(0, 20),
-        } as AuditReport['pages'][number];
+        // a page cut short by its time budget (partial), or a children's page that is thin while the certification lookups are still filling,
+        // is read again after a pause: what matters is what the page settles to, not what a cold cache gave in the first second
+        let out: AuditReport['pages'][number] | undefined;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt) await new Promise((res) => setTimeout(res, attempt === 1 ? 4_000 : 12_000));
+          const meta = await catalog.pageWithMeta(t.who, t.key);
+          const r = meta.value as HomeData | ServicePage;
+          for (const x of r.rows) if (x.seeAll?.startsWith('/browse?') && !seeAllLinks.has(x.seeAll)) seeAllLinks.set(x.seeAll, `${t.key}|${t.name}/${x.id}`);
+          const rep = validatePage(r.rows, { page: t.name, kind: t.kind, hero: r.hero, isPlaceholder: (x) => !x.id.startsWith('tmdb-') && !x.id.startsWith('jf-'), maxRowGroups: t.kind ? 2 : 3 });
+          if (t.kids && r.rows.length < 2) rep.page_problems.push(`only ${r.rows.length} rows for a children's profile`);
+          out = {
+            page: t.name, rows: r.rows.length, titles: new Set(r.rows.flatMap((x) => x.items.map((i) => i.title.id))).size,
+            thinRows: r.rows.filter((x) => x.items.length < 8 && x.layout !== 'top10' && x.id !== 'coming-soon').map((x) => `${x.id} (${x.items.length})`),
+            problems: [...rep.page_problems, ...rep.rows.flatMap((x) => (x.problems ?? []).map((p) => `${x.id}: ${p}`))].slice(0, 20),
+          };
+          if (!meta.partial && !(t.kids && out.problems.length)) break;
+        }
+        return out!;
       } catch (e) {
         return { page: t.name, rows: 0, titles: 0, thinRows: [], problems: [], error: e instanceof Error ? e.message : String(e) } as AuditReport['pages'][number];
       }

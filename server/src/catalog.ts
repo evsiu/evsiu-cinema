@@ -400,14 +400,15 @@ export class LiveCatalog {
    * stored in `sessions` (no cookie, no stream link, not listed anywhere); it only lets the catalog audit read every page the way an
    * admin sees it, so the checks run after every start and every night without a person having to open the app first.
    */
-  async auditSession(): Promise<Session | undefined> {
+  async auditSession(who: 'admin' | 'kids' = 'admin'): Promise<Session | undefined> {
     const key = this.cfg.jellyfinApiKey;
     if (!key) return undefined;
     const users = await this.jf.listUsers().catch(() => []);
-    const u = users.find((x) => x.Id && x.Name && x.Policy?.IsAdministrator && !x.Policy?.IsDisabled);
+    // 'kids': the first real children's profile (same ceiling and certification rules as that child), so its pages are audited as that child sees them
+    const u = users.find((x) => x.Id && x.Name && !x.Policy?.IsDisabled && (who === 'admin' ? x.Policy?.IsAdministrator : !x.Policy?.IsAdministrator && profileFrom(x, this.cfg.kidsMaxCert).isKids));
     if (!u?.Id || !u.Name) return undefined;
     const seerrUserId = await this.seerrUserFor(u.Name).catch(() => undefined);
-    return { id: 'audit', token: key, userId: u.Id, profile: withMeta(profileFrom(u, this.cfg.kidsMaxCert), u, this.state.meta(u.Id)), username: u.Name, deviceId: `${this.cfg.deviceId}-audit`, seerrUserId, createdAt: Date.now(), lastSeen: Date.now() };
+    return { id: who === 'kids' ? 'audit-kids' : 'audit', token: key, userId: u.Id, profile: withMeta(profileFrom(u, this.cfg.kidsMaxCert), u, this.state.meta(u.Id)), username: u.Name, deviceId: `${this.cfg.deviceId}-audit`, seerrUserId, createdAt: Date.now(), lastSeen: Date.now() };
   }
 
   async login(profileId: string, pin = ''): Promise<Session> {
@@ -3722,7 +3723,8 @@ export class LiveCatalog {
         ].map((p) => p.catch(() => undefined)));
         // phase 3: service pages, two at a time
         const ids = Object.keys(providers ?? {}).filter((id) => (providers as Record<string, number[]>)[id]?.length) as ServiceId[];
-        for (let i = 0; i < ids.length; i += 2) await Promise.all(ids.slice(i, i + 2).map((id) => merged.service(id).then(plain).catch(() => undefined)));
+        // each service page also for every kids ceiling: a children's service page shows only titles whose certification is known, so those titles' certifications are fetched below too
+        for (let i = 0; i < ids.length; i += 2) await Promise.all(ids.slice(i, i + 2).flatMap((id) => [merged.service(id).then(plain), ...ceilings.map((c) => merged.service(id, { kids: true, kidsMaxCert: c }).then(collect))].map((p) => p.catch(() => undefined))));
         if (kidsKeys.size) certs = (await merged.certifications([...kidsKeys.values()], this.speed.warmCertBudgetMs)).size;
       } catch (e) {
         this.lastWarm = { at: t0, ms: Date.now() - t0, pages, certs, error: (e as Error).message };
