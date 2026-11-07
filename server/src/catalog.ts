@@ -393,6 +393,21 @@ export class LiveCatalog {
     return (await this.jf.listUsers()).map((u) => withMeta(profileFrom(u, this.cfg.kidsMaxCert), u, this.state.meta(u.Id!)));
   }
 
+  /**
+   * A session for the audits that is nobody's sign-in: the server's own Jellyfin API key acting as the first administrator. It is never
+   * stored in `sessions` (no cookie, no stream link, not listed anywhere); it only lets the catalog audit read every page the way an
+   * admin sees it, so the checks run after every start and every night without a person having to open the app first.
+   */
+  async auditSession(): Promise<Session | undefined> {
+    const key = this.cfg.jellyfinApiKey;
+    if (!key) return undefined;
+    const users = await this.jf.listUsers().catch(() => []);
+    const u = users.find((x) => x.Id && x.Name && x.Policy?.IsAdministrator && !x.Policy?.IsDisabled);
+    if (!u?.Id || !u.Name) return undefined;
+    const seerrUserId = await this.seerrUserFor(u.Name).catch(() => undefined);
+    return { id: 'audit', token: key, userId: u.Id, profile: withMeta(profileFrom(u, this.cfg.kidsMaxCert), u, this.state.meta(u.Id)), username: u.Name, deviceId: `${this.cfg.deviceId}-audit`, seerrUserId, createdAt: Date.now(), lastSeen: Date.now() };
+  }
+
   async login(profileId: string, pin = ''): Promise<Session> {
     const users = await this.jf.listUsers();
     const u = users.find((x) => x.Id === profileId);

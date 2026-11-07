@@ -519,17 +519,23 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     const now = new Date();
     if (now.getHours() !== 4 || now.getMinutes() < 10 || now.getMinutes() >= 20) return;
     const admin = [...catalog.sessions.values()].find((x) => x.profile.isAdmin);
-    if (admin) void runCatalogAudit(catalog, admin).then((r) => app.log.info({ audit: r.summary }, 'catalog audit')).catch(() => undefined);
+    void (admin ? Promise.resolve(admin) : catalog.auditSession().catch(() => undefined)).then((who) => (who ? runCatalogAudit(catalog, who) : undefined)).then((r) => { if (r) app.log.info({ audit: r.summary }, 'catalog audit'); }).catch(() => undefined);
   }, 5 * 60_000).unref();
   // and once after every start, as soon as an admin is signed in: a new build's collections are read the same night, with the seasonal
   // tiles' titles written to the log (what each holiday page shows, checkable without a screen)
   let bootAudit = false;
+  const startedAt = Date.now();
   setInterval(() => {
     if (bootAudit || lastAudit()) return;
-    const admin = [...catalog.sessions.values()].find((x) => x.profile.isAdmin);
-    if (!admin) return;
     bootAudit = true;
-    void runCatalogAudit(catalog, admin).then((r) => {
+    // an admin who is signed in is used; otherwise (after the first 90 s) the server's own audit session, so nobody has to open the app
+    const admin = [...catalog.sessions.values()].find((x) => x.profile.isAdmin);
+    void (admin ? Promise.resolve(admin) : Date.now() - startedAt < 90_000 ? Promise.resolve(undefined) : catalog.auditSession().catch(() => undefined)).then((who) => {
+      if (!who) { bootAudit = false; return undefined; }
+      return runCatalogAudit(catalog, who);
+    }).then((r) => {
+      if (!r) return;
+      app.log.info({ pageSizes: r.pages.map((x) => `${x.page}: ${x.rows} rows, ${x.titles} titles`) }, 'catalog audit pages');
       app.log.info({ audit: r.summary, thinSeasonal: r.thinSeasonal, thinCollections: r.thinCollections, badPages: r.pages.filter((x) => x.error || x.problems.length).map((x) => ({ page: x.page, error: x.error, thinRows: x.thinRows, problems: x.problems.slice(0, 8) })) }, 'catalog audit (boot)');
       for (const c of r.seasonal) app.log.info({ seasonal: c.id, day: c.day, n: c.titles, sample: c.sample.join(' | ') }, 'seasonal tile');
     }).catch(() => undefined);
