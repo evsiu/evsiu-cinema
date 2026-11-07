@@ -4,6 +4,7 @@
 import { COLLECTIONS, sampleDayInWindow } from '../../shared/catalog/collections';
 import { SERVICES } from '../../shared/catalog/services';
 import { validatePage } from '../../shared/catalog/validate';
+import { THEMES } from '../../shared/search/themes';
 import type { HomeData, Row, ServicePage } from '../../shared/types';
 import type { LiveCatalog, Session } from './catalog';
 
@@ -18,6 +19,9 @@ export interface AuditReport {
   thinSeasonal: string[];
   /** "See all" links that lead nowhere (empty list), or that widen a service page's list to every title */
   seeAllIssues: string[];
+  /** search: every theme (in or out of season) and a set of everyday words, with how many titles each returns; the thin or empty ones are listed in searchIssues */
+  searchIssues: string[];
+  searchChecked: number;
   /** the NAS library as search sees it: what Jellyfin reports, what is searchable, and anything that does not add up */
   library: { jellyfin: number; searchable: number; notes: string[] } | null;
   summary: string;
@@ -138,12 +142,28 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
       const r = await Promise.resolve().then(() => catalog.browse(s, { kind: (q.get('kind') as 'movie' | 'show' | null) ?? 'all', genre: q.get('genre') ?? undefined, decade: num('decade'), minScore: num('minScore'), language: q.get('language') ?? undefined, where: (q.get('where') as 'all' | 'nas' | 'ondemand' | null) ?? 'all', service: q.get('service') ?? undefined, sort: (q.get('sort') as 'popular' | 'newest' | null) ?? 'popular' })).catch(() => null);
       if (!r || r.items.length < 1) seeAllIssues.push(`${where}: ${link} lists nothing`);
     });
+    // search: every theme the app offers, and everyday words, each must return real titles (themes need a floor, words need at least a few)
+    progress!.phase = 'search';
+    const searchIssues: string[] = [];
+    const themeIds = THEMES.map((t) => t.id);
+    const words = ['batman', 'christmas', 'space', 'heist', 'zombie', 'romcom', 'cooking', 'anime', 'documentary', 'superhero', 'a24', 'kids'];
+    const probes = [...themeIds.map((id) => ({ label: `theme ${id}`, q: { q: '', theme: id } as const, floor: 8 })), ...words.map((w) => ({ label: `"${w}"`, q: { q: w } as const, floor: 5 }))];
+    if (catalog.searchSvc) await pool(probes, 4, async (p) => {
+      let n = -1;
+      for (let attempt = 0; attempt < 2 && n < p.floor; attempt++) {
+        if (attempt) await new Promise((res) => setTimeout(res, 3_000));
+        const r = await Promise.resolve().then(() => catalog.searchSvc.search(s, { ...p.q, pageSize: 60 })).catch(() => null);
+        n = r ? r.total : -1;
+      }
+      if (n < p.floor) searchIssues.push(`${p.label}: ${n < 0 ? 'failed' : n + ' titles'}`);
+    });
+    const searchChecked = catalog.searchSvc ? probes.length : 0;
     const cov = await Promise.resolve().then(() => catalog.coverage(s)).catch(() => null);
     const library = cov ? { jellyfin: cov.library.jellyfinReports.total, searchable: cov.library.searchable.total, notes: cov.notes } : null;
     const bad = pages.filter((p) => p.error || p.problems.length).length;
     last = {
-      at: new Date().toISOString(), ms: Date.now() - t0, pages, collections, thinCollections, seasonal, thinSeasonal, seeAllIssues, library,
-      summary: `${pages.length} pages (${bad} with problems), ${collections.length} collections (${thinCollections.length} under 12 titles), ${seasonal.length} seasonal (${thinSeasonal.length} under 8), ${seeAllLinks.size} See-all links (${seeAllIssues.length} with problems)`,
+      at: new Date().toISOString(), ms: Date.now() - t0, pages, collections, thinCollections, seasonal, thinSeasonal, seeAllIssues, searchIssues, searchChecked, library,
+      summary: `${pages.length} pages (${bad} with problems), ${collections.length} collections (${thinCollections.length} under 12 titles), ${seasonal.length} seasonal (${thinSeasonal.length} under 8), ${seeAllLinks.size} See-all links (${seeAllIssues.length} with problems), ${searchChecked} searches (${searchIssues.length} thin)`,
     };
     return last;
   })().finally(() => { running = null; progress = null; });
