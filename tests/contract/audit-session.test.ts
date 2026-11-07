@@ -38,6 +38,10 @@ describe('audit session', () => {
     expect(r.pages.length).toBeGreaterThan(3);
     expect(r.pages.some((p) => p.error)).toBe(false);
     expect(r.serviceTotals.length).toBeGreaterThan(0); // TMDB's own count per service is measured beside the page
+    // the children's profile of the fixtures is audited as that child: its pages exist, and none holds a title above its ceiling or unrated
+    const kidsPages = r.pages.filter((p) => p.page.startsWith('Kids · '));
+    expect(kidsPages.length).toBeGreaterThan(3);
+    expect(kidsPages.flatMap((p) => p.problems.filter((x) => /ceiling|unrated/.test(x)))).toEqual([]);
     expect(r.seeAllIssues).toEqual([]); // every See all opens a non-empty list, and a service page's stays on its service
   }, 120_000);
 });

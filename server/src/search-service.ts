@@ -36,6 +36,8 @@ export interface SearchPorts {
   /** titles an indexer was already asked about and does not have (cache only); `warm` asks about the first unasked ones in the background */
   notAvailable?: (ts: TitleSummary[]) => Set<string>;
   warm?: (ts: TitleSummary[]) => void;
+  /** how many of these an indexer was already asked about and has */
+  confirmed?: (ts: TitleSummary[]) => number;
   cacheDir: string;
   now?: () => number;
   /** upstream pages read per source on the first request (each "Load more" past what was read adds this many again) */
@@ -190,11 +192,12 @@ interface Pool {
 }
 
 /** the size of the catalogue the person typed (a service by name): TMDB's own count per media type, so "189+" can say "about 8,500" */
-function catalogueSize(pool: Pool | null): number | undefined {
+function catalogueSize(pool: Pool | null): { total: number; movies: number; shows: number } | undefined {
   if (!pool) return undefined;
-  let n = 0;
-  for (const media of ['movie', 'tv'] as const) n += Math.max(0, ...pool.sources.filter((x) => x.sizes && x.media === media).map((x) => x.results ?? 0));
-  return n || undefined;
+  const one = (media: 'movie' | 'tv') => Math.max(0, ...pool.sources.filter((x) => x.sizes && x.media === media).map((x) => x.results ?? 0));
+  const movies = one('movie');
+  const shows = one('tv');
+  return movies + shows ? { total: movies + shows, movies, shows } : undefined;
 }
 
 export class SearchService {
@@ -361,7 +364,9 @@ export class SearchService {
       const ids = ((await this.p.providers().catch(() => ({}))) as Record<string, number[]>)[svc.id];
       if (ids?.length) {
         for (const media of ['movie', 'tv'] as const) {
-          const q: Record<string, string | number> = { watchProviders: ids.join('|'), watchRegion: this.p.region, sortBy: 'popularity.desc' };
+          const today = new Date().toISOString().slice(0, 10);
+          // the same list as the service's See all: released titles on that service (nothing announced and not out yet)
+          const q: Record<string, string | number> = { watchProviders: ids.join('|'), watchRegion: this.p.region, sortBy: 'popularity.desc', [media === 'movie' ? 'primaryReleaseDateLte' : 'firstAirDateLte']: today };
           sources.push({
             key: `svc:${svc.id}:${media}`, kind: 'discover', media, lead: true, sizes: true, next: 1, total: 0, done: false,
             fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }, s.seerrUserId) : cs.discoverTv({ ...q, page }, s.seerrUserId)).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
@@ -428,7 +433,7 @@ export class SearchService {
           }
           src.next += pages.length;
           if (!ok || (src.total && src.next > src.total)) src.done = true;
-          if (src.next > this.maxRemotePages) src.done = true;
+          if (src.next > (src.sizes ? 500 : this.maxRemotePages)) src.done = true;
         })(),
       );
     }
@@ -522,11 +527,11 @@ export class SearchService {
     if (this.p.notAvailable && remoteOk.length) {
       const missing = this.p.notAvailable(remoteOk.map((h) => h.doc.ref));
       if (missing.size) remoteOk = remoteOk.filter((h) => !missing.has(h.doc.id));
-      this.p.warm?.(remoteOk.slice(0, 24).map((h) => h.doc.ref));
+      this.p.warm?.(remoteOk.slice(0, 12).map((h) => h.doc.ref));
     }
     // 4) filters, facet counts, library-first order, sort and the page itself (shared with the demo)
     return buildSearchPage({
-      query: q, text, theme, themes, libHits, remoteHits: remoteOk, people: pool?.people, upstreamMore: !!pool?.sources.some((x) => !x.done), upstreamTotal: catalogueSize(pool),
+      query: q, text, theme, themes, libHits, remoteHits: remoteOk, people: pool?.people, upstreamMore: !!pool?.sources.some((x) => !x.done), ...(() => { const c = catalogueSize(pool); return c ? { upstreamTotal: c.total, upstreamMovies: c.movies, upstreamShows: c.shows, confirmed: this.p.confirmed?.(remoteOk.map((h) => h.doc.ref)) } : {}; })(),
       places: placesMatching(text, { kids: s.profile.isKids }), didYouMean: lib.index.didYouMean(text), kids: s.profile.isKids, isNatural: parsed.isNatural,
     });
   }

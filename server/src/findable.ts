@@ -233,8 +233,19 @@ export class Findable {
     return out;
   }
 
+  /** how many of `list` an indexer has been asked about and has (cache only), for an honest "N confirmed" next to a catalogue's size */
+  confirmed(list: TitleSummary[]): number {
+    let n = 0;
+    for (const t of list) {
+      if (t.availability.state === 'ready' || t.availability.state === 'partial') { n++; continue; }
+      const hit = this.cache.get(`${t.kind}:${t.tmdbId ?? t.title}`);
+      if (hit?.ok && this.now() - hit.at < FOUND_MS) n++;
+    }
+    return n;
+  }
+
   /** ask about the first `max` titles of `list` nobody has asked about yet, in the background, within the usual budget and pacing (the next view is filtered) */
-  warm(list: TitleSummary[], max = 12): void {
+  warm(list: TitleSummary[], max = 6): void {
     if (!this.cfg) return;
     let n = 0;
     for (const t of list) {

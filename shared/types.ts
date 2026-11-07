@@ -769,7 +769,7 @@ export interface SearchPage {
   didYouMean?: string;
   corrected?: string;
   interpretation?: string;
-  sources: { library: number; obtainable: number; /** every obtainable match was read (false: more exist upstream, "Load more" fetches them) */ complete: boolean; /** what TMDB itself lists for a service / studio search (movies + shows): the real size of the catalogue, shown while only part is read */ upstreamTotal?: number };
+  sources: { library: number; obtainable: number; /** every obtainable match was read (false: more exist upstream, "Load more" fetches them) */ complete: boolean; /** what TMDB itself lists for a service / studio search (movies + shows): the real size of the catalogue, shown while only part is read */ upstreamTotal?: number; upstreamMovies?: number; upstreamShows?: number; /** of the titles read, how many an indexer was already asked about and has */ confirmed?: number };
 }
 
 export interface ThemeList {

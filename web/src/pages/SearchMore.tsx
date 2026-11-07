@@ -143,22 +143,27 @@ const SORTS: { v: Filters['sort']; label: string }[] = [
 const DECADES = [2020, 2010, 2000, 1990, 1980, 1970, 1960];
 const RATINGS = [6, 7, 8];
 
+const hiddenFilters = (f: Filters) => !!(f.genre || f.decade || f.minScore);
+
 /** Type / place / sort chips, and a "Filters" chip that opens genre, decade and rating */
 export function FilterBar({ f, set, page, people, prefix = 'SRF' }: { f: Filters; set: (n: Filters) => void; page: SearchPage | null; people?: boolean; prefix?: string }) {
   const [more, setMore] = useState(false);
   const c = page?.counts;
-  const n = (v: number | undefined) => (v === undefined ? '' : ` ${v}`);
+  // a service searched by name: the chips carry TMDB's real catalogue size while only part of it is read (the filters below narrow only what is read)
+  const sz = page && !page.sources.complete && !hiddenFilters(f) ? page.sources : undefined;
+  const real = (v: number | undefined, k: 'upstreamTotal' | 'upstreamMovies' | 'upstreamShows') => (sz && sz[k] && v !== undefined && sz[k]! > v ? `about ${sz[k]!.toLocaleString('en-US')}` : v);
+  const n = (v: number | string | undefined) => (v === undefined ? '' : ` ${v}`);
   const hidden = (f.genre ? 1 : 0) + (f.decade ? 1 : 0) + (f.minScore ? 1 : 0);
-  const kinds: { v: Filters['kind']; label: string; count?: number }[] = [
-    { v: 'all', label: 'All', count: c?.all },
-    { v: 'movie', label: 'Movies', count: c?.movies },
-    { v: 'show', label: 'Shows', count: c?.shows },
+  const kinds: { v: Filters['kind']; label: string; count?: number | string }[] = [
+    { v: 'all', label: 'All', count: real(c?.all, 'upstreamTotal') },
+    { v: 'movie', label: 'Movies', count: real(c?.movies, 'upstreamMovies') },
+    { v: 'show', label: 'Shows', count: real(c?.shows, 'upstreamShows') },
     ...(people ? [{ v: 'people' as const, label: 'People', count: page?.people?.length }] : []),
   ];
-  const places: { v: Filters['where']; label: string; count?: number }[] = [
+  const places: { v: Filters['where']; label: string; count?: number | string }[] = [
     { v: 'all', label: 'Everything' },
     { v: 'nas', label: 'In your library', count: c?.library },
-    { v: 'ondemand', label: 'Available to get', count: c?.available },
+    { v: 'ondemand', label: 'Available to get', count: real(c?.available, 'upstreamTotal') },
   ];
   const nextSort = () => set({ ...f, sort: SORTS[(SORTS.findIndex((s) => s.v === f.sort) + 1) % SORTS.length]!.v });
   return (
@@ -229,11 +234,11 @@ export function ThemeChips({ title, themes, focusKey, testId }: { title: string;
   );
 }
 
-export function summaryLine(pg: SearchPage, shown: number): { total: string; library: string; available: string } {
+export function summaryLine(pg: SearchPage, shown: number): { total: string; library: string; available: string; note: string } {
   const plus = pg.sources.complete ? '' : '+';
   // a service searched by name: TMDB's real catalogue size, while only part of it is read
   const big = !pg.sources.complete && pg.sources.upstreamTotal && pg.sources.upstreamTotal > pg.total ? `about ${pg.sources.upstreamTotal.toLocaleString('en-US')}` : '';
-  return { total: `${big || `${pg.total}${plus}`} ${pg.total === 1 && !big ? 'result' : 'results'}${shown < pg.total ? ` · showing ${shown}` : ''}`, library: `${pg.counts.library} in your library`, available: `${big || `${pg.counts.available}${plus}`} available to get` };
+  return { total: `${big || `${pg.total}${plus}`} ${pg.total === 1 && !big ? 'result' : 'results'}${shown < pg.total ? ` · showing ${shown}` : ''}`, library: `${pg.counts.library} in your library`, available: `${big || `${pg.counts.available}${plus}`} available to get`, note: big ? `${pg.counts.available} read so far${pg.sources.confirmed !== undefined ? ` · ${pg.sources.confirmed} confirmed on your indexers` : ''} · the rest load as you scroll` : '' };
 }
 
 /** The titles of a search page: "N results", then In your library / Available to get, each a windowed grid; further pages load on scroll or when the button is focused */
@@ -261,6 +266,7 @@ export function ResultsList({ st, prefix = 'SR', storeKey, emptyText }: { st: Pa
         <span className="sm-sep"> · </span>
         <span data-testid="result-available">{s.available}</span>
       </p>
+      {s.note && <p className="result-count sm-note" data-testid="result-note">{s.note}</p>}
       {lib.length > 0 && (
         <section className="sm-split" data-testid="split-library">
           <h2 className="row-title">In your library <span className="count">{pg.counts.library}</span></h2>

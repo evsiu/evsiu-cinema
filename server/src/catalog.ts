@@ -251,7 +251,7 @@ export class LiveCatalog {
     this.cs = seerr ? cachedSeerr(seerr, this.cache) : null;
     this.searchSvc = new SearchService({
       jf, cs: () => this.cs, tmdbIndex: () => this.tmdbIndex(), cacheDir: cfg.cacheDir,
-      notAvailable: (ts) => (onlyAvailable() ? this.findable.knownMissing(ts) : new Set<string>()), warm: (ts) => { if (onlyAvailable()) this.findable.warm(ts); },
+      notAvailable: (ts) => (onlyAvailable() ? this.findable.knownMissing(ts) : new Set<string>()), warm: (ts) => { if (onlyAvailable()) this.findable.warm(ts); }, confirmed: (ts) => this.findable.confirmed(ts),
       providers: () => (this.merged ? (this.merged.providers() as Promise<Record<string, number[]>>) : Promise.resolve({})), region: cfg.catalog.region,
       mapSeerr: (r) => this.mapSeerr(r, undefined as unknown as Session), kidsSafe: (sess, ts) => this.kidsSafe(sess as unknown as Session, ts),
     });
@@ -1052,6 +1052,9 @@ export class LiveCatalog {
     return this.findable.stats();
   }
 
+  /** TMDB's own result count per (kind, filters, scope): keeps a list's total the same on every page of it */
+  private browseTotals = new Map<string, number>();
+
   async browse(s: Session, f0: BrowseFilters): Promise<BrowseResult> {
     // English by default; 'any' lifts the language filter, anything else is that original language
     const f: BrowseFilters = { ...f0, language: f0.language === 'any' ? undefined : f0.language || (f0.where === 'nas' || f0.service ? undefined : 'en') };
@@ -1066,6 +1069,8 @@ export class LiveCatalog {
       const ids = (((await this.merged?.providers().catch(() => ({}))) ?? {}) as Record<string, number[]>)[f.service];
       if (!ids?.length) return { items: [], total: 0, page, hasMore: false };
       scope = { watchProviders: ids.join('|'), watchRegion: this.cfg.catalog.region };
+      // a service's whole catalogue: every released title on it, however few people rated it (the vote floor is for the unscoped "popular" lists)
+      if (!f.minScore) scope.voteCountGte = '0';
     }
     if (f.where === 'nas' || !this.seerr) {
       // the whole library, newest / A-Z / rated ... a page at a time (it used to stop at 200 titles with no second page)
@@ -1077,9 +1082,20 @@ export class LiveCatalog {
       // one Browse page = BROWSE_UPSTREAM_PAGES TMDB pages (3 × 20 = 60 per media type): a TV client fetches few, big pages instead of many small
       // ones. Pages past TMDB's last one are skipped; the answers of one kind are merged without repeats (discover can repeat a title across pages).
       const first = (page - 1) * BROWSE_UPSTREAM_PAGES + 1;
+      const sizes = new Map<TitleKind, number>();
       const perKind = await Promise.all(kinds.map(async (k) => {
         const one = (n: number) => (k === 'movie' ? this.cs!.discoverMovies({ ...discoverParams('movie', { ...f, page: n }), ...this.kidsParams(s, 'movie'), ...scope, page: n }, s.seerrUserId) : this.cs!.discoverTv({ ...discoverParams('show', { ...f, page: n }), ...this.kidsParams(s, 'show'), ...scope, page: n }, s.seerrUserId)).catch(() => null);
         const got = await Promise.all(Array.from({ length: BROWSE_UPSTREAM_PAGES }, (_, i) => one(first + i)));
+        // the size of this list, remembered: a page past the end of ONE media type (a service has more films than shows) says nothing, and the total must not shrink as you scroll
+        const tk = `${k}|${JSON.stringify({ ...f, page: 0 })}|${JSON.stringify(scope)}`;
+        const sized = got.find((p) => p && p.totalResults);
+        if (sized) this.browseTotals.set(tk, sized.totalResults ?? 0);
+        else if (page > 1 && !this.browseTotals.has(tk)) {
+          const p1 = await one(1);
+          if (p1?.totalResults) this.browseTotals.set(tk, p1.totalResults);
+        }
+        sizes.set(k, this.browseTotals.get(tk) ?? 0);
+        if (this.browseTotals.size > 500) this.browseTotals.delete(this.browseTotals.keys().next().value as string);
         return got.map((p, i) => (p && first + i <= (p.totalPages ?? first + i) ? p : null));
       }));
       for (const pages of perKind) {
@@ -1094,8 +1110,8 @@ export class LiveCatalog {
           last = Math.max(last, p.page ?? 0);
         }
         const any = pages.find((p) => p);
+        total += sizes.get(kinds[perKind.indexOf(pages)]!) ?? 0;
         if (any) {
-          total += any.totalResults ?? 0;
           if ((any.totalPages ?? 0) > Math.max(last, first + BROWSE_UPSTREAM_PAGES - 1)) hasMore = true;
         }
       }

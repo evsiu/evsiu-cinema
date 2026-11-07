@@ -3,7 +3,7 @@ import type { TitleSummary } from '../../../shared/types';
 import { PosterCard } from './cards';
 import { EmptyState } from './ui';
 import { FocusSection } from '../nav/spatial';
-import { itemRange, nearEnd, rowCount, rowOf, scrollForIndex, visibleRows } from './gridWindow';
+import { extraOverscan, itemRange, nearEnd, OVERSCAN_DOWN, OVERSCAN_UP, rowCount, rowOf, scrollForIndex, visibleRows } from './gridWindow';
 
 /** where the D-pad was in each grid when the page was left (module-level: Back to the page returns to this card) */
 const positions = new Map<string, number>();
@@ -65,10 +65,17 @@ export function VirtualGrid({ items, focusPrefix = 'GRID', empty, storeKey, rest
     const viewH = sc ? sc.clientHeight : window.innerHeight;
     const gridTop = topIn(w, sc);
     const rows = rowCount(countRef.current, cur.cols);
-    const next = visibleRows(top, viewH, gridTop, cur.rowH, rows);
+    // scroll speed: a fast scroll mounts more rows ahead in its direction (and asks for the next page sooner); a slow one keeps the small window
+    const nowMs = performance.now();
+    const prev = lastScroll.current;
+    lastScroll.current = { top, at: nowMs };
+    const v = prev && nowMs > prev.at ? ((top - prev.top) / (nowMs - prev.at)) * 1000 : 0;
+    const extra = extraOverscan(v, cur.rowH, (document.documentElement.classList.contains('layout-tv') || document.documentElement.classList.contains('glass-lite')) ? 3 : 6);
+    const next = visibleRows(top, viewH, gridTop, cur.rowH, rows, OVERSCAN_UP + (v < 0 ? extra : 0), OVERSCAN_DOWN + (v > 0 ? extra : 0));
     setRange((r) => (r[0] === next[0] && r[1] === next[1] ? r : next));
-    if (nearEnd(next, rows)) nearRef.current?.();
+    if (nearEnd(next, rows, 6 + extra)) nearRef.current?.();
   }, []);
+  const lastScroll = useRef<{ top: number; at: number } | null>(null);
   const rangeRef = useRef(range);
   rangeRef.current = range;
 

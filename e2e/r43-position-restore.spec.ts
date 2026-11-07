@@ -298,8 +298,10 @@ test('brand page: scroll + rail + focus survive opening a title and Back', async
   await signIn(page);
   await page.goto('/brand/disney');
   await page.waitForTimeout(1800);
-  await press(page, 'ArrowDown', 3, 160);
-  await press(page, 'ArrowRight', 11, 80);
+  // the brand page now opens on its sub-tile family row; go to a title rail (Popular) and along it
+  await focusTo(page, 'ROW-facet-popular-0');
+  await page.waitForTimeout(500);
+  await press(page, 'ArrowRight', 12, 80);
   const before = await settled(page);
   expect(Object.keys(before.rails).length).toBeGreaterThan(0);
   await page.keyboard.press('Enter');
@@ -333,8 +335,8 @@ test('settings: a lower setting focused (page scrolled), leave and come back wit
 test('a forward navigation to a new page starts fresh (top of the page, its own initial focus)', async ({ page }) => {
   await signIn(page);
   await page.waitForTimeout(800);
-  await focusTo(page, 'ROW-trending-1');
-  await press(page, 'ArrowRight', 2, 80);
+  await focusTo(page, 'ROW-mylist-0'); // Home opens on Up Next, whose tiles play; My List tiles open the title page
+  await press(page, 'ArrowRight', 1, 80);
   await page.waitForTimeout(600);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/title\//);

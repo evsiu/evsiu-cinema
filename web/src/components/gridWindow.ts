@@ -21,6 +21,16 @@ export function visibleRows(scrollTop: number, viewH: number, gridTop: number, r
   return [start, end];
 }
 
+/**
+ * Extra rows to keep ahead in the direction of travel while the person scrolls fast: what the scroll will cover in `lookaheadMs`, in rows, so
+ * the cards (and their posters) are mounted before they arrive. `cap` bounds the DOM on a weak device. Slow or still: nothing extra.
+ */
+export function extraOverscan(velocityPxPerS: number, rowH: number, cap = 6, lookaheadMs = 350): number {
+  if (rowH <= 0 || !Number.isFinite(velocityPxPerS)) return 0;
+  const rows = Math.ceil((Math.abs(velocityPxPerS) * lookaheadMs) / 1000 / rowH);
+  return rows <= OVERSCAN_DOWN ? 0 : Math.min(cap, rows - OVERSCAN_DOWN);
+}
+
 /** the item indexes of rows [start, end) */
 export function itemRange(range: [number, number], cols: number, count: number): [number, number] {
   return [Math.min(count, range[0] * cols), Math.min(count, range[1] * cols)];

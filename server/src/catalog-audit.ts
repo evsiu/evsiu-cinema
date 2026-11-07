@@ -5,6 +5,7 @@ import { COLLECTIONS, sampleDayInWindow } from '../../shared/catalog/collections
 import { SERVICES } from '../../shared/catalog/services';
 import { validatePage } from '../../shared/catalog/validate';
 import { THEMES } from '../../shared/search/themes';
+import { allowedForProfile } from '../../shared/filters';
 import type { HomeData, Row, ServicePage, TitleSummary } from '../../shared/types';
 import type { LiveCatalog, Session } from './catalog';
 
@@ -23,7 +24,7 @@ export interface AuditReport {
   searchIssues: string[];
   searchChecked: number;
   /** per service: what TMDB lists there (movies, shows), how many distinct titles the service page shows, and how many the page's own rows hold */
-  serviceTotals: { service: string; tmdbMovies: number; tmdbShows: number; onPage: number; reachable: boolean }[];
+  serviceTotals: { service: string; tmdbMovies: number; tmdbShows: number; onPage: number; reachable: boolean; seeAllTotal: number; searchTotal: number }[];
   /** the NAS library as search sees it: what Jellyfin reports, what is searchable, and anything that does not add up */
   library: { jellyfin: number; searchable: number; notes: string[] } | null;
   summary: string;
@@ -98,6 +99,11 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
             if (ti.kind !== 'movie' && ti.kind !== 'show') bad.kind.push(ti.title);
             if (ti.unreleased && ti.releaseDate && ti.releaseDate <= today) bad.released.push(ti.title);
             if (!ti.unreleased && ti.releaseDate && ti.releaseDate > today) bad.released.push(ti.title);
+          }
+          // a children's profile: every title on every page is within its ceiling, with a known rating (the rule the server applies; this proves the pages obey it)
+          if (t.kids && t.who.profile.maxCert) {
+            const over = [...seenT.values()].filter((ti) => !allowedForProfile(ti, t.who.profile));
+            if (over.length) rep.page_problems.push(`${over.length} titles above this children's ceiling or unrated (${over.slice(0, 3).map((x) => `${x.title} ${x.cert ?? '?'}`).join(', ')})`);
           }
           const names = (l: string[]) => l.slice(0, 3).join(', ');
           if (bad.name.length) rep.page_problems.push(`${bad.name.length} titles with no name (${names(bad.name)})`);
@@ -186,7 +192,12 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
       if (!t) continue;
       const page = pages.find((x) => x.page === v.label);
       const b = await Promise.resolve().then(() => catalog.browse(s, { kind: 'all', where: 'all', service: v.id, sort: 'popular' })).catch(() => null);
-      serviceTotals.push({ service: v.label, tmdbMovies: t.movies, tmdbShows: t.shows, onPage: page?.titles ?? 0, reachable: !!b && b.items.length > 0 });
+      // the same catalogue counted three ways (See all, a search of the service's name, TMDB's own list) must agree: a person sees each of them
+      const sr = catalog.searchSvc ? await Promise.resolve().then(() => catalog.searchSvc.search(s, { q: v.label, pageSize: 10 })).catch(() => null) : null;
+      const searchTotal = sr?.sources.upstreamTotal ?? 0;
+      const seeAllTotal = b?.total ?? 0;
+      if (searchTotal && seeAllTotal && Math.abs(searchTotal - seeAllTotal) > Math.max(25, searchTotal * 0.04)) searchIssues.push(`${v.label}: See all says ${seeAllTotal}, search says ${searchTotal}`);
+      serviceTotals.push({ service: v.label, tmdbMovies: t.movies, tmdbShows: t.shows, onPage: page?.titles ?? 0, reachable: !!b && b.items.length > 0, seeAllTotal, searchTotal });
     }
     const cov = await Promise.resolve().then(() => catalog.coverage(s)).catch(() => null);
     const library = cov ? { jellyfin: cov.library.jellyfinReports.total, searchable: cov.library.searchable.total, notes: cov.notes } : null;
