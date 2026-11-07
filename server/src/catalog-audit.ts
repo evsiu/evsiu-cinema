@@ -5,7 +5,7 @@ import { COLLECTIONS, sampleDayInWindow } from '../../shared/catalog/collections
 import { SERVICES } from '../../shared/catalog/services';
 import { validatePage } from '../../shared/catalog/validate';
 import { THEMES } from '../../shared/search/themes';
-import type { HomeData, Row, ServicePage } from '../../shared/types';
+import type { HomeData, Row, ServicePage, TitleSummary } from '../../shared/types';
 import type { LiveCatalog, Session } from './catalog';
 
 export interface AuditReport {
@@ -86,6 +86,25 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
           const r = meta.value as HomeData | ServicePage;
           for (const x of r.rows) if (x.seeAll?.startsWith('/browse?') && !seeAllLinks.has(x.seeAll)) seeAllLinks.set(x.seeAll, `${t.key}|${t.name}/${x.id}`);
           const rep = validatePage(r.rows, { page: t.name, kind: t.kind, hero: r.hero, isPlaceholder: (x) => !x.id.startsWith('tmdb-') && !x.id.startsWith('jf-'), maxRowGroups: t.kind ? 2 : 3 });
+          // every title on the page, one by one: the facts a tile and a title page are built from
+          const seenT = new Map<string, TitleSummary>();
+          for (const x of r.rows) for (const i of x.items) seenT.set(i.title.id, i.title);
+          const bad = { name: [] as string[], year: [] as string[], poster: [] as string[], kind: [] as string[], released: [] as string[] };
+          const today = new Date().toISOString().slice(0, 10);
+          for (const ti of seenT.values()) {
+            if (!ti.title?.trim()) bad.name.push(ti.id);
+            if (!ti.unreleased && !(ti.year >= 1900 && ti.year <= new Date().getFullYear() + 2)) bad.year.push(ti.title);
+            if (!ti.poster || (ti.poster.kind === 'proc' && ti.id.startsWith('tmdb-'))) bad.poster.push(ti.title);
+            if (ti.kind !== 'movie' && ti.kind !== 'show') bad.kind.push(ti.title);
+            if (ti.unreleased && ti.releaseDate && ti.releaseDate <= today) bad.released.push(ti.title);
+            if (!ti.unreleased && ti.releaseDate && ti.releaseDate > today) bad.released.push(ti.title);
+          }
+          const names = (l: string[]) => l.slice(0, 3).join(', ');
+          if (bad.name.length) rep.page_problems.push(`${bad.name.length} titles with no name (${names(bad.name)})`);
+          if (bad.year.length) rep.page_problems.push(`${bad.year.length} titles with an implausible year (${names(bad.year)})`);
+          if (bad.kind.length) rep.page_problems.push(`${bad.kind.length} titles that are neither movie nor show (${names(bad.kind)})`);
+          if (bad.released.length) rep.page_problems.push(`${bad.released.length} titles whose release date and Coming-soon state disagree (${names(bad.released)})`);
+          if (bad.poster.length > Math.max(2, seenT.size * 0.02)) rep.page_problems.push(`${bad.poster.length} of ${seenT.size} titles have no real poster (${names(bad.poster)})`);
           if (t.kids && r.rows.length < 2) rep.page_problems.push(`only ${r.rows.length} rows for a children's profile`);
           out = {
             page: t.name, rows: r.rows.length, titles: new Set(r.rows.flatMap((x) => x.items.map((i) => i.title.id))).size,

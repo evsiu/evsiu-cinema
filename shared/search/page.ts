@@ -54,6 +54,7 @@ export interface PageInput {
   places?: SearchPlace[];
   /** more obtainable titles exist upstream than were read */
   upstreamMore: boolean;
+  upstreamTotal?: number;
   didYouMean?: string | null;
   kids?: boolean;
   isNatural?: boolean;
@@ -98,7 +99,7 @@ export function buildSearchPage(i: PageInput): SearchPage {
     counts,
     items: slice.map((h) => h.doc.ref),
     why: Object.fromEntries(slice.map((h) => [h.doc.id, h.fields.map((f) => (f === 'people' ? 'cast' : f))])),
-    sources: { library: i.libHits.length, obtainable: i.remoteHits.length, complete: !i.upstreamMore },
+    sources: { library: i.libHits.length, obtainable: i.remoteHits.length, complete: !i.upstreamMore, ...(i.upstreamMore && i.upstreamTotal ? { upstreamTotal: i.upstreamTotal } : {}) },
   };
   if (i.theme) out.theme = themeChip(i.theme);
   if (page === 1) {

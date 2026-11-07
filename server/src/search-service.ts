@@ -33,6 +33,9 @@ export interface SearchPorts {
   mapSeerr: (results: (SeerrMovieResult | SeerrTvResult)[]) => Promise<TitleSummary[]>;
   /** kids profiles: only titles with a known certification inside the ceiling */
   kidsSafe: (s: SearchSession, ts: TitleSummary[]) => Promise<TitleSummary[]>;
+  /** titles an indexer was already asked about and does not have (cache only); `warm` asks about the first unasked ones in the background */
+  notAvailable?: (ts: TitleSummary[]) => Set<string>;
+  warm?: (ts: TitleSummary[]) => void;
   cacheDir: string;
   now?: () => number;
   /** upstream pages read per source on the first request (each "Load more" past what was read adds this many again) */
@@ -171,6 +174,10 @@ interface Source {
   lead?: boolean;
   next: number;
   total: number;
+  /** TMDB's own result count for this list (a catalogue the person typed) */
+  results?: number;
+  /** counted as the size of the catalogue: a service's provider list or a studio's */
+  sizes?: boolean;
   done: boolean;
 }
 interface Pool {
@@ -180,6 +187,14 @@ interface Pool {
   people: Person[];
   pagesRead: number;
   unresolved: string[];
+}
+
+/** the size of the catalogue the person typed (a service by name): TMDB's own count per media type, so "189+" can say "about 8,500" */
+function catalogueSize(pool: Pool | null): number | undefined {
+  if (!pool) return undefined;
+  let n = 0;
+  for (const media of ['movie', 'tv'] as const) n += Math.max(0, ...pool.sources.filter((x) => x.sizes && x.media === media).map((x) => x.results ?? 0));
+  return n || undefined;
 }
 
 export class SearchService {
@@ -348,7 +363,7 @@ export class SearchService {
         for (const media of ['movie', 'tv'] as const) {
           const q: Record<string, string | number> = { watchProviders: ids.join('|'), watchRegion: this.p.region, sortBy: 'popularity.desc' };
           sources.push({
-            key: `svc:${svc.id}:${media}`, kind: 'discover', media, lead: true, next: 1, total: 0, done: false,
+            key: `svc:${svc.id}:${media}`, kind: 'discover', media, lead: true, sizes: true, next: 1, total: 0, done: false,
             fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }, s.seerrUserId) : cs.discoverTv({ ...q, page }, s.seerrUserId)).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
           });
         }
@@ -388,6 +403,7 @@ export class SearchService {
             if (!g) continue;
             ok++;
             src.total = Math.max(src.total, g.totalPages ?? 0);
+            src.results = Math.max(src.results ?? 0, g.totalResults ?? 0);
             pool.pagesRead++;
             const media = g.results.filter((r): r is SeerrMovieResult | SeerrTvResult => r.mediaType === 'movie' || r.mediaType === 'tv' || (!!src.media && !('mediaType' in r && r.mediaType === 'person')));
             const fixed = media.map((r) => ({ ...r, mediaType: (r as { mediaType?: string }).mediaType ?? (src.media === 'tv' ? 'tv' : 'movie') })) as (SeerrMovieResult | SeerrTvResult)[];
@@ -502,9 +518,15 @@ export class SearchService {
       const ok = new Set((await this.p.kidsSafe(s, remoteAll.map((h) => h.doc.ref))).map((t) => t.id));
       remoteOk = remoteAll.filter((h) => ok.has(h.doc.id));
     }
+    // 3b) the availability rule every row follows: a title the indexers were asked about and do not have stays out of the results too
+    if (this.p.notAvailable && remoteOk.length) {
+      const missing = this.p.notAvailable(remoteOk.map((h) => h.doc.ref));
+      if (missing.size) remoteOk = remoteOk.filter((h) => !missing.has(h.doc.id));
+      this.p.warm?.(remoteOk.slice(0, 24).map((h) => h.doc.ref));
+    }
     // 4) filters, facet counts, library-first order, sort and the page itself (shared with the demo)
     return buildSearchPage({
-      query: q, text, theme, themes, libHits, remoteHits: remoteOk, people: pool?.people, upstreamMore: !!pool?.sources.some((x) => !x.done),
+      query: q, text, theme, themes, libHits, remoteHits: remoteOk, people: pool?.people, upstreamMore: !!pool?.sources.some((x) => !x.done), upstreamTotal: catalogueSize(pool),
       places: placesMatching(text, { kids: s.profile.isKids }), didYouMean: lib.index.didYouMean(text), kids: s.profile.isKids, isNatural: parsed.isNatural,
     });
   }

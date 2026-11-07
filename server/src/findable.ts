@@ -220,6 +220,32 @@ export class Findable {
     return p;
   }
 
+  /** ids of `list` that an indexer was ALREADY asked about and found nothing for (cache only: never asks, so a long list costs nothing) */
+  knownMissing(list: TitleSummary[]): Set<string> {
+    const out = new Set<string>();
+    if (!this.cfg) return out;
+    for (const t of list) {
+      if (t.availability.state === 'ready' || t.availability.state === 'partial') continue;
+      if (this.isUnreleased(`${t.kind}:${t.tmdbId ?? t.title}`) || t.releaseDate || (t.released && this.now() - Date.parse(t.released) < RECENT_MS)) continue;
+      const hit = this.cache.get(`${t.kind}:${t.tmdbId ?? t.title}`);
+      if (hit && !hit.ok && this.now() - hit.at < MISSING_MS) out.add(t.id);
+    }
+    return out;
+  }
+
+  /** ask about the first `max` titles of `list` nobody has asked about yet, in the background, within the usual budget and pacing (the next view is filtered) */
+  warm(list: TitleSummary[], max = 12): void {
+    if (!this.cfg) return;
+    let n = 0;
+    for (const t of list) {
+      if (n >= max) break;
+      if (t.availability.state === 'ready' || t.availability.state === 'partial' || t.releaseDate) continue;
+      if (this.cache.has(`${t.kind}:${t.tmdbId ?? t.title}`)) continue;
+      n++;
+      void this.check(t).catch(() => undefined);
+    }
+  }
+
   /**
    * The titles of `list` to show: on the NAS (ready / partial), found by an indexer, or unknown (Prowlarr off / failing /
    * not answered within `budgetMs` — those finish in the background and are in the cache next time).

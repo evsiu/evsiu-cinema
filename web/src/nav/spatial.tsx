@@ -467,9 +467,28 @@ type FocusableProps = {
 /** the focus key that had focus before the current one (the sidebar uses it to restore content focus) */
 let currentKey: string | null = null;
 
+/** keys handed to Focusables that were given none: derived from the control's own label / test id (+ the order it mounted in), so they are the same on every visit and position restore can find the control again. */
+const autoKeys = new Set<string>();
+function useAutoKey(given: string | undefined, label: string | undefined, testId: string | undefined): string | undefined {
+  const base = given ? undefined : (label || testId || '').replace(/[^A-Za-z0-9_]+/g, '-').slice(0, 40) || undefined;
+  const ref = useRef<string | undefined>(undefined);
+  if (base && ref.current === undefined) {
+    let i = 0;
+    while (autoKeys.has(`ak:${base}#${i}`)) i++;
+    ref.current = `ak:${base}#${i}`;
+    autoKeys.add(ref.current);
+  }
+  useEffect(() => () => {
+    if (ref.current) autoKeys.delete(ref.current);
+    ref.current = undefined;
+  }, []);
+  return given ?? ref.current;
+}
+
 export function Focusable({ as = 'button', focusKey, className = '', style, children, onEnter, onFocused, onArrow, label, disabled, unavailable, onBlocked, testId, focusable = true, title, role, selected, onKeyDown, onPointerMove, onPointerLeave, extraProps }: FocusableProps) {
+  const ownKey = useAutoKey(focusKey, label, testId);
   const { ref, focused, focusKey: realKey } = useFocusable({
-    focusKey,
+    focusKey: ownKey,
     focusable: focusable && !disabled,
     onEnterPress: () => activation(unavailable, onEnter, onBlocked)?.(),
     onFocus: () => {

@@ -122,7 +122,7 @@ p {
   pointer-events: auto;
 }
 .tabbar-wrap.scrolled {
-  background: linear-gradient(rgba(var(--scrim), 0.96) 0%, rgba(var(--scrim), 0.82) 55%, rgba(var(--scrim), 0) 100%);
+  background: linear-gradient(rgba(var(--scrim), 0.98) 0%, rgba(var(--scrim), 0.95) 64%, rgba(var(--scrim), 0) 100%); /* near-solid behind the bar so a scrolled page title no longer ghosts through, then a short fade */
 }
 .brand {
   display: flex;

@@ -251,6 +251,7 @@ export class LiveCatalog {
     this.cs = seerr ? cachedSeerr(seerr, this.cache) : null;
     this.searchSvc = new SearchService({
       jf, cs: () => this.cs, tmdbIndex: () => this.tmdbIndex(), cacheDir: cfg.cacheDir,
+      notAvailable: (ts) => (onlyAvailable() ? this.findable.knownMissing(ts) : new Set<string>()), warm: (ts) => { if (onlyAvailable()) this.findable.warm(ts); },
       providers: () => (this.merged ? (this.merged.providers() as Promise<Record<string, number[]>>) : Promise.resolve({})), region: cfg.catalog.region,
       mapSeerr: (r) => this.mapSeerr(r, undefined as unknown as Session), kidsSafe: (sess, ts) => this.kidsSafe(sess as unknown as Session, ts),
     });
@@ -1046,6 +1047,11 @@ export class LiveCatalog {
    * rating, runtime, language and — for kids — certification), `hasMore` while TMDB has further pages. The NAS view
    * lists the library (≤ 200 per page) from Jellyfin.
    */
+  /** how many titles the indexers have been asked about (found / not found), for the audit log */
+  findableStats() {
+    return this.findable.stats();
+  }
+
   async browse(s: Session, f0: BrowseFilters): Promise<BrowseResult> {
     // English by default; 'any' lifts the language filter, anything else is that original language
     const f: BrowseFilters = { ...f0, language: f0.language === 'any' ? undefined : f0.language || (f0.where === 'nas' || f0.service ? undefined : 'en') };
@@ -1097,6 +1103,12 @@ export class LiveCatalog {
       if (kinds.length > 1 && (f.sort ?? 'popular') === 'popular') items.sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
     }
     items = await this.kidsSafe(s, applyFilters(items, { ...f, sort: kinds.length > 1 ? f.sort : undefined }));
+    // the same rule as every row: a title an indexer was asked about and does not have stays out (cache only, no new queries); the unasked ones are asked in the background
+    if (onlyAvailable() && f0.where !== 'nas' && this.seerr) {
+      const missing = this.findable.knownMissing(items);
+      if (missing.size) items = items.filter((t) => !missing.has(t.id));
+      this.findable.warm(items);
+    }
     return { items, total: Math.max(total, items.length), page, hasMore };
   }
 

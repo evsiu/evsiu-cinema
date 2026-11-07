@@ -231,7 +231,9 @@ export function ThemeChips({ title, themes, focusKey, testId }: { title: string;
 
 export function summaryLine(pg: SearchPage, shown: number): { total: string; library: string; available: string } {
   const plus = pg.sources.complete ? '' : '+';
-  return { total: `${pg.total}${plus} ${pg.total === 1 ? 'result' : 'results'}${shown < pg.total ? ` · showing ${shown}` : ''}`, library: `${pg.counts.library} in your library`, available: `${pg.counts.available}${plus} available to get` };
+  // a service searched by name: TMDB's real catalogue size, while only part of it is read
+  const big = !pg.sources.complete && pg.sources.upstreamTotal && pg.sources.upstreamTotal > pg.total ? `about ${pg.sources.upstreamTotal.toLocaleString('en-US')}` : '';
+  return { total: `${big || `${pg.total}${plus}`} ${pg.total === 1 && !big ? 'result' : 'results'}${shown < pg.total ? ` · showing ${shown}` : ''}`, library: `${pg.counts.library} in your library`, available: `${big || `${pg.counts.available}${plus}`} available to get` };
 }
 
 /** The titles of a search page: "N results", then In your library / Available to get, each a windowed grid; further pages load on scroll or when the button is focused */
@@ -267,7 +269,7 @@ export function ResultsList({ st, prefix = 'SR', storeKey, emptyText }: { st: Pa
       )}
       {rest.length > 0 && (
         <section className="sm-split" data-testid="split-available">
-          <h2 className="row-title">Available to get <span className="count">{pg.counts.available}{pg.sources.complete ? '' : '+'}</span></h2>
+          <h2 className="row-title">Available to get <span className="count">{summaryLine(pg, items.length).available.replace(' available to get', '')}</span></h2>
           <VirtualGrid items={rest} focusPrefix={`${prefix}-AV`} storeKey={`${storeKey}:av`} onNearEnd={loadMore} />
         </section>
       )}
@@ -275,7 +277,7 @@ export function ResultsList({ st, prefix = 'SR', storeKey, emptyText }: { st: Pa
       {hasMore && (
         <FocusSection focusKey={`${prefix}-more`} className="browse-more sm-more" row>
           <div ref={sentinel} aria-hidden="true" />
-          <Focusable className="btn btn-pill" focusKey={`${prefix}-more-btn`} onEnter={loadMore} onFocused={loadMore} testId="search-load-more" label={moreFailed ? 'Couldn’t load more. Press to try again' : `Load more results (${items.length} of ${pg.total}${pg.sources.complete ? '' : '+'} shown)`}>
+          <Focusable className="btn btn-pill" focusKey={`${prefix}-more-btn`} onEnter={loadMore} onFocused={loadMore} testId="search-load-more" label={moreFailed ? 'Couldn’t load more. Press to try again' : `Load more results (${items.length} of ${summaryLine(pg, items.length).total.split(' results')[0].split(' result')[0]} shown)`}>
             {st.loadingMore ? 'Loading…' : moreFailed ? 'Couldn’t load more — try again' : 'Load more'}
           </Focusable>
         </FocusSection>
