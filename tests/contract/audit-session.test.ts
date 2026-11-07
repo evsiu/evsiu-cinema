@@ -37,6 +37,7 @@ describe('audit session', () => {
     const r = await runCatalogAudit(built.catalog, s);
     expect(r.pages.length).toBeGreaterThan(3);
     expect(r.pages.some((p) => p.error)).toBe(false);
+    expect(r.serviceTotals.length).toBeGreaterThan(0); // TMDB's own count per service is measured beside the page
     expect(r.seeAllIssues).toEqual([]); // every See all opens a non-empty list, and a service page's stays on its service
   }, 120_000);
 });

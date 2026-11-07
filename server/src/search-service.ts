@@ -412,6 +412,8 @@ export class SearchService {
         const { sources, unresolved } = await make();
         const p: Pool = { at: this.now(), sources, titles: new Map(), people: [], pagesRead: 0, unresolved };
         await this.readPages(p, this.pagesPerStep);
+        // every upstream read timed out or failed: a slow moment, not an empty theme. Answer with what there is but never keep it for ten minutes (the next ask reads again).
+        if (!p.pagesRead && sources.length) return p;
         this.pools.set(ck, p);
         if (this.pools.size > 60) this.pools.delete(this.pools.keys().next().value as string);
         return p;

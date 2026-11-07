@@ -22,6 +22,8 @@ export interface AuditReport {
   /** search: every theme (in or out of season) and a set of everyday words, with how many titles each returns; the thin or empty ones are listed in searchIssues */
   searchIssues: string[];
   searchChecked: number;
+  /** per service: what TMDB lists there (movies, shows), how many distinct titles the service page shows, and how many the page's own rows hold */
+  serviceTotals: { service: string; tmdbMovies: number; tmdbShows: number; onPage: number; reachable: boolean }[];
   /** the NAS library as search sees it: what Jellyfin reports, what is searchable, and anything that does not add up */
   library: { jellyfin: number; searchable: number; notes: string[] } | null;
   summary: string;
@@ -158,11 +160,20 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
       if (n < p.floor) searchIssues.push(`${p.label}: ${n < 0 ? 'failed' : n + ' titles'}`);
     });
     const searchChecked = catalog.searchSvc ? probes.length : 0;
+    const totals = await Promise.resolve().then(() => catalog.merged?.providerTotals()).catch(() => undefined);
+    const serviceTotals: AuditReport['serviceTotals'] = [];
+    for (const v of SERVICES) {
+      const t = totals?.[v.id];
+      if (!t) continue;
+      const page = pages.find((x) => x.page === v.label);
+      const b = await Promise.resolve().then(() => catalog.browse(s, { kind: 'all', where: 'all', service: v.id, sort: 'popular' })).catch(() => null);
+      serviceTotals.push({ service: v.label, tmdbMovies: t.movies, tmdbShows: t.shows, onPage: page?.titles ?? 0, reachable: !!b && b.items.length > 0 });
+    }
     const cov = await Promise.resolve().then(() => catalog.coverage(s)).catch(() => null);
     const library = cov ? { jellyfin: cov.library.jellyfinReports.total, searchable: cov.library.searchable.total, notes: cov.notes } : null;
     const bad = pages.filter((p) => p.error || p.problems.length).length;
     last = {
-      at: new Date().toISOString(), ms: Date.now() - t0, pages, collections, thinCollections, seasonal, thinSeasonal, seeAllIssues, searchIssues, searchChecked, library,
+      at: new Date().toISOString(), ms: Date.now() - t0, pages, collections, thinCollections, seasonal, thinSeasonal, seeAllIssues, searchIssues, searchChecked, serviceTotals, library,
       summary: `${pages.length} pages (${bad} with problems), ${collections.length} collections (${thinCollections.length} under 12 titles), ${seasonal.length} seasonal (${thinSeasonal.length} under 8), ${seeAllLinks.size} See-all links (${seeAllIssues.length} with problems), ${searchChecked} searches (${searchIssues.length} thin)`,
     };
     return last;

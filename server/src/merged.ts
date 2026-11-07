@@ -192,6 +192,19 @@ export class MergedCatalog {
     return new Map(out);
   }
 
+  /** How many titles TMDB itself lists on each service in the household's region (movies + shows): the ground truth the app's pages are measured against. */
+  async providerTotals(): Promise<Record<string, { movies: number; shows: number }>> {
+    const map = (await this.providers().catch(() => ({}))) as Record<string, number[]>;
+    const out: Record<string, { movies: number; shows: number }> = {};
+    for (const [id, ids] of Object.entries(map)) {
+      if (!ids?.length) continue;
+      const params = { watchProviders: ids.join('|'), watchRegion: this.cfg.region, page: 1 };
+      const [m, t] = await Promise.all([this.seerr.discoverMovies(params).catch(() => null), this.seerr.discoverTv(params).catch(() => null)]);
+      out[id] = { movies: m?.totalResults ?? 0, shows: t?.totalResults ?? 0 };
+    }
+    return out;
+  }
+
   /** Service → TMDB provider ids, resolved by name from Seerr's /watchproviders lists (refreshed daily). */
   providers(): Promise<ProviderMap> {
     if (!this.providerMap || Date.now() - this.providersAt > CATALOG_TTL.providers) {
