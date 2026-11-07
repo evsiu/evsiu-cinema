@@ -113,6 +113,17 @@ interface Job {
   prev?: Availability;
 }
 
+/** mock-only: ?mockPrepare=failed makes every preparation fail after the search (to see the Could-not-finish screen and its Retry); anything else clears it */
+function mockPrepareFails(): boolean {
+  try {
+    const q = new URLSearchParams(globalThis.location?.search ?? '').get('mockPrepare');
+    if (q !== null) save('mockPrepare', q);
+    return (q ?? load<string>('mockPrepare', '')) === 'failed';
+  } catch {
+    return false;
+  }
+}
+
 function speedFactor(): number {
   try {
     const q = new URLSearchParams(globalThis.location?.search ?? '').get('mockSpeed');
@@ -955,10 +966,17 @@ export class MockSource implements CinemaSource {
       [15500, { step: 'library', progress: 0.9, message: 'Added to your library', etaSec: 2 }],
       [18500, { step: 'ready', progress: 1, message: 'Ready' }],
     ];
+    // ?mockPrepare=failed: the request starts, searches, then the arr gives up
+    if (mockPrepareFails()) stages.splice(2, stages.length, [3500, { step: 'failed', progress: 0.18, message: 'Could not finish' }]);
     const startAt = stages.findIndex(([, e]) => e.progress >= from);
     const base = stages[Math.max(0, startAt)][0];
     const emit = (e: PrepareEvent) => {
       job.events.push(e);
+      // a failed request is over: Retry must start a fresh one, not replay this one's events
+      if (e.step === 'failed') {
+        job.done = true;
+        if (this.jobs.get(key) === job) this.jobs.delete(key);
+      }
       if (e.step !== 'ready' && lane === 'now') this.applyAvailability(t.id, { state: 'preparing', progress: e.progress, etaSec: e.etaSec }, false);
       for (const l of job.listeners) l(e);
     };

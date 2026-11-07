@@ -390,10 +390,9 @@ export default function PlayerPage() {
               setTimeout(go, FINISH_SAFETY_MS);
             }
           }
-          if (e.step === 'failed') {
-            setError(e.message);
-            setPhase('error');
-          }
+          // the arr gave up: the Preparing screen says so ("Could not finish") and offers Retry / Leave; it is not a toast and a jump back
+          // (that was the rule before the screen had its own failed state, and it made Retry unreachable)
+          if (e.step === 'failed') setError(e.message);
         }, { episodeId: ep?.id, season: ep?.season, lane });
       } catch (e) {
         setError((e as Error).message);

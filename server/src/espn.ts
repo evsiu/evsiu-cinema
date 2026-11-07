@@ -273,12 +273,26 @@ export function normalizeTeam(info: J, sched: J, league: League, id: string): Te
     logo: https(arr(t.logos)[0]?.href),
     color: hex(t.color),
     alt: hex(t.alternateColor),
-    venue: str(t.franchise?.venue?.fullName),
+    // soccer teams carry no franchise venue: the ground a team plays most often at (its home) is the one that shows up in its fixtures most (two or more)
+    venue: str(t.franchise?.venue?.fullName) ?? homeGround(games),
     record: str(arr(t.record?.items)[0]?.summary),
     standing: str(t.standingSummary),
     location: str(t.location),
     games: games.slice(-40),
   };
+}
+
+/** pure: the venue name a team's games are played at most often (at least twice), or undefined */
+export function homeGround(games: { venue?: string }[]): string | undefined {
+  const n = new Map<string, number>();
+  for (const g of games) {
+    const name = g.venue?.split(' · ')[0]?.trim();
+    if (name) n.set(name, (n.get(name) ?? 0) + 1);
+  }
+  let best: string | undefined;
+  let top = 1;
+  for (const [k, v] of n) if (v > top) (best = k), (top = v);
+  return best;
 }
 
 /** pure: one byathlete page (already sorted by the stat, descending) → a leaderboard of the top 5 */
