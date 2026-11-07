@@ -32,3 +32,7 @@ html.layout-tv .oly .lg-pill { font-size: 1.2rem; }
   .oly-hero { grid-template-columns: minmax(0, 1fr); padding: 1.1rem 1.1rem 1.3rem; border-radius: 22px; }
   .oly .oly-count { flex-wrap: nowrap; width: 100%; } .oly .oly-count > div { min-width: 0; flex: 1 1 0; padding: .6rem .4rem; } .oly .oly-count strong { font-size: 2.2rem; }
 }
+
+/* the selected medal-table / kind chip: three older .chip.on rules fight (dark well + dark ink), which left "Milano Cortina 2026" unreadable on the live page; one explicit light chip with dark text */
+html body .chip.on[data-testid^="oly-medals-"],
+html body .chip.on[data-testid^="oly-kind-"] { background: linear-gradient(180deg, #fff, #dfe5ee); color: #0b1017; box-shadow: none; }
