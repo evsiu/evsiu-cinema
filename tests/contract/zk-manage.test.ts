@@ -91,11 +91,12 @@ describe('Up Next and Recently played: remove one, clear all, undo (per profile;
 
   it('Clear Recently played reports the previous cut-off, and restore puts it back', async () => {
     const edison = J.IDS.edison;
+    const shownBefore = ((await rows()).find((x) => x.id === 'recent')?.items ?? []).map((i) => i.title.id);
     const r = await post('/api/recent/clear', {});
     const prev = (r.json() as { prevClearedAt: number }).prevClearedAt;
     expect(prev).toBe(0);
     expect((await rows()).find((x) => x.id === 'recent')).toBeUndefined();
-    expect((await post('/api/recent/restore', { clearedAt: prev })).statusCode).toBe(200);
+    expect((await post('/api/recent/restore', { clearedAt: prev, titleIds: shownBefore })).statusCode).toBe(200);
     expect(ids((await rows()).find((x) => x.id === 'recent')).length).toBeGreaterThan(0);
     expect(catalog.state.ledger.recentClearedAt(edison)).toBe(0);
   });
@@ -115,6 +116,8 @@ describe('Up Next and Recently played: remove one, clear all, undo (per profile;
     const ledgerBefore = catalog.state.ledger.all().length;
     expect((await app.inject({ method: 'DELETE', url: '/api/continue/tmdb-tv-970003', headers: H() })).statusCode).toBe(204);
     expect(ids((await rows()).find((x) => x.id === 'upnext'))).not.toContain('tmdb-tv-970003');
+    // one list for removal: the same title is gone from Recently played and Ready to play too
+    for (const id of ['recent', 'ready']) expect(ids((await rows()).find((x) => x.id === id)), `${id} drops what Up Next removed`).not.toContain('tmdb-tv-970003');
     // clear all: everything visible in the row goes; the response names the ids so the app can offer Undo
     const c = await post('/api/continue/clear', {});
     expect(c.statusCode).toBe(200);

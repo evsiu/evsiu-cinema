@@ -1,0 +1,75 @@
+/* Round zl (7 Nov): black pages, one glass material for the chrome and buttons, a metal ring on Play, a tidy Info block, no hard seam under heroes.
+   Loaded last. Dark theme only: the day theme keeps its own look. */
+
+/* ---------- 1. black, not blue/red: no colour fields, no tinted art behind the pages ---------- */
+:root:not([data-theme='day']) { --bg: #000; --bg2: #050506; --scrim: 0, 0, 0; }
+:root:not([data-theme='day']) body { background: #000; }
+:root:not([data-theme='day']) .page-backdrop { background: #000; }
+/* the layers stay in the DOM (focus-driven crossfade logic and tests read them) but paint nothing */
+:root:not([data-theme='day']) .page-backdrop .pb-layer { opacity: 0 !important; }
+:root:not([data-theme='day']) .page-backdrop .amb { display: none; }
+:root:not([data-theme='day']) .page-backdrop .pb-scrim { background: #000; }
+/* sports, league, game, athlete, events, Olympics, F1, cricket: the coloured corner glows go */
+body .sx2::before, body .sx2 .f1h::before, body .sx2.sports-page::before, body .sx2.league-page::before, body .sx2.game-page::before, body .sx2.athlete-page::before { background: none !important; }
+:root:not([data-theme='day']) .curated-page .curated-head::before { background: linear-gradient(180deg, transparent, #000 98%) !important; }
+
+/* ---------- 2. no hard line where a hero or carousel ends: the art fades out with a long, eased gradient ---------- */
+:root:not([data-theme='day']) .hero-art,
+:root:not([data-theme='day']) .title-page .title-backdrop {
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 52%, rgba(0, 0, 0, 0.86) 62%, rgba(0, 0, 0, 0.6) 72%, rgba(0, 0, 0, 0.32) 82%, rgba(0, 0, 0, 0.1) 91%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 52%, rgba(0, 0, 0, 0.86) 62%, rgba(0, 0, 0, 0.6) 72%, rgba(0, 0, 0, 0.32) 82%, rgba(0, 0, 0, 0.1) 91%, transparent 100%);
+}
+:root:not([data-theme='day']) .hero .scrim-bottom,
+:root:not([data-theme='day']) .title-page .title-backdrop .scrim-bottom {
+  background: linear-gradient(0deg, #000 0%, rgba(0, 0, 0, 0.9) 16%, rgba(0, 0, 0, 0.6) 34%, rgba(0, 0, 0, 0.28) 52%, rgba(0, 0, 0, 0) 74%);
+}
+
+/* ---------- 3. one liquid-glass material (the search bar's): top bar, buttons, chips, round controls ---------- */
+:root:not(.glass-lite):not([data-theme='day']) :is(.tabbar, .route-back, .icon-btn, .btn, .btn-capsule, .btn-primary, .chip:not(.on), .tab-chip, .btn-pill):not(.is-focused):not(:focus-visible):not(.on) {
+  background-color: rgba(var(--lg-rgb, 14, 15, 20), 0.26) !important;
+  background-image: var(--lg-sheen, linear-gradient(152deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 44%)) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(var(--lg-sat, 180%)) brightness(var(--lg-bri, 1)) !important;
+  backdrop-filter: blur(10px) saturate(var(--lg-sat, 180%)) brightness(var(--lg-bri, 1)) !important;
+  box-shadow: var(--lg-edge, inset 0 1px 0 rgba(255, 255, 255, 0.38)), 0 0 0 0.5px var(--lg-hair, rgba(255, 255, 255, 0.14)), 0 8px 24px -10px rgba(0, 0, 0, 0.6) !important;
+  color: #fff;
+  border: 0 !important;
+}
+/* Play / Resume: the brightest piece of glass on the page */
+:root:not(.glass-lite):not([data-theme='day']):not(.kbd) .metal-pill :is(.btn-capsule, .btn-primary),
+:root:not(.glass-lite):not([data-theme='day']) .metal-pill :is(.btn-capsule, .btn-primary):not(.is-focused):not(:focus-visible) {
+  background-color: rgba(255, 255, 255, 0.16) !important;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.06) 60%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(190%) brightness(1.05) !important;
+  backdrop-filter: blur(14px) saturate(190%) brightness(1.05) !important;
+}
+html.glass-lite .metal-pill :is(.btn-capsule, .btn-primary):not(.is-focused) { background: rgba(70, 74, 86, 0.9) !important; color: #fff; }
+
+/* ---------- 4. liquid-metal ring around the Play glass. Always the same wrapper (it used to appear only after a lazy library loaded,
+   which re-mounted the button and is why Play sometimes was not there); the ring is pure CSS ---------- */
+@property --mp-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.metal-pill { position: relative; display: inline-flex; border-radius: 999px; isolation: isolate; max-width: 100%; }
+.metal-pill > .btn { position: relative; z-index: 1; margin: 0; }
+/* the focus lift used to scale the pill past its ring (a grey crescent showed outside the metal on both ends): the ring and pill stay one size */
+.metal-pill > .btn, .metal-pill > .btn.is-focused { transform: none !important; }
+.metal-pill::before {
+  content: ''; position: absolute; inset: -2px; border-radius: inherit; z-index: 2; pointer-events: none; padding: 2px;
+  background: conic-gradient(from var(--mp-a), #f4f6fa, #7d8592 12%, #e9edf3 24%, #5d6471 38%, #fbfcfe 50%, #8a919e 63%, #dde2ea 76%, #656c79 88%, #f4f6fa);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0.9; animation: mp-spin 9s linear infinite;
+}
+@keyframes mp-spin { to { --mp-a: 360deg; } }
+html.glass-lite .metal-pill::before, html[data-lite] .metal-pill::before, html.layout-tv .metal-pill::before { animation: none; }
+@media (prefers-reduced-motion: reduce) { .metal-pill::before { animation: none; } }
+
+/* ---------- 5. Info block: one tile per column, plain label / value pairs inside (the pairs used to be glass plates of their own), aligned rows ---------- */
+html body .page .info-grid .info-pair { background: none !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; padding: 0 !important; border-radius: 0 !important; }
+.info-grid { align-items: stretch; }
+.info-grid .details-col { display: flex; flex-direction: column; gap: 1rem; }
+.info-grid .details-col .info-pair + .info-pair { margin-top: 0; }
+.info-grid .details-col h3 { margin: 0 0 0.25rem !important; }
+.info-grid .details-col p { margin: 0; }
+.details-grid .facts-col, .info-grid .facts-col { columns: auto !important; display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.3fr); gap: 1rem 2rem; align-items: start; }
+@media (max-width: 760px) { .details-grid .facts-col, .info-grid .facts-col { grid-template-columns: 1fr 1fr; } }
+
+.info-grid .source-col { gap: 0.35rem; }

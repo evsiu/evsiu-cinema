@@ -751,6 +751,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.post(API.recentClear, async (req) => {
     const s = session(req);
     const prevClearedAt = catalog.state.ledger.recentClearedAt(s.userId);
+    // one list for removal: what was in Recently played also leaves Up Next and Ready to play
+    const shown = (await catalog.home(s).catch(() => undefined))?.rows.find((r) => r.id === 'recent')?.items.map((i) => i.title.id) ?? [];
+    if (shown.length) await catalog.dismissFrom(s, 'recent', shown);
     catalog.progress.clearRecent(s.userId);
     catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'recent.clear', target: s.userId, ip: req.ip, ok: true });
     catalog.touchHome(s.userId, true);

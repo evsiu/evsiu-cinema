@@ -424,7 +424,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
                 case 'top10':
                   return <MTop10 key={it.title.id} t={it.title} rank={it.rank ?? i + 1} focusKey={fk} onFocused={f} />;
                 default:
-                  return <MPoster key={it.title.id} t={it.title} focusKey={fk} caption={it.caption} onFocused={f} managing={lm.managing} onManageRemove={row.id === 'recent' ? lm.removeItem : undefined} />;
+                  return <MPoster key={it.title.id} t={it.title} focusKey={fk} caption={it.caption} onFocused={f} managing={lm.managing} onManageRemove={row.id === 'recent' || row.id === 'ready' ? lm.removeItem : undefined} />;
               }
             })}
             {total > limit && <span className="row-more" aria-hidden="true" />}

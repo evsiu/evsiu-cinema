@@ -10,10 +10,11 @@ import { Focusable, FocusSection } from '../nav/spatial';
 import { useApp } from '../app/context';
 import { Modal } from './ui';
 import type { Row, TitleSummary } from '../../../shared/types';
+import { markRemoved, unmarkRemoved } from '../data/removed';
 
-export type ListKind = 'upnext' | 'recent';
-export const listKindOf = (row: Row): ListKind | null => (row.id === 'upnext' || row.id === 'continue' ? 'upnext' : row.id === 'recent' ? 'recent' : null);
-const NAME: Record<ListKind, string> = { upnext: 'Up Next', recent: 'Recently played' };
+export type ListKind = 'upnext' | 'recent' | 'ready';
+export const listKindOf = (row: Row): ListKind | null => (row.id === 'upnext' || row.id === 'continue' ? 'upnext' : row.id === 'recent' ? 'recent' : row.id === 'ready' ? 'ready' : null);
+const NAME: Record<ListKind, string> = { upnext: 'Up Next', recent: 'Recently played', ready: 'Ready to play' };
 const UNDO_MS = 6000;
 
 export interface ListManage {
@@ -35,6 +36,7 @@ export function useListManage(row: Row, onChanged?: () => void): ListManage {
   const live = useRef({ onChanged, row, source, toast, bump });
   live.current = { onChanged, row, source, toast, bump };
   const supported = !!kind && (kind === 'upnext' ? !!source.restoreUpNext : !!source.removeFromRecent && !!source.restoreRecent);
+  // one list for removal: whichever of the three it is taken from, the server drops it from all three
   const done = useCallback(() => {
     live.current.bump();
     live.current.onChanged?.();
@@ -46,17 +48,23 @@ export function useListManage(row: Row, onChanged?: () => void): ListManage {
       if (!kind) return;
       void (async () => {
         try {
+          markRemoved(t);
+          live.current.bump();
           if (kind === 'upnext') await src.removeFromContinue(t.id);
           else await src.removeFromRecent!(t.id);
         } catch (e) {
+          unmarkRemoved(t);
+          live.current.bump();
           say(`Couldn’t remove ${t.title} from ${NAME[kind]} — ${(e as Error).message || 'try again'}`, 'err');
           return;
         }
         say(`Removed ${t.title} from ${NAME[kind]}`, 'info', {
           label: 'Undo',
           ms: UNDO_MS,
-          run: () =>
-            void (kind === 'upnext' ? src.restoreUpNext!([t.id]) : src.restoreRecent!({ titleIds: [t.id] })).then(done, () => say('Couldn’t undo', 'err')),
+          run: () => {
+            unmarkRemoved(t);
+            void (kind === 'upnext' ? src.restoreUpNext!([t.id]) : src.restoreRecent!({ titleIds: [t.id] })).then(done, () => say('Couldn’t undo', 'err'));
+          },
         });
         done();
       })();
@@ -68,8 +76,10 @@ export function useListManage(row: Row, onChanged?: () => void): ListManage {
     if (!kind) return;
     setBusy(true);
     const ids = row.items.map((i) => i.title.id);
+    for (const i of row.items) markRemoved(i.title);
     try {
       let undo: () => Promise<void>;
+      if (kind === 'ready') throw new Error('Remove titles one by one here');
       if (kind === 'upnext') {
         const r = await source.clearUpNext!();
         undo = () => source.restoreUpNext!(r.titleIds);
@@ -82,13 +92,14 @@ export function useListManage(row: Row, onChanged?: () => void): ListManage {
       toast(`${NAME[kind]} cleared`, 'info', { label: 'Undo', ms: UNDO_MS, run: () => void undo().then(done, () => toast('Couldn’t undo', 'err')) });
       done();
     } catch (e) {
+      for (const i of row.items) unmarkRemoved(i.title);
       toast(`Couldn’t clear ${NAME[kind]} — ${(e as Error).message || 'try again'}`, 'err');
     } finally {
       setBusy(false);
     }
   };
 
-  const can = supported && (kind === 'upnext' ? !!source.clearUpNext : !!source.clearRecentlyPlayed);
+  const can = supported && kind !== 'ready' && (kind === 'upnext' ? !!source.clearUpNext : !!source.clearRecentlyPlayed);
   const controls = !kind || !supported ? null : (
     <span className="row-manage" data-testid={`manage-bar-${kind}`}>
       {!managing ? (
@@ -110,8 +121,8 @@ export function useListManage(row: Row, onChanged?: () => void): ListManage {
       <Modal open={confirm} onClose={() => setConfirm(false)} title={`Clear ${NAME[kind]}?`} focusKey={`CLEAR-${kind.toUpperCase()}`}>
         <p className="muted" data-testid={`clear-text-${kind}`}>
           {kind === 'upnext'
-            ? `Takes ${row.items.length} ${row.items.length === 1 ? 'title' : 'titles'} out of your Up Next. Nothing is deleted: your watched marks and where you stopped are kept, and anything you watch again comes back.`
-            : `Empties your Recently played (${row.items.length} ${row.items.length === 1 ? 'title' : 'titles'}). Nothing is deleted: your watched marks, where you stopped and Up Next are kept.`}
+            ? `Takes ${row.items.length} ${row.items.length === 1 ? 'title' : 'titles'} out of your Up Next, Recently played and Ready to play. Nothing is deleted: your watched marks and where you stopped are kept, and anything you watch again comes back.`
+            : `Empties your Recently played (${row.items.length} ${row.items.length === 1 ? 'title' : 'titles'}) and takes them out of Up Next and Ready to play too. Nothing is deleted: your watched marks and where you stopped are kept.`}
         </p>
         <FocusSection focusKey={`CLEAR-${kind.toUpperCase()}-ACT`} className="modal-actions" row>
           <Focusable className="btn btn-pill" onEnter={() => setConfirm(false)} testId={`clear-keep-${kind}`}>

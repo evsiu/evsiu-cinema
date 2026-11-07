@@ -300,6 +300,13 @@ export const dismissKey = (t: Pick<TitleSummary, 'id' | 'kind' | 'tmdbId'>): str
  * playing it again later brings it back. An item with no activity at all (a My List suggestion, a "just arrived" request) stays hidden
  * until restored. Returns null when nothing is left. Pure; never deletes anything.
  */
+/** two dismissal maps as one (the later removal time per title wins) */
+export function mergeDismissed(a: Map<string, number>, b: Map<string, number>): Map<string, number> {
+  const m = new Map(a);
+  for (const [k, v] of b) m.set(k, Math.max(v, m.get(k) ?? 0));
+  return m;
+}
+
 export function dropDismissed(row: Row | null, dismissed: Map<string, number>, activity: Map<string, number>): Row | null {
   if (!row || !dismissed.size) return row;
   const items = row.items.filter((it) => {

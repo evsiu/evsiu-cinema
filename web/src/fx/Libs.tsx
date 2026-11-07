@@ -3,7 +3,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { currentFx } from '../app/fx';
-import { getCurrentFocusKey, setFocus } from '../nav/spatial';
 import { layerOpen } from '../components/subtileStore';
 
 const BorderBeam = lazy(() => import('border-beam').then((m) => ({ default: m.BorderBeam })));
@@ -82,7 +81,6 @@ function lazyImpl<P>(load: () => Promise<{ default: ComponentType<P> }>) {
 
 const gooeyFan = lazyImpl<{ children: ReactNode; pitch: number }>(() => import('./GooeyFanImpl'));
 const gooeyTabs = lazyImpl<{ x: number; y?: number; w: number; h: number; seg?: boolean }>(() => import('./GooeyTabsImpl'));
-const metalPill = lazyImpl<{ children: ReactNode }>(() => import('./MetalPillImpl'));
 const focusBeam = lazyImpl<{ w: number; h: number; r: number }>(() => import('./FocusBeamImpl'));
 const liveBeam = lazyImpl<{ children: ReactNode; className?: string }>(() => import('./LiveBeamImpl'));
 
@@ -167,19 +165,9 @@ export function SegGooRetired({ sel }: { sel: string }) {
   );
 }
 
-/** a liquid-metal ring on the primary Play / Resume pill (capable devices only; the pill itself is untouched elsewhere) */
+/** a liquid-metal ring around the primary Play / Resume glass pill: pure CSS (zl-black-glass.css), the same wrapper on every render, so the button never re-mounts or goes missing */
 export function MetalPill({ children }: { children: ReactNode }) {
-  const ok = useCanAfford();
-  const Impl = metalPill.use(ok);
-  const had = useRef(false);
-  // the pill is wrapped the moment the library arrives: give the D-pad focus back to what had it
-  useEffect(() => {
-    if (!Impl || had.current) return;
-    had.current = true;
-    const k = getCurrentFocusKey();
-    if (k) setTimeout(() => setFocus(k), 60);
-  }, [Impl]);
-  return Impl ? <Impl>{children}</Impl> : <>{children}</>;
+  return <span className="metal-pill">{children}</span>;
 }
 
 /** one subtle beam that follows the focused tile (a single instance for the app; nothing on a TV / Lite / Off) */

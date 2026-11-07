@@ -22,7 +22,7 @@ import { API, prepareEventFrom, type FaultBody, type PrepareCancelResult, type P
 import { availabilityFromSeerr } from '../../shared/availability';
 import { allowedForProfile, applyFilters, certLevel, isOnNas } from '../../shared/filters';
 import { GENRES, genreById, jellyfinGenreNames } from '../../shared/genres';
-import { dropDismissed, filterRowsForProfile, myListRow, pickHero, readyRow, recentRow } from '../../shared/rows';
+import { dropDismissed, filterRowsForProfile, mergeDismissed, myListRow, pickHero, readyRow, recentRow } from '../../shared/rows';
 import { upNextRow, withoutKnownShows } from '../../shared/upnext';
 import { correctQuery } from '../../shared/search/fuzzy';
 import { discoverParams, discoverParamsFromQuery } from '../../shared/search/discover';
@@ -794,10 +794,12 @@ export class LiveCatalog {
     const dUp = this.state.ledger.dismissed('upnext', s.userId);
     const dRecent = this.state.ledger.dismissed('recent', s.userId);
     const act = dUp.size || dRecent.size ? this.state.ledger.activityByTitle(s.userId) : new Map<string, number>();
+    // Ready to play follows the same removal markers: one list for removal (a marker is written for both scopes at once)
+    const readyShown = dropDismissed(ready, mergeDismissed(dUp, dRecent), act);
     const rows: (Row | null)[] = [
       dropDismissed(upNext, dUp, act),
       dropDismissed(recentRow([...fromLedger.recent, ...resumeEntries], { maxAgeDays: this.progress.recentDays, clearedAt: this.state.ledger.recentClearedAt(s.userId) }), dRecent, act),
-      ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, ready, ...seasonal] : [r])),
+      ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, readyShown, ...seasonal] : [r])),
       byw,
       myListRow(myList),
       requested,
@@ -1796,7 +1798,10 @@ export class LiveCatalog {
   async clearContinue(s: Session, titleId: string): Promise<void> {
     const pid = parseTitleId(titleId);
     if (!pid) throw new HttpError(400, 'Bad title id');
-    this.state.ledger.dismiss('upnext', s.userId, await this.dismissKeyOf(titleId));
+    // one list for removal: Up Next, Recently played and Ready to play drop it together
+    const dkey = await this.dismissKeyOf(titleId);
+    this.state.ledger.dismiss('upnext', s.userId, dkey);
+    this.state.ledger.dismiss('recent', s.userId, dkey);
     void this.reapWarmed(s, titleId).catch(() => undefined);
     if (pid.src === 'tmdb') this.state.ledger.hide(s.userId, pid.kind === 'movie' ? movieKey(pid.tmdbId) : `ep:tmdb:${pid.tmdbId}`);
     this.touchHome(s.userId);
