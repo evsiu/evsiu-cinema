@@ -317,3 +317,20 @@ describe('seasonal collections never come up thin (every season, not just today)
     }
   });
 });
+
+describe('festival dates are the published ones (not a day off)', () => {
+  it('Diwali 2026 is Sunday 8 Nov: the five days run 6-10 Nov and every Diwali collection is open from 30 Oct to 13 Nov', async () => {
+    const { diwali, eventSpans, fromDayNum } = await import('../../shared/catalog/season-calendar');
+    const { COLLECTIONS, inWindow } = await import('../../shared/catalog/collections');
+    expect(fromDayNum(diwali(2026))).toEqual({ y: 2026, m: 11, d: 8 });
+    const [a, b] = eventSpans('diwali', 2026)[0]!;
+    expect([fromDayNum(a).d, fromDayNum(b).d]).toEqual([6, 10]);
+    const diwaliTiles = COLLECTIONS.filter((c) => c.window && 'event' in c.window && c.window.event === 'diwali');
+    expect(diwaliTiles.length).toBeGreaterThanOrEqual(4);
+    for (const c of diwaliTiles) for (const day of ['2026-10-31', '2026-11-06', '2026-11-10', '2026-11-12']) expect(inWindow(c.window!, new Date(`${day}T19:00:00Z`)), `${c.id} on ${day}`).toBe(true);
+  });
+  it('Lunar New Year 2028 is 26 Jan', async () => {
+    const { lunarNewYear, fromDayNum } = await import('../../shared/catalog/season-calendar');
+    expect(fromDayNum(lunarNewYear(2028))).toEqual({ y: 2028, m: 1, d: 26 });
+  });
+});

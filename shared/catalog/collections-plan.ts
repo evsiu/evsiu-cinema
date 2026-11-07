@@ -13,6 +13,8 @@ export interface SeedResult<D> {
   parts?: Candidate<D>[];
   /** the seed series' first network */
   network?: number;
+  /** every network of the series that matched the seed's `match` pattern */
+  networks?: number[];
 }
 
 export interface CollectionBackend<D = unknown> extends CatalogBackend<D> {
@@ -152,7 +154,7 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
     if (s.seeds?.length) {
       if (!b.seed) return null;
       const res = await Promise.all(s.seeds.map((x) => b.seed!(x).catch(() => null)));
-      networks = [...new Set(res.map((r) => r?.network).filter((x): x is number => typeof x === 'number'))];
+      networks = [...new Set(res.flatMap((r) => r?.networks ?? (typeof r?.network === 'number' ? [r.network] : [])))];
       res.forEach((r, i) => {
         if (!r?.parts?.length || !kinds.includes('movie')) return;
         partsFound = true;

@@ -54,9 +54,9 @@
     207317
    ],
    "season": {
-    "from": "11-15",
+    "from": "11-25",
     "to": "12-31"
-   },
+  },
    "blurb": "Trees, snow, Santa and everything in between.",
    "related": [
     "holiday",
@@ -100,7 +100,7 @@
    "season": {
     "from": "11-10",
     "to": "01-05"
-   },
+  },
    "blurb": "Seasonal favourites for the holidays.",
    "related": [
     "christmas",
@@ -145,8 +145,8 @@
    ],
    "season": {
     "from": "10-01",
-    "to": "11-01"
-   },
+    "to": "10-31"
+  },
    "blurb": "Spooky season picks, from family-friendly to full fright.",
    "related": [
     "horror",
@@ -180,9 +180,10 @@
     "thanksgiving"
    ],
    "season": {
-    "from": "11-01",
-    "to": "11-30"
-   },
+    "event": "thanksgiving",
+    "before": 14,
+    "after": 1
+  },
    "blurb": "Family dinners, travel chaos and gratitude.",
    "related": [
     "family-night",
@@ -223,8 +224,8 @@
    ],
    "season": {
     "from": "02-01",
-    "to": "02-16"
-   },
+    "to": "02-15"
+  },
    "blurb": "Love stories for February.",
    "related": [
     "romcom",
@@ -256,9 +257,10 @@
     "easter bunny"
    ],
    "season": {
-    "from": "03-15",
-    "to": "04-25"
-   },
+    "event": "easter",
+    "before": 10,
+    "after": 1
+  },
    "blurb": "Spring, family and faith.",
    "related": [
     "family-night",
@@ -296,9 +298,9 @@
     "new year"
    ],
    "season": {
-    "from": "12-20",
-    "to": "01-07"
-   },
+    "from": "12-26",
+    "to": "01-03"
+  },
    "blurb": "Countdowns, resolutions and fresh starts.",
    "related": [
     "christmas",
@@ -334,9 +336,10 @@
     "jewish"
    ],
    "season": {
-    "from": "12-01",
-    "to": "12-31"
-   },
+    "event": "hanukkah",
+    "before": 3,
+    "after": 1
+  },
    "blurb": "Eight nights of light.",
    "related": [
     "christmas",
@@ -370,9 +373,10 @@
     "bollywood"
    ],
    "season": {
-    "from": "10-10",
-    "to": "11-20"
-   },
+    "event": "diwali",
+    "before": 7,
+    "after": 3
+  },
    "blurb": "The festival of lights, on screen.",
    "related": [
     "foreign-language",
@@ -410,9 +414,10 @@
     "lunar new year"
    ],
    "season": {
-    "from": "01-15",
-    "to": "02-28"
-   },
+    "event": "lunar-new-year",
+    "before": 5,
+    "after": 4
+  },
    "blurb": "Reunion dinners, red envelopes and dragon dances.",
    "related": [
     "martial-arts",
@@ -453,9 +458,9 @@
     "american revolution"
    ],
    "season": {
-    "from": "06-25",
-    "to": "07-08"
-   },
+    "from": "06-28",
+    "to": "07-05"
+  },
    "blurb": "Fireworks, flags and founding stories.",
    "related": [
     "war",
@@ -488,9 +493,10 @@
     "motherhood"
    ],
    "season": {
-    "from": "05-01",
-    "to": "05-14"
-   },
+    "event": "mothers-day",
+    "before": 7,
+    "after": 0
+  },
    "blurb": "For mums, grandmas and the mothers we choose.",
    "related": [
     "family-night",
@@ -525,9 +531,10 @@
     "father son relationship"
    ],
    "season": {
-    "from": "06-01",
-    "to": "06-21"
-   },
+    "event": "fathers-day",
+    "before": 7,
+    "after": 0
+  },
    "blurb": "Dads on screen: tough, tender and terrible at directions.",
    "related": [
     "family-night",
@@ -565,7 +572,7 @@
    "season": {
     "from": "03-10",
     "to": "03-18"
-   },
+  },
    "blurb": "Ireland, leprechauns and pints.",
    "related": [
     "laugh-out-loud"
@@ -594,9 +601,10 @@
     "shopping mall"
    ],
    "season": {
-    "from": "11-20",
-    "to": "12-02"
-   },
+    "event": "black-friday",
+    "before": 7,
+    "after": 0
+  },
    "blurb": "Retail chaos.",
    "related": [
     "thanksgiving",
@@ -674,7 +682,7 @@
    "season": {
     "from": "06-01",
     "to": "08-31"
-   },
+  },
    "blurb": "Sun, sand and long days.",
    "related": [
     "road-trip",
@@ -715,8 +723,8 @@
    ],
    "season": {
     "from": "12-01",
-    "to": "02-28"
-   },
+    "to": "02-29"
+  },
    "blurb": "Cosy up with something snowy.",
    "related": [
     "christmas",
@@ -748,9 +756,9 @@
     "spring"
    ],
    "season": {
-    "from": "03-15",
-    "to": "05-15"
-   },
+    "from": "03-01",
+    "to": "05-31"
+  },
    "blurb": "New growth and fresh starts.",
    "related": [
     "easter",
@@ -785,9 +793,9 @@
     "school"
    ],
    "season": {
-    "from": "09-15",
-    "to": "11-05"
-   },
+    "from": "09-01",
+    "to": "11-30"
+  },
    "blurb": "Cosy small towns and falling leaves.",
    "related": [
     "cozy",

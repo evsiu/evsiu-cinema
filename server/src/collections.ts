@@ -206,14 +206,16 @@ export class CollectionsService {
     keyword: (name) => this.searchByName('keyword', name),
     company: (name) => this.searchByName('company', name),
     seed: (s: Seed) =>
-      this.cache.get(`col:seed:${s.kind}:${normTitle(s.title)}:${s.year}:${s.take}`, COLLECTION_TTL.resolve, async (): Promise<SeedResult<SeerrMedia> | null> => {
+      this.cache.get(`col:seed:${s.kind}:${normTitle(s.title)}:${s.year}:${s.take}:${s.match ?? ''}`, COLLECTION_TTL.resolve, async (): Promise<SeedResult<SeerrMedia> | null> => {
         const hit = pickTitle(await this.search(s.title), s.kind, s.title, s.year);
         if (!hit) return null;
         this.lookups++;
         if (s.take === 'network') {
           const d = (await this.seerr.tv(hit.id)) as SeerrTvDetails & { networks?: { id: number; name?: string }[] };
-          const n = d.networks?.find((x) => typeof x?.id === 'number');
-          return n ? { network: n.id } : null;
+          const all = (d.networks ?? []).filter((x) => typeof x?.id === 'number');
+          const re = s.match ? new RegExp(s.match, 'i') : null;
+          const picked = re ? all.filter((x) => re.test((x.name ?? '').trim())) : all.slice(0, 1);
+          return picked.length ? { network: picked[0]!.id, networks: picked.map((x) => x.id) } : null;
         }
         const d = (await this.seerr.movie(hit.id)) as SeerrMovieDetails;
         if (!d.collection?.id) return null;

@@ -582,7 +582,7 @@ function BuildAbout() {
   );
 }
 
-type AuditView = { at: string; summary: string; thinCollections: string[]; thinSeasonal?: string[]; pages: { page: string; rows: number; thinRows: string[]; problems: string[]; error?: string }[] };
+type AuditView = { running?: boolean; progress?: { phase: string; done: number; total: number; elapsedMs: number } | null; at: string; summary: string; thinCollections: string[]; thinSeasonal?: string[]; pages: { page: string; rows: number; thinRows: string[]; problems: string[]; error?: string }[] };
 type Health = { ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> };
 /** Admin only: every service the app depends on (Jellyfin, Seerr, Radarr/Sonarr, the media mount, cache disk) with timings */
 function StackHealth({ source }: { source: unknown }) {
@@ -592,10 +592,19 @@ function StackHealth({ source }: { source: unknown }) {
   const [err, setErr] = useState(false);
   const [au, setAu] = useState<AuditView | null>(null);
   const [auBusy, setAuBusy] = useState(false);
+  // the audit runs on the server in the background: ask for it, then poll its progress until it has a finished report
   const audit = (fresh: boolean) => {
     setAuBusy(true);
-    live.catalogAudit?.(fresh).then(setAu, () => undefined).finally(() => setAuBusy(false));
+    live.catalogAudit?.(fresh).then(setAu, () => setAuBusy(false));
   };
+  useEffect(() => {
+    if (!auBusy) return;
+    const t = setInterval(() => {
+      live.catalogAudit?.(false).then((r) => { setAu(r); if (!r.running) setAuBusy(false); }, () => undefined);
+    }, 2000);
+    return () => clearInterval(t);
+  }, [auBusy]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (au?.running && !auBusy) setAuBusy(true); }, [au?.running]); // eslint-disable-line react-hooks/exhaustive-deps
   const run = () => {
     setErr(false);
     live.stackHealth?.().then(setH, () => setErr(true));
@@ -627,7 +636,8 @@ function StackHealth({ source }: { source: unknown }) {
       {live.catalogAudit && (
         <div className="catalog-audit" data-testid="catalog-audit">
           <h3 className="row-title">Catalog audit</h3>
-          {au ? (
+          {auBusy && au?.progress && <p className="muted" data-testid="catalog-audit-progress">Checking: {au.progress.phase} · {au.progress.done}/{au.progress.total} · {Math.round(au.progress.elapsedMs / 1000)} s</p>}
+          {au?.at ? (
             <>
               <p className="muted">{au.summary} · {new Date(au.at).toLocaleString()}</p>
               <ul>
@@ -639,7 +649,7 @@ function StackHealth({ source }: { source: unknown }) {
               </ul>
             </>
           ) : <p className="muted">Not run yet.</p>}
-          <Focusable className="btn btn-pill" onEnter={() => audit(true)} testId="catalog-audit-run">{auBusy ? 'Checking…' : au ? 'Run again' : 'Run the audit'}</Focusable>
+          <Focusable className="btn btn-pill" onEnter={() => audit(true)} testId="catalog-audit-run">{auBusy ? 'Checking…' : au?.at ? 'Run again' : 'Run the audit'}</Focusable>
         </div>
       )}
     </div>

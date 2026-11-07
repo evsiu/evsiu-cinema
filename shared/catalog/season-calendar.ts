@@ -121,13 +121,18 @@ function newMoonsBetween(a: number, b: number, utcOffsetH = -7): number[] {
   }
   return out;
 }
+/** published dates [month, day] (the festival follows the observed moon, so the mean-moon computation below is only the fallback for years not listed) */
+const LNY_EXACT: Record<number, [number, number]> = { 2025: [1, 29], 2026: [2, 17], 2027: [2, 6], 2028: [1, 26], 2029: [2, 13], 2030: [2, 3] };
+const DIWALI_EXACT: Record<number, [number, number]> = { 2025: [10, 20], 2026: [11, 8], 2027: [10, 29], 2028: [10, 17], 2029: [11, 5], 2030: [10, 26] };
 /** Lunar New Year: the second new moon after the winter solstice (~21 Dec) */
 export function lunarNewYear(y: number): number {
+  if (LNY_EXACT[y]) return dayNum(y, LNY_EXACT[y]![0], LNY_EXACT[y]![1]); // published dates; the mean-moon rule below is a day off in some years (2028)
   // (the date in China, UTC+8, is what the festival follows)
   return newMoonsBetween(dayNum(y - 1, 12, 22), dayNum(y, 3, 1), 8)[1]!;
 }
 /** Diwali: the new moon of late October / early November (Kartik amavasya) */
 export function diwali(y: number): number {
+  if (DIWALI_EXACT[y]) return dayNum(y, DIWALI_EXACT[y]![0], DIWALI_EXACT[y]![1]); // published Lakshmi Puja dates; the mean-moon rule below was a day late in 2026 (it said 9 Nov, the day is Sunday 8 Nov)
   return newMoonsBetween(dayNum(y, 10, 17), dayNum(y, 11, 16))[0]!;
 }
 

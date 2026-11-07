@@ -104,7 +104,8 @@ describe('themes', () => {
     for (const t of THEMES) {
       expect(t.strong.length, t.id).toBeGreaterThan(0);
       for (const r of t.related ?? []) expect(ids.has(r), `${t.id} → ${r}`).toBe(true);
-      if (t.season) expect(t.season.from).toMatch(/^\d\d-\d\d$/);
+      if (t.season && 'from' in t.season) { expect(t.season.from).toMatch(/^\d\d-\d\d$/); expect(t.season.to).toMatch(/^\d\d-\d\d$/); }
+      if (t.season && 'event' in t.season) expect(t.season.before + t.season.after, t.id).toBeGreaterThanOrEqual(0);
     }
     expect(themeById('christmas')!.keywordIds).toContain(207317);
   });
@@ -148,13 +149,14 @@ describe('themes', () => {
     expect(suggestThemes('xmas', 8, [themeById('christmas')!]).map((t) => t.id)).toContain('winter');
   });
   it('seasonal windows: Christmas from mid-November, Halloween in October, wrap-around windows', () => {
-    const ids = (m: number, d: number) => themesInSeason(new Date(2026, m - 1, d)).map((t) => t.id);
-    expect(ids(11, 20)).toContain('christmas');
+    const ids = (m: number, d: number) => themesInSeason(new Date(Date.UTC(2026, m - 1, d, 19))).map((t) => t.id); // noon in Phoenix
+    expect(ids(11, 28)).toContain('christmas');
+    expect(ids(11, 20)).not.toContain('christmas'); // opens 25 Nov, like the Christmas collection
     expect(ids(11, 10)).not.toContain('christmas');
     expect(ids(10, 20)).toContain('halloween');
     expect(ids(12, 28)).toContain('new-year');
     expect(ids(1, 3)).toContain('new-year');
     expect(ids(7, 3)).toContain('fourth-of-july');
-    expect(themesInSeason(new Date(2026, 9, 20), { kids: true }).map((t) => t.id)).toContain('halloween');
+    expect(themesInSeason(new Date(Date.UTC(2026, 9, 20, 19)), { kids: true }).map((t) => t.id)).toContain('halloween');
   });
 });

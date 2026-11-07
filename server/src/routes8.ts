@@ -25,7 +25,7 @@ import { parseTmdbEpisode } from './episodeget';
 import type { LiveCatalog, Session } from './catalog';
 import type { Config } from './config';
 import { HttpError } from './errors';
-import { lastAudit, runCatalogAudit } from './catalog-audit';
+import { auditProgress, auditRunning, lastAudit, runCatalogAudit } from './catalog-audit';
 import { MaintainerrClient } from './maintainerr';
 import { fromJellyfin, parseTitleId } from './map';
 import { PrepareTracker } from './prepare-track';
@@ -501,11 +501,18 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     };
   });
   /** latest catalog audit (thin rows, repeats, empty collections); ?run=1 builds a fresh one now */
-  app.get<{ Querystring: { run?: string } }>('/api/admin/catalog-audit', async (req) => {
+  app.get<{ Querystring: { run?: string; wait?: string } }>('/api/admin/catalog-audit', async (req) => {
     const s = d.session(req);
     if (!s.profile.isAdmin) throw new HttpError(403, 'Admins only');
-    if (req.query.run === '1' || !lastAudit()) return runCatalogAudit(catalog, s);
-    return lastAudit();
+    const start = req.query.run === '1' || (!lastAudit() && !auditRunning());
+    // ?run=1 starts the audit and answers at once with its progress (the Settings page polls); ?run=1&wait=1 waits for the finished report
+    if (start) {
+      const p = runCatalogAudit(catalog, s);
+      if (req.query.wait === '1') return { ...(await p), running: false, progress: null };
+      p.catch(() => undefined);
+    }
+    const empty = { at: '', ms: 0, pages: [], collections: [], thinCollections: [], seasonal: [], thinSeasonal: [], summary: '' };
+    return { ...(lastAudit() ?? empty), running: auditRunning(), progress: auditProgress() };
   });
   // nightly at about 04:10 server time, with whichever admin session is signed in (a page build needs one)
   setInterval(() => {

@@ -4,6 +4,9 @@
 import raw from './themes.json';
 import { fold, queryTerms, stem, STOP_WORDS, words } from './text';
 import { allowedTypos, editDistance } from './fuzzy';
+import { dayNum, eventSpans, type EventId } from '../catalog/season-calendar';
+
+export type ThemeWindow = { from: string; to: string } | { event: EventId; before: number; after: number };
 
 export type ThemeGroup = 'holidays' | 'moods' | 'occasions' | 'plots' | 'real' | 'styles';
 
@@ -26,7 +29,8 @@ export interface ThemeDef {
   /** TMDB keyword ids already verified (christmas = 207317, from the Seerr API docs) */
   keywordIds?: number[];
   /** annual window as MM-DD (from > to wraps the new year): the theme is highlighted on Home inside it */
-  season?: { from: string; to: string };
+  /** the yearly window: fixed MM-DD dates, or around a moving event computed exactly for the year (Easter, Diwali, Hanukkah, Thanksgiving…) */
+  season?: ThemeWindow;
   /** false: hidden on Kids profiles */
   kids?: boolean;
   blurb?: string;
@@ -109,13 +113,24 @@ export function leftover(q: string, covered: string[]): string[] {
 }
 
 // ---------- seasons ----------
-const mmdd = (d: Date): string => `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-export function inWindow(w: { from: string; to: string }, d: Date): boolean {
-  const k = mmdd(d);
+/** the America/Phoenix calendar day (Arizona keeps UTC−7 all year), not the server's own zone */
+const phoenixDay = (d: Date): { y: number; m: number; d: number } => {
+  const t = new Date(d.getTime() - 7 * 3600_000);
+  return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() };
+};
+export function inWindow(w: ThemeWindow, at: Date): boolean {
+  const l = phoenixDay(at);
+  if ('event' in w) {
+    const today = dayNum(l.y, l.m, l.d);
+    for (const y of [l.y - 1, l.y, l.y + 1]) for (const [a, b] of eventSpans(w.event, y)) if (today >= a - w.before && today <= b + w.after) return true;
+    return false;
+  }
+  const k = `${String(l.m).padStart(2, '0')}-${String(l.d).padStart(2, '0')}`;
   return w.from <= w.to ? k >= w.from && k <= w.to : k >= w.from || k <= w.to;
 }
-/** days from `d` until the window opens (0 when open); used to order several live themes (the most specific / shortest window first) */
-function windowLength(w: { from: string; to: string }): number {
+/** how long a window is (shorter = more specific, listed first) */
+function windowLength(w: ThemeWindow): number {
+  if ('event' in w) return w.before + w.after + 8; // the event's own days, at most a week and a bit
   const day = (s: string) => Number(s.slice(0, 2)) * 31 + Number(s.slice(3));
   const a = day(w.from);
   const b = day(w.to);

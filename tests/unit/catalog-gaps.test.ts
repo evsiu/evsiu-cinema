@@ -128,3 +128,22 @@ describe('CollectionsService.backend.titles', () => {
     expect(calls).toContain('Our Fires Still Burn#2');
   });
 });
+
+describe('the BBC page reads every BBC channel', () => {
+  it('asks discover for each channel the seeds name (One, Two, Three, Four…), 5 pages each at limit 100, not only the first network', async () => {
+    const def = collectionById('bbc')!;
+    const asked: { network?: number; page?: number }[] = [];
+    const b = {
+      seed: async (s: { title: string }) => (s.title === 'Doctor Who' ? { network: 4, networks: [4] } : s.title === 'Top Gear' ? { network: 332, networks: [332] } : s.title === 'Fleabag' ? { network: 3, networks: [3] } : null),
+      discover: async (q: { kind: string; network?: number; page?: number }) => {
+        asked.push({ network: q.network, page: q.page });
+        return [tvc(q.network! * 100 + (q.page ?? 1), `Show ${q.network}-${q.page}`, '2015-01-01', { voteCount: 400, genreIds: [18] })];
+      },
+      trending: async () => [], netflix: async () => null, keyword: async () => 1, company: async () => 1,
+    } as unknown as CollectionBackend;
+    const row = await planCollection(b, def, { now: new Date('2026-11-03T12:00:00Z'), limit: 100, pages: 5 });
+    expect([...new Set(asked.map((a) => a.network))].sort((a, b2) => a! - b2!)).toEqual([3, 4, 332]);
+    expect(Math.max(...asked.map((a) => a.page ?? 0))).toBe(5);
+    expect(row?.items.length).toBe(15);
+  });
+});
