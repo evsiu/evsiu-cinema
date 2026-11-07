@@ -251,6 +251,7 @@ export class LiveCatalog {
     this.cs = seerr ? cachedSeerr(seerr, this.cache) : null;
     this.searchSvc = new SearchService({
       jf, cs: () => this.cs, tmdbIndex: () => this.tmdbIndex(), cacheDir: cfg.cacheDir,
+      providers: () => (this.merged ? (this.merged.providers() as Promise<Record<string, number[]>>) : Promise.resolve({})), region: cfg.catalog.region,
       mapSeerr: (r) => this.mapSeerr(r, undefined as unknown as Session), kidsSafe: (sess, ts) => this.kidsSafe(sess as unknown as Session, ts),
     });
     this.merged = seerr ? new MergedCatalog(seerr, this.cache, cfg.catalog, fetchImpl) : null;

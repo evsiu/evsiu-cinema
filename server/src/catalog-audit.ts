@@ -149,7 +149,7 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
     const searchIssues: string[] = [];
     const themeIds = THEMES.map((t) => t.id);
     const words = ['batman', 'christmas', 'space', 'heist', 'zombie', 'romcom', 'cooking', 'anime', 'documentary', 'superhero', 'a24', 'kids'];
-    const probes = [...themeIds.map((id) => ({ label: `theme ${id}`, q: { q: '', theme: id } as const, floor: 8 })), ...words.map((w) => ({ label: `"${w}"`, q: { q: w } as const, floor: 5 }))];
+    const probes = [...themeIds.map((id) => ({ label: `theme ${id}`, q: { q: '', theme: id } as const, floor: 8 })), ...words.map((w) => ({ label: `"${w}"`, q: { q: w } as const, floor: 5 })), ...SERVICES.map((v) => ({ label: `service "${v.label}"`, q: { q: v.label } as const, floor: 60 }))];
     if (catalog.searchSvc) await pool(probes, 4, async (p) => {
       let n = -1;
       for (let attempt = 0; attempt < 2 && n < p.floor; attempt++) {

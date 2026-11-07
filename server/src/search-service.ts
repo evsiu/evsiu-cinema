@@ -16,6 +16,7 @@ import { fold } from '../../shared/search/text';
 import { buildSearchPage, buildThemeList, docFromSummary } from '../../shared/search/page';
 import { parseQuery } from '../../shared/search/parse';
 import { placesMatching } from '../../shared/search/places';
+import { SERVICES } from '../../shared/catalog/services';
 import { THEMES, themeById, type ThemeDef } from '../../shared/search/themes';
 import type { Person, SearchPage, SearchQuery, ThemeList, TitleSummary } from '../../shared/types';
 import type { JellyfinAdapter } from './jellyfin';
@@ -38,6 +39,9 @@ export interface SearchPorts {
   pagesPerStep?: number;
   maxRemotePages?: number;
   libraryTtlMs?: number;
+  /** service id → TMDB watch-provider ids, and the household region: a search for a service's name lists what is ON that service */
+  providers?: () => Promise<Record<string, number[]>>;
+  region?: string;
 }
 
 export interface SearchSession {
@@ -330,6 +334,21 @@ export class SearchService {
           if (coId) q[media === 'movie' ? 'studio' : 'network'] = coId;
           sources.push({
             key: `kw:${rawQuery}:${media}`, kind: 'discover', media, lead: !!coId, next: 1, total: 0, done: false,
+            fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }, s.seerrUserId) : cs.discoverTv({ ...q, page }, s.seerrUserId)).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
+          });
+        }
+      }
+    }
+    // a streaming service's name ("netflix", "hulu"): everything TMDB lists on that service here, not only what the company produced
+    const nq = fold(rawQuery).trim();
+    const svc = nq.length >= 3 ? SERVICES.find((x) => fold(x.label) === nq || x.id === nq) : undefined;
+    if (svc && this.p.providers && this.p.region) {
+      const ids = ((await this.p.providers().catch(() => ({}))) as Record<string, number[]>)[svc.id];
+      if (ids?.length) {
+        for (const media of ['movie', 'tv'] as const) {
+          const q: Record<string, string | number> = { watchProviders: ids.join('|'), watchRegion: this.p.region, sortBy: 'popularity.desc' };
+          sources.push({
+            key: `svc:${svc.id}:${media}`, kind: 'discover', media, lead: true, next: 1, total: 0, done: false,
             fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }, s.seerrUserId) : cs.discoverTv({ ...q, page }, s.seerrUserId)).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
           });
         }
