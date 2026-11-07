@@ -92,7 +92,7 @@ export function Spinner({ label = 'Loading', overlay = false }: { label?: string
 
 /** The picture on an empty / error scene: own line art on a soft disc (styles/fx.css .state-scene). One slow float on Full, still otherwise. */
 const SCENES: Record<string, string> = {
-  downloads: '<path d="M12 14v34m0 0-11-11m11 11 11-11"/><path d="M4 56h40"/>',
+  downloads: '<path d="M32 12v32m0 0-12-12m12 12 12-12"/><path d="M16 52h32"/>',
   search: '<circle cx="26" cy="26" r="15"/><path d="M37 37l16 16"/><path d="M20 26h12"/>',
   multiview: '<rect x="6" y="10" width="23" height="18" rx="4"/><rect x="35" y="10" width="23" height="18" rx="4"/><rect x="6" y="36" width="23" height="18" rx="4"/><rect x="35" y="36" width="23" height="18" rx="4" stroke-dasharray="3 5"/>',
   list: '<path d="M18 8h28a4 4 0 0 1 4 4v44l-18-12-18 12V12a4 4 0 0 1 4-4z"/><path d="M32 20v14M25 27h14"/>',
