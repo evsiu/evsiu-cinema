@@ -269,7 +269,7 @@ function LeagueBody({ league }: { league: League }) {
                 <aside className="lg-block lg-side s4-ov-side" data-testid="scores-standings">
                   <h2 className="lg-h">{rankingKind(league) ? 'Rankings' : 'Standings'}</h2>
                   <MiniTable data={st.data} league={league} />
-                  <Focusable className="chip sm lg-more" onEnter={() => pick('standings')}>Full table</Focusable>
+                  <Focusable className="chip sm lg-more" onEnter={() => pick('standings')} focusKey="LG-fulltable">Full table</Focusable>
                 </aside>
               )}
             </div>

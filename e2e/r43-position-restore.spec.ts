@@ -124,7 +124,9 @@ test('title: scroll down to a lower rail, open a related title, Back restores pa
   await signIn(page);
   await page.goto('/title/movie/m-meridian');
   await expect(page.getByTestId('section-more')).toBeVisible();
-  await focusTo(page, 'MORE-0');
+  // the section shows before its cards exist: wait for the first card, then focus it and confirm the focus took (a focus request for a key that is not mounted yet is dropped, which made this flaky)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuNav: Nav }).__evsiuNav.doesFocusableExist('MORE-5'))).toBe(true);
+  await expect.poll(async () => { await focusTo(page, 'MORE-0'); return page.evaluate(() => (window as unknown as { __evsiuNav: Nav }).__evsiuNav.getCurrentFocusKey()); }, { intervals: [200, 300, 500] }).toBe('MORE-0');
   await press(page, 'ArrowRight', 5);
   const before = await settled(page);
   expect(before.focus).toBe('MORE-5');

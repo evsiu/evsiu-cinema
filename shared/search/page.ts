@@ -58,6 +58,7 @@ export interface PageInput {
   upstreamMovies?: number;
   upstreamShows?: number;
   confirmed?: number;
+  upstreamCapped?: boolean;
   didYouMean?: string | null;
   kids?: boolean;
   isNatural?: boolean;
@@ -102,7 +103,7 @@ export function buildSearchPage(i: PageInput): SearchPage {
     counts,
     items: slice.map((h) => h.doc.ref),
     why: Object.fromEntries(slice.map((h) => [h.doc.id, h.fields.map((f) => (f === 'people' ? 'cast' : f))])),
-    sources: { library: i.libHits.length, obtainable: i.remoteHits.length, complete: !i.upstreamMore, ...(i.upstreamMore && i.upstreamTotal ? { upstreamTotal: i.upstreamTotal, upstreamMovies: i.upstreamMovies, upstreamShows: i.upstreamShows, confirmed: i.confirmed } : {}) },
+    sources: { library: i.libHits.length, obtainable: i.remoteHits.length, complete: !i.upstreamMore, ...(i.upstreamMore && i.upstreamTotal ? { upstreamTotal: i.upstreamTotal, upstreamMovies: i.upstreamMovies, upstreamShows: i.upstreamShows, upstreamCapped: i.upstreamCapped, confirmed: i.confirmed } : {}) },
   };
   if (i.theme) out.theme = themeChip(i.theme);
   if (page === 1) {

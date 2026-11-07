@@ -192,12 +192,15 @@ interface Pool {
 }
 
 /** the size of the catalogue the person typed (a service by name): TMDB's own count per media type, so "189+" can say "about 8,500" */
-function catalogueSize(pool: Pool | null): { total: number; movies: number; shows: number } | undefined {
+const TMDB_LIST_MAX = 10_000;
+
+function catalogueSize(pool: Pool | null): { total: number; movies: number; shows: number; capped: boolean } | undefined {
   if (!pool) return undefined;
-  const one = (media: 'movie' | 'tv') => Math.max(0, ...pool.sources.filter((x) => x.sizes && x.media === media).map((x) => x.results ?? 0));
+  // TMDB serves at most 500 pages (10,000 titles) of one list and reports a round-number placeholder (20,001) beyond that: never quote more than can be listed
+  const one = (media: 'movie' | 'tv') => Math.min(TMDB_LIST_MAX, Math.max(0, ...pool.sources.filter((x) => x.sizes && x.media === media).map((x) => x.results ?? 0)));
   const movies = one('movie');
   const shows = one('tv');
-  return movies + shows ? { total: movies + shows, movies, shows } : undefined;
+  return movies + shows ? { total: movies + shows, movies, shows, capped: movies >= TMDB_LIST_MAX || shows >= TMDB_LIST_MAX } : undefined;
 }
 
 export class SearchService {
@@ -531,7 +534,7 @@ export class SearchService {
     }
     // 4) filters, facet counts, library-first order, sort and the page itself (shared with the demo)
     return buildSearchPage({
-      query: q, text, theme, themes, libHits, remoteHits: remoteOk, people: pool?.people, upstreamMore: !!pool?.sources.some((x) => !x.done), ...(() => { const c = catalogueSize(pool); return c ? { upstreamTotal: c.total, upstreamMovies: c.movies, upstreamShows: c.shows, confirmed: this.p.confirmed?.(remoteOk.map((h) => h.doc.ref)) } : {}; })(),
+      query: q, text, theme, themes, libHits, remoteHits: remoteOk, people: pool?.people, upstreamMore: !!pool?.sources.some((x) => !x.done), ...(() => { const c = catalogueSize(pool); return c ? { upstreamTotal: c.total, upstreamMovies: c.movies, upstreamShows: c.shows, upstreamCapped: c.capped, confirmed: this.p.confirmed?.(remoteOk.map((h) => h.doc.ref)) } : {}; })(),
       places: placesMatching(text, { kids: s.profile.isKids }), didYouMean: lib.index.didYouMean(text), kids: s.profile.isKids, isNatural: parsed.isNatural,
     });
   }

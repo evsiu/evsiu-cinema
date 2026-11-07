@@ -332,7 +332,7 @@ export default function SettingsPage() {
           <span>Use as a remote / send to TV</span>
           <Icon name="remote" size={16} />
         </Focusable>
-        <Focusable className="setting" onEnter={() => nav('/browse')}>
+        <Focusable className="setting" onEnter={() => nav('/browse')} focusKey="SET-browse">
           <span>Browse categories</span>
           <Icon name="chevronRight" size={16} />
         </Focusable>

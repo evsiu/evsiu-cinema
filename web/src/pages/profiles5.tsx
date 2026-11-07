@@ -624,7 +624,7 @@ export function Cropper({
         </Focusable>
       </div>
       <FocusSection focusKey="CROP-ACT" className="modal-actions" row>
-        <Focusable className="btn btn-pill" onEnter={onCancel}>
+        <Focusable className="btn btn-pill" onEnter={onCancel} focusKey="CROP-cancel">
           Cancel
         </Focusable>
         <Focusable
@@ -938,7 +938,7 @@ export function ProfileEditorPage() {
           >
             {busy ? "Saving…" : editing ? "Save" : "Add profile"}
           </Focusable>
-          <Focusable className="btn btn-pill" onEnter={() => nav(-1)}>
+          <Focusable className="btn btn-pill" onEnter={() => nav(-1)} focusKey="NP-cancel">
             Cancel
           </Focusable>
           {editing && !existing!.isAdmin && existing!.id !== me?.id && (

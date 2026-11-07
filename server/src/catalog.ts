@@ -1089,10 +1089,10 @@ export class LiveCatalog {
         // the size of this list, remembered: a page past the end of ONE media type (a service has more films than shows) says nothing, and the total must not shrink as you scroll
         const tk = `${k}|${JSON.stringify({ ...f, page: 0 })}|${JSON.stringify(scope)}`;
         const sized = got.find((p) => p && p.totalResults);
-        if (sized) this.browseTotals.set(tk, sized.totalResults ?? 0);
+        if (sized) this.browseTotals.set(tk, Math.min(10_000, sized.totalResults ?? 0)); // TMDB serves 500 pages at most
         else if (page > 1 && !this.browseTotals.has(tk)) {
           const p1 = await one(1);
-          if (p1?.totalResults) this.browseTotals.set(tk, p1.totalResults);
+          if (p1?.totalResults) this.browseTotals.set(tk, Math.min(10_000, p1.totalResults));
         }
         sizes.set(k, this.browseTotals.get(tk) ?? 0);
         if (this.browseTotals.size > 500) this.browseTotals.delete(this.browseTotals.keys().next().value as string);

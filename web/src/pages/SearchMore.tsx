@@ -151,7 +151,7 @@ export function FilterBar({ f, set, page, people, prefix = 'SRF' }: { f: Filters
   const c = page?.counts;
   // a service searched by name: the chips carry TMDB's real catalogue size while only part of it is read (the filters below narrow only what is read)
   const sz = page && !page.sources.complete && !hiddenFilters(f) ? page.sources : undefined;
-  const real = (v: number | undefined, k: 'upstreamTotal' | 'upstreamMovies' | 'upstreamShows') => (sz && sz[k] && v !== undefined && sz[k]! > v ? `about ${sz[k]!.toLocaleString('en-US')}` : v);
+  const real = (v: number | undefined, k: 'upstreamTotal' | 'upstreamMovies' | 'upstreamShows') => (sz && sz[k] && v !== undefined && sz[k]! > v ? `${sz.upstreamCapped ? 'more than' : 'about'} ${sz[k]!.toLocaleString('en-US')}` : v);
   const n = (v: number | string | undefined) => (v === undefined ? '' : ` ${v}`);
   const hidden = (f.genre ? 1 : 0) + (f.decade ? 1 : 0) + (f.minScore ? 1 : 0);
   const kinds: { v: Filters['kind']; label: string; count?: number | string }[] = [
@@ -237,7 +237,7 @@ export function ThemeChips({ title, themes, focusKey, testId }: { title: string;
 export function summaryLine(pg: SearchPage, shown: number): { total: string; library: string; available: string; note: string } {
   const plus = pg.sources.complete ? '' : '+';
   // a service searched by name: TMDB's real catalogue size, while only part of it is read
-  const big = !pg.sources.complete && pg.sources.upstreamTotal && pg.sources.upstreamTotal > pg.total ? `about ${pg.sources.upstreamTotal.toLocaleString('en-US')}` : '';
+  const big = !pg.sources.complete && pg.sources.upstreamTotal && pg.sources.upstreamTotal > pg.total ? `${pg.sources.upstreamCapped ? 'more than' : 'about'} ${pg.sources.upstreamTotal.toLocaleString('en-US')}` : '';
   return { total: `${big || `${pg.total}${plus}`} ${pg.total === 1 && !big ? 'result' : 'results'}${shown < pg.total ? ` · showing ${shown}` : ''}`, library: `${pg.counts.library} in your library`, available: `${big || `${pg.counts.available}${plus}`} available to get`, note: big ? `${pg.counts.available} read so far${pg.sources.confirmed !== undefined ? ` · ${pg.sources.confirmed} confirmed on your indexers` : ''} · the rest load as you scroll` : '' };
 }
 
