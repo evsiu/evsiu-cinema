@@ -122,10 +122,10 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
       const where = found.slice(found.indexOf('|') + 1);
       if (found.startsWith('svc:') && !q.get('service')) seeAllIssues.push(`${where}: ${link} is not limited to its service`);
       const num = (k: string) => (q.get(k) ? Number(q.get(k)) : undefined);
-      const r = await catalog.browse(s, { kind: (q.get('kind') as 'movie' | 'show' | null) ?? 'all', genre: q.get('genre') ?? undefined, decade: num('decade'), minScore: num('minScore'), language: q.get('language') ?? undefined, where: (q.get('where') as 'all' | 'nas' | 'ondemand' | null) ?? 'all', service: q.get('service') ?? undefined, sort: (q.get('sort') as 'popular' | 'newest' | null) ?? 'popular' }).catch(() => null);
+      const r = await Promise.resolve().then(() => catalog.browse(s, { kind: (q.get('kind') as 'movie' | 'show' | null) ?? 'all', genre: q.get('genre') ?? undefined, decade: num('decade'), minScore: num('minScore'), language: q.get('language') ?? undefined, where: (q.get('where') as 'all' | 'nas' | 'ondemand' | null) ?? 'all', service: q.get('service') ?? undefined, sort: (q.get('sort') as 'popular' | 'newest' | null) ?? 'popular' })).catch(() => null);
       if (!r || r.items.length < 1) seeAllIssues.push(`${where}: ${link} lists nothing`);
     });
-    const cov = await catalog.coverage(s).catch(() => null);
+    const cov = await Promise.resolve().then(() => catalog.coverage(s)).catch(() => null);
     const library = cov ? { jellyfin: cov.library.jellyfinReports.total, searchable: cov.library.searchable.total, notes: cov.notes } : null;
     const bad = pages.filter((p) => p.error || p.problems.length).length;
     last = {
