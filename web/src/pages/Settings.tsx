@@ -582,7 +582,7 @@ function BuildAbout() {
   );
 }
 
-type AuditView = { running?: boolean; progress?: { phase: string; done: number; total: number; elapsedMs: number } | null; at: string; summary: string; thinCollections: string[]; thinSeasonal?: string[]; pages: { page: string; rows: number; thinRows: string[]; problems: string[]; error?: string }[] };
+type AuditView = { running?: boolean; progress?: { phase: string; done: number; total: number; elapsedMs: number } | null; at: string; summary: string; thinCollections: string[]; thinSeasonal?: string[]; seeAllIssues?: string[]; pages: { page: string; rows: number; thinRows: string[]; problems: string[]; error?: string }[] };
 type Health = { ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> };
 /** Admin only: every service the app depends on (Jellyfin, Seerr, Radarr/Sonarr, the media mount, cache disk) with timings */
 function StackHealth({ source }: { source: unknown }) {
@@ -644,6 +644,7 @@ function StackHealth({ source }: { source: unknown }) {
                 {au.pages.filter((p) => p.error || p.problems.length || p.thinRows.length).map((p) => (
                   <li key={p.page} className="bad"><i aria-hidden="true" /> <b>{p.page}</b> <span>{p.error ?? [...p.thinRows.slice(0, 4).map((x) => `thin: ${x}`), ...p.problems.slice(0, 3)].join(' · ')}</span></li>
                 ))}
+                {(au.seeAllIssues?.length ?? 0) > 0 && <li className="bad"><i aria-hidden="true" /> <b>See all</b> <span>{au.seeAllIssues!.slice(0, 4).join('; ')}</span></li>}
                 {(au.thinSeasonal?.length ?? 0) > 0 && <li className="bad"><i aria-hidden="true" /> <b>Seasonal tiles</b> <span>{au.thinSeasonal!.slice(0, 8).join(', ')}</span></li>}
                 {au.thinCollections.length > 0 && <li className="bad"><i aria-hidden="true" /> <b>Collections</b> <span>{au.thinCollections.slice(0, 8).join(', ')}</span></li>}
               </ul>

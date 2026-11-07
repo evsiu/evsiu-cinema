@@ -536,10 +536,16 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     }).then((r) => {
       if (!r) return;
       app.log.info({ pageSizes: r.pages.map((x) => `${x.page}: ${x.rows} rows, ${x.titles} titles`) }, 'catalog audit pages');
-      app.log.info({ audit: r.summary, thinSeasonal: r.thinSeasonal, thinCollections: r.thinCollections, badPages: r.pages.filter((x) => x.error || x.problems.length).map((x) => ({ page: x.page, error: x.error, thinRows: x.thinRows, problems: x.problems.slice(0, 8) })) }, 'catalog audit (boot)');
+      app.log.info({ audit: r.summary, thinSeasonal: r.thinSeasonal, seeAllIssues: r.seeAllIssues, library: r.library, thinCollections: r.thinCollections, badPages: r.pages.filter((x) => x.error || x.problems.length).map((x) => ({ page: x.page, error: x.error, thinRows: x.thinRows, problems: x.problems.slice(0, 8) })) }, 'catalog audit (boot)');
       for (const c of r.seasonal) app.log.info({ seasonal: c.id, day: c.day, n: c.titles, sample: c.sample.join(' | ') }, 'seasonal tile');
     }).catch(() => undefined);
   }, 60_000).unref();
+  // and every six hours after that: the pages are rebuilt from live data all day, so the check is repeated, not run once
+  setInterval(() => {
+    if (!lastAudit() || Date.now() - Date.parse(lastAudit()!.at) < 6 * 3_600_000 || auditRunning()) return;
+    const admin = [...catalog.sessions.values()].find((x) => x.profile.isAdmin);
+    void (admin ? Promise.resolve(admin) : catalog.auditSession().catch(() => undefined)).then((who) => (who ? runCatalogAudit(catalog, who) : undefined)).then((r) => { if (r) app.log.info({ audit: r.summary, seeAllIssues: r.seeAllIssues, thinCollections: r.thinCollections, badPages: r.pages.filter((x) => x.error || x.problems.length).map((x) => x.page) }, 'catalog audit (6 h)'); }).catch(() => undefined);
+  }, 10 * 60_000).unref();
   app.get('/api/admin/stack', async (req) => {
     const s = d.session(req);
     if (!s.profile.isAdmin) throw new HttpError(403, 'Admins only');

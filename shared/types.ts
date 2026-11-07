@@ -688,6 +688,8 @@ export interface BrowseFilters {
   is4k?: boolean;
   language?: string;
   where?: 'all' | 'nas' | 'ondemand';
+  /** only what this streaming service carries in the household's region (a service page's "See all"); an id from shared/catalog/services */
+  service?: string;
   sort?: 'popular' | 'newest' | 'oldest' | 'az' | 'score' | 'added';
   page?: number;
 }

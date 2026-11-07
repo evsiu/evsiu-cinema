@@ -529,7 +529,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const q = req.query;
     const f: BrowseFilters = {
       kind: (q.kind as BrowseFilters['kind']) ?? 'all', genre: q.genre, decade: q.decade ? Number(q.decade) : undefined, minScore: q.minScore ? Number(q.minScore) : undefined,
-      maxRuntime: q.maxRuntime ? Number(q.maxRuntime) : undefined, is4k: q.is4k === 'true' || q.is4k === '1' || undefined, language: q.language, where: (q.where as BrowseFilters['where']) ?? 'all',
+      maxRuntime: q.maxRuntime ? Number(q.maxRuntime) : undefined, is4k: q.is4k === 'true' || q.is4k === '1' || undefined, language: q.language, where: (q.where as BrowseFilters['where']) ?? 'all', service: q.service || undefined,
       sort: (q.sort as BrowseFilters['sort']) ?? 'popular',
       page: q.page ? Math.max(1, Math.min(500, Number(q.page) || 1)) : undefined,
     };

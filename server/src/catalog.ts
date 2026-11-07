@@ -175,13 +175,15 @@ export { HttpError };
 export interface RailStat { id: string; title: string; returned: number; planned: number; eligible: number; cap: number | null; dropped: { reason: string; count: number }[]; hidden: boolean; seeAll: string | null; sample: string[] }
 
 /** every rail that can hold more than it shows links to the full list ("See all"): the Browse page pages through all of it */
-export function seeAllFor(id: string, tag: string): string | undefined {
+export function seeAllFor(id: string, tag: string, service?: string): string | undefined {
   const kind = tag === 'kind:movie' ? '&kind=movie' : tag === 'kind:show' ? '&kind=show' : '';
+  // on a service page every list is that service's: "See all" must not widen to every title
+  const svc = service ? `&service=${encodeURIComponent(service)}` : '';
   if (id === 'trending') return `/browse?sort=popular${kind}`;
   if (id === 'new') return `/browse?sort=newest${kind}`;
   if (id === 'coming-soon') return `/browse?sort=newest${kind}&where=ondemand`;
-  if (id.endsWith('-new')) return `/browse?sort=newest${kind}`;
-  if (id.includes('-popular-')) return `/browse?sort=popular${id.endsWith('movie') ? '&kind=movie' : '&kind=show'}`;
+  if (id.endsWith('-new')) return `/browse?sort=newest${kind}${svc}`;
+  if (id.includes('-popular-')) return `/browse?sort=popular${id.endsWith('movie') ? '&kind=movie' : '&kind=show'}${svc}`;
   return undefined; // a Top 10 is ten places by definition
 }
 
@@ -927,7 +929,7 @@ export class LiveCatalog {
       const hidden = items.length < floor;
       stats.push({ id: r.id, title: r.title, returned: hidden ? 0 : items.length, planned: r.items.length, eligible: r.eligible ?? r.items.length, cap: r.cap ?? null, dropped: [...why].map(([reason, count]) => ({ reason, count })), hidden, seeAll: null, sample: items.slice(0, 3).map((i) => i.title.title) });
       if (hidden) continue;
-      const seeAll = r.category && genreById(r.category) ? `/genre/${r.category}` : r.id.startsWith('svc-') ? `/service/${r.service}` : seeAllFor(r.id, tag);
+      const seeAll = r.category && genreById(r.category) ? (r.service ? `/browse?genre=${r.category}&sort=popular&service=${encodeURIComponent(r.service)}` : `/genre/${r.category}`) : r.id.startsWith('svc-') ? `/service/${r.service}` : seeAllFor(r.id, tag, r.service);
       stats[stats.length - 1]!.seeAll = seeAll ?? null;
       rows.push({ id: r.id, title: r.title, layout: r.layout, items, note: r.note, service: r.service, seeAll });
     }
@@ -1044,12 +1046,19 @@ export class LiveCatalog {
    */
   async browse(s: Session, f0: BrowseFilters): Promise<BrowseResult> {
     // English by default; 'any' lifts the language filter, anything else is that original language
-    const f: BrowseFilters = { ...f0, language: f0.language === 'any' ? undefined : f0.language || (f0.where === 'nas' ? undefined : 'en') };
+    const f: BrowseFilters = { ...f0, language: f0.language === 'any' ? undefined : f0.language || (f0.where === 'nas' || f0.service ? undefined : 'en') };
     const kinds: TitleKind[] = f.kind === 'movie' ? ['movie'] : f.kind === 'show' ? ['show'] : ['movie', 'show'];
     const page = Math.max(1, Math.min(Math.floor(500 / BROWSE_UPSTREAM_PAGES), Math.floor(f.page ?? 1)));
     let items: TitleSummary[] = [];
     let total = 0;
     let hasMore = false;
+    // a service page's "See all": only what that service carries here. An unknown service or one without provider ids is an empty list, never everything.
+    let scope: Record<string, string> = {};
+    if (f.service) {
+      const ids = (((await this.merged?.providers().catch(() => ({}))) ?? {}) as Record<string, number[]>)[f.service];
+      if (!ids?.length) return { items: [], total: 0, page, hasMore: false };
+      scope = { watchProviders: ids.join('|'), watchRegion: this.cfg.catalog.region };
+    }
     if (f.where === 'nas' || !this.seerr) {
       // the whole library, newest / A-Z / rated ... a page at a time (it used to stop at 200 titles with no second page)
       const lib = await this.searchSvc.library(s);
@@ -1061,7 +1070,7 @@ export class LiveCatalog {
       // ones. Pages past TMDB's last one are skipped; the answers of one kind are merged without repeats (discover can repeat a title across pages).
       const first = (page - 1) * BROWSE_UPSTREAM_PAGES + 1;
       const perKind = await Promise.all(kinds.map(async (k) => {
-        const one = (n: number) => (k === 'movie' ? this.cs!.discoverMovies({ ...discoverParams('movie', { ...f, page: n }), ...this.kidsParams(s, 'movie'), page: n }, s.seerrUserId) : this.cs!.discoverTv({ ...discoverParams('show', { ...f, page: n }), ...this.kidsParams(s, 'show'), page: n }, s.seerrUserId)).catch(() => null);
+        const one = (n: number) => (k === 'movie' ? this.cs!.discoverMovies({ ...discoverParams('movie', { ...f, page: n }), ...this.kidsParams(s, 'movie'), ...scope, page: n }, s.seerrUserId) : this.cs!.discoverTv({ ...discoverParams('show', { ...f, page: n }), ...this.kidsParams(s, 'show'), ...scope, page: n }, s.seerrUserId)).catch(() => null);
         const got = await Promise.all(Array.from({ length: BROWSE_UPSTREAM_PAGES }, (_, i) => one(first + i)));
         return got.map((p, i) => (p && first + i <= (p.totalPages ?? first + i) ? p : null));
       }));

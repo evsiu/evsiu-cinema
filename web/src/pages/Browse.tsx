@@ -35,6 +35,7 @@ export function parseFilters(p: URLSearchParams): BrowseFilters {
     maxRuntime: num('maxRuntime'),
     language: p.get('language') ?? undefined,
     where: (p.get('where') as BrowseFilters['where']) ?? 'all',
+    service: p.get('service') ?? undefined,
     sort: (p.get('sort') as BrowseFilters['sort']) ?? 'popular',
   };
 }

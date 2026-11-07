@@ -16,6 +16,10 @@ export interface AuditReport {
   /** every seasonal / holiday collection read on a day inside its own window: what its tile page would show */
   seasonal: { id: string; title: string; day: string; titles: number; sample: string[] }[];
   thinSeasonal: string[];
+  /** "See all" links that lead nowhere (empty list), or that widen a service page's list to every title */
+  seeAllIssues: string[];
+  /** the NAS library as search sees it: what Jellyfin reports, what is searchable, and anything that does not add up */
+  library: { jellyfin: number; searchable: number; notes: string[] } | null;
   summary: string;
 }
 
@@ -45,19 +49,28 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
   progress = { phase: 'pages', done: 0, total: 0, startedAt: t0 };
   running = (async () => {
     const pages: AuditReport['pages'] = [];
-    const targets = [
+    // the same pages as a children's profile sees them (the audit session with the kids ceiling): a page that is empty or thin there is a bug too
+    const kidsSession: Session = { ...s, id: 'audit-kids', profile: { ...s.profile, isAdmin: false, isKids: true, maxCert: s.profile.maxCert ?? 'PG' } };
+    const base = [
       ...(['movie', 'show'] as const).map((k) => ({ name: k === 'movie' ? 'Movies' : 'Shows', key: `kind:${k}`, kind: k })),
       ...SERVICES.map((v) => ({ name: v.label, key: `svc:${v.id}`, kind: undefined })),
+    ];
+    const targets = [
+      ...base.map((t) => ({ ...t, who: s, kids: false })),
+      ...base.map((t) => ({ ...t, name: `Kids · ${t.name}`, who: kidsSession, kids: true })),
     ];
     const defs = COLLECTIONS.filter((c) => !c.window);
     const seasonalDefs = COLLECTIONS.filter((x) => x.window);
     progress!.total = targets.length + defs.length + seasonalDefs.length;
     const tick = () => { progress!.done++; };
     // pages: three at a time (each build fans out its own upstream reads); the report keeps the list's order
+    const seeAllLinks = new Map<string, string>(); // link -> page it was found on
     const pageResults = await pool(targets, 3, async (t) => {
       try {
-        const r = (await catalog.pageWithMeta(s, t.key)).value as HomeData | ServicePage;
+        const r = (await catalog.pageWithMeta(t.who, t.key)).value as HomeData | ServicePage;
+        for (const x of r.rows) if (x.seeAll?.startsWith('/browse?') && !seeAllLinks.has(x.seeAll)) seeAllLinks.set(x.seeAll, `${t.key}|${t.name}/${x.id}`);
         const rep = validatePage(r.rows, { page: t.name, kind: t.kind, hero: r.hero, isPlaceholder: (x) => !x.id.startsWith('tmdb-') && !x.id.startsWith('jf-'), maxRowGroups: t.kind ? 2 : 3 });
+        if (t.kids && r.rows.length < 2) rep.page_problems.push(`only ${r.rows.length} rows for a children's profile`);
         return {
           page: t.name, rows: r.rows.length, titles: new Set(r.rows.flatMap((x) => x.items.map((i) => i.title.id))).size,
           thinRows: r.rows.filter((x) => x.items.length < 8 && x.layout !== 'top10' && x.id !== 'coming-soon').map((x) => `${x.id} (${x.items.length})`),
@@ -101,10 +114,23 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
     const fixedSize = new Set(COLLECTIONS.filter((c) => c.group === 'franchises' && c.source.seeds?.length).map((c) => c.id)); // a film series is as long as it is (Middle-earth is six films)
     const curated = new Set(COLLECTIONS.filter((c) => (c.source as { titles?: readonly unknown[] }).titles?.length).map((c) => c.id)); // a hand-made list is as long as it is; only an empty one is a problem
     const thinCollections = collections.filter((c) => (curated.has(c.id) || fixedSize.has(c.id) ? c.titles < 4 : c.titles < 12)).map((c) => `${c.id} (${c.titles})`); // a series or hand-made list is as long as it is, but a page needs 4 to show at all
+    // every "See all" that opens Browse is followed once: it must list something, and on a service page it must stay on that service
+    progress!.phase = 'see-all links';
+    const seeAllIssues: string[] = [];
+    await pool([...seeAllLinks], 4, async ([link, found]) => {
+      const q = new URLSearchParams(link.slice(link.indexOf('?') + 1));
+      const where = found.slice(found.indexOf('|') + 1);
+      if (found.startsWith('svc:') && !q.get('service')) seeAllIssues.push(`${where}: ${link} is not limited to its service`);
+      const num = (k: string) => (q.get(k) ? Number(q.get(k)) : undefined);
+      const r = await catalog.browse(s, { kind: (q.get('kind') as 'movie' | 'show' | null) ?? 'all', genre: q.get('genre') ?? undefined, decade: num('decade'), minScore: num('minScore'), language: q.get('language') ?? undefined, where: (q.get('where') as 'all' | 'nas' | 'ondemand' | null) ?? 'all', service: q.get('service') ?? undefined, sort: (q.get('sort') as 'popular' | 'newest' | null) ?? 'popular' }).catch(() => null);
+      if (!r || r.items.length < 1) seeAllIssues.push(`${where}: ${link} lists nothing`);
+    });
+    const cov = await catalog.coverage(s).catch(() => null);
+    const library = cov ? { jellyfin: cov.library.jellyfinReports.total, searchable: cov.library.searchable.total, notes: cov.notes } : null;
     const bad = pages.filter((p) => p.error || p.problems.length).length;
     last = {
-      at: new Date().toISOString(), ms: Date.now() - t0, pages, collections, thinCollections, seasonal, thinSeasonal,
-      summary: `${pages.length} pages (${bad} with problems), ${collections.length} collections (${thinCollections.length} under 12 titles), ${seasonal.length} seasonal (${thinSeasonal.length} under 8)`,
+      at: new Date().toISOString(), ms: Date.now() - t0, pages, collections, thinCollections, seasonal, thinSeasonal, seeAllIssues, library,
+      summary: `${pages.length} pages (${bad} with problems), ${collections.length} collections (${thinCollections.length} under 12 titles), ${seasonal.length} seasonal (${thinSeasonal.length} under 8), ${seeAllLinks.size} See-all links (${seeAllIssues.length} with problems)`,
     };
     return last;
   })().finally(() => { running = null; progress = null; });
