@@ -276,7 +276,28 @@ export class SeerrClient {
     this.lim = limiter(Math.max(1, this.o.concurrency));
   }
 
+  /** requests sent to Seerr (which asks TMDB for discover / search / details): per minute, kept for an hour, for the audit log */
+  private perMinute = new Map<number, number>();
+  private sent = 0;
+  /** how hard Seerr (so TMDB) is being asked: total since start, the last hour, and the busiest minute of that hour */
+  callStats(now = Date.now()): { total: number; lastHour: number; peakPerMinute: number } {
+    const cur = Math.floor(now / 60_000);
+    let lastHour = 0;
+    let peak = 0;
+    for (const [m, n] of this.perMinute) {
+      if (cur - m >= 60) this.perMinute.delete(m);
+      else {
+        lastHour += n;
+        peak = Math.max(peak, n);
+      }
+    }
+    return { total: this.sent, lastHour, peakPerMinute: peak };
+  }
+
   async call<T>({ method, path, query, body, userId }: SeerrCall): Promise<T> {
+    this.sent++;
+    const bucket = Math.floor(Date.now() / 60_000);
+    this.perMinute.set(bucket, (this.perMinute.get(bucket) ?? 0) + 1);
     const url = new URL(`${this.base}/api/v1${path}`);
     for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
     // Seerr's /search rejects '+' for a space (400); %20 is understood everywhere

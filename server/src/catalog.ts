@@ -1049,7 +1049,7 @@ export class LiveCatalog {
    */
   /** how many titles the indexers have been asked about (found / not found), for the audit log */
   findableStats() {
-    return this.findable.stats();
+    return { ...this.findable.stats(), seerrCalls: this.seerr?.callStats() };
   }
 
   /** TMDB's own result count per (kind, filters, scope): keeps a list's total the same on every page of it */
