@@ -303,9 +303,10 @@ export function shiftTracks(seg: Buffer, ticksById: Map<number, number>): Buffer
       if (!tfdt) return null;
       const q = tfdt.start + tfdt.headerSize;
       if (seg.readUInt8(q) === 1) {
-        const v = seg.readBigUInt64BE(q + 4) + BigInt(ticks);
-        if (v < 0n) return null;
-        out.writeBigUInt64BE(v, q + 4);
+        // Jellyfin writes a first segment that starts before zero as a negative 64-bit tfdt (two's complement), which
+        // ffmpeg and the browsers read as signed: keep that convention instead of overflowing the unsigned field.
+        const v = seg.readBigInt64BE(q + 4) + BigInt(ticks);
+        out.writeBigInt64BE(v, q + 4);
       } else {
         const v = u32(seg, q + 4) + ticks;
         if (v < 0 || v > 0xffffffff) return null;

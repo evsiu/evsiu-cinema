@@ -100,9 +100,11 @@ describe.skipIf(!hasFfmpeg)('fMP4 timeline: edit lists baked in', () => {
     const types = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'json', join(dir, 'init.mp4')]).toString()).streams.map((x: { codec_type: string }) => x.codec_type);
     expect(types.sort()).toEqual(['audio', 'video']);
   });
-  it('refuses a move below zero instead of wrapping the time', () => {
+  it('moves a time below zero as a signed tfdt (how Jellyfin writes it) and back without loss', () => {
     const seg0 = readFileSync(join(dir, '0.m4s'));
     const a = trackEdits(init)!.find((x) => x.handler === 'soun')!;
-    expect(shiftTracks(seg0, new Map([[a.id, -10_000_000]]))).toBeNull();
+    const below = shiftTracks(seg0, new Map([[a.id, -10_000_000]]))!;
+    expect(below).not.toBeNull();
+    expect(shiftTracks(below, new Map([[a.id, 10_000_000]]))!.equals(seg0)).toBe(true);
   });
 });
