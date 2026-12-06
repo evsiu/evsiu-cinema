@@ -161,3 +161,4 @@ body .sx2 .ck-meta { align-items: center; }
 body .sx2.f1p .f1h-title p { margin-top: 0.7rem; }
 
 @media (max-width: 760px) { body .sx2 .ck-live-inn b.ck-live-score, body .sx2 .ck-inn b { font-size: 1.8rem; } body .sx2 .ck-live-inn { grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; } } /* a 3rem score ran into the team name at 390px */
+@media (max-width: 420px) { body .sx2 .ck-live-inn { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; } body .sx2 .ck-live-inn b.ck-live-score { text-align: left; } } /* 360px: a long innings score ("288 & 143/4 (38)") still ran into the name: the score goes under it */
