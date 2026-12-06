@@ -1832,7 +1832,8 @@ html.kbd .setting.is-focused .setting-val {
 .prepare-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.9rem;
+  /* the focused button grows 6 % (a wide "Back to browsing" by ~7 px a side): the gap leaves room for it */
+  gap: 0.9rem 1.4rem;
   align-items: center;
   margin-bottom: 0.8rem;
 }
