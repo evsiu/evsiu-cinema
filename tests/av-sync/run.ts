@@ -33,6 +33,8 @@ const add = (clip: string, path: string, o: number[], note?: string, info = fals
   const s = summary(o);
   rows.push({ clip, path, ...s, ...(note ? { note } : {}), ...(info ? { info } : {}) });
   console.log(`${clip.padEnd(26)} ${path.padEnd(34)} n=${String(s.n).padStart(3)} worst=${String(s.worst).padStart(7)} ms  [${s.min} … ${s.max}]${note ? `  ${note}` : ''}`);
+  // an over-limit row lists every offset, in order: tells a one-off boundary beep from a constant shift
+  if (!info && Math.abs(s.worst) > 20) console.log(`${''.padEnd(26)} offsets ${JSON.stringify(o)}`);
 };
 
 const cat = (name: string, parts: Buffer[]) => {
