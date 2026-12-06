@@ -15,6 +15,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import type { ArrEndpoint } from './arrstatus';
 import { arrCall } from './arrhttp';
+import { envPathMap } from './envparse';
 
 export type ArrEventType = 'Grab' | 'Download' | 'Upgrade' | 'SeriesAdd' | 'MovieAdded' | 'EpisodeFileDelete' | 'MovieFileDelete' | 'ManualInteractionRequired' | 'Health' | 'HealthRestored' | 'DownloadFailure' | 'Test';
 const EVENTS = new Set<string>(['Grab', 'Download', 'Upgrade', 'SeriesAdd', 'MovieAdded', 'EpisodeFileDelete', 'MovieFileDelete', 'ManualInteractionRequired', 'Health', 'HealthRestored', 'DownloadFailure', 'Test']);
@@ -318,7 +319,7 @@ export function altMountWatchConfigFromEnv(env: NodeJS.ProcessEnv = process.env)
   return {
     url,
     apiKey,
-    pathMap: (env.ALTMOUNT_PATH_MAP ?? '').split(',').map((p) => p.split('=').map((x) => x.trim()) as [string, string]).filter((p) => p.length === 2 && p[0] && p[1]),
+    pathMap: envPathMap(env.ALTMOUNT_PATH_MAP),
     timeoutMs: Number(env.ALTMOUNT_TIMEOUT_SEC ?? 5) * 1000,
     pollMs: c.watchPollMs,
     pathWaitMs: c.pathWaitMs,

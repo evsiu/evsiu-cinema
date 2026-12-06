@@ -29,10 +29,12 @@ import { insideRoots, janitorPlan, type JanitorMode, type JanitorMovieInput, typ
 import { keepEntriesHold, rowActivity, type KeepEntry, type LedgerRow } from '../../shared/ledger';
 import type { ClearMediaView, JanitorOnNasView, ManageDeleteView, ManageItem, ManageView, JanitorPlanView, JanitorRunView, JanitorStatus, TitleDetail } from '../../shared/types';
 import type { ArrEndpoint } from './arrstatus';
+import { arrCall, type ArrQuery } from './arrhttp';
 import { HttpError } from './errors';
 import { parseTitleId, tmdbTitleId } from './map';
 import type { SeerrClient, SeerrMediaInfo } from './seerr';
 import { createHash, randomBytes } from 'node:crypto';
+import { envOff } from './envparse';
 
 export interface JanitorConfig {
   mode: JanitorMode;
@@ -61,7 +63,7 @@ const num = (v: string | undefined, d: number, min = 0) => {
 export function janitorConfigFromEnv(env: NodeJS.ProcessEnv = process.env): JanitorConfig {
   const m = (env.JANITOR ?? 'on').toLowerCase();
   return {
-    mode: m === 'off' || m === 'false' || m === '0' ? 'off' : m === 'dry' ? 'dry' : 'on',
+    mode: envOff(m) ? 'off' : m === 'dry' ? 'dry' : 'on',
     everyMin: num(env.JANITOR_EVERY_MIN, 30, 1),
     firstMin: num(env.JANITOR_FIRST_MIN, 5, 0),
     finishedGraceH: num(env.JANITOR_FINISHED_GRACE_H, 2),
@@ -171,17 +173,8 @@ export class Janitor {
     return this.d.instances.length > 0;
   }
 
-  private async call<T>(e: ArrEndpoint, method: 'GET' | 'PUT' | 'DELETE', path: string, query: Record<string, string | number | boolean> = {}, body?: unknown): Promise<T> {
-    const qs = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
-    const r = await this.fetchImpl(`${e.url}${path}${qs.size ? `?${qs}` : ''}`, {
-      method,
-      headers: { 'X-Api-Key': e.apiKey, accept: 'application/json', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(method === 'GET' ? 15_000 : 60_000),
-    });
-    if (!r.ok) throw new Error(`${method} ${path} → HTTP ${r.status}`);
-    const t = await r.text();
-    return (t ? JSON.parse(t) : undefined) as T;
+  private call<T>(e: ArrEndpoint, method: 'GET' | 'PUT' | 'DELETE', path: string, query: ArrQuery = {}, body?: unknown): Promise<T> {
+    return arrCall<T>(this.fetchImpl, e, method, path, query, body, method === 'GET' ? 15_000 : 60_000);
   }
 
   private async queued(e: ArrEndpoint, field: 'movieId' | 'seriesId'): Promise<Set<number>> {

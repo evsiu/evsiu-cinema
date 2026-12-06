@@ -34,6 +34,7 @@ import type { Config } from './config';
 import { parseRange } from './headstore';
 import { networkOf } from './ratelimit';
 import { TokenStore } from './security';
+import { envNumber } from './envparse';
 
 const YT_KEY_RE = /^[A-Za-z0-9_-]{11}$/;
 export const isYouTubeKey = (k: unknown): k is string => typeof k === 'string' && YT_KEY_RE.test(k);
@@ -722,17 +723,16 @@ export interface PreviewConfig {
   enabled: boolean;
 }
 function previewConfigFromEnv(cacheDir: string, env: NodeJS.ProcessEnv = process.env): PreviewConfig {
-  const num = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
   return {
     bin: env.YTDLP_BIN || '/usr/local/bin/yt-dlp',
     cachedBin: join(cacheDir, 'bin', 'yt-dlp'),
     ffmpeg: env.FFMPEG || 'ffmpeg',
-    ramBytes: num(env.PREVIEW_RAM_MB, 160) * 1024 * 1024,
-    maxMuxes: Math.max(1, num(env.PREVIEW_MAX_MUXES, 3)),
-    maxResolves: Math.max(1, num(env.PREVIEW_MAX_RESOLVES, 3)),
-    perHour: Math.max(1, num(env.PREVIEW_RESOLVE_PER_HOUR, 300)),
+    ramBytes: envNumber(env.PREVIEW_RAM_MB, 160) * 1024 * 1024,
+    maxMuxes: Math.max(1, envNumber(env.PREVIEW_MAX_MUXES, 3)),
+    maxResolves: Math.max(1, envNumber(env.PREVIEW_MAX_RESOLVES, 3)),
+    perHour: Math.max(1, envNumber(env.PREVIEW_RESOLVE_PER_HOUR, 300)),
     autoUpdate: env.PREVIEW_YTDLP_AUTOUPDATE !== '0' && env.NODE_ENV !== 'test',
-    clipSec: Math.max(5, Math.min(120, num(env.PREVIEW_CLIP_SEC, 60))),
+    clipSec: Math.max(5, Math.min(120, envNumber(env.PREVIEW_CLIP_SEC, 60))),
     enabled: env.PREVIEWS !== 'off',
   };
 }

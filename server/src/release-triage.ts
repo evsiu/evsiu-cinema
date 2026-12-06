@@ -18,6 +18,8 @@ import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget'
 import type { ArticleSource } from './nntp';
 import { EXEC_RX, parseNzb, type Nzb, type NzbFile } from './nzb';
 import { fetchText, type ProwlarrEndpoint } from './nzb-source';
+import { envNumber, envOff } from './envparse';
+import type { AuditSink } from './state';
 
 export type TriageVerdict = 'healthy' | 'dead' | 'unknown';
 export type TriageMode = 'off' | 'dry' | 'on';
@@ -41,20 +43,19 @@ export interface TriageConfig {
   rejectArchives: boolean;
 }
 
-const num = (v: string | undefined, d: number): number => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
 
 export function triageConfigFromEnv(env: NodeJS.ProcessEnv = process.env): TriageConfig {
   const m = (env.RELEASE_TRIAGE ?? 'on').toLowerCase();
   return {
-    mode: m === 'off' || m === 'false' || m === '0' ? 'off' : m === 'dry' ? 'dry' : 'on',
-    topN: Math.max(1, Math.min(8, Math.floor(num(env.TRIAGE_TOP_N, 3)))),
-    batches: Math.max(1, Math.min(5, Math.floor(num(env.TRIAGE_BATCHES, 3)))),
-    perCandidateMs: Math.max(500, num(env.TRIAGE_CANDIDATE_MS, 4500)),
-    graceMs: Math.max(0, num(env.TRIAGE_GRACE_MS, 400)),
-    ttlHealthyMs: num(env.TRIAGE_TTL_HEALTHY_H, 6) * 3_600_000,
-    ttlDeadMs: num(env.TRIAGE_TTL_DEAD_H, 24) * 3_600_000,
-    ttlUnknownMs: num(env.TRIAGE_TTL_UNKNOWN_MIN, 10) * 60_000,
-    maxIdsPerRelease: Math.max(8, Math.min(128, Math.floor(num(env.TRIAGE_MAX_IDS, 64)))),
+    mode: envOff(m) ? 'off' : m === 'dry' ? 'dry' : 'on',
+    topN: Math.max(1, Math.min(8, Math.floor(envNumber(env.TRIAGE_TOP_N, 3)))),
+    batches: Math.max(1, Math.min(5, Math.floor(envNumber(env.TRIAGE_BATCHES, 3)))),
+    perCandidateMs: Math.max(500, envNumber(env.TRIAGE_CANDIDATE_MS, 4500)),
+    graceMs: Math.max(0, envNumber(env.TRIAGE_GRACE_MS, 400)),
+    ttlHealthyMs: envNumber(env.TRIAGE_TTL_HEALTHY_H, 6) * 3_600_000,
+    ttlDeadMs: envNumber(env.TRIAGE_TTL_DEAD_H, 24) * 3_600_000,
+    ttlUnknownMs: envNumber(env.TRIAGE_TTL_UNKNOWN_MIN, 10) * 60_000,
+    maxIdsPerRelease: Math.max(8, Math.min(128, Math.floor(envNumber(env.TRIAGE_MAX_IDS, 64)))),
     maxCache: 1000,
     rejectArchives: (env.TRIAGE_REJECT_ARCHIVES ?? 'on').toLowerCase() !== 'off',
   };
@@ -285,7 +286,7 @@ export interface TriageDeps {
   store?: VerdictStore;
   now?: () => number;
   rand?: () => number;
-  audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
+  audit?: AuditSink;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
 }
 

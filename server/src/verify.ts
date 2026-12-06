@@ -24,7 +24,8 @@ import { open, stat as fsStat } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { basename, extname } from 'node:path';
 import type { LibFile } from './healer';
-import { envMode, envNumber } from './arrhttp';
+import { envMode, envNumber, envPathMap } from './envparse';
+import type { AuditSink } from './state';
 
 export type VerifyMode = 'off' | 'dry' | 'on';
 
@@ -82,7 +83,7 @@ export function verifyConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Verif
     nice: (env.VERIFY_NICE ?? 'on') !== 'off',
     ffprobe: env.FFPROBE && env.FFPROBE !== 'off' ? env.FFPROBE : 'ffprobe',
     ffmpeg: env.FFMPEG || 'ffmpeg',
-    pathMap: (env.WARM_PATH_MAP ?? '').split(',').map((p) => p.split('=').map((x) => x.trim()) as [string, string]).filter((p) => p.length === 2 && p[0] && p[1]),
+    pathMap: envPathMap(env.WARM_PATH_MAP),
   };
 }
 
@@ -368,7 +369,7 @@ export interface VerifyDeps {
   runtimeMin?: (f: LibFile) => Promise<number | undefined> | number | undefined;
   /** the verdicts changed what is available: re-read the library index for these keys ("movie:1", "tv:2") */
   onChange?: (keys: string[]) => void;
-  audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
+  audit?: AuditSink;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
   now?: () => number;
   /** every verdict of the sweep, in any mode (proven sources: a pass is proof, a fail ends it) */

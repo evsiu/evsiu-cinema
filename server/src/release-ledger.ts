@@ -12,6 +12,7 @@
 // RELEASE_LEDGER=off disables reads, writes and the pre-filter's use of it. Nothing here chooses a quality: it only orders / skips releases
 // the arr's own decision engine already approved.
 import { releaseGroupOf } from './release-prefilter';
+import { envNumber, envOff } from './envparse';
 
 export interface LedgerStore {
   load(): { key: string; value: string; at: number }[];
@@ -28,8 +29,7 @@ export interface LedgerConfig {
 
 export function ledgerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LedgerConfig {
   const m = (env.RELEASE_LEDGER ?? 'on').toLowerCase();
-  const n = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
-  return { enabled: !(m === 'off' || m === 'false' || m === '0'), goodMs: n(env.RELEASE_LEDGER_GOOD_DAYS, 120) * 86_400_000, badMs: n(env.RELEASE_LEDGER_BAD_DAYS, 10) * 86_400_000, max: 3000 };
+  return { enabled: !envOff(m), goodMs: envNumber(env.RELEASE_LEDGER_GOOD_DAYS, 120) * 86_400_000, badMs: envNumber(env.RELEASE_LEDGER_BAD_DAYS, 10) * 86_400_000, max: 3000 };
 }
 
 export interface GoodRelease {

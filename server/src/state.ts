@@ -429,10 +429,14 @@ export interface AuditEntry {
   detail?: Record<string, unknown>;
 }
 
+export interface AuditInput { actor?: string; actorName?: string; action: string; target?: string; ip?: string; ok?: boolean; detail?: Record<string, unknown> }
+/** where the pipeline jobs write their audit rows (AuditLog in the app; a stub or nothing in tests) */
+export interface AuditSink { add(e: AuditInput): void }
+
 /** Append-only audit trail of admin and profile actions (rows are never updated; pruned after `keepDays`). */
 export class AuditLog {
   constructor(private db: DatabaseSync) {}
-  add(e: { actor?: string; actorName?: string; action: string; target?: string; ip?: string; ok?: boolean; detail?: Record<string, unknown> }, at = Date.now()): void {
+  add(e: AuditInput, at = Date.now()): void {
     this.db
       .prepare('INSERT INTO audit (at, actor, actor_name, action, target, ip, ok, detail) VALUES (?,?,?,?,?,?,?,?)')
       .run(at, e.actor ?? null, e.actorName ?? null, e.action, e.target ?? null, e.ip ?? null, e.ok === false ? 0 : 1, e.detail ? JSON.stringify(e.detail) : null);
