@@ -2,7 +2,7 @@
 
 Everything needed to stand the streaming stack up on the Proxmox box (UGREEN DXP6800 Pro, i5-1235U, 96 GB), in one
 unprivileged LXC next to the TrueNAS VM, configured end to end by an idempotent CLI. **Nothing in here has been run on
-the NAS**: the sandbox that built it cannot reach 192.168.12.x, Docker Hub or GHCR. What *was* run is listed under
+the NAS**: the sandbox that built it cannot reach the home LAN, Docker Hub or GHCR. What *was* run is listed under
 "Validation". Start with [RUNBOOK.md](RUNBOOK.md).
 
 | File | What |
@@ -181,7 +181,7 @@ image `${EVSIU_IMAGE}`. The rclone VFS metadata mount moved to `${CACHE}/rclone/
 `compose.yml` passes the memory-controller inputs as `MEM_MEMINFO`, `MEM_HOST_MEMINFO`, `MEM_CGROUP_DIR`, `MEM_PSI`,
 `MEM_FLOOR_GB`, and the head store as `HEADSTORE_DIR` (NVMe, page cache) / `HEADSTORE_PINNED_DIR` +
 `HEADSTORE_PINNED_GB` (tmpfs) — MEMORY.md, last section. Rename in compose.yml if the BFF uses other names. Also corrected
-versus `compose.example.yml`: `TRUSTED_PROXIES` = NPM on TrueNAS (192.168.12.90/32), `LAN_CIDRS` = 192.168.12.0/24,
+versus `compose.example.yml`: `TRUSTED_PROXIES` = NPM on TrueNAS (<NAS_IP>/32), `LAN_CIDRS` = <LAN_SUBNET>,
 `RCLONE_MOUNT_ROOT` = `/mnt/remote/nzbdav`, and rclone needs `--links --use-cookies` for NzbDav's symlinks.
 
 ## Developing the bundle

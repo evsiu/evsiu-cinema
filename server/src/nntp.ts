@@ -11,6 +11,7 @@
 // NNTP_PROBE_CONNS (6), NNTP_CMD_TIMEOUT_SEC (20), NNTP_RETRIES (3).
 import net from 'node:net';
 import tls from 'node:tls';
+import { envNumber } from './envparse';
 
 export interface NntpConfig {
   host: string;
@@ -39,11 +40,6 @@ export interface FetchResult {
   detail?: string;
 }
 
-const num = (v: string | undefined, d: number): number => {
-  const n = v === undefined || v === '' ? NaN : Number(v);
-  return Number.isFinite(n) ? n : d;
-};
-
 /** null when NNTP_HOST is not set (probing disabled) */
 export function nntpConfigFromEnv(env: NodeJS.ProcessEnv = process.env): NntpConfig | null {
   const host = (env.NNTP_HOST ?? '').trim();
@@ -51,14 +47,14 @@ export function nntpConfigFromEnv(env: NodeJS.ProcessEnv = process.env): NntpCon
   const tlsOff = ['off', 'false', '0', 'no'].includes((env.NNTP_TLS ?? 'on').toLowerCase());
   return {
     host,
-    port: num(env.NNTP_PORT, tlsOff ? 119 : 563),
+    port: envNumber(env.NNTP_PORT, tlsOff ? 119 : 563),
     user: env.NNTP_USER ?? '',
     pass: env.NNTP_PASS ?? '',
     tls: !tlsOff,
-    maxConns: Math.max(1, Math.min(32, Math.floor(num(env.NNTP_PROBE_CONNS, 6)))),
+    maxConns: Math.max(1, Math.min(32, Math.floor(envNumber(env.NNTP_PROBE_CONNS, 6)))),
     connectTimeoutMs: 15_000,
-    cmdTimeoutMs: num(env.NNTP_CMD_TIMEOUT_SEC, 20) * 1000,
-    retries: Math.max(0, Math.floor(num(env.NNTP_RETRIES, 3))),
+    cmdTimeoutMs: envNumber(env.NNTP_CMD_TIMEOUT_SEC, 20) * 1000,
+    retries: Math.max(0, Math.floor(envNumber(env.NNTP_RETRIES, 3))),
     retryBaseMs: 750,
   };
 }

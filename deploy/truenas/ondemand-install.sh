@@ -4,7 +4,7 @@
 # qBittorrent / Cleanuparr / Maintainerr configured through their APIs. Nothing new is stored permanently: a title in
 # the library is a symlink into the mount, played straight from Usenet through rclone's bounded (60 GB, 12 h) NVMe cache.
 #
-# Run as root in System → Shell (after `sudo -i`, then `bash`). Copy this file into \\192.168.12.90\backups\incoming
+# Run as root in System → Shell (after `sudo -i`, then `bash`). Copy this file into \\<NAS_IP>\backups\incoming
 # under a NEW name each revision (OneDrive keeps stale copies of reused names), e.g. ondemand-install-r1.sh:
 #   bash /mnt/tank/backups/incoming/ondemand-install-r1.sh            first install / re-run (idempotent)
 #   bash … --usenet     re-enter the Usenet provider          bash … --qbit   re-enter the qBittorrent login
@@ -18,7 +18,6 @@ echo "evsiu on-demand installer $REV"
 
 APPS=${OD_APPS_ROOT:-/mnt/apps}
 TANK=${OD_TANK_ROOT:-/mnt/tank}
-LAN=${OD_LAN_HOST:-192.168.12.90}
 APPDATA=$APPS/appdata
 BASE=$APPDATA/evsiu-ondemand
 MOUNT=$BASE/mount
@@ -29,6 +28,11 @@ ENVF=$BASE/ondemand.env
 LIB=$BASE/ondemand.py
 APP=evsiu-ondemand
 EVSIU_ENV=$APPDATA/evsiu-cinema/app.env
+# this NAS's LAN address (the other apps are reached on it): OD_LAN_HOST, else NAS_IP from evsiu-cinema's app.env
+# (install.sh writes it; kept out of git), else the address of the default route's interface
+LAN=${OD_LAN_HOST:-$(sed -n 's/^NAS_IP=//p' "$EVSIU_ENV" 2>/dev/null | tail -1 || true)}
+[ -n "$LAN" ] || LAN=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' || true)
+[ -n "$LAN" ] || { echo "set NAS_IP=<this NAS's LAN address> in $EVSIU_ENV (or OD_LAN_HOST)" >&2; exit 1; }
 # pinned images (deploy/README.md "Image tags", looked up 2026-10-17). AltMount v0.3.2 is the newest tag of
 # kipsilabs/altmount (formerly javi11/altmount); its release job pushes ghcr.io/<repo> and laris11/altmount, so the
 # namespace depends on when the repo moved — the installer pulls the first that exists and pins that.
@@ -109,7 +113,7 @@ import json, os, socket, ssl, sys, time, difflib, urllib.request, urllib.error, 
 E = os.environ.get
 STATE = E('OD_STATE', '/tmp/ondemand-state.json')
 MOUNT = E('OD_MOUNT', '/mnt/apps/appdata/evsiu-ondemand/mount')
-LAN = E('OD_LAN_HOST', '192.168.12.90')
+LAN = E('OD_LAN_HOST', '127.0.0.1')   # the shell part always exports the real one
 KEEP_TAGS = ['prewarm', 'evsiu-keep']
 BLOCK_NAMES = ['*.exe', '*.scr', '*.lnk', '*.bat', '*.cmd', '*.com', '*.pif', '*.vbs', '*.vbe', '*.wsf', '*.hta',
                '*.msi', '*.ps1', '*.jar', '*.zipx']
@@ -304,7 +308,7 @@ def altmount_sections():
 
 # AltMount v0.3.2 panics at startup ("[CORS] 'AllowCredentials' is true, but 'AllowOrigins' cannot be '*'") unless
 # api.allowed_origins lists real origins
-AM_ORIGINS = ['http://%s:%s' % (E('OD_LAN_HOST', '192.168.12.90'), E('OD_ALTMOUNT_PORT', '3002')), 'http://localhost:%s' % E('OD_ALTMOUNT_PORT', '3002'), 'http://127.0.0.1:%s' % E('OD_ALTMOUNT_PORT', '3002')]
+AM_ORIGINS = ['http://%s:%s' % (LAN, E('OD_ALTMOUNT_PORT', '3002')), 'http://localhost:%s' % E('OD_ALTMOUNT_PORT', '3002'), 'http://127.0.0.1:%s' % E('OD_ALTMOUNT_PORT', '3002')]
 
 
 def altmount_first_config():

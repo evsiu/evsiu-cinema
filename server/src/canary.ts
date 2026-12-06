@@ -9,6 +9,8 @@
 //   Its indexer spend is the budget's own `canary` consumer (20 / day, keeps a reserve); the arr search it triggers is one query per run.
 import { arrCall } from './arrhttp';
 import type { ArrEndpoint } from './arrstatus';
+import { envNumber } from './envparse';
+import type { AuditSink } from './state';
 
 export type CanaryKind = 'episode' | 'movie';
 export const CANARY_TAG = 'evsiu-canary';
@@ -27,19 +29,18 @@ export interface CanaryConfig {
 }
 
 export function canaryConfigFromEnv(env: NodeJS.ProcessEnv = process.env): CanaryConfig {
-  const n = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
   const m = (env.CANARY ?? 'off').toLowerCase();
-  const tvdb = n(env.CANARY_EPISODE_TVDB, 0);
-  const tmdb = n(env.CANARY_MOVIE_TMDB, 0);
+  const tvdb = envNumber(env.CANARY_EPISODE_TVDB, 0, 0);
+  const tmdb = envNumber(env.CANARY_MOVIE_TMDB, 0, 0);
   return {
     mode: m === 'on' || m === 'true' || m === '1' ? 'on' : m === 'dry' ? 'dry' : 'off',
     deleteOn: (env.CANARY_DELETE ?? 'off').toLowerCase() === 'on',
-    episode: tvdb ? { tvdbId: tvdb, season: n(env.CANARY_EPISODE_SEASON, 1), episode: n(env.CANARY_EPISODE_NUMBER, 1) } : undefined,
+    episode: tvdb ? { tvdbId: tvdb, season: envNumber(env.CANARY_EPISODE_SEASON, 1, 0), episode: envNumber(env.CANARY_EPISODE_NUMBER, 1, 0) } : undefined,
     movieTmdbId: tmdb || undefined,
-    stageTimeoutMs: n(env.CANARY_STAGE_TIMEOUT_S, 300) * 1000,
-    pollMs: n(env.CANARY_POLL_MS, 2000),
-    keepRuns: n(env.CANARY_KEEP_RUNS, 60),
-    hour: n(env.CANARY_HOUR, 3),
+    stageTimeoutMs: envNumber(env.CANARY_STAGE_TIMEOUT_S, 300, 0) * 1000,
+    pollMs: envNumber(env.CANARY_POLL_MS, 2000, 0),
+    keepRuns: envNumber(env.CANARY_KEEP_RUNS, 60, 0),
+    hour: envNumber(env.CANARY_HOUR, 3, 0),
   };
 }
 
@@ -83,7 +84,7 @@ export class Canary {
   private running = false;
   constructor(
     readonly cfg: CanaryConfig,
-    private d: { ops?: CanaryOps; store?: CanaryStore; audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void }; busy?: () => boolean; sleep?: (ms: number) => Promise<void>; now?: () => number },
+    private d: { ops?: CanaryOps; store?: CanaryStore; audit?: AuditSink; busy?: () => boolean; sleep?: (ms: number) => Promise<void>; now?: () => number },
   ) {
     for (const id of d.store?.load() ?? []) this.mine.add(id);
   }

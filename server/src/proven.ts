@@ -8,8 +8,9 @@
 //   demote    only after repeated file faults in fresh sessions AND (the NNTP prober says dead OR a decode check fails twice)
 //   reverify  one proven file at a time, a few per day, never while anyone streams (a takedown is caught before play)
 import type { LibFile } from './healer';
-import { envMode, envNumber } from './arrhttp';
+import { envMode, envNumber } from './envparse';
 import { CORRUPTION, pathTail } from './verify';
+import type { AuditSink } from './state';
 
 export interface ProvenConfig {
   mode: 'on' | 'off';
@@ -164,7 +165,7 @@ export interface ProvenDeps {
   busy?: () => boolean;
   /** the set of titles ("movie:1", "tv:2") whose availability changed */
   onChange?: (keys: string[]) => void;
-  audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
+  audit?: AuditSink;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
   now?: () => number;
 }

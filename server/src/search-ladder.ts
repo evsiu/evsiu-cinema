@@ -17,6 +17,7 @@ import { sharedIndexerBudget } from './indexer-budget';
 import { looksLikePack, type HedgedSearch, type Hit, titleMatchesEpisode } from './hedged-search';
 import type { ArrRelease, PrefilterRequest, SearchLadderHook } from './release-prefilter';
 import { triageSig, type TriageCandidate } from './release-triage';
+import { envNumber, envOff } from './envparse';
 
 export interface LadderConfig {
   enabled: boolean;
@@ -29,16 +30,15 @@ export interface LadderConfig {
   retryMs: number[];
 }
 
-const num = (v: string | undefined, d: number): number => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
 
 export function ladderConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LadderConfig {
   const m = (env.SEARCH_LADDER ?? 'on').toLowerCase();
   return {
-    enabled: !(m === 'off' || m === 'false' || m === '0'),
-    deadlineMs: num(env.LADDER_DEADLINE_SEC, 30) * 1000,
-    rungMs: num(env.LADDER_RUNG_SEC, 4) * 1000,
+    enabled: !envOff(m),
+    deadlineMs: envNumber(env.LADDER_DEADLINE_SEC, 30) * 1000,
+    rungMs: envNumber(env.LADDER_RUNG_SEC, 4) * 1000,
     packs: (env.LADDER_PACKS ?? 'on').toLowerCase() !== 'off',
-    maxAltTitles: Math.max(0, Math.floor(num(env.LADDER_ALT_TITLES, 3))),
+    maxAltTitles: Math.max(0, Math.floor(envNumber(env.LADDER_ALT_TITLES, 3))),
     retryMs: (env.LADDER_RETRY_SEC ?? '120,600,3600').split(',').map((x) => Number(x) * 1000).filter((x) => Number.isFinite(x) && x > 0),
   };
 }

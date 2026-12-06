@@ -58,7 +58,7 @@ without signing. That proves it compiles. It doesn't produce an installable buil
 | **Apple Developer Program** | $99/yr | **1 year** per install, re-signed from Xcode | Same as above with your paid team. Ad-hoc / development provisioning. |
 | **TestFlight** | $99/yr | each build **90 days**; testers install from the TestFlight app | Archive in Xcode → upload to App Store Connect → internal testing (no review for internal testers) → install TestFlight on the Apple TV. It needs an app icon and top-shelf image set (an `Assets.xcassets` brand-asset stack, not included yet). |
 
-### Away from home (and at the Sausalito house)
+### Away from home (and at the second house)
 Install **Tailscale** from the tvOS App Store (tvOS 17 or later) and sign in to the same tailnet. With the home subnet
 route and split DNS from deploy/RUNBOOK.md §8.5, `https://media.evsiu.com` (and Jellyfin for Swiftfin/Infuse) resolve
 to the home LAN path through WireGuard; nothing in the app changes. The first-run check refuses the Cloudflare tunnel,

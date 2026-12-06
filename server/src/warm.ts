@@ -20,6 +20,7 @@ import { execFile } from 'node:child_process';
 import { open, realpath } from 'node:fs/promises';
 import { binPackets, planStart, ThroughputEstimator, type PlanDecision } from '../../shared/quality/smartstart';
 import { usenetIngestMbps } from '../../shared/sim/startpath';
+import { envPathMap } from './envparse';
 
 export interface WarmConfig {
   /** local roots the BFF may read (the read-only mount of the remote media), e.g. /mnt/remote */
@@ -47,7 +48,7 @@ export interface WarmConfig {
 export function warmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WarmConfig {
   return {
     roots: (env.WARM_ROOTS ?? '/mnt/remote').split(',').map((s) => s.trim()).filter(Boolean),
-    pathMap: (env.WARM_PATH_MAP ?? '').split(',').map((p) => p.split('=').map((x) => x.trim()) as [string, string]).filter((p) => p.length === 2 && p[0] && p[1]),
+    pathMap: envPathMap(env.WARM_PATH_MAP),
     maxJobs: Number(env.WARM_MAX_JOBS ?? 2),
     chunkBytes: Number(env.WARM_CHUNK_MB ?? 8) * 1024 * 1024,
     cacheMaxBytes: Number(env.VFS_CACHE_MAX_GB ?? 200) * 1e9 * 0.8,

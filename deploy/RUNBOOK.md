@@ -5,6 +5,10 @@ Phases in order. Each has Edison's **hands-on** time (typing, clicking, reading 
 from the sandbox that wrote it — the scripts were dry-run, shellchecked and contract-tested (deploy/README.md).
 Where the TrueNAS web shell is mentioned: it corrupts pastes over ~5 KB, so copy files with `scp`/Filebrowser instead.
 
+Addresses in angle brackets (`<NAS_IP>`, `<LXC_IP>`, `<PROXMOX_IP>`, `<LAN_SUBNET>`, `<router IP>`) are this home network's
+real values. They are kept out of git: see `local/network.env` in your checkout (untracked; copy `local.example/network.env`)
+and `/mnt/apps/appdata/evsiu-cinema/app.env` on the NAS. The scripts read them from there.
+
 | # | Phase | Hands-on | Wall clock |
 |---|---|---:|---:|
 | 0 | Accounts and keys you need | 15 min (if accounts exist) | — |
@@ -55,9 +59,9 @@ Rollback: `rm /etc/modprobe.d/{zfs,i915}.conf /etc/sysctl.d/90-evsiu.conf /etc/d
 ## 2. TrueNAS — 15 min hands-on, 25 min wall clock
 1. **Datasets**: `tank/media` (and `tank/backups`) owned by `apps:apps` (568) — Datasets → tank/media → Permissions →
    owner `apps`, group `apps`, apply recursively only if the dataset is new.
-2. **NFS shares** (Shares → NFS → Add): path `/mnt/tank/media`, **Hosts: `192.168.12.89`** (the Proxmox host is the only
+2. **NFS shares** (Shares → NFS → Add): path `/mnt/tank/media`, **Hosts: `<PROXMOX_IP>`** (the Proxmox host is the only
    client — the LXC never mounts NFS itself), *Mapall User* `apps`, *Mapall Group* `apps`. Same for `/mnt/tank/backups`.
-   Keep the existing `192.168.12.0/24` limit on other shares. NFSv4 on.
+   Keep the existing `<LAN_SUBNET>` limit on other shares. NFSv4 on.
 3. **RAM 15 → 20 GiB** (the VM must be stopped; its RAM is pinned by the SATA passthrough):
    ```sh
    qm shutdown 100 && qm wait 100
@@ -65,14 +69,14 @@ Rollback: `rm /etc/modprobe.d/{zfs,i915}.conf /etc/sysctl.d/90-evsiu.conf /etc/d
    qm set 100 --startup order=1,up=120            # TrueNAS first; the media CT waits for its NFS anyway
    qm start 100
    ```
-Verify (Proxmox host): `showmount -e 192.168.12.90` lists both exports; `qm config 100 | grep -E 'memory|balloon'`.
+Verify (Proxmox host): `showmount -e <NAS_IP>` lists both exports; `qm config 100 | grep -E 'memory|balloon'`.
 Rollback: `qm set 100 --memory 15360`; delete the two shares.
 
 ## 3. Create the media LXC — 5 min hands-on, 15 min wall clock
 ```sh
 cd /root/evsiu-cinema/deploy/proxmox
-./create-lxc.sh --dry-run
-./create-lxc.sh --bundle /root/evsiu-cinema     # CT 120 "media": 56 GiB limit / 52 high, cache zvol, NFS, iGPU, Docker
+./create-lxc.sh --truenas <NAS_IP> --dry-run
+./create-lxc.sh --truenas <NAS_IP> --bundle /root/evsiu-cinema   # CT 120 "media": 56 GiB limit / 52 high, cache zvol, NFS, iGPU, Docker
 ```
 It prints the CT's render gid. Verify:
 ```sh
@@ -81,9 +85,9 @@ pct exec 120 -- df -h /srv/appdata /srv/cache /mnt/media /mnt/backups
 pct exec 120 -- docker info --format '{{.Driver}} {{.LoggingDriver}}'      # overlay2 local
 pct exec 120 -- findmnt -no PROPAGATION /mnt/remote                       # shared
 cat /sys/fs/cgroup/lxc/120/memory.max /sys/fs/cgroup/lxc/120/memory.high
-./create-lxc.sh                                  # second run: "0 change(s)"
+./create-lxc.sh --truenas <NAS_IP>                # second run: "0 change(s)"
 ```
-Reserve the CT's MAC → 192.168.12.91 on the Nighthawk (Advanced → Setup → LAN Setup → Address Reservation).
+Reserve the CT's MAC → <LXC_IP> on the Nighthawk (Advanced → Setup → LAN Setup → Address Reservation).
 Rollback: `pct stop 120 && pct destroy 120 --purge`; `zfs destroy nvme-pool/evsiu-cache`; remove the three
 `/mnt/evsiu` lines from `/etc/fstab` and the two `root:568:1` lines from `/etc/subuid` / `/etc/subgid`.
 
@@ -139,7 +143,7 @@ The "Notes" block lists the manual items of phase 7. Rollback per service: each 
   indexer (it never lowers a higher value you set).
 - **Servarr logins** (Radarr ×2, Sonarr ×2, Prowlarr, Sportarr): open each once from the LAN and create the Forms login.
 - **Sportarr**: Leagues → follow your teams/leagues.
-- **FastChannels** (`http://192.168.12.91:5523/admin/`): set the server URL, enable sources, build a feed; put the M3U
+- **FastChannels** (`http://<LXC_IP>:5523/admin/`): set the server URL, enable sources, build a feed; put the M3U
   and XMLTV URLs into `.env` (`FAST_M3U_URL`, `XMLTV_URL`) and re-run `setup apply`.
 - **Bazarr**: OpenSubtitles.com credentials into `.env`, re-run `setup apply` (or leave Podnapisi only).
 - **Cleanuparr / Seerr / NzbDav / Maintainerr**: nothing (CLI-configured); change the generated admin passwords if
@@ -148,7 +152,7 @@ The "Notes" block lists the manual items of phase 7. Rollback per service: each 
 ## 8. NPM, AdGuard, Cloudflare Access, Tailscale — 35 min hands-on
 Goal: **one name, `https://media.evsiu.com`, that takes the fast LAN path at home and over Tailscale**, and only
 falls back to the Cloudflare tunnel (browse/request, no video — ACCESS.md) when Tailscale is off. HTTPS matters: the
-PWA install and the service worker only work in a secure context, and `http://192.168.12.91:8095` is not one.
+PWA install and the service worker only work in a secure context, and `http://<LXC_IP>:8095` is not one.
 
 **8.1 A real certificate for the LAN name (NPM, DNS-01).** Cloudflare dashboard → My Profile → API Tokens → Create
 token → template *Edit zone DNS* → Zone Resources: *Include · Specific zone · evsiu.com* → create, copy. NPM (TrueNAS)
@@ -156,12 +160,12 @@ token → template *Edit zone DNS* → Zone Resources: *Include · Specific zone
 Challenge** → DNS provider *Cloudflare* → credentials `dns_cloudflare_api_token = <token>` → Save. No port has to be
 open: the challenge is a TXT record, and NPM renews it by itself.
 
-**8.2 Proxy hosts** (NPM → Hosts → Proxy Hosts) → `http://192.168.12.91:<port>`, each with that certificate, *Force
-SSL*, *HTTP/2*, *Websockets support*: `media.evsiu.com` → 8095 (plus README's `/api/stream/` no-buffering block under
+**8.2 Proxy hosts** (NPM → Hosts → Proxy Hosts) → `http://<LXC_IP>:<port>`, each with that certificate, *Force
+SSL*, *HTTP/2*, *Websockets support*: `media.evsiu.com` → 8095 (plus the `/api/stream/` no-buffering block from [docs/deploy-standalone.md](../docs/deploy-standalone.md) under
 *Advanced*), `jellyfin.evsiu.com` → 8096, `requests.evsiu.com` → 5055.
 
 **8.3 AdGuard Home** (TrueNAS) → Filters → DNS rewrites: `media.evsiu.com`, `jellyfin.evsiu.com`,
-`requests.evsiu.com` → `192.168.12.90` (NPM). The Nighthawk hands out AdGuard as the LAN's DNS server (DHCP → DNS).
+`requests.evsiu.com` → `<NAS_IP>` (NPM). The Nighthawk hands out AdGuard as the LAN's DNS server (DHCP → DNS).
 
 **8.4 Cloudflare**: tunnel routes go to NPM only (hard-won lesson: a route that bypasses NPM breaks the name); an
 Access application per hostname (email one-time PIN). The app refuses video that arrives through the tunnel
@@ -171,10 +175,10 @@ Access application per hostname (email one-time PIN). The app refuses video that
 1. Subnet router for the home LAN, on an always-on box — preferably **the TrueNAS host itself** (the TrueNAS Tailscale
    app, or the node that already has 100.76.102.67), else the Proxmox host
    (`curl -fsSL https://tailscale.com/install.sh | sh`):
-   `tailscale set --advertise-routes=192.168.12.0/24` → admin console → Machines → that machine → *Edit route
-   settings* → approve `192.168.12.0/24`. Phones, Fire TV, Android TV and Apple TV accept subnet routes automatically
+   `tailscale set --advertise-routes=<LAN_SUBNET>` → admin console → Machines → that machine → *Edit route
+   settings* → approve `<LAN_SUBNET>`. Phones, Fire TV, Android TV and Apple TV accept subnet routes automatically
    (Linux clients need `--accept-routes`).
-2. **Split DNS**: admin console → **DNS** → Nameservers → *Add nameserver* → *Custom* → `192.168.12.90` (AdGuard) →
+2. **Split DNS**: admin console → **DNS** → Nameservers → *Add nameserver* → *Custom* → `<NAS_IP>` (AdGuard) →
    turn on **Restrict to domain** → `evsiu.com` → Save. Now a tailnet device asks AdGuard (over the subnet route) for
    every `*.evsiu.com` name, gets the NPM LAN address, and talks to NPM through WireGuard — same certificate, same
    URL, video allowed. Other names keep resolving normally (MagicDNS can stay on).
@@ -183,22 +187,22 @@ Access application per hostname (email one-time PIN). The app refuses video that
    default, so NPM may see the router's LAN IP instead. Check once: phone on cellular + Tailscale → open the app →
    NPM → the proxy host's access log (`/data/logs/proxy-host-*_access.log` on the NPM app) shows the client address.
    - `100.x.y.z` → nothing to do (typical when the subnet router runs on the same host as NPM).
-   - `192.168.12.N` (the router's IP) → either list the LAN *without* that address in `.env` and recreate the app, e.g.
-     for N = 89: `LAN_CIDRS=192.168.12.0/26,192.168.12.64/28,192.168.12.80/29,192.168.12.88/32,192.168.12.90/31,192.168.12.92/30,192.168.12.96/27,192.168.12.128/25`
+   - `<router IP>` (the router's IP) → either list the LAN *without* that address in `.env` and recreate the app, e.g.
+     for a router at .89: `LAN_CIDRS=<LAN>.0/26,<LAN>.64/28,<LAN>.80/29,<LAN>.88/32,<LAN>.90/31,<LAN>.92/30,<LAN>.96/27,<LAN>.128/25`
      → `docker compose up -d evsiu-cinema`; or (Linux subnet router only) `tailscale set --snat-subnet-routes=false`
-     plus a static route `100.64.0.0/10 → 192.168.12.N` on the Nighthawk (Advanced → Advanced Setup → Static Routes —
+     plus a static route `100.64.0.0/10 → <router IP>` on the Nighthawk (Advanced → Advanced Setup → Static Routes —
      **V**, verify the menu on your firmware) so replies find their way back.
 
-**8.6 The Sausalito house (TVs without a Tailscale client).** Best: a Fire TV / Shield / Apple TV with Tailscale on
+**8.6 The second house (TVs without a Tailscale client).** Best: a Fire TV / Shield / Apple TV with Tailscale on
 each TV that matters (ACCESS.md) — nothing else to run. For the Samsung/LG apps themselves, add a **site-to-site
-subnet router** at Sausalito (Tailscale's "site-to-site networking" recipe): a small always-on Linux box there
+subnet router** at the second house (Tailscale's "site-to-site networking" recipe): a small always-on Linux box there
 (Raspberry Pi 5, N100 mini PC, or a GL.iNet travel router with Tailscale built in) with
-`tailscale set --advertise-routes=<Sausalito LAN> --accept-routes --snat-subnet-routes=false` and IP forwarding on;
-approve its route; on the Sausalito router a static route `192.168.12.0/24 → <that box>`; in Phoenix the Linux subnet
-router also needs `--snat-subnet-routes=false` and the Nighthawk the reverse route (`<Sausalito LAN> → 192.168.12.N`).
-DNS for those TVs: point the Sausalito router's DNS at `192.168.12.90` (reachable now) or give the TVs that DNS
-server manually. **The two LANs must not overlap** — if Sausalito is also a T-Mobile gateway on `192.168.12.0/24`,
-renumber the Sausalito LAN first (e.g. `192.168.20.0/24`). These Sausalito clients arrive as their own LAN addresses:
+`tailscale set --advertise-routes=<second-house LAN> --accept-routes --snat-subnet-routes=false` and IP forwarding on;
+approve its route; on the second house's router a static route `<LAN_SUBNET> → <that box>`; at home the Linux subnet
+router also needs `--snat-subnet-routes=false` and the Nighthawk the reverse route (`<second-house LAN> → <router IP>`).
+DNS for those TVs: point the second house router's DNS at `<NAS_IP>` (reachable now) or give the TVs that DNS
+server manually. **The two LANs must not overlap** — if the second house's router also uses `<LAN_SUBNET>`,
+renumber the second-house LAN first (e.g. `<another private /24>`). These second-house clients arrive as their own LAN addresses:
 leave them out of `LAN_CIDRS` so the remote cap (about 8 Mbps per stream, the home upload) applies.
 
 Verify:
@@ -206,7 +210,7 @@ Verify:
 curl -s https://media.evsiu.com/api/config                      # from the LAN: "mode":"live","via":"lan"
 # phone on cellular, Tailscale on:   https://media.evsiu.com   → plays video; Safari shows the padlock
 # phone on cellular, Tailscale off:  the Cloudflare Access login, then "browse and request only"
-dig +short media.evsiu.com @192.168.12.90                        # 192.168.12.90
+dig +short media.evsiu.com @<NAS_IP>                        # <NAS_IP>
 ```
 Rollback: delete the nameserver in Tailscale → DNS; un-approve the route; the tunnel path is unaffected.
 
@@ -221,7 +225,7 @@ docker exec jellyfin /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -init_hw_devic
   -vf 'vpp_qsv=w=1920:h=1080:tonemap=1:format=nv12' -c:v hevc_qsv -low_power 1 -f null - 2>&1 | tail -3
 # expect speed ≥ 3x; on the host meanwhile: intel_gpu_top   (Video/VideoEnhance busy, Render/3D low)
 for p in 8096/health 5055/api/v1/status 7878/ping 7879/ping 8989/ping 8990/ping 9696/ping 1867/ping 6767/api/system/ping 11011/health 8095/healthz; do
-  printf '%-22s ' "$p"; curl -s -o /dev/null -w '%{http_code}\n' "http://192.168.12.91:$p"; done      # all 200
+  printf '%-22s ' "$p"; curl -s -o /dev/null -w '%{http_code}\n' "http://<LXC_IP>:$p"; done      # all 200
 ```
 Known-good test title, no Usenet involved: put the Blender Foundation's *Big Buck Bunny* (CC-BY) 4K file into
 `/mnt/media/keep/movies/Big Buck Bunny (2008) [tmdbid-10378]/` and play it from the app — this isolates the player,
@@ -286,10 +290,10 @@ version tags get versioned releases. The `apk-fetch` service downloads them ever
 Resource owner *evsiu* → *Only select repositories*: `evsiu-cinema` → Repository permissions → **Contents: Read-only**
 (Metadata: read-only is added automatically) → expiry ≤ 1 year → into `.env` as `GITHUB_RELEASE_TOKEN` →
 `docker compose up -d apk-fetch`. Check: `docker compose logs apk-fetch` ("SHA256 verified"), then
-`curl -sI http://192.168.12.91:8095/get/firetv` → `302` to `/get/evsiu-cinema-androidtv.apk`. Token expired → the
+`curl -sI http://<LXC_IP>:8095/get/firetv` → `302` to `/get/evsiu-cinema-androidtv.apk`. Token expired → the
 container turns unhealthy → the watchdog tells you.
 
-**Usenet backend: NzbDav ↔ AltMount** (README "Usenet backend"). In `.env`: `USENET_BACKEND=altmount` and
+**Usenet backend: NzbDav ↔ AltMount** ([docs/playback.md](../docs/playback.md)). In `.env`: `USENET_BACKEND=altmount` and
 `altmount` instead of `usenet-direct` in `COMPOSE_PROFILES` → `./seed.sh` (re-points rclone, writes AltMount's
 first-run config) → `docker compose up -d --remove-orphans` → `docker compose run --rm setup apply` (creates the
 AltMount admin, replaces the *NzbDav* download client with *AltMount* in Radarr ×2, Sonarr ×2 and Sportarr) →
@@ -338,8 +342,8 @@ NAS (§8.5). If it says Jellyfin couldn't produce the video, read Jellyfin's log
 | Bad app update | `./app-update.sh rollback` |
 | Bad image update (other services) | set the previous tag in `.env`, `docker compose up -d <svc>` |
 | Progress / profiles lost or damaged | `./ledger-restore.sh --list`, then `./ledger-restore.sh [file]` |
-| No video away from home | Tailscale on? `dig +short media.evsiu.com` on the device's network must be `192.168.12.90` (§8.5) |
+| No video away from home | Tailscale on? `dig +short media.evsiu.com` on the device's network must be `<NAS_IP>` (§8.5) |
 | `/get/firetv` says "no APK published" | `docker compose logs apk-fetch` — token missing/expired, or CI has not published `android-latest` yet |
-| CT won't start (hook waits for NFS) | TrueNAS VM up? `showmount -e 192.168.12.90`; `EVSIU_NFS_TIMEOUT` default 600 s |
+| CT won't start (hook waits for NFS) | TrueNAS VM up? `showmount -e <NAS_IP>`; `EVSIU_NFS_TIMEOUT` default 600 s |
 | Memory pressure | MEMORY.md "What happens in each pressure scenario"; `cat /sys/fs/cgroup/lxc/120/memory.{current,high,pressure}` |
 | Back out of the LXC entirely | `pct stop 120`; the old TrueNAS containers are untouched until you remove them |

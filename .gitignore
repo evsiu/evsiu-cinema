@@ -15,3 +15,8 @@ clients/**/.gradle/
 clients/webos/dist/
 .DS_Store
 .claude/worktrees/
+# private per-site values (real LAN addresses etc.): never committed; template in local.example/
+local/
+.env.*
+!.env.example
+*.local.env

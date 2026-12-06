@@ -24,9 +24,11 @@
 //   unknown → untouched, retried later with back-off; a probe error never decides anything
 // Hard facts that are never overridden: the healer's own manual failures for corruption / malware / degraded files, and arr messages about
 // passwords, viruses, executables, samples. A manual failure our healer made for a TIMEOUT is re-verifiable (heal notes, see HealNoteStore).
-import { arrCall, envMode, envNumber } from './arrhttp';
+import { arrCall } from './arrhttp';
+import { envMode, envNumber } from './envparse';
 import type { ArrEndpoint } from './arrstatus';
 import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
+import type { AuditSink } from './state';
 
 export interface BlocklistArr {
   name: string;
@@ -290,7 +292,7 @@ export interface BlocklistAuditDeps {
   };
   /** the shared indexer budget (default: the process-wide one); the audit's own direct search fallback is paid from it */
   budget?: SharedIndexerBudget;
-  audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
+  audit?: AuditSink;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
   now?: () => number;
 }

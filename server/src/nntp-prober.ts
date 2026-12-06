@@ -12,6 +12,7 @@ import type { ArticleSource, StatResult } from './nntp';
 import { EXEC_RX, type Nzb } from './nzb';
 import { DEFAULT_STRATEGIES, obtainNzb, type NzbCtx, type NzbStrategy, type ProwlarrEndpoint } from './nzb-source';
 import { inspectYenc } from './yenc';
+import { envNumber } from './envparse';
 
 export interface ProbePolicy {
   /** dead when missing / total (main segments) ≥ this */
@@ -33,12 +34,11 @@ export const DEFAULT_POLICY: ProbePolicy = { deadFrac: 0.01, deadRun: 4, needPar
 export const VIDEO_RX = /\.(mkv|mp4|avi|ts|m4v|mov|wmv|mpe?g)$/i;
 
 export function probePolicyFromEnv(env: NodeJS.ProcessEnv = process.env): ProbePolicy {
-  const n = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
   return {
-    deadFrac: Math.max(0, n(env.BLOCKLIST_DEAD_FRAC, DEFAULT_POLICY.deadFrac)),
-    deadRun: Math.max(1, Math.floor(n(env.BLOCKLIST_DEAD_RUN, DEFAULT_POLICY.deadRun))),
+    deadFrac: Math.max(0, envNumber(env.BLOCKLIST_DEAD_FRAC, DEFAULT_POLICY.deadFrac)),
+    deadRun: Math.max(1, Math.floor(envNumber(env.BLOCKLIST_DEAD_RUN, DEFAULT_POLICY.deadRun))),
     needPar2ForGaps: (env.BLOCKLIST_GAP_NEEDS_PAR2 ?? 'on').toLowerCase() !== 'off',
-    maxMs: n(env.NNTP_PROBE_MAX_SEC, 180) * 1000,
+    maxMs: envNumber(env.NNTP_PROBE_MAX_SEC, 180) * 1000,
     bodySamples: (env.NNTP_PROBE_BODY ?? 'on').toLowerCase() !== 'off',
     requireDirectMedia: (env.BLOCKLIST_REQUIRE_DIRECT_MEDIA ?? 'on').toLowerCase() !== 'off',
   };

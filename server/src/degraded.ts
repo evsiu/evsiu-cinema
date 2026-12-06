@@ -17,6 +17,7 @@
 // read, the file still counts (missing: null) — "any missing at all" is enough.
 import { readlink } from 'node:fs/promises';
 import type { LibFile } from './healer';
+import { envPathMap } from './envparse';
 
 export interface DegradedHit {
   /** the library file the hit belongs to */
@@ -63,7 +64,7 @@ export function altMountConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Alt
     timeoutMs: Number(env.ALTMOUNT_TIMEOUT_SEC ?? 15) * 1000,
     pageSize: 500,
     maxPages: 10,
-    pathMap: (env.ALTMOUNT_PATH_MAP ?? '').split(',').map((p) => p.split('=').map((x) => x.trim()) as [string, string]).filter((p) => p.length === 2 && p[0] && p[1]),
+    pathMap: envPathMap(env.ALTMOUNT_PATH_MAP),
   };
 }
 

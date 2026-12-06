@@ -79,7 +79,7 @@ by the same harness. Raw: `bench-results/server-before.json`, `server-after.json
 
 Every image resolves (real, or a fast `502 x-evsiu-fallback` the client turns into its procedural art) within 3 s when
 the browser can have many requests in flight (HTTP/2 through NPM / Cloudflare). Through 6 HTTP/1.1 connections
-(`http://192.168.12.90:8095` directly) the browser's own connection cap makes 190 × ~0.5 s of TMDB latency take ~17 s;
+(`http://<NAS_IP>:8095` directly) the browser's own connection cap makes 190 × ~0.5 s of TMDB latency take ~17 s;
 lazy loading (only on-screen art) or HTTP/2 is what fixes that, not the server. p95 per image all-at-once is 1.5–2.0 s
 on this 2-vCPU box (it shares the cores with the fake CDN and the client); `IMAGE_ENCODE_CONCURRENCY` defaults to a
 quarter of the CPUs, so the NAS (12 threads) encodes 3 at a time.

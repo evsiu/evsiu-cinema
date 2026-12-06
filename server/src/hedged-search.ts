@@ -11,6 +11,8 @@
 import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
 import type { ProwlarrEndpoint } from './nzb-source';
 import type { ArrRelease, PrefilterRequest } from './release-prefilter';
+import { envNumber, envOff } from './envparse';
+import type { AuditSink } from './state';
 
 export interface HedgeConfig {
   mode: 'off' | 'on';
@@ -23,17 +25,16 @@ export interface HedgeConfig {
   prefer: string;
 }
 
-const num = (v: string | undefined, d: number): number => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
 
 export function hedgeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): HedgeConfig {
   const m = (env.HEDGED_SEARCH ?? 'on').toLowerCase();
   return {
-    mode: m === 'off' || m === 'false' || m === '0' ? 'off' : 'on',
-    deadlineMs: num(env.HEDGE_DEADLINE_MS, 2500),
-    afterMs: num(env.HEDGE_AFTER_MS, 1200),
-    perIndexerMs: num(env.HEDGE_INDEXER_MS, 12_000),
-    penaltyMs: num(env.HEDGE_PENALTY_SEC, 60) * 1000,
-    indexerCacheMs: num(env.HEDGE_INDEXER_CACHE_SEC, 600) * 1000,
+    mode: envOff(m) ? 'off' : 'on',
+    deadlineMs: envNumber(env.HEDGE_DEADLINE_MS, 2500),
+    afterMs: envNumber(env.HEDGE_AFTER_MS, 1200),
+    perIndexerMs: envNumber(env.HEDGE_INDEXER_MS, 12_000),
+    penaltyMs: envNumber(env.HEDGE_PENALTY_SEC, 60) * 1000,
+    indexerCacheMs: envNumber(env.HEDGE_INDEXER_CACHE_SEC, 600) * 1000,
     prefer: env.HEDGE_PREFER ?? '1080p',
   };
 }
@@ -132,7 +133,7 @@ export class HedgedSearch {
   readonly durations: number[] = [];
   private now: () => number;
 
-  constructor(readonly cfg: HedgeConfig, private d: { prowlarr: ProwlarrEndpoint; fetchImpl?: typeof fetch; budget?: SharedIndexerBudget; now?: () => number; audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void } }) {
+  constructor(readonly cfg: HedgeConfig, private d: { prowlarr: ProwlarrEndpoint; fetchImpl?: typeof fetch; budget?: SharedIndexerBudget; now?: () => number; audit?: AuditSink }) {
     this.now = d.now ?? Date.now;
   }
 
