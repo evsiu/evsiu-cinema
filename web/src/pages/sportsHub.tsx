@@ -23,7 +23,7 @@ import '../styles/sports-fit.css'; // the redesign layer: tokens, glass tiers, s
 import { Roll } from '../components/Roll';
 import { useSubtiles } from '../components/useSubtiles';
 import { Later, PlayoffPicture } from '../components/b4Lazy';
-import { logoUrl, teamLogoFor } from '../components/sportsArt';
+import { logoUrl, teamLogoFor } from '../components/sportsLogo';
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const addDays = (n: number) => {

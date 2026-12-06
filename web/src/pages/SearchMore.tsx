@@ -163,7 +163,7 @@ export function FilterBar({ f, set, page, people, prefix = 'SRF' }: { f: Filters
   const places: { v: Filters['where']; label: string; count?: number | string }[] = [
     { v: 'all', label: 'Everything' },
     { v: 'nas', label: 'In your library', count: c?.library },
-    { v: 'ondemand', label: 'Available to get', count: real(c?.available, 'upstreamTotal') },
+    { v: 'ondemand', label: 'Available to load', count: real(c?.available, 'upstreamTotal') },
   ];
   const nextSort = () => set({ ...f, sort: SORTS[(SORTS.findIndex((s) => s.v === f.sort) + 1) % SORTS.length]!.v });
   return (
@@ -238,10 +238,10 @@ export function summaryLine(pg: SearchPage, shown: number): { total: string; lib
   const plus = pg.sources.complete ? '' : '+';
   // a service searched by name: TMDB's real catalogue size, while only part of it is read
   const big = !pg.sources.complete && pg.sources.upstreamTotal && pg.sources.upstreamTotal > pg.total ? `${pg.sources.upstreamCapped ? 'more than' : 'about'} ${pg.sources.upstreamTotal.toLocaleString('en-US')}` : '';
-  return { total: `${big || `${pg.total}${plus}`} ${pg.total === 1 && !big ? 'result' : 'results'}${shown < pg.total ? ` · showing ${shown}` : ''}`, library: `${pg.counts.library} in your library`, available: `${big || `${pg.counts.available}${plus}`} available to get`, note: big ? `${pg.counts.available} read so far${pg.sources.confirmed !== undefined ? ` · ${pg.sources.confirmed} confirmed on your indexers` : ''} · the rest load as you scroll` : '' };
+  return { total: `${big || `${pg.total}${plus}`} ${pg.total === 1 && !big ? 'result' : 'results'}${shown < pg.total ? ` · showing ${shown}` : ''}`, library: `${pg.counts.library} in your library`, available: `${big || `${pg.counts.available}${plus}`} available to load`, note: big ? `${pg.counts.available} read so far${pg.sources.confirmed !== undefined ? ` · ${pg.sources.confirmed} confirmed on your indexers` : ''} · the rest load as you scroll` : '' };
 }
 
-/** The titles of a search page: "N results", then In your library / Available to get, each a windowed grid; further pages load on scroll or when the button is focused */
+/** The titles of a search page: "N results", then In your library / Available to load, each a windowed grid; further pages load on scroll or when the button is focused */
 export function ResultsList({ st, prefix = 'SR', storeKey, emptyText }: { st: PagedState; prefix?: string; storeKey: string; emptyText?: string }) {
   const { pg, items } = st;
   const lib = useMemo(() => items.filter(isOnNas), [items]);
@@ -275,7 +275,7 @@ export function ResultsList({ st, prefix = 'SR', storeKey, emptyText }: { st: Pa
       )}
       {rest.length > 0 && (
         <section className="sm-split" data-testid="split-available">
-          <h2 className="row-title">Available to get <span className="count">{summaryLine(pg, items.length).available.replace(' available to get', '')}</span></h2>
+          <h2 className="row-title">Available to load <span className="count">{summaryLine(pg, items.length).available.replace(' available to load', '')}</span></h2>
           <VirtualGrid items={rest} focusPrefix={`${prefix}-AV`} storeKey={`${storeKey}:av`} onNearEnd={loadMore} />
         </section>
       )}

@@ -1,7 +1,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AliasOptions, Plugin } from 'vite';
 import compat from './postcss-compat.mjs';
 import { buildInfo } from '../scripts/buildinfo.mjs';
@@ -10,6 +11,23 @@ const BUILD = buildInfo();
 // dist/web/build.json: which build this bundle is (the server reports it on /api/config and /healthz; Settings > About shows it)
 function buildJson(): Plugin {
   return { name: 'evsiu-build-json', generateBundle() { this.emitFile({ type: 'asset', fileName: 'build.json', source: JSON.stringify(BUILD) }); } };
+}
+// The service worker's shell cache is named after the build, so a new build's worker retires every older cache on activate
+// and can never answer a navigation with a shell from an older release (the fixed 'evsiu-cinema-v1' never changed).
+export const SHELL_CACHE = `evsiu-shell-${BUILD.sha}-${Date.parse(BUILD.time) || 0}`;
+export const SW_PLACEHOLDER = '__EVSIU_SHELL_CACHE__';
+export function swVersion(): Plugin {
+  return {
+    name: 'evsiu-sw-version',
+    apply: 'build',
+    writeBundle(opts) {
+      const file = join(opts.dir ?? '', 'sw.js');
+      if (!existsSync(file)) return;
+      const src = readFileSync(file, 'utf8');
+      if (!src.includes(SW_PLACEHOLDER)) throw new Error('sw.js lost its shell-cache placeholder');
+      writeFileSync(file, src.split(SW_PLACEHOLDER).join(SHELL_CACHE));
+    },
+  };
 }
 
 const root = fileURLToPath(new URL('.', import.meta.url));
@@ -81,11 +99,11 @@ export function preloadHints(): Plugin {
 export default defineConfig({
   root,
   base: process.env.BASE ?? '/',
-  plugins: [react(), libassAssets(), preloadHints(), buildJson()],
+  plugins: [react(), libassAssets(), preloadHints(), buildJson(), swVersion()],
   resolve: { alias: resolveAliases },
   // Tizen 6.5 ≈ Chromium 85 is the oldest engine we ship to (see postcss-compat.mjs and tests/unit/compat.test.ts)
   css: { postcss: { plugins: [compat()] } },
-  define: { __BUILD_TIME__: JSON.stringify(BUILD.time), __BUILD_SHA__: JSON.stringify(BUILD.sha), __APP_VERSION__: JSON.stringify(BUILD.version) },
+  define: { __BUILD_TIME__: JSON.stringify(BUILD.time), __BUILD_SHA__: JSON.stringify(BUILD.sha), __APP_VERSION__: JSON.stringify(BUILD.version), __SHELL_CACHE__: JSON.stringify(SHELL_CACHE) },
   build: {
     outDir: fileURLToPath(new URL('../dist/web', import.meta.url)),
     emptyOutDir: true,

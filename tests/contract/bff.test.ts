@@ -15,6 +15,7 @@ import { loadSecret, Signer } from '../../server/src/security';
 import { IDS } from '../fixtures/jellyfin';
 import { startFakes, type Call } from './fakes';
 import { matchOperation, validateQuery, validateRequestBody } from './seerr-spec';
+import { fileURLToPath } from 'node:url';
 
 process.env.NODE_ENV = 'test';
 
@@ -392,7 +393,7 @@ describe('details, people, images, kids', () => {
 
 describe('every upstream call matches the real API surface', () => {
   it('Jellyfin paths all exist in @jellyfin/sdk generated clients (except server-issued TranscodingUrl)', () => {
-    const dir = new URL('../../node_modules/@jellyfin/sdk/lib/generated-client/api/', import.meta.url).pathname;
+    const dir = fileURLToPath(new URL('../../node_modules/@jellyfin/sdk/lib/generated-client/api/', import.meta.url));
     const templates = new Set<string>();
     for (const f of readdirSync(dir).filter((x) => x.endsWith('.js'))) for (const m of readFileSync(join(dir, f), 'utf8').matchAll(/localVarPath = `([^`]+)`/g)) templates.add(m[1]);
     const res = [...templates].map((t) => new RegExp('^' + t.replace(/\{[^}]+\}/g, '[^/]+').replace(/\./g, '\\.') + '$'));

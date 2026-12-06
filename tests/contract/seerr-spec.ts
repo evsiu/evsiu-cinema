@@ -3,9 +3,10 @@ import Ajv, { type ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
+import { fileURLToPath } from 'node:url';
 
 type Json = Record<string, unknown>;
-export const SPEC_FILE = new URL('../../contracts/seerr-api.yml', import.meta.url).pathname;
+export const SPEC_FILE = fileURLToPath(new URL('../../contracts/seerr-api.yml', import.meta.url));
 export const spec = parse(readFileSync(SPEC_FILE, 'utf8')) as { paths: Record<string, Record<string, Json>>; components: Json };
 
 const ajv = new Ajv({ strict: false, allErrors: true, validateFormats: false });

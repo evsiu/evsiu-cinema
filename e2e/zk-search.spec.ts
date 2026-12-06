@@ -25,13 +25,13 @@ test('search "christmas": every match is counted (96, not 12) and every page of 
   await expect(page.getByTestId('result-library')).toContainText(/\d+ in your library/);
 });
 
-test('search splits "In your library" from "Available to get", with counts and filters', async ({ page }) => {
+test('search splits "In your library" from "Available to load", with counts and filters', async ({ page }) => {
   await signIn(page);
   await page.goto('/search?q=christmas&synthSearch=60');
   await expect(page.getByTestId('split-library')).toBeVisible();
   await expect(page.getByTestId('split-available')).toBeVisible();
   await expect(page.getByTestId('result-library')).toContainText(/\d+ in your library/);
-  await expect(page.getByTestId('result-available')).toContainText(/\d+ available to get/);
+  await expect(page.getByTestId('result-available')).toContainText(/\d+ available to load/);
   // only the library
   await page.getByTestId('sf-where-nas').click();
   await expect(page.getByTestId('split-available')).toHaveCount(0);

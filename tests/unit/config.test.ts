@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import Ajv from 'ajv';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('../../', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
 const config = parse(read('config/recyclarr.yml'), { customTags: [{ tag: '!env_var', resolve: (v: string) => `\${${v}}` }] }) as Record<string, Record<string, {
   quality_profiles: { trash_id?: string; name?: string; qualities?: { name: string; qualities?: string[] }[]; min_format_score?: number }[];

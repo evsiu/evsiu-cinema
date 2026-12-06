@@ -2,7 +2,8 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
-const dir = new URL('../dist/web/', import.meta.url).pathname;
+import { fileURLToPath } from 'node:url';
+const dir = fileURLToPath(new URL('../dist/web/', import.meta.url));
 const html = readFileSync(join(dir, 'index.html'), 'utf8');
 const refs = [...html.matchAll(/(?:src|href)="\.?\/?(assets\/[^"]+\.(?:js|css))"/g)].map((m) => m[1]);
 const kb = (n) => (n / 1024).toFixed(1) + ' KB';
@@ -21,7 +22,7 @@ for (const f of readdirSync(join(dir, 'assets')).filter((f) => f.endsWith('.js')
   const buf = readFileSync(join(dir, 'assets', f));
   console.log(`  assets/${f.padEnd(41)} ${kb(buf.length).padStart(10)}  gz ${kb(gzipSync(buf, { level: 9 }).length)}`);
 }
-const demo = new URL('../dist-demo/index.html', import.meta.url).pathname;
+const demo = fileURLToPath(new URL('../dist-demo/index.html', import.meta.url));
 try {
   console.log(`dist-demo/index.html: ${kb(statSync(demo).size)} (single file)`);
 } catch {

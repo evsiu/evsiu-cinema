@@ -25,7 +25,12 @@ async function waitPlaying(page: Page, minT = 0.5) {
 }
 
 // the spatial-nav focus (data-focused) moves in the key's frame; DOM focus follows right after that frame
-const focusedRow = (page: Page) => page.evaluate(() => (document.querySelector('[data-focused="true"]')?.closest('[data-row]') as HTMLElement | null)?.dataset.testid ?? null);
+// the D-pad makes one move per painted frame (a press that arrives sooner waits its turn): read the focus once that turn has passed
+const settle = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 90)))));
+const focusedRow = async (page: Page) => {
+  await settle(page);
+  return page.evaluate(() => (document.querySelector('[data-focused="true"]')?.closest('[data-row]') as HTMLElement | null)?.dataset.testid ?? null);
+};
 
 test.describe.configure({ mode: 'serial' });
 
@@ -52,7 +57,7 @@ test('profiles → PIN → home with hero and ≥8 rows', async ({ page }) => {
 
 test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes back', async ({ page }) => {
   await signIn(page);
-  // Down moves one stop at a time and focus settles between presses; a personal row's Manage button is its own stop before its cards
+  // Down moves one stop at a time and focus settles between presses; a row's Manage button is no stop on the way down (FTV-4)
   const nextRow = async () => {
     const from = await focusedRow(page);
     for (let i = 0; i < 3 && (await focusedRow(page)) === from; i++) {
@@ -83,7 +88,10 @@ test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes 
   await page.keyboard.press('Backspace');
   await expect(page.getByTestId('home')).toBeVisible();
   // focus is restored to where we were (Top 10); going up through the rows and the hero reaches the glass tab bar
-  const active = () => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? '');
+  const active = async () => {
+    await settle(page);
+    return page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? '');
+  };
   await expect.poll(active).not.toBe('');
   for (let i = 0; i < 10 && !(await active()).startsWith('tab-'); i++) await page.keyboard.press('ArrowUp');
   expect((await active()).startsWith('tab-')).toBe(true);
@@ -129,7 +137,8 @@ test('focus engine: the focused poster lifts, tilts toward the move and relaxes;
   const card = page.locator('.fx.is-focused').first();
   await expect(card).toBeVisible();
   // tilt toward the move (rotateY > 0 moving right), then flat again after the 600 ms relax
-  expect(Number(await card.evaluate((el) => (el as HTMLElement).style.getPropertyValue('--ry')))).toBeGreaterThan(0);
+  // (the Right may wait one painted frame behind the Downs: poll for the tilt instead of reading it once)
+  await expect.poll(() => page.locator('.fx.is-focused').first().evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--ry'))), { timeout: 1000, intervals: [16] }).toBeGreaterThan(0);
   await expect.poll(() => card.evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--ry'))), { timeout: 3000 }).toBe(0);
   const lift = await card.locator('.fx-lift').evaluate((el) => getComputedStyle(el).transform);
   expect(lift).not.toBe('none');

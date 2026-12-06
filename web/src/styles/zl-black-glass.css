@@ -80,7 +80,7 @@ html body .page .info-grid .info-pair { background: none !important; box-shadow:
 /* ---------- 6. action rows level: every button in a row of actions shares one height, one baseline, one text size (Downloads' two Browse buttons were different sizes and sat at different heights) ---------- */
 .state-actions { display: flex; align-items: center; justify-content: center; gap: 0.8rem; flex-wrap: wrap; }
 .dl-actions { display: flex; align-items: center; gap: 0.6rem; }
-.state-actions .btn:not(.btn-circle), .dl-actions .btn:not(.btn-circle) { min-height: 3rem; padding-block: 0; padding-inline: 1.6rem; display: inline-flex; align-items: center; justify-content: center; font-size: 1rem; line-height: 1; margin: 0; }
+.state-actions .btn:not(.btn-circle), .dl-actions .btn:not(.btn-circle) { min-height: max(3rem, 44px); padding-block: 0; padding-inline: 1.6rem; display: inline-flex; align-items: center; justify-content: center; font-size: 1rem; line-height: 1; margin: 0; }
 html.layout-tv .state-actions .btn:not(.btn-circle), html.layout-tv .dl-actions .btn:not(.btn-circle) { min-height: 4rem; }
 
 /* ---------- 7. Download controls on show / movie pages: same height as the season picker beside them, centred on one line; the per-episode circle starts exactly under the episode text ---------- */

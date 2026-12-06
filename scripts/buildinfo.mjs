@@ -3,13 +3,15 @@
 // BUILD_SHA / BUILD_TIME override (a Docker build has no .git: pass `--build-arg BUILD_SHA=$(git rev-parse --short HEAD)`).
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 export function buildInfo(env = process.env) {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   let sha = (env.BUILD_SHA ?? env.GIT_SHA ?? '').trim();
+  if (/^[0-9a-f]{8,40}$/i.test(sha)) sha = sha.slice(0, 7).toLowerCase(); // CI passes the full github.sha; every place shows the short one
   if (!sha) {
     try {
-      sha = execSync('git rev-parse --short=7 HEAD', { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+      sha = execSync('git rev-parse --short=7 HEAD', { cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
     } catch {
       sha = '';
     }

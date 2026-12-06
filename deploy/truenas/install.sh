@@ -40,7 +40,7 @@ if [ -n "$APK" ]; then
 fi
 
 say "2/6 Build the image (3–6 min the first time)"
-docker build -t evsiu-cinema:local "$BASE/src" > "$BASE/build.log" 2>&1 || { tail -30 "$BASE/build.log"; die "build failed (log: $BASE/build.log)"; }
+docker build --build-arg BUILD_SHA="$VERSION" -t evsiu-cinema:local "$BASE/src" > "$BASE/build.log" 2>&1 || { tail -30 "$BASE/build.log"; die "build failed (log: $BASE/build.log)"; }
 echo "image built: $(docker image inspect -f '{{.Id}}' evsiu-cinema:local | cut -c8-19)"
 
 say "3/6 API keys"

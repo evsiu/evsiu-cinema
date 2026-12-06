@@ -338,7 +338,7 @@ export class SearchService {
           const q: Record<string, string | number> = { keywords: kw, sortBy: 'popularity.desc' };
           sources.push({
             key: `kw:${th.id}:${media}`, kind: 'discover', media, themeId: th.id, lead: true, next: 1, total: 0, done: false,
-            fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }, s.seerrUserId) : cs.discoverTv({ ...q, page }, s.seerrUserId)).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
+            fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }) : cs.discoverTv({ ...q, page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
           });
         }
       }
@@ -355,7 +355,7 @@ export class SearchService {
           if (coId) q[media === 'movie' ? 'studio' : 'network'] = coId;
           sources.push({
             key: `kw:${rawQuery}:${media}`, kind: 'discover', media, lead: !!coId, next: 1, total: 0, done: false,
-            fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }, s.seerrUserId) : cs.discoverTv({ ...q, page }, s.seerrUserId)).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
+            fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }) : cs.discoverTv({ ...q, page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
           });
         }
       }
@@ -372,7 +372,7 @@ export class SearchService {
           const q: Record<string, string | number> = { watchProviders: ids.join('|'), watchRegion: this.p.region, sortBy: 'popularity.desc', [media === 'movie' ? 'primaryReleaseDateLte' : 'firstAirDateLte']: today };
           sources.push({
             key: `svc:${svc.id}:${media}`, kind: 'discover', media, lead: true, sizes: true, next: 1, total: 0, done: false,
-            fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }, s.seerrUserId) : cs.discoverTv({ ...q, page }, s.seerrUserId)).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
+            fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }) : cs.discoverTv({ ...q, page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
           });
         }
       }
@@ -384,7 +384,7 @@ export class SearchService {
         if (!gid) continue;
         sources.push({
           key: `genre:${genre.id}:${media}`, kind: 'discover', media, next: 1, total: 0, done: false,
-          fetch: (page) => (media === 'movie' ? cs.discoverMovies({ genre: gid, sortBy: 'popularity.desc', page }, s.seerrUserId) : cs.discoverTv({ genre: gid, sortBy: 'popularity.desc', page }, s.seerrUserId)).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
+          fetch: (page) => (media === 'movie' ? cs.discoverMovies({ genre: gid, sortBy: 'popularity.desc', page }) : cs.discoverTv({ genre: gid, sortBy: 'popularity.desc', page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
         });
       }
     }
