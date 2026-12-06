@@ -6,7 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PlaybackSession } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
@@ -217,7 +217,9 @@ describe('live relay start-up (real BFF, fake origin)', () => {
       // one at a time, a gap between two, a channel once per cooldown
       expect((await app.inject({ method: 'POST', url: '/api/live/warm', headers: H(), payload: { name: 'Neighbour 2', ahead: true } })).json()).toMatchObject({ warmed: false });
       expect((await app.inject({ method: 'POST', url: '/api/live/warm', headers: H(), payload: { name: 'Neighbour 1', ahead: true } })).json()).toMatchObject({ warmed: false });
-      await new Promise((r) => setTimeout(r, 300));
+      // the warm runs in the background: wait for its start segment (300 ms was too short on a loaded CI runner)
+      await vi.waitFor(() => expect(origin.hits.filter((h) => /alt\/v1\/seg\d+\.ts/.test(h.path)).length).toBeGreaterThan(0), { timeout: 5000, interval: 50 });
+      await new Promise((r) => setTimeout(r, 200));
       expect(hitsOf(/alt\/master\.m3u8/)).toBe(1);
       expect(hitsOf(/alt\/v1\/index\.m3u8/)).toBe(1);
       // only ONE start segment (the second rides along on a normal warm)
