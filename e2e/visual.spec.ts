@@ -113,8 +113,8 @@ test.describe('TV layout 1920×1080', () => {
     await page.mouse.move(400, 400);
     await settle(page);
     await expect(page).toHaveScreenshot('tv-18-player.png', { ...SHOT, mask: [page.locator('.toasts, .vp-time, .vp-scrub, .vp-qpath')] });
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
+    await page.keyboard.press('ContextMenu'); // the remote's Menu: the tab strip on Info, its panel open (Down no longer opens it)
+    await expect(page.getByTestId('info-panel')).toBeVisible();
     await settle(page);
     await expect(page).toHaveScreenshot('tv-19-player-info.png', { ...SHOT, mask: [page.locator('.toasts, .vp-time, .vp-scrub, .vp-meta, .vp-qpath')] });
   });
