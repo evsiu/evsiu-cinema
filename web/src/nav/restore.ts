@@ -189,6 +189,12 @@ function load(): void {
 // ---------------------------------------------------------------------------------------------- routes
 
 /** Render phase of the router shell (idempotent per location key): decide what this visit restores, before its components render. */
+/** this visit came back to a remembered position (Back / a tab return): the position restore owns the page scroll, so the FLIP-back
+ *  focus restore (flip.ts) must not scroll on top of it (it did while the page was still re-rendering, and left a search page 1245 px down) */
+export function positionRemembered(): boolean {
+  return !!cur.snap;
+}
+
 export function prepareRoute(locKey: string, path: string, navType: 'POP' | 'PUSH' | 'REPLACE'): void {
   if (target.key === locKey && target.path === path) return;
   // (a history entry that is visited again gets a new visit record: it restores from the store, not from the earlier visit's leftovers)
