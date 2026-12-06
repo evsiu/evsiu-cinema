@@ -288,7 +288,7 @@ export class AudioSidecar {
   }
 
   private async segment(key: string, file: string, index: number, seg: number, timeoutMs = 25_000): Promise<{ path: string; startSeg: number } | null> {
-    const job = await this.serial(key, async () => {
+    let job = await this.serial(key, async () => {
       let j = this.jobs.get(key);
       // a seek (behind the job's start, or far past what it has made so far) starts a new job at that segment
       if (!j || (j.done && !(await this.has(j, seg))) || seg < j.start || seg > j.start + (await this.produced(j)) + 8) j = await this.start(key, file, index, seg);
@@ -298,6 +298,10 @@ export class AudioSidecar {
     const name = `${seg}.m4s`;
     const until = this.now() + timeoutMs;
     for (;;) {
+      // an earlier segment asked for at the same moment (a player's requests can arrive out of order) replaced the job this read was
+      // waiting on: follow the new one when it covers this segment, instead of answering null from the killed job
+      const cur = this.jobs.get(key);
+      if (cur && cur !== job && seg >= cur.start) job = cur;
       if (await this.ready(job, name)) {
         job.lastUse = this.now();
         return { path: join(job.dir, name), startSeg: job.start };
