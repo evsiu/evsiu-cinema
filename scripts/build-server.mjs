@@ -2,10 +2,11 @@
 import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import { buildInfo } from './buildinfo.mjs';
+import { fileURLToPath } from 'node:url';
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)));
 await build({
-  entryPoints: [new URL('../server/src/index.ts', import.meta.url).pathname],
-  outfile: new URL('../server/dist/index.js', import.meta.url).pathname,
+  entryPoints: [fileURLToPath(new URL('../server/src/index.ts', import.meta.url))],
+  outfile: fileURLToPath(new URL('../server/dist/index.js', import.meta.url)),
   bundle: true,
   platform: 'node',
   format: 'esm',
@@ -18,8 +19,8 @@ await build({
 });
 // the blocklist-truth CLI (scripts/blocklist-truth.mjs) as a standalone bundle, for use inside the container
 await build({
-  entryPoints: [new URL('../server/src/blocklist-truth.ts', import.meta.url).pathname],
-  outfile: new URL('../server/dist/blocklist-truth.mjs', import.meta.url).pathname,
+  entryPoints: [fileURLToPath(new URL('../server/src/blocklist-truth.ts', import.meta.url))],
+  outfile: fileURLToPath(new URL('../server/dist/blocklist-truth.mjs', import.meta.url)),
   bundle: true,
   platform: 'node',
   format: 'esm',
