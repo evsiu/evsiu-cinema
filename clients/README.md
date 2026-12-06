@@ -13,10 +13,10 @@ refuses a tunnel address, and the BFF refuses `/api/play` and `/api/stream` thro
 | Fire TV Stick 4K **Select** (Vega OS) | — | — | — | **Can't sideload** (not Android) | Not supported |
 | **NVIDIA Shield TV** | same APK | HEVC Main10 4K, Dolby Vision, HDR10, HLG (no HDR10+); *Match content frame rate* | **TrueHD Atmos, DTS-HD MA / DTS:X, DD+ Atmos bitstream** (lossless) | `/get/android` in a browser, *Send Files to TV*, or `adb install` | Code complete; untested on device |
 | **Google TV / Android TV** (Google TV Streamer, Chromecast with Google TV, Sony/TCL/Philips TVs) | same APK | what the device's decoders and display report (DV/HDR10+/AV1 on the Streamer) | per HDMI AudioCapabilities (typically DD+ Atmos) | as Shield | Code complete; untested on device |
-| **Samsung S95 (Tizen 7/8)** | packaged web app (`tizen/`, `npm run build:tizen`) | HEVC Main10 4K, HDR10, HDR10+, HLG (DV base layer only) | E-AC-3 Atmos / AC-3 passthrough via the TV | Tizen VS Code extension (README "Samsung TV"); CI uploads a .wgt (signed when certificates are in secrets) | Existing; AVPlay engine still a known gap |
+| **Samsung S95 (Tizen 7/8)** | packaged web app (`tizen/`, `npm run build:tizen`) | HEVC Main10 4K, HDR10, HDR10+, HLG (DV base layer only) | E-AC-3 Atmos / AC-3 passthrough via the TV | Tizen VS Code extension ([docs/tizen.md](../docs/tizen.md)); CI uploads a .wgt (signed when certificates are in secrets) | Existing; AVPlay engine still a known gap |
 | **LG webOS** (webOS 22+) | packaged web app (`webos/`) | what the TV's web engine probes (HEVC, HDR10 via MSE); no DV | no passthrough guarantees from web apps | `ares-install` in Developer Mode ([webos/README.md](webos/README.md)) | .ipk built and smoke-tested from `file://`; untested on a TV |
 | **Apple TV 4K** | native SwiftUI thin client (`apple-tv/`) | HEVC Main10, **Dolby Vision 5/8, HDR10, HDR10+ (3rd gen), HLG**; Match Content | DD+ Atmos (decoded, sent as Dolby MAT); **no TrueHD/DTS** (AVPlayer) → E-AC-3 5.1 | Xcode sideload (free Apple ID: 7 days; $99/yr: 1 year) or TestFlight ([APPLE-TV.md](apple-tv/APPLE-TV.md)) | Compiles in CI (macOS); untested on device. Alternative: Swiftfin / Infuse |
-| Browsers, phones, PWA | the web app | per browser (README "Picture and sound quality") | per browser | open the URL | Existing |
+| Browsers, phones, PWA | the web app | per browser ([docs/playback.md](../docs/playback.md#picture-and-sound-quality)) | per browser | open the URL | Existing |
 
 ## Fire TV Stick 4K: test plan
 
