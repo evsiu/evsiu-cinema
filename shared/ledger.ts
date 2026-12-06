@@ -202,15 +202,6 @@ export function showPlace(rows: LedgerRow[], rules = LEDGER_RESUME): ShowPlace |
   return { kind: 'next', row: last, season: last.season!, episode: last.episode! + 1, at };
 }
 
-/** "Resume S2 · E4 · 31 min left · On demand" */
-export function resumeCaption(r: Pick<LedgerRow, 'season' | 'episode' | 'positionSec' | 'durationSec'>, onNas: boolean): string {
-  const parts = ['Resume'];
-  if (r.season !== undefined && r.episode !== undefined) parts.push(`S${r.season} · E${r.episode}`);
-  if (r.durationSec) parts.push(`${Math.max(1, Math.round((r.durationSec - r.positionSec) / 60))} min left`);
-  if (!onNas) parts.push('Get');
-  return parts.join(' · ');
-}
-
 export interface LedgerExport {
   format: 'evsiu-ledger';
   version: 1;

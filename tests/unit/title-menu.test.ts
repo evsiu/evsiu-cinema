@@ -1,14 +1,9 @@
 // The title page "..." menu: one centered glass sheet (safe box, no-scroll type scale), language rows, no quality UI, and My List is never greyed.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { audioRows, langOpts, nextScale, safeBox, subtitleRows } from '../../web/src/components/titleMenuLogic';
+import { audioRows, langOpts, nextScale, subtitleRows } from '../../web/src/components/titleMenuLogic';
 
 describe('safeBox / nextScale (the sheet never scrolls and never leaves the safe area)', () => {
-  it('TV: 6 % across, 5 % down; phones: a 12 px margin', () => {
-    expect(safeBox(1920, 1080, true)).toEqual({ left: 115, top: 54, width: 1690, height: 972 });
-    expect(safeBox(1280, 720, true)).toEqual({ left: 77, top: 36, width: 1126, height: 648 });
-    expect(safeBox(390, 844, false)).toEqual({ left: 12, top: 12, width: 366, height: 820 });
-  });
   it('keeps the scale when the content fits (1 px of slack)', () => {
     expect(nextScale(1, 600, 600, 0.55)).toBe(1);
     expect(nextScale(1, 601, 600, 0.55)).toBe(1);

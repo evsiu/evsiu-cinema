@@ -7,11 +7,6 @@ export function americanToDecimal(a: number): number | undefined {
   if (!Number.isFinite(a) || Math.abs(a) < 100) return undefined;
   return a > 0 ? 1 + a / 100 : 1 + 100 / -a;
 }
-/** decimal -> American, rounded to a whole price (the way books print it). 2.5 -> +150, 1.5 -> -200. */
-export function decimalToAmerican(d: number): number | undefined {
-  if (!Number.isFinite(d) || d <= 1) return undefined;
-  return Math.round(d >= 2 ? (d - 1) * 100 : -100 / (d - 1));
-}
 /** fractional "5/2" or (5, 2) -> decimal 3.5 */
 export function fractionalToDecimal(num: number | string, den?: number): number | undefined {
   if (typeof num === 'string') {
@@ -26,9 +21,6 @@ export function fractionalToDecimal(num: number | string, den?: number): number 
 export const impliedFromDecimal = (d: number): number => 1 / d;
 /** sum of the raw implied chances ("book sum"); the overround is this minus 1 */
 export const bookSum = (p: number[]): number => p.reduce((a, b) => a + b, 0);
-/** the price with no margin for a chance: 0.5 -> decimal 2.0 */
-export const fairDecimal = (p: number): number | undefined => (p > 0 && p <= 1 ? 1 / p : undefined);
-export const fairAmerican = (p: number): number | undefined => { const d = fairDecimal(p); return d === undefined ? undefined : p === 1 ? undefined : decimalToAmerican(d); };
 
 const valid = (p: number[]): boolean => p.length >= 2 && p.every((x) => Number.isFinite(x) && x > 0 && x < 1.0000001);
 
@@ -78,6 +70,3 @@ export function fromAmerican(prices: number[], method?: DevigMethod): Market | u
   if (!d) return undefined;
   return { prices, implied, fair: d.fair, margin: d.margin, method: d.method, ...(d.fellBackTo ? { fellBackTo: d.fellBackTo } : {}) };
 }
-/** soccer: ESPN gives home, draw, away American prices. The draw is part of the market: dropping it overstates home by ~14 points on average (Pinnacle 2017-2026, n=17081). */
-export const fromMoneylines3 = (home: number, draw: number, away: number, method?: DevigMethod): Market | undefined => fromAmerican([home, draw, away], method);
-export const fromMoneylines2 = (home: number, away: number, method?: DevigMethod): Market | undefined => fromAmerican([home, away], method);

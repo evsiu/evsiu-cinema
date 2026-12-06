@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dueBreak, planBreaks } from '../../shared/ad-breaks';
+import { planBreaks } from '../../shared/ad-breaks';
 
 const ch = (...m: number[]) => m.map((x) => ({ startSec: x * 60 }));
 describe('planBreaks', () => {
@@ -19,16 +19,6 @@ describe('planBreaks', () => {
     expect(planBreaks({ durationSec: 3600, everyMin: 15, chapters: [], segments: [{ type: 'Commercial', startSec: 860, endSec: 900 }] })[0]).toBe(860);
     expect(planBreaks({ durationSec: 500, everyMin: 10, chapters: [], segments: [] })).toEqual([]);
     expect(planBreaks({ durationSec: 7200, everyMin: 0, chapters: [], segments: [] })).toEqual([]);
-  });
-});
-describe('dueBreak', () => {
-  it('fires when the playhead reaches a point, and counts skipped-over ones as passed', () => {
-    const plan = [600, 1200, 1800];
-    expect(dueBreak(plan, new Set(), 601).due).toBe(600);
-    expect(dueBreak(plan, new Set([600]), 601).due).toBeUndefined();
-    const r = dueBreak(plan, new Set(), 1500);
-    expect(r.due).toBeUndefined();
-    expect(r.passed).toEqual([600, 1200]);
   });
 });
 

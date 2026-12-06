@@ -12,9 +12,6 @@ export function artShape(w: number, h: number): ArtShape | undefined {
   if (r <= 2.0) return 'land';
   return 'wide';
 }
-
-/** the focal point a picture may carry (0..1 from the left / top), clamped; the default favours the upper middle so a head near the top edge is not cut off */
-export const DEFAULT_FOCAL = { x: 0.5, y: 0.22 } as const;
 export function focalOf(f?: { x: number; y: number } | null): { x: number; y: number } | undefined {
   if (!f || !Number.isFinite(f.x) || !Number.isFinite(f.y)) return undefined;
   return { x: Math.max(0, Math.min(1, f.x)), y: Math.max(0, Math.min(1, f.y)) };

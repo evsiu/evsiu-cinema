@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artShape, DEFAULT_FOCAL, focalOf, focalPos } from '../../web/src/art/fit';
+import { artShape, focalOf, focalPos } from '../../web/src/art/fit';
 
 describe('artShape', () => {
   it('classifies by natural aspect', () => {
@@ -19,9 +19,6 @@ describe('artShape', () => {
 });
 
 describe('focal point', () => {
-  it('defaults to the upper middle so a head near the top edge is kept', () => {
-    expect(DEFAULT_FOCAL).toEqual({ x: 0.5, y: 0.22 });
-  });
   it('clamps and formats a picture\'s own focal point', () => {
     expect(focalOf({ x: 1.4, y: -2 })).toEqual({ x: 1, y: 0 });
     expect(focalPos({ x: 0.3, y: 0.125 })).toBe('30% 13%');

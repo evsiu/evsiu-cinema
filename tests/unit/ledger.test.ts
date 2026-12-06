@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { episodeKey, episodeKeys, exportRows, importEvents, mergeProgress, movieKey, needsWriteBack, parseKey, resumable, resumeCaption, titleKeyOf, userDataFor, type LedgerEvent, type LedgerRow } from '../../shared/ledger';
+import { episodeKey, episodeKeys, exportRows, importEvents, mergeProgress, movieKey, needsWriteBack, parseKey, resumable, titleKeyOf, userDataFor, type LedgerEvent, type LedgerRow } from '../../shared/ledger';
 import { keepOptionsFromEnv, keepSet, keptBy, nextEpisode, protectedTitles } from '../../shared/protect';
 import { StateDb } from '../../server/src/state';
 
@@ -86,10 +86,6 @@ describe('conflict rules (fast-check)', () => {
     expect(needsWriteBack(r, { positionSec: 0, played: false })).toBe(true);
     expect(needsWriteBack(r, undefined)).toBe(true);
     expect(userDataFor(r)).toEqual({ PlaybackPositionTicks: 1200 * 10_000_000, Played: false, LastPlayedDate: new Date(10).toISOString() });
-  });
-  it('captions: "Resume S2 · E4 · 31 min left · Get"', () => {
-    expect(resumeCaption({ season: 2, episode: 4, positionSec: 19 * 60, durationSec: 50 * 60 }, false)).toBe('Resume · S2 · E4 · 31 min left · Get');
-    expect(resumeCaption({ positionSec: 600, durationSec: 7200 }, true)).toBe('Resume · 110 min left');
   });
 });
 

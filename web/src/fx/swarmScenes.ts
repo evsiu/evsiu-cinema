@@ -360,4 +360,3 @@ export function composeBalls(v: SwarmVariant, P: SwarmParams, low = false): Ball
 }
 
 export const VARIANTS = VARIANTS_LIST;
-export const variantById = (id: string): SwarmVariant => VARIANTS.find((v) => v.id === id) ?? VARIANTS[0]!;

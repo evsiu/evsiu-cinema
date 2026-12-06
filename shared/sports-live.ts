@@ -38,17 +38,6 @@ export const margin = (g: SportGame): number => (g.sides ? Math.abs(num(g.sides[
 
 const isMine = (a: AroundGame, favs: Set<string>) => !!a.game.sides?.some((s) => favs.has(teamKey(a.league, s.teamId) ?? '-'));
 
-/** the game to feature: a followed team's live game, else the closest live game, else the next to start (followed first) */
-export function pickFeatured(items: AroundGame[], favs: Set<string>, now: number): AroundGame | undefined {
-  const withSides = items.filter((a) => a.game.sides);
-  const live = withSides.filter((a) => a.game.state === 'in').sort((a, b) => Number(isMine(b, favs)) - Number(isMine(a, favs)) || margin(a.game) - margin(b.game));
-  if (live[0]) return live[0];
-  const next = withSides
-    .filter((a) => a.game.state === 'pre' && Date.parse(a.game.start) > now - 15 * 60_000)
-    .sort((a, b) => Number(isMine(b, favs)) - Number(isMine(a, favs)) || Date.parse(a.game.start) - Date.parse(b.game.start));
-  return next[0];
-}
-
 /** ticker order: live first (followed first), then starting soonest, then finals (latest first) */
 export function tickerOrder(items: AroundGame[], favs: Set<string>): AroundGame[] {
   const rank = (a: AroundGame) => (a.game.state === 'in' ? 0 : a.game.state === 'pre' ? 1 : 2);

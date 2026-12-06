@@ -255,18 +255,6 @@ export function buildBracket(games: SportGame[]): BracketRound[] {
   return [...by.values()].sort((a, b) => a.order - b.order).map((r) => ({ ...r, games: r.games.sort((a, b) => Date.parse(a.start) - Date.parse(b.start)) }));
 }
 
-/** a golf field with the cut line: the first position (a number, ties "T12" count) worse than the cut, or -1 when there is no cut to show.
- *  `cut` is the cut score to par ("+2"); players at or inside it are kept. Uses only the values the field already carries. */
-export function cutIndex(field: { pos: number; value?: string }[], cut: string | undefined): number {
-  const c = num(cut?.replace(/^E$/i, '0'));
-  if (!Number.isFinite(c)) return -1;
-  for (let i = 0; i < field.length; i++) {
-    const v = num((field[i]!.value ?? '').replace(/^E$/i, '0'));
-    if (Number.isFinite(v) && v > c) return i;
-  }
-  return -1;
-}
-
 /** an MMA card in the order fans read it: main event first, then by the card segment its name carries (main card, prelims, early prelims) */
 export function cardSegments(bouts: SportGame[]): { label: string; bouts: SportGame[] }[] {
   const seg = (b: SportGame) => (/early/i.test(b.name) ? 'Early prelims' : /prelim/i.test(b.name) ? 'Prelims' : 'Main card');
