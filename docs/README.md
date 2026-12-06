@@ -121,6 +121,9 @@ built the way it was, but the code and the undated guides win where they differ.
 
 | Document | What it covers |
 |---|---|
+| [audit-2026-12/REPORT.md](audit-2026-12/REPORT.md) | December 2026 audit: summary report, with defect lists for the [server](audit-2026-12/server.md), [player](audit-2026-12/player.md), [UI and e2e](audit-2026-12/ui.md) and [Fire TV](audit-2026-12/fire-tv.md), plus a generated [inventory](audit-2026-12/INVENTORY.md) |
+| [release-zzo-2026-12-06.md](release-zzo-2026-12-06.md) | Release 0.17.27-zzo: the audit fixes |
+| [decisions/main-vs-integration.md](decisions/main-vs-integration.md) | Why `integration` is the line of truth and `main` is stale |
 | [status-zk-2026-11-06.md](status-zk-2026-11-06.md) | Running status and backlog log |
 | [backlog-zk-2026-11-06.md](backlog-zk-2026-11-06.md) | Backlog from release zk |
 | [release-zk-2026-11-06.md](release-zk-2026-11-06.md) · [release-zj-status-2026-11-05.md](release-zj-status-2026-11-05.md) | Release notes for zk and zj |
