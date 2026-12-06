@@ -30,7 +30,7 @@
     "validate:catalog": "VALIDATE_REPORT=1 vitest run tests/unit/round8-catalog-rows.test.ts",
     "bench:server": "tsx scripts/serverbench.ts --out bench-results/server-after.json",
     "bench:images": "tsx scripts/imagebench.ts",
-    "prepare": "[ -f scripts/install-hooks.sh ] && sh scripts/install-hooks.sh || true",
+    "prepare": "node -e \"try{require('node:child_process').execSync('sh scripts/install-hooks.sh',{stdio:'inherit'})}catch{}\"",
     "release": "node scripts/release.mjs"
   },
   "dependencies": {
