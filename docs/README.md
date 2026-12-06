@@ -60,6 +60,7 @@ built the way it was, but the code and the undated guides win where they differ.
 | Document | What it covers |
 |---|---|
 | [pipeline.md](pipeline.md) | The acquisition pipeline and every variable that changes it |
+| [fetch-pipeline-2026-12.md](fetch-pipeline-2026-12.md) | Measured fetch-to-play timeline, failure modes, per-device quality (Dec 2026 NAS review) |
 | [prepare-pipeline-2026-11-05.md](prepare-pipeline-2026-11-05.md) · [phase 2](prepare-pipeline-phase2-2026-11-05.md) | The add-episode / add-movie pipeline and the Prepare screen |
 | [pipeline-assessment-2026-11-05.md](pipeline-assessment-2026-11-05.md) | Is the loading screen accurate? |
 | [altmount-pipeline-research.md](altmount-pipeline-research.md) | AltMount fast-fail, config knobs and safety |
