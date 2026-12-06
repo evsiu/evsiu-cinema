@@ -4,9 +4,10 @@
 //   node scripts/precompress.mjs [dir=dist/web]
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 
-const dir = process.argv[2] ?? new URL('../dist/web/', import.meta.url).pathname;
+const dir = process.argv[2] ?? fileURLToPath(new URL('../dist/web/', import.meta.url));
 const TEXT = /\.(?:js|mjs|css|html|svg|json|webmanifest|wasm|txt|map)$/i;
 const MIN = 1024;
 let files = 0, raw = 0, br = 0, gz = 0;

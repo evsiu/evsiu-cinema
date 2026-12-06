@@ -1,0 +1,49 @@
+# A/V sync: synthetic flash + beep clips through every playback path (source, Jellyfin HLS, the BFF audio sidecar),
+# measured from the produced segments the way MSE sees them. Fails when any path is off by more than 20 ms.
+name: AV sync
+
+on:
+  push:
+    paths: ["server/src/audiohls.ts", "server/src/fmp4.ts", "server/src/app.ts", "tests/av-sync/**", ".github/workflows/av-sync.yml"]
+  pull_request:
+    paths: ["server/src/audiohls.ts", "server/src/fmp4.ts", "server/src/app.ts", "tests/av-sync/**", ".github/workflows/av-sync.yml"]
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: clip length in seconds (600 = 10 min; 7200 for the 2 h drift run)
+        default: "600"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: av-sync-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  av-sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg && ffmpeg -version | head -1
+      - name: Synthetic clips
+        run: bash tests/av-sync/clips.sh av-clips "${{ inputs.seconds || '600' }}"
+      - name: Jellyfin 10.11.11 on the clips
+        run: bash tests/av-sync/jellyfin-up.sh av-clips 10.11.11
+      - name: Measure every path
+        run: CLIPS=av-clips npx tsx tests/av-sync/run.ts --out av-sync-report.json
+      - name: Jellyfin log tail
+        if: always()
+        run: docker logs evsiu-av-jf 2>&1 | grep -iE "ffmpeg|error|warn" | tail -60 || true
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: av-sync-report
+          path: av-sync-report.json

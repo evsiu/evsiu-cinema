@@ -2,6 +2,7 @@
 import type { CinemaSource as Source } from '../../../shared/types';
 import { DownloadEngine } from './engine';
 import { CacheFiles, IdbMeta } from './store';
+import { SHELL_CACHE } from '../app/updateCheck';
 
 let engine: DownloadEngine | null = null;
 let forSource: Source | null = null;
@@ -27,7 +28,7 @@ export function ensureServiceWorker(): Promise<void> {
  *  the offline player needs (hls.js, the Downloads page), which the worker caches as they pass through it. */
 async function precacheShell(): Promise<void> {
   try {
-    const c = await caches.open('evsiu-cinema-v1');
+    const c = await caches.open(SHELL_CACHE);
     const urls = performance
       .getEntriesByType('resource')
       .map((e) => e.name)

@@ -90,7 +90,7 @@ import { HealthBook } from './source-health';
 import { registerSportsDataRoutes } from './sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, markAdSegments, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './livehls';
-import { audioIdsOfInit, stripAudioInit, stripAudioSegment } from './fmp4';
+import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './fmp4';
 import { AudioSidecar, SEG_SEC, audioPlaylist, withAudioRenditions } from './audiohls';
 import { envNum } from './speed';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './hardening';
@@ -158,6 +158,11 @@ export interface AppDeps {
   janitorArrs?: ArrInstance[];
   /** tests: replace the Alexa request-signature check (alexa-verify.ts); production never sets this */
   alexaVerify?: AlexaDeps['verify'];
+}
+
+/** open profiles: how long until the next Jellyfin password sweep (fast only while something is left or Jellyfin failed) */
+export function openSweepDelay(s: { remaining: number | null; lastError?: string }): number {
+  return s.remaining === 0 && !s.lastError ? 6 * 3_600_000 : 120_000;
 }
 
 export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: FastifyInstance; catalog: LiveCatalog | null }> {
@@ -274,9 +279,15 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
             openStatus.lastError = `list users: ${(e as Error).message}`.slice(0, 200);
           }
         };
-        void sweep();
-        const t = setInterval(() => void sweep(), 120_000);
-        t.unref();
+        // every 2 min only while a password is left (or Jellyfin could not be asked); once none are left, every 6 h for a
+        // profile added later. (Live zzn swept every 2 min for a month with nothing to clear: openProfiles.attempts 20,229.)
+        let t: NodeJS.Timeout | undefined;
+        const next = () => {
+          t = setTimeout(() => void sweep().then(next), openSweepDelay(openStatus));
+          t.unref();
+        };
+        void sweep().then(next);
+        app.addHook('onClose', async () => clearTimeout(t));
       }
     });
     app.addHook('onClose', async () => {
@@ -1352,6 +1363,20 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const audioSidecar = new AudioSidecar({ cacheDir: cfg.cacheDir, maxJobs: envNum(process.env, 'AUDIO_SIDECAR_JOBS', 4), readRate: envNum(process.env, 'AUDIO_SIDECAR_READRATE', 4) });
   app.addHook('onClose', async () => audioSidecar.close());
   const HLS_TYPE = 'application/vnd.apple.mpegurl';
+  // the picture's presentation delay (its init's edit list), which the sidecar's sound is placed on. Players load the video's
+  // init first; if an audio segment is asked for before it, it is fetched here (or waited for, up to 4 s). MPEG-TS video
+  // (Safari's H.264 path) has no edit lists: 0 at once.
+  const videoShiftOf = async (pt: NonNullable<ReturnType<typeof catalog.playTokens.get>>, s: NonNullable<ReturnType<typeof catalog.sessions.get>>): Promise<number> => {
+    for (let i = 0; i < 40 && !pt.av?.edits && pt.av?.kind !== 'ts'; i++) {
+      if (pt.av?.initUrl) {
+        const ir = await fetchImpl(pt.av.initUrl, { headers: { Authorization: catalog.jf.authHeader(s.token) }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+        if (ir?.ok) pt.av.edits = trackEdits(Buffer.from(await ir.arrayBuffer())) ?? undefined;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return pt.av?.edits?.find((e) => e.handler === 'vide')?.shiftSec ?? 0;
+  };
   const evsiuAudio = async (req: FastifyRequest<{ Params: { tok: string; '*': string } }>, reply: FastifyReply, pt: NonNullable<ReturnType<typeof catalog.playTokens.get>>, s: NonNullable<ReturnType<typeof catalog.sessions.get>>, rest: string) => {
     const m = pt.multi;
     if (!m) return reply.code(410).send({ error: 'Stream link expired' });
@@ -1367,7 +1392,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       }
       if (!up.ok) return reply.code(up.status).send({ error: 'Jellyfin refused the stream' });
       const dir = m.jfPath.slice(0, m.jfPath.lastIndexOf('/') + 1);
-      const text = withAudioRenditions(await up.text(), m.renditions, m.selected, (rel) => `${base}${dir}${rel}`, (i) => `${base}/evsiu/a/${i}.m3u8`);
+      const text = withAudioRenditions(await up.text(), m.renditions, m.selected, (rel) => `${base}${dir}${rel}`, (i) => `${base}/evsiu/a/${i}.m3u8`, 'mp4a.40.2', m.channels ?? 2);
       if (!text) return reply.code(502).send({ error: 'Unexpected stream playlist' });
       return reply.header('content-type', HLS_TYPE).header('cache-control', 'no-store').send(text);
     }
@@ -1378,7 +1403,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (pl) return reply.header('content-type', HLS_TYPE).header('cache-control', 'no-store').send(audioPlaylist(m.durationSec, `${base}/evsiu/a/${idx}`));
     const seg = sg![2] === 'init.mp4' ? 'init' : Number(sg![3]);
     if (seg !== 'init' && seg >= Math.ceil(m.durationSec / SEG_SEC)) return reply.code(404).send({ error: 'Past the end' });
-    const buf = await audioSidecar.read(`${tok}-${idx}`, m.file, idx, seg);
+    audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2);
+    const buf = await audioSidecar.read(`${tok}-${idx}`, m.file, idx, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s));
     if (!buf) return reply.code(504).send({ error: 'The audio track isn’t ready', code: 'audio_timeout' });
     return reply.header('content-type', 'audio/mp4').header('cache-control', 'private, max-age=300').header('content-length', String(buf.length)).send(buf);
   };
@@ -1473,20 +1499,40 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (isHls) (app as unknown as { healer?: Healer }).healer?.kick();
       return reply.code(504).send({ error: 'The NAS didn’t answer for this part of the video', code: 'upstream_timeout' });
     }
-    // gapless audio: Jellyfin's fMP4 video pieces carry an audio track of their own; the player must get the picture alone
-    const piece = pt.multi && upstream.ok && req.method === 'GET' ? /\/hls1\/main\/(-?\d+)\.mp4$/.exec(rest) : null;
-    if (piece && pt.multi) {
+    if (req.method === 'GET' && /\/hls1\/main\/-?\d+\.ts$/.test(rest)) (pt.av ??= {}).kind = 'ts';
+    // Jellyfin's fMP4 HLS pieces. A/V sync: every track's edit list (video B-frame delay, AAC priming) is baked into the
+    // fragment times and dropped, so MSE (which ignores edit lists) and AVPlayer / Media3 (which apply them) all present sound
+    // and picture together (fmp4.ts). Gapless audio: the picture goes out alone (its audio is cut; the BFF serves the languages).
+    const piece = upstream.ok && req.method === 'GET' ? /\/hls1\/main\/(-?\d+)\.mp4$/.exec(rest) : null;
+    if (piece) {
       const raw = Buffer.from(await upstream.arrayBuffer());
+      const av = (pt.av ??= {});
+      av.kind = 'fmp4';
+      const initUrl = url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4');
+      av.initUrl = initUrl;
+      const learn = (init: Buffer) => {
+        av.edits = trackEdits(init) ?? undefined;
+        if (pt.multi) pt.multi.audioIds = audioIdsOfInit(init) ?? undefined;
+      };
       let out: Buffer | null = null;
       if (piece[1] === '-1') {
-        pt.multi.audioIds = audioIdsOfInit(raw) ?? undefined;
-        out = stripAudioInit(raw);
+        learn(raw);
+        const base = pt.multi ? stripAudioInit(raw) : raw;
+        out = base && (av.edits ? dropEdits(base) : base);
       } else {
-        if (!pt.multi.audioIds) {
-          const ir = await fetchImpl(url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4'), { headers }).catch(() => null);
-          if (ir?.ok) pt.multi.audioIds = audioIdsOfInit(Buffer.from(await ir.arrayBuffer())) ?? undefined;
+        if (!av.edits || (pt.multi && !pt.multi.audioIds)) {
+          const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
+          if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
         }
-        out = pt.multi.audioIds ? stripAudioSegment(raw, pt.multi.audioIds) : null;
+        if (pt.multi) out = pt.multi.audioIds ? stripAudioSegment(raw, pt.multi.audioIds) : null;
+        else {
+          const shifts = av.edits ? alignToVideo(av.edits) : new Map<number, number>();
+          out = shifts.size ? shiftTracks(raw, shifts) : raw;
+          if (!out) {
+            req.log.warn({ piece: piece[1] }, 'a/v sync: fragment times not understood, served as is');
+            out = raw;
+          }
+        }
       }
       if (!out) return reply.code(502).send({ error: 'Unexpected video segment layout', code: 'segment_layout' });
       pt.est.add(out.length, Math.max(1, Date.now() - started0));

@@ -544,8 +544,12 @@ export function Focusable({ as = 'button', focusKey, className = '', style, chil
 }
 
 /** A navigation region (row, tab bar, grid). Remembers its last focused child. */
-export function FocusSection({ focusKey, className, children, boundary, style, as = 'div', row, top, testId, ariaLabel, focusable = true }: {
+export function FocusSection({ focusKey, className, children, boundary, style, as = 'div', row, top, testId, ariaLabel, focusable = true, preferredChild, onFocusWithin }: {
   focusKey?: string;
+  /** told whether focus is inside the section (true) or has left it (false) */
+  onFocusWithin?: (inside: boolean) => void;
+  /** the child that takes focus when the D-pad enters the section for the first time (e.g. a row's first card, not its header buttons) */
+  preferredChild?: string;
   /** false: the section (and so everything in it) is not a D-pad target (e.g. hidden in this layout) */
   focusable?: boolean;
   className?: string;
@@ -558,7 +562,10 @@ export function FocusSection({ focusKey, className, children, boundary, style, a
   testId?: string;
   ariaLabel?: string;
 }) {
-  const { ref, focusKey: key } = useFocusable({ focusKey, trackChildren: true, saveLastFocusedChild: true, isFocusBoundary: boundary, focusable });
+  const { ref, focusKey: key, hasFocusedChild } = useFocusable({ focusKey, trackChildren: true, saveLastFocusedChild: true, isFocusBoundary: boundary, focusable, preferredChildFocusKey: preferredChild });
+  const within = useRef(onFocusWithin);
+  within.current = onFocusWithin;
+  useEffect(() => within.current?.(hasFocusedChild), [hasFocusedChild]);
   useEffect(() => {
     const el = ref.current as HTMLElement | null;
     if (el) sectionEls.set(key, el);

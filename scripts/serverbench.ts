@@ -7,7 +7,7 @@
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { startFakes, type Call } from '../tests/contract/fakes';
 import { IDS } from '../tests/fixtures/jellyfin';
@@ -21,7 +21,7 @@ const arg = (k: string, d: string) => {
   const i = process.argv.indexOf(k);
   return i > 0 ? process.argv[i + 1] : d;
 };
-const repo = resolve(new URL('..', import.meta.url).pathname);
+const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const root = resolve(arg('--root', repo));
 const BOOTS = Number(arg('--boots', '3'));
 const WARM = Number(arg('--warm', '15'));

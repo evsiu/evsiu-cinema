@@ -1,8 +1,11 @@
 /* evsiu Media service worker: cache the app shell for offline start + install.
-   - navigations: network first, fall back to cached index.html (SPA)
+   - navigations: network first, fall back to cached index.html (SPA) only when the network fails; the app's start-up
+     check (app/updateCheck.ts) reloads into the live build as soon as the server answers
+   - VERSION is replaced with the build's own cache name at build time (web/vite.config.ts swVersion), so every
+     release retires the previous shell and its assets on activate
    - hashed /assets/*: cache first (immutable)
    - /api/* and media (HLS, streams, images from the BFF): never cached here (BFF + browser cache handle them) */
-const VERSION = 'evsiu-cinema-v1';
+const VERSION = '__EVSIU_SHELL_CACHE__';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -34,7 +37,7 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
-  // hashed assets, and the avatar art (round 11: fixed names — bump VERSION when scripts/fetch-avatars.mjs changes the set)
+  // hashed assets, and the avatar art (fixed names: the per-build VERSION refreshes them every release)
   if (url.pathname.includes('/assets/') || url.pathname.includes('/avatars/')) {
     e.respondWith(
       caches.match(req).then(

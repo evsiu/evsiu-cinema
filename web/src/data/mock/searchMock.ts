@@ -79,7 +79,7 @@ export class SearchMock {
       if (rows.length >= 2) break;
       const res = this.search({ q: '', theme: th.id, pageSize: 40 });
       if (res.items.length < 4) continue;
-      rows.push({ id: `season-${th.id}`, title: th.label, layout: 'poster', items: res.items.map((title) => ({ title })), seeAll: `/theme/${th.id}`, note: `${res.counts.library} in your library · ${res.counts.available} more to get` });
+      rows.push({ id: `season-${th.id}`, title: th.label, layout: 'poster', items: res.items.map((title) => ({ title })), seeAll: `/theme/${th.id}`, note: `${res.counts.library} in your library · ${res.counts.available} more available` });
     }
     return rows;
   }

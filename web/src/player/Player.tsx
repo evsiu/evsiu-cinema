@@ -66,7 +66,6 @@ type Phase = 'loading' | 'preparing' | 'measuring' | 'smart' | 'buffering' | 're
 const w = window as unknown as Record<string, unknown>;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const mmss = (sec: number) => formatClock(Math.max(0, Math.round(sec)));
 
 /** best-effort breadcrumb to the BFF log (why a player is reconnecting): never throws, never blocks playback */
 function breadcrumb(what: string, detail: Record<string, unknown>): void {
@@ -517,7 +516,7 @@ export default function PlayerPage() {
               {lane === 'best' ? 'Best quality' : 'Play now'} · {session.bitrateMbps} Mbps average
               {warm.plan.probedShare > 0 ? ` · bitrate of the next ${Math.round(warm.plan.probedShare * 100)} % measured` : ''}
             </span>
-            <h2>{phase === 'buffering' ? `Starting in ${mmss(bufferLeft)}` : warm.plan.bottleneck === 'client' ? 'This device’s connection is slower than the film’s busiest scenes' : 'The film is still arriving at your NAS'}</h2>
+            <h2>{phase === 'buffering' ? 'Starting at full quality' : warm.plan.bottleneck === 'client' ? 'This device’s connection is slower than the film’s busiest scenes' : 'The film is still arriving at your NAS'}</h2>
             <p className="smart-sub" data-testid="smart-detail">
               {warm.plan.bottleneck === 'ingest'
                 ? `Arriving from Usenet at ${Math.round(warm.ingestMbps ?? warm.plan.R)} Mbps. ${phase === 'buffering' ? `${Math.round(warm.warmedBytes / 1e6)} of ${Math.round(warm.plan.headBytes / 1e6)} MB cached on the NAS.` : 'A head start keeps it from pausing later.'}`
@@ -538,7 +537,7 @@ export default function PlayerPage() {
                 ) : (
                   <>
                     <Focusable className="btn btn-primary" focusKey="SMART-full" testId="smart-full" onEnter={() => (setBufferLeft(warm.etaSec ?? warm.plan!.waitSec), setPhase('buffering'))}>
-                      <Icon name="play" size={18} /> <span className="btn-label">Start in {mmss(warm.etaSec ?? warm.plan.waitSec)} at full quality</span>
+                      <Icon name="play" size={18} /> <span className="btn-label">Wait for full quality</span>
                     </Focusable>
                     <Focusable className="btn" testId="smart-lower" onEnter={playLower}>
                       <span className="btn-label">Play now at lower quality ({warm.plan.fallbackMbps} Mbps)</span>

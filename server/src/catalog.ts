@@ -1,5 +1,6 @@
 // LiveCatalog: the BFF's brain. Merges Jellyfin (what is on the NAS, users, playback) with Seerr (all of TMDB,
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
+import type { TrackEdit } from './fmp4';
 import { rankRelated } from '../../shared/catalog/related';
 import { BRANDS } from '../../shared/catalog/brands';
 import { seasonalNow } from '../../shared/catalog/collections';
@@ -83,8 +84,8 @@ import { StateDb } from './state';
 import { HttpError } from './errors';
 import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from './headstore';
 import { LiveTvService } from './livetv';
-import type { PlaybackInfoResponse } from './jellyfin';
-import { multiAudioGate, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from './play-latency';
+import type { PlaybackInfoResponse, UserDto } from './jellyfin';
+import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from './play-latency';
 import type { MediaCaps } from '../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
 import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type LedgerRow } from '../../shared/ledger';
@@ -130,6 +131,8 @@ export interface PlayToken {
   livePreview?: boolean;
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/audiohls.ts); memory only */
   multi?: MultiAudio;
+  /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
+  av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts' };
 }
 
 export interface MultiAudio {
@@ -143,6 +146,8 @@ export interface MultiAudio {
   jfQuery: string;
   /** track ids of the audio inside Jellyfin's video segments (learned from the init segment, then cut out of every segment) */
   audioIds?: Set<number>;
+  /** channels of the BFF's renditions: what Jellyfin's transcode would have put out (2, or up to 6), never more than the track has */
+  channels?: number;
 }
 
 export interface PlayOptions {
@@ -1021,8 +1026,8 @@ export class LiveCatalog {
     const g = genreById(id);
     if (!g) throw new HttpError(404, 'Unknown genre');
     const [movies, tv, local] = await Promise.all([
-      this.cs && g.tmdbMovieId ? this.cs.discoverMovies({ ...discoverParams('movie', { genre: id }), ...this.kidsParams(s, 'movie') }, s.seerrUserId).catch(() => null) : null,
-      this.cs && g.tmdbTvId ? this.cs.discoverTv({ ...discoverParams('show', { genre: id }), ...this.kidsParams(s, 'show') }, s.seerrUserId).catch(() => null) : null,
+      this.cs && g.tmdbMovieId ? this.cs.discoverMovies({ ...discoverParams('movie', { genre: id }), ...this.kidsParams(s, 'movie') }).catch(() => null) : null,
+      this.cs && g.tmdbTvId ? this.cs.discoverTv({ ...discoverParams('show', { genre: id }), ...this.kidsParams(s, 'show') }).catch(() => null) : null,
       this.jf.items(s.token, s.userId, { genres: jellyfinGenreNames(g), limit: 40 }).catch(() => []),
     ]);
     const [nas, ms, ts] = await Promise.all([
@@ -1086,7 +1091,7 @@ export class LiveCatalog {
       const first = (page - 1) * BROWSE_UPSTREAM_PAGES + 1;
       const sizes = new Map<TitleKind, number>();
       const perKind = await Promise.all(kinds.map(async (k) => {
-        const one = (n: number) => (k === 'movie' ? this.cs!.discoverMovies({ ...discoverParams('movie', { ...f, page: n }), ...this.kidsParams(s, 'movie'), ...scope, page: n }, s.seerrUserId) : this.cs!.discoverTv({ ...discoverParams('show', { ...f, page: n }), ...this.kidsParams(s, 'show'), ...scope, page: n }, s.seerrUserId)).catch(() => null);
+        const one = (n: number) => (k === 'movie' ? this.cs!.discoverMovies({ ...discoverParams('movie', { ...f, page: n }), ...this.kidsParams(s, 'movie'), ...scope, page: n }) : this.cs!.discoverTv({ ...discoverParams('show', { ...f, page: n }), ...this.kidsParams(s, 'show'), ...scope, page: n })).catch(() => null);
         const got = await Promise.all(Array.from({ length: BROWSE_UPSTREAM_PAGES }, (_, i) => one(first + i)));
         // the size of this list, remembered: a page past the end of ONE media type (a service has more films than shows) says nothing, and the total must not shrink as you scroll
         const tk = `${k}|${JSON.stringify({ ...f, page: 0 })}|${JSON.stringify(scope)}`;
@@ -1456,7 +1461,7 @@ export class LiveCatalog {
         personTitles = p.credits.map((c) => c.title);
       }
     } else if (parsed.isNatural && seerr && parsed.where !== 'nas') {
-      const pages = await Promise.all(kinds.map((k) => (k === 'movie' ? this.cs!.discoverMovies(discoverParamsFromQuery('movie', parsed), s.seerrUserId) : this.cs!.discoverTv(discoverParamsFromQuery('show', parsed), s.seerrUserId)).catch(() => null)));
+      const pages = await Promise.all(kinds.map((k) => (k === 'movie' ? this.cs!.discoverMovies(discoverParamsFromQuery('movie', parsed)) : this.cs!.discoverTv(discoverParamsFromQuery('show', parsed))).catch(() => null)));
       for (const p of pages) if (p) titles.push(...(await this.mapSeerr(p.results, s)));
       if (parsed.text) titles = titles.filter(() => true);
     } else if (parsed.isNatural) {
@@ -1499,7 +1504,7 @@ export class LiveCatalog {
             const p: Record<string, string | number> = { sortBy: 'popularity.desc', page: pg };
             if (kwId) p.keywords = kwId;
             if (coId) p[k === 'movie' ? 'studio' : 'network'] = coId;
-            return (k === 'movie' ? this.cs!.discoverMovies(p, s.seerrUserId) : this.cs!.discoverTv(p, s.seerrUserId)).catch(() => null);
+            return (k === 'movie' ? this.cs!.discoverMovies(p) : this.cs!.discoverTv(p)).catch(() => null);
           }),
         );
         for (const pg of pages) if (pg) found.push(...(await this.mapSeerr(pg.results, s)));
@@ -1542,7 +1547,7 @@ export class LiveCatalog {
       if (!res || res.items.length < 4) continue;
       rows.push({
         id: `season-${th.id}`, title: th.label, layout: 'poster', items: res.items.map((title) => ({ title })), seeAll: `/theme/${th.id}`,
-        note: `${res.counts.library ? `${res.counts.library} in your library` : 'In season'}${res.counts.available ? ` · ${res.counts.available}${res.sources.complete ? '' : '+'} more to get` : ''}`,
+        note: `${res.counts.library ? `${res.counts.library} in your library` : 'In season'}${res.counts.available ? ` · ${res.counts.available}${res.sources.complete ? '' : '+'} more available` : ''}`,
       });
     }
     return rows;
@@ -2649,7 +2654,7 @@ export class LiveCatalog {
     // Gapless audio languages: a transcoded (HLS) play of a file with 2+ audio tracks is served as ONE master playlist with
     // every language as its own rendition (server/src/audiohls.ts), so switching language never reloads the stream.
     // Skipped for live TV, direct play, previews/trailers, Samsung's AVPlay (its own audio picker), a file this server cannot read itself, and MULTI_AUDIO=off.
-    let multiGate: string | null = multiAudioGate({ protocol, isLive, preview, transcodingUrl: src.TranscodingUrl, path: src.Path, audioTracks: tracks.audio.length, clientClass: o.clientClass, env: process.env.MULTI_AUDIO });
+    let multiGate: string | null = multiAudioGate({ protocol, isLive, preview, transcodingUrl: src.TranscodingUrl, path: src.Path, audioTracks: tracks.audio.length, clientClass: o.clientClass, env: process.env.MULTI_AUDIO, audioCodec: streams.find((x) => x.Type === 'Audio' && x.Index === (audioIndex ?? audioChoice?.index ?? tracks.audio.find((t) => t.isDefault)?.index ?? tracks.audio[0]?.index))?.Codec ?? undefined });
     if (!multiGate) {
       multiGate = 'unreadable-or-unparsed';
       const mUrl = src.TranscodingUrl!;
@@ -2666,6 +2671,7 @@ export class LiveCatalog {
           selected: chosen,
           jfPath: m[1],
           jfQuery: m[2].replace(/(^|&)(api_key|ApiKey)=[^&]*/gi, ''),
+          channels: Math.min(transcodeChannels(src.TranscodingUrl) ?? 2, streams.find((x) => x.Type === 'Audio' && x.Index === chosen)?.Channels ?? 2, 6),
         };
         url = `${streamBase}/evsiu/master.m3u8`;
         multiGate = 'ok';
@@ -3760,6 +3766,16 @@ export class LiveCatalog {
         // each service page also for every kids ceiling: a children's service page shows only titles whose certification is known, so those titles' certifications are fetched below too
         for (let i = 0; i < ids.length; i += 2) await Promise.all(ids.slice(i, i + 2).flatMap((id) => [merged.service(id).then(plain), ...ceilings.map((c) => merged.service(id, { kids: true, kidsMaxCert: c }).then(collect))].map((p) => p.catch(() => undefined))));
         if (kidsKeys.size) certs = (await merged.certifications([...kidsKeys.values()], this.speed.warmCertBudgetMs)).size;
+        // phase 4: the seasonal rows a kids Home shows (December's holiday films...) come from theme searches whose
+        // titles need certifications too; without this the first kids Home of the season looked up ~25 of them
+        if (this.cfg.jellyfinApiKey) {
+          const kidsUsers = new Map<string, UserDto>();
+          for (const u of users) {
+            const p = profileFrom(u, this.cfg.kidsMaxCert);
+            if (p.isKids && !kidsUsers.has(p.maxCert ?? 'PG')) kidsUsers.set(p.maxCert ?? 'PG', u);
+          }
+          await Promise.all([...kidsUsers.values()].map((u) => this.seasonalRows({ id: `warm-${u.Id}`, token: this.cfg.jellyfinApiKey!, userId: u.Id ?? '', username: u.Name ?? '', profile: profileFrom(u, this.cfg.kidsMaxCert) }).then(() => void pages++).catch(() => undefined)));
+        }
       } catch (e) {
         this.lastWarm = { at: t0, ms: Date.now() - t0, pages, certs, error: (e as Error).message };
         return;
