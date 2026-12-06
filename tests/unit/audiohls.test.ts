@@ -61,7 +61,7 @@ describe('audio playlist', () => {
     // A/V sync: no -copyts (the MP4 muxer re-based it to the track's first sample); a seek from 0 too, and the gap before a
     // late-starting track filled, so segment N always starts at N x 3.84 s of the file
     expect(a).not.toContain('-copyts');
-    expect(a[a.indexOf('-af') + 1]).toBe('aresample=async=1:first_pts=0');
+    expect(a[a.indexOf('-af') + 1]).toBe('aresample=async=1:min_hard_comp=0.01:first_pts=0');
     const z = ffmpegArgs('/m/f.mkv', 2, 0, '/d', 4);
     expect(z[z.indexOf('-ss') + 1]).toBe('0.000');
     expect(audioShiftTicks(0, 1024 / 48000, 0)).toBe(0);

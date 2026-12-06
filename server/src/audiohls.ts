@@ -143,7 +143,7 @@ export function ffmpegArgs(file: string, index: number, startSeg: number, dir: s
     '-ss', t.toFixed(3),
     '-i', file,
     '-map', `0:${index}`, '-vn', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
-    '-af', 'aresample=async=1:first_pts=0',
+    '-af', 'aresample=async=1:min_hard_comp=0.01:first_pts=0',
     ...audioCodecArgs(codec), '-ac', String(codec === 'aac' ? channels : 2), '-ar', '48000',
     '-f', 'hls', '-hls_time', String(SEG_SEC), '-hls_playlist_type', 'event', '-hls_list_size', '0',
     '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments+temp_file',
