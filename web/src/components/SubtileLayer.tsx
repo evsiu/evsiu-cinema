@@ -11,10 +11,10 @@ import { liftedRect, placeStack, type Placement } from './subtilePlace';
 import { useSubtileEnv } from './useSubtiles';
 import { GooeyFan } from '../fx/Libs';
 import type { SubtileItem } from './subtileRegistry';
+import { isPhone } from '../app/layout';
 
 const FOCUS_KEY = 'SUBTILE';
 
-const isPhone = () => typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
 
 export default function SubtileLayer() {
   const layer = useLayer();

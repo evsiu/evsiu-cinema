@@ -7,7 +7,7 @@
 // Skipped: text fields, keys with a modifier, the layer being open already, an arrow key seen < 250 ms ago (a held arrow that
 // lands on a tile must not turn the next OK into a hold), and any window blur (the machine's watchdog covers a lost keyup).
 import { createHold, HOLD_DEFAULT_MS, HOLD_SPEEDS, type Hold } from './hold';
-import { closeLayer, layerOpen, onLayerClosed, openFor, shakeTile } from '../components/subtileStore';
+import { layerOpen, onLayerClosed, openFor, shakeTile } from '../components/subtileStore';
 import { load, save } from '../data/store';
 import { toastActionPending } from './toastKey';
 
@@ -203,5 +203,3 @@ export function initHold(): void {
   );
 }
 
-/** for the layer: close it from outside (route change) */
-export const dismissLayer = closeLayer;

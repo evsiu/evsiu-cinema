@@ -4,13 +4,11 @@
 // Everything is read defensively: a field that is missing is left out, a feed that is not the expected shape is a ShapeError (two in a row hide the module).
 import type { CricketLive, CricketLiveMatch, CricketLiveTeam } from '../../../shared/sports-data';
 import { OpenCtx, ShapeError, type Loaded } from './ctx';
+import { arr, espnCdn, type J } from '../json-read';
 
 export const cricketLiveUrl = 'https://site.api.espn.com/apis/personalized/v2/scoreboard/header?sport=cricket&lang=en&region=us';
 
-type J = Record<string, any>;
-const arr = (x: unknown): J[] => (Array.isArray(x) ? (x as J[]) : []);
 const str = (x: unknown): string | undefined => (typeof x === 'string' && x.trim() ? x.trim() : undefined);
-const logo = (x: unknown): string | undefined => (typeof x === 'string' && /^https:\/\/[a-z0-9.-]*espncdn\.com\//i.test(x) ? x : undefined);
 const state = (x: unknown): 'pre' | 'in' | 'post' => (x === 'in' ? 'in' : x === 'post' ? 'post' : 'pre');
 
 /** pure: ESPN scoreboard-header JSON for cricket → matches, live first, then by start time (finished matches last, newest first) */
@@ -22,7 +20,7 @@ export function parseCricketHeader(j: unknown): CricketLive {
     for (const e of arr(lg.events)) {
       // the feed's own order is the order of the match name ("A v B"); its `order` field runs the other way for some matches, so it is not used
       const teams: CricketLiveTeam[] = arr(e.competitors)
-        .map((c) => ({ name: str(c.displayName) ?? str(c.name) ?? '', short: str(c.abbreviation) ?? str(c.name) ?? '', score: str(c.score) ?? '', ...(c.winner === true ? { winner: true } : {}), ...(logo(c.logo) ? { logo: logo(c.logo) } : {}) }))
+        .map((c) => ({ name: str(c.displayName) ?? str(c.name) ?? '', short: str(c.abbreviation) ?? str(c.name) ?? '', score: str(c.score) ?? '', ...(c.winner === true ? { winner: true } : {}), ...(espnCdn(c.logo) ? { logo: espnCdn(c.logo) } : {}) }))
         .filter((t) => t.name);
       if (!e.id || teams.length < 2) continue;
       const st = state(e.status);

@@ -75,8 +75,6 @@ export function toneFromPixels(data: ArrayLike<number>, w: number, h: number): T
   return { alpha, hi, tint, ratio };
 }
 
-/** a tone read from a picture that is not there yet / cannot be read: the scrim that is safe on anything */
-export const SAFE_TONE: Pick<Tone, 'alpha'> = { alpha: SAFE_ALPHA };
 
 const cache = new Map<string, Promise<Tone | null>>();
 

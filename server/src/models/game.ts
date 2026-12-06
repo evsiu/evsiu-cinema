@@ -10,9 +10,8 @@ import { runningMax, secondsLeftInPeriod } from '../espn-data';
 import { baseSituation, soccerShotsWithText } from '../espn-modules';
 import { eloSoccerPregame } from './elo';
 import { wpMlb, wpNba, wpNhl, wpSoccer, xgSoccer } from './index';
+import { arr, type J } from '../json-read';
 
-type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-const arr = (x: unknown): J[] => (Array.isArray(x) ? (x as J[]) : []);
 const badge = (label: string, method: string, n: string): ModelBadge => ({ est: true, label, method, n, informational: true });
 const clampPct = (p: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, p));
 

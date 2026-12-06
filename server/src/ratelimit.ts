@@ -26,7 +26,6 @@ const RATE_CLASSES = {
   /** stream start (play), per profile */
   play: { perMinute: 30, burst: 15 },
 } satisfies Record<string, BucketSpec>;
-export type RateClass = keyof typeof RATE_CLASSES;
 
 export class RateLimiter {
   private b = new Map<string, { tokens: number; at: number }>();

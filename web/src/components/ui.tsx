@@ -13,6 +13,7 @@ import { friendlyError } from '../app/errors';
 export { friendlyError };
 import { setToastAction, toastActionKey } from '../nav/toastKey';
 import { Focusable, FocusSection, getCurrentFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
+import { isTvLayout } from '../app/layout';
 
 export { Art } from './art';
 
@@ -232,7 +233,7 @@ export function Toasts({ toasts }: { toasts: { id: number; text: string; kind?: 
     window.addEventListener('keydown', onKey);
     return () => (setToastAction(null), window.removeEventListener('keydown', onKey));
   }, [run]);
-  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+  const tv = isTvLayout();
   return (
     <div className="toasts" aria-live="polite">
       {toasts.map((t) => (

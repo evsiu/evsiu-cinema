@@ -3,7 +3,7 @@
 //   NBA, NFL: measurably worse than the closing line -> rating and RANK only, never shown as a win percentage where a line exists
 //   NHL: no skill over a coin -> NOT shipped
 import { ELO } from './index';
-import { eloSoccer1x2, eloExpected } from '../../../shared/models';
+import { eloSoccer1x2 } from '../../../shared/models';
 
 export type EloLeague = 'nba' | 'nfl' | 'mlb' | 'nhl' | 'soccer';
 export interface EloRow { team: string; rating: number; rank: number }
@@ -54,9 +54,4 @@ export function eloSoccerPregame(home: string, away: string): { home: number; dr
   if (rh === undefined || ra === undefined) return undefined;
   const [h, d, a] = eloSoccer1x2(rh + r.hfa - ra, r.scale, r.cut);
   return { home: h, draw: d, away: a, est: true, method: 'Elo estimate from past results' };
-}
-/** pregame home win chance (two-way sports) from Elo; only MLB is allowed to use it */
-export function eloMlbPregame(homeRating: number, awayRating: number): number {
-  const p = ELO.mlb as { hfa: number };
-  return eloExpected(homeRating + p.hfa - awayRating);
 }

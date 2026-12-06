@@ -10,11 +10,12 @@ import type { LiveChannel } from '../../../shared/types';
 import { proc } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { starredStrip } from './starredStrip';
-import { isTvLayout, PreviewVideo, useLivePreviews, usePreviewBudget } from './livePreviews';
+import { PreviewVideo, useLivePreviews, usePreviewBudget } from './livePreviews';
 import { usePreviewFailures } from './previewBudget';
 import { planPreviews, TV_DWELL_MS } from './livePreviewPlan';
 import { useApp } from '../app/context';
 import { createWarmScheduler, type WarmScheduler } from '../../../shared/live/warm';
+import { isTvLayout } from '../app/layout';
 
 export function LivePreviewStrip({ channels, heading = 'your starred channels', starredOnly = true }: { channels: LiveChannel[]; heading?: string; starredOnly?: boolean }) {
   const nav = useNavigate();

@@ -1,4 +1,5 @@
 import { soonLabel } from './facts';
+import { MONTHS } from './release';
 
 // "Not released yet": pure release-date logic shared by the Prepare screen (prepare-stage.ts), the Researcher (research.ts), the
 // findable availability filter and the daily wanted sweeper. A title that cannot exist on any indexer yet (cinema-only, announced,
@@ -32,7 +33,6 @@ export interface ReleaseGate {
 
 const ms = (s?: string | null): number => (s ? Date.parse(s) || 0 : 0);
 const NINETY_DAYS = 90 * 86_400_000;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** "2026-11-20" → "Nov 20, 2026" (UTC; deterministic on server and in the browser) */
 export function formatReleaseDate(iso?: string): string {

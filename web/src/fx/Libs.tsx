@@ -1,6 +1,6 @@
 // libraries.dev pieces (border-beam, thinking-orbs), used sparingly and only where the device can afford them: Effects = Full on a
 // non-TV layout. On TVs / Lite / Off they render nothing extra (children pass straight through), so the Fire TV Stick pays nothing.
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { currentFx } from '../app/fx';
 import { layerOpen } from '../components/subtileStore';
@@ -127,43 +127,6 @@ export function SegGoo({ sel }: { sel: string }) {
   return null; // retired: the metaball look lives in the loader only (one consistent use); the plain pill stays
 }
 
-export function SegGooRetired({ sel }: { sel: string }) {
-  const ok = useCanAfford();
-  const Impl = gooeyTabs.use(ok);
-  const probe = useRef<HTMLSpanElement>(null);
-  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
-  useEffect(() => {
-    const host = probe.current?.parentElement;
-    if (!ok || !host) return;
-    host.classList.add('seg-goo-host'); // positioned, so the tab offsets below are relative to it
-    const measure = () => {
-      const tab = host.querySelector<HTMLElement>('.seg.on');
-      if (!tab || !host.offsetWidth) return setBox(null);
-      setBox({ x: tab.offsetLeft, y: tab.offsetTop, w: tab.offsetWidth, h: tab.offsetHeight });
-    };
-    measure();
-    const t = setTimeout(measure, 120);
-    window.addEventListener('resize', measure);
-    return () => (clearTimeout(t), window.removeEventListener('resize', measure));
-  }, [ok, sel, Impl]);
-  useEffect(() => {
-    const host = probe.current?.parentElement;
-    return () => host?.classList.remove('seg-goo-host');
-  }, []);
-  // the pill under the selection is the blob's job once it is drawn (CSS: .sg-seg.has-seg-goo)
-  useEffect(() => {
-    const host = probe.current?.parentElement;
-    if (!host || !Impl || !box) return;
-    host.classList.add('has-seg-goo');
-    return () => host.classList.remove('has-seg-goo');
-  }, [Impl, box]);
-  return (
-    <>
-      <span ref={probe} className="seg-goo-probe" aria-hidden="true" />
-      {ok && Impl && box ? <Impl x={box.x} y={box.y} w={box.w} h={box.h} seg /> : null}
-    </>
-  );
-}
 
 /** a liquid-metal ring around the primary Play / Resume glass pill: pure CSS (zl-black-glass.css), the same wrapper on every render, so the button never re-mounts or goes missing */
 export function MetalPill({ children }: { children: ReactNode }) {

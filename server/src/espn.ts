@@ -16,17 +16,15 @@ import { broadcastsOf, normalizeAthleteStats, normalizeByTeam, normalizeCoreTeam
 import { DiskCache, politeFetch, RateLimiter, TTL_CLASS } from './sports-infra';
 import type { HealthBook } from './source-health';
 import type { GameModels, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth } from '../../shared/sports-data';
+import { arr, str, espnCdn, type J } from './json-read';
+import { percentileRank, rankOf } from '../../shared/percentile';
 
-type J = Record<string, any>; // ESPN's JSON is untyped; every access below is optional-chained
 
 const SITE = 'https://site.api.espn.com/apis/site/v2';
 const CORE = 'https://sports.core.api.espn.com/v2/sports';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports';
 const V2 = 'https://site.api.espn.com/apis/v2';
-const arr = (x: unknown): J[] => (Array.isArray(x) ? (x as J[]) : []);
-const str = (x: unknown): string | undefined => (typeof x === 'string' && x ? x : x == null || typeof x === 'object' ? undefined : String(x));
 const hex = (x: unknown): string | undefined => (typeof x === 'string' && /^[0-9a-f]{6}$/i.test(x) ? x.toLowerCase() : undefined);
-const https = (x: unknown): string | undefined => (typeof x === 'string' && /^https:\/\/[a-z0-9.-]*espncdn\.com\//i.test(x) ? x : undefined);
 
 const stateOf = (s: unknown): GameState => (s === 'in' ? 'in' : s === 'post' ? 'post' : 'pre');
 
@@ -37,8 +35,8 @@ function sideFrom(c: J, kind: 'team' | 'athlete', pre = false): SportSide {
   const sets = arr(c.linescores).map((l) => str(l.value != null ? Math.round(Number(l.value)) : undefined)).filter((x): x is string => !!x);
   const base: SportSide =
     kind === 'team'
-      ? { name: t.displayName ?? t.name ?? '', short: t.abbreviation ?? t.shortDisplayName ?? '', logo: https(t.logo), color: hex(t.color), teamId: str(t.id) }
-      : { name: a.displayName ?? a.fullName ?? '', short: a.shortName ?? a.displayName ?? '', flag: https(a.flag?.href), headshot: https(a.headshot?.href ?? a.headshot), teamId: str(a.id ?? c.id) };
+      ? { name: t.displayName ?? t.name ?? '', short: t.abbreviation ?? t.shortDisplayName ?? '', logo: espnCdn(t.logo), color: hex(t.color), teamId: str(t.id) }
+      : { name: a.displayName ?? a.fullName ?? '', short: a.shortName ?? a.displayName ?? '', flag: espnCdn(a.flag?.href), headshot: espnCdn(a.headshot?.href ?? a.headshot), teamId: str(a.id ?? c.id) };
   return { ...base, score: pre ? undefined : str(c.score), record: str(record), winner: c.winner === true ? true : undefined, sets: kind === 'athlete' && sets.length > 1 && c.score == null ? sets : undefined };
 }
 
@@ -64,7 +62,7 @@ function gameFrom(e: J, comp: J, league: League, name?: string): SportGame | nul
   }
   if (cs.length > 2) {
     g.field = cs
-      .map((c, i) => ({ pos: Number(c.order ?? i + 1), name: c.athlete?.displayName ?? c.team?.displayName ?? '', flag: https(c.athlete?.flag?.href), headshot: https(c.athlete?.headshot?.href ?? c.athlete?.headshot), value: str(c.score) ?? str(c.statistics?.[0]?.displayValue) }))
+      .map((c, i) => ({ pos: Number(c.order ?? i + 1), name: c.athlete?.displayName ?? c.team?.displayName ?? '', flag: espnCdn(c.athlete?.flag?.href), headshot: espnCdn(c.athlete?.headshot?.href ?? c.athlete?.headshot), value: str(c.score) ?? str(c.statistics?.[0]?.displayValue) }))
       .filter((f) => f.name)
       .sort((a, b) => a.pos - b.pos)
       .slice(0, 40);
@@ -157,7 +155,7 @@ export function normalizeStandings(j: J, league: League): Standings {
             const l10 = /^\d+-\d+(-\d+)?$/.test(stats['Last Ten Games'] ?? '') ? stats['Last Ten Games'] : undefined;
             const seed = Number(stats.playoffSeed);
             return {
-              rank, ...(Number.isInteger(seed) && seed > 0 && seed <= 16 ? { seed } : {}), teamId: str(t.id), team: { name: t.displayName ?? '', short: t.abbreviation ?? '', logo: https(arr(t.logos)[0]?.href) ?? https(t.logo), flag: https(t.flag?.href), color: hex(t.color), teamId: str(t.id) } as SportSide,
+              rank, ...(Number.isInteger(seed) && seed > 0 && seed <= 16 ? { seed } : {}), teamId: str(t.id), team: { name: t.displayName ?? '', short: t.abbreviation ?? '', logo: espnCdn(arr(t.logos)[0]?.href) ?? espnCdn(t.logo), flag: espnCdn(t.flag?.href), color: hex(t.color), teamId: str(t.id) } as SportSide,
               values: Object.fromEntries(columns.map((c) => [c.key, stats[c.key] ?? '–'])),
               ...(noteLabel ? { note: { label: noteLabel, ...(noteColor ? { color: noteColor } : {}) } } : {}),
               ...(l10 ? { l10 } : {}),
@@ -172,7 +170,7 @@ export function normalizeStandings(j: J, league: League): Standings {
   return { league: league.id, columns, groups };
 }
 
-const athSide = (a: J): SportSide => ({ name: str(a.displayName) ?? '', short: str(a.shortName ?? a.shortname) ?? '', logo: https(a.headshot?.href ?? a.headshot), flag: https(a.flag?.href ?? a.flag), teamId: str(a.id) });
+const athSide = (a: J): SportSide => ({ name: str(a.displayName) ?? '', short: str(a.shortName ?? a.shortname) ?? '', logo: espnCdn(a.headshot?.href ?? a.headshot), flag: espnCdn(a.flag?.href ?? a.flag), teamId: str(a.id) });
 
 /** pure: ESPN {rankings:[{name, ranks:[{current, points, trend, recordSummary, defenses, athlete}]}]} → a ranking table (ATP / WTA: one group; UFC: pound-for-pound lists then each weight class) */
 export function normalizeRankings(j: J, league: League, cap = 100): Standings {
@@ -233,7 +231,7 @@ export function withTeamColors(st: Standings, colors: Record<string, string>): S
  *  needs team parameters and returns an error on its own): they are skipped, and an article with only those gets no picture. */
 export function newsImage(images: unknown): string | undefined {
   for (const im of arr(images)) {
-    const u = https(im?.url);
+    const u = espnCdn(im?.url);
     if (!u || /[?&]templateId=/i.test(u) || /applewatch/i.test(u)) continue;
     return u;
   }
@@ -270,7 +268,7 @@ export function normalizeTeam(info: J, sched: J, league: League, id: string): Te
     id,
     name: t.displayName ?? '',
     short: t.abbreviation ?? t.shortDisplayName ?? '',
-    logo: https(arr(t.logos)[0]?.href),
+    logo: espnCdn(arr(t.logos)[0]?.href),
     color: hex(t.color),
     alt: hex(t.alternateColor),
     // soccer teams carry no franchise venue: the ground a team plays most often at (its home) is the one that shows up in its fixtures most (two or more)
@@ -307,7 +305,7 @@ export function normalizeLeaders(j: J, def: { key: string; label: string; cat: s
       const n = Number(ac?.values?.[idx]);
       if (v == null || !(n > 0)) continue;
       const at = a.athlete ?? {};
-      rows.push({ athleteId: str(at.id), rank: rows.length + 1, name: String(at.displayName ?? ''), headshot: https(at.headshot?.href), team: str(at.teamShortName), teamLogo: https(arr(at.teamLogos)[0]?.href), teamId: str(at.teamId), value: String(v) });
+      rows.push({ athleteId: str(at.id), rank: rows.length + 1, name: String(at.displayName ?? ''), headshot: espnCdn(at.headshot?.href), team: str(at.teamShortName), teamLogo: espnCdn(arr(at.teamLogos)[0]?.href), teamId: str(at.teamId), value: String(v) });
       if (rows.length >= 5) break;
     }
   }
@@ -319,7 +317,7 @@ export function normalizeRoster(j: J): { roster: RosterPlayer[]; coach?: string 
   const out: RosterPlayer[] = [];
   const add = (a: J, group?: string) => {
     if (!a?.id) return;
-    out.push({ id: String(a.id), name: String(a.displayName ?? a.fullName ?? ''), jersey: str(a.jersey), pos: str(a.position?.abbreviation), headshot: https(a.headshot?.href), age: typeof a.age === 'number' ? a.age : undefined, height: str(a.displayHeight), weight: str(a.displayWeight), group, status: str(arr(a.injuries)[0]?.status) });
+    out.push({ id: String(a.id), name: String(a.displayName ?? a.fullName ?? ''), jersey: str(a.jersey), pos: str(a.position?.abbreviation), headshot: espnCdn(a.headshot?.href), age: typeof a.age === 'number' ? a.age : undefined, height: str(a.displayHeight), weight: str(a.displayWeight), group, status: str(arr(a.injuries)[0]?.status) });
   };
   for (const g of arr(j.athletes)) {
     if (Array.isArray(g.items)) for (const a of arr(g.items)) add(a, str(g.position));
@@ -377,7 +375,7 @@ export function normalizePlayer(a: J, ov: J, gl: J, league: League, id: string):
       const e = evInfo[r.eventId];
       if (!e) return null;
       const home = e.atVs !== '@';
-      return { id: r.eventId, date: String(e.gameDate ?? ''), opp: String(e.opponent?.abbreviation ?? e.opponent?.displayName ?? ''), oppLogo: https(e.opponent?.logo), home, result: str(e.gameResult), score: str(e.score), values: r.stats, n: numOf(r.stats[chart]) };
+      return { id: r.eventId, date: String(e.gameDate ?? ''), opp: String(e.opponent?.abbreviation ?? e.opponent?.displayName ?? ''), oppLogo: espnCdn(e.opponent?.logo), home, result: str(e.gameResult), score: str(e.score), values: r.stats, n: numOf(r.stats[chart]) };
     })
     .filter((g): g is NonNullable<typeof g> => !!g)
     .sort((x, y) => y.date.localeCompare(x.date))
@@ -388,11 +386,11 @@ export function normalizePlayer(a: J, ov: J, gl: J, league: League, id: string):
     league: league.id,
     id,
     name: String(at.displayName ?? at.fullName ?? ''),
-    headshot: https(at.headshot?.href),
+    headshot: espnCdn(at.headshot?.href),
     jersey: str(at.displayJersey ?? (at.jersey ? `#${at.jersey}` : undefined)),
     pos: str(at.position?.displayName ?? at.position?.abbreviation),
     posAbbr: str(at.position?.abbreviation),
-    team: t.id ? { id: str(t.id), name: String(t.displayName ?? ''), short: str(t.abbreviation), logo: https(arr(t.logos)[0]?.href) ?? https(t.logo), color: hex(t.color), alt: hex(t.alternateColor) } : undefined,
+    team: t.id ? { id: str(t.id), name: String(t.displayName ?? ''), short: str(t.abbreviation), logo: espnCdn(arr(t.logos)[0]?.href) ?? espnCdn(t.logo), color: hex(t.color), alt: hex(t.alternateColor) } : undefined,
     active: typeof at.active === 'boolean' ? at.active : undefined,
     bio,
     headline,
@@ -465,10 +463,8 @@ export function compareToLeague(pool: LeaguePool, id: string, leagueId: string):
     const all = peers.map((r) => val(r, st)).filter((x): x is number => x !== undefined);
     if (all.length < 20) continue;
     const dp = st.dp ?? 1;
-    const better = all.filter((x) => (st.lower ? x < mine : x > mine)).length;
-    const same = all.filter((x) => x === mine).length;
-    const worse = all.length - better - same;
-    rows.push({ label: st.label, value: fmtN(mine, dp), avg: fmtN(all.reduce((a, b) => a + b, 0) / all.length, dp), pct: Math.round((100 * (worse + same / 2)) / all.length), rank: better + 1, ...(st.lower ? { lower: true } : {}) });
+    const rank = rankOf(all, mine, !st.lower)!.rank; // mine is in `all`: me is one of the peers
+    rows.push({ label: st.label, value: fmtN(mine, dp), avg: fmtN(all.reduce((a, b) => a + b, 0) / all.length, dp), pct: Math.round(percentileRank(all, mine, !st.lower)!), rank, ...(st.lower ? { lower: true } : {}) });
   }
   return rows.length >= 3 ? { title: spec.title, pool: peers.length, rows } : undefined;
 }
@@ -751,7 +747,7 @@ const num = (s: unknown): number => {
 function perfFrom(l: J | undefined): Performer | undefined {
   if (!l?.athlete) return undefined;
   const a = l.athlete;
-  return { athleteId: str(a.id), name: a.displayName ?? a.fullName ?? '', short: a.shortName, headshot: https(a.headshot?.href), pos: a.position?.abbreviation, line: str(l.displayValue) ?? '' };
+  return { athleteId: str(a.id), name: a.displayName ?? a.fullName ?? '', short: a.shortName, headshot: espnCdn(a.headshot?.href), pos: a.position?.abbreviation, line: str(l.displayValue) ?? '' };
 }
 
 /** MLB: the pitches of the at-bat in progress, only those ESPN located (pitchCoordinate) and typed (pitchType); undefined when there is no current at-bat or no pitch yet */
@@ -898,7 +894,7 @@ export function normalizeSummary(j: J, league: League): GameDetail {
   const sideOf = (c: J): SportSide => {
     const t = c.team ?? {};
     const rec = arr(c.record).find((r) => r.type === 'total') ?? arr(c.record)[0];
-    return { name: t.displayName ?? '', short: t.abbreviation ?? '', logo: https(t.logo ?? arr(t.logos)[0]?.href), color: hex(t.color), teamId: str(t.id), score: state === 'pre' ? undefined : str(c.score), record: str(rec?.displayValue ?? rec?.summary), winner: c.winner === true ? true : undefined };
+    return { name: t.displayName ?? '', short: t.abbreviation ?? '', logo: espnCdn(t.logo ?? arr(t.logos)[0]?.href), color: hex(t.color), teamId: str(t.id), score: state === 'pre' ? undefined : str(c.score), record: str(rec?.displayValue ?? rec?.summary), winner: c.winner === true ? true : undefined };
   };
   const sides = ordered.slice(0, 2).map(sideOf) as [SportSide, SportSide];
   const detail = str(comp.status?.type?.shortDetail) ?? str(comp.status?.type?.detail) ?? '';
@@ -940,7 +936,7 @@ export function normalizeSummary(j: J, league: League): GameDetail {
         label: String(g.text ?? g.name ?? g.type ?? '').replace(/^./, (m) => m.toUpperCase()),
         ...(str(g.name) ? { key: String(g.name) } : {}),
         columns: arr(g.labels ?? g.names).map(String),
-        rows: arr(g.athletes).slice(0, 24).map((a) => ({ athleteId: str(a.athlete?.id), name: a.athlete?.displayName ?? '', pos: a.athlete?.position?.abbreviation, headshot: https(a.athlete?.headshot?.href), values: arr(a.stats).map(String), ...(a.starter === true ? { starter: true } : {}), ...(a.didNotPlay === true ? { dnp: str(a.reason) ?? 'Did not play' } : {}) })),
+        rows: arr(g.athletes).slice(0, 24).map((a) => ({ athleteId: str(a.athlete?.id), name: a.athlete?.displayName ?? '', pos: a.athlete?.position?.abbreviation, headshot: espnCdn(a.athlete?.headshot?.href), values: arr(a.stats).map(String), ...(a.starter === true ? { starter: true } : {}), ...(a.didNotPlay === true ? { dnp: str(a.reason) ?? 'Did not play' } : {}) })),
         totals: arr(g.totals).length ? arr(g.totals).map(String) : undefined,
       })).filter((g) => g.rows.length);
       return { team: sides[i]!, groups };

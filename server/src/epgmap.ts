@@ -31,7 +31,6 @@ export function xmltvTime(s: string): number {
   return base - off;
 }
 
-export interface GuideSource { xml: string }
 
 /** Streaming merge: feed XMLTV documents one at a time (each can be 100 MB of text) and keep only the matched part. */
 /** programme artwork (<icon>, <image>): the app never shows it, and Jellyfin downloads every one into its image cache

@@ -158,22 +158,6 @@ export const LeaderBoardPanel = memo(function LeaderBoardPanel({ b, lid, prefix 
   );
 });
 
-/** overview teaser: the category's #1 as a cutout card; opens that category on the Leaders tab */
-export function LeaderTeaser({ b, k, onOpen }: { b: LeaderBoard; k: string; onOpen: () => void }) {
-  const top = b.rows[0];
-  if (!top) return null;
-  return (
-    <Focusable as="div" focusKey={k} className="s4-lt" onEnter={onOpen} testId={`leader-${b.key}`} label={`${b.label} leader ${top.name}, ${top.value}`}>
-      <div className="s4-lt-cut"><Face src={top.headshot} name={top.name} size={132} /></div>
-      <div className="s4-lt-txt">
-        <small>{b.label}</small>
-        <b>{top.name}</b>
-        <span>{top.team ?? ''}</span>
-        <strong>{top.value}</strong>
-      </div>
-    </Focusable>
-  );
-}
 
 /** headlines: a lead story with its picture, then the rest. `brief` is the overview version (lead + three), `full` the News tab */
 export function NewsBlock({ items, prefix, variant }: { items: SportNewsItem[]; prefix: string; variant: 'brief' | 'full' }) {

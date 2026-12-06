@@ -1,3 +1,4 @@
+import { isTvLayout } from '../app/layout';
 // Round 9: which width to ask the image proxy for (pure; tests/unit/r9-image-sizes.test.ts).
 //
 // Requested width ≥ rendered CSS px × devicePixelRatio × the largest scale the image is ever shown at (a focused
@@ -60,7 +61,7 @@ export function measureWidth(img: HTMLElement | null, hint?: number): number {
   if (r && r.width > 1 && img?.closest('.hero-art, .title-backdrop')) css = Math.max(css, ((lh > 1 ? lh : r.height) * 16) / 9);
   // TV layouts (Fire TV WebView reports a DPR of 2 on a 4K stick): decode at 1x, no lift allowance, never above 1920 —
   // a 3840 px backdrop per hero is what stalls a Fire Stick's decoder and GPU upload
-  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+  const tv = isTvLayout();
   if (tv) return Math.min(1920, requestWidth(css, 1, 1));
   const nav = (typeof navigator !== 'undefined' ? navigator : {}) as { deviceMemory?: number; hardwareConcurrency?: number };
   const lowEnd = (nav.deviceMemory ?? 8) <= 2 || (nav.hardwareConcurrency ?? 8) <= 4;

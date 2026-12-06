@@ -3,7 +3,7 @@
 // off by default (Settings → Sports → Odds, and a separate Win probability toggle), never on a kids profile, nothing at all while scores are hidden
 // (a line, a predictor or its movement can give a result away), always labelled "Informational only".
 
-import { fromAmerican } from './odds-math';
+import { americanToDecimal, fromAmerican, impliedFromDecimal } from './odds-math';
 
 /** one game's market, as ESPN's feed reports it. Sides are the game's own: `home` / `away` match GameDetail.game.sides[1] / [0]. */
 export interface GameOdds {
@@ -39,20 +39,6 @@ export interface WinProbSeries {
 }
 
 export const STALE_MS = 15 * 60_000;
-
-/** American price → decimal price: +125 → 2.25, -145 → 1.6897. Undefined for 0 / non-numbers / |a| < 100 */
-export function americanToDecimal(a: number): number | undefined {
-  if (!Number.isFinite(a) || Math.abs(a) < 100) return undefined;
-  return a > 0 ? 1 + a / 100 : 1 + 100 / -a;
-}
-/** the chance a decimal price implies (vig included) */
-export const impliedFromDecimal = (d: number): number => 1 / d;
-/** multiplicative de-vig: every implied chance divided by their sum, so the set sums to 1. Returns the fair chances and the margin (sum - 1). */
-export function devig(implied: number[]): { fair: number[]; vig: number } | undefined {
-  if (!implied.length || implied.some((p) => !Number.isFinite(p) || p <= 0)) return undefined;
-  const sum = implied.reduce((a, b) => a + b, 0);
-  return { fair: implied.map((p) => p / sum), vig: sum - 1 };
-}
 
 /** "58%" for a 0..1 chance, never "100%" / "0%" for a chance that is not a certainty */
 export function pct(p: number): string {

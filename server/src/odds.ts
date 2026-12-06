@@ -2,9 +2,8 @@
 // Deliberately drops everything that is not a number or a provider name: ESPN's `link` / `links` / hrefs to sportsbooks are never copied.
 // TTL: the parsed summary lives in EspnSports' SwrCache for 30 s (game summaries), so `asOf` is the time the feed was last read, and the page's stale marker is honest.
 import { fromMoneylines, type GameOdds, type WinProbSeries } from '../../shared/odds';
+import { arr, type J } from './json-read';
 
-type J = Record<string, any>; // ESPN's JSON is untyped; every access below is optional-chained
-const arr = (x: unknown): J[] => (Array.isArray(x) ? (x as J[]) : []);
 const num = (x: unknown): number | undefined => {
   if (x == null || x === '') return undefined;
   const t = String(x).replace('−', '-').replace(/^[ou]/i, '').trim();

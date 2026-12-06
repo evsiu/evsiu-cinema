@@ -57,14 +57,6 @@ export function positionTrusted(positionSec: number, o: { startSec: number; reac
   return !(positionSec < 8 && o.startSec - positionSec > 30);
 }
 
-/** What the player knows about the last report, for the Settings > About line */
-export interface ResumeDiag {
-  itemId: string;
-  positionSec: number;
-  event: string;
-  /** device clock, ms epoch */
-  at: number;
-}
 
 /** "12:03 from this app, 5 s ago" */
 export function describeAge(ms: number): string {

@@ -1,8 +1,9 @@
 // Ranking + grouping of search candidates into Top hit / People / Movies / Shows / Genres.
 import { GENRES } from '../genres';
 import { applyFilters } from '../filters';
-import type { Genre, Person, SearchHit, SearchResults, TitleSummary } from '../types';
+import type { Person, SearchHit, SearchResults, TitleSummary } from '../types';
 import { fuzzyScore } from './fuzzy';
+import { genreMatches } from './genre-match';
 import { describeQuery, toBrowseFilters, type ParsedQuery } from './parse';
 import { placesMatching } from './places';
 
@@ -33,15 +34,6 @@ function titleScore(q: string, t: TitleSummary): number {
 export function personScore(q: string, p: Person): number {
   const m = fuzzyScore(q, p.name);
   return m === 0 ? 0 : m * 0.9 + Math.min(0.1, p.credits.length * 0.01);
-}
-
-function genreMatches(q: string): Genre[] {
-  const out: Genre[] = [];
-  for (const g of GENRES) {
-    const s = Math.max(fuzzyScore(q, g.name), ...g.synonyms.map((x) => fuzzyScore(q, x)));
-    if (s >= 0.8) out.push({ id: g.id, name: g.name, seed: g.seed, tmdbMovieId: g.tmdbMovieId, tmdbTvId: g.tmdbTvId });
-  }
-  return out;
 }
 
 function dedupe(ts: TitleSummary[]): TitleSummary[] {

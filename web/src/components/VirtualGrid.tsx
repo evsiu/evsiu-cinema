@@ -7,7 +7,6 @@ import { extraOverscan, itemRange, nearEnd, OVERSCAN_DOWN, OVERSCAN_UP, rowCount
 
 /** where the D-pad was in each grid when the page was left (module-level: Back to the page returns to this card) */
 const positions = new Map<string, number>();
-export const gridPosition = (key: string): number | undefined => positions.get(key);
 export const rememberGridPosition = (key: string, index: number): void => {
   positions.set(key, index);
   if (positions.size > 8) positions.delete(positions.keys().next().value as string);

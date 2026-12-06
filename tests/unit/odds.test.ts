@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ago, americanToDecimal, devig, favourite, fmtLine, fmtMoney, fromMoneylines, gateMarket, impliedFromDecimal, isStale, oddsVisible, pct, STALE_MS } from '../../shared/odds';
+import { ago, favourite, fmtLine, fmtMoney, fromMoneylines, gateMarket, isStale, oddsVisible, pct, STALE_MS } from '../../shared/odds';
+import { americanToDecimal, devig, impliedFromDecimal } from '../../shared/odds-math';
 import { parseEspnOdds, parseEspnWinProb } from '../../server/src/odds';
 import { matchupFrom } from '../../server/src/espn';
 import { probFromMoneylines } from '../../shared/sports';
@@ -22,17 +23,17 @@ describe('American to decimal, implied probability, de-vig', () => {
   it('multiplicative de-vig sums to 1 and reports the margin', () => {
     const d = devig([0.5918, 0.4444])!;
     expect(d.fair[0]! + d.fair[1]!).toBeCloseTo(1, 12);
-    expect(d.vig).toBeCloseTo(0.0362, 3);
+    expect(d.margin).toBeCloseTo(0.0362, 3);
     expect(d.fair[0]).toBeCloseTo(0.5710, 3);
     // a fair market has no margin and is unchanged
-    expect(devig([0.5, 0.5])).toEqual({ fair: [0.5, 0.5], vig: 0 });
+    expect(devig([0.5, 0.5])).toMatchObject({ fair: [0.5, 0.5], margin: 0 });
     expect(devig([])).toBeUndefined();
     expect(devig([0.5, 0])).toBeUndefined();
     expect(devig([0.5, NaN])).toBeUndefined();
     // three-way (soccer): three outcomes
     const t = devig([0.5, 0.3, 0.28])!;
     expect(t.fair.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 12);
-    expect(t.vig).toBeCloseTo(0.08, 12);
+    expect(t.margin).toBeCloseTo(0.08, 12);
   });
   it('two moneylines → prices, implied, fair, vig (home first)', () => {
     const f = fromMoneylines(-145, 125)!;

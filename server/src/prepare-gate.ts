@@ -54,10 +54,6 @@ let shared: PrepareGate | undefined;
 export function prepareGate(): PrepareGate {
   return (shared ??= new PrepareGate(Number(process.env.PREPARE_GATE_MAX_SEC ?? 240) * 1000));
 }
-/** tests */
-export function resetPrepareGate(g?: PrepareGate): void {
-  shared = g;
-}
 
 export class Coalescer<T> {
   private m = new Map<string, { at: number; doneAt?: number; p: Promise<T> }>();

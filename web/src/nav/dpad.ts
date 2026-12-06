@@ -41,12 +41,6 @@ const overlap = (a0: number, a1: number, b0: number, b1: number): number => Math
 
 interface Scored { key: string; f: Frame; gap: number; beam: boolean; q: number }
 
-/** "same row / column": the overlap on the cross axis is at least 30 % of the thinner element (capped at 12 px, at least 1 px) */
-export function inBeam(from: Box, to: Box, dir: Dir): boolean {
-  const a = frame(from, dir);
-  const c = frame(to, dir);
-  return beamOf(a, c);
-}
 function beamOf(a: Frame, c: Frame): boolean {
   const ov = overlap(a.s0, a.s1, c.s0, c.s1);
   const thin = Math.min(a.s1 - a.s0, c.s1 - c.s0);

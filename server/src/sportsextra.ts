@@ -4,10 +4,9 @@
 //   F1   Jolpica (Ergast successor): drivers' points, wins, constructors' points
 // One GET per board, cached by the caller (15 min). Nothing here is required: a feed that fails just drops its boards.
 import type { LeaderBoard, LeaderRow } from '../../shared/sports';
+import { arr, type J } from './json-read';
 
-type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Fetch = typeof fetch;
-const arr = (x: unknown): J[] => (Array.isArray(x) ? (x as J[]) : []);
 
 async function json(f: Fetch, url: string): Promise<J> {
   const r = await f(url, { signal: AbortSignal.timeout(8000), headers: { accept: 'application/json', 'user-agent': 'evsiu-cinema/1 (+https://media.evsiu.com)' }, redirect: 'follow' });
