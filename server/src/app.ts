@@ -160,6 +160,11 @@ export interface AppDeps {
   alexaVerify?: AlexaDeps['verify'];
 }
 
+/** open profiles: how long until the next Jellyfin password sweep (fast only while something is left or Jellyfin failed) */
+export function openSweepDelay(s: { remaining: number | null; lastError?: string }): number {
+  return s.remaining === 0 && !s.lastError ? 6 * 3_600_000 : 120_000;
+}
+
 export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: FastifyInstance; catalog: LiveCatalog | null }> {
   // forwarding headers are believed only from the configured proxies (NPM / cloudflared on the Docker network)
   // security review 2026-10: the request log never carries play tokens, invite codes or session headers
@@ -274,9 +279,15 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
             openStatus.lastError = `list users: ${(e as Error).message}`.slice(0, 200);
           }
         };
-        void sweep();
-        const t = setInterval(() => void sweep(), 120_000);
-        t.unref();
+        // every 2 min only while a password is left (or Jellyfin could not be asked); once none are left, every 6 h for a
+        // profile added later. (Live zzn swept every 2 min for a month with nothing to clear: openProfiles.attempts 20,229.)
+        let t: NodeJS.Timeout | undefined;
+        const next = () => {
+          t = setTimeout(() => void sweep().then(next), openSweepDelay(openStatus));
+          t.unref();
+        };
+        void sweep().then(next);
+        app.addHook('onClose', async () => clearTimeout(t));
       }
     });
     app.addHook('onClose', async () => {
