@@ -46,13 +46,13 @@ jobs:
 
   e2e:
     # ~640 tests on one worker take about 100 min, so the suite is split across machines (each runs its own BFF build)
-    name: Playwright e2e (mock + live-fake) ${{ matrix.shard }}/6
+    name: Playwright e2e (mock + live-fake) ${{ matrix.shard }}/8
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -63,7 +63,7 @@ jobs:
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
       - name: e2e (builds web, demo and Tizen bundles first)
-        run: npx playwright test --project=mock --project=live-fake --shard=${{ matrix.shard }}/6
+        run: npx playwright test --project=mock --project=live-fake --shard=${{ matrix.shard }}/8
         env:
           CI: "true"
       - name: Upload Playwright report
