@@ -13,8 +13,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
 const out = join(root, 'dist/webos');
 const ipkDir = join(root, 'dist/webos-ipk');
-const version = (process.env.EVSIU_VERSION_NAME || JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version).replace(/^v/, '');
-if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`webOS needs an x.y.z version, got "${version}"`);
+const rawVersion = (process.env.EVSIU_VERSION_NAME || JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version).replace(/^v/, '');
+// webOS accepts x.y.z only: a build label such as 0.17.26-zzn packages as 0.17.26
+const version = /^(\d+\.\d+\.\d+)(?:[-+].*)?$/.exec(rawVersion)?.[1];
+if (!version) throw new Error(`webOS needs an x.y.z version, got "${rawVersion}"`);
 
 execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--config', join(here, 'vite.webos.config.ts')], { cwd: root, stdio: 'inherit' });
 
