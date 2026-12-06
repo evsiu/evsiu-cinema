@@ -96,7 +96,8 @@ for (const r of RAILS) {
 
 // A finger that rests on a card and then drags: no expanded video panel may grow out of the card while the finger is down (a decoder and a
 // layer over the rail being dragged), and the drag must still scroll the rail. (In Chromium emulation a touch never focuses the card, so this guards
-// the device case rather than reproducing it.)
+// the device case rather than reproducing it.) A rest past the Hold-Select time (450 ms) is a long press by design: it opens the hold sheet,
+// so the drag starts after a short rest (under the hold time); the long rest is checked separately: the sheet, never the video panel.
 for (const [name, route] of [['home', '/'], ['movies', '/movies']] as const) {
   test(`${name}: pressing and holding a card, then dragging, scrolls the rail and opens no panel`, async ({ page, context }) => {
     test.setTimeout(120_000);
@@ -110,9 +111,22 @@ for (const [name, route] of [['home', '/'], ['movies', '/movies']] as const) {
     const cb = (await card.boundingBox())!;
     const x = cb.x + cb.width / 2;
     const y = cb.y + cb.height / 2;
+    // a long rest (past the 1.2 s focus dwell): the hold sheet, never the expanded video panel
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await page.waitForTimeout(1900); // past the 1.2 s focus dwell
+    await page.waitForTimeout(1900);
     await expect(page.getByTestId('tile-preview'), 'no expanded panel while a finger rests on a card').toHaveCount(0);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId('tile-preview')).toHaveCount(0);
+    if (await page.getByTestId('subtile-layer').count()) {
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('subtile-layer')).toHaveCount(0);
+    }
+    await rail!.evaluate((e) => { e.scrollLeft = 0; });
+    await page.waitForTimeout(400);
+    // a short rest (under the hold time), then a drag: the rail scrolls
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await page.waitForTimeout(250);
     for (let k = 1; k <= 12; k++) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 25 * k, y }] });
       await page.waitForTimeout(16);

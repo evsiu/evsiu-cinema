@@ -22,6 +22,9 @@ const TABS = [
 // the top bar's search pill is gone: Search is the magnifier tab at the left of the bar (a small icon button up top on a phone)
 const PHONE_TABS = ['/', '/movies', '/shows', '/sports', '/live', '/mylist'];
 
+/** the newest notification already surfaced (shared across TabBar mounts) */
+let seenNote: { source: unknown; id: string | null } = { source: null, id: null };
+
 export function TabBar() {
   const loc = useLocation();
   const nav = useNavigate();
@@ -34,11 +37,15 @@ export function TabBar() {
   unreadRef.current = unread;
   // "Ready to watch": surface new notifications (e.g. a title that finished preparing in the background)
   useEffect(() => {
-    seen.current = source.notifications()[0]?.id ?? null;
+    // the baseline is taken once per app run (per source), not per mount: the bar unmounts under the player / Preparing, and a title that
+    // became ready meanwhile must still get its toast when the bar comes back
+    if (seenNote.source !== source) seenNote = { source, id: source.notifications()[0]?.id ?? null };
+    seen.current = seenNote.id;
     const t = setInterval(() => {
       const newest = source.notifications()[0];
       if (newest && newest.id !== seen.current) {
         seen.current = newest.id;
+        seenNote.id = newest.id;
         if (!newest.read) toast(newest.message, 'ok');
       }
       // re-render only when the unread badge would change

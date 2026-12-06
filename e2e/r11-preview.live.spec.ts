@@ -8,6 +8,7 @@
 //   • YouTube fallback (the server says "not ready"): cropped 1.25, starts 8 s in, shown after ≥ 1.5 s of PLAYING, and
 //     the status ask itself started the server's resolution.
 import { expect, test, type Page } from '@playwright/test';
+import { press } from './support/dpad';
 
 async function signIn(page: Page) {
   await page.goto('/profiles');
@@ -172,20 +173,20 @@ test('hero: moving around the top bar keeps the preview playing; a new title alw
   await serverReady(page);
   await page.goto('/?glass=full');
   await expect(phaseOn(page, 'hero-preview')).toHaveCount(1, { timeout: 6000 });
-  await page.keyboard.press('ArrowUp'); // focus → the tab bar: the hero is still on screen
+  await press(page, 'ArrowUp'); // focus → the tab bar: the hero is still on screen
   await expect(page.locator('[data-testid="tabbar"] [data-focused="true"]')).toHaveCount(1);
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  await press(page, 'ArrowRight');
+  await press(page, 'ArrowRight');
   await page.waitForTimeout(1500);
   await expect(phaseOn(page, 'hero-preview')).toHaveCount(1);
-  await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('ArrowDown'); // back to Play: still the same running preview
+  await press(page, 'ArrowLeft');
+  await press(page, 'ArrowLeft');
+  await press(page, 'ArrowDown'); // back to Play: still the same running preview
   await expect(page.getByTestId('hero-play')).toHaveAttribute('data-focused', 'true');
   await expect(phaseOn(page, 'hero-preview')).toHaveCount(1);
   // Right on More info moves to the next title: the old preview ends and the new title's starts on its own
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  await press(page, 'ArrowRight');
+  await press(page, 'ArrowRight');
   await expect(phaseOn(page, 'hero-preview')).toHaveCount(1, { timeout: 8000 });
 });
 
@@ -237,12 +238,13 @@ window.YT = { PlayerState: { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3 }, Pl
 if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
 
 test('YouTube fallback when the server is not ready: cropped 1.25, 8 s in, shown after 1.5 s of PLAYING; the ask starts the resolution', async ({ page }) => {
-  await page.request.post('/__fake/previews/reset?delayMs=4000'); // the server resolution takes a while
+  // the server resolution takes longer than the app waits for it (3 × 2.2 s of "pending") before the YouTube fallback
+  await page.request.post('/__fake/previews/reset?delayMs=15000');
   await page.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: YT_STUB }));
   await signIn(page);
   await page.goto('/title/movie/tmdb-movie-900001?glass=full');
   const pv = page.getByTestId('title-preview');
-  await expect(pv).toHaveAttribute('data-kind', 'youtube', { timeout: 5000 });
+  await expect(pv).toHaveAttribute('data-kind', 'youtube', { timeout: 12_000 });
   await expect.poll(() => page.evaluate(() => !!(window as unknown as { __yt?: unknown }).__yt), { timeout: 5000 }).toBe(true);
   const o = await page.evaluate(() => (window as unknown as { __yt: { o: { videoId: string; playerVars: { start: number; controls: number } } } }).__yt.o);
   expect(o.videoId).toBe('Official001');
@@ -254,7 +256,7 @@ test('YouTube fallback when the server is not ready: cropped 1.25, 8 s in, shown
   console.log(`[r11] YouTube fallback: shown ${lead} ms after PLAYING`);
   expect(lead).toBeGreaterThanOrEqual(1400);
   // the status ask started the server's resolution: next time it is direct
-  await expect.poll(async () => ((await (await page.request.get('/__fake/previews')).json()) as { resolver: { cached: number } }).resolver.cached, { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(async () => ((await (await page.request.get('/__fake/previews')).json()) as { resolver: { cached: number } }).resolver.cached, { timeout: 20_000 }).toBeGreaterThan(0);
   await page.request.post('/__fake/previews/reset'); // (delay back to 0 for the next run)
   await serverReady(page).catch(() => undefined);
 });

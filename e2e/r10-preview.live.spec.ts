@@ -59,6 +59,10 @@ window.YT = { PlayerState: { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3 }, Pl
 } };
 if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
 
+// Preview volume follows the player's by default ('match'; the player starts at 100 %); a custom level plays at the preview taper (level^1.5)
+const MATCH = 100;
+const gain = (v: number) => Math.round(Math.pow(v / 100, 1.5) * 100);
+
 type W = { __yt?: { p: { t: number; muted: boolean; vol: number }; o: { playerVars: { start: number } }; fire: (s: number) => void }; __ytLog: string[] };
 
 /** round 11: the server says its direct clip isn't ready → the YouTube fallback */
@@ -84,7 +88,7 @@ const fire = (page: Page, s: number) => page.evaluate((x) => (window as unknown 
 const openTitle = async (page: Page) => {
   await page.goto('/title/movie/tmdb-movie-900001?glass=full');
   await expect(page.getByTestId('title-page')).toBeVisible();
-  await expect.poll(() => yt(page).then((x) => !!x), { timeout: 8000 }).toBe(true);
+  await expect.poll(() => yt(page).then((x) => !!x), { timeout: 15_000 }).toBe(true); // ~6.6 s of server "pending" before the YouTube fallback
 };
 
 test('YouTube fallback: starts 8 s in, shows only after 1.5 s of PLAYING, hides at once on BUFFERING / PAUSED', async ({ page }) => {
@@ -126,13 +130,13 @@ test('preview sound: after a user activation it is ramped in after the reveal; t
   await page.evaluate(() => ((window as unknown as W).__yt!.p.t = 9));
   await fire(page, 1);
   await expect(page.getByTestId('title-preview')).toHaveAttribute('data-phase', 'on', { timeout: 4000 });
-  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(60);
+  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(MATCH);
   const s = (await yt(page))!;
   expect(s.muted).toBe(false);
-  // a ramp, not a jump: several setVolume steps between 0 and 60, after the unMute
+  // a ramp, not a jump: several setVolume steps between 0 and the level, after the unMute
   const vols = s.log.slice(s.log.indexOf('unMute')).filter((x) => x.startsWith('vol:')).map((x) => Number(x.slice(4)));
   expect(vols[0]).toBe(0);
-  expect(vols.filter((v) => v > 0 && v < 60).length).toBeGreaterThanOrEqual(4);
+  expect(vols.filter((v) => v > 0 && v < MATCH).length).toBeGreaterThanOrEqual(4);
   // the toggle: ramp out, then mute; saved as the setting
   await expect(page.getByTestId('title-sound')).toHaveAttribute('aria-label', 'Mute preview');
   await page.getByTestId('title-sound').click();
@@ -157,7 +161,7 @@ test('preview sound: no user activation → muted with the toggle visible; one c
   expect((await yt(page))!.log).not.toContain('unMute');
   await expect(page.getByTestId('title-sound')).toHaveAttribute('aria-label', 'Unmute preview');
   await page.getByTestId('title-sound').click(); // the click is the activation
-  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(60);
+  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(MATCH);
   expect((await yt(page))!.muted).toBe(false);
 });
 
@@ -187,12 +191,12 @@ test('expanded-tile preview: sound only after 2 s of focus on the card, ramped o
     if (await page.locator('[data-focused="true"][data-testid^="card-"], [data-focused="true"][data-testid^="top10-"]').count()) break;
   }
   await expect(page.getByTestId('tile-preview')).toBeVisible({ timeout: 6000 });
-  await expect.poll(() => yt(page).then((x) => !!x), { timeout: 8000 }).toBe(true);
+  await expect.poll(() => yt(page).then((x) => !!x), { timeout: 15_000 }).toBe(true); // ~6.6 s of server "pending" before the YouTube fallback
   await page.evaluate(() => ((window as unknown as W).__yt!.p.t = 9));
   await fire(page, 1);
   await expect(page.getByTestId('tile-trailer')).toHaveAttribute('data-phase', 'on', { timeout: 4000 });
   // focus has been on the card over 2 s by now (1.2 s dwell + the 1.5 s hidden lead-in): sound on
-  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(60);
+  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(MATCH);
   expect((await yt(page))!.muted).toBe(false);
   await page.keyboard.press('ArrowRight'); // focus moves on: the panel goes, the sound ramps out
   await expect.poll(async () => { const s = await yt(page); return !s || s.muted || s.vol === 0; }, { timeout: 1500 }).toBe(true);
@@ -205,7 +209,7 @@ test('preview volume slider: hover expands it next to the sound toggle; the valu
   await page.keyboard.press('Shift');
   await page.evaluate(() => ((window as unknown as W).__yt!.p.t = 9));
   await fire(page, 1);
-  await expect.poll(async () => (await yt(page))!.vol, { timeout: 4000 }).toBe(60); // default Preview volume
+  await expect.poll(async () => (await yt(page))!.vol, { timeout: 4000 }).toBe(MATCH); // default Preview volume: the player's
   const vol = page.getByTestId('title-volume');
   await vol.hover();
   const slider = page.getByTestId('title-volume-slider');
@@ -214,19 +218,19 @@ test('preview volume slider: hover expands it next to the sound toggle; the valu
   const box = (await slider.locator('.vol-track').boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.4, box.y + box.height / 2);
   await expect(slider).toHaveAttribute('aria-valuenow', '40');
-  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(40);
+  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(gain(40));
   // ← / → while focused
   await slider.focus();
   await page.keyboard.press('ArrowRight');
   await expect(slider).toHaveAttribute('aria-valuenow', '45');
-  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(45);
+  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(gain(45));
   // persists as Settings → Preview volume: after a reload the next reveal ramps to 45
   await page.reload();
-  await expect.poll(() => yt(page).then((x) => !!x), { timeout: 8000 }).toBe(true);
+  await expect.poll(() => yt(page).then((x) => !!x), { timeout: 15_000 }).toBe(true); // ~6.6 s of server "pending" before the YouTube fallback
   await page.keyboard.press('Shift');
   await page.evaluate(() => ((window as unknown as W).__yt!.p.t = 9));
   await fire(page, 1);
-  await expect.poll(async () => (await yt(page))!.vol, { timeout: 4000 }).toBe(45);
+  await expect.poll(async () => (await yt(page))!.vol, { timeout: 4000 }).toBe(gain(45));
 });
 
 // ---- previews whose trailer comes only from GET /api/trailer on dwell (no `trailer` field on the summary / detail)
