@@ -49,16 +49,17 @@ const clock = (page: Page) => page.evaluate(() => {
 });
 
 /** the first movie on a poster / Top 10 row (movies have the fake's YouTube trailer; the fake's shows mostly none) */
-async function firstMovie(page: Page): Promise<{ label: string; idx: number }> {
+async function firstMovie(page: Page): Promise<{ label: string; idx: number; row: string }> {
   const home = await page.evaluate(async () => {
     const sid = JSON.parse(localStorage.getItem('evsiu.cinema.live.session') ?? '""');
     return (await fetch('/api/home', { headers: { 'x-evsiu-session': sid } })).json();
   });
-  type R = { layout: string; items: { title: { kind: string; title: string; year?: number } }[] };
-  const row = (home.rows as R[]).find((r) => (r.layout === 'top10' || r.layout === 'poster') && r.items.some((i) => i.title.kind === 'movie'))!;
+  type R = { id: string; layout: string; items: { title: { kind: string; title: string; year?: number } }[] };
+  // (Up Next and Recently played are progress cards: they never expand into a preview panel)
+  const row = (home.rows as R[]).find((r) => r.id !== 'upnext' && r.id !== 'recent' && (r.layout === 'top10' || r.layout === 'poster') && r.items.some((i) => i.title.kind === 'movie'))!;
   const idx = row.items.findIndex((i) => i.title.kind === 'movie');
   const t = row.items[idx].title;
-  return { label: row.layout === 'top10' ? `Number ${idx + 1}: ${t.title}` : `${t.title}${t.year ? `, ${t.year}` : ''}`, idx };
+  return { label: row.layout === 'top10' ? `Number ${idx + 1}: ${t.title}` : `${t.title}${t.year ? `, ${t.year}` : ''}`, idx, row: row.id };
 }
 
 test.beforeEach(async ({ page }) => {
@@ -115,11 +116,11 @@ test('keyboard / D-pad focus: the panel after 1.2 s of settled focus (pre-buffer
   let t0 = 0;
   const statusAsk = page.waitForRequest((r) => /\/api\/preview\/movie\/[^/]+\/status\?prebuffer=1/.test(r.url()), { timeout: 12000 });
   statusAsk.catch(() => undefined);
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 10; i++) {
     await page.keyboard.press('ArrowDown');
     t0 = Date.now();
     await page.waitForTimeout(150);
-    if (await page.locator('[data-focused="true"][data-testid^="card-"], [data-focused="true"][data-testid^="top10-"]').count()) break;
+    if (await page.locator(`[data-row-id="${movie.row}"] [data-focused="true"]`).count()) break;
   }
   for (let i = 0; i < movie.idx; i++) {
     await page.keyboard.press('ArrowRight');
@@ -238,8 +239,13 @@ window.YT = { PlayerState: { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3 }, Pl
 if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
 
 test('YouTube fallback when the server is not ready: cropped 1.25, 8 s in, shown after 1.5 s of PLAYING; the ask starts the resolution', async ({ page }) => {
-  // the server resolution takes longer than the app waits for it (3 × 2.2 s of "pending") before the YouTube fallback
-  await page.request.post('/__fake/previews/reset?delayMs=15000');
+  await page.request.post('/__fake/previews/reset?delayMs=4000'); // the server resolution takes a while
+  // the app now asks the server for its own clip a few times (3 × 2.2 s) before the YouTube fallback, and the server holds a status ask while
+  // it resolves; so the page sees "pending" at once while each ask still reaches the server (which starts the resolution)
+  await page.route(/\/api\/preview\/[^/]+\/[^/]+\/status/, async (r) => {
+    void r.fetch().catch(() => undefined);
+    await r.fulfill({ json: { ready: false, kind: 'youtube', state: 'pending' } });
+  });
   await page.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: YT_STUB }));
   await signIn(page);
   await page.goto('/title/movie/tmdb-movie-900001?glass=full');

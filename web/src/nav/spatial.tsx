@@ -141,6 +141,9 @@ let trail: Step[] = [];
 /** where the vertical run started (its x centre): the column Up / Down hold to across rows of differently sized cards */
 let runX: number | null = null;
 const vert = (d: Dir) => d === 'up' || d === 'down';
+/** the page control Up left for the top bar: Down from the bar returns to it, however far Left / Right moved along the bar meanwhile */
+let chromeEntry: string | null = null;
+const isChrome = (key: string) => !!elementOf(key)?.closest('.tabbar-wrap');
 
 function reverseOf(cur: string, dir: Dir): Step | null {
   const top = trail[trail.length - 1];
@@ -158,9 +161,10 @@ export function nextFocusKey(cur: string, dir: Dir, commit = false): string | nu
   const from: Box = { l: r.left, t: r.top, r: r.left + r.width, b: r.top + r.height };
   const scope: ParentNode = el.closest('[data-boundary]') ?? document;
   const rev = reverseOf(cur, dir);
-  const prefer = rev ? rev.from : lastMove && lastMove.to === cur && OPPOSITE[lastMove.dir] === dir ? lastMove.from : null;
-  const anchor = anchorFor(cur, dir);
   const inChrome = !!el.closest('.tabbar-wrap');
+  const back = inChrome && dir === 'down' && chromeEntry && elementOf(chromeEntry) ? chromeEntry : null;
+  const prefer = rev ? rev.from : lastMove && lastMove.to === cur && OPPOSITE[lastMove.dir] === dir ? lastMove.from : back;
+  const anchor = anchorFor(cur, dir);
   let to: string | null = null;
   // an unmounted row in the way is built and the press is worked out again (at most a few rows of them)
   for (let round = 0; round < 8; round++) {
@@ -301,6 +305,9 @@ function onArrowKey(e: KeyboardEvent): void {
     runX = null;
   }
   lastMove = { from: cur, to, dir };
+  const toChrome = isChrome(to);
+  if (toChrome && !isChrome(cur)) chromeEntry = cur;
+  else if (!toChrome) chromeEntry = null;
   // a row that has nothing under the run's column (a lone list on the right, a shorter rail) takes the column over: the run continues from where it landed
   if (vert(dir) && runX !== null) {
     const te = elementOf(to);
