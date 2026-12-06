@@ -120,6 +120,9 @@ test('the season page: Halloween on Oct 20; something is in season on every day 
 
 test('Kids: only the family houses on the shelf; a grown-up brand page says it is not available', async ({ page }) => {
   await signIn(page, 'kids');
+  // both shelves draw after Home's first rows: read them once their tiles are there
+  await expect(page.getByTestId('season-shelf').locator('[data-testid^="brand-tile-"]').first()).toBeVisible();
+  await expect(page.getByTestId('brand-shelf').locator('[data-testid^="brand-tile-"]').first()).toBeVisible();
   const ids = [
     ...(await page.getByTestId('season-shelf').locator('[data-testid^="brand-tile-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.replace('brand-tile-', '')))),
     ...(await page.getByTestId('brand-shelf').locator('[data-testid^="brand-tile-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.replace('brand-tile-', '')))),

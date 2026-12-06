@@ -104,8 +104,10 @@ test.describe('Live strip per device', () => {
     await page.context().close();
   });
 
-  test('Tizen: one decoder, the browser\'s native HLS engine; webOS: one decoder on hls.js', async ({ browser }) => {
-    for (const [ua, device, engine] of [[UA.tizen, 'tizen', 'native'], [UA.webos, 'webos', 'hlsjs']] as const) {
+  // Tizen's browser is Chromium with MSE: tiles take hls.js like the player does (shared/live/previewDevice.ts previewEngine mirrors
+  // web/src/player/hls.ts); its own HLS player is used only where there is no MSE
+  test('Tizen and webOS: one decoder each, on hls.js', async ({ browser }) => {
+    for (const [ua, device, engine] of [[UA.tizen, 'tizen', 'hlsjs'], [UA.webos, 'webos', 'hlsjs']] as const) {
       const page = await ready(browser, { viewport: { width: 1920, height: 1080 }, userAgent: ua });
       await page.goto('/live?layout=tv');
       await starChannels(page);

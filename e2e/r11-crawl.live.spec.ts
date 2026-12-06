@@ -91,8 +91,33 @@ test('crawl: every control on every page does something, with no errors', async 
     if (r.status() >= 500) problems.push({ page: current, kind: `http ${r.status()}`, detail: `${r.request().method()} ${u.replace(/^https?:\/\/[^/]+/, '')}` });
   });
 
+  // the crawl presses every setting, and settings are stored per profile on this BFF, which the later specs in the shard share:
+  // what the profile had is put back at the end (Autoplay previews Off, an ad before every film, … broke every spec after this one)
+  let auth: Record<string, string> = {};
+  const grab = (r: { url(): string; headers(): Record<string, string> }) => {
+    if (!Object.keys(auth).length && r.url().includes('/api/')) auth = Object.fromEntries(Object.entries(r.headers()).filter(([k]) => /session/i.test(k)));
+  };
+  page.on('request', grab);
   await signIn(page);
+  await expect.poll(() => Object.keys(auth).length, { message: 'the session header' }).toBeGreaterThan(0);
+  page.off('request', grab);
   const list = await routes(page);
+  const saved = ((await (await page.request.get('/api/settings', { headers: auth })).json()) as { settings: Record<string, unknown> | null }).settings ?? {};
+  try {
+    await crawlAll();
+  } finally {
+    await page.goto('about:blank'); // no debounced settings write from the last page can land after the restore
+    await page.waitForTimeout(1000);
+    const r = await page.request.put('/api/settings', { data: { settings: saved }, headers: auth });
+    expect(r.ok(), 'settings put back').toBeTruthy();
+  }
+  mkdirSync('test-results', { recursive: true });
+  writeFileSync('test-results/crawl.json', JSON.stringify({ outcomes, problems }, null, 2));
+  console.log(`crawl: ${outcomes.length} controls on ${list.length} pages, ${problems.length} problems`);
+  for (const p of problems) console.log(`  [${p.kind}] ${p.page} — ${p.detail}`);
+  expect(problems, JSON.stringify(problems, null, 2)).toEqual([]);
+
+  async function crawlAll() {
   for (const path of list) {
     current = path;
     await page.goto(path);
@@ -124,9 +149,5 @@ test('crawl: every control on every page does something, with no errors', async 
       if (effect === 'NOTHING') problems.push({ page: path, kind: 'dead control', detail: `${c.sel} "${c.label}"` });
     }
   }
-  mkdirSync('test-results', { recursive: true });
-  writeFileSync('test-results/crawl.json', JSON.stringify({ outcomes, problems }, null, 2));
-  console.log(`crawl: ${outcomes.length} controls on ${list.length} pages, ${problems.length} problems`);
-  for (const p of problems) console.log(`  [${p.kind}] ${p.page} — ${p.detail}`);
-  expect(problems, JSON.stringify(problems, null, 2)).toEqual([]);
+  }
 });

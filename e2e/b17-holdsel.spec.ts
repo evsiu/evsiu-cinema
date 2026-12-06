@@ -137,30 +137,26 @@ test.describe('hold speed is a profile setting', () => {
   });
 });
 
-test.describe('liquid indicator on the Live and Sports tabs', () => {
-  test('desktop ?fx=full: both tab bars draw it; ?fx=lite and the TV layout draw none', async ({ page }) => {
+test.describe('segmented tabs on Live and Sports', () => {
+  // the liquid (metaball) indicator under the selected segment was retired on purpose (fx/Libs.tsx SegGoo: the metaball look lives in
+  // the loader only, one consistent use): every layout and effects level shows the plain pill under the selection
+  test('desktop ?fx=full, ?fx=lite and the TV layout: no liquid blob, the plain pill marks the selection and follows it', async ({ page }) => {
     await signIn(page, '&layout=web&fx=full&glass=full');
     await page.goto('/live?mockSpeed=6&layout=web&fx=full&glass=full');
     await expect(page.locator('[data-testid="live-tab-guide"]')).toBeVisible();
-    await expect(page.locator('.sg-seg .seg-goo')).toBeAttached({ timeout: 10_000 });
-    await expect(page.locator('.sg-seg.has-seg-goo')).toHaveCount(1);
+    await page.waitForTimeout(1200);
+    expect(await page.locator('.seg-goo, .seg-goo-blob').count()).toBe(0);
+    await expect(page.locator('.sg-seg .seg.on')).toHaveCount(1);
     await page.goto('/sports?mockSpeed=6&layout=web&fx=full&glass=full');
     await expect(page.getByTestId('sports-view-home')).toBeVisible();
-    await expect(page.locator('.sp-views .seg-goo')).toBeAttached({ timeout: 10_000 });
-    // switching tab moves the blob under the new selection
     await page.getByTestId('sports-view-scores').click();
-    await expect.poll(async () => {
-      const tab = await page.locator('.sp-views .seg.on').boundingBox();
-      const blob = await page.locator('.sp-views .seg-goo-blob').boundingBox();
-      return tab && blob ? Math.abs(tab.x - blob.x) < 6 : false;
-    }, { timeout: 5000 }).toBe(true);
-    await page.goto('/live?mockSpeed=6&layout=web&fx=lite');
-    await expect(page.getByTestId('live-tab-guide')).toBeVisible();
-    await page.waitForTimeout(1200);
+    await expect(page.getByTestId('sports-view-scores')).toHaveClass(/\bon\b/);
     expect(await page.locator('.seg-goo, .seg-goo-blob').count()).toBe(0);
-    await page.goto('/live?mockSpeed=6&layout=tv&fx=full');
-    await expect(page.getByTestId('live-tab-guide')).toBeVisible();
-    await page.waitForTimeout(1200);
-    expect(await page.locator('.seg-goo, .seg-goo-blob').count()).toBe(0);
+    for (const q of ['layout=web&fx=lite', 'layout=tv&fx=full']) {
+      await page.goto(`/live?mockSpeed=6&${q}`);
+      await expect(page.getByTestId('live-tab-guide')).toBeVisible();
+      await page.waitForTimeout(1200);
+      expect(await page.locator('.seg-goo, .seg-goo-blob').count()).toBe(0);
+    }
   });
 });

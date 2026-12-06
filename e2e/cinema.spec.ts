@@ -1,5 +1,6 @@
 // End-to-end against the production build + BFF in MODE=mock (MockSource in the browser), Chromium.
 import { expect, test, type Page } from '@playwright/test';
+import { press } from './support/dpad';
 import { mkdirSync } from 'node:fs';
 
 const SHOTS = 'test-results/screens';
@@ -68,8 +69,8 @@ test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes 
   expect(await nextRow()).toBe('row-recent'); // personal rows (Up Next, Recently played, My List) lead, then the ranked / fresh ones
   expect(await nextRow()).toBe('row-mylist');
   expect(await nextRow()).toBe('row-trending');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  await press(page, 'ArrowRight');
+  await press(page, 'ArrowRight');
   const focused = await page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid'));
   // …and DOM focus (screen readers) lands on the same element right after the frame
   await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(focused);
@@ -85,7 +86,7 @@ test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes 
   // focus is restored to where we were (Top 10); going up through the rows and the hero reaches the glass tab bar
   const active = () => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? '');
   await expect.poll(active).not.toBe('');
-  for (let i = 0; i < 10 && !(await active()).startsWith('tab-'); i++) await page.keyboard.press('ArrowUp');
+  for (let i = 0; i < 20 && !(await active()).startsWith('tab-'); i++) await press(page, 'ArrowUp'); // settled presses: every row and Manage stop on the way
   expect((await active()).startsWith('tab-')).toBe(true);
 });
 
@@ -122,10 +123,9 @@ test('focus engine: the focused poster lifts, tilts toward the move and relaxes;
   await page.evaluate(() => {
     document.documentElement.classList.remove('glass-lite');
   });
-  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowRight');
+  // down (settled presses: the D-pad takes one move per painted frame) to the first poster rail, past the brand shelf and its Manage stops
+  for (let i = 0; i < 8 && !(await page.locator('.row-track .fx.is-focused').count()); i++) await press(page, 'ArrowDown');
+  await press(page, 'ArrowRight');
   const card = page.locator('.fx.is-focused').first();
   await expect(card).toBeVisible();
   // tilt toward the move (rotateY > 0 moving right), then flat again after the 600 ms relax

@@ -183,8 +183,9 @@ test.describe('Hold-Select layer (TV layout, D-pad)', () => {
       await page.keyboard.press('Escape');
       await expect(layer(page)).toHaveCount(0);
     };
-    await tryTile('brand', '/', '[data-testid^="brand-tile-"]:not([data-testid^="brand-tile-season"])');
-    await tryTile('season', '/', '[data-testid="brand-tile-season"]');
+    // the Seasons & holidays shelf names its tiles by season (brand-tile-christmas, …): the class marks them, not the test id
+    await tryTile('brand', '/', '[data-testid^="brand-tile-"]:not(.brand-tile-season)');
+    await tryTile('season', '/', '.brand-tile-season[data-testid^="brand-tile-"]');
     await tryTile('genre', '/browse', '[data-testid^="genre-"]');
     await tryTile('group', '/browse', '[data-testid^="collections-group-"]');
     await tryTile('collection', '/collections', '[data-testid^="collection-tile-"]');
@@ -259,7 +260,8 @@ test.describe('Hold-Select layer (desktop, mouse)', () => {
     await page.locator('[data-testid^="card-"]').first().click();
     await expect(page.getByTestId('title-play')).toBeVisible();
     await page.waitForTimeout(2500);
-    expect(await page.getByTestId('title-play').evaluate((e) => !!e.closest('[data-metal]') || !!e.parentElement?.querySelector('canvas') || !!e.parentElement?.parentElement?.querySelector('canvas'))).toBe(true);
+    // the metal ring is pure CSS now (fx/Libs.tsx MetalPill: the same wrapper on every render, no canvas)
+    expect(await page.getByTestId('title-play').evaluate((e) => !!e.closest('.metal-pill'))).toBe(true);
     if (SHOTS) await page.waitForTimeout(700).then(() => page.screenshot({ path: `${SHOTS}/desktop-fx-play.png` }));
     // Lite: nothing
     await page.goto('/movies?mockSpeed=6&fx=lite');

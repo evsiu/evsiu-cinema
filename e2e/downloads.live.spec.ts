@@ -22,7 +22,11 @@ test('download a movie, play it offline, delete it', async ({ page, context }) =
   await page.goto('/title/movie/tmdb-movie-900001');
   await page.getByTestId('title-download').click(); // the Download button on the movie page (no longer inside the ... menu)
   await page.getByTestId('dl-q-small').click();
-  await page.getByTestId('dl-start').click();
+  // Start is offered once the device's free space has been read (a slow runner clicked it while it was still disabled and the sheet stayed open)
+  const start = page.getByTestId('dl-start');
+  await expect(start, `Start download: ${await start.getAttribute('aria-label').catch(() => '')}`).not.toHaveClass(/\bdisabled\b/, { timeout: 15_000 });
+  await start.click();
+  await expect(page.locator('.dl-panel')).toHaveCount(0);
 
   await page.waitForTimeout(2500);
   await page.getByTestId('tab-downloads').click(); // in-app: a full reload would stop the download
