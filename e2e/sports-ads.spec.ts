@@ -15,8 +15,9 @@ async function markBreak(page: Page) {
   await page.route(/reel\.m3u8/, async (route) => {
     const res = await route.fetch();
     const body = (await res.text())
-      .replace(/(#EXTINF:[\d.]+,\n)reel_001\.ts/, '#EXT-X-CUE-OUT:DURATION=24\n$1reel_001.ts')
-      .replace(/(#EXTINF:[\d.]+,\n)reel_007\.ts/, '#EXT-X-CUE-IN\n$1reel_007.ts');
+      .replace(/(#EXTINF:[\d.]+,\n)(reel_001\.(?:ts|m4s))/, '#EXT-X-CUE-OUT:DURATION=24\n$1$2')
+      .replace(/(#EXTINF:[\d.]+,\n)(reel_007\.(?:ts|m4s))/, '#EXT-X-CUE-IN\n$1$2');
+    // (a Chromium without H.264, like the CI runner's, plays the VP9 fMP4 reel: .m4s segments)
     await route.fulfill({ response: res, body });
   });
 }

@@ -121,13 +121,13 @@ html.layout-tv body .sx2 :is(li > span, .f1-tname, .f1-tmname, .pp-sel, .pp-nx-v
 html:not(.layout-tv) body .sx2 :is(.gx-t, .f1-tname, .f1-name, .f1-pos, .f1-pts, dd, li > em, .pp-sel, .pp-sel b, .pp-nx-vs, .pp-nx-when, .pp-award, .pp-award b, .muted) { font-size: max(14px, .9rem); }
 @media (max-width: 380px) { .sx2 .st-grid, .sx2 .st-grid.l10 { gap: 2px 2px; padding: 0 .3rem; } }
 /* F1 drivers' table on a phone: the best lap and the points each get a column wide enough for 14px figures */
-@media (max-width: 760px) { html .f1p .f1-row { grid-template-columns: 1.8rem minmax(0, 1fr) 6.2rem 2.8rem; } }
+@media (max-width: 760px) { html .f1p .f1-row { grid-template-columns: 1.8rem minmax(0, 1fr) minmax(6.2rem, max-content) 2.8rem; } }
 /* a rank's own move arrow doubles the Chg column on a phone and crowds the name: only the column stays */
 @media (max-width: 760px) { .sx2 .st-rank .st-move { display: none; } }
 html.layout-tv body .sx2 :is(.f1-name, .f1-slot > span) { font-size: max(1.4rem, var(--tv-lab)); }
 /* a table of a name and three or four figures (rankings) keeps its figures near the names on a wide screen */
 @media (min-width: 1101px) { .sx2 .st-cols.few { max-width: 66rem; } }
-@media (max-width: 380px) { html .f1p .f1-row { grid-template-columns: 1.6rem minmax(0, 1fr) 5.6rem 2.4rem; } .f1p .f1-row .f1-name { white-space: normal; } }
+@media (max-width: 380px) { html .f1p .f1-row { grid-template-columns: 1.6rem minmax(0, 1fr) minmax(5.6rem, max-content) 2.4rem; } .f1p .f1-row .f1-name { white-space: normal; } }
 
 /* ---- floors, round 2 (the audit now measures aria-hidden text, the hub's Leagues view, upcoming-game pages and the empty timeline) ---- */
 @media (max-width: 760px) { .sx2 .st-team .tb-fallback { display: none; } }

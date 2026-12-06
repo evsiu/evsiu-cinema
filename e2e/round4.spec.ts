@@ -80,8 +80,10 @@ test('hero: a preview fades in on its own (~1.8 s), sound ramped in after the re
   await page.keyboard.press('Shift'); // a user activation (a remote press on a TV) — sound may play
   await expect(page.getByTestId('hero-preview')).toBeVisible({ timeout: 4000 });
   await expect(page.getByTestId('hero-preview')).toHaveAttribute('data-phase', 'on', { timeout: 4000 }); // shown once it really plays
-  // round 10: Preview sound (on by default) after the reveal — the key press was the user activation — ramped to 0.6
-  await expect.poll(() => page.getByTestId('hero-preview').locator('video').evaluate((v) => [(v as HTMLVideoElement).muted, Math.round((v as HTMLVideoElement).volume * 10) / 10]), { timeout: 3000 }).toEqual([false, 0.6]);
+  // round 10: Preview sound (on by default) after the reveal — the key press was the user activation — ramped in to the preview level,
+  // which by default matches the player's own volume (Settings → Preview volume 'match', shared/previewVolume.ts); a fresh profile's
+  // player is at full volume
+  await expect.poll(() => page.getByTestId('hero-preview').locator('video').evaluate((v) => [(v as HTMLVideoElement).muted, Math.round((v as HTMLVideoElement).volume * 10) / 10]), { timeout: 3000 }).toEqual([false, 1]);
   await expect(page.getByTestId('hero-sound')).toHaveAttribute('aria-label', 'Mute preview');
   await page.keyboard.press('ArrowDown'); // focus leaves the hero → preview stops
   await expect(page.getByTestId('hero-preview')).toHaveCount(0);
