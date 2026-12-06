@@ -78,7 +78,7 @@ import { access, lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promi
 import { join } from 'node:path';
 import { withMeta } from './profiles';
 import type { PageRow } from '../../shared/catalog/plan';
-import { ATTRIBUTION, serviceById, type ServiceId } from '../../shared/catalog/services';
+import { ATTRIBUTION, CATEGORIES, serviceById, type ServiceId } from '../../shared/catalog/services';
 import { SeerrClient, type SeerrMediaInfo, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult } from './seerr';
 import { StateDb } from './state';
 import { HttpError } from './errors';
@@ -939,7 +939,9 @@ export class LiveCatalog {
       const hidden = items.length < floor;
       stats.push({ id: r.id, title: r.title, returned: hidden ? 0 : items.length, planned: r.items.length, eligible: r.eligible ?? r.items.length, cap: r.cap ?? null, dropped: [...why].map(([reason, count]) => ({ reason, count })), hidden, seeAll: null, sample: items.slice(0, 3).map((i) => i.title.title) });
       if (hidden) continue;
-      const seeAll = r.category && genreById(r.category) ? (r.service ? `/browse?genre=${r.category}&sort=popular&service=${encodeURIComponent(r.service)}` : `/genre/${r.category}`) : r.id.startsWith('svc-') ? `/service/${r.service}` : seeAllFor(r.id, tag, r.service);
+      // a category with no genre page of its own (Anime, International, Reality) opens the page that lists all of it; on a service page none does (it would widen past the service)
+      const catSeeAll = r.category && !r.service ? CATEGORIES.find((c) => c.id === r.category)?.seeAll : undefined;
+      const seeAll = r.category && genreById(r.category) ? (r.service ? `/browse?genre=${r.category}&sort=popular&service=${encodeURIComponent(r.service)}` : `/genre/${r.category}`) : catSeeAll ?? (r.id.startsWith('svc-') ? `/service/${r.service}` : seeAllFor(r.id, tag, r.service));
       stats[stats.length - 1]!.seeAll = seeAll ?? null;
       rows.push({ id: r.id, title: r.title, layout: r.layout, items, note: r.note, service: r.service, seeAll });
     }
@@ -1195,7 +1197,9 @@ export class LiveCatalog {
           for (let i = 0; i < seasons.length; i += 6) full.push(...(await Promise.all(seasons.slice(i, i + 6).map((x) => this.cs!.season(pid.tmdbId, x.seasonNumber, s.seerrUserId).catch(() => x)))));
           // a series-only match (Seerr says the show is available / partly there, but no Jellyfin item) is not an episode being Ready: Play on it would find nothing
           const epAvail = seriesOnlyEpisodeAvailability(base.availability);
-          seerrSeasons = full.map((x) => ({
+          // an announced season TMDB lists with no episodes yet (Severance S3, Bluey S4) is not a season anyone can open: no empty tile.
+          // A season whose episode list could not be read (the fallback above) still has its episode count and stays.
+          seerrSeasons = full.filter((x) => (x.episodes?.length ?? 0) > 0 || ((x as { episodeCount?: number }).episodeCount ?? 0) > 0).map((x) => ({
             number: x.seasonNumber,
             name: x.name ?? `Season ${x.seasonNumber}`,
             availability: epAvail,
@@ -1574,7 +1578,8 @@ export class LiveCatalog {
     const st = this.searchSvc.keywords.stats();
     const dropped = [...lib.dropped].map(([reason, v]) => ({ reason, count: v.count, examples: v.examples }));
     const notes: string[] = [];
-    if (lib.fetched.total !== lib.fetched.jellyfinTotal) notes.push(`Jellyfin reported ${lib.fetched.jellyfinTotal} titles but ${lib.fetched.total} were read: a library scan may have been running`);
+    if (lib.fetched.nonCatalog) notes.push(`${lib.fetched.nonCatalog} Live TV recordings / sports items are in Jellyfin but not listed as films or series (they have their own pages)`);
+    if (lib.fetched.total + (lib.fetched.nonCatalog ?? 0) !== lib.fetched.jellyfinTotal) notes.push(`Jellyfin reported ${lib.fetched.jellyfinTotal} titles but ${lib.fetched.total} were read: a library scan may have been running`);
     const searchable = lib.searchable.movies + lib.searchable.series;
     if (searchable + dropped.reduce((n, d) => n + d.count, 0) !== lib.fetched.total) notes.push('searchable + dropped does not add up to what was read');
     const cap = rails.filter((r) => r.capped);
