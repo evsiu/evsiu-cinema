@@ -27,7 +27,7 @@ const hitsOf = (re: RegExp) => origin.hits.filter((h) => re.test(h.path)).length
 beforeAll(async () => {
   fakes = await startFakes();
   origin = await startFakeHlsOrigin({
-    best: { ...L, latencyMs: 5 }, wide: { ladder: [800_000, 4_500_000, 12_000_000], segDur: 4, windowSegs: 8, segBytes: 20_000 }, alt: { ...L, latencyMs: 5 }, gone: { mode: 'dead404' }, gone2: { mode: 'dead404' }, hung: { ...L, mode: 'segHang' },
+    best: { ...L, latencyMs: 5 }, wide: { ladder: [800_000, 4_500_000, 12_000_000], segDur: 4, windowSegs: 8, segBytes: 20_000 }, alt: { ...L, latencyMs: 5 }, nbr: { ...L, latencyMs: 5 }, gone: { mode: 'dead404' }, gone2: { mode: 'dead404' }, hung: { ...L, mode: 'segHang' },
   } as never);
   const cfg = loadConfig({
     MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key',
@@ -204,7 +204,8 @@ describe('live relay start-up (real BFF, fake origin)', () => {
 
   it('ahead warm: the neighbour of the playing channel is resolved even though something plays, within a budget of its own; the next press finds it ready', async () => {
     const { LiveHistory } = await import('../../server/src/livestart');
-    const urls = ['alt'].map((s) => `http://${s}.origin.test/master.m3u8`);
+    // its own origin: 'alt' segments fetched by the earlier tests stay in the segment cache while the live window has not moved (4 s), and a cache hit never reaches the origin
+    const urls = ['nbr'].map((s) => `http://${s}.origin.test/master.m3u8`);
     const stub = { history: new LiveHistory(), urlFor: () => urls[0], altsFor: () => [] as string[], avcUrlFor: async () => urls[0], noteHealthy: () => undefined };
     (app as unknown as { iptvOrg?: unknown }).iptvOrg = stub;
     try {
@@ -217,13 +218,13 @@ describe('live relay start-up (real BFF, fake origin)', () => {
       // one at a time, a gap between two, a channel once per cooldown
       expect((await app.inject({ method: 'POST', url: '/api/live/warm', headers: H(), payload: { name: 'Neighbour 2', ahead: true } })).json()).toMatchObject({ warmed: false });
       expect((await app.inject({ method: 'POST', url: '/api/live/warm', headers: H(), payload: { name: 'Neighbour 1', ahead: true } })).json()).toMatchObject({ warmed: false });
-      // the warm runs in the background: wait for its start segment (300 ms was too short on a loaded CI runner)
-      await vi.waitFor(() => expect(origin.hits.filter((h) => /alt\/v1\/seg\d+\.ts/.test(h.path)).length).toBeGreaterThan(0), { timeout: 5000, interval: 50 });
+      // the warm runs in the background: wait for its start segment (a fixed 300 ms was too short on a loaded CI runner)
+      await vi.waitFor(() => expect(origin.hits.filter((h) => /nbr\/v1\/seg\d+\.ts/.test(h.path)).length).toBeGreaterThan(0), { timeout: 5000, interval: 50 });
       await new Promise((r) => setTimeout(r, 200));
-      expect(hitsOf(/alt\/master\.m3u8/)).toBe(1);
-      expect(hitsOf(/alt\/v1\/index\.m3u8/)).toBe(1);
+      expect(hitsOf(/nbr\/master\.m3u8/)).toBe(1);
+      expect(hitsOf(/nbr\/v1\/index\.m3u8/)).toBe(1);
       // only ONE start segment (the second rides along on a normal warm)
-      expect(origin.hits.filter((h) => /alt\/v1\/seg\d+\.ts/.test(h.path))).toHaveLength(1);
+      expect(origin.hits.filter((h) => /nbr\/v1\/seg\d+\.ts/.test(h.path))).toHaveLength(1);
       // the press on that neighbour: nothing more for the origin to do
       origin.hits.length = 0;
       catalog.liveDirect = () => urls[0];
@@ -233,8 +234,8 @@ describe('live relay start-up (real BFF, fake origin)', () => {
       const master = await app.inject({ method: 'GET', url: play.url });
       expect(master.statusCode).toBe(200);
       await app.inject({ method: 'GET', url: relayLinks(master.body)[1]! });
-      expect(hitsOf(/alt\/master\.m3u8/)).toBe(0);
-      expect(hitsOf(/alt\/v1\/index\.m3u8/)).toBe(0);
+      expect(hitsOf(/nbr\/master\.m3u8/)).toBe(0);
+      expect(hitsOf(/nbr\/v1\/index\.m3u8/)).toBe(0);
     } finally {
       delete (app as unknown as { iptvOrg?: unknown }).iptvOrg;
     }

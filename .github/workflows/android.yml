@@ -114,20 +114,23 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$rolling/evsiu-cinema-androidtv.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$rolling/evsiu-cinema-androidtv-debug.apk"
           (cd "$rolling" && sha256sum -- *.apk > SHA256SUMS-android)
+      # pushes also publish these APKs to the android-latest release (releases do not use Actions storage), so keep this short
       - uses: actions/upload-artifact@v6
+        continue-on-error: true
         with:
           name: android-tv-apk
           path: out/
-          retention-days: 30
+          retention-days: 3
       - name: Lint and test reports
-        if: always()
+        if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: android-tv-reports
           path: |
             clients/android-tv/app/build/reports/
             clients/android-tv/core/build/reports/tests/
-          retention-days: 14
+          retention-days: 7
       - name: Rolling prerelease android-latest (main)
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration')
         working-directory: ${{ github.workspace }}

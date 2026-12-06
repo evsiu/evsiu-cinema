@@ -119,7 +119,9 @@ describe('home rows', () => {
   it('discovery (merged catalog) is shared across users — no X-Api-User, one cache; personal rows act as the user', () => {
     const disc = [...find(calls, 'seerr', 'GET', '/api/v1/discover/trending'), ...find(calls, 'seerr', 'GET', '/api/v1/discover/movies'), ...find(calls, 'seerr', 'GET', '/api/v1/discover/tv')];
     expect(disc.length).toBeGreaterThan(10);
-    for (const c of disc) expect(c.headers['x-api-user']).toBeUndefined();
+    // a holiday row in season (Christmas from late November) is a theme Browse page read as the profile, so Kids certifications apply: keyword-scoped calls may act as the user
+    for (const c of disc) if (!c.query.keywords) expect(c.headers['x-api-user']).toBeUndefined();
+    expect(disc.filter((c) => !c.query.keywords).length).toBeGreaterThan(10);
     expect(find(calls, 'seerr', 'GET', '/api/v1/discover/trending')[0].query).toEqual({ page: '1' });
     expect(find(calls, 'seerr', 'GET', '/api/v1/movie/900001/recommendations')[0].headers['x-api-user']).toBe('1');
   });
