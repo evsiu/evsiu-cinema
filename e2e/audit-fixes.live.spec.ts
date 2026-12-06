@@ -96,6 +96,10 @@ test('errors say so: Live TV unavailable, Search with Retry, Remove from Up Next
   await first.locator('.card-more').click();
   await page.getByTestId('remove-continue').click();
   await expect(page.locator('.toast').filter({ hasText: /Couldn’t remove .* from Up Next — Jellyfin said no/ })).toBeVisible();
+  // the layer closes once its action has run (Hold-Select layer); the card is still there and offers Remove again
+  await expect(first).toBeVisible();
+  await first.hover();
+  await first.locator('.card-more').click();
   await expect(page.getByTestId('remove-continue')).toBeVisible();
 });
 

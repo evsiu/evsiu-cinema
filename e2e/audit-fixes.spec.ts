@@ -38,15 +38,15 @@ test('Manage profiles from Who’s watching is a scoped admin elevation: the sig
   await expect(page.getByTestId('switch-profile')).toContainText('Guest');
 });
 
-test('Sports: a fixture that isn’t on the NAS says when it airs instead of opening the player', async ({ page }) => {
+test('Sports: a game that hasn’t started opens its game page (when it airs), never the player', async ({ page }) => {
+  // (the old Sportarr fixture tiles are gone in the Sports redesign: every game card leads to its game page)
   await fresh(page);
   await page.getByTestId('profile-guest').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/sports');
-  await page.getByTestId('event-e-open').click();
-  await expect(page.locator('.toast').filter({ hasText: /Women’s Final starts .*Sportarr records it after it airs/ })).toBeVisible();
-  await expect(page).toHaveURL(/\/sports$/);
-  // a replay on the NAS still plays
-  await page.getByTestId('event-e-cup').click();
-  await expect(page).toHaveURL(/\/play\/e-cup\?event=1/);
+  const upcoming = page.locator('.b3-card.k-pre, .b3-trow').first();
+  await expect(upcoming).toBeVisible({ timeout: 15_000 });
+  await upcoming.click();
+  await expect(page).toHaveURL(/\/sports\/game\//);
+  await expect(page).not.toHaveURL(/\/play\//);
 });

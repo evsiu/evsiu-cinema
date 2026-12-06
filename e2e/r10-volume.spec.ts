@@ -14,6 +14,8 @@ const media = (page: Page) => page.evaluate(() => {
   const v = (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video;
   return v ? { t: v.currentTime, vol: Math.round(v.volume * 100), muted: v.muted } : null;
 });
+// the element plays at the player's taper (playerGain: level^1.5), so a 30 % slider is 0.16 on the element
+const gain = (v: number) => Math.round(Math.pow(v / 100, 1.5) * 100);
 const play = async (page: Page) => {
   await page.goto('/play/m-meridian?restart=1');
   await expect.poll(async () => (await media(page))?.t ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.3);
@@ -35,7 +37,7 @@ test('player volume: hover expands the slider; click, ↑/↓ and the wheel set 
   const box = (await track.boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height / 2);
   await expect(slider).toHaveAttribute('aria-valuenow', '30');
-  await expect.poll(async () => (await media(page))!.vol, { timeout: 2000 }).toBe(30);
+  await expect.poll(async () => (await media(page))!.vol, { timeout: 2000 }).toBe(gain(30));
   // the fill shows it
   expect(await page.getByTestId('vp-volume-fill').evaluate((e) => getComputedStyle(e).transform)).toMatch(/matrix\(0\.3, 0, 0, 1/);
   // ↑ / ↓ while the slider has focus (5 % steps)
@@ -43,7 +45,7 @@ test('player volume: hover expands the slider; click, ↑/↓ and the wheel set 
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await expect(slider).toHaveAttribute('aria-valuenow', '20');
-  await expect.poll(async () => (await media(page))!.vol, { timeout: 2000 }).toBe(20);
+  await expect.poll(async () => (await media(page))!.vol, { timeout: 2000 }).toBe(gain(20));
   await expect(page.getByTestId('player-strip')).toHaveCount(0); // Down didn't open the tab strip
   await page.keyboard.press('ArrowUp');
   await expect(slider).toHaveAttribute('aria-valuenow', '25');
@@ -51,7 +53,7 @@ test('player volume: hover expands the slider; click, ↑/↓ and the wheel set 
   await vol.hover();
   await page.mouse.wheel(0, -100);
   await expect(slider).toHaveAttribute('aria-valuenow', '30');
-  await expect.poll(async () => (await media(page))!.vol, { timeout: 2000 }).toBe(30);
+  await expect.poll(async () => (await media(page))!.vol, { timeout: 2000 }).toBe(gain(30));
   // smooth: a big jump passes through intermediate levels (no click)
   const steps = await page.evaluate(async () => {
     const v = (window as unknown as { __evsiuPlayer: { video: HTMLVideoElement } }).__evsiuPlayer.video;
@@ -62,16 +64,16 @@ test('player volume: hover expands the slider; click, ↑/↓ and the wheel set 
     clearInterval(k);
     return seen;
   });
-  expect(steps.some((x) => x > 0 && x < 30)).toBe(true);
+  expect(steps.some((x) => x > 0 && x < gain(30))).toBe(true);
   expect((await media(page))!.muted).toBe(true);
   await expect(page.getByTestId('vp-mute')).toHaveAttribute('aria-label', 'Unmute');
   await page.getByTestId('vp-mute').click();
-  await expect.poll(async () => (await media(page))!, { timeout: 2000 }).toMatchObject({ vol: 30, muted: false });
+  await expect.poll(async () => (await media(page))!, { timeout: 2000 }).toMatchObject({ vol: gain(30), muted: false });
   // persists: this device (localStorage) and the profile setting
   await page.waitForTimeout(600);
   await page.reload();
   await expect.poll(async () => (await media(page))?.t ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.3);
-  expect((await media(page))!).toMatchObject({ vol: 30, muted: false });
+  expect((await media(page))!).toMatchObject({ vol: gain(30), muted: false });
   await expect(page.getByTestId('vp-volume-slider')).toHaveAttribute('aria-valuenow', '30');
   const prof = await page.evaluate(() => Object.entries(localStorage).find(([k, v]) => !k.endsWith('player.volume') && v.includes('playerVolume'))?.[1] ?? '');
   expect(prof).toContain('"playerVolume":30');

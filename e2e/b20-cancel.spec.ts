@@ -48,14 +48,13 @@ test('Preparing shows the source detail the server reports, and only that', asyn
   await signIn(page);
   await page.goto('/play/m-ashfall?mockSpeed=3');
   await expect(page.getByTestId('prepare')).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId('prepare-detail-by')).toContainText('Edison');
-  await expect(page.getByTestId('prepare-detail-indexers')).toContainText('6 indexers', { timeout: 20_000 });
-  await expect(page.getByTestId('prepare-detail-lane')).toContainText('Play now');
-  // the release size is the bar's own "x of y GB" once it is measured, so the chip is not repeated next to it
-  await expect(page.getByTestId('prepare-detail-size')).toHaveCount(0, { timeout: 30_000 });
+  // one source line, only what the server sent (the old by / lane / size chips are gone): the indexer count once the search ran
+  const src = page.getByTestId('prepare-source');
+  await expect(src).toContainText('6 indexers searched', { timeout: 20_000 });
+  // real bytes once a source loads
   await expect(page.getByTestId('prepare-pct')).toBeVisible({ timeout: 30_000 });
   // Usenet has no seeders or peers: nothing invented
-  await expect(page.getByTestId('prepare-detail')).not.toContainText(/seeder|peer/i);
+  await expect(src).not.toContainText(/seeder|peer/i);
   await page.screenshot({ path: 'test-results/screens/b20-prepare-detail.png' });
 });
 

@@ -1,6 +1,7 @@
 // Resume reliability against the real BFF build + fake Jellyfin (LiveSource: keepalive reports, the device queue, clock stamps).
 // Reports are answered in the page (page.route), recorded, so the shared fake server's progress state is left alone (see c8-player.live.spec.ts).
 import { expect, test, type Page } from '@playwright/test';
+import { leavePlayer } from './support/player';
 
 type W = { __evsiuPlayer?: { video: HTMLVideoElement; session: { startSec: number } } };
 type Body = { event: string; positionSec: number; at: number; sentAt: number; itemId: string; queued?: boolean };
@@ -37,7 +38,7 @@ test('Back from the player sends a stop at the exact playhead, stamped with this
   await playHarbor(page);
   bodies.length = 0;
   const t = await T(page);
-  await page.keyboard.press('Escape');
+  await leavePlayer(page);
   await expect(page).not.toHaveURL(/\/play\//);
   await expect.poll(() => last(bodies, 'stop')?.positionSec ?? 0, { timeout: 5000 }).toBeGreaterThan(t - 1);
   const stop = last(bodies, 'stop')!;
@@ -73,7 +74,7 @@ test('a report that could not be delivered stays in the device queue with its ow
   await page.unroute('**/api/playback/report');
   await page.route('**/api/playback/report', (r) => r.abort('internetdisconnected'));
   const t = await T(page);
-  await page.keyboard.press('Escape');
+  await leavePlayer(page);
   await expect(page).not.toHaveURL(/\/play\//);
   const queued = await expect.poll(() => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('evsiu-pos-queue') ?? '{}') as Record<string, { positionSec: number; at: number; event: string }>)[0]?.positionSec ?? 0), { timeout: 5000 }).toBeGreaterThan(t - 1.2);
   void queued; void context;
