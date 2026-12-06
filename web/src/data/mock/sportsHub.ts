@@ -188,12 +188,13 @@ export const NAMES = ['J. Okafor', 'M. Lind', 'T. Halvorsen', 'D. Ferrante', 'K.
 
 export function mockGameDetail(leagueId: string, id: string, now = Date.now()): GameDetail {
   const l = leagueById(leagueId) ?? leagueById('nba')!;
-  // an id ending "~in" asks for that game as if it were in progress (demo and tests: whether a game is live otherwise depends on the clock)
+  // an id ending "~in" asks for that game as if it were in progress (demo and tests: whether a game is live otherwise depends on the clock);
+  // a game that has not started yet, or stands 0-0, gets a 2-1 so far (a 0-0 left the match timeline and the scoring plays empty, depending on the day)
   const forceLive = id.endsWith('~in');
   if (forceLive) id = id.slice(0, -3);
   const date = /(\d{4}-\d{2}-\d{2})/.exec(id)?.[1];
   const found = mockScoreboard(l.id, date, now).games.find((g) => g.id === id) ?? mockScoreboard(l.id, date, now).games[0]!;
-  const game: SportGame = forceLive ? { ...found, state: 'in', detail: l.sport === 'baseball' ? 'Top 7th' : l.sport === 'football' ? 'Q3 4:12' : l.sport === 'hockey' ? 'P2 8:31' : l.sport === 'soccer' ? "67'" : l.sport === 'basketball' ? 'Q3 5:42' : found.detail, headline: undefined, sides: found.sides?.map((s) => ({ ...s, winner: undefined, score: s.score ?? '2' })) as SportGame['sides'] } : found;
+  const game: SportGame = forceLive ? { ...found, state: 'in', detail: l.sport === 'baseball' ? 'Top 7th' : l.sport === 'football' ? 'Q3 4:12' : l.sport === 'hockey' ? 'P2 8:31' : l.sport === 'soccer' ? "67'" : l.sport === 'basketball' ? 'Q3 5:42' : found.detail, headline: undefined, sides: found.sides?.map((s, k) => ({ ...s, winner: undefined, score: found.state === 'pre' || !found.sides?.some((x) => Number(x.score) > 0) ? (k ? '1' : '2') : s.score })) as SportGame['sides'] } : found;
   const r = rng(`gd:${id}`);
   const sides = game.sides!;
   const total = sides.map((s) => Number(s.score ?? 0));

@@ -181,7 +181,7 @@ html body .sx2 .tl-empty, html body .sx2 .s4-bleed .tl-empty { box-sizing: borde
 /* TV: what measured 21.7px (1.35rem) or less against the 22px label floor / 28px figure floor. Long text wraps; nothing ends in an ellipsis */
 html.layout-tv body .sx2 :is(.s4-stage-t > b, .sx-t-row > span, .s4-chan-meta > b, .gm-clock, .tl-quiet b, .tl-quiet small, .tl-when b) { font-size: max(1.4rem, var(--tv-lab)); }
 html.layout-tv body .sx2 :is(.s4-stage-item > em, .sx-t-row > em, .gm-mb-v) { font-size: max(1.75rem, var(--tv-dat)); }
-.sx2 :is(.sx-t-row > span, .s4-chan-meta > b) { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.sx2 :is(.sx-t-row > span, .s4-chan-meta > b, .s4-chan-meta > small, .lg-mini-row > span) { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; } /* the programme and team names wrap rather than lose their last letters (CI's fonts cut "Desert Basketball Tonight" and "Golden Bay Mariners") */
 .sx2 .tl-quiet { aspect-ratio: auto; min-height: 9rem; }
 /* the hub's live-card titles and the app's toasts (a "ready to watch" notice lands on top of a sports page) at the floors */
 html:not(.layout-tv) body :is(.sx2 .card-title, .toast) { font-size: max(14px, .98rem); }
@@ -219,4 +219,5 @@ html:not(.layout-tv) .sx2 .pp-table .pp-tr:not(.head) { min-height: 44px; box-si
 /* a half-width panel whose heading note is long (the splits panels: "last 16 games · In wins 8 · In losses 8") puts the note under the title on the TV instead of floating it into the rows below */
 html.layout-tv .sx2 .pp-half .pp-h3r { float: none; display: block; margin-top: .2rem; }
 html:not(.layout-tv) .sx2 .mr-head > span, html:not(.layout-tv) .sx2 .mr-label, html:not(.layout-tv) .sx2 .mr-label small, html:not(.layout-tv) .sx2 .mr-v { font-size: max(14px, .9rem); }
-@media (max-width: 400px) { .sx2 .gm-score { font-size: 3rem; } }
+/* a three-figure score fits its column on a phone (the 4.2rem studio size ran 4-16 px past the page gutter at 390 / 360 wide); the old 400px rule lost on specificity */
+@media (max-width: 560px) { body .sx2 .gm-board .gm-score { font-size: min(4.2rem, 11vw); } }

@@ -3,6 +3,8 @@
 
 /* ---------- the crumb is text, not a full-width bar: its focus ring hugs the words ---------- */
 body .sx2.lm .lg-back { flex: 0 0 auto; align-self: flex-start; padding: 0.4rem 1rem; margin-left: -1rem; }
+/* on a TV the chip (and its focus ring) stays inside the 96 px safe area: no hanging into the overscan edge */
+html.layout-tv body .sx2.lm .lg-back { margin-left: 0; }
 body .sx2.lm .lm-row::before { content: ''; order: -1; flex: 0 0 100%; height: 0; }
 body .sx2.lm .lm-row > .lg-back { order: -2; }
 body .sx2.lm .lm-row > .lm-title, body .sx2.lm .lm-row > .lm-id { order: 0; }

@@ -146,7 +146,14 @@ body .sx2 .b3-card .b3-cr b { font-weight: 500 !important; }
   .st-cut { width: 9.5rem; height: 16rem; }
   .st-cut i { font-size: 2.4rem; }
 }
-@media (max-width: 560px) { body .sx2 .st-plates { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; } }
+@media (max-width: 560px) {
+  body .sx2 .st-plates { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  /* a phone-wide card: a countdown ("Starts in 3 h 38 min") no longer fits beside the badge, so the status goes to its own line under it
+     and the score band moves down to make room (it ran 230 px past the card's right edge) */
+  .st-hd { flex-wrap: wrap; row-gap: 0.35rem; }
+  .st-hd .st-clk { font-size: 1.35rem !important; white-space: normal; text-align: right; margin-left: auto; min-width: 0; max-width: 100%; }
+  .st-sc { top: 6.4rem; }
+}
 
 /* ---------- My teams: the cutout pops out of the plate ---------- */
 body .sx2 .b3-mine-row { padding-top: 3rem; margin-top: -2.6rem; }

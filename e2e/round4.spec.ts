@@ -1,6 +1,7 @@
 // Round 4 (mock project): Apple TV app look & feel + the merged catalog in the demo. TMDB is intercepted with
 // page.route (requests never leave the browser), so "Connect TMDB" is exercised end to end against a fake.
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { focusedId, press } from './support/dpad';
 import { mkdirSync } from 'node:fs';
 
 const SHOTS = 'test-results/screens';
@@ -37,7 +38,9 @@ test('search: the single-row keyboard types, results are grouped Apple-style', a
   await page.goto('/search?layout=tv'); // the on-screen keyboard is a TV-layout feature (web and phone use the system keyboard)
   await expect(page.getByTestId('kb-a')).toHaveAttribute('data-focused', 'true');
   // D-pad along the one row: a → b → … then Enter types
-  for (let i = 0; i < 19; i++) await page.keyboard.press('ArrowRight'); // t
+  // settled presses (the D-pad takes one move per painted frame and drops presses that wait longer than half a second)
+  for (let i = 0; i < 25 && (await focusedId(page)) !== 'kb-t'; i++) await press(page, 'ArrowRight'); // t
+  await expect(page.getByTestId('kb-t')).toHaveAttribute('data-focused', 'true');
   await page.keyboard.press('Enter');
   await page.getByTestId('kb-o').click();
   await page.getByTestId('kb-p').click();

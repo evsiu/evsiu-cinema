@@ -220,6 +220,8 @@ test('search: instant local typeahead, then full results', async ({ page }) => {
 test('sports: spoiler-free scores toggle and Multiview with audio following the selected tile', async ({ page }) => {
   await signIn(page);
   await page.goto('/sports');
+  // the hub opens on Home now: the event cards with their scores are on the Watch view
+  await page.getByTestId('sports-view-watch').click();
   const score = page.locator('[data-testid^="score-"]').first();
   await expect(score).toHaveText('Score hidden');
   await page.getByTestId('spoiler-toggle').click();
