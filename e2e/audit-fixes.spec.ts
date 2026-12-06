@@ -43,6 +43,7 @@ test('Sports: a fixture that isn’t on the NAS says when it airs instead of ope
   await page.getByTestId('profile-guest').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/sports');
+  await page.getByTestId('sports-view-watch').click(); // events and replays live in the Watch view of the sports redesign
   await page.getByTestId('event-e-open').click();
   await expect(page.locator('.toast').filter({ hasText: /Women’s Final starts .*Sportarr records it after it airs/ })).toBeVisible();
   await expect(page).toHaveURL(/\/sports$/);
