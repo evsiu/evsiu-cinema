@@ -267,7 +267,7 @@ export class AudioSidecar {
     const initFile = await this.init(key, file, index);
     if (!initFile) return null;
     const init = await readFile(initFile);
-    if (!this.priming.has(key)) this.priming.set(key, trackEdits(init)?.find((e) => e.handler === 'soun')?.shiftSec ?? 0);
+    if (!this.priming.has(key)) this.priming.set(key, trackEdits(init)?.find((e) => e.handler === 'soun')?.mediaSec ?? 0);
     if (seg === 'init') return dropEdits(init) ?? init;
     const r = await this.segment(key, file, index, seg);
     if (!r) return null;

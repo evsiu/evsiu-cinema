@@ -2652,7 +2652,7 @@ export class LiveCatalog {
     // Gapless audio languages: a transcoded (HLS) play of a file with 2+ audio tracks is served as ONE master playlist with
     // every language as its own rendition (server/src/audiohls.ts), so switching language never reloads the stream.
     // Skipped for live TV, direct play, previews/trailers, Samsung's AVPlay (its own audio picker), a file this server cannot read itself, and MULTI_AUDIO=off.
-    let multiGate: string | null = multiAudioGate({ protocol, isLive, preview, transcodingUrl: src.TranscodingUrl, path: src.Path, audioTracks: tracks.audio.length, clientClass: o.clientClass, env: process.env.MULTI_AUDIO });
+    let multiGate: string | null = multiAudioGate({ protocol, isLive, preview, transcodingUrl: src.TranscodingUrl, path: src.Path, audioTracks: tracks.audio.length, clientClass: o.clientClass, env: process.env.MULTI_AUDIO, audioCodec: streams.find((x) => x.Type === 'Audio' && x.Index === (audioIndex ?? audioChoice?.index ?? tracks.audio.find((t) => t.isDefault)?.index ?? tracks.audio[0]?.index))?.Codec ?? undefined });
     if (!multiGate) {
       multiGate = 'unreadable-or-unparsed';
       const mUrl = src.TranscodingUrl!;

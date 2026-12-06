@@ -72,7 +72,13 @@ async function jfItems(): Promise<Map<string, string>> {
   const r = (await (await jfGet(`/Items?Recursive=true&IncludeItemTypes=Movie,Video&Fields=Path&UserId=${process.env.JF_USER}`)).json()) as { Items: { Id: string; Path?: string }[] };
   return new Map(r.Items.filter((i) => i.Path).map((i) => [i.Path!.split('/').pop()!, i.Id]));
 }
-type JfPlay = { init: string; segs: string[]; base: string };
+type JfPlay = { init: string; segs: string[]; base: string; durs: number[] };
+/** the Jellyfin segment that holds second t (its segments are not the sidecar's 3.84 s) */
+const jfSegmentOf = (p: JfPlay, t: number) => {
+  let at = 0;
+  for (let i = 0; i < p.durs.length; i++) if ((at += p.durs[i]) > t) return i;
+  return p.durs.length - 1;
+};
 async function jfPlay(itemId: string, audioIndex: number, maxBitrate?: number): Promise<JfPlay> {
   const caps = capsFromProbe('chromium', PROBES.chromium);
   const body = { DeviceProfile: buildDeviceProfile(caps, maxBitrate ? { maxBitrate } : {}) };
@@ -89,7 +95,7 @@ async function jfPlay(itemId: string, audioIndex: number, maxBitrate?: number): 
   const init = /#EXT-X-MAP:URI="([^"]+)"/.exec(main)?.[1];
   if (!init) throw new Error('jellyfin: no EXT-X-MAP (not fMP4?)');
   facts[`jf-url-${itemId}`] = tu.replace(/(api_key|ApiKey)=[^&]*/gi, '');
-  return { init: vdir + init, segs: main.split('\n').filter((l) => l && !l.startsWith('#')).map((l) => vdir + l), base: vdir };
+  return { init: vdir + init, segs: main.split('\n').filter((l) => l && !l.startsWith('#')).map((l) => vdir + l), base: vdir, durs: [...main.matchAll(/#EXTINF:([\d.]+)/g)].map((m) => Number(m[1])) };
 }
 /** a range of Jellyfin's pieces three ways: as Jellyfin sends them, as the BFF passes them on (edit lists baked in), and as
  *  the BFF passes the picture alone for the gapless-language path (its audio cut out) */
@@ -149,7 +155,8 @@ async function main() {
     const p = await jfPlay(id, aidx[0]);
     const jw = await jfRange(p, `${clip}-jf.mp4`, 0, p.segs.length - 1);
     const ps = await jfPlay(id, aidx[0]);
-    const js = await jfRange(ps, `${clip}-jf-seek.mp4`, seekSeg, Math.min(ps.segs.length - 1, seekSeg + 3));
+    const jSeek = jfSegmentOf(ps, SEEK_SEC);
+    const js = await jfRange(ps, `${clip}-jf-seek.mp4`, jSeek, Math.min(ps.segs.length - 1, jSeek + 5));
     const jfFl = flashes(jw.raw);
     const jfSeekFl = flashes(js.raw);
     add(clip, 'before: jellyfin as sent (own audio)', offsets(jfFl, beeps(jw.raw)));

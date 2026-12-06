@@ -216,6 +216,10 @@ export interface TrackEdit {
   timescale: number;
   /** seconds a player that applies the edit list presents this track's samples EARLIER than their raw timestamps (media_time minus any leading empty edit) */
   shiftSec: number;
+  /** the first real edit's media_time alone, in seconds: what the encoder put before the track's first real sample (AAC
+   *  priming). ffmpeg's MP4 muxer pairs it with an equal empty edit (its avoid-negative-timestamps shift), so shiftSec
+   *  comes out ~0 while the priming is still in the samples. */
+  mediaSec: number;
 }
 
 const u32 = (b: Buffer, p: number) => b.readUInt32BE(p);
@@ -244,6 +248,7 @@ export function trackEdits(init: Buffer): TrackEdit[] | null {
     const timescale = u32(init, mdhd.start + mdhd.headerSize + (mdV1 ? 20 : 12));
     const handler = init.toString('latin1', hdlr.start + hdlr.headerSize + 8, hdlr.start + hdlr.headerSize + 12);
     let shiftSec = 0;
+    let mediaSec = 0;
     const edts = find(k, 'edts');
     const ek = edts && kids(init, edts);
     const elst = ek && find(ek, 'elst');
@@ -261,10 +266,11 @@ export function trackEdits(init: Buffer): TrackEdit[] | null {
           continue;
         }
         shiftSec = mt / timescale - empty;
+        mediaSec = mt / timescale;
         break;
       }
     }
-    out.push({ id, handler, timescale, shiftSec });
+    out.push({ id, handler, timescale, shiftSec, mediaSec });
   }
   return out;
 }

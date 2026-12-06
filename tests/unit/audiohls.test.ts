@@ -112,7 +112,7 @@ describe.skipIf(!hasFfmpeg)('AudioSidecar with real ffmpeg', () => {
     expect(tfdt(s0)).toBeCloseTo(0, 2); // (no video delay: the 21 ms of priming cannot go before 0)
     expect(tfdt(s1)).toBeCloseTo(SEG_SEC, 1);
     // the priming's edit list is baked in and removed: every player then hears the same timeline
-    expect(init.includes(Buffer.from('elst'))).toBe(false);
+    expect(init.includes(Buffer.from('edts'))).toBe(false); // (its bytes stay, inside a 'free' box of the same size)
   }, 60_000);
   it('a job started by a seek is moved to the right place on the timeline', async () => {
     const init = (await side.read('k-2', file, 2, 'init'))!;

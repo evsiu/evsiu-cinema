@@ -46,6 +46,19 @@ export interface MultiAudioGateInput {
   audioTracks: number;
   clientClass?: string;
   env?: string;
+  /** codec of the audio track that will play (Jellyfin's MediaStream.Codec) */
+  audioCodec?: string;
+}
+
+/** Codecs Jellyfin 10.11 puts 0.3-1 s off the picture after a seek when it converts them (measured by tests/av-sync:
+ *  TrueHD +981 ms, DTS +306 ms); the BFF's own audio track is exact there, so those plays use it even with one language. */
+export const SEEK_DRIFT_CODECS = ['truehd', 'mlp', 'dts', 'dca'];
+
+/** the audio channels Jellyfin's transcode will put out, from its URL (undefined when it does not say) */
+export function transcodeChannels(url: string | null | undefined): number | undefined {
+  const q = new URLSearchParams((url ?? '').split('?')[1] ?? '');
+  const n = Number(q.get('AudioChannels') ?? q.get('TranscodingMaxAudioChannels') ?? q.get('MaxAudioChannels'));
+  return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
 /** null when the pre-checks pass (the file must still be readable / the master URL parse), else why the sidecar path is off */
@@ -56,7 +69,8 @@ export function multiAudioGate(i: MultiAudioGateInput): string | null {
   if (!i.transcodingUrl) return 'no-transcoding-url';
   if (!/[?&]SegmentContainer=mp4(&|$)/i.test(i.transcodingUrl)) return 'not-fmp4';
   if (!i.path) return 'no-path';
-  if (i.audioTracks < 2) return 'single-audio';
+  // one language: Jellyfin's own audio, except a TrueHD / DTS track Jellyfin converts to stereo anyway (no surround lost)
+  if (i.audioTracks < 2 && !(SEEK_DRIFT_CODECS.includes((i.audioCodec ?? '').toLowerCase()) && (transcodeChannels(i.transcodingUrl) ?? 6) <= 2)) return 'single-audio';
   if (i.env === 'off') return 'env-off';
   if (i.clientClass === 'tizen') return 'tizen';
   return null;

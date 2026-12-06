@@ -77,9 +77,10 @@ describe.skipIf(!hasFfmpeg)('fMP4 timeline: edit lists baked in', () => {
     const e = trackEdits(init)!;
     const v = e.find((x) => x.handler === 'vide')!;
     const a = e.find((x) => x.handler === 'soun')!;
-    expect(v.shiftSec).toBeGreaterThan(0.04); // 1-2 frames at 24 fps
-    expect(v.shiftSec).toBeLessThan(0.1);
-    expect(a.shiftSec).toBeCloseTo(1024 / 48000, 4);
+    expect(v.mediaSec).toBeGreaterThan(0.04); // 1-2 frames at 24 fps of B-frame delay
+    expect(v.mediaSec).toBeLessThan(0.1);
+    expect(Math.abs(v.shiftSec)).toBeLessThan(0.1); // ffmpeg pairs it with an empty edit of about the same length
+    expect(a.mediaSec).toBeCloseTo(1024 / 48000, 4); // AAC priming
   });
   it('moves the audio onto the picture and removes every edit list', () => {
     const e = trackEdits(init)!;

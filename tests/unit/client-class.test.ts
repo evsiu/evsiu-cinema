@@ -55,4 +55,13 @@ describe('client classification', () => {
     expect(multiAudioGate({ ...base, clientClass: resolveClientClass({ caps: { cls: 'tizen' } }, undefined) })).toBe('tizen');
     expect(multiAudioGate({ ...base, clientClass: resolveClientClass({ caps: { cls: 'chromium' } }, UA.fireTvChrome) })).toBeNull();
   });
+  it("one language: Jellyfin's audio, except TrueHD / DTS converted to stereo (Jellyfin's seek puts those 0.3-1 s off)", () => {
+    const one = { protocol: 'hls' as const, isLive: false, preview: false, path: '/x', audioTracks: 1 };
+    const url = (ch: number) => `/a?SegmentContainer=mp4&AudioCodec=aac&TranscodingMaxAudioChannels=${ch}`;
+    expect(multiAudioGate({ ...one, transcodingUrl: url(2), audioCodec: 'eac3' })).toBe('single-audio');
+    expect(multiAudioGate({ ...one, transcodingUrl: url(2), audioCodec: 'truehd' })).toBeNull();
+    expect(multiAudioGate({ ...one, transcodingUrl: url(2), audioCodec: 'DTS' })).toBeNull();
+    expect(multiAudioGate({ ...one, transcodingUrl: url(6), audioCodec: 'truehd' })).toBe('single-audio'); // surround kept on Jellyfin's track
+    expect(multiAudioGate({ ...one, transcodingUrl: '/a?SegmentContainer=mp4', audioCodec: 'dts' })).toBe('single-audio');
+  });
 });

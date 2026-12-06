@@ -33,7 +33,10 @@ export function flashes(file: string, o: { editlist?: boolean; stream?: number }
 
 export function beeps(file: string, o: { editlist?: boolean; stream?: number } = {}): number[] {
   const out = run(['-hide_banner', '-nostats', ...input(file, o), '-map', `0:a:${o.stream ?? 0}`, '-af', 'pan=mono|c0=c0,silencedetect=n=-30dB:d=0.25', '-f', 'null', '-']);
-  return [...out.matchAll(/silence_end: (-?[\d.]+)/g)].map((m) => Number(m[1]));
+  // silencedetect also reports a silence_end where the stream simply ends during a silence: not a beep
+  const fmt = spawnSync(process.env.FFPROBE ?? 'ffprobe', ['-v', 'error', '-show_entries', 'format=start_time,duration', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout.trim().split(',').map(Number);
+  const last = fmt.length === 2 && fmt.every(Number.isFinite) ? fmt[0] + fmt[1] : Infinity;
+  return [...out.matchAll(/silence_end: (-?[\d.]+)/g)].map((m) => Number(m[1])).filter((t) => t < last - 0.1);
 }
 
 /** offset of each beep from the flash nearest to it (ms, + = audio late / video ahead); marks more than 1 s apart are unpaired */
