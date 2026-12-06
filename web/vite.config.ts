@@ -113,13 +113,7 @@ export default defineConfig({
     assetsInlineLimit: 0,
     rollupOptions: {
       output: {
-        // sportsPeople: the people code (photos, featured players, initials badges) that the game, team and player pages share.
-        // Left to itself rollup folded it into the sports hub's chunk, so the hub (logos only) loaded it too: 14.7 KB gz against 11.
-        manualChunks: (id) => {
-          if (/[\/]node_modules[\/]hls\.js[\/]/.test(id)) return 'hls';
-          if (/[\/](web[\/]src[\/]components[\/](athlete|portrait)\.tsx?|shared[\/]sports-people\.ts)$/.test(id)) return 'sportsPeople';
-          return undefined;
-        },
+        manualChunks: { hls: ['hls.js/light'] },
       },
     },
   },

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { prepareVerdict, type Stamped } from '../../../shared/prepare-budget';
 import { isNoRelease, isNotReleased, prepareNotice } from '../../../shared/prepare-stage';
-import { fmtBytes, fmtElapsed, fmtEta, fmtSpeed, measure, type Measure } from '../../../shared/prepare-eta';
+import { fmtBytes, fmtElapsed, fmtSpeed, measure, type Measure } from '../../../shared/prepare-eta';
 import type { Lane, PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
 import { Icon } from '../components/Icon';
 import { Art, GlassLoader } from '../components/ui';
@@ -153,9 +153,6 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   let m: Measure = held.current ?? fresh;
   if (held.current && activeIdx >= idx('mounted')) m = { ...held.current, fraction: 1, doneBytes: held.current.sizeBytes, leftBytes: 0, etaSec: 0, speedBps: undefined };
   // no download numbers (Usenet is mounted, not downloaded): the bar stays indeterminate (nothing is measured, so no percentage is drawn);
-  // only the written time left may use what this step usually takes here, and it says "about"
-  const typical = live?.typicalSec ?? last?.typicalSec;
-  const estimated = !m.measured && typical !== undefined;
   const verdict = prepareVerdict(stampList, now);
   const waiting = verdict.state !== 'ok';
   // the arr has no acceptable release (every copy blocklisted / failed / rejected): terminal, honest, with a retry
@@ -259,14 +256,14 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
                     {fmtBytes(m.doneBytes!)} of {fmtBytes(m.sizeBytes!)}
                   </span>
                   {m.speedBps ? <span>{fmtSpeed(m.speedBps)}</span> : null}
-                  <span data-testid="prepare-eta">{m.etaSec !== undefined ? `${fmtEta(m.etaSec)} left` : 'working out the time left…'}</span>
                 </>
               ) : (
                 <>
                   <span>
                     Step {Math.min(activeIdx + 1, steps.length)} of {steps.length}
                   </span>
-                  <span data-testid="prepare-eta">{last?.step === 'ready' ? 'Ready' : estimated ? ((live ?? last)?.etaSec !== undefined ? `about ${fmtEta((live ?? last)!.etaSec!)} left` : 'Taking a little longer than usual') : last?.step === 'mounted' || last?.step === 'library' ? 'Almost there' : last?.step === 'found' ? 'Waiting for the first data' : 'No time estimate until a source is found'}</span>
+                  {/* status words only: the app shows no time estimates (product rule) */}
+                  <span data-testid="prepare-eta">{last?.step === 'ready' ? 'Ready' : last?.step === 'mounted' || last?.step === 'library' ? 'Almost there' : last?.step === 'found' ? 'Waiting for the first data' : 'Finding a source'}</span>
                 </>
               )}
               {!noRelease && (
