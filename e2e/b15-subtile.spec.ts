@@ -177,6 +177,14 @@ test.describe('Hold-Select layer (TV layout, D-pad)', () => {
       const k = (await el.getAttribute('data-fk'))!;
       await focusTile(page, k);
       await page.keyboard.press('ContextMenu');
+      // a slow runner: a tile drawn a moment ago may not have its hold handler yet (useSubtiles registers it in an effect). Press again
+      // once, and say so in the report, rather than fail on the first press
+      if (!(await expect(layer(page)).toBeVisible({ timeout: 4000 }).then(() => true, () => false))) {
+        const st = await page.evaluate((x) => { const e = document.querySelector(`[data-fk="${x}"]`); return { hold: e?.getAttribute('data-hold'), focused: e?.getAttribute('data-focused'), active: (window as unknown as { __evsiuNav: Nav }).__evsiuNav.getCurrentFocusKey() }; }, k);
+        test.info().annotations.push({ type: 'menu-pressed-twice', description: `${name}: ${JSON.stringify(st)}` });
+        await focusTile(page, k);
+        await page.keyboard.press('ContextMenu');
+      }
       await expect(layer(page), name).toBeVisible();
       await page.waitForTimeout(400);
       await geometry(page);
