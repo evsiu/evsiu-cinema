@@ -14,6 +14,7 @@
 //   · only when every enabled indexer of that arr is Usenet (a torrent indexer anywhere → no search, fail closed).
 // It only calls the arr's own search command (MoviesSearch / EpisodeSearch): the indexers, quotas and rate limits stay the arr's.
 import type { ArrEndpoint } from './arrstatus';
+import { arrCall, type ArrQuery } from './arrhttp';
 import { pipelineDown, type ArrHealth } from '../../shared/prepare-stage';
 import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
 import { episodeGate, movieGate, type RadarrMovieDates, type ReleaseGate, type SonarrEpisodeDates } from '../../shared/release-gate';
@@ -182,17 +183,8 @@ export class Researcher {
     return !!(this.cfg.radarr || this.cfg.sonarr) && this.cfg.maxTries > 0;
   }
 
-  private async call<T>(e: ArrEndpoint, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, query: Record<string, string | number | boolean> = {}, body?: unknown): Promise<T> {
-    const qs = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
-    const r = await this.fetchImpl(`${e.url}${path}${qs.size ? `?${qs}` : ''}`, {
-      method,
-      headers: { 'X-Api-Key': e.apiKey, accept: 'application/json', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!r.ok) throw new Error(`${method} ${path} → HTTP ${r.status}`);
-    const text = await r.text();
-    return (text ? JSON.parse(text) : undefined) as T;
+  private call<T>(e: ArrEndpoint, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, query: ArrQuery = {}, body?: unknown): Promise<T> {
+    return arrCall<T>(this.fetchImpl, e, method, path, query, body, 10_000);
   }
 
   /** every enabled indexer of this arr is Usenet (cached 10 min; unreadable → false) */

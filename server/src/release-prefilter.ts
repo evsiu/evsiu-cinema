@@ -12,12 +12,14 @@
 //      automatic search, exactly as before. RELEASE_PREFILTER=off disables all of it; =dry searches and audits the decision but grabs nothing.
 // The record is rebuilt from Sonarr's blocklist (the source of truth, GET /api/v3/blocklist) and kept in the state DB (kv 'dead-releases'),
 // bounded to 300 entries. Movies use the same code against Radarr (scope: all movies; PREFILTER_MIN_FAILS_MOVIES, default 3).
-import { arrCall, envNumber } from './arrhttp';
+import { arrCall } from './arrhttp';
+import { envNumber, envOff } from './envparse';
 import type { ArrEndpoint } from './arrstatus';
 import { createHash } from 'node:crypto';
 import { itemKeyOf, type LedgerHistoryRow, type ReleaseLedger } from './release-ledger';
 import { sharedIndexerBudget } from './indexer-budget';
 import { triageSig, type ReleaseTriage, type SelectResult, type TriageCandidate } from './release-triage';
+import type { AuditSink } from './state';
 
 export type PrefilterMode = 'off' | 'dry' | 'on';
 
@@ -40,7 +42,7 @@ export function prefilterConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Pr
     try { failMatch = new RegExp(env.PREFILTER_FAIL_MATCH, 'i'); } catch { /* keep the default */ }
   }
   return {
-    mode: m === 'off' || m === 'false' || m === '0' ? 'off' : m === 'dry' ? 'dry' : 'on',
+    mode: envOff(m) ? 'off' : m === 'dry' ? 'dry' : 'on',
     ttlMs: envNumber(env.PREFILTER_TTL_H, 24) * 3_600_000,
     minFails: Math.max(1, envNumber(env.PREFILTER_MIN_FAILS, 2)),
     minFailsMovies: Math.max(1, envNumber(env.PREFILTER_MIN_FAILS_MOVIES, 3)),
@@ -271,7 +273,7 @@ export interface PrefilterDeps {
   memory: DeadReleaseMemory;
   /** known-good / known-bad releases (release-ledger.ts); unset or disabled = the 24 h dead-group filter only */
   ledger?: ReleaseLedger;
-  audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
+  audit?: AuditSink;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
   now?: () => number;
   /** pre-grab NNTP triage of the top candidates (release-triage.ts); unset / mode off = the choice is the arr's order, as in batch 6 */

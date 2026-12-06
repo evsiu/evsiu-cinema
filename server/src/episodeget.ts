@@ -13,6 +13,7 @@
 // Per-episode state for the title page / Prepare: hasFile → importing; monitored without a file → being fetched;
 // not monitored → "Get".
 import type { ArrEndpoint } from './arrstatus';
+import { arrCall, type ArrQuery } from './arrhttp';
 import { episodeGate } from '../../shared/release-gate';
 import type { PrefilterOutcome, ReleasePrefilter } from './release-prefilter';
 
@@ -94,18 +95,8 @@ export class EpisodeGetter {
     return (lane === 'best' ? this.cfg.best : undefined) ?? this.cfg.now;
   }
 
-  private async call<T>(e: ArrEndpoint, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, query: Record<string, string | number | boolean | undefined> = {}, body?: unknown): Promise<T> {
-    const qs = new URLSearchParams();
-    for (const [k, v] of Object.entries(query)) if (v !== undefined) qs.set(k, String(v));
-    const r = await this.fetchImpl(`${e.url}${path}${qs.size ? `?${qs}` : ''}`, {
-      method,
-      headers: { 'X-Api-Key': e.apiKey, accept: 'application/json', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!r.ok) throw Object.assign(new Error(`Sonarr ${method} ${path} → ${r.status} ${(await r.text().catch(() => '')).slice(0, 200)}`), { status: r.status });
-    const text = await r.text();
-    return (text ? JSON.parse(text) : undefined) as T;
+  private call<T>(e: ArrEndpoint, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, query: ArrQuery = {}, body?: unknown): Promise<T> {
+    return arrCall<T>(this.fetchImpl, e, method, path, query, body, 15_000, 'Sonarr');
   }
 
   /** the series in Sonarr, or undefined */

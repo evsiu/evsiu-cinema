@@ -20,10 +20,13 @@
 // is blocklisted, the title honestly ends up unavailable — better than a corrupt file. HEAL_DEGRADED=dry reports only, off ignores.
 import { open, realpath, stat } from 'node:fs/promises';
 import type { ArrEndpoint } from './arrstatus';
+import { arrCall, type ArrQuery } from './arrhttp';
 import { classifyHealReason, type HealNoteStore } from './blocklist-audit';
 import { degradedReason, type DegradedDetector } from './degraded';
 import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
 import { MountDownError, type MountSentinel } from './mount-guard';
+import type { AuditSink } from './state';
+import { envPathMap } from './envparse';
 
 export interface HealArr {
   name: string;
@@ -58,7 +61,7 @@ export function healerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Heale
     probeTimeoutMs: Number(env.HEAL_PROBE_TIMEOUT_SEC ?? 25) * 1000,
     roots: (env.WARM_ROOTS ?? '/mnt/remote').split(',').map((s) => s.trim()).filter(Boolean),
     degradedMode: (env.HEAL_DEGRADED ?? 'on').toLowerCase() === 'off' ? 'off' : (env.HEAL_DEGRADED ?? 'on').toLowerCase() === 'dry' ? 'dry' : 'on',
-    pathMap: (env.WARM_PATH_MAP ?? '').split(',').map((p) => p.split('=').map((x) => x.trim()) as [string, string]).filter((p) => p.length === 2 && p[0] && p[1]),
+    pathMap: envPathMap(env.WARM_PATH_MAP),
   };
 }
 
@@ -133,7 +136,7 @@ export interface HealerDeps {
   /** the shared indexer budget (default: the process-wide one) */
   budget?: SharedIndexerBudget;
   refreshLibrary?: (kind: 'movie' | 'tv') => Promise<unknown>;
-  audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
+  audit?: AuditSink;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -185,17 +188,8 @@ export class Healer {
   }
 
   // ---------- arr access ----------
-  private async call<T>(e: ArrEndpoint, method: 'GET' | 'POST' | 'DELETE', path: string, query: Record<string, string | number | boolean> = {}, body?: unknown): Promise<T> {
-    const qs = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
-    const r = await this.fetchImpl(`${e.url}${path}${qs.size ? `?${qs}` : ''}`, {
-      method,
-      headers: { 'X-Api-Key': e.apiKey, accept: 'application/json', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(method === 'GET' ? 20_000 : 60_000),
-    });
-    if (!r.ok) throw new Error(`${method} ${path} → HTTP ${r.status}`);
-    const t = await r.text();
-    return (t ? JSON.parse(t) : undefined) as T;
+  private call<T>(e: ArrEndpoint, method: 'GET' | 'POST' | 'DELETE', path: string, query: ArrQuery = {}, body?: unknown): Promise<T> {
+    return arrCall<T>(this.fetchImpl, e, method, path, query, body, method === 'GET' ? 20_000 : 60_000);
   }
 
   /** every file the arrs have on disk */
