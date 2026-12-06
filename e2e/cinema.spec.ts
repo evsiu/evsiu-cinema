@@ -56,6 +56,8 @@ test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes 
   for (let i = 0; i < 4 && (await focusedRow(page)) !== 'row-upnext'; i++) await page.keyboard.press('ArrowDown');
   expect(await focusedRow(page)).toBe('row-upnext'); // Apple-TV-style Up Next queue comes first
   await page.keyboard.press('ArrowDown');
+  // "Recently played" is a personal row too and may sit right after Up Next (as the BFF orders it)
+  if ((await focusedRow(page)) === 'row-recent') await page.keyboard.press('ArrowDown');
   expect(await focusedRow(page)).toBe('row-mylist'); // personal rows (Up Next, My List) lead, then the ranked / fresh ones
   await page.keyboard.press('ArrowDown');
   expect(await focusedRow(page)).toBe('row-trending');
