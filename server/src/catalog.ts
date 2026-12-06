@@ -132,7 +132,7 @@ export interface PlayToken {
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/audiohls.ts); memory only */
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
-  av?: { edits?: TrackEdit[]; initUrl?: string };
+  av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts' };
 }
 
 export interface MultiAudio {

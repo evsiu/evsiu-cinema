@@ -1364,9 +1364,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.addHook('onClose', async () => audioSidecar.close());
   const HLS_TYPE = 'application/vnd.apple.mpegurl';
   // the picture's presentation delay (its init's edit list), which the sidecar's sound is placed on. Players load the video's
-  // init first; if an audio segment is asked for before it, it is fetched here (or waited for, up to 8 s)
+  // init first; if an audio segment is asked for before it, it is fetched here (or waited for, up to 4 s). MPEG-TS video
+  // (Safari's H.264 path) has no edit lists: 0 at once.
   const videoShiftOf = async (pt: NonNullable<ReturnType<typeof catalog.playTokens.get>>, s: NonNullable<ReturnType<typeof catalog.sessions.get>>): Promise<number> => {
-    for (let i = 0; i < 80 && !pt.av?.edits; i++) {
+    for (let i = 0; i < 40 && !pt.av?.edits && pt.av?.kind !== 'ts'; i++) {
       if (pt.av?.initUrl) {
         const ir = await fetchImpl(pt.av.initUrl, { headers: { Authorization: catalog.jf.authHeader(s.token) }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
         if (ir?.ok) pt.av.edits = trackEdits(Buffer.from(await ir.arrayBuffer())) ?? undefined;
@@ -1497,6 +1498,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (isHls) (app as unknown as { healer?: Healer }).healer?.kick();
       return reply.code(504).send({ error: 'The NAS didn’t answer for this part of the video', code: 'upstream_timeout' });
     }
+    if (req.method === 'GET' && /\/hls1\/main\/-?\d+\.ts$/.test(rest)) (pt.av ??= {}).kind = 'ts';
     // Jellyfin's fMP4 HLS pieces. A/V sync: every track's edit list (video B-frame delay, AAC priming) is baked into the
     // fragment times and dropped, so MSE (which ignores edit lists) and AVPlayer / Media3 (which apply them) all present sound
     // and picture together (fmp4.ts). Gapless audio: the picture goes out alone (its audio is cut; the BFF serves the languages).
@@ -1504,6 +1506,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (piece) {
       const raw = Buffer.from(await upstream.arrayBuffer());
       const av = (pt.av ??= {});
+      av.kind = 'fmp4';
       const initUrl = url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4');
       av.initUrl = initUrl;
       const learn = (init: Buffer) => {
