@@ -94,7 +94,9 @@ test.describe('Hold-Select layer (TV layout, D-pad)', () => {
     await expect.poll(() => key(page)).toBe('ROW-trending-1');
     expect(page.url()).toBe(url0);
     // second walk: OK on "Go to movie" opens the title page
-    await holdOk(page, 600);
+    // an OK within 250 ms of an arrow is a plain select, never a hold (holdKeys.ts ARROW_GUARD_MS): the last ArrowUp can be that recent
+    await page.waitForTimeout(300);
+    await holdOk(page, 900); // well past the hold time: CI runners fire timers late
     await expect(layer(page)).toBeVisible();
     await page.waitForTimeout(200);
     await page.getByTestId('subtile-details').evaluate((e) => (e as HTMLElement).click());

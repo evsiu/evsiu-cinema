@@ -108,8 +108,13 @@ test('crawl: every control on every page does something, with no errors', async 
   } finally {
     await page.goto('about:blank'); // no debounced settings write from the last page can land after the restore
     await page.waitForTimeout(1000);
-    const r = await page.request.put('/api/settings', { data: { settings: saved }, headers: auth });
-    expect(r.ok(), 'settings put back').toBeTruthy();
+    // a crawl that pressed many settings in a row can have used up the per-profile write budget: wait for the bucket (429)
+    let r = await page.request.put('/api/settings', { data: { settings: saved }, headers: auth });
+    for (let i = 0; i < 12 && r.status() === 429; i++) {
+      await page.waitForTimeout(5000);
+      r = await page.request.put('/api/settings', { data: { settings: saved }, headers: auth });
+    }
+    expect(r.ok(), `settings put back: ${r.status()} ${(await r.text()).slice(0, 200)}`).toBeTruthy();
   }
   mkdirSync('test-results', { recursive: true });
   writeFileSync('test-results/crawl.json', JSON.stringify({ outcomes, problems }, null, 2));

@@ -1,5 +1,6 @@
 // Round 35: going back from a playing video docks it as a floating mini player that keeps playing; expand returns, close ends it.
 import { expect, test, type Page } from '@playwright/test';
+import { waitForPlayback } from './support/player';
 
 async function signIn(page: Page) {
   await page.goto('/profiles?mockSpeed=6');
@@ -16,7 +17,7 @@ test('leaving a playing video docks it; it keeps playing; expand and close work'
   await page.goto('/search');
   // in-app navigation (one document), the way a tap on Play moves through the router
   await page.evaluate(() => { history.pushState({}, '', '/play/s-orbit?episode=s-orbit-s2e6&restart=1'); window.dispatchEvent(new PopStateEvent('popstate')); });
-  await expect.poll(() => time(page), { timeout: 20_000 }).toBeGreaterThan(0.5);
+  await waitForPlayback(page, 0.5);
   await page.goBack();
   const mini = page.getByTestId('mini-player');
   await expect(mini).toBeVisible();

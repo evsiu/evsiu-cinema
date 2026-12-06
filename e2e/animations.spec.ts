@@ -378,7 +378,8 @@ test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip sli
   await expect(page.locator('.vp.show')).toHaveCount(0, { timeout: 7000 }); // hides after 4 s of playing
   await expect.poll(async () => (await styleOf(page, '.vp-bottom', ['opacity']))!.opacity, { timeout: 2000 }).toBe('0');
   // reported, not budgeted: video decoding in software competes with the transport fade for this sandbox's 2 vCPUs
-  await pace(page, 'player transport show + tab strip (desktop, video playing)', () => page.keyboard.press('ArrowDown'), 400, { budget: false });
+  // Menu opens the tab strip (Down at the bar's bottom edge no longer does: the Fire TV bug, playerKeys.ts)
+  await pace(page, 'player transport show + tab strip (desktop, video playing)', () => page.keyboard.press('ContextMenu'), 400, { budget: false });
   await expect(page.locator('.vp-strip')).toBeVisible();
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.vp-strip')!).animationName)).toBe('strip-in');
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.vp-strip')!).animationDuration)).toBe('0.4s');

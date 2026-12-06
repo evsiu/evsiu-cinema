@@ -18,6 +18,13 @@ async function signIn(page: Page) {
 }
 
 test('download a movie, play it offline, delete it', async ({ page, context }) => {
+  // the browser's storage quota follows the machine's free disk (a CI runner has about 1 GB): this spec is about the download,
+  // not the space check (tests/unit covers plan.ts), so the device reports room for the plan's estimate
+  await context.addInitScript(() => {
+    const st = navigator.storage as unknown as { estimate?: () => Promise<{ usage?: number; quota?: number }> } | undefined;
+    const real = st?.estimate?.bind(st);
+    if (st && real) st.estimate = async () => ({ ...(await real()), quota: 50 * 1024 ** 3 });
+  });
   await signIn(page);
   await page.goto('/title/movie/tmdb-movie-900001');
   await page.getByTestId('title-download').click(); // the Download button on the movie page (no longer inside the ... menu)

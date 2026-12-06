@@ -704,6 +704,16 @@ export class MockSource implements CinemaSource {
   async searchPage(q: SearchQuery, signal?: AbortSignal): Promise<SearchPage> {
     await this.lat(60, 140);
     signal?.throwIfAborted();
+    // like the BFF (catalog.ts searchPage): a structured question ("90s sci-fi", a person, a runtime, 4K) is answered by the
+    // structured search and paged like any other, with its interpretation ("1990s · Sci-Fi")
+    const text = (q.q ?? '').trim();
+    if (!q.theme && text) {
+      const p = parseQuery(text);
+      if (p.person || p.decade || p.year || p.yearFrom || p.yearTo || p.maxRuntime || p.minRuntime || p.is4k || p.sort) {
+        const { pageFromLegacy } = await import('../../../../shared/search/page');
+        return pageFromLegacy(await this.search(text), q);
+      }
+    }
     return (await this.sm()).search(q);
   }
   async getThemes(): Promise<ThemeList> {

@@ -1,5 +1,6 @@
 // End-to-end against the production build + BFF in MODE=mock (MockSource in the browser), Chromium.
 import { expect, test, type Page } from '@playwright/test';
+import { leavePlayer } from './support/player';
 import { press } from './support/dpad';
 import { mkdirSync } from 'node:fs';
 
@@ -175,7 +176,7 @@ test('play a Ready title: resume-free start, skip intro, scrub with trickplay, b
   await expect(page.getByTestId('tracks-panel')).toHaveCount(0);
   const pos = (await video(page))!.t;
   expect(pos).toBeGreaterThan(25);
-  await page.keyboard.press('Escape'); // leaves player (reports stop)
+  await leavePlayer(page); // Back (the first one only hides a visible bar while playing), reports stop
   await expect(page.getByTestId('title-page')).toBeVisible();
   await page.goto('/');
   const card = page.getByTestId('continue-m-meridian');
@@ -255,7 +256,7 @@ test('search "hana morikawa" → person → On-demand title → Play → Prepari
   expect([...seen]).toEqual(expect.arrayContaining(['searching', 'found', 'mounted']));
   expect(pcts.filter(Boolean)).toEqual([...pcts.filter(Boolean)].sort((a, b) => a - b)); // monotonic
   await waitPlaying(page);
-  await page.keyboard.press('Escape');
+  await leavePlayer(page);
   await expect(page.getByText('On your NAS').first()).toBeVisible(); // flipped to Ready
 });
 
@@ -310,8 +311,11 @@ test('kids profile hides R-rated titles everywhere', async ({ page }) => {
   await signIn(page, 'kids');
   await page.waitForTimeout(500);
   await shot(page, '20-kids-home-1080');
-  const cards = await page.locator('[data-testid^="card-"], [data-testid^="top10-"]').count();
-  expect(cards).toBeGreaterThan(5);
+  // the first screen is the hero and the brand / season shelves; the rows below draw as they come into reach: scroll to them
+  await expect.poll(async () => {
+    await page.mouse.wheel(0, 900);
+    return page.locator('[data-testid^="card-"], [data-testid^="top10-"]').count();
+  }).toBeGreaterThan(5);
   for (const r of ['m-ashfall', 'm-copper', 'm-marrow', 'm-kiln', 'm-glasshouse', 's-lowtide']) await expect(page.getByTestId(`card-${r}`)).toHaveCount(0);
   await page.goto('/search');
   await page.getByTestId('search-input').fill('ashfall');
@@ -333,6 +337,7 @@ test('other screens render: shows, live guide, sports, settings', async ({ page 
   await page.waitForTimeout(600);
   await shot(page, '22-live-guide-1080');
   await page.goto('/sports');
+  await page.getByTestId('sports-view-watch').click(); // the hub opens on Home; the time rail is on Watch
   await expect(page.getByTestId('sports-timeline')).toBeVisible();
   await page.waitForTimeout(600);
   await shot(page, '23-sports-1080');

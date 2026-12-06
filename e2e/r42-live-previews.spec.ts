@@ -53,8 +53,10 @@ async function starChannels(page: Page, n = 4) {
   await page.waitForSelector('.ch-star');
   for (let i = 0; i < n; i++) {
     const s = page.locator('.ch-star:not(.on)').first();
-    await s.scrollIntoViewIfNeeded();
-    await s.click({ force: true });
+    // centred, not just "in view": on a phone the bottom tab bar covers the last rows, and a tap there would open Movies
+    await s.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await s.click();
+    await expect(page.locator('.ch-star.on')).toHaveCount(i + 1);
   }
 }
 const strip = (page: Page) => page.getByTestId('live-preview-strip');
@@ -104,11 +106,14 @@ test.describe('Live strip per device', () => {
     await page.context().close();
   });
 
-  // Tizen's browser is Chromium with MSE: tiles take hls.js like the player does (shared/live/previewDevice.ts previewEngine mirrors
-  // web/src/player/hls.ts); its own HLS player is used only where there is no MSE
-  test('Tizen and webOS: one decoder each, on hls.js', async ({ browser }) => {
-    for (const [ua, device, engine] of [[UA.tizen, 'tizen', 'hlsjs'], [UA.webos, 'webos', 'hlsjs']] as const) {
+  // webOS names Chrome: hls.js on MSE. Tizen's UA names Safari but not Chrome, so it takes the browser's own HLS player where the
+  // browser has one, like the player does (shared/live/previewDevice.ts previewEngine, tests/unit/preview-device.test.ts). Whether this
+  // Chromium answers canPlayType for HLS depends on its version (142+ does), so the expected Tizen engine follows the browser under test.
+  test('Tizen and webOS: one decoder each, on the player\'s engine', async ({ browser }) => {
+    for (const [ua, device, tizen] of [[UA.tizen, 'tizen', true], [UA.webos, 'webos', false]] as const) {
       const page = await ready(browser, { viewport: { width: 1920, height: 1080 }, userAgent: ua });
+      const nativeHls = await page.evaluate(() => !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl'));
+      const engine = tizen && nativeHls ? 'native' : 'hlsjs';
       await page.goto('/live?layout=tv');
       await starChannels(page);
       await page.goto('/live');

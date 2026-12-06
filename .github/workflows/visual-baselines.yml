@@ -1,0 +1,41 @@
+# Regenerates the visual-regression baselines (e2e/visual.spec.ts-snapshots) on the CI runner, which is the reference machine
+# (fonts, Chromium build, and network art differ elsewhere), and commits them back to the branch it ran on.
+# Run it from the Actions tab (Run workflow, pick the branch), or push a commit whose message contains [visual-baselines].
+# Look at the new pictures in the commit before merging: an update hides whatever changed.
+name: Visual baselines
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+
+permissions:
+  contents: write
+
+env:
+  NODE_VERSION: 22
+
+jobs:
+  update:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[visual-baselines]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Update the baselines
+        run: npx playwright test e2e/visual.spec.ts --project=mock --update-snapshots=all
+        env:
+          CI: "true"
+      - name: Commit them back
+        run: |
+          git add e2e/visual.spec.ts-snapshots
+          if git diff --cached --quiet; then echo "baselines unchanged"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "e2e: visual baselines regenerated on the CI runner"
+          git push origin HEAD:${{ github.ref_name }}

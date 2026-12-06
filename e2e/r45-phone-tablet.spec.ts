@@ -6,6 +6,7 @@
 //     and the mini player clears the bottom tab bar;
 // The TV layout is not measured here (layout-tv is covered by r34-layout, r36-rail-scroll, r16-spacing, r43-position-restore).
 import { devices, expect, test, type CDPSession, type Page } from '@playwright/test';
+import { waitForPlayback } from './support/player';
 import { measure, type AuditResult } from './support/phoneAudit';
 
 type Insets = { top: number; bottom: number; left: number; right: number };
@@ -117,7 +118,7 @@ for (const prof of PROFILES) {
       await signIn(page);
       await page.goto('/search?mockSpeed=6');
       await page.evaluate(() => { history.pushState({}, '', '/play/s-orbit?episode=s-orbit-s2e6&restart=1'); window.dispatchEvent(new PopStateEvent('popstate')); });
-      await expect.poll(() => page.evaluate(() => document.querySelector('video')?.currentTime ?? 0), { timeout: 20_000 }).toBeGreaterThan(0.3);
+      await waitForPlayback(page, 0.3);
       await page.goBack();
       await expect(page.getByTestId('mini-player')).toBeVisible();
       await page.waitForTimeout(500); // the dock's entry animation
