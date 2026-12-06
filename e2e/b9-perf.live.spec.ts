@@ -89,6 +89,17 @@ test.describe('launch speed', () => {
       const m = r.url().match(/\/api\/img\?.*[?&]w=(\d+)/);
       if (m && Number(m[1]) >= 1280) wide.push(r.url());
     });
+    // what actually went over the network (a request the browser answers from its cache still fires 'request': on a slow runner the
+    // title page can draw before the queued dwell prefetch runs, and that prefetch is then a cache hit)
+    const net: string[] = [];
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Network.enable');
+    const cached = new Set<string>();
+    cdp.on('Network.requestServedFromCache', (e) => cached.add(e.requestId));
+    cdp.on('Network.responseReceived', (e) => {
+      if (!/\/api\/img\?/.test(e.response.url) || cached.has(e.requestId) || e.response.fromDiskCache || e.response.fromServiceWorker) return;
+      net.push(e.response.url);
+    });
     // a poster in the first rows takes focus (the keyboard class is set by the first arrow key, as on a TV remote)
     for (let i = 0; i < 16; i++) {
       await page.keyboard.press('ArrowDown');
@@ -105,8 +116,8 @@ test.describe('launch speed', () => {
     expect(src).toBeTruthy();
     const abs = new URL(src!, page.url()).toString();
     expect(wide).toContain(abs);
-    // and it was requested once, not once for the dwell and again for the page
-    expect(wide.filter((u) => u === abs).length).toBe(1);
+    // and it was fetched once, not once for the dwell and again for the page
+    expect(net.filter((u) => u === abs).length, `network loads of ${abs}`).toBe(1);
   });
 
   test('Settings > About shows the launch-speed line', async ({ page }) => {

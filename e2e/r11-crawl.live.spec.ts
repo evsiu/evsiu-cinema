@@ -97,10 +97,14 @@ test('crawl: every control on every page does something, with no errors', async 
   const grab = (r: { url(): string; headers(): Record<string, string> }) => {
     if (!Object.keys(auth).length && r.url().includes('/api/')) auth = Object.fromEntries(Object.entries(r.headers()).filter(([k]) => /session/i.test(k)));
   };
-  page.on('request', grab);
-  await signIn(page);
-  await expect.poll(() => Object.keys(auth).length, { message: 'the session header' }).toBeGreaterThan(0);
-  page.off('request', grab);
+  const freshAuth = async () => {
+    auth = {};
+    page.on('request', grab);
+    await signIn(page);
+    await expect.poll(() => Object.keys(auth).length, { message: 'the session header' }).toBeGreaterThan(0);
+    page.off('request', grab);
+  };
+  await freshAuth();
   const list = await routes(page);
   const saved = ((await (await page.request.get('/api/settings', { headers: auth })).json()) as { settings: Record<string, unknown> | null }).settings ?? {};
   try {
@@ -110,6 +114,13 @@ test('crawl: every control on every page does something, with no errors', async 
     await page.waitForTimeout(1000);
     // a crawl that pressed many settings in a row can have used up the per-profile write budget: wait for the bucket (429)
     let r = await page.request.put('/api/settings', { data: { settings: saved }, headers: auth });
+    if (r.status() === 401) {
+      // the crawl pressed Sign out / Switch profile somewhere: that ended the session, so sign in again to put the settings back
+      await freshAuth();
+      await page.goto('about:blank');
+      await page.waitForTimeout(1000);
+      r = await page.request.put('/api/settings', { data: { settings: saved }, headers: auth });
+    }
     for (let i = 0; i < 12 && r.status() === 429; i++) {
       await page.waitForTimeout(5000);
       r = await page.request.put('/api/settings', { data: { settings: saved }, headers: auth });
