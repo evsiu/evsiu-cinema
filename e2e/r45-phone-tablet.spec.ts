@@ -117,6 +117,8 @@ for (const prof of PROFILES) {
       await setInsets(page, prof.insets);
       await signIn(page);
       await page.goto('/search?mockSpeed=6');
+      // the page must be up first: a Search page still mounting writes its own URL (replaceState) over the push below
+      await expect(page.getByTestId('search-page')).toBeVisible();
       await page.evaluate(() => { history.pushState({}, '', '/play/s-orbit?episode=s-orbit-s2e6&restart=1'); window.dispatchEvent(new PopStateEvent('popstate')); });
       await waitForPlayback(page, 0.3);
       await page.goBack();
