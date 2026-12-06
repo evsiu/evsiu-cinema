@@ -5,6 +5,9 @@ import type { BuildReport, ConfigResponse } from '../../../shared/api';
 declare const __BUILD_TIME__: string | undefined; // injected by vite (web/vite.config.ts); not defined under vitest
 declare const __BUILD_SHA__: string | undefined;
 declare const __APP_VERSION__: string | undefined;
+declare const __SHELL_CACHE__: string | undefined;
+/** the service worker's cache for this build's shell (web/vite.config.ts names it; sw.js gets the same name at build time) */
+export const SHELL_CACHE = typeof __SHELL_CACHE__ === 'string' ? __SHELL_CACHE__ : 'evsiu-shell-dev';
 const ENTRY_RE = /assets\/index-[A-Za-z0-9_-]+\.js/;
 
 /** this bundle's own build (vite define): 'dev' under the dev server and vitest */
@@ -36,6 +39,26 @@ export function buildDiffers(loaded: { sha: string; time: string }, served: { sh
 
 export const UPDATE_EVENT = 'evsiu:update-available';
 
+const STARTUP_KEY = 'evsiu.cinema.startupReloadFor';
+/**
+ * Start-up self-check: this page opened on an older shell than the server runs (a cached shell from the service worker or
+ * a WebView restored from memory: the "old design on Fire TV" report). Reload into the live build at once, once per served
+ * build, unless something is already playing. Returns whether a reload was started.
+ */
+export function startupReload(served: { sha: string; time: string }, busy: boolean, store: Pick<Storage, 'getItem' | 'setItem'> | null, reload: () => void): boolean {
+  if (busy || !store) return false;
+  const id = `${served.sha}@${served.time}`;
+  try {
+    if (store.getItem(STARTUP_KEY) === id) return false; // already tried for this build: never loop
+    store.setItem(STARTUP_KEY, id);
+  } catch {
+    return false;
+  }
+  console.info(`[evsiu] start-up: this shell is ${loadedBuild.sha}, the server runs ${served.sha}; reloading into it`);
+  reload();
+  return true;
+}
+
 function currentEntry(): string | null {
   for (const s of Array.from(document.scripts)) {
     const m = s.src.match(ENTRY_RE);
@@ -56,18 +79,30 @@ export function startUpdateCheck(opts: { everyMs?: number; isBusy?: () => boolea
     window.dispatchEvent(new Event(UPDATE_EVENT));
     console.info('[evsiu] a newer build is on the server; reloading at the next page change');
   };
+  let startup = true;
   const check = async () => {
     if (pending) return;
+    const first = startup;
+    startup = false;
+    let liveEntry: string | undefined;
     try {
       const html = await (await fetch('/', { cache: 'no-store', credentials: 'same-origin' })).text();
-      const live = html.match(ENTRY_RE)?.[0];
-      if (live && live !== mine) return flag();
+      liveEntry = html.match(ENTRY_RE)?.[0];
     } catch {
       /* offline: try later */
     }
     // the same question asked of the server's own version report (build.json): a rebuilt bundle that kept its entry name still counts
     const b = await fetchServerBuild();
-    if (buildDiffers(loadedBuild, b?.web)) flag();
+    const differs = (!!liveEntry && liveEntry !== mine) || buildDiffers(loadedBuild, b?.web);
+    if (!differs) return;
+    let store: Storage | null = null;
+    try {
+      store = sessionStorage;
+    } catch {
+      /* storage blocked */
+    }
+    if (first && startupReload(b?.web ?? { sha: liveEntry ?? '?', time: '' }, opts.isBusy?.() ?? false, store, () => location.reload())) return;
+    flag();
   };
   const maybeReload = () => {
     if (pending && !(opts.isBusy?.() ?? false)) location.reload();

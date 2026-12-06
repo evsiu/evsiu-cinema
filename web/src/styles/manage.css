@@ -1,6 +1,7 @@
 /* zk-manage: the row "Manage" controls on Up Next / Recently played, and the Manage storage panel. Roboto 400/500 only (the --font-* tokens);
    TV text floors from layout-floors.css (--tv-lab 22 px / 15 px at 720p). */
 .row-manage { display: inline-flex; gap: 0.6rem; margin-left: auto; align-items: center; }
+.row-head-ctl { margin-left: auto; display: inline-flex; align-items: center; }
 .row-head .row-manage .btn { height: 2.6rem; padding: 0 1.1rem; font-size: 1rem; }
 .btn-sm { height: 2.6rem; padding: 0 1.1rem; font-size: 1rem; }
 .card.is-managing { outline: 2px dashed var(--err, #e5484d); outline-offset: 4px; }

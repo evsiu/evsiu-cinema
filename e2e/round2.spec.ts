@@ -129,7 +129,7 @@ test('smart start: VBR-aware plans — WEB-DL plays at once on 22 Mbps, remux ge
   await expect(card).toBeVisible();
   await expect(card).toHaveAttribute('data-bottleneck', 'ingest');
   await expect(page.getByTestId('smart-detail')).toContainText('Arriving from Usenet at 22 Mbps');
-  await expect(page.getByTestId('smart-full')).toHaveText(/Start in [\d:]+ at full quality/);
+  await expect(page.getByTestId('smart-full')).toHaveText('Wait for full quality') // no time estimates in the app;
   await expect(page.getByTestId('smart-lower')).toContainText('Play now at lower quality');
   await shot(page, '24-smart-start-1080');
   await page.getByTestId('smart-full').click();

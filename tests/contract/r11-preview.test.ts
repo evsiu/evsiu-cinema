@@ -16,9 +16,10 @@ import { loadConfig } from '../../server/src/config';
 import type { PreviewService, PreviewStatus } from '../../server/src/previews';
 import { IDS } from '../fixtures/jellyfin';
 import { startFakes } from './fakes';
+import { fileURLToPath } from 'node:url';
 
 process.env.NODE_ENV = 'test';
-const root = new URL('../../', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const FAKE = join(root, 'tests/fixtures/fake-yt-dlp.mjs');
 const MEDIA = readFileSync(join(root, 'web/src/assets/media/reel.mp4'));
 const H = (s: string) => ({ 'x-evsiu-session': s });

@@ -7,12 +7,13 @@ import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
 import {
   ClipCache, CLIENTS, classifyFailure, expireOf, ffmpegArgs, isYouTubeKey, newerVersion, parseResolution, parseYtdlpVersion, PreviewResolver, previewStart, shaFromSums,
   TokenBucket, updateYtdlp, YtdlpBinary, ytdlpArgs,
 } from '../../server/src/previews';
 
-const FAKE = new URL('../fixtures/fake-yt-dlp.mjs', import.meta.url).pathname;
+const FAKE = fileURLToPath(new URL('../fixtures/fake-yt-dlp.mjs', import.meta.url));
 let log = '';
 const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : []);
 beforeEach(() => {

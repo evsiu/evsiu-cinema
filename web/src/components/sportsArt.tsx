@@ -9,32 +9,18 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Focusable } from '../nav/spatial';
-import { leagueLogoRef, logoPath, parseLogoUrl, teamLogoGuess, wordmark, type LogoRef } from '../../../shared/sports-art';
+import { leagueLogoRef, logoPath, wordmark, type LogoRef } from '../../../shared/sports-art';
 import { featuredFor, playerOfGame, teamFace, type Featured } from '../../../shared/sports-people';
 import { leagueById, type FieldEntry, type GameDetail, type SportSide, type RosterPlayer } from '../../../shared/sports';
 import { artMode } from './artMode';
+import { snap } from './sportsLogo';
 import { mockLogo } from './sportsArtMock';
 import { heroColors, initials } from './athlete';
 import { usePortrait } from './portrait';
 import '../styles/sports-people.css';
 
-const WIDTHS = [96, 160, 240, 320, 480, 640];
-const snap = (px: number) => WIDTHS.find((w) => w >= px * Math.min(2, typeof devicePixelRatio === 'number' ? Math.max(1, devicePixelRatio) : 1)) ?? 640;
+export { logoUrl, teamLogoFor } from './sportsLogo';
 
-/** the URL a browser may load for a logo: an ESPN logo URL becomes the BFF's same-origin proxy URL; every other URL (inline SVG in the demo, a CDN the feed names) is returned as it is */
-export function logoUrl(url: string | undefined, px = 160): string | undefined {
-  if (!url) return undefined;
-  if (artMode.mock) return url; // the demo has no /api/img routes: its URLs are drawn (or fail to) exactly as they always were
-  const ref = parseLogoUrl(url);
-  return ref ? logoPath(ref, snap(px)) : url;
-}
-/** a logo for a team whose feed gave none (the 'BUF' / 'MIN' circles on a next-game card): ESPN's own URL pattern, via the proxy; nothing in the demo */
-export function teamLogoFor(league: string | undefined, side: Pick<SportSide, 'short' | 'teamId'>, px = 160): string | undefined {
-  const lg = league ? leagueById(league) : undefined;
-  if (!lg || artMode.mock) return undefined;
-  const ref = teamLogoGuess(lg, side);
-  return ref ? logoPath(ref, snap(px)) : undefined;
-}
 const leagueSrc = (id: string, px: number, short?: string): string | undefined => {
   const ref: LogoRef | undefined = leagueLogoRef(id);
   const lg = leagueById(id);

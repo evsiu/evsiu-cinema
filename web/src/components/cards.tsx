@@ -315,6 +315,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
   const key = `ROW-${row.id}`;
   const ref = useRef<HTMLDivElement>(null);
   const lm = useListManage(row, onChanged);
+  const [inRow, setInRow] = useState(false);
   const [near, setNear] = useState(index < 3);
   // the number of mounted cards is remembered with the page: Back must find the card the cursor was on (and the scroll offset it needs)
   const [limit, setLimit] = usePageState(`lim:${key}`, CARD_MIN, true);
@@ -396,7 +397,9 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
           <SkeletonTrack layout={row.layout} />
         </section>
       ) : (
-        <FocusSection as="section" focusKey={key} className={`row row-${row.layout}`} row testId={`row-${row.id}`} ariaLabel={row.title}>
+        // a row with header buttons (Manage) is entered on its cards: the buttons take focus only once the row has it (one Up
+        // from the cards), so walking Down the page never stops on them
+        <FocusSection as="section" focusKey={key} className={`row row-${row.layout}`} row testId={`row-${row.id}`} ariaLabel={row.title} preferredChild={lm.controls ? `${key}-0` : undefined} onFocusWithin={lm.controls ? setInRow : undefined}>
           <div className="row-head">
             <h2 className="row-title">
               {row.seeAll ? (
@@ -409,7 +412,11 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
               )}
             </h2>
             {row.note && <span className="row-note">{row.note}</span>}
-            {lm.controls}
+            {lm.controls && (
+              <FocusSection focusKey={`${key}-head`} className="row-head-ctl" focusable={inRow} row>
+                {lm.controls}
+              </FocusSection>
+            )}
           </div>
           <div ref={applyRemembered} className="row-track" onScroll={total > limit ? onScroll : undefined} style={{ ['--rise-delay' as string]: `${Math.min(index, 6) * 40}ms` }}>
             {row.layout === 'genre' && row.genres?.slice(0, limit).map((g, i) => <MGenre key={g.id} g={g} focusKey={`${key}-${i}`} onFocused={onFocusAt(i)} />)}

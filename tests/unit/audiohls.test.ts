@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { AudioSidecar, SEG_SEC, audioPlaylist, ffmpegArgs, segmentOf, shiftTfdt, withAudioRenditions } from '../../server/src/audiohls';
+import { AudioSidecar, SEG_SEC, audioPlaylist, audioShiftTicks, ffmpegArgs, segmentOf, shiftTfdt, withAudioRenditions } from '../../server/src/audiohls';
 
 const MASTER = [
   '#EXTM3U',
@@ -58,6 +58,14 @@ describe('audio playlist', () => {
     expect(a[a.indexOf('-ss') + 1]).toBe((10 * SEG_SEC).toFixed(3));
     expect(a[a.indexOf('-start_number') + 1]).toBe('10');
     expect(a.indexOf('-readrate')).toBeLessThan(a.indexOf('-i'));
+    // A/V sync: no -copyts (the MP4 muxer re-based it to the track's first sample); a seek from 0 too, and the gap before a
+    // late-starting track filled, so segment N always starts at N x 3.84 s of the file
+    expect(a).not.toContain('-copyts');
+    expect(a[a.indexOf('-af') + 1]).toBe('aresample=async=1:min_hard_comp=0.01:first_pts=0');
+    const z = ffmpegArgs('/m/f.mkv', 2, 0, '/d', 4);
+    expect(z[z.indexOf('-ss') + 1]).toBe('0.000');
+    expect(audioShiftTicks(0, 1024 / 48000, 0)).toBe(0);
+    expect(audioShiftTicks(4, 1024 / 48000, 2 / 24)).toBe(Math.round((4 * SEG_SEC + 2 / 24 - 1024 / 48000) * 48000));
   });
 });
 
@@ -80,6 +88,7 @@ describe.skipIf(!hasFfmpeg)('AudioSidecar with real ffmpeg', () => {
     side.close();
     rmSync(dir, { recursive: true, force: true });
   });
+  const PRIMING = 1024 / 48000; // ffmpeg's AAC encoder delay
   /** the media decode time (tfdt) of a segment, in seconds: what the players place it by */
   const tfdt = (b: Buffer) => {
     const i = b.indexOf('tfdt');
@@ -100,25 +109,28 @@ describe.skipIf(!hasFfmpeg)('AudioSidecar with real ffmpeg', () => {
     expect(a.sample_rate).toBe('48000');
     expect(a.channels).toBe(2);
     expect(Number(a.duration)).toBeCloseTo(SEG_SEC, 1);
-    expect(tfdt(s0)).toBeCloseTo(0, 2);
-    expect(tfdt(s1)).toBeCloseTo(SEG_SEC, 1); // (+ one AAC priming frame, 21 ms, in the first segment of a job)
+    expect(tfdt(s0)).toBeCloseTo(0, 2); // (no video delay: the 21 ms of priming cannot go before 0)
+    expect(tfdt(s1)).toBeCloseTo(SEG_SEC, 1);
+    // the priming's edit list is baked in and removed: every player then hears the same timeline
+    expect(init.includes(Buffer.from('edts'))).toBe(false); // (its bytes stay, inside a 'free' box of the same size)
   }, 60_000);
   it('a job started by a seek is moved to the right place on the timeline', async () => {
     const init = (await side.read('k-2', file, 2, 'init'))!;
-    const s4 = (await side.read('k-2', file, 2, 4))!;
-    const s5 = (await side.read('k-2', file, 2, 5))!;
-    expect(tfdt(s4)).toBeCloseTo(4 * SEG_SEC, 2);
-    expect(tfdt(s5)).toBeCloseTo(5 * SEG_SEC, 2);
+    // on a picture presented 83 ms (2 frames at 24 fps) after its decode time, the job's priming moved out of the way
+    const s4 = (await side.read('k-2', file, 2, 4, 0.0834))!;
+    const s5 = (await side.read('k-2', file, 2, 5, 0.0834))!;
+    expect(tfdt(s4)).toBeCloseTo(4 * SEG_SEC + 0.0834 - PRIMING, 3);
+    expect(tfdt(s5)).toBeCloseTo(5 * SEG_SEC + 0.0834 - PRIMING, 2);
     expect(probe(init, s4).codec_name).toBe('aac');
     // going back before the job's start starts another job and is just as exact
-    const s1 = (await side.read('k-2', file, 2, 1))!;
-    expect(tfdt(s1)).toBeCloseTo(SEG_SEC, 1);
+    const s1 = (await side.read('k-2', file, 2, 1, 0.0834))!;
+    expect(tfdt(s1)).toBeCloseTo(SEG_SEC + 0.0834 - PRIMING, 3);
   }, 60_000);
   it('an init request and segment requests that arrive together share one job and agree on timestamps', async () => {
     const [init, s2, s3] = await Promise.all([side.read('k-5', file, 2, 'init'), side.read('k-5', file, 2, 2), side.read('k-5', file, 2, 3)]);
     expect(init && s2 && s3).toBeTruthy();
-    expect(tfdt(s2!)).toBeCloseTo(2 * SEG_SEC, 2);
-    expect(tfdt(s3!)).toBeCloseTo(3 * SEG_SEC, 1);
+    expect(tfdt(s2!)).toBeCloseTo(2 * SEG_SEC - PRIMING, 3);
+    expect(tfdt(s3!)).toBeCloseTo(3 * SEG_SEC - PRIMING, 1);
     expect(side.active).toBeLessThanOrEqual(3);
   }, 60_000);
   it('different tracks are really different audio', async () => {

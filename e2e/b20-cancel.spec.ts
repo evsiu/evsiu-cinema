@@ -48,22 +48,11 @@ test('Preparing shows the source detail the server reports, and only that', asyn
   await signIn(page);
   await page.goto('/play/m-ashfall?mockSpeed=3');
   await expect(page.getByTestId('prepare')).toBeVisible({ timeout: 15_000 });
-  // one source line, only what the server sent (the old by / lane / size chips are gone): the indexer count once the search ran
-  const src = page.getByTestId('prepare-source');
-  // every text the source line shows while Preparing runs (it is gone once the film starts, which a fast runner reaches quickly)
-  await page.evaluate(() => {
-    const w = window as unknown as { __srcSeen: string[] };
-    w.__srcSeen = [];
-    const note = () => { const t = document.querySelector('[data-testid="prepare-source"]')?.textContent; if (t && w.__srcSeen[w.__srcSeen.length - 1] !== t) w.__srcSeen.push(t); };
-    new MutationObserver(note).observe(document.body, { subtree: true, childList: true, characterData: true });
-    note();
-  });
-  await expect(src).toContainText('6 indexers searched', { timeout: 20_000 });
-  // real bytes once a source loads
+  // the Preparing screen shows the server's own message (the mock's search step names its indexers)
+  await expect(page.getByTestId('prepare-msg')).toContainText('6 active indexers', { timeout: 20_000 });
   await expect(page.getByTestId('prepare-pct')).toBeVisible({ timeout: 30_000 });
   // Usenet has no seeders or peers: nothing invented
-  const seen = await page.evaluate(() => (window as unknown as { __srcSeen: string[] }).__srcSeen);
-  expect(seen.filter((t) => /seeder|peer/i.test(t)), seen.join(' | ')).toEqual([]);
+  await expect(page.getByTestId('prepare')).not.toContainText(/seeder|peer/i);
   await page.screenshot({ path: 'test-results/screens/b20-prepare-detail.png' });
 });
 

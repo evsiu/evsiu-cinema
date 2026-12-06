@@ -55,7 +55,7 @@ test('Preparing screen: no invented percentage before a source loads, real bytes
   await expect(prep).toBeVisible();
   await expect(prep).toHaveAttribute('data-measured', '0');
   await expect(page.getByTestId('prepare-pct')).toHaveCount(0);
-  await expect(page.getByTestId('prepare-eta')).toContainText(/no time estimate/i);
+  await expect(page.getByTestId('prepare-eta')).toHaveText('Finding a source') // no time estimates in the app;
   await expect(prep).toHaveAttribute('data-measured', '1', { timeout: 30_000 });
   await expect(page.getByTestId('prepare-pct')).toContainText('%');
   await expect(prep).toContainText(/GB/);
