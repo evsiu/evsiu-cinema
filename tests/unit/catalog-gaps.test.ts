@@ -147,3 +147,32 @@ describe('the BBC page reads every BBC channel', () => {
     expect(row?.items.length).toBe(15);
   });
 });
+
+describe('CollectionsService.backend.discover', () => {
+  it("the planner's page n reads TMDB pages 2n-1 and 2n (a deeper page is new titles, not pages 1-2 again)", async () => {
+    const { CollectionsService } = await import('../../server/src/collections');
+    const pages: number[] = [];
+    const res = (page: number) => ({ page, totalPages: 50, results: Array.from({ length: 20 }, (_, i) => ({ id: page * 100 + i, mediaType: 'movie', title: `M${page}-${i}`, releaseDate: '2015-01-01', genreIds: [18], posterPath: '/p.jpg' })) });
+    const seerr = { discoverMovies: async (p: { page: number }) => (pages.push(p.page), res(p.page)), discoverTv: async (p: { page: number }) => (pages.push(p.page), res(p.page)) };
+    const svc = new CollectionsService(seerr as never, null);
+    const one = await svc.backend.discover({ kind: 'movie', sortBy: 'popularity.desc', region: 'US', page: 1 });
+    const two = await svc.backend.discover({ kind: 'movie', sortBy: 'popularity.desc', region: 'US', page: 2 });
+    expect(pages).toEqual([1, 2, 3, 4]);
+    expect(new Set([...one, ...two].map((c) => c.key)).size).toBe(80);
+  });
+});
+
+describe('every category row on Home / Movies / Shows has a "See all"', () => {
+  it('a category is one of the genres (its /genre page) or names the page that lists all of it (Anime, International, Reality)', async () => {
+    const { CATEGORIES } = await import('../../shared/catalog/services');
+    const { genreById } = await import('../../shared/genres');
+    const { themeById } = await import('../../shared/search/themes');
+    for (const c of CATEGORIES) {
+      if (genreById(c.id)) continue;
+      expect(c.seeAll, c.id).toMatch(/^\/(theme|collections)\//);
+      const id = c.seeAll!.split('/')[2]!;
+      if (c.seeAll!.startsWith('/theme/')) expect(themeById(id), c.seeAll).toBeDefined();
+      else expect(collectionById(id), c.seeAll).toBeDefined();
+    }
+  });
+});

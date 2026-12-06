@@ -197,8 +197,10 @@ export class CollectionsService {
           const params = { ...collectionDiscoverParams(q), page };
           return q.kind === 'movie' ? this.seerr.discoverMovies(params) : this.seerr.discoverTv(params);
         };
-        const first = await get(1);
-        const second = (first.results?.length ?? 0) >= 20 && (first.totalPages ?? 2) > 1 ? await get(2).catch(() => null) : null;
+        // the planner's page n is TMDB's pages 2n-1 and 2n (page 2 used to read pages 1-2 again: a deeper read added nothing)
+        const p1 = 2 * Math.max(1, q.page ?? 1) - 1;
+        const first = await get(p1);
+        const second = (first.results?.length ?? 0) >= 20 && (first.totalPages ?? p1 + 1) > p1 ? await get(p1 + 1).catch(() => null) : null;
         return [...(first.results ?? []), ...(second?.results ?? [])].map((r) => candidateFromSeerr({ ...r, mediaType: q.kind } as SeerrMedia));
       }),
     trending: () => this.merged?.backend.trending() ?? Promise.resolve([]),

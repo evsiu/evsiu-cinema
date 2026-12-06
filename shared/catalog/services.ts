@@ -90,6 +90,8 @@ export interface CategoryDef {
   international?: boolean;
   /** the evsiu genre ids a title must carry to count (used to filter trending / official lists into the row) */
   genreIds?: number[];
+  /** where the row's "See all" goes when the category is not one of the app's genres (no /genre page): the same titles, every one of them */
+  seeAll?: string;
 }
 
 export const CATEGORIES: CategoryDef[] = [
@@ -104,9 +106,9 @@ export const CATEGORIES: CategoryDef[] = [
   { id: 'animation', title: 'Animation', movieGenres: '16', tvGenres: '16', genreIds: [16] },
   { id: 'family', title: 'Family & Kids', movieGenres: '10751', tvGenres: '10751|10762', genreIds: [10751, 10762] },
   { id: 'documentary', title: 'Documentary', movieGenres: '99', tvGenres: '99', genreIds: [99] },
-  { id: 'anime', title: 'Anime', movieGenres: '16', tvGenres: '16', keywords: '210024', genreIds: [16] },
-  { id: 'international', title: 'International', international: true },
-  { id: 'reality', title: 'Reality', tvGenres: '10764', genreIds: [10764] },
+  { id: 'anime', title: 'Anime', movieGenres: '16', tvGenres: '16', keywords: '210024', genreIds: [16], seeAll: '/collections/anime' },
+  { id: 'international', title: 'International', international: true, seeAll: '/theme/foreign-language' },
+  { id: 'reality', title: 'Reality', tvGenres: '10764', genreIds: [10764], seeAll: '/theme/reality' },
 ];
 
 /** Vote-count quality floors (TMDB vote_count): below these a title is penalised, and discover queries ask for them. */
