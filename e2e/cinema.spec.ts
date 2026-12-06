@@ -240,6 +240,13 @@ test('search "hana morikawa" → person → On-demand title → Play → Prepari
   await expect(page.getByTestId('title-page')).toBeVisible();
   await expect(page.getByText(/Not on your NAS|^Get$/).first()).toBeVisible();
   await shot(page, '15-title-ondemand-1080');
+  // every step the Preparing view shows (a short step like "mounted" can come and go between two samples on a busy runner)
+  await page.evaluate(() => {
+    const w = window as unknown as { __steps: string[] };
+    w.__steps = [];
+    const note = () => { const st = document.querySelector('[data-testid="prepare"]')?.getAttribute('data-step'); if (st && w.__steps[w.__steps.length - 1] !== st) w.__steps.push(st); };
+    new MutationObserver(note).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-step'] });
+  });
   await page.getByTestId('title-play').click();
   const prep = page.getByTestId('prepare');
   await expect(prep).toBeVisible();
@@ -262,6 +269,7 @@ test('search "hana morikawa" → person → On-demand title → Play → Prepari
     await page.waitForTimeout(150);
   }
   // 'requested' usually happened before Play was pressed: opening the title pre-warms it (round 2)
+  for (const st of await page.evaluate(() => (window as unknown as { __steps: string[] }).__steps)) seen.add(st);
   expect([...seen]).toEqual(expect.arrayContaining(['searching', 'found', 'mounted']));
   expect(pcts.filter(Boolean)).toEqual([...pcts.filter(Boolean)].sort((a, b) => a - b)); // monotonic
   await waitPlaying(page);
