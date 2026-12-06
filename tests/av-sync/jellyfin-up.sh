@@ -11,6 +11,8 @@ docker run -d --name evsiu-av-jf -p 8096:8096 -v "$CLIPS:/media:ro" "jellyfin/je
 for _ in $(seq 1 120); do curl -fsS "$URL/System/Info/Public" >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS "$URL/System/Info/Public"; echo
 H='Authorization: MediaBrowser Client="evsiu-av-sync", Device="ci", DeviceId="evsiu-av-sync", Version="1"'
+# /System/Info/Public answers while the server is still starting (the wizard routes give 503 until it is up)
+for _ in $(seq 1 120); do curl -fsS -H "$H" "$URL/Startup/Configuration" >/dev/null 2>&1 && break; sleep 1; done
 PW=$(head -c 18 /dev/urandom | base64 | tr -dc A-Za-z0-9)
 curl -fsS -X POST -H "$H" -H 'content-type: application/json' "$URL/Startup/Configuration" -d '{"UICulture":"en-US","MetadataCountryCode":"US","PreferredMetadataLanguage":"en"}'
 curl -fsS -H "$H" "$URL/Startup/User" >/dev/null
