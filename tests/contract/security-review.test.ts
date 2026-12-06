@@ -70,7 +70,7 @@ beforeAll(async () => {
   const built = await buildApp(loadConfig({
     MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key',
     CACHE_DIR: dir, STATE_DIR: dir, WEB_DIR: webDir, SONARR_URL: `${sideUrl}/sonarr`, SONARR_API_KEY: 'sonarr-key',
-    PUBLIC_URL: 'https://media.evsiu.com', TRUSTED_PROXIES: '127.0.0.0/8', LAN_CIDRS: '192.168.12.0/24',
+    PUBLIC_URL: 'https://media.evsiu.com', TRUSTED_PROXIES: '127.0.0.0/8', LAN_CIDRS: '192.168.1.0/24',
   }));
   app = built.app;
   catalog = built.catalog!;
@@ -210,12 +210,12 @@ describe('kids profiles are checked by the BFF, not only by Jellyfin’s parenta
 describe('password brute force (F5)', () => {
   it('parallel wrong PINs from many addresses reach Jellyfin at most 5 times before the lockout', async () => {
     const n = fakes.calls.length;
-    const rs = await Promise.all(Array.from({ length: 20 }, (_, i) => login(IDS.edison, String(1000 + i), `192.168.12.${100 + i}`)));
+    const rs = await Promise.all(Array.from({ length: 20 }, (_, i) => login(IDS.edison, String(1000 + i), `192.168.1.${100 + i}`)));
     const tried = fakes.calls.slice(n).filter((c) => c.server === 'jellyfin' && c.path === '/Users/AuthenticateByName').length;
     expect(tried).toBeLessThanOrEqual(5);
     expect(rs.filter((r) => r.statusCode === 429).length).toBeGreaterThanOrEqual(15);
     // and now the profile is locked, even for the right PIN
-    expect((await login(IDS.edison, '1234', '192.168.12.200')).statusCode).toBe(429);
+    expect((await login(IDS.edison, '1234', '192.168.1.200')).statusCode).toBe(429);
   });
 });
 
@@ -240,7 +240,7 @@ describe('browser-level defences (F7–F9)', () => {
   it('DNS rebinding: an unknown Host name gets no API answers (IP literals and PUBLIC_URL do)', async () => {
     expect((await app.inject({ method: 'GET', url: '/api/profiles', headers: { host: 'rebind.attacker.example' } })).statusCode).toBe(421);
     expect((await app.inject({ method: 'POST', url: '/api/login', headers: { host: 'rebind.attacker.example' }, payload: { profileId: IDS.kids } })).statusCode).toBe(421);
-    expect((await app.inject({ method: 'GET', url: '/api/profiles', headers: { host: '192.168.12.90:8473' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/api/profiles', headers: { host: '192.168.1.20:8473' } })).statusCode).toBe(200);
     expect((await app.inject({ method: 'GET', url: '/api/profiles', headers: { host: 'media.evsiu.com' } })).statusCode).toBe(200);
     expect((await app.inject({ method: 'GET', url: '/api/profiles', headers: { host: 'nas.tail1234.ts.net' } })).statusCode).toBe(200);
   });

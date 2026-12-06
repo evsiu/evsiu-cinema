@@ -18,8 +18,8 @@ export interface Monitor {
 }
 
 export function monitorList(env: EnvFile): Monitor[] {
-  const ip = get(env, 'LXC_IP', '192.168.12.91');
-  const npm = get(env, 'NPM_IP', '192.168.12.90');
+  const ip = get(env, 'LXC_IP', '<LXC_IP>');
+  const npm = get(env, 'NPM_IP', '<NPM_IP>');
   const http = (name: string, port: number, path: string, expect = '200-299', intervalSec = 60): Monitor => ({ name, type: 'http', target: `http://${ip}:${port}${path}`, expect, intervalSec });
   const usenet: Monitor = backendName(env) === 'altmount' ? http('AltMount', 3000, '/live') : http('NzbDav', 3000, '/health');
   return [

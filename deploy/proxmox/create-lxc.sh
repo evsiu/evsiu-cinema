@@ -22,7 +22,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CTID=120
 CT_HOSTNAME=media
 IP=dhcp
-GW=192.168.12.1
+GW=${GW:-}                   # only for a static --ip: your router (kept out of git)
 BRIDGE=vmbr0
 CORES=8
 MEM_GB=56
@@ -33,7 +33,7 @@ APPDATA_GB=64
 CACHE_GB=320
 STORAGE=nvme-pool            # Proxmox storage id for rootfs + mp0
 ZPOOL=nvme-pool              # ZFS pool for the cache zvol
-TRUENAS=192.168.12.90
+TRUENAS=${TRUENAS:-${NAS_IP:-}}   # --truenas <NAS_IP> (or NAS_IP=… in the environment); kept out of git
 NFS_MEDIA=/mnt/tank/media
 NFS_BACKUPS=/mnt/tank/backups
 APPS_ID=568
@@ -78,6 +78,10 @@ if ! is_proxmox; then
   if [ "$DRY_RUN" = 1 ]; then warn "not a Proxmox host — dry run only"; else die "run this on the Proxmox host"; fi
 fi
 [ "$MEM_HIGH_GB" -lt "$MEM_GB" ] || die "--memory-high-gb must be below --memory-gb (the kernel reclaims at high, OOM-kills only at max)"
+if [ -z "$TRUENAS" ]; then
+  if [ "$DRY_RUN" = 1 ]; then TRUENAS="<NAS_IP>"; else die "pass --truenas <the TrueNAS LAN address> (or set NAS_IP)"; fi
+fi
+[ "$IP" = dhcp ] || [ -n "$GW" ] || die "a static --ip needs --gw <router address>"
 CONF=/etc/pve/lxc/$CTID.conf
 ct_exists() { [ -f "$CONF" ]; }
 ct_running() { pct status "$CTID" 2>/dev/null | grep -q running; }

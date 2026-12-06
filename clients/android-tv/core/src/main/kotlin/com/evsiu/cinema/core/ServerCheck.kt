@@ -63,7 +63,7 @@ object ServerCheck {
         } ?: return Result.Refused("That address answered, but not like an evsiu Media server.")
         if (cfg.str("mode") != "live") return Result.Refused("That server runs in demo mode (MODE=mock).")
         if (cfg.str("via") == "tunnel" || cfg.bool("streaming") == false)
-            return Result.Refused("This address goes through the Cloudflare tunnel, so video can’t stream. Use the home-network address, e.g. http://192.168.12.90:8473, or https://media.evsiu.com with the AdGuard DNS rewrite.")
+            return Result.Refused("This address goes through the Cloudflare tunnel, so video can’t stream. Use the home-network address, e.g. http://192.168.1.20:8473, or https://media.evsiu.com with the AdGuard DNS rewrite.")
         return Result.Ok(base, cfg.str("serverName") ?: "evsiu Media", cfg.str("version") ?: "")
     }
 

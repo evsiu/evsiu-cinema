@@ -23,6 +23,20 @@ DROP_PROVIDERS = {"yifysubtitles"}
 import os
 if os.environ.get("KEEP_OPENSUBTITLES") != "1":
     DROP_PROVIDERS = DROP_PROVIDERS | {"opensubtitlescom", "opensubtitles"}
+def nas_ip():
+    """this NAS's LAN address: $NAS_IP, else NAS_IP in evsiu-cinema's app.env (kept out of git), else the default route's"""
+    if os.environ.get("NAS_IP"):
+        return os.environ["NAS_IP"]
+    try:
+        for line in open("/mnt/apps/appdata/evsiu-cinema/app.env"):
+            if line.startswith("NAS_IP="):
+                return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    m = re.search(r" src ([0-9.]+)", subprocess.run(["ip", "-4", "route", "get", "1.1.1.1"], capture_output=True, text=True).stdout)
+    return m.group(1) if m else "127.0.0.1"
+
+
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 
 
@@ -55,7 +69,7 @@ def main():
     form += [("settings-general-enabled_providers", p) for p in providers]
     form += [("settings-general-adaptive_searching", "false"), ("settings-subf2m-user_agent", UA)]
     if jf_key:
-        cmd = f"curl -s -m10 -o /dev/null -X POST -H 'Authorization: MediaBrowser Token=\"{jf_key}\"' http://192.168.12.90:8096/Library/Refresh"
+        cmd = f"curl -s -m10 -o /dev/null -X POST -H 'Authorization: MediaBrowser Token=\"{jf_key}\"' http://{nas_ip()}:8096/Library/Refresh"
         form += [("settings-general-use_postprocessing", "true"), ("settings-general-postprocessing_cmd", cmd), ("settings-general-use_postprocessing_threshold", "false")]
     open("/tmp/bazarr-settings.body", "w").write(urllib.parse.urlencode(form))
     out = sh(["curl", "-s", "-m", "120", "-w", " HTTP %{http_code}", "-X", "POST", "-H", "X-API-KEY: " + key, "--data-binary", "@/tmp/bazarr-settings.body", "http://localhost:6767/api/system/settings"])

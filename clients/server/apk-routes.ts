@@ -82,7 +82,7 @@ export function registerApkRoutes(app: FastifyInstance, opts: ApkRoutesOptions =
   const block = opts.blockTunnel !== false;
   const guard = (req: FastifyRequest, reply: FastifyReply): boolean => {
     if (block && viaTunnel(req)) {
-      void reply.code(403).type('text/plain; charset=utf-8').send('Install the app from home: use the LAN address (e.g. http://192.168.12.90:8473/get/firetv).\n');
+      void reply.code(403).type('text/plain; charset=utf-8').send('Install the app from home: use the LAN address (e.g. http://192.168.1.20:8473/get/firetv).\n');
       return false;
     }
     return true;

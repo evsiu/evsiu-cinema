@@ -29,7 +29,7 @@ if [ -n "$TARBALL" ] && [ -f "$TARBALL" ]; then
   tar -xzf "$TARBALL" -C "$BASE/src.new"
   rm -rf "$BASE/src" && mv "$BASE/src.new" "$BASE/src"
 fi
-[ -f "$BASE/src/Dockerfile" ] || die "no source: copy evsiu-cinema-src.tar.gz into \\\\192.168.12.90\\backups\\incoming"
+[ -f "$BASE/src/Dockerfile" ] || die "no source: copy evsiu-cinema-src.tar.gz into \\\\<NAS_IP>\\backups\\incoming"
 echo "source ok: $(sha256sum "$TARBALL" 2>/dev/null | cut -c1-12) (build $VERSION)"
 
 # Fire TV / Android TV app: the newest evsiu-cinema-firetv-*.apk dropped into incoming is served at /get/firetv
@@ -60,14 +60,24 @@ sonarr=$(sed -n 's:.*<ApiKey>\(.*\)</ApiKey>.*:\1:p' /mnt/apps/appdata/sonarr/co
 prowlarr=$(sed -n 's:.*<ApiKey>\(.*\)</ApiKey>.*:\1:p' /mnt/apps/appdata/prowlarr/config.xml 2>/dev/null || true)
 [ -n "$prowlarr" ] && setkey PROWLARR_API_KEY "$prowlarr" && echo "Prowlarr key: found"
 unset seerr radarr sonarr prowlarr
+# this NAS's LAN address and the home subnet: kept in app.env, never in git. The first run takes them from the
+# environment (NAS_IP=… LAN_CIDRS=… bash install.sh) or detects them (default route's interface, its /24).
+getenvf() { sed -n "s/^$1=//p" "$ENVF" | tail -1; }
+NAS_IP=${NAS_IP:-$(getenvf NAS_IP)}
+[ -n "$NAS_IP" ] || NAS_IP=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' || true)
+[[ $NAS_IP =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "set NAS_IP=<this NAS's LAN address> in $ENVF, then re-run"
+LAN_CIDRS=${LAN_CIDRS:-$(getenvf LAN_CIDRS)}
+LAN_CIDRS=${LAN_CIDRS:-${NAS_IP%.*}.0/24}
+setkey NAS_IP "$NAS_IP"; setkey LAN_CIDRS "$LAN_CIDRS"
+echo "LAN: this NAS is $NAS_IP, home is $LAN_CIDRS (from $ENVF)"
 # phone alerts ("ready" / "failed") go to the local ntfy the VPN guard already uses; set only when the person has not chosen their own
-grep -q '^NTFY_TOPIC=.' "$ENVF" || { setkey NTFY_URL "${NTFY_URL:-http://192.168.12.90:8097}"; setkey NTFY_TOPIC "${NTFY_TOPIC:-vpn-guard}"; echo "ntfy alerts: on (topic vpn-guard)"; }
+grep -q '^NTFY_TOPIC=.' "$ENVF" || { setkey NTFY_URL "${NTFY_URL:-http://$NAS_IP:8097}"; setkey NTFY_TOPIC "${NTFY_TOPIC:-vpn-guard}"; echo "ntfy alerts: on (topic vpn-guard)"; }
 
 if ! grep -q '^JELLYFIN_API_KEY=.' "$ENVF"; then
-  cat <<'EOF'
+  cat <<EOF
 
 Jellyfin needs an API key for evsiu Media:
-  1. Open http://192.168.12.90:8096 → sign in → Dashboard (☰ → Dashboard) → API Keys → "+"
+  1. Open http://$NAS_IP:8096 → sign in → Dashboard (☰ → Dashboard) → API Keys → "+"
   2. App name: evsiu-cinema → OK, then copy the new key
   3. Paste it below (Shift+Insert), then Enter. Nothing shows while you paste.
 EOF
@@ -111,13 +121,13 @@ services:
       PORT: "8080"
       TZ: America/Phoenix
       # the other apps are separate TrueNAS projects (own networks) → reach them on the host's LAN address
-      JELLYFIN_URL: http://192.168.12.90:8096
-      SEERR_URL: http://192.168.12.90:5055
-      RADARR_URL: http://192.168.12.90:7878
-      SONARR_URL: http://192.168.12.90:8989
-      PROWLARR_URL: http://192.168.12.90:9696
+      JELLYFIN_URL: http://__NAS_IP__:8096
+      SEERR_URL: http://__NAS_IP__:5055
+      RADARR_URL: http://__NAS_IP__:7878
+      SONARR_URL: http://__NAS_IP__:8989
+      PROWLARR_URL: http://__NAS_IP__:9696
       # third-party stream hosts (live relay, probes, logos, guide feeds) only through the VPN (gluetun HTTP proxy); fails closed
-      EGRESS_PROXY: http://192.168.12.90:8899
+      EGRESS_PROXY: http://__NAS_IP__:8899
       PREVIEW_PROXY: "off"   # trailers go out directly: YouTube blocks the VPN IP ("confirm you are not a bot")
       STATE_DIR: /config
       STATE_BACKUP_DIR: /backups
@@ -142,13 +152,13 @@ services:
       RCLONE_MOUNT_ROOT: /mnt/apps/appdata/evsiu-ondemand/mount
       RCLONE_VFS_META_DIR: /rclone-meta
       VFS_CACHE_MAX_GB: "200"
-      MAINTAINERR_URL: http://192.168.12.90:6246
-      SPORTARR_URL: http://192.168.12.90:1867
+      MAINTAINERR_URL: http://__NAS_IP__:6246
+      SPORTARR_URL: http://__NAS_IP__:1867
       APP_VERSION: "__EVSIU_VERSION__"
       PUBLIC_URL: https://media.evsiu.com
       SERVER_NAME: evsiu
-      TRUSTED_PROXIES: 192.168.12.90/32,172.16.0.0/12,127.0.0.0/8
-      LAN_CIDRS: 192.168.12.0/24
+      TRUSTED_PROXIES: __NAS_IP__/32,172.16.0.0/12,127.0.0.0/8
+      LAN_CIDRS: __LAN_CIDRS__
       REQUIRE_ADMIN_2FA: "true"
       TUNNEL_STREAMING: block
       REQUIRE_ACCESS_ON_TUNNEL: "true"
@@ -192,10 +202,10 @@ for p in $current 8473 8474 8475 8490 9473; do
 done
 [ -n "$PORT" ] || die "no free port among 8473-8475, 8490, 9473"
 echo "host port: $PORT"
-payload=$(python3 - "$COMPOSE" "$APP" "$PORT" "$VERSION" <<'PY'
+payload=$(python3 - "$COMPOSE" "$APP" "$PORT" "$VERSION" "$NAS_IP" "$LAN_CIDRS" <<'PY'
 import json, sys
 import os, re
-text = open(sys.argv[1]).read().replace("__EVSIU_PORT__", sys.argv[3]).replace("__EVSIU_VERSION__", sys.argv[4])
+text = open(sys.argv[1]).read().replace("__EVSIU_PORT__", sys.argv[3]).replace("__EVSIU_VERSION__", sys.argv[4]).replace("__NAS_IP__", sys.argv[5]).replace("__LAN_CIDRS__", sys.argv[6])
 # the on-demand mount only exists after ondemand-install.sh; without it, drop the binds (rslave needs a live shared mount)
 if not os.path.ismount("/mnt/apps/appdata/evsiu-ondemand/mount"):
     text = re.sub(r"\n\s*- type: bind[^\n]*\n(?:\s{8,}[^\n]*\n)*?\s*propagation: rslave", "", text)
@@ -232,7 +242,7 @@ curl -fs "http://127.0.0.1:$PORT/api/config"; echo
 
 say "6/6 Done"
 cat <<EOF
-evsiu Media is running:   http://192.168.12.90:$PORT
-Next (Claude walks you through it): NPM proxy host media.evsiu.com → 192.168.12.90:$PORT,
-AdGuard rewrite media.evsiu.com → 192.168.12.90, Cloudflare tunnel hostname (UI only, video blocked).
+evsiu Media is running:   http://$NAS_IP:$PORT
+Next (Claude walks you through it): NPM proxy host media.evsiu.com → $NAS_IP:$PORT,
+AdGuard rewrite media.evsiu.com → $NAS_IP, Cloudflare tunnel hostname (UI only, video blocked).
 EOF
