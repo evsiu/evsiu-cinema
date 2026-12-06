@@ -291,7 +291,11 @@ export class AudioSidecar {
     const job = await this.serial(key, async () => {
       let j = this.jobs.get(key);
       // a seek (behind the job's start, or far past what it has made so far) starts a new job at that segment
-      if (!j || (j.done && !(await this.has(j, seg))) || seg < j.start || seg > j.start + (await this.produced(j)) + 8) j = await this.start(key, file, index, seg);
+      if (!j || (j.done && !(await this.has(j, seg))) || seg < j.start || seg > j.start + (await this.produced(j)) + 8) {
+        // one segment of lead-in: right after ffmpeg's seek a track's first frames can sit up to ~50 ms off (measured on an
+        // MPEG-TS second track, av-sync run 47670921818); that segment is made but never served
+        j = await this.start(key, file, index, Math.max(0, seg - 1));
+      }
       j.lastUse = this.now();
       return j;
     });
