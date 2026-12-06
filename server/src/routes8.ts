@@ -16,7 +16,7 @@ import { readdir } from 'node:fs/promises';
 import type { StatusResponse } from '../../shared/api';
 import { keepOptionsFromEnv, keepSet } from '../../shared/protect';
 import { linkSportsToGuide } from '../../shared/live/guide';
-import { stageFromArr, topQueueItem, withStage } from '../../shared/prepare-stage';
+import { arrHasRelease, stageFromArr, topQueueItem, withStage } from '../../shared/prepare-stage';
 import { SEED_BASIS, weightsFromTimings } from '../../shared/prepare-progress';
 import type { AppNotification, HomeData, Lane, Rating, Row, SportsEvent, TitleDetail, TitleKind, TitleSummary } from '../../shared/types';
 import { ArrReadError, ArrStatus, arrStatusConfigFromEnv } from './arrstatus';
@@ -321,6 +321,8 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
   const withNotFound = (r: StatusResponse, key: string): StatusResponse => {
     if (r.event.step === 'ready') { catalog.notFound.forget(key); return r; }
     const nf = catalog.notFound.get(key);
+    // the arr already has a release for it (another search grabbed it, e.g. a whole-show request): the ladder's verdict is stale
+    if (nf && arrHasRelease(r.event)) { catalog.notFound.forget(key); return r; }
     if (!nf) return r;
     if (catalog.notFound.retryDue(key)) catalog.prefilter.retry(key);
     const message = 'Not found on your indexers right now. It stays on the list and is searched again; tap Notify me to hear when it is ready.';

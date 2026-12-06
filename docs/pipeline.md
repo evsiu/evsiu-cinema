@@ -91,7 +91,7 @@ Policy and thresholds: [blocklist-policy.md](blocklist-policy.md). Variables (de
 | `ALTMOUNT_URL` / `ALTMOUNT_API_KEY` | – | enables the degraded-file guard; also `ALTMOUNT_API_AUTH`, `ALTMOUNT_PATH_MAP`, `ALTMOUNT_TIMEOUT_SEC`, `ALTMOUNT_DEGRADED_STATUSES`, `ALTMOUNT_DEGRADED_MIN_MISSING` (README) |
 | `RESEARCH_MIN_SEC` / `RESEARCH_MAX_TRIES` / `RESEARCH_WINDOW_H` | `600` / `6` / `24` | re-search spacing / tries per title / window |
 | `EPISODE_GET_DAILY` / `EPISODE_GET_4K` | `20` / – | per-profile daily single-episode Gets (0 = unlimited; admin exempt) / `all` opens the 4K Sonarr to every profile |
-| `SONARR_QUALITY_PROFILE_ID` / `SONARR_ROOT_FOLDER` | first `WEB-1080p`/`HD-1080p` profile, first root | used only when a Get has to add the series to Sonarr |
+| `SONARR_QUALITY_PROFILE_ID` / `SONARR_ROOT_FOLDER` | `WEB-1080p`, else `HD-1080p`, else the first profile; first root | used only when a Get has to add the series to Sonarr |
 
 ## Playback start (`catalog.ts`, `play-latency.ts`)
 

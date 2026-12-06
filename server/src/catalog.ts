@@ -58,7 +58,7 @@ import { THEMES, themesInSeason } from '../../shared/search/themes';
 import type { CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../shared/types';
 import { TmdbLogos } from './logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
-import { EpisodeGetter, episodeGetConfigFromEnv, firstEpisodeIdFor, parseTmdbEpisode, type EpisodeState } from './episodeget';
+import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from './episodeget';
 import { arrStatusConfigFromEnv } from './arrstatus';
 import { ArrTruth, type TruthIndex } from './arrtruth';
 import { tmdbUnreleased, unreleasedFrom } from '../../shared/release-gate';
@@ -1879,7 +1879,10 @@ export class LiveCatalog {
   }
 
   private async prioritiseFirstEpisode(s: Session, titleId: string, tmdbId: number, seasons?: number[]): Promise<void> {
-    const episodeId = firstEpisodeIdFor(tmdbId, seasons);
+    // where this profile is in the show (the progress ledger, never wiped) decides which episode goes first; Seerr's season sizes place a season's end
+    const watched = (() => { try { return this.state.ledger.byTitle(`ep:tmdb:${tmdbId}`).filter((r) => r.profile === s.userId); } catch { return []; } })();
+    const sizes = watched.length ? await this.seerrDetails('tv', tmdbId, s.seerrUserId).then((d) => new Map(((d as SeerrTvDetails).seasons ?? []).map((x) => [x.seasonNumber, x.episodeCount ?? 0] as [number, number])), () => undefined) : undefined;
+    const episodeId = startEpisodeIdFor(tmdbId, seasons, watched, sizes);
     try {
       await Promise.race([this.getEpisode(s, titleId, episodeId, 'now', 'first-episode'), new Promise<void>((r) => setTimeout(r, Number(process.env.FIRST_EPISODE_WAIT_MS ?? 8000)).unref())]);
       this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.first-episode', target: episodeId, ok: true, detail: { seasons: seasons ?? 'all' } });
@@ -3603,7 +3606,7 @@ export class LiveCatalog {
     if (r.alreadyHad) { if (this.alreadyHad.size > 500) this.alreadyHad.delete(this.alreadyHad.keys().next().value as string); this.alreadyHad.set(`${ep.tmdb}:${ep.season}:${ep.episode}`, Date.now()); }
     if (!r.alreadyHad && !r.unreleased) this.researcher.noteSearched('episodes', { seriesId: r.seriesId, episodeIds: [r.episodeId] });
     if (r.prefilter && r.prefilter.action !== 'skipped') this.onPrepareNote?.(`${titleId}|${lane}|${episodeId}`, { action: r.prefilter.action, reason: r.prefilter.reason, picked: r.prefilter.picked, droppedGroups: r.prefilter.dropped?.groups, droppedCount: r.prefilter.dropped?.count, considered: r.prefilter.considered, searchMs: r.prefilter.searchMs, grabMs: r.prefilter.grabMs });
-    this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'get.episode', target: episodeId, ok: true, detail: { reason, lane, tvdb, seriesId: r.seriesId, episodeId: r.episodeId, addedSeries: r.added, ...(r.prefilter ? { prefilter: r.prefilter.action } : {}) } });
+    this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'get.episode', target: episodeId, ok: true, detail: { reason, lane, tvdb, seriesId: r.seriesId, episodeId: r.episodeId, addedSeries: r.added, ...(r.prefilter ? { prefilter: r.prefilter.action } : {}), ...(r.inFlight ? { inFlight: true } : {}) } });
     this.touchHome(s.userId);
     return this.episodeStatus(s, titleId, episodeId, lane);
   }
