@@ -1,4 +1,4 @@
-# Builds the existing Dockerfile (SPA + BFF) and pushes ghcr.io/evsiu/evsiu-cinema on integration, main and version tags:
+# Builds the existing Dockerfile (SPA + BFF) and pushes ghcr.io/evsiu/evsiu-cinema on integration and version tags:
 # tags <branch> + latest (default branch, integration), and integration also publishes :main, the tag app-update.sh pulls
 # by default; sha-<short>, <version> and <major>.<minor> (v* tags). The job summary prints the
 # digest; deploy/app-update.sh pins digests in the NAS's .env (RUNBOOK "Updating the app").
@@ -7,7 +7,7 @@ name: Docker image
 
 on:
   push:
-    branches: [main, integration]
+    branches: [integration]
     tags: ["v*"]
   pull_request:
     paths:

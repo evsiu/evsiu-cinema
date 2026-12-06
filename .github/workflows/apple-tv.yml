@@ -4,7 +4,7 @@ name: Apple TV app
 
 on:
   push:
-    branches: [main, integration]
+    branches: [integration]
     paths:
       - clients/apple-tv/**
       - .github/workflows/apple-tv.yml
