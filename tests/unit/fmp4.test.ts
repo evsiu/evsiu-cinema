@@ -80,7 +80,7 @@ describe.skipIf(!hasFfmpeg)('fMP4 timeline: edit lists baked in', () => {
     expect(v.mediaSec).toBeGreaterThan(0.04); // 1-2 frames at 24 fps of B-frame delay
     expect(v.mediaSec).toBeLessThan(0.1);
     expect(Math.abs(v.shiftSec)).toBeLessThan(0.1); // ffmpeg pairs it with an empty edit of about the same length
-    expect(a.mediaSec).toBeCloseTo(1024 / 48000, 4); // AAC priming
+    expect([0, 1024 / 48000].some((p) => Math.abs(a.mediaSec - p) < 1e-4)).toBe(true); // ffmpeg HLS fMP4: no priming edit (the sidecar then uses AAC_PRIMING_SEC), other muxers: 1024 samples
   });
   it('moves the audio onto the picture and removes every edit list', () => {
     const e = trackEdits(init)!;
