@@ -12,3 +12,21 @@ One row per defect. Severity: S1 broken for the user, S2 wrong or slow, S3 polis
 ## Performance (4× CPU throttle proxy)
 
 See REPORT.md for the before/after numbers once the benchmark job runs on the fixed branch. Before the fix the benchmark could not finish on integration (title-open step timed out, run 47660295820), so there is no clean "before" from CI; the "before" column uses `bench-results/` from the last passing run in git.
+
+## Performance (4× CPU throttle)
+
+Measured by `scripts/bench.mjs` in CI (GitHub-hosted Ubuntu runner, Chromium, run 47675592885, branch at 671b57a), groups as the
+script defines them: `cpu4x` = desktop layout at 4× CPU throttle, `tv` = TV layout (glass-lite) at 4× CPU throttle.
+
+| figure | unthrottled | cpu4x | tv (4×) |
+|---|---:|---:|---:|
+| key press to paint p50 / p95 (ms, 200 presses) | 20 / 68 | 39 / 128 | 41 / 184 |
+| cold hero (ms) | 764 | 1745 | 1794 |
+| Home interactive (ms) | 911 | 1903 | 2048 |
+| long tasks (count / total ms) | 10 / 733 | 40 / 4418 | 43 / 4804 |
+| title open, no dwell (ms) | 366 | 459 | 422 |
+
+Before/after: NOT verified. The stored figures in bench-results/latest.json (Oct 17) come from a different machine, so the two are
+not comparable, and the same-machine "before" run (integration) never completed (it stopped at "open a title" behind the Manage stop, FTV-4, then at a PIN step that no longer exists; both fixed here). The re-run on
+this branch could not start: GitHub Actions stopped starting jobs (billing). The governor (one move per painted frame) means a
+held key at 4× CPU moves about every 130 to 180 ms. Real Fire TV 4K frame times need the device (see REPORT.md, Edison's list).
