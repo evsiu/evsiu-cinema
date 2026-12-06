@@ -84,7 +84,7 @@ import { StateDb } from './state';
 import { HttpError } from './errors';
 import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from './headstore';
 import { LiveTvService } from './livetv';
-import type { PlaybackInfoResponse } from './jellyfin';
+import type { PlaybackInfoResponse, UserDto } from './jellyfin';
 import { multiAudioGate, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from './play-latency';
 import type { MediaCaps } from '../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
@@ -1024,8 +1024,8 @@ export class LiveCatalog {
     const g = genreById(id);
     if (!g) throw new HttpError(404, 'Unknown genre');
     const [movies, tv, local] = await Promise.all([
-      this.cs && g.tmdbMovieId ? this.cs.discoverMovies({ ...discoverParams('movie', { genre: id }), ...this.kidsParams(s, 'movie') }, s.seerrUserId).catch(() => null) : null,
-      this.cs && g.tmdbTvId ? this.cs.discoverTv({ ...discoverParams('show', { genre: id }), ...this.kidsParams(s, 'show') }, s.seerrUserId).catch(() => null) : null,
+      this.cs && g.tmdbMovieId ? this.cs.discoverMovies({ ...discoverParams('movie', { genre: id }), ...this.kidsParams(s, 'movie') }).catch(() => null) : null,
+      this.cs && g.tmdbTvId ? this.cs.discoverTv({ ...discoverParams('show', { genre: id }), ...this.kidsParams(s, 'show') }).catch(() => null) : null,
       this.jf.items(s.token, s.userId, { genres: jellyfinGenreNames(g), limit: 40 }).catch(() => []),
     ]);
     const [nas, ms, ts] = await Promise.all([
@@ -1089,7 +1089,7 @@ export class LiveCatalog {
       const first = (page - 1) * BROWSE_UPSTREAM_PAGES + 1;
       const sizes = new Map<TitleKind, number>();
       const perKind = await Promise.all(kinds.map(async (k) => {
-        const one = (n: number) => (k === 'movie' ? this.cs!.discoverMovies({ ...discoverParams('movie', { ...f, page: n }), ...this.kidsParams(s, 'movie'), ...scope, page: n }, s.seerrUserId) : this.cs!.discoverTv({ ...discoverParams('show', { ...f, page: n }), ...this.kidsParams(s, 'show'), ...scope, page: n }, s.seerrUserId)).catch(() => null);
+        const one = (n: number) => (k === 'movie' ? this.cs!.discoverMovies({ ...discoverParams('movie', { ...f, page: n }), ...this.kidsParams(s, 'movie'), ...scope, page: n }) : this.cs!.discoverTv({ ...discoverParams('show', { ...f, page: n }), ...this.kidsParams(s, 'show'), ...scope, page: n })).catch(() => null);
         const got = await Promise.all(Array.from({ length: BROWSE_UPSTREAM_PAGES }, (_, i) => one(first + i)));
         // the size of this list, remembered: a page past the end of ONE media type (a service has more films than shows) says nothing, and the total must not shrink as you scroll
         const tk = `${k}|${JSON.stringify({ ...f, page: 0 })}|${JSON.stringify(scope)}`;
@@ -1459,7 +1459,7 @@ export class LiveCatalog {
         personTitles = p.credits.map((c) => c.title);
       }
     } else if (parsed.isNatural && seerr && parsed.where !== 'nas') {
-      const pages = await Promise.all(kinds.map((k) => (k === 'movie' ? this.cs!.discoverMovies(discoverParamsFromQuery('movie', parsed), s.seerrUserId) : this.cs!.discoverTv(discoverParamsFromQuery('show', parsed), s.seerrUserId)).catch(() => null)));
+      const pages = await Promise.all(kinds.map((k) => (k === 'movie' ? this.cs!.discoverMovies(discoverParamsFromQuery('movie', parsed)) : this.cs!.discoverTv(discoverParamsFromQuery('show', parsed))).catch(() => null)));
       for (const p of pages) if (p) titles.push(...(await this.mapSeerr(p.results, s)));
       if (parsed.text) titles = titles.filter(() => true);
     } else if (parsed.isNatural) {
@@ -1502,7 +1502,7 @@ export class LiveCatalog {
             const p: Record<string, string | number> = { sortBy: 'popularity.desc', page: pg };
             if (kwId) p.keywords = kwId;
             if (coId) p[k === 'movie' ? 'studio' : 'network'] = coId;
-            return (k === 'movie' ? this.cs!.discoverMovies(p, s.seerrUserId) : this.cs!.discoverTv(p, s.seerrUserId)).catch(() => null);
+            return (k === 'movie' ? this.cs!.discoverMovies(p) : this.cs!.discoverTv(p)).catch(() => null);
           }),
         );
         for (const pg of pages) if (pg) found.push(...(await this.mapSeerr(pg.results, s)));
@@ -1545,7 +1545,7 @@ export class LiveCatalog {
       if (!res || res.items.length < 4) continue;
       rows.push({
         id: `season-${th.id}`, title: th.label, layout: 'poster', items: res.items.map((title) => ({ title })), seeAll: `/theme/${th.id}`,
-        note: `${res.counts.library ? `${res.counts.library} in your library` : 'In season'}${res.counts.available ? ` · ${res.counts.available}${res.sources.complete ? '' : '+'} more to get` : ''}`,
+        note: `${res.counts.library ? `${res.counts.library} in your library` : 'In season'}${res.counts.available ? ` · ${res.counts.available}${res.sources.complete ? '' : '+'} more available` : ''}`,
       });
     }
     return rows;
@@ -3763,6 +3763,16 @@ export class LiveCatalog {
         // each service page also for every kids ceiling: a children's service page shows only titles whose certification is known, so those titles' certifications are fetched below too
         for (let i = 0; i < ids.length; i += 2) await Promise.all(ids.slice(i, i + 2).flatMap((id) => [merged.service(id).then(plain), ...ceilings.map((c) => merged.service(id, { kids: true, kidsMaxCert: c }).then(collect))].map((p) => p.catch(() => undefined))));
         if (kidsKeys.size) certs = (await merged.certifications([...kidsKeys.values()], this.speed.warmCertBudgetMs)).size;
+        // phase 4: the seasonal rows a kids Home shows (December's holiday films...) come from theme searches whose
+        // titles need certifications too; without this the first kids Home of the season looked up ~25 of them
+        if (this.cfg.jellyfinApiKey) {
+          const kidsUsers = new Map<string, UserDto>();
+          for (const u of users) {
+            const p = profileFrom(u, this.cfg.kidsMaxCert);
+            if (p.isKids && !kidsUsers.has(p.maxCert ?? 'PG')) kidsUsers.set(p.maxCert ?? 'PG', u);
+          }
+          await Promise.all([...kidsUsers.values()].map((u) => this.seasonalRows({ id: `warm-${u.Id}`, token: this.cfg.jellyfinApiKey!, userId: u.Id ?? '', username: u.Name ?? '', profile: profileFrom(u, this.cfg.kidsMaxCert) }).then(() => void pages++).catch(() => undefined)));
+        }
       } catch (e) {
         this.lastWarm = { at: t0, ms: Date.now() - t0, pages, certs, error: (e as Error).message };
         return;
