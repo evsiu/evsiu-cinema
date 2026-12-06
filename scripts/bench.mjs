@@ -264,7 +264,7 @@ async function imageBytesHome(browser) {
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${LIVE}/profiles`);
   await page.getByTestId('profile-edison').click();
-  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  // profiles open with one tap (no PINs)
   await page.waitForSelector('[data-testid="home"]');
   await page.waitForTimeout(3000);
   const res = await page.evaluate(() => performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/img')).map((e) => ({ bytes: e.encodedBodySize || e.transferSize, name: e.name })));

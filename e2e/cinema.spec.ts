@@ -25,7 +25,12 @@ async function waitPlaying(page: Page, minT = 0.5) {
 }
 
 // the spatial-nav focus (data-focused) moves in the key's frame; DOM focus follows right after that frame
-const focusedRow = (page: Page) => page.evaluate(() => (document.querySelector('[data-focused="true"]')?.closest('[data-row]') as HTMLElement | null)?.dataset.testid ?? null);
+// the D-pad makes one move per painted frame (a press that arrives sooner waits its turn): read the focus once that turn has passed
+const settle = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 90)))));
+const focusedRow = async (page: Page) => {
+  await settle(page);
+  return page.evaluate(() => (document.querySelector('[data-focused="true"]')?.closest('[data-row]') as HTMLElement | null)?.dataset.testid ?? null);
+};
 
 test.describe.configure({ mode: 'serial' });
 
@@ -76,7 +81,10 @@ test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes 
   await page.keyboard.press('Backspace');
   await expect(page.getByTestId('home')).toBeVisible();
   // focus is restored to where we were (Top 10); going up through the rows and the hero reaches the glass tab bar
-  const active = () => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? '');
+  const active = async () => {
+    await settle(page);
+    return page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? '');
+  };
   await expect.poll(active).not.toBe('');
   for (let i = 0; i < 10 && !(await active()).startsWith('tab-'); i++) await page.keyboard.press('ArrowUp');
   expect((await active()).startsWith('tab-')).toBe(true);
