@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { AudioSidecar, SEG_SEC, segmentOf } from '../../server/src/audiohls';
+import { multiAudioGate } from '../../server/src/play-latency';
 import { buildDeviceProfile } from '../../shared/quality/profile';
 import { capsFromProbe } from '../../shared/quality/caps';
 import { PROBES } from '../fixtures/probes';
@@ -24,12 +25,13 @@ const work = mkdtempSync(join(tmpdir(), 'evsiu-av-'));
 const SEEK_SEC = 7 * 60 + 13;
 const SWITCH_SEC = 3 * 60;
 
-type Row = { clip: string; path: string; n: number; min: number; max: number; worst: number; note?: string };
+type Row = { clip: string; path: string; n: number; min: number; max: number; worst: number; note?: string; info?: boolean };
 const rows: Row[] = [];
 const facts: Record<string, unknown> = {};
-const add = (clip: string, path: string, o: number[], note?: string) => {
+/** info rows (the "before" state, a path the BFF does not serve for that file) are reported but do not fail the run */
+const add = (clip: string, path: string, o: number[], note?: string, info = false) => {
   const s = summary(o);
-  rows.push({ clip, path, ...s, ...(note ? { note } : {}) });
+  rows.push({ clip, path, ...s, ...(note ? { note } : {}), ...(info ? { info } : {}) });
   console.log(`${clip.padEnd(26)} ${path.padEnd(34)} n=${String(s.n).padStart(3)} worst=${String(s.worst).padStart(7)} ms  [${s.min} … ${s.max}]${note ? `  ${note}` : ''}`);
 };
 
@@ -39,6 +41,9 @@ const cat = (name: string, parts: Buffer[]) => {
   return f;
 };
 
+function audioCodec(file: string, index: number): string {
+  return spawnSync(process.env.FFPROBE ?? 'ffprobe', ['-v', 'error', '-select_streams', String(index), '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout.trim();
+}
 function audioIndexes(file: string): number[] {
   const r = spawnSync(process.env.FFPROBE ?? 'ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', file], { encoding: 'utf8' });
   return r.stdout.trim().split('\n').filter(Boolean).map(Number);
@@ -72,7 +77,7 @@ async function jfItems(): Promise<Map<string, string>> {
   const r = (await (await jfGet(`/Items?Recursive=true&IncludeItemTypes=Movie,Video&Fields=Path&UserId=${process.env.JF_USER}`)).json()) as { Items: { Id: string; Path?: string }[] };
   return new Map(r.Items.filter((i) => i.Path).map((i) => [i.Path!.split('/').pop()!, i.Id]));
 }
-type JfPlay = { init: string; segs: string[]; base: string; durs: number[] };
+type JfPlay = { init: string; segs: string[]; base: string; durs: number[]; tu: string };
 /** the Jellyfin segment that holds second t (its segments are not the sidecar's 3.84 s) */
 const jfSegmentOf = (p: JfPlay, t: number) => {
   let at = 0;
@@ -95,7 +100,7 @@ async function jfPlay(itemId: string, audioIndex: number, maxBitrate?: number): 
   const init = /#EXT-X-MAP:URI="([^"]+)"/.exec(main)?.[1];
   if (!init) throw new Error('jellyfin: no EXT-X-MAP (not fMP4?)');
   facts[`jf-url-${itemId}`] = tu.replace(/(api_key|ApiKey)=[^&]*/gi, '');
-  return { init: vdir + init, segs: main.split('\n').filter((l) => l && !l.startsWith('#')).map((l) => vdir + l), base: vdir, durs: [...main.matchAll(/#EXTINF:([\d.]+)/g)].map((m) => Number(m[1])) };
+  return { init: vdir + init, segs: main.split('\n').filter((l) => l && !l.startsWith('#')).map((l) => vdir + l), base: vdir, tu, durs: [...main.matchAll(/#EXTINF:([\d.]+)/g)].map((m) => Number(m[1])) };
 }
 /** a range of Jellyfin's pieces three ways: as Jellyfin sends them, as the BFF passes them on (edit lists baked in), and as
  *  the BFF passes the picture alone for the gapless-language path (its audio cut out) */
@@ -159,13 +164,16 @@ async function main() {
     const js = await jfRange(ps, `${clip}-jf-seek.mp4`, jSeek, Math.min(ps.segs.length - 1, jSeek + 5));
     const jfFl = flashes(jw.raw);
     const jfSeekFl = flashes(js.raw);
-    add(clip, 'before: jellyfin as sent (own audio)', offsets(jfFl, beeps(jw.raw)));
+    add(clip, 'before: jellyfin as sent (own audio)', offsets(jfFl, beeps(jw.raw)), 'before', true);
+    // does the BFF serve this file's audio itself (catalog.ts multiAudioGate)? Then Jellyfin's own audio never plays
+    const own = multiAudioGate({ protocol: 'hls', isLive: false, preview: false, transcodingUrl: p.tu, path: file, audioTracks: aidx.length, audioCodec: audioCodec(file, aidx[0]) }) !== null;
+    const ownNote = own ? undefined : "not served: the BFF's audio track plays";
     add(clip, 'jellyfin video: seek vs continuous', offsets(jfFl, jfSeekFl), 'flash vs flash');
     // single-language path, as the BFF serves it: MSE view and edit-list view are the same (no edit lists left)
     const bFl = flashes(jw.bff);
-    add(clip, 'jf hls via BFF (own audio)', offsets(bFl, beeps(jw.bff)));
-    add(clip, 'jf hls via BFF, players applying edits', offsets(flashes(jw.bff, { editlist: true }), beeps(jw.bff, { editlist: true })));
-    add(clip, 'jf hls via BFF, seek 7:13', offsets(flashes(js.bff), beeps(js.bff)));
+    add(clip, 'jf hls via BFF (own audio)', offsets(bFl, beeps(jw.bff)), ownNote, !own);
+    add(clip, 'jf hls via BFF, players applying edits', offsets(flashes(jw.bff, { editlist: true }), beeps(jw.bff, { editlist: true })), ownNote, !own);
+    add(clip, 'jf hls via BFF, seek 7:13', offsets(flashes(js.bff), beeps(js.bff)), ownNote, !own);
     // gapless-language path: the BFF's video-only picture + the sidecar's sound
     const vFl = flashes(jw.video);
     const vSeekFl = flashes(js.video);
@@ -179,12 +187,13 @@ async function main() {
     // a full video transcode (a low bitrate forces it)
     const pt = await jfPlay(id, aidx[0], 2_000_000);
     const jt = await jfRange(pt, `${clip}-jf-tc.mp4`, 0, 20);
-    add(clip, 'jf video transcode via BFF (own audio)', offsets(flashes(jt.bff), beeps(jt.bff)));
+    const ownTc = multiAudioGate({ protocol: 'hls', isLive: false, preview: false, transcodingUrl: pt.tu, path: file, audioTracks: aidx.length, audioCodec: audioCodec(file, aidx[0]) }) !== null;
+    add(clip, 'jf video transcode via BFF (own audio)', offsets(flashes(jt.bff), beeps(jt.bff)), ownTc ? undefined : "not served: the BFF's audio track plays", !ownTc);
     const sc2 = jt.videoShiftSec === jw.videoShiftSec ? sc1 : await sidecar('tc', jt.videoShiftSec);
     add(clip, 'sidecar + video transcode', offsets(flashes(jt.video), sc2.whole));
   }
   sc.close();
-  const bad = rows.filter((r) => r.n === 0 || Math.abs(r.worst) > LIMIT_MS);
+  const bad = rows.filter((r) => !r.info && (r.n === 0 || Math.abs(r.worst) > LIMIT_MS));
   writeFileSync(out, JSON.stringify({ limitMs: LIMIT_MS, ffmpeg: spawnSync(process.env.FFMPEG ?? 'ffmpeg', ['-version'], { encoding: 'utf8' }).stdout.split('\n')[0], rows, facts }, null, 2));
   console.log(`\n${rows.length} measurements, ${bad.length} over ${LIMIT_MS} ms or empty → ${out}`);
   process.exit(bad.length ? 1 : 0);

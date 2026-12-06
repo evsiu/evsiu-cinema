@@ -132,6 +132,9 @@ export interface SidecarOpts {
 export type AudioCodec = 'aac' | 'opus';
 const audioCodecArgs = (c: AudioCodec) => (c === 'opus' ? ['-c:a', 'libopus', '-b:a', '160k'] : ['-c:a', 'aac', '-b:a', '192k']);
 
+/** ffmpeg's AAC encoder delay: 1024 samples at 48 kHz (Opus carries its pre-skip in dOps, which decoders apply) */
+export const AAC_PRIMING_SEC = 1024 / 48000;
+
 export function ffmpegArgs(file: string, index: number, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac'): string[] {
   const t = startSeg * SEG_SEC;
   return [
@@ -267,7 +270,9 @@ export class AudioSidecar {
     const initFile = await this.init(key, file, index);
     if (!initFile) return null;
     const init = await readFile(initFile);
-    if (!this.priming.has(key)) this.priming.set(key, trackEdits(init)?.find((e) => e.handler === 'soun')?.mediaSec ?? 0);
+    // ffmpeg's HLS fMP4 output does not mark the AAC encoder's 1024 priming samples with an edit list (measured: every
+    // sidecar path sat +21 ms late): take them from the edit list when there is one, else from the encoder
+    if (!this.priming.has(key)) this.priming.set(key, trackEdits(init)?.find((e) => e.handler === 'soun')?.mediaSec || ((this.o.codec ?? 'aac') === 'aac' ? AAC_PRIMING_SEC : 0));
     if (seg === 'init') return dropEdits(init) ?? init;
     const r = await this.segment(key, file, index, seg);
     if (!r) return null;
