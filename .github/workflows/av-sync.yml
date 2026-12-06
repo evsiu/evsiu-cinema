@@ -4,9 +4,9 @@ name: AV sync
 
 on:
   push:
-    paths: ["server/src/audiohls.ts", "tests/av-sync/**", ".github/workflows/av-sync.yml"]
+    paths: ["server/src/audiohls.ts", "server/src/fmp4.ts", "server/src/app.ts", "tests/av-sync/**", ".github/workflows/av-sync.yml"]
   pull_request:
-    paths: ["server/src/audiohls.ts", "tests/av-sync/**", ".github/workflows/av-sync.yml"]
+    paths: ["server/src/audiohls.ts", "server/src/fmp4.ts", "server/src/app.ts", "tests/av-sync/**", ".github/workflows/av-sync.yml"]
   workflow_dispatch:
     inputs:
       seconds:
