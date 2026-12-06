@@ -24,17 +24,20 @@ afterAll(async () => {
   await fakes?.close();
 });
 
+// live mode always builds a catalog
+const catalog = () => built.catalog!;
+
 describe('audit session', () => {
   it('is the first administrator, acting with the API key, and is never kept among the sign-ins', async () => {
-    const s = await built.catalog.auditSession();
+    const s = await catalog().auditSession();
     expect(s?.userId).toBe(IDS.edison);
     expect(s?.profile.isAdmin).toBe(true);
     expect(s?.token).toBe('jf-api-key');
-    expect([...built.catalog.sessions.values()].some((x) => x.id === 'audit')).toBe(false);
+    expect([...catalog().sessions.values()].some((x) => x.id === 'audit')).toBe(false);
   });
   it('runs a whole audit with no one signed in', async () => {
-    const s = (await built.catalog.auditSession())!;
-    const r = await runCatalogAudit(built.catalog, s);
+    const s = (await catalog().auditSession())!;
+    const r = await runCatalogAudit(catalog(), s);
     expect(r.pages.length).toBeGreaterThan(3);
     expect(r.pages.some((p) => p.error)).toBe(false);
     expect(r.serviceTotals.length).toBeGreaterThan(0); // TMDB's own count per service is measured beside the page

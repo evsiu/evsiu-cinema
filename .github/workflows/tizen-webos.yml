@@ -5,13 +5,13 @@
 # Studio CLI and signs; without them it uploads an UNSIGNED .wgt (sign it in VS Code with the Tizen extension).
 #   TIZEN_AUTHOR_P12_BASE64, TIZEN_AUTHOR_PASSWORD, TIZEN_DISTRIBUTOR_P12_BASE64, TIZEN_DISTRIBUTOR_PASSWORD
 # webOS: clients/webos/build-webos.mjs (Vite classic bundle + ares-package from @webos-tools/cli).
-# Publishing (job "publish", consumed by the NAS's apk-fetch, which verifies SHA256SUMS*): every push to main → the
+# Publishing (job "publish", consumed by the NAS's apk-fetch, which verifies SHA256SUMS*): every push to main or integration → the
 # rolling prerelease "tv-latest" (.wgt + .ipk + SHA256SUMS-tv, uploaded last); tags v* → the versioned release.
 name: Tizen + webOS packages
 
 on:
   push:
-    branches: [main]
+    branches: [main, integration]
     tags: ["v*"]
     paths:
       - web/**
@@ -84,7 +84,7 @@ jobs:
         with:
           name: tizen-wgt
           path: out/
-          retention-days: 30
+          retention-days: 3
 
   webos:
     runs-on: ubuntu-24.04
@@ -110,11 +110,11 @@ jobs:
         with:
           name: webos-ipk
           path: dist/webos-ipk/*.ipk
-          retention-days: 30
+          retention-days: 3
 
   publish:
     needs: [tizen, webos]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -128,7 +128,7 @@ jobs:
           ls -l pkgs
           (cd pkgs && sha256sum -- *.wgt *.ipk | tee SHA256SUMS-tv)
       - name: Rolling prerelease tv-latest (main)
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
