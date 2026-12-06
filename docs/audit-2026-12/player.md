@@ -15,7 +15,7 @@ is more than 20 ms off. Runs referenced below are GitHub Actions runs on `claude
 | sidecar after a seek (7:13) | up to −64 | −1 to 0 | same runs |
 | Jellyfin's own converted audio after a seek | +351 (AC3), +821 (DTS), +339 (late-start) | not served any more: every play where Jellyfin converts the audio uses the sidecar, built at Jellyfin's channel count | run 47679536767, rows marked "not served" |
 | TrueHD after a seek | +911 | 0 | 47667761804 |
-| language switch at 3:00 | −52 (TS clip) | the −52 was the range's last mark, where the range ends (offsets `[0,0,0,0,0,0,0,-52]`): a measurement artifact, harness fixed in `marks.ts` | 47679536767 printed the offsets; the re-run is NOT verified yet (GitHub Actions stopped starting jobs: billing) |
+| language switch at 3:00 | −52 (TS clip) | the −52 was the range's last mark, where the range ends (offsets `[0,0,0,0,0,0,0,-52]`): a measurement artifact, harness fixed in `marks.ts` | 47679536767 printed the offsets; re-run 47694086543: 0 ms |
 | DTS 59.94 clip, every path | +11 | +11 | the source file itself measures +11 (direct play row): the clip, not the pipeline |
 
 ## Defects
@@ -27,7 +27,7 @@ is more than 20 ms off. Runs referenced below are GitHub Actions runs on `claude
 | AV-3 | server/src/audiohls.ts | the audio sidecar lines up after a seek | S1 | Always input-seek (`-ss` before `-i`), no `-copyts`, `aresample` with `first_pts=0` and hard compensation from 10 ms; the fragment shift accounts for the AAC priming per rendition (ffmpeg's HLS fMP4 writes no priming edit, so 1024 samples = 21.3 ms are assumed for AAC). | audiohls.test.ts; av-sync sidecar rows |
 | AV-4 | server/src/play-latency.ts (multiAudioGate) | Jellyfin's late converted audio is never what plays | S1 | Jellyfin's audio conversion starts 0.34 to 0.82 s late after a seek. The gate now sends every play where Jellyfin would convert the audio (not only multi-language ones) to the sidecar. | tests/unit/client-class.test.ts (copy vs conversion, 5.1) |
 | AV-5 | server/src/audiohls.ts, server/src/catalog.ts | 5.1 stays 5.1 through the sidecar | S2 | The sidecar was always stereo. It now encodes at the channel count Jellyfin would have sent (capped at 6) and says so in the master playlist (`CHANNELS`). | audiohls.test.ts; av-sync 47667761804 |
-| AV-6 | tests/av-sync/marks.ts | the A/V gate measures only real beeps | S3 | Two artifacts: a `silence_end` where a range simply ends was read as a beep (−560 to −630 ms, then −52 ms). A beep now counts only when the silence after it was seen too. | av-sync run after ee24392 (NOT verified: Actions billing) |
+| AV-6 | tests/av-sync/marks.ts | the A/V gate measures only real beeps | S3 | Two artifacts: a `silence_end` where a range simply ends was read as a beep (−560 to −630 ms, then −52 ms). A beep now counts only when the silence after it was seen too. | av-sync 47694086543: 0 of 90 over 20 ms |
 | AV-7 | (reverted) | language switch lead-in | n/a | Tried starting a sidecar job one segment early; it made seeks −580 to −630 ms off (run 47675583929), so it was reverted (3714200). Recorded so nobody retries it. | av-sync 47675583929 |
 
-Not done: the 2-hour drift run (`workflow_dispatch` with `seconds=7200`) has not run; GitHub Actions stopped starting jobs.
+The 2-hour drift run (`workflow_dispatch` with `seconds=7200`) is run 47696111573.
