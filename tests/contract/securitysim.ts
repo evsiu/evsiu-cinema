@@ -69,11 +69,11 @@ export async function runSecuritySim(): Promise<SimRow[]> {
     CACHE_DIR: dir, STATE_DIR: dir, WEB_DIR: '/nonexistent', PUBLIC_URL: 'https://media.evsiu.com',
     SONARR_URL: `http://127.0.0.1:${(sonarr.server.address() as AddressInfo).port}`, SONARR_API_KEY: 'sonarr-key',
     // NPM on the NAS is the only proxy; the home LAN; admin 2FA mandatory (as deploy/compose.yml)
-    TRUSTED_PROXIES: '192.168.12.90/32', LAN_CIDRS: '192.168.12.0/24', REQUIRE_ADMIN_2FA: 'true',
+    TRUSTED_PROXIES: '192.168.1.20/32', LAN_CIDRS: '192.168.1.0/24', REQUIRE_ADMIN_2FA: 'true',
   }));
   await app.listen({ port: 0, host: '127.0.0.1' });
   const port = (app.server.address() as AddressInfo).port;
-  const LAN = '192.168.12.50';
+  const LAN = '192.168.1.50';
   type Opts = { method?: string; headers?: Record<string, string>; payload?: unknown; ip?: string };
   const req = (url: string, o: Opts = {}) =>
     app.inject({ method: (o.method ?? 'GET') as 'GET', url, headers: o.headers, payload: o.payload as Record<string, unknown> | undefined, remoteAddress: o.ip ?? LAN });
@@ -115,7 +115,7 @@ export async function runSecuritySim(): Promise<SimRow[]> {
     const again = await req(`/api/invite/${code}/redeem`, { method: 'POST', payload: { name: 'Guest2', pin: '4321' } });
     check('invite', 'replay the used invite', '410', again.statusCode, again.statusCode === 410);
     const inv2 = (await as(admin, '/api/admin/invites', { method: 'POST', payload: { hours: 1, maxUses: 1 } })).json().code as string;
-    const race = await Promise.all(['RaceA', 'RaceB', 'RaceC'].map((name, i) => req(`/api/invite/${inv2}/redeem`, { method: 'POST', payload: { name, pin: '1111' }, ip: `192.168.12.${60 + i}` })));
+    const race = await Promise.all(['RaceA', 'RaceB', 'RaceC'].map((name, i) => req(`/api/invite/${inv2}/redeem`, { method: 'POST', payload: { name, pin: '1111' }, ip: `192.168.1.${60 + i}` })));
     const won = race.filter((r) => r.statusCode === 201).length;
     check('invite', 'three people redeem the last use at once', 'exactly one 201', `${won} × 201, others ${race.filter((r) => r.statusCode !== 201).map((r) => r.statusCode).join('/')}`, won === 1);
     const escalate = await req(`/api/invite/${(await as(admin, '/api/admin/invites', { method: 'POST', payload: { hours: 1, maxUses: 1 } })).json().code}/redeem`, { method: 'POST', payload: { name: 'Sneaky', pin: '2222', isAdmin: true, limits: { maxStreams: 10 }, kidsMax: null } });
@@ -188,10 +188,10 @@ export async function runSecuritySim(): Promise<SimRow[]> {
     // ---------- brute force ----------
     const victim = IDS.edison; // the one account that still has a (Jellyfin) password in the fake
     const tries: number[] = [];
-    for (let i = 0; i < 6; i++) tries.push((await login(victim, String(1000 + i), `192.168.12.${70 + i}`)).statusCode);
-    const right = await login(victim, '1234', '192.168.12.80');
+    for (let i = 0; i < 6; i++) tries.push((await login(victim, String(1000 + i), `192.168.1.${70 + i}`)).statusCode);
+    const right = await login(victim, '1234', '192.168.1.80');
     check('sign-in', 'wrong passwords from rotating LAN addresses, then the right one', '401 ×5, then 429 (locked 15 min)', `${tries.join(',')} → ${right.statusCode}`, tries.slice(0, 5).every((c) => c === 401) && tries[5] === 429 && right.statusCode === 429);
-    const flood = await Promise.all(Array.from({ length: 12 }, () => login('no-such-profile', '0000', '192.168.12.99')));
+    const flood = await Promise.all(Array.from({ length: 12 }, () => login('no-such-profile', '0000', '192.168.1.99')));
     check('sign-in', '12 sign-ins at once from one address', 'some 429 (10/min per IP)', flood.filter((r) => r.statusCode === 429).length, flood.some((r) => r.statusCode === 429));
 
     // ---------- browser attacks ----------
@@ -214,14 +214,14 @@ export async function runSecuritySim(): Promise<SimRow[]> {
       await as(sid, '/api/logout', { method: 'POST', ip, headers });
       return (pb?.body as { MaxStreamingBitrate?: number } | undefined)?.MaxStreamingBitrate ?? 'uncapped';
     };
-    const lanCap = await capOf('192.168.12.51');
-    const spoofCap = await capOf('100.101.102.103', { 'x-forwarded-for': '192.168.12.51', 'x-real-ip': '192.168.12.51' });
-    const viaNpm = await capOf('192.168.12.90', { 'x-forwarded-for': '192.168.12.51, 100.101.102.104' });
+    const lanCap = await capOf('192.168.1.51');
+    const spoofCap = await capOf('100.101.102.103', { 'x-forwarded-for': '192.168.1.51', 'x-real-ip': '192.168.1.51' });
+    const viaNpm = await capOf('192.168.1.20', { 'x-forwarded-for': '192.168.1.51, 100.101.102.104' });
     check('LAN trust', 'home LAN client', 'no remote cap', lanCap, lanCap === 'uncapped' || (typeof lanCap === 'number' && lanCap > 8_000_000));
     check('LAN trust', 'Tailscale client (not a proxy) forging X-Forwarded-For: <LAN IP>', 'remote cap 8 Mbps', spoofCap, spoofCap === 8_000_000);
     check('LAN trust', 'through NPM: forged entry left of the real Tailscale address', 'remote cap 8 Mbps', viaNpm, viaNpm === 8_000_000);
     const cfg = (await req('/api/config', { headers: { 'cf-ray': 'x', 'cf-connecting-ip': '203.0.113.7' } })).json();
-    const tProfiles = await req('/api/profiles', { headers: { 'cf-ray': 'x', 'cf-connecting-ip': '203.0.113.7' }, ip: '192.168.12.90' });
+    const tProfiles = await req('/api/profiles', { headers: { 'cf-ray': 'x', 'cf-connecting-ip': '203.0.113.7' }, ip: '192.168.1.20' });
     check('tunnel', 'via the Cloudflare tunnel without Access', 'profiles 403, video off', `${tProfiles.statusCode}, streaming=${cfg.streaming}`, tProfiles.statusCode === 403 && cfg.streaming === false);
     const tPlay = await as(guest, `/api/play/tmdb-movie-${HARBOR_TMDB}`, { method: 'POST', payload: caps, headers: { 'cf-ray': 'x' } });
     const tStream = await req(p.url, { headers: { 'cf-ray': 'x', range: 'bytes=0-9' } });

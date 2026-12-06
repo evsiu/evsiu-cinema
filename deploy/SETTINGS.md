@@ -232,7 +232,7 @@ Recyclarr: daily cron + one manual `sync` after the first start. FlareSolverr: i
 | MTU | 1500 everywhere; Tailscale keeps its own 1280 | J | no jumbo frames on a consumer router; mismatches cost more than they gain |
 | Split-horizon DNS | AdGuard rewrites `media.evsiu.com`, `jellyfin.evsiu.com`, `requests.evsiu.com` → NPM's LAN IP | F | SECURITY.md; video never leaves the house at home |
 | Remote | Tailscale; check `tailscale netcheck` — on T-Mobile CGNAT a relayed (DERP) path is slow, prefer a direct connection | J | |
-| Trusted proxy | `TRUSTED_PROXIES=192.168.12.90/32` (NPM on TrueNAS) | F | *compose.example.yml used 172.16/12 and `LAN_CIDRS=192.168.1.0/24` — wrong for this network (192.168.12.0/24)* |
+| Trusted proxy | `TRUSTED_PROXIES=<NAS_IP>/32` (NPM on TrueNAS) | F | *compose.example.yml used 172.16/12 and `LAN_CIDRS=192.168.1.0/24` — wrong for this network (<LAN_SUBNET>)* |
 | Cloudflare | tunnel → NPM only (no direct routes); Cloudflare Access on every tunnel host; video blocked | F | hard-won lesson (scrutiny.evsiu.com); SECURITY.md |
 
 ## Sources

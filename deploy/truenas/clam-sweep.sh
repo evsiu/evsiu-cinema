@@ -3,7 +3,7 @@
 # clamav container's clamd; infected files are moved (ALL hardlinks of them) to /quarantine and an ntfy alert is sent.
 # A full pass over the downloads folder runs once a day. Runs in a docker:cli container with the Docker socket.
 CLAM=${CLAM:-clamav}
-NTFY=${NTFY:-http://192.168.12.90:8097/vpn-guard}
+NTFY=${NTFY:-}   # http://<NAS_IP>:8097/vpn-guard, passed in by the installer
 LOG=${LOG:-/state/clam-sweep.log}
 INTERVAL=${INTERVAL:-300}
 say() { echo "$(date -u +%FT%TZ) $*" | tee -a "$LOG"; }

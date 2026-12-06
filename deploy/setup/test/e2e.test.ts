@@ -172,7 +172,7 @@ describe('drift: settings changed by hand in the UIs are put back, through the u
       j.users.find((u) => u.Name === 'Guest')!.Policy.RemoteClientBitrateLimit = 40_000_000;
       j.encoding.EnableVppTonemapping = false;
       // Live TV inputs added to .env
-      writeFileSync(stack.envPath, readFileSync(stack.envPath, 'utf8') + '\nHDHOMERUN_URL=http://192.168.12.60\nFAST_M3U_URL=http://fastchannels:5523/evsiu.m3u\nXMLTV_URL=http://fastchannels:5523/evsiu.xml\nSCHEDULES_DIRECT_USER=edison\nSCHEDULES_DIRECT_PASSWORD=sd-pass-1234\nSCHEDULES_DIRECT_LINEUP=USA-OTA-85004\n');
+      writeFileSync(stack.envPath, readFileSync(stack.envPath, 'utf8') + '\nHDHOMERUN_URL=http://192.168.1.60\nFAST_M3U_URL=http://fastchannels:5523/evsiu.m3u\nXMLTV_URL=http://fastchannels:5523/evsiu.xml\nSCHEDULES_DIRECT_USER=edison\nSCHEDULES_DIRECT_PASSWORD=sd-pass-1234\nSCHEDULES_DIRECT_LINEUP=USA-OTA-85004\n');
 
       const plan = await cli(stack, 'plan');
       const changed = Object.fromEntries(plan.json.reports.map((x: any) => [x.service, x.changes.map((c: any) => `${c.action} ${c.resource}`)]));

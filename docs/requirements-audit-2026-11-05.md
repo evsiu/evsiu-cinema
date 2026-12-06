@@ -2,7 +2,7 @@
 
 **In three lines**
 1. Under-delivery is real. The loader, fonts, Up Next order, Recently played, Cancel, tile sizing, Seasons plate size and the Hold-Select layer are built and test-backed. The sports "Studio" look and the Seasons "text on the art" request are not built, and several refinements on the user's own punch list (Live NOW pill overlap, Live dock counts, Native American Heritage overflow, brand logo height) are still open.
-2. Nothing here proves the live NAS runs e8fe963. The NAS (192.168.12.90) is not reachable from this machine. The compacted transcript says the `zi` deploy was staged but not committed to the bridge. Treat "live" as UNVERIFIED until `curl /healthz` shows `"version":"e8fe963"`.
+2. Nothing here proves the live NAS runs e8fe963. The NAS (<NAS_IP>) is not reachable from this machine. The compacted transcript says the `zi` deploy was staged but not committed to the bridge. Treat "live" as UNVERIFIED until `curl /healthz` shows `"version":"e8fe963"`.
 3. Why the user sees "old design on all devices": (a) the biggest sports and refinement items were never built, so a rebuilt-and-deployed app genuinely looks the same; (b) per the transcript, the deploys after zd had not landed. The web UI is served by the NAS on every launch (docs/app-updates.md), so no APK or cache is involved. The service worker is network-first for navigations.
 
 Method: user requests come from the compaction summary in the session transcript (the file holds only the last segment; earlier messages survive only as that summary) plus the two typed messages after it. Design intent comes from the user's canvas "evsiu Media: Sports Studio and refinements" (boards R1, R2, R3, N1, 60 to 68). Code checked in `/home/claude/wt-b10`. Build `dist/web` (16:45, after the 16:44 commit) was served in mock mode on port 5518 and screenshotted with Playwright at 1920x1080 (TV), 1280x720 (TV) and 390x844 (phone). Targeted vitest: loader-fx, episode-cancel, recent-vs-upnext, upnext-recent-order, up-next-rules, janitor-policy, season-card-lite, brands: 124/124 pass. No source was changed.
@@ -61,7 +61,7 @@ Status key: DONE-VERIFIED, PARTIAL, NOT DONE, UNVERIFIED (cannot be proven here,
 
 ## C. Live state
 
-- `curl http://192.168.12.90:8473/healthz` returned nothing from this machine (no route). Live version is UNVERIFIED.
+- `curl http://<NAS_IP>:8473/healthz` returned nothing from this machine (no route). Live version is UNVERIFIED.
 - Per the compaction summary: live was ddcdcc4 (`zg`) after a rollback; `zi` (e8fe963) was staged in `/mnt/user-data/outputs/zi/` and not yet committed to the bridge.
 - Newer commits exist on other branches or on integration (`83141c1` Live guide detail strip, `edb1562` Season tile art chunk, branches `season-art`, `design-gap`, `b17-holdsel-gooey`). They are not in batch11 and not live.
 
