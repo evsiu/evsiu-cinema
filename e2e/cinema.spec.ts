@@ -137,7 +137,8 @@ test('focus engine: the focused poster lifts, tilts toward the move and relaxes;
   const card = page.locator('.fx.is-focused').first();
   await expect(card).toBeVisible();
   // tilt toward the move (rotateY > 0 moving right), then flat again after the 600 ms relax
-  expect(Number(await card.evaluate((el) => (el as HTMLElement).style.getPropertyValue('--ry')))).toBeGreaterThan(0);
+  // (the Right may wait one painted frame behind the Downs: poll for the tilt instead of reading it once)
+  await expect.poll(() => page.locator('.fx.is-focused').first().evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--ry'))), { timeout: 1000, intervals: [16] }).toBeGreaterThan(0);
   await expect.poll(() => card.evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--ry'))), { timeout: 3000 }).toBe(0);
   const lift = await card.locator('.fx-lift').evaluate((el) => getComputedStyle(el).transform);
   expect(lift).not.toBe('none');
