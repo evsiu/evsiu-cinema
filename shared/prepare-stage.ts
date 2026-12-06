@@ -292,6 +292,18 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
 
 /** the stage means "nothing can be had right now" and the UI offers a retry (terminal, but a later grab moves it on) */
 export const isNoRelease = (stage?: string | null): boolean => stage === 'no-release' || stage === 'no-releases';
+/**
+ * The arr is already working on a release for this item (grabbed, queued, downloading, importing, verifying, or the step says a source
+ * was found). A "not found" the search ladder noted earlier is then stale and must not be shown: on 6 Dec 2026 a whole-show search grabbed
+ * an episode while the person's own Get ran the ladder, and the screen said "Not found on your indexers" for the 40 s the episode was
+ * importing (routes8 withNotFound).
+ */
+const LIVE_STAGES = new Set<string>(['grabbed', 'queued', 'downloading', 'importing', 'verifying']);
+export function arrHasRelease(ev: Pick<PrepareEvent, 'step' | 'stage' | 'stageId'>): boolean {
+  if (ev.step === 'found' || ev.step === 'mounted' || ev.step === 'library') return true;
+  if (ev.stage && LIVE_STAGES.has(ev.stage)) return true;
+  return ev.stageId === 'chosen' || ev.stageId === 'fetching' || ev.stageId === 'importing' || ev.stageId === 'library' || ev.stageId === 'verifying';
+}
 /** the title is not out yet (a date, or none known): not an error, and the UI says when */
 export const isNotReleased = (stage?: string | null): boolean => stage === 'not-released';
 

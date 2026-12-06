@@ -132,11 +132,25 @@ export class EpisodeGetter {
 
   private async defaults(e: ArrEndpoint): Promise<{ qualityProfileId: number; rootFolderPath: string }> {
     const [qp, rf] = await Promise.all([
-      this.cfg.qualityProfileId ? Promise.resolve(this.cfg.qualityProfileId) : this.call<{ id: number; name?: string }[]>(e, 'GET', '/api/v3/qualityprofile').then((x) => (x.find((p) => /^(WEB-1080p|HD-1080p)$/i.test(p.name ?? '')) ?? x[0])?.id),
+      this.cfg.qualityProfileId ? Promise.resolve(this.cfg.qualityProfileId) : this.call<{ id: number; name?: string }[]>(e, 'GET', '/api/v3/qualityprofile').then((x) => pickQualityProfile(x)?.id),
       this.cfg.rootFolderPath ? Promise.resolve(this.cfg.rootFolderPath) : this.call<{ path: string }[]>(e, 'GET', '/api/v3/rootfolder').then((x) => x[0]?.path),
     ]);
     if (!qp || !rf) throw new Error('Sonarr has no quality profile or root folder to add the series with');
     return { qualityProfileId: qp, rootFolderPath: rf };
+  }
+
+  /** a queue row or a grab of the last 2 minutes (the queue lags a fresh grab by seconds) for this episode */
+  private async inFlight(e: ArrEndpoint, seriesId: number, episodeId: number): Promise<boolean> {
+    const q = await this.call<{ records?: { episodeId?: number; seriesId?: number; status?: string; trackedDownloadState?: string }[] }>(e, 'GET', '/api/v3/queue', { page: 1, pageSize: 200, seriesIds: seriesId });
+    // a failed / failed-pending row is the arr about to move on: that one is searched again
+    if ((q.records ?? []).some((r) => r.episodeId === episodeId && !/fail/i.test(`${r.status ?? ''} ${r.trackedDownloadState ?? ''}`))) return true;
+    type H = { episodeId?: number; eventType?: string; date?: string };
+    const h = await this.call<H[] | { records?: H[] }>(e, 'GET', '/api/v3/history/series', { seriesId });
+    const rows = (Array.isArray(h) ? h : h.records ?? []).filter((r) => r.episodeId === episodeId && Number.isFinite(Date.parse(r.date ?? '')));
+    const lastGrab = Math.max(-Infinity, ...rows.filter((r) => /^grabbed$/i.test(r.eventType ?? '')).map((r) => Date.parse(r.date!)));
+    if (lastGrab < Date.now() - 120_000) return false;
+    // grabbed, then failed (or imported) since: not in flight any more
+    return !rows.some((r) => /downloadFailed|Imported/i.test(r.eventType ?? '') && Date.parse(r.date!) >= lastGrab);
   }
 
   /** add the series monitoring nothing and searching nothing (the episode is monitored on its own afterwards) */
@@ -166,7 +180,7 @@ export class EpisodeGetter {
    * Monitor and search exactly one episode. Returns what happened; throws when Sonarr isn't reachable or doesn't know
    * the show / episode.
    */
-  async getEpisode(tvdbId: number, season: number, episode: number, lane: 'now' | 'best' = 'now', absolute?: number, opts: { noteKey?: string } = {}): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; prefilter?: PrefilterOutcome }> {
+  async getEpisode(tvdbId: number, season: number, episode: number, lane: 'now' | 'best' = 'now', absolute?: number, opts: { noteKey?: string } = {}): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; prefilter?: PrefilterOutcome; inFlight?: boolean }> {
     const e = this.ep(lane);
     if (!e) throw Object.assign(new Error('Sonarr is not configured (SONARR_URL / SONARR_API_KEY)'), { status: 503 });
     let s = await this.series(tvdbId, lane);
@@ -190,6 +204,10 @@ export class EpisodeGetter {
     // not aired yet: it stays monitored (Sonarr grabs it when it airs, and the wanted sweeper searches it) but no search is issued now
     const gate = episodeGate(ep, Date.now());
     if (gate.unreleased) return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, unreleased: { date: gate.date } };
+    // already on its way (a whole-show / season request or an earlier Get grabbed it): a second search would only spend indexer queries and,
+    // when every result is the release already grabbed, end in a false "not found". The queue row is the arr's own truth; any read error
+    // falls through to the normal search.
+    if (!added && (await this.inFlight(e, seriesId, ep.id).catch(() => false))) return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, inFlight: true };
     // dead release groups known for this series → pick the best live release ourselves; otherwise (and on any hiccup) the arr's own search
     let pre: PrefilterOutcome | undefined;
     if (this.prefilter?.enabled) {
@@ -343,6 +361,55 @@ export function episodeGetConfigFromEnv(env: NodeJS.ProcessEnv, now?: ArrEndpoin
 export function firstEpisodeIdFor(tmdb: number, seasons?: number[] | 'all'): string {
   const asked = Array.isArray(seasons) ? seasons.filter((n) => Number.isInteger(n) && n > 0) : [];
   return `tmdbep-${tmdb}-${asked.length ? Math.min(...asked) : 1}-1`;
+}
+
+/**
+ * The episode a whole-show / season request should put first in the queue: where this profile is in the series, not always S1E1.
+ * (6 Dec 2026: a show was requested while S3E5 was being watched; S1E1 jumped the queue and the S3E6 Get waited 89 s behind 18 other episodes.)
+ *   · the profile's most recently touched episode (season > 0) that is not finished: that one (resume);
+ *   · finished: the next one in that season, or E1 of the next season (season sizes from Seerr/TMDB when known);
+ *   · nothing watched, the series finished, or the pick falls outside the asked seasons: firstEpisodeIdFor.
+ */
+export function startEpisodeIdFor(
+  tmdb: number,
+  seasons: number[] | 'all' | undefined,
+  watched: { season?: number; episode?: number; played: boolean; updatedAt: number; playedAt?: number }[],
+  seasonSizes?: Map<number, number>,
+): string {
+  const fallback = firstEpisodeIdFor(tmdb, seasons);
+  const last = watched
+    .filter((w) => (w.season ?? 0) > 0 && (w.episode ?? 0) > 0)
+    .sort((a, b) => Math.max(b.updatedAt, b.playedAt ?? 0) - Math.max(a.updatedAt, a.playedAt ?? 0))[0];
+  if (!last) return fallback;
+  let season = last.season!;
+  let episode = last.episode!;
+  if (last.played) {
+    const size = seasonSizes?.get(season);
+    if (size === undefined || episode < size) episode += 1;
+    else {
+      const later = [...(seasonSizes?.entries() ?? [])].filter(([n, c]) => n > season && c > 0).map(([n]) => n).sort((a, b) => a - b)[0];
+      if (later === undefined) return fallback; // the last episode of the last season: a rewatch starts at the beginning
+      season = later;
+      episode = 1;
+    }
+  }
+  const asked = Array.isArray(seasons) ? seasons.filter((n) => Number.isInteger(n) && n > 0) : [];
+  if (asked.length && !asked.includes(season)) return fallback;
+  return `tmdbep-${tmdb}-${season}-${episode}`;
+}
+
+/**
+ * The Sonarr quality profile a series the BFF adds gets (SONARR_QUALITY_PROFILE_ID wins). WEB-1080p (TRaSH, recyclarr-synced: streaming
+ * tiers, x265-HD / bad dual groups / not-original-language at -10000) first, then HD-1080p, then the first one. The old `find` over both
+ * names took whichever Sonarr listed first, which is the generic HD-1080p (id 4, no penalties): on 6 Dec 2026 a series added that way
+ * grabbed Italian-first MULTI x265 WEBRip packs that WEB-1080p rejects.
+ */
+export function pickQualityProfile<T extends { id: number; name?: string }>(profiles: T[]): T | undefined {
+  for (const rx of [/^WEB-1080p$/i, /^HD-1080p$/i]) {
+    const hit = profiles.find((p) => rx.test(p.name ?? ''));
+    if (hit) return hit;
+  }
+  return profiles[0];
 }
 
 export function parseTmdbEpisode(id: string | undefined): { tmdb: number; season: number; episode: number } | null {
