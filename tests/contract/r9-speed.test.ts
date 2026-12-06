@@ -7,7 +7,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { HomeData, TitleDetail } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
 import type { LiveCatalog } from '../../server/src/catalog';
@@ -203,6 +203,9 @@ describe('kids certifications and Seerr users survive a restart (state DB)', () 
   });
 
   it('the startup warm (CATALOG_WARM_MIN) fills Home, kids pages and kids certifications before anyone asks', async () => {
+    // a day with no holiday in season: in-season holiday rows (Christmas from late November) are per-profile theme searches the warm does not cover
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-12T19:00:00Z') });
+    onTestFinished(() => void vi.useRealTimers());
     const a = await stack({ env: { CATALOG_WARM_MIN: '30' } });
     for (let i = 0; i < 100 && !a.catalog.lastWarm; i++) await wait(50);
     // the brand pages' collections are built right after the catalog warm: let them finish before counting upstream calls
