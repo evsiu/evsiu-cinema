@@ -36,7 +36,10 @@ export function beeps(file: string, o: { editlist?: boolean; stream?: number } =
   // silencedetect also reports a silence_end where the stream simply ends during a silence: not a beep
   const fmt = spawnSync(process.env.FFPROBE ?? 'ffprobe', ['-v', 'error', '-show_entries', 'format=start_time,duration', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout.trim().split(',').map(Number);
   const last = fmt.length === 2 && fmt.every(Number.isFinite) ? fmt[0] + fmt[1] : Infinity;
-  return [...out.matchAll(/silence_end: (-?[\d.]+)/g)].map((m) => Number(m[1])).filter((t) => t < last - 0.1);
+  // and a beep counts only when the silence after it was seen too: a "beep" with no silence_start after it is the stream
+  // ending (a range cut at a segment boundary, whose end ffprobe can place a frame or two later than the decoder does)
+  const ev = [...out.matchAll(/silence_(start|end): (-?[\d.]+)/g)].map((m) => ({ k: m[1], t: Number(m[2]) }));
+  return ev.filter((e, i) => e.k === 'end' && e.t < last - 0.1 && ev.slice(i + 1).some((x) => x.k === 'start')).map((e) => e.t);
 }
 
 /** offset of each beep from the flash nearest to it (ms, + = audio late / video ahead); marks more than 1 s apart are unpaired */
