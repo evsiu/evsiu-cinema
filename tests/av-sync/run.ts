@@ -14,6 +14,7 @@ import { buildDeviceProfile } from '../../shared/quality/profile';
 import { capsFromProbe } from '../../shared/quality/caps';
 import { PROBES } from '../fixtures/probes';
 import { beeps, flashes, offsets, startTimes, summary } from './marks';
+import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from '../../server/src/fmp4';
 
 const LIMIT_MS = Number(process.env.LIMIT_MS ?? 20);
 const CLIPS = process.env.CLIPS ?? 'av-clips';
@@ -48,12 +49,12 @@ function duration(file: string): number {
 }
 
 // ---------- sidecar ----------
-async function sidecarRange(sc: AudioSidecar, key: string, file: string, index: number, from: number, to: number): Promise<string> {
+async function sidecarRange(sc: AudioSidecar, key: string, file: string, index: number, from: number, to: number, videoShiftSec = 0): Promise<string> {
   const init = await sc.read(key, file, index, 'init');
   if (!init) throw new Error(`sidecar: no init for ${key}`);
   const parts = [init];
   for (let s = from; s <= to; s++) {
-    const b = await sc.read(key, file, index, s);
+    const b = await sc.read(key, file, index, s, videoShiftSec);
     if (!b) throw new Error(`sidecar: segment ${s} of ${key} not made`);
     parts.push(b);
   }
@@ -90,10 +91,24 @@ async function jfPlay(itemId: string, audioIndex: number, maxBitrate?: number): 
   facts[`jf-url-${itemId}`] = tu.replace(/(api_key|ApiKey)=[^&]*/gi, '');
   return { init: vdir + init, segs: main.split('\n').filter((l) => l && !l.startsWith('#')).map((l) => vdir + l), base: vdir };
 }
-async function jfRange(p: JfPlay, name: string, from: number, to: number): Promise<string> {
-  const parts = [Buffer.from(await (await jfGet(p.init)).arrayBuffer())];
-  for (let s = from; s <= to && s < p.segs.length; s++) parts.push(Buffer.from(await (await jfGet(p.segs[s])).arrayBuffer()));
-  return cat(name, parts);
+/** a range of Jellyfin's pieces three ways: as Jellyfin sends them, as the BFF passes them on (edit lists baked in), and as
+ *  the BFF passes the picture alone for the gapless-language path (its audio cut out) */
+async function jfRange(p: JfPlay, name: string, from: number, to: number): Promise<{ raw: string; bff: string; video: string; videoShiftSec: number }> {
+  const init = Buffer.from(await (await jfGet(p.init)).arrayBuffer());
+  const segs: Buffer[] = [];
+  for (let s = from; s <= to && s < p.segs.length; s++) segs.push(Buffer.from(await (await jfGet(p.segs[s])).arrayBuffer()));
+  const edits = trackEdits(init);
+  if (!edits) throw new Error('jellyfin init not understood');
+  facts[`edits-${name}`] = edits;
+  const shifts = alignToVideo(edits);
+  const ids = audioIdsOfInit(init)!;
+  const vInit = dropEdits(stripAudioInit(init)!)!;
+  return {
+    raw: cat(name, [init, ...segs]),
+    bff: cat(`bff-${name}`, [dropEdits(init)!, ...segs.map((x) => (shifts.size ? shiftTracks(x, shifts)! : x))]),
+    video: cat(`video-${name}`, [vInit, ...segs.map((x) => stripAudioSegment(x, ids)!)]),
+    videoShiftSec: edits.find((e) => e.handler === 'vide')?.shiftSec ?? 0,
+  };
 }
 
 async function main() {
@@ -113,43 +128,53 @@ async function main() {
     const srcFlash = flashes(file, { editlist: true });
     add(clip, 'source (direct play)', offsets(srcFlash, beeps(file, { editlist: true })));
 
-    // sidecar: whole file from 0, a seek job, and the second language from 3:00
-    const whole = await sidecarRange(sc, `${clip}-a${aidx[0]}`, file, aidx[0], 0, lastSeg);
-    const scWhole = beeps(whole);
-    const seek = await sidecarRange(sc, `${clip}-seek-a${aidx[0]}`, file, aidx[0], seekSeg, Math.min(lastSeg, seekSeg + 3));
-    const scSeek = beeps(seek);
-    let scSwitch: number[] | null = null;
-    if (aidx[1] !== undefined) scSwitch = beeps(await sidecarRange(sc, `${clip}-a${aidx[1]}`, file, aidx[1], segmentOf(SWITCH_SEC), segmentOf(SWITCH_SEC) + 3));
-    sc.killPlay(clip);
-
-    // the sidecar on its own: its timeline against the source's (zero = the file's start, as Jellyfin's start_at_zero)
     const zero = (facts[`start-${clip}`] as { format?: number }).format || 0;
     const srcRel = srcFlash.map((x) => x - zero);
-    add(clip, 'sidecar vs source timeline', offsets(srcRel, scWhole));
-    add(clip, 'sidecar seek 7:13 vs source', offsets(srcRel, scSeek));
-
     const id = items.get(f);
-    if (!JF || !id) continue;
-    // Jellyfin's transcode: its own muxed audio against its video (the single-language path)
+    const sidecar = async (tag: string, shift: number) => {
+      const whole = beeps(await sidecarRange(sc, `${clip}-${tag}-a${aidx[0]}`, file, aidx[0], 0, lastSeg, shift));
+      const seek = beeps(await sidecarRange(sc, `${clip}-${tag}-seek-a${aidx[0]}`, file, aidx[0], seekSeg, Math.min(lastSeg, seekSeg + 3), shift));
+      const sw = aidx[1] !== undefined ? beeps(await sidecarRange(sc, `${clip}-${tag}-a${aidx[1]}`, file, aidx[1], segmentOf(SWITCH_SEC), segmentOf(SWITCH_SEC) + 3, shift)) : null;
+      sc.killPlay(`${clip}-${tag}`);
+      return { whole, seek, sw };
+    };
+    if (!JF || !id) {
+      // the sidecar on its own (no video delay): its timeline against the source's (zero = the file's start)
+      const a = await sidecar('solo', 0);
+      add(clip, 'sidecar vs source timeline', offsets(srcRel, a.whole));
+      add(clip, 'sidecar seek 7:13 vs source', offsets(srcRel, a.seek));
+      continue;
+    }
+    // Jellyfin from the start, and after a seek (a fresh play session, so it really restarts its transcode there)
     const p = await jfPlay(id, aidx[0]);
-    const jfWhole = await jfRange(p, `${clip}-jf.mp4`, 0, p.segs.length - 1);
-    const jfFl = flashes(jfWhole);
-    facts[`jf-first-flash-${clip}`] = jfFl[0];
-    add(clip, 'jellyfin hls (own audio)', offsets(jfFl, beeps(jfWhole)));
-    const jfSeekFile = await jfRange(p, `${clip}-jf-seek.mp4`, seekSeg - 0, Math.min(p.segs.length - 1, seekSeg + 3));
-    const jfSeekFl = flashes(jfSeekFile);
-    add(clip, 'jellyfin hls seek 7:13 (own audio)', offsets(jfSeekFl, beeps(jfSeekFile)));
-    // the gapless-language path: Jellyfin's picture + the sidecar's sound on one timeline
-    add(clip, 'sidecar + jf video, from start', offsets(jfFl, scWhole));
-    add(clip, 'sidecar + jf video, seek 7:13', offsets(jfSeekFl, scSeek));
-    add(clip, 'sidecar seek vs jf continuous', offsets(jfFl, scSeek), 'restart must not move the timeline');
-    if (scSwitch) add(clip, 'sidecar switch @3:00 + jf video', offsets(jfFl, scSwitch));
-    // a full video transcode (low bitrate forces it) keeps the same timeline
+    const jw = await jfRange(p, `${clip}-jf.mp4`, 0, p.segs.length - 1);
+    const ps = await jfPlay(id, aidx[0]);
+    const js = await jfRange(ps, `${clip}-jf-seek.mp4`, seekSeg, Math.min(ps.segs.length - 1, seekSeg + 3));
+    const jfFl = flashes(jw.raw);
+    const jfSeekFl = flashes(js.raw);
+    add(clip, 'before: jellyfin as sent (own audio)', offsets(jfFl, beeps(jw.raw)));
+    add(clip, 'jellyfin video: seek vs continuous', offsets(jfFl, jfSeekFl), 'flash vs flash');
+    // single-language path, as the BFF serves it: MSE view and edit-list view are the same (no edit lists left)
+    const bFl = flashes(jw.bff);
+    add(clip, 'jf hls via BFF (own audio)', offsets(bFl, beeps(jw.bff)));
+    add(clip, 'jf hls via BFF, players applying edits', offsets(flashes(jw.bff, { editlist: true }), beeps(jw.bff, { editlist: true })));
+    add(clip, 'jf hls via BFF, seek 7:13', offsets(flashes(js.bff), beeps(js.bff)));
+    // gapless-language path: the BFF's video-only picture + the sidecar's sound
+    const vFl = flashes(jw.video);
+    const vSeekFl = flashes(js.video);
+    const sc1 = await sidecar('jf', jw.videoShiftSec);
+    facts[`marks-${clip}`] = { videoShiftSec: jw.videoShiftSec, vFlashes: vFl.slice(0, 4), vSeekFlashes: vSeekFl.slice(0, 6), scBeeps: sc1.whole.slice(0, 4), scSeekBeeps: sc1.seek.slice(0, 8) };
+    console.log(clip, JSON.stringify(facts[`marks-${clip}`]));
+    add(clip, 'sidecar + video, from start', offsets(vFl, sc1.whole));
+    add(clip, 'sidecar + video, seek 7:13', offsets(vSeekFl, sc1.seek));
+    add(clip, 'sidecar seek vs continuous video', offsets(vFl, sc1.seek));
+    if (sc1.sw) add(clip, 'sidecar switch @3:00 + video', offsets(vFl, sc1.sw));
+    // a full video transcode (a low bitrate forces it)
     const pt = await jfPlay(id, aidx[0], 2_000_000);
-    const jfT = await jfRange(pt, `${clip}-jf-tc.mp4`, 0, 20);
-    const jfTFl = flashes(jfT);
-    add(clip, 'jellyfin video transcode (own audio)', offsets(jfTFl, beeps(jfT)));
-    add(clip, 'sidecar + jf video transcode', offsets(jfTFl, scWhole));
+    const jt = await jfRange(pt, `${clip}-jf-tc.mp4`, 0, 20);
+    add(clip, 'jf video transcode via BFF (own audio)', offsets(flashes(jt.bff), beeps(jt.bff)));
+    const sc2 = jt.videoShiftSec === jw.videoShiftSec ? sc1 : await sidecar('tc', jt.videoShiftSec);
+    add(clip, 'sidecar + video transcode', offsets(flashes(jt.video), sc2.whole));
   }
   sc.close();
   const bad = rows.filter((r) => r.n === 0 || Math.abs(r.worst) > LIMIT_MS);

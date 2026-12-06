@@ -1,5 +1,6 @@
 // LiveCatalog: the BFF's brain. Merges Jellyfin (what is on the NAS, users, playback) with Seerr (all of TMDB,
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
+import type { TrackEdit } from './fmp4';
 import { rankRelated } from '../../shared/catalog/related';
 import { BRANDS } from '../../shared/catalog/brands';
 import { seasonalNow } from '../../shared/catalog/collections';
@@ -130,6 +131,8 @@ export interface PlayToken {
   livePreview?: boolean;
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/audiohls.ts); memory only */
   multi?: MultiAudio;
+  /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
+  av?: { edits?: TrackEdit[]; initUrl?: string };
 }
 
 export interface MultiAudio {

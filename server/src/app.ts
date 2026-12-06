@@ -90,7 +90,7 @@ import { HealthBook } from './source-health';
 import { registerSportsDataRoutes } from './sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, markAdSegments, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './livehls';
-import { audioIdsOfInit, stripAudioInit, stripAudioSegment } from './fmp4';
+import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './fmp4';
 import { AudioSidecar, SEG_SEC, audioPlaylist, withAudioRenditions } from './audiohls';
 import { envNum } from './speed';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './hardening';
@@ -1363,6 +1363,19 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const audioSidecar = new AudioSidecar({ cacheDir: cfg.cacheDir, maxJobs: envNum(process.env, 'AUDIO_SIDECAR_JOBS', 4), readRate: envNum(process.env, 'AUDIO_SIDECAR_READRATE', 4) });
   app.addHook('onClose', async () => audioSidecar.close());
   const HLS_TYPE = 'application/vnd.apple.mpegurl';
+  // the picture's presentation delay (its init's edit list), which the sidecar's sound is placed on. Players load the video's
+  // init first; if an audio segment is asked for before it, it is fetched here (or waited for, up to 8 s)
+  const videoShiftOf = async (pt: NonNullable<ReturnType<typeof catalog.playTokens.get>>, s: NonNullable<ReturnType<typeof catalog.sessions.get>>): Promise<number> => {
+    for (let i = 0; i < 80 && !pt.av?.edits; i++) {
+      if (pt.av?.initUrl) {
+        const ir = await fetchImpl(pt.av.initUrl, { headers: { Authorization: catalog.jf.authHeader(s.token) }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+        if (ir?.ok) pt.av.edits = trackEdits(Buffer.from(await ir.arrayBuffer())) ?? undefined;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return pt.av?.edits?.find((e) => e.handler === 'vide')?.shiftSec ?? 0;
+  };
   const evsiuAudio = async (req: FastifyRequest<{ Params: { tok: string; '*': string } }>, reply: FastifyReply, pt: NonNullable<ReturnType<typeof catalog.playTokens.get>>, s: NonNullable<ReturnType<typeof catalog.sessions.get>>, rest: string) => {
     const m = pt.multi;
     if (!m) return reply.code(410).send({ error: 'Stream link expired' });
@@ -1389,7 +1402,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (pl) return reply.header('content-type', HLS_TYPE).header('cache-control', 'no-store').send(audioPlaylist(m.durationSec, `${base}/evsiu/a/${idx}`));
     const seg = sg![2] === 'init.mp4' ? 'init' : Number(sg![3]);
     if (seg !== 'init' && seg >= Math.ceil(m.durationSec / SEG_SEC)) return reply.code(404).send({ error: 'Past the end' });
-    const buf = await audioSidecar.read(`${tok}-${idx}`, m.file, idx, seg);
+    const buf = await audioSidecar.read(`${tok}-${idx}`, m.file, idx, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s));
     if (!buf) return reply.code(504).send({ error: 'The audio track isn’t ready', code: 'audio_timeout' });
     return reply.header('content-type', 'audio/mp4').header('cache-control', 'private, max-age=300').header('content-length', String(buf.length)).send(buf);
   };
@@ -1484,20 +1497,38 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (isHls) (app as unknown as { healer?: Healer }).healer?.kick();
       return reply.code(504).send({ error: 'The NAS didn’t answer for this part of the video', code: 'upstream_timeout' });
     }
-    // gapless audio: Jellyfin's fMP4 video pieces carry an audio track of their own; the player must get the picture alone
-    const piece = pt.multi && upstream.ok && req.method === 'GET' ? /\/hls1\/main\/(-?\d+)\.mp4$/.exec(rest) : null;
-    if (piece && pt.multi) {
+    // Jellyfin's fMP4 HLS pieces. A/V sync: every track's edit list (video B-frame delay, AAC priming) is baked into the
+    // fragment times and dropped, so MSE (which ignores edit lists) and AVPlayer / Media3 (which apply them) all present sound
+    // and picture together (fmp4.ts). Gapless audio: the picture goes out alone (its audio is cut; the BFF serves the languages).
+    const piece = upstream.ok && req.method === 'GET' ? /\/hls1\/main\/(-?\d+)\.mp4$/.exec(rest) : null;
+    if (piece) {
       const raw = Buffer.from(await upstream.arrayBuffer());
+      const av = (pt.av ??= {});
+      const initUrl = url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4');
+      av.initUrl = initUrl;
+      const learn = (init: Buffer) => {
+        av.edits = trackEdits(init) ?? undefined;
+        if (pt.multi) pt.multi.audioIds = audioIdsOfInit(init) ?? undefined;
+      };
       let out: Buffer | null = null;
       if (piece[1] === '-1') {
-        pt.multi.audioIds = audioIdsOfInit(raw) ?? undefined;
-        out = stripAudioInit(raw);
+        learn(raw);
+        const base = pt.multi ? stripAudioInit(raw) : raw;
+        out = base && (av.edits ? dropEdits(base) : base);
       } else {
-        if (!pt.multi.audioIds) {
-          const ir = await fetchImpl(url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4'), { headers }).catch(() => null);
-          if (ir?.ok) pt.multi.audioIds = audioIdsOfInit(Buffer.from(await ir.arrayBuffer())) ?? undefined;
+        if (!av.edits || (pt.multi && !pt.multi.audioIds)) {
+          const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
+          if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
         }
-        out = pt.multi.audioIds ? stripAudioSegment(raw, pt.multi.audioIds) : null;
+        if (pt.multi) out = pt.multi.audioIds ? stripAudioSegment(raw, pt.multi.audioIds) : null;
+        else {
+          const shifts = av.edits ? alignToVideo(av.edits) : new Map<number, number>();
+          out = shifts.size ? shiftTracks(raw, shifts) : raw;
+          if (!out) {
+            req.log.warn({ piece: piece[1] }, 'a/v sync: fragment times not understood, served as is');
+            out = raw;
+          }
+        }
       }
       if (!out) return reply.code(502).send({ error: 'Unexpected video segment layout', code: 'segment_layout' });
       pt.est.add(out.length, Math.max(1, Date.now() - started0));

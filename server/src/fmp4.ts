@@ -201,3 +201,134 @@ export function audioIdsOfInit(init: Buffer): Set<number> | null {
   const moov = top && find(top, 'moov');
   return moov ? audioTrackIds(init, moov) : null;
 }
+
+// ---------- timeline: edit lists baked into the fragments ----------
+//
+// MSE (hls.js on Chrome, Edge, the Fire TV WebView) ignores an fMP4 edit list; AVPlayer and Media3 apply it. ffmpeg puts
+// two things there: a video track's B-frame delay (its first frame is presented 2 frames after decode time 0) and an AAC
+// encoder's priming (1024 samples before the first real one). Ignored on one track and not the other, they move sound
+// against picture by 20-85 ms (measured by tests/av-sync, A/V sync report 2026-12). So the BFF bakes each track's edit
+// into its fragments' baseMediaDecodeTime and removes the edit lists: every player then sees one and the same timeline.
+
+export interface TrackEdit {
+  id: number;
+  handler: string;
+  timescale: number;
+  /** seconds a player that applies the edit list presents this track's samples EARLIER than their raw timestamps (media_time minus any leading empty edit) */
+  shiftSec: number;
+}
+
+const u32 = (b: Buffer, p: number) => b.readUInt32BE(p);
+
+/** each track of an init segment with the presentation shift its edit list asks for (0 without one); null when not understood */
+export function trackEdits(init: Buffer): TrackEdit[] | null {
+  const top = boxes(init);
+  const moov = top && find(top, 'moov');
+  const mk = moov && kids(init, moov);
+  if (!mk) return null;
+  const mvhd = find(mk, 'mvhd');
+  if (!mvhd) return null;
+  const mvV1 = init.readUInt8(mvhd.start + mvhd.headerSize) === 1;
+  const movieScale = u32(init, mvhd.start + mvhd.headerSize + (mvV1 ? 20 : 12));
+  const out: TrackEdit[] = [];
+  for (const trak of mk.filter((x) => x.type === 'trak')) {
+    const k = kids(init, trak);
+    const tkhd = k && find(k, 'tkhd');
+    const mdia = k && find(k, 'mdia');
+    const md = mdia && kids(init, mdia);
+    const mdhd = md && find(md, 'mdhd');
+    const hdlr = md && find(md, 'hdlr');
+    if (!k || !tkhd || !mdhd || !hdlr) return null;
+    const id = init.readUInt8(tkhd.start + tkhd.headerSize) === 1 ? u32(init, tkhd.start + tkhd.headerSize + 20) : u32(init, tkhd.start + tkhd.headerSize + 12);
+    const mdV1 = init.readUInt8(mdhd.start + mdhd.headerSize) === 1;
+    const timescale = u32(init, mdhd.start + mdhd.headerSize + (mdV1 ? 20 : 12));
+    const handler = init.toString('latin1', hdlr.start + hdlr.headerSize + 8, hdlr.start + hdlr.headerSize + 12);
+    let shiftSec = 0;
+    const edts = find(k, 'edts');
+    const ek = edts && kids(init, edts);
+    const elst = ek && find(ek, 'elst');
+    if (elst && timescale > 0 && movieScale > 0) {
+      const v1 = init.readUInt8(elst.start + elst.headerSize) === 1;
+      const n = u32(init, elst.start + elst.headerSize + 4);
+      let p = elst.start + elst.headerSize + 8;
+      let empty = 0;
+      for (let i = 0; i < n; i++) {
+        const dur = v1 ? Number(init.readBigUInt64BE(p)) : u32(init, p);
+        const mt = v1 ? Number(init.readBigInt64BE(p + 8)) : init.readInt32BE(p + 4);
+        p += v1 ? 20 : 12;
+        if (mt === -1) {
+          empty += dur / movieScale; // an empty edit delays the track
+          continue;
+        }
+        shiftSec = mt / timescale - empty;
+        break;
+      }
+    }
+    out.push({ id, handler, timescale, shiftSec });
+  }
+  return out;
+}
+
+/** the init segment with every edit list turned into a `free` box (same size: offsets elsewhere stay valid) */
+export function dropEdits(init: Buffer): Buffer | null {
+  const top = boxes(init);
+  const moov = top && find(top, 'moov');
+  const mk = moov && kids(init, moov);
+  if (!mk) return null;
+  const out = Buffer.from(init);
+  for (const trak of mk.filter((x) => x.type === 'trak')) {
+    const k = kids(init, trak);
+    if (!k) return null;
+    for (const e of k.filter((x) => x.type === 'edts')) out.write('free', e.start + 4, 'latin1');
+  }
+  return out;
+}
+
+/** add `ticks` (per track id, in that track's timescale; may be negative) to the baseMediaDecodeTime of each traf; null when
+ *  not understood or when a time would go below 0 */
+export function shiftTracks(seg: Buffer, ticksById: Map<number, number>): Buffer | null {
+  const top = boxes(seg);
+  if (!top) return null;
+  const out = Buffer.from(seg);
+  for (const moof of top.filter((x) => x.type === 'moof')) {
+    const mk = kids(seg, moof);
+    if (!mk) return null;
+    for (const traf of mk.filter((x) => x.type === 'traf')) {
+      const k = kids(seg, traf);
+      const tfhd = k && find(k, 'tfhd');
+      if (!k || !tfhd) return null;
+      const ticks = ticksById.get(u32(seg, tfhd.start + tfhd.headerSize + 4));
+      if (!ticks) continue;
+      const tfdt = find(k, 'tfdt');
+      if (!tfdt) return null;
+      const q = tfdt.start + tfdt.headerSize;
+      if (seg.readUInt8(q) === 1) {
+        const v = seg.readBigUInt64BE(q + 4) + BigInt(ticks);
+        if (v < 0n) return null;
+        out.writeBigUInt64BE(v, q + 4);
+      } else {
+        const v = u32(seg, q + 4) + ticks;
+        if (v < 0 || v > 0xffffffff) return null;
+        out.writeUInt32BE(v, q + 4);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * How far to move each track so all of them present on the timeline of the picture, with no edit list anywhere: the
+ * video keeps its raw timestamps (its B-frame delay included, as MSE shows it) and every other track is moved by
+ * (video shift - its own shift). Map of track id → ticks in that track's timescale (tracks needing no move are left out).
+ */
+export function alignToVideo(edits: TrackEdit[]): Map<number, number> {
+  const video = edits.find((e) => e.handler === 'vide');
+  const vs = video?.shiftSec ?? 0;
+  const out = new Map<number, number>();
+  for (const e of edits) {
+    if (e === video) continue;
+    const ticks = Math.round((vs - e.shiftSec) * e.timescale);
+    if (ticks) out.set(e.id, ticks);
+  }
+  return out;
+}

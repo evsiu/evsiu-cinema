@@ -9,9 +9,17 @@
 //
 // Segments are exactly 180 AAC frames (3.84 s at 48 kHz; also exactly 192 Opus frames) so every ffmpeg job — the first one, or the one started by a
 // seek — cuts at the same boundaries and a seek never changes what segment N means.
+//
+// Timeline (A/V sync, measured by tests/av-sync): segment N starts at exactly N × 3.84 s of the FILE's timeline (zero = the
+// file's start, as Jellyfin's video), whatever the audio track's own start: every job seeks with -ss (0 included) and pads
+// the gap before a late-starting track with silence (aresample first_pts=0), instead of -copyts timestamps that the MP4
+// muxer re-based to the job's first sample (a track starting 0.5 s late played 0.5 s early). The encoder's priming lives
+// in an edit list that MSE ignores: it is baked into the fragment times and the edit list removed (server/src/fmp4.ts),
+// and the picture's own presentation delay is added so sound lands on Jellyfin's video as every player shows it.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { dropEdits, trackEdits } from './fmp4';
 
 export const SEG_SEC = 3.84;
 
@@ -129,16 +137,22 @@ export function ffmpegArgs(file: string, index: number, startSeg: number, dir: s
   return [
     '-hide_banner', '-loglevel', 'error', '-nostdin',
     ...(readRate > 0 ? ['-readrate', String(readRate), '-readrate_initial_burst', '40'] : []),
-    ...(t > 0 ? ['-ss', t.toFixed(3)] : []),
+    '-ss', t.toFixed(3),
     '-i', file,
     '-map', `0:${index}`, '-vn', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
-    '-copyts',
+    '-af', 'aresample=async=1:first_pts=0',
     ...audioCodecArgs(codec), '-ac', '2', '-ar', '48000',
     '-f', 'hls', '-hls_time', String(SEG_SEC), '-hls_playlist_type', 'event', '-hls_list_size', '0',
     '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments+temp_file',
     '-start_number', String(startSeg), '-hls_segment_filename', join(dir, '%d.m4s'),
     join(dir, 'out.m3u8'),
   ];
+}
+
+/** 48 kHz ticks to add to a job's fragment times: its start segment, minus the encoder priming, plus the video's delay
+ *  (never below 0: with no video delay the first 21 ms of priming stay at the very start of the file) */
+export function audioShiftTicks(startSeg: number, primingSec: number, videoShiftSec: number): number {
+  return Math.max(0, Math.round((startSeg * SEG_SEC + videoShiftSec - primingSec) * 48000));
 }
 
 export class AudioSidecar {
@@ -243,18 +257,24 @@ export class AudioSidecar {
     return p;
   }
 
-  /** the segment's bytes with an absolute timeline (an init segment is segment "init"), or null when it cannot be made */
-  async read(key: string, file: string, index: number, seg: number | 'init'): Promise<Buffer | null> {
-    if (seg === 'init') {
-      const f = await this.init(key, file, index);
-      return f ? readFile(f) : null;
-    }
+  private priming = new Map<string, number>();
+
+  /**
+   * The segment's bytes on the picture's timeline (an init segment is segment "init"), or null when it cannot be made.
+   * `videoShiftSec` is the presentation delay of the video this audio goes with (its edit list: fmp4.ts trackEdits).
+   */
+  async read(key: string, file: string, index: number, seg: number | 'init', videoShiftSec = 0): Promise<Buffer | null> {
+    const initFile = await this.init(key, file, index);
+    if (!initFile) return null;
+    const init = await readFile(initFile);
+    if (!this.priming.has(key)) this.priming.set(key, trackEdits(init)?.find((e) => e.handler === 'soun')?.shiftSec ?? 0);
+    if (seg === 'init') return dropEdits(init) ?? init;
     const r = await this.segment(key, file, index, seg);
     if (!r) return null;
     const buf = await readFile(r.path);
-    // ffmpeg's MP4 muxer starts every job's timeline at 0 (the offset goes into an edit list that hls.js and MSE ignore),
-    // so a job that began at segment N has to be moved to N * SEG_SEC here
-    return r.startSeg ? shiftTfdt(buf, Math.round(r.startSeg * SEG_SEC * 48000)) : buf;
+    // every job's fragments start at 0 (the MP4 muxer re-bases them): move a job that began at segment N to N × 3.84 s, the
+    // priming out of the way and onto the picture's presentation delay
+    return shiftTfdt(buf, audioShiftTicks(r.startSeg, this.priming.get(key) ?? 0, videoShiftSec));
   }
 
   private async segment(key: string, file: string, index: number, seg: number, timeoutMs = 25_000): Promise<{ path: string; startSeg: number } | null> {
