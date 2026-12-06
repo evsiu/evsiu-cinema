@@ -3,6 +3,7 @@
 // r5-*.png screenshots at 1920×1080.
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { press } from './support/dpad';
 
 const SHOTS = 'test-results/screens';
 mkdirSync(SHOTS, { recursive: true });
@@ -43,11 +44,12 @@ test('add profile (admin): name, poster avatar picked with the D-pad, kids limit
   const focusedId = () => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? '');
   const isTile = (t: string) => /^avatar-(?!tab-|search|upload|remove)/.test(t);
   const seen: string[] = [];
-  for (let i = 0; i < 12 && !isTile(await focusedId()); i++) { seen.push(await focusedId()); await page.keyboard.press('ArrowDown'); }
+  // settled presses: the D-pad governor takes one move per painted frame and drops a press that waited too long
+  for (let i = 0; i < 12 && !isTile(await focusedId()); i++) { seen.push(await focusedId()); await press(page, 'ArrowDown'); }
   console.log('focus path', seen.join(' > '), '=>', await focusedId());
   expect(await focusedId(), 'D-pad reaches a tile').toMatch(/^avatar-/);
   expect(isTile(await focusedId())).toBe(true);
-  await page.keyboard.press('ArrowRight');
+  await press(page, 'ArrowRight');
   const picked = await focusedId();
   expect(isTile(picked)).toBe(true);
   await page.keyboard.press('Enter');

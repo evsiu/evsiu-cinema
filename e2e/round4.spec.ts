@@ -50,16 +50,14 @@ test('search: the single-row keyboard types, results are grouped Apple-style', a
   await expect(page.getByTestId('search-input')).toHaveValue('to');
 });
 
-test('player: Down opens the tab strip (Info · InSight · Episodes · Subtitles · Audio); tabs open their panel below', async ({ page }) => {
+test('player: Menu opens the tab strip (Info · InSight · Episodes · Subtitles · Audio); tabs open their panel below', async ({ page }) => {
   await signIn(page);
   await page.goto('/play/s-lowtide?episode=s-lowtide-s1e2');
   await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video.currentTime ?? 0), { timeout: 30_000 }).toBeGreaterThan(0.5);
   await page.getByTestId('vp-playpause').focus();
-  // scrubber → buttons → strip; if the controls auto-hid meanwhile (slow machine), one Down opens the strip directly
-  for (let i = 0; i < 3 && !(await page.getByTestId('player-strip').isVisible()); i++) {
-    await page.keyboard.press('ArrowDown');
-    await page.waitForTimeout(150);
-  }
+  // the remote's Menu key opens the strip (Down at the bar's bottom edge no longer does: the Fire TV bug, playerKeys.ts); Up from
+  // the scrub bar is the other way in (zk-player-keys covers it)
+  await page.keyboard.press('ContextMenu');
   await expect(page.getByTestId('player-strip')).toBeVisible();
   await expect(page.getByTestId('strip-info')).toHaveAttribute('data-focused', 'true');
   await expect(page.getByTestId('info-panel')).toBeVisible();

@@ -398,7 +398,8 @@ test('PWA: manifest, icons and service worker are served', async ({ request }) =
   for (const i of manifest.icons) expect((await request.get(`/${i.src}`)).ok()).toBe(true);
   const sw = await request.get('/sw.js');
   expect(sw.ok()).toBe(true);
-  expect(await sw.text()).toContain('evsiu-cinema-v1');
+  // the shell cache is named per build (web/vite.config.ts SW_PLACEHOLDER: a new build never serves the old shell)
+  expect(await sw.text()).toMatch(/const VERSION = 'evsiu-shell-[^']+'/);
   const cfg = await (await request.get('/api/config')).json();
   expect(cfg.mode).toBe('mock');
 });

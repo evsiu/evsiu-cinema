@@ -112,10 +112,9 @@ test('focus in / out: poster scale 1.10 + lift −8 px in 300 ms, tile 1.08, out
   await signIn(page);
   await page.keyboard.press('ArrowDown'); // Seasons & holidays (Home's first stop under the hero since v39)
   await page.keyboard.press('ArrowDown'); // brand shelf
-  await page.keyboard.press('ArrowDown'); // Up Next's Manage button (zk-manage: one more stop between the brand shelf and the row)
   await page.keyboard.press('ArrowDown'); // Up Next (16:9 tiles)
   await expect.poll(async () => parseMatrix((await styleOf(page, '.land-card.is-focused .fx-lift', ['transform']))?.transform ?? ''), { timeout: 3000 }).toEqual({ scale: 1.08, ty: -8 });
-  await page.keyboard.press('ArrowDown'); // Recently played's Manage button (zk-manage)
+  await page.keyboard.press('ArrowDown'); // Recently played (a row's Manage button is no stop on the way down: FTV-4)
   const r = await pace(page, 'focus-move (desktop)', () => page.keyboard.press('ArrowDown'), 450, { budget: false }); // first poster row
   const focused = '.poster-card.is-focused .fx-lift, .top10-card.is-focused .fx-lift';
   const end = parseMatrix((await styleOf(page, focused, ['transform']))!.transform);
@@ -130,8 +129,8 @@ test('focus in / out: poster scale 1.10 + lift −8 px in 300 ms, tile 1.08, out
   expect(parseMatrix(out.transform).scale).toBe(1);
   expect((await styleOf(page, '.is-focused .fx-shadow', ['opacity']))!.opacity).toBe('1');
   // mid-animation sample (Web Animations API): the next poster's running transform transition is 300 ms long and,
-  // part-way through, its scale is between 1.0 and 1.1 (Down from Recently played's Manage pill lands on the row's right-most card, so the step is Left)
-  await page.keyboard.press('ArrowLeft');
+  // part-way through, its scale is between 1.0 and 1.1 (the row is entered on its first card, so the step is Right)
+  await page.keyboard.press('ArrowRight');
   const sample = await page.evaluate(
     () =>
       new Promise<{ duration: number; progress: number; scale: number } | null>((resolve) => {
@@ -403,13 +402,13 @@ test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip sli
 test('prefers-reduced-motion: focus, sidebar, Ken Burns, page push and FLIP don’t move — opacity changes only', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await signIn(page, '?glass=full');
-  // down to the first rail of cards (settled presses: past the seasons and brand shelves and Up Next's Manage button)
-  for (let i = 0; i < 8 && !(await page.locator('.row-track .fx.is-focused').count()); i++) await press(page, 'ArrowDown');
+  // down to the first poster row (settled presses; Enter on a poster opens its title page, on Up Next it would play)
+  for (let i = 0; i < 10 && !(await page.locator('.poster-card.is-focused, .top10-card.is-focused').count()); i++) await press(page, 'ArrowDown');
   await page.waitForTimeout(300);
   expect((await styleOf(page, '.is-focused .fx-lift', ['transition-duration']))!['transition-duration']).toBe('0s');
   expect((await styleOf(page, '.is-focused .fx-tilt', ['transform']))!.transform).toBe('none');
   expect(await page.evaluate(() => (document.querySelector('.hero-img.kenburns') as HTMLElement | null)?.getAnimations().map((a) => (a as CSSAnimation).animationName) ?? [])).not.toContain('kenburns');
-  expect((await styleOf(page, '.sidebar', ['transition-property']))!['transition-property']).toBe('opacity, visibility');
+  // (the sidebar is gone: the top tab bar replaced it; its reduced-motion rule in apple.css / round9.css has nothing to match)
   expect((await styleOf(page, '.main', ['transition-property']))!['transition-property']).toBe('opacity, visibility');
   await expect(page.locator('.poster-card.is-focused, .top10-card.is-focused, .land-card.is-focused')).toHaveCount(1);
   await page.keyboard.press('Enter');
@@ -484,10 +483,12 @@ for (const mode of ['desktop', 'TV'] as const) {
         }
       }, 400);
       await throttle(1);
-      // full glass: Ken Burns runs while the hero has focus and pauses in the rows / offscreen
-      await signIn(page, '?glass=full');
+      // full glass: Ken Burns runs while the hero has focus and pauses in the rows / offscreen (fx=full: Effects Auto is lite on a
+      // 4-core runner and on TVs, and lite has no Ken Burns)
+      await signIn(page, '?glass=full&fx=full');
       await page.mouse.move(0, 0);
-      expect(await kb()).toBe(true);
+      // the TV layout holds the hero picture still (tv.css: a 1080p repaint every frame is too much for a Fire Stick)
+      expect(await kb()).toBe(mode !== 'TV');
       await throttle(4);
       await fps('hero idle, full glass (Ken Burns)', null);
       await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)

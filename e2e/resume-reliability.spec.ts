@@ -54,7 +54,7 @@ test('Back (Escape) from the player saves the exact spot, and the next Play star
 test('web layout: Back docks the mini player (it keeps reporting); closing the mini player saves the spot', async ({ page }) => {
   await signIn(page, 'edison', 'web');
   const t0 = await playTo(page, 22);
-  await page.keyboard.press('Escape');
+  await leavePlayer(page); // Back (the first one only hides a visible bar while playing)
   await expect(page.getByTestId('mini-player')).toBeVisible();
   await page.evaluate(() => { (window as unknown as W).__evsiuReports.length = 0; });
   const t = await T(page);
