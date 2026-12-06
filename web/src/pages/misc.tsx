@@ -88,6 +88,8 @@ export function SportsPage() {
   const leagues = useMemo(() => aroundLeagues(settings.favoriteTeams), [settings.favoriteTeams]);
   const around = useAround(leagues);
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
+  // the badge counts channels that are showing sport right now (a sports programme or a live event on them), not every channel in the sports group (that read as "94 live")
+  const liveNowCount = watch.onNow.filter((x) => x.p?.isSports || x.ev).length;
   const stage = useMemo(() => stageItems(watch.onNow, around.data ?? [], guide.data ?? [], favs), [watch.onNow, around.data, guide.data, favs]);
   // Watch opens first when there is something to watch (live now, recorded, scheduled); otherwise the scores
   const [picked, setPicked] = useState<View | null>(() => {
@@ -128,7 +130,7 @@ export function SportsPage() {
           <SegGoo sel={view} />
           {(['home', 'watch', 'scores'] as const).map((v) => (
             <Focusable key={v} focusKey={`SPORTS-view-${v}`} className={`seg${view === v ? ' on' : ''}`} selected={view === v} onEnter={() => choose(v)} testId={`sports-view-${v}`}>
-              {v === 'watch' ? <>Watch{watch.onNow.length > 0 && <span className="sw-badge">{watch.onNow.length} live</span>}</> : v === 'home' ? 'Home' : 'Leagues'}
+              {v === 'watch' ? <>Watch{liveNowCount > 0 && <span className="sw-badge">{liveNowCount} live</span>}</> : v === 'home' ? 'Home' : 'Leagues'}
             </Focusable>
           ))}
         </FocusSection>

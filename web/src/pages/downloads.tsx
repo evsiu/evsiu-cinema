@@ -67,7 +67,7 @@ export function DownloadsPage() {
             <Focusable className="btn btn-capsule btn-solid" focusKey="DL-EMPTY-movies" onEnter={() => nav('/movies')} testId="downloads-browse-movies">
               Browse movies
             </Focusable>
-            <Focusable className="btn btn-pill" focusKey="DL-EMPTY-shows" onEnter={() => nav('/shows')} testId="downloads-browse-shows">
+            <Focusable className="btn btn-capsule" focusKey="DL-EMPTY-shows" onEnter={() => nav('/shows')} testId="downloads-browse-shows">
               Browse shows
             </Focusable>
           </FocusSection>

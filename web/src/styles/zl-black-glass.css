@@ -27,20 +27,22 @@ body .sx2::before, body .sx2 .f1h::before, body .sx2.sports-page::before, body .
 /* ---------- 3. one liquid-glass material (the search bar's): top bar, buttons, chips, round controls ---------- */
 :root:not(.glass-lite):not([data-theme='day']) :is(.tabbar, .route-back, .icon-btn, .btn, .btn-capsule, .btn-primary, .chip:not(.on), .tab-chip, .btn-pill):not(.is-focused):not(:focus-visible):not(.on) {
   background-color: rgba(var(--lg-rgb, 14, 15, 20), 0.26) !important;
-  background-image: var(--lg-sheen, linear-gradient(152deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 44%)) !important;
-  -webkit-backdrop-filter: blur(10px) saturate(var(--lg-sat, 180%)) brightness(var(--lg-bri, 1)) !important;
-  backdrop-filter: blur(10px) saturate(var(--lg-sat, 180%)) brightness(var(--lg-bri, 1)) !important;
+  background-image: var(--gl-spec, none), var(--lg-sheen, linear-gradient(152deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 44%)) !important;
   box-shadow: var(--lg-edge, inset 0 1px 0 rgba(255, 255, 255, 0.38)), 0 0 0 0.5px var(--lg-hair, rgba(255, 255, 255, 0.14)), 0 8px 24px -10px rgba(0, 0, 0, 0.6) !important;
   color: #fff;
   border: 0 !important;
 }
+/* the frost where the lens (the bubble refraction, glass/manager.ts) is not live; where it is, its own inline filter stays in charge */
+:root:not(.glass-lite):not([data-theme='day']) :is(.tabbar, .route-back, .icon-btn, .btn, .btn-capsule, .btn-primary, .chip:not(.on), .tab-chip, .btn-pill):not([data-gl='lens']):not(.is-focused):not(:focus-visible):not(.on) {
+  -webkit-backdrop-filter: blur(10px) saturate(var(--lg-sat, 180%)) brightness(var(--lg-bri, 1)) !important;
+  backdrop-filter: blur(10px) saturate(var(--lg-sat, 180%)) brightness(var(--lg-bri, 1)) !important;
+}
 /* Play / Resume: the brightest piece of glass on the page */
 :root:not(.glass-lite):not([data-theme='day']):not(.kbd) .metal-pill :is(.btn-capsule, .btn-primary),
 :root:not(.glass-lite):not([data-theme='day']) .metal-pill :is(.btn-capsule, .btn-primary):not(.is-focused):not(:focus-visible) {
-  background-color: rgba(255, 255, 255, 0.16) !important;
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.06) 60%) !important;
-  -webkit-backdrop-filter: blur(14px) saturate(190%) brightness(1.05) !important;
-  backdrop-filter: blur(14px) saturate(190%) brightness(1.05) !important;
+  background-color: rgba(18, 24, 34, 0.55) !important;
+  background-image: var(--gl-spec, none), linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02) 55%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 14px 30px -16px rgba(0, 0, 0, 0.8) !important;
 }
 html.glass-lite .metal-pill :is(.btn-capsule, .btn-primary):not(.is-focused) { background: rgba(70, 74, 86, 0.9) !important; color: #fff; }
 
@@ -52,11 +54,12 @@ html.glass-lite .metal-pill :is(.btn-capsule, .btn-primary):not(.is-focused) { b
 /* the focus lift used to scale the pill past its ring (a grey crescent showed outside the metal on both ends): the ring and pill stay one size */
 .metal-pill > .btn, .metal-pill > .btn.is-focused { transform: none !important; }
 .metal-pill::before {
-  content: ''; position: absolute; inset: -2px; border-radius: inherit; z-index: 2; pointer-events: none; padding: 2px;
-  background: conic-gradient(from var(--mp-a), #f4f6fa, #7d8592 12%, #e9edf3 24%, #5d6471 38%, #fbfcfe 50%, #8a919e 63%, #dde2ea 76%, #656c79 88%, #f4f6fa);
+  /* a fine lit edge like the search bar's: one pixel, bright where the light hits, glass-clear elsewhere, drifting slowly */
+  content: ''; position: absolute; inset: -1px; border-radius: inherit; z-index: 2; pointer-events: none; padding: 1px;
+  background: conic-gradient(from var(--mp-a), rgba(255,255,255,.9), rgba(255,255,255,.14) 14%, rgba(190,200,215,.5) 28%, rgba(255,255,255,.1) 42%, rgba(255,255,255,.85) 54%, rgba(255,255,255,.12) 68%, rgba(200,210,225,.45) 82%, rgba(255,255,255,.9));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  opacity: 0.9; animation: mp-spin 9s linear infinite;
+  opacity: 0.95; animation: mp-spin 14s linear infinite;
 }
 @keyframes mp-spin { to { --mp-a: 360deg; } }
 html.glass-lite .metal-pill::before, html[data-lite] .metal-pill::before, html.layout-tv .metal-pill::before { animation: none; }
@@ -73,3 +76,25 @@ html body .page .info-grid .info-pair { background: none !important; box-shadow:
 @media (max-width: 760px) { .details-grid .facts-col, .info-grid .facts-col { grid-template-columns: 1fr 1fr; } }
 
 .info-grid .source-col { gap: 0.35rem; }
+
+/* ---------- 6. action rows level: every button in a row of actions shares one height, one baseline, one text size (Downloads' two Browse buttons were different sizes and sat at different heights) ---------- */
+.state-actions { display: flex; align-items: center; justify-content: center; gap: 0.8rem; flex-wrap: wrap; }
+.dl-actions { display: flex; align-items: center; gap: 0.6rem; }
+.state-actions .btn:not(.btn-circle), .dl-actions .btn:not(.btn-circle) { min-height: 3rem; padding-block: 0; padding-inline: 1.6rem; display: inline-flex; align-items: center; justify-content: center; font-size: 1rem; line-height: 1; margin: 0; }
+html.layout-tv .state-actions .btn:not(.btn-circle), html.layout-tv .dl-actions .btn:not(.btn-circle) { min-height: 4rem; }
+
+/* ---------- 7. Download controls on show / movie pages: same height as the season picker beside them, centred on one line; the per-episode circle starts exactly under the episode text ---------- */
+.season-picker { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
+.season-picker .season-select { display: flex; align-items: center; }
+.season-btn, .dl-menu-btn, .dl-btn:not(.dl-ep) { height: 2.6rem; min-height: 2.6rem; padding-block: 0; display: inline-flex; align-items: center; box-sizing: border-box; }
+.dl-menu-wrap { align-items: center; }
+.dl-ep { margin-left: 0 !important; }
+.ep-cell .dl-ep { align-self: flex-start; }
+
+/* ---------- 8. the resume wheel on cards (Up Next, Continue, Watch again): lighter and smaller, clear glass with a hairline, thin strokes, lifted above the progress bar instead of sitting on it ---------- */
+.pw-chip { left: 0.6rem !important; bottom: 1.5rem !important; width: 1.7rem !important; height: 1.7rem !important; padding: 0.22rem !important; background: rgba(255, 255, 255, 0.1) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 0 0 0.5px rgba(255, 255, 255, 0.2) !important; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.pw-chip .pw * { stroke-width: 1.5px !important; }
+html.layout-tv .pw-chip { width: 2.3rem !important; height: 2.3rem !important; bottom: 1.8rem !important; }
+@media (max-width: 760px) { .pw-chip { width: 1.6rem !important; height: 1.6rem !important; } }
+/* the big Play / Resume wheel inside the capsule: the same thin line */
+.btn-capsule .pw * { stroke-width: 1.7px !important; }
