@@ -1,7 +1,7 @@
 # evsiu Media security review, October 2026
 
 What was reviewed: the BFF (`server/src`), the SPA's service worker and session handling, and how the app is deployed
-(LAN `http://192.168.12.90:8473`, NPM in front of `media.evsiu.com`, Tailscale, a planned Cloudflare Tunnel). The
+(LAN `http://<nas-ip>:8473`, NPM in front of `media.evsiu.com`, Tailscale, a planned Cloudflare Tunnel). The
 review covered the full path a guest account takes: invite, profile, sign-in, browse, request, play, stream, and
 deletion. Every finding listed as **fixed** has a contract test (Fastify `inject` against `buildApp` with the fakes in
 `tests/contract`). Each of those tests failed on the code before the fix and passes after it. A multi-user simulation
@@ -94,10 +94,10 @@ observable.
 
 1. **Video and full use from outside the home: Tailscale, not the tunnel.** Share only the NAS node with guests
    (admin console → Machines → Share). Add an ACL so that shared users reach **only NPM's 443**
-   (`192.168.12.90:443`), not Jellyfin `:8096`, the arr UIs, TrueNAS or Proxmox:
+   (`<nas-ip>:443`), not Jellyfin `:8096`, the arr UIs, TrueNAS or Proxmox:
    ```jsonc
    // tailnet policy file
-   "grants": [{ "src": ["autogroup:shared"], "dst": ["192.168.12.90/32"], "ip": ["tcp:443"] }]
+   "grants": [{ "src": ["autogroup:shared"], "dst": ["<nas-ip>/32"], "ip": ["tcp:443"] }]
    ```
    Guests know their Jellyfin user name and PIN, which is their Jellyfin password. If Jellyfin `:8096` is reachable,
    they can bypass every BFF rule (request budgets, the kids certification check, the screen limit) and use
@@ -129,10 +129,10 @@ observable.
 | Where | What |
 |---|---|
 | evsiu-cinema env (`.env`) | `CF_ACCESS_TEAM_DOMAIN=<team>` and `CF_ACCESS_AUD=<AUD tag>` (Zero Trust → Access → Applications → media.evsiu.com → Overview). `ALLOWED_HOSTS=` only if you open the app under a name other than `media.evsiu.com`, an IP or `*.ts.net` (e.g. `nas.local`). Optional: `EPISODE_GET_DAILY` (default 20), `EPISODE_GET_4K=all`, `WATCH_TOGETHER_SCOPE=all`, `CSP` (`off` / a custom policy). |
-| evsiu-cinema env (TrueNAS app) | `TRUSTED_PROXIES=192.168.12.90/32,127.0.0.0/8` (drop `172.16.0.0/12`) |
+| evsiu-cinema env (TrueNAS app) | `TRUSTED_PROXIES=<nas-ip>/32,127.0.0.0/8` (drop `172.16.0.0/12`) |
 | NPM | `/data/nginx/custom/http_top.conf` (`set_real_ip_from <cloudflared>/32; real_ip_header CF-Connecting-IP;`) and `/data/nginx/custom/server_proxy.conf` (overwrite `X-Forwarded-For` / `X-Real-IP` / `CF-Connecting-IP` with `$remote_addr`), as in SECURITY.md. The cinema proxy host forwards `X-Forwarded-Proto` (the default), so HSTS turns on. |
 | Cloudflare Zero Trust | An Access application for `media.evsiu.com` (email OTP, session ≤ 24 h, no Bypass). Tunnel public hostnames point to NPM only. |
-| Tailscale | A grant for shared users to `192.168.12.90:443` only. Subnet-router SNAT check (RUNBOOK §8.5.3): if Tailscale clients show as a `192.168.12.x` address, keep that address out of `LAN_CIDRS`. |
+| Tailscale | A grant for shared users to `<nas-ip>:443` only. Subnet-router SNAT check (RUNBOOK §8.5.3): if Tailscale clients show as a `192.168.12.x` address, keep that address out of `LAN_CIDRS`. |
 | Jellyfin dashboard | Don't publish `:8096` beyond the Docker network, LAN and Tailscale. Users → each guest → "Maximum failed login attempts" = 5 (Jellyfin's own lockout for direct logins). |
 
 ## Residual risks
@@ -164,7 +164,7 @@ observable.
 
 ## Simulation (`npx tsx scripts/securitysim.ts`)
 
-The real BFF runs with `TRUSTED_PROXIES=192.168.12.90/32`, `LAN_CIDRS=192.168.12.0/24`, `REQUIRE_ADMIN_2FA=true` and
+The real BFF runs with `TRUSTED_PROXIES=<nas-ip>/32`, `LAN_CIDRS=192.168.12.0/24`, `REQUIRE_ADMIN_2FA=true` and
 `EPISODE_GET_DAILY=1`, against the contract fakes (Jellyfin, Seerr with quotas, a small Sonarr). The 16 MB film is paced
 at 16 Mbps so a stream can be cut while it flows.
 
