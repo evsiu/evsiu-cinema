@@ -264,7 +264,11 @@ async function imageBytesHome(browser) {
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${LIVE}/profiles`);
   await page.getByTestId('profile-edison').click();
-  // profiles open with one tap (no PINs)
+  // the live-fake Jellyfin gives this admin account a password (the same step the b9-perf live spec takes)
+  if (await page.getByTestId('pin-password').waitFor({ timeout: 3000 }).then(() => true, () => false)) {
+    await page.getByTestId('pin-password').fill('1234');
+    await page.getByTestId('pin-password-go').click();
+  }
   await page.waitForSelector('[data-testid="home"]');
   await page.waitForTimeout(3000);
   const res = await page.evaluate(() => performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/img')).map((e) => ({ bytes: e.encodedBodySize || e.transferSize, name: e.name })));
