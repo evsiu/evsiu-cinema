@@ -73,13 +73,13 @@ const quote = (s: string) => s.replace(/["\r\n]/g, ' ').trim();
  * `variantUrl` turns Jellyfin's relative variant URI into the URL the player should fetch; `audioUri` is the playlist URL
  * of one rendition. Returns null when the master has no variant to attach to.
  */
-export function withAudioRenditions(master: string, renditions: AudioRendition[], selected: number, variantUrl: (rel: string) => string, audioUri: (index: number) => string, audioCodec = 'mp4a.40.2'): string | null {
+export function withAudioRenditions(master: string, renditions: AudioRendition[], selected: number, variantUrl: (rel: string) => string, audioUri: (index: number) => string, audioCodec = 'mp4a.40.2', channels = 2): string | null {
   const lines = master.split(/\r?\n/);
   const out: string[] = [];
   let attached = false;
   const media = renditions.map((r) => {
     const on = r.index === selected;
-    return `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="evsiu-aud",NAME="${quote(r.name) || `Track ${r.index}`}",LANGUAGE="${/^[a-z]{2,3}$/i.test(r.lang) && r.lang !== 'und' ? r.lang.toLowerCase() : 'und'}",DEFAULT=${on ? 'YES' : 'NO'},AUTOSELECT=YES,CHANNELS="2",URI="${audioUri(r.index)}"`;
+    return `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="evsiu-aud",NAME="${quote(r.name) || `Track ${r.index}`}",LANGUAGE="${/^[a-z]{2,3}$/i.test(r.lang) && r.lang !== 'und' ? r.lang.toLowerCase() : 'und'}",DEFAULT=${on ? 'YES' : 'NO'},AUTOSELECT=YES,CHANNELS="${channels}",URI="${audioUri(r.index)}"`;
   });
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
@@ -135,7 +135,7 @@ const audioCodecArgs = (c: AudioCodec) => (c === 'opus' ? ['-c:a', 'libopus', '-
 /** ffmpeg's AAC encoder delay: 1024 samples at 48 kHz (Opus carries its pre-skip in dOps, which decoders apply) */
 export const AAC_PRIMING_SEC = 1024 / 48000;
 
-export function ffmpegArgs(file: string, index: number, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac'): string[] {
+export function ffmpegArgs(file: string, index: number, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac', channels = 2): string[] {
   const t = startSeg * SEG_SEC;
   return [
     '-hide_banner', '-loglevel', 'error', '-nostdin',
@@ -144,7 +144,7 @@ export function ffmpegArgs(file: string, index: number, startSeg: number, dir: s
     '-i', file,
     '-map', `0:${index}`, '-vn', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
     '-af', 'aresample=async=1:first_pts=0',
-    ...audioCodecArgs(codec), '-ac', '2', '-ar', '48000',
+    ...audioCodecArgs(codec), '-ac', String(codec === 'aac' ? channels : 2), '-ar', '48000',
     '-f', 'hls', '-hls_time', String(SEG_SEC), '-hls_playlist_type', 'event', '-hls_list_size', '0',
     '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments+temp_file',
     '-start_number', String(startSeg), '-hls_segment_filename', join(dir, '%d.m4s'),
@@ -197,7 +197,7 @@ export class AudioSidecar {
     const dir = this.dirFor(key);
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
-    const proc = spawn(this.ffmpeg, ffmpegArgs(file, index, seg, dir, this.readRate, this.o.codec), { stdio: ['ignore', 'ignore', 'pipe'] });
+    const proc = spawn(this.ffmpeg, ffmpegArgs(file, index, seg, dir, this.readRate, this.o.codec, this.chans.get(key) ?? 2), { stdio: ['ignore', 'ignore', 'pipe'] });
     const job: Job = { key, dir, start: seg, proc, done: false, lastUse: this.now() };
     let err = '';
     proc.stderr?.on('data', (c: Buffer) => {
@@ -240,7 +240,7 @@ export class AudioSidecar {
         const dir = `${this.dirFor(key)}-init`;
         await rm(dir, { recursive: true, force: true });
         await mkdir(dir, { recursive: true });
-        const args = ffmpegArgs(file, index, 0, dir, 0, this.o.codec);
+        const args = ffmpegArgs(file, index, 0, dir, 0, this.o.codec, this.chans.get(key) ?? 2);
         args.splice(args.indexOf('-i') + 2, 0, '-t', '1');
         await new Promise<void>((resolve) => {
           const proc = spawn(this.ffmpeg, args, { stdio: 'ignore' });
@@ -261,6 +261,11 @@ export class AudioSidecar {
   }
 
   private priming = new Map<string, number>();
+  private chans = new Map<string, number>();
+  /** the channel count a rendition is made with (what Jellyfin would have sent: 2, or up to 6 for a surround setup); set before its first read */
+  layout(key: string, channels: number): void {
+    if (!this.chans.has(key)) this.chans.set(key, Math.max(1, Math.min(6, Math.round(channels) || 2)));
+  }
 
   /**
    * The segment's bytes on the picture's timeline (an init segment is segment "init"), or null when it cannot be made.

@@ -55,14 +55,14 @@ describe('client classification', () => {
     expect(multiAudioGate({ ...base, clientClass: resolveClientClass({ caps: { cls: 'tizen' } }, undefined) })).toBe('tizen');
     expect(multiAudioGate({ ...base, clientClass: resolveClientClass({ caps: { cls: 'chromium' } }, UA.fireTvChrome) })).toBeNull();
   });
-  it("one language: Jellyfin's audio, unless Jellyfin converts it to stereo (its converted audio is 0.3-1 s late after a seek)", () => {
+  it("one language: Jellyfin's audio when it copies the track, the BFF's when Jellyfin converts it (0.3-1 s late after a seek)", () => {
     const one = { protocol: 'hls' as const, isLive: false, preview: false, path: '/x', audioTracks: 1 };
     const url = (codecs: string, ch: number) => `/a?SegmentContainer=mp4&AudioCodec=${codecs}&TranscodingMaxAudioChannels=${ch}`;
     expect(multiAudioGate({ ...one, transcodingUrl: url('aac', 2), audioCodec: 'truehd' })).toBeNull();
     expect(multiAudioGate({ ...one, transcodingUrl: url('aac', 2), audioCodec: 'DCA' })).toBeNull();
     expect(multiAudioGate({ ...one, transcodingUrl: url('aac,ac3', 2), audioCodec: 'ac3' })).toBe('single-audio'); // a stream copy: exact
     expect(multiAudioGate({ ...one, transcodingUrl: url('aac', 2), audioCodec: 'aac' })).toBe('single-audio');
-    expect(multiAudioGate({ ...one, transcodingUrl: url('ac3,eac3', 6), audioCodec: 'truehd' })).toBe('single-audio'); // surround stays on Jellyfin's track
+    expect(multiAudioGate({ ...one, transcodingUrl: url('aac,opus', 6), audioCodec: 'ac3' })).toBeNull(); // a 5.1 conversion: the BFF's track, also 5.1
     expect(multiAudioGate({ ...one, transcodingUrl: '/a?SegmentContainer=mp4', audioCodec: 'dts' })).toBe('single-audio');
   });
 });

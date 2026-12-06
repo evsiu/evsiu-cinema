@@ -55,6 +55,9 @@ function duration(file: string): number {
 
 // ---------- sidecar ----------
 async function sidecarRange(sc: AudioSidecar, key: string, file: string, index: number, from: number, to: number, videoShiftSec = 0): Promise<string> {
+  // made like a play on a surround setup would get it (up to 5.1, as Jellyfin's conversion would have been)
+  const ch = Number(spawnSync(process.env.FFPROBE ?? 'ffprobe', ['-v', 'error', '-select_streams', String(index), '-show_entries', 'stream=channels', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout.trim()) || 2;
+  sc.layout(key, Math.min(ch, 6));
   const init = await sc.read(key, file, index, 'init');
   if (!init) throw new Error(`sidecar: no init for ${key}`);
   const parts = [init];

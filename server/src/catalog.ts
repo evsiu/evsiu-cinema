@@ -85,7 +85,7 @@ import { HttpError } from './errors';
 import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from './headstore';
 import { LiveTvService } from './livetv';
 import type { PlaybackInfoResponse, UserDto } from './jellyfin';
-import { multiAudioGate, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from './play-latency';
+import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from './play-latency';
 import type { MediaCaps } from '../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
 import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type LedgerRow } from '../../shared/ledger';
@@ -146,6 +146,8 @@ export interface MultiAudio {
   jfQuery: string;
   /** track ids of the audio inside Jellyfin's video segments (learned from the init segment, then cut out of every segment) */
   audioIds?: Set<number>;
+  /** channels of the BFF's renditions: what Jellyfin's transcode would have put out (2, or up to 6), never more than the track has */
+  channels?: number;
 }
 
 export interface PlayOptions {
@@ -2669,6 +2671,7 @@ export class LiveCatalog {
           selected: chosen,
           jfPath: m[1],
           jfQuery: m[2].replace(/(^|&)(api_key|ApiKey)=[^&]*/gi, ''),
+          channels: Math.min(transcodeChannels(src.TranscodingUrl) ?? 2, streams.find((x) => x.Type === 'Audio' && x.Index === chosen)?.Channels ?? 2, 6),
         };
         url = `${streamBase}/evsiu/master.m3u8`;
         multiGate = 'ok';
