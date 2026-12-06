@@ -131,20 +131,25 @@ test('crawl: every control on every page does something, with no errors', async 
       if (!(await loc.isVisible().catch(() => false))) continue;
       const before = { url: page.url(), html: await page.evaluate(() => (() => { let h = 5381; const t = document.body.innerHTML; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h); })()) };
       let requests = 0;
+      let chooser = false; // a file picker (Import a watch history) opens the system dialog: nothing changes in the page, but it did something
       const onReq = (r: { url(): string }) => { if (r.url().includes('/api/')) requests++; };
+      const onChooser = () => { chooser = true; };
       page.on('request', onReq);
+      page.on('filechooser', onChooser);
       try {
         await loc.click({ timeout: 3000 });
       } catch (e) {
         outcomes.push({ page: path, control: c.sel, label: c.label, effect: `click failed: ${String(e).slice(0, 80)}` });
         page.off('request', onReq);
+        page.off('filechooser', onChooser);
         continue;
       }
       await page.waitForTimeout(600);
       page.off('request', onReq);
+      page.off('filechooser', onChooser);
       const after = { url: page.url(), html: await page.evaluate(() => (() => { let h = 5381; const t = document.body.innerHTML; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h); })()) };
       const dialog = await page.locator('.modal, .sheet, [role="dialog"], .toast').count();
-      const effect = after.url !== before.url ? `navigated ${new URL(after.url).pathname}` : dialog ? 'dialog/toast' : after.html !== before.html ? 'dom changed' : requests ? `requests ${requests}` : 'NOTHING';
+      const effect = after.url !== before.url ? `navigated ${new URL(after.url).pathname}` : chooser ? 'file picker' : dialog ? 'dialog/toast' : after.html !== before.html ? 'dom changed' : requests ? `requests ${requests}` : 'NOTHING';
       outcomes.push({ page: path, control: c.sel, label: c.label, effect });
       if (effect === 'NOTHING') problems.push({ page: path, kind: 'dead control', detail: `${c.sel} "${c.label}"` });
     }
