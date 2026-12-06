@@ -157,7 +157,7 @@ Challenge** → DNS provider *Cloudflare* → credentials `dns_cloudflare_api_to
 open: the challenge is a TXT record, and NPM renews it by itself.
 
 **8.2 Proxy hosts** (NPM → Hosts → Proxy Hosts) → `http://192.168.12.91:<port>`, each with that certificate, *Force
-SSL*, *HTTP/2*, *Websockets support*: `media.evsiu.com` → 8095 (plus README's `/api/stream/` no-buffering block under
+SSL*, *HTTP/2*, *Websockets support*: `media.evsiu.com` → 8095 (plus the `/api/stream/` no-buffering block from [docs/deploy-standalone.md](../docs/deploy-standalone.md) under
 *Advanced*), `jellyfin.evsiu.com` → 8096, `requests.evsiu.com` → 5055.
 
 **8.3 AdGuard Home** (TrueNAS) → Filters → DNS rewrites: `media.evsiu.com`, `jellyfin.evsiu.com`,
@@ -289,7 +289,7 @@ Resource owner *evsiu* → *Only select repositories*: `evsiu-cinema` → Reposi
 `curl -sI http://192.168.12.91:8095/get/firetv` → `302` to `/get/evsiu-cinema-androidtv.apk`. Token expired → the
 container turns unhealthy → the watchdog tells you.
 
-**Usenet backend: NzbDav ↔ AltMount** (README "Usenet backend"). In `.env`: `USENET_BACKEND=altmount` and
+**Usenet backend: NzbDav ↔ AltMount** ([docs/playback.md](../docs/playback.md)). In `.env`: `USENET_BACKEND=altmount` and
 `altmount` instead of `usenet-direct` in `COMPOSE_PROFILES` → `./seed.sh` (re-points rclone, writes AltMount's
 first-run config) → `docker compose up -d --remove-orphans` → `docker compose run --rm setup apply` (creates the
 AltMount admin, replaces the *NzbDav* download client with *AltMount* in Radarr ×2, Sonarr ×2 and Sportarr) →

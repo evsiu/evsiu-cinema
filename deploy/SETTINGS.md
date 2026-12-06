@@ -69,10 +69,10 @@ audio needs the Shield (Best quality, "Send to Shield").
 
 | Option | On demand | Keep | F/J | Reason |
 |---|---|---|---|---|
-| Trickplay extraction (+ during scan) | **off** | on | F | reading a file to make trickplay downloads the whole file from Usenet (README "Pre-warming") |
+| Trickplay extraction (+ during scan) | **off** | on | F | reading a file to make trickplay downloads the whole file from Usenet ([docs/playback.md](../docs/playback.md#pre-warming-and-eviction)) |
 | Chapter image extraction | **off** | on (scheduled task, not during scan) | F | same |
 | LUFS loudness scan | **off** | off | F/J | reads the whole audio stream; only useful for music |
-| Real-time monitoring | **off** | off | F | inotify does not work on NFS or FUSE; Radarr/Sonarr/Sportarr *Connect → Jellyfin* refresh after each import instead. *`config/jellyfin-server.md` said on; README's later analysis said off — off is right* |
+| Real-time monitoring | **off** | off | F | inotify does not work on NFS or FUSE; Radarr/Sonarr/Sportarr *Connect → Jellyfin* refresh after each import instead. *`config/jellyfin-server.md` said on; the later analysis in docs/playback.md said off — off is right* |
 | Media segment provider "Intro Skipper" | **disabled** | enabled | J | fingerprinting reads the first ~25 % of every episode's audio = a Usenet download per episode. *jellyfin-server.md said on for everything; README says off for on demand* |
 | Embedded titles / extras titles / episode infos | off | off | J | release names in tags are noise |
 | Save local metadata / trickplay with media | off | off | J | keep NFO/trickplay out of the symlink folders |
@@ -190,7 +190,7 @@ Sportarr, *full sync*. Every torrent indexer gets **Minimum Seeders 3** (raised 
 | `--vfs-read-chunk-size 32M --vfs-read-chunk-size-limit 32M` | | J | README; fixed chunks match NzbDav's article fetches |
 | `--buffer-size 64M --vfs-read-ahead 256M` | | J | README decision. NzbDav's guide suggests `--buffer-size 0M` to avoid double caching; 64 MB × open files is bounded anonymous memory (~0.5 GB, inside rclone's 2 GB limit) |
 | `--dir-cache-time 30s --poll-interval 0` | | J | new imports appear within 30 s; WebDAV has no change polling |
-| **`--links`**, **`--use-cookies`** | | F | **required by NzbDav** (symlinks; no re-auth per request — NzbDav setup guide). *Missing from README's flags; added here* |
+| **`--links`**, **`--use-cookies`** | | F | **required by NzbDav** (symlinks; no re-auth per request — NzbDav setup guide). *Missing from the flags in docs/playback.md; added here* |
 | `--allow-other --uid 568 --gid 568 --umask 002` | | F | other containers (568) must read the mount |
 
 ### qBittorrent (through Gluetun/Mullvad)
