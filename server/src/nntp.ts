@@ -135,9 +135,10 @@ class NntpConn {
           a = await c.status();
         }
         if (a.code !== 281) {
-          // 481 / 482 = the login is wrong: retrying only burns connections. 502 here is the usual "too many connections".
+          // 481 / 482 = the login is wrong: retrying only burns connections. 502 here is the usual "too many connections" (7 Dec 2026: AltMount
+          // may hold all 100 of the Newshosting account's connections, so this checker's login is turned away), so it is not called an auth failure.
           const bad = a.code === 481 || a.code === 482;
-          throw new NntpError(`auth failed (${a.code})`, !bad, a.code);
+          throw new NntpError(a.code === 502 ? 'too many connections at login (502): the provider is at its connection limit' : `auth failed (${a.code})`, !bad, a.code);
         }
       }
     } catch (e) {

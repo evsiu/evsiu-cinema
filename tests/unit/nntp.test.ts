@@ -61,6 +61,19 @@ describe('NntpClient', () => {
     expect(r[0].detail).toMatch(/greeting 502/);
   });
 
+  it('a 502 at login (provider at its connection limit) is transient and is called that, not an auth failure', async () => {
+    srv.authError = '502 Too many connections for this account';
+    const nz = buildNzb('c2', [{ name: 'x.mkv', segments: 3 }]);
+    srv.publish(nz);
+    const r = await mk({ retries: 2 }).statMany(nz.ids['x.mkv']);
+    expect(r.map((x) => x.state)).toEqual(Array(3).fill('error'));
+    expect(r[0].detail).toMatch(/too many connections at login \(502\)/);
+    expect(r[0].detail).not.toMatch(/auth failed/);
+    srv.authError = null;
+    const ok = await mk().statMany(nz.ids['x.mkv']);
+    expect(ok.every((x) => x.state === 'present')).toBe(true);
+  });
+
   it('socket resets mid-window are retried; 4xx/5xx other than 430/423 are errors, not missing', async () => {
     srv.resetOnStat = 3;
     const nz = buildNzb('d', [{ name: 'x.mkv', segments: 80 }]);
