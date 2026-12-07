@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -132,6 +132,29 @@ describe.skipIf(!hasFfmpeg)('AudioSidecar with real ffmpeg', () => {
     expect(tfdt(s2!)).toBeCloseTo(2 * SEG_SEC - PRIMING, 3);
     expect(tfdt(s3!)).toBeCloseTo(3 * SEG_SEC - PRIMING, 1);
     expect(side.active).toBeLessThanOrEqual(3);
+  }, 60_000);
+  it('an init segment in use is kept past 30 min; one unread for 30 min is swept', async () => {
+    let t = 0;
+    const s2 = new AudioSidecar({ cacheDir: join(dir, 'sweep'), readRate: 0, now: () => t });
+    try {
+      const initPath = join(dir, 'sweep', 'audio-hls', 'k-9-init', 'init.mp4');
+      expect(await s2.read('k-9', file, 1, 'init')).toBeTruthy();
+      // a film playing: a segment every few seconds, 40 minutes on
+      for (let min = 5; min <= 40; min += 5) {
+        t = min * 60_000;
+        expect(await s2.read('k-9', file, 1, 0)).toBeTruthy();
+        s2.sweep();
+        await new Promise((r) => setTimeout(r, 100));
+        expect(existsSync(initPath)).toBe(true);
+      }
+      // nobody has read it for 31 min: it goes
+      t += 31 * 60_000;
+      s2.sweep();
+      await new Promise((r) => setTimeout(r, 200));
+      expect(existsSync(initPath)).toBe(false);
+    } finally {
+      s2.close();
+    }
   }, 60_000);
   it('different tracks are really different audio', async () => {
     const hz = (init: Buffer, seg: Buffer) => {

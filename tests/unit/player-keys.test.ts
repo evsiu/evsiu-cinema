@@ -22,7 +22,7 @@ describe('classifyKey', () => {
     expect(classifyKey(ev('ContextMenu', 93))).toBe('menu');
   });
   it('raw Android KeyEvent codes (no key name)', () => {
-    for (const [code, want] of [[19, 'up'], [20, 'down'], [21, 'left'], [22, 'right'], [23, 'ok'], [4, 'back'], [85, 'playpause'], [126, 'play'], [127, 'pause'], [90, 'ff'], [89, 'rew'], [82, 'menu']] as const) {
+    for (const [code, want] of [[19, 'up'], [20, 'down'], [21, 'left'], [22, 'right'], [23, 'ok'], [4, 'back'], [85, 'playpause'], [126, 'play'], [127, 'pause'], [90, 'ff'], [89, 'rew'], [82, 'menu'], [166, 'chup'], [167, 'chdown'], [272, 'ff'], [273, 'rew']] as const) {
       expect(classifyKey(ev('', code))).toBe(want);
       expect(classifyKey(ev('Unidentified', code))).toBe(want);
     }

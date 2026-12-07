@@ -70,6 +70,24 @@ export interface Watch {
   notifiedAt?: number;
 }
 
+/** a timer callback that skips its turn while the previous run of `fn` is still going (errors are swallowed: the next turn tries again) */
+export function noOverlap(fn: () => Promise<unknown>): () => void {
+  let running = false;
+  return () => {
+    if (running) return;
+    running = true;
+    void fn().catch(() => undefined).finally(() => (running = false));
+  };
+}
+
+/**
+ * What a "Notify me" watch is waiting for: the episode it was set on (an episode Get), else the title. Asking about the title for an
+ * episode watch said "ready" as soon as ANY episode of the show was on the NAS, so the notification came before the episode had landed.
+ */
+export function watchStatus(c: { status(s: Session, titleId: string, lane: Lane): Promise<StatusResponse>; episodeStatus(s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse> }, s: Session, w: Pick<Watch, 'titleId' | 'lane' | 'episodeId'>): Promise<StatusResponse> {
+  return w.episodeId?.startsWith('tmdbep-') ? c.episodeStatus(s, w.titleId, w.episodeId, w.lane) : c.status(s, w.titleId, w.lane);
+}
+
 /** a title's kind from the client, else what its id says (tmdb-tv-… is a show); jf-… ids can't tell */
 export function kindFor(titleId: string, given?: unknown): TitleKind | undefined {
   if (given === 'movie' || given === 'show') return given;
@@ -381,7 +399,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       const live = [...catalog.sessions.values()].find((x) => x.userId === w.profile);
       const s: Session = live ?? ({ id: `watch:${w.profile}`, token: cfg.jellyfinApiKey, userId: w.profile, profile: { id: w.profile, name: '', avatarSeed: w.profile, isAdmin: false, isKids: false, hasPin: false }, seerrUserId: w.seerrUser, username: '' } as Session);
       try {
-        const st = await catalog.status(s, w.titleId, w.lane);
+        const st = await watchStatus(catalog, s, w);
         if (st.event.step === 'ready') {
           await notifyReady(w);
           done++;
@@ -396,7 +414,9 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     return done;
   };
   const every = Math.max(10, Number(env.NOTIFY_EVERY_SEC ?? 60)) * 1000;
-  const tick = setInterval(() => void checkWatches().catch(() => 0), every);
+  // one round at a time: a round that takes longer than the interval (many watches, a slow Seerr) used to overlap the next, and
+  // both could find the same title ready and send the notification (and the phone push) twice
+  const tick = setInterval(noOverlap(checkWatches), every);
   tick.unref();
 
   // ---------- stack health (admin): one list of every service the app depends on, with timings ----------
@@ -498,6 +518,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       altQueue: catalog.altQueue ? { ...catalog.altQueue.counters, degraded: catalog.altQueue.degraded() ?? null } : null,
       arrDegraded: { ...degraded.counters, readErrors: arr.counters },
       readyProbe: readyProbe ? { enabled: readyProbe.enabled, counters: readyProbe.counters, verifying: readyGate ? { served: readyGate.verifyingServed, inFlight: readyGate.inFlight() } : null } : null,
+      integrity: (app as unknown as { integrity?: { status(): unknown } }).integrity?.status() ?? null,
       index: catalog.indexStats,
       records: timings.list({ days, limit, titleId: req.query.titleId }),
     };
@@ -517,9 +538,12 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     return { ...(lastAudit() ?? empty), running: auditRunning(), progress: auditProgress() };
   });
   // nightly at about 04:10 server time, with whichever admin session is signed in (a page build needs one)
+  // (a 10-minute window checked every 5 min: once per night, not twice)
+  let auditNight = '';
   setInterval(() => {
     const now = new Date();
-    if (now.getHours() !== 4 || now.getMinutes() < 10 || now.getMinutes() >= 20) return;
+    if (now.getHours() !== 4 || now.getMinutes() < 10 || now.getMinutes() >= 20 || auditNight === now.toDateString() || auditRunning()) return;
+    auditNight = now.toDateString();
     const admin = [...catalog.sessions.values()].find((x) => x.profile.isAdmin);
     void (admin ? Promise.resolve(admin) : catalog.auditSession().catch(() => undefined)).then((who) => (who ? runCatalogAudit(catalog, who) : undefined)).then((r) => { if (r) app.log.info({ audit: r.summary }, 'catalog audit'); }).catch(() => undefined);
   }, 5 * 60_000).unref();

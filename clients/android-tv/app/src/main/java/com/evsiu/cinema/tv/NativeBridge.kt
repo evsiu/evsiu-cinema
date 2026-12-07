@@ -17,6 +17,9 @@ import com.evsiu.cinema.core.SoundOutput
  *   closePlayer(): void         close the native player without events (web took over after a channel zap)
  *   changeServer(): void        forget the server and show the first-run screen
  *   exitApp(): void             leave the app (Back on the profile screen / home root)
+ *   soundOutput(): string       Soundbar audio as JSON {"choice":"auto|best|dd|pcm","fallback":bool} ("sound:1"; web Settings > This TV)
+ *   setSoundOutput(choice)      pick it; clears the automatic step-down, applies from the next play
+ *   checkForUpdates(): void     open the update check ("update:1"; web Settings > This TV)
  *
  * Events flow back as `window.__evsiuNativeEvent(json)` (see PlayerHub / MainActivity). Only pages from the chosen
  * server are ever loaded into the WebView (MainActivity refuses other origins), so only that app sees this object.
@@ -30,8 +33,10 @@ class NativeBridge(private val activity: MainActivity) {
          * this flag is present); cc, pip, sleep, gestures (brightness/volume swipes), fx: native-only, listed for completeness.
          * ads: the owner's own ads on a live channel (cover the channel's own breaks, back to back until they end; no pre-roll, no clock break; the web app sends `ads` in the
          * spec and keeps ad channels in the web player when this flag is absent).
+         * sound / update: Soundbar audio and Check for updates rows in the web Settings page (hidden when absent).
          */
-        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1"
+        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1,sound:1,update:1"
+        private val SOUND_CHOICES = setOf("auto", "best", "dd", "pcm")
     }
 
     /** the measured caps and the Soundbar audio output they were measured for (the player can change it, or step down by itself) */
@@ -90,6 +95,27 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun changeServer() {
         activity.runOnUiThread { activity.changeServer() }
+    }
+
+    @JavascriptInterface
+    fun soundOutput(): String {
+        val prefs = Prefs(activity)
+        val choice = prefs.soundOutput.takeIf { it in SOUND_CHOICES } ?: "auto"
+        return "{\"choice\":\"$choice\",\"fallback\":${choice == "auto" && prefs.audioFallback}}"
+    }
+
+    /** the same choice as the player's Info panel: picking one clears the automatic step-down; the next capabilities() call re-measures */
+    @JavascriptInterface
+    fun setSoundOutput(choice: String) {
+        if (choice !in SOUND_CHOICES) return
+        val prefs = Prefs(activity)
+        prefs.soundOutput = choice
+        prefs.audioFallback = false
+    }
+
+    @JavascriptInterface
+    fun checkForUpdates() {
+        activity.runOnUiThread { activity.openUpdates(forceCheck = true) }
     }
 
     @JavascriptInterface

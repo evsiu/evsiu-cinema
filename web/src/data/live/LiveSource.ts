@@ -23,7 +23,8 @@ import type {
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
 import { PARTIAL } from '../pages';
-import { currentCaps } from '../../quality/detect';
+import { currentCaps, webEngineCaps } from '../../quality/detect';
+import { hasNativePlayer } from '../../native/bridge';
 import { CAST_CAPS } from '../../player/cast';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
@@ -32,6 +33,7 @@ import { categoryOf, effectivePrefs, ORIGINAL_AUDIO, rememberCategory } from '..
 import { LiveTogether } from './together';
 import { ackReport, noteReport, pending, queueReport, type QueuedReport } from '../progress-queue';
 import { adminScoped } from '../../../../shared/links';
+import { creditsStart } from '../../../../shared/up-next-rules';
 
 /** round 8 BFF routes (server/src/routes8.ts) */
 const API8 = {
@@ -736,18 +738,25 @@ export class LiveSource implements CinemaSource {
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void this.syncNotifications());
   }
 
-  startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean } = {}): Promise<PlaybackSession> {
+  startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean; noDirect?: boolean; webEngine?: boolean } = {}): Promise<PlaybackSession> {
     // full capability profile (codecs, HDR, passthrough, network cap) → the BFF builds the Jellyfin DeviceProfile from it;
     // Settings → Streaming quality (1080p / 720p) caps its picture size and the max bitrate (trailer previews keep theirs)
     // the profile's defaults, or what this title was set to on its page (shared/title-prefs.ts)
     const eff = effectivePrefs(this.getSettings(), titleId);
-    const q = applyStreamingQuality(currentCaps(), opts.extra === 'trailer' ? 'auto' : eff.quality, opts.maxBitrateMbps);
     const audioLang = eff.audioLang === ORIGINAL_AUDIO ? undefined : eff.audioLang;
-    // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
-    const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
+    // `webEngine`: inside the TV app, a session the web player plays itself (trailers, previews, a fallback) is built for the web
+    // view's own engine, not for the native player's abilities
+    const webEngine = opts.webEngine || (hasNativePlayer() && (opts.preview || opts.extra === 'trailer'));
+    const capsP = webEngine ? webEngineCaps() : Promise.resolve(currentCaps());
     // a position the device still holds (app killed mid-play) reaches the server first, so the resume point below is the newest of the two
     const held = pending(localStorage).length ? Promise.race([this.flushPositions(), new Promise<void>((r) => setTimeout(r, 1500))]) : Promise.resolve();
-    return held.then(() => this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }));
+    return Promise.all([capsP, held]).then(([base]) => {
+      const q = applyStreamingQuality(base, opts.extra === 'trailer' ? 'auto' : eff.quality, opts.maxBitrateMbps);
+      // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
+      const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
+      const { webEngine: _w, ...rest } = opts;
+      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true });
+    });
   }
 
   /** a session for a Google Cast receiver (H.264 + AAC, MP4/HLS): the BFF transcodes whatever it can't decode */
@@ -765,7 +774,9 @@ export class LiveSource implements CinemaSource {
     // screen in use for the per-profile limit); trailers / previews only ever send the stop.
     if (s.ephemeral && s.preview && event !== 'stop') return;
     const at = Date.now();
-    const q: QueuedReport = { itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, ...(s.durationSec ? { durationSec: s.durationSec } : {}), ...(s.segments?.find((x) => x.type === 'Outro')?.startSec ? { creditsAtSec: s.segments.find((x) => x.type === 'Outro')!.startSec } : {}) };
+    // where the credits start by the players' own rule (a trusted Outro marker, else a credits chapter): the server marks it watched from there
+    const credits = s.durationSec ? creditsStart({ dur: s.durationSec, outroStartSec: s.segments?.find((x) => x.type === 'Outro')?.startSec, chapters: s.chapters ?? [] }) : undefined;
+    const q: QueuedReport = { itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, ...(s.durationSec ? { durationSec: s.durationSec } : {}), ...(credits ? { creditsAtSec: credits } : {}) };
     const kv = typeof localStorage !== 'undefined' ? localStorage : undefined;
     // written first: if the app is killed before the answer, the next launch delivers it (with this time)
     if (kv && !s.ephemeral) queueReport(kv, q);
@@ -910,7 +921,15 @@ export class LiveSource implements CinemaSource {
     if (this.settingsPush) clearTimeout(this.settingsPush);
     this.settingsPush = setTimeout(() => {
       this.settingsPush = null;
-      void this.call(API.settings, { method: 'PUT', body: JSON.stringify({ settings: s }), background: true }).catch(() => undefined);
+      // the BFF stamps the write with ITS clock; keeping that stamp here (unless a newer change was made meanwhile) means syncSettings
+      // compares server time with server time. With the device's own clock a TV running a few minutes fast never adopted a newer change
+      // made on another device, and pushed its own older settings over it.
+      const key = this.key('settings.at');
+      void this.call<{ ok: boolean; at?: number }>(API.settings, { method: 'PUT', body: JSON.stringify({ settings: s }), background: true })
+        .then((r) => {
+          if (typeof r?.at === 'number' && r.at > 0 && load<number>(key, 0) === at) save(key, r.at);
+        })
+        .catch(() => undefined);
     }, 600);
   }
   /** per-profile settings live on the BFF (durable across browsers and devices); localStorage is the cache. Newest write wins. */

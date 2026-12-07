@@ -184,7 +184,7 @@ class MainActivity : TvActivity() {
         findViewById<Button>(R.id.retry).requestFocus()
     }
 
-    private fun openUpdates(forceCheck: Boolean = false) {
+    fun openUpdates(forceCheck: Boolean = false) {
         val d = UpdateDialog(this)
         updateDialog = d
         if (forceCheck) d.check(base) else d.show()

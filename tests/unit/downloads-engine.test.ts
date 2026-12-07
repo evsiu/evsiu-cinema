@@ -54,6 +54,34 @@ describe('download engine', () => {
     const a = await e.markPlayed('d1');
     expect(a!.rec.expiresAt).toBe(T0 + DEFAULT_DOWNLOAD_POLICY.afterPlayHours * 3600e3);
   });
+  it('a copy first played offline tells the server on the next sync and keeps the short clock', async () => {
+    let online = false;
+    const played = vi.fn(async () => { if (!online) throw new Error('offline'); return view({ firstPlayedAt: T0, expiresAt: T0 + 48 * 3600e3 }); });
+    const { e, meta } = make({ played, list: vi.fn(async () => [view()]) }); // the server still has the pre-play expiry
+    await e.start(opts);
+    await e.markPlayed('d1');
+    online = true;
+    await e.sync();
+    expect(played).toHaveBeenCalledTimes(2);
+    expect((await meta.get('d1'))!.rec.expiresAt).toBe(T0 + 48 * 3600e3);
+    // still offline for the played call: the local clock is not lengthened either
+    online = false;
+    const l = (await meta.get('d1'))!;
+    l.rec = { ...l.rec, firstPlayedAt: T0, expiresAt: T0 + 48 * 3600e3 };
+    await meta.put(l);
+    await e.sync();
+    expect((await meta.get('d1'))!.rec.expiresAt).toBe(T0 + 48 * 3600e3);
+  });
+  it('a resumed download reports its whole size', async () => {
+    const { e, api, meta } = make();
+    let calls = 0;
+    (e as never as { d: { fetchBuf: unknown } }).d.fetchBuf = async () => { if (++calls === 2) throw Object.assign(new Error('stop'), { name: 'AbortError' }); return new ArrayBuffer(100); };
+    const l = await e.start(opts);
+    expect(l.status).toBe('paused');
+    expect((await meta.get('d1'))!.bytesDone).toBe(100); // the first segment, saved with the pause
+    await e.resume('d1', async () => session);
+    expect(api.complete).toHaveBeenLastCalledWith('d1', 200);
+  });
   it('sweep deletes expired copies, files included', async () => {
     let t = T0;
     const { e, files, meta } = make({}, () => t);

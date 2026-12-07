@@ -86,6 +86,7 @@ services:
         bind:
           propagation: rslave
       - /mnt/apps/appdata/evsiu-ondemand/rclone-cache/vfsMeta/usenet:/rclone-meta:ro
+      - /mnt/apps/appdata/evsiu-ondemand/altmount/.nzbs:/altmount-nzbs:ro   # AltMount's stored NZBs: the PAR2 integrity check reads them (integrity.ts)
     ports:
       - "__EVSIU_PORT__:8080"   # install.sh picks a free host port (8095 is qBittorrent here); default 8473
     healthcheck:

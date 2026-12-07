@@ -228,7 +228,8 @@ export class Healer {
   }
 
   // ---------- probing ----------
-  private async localPath(path: string): Promise<string | null> {
+  /** the library path → the real file on the remote mount (inside WARM_ROOTS), or null */
+  async localPath(path: string): Promise<string | null> {
     let p = path;
     for (const [from, to] of this.cfg.pathMap) if (p.startsWith(from)) p = to + p.slice(from.length);
     if (p.includes('\0') || p.split('/').includes('..')) return null;

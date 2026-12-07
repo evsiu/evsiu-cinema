@@ -1,5 +1,6 @@
 // LiveCatalog: the BFF's brain. Merges Jellyfin (what is on the NAS, users, playback) with Seerr (all of TMDB,
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
+import { LandingScan } from './landing-scan';
 import type { TrackEdit } from './fmp4';
 import { rankRelated } from '../../shared/catalog/related';
 import { BRANDS } from '../../shared/catalog/brands';
@@ -168,6 +169,9 @@ export interface PlayOptions {
   rClientMbps?: number;
   /** the last session failed to decode (or the device has no HEVC): live channels must not be an HEVC-only source */
   avc?: boolean;
+  /** the client's player hit a damaged spot in the direct-played file: Jellyfin remuxes it to HLS (ffmpeg reads past what the
+   *  device's demuxer stops at); video and audio are still copied where the device plays them */
+  noDirect?: boolean;
   /** round 11: a muted trailer preview (with extra: 'trailer') — never counts as a screen against the stream limit */
   preview?: boolean;
   /** a download for offline use (server/src/downloads.ts): starts at 0, writes no progress, takes no screen, no pre-buffer */
@@ -1938,8 +1942,8 @@ export class LiveCatalog {
     // scanned it yet: trigger the library scan now instead of waiting for the next scheduled one
     const key = `${pid.kind}:${pid.tmdbId}`;
     const downloading = !!d?.mediaInfo?.downloadStatus?.length;
-    if (downloading) this.wasDownloading.add(key);
-    else if (!jfId && (this.wasDownloading.has(key) || d?.mediaInfo?.status === 4 || d?.mediaInfo?.status === 5)) void this.triggerScan(pid.kind);
+    const landing = this.landing.check(key, { downloading, onNas: !!jfId });
+    if (!downloading && !jfId && (landing || d?.mediaInfo?.status === 4 || d?.mediaInfo?.status === 5)) void this.triggerScan(pid.kind);
     if (lane === 'best') {
       const mi = d?.mediaInfo;
       const jf4k = mi?.jellyfinMediaId4k ?? undefined;
@@ -2000,7 +2004,8 @@ export class LiveCatalog {
     }
   }
 
-  private wasDownloading = new Set<string>();
+  /** a download that just finished: scan until the title lands, for a short while only (landing-scan.ts) */
+  private landing = new LandingScan();
   private lastScan = new Map<string, number>();
   /** at most one library scan per kind every 10 s (a fresh import shows up in seconds, not minutes) */
   async triggerScan(kind: 'movie' | 'tv', gapMs = 10_000, dropIndex = true): Promise<boolean> {
@@ -2535,10 +2540,11 @@ export class LiveCatalog {
     const preview = o.extra === 'trailer' || !!o.download || (isLive && !!o.preview);
     if (!preview) this.checkStreams(s);
     // PlaybackInfo: the BFF's RAM cache answers repeat direct plays (Jellyfin is the slowest upstream call on this path)
-    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}`;
+    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect ? ':nd' : ''}`;
     // PBINFO_CACHE=off: every Play asks Jellyfin (TTFF measurements of a first play)
     // a track other than the file's default can't be direct played: ask for the transcode at once instead of asking twice
     const needNoDirect = (() => {
+      if (o.noDirect && !isLive) return true;
       if (isLive || audioIndex === undefined) return false;
       const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
       const def = auds.find((x) => x.IsDefault) ?? auds[0];

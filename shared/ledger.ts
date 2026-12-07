@@ -107,8 +107,10 @@ export function configureResume(o: Partial<typeof LEDGER_RESUME>): void {
 }
 
 function finished(positionSec: number, durationSec: number | undefined, rules = LEDGER_RESUME, creditsAtSec?: number): boolean {
-  // the credits marker, when the player knows it, is the truth: at or after it the episode / film is over
-  if (creditsAtSec && creditsAtSec > 0 && durationSec && creditsAtSec < durationSec && positionSec >= creditsAtSec && positionSec / durationSec > 0.5) return true;
+  // the credits marker, when the player knows it, is the truth: at or after it the episode / film is over. Only a marker the players
+  // trust counts (shared/up-next-rules.ts creditsStart: in the last 40 %, not the last 3 s): a mis-detected Outro at 55 % used to mark
+  // the episode watched (and hand it to the janitor's 2 h "finished" clock) while the player itself ignored that marker
+  if (creditsAtSec && durationSec && creditsAtSec >= durationSec * 0.6 && creditsAtSec < durationSec - 3 && positionSec >= creditsAtSec) return true;
   return !!durationSec && durationSec >= rules.minDurationSec && positionSec / durationSec > rules.maxPct;
 }
 

@@ -235,6 +235,14 @@ describe('play', () => {
     expect(JSON.stringify(session)).not.toContain('SECRET');
     expect(JSON.stringify(session)).not.toContain('user-token');
   });
+  it('noDirect (a damaged spot in a direct-played file): Jellyfin is asked without direct play, and the answer is not the cached direct one', async () => {
+    const n = fakes.calls.length;
+    const r = await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload: { caps: { h264: true, aac: true, vp9: true, opus: true }, noDirect: true, startSec: 1319 } });
+    expect(r.statusCode).toBe(200);
+    const [pi] = find(since(n), 'jellyfin', 'POST', `/Items/${IDS.meridian}/PlaybackInfo`);
+    expect(pi, 'PlaybackInfo asked again, not answered from the direct-play cache').toBeDefined();
+    expect(pi.body).toMatchObject({ EnableDirectPlay: false });
+  });
   it('stream proxy forwards Range with the user token in a header (never in the URL)', async () => {
     const n = fakes.calls.length;
     const r = await app.inject({ method: 'GET', url: session.url, headers: { range: 'bytes=0-99' } });

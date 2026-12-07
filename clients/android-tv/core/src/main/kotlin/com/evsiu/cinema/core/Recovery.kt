@@ -11,7 +11,12 @@ enum class FaultKind { NETWORK, MEDIA, AUTH, GONE, STALL, LONG_PAUSE, DECODE, UN
 
 data class Fault(val kind: FaultKind, val status: Int? = null)
 
-enum class RecoveryStep { IGNORE, RETRY, RESESSION, WEB_FALLBACK, GIVE_UP }
+/**
+ * REMUX: a direct-played file that already played well hit a parse / decode error at one spot (a damaged stretch in the file:
+ * ExoPlayer's Matroska extractor stops where ffmpeg resyncs). A new session through Jellyfin (remux to HLS, video and audio
+ * still copied) carries on past it, in this same player; the web player can't do better, and plays far less (no DD+, no HEVC).
+ */
+enum class RecoveryStep { IGNORE, RETRY, RESESSION, REMUX, WEB_FALLBACK, GIVE_UP }
 
 data class RecoveryAction(val step: RecoveryStep, val delayMs: Long, val reason: String)
 
@@ -38,6 +43,9 @@ class RecoveryPolicy(val hls: Boolean, private val opts: RecoveryOptions = Recov
     private var media = 0
     private var stalls = 0
     private var resessions = 0
+
+    /** the stream started and played (set once the first frame is up); a fault after that is the file's, not the device's */
+    var played = false
 
     /** playback has been fine for `healthyMs`: start counting from zero again */
     fun healthy() {
@@ -73,7 +81,10 @@ class RecoveryPolicy(val hls: Boolean, private val opts: RecoveryOptions = Recov
             FaultKind.MEDIA, FaultKind.DECODE, FaultKind.UNSUPPORTED -> {
                 media++
                 if (media <= opts.maxDecodeRetries) RecoveryAction(RecoveryStep.RETRY, 0, "playback error, retry")
-                else RecoveryAction(RecoveryStep.WEB_FALLBACK, 0, "this device could not decode it (${kind.name.lowercase()}); H.264-only session in the web player")
+                else if (!hls && played && kind != FaultKind.UNSUPPORTED) {
+                    val r = resession("damaged spot in the file (${kind.name.lowercase()}); remuxing through the server")
+                    if (r.step == RecoveryStep.RESESSION) r.copy(step = RecoveryStep.REMUX) else r
+                } else RecoveryAction(RecoveryStep.WEB_FALLBACK, 0, "this device could not decode it (${kind.name.lowercase()}); H.264-only session in the web player")
             }
             FaultKind.STALL -> {
                 stalls++

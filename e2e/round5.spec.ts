@@ -61,7 +61,7 @@ test('add profile (admin): name, poster avatar picked with the D-pad, kids limit
   await shot(page, 'r5-add-profile');
   await page.getByTestId('pe-save').click();
   await expect(page.getByTestId('profile-juniper')).toBeVisible();
-  await expect(page.getByTestId('profile-juniper')).toContainText('Kids · up to PG');
+  await expect(page.getByTestId('profile-juniper')).toHaveAttribute('aria-label', /kids, up to PG/); // the picker shows names only; the limit is in the label
   await shot(page, 'r5-profiles');
   // edit → rename; delete → the watch history downloads
   await page.getByTestId('profiles-manage').click();

@@ -5,23 +5,29 @@ import kotlin.math.min
 
 /**
  * Next-episode autoplay, the same rules as the web player (Player.tsx `nearEnd` + the 10 s countdown card):
- *  - the card appears when the credits start (the Outro segment, else a chapter called credits/outro after 80 % of the
- *    runtime), or with no credits marker in the last min(40 s, 10 %) of the file;
+ *  - the card appears when the credits start (an Outro segment in the last 40 % of the runtime, else a chapter called
+ *    credits / outro / end in the last fifth), or with no credits marker in the last min(20 s, 10 %) of the file
+ *    (shared/up-next-rules.ts creditsStart / inCredits: an Outro marker early in an episode is a mis-detection and used to
+ *    open the card, and then autoplay the next episode, minutes into this one on the TV player only);
  *  - it counts down 10 s and then advances; "Watch credits" dismisses it until the playhead leaves the credits and comes back;
  *  - Settings → Autoplay next episode off = no card at all (the Outro skip button still works);
  *  - after `stillWatchingAfter` autoplayed episodes in a row it asks "Still watching?" instead of advancing.
  */
 object UpNext {
     const val COUNTDOWN_SEC = 10
-    private val CREDITS_NAME = Regex("credit|outro|end\\b", RegexOption.IGNORE_CASE)
+    /** a whole word "end" ("End Credits", "The End"), never the tail of another word ("Weekend", "Legend") */
+    private val CREDITS_NAME = Regex("credit|outro|\\bend\\b", RegexOption.IGNORE_CASE)
 
-    fun creditsStartSec(segments: List<SegmentSpec>, chapters: List<ChapterSpec>, durationSec: Double): Double? =
-        segments.firstOrNull { it.type == "Outro" }?.startSec
-            ?: chapters.firstOrNull { CREDITS_NAME.containsMatchIn(it.name) && it.startSec > durationSec * 0.8 }?.startSec
+    fun creditsStartSec(segments: List<SegmentSpec>, chapters: List<ChapterSpec>, durationSec: Double): Double? {
+        if (durationSec <= 0.0) return null
+        val outro = segments.firstOrNull { it.type == "Outro" }?.startSec
+        if (outro != null && outro >= durationSec * 0.6 && outro < durationSec - 3) return outro
+        return chapters.firstOrNull { CREDITS_NAME.containsMatchIn(it.name) && it.startSec > durationSec * 0.8 && it.startSec < durationSec - 3 }?.startSec
+    }
 
     fun nearEnd(positionSec: Double, durationSec: Double, creditsAtSec: Double?): Boolean {
         if (durationSec <= 0.0) return false
-        return if (creditsAtSec != null) positionSec >= creditsAtSec else durationSec - positionSec < min(40.0, durationSec * 0.1)
+        return if (creditsAtSec != null) positionSec >= creditsAtSec else durationSec - positionSec < min(20.0, durationSec * 0.1)
     }
 }
 

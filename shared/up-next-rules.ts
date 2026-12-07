@@ -40,7 +40,7 @@ export function creditsStart(i: { dur: number; outroStartSec?: number; chapters:
   if (!(dur > 0)) return undefined;
   // an Outro marker in the first 60 % (a mis-detected or mis-tagged segment) would cut the episode short: it is not trusted
   if (i.outroStartSec !== undefined && i.outroStartSec >= dur * 0.6 && i.outroStartSec < dur - 3) return i.outroStartSec;
-  return i.chapters.find((c) => /credit|outro|end\b/i.test(c.name) && c.startSec > dur * 0.8 && c.startSec < dur - 3)?.startSec;
+  return i.chapters.find((c) => /credit|outro|\bend\b/i.test(c.name) && c.startSec > dur * 0.8 && c.startSec < dur - 3)?.startSec;
 }
 export function inCredits(t: number, dur: number, creditsAt: number | undefined): boolean {
   if (!(dur > 0)) return false;
