@@ -299,8 +299,14 @@ export function ThemeShelves() {
   const [list, setList] = useState<ThemeList | null>(null);
   const [season, setSeason] = useState<{ theme: ThemeChip; items: TitleSummary[] } | null>(null);
   const [gid, setGid] = useState<string | null>(null);
+  // the screen draws once, with its season row already in place: the row arriving a moment after the themes pushed the whole theme
+  // grid ~470 px down under the reader's eyes. A season row that takes longer than 1.5 s is left out rather than shoved in later.
+  const [settled, setSettled] = useState(false);
   useEffect(() => {
     let alive = true;
+    let late = false;
+    const cap = setTimeout(() => ((late = true), alive && setSettled(true)), 1500);
+    const done = () => (clearTimeout(cap), alive && setSettled(true));
     source
       .getThemes()
       .then(async (l) => {
@@ -308,14 +314,18 @@ export function ThemeShelves() {
         setList(l);
         for (const th of l.inSeason.slice(0, 4)) {
           const r = await source.getTheme({ q: '', theme: th.id, pageSize: 18 }).catch(() => null);
-          if (!alive) return;
-          if (r && r.items.length >= 4) return setSeason({ theme: th, items: r.items });
+          if (!alive || late) return;
+          if (r && r.items.length >= 4) {
+            setSeason({ theme: th, items: r.items });
+            return done();
+          }
         }
+        done();
       })
-      .catch(() => undefined);
-    return () => void (alive = false);
+      .catch(done);
+    return () => (clearTimeout(cap), void (alive = false));
   }, [source]);
-  if (!list) return <Spinner />;
+  if (!list || !settled) return <Spinner />;
   const active = list.groups.find((g) => g.id === gid) ?? list.groups.find((g) => g.themes.some((t) => t.inSeason)) ?? list.groups[0];
   return (
     <div className="sm-shelves" data-testid="theme-shelves">

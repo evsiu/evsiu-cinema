@@ -427,8 +427,14 @@ function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false):
     if (sheetTop !== null) animateScroll(sheet, 'y', sheetTop);
     return;
   }
-  if (pageTop !== null) animateScroll(scroller ?? window, 'y', Math.max(0, pageTop));
+  // a page's own first focus (useInitialFocus) puts the page where it should open, in the same frame: a glide down after the page has
+  // drawn (Live TV slid ~500 px to its guide half a second in) reads as a glitch
+  const first = !!initialFocus && el.getAttribute('data-fk') === initialFocus.key && performance.now() - initialFocus.at < 1000;
+  if (first) initialFocus = null;
+  if (pageTop !== null) animateScroll(scroller ?? window, 'y', Math.max(0, pageTop), first);
 }
+/** the focus a page's useInitialFocus just set (the engine calls onFocus a moment later, not inside setFocus) */
+let initialFocus: { key: string; at: number } | null = null;
 
 let domFocusToken = 0;
 function focusDomAfterPaint(el: HTMLElement | null): void {
@@ -669,6 +675,7 @@ export function useInitialFocus(key: string | null, deps: unknown[] = []): void 
         return true;
       }
       if (doesFocusableExist(key)) {
+        initialFocus = { key, at: performance.now() };
         setFocus(key);
         done.current = true;
         return true;

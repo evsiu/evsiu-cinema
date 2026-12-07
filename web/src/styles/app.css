@@ -2451,6 +2451,18 @@ html.glass-lite .land-play {
 .art-loading {
   background-color: var(--surface);
 }
+/* logos: nothing shows until the cut-out has decoded (no box, no half-drawn image), then it eases in */
+.art.art-logo.art-loading {
+  background: transparent;
+  opacity: 0;
+}
+.art.art-logo.art-fade {
+  animation: art-logo-in 0.28s ease-out;
+}
+@keyframes art-logo-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 /* a picture that arrived after its card was already on screen eases in (opacity only: compositor, no paint) instead of popping over its placeholder */
 .art-fade {
   animation: art-in 0.22s ease-out;
