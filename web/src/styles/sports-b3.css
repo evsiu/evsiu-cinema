@@ -228,6 +228,7 @@ html.layout-tv .sx2 .b3-news .s4-news-card b { font-size: max(1.4rem, var(--tv-l
 .sx-short-sec { position: absolute; right: var(--gutter, 96px); top: calc(var(--tab-h, 120px) + 1.7rem); }
 .sx-short { display: inline-flex; align-items: center; gap: .9rem; white-space: nowrap; }
 html.layout-tv .sx-short { font-size: var(--tv-lab, 22px); }
+html.layout-tv .sx-short-i b { font-size: var(--tv-dat, 28px); }
 .sx-short-i { display: inline-flex; align-items: center; gap: .4rem; }
 .sx-short-i b { font-weight: 500; font-variant-numeric: tabular-nums; }
 @media (max-width: 600px) { .sx-short-more { display: none; } }

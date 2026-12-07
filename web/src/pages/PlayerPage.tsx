@@ -275,7 +275,8 @@ export function PlayerPage() {
             )}
           </div>
           <div className="pp-stage" data-testid="pp-stage">
-            {no && <b className="pp-bignum" aria-hidden="true" data-testid="pp-bignum">{no}</b>}
+            {/* the big shirt number sits behind a photo; with no photo the initials badge takes its place and the two collided (audit, Dec 2026) */}
+            {no && data.headshot && <b className="pp-bignum" aria-hidden="true" data-testid="pp-bignum">{no}</b>}
             <Face src={data.headshot} name={data.name} height={cut ? 440 : 360} />
             {t && (
               <span className="pp-stage-foot">
