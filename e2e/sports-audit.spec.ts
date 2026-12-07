@@ -71,3 +71,32 @@ test('R20: the football drive chart steps drive by drive with the remote', async
   await page.keyboard.press('ArrowDown');
   await expect.poll(() => rows.nth(1).getAttribute('data-focused')).toBe('true');
 });
+
+test('R2 predictions: the BFF estimates panel is off by default, shows with Win probability on (labelled an estimate with its method), hides with scores hidden', async ({ page }) => {
+  await signIn(page, tv); // scores shown
+  const open = async () => {
+    await page.goto(`/sports/league/nba?layout=tv`);
+    await page.getByTestId('league-tab-scores').click();
+    await page.getByTestId('day-1').click();
+    await page.locator('.sg-card').first().click();
+    await expect(page.getByTestId('game-page')).toBeVisible();
+  };
+  await open();
+  await expect(page.locator('.gm-board')).toBeVisible();
+  await expect(page.getByTestId('models')).toHaveCount(0);
+  const flip = async (key: string, want: string) => {
+    await page.goto('/settings');
+    const b = page.getByTestId(`setting-${key}`);
+    for (let i = 0; i < 3 && !(await b.innerText()).includes(want); i++) await b.click();
+    await expect(b).toContainText(want);
+  };
+  await flip('sportsWinProb', 'On');
+  await open();
+  const m = page.getByTestId('model-winprob');
+  await expect(m).toBeVisible();
+  await expect(m).toContainText('Estimate');
+  await expect(m.locator('.mk-foot')).not.toBeEmpty();
+  await flip('spoilerFree', 'Hidden');
+  await open();
+  await expect(page.getByTestId('models')).toHaveCount(0);
+});

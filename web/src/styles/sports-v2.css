@@ -360,3 +360,9 @@ html.layout-tv .mk-nums { font-size: 3.4rem; }
 
 /* sports audit (Dec 2026): a leaderboard row that opens the player page */
 .ev-tr.ev-open { cursor: pointer; }
+/* sports audit (Dec 2026): the BFF's own estimates panel (gameModels.tsx) */
+.mk-est .mk-nums .mk-draw { color: var(--sx-mute); font-weight: 300; }
+.mk-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.mk-runs li { display: flex; justify-content: space-between; gap: 1rem; font-weight: 400; }
+.mk-runs li span { color: var(--sx-mute); }
+html.layout-tv .mk-runs li { font-size: max(1.75rem, var(--tv-dat, 28px)); }

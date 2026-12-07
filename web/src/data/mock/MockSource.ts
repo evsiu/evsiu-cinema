@@ -16,6 +16,7 @@ import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail
 import type { AdInfo } from '../../../../shared/types';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from '../../../../shared/sports';
+import { leagueById } from '../../../../shared/sports';
 import { GENRES, genreById } from '../../../../shared/genres';
 import { resumeDecision } from '../../../../shared/resume';
 import { becauseYouWatchedRow, collectionRows, filterRowsForProfile, leavingSoonRow, myListRow, pickHero, preparingRow, recentRow, similarTitles, type ContinueEntry } from '../../../../shared/rows';
@@ -739,7 +740,14 @@ export class MockSource implements CinemaSource {
   async getGameDetail(league: string, id: string, market?: { odds?: boolean; prob?: boolean }): Promise<GameDetail> {
     await this.lat();
     // the same rule the BFF applies: market data only when the profile asked for it, never on a kids profile
-    return gateMarket(mockGameDetail(league, id), { odds: !!market?.odds && !this.profile?.isKids, prob: !!market?.prob && !this.profile?.isKids });
+    const d = gateMarket(mockGameDetail(league, id), { odds: !!market?.odds && !this.profile?.isKids, prob: !!market?.prob && !this.profile?.isKids });
+    // the BFF's own estimates ride along with the win-probability switch only (demo figures here, shaped and labelled like the server's)
+    if (market?.prob && !this.profile?.isKids && d.game.sides) {
+      const soccer = leagueById(league)?.sport === 'soccer';
+      const h = 0.38 + (id.length % 5) * 0.06;
+      d.models = { winProb: { est: true, informational: true, label: 'Win chances (est.)', method: 'Demo estimate from past results', n: 'Demo data', home: soccer ? h - 0.1 : h, away: soccer ? 0.9 - h : 1 - h, ...(soccer ? { draw: 0.2 } : {}), variant: 'elo' } };
+    }
+    return d;
   }
   async getPlayerPage(league: string, id: string): Promise<PlayerPage> {
     await this.lat();
