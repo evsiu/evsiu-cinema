@@ -44,6 +44,9 @@ export interface PreviewVariant {
   videoUrl: string;
   /** separate AAC track (DASH); absent = a progressive format (mweb itag 18) carrying both */
   audioUrl?: string;
+  /** false = the audio is not AAC (yt-dlp's acodec): copied as it is. true / unknown (a resolution cached before this field) = AAC,
+   *  which every YouTube format the clients ask for is: the mux repacks it for MP4 (an HLS format carries ADTS) */
+  aac?: boolean;
 }
 export interface ResolvedPreview {
   key: string;
@@ -120,13 +123,14 @@ export function parseResolution(key: string, client: string, stdout: string, now
   }
   const hasV = (f: YtFormat) => !!f.vcodec && f.vcodec !== 'none';
   const hasA = (f: YtFormat) => !!f.acodec && f.acodec !== 'none';
+  const isAac = (f: YtFormat) => /^mp4a/.test(f.acodec ?? '');
   let primary: PreviewVariant | null = null;
   const req = Array.isArray(j.requested_formats) ? j.requested_formats : [];
   if (req.length >= 2) {
     const v = req.find(hasV);
     const a = req.find((f) => hasA(f) && !hasV(f));
-    if (v && a && httpUrl(v.url) && httpUrl(a.url)) primary = { height: Number(v.height) || 0, videoUrl: v.url, audioUrl: a.url };
-  } else if (httpUrl(j.url)) primary = { height: Number(j.height) || 0, videoUrl: j.url };
+    if (v && a && httpUrl(v.url) && httpUrl(a.url)) primary = { height: Number(v.height) || 0, videoUrl: v.url, audioUrl: a.url, aac: isAac(a) };
+  } else if (httpUrl(j.url)) primary = { height: Number(j.height) || 0, videoUrl: j.url, aac: isAac(j) };
   if (!primary || primary.height > 1080) return null;
   const variants = [primary];
   // remote clients get ≤ 720: the best avc1 DASH video ≤ 720 with the same audio
@@ -134,7 +138,7 @@ export function parseResolution(key: string, client: string, stdout: string, now
     const alt = (j.formats ?? [])
       .filter((f) => hasV(f) && !hasA(f) && /^avc1/.test(f.vcodec ?? '') && httpUrl(f.url) && !/m3u8/.test(f.protocol ?? '') && (f.height ?? 0) <= 720 && (f.height ?? 0) >= 360)
       .sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || (b.tbr ?? 0) - (a.tbr ?? 0))[0];
-    if (alt) variants.push({ height: alt.height ?? 720, videoUrl: alt.url!, audioUrl: primary.audioUrl });
+    if (alt) variants.push({ height: alt.height ?? 720, videoUrl: alt.url!, audioUrl: primary.audioUrl, aac: primary.aac });
   }
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(j.http_headers ?? {})) if (typeof v === 'string' && /^[A-Za-z-]{1,40}$/.test(k) && !/[\r\n]/.test(v)) headers[k] = v;
@@ -448,7 +452,8 @@ export function ffmpegArgs(v: PreviewVariant, headers: Record<string, string>, s
     '-map', '0:v:0', '-map', v.audioUrl ? '1:a:0' : '0:a:0?',
     // HLS sources (web_embedded answers with an m3u8 since Dec 2026) carry ADTS AAC, which MP4 refuses: ffmpeg died after ~55 KB with
     // "Malformed AAC bitstream" and every trailer failed. The filter repacks ADTS and passes MP4-style AAC (DASH) through untouched.
-    '-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-t', String(durSec),
+    // (AAC only: the filter refuses any other codec, e.g. the Opus test reel)
+    '-c', 'copy', ...(v.aac !== false ? ['-bsf:a', 'aac_adtstoasc'] : []), '-t', String(durSec),
     '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
     '-f', 'mp4', 'pipe:1',
   ];

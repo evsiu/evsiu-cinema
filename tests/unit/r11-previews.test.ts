@@ -51,17 +51,20 @@ describe('key validation and yt-dlp arguments', () => {
     expect(previewStart(0)).toBe(10);
   });
   it('ffmpeg: copy-mux of both inputs (DASH) or one (progressive) into fragmented MP4 on stdout', () => {
-    const dash = ffmpegArgs({ height: 1080, videoUrl: 'https://v', audioUrl: 'https://a' }, { 'User-Agent': 'UA', Accept: '*/*' }, 8, 60);
+    const dash = ffmpegArgs({ height: 1080, videoUrl: 'https://v', audioUrl: 'https://a', aac: true }, { 'User-Agent': 'UA', Accept: '*/*' }, 8, 60);
     expect(dash.filter((x) => x === '-i')).toHaveLength(2);
     expect(dash.join(' ')).toContain('-map 0:v:0 -map 1:a:0 -c copy -bsf:a aac_adtstoasc -t 60 -movflags frag_keyframe+empty_moov+default_base_moof -f mp4 pipe:1');
     expect(dash[dash.indexOf('-ss') + 1]).toBe('8');
     expect(dash[dash.indexOf('-user_agent') + 1]).toBe('UA');
     expect(dash[dash.indexOf('-headers') + 1]).toBe('Accept: */*\r\n');
-    const prog = ffmpegArgs({ height: 360, videoUrl: 'https://p' }, {}, 6, 60);
+    const prog = ffmpegArgs({ height: 360, videoUrl: 'https://p', aac: true }, {}, 6, 60);
     expect(prog.filter((x) => x === '-i')).toHaveLength(1);
     expect(prog.join(' ')).toContain('-map 0:v:0 -map 0:a:0?');
     // an HLS trailer (ADTS AAC) must be repacked for MP4, or ffmpeg stops after the first fragment
     expect(prog[prog.indexOf('-bsf:a') + 1]).toBe('aac_adtstoasc');
+    // any other audio (the Opus test reel) is copied as it is: the filter would refuse it
+    expect(ffmpegArgs({ height: 360, videoUrl: 'https://p', aac: false }, {}, 6, 60)).not.toContain('-bsf:a');
+    expect(ffmpegArgs({ height: 360, videoUrl: 'https://p' }, {}, 6, 60)).toContain('-bsf:a'); // cached before the field: YouTube is AAC
   });
 });
 
@@ -74,13 +77,14 @@ describe('parsing yt-dlp -j', () => {
     expect(r.variants.map((v) => v.height)).toEqual([1080, 720]);
     expect(r.variants[1].videoUrl).toContain('itag=136');
     expect(r.variants[1].audioUrl).toContain('itag=140');
+    expect(r.variants.map((v) => v.aac)).toEqual([true, true]);
     expect(r.durationSec).toBe(143);
     expect(r.expiresAt).toBe(exp * 1000);
     expect(r.headers).toEqual({ 'User-Agent': 'UA' });
   });
   it('mweb: one progressive format (itag 18)', () => {
     const r = parseResolution('Official001', 'mweb', JSON.stringify({ duration: 90, ...fmt('18', 360, 'avc1.42001E', 'mp4a.40.2') }))!;
-    expect(r.variants).toEqual([{ height: 360, videoUrl: expect.stringContaining('itag=18') }]);
+    expect(r.variants).toEqual([{ height: 360, videoUrl: expect.stringContaining('itag=18'), aac: true }]);
   });
   it('rejects garbage, non-http URLs and > 1080p', () => {
     expect(parseResolution('k', 'c', 'not json')).toBeNull();
