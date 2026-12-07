@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BlocklistAuditor, MemoryRetryStore, blocklistRetryConfigFromEnv, releaseKey, type BlocklistRetryConfig } from '../../server/src/blocklist-audit';
+import { BlocklistAuditor, MemoryRetryStore, blocklistRetryConfigFromEnv, releaseKey, type BlocklistRetryConfig } from '../../server/src/pipeline/blocklist-audit';
 import { FakeArr } from './pipeline-fakes';
 
 const T0 = Date.parse('2026-11-02T08:00:00Z');

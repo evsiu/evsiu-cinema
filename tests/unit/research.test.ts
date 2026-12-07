@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { queueRowFailed, Researcher, type ResearchConfig } from '../../server/src/research';
+import { queueRowFailed, Researcher, type ResearchConfig } from '../../server/src/pipeline/research';
 
 const cfg: ResearchConfig = { radarr: { url: 'http://r', apiKey: 'k' }, sonarr: { url: 'http://s', apiKey: 'k' }, minGapMs: 600_000, maxTries: 3, windowMs: 86_400_000 };
 

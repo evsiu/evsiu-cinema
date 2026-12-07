@@ -176,7 +176,7 @@ Expect somewhat less throughput and a higher RTT to the provider; to see the eff
 ## Security review 2026-10
 
 Findings, fixes, the remote-access recommendation and what to configure on the NAS:
-[docs/SECURITY-REVIEW-2026-10.md](docs/SECURITY-REVIEW-2026-10.md). New settings: `CF_ACCESS_TEAM_DOMAIN` +
+[docs/notes/SECURITY-REVIEW-2026-10.md](docs/notes/SECURITY-REVIEW-2026-10.md). New settings: `CF_ACCESS_TEAM_DOMAIN` +
 `CF_ACCESS_AUD` (the tunnel gate verifies Cloudflare Access's signed JWT), `ALLOWED_HOSTS` (DNS-rebinding guard; IPs,
 `PUBLIC_URL` and `*.ts.net` are always allowed), `EPISODE_GET_DAILY` (single-episode Gets per profile per day, default
 20), `EPISODE_GET_4K=all`, `WATCH_TOGETHER_SCOPE=all`, `CSP` (`off` or a custom policy). Simulation:

@@ -1,5 +1,5 @@
 // Resume reliability through the real BFF against the fake Jellyfin (which, like Jellyfin, stores any playback report as the user's
-// position with a NEW LastPlayedDate): docs/resume-reliability-2026-11-05.md.
+// position with a NEW LastPlayedDate): docs/notes/resume-reliability-2026-11-05.md.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

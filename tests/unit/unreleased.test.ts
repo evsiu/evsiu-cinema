@@ -1,10 +1,10 @@
 // Not released yet: a title nobody can have must never spend indexer budget, never be blocklisted / flagged, and is searched once it can exist
 import { describe, expect, it } from 'vitest';
-import { EpisodeGetter } from '../../server/src/episodeget';
+import { EpisodeGetter } from '../../server/src/pipeline/episodeget';
 import { Findable } from '../../server/src/findable';
-import { budgetConfigFromEnv, SharedIndexerBudget } from '../../server/src/indexer-budget';
-import { Researcher, type ResearchConfig } from '../../server/src/research';
-import { WantedList, WantedSweeper, wantedConfigFromEnv, type WantedConfig } from '../../server/src/wanted';
+import { budgetConfigFromEnv, SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
+import { Researcher, type ResearchConfig } from '../../server/src/pipeline/research';
+import { WantedList, WantedSweeper, wantedConfigFromEnv, type WantedConfig } from '../../server/src/pipeline/wanted';
 import { isNotReleased, stageFromArr, withStage, type ArrSnapshot } from '../../shared/prepare-stage';
 import { episodeGate, formatReleaseDate, movieGate, notReleasedMessage, tmdbDateGate } from '../../shared/release-gate';
 import type { PrepareEvent } from '../../shared/types';

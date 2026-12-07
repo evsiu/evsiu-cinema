@@ -1,7 +1,7 @@
-// Known-good / known-bad release ledger and its use by the pre-filter (server/src/release-ledger.ts); Sonarr is faked.
+// Known-good / known-bad release ledger and its use by the pre-filter (server/src/pipeline/release-ledger.ts); Sonarr is faked.
 import { describe, expect, it } from 'vitest';
-import { ReleaseLedger, itemKeyOf, ledgerConfigFromEnv } from '../../server/src/release-ledger';
-import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv, type ArrRelease } from '../../server/src/release-prefilter';
+import { ReleaseLedger, itemKeyOf, ledgerConfigFromEnv } from '../../server/src/pipeline/release-ledger';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv, type ArrRelease } from '../../server/src/pipeline/release-prefilter';
 import { checkArrRequest } from '../contract/arr-spec';
 
 const D = 86_400_000;

@@ -60,20 +60,20 @@ services:
       SONARR_URL: http://sonarr:8989
       SONARR_API_KEY: ${SONARR_API_KEY}
       KEEP_TAG: evsiu-keep
-      # library healer + degraded-file guard (server/src/healer.ts, degraded.ts): AltMount's damage_policy "tolerant" imports releases with
+      # library healer + degraded-file guard (server/src/pipeline/healer.ts, degraded.ts): AltMount's damage_policy "tolerant" imports releases with
       # missing Usenet segments (zero-filled: reads succeed, the stream is corrupt). With these two set the healer asks AltMount which
       # files are degraded and heals them (blocklist, delete, search again). Unset = off.
       # ALTMOUNT_URL: http://altmount:8080
       # ALTMOUNT_API_KEY: ${ALTMOUNT_API_KEY}
       # HEAL_DEGRADED: "on"                       # dry = report only, off = ignore
       KEEP_TAG_EVERY_MIN: "60"
-      # pipeline guards (server/src/blocklist-audit.ts, verify.ts; README env table). AltMount v0.3.2 fast-fails on any STAT error, so a good
+      # pipeline guards (server/src/pipeline/blocklist-audit.ts, verify.ts; README env table). AltMount v0.3.2 fast-fails on any STAT error, so a good
       # release can get blocklisted for good: give it ONE more grab (5 min later, max 5 per sweep). Then check what lands in the library.
       BLOCKLIST_RETRY: ${BLOCKLIST_RETRY:-on}      # dry = audit only, off = ignore
       # BLOCKLIST_RETRY_COOLDOWN_MIN: "5"
       # BLOCKLIST_RETRY_MAX: "1"
       # BLOCKLIST_RETRY_PER_SWEEP: "5"
-      # blocklist prober (server/src/nntp-prober.ts, docs/blocklist-policy.md): with NNTP_HOST set, every blocklist entry whose cause is not a hard
+      # blocklist prober (server/src/usenet/nntp-prober.ts, docs/blocklist-policy.md): with NNTP_HOST set, every blocklist entry whose cause is not a hard
       # fact is checked against the provider's articles: alive = un-blocklisted at once, dead = kept (7 days), unknown = untouched. Use AltMount's
       # primary provider. Never logged. NNTP_PROBE_CONNS caps probe connections so AltMount's own pool is not starved.
       # NNTP_HOST: ${NNTP_HOST:-}
@@ -88,7 +88,7 @@ services:
       # VERIFY_GRACE_MIN: "15"                     # an unverified file younger than this still counts as available
       # VERIFY_CONCURRENCY: "1"                    # 1-2; ffprobe / ffmpeg run under nice -n 19 (VERIFY_NICE=off to disable)
       # VERIFY_WINDOWS: "3"                        # 6 s decode windows per file (start, middle, near the end)
-      # ephemeral library janitor (server/src/janitor.ts): streamed titles leave the NAS once done; dry = audit only
+      # ephemeral library janitor (server/src/pipeline/janitor.ts): streamed titles leave the NAS once done; dry = audit only
       JANITOR: ${JANITOR:-on}
       JANITOR_EVERY_MIN: "30"
       JANITOR_FINISHED_GRACE_H: "24"

@@ -1,7 +1,7 @@
 # Ad timing precision audit
 
 Scope: `shared/ad-breaks.ts`, `web/src/player/Player.tsx` (ads section), `web/src/player/AdBreak.tsx`, `web/src/player/ads.ts`,
-`server/src/adtrack.ts`, `server/src/scte35.ts`, `server/src/livehls.ts` (`tagSegments`, `markAdSegments`).
+`server/src/ads/adtrack.ts`, `server/src/ads/scte35.ts`, `server/src/livehls.ts` (`tagSegments`, `markAdSegments`).
 
 ## 1. How break positions are chosen
 
@@ -74,11 +74,11 @@ Scope: `shared/ad-breaks.ts`, `web/src/player/Player.tsx` (ads section), `web/sr
 
 Design, end to end:
 
-1. **Parse** (`server/src/scte35.ts`): `parseSpliceInfo` now returns `ptsSec` = `splice_time().pts_time + pts_adjustment` (33-bit,
+1. **Parse** (`server/src/ads/scte35.ts`): `parseSpliceInfo` now returns `ptsSec` = `splice_time().pts_time + pts_adjustment` (33-bit,
    90 kHz, seconds) for splice_insert (program splice, not immediate) and time_signal (the descriptor events share the command's
    time). Immediate splices have no `ptsSec`. `segmentStartPts(ts)` reads the PTS of the first video PES (any PES as fallback) of a
    segment: that is the clock `pts_time` is on. `ptsDelta` compares two values across the 33-bit wrap.
-2. **Place** (`server/src/adtrack.ts`, `placeEvent`): an event goes to the segment whose first-picture PTS is the last one <= the
+2. **Place** (`server/src/ads/adtrack.ts`, `placeEvent`): an event goes to the segment whose first-picture PTS is the last one <= the
    splice PTS, with the offset into it. A splice beyond the last visible segment covers nothing yet (it is applied when the playlist
    grows). With no timestamps (no PES PTS readable) it falls back to the segment carrying the message, as before.
 3. **Announced length** counts from the splice (`left = duration + offset`), not from the start of the segment.
@@ -91,7 +91,7 @@ Design, end to end:
    `endOffset` ends it inside the last segment. No offsets -> exactly the previous behaviour (cover at segment edge); no cues at all
    -> clock break as before.
 
-6. **fMP4 / CMAF (`server/src/emsg.ts`)**: playlists with `EXT-X-MAP` carry SCTE-35 as ISO-BMFF `emsg` boxes (scheme
+6. **fMP4 / CMAF (`server/src/ads/emsg.ts`)**: playlists with `EXT-X-MAP` carry SCTE-35 as ISO-BMFF `emsg` boxes (scheme
    `urn:scte:scte35:2013:bin`, v0 and v1). `parseEmsgBoxes` is a pure top-level box walker; the box timing is authoritative (v0:
    `presentation_time_delta` after the start of the segment holding it; v1: absolute `presentation_time`, both over the box's
    `timescale`), the section's own `pts_time` is dropped. A segment's start is the video traf's `tfdt` over the `mdhd` timescale of

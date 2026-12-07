@@ -1,4 +1,4 @@
-// Remote-control behaviour that is not a page's geometry (docs/dpad-audit-2026-11-06.md): every key is sent with the codes a Fire TV / Samsung /
+// Remote-control behaviour that is not a page's geometry (docs/notes/dpad-audit-2026-11-06.md): every key is sent with the codes a Fire TV / Samsung /
 // LG remote or the Android shell produces (e.g. Back as Escape 27, raw Android Back 4, Tizen 10009, webOS 461; OK as Enter 13 / raw 23; Menu 82).
 // TV layout, mock server. Run: npx playwright test -c playwright.dpad.config.ts e2e/dpad-keys.spec.ts
 import { expect, test, type Page } from '@playwright/test';

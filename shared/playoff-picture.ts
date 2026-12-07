@@ -1,5 +1,5 @@
 // Playoff picture from the seeds ESPN lists in the standings (NFL: seven seeds per conference; NBA: six seeds plus the play-in for 7 to 10).
-// The cut line is a count, not a prediction: "games behind the last seed" is plain arithmetic on wins and losses. Unit tested in tests/unit/b4-playoff.test.ts.
+// The cut line is a count, not a prediction: "games behind the last seed" is plain arithmetic on wins and losses. Unit tested in tests/unit/sport-ui.test.ts.
 import type { StandingGroup, StandingRow } from './sports';
 
 export interface PlayoffFormat { seeds: number; /** seeds below the line that are still alive (NBA play-in) */ extra: number; extraLabel?: string; byeSeeds: number; label: string }

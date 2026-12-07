@@ -1,6 +1,6 @@
 // Basketball helpers for the game page (batch 4): shot zones from the located shots, and the box score split into starters, bench and did-not-play.
 // Zones use the shot's measured spot in feet (x across the 50 ft court, y up from the baseline, basket at 25 / 5.25) and, for threes, the feed's own point value.
-// Unit tested in tests/unit/b4-basketball-ui.test.ts. Counts only: no model, no estimate.
+// Unit tested in tests/unit/sport-ui.test.ts. Counts only: no model, no estimate.
 import type { BoxGroup, BoxRow, ShotPoint } from './sports';
 
 export type ZoneKey = 'ra' | 'paint' | 'mid' | 'c3' | 'ab3';

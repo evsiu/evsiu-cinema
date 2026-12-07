@@ -81,6 +81,6 @@ release app will see a different package and ignore it; keep the flag off if you
 - `versionCode` must increase: CI uses the run number. Re-running an old workflow run does not produce a newer build.
 - minSdk of the APK is compared with the device (`Build.VERSION.SDK_INT`); an APK the device cannot install is not offered.
 - Free space: the app needs about twice the APK size (download + installer copy) and says so if the stick is full.
-- Tests: `tests/contract/c12-apk-latest.test.ts` (manifest reader with synthesized AXML in both string-pool encodings, endpoint,
+- Tests: `tests/contract/apk-latest.test.ts` (manifest reader with synthesized AXML in both string-pool encodings, endpoint,
   cache refresh, tunnel refusal) and `clients/android-tv/core/src/test/kotlin/.../AppUpdateTest.kt` (parsing, version compare,
   throttle, checksum; run with `GRADLE_HOME=/opt/gradle-8.14.3 clients/android-tv/core/localtest/run-local-tests.sh`).

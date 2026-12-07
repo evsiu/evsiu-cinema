@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fx from '../fixtures/break-detect/cnn-features.json';
-import { BreakDetector, BreakMachine, enabledProfiles, frameFeatures, FRAME_BYTES, FRAME_H, FRAME_W, MAX_BREAK_SEC, PROFILES, type Feat, type Profile } from '../../server/src/breakdetect';
+import { BreakDetector, BreakMachine, enabledProfiles, frameFeatures, FRAME_BYTES, FRAME_H, FRAME_W, MAX_BREAK_SEC, PROFILES, type Feat, type Profile } from '../../server/src/ads/breakdetect';
 
 interface Rec { profile: string; truth: [number, number][]; live: number[]; plate: number[]; plateRed: number[]; ltWhite: number[]; tick: number[]; left: number[]; centre: number[] }
 const recs = fx.recordings as unknown as Record<string, Rec>;

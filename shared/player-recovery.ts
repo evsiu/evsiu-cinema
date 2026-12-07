@@ -1,4 +1,4 @@
-// Player recovery policy (pure, unit-tested in tests/unit/c8-recovery.test.ts). The web player feeds it what went
+// Player recovery policy (pure, unit-tested in tests/unit/recovery.test.ts). The web player feeds it what went
 // wrong — a <video> error, an hls.js ERROR, a stall, a resume after a long pause — and gets back what to do:
 //
 //   hls.js network error (5xx / timeout / offline)   → startLoad() with backoff, up to 3 times, then a new session

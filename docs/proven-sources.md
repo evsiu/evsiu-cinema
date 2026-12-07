@@ -1,6 +1,6 @@
 # Proven sources: keep what works, replace what breaks
 
-Code: `server/src/proven.ts` (store, classifier, demotion gate, re-verify scheduler). Hooks: `verify.ts` (`onResult`, `isProven`), `healer.ts` (`grabbedEntry`), `headstore.ts` (`proven` boost, `rewatch` reason), `catalog.ts` (`beginPlay`, `playFault`, `status`/`episodeStatus`), `shared/player-recovery.ts` (`lastFault`), `web/src/player/Player.tsx` (reports faults), route `POST /api/playback/fault`.
+Code: `server/src/pipeline/proven.ts` (store, classifier, demotion gate, re-verify scheduler). Hooks: `verify.ts` (`onResult`, `isProven`), `healer.ts` (`grabbedEntry`), `headstore.ts` (`proven` boost, `rewatch` reason), `catalog.ts` (`beginPlay`, `playFault`, `status`/`episodeStatus`), `shared/player-recovery.ts` (`lastFault`), `web/src/player/Player.tsx` (reports faults), route `POST /api/playback/fault`.
 
 ## What it does
 

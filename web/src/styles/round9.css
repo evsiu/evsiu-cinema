@@ -375,7 +375,7 @@ html.kbd .avatar-grid .avatar-choice.is-focused .avatar-tile,
 }
 
 /* =================== Motion tokens (round 9, modelled on tvOS) ===================
-   One table of durations and easings; every transition / animation in the app uses these (tests/unit/r9-motion.test.ts
+   One table of durations and easings; every transition / animation in the app uses these (tests/unit/motion.test.ts
    scans the stylesheets: no literal durations under 150 ms except press feedback, and the key transitions resolve to
    the tokens in e2e/r9-motion.spec.ts).
      focus in 300 ms / out 200 ms, ease-out (.2,.8,.2,1)   page push + crossfades 400 ms   hero crossfade 800 ms
