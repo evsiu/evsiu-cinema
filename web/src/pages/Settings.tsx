@@ -131,7 +131,8 @@ const CHIP: Record<string, string> = { 'Language & subtitles': 'Language' };
 
 function SectionRail({ groups, extra }: { groups: string[]; extra: { id: string; label: string; after: string }[] }) {
   const items = [{ id: 'profile', label: 'Profile' }];
-  for (const t of groups) {
+  // the demo's own group gets no chip: the rail stays on one line at the column's width
+  for (const t of groups.filter((g) => g !== 'Demo')) {
     items.push({ id: groupId(t), label: CHIP[t] ?? t });
     for (const x of extra.filter((e) => e.after === t)) items.push({ id: x.id, label: x.label });
   }
@@ -344,7 +345,6 @@ export default function SettingsPage() {
   const tv = !!nativeSound() || hasNativeUpdates();
   const extra = [
     ...(tv ? [{ id: 'this-tv', label: 'This TV', after: 'Playback' }] : []),
-    ...(profile?.isAdmin ? [{ id: 'sharing', label: 'Family', after: '' }] : []),
   ];
   return (
     <div className="page settings-page settings-calm" data-testid="settings-page">
