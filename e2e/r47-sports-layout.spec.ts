@@ -2,41 +2,10 @@
 // at >= 96px (and the top bar clears the 54px band), nothing overlaps, touch targets are 44px, and a wide card in a one-column grid can
 // not widen the page (the ATP league page once measured 3128px). The full audit with pictures is scripts/sports-audit/sports-layout.spec.ts.
 import { expect, test } from '@playwright/test';
-import { go, measure, openPage, pageDefs, setVp, signIn, VPS } from './support/sportsLayout';
+import { go, setVp, signIn, VPS } from './support/sportsLayout';
+import { layoutGate } from './support/r47Gate';
 
-const GATED = new Set(['overflow-x', 'safe-zone-x', 'safe-zone-y', 'overlap', 'tap-target', 'gutter', 'text-floor', 'clipped-text', 'img', 'spill', 'brand', 'heavy-type', 'collision']);
-const GATE_PAGES = ['hub', 'olympics', 'nba-scores', 'nba-standings', 'nba-leaders', 'atp-scores', 'atp-standings', 'pga-scores', 'pga-standings', 'ufc-scores', 'ufc-standings', 'f1-scores', 'f1-standings', 'ncaa-bracket', 'game-nba', 'game-mlb', 'team-nba', 'player-nba', 'event-pga', 'event-ufc',
-  // the views the first audit never opened: the hub's Leagues + Watch views, upcoming games (countdown line), a soccer game (charts), the F1 analytics chart
-  'hub-home', 'hub-watch', 'hub-leagues', 'game-nba-pre', 'game-nfl', 'game-epl', 'game-epl-pre', 'f1-analytics',
-  // batch 4: basketball / football game modules (final and in progress), team depth / injuries / rank strips, player career / log / splits, the playoff picture
-  'game-nba-live', 'game-nfl-live', 'team-nfl', 'team-nfl-depth', 'team-nfl-injuries', 'team-nba-stats', 'player-nfl', 'player-nfl-career', 'player-nba-log', 'player-nba-splits', 'nfl-playoff', 'nba-playoff',
-  // batch 13: per-sport game pages in progress, rugby, cricket, team and player pages of every team sport, event cutouts, odds line movement (last: the switches stay on)
-  'game-mlb-live', 'game-nhl-live', 'game-epl-live', 'rugby-scores', 'rugby-standings', 'game-rugby', 'cricket', 'team-mlb', 'player-mlb', 'team-nhl', 'player-nhl', 'team-eng.1', 'player-eng.1', 'team-usa.1', 'player-usa.1', 'team-180659', 'player-180659', 'team-mlb-roster', 'player-mlb-log', 'event-atp', 'event-f1',
-  'game-epl-odds', 'game-nba-pre-odds', 'game-nfl-odds'];
-
-// the default mock keeps a game in progress by the clock; the quiet day (?mockQuiet=1) is the real-shaped off day: nothing live anywhere, no scripted guide event,
-// upcoming games with broadcasts, networks the guide carries ("Watch · ESPN"), teams without a logo. Both are gated on every viewport.
-const QUIET_PAGES = [...GATE_PAGES, 'nba-news', 'hub-leagues'];
-for (const quiet of [false, true]) {
-  for (const vp of VPS) { // all six: the 14px floor holds on a tablet and a 1920 desktop too (TV floors only where html.layout-tv)
-    test(`no overflow, safe zone, overlap, text below the floor, clipped text or small tap target: ${vp.name}${quiet ? ' (quiet day)' : ''}`, async ({ browser }) => {
-      test.setTimeout(400_000);
-      const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, hasTouch: vp.touch, isMobile: vp.touch, deviceScaleFactor: 1, serviceWorkers: 'block', baseURL: `http://127.0.0.1:${process.env.E2E_PORT ?? 4318}` });
-      const page = await ctx.newPage();
-      await signIn(page, vp, quiet);
-      await go(page, '/sports', vp); // classes first: switching the layout class after the page is up is itself a layout shift
-      await setVp(page, vp);
-      const bad: string[] = [];
-      for (const d of pageDefs().filter((x) => (quiet ? QUIET_PAGES : GATE_PAGES).includes(x.name))) {
-        await openPage(page, d, vp);
-        const m = await measure(page, vp, d.name);
-        for (const x of m.defects) if (GATED.has(x.kind)) bad.push(`${d.name} ${x.kind}: ${x.detail.slice(0, 300)}`);
-      }
-      await ctx.close();
-      expect(bad, bad.join('\n')).toEqual([]);
-    });
-  }
-}
+layoutGate(false);
 
 test('1080p TV: the league header, back button and first tab sit at the 96px gutter; the top bar clears 54px', async ({ page }) => {
   await signIn(page, VPS[0]);
