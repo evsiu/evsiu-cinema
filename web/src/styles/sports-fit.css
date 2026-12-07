@@ -224,5 +224,5 @@ html.layout-tv .sx2 .pp-half .pp-h3r { float: none; display: block; margin-top: 
 html:not(.layout-tv) .sx2 .mr-head > span, html:not(.layout-tv) .sx2 .mr-label, html:not(.layout-tv) .sx2 .mr-label small, html:not(.layout-tv) .sx2 .mr-v { font-size: max(14px, .9rem); }
 /* a three-figure score fits its column on a phone (the 4.2rem studio size ran 4-16 px past the page gutter at 390 / 360 wide); the old 400px rule lost on specificity */
 @media (max-width: 560px) { body .sx2 .gm-board .gm-score { font-size: min(4.2rem, 11vw); } }
-/* a phone: next to a game time a long team name takes a second line instead of an ellipsis */
-@media (max-width: 480px) { .sx2 .sg-sides.has-when .sg-name b { white-space: normal; overflow-wrap: anywhere; } }
+/* next to a game time a long team name takes a second line instead of an ellipsis (phones and tablets) */
+.sx2 .sg-sides.has-when .sg-name b { white-space: normal; overflow-wrap: anywhere; }
