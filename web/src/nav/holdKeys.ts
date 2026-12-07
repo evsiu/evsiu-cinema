@@ -10,6 +10,7 @@ import { createHold, HOLD_DEFAULT_MS, HOLD_SPEEDS, type Hold } from './hold';
 import { layerOpen, onLayerClosed, openFor, shakeTile } from '../components/subtileStore';
 import { load, save } from '../data/store';
 import { toastActionPending } from './toastKey';
+import { appClick } from './okPress';
 
 const ARROW_GUARD_MS = 250;
 const MOVE_SLOP = 10;
@@ -60,7 +61,7 @@ export function initHold(): void {
       onSelect: () => {
         const el = keyTarget;
         keyTarget = null;
-        if (el?.isConnected) el.click();
+        if (el?.isConnected) appClick(el);
       },
       onCancel: () => (keyTarget = null),
     },

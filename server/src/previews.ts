@@ -44,6 +44,9 @@ export interface PreviewVariant {
   videoUrl: string;
   /** separate AAC track (DASH); absent = a progressive format (mweb itag 18) carrying both */
   audioUrl?: string;
+  /** false = the audio is not AAC (yt-dlp's acodec): copied as it is. true / unknown (a resolution cached before this field) = AAC,
+   *  which every YouTube format the clients ask for is: the mux repacks it for MP4 (an HLS format carries ADTS) */
+  aac?: boolean;
 }
 export interface ResolvedPreview {
   key: string;
@@ -120,13 +123,14 @@ export function parseResolution(key: string, client: string, stdout: string, now
   }
   const hasV = (f: YtFormat) => !!f.vcodec && f.vcodec !== 'none';
   const hasA = (f: YtFormat) => !!f.acodec && f.acodec !== 'none';
+  const isAac = (f: YtFormat) => /^mp4a/.test(f.acodec ?? '');
   let primary: PreviewVariant | null = null;
   const req = Array.isArray(j.requested_formats) ? j.requested_formats : [];
   if (req.length >= 2) {
     const v = req.find(hasV);
     const a = req.find((f) => hasA(f) && !hasV(f));
-    if (v && a && httpUrl(v.url) && httpUrl(a.url)) primary = { height: Number(v.height) || 0, videoUrl: v.url, audioUrl: a.url };
-  } else if (httpUrl(j.url)) primary = { height: Number(j.height) || 0, videoUrl: j.url };
+    if (v && a && httpUrl(v.url) && httpUrl(a.url)) primary = { height: Number(v.height) || 0, videoUrl: v.url, audioUrl: a.url, aac: isAac(a) };
+  } else if (httpUrl(j.url)) primary = { height: Number(j.height) || 0, videoUrl: j.url, aac: isAac(j) };
   if (!primary || primary.height > 1080) return null;
   const variants = [primary];
   // remote clients get ≤ 720: the best avc1 DASH video ≤ 720 with the same audio
@@ -134,7 +138,7 @@ export function parseResolution(key: string, client: string, stdout: string, now
     const alt = (j.formats ?? [])
       .filter((f) => hasV(f) && !hasA(f) && /^avc1/.test(f.vcodec ?? '') && httpUrl(f.url) && !/m3u8/.test(f.protocol ?? '') && (f.height ?? 0) <= 720 && (f.height ?? 0) >= 360)
       .sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || (b.tbr ?? 0) - (a.tbr ?? 0))[0];
-    if (alt) variants.push({ height: alt.height ?? 720, videoUrl: alt.url!, audioUrl: primary.audioUrl });
+    if (alt) variants.push({ height: alt.height ?? 720, videoUrl: alt.url!, audioUrl: primary.audioUrl, aac: primary.aac });
   }
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(j.http_headers ?? {})) if (typeof v === 'string' && /^[A-Za-z-]{1,40}$/.test(k) && !/[\r\n]/.test(v)) headers[k] = v;
@@ -446,7 +450,10 @@ export function ffmpegArgs(v: PreviewVariant, headers: Record<string, string>, s
     ...input(v.videoUrl),
     ...(v.audioUrl ? input(v.audioUrl) : []),
     '-map', '0:v:0', '-map', v.audioUrl ? '1:a:0' : '0:a:0?',
-    '-c', 'copy', '-t', String(durSec),
+    // HLS sources (web_embedded answers with an m3u8 since Dec 2026) carry ADTS AAC, which MP4 refuses: ffmpeg died after ~55 KB with
+    // "Malformed AAC bitstream" and every trailer failed. The filter repacks ADTS and passes MP4-style AAC (DASH) through untouched.
+    // (AAC only: the filter refuses any other codec, e.g. the Opus test reel)
+    '-c', 'copy', ...(v.aac !== false ? ['-bsf:a', 'aac_adtstoasc'] : []), '-t', String(durSec),
     '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
     '-f', 'mp4', 'pipe:1',
   ];
@@ -753,6 +760,17 @@ export class PreviewService {
   private warming = false;
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
   readonly warmStats = { queued: 0, resolved: 0, skipped: 0 };
+  /** clips whose mux died part-way (bytes came out, then ffmpeg failed): fresh URLs would fail the same way, so for 10 min the
+   *  route answers 502 at once and the client takes the YouTube fallback, instead of a new ffmpeg + googlevideo fetch per ask
+   *  (live 7 Dec: one hero trailer re-muxed every ~1.5 s while a page was open) */
+  private failedMid = new Map<string, number>();
+  failedRecently(ck: string, now = Date.now()): boolean {
+    const at = this.failedMid.get(ck);
+    if (at === undefined) return false;
+    if (now - at < 10 * 60_000) return true;
+    this.failedMid.delete(ck);
+    return false;
+  }
   constructor(readonly cfg: PreviewConfig, private catalog: Pick<LiveCatalog, 'trailer'>, private log: (msg: string, detail?: Record<string, unknown>) => void = () => undefined, run?: Runner) {
     this.binary = new YtdlpBinary(cfg.bin, cfg.cachedBin, run);
     this.resolver = new PreviewResolver({ bin: () => this.binary.current, run, maxConcurrent: cfg.maxResolves, perHour: cfg.perHour, cacheDir: join(cfg.cachedBin, '..', '..', 'yt-dlp-cache'), log });
@@ -762,6 +780,9 @@ export class PreviewService {
         const key = ck.split(':')[0];
         this.resolver.invalidate(key);
         this.muxer.clips.delete(`${key}:`);
+      } else {
+        if (this.failedMid.size > 500) this.failedMid.clear();
+        this.failedMid.set(ck, Date.now());
       }
       this.log('preview: ffmpeg mux failed', { clip: ck, bytes, error: err.message.slice(0, 300) });
     });
@@ -953,6 +974,7 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
     reply.header('x-evsiu-preview-height', String(v.height)).header('x-evsiu-preview-start', String(previewStart(r.durationSec)));
     const clip = svc.muxer.clips.get(ck);
     if (clip) return sendClip(req, reply, clip.body);
+    if (svc.failedRecently(ck)) return reply.code(502).header('Cache-Control', 'no-store').send({ error: 'The trailer could not be opened', code: 'preview_failed' });
     const opened = svc.muxer.open(ck, r, v);
     if (!opened) return reply.code(503).header('Retry-After', '2').header('Cache-Control', 'no-store').send({ error: 'Previews are busy' });
     const body = new PassThrough();

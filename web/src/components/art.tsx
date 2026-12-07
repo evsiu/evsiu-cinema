@@ -117,10 +117,15 @@ function rememberHero(img: HTMLImageElement | null, url: string): void {
 export const shownArt = new Map<string, string>();
 export const artRaw = (image?: ImageRef): string | undefined => imageUrl(image);
 
-/** how long an image may take before it is retried once (cache-busted), then replaced by procedural art */
-const IMAGE_TIMEOUT_MS = 6000;
-
+/** the most a picture may sit on its BlurHash, across BOTH tries: the first try gets the whole budget, the cache-busted retry what is
+ *  left of it (at least RETRY_MIN_MS), then procedural art shows. Worst case ~7 s. It used to be 6 s per try, so a stalled image
+ *  stayed blank for up to 12 s (and the flaky-proxy e2e, which allows 8 s, failed now and then). */
+const IMAGE_BUDGET_MS = 5000;
+const RETRY_MIN_MS = 2000;
+/** after the placeholder shows, the real picture is tried again in the background (8 s, 30 s, 90 s, 5 min) with a long timeout, so a
+ *  slow link still gets it; the placeholder stays until it has fully loaded (never back to a blank) */
 const HEAL_MS = [8_000, 30_000, 90_000, 300_000];
+const HEAL_TIMEOUT_MS = 20_000;
 
 type Fallback = Extract<ImageRef, { kind: 'proc' }>['variant'] | 'text' | 'none';
 
@@ -130,7 +135,7 @@ type Fallback = Extract<ImageRef, { kind: 'proc' }>['variant'] | 'text' | 'none'
  *    ahead of the scroll direction — the old native `loading=lazy` + download queue let off-screen images hold all 6
  *    slots without ever loading, so everything queued behind them stayed on its BlurHash forever;
  *  - on-screen images jump the queue; eager art (hero, backdrops, logos) goes first with fetchpriority=high;
- *  - an image that errors or hasn't loaded after 6 s is retried once with a cache-busting parameter, then replaced by
+ *  - an image that errors or stalls is retried once (cache-busted) inside one 5 s budget (worst case ~7 s), then replaced by
  *    procedural art (or the alt text for logos) — never a blank or stuck placeholder;
  *  - the BlurHash shows while it loads; the request width is measured (never a small image upscaled).
  */
@@ -150,38 +155,54 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
   const el = useRef<HTMLImageElement>(null);
 
   const upgraded = useRef(false);
+  const firstAt = useRef(0);
+  const plainUrl = useRef<string>();
   const start = (url: string) => {
     upgraded.current = false;
     clearTimeout(timer.current);
     setSrc(url);
-    timer.current = setTimeout(() => fail(), IMAGE_TIMEOUT_MS);
+    const now = performance.now();
+    if (attempt.current === 0) { firstAt.current = now; plainUrl.current = url; }
+    const budget = attempt.current === 0 ? IMAGE_BUDGET_MS : Math.max(RETRY_MIN_MS, IMAGE_BUDGET_MS - (now - firstAt.current));
+    timer.current = setTimeout(() => fail(), budget);
+  };
+  const healProbe = useRef<HTMLImageElement>();
+  const scheduleHeal = () => {
+    // self-healing: the placeholder is only a stand-in. The real picture is fetched again in the background after a pause; only once it has
+    // loaded (so it is in the HTTP cache) does the tile swap back, which then paints at once instead of going blank while it downloads
+    const wait = HEAL_MS[rounds.current];
+    if (wait === undefined || !plainUrl.current) return;
+    rounds.current++;
+    clearTimeout(heal.current);
+    heal.current = setTimeout(() => {
+      const probe = new Image();
+      healProbe.current = probe;
+      const give = setTimeout(() => { probe.src = ''; if (healProbe.current === probe) scheduleHeal(); }, HEAL_TIMEOUT_MS);
+      probe.onload = () => { clearTimeout(give); if (healProbe.current !== probe) return; attempt.current = 0; setFailed(false); setEpoch((n) => n + 1); };
+      probe.onerror = () => { clearTimeout(give); if (healProbe.current === probe) scheduleHeal(); };
+      probe.src = plainUrl.current!;
+    }, wait);
   };
   const fail = () => {
     clearTimeout(timer.current);
     if (!raw) return;
     if (attempt.current === 0) {
       attempt.current = 1;
-      // once more, past any cached failure (proxy / CDN / browser)
+      // once more, past any cached failure (proxy / CDN / browser), inside what is left of the budget
       const u = sizedUrl(raw, measureWidth(el.current, w));
       start(`${u}${u.includes('?') ? '&' : '?'}r=${Date.now() % 100000}`);
       return;
     }
     release.current?.();
     setFailed(true);
-    // self-healing: the placeholder is only a stand-in. Try the real picture again after a pause (8 s, 30 s, 90 s, 5 min), and at once when the network comes back
-    const wait = HEAL_MS[rounds.current];
-    if (wait !== undefined) {
-      rounds.current++;
-      clearTimeout(heal.current);
-      heal.current = setTimeout(() => { setFailed(false); setEpoch((n) => n + 1); }, wait);
-    }
+    scheduleHeal();
   };
 
   useEffect(() => {
     rounds.current = 0;
-    const online = () => { if (failedRef.current) { clearTimeout(heal.current); setFailed(false); setEpoch((n) => n + 1); } };
+    const online = () => { if (failedRef.current) { clearTimeout(heal.current); healProbe.current = undefined; attempt.current = 0; setFailed(false); setEpoch((n) => n + 1); } };
     window.addEventListener('online', online);
-    return () => { window.removeEventListener('online', online); clearTimeout(heal.current); };
+    return () => { window.removeEventListener('online', online); clearTimeout(heal.current); healProbe.current = undefined; };
   }, [raw]);
   const failedRef = useRef(false);
   failedRef.current = failed;

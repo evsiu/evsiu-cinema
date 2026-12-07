@@ -16,6 +16,7 @@ import type { AdInfo, CinemaSource, Lane, LiveChannel, PlaybackSession, Settings
 import { liveAdsActive, liveNativeBlock } from './liveGate';
 import { guideSnapshot, logoUrl, nativeProgram, recordToggle } from './liveCtl';
 import { isSportsLive } from '../../../shared/sports-ads';
+import { crumb, sendClientLog } from '../app/crumbs';
 
 interface EvsiuNative {
   capabilities(): string;
@@ -346,6 +347,9 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     }
     if (e.playSessionId !== s.playSessionId) return;
     w.__evsiuNativeLast = e;
+    if (e.type !== 'progress') crumb(`n:${e.type}`, e.type === 'error' ? `${e.code ?? ''} ${e.recover ?? ''}` : Math.round(e.positionSec));
+    // the native player's faults reach the BFF log (the Fire TV has no devtools): what failed, where, live or not, and what happens next
+    if (e.type === 'error') sendClientLog('native-error', { code: e.code, message: (e.message ?? '').slice(0, 200), pos: Math.round(e.positionSec), live: !!s.live, recover: e.recover ?? null, protocol: s.protocol, quality: s.quality });
     switch (e.type) {
       case 'start':
       case 'pause':
