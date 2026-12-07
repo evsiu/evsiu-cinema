@@ -35,6 +35,9 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: vitest (unit + contract)
         run: npx vitest run
+      # the vitest run above skips the first-load budget (no dist/web yet): build the web app and check it here
+      - name: First-load budget (production web build)
+        run: npm run build:web && npx vitest run tests/unit/b9-budget.test.ts
       - name: eslint-plugin-compat (Chromium 85 / Tizen 6.5)
         run: npm run lint:compat
       - name: Android capability JSON → the web app's Jellyfin profile builder
