@@ -80,9 +80,13 @@ export function startDiagnostics(): void {
   } catch { /* longtask unsupported */ }
 }
 
-/** Home (or any first catalog page) is on screen: this launch worked */
+let bootPainted = false;
+/** Home (or any first catalog page) is on screen: this launch worked. Reported to the BFF once per launch: Home mounts again every
+ *  time Back returns to it, and each visit used to post another "boot:painted" (seen in the NAS log at 25 and 33 minutes into a session) */
 export function markPainted(page: string): void {
-  try { localStorage.removeItem(KEY_PENDING); } catch { /* ignore */ }
   crumb('painted', page);
+  if (bootPainted) return;
+  bootPainted = true;
+  try { localStorage.removeItem(KEY_PENDING); } catch { /* ignore */ }
   post(`boot:painted:${page}`, { lite: isLite() });
 }

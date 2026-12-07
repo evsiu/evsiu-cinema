@@ -1,5 +1,6 @@
 // LiveCatalog: the BFF's brain. Merges Jellyfin (what is on the NAS, users, playback) with Seerr (all of TMDB,
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
+import { LandingScan } from './landing-scan';
 import type { TrackEdit } from './fmp4';
 import { rankRelated } from '../../shared/catalog/related';
 import { BRANDS } from '../../shared/catalog/brands';
@@ -1938,8 +1939,8 @@ export class LiveCatalog {
     // scanned it yet: trigger the library scan now instead of waiting for the next scheduled one
     const key = `${pid.kind}:${pid.tmdbId}`;
     const downloading = !!d?.mediaInfo?.downloadStatus?.length;
-    if (downloading) this.wasDownloading.add(key);
-    else if (!jfId && (this.wasDownloading.has(key) || d?.mediaInfo?.status === 4 || d?.mediaInfo?.status === 5)) void this.triggerScan(pid.kind);
+    const landing = this.landing.check(key, { downloading, onNas: !!jfId });
+    if (!downloading && !jfId && (landing || d?.mediaInfo?.status === 4 || d?.mediaInfo?.status === 5)) void this.triggerScan(pid.kind);
     if (lane === 'best') {
       const mi = d?.mediaInfo;
       const jf4k = mi?.jellyfinMediaId4k ?? undefined;
@@ -2000,7 +2001,8 @@ export class LiveCatalog {
     }
   }
 
-  private wasDownloading = new Set<string>();
+  /** a download that just finished: scan until the title lands, for a short while only (landing-scan.ts) */
+  private landing = new LandingScan();
   private lastScan = new Map<string, number>();
   /** at most one library scan per kind every 10 s (a fresh import shows up in seconds, not minutes) */
   async triggerScan(kind: 'movie' | 'tv', gapMs = 10_000, dropIndex = true): Promise<boolean> {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { isLite, liteStaleFor, recoverLite, bootPendingVerdict } from '../../web/src/app/diag';
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) }; };
@@ -22,5 +22,22 @@ describe('lite flag', () => {
   it('stale check', () => { expect(liteStaleFor(null, 'x')).toBe(true); expect(liteStaleFor('x', 'x')).toBe(false); });
   it('a launch that never painted is still detected (for the log)', () => {
     expect(bootPendingVerdict('1', Date.now()).neverPainted).toBe(true);
+  });
+});
+
+describe('boot painted report', () => {
+  beforeEach(() => { (globalThis as unknown as { localStorage: unknown }).localStorage = mem(); });
+  it('posts once per launch, however often Home is shown again', async () => {
+    vi.resetModules();
+    const sent: string[] = [];
+    vi.doMock('../../web/src/app/crumbs', () => ({ crumb: () => undefined, installCrumbs: () => undefined, sendClientLog: (what: string) => void sent.push(what) }));
+    const d = await import('../../web/src/app/diag');
+    localStorage.setItem('evsiu-boot-pending', '1');
+    d.markPainted('home');
+    expect(localStorage.getItem('evsiu-boot-pending')).toBeNull();
+    d.markPainted('home');
+    d.markPainted('home');
+    expect(sent).toEqual(['boot:painted:home']);
+    vi.doUnmock('../../web/src/app/crumbs');
   });
 });
