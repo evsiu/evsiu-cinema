@@ -316,6 +316,7 @@ describe('My List', () => {
     expect(list.map((t) => t.id)).toEqual(['tmdb-movie-900001', 'tmdb-movie-900002']);
   });
   it('a watchlist row Seerr kept without a title is drawn from the title’s own detail (no blank tile)', async () => {
+    const keep = fakes.state.watchlist;
     fakes.state.watchlist = [{ tmdbId: 900002, mediaType: 'movie', title: '' }];
     try {
       await app.inject({ method: 'POST', url: '/api/mylist', headers: H(), payload: { titleId: 'tmdb-movie-900099', on: false } }); // drops the 15 s cache
@@ -325,10 +326,11 @@ describe('My List', () => {
       expect(ash.poster.kind).toBe('url');
       expect(ash.user?.inMyList).toBe(true);
     } finally {
-      fakes.state.watchlist = null;
+      fakes.state.watchlist = keep;
     }
   });
   it('the + is idempotent, carries the title, and the title page shows ✓ for a watchlisted title', async () => {
+    const keep = fakes.state.watchlist;
     fakes.state.watchlist = [];
     try {
       const n = fakes.calls.length;
@@ -349,7 +351,7 @@ describe('My List', () => {
       const d2 = (await app.inject({ method: 'GET', url: '/api/title/show/tmdb-tv-970007', headers: H() })).json() as TitleDetail;
       expect(d2.user?.inMyList).toBeFalsy();
     } finally {
-      fakes.state.watchlist = null;
+      fakes.state.watchlist = keep;
     }
   });
 });

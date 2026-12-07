@@ -86,7 +86,7 @@ export interface FakeState {
   harbor: { state: 'present' | 'evicted' | 'requested'; generation: number; polls: number; seerrStale?: boolean };
   /** ephemeral library: what Seerr was asked to forget (DELETE /request/{id}, DELETE /media/{id}) */
   seerrDeleted: { requests: number[]; media: number[] };
-  /** Seerr watchlist rows by tmdbId (null = the fixture's list as-is); POST 409s on a duplicate like real Seerr, DELETE 404s when absent */
+  /** Seerr watchlist rows (starts with Ashfall; null = the fixture file as-is); POST 409s on a duplicate like real Seerr, DELETE 404s when absent */
   watchlist?: { tmdbId: number; mediaType: 'movie' | 'tv'; title: string }[] | null;
   /** Jellyfin items deleted (DELETE /Items/{id}) */
   jfDeleted?: string[];
@@ -286,6 +286,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     userData: new Map(),
     harbor: { state: 'present', generation: 1, polls: 0 },
     seerrDeleted: { requests: [], media: [] },
+    watchlist: [{ tmdbId: 900002, mediaType: 'movie', title: 'Ashfall' }],
     users: J.users.map((u) => ({ ...u, Policy: u.Policy ? { ...u.Policy } : undefined })),
     userImages: new Map(),
     tmdbAuth: [],
