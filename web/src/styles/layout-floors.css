@@ -313,3 +313,6 @@ html:not(.layout-tv) .ledger-fig { font-size: 14px !important; }
 }
 /* the Preparing actions: the focused button's lift (scale) must not close the gap to its neighbour (r16: at least 6 px) */
 .prepare-actions { gap: 1.2rem; }
+
+/* live audit 7 Dec: lines that fell under the 14 px floor on phones and tablets with real data (the mock pages never draw them) */
+@media (max-width: 1100px) { html:not(.layout-tv) .bs-tag, html:not(.layout-tv) .hub-lede, html:not(.layout-tv) .svc-sub { font-size: max(0.95rem, 14px); } }
