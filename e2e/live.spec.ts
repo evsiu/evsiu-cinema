@@ -75,8 +75,15 @@ test('live: search a person, add an on-demand title to My List (Seerr watchlist)
   await page.screenshot({ path: 'test-results/screens/51-live-search-1080.png' });
   await page.goto('/title/movie/tmdb-movie-900002');
   await expect(page.getByText(/Not on your NAS|^Get$/).first()).toBeVisible();
-  await page.getByTestId('title-mylist').click();
+  // Ashfall is already on the fixture watchlist: the page says so (✓), so a press removes it and the next one adds it back
+  const listBtn = page.getByTestId('title-mylist');
+  await expect(listBtn).toHaveAttribute('aria-label', 'Remove from My List');
+  await listBtn.click();
+  await expect.poll(async () => (await calls(page)).some((c) => c.method === 'DELETE' && c.path === '/api/v1/watchlist/900002')).toBe(true);
+  await expect(listBtn).toHaveAttribute('aria-label', 'Add to My List');
+  await listBtn.click();
   await expect.poll(async () => (await calls(page)).some((c) => c.method === 'POST' && c.path === '/api/v1/watchlist')).toBe(true);
+  await expect(listBtn).toHaveAttribute('aria-label', 'Remove from My List');
   await playTitle(page);
   await expect(page.getByTestId('prepare')).toBeVisible();
   await expect.poll(async () => (await calls(page)).some((c) => c.method === 'POST' && c.path === '/api/v1/request')).toBe(true);

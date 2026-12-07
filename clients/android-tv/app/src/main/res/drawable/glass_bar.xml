@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The player bar: the clear Liquid Glass of the web player (thin tint, bright hairline rim, top sheen), no live blur (TV GPUs).
+     Legibility comes from the bottom scrim under it (scrim_bottom.xml), not from a dense fill. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/radius_bar" />
+            <solid android:color="@color/glass_clear" />
+            <stroke android:width="1dp" android:color="@color/glass_rim" />
+        </shape>
+    </item>
+    <item android:left="1dp" android:top="1dp" android:right="1dp" android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/radius_bar" />
+            <gradient android:angle="270" android:startColor="#1AFFFFFF" android:centerColor="#05FFFFFF" android:endColor="#00FFFFFF" />
+        </shape>
+    </item>
+</layer-list>

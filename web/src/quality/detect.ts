@@ -58,7 +58,9 @@ let webEngine: Promise<MediaCaps> | null = null;
  * gave silence with 5.1 AAC from the NAS, so it gets stereo.
  */
 export function webEngineCaps(): Promise<MediaCaps> {
-  return (webEngine ??= probeBrowser().then((c) => ({ ...c, passthrough: false, losslessBitstream: false, audio: { ...c.audio, maxChannels: Math.min(c.audio.maxChannels, 2) } })));
+  const base = (webEngine ??= probeBrowser().then((c) => ({ ...c, passthrough: false, losslessBitstream: false, audio: { ...c.audio, maxChannels: Math.min(c.audio.maxChannels, 2) } })));
+  // the web view's own engine played silence once: only AAC for it from now on (the native player is not affected)
+  return base.then((c) => (memAudioOff || platformAudioOff() ? withoutPlatformAudio(c) : c));
 }
 
 async function probeBrowser(): Promise<MediaCaps> {
@@ -156,7 +158,9 @@ async function probeBrowser(): Promise<MediaCaps> {
  * platform decoder, not about what the speakers get. When a title plays with no decoded audio (Player's silent-audio watchdog) this
  * is switched on for the device: from then on the NAS sends AAC instead of Dolby/DTS/TrueHD, which every decoder can play.
  */
-const AUDIO_OFF_KEY = 'evsiu.platformAudioOff';
+// v2 (7 Dec 2026): v1 flags were set by a bug (hls.js/light dropped the converted audio rendition, so every device that needed
+// converted sound played silence and was wrongly marked); a new key forgets them
+const AUDIO_OFF_KEY = 'evsiu.platformAudioOff.v2';
 export function platformAudioOff(): boolean {
   try {
     return localStorage.getItem(AUDIO_OFF_KEY) === '1';
@@ -176,7 +180,12 @@ let memAudioOff = false;
 const withoutPlatformAudio = (c: MediaCaps): MediaCaps => ({ ...c, audio: { ...c.audio, ac3: false, eac3: false, eac3Atmos: false, ac4: false, dts: false, truehd: false, dtsHd: false, lpcm: false } });
 
 export function currentCaps(): MediaCaps {
-  // the Android TV shell answers from its own cache, which it renews after an HDMI change or a Soundbar audio change
-  const c = nativeCaps() ?? detected ?? capsFromProbe('generic', { h264: true, aac: true });
+  // the Android TV shell answers from its own cache, which it renews after an HDMI change or a Soundbar audio change.
+  // The silent-audio flag is NOT applied to it: that flag is set by the web view's <video> engine (a web-player fallback that played
+  // silence), and the native player decodes / passes audio through on its own. Applying it here turned every native play into
+  // an AAC transcode (Fire TV, 7 Dec 2026: "Audio converted (E-AC-3 Atmos → AAC 5.1)" after one silent web fallback).
+  const nc = nativeCaps();
+  if (nc) return nc;
+  const c = detected ?? capsFromProbe('generic', { h264: true, aac: true });
   return memAudioOff || platformAudioOff() ? withoutPlatformAudio(c) : c;
 }

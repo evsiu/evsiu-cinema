@@ -1,7 +1,8 @@
 // Smaller pages: Genre, My List, Sports, Live guide.
+import { setMyListItems } from '../data/myList';
 import '../styles/sports-studio-events.css';
 import '../styles/look-glass-sports.css';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
@@ -61,13 +62,14 @@ export function GenrePage() {
 export function MyListPage() {
   const { source, profile } = useApp();
   const { data, error, reload } = useData(() => source.getMyList(), [profile?.id], pageKeys.mylist());
+  // the page's answer is the freshest copy of the list: every + / ✓ follows it
+  useEffect(() => void (data && profile && setMyListItems(profile.id, data)), [data, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [find, setFind] = usePageState('find', '', true);
   const shown = data ? data.filter((t) => matchesAll(find, `${t.title} ${t.genres.join(' ')} ${t.year || ''}`)) : data;
   useInitialFocus(data?.length ? 'MYLIST-0' : null, [!!data]);
   return (
     <div className="page mylist-page" data-testid="mylist-page">
       <h1 className="page-title">My List</h1>
-      <p className="muted page-sub">Titles on your NAS are saved as Jellyfin favorites; on-demand titles go to your Seerr watchlist.</p>
       {data && data.length > 6 && <PageFind value={find} onChange={setFind} placeholder="Find in My List" focusKey="MYLIST-FIND" testId="mylist-find" />}
       {shown ? <TitleGrid items={shown} focusPrefix="MYLIST" empty={find ? `Nothing in My List matches “${find}”.` : 'Add titles with + and they will wait for you here.'} /> : error ? <ErrorNote error={error} retry={reload} /> : <Spinner />}
     </div>

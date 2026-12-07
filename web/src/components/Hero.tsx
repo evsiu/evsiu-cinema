@@ -4,6 +4,7 @@
 // both count; it stops when focus moves into the rows, the hero scrolls off-screen or the tab is hidden, and comes
 // back 1.2 s after you return); pressing Down slides the hero up with the backdrop at half scroll speed while the rows
 // rise over the gradient.
+import { toggleMyList, useListed } from '../data/myList';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { isPlayable } from '../../../shared/availability';
@@ -41,7 +42,6 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const [i, setI] = useState(0);
   const [pp] = useState(portraitPhone);
   const [prev, setPrev] = useState<number | null>(null);
-  const [inList, setInList] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState(false);
   // the preview layer stays mounted (for its fade-out) once it has started for this title
   const [pvFor, setPvFor] = useState<string | null>(null);
@@ -49,7 +49,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   pvForRef.current = pvFor;
   const [playing, setPlaying] = useState(false);
   const nav = useNavigate();
-  const { source, toast, settings } = useApp();
+  const { source, toast, settings, bump } = useApp();
   const { sound, toggle: toggleSound, onBlocked: soundBlocked, volume: pvVolume, setVolume: setPvVolume } = usePreviewSound(pvFor);
   const root = useRef<HTMLElement>(null);
   const art = useRef<HTMLDivElement>(null);
@@ -191,6 +191,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   // round 11: the preview starts on its own 1.8 s after the hero shows (no focus dwell needed), unless focus is down in
   // the rows; hover / focus coming back restarts it after 1.2 s
   const t = items[i];
+  const listed = useListed(t);
   const tRef = useRef(t);
   tRef.current = t;
   const previewRef = useRef(preview);
@@ -275,7 +276,6 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   }, [playing, focusKey]);
 
   if (!n || !t) return null;
-  const listed = inList[t.id] ?? !!t.user?.inMyList;
   const cta = playCta({ progress: t.user?.progress, played: t.user?.played, runtimeSec: (t.runtimeMin ?? 0) * 60 });
   const gateLabelNow = gateLabel(t);
   const gate = { label: gateLabelNow, props: gateProps(gateLabelNow, toast) };
@@ -342,11 +342,11 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
             testId="hero-list"
             onEnter={async () => {
               try {
-                await source.setMyList(t, !listed);
+                await toggleMyList(source, t, !listed);
               } catch (e) {
                 return toast(`Couldn’t update My List — ${(e as Error).message || 'try again'}`, 'err');
               }
-              setInList((m) => ({ ...m, [t.id]: !listed }));
+              bump();
               toast(listed ? `Removed ${t.title} from My List` : `Added ${t.title} to My List`, 'ok');
             }}
           >

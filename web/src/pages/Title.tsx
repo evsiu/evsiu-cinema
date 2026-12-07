@@ -1,3 +1,4 @@
+import { toggleMyList, useListed } from '../data/myList';
 import { leavesPhrase } from '../../../shared/janitor-policy';
 import { ArtWash } from '../components/ArtWash';
 import { useEffect, useRef, useState } from 'react';
@@ -148,9 +149,9 @@ function TitlePeek({ t }: { t: TitleSummary }) {
 
 function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const nav = useNavigate();
-  const { source, toast, profile, settings } = useApp();
+  const { source, toast, profile, settings, bump } = useApp();
   const [sheet, setSheet] = useState(false);
-  const [listed, setListed] = useState(!!t.user?.inMyList);
+  const listed = useListed(t);
   const [rating, setRating] = useState<Rating | undefined>(t.user?.rating);
   // the selected season is remembered with the page (Back from an episode returns to the season that was open)
   const [season, setSeason] = usePageState('season', 0, true);
@@ -214,11 +215,11 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const failed = (what: string) => (e: unknown) => toast(`Couldn’t ${what} — ${(e as Error).message || 'try again'}`, 'err');
   const toggleList = async () => {
     try {
-      await source.setMyList(t, !listed);
+      await toggleMyList(source, t, !listed);
     } catch (e) {
       return failed(listed ? 'remove it from My List' : 'add it to My List')(e);
     }
-    setListed(!listed);
+    bump();
     toast(listed ? 'Removed from My List' : 'Added to My List', 'ok');
   };
   const rate = async (r: Rating) => {
