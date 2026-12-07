@@ -105,8 +105,8 @@ test('live: progress ledger — watch 40 % → Maintainerr evicts → still in U
   expect(first).toBe('aaaaaaaabbbbccccddddeeeeee010003');
   await page.evaluate(() => {
     const v = (window as unknown as { __evsiuPlayer: { video: HTMLVideoElement } }).__evsiuPlayer.video;
+    v.pause(); // pause first: a seek while playing can run on a few hundred ms past 24 before the pause lands
     v.currentTime = 24;
-    v.pause();
   });
   await expect.poll(() => video(page)).toBeGreaterThan(23.5);
   await leavePlayer(page);

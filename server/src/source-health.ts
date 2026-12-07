@@ -5,6 +5,7 @@
 //   3 in a row, or the canary's shape wrong twice -> hidden (module removed, never an error toast)
 //   first success after hidden -> stale for one more success, then ok (hysteresis, no flapping)
 //   HTTP 429           -> rate_limited: back off, serve cache, does NOT count towards hidden
+//   hidden             -> one trial fetch every 15 min (half-open), so a source that comes back is used again without waiting for the nightly canary
 // Sources NOT reachable from the NAS (NBA cdn / stats, F1 livetiming, ClubElo, tennis-data, Sackmann, Understat) are deliberately absent.
 import type { SourceHealth, SourceHealthReport, SourceState } from '../../shared/sports-data';
 import { politeFetch, RateLimiter, UpstreamError } from './sports-infra';
@@ -47,7 +48,9 @@ export const isEnabled = (id: string, env: Record<string, string | undefined> = 
   return !!s && String(env[s.killSwitch] ?? '').toLowerCase() !== 'off';
 };
 
-interface Rec { state: SourceState; consecutiveFail: number; shapeFail: number; lastOk?: number; lastFail?: number; note?: string; rateLimitedUntil?: number; recovering?: boolean }
+interface Rec { state: SourceState; consecutiveFail: number; shapeFail: number; lastOk?: number; lastFail?: number; note?: string; rateLimitedUntil?: number; recovering?: boolean; trialAt?: number }
+/** a hidden source gets one trial fetch this often (the nightly canary was the only way back: a source hidden at 06:00 stayed dark until 03:00) */
+export const HIDDEN_RETRY_MS = 15 * 60_000;
 export type HealthLog = (entry: { event: 'source_state'; source: string; from: SourceState; to: SourceState; note?: string }) => void;
 
 /** the state machine. Pure apart from the clock and the log callback; the persistence hook lets the caller keep it across restarts. */
@@ -95,8 +98,17 @@ export class HealthBook {
   backedOff(id: string): boolean { const r = this.recs.get(id); return !!r?.rateLimitedUntil && r.rateLimitedUntil > this.now(); }
   /** may a module that depends on this source be drawn at all? (enabled, and not hidden) */
   visible(id: string, env: Record<string, string | undefined> = process.env): boolean { return isEnabled(id, env) && this.state(id) !== 'hidden'; }
-  /** should a fetch go upstream now? (enabled, not hidden, not in a rate-limit back-off) */
-  mayFetch(id: string, env: Record<string, string | undefined> = process.env): boolean { return this.visible(id, env) && !this.backedOff(id); }
+  /** should a fetch go upstream now? (enabled, not in a rate-limit back-off, and not hidden, except for one trial fetch per HIDDEN_RETRY_MS) */
+  mayFetch(id: string, env: Record<string, string | undefined> = process.env): boolean {
+    if (!isEnabled(id, env) || this.backedOff(id)) return false;
+    if (this.state(id) !== 'hidden') return true;
+    const r = this.rec(id);
+    const t = this.now();
+    const since = Math.max(r.lastFail ?? 0, r.trialAt ?? 0);
+    if (t - since < HIDDEN_RETRY_MS) return false;
+    r.trialAt = t; // one caller takes the trial; the rest wait for its answer (success() reopens, failure() restarts the wait)
+    return true;
+  }
   report(env: Record<string, string | undefined> = process.env): SourceHealthReport {
     const t = this.now();
     return {

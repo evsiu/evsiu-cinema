@@ -51,7 +51,10 @@ html.kbd .btn-capsule.is-unavailable.is-focused {
   z-index: 3;
   padding: 0.18rem 0.5rem;
   border-radius: 5px;
-  font-size: 0.7rem;
+  /* the 14 px text floor (phones render 0.7rem at 9.8 px: live audit 7 Dec); a long date wraps instead of spilling off the poster */
+  font-size: max(0.7rem, 14px);
+  line-height: 1.2;
+  max-width: calc(100% - 1.1rem);
   font-weight: 500;
   letter-spacing: 0.04em;
   color: #f5f1ea;
@@ -59,7 +62,7 @@ html.kbd .btn-capsule.is-unavailable.is-focused {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
 }
 html.layout-tv .coming-badge {
-  font-size: 0.9rem;
+  font-size: 1.1rem;
   padding: 0.25rem 0.65rem;
 }
 .hero-actions .btn-capsule + .unreleased-note,

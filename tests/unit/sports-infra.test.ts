@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DiskCache, politeFetch, RateLimiter, UpstreamError, USER_AGENT } from '../../server/src/sports-infra';
-import { HealthBook, SOURCES, isEnabled, probeSource, type SourceDef } from '../../server/src/source-health';
+import { HealthBook, HIDDEN_RETRY_MS, SOURCES, isEnabled, probeSource, type SourceDef } from '../../server/src/source-health';
 
 describe('request budget', () => {
   it('lets a burst of 2 through and spaces the rest at 2 req/s', async () => {
@@ -67,6 +67,25 @@ describe('source health state machine', () => {
     b.success('mlb'); expect(b.state('mlb')).toBe('stale'); expect(b.visible('mlb')).toBe(true);
     b.success('mlb'); expect(b.state('mlb')).toBe('ok');
     expect(log).toEqual(expect.arrayContaining(['mlb:ok>stale', 'mlb:stale>hidden', 'mlb:hidden>stale', 'mlb:stale>ok']));
+  });
+  it('a hidden source gets one trial fetch every 15 min, and a good answer brings it back without the nightly canary', () => {
+    const { b, tick } = mk();
+    tick(3600_000);
+    for (let i = 0; i < 3; i++) b.failure('espn', new UpstreamError(403, 'site.api.espn.com'));
+    expect(b.state('espn')).toBe('hidden');
+    expect(b.mayFetch('espn')).toBe(false);
+    tick(HIDDEN_RETRY_MS);
+    expect(b.mayFetch('espn')).toBe(true); // the trial
+    expect(b.mayFetch('espn')).toBe(false); // only one caller takes it
+    b.failure('espn', new UpstreamError(403, 'site.api.espn.com'));
+    tick(HIDDEN_RETRY_MS - 1);
+    expect(b.mayFetch('espn')).toBe(false);
+    tick(1);
+    expect(b.mayFetch('espn')).toBe(true);
+    b.success('espn');
+    expect(b.state('espn')).toBe('stale');
+    expect(b.mayFetch('espn')).toBe(true);
+    expect(b.mayFetch('espn', { SRC_ESPN: 'off' })).toBe(false);
   });
   it('a changed shape twice hides the module even without three failures', () => {
     const { b } = mk();

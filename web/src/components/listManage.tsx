@@ -121,7 +121,7 @@ export function useListManage(row: Row, onChanged?: () => void): ListManage {
       <Modal open={confirm} onClose={() => setConfirm(false)} title={`Clear ${NAME[kind]}?`} focusKey={`CLEAR-${kind.toUpperCase()}`}>
         <p className="muted" data-testid={`clear-text-${kind}`}>
           {kind === 'upnext'
-            ? `Takes ${row.items.length} ${row.items.length === 1 ? 'title' : 'titles'} out of your Up Next, Recently played and Ready to play. Nothing is deleted: your watched marks and where you stopped are kept, and anything you watch again comes back.`
+            ? `Takes ${row.items.length} ${row.items.length === 1 ? 'title' : 'titles'} out of your Up Next and Ready to play. Nothing is deleted: your watched marks and where you stopped are kept, and anything you watch again comes back.`
             : `Empties your Recently played (${row.items.length} ${row.items.length === 1 ? 'title' : 'titles'}) and takes them out of Up Next and Ready to play too. Nothing is deleted: your watched marks and where you stopped are kept.`}
         </p>
         <FocusSection focusKey={`CLEAR-${kind.toUpperCase()}-ACT`} className="modal-actions" row>
