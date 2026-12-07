@@ -7,6 +7,17 @@
 // LISTS: one line per collection — `collection-id: Title | Title | …` (a series that shares a film's name: `Title#s`).
 
 const TITLES = `
+s;Arrow;2012;;0;Crime/Drama/Action;en
+s;The Flash;2014;;0;Drama/Sci-Fi;en
+s;Supergirl;2015;;0;Action/Drama/Sci-Fi;en
+s;DC's Legends of Tomorrow;2016;;0;Sci-Fi/Action;en
+s;Peacemaker;2022;;0;Comedy/Action/Crime;en
+s;Batman: The Animated Series;1992;;0;Animation/Action;en
+s;The Mandalorian;2019;;0;Sci-Fi/Action/Adventure;en
+s;Andor;2022;;0;Sci-Fi/Drama;en
+s;Ahsoka;2023;;0;Sci-Fi/Action;en
+s;Star Wars: The Clone Wars;2008;;0;Animation/Sci-Fi/Action;en
+s;Star Wars Rebels;2014;;0;Animation/Sci-Fi/Action;en
 m;Hocus Pocus;1993;PG;96;Comedy/Family/Fantasy;en
 m;Halloween;1978;R;91;Horror/Thriller;en
 m;Trick 'r Treat;2007;R;82;Horror/Comedy;en
@@ -755,6 +766,10 @@ m;Dances with Wolves;1990;PG-13;181;Western/Drama/Adventure;en
 m;Wind River;2017;R;107;Crime/Drama/Mystery;en
 m;Prey;2022;R;99;Action/Horror/Sci-Fi;en
 m;Eight Crazy Nights;2002;PG-13;76;Animation/Comedy/Music;en
+m;The Night Before;2015;R;101;Comedy;en
+m;The Hebrew Hammer;2003;R;85;Comedy;en
+m;A Rugrats Chanukah;1996;;0;Animation/Family;en
+s;The O.C.;2003;;0;Drama;en
 s;The Marvelous Mrs. Maisel;2017;TV-MA;0;Comedy/Drama;en
 m;A Serious Man;2009;R;106;Comedy/Drama;en
 m;Krampus;2015;PG-13;98;Comedy/Fantasy/Horror;en
@@ -912,7 +927,7 @@ anti-valentines: Eternal Sunshine of the Spotless Mind | Gone Girl | How to Lose
 womens-history: Hidden Figures | Little Women | Erin Brockovich | Thelma & Louise | Barbie | Lady Bird | The Queen's Gambit | The Handmaid's Tale | Mare of Easttown
 st-patricks: The Banshees of Inisherin | In Bruges | Derry Girls | Brooklyn | Once | The Commitments
 march-madness: Hoosiers | Space Jam | Coach Carter | Glory Road | White Men Can't Jump | The Last Dance
-ramadan: The Big Sick | Ramy | Wadjda | Persepolis
+ramadan: The Message | Lion of the Desert | The Big Sick | Ramy
 passover: The Prince of Egypt | The Ten Commandments | Fiddler on the Roof | Schindler's List | Jojo Rabbit | Unorthodox
 easter: Hop | Peter Rabbit | Rise of the Guardians | Easter Parade | Ben-Hur | The Ten Commandments
 easter-family: Hop | Peter Rabbit | Rise of the Guardians | Zootopia | Babe
@@ -952,7 +967,7 @@ thanksgiving-family: Free Birds | Hotel Transylvania | Paddington | The Peanuts 
 diwali-classics: 3 Idiots | Dangal | Lagaan: Once Upon a Time in India | Dilwale Dulhania Le Jayenge | Zindagi Na Milegi Dobara
 diwali-series: Sacred Games | Mirzapur | The Family Man | Scam 1992 | Panchayat
 diwali-south: RRR | Baahubali: The Beginning | KGF: Chapter 2 | Vikram | Pushpa: The Rise
-hanukkah-family: Eight Crazy Nights | The Prince of Egypt | An American Tail | Fiddler on the Roof
+hanukkah-family: The Prince of Egypt | An American Tail | A Rugrats Chanukah | Fiddler on the Roof
 hanukkah-voices: The Marvelous Mrs. Maisel | Unorthodox | A Serious Man | Fiddler on the Roof
 veterans-docs: They Shall Not Grow Old | Restrepo | Hearts and Minds | The War
 veterans-homecoming: The Best Years of Our Lives | Coming Home | First Blood | American Sniper | The Hurt Locker
@@ -960,7 +975,7 @@ native-docs: Rumble: The Indians Who Rocked the World | Reel Injun | Mankiller |
 veterans-day: Saving Private Ryan | Band of Brothers | American Sniper | Hacksaw Ridge | The Hurt Locker | Full Metal Jacket | 1917
 native-heritage: Killers of the Flower Moon | Reservation Dogs | Smoke Signals | Dances with Wolves | Wind River | Prey
 diwali: 3 Idiots | Dangal | Lagaan: Once Upon a Time in India | Dilwale Dulhania Le Jayenge | Zindagi Na Milegi Dobara | Jawan | Sacred Games
-hanukkah: Eight Crazy Nights | Fiddler on the Roof | The Prince of Egypt | Unorthodox | The Marvelous Mrs. Maisel | A Serious Man
+hanukkah: Eight Crazy Nights | The Night Before | An American Tail | The Hebrew Hammer | A Rugrats Chanukah | The O.C.
 christmas-twisted: Black Christmas | Gremlins | Krampus | Violent Night | Die Hard | Silent Night, Deadly Night
 snow-days: Fargo | The Revenant | Snowpiercer | Groundhog Day | Frozen | Klaus
 snow-days-family: Frozen | The Polar Express | Home Alone | Klaus | Ice Age | Arthur Christmas
@@ -1072,6 +1087,8 @@ classics: Casablanca | Citizen Kane | Singin' in the Rain | 12 Angry Men | Psych
 2010s: Inception | Parasite | Get Out | Mad Max: Fury Road | Avengers: Endgame | Game of Thrones | Stranger Things | La La Land | Interstellar | Fleabag
 mcu: Iron Man | The Avengers | Captain America: The Winter Soldier | Guardians of the Galaxy | Thor: Ragnarok | Black Panther | Avengers: Infinity War | Avengers: Endgame | WandaVision | Loki
 dc: The Dark Knight | Batman Begins | Wonder Woman | The Batman | Joker | Man of Steel | Aquaman
+dc-tv: Arrow | The Flash | Supergirl | DC's Legends of Tomorrow | Peacemaker | Batman: The Animated Series
+star-wars-tv: Star Wars: The Clone Wars | Star Wars Rebels | The Mandalorian | Andor | Ahsoka
 star-wars: Star Wars | The Empire Strikes Back | Return of the Jedi | Star Wars: Episode I - The Phantom Menace | Star Wars: The Force Awakens | Rogue One: A Star Wars Story
 wizarding-world: Harry Potter and the Philosopher's Stone | Harry Potter and the Chamber of Secrets | Harry Potter and the Prisoner of Azkaban | Harry Potter and the Goblet of Fire | Harry Potter and the Order of the Phoenix | Harry Potter and the Half-Blood Prince | Fantastic Beasts and Where to Find Them
 james-bond: Dr. No | From Russia with Love | Goldfinger | GoldenEye | Casino Royale | Skyfall | No Time to Die
@@ -1126,7 +1143,7 @@ dia-de-muertos: Coco | The Book of Life | Frida | Like Water for Chocolate | Spe
 bastille-day: Amélie | Midnight in Paris | The Intouchables | Les Misérables | Amour | La Haine | Ratatouille | Lupin | Call My Agent!
 canada-day: Scott Pilgrim vs. the World | Room | Incendies | Goon | The Sweet Hereafter | Schitt's Creek | Letterkenny | Trailer Park Boys | Anne with an E | Kim's Convenience | Orphan Black
 holi: Yeh Jawaani Hai Deewani | Sholay | Dilwale Dulhania Le Jayenge | Lagaan | Zindagi Na Milegi Dobara | Kal Ho Naa Ho | Barfi! | Queen | 3 Idiots | Dangal
-eid-al-adha: The Message | Lion of the Desert | Yomeddine | Wadjda | Capernaum | Theeb | Ramy
+eid-al-adha: The Message | Lion of the Desert | Yomeddine | Wadjda | Theeb | Ramy
 golden-week: Spirited Away | My Neighbor Totoro | Seven Samurai | Your Name. | Tokyo Story | Departures | Shoplifters | Drive My Car | Godzilla Minus One | Perfect Days | Kiki's Delivery Service | Princess Mononoke | Midnight Diner | Shogun
 `;
 

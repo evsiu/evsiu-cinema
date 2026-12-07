@@ -31,6 +31,12 @@ export interface ThemeDef {
   /** annual window as MM-DD (from > to wraps the new year): the theme is highlighted on Home inside it */
   /** the yearly window: fixed MM-DD dates, or around a moving event computed exactly for the year (Easter, Diwali, Hanukkah, Thanksgiving…) */
   season?: ThemeWindow;
+  /** a title belongs when its ORIGINAL language is not English (TMDB's original_language): never a word like "French" in a title */
+  nonEnglish?: boolean;
+  /** original languages whose most popular titles the theme reads from TMDB (discover by original language) */
+  languages?: string[];
+  /** false: the aliases only name the theme; they are not words a title is matched by ("international" ≠ "The International") */
+  aliasWords?: boolean;
   /** false: hidden on Kids profiles */
   kids?: boolean;
   blurb?: string;
@@ -145,6 +151,6 @@ export function themesInSeason(d: Date, opts: { kids?: boolean } = {}): ThemeDef
 /** words to match a title against, per theme: strong (any field), weak (title / tags / keywords / genres) */
 export function themeTerms(t: ThemeDef): { strong: string[][]; weak: string[][] } {
   const seq = (xs: string[]) => [...new Set(xs.map((x) => words(x).join(' ')).filter(Boolean))].map((x) => x.split(' '));
-  const aliasTerms = t.aliases.map((a) => fold(a).split(' ').filter((w) => !STOP_WORDS.has(w)).join(' ')).filter((a) => a.length > 3 && a.split(' ').length <= 2);
+  const aliasTerms = t.aliasWords === false ? [] : t.aliases.map((a) => fold(a).split(' ').filter((w) => !STOP_WORDS.has(w)).join(' ')).filter((a) => a.length > 3 && a.split(' ').length <= 2);
   return { strong: seq([...t.strong, t.label, ...aliasTerms]), weak: seq(t.weak ?? []) };
 }

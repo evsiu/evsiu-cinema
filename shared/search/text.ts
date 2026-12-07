@@ -32,7 +32,7 @@ export function stem(w: string): string {
 
 /** single-word synonyms folded to one canonical token (so "xmas" finds "christmas", "sci-fi" finds "science fiction") */
 const SYN: Record<string, string> = {
-  xmas: 'christmas', noel: 'christmas', scifi: 'sciencefiction', cosy: 'cozy', romcom: 'romcom', cartoon: 'animation', animated: 'animation', anime: 'animation',
+  xmas: 'christmas', noel: 'christmas', scifi: 'sciencefiction', cosy: 'cozy', romcom: 'romcom', cartoon: 'animation', animated: 'animation',
   flick: 'movie', flicks: 'movie', docu: 'documentary', docs: 'documentary', doc: 'documentary', docuseries: 'documentary', comedies: 'comedy', funny: 'comedy',
   spooky: 'halloween', scary: 'horror', creepy: 'horror', hilarious: 'comedy', teen: 'teenager', teens: 'teenager', teenage: 'teenager', kid: 'child', kids: 'child', children: 'child', childrens: 'child',
   hanukah: 'hanukkah', chanukah: 'hanukkah', hannukah: 'hanukkah', ww2: 'wwii', ww1: 'wwi', valentines: 'valentine', cop: 'police', cops: 'police', copper: 'police', mom: 'mother', mum: 'mother', dad: 'father', thanksgiving: 'thanksgiving',
