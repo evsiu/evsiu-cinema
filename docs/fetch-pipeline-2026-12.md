@@ -82,8 +82,30 @@ an unsupported audio track is converted (E-AC-3 5.1 where it passes through, els
 | Browsers | probes; Safari HEVC + DV, Chrome per probe | per probe | Safari decodes E-AC-3; Chrome only with a proven Dolby decoder | probes |
 | iPhone | H.264 1080p (HEVC remuxes failed on device) | none | AAC stereo | class rule |
 
-What decides the *file* is the arr profile: "Play now" is WEB-1080p (episodes) / HD Bluray + WEB (films) in Seerr's defaults, "Best quality"
-goes to the 4K instances (Remux + WEB 2160p, lossless audio). The 4K lane is admin-only for single episodes (`EPISODE_GET_4K`).
+What decides the *file* is the arr profile. **7 Dec finding: every file ever fetched was 1080p SDR.** Seerr's defaults were the 1080p
+profiles (WEB-1080p / HD Bluray + WEB) and there are no 4K instances on the NAS (no radarr4k / sonarr4k containers, no 4K server in Seerr),
+so the "Best quality" lane has nothing behind it and the Dolby Vision / HDR10+ / Atmos handling above never had a source to work with.
+The arrs do have TRaSH 2160p profiles ("UHD Bluray + WEB", "WEB-2160p"); nothing used them.
+
+`deploy/truenas/best-quality-profile.py` builds one **"Best available (4K first)"** profile per arr from the 2160p and 1080p TRaSH profiles:
+any acceptable 2160p release beats any 1080p one (the arrs rank quality before scores); 1080p only when no 4K exists; upgrades on.
+Dolby Vision without an HDR10 base (profile 5) is -10000, because it shows green/purple on the Samsung TV; DV Boost and HDR10+ Boost are
++1000 each, so a DV + HDR10 / HDR10+ hybrid wins and every TV gets its best layer (DV on Fire TV / Apple TV, HDR10+ on Samsung). TRaSH audio
+scores (TrueHD Atmos > DTS:X > DD+ Atmos > ... > DD) were added to Sonarr, which had none. `--set-default` makes it Seerr's default (backup
+of the old defaults kept for `--undo`); the BFF's own Sonarr adds pick it by name. Remuxes stay opt-in (`--remux`): 40-80 GB, peaks near
+80 Mbps, which the TVs' 100 Mbps Ethernet and Wi-Fi do not always sustain, and their TrueHD / DTS:X is converted to E-AC-3 on every TV
+here except a Shield-class box, so DD+ Atmos WEB releases sound better on these devices.
+
+Cost and speed: files are virtual, so a 4K file uses no disk and imports like a 1080p one (grab and import are metadata). Devices that
+can't show 4K / HDR (the iPhone gets H.264 1080p) get a hardware conversion: the NAS has an Intel Iris Xe (QSV, HEVC 10-bit decode,
+tone mapping on). 8K: the app already plays 8K on 8K panels (Samsung 8K / Shield caps), but almost no 8K releases exist, so no profile asks
+for it (the optional `8K (4320p)` custom format is in `config/`).
+
+### Request -> Ready on 7 Dec (live, last 25 preparations)
+The newest episode was Ready 7.1 s after Play (search 1.9 s, grab -> mounted 2.4 s, library + Ready probe 2.9 s). Typical: search 2-4 s
+(NZBgeek answers in 1.3 s on average; Usenet-Crawler 0.45 s), AltMount import 2.5-5 s (2 workers, 5 % segment sample), library + probe 3-4 s.
+What is left is the indexer and AltMount's own work; nothing in the app waits on a timer in that path. The open outlier is still the 56 s
+library step of 29 Nov (no logs).
 
 ## 5. Languages and subtitles
 
