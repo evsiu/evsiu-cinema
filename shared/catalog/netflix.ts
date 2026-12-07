@@ -103,18 +103,6 @@ export function parseGlobalTsv(text: string, week?: string): NetflixGlobalWeek {
   };
 }
 
-/** most-popular.tsv (all-time, first 91 days) → entries per category. */
-export function parseMostPopularTsv(text: string): Record<string, NetflixEntry[]> {
-  const rows = parseTsv(text, ['category', 'rank', 'show_title', 'season_title']);
-  const out: Record<string, NetflixEntry[]> = {};
-  for (const r of rows) {
-    const kind = /^tv/i.test(r.category) ? 'tv' : 'movie';
-    (out[r.category] ??= []).push({ rank: num(r.rank) ?? 99, title: r.show_title, season: season(r.season_title), kind, english: !/non-english/i.test(r.category), views: num(r.views_first_91_days) });
-  }
-  for (const k of Object.keys(out)) out[k].sort(byRank);
-  return out;
-}
-
 const byRank = (a: NetflixEntry, b: NetflixEntry) => a.rank - b.rank;
 const latest = (weeks: string[]) => weeks.reduce((m, w) => (w > m ? w : m), '');
 

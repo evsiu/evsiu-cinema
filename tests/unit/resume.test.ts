@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  activeSegment, formatClock, formatRuntime, progressFraction, progressReportDue, remainingLabel, resumeDecision, secToTicks, ticksToSec, trickplayTile,
-} from '../../shared/resume';
+import { activeSegment, formatClock, formatRuntime, progressReportDue, remainingLabel, resumeDecision, ticksToSec, trickplayTile } from '../../shared/resume';
 
 describe('resume math', () => {
-  it('ticks round-trip (10,000,000 per second)', () => {
-    expect(secToTicks(1.5)).toBe(15_000_000);
+  it('ticks to seconds (10,000,000 per second)', () => {
     expect(ticksToSec(36_000_000_000)).toBe(3600);
     expect(ticksToSec(null)).toBe(0);
   });
@@ -24,12 +21,6 @@ describe('resume math', () => {
   });
   it('zero / unknown duration → start', () => {
     expect(resumeDecision(10, 0)).toBe('start');
-  });
-  it('progress fraction is clamped', () => {
-    expect(progressFraction(30, 60)).toBe(0.5);
-    expect(progressFraction(90, 60)).toBe(1);
-    expect(progressFraction(-1, 60)).toBe(0);
-    expect(progressFraction(5, 0)).toBe(0);
   });
   it('formatting', () => {
     expect(formatClock(65)).toBe('1:05');

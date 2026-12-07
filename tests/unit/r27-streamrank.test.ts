@@ -114,14 +114,13 @@ describe('iPhone video: H.264 only', () => {
 });
 
 describe('HEVC-only live sources', () => {
-  it('isHevcStream: true only when every rendition is HEVC', async () => {
-    const { isHevcStream } = await import('../../server/src/streamrank');
-    const mk = (body: string) => (async () => new Response(body, { status: 200 })) as unknown as typeof fetch;
+  it('hevcOfMaster: true only when every rendition is HEVC', async () => {
+    const { hevcOfMaster } = await import('../../server/src/streamrank');
     const hevc = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,CODECS="hvc1.1.6.L120,mp4a.40.2"\na.m3u8\n';
     const mixed = hevc + '#EXT-X-STREAM-INF:BANDWIDTH=2000000,CODECS="avc1.4d4028,mp4a.40.2"\nb.m3u8\n';
-    expect(await isHevcStream('https://x/y.m3u8', mk(hevc))).toBe(true);
-    expect(await isHevcStream('https://x/y.m3u8', mk(mixed))).toBe(false);
-    expect(await isHevcStream('https://x/y.m3u8', mk('#EXTM3U\n#EXTINF:6,\nseg.ts\n'))).toBe(false);
+    expect(hevcOfMaster(hevc, 'https://x/y.m3u8')).toBe(true);
+    expect(hevcOfMaster(mixed, 'https://x/y.m3u8')).toBe(false);
+    expect(hevcOfMaster('#EXTM3U\n#EXTINF:6,\nseg.ts\n', 'https://x/y.m3u8')).toBe(false);
   });
 });
 

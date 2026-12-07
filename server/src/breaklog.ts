@@ -86,19 +86,6 @@ export function rotationPlan(currentBytes: number, lineBytes: number, maxFileByt
   return { rotate: currentBytes > 0 && currentBytes + lineBytes > maxFileBytes, keepRotated: files - 1 };
 }
 
-/** FIFO: ids to drop (oldest first) until at most `maxCount` items and `maxBytes` remain; the newest item is never dropped */
-export function evictOldest(items: readonly { id: string; bytes: number }[], maxCount: number, maxBytes: number): string[] {
-  const out: string[] = [];
-  let count = items.length;
-  let bytes = items.reduce((a, b) => a + b.bytes, 0);
-  for (let i = 0; i < items.length - 1 && (count > maxCount || bytes > maxBytes); i++) {
-    out.push(items[i]!.id);
-    count--;
-    bytes -= items[i]!.bytes;
-  }
-  return out;
-}
-
 /** labelled false-positive rate: fp / (good + fp); null while nothing is labelled */
 export function fpRate(spans: readonly Pick<SpanRecord, 'label'>[]): number | null {
   let good = 0;

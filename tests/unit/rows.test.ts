@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { allowedForProfile, applyFilters, certLevel } from '../../shared/filters';
 import {
-  becauseYouWatchedRow, collectionRows, continueWatchingRow, filterRowsForProfile, genreRows, leavingSoonRow, newOnEvsiuRow, nextUpRow, pickHero, recentRow, top10Row,
+  becauseYouWatchedRow, collectionRows, filterRowsForProfile, leavingSoonRow, pickHero, recentRow,
 } from '../../shared/rows';
 import type { Episode } from '../../shared/types';
-import { ALL, T, title } from './fixtures';
+import { ALL, T } from './fixtures';
 
 const ep = (n: number): Episode => ({ id: `e${n}`, showId: 's1', season: 1, number: n, title: `Ep ${n}`, overview: '', runtimeMin: 50, still: { kind: 'url', url: '' }, availability: { state: 'ready' } });
 
@@ -22,54 +22,11 @@ describe('row builders', () => {
     expect(recentRow([{ title: T.fennel, progress: 0.2, lastPlayed: '2026-10-08' }, { title: T.fennel, episode: ep(2), progress: 0.5, lastPlayed: '2026-10-09' }], { now: Date.parse('2026-10-10') })!.items).toHaveLength(1); // one per show
     expect(recentRow([])).toBeNull();
   });
-  it('continue watching keeps 2–95 %, newest first, honours hidden', () => {
-    const r = continueWatchingRow([
-      { title: T.meridian, progress: 0.5, lastPlayed: '2026-10-01' },
-      { title: T.lowtide, episode: ep(3), progress: 0.3, lastPlayed: '2026-10-05' },
-      { title: T.vector, progress: 0.99, lastPlayed: '2026-10-06' },
-      { title: T.fennel, progress: 0.01, lastPlayed: '2026-10-07' },
-      { title: T.sundial, progress: 0.4, lastPlayed: '2026-10-08' },
-    ], new Set(['m6']))!;
-    expect(r.items.map((i) => i.title.id)).toEqual(['s1', 'm1']);
-    expect(r.items[0].caption).toBe('S1 · E3  Ep 3');
-    expect(r.items[1].title.user?.progress).toBe(0.5);
-    expect(r.layout).toBe('landscape');
-    expect(r.removable).toBe(true);
-  });
-  it('empty continue watching → null', () => {
-    expect(continueWatchingRow([])).toBeNull();
-  });
-  it('next up row', () => {
-    expect(nextUpRow([{ title: T.lowtide, episode: ep(4) }])!.items[0].caption).toBe('S1 · E4  Ep 4');
-    expect(nextUpRow([])).toBeNull();
-  });
-  it('top 10 sorts by popularity and caps at 10', () => {
-    const many = Array.from({ length: 14 }, (_, i) => title({ id: `x${i}`, title: `X${i}`, popularity: i }));
-    const r = top10Row(many)!;
-    expect(r.items).toHaveLength(10);
-    expect(r.items[0].title.id).toBe('x13');
-    expect(r.layout).toBe('top10');
-    expect(top10Row(many.slice(0, 2))).toBeNull();
-  });
-  it('new on evsiu: only on-NAS with addedOn, newest first', () => {
-    const r = newOnEvsiuRow([
-      { ...T.meridian, addedOn: '2026-10-01' },
-      { ...T.fennel, addedOn: '2026-10-10' },
-      { ...T.ashfall, addedOn: '2026-10-12' },
-      T.vector,
-    ])!;
-    expect(r.items.map((i) => i.title.id)).toEqual(['m5', 'm1']);
-  });
   it('because you watched uses genre overlap', () => {
     const r = becauseYouWatchedRow(T.halcyon, ALL)!;
     expect(r.title).toBe('Because you watched Halcyon Drift');
     expect(r.items[0].title.genres).toContain('Sci-Fi');
     expect(r.items.find((i) => i.title.id === 'm3')).toBeUndefined();
-  });
-  it('genre rows need a minimum count', () => {
-    const rows = genreRows(ALL, ['comedy', 'western'], 2);
-    expect(rows.map((r) => r.id)).toEqual(['genre-comedy']);
-    expect(rows[0].seeAll).toBe('/genre/comedy');
   });
   it('leaving soon within 14 days, soonest first', () => {
     const now = new Date('2026-10-13T00:00:00Z');
@@ -109,7 +66,7 @@ describe('parental filtering', () => {
     expect(allowedForProfile(T.ashfall, null)).toBe(true);
   });
   it('filterRowsForProfile drops empty rows', () => {
-    const rows = filterRowsForProfile([top10Row(ALL), { id: 'r', title: 'R only', layout: 'poster', items: [{ title: T.ashfall }] }, null], { id: 'k', name: 'Kids', avatarSeed: '', isAdmin: false, isKids: true, maxCert: 'PG', hasPin: false });
+    const rows = filterRowsForProfile([{ id: 'top10', title: 'Top 10', layout: 'top10', items: ALL.map((t) => ({ title: t })) }, { id: 'r', title: 'R only', layout: 'poster', items: [{ title: T.ashfall }] }, null], { id: 'k', name: 'Kids', avatarSeed: '', isAdmin: false, isKids: true, maxCert: 'PG', hasPin: false });
     expect(rows.map((r) => r.id)).toEqual(['top10']);
     expect(rows[0].items.every((i) => ['G', 'PG'].includes(i.title.cert!))).toBe(true);
   });

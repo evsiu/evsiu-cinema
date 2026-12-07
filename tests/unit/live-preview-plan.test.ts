@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  FIRST_FRAME_BUDGET_MS, pickPreviewLevel, planPreviews, PREVIEW_MAX_BW, RETRY_AFTER_MS, tileState, TV_DWELL_MS,
-} from '../../web/src/components/livePreviewPlan';
+import { FIRST_FRAME_BUDGET_MS, pickPreviewLevel, planPreviews, PREVIEW_MAX_BW, RETRY_AFTER_MS, TV_DWELL_MS } from '../../web/src/components/livePreviewPlan';
 import { PREVIEW_MAX_BW as SERVER_MAX_BW, pickStartVariant, resolveCandidate, type ResolveDeps } from '../../server/src/livestart';
 
 const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
@@ -66,23 +64,7 @@ describe('pickPreviewLevel: the rendition a tile starts on', () => {
   });
 });
 
-describe('tileState: never a black tile, the logo on failure', () => {
-  const base = { wanted: true, failed: false, frame: false, stalled: false, waitedMs: 0 };
-  it('not wanted: logo', () => expect(tileState({ ...base, wanted: false, frame: true })).toBe('logo'));
-  it('wanted but no frame painted yet: loading (the video element stays transparent, the logo shows)', () => {
-    expect(tileState(base)).toBe('loading');
-    expect(tileState({ ...base, waitedMs: FIRST_FRAME_BUDGET_MS - 1 })).toBe('loading');
-  });
-  it('a painted frame shows the video; a stall hides it again (back to the logo, not black)', () => {
-    expect(tileState({ ...base, frame: true })).toBe('video');
-    expect(tileState({ ...base, frame: true, stalled: true })).toBe('loading');
-  });
-  it('no first frame inside the budget: logo for good', () => {
-    expect(tileState({ ...base, waitedMs: FIRST_FRAME_BUDGET_MS })).toBe('logo');
-  });
-  it('a failure is the logo even after a frame was shown', () => {
-    expect(tileState({ ...base, frame: true, failed: true })).toBe('logo');
-  });
+describe('preview timing', () => {
   it('time-to-first-frame budget is sane: well under the retry window, and the dwell is a beat', () => {
     expect(FIRST_FRAME_BUDGET_MS).toBeLessThan(RETRY_AFTER_MS);
     expect(TV_DWELL_MS).toBeLessThanOrEqual(300);

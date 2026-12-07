@@ -59,16 +59,3 @@ export function pickPreviewLevel(levels: LevelInfo[], maxBw = PREVIEW_MAX_BW): n
 }
 
 export type TileState = 'logo' | 'loading' | 'video';
-
-/**
- * What a tile shows. The picture is only ever shown after a real frame was painted and while it keeps playing:
- * - not wanted / failed / timed out: the logo
- * - wanted, no frame yet: the logo (the video element is transparent: never a black tile)
- * - a frame painted and not stalled: the video (crossfade, opacity only)
- */
-export function tileState(s: { wanted: boolean; failed: boolean; frame: boolean; stalled: boolean; waitedMs: number }): TileState {
-  if (!s.wanted || s.failed) return 'logo';
-  if (s.frame && !s.stalled) return 'video';
-  if (!s.frame && s.waitedMs >= FIRST_FRAME_BUDGET_MS) return 'logo';
-  return 'loading';
-}

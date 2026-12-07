@@ -288,9 +288,6 @@ export interface Matchup {
   form?: { away: string[]; home: string[] };
   series?: { summary: string; games: { date: string; text: string }[] };
 }
-
-/** American moneyline → implied probability */
-export const mlImplied = (ml: number): number => (ml < 0 ? -ml / (-ml + 100) : 100 / (ml + 100));
 /** moneylines → win chances with the bookmaker's margin removed (they sum to 1): multiplicative for two outcomes, Shin for home / draw / away. `threeWay` (soccer) without a draw price gives undefined: a two-way line for a three-outcome sport is wrong. */
 export function probFromMoneylines(away: number, home: number, draw?: number, threeWay = false): { away: number; home: number; draw?: number } | undefined {
   if (!Number.isFinite(away) || !Number.isFinite(home) || away === 0 || home === 0) return undefined;

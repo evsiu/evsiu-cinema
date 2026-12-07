@@ -162,17 +162,6 @@ export function logoBackdrop(input: { luminance: number | null; hue: number | nu
 /** the ground as a CSS background */
 export const groundCss = (bg: string, bg2: string) => `linear-gradient(135deg, ${bg}, ${bg2})`;
 
-// ---------- never upscale ----------
-/**
- * Largest CSS size a raster may be shown at: its natural pixel size divided by the device pixel ratio, so one image pixel
- * is never stretched over more than one device pixel. null when the natural size is unknown.
- */
-export function displayCap(naturalW: number | undefined, naturalH: number | undefined, dpr: number): { maxW: number; maxH: number } | null {
-  if (!naturalW || !naturalH || !(naturalW > 0) || !(naturalH > 0)) return null;
-  const d = Math.max(1, Number.isFinite(dpr) ? dpr : 1);
-  return { maxW: Math.max(1, Math.floor(naturalW / d)), maxH: Math.max(1, Math.floor(naturalH / d)) };
-}
-
 // ---------- optical size ----------
 /**
  * One shared visual weight for every channel mark. The tile is fixed; a mark is sized by a target AREA (a fraction of the
