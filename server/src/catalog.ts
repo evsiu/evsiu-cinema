@@ -168,6 +168,9 @@ export interface PlayOptions {
   rClientMbps?: number;
   /** the last session failed to decode (or the device has no HEVC): live channels must not be an HEVC-only source */
   avc?: boolean;
+  /** the client's player hit a damaged spot in the direct-played file: Jellyfin remuxes it to HLS (ffmpeg reads past what the
+   *  device's demuxer stops at); video and audio are still copied where the device plays them */
+  noDirect?: boolean;
   /** round 11: a muted trailer preview (with extra: 'trailer') — never counts as a screen against the stream limit */
   preview?: boolean;
   /** a download for offline use (server/src/downloads.ts): starts at 0, writes no progress, takes no screen, no pre-buffer */
@@ -2535,10 +2538,11 @@ export class LiveCatalog {
     const preview = o.extra === 'trailer' || !!o.download || (isLive && !!o.preview);
     if (!preview) this.checkStreams(s);
     // PlaybackInfo: the BFF's RAM cache answers repeat direct plays (Jellyfin is the slowest upstream call on this path)
-    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}`;
+    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect ? ':nd' : ''}`;
     // PBINFO_CACHE=off: every Play asks Jellyfin (TTFF measurements of a first play)
     // a track other than the file's default can't be direct played: ask for the transcode at once instead of asking twice
     const needNoDirect = (() => {
+      if (o.noDirect && !isLive) return true;
       if (isLive || audioIndex === undefined) return false;
       const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
       const def = auds.find((x) => x.IsDefault) ?? auds[0];
