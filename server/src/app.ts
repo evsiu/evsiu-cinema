@@ -74,6 +74,7 @@ import { pipelineStats } from './pipeline-stats';
 import { prepareGate } from './prepare-gate';
 import { itemKeyOf } from './release-ledger';
 import { ReadyProbe, readyProbeConfigFromEnv } from './ready-probe';
+import { IntegrityVerifier, integrityConfigFromEnv } from './integrity';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './janitor';
 import { arrStatusConfigFromEnv } from './arrstatus';
 import { parseRange } from './headstore';
@@ -1287,7 +1288,22 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });
     // Ready is only said about a file that passes a short read check (ready-probe.ts); a failing file is healed (next release), not announced
-    r8?.setReadyProbe(new ReadyProbe(readyProbeConfigFromEnv(), { instances: arrs, fetchImpl, probe: (p, n, t) => healer.probe(p, n, t), heal: healFile, audit: st.audit, log: (msg, detail) => app.log.info(detail ?? {}, msg) }));
+    // byte-level check of each Ready file against its release's PAR2, in the background (integrity.ts): a damaged release is healed,
+    // a corrupt cache layer is reported. Its own small NNTP pool, so it never holds the prober's or AltMount's connections.
+    const intNntp = nntpCfg ? new NntpClient({ ...nntpCfg, maxConns: Math.max(1, Math.min(4, Number(process.env.NNTP_INTEGRITY_CONNS ?? 2))) }, { log: (msg, detail) => app.log.info(detail ?? {}, msg) }) : null;
+    if (intNntp) app.addHook('onClose', async () => intNntp.close());
+    const integrity = new IntegrityVerifier(integrityConfigFromEnv(), {
+      nntp: intNntp,
+      resolve: (p) => healer.localPath(p),
+      heal: healFile,
+      busy: () => prepareGate().busy(),
+      store: st,
+      audit: st.audit,
+      log: (msg, detail) => app.log.info(detail ?? {}, msg),
+    });
+    app.addHook('onClose', async () => integrity.stop());
+    app.decorate('integrity', integrity);
+    r8?.setReadyProbe(new ReadyProbe(readyProbeConfigFromEnv(), { instances: arrs, fetchImpl, probe: (p, n, t) => healer.probe(p, n, t), heal: healFile, audit: st.audit, log: (msg, detail) => app.log.info(detail ?? {}, msg), afterOk: (f) => integrity.schedule(f) }));
     cat.proven = proven;
     app.decorate('proven', proven);
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => proven!.start());

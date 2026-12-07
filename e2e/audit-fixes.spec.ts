@@ -35,7 +35,7 @@ test('Manage profiles from Who’s watching is a scoped admin elevation: the sig
   await expect(page).toHaveURL(/\/profiles$/);
   // still Guest on this device (it used to become Edison, the admin)
   await page.goto('/settings');
-  await expect(page.getByTestId('switch-profile')).toContainText('Guest');
+  await expect(page.getByTestId('settings-profile-name')).toContainText('Guest');
 });
 
 test('Sports: a fixture that isn’t on the NAS says when it airs instead of opening the player', async ({ page }) => {

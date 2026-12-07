@@ -30,6 +30,14 @@ describe('creditsAtSec is stored on the ledger row', () => {
     expect(st.ledger.get('u', 'movie:tmdb:1')?.creditsAtSec).toBe(5400);
   });
 
+  it('past a trusted credits marker the title is watched; an untrusted (early) marker never makes it watched', () => {
+    expect(mergeProgress(undefined, 'u', ev({ positionSec: 5410, creditsAtSec: 5400 })).played).toBe(true);
+    // an Outro at 55 % is a mis-detection the players ignore (shared/up-next-rules.ts): 56 % in is still in progress
+    const early = mergeProgress(undefined, 'u', ev({ positionSec: 3360, creditsAtSec: 3300 }));
+    expect(early.played).toBe(false);
+    expect(early.positionSec).toBe(3360);
+  });
+
   it('a stored marker of 0 or junk is ignored', () => {
     const a = mergeProgress(undefined, 'u', ev({ positionSec: 100, creditsAtSec: 0 }));
     expect(a.creditsAtSec).toBeUndefined();

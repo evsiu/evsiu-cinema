@@ -125,6 +125,7 @@ test.describe('launch speed', () => {
   test('Settings > About shows the launch-speed line', async ({ page }) => {
     await signIn(page);
     await page.goto('/settings');
+    await page.getByTestId('settings-details').click(); // diagnostics sit behind About > Device details
     const line = page.getByTestId('perf-diag');
     await expect(line).toContainText('Launch speed');
     await expect(line).toContainText('CLS');

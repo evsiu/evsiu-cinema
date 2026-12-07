@@ -241,6 +241,9 @@ object PlayerEvents {
     const val RECOVER_RESESSION = "resession"
     const val RECOVER_WEB = "web"
 
+    /** a new session without direct play (Jellyfin remuxes to HLS), handed back to the native player */
+    const val RECOVER_REMUX = "remux"
+
     fun json(type: String, playSessionId: String, positionSec: Double, extra: Map<String, Any?> = emptyMap()): String {
         val m = LinkedHashMap<String, Any?>()
         m["type"] = type

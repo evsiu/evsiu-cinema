@@ -1,5 +1,6 @@
 // LiveCatalog: the BFF's brain. Merges Jellyfin (what is on the NAS, users, playback) with Seerr (all of TMDB,
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
+import { LandingScan } from './landing-scan';
 import type { TrackEdit } from './fmp4';
 import { rankRelated } from '../../shared/catalog/related';
 import { BRANDS } from '../../shared/catalog/brands';
@@ -79,7 +80,7 @@ import { join } from 'node:path';
 import { withMeta } from './profiles';
 import type { PageRow } from '../../shared/catalog/plan';
 import { ATTRIBUTION, CATEGORIES, serviceById, type ServiceId } from '../../shared/catalog/services';
-import { SeerrClient, type SeerrMediaInfo, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult } from './seerr';
+import { SeerrClient, type SeerrMediaInfo, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError } from './seerr';
 import { StateDb } from './state';
 import { HttpError } from './errors';
 import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from './headstore';
@@ -168,6 +169,9 @@ export interface PlayOptions {
   rClientMbps?: number;
   /** the last session failed to decode (or the device has no HEVC): live channels must not be an HEVC-only source */
   avc?: boolean;
+  /** the client's player hit a damaged spot in the direct-played file: Jellyfin remuxes it to HLS (ffmpeg reads past what the
+   *  device's demuxer stops at); video and audio are still copied where the device plays them */
+  noDirect?: boolean;
   /** round 11: a muted trailer preview (with extra: 'trailer') — never counts as a screen against the stream limit */
   preview?: boolean;
   /** a download for offline use (server/src/downloads.ts): starts at 0, writes no progress, takes no screen, no pre-buffer */
@@ -206,6 +210,17 @@ export const LEGACY_SEARCH_MAX = 120;
 /** a query with person / decade / year / runtime / 4K / sort parts: answered by discover filters (the structured path), not the text index */
 const isStructured = (p: ReturnType<typeof parseQuery>): boolean => !!p.person || !!p.decade || !!p.year || !!p.yearFrom || !!p.yearTo || !!p.maxRuntime || !!p.minRuntime || !!p.is4k || !!p.sort;
 
+/** Seerr's watchlist row says `mediaType` (code) or `type` (OpenAPI) */
+const watchlistKind = (w: SeerrWatchlistItem): 'movie' | 'tv' => w.mediaType ?? (w.type === 'tv' || w.type === 'show' ? 'tv' : 'movie');
+/** `fn` over `xs`, at most `n` at a time, results in order */
+async function mapLimit<A, B>(xs: readonly A[], n: number, fn: (x: A) => Promise<B>): Promise<B[]> {
+  const out: B[] = new Array(xs.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, xs.length) }, async () => {
+    while (next < xs.length) { const i = next++; out[i] = await fn(xs[i]!); }
+  }));
+  return out;
+}
 const isMediaResult = (r: SeerrResult): r is SeerrMovieResult | SeerrTvResult => r.mediaType === 'movie' || r.mediaType === 'tv';
 
 /** TMDB pages (20 titles each) behind one Browse page */
@@ -771,7 +786,8 @@ export class LiveCatalog {
     const bounded = <T>(p: Promise<T>, fallback: T) => withTimeout(p.catch(() => fallback), Math.max(1, deadline - Date.now()), fallback, late);
     const resumeP = bounded(this.jf.resume(s.token, s.userId), []);
     const nextP = bounded(this.jf.nextUp(s.token, s.userId), []);
-    const favsP = bounded(this.jf.favorites(s.token, s.userId), []);
+    // My List: the same list as the My List page (favourites + watchlist), not only the Jellyfin half
+    const favsP = bounded(this.myList(s), []);
     const latestP = bounded(this.jf.userCached(s.userId, 'latest-ready', () => this.jf.latest(s.token, s.userId, READY_ROW_MAX)), []);
     const resumeEntriesP = resumeP.then((resume) =>
       Promise.all(
@@ -797,7 +813,7 @@ export class LiveCatalog {
       const seriesTitle = fromJellyfin({ Id: ep.SeriesId ?? undefined, Name: ep.SeriesName, Type: BaseItemKind.Series, ImageTags: ep.SeriesPrimaryImageTag ? { Primary: ep.SeriesPrimaryImageTag } : {}, BackdropImageTags: ep.ParentBackdropImageTags ?? [], ProviderIds: {} });
       return { title: seriesTitle, episode: episodeFrom(ep, seriesTitle.id) };
     });
-    const myList = favs.map(fromJellyfin);
+    const myList = favs;
     // Ready to play = the library's newest additions (Jellyfin), with a "See all" to the whole library newest first; never silently capped
     const readyBase = readyRow(latest.map(fromJellyfin));
     const ready = readyBase ? { ...readyBase, seeAll: '/browse?where=nas&sort=added' } : null;
@@ -1182,6 +1198,8 @@ export class LiveCatalog {
     let trailerFromDetail: TrailerRef | undefined;
     let facts: TitleFacts | undefined;
     let videos: TitleVideo[] | undefined;
+    // My List ✓ for a title on the watchlist (Jellyfin's favourite flag only knows titles on the NAS): read alongside the detail
+    const wlKeysP = withTimeout(this.watchlistKeys(s).catch(() => null), 2000, null);
     if (pid.src === 'tmdb') {
       if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
       // the Seerr detail and the library index together (they were one after the other)
@@ -1265,6 +1283,7 @@ export class LiveCatalog {
       }
     }
     if (s.profile.isKids && !allowedForProfile(base, s.profile)) throw new HttpError(403, 'This title is not available on this profile');
+    if (!base.user?.inMyList && base.tmdbId && (await wlKeysP)?.has(`${base.kind === 'show' ? 'tv' : 'movie'}:${base.tmdbId}`)) base = { ...base, user: { ...base.user, inMyList: true } };
     // not on the NAS (never was, or evicted): the ledger still knows this profile's place
     if (!jfItem && pid.src === 'tmdb') {
       if (pid.kind === 'movie') {
@@ -1678,47 +1697,98 @@ export class LiveCatalog {
   }
 
   // ---------- my list / ratings / continue ----------
+  // One list per profile, two stores: a title on the NAS is a Jellyfin favourite, anything else sits on the profile's Seerr
+  // watchlist. A title can be in both (watchlisted before it reached the NAS): it is listed once, shows ✓ everywhere,
+  // and removing it clears both.
   myList(s: Session): Promise<TitleSummary[]> {
     // 15 s per user; setMyList / touchHome / invalidateUser drop it, so a toggle is never stale
     return this.jf.userCached(s.userId, 'mylist', () => this.loadMyList(s), 15_000);
   }
 
-  private async loadMyList(s: Session): Promise<TitleSummary[]> {
-    const favs = (await this.jf.favorites(s.token, s.userId)).map(fromJellyfin);
-    let wl: TitleSummary[] = [];
-    if (this.seerr && s.seerrUserId !== undefined) {
-      const r = await this.seerr.watchlist(s.seerrUserId).catch(() => null);
-      const idx = await this.tmdbIndex();
-      wl = (r?.results ?? []).map((w) => {
-        const mt = (w.mediaType ?? (w.type === 'tv' || w.type === 'show' ? 'tv' : 'movie')) as 'movie' | 'tv';
-        const id = tmdbTitleId(mt, w.tmdbId);
-        return {
-          id, kind: mt === 'tv' ? 'show' : 'movie', tmdbId: w.tmdbId, title: w.title ?? '', year: 0, genres: [], overview: '',
-          poster: { kind: 'proc', seed: id, label: w.title ?? '', variant: 'poster' }, backdrop: { kind: 'proc', seed: id, label: w.title ?? '', variant: 'backdrop' },
-          availability: availabilityFromSeerr(undefined, idx.has(`${mt}:${w.tmdbId}`), mt === 'tv' ? 'show' : 'movie'), user: { inMyList: true },
-        } satisfies TitleSummary;
-      });
-    }
-    const seen = new Set(favs.map((f) => f.id));
-    return [...favs, ...wl.filter((w) => !seen.has(w.id))];
+  /** the profile's Seerr watchlist, every page (Seerr pages it by 20) */
+  private watchlist(s: Session): Promise<SeerrWatchlistItem[]> {
+    const seerr = this.seerr;
+    const uid = s.seerrUserId;
+    if (!seerr || uid === undefined) return Promise.resolve([]);
+    return this.jf.userCached(s.userId, 'watchlist', async () => {
+      const first = await seerr.watchlist(uid, 1);
+      const out = [...(first.results ?? [])];
+      for (let p = 2; p <= Math.min(first.totalPages ?? 1, 10); p++) out.push(...((await seerr.watchlist(uid, p)).results ?? []));
+      return out;
+    }, 15_000);
   }
 
-  /** Owned → Jellyfin favourite; not owned → Seerr watchlist. */
+  /** a title's (cached) Seerr detail, or undefined when Seerr is slow or has none */
+  private seerrDetail(kind: 'movie' | 'tv', tmdbId: number, s: Session, ms: number): Promise<SeerrMovieDetails | SeerrTvDetails | undefined> {
+    if (!this.cs) return Promise.resolve(undefined);
+    const p: Promise<SeerrMovieDetails | SeerrTvDetails> = kind === 'tv' ? this.cs.tv(tmdbId, s.seerrUserId) : this.cs.movie(tmdbId, s.seerrUserId);
+    return withTimeout(p.catch(() => undefined), ms, undefined);
+  }
+
+  /** `movie:<tmdb>` / `tv:<tmdb>` of everything on the profile's watchlist (the title page's ✓) */
+  private async watchlistKeys(s: Session): Promise<Set<string>> {
+    return new Set((await this.watchlist(s)).map((w) => `${watchlistKind(w)}:${w.tmdbId}`));
+  }
+
+  private async loadMyList(s: Session): Promise<TitleSummary[]> {
+    const [favItems, wlRaw] = await Promise.all([this.jf.favorites(s.token, s.userId), this.watchlist(s).catch(() => [] as SeerrWatchlistItem[])]);
+    const favs = favItems.map(fromJellyfin);
+    const seen = new Set(favs.map((f) => f.id));
+    const todo = wlRaw.filter((w) => !seen.has(tmdbTitleId(watchlistKind(w), w.tmdbId)));
+    const idx = todo.length ? await this.tmdbIndex() : null;
+    // Seerr keeps only the id and whatever title the add carried (often none): the tile is drawn from the title's own
+    // (cached) detail, the same one its page uses, so it has its real name, poster and availability
+    const wl = await mapLimit(todo, 6, async (w): Promise<TitleSummary> => {
+      const mt = watchlistKind(w);
+      const id = tmdbTitleId(mt, w.tmdbId);
+      const jfId = idx?.get(`${mt}:${w.tmdbId}`);
+      const kind = mt === 'tv' ? 'show' : 'movie';
+      const d = await this.seerrDetail(mt, w.tmdbId, s, 4000);
+      if (d) {
+        const t = fromSeerr({ ...d, mediaType: mt, genreIds: d.genres?.map((g) => g.id) } as SeerrMovieResult | SeerrTvResult, jfId);
+        return { ...t, user: { ...t.user, inMyList: true } };
+      }
+      const name = w.title || 'Untitled';
+      return {
+        id, kind, tmdbId: w.tmdbId, jellyfinId: jfId, title: name, year: 0, genres: [], overview: '',
+        poster: { kind: 'proc', seed: id, label: name, variant: 'poster' }, backdrop: { kind: 'proc', seed: id, label: name, variant: 'backdrop' },
+        availability: availabilityFromSeerr(undefined, !!jfId, kind), user: { inMyList: true },
+      } satisfies TitleSummary;
+    });
+    return [...favs, ...wl];
+  }
+
+  /** Owned → Jellyfin favourite; not owned → Seerr watchlist. Idempotent: adding what is there, or removing what isn't, is fine. */
   async setMyList(s: Session, titleId: string, on: boolean): Promise<'jellyfin' | 'seerr'> {
     const pid = parseTitleId(titleId);
     if (!pid) throw new HttpError(400, 'Bad title id');
     const jfId = pid.src === 'jf' ? pid.itemId : (await this.tmdbIndex()).get(`${pid.kind}:${pid.tmdbId}`);
-    if (jfId) {
-      await this.jf.setFavorite(s.token, s.userId, jfId, on);
+    try {
+      if (jfId) {
+        await this.jf.setFavorite(s.token, s.userId, jfId, on);
+        // removing: a watchlist entry from before the title reached the NAS would keep it on the list
+        if (!on && pid.src === 'tmdb' && this.seerr && (await this.watchlistKeys(s).catch(() => new Set<string>())).has(`${pid.kind}:${pid.tmdbId}`)) {
+          await this.seerr.removeFromWatchlist(pid.tmdbId, pid.kind, await this.seerrActor(s)).catch((e: unknown) => { if ((e as SeerrError).status !== 404) throw e; });
+        }
+        return 'jellyfin';
+      }
+      if (pid.src !== 'tmdb' || !this.seerr) throw new HttpError(503, 'Seerr is not configured');
+      const actor = await this.seerrActor(s);
+      if (on) {
+        // the title goes with it: Seerr shows (and hands back) only what the add carried
+        const d = await this.seerrDetail(pid.kind, pid.tmdbId, s, 2500);
+        const name = d ? ('title' in d ? d.title : d.name) || undefined : undefined;
+        await this.seerr.addToWatchlist({ tmdbId: pid.tmdbId, mediaType: pid.kind, ...(name ? { title: name } : {}) }, actor).catch((e: unknown) => {
+          // 409: already on the watchlist (another device, a double press) — that is what was asked for
+          if ((e as SeerrError).status !== 409) throw e;
+        });
+      } else {
+        await this.seerr.removeFromWatchlist(pid.tmdbId, pid.kind, actor).catch((e: unknown) => { if ((e as SeerrError).status !== 404) throw e; });
+      }
+      return 'seerr';
+    } finally {
       this.touchHome(s.userId);
-      return 'jellyfin';
     }
-    if (pid.src !== 'tmdb' || !this.seerr) throw new HttpError(503, 'Seerr is not configured');
-    const actor = await this.seerrActor(s);
-    if (on) await this.seerr.addToWatchlist({ tmdbId: pid.tmdbId, mediaType: pid.kind }, actor);
-    else await this.seerr.removeFromWatchlist(pid.tmdbId, pid.kind, actor);
-    this.touchHome(s.userId);
-    return 'seerr';
   }
 
   private localRatings = new Map<string, Rating>();
@@ -1967,8 +2037,8 @@ export class LiveCatalog {
     // scanned it yet: trigger the library scan now instead of waiting for the next scheduled one
     const key = `${pid.kind}:${pid.tmdbId}`;
     const downloading = !!d?.mediaInfo?.downloadStatus?.length;
-    if (downloading) this.wasDownloading.add(key);
-    else if (!jfId && (this.wasDownloading.has(key) || d?.mediaInfo?.status === 4 || d?.mediaInfo?.status === 5)) void this.triggerScan(pid.kind);
+    const landing = this.landing.check(key, { downloading, onNas: !!jfId });
+    if (!downloading && !jfId && (landing || d?.mediaInfo?.status === 4 || d?.mediaInfo?.status === 5)) void this.triggerScan(pid.kind);
     if (lane === 'best') {
       const mi = d?.mediaInfo;
       const jf4k = mi?.jellyfinMediaId4k ?? undefined;
@@ -2029,7 +2099,8 @@ export class LiveCatalog {
     }
   }
 
-  private wasDownloading = new Set<string>();
+  /** a download that just finished: scan until the title lands, for a short while only (landing-scan.ts) */
+  private landing = new LandingScan();
   private lastScan = new Map<string, number>();
   /** at most one library scan per kind every 10 s (a fresh import shows up in seconds, not minutes) */
   async triggerScan(kind: 'movie' | 'tv', gapMs = 10_000, dropIndex = true): Promise<boolean> {
@@ -2564,10 +2635,11 @@ export class LiveCatalog {
     const preview = o.extra === 'trailer' || !!o.download || (isLive && !!o.preview);
     if (!preview) this.checkStreams(s);
     // PlaybackInfo: the BFF's RAM cache answers repeat direct plays (Jellyfin is the slowest upstream call on this path)
-    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}`;
+    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect ? ':nd' : ''}`;
     // PBINFO_CACHE=off: every Play asks Jellyfin (TTFF measurements of a first play)
     // a track other than the file's default can't be direct played: ask for the transcode at once instead of asking twice
     const needNoDirect = (() => {
+      if (o.noDirect && !isLive) return true;
       if (isLive || audioIndex === undefined) return false;
       const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
       const def = auds.find((x) => x.IsDefault) ?? auds[0];

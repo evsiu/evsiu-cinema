@@ -127,6 +127,10 @@ export default function PlayerPage() {
   const [signInAgain, setSignInAgain] = useState(false);
   const policy = useRef<RecoveryPolicy | null>(null);
   const resessioning = useRef(false);
+  /** the last picture of a session being replaced by a recovery restart; read once by the next VideoPlayer as it mounts */
+  const carryStill = useRef<string | null>(null);
+  // the new VideoPlayer has read it while rendering: the next session (an audio or quality switch) starts without it
+  useEffect(() => void (carryStill.current = null), [session?.playSessionId]);
   const avcOnly = useRef(false);
   const policyFor = (protocol: 'hls' | 'direct'): RecoveryPolicy => {
     const opts: RecoveryOptions = { ...DEFAULT_RECOVERY, ...((w.__evsiuRecoveryOpts as Partial<RecoveryOptions> | undefined) ?? {}) };
@@ -195,7 +199,7 @@ export default function PlayerPage() {
    * the stream link expired (401), Jellyfin restarted (404), the proxy dropped, or after a long pause.
    */
   const resession = useCallback(
-    async (pos: number, reason: string, giveUp = false, played = true, toNative = false) => {
+    async (pos: number, reason: string, giveUp = false, played = true, toNative = false, noDirect = false) => {
       // (the VideoPlayer already logged the decision; this logs the outcome: new-session / error)
       if (giveUp) {
         setReconnecting(null);
@@ -212,6 +216,8 @@ export default function PlayerPage() {
       }
       if (resessioning.current) return;
       resessioning.current = true;
+      // the picture on screen stays (dimmed, under the loader) until the new session plays: a recovery never goes black
+      carryStill.current = stillOf(document.querySelector<HTMLVideoElement>('[data-testid="player"] video'));
       setReconnecting(reason);
       try {
         for (let attempt = 0; ; attempt++) {
@@ -220,7 +226,10 @@ export default function PlayerPage() {
             // a refusal or decode error means this device can't take what it was sent: next session is H.264-only, and stays so
             // (not for a native session: the native player decodes what the web player's engine can't)
             if (!toNative && /refused|decode|unsupported/i.test(reason)) (avcOnly.current = true, forceHlsJs());
-            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, avc: avcOnly.current || undefined });
+            // inside the TV app, a session this page will play itself must fit the web view's own engine (no DD+, no MKV, stereo AAC),
+            // not the native player's abilities; a damaged spot in a direct-played file goes back to the native player as a remux
+            const webEngine = !toNative && hasNativePlayer();
+            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, avc: avcOnly.current || undefined, noDirect: noDirect || undefined, webEngine: webEngine || undefined });
             if (!alive.current) return;
             recoveryLog({ step: 'new-session', reason, pos });
             // the native player asked for it: hand the fresh session back to it (no Resume? question, it carries on at `pos`)
@@ -268,7 +277,7 @@ export default function PlayerPage() {
     },
     [source, id, episodeId, extra, lane],
   );
-  nativeFault.current = (f) => void resession(f.pos, `native: ${f.reason}`, false, true, f.recover === 'resession');
+  nativeFault.current = (f) => void resession(f.pos, `native: ${f.reason}`, false, true, f.recover !== 'web', f.recover === 'remux');
 
   /**
    * Start a play. Big files wait for the server's measurement of how fast the file is arriving (warming through the
@@ -457,6 +466,7 @@ export default function PlayerPage() {
 
   return (
     <div className="player-page" data-testid="player" data-phase={phase} data-lane={lane}>
+      {phase === 'loading' && title?.backdrop && <Art image={title.backdrop} className="player-loading-bg" w={1280} />}
       {phase === 'loading' && (
         <div className="player-center">
           <GlassLoader size={72} label="Loading" />
@@ -562,6 +572,7 @@ export default function PlayerPage() {
         <div className={phase === 'resume' || phase === 'playing' ? 'vp-wrap' : 'vp-prebuffer'}>
           <VideoPlayer
             key={session.playSessionId}
+            initialStill={carryStill.current}
             adMem={adMem.current}
             session={session}
             title={title}
@@ -592,6 +603,20 @@ export default function PlayerPage() {
       )}
     </div>
   );
+}
+
+/** a still of the picture on screen (JPEG data URL), or null when there is none or the frame is cross-origin (tainted) */
+function stillOf(v: HTMLVideoElement | null | undefined): string | null {
+  try {
+    if (!v || !v.videoWidth || v.readyState < 2) return null;
+    const c = document.createElement('canvas');
+    c.width = Math.min(1280, v.videoWidth);
+    c.height = Math.round((c.width * v.videoHeight) / v.videoWidth);
+    c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.7);
+  } catch {
+    return null;
+  }
 }
 
 /** titles that already got their one silent-audio retry on this page load */
@@ -652,9 +677,11 @@ interface VPProps {
   onFault: (pos: number, reason: string, giveUp?: boolean, played?: boolean) => void;
   onReconnecting: (reason: string) => void;
   onRecovered: () => void;
+  /** the last picture of the session this one replaces (a recovery restart): shown dimmed under the loader until this one plays */
+  initialStill?: string | null;
 }
 
-function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered }: VPProps) {
+function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered, initialStill }: VPProps) {
   const { source, settings, setSettings, toast } = useApp();
   const dockCtx = usePlayRoute();
   const rnav = useNavigate();
@@ -2028,19 +2055,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   };
   /** Make-before-break: the last picture stays on screen (a still of the current frame) until the new stream is playing, so
    *  an audio or quality switch never flashes black. Tainted/blank frames just skip the still. */
-  const [freeze, setFreeze] = useState<string | null>(null);
+  const [freeze, setFreeze] = useState<string | null>(initialStill ?? null);
   const grabFrame = () => {
-    try {
-      const v = video.current;
-      if (!v || !v.videoWidth) return;
-      const c = document.createElement('canvas');
-      c.width = Math.min(1280, v.videoWidth);
-      c.height = Math.round((c.width * v.videoHeight) / v.videoWidth);
-      c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height);
-      setFreeze(c.toDataURL('image/jpeg', 0.7));
-    } catch {
-      /* cross-origin frame: switch without the still */
-    }
+    const still = stillOf(video.current);
+    if (still) setFreeze(still);
   };
   useEffect(() => {
     if (!freeze) return;
@@ -2406,10 +2424,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
       {session.live?.game && !adBreak && !useAvPlay && <PlayerVenue game={session.live.game} />}
       {adBreak && <AdBreak key={adBreak.id} ads={adList.current ?? []} endless={adBreak.kind === 'live'} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onEnd={endBreak} onDone={() => dropBreak(adBreak.id)} geo={adGeo} main={video.current} sports={adBreak.kind === 'live' && isSportsLive(session.live)} announcedSec={adBreak.announcedSec} />}
-      {!shown && !useAvPlay && !resumePrompt && !holdPaused && !freeze && !adBreak && (
+      {freeze && <img className="vp-freeze" src={freeze} alt="" aria-hidden="true" data-testid="vp-freeze" />}
+      {(freeze || !shown) && !useAvPlay && !resumePrompt && !holdPaused && !adBreak && (
         <div className="vp-loading" aria-hidden="true"><GlassLoader size={72} label="Starting" /></div>
       )}
-      {freeze && <img className="vp-freeze" src={freeze} alt="" aria-hidden="true" data-testid="vp-freeze" />}
       <div className="vp-top">
         <button className="vp-back glass glass-dark" onClick={() => (report('stop'), onExit())} aria-label="Back">
           <Icon name="back" size={22} />

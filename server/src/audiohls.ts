@@ -229,6 +229,7 @@ export class AudioSidecar {
   }
 
   private inits = new Map<string, Promise<string | null>>();
+  /** when each init segment was last read: the sweep drops one nobody has read for 30 min (a play that ended or stopped long ago) */
   private initAt = new Map<string, number>();
 
   /** The init segment is the same whichever segment a job starts at, so it is made once by a short ffmpeg run of its own:
@@ -274,6 +275,8 @@ export class AudioSidecar {
   async read(key: string, file: string, index: number, seg: number | 'init', videoShiftSec = 0): Promise<Buffer | null> {
     const initFile = await this.init(key, file, index);
     if (!initFile) return null;
+    // in use: the sweep keeps it (it used to delete it 30 min after it was made, mid-film, so a segment read in flight could fail)
+    this.initAt.set(key, this.now());
     const init = await readFile(initFile);
     // ffmpeg's HLS fMP4 output does not mark the AAC encoder's 1024 priming samples with an edit list (measured: every
     // sidecar path sat +21 ms late): take them from the edit list when there is one, else from the encoder
@@ -309,7 +312,11 @@ export class AudioSidecar {
         job.lastUse = this.now();
         return { path: join(job.dir, name), startSeg: job.start };
       }
-      if (job.done) return (await this.ready(job, name)) ? { path: join(job.dir, name), startSeg: job.start } : null;
+      if (job.done) {
+        // killed while the check above was reading its playlist (a request for an earlier segment replaced it): follow the new job
+        if (this.jobs.get(key) !== job) continue;
+        return (await this.ready(job, name)) ? { path: join(job.dir, name), startSeg: job.start } : null;
+      }
       if (this.now() > until) return null;
       await new Promise((r) => setTimeout(r, 40));
     }
@@ -359,6 +366,8 @@ export class AudioSidecar {
       if (n - at < 30 * 60_000) continue;
       this.initAt.delete(k);
       this.inits.delete(k);
+      this.priming.delete(k);
+      this.chans.delete(k);
       void rm(`${this.dirFor(k)}-init`, { recursive: true, force: true }).catch(() => undefined);
     }
     for (const j of this.jobs.values()) if (n - j.lastUse > this.idleMs) void this.kill(j.key);

@@ -1,6 +1,7 @@
 // A tile opts into the Hold-Select layer with one line:
 //   const hold = useSubtiles('poster', { t });  ...  <Focusable extraProps={hold} .../>
 // It returns the data-* props the key / pointer side looks for (nav/holdKeys.ts) and registers the function that builds the list.
+import { toggleMyList } from '../data/myList';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
@@ -21,7 +22,7 @@ export function useSubtileEnv(): SubtileEnv {
       isKids: !!profile?.isKids,
       hideScores: !!settings.spoilerFree,
       online: typeof navigator === 'undefined' || navigator.onLine !== false,
-      setMyList: (t, on) => source.setMyList(t, on),
+      setMyList: (t, on) => toggleMyList(source, t, on),
       markWatched: (t, w, ep) => source.markWatched(t, w, ep),
       removeFromContinue: (id) => source.removeFromContinue(id),
       restoreContinue: source.restoreUpNext ? (ids) => source.restoreUpNext!(ids) : undefined,

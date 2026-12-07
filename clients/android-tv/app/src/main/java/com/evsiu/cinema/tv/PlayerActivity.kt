@@ -817,6 +817,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     private fun markStarted() {
         started = true
+        recovery.played = true
         audioHealth.restart()
         emit(PlayerEvents.START)
         clock.reset(SystemClock.elapsedRealtime())
@@ -881,6 +882,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 ui.postDelayed(retryRun, a.delayMs)
             }
             RecoveryStep.RESESSION -> failOver(error, f, PlayerEvents.RECOVER_RESESSION, a.reason)
+            RecoveryStep.REMUX -> failOver(error, f, PlayerEvents.RECOVER_REMUX, a.reason)
             RecoveryStep.WEB_FALLBACK -> failOver(error, f, PlayerEvents.RECOVER_WEB, a.reason)
             RecoveryStep.GIVE_UP -> failOver(error, f, null, a.reason)
         }
@@ -1021,6 +1023,23 @@ class PlayerActivity : TvActivity(), Player.Listener {
         return AudioCandidate(f.language, max(0, f.channelCount), f.sampleMimeType, (f.selectionFlags and C.SELECTION_FLAG_DEFAULT) != 0, g.isTrackSupported(0))
     }
 
+    /**
+     * The text group that shows subtitle track [index] in this stream, or null when this stream can't show it (a bitmap track
+     * in a transcode, a format this device can't render). The menu lists only tracks this returns a group for.
+     */
+    private fun subtitleGroupFor(index: Int, tracks: Tracks): Tracks.Group? {
+        val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+        val external = text.firstOrNull { g -> g.length > 0 && g.getTrackFormat(0).id?.endsWith("ext-$index") == true }
+        return external ?: run {
+            // embedded (direct-played MKV/MP4: SRT/ASS/PGS/DVB read from the container): the n-th track of that language in file order.
+            // Bitmap tracks (PGS) are never side-loaded, and the BFF gives them a URL too, so the ordinal counts all tracks of the language
+            val (lang, nth) = SubtitlePick.ordinalInLanguage(spec.subtitleTracks, index) ?: SubtitlePick.embeddedOrdinal(spec.subtitleTracks, index) ?: return@run null
+            val embedded = text.filter { g -> g.length > 0 && g.getTrackFormat(0).id?.contains("ext-") != true }
+            val sameLang = embedded.filter { g -> SubtitlePick.sameLanguage(g.getTrackFormat(0).language, lang) }
+            sameLang.getOrNull(nth) ?: embedded.getOrNull(nth)
+        }
+    }
+
     /** @return false when the wanted track is not in this stream (a bitmap track in a transcode, say): text is then off */
     private fun applySubtitle(index: Int, tracks: Tracks = player?.currentTracks ?: Tracks.EMPTY): Boolean {
         val p = player ?: return false
@@ -1030,16 +1049,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             p.trackSelectionParameters = b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
             return true
         }
-        val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
-        val external = text.firstOrNull { g -> g.length > 0 && g.getTrackFormat(0).id?.endsWith("ext-$index") == true }
-        val group = external ?: run {
-            // embedded (direct-played MKV/MP4: SRT/ASS/PGS/DVB read from the container): the n-th track of that language in file order.
-            // Bitmap tracks (PGS) are never side-loaded, and the BFF gives them a URL too, so the ordinal counts all tracks of the language
-            val (lang, nth) = SubtitlePick.ordinalInLanguage(spec.subtitleTracks, index) ?: SubtitlePick.embeddedOrdinal(spec.subtitleTracks, index) ?: return@run null
-            val embedded = text.filter { g -> g.length > 0 && g.getTrackFormat(0).id?.contains("ext-") != true }
-            val sameLang = embedded.filter { g -> SubtitlePick.sameLanguage(g.getTrackFormat(0).language, lang) }
-            sameLang.getOrNull(nth) ?: embedded.getOrNull(nth)
-        }
+        val group = subtitleGroupFor(index, tracks)
         if (group == null) {
             p.trackSelectionParameters = b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
             return false
@@ -2279,7 +2289,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     private fun showSubtitlePanel() {
         if (isLive) return showCaptionsPanel()
-        val tracks = spec.subtitleTracks.filter { it.format != "burn-in" }
+        // only what this stream can actually show (no entry that answers "unavailable"); before the tracks are known, the BFF's list
+        val now = player?.currentTracks ?: Tracks.EMPTY
+        val known = now.groups.any { it.type == C.TRACK_TYPE_TEXT }
+        val tracks = spec.subtitleTracks.filter { it.format != "burn-in" && (!known || subtitleGroupFor(it.index, now) != null) }
         val items = mutableListOf<Pair<String, () -> Unit>>(getString(R.string.subtitles_off) to {
             applySubtitle(-1)
             hidePanel()
@@ -2296,7 +2309,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     private fun showAudioPanel() {
         val p = player ?: return
-        val groups = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        // only tracks this device can play (decode or pass through to the soundbar): a DTS / TrueHD track the sink can't take is left out
+        val groups = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
         val items = groups.map { g ->
             val f = g.getTrackFormat(0)
             val label = listOfNotNull(f.label, f.language?.uppercase(), AudioPick.codecName(f.sampleMimeType), AudioPick.channelLabel(f.channelCount)).distinct().joinToString(" · ")

@@ -99,7 +99,7 @@ export function TabBar() {
           <button className="icon-btn glass phone-search" aria-label="Search" data-testid="phone-search" onClick={() => nav('/search')}>
             <Icon name="search" size={20} />
           </button>
-          <Focusable className="icon-btn glass" focusKey="TOP-bell" label={`Settings${unread ? `, ${unread} unread notifications` : ''}`} onEnter={() => nav(unread ? '/settings#notifications' : '/settings')} testId="top-settings">
+          <Focusable className="icon-btn glass" focusKey="TOP-bell" label={`Settings${unread ? `, ${unread} unread notifications` : ''}`} onEnter={() => (unread ? nav('/settings#notifications') : loc.pathname === '/settings' ? closeSettings(nav) : nav('/settings'))} testId="top-settings">
             <Icon name="settings" size={20} />
             {unread > 0 && <span className="dot-seal" aria-hidden="true" />}
           </Focusable>
@@ -118,4 +118,11 @@ export function TabBar() {
       </nav>
     </>
   );
+}
+
+/** the gear on the Settings page itself closes it again: back where the person came from, else Home */
+function closeSettings(nav: ReturnType<typeof useNavigate>) {
+  const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+  if (idx > 0) nav(-1);
+  else nav('/');
 }

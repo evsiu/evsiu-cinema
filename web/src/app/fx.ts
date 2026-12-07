@@ -9,7 +9,7 @@ import { lowEndDevice } from './glass';
 export type FxPref = 'auto' | 'full' | 'lite' | 'off';
 export type FxTier = 'full' | 'lite' | 'off';
 export const FX_PREFS: FxPref[] = ['auto', 'full', 'lite', 'off'];
-export const FX_LABEL: Record<FxPref, string> = { auto: 'Automatic', full: 'Full', lite: 'Lite (calmer, faster on TVs)', off: 'Off (no motion)' };
+export const FX_LABEL: Record<FxPref, string> = { auto: 'Automatic', full: 'Full', lite: 'Lite', off: 'Off' };
 
 export interface FxEnv {
   reducedMotion: boolean;
