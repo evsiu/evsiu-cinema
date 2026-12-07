@@ -47,7 +47,7 @@ spec = importlib.util.spec_from_file_location("bqp", "deploy/truenas/best-qualit
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 a = json.load(sys.stdin)
 print(json.dumps(m.build(a["uhd"], a["hd"], {k: tuple(v) for k, v in a["formats"].items()}, remux=a["remux"])))`;
-  return JSON.parse(execFileSync('python3', ['-I', '-c', py], { input: JSON.stringify({ uhd, hd, formats, remux }), cwd: process.cwd() }).toString());
+  return JSON.parse(execFileSync('python3', ['-I', '-B', '-c', py], { input: JSON.stringify({ uhd, hd, formats, remux }), cwd: process.cwd() }).toString());
 }
 const allowed = (p: Built) => p.items.filter((i) => i.allowed).map((i) => ('quality' in i && i.quality ? i.quality.name : (i as { name: string }).name));
 const score = (p: Built, id: number) => p.formatItems.find((f) => f.format === id)!.score;
