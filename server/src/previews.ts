@@ -446,7 +446,9 @@ export function ffmpegArgs(v: PreviewVariant, headers: Record<string, string>, s
     ...input(v.videoUrl),
     ...(v.audioUrl ? input(v.audioUrl) : []),
     '-map', '0:v:0', '-map', v.audioUrl ? '1:a:0' : '0:a:0?',
-    '-c', 'copy', '-t', String(durSec),
+    // HLS sources (web_embedded answers with an m3u8 since Dec 2026) carry ADTS AAC, which MP4 refuses: ffmpeg died after ~55 KB with
+    // "Malformed AAC bitstream" and every trailer failed. The filter repacks ADTS and passes MP4-style AAC (DASH) through untouched.
+    '-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-t', String(durSec),
     '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
     '-f', 'mp4', 'pipe:1',
   ];
@@ -753,6 +755,17 @@ export class PreviewService {
   private warming = false;
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
   readonly warmStats = { queued: 0, resolved: 0, skipped: 0 };
+  /** clips whose mux died part-way (bytes came out, then ffmpeg failed): fresh URLs would fail the same way, so for 10 min the
+   *  route answers 502 at once and the client takes the YouTube fallback, instead of a new ffmpeg + googlevideo fetch per ask
+   *  (live 7 Dec: one hero trailer re-muxed every ~1.5 s while a page was open) */
+  private failedMid = new Map<string, number>();
+  failedRecently(ck: string, now = Date.now()): boolean {
+    const at = this.failedMid.get(ck);
+    if (at === undefined) return false;
+    if (now - at < 10 * 60_000) return true;
+    this.failedMid.delete(ck);
+    return false;
+  }
   constructor(readonly cfg: PreviewConfig, private catalog: Pick<LiveCatalog, 'trailer'>, private log: (msg: string, detail?: Record<string, unknown>) => void = () => undefined, run?: Runner) {
     this.binary = new YtdlpBinary(cfg.bin, cfg.cachedBin, run);
     this.resolver = new PreviewResolver({ bin: () => this.binary.current, run, maxConcurrent: cfg.maxResolves, perHour: cfg.perHour, cacheDir: join(cfg.cachedBin, '..', '..', 'yt-dlp-cache'), log });
@@ -762,6 +775,9 @@ export class PreviewService {
         const key = ck.split(':')[0];
         this.resolver.invalidate(key);
         this.muxer.clips.delete(`${key}:`);
+      } else {
+        if (this.failedMid.size > 500) this.failedMid.clear();
+        this.failedMid.set(ck, Date.now());
       }
       this.log('preview: ffmpeg mux failed', { clip: ck, bytes, error: err.message.slice(0, 300) });
     });
@@ -953,6 +969,7 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
     reply.header('x-evsiu-preview-height', String(v.height)).header('x-evsiu-preview-start', String(previewStart(r.durationSec)));
     const clip = svc.muxer.clips.get(ck);
     if (clip) return sendClip(req, reply, clip.body);
+    if (svc.failedRecently(ck)) return reply.code(502).header('Cache-Control', 'no-store').send({ error: 'The trailer could not be opened', code: 'preview_failed' });
     const opened = svc.muxer.open(ck, r, v);
     if (!opened) return reply.code(503).header('Retry-After', '2').header('Cache-Control', 'no-store').send({ error: 'Previews are busy' });
     const body = new PassThrough();

@@ -53,13 +53,15 @@ describe('key validation and yt-dlp arguments', () => {
   it('ffmpeg: copy-mux of both inputs (DASH) or one (progressive) into fragmented MP4 on stdout', () => {
     const dash = ffmpegArgs({ height: 1080, videoUrl: 'https://v', audioUrl: 'https://a' }, { 'User-Agent': 'UA', Accept: '*/*' }, 8, 60);
     expect(dash.filter((x) => x === '-i')).toHaveLength(2);
-    expect(dash.join(' ')).toContain('-map 0:v:0 -map 1:a:0 -c copy -t 60 -movflags frag_keyframe+empty_moov+default_base_moof -f mp4 pipe:1');
+    expect(dash.join(' ')).toContain('-map 0:v:0 -map 1:a:0 -c copy -bsf:a aac_adtstoasc -t 60 -movflags frag_keyframe+empty_moov+default_base_moof -f mp4 pipe:1');
     expect(dash[dash.indexOf('-ss') + 1]).toBe('8');
     expect(dash[dash.indexOf('-user_agent') + 1]).toBe('UA');
     expect(dash[dash.indexOf('-headers') + 1]).toBe('Accept: */*\r\n');
     const prog = ffmpegArgs({ height: 360, videoUrl: 'https://p' }, {}, 6, 60);
     expect(prog.filter((x) => x === '-i')).toHaveLength(1);
     expect(prog.join(' ')).toContain('-map 0:v:0 -map 0:a:0?');
+    // an HLS trailer (ADTS AAC) must be repacked for MP4, or ffmpeg stops after the first fragment
+    expect(prog[prog.indexOf('-bsf:a') + 1]).toBe('aac_adtstoasc');
   });
 });
 
@@ -343,5 +345,20 @@ describe('yt-dlp binary and the verified self-update', () => {
     const r = await updateYtdlp({ dest, currentVersion: '2026.08.19', fetchImpl: f, asset: 'yt-dlp_musllinux' });
     expect(r.ok).toBe(false);
     expect(existsSync(dest)).toBe(false);
+  });
+});
+
+describe('a mux that dies part-way', () => {
+  it('is answered from memory for 10 min (the client takes the YouTube fallback) instead of a new ffmpeg per ask; a dead-URL failure resolves again', async () => {
+    const { PreviewService } = await import('../../server/src/previews');
+    const svc = new PreviewService({ bin: 'yt-dlp', cachedBin: '/tmp/none/bin/yt-dlp', ffmpeg: 'ffmpeg', ramBytes: 1 << 20, maxMuxes: 1, maxResolves: 1, perHour: 1, autoUpdate: false, clipSec: 60, enabled: true }, { trailer: async () => undefined } as never);
+    const fail = (svc.muxer as unknown as { onFail: (ck: string, e: Error, bytes: number) => void }).onFail;
+    const t0 = Date.now();
+    fail('oMeVvhr7GZw:1080', new Error('Malformed AAC bitstream'), 55_007);
+    expect(svc.failedRecently('oMeVvhr7GZw:1080', t0 + 60_000)).toBe(true);
+    expect(svc.failedRecently('oMeVvhr7GZw:720', t0 + 60_000)).toBe(false);
+    expect(svc.failedRecently('oMeVvhr7GZw:1080', t0 + 10 * 60_000 + 1)).toBe(false);
+    fail('Dr060OLTodE:1080', new Error('403'), 0); // nothing came out: expired URLs, the next ask resolves again
+    expect(svc.failedRecently('Dr060OLTodE:1080')).toBe(false);
   });
 });
