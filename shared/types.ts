@@ -1367,7 +1367,7 @@ export interface CinemaSource {
   getBrandArt?(): Promise<BrandArt>;
   /** the in-season collections that actually have titles for this profile right now (absent: the client cannot tell and shows them all) */
   getSeasonalFilled?(o?: { date?: string }): Promise<string[]>;
-  getCuratedCollection?(id: string, o?: { kind?: TitleKind; date?: string; limit?: number }): Promise<{ id: string; row: Row | null; partial?: boolean }>;
+  getCuratedCollection?(id: string, o?: { kind?: TitleKind; date?: string; limit?: number }): Promise<{ id: string; row: Row | null; partial?: boolean; hasMore?: boolean }>;
   remoteDevices(): Promise<RemoteDevice[]>;
   remoteCommand(deviceId: string, command: RemoteCommand, seekSec?: number): Promise<void>;
   /** hand playback over to another device (phone → TV, TV → Shield) */

@@ -313,7 +313,7 @@ export class LiveSource implements CinemaSource {
   async getSeasonalFilled(o: { date?: string } = {}): Promise<string[]> {
     return (await this.call<{ ids: string[] }>('/api/seasonal-filled', { query: { date: o.date } })).ids;
   }
-  getCuratedCollection(id: string, o: { kind?: TitleKind; date?: string; limit?: number } = {}): Promise<{ id: string; row: Row | null; partial?: boolean }> {
+  getCuratedCollection(id: string, o: { kind?: TitleKind; date?: string; limit?: number } = {}): Promise<{ id: string; row: Row | null; partial?: boolean; hasMore?: boolean }> {
     return this.call(`/api/collections/${encodeURIComponent(id)}`, { query: { ...(o.kind ? { kind: o.kind } : {}), ...(o.date ? { date: o.date } : {}), ...(o.limit ? { limit: o.limit } : {}) } });
   }
   getKindHome(kind: TitleKind): Promise<HomeData> {
@@ -537,7 +537,7 @@ export class LiveSource implements CinemaSource {
   stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> }> {
     return this.call('/api/admin/stack');
   }
-  catalogAudit(run = false): Promise<{ running?: boolean; progress?: { phase: string; done: number; total: number; elapsedMs: number } | null; at: string; summary: string; thinCollections: string[]; thinSeasonal?: string[]; pages: { page: string; rows: number; thinRows: string[]; problems: string[]; error?: string }[] }> {
+  catalogAudit(run = false): Promise<{ running?: boolean; progress?: { phase: string; done: number; total: number; elapsedMs: number } | null; at: string; summary: string; thinCollections: string[]; thinSeasonal?: string[]; recallIssues?: string[]; pages: { page: string; rows: number; thinRows: string[]; problems: string[]; error?: string }[] }> {
     return this.call(`/api/admin/catalog-audit${run ? '?run=1' : ''}`);
   }
   pipelineStats(): Promise<{ count: number; medianSec: number | null; p90Sec: number | null; slowestSec: number | null }> {
