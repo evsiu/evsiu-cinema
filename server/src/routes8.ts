@@ -506,6 +506,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       altQueue: catalog.altQueue ? { ...catalog.altQueue.counters, degraded: catalog.altQueue.degraded() ?? null } : null,
       arrDegraded: { ...degraded.counters, readErrors: arr.counters },
       readyProbe: readyProbe ? { enabled: readyProbe.enabled, counters: readyProbe.counters, verifying: readyGate ? { served: readyGate.verifyingServed, inFlight: readyGate.inFlight() } : null } : null,
+      integrity: (app as unknown as { integrity?: { status(): unknown } }).integrity?.status() ?? null,
       index: catalog.indexStats,
       records: timings.list({ days, limit, titleId: req.query.titleId }),
     };

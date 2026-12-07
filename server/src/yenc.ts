@@ -28,6 +28,12 @@ const attr = (line: string, k: string): string | undefined => new RegExp(`(?:^|\
 
 /** `body` = the dot-unstuffed BODY block (lines joined with \n) */
 export function inspectYenc(body: Buffer): YencInfo {
+  const { data: _d, begin: _b, ...info } = decodeYenc(body);
+  return info;
+}
+
+/** decoded bytes plus the same verdict as inspectYenc; `begin` = the part's 0-based offset in its file (from =ypart), when given */
+export function decodeYenc(body: Buffer): YencInfo & { data: Buffer; begin?: number } {
   const lines: Buffer[] = [];
   let s = 0;
   for (;;) {
@@ -42,7 +48,8 @@ export function inspectYenc(body: Buffer): YencInfo {
   let begin: string | undefined;
   let part: string | undefined;
   let end: string | undefined;
-  const data: number[] = [];
+  const data = Buffer.allocUnsafe(body.length);
+  let n = 0;
   let inData = false;
   for (const raw of lines) {
     const l = raw.length && raw[raw.length - 1] === 0x0d ? raw.subarray(0, raw.length - 1) : raw;
@@ -66,21 +73,23 @@ export function inspectYenc(body: Buffer): YencInfo {
         i++;
         b = (l[i] - 64) & 0xff;
       }
-      data.push((b - 42) & 0xff);
+      data[n++] = (b - 42) & 0xff;
     }
   }
   const name = begin ? /name=(.*)$/.exec(begin)?.[1]?.trim() : undefined;
-  if (!begin) return { ok: false, reason: 'no =ybegin header', decodedLen: 0 };
-  if (!end) return { ok: false, reason: 'no =yend trailer (truncated)', decodedLen: data.length, name };
-  const buf = Buffer.from(data);
+  const buf = data.subarray(0, n);
+  const pb = part ? Number(attr(part, 'begin')) : NaN;
+  const off = Number.isFinite(pb) && pb >= 1 ? { begin: pb - 1 } : {};
+  if (!begin) return { ok: false, reason: 'no =ybegin header', decodedLen: 0, data: buf };
+  if (!end) return { ok: false, reason: 'no =yend trailer (truncated)', decodedLen: n, name, data: buf, ...off };
   const declared = Number(attr(end, 'size'));
-  if (Number.isFinite(declared) && declared !== buf.length) return { ok: false, reason: `size mismatch (declared ${declared}, got ${buf.length})`, decodedLen: buf.length, declaredSize: declared, name };
+  if (Number.isFinite(declared) && declared !== buf.length) return { ok: false, reason: `size mismatch (declared ${declared}, got ${buf.length})`, decodedLen: buf.length, declaredSize: declared, name, data: buf, ...off };
   if (part) {
     const b = Number(attr(part, 'begin'));
     const e = Number(attr(part, 'end'));
-    if (Number.isFinite(b) && Number.isFinite(e) && e - b + 1 !== buf.length) return { ok: false, reason: 'part range does not match the data', decodedLen: buf.length, declaredSize: declared, name };
+    if (Number.isFinite(b) && Number.isFinite(e) && e - b + 1 !== buf.length) return { ok: false, reason: 'part range does not match the data', decodedLen: buf.length, declaredSize: declared, name, data: buf, ...off };
   }
   const want = (attr(end, 'pcrc32') ?? (part ? undefined : attr(end, 'crc32')))?.toLowerCase();
-  if (want && /^[0-9a-f]{1,8}$/.test(want) && parseInt(want, 16) !== crc32(buf)) return { ok: false, reason: 'crc32 mismatch', decodedLen: buf.length, declaredSize: declared, name };
-  return { ok: true, decodedLen: buf.length, declaredSize: Number.isFinite(declared) ? declared : undefined, name };
+  if (want && /^[0-9a-f]{1,8}$/.test(want) && parseInt(want, 16) !== crc32(buf)) return { ok: false, reason: 'crc32 mismatch', decodedLen: buf.length, declaredSize: declared, name, data: buf, ...off };
+  return { ok: true, decodedLen: buf.length, declaredSize: Number.isFinite(declared) ? declared : undefined, name, data: buf, ...off };
 }

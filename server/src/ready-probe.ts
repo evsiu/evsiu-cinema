@@ -45,6 +45,8 @@ export interface ReadyProbeDeps {
   audit?: AuditSink;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
   now?: () => number;
+  /** a file just passed: queue its byte-level check against the release's PAR2 (integrity.ts), which runs in the background */
+  afterOk?: (f: LibFile) => void;
 }
 
 interface EpisodeRow { id: number; seasonNumber: number; episodeNumber: number; hasFile?: boolean; episodeFileId?: number; runtime?: number }
@@ -128,7 +130,11 @@ export class ReadyProbe {
       }
       const ms = this.now() - t0;
       let v: ReadyVerdict;
-      if (pr.ok) { v = { verdict: 'ok', ms }; this.counters.ok++; }
+      if (pr.ok) {
+        v = { verdict: 'ok', ms };
+        this.counters.ok++;
+        try { this.d.afterOk?.(f); } catch { /* the background check never blocks Ready */ }
+      }
       else if (pr.soft) { v = { verdict: 'slow', reason: pr.reason, ms }; this.counters.slow++; this.audit('ready.probe.slow', f.label, true, { app: f.app, reason: pr.reason, ms }); }
       else {
         this.counters.bad++;
