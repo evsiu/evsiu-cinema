@@ -24,6 +24,9 @@
     <color name="glass_dark">#B30E0F14</color>
     <color name="glass_line_a">#73FFFFFF</color>
     <color name="glass_line_b">#0FFFFFFF</color>
+    <!-- clear glass (player bar): thin dark tint + bright rim -->
+    <color name="glass_clear">#660E0F14</color>
+    <color name="glass_rim">#33FFFFFF</color>
     <!-- the dark ring between the two circles of the D-pad cursor -->
     <color name="cursor_gap">#F20A0B10</color>
     <!-- your own ads over a live channel: the hairline track under the progress -->
