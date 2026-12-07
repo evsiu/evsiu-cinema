@@ -31,6 +31,14 @@ export function initSpatialNav(): void {
   // Enter: 13 / 'Enter', plus Android's DPAD_CENTER (23) for a shell that forwards the raw code
   setKeyMap({ left: [], right: [], up: [], down: [], enter: [13, 'Enter', 23] });
   window.addEventListener('keydown', onArrowKey);
+  // OK presses what is on screen now. Arrow presses still waiting for their frame (the governor below) are not on screen yet: OK drops them
+  // instead of running first and moving on afterwards. And the press is noted so the click a TV web view may send for the same OK
+  // (to the DOM-focused element, which follows the ring a frame later) cannot press a different control (see pressGuard).
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || !isSelectKey(e)) return;
+    pending.length = 0;
+    okPress = { at: performance.now(), key: getCurrentFocusKey() };
+  }, true);
   // OK held down: Android repeats the key (~every 50 ms after ~0.5 s) and the engine presses the focused control on every keydown, so a held OK
   // toggled a setting back and forth, added a title to My List and removed it, pushed the player route twice. Only the first keydown of a press
   // counts. (The player owns its own keys and may use a held OK; it keeps every repeat. Text fields keep theirs too.)
@@ -474,6 +482,18 @@ type FocusableProps = {
 /** the focus key that had focus before the current one (the sidebar uses it to restore content focus) */
 let currentKey: string | null = null;
 
+/** the last OK press from the remote: when, and on which control the D-pad ring was */
+let okPress: { at: number; key: string | null } = { at: -1e9, key: null };
+/**
+ * A click that follows an OK press by a moment is that same press arriving a second time: some TV web views (the Fire TV app's) click the
+ * DOM-focused element for OK as well. The engine has already pressed the ring's control, so this one is dropped: on the ring's control it
+ * would run the action twice, and on another control (DOM focus trails the ring by a frame on a slow TV) it opened the last card's
+ * film instead of the row's See all (7 Dec 2026). Pointer and touch clicks are never near an OK press and pass.
+ */
+export function pressGuard(now = performance.now()): boolean {
+  return now - okPress.at < 600 && okPress.key !== null;
+}
+
 /** keys handed to Focusables that were given none: derived from the control's own label / test id (+ the order it mounted in), so they are the same on every visit and position restore can find the control again. */
 // A key is held by a mounted control (liveKeys) or reserved by a render that has not committed yet (pendingKeys). React throws a render away
 // when something interrupts it (a row built in a transition, cards.tsx, is restarted after every key press that lands meanwhile), so a
@@ -553,7 +573,13 @@ export function Focusable({ as = 'button', focusKey, className = '', style, chil
       ref,
       className: `focusable ${className}${focused ? ' is-focused' : ''}${unavailable ? ' is-unavailable' : ''}`,
       style,
-      onClick: disabled ? undefined : activation(unavailable, onEnter, onBlocked),
+      onClick: disabled ? undefined : (e: React.MouseEvent) => {
+        if (pressGuard()) {
+          e.preventDefault();
+          return;
+        }
+        activation(unavailable, onEnter, onBlocked)?.();
+      },
       'aria-label': unavailable && label ? `${label}, ${unavailable}` : label,
       'aria-disabled': unavailable ? true : undefined,
       'data-testid': testId,
