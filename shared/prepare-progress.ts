@@ -51,12 +51,8 @@ export interface StageWeights {
 }
 
 /**
- * Seed seconds per stage. They sum to the tracker's built-in typical totals (episode 45 s, movie 75 s, server/src/prepare-track.ts), which
- * are themselves unmeasured defaults. Only three entries are anchored in a measurement:
- *   fetching  8 s   Sonarr grab -> symlink, two episodes (8.2 s, 7.7 s), docs/jellyfin-add-delay-2026-11-03.md
- *   library  15 s   Jellyfin's library monitor delay (15.3 s, 15.5 s in the same document)
- *   verifying 8 s   READY_PROBE_CAP_SEC, an upper bound, not a typical value
- * Everything else is an apportioning of the remainder and only fixes the bar's geometry before the server has history.
+ * Seed seconds per stage: the per-stage medians of the finished preparations on the NAS (SEED_BASIS). They only shape the bar before this
+ * server has its own history; no time left is ever derived from them.
  */
 export const SEED_BASIS = 'median of 18 finished preparations on the NAS (7 Nov to 6 Dec 2026: movie p50 17 s, episode p50 13 s); request is a guess';
 const SEED: Record<'movie' | 'episode', StageSeconds> = {

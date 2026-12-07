@@ -394,9 +394,11 @@ export function startEpisodeIdFor(
  * tiers, x265-HD / bad dual groups / not-original-language at -10000) first, then HD-1080p, then the first one. The old `find` over both
  * names took whichever Sonarr listed first, which is the generic HD-1080p (id 4, no penalties): on 6 Dec 2026 a series added that way
  * grabbed Italian-first MULTI x265 WEBRip packs that WEB-1080p rejects.
+ * "Best available (4K first)" (deploy/truenas/best-quality-profile.py: 4K WEB with Dolby Vision / HDR10+ / Atmos, 1080p only when no 4K
+ * exists) wins over all of them once it has been created, so the app's own adds follow the same best-quality rule as Seerr's.
  */
 export function pickQualityProfile<T extends { id: number; name?: string }>(profiles: T[]): T | undefined {
-  for (const rx of [/^WEB-1080p$/i, /^HD-1080p$/i]) {
+  for (const rx of [/^Best available \(4K first\)$/i, /^WEB-1080p$/i, /^HD-1080p$/i]) {
     const hit = profiles.find((p) => rx.test(p.name ?? ''));
     if (hit) return hit;
   }
