@@ -1,4 +1,4 @@
-// shared/prepare-progress.ts: the honest progress model (docs/pipeline-assessment-2026-11-05.md).
+// shared/prepare-progress.ts: the honest progress model (docs/notes/pipeline-assessment-2026-11-05.md).
 import { describe, expect, it } from 'vitest';
 import { STALL_FLOOR_SEC, WORK_STAGES, nextProgress, seedWeights, stageIdFor, weightsFromTimings, type ProgressEvent, type ProgressState, type StageWeights, type TimingLike } from '../../shared/prepare-progress';
 import type { PrepareStageId } from '../../shared/types';

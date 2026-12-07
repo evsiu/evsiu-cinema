@@ -590,7 +590,7 @@ services:
       PREWARM_TAG_RADARR: ${PREWARM_TAG_RADARR:-}
       PREWARM_TAG_SONARR: ${PREWARM_TAG_SONARR:-}
       KEEP_TAG: evsiu-keep
-      # ephemeral library janitor (server/src/janitor.ts): streamed titles leave the NAS once done; dry = audit only
+      # ephemeral library janitor (server/src/pipeline/janitor.ts): streamed titles leave the NAS once done; dry = audit only
       JANITOR: ${JANITOR:-on}
       JANITOR_EVERY_MIN: "30"
       JANITOR_FINISHED_GRACE_H: "2"
@@ -629,7 +629,7 @@ services:
       REQUIRE_ADMIN_2FA: "true"
       TUNNEL_STREAMING: block
       REQUIRE_ACCESS_ON_TUNNEL: "true"
-      # security review 2026-10 (docs/SECURITY-REVIEW-2026-10.md): verify the Cloudflare Access JWT on the tunnel
+      # security review 2026-10 (docs/notes/SECURITY-REVIEW-2026-10.md): verify the Cloudflare Access JWT on the tunnel
       CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}   # e.g. evsiu  (evsiu.cloudflareaccess.com)
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}                   # the Access application's AUD tag
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-media.evsiu.com}                   # extra host names besides PUBLIC_URL, IPs, *.ts.net (DNS-rebinding guard)

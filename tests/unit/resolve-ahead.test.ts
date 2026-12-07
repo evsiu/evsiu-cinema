@@ -1,9 +1,9 @@
-// Resolve-ahead (server/src/resolve-ahead.ts): search + triage only, then Play grabs the verified release with no search.
+// Resolve-ahead (server/src/pipeline/resolve-ahead.ts): search + triage only, then Play grabs the verified release with no search.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/hedged-search';
-import { SharedIndexerBudget } from '../../server/src/indexer-budget';
-import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/release-prefilter';
-import { ResolveAhead, resolveConfigFromEnv, type ResolveRequest } from '../../server/src/resolve-ahead';
+import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/pipeline/hedged-search';
+import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/pipeline/release-prefilter';
+import { ResolveAhead, resolveConfigFromEnv, type ResolveRequest } from '../../server/src/pipeline/resolve-ahead';
 import { PROWLARR, SONARR, World } from '../pipeline/world';
 
 let w: World;

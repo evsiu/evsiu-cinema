@@ -1,4 +1,4 @@
-// D-pad crawler (docs/dpad-audit-2026-11-06.md): drives one route with the remote's keys on the TV layout and reports what a person with a
+// D-pad crawler (docs/notes/dpad-audit-2026-11-06.md): drives one route with the remote's keys on the TV layout and reports what a person with a
 // Fire TV remote would hit. Two passes:
 //   graph  : from the default focus, a breadth-first walk over the focus graph (setFocus + nextFocusKey, the same function an arrow press
 //            uses; controls with their own arrow handler are walked with real key events) -> reachable set, edges, dead ends

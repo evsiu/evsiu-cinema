@@ -1,8 +1,8 @@
-// Pre-grab NNTP triage (server/src/release-triage.ts) against a real TCP NNTP fake and fake indexer/arr servers.
+// Pre-grab NNTP triage (server/src/pipeline/release-triage.ts) against a real TCP NNTP fake and fake indexer/arr servers.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ReleasePrefilter, DeadReleaseMemory, prefilterConfigFromEnv } from '../../server/src/release-prefilter';
-import { CandidateBook, VerdictCache, declaredParts, sampleNzb, triageConfigFromEnv, triageSig } from '../../server/src/release-triage';
-import { parseNzb } from '../../server/src/nzb';
+import { ReleasePrefilter, DeadReleaseMemory, prefilterConfigFromEnv } from '../../server/src/pipeline/release-prefilter';
+import { CandidateBook, VerdictCache, declaredParts, sampleNzb, triageConfigFromEnv, triageSig } from '../../server/src/pipeline/release-triage';
+import { parseNzb } from '../../server/src/usenet/nzb';
 import { buildNzb } from './nntp-fakes';
 import { checkArrRequest } from '../contract/arr-spec';
 import { SONARR, World } from '../pipeline/world';

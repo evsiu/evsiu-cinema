@@ -1,5 +1,5 @@
 import { isTvLayout } from '../app/layout';
-// Round 9: which width to ask the image proxy for (pure; tests/unit/r9-image-sizes.test.ts).
+// Round 9: which width to ask the image proxy for (pure; tests/unit/image-sizes.test.ts).
 //
 // Requested width ≥ rendered CSS px × devicePixelRatio × the largest scale the image is ever shown at (a focused
 // poster grows to 1.10, a focused tile to 1.08, a Ken Burns backdrop to 1.06), rounded UP to one of the proxy's size

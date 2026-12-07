@@ -4,7 +4,7 @@
 // Results are cached (found: 24 h, nothing found: 3 h, indexers failing: not cached) and asked at most `concurrency` at a time.
 // When Prowlarr isn't configured or can't be reached the answer is "unknown" and the title is shown (never hide on a failure).
 import type { TitleSummary } from '../../shared/types';
-import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
+import { sharedIndexerBudget, type SharedIndexerBudget } from './pipeline/indexer-budget';
 
 export interface ProwlarrEndpoint {
   url: string;

@@ -1,10 +1,10 @@
-// The audit trail of the break detector (server/src/breaklog.ts): the pure parts (rotation, eviction, FP rate, auto-disable), the file log
+// The audit trail of the break detector (server/src/ads/breaklog.ts): the pure parts (rotation, eviction, FP rate, auto-disable), the file log
 // with a fake JPEG encoder, and the detector feeding it through a fake decoder.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BreakDetector, BreakMachine, FRAME_BYTES, type Feat, type Profile } from '../../server/src/breakdetect';
-import { BreakLog, fpRate, logConfigFromEnv, rotationPlan, shouldDisable, summarize, type LogConfig, type SpanRecord } from '../../server/src/breaklog';
+import { BreakDetector, BreakMachine, FRAME_BYTES, type Feat, type Profile } from '../../server/src/ads/breakdetect';
+import { BreakLog, fpRate, logConfigFromEnv, rotationPlan, shouldDisable, summarize, type LogConfig, type SpanRecord } from '../../server/src/ads/breaklog';
 
 const SCRATCH = process.env.TMPDIR || '/tmp';
 const tmp = () => { mkdirSync(SCRATCH, { recursive: true }); return mkdtempSync(join(SCRATCH, 'bdlog-')); };

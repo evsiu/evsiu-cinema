@@ -72,7 +72,7 @@ every picture signal is a property of CNN's own graphics package.
 
 ## What was built
 
-`server/src/breakdetect.ts` (pure state machine + per-segment sampler, wired into the existing `adsWanted` path in `server/src/app.ts`, after
+`server/src/ads/breakdetect.ts` (pure state machine + per-segment sampler, wired into the existing `adsWanted` path in `server/src/app.ts`, after
 `AdTracker`, so channels with real markers are untouched):
 
 * One decode per new segment, on the relay: `ffmpeg -threads 1 -vf fps=2,scale=320:180` to rgb24, shared by every viewer of the channel, started
@@ -125,7 +125,7 @@ Honest limits of these numbers:
 
 ## Audit trail, review page and auto-safety (week-long logging)
 
-Step 1 below is now built: `server/src/breaklog.ts` (log + pure helpers), `server/src/breakroutes.ts` (admin API), `BreakAuditSection` in
+Step 1 below is now built: `server/src/ads/breaklog.ts` (log + pure helpers), `server/src/ads/breakroutes.ts` (admin API), `BreakAuditSection` in
 `web/src/pages/profiles5.tsx` (Settings, admin only, "Live TV ad breaks (detector log)").
 
 * **What is logged.** Every span the detector declares, ends, cuts at 420 s, drops (undecodable segment / playlist jump), or abandons (channel unwatched

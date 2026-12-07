@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { NntpClient, nntpConfigFromEnv, redactor, validMessageId } from '../../server/src/nntp';
-import { inspectYenc } from '../../server/src/yenc';
+import { NntpClient, nntpConfigFromEnv, redactor, validMessageId } from '../../server/src/usenet/nntp';
+import { inspectYenc } from '../../server/src/usenet/yenc';
 import { FakeNntp, buildNzb, yencEncode } from './nntp-fakes';
 
 let srv: FakeNntp;

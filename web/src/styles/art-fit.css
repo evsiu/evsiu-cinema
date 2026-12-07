@@ -1,4 +1,4 @@
-/* Art fitting (see docs/art-fit-and-preview-volume-2026-11-06.md). Rules:
+/* Art fitting (see docs/notes/art-fit-and-preview-volume-2026-11-06.md). Rules:
    1. a backdrop is cropped around a focal point: the picture's own (Art sets object-position from ImageRef.focal), else the upper middle,
       so a head near the top edge is not cut off. The hero is a little wider than 16:9 art on a TV, so the slack is taken from the bottom
       (under the title scrim), not from the top.

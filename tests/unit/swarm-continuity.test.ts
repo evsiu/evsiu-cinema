@@ -1,4 +1,4 @@
-// FLICKER REGRESSION. The loader flickered "before changing shapes or colours". Root cause (docs/swarm-loader-2026-11-05.md): scenes were
+// FLICKER REGRESSION. The loader flickered "before changing shapes or colours". Root cause (docs/notes/swarm-loader-2026-11-05.md): scenes were
 // functions of (clock, progress), e.g. angle = t * w(p), so any change of progress teleported the blobs by t * dw; the palette was swapped
 // when the art arrived; `lowCost` / `size` re-ran the canvas effect (blank frame, clock restarted). These tests pin the fix as pure
 // maths: for every variant, every transition (unknown -> known, each step change, art colour arrival, ready, failed, stalled, retry,

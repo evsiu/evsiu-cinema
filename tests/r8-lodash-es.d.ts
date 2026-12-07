@@ -1,4 +1,4 @@
-// lodash-es ships no types and only tests/unit/r8-ui.test.ts imports it (as the reference for web/src/vendor/lodash-lite.ts)
+// lodash-es ships no types and only tests/unit/ui-foundations.test.ts imports it (as the reference for web/src/vendor/lodash-lite.ts)
 declare module 'lodash-es' {
   export function sortBy<T>(c: readonly T[] | Record<string, T>, f?: (v: T) => unknown): T[];
   export function filter<T>(c: readonly T[] | Record<string, T>, f: (v: T) => unknown): T[];

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MemoryHealNotes, type ArticleProber, type BlocklistArr, type ProbeResult } from '../../server/src/blocklist-audit';
-import { formatTable, parseAltmountYaml, parseArgs, parseArrConfigXml, resolveConfig, runTruth } from '../../server/src/blocklist-truth';
+import { MemoryHealNotes, type ArticleProber, type BlocklistArr, type ProbeResult } from '../../server/src/pipeline/blocklist-audit';
+import { formatTable, parseAltmountYaml, parseArgs, parseArrConfigXml, resolveConfig, runTruth } from '../../server/src/pipeline/blocklist-truth';
 import { FakeArr } from './pipeline-fakes';
 
 const T0 = Date.parse('2026-11-02T08:00:00Z');

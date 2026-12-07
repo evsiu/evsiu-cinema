@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { IndexerKeeper } from '../../server/src/indexer-keeper';
-import { SharedIndexerBudget, resetSharedIndexerBudget } from '../../server/src/indexer-budget';
-import { pipelineStats } from '../../server/src/pipeline-stats';
+import { IndexerKeeper } from '../../server/src/pipeline/indexer-keeper';
+import { SharedIndexerBudget, resetSharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
+import { pipelineStats } from '../../server/src/pipeline/pipeline-stats';
 import { PlaybackInfoCache } from '../../server/src/headstore';
 import { isSegmentRequest, multiAudioGate, retargetInfo, retargetTranscodeUrl, setQueryParam, TranscodePrestarter } from '../../server/src/play-latency';
-import { Researcher, type ResearchConfig } from '../../server/src/research';
+import { Researcher, type ResearchConfig } from '../../server/src/pipeline/research';
 import { Warmer, warmConfigFromEnv } from '../../server/src/warm';
 
 const T0 = 1_000_000;

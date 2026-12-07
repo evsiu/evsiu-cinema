@@ -1,8 +1,8 @@
-// Hedged per-indexer search (server/src/hedged-search.ts) with a fake Prowlarr and Sonarr.
+// Hedged per-indexer search (server/src/pipeline/hedged-search.ts) with a fake Prowlarr and Sonarr.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { HedgedSearch, hedgeConfigFromEnv, looksLikePack, queryOf, roughRank, titleMatchesEpisode } from '../../server/src/hedged-search';
-import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/release-prefilter';
-import { SharedIndexerBudget } from '../../server/src/indexer-budget';
+import { HedgedSearch, hedgeConfigFromEnv, looksLikePack, queryOf, roughRank, titleMatchesEpisode } from '../../server/src/pipeline/hedged-search';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/pipeline/release-prefilter';
+import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { PROWLARR, SONARR, World } from '../pipeline/world';
 
 let w: World;

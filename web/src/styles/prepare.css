@@ -1,5 +1,5 @@
 /* The Preparing screen: the swarm is the ONE progress indicator (no bar, no dots). Stage is text under it; where it has been is a plain text trail.
-   Layout (docs/swarm-loader-2026-11-05.md, option B + D): TV / desktop = swarm left, text right; phone = swarm on top, text below, actions pinned. */
+   Layout (docs/notes/swarm-loader-2026-11-05.md, option B + D): TV / desktop = swarm left, text right; phone = swarm on top, text below, actions pinned. */
 .prepare-bg { overflow: hidden; }
 .prepare-bg .art { animation: prep-drift 38s ease-in-out infinite alternate; transform-origin: 60% 40%; filter: saturate(1.1); }
 @keyframes prep-drift { from { transform: scale(1.06) translate(0, 0); } to { transform: scale(1.18) translate(-2%, -1.5%); } }
@@ -49,7 +49,7 @@ html.layout-tv .prepare-detail dd { font-size: max(var(--tv-lab, 22px), 1em); }
 html:not(.layout-tv) .prepare-detail dt { font-size: max(14px, .82rem); }
 @media (max-width: 860px) { .prepare-detail { justify-content: center; } }
 
-/* ---- Stage ledger (docs/swarm-fx-integration-2026-11-06.md) ---- */
+/* ---- Stage ledger (docs/notes/swarm-fx-integration-2026-11-06.md) ---- */
 .prepare { --prep-tint: var(--accent, #9aa4ff); }
 .prepare-ledger { display: flex; flex-direction: column; margin: .2rem 0 0; padding: 0; list-style: none; max-width: 36rem; font-variant-numeric: tabular-nums; }
 .prepare-ledger li { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) auto 4.2rem; column-gap: .7rem; align-items: center; padding: .42rem .7rem; border-radius: .6rem; font-size: 1.02rem; color: var(--ink2, #cfc9ba); transition: background .4s, opacity .4s, color .4s; }

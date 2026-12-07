@@ -1,6 +1,6 @@
 // What an error means to the person holding the remote (round 8, audit P1-12). Raw messages never reach the screen:
 // they can carry internal ids ("Title does-not-exist not found") or server wording. Kids profiles get their own,
-// friendlier policy line. Used by ErrorNote (components/ui.tsx); tests/unit/r8-ui.test.ts.
+// friendlier policy line. Used by ErrorNote (components/ui.tsx); tests/unit/ui-foundations.test.ts.
 
 export type ErrorKind = 'blocked' | 'missing' | 'offline' | 'session' | 'other';
 
