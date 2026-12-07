@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- A transport button the way the web player draws it: just the icon at rest (no disc, no rim), and on D-pad focus a lit
-     white disc with the icon dark (tvOS lift; the tint flips in color/capsule_text.xml). Only shapes, no blur (TV GPUs). -->
+     white glass disc (hairline edge, no ring, no gap) with the icon dark (tvOS lift; the tint flips in color/capsule_text.xml). Only shapes, no blur (TV GPUs). -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape android:shape="oval">
-            <solid android:color="#F2FFFFFF" />
+            <gradient android:angle="270" android:startColor="#FFFFFFFF" android:endColor="#FFD6E2F0" />
+            <stroke android:width="1dp" android:color="#B3FFFFFF" />
         </shape>
     </item>
     <item>
