@@ -75,10 +75,15 @@ export function directAudioCodecs(c: MediaCaps): string {
   ]);
 }
 
-/** Audio codec Jellyfin should convert unsupported audio to: E-AC-3 5.1 where it passes through (keeps it surround), else AAC. */
-export function transcodeAudioTarget(c: MediaCaps): { codec: 'eac3' | 'aac'; channels: number } {
+/**
+ * Audio codec Jellyfin should convert unsupported audio to: E-AC-3 5.1 where it passes through (keeps it surround);
+ * Dolby Digital (AC-3) 5.1 where only that passes through (the Android TV shell's "Soundbar audio: Dolby Digital 5.1",
+ * for soundbars whose rear speakers crackle with DD+ / Atmos); else AAC.
+ */
+export function transcodeAudioTarget(c: MediaCaps): { codec: 'eac3' | 'ac3' | 'aac'; channels: number } {
   if (c.handheld) return { codec: 'aac', channels: 2 };
   if (c.audio.eac3) return { codec: 'eac3', channels: 6 };
+  if (c.audio.ac3 && c.passthrough) return { codec: 'ac3', channels: 6 };
   return { codec: 'aac', channels: c.cls === 'chromium' || c.cls === 'generic' ? 6 : 2 };
 }
 
@@ -94,7 +99,7 @@ export function buildDeviceProfile(c: MediaCaps, opts: { maxBitrate?: number; na
   // Transcode/remux target: HLS. fMP4 segments (Apple, Chrome via hls.js) or TS (Tizen AVPlay). The audio list comes
   // first-choice-first, so TrueHD/DTS → E-AC-3 5.1 on Tizen/Apple and → AAC on Chrome, with the video stream copied.
   const hlsVideo = join([c.video.hevc && 'hevc', 'h264']);
-  const hlsAudio = target.codec === 'eac3' ? join(['eac3', c.audio.ac3 && 'ac3', 'aac']) : join(['aac', c.audio.opus && c.cls === 'chromium' && 'opus']);
+  const hlsAudio = target.codec === 'eac3' ? join(['eac3', c.audio.ac3 && 'ac3', 'aac']) : target.codec === 'ac3' ? join(['ac3', 'aac']) : join(['aac', c.audio.opus && c.cls === 'chromium' && 'opus']);
   const transcoding: TranscodingProfile[] = [
     {
       Container: c.cls === 'tizen' ? 'ts' : 'mp4', Type: 'Video', VideoCodec: hlsVideo, AudioCodec: hlsAudio, Protocol: 'hls', Context: 'Streaming',

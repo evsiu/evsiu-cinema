@@ -51,6 +51,7 @@
     "fireTv": false,
     "deviceClass": "shield",
     "tunneling": true,
-    "frameRateMatching": "surface"
+    "frameRateMatching": "surface",
+    "soundOutput": "best"
   }
 }

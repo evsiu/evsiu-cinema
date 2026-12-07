@@ -2,6 +2,8 @@ package com.evsiu.cinema.tv
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.evsiu.cinema.core.AudioHealth
+import com.evsiu.cinema.core.SoundOutput
 
 /** Small persistent settings (server address, player options). */
 class Prefs(context: Context) {
@@ -21,6 +23,21 @@ class Prefs(context: Context) {
     var frameRateMatching: Boolean
         get() = sp.getBoolean(KEY_AFR, true)
         set(v) = sp.edit().putBoolean(KEY_AFR, v).apply()
+
+    /** Soundbar audio (player info panel): "auto" (Best, stepping down to Dolby Digital 5.1 by itself if the sound keeps
+     *  stuttering), "best", "dd" (Dolby Digital 5.1 only) or "pcm" (decoded here). core/AudioHealth.effective */
+    var soundOutput: String
+        get() = sp.getString(KEY_SOUND, "auto") ?: "auto"
+        set(v) = sp.edit().putString(KEY_SOUND, v).apply()
+
+    /** the automatic step-down to Dolby Digital 5.1 tripped (repeated audio underruns while Atmos / DD+ passed through);
+     *  stays until the person picks an output in the info panel */
+    var audioFallback: Boolean
+        get() = sp.getBoolean(KEY_AUDIO_FALLBACK, false)
+        set(v) = sp.edit().putBoolean(KEY_AUDIO_FALLBACK, v).apply()
+
+    val effectiveSoundOutput: SoundOutput
+        get() = AudioHealth.effective(soundOutput, audioFallback)
 
     /** Subtitle size chosen in the player (small | medium | large); null = follow the profile's setting from the web app. */
     var subtitleSize: String?
@@ -64,5 +81,7 @@ class Prefs(context: Context) {
         const val KEY_SERVER = "server"
         const val KEY_TUNNELING = "tunneling"
         const val KEY_AFR = "afr"
+        const val KEY_SOUND = "sound_output"
+        const val KEY_AUDIO_FALLBACK = "audio_fallback"
     }
 }

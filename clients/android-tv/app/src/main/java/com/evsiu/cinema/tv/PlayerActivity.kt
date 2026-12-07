@@ -1,6 +1,7 @@
 package com.evsiu.cinema.tv
 
 import android.app.PictureInPictureParams
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -56,7 +57,10 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsManifest
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -76,6 +80,8 @@ import com.evsiu.cinema.core.AdSpan
 import com.evsiu.cinema.core.AdsSpec
 import com.evsiu.cinema.core.AudioCandidate
 import com.evsiu.cinema.core.AudioFx
+import com.evsiu.cinema.core.AudioHealth
+import com.evsiu.cinema.core.SoundOutput
 import com.evsiu.cinema.core.AudioPick
 import com.evsiu.cinema.core.CaptionLabel
 import com.evsiu.cinema.core.ChannelZap
@@ -98,6 +104,7 @@ import com.evsiu.cinema.core.LiveShift
 import com.evsiu.cinema.core.NextSpec
 import com.evsiu.cinema.core.PlaySpec
 import com.evsiu.cinema.core.PlayerAction
+import com.evsiu.cinema.core.Passthrough
 import com.evsiu.cinema.core.PlayerEvents
 import com.evsiu.cinema.core.Pip
 import com.evsiu.cinema.core.ProgressClock
@@ -283,6 +290,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
     // sleep timer, sound adjustments
     private val sleep = SleepTimer()
     private var fx: FxEngine? = null
+
+    /** repeated audio underruns while Atmos / DD+ / TrueHD / DTS pass through → Dolby Digital 5.1 from the next play */
+    private val audioHealth = AudioHealth { SystemClock.elapsedRealtime() }
 
     // phones: swipes, picture-in-picture, portrait
     private var swiping = false
@@ -615,7 +625,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 .setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true)
                 .build(),
         )
-        val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+        val renderers = soundRenderers(prefs.effectiveSoundOutput).setEnableDecoderFallback(true)
         val builder = ExoPlayer.Builder(this, renderers)
         // a live channel starts on the best rendition the LAN can carry (the web player: abrEwmaDefaultEstimate 20 Mbit/s), not on a cautious first guess
         if (isLive) builder.setBandwidthMeter(DefaultBandwidthMeter.Builder(this).setInitialBitrateEstimate(20_000_000L).build())
@@ -635,6 +645,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
         // we switch display modes ourselves (see matchFrameRate), so ExoPlayer must not call Surface.setFrameRate too
         if (prefs.frameRateMatching) p.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
         p.addListener(this)
+        p.addAnalyticsListener(object : AnalyticsListener {
+            override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
+                onAudioUnderrun()
+            }
+        })
         playerView.player = p
         applySubtitleLook()
         player = p
@@ -802,6 +817,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     private fun markStarted() {
         started = true
+        audioHealth.restart()
         emit(PlayerEvents.START)
         clock.reset(SystemClock.elapsedRealtime())
     }
@@ -820,7 +836,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
     }
 
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK) lastSeekAt = SystemClock.elapsedRealtime()
+        if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+            lastSeekAt = SystemClock.elapsedRealtime()
+            audioHealth.restart()
+        }
         updateSession()
     }
 
@@ -2306,6 +2325,64 @@ class PlayerActivity : TvActivity(), Player.Listener {
         showPanel(getString(R.string.audio), all, groups.indexOfFirst { it.isSelected }.coerceAtLeast(0))
     }
 
+    /**
+     * The renderers for the Soundbar audio choice. Best: Media3 follows the HDMI sink's real capabilities (EDID, updated
+     * on hot-plug). Dolby Digital: the sink may only take AC-3 (and only if the soundbar does), so a DD+ / TrueHD track
+     * picked in the player can't sneak through either. PCM: no bitstream at all; this device decodes.
+     */
+    @Suppress("DEPRECATION") // the fixed-capabilities sink (no Context) is exactly what's wanted here
+    private fun soundRenderers(out: SoundOutput): DefaultRenderersFactory {
+        if (out == SoundOutput.BEST) return DefaultRenderersFactory(this)
+        val real = AudioCapabilities.getCapabilities(this, AudioAttributes.DEFAULT, null, emptyList())
+        val fixed = when (out) {
+            SoundOutput.DOLBY_DIGITAL ->
+                AudioCapabilities(if (real.supportsEncoding(C.ENCODING_AC3)) intArrayOf(C.ENCODING_PCM_16BIT, C.ENCODING_AC3) else intArrayOf(C.ENCODING_PCM_16BIT), minOf(real.maxChannelCount, 6))
+            else -> AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES
+        }
+        return object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder()
+                    .setAudioCapabilities(fixed)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .build()
+        }
+    }
+
+    /** the passing-through format of the current audio track, or null when it's decoded here */
+    private fun passthroughFormat(): Passthrough? {
+        val a = player?.audioFormat ?: return null
+        val encoding = a.sampleMimeType?.let { MimeTypes.getEncoding(it, a.codecs) } ?: return null
+        if (!isPassthrough()) return null
+        return when (encoding) {
+            C.ENCODING_AC3 -> Passthrough.AC3
+            C.ENCODING_E_AC3 -> Passthrough.EAC3
+            C.ENCODING_E_AC3_JOC -> Passthrough.EAC3_JOC
+            C.ENCODING_AC4 -> Passthrough.AC4
+            C.ENCODING_DTS -> Passthrough.DTS
+            C.ENCODING_DTS_HD -> Passthrough.DTS_HD
+            C.ENCODING_DOLBY_TRUEHD -> Passthrough.TRUEHD
+            else -> null
+        }
+    }
+
+    private fun onAudioUnderrun() {
+        // only the automatic mode steps down; an explicit choice in the info panel is left alone
+        if (prefs.soundOutput != "auto" || prefs.audioFallback) return
+        if (!audioHealth.underrun(AudioHealth.heavy(passthroughFormat()))) return
+        prefs.audioFallback = true
+        Toast.makeText(this, R.string.sound_fallback, Toast.LENGTH_LONG).show()
+    }
+
+    private fun soundLabel(): String = getString(
+        when (prefs.soundOutput) {
+            "best" -> R.string.sound_best
+            "dd" -> R.string.sound_dd
+            "pcm" -> R.string.sound_pcm
+            else -> if (prefs.audioFallback) R.string.sound_auto_dd else R.string.sound_auto
+        },
+    )
+
     /** does the current audio track reach the TV / soundbar as a bitstream? (decoded on this device otherwise) */
     private fun isPassthrough(): Boolean {
         val a = player?.audioFormat ?: return false
@@ -2385,7 +2462,19 @@ class PlayerActivity : TvActivity(), Player.Listener {
             Toast.makeText(this, R.string.tunneling_body, Toast.LENGTH_SHORT).show()
             showInfoPanel()
         }
-        showPanel(getString(R.string.info), items, items.size - 2)
+        // Soundbar audio: Auto → Best → Dolby Digital 5.1 → PCM → Auto. Picking one clears the automatic step-down.
+        items += "${getString(R.string.sound_output)}: ${soundLabel()}" to {
+            prefs.soundOutput = when (prefs.soundOutput) {
+                "auto" -> "best"
+                "best" -> "dd"
+                "dd" -> "pcm"
+                else -> "auto"
+            }
+            prefs.audioFallback = false
+            Toast.makeText(this, R.string.sound_output_body, Toast.LENGTH_SHORT).show()
+            showInfoPanel()
+        }
+        showPanel(getString(R.string.info), items, items.size - 3)
     }
 
     // ---------------------------------------------------------------- touch (phones / tablets; the D-pad path above is untouched)

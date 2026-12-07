@@ -26,6 +26,14 @@
     <string name="start_over">Start from the beginning</string>
     <string name="tunneling">Tunneled playback</string>
     <string name="tunneling_body">Decoder → display with hardware A/V sync. Applies from the next play.</string>
+    <string name="sound_output">Soundbar audio</string>
+    <string name="sound_output_body">Applies from the next play.</string>
+    <string name="sound_auto">Auto (best the soundbar takes)</string>
+    <string name="sound_auto_dd">Auto (Dolby Digital 5.1 after stutters)</string>
+    <string name="sound_best">Best (Atmos, DD+, TrueHD…)</string>
+    <string name="sound_dd">Dolby Digital 5.1</string>
+    <string name="sound_pcm">PCM (decoded on this device)</string>
+    <string name="sound_fallback">The sound kept stuttering, so the next play uses Dolby Digital 5.1. Change it under Info → Soundbar audio.</string>
     <string name="afr">Match frame rate</string>
     <string name="afr_body">Switch the TV to the film’s rate (23.976 Hz for most films).</string>
     <string name="on">On</string>

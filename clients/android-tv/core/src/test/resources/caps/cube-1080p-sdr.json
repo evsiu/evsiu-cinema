@@ -52,6 +52,7 @@
     "fireTv": true,
     "deviceClass": "firetv-cube",
     "tunneling": false,
-    "frameRateMatching": "surface"
+    "frameRateMatching": "surface",
+    "soundOutput": "best"
   }
 }

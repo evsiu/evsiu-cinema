@@ -51,6 +51,7 @@
     "fireTv": true,
     "deviceClass": "firetv-stick",
     "tunneling": false,
-    "frameRateMatching": "display-mode"
+    "frameRateMatching": "display-mode",
+    "soundOutput": "best"
   }
 }

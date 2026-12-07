@@ -53,6 +53,7 @@ data class NativeInfo(
     val deviceClass: String,
     val tunneling: Boolean,
     val frameRateMatching: String,
+    val soundOutput: String = "best",
 )
 
 data class MediaCaps(
@@ -88,7 +89,7 @@ data class MediaCaps(
             m["native"] = linkedMapOf(
                 "platform" to native.platform, "appVersion" to native.appVersion, "manufacturer" to native.manufacturer, "model" to native.model,
                 "sdkInt" to native.sdkInt, "fireTv" to native.fireTv, "deviceClass" to native.deviceClass, "tunneling" to native.tunneling,
-                "frameRateMatching" to native.frameRateMatching,
+                "frameRateMatching" to native.frameRateMatching, "soundOutput" to native.soundOutput,
             )
         }
         return m
@@ -104,6 +105,22 @@ data class MediaCaps(
 
 /** Compressed audio formats the HDMI sink accepts as a bitstream (Media3 AudioCapabilities.supportsEncoding). */
 enum class Passthrough { AC3, EAC3, EAC3_JOC, AC4, DTS, DTS_HD, DTS_UHD, TRUEHD }
+
+/**
+ * What the app sends to the TV / soundbar (player info panel → Soundbar audio).
+ *  - BEST: every format the HDMI sink says it accepts (Atmos, TrueHD, DTS-HD ...), as measured from the EDID.
+ *  - DOLBY_DIGITAL: Dolby Digital 5.1 (AC-3, 640 kbit/s) only. Some soundbars accept DD+ / Atmos over HDMI but their
+ *    wireless link to the rear speakers crackles with it; plain DD 5.1 keeps the surround and is the lightest bitstream.
+ *    The NAS converts everything else to AC-3 5.1 (the video is still copied).
+ *  - PCM: nothing passes through; this device decodes and sends PCM (stereo over plain ARC, more over HDMI/eARC).
+ */
+enum class SoundOutput(val pref: String) {
+    BEST("best"), DOLBY_DIGITAL("dd"), PCM("pcm");
+
+    companion object {
+        fun fromPref(v: String?): SoundOutput = entries.firstOrNull { it.pref == v } ?: BEST
+    }
+}
 
 /** Display.HdrCapabilities / Display.Mode.getSupportedHdrTypes. */
 enum class HdrType { DOLBY_VISION, HDR10, HLG, HDR10_PLUS }
@@ -143,6 +160,8 @@ data class DeviceReport(
     val ethernet: Boolean = false,
     val tunneling: Boolean = false,
     val frameRateMatching: String = "off",
+    /** the Soundbar audio choice (or the automatic fallback); filters [passthrough] and [audioDecoders] in the mapper */
+    val soundOutput: SoundOutput = SoundOutput.BEST,
 )
 
 object CapabilityMapper {
@@ -167,6 +186,17 @@ object CapabilityMapper {
             mf.contains("google") || m.contains("chromecast") -> "google-tv"
             else -> "android-tv"
         }
+    }
+
+    /** audio decoders that would let the server send DD+ / AC-4 / DTS in Dolby Digital mode (decoded locally they'd still be fine,
+     *  but the player passes a format through whenever the sink takes it, so they must not reach the player at all) */
+    private val NOT_DD = setOf("audio/eac3", "audio/eac3-joc", "audio/ac4", "audio/vnd.dts", "audio/vnd.dts.hd", "audio/true-hd")
+
+    /** passthrough formats and decoders as the chosen [SoundOutput] allows them */
+    fun soundFilter(r: DeviceReport): Pair<Set<Passthrough>, Set<String>> = when (r.soundOutput) {
+        SoundOutput.BEST -> r.passthrough to r.audioDecoders
+        SoundOutput.DOLBY_DIGITAL -> r.passthrough.filter { it == Passthrough.AC3 }.toSet() to (r.audioDecoders - NOT_DD)
+        SoundOutput.PCM -> emptySet<Passthrough>() to r.audioDecoders
     }
 
     private fun hw(r: DeviceReport, mime: String): List<VideoDecoder> = r.videoDecoders.filter { it.mime == mime && it.hardware }
@@ -204,8 +234,7 @@ object CapabilityMapper {
         val dvOk = HdrType.DOLBY_VISION in r.hdrTypes && dv.isNotEmpty()
         val dvP5 = dv.any { "p5" in it.profiles }
 
-        val pt = r.passthrough
-        val dec = r.audioDecoders
+        val (pt, dec) = soundFilter(r)
         val ac3 = Passthrough.AC3 in pt || "audio/ac3" in dec
         val eac3 = Passthrough.EAC3 in pt || Passthrough.EAC3_JOC in pt || "audio/eac3" in dec
         val dts = Passthrough.DTS in pt || Passthrough.DTS_HD in pt || "audio/vnd.dts" in dec
@@ -238,7 +267,7 @@ object CapabilityMapper {
                 eac3Atmos = Passthrough.EAC3_JOC in pt,
                 truehd = truehd,
                 dts = dts,
-                maxChannels = r.maxChannels.coerceIn(2, 8),
+                maxChannels = r.maxChannels.coerceIn(2, if (r.soundOutput == SoundOutput.DOLBY_DIGITAL) 6 else 8),
                 ac4 = Passthrough.AC4 in pt || "audio/ac4" in dec,
                 lpcm = true,
                 dtsHd = dtsHd,
@@ -252,6 +281,7 @@ object CapabilityMapper {
             native = NativeInfo(
                 platform = "android-tv", appVersion = r.appVersion, manufacturer = r.manufacturer, model = r.model, sdkInt = r.sdkInt,
                 fireTv = r.fireTv, deviceClass = cls, tunneling = r.tunneling, frameRateMatching = r.frameRateMatching,
+                soundOutput = r.soundOutput.pref,
             ),
         )
     }

@@ -187,8 +187,9 @@ export function pickAudioTrack(tracks: AudioTrackInfo[], caps: MediaCaps, o: { l
   }
   // 3. nothing plays as is: the best source for Jellyfin's conversion (lossless/object first, then channels)
   const conv = scored.sort((a, b) => AUDIO_RANK[b.f] * 100 + Math.min(16, b.t.channels) - (AUDIO_RANK[a.f] * 100 + Math.min(16, a.t.channels)) || a.t.index - b.t.index)[0];
-  const to: AudioFormat = caps.audio.eac3 ? 'eac3' : 'aac';
-  return { index: conv.t.index, format: conv.f, heard: to, mode: 'convert', reason: `${AUDIO_LABEL[conv.f]} isn't playable here, so Jellyfin converts it to ${AUDIO_LABEL[to]} ${to === 'eac3' ? '5.1' : caps.audio.maxChannels >= 6 ? '5.1' : 'stereo'}` };
+  // (the same choice as profile.ts transcodeAudioTarget)
+  const to: AudioFormat = caps.audio.eac3 ? 'eac3' : caps.audio.ac3 && caps.passthrough ? 'ac3' : 'aac';
+  return { index: conv.t.index, format: conv.f, heard: to, mode: 'convert', reason: `${AUDIO_LABEL[conv.f]} isn't playable here, so Jellyfin converts it to ${AUDIO_LABEL[to]} ${to !== 'aac' ? '5.1' : caps.audio.maxChannels >= 6 ? '5.1' : 'stereo'}` };
 }
 
 const channelsLabel = (ch: number) => (ch >= 8 ? '7.1' : ch >= 6 ? '5.1' : ch === 2 ? '2.0' : ch === 1 ? 'mono' : `${ch}ch`);

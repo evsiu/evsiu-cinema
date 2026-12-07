@@ -137,6 +137,7 @@ object DeviceProbe {
             audioDecoders = audio,
             ethernet = ethernet(context),
             tunneling = prefs.tunneling,
+            soundOutput = prefs.effectiveSoundOutput,
             frameRateMatching = when {
                 !prefs.frameRateMatching -> "off"
                 Build.VERSION.SDK_INT >= 31 -> "surface"
