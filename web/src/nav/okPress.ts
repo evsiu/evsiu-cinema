@@ -12,7 +12,8 @@ export function noteOk(now = performance.now()): void {
   okAt = now;
 }
 
-/** true when a click is the web view's echo of an OK press the app has already handled: drop it */
+/** true when a key-made click (event.detail 0; a mouse / touch click counts 1 or more and always passes) is the web view's echo of
+ * an OK press the app has already handled: drop it */
 export function pressGuard(now = performance.now()): boolean {
   return !appClicking && now - okAt < 600;
 }

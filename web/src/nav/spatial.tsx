@@ -563,7 +563,7 @@ export function Focusable({ as = 'button', focusKey, className = '', style, chil
       className: `focusable ${className}${focused ? ' is-focused' : ''}${unavailable ? ' is-unavailable' : ''}`,
       style,
       onClick: disabled ? undefined : (e: React.MouseEvent) => {
-        if (pressGuard()) {
+        if (e.detail === 0 && pressGuard()) {
           e.preventDefault();
           return;
         }
