@@ -3,6 +3,7 @@ package com.evsiu.cinema.tv
 import android.content.Intent
 import android.webkit.JavascriptInterface
 import com.evsiu.cinema.core.PlaySpec
+import com.evsiu.cinema.core.SoundOutput
 
 /**
  * `window.evsiuNative` — the JavaScript bridge the web app (web/src/native/bridge.ts) talks to.
@@ -33,14 +34,17 @@ class NativeBridge(private val activity: MainActivity) {
         const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1"
     }
 
+    /** the measured caps and the Soundbar audio output they were measured for (the player can change it, or step down by itself) */
     @Volatile
-    private var capsJson: String? = null
+    private var capsJson: Pair<SoundOutput, String>? = null
 
     @JavascriptInterface
     fun capabilities(): String {
-        capsJson?.let { return it }
-        val json = DeviceProbe.caps(activity, Prefs(activity)).toJson()
-        capsJson = json
+        val prefs = Prefs(activity)
+        val out = prefs.effectiveSoundOutput
+        capsJson?.let { (o, json) -> if (o == out) return json }
+        val json = DeviceProbe.caps(activity, prefs).toJson()
+        capsJson = out to json
         return json
     }
 

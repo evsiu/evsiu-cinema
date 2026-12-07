@@ -40,10 +40,11 @@ async function decodeInfo(cfg: DecodeCfg, kind: 'video' | 'audio'): Promise<Deco
 }
 
 export async function detectCaps(): Promise<MediaCaps> {
-  if (detected) return detected;
-  // inside the Android TV / Fire TV shell: the device's measured decode / HDR / passthrough abilities
+  // inside the Android TV / Fire TV shell: the device's measured decode / HDR / passthrough abilities, asked again on
+  // every play (the shell caches them and measures again after an HDMI change or a Soundbar audio change)
   const nc = nativeCaps();
   if (nc) return (detected = nc);
+  if (detected) return detected;
   const tizen = !!(window as unknown as { tizen?: unknown }).tizen || /Tizen/i.test(navigator.userAgent);
   const cls = classifyClient(navigator.userAgent, { tizen, webkitPlaybackTarget: 'WebKitPlaybackTargetAvailabilityEvent' in window });
   const hevc = 'video/mp4; codecs="hvc1.2.4.L153.B0"';
@@ -158,6 +159,7 @@ let memAudioOff = false;
 const withoutPlatformAudio = (c: MediaCaps): MediaCaps => ({ ...c, audio: { ...c.audio, ac3: false, eac3: false, eac3Atmos: false, ac4: false, dts: false, truehd: false, dtsHd: false, lpcm: false } });
 
 export function currentCaps(): MediaCaps {
-  const c = detected ?? capsFromProbe('generic', { h264: true, aac: true });
+  // the Android TV shell answers from its own cache, which it renews after an HDMI change or a Soundbar audio change
+  const c = nativeCaps() ?? detected ?? capsFromProbe('generic', { h264: true, aac: true });
   return memAudioOff || platformAudioOff() ? withoutPlatformAudio(c) : c;
 }

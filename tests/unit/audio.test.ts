@@ -162,3 +162,27 @@ describe('8K', () => {
     expect(directAudioCodecs(chrome)).toBe('aac,mp3,opus,flac');
   });
 });
+
+describe('Android TV shell, Soundbar audio: Dolby Digital 5.1 (rear speakers that crackle with DD+ / Atmos)', () => {
+  // what clients/android-tv/core CapabilityMapper reports in SoundOutput.DOLBY_DIGITAL: only AC-3 passes through
+  const dd: MediaCaps = { ...shield, audio: { ...shield.audio, eac3: false, eac3Atmos: false, truehd: false, dts: false, dtsHd: false, ac4: false, maxChannels: 6 }, losslessBitstream: false, passthrough: true };
+  const src: SourceInfo = { container: 'mkv', video: { codec: 'hevc', width: 3840, height: 2160, range: 'HDR10', bitDepth: 10 }, audio: { codec: 'eac3', channels: 6, atmos: true }, bitrateMbps: 40 };
+  it('converts DD+ Atmos / TrueHD to Dolby Digital 5.1 passed through, video still copied', () => {
+    const plan = planPlayback(src, dd);
+    expect(plan.decision).toBe('audio-transcode');
+    expect(plan.audioOut).toMatchObject({ codec: 'ac3', channels: 6, passthrough: true });
+    expect(plan.videoOut.codec).toBe('hevc');
+    const prof = buildDeviceProfile(dd);
+    expect(prof.TranscodingProfiles[0]!.AudioCodec).toBe('ac3,aac');
+    expect(prof.TranscodingProfiles[0]!.MaxAudioChannels).toBe('6');
+    expect(directAudioCodecs(dd).split(',')).not.toContain('eac3');
+  });
+  it('the track pick prefers a real AC-3 track, else names the conversion', () => {
+    expect(pickAudioTrack([T.ddpAtmos, T.ac3], dd)).toMatchObject({ index: T.ac3.index, heard: 'ac3', mode: 'bitstream' });
+    expect(pickAudioTrack([T.truehdAtmos], dd)).toMatchObject({ mode: 'convert', heard: 'ac3' });
+  });
+  it('a browser with AC-3 decode but no passthrough keeps AAC as its conversion target', () => {
+    const web: MediaCaps = { ...dd, passthrough: false };
+    expect(planPlayback(src, web).audioOut.codec).toBe('aac');
+  });
+});

@@ -93,7 +93,7 @@ export function planPlayback(src: SourceInfo, caps: MediaCaps, maxBitrateMbps = 
   const target = transcodeAudioTarget(caps);
   const decision: Decision = videoBad ? 'transcode' : audioBad ? 'audio-transcode' : reasons.includes('ContainerNotSupported') || stripOnly ? 'remux' : 'direct';
   const audioOut = audioBad || (decision === 'transcode' && !audioSupported[a])
-    ? { codec: target.codec, channels: Math.min(target.channels, src.audio.channels), passthrough: caps.passthrough && target.codec === 'eac3' }
+    ? { codec: target.codec, channels: Math.min(target.channels, src.audio.channels), passthrough: caps.passthrough && target.codec !== 'aac' }
     : { codec: a, channels: src.audio.channels, passthrough: caps.passthrough && ['eac3', 'ac3', 'truehd', 'dts'].includes(a) };
   const videoOut = videoBad
     ? { codec: 'h264', width: Math.min(1920, src.video.width), range: 'SDR' }
