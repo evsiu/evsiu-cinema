@@ -63,6 +63,7 @@ Gap 4 is why S1 and S2 came as Italian-first x265 WEBRips (custom format score +
 | AltMount / arr not answering | degraded hold | last good state with `stale`, backoff, then a failure with a reason | |
 | rclone mount stale or empty | mount guard | nothing is healed, demoted or blocklisted while it is down | |
 | File imported with holes | degraded guard + healer | replaced; the screen says "replacing" | |
+| Bytes differ from what the uploader published (damaged release, or a corrupt cache layer) | **new**: PAR2 integrity check after Ready (`integrity.ts`) | damaged release: healed (next release); cache layer: audit `integrity.cache` + log | none: runs in the background, paused while anyone waits on Preparing |
 | Imported file unreadable | Ready probe (3 reads, 8 s cap) | not announced; replaced | |
 | Jellyfin slow to list the file | import webhook + targeted lookup (15 s), status polls after | today's slowest episode (29 Nov, 56 s) sat 55 s at this step: **open**, needs a log of the next occurrence | up to 55 s |
 | Whole show queued in front of the wanted episode | **new**: start episode first | the episode you will watch is grabbed first; the rest still queue serially (AltMount) | was 89 s today |
@@ -124,7 +125,23 @@ canvas. The iPhone (TS HLS) still reloads on an audio switch; the device-only st
    past seasons within hours anyway). Today 23 episodes were fetched for one person watching S3, and 16 were deleted 2 h later. Fix 3
    removes the delay; this would remove the churn. Needs a product decision.
 
-## 7. Not verified here
+## 7. Byte-level damage (7 Dec): what happened and what checks it now
+
+A Percy Jackson episode stopped the Fire TV player 22 minutes in, every time. The release on Usenet was intact: its PAR2 slice MD5s and
+every article's yEnc CRC agreed (checked straight against the provider). The damage was added on the NAS by AltMount v0.4.0's NNTP
+library (nntppool v5.0.0, [kipsilabs/altmount#1089](https://github.com/kipsilabs/altmount/issues/1089)): when the first bytes of an
+article arrive at the edge of an attempt timer, the retry writes the whole article after the first chunk; the CRC covers only the second
+copy, so it passes, and AltMount's segment cache stores the spliced buffer and serves it forever. rclone's VFS cache then keeps a copy of
+whatever was read. A scan of AltMount's cache found 14 of 41,420 segments spliced (5 episodes, written on 4, 6 and 7 Dec under load).
+
+Fixes: AltMount rebuilt with nntppool v5.0.2 (`deploy/truenas/altmount-fix/`, live since 7 Dec 15:36 UTC), the 14 entries removed, the
+affected release's rclone cache dropped. Nothing before playback looked at bytes (triage STAT, fast-fail, the Ready probe all test
+availability), so `server/src/integrity.ts` now checks each Ready file once against the release's own PAR2: the NZB comes from AltMount's
+store (`/altmount-nzbs`, no indexer request), the PAR2 index is 1-2 articles, the file is read through the mount at up to 320 Mbit/s and
+pauses while someone waits on Preparing. A differing slice is fetched straight from Usenet to tell a damaged release (healed) from a
+corrupt cache layer (reported). Status: `integrity` in the pipeline stats.
+
+## 8. Not verified here
 
 The fixes are covered by unit tests with fakes, not yet by a live Play on the NAS. AltMount's behaviour on RAR sets in 0.4.0 was seen
 once (a failure). The 56 s library step of 29 Nov has no logs left (the container was recreated since).
