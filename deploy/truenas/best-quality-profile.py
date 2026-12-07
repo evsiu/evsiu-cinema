@@ -134,6 +134,16 @@ def ensure_formats(app, port, key):
     return out
 
 
+def seerr_put(app, srv):
+    """Seerr's PUT /settings/<app>/<id> rejects `id` in the body (read-only); read back to prove the change took"""
+    key, port = seerr()
+    body = {k: v for k, v in srv.items() if k != "id"}
+    call(port, key, "PUT", f"/settings/{app}/{srv['id']}", body, api="/api/v1")
+    now = next((x for x in call(port, key, "GET", f"/settings/{app}", api="/api/v1") if x["id"] == srv["id"]), {})
+    if now.get("activeProfileId") != srv["activeProfileId"]:
+        sys.exit(f"seerr {app}: the default profile did not change (still {now.get('activeProfileName')})")
+
+
 def seerr():
     s = json.load(open(f"{APPDATA}/seerr/settings.json"))
     return s["main"]["apiKey"], int(os.environ.get("SEERR_PORT", "5055"))
@@ -149,7 +159,7 @@ def set_seerr_default(app, profile_id, backup):
         if DRY:
             print("seerr", app, srv["name"], "default profile would be", NAME)
         else:
-            call(port, key, "PUT", f"/settings/{app}/{srv['id']}", srv, api="/api/v1")
+            seerr_put(app, srv)
             print("seerr", app, srv["name"], "default profile ->", NAME, "(was", backup[app]["activeProfileName"] + ")")
 
 
@@ -161,7 +171,7 @@ def undo():
             if srv["id"] == old["id"]:
                 srv["activeProfileId"], srv["activeProfileName"] = old["activeProfileId"], old["activeProfileName"]
                 if not DRY:
-                    call(port, key, "PUT", f"/settings/{app}/{srv['id']}", srv, api="/api/v1")
+                    seerr_put(app, srv)
                 print("seerr", app, "default profile back to", old["activeProfileName"])
 
 
