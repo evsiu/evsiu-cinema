@@ -86,6 +86,8 @@ export interface FakeState {
   harbor: { state: 'present' | 'evicted' | 'requested'; generation: number; polls: number; seerrStale?: boolean };
   /** ephemeral library: what Seerr was asked to forget (DELETE /request/{id}, DELETE /media/{id}) */
   seerrDeleted: { requests: number[]; media: number[] };
+  /** Seerr watchlist rows (starts with Ashfall; null = the fixture file as-is); POST 409s on a duplicate like real Seerr, DELETE 404s when absent */
+  watchlist?: { tmdbId: number; mediaType: 'movie' | 'tv'; title: string }[] | null;
   /** Jellyfin items deleted (DELETE /Items/{id}) */
   jfDeleted?: string[];
   users: import('@jellyfin/sdk/lib/generated-client/models/index.js').UserDto[];
@@ -284,6 +286,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     userData: new Map(),
     harbor: { state: 'present', generation: 1, polls: 0 },
     seerrDeleted: { requests: [], media: [] },
+    watchlist: [{ tmdbId: 900002, mediaType: 'movie', title: 'Ashfall' }],
     users: J.users.map((u) => ({ ...u, Policy: u.Policy ? { ...u.Policy } : undefined })),
     userImages: new Map(),
     tmdbAuth: [],
@@ -777,9 +780,22 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     if (req.params.id === '33') state.harbor.seerrStale = false;
     return reply.code(204).send();
   });
-  se.get('/api/v1/user/:id/watchlist', async () => f('watchlist'));
-  se.post('/api/v1/watchlist', async (_req, reply) => reply.code(201).send(f('watchlist-created')));
-  se.delete('/api/v1/watchlist/:id', async (_req, reply) => reply.code(204).send());
+  se.get('/api/v1/user/:id/watchlist', async () => (state.watchlist ? { page: 1, totalPages: 1, totalResults: state.watchlist.length, results: state.watchlist.map((w) => ({ ...w, ratingKey: '' })) } : f('watchlist')));
+  se.post<{ Body: { tmdbId: number; mediaType: 'movie' | 'tv'; title?: string } }>('/api/v1/watchlist', async (req, reply) => {
+    if (state.watchlist) {
+      if (state.watchlist.some((w) => w.tmdbId === req.body.tmdbId && w.mediaType === req.body.mediaType)) return reply.code(409).send({ message: 'Request for this item already exists.' });
+      state.watchlist.unshift({ tmdbId: req.body.tmdbId, mediaType: req.body.mediaType, title: req.body.title ?? '' });
+    }
+    return reply.code(201).send(f('watchlist-created'));
+  });
+  se.delete<{ Params: { id: string }; Querystring: { mediaType?: string } }>('/api/v1/watchlist/:id', async (req, reply) => {
+    if (state.watchlist) {
+      const i = state.watchlist.findIndex((w) => w.tmdbId === Number(req.params.id) && w.mediaType === req.query.mediaType);
+      if (i < 0) return reply.code(404).send({ message: 'Watchlist item not found.' });
+      state.watchlist.splice(i, 1);
+    }
+    return reply.code(204).send();
+  });
   se.get<{ Params: { '*': string } }>('/t/p/*', async (req, reply) => {
     // a hostile SVG (script + external reference): the proxy must never pass SVG through
     if (req.params['*'].endsWith('.svg'))
