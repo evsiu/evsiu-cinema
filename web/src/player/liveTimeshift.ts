@@ -31,3 +31,31 @@ export function pauseNote(behindSec: number, left: number | null): string {
   if (left <= 2) return `Paused, ${behind} behind live. This spot is about to expire; play rejoins live`;
   return `Paused, ${behind} behind live. Resumes from here for about ${left} s more`;
 }
+
+/**
+ * The live seek bar without the sawtooth (port of the Android player's core/Live.kt LiveBarSmoother). The served window moves a whole
+ * segment at each playlist refresh while the picture moves on smoothly, so the playhead drawn against the raw window slid along for a
+ * few seconds and snapped back by a segment, over and over. Each edge is carried forward at wall-clock speed between refreshes and eased
+ * toward the stepped value; a real move (a seek, a new channel) snaps. For drawing only: seeks keep using the raw window.
+ */
+export class LiveWindowSmoother {
+  private a = NaN;
+  private b = NaN;
+  private at = NaN;
+  static SNAP = 25; // s: bigger than any segment step
+  static EASE = 6; // s: a segment step spreads over this long
+
+  update(nowSec: number, raw: Span): Span {
+    const dt = Number.isNaN(this.at) ? 0 : Math.max(0, Math.min(5, nowSec - this.at));
+    this.at = nowSec;
+    const k = Math.min(1, dt / LiveWindowSmoother.EASE);
+    const follow = (cur: number, to: number) => {
+      if (Number.isNaN(cur) || Math.abs(to - cur) > LiveWindowSmoother.SNAP) return to;
+      const carried = cur + dt;
+      return carried + (to - carried) * k;
+    };
+    this.a = follow(this.a, raw.a);
+    this.b = follow(this.b, raw.b);
+    return { a: this.a, b: Math.max(this.a, this.b) };
+  }
+}

@@ -95,6 +95,7 @@ import com.evsiu.cinema.core.GuideRefresh
 import com.evsiu.cinema.core.KeyMap
 import com.evsiu.cinema.core.LiveAdPlanner
 import com.evsiu.cinema.core.LiveBuffer
+import com.evsiu.cinema.core.LiveBarSmoother
 import com.evsiu.cinema.core.MarkPlacement
 import com.evsiu.cinema.core.LiveChannelSpec
 import com.evsiu.cinema.core.LiveGuide
@@ -271,6 +272,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private var tuningTarget: LiveChannelSpec? = null
     private var liveBarUntil = 0L
     private var behindWindowRetries = 0
+    // live: the transport bar drawn on a smoothed clock (the raw window steps a segment at a time)
+    private val liveSmooth = LiveBarSmoother()
+    private var liveShown: LiveBarSmoother.Bar? = null
     private var forceLowest = false
     private val tlWindow = Timeline.Window()
 
@@ -1135,9 +1139,20 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val now = SystemClock.elapsedRealtime()
         val pos = p.currentPosition
         val dur = if (isLive) liveWindowMs(p) else if (p.duration > 0) p.duration else (spec.durationSec * 1000).roundToLong()
-        scrub.durationMs = dur
-        scrub.positionMs = pos
-        scrub.bufferedMs = p.bufferedPosition
+        if (isLive && dur > 0L) {
+            // the window steps a segment at a time: draw it on the smoothed stream clock, not the raw sawtooth (core/Live.kt LiveBarSmoother)
+            val po = livePeriodOffsetMs(p)
+            val bar = liveSmooth.update(now, po, dur, pos, liveDefaultMs(p))
+            liveShown = bar
+            scrub.durationMs = bar.windowMs
+            scrub.positionMs = bar.positionMs
+            scrub.bufferedMs = (p.bufferedPosition - pos + bar.positionMs).coerceIn(0L, bar.windowMs)
+        } else {
+            liveShown = null
+            scrub.durationMs = dur
+            scrub.positionMs = pos
+            scrub.bufferedMs = p.bufferedPosition
+        }
         if (isLive) {
             // channel up/down: tune once the presses went quiet; while tuning wait for the web app's new session
             zap?.due(now)?.let { tuneChannel(it) }
@@ -1250,8 +1265,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     private fun liveTick(p: ExoPlayer, pos: Long, dur: Long, now: Long) {
         val def = liveDefaultMs(p)
-        val shown = scrubTarget ?: pos
-        val behind = LiveShift.behindMs(def, shown)
+        val smooth = liveShown
+        // the "−0:42" label follows the smoothed bar too (raw, it flickered between LIVE and a few seconds behind with every refresh)
+        val behind = if (scrubTarget == null && smooth != null) LiveShift.behindMs(smooth.defaultPositionMs, smooth.positionMs) else LiveShift.behindMs(def, scrubTarget ?: pos)
         val atLive = behind <= LiveShift.AT_LIVE_MS
         elapsed.text = LiveShift.behindLabel(behind)
         remaining.text = if (atLive) getString(R.string.live_pill_dot) else ""

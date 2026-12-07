@@ -1,6 +1,7 @@
 package com.evsiu.cinema.core
 
 import java.util.TimeZone
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -233,5 +234,47 @@ class TapTrackerTest {
         assertEquals(0L, TapTracker.barPosition(50f, 20f, 220f, 0))
         assertEquals("+20 s", TapTracker.hintText(20_000))
         assertEquals("−10 s", TapTracker.hintText(-10_000))
+    }
+}
+
+class LiveBarSmootherTest {
+    /** a 60 s window of 6 s segments refreshed every 6 s while the viewer plays at 1x, 15 s behind the newest second */
+    private fun run(seconds: Int, every: Long = 250L): List<LiveBarSmoother.Bar> {
+        val s = LiveBarSmoother()
+        val out = mutableListOf<LiveBarSmoother.Bar>()
+        var t = 0L
+        while (t <= seconds * 1000L) {
+            val stream = 100_000L + t // where the picture is in the stream: grows smoothly
+            val offset = 40_000L + (t / 6_000L) * 6_000L // the window start steps a segment at every refresh
+            val window = 60_000L
+            out += s.update(t, offset, window, stream - offset, window - 15_000L)
+            t += every
+        }
+        return out
+    }
+
+    @Test
+    fun `the playhead never jumps back while the window steps forward a segment at a time`() {
+        val bars = run(120).drop(40) // past the first ease-in
+        for (i in 1 until bars.size) {
+            val step = bars[i].positionMs - bars[i - 1].positionMs
+            assertTrue(step > -400, "position went back by ${-step} ms at tick $i")
+            assertTrue(step < 900, "position jumped by $step ms at tick $i")
+        }
+        // and it still sits where the player says live is (15 s behind the newest second; the raw value saws within one segment)
+        val last = bars.last()
+        assertTrue(abs(last.windowMs - 60_000L) < 6_000L)
+        assertTrue(LiveShift.isLive(last.defaultPositionMs, last.positionMs))
+    }
+
+    @Test
+    fun `a seek or a retune snaps instead of easing`() {
+        val s = LiveBarSmoother()
+        s.update(0, 40_000, 60_000, 45_000, 45_000)
+        val b = s.update(250, 400_000, 60_000, 10_000, 45_000) // a new channel: a different stream clock
+        assertEquals(60_000L, b.windowMs)
+        assertEquals(10_000L, b.positionMs)
+        val c = s.update(500, 400_000, 60_000, 50_000, 45_000) // a seek 40 s forward in the same window
+        assertEquals(50_000L, c.positionMs)
     }
 }

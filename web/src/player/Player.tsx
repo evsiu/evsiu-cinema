@@ -52,7 +52,7 @@ import { load, save } from '../data/store';
 import { reauth } from '../app/reauth';
 import { crumb, sendClientLog } from '../app/crumbs';
 import { creditsStart, endOfPlay, inCredits } from '../../../shared/up-next-rules';
-import { liveResumeTarget, pauseNote, pauseTimeLeft } from './liveTimeshift';
+import { liveResumeTarget, pauseNote, pauseTimeLeft, LiveWindowSmoother } from './liveTimeshift';
 import { QualityGovernor, levelLabel } from './qualityGovernor';
 import { nextPrewarmDue } from '../../../shared/prewarm';
 import { PlayerVenue } from './PlayerVenue';
@@ -687,6 +687,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     im.src = url;
   };
   const [win, setWin] = useState<{ a: number; b: number } | null>(null);
+  // the window as drawn: eased across its segment steps (the raw one made the playhead saw back and forth); seeks use `win`
+  const [shownWin, setShownWin] = useState<{ a: number; b: number } | null>(null);
+  const winSmooth = useRef(new LiveWindowSmoother());
   // the loading orbs stay up until a picture is actually moving (not just until the session exists), and return on a stall
   const [shown, setShown] = useState(false);
   const [controls, setControls] = useState(true);
@@ -2270,10 +2273,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     setStrip(true);
     setTimeout(() => setFocus('STRIP-info'), 30);
   };
-  const frac = (x: number) => (span ? Math.max(0, Math.min(1, (x - lo) / span)) : 0);
+  const dwin = session.live ? shownWin ?? win : null;
+  const dlo = dwin ? dwin.a : lo;
+  const dspan = dwin ? Math.max(1, dwin.b - dwin.a) : span;
+  const frac = (x: number) => (dspan ? Math.max(0, Math.min(1, (x - dlo) / dspan)) : 0);
   const pct = frac(scrubPos) * 100;
-  const behindLive = session.live && win ? win.b - t : 0;
-  const hoverTime = hoverAt === null ? null : lo + hoverAt * span;
+  const behindLive = session.live && dwin ? Math.max(0, dwin.b - t) : 0;
+  const hoverTime = hoverAt === null ? null : dlo + hoverAt * dspan;
   const hoverTile = hoverTime !== null && tp ? trickplayTile(hoverTime, tp) : null;
   const chapterNow = [...session.chapters].reverse().find((c) => c.startSec <= scrubPos);
   const sleepLabel = !sleep ? 'Off' : sleep.kind === 'episode' ? 'End of episode' : `${sleep.minutes} min`;
@@ -2286,6 +2292,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         const a = v.seekable.start(0);
         const b = v.seekable.end(v.seekable.length - 1);
         setWin((p) => (p && Math.abs(p.a - a) < 0.5 && Math.abs(p.b - b) < 0.5 ? p : { a, b }));
+        setShownWin(winSmooth.current.update(performance.now() / 1000, { a, b }));
       }
       if (reconnectFrom.current !== null && v.currentTime - reconnectFrom.current > 10) reconnected();
       if (v.currentTime > 0 && v.currentTime !== lastPos.current) {
