@@ -1036,7 +1036,17 @@ export class LiveCatalog {
     const tmdb = Number(it.ProviderIds?.Tmdb);
     const rec = await this.cs!.recommendations('movie', tmdb, s.seerrUserId).catch(() => null);
     if (!rec?.results.length) return null;
-    return { id: `byw-${tmdb}`, title: `Because you watched ${it.Name}`, layout: 'poster', items: (await this.kidsSafe(s, await this.mapSeerr(rec.results, s), deadline, onPartial)).map((title) => ({ title })) };
+    const titles = await this.playableOnly(await this.kidsSafe(s, await this.mapSeerr(rec.results, s), deadline, onPartial));
+    if (!titles.length) return null;
+    return { id: `byw-${tmdb}`, title: `Because you watched ${it.Name}`, layout: 'poster', items: titles.map((title) => ({ title })) };
+  }
+
+  /** recommendations list only what can be watched: nothing announced and not out yet, and (STREAM_AVAILABLE_ONLY) only what an indexer has */
+  private async playableOnly(list: TitleSummary[]): Promise<TitleSummary[]> {
+    const out = list.filter((t) => !isUnreleased(t));
+    if (!onlyAvailable() || !out.length) return out;
+    const ok = await this.findable.filter(out, 2500);
+    return out.filter((t) => ok.has(t.id));
   }
 
   genres(): Genre[] {
@@ -1350,7 +1360,7 @@ export class LiveCatalog {
       const d = det as { genres?: { name: string }[]; releaseDate?: string; firstAirDate?: string } | null;
       const year = Number((d?.releaseDate ?? d?.firstAirDate ?? '').slice(0, 4)) || undefined;
       const ranked = rankRelated({ id, genres: (d?.genres ?? []).map((g) => g.name), year, kind: pid.kind === 'movie' ? 'movie' : 'show' }, recs, like);
-      return await this.kidsSafe(s, ranked);
+      return await this.playableOnly(await this.kidsSafe(s, ranked));
     }
     if (pid.src === 'jf') return this.kidsSafe(s, (await this.jf.similar(s.token, s.userId, pid.itemId)).map(fromJellyfin));
     return [];
