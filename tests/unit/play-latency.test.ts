@@ -16,19 +16,25 @@ describe('transcode URL retargeting', () => {
     expect(setQueryParam('/a?x=1&Y=2', 'y', 3)).toBe('/a?x=1&y=3');
     expect(setQueryParam('/a?x=1', 'x', undefined)).toBe('/a');
   });
-  it('swaps the session id and start position; start 0 drops StartTimeTicks', () => {
+  it('swaps the session id; an HLS URL never carries StartTimeTicks (Jellyfin 400s every segment of one that does)', () => {
     const u = retargetTranscodeUrl(url, { playSessionId: 'new', startSec: 90 });
     expect(u).toContain('PlaySessionId=new');
     expect(u).not.toContain('PlaySessionId=old');
-    expect(u).toContain('StartTimeTicks=900000000');
+    expect(u).not.toContain('StartTimeTicks');
     expect(u).toContain('SegmentContainer=mp4');
     expect(retargetTranscodeUrl(url, { startSec: 0 })).not.toContain('StartTimeTicks');
+    expect(retargetTranscodeUrl(url, { playSessionId: 'x' })).not.toContain('StartTimeTicks');
+  });
+  it('a progressive transcode URL takes the start position; start 0 drops it', () => {
+    const prog = '/videos/abc/stream.mp4?DeviceId=d&PlaySessionId=old&StartTimeTicks=600000000';
+    expect(retargetTranscodeUrl(prog, { startSec: 90 })).toContain('StartTimeTicks=900000000');
+    expect(retargetTranscodeUrl(prog, { startSec: 0 })).not.toContain('StartTimeTicks');
   });
   it('retargetInfo copies: the cached answer is not touched', () => {
     const cached = { PlaySessionId: 'old', MediaSources: [{ Id: 'm', TranscodingUrl: url }] };
     const r = retargetInfo(cached, { playSessionId: 'new', startSec: 5 });
     expect(r.PlaySessionId).toBe('new');
-    expect(r.MediaSources[0]!.TranscodingUrl).toContain('PlaySessionId=new&');
+    expect(r.MediaSources[0]!.TranscodingUrl).toMatch(/PlaySessionId=new(&|$)/);
     expect(cached.MediaSources[0]!.TranscodingUrl).toBe(url);
     expect(cached.PlaySessionId).toBe('old');
   });
