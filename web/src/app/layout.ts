@@ -8,6 +8,11 @@ export type LayoutMode = 'tv' | 'web';
 
 const TV_UA = /Tizen|Web0S|SMART-TV|SmartTV|AFT|BRAVIA/i;
 
+/** the 10-foot layout is on (applyLayout set the class) */
+export const isTvLayout = (): boolean => typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+/** phone-width viewport (the CSS phone breakpoint) */
+export const isPhone = (): boolean => typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
+
 function param(name: string): string | null {
   try {
     return new URLSearchParams(globalThis.location?.search ?? '').get(name);

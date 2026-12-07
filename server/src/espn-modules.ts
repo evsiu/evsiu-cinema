@@ -2,9 +2,8 @@
 // the ESPN summary payload the game page already fetches: nothing here calls a new source, and anything the feed does not give
 // is left out (a module without data is not drawn).
 import type { BallSpot, BaseSituation, Drive, SoccerShot } from '../../shared/sports';
+import { arr, type J } from './json-read';
 
-type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-const arr = (x: unknown): J[] => (Array.isArray(x) ? (x as J[]) : []);
 const str = (x: unknown): string | undefined => (typeof x === 'string' && x ? x : undefined);
 type Side = 'away' | 'home';
 

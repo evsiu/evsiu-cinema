@@ -169,4 +169,4 @@ function R(){
   return self;
 }
 
-export {R as glRenderer,FS as GL_FS};
+export {R as glRenderer};

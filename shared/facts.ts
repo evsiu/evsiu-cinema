@@ -3,6 +3,7 @@
 // the TMDB score, release dates, the next episode, and the YouTube videos that aren't the main trailer. Pure functions:
 // the same mapping serves the BFF and the tests; every field is optional because TMDB's data is patchy.
 import type { TitleFacts, TitleVideo } from './types';
+import { dayKey, MONTHS, prettyDay } from './release';
 
 type Named = { id?: number; name?: string };
 interface DetailLike {
@@ -109,12 +110,6 @@ export function money(n: number): string {
   return `$${Math.round(n / 1e3)}K`;
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const pretty = (day: string, now: Date) => {
-  const [y, m, d] = day.split('-').map(Number);
-  return `${MONTHS[m! - 1]} ${d}${y === now.getFullYear() ? '' : `, ${y}`}`;
-};
-const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const daysUntil = (day: string, now: Date) => Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${dayKey(now)}T00:00:00Z`)) / 86_400_000);
 
 /**
@@ -128,18 +123,18 @@ export function comingLine(kind: 'movie' | 'show', f: TitleFacts | undefined, no
     const n = f.nextEpisode;
     if (n && n.airDate >= today) {
       const d = daysUntil(n.airDate, now);
-      const when = d === 0 ? 'today' : d === 1 ? 'tomorrow' : d < 30 ? `in ${d} days` : pretty(n.airDate, now);
+      const when = d === 0 ? 'today' : d === 1 ? 'tomorrow' : d < 30 ? `in ${d} days` : prettyDay(n.airDate, now);
       const wd = new Date(`${n.airDate}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' });
-      return `Next episode · S${n.season} E${n.number} · ${wd}, ${pretty(n.airDate, now)}${d >= 0 && d < 30 ? ` · ${when}` : ''}`;
+      return `Next episode · S${n.season} E${n.number} · ${wd}, ${prettyDay(n.airDate, now)}${d >= 0 && d < 30 ? ` · ${when}` : ''}`;
     }
-    if (f.status === 'Ended' && f.lastAired) return `Ended ${pretty(f.lastAired, now)}`;
-    if (f.status === 'Canceled') return f.lastAired ? `Canceled · last episode ${pretty(f.lastAired, now)}` : 'Canceled';
+    if (f.status === 'Ended' && f.lastAired) return `Ended ${prettyDay(f.lastAired, now)}`;
+    if (f.status === 'Canceled') return f.lastAired ? `Canceled · last episode ${prettyDay(f.lastAired, now)}` : 'Canceled';
     return undefined;
   }
   const r = f.releases;
-  if (r?.theatrical && r.theatrical > today) return `In theaters ${pretty(r.theatrical, now)}`;
-  if (r?.digital && r.digital > today) return `Streaming from ${pretty(r.digital, now)}`;
-  if (r?.physical && r.physical > today && !r.theatrical) return `On disc ${pretty(r.physical, now)}`;
+  if (r?.theatrical && r.theatrical > today) return `In theaters ${prettyDay(r.theatrical, now)}`;
+  if (r?.digital && r.digital > today) return `Streaming from ${prettyDay(r.digital, now)}`;
+  if (r?.physical && r.physical > today && !r.theatrical) return `On disc ${prettyDay(r.physical, now)}`;
   return undefined;
 }
 
@@ -179,5 +174,5 @@ export function lifeLine(p: { birthday?: string; deathday?: string; placeOfBirth
 export function soonLabel(releaseDate: string | undefined, now: Date = new Date()): string | undefined {
   if (!isDate(releaseDate)) return undefined;
   const day = releaseDate.slice(0, 10);
-  return daysUntil(day, now) > 0 ? `Coming ${pretty(day, now)}` : undefined;
+  return daysUntil(day, now) > 0 ? `Coming ${prettyDay(day, now)}` : undefined;
 }

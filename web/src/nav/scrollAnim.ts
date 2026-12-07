@@ -77,8 +77,6 @@ export function cancelScroll(el?: Scroller): void {
   for (let i = jobs.length - 1; i >= 0; i--) if (!el || jobs[i].el === el) jobs.splice(i, 1);
 }
 
-/** true while any reveal is still moving (the key governor and the previews wait on it) */
-export const scrolling = (): boolean => jobs.length > 0;
 
 if (typeof window !== 'undefined') {
   const stop = (e: Event) => {

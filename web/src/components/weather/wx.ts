@@ -12,7 +12,6 @@ export type Tier = 'full' | 'lite' | 'off';
 export type Size = 'chip' | 'hero';
 export type RendererKind = 'gl' | '2d';
 
-export const CONDITIONS: readonly Condition[] = ['clear', 'partly', 'cloudy', 'rain', 'storm', 'snow', 'fog'];
 
 export interface WxInfo { w: number; h: number; scale: number; tier: Tier; size: Size; fallback: boolean; frames: number; gpuBytes: number; fps: number }
 export interface Weather {

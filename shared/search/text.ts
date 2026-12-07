@@ -67,7 +67,3 @@ export function queryTerms(q: string): string[] {
   return kept.length ? kept : all;
 }
 
-/** "Did you mean": the closest word of `vocab` (already folded words) within the typo budget, per query word */
-export function foldKey(s: string): string {
-  return fold(s).replace(/ /g, '');
-}

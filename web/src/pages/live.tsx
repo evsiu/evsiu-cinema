@@ -23,6 +23,7 @@ import { useSubtiles } from '../components/useSubtiles';
 import { SegGoo } from '../fx/Libs';
 import '../styles/round5.css';
 import { hasRemembered, rememberedUi, usePageState, useUiEcho } from '../nav/restore';
+import { isPhone, isTvLayout } from '../app/layout';
 
 /** synopses fetched so far (the guide payload omits them); a programme's text never changes */
 const overviews = new Map<string, string>();
@@ -52,8 +53,6 @@ function useWarmScheduler(): WarmScheduler {
 }
 
 const hhmm = (t: number | string) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-const isTv = () => typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
-const isPhone = () => typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
 
 const TABS = [
   { id: 'guide', label: 'Guide' },
@@ -157,7 +156,7 @@ interface Geo {
   slotH: number;
 }
 // headH = the time ruler (slotH) + a row of its own under it for the NOW pill, so the pill can never sit on a slot label
-const geo = (): Geo => (isPhone() ? { rowH: 64, slotPx: 168, chW: 112, headH: 62, slotH: 34 } : isTv() ? { rowH: 86, slotPx: 300, chW: 300, headH: 84, slotH: 48 } : { rowH: 76, slotPx: 260, chW: 230, headH: 74, slotH: 42 });
+const geo = (): Geo => (isPhone() ? { rowH: 64, slotPx: 168, chW: 112, headH: 62, slotH: 34 } : isTvLayout() ? { rowH: 86, slotPx: 300, chW: 300, headH: 84, slotH: 48 } : { rowH: 76, slotPx: 260, chW: 230, headH: 74, slotH: 42 });
 
 export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: { channels: LiveChannel[]; onOpen: (ch: LiveChannel, p: LiveProgram) => void; /** the programme details sheet itself (a press on a programme that is on now plays it instead) */ onSheet?: (ch: LiveChannel, p: LiveProgram) => void }) {
   const g = useMemo(geo, []);

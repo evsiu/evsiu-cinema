@@ -8,6 +8,7 @@ import { frameRect, type AdGeo } from './adCover';
 import { SportsAdChrome } from './SportsAdChrome';
 import { chromeScript, classifyBreak, layoutFor, pickVariant, type BannerVariant, type Layout } from '../../../shared/sports-ads';
 import { LBAR_MIN_ASPECT, layoutSportsAd } from '../../../shared/sports-ad-layout';
+import { isTvLayout } from '../app/layout';
 
 /** the ad that played last, across breaks: the next break never opens with it (a folder with one ad repeats it) */
 let lastShown: string | undefined;
@@ -41,7 +42,7 @@ export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onD
   const v = useRef<HTMLVideoElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const done = useRef(false);
-  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+  const tv = isTvLayout();
   const [fading, setFading] = useState(false);
   // the break is over: the channel comes back first (picture + sound), the ad fades out on top of it (a TV cannot fade a video plane: cut)
   const mainVis = useRef<string | null>(null);

@@ -47,12 +47,6 @@ export function noteAutoplayBlocked(): void {
   autoplayBlocked = true;
   emit();
 }
-/** tests */
-export function resetPreviewBudget(): void {
-  autoplayBlocked = false;
-  owners.clear();
-  emit();
-}
 
 interface Owner extends SlotRequest { budget: number }
 const owners = new Map<string, Owner>();

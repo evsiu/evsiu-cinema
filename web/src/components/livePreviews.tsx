@@ -11,8 +11,6 @@ import { noteAutoplayBlocked, useDocVisible, usePreviewGrant, usePreviewPolicy }
 /** a stall (waiting without recovering) this long drops the tile back to its still and frees the decoder */
 const STALL_FAIL_MS = 15_000;
 
-export const isPhone = () => typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
-export const isTvLayout = () => typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
 
 /**
  * How many previews may play at once on this device, across every surface on the page: one on a TV (the focused tile), 1-2 on a phone,

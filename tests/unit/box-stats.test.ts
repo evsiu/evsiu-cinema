@@ -42,10 +42,5 @@ describe('percentile (matches scipy percentileofscore kind=mean on 40 random poo
   for (const [i, c] of (pct as any[]).entries()) it(`case ${i}`, () => near(P.percentileRank(c.vals, c.v), c.mean, 1e-9));
   it('median of an odd pool is 50 and ties share the mid-rank', () => { near(P.percentileRank([1, 2, 3], 2), 50); near(P.percentileRank([1, 2, 2, 3], 2), 50); });
   it('lower-is-better flips', () => near(P.percentileRank([1, 2, 3, 4], 1, false)!, 100 - 12.5));
-  it('rank labels with ties', () => { expect(P.rankLabel(P.rankOf([9, 8, 8, 5], 8)!)).toBe('T-2 of 4'); expect(P.rankLabel(P.rankOf([9, 8, 8, 5], 9)!)).toBe('1 of 4'); expect(P.rankOf([1], 2)).toBeUndefined(); });
-  it('unqualified players get no bar and do not enter the pool', () => {
-    const pool = [{ value: 10, sample: 500 }, { value: 20, sample: 520 }, { value: 99, sample: 10 }];
-    expect(P.poolPercentile(pool, { value: 15, sample: 20 }, 100)).toBeUndefined(); near(P.poolPercentile(pool, { value: 15, sample: 500 }, 100), 50);
-  });
-  it('qualifier thresholds', () => { near(P.qualifier.mlbBatting(162), 502.2); near(P.qualifier.nflPassing(17), 238); });
+  it('competition rank with ties', () => { expect(P.rankOf([9, 8, 8, 5], 8)).toEqual({ rank: 2, tied: true, of: 4 }); expect(P.rankOf([9, 8, 8, 5], 9)).toEqual({ rank: 1, tied: false, of: 4 }); expect(P.rankOf([1, 2, 3], 1, false)!.rank).toBe(1); expect(P.rankOf([1], 2)).toBeUndefined(); });
 });

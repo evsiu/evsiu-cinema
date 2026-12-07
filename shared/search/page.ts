@@ -1,8 +1,9 @@
 // Assembles one SearchPage from ranked hits: filters, facet counts, library-first ordering, sort, paging, the top hit, theme chips and suggestions.
 // Shared by the BFF (search-service.ts) and the demo (MockSource) so both behave the same and the same tests cover them.
-import { genreById, GENRES } from '../genres';
-import type { Genre, Person, SearchPage, SearchPlace, SearchQuery, SearchResults, ThemeChip, ThemeList, TitleSummary } from '../types';
+import { genreById } from '../genres';
+import type { Person, SearchPage, SearchPlace, SearchQuery, SearchResults, ThemeChip, ThemeList, TitleSummary } from '../types';
 import { fuzzyScore } from './fuzzy';
+import { genreMatches } from './genre-match';
 import { suggestThemes, type Hit, type SearchDoc } from './engine';
 import { isOnNas } from '../filters';
 import { GROUP_ORDER, GROUP_TITLES, THEMES, themeById, themesInSeason, type ThemeDef } from './themes';
@@ -32,15 +33,6 @@ export function rankPeople(q: string, people: Person[]): Person[] {
     .sort((a, b) => b.s - a.s)
     .slice(0, 12)
     .map((x) => x.p);
-}
-
-export function genreMatches(q: string): Genre[] {
-  const out: Genre[] = [];
-  for (const g of GENRES) {
-    const s = Math.max(fuzzyScore(q, g.name), ...g.synonyms.map((x) => fuzzyScore(q, x)));
-    if (s >= 0.8) out.push({ id: g.id, name: g.name, seed: g.seed, tmdbMovieId: g.tmdbMovieId, tmdbTvId: g.tmdbTvId });
-  }
-  return out;
 }
 
 export interface PageInput {

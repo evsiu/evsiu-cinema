@@ -1,9 +1,7 @@
 // Cricsheet ball-by-ball data (ODC-By). The "recently added" zip is fetched once a day, reduced to match summaries and stored; the zip itself is not kept.
 import { OpenCtx, ShapeError, type Loaded } from './ctx';
 import { readZip } from './zip';
-
-export interface CricketInnings { team: string; runs: number; wickets: number; balls: number; overs: string }
-export interface CricketMatch { id: string; date: string; type: string; teams: string[]; venue?: string; event?: string; winner?: string; margin?: string; playerOfMatch?: string; innings: CricketInnings[] }
+import type { CricketInnings, CricketMatch } from '../../../shared/sports-data';
 
 /** pure: one Cricsheet match JSON → summary. Legal deliveries are those without a wide or no-ball extra. */
 export function summariseMatch(id: string, j: any): CricketMatch {

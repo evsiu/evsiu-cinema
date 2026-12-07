@@ -14,11 +14,12 @@ import type { SportGroup } from '../../../shared/sports';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { Art } from './ui';
 import { Icon } from './Icon';
-import { isTvLayout, PreviewVideo, useLivePreviews, usePreviewBudget } from './livePreviews';
+import { PreviewVideo, useLivePreviews, usePreviewBudget } from './livePreviews';
 import { usePreviewFailures } from './previewBudget';
 import '../styles/sports-timeline.css';
 import '../styles/sports-b3.css';
 import { hasRemembered } from '../nav/restore';
+import { isTvLayout } from '../app/layout';
 
 type Seg = 'past' | 'live' | 'future';
 

@@ -5,11 +5,8 @@
 import type { League, SportGame, StandingColumn, Standings } from '../../shared/sports';
 import type { BroadcastInfo, CareerRow, CareerTable, DepthFormation, DepthPosition, GameLogRow, GameLogType, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, SplitGroup, StatCell, TeamResults, TeamStatGroup, VenueInfo } from '../../shared/sports-data';
 import { opsOfficial } from '../../shared/box-stats';
+import { arr, str, espnCdn, type J } from './json-read';
 
-type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-const arr = (x: unknown): J[] => (Array.isArray(x) ? (x as J[]) : []);
-const str = (x: unknown): string | undefined => (typeof x === 'string' && x ? x : x == null || typeof x === 'object' ? undefined : String(x));
-const https = (x: unknown): string | undefined => (typeof x === 'string' && /^https:\/\/[a-z0-9.-]*espncdn\.com\//i.test(x) ? x : undefined);
 const numOf = (x: unknown): number | undefined => {
   if (x == null || x === '' || x === '-' || x === '--') return undefined;
   const n = Number(String(x).replace(/,/g, ''));
@@ -132,7 +129,7 @@ export function normalizeByTeam(j: J, leagueId: string, season: string, now: num
       values[col.key] = { v, ...(rank !== undefined ? { rank } : {}), ...(oppV !== undefined ? { opp: oppV } : {}), ...(oppR !== undefined ? { oppRank: oppR } : {}) };
     }
     const tm = t.team ?? {};
-    return { id: String(tm.id ?? ''), name: String(tm.displayName ?? ''), short: String(tm.abbreviation ?? ''), logo: https(arr(tm.logos)[0]?.href), values };
+    return { id: String(tm.id ?? ''), name: String(tm.displayName ?? ''), short: String(tm.abbreviation ?? ''), logo: espnCdn(arr(tm.logos)[0]?.href), values };
   }).filter((t) => t.id);
   return { league: leagueId, season, columns: keep, teams, asOf: now, source: 'espn' };
 }
@@ -200,7 +197,7 @@ export function normalizeGameLogs(gl: J, leagueId: string, id: string, season: n
         const ev = evInfo[String(e.eventId)];
         if (!ev) continue;
         games.push({
-          id: String(e.eventId), date: String(ev.gameDate ?? ''), opp: String(ev.opponent?.abbreviation ?? ev.opponent?.displayName ?? ''), oppLogo: https(ev.opponent?.logo),
+          id: String(e.eventId), date: String(ev.gameDate ?? ''), opp: String(ev.opponent?.abbreviation ?? ev.opponent?.displayName ?? ''), oppLogo: espnCdn(ev.opponent?.logo),
           home: ev.atVs !== '@', result: str(ev.gameResult), score: str(ev.score), values: reconcileOps(columns, arr(e.stats).map(String)),
         });
       }
@@ -234,7 +231,7 @@ export function sliceInjuries(j: J): Map<string, InjuryItem[]> {
         ...(str(a.position?.abbreviation) ? { pos: str(a.position?.abbreviation) } : {}),
         status: String(i.status ?? i.type?.description ?? ''),
         ...(str(i.date) ? { date: str(i.date) } : {}),
-        ...(https(a.headshot?.href) ? { headshot: https(a.headshot?.href) } : {}),
+        ...(espnCdn(a.headshot?.href) ? { headshot: espnCdn(a.headshot?.href) } : {}),
         ...(body ? { detail: body } : {}),
         ...(str(dt.returnDate) ? { returnDate: str(dt.returnDate) } : {}),
         ...(str(i.shortComment) ? { comment: str(i.shortComment) } : {}),

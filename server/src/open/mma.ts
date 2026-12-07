@@ -6,11 +6,10 @@
 // synthetic fixture in the tests. docs/sports-data.md marks it unverified.
 import type { MmaBoutState, MmaCard } from '../../../shared/sports-data';
 import { OpenCtx, ShapeError, type Loaded } from './ctx';
+import { arr, type J } from '../json-read';
 
-type J = Record<string, any>;
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard';
 const CORE = 'https://sports.core.api.espn.com/v2/sports/mma/leagues/ufc/events';
-const arr = (x: unknown): J[] => (Array.isArray(x) ? (x as J[]) : []);
 const str = (x: unknown): string | undefined => (typeof x === 'string' && x.trim() && x.trim() !== '-' ? x.trim() : undefined);
 const state = (x: unknown): 'pre' | 'in' | 'post' => (x === 'in' ? 'in' : x === 'post' ? 'post' : 'pre');
 

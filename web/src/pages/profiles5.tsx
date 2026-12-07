@@ -46,6 +46,7 @@ import {
   useInitialFocus,
 } from "../nav/spatial";
 import "../styles/round5.css";
+import { isTvLayout } from '../app/layout';
 
 export const KIDS_LIMITS = ["G", "PG", "PG-13", "TV-Y7", "TV-PG", "TV-14"];
 
@@ -194,9 +195,6 @@ export function CodePrompt({
   );
 }
 
-const isTvLayout = () =>
-  typeof document !== "undefined" &&
-  document.documentElement.classList.contains("layout-tv");
 
 // ---------- name entry: input (phones, keyboards) + a D-pad keyboard (TV) ----------
 const ROWS = ["ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "1234567890-'."];

@@ -89,5 +89,3 @@ export function loaderPalette(a: ArtAnalysis, min = 3): string[] {
   ];
 }
 
-/** the neutral palette used when there is no art yet */
-export const DEFAULT_PALETTE = ['#6aa7ff', '#7bdcff', '#a98bff', '#d6e2ff'];

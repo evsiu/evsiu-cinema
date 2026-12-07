@@ -257,10 +257,6 @@ export function seasonTileById(id: string, at: Date, o: { kids?: boolean; only?:
   return m ? upcomingHoliday(at, o, m[1]) : undefined;
 }
 
-/** the lead card (back-compat for callers that want one): the season-wide card, else the first holiday */
-export function seasonTile(at: Date, o: { kids?: boolean; only?: ReadonlySet<string> } = {}): SeasonTile {
-  return seasonTiles(at, o)[0] ?? upcomingHoliday(at, {})!;
-}
 
 /** the shelf's tile order for a profile: the season first, then the brands (Kids: only the family-safe houses) */
 export function shelfBrands(o: { kids?: boolean } = {}): BrandDef[] {

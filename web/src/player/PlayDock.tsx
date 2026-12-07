@@ -1,6 +1,7 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, type NavigateOptions, type To } from 'react-router-dom';
 import { Icon } from '../components/Icon';
+import { isTvLayout } from '../app/layout';
 
 /**
  * The player, kept alive outside the route so it can shrink into a floating mini player while you browse.
@@ -37,7 +38,7 @@ export function PlayDockHost(): ReactNode {
   const [paused, setPaused] = useState(false);
   const [prog, setProg] = useState(0);
   const [name, setName] = useState('');
-  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+  const tv = isTvLayout();
 
   useEffect(() => {
     const was = isPlay(prev.current);
