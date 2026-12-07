@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { STEP_PROGRESS } from '../../web/src/fx/swarm';
 import { hexRgbForTest, rasterField } from './swarm-helpers';
-import { MAX_BALLS, VARIANTS, composeBalls, variantById } from '../../web/src/fx/swarmScenes';
+import { MAX_BALLS, VARIANTS, composeBalls } from '../../web/src/fx/swarmScenes';
 import { simulate, spread } from '../../web/src/fx/swarmSim';
 
 const FPS = 30;
-const settled = (id: string, inp: Parameters<typeof simulate>[1], secs = 12) => simulate(variantById(id), inp, secs, FPS);
+const settled = (id: string, inp: Parameters<typeof simulate>[1], secs = 12) => simulate(VARIANTS.find((v) => v.id === id)!, inp, secs, FPS);
 
 describe('swarm variants', () => {
   it('has at least 12 variants with unique ids', () => {

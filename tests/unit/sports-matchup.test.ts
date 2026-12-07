@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { matchupFrom } from '../../server/src/espn';
-import { mlImplied, probFromMoneylines } from '../../shared/sports';
+import { probFromMoneylines } from '../../shared/sports';
 
 const ids = new Map<string, 'away' | 'home'>([['1', 'away'], ['2', 'home']]);
 
 describe('moneyline probabilities', () => {
   it('converts American odds and removes the margin', () => {
-    expect(mlImplied(-200)).toBeCloseTo(0.6667, 3);
-    expect(mlImplied(150)).toBeCloseTo(0.4, 3);
     const p = probFromMoneylines(150, -200)!;
     expect(p.away + p.home).toBeCloseTo(1, 6);
     expect(p.home).toBeGreaterThan(p.away);

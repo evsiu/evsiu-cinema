@@ -238,8 +238,8 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
     for (const t of texts) {
       if (!onScreenX(t)) continue;
       // data = a figure with no letters (a score, a stat, a rank); movement arrows and badges are marks, not data
-      // a build's git sha in Settings is an identifier, not a figure: one that happens to be all digits ("6170026", 7 Dec 2026) is still a label
-      const data = /\d/.test(t.text) && !/[A-Za-z]/.test(t.el.textContent ?? '') && !t.el.closest('small,sub,.sx-chip,.sg-state,.st-move,.lg-mini-mv,.f1-move,.sw-badge,.st-hint,.st-rank-sub,.tl-jump,[data-testid^="build-"]');
+      // Settings > About build lines are labels: a short git sha can be all digits (CI's merge commit 4398330), which is still an id, not a figure
+      const data = /\d/.test(t.text) && !/[A-Za-z]/.test(t.el.textContent ?? '') && !t.el.closest('small,sub,.sx-chip,.sg-state,.st-move,.lg-mini-mv,.f1-move,.sw-badge,.st-hint,.st-rank-sub,.tl-jump,.build-grid');
       const floor = data ? floorData : floorLabel;
       if (t.el.closest('.st-move,.lg-mini-mv,.sw-badge')) continue; // directional glyphs / count badges: marks with an aria-label, not text
       if (t.fs < floor - 0.1) low.set(`${cn(t.el)}${data ? ' (data)' : ''}`, Math.round(t.fs * 10) / 10);

@@ -178,11 +178,9 @@ describe('standings: extra columns', () => {
 });
 
 describe('venue, weather block, broadcasts, officials', () => {
-  it('NFL scoreboard: national broadcast and ESPN weather (the AccuWeather link is dropped)', () => {
+  it('NFL scoreboard: national broadcast', () => {
     const sb = normalizeScoreboard(fx('sb_nfl_weather'), leagueById('nfl')!, '2026-11-04');
     expect(sb.games[0]!.broadcasts![0]!.names).toEqual(['Prime Video']);
-    const w = D.espnWeather(fx('sb_nfl_weather').events[0].weather);
-    expect(w).toEqual({ text: 'Cloudy', tempF: 67 });
   });
   it('venueInfoOf: name, city, indoor, attendance, officials', () => {
     const v = D.venueInfoOf({ fullName: 'Soldier Field', address: { city: 'Chicago', state: 'IL' }, grass: true, indoor: false }, { attendance: 60520, officials: [{ displayName: 'Alan Eck', position: { displayName: 'Referee' } }] })!;

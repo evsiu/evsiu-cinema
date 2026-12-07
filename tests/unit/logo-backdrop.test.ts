@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { analyzeRgba, contrastRatio, displayCap, fillFactor, groundCss, logoBackdrop, LOGO_OPTICAL, opticalSize, MIN_CONTRAST, relLuminance } from '../../shared/logo';
+import { analyzeRgba, contrastRatio, fillFactor, groundCss, logoBackdrop, LOGO_OPTICAL, opticalSize, MIN_CONTRAST, relLuminance } from '../../shared/logo';
 
 const lumOfHex = (h: string) => relLuminance(parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16));
 /** worst contrast of a logo luminance with either gradient stop, computed from the emitted hex colours */
@@ -111,30 +111,6 @@ describe('analyzeRgba', () => {
   it('an empty / fully transparent image has nothing to measure', () => {
     expect(analyzeRgba(rgba(fill(100, [0, 0, 0, 0])), 10, 10)).toMatchObject({ luminance: null, hue: null, coverage: 0 });
     expect(analyzeRgba(new Uint8ClampedArray(0), 0, 0).luminance).toBeNull();
-  });
-});
-
-describe('the size cap: a raster is never shown above natural pixels / DPR', () => {
-  it('caps by DPR and ignores unknown sizes', () => {
-    expect(displayCap(960, 458, 1)).toEqual({ maxW: 960, maxH: 458 });
-    expect(displayCap(960, 458, 2)).toEqual({ maxW: 480, maxH: 229 });
-    expect(displayCap(512, 239, 3)).toEqual({ maxW: 170, maxH: 79 });
-    expect(displayCap(512, 239, 0.5)).toEqual({ maxW: 512, maxH: 239 }); // DPR below 1 is treated as 1
-    expect(displayCap(512, 239, NaN)).toEqual({ maxW: 512, maxH: 239 });
-    expect(displayCap(undefined, 100, 1)).toBeNull();
-    expect(displayCap(0, 0, 1)).toBeNull();
-  });
-  it('a contained image inside the capped box never exceeds natural/DPR on either axis', () => {
-    for (const [nw, nh] of [[960, 458], [100, 100], [64, 300], [2000, 90]] as const) {
-      for (const dpr of [1, 1.5, 2, 3]) {
-        for (const [boxW, boxH] of [[400, 225], [200, 200], [1000, 600]] as const) {
-          const cap = displayCap(nw, nh, dpr)!;
-          const bw = Math.min(boxW, cap.maxW), bh = Math.min(boxH, cap.maxH); // the capped CSS box
-          const scale = Math.min(bw / nw, bh / nh); // object-fit: contain
-          expect(scale * dpr).toBeLessThanOrEqual(1 + 1e-9);
-        }
-      }
-    }
   });
 });
 

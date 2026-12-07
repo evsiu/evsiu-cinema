@@ -1,18 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import cases from '../fixtures/models/odds_cases.json';
-import { americanToDecimal, decimalToAmerican, fractionalToDecimal, devig, fromMoneylines2, fromMoneylines3, bookSum, fairDecimal, fairAmerican } from '../../shared/odds-math';
+import { americanToDecimal, fractionalToDecimal, devig, fromAmerican, bookSum, type DevigMethod } from '../../shared/odds-math';
+
+// two- and three-way markets from American prices (home first)
+const fromMoneylines2 = (home: number, away: number, method?: DevigMethod) => fromAmerican([home, away], method);
+const fromMoneylines3 = (home: number, draw: number, away: number, method?: DevigMethod) => fromAmerican([home, draw, away], method);
 
 const near = (a: number, b: number, e = 1e-9) => expect(Math.abs(a - b)).toBeLessThan(e);
 
 describe('price conversion (hand-derivable published values)', () => {
   it('American <-> decimal', () => {
     near(americanToDecimal(150)!, 2.5); near(americanToDecimal(-200)!, 1.5); near(americanToDecimal(-110)!, 1.9090909090909092); near(americanToDecimal(100)!, 2); near(americanToDecimal(-100)!, 2);
-    expect(decimalToAmerican(2.5)).toBe(150); expect(decimalToAmerican(1.5)).toBe(-200); expect(decimalToAmerican(1.9090909)).toBe(-110);
   });
-  it('rejects non-prices', () => { for (const x of [0, 50, -99, NaN, Infinity]) expect(americanToDecimal(x)).toBeUndefined(); expect(decimalToAmerican(1)).toBeUndefined(); });
+  it('rejects non-prices', () => { for (const x of [0, 50, -99, NaN, Infinity]) expect(americanToDecimal(x)).toBeUndefined(); });
   it('fractional', () => { near(fractionalToDecimal('5/2')!, 3.5); near(fractionalToDecimal('1/2')!, 1.5); near(fractionalToDecimal(11, 10)!, 2.1); expect(fractionalToDecimal('x')).toBeUndefined(); expect(fractionalToDecimal(1, 0)).toBeUndefined(); });
-  it('round trip within rounding', () => { for (const a of [-1000, -250, -110, -105, 100, 105, 130, 275, 900]) near(decimalToAmerican(americanToDecimal(a)!)!, a, 1.0001); });
-  it('fair odds', () => { near(fairDecimal(0.5)!, 2); expect(fairAmerican(0.4)).toBe(150); expect(fairAmerican(0.75)).toBe(-300); expect(fairDecimal(0)).toBeUndefined(); });
 });
 
 describe('-110 / -110 standard vig', () => {

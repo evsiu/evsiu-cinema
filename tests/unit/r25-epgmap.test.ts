@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { mergeGuides, normName, xmltvTime } from '../../server/src/epgmap';
+import { GuideMerger, normName, xmltvTime, type EpgChannelRef } from '../../server/src/epgmap';
+
+/** the streaming merger fed every document at once */
+const mergeGuides = (sources: string[], refs: EpgChannelRef[], now: number) => {
+  const g = new GuideMerger(refs, now);
+  for (const x of sources) g.add(x);
+  return g.finish();
+};
 
 const NOW = Date.UTC(2026, 9, 27, 9, 0, 0);
 const xml = `<tv>

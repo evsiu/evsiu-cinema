@@ -51,16 +51,6 @@ export function hevcOfMaster(text: string, base: string): boolean {
   return vs.length > 0 && vs.every((v) => v.hevc);
 }
 
-export async function isHevcStream(url: string, f: Fetch = fetch): Promise<boolean> {
-  try {
-    const r = await get(f, url, 8000);
-    if (!r.ok) return false;
-    return hevcOfMaster(await r.text(), r.url || url);
-  } catch {
-    return false;
-  }
-}
-
 /** some good sources answer their master slowly (CNN's CloudFront ladder took 10.7 s from the NAS): 8 s scored the best CNN stream 0 */
 const PLAYLIST_MS = 15_000;
 /** a failed measurement is retried once and trusted only briefly, so one slow or dropped answer cannot pin a channel to a worse source for 6 h */

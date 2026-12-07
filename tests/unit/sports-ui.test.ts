@@ -185,14 +185,6 @@ describe('bracket, cut line and card segments (stage 1)', () => {
     expect(b[0]!.games.map((x) => x.id)).toEqual(['a1', 'a2']);
     expect(buildBracket([g('x', 'Week 3', '2026-03-01T00:00Z')])).toEqual([]);
   });
-  it('finds the first golfer outside the cut and shows none without one', async () => {
-    const { cutIndex } = await import('../../shared/sports-ui');
-    const f = [{ pos: 1, value: '-8' }, { pos: 2, value: '-2' }, { pos: 3, value: 'E' }, { pos: 4, value: '+2' }, { pos: 5, value: '+3' }];
-    expect(cutIndex(f, '+2')).toBe(4);
-    expect(cutIndex(f, 'E')).toBe(3);
-    expect(cutIndex(f, undefined)).toBe(-1);
-    expect(cutIndex(f, '+9')).toBe(-1);
-  });
   it('splits an MMA card into segments', async () => {
     const { cardSegments } = await import('../../shared/sports-ui');
     const b = (name: string) => g(name, undefined, '2026-03-01T00:00Z');

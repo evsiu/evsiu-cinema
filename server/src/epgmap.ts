@@ -92,13 +92,6 @@ export class GuideMerger {
   }
 }
 
-/** pure: merge XMLTV documents into one keyed by our channel ids. */
-export function mergeGuides(sources: string[], refs: EpgChannelRef[], now = Date.now()): { xml: string; matched: number; programmes: number } {
-  const g = new GuideMerger(refs, now);
-  for (const x of sources) g.add(x);
-  return g.finish();
-}
-
 export async function fetchGuide(url: string, f: typeof fetch = fetch): Promise<string> {
   const r = await f(url, { signal: AbortSignal.timeout(120_000) });
   if (!r.ok) throw new Error(`guide ${url}: HTTP ${r.status}`);

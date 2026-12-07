@@ -7,7 +7,7 @@ import { ProgressService, type PlayMeta } from '../../server/src/progress';
 import { StateDb } from '../../server/src/state';
 import { acceptReport, configureResume, keepEntries, mergeProgress, resumable, type LedgerEvent } from '../../shared/ledger';
 import { resumeStart } from '../../shared/resume';
-import { ackReport, localPosition, newest, pending, queueReport, type KV, type QueuedReport } from '../../web/src/data/progress-queue';
+import { ackReport, newest, pending, queueReport, type KV, type QueuedReport } from '../../web/src/data/progress-queue';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 10, 5, 12);
@@ -126,7 +126,7 @@ describe('device queue', () => {
     queueReport(kv, r({ at: 2000, positionSec: 200 }));
     queueReport(kv, r({ at: 1500, positionSec: 150 })); // older: ignored
     expect(pending(kv, 3000)).toHaveLength(1);
-    expect(localPosition(kv, 'i1')).toEqual({ positionSec: 200, at: 2000 });
+    expect(pending(kv, 3000)[0]).toMatchObject({ positionSec: 200, at: 2000 });
     ackReport(kv, 'i1', 1000); // an older delivery acks nothing
     expect(pending(kv, 3000)).toHaveLength(1);
     ackReport(kv, 'i1', 2000);
@@ -136,7 +136,7 @@ describe('device queue', () => {
     const kv = mem();
     queueReport(kv, r({ at: 1000, positionSec: 400 }));
     queueReport(kv, r({ at: 2000, positionSec: 0 }));
-    expect(localPosition(kv, 'i1')?.positionSec).toBe(400);
+    expect(pending(kv, 3000)[0]?.positionSec).toBe(400);
   });
   it('drops anything older than a week; survives broken storage', () => {
     const kv = mem();

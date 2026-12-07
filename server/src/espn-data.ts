@@ -340,14 +340,6 @@ export function broadcastsOf(comp: J): BroadcastInfo[] {
   return out.sort((a, b) => (a.market === 'national' ? 0 : 1) - (b.market === 'national' ? 0 : 1));
 }
 
-/** ESPN's own weather block (NFL, college football and some MLB parks). The link is an AccuWeather tracker and is dropped. */
-export function espnWeather(w: J | undefined): { text: string; tempF?: number } | undefined {
-  if (!w || typeof w !== 'object') return undefined;
-  const t = numOf(w.temperature ?? w.highTemperature);
-  const text = str(w.displayValue) ?? (t !== undefined ? `${t}°F` : undefined);
-  return text ? { text, ...(t !== undefined ? { tempF: t } : {}) } : undefined;
-}
-
 /** venue facts of a game summary (`gameInfo`) or a scoreboard competition: name, city, indoor / grass, capacity, attendance, officials. Weather from Open-Meteo is attached by the caller for outdoor venues only. */
 export function venueInfoOf(venue0: J | undefined, extra: { attendance?: unknown; officials?: unknown; indoor?: unknown } = {}): VenueInfo | undefined {
   const venue: J = venue0 ?? {};

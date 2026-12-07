@@ -205,23 +205,6 @@ export class SwarmEngine {
 /** where each real Prepare step sits on the 0..1 swarm (mid-window of its stage, so a step is never read as the next stage) */
 export const STEP_PROGRESS: Record<string, number> = { requested: 0.05, searching: 0.2, found: 0.45, mounted: 0.78, library: 0.9, ready: 1, failed: 0 };
 
-/**
- * Progress for the Prepare screen: the step the server reports; while a source is loading (`found`) real measured bytes fill the
- * window up to the next step; otherwise what this step has taken against what it usually takes here (typicalSec, measured history) may
- * creep up to 60% of the way to the next step, never further. No guesses beyond those two; nothing when neither is known.
- */
-export function prepareProgress(o: { step: string; measuredFraction?: number; stepElapsedSec?: number; typicalSec?: number }): number {
-  const base = STEP_PROGRESS[o.step] ?? 0;
-  if (o.step === 'ready') return 1;
-  const order = ['requested', 'searching', 'found', 'mounted', 'library', 'ready'];
-  const nextKey = order[order.indexOf(o.step) + 1];
-  const next = nextKey ? STEP_PROGRESS[nextKey]! : base;
-  const room = next - base;
-  if (o.step === 'found' && o.measuredFraction !== undefined) return base + room * 0.9 * clamp01(o.measuredFraction);
-  if (o.stepElapsedSec !== undefined && o.typicalSec && o.typicalSec > 0) return base + room * 0.6 * Math.min(1, o.stepElapsedSec / o.typicalSec);
-  return base;
-}
-
 /** device pixel ratio for the loader: full device resolution, capped at 2 (3 only on a large TV once the GPU probe passed) */
 export function swarmDpr(o: { dpr: number; probe: boolean | null; tv: boolean; screenPx: number; low: boolean }): number {
   if (o.low) return 1;

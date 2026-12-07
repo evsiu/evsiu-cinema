@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accent, countdownLabel, leagueMark, margin, pickFeatured, tickerOrder, type AroundGame } from '../../shared/sports-live';
+import { accent, countdownLabel, leagueMark, margin, tickerOrder } from '../../shared/sports-live';
 import type { SportGame } from '../../shared/sports';
 
 const side = (n: string, score?: string, teamId?: string) => ({ name: n, short: n, score, teamId });
@@ -16,19 +16,7 @@ describe('countdownLabel', () => {
   });
 });
 
-describe('pickFeatured', () => {
-  const items: AroundGame[] = [
-    { league: 'nba', game: g('1', 'in', '100', '60') },
-    { league: 'nba', game: g('2', 'in', '88', '87') },
-    { league: 'nfl', game: g('3', 'pre', '', '', '2026-10-29T19:30:00Z') },
-  ];
-  it('closest live game wins', () => expect(pickFeatured(items, new Set(), NOW)?.game.id).toBe('2'));
-  it('a followed team beats closeness', () => {
-    const more = [...items, { league: 'nhl', game: g('4', 'in', '5', '0', undefined, ['9', '8']) }];
-    expect(pickFeatured(more, new Set(['nhl:9']), NOW)?.game.id).toBe('4');
-  });
-  it('falls back to the next game to start', () => expect(pickFeatured([items[2]!], new Set(), NOW)?.game.id).toBe('3'));
-  it('nothing → undefined', () => expect(pickFeatured([], new Set(), NOW)).toBeUndefined());
+describe('margin', () => {
   it('margin', () => expect(margin(g('x', 'in', '10', '7'))).toBe(3));
 });
 

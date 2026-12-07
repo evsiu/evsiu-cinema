@@ -1,6 +1,5 @@
 // Home-row builders. Pure; MockSource composes them over its catalog and the BFF over Jellyfin + Seerr data.
 import { allowedForProfile, isOnNas } from './filters';
-import { GENRES } from './genres';
 import { titleKeys } from './upnext';
 import type { Episode, Profile, Row, RowItem, TitleSummary } from './types';
 
@@ -11,20 +10,6 @@ export interface ContinueEntry {
   episode?: Episode;
   progress: number;
   lastPlayed: string; // ISO
-}
-
-/** In-progress items (2%..95%), most recent first. */
-export function continueWatchingRow(entries: ContinueEntry[], hidden: Set<string> = new Set()): Row | null {
-  const items = entries
-    .filter((e) => e.progress > 0.02 && e.progress < 0.95 && !hidden.has(e.title.id))
-    .sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed))
-    .map((e) =>
-      item({ ...e.title, user: { ...e.title.user, progress: e.progress } }, {
-        episode: e.episode,
-        caption: e.episode ? `S${e.episode.season} · E${e.episode.number}  ${e.episode.title}` : undefined,
-      }),
-    );
-  return items.length ? { id: 'continue', title: 'Continue Watching', layout: 'landscape', items, removable: true } : null;
 }
 
 /** how long a play stays in the Recently played row (server: RECENT_PLAYED_DAYS) */
@@ -56,30 +41,6 @@ export function recentRow(entries: ContinueEntry[], o: { now?: number; maxAgeDay
   return items.length ? { id: 'recent', title: 'Recently played', layout: 'poster', items } : null;
 }
 
-export function nextUpRow(next: { title: TitleSummary; episode: Episode }[]): Row | null {
-  if (!next.length) return null;
-  return {
-    id: 'nextup',
-    title: 'Next Up',
-    layout: 'episode',
-    items: next.map((n) => item(n.title, { episode: n.episode, caption: `S${n.episode.season} · E${n.episode.number}  ${n.episode.title}` })),
-  };
-}
-
-export function top10Row(titles: TitleSummary[], label = 'Top 10 on evsiu Today'): Row | null {
-  const items = [...titles].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)).slice(0, 10).map((t) => item(t));
-  return items.length >= 3 ? { id: 'top10', title: label, layout: 'top10', items } : null;
-}
-
-export function newOnEvsiuRow(titles: TitleSummary[]): Row | null {
-  const items = titles
-    .filter((t) => isOnNas(t) && t.addedOn)
-    .sort((a, b) => (b.addedOn ?? '').localeCompare(a.addedOn ?? ''))
-    .slice(0, 20)
-    .map((t) => item(t));
-  return items.length ? { id: 'new', title: 'New on evsiu', layout: 'poster', items, seeAll: '/browse?where=nas&sort=added' } : null;
-}
-
 /** Overlap score on genres, ties broken by popularity. */
 export function similarTitles(seed: TitleSummary, candidates: TitleSummary[], n = 12): TitleSummary[] {
   return candidates
@@ -95,17 +56,6 @@ export function becauseYouWatchedRow(seed: TitleSummary | undefined, candidates:
   if (!seed) return null;
   const items = similarTitles(seed, candidates).map((t) => item(t));
   return items.length >= 3 ? { id: `byw-${seed.id}`, title: `Because you watched ${seed.title}`, layout: 'poster', items } : null;
-}
-
-export function genreRows(titles: TitleSummary[], genreIds: string[], minItems = 4): Row[] {
-  const rows: Row[] = [];
-  for (const id of genreIds) {
-    const g = GENRES.find((x) => x.id === id);
-    if (!g) continue;
-    const items = titles.filter((t) => t.genres.includes(g.name)).sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)).map((t) => item(t));
-    if (items.length >= minItems) rows.push({ id: `genre-${id}`, title: g.name, layout: 'poster', items, seeAll: `/genre/${id}` });
-  }
-  return rows;
 }
 
 export function leavingSoonRow(titles: TitleSummary[], now: Date, days = 14): Row | null {

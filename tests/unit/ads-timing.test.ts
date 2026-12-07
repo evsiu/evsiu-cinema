@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AdMemory, breakTick, dueBreak, planBreaks } from '../../shared/ad-breaks';
+import { AdMemory, breakTick, planBreaks } from '../../shared/ad-breaks';
 import { parseSpliceInfo } from '../../server/src/scte35';
 
 /** a time_signal section carrying one segmentation_descriptor (type, optional duration in seconds, delivery_not_restricted flag, optional components) */
@@ -59,8 +59,7 @@ describe('AdMemory', () => {
     const m = new AdMemory();
     const plan = [600, 1200];
     m.takenFor('ep1').add(600);
-    const { due } = dueBreak(plan, m.takenFor('ep1'), 603); // the new session starts at 603, inside the 8 s window
-    expect(due).toBeUndefined();
+    expect(m.takenFor('ep1').has(plan[0]!)).toBe(true); // a new session of ep1 sees 600 as taken
     expect(m.takenFor('ep2').size).toBe(0);
   });
 });
