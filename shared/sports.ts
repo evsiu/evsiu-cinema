@@ -389,6 +389,8 @@ export interface PlayerPage {
   next?: { id: string; start: string; opp: string; home: boolean; broadcast?: string };
   /** how the player's numbers stand against the league's qualified players (only when ESPN's league table lists the player) */
   vsLeague?: LeagueCompare;
+  /** set when the photo is not ESPN's (soccer: Wikimedia Commons): author, licence and source, shown with the photo */
+  photoCredit?: string;
 }
 /** one row per stat: the player's value, the league average, and where the player sits (percentile 0..100, 100 = best; rank of `pool`) */
 export interface LeagueCompare {

@@ -300,3 +300,6 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
   .pp-bignum { opacity: .13; }
   .mr-track i, .tm-sr-track i { transform: scaleX(var(--w, 1)); }
 }
+/* Wikimedia photo credit (soccer players without an ESPN photo): one quiet line, at the label floor on each layout */
+.pp-credit { margin: 8px 0 0; font-size: max(14px, .85rem); font-weight: 300; color: rgba(255, 255, 255, .55); line-height: 1.4; }
+html.layout-tv .pp-credit { font-size: max(1.4rem, var(--tv-lab)); }

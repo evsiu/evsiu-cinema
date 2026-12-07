@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import Fastify from 'fastify';
 import sharp from 'sharp';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { Portraits, MIN_BYTES, portraitSources, portraitSigValue, proxyHeadshots, registerPortraitRoute, sniff, validImage } from '../../server/src/portraits';
+import { Portraits, MIN_BYTES, portraitSources, portraitSigValue, proxyHeadshots, registerPortraitRoute, sniff, validImage, wikiPortraitUrl } from '../../server/src/portraits';
 import { Signer } from '../../server/src/security';
 
 let png: Buffer; // a real 300x400 PNG with alpha, well over 2 KB
@@ -186,6 +186,39 @@ describe('route', () => {
     const off = await app(() => imgRes(png), () => false);
     expect((await off.a.inject({ url: `/api/img/portrait/nba/1?sig=${sig('nba', '1')}` })).statusCode).toBe(404);
     expect(off.up.calls).toHaveLength(0);
+  });
+});
+
+describe('Wikimedia soccer photo (src=wiki)', () => {
+  const signer = new Signer(Buffer.from('w'.repeat(32)));
+  const thumb = 'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a3/Harry_Kane.jpg/960px-Harry_Kane.jpg';
+  async function app(resolved: string | undefined) {
+    const a = Fastify();
+    const up = upstream((u) => (u === thumb ? imgRes(png) : htmlMiss()));
+    const asked: string[] = [];
+    registerPortraitRoute(a, new Portraits({ dir: tmp(), fetchImpl: up.f, wiki: async (s, id) => { asked.push(`${s}/${id}`); return resolved; } }), signer);
+    await a.ready();
+    return { a, up, asked };
+  }
+  it('a signed wiki URL serves the Commons photo as a square crop; the ESPN signature does not open it, nor the other way round', async () => {
+    const { a, up, asked } = await app(thumb);
+    const url = wikiPortraitUrl('eng.1', '77', signer);
+    expect(url).toContain('kind=crest&src=wiki');
+    const r = await a.inject({ url });
+    expect(r.statusCode).toBe(200);
+    expect(asked).toEqual(['eng.1/77']);
+    expect(up.calls).toEqual([thumb]); // never ESPN for a wiki URL
+    const espnSig = signer.sign(portraitSigValue('eng.1', '77'));
+    expect((await a.inject({ url: `/api/img/portrait/eng.1/77?kind=crest&src=wiki&sig=${espnSig}` })).statusCode).toBe(403);
+    const wikiSig = signer.sign(portraitSigValue('eng.1', '77', true));
+    expect((await a.inject({ url: `/api/img/portrait/eng.1/77?kind=crest&sig=${wikiSig}` })).statusCode).toBe(403);
+  });
+  it('no match, or a URL that is not a Commons image host: 404, nothing fetched', async () => {
+    for (const r of [undefined, 'https://evil.example/x.jpg']) {
+      const { a, up } = await app(r);
+      expect((await a.inject({ url: wikiPortraitUrl('eng.1', '78', signer) })).statusCode).toBe(404);
+      expect(up.calls).toHaveLength(0);
+    }
   });
 });
 

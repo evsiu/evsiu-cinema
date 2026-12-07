@@ -29,7 +29,10 @@ export function eloTable(league: string): EloTable {
   if (!k) return { ...base, shipped: false, use: 'none', method: '', caveat: 'No validated Elo for this league.' };
   if (k === 'nhl') return { ...base, shipped: false, use: 'none', method: 'Elo', caveat: 'Not shown: in testing NHL Elo was no better than a coin flip.' };
   const p = ELO[k] as { K: number; hfa: number; ratings: Record<string, number>; as_of?: string };
-  const ratings = Object.entries(p.ratings).sort((a, b) => b[1] - a[1]).map(([team, rating], i) => ({ team, rating: Math.round(rating), rank: i + 1 }));
+  // soccer: one file for five leagues; a league's table is its clubs from the latest season in the file
+  const cur = k === 'soccer' ? Math.max(...Object.values(SOCCER_ELO.seasons)) : 0;
+  const mine = k === 'soccer' ? Object.entries(p.ratings).filter(([t]) => SOCCER_ELO.league_of[t] === league && SOCCER_ELO.seasons[t] === cur) : Object.entries(p.ratings);
+  const ratings = mine.sort((a, b) => b[1] - a[1]).map(([team, rating], i) => ({ team, rating: Math.round(rating), rank: i + 1 }));
   const use = k === 'soccer' || k === 'mlb' ? 'pregame' : 'rank';
   return {
     league, shipped: true, use, est: true, ratings,
@@ -39,21 +42,61 @@ export function eloTable(league: string): EloTable {
   };
 }
 
-const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\b(fc|afc|cf|sc|ac|as|ssc|the)\b/g, '').replace(/[^a-z0-9]+/g, '');
-/** pregame home / draw / away from Elo for a soccer fixture, matching team names loosely against the file's names. Undefined when either team is unknown. */
-export function eloSoccerPregame(home: string, away: string): { home: number; draw: number; away: number; est: true; method: string } | undefined {
-  const r = ELO.soccer as { hfa: number; scale: number; cut: number; ratings: Record<string, number> };
-  const index = new Map(Object.entries(r.ratings).map(([n, v]) => [norm(n), v]));
-  const find = (n: string): number | undefined => {
-    const k = norm(n);
-    if (index.has(k)) return index.get(k);
-    for (const [name, v] of index) if (name.length > 4 && (name.includes(k) || k.includes(name))) return v;
-    return undefined;
-  };
-  const rh = find(home), ra = find(away);
+// ---------- soccer, top 5 leagues (rebuilt in the sports audit, Dec 2026) ----------
+// From ESPN results Aug 2016 to 7 Dec 2026 (19,655 league games). K 8 with a goal-difference multiplier, home edge 50, 10% pull to the mean
+// each July, a promoted club starts at 1350. Chosen on 2023-07..2024-06, then checked on the 4,160 games since 1 Jul 2024: Brier 0.589
+// (three outcomes) against 0.650 for the long-run home / draw / away rates, log loss 0.988, 52% of results called. Home-win calibration
+// in the test (predicted -> actual): 15%->15%, 30%->33%, 49%->47%, 69%->70%, 84%->83%. The old file stopped at the 2024-25 season and used
+// football-data.co.uk names, so promoted clubs had no estimate; this one is keyed by ESPN's names and replays newer results on top.
+export interface SoccerResult { id: string; date: string; home: string; away: string; hs: number; as: number }
+export const SOCCER_ELO_LEAGUES = ['eng.1', 'esp.1', 'ger.1', 'ita.1', 'fra.1'] as const;
+type SoccerParams = { K: number; hfa: number; regress: number; newcomer: number; scale: number; cut: number; as_of: string; backtest: { n: number; brier: number; brier_base_rate: number; test_from: string }; ratings: Record<string, number>; seasons: Record<string, number>; league_of: Record<string, string> };
+export const SOCCER_ELO = ELO.soccer as unknown as SoccerParams;
+/** the season a date belongs to (a season starts on 1 July) */
+export const soccerSeason = (date: string): number => Number(date.slice(0, 4)) - (Number(date.slice(5, 7)) >= 7 ? 0 : 1);
+
+/** replay results onto a rating table (each game once, in date order). Exported so the test can replay the back-test window with the same code. */
+export function soccerReplay(start: { ratings: Record<string, number>; seasons: Record<string, number> }, games: SoccerResult[], after = ''): Map<string, number> {
+  const p = SOCCER_ELO;
+  const r = new Map(Object.entries(start.ratings));
+  const last = new Map(Object.entries(start.seasons));
+  const seen = new Set<string>();
+  for (const g of [...games].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (g.date <= after || seen.has(g.id) || !Number.isFinite(g.hs) || !Number.isFinite(g.as)) continue;
+    seen.add(g.id);
+    const s = soccerSeason(g.date);
+    for (const t of [g.home, g.away]) {
+      const v = r.get(t);
+      if (v === undefined) r.set(t, p.newcomer);
+      else if (last.get(t) !== s) r.set(t, 1500 + (1 - p.regress) * (v - 1500));
+      last.set(t, s);
+    }
+    const rh = r.get(g.home)!, ra = r.get(g.away)!;
+    const e = 1 / (1 + 10 ** (-(rh + p.hfa - ra) / 400));
+    const o = g.hs > g.as ? 1 : g.hs < g.as ? 0 : 0.5;
+    const gd = Math.abs(g.hs - g.as);
+    const k = p.K * (gd > 0 ? Math.log(gd + 1) + 1 : 1);
+    r.set(g.home, rh + k * (o - e));
+    r.set(g.away, ra - k * (o - e));
+  }
+  return r;
+}
+/** the file's ratings with results newer than it replayed on top */
+export const soccerRatings = (recent: SoccerResult[] = []): Map<string, number> => soccerReplay(SOCCER_ELO, recent, SOCCER_ELO.as_of);
+
+/** pregame home / draw / away for a fixture between two clubs the file knows (exact ESPN names: a club never seen is not guessed) */
+export function eloSoccerPregame(home: string, away: string, recent: SoccerResult[] = []): { home: number; draw: number; away: number; est: true; method: string; n: string } | undefined {
+  const r = soccerRatings(recent);
+  const rh = r.get(home), ra = r.get(away);
   if (rh === undefined || ra === undefined) return undefined;
-  const [h, d, a] = eloSoccer1x2(rh + r.hfa - ra, r.scale, r.cut);
-  return { home: h, draw: d, away: a, est: true, method: 'Elo estimate from past results' };
+  const p = SOCCER_ELO;
+  const [h, d, a] = eloSoccer1x2(rh + p.hfa - ra, p.scale, p.cut);
+  return { home: h, draw: d, away: a, est: true, method: `Elo estimate from past results (K ${p.K}, home edge ${p.hfa})`, n: `Checked on ${p.backtest.n.toLocaleString('en-US')} top-5 league matches since ${p.backtest.test_from.slice(0, 4)}: Brier ${p.backtest.brier.toFixed(3)} vs ${p.backtest.brier_base_rate.toFixed(3)} for the usual home / draw / away rates` };
+}
+
+/** pure: an ESPN soccer scoreboard -> its finished games */
+export function soccerResultsFrom(j: { events?: unknown[] }): SoccerResult[] {
+  return rugbyResultsFrom(j).map(({ neutral: _n, ...g }) => g);
 }
 
 // ---------- rugby union (sports audit, Dec 2026) ----------

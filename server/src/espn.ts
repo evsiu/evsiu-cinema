@@ -19,7 +19,7 @@ import type { GameModels, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameL
 import { arr, str, espnCdn, type J } from './json-read';
 import { espnDir } from './portraits';
 import { percentileRank, rankOf } from '../../shared/percentile';
-import { RUGBY_ELO, RUGBY_ELO_LEAGUES, rugbyResultsFrom, type RugbyResult } from './models/elo';
+import { RUGBY_ELO, RUGBY_ELO_LEAGUES, rugbyResultsFrom, SOCCER_ELO, SOCCER_ELO_LEAGUES, soccerResultsFrom, type RugbyResult, type SoccerResult } from './models/elo';
 
 
 const SITE = 'https://site.api.espn.com/apis/site/v2';
@@ -577,7 +577,8 @@ export class EspnSports {
     const [j, d] = await Promise.all([this.rawSummary(l, id), this.game(leagueId, id)]);
     const od = o.useLine ? parseEspnOdds(j, { away: d.game.sides?.[0]?.short ?? '', home: d.game.sides?.[1]?.short ?? '' }, this.now(), l.sport === 'soccer') : undefined;
     const rugbyRecent = l.sport === 'rugby' && d.game.state === 'pre' ? await this.rugbyRecent().catch(() => undefined) : undefined;
-    return gameModels(l, j, d, { useLine: o.useLine, homeSpread: od?.spread?.line, pregameHome: od?.fair?.home, rugbyRecent });
+    const soccerRecent = (SOCCER_ELO_LEAGUES as readonly string[]).includes(l.id) && d.game.state === 'pre' ? await this.soccerRecent().catch(() => undefined) : undefined;
+    return gameModels(l, j, d, { useLine: o.useLine, homeSpread: od?.spread?.line, pregameHome: od?.fair?.home, rugbyRecent, soccerRecent });
   }
   /** club rugby results since the Elo file's date (four leagues, the years since it), read at most every 6 h: the rating keeps up with the season */
   private rugbyRecent(): Promise<RugbyResult[]> {
@@ -586,6 +587,15 @@ export class EspnSports {
       const out: RugbyResult[] = [];
       for (const id of RUGBY_ELO_LEAGUES) for (let y = from; y <= to; y++) out.push(...rugbyResultsFrom(await this.json(`${SITE}/sports/rugby/${id}/scoreboard?dates=${y}&limit=1000`)));
       return out.filter((g) => g.date > RUGBY_ELO.as_of);
+    });
+  }
+  /** top-5 league soccer results since the soccer Elo file's date (the years since it), read at most every 6 h */
+  private soccerRecent(): Promise<SoccerResult[]> {
+    return this.cache.get('sports:soccer-elo-recent', 6 * 3600_000, async () => {
+      const from = Number(SOCCER_ELO.as_of.slice(0, 4)), to = new Date(this.now()).getUTCFullYear();
+      const out: SoccerResult[] = [];
+      for (const id of SOCCER_ELO_LEAGUES) for (let y = from; y <= to; y++) out.push(...soccerResultsFrom(await this.json(`${SITE}/sports/soccer/${id}/scoreboard?dates=${y}&limit=1000`)));
+      return out.filter((g) => g.date > SOCCER_ELO.as_of);
     });
   }
   /** the venue name / city of a game, for the weather lookup */

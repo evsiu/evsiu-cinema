@@ -356,6 +356,8 @@ export function PlayerPage() {
             )}
           </>
         )}
+        {/* a Wikimedia Commons photo carries its author and licence (CC BY / BY-SA): one quiet line at the end of the page */}
+        {data.photoCredit && <p className="pp-credit pp-span" data-testid="pp-credit">{data.photoCredit}</p>}
       </div>
     </div>
   );

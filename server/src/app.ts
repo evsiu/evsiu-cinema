@@ -24,7 +24,8 @@ import { OpenCtx } from './open/ctx';
 import { NflverseStore } from './sync/nflverse';
 import { startNightlySync } from './sync';
 import { resolveVenue, wantsWeather } from './venues';
-import { Portraits, proxyHeadshots, registerPortraitRoute } from './portraits';
+import { Portraits, proxyHeadshots, registerPortraitRoute, soccerLike, wikiPortraitUrl } from './portraits';
+import { WikiPhotos } from './wikiPhoto';
 import { Logos, registerLogoRoute } from './sports-logos';
 import { annotateBlurhash, ImageCache, imageSelfTest, imageSrcs, pickFormat, type ImageSelfTest } from './images';
 import { resolveClientClass, type ClientClass } from '../../shared/quality/caps';
@@ -602,7 +603,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // gets no sports data and so no portrait URL); the route validates, resizes, caches and answers a miss with a 404 the page turns into its silhouette.
   // SPORTS_PORTRAITS=off keeps the old behaviour (the feed's own URLs) and makes the route answer 404.
   const portraitsOn = () => process.env.SPORTS_PORTRAITS !== 'off';
-  const portraits = new Portraits({ dir: join(cfg.cacheDir, 'portraits'), fetchImpl: sportsFetch, log: (l) => app.log.warn(l) });
+  // soccer players ESPN has no photo for: the Wikimedia Commons photo Wikidata lists, strict match + credit (server/src/wikiPhoto.ts)
+  const wikiPhotos = new WikiPhotos(sportsFetch);
+  const wikiFor = async (sport: string, id: string) => { const p = await espn.player(sport, id); return wikiPhotos.find(p.name, p.team?.name); };
+  const portraits = new Portraits({ dir: join(cfg.cacheDir, 'portraits'), fetchImpl: sportsFetch, log: (l) => app.log.warn(l), wiki: async (sport, id) => soccerLike(sport) ? (await wikiFor(sport, id))?.thumb : undefined });
   registerPortraitRoute(app, portraits, signer, portraitsOn);
   // league / team logos: same idea, a closed list of ESPN logo folders (shared/sports-art.ts), WebP with alpha, immutable + ETag
   registerLogoRoute(app, new Logos({ dir: join(cfg.cacheDir, 'logos'), fetchImpl: sportsFetch, log: (l) => app.log.warn(l) }), portraitsOn);
@@ -659,7 +663,18 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const l = String(req.query.league ?? '');
     if (!leagueById(l) || !/^\d{1,12}$/.test(String(req.query.id ?? ''))) throw new HttpError(400, 'Unknown player');
     if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
-    return espn.player(l, String(req.query.id)).then((d) => px(l, d)).catch(() => { throw new HttpError(502, 'This player is unavailable right now'); });
+    const id = String(req.query.id);
+    const d = await espn.player(l, id).then((x) => px(l, x)).catch(() => { throw new HttpError(502, 'This player is unavailable right now'); });
+    // soccer: ESPN has no photo for most players; use the Wikimedia one when it is certainly this player, with its credit. Never fatal.
+    if (portraitsOn() && soccerLike(l)) {
+      try {
+        if (!(await portraits.has(l, id))) {
+          const w = await wikiPhotos.find(d.name, d.team?.name);
+          if (w) { d.headshot = wikiPortraitUrl(l, id, signer); d.photoCredit = w.credit; }
+        }
+      } catch { /* a photo is a nicety */ }
+    }
+    return d;
   });
   // your own ads: mp4s dropped in the ads folder (default <cache>/ads), served to signed-in sessions with Range support
   const adsDir = process.env.ADS_DIR || join(cfg.cacheDir, 'ads');

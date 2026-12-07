@@ -72,6 +72,7 @@ describe('adult routes that need no network', () => {
     expect(await get('nfl')).toMatchObject({ use: 'rank' });
     expect(await get('nhl')).toMatchObject({ shipped: false, use: 'none', ratings: [] });
     expect(await get('mlb')).toMatchObject({ use: 'pregame' });
-    expect((await get('eng.1')).ratings.length).toBeGreaterThan(50);
+    // one league's clubs only (the soccer file holds five leagues; Dec 2026 audit: the Premier League table listed 158 clubs from all five)
+    expect((await get('eng.1')).ratings.length).toBe(20);
   });
 });

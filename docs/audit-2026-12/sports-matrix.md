@@ -15,7 +15,7 @@ Not verified anywhere: real Fire TV (no device access from here), anything only 
 | Football (NCAA) | built L | built L (138 rows) | built | built | built | *fixed* (was empty) U | built | built | ESPN series | ESPN predictor | drive chart | built |
 | Baseball (MLB) | built L (off-season) | built L | built (fixture U) | built | built | built L | built | built | built (own model, est.) | Elo, rank only on league page | diamond, pitch map | built |
 | Hockey (NHL) | built L | built L | built L C | built L C | built L C | built L | built L | built | built (own model, est.) | ESPN predictor (own Elo not shipped: coin flip in testing) | rink shots, xG | built |
-| Soccer (EPL, MLS, La Liga, Bundesliga, Serie A, Ligue 1, UCL, UEL, Liga MX) | built L | built L | built L C | built L C | built L C (portraits poor, see 3) | built L (2 boards) | built L | built (3-way) | built (own Poisson, est.) | built (Elo, est., 2,650 matches) | match rail, shot map | built |
+| Soccer (EPL, MLS, La Liga, Bundesliga, Serie A, Ligue 1, UCL, UEL, Liga MX) | built L | built L | built L C | built L C | built L C (portraits poor, see 3) | built L (2 boards) | built L | built (3-way) | built (own Poisson, est.) | built (Elo, est., rebuilt 7 Dec: 4,160-game test, Brier 0.589 vs 0.650) | match rail, shot map | built |
 | Rugby union (Premiership, Six Nations, RWC) + league (NRL) | built L | built L | built | built | built | n/a (no leaders feed) | built L (Premiership: 0 items) | none in feed | missing | see section 4 | match rail | built |
 | F1 | built L | built L (36 rows) | built | partial (constructors in standings, no team page: no team entity) | built | built L (3 boards) | built L | n/a (no free odds) | n/a | missing (no free data good enough, see 4) | grid and gaps | built |
 | NASCAR, IndyCar | built L | built L | built (field) | n/a | built L (player route 200) | n/a | NASCAR 0 items L | n/a | n/a | missing | leaderboard | built |
@@ -56,7 +56,7 @@ Odds and win probability: per profile, off by default (`shared/types.ts` DEFAULT
 
 | Gap | Tried | Result |
 |---|---|---|
-| Soccer portraits (EPL 2/12 photos ok, La Liga 0/9, Bundesliga 2/12, Serie A 4/12, Ligue 1 1/8, Liga MX 0/10, UCL 3/11, MLS 17/21) | ESPN headshots; TheSportsDB; Wikipedia/Wikimedia Commons | ESPN has none for most; TheSportsDB free key "3" is permanently disabled (403, only a test key or paid); Wikipedia page images work (e.g. Pedri) but are CC BY-SA photos needing credit and name matching: decision 6.3. Fallback today: initials badge in team colours |
+| Soccer portraits (EPL 2/12 photos ok, La Liga 0/9, Bundesliga 2/12, Serie A 4/12, Ligue 1 1/8, Liga MX 0/10, UCL 3/11, MLS 17/21) | ESPN headshots; TheSportsDB; Wikipedia/Wikimedia Commons | ESPN has none for most; TheSportsDB free key "3" is permanently disabled (403, only a test key or paid); Wikimedia Commons photos now used on the player page under a strict Wikidata match with a credit line (7 Dec); elsewhere and on any doubt: initials badge in team colours |
 | US leagues portraits | ESPN | 100% for NBA, WNBA, NFL, MLB, NHL, NCAAF, NCAAM, NCAAW |
 | College football leaders | ESPN byathlete; ESPN site v3 leaders; ESPN core leaders | byathlete values all "-"; site v3 has them: *fixed* |
 | Rugby / racing / tennis / golf / MMA leaders | ESPN | no such feed; tab hidden (correct) |

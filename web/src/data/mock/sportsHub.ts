@@ -406,6 +406,8 @@ export function mockPlayerPage(leagueId: string, id: string, now = Date.now()): 
     note: { headline: sp ? `${name} had a ${sp.unit} to build on` : `${name} posted ${games[0]!.n} points over the weekend`, text: sp ? 'A steady stretch continues.' : 'A steady stretch continues for the guard.' },
     vsLeague: sp ? undefined : { title: 'vs league average', pool: 214, rows: [['PTS', season[8]!, 21.4, 91], ['REB', season[5]!, 4.6, 78], ['AST', season[6]!, 3.9, 84], ['STL', season[7]!, 0.9, 66], ['BLK', stat(0.7), 0.5, 41], ['FG%', season[2]!, 46.8, 58], ['3P%', season[3]!, 35.9, 47], ['FT%', season[4]!, 78.1, 72]].map(([label, value, _avg, pct]) => ({ label: String(label), value: String(value), avg: (Number(value) * (1.25 - 0.5 * Number(pct) / 100)).toFixed(1), pct: Number(pct), rank: Math.max(1, Math.round(214 * (1 - Number(pct) / 100))) })) },
     news: [], next: { id: '900001', start: new Date(now + 86400_000).toISOString(), opp: pool.find((t) => t !== team)![0], home: true, broadcast: 'EVS' },
+    // the BFF credits a Wikimedia photo for soccer players ESPN has none for (demo line, so the page's credit is exercised)
+    ...(l.sport === 'soccer' ? { photoCredit: 'Photo: Demo Photographer, CC BY-SA 4.0, Wikimedia Commons' } : {}),
   };
 }
 

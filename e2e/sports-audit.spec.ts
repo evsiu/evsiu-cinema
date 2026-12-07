@@ -100,3 +100,12 @@ test('R2 predictions: the BFF estimates panel is off by default, shows with Win 
   await open();
   await expect(page.getByTestId('models')).toHaveCount(0);
 });
+
+test('R2 photos: a soccer player with a Wikimedia photo shows its credit at the end of the page; other sports show none', async ({ page }) => {
+  await signIn(page, tv);
+  await page.goto('/sports/player/eng.1/100001?layout=tv');
+  await expect(page.getByTestId('pp-credit')).toContainText(/CC BY-SA 4\.0, Wikimedia Commons/);
+  await page.goto('/sports/player/nba/100001?layout=tv');
+  await expect(page.getByTestId('pp-stage')).toBeVisible();
+  await expect(page.getByTestId('pp-credit')).toHaveCount(0);
+});
