@@ -275,6 +275,7 @@ class LiveBarSmootherTest {
         assertEquals(60_000L, b.windowMs)
         assertEquals(10_000L, b.positionMs)
         val c = s.update(500, 400_000, 60_000, 50_000, 45_000) // a seek 40 s forward in the same window
-        assertEquals(50_000L, c.positionMs)
+        // the playhead jumps at once; only the window edge has crept on by wall-clock time (a quarter second, part eased back)
+        assertTrue(abs(c.positionMs - 50_000L) < 300, "position ${c.positionMs}")
     }
 }
