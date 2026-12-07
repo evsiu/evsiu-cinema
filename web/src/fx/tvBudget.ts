@@ -1,4 +1,4 @@
-// TV cost budget for the swarm loader (docs/firetv-perf-2026-11-06.md). Three small, independent pieces; SwarmLoader.tsx has a hook line for each.
+// TV cost budget for the swarm loader (docs/notes/firetv-perf-2026-11-06.md). Three small, independent pieces; SwarmLoader.tsx has a hook line for each.
 //   1. DPR governor: a Fire TV WebView on a 4K stick reports DPR 2 for a 1920 css px page, so the 700 css px Prepare swarm was a 1400 x 1400
 //      fragment shader (about 4x the pixels of DPR 1) at 30 fps. On a TV the swarm now starts at DPR 1 and may move up to 2 only on a box
 //      that is not a Fire TV, whose GPU probe passed and whose screen is large, and only after a measured trial: if the trial's frame gaps

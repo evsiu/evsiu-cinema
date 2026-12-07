@@ -4,10 +4,10 @@
 // Invariant under test: a corrupted or malicious file is NEVER available once the verifier has looked at it (VERIFY_MODE=on), a good file
 // ends up available, a transiently failed release gets exactly one more chance, a truly dead one never does.
 import { describe, expect, it } from 'vitest';
-import { BlocklistAuditor, MemoryRetryStore, blocklistRetryConfigFromEnv } from '../../server/src/blocklist-audit';
-import { Healer, healerConfigFromEnv } from '../../server/src/healer';
-import { pipelineStats } from '../../server/src/pipeline-stats';
-import { MemoryVerifyStore, Verifier, verifyConfigFromEnv } from '../../server/src/verify';
+import { BlocklistAuditor, MemoryRetryStore, blocklistRetryConfigFromEnv } from '../../server/src/pipeline/blocklist-audit';
+import { Healer, healerConfigFromEnv } from '../../server/src/pipeline/healer';
+import { pipelineStats } from '../../server/src/pipeline/pipeline-stats';
+import { MemoryVerifyStore, Verifier, verifyConfigFromEnv } from '../../server/src/pipeline/verify';
 import { FakeArr, FakeFs, type FileKind } from './pipeline-fakes';
 
 const T0 = Date.parse('2026-11-02T06:00:00Z');

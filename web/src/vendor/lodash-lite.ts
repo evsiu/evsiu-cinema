@@ -2,7 +2,7 @@
 // implementations. `lodash-es` is aliased to this file in web/vite.config.ts. The real ones (sortBy / filter / findKey go
 // through baseIteratee, which drags in isEqual, the property-path parser, Map/Set caches …) were 112 KB of the
 // 512 KB entry chunk (13.7 %, bundle audit Oct 2026); these are ~2 KB. Semantics follow lodash for the call shapes
-// norigin uses (function iteratees on arrays and plain objects); tests/unit/r8-lodash-lite.test.ts checks them
+// norigin uses (function iteratees on arrays and plain objects); tests/unit/ui-foundations.test.ts checks them
 // against lodash-es itself.
 
 type Coll<T> = readonly T[] | Record<string, T> | null | undefined;

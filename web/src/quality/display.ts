@@ -1,4 +1,4 @@
-// Display-independent decode rules (pure, unit-tested in tests/unit/r9-display-rules.test.ts).
+// Display-independent decode rules (pure, unit-tested in tests/unit/display-rules.test.ts).
 //
 // 4K: whether the client may direct-play a 3840×2160 source depends on its DECODER, not on how many pixels the screen
 // has. A 1080p or 1440p monitor on a GPU that decodes 4K smoothly should get the 4K file and downscale it locally:

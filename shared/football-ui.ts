@@ -1,6 +1,6 @@
 // Football helpers for the game page (batch 4): drive efficiency from the drives, passing / rushing / receiving / defence leaders from the box score,
 // the scoring summary by quarter, and field-position words. Counts and sums of what the feed gave: no model, no estimate.
-// Unit tested in tests/unit/b4-football-ui.test.ts.
+// Unit tested in tests/unit/sport-ui.test.ts.
 import type { BoxGroup, BoxRow, Drive, SportSide, TimelineItem } from './sports';
 
 /** a position on the 0..100 field (yards from the team's own goal line) in words: "own 31", "opp 38", "midfield" */

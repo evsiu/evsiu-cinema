@@ -53,7 +53,7 @@ export interface HeadCandidate {
   score?: number;
   itemId?: string;
   title?: string;
-  /** the file is a proven source (server/src/proven.ts) */
+  /** the file is a proven source (server/src/pipeline/proven.ts) */
   proven?: boolean;
 }
 

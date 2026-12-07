@@ -1,7 +1,7 @@
 // Web Push without a dependency: RFC 8291 message encryption (aes128gcm, RFC 8188) + RFC 8292 VAPID, on node:crypto.
 // Used for "Ready to watch" when a profile pressed "Notify me when it's ready" and the browser allowed notifications
 // (secure context only: https://media.evsiu.com, or the installed PWA). Tested by decrypting with the receiver's key
-// in tests/unit/c8-webpush.test.ts.
+// in tests/unit/webpush.test.ts.
 import { createCipheriv, createECDH, createHmac, createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

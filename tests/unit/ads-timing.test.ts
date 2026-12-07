@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AdMemory, breakTick, planBreaks } from '../../shared/ad-breaks';
-import { parseSpliceInfo } from '../../server/src/scte35';
+import { parseSpliceInfo } from '../../server/src/ads/scte35';
 
 /** a time_signal section carrying one segmentation_descriptor (type, optional duration in seconds, delivery_not_restricted flag, optional components) */
 function timeSignal(type: number, durSec: number | undefined, notRestricted: boolean, components = 0): Uint8Array {

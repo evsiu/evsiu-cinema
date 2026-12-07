@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AdTracker } from '../../server/src/adtrack';
-import { SCTE35_EMSG_SCHEME, emsgSpliceEvents, fmp4SegmentInfo, fragmentStartSec, parseEmsgBoxes, parseInit } from '../../server/src/emsg';
+import { AdTracker } from '../../server/src/ads/adtrack';
+import { SCTE35_EMSG_SCHEME, emsgSpliceEvents, fmp4SegmentInfo, fragmentStartSec, parseEmsgBoxes, parseInit } from '../../server/src/ads/emsg';
 import { spliceInsert } from './helpers-scte';
 
 // ---- hand-built ISO-BMFF fixtures ----

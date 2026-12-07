@@ -1,4 +1,4 @@
-// Resume reliability (docs/resume-reliability-2026-11-05.md): the pure rules and the ProgressService behaviour behind them.
+// Resume reliability (docs/notes/resume-reliability-2026-11-05.md): the pure rules and the ProgressService behaviour behind them.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

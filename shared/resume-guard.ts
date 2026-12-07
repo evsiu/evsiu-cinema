@@ -1,4 +1,4 @@
-// Resume reliability helpers (pure; shared by the player, the BFF and their tests). See docs/resume-reliability-2026-11-05.md.
+// Resume reliability helpers (pure; shared by the player, the BFF and their tests). See docs/notes/resume-reliability-2026-11-05.md.
 
 /**
  * A play that resumed from a saved point starts a few seconds BEFORE it (resumeStart's rewind). If the person leaves again before the

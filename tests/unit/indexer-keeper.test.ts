@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IndexerKeeper, keeperConfigFromEnv, keeperGapMs } from '../../server/src/indexer-keeper';
+import { IndexerKeeper, keeperConfigFromEnv, keeperGapMs } from '../../server/src/pipeline/indexer-keeper';
 import { stageFromArr } from '../../shared/prepare-stage';
 
 const cfg = { enabled: true, everySec: 180, minGapMs: 90_000, longTermGapMs: 3_600_000 };

@@ -1,6 +1,6 @@
 // Ephemeral library: what leaves the NAS, and when. Pure (no I/O): the inputs are every profile's progress-ledger rows
 // (shared/ledger.ts — our own reports plus what Jellyfin's Played / position said, imported before each run) and
-// what Radarr / Sonarr have on disk (files, sizes, import dates, queue). server/src/janitor.ts acts on the plan.
+// what Radarr / Sonarr have on disk (files, sizes, import dates, queue). server/src/pipeline/janitor.ts acts on the plan.
 //
 // Owner's rule: nothing streamed stays on the NAS. Retention is purely time-based and SHORT, and does not depend on finishing;
 // the ledger keeps every resume point and watched mark, so a re-request is back at the saved position in seconds (known-good

@@ -1,7 +1,7 @@
 // Fast "no-release": when the arr has nothing acceptable left (every release blocklisted / failed the AltMount fast-fail check,
 // or rejected by size / quality rules) the Preparing state must say so within ~30-40 s instead of "Searching indexers" forever.
 import { describe, expect, it } from 'vitest';
-import { ArrStatus } from '../../server/src/arrstatus';
+import { ArrStatus } from '../../server/src/arr/arrstatus';
 import { isNoRelease, stageFromArr, withStage, type ArrSnapshot } from '../../shared/prepare-stage';
 import type { PrepareEvent } from '../../shared/types';
 

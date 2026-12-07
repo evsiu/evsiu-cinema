@@ -1,6 +1,6 @@
 // Score track (basketball, football): every scoring change of a game on ONE clock, built from the play-by-play, and the exact arithmetic on it
 // (largest leads, lead changes, ties, time in the lead, scoring runs, the margin per quarter). Nothing here is a model: every figure is a count or a
-// sum of points the feed reported, so none of it carries an `est` flag. Unit tested in tests/unit/b4-score-track.test.ts.
+// sum of points the feed reported, so none of it carries an `est` flag. Unit tested in tests/unit/score-track.test.ts.
 import type { GameDetail, ScoreStep, ScoreTrack } from './sports';
 
 /** the clock plan of a league: seconds in one regulation period, how many, and one overtime. Undefined for a sport this module does not draw. */

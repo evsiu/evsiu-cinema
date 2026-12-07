@@ -19,7 +19,7 @@ await build({
 });
 // the blocklist-truth CLI (scripts/blocklist-truth.mjs) as a standalone bundle, for use inside the container
 await build({
-  entryPoints: [fileURLToPath(new URL('../server/src/blocklist-truth.ts', import.meta.url))],
+  entryPoints: [fileURLToPath(new URL('../server/src/pipeline/blocklist-truth.ts', import.meta.url))],
   outfile: fileURLToPath(new URL('../server/dist/blocklist-truth.mjs', import.meta.url)),
   bundle: true,
   platform: 'node',

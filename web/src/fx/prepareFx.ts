@@ -1,4 +1,4 @@
-// What the swarm shows beyond progress (docs/swarm-fx-integration-2026-11-06.md). Pure: PrepareView feeds in what it already knows, this returns
+// What the swarm shows beyond progress (docs/notes/swarm-fx-integration-2026-11-06.md). Pure: PrepareView feeds in what it already knows, this returns
 // the `fx` input for SwarmLoader. Small loaders (< 80 px of canvas) get nothing here: they stay solid and unadorned.
 import type { FxInput } from './swarmFx';
 
