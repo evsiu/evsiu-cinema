@@ -123,6 +123,11 @@ async function measureProfile(browser, name, rate, opts = {}) {
     await page.waitForTimeout(600);
     for (let i = 0; i < downs; i++) { await page.keyboard.press('ArrowDown'); await page.waitForTimeout(120); }
     for (let i = 0; i < rights; i++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(120); }
+    // a short row (My List has a few titles, then See all): step back onto the last title, Enter must open a title page
+    for (let i = 0; i < rights && (await page.evaluate(() => !document.querySelector('[data-focused="true"]')?.closest('[data-testid^="card-"]'))); i++) {
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForTimeout(120);
+    }
     if (dwell) await page.waitForTimeout(dwell);
     const t0 = await page.evaluate(() => performance.now());
     await page.keyboard.press('Enter');

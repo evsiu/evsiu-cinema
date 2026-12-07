@@ -312,7 +312,11 @@ export class AudioSidecar {
         job.lastUse = this.now();
         return { path: join(job.dir, name), startSeg: job.start };
       }
-      if (job.done) return (await this.ready(job, name)) ? { path: join(job.dir, name), startSeg: job.start } : null;
+      if (job.done) {
+        // killed while the check above was reading its playlist (a request for an earlier segment replaced it): follow the new job
+        if (this.jobs.get(key) !== job) continue;
+        return (await this.ready(job, name)) ? { path: join(job.dir, name), startSeg: job.start } : null;
+      }
       if (this.now() > until) return null;
       await new Promise((r) => setTimeout(r, 40));
     }
