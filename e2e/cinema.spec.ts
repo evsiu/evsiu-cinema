@@ -134,12 +134,20 @@ test('focus engine: the focused poster lifts, tilts toward the move and relaxes;
   });
   // down (settled presses: the D-pad takes one move per painted frame) to the first poster rail, past the brand shelf and its Manage stops
   for (let i = 0; i < 8 && !(await page.locator('.row-track .fx.is-focused').count()); i++) await press(page, 'ArrowDown');
+  // the tilt lasts 300 ms before it relaxes: on a slow CI runner the settled press plus the first poll can land after it, so a
+  // MutationObserver started BEFORE the Right records the largest --ry any card was given (it failed on CI 7 Dec, passed locally)
+  await page.evaluate(() => {
+    const w = window as unknown as { __maxRy: number };
+    w.__maxRy = 0;
+    new MutationObserver((ms) => {
+      for (const m of ms) w.__maxRy = Math.max(w.__maxRy, Number((m.target as HTMLElement).style.getPropertyValue('--ry')) || 0);
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style'] });
+  });
   await press(page, 'ArrowRight');
   const card = page.locator('.fx.is-focused').first();
   await expect(card).toBeVisible();
-  // tilt toward the move (rotateY > 0 moving right), then flat again after the 600 ms relax
-  // (the Right may wait one painted frame behind the Downs: poll for the tilt instead of reading it once)
-  await expect.poll(() => page.locator('.fx.is-focused').first().evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--ry'))), { timeout: 1000, intervals: [16] }).toBeGreaterThan(0);
+  // tilt toward the move (rotateY > 0 moving right), then flat again after the relax
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __maxRy: number }).__maxRy), { timeout: 2000 }).toBeGreaterThan(0);
   await expect.poll(() => card.evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--ry'))), { timeout: 3000 }).toBe(0);
   const lift = await card.locator('.fx-lift').evaluate((el) => getComputedStyle(el).transform);
   expect(lift).not.toBe('none');
