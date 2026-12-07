@@ -1,4 +1,4 @@
-// What the Preparing screen may honestly say about time (pure; tests/unit/r33-prepare-eta.test.ts).
+// What the Preparing screen may honestly say about time (pure; tests/unit/prepare-eta.test.ts).
 //
 // Only a release that is really loading has numbers (Radarr / Sonarr's queue: size, sizeleft, timeleft). Everything before it
 // (finding a source, waiting for approval) and after it (adding to the library) has no measurable progress, so the screen shows

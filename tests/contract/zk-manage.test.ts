@@ -14,7 +14,7 @@ import type { HomeData, ManageDeleteView, ManageView } from '../../shared/types'
 import { buildApp } from '../../server/src/app';
 import type { LiveCatalog } from '../../server/src/catalog';
 import { loadConfig } from '../../server/src/config';
-import type { Janitor } from '../../server/src/janitor';
+import type { Janitor } from '../../server/src/pipeline/janitor';
 import * as J from '../fixtures/jellyfin';
 import { fakeArrMovie, fakeArrSeries, startFakeArrs, startFakes } from './fakes';
 

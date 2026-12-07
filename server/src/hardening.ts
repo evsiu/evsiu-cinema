@@ -1,4 +1,4 @@
-// Security review 2026-10 (docs/SECURITY-REVIEW-2026-10.md): request hardening that sits in front of every route.
+// Security review 2026-10 (docs/notes/SECURITY-REVIEW-2026-10.md): request hardening that sits in front of every route.
 //   - log redaction: play tokens, SSE tokens and invite codes never reach the request log
 //   - Host allowlist (DNS rebinding), Origin / Sec-Fetch-Site check on state-changing API calls (CSRF defence in depth)
 //   - security headers on the SPA (CSP, frame-ancestors, nosniff, referrer policy, HSTS behind HTTPS)

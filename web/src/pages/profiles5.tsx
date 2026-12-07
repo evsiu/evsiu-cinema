@@ -2142,7 +2142,7 @@ const breakWhen = (ms: number) => new Date(ms).toLocaleString("en-US", { weekday
 const breakFeedName = (f: string) => (f === "usn" ? "CNN (USN)" : f === "fast" ? "CNN FAST" : f);
 
 /**
- * Every span the picture-based break detector declared (server/src/breaklog.ts), with its start / middle / end picture and Good / False buttons.
+ * Every span the picture-based break detector declared (server/src/ads/breaklog.ts), with its start / middle / end picture and Good / False buttons.
  * Two false ones inside a day switch that feed off (shown here, with a button to switch it back on). Cheap: nothing loads until the admin opens it,
  * and only the pictures of the one span being looked at are fetched.
  */

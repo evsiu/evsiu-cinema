@@ -1,4 +1,4 @@
-// THE loader (docs/swarm-loader-2026-11-05.md): the tightening swarm. One canvas, one renderer, one engine for the life of the
+// THE loader (docs/notes/swarm-loader-2026-11-05.md): the tightening swarm. One canvas, one renderer, one engine for the life of the
 // component, so nothing can flash:
 //   - props only move TARGETS (fx/swarm.ts eases everything); no effect re-runs on progress / art / state / stalled / retry changes
 //   - the canvas is created once; a change of `size` or of the device pixel ratio resizes it and redraws in the same task (never blank)

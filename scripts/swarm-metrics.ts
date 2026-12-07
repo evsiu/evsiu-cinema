@@ -1,4 +1,4 @@
-// Measured numbers behind the variant scores (docs/swarm-loader-2026-11-05.md). Run: npx tsx scripts/swarm-metrics.ts [--write]
+// Measured numbers behind the variant scores (docs/notes/swarm-loader-2026-11-05.md). Run: npx tsx scripts/swarm-metrics.ts [--write]
 // Everything here is computed by the shipped engine + scenes (fx/swarm.ts, fx/swarmScenes.ts), nothing is hand-entered except JUDGE below,
 // which are the viewer's adjustments after looking at the filmstrips (each with its reason).
 import { writeFileSync } from 'node:fs';

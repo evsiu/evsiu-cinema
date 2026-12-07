@@ -5,13 +5,13 @@
 // E16 (second provider), E28 (dub / language), E29, E30, E36, E42, E45 (partly), see the phase 2 doc.
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/hedged-search';
-import { AltMountWatcher } from '../../server/src/arr-events';
-import { Coalescer } from '../../server/src/prepare-gate';
-import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/release-prefilter';
-import { ResolveAhead, resolveConfigFromEnv } from '../../server/src/resolve-ahead';
+import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/pipeline/hedged-search';
+import { AltMountWatcher } from '../../server/src/arr/arr-events';
+import { Coalescer } from '../../server/src/pipeline/prepare-gate';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/pipeline/release-prefilter';
+import { ResolveAhead, resolveConfigFromEnv } from '../../server/src/pipeline/resolve-ahead';
 import { LiveCatalog } from '../../server/src/catalog';
-import { SharedIndexerBudget } from '../../server/src/indexer-budget';
+import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { PROWLARR, SONARR, World } from '../pipeline/world';
 
 /** E## -> [test file, a string from the it() title that proves it] */
@@ -109,7 +109,7 @@ describe('matrix: written out', () => {
   });
 
   it('E23 no TheTVDB / IMDb id: no ID query is built (the hedge stands down, the arr search runs as before)', async () => {
-    const { queryOf } = await import('../../server/src/hedged-search');
+    const { queryOf } = await import('../../server/src/pipeline/hedged-search');
     expect(queryOf({ kind: 'sonarr', season: 1, episode: 3 })).toBeUndefined();
     w.add(103, { title: 'Avatar.S01E03.1080p-A' });
     const out = await mkPf().searchAndGrab({ ...REQ, ids: undefined });

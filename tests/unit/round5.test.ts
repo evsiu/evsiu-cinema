@@ -66,7 +66,7 @@ describe('rate limits and the real client IP', () => {
   });
 });
 
-// (the avatar set moved to tests/unit/r11-avatars.test.ts: Fluent Emoji 3D since round 11)
+// (the avatar set moved to tests/unit/avatars.test.ts: Fluent Emoji 3D since round 11)
 
 describe('guide grid maths', () => {
   const T = Date.UTC(2026, 9, 13, 19, 10);

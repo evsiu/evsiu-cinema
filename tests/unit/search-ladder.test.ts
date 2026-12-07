@@ -1,9 +1,9 @@
-// Fallback ladder (server/src/search-ladder.ts) through the pre-filter, with fake Sonarr / Radarr / Prowlarr / NNTP.
+// Fallback ladder (server/src/pipeline/search-ladder.ts) through the pre-filter, with fake Sonarr / Radarr / Prowlarr / NNTP.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/hedged-search';
-import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv, type PrefilterOutcome, type PrefilterRequest } from '../../server/src/release-prefilter';
-import { NotFoundBook, SearchLadder, ladderConfigFromEnv, softRejection } from '../../server/src/search-ladder';
-import { SharedIndexerBudget } from '../../server/src/indexer-budget';
+import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/pipeline/hedged-search';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv, type PrefilterOutcome, type PrefilterRequest } from '../../server/src/pipeline/release-prefilter';
+import { NotFoundBook, SearchLadder, ladderConfigFromEnv, softRejection } from '../../server/src/pipeline/search-ladder';
+import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { PROWLARR, SONARR, RADARR, World } from '../pipeline/world';
 
 let w: World;

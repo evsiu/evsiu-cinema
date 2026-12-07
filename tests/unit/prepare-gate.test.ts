@@ -1,9 +1,9 @@
 // The user-prepare gate, request coalescing and the background jobs that yield to a waiting person.
 import { describe, expect, it, vi } from 'vitest';
-import { Coalescer, PrepareGate } from '../../server/src/prepare-gate';
-import { BlocklistAuditor, blocklistRetryConfigFromEnv, MemoryRetryStore } from '../../server/src/blocklist-audit';
-import { Verifier, verifyConfigFromEnv } from '../../server/src/verify';
-import { Healer, healerConfigFromEnv } from '../../server/src/healer';
+import { Coalescer, PrepareGate } from '../../server/src/pipeline/prepare-gate';
+import { BlocklistAuditor, blocklistRetryConfigFromEnv, MemoryRetryStore } from '../../server/src/pipeline/blocklist-audit';
+import { Verifier, verifyConfigFromEnv } from '../../server/src/pipeline/verify';
+import { Healer, healerConfigFromEnv } from '../../server/src/pipeline/healer';
 
 describe('PrepareGate', () => {
   it('is busy between begin and end, and expires by itself', () => {

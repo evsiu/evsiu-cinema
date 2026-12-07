@@ -12,8 +12,8 @@ release, but the code, tests and docs are public for reference.
 
 <table>
   <tr>
-    <td><img src="docs/shots-zk-verify/tv-home.png" alt="Home screen on a TV: hero with Play, seasonal collection tiles below" width="100%"></td>
-    <td><img src="docs/shots-zk-verify/tv-sports.png" alt="Sports hub on a TV: live and upcoming games, tonight's schedule and top stories" width="100%"></td>
+    <td><img src="docs/notes/shots-zk-verify/tv-home.png" alt="Home screen on a TV: hero with Play, seasonal collection tiles below" width="100%"></td>
+    <td><img src="docs/notes/shots-zk-verify/tv-sports.png" alt="Sports hub on a TV: live and upcoming games, tonight's schedule and top stories" width="100%"></td>
   </tr>
   <tr>
     <td align="center"><sub>Home (demo data)</sub></td>

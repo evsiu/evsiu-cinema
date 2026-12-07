@@ -1,12 +1,12 @@
-// Break-detector audit trail API (server/src/breakroutes.ts): admin only (Kids 403, no session 401), list / summary / picture / label / feed switch.
+// Break-detector audit trail API (server/src/ads/breakroutes.ts): admin only (Kids 403, no session 401), list / summary / picture / label / feed switch.
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../server/src/app';
-import { FRAME_BYTES } from '../../server/src/breakdetect';
-import type { BreakLog } from '../../server/src/breaklog';
+import { FRAME_BYTES } from '../../server/src/ads/breakdetect';
+import type { BreakLog } from '../../server/src/ads/breaklog';
 import { loadConfig } from '../../server/src/config';
 import * as J from '../fixtures/jellyfin';
 import { startFakes } from './fakes';

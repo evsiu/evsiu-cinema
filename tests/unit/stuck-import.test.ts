@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { StuckImportWatchdog, stuckConfigFromEnv, type QueueRecord } from '../../server/src/stuck-import';
-import { MemoryHealNotes, blocklistRetryConfigFromEnv, classifyEntry, classifyHealReason } from '../../server/src/blocklist-audit';
+import { StuckImportWatchdog, stuckConfigFromEnv, type QueueRecord } from '../../server/src/pipeline/stuck-import';
+import { MemoryHealNotes, blocklistRetryConfigFromEnv, classifyEntry, classifyHealReason } from '../../server/src/pipeline/blocklist-audit';
 
 const NOW = Date.parse('2026-11-02T12:00:00Z');
 const cfg = { enabled: true, everySec: 20, stuckSec: 240, workers: 2, maxPerTick: 2 };
