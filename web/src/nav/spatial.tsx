@@ -7,6 +7,7 @@ import { scrollTo as animateScroll } from './scrollAnim';
 import { focusKick } from './focusfx';
 import { OPPOSITE, pickFirst, pickNext, type Box, type Cand, type Dir } from './dpad';
 import { dirOfKey, isBackKey, isSelectKey } from './keys';
+import { noteOk, pressGuard } from './okPress';
 import { inputIsTouch, railRevealLeft } from './railReveal';
 import { noteFocus } from './restore';
 import './perfProbe';
@@ -37,8 +38,9 @@ export function initSpatialNav(): void {
   window.addEventListener('keydown', (e) => {
     if (e.repeat || !isSelectKey(e)) return;
     pending.length = 0;
-    okPress = { at: performance.now(), key: getCurrentFocusKey() };
+    noteOk();
   }, true);
+  window.addEventListener('keyup', (e) => isSelectKey(e) && noteOk(), true);
   // OK held down: Android repeats the key (~every 50 ms after ~0.5 s) and the engine presses the focused control on every keydown, so a held OK
   // toggled a setting back and forth, added a title to My List and removed it, pushed the player route twice. Only the first keydown of a press
   // counts. (The player owns its own keys and may use a held OK; it keeps every repeat. Text fields keep theirs too.)
@@ -481,18 +483,6 @@ type FocusableProps = {
 
 /** the focus key that had focus before the current one (the sidebar uses it to restore content focus) */
 let currentKey: string | null = null;
-
-/** the last OK press from the remote: when, and on which control the D-pad ring was */
-let okPress: { at: number; key: string | null } = { at: -1e9, key: null };
-/**
- * A click that follows an OK press by a moment is that same press arriving a second time: some TV web views (the Fire TV app's) click the
- * DOM-focused element for OK as well. The engine has already pressed the ring's control, so this one is dropped: on the ring's control it
- * would run the action twice, and on another control (DOM focus trails the ring by a frame on a slow TV) it opened the last card's
- * film instead of the row's See all (7 Dec 2026). Pointer and touch clicks are never near an OK press and pass.
- */
-export function pressGuard(now = performance.now()): boolean {
-  return now - okPress.at < 600 && okPress.key !== null;
-}
 
 /** keys handed to Focusables that were given none: derived from the control's own label / test id (+ the order it mounted in), so they are the same on every visit and position restore can find the control again. */
 // A key is held by a mounted control (liveKeys) or reserved by a render that has not committed yet (pendingKeys). React throws a render away

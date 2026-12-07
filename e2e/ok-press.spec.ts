@@ -21,9 +21,12 @@ test("OK on a row's See all opens the list, even when the web view also clicks t
   // the TV state: DOM focus still on the last card (a frame behind the ring), and the web view's own click on it right after OK
   const card = page.locator('[data-row-id="mylist"] .poster-card').last();
   const cardId = await card.getAttribute('data-testid');
-  await card.evaluate((el) => (el as HTMLElement).focus());
+  // the web view's click comes with the key itself (before the app can navigate away), so it is sent from a keyup listener
+  await card.evaluate((el) => {
+    (el as HTMLElement).focus();
+    window.addEventListener('keyup', (e) => e.key === 'Enter' && (el as HTMLElement).click(), { once: true });
+  });
   await page.keyboard.press('Enter');
-  await card.evaluate((el) => (el as HTMLElement).click());
   await expect(page).toHaveURL(/\/mylist$/);
   await page.waitForTimeout(800);
   await expect(page).toHaveURL(/\/mylist$/);
