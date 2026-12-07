@@ -8,6 +8,7 @@
 // (Tizen UA, glass-lite, 4× CPU) and steady-state fps of the hero (with / without Ken Burns) and rows are reported.
 // Results → test-results/animations.json (BENCHMARKS.md quotes them).
 import { expect, test, type Page } from '@playwright/test';
+import { press } from './support/dpad';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 test.describe.configure({ mode: 'serial' });
@@ -157,26 +158,27 @@ test('focus in / out: poster scale 1.10 + lift −8 px in 300 ms, tile 1.08, out
 });
 
 test('full glass: tilt toward the move + parallax art + sheen, relaxing over 600 ms; the idle wobble starts after 1.2 s', async ({ page }) => {
-  await signIn(page, '?glass=full');
-  await page.keyboard.press('ArrowDown'); // Seasons & holidays, then the brand shelf
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowDown'); // Up Next's cards
-  await page.waitForTimeout(400);
-  // the tilt toward the move shows right after the press and then relaxes: catch it with a rAF poll
+  await signIn(page, '?glass=full&fx=full');
+  // down to the first rail of cards (settled presses: past the seasons and brand shelves and Up Next's Manage button)
+  for (let i = 0; i < 8 && !(await page.locator('.row-track .fx.is-focused').count()); i++) await press(page, 'ArrowDown');
+  await page.waitForTimeout(800); // the row's remaining cards mount on an idle callback: not inside the measured frames
+  // the move sets the tilt toward it (--ry, which drives the parallax art) right after the press, then relaxes: catch it with a rAF poll.
+  // Since the Apple TV restyle (appletv.css: lift + glow) the card itself lifts (scale 1.055, up 2 px) instead of rotating in 3D.
   const tiltP = page.evaluate(
     () =>
-      new Promise<string>((resolve) => {
+      new Promise<number>((resolve) => {
         const t0 = performance.now();
         const look = () => {
-          const tr = getComputedStyle(document.querySelector('.fx.is-focused .fx-tilt') ?? document.body).transform;
-          if (tr.startsWith('matrix3d') || performance.now() - t0 > 600) return resolve(tr);
+          const ry = Number((document.querySelector('.fx.is-focused') as HTMLElement | null)?.style.getPropertyValue('--ry') || 0);
+          if (ry > 0 || performance.now() - t0 > 600) return resolve(ry);
           requestAnimationFrame(look);
         };
         look();
       }),
   );
   await pace(page, 'tilt + sheen (desktop, full glass)', () => page.keyboard.press('ArrowRight'), 300);
-  expect(await tiltP).toMatch(/^matrix3d/); // perspective + rotate
+  expect(await tiltP).toBeGreaterThan(0); // toward the move (right)
+  await expect.poll(async () => (await styleOf(page, '.fx.is-focused .fx-tilt', ['transform']))!.transform).toMatch(/^matrix\(1\.05/); // the lift
   expect((await styleOf(page, '.is-focused .fx-sheen', ['opacity']))!.opacity).toBe('1');
   const art = (await styleOf(page, '.is-focused .fx-art', ['transform']))!.transform;
   expect(art).not.toBe('none');
@@ -189,12 +191,9 @@ test('full glass: tilt toward the move + parallax art + sheen, relaxing over 600
 
 test('glass-lite (TVs): scale + shadow + sheen only — no tilt, no parallax, no wobble', async ({ page }) => {
   await signIn(page, '?glass=lite');
-  await page.keyboard.press('ArrowDown'); // Seasons & holidays (Home's first stop under the hero since v39)
-  await page.keyboard.press('ArrowDown'); // brand shelf
-  await page.keyboard.press('ArrowDown'); // Up Next (16:9)
-  await page.keyboard.press('ArrowDown'); // Recently played (a row's Manage button is no stop on the way down: FTV-4)
-  await page.keyboard.press('ArrowDown'); // the first poster row
-  await page.keyboard.press('ArrowRight');
+  // down to the first poster row (settled presses), then one card right
+  for (let i = 0; i < 10 && !(await page.locator('.poster-card.is-focused, .top10-card.is-focused').count()); i++) await press(page, 'ArrowDown');
+  await press(page, 'ArrowRight');
   await page.waitForTimeout(1600);
   expect(parseMatrix((await styleOf(page, '.is-focused .fx-lift', ['transform']))!.transform).scale).toBeCloseTo(1.1, 2);
   expect((await styleOf(page, '.is-focused .fx-tilt', ['transform']))!.transform).toBe('none');
@@ -207,9 +206,8 @@ test('glass-lite (TVs): scale + shadow + sheen only — no tilt, no parallax, no
 
 test('page backdrop: crossfade 600 ms, debounced 250 ms (fast moves don’t thrash it)', async ({ page }) => {
   await signIn(page);
-  await page.keyboard.press('ArrowDown'); // Seasons & holidays, then the brand shelf
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowDown'); // Up Next's cards
+  // down to the first rail of cards (settled presses: past the seasons and brand shelves and Up Next's Manage button)
+  for (let i = 0; i < 8 && !(await page.locator('.row-track .fx.is-focused').count()); i++) await press(page, 'ArrowDown');
   await page.waitForTimeout(900);
   const onBefore = await page.evaluate(() => [...document.querySelectorAll('.pb-layer')].findIndex((x) => x.classList.contains('on')));
   expect((await styleOf(page, '.pb-layer', ['transition-duration', 'transition-property']))).toEqual({ 'transition-duration': '0.6s', 'transition-property': 'opacity' });
@@ -303,12 +301,11 @@ async function loopLag(page: Page) {
 test.describe('FLIP timing', () => {
   test.describe.configure({ retries: 2 });
   test('FLIP poster → title (400 ms zoom, then fade) and the reverse zoom into the card on Back; page push 400 ms', async ({ page }) => {
-    await signIn(page, '?glass=full');
-    await page.keyboard.press('ArrowDown'); // Seasons & holidays (Home's first stop under the hero since v39)
-    await page.keyboard.press('ArrowDown'); // brand shelf
-    await page.keyboard.press('ArrowDown'); // Up Next (16:9)
-    await page.keyboard.press('ArrowDown'); // Recently played (a row's Manage button is no stop on the way down: FTV-4)
-    await page.keyboard.press('ArrowDown'); // the first poster row
+    await signIn(page, '?glass=full&fx=full');
+    // down to the first poster row, one settled press at a time (the D-pad takes one move per painted frame; the stops on the way are
+    // Seasons & holidays, the brand shelf, Up Next and Recently played with their Manage buttons)
+    const onPoster = () => page.locator('.poster-card.is-focused, .top10-card.is-focused').count();
+    for (let i = 0; i < 10 && !(await onPoster()); i++) await press(page, 'ArrowDown');
     await page.waitForTimeout(500);
     await expect(page.locator('.poster-card.is-focused, .top10-card.is-focused')).toHaveCount(1);
     // the zoom copies the poster that is on screen: it needs that picture decoded (a cold, loaded machine otherwise opens the title with no zoom)
@@ -380,7 +377,8 @@ test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip sli
   await expect(page.locator('.vp.show')).toHaveCount(0, { timeout: 7000 }); // hides after 4 s of playing
   await expect.poll(async () => (await styleOf(page, '.vp-bottom', ['opacity']))!.opacity, { timeout: 2000 }).toBe('0');
   // reported, not budgeted: video decoding in software competes with the transport fade for this sandbox's 2 vCPUs
-  await pace(page, 'player transport show + tab strip (desktop, video playing)', () => page.keyboard.press('ArrowDown'), 400, { budget: false });
+  // Menu opens the tab strip (Down at the bar's bottom edge no longer does: the Fire TV bug, playerKeys.ts)
+  await pace(page, 'player transport show + tab strip (desktop, video playing)', () => page.keyboard.press('ContextMenu'), 400, { budget: false });
   await expect(page.locator('.vp-strip')).toBeVisible();
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.vp-strip')!).animationName)).toBe('strip-in');
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.vp-strip')!).animationDuration)).toBe('0.4s');
@@ -404,14 +402,13 @@ test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip sli
 test('prefers-reduced-motion: focus, sidebar, Ken Burns, page push and FLIP don’t move — opacity changes only', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await signIn(page, '?glass=full');
-  await page.keyboard.press('ArrowDown'); // Seasons & holidays, then the brand shelf
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowDown'); // Up Next's cards
+  // down to the first poster row (settled presses; Enter on a poster opens its title page, on Up Next it would play)
+  for (let i = 0; i < 10 && !(await page.locator('.poster-card.is-focused, .top10-card.is-focused').count()); i++) await press(page, 'ArrowDown');
   await page.waitForTimeout(300);
   expect((await styleOf(page, '.is-focused .fx-lift', ['transition-duration']))!['transition-duration']).toBe('0s');
   expect((await styleOf(page, '.is-focused .fx-tilt', ['transform']))!.transform).toBe('none');
   expect(await page.evaluate(() => (document.querySelector('.hero-img.kenburns') as HTMLElement | null)?.getAnimations().map((a) => (a as CSSAnimation).animationName) ?? [])).not.toContain('kenburns');
-  expect((await styleOf(page, '.sidebar', ['transition-property']))!['transition-property']).toBe('opacity, visibility');
+  // (the sidebar is gone: the top tab bar replaced it; its reduced-motion rule in apple.css / round9.css has nothing to match)
   expect((await styleOf(page, '.main', ['transition-property']))!['transition-property']).toBe('opacity, visibility');
   await expect(page.locator('.poster-card.is-focused, .top10-card.is-focused, .land-card.is-focused')).toHaveCount(1);
   await page.keyboard.press('Enter');
@@ -426,7 +423,7 @@ test.describe('TV mode (Tizen UA, glass-lite, 4× CPU) — frame pacing reported
     const cdp = await page.context().newCDPSession(page);
     await signIn(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-    await page.keyboard.press('ArrowDown'); // Seasons & holidays, then the brand shelf
+    await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
     await page.keyboard.press('ArrowDown');
     await page.waitForTimeout(500);
     await pace(page, 'focus-move (TV, 4× CPU)', async () => {
@@ -473,9 +470,10 @@ for (const mode of ['desktop', 'TV'] as const) {
       expect(await kb()).toBe(false);
       await throttle(4);
       await fps('hero idle, glass-lite (no Ken Burns)', null);
-      await page.keyboard.press('ArrowDown'); // Seasons & holidays, then the brand shelf
+      await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
       await page.keyboard.press('ArrowDown');
-      await page.keyboard.press('ArrowDown'); // Up Next's cards
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown'); // Up Next's cards (past its Manage button: zk-manage)
       await page.waitForTimeout(800);
       await fps('rows idle, glass-lite', null);
       await fps('rows moving (6 × Right), glass-lite', async () => {
@@ -485,15 +483,18 @@ for (const mode of ['desktop', 'TV'] as const) {
         }
       }, 400);
       await throttle(1);
-      // full glass: Ken Burns runs while the hero has focus and pauses in the rows / offscreen
-      await signIn(page, '?glass=full');
+      // full glass: Ken Burns runs while the hero has focus and pauses in the rows / offscreen (fx=full: Effects Auto is lite on a
+      // 4-core runner and on TVs, and lite has no Ken Burns)
+      await signIn(page, '?glass=full&fx=full');
       await page.mouse.move(0, 0);
-      expect(await kb()).toBe(true);
+      // the TV layout holds the hero picture still (tv.css: a 1080p repaint every frame is too much for a Fire Stick)
+      expect(await kb()).toBe(mode !== 'TV');
       await throttle(4);
       await fps('hero idle, full glass (Ken Burns)', null);
-      await page.keyboard.press('ArrowDown'); // Seasons & holidays, then the brand shelf
+      await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
       await page.keyboard.press('ArrowDown');
-      await page.keyboard.press('ArrowDown'); // Up Next's cards
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown'); // Up Next's cards (past its Manage button: zk-manage)
       await page.waitForTimeout(800);
       expect(await page.evaluate(() => document.querySelector('.hero')!.classList.contains('idle'))).toBe(true);
       await fps('rows idle, full glass (Ken Burns paused)', null);

@@ -2,7 +2,7 @@
 import {
   FocusContext, init, setFocus as engineSetFocus, setKeyMap, getCurrentFocusKey, doesFocusableExist, useFocusable, type UseFocusableConfig,
 } from '@noriginmedia/norigin-spatial-navigation';
-import React, { createElement, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import React, { createElement, useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { scrollTo as animateScroll } from './scrollAnim';
 import { focusKick } from './focusfx';
 import { OPPOSITE, pickFirst, pickNext, type Box, type Cand, type Dir } from './dpad';
@@ -141,6 +141,9 @@ let trail: Step[] = [];
 /** where the vertical run started (its x centre): the column Up / Down hold to across rows of differently sized cards */
 let runX: number | null = null;
 const vert = (d: Dir) => d === 'up' || d === 'down';
+/** the page control Up left for the top bar: Down from the bar returns to it, however far Left / Right moved along the bar meanwhile */
+let chromeEntry: string | null = null;
+const isChrome = (key: string) => !!elementOf(key)?.closest('.tabbar-wrap');
 
 function reverseOf(cur: string, dir: Dir): Step | null {
   const top = trail[trail.length - 1];
@@ -158,9 +161,10 @@ export function nextFocusKey(cur: string, dir: Dir, commit = false): string | nu
   const from: Box = { l: r.left, t: r.top, r: r.left + r.width, b: r.top + r.height };
   const scope: ParentNode = el.closest('[data-boundary]') ?? document;
   const rev = reverseOf(cur, dir);
-  const prefer = rev ? rev.from : lastMove && lastMove.to === cur && OPPOSITE[lastMove.dir] === dir ? lastMove.from : null;
-  const anchor = anchorFor(cur, dir);
   const inChrome = !!el.closest('.tabbar-wrap');
+  const back = inChrome && dir === 'down' && chromeEntry && elementOf(chromeEntry) ? chromeEntry : null;
+  const prefer = rev ? rev.from : lastMove && lastMove.to === cur && OPPOSITE[lastMove.dir] === dir ? lastMove.from : back;
+  const anchor = anchorFor(cur, dir);
   let to: string | null = null;
   // an unmounted row in the way is built and the press is worked out again (at most a few rows of them)
   for (let round = 0; round < 8; round++) {
@@ -294,13 +298,16 @@ function onArrowKey(e: KeyboardEvent): void {
     else {
       if (trail.length && trail[trail.length - 1].to !== cur) trail = [];
       trail.push({ from: cur, to, dir });
-      if (trail.length > 60) trail.shift();
+      if (trail.length > 500) trail.shift(); // a long grid (Browse: 90 rows) must still retrace to the filters it came from
     }
   } else {
     trail = [];
     runX = null;
   }
   lastMove = { from: cur, to, dir };
+  const toChrome = isChrome(to);
+  if (toChrome && !isChrome(cur)) chromeEntry = cur;
+  else if (!toChrome) chromeEntry = null;
   // a row that has nothing under the run's column (a lone list on the right, a shorter rail) takes the column over: the run continues from where it landed
   if (vert(dir) && runX !== null) {
     const te = elementOf(to);
@@ -468,20 +475,45 @@ type FocusableProps = {
 let currentKey: string | null = null;
 
 /** keys handed to Focusables that were given none: derived from the control's own label / test id (+ the order it mounted in), so they are the same on every visit and position restore can find the control again. */
-const autoKeys = new Set<string>();
+// A key is held by a mounted control (liveKeys) or reserved by a render that has not committed yet (pendingKeys). React throws a render away
+// when something interrupts it (a row built in a transition, cards.tsx, is restarted after every key press that lands meanwhile), so a
+// reservation that never committed is dropped at the next commit; otherwise the restarted row took "#1" and its controls changed their
+// keys every time they scrolled back in (the way back up lost its column, position restore lost the control).
+const liveKeys = new Map<string, number>();
+const pendingKeys = new Map<string, number>();
+let sweepQueued = false;
+function sweepPending(): void {
+  if (sweepQueued || !pendingKeys.size) return;
+  sweepQueued = true;
+  // after the commit in progress: every render that committed has moved its keys to liveKeys by then, and any other render was discarded
+  queueMicrotask(() => {
+    sweepQueued = false;
+    pendingKeys.clear();
+  });
+}
+const keyTaken = (k: string, now: number) => liveKeys.has(k) || now - (pendingKeys.get(k) ?? -Infinity) < 2000;
 function useAutoKey(given: string | undefined, label: string | undefined, testId: string | undefined): string | undefined {
   const base = given ? undefined : (label || testId || '').replace(/[^A-Za-z0-9_]+/g, '-').slice(0, 40) || undefined;
   const ref = useRef<string | undefined>(undefined);
   if (base && ref.current === undefined) {
+    const now = performance.now();
     let i = 0;
-    while (autoKeys.has(`ak:${base}#${i}`)) i++;
+    while (keyTaken(`ak:${base}#${i}`, now)) i++;
     ref.current = `ak:${base}#${i}`;
-    autoKeys.add(ref.current);
+    pendingKeys.set(ref.current, now);
   }
-  useEffect(() => () => {
-    if (ref.current) autoKeys.delete(ref.current);
-    ref.current = undefined;
-  }, []);
+  useLayoutEffect(() => {
+    const k = ref.current;
+    if (!k || given) return;
+    pendingKeys.delete(k);
+    liveKeys.set(k, (liveKeys.get(k) ?? 0) + 1);
+    return () => {
+      const n = (liveKeys.get(k) ?? 1) - 1;
+      if (n > 0) liveKeys.set(k, n);
+      else liveKeys.delete(k);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(sweepPending);
   return given ?? ref.current;
 }
 

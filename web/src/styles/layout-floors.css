@@ -292,3 +292,24 @@ html.layout-tv body .sx2 .gm-clockline.big,
 html.layout-tv body .sx2 .gx-mid.live { font-size: max(var(--tv-dat, 28px), 1.3rem) !important; }
 html:not(.layout-tv) body .sx2 .lm-title .lg-kicker { letter-spacing: 0.14em; white-space: normal; overflow-wrap: anywhere; }
 html.layout-tv body .sx2 .lm-title .lg-kicker { white-space: normal; overflow-wrap: anywhere; } /* the 720p TV label floor (15px) with the wide tracking no longer fits one line */
+
+/* ---- Dec 2026 e2e repair: newer pieces the layout audits (b5-app-layout, r45-phone-tablet, r16-spacing) found under the floors ---- */
+/* TV: a row's item count is a figure (28 px; 19 px at 1280x720) */
+html.layout-tv .row-title .count, html.layout-tv .cast-tabs .count { font-size: var(--tv-dat) !important; }
+/* phone / tablet / desktop: the person page's links, tags and timeline, the search tiles' blurb, the seasonal "soon" line and the Preparing ledger's figure */
+html:not(.layout-tv) .person-links > a,
+html:not(.layout-tv) .psn-tag,
+html:not(.layout-tv) .psn-tag > b,
+html:not(.layout-tv) .psn-tl-label,
+html:not(.layout-tv) .psn-tl-ends > span,
+html:not(.layout-tv) .row-title .count,
+html:not(.layout-tv) .cast-tabs .count,
+html:not(.layout-tv) .sm-tile-blurb,
+html:not(.layout-tv) .bt-soon,
+html:not(.layout-tv) .ledger-fig { font-size: 14px !important; }
+/* touch: the person page's external links are a finger tall */
+@media (pointer: coarse) {
+  html:not(.layout-tv) .person-links > a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+/* the Preparing actions: the focused button's lift (scale) must not close the gap to its neighbour (r16: at least 6 px) */
+.prepare-actions { gap: 1.2rem; }

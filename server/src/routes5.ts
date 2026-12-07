@@ -119,7 +119,7 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
   });
   app.put<{ Body: { settings?: unknown } }>(API.settings, async (req) => {
     const s = session(req);
-    limit('request', s.userId);
+    limit('settings', s.userId);
     const v = req.body?.settings;
     if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'settings must be an object');
     const bad = holdMsError(v as Record<string, unknown>);

@@ -276,7 +276,14 @@ html.kbd .icon-btn.is-focused, html.kbd .avatar-btn.is-focused { outline: 0; tra
   font-weight: 500;
   letter-spacing: 0;
   box-shadow: var(--atv-top-light), 0 10px 26px -12px rgba(0, 0, 0, 0.6);
-}.page:not(.sx2) .btn-circle,
+}
+/* day theme: the primary action stays solid ink (round8.css). The un-guarded selectors at the top of the block above also matched in day
+   and turned Play into translucent white glass on the light page */
+:root[data-theme='day'] :is(.page:not(.sx2), .vp, .prepare, .profiles-page, .modal, .tmenu) :is(.btn-capsule:not(.btn-circle), .btn-primary):not(.skeleton-btn) {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.page:not(.sx2) .btn-circle,
 .vp .btn-circle,
 .prepare .btn-circle,
 .profiles-page .btn-circle,

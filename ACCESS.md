@@ -7,14 +7,15 @@ One address everywhere: **`https://media.evsiu.com`**.
 - **HTTPS everywhere:** the name has a real certificate (Let's Encrypt through NPM), so *Add to Home Screen*, *Install app* and offline downloads work at home and on Tailscale.
 - **Without Tailscale:** the address still opens the app through the Cloudflare tunnel, behind Cloudflare Access (email code). You can browse, request titles and manage profiles, but **video is blocked on that path**: Cloudflare's terms don't allow it, and T-Mobile's ~18 Mbps upload couldn't carry it anyway.
 
-The direct LAN fallback is `http://192.168.12.91:8095`. It works at home even if DNS is down, but it is plain HTTP: browsers won't install the app or keep offline downloads from it.
+The direct LAN fallback is `http://<LXC_IP>:8095`. It works at home even if DNS is down, but it is plain HTTP: browsers won't install the app or keep offline downloads from it.
+(`<LXC_IP>`, `<NAS_IP>` and other angle-bracket addresses are your real LAN values, kept out of git in `local/network.env`; see [RUNBOOK](deploy/RUNBOOK.md).)
 
 | Where you are | What to do first | Video? |
 |---|---|---|
 | Home Wi-Fi or Ethernet | nothing | yes, full quality (remuxes, Atmos) |
 | Away, on Tailscale | open the Tailscale app → Connect | yes, capped at about 8 Mbps per stream by the home upload (two at once) |
-| Sausalito house, TV with a streaming box | Tailscale on the box (Fire TV, Shield, Apple TV) | yes, same cap |
-| Sausalito house, Samsung/LG app | needs the site-to-site router there ([RUNBOOK §8.6](deploy/RUNBOOK.md)) | yes, same cap |
+| Second house, TV with a streaming box | Tailscale on the box (Fire TV, Shield, Apple TV) | yes, same cap |
+| Second house, Samsung/LG app | needs the site-to-site router there ([RUNBOOK §8.6](deploy/RUNBOOK.md)) | yes, same cap |
 | Away, no Tailscale | sign in with Cloudflare Access | browse and request only |
 
 Guests: an admin creates an invite in **Settings → Profiles & sharing → Invite someone**. The guest opens the link, picks a name and avatar, and gets their own profile, My List and Continue Watching. For video from outside your home, share the NAS node with them in Tailscale (admin console → Machines → Share).
@@ -27,8 +28,8 @@ The evsiu Media Android TV app has the native player: 4K HDR10, HDR10+ and Dolby
 
 1. **Settings → My Fire TV → About.** Click the device name 7 times to unlock **Developer options**.
 2. **Settings → My Fire TV → Developer options → Install unknown apps → Downloader: On.** First install **Downloader** (by AFTVnews) from the Appstore.
-3. Open Downloader and enter **`http://192.168.12.91:8095/get/firetv`**. It installs the latest build (the NAS fetches every new CI build and checks its SHA-256 first). Open it.
-4. First run: the app finds the server on the LAN, or you enter `http://192.168.12.91:8095`. Pick your profile.
+3. Open Downloader and enter **`http://<LXC_IP>:8095/get/firetv`**. It installs the latest build (the NAS fetches every new CI build and checks its SHA-256 first). Open it.
+4. First run: the app finds the server on the LAN, or you enter `http://<LXC_IP>:8095`. Pick your profile.
 5. Best picture and sound, under **Settings → Display & Sounds**:
    - Display → **Match Original Frame Rate: On**
    - Dynamic Range Settings → **Adaptive**
@@ -43,7 +44,7 @@ Limits: Fire TV can't pass through lossless TrueHD or DTS-HD. Those films play t
 
 Same app (`/get/android`).
 
-- **Shield:** open `http://192.168.12.91:8095/get/android` in a browser such as TV Bro, or use *Send Files to TV* from your phone, or `adb install`.
+- **Shield:** open `http://<LXC_IP>:8095/get/android` in a browser such as TV Bro, or use *Send Files to TV* from your phone, or `adb install`.
 - **Google TV devices:** enable Developer options (Settings → System → About → Android TV OS build, click 7 times), allow unknown apps for the file manager or Downloader, then open the same link.
 - **Shield is the best box for audio:** it passes through lossless **TrueHD Atmos and DTS-HD MA / DTS:X**.
   - Settings → Display & Sound → Advanced → **Match content frame rate: Seamless only** (or Always), and **Dynamic range: Match content**.
@@ -89,7 +90,7 @@ A native SwiftUI app ([clients/apple-tv/APPLE-TV.md](clients/apple-tv/APPLE-TV.m
 - **Free Apple ID:** the app must be re-installed every 7 days.
 - **Apple Developer, $99/yr:** it stays installed for a year; TestFlight works too.
 
-Zero-effort alternative today: **Swiftfin** (free) or **Infuse** (best audio and picture) pointed at Jellyfin `http://192.168.12.91:8096`. Your Continue Watching stays in sync, because the app writes progress back to Jellyfin.
+Zero-effort alternative today: **Swiftfin** (free) or **Infuse** (best audio and picture) pointed at Jellyfin `http://<LXC_IP>:8096`. Your Continue Watching stays in sync, because the app writes progress back to Jellyfin.
 
 Settings → Video and Audio → **Match Content: Range and Frame Rate On**. Apple TV converts TrueHD and DTS to multichannel PCM or DD+, so there's no lossless bitstream.
 
@@ -122,8 +123,8 @@ Profiles, avatars and PINs, My List, Continue Watching with resume points, reque
 | Symptom | Fix |
 |---|---|
 | "Goes through the Cloudflare tunnel" / no video away from home | Turn on Tailscale. Still the tunnel with Tailscale on? The split-DNS entry for `evsiu.com` is missing or the subnet route isn't approved ([RUNBOOK §8.5](deploy/RUNBOOK.md)). |
-| No *Install app* / *Add to Home Screen*, downloads vanish | You're on `http://192.168.12.91:8095`. Use `https://media.evsiu.com`. |
-| App can't find the server | Use `http://192.168.12.91:8095`. Check the media container is up: `pct status 120` on the Proxmox host. |
+| No *Install app* / *Add to Home Screen*, downloads vanish | You're on `http://<LXC_IP>:8095`. Use `https://media.evsiu.com`. |
+| App can't find the server | Use `http://<LXC_IP>:8095`. Check the media container is up: `pct status 120` on the Proxmox host. |
 | Fire TV app won't install | Unknown apps must be allowed for Downloader. A Vega OS stick can't sideload. |
 | Downloader gets a text page "No Android TV APK is published" | The NAS hasn't fetched a build yet: `docker compose logs apk-fetch` (RUNBOOK §11, "TV apps"). |
 | No Atmos on the soundbar | Soundbar on the TV's eARC port, TV audio set to Pass-Through or Auto, Fire TV Surround **Best Available**. |

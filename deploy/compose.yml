@@ -66,7 +66,7 @@ services:
       WIREGUARD_ADDRESSES: ${MULLVAD_WG_ADDRESSES:?set MULLVAD_WG_ADDRESSES}
       SERVER_CITIES: ${MULLVAD_CITIES:-Phoenix AZ}
       VPN_INTERFACE: tun0           # qBittorrent binds to it (kill switch #2)
-      FIREWALL_OUTBOUND_SUBNETS: ${LAN_SUBNET:-192.168.12.0/24},${MEDIA_SUBNET:-172.30.0.0/24}
+      FIREWALL_OUTBOUND_SUBNETS: ${LAN_SUBNET:?set LAN_SUBNET in .env},${MEDIA_SUBNET:-172.30.0.0/24}
       HEALTH_VPN_DURATION_INITIAL: 20s
       UPDATER_PERIOD: 24h
     ports:
@@ -145,7 +145,7 @@ services:
       WIREGUARD_PRIVATE_KEY: ${MULLVAD_USENET_WG_PRIVATE_KEY:-}
       WIREGUARD_ADDRESSES: ${MULLVAD_USENET_WG_ADDRESSES:-}
       SERVER_CITIES: ${MULLVAD_CITIES:-Phoenix AZ}
-      FIREWALL_OUTBOUND_SUBNETS: ${LAN_SUBNET:-192.168.12.0/24},${MEDIA_SUBNET:-172.30.0.0/24}
+      FIREWALL_OUTBOUND_SUBNETS: ${LAN_SUBNET:?set LAN_SUBNET in .env},${MEDIA_SUBNET:-172.30.0.0/24}
       DOT: "off"
     ports:
       - "3000:3000"                 # NzbDav UI + WebDAV (network_mode: service:gluetun-usenet)
@@ -624,8 +624,8 @@ services:
       CACHE_DIR: /cache
       PUBLIC_URL: https://media.evsiu.com
       SERVER_NAME: evsiu
-      TRUSTED_PROXIES: ${NPM_IP:-192.168.12.90}/32,127.0.0.0/8
-      LAN_CIDRS: ${LAN_CIDRS:-192.168.12.0/24}   # who counts as "at home" (RUNBOOK §8: the Tailscale subnet router)
+      TRUSTED_PROXIES: ${NPM_IP:?set NPM_IP in .env}/32,127.0.0.0/8
+      LAN_CIDRS: ${LAN_CIDRS:?set LAN_CIDRS in .env}   # who counts as "at home" (RUNBOOK §8: the Tailscale subnet router)
       REQUIRE_ADMIN_2FA: "true"
       TUNNEL_STREAMING: block
       REQUIRE_ACCESS_ON_TUNNEL: "true"

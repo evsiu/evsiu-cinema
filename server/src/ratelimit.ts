@@ -11,6 +11,9 @@ const RATE_CLASSES = {
   api: { perMinute: 600, burst: 120 },
   /** Seerr requests + background pre-warm requests */
   request: { perMinute: 6, burst: 10 },
+  /** per-profile settings writes (debounced 600 ms by the client): their own bucket, so a run of toggles is never refused
+   *  (the last one would be lost on the server) and never eats into the Seerr request budget */
+  settings: { perMinute: 60, burst: 30 },
   /** profile/invite management */
   admin: { perMinute: 60, burst: 60 },
   /** unauthenticated invite lookups / redemptions, per IP */

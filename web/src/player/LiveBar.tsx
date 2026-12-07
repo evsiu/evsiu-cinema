@@ -33,7 +33,7 @@ export function isChannelKey(e: KeyboardEvent): -1 | 1 | 0 {
 }
 
 export function LiveBar({ live, onZap, inline = false }: { live: LiveInfo; onZap: (dir: -1 | 1) => void; inline?: boolean }) {
-  const { source, toast } = useApp();
+  const { source, toast, bump } = useApp();
   const nav = useNavigate();
   const [now, setNow] = useState(Date.now());
   const [recording, setRecording] = useState(!!live.now?.timerId);
@@ -105,11 +105,13 @@ export function LiveBar({ live, onZap, inline = false }: { live: LiveInfo; onZap
                   setRecording(false);
                   setTimerId(undefined);
                   toast(`Stopped recording ${p.title}`, 'ok');
+                  bump(); // Recordings and the guide's rec dots must not show the cached state
                 } else {
                   const t = await source.record(p.id);
                   setRecording(true);
                   setTimerId((t as { id?: string }).id);
                   toast(`Recording ${p.title}`, 'ok');
+                  bump(); // Recordings and the guide's rec dots must not show the cached state
                 }
               } catch (e) {
                 toast((e as Error).message, 'err');

@@ -147,7 +147,9 @@ html.layout-tv .f1-slot { font-size: 1.25rem; }
   .f1-tname small { display: none; }
   .f1p .f1-team { grid-template-columns: 1.4rem minmax(0, 1fr) 3rem; }
   .f1p .f1-team .f1-bar { grid-column: 1 / -1; grid-row: 2; }
-  .f1p .f1-row { grid-template-columns: 1.8rem minmax(0, 1fr) 5.4rem 2.4rem; gap: .4rem; font-size: .94rem; }
+  /* the time column takes what its fastest-lap line needs ("FL 1:39.086" at the 14 px floor is wider than a fixed width: it ran into
+     the points); sports-fit.css repeats this for 760 px and 380 px */
+  .f1p .f1-row { grid-template-columns: 1.8rem minmax(0, 1fr) minmax(5.4rem, max-content) 2.4rem; gap: .4rem; font-size: .94rem; }
   .f1p .f1-row .f1-delta { display: none; }
   .f1p .f1-row .f1-time, .f1p .f1-row .f1-pts { display: block; }
   .f1-qgrid { grid-template-columns: minmax(0, 1fr); } .f1-slot.right { transform: none; } .f1-qgrid { padding-bottom: 0; }

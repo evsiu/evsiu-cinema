@@ -6,6 +6,9 @@ import type { KeyEnv, Menu, PKey, Zone } from './playerKeys';
 /** the part of the player the cursor is in (the focused element, or none when it is gone / outside the player) */
 export function focusZone(root: HTMLElement | null): Zone {
   if (document.querySelector('.modal')) return 'modal';
+  // the volume slider holding the browser's focus (a click on it, Tab) owns its arrows even when the D-pad cursor is elsewhere
+  const dom = document.activeElement as HTMLElement | null;
+  if (dom && root?.contains(dom) && dom.closest('.vol-track-wrap')) return 'vol';
   const el = document.querySelector<HTMLElement>('[data-focused="true"]');
   if (!el || !root || !root.contains(el)) return 'none';
   if (el.closest('.vol-track-wrap')) return 'vol';

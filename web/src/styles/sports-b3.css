@@ -141,7 +141,7 @@ html.layout-tv .b3-dp-t small, html.layout-tv .b3-dp-none, html.layout-tv .b3-dp
 html.layout-tv .b3-dp-item { min-height: 5rem; }
 
 /* ---------- Home: "Band + teams" ---------- */
-.sx2 .b3-home { display: grid; gap: 1.8rem; padding: 1.2rem var(--gutter) 2rem; }
+.sx2 .b3-home { display: grid; grid-template-columns: minmax(0, 1fr); /* one column no wider than the page: at 360 px a wide row pushed it past the gutter */ gap: 1.8rem; padding: 1.2rem var(--gutter) 2rem; }
 .b3-sec-h { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.6rem; margin-bottom: .5rem; }
 .b3-h { margin: 0; display: flex; align-items: center; gap: .6rem; font-size: 1.2rem; letter-spacing: .02em; line-height: 1.1; }
 .b3-h small { font-size: max(14px, .9rem); opacity: .65; font-weight: 400; }
@@ -181,6 +181,8 @@ html.layout-tv .b3-counts { font-size: max(1.4rem, var(--tv-lab)); }
 .b3-tt { font-variant-numeric: tabular-nums; font-size: 1.15rem; }
 .b3-tm { font-weight: 400; font-size: 1.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .b3-trow small { font-size: max(14px, .85rem); opacity: .7; white-space: nowrap; }
+/* a phone: the league and network go under the matchup, so "TOT v LIV" keeps its whole width (it was cut to "TOT…" at 360 wide) */
+@media (max-width: 480px) { html:not(.layout-tv) .b3-trow { grid-template-columns: 4.6rem minmax(0, 1fr); row-gap: .1rem; } html:not(.layout-tv) .b3-trow small { grid-column: 2; white-space: normal; } }
 .b3-none { margin: .3rem 0 1.4rem; max-width: 40rem; } /* room before the next section heading ("Tonight" sat 8px under the hint) */
 .b3-foot { display: flex; }
 .sx2 .b3-news .s4-hubnews { padding: 0; }
@@ -216,3 +218,6 @@ html.layout-tv .sx2 .b3-news .s4-news-card b { font-size: max(1.4rem, var(--tv-l
 
 /* batch 20: a figure (the live / recorded / coming-up counts, a game clock) is data: the TV data floor is 28 px at 1080p (19 px at 720p) */
 @media (min-width: 1700px) { html.layout-tv .b3-ct b, html.layout-tv .b3-st.live { font-size: 1.75rem; } }
+/* 360 px: a section heading, its live counts and its "Watch all" link don't fit one line: the link wraps under them (it ran 10 px into
+   the right gutter) */
+@media (max-width: 480px) { html:not(.layout-tv) .b3-sec-h { flex-wrap: wrap; row-gap: .2rem; } }

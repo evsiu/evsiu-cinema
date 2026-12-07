@@ -52,8 +52,12 @@ test('rugby league page, rugby game and cricket page render', async ({ page }) =
 
 test('event pages draw cutouts (initials silhouette when there is no picture)', async ({ page }) => {
   await signIn(page, vp);
-  for (const n of ['event-atp', 'event-f1']) {
-    await openPage(page, def(n), vp);
-    expect(await page.getByTestId('event-cutout').count(), n).toBeGreaterThan(0);
-  }
+  await openPage(page, def('event-atp'), vp);
+  expect(await page.getByTestId('event-cutout').count(), 'event-atp').toBeGreaterThan(0);
+  // the podium is drawn once a race has started: yesterday's race (today's can still be upcoming, e.g. just after midnight UTC,
+  // when the scoreboard's US-Eastern day is still the day before)
+  await openPage(page, { ...def('event-f1'), click: undefined }, vp);
+  await page.getByTestId('day--1').click();
+  await page.locator('.sg-card').first().click();
+  await expect.poll(() => page.getByTestId('event-cutout').count(), { message: 'event-f1' }).toBeGreaterThan(0);
 });

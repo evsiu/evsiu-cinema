@@ -124,8 +124,8 @@ export async function auditApp(page: Page, d: AppPage, vp: Vp): Promise<Defect[]
   const ownClip = (x: Defect): Defect | null => {
     if (x.kind === 'spill') { const keep = x.detail.split(' | ').filter((i) => !/cut by \S*\.(gp\b|guide2-scroll)/.test(i) && !/^\.card-(title|caption):.*cut by \.card-meta/.test(i)); return keep.length ? { ...x, detail: keep.join(' | ') } : null; } // a guide programme cell is cut to its time slot by design
     if (x.kind !== 'clipped-text') return x;
-    // an ellipsis, a line clamp (hero / title / episode overview) and the typeset fallback poster are truncation by design
-    const keep = x.detail.split(' | ').filter((i) => !/ellipsis$/.test(i) && !/^\.(hero|title|ep)-overview:/.test(i) && !/poster-type/.test(i));
+    // an ellipsis, a line clamp (hero / title / episode overview, a person's bio with its More) and the typeset fallback poster are truncation by design
+    const keep = x.detail.split(' | ').filter((i) => !/ellipsis$/.test(i) && !/^\.(hero|title|ep)-overview:/.test(i) && !/^\[person-bio\]/.test(i) && !/poster-type/.test(i));
     return keep.length ? { ...x, detail: keep.join(' | ') } : null;
   };
   // the shared focus-ring check reads the focused element's own box; a poster, a key, a profile or the scrubber draw their ring on a child layer (scale / outline), so look at the element and everything inside it

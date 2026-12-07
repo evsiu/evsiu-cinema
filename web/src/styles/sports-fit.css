@@ -57,9 +57,12 @@ html.layout-tv .toast { font-size: max(1.4rem, var(--tv-lab)); }
 /* a wide card in a one-column grid spans the grid it has, it never makes a second column */
 @media (max-width: 1100px) { .sx2 .sg-card.wide, .sx2 .sg-card.g4.wide { grid-column: 1 / -1; } }
 
-/* a time on the right of an upcoming game takes its own room: the team names stop before it */
-.sx2 .sg-sides.has-when .sg-name { padding-right: 5.6rem; }
-html.layout-tv .sx2 .sg-sides.has-when .sg-name { padding-right: 7.4rem; }
+/* a time on the right of an upcoming game takes its own column, as wide as the time is ("11:15 PM" is wider than "7:30 PM"):
+   the team names stop before it, centred against both rows as before */
+.sx2 .sg-sides.has-when { grid-template-columns: minmax(0, 1fr) auto; column-gap: .8rem; }
+.sx2 .sg-sides.has-when > * { grid-column: 1 / -1; }
+.sx2 .sg-sides.has-when > .sg-side { grid-column: 1; }
+.sx2 .sg-sides.has-when > .g4-when { position: static; transform: none; grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 
 /* rails scroll so the focused first tile rests at the gutter, not under the safe zone */
 .sx2 .tl-rail, .sx2 .row-track, .sx2 .s4-rail { scroll-padding-left: var(--gutter); scroll-padding-right: var(--gutter); }
@@ -121,13 +124,13 @@ html.layout-tv body .sx2 :is(li > span, .f1-tname, .f1-tmname, .pp-sel, .pp-nx-v
 html:not(.layout-tv) body .sx2 :is(.gx-t, .f1-tname, .f1-name, .f1-pos, .f1-pts, dd, li > em, .pp-sel, .pp-sel b, .pp-nx-vs, .pp-nx-when, .pp-award, .pp-award b, .muted) { font-size: max(14px, .9rem); }
 @media (max-width: 380px) { .sx2 .st-grid, .sx2 .st-grid.l10 { gap: 2px 2px; padding: 0 .3rem; } }
 /* F1 drivers' table on a phone: the best lap and the points each get a column wide enough for 14px figures */
-@media (max-width: 760px) { html .f1p .f1-row { grid-template-columns: 1.8rem minmax(0, 1fr) 6.2rem 2.8rem; } }
+@media (max-width: 760px) { html .f1p .f1-row { grid-template-columns: 1.8rem minmax(0, 1fr) minmax(6.2rem, max-content) 2.8rem; } }
 /* a rank's own move arrow doubles the Chg column on a phone and crowds the name: only the column stays */
 @media (max-width: 760px) { .sx2 .st-rank .st-move { display: none; } }
 html.layout-tv body .sx2 :is(.f1-name, .f1-slot > span) { font-size: max(1.4rem, var(--tv-lab)); }
 /* a table of a name and three or four figures (rankings) keeps its figures near the names on a wide screen */
 @media (min-width: 1101px) { .sx2 .st-cols.few { max-width: 66rem; } }
-@media (max-width: 380px) { html .f1p .f1-row { grid-template-columns: 1.6rem minmax(0, 1fr) 5.6rem 2.4rem; } .f1p .f1-row .f1-name { white-space: normal; } }
+@media (max-width: 380px) { html .f1p .f1-row { grid-template-columns: 1.6rem minmax(0, 1fr) minmax(5.6rem, max-content) 2.4rem; } .f1p .f1-row .f1-name { white-space: normal; } }
 
 /* ---- floors, round 2 (the audit now measures aria-hidden text, the hub's Leagues view, upcoming-game pages and the empty timeline) ---- */
 @media (max-width: 760px) { .sx2 .st-team .tb-fallback { display: none; } }
@@ -181,7 +184,7 @@ html body .sx2 .tl-empty, html body .sx2 .s4-bleed .tl-empty { box-sizing: borde
 /* TV: what measured 21.7px (1.35rem) or less against the 22px label floor / 28px figure floor. Long text wraps; nothing ends in an ellipsis */
 html.layout-tv body .sx2 :is(.s4-stage-t > b, .sx-t-row > span, .s4-chan-meta > b, .gm-clock, .tl-quiet b, .tl-quiet small, .tl-when b) { font-size: max(1.4rem, var(--tv-lab)); }
 html.layout-tv body .sx2 :is(.s4-stage-item > em, .sx-t-row > em, .gm-mb-v) { font-size: max(1.75rem, var(--tv-dat)); }
-.sx2 :is(.sx-t-row > span, .s4-chan-meta > b) { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.sx2 :is(.sx-t-row > span, .s4-chan-meta > b, .s4-chan-meta > small, .lg-mini-row > span) { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; } /* the programme and team names wrap rather than lose their last letters (CI's fonts cut "Desert Basketball Tonight" and "Golden Bay Mariners") */
 .sx2 .tl-quiet { aspect-ratio: auto; min-height: 9rem; }
 /* the hub's live-card titles and the app's toasts (a "ready to watch" notice lands on top of a sports page) at the floors */
 html:not(.layout-tv) body :is(.sx2 .card-title, .toast) { font-size: max(14px, .98rem); }
@@ -219,4 +222,7 @@ html:not(.layout-tv) .sx2 .pp-table .pp-tr:not(.head) { min-height: 44px; box-si
 /* a half-width panel whose heading note is long (the splits panels: "last 16 games · In wins 8 · In losses 8") puts the note under the title on the TV instead of floating it into the rows below */
 html.layout-tv .sx2 .pp-half .pp-h3r { float: none; display: block; margin-top: .2rem; }
 html:not(.layout-tv) .sx2 .mr-head > span, html:not(.layout-tv) .sx2 .mr-label, html:not(.layout-tv) .sx2 .mr-label small, html:not(.layout-tv) .sx2 .mr-v { font-size: max(14px, .9rem); }
-@media (max-width: 400px) { .sx2 .gm-score { font-size: 3rem; } }
+/* a three-figure score fits its column on a phone (the 4.2rem studio size ran 4-16 px past the page gutter at 390 / 360 wide); the old 400px rule lost on specificity */
+@media (max-width: 560px) { body .sx2 .gm-board .gm-score { font-size: min(4.2rem, 11vw); } }
+/* next to a game time a long team name takes a second line instead of an ellipsis (phones and tablets) */
+.sx2 .sg-sides.has-when .sg-name b { white-space: normal; overflow-wrap: anywhere; }

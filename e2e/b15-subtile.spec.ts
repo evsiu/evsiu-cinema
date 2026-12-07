@@ -94,7 +94,9 @@ test.describe('Hold-Select layer (TV layout, D-pad)', () => {
     await expect.poll(() => key(page)).toBe('ROW-trending-1');
     expect(page.url()).toBe(url0);
     // second walk: OK on "Go to movie" opens the title page
-    await holdOk(page, 600);
+    // an OK within 250 ms of an arrow is a plain select, never a hold (holdKeys.ts ARROW_GUARD_MS): the last ArrowUp can be that recent
+    await page.waitForTimeout(300);
+    await holdOk(page, 900); // well past the hold time: CI runners fire timers late
     await expect(layer(page)).toBeVisible();
     await page.waitForTimeout(200);
     await page.getByTestId('subtile-details').evaluate((e) => (e as HTMLElement).click());
@@ -175,6 +177,14 @@ test.describe('Hold-Select layer (TV layout, D-pad)', () => {
       const k = (await el.getAttribute('data-fk'))!;
       await focusTile(page, k);
       await page.keyboard.press('ContextMenu');
+      // a slow runner: a tile drawn a moment ago may not have its hold handler yet (useSubtiles registers it in an effect). Press again
+      // once, and say so in the report, rather than fail on the first press
+      if (!(await expect(layer(page)).toBeVisible({ timeout: 4000 }).then(() => true, () => false))) {
+        const st = await page.evaluate((x) => { const e = document.querySelector(`[data-fk="${x}"]`); return { hold: e?.getAttribute('data-hold'), focused: e?.getAttribute('data-focused'), active: (window as unknown as { __evsiuNav: Nav }).__evsiuNav.getCurrentFocusKey() }; }, k);
+        test.info().annotations.push({ type: 'menu-pressed-twice', description: `${name}: ${JSON.stringify(st)}` });
+        await focusTile(page, k);
+        await page.keyboard.press('ContextMenu');
+      }
       await expect(layer(page), name).toBeVisible();
       await page.waitForTimeout(400);
       await geometry(page);
@@ -183,8 +193,9 @@ test.describe('Hold-Select layer (TV layout, D-pad)', () => {
       await page.keyboard.press('Escape');
       await expect(layer(page)).toHaveCount(0);
     };
-    await tryTile('brand', '/', '[data-testid^="brand-tile-"]:not([data-testid^="brand-tile-season"])');
-    await tryTile('season', '/', '[data-testid="brand-tile-season"]');
+    // the Seasons & holidays shelf names its tiles by season (brand-tile-christmas, …): the class marks them, not the test id
+    await tryTile('brand', '/', '[data-testid^="brand-tile-"]:not(.brand-tile-season)');
+    await tryTile('season', '/', '.brand-tile-season[data-testid^="brand-tile-"]');
     await tryTile('genre', '/browse', '[data-testid^="genre-"]');
     await tryTile('group', '/browse', '[data-testid^="collections-group-"]');
     await tryTile('collection', '/collections', '[data-testid^="collection-tile-"]');
@@ -259,7 +270,8 @@ test.describe('Hold-Select layer (desktop, mouse)', () => {
     await page.locator('[data-testid^="card-"]').first().click();
     await expect(page.getByTestId('title-play')).toBeVisible();
     await page.waitForTimeout(2500);
-    expect(await page.getByTestId('title-play').evaluate((e) => !!e.closest('[data-metal]') || !!e.parentElement?.querySelector('canvas') || !!e.parentElement?.parentElement?.querySelector('canvas'))).toBe(true);
+    // the metal ring is pure CSS now (fx/Libs.tsx MetalPill: the same wrapper on every render, no canvas)
+    expect(await page.getByTestId('title-play').evaluate((e) => !!e.closest('.metal-pill'))).toBe(true);
     if (SHOTS) await page.waitForTimeout(700).then(() => page.screenshot({ path: `${SHOTS}/desktop-fx-play.png` }));
     // Lite: nothing
     await page.goto('/movies?mockSpeed=6&fx=lite');

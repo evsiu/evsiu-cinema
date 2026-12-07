@@ -15,7 +15,7 @@ evsiu Media (this repo is named evsiu-cinema): Edison's private Apple-TV-style s
 - CI: `.github/workflows` (ci, docker, release, android, apple-tv, tizen-webos).
 
 ## Hard rules
-- The cloud sandbox cannot reach 192.168.12.x, Docker Hub or GHCR. Say what was and was not run; never claim a NAS step was verified when it was not.
+- The cloud sandbox cannot reach the home LAN, Docker Hub or GHCR. Say what was and was not run; never claim a NAS step was verified when it was not.
 - Run NAS steps by SSH or script, not by pasting into the TrueNAS web terminal (corrupts pastes over about 5 KB).
 - Never commit `.env`, tokens, API keys or generated secrets. `deploy/.env.example` holds placeholders only.
 - Large build artifacts (apk, tar.gz source bundles) stay out of git; the repo is already about 47 MB.

@@ -321,7 +321,8 @@ describe('5 · deriving the seed weights from the NAS timings', () => {
     const ep = rep.find((k) => k.kind === 'episode')!;
     expect(ep).toMatchObject({ replaces: true, usable: 3 });
     expect(ep.weights.sec.adding).toBe(3);
-    expect(ep.changes.adding).toBeUndefined(); // 3 s = the seed's 3 s: not listed as a change
+    expect(ep.changes.adding).toEqual([seedWeights('episode').sec.adding, 3]); // differs from the seed: listed as a change
+    expect(ep.changes.request).toBeUndefined(); // request keeps its seed: never a change
     expect(ep.changes.searching).toEqual([seedWeights('episode').sec.searching, 9]);
     const text = formatReport(rep);
     expect(text).toMatch(/episode: 3 finished preparations, total p50 46 s, p90 48 s/);

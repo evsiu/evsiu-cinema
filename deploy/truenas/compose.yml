@@ -3,7 +3,8 @@
 # TrueNAS owns the iGPU and most of the RAM on this NAS, so the app runs here instead of a Proxmox LXC.
 #
 # Install: Apps → Discover → ⋮ → Install via YAML, name "evsiu-cinema", paste this file with the values from
-# /mnt/apps/appdata/evsiu-cinema/app.env substituted (deploy/truenas/install.sh does exactly that via midclt).
+# /mnt/apps/appdata/evsiu-cinema/app.env substituted (__NAS_IP__, __LAN_CIDRS__ = NAS_IP, LAN_CIDRS there; never committed).
+# deploy/truenas/install.sh does exactly that via midclt.
 # Image: built on the NAS from the private repo (deploy/truenas/install.sh) — no registry login needed.
 services:
   evsiu-cinema:
@@ -16,18 +17,18 @@ services:
       - /mnt/apps/appdata/evsiu-cinema/app.env
     environment:
       MODE: live
-      NTFY_URL: http://192.168.12.90:8097
+      NTFY_URL: http://__NAS_IP__:8097
       NTFY_TOPIC: vpn-guard
       PORT: "8080"
       TZ: America/Phoenix
       # the other apps are separate TrueNAS projects (own networks) → reach them on the host's LAN address
-      JELLYFIN_URL: http://192.168.12.90:8096
-      SEERR_URL: http://192.168.12.90:5055
-      RADARR_URL: http://192.168.12.90:7878
-      SONARR_URL: http://192.168.12.90:8989
+      JELLYFIN_URL: http://__NAS_IP__:8096
+      SEERR_URL: http://__NAS_IP__:5055
+      RADARR_URL: http://__NAS_IP__:7878
+      SONARR_URL: http://__NAS_IP__:8989
       # third-party stream hosts (live relay, channel probes, logos, guide feeds) only through the VPN: gluetun's HTTP proxy.
       # Fails closed: tunnel down = those fetches error, never a direct connection.
-      EGRESS_PROXY: http://192.168.12.90:8899
+      EGRESS_PROXY: http://__NAS_IP__:8899
       PREVIEW_PROXY: "off"   # trailers go out directly: YouTube blocks the VPN IP ("confirm you are not a bot")
       STATE_DIR: /config
       STATE_BACKUP_DIR: /backups
@@ -52,12 +53,12 @@ services:
       RCLONE_MOUNT_ROOT: /mnt/apps/appdata/evsiu-ondemand/mount
       RCLONE_VFS_META_DIR: /rclone-meta
       VFS_CACHE_MAX_GB: "200"
-      MAINTAINERR_URL: http://192.168.12.90:6246
-      SPORTARR_URL: http://192.168.12.90:1867
+      MAINTAINERR_URL: http://__NAS_IP__:6246
+      SPORTARR_URL: http://__NAS_IP__:1867
       PUBLIC_URL: https://media.evsiu.com
       SERVER_NAME: evsiu
-      TRUSTED_PROXIES: 192.168.12.90/32,172.16.0.0/12,127.0.0.0/8
-      LAN_CIDRS: 192.168.12.0/24
+      TRUSTED_PROXIES: __NAS_IP__/32,172.16.0.0/12,127.0.0.0/8
+      LAN_CIDRS: __LAN_CIDRS__
       REQUIRE_ADMIN_2FA: "true"
       # security review 2026-10 (docs/SECURITY-REVIEW-2026-10.md): verify the Cloudflare Access JWT on the tunnel
       CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}   # e.g. evsiu  (evsiu.cloudflareaccess.com)

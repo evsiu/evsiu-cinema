@@ -58,10 +58,10 @@ export interface StageWeights {
  *   verifying 8 s   READY_PROBE_CAP_SEC, an upper bound, not a typical value
  * Everything else is an apportioning of the remainder and only fixes the bar's geometry before the server has history.
  */
-export const SEED_BASIS = 'unmeasured except fetching (8 s episode), library (15 s) and the verifying cap (8 s)';
+export const SEED_BASIS = 'median of 18 finished preparations on the NAS (7 Nov to 6 Dec 2026: movie p50 17 s, episode p50 13 s); request is a guess';
 const SEED: Record<'movie' | 'episode', StageSeconds> = {
-  episode: { request: 1, adding: 3, searching: 8, chosen: 2, fetching: 8, importing: 3, library: 15, verifying: 5 },
-  movie: { request: 1, adding: 10, searching: 17, chosen: 3, fetching: 17, importing: 4, library: 15, verifying: 8 },
+  episode: { request: 1, adding: 3.8, searching: 0.5, chosen: 1.1, fetching: 4.6, importing: 0.7, library: 3.3, verifying: 1.1 },
+  movie: { request: 1, adding: 0.5, searching: 6.1, chosen: 3.3, fetching: 4.4, importing: 0.5, library: 1.9, verifying: 1 },
 };
 export const seedWeights = (kind: PrepareKind): StageWeights => ({ sec: { ...SEED[kind === 'movie' ? 'movie' : 'episode'] }, from: 'seed', samples: 0 });
 

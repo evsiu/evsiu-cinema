@@ -704,6 +704,16 @@ export class MockSource implements CinemaSource {
   async searchPage(q: SearchQuery, signal?: AbortSignal): Promise<SearchPage> {
     await this.lat(60, 140);
     signal?.throwIfAborted();
+    // like the BFF (catalog.ts searchPage): a structured question ("90s sci-fi", a person, a runtime, 4K) is answered by the
+    // structured search and paged like any other, with its interpretation ("1990s · Sci-Fi")
+    const text = (q.q ?? '').trim();
+    if (!q.theme && text) {
+      const p = parseQuery(text);
+      if (p.person || p.decade || p.year || p.yearFrom || p.yearTo || p.maxRuntime || p.minRuntime || p.is4k || p.sort) {
+        const { pageFromLegacy } = await import('../../../../shared/search/page');
+        return pageFromLegacy(await this.search(text), q);
+      }
+    }
     return (await this.sm()).search(q);
   }
   async getThemes(): Promise<ThemeList> {
@@ -955,13 +965,15 @@ export class MockSource implements CinemaSource {
     // the Best-quality lane is the 4K server: bigger releases, same Usenet path
     const quality = lane === 'best' ? '2160p Remux · TrueHD Atmos (4K server)' : (t.badges ?? []).includes('4K') ? '2160p WEB-DL HDR' : '1080p WEB-DL';
     type Stage = [number, PrepareEvent];
+    // what the BFF reports about the search and the chosen release (Usenet: no seeders or peers; the size is the bar's own "x of y GB")
+    const src = { indexers: 6, source: { indexer: 'Usenet indexer', protocol: 'usenet' } };
     const stages: Stage[] = [
       [0, { step: 'requested', progress: 0.05, message: 'Requested', etaSec: 20 }],
-      [2500, { step: 'searching', progress: 0.18, message: `Searching indexers for ${t.title}. 6 active indexers`, etaSec: 17 }],
-      [6500, { step: 'found', stage: 'downloading', progress: 0.38, message: `Loading · ${quality}`, etaSec: 12, sizeBytes: 2.4e9, leftBytes: 2.3e9 }],
-      [8200, { step: 'found', stage: 'downloading', progress: 0.45, message: `Loading · ${quality}`, etaSec: 9, sizeBytes: 2.4e9, leftBytes: 1.7e9 }],
-      [9800, { step: 'found', stage: 'downloading', progress: 0.55, message: `Loading · ${quality}`, etaSec: 6, sizeBytes: 2.4e9, leftBytes: 1.0e9 }],
-      [11000, { step: 'found', stage: 'downloading', progress: 0.62, message: `Loading · ${quality}`, etaSec: 2, sizeBytes: 2.4e9, leftBytes: 0.3e9 }],
+      [2500, { step: 'searching', progress: 0.18, message: `Searching indexers for ${t.title}. 6 active indexers`, etaSec: 17, indexers: 6 }],
+      [6500, { step: 'found', stage: 'downloading', progress: 0.38, ...src, message: `Loading · ${quality}`, etaSec: 12, sizeBytes: 2.4e9, leftBytes: 2.3e9 }],
+      [8200, { step: 'found', stage: 'downloading', progress: 0.45, ...src, message: `Loading · ${quality}`, etaSec: 9, sizeBytes: 2.4e9, leftBytes: 1.7e9 }],
+      [9800, { step: 'found', stage: 'downloading', progress: 0.55, ...src, message: `Loading · ${quality}`, etaSec: 6, sizeBytes: 2.4e9, leftBytes: 1.0e9 }],
+      [11000, { step: 'found', stage: 'downloading', progress: 0.62, ...src, message: `Loading · ${quality}`, etaSec: 2, sizeBytes: 2.4e9, leftBytes: 0.3e9 }],
       [11500, { step: 'mounted', progress: 0.7, message: 'Connected · ready to stream', etaSec: 6 }],
       [15500, { step: 'library', progress: 0.9, message: 'Added to your library', etaSec: 2 }],
       [18500, { step: 'ready', progress: 1, message: 'Ready' }],

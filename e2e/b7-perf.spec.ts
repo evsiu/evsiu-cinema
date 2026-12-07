@@ -1,4 +1,5 @@
-// Batch 7: frame budget while a key is held on Home (TV layout), CPU throttled 6x (a Fire Stick is slower than that, this is the CI-sized stand-in).
+// Batch 7: frame budget while a key is held on Home (TV layout), CPU throttled to a fixed stand-in speed (6x on the reference machine; a Fire
+// Stick is slower than that, this is the CI-sized stand-in; see standInRate).
 // Wall-clock budgets are a loose tripwire by default (the shared CI sandbox runs at load 15+ on 2 cores: the same build measured p95 467 ms and 1033 ms
 // back to back); set B7_P95=100 B7_LONG=300 on a quiet machine. The deterministic checks below (layers, blurs) do not depend on load.
 // The same in-page measurement runs against any build (E2E_PORT), so before / after numbers come from one script.
@@ -12,7 +13,41 @@ async function signIn(page: Page) {
   await expect(page.getByTestId('home')).toBeVisible();
 }
 
-export async function measureHold(page: Page, key: 'ArrowDown' | 'ArrowRight', ms: number, gap: number, rate = 6) {
+/** a fixed slice of script + layout work, timed in the page (best of three) */
+const benchMs = (page: Page) =>
+  page.evaluate(() => {
+    const run = () => {
+      const t0 = performance.now();
+      let x = 0;
+      for (let i = 0; i < 2e6; i++) x += Math.sqrt(i) * Math.sin(i);
+      const box = document.createElement('div');
+      document.body.appendChild(box);
+      for (let i = 0; i < 1500; i++) {
+        const d = document.createElement('div');
+        d.textContent = 'tile ' + i;
+        d.style.cssText = 'display:inline-block;padding:3px;width:' + (40 + (i % 50)) + 'px';
+        box.appendChild(d);
+      }
+      void box.offsetHeight;
+      box.remove();
+      return performance.now() - t0 + (x > 0 ? 0 : 1e-9);
+    };
+    return Math.min(run(), run(), run());
+  });
+/** the machine the 6x budget was sized on does the bench slice in ~70 ms; a slower runner (CI ran this suite ~2x slower) gets
+ * proportionally less throttling, so the page always runs at the same stand-in speed for a Fire Stick instead of at whatever the
+ * runner happens to be times six. B7_RATE pins the rate. */
+const BENCH_REF_MS = 70;
+async function standInRate(page: Page): Promise<number> {
+  if (process.env.B7_RATE) return Number(process.env.B7_RATE);
+  const ms = await benchMs(page);
+  const rate = Math.max(2, Math.min(6, Math.round((6 * BENCH_REF_MS) / ms * 2) / 2));
+  console.log(`PERF bench ${Math.round(ms)} ms -> CPU throttle ${rate}x`);
+  return rate;
+}
+
+export async function measureHold(page: Page, key: 'ArrowDown' | 'ArrowRight', ms: number, gap: number, rate?: number) {
+  rate ??= await standInRate(page);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate });
   await page.evaluate(() => {

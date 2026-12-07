@@ -27,7 +27,7 @@ describe('live relay', () => {
     expect(out).not.toContain('seg1.ts?token');
   });
   it('never relays private or non-http targets', () => {
-    for (const h of ['localhost', '127.0.0.1', '10.0.0.5', '192.168.12.90', '172.16.5.1', '169.254.169.254', 'nas', '[::1]', 'jellyfin.local']) expect(isPrivateHost(h), h).toBe(true);
+    for (const h of ['localhost', '127.0.0.1', '10.0.0.5', '192.168.1.20', '172.16.5.1', '169.254.169.254', 'nas', '[::1]', 'jellyfin.local']) expect(isPrivateHost(h), h).toBe(true);
     expect(isPrivateHost('cdn.example.com')).toBe(false);
     expect(isPrivateHost('8.8.8.8')).toBe(false);
     expect(allowedUpstream('file:///etc/passwd')).toBeNull();

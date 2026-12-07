@@ -298,6 +298,13 @@ export class AudioSidecar {
     const name = `${seg}.m4s`;
     const until = this.now() + timeoutMs;
     for (;;) {
+      // a request for an earlier segment replaced this job while we waited (requests that arrive together can be decided in
+      // any order: the one for segment 3 starts a job at 3, the one for segment 2 then restarts it at 2): follow the new job
+      // instead of reporting the killed one's missing file as "cannot be made"
+      if (this.jobs.get(key) !== job) {
+        const left = until - this.now();
+        return left > 0 ? this.segment(key, file, index, seg, left) : null;
+      }
       if (await this.ready(job, name)) {
         job.lastUse = this.now();
         return { path: join(job.dir, name), startSeg: job.start };

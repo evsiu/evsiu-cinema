@@ -85,7 +85,7 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
           if (attempt) await new Promise((res) => setTimeout(res, attempt === 1 ? 4_000 : 12_000));
           const meta = await catalog.pageWithMeta(t.who, t.key);
           const r = meta.value as HomeData | ServicePage;
-          for (const x of r.rows) if (x.seeAll?.startsWith('/browse?') && !seeAllLinks.has(x.seeAll)) seeAllLinks.set(x.seeAll, `${t.key}|${t.name}/${x.id}`);
+          for (const x of r.rows) if (x.seeAll && /^\/(browse\?|theme\/|collections\/)/.test(x.seeAll) && !seeAllLinks.has(x.seeAll)) seeAllLinks.set(x.seeAll, `${t.key}|${t.name}/${x.id}`);
           const rep = validatePage(r.rows, { page: t.name, kind: t.kind, hero: r.hero, isPlaceholder: (x) => !x.id.startsWith('tmdb-') && !x.id.startsWith('jf-'), maxRowGroups: t.kind ? 2 : 3 });
           // every title on the page, one by one: the facts a tile and a title page are built from
           const seenT = new Map<string, TitleSummary>();
@@ -162,8 +162,17 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
     progress!.phase = 'see-all links';
     const seeAllIssues: string[] = [];
     await pool([...seeAllLinks], 4, async ([link, found]) => {
-      const q = new URLSearchParams(link.slice(link.indexOf('?') + 1));
       const where = found.slice(found.indexOf('|') + 1);
+      // a theme or collection page: it must list something (how full a theme is, is the search probes' floor below)
+      if (!link.startsWith('/browse?')) {
+        const id = decodeURIComponent(link.split('/')[2] ?? '');
+        const n = link.startsWith('/theme/')
+          ? (catalog.searchSvc ? await Promise.resolve().then(() => catalog.searchSvc.search(s, { q: '', theme: id, pageSize: 60 })).then((r) => r.total, () => -1) : 8)
+          : await Promise.resolve().then(() => catalog.collectionRow(s, id, { limit: 40 })).then((r) => r.row?.items.length ?? 0, () => -1);
+        if (n < 1) seeAllIssues.push(`${where}: ${link} lists nothing${n < 0 ? ' (failed)' : ''}`);
+        return;
+      }
+      const q = new URLSearchParams(link.slice(link.indexOf('?') + 1));
       if (found.startsWith('svc:') && !q.get('service')) seeAllIssues.push(`${where}: ${link} is not limited to its service`);
       const num = (k: string) => (q.get(k) ? Number(q.get(k)) : undefined);
       const r = await Promise.resolve().then(() => catalog.browse(s, { kind: (q.get('kind') as 'movie' | 'show' | null) ?? 'all', genre: q.get('genre') ?? undefined, decade: num('decade'), minScore: num('minScore'), language: q.get('language') ?? undefined, where: (q.get('where') as 'all' | 'nas' | 'ondemand' | null) ?? 'all', service: q.get('service') ?? undefined, sort: (q.get('sort') as 'popular' | 'newest' | null) ?? 'popular' })).catch(() => null);

@@ -96,14 +96,21 @@ test('errors say so: Live TV unavailable, Search with Retry, Remove from Up Next
   await first.locator('.card-more').click();
   await page.getByTestId('remove-continue').click();
   await expect(page.locator('.toast').filter({ hasText: /Couldn’t remove .* from Up Next — Jellyfin said no/ })).toBeVisible();
+  // the layer closes once its action has run (Hold-Select layer); the card is still there and offers Remove again
+  await expect(first).toBeVisible();
+  await first.hover();
+  await first.locator('.card-more').click();
   await expect(page.getByTestId('remove-continue')).toBeVisible();
 });
 
-test('there is no offline Downloads feature: no entry in Settings, and /downloads is not a page', async ({ page }) => {
+test('Downloads is its own tab, not a Settings entry', async ({ page }) => {
+  // the offline Downloads feature came back as a tab (pages/downloads.tsx; a Download button only on movie and show pages):
+  // this used to check that /downloads was not a page, and passed only when it looked before the lazy page had drawn
   await signIn(page);
   await page.goto('/settings');
   await expect(page.getByTestId('settings-page')).toBeVisible();
   await expect(page.getByTestId('open-downloads')).toHaveCount(0);
-  await page.goto('/downloads');
-  await expect(page.getByTestId('downloads-page')).toHaveCount(0);
+  await page.getByTestId('tab-downloads').click();
+  await expect(page).toHaveURL(/\/downloads$/);
+  await expect(page.getByTestId('downloads-page')).toBeVisible();
 });
