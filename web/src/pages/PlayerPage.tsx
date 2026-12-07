@@ -196,10 +196,14 @@ function SplitsTab({ p }: { p: PP }) {
 
 export function PlayerPage() {
   const { league: lid = '', id = '' } = useParams();
-  const { source, profile } = useApp();
+  const { source, profile, settings } = useApp();
   const nav = useNavigate();
   const league = leagueById(lid);
-  const { data, error, reload } = useData(() => source.getPlayerPage(lid, id), [lid, id, profile?.id], `player:${lid}:${id}`);
+  const { data: raw, error, reload } = useData(() => source.getPlayerPage(lid, id), [lid, id, profile?.id], `player:${lid}:${id}`);
+  // R19 hide-scores (sports audit, Dec 2026): the form chart, game log and win/loss split showed each game's result and score with scores hidden.
+  // With hide-scores on, results and scores leave the data before anything draws (the player's own numbers stay, as on the team page's roster).
+  const hide = settings.spoilerFree !== false;
+  const data = useMemo(() => (raw && hide && raw.gamelog ? { ...raw, gamelog: { ...raw.gamelog, games: raw.gamelog.games.map((g) => ({ ...g, result: undefined, score: undefined })) } } : raw), [raw, hide]);
   const richL = league?.sport === 'football' || league?.sport === 'basketball';
   const careerQ = useData(() => (richL ? source.sx('player/career', { league: lid, id }) : Promise.resolve(undefined)), [lid, id, richL], `career:${lid}:${id}`);
   const splitsQ = useData(() => (richL ? source.sx('player/splits', { league: lid, id }) : Promise.resolve(undefined)), [lid, id, richL], `splits:${lid}:${id}`);

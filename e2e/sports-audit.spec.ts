@@ -43,3 +43,18 @@ test('R2: a golf leaderboard row opens that player page', async ({ page }) => {
   await row.click();
   await expect(page).toHaveURL(/\/sports\/player\/pga\/3\d{5}/);
 });
+
+test('R19: hide-scores hides game results on the player page too (form chart, game log)', async ({ page }) => {
+  await signIn(page, tv); // signs in with scores shown
+  await page.goto('/sports/player/nba/100001?layout=tv');
+  await expect(page.locator('.pp-res').first()).toBeVisible();
+  // hide scores (the league page switch flips the profile setting): no result, no score, no win/loss colour
+  await page.goto('/sports/league/nba?layout=tv');
+  await page.getByTestId('spoiler-toggle').click();
+  await expect(page.getByTestId('spoiler-toggle')).toContainText('Scores hidden');
+  await page.goto('/sports/player/nba/100001?layout=tv');
+  await expect(page.getByTestId('pp-form')).toBeVisible();
+  await expect(page.locator('.pp-res')).toHaveCount(0);
+  await expect(page.locator('.pp-bar.r-W, .pp-bar.r-L')).toHaveCount(0);
+  await expect(page.getByTestId('pp-form').locator('h3')).not.toContainText(/\d+-\d+$/);
+});
