@@ -4,6 +4,7 @@
 // Spoiler rules live in GamePage; Chromium 85 safe (no aspect-ratio / :has / color-mix), transform + opacity animation only.
 import { memo } from 'react';
 import { Focusable, FocusSection } from '../nav/spatial';
+import { isTvLayout } from '../app/layout';
 import type { GameDetail, SportSide } from '../../../shared/sports';
 import { driveBar, driveTally, driveX, pitchPos, shotBins, shotTally, sogByPeriod } from '../../../shared/sports-game-ui';
 import { pairColors } from '../pages/gameParts';
@@ -193,6 +194,7 @@ function FootballModuleBase({ d }: { d: GameDetail }) {
   const ball = d.ball;
   const label = `${dr.length} drives: ${s[0].short} ${tally.away.drives} for ${tally.away.yards} yards, ${s[1].short} ${tally.home.drives} for ${tally.home.yards} yards`;
   const word = (k: string, r?: string) => ({ td: 'touchdown', fg: 'field goal', turnover: 'turnover', punt: 'punt' } as Record<string, string>)[k] ?? (r || 'drive');
+  const tvRows = isTvLayout();
   // R20 (sports audit, Dec 2026): every drive is its own D-pad stop (the chart was one stop, so a TV viewer could not read a single drive)
   return (
     <section className="gm-panel sm-mod" data-testid="mod-football" aria-label={label}>
@@ -202,15 +204,26 @@ function FootballModuleBase({ d }: { d: GameDetail }) {
         {dr.map((x, i) => {
           const bar = driveBar(x);
           const team = x.side === 'away' ? s[0].short : s[1].short;
-          return (
-            <Focusable key={x.id} as="li" testId="drive-row" focusKey={`GM-drive-${i}`} className={`k-${x.kind}`} label={`${x.period ? `Quarter ${x.period}, ` : ''}${team} drive${x.yards != null ? `, ${x.yards} yards` : ''}, ${word(x.kind, x.result)}`}>
+          const rowLabel = `${x.period ? `Quarter ${x.period}, ` : ''}${team} drive${x.yards != null ? `, ${x.yards} yards` : ''}, ${word(x.kind, x.result)}`;
+          const cells = (
+            <>
               <span className="sm-fb-q">{x.period ? `Q${x.period}` : ''}</span>
               <span className="sm-fb-track">
                 <i className="sm-fb-bar" style={{ left: `${bar.x}%`, width: `${bar.w}%`, background: col(x.side) }} />
                 <em className={`sm-fb-res k-${x.kind}`} style={{ [x.side === 'away' ? 'left' : 'right']: `${x.side === 'away' ? Math.min(92, bar.x + bar.w) : Math.min(92, 100 - bar.x)}%` }}>{KIND_WORD[x.kind] || x.result}</em>
               </span>
               <span className="sm-fb-y">{x.yards != null ? `${x.yards} yd` : ''}</span>
+            </>
+          );
+          // a drive row is only a focus stop for the remote (TV); on touch it is plain text, not a 16px tap target
+          return tvRows ? (
+            <Focusable key={x.id} as="li" testId="drive-row" focusKey={`GM-drive-${i}`} className={`k-${x.kind}`} label={rowLabel}>
+              {cells}
             </Focusable>
+          ) : (
+            <li key={x.id} data-testid="drive-row" className={`k-${x.kind}`} aria-label={rowLabel}>
+              {cells}
+            </li>
           );
         })}
         {ball && (
