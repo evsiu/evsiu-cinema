@@ -189,3 +189,5 @@ html.layout-tv .gm-wp { height: 18rem; }
 html.layout-tv .gm-pulse { animation: none; }
 html:not(.layout-tv) .gm-tabs-wrap { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 @media (prefers-reduced-motion: reduce) { .gm-pulse { animation: none; } }
+/* sports audit (Dec 2026, R20): each drive is a D-pad stop */
+.gm-panel .sm-fb > li[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); outline-offset: 1px; background: rgba(255,255,255,.08); border-radius: 6px; color: var(--sx-ink, #fff); }

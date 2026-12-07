@@ -58,3 +58,16 @@ test('R19: hide-scores hides game results on the player page too (form chart, ga
   await expect(page.locator('.pp-bar.r-W, .pp-bar.r-L')).toHaveCount(0);
   await expect(page.getByTestId('pp-form').locator('h3')).not.toContainText(/\d+-\d+$/);
 });
+
+test('R20: the football drive chart steps drive by drive with the remote', async ({ page }) => {
+  await signIn(page, tv);
+  const d = day(1);
+  await page.goto(`/sports/game/nfl/nfl-${d}-0?layout=tv`);
+  const rows = page.getByTestId('mod-football').getByTestId('drive-row');
+  await expect(rows.first()).toBeVisible();
+  await expect(rows.first()).toHaveAttribute('aria-label', /drive/);
+  await page.evaluate(() => (window as unknown as { __evsiuNav: { setFocus: (k: string) => void } }).__evsiuNav.setFocus('GM-drive-0'));
+  await expect.poll(() => rows.nth(0).getAttribute('data-focused')).toBe('true');
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => rows.nth(1).getAttribute('data-focused')).toBe('true');
+});
