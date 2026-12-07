@@ -49,7 +49,8 @@ test('every sport shape renders: a field (F1), a fight card (UFC), a tennis draw
 test('spoiler-free hides scores in the hub; turning it off shows them', async ({ page }) => {
   await signIn(page);
   await openLeague(page, 'nba');
-  await page.getByTestId('day--1').click();
+  // two days back: between midnight UTC and midnight US Eastern "yesterday" is still the games' own day (live, not final)
+  await page.getByTestId('day--2').click();
   await expect(page.locator('.sg-card.k-post .sg-score').first()).toHaveText('·');
   await page.getByTestId('spoiler-toggle').click();
   await expect(page.locator('.sg-card.k-post .sg-score').first()).not.toHaveText('·');

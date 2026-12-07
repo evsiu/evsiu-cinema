@@ -174,10 +174,12 @@ test('D-pad: Right walks the shelf, Enter opens the tile, Back returns to Home',
     return ids.map((i) => i.id);
   }, seasonIds[0]!);
   await page.keyboard.press('ArrowDown');
-  await expect(page.locator('[data-testid^="brand-tile-"][data-focused="true"]')).toHaveAttribute('data-testid', below[0]!);
+  // focus hand-over can mark both tiles for one frame (a strict locator throws on that instead of retrying): wait for the one focused tile
+  const focusedOnly = () => page.locator('[data-testid^="brand-tile-"][data-focused="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')).join(' '));
+  await expect.poll(focusedOnly).toBe(below[0]!);
   await page.keyboard.press('ArrowRight');
   const shelfIds = await page.locator('[data-testid="brand-shelf"] [data-testid^="brand-tile-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!));
-  await expect(page.locator('[data-testid^="brand-tile-"][data-focused="true"]')).toHaveAttribute('data-testid', shelfIds[shelfIds.indexOf(below[0]!) + 1]!);
+  await expect.poll(focusedOnly).toBe(shelfIds[shelfIds.indexOf(below[0]!) + 1]!);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/brand/${shelfIds[shelfIds.indexOf(below[0]!) + 1]!.replace('brand-tile-', '')}$`));
   await page.goBack();
