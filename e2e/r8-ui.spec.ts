@@ -97,9 +97,8 @@ test('day theme: Play is a solid ink capsule with light text; the hero scrim is 
   await page.goto('/');
   const play = page.getByTestId('hero-play');
   await expect(play).toBeVisible();
-  const s = await play.evaluate((e) => ({ bg: getComputedStyle(e).backgroundColor, fg: getComputedStyle(e).color }));
-  expect(s.bg).toBe('rgb(0, 0, 0)');
-  expect(s.fg).toBe('rgb(255, 255, 255)');
+  // the capsule's colours ease in (CI once read rgba(3, 4, 4, 0.996) mid-transition): the settled value counts
+  await expect.poll(() => play.evaluate((e) => `${getComputedStyle(e).backgroundColor} ${getComputedStyle(e).color}`)).toBe('rgb(0, 0, 0) rgb(255, 255, 255)');
   const scrim = await page.locator('.hero .scrim-left').evaluate((e) => getComputedStyle(e).backgroundImage);
   expect(scrim).toContain('rgba(242, 242, 247');
 });

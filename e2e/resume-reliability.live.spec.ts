@@ -11,7 +11,18 @@ const T = (page: Page) => page.evaluate(() => (window as unknown as W).__evsiuPl
 async function playHarbor(page: Page) {
   await page.goto('/title/movie/tmdb-movie-900033');
   await page.getByTestId('title-play').click();
-  await expect.poll(() => T(page), { timeout: 30_000 }).toBeGreaterThan(0.5);
+  await expect.poll(() => T(page), { timeout: 30_000 }).toBeGreaterThan(0.5).catch(async (e) => {
+    // say what the page showed instead (a late-shard failure here gave no clue)
+    const state = await page.evaluate(() => {
+      const v = (window as unknown as W).__evsiuPlayer?.video;
+      return {
+        url: location.pathname, player: !!v, videos: document.querySelectorAll('video').length,
+        video: v && { src: (v.currentSrc || v.src).slice(0, 120), paused: v.paused, ready: v.readyState, net: v.networkState, err: v.error && `${v.error.code} ${v.error.message}` },
+        text: document.body.innerText.replace(/\s+/g, ' ').slice(0, 300),
+      };
+    });
+    throw new Error(`${(e as Error).message.split('\n')[0]} — ${JSON.stringify(state)}`);
+  });
   await page.evaluate(() => { (window as unknown as W).__evsiuPlayer!.video.currentTime = 10; });
   await expect.poll(() => T(page), { timeout: 20_000 }).toBeGreaterThan(11);
 }

@@ -25,6 +25,9 @@ process.env.FFPROBE = process.env.FFPROBE ?? 'ffprobe';
 process.env.YTDLP_BIN = join(root, 'tests/fixtures/fake-yt-dlp.mjs');
 process.env.FAKE_YTDLP_MEDIA = `http://127.0.0.1:${port}/__fake/yt/reel`;
 process.env.PREVIEW_YTDLP_AUTOUPDATE = '0';
+// the fake yt-dlp has no YouTube guest limit: the resolve budget (300 / h, a 90 burst) is unit-tested, and here the
+// crawl alone used it up, so every preview spec after it in the shard found Home's warming refused (cached stayed 0)
+process.env.PREVIEW_RESOLVE_PER_HOUR ??= '100000';
 const reelMp4 = readFileSync(join(root, process.env.FAKE_YT_H264 === '1' ? 'web/src/assets/media/reel.mp4' : 'web/src/assets/media/reel.webm'));
 const fakes = await startFakes({
   warmFile: { path: remoteFile, size: statSync(remoteFile).size },
