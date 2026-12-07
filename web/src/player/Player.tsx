@@ -195,7 +195,7 @@ export default function PlayerPage() {
    * the stream link expired (401), Jellyfin restarted (404), the proxy dropped, or after a long pause.
    */
   const resession = useCallback(
-    async (pos: number, reason: string, giveUp = false, played = true, toNative = false) => {
+    async (pos: number, reason: string, giveUp = false, played = true, toNative = false, noDirect = false) => {
       // (the VideoPlayer already logged the decision; this logs the outcome: new-session / error)
       if (giveUp) {
         setReconnecting(null);
@@ -220,7 +220,10 @@ export default function PlayerPage() {
             // a refusal or decode error means this device can't take what it was sent: next session is H.264-only, and stays so
             // (not for a native session: the native player decodes what the web player's engine can't)
             if (!toNative && /refused|decode|unsupported/i.test(reason)) (avcOnly.current = true, forceHlsJs());
-            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, avc: avcOnly.current || undefined });
+            // inside the TV app, a session this page will play itself must fit the web view's own engine (no DD+, no MKV, stereo AAC),
+            // not the native player's abilities; a damaged spot in a direct-played file goes back to the native player as a remux
+            const webEngine = !toNative && hasNativePlayer();
+            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, avc: avcOnly.current || undefined, noDirect: noDirect || undefined, webEngine: webEngine || undefined });
             if (!alive.current) return;
             recoveryLog({ step: 'new-session', reason, pos });
             // the native player asked for it: hand the fresh session back to it (no Resume? question, it carries on at `pos`)
@@ -268,7 +271,7 @@ export default function PlayerPage() {
     },
     [source, id, episodeId, extra, lane],
   );
-  nativeFault.current = (f) => void resession(f.pos, `native: ${f.reason}`, false, true, f.recover === 'resession');
+  nativeFault.current = (f) => void resession(f.pos, `native: ${f.reason}`, false, true, f.recover !== 'web', f.recover === 'remux');
 
   /**
    * Start a play. Big files wait for the server's measurement of how fast the file is arriving (warming through the

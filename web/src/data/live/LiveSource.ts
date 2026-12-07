@@ -23,7 +23,8 @@ import type {
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
 import { PARTIAL } from '../pages';
-import { currentCaps } from '../../quality/detect';
+import { currentCaps, webEngineCaps } from '../../quality/detect';
+import { hasNativePlayer } from '../../native/bridge';
 import { CAST_CAPS } from '../../player/cast';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
@@ -736,18 +737,25 @@ export class LiveSource implements CinemaSource {
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void this.syncNotifications());
   }
 
-  startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean } = {}): Promise<PlaybackSession> {
+  startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean; noDirect?: boolean; webEngine?: boolean } = {}): Promise<PlaybackSession> {
     // full capability profile (codecs, HDR, passthrough, network cap) → the BFF builds the Jellyfin DeviceProfile from it;
     // Settings → Streaming quality (1080p / 720p) caps its picture size and the max bitrate (trailer previews keep theirs)
     // the profile's defaults, or what this title was set to on its page (shared/title-prefs.ts)
     const eff = effectivePrefs(this.getSettings(), titleId);
-    const q = applyStreamingQuality(currentCaps(), opts.extra === 'trailer' ? 'auto' : eff.quality, opts.maxBitrateMbps);
     const audioLang = eff.audioLang === ORIGINAL_AUDIO ? undefined : eff.audioLang;
-    // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
-    const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
+    // `webEngine`: inside the TV app, a session the web player plays itself (trailers, previews, a fallback) is built for the web
+    // view's own engine, not for the native player's abilities
+    const webEngine = opts.webEngine || (hasNativePlayer() && (opts.preview || opts.extra === 'trailer'));
+    const capsP = webEngine ? webEngineCaps() : Promise.resolve(currentCaps());
     // a position the device still holds (app killed mid-play) reaches the server first, so the resume point below is the newest of the two
     const held = pending(localStorage).length ? Promise.race([this.flushPositions(), new Promise<void>((r) => setTimeout(r, 1500))]) : Promise.resolve();
-    return held.then(() => this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }));
+    return Promise.all([capsP, held]).then(([base]) => {
+      const q = applyStreamingQuality(base, opts.extra === 'trailer' ? 'auto' : eff.quality, opts.maxBitrateMbps);
+      // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
+      const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
+      const { webEngine: _w, ...rest } = opts;
+      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true });
+    });
   }
 
   /** a session for a Google Cast receiver (H.264 + AAC, MP4/HLS): the BFF transcodes whatever it can't decode */

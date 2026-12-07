@@ -54,7 +54,8 @@ interface NativeEvent {
   on?: boolean;
   timerId?: string | null;
   /** on `error`: what the native player wants next. 'resession' = start a new session and hand it back; 'web' = play it in the web player */
-  recover?: 'resession' | 'web';
+  /** remux: a damaged spot in a direct-played file; a new session without direct play goes back to the native player */
+  recover?: 'resession' | 'remux' | 'web';
 }
 
 /** What the web app tells the native player about this play (every field is optional on the native side: older apps ignore them). */
@@ -72,7 +73,7 @@ export interface NativeHandoffOpts {
   /** your ads folder (`source.getAds()`): live, the native player plays them over the channel's own breaks when the app advertises `ads:1` and Settings turn ads on; films and episodes, before the picture and at planned seams when it advertises `adsvod:1` */
   ads?: AdInfo[];
   /** native playback failed past its own retries: carry on at `pos` with a fresh session (handed back to the native player) or in the web player */
-  onFault?: (f: { pos: number; reason: string; recover: 'resession' | 'web' }) => void;
+  onFault?: (f: { pos: number; reason: string; recover: 'resession' | 'remux' | 'web' }) => void;
 }
 
 /** consecutive autoplayed episodes, for "Still watching?" (the web player keeps its own count for its own plays) */
@@ -275,7 +276,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   let prev: NativeEvent['prev'];
   let auto = false;
   let reset = false;
-  let fault: { pos: number; reason: string; recover: 'resession' | 'web' } | null = null;
+  let fault: { pos: number; reason: string; recover: 'resession' | 'remux' | 'web' } | null = null;
   const report = (pos: number, ev: 'start' | 'progress' | 'pause' | 'stop') => void source.reportPlayback(s, pos, ev).catch(() => {});
   const lane = opts?.lane ? `&lane=${opts.lane}` : '';
   const answer = (o: object) => {
@@ -315,7 +316,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         if (e.recover && opts?.onFault) {
           nativeFaults++;
           // the native player keeps failing: the web player (H.264-only when it was a decode fault) takes it from here
-          fault = { pos: e.positionSec, reason: e.message ?? e.code ?? 'native playback error', recover: e.recover === 'web' || nativeFaults > MAX_NATIVE_FAULTS ? 'web' : 'resession' };
+          fault = { pos: e.positionSec, reason: e.message ?? e.code ?? 'native playback error', recover: e.recover === 'web' || nativeFaults > MAX_NATIVE_FAULTS ? 'web' : e.recover === 'remux' ? 'remux' : 'resession' };
         }
         break;
       case 'zap':
