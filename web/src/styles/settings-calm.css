@@ -6,7 +6,7 @@
 .settings-page.settings-calm {
   --sc-w: 64rem; /* the column */
   --sc-row: 3.9rem; /* every row the same height, hint or not */
-  --sc-gap: 0; /* rows share one plate */
+  --sc-gap: 0.5rem; /* rows share one plate; a small gap keeps two rows from touching (r16-spacing) */
   --sc-sec: 2.5rem; /* between sections */
   --sc-head: 0.75rem; /* heading to its rows */
   box-sizing: border-box;
@@ -17,7 +17,7 @@
 html.layout-tv .settings-page.settings-calm {
   --sc-w: 70rem;
   --sc-row: 4.4rem;
-  --sc-gap: 0;
+  --sc-gap: 0.5rem;
   --sc-sec: 2.75rem;
 }
 
@@ -64,7 +64,7 @@ html body .settings-page.settings-calm .settings-list {
 /* tvOS-style grouped plate: the rows of a section share one plate, split by hairlines; only the focused row lifts.
    (!important: the per-row glass plates in appletv / liquid / look-glass carry up to six classes of specificity) */
 html body .settings-page.settings-calm .settings-list {
-  gap: 0;
+  gap: var(--sc-gap);
   padding: 0.3rem;
   border-radius: var(--atv-r-row, 18px);
   background: var(--atv-plate, var(--surface));
@@ -83,7 +83,7 @@ html body .settings-page.settings-calm .settings-list > .setting {
 html body .settings-page.settings-calm .settings-list > .setting + .setting::before {
   content: '';
   position: absolute;
-  top: 0;
+  top: calc(-0.5 * var(--sc-gap) - 0.5px); /* centred in the gap between two rows */
   left: 1.4rem;
   right: 1.4rem;
   height: 1px;
