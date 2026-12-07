@@ -57,9 +57,12 @@ html.layout-tv .toast { font-size: max(1.4rem, var(--tv-lab)); }
 /* a wide card in a one-column grid spans the grid it has, it never makes a second column */
 @media (max-width: 1100px) { .sx2 .sg-card.wide, .sx2 .sg-card.g4.wide { grid-column: 1 / -1; } }
 
-/* a time on the right of an upcoming game takes its own room: the team names stop before it */
-.sx2 .sg-sides.has-when .sg-name { padding-right: 5.6rem; }
-html.layout-tv .sx2 .sg-sides.has-when .sg-name { padding-right: 7.4rem; }
+/* a time on the right of an upcoming game takes its own column, as wide as the time is ("11:15 PM" is wider than "7:30 PM"):
+   the team names stop before it, centred against both rows as before */
+.sx2 .sg-sides.has-when { grid-template-columns: minmax(0, 1fr) auto; column-gap: .8rem; }
+.sx2 .sg-sides.has-when > * { grid-column: 1 / -1; }
+.sx2 .sg-sides.has-when > .sg-side { grid-column: 1; }
+.sx2 .sg-sides.has-when > .g4-when { position: static; transform: none; grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 
 /* rails scroll so the focused first tile rests at the gutter, not under the safe zone */
 .sx2 .tl-rail, .sx2 .row-track, .sx2 .s4-rail { scroll-padding-left: var(--gutter); scroll-padding-right: var(--gutter); }
@@ -221,3 +224,5 @@ html.layout-tv .sx2 .pp-half .pp-h3r { float: none; display: block; margin-top: 
 html:not(.layout-tv) .sx2 .mr-head > span, html:not(.layout-tv) .sx2 .mr-label, html:not(.layout-tv) .sx2 .mr-label small, html:not(.layout-tv) .sx2 .mr-v { font-size: max(14px, .9rem); }
 /* a three-figure score fits its column on a phone (the 4.2rem studio size ran 4-16 px past the page gutter at 390 / 360 wide); the old 400px rule lost on specificity */
 @media (max-width: 560px) { body .sx2 .gm-board .gm-score { font-size: min(4.2rem, 11vw); } }
+/* a phone: next to a game time a long team name takes a second line instead of an ellipsis */
+@media (max-width: 480px) { .sx2 .sg-sides.has-when .sg-name b { white-space: normal; overflow-wrap: anywhere; } }
