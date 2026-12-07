@@ -50,7 +50,7 @@ Note: the soccer Elo file stops at 2 Nov 2026 and does not update; the rugby one
 None of these is needed for the app to be correct; free fallbacks are in place. Nothing paid was used.
 
 ## Decisions for Edison
-1. **Multiview.** Today: up to 4 live tiles on Fire TV, Android and web, 2 on Samsung (starts with 1 live + stills and upgrades after a runtime check). Amazon publishes no figure for how many videos a Fire TV 4K stick decodes at once, so 4 live tiles may fail there. Options: keep 4 live and test on your stick, or switch Fire TV to 1 live + 3 still frames refreshed every 10 s (the Samsung behaviour).
+1. **Multiview.** Today: up to 4 live tiles on Fire TV, Android and web, 2 on Samsung (starts with 1 live + stills and upgrades after a runtime check). Amazon publishes no figure for how many videos a Fire TV 4K stick decodes at once, so 4 live tiles may fail there. Options: keep 4 live and test on your stick, or switch Fire TV to 1 live + 3 still frames refreshed every 10 s (the Samsung behaviour). **Decided 7 Dec: keep 4 live; Edison tests on the stick (checklist step 9). If it stutters or shows black tiles, Fire TV switches to 1 live + 3 stills.**
 2. **Soccer photos from Wikipedia.** Free and they load (checked with Pedri), but they are CC BY-SA photos, not cutouts, need a credit line and name matching. Yes / no.
 3. **4K vs HEVC.** The stream ranker scores HEVC streams ×0.3 because browsers and Tizen can't always decode them, so a 4K HEVC source can lose to 1080p H.264 even on your Fire TV, which decodes HEVC. Option: rank per device (needs the device's caps at play time).
 4. **Countdowns.** "Starts in 18 min" and "in 41d 5h" are schedule times, not estimates; keep them, or show clock times only.
