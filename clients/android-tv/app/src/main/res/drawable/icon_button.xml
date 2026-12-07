@@ -1,18 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- D-pad focus of a round transport button: a lit glass disc (bright fill, hairline edge), no ring and no gap
-     (the only concentric look left in the app is the scrub bar's ring + dot thumb, ScrubBar.kt).
-     Resting: a faint glass disc. Only shapes, no blur (TV GPUs). -->
+<!-- A transport button the way the web player draws it: just the icon at rest (no disc, no rim), and on D-pad focus a lit
+     white disc with the icon dark (tvOS lift; the tint flips in color/capsule_text.xml). Only shapes, no blur (TV GPUs). -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape android:shape="oval">
-            <gradient android:angle="270" android:startColor="#FFFFFFFF" android:endColor="#FFD6E2F0" />
-            <stroke android:width="1dp" android:color="#B3FFFFFF" />
+            <solid android:color="#F2FFFFFF" />
         </shape>
     </item>
     <item>
         <shape android:shape="oval">
-            <solid android:color="@color/glass_bg" />
-            <stroke android:width="1dp" android:color="@color/glass_line_b" />
+            <solid android:color="@android:color/transparent" />
         </shape>
     </item>
 </selector>
