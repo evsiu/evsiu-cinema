@@ -116,6 +116,7 @@ test('venue weather tiers follow Effects: Full / Lite / Off, and a TV runs Lite'
   await expect(page.getByTestId('weather-credits')).toContainText('Open-Meteo.com');
   await expect(page.getByTestId('weather-credits')).toContainText('Inigo Quilez');
   await expect(page.getByTestId('weather-credits')).not.toContainText('Meteocons');
+  await page.getByTestId('settings-details').click(); // diagnostics sit behind About > Device details
   await expect(page.getByTestId('weather-diag')).toBeVisible();
 });
 

@@ -1307,12 +1307,8 @@ export function SharingSection() {
       id="sharing"
       data-testid="sharing-section"
     >
-      <h2 className="row-title">Profiles &amp; sharing</h2>
-      <p className="muted">
-        Everyone gets their own profile: their own Up Next, My List,
-        recommendations and watch history. Friends and family elsewhere join
-        with an invite link and watch through Tailscale.
-      </p>
+      <h2 className="row-title">Family &amp; sharing</h2>
+      <p className="muted settings-intro">Each profile has its own Up Next, My List and history.</p>
       <FocusSection focusKey="SHARE-P" className="share-profiles" row>
         {(profiles ?? []).map((p) => (
           <Focusable
@@ -1558,7 +1554,7 @@ export function SecuritySection() {
             }
           }}
         >
-          <span>Two-factor authentication (admin)</span>
+          <span>Two-factor sign-in</span>
           <span className="setting-val" data-testid="2fa-state">
             {st?.enrolled ? "On" : "Off"} <Icon name="chevronRight" size={16} />
           </span>
@@ -1663,12 +1659,7 @@ export function HistorySection() {
       data-testid="history-section"
     >
       <h2 className="row-title">Watch history</h2>
-      <p className="muted">
-        Where you are in every film and episode is kept by evsiu Media itself
-        (by TMDB / TVDB id), so it survives a title being removed from the NAS
-        and requested again — and it’s written back to Jellyfin for its own
-        apps.
-      </p>
+      <p className="muted settings-intro">Kept even when a title leaves the NAS.</p>
       <FocusSection focusKey="HIST" className="settings-list">
         <Focusable
           className="setting"
@@ -1959,12 +1950,8 @@ export function StorageSection() {
   const now = Date.now();
   return (
     <section className="settings-section storage" id="storage" data-testid="storage-section">
-      <h2 className="row-title">Storage on the NAS</h2>
-      <p className="muted">
-        Streamed films and shows don’t stay on the NAS: each one leaves once everyone who started it has finished it
-        (after a day), when nobody starts it within a week, or after two weeks without anyone watching. The episode
-        someone is on and the next two always stay. Where everyone was is kept, so a title requested again resumes.
-      </p>
+      <h2 className="row-title">Storage</h2>
+      <p className="muted settings-intro">Titles leave by themselves when nobody is watching them. Resume points stay.</p>
       <FocusSection focusKey="STORE" className="settings-list">
         <Focusable className="setting" testId="storage-open" onEnter={load}>
           <span>What’s on the NAS</span>

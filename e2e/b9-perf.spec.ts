@@ -41,5 +41,6 @@ test('Home: no layout shift, and Settings > About shows the launch-speed line', 
   const perf = await page.evaluate(() => (window as unknown as { __evsiu: { perf: () => { cls: number } } }).__evsiu.perf());
   expect(perf.cls).toBeLessThanOrEqual(0.05);
   await page.goto('/settings');
+  await page.getByTestId('settings-details').click(); // diagnostics sit behind About > Device details
   await expect(page.getByTestId('perf-diag')).toContainText('Launch speed');
 });

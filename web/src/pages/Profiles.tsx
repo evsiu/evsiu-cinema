@@ -13,7 +13,7 @@ import { useSubtiles } from '../components/useSubtiles';
 function ProfileTile({ p, current, busy, enter, manage }: { p: Profile; current: boolean; busy: boolean; enter: () => void; manage?: () => void }) {
   const hold = useSubtiles('profile', { p, current, enter, manage }, p.name);
   return (
-    <Focusable focusKey={`PROFILE-${p.id}`} extraProps={hold} className="profile" onEnter={enter} label={`${p.name}${p.hasPin ? ', PIN protected' : ''}`} testId={`profile-${p.name.toLowerCase()}`}>
+    <Focusable focusKey={`PROFILE-${p.id}`} extraProps={hold} className="profile" onEnter={enter} label={`${p.name}${p.isKids ? `, kids, up to ${p.maxCert}` : ''}${p.hasPin ? ', PIN protected' : ''}`} testId={`profile-${p.name.toLowerCase()}`}>
       <span className="profile-avatar">
         <ProfileAvatar p={p} />
         {busy && <span className="profile-busy" />}
@@ -22,8 +22,6 @@ function ProfileTile({ p, current, busy, enter, manage }: { p: Profile; current:
         {p.name}
         {p.hasPin && <Icon name="lock" size={16} />}
       </span>
-      {p.isKids && <span className="profile-tag">Kids · up to {p.maxCert}</span>}
-      {p.isAdmin && <span className="profile-tag">Admin</span>}
     </Focusable>
   );
 }
@@ -119,7 +117,7 @@ export function ProfilesPage() {
             </Focusable>
           )}
           <Focusable className="btn btn-pill" onEnter={() => nav('/invite')} testId="profiles-have-invite">
-            I have an invite code
+            Invite code
           </Focusable>
         </FocusSection>
       )}

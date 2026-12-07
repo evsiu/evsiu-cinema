@@ -1,7 +1,7 @@
 // Settings (code-split: not needed for first paint).
 import { perfLine as launchPerfLine } from '../app/perfmetrics';
 import { LANGUAGES, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
-import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ATTRIBUTION } from '../../../shared/catalog/services';
 import type { MockSource } from '../data/mock/MockSource';
 import { useNavigate } from 'react-router-dom';
@@ -19,6 +19,7 @@ import { normalizeHoldMs } from '../../../shared/hold';
 import { forgetServer, savedServer } from '../app/ServerSetup';
 import { Icon } from '../components/Icon';
 import '../styles/sports.css';
+import '../styles/settings-calm.css';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { ProfileAvatar } from '../components/Avatar';
 import { notificationPath } from '../../../shared/links';
@@ -27,6 +28,7 @@ import { perfLine, perfReset } from '../nav/perfProbe';
 import { swarmBudgetLine } from '../fx/tvBudget';
 import { buildDiffers, fetchServerBuild, loadedBuild } from '../app/updateCheck';
 import type { BuildReport } from '../../../shared/api';
+import { SOUND_CHOICES, hasNativeUpdates, nativeCheckUpdates, nativeSound, nativeVersion, setNativeSound, type SoundChoice } from '../native/bridge';
 // the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
 const Round5Sections = lazy(() =>
   import('./profiles5').then((m) => ({
@@ -36,43 +38,44 @@ const Round5Sections = lazy(() =>
         <m.HistorySection />
         <m.RecentlyPlayedSection />
         <m.StorageSection />
-        <m.BreakAuditSection />
         <m.SecuritySection />
       </>
     ),
   })),
 );
 
+const BreakAudit = lazy(() => import('./profiles5').then((m) => ({ default: m.BreakAuditSection })));
+
 const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[keyof Settings]; label: string }[] }[] = [
-  { key: 'theme', label: 'Appearance', opts: [{ v: 'night', label: 'Night (Midnight)' }, { v: 'day', label: 'Day' }, { v: 'system', label: 'Match system' }] },
-  { key: 'quality', label: 'Streaming quality', opts: [{ v: 'auto', label: 'Auto (Direct Play first)' }, { v: 'original', label: 'Original' }, { v: '1080p', label: '1080p' }, { v: '720p', label: '720p' }] },
+  { key: 'theme', label: 'Appearance', opts: [{ v: 'night', label: 'Night' }, { v: 'day', label: 'Day' }, { v: 'system', label: 'Automatic' }] },
+  { key: 'quality', label: 'Streaming quality', opts: [{ v: 'auto', label: 'Auto' }, { v: 'original', label: 'Original' }, { v: '1080p', label: '1080p' }, { v: '720p', label: '720p' }] },
   { key: 'autoplayNext', label: 'Autoplay next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'askResume', label: 'Ask before resuming', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'autoplayPreviews', label: 'Autoplay previews', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'previewSound', label: 'Preview sound', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'previewVolumeMode', label: 'Preview volume', opts: [{ v: 'match', label: 'Match playback' }, { v: 'custom', label: 'Custom' }] },
-  { key: 'previewVolume', label: 'Custom preview volume', opts: [20, 40, 60, 80, 100].map((v) => ({ v, label: `${v} %` })) },
+  { key: 'previewVolume', label: 'Volume', opts: [20, 40, 60, 80, 100].map((v) => ({ v, label: `${v} %` })) },
   { key: 'stillWatchingAfter', label: '“Still watching?” after', opts: [{ v: 2, label: '2 episodes' }, { v: 3, label: '3 episodes' }, { v: 5, label: '5 episodes' }, { v: 99, label: 'Never' }] },
   // per profile; any title's page can override them for that title (shared/title-prefs.ts)
-  { key: 'defaultAudioLang', label: 'Audio language', opts: [...LANGUAGES.map((l) => ({ v: l.code, label: l.label })), { v: ORIGINAL_AUDIO, label: 'Original (the file’s own)' }] },
+  { key: 'defaultAudioLang', label: 'Audio language', opts: [...LANGUAGES.map((l) => ({ v: l.code, label: l.label })), { v: ORIGINAL_AUDIO, label: 'Original' }] },
   { key: 'defaultSubtitleLang', label: 'Subtitles', opts: [{ v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
   // language rules: a category's own default, below a title's own choice and above the two defaults (shared/title-prefs.ts)
-  { key: 'animeAudioLang', label: 'Anime audio', opts: [{ v: 'default', label: 'Same as above' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label })), { v: ORIGINAL_AUDIO, label: 'Original (the file’s own)' }] },
+  { key: 'animeAudioLang', label: 'Anime audio', opts: [{ v: 'default', label: 'Same as above' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label })), { v: ORIGINAL_AUDIO, label: 'Original' }] },
   { key: 'animeSubtitleLang', label: 'Anime subtitles', opts: [{ v: 'default', label: 'Same as above' }, { v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
-  { key: 'foreignFilms', label: 'Foreign-language films & shows', opts: [{ v: 'original', label: 'Original audio + subtitles' }, { v: 'default', label: 'Use my audio language' }] },
+  { key: 'foreignFilms', label: 'Foreign-language titles', opts: [{ v: 'original', label: 'Original + subtitles' }, { v: 'default', label: 'My language' }] },
   { key: 'subtitleSize', label: 'Subtitle size', opts: [{ v: 'small', label: 'Small' }, { v: 'medium', label: 'Medium' }, { v: 'large', label: 'Large' }] },
-  { key: 'subtitleStyle', label: 'Subtitle style', opts: [{ v: 'plain', label: 'Plain' }, { v: 'shadow', label: 'Drop shadow' }, { v: 'box', label: 'Boxed' }] },
-  { key: 'defaultLane', label: 'Default version', opts: [{ v: 'now', label: 'Play now (fast start)' }, { v: 'best', label: 'Best quality (when available)' }] },
+  { key: 'subtitleStyle', label: 'Subtitle style', opts: [{ v: 'plain', label: 'Plain' }, { v: 'shadow', label: 'Shadow' }, { v: 'box', label: 'Boxed' }] },
+  { key: 'defaultLane', label: 'Default version', opts: [{ v: 'now', label: 'Fastest start' }, { v: 'best', label: 'Best quality' }] },
   { key: 'prepareNext', label: 'Prepare the next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'prewarm', label: 'Background downloads', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'ads', label: 'Your own ads', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
-  { key: 'adsOverLive', label: 'Cover live TV ad breaks', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
-  { key: 'adsPre', label: 'Ad before a film or episode', opts: [{ v: 0, label: 'Off' }, { v: 1, label: 'On' }] },
-  { key: 'adsEvery', label: 'Ad breaks in films and episodes', opts: [{ v: 0, label: 'Never' }, { v: -1, label: 'Automatic' }, ...[10, 20, 30, 45].map((v) => ({ v, label: `${v} min` }))] },
+  { key: 'adsOverLive', label: 'Cover live TV breaks', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
+  { key: 'adsPre', label: 'Ad before playing', opts: [{ v: 0, label: 'Off' }, { v: 1, label: 'On' }] },
+  { key: 'adsEvery', label: 'Ad breaks', opts: [{ v: 0, label: 'Never' }, { v: -1, label: 'Automatic' }, ...[10, 20, 30, 45].map((v) => ({ v, label: `${v} min` }))] },
   { key: 'seasonalDecor', label: 'Seasonal decorations', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
-  { key: 'glass', label: 'Glass effects', opts: [{ v: 'auto', label: 'Automatic' }, { v: 'full', label: 'Full (live blur)' }, { v: 'lite', label: 'Lite (faster on TVs)' }] },
-  { key: 'spoilerFree', label: 'Sports scores', opts: [{ v: true, label: 'Hidden (spoiler-free)' }, { v: false, label: 'Shown' }] },
-  { key: 'sportsOdds', label: 'Odds on game pages', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
+  { key: 'glass', label: 'Glass effects', opts: [{ v: 'auto', label: 'Automatic' }, { v: 'full', label: 'Full' }, { v: 'lite', label: 'Lite' }] },
+  { key: 'spoilerFree', label: 'Scores', opts: [{ v: true, label: 'Hidden' }, { v: false, label: 'Shown' }] },
+  { key: 'sportsOdds', label: 'Betting odds', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'sportsWinProb', label: 'Win probability', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
 ];
 
@@ -80,55 +83,63 @@ const MOCK_OPTS: typeof SETTING_OPTS = [
   { key: 'mockLine', label: 'Simulated connection', opts: (Object.keys(LINE_PROFILES) as LineProfile[]).map((k) => ({ v: k, label: LINE_PROFILES[k].label })) },
 ];
 
+/** one short line each, only where the name alone doesn't say it */
 const HINTS: Record<string, string> = {
-  autoplayPreviews: 'Trailers on featured titles and when you pause on a poster',
-  prepareNext: 'Downloads one episode ahead while you watch',
-  prewarm: 'Starts titles from Continue Watching early, using your indexers',
-  ads: 'Plays random mp4s from the server’s ads folder (cache/ads) — an ad counter shows the time left. The same ad never plays twice in a row',
-  adsOverLive: 'Live TV: when a channel signals an ad break, your ads play back to back for exactly as long as the real break lasts (the channel’s frame, logo and bugs stay), then the channel returns. Only channels that mark their breaks are covered (Pluto, FOX LiveNOW, Cheddar, CBS local news, …); a channel that marks none, such as CNN, gets no ads, never one on tuning in',
-  adsPre: 'One ad before a film or episode starts. Never on a live channel',
-  adsEvery: 'Films and episodes: one ad at a seam (a chapter, a commercial marker) every so often. Automatic follows the length: about every 8 min for a sitcom, 12 for a drama, 25 for a film. Not used on live TV',
-  seasonalDecor: 'Halloween, holidays and other seasons',
-  defaultLane: 'Play now starts fastest; Best is the highest quality file',
-  quality: 'Auto plays the best this device can handle',
-  animeAudioLang: 'Anime is detected from its details (animation made in Japan). A title’s own choice still wins',
-  foreignFilms: 'Titles not originally in English play in their own language with subtitles in yours',
-  stillWatchingAfter: 'Asks before playing on and on',
-  spoilerFree: 'Hide scores until you choose to see them',
-  sportsOdds: 'Betting lines and the market-implied chance on a game page. Informational only, off by default. Not shown while scores are hidden, and never on kids profiles',
-  sportsWinProb: 'The pre-game predictor and the live win-probability line. A separate switch from odds. Not shown while scores are hidden, and never on kids profiles',
+  quality: 'Auto plays the best this device handles',
+  defaultLane: 'Which version plays when there are two',
+  prepareNext: 'Loads one episode ahead',
+  prewarm: 'Loads Continue Watching titles early',
+  animeAudioLang: 'A title’s own choice still wins',
+  foreignFilms: 'Titles not in English',
+  ads: 'Plays clips from the server’s ads folder',
+  adsOverLive: 'Only on channels that mark their breaks',
+  adsEvery: 'Films and episodes only',
+  spoilerFree: 'Reveal them on each game',
+  sportsOdds: 'Hidden while scores are hidden',
+  sportsWinProb: 'Hidden while scores are hidden',
 };
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Playback', keys: ['quality', 'defaultLane', 'autoplayNext', 'askResume', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
-  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'defaultSubtitleLang', 'animeAudioLang', 'animeSubtitleLang', 'foreignFilms', 'subtitleSize', 'subtitleStyle'] },
-  { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery'] },
+  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'defaultSubtitleLang', 'subtitleSize', 'subtitleStyle', 'foreignFilms', 'animeAudioLang', 'animeSubtitleLang'] },
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolumeMode', 'previewVolume'] },
-  { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor', 'spoilerFree'] },
-  { title: 'Sports data', keys: ['sportsOdds', 'sportsWinProb'] },
+  { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor'] },
+  { title: 'Sports', keys: ['spoilerFree', 'sportsOdds', 'sportsWinProb'] },
+  { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery'] },
 ];
 /** the options in titled groups; anything not named above lands in a last group so a new setting is never hidden */
-function groupedOpts(mock: boolean, kids = false, customVolume = true) {
+function groupedOpts(mock: boolean, kids: boolean, st: Settings) {
   const all = [...SETTING_OPTS, ...(mock ? MOCK_OPTS : [])];
   const used = new Set(GROUPS.flatMap((g) => g.keys));
-  const groups = GROUPS.map((g) => ({ title: g.title, items: g.keys.filter((k) => customVolume || k !== 'previewVolume').map((k) => all.find((o) => o.key === k)).filter((o): o is (typeof all)[number] => !!o) }));
+  // follow-up rows appear only when the switch above them is on, so the list stays short
+  const hidden = new Set<string>([
+    ...(st.autoplayPreviews === false ? ['previewSound', 'previewVolumeMode', 'previewVolume'] : []),
+    ...(st.previewSound === false ? ['previewVolumeMode', 'previewVolume'] : []),
+    ...(st.previewVolumeMode !== 'custom' ? ['previewVolume'] : []),
+    ...(!st.ads ? ['adsOverLive', 'adsPre', 'adsEvery'] : []),
+  ]);
+  const groups = GROUPS.map((g) => ({ title: g.title, items: g.keys.filter((k) => !hidden.has(k)).map((k) => all.find((o) => o.key === k)).filter((o): o is (typeof all)[number] => !!o) }));
   const rest = all.filter((o) => !used.has(o.key));
   if (rest.length) groups.push({ title: mock ? 'Demo' : 'Other', items: rest });
   // market data is never offered on a kids profile
-  return groups.filter((g) => !(kids && g.title === 'Sports data')).filter((g) => g.items.length);
+  return groups.map((g) => (kids && g.title === 'Sports' ? { ...g, items: g.items.filter((o) => o.key === 'spoilerFree') } : g)).filter((g) => g.items.length);
 }
 
 /** jump chips for every section on the page (one row, scrolls sideways); the chip of the section in view is lit */
-function SectionRail({ groups }: { groups: string[] }) {
-  const items = [
-    { id: 'profile', label: 'Profile' },
-    ...groups.map((t) => ({ id: `group-${t.toLowerCase().replace(/[^a-z]+/g, '-')}`, label: t })),
-    { id: 'group-more', label: 'More' },
-    { id: 'notifications', label: 'Notifications' },
-    { id: 'about', label: 'About' },
-  ];
+const groupId = (t: string) => `group-${t.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+/** the short chip name of a group (the section keeps its full title) */
+const CHIP: Record<string, string> = { 'Language & subtitles': 'Language' };
+
+function SectionRail({ groups, extra }: { groups: string[]; extra: { id: string; label: string; after: string }[] }) {
+  const items = [{ id: 'profile', label: 'Profile' }];
+  for (const t of groups) {
+    items.push({ id: groupId(t), label: CHIP[t] ?? t });
+    for (const x of extra.filter((e) => e.after === t)) items.push({ id: x.id, label: x.label });
+  }
+  for (const x of extra.filter((e) => !groups.includes(e.after))) items.push({ id: x.id, label: x.label });
+  items.push({ id: 'about', label: 'About' });
   const [on, setOn] = useState('profile');
   // a chip that was chosen stays lit while its jump scrolls (the last sections sit too low on the page ever to reach the spy band, so
-  // About / Notifications / More never lit: the press looked dead)
+  // About never lit: the press looked dead)
   const chosenAt = useRef(0);
   useEffect(() => {
     const els = items.map((i) => document.getElementById(i.id)).filter((e): e is HTMLElement => !!e);
@@ -139,7 +150,7 @@ function SectionRail({ groups }: { groups: string[] }) {
     }, { rootMargin: '-15% 0px -70% 0px' });
     els.forEach((e) => io.observe(e));
     return () => io.disconnect();
-  }, [groups.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [items.map((i) => i.id).join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <FocusSection focusKey="SET-RAIL" className="sg-rail set-rail" row testId="settings-rail">
       {items.map((i) => (
@@ -159,6 +170,79 @@ function SectionRail({ groups }: { groups: string[] }) {
         </Focusable>
       ))}
     </FocusSection>
+  );
+}
+
+/** a row that shows or hides the detail under it (diagnostics, admin tools): kept closed so the page reads short */
+function Disclosure({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <FocusSection focusKey={`SET-more-${id}`} className="settings-list">
+        <Focusable className="setting" focusKey={`SET-${id}`} onEnter={() => setOpen((o) => !o)} testId={`settings-${id}`} label={`${label}: ${open ? 'shown' : 'hidden'}`}>
+          <span>{label}</span>
+          <span className="setting-val">
+            {open ? 'Hide' : 'Show'} <Icon name={open ? 'chevronDown' : 'chevronRight'} size={16} />
+          </span>
+        </Focusable>
+      </FocusSection>
+      {open && <div className="settings-detail" data-testid={`settings-${id}-body`}>{children}</div>}
+    </>
+  );
+}
+
+const SOUND_LABEL: Record<SoundChoice, string> = { auto: 'Auto', best: 'Best', dd: 'Dolby Digital 5.1', pcm: 'PCM' };
+const SOUND_HINT: Record<SoundChoice, string> = {
+  auto: 'Best, or Dolby Digital 5.1 if the sound stutters',
+  best: 'Atmos, DD+ and TrueHD when the soundbar takes them',
+  dd: 'Try this if the rear speakers crackle',
+  pcm: 'Decoded on this TV',
+};
+
+/** This TV (the Android TV / Fire TV app only): Soundbar audio and app updates, the same choices as the player's Info panel and Menu on Who's watching */
+function ThisTvSection() {
+  const [sound, setSound] = useState(nativeSound);
+  const updates = hasNativeUpdates();
+  if (!sound && !updates) return null;
+  const version = nativeVersion()?.replace(/\s*\(\d+\)$/, '');
+  return (
+    <section className="settings-section" id="this-tv" data-testid="this-tv">
+      <h2 className="row-title">This TV</h2>
+      <FocusSection focusKey="SETTINGS-this-tv" className="settings-list">
+        {sound && (
+          <Focusable
+            focusKey="SET-sound"
+            className="setting"
+            testId="setting-sound"
+            label={`Soundbar audio: ${SOUND_LABEL[sound.choice]}`}
+            onEnter={() => {
+              const next = SOUND_CHOICES[(SOUND_CHOICES.indexOf(sound.choice) + 1) % SOUND_CHOICES.length]!;
+              setNativeSound(next);
+              setSound(nativeSound() ?? { choice: next, fallback: false });
+            }}
+          >
+            <span className="setting-label">
+              Soundbar audio
+              <small>{sound.choice === 'auto' && sound.fallback ? 'Using Dolby Digital 5.1 after stutters' : SOUND_HINT[sound.choice]}</small>
+            </span>
+            <span className="setting-val">
+              {SOUND_LABEL[sound.choice]} <Icon name="chevronRight" size={16} />
+            </span>
+          </Focusable>
+        )}
+        {updates && (
+          <Focusable focusKey="SET-update" className="setting" testId="setting-update" onEnter={nativeCheckUpdates} label="Check for updates">
+            <span className="setting-label">
+              Check for updates
+              {version && <small>Version {version}</small>}
+            </span>
+            <span className="setting-val">
+              <Icon name="chevronRight" size={16} />
+            </span>
+          </Focusable>
+        )}
+      </FocusSection>
+    </section>
   );
 }
 
@@ -183,14 +267,14 @@ function EffectsSetting() {
         setTier(setFxPref(next));
       }}
       testId="setting-fx"
-      label={`Effects: ${FX_LABEL[pref]}`}
+      label={`Motion: ${FX_LABEL[pref]}`}
     >
       <span className="setting-label">
-        Effects
-        <small>Motion and animation on this device. Automatic is calm on TVs and when your system asks for reduced motion</small>
+        Motion
+        <small>This device only</small>
       </span>
       <span className="setting-val" data-fx-pref={pref} data-fx-tier={tier}>
-        {pref === 'auto' ? `Automatic · ${tier === 'full' ? 'Full' : tier === 'lite' ? 'Lite' : 'Off'}` : FX_LABEL[pref]} <Icon name="chevronRight" size={16} />
+        {FX_LABEL[pref]} <Icon name="chevronRight" size={16} />
       </span>
     </Focusable>
   );
@@ -215,10 +299,10 @@ function HoldSpeedSetting() {
     >
       <span className="setting-label">
         Hold speed
-        <small>How long to hold OK on a tile for its options (kept with your profile). Menu opens them at once</small>
+        <small>Hold OK on a tile for its options</small>
       </span>
       <span className="setting-val" data-hold-ms={ms}>
-        {word(ms)} · {ms} ms <Icon name="chevronRight" size={16} />
+        {word(ms)} <Icon name="chevronRight" size={16} />
       </span>
     </Focusable>
   );
@@ -256,21 +340,38 @@ export default function SettingsPage() {
   const notes = source.notifications();
   const caps = source.caps();
   useEffect(() => () => source.markNotificationsRead(), [source]);
+  const groups = groupedOpts(source.mode === 'mock', !!profile?.isKids, settings);
+  const tv = !!nativeSound() || hasNativeUpdates();
+  const extra = [
+    ...(tv ? [{ id: 'this-tv', label: 'This TV', after: 'Playback' }] : []),
+    ...(profile?.isAdmin ? [{ id: 'sharing', label: 'Family', after: '' }] : []),
+  ];
   return (
-    <div className="page settings-page" data-testid="settings-page">
+    <div className="page settings-page settings-calm" data-testid="settings-page">
       <h1 className="page-title">Settings</h1>
-      <SectionRail groups={groupedOpts(source.mode === 'mock', !!profile?.isKids, settings.previewVolumeMode === 'custom').map((g) => g.title)} />
+      <SectionRail groups={groups.map((g) => g.title)} extra={extra} />
       {profile && (
         <section className="settings-section settings-profile-section" id="profile">
-          <h2 className="row-title">Profile</h2>
           <FocusSection focusKey="SET-PROFILE" className="settings-profile" row>
             <ProfileAvatar p={profile} className="settings-avatar" />
             <span className="settings-profile-text">
-              <span className="settings-profile-name">{profile.name}</span>
-              <span className="small muted">{profile.isAdmin ? 'Admin' : profile.isKids ? `Kids · up to ${profile.maxCert}` : 'Profile'}</span>
+              <span className="settings-profile-name" data-testid="settings-profile-name">{profile.name}</span>
+              {profile.isKids && <span className="small muted">Kids · up to {profile.maxCert}</span>}
             </span>
             <Focusable focusKey="SET-picture" className="btn btn-pill" onEnter={() => nav('/settings/picture')} testId="change-picture">
               Change picture
+            </Focusable>
+            <Focusable
+              className="btn btn-pill"
+              onEnter={() => {
+                source.logout();
+                setProfile(null);
+                nav('/profiles');
+              }}
+              testId="switch-profile"
+              label="Switch profile"
+            >
+              Switch profile
             </Focusable>
             {profile.isAdmin && (
               <Focusable className="btn btn-pill" onEnter={() => nav('/profiles/manage')} testId="settings-manage-profiles">
@@ -278,11 +379,11 @@ export default function SettingsPage() {
               </Focusable>
             )}
           </FocusSection>
-          {profile.isAdmin && <StackHealth source={source} />}
         </section>
       )}
-      {groupedOpts(source.mode === 'mock', !!profile?.isKids, settings.previewVolumeMode === 'custom').map((g) => (
-        <section key={g.title} className="settings-section" id={`group-${g.title.toLowerCase().replace(/[^a-z]+/g, '-')}`}>
+      {groups.map((g) => (
+        <Fragment key={g.title}>
+        <section className="settings-section" id={groupId(g.title)}>
           <h2 className="row-title">{g.title}</h2>
           <FocusSection focusKey={`SETTINGS-${g.title}`} className="settings-list">
             {g.items.map((s) => {
@@ -318,7 +419,25 @@ export default function SettingsPage() {
             })}
           </FocusSection>
         </section>
+        {g.title === 'Playback' && <ThisTvSection />}
+        </Fragment>
       ))}
+      <VoiceSettings />
+      <Suspense fallback={null}>
+        <Round5Sections />
+      </Suspense>
+      {profile?.isAdmin && (
+        <section className="settings-section" id="admin-tools">
+          <h2 className="row-title">Server</h2>
+          <Disclosure id="server-tools" label="Health, catalog and ad-break tools">
+            <StackHealth source={source} />
+            <CoverageAbout source={source} />
+            <Suspense fallback={null}>
+              <BreakAudit />
+            </Suspense>
+          </Disclosure>
+        </section>
+      )}
       <section className="settings-section" id="group-more">
         <h2 className="row-title">More</h2>
         <FocusSection focusKey="SETTINGS-more" className="settings-list">
@@ -336,88 +455,74 @@ export default function SettingsPage() {
           </Focusable>
         )}
         <Focusable className="setting" onEnter={() => nav('/remote')} testId="open-remote">
-          <span>Use as a remote / send to TV</span>
+          <span>Use as a remote</span>
           <Icon name="remote" size={16} />
         </Focusable>
         <Focusable className="setting" onEnter={() => nav('/browse')} focusKey="SET-browse">
           <span>Browse categories</span>
           <Icon name="chevronRight" size={16} />
         </Focusable>
-        <Focusable
-          className="setting"
-          onEnter={() => {
-            source.logout();
-            setProfile(null);
-            nav('/profiles');
-          }}
-          testId="switch-profile"
-        >
-          <span>Switch profile</span>
-          <span className="setting-val">{profile?.name}</span>
-        </Focusable>
         </FocusSection>
       </section>
-      <VoiceSettings />
-      <Suspense fallback={null}>
-        <Round5Sections />
-      </Suspense>
       {source.mode === 'mock' && <ConnectTmdb />}
-      <section className="settings-section" id="notifications">
-        <h2 className="row-title">Notifications</h2>
-        {notes.length === 0 && <p className="muted">Nothing yet. You’ll hear here when a requested title is ready.</p>}
-        <ul className="notes">
-          {notes.map((n) => (
-            <li key={n.id} className={n.read ? '' : 'unread'}>
-              <span className="avail avail-ready">
-                <span className="avail-mark" />
-              </span>
-              <button className="link" onClick={() => nav(notificationPath(n))} data-testid={`note-${n.id}`}>
-                {n.message}
-              </button>
-              <span className="muted"> · {new Date(n.at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {notes.length > 0 && (
+        <section className="settings-section" id="notifications">
+          <h2 className="row-title">Notifications</h2>
+          <ul className="notes">
+            {notes.map((n) => (
+              <li key={n.id} className={n.read ? '' : 'unread'}>
+                <span className="avail avail-ready">
+                  <span className="avail-mark" />
+                </span>
+                <button className="link" onClick={() => nav(notificationPath(n))} data-testid={`note-${n.id}`}>
+                  {n.message}
+                </button>
+                <span className="muted"> · {new Date(n.at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="settings-section about-credits" id="about" data-testid="licenses">
-        <h2 className="row-title">About &amp; licenses</h2>
+        <h2 className="row-title">About</h2>
         <BuildAbout />
-        {profile?.isAdmin && <CoverageAbout source={source} />}
         <p className="small muted" data-testid="avatar-credits">
-          Posters, logos, previews and profile pictures come from TMDB. This product uses the TMDB API but is not endorsed or certified by{' '}
+          Pictures and details from{' '}
           <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">
             TMDB
           </a>
-          . Nothing is stored on the server except small ids.
+          ; this product uses the TMDB API but is not endorsed or certified by TMDB.
         </p>
         <p className="small muted" data-testid="weather-credits">
-          Weather data by{' '}
+          Weather by{' '}
           <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
             Open-Meteo.com
           </a>{' '}
-          (CC BY 4.0). The weather backdrop is drawn by our own shader; its signed-distance shape helpers follow formulas published by Inigo Quilez (
+          (CC BY 4.0); shader shapes after Inigo Quilez (
           <a href="https://iquilezles.org/" target="_blank" rel="noreferrer">
             iquilezles.org
           </a>
           ).
         </p>
-      </section>
-      <section className="settings-section mono muted">
-        <p>
-          Source: {source.mode === 'mock' ? 'MockSource (simulated, in-browser)' : 'Live (Jellyfin + Seerr via BFF)'} · Profile: {profile?.name}
-          {profile?.maxCert ? ` · up to ${profile.maxCert}` : ''}
-        </p>
-        <p>
-          Device: {caps.cls} · {caps.hdr.dv ? 'Dolby Vision' : caps.hdr.hdr10 ? 'HDR10' : 'SDR'}
-          {caps.hdr.hdr10plus ? ' · HDR10+' : ''} · audio {caps.passthrough ? 'passthrough' : 'decoded'}
-          {caps.networkCapMbps ? ` · Ethernet cap ${caps.networkCapMbps} Mbps` : ''} · glass {document.documentElement.dataset.glass ?? 'full'} · effects {document.documentElement.dataset.fx ?? 'full'}
-        </p>
-        <p data-testid="nav-diag">Navigation: {perfLine()} <Focusable className="chip" onEnter={perfReset} testId="nav-diag-reset" label="Reset the navigation measurement">reset</Focusable></p>
-        <ResumeDiag source={source} />
-        <p data-testid="weather-diag">Weather backdrop: {weatherDiag()}</p>
-        <p data-testid="swarm-diag">Loader (Preparing screen): {swarmBudgetLine()}</p>
-        <p data-testid="perf-diag">Launch speed (last page opened at launch): {launchPerfLine()}</p>
-        <p>Build {__BUILD_TIME__}</p>
+        <Disclosure id="details" label="Device details">
+          <div className="mono muted settings-diag">
+            <p>
+              Source: {source.mode === 'mock' ? 'MockSource (simulated, in-browser)' : 'Live (Jellyfin + Seerr via BFF)'} · Profile: {profile?.name}
+              {profile?.maxCert ? ` · up to ${profile.maxCert}` : ''}
+            </p>
+            <p>
+              Device: {caps.cls} · {caps.hdr.dv ? 'Dolby Vision' : caps.hdr.hdr10 ? 'HDR10' : 'SDR'}
+              {caps.hdr.hdr10plus ? ' · HDR10+' : ''} · audio {caps.passthrough ? 'passthrough' : 'decoded'}
+              {caps.networkCapMbps ? ` · Ethernet cap ${caps.networkCapMbps} Mbps` : ''} · glass {document.documentElement.dataset.glass ?? 'full'} · effects {document.documentElement.dataset.fx ?? 'full'}
+            </p>
+            <p data-testid="nav-diag">Navigation: {perfLine()} <Focusable className="chip" onEnter={perfReset} testId="nav-diag-reset" label="Reset the navigation measurement">reset</Focusable></p>
+            <ResumeDiag source={source} />
+            <p data-testid="weather-diag">Weather backdrop: {weatherDiag()}</p>
+            <p data-testid="swarm-diag">Loader (Preparing screen): {swarmBudgetLine()}</p>
+            <p data-testid="perf-diag">Launch speed (last page opened at launch): {launchPerfLine()}</p>
+            <p>Build {__BUILD_TIME__}</p>
+          </div>
+        </Disclosure>
       </section>
     </div>
   );
@@ -439,8 +544,8 @@ function ConnectTmdb() {
   return (
     <section className="settings-section tmdb-connect" id="tmdb" data-testid="tmdb-connect">
       <h2 className="row-title">Connect TMDB (optional)</h2>
-      <p className="muted">
-        The demo’s rows use Netflix’s official weekly Top 10 (real titles, generated artwork). With your own free TMDB key it shows what’s popular on every service right now — Netflix, HBO Max, Disney+, Prime Video, Apple TV, Hulu, Paramount+, Peacock — with real posters, logos, cast and trailers. The key stays in this browser only.
+      <p className="muted settings-intro">
+        Add a free TMDB key for real posters and what’s popular now. It stays in this browser.
       </p>
       {connected ? (
         <FocusSection focusKey="TMDB" className="tmdb-row" row>

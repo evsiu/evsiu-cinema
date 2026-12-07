@@ -1,0 +1,44 @@
+/* Settings, kept calm (Dec 2026): one short hint line per row at most, never wrapping into a paragraph; intros are one line;
+   diagnostics and admin tools sit behind a Show row (pages/Settings.tsx Disclosure). */
+.settings-calm .setting-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.settings-calm .setting-label small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.8;
+}
+.settings-calm .setting-val {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.settings-calm .settings-intro {
+  margin: 0 0 0.6rem;
+}
+.settings-calm .settings-profile-section {
+  padding-top: 1.6rem;
+}
+.settings-calm .settings-detail {
+  padding-top: 0.8rem;
+}
+.settings-calm .settings-detail > * {
+  padding-left: 0;
+  padding-right: 0;
+}
+.settings-calm .settings-diag p {
+  margin: 0.25rem 0;
+}
+.settings-calm .about-credits > p.small {
+  margin: 0.4rem 0;
+}
+/* a phone has no room for a second line beside the value: the name says enough there */
+@media (max-width: 600px) {
+  html:not(.layout-tv) .settings-calm .setting-label small {
+    display: none;
+  }
+}
