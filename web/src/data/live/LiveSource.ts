@@ -910,7 +910,15 @@ export class LiveSource implements CinemaSource {
     if (this.settingsPush) clearTimeout(this.settingsPush);
     this.settingsPush = setTimeout(() => {
       this.settingsPush = null;
-      void this.call(API.settings, { method: 'PUT', body: JSON.stringify({ settings: s }), background: true }).catch(() => undefined);
+      // the BFF stamps the write with ITS clock; keeping that stamp here (unless a newer change was made meanwhile) means syncSettings
+      // compares server time with server time. With the device's own clock a TV running a few minutes fast never adopted a newer change
+      // made on another device, and pushed its own older settings over it.
+      const key = this.key('settings.at');
+      void this.call<{ ok: boolean; at?: number }>(API.settings, { method: 'PUT', body: JSON.stringify({ settings: s }), background: true })
+        .then((r) => {
+          if (typeof r?.at === 'number' && r.at > 0 && load<number>(key, 0) === at) save(key, r.at);
+        })
+        .catch(() => undefined);
     }, 600);
   }
   /** per-profile settings live on the BFF (durable across browsers and devices); localStorage is the cache. Newest write wins. */
