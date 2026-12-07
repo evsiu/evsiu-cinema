@@ -30,6 +30,11 @@ interface EvsiuNative {
   closePlayer?(): void;
   changeServer?(): void;
   exitApp?(): void;
+  /** Soundbar audio ("sound:1"): JSON {"choice":"auto"|"best"|"dd"|"pcm","fallback":boolean} */
+  soundOutput?(): string;
+  setSoundOutput?(choice: string): void;
+  /** open the app's update check ("update:1") */
+  checkForUpdates?(): void;
 }
 
 interface NativeEvent {
@@ -125,6 +130,53 @@ export function hasNativeAds(): boolean {
 /** the installed app plays the ad before a film or episode and its mid-roll breaks itself ("adsvod:1"); older apps play such a title without those ads */
 export function hasNativeVodAds(): boolean {
   return nativeFeatures().has('adsvod:1');
+}
+
+export type SoundChoice = 'auto' | 'best' | 'dd' | 'pcm';
+export const SOUND_CHOICES: readonly SoundChoice[] = ['auto', 'best', 'dd', 'pcm'];
+
+/** the TV app's Soundbar audio choice (Settings > This TV); null outside the shell or in apps without "sound:1" */
+export function nativeSound(): { choice: SoundChoice; fallback: boolean } | null {
+  const n = native();
+  if (!n?.soundOutput || !nativeFeatures().has('sound:1')) return null;
+  try {
+    const j = JSON.parse(n.soundOutput()) as { choice?: string; fallback?: boolean };
+    const choice = (SOUND_CHOICES as readonly string[]).includes(j.choice ?? '') ? (j.choice as SoundChoice) : 'auto';
+    return { choice, fallback: !!j.fallback };
+  } catch {
+    return null;
+  }
+}
+
+/** pick the Soundbar audio output; applies from the next play (clears the automatic step-down) */
+export function setNativeSound(choice: SoundChoice): void {
+  try {
+    native()?.setSoundOutput?.(choice);
+  } catch {
+    /* an older app: nothing to do */
+  }
+}
+
+/** the TV app can check for a newer version of itself ("update:1") */
+export function hasNativeUpdates(): boolean {
+  return !!native()?.checkForUpdates && nativeFeatures().has('update:1');
+}
+
+export function nativeCheckUpdates(): void {
+  try {
+    native()?.checkForUpdates?.();
+  } catch {
+    /* an older app */
+  }
+}
+
+/** the TV app's own version ("0.1.0-main.56 (56)"), or null outside the shell */
+export function nativeVersion(): string | null {
+  try {
+    return native()?.version() ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** true inside the Android TV shell: Play goes to the native player */

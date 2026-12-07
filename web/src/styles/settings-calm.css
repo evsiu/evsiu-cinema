@@ -1,0 +1,208 @@
+/* Chromium 85 safe (Fire TV / Tizen 6.5): no :is/:where/:has/color-mix/inset/aspect-ratio.
+   Settings, kept calm (Dec 2026), after tvOS Settings: one centred column, every row the same height, quiet section
+   headings, one rhythm of spacing. At most one short hint per row (none on phones); diagnostics and admin tools sit
+   behind a Show row (pages/Settings.tsx Disclosure). Selectors are prefixed `html body .settings-page.settings-calm`
+   so they win over the older two-column rules (liquid.css batch 20) without !important. */
+.settings-page.settings-calm {
+  --sc-w: 64rem; /* the column */
+  --sc-row: 3.9rem; /* every row the same height, hint or not */
+  --sc-gap: 0.5rem; /* rows share one plate; a small gap keeps two rows from touching (r16-spacing) */
+  --sc-sec: 2.5rem; /* between sections */
+  --sc-head: 0.75rem; /* heading to its rows */
+  box-sizing: border-box;
+  max-width: calc(var(--sc-w) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding-bottom: 4rem;
+}
+html.layout-tv .settings-page.settings-calm {
+  --sc-w: 70rem;
+  --sc-row: 4.4rem;
+  --sc-gap: 0.5rem;
+  --sc-sec: 2.75rem;
+}
+
+/* sections: one rhythm, no per-section max widths */
+html body .settings-page.settings-calm .settings-section {
+  max-width: none;
+  padding: var(--sc-sec) var(--gutter) 0;
+  margin: 0;
+  display: block;
+}
+html body .settings-page.settings-calm .settings-section + .settings-section {
+  margin-top: 0;
+}
+html body .settings-page.settings-calm .settings-section .row-title {
+  font-size: 1.2rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.005em;
+  color: var(--ink2);
+  margin: 0 0 var(--sc-head) 0.25rem;
+  padding: 0;
+}
+html.layout-tv body .settings-page.settings-calm .settings-section .row-title {
+  font-size: 1.45rem;
+}
+html body .settings-page.settings-calm .settings-section h3.row-title {
+  font-size: 1.05rem;
+  margin-top: 1.25rem;
+}
+html body .settings-page.settings-calm .settings-intro {
+  margin: calc(-0.4 * var(--sc-head)) 0 var(--sc-head) 0.25rem;
+  color: var(--ink2);
+}
+
+/* the list: a single column of equal rows */
+html body .settings-page.settings-calm .settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sc-gap);
+  max-width: none;
+  padding: 0;
+  margin: 0;
+}
+/* tvOS-style grouped plate: the rows of a section share one plate, split by hairlines; only the focused row lifts.
+   (!important: the per-row glass plates in appletv / liquid / look-glass carry up to six classes of specificity) */
+html body .settings-page.settings-calm .settings-list {
+  gap: var(--sc-gap);
+  padding: 0.3rem;
+  border-radius: var(--atv-r-row, 18px);
+  background: var(--atv-plate, var(--surface));
+  box-shadow: var(--atv-top-light, none);
+}
+html body .settings-page.settings-calm .settings-list > .setting:not(.is-focused):not([data-focused="true"]) {
+  background: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html body .settings-page.settings-calm .settings-list > .setting {
+  position: relative;
+  border-radius: calc(var(--atv-r-row, 18px) - 0.3rem);
+}
+html body .settings-page.settings-calm .settings-list > .setting + .setting::before {
+  content: '';
+  position: absolute;
+  top: calc(-0.5 * var(--sc-gap) - 0.5px); /* centred in the gap between two rows */
+  left: 1.4rem;
+  right: 1.4rem;
+  height: 1px;
+  background: var(--ink);
+  opacity: 0.09;
+  pointer-events: none;
+}
+html body .settings-page.settings-calm .settings-list > .setting.is-focused::before,
+html body .settings-page.settings-calm .settings-list > .setting[data-focused="true"]::before,
+html body .settings-page.settings-calm .settings-list > .setting.is-focused + .setting::before,
+html body .settings-page.settings-calm .settings-list > .setting[data-focused="true"] + .setting::before {
+  opacity: 0;
+}
+html body .settings-page.settings-calm .setting {
+  box-sizing: border-box;
+  min-height: var(--sc-row);
+  height: auto;
+  padding: 0.5rem 1.4rem;
+  gap: 1.5rem;
+}
+html body .settings-page.settings-calm .setting-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+html body .settings-page.settings-calm .setting-label small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.85em;
+}
+html body .settings-page.settings-calm .setting-val {
+  flex: 0 0 auto;
+  max-width: none;
+  white-space: nowrap;
+}
+
+/* the rail: one line, aligned with the column */
+html body .settings-page.settings-calm .set-rail {
+  margin-left: var(--gutter);
+  margin-right: var(--gutter);
+  max-width: calc(100% - 2 * var(--gutter));
+  box-sizing: border-box;
+}
+html body .settings-page.settings-calm .page-title {
+  padding-inline: var(--gutter);
+  margin-inline: 0;
+}
+
+/* profile: one plate like the rows, the avatar and name on the left, the actions on the right */
+html body .settings-page.settings-calm .settings-profile-section {
+  margin-bottom: 0;
+}
+html body .settings-page.settings-calm .settings-profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  padding: 1rem 1.4rem;
+  border-radius: var(--atv-r-row, 16px);
+  background: var(--atv-plate, var(--surface));
+  box-shadow: var(--atv-top-light, none);
+}
+html body .settings-page.settings-calm .settings-avatar {
+  width: 4.5rem;
+  height: 4.5rem;
+  flex: 0 0 auto;
+}
+html body .settings-page.settings-calm .settings-profile-text {
+  flex: 1 1 auto;
+  margin-right: 0;
+}
+html body .settings-page.settings-calm .settings-profile-name {
+  font-size: 1.4rem;
+  font-weight: 500;
+}
+
+/* the folded parts */
+html body .settings-page.settings-calm .settings-detail {
+  padding: var(--sc-head) 0.25rem 0;
+}
+html body .settings-page.settings-calm .settings-detail .settings-section {
+  padding: var(--sc-head) 0 0;
+}
+html body .settings-page.settings-calm .settings-diag p {
+  margin: 0.3rem 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+html body .settings-page.settings-calm .about-credits > p.small {
+  margin: 0.6rem 0 0 0.25rem;
+}
+html body .settings-page.settings-calm .about-credits > .settings-list {
+  margin-top: var(--sc-head);
+}
+html body .settings-page.settings-calm .notes {
+  margin: 0 0 0 0.25rem;
+}
+
+/* a phone: the gutter is the page's own; no hint lines, the name says enough */
+@media (max-width: 600px) {
+  .settings-page.settings-calm {
+    --sc-row: 3.4rem;
+    --sc-sec: 2rem;
+  }
+  html:not(.layout-tv) body .settings-page.settings-calm .setting-label small {
+    display: none;
+  }
+  html body .settings-page.settings-calm .setting {
+    padding: 0.4rem 1rem;
+  }
+  html body .settings-page.settings-calm .settings-profile {
+    padding: 0.9rem 1rem;
+  }
+  html body .settings-page.settings-calm .settings-avatar {
+    width: 3.5rem;
+    height: 3.5rem;
+  }
+}
