@@ -1,6 +1,6 @@
 // LiveCatalog: the BFF's brain. Merges Jellyfin (what is on the NAS, users, playback) with Seerr (all of TMDB,
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
-import { LandingScan } from './landing-scan';
+import { LandingScan } from './pipeline/landing-scan';
 import type { TrackEdit } from './fmp4';
 import { rankRelated } from '../../shared/catalog/related';
 import { BRANDS } from '../../shared/catalog/brands';
@@ -59,22 +59,22 @@ import { THEMES, themesInSeason } from '../../shared/search/themes';
 import type { CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../shared/types';
 import { TmdbLogos } from './logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
-import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from './episodeget';
-import { arrStatusConfigFromEnv } from './arrstatus';
-import { ArrTruth, type TruthIndex } from './arrtruth';
+import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from './pipeline/episodeget';
+import { arrStatusConfigFromEnv } from './arr/arrstatus';
+import { ArrTruth, type TruthIndex } from './arr/arrtruth';
 import { isUnreleased, tmdbUnreleased, unreleasedFrom } from '../../shared/release-gate';
-import { Researcher, researchConfigFromEnv } from './research';
-import { Coalescer } from './prepare-gate';
-import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from './release-prefilter';
-import { NotFoundBook, ladderConfigFromEnv } from './search-ladder';
-import { AltMountQueue } from './altmount-queue';
-import { AltMountWatcher, StageMachine, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from './arr-events';
-import { ReleaseLedger, ledgerConfigFromEnv } from './release-ledger';
-import { arrCall } from './arrhttp';
-import { RESOLVE_REASONS, type ResolveOutcome, type ResolveAhead, type ResolveReason } from './resolve-ahead';
-import { WantedList } from './wanted';
-import { pathTail } from './verify';
-import type { ProvenStore } from './proven';
+import { Researcher, researchConfigFromEnv } from './pipeline/research';
+import { Coalescer } from './pipeline/prepare-gate';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from './pipeline/release-prefilter';
+import { NotFoundBook, ladderConfigFromEnv } from './pipeline/search-ladder';
+import { AltMountQueue } from './pipeline/altmount-queue';
+import { AltMountWatcher, StageMachine, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from './arr/arr-events';
+import { ReleaseLedger, ledgerConfigFromEnv } from './pipeline/release-ledger';
+import { arrCall } from './arr/arrhttp';
+import { RESOLVE_REASONS, type ResolveOutcome, type ResolveAhead, type ResolveReason } from './pipeline/resolve-ahead';
+import { WantedList } from './pipeline/wanted';
+import { pathTail } from './pipeline/verify';
+import type { ProvenStore } from './pipeline/proven';
 import { access, lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withMeta } from './profiles';
@@ -379,7 +379,7 @@ export class LiveCatalog {
    * Availability truth (verify.ts): files the post-import gate flagged, or has not cleared within its grace period, are not
    * "available". Set by app.ts when VERIFY_MODE=on; unset = no effect.
    */
-  /** proven sources (server/src/proven.ts): confirmed-working files, rewatch priority, fault classification; set by app.ts */
+  /** proven sources (server/src/pipeline/proven.ts): confirmed-working files, rewatch priority, fault classification; set by app.ts */
   proven?: ProvenStore;
   availabilityGate?: { blockedTails(): Set<string>; blockedEpisodes(tmdbId: number): Set<string> };
   /** a title was found with no release in sight: the blocklist audit may give a transiently-failed release another chance */
@@ -393,7 +393,7 @@ export class LiveCatalog {
   /** phase 2 item 5: search + triage ahead of Play (resolve-ahead.ts), set by app.ts */
   resolver?: ResolveAhead;
   /** pipeline canary (canary.ts), set by app.ts; CANARY=off by default */
-  canary?: import('./canary').Canary;
+  canary?: import('./pipeline/canary').Canary;
   attachResolver(r: ResolveAhead): void {
     this.resolver = r;
     this.prefilter.attach({ resolved: r });
@@ -2449,7 +2449,7 @@ export class LiveCatalog {
     this.recentAsks.delete(`tv:${tmdbId}`);
     // nothing of the show is in the library: the open Seerr request goes too (else Seerr keeps handing it to Sonarr)
     let requestsWithdrawn = have.size === 0 && season === undefined ? await this.withdrawRequests(s, 'tv', tmdbId, lane) : 0;
-    // SEERR_WITHDRAW_ON_CANCEL=on (default OFF, docs/backlog-zk-2026-11-06.md): cancelling ONE season also withdraws this profile's open Seerr request
+    // SEERR_WITHDRAW_ON_CANCEL=on (default OFF, docs/notes/backlog-zk-2026-11-06.md): cancelling ONE season also withdraws this profile's open Seerr request
     // when that request is for exactly that season and the library holds none of it. A request that also covers other seasons is left alone.
     if (season !== undefined && flagOn('SEERR_WITHDRAW_ON_CANCEL') && ![...have].some((k) => k.startsWith(`${season}:`))) {
       requestsWithdrawn = await this.withdrawRequests(s, 'tv', tmdbId, lane, (r) => !!r.seasons?.length && r.seasons.every((x) => x.seasonNumber === season));

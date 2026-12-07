@@ -1041,13 +1041,13 @@ export interface PrepareEvent {
   /** real download numbers from Radarr / Sonarr's queue (only while a release is actually loading): total size and what is left */
   sizeBytes?: number;
   leftBytes?: number;
-  /** the server's memory of this preparation (server/src/prepare-track.ts): survives leaving and coming back, only moves forward */
+  /** the server's memory of this preparation (server/src/pipeline/prepare-track.ts): survives leaving and coming back, only moves forward */
   elapsedMs?: number;
   reachedMs?: Partial<Record<PrepareStep, number>>;
   /** what this usually takes here, in seconds (median of finished ones, else a default) */
   typicalSec?: number;
   typicalFrom?: 'history' | 'default';
-  // ---- docs/pipeline-assessment-2026-11-05.md: honest-progress payload. Every field below is optional and additive (old clients ignore them) ----
+  // ---- docs/notes/pipeline-assessment-2026-11-05.md: honest-progress payload. Every field below is optional and additive (old clients ignore them) ----
   /** the stage the pipeline is in right now (not clamped forward like `step`: a retry reports 'searching' again; use `retries`) */
   stageId?: PrepareStageId;
   /** real sub-progress inside the current stage, only when something measures it (the arr queue's size / sizeleft, AltMount's queue) */
@@ -1444,7 +1444,7 @@ export const DEFAULT_SETTINGS: Settings = {
   adsEvery: 0,
 };
 
-/** server/src/breaklog.ts: one declared ad-break span of the picture-based detector */
+/** server/src/ads/breaklog.ts: one declared ad-break span of the picture-based detector */
 export interface BreakSpanView {
   id: string;
   feed: string;

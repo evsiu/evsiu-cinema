@@ -3,8 +3,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { LibFile } from '../../server/src/healer';
-import { CORRUPTION, MemoryVerifyStore, Verifier, checkInfo, checkName, defaultRunner, parseFfprobe, pathTail, sniffContainer, verifyConfigFromEnv, windowStarts, type VerifyConfig } from '../../server/src/verify';
+import type { LibFile } from '../../server/src/pipeline/healer';
+import { CORRUPTION, MemoryVerifyStore, Verifier, checkInfo, checkName, defaultRunner, parseFfprobe, pathTail, sniffContainer, verifyConfigFromEnv, windowStarts, type VerifyConfig } from '../../server/src/pipeline/verify';
 import { FakeFs } from './pipeline-fakes';
 
 const T0 = Date.parse('2026-11-02T08:00:00Z');

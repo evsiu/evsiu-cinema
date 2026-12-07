@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PrepareTracker } from '../../server/src/prepare-track';
+import { PrepareTracker } from '../../server/src/pipeline/prepare-track';
 import type { PrepareEvent } from '../../shared/types';
 
 const ev = (step: PrepareEvent['step'], progress = 0.2, message: string = step): PrepareEvent => ({ step, progress, message });

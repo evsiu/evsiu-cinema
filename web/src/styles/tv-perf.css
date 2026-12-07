@@ -1,4 +1,4 @@
-/* TV performance floor (docs/firetv-perf-2026-11-06.md). Loaded after the other sheets; only ever LOWERS cost on a TV layout and keeps the look.
+/* TV performance floor (docs/notes/firetv-perf-2026-11-06.md). Loaded after the other sheets; only ever LOWERS cost on a TV layout and keeps the look.
    Chromium 85 safe. Settings > Effects still decides motion: this sheet only removes standing compositor layers and big ambient loops. */
 
 /* Live guide: ~75 programme cells, rows and channel rows were each a standing compositor layer (will-change: transform). They are only moved by

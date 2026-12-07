@@ -1,6 +1,6 @@
 # Blocklist policy: a release stays blocklisted only if it is verifiably bad
 
-Code: `server/src/blocklist-audit.ts` (policy), `nntp.ts` (client), `nntp-prober.ts` (verdict), `nzb.ts` / `nzb-source.ts` (NZB), `healer.ts` (notes), CLI `scripts/blocklist-truth.mjs`.
+Code: `server/src/pipeline/blocklist-audit.ts` (policy), `nntp.ts` (client), `nntp-prober.ts` (verdict), `nzb.ts` / `nzb-source.ts` (NZB), `healer.ts` (notes), CLI `scripts/blocklist-truth.mjs`.
 
 ## Why
 

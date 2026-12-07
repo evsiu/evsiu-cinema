@@ -1,5 +1,5 @@
 // An honest model of "how far along is this preparation" (pure; tests/unit/prepare-progress.test.ts).
-// Design and numbers: docs/pipeline-assessment-2026-11-05.md. The rules:
+// Design and numbers: docs/notes/pipeline-assessment-2026-11-05.md. The rules:
 //
 //   1. The bar only moves forward. A retry (the arr dropped a copy and searches again), a stage that reports an earlier id, a smaller
 //      reading from a different queue item: none of them pull it back. They set `retrying` instead.

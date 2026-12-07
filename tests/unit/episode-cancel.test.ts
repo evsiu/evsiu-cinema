@@ -1,6 +1,6 @@
-// "Cancel" on the Preparing screen: one episode's fetch is stopped and nothing is kept (server/src/episodeget.ts cancelEpisode)
+// "Cancel" on the Preparing screen: one episode's fetch is stopped and nothing is kept (server/src/pipeline/episodeget.ts cancelEpisode)
 import { describe, expect, it } from 'vitest';
-import { EpisodeGetter } from '../../server/src/episodeget';
+import { EpisodeGetter } from '../../server/src/pipeline/episodeget';
 
 const E = { url: 'http://sonarr', apiKey: 'k' };
 

@@ -2,9 +2,9 @@
 // backed it off for 24 h. These pin the guards: the allowance survives a restart, nothing is searched when every indexer is backed off,
 // and the blocklist audit has its own small daily allowance.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { SharedIndexerBudget, resetSharedIndexerBudget } from '../../server/src/indexer-budget';
+import { SharedIndexerBudget, resetSharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { Findable } from '../../server/src/findable';
-import { IndexerBudget } from '../../server/src/nzb-source';
+import { IndexerBudget } from '../../server/src/usenet/nzb-source';
 import type { TitleSummary } from '../../shared/types';
 
 const title = (n: number) => ({ id: `tmdb-${n}`, kind: 'movie', title: `Film ${n}`, year: 2010, tmdbId: n, availability: { state: 'ondemand' } }) as unknown as TitleSummary;

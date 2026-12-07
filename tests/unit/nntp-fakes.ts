@@ -1,7 +1,7 @@
 // Deterministic NNTP fake (plain TCP: the client's `tls: false` mode) + NZB / yEnc builders for the blocklist prober tests.
 import net from 'node:net';
-import { crc32 } from '../../server/src/yenc';
-import type { NntpConfig } from '../../server/src/nntp';
+import { crc32 } from '../../server/src/usenet/yenc';
+import type { NntpConfig } from '../../server/src/usenet/nntp';
 
 export function yencEncode(data: Buffer, o: { name: string; part?: number; total?: number; begin?: number; badCrc?: boolean; badSize?: boolean; noHeader?: boolean; truncate?: boolean }): Buffer {
   const enc: number[] = [];

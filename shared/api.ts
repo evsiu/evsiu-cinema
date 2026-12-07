@@ -66,7 +66,7 @@ export const API = {
   position: (itemId: string) => `/api/playback/position/${encodeURIComponent(itemId)}`,
   /** what retention must keep per profile (in-progress + queued next): admin profile only */
   keep: '/api/progress/keep',
-  /** the player tells the server what went wrong (proven sources: server/src/proven.ts classifies it) */
+  /** the player tells the server what went wrong (proven sources: server/src/pipeline/proven.ts classifies it) */
   fault: '/api/playback/fault',
   clientLog: '/api/client-log',
   image: '/api/img',
@@ -121,7 +121,7 @@ export const API = {
   adminAudit: '/api/admin/audit',
   adminHeadStore: '/api/admin/headstore',
   adminBackup: '/api/admin/backup',
-  /** ephemeral library (server/src/janitor.ts): what is on the NAS, when it leaves, and a manual clean-up */
+  /** ephemeral library (server/src/pipeline/janitor.ts): what is on the NAS, when it leaves, and a manual clean-up */
   adminJanitor: '/api/admin/janitor',
   adminJanitorRun: '/api/admin/janitor/run',
   /** remove one title from the NAS now: body { titleId } */
@@ -139,7 +139,7 @@ export const API = {
   /** zk-manage: "Manage storage" (admin): GET the list, POST preview/delete (two steps, one-time token) */
   adminManage: '/api/admin/manage',
   adminManageDelete: '/api/admin/manage/delete',
-  /** break-detector audit trail (server/src/breakroutes.ts): spans with their pictures, labels, per-feed switch */
+  /** break-detector audit trail (server/src/ads/breakroutes.ts): spans with their pictures, labels, per-feed switch */
   adminBreaks: '/api/admin/breaks',
   adminBreaksSummary: '/api/admin/breaks/summary',
   adminBreakLabel: (id: string) => `/api/admin/breaks/${encodeURIComponent(id)}/label`,

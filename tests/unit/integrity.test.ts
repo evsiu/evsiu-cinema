@@ -1,4 +1,4 @@
-// Byte-level integrity check (server/src/integrity.ts) with its readers: PAR2 (par2.ts), AltMount's .nzbz (nzbz.ts), yEnc decode.
+// Byte-level integrity check (server/src/pipeline/integrity.ts) with its readers: PAR2 (par2.ts), AltMount's .nzbz (nzbz.ts), yEnc decode.
 // The damage cases are the two seen on 7 Dec 2026: a cache layer serving "first N KB + the whole article again" (articles fine), and a
 // release whose articles themselves carry different bytes than its PAR2 describes.
 import { createHash } from 'node:crypto';
@@ -7,11 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import zlib from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
-import { IntegrityVerifier, integrityConfigFromEnv, type IntegrityConfig } from '../../server/src/integrity';
-import type { LibFile } from '../../server/src/healer';
-import { parsePar2, sliceMd5 } from '../../server/src/par2';
-import { findNzbz, parseNzbz, parseNzbzPayload } from '../../server/src/nzbz';
-import { decodeYenc, inspectYenc } from '../../server/src/yenc';
+import { IntegrityVerifier, integrityConfigFromEnv, type IntegrityConfig } from '../../server/src/pipeline/integrity';
+import type { LibFile } from '../../server/src/pipeline/healer';
+import { parsePar2, sliceMd5 } from '../../server/src/usenet/par2';
+import { findNzbz, parseNzbz, parseNzbzPayload } from '../../server/src/usenet/nzbz';
+import { decodeYenc, inspectYenc } from '../../server/src/usenet/yenc';
 import { yencEncode } from './nntp-fakes';
 
 // ---------- builders ----------

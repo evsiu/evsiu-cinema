@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Canary, canaryConfigFromEnv, type CanaryOps } from '../../server/src/canary';
+import { Canary, canaryConfigFromEnv, type CanaryOps } from '../../server/src/pipeline/canary';
 
 const cfg = (env: Record<string, string> = {}) => canaryConfigFromEnv({ CANARY: 'on', CANARY_DELETE: 'on', CANARY_EPISODE_TVDB: '81189', CANARY_MOVIE_TMDB: '603', CANARY_POLL_MS: '1', ...env } as never);
 const fake = (o: { preexisting?: boolean; tagged?: boolean; importAfter?: number } = {}) => {

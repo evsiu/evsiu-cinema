@@ -21,7 +21,7 @@ process.env.WARM_ROOTS = remote;
 process.env.FFPROBE = process.env.FFPROBE ?? 'ffprobe';
 // round 11: server-direct previews — a fake yt-dlp whose "googlevideo" URLs are the test reel served by this BFF.
 // Playwright's Chromium has no H.264 / AAC decoder, so the browser e2e serves the VP9 + Opus reel (ffmpeg copy-muxes
-// it into the same fragmented MP4); the contract test (tests/contract/r11-preview.test.ts) uses the H.264 + AAC one.
+// it into the same fragmented MP4); the contract test (tests/contract/preview.test.ts) uses the H.264 + AAC one.
 process.env.YTDLP_BIN = join(root, 'tests/fixtures/fake-yt-dlp.mjs');
 process.env.FAKE_YTDLP_MEDIA = `http://127.0.0.1:${port}/__fake/yt/reel`;
 process.env.PREVIEW_YTDLP_AUTOUPDATE = '0';

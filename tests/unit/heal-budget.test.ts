@@ -1,12 +1,12 @@
 process.env.BLOCKLIST_INDEXER_DAILY = '1000000';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { BlocklistAuditor, MemoryHealNotes, MemoryRetryStore, blocklistRetryConfigFromEnv, classifyEntry, classifyHealReason, type ArticleProber, type BlocklistArr } from '../../server/src/blocklist-audit';
+import { BlocklistAuditor, MemoryHealNotes, MemoryRetryStore, blocklistRetryConfigFromEnv, classifyEntry, classifyHealReason, type ArticleProber, type BlocklistArr } from '../../server/src/pipeline/blocklist-audit';
 import { Findable } from '../../server/src/findable';
-import { Healer, type HealerConfig, type LibFile } from '../../server/src/healer';
-import { SharedIndexerBudget, budgetConfigFromEnv, resetSharedIndexerBudget, type BudgetStore } from '../../server/src/indexer-budget';
-import { MountDownError, MountGuard, type MountFs, type MountSentinel } from '../../server/src/mount-guard';
-import { NntpArticleProber } from '../../server/src/nntp-prober';
-import { Verifier, verifyConfigFromEnv } from '../../server/src/verify';
+import { Healer, type HealerConfig, type LibFile } from '../../server/src/pipeline/healer';
+import { SharedIndexerBudget, budgetConfigFromEnv, resetSharedIndexerBudget, type BudgetStore } from '../../server/src/pipeline/indexer-budget';
+import { MountDownError, MountGuard, type MountFs, type MountSentinel } from '../../server/src/pipeline/mount-guard';
+import { NntpArticleProber } from '../../server/src/usenet/nntp-prober';
+import { Verifier, verifyConfigFromEnv } from '../../server/src/pipeline/verify';
 import { FakeArr } from './pipeline-fakes';
 
 const NOW = Date.parse('2026-11-02T12:00:00Z');
@@ -338,7 +338,7 @@ describe('C · the prober checks the provider before it spends an indexer reques
 describe('C · NntpClient.ping', () => {
   it('is ok on 430 (the server answered) and not ok on a connect error', async () => {
     const { FakeNntp } = await import('./nntp-fakes');
-    const { NntpClient } = await import('../../server/src/nntp');
+    const { NntpClient } = await import('../../server/src/usenet/nntp');
     const srv = new FakeNntp();
     await srv.start();
     const c = new NntpClient(srv.cfg({ retries: 0 }), { sleep: async () => undefined });

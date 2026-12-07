@@ -1,12 +1,12 @@
-// Audit inventory (docs/audit-2026-12/INVENTORY.md): every source file with its size, area and importers; files nothing
+// Audit inventory (docs/notes/audit-2026-12/INVENTORY.md): every source file with its size, area and importers; files nothing
 // imports; exported names nothing else mentions; every env var with where it is read and its default.
-//   node scripts/inventory.mjs [out=docs/audit-2026-12/INVENTORY.md]
+//   node scripts/inventory.mjs [out=docs/notes/audit-2026-12/INVENTORY.md]
 import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, relative, dirname, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const out = process.argv[2] ?? join(root, 'docs/audit-2026-12/INVENTORY.md');
+const out = process.argv[2] ?? join(root, 'docs/notes/audit-2026-12/INVENTORY.md');
 const ROOTS = ['server/src', 'web/src', 'shared', 'clients', 'deploy', 'scripts'];
 const SKIP = /(^|\/)(node_modules|build|dist|\.gradle|\.idea|generated|Pods|DerivedData|vendor\/.*\.min\.)/;
 const SRC = /\.(ts|tsx|mjs|js|cjs|kt|kts|swift|sh|css|py|yml|yaml|json|html)$/;

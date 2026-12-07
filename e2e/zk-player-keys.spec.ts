@@ -1,5 +1,5 @@
 // The player's remote on the TV layout (layout=tv, Fire TV): keyboard events with the Android / Fire TV key codes drive the VOD and Live
-// player and the test asserts WHERE THE CURSOR IS after each sequence (docs/player-browser-bar-and-dpad-2026-11-06.md has the state machine).
+// player and the test asserts WHERE THE CURSOR IS after each sequence (docs/notes/player-browser-bar-and-dpad-2026-11-06.md has the state machine).
 // The Fire TV bug: with the bar hidden, Down opened the TOP tab strip instead of the bottom bar.
 import { expect, test, type Page } from '@playwright/test';
 
