@@ -19,6 +19,7 @@ import type { GameModels, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameL
 import { arr, str, espnCdn, type J } from './json-read';
 import { espnDir } from './portraits';
 import { percentileRank, rankOf } from '../../shared/percentile';
+import { RUGBY_ELO, RUGBY_ELO_LEAGUES, rugbyResultsFrom, type RugbyResult } from './models/elo';
 
 
 const SITE = 'https://site.api.espn.com/apis/site/v2';
@@ -575,7 +576,17 @@ export class EspnSports {
     if (!l || !/^[A-Za-z0-9-]{3,24}$/.test(id)) throw new Error('unknown game');
     const [j, d] = await Promise.all([this.rawSummary(l, id), this.game(leagueId, id)]);
     const od = o.useLine ? parseEspnOdds(j, { away: d.game.sides?.[0]?.short ?? '', home: d.game.sides?.[1]?.short ?? '' }, this.now(), l.sport === 'soccer') : undefined;
-    return gameModels(l, j, d, { useLine: o.useLine, homeSpread: od?.spread?.line, pregameHome: od?.fair?.home });
+    const rugbyRecent = l.sport === 'rugby' && d.game.state === 'pre' ? await this.rugbyRecent().catch(() => undefined) : undefined;
+    return gameModels(l, j, d, { useLine: o.useLine, homeSpread: od?.spread?.line, pregameHome: od?.fair?.home, rugbyRecent });
+  }
+  /** club rugby results since the Elo file's date (four leagues, the years since it), read at most every 6 h: the rating keeps up with the season */
+  private rugbyRecent(): Promise<RugbyResult[]> {
+    return this.cache.get('sports:rugby-elo-recent', 6 * 3600_000, async () => {
+      const from = Number(RUGBY_ELO.as_of.slice(0, 4)), to = new Date(this.now()).getUTCFullYear();
+      const out: RugbyResult[] = [];
+      for (const id of RUGBY_ELO_LEAGUES) for (let y = from; y <= to; y++) out.push(...rugbyResultsFrom(await this.json(`${SITE}/sports/rugby/${id}/scoreboard?dates=${y}&limit=1000`)));
+      return out.filter((g) => g.date > RUGBY_ELO.as_of);
+    });
   }
   /** the venue name / city of a game, for the weather lookup */
   async venueOf(leagueId: string, id: string): Promise<{ name: string; city?: string; state?: string; espnId?: string; indoor?: boolean } | undefined> {

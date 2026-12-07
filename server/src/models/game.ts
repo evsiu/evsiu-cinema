@@ -8,7 +8,7 @@ import { eventsFromScores, notableRuns, recentChances, scoringRuns } from '../..
 import { showPct } from '../../../shared/models';
 import { runningMax, secondsLeftInPeriod } from '../espn-data';
 import { baseSituation, soccerShotsWithText } from '../espn-modules';
-import { eloSoccerPregame } from './elo';
+import { eloRugbyPregame, eloSoccerPregame, RUGBY_ELO_LEAGUES, type RugbyResult } from './elo';
 import { wpMlb, wpNba, wpNhl, wpSoccer, xgSoccer } from './index';
 import { arr, type J } from '../json-read';
 
@@ -21,6 +21,8 @@ export interface ModelOpts {
   /** pregame spread from the home view and the fair pregame home win chance, already parsed from the feed (server/src/odds.ts); only read when useLine */
   homeSpread?: number;
   pregameHome?: number;
+  /** club rugby results newer than the Elo file (the route fetches the season's results only for a rugby game not started) */
+  rugbyRecent?: RugbyResult[];
 }
 
 /** ESPN soccer pitch (0..100, x towards the goal that team attacks) → StatsBomb 120 x 80, the frame the xG model was fitted in. Checked on 1,393 located ESPN shots (tests/fixtures/models/espn_soccer_shots.json). */
@@ -162,6 +164,16 @@ function soccerPregame(d: GameDetail): GameModels['winProb'] | undefined {
   return { ...badge('Win chances (est.) - Elo estimate from past results', e.method, 'Checked on 2,650 matches, top-5 leagues 2024-25'), home: e.home, away: e.away, draw: e.draw, variant: 'elo' };
 }
 
+const RUGBY_CLUB = new Set<string>(RUGBY_ELO_LEAGUES);
+/** club rugby union pregame: Elo replayed up to the latest result, only for games not started (see models/elo.ts for the back-test) */
+function rugbyPregame(d: GameDetail, o: ModelOpts): GameModels['winProb'] | undefined {
+  const s = d.game.sides;
+  if (!s) return undefined;
+  const e = eloRugbyPregame(s[1].name, s[0].name, false, o.rugbyRecent);
+  if (!e) return undefined;
+  return { ...badge('Win chances (est.) - Elo estimate from past results', e.method, e.n), home: e.home, away: e.away, variant: 'elo' };
+}
+
 /** the estimates for one game, or undefined when there is none to show */
 export function gameModels(league: League, j: J, d: GameDetail, o: ModelOpts): GameModels | undefined {
   const out: GameModels = {};
@@ -171,6 +183,9 @@ export function gameModels(league: League, j: J, d: GameDetail, o: ModelOpts): G
     if (wp) out.winProb = wp;
   } else if (state === 'pre' && league.sport === 'soccer') {
     const wp = soccerPregame(d);
+    if (wp) out.winProb = wp;
+  } else if (state === 'pre' && league.sport === 'rugby' && RUGBY_CLUB.has(league.id)) {
+    const wp = rugbyPregame(d, o);
     if (wp) out.winProb = wp;
   }
   if (state !== 'pre') {
