@@ -3,8 +3,8 @@
    colour from behind, and a hairline specular edge lit from the top left. It does not glow and it has no grain.
    Anatomy, back to front:  backdrop (bent at the bezel, blurred a little, saturated)  ->  tint (--gl-def)  ->  rim (--gl-spec)  ->  content.
    Two variants, never mixed in one surface:
-     CLEAR    bars, pills, floating buttons, segmented controls, chips: tint 16-28 %, blur 2-4 px.
-     REGULAR  anything with reading text (modals, sheets, menus, player panels, toasts): tint 58 %, blur 18 px.
+     CLEAR    bars, pills, floating buttons, segmented controls, chips: tint 5-10 %, blur 1-3 px (rev 6).
+     READING  anything with reading text (modals, sheets, menus, player panels, toasts): tint 24 %, blur 7 px, stronger dimming (rev 6).
    web/src/glass/manager.ts measures each element and sets, per element:
      --gl-spec  the rim image (a hairline, strongest at the light-facing corner), the top background layer;
      data-gl    lens | clear (absent = flat); in Chromium a lens element also gets an inline backdrop-filter: url(#its own displacement filter) ... .
@@ -15,14 +15,25 @@
      --lg-chroma  a faint chromatic edge: warm fringe on the lit side, cool on the shadow side (the dispersion the lens tier also bends in)
      --lg-glow    a light inner glow just inside the rim (thickness)
      the rim hairline (managed --gl-spec, or the CSS-only inset line for cards and flat), and the layered soft shadow tokens.
-   Tiers:  lens (Chromium: bent backdrop) > clear (blur + saturate + all the highlights above) > flat (html.glass-lite: opaque tint + the same highlights, no blur). */
+   Tiers:  lens (Chromium: bent backdrop) > clear (blur + saturate + all the highlights above) > flat (html.glass-lite: opaque tint + the same highlights, no blur).
+   rev 6 (7 Dec, "truly clear", Apple HIG: clear Liquid Glass over media + a dimming layer where the content is bright):
+     - every tint is far thinner and every blur is a hair (controls 1-1.5 px, bars 3 px, sheets 7 px instead of 2-4 / 12 / 18 px): the art behind stays sharp and in colour;
+     - legibility comes from ADAPTIVE dimming instead of frost: in the lens tier the element's own filter runs a tone curve (lens.ts toneTable, strength --gl-dim)
+       that pulls highlights down and leaves shadows alone, so white text reads over a bright sky while dark scenes stay deep; the CSS tier approximates it with brightness();
+     - a soft text shadow on glass text (Apple's vibrancy does the same job);
+     - glass-lite (TVs, Fire TV) gets the clear look too, at no cost: a thin tint with no backdrop-filter at all (alpha compositing only). */
 :root {
   --lg-rgb: 14, 15, 20;
-  --lg-a: 0.16;
-  --lg-a-bar: 0.28;
-  --lg-a-read: 0.58;
-  --lg-sat: 1.8;
-  --lg-bri: 0.96;
+  --lg-a: 0.05;
+  --lg-a-bar: 0.1;
+  --lg-a-read: 0.24;
+  --lg-sat: 1.6;
+  /* the CSS tier's flat stand-in for the lens tier's tone curve (Safari, Firefox, TV with glass forced, elements without a lens slot) */
+  --lg-bri: 0.82;
+  /* adaptive dimming strength (lens tier): controls / reading surfaces */
+  --lg-dim: 0.35;
+  --lg-dim-read: 0.5;
+  --lg-text-shadow: 0 0 1px rgba(0, 0, 0, 0.28), 0 1px 3px rgba(0, 0, 0, 0.42);
   --lg-hair: rgba(150, 180, 230, 0.07);
   --lg-shadow: 0 1px 2px rgba(0, 0, 0, 0.38), 0 12px 30px -12px rgba(0, 0, 0, 0.6);
   --lg-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 14px -8px rgba(0, 0, 0, 0.5);
@@ -36,11 +47,11 @@
   --lg-body: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.07) 38%, rgba(255, 255, 255, 0.05) 62%, rgba(255, 255, 255, 0.14) 100%);
   --lg-spec: inset 1.5px 1.5px 0 -0.5px rgba(170, 200, 255, 0.16), inset -1px -1px 0 -0.5px rgba(170, 200, 255, 0.06), inset 0 0 24px -10px rgba(255, 255, 255, 0.12), 0 14px 34px -10px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.22);
   --lg-blur: blur(18px) saturate(190%) brightness(1.07);
-  --lg-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.07) 20%, rgba(255, 255, 255, 0) 44%), linear-gradient(332deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 26%);
+  --lg-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.04) 18%, rgba(255, 255, 255, 0) 40%), linear-gradient(332deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 24%);
   --lg-chroma: inset 1.5px 1.5px 0 -1px rgba(255, 140, 190, 0.2), inset -1.5px -1.5px 0 -1px rgba(110, 190, 255, 0.28);
   --lg-glow: inset 0 0 18px -8px rgba(255, 255, 255, 0.16);
   --lg-edge: var(--lg-chroma), var(--lg-glow);
-  --lg-flat-fill: rgba(44, 46, 56, 0.92);
+  --lg-flat-fill: rgba(26, 28, 36, 0.52); /* glass-lite: no blur, so the tint alone carries legibility; thin enough that the art shows through */
 }
 :root[data-theme='day'] {
   --lg-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.2) 22%, rgba(255, 255, 255, 0) 46%), linear-gradient(332deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0) 28%);
@@ -48,10 +59,13 @@
   --lg-glow: inset 0 0 18px -8px rgba(255, 255, 255, 0.7);
   --lg-flat-fill: rgba(246, 243, 237, 0.94);
   --lg-rgb: 252, 250, 246;
-  --lg-a: 0.34;
-  --lg-a-bar: 0.5;
-  --lg-a-read: 0.7;
+  --lg-a: 0.2;
+  --lg-a-bar: 0.3;
+  --lg-a-read: 0.5;
   --lg-bri: 1.03;
+  --lg-dim: 0;
+  --lg-dim-read: 0;
+  --lg-text-shadow: none;
   --lg-hair: rgba(30, 30, 40, 0.1);
   --lg-shadow: 0 1px 2px rgba(30, 30, 40, 0.1), 0 12px 28px -12px rgba(30, 30, 40, 0.3);
   --lg-shadow-sm: 0 1px 2px rgba(30, 30, 40, 0.1), 0 6px 14px -8px rgba(30, 30, 40, 0.28);
@@ -65,19 +79,22 @@
 /* the player is dark in either theme (round 8 scopes its tokens the same way) */
 .vp, .multiview {
   --lg-rgb: 14, 15, 20;
-  --lg-a: 0.2;
-  --lg-a-bar: 0.44;
-  --lg-a-read: 0.7;
-  --lg-bri: 0.96;
+  --lg-a: 0.1;
+  --lg-a-bar: 0.16;
+  --lg-a-read: 0.34;
+  --lg-bri: 0.8;
+  --lg-dim: 0.4;
+  --lg-dim-read: 0.5;
+  --lg-text-shadow: 0 0 1px rgba(0, 0, 0, 0.28), 0 1px 3px rgba(0, 0, 0, 0.42);
   --lg-hair: rgba(255, 255, 255, 0.12);
   --lg-shadow: 0 1px 2px rgba(0, 0, 0, 0.38), 0 12px 30px -12px rgba(0, 0, 0, 0.6);
   --lg-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 14px -8px rgba(0, 0, 0, 0.5);
   --lg-shadow-pop: 0 2px 6px rgba(0, 0, 0, 0.45), 0 26px 56px -18px rgba(0, 0, 0, 0.75);
   --lg-rim-grad: linear-gradient(135deg, rgba(170, 200, 255, 0.2) 0%, rgba(170, 200, 255, 0.04) 26%, rgba(170, 200, 255, 0.03) 70%, rgba(170, 200, 255, 0.1) 100%);
-  --lg-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.07) 20%, rgba(255, 255, 255, 0) 44%), linear-gradient(332deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 26%);
+  --lg-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.04) 18%, rgba(255, 255, 255, 0) 40%), linear-gradient(332deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 24%);
   --lg-chroma: inset 1.5px 1.5px 0 -1px rgba(255, 140, 190, 0.2), inset -1.5px -1.5px 0 -1px rgba(110, 190, 255, 0.28);
   --lg-glow: inset 0 0 18px -8px rgba(255, 255, 255, 0.16);
-  --lg-flat-fill: rgba(44, 46, 56, 0.92);
+  --lg-flat-fill: rgba(26, 28, 36, 0.52); /* glass-lite: no blur, so the tint alone carries legibility; thin enough that the art shows through */
 }
 
 /* ---------- the material (full glass only: html.glass-lite keeps the flat fills further down) ---------- */
@@ -88,25 +105,31 @@
 :root:not(.glass-lite) :is(.glass, .tabbar, .phonebar, .route-back, .icon-btn:where(.glass), .page-find:where(.glass), .vp-back, .vp-bottom, .vp-strip, .mv-audio, .vol-track-wrap, .sg-rail, .sg-seg, .gp-seg, .glass-seg, .chip:where(:not(.on)), .btn:where(:not(.btn-primary, .btn-capsule)), .sg-day:where(:not(.on))):where(:not(:focus-visible)) {
   background-color: rgba(var(--lg-rgb), var(--gl-def, var(--lg-a-bar)));
   background-image: var(--gl-spec, none), var(--lg-sheen);
-  -webkit-backdrop-filter: blur(var(--gl-blur, 4px)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
-  backdrop-filter: blur(var(--gl-blur, 4px)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
+  -webkit-backdrop-filter: blur(var(--gl-blur, 1.5px)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
+  backdrop-filter: blur(var(--gl-blur, 1.5px)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
   box-shadow: var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--gl-shadow, var(--lg-shadow));
+  text-shadow: var(--lg-text-shadow);
   border: 0;
 }
+/* glass inside glass (marked by the manager): no backdrop of its own, the parent's glass is the material (see zl-black-glass.css for its fill) */
+:root:not(.glass-lite) [data-gl-nested][data-gl-nested] { -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* variants: variables only */
-:root:not(.glass-lite) :is(.sg-rail, .sg-seg, .gp-seg, .glass-seg) { --gl-blur: 3px; --gl-shadow: var(--lg-shadow-sm); }
-:root:not(.glass-lite) :is(.chip, .btn, .sg-day) { --gl-def: var(--lg-a); --gl-blur: 2px; --gl-shadow: var(--lg-shadow-sm); }
-:root:not(.glass-lite) :is(.tabbar, .phonebar) { --gl-blur: 12px; }
-:root:not(.glass-lite) :is(.icon-btn, .vp-back, .route-back, .vol-track-wrap) { --gl-blur: 3px; --gl-shadow: var(--lg-shadow-sm); }
+:root:not(.glass-lite) :is(.sg-rail, .sg-seg, .gp-seg, .glass-seg) { --gl-blur: 1.5px; --gl-shadow: var(--lg-shadow-sm); }
+:root:not(.glass-lite) :is(.chip, .btn, .sg-day) { --gl-def: var(--lg-a); --gl-blur: 1px; --gl-shadow: var(--lg-shadow-sm); }
+:root:not(.glass-lite) :is(.tabbar, .phonebar) { --gl-blur: 3px; }
+:root:not(.glass-lite) :is(.icon-btn, .vp-back, .route-back, .vol-track-wrap) { --gl-blur: 1.5px; --gl-shadow: var(--lg-shadow-sm); }
 :root:not(.glass-lite) .vol-track-wrap { --gl-def: var(--lg-a); }
 /* over the video, small controls carry the bar tint (they sit on moving picture; the skip button reads as a button) */
 :root:not(.glass-lite) .vp :is(.chip, .btn) { --gl-def: var(--lg-a-bar); }
 /* hover on a chip or button: a little more tint, never a glow */
-:root:not(.glass-lite) :is(.chip, .btn):hover { --gl-def: 0.26; }
-/* REGULAR: reading surfaces. More tint and a real blur, so text holds 4.5:1 over any artwork */
-:root:not(.glass-lite) :is(.modal, .actions-menu, .season-menu, .top-search-sheet, .about-sheet, .reauth-sheet, .program-sheet, .toast, .vp-panel, .tmenu) {
+:root:not(.glass-lite) :is(.chip, .btn):hover { --gl-def: 0.16; }
+/* READING surfaces (modals, sheets, menus, player panels, toasts): still clear glass (Edison prefers Apple's clear look to the frosted regular one), with a light
+   7 px blur so the art behind turns soft rather than busy, a thin tint and the stronger tone curve, so text holds 4.5:1 over any artwork */
+:root:not(.glass-lite) :is(.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .toast, .vp-panel, .tmenu) {
   --gl-def: var(--lg-a-read);
-  --gl-blur: 18px;
+  --gl-blur: 7px;
+  --gl-dim: var(--lg-dim-read);
+  text-shadow: var(--lg-text-shadow);
   background-color: rgba(var(--lg-rgb), var(--gl-def));
   background-image: var(--gl-spec, none), var(--lg-sheen);
   -webkit-backdrop-filter: blur(var(--gl-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
@@ -162,18 +185,19 @@ html.glass-lite .chip:active, html.glass-lite .btn:active, html.glass-lite .seg:
 /* ---------- flat (html.glass-lite: TVs and low-end): the same fills as before, no blur, no filter, nothing from the manager ---------- */
 html.glass-lite .chip:not(.on), html.glass-lite .btn:not(.btn-primary):not(.btn-capsule), html.glass-lite .sg-rail, html.glass-lite .sg-seg, html.glass-lite .gp-seg,
 html.glass-lite .sg-card, html.glass-lite .sn-card, html.glass-lite .gp-panel, html.glass-lite .gp-recap, html.glass-lite .st-row, html.glass-lite .modal, html.glass-lite .toast, html.glass-lite .tabbar,
-html.glass-lite .actions-menu, html.glass-lite .season-menu, html.glass-lite .top-search-sheet, html.glass-lite .about-sheet, html.glass-lite .reauth-sheet, html.glass-lite .program-sheet {
+html.glass-lite .actions-menu, html.glass-lite .season-menu, html.glass-lite .top-search-sheet, html.glass-lite .reauth-sheet, html.glass-lite .program-sheet {
   /* glass-lite = opaque tinted glass: no blur, no filter; the same sheen, rim and chromatic edge as the full tiers, drawn with plain gradients and inset shadows (cheap) */
   border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--lg-sheen), var(--lg-flat-fill);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.1), var(--lg-chroma), 0 6px 16px -8px rgba(0, 0, 0, 0.5);
+  text-shadow: var(--lg-text-shadow);
 }
 /* glass-lite overlays: a PRE-BAKED backdrop instead of a live blur. PageBackdrop publishes the tiny, already blurred and scrimmed art of the page behind (--pb-soft, ~48 px wide);
    the panel paints it viewport-aligned (fixed, 100vw x 100vh: upscaling a tiny image IS the blur) under a tint, the sheen and the rim. One static image per sheet: no filter, no
    backdrop-filter, nothing re-rasterised per frame; the panel itself only ever animates transform / opacity. Chromium 85 safe (no :is / :where / inset / aspect-ratio). */
-html.glass-lite .modal, html.glass-lite .tmenu, html.glass-lite .actions-menu, html.glass-lite .season-menu, html.glass-lite .top-search-sheet, html.glass-lite .about-sheet,
+html.glass-lite .modal, html.glass-lite .tmenu, html.glass-lite .actions-menu, html.glass-lite .season-menu, html.glass-lite .top-search-sheet,
 html.glass-lite .reauth-sheet, html.glass-lite .program-sheet {
   background-color: #1b1d27;
-  background-image: var(--lg-sheen), linear-gradient(rgba(var(--lg-rgb), 0.5), rgba(var(--lg-rgb), 0.5)), var(--pb-soft, none);
+  background-image: var(--lg-sheen), linear-gradient(rgba(var(--lg-rgb), 0.36), rgba(var(--lg-rgb), 0.36)), var(--pb-soft, none);
   background-size: 100% 100%, 100% 100%, 100% 100%, 100vw 100vh;
   background-repeat: no-repeat;
   background-position: 0 0;
@@ -182,7 +206,7 @@ html.glass-lite .reauth-sheet, html.glass-lite .program-sheet {
 /* (these two were never in the flat list: they keep their round-21 look in lite) */
 html.glass-lite .sg-day:not(.on), html.glass-lite .vol-track-wrap { background: var(--lg-body); box-shadow: var(--lg-spec); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); border: 0; }
 @media (prefers-reduced-transparency: reduce) {
-  :root :is(.glass, .tabbar, .phonebar, .route-back, .page-find, .vp-back, .vp-bottom, .vp-strip, .vp-panel, .mv-audio, .vol-track-wrap, .modal, .toast, .actions-menu, .season-menu, .top-search-sheet, .about-sheet, .reauth-sheet, .program-sheet),
+  :root :is(.glass, .tabbar, .phonebar, .route-back, .page-find, .vp-back, .vp-bottom, .vp-strip, .vp-panel, .mv-audio, .vol-track-wrap, .modal, .toast, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet),
   :root :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-rail, .sg-seg, .gp-seg, .glass-seg, .sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .lane, .sg-day:not(.on)) {
     -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: var(--lg-solid) !important;
   }

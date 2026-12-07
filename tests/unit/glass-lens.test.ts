@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { tierFor, dispPixels, specPixels, sdfRR, type TierEnv } from '../../web/src/glass/lens';
+import { tierFor, dispPixels, specPixels, sdfRR, toneTable, type TierEnv } from '../../web/src/glass/lens';
 
 const base: TierEnv = { lite: false, tv: false, reduced: false, forced: false, backdrop: true, chromium: true, urlFilter: true, forceClear: false };
 
@@ -33,4 +33,20 @@ describe('glass maths', () => {
     expect(p.data[((p.h >> 1) * p.w + (p.w >> 1)) * 4 + 3]).toBe(0);
     expect(p.data.some((v, i) => i % 4 === 3 && v > 0)).toBe(true);
   });
+});
+
+describe('adaptive dimming (tone curve)', () => {
+  const vals = (k: number) => toneTable(k).split(' ').map(Number);
+  it('keeps black black and pulls white down by k', () => {
+    const v = vals(0.35);
+    expect(v).toHaveLength(9);
+    expect(v[0]).toBe(0);
+    expect(v[8]).toBeCloseTo(0.65, 4);
+  });
+  it('is monotonic (no banding or inversion) and spares the shadows', () => {
+    const v = vals(0.5);
+    for (let i = 1; i < v.length; i++) expect(v[i]).toBeGreaterThan(v[i - 1]);
+    expect(1 - v[1] / 0.125).toBeLessThan(0.07); // a dark pixel loses under 7 %
+  });
+  it('k 0 is the identity', () => expect(vals(0)).toEqual([0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1]));
 });

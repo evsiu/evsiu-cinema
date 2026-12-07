@@ -52,8 +52,9 @@
   visibility: hidden;
   background-color: rgba(var(--lg-rgb), var(--lg-a-read));
   background-image: var(--lg-sheen);
-  -webkit-backdrop-filter: blur(18px) saturate(var(--lg-sat)) brightness(var(--lg-bri));
-  backdrop-filter: blur(18px) saturate(var(--lg-sat)) brightness(var(--lg-bri));
+  -webkit-backdrop-filter: blur(7px) saturate(var(--lg-sat)) brightness(var(--lg-bri));
+  backdrop-filter: blur(7px) saturate(var(--lg-sat)) brightness(var(--lg-bri));
+  text-shadow: var(--lg-text-shadow);
   box-shadow: var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-pop);
 }
 .subtile-layer.placed .subtile-panel {

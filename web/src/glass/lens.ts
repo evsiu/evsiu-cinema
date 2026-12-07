@@ -88,6 +88,15 @@ export function specPixels(W: number, H: number, s: number, R: number, gain: num
   return { data: d, w, h };
 }
 
+/** Adaptive dimming (Apple: "if the underlying content is bright, add a dark dimming layer of 35 %"), done per pixel instead of as a flat layer:
+ *  out = x - k * x^2 squeezes the highlights (white backdrop -> 1 - k) and leaves the shadows alone (dark art keeps its depth), so white text on clear
+ *  glass holds its contrast over a bright sky without the glass going grey over a dark scene. Pure (unit-tested); 9 table steps, linear between. */
+export function toneTable(k: number): string {
+  const v: string[] = [];
+  for (let i = 0; i <= 8; i++) { const x = i / 8; v.push((x - k * x * x).toFixed(4)); }
+  return v.join(' ');
+}
+
 function toDataUrl(data: Uint8ClampedArray, w: number, h: number): string {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
