@@ -158,7 +158,9 @@ async function probeBrowser(): Promise<MediaCaps> {
  * platform decoder, not about what the speakers get. When a title plays with no decoded audio (Player's silent-audio watchdog) this
  * is switched on for the device: from then on the NAS sends AAC instead of Dolby/DTS/TrueHD, which every decoder can play.
  */
-const AUDIO_OFF_KEY = 'evsiu.platformAudioOff';
+// v2 (7 Dec 2026): v1 flags were set by a bug (hls.js/light dropped the converted audio rendition, so every device that needed
+// converted sound played silence and was wrongly marked); a new key forgets them
+const AUDIO_OFF_KEY = 'evsiu.platformAudioOff.v2';
 export function platformAudioOff(): boolean {
   try {
     return localStorage.getItem(AUDIO_OFF_KEY) === '1';
