@@ -35,13 +35,17 @@ function Scene({ theme }: { theme: SeasonTheme }) {
           <path d="M0 150C60 128 120 140 180 132S280 126 320 140V180H0Z" fill="#1a0b2e" />
           <path d="M20 140l4-30 6 10 6-14 6 14 6-10 4 30Z" fill="#0f0618" />
           <rect x="30" y="122" width="5" height="9" fill="#ffcf5a" />
-          <ellipse cx="62" cy="150" rx="26" ry="21" fill="#ff7a18" />
-          <path d="M62 129c-3-8 0-11 4-12" stroke="#3c7a2a" strokeWidth="4" fill="none" strokeLinecap="round" />
-          <path d="M46 144l6-7 4 8zM78 144l-6-7-4 8zM48 158q14 10 28 0l-4-4-4 4-4-4-4 4-4-4z" fill="#2a1200" />
-          <path d="M232 160c0-22 8-34 20-34s20 12 20 34l-6-5-5 5-5-5-5 5-5-5-5 5-4-5z" fill="#f4f1ff" />
-          <circle cx="245" cy="143" r="3" fill="#2a1a4a" />
-          <circle cx="259" cy="143" r="3" fill="#2a1a4a" />
-          <ellipse cx="252" cy="152" rx="3" ry="4" fill="#2a1a4a" />
+          <g>
+            <ellipse cx="62" cy="150" rx="26" ry="21" fill="#ff7a18" />
+            <path d="M62 129c-3-8 0-11 4-12" stroke="#3c7a2a" strokeWidth="4" fill="none" strokeLinecap="round" />
+            <path d="M46 144l6-7 4 8zM78 144l-6-7-4 8zM48 158q14 10 28 0l-4-4-4 4-4-4-4 4-4-4z" fill="#2a1200" />
+          </g>
+          <g transform="translate(36 0)">
+            <path d="M232 160c0-22 8-34 20-34s20 12 20 34l-6-5-5 5-5-5-5 5-5-5-5 5-4-5z" fill="#f4f1ff" />
+            <circle cx="245" cy="143" r="3" fill="#2a1a4a" />
+            <circle cx="259" cy="143" r="3" fill="#2a1a4a" />
+            <ellipse cx="252" cy="152" rx="3" ry="4" fill="#2a1a4a" />
+          </g>
         </>
       );
     case 'harvest':
@@ -59,9 +63,11 @@ function Scene({ theme }: { theme: SeasonTheme }) {
             <path d="M150 20l8 6-3 9-9-2z" /><path d="M190 48l9 5-2 9-10-3z" fill="#f2a22a" /><path d="M120 66l8 5-3 8-9-2z" fill="#b2381a" />
             <path d="M282 30l8 6-3 9-9-2z" fill="#f2a22a" /><path d="M214 14l8 6-3 9-9-2z" fill="#b2381a" />
           </g>
-          <ellipse cx="226" cy="150" rx="28" ry="22" fill="#f08a1c" />
-          <path d="M226 128c-2-7 1-10 5-11" stroke="#3c7a2a" strokeWidth="4" fill="none" strokeLinecap="round" />
-          <path d="M210 150q16-14 32 0" stroke="#c46a12" strokeWidth="2" fill="none" />
+          <g transform="translate(58 0)">
+            <ellipse cx="226" cy="150" rx="28" ry="22" fill="#f08a1c" />
+            <path d="M226 128c-2-7 1-10 5-11" stroke="#3c7a2a" strokeWidth="4" fill="none" strokeLinecap="round" />
+            <path d="M210 150q16-14 32 0" stroke="#c46a12" strokeWidth="2" fill="none" />
+          </g>
         </>
       );
     case 'autumn':
@@ -118,14 +124,18 @@ function Scene({ theme }: { theme: SeasonTheme }) {
           <Stars pts={[[28, 22, 4], [90, 40, 3], [150, 16, 5], [290, 28, 4], [248, 66, 3]]} />
           <path d="M0 150C70 134 130 146 200 138S290 134 320 144V180H0Z" fill="#f4f8ff" />
           <path d="M0 166C90 154 150 164 230 158S300 158 320 162V180H0Z" fill="#dfe9fa" />
+          <g transform="translate(-70 0)">
           <path d="M92 138 112 96 100 98 120 60 108 62 128 24 148 62 136 60 156 98 144 96 164 138Z" fill="#1f8a4c" />
           <path d="M104 138 128 104 152 138Z" fill="#17703c" />
           <rect x="121" y="138" width="14" height="14" fill="#6b3c1a" />
           <path d="M128 12l3 8 8 .5-6 5 2 8-7-4-7 4 2-8-6-5 8-.5Z" fill="#ffd34d" />
           <circle cx="116" cy="84" r="4" fill="#ff4d4d" /><circle cx="138" cy="106" r="4.5" fill="#ffd34d" /><circle cx="112" cy="118" r="4.5" fill="#4da6ff" />
           <circle cx="142" cy="78" r="3.5" fill="#4da6ff" /><circle cx="128" cy="62" r="3.5" fill="#ff4d4d" /><circle cx="150" cy="128" r="4" fill="#ff4d4d" />
+          </g>
+          <g transform="translate(42 0)">
           <rect x="200" y="132" width="34" height="26" rx="3" fill="#d6283a" /><rect x="214" y="132" width="6" height="26" fill="#ffd34d" /><path d="M217 132c-8-10-18-4-10 0M217 132c8-10 18-4 10 0" stroke="#ffd34d" strokeWidth="3" fill="none" />
           <rect x="240" y="142" width="26" height="20" rx="3" fill="#2a7bd9" /><rect x="250" y="142" width="6" height="20" fill="#fff" />
+          </g>
           <g fill="#fff" opacity="0.9"><circle cx="40" cy="60" r="2" /><circle cx="70" cy="100" r="2" /><circle cx="190" cy="40" r="2" /><circle cx="270" cy="100" r="2" /><circle cx="300" cy="60" r="2" /><circle cx="20" cy="120" r="2" /><circle cx="180" cy="90" r="2" /></g>
         </>
       );
@@ -208,7 +218,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
           <circle cx="262" cy="46" r="26" fill="#fff6b0" />
           <path d="M0 148C80 128 150 142 230 134S300 130 320 140V180H0Z" fill="#7bd36a" />
           <path d="M0 166C90 154 160 164 240 158S300 158 320 162V180H0Z" fill="#4fb04a" />
-          {[[44, 134, '#ff8fb0'], [96, 142, '#ffd34d'], [150, 136, '#fff'], [208, 142, '#ff8fb0'], [262, 134, '#c79bff']].map(([x, y, c], i) => (
+          {[[22, 136, '#ff8fb0'], [62, 142, '#ffd34d'], [258, 142, '#fff'], [298, 136, '#c79bff']].map(([x, y, c], i) => (
             <g key={i}>
               <path d={`M${x} ${y}v20`} stroke="#2f8a3a" strokeWidth="3" />
               {[0, 72, 144, 216, 288].map((a) => <ellipse key={a} cx={x as number} cy={(y as number) - 7} rx="4" ry="6" fill={c as string} transform={`rotate(${a} ${x} ${y})`} />)}
@@ -248,9 +258,11 @@ function Scene({ theme }: { theme: SeasonTheme }) {
           <path d="M0 154c60-10 120 0 200-6s100-4 120 0V180H0Z" fill="#f7d58a" />
           <path d="M74 150c4-30 2-52-6-72" stroke="#7a4a1a" strokeWidth="6" fill="none" strokeLinecap="round" />
           <path d="M68 78c-16-16-34-10-42 4 14-8 26-6 42-4ZM68 78c14-18 34-14 44-2-14-6-26-4-44 2ZM68 78c-4-18 8-30 24-30-12 8-14 18-24 30ZM68 78c-12-8-26-6-34-22 14 6 22 10 34 22Z" fill="#2fa84a" />
-          <path d="M210 150l18-34 18 34Z" fill="#ff5c5c" /><path d="M228 116v36" stroke="#7a4a1a" strokeWidth="3" />
-          <path d="M210 150q18-10 36 0" fill="#fff" opacity="0.9" />
-          <circle cx="150" cy="150" r="9" fill="#ff6bb5" /><path d="M141 150h18M150 141v18" stroke="#fff" strokeWidth="3" />
+          <g transform="translate(62 0)">
+            <path d="M210 150l18-34 18 34Z" fill="#ff5c5c" /><path d="M228 116v36" stroke="#7a4a1a" strokeWidth="3" />
+            <path d="M210 150q18-10 36 0" fill="#fff" opacity="0.9" />
+          </g>
+          <circle cx="256" cy="158" r="8" fill="#ff6bb5" /><path d="M248 158h16M256 150v16" stroke="#fff" strokeWidth="3" />
         </>
       );
     case 'patriotic':
@@ -304,7 +316,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
         <>
           <rect width="320" height="180" fill="url(#ss-diya)" />
           <Stars pts={[[40, 30, 5], [280, 38, 6], [160, 20, 4], [96, 62, 3], [232, 70, 4]]} fill="#ffd9a0" />
-          <g fill="none" stroke="#ffd9a0" strokeWidth="1.6" opacity="0.8"><circle cx="160" cy="150" r="46" /><circle cx="160" cy="150" r="32" /><circle cx="160" cy="150" r="18" /><path d="M160 104v92M114 150h92M127 117l66 66M193 117l-66 66" /></g>
+          <g fill="none" stroke="#ffd9a0" strokeWidth="1.6" opacity="0.28"><circle cx="160" cy="150" r="46" /><circle cx="160" cy="150" r="32" /><circle cx="160" cy="150" r="18" /><path d="M160 104v92M114 150h92M127 117l66 66M193 117l-66 66" /></g>
           {[0, 1, 2, 3, 4].map((i) => {
             const x = 52 + i * 54;
             return (
@@ -321,11 +333,13 @@ function Scene({ theme }: { theme: SeasonTheme }) {
         <>
           <rect width="320" height="180" fill="url(#ss-seder)" />
           <Stars pts={[[40, 34, 5], [282, 40, 5], [160, 24, 4]]} fill="#f4e7c8" />
+          <g transform="translate(0 -24)">
           <ellipse cx="160" cy="112" rx="104" ry="34" fill="#e8dcc0" /><ellipse cx="160" cy="112" rx="88" ry="26" fill="none" stroke="#b79b5a" strokeWidth="2" />
           {[[160, 92], [124, 104], [196, 104], [134, 126], [186, 126], [160, 130]].map(([x, y], i) => (
             <circle key={i} cx={x} cy={y} r="10" fill={['#7a9b4a', '#c9a14a', '#6b4a2a', '#b5532a', '#e8e0c8', '#d9c36a'][i]} />
           ))}
           <path d="M70 66h40v22H70zM210 66h40v22h-40z" fill="#f4e7c8" opacity="0.9" /><path d="M78 72h24M78 78h24M218 72h24M218 78h24" stroke="#c9b27a" strokeWidth="1.6" />
+          </g>
         </>
       );
     case 'crescent':
@@ -361,7 +375,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
           {[[60, 134], [250, 130]].map(([x, y], i) => (
             <g key={i}><path d={`M${x} ${y - 52}l-20 40h40Z`} fill="#2f6b4f" /><path d={`M${x} ${y - 36}l-26 38h52Z`} fill="#3b805f" /><path d={`M${x} ${y - 52}l-9 14h18Z`} fill="#fff" /></g>
           ))}
-          <g transform="translate(154 112)"><circle cy="14" r="16" fill="#fff" /><circle cy="-6" r="11" fill="#fff" /><circle cx="-4" cy="-8" r="1.6" fill="#222" /><circle cx="4" cy="-8" r="1.6" fill="#222" /><path d="M0 -5l9 2-9 2Z" fill="#ff8a1a" /></g>
+          <g transform="translate(296 120)"><circle cy="14" r="16" fill="#fff" /><circle cy="-6" r="11" fill="#fff" /><circle cx="-4" cy="-8" r="1.6" fill="#222" /><circle cx="4" cy="-8" r="1.6" fill="#222" /><path d="M0 -5l9 2-9 2Z" fill="#ff8a1a" /></g>
         </>
       );
     case 'blackfriday':

@@ -333,7 +333,7 @@ export function ThemeShelves() {
         <FocusSection focusKey="TS-SEASON" className="row" row testId="theme-season">
           <div className="row-head">
             <h2 className="row-title">{season.theme.label} <span className="count">in season</span></h2>
-            <Focusable focusKey="TS-SEASON-all" className="link" onEnter={() => nav(`/theme/${season.theme.id}`)} testId="theme-season-all">See all</Focusable>
+            <Focusable focusKey="TS-SEASON-all" className="btn btn-pill row-seeall" onEnter={() => nav(`/theme/${season.theme.id}`)} testId="theme-season-all" label={`${season.theme.label}, see all`}>See all <span aria-hidden="true">›</span></Focusable>
           </div>
           <div className="row-track">
             {season.items.map((t, i) => (
