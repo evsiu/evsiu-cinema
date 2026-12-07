@@ -37,7 +37,8 @@ const BY_CODE: Record<number, PKey> = {
 /** raw Android KeyEvent codes (a shell that forwards them untranslated: no `key`, DPAD 19..23): only trusted when the event has no name */
 const ANDROID: Record<number, PKey> = {
   19: 'up', 20: 'down', 21: 'left', 22: 'right', 23: 'ok', 66: 'ok', 4: 'back',
-  85: 'playpause', 126: 'play', 127: 'pause', 90: 'ff', 89: 'rew', 82: 'menu', 272: 'chup', 273: 'chdown',
+  // KEYCODE_CHANNEL_UP / DOWN are 166 / 167; 272 / 273 are MEDIA_SKIP_FORWARD / BACKWARD (the native player's KeyMap.kt agrees)
+  85: 'playpause', 126: 'play', 127: 'pause', 90: 'ff', 89: 'rew', 82: 'menu', 166: 'chup', 167: 'chdown', 272: 'ff', 273: 'rew',
 };
 /** the arrow keyCodes of every desktop / WebView (the arrows are 37..40 whatever the `key` says) */
 const ARROW_CODE: Record<number, PKey> = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };

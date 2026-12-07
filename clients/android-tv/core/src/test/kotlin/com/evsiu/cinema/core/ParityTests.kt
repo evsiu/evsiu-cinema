@@ -98,11 +98,21 @@ class UpNextTest {
     }
 
     @Test
-    fun nearEndWithoutCreditsIsTheLast40sOr10Percent() {
-        assertFalse(UpNext.nearEnd(2600.0, 2700.0, null))
-        assertTrue(UpNext.nearEnd(2661.0, 2700.0, null))
-        assertFalse(UpNext.nearEnd(250.0, 300.0, null), "10 % of a 300 s file is 30 s, so 50 s left is not yet near the end")
-        assertTrue(UpNext.nearEnd(275.0, 300.0, null))
+    fun anEarlyOutroMarkerIsNotTrustedLikeTheWebPlayer() {
+        // shared/up-next-rules.ts creditsStart: a mis-detected Outro early in the episode would open the card and autoplay the next one
+        assertNull(UpNext.creditsStartSec(listOf(SegmentSpec("Outro", 300.0, 360.0)), emptyList(), 2700.0))
+        assertNull(UpNext.creditsStartSec(listOf(SegmentSpec("Outro", 2699.0, 2700.0)), emptyList(), 2700.0))
+        assertEquals(2400.0, UpNext.creditsStartSec(listOf(SegmentSpec("Outro", 300.0, 360.0)), listOf(ChapterSpec("End Credits", 2400.0)), 2700.0))
+        assertNull(UpNext.creditsStartSec(emptyList(), listOf(ChapterSpec("The Weekend", 2400.0)), 2700.0), "'end' only as a word")
+        assertNull(UpNext.creditsStartSec(emptyList(), emptyList(), 0.0))
+    }
+
+    @Test
+    fun nearEndWithoutCreditsIsTheLast20sOr10Percent() {
+        assertFalse(UpNext.nearEnd(2670.0, 2700.0, null))
+        assertTrue(UpNext.nearEnd(2681.0, 2700.0, null))
+        assertFalse(UpNext.nearEnd(50.0, 60.0, null), "10 % of a 60 s file is 6 s, so 10 s left is not yet near the end")
+        assertTrue(UpNext.nearEnd(55.0, 60.0, null))
         assertTrue(UpNext.nearEnd(2500.0, 2700.0, 2500.0))
         assertFalse(UpNext.nearEnd(2499.0, 2700.0, 2500.0))
         assertFalse(UpNext.nearEnd(10.0, 0.0, null))

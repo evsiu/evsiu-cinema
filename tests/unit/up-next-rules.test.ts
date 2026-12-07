@@ -78,6 +78,9 @@ describe('creditsStart / inCredits: when the Up Next card opens', () => {
   it('else a credits chapter in the last fifth', () => {
     expect(creditsStart({ dur: 100, chapters: [{ name: 'Act one', startSec: 10 }, { name: 'End Credits', startSec: 90 }] })).toBe(90);
     expect(creditsStart({ dur: 100, chapters: [{ name: 'End Credits', startSec: 40 }] })).toBeUndefined();
+    // 'end' only as a whole word: a scene chapter called "The Weekend" or "Legend" late in a film is not the credits
+    expect(creditsStart({ dur: 100, chapters: [{ name: 'The Weekend', startSec: 85 }, { name: 'Legend', startSec: 88 }] })).toBeUndefined();
+    expect(creditsStart({ dur: 100, chapters: [{ name: 'The End', startSec: 95 }] })).toBe(95);
   });
   it('no marker: the last 20 s, or the last tenth of a short episode', () => {
     expect(inCredits(2681, 2700, undefined)).toBe(true);

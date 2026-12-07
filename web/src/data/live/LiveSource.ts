@@ -33,6 +33,7 @@ import { categoryOf, effectivePrefs, ORIGINAL_AUDIO, rememberCategory } from '..
 import { LiveTogether } from './together';
 import { ackReport, noteReport, pending, queueReport, type QueuedReport } from '../progress-queue';
 import { adminScoped } from '../../../../shared/links';
+import { creditsStart } from '../../../../shared/up-next-rules';
 
 /** round 8 BFF routes (server/src/routes8.ts) */
 const API8 = {
@@ -773,7 +774,9 @@ export class LiveSource implements CinemaSource {
     // screen in use for the per-profile limit); trailers / previews only ever send the stop.
     if (s.ephemeral && s.preview && event !== 'stop') return;
     const at = Date.now();
-    const q: QueuedReport = { itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, ...(s.durationSec ? { durationSec: s.durationSec } : {}), ...(s.segments?.find((x) => x.type === 'Outro')?.startSec ? { creditsAtSec: s.segments.find((x) => x.type === 'Outro')!.startSec } : {}) };
+    // where the credits start by the players' own rule (a trusted Outro marker, else a credits chapter): the server marks it watched from there
+    const credits = s.durationSec ? creditsStart({ dur: s.durationSec, outroStartSec: s.segments?.find((x) => x.type === 'Outro')?.startSec, chapters: s.chapters ?? [] }) : undefined;
+    const q: QueuedReport = { itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, ...(s.durationSec ? { durationSec: s.durationSec } : {}), ...(credits ? { creditsAtSec: credits } : {}) };
     const kv = typeof localStorage !== 'undefined' ? localStorage : undefined;
     // written first: if the app is killed before the answer, the next launch delivers it (with this time)
     if (kv && !s.ephemeral) queueReport(kv, q);
@@ -918,7 +921,15 @@ export class LiveSource implements CinemaSource {
     if (this.settingsPush) clearTimeout(this.settingsPush);
     this.settingsPush = setTimeout(() => {
       this.settingsPush = null;
-      void this.call(API.settings, { method: 'PUT', body: JSON.stringify({ settings: s }), background: true }).catch(() => undefined);
+      // the BFF stamps the write with ITS clock; keeping that stamp here (unless a newer change was made meanwhile) means syncSettings
+      // compares server time with server time. With the device's own clock a TV running a few minutes fast never adopted a newer change
+      // made on another device, and pushed its own older settings over it.
+      const key = this.key('settings.at');
+      void this.call<{ ok: boolean; at?: number }>(API.settings, { method: 'PUT', body: JSON.stringify({ settings: s }), background: true })
+        .then((r) => {
+          if (typeof r?.at === 'number' && r.at > 0 && load<number>(key, 0) === at) save(key, r.at);
+        })
+        .catch(() => undefined);
     }, 600);
   }
   /** per-profile settings live on the BFF (durable across browsers and devices); localStorage is the cache. Newest write wins. */
