@@ -92,6 +92,8 @@ export interface FieldEntry {
   headshot?: string;
   /** "−16", "1:31.204", "+4.2 s" */
   value?: string;
+  /** the athlete's ESPN id, when the row is an athlete: the row opens their player page */
+  athleteId?: string;
 }
 
 export type GameState = 'pre' | 'in' | 'post';

@@ -191,7 +191,7 @@ function LeagueBody({ league }: { league: League }) {
 
   return (
     <div className="page league-page lm sx2" data-testid="league-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
-      <LiveDock />
+      <LiveDock shortcut={false} />
       <header className="lm-head">
         <span className="lm-mark" aria-hidden="true">{leagueMark(league.short)}</span>
         <div className="lm-row">

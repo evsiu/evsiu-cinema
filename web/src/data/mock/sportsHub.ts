@@ -91,7 +91,7 @@ export function mockScoreboard(leagueId: string, date: string | undefined, now =
     const st = d < today ? 'post' : d > today ? 'pre' : quiet ? 'pre' : 'in';
     const names = DRIVERS.map((n, i) => ({ n, f: FLAGS[(i * 5 + hash(l.id)) % FLAGS.length]! }));
     const order = names.sort(() => r() - 0.5);
-    const field: FieldEntry[] = order.map((o, i) => ({ pos: i + 1, name: o.n, flag: flagUrl(o.f), headshot: mockCutout(o.n), value: st === 'pre' ? undefined : l.sport === 'golf' ? (i - 12 < 0 ? String(i - 12) : i === 12 ? 'E' : `+${i - 12}`) : i === 0 ? 'Leader' : `+${(i * 2.3 + r()).toFixed(1)}s` }));
+    const field: FieldEntry[] = order.map((o, i) => ({ pos: i + 1, name: o.n, athleteId: String(300000 + DRIVERS.indexOf(o.n)), flag: flagUrl(o.f), headshot: mockCutout(o.n), value: st === 'pre' ? undefined : l.sport === 'golf' ? (i - 12 < 0 ? String(i - 12) : i === 12 ? 'E' : `+${i - 12}`) : i === 0 ? 'Leader' : `+${(i * 2.3 + r()).toFixed(1)}s` }));
     games.push({ id: `${l.id}-${d}`, name: l.sport === 'golf' ? 'Harbor Classic · Round 3' : l.sport === 'racing' ? 'Grand Prix of the Prairie' : 'Championship', start: new Date(base).toISOString(), state: st, detail: st === 'in' ? (l.sport === 'golf' ? 'Round 3' : 'Lap 41/57') : st === 'post' ? 'Final' : 'Sun 2:00 PM', venue: 'Prairie Motorsport Park', broadcast: 'Apple TV', field: st === 'pre' ? order.map((o, i) => ({ pos: i + 1, name: o.n, flag: flagUrl(o.f) })) : field });
   } else {
     const names = [...DRIVERS];

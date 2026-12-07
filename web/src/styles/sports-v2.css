@@ -357,3 +357,6 @@ html.layout-tv .mk-label, html.layout-tv .mk-info, html.layout-tv .mk-tbl th, ht
 html.layout-tv .mk-tbl td, html.layout-tv .mk-names { font-size: max(1.75rem, var(--tv-dat, 28px)); }
 html.layout-tv .mk-nums { font-size: 3.4rem; }
 @media (max-width: 760px) { .mk-nums { font-size: 1.8rem; } .mk-names small { display: none; } }
+
+/* sports audit (Dec 2026): a leaderboard row that opens the player page */
+.ev-tr.ev-open { cursor: pointer; }

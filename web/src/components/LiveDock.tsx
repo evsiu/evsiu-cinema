@@ -7,15 +7,47 @@ import { useApp, useData } from '../app/context';
 import { buildTimeline, liveSportCount, type TlItem } from '../../../shared/sports-timeline';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { Icon } from './Icon';
+import { useNavigate } from 'react-router-dom';
+import { Focusable, FocusSection } from '../nav/spatial';
 import '../styles/sports-b3.css';
 
 type Seg = 'live' | 'rec' | 'soon';
 const LABEL: Record<Seg, string> = { live: 'Live', rec: 'Recorded', soon: 'Coming up' };
 
 /** Mount once at the top of each sports page: the capsule is portalled into the top bar's right-hand group (left of Settings). */
-export default function LiveDock() {
-  // The capsule no longer sits in the top bar (it crowded it): the Watch / Live / Recorded / Coming up rows are the first thing on each sports page instead.
-  return null;
+export default function LiveDock({ shortcut = true }: { shortcut?: boolean }) {
+  // The capsule no longer sits in the top bar (it crowded it). Pages whose first row is their own Watch rail (the hub, a league, a team) pass
+  // shortcut={false}; every other sports page (game, player, event, F1, cricket, Olympics) gets a small shortcut at the top right of the page
+  // itself (sports audit, Dec 2026, Edison's R7: a live / recordings / upcoming shortcut near the top right on sports pages). It opens Sports → Watch.
+  return shortcut ? <WatchShortcut /> : null;
+}
+
+function WatchShortcut() {
+  const { items, loaded } = useDockItems();
+  const nav = useNavigate();
+  if (!loaded) return null;
+  const live = liveSportCount(items);
+  const go = () => {
+    try {
+      sessionStorage.setItem('evsiu.sports.view', 'watch');
+    } catch {
+      /* private mode */
+    }
+    nav('/sports');
+  };
+  const label = `Watch sports: ${live} live, ${items.rec.length} recorded, ${items.soon.length} coming up`;
+  return (
+    <div className="sx-short-row">
+      <FocusSection focusKey="SX-short" className="sx-short-sec">
+        <Focusable className="chip sm sx-short" focusKey="SX-short-go" onEnter={go} testId="sports-shortcut" label={label}>
+          <span className="sx-short-i"><i className="b3-dk-dot live" /><b>{live}</b> live</span>
+          <span className="sx-short-i sx-short-more"><i className="b3-dk-dot rec" /><b>{items.rec.length}</b> recorded</span>
+          <span className="sx-short-i sx-short-more"><Icon name="clock" size={16} /><b>{items.soon.length}</b> coming up</span>
+          <Icon name="chevronRight" size={16} />
+        </Focusable>
+      </FocusSection>
+    </div>
+  );
 }
 
 /** the dock's three lists, from the same guide + DVR reads as the Timeline row (shared cache keys: no extra requests) */

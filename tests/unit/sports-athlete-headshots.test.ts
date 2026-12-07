@@ -15,6 +15,9 @@ describe('athlete headshots from ids (real PGA feed, 7 Dec 2026)', () => {
     expect(f.length).toBe(20);
     expect(f[0]).toMatchObject({ name: 'Scottie Scheffler', headshot: 'https://a.espncdn.com/i/headshots/golf/players/full/9478.png' });
     expect(f.every((x) => x.headshot?.startsWith('https://a.espncdn.com/i/headshots/golf/players/full/'))).toBe(true);
+    // Each row carries the athlete id so the leaderboard opens the player page (R2).
+    expect(f[0]!.athleteId).toBe('9478');
+    expect(f.every((x) => /^\d+$/.test(x.athleteId ?? ''))).toBe(true);
   });
   it('the BFF turns them into the signed portrait route', () => {
     const sb = normalizeScoreboard(pga, leagueById('pga')!, '2026-12-07');

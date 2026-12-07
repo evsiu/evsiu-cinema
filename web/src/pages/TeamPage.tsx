@@ -169,7 +169,7 @@ export function TeamPage() {
   const nTeams = LEAGUE_TEAMS[lid];
   return (
     <div className="page team-page sx2" data-testid="team-page" style={heroVars(data.color, data.alt)}>
-      <LiveDock />
+      <LiveDock shortcut={false} />
       <header className="tm-hero" style={heroVars(data.color, data.alt)}>
         <div className="pp-wash" aria-hidden="true" />
         {imgUrl(data.logo) && <img className="tm-ghost" src={imgUrl(data.logo)} alt="" aria-hidden="true" decoding="async" />}

@@ -125,7 +125,7 @@ export function SportsPage() {
   const mvIds = [...new Set([...data.filter((e) => e.status !== 'upcoming').map((e) => multiviewIdFor(e)).filter((x): x is string => !!x), ...watch.onNow.map((x) => x.c.id)])];
   return (
     <div className="page sports-page sx2" data-testid="sports-page">
-      <LiveDock />
+      <LiveDock shortcut={false} />
       <div className="sp-titlebar">
         <h1 className="page-title">Sports</h1>
         <FocusSection focusKey="SPORTS-view" className="sg-seg glass-seg sp-views" row>

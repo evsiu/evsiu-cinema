@@ -16,6 +16,8 @@ import { artMode } from './artMode';
 import { snap } from './sportsLogo';
 import { mockLogo } from './sportsArtMock';
 import { heroColors, initials } from './athlete';
+import { badgeRgb } from './teamColours';
+export { badgeRgb };
 import { usePortrait } from './portrait';
 import '../styles/sports-people.css';
 
@@ -46,16 +48,6 @@ export function LeagueLogo({ league, size = 56, className = '', short }: { leagu
 export function InitialsBadge({ name, color, size = 120, className = '' }: { name: string; color?: string; size?: number; className?: string }) {
   return <span className={`pe-ini ${className}`} role="img" aria-label={name} style={{ width: size, height: size, fontSize: size * 0.36, ['--ar' as string]: badgeRgb(color) }}><b>{initials(name)}</b></span>;
 }
-/**
- * the badge fill: the team colour, unless it is too dark to read as a disc on the dark page (Venezia's ESPN colour is #000000: the badge vanished and
- * only the letters showed, sports audit Dec 2026), then the neutral slate the page uses for a team without a colour
- */
-export function badgeRgb(color?: string): string {
-  const ar = heroColors(color).ar;
-  const [r, g, b] = ar.split(',').map(Number) as [number, number, number];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 40 ? '58,74,107' : ar;
-}
-
 /** one featured player: cutout photo (or initials) with name, role and the stat line */
 export function FeaturedFigure({ f, color, h = 220, showLine = true, side, onOpen, league }: { f: Featured; color?: string; h?: number; showLine?: boolean; side?: 'l' | 'r'; onOpen?: () => void; league?: string }) {
   const src = usePortrait(f.headshot, h * 0.8, 'cutout');

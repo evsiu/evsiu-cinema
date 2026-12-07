@@ -1,0 +1,45 @@
+// Sports audit (Dec 2026, plan 01b): R6 top-right Watch shortcut on the sports detail pages, R2 a golf leaderboard row opens the player page.
+import { expect, test } from '@playwright/test';
+import { signIn, VPS } from './support/sportsLayout';
+
+const tv = VPS.find((v) => v.tv) ?? VPS[0];
+// the mock's "today" is ET-ish (now − 5 h); two days back is a finished event (date edge, e2e-testing notes)
+const day = (back: number) => new Date(Date.now() - 5 * 3600_000 - back * 86400_000).toISOString().slice(0, 10);
+
+test('R6: the Watch shortcut sits top-right on game and player pages, counts like the hub, and opens Sports > Watch', async ({ page }) => {
+  await signIn(page, tv);
+  await page.goto('/sports?mockSpeed=6&mockQuiet=0&layout=tv');
+  const hubLive = Number((await page.getByTestId('band-count-live').locator('b').innerText()).trim());
+  await page.goto('/sports/player/nba/100001?mockSpeed=6&mockQuiet=0&layout=tv');
+  const sc = page.getByTestId('sports-shortcut');
+  await expect(sc).toBeVisible();
+  const box = (await sc.boundingBox())!;
+  const vw = page.viewportSize()!.width;
+  expect(box.x + box.width).toBeGreaterThan(vw * 0.85); // right-aligned
+  expect(box.y).toBeLessThan(260); // under the top bar, above the page
+  expect(await sc.getAttribute('aria-label')).toContain(`${hubLive} live`);
+  await sc.click();
+  await expect(page).toHaveURL(/\/sports(\?|$)/);
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('evsiu.sports.view'))).toBe('watch');
+});
+
+test('R6: the hub, league and team pages carry their own counts, so no shortcut there', async ({ page }) => {
+  await signIn(page, tv);
+  for (const u of ['/sports', '/sports/league/nba', '/sports/team/nba/BOS']) {
+    await page.goto(`${u}?mockSpeed=6&mockQuiet=0&layout=tv`);
+    await expect(page.locator('main, #root').first()).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(await page.getByTestId('sports-shortcut').count(), u).toBe(0);
+  }
+});
+
+test('R2: a golf leaderboard row opens that player page', async ({ page }) => {
+  await signIn(page, tv);
+  const d = day(2);
+  await page.goto(`/sports/event/pga/pga-${d}?d=${d}&layout=tv`);
+  const row = page.getByTestId('event-row-0');
+  await expect(row).toBeVisible();
+  await expect(row).toHaveAttribute('aria-label', /open player page/);
+  await row.click();
+  await expect(page).toHaveURL(/\/sports\/player\/pga\/3\d{5}/);
+});

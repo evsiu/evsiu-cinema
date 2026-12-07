@@ -47,10 +47,11 @@ function sideFrom(c: J, kind: 'team' | 'athlete', pre = false): SportSide {
  * into the signed portrait route, which answers a missing photo with a 404 the page draws as an initials badge (sports audit, Dec 2026: the
  * Hero World Challenge podium showed initials for Scottie Scheffler, whose photo exists).
  */
+const athleteIdOf = (c: J): string | undefined => { const id = str(c.athlete?.id ?? (c.type === 'athlete' ? c.id : undefined)); return id && /^\d{1,12}$/.test(id) ? id : undefined; };
 export function athleteHeadshot(league: League, c: J): string | undefined {
-  const id = str(c.athlete?.id ?? (c.type === 'athlete' ? c.id : undefined));
+  const id = athleteIdOf(c);
   const dir = espnDir(league.id);
-  return id && /^\d{1,12}$/.test(id) && dir ? `https://a.espncdn.com/i/headshots/${dir}/players/full/${id}.png` : undefined;
+  return id && dir ? `https://a.espncdn.com/i/headshots/${dir}/players/full/${id}.png` : undefined;
 }
 
 function gameFrom(e: J, comp: J, league: League, name?: string): SportGame | null {
@@ -76,7 +77,7 @@ function gameFrom(e: J, comp: J, league: League, name?: string): SportGame | nul
   }
   if (cs.length > 2) {
     g.field = cs
-      .map((c, i) => ({ pos: Number(c.order ?? i + 1), name: c.athlete?.displayName ?? c.team?.displayName ?? '', flag: espnCdn(c.athlete?.flag?.href), headshot: espnCdn(c.athlete?.headshot?.href ?? c.athlete?.headshot) ?? athleteHeadshot(league, c), value: str(c.score) ?? str(c.statistics?.[0]?.displayValue) }))
+      .map((c, i) => ({ pos: Number(c.order ?? i + 1), name: c.athlete?.displayName ?? c.team?.displayName ?? '', flag: espnCdn(c.athlete?.flag?.href), headshot: espnCdn(c.athlete?.headshot?.href ?? c.athlete?.headshot) ?? athleteHeadshot(league, c), value: str(c.score) ?? str(c.statistics?.[0]?.displayValue), athleteId: athleteIdOf(c) }))
       .filter((f) => f.name)
       .sort((a, b) => a.pos - b.pos)
       .slice(0, 40);

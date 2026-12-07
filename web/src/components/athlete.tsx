@@ -7,19 +7,9 @@ import { useState } from 'react';
 import { initialsOf } from '../../../shared/sports-ui';
 
 
-const rgb = (hex: string): [number, number, number] => [0, 2, 4].map((i) => parseInt(hex.slice(i + 1, i + 3), 16)) as [number, number, number];
-const lum = (hex: string) => { const [r, g, b] = rgb(hex); return (r * 299 + g * 587 + b * 114) / 1000; };
-const hexOk = (x?: string) => (x && /^[0-9a-f]{6}$/i.test(x) ? `#${x.toLowerCase()}` : undefined);
+import { heroColors } from './teamColours';
+export { heroColors };
 
-/** the two colours a hero is washed with: a team colour that is neither near-black nor near-white leads; the other fills in.
- *  Returns hex plus "r,g,b" triplets so CSS can do rgba(var(--ar), .3) without colour-mix (not in Chromium 85) */
-export function heroColors(color?: string, alt?: string): { a: string; h: string; ar: string; hr: string } {
-  const c = hexOk(color), k = hexOk(alt);
-  const good = (x?: string) => !!x && lum(x) > 28 && lum(x) < 215;
-  const a = good(c) ? c! : good(k) ? k! : c && lum(c) >= 215 ? '#6b7385' : c ?? k ?? '#3a4a6b';
-  const h = k && k !== a && (good(k) || !good(c)) ? k : c && c !== a ? c : '#1d2433';
-  return { a, h, ar: rgb(a).join(','), hr: rgb(h).join(',') };
-}
 /** a style object that sets the hero colour variables */
 export const heroVars = (color?: string, alt?: string): React.CSSProperties => {
   const c = heroColors(color, alt);

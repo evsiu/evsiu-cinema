@@ -221,3 +221,13 @@ html.layout-tv .sx2 .b3-news .s4-news-card b { font-size: max(1.4rem, var(--tv-l
 /* 360 px: a section heading, its live counts and its "Watch all" link don't fit one line: the link wraps under them (it ran 10 px into
    the right gutter) */
 @media (max-width: 480px) { html:not(.layout-tv) .b3-sec-h { flex-wrap: wrap; row-gap: .2rem; } }
+
+/* sports audit (Dec 2026, R7): the Watch shortcut at the top right of the game / player / event / F1 / cricket / Olympics pages. A zero-height row so
+   it takes no space: the chip floats on the back-chip line, right-aligned to the page's safe edge. Phone: the live count only. */
+.sx-short-row { position: relative; height: 0; z-index: 6; }
+.sx-short-sec { position: absolute; right: var(--gutter, 96px); top: calc(var(--tab-h, 120px) + 1.7rem); }
+.sx-short { display: inline-flex; align-items: center; gap: .9rem; white-space: nowrap; }
+html.layout-tv .sx-short { font-size: var(--tv-lab, 22px); }
+.sx-short-i { display: inline-flex; align-items: center; gap: .4rem; }
+.sx-short-i b { font-weight: 500; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .sx-short-more { display: none; } }

@@ -132,7 +132,7 @@ export function EventPage() {
             <FocusSection focusKey="EV-field" className="ev-table sx-g2">
               <div className="ev-tr ev-th"><span>Pos</span><span>{golf ? 'Player' : 'Driver'}</span><span>{golf ? 'To par' : started ? 'Gap' : ''}</span></div>
               {g.field.map((f, i) => (
-                <Focusable key={f.pos + f.name} as="div" focusKey={`EV-f${i}`} className="ev-tr" testId={`event-row-${i}`} label={`${f.pos}. ${f.name}`} onEnter={() => undefined}>
+                <Focusable key={f.pos + f.name} as="div" focusKey={`EV-f${i}`} className={`ev-tr${f.athleteId ? ' ev-open' : ''}`} testId={`event-row-${i}`} label={`${f.pos}. ${f.name}${f.athleteId ? ', open player page' : ''}`} onEnter={() => (f.athleteId ? nav(`/sports/player/${encodeURIComponent(league.id)}/${encodeURIComponent(f.athleteId)}`) : undefined)}>
                   <b>{hide && started ? '·' : f.pos}</b>
                   <span className="ev-who"><Badge s={{ name: f.name, short: f.name, flag: f.flag }} size={34} />{f.name}</span>
                   <em>{hide && started ? '·' : golf ? <ParChip value={f.value} /> : f.value ?? ''}</em>
