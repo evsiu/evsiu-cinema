@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTimeline, onlySport, sportOf, timelineSummary } from '../../shared/sports-timeline';
+import { buildTimeline, isAiringSport, liveSportCount, onlySport, sportOf, timelineSummary } from '../../shared/sports-timeline';
 import { leagueById } from '../../shared/sports';
 import type { LiveChannel, LiveProgram, RecordingsData } from '../../shared/types';
 
@@ -152,5 +152,22 @@ describe('sportsOnlyGuide', () => {
     expect(g.map((c: { id: string }) => c.id)).toEqual(['1', '2']);
     expect((g[0] as { programs: unknown[] }).programs).toHaveLength(2);
     expect((g[1] as { programs: { id: string }[] }).programs.map((p) => p.id)).toEqual(['c', 'd']); // what is on now + the game
+  });
+
+  it('one "N live" for the Sports pages: channels airing sport, not studio shows on sports channels (audit Dec 2026: the tab said 38, the rail 97)', () => {
+    const t = buildTimeline(CH, REC, undefined, { now: NOW });
+    // ESPN airs a game, F1 TV airs Qualifying (no sports word, not tagged), NBA TV airs a studio show
+    expect(t.live).toHaveLength(3);
+    expect(liveSportCount(t)).toBe(1);
+    expect(timelineSummary(t)).toMatch(/^1 live · /);
+    // the Watch tab badge applies the same test to the same channels' current programmes
+    const badge = CH.map((c) => c.programs.find((p) => Date.parse(p.start) <= NOW && Date.parse(p.end) > NOW)).filter((p) => isAiringSport(p) && p).length;
+    expect(badge).toBe(1);
+    // a guide-tagged sports programme counts whatever its title
+    const tagged = buildTimeline([chan('f1tv', 'F1 TV', [prog('r1', 'Qualifying', -0.5, 1, { isSports: true })])], undefined, undefined, { now: NOW });
+    expect(liveSportCount(tagged)).toBe(1);
+    // a scoped rail (league, team, game) counts every in-scope channel
+    const nba = buildTimeline(CH, REC, { league: leagueById('nba') }, { now: NOW });
+    expect(liveSportCount(nba)).toBe(nba.live.length);
   });
 });

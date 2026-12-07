@@ -5,7 +5,7 @@
 import { memo } from 'react';
 import { Focusable } from '../nav/spatial';
 import type { GameDetail, SportSide } from '../../../shared/sports';
-import { driveBar, driveTally, driveX, pitchPos, shotBins, shotTally, sogByPeriod } from '../../../shared/sports-ui';
+import { driveBar, driveTally, driveX, pitchPos, shotBins, shotTally, sogByPeriod } from '../../../shared/sports-game-ui';
 import { pairColors } from '../pages/gameParts';
 import { useSvgUnit } from './useSvgUnit';
 import { Rink, venueDot, venuePos, venueViewBox } from './venueSurfaces';

@@ -914,6 +914,14 @@ export class LiveSource implements CinemaSource {
   }
   saveSettings(s: Settings): void {
     const at = Date.now();
+    // the keys this change touches, against what this device showed (defaults included): the PUT names them, so the BFF merges them into
+    // the stored copy instead of replacing it. A device holding an older copy (a TV left open while a phone followed a team) then never
+    // writes its stale favourite teams, odds switches or hidden stat groups back over the newer ones; it only writes what it changed.
+    const prev = this.getSettings() as unknown as Record<string, unknown>;
+    const dirtyKey = this.key('settings.dirty');
+    const dirty = new Set(load<string[]>(dirtyKey, []));
+    for (const k of new Set([...Object.keys(prev), ...Object.keys(s)])) if (JSON.stringify(prev[k]) !== JSON.stringify((s as unknown as Record<string, unknown>)[k])) dirty.add(k);
+    save(dirtyKey, [...dirty]);
     save(this.key('settings'), s);
     save(this.key('settings.at'), at);
     if (!this.session) return;
@@ -921,16 +929,28 @@ export class LiveSource implements CinemaSource {
     if (this.settingsPush) clearTimeout(this.settingsPush);
     this.settingsPush = setTimeout(() => {
       this.settingsPush = null;
-      // the BFF stamps the write with ITS clock; keeping that stamp here (unless a newer change was made meanwhile) means syncSettings
-      // compares server time with server time. With the device's own clock a TV running a few minutes fast never adopted a newer change
-      // made on another device, and pushed its own older settings over it.
-      const key = this.key('settings.at');
-      void this.call<{ ok: boolean; at?: number }>(API.settings, { method: 'PUT', body: JSON.stringify({ settings: s }), background: true })
-        .then((r) => {
-          if (typeof r?.at === 'number' && r.at > 0 && load<number>(key, 0) === at) save(key, r.at);
-        })
-        .catch(() => undefined);
+      void this.pushSettings(at);
     }, 600);
+  }
+  /** PUT the changed keys (with the whole copy, which an older BFF stores as is); adopt the merged copy the BFF answers with */
+  private async pushSettings(at: number): Promise<void> {
+    const key = this.key('settings.at');
+    const dirtyKey = this.key('settings.dirty');
+    const sent = load<string[]>(dirtyKey, []);
+    const mine = load<Partial<Settings> | null>(this.key('settings'), null);
+    if (!mine) return;
+    const r = await this.call<{ ok: boolean; at?: number; settings?: Partial<Settings> }>(API.settings, { method: 'PUT', body: JSON.stringify({ settings: mine, changed: sent }), background: true }).catch(() => undefined);
+    // the BFF stamps the write with ITS clock; keeping that stamp here (unless a newer change was made meanwhile) means syncSettings
+    // compares server time with server time. With the device's own clock a TV running a few minutes fast never adopted a newer change
+    // made on another device, and pushed its own older settings over it.
+    if (!r || typeof r.at !== 'number' || r.at <= 0 || load<number>(key, 0) !== at) return;
+    save(key, r.at);
+    save(dirtyKey, []);
+    if (r.settings && JSON.stringify(r.settings) !== JSON.stringify(mine)) {
+      const merged = { ...this.getSettings(), ...r.settings } as Settings;
+      save(this.key('settings'), merged);
+      this.onSettingsChanged?.(merged);
+    }
   }
   /** per-profile settings live on the BFF (durable across browsers and devices); localStorage is the cache. Newest write wins. */
   async syncSettings(): Promise<void> {
@@ -945,7 +965,11 @@ export class LiveSource implements CinemaSource {
       this.onSettingsChanged?.(merged);
     } else if (!r.settings || localAt > r.at) {
       const mine = load<Partial<Settings> | null>(this.key('settings'), null);
-      if (mine && Object.keys(mine).length) void this.call(API.settings, { method: 'PUT', body: JSON.stringify({ settings: mine }), background: true }).catch(() => undefined);
+      if (mine && Object.keys(mine).length) {
+        // nothing stored yet: the whole copy. Otherwise only the keys changed here since the last write (none: nothing to send)
+        if (!r.settings) void this.call(API.settings, { method: 'PUT', body: JSON.stringify({ settings: mine }), background: true }).catch(() => undefined);
+        else if (load<string[]>(this.key('settings.dirty'), []).length) void this.pushSettings(localAt);
+      }
     }
   }
   /** Alexa / voice: commands queued for this profile (server/src/alexa.ts), consumed once. Empty unless Alexa is enabled and linked. */

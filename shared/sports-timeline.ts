@@ -31,7 +31,15 @@ export interface TlItem {
   /** a frame cut from the recording itself */
   still?: Recording['still'];
   sport?: SportGroup;
+  /** live items only: the channel is airing sport right now (a sports programme), not a studio show or a replay on a sports channel. This is what
+   *  "N live" counts everywhere on the Sports pages (the Watch tab badge, the rail's summary and its Live jump), so the numbers agree */
+  airingSport?: boolean;
 }
+
+/** a programme counts as live sport: tagged sports by the guide, or a sports word in its title. The one test behind every "N live" on the Sports pages */
+export const isAiringSport = (p: { title: string; isSports?: boolean } | undefined): boolean => !!p && (!!p.isSports || SPORTS_WORDS.test(p.title));
+/** how many live items are airing sport (the "N live" of the Sports pages) */
+export const liveSportCount = (tl: Pick<Timeline, 'live'>): number => tl.live.filter((i) => i.airingSport).length;
 
 export interface TlScope {
   /** shown in the header ("NBA", "Lakers") */
@@ -164,7 +172,7 @@ export function buildTimeline(channels: LiveChannel[] | undefined, rec: Recordin
     const title = p?.title ?? 'Live';
     live.push({
       key: `live:${c.id}`, kind: 'live', title, sub: `${c.number} · ${c.name}`, start: p?.start ?? new Date(now).toISOString(), end: p?.end, channelId: c.id, channelName: c.name, channel: c, playId: c.id, programId: p?.id,
-      progress: p ? progressOf(p, now) : undefined, sport: sportOf(p ? textOf(p) : '', c.name),
+      progress: p ? progressOf(p, now) : undefined, sport: sportOf(p ? textOf(p) : '', c.name), airingSport: t.any ? isAiringSport(p) : true,
     });
   }
   const isGame = (i: TlItem) => Number(!!i.programId && (t.any ? SPORTS_WORDS.test(i.title) : t.text(i.title)));
@@ -229,6 +237,7 @@ export function onlySport(tl: Timeline, sport: SportGroup | 'all'): Timeline {
 
 /** "3 live · 12 coming up · 5 recorded" */
 export function timelineSummary(tl: Timeline): string {
-  const bits = [tl.live.length ? `${tl.live.length} live` : 'nothing live', tl.future.length ? `${tl.future.length} coming up` : '', tl.past.length ? `${tl.past.length} recorded` : ''].filter(Boolean);
+  const n = liveSportCount(tl);
+  const bits = [n ? `${n} live` : 'nothing live', tl.future.length ? `${tl.future.length} coming up` : '', tl.past.length ? `${tl.past.length} recorded` : ''].filter(Boolean);
   return bits.join(' · ');
 }

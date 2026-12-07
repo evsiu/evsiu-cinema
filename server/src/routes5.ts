@@ -117,18 +117,35 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (settings && holdMsError(settings)) delete settings.holdMs;
     return { settings, at: r?.at ?? 0 };
   });
-  app.put<{ Body: { settings?: unknown } }>(API.settings, async (req) => {
+  app.put<{ Body: { settings?: unknown; changed?: unknown } }>(API.settings, async (req) => {
     const s = session(req);
     limit('settings', s.userId);
     const v = req.body?.settings;
     if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'settings must be an object');
     const bad = holdMsError(v as Record<string, unknown>);
     if (bad) throw new HttpError(400, bad);
-    const json = JSON.stringify(v);
+    // `changed` (newer clients): only those keys are written over the stored copy, so a device holding an older copy can't wipe what another
+    // device changed since (favourite teams, sports switches). Without it (older clients) the copy replaces the stored one, as before.
+    const ch = req.body?.changed;
+    const keys = Array.isArray(ch) && ch.length <= 300 && ch.every((k) => typeof k === 'string' && k.length <= 64 && k !== '__proto__' && k !== 'constructor' && k !== 'prototype') ? (ch as string[]) : undefined;
+    let out = v as Record<string, unknown>;
+    if (keys) {
+      const r = state.getSettings(s.userId);
+      let stored: Record<string, unknown> | null = null;
+      try { stored = r ? (JSON.parse(r.json) as Record<string, unknown>) : null; } catch { stored = null; }
+      if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+        out = { ...stored };
+        for (const k of keys) {
+          if (Object.prototype.hasOwnProperty.call(v, k)) out[k] = (v as Record<string, unknown>)[k];
+          else delete out[k];
+        }
+      }
+    }
+    const json = JSON.stringify(out);
     if (json.length > 64_000) throw new HttpError(413, 'settings too large');
     const at = Date.now();
     state.putSettings(s.userId, json, at);
-    return { ok: true, at };
+    return keys ? { ok: true, at, settings: out } : { ok: true, at };
   });
 
   // ---------- Live TV ----------

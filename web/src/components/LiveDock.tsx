@@ -4,7 +4,7 @@
 // Scores never appear here (titles and channels only), so hide-scores needs no special case.
 import { useEffect, useMemo, useState } from 'react';
 import { useApp, useData } from '../app/context';
-import { buildTimeline, type TlItem } from '../../../shared/sports-timeline';
+import { buildTimeline, liveSportCount, type TlItem } from '../../../shared/sports-timeline';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { Icon } from './Icon';
 import '../styles/sports-b3.css';
@@ -35,7 +35,8 @@ export function useDockItems(): { items: Record<Seg, TlItem[]>; loaded: boolean 
 /** Home's Live band: the dock's three counts as a line under the heading (same numbers as the capsule in the top bar) */
 export function DockCounts() {
   const { items, loaded } = useDockItems();
-  const n = (s: Seg) => (loaded ? String(items[s].length) : '-');
+  // live = channels airing sport now (shared isAiringSport), the same number as the Watch tab badge and the rail
+  const n = (s: Seg) => (loaded ? String(s === 'live' ? liveSportCount(items) : items[s].length) : '-');
   return (
     <p className="b3-counts" data-testid="band-counts" aria-label={`${n('live')} live, ${n('rec')} recorded, ${n('soon')} coming up`}>
       {(['live', 'rec', 'soon'] as const).map((s) => (

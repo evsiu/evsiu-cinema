@@ -17,6 +17,7 @@ import { DiskCache, politeFetch, RateLimiter, TTL_CLASS } from './sports-infra';
 import type { HealthBook } from './source-health';
 import type { GameModels, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth } from '../../shared/sports-data';
 import { arr, str, espnCdn, type J } from './json-read';
+import { espnDir } from './portraits';
 import { percentileRank, rankOf } from '../../shared/percentile';
 
 
@@ -40,6 +41,18 @@ function sideFrom(c: J, kind: 'team' | 'athlete', pre = false): SportSide {
   return { ...base, score: pre ? undefined : str(c.score), record: str(record), winner: c.winner === true ? true : undefined, sets: kind === 'athlete' && sets.length > 1 && c.score == null ? sets : undefined };
 }
 
+/**
+ * an athlete's ESPN headshot when the scoreboard row names the athlete but carries no picture (golf leaderboards, tennis and MMA scoreboards
+ * give only the id): ESPN keeps every athlete's photo at /i/headshots/<sport>/players/full/<id>.png. The URL is never shown as is: the BFF turns it
+ * into the signed portrait route, which answers a missing photo with a 404 the page draws as an initials badge (sports audit, Dec 2026: the
+ * Hero World Challenge podium showed initials for Scottie Scheffler, whose photo exists).
+ */
+export function athleteHeadshot(league: League, c: J): string | undefined {
+  const id = str(c.athlete?.id ?? (c.type === 'athlete' ? c.id : undefined));
+  const dir = espnDir(league.id);
+  return id && /^\d{1,12}$/.test(id) && dir ? `https://a.espncdn.com/i/headshots/${dir}/players/full/${id}.png` : undefined;
+}
+
 function gameFrom(e: J, comp: J, league: League, name?: string): SportGame | null {
   const st = comp.status ?? e.status ?? {};
   const type = st.type ?? {};
@@ -57,12 +70,13 @@ function gameFrom(e: J, comp: J, league: League, name?: string): SportGame | nul
   if (cs.length === 2) {
     const ordered = [...cs].sort((a, b) => (a.homeAway === 'away' ? -1 : b.homeAway === 'away' ? 1 : Number(a.order ?? 0) - Number(b.order ?? 0)));
     g.sides = [sideFrom(ordered[0]!, kind, g.state === 'pre'), sideFrom(ordered[1]!, kind, g.state === 'pre')];
+    if (kind === 'athlete') g.sides = g.sides.map((s, i) => (s.headshot ? s : { ...s, headshot: athleteHeadshot(league, ordered[i]!) })) as [SportSide, SportSide];
     if (!g.name || kind === 'team') g.name = `${g.sides[0].name} at ${g.sides[1].name}`;
     return g;
   }
   if (cs.length > 2) {
     g.field = cs
-      .map((c, i) => ({ pos: Number(c.order ?? i + 1), name: c.athlete?.displayName ?? c.team?.displayName ?? '', flag: espnCdn(c.athlete?.flag?.href), headshot: espnCdn(c.athlete?.headshot?.href ?? c.athlete?.headshot), value: str(c.score) ?? str(c.statistics?.[0]?.displayValue) }))
+      .map((c, i) => ({ pos: Number(c.order ?? i + 1), name: c.athlete?.displayName ?? c.team?.displayName ?? '', flag: espnCdn(c.athlete?.flag?.href), headshot: espnCdn(c.athlete?.headshot?.href ?? c.athlete?.headshot) ?? athleteHeadshot(league, c), value: str(c.score) ?? str(c.statistics?.[0]?.displayValue) }))
       .filter((f) => f.name)
       .sort((a, b) => a.pos - b.pos)
       .slice(0, 40);
@@ -246,7 +260,7 @@ export function normalizeNews(j: J): SportNewsItem[] {
 }
 
 /** pure: ESPN team + schedule JSON → the team page (schedule scores arrive as {displayValue}, flattened for gameFrom) */
-export function normalizeTeam(info: J, sched: J, league: League, id: string): TeamPage {
+export function normalizeTeam(info: J, sched: J, league: League, id: string, now: number = Date.now()): TeamPage {
   const t = info.team ?? {};
   const events = arr(sched.events).map((e) => ({
     ...e,
@@ -276,8 +290,22 @@ export function normalizeTeam(info: J, sched: J, league: League, id: string): Te
     record: str(arr(t.record?.items)[0]?.summary),
     standing: str(t.standingSummary),
     location: str(t.location),
-    games: games.slice(-40),
+    games: teamWindow(games, now),
   };
+}
+
+/**
+ * pure: the 40 games a team page carries, centred on today: up to 20 already played and the rest from the next one on. A full season is 82 NBA /
+ * NHL games (162 MLB): the old "last 40 of the season" cut kept only games from mid-January on, so in December the page's Next game card was a
+ * January game and the results were empty (sports audit, Dec 2026).
+ */
+export function teamWindow<T extends { start: string; state?: string }>(games: T[], now: number, n = 40): T[] {
+  if (games.length <= n) return games;
+  // the first game not finished yet (in progress, or starting from six hours ago on); none = the season is over: the last n
+  let i = games.findIndex((g) => g.state === 'in' || (g.state !== 'post' && Date.parse(g.start) >= now - 6 * 3600_000));
+  if (i < 0) return games.slice(-n);
+  const from = Math.max(0, Math.min(i - Math.floor(n / 2), games.length - n));
+  return games.slice(from, from + n);
 }
 
 /** pure: the venue name a team's games are played at most often (at least twice), or undefined */
@@ -548,7 +576,7 @@ export class EspnSports {
         this.coreTeamStats(l, id).catch(() => undefined),
         this.teamInjuries(l.id, id).catch(() => undefined),
       ]);
-      const page = normalizeTeam(info, sched, l, id);
+      const page = normalizeTeam(info, sched, l, id, this.now());
       const nw = normalizeNews(news).slice(0, 8);
       if (nw.length) page.news = nw;
       const r = normalizeRoster(ros);

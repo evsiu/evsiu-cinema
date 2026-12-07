@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
-import { onlySport, timelineSummary, buildTimeline, type TlItem, type TlScope } from '../../../shared/sports-timeline';
+import { onlySport, timelineSummary, buildTimeline, liveSportCount, type TlItem, type TlScope } from '../../../shared/sports-timeline';
 import type { SportGroup } from '../../../shared/sports';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { Art } from './ui';
@@ -256,7 +256,7 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
         <span className="tl-sum" data-testid="tl-summary">{timelineSummary(tl)}</span>
         <FocusSection focusKey={k('JUMP')} className="tl-jumps" row>
           {jump('past', 'Recorded', tl.past.length, goPast)}
-          {jump('live', 'Live', tl.live.length, () => goLive(true))}
+          {jump('live', 'Live', liveSportCount(tl), () => goLive(true))}
           {jump('future', 'Coming up', tl.future.length, goFuture)}
         </FocusSection>
         {chips && base.sports.length > 1 && (

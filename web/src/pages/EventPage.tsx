@@ -15,7 +15,7 @@ import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { channelForBroadcast, leagueById, leagueTheme, type SportGame, type SportSide } from '../../../shared/sports';
 import type { LiveChannel } from '../../../shared/types';
 import type { MmaBoutState, MmaCard } from '../../../shared/sports-data';
-import { cardSegments } from '../../../shared/sports-ui';
+import { cardSegments } from '../../../shared/sports-game-ui';
 import { Badge, StateText, addDays, ymd } from './sportsHub';
 import '../styles/sports.css';
 import '../styles/league.css';

@@ -23,9 +23,14 @@ describe('settings sync across devices', () => {
       const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200, headers: { 'content-type': 'application/json' } });
       if (url.endsWith('/api/settings') && init?.method === 'PUT') {
         puts.push(JSON.parse(init.body ?? '{}'));
-        serverSettings = (JSON.parse(init.body ?? '{}') as { settings: Record<string, unknown> }).settings;
+        const b = JSON.parse(init.body ?? '{}') as { settings: Record<string, unknown>; changed?: string[] };
+        if (b.changed && serverSettings) {
+          const out: Record<string, unknown> = { ...serverSettings };
+          for (const k of b.changed) if (k in b.settings) out[k] = b.settings[k]; else delete out[k];
+          serverSettings = out;
+        } else serverSettings = b.settings;
         serverAt = serverClock();
-        return json({ ok: true, at: serverAt });
+        return json({ ok: true, at: serverAt, ...(b.changed ? { settings: serverSettings } : {}) });
       }
       if (url.endsWith('/api/settings')) return json({ settings: serverSettings, at: serverAt });
       return json([]);
@@ -51,5 +56,27 @@ describe('settings sync across devices', () => {
     await tv.syncSettings();
     expect((adopted as { autoplayNext?: boolean } | undefined)?.autoplayNext).toBe(false);
     expect(puts).toHaveLength(1); // and the TV did not push its older copy back over it
+  });
+
+  it('a device with an older copy sends only what it changed, so teams followed elsewhere survive (R18)', async () => {
+    const { LiveSource } = await import('../../web/src/data/live/LiveSource');
+    skewMs = 0;
+    serverSettings = null;
+    const tv = new LiveSource('');
+    await vi.advanceTimersByTimeAsync(10);
+    // the phone follows a team after the TV loaded its copy
+    serverSettings = { ...tv.getSettings(), favoriteTeams: ['nba:14'], sportsWinProb: true };
+    serverAt = serverClock();
+    puts.length = 0;
+    let adopted: { favoriteTeams?: string[]; spoilerFree?: boolean } | undefined;
+    tv.onSettingsChanged = (s) => void (adopted = s);
+    tv.saveSettings({ ...tv.getSettings(), spoilerFree: !tv.getSettings().spoilerFree });
+    await vi.advanceTimersByTimeAsync(700);
+    expect(puts).toHaveLength(1);
+    expect((puts[0] as { changed: string[] }).changed).toEqual(['spoilerFree']);
+    expect(serverSettings).toMatchObject({ favoriteTeams: ['nba:14'], sportsWinProb: true });
+    // and the TV takes the merged copy, so its own page shows the team too
+    expect(adopted?.favoriteTeams).toEqual(['nba:14']);
+    expect(tv.getSettings().favoriteTeams).toEqual(['nba:14']);
   });
 });
