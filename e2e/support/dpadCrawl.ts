@@ -181,6 +181,9 @@ export async function crawl(page: Page, route: string, o: { maxNodes?: number; w
     let truncated = false;
     let full = 0;
     const DIRS = ['left', 'right', 'up', 'down'] as const;
+    // the walk runs in rounds: a page that mounts in stages, or a sticky row whose neighbours depend on how far the page is scrolled,
+    // can point somewhere new only when asked again later; those keys are walked in the next round
+    for (let round = 0; round < 4 && queue.length && !truncated; round++) {
     while (queue.length) {
       if (full >= maxNodes || performance.now() - t0 > budgetMs) { truncated = true; break; }
       const k = queue.pop() as string; // newest first: the node just pointed to is still mounted (a windowed grid unmounts the rows it scrolled away from)
@@ -282,7 +285,9 @@ export async function crawl(page: Page, route: string, o: { maxNodes?: number; w
       for (const d of DIRS) {
         const to = nav.nextFocusKey(k, d, false);
         if (to) pointed.add(to);
+        if (to && !seen.has(to) && !queue.includes(to)) queue.push(to);
       }
+    }
     }
     const all = live();
     return { pointed: [...pointed], seen: [...seen.entries()].map(([k, v]) => ({ k, ...v })), all, nodeDefects, truncated };

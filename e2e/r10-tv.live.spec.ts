@@ -4,6 +4,7 @@
 //  • sheets take the D-pad focus when they open (the invite sheet left focus on the page underneath);
 //  • the single-row search keyboard reaches every key (narrow keys like "H" were skipped by geometry).
 import { expect, test, type Page } from '@playwright/test';
+import { press } from './support/dpad';
 
 const focused = (page: Page) => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? null);
 
@@ -34,8 +35,8 @@ test('TV: a sheet takes the D-pad focus when it opens (invite) and gives it back
     const t = document.querySelector('[data-testid="invite-open"]')!.getBoundingClientRect();
     return t.top + t.height / 2 - (f.top + f.height / 2);
   });
-  for (let i = 0; i < 40 && Math.abs(await dy()) > 30; i++) await page.keyboard.press((await dy()) > 0 ? 'ArrowDown' : 'ArrowUp');
-  for (let i = 0; i < 8 && (await focused(page)) !== 'invite-open'; i++) await page.keyboard.press('ArrowRight');
+  for (let i = 0; i < 40 && Math.abs(await dy()) > 30; i++) await press(page, (await dy()) > 0 ? 'ArrowDown' : 'ArrowUp');
+  for (let i = 0; i < 8 && (await focused(page)) !== 'invite-open'; i++) await press(page, 'ArrowRight');
   expect(await focused(page)).toBe('invite-open');
   await page.keyboard.press('Enter');
   await expect(page.locator('.modal [data-focused="true"]')).toHaveCount(1);
@@ -50,15 +51,14 @@ test('TV: the search keyboard reaches every key with ←/→ (H between G and I)
   await expect(page.getByTestId('search-keyboard')).toBeVisible();
   await expect.poll(() => focused(page)).toMatch(/^kb-/);
   // to "a", then right one key at a time through the alphabet
-  for (let i = 0; i < 40 && (await focused(page)) !== 'kb-a'; i++) await page.keyboard.press('ArrowLeft');
+  for (let i = 0; i < 40 && (await focused(page)) !== 'kb-a'; i++) await press(page, 'ArrowLeft');
   const seen: string[] = [];
   for (let i = 0; i < 25; i++) {
-    await page.keyboard.press('ArrowRight');
-    seen.push((await focused(page)) ?? '');
+    seen.push((await press(page, 'ArrowRight')) ?? '');
   }
   expect(seen).toEqual('bcdefghijklmnopqrstuvwxyz'.split('').map((c) => `kb-${c}`));
-  await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('ArrowLeft');
+  await press(page, 'ArrowLeft');
+  await press(page, 'ArrowLeft');
   expect(await focused(page)).toBe('kb-x');
 });
 
@@ -67,7 +67,9 @@ test('TV: Down from the season picker reaches that season’s episodes; Up goes 
   await tvSignIn(page);
   await page.goto('/title/show/tmdb-tv-970000?layout=tv');
   await expect(page.getByTestId('title-page')).toBeVisible();
-  for (let i = 0; i < 10 && (await focused(page)) !== 'season-select'; i++) await page.keyboard.press('ArrowDown');
+  // Down from the actions lands on the episodes' controls row (Season picker, then Download, under the column it came from)
+  for (let i = 0; i < 10 && !['season-select', 'dl-menu'].includes((await focused(page)) ?? ''); i++) await press(page, 'ArrowDown');
+  if ((await focused(page)) === 'dl-menu') await press(page, 'ArrowLeft');
   expect(await focused(page)).toBe('season-select');
   await page.keyboard.press('ArrowDown');
   await expect.poll(() => focused(page)).toMatch(/^episode-\d+-1$/);

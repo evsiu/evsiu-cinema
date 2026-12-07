@@ -1,7 +1,7 @@
 // Settings (code-split: not needed for first paint).
 import { perfLine as launchPerfLine } from '../app/perfmetrics';
 import { LANGUAGES, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
-import { Fragment, lazy, Suspense, useEffect, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ATTRIBUTION } from '../../../shared/catalog/services';
 import type { MockSource } from '../data/mock/MockSource';
 import { useNavigate } from 'react-router-dom';
@@ -127,12 +127,15 @@ function SectionRail({ groups }: { groups: string[] }) {
     { id: 'about', label: 'About' },
   ];
   const [on, setOn] = useState('profile');
+  // a chip that was chosen stays lit while its jump scrolls (the last sections sit too low on the page ever to reach the spy band, so
+  // About / Notifications / More never lit: the press looked dead)
+  const chosenAt = useRef(0);
   useEffect(() => {
     const els = items.map((i) => document.getElementById(i.id)).filter((e): e is HTMLElement => !!e);
     if (!els.length || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver((es) => {
       const vis = es.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-      if (vis) setOn(vis.target.id);
+      if (vis && performance.now() - chosenAt.current > 1000) setOn(vis.target.id);
     }, { rootMargin: '-15% 0px -70% 0px' });
     els.forEach((e) => io.observe(e));
     return () => io.disconnect();
@@ -145,7 +148,11 @@ function SectionRail({ groups }: { groups: string[] }) {
           focusKey={`SET-jump-${i.id}`}
           className={`rail-chip${on === i.id ? ' is-selected' : ''}`}
           selected={on === i.id}
-          onEnter={() => document.getElementById(i.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          onEnter={() => {
+            chosenAt.current = performance.now();
+            setOn(i.id);
+            document.getElementById(i.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
           testId={`settings-jump-${i.id}`}
         >
           {i.label}

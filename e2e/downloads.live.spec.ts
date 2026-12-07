@@ -18,11 +18,22 @@ async function signIn(page: Page) {
 }
 
 test('download a movie, play it offline, delete it', async ({ page, context }) => {
+  // the browser's storage quota follows the machine's free disk (a CI runner has about 1 GB): this spec is about the download,
+  // not the space check (tests/unit covers plan.ts), so the device reports room for the plan's estimate
+  await context.addInitScript(() => {
+    const st = navigator.storage as unknown as { estimate?: () => Promise<{ usage?: number; quota?: number }> } | undefined;
+    const real = st?.estimate?.bind(st);
+    if (st && real) st.estimate = async () => ({ ...(await real()), quota: 50 * 1024 ** 3 });
+  });
   await signIn(page);
   await page.goto('/title/movie/tmdb-movie-900001');
   await page.getByTestId('title-download').click(); // the Download button on the movie page (no longer inside the ... menu)
   await page.getByTestId('dl-q-small').click();
-  await page.getByTestId('dl-start').click();
+  // Start is offered once the device's free space has been read (a slow runner clicked it while it was still disabled and the sheet stayed open)
+  const start = page.getByTestId('dl-start');
+  await expect(start, `Start download: ${await start.getAttribute('aria-label').catch(() => '')}`).not.toHaveClass(/\bdisabled\b/, { timeout: 15_000 });
+  await start.click();
+  await expect(page.locator('.dl-panel')).toHaveCount(0);
 
   await page.waitForTimeout(2500);
   await page.getByTestId('tab-downloads').click(); // in-app: a full reload would stop the download

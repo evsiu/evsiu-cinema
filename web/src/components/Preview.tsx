@@ -315,6 +315,8 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
   const blockedCb = useRef(onSoundBlocked);
   blockedCb.current = onSoundBlocked;
   const startedAt = useRef(performance.now());
+  /** when the source was known: the give-up clock starts here, not at mount (the server may be asked for ~6 s before the YouTube fallback is chosen) */
+  const srcAt = useRef(performance.now());
   /** where this run continues from (trailer time, s): the last preview of this title, moments ago */
   const resumeAt = useRef(previewPosition(t.id));
   const [ttff, setTtff] = useState<number | null>(null);
@@ -324,6 +326,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     void resolvePreview(source, t).then(
       (s) => {
         if (!alive) return;
+        srcAt.current = performance.now();
         if (s) setSrc(s);
         else setGone(true);
       },
@@ -342,6 +345,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     if (src?.kind === 'direct' && attempt === 0 && phase !== 'out') {
       debug('retrying the clip once', { title: t.title, why });
       startedAt.current = performance.now();
+      srcAt.current = startedAt.current;
       setPhase('loading');
       setAttempt(1);
       setVideoUrl(`${src.url}${src.url.includes('?') ? '&' : '?'}r=1`);
@@ -371,7 +375,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     if (!src || phase !== 'loading') return;
     const base = tvLike() ? GIVEUP_TV_MS : GIVEUP_MS;
     const ms = src.kind === 'youtube' ? base + YT_LEAD_S * 1000 + 2000 : src.kind === 'local' ? base + 3500 : base;
-    const k = setTimeout(() => giveUp(`nothing on screen within ${ms} ms`), Math.max(0, ms - (performance.now() - startedAt.current)));
+    const k = setTimeout(() => giveUp(`nothing on screen within ${ms} ms`), Math.max(0, ms - (performance.now() - srcAt.current)));
     return () => clearTimeout(k);
   }, [src, phase, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   // hidden after a stall / pause and not back within 4 s: give up

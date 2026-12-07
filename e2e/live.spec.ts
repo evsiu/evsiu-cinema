@@ -2,6 +2,7 @@
 // Proves the live wiring end to end: profiles from Jellyfin, PIN login, home rows, search, My List → Seerr
 // watchlist, request → poll → hls.js playback through the stream proxy, and progress reporting.
 import { expect, test, type Page } from '@playwright/test';
+import { leavePlayer } from './support/player';
 
 /** Play on the title page (an On-demand title goes straight to the Preparing screen) */
 async function playTitle(page: Page) {
@@ -54,7 +55,7 @@ test('live: play a Ready title through the stream proxy and report progress', as
   await expect.poll(() => video(page), { timeout: 20_000 }).toBeGreaterThan(1);
   const src = await page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { url: string } } }).__evsiuPlayer.session.url);
   expect(src).toMatch(/^\/api\/stream\/[\w-]+\/Videos\/aaaaaaaabbbbccccddddeeeeeeee0001\/stream\?static=true/);
-  await page.keyboard.press('Escape');
+  await leavePlayer(page);
   await expect(page.getByTestId('title-page')).toBeVisible();
   await expect.poll(async () => (await calls(page)).filter((c) => c.path === '/Sessions/Playing/Stopped').length).toBeGreaterThan(0);
   const all = await calls(page);
@@ -108,7 +109,7 @@ test('live: progress ledger — watch 40 % → Maintainerr evicts → still in U
     v.pause();
   });
   await expect.poll(() => video(page)).toBeGreaterThan(23.5);
-  await page.keyboard.press('Escape');
+  await leavePlayer(page);
   await expect(page.getByTestId('title-page')).toBeVisible();
   await expect.poll(async () => (await calls(page)).some((c) => c.path === '/Sessions/Playing/Stopped' && Math.round(Number((c.body as { PositionTicks?: number })?.PositionTicks ?? 0) / 1e7) === 24)).toBe(true);
   // 2. evicted: gone from Jellyfin, still in Up Next with the ledger's position, labelled On demand

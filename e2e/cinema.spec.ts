@@ -1,5 +1,7 @@
 // End-to-end against the production build + BFF in MODE=mock (MockSource in the browser), Chromium.
 import { expect, test, type Page } from '@playwright/test';
+import { leavePlayer } from './support/player';
+import { press } from './support/dpad';
 import { mkdirSync } from 'node:fs';
 
 const SHOTS = 'test-results/screens';
@@ -73,8 +75,8 @@ test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes 
   expect(await nextRow()).toBe('row-recent'); // personal rows (Up Next, Recently played, My List) lead, then the ranked / fresh ones
   expect(await nextRow()).toBe('row-mylist');
   expect(await nextRow()).toBe('row-trending');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  await press(page, 'ArrowRight');
+  await press(page, 'ArrowRight');
   const focused = await page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid'));
   // …and DOM focus (screen readers) lands on the same element right after the frame
   await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(focused);
@@ -93,7 +95,7 @@ test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes 
     return page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? '');
   };
   await expect.poll(active).not.toBe('');
-  for (let i = 0; i < 10 && !(await active()).startsWith('tab-'); i++) await page.keyboard.press('ArrowUp');
+  for (let i = 0; i < 20 && !(await active()).startsWith('tab-'); i++) await press(page, 'ArrowUp'); // settled presses: every row and Manage stop on the way
   expect((await active()).startsWith('tab-')).toBe(true);
 });
 
@@ -130,10 +132,9 @@ test('focus engine: the focused poster lifts, tilts toward the move and relaxes;
   await page.evaluate(() => {
     document.documentElement.classList.remove('glass-lite');
   });
-  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowRight');
+  // down (settled presses: the D-pad takes one move per painted frame) to the first poster rail, past the brand shelf and its Manage stops
+  for (let i = 0; i < 8 && !(await page.locator('.row-track .fx.is-focused').count()); i++) await press(page, 'ArrowDown');
+  await press(page, 'ArrowRight');
   const card = page.locator('.fx.is-focused').first();
   await expect(card).toBeVisible();
   // tilt toward the move (rotateY > 0 moving right), then flat again after the 600 ms relax
@@ -184,7 +185,7 @@ test('play a Ready title: resume-free start, skip intro, scrub with trickplay, b
   await expect(page.getByTestId('tracks-panel')).toHaveCount(0);
   const pos = (await video(page))!.t;
   expect(pos).toBeGreaterThan(25);
-  await page.keyboard.press('Escape'); // leaves player (reports stop)
+  await leavePlayer(page); // Back (the first one only hides a visible bar while playing), reports stop
   await expect(page.getByTestId('title-page')).toBeVisible();
   await page.goto('/');
   const card = page.getByTestId('continue-m-meridian');
@@ -239,6 +240,13 @@ test('search "hana morikawa" → person → On-demand title → Play → Prepari
   await expect(page.getByTestId('title-page')).toBeVisible();
   await expect(page.getByText(/Not on your NAS|^Get$/).first()).toBeVisible();
   await shot(page, '15-title-ondemand-1080');
+  // every step the Preparing view shows (a short step like "mounted" can come and go between two samples on a busy runner)
+  await page.evaluate(() => {
+    const w = window as unknown as { __steps: string[] };
+    w.__steps = [];
+    const note = () => { const st = document.querySelector('[data-testid="prepare"]')?.getAttribute('data-step'); if (st && w.__steps[w.__steps.length - 1] !== st) w.__steps.push(st); };
+    new MutationObserver(note).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-step'] });
+  });
   await page.getByTestId('title-play').click();
   const prep = page.getByTestId('prepare');
   await expect(prep).toBeVisible();
@@ -261,10 +269,11 @@ test('search "hana morikawa" → person → On-demand title → Play → Prepari
     await page.waitForTimeout(150);
   }
   // 'requested' usually happened before Play was pressed: opening the title pre-warms it (round 2)
+  for (const st of await page.evaluate(() => (window as unknown as { __steps: string[] }).__steps)) seen.add(st);
   expect([...seen]).toEqual(expect.arrayContaining(['searching', 'found', 'mounted']));
   expect(pcts.filter(Boolean)).toEqual([...pcts.filter(Boolean)].sort((a, b) => a - b)); // monotonic
   await waitPlaying(page);
-  await page.keyboard.press('Escape');
+  await leavePlayer(page);
   await expect(page.getByText('On your NAS').first()).toBeVisible(); // flipped to Ready
 });
 
@@ -319,8 +328,11 @@ test('kids profile hides R-rated titles everywhere', async ({ page }) => {
   await signIn(page, 'kids');
   await page.waitForTimeout(500);
   await shot(page, '20-kids-home-1080');
-  const cards = await page.locator('[data-testid^="card-"], [data-testid^="top10-"]').count();
-  expect(cards).toBeGreaterThan(5);
+  // the first screen is the hero and the brand / season shelves; the rows below draw as they come into reach: scroll to them
+  await expect.poll(async () => {
+    await page.mouse.wheel(0, 900);
+    return page.locator('[data-testid^="card-"], [data-testid^="top10-"]').count();
+  }).toBeGreaterThan(5);
   for (const r of ['m-ashfall', 'm-copper', 'm-marrow', 'm-kiln', 'm-glasshouse', 's-lowtide']) await expect(page.getByTestId(`card-${r}`)).toHaveCount(0);
   await page.goto('/search');
   await page.getByTestId('search-input').fill('ashfall');
@@ -342,6 +354,7 @@ test('other screens render: shows, live guide, sports, settings', async ({ page 
   await page.waitForTimeout(600);
   await shot(page, '22-live-guide-1080');
   await page.goto('/sports');
+  await page.getByTestId('sports-view-watch').click(); // the hub opens on Home; the time rail is on Watch
   await expect(page.getByTestId('sports-timeline')).toBeVisible();
   await page.waitForTimeout(600);
   await shot(page, '23-sports-1080');
@@ -393,7 +406,8 @@ test('PWA: manifest, icons and service worker are served', async ({ request }) =
   for (const i of manifest.icons) expect((await request.get(`/${i.src}`)).ok()).toBe(true);
   const sw = await request.get('/sw.js');
   expect(sw.ok()).toBe(true);
-  expect(await sw.text()).toContain('evsiu-cinema-v1');
+  // the shell cache is named per build (web/vite.config.ts SW_PLACEHOLDER: a new build never serves the old shell)
+  expect(await sw.text()).toMatch(/const VERSION = 'evsiu-shell-[^']+'/);
   const cfg = await (await request.get('/api/config')).json();
   expect(cfg.mode).toBe('mock');
 });

@@ -53,8 +53,10 @@ async function starChannels(page: Page, n = 4) {
   await page.waitForSelector('.ch-star');
   for (let i = 0; i < n; i++) {
     const s = page.locator('.ch-star:not(.on)').first();
-    await s.scrollIntoViewIfNeeded();
-    await s.click({ force: true });
+    // centred, not just "in view": on a phone the bottom tab bar covers the last rows, and a tap there would open Movies
+    await s.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await s.click();
+    await expect(page.locator('.ch-star.on')).toHaveCount(i + 1);
   }
 }
 const strip = (page: Page) => page.getByTestId('live-preview-strip');
@@ -85,9 +87,12 @@ test.describe('Live strip per device', () => {
     const last = tiles.nth((await tiles.count()) - 1);
     await last.scrollIntoViewIfNeeded();
     const box = (await last.boundingBox())!;
-    await page.mouse.move(box.x + 20, box.y + 20);
-    await page.mouse.move(box.x + 40, box.y + 30);
-    await expect(last.locator('video.lps-video')).toHaveCount(1, { timeout: 15_000 });
+    // a hover is a pointer that rests on the tile: keep it there (small moves inside the tile) until the decoder arrives
+    let n = 0;
+    await expect.poll(async () => {
+      await page.mouse.move(box.x + 20 + (n % 2) * 20, box.y + 20 + (n++ % 2) * 10);
+      return last.locator('video.lps-video').count();
+    }, { timeout: 15_000, intervals: [500] }).toBe(1);
     expect(await vids(page).count()).toBeLessThanOrEqual(4);
     await page.context().close();
   });
@@ -104,9 +109,14 @@ test.describe('Live strip per device', () => {
     await page.context().close();
   });
 
-  test('Tizen: one decoder, the browser\'s native HLS engine; webOS: one decoder on hls.js', async ({ browser }) => {
-    for (const [ua, device, engine] of [[UA.tizen, 'tizen', 'native'], [UA.webos, 'webos', 'hlsjs']] as const) {
+  // webOS names Chrome: hls.js on MSE. Tizen's UA names Safari but not Chrome, so it takes the browser's own HLS player where the
+  // browser has one, like the player does (shared/live/previewDevice.ts previewEngine, tests/unit/preview-device.test.ts). Whether this
+  // Chromium answers canPlayType for HLS depends on its version (142+ does), so the expected Tizen engine follows the browser under test.
+  test('Tizen and webOS: one decoder each, on the player\'s engine', async ({ browser }) => {
+    for (const [ua, device, tizen] of [[UA.tizen, 'tizen', true], [UA.webos, 'webos', false]] as const) {
       const page = await ready(browser, { viewport: { width: 1920, height: 1080 }, userAgent: ua });
+      const nativeHls = await page.evaluate(() => !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl'));
+      const engine = tizen && nativeHls ? 'native' : 'hlsjs';
       await page.goto('/live?layout=tv');
       await starChannels(page);
       await page.goto('/live');
@@ -201,6 +211,7 @@ test.describe('Sports hub surfaces share one budget', () => {
 test('a docked mini player keeps its decoder: a narrow window keeps stills, a wide one gets at most 2', async ({ browser }) => {
   const page = await ready(browser, { viewport: { width: 700, height: 1000 } });
   await page.goto('/search');
+  await expect(page.getByTestId('search-page')).toBeVisible(); // a Search page still mounting writes its own URL over the push below
   await page.evaluate(() => { history.pushState({}, '', '/play/s-orbit?episode=s-orbit-s2e6&restart=1'); window.dispatchEvent(new PopStateEvent('popstate')); });
   await expect.poll(() => page.evaluate(() => document.querySelector('video')?.currentTime ?? 0), { timeout: 20_000 }).toBeGreaterThan(0.5);
   await page.goBack();

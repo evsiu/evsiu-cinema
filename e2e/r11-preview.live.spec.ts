@@ -8,6 +8,7 @@
 //   • YouTube fallback (the server says "not ready"): cropped 1.25, starts 8 s in, shown after ≥ 1.5 s of PLAYING, and
 //     the status ask itself started the server's resolution.
 import { expect, test, type Page } from '@playwright/test';
+import { press } from './support/dpad';
 
 async function signIn(page: Page) {
   await page.goto('/profiles');
@@ -48,16 +49,17 @@ const clock = (page: Page) => page.evaluate(() => {
 });
 
 /** the first movie on a poster / Top 10 row (movies have the fake's YouTube trailer; the fake's shows mostly none) */
-async function firstMovie(page: Page): Promise<{ label: string; idx: number }> {
+async function firstMovie(page: Page): Promise<{ label: string; idx: number; row: string }> {
   const home = await page.evaluate(async () => {
     const sid = JSON.parse(localStorage.getItem('evsiu.cinema.live.session') ?? '""');
     return (await fetch('/api/home', { headers: { 'x-evsiu-session': sid } })).json();
   });
-  type R = { layout: string; items: { title: { kind: string; title: string; year?: number } }[] };
-  const row = (home.rows as R[]).find((r) => (r.layout === 'top10' || r.layout === 'poster') && r.items.some((i) => i.title.kind === 'movie'))!;
+  type R = { id: string; layout: string; items: { title: { kind: string; title: string; year?: number } }[] };
+  // (Up Next and Recently played are progress cards: they never expand into a preview panel)
+  const row = (home.rows as R[]).find((r) => r.id !== 'upnext' && r.id !== 'recent' && (r.layout === 'top10' || r.layout === 'poster') && r.items.some((i) => i.title.kind === 'movie'))!;
   const idx = row.items.findIndex((i) => i.title.kind === 'movie');
   const t = row.items[idx].title;
-  return { label: row.layout === 'top10' ? `Number ${idx + 1}: ${t.title}` : `${t.title}${t.year ? `, ${t.year}` : ''}`, idx };
+  return { label: row.layout === 'top10' ? `Number ${idx + 1}: ${t.title}` : `${t.title}${t.year ? `, ${t.year}` : ''}`, idx, row: row.id };
 }
 
 test.beforeEach(async ({ page }) => {
@@ -68,8 +70,11 @@ test('web hover: 400 ms stationary hover → panel; the server-direct clip is on
   await signIn(page);
   await page.goto('/?glass=full');
   await serverReady(page);
-  const card = page.locator(`[aria-label="${(await firstMovie(page)).label}"]`).first();
+  const m = await firstMovie(page);
+  const card = page.locator(`[aria-label="${m.label}"]`).first();
   await page.waitForTimeout(1500); // Home has settled (lazy rows; a card moving under the pointer cancels a hover)
+  // a row far down Home draws its cards only once it comes near the screen: bring the row there first
+  await page.locator(`[data-row-id="${m.row}"]`).evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await card.evaluate((e) => e.scrollIntoView({ block: 'center' })); // mid-screen, clear of the top bar
   await page.waitForTimeout(800);
   const box = (await card.boundingBox())!;
@@ -114,11 +119,11 @@ test('keyboard / D-pad focus: the panel after 1.2 s of settled focus (pre-buffer
   let t0 = 0;
   const statusAsk = page.waitForRequest((r) => /\/api\/preview\/movie\/[^/]+\/status\?prebuffer=1/.test(r.url()), { timeout: 12000 });
   statusAsk.catch(() => undefined);
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 10; i++) {
     await page.keyboard.press('ArrowDown');
     t0 = Date.now();
     await page.waitForTimeout(150);
-    if (await page.locator('[data-focused="true"][data-testid^="card-"], [data-focused="true"][data-testid^="top10-"]').count()) break;
+    if (await page.locator(`[data-row-id="${movie.row}"] [data-focused="true"]`).count()) break;
   }
   for (let i = 0; i < movie.idx; i++) {
     await page.keyboard.press('ArrowRight');
@@ -172,20 +177,20 @@ test('hero: moving around the top bar keeps the preview playing; a new title alw
   await serverReady(page);
   await page.goto('/?glass=full');
   await expect(phaseOn(page, 'hero-preview')).toHaveCount(1, { timeout: 6000 });
-  await page.keyboard.press('ArrowUp'); // focus → the tab bar: the hero is still on screen
+  await press(page, 'ArrowUp'); // focus → the tab bar: the hero is still on screen
   await expect(page.locator('[data-testid="tabbar"] [data-focused="true"]')).toHaveCount(1);
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  await press(page, 'ArrowRight');
+  await press(page, 'ArrowRight');
   await page.waitForTimeout(1500);
   await expect(phaseOn(page, 'hero-preview')).toHaveCount(1);
-  await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('ArrowDown'); // back to Play: still the same running preview
+  await press(page, 'ArrowLeft');
+  await press(page, 'ArrowLeft');
+  await press(page, 'ArrowDown'); // back to Play: still the same running preview
   await expect(page.getByTestId('hero-play')).toHaveAttribute('data-focused', 'true');
   await expect(phaseOn(page, 'hero-preview')).toHaveCount(1);
   // Right on More info moves to the next title: the old preview ends and the new title's starts on its own
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  await press(page, 'ArrowRight');
+  await press(page, 'ArrowRight');
   await expect(phaseOn(page, 'hero-preview')).toHaveCount(1, { timeout: 8000 });
 });
 
@@ -238,11 +243,17 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
 
 test('YouTube fallback when the server is not ready: cropped 1.25, 8 s in, shown after 1.5 s of PLAYING; the ask starts the resolution', async ({ page }) => {
   await page.request.post('/__fake/previews/reset?delayMs=4000'); // the server resolution takes a while
+  // the app now asks the server for its own clip a few times (3 × 2.2 s) before the YouTube fallback, and the server holds a status ask while
+  // it resolves; so the page sees "pending" at once while each ask still reaches the server (which starts the resolution)
+  await page.route(/\/api\/preview\/[^/]+\/[^/]+\/status/, async (r) => {
+    void r.fetch().catch(() => undefined);
+    await r.fulfill({ json: { ready: false, kind: 'youtube', state: 'pending' } });
+  });
   await page.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: YT_STUB }));
   await signIn(page);
   await page.goto('/title/movie/tmdb-movie-900001?glass=full');
   const pv = page.getByTestId('title-preview');
-  await expect(pv).toHaveAttribute('data-kind', 'youtube', { timeout: 5000 });
+  await expect(pv).toHaveAttribute('data-kind', 'youtube', { timeout: 12_000 });
   await expect.poll(() => page.evaluate(() => !!(window as unknown as { __yt?: unknown }).__yt), { timeout: 5000 }).toBe(true);
   const o = await page.evaluate(() => (window as unknown as { __yt: { o: { videoId: string; playerVars: { start: number; controls: number } } } }).__yt.o);
   expect(o.videoId).toBe('Official001');
@@ -254,7 +265,7 @@ test('YouTube fallback when the server is not ready: cropped 1.25, 8 s in, shown
   console.log(`[r11] YouTube fallback: shown ${lead} ms after PLAYING`);
   expect(lead).toBeGreaterThanOrEqual(1400);
   // the status ask started the server's resolution: next time it is direct
-  await expect.poll(async () => ((await (await page.request.get('/__fake/previews')).json()) as { resolver: { cached: number } }).resolver.cached, { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(async () => ((await (await page.request.get('/__fake/previews')).json()) as { resolver: { cached: number } }).resolver.cached, { timeout: 20_000 }).toBeGreaterThan(0);
   await page.request.post('/__fake/previews/reset'); // (delay back to 0 for the next run)
   await serverReady(page).catch(() => undefined);
 });

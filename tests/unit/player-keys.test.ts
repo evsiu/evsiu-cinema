@@ -61,6 +61,11 @@ describe('Down / Up', () => {
   it('a lost cursor comes back on the first arrow, no other effect', () => {
     expect(decideKey('left', env({ zone: 'none' }))).toEqual({ consume: true, focusPrimary: true });
   });
+  it('OK on a card (Skip Intro / Up Next) presses it, bar shown or hidden (it used to pause with the bar hidden)', () => {
+    expect(decideKey('ok', env({ shown: false, zone: 'card' })).consume).toBe(false);
+    expect(decideKey('ok', env({ shown: true, zone: 'card' })).consume).toBe(false);
+    expect(decideKey('ok', env({ shown: true, zone: 'card', held: true })).consume).toBe(true);
+  });
   it('a card (Skip / Up Next) with the bar hidden keeps its own arrows; Down goes to the bar', () => {
     expect(decideKey('left', env({ shown: false, zone: 'card' })).consume).toBe(false);
     expect(decideKey('down', env({ shown: false, zone: 'card' }))).toEqual({ consume: true, focusPrimary: true });

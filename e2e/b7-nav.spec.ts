@@ -143,7 +143,14 @@ test.describe('D-pad Up / Down visits every row in order', () => {
       const chromeAt = upRec.slice(heldRec.length).findIndex((r) => r.chrome);
       const upBody = chromeAt >= 0 ? heldUp.slice(0, heldUp.length - 1) : heldUp;
       if (!p.loose) expect(upBody, `held Up retrace: ${heldUp.join(' > ')}`).toEqual(rev.slice(0, upBody.length));
-      if (chromeAt >= 0) expect(upBody[upBody.length - 1], 'top bar only from the first row').toBe(slow[0]);
+      if (chromeAt >= 0) {
+        const last = upBody[upBody.length - 1]!;
+        // loose pages (Settings): the first row is a chip rail, and which chip a held Up lands on follows the section spy, so the
+        // check is the row (the chip's section), not the chip
+        const rowOf = (k: string) => page.evaluate((x) => document.querySelector(`[data-fk="${x}"]`)?.closest('[data-sk]')?.getAttribute('data-sk') ?? x, k);
+        if (p.loose) expect(await rowOf(last), `top bar only from the first row (left from ${last})`).toBe(await rowOf(slow[0]!));
+        else expect(last, 'top bar only from the first row').toBe(slow[0]);
+      }
       // 5. quick distinct presses (mash)
       await page.evaluate((k) => (window as any).__evsiuNav.setFocus(k), start);
       await page.waitForTimeout(500);

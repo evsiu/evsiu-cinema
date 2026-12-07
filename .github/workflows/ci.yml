@@ -62,8 +62,12 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
+      # the live stack's server-direct trailer previews copy-mux with ffmpeg (r11-preview): without it every clip fails on CI
+      # (the package lists were just refreshed by --with-deps)
+      - name: ffmpeg (server-direct preview clips)
+        run: sudo apt-get install -y -qq --no-install-recommends ffmpeg && ffmpeg -version | head -1
       - name: e2e (builds web, demo and Tizen bundles first)
-        run: npx playwright test --project=mock --project=live-fake --shard=${{ matrix.shard }}/8
+        run: npx playwright test --project=mock --project=live-fake --project=live-crawl --shard=${{ matrix.shard }}/8
         env:
           CI: "true"
       - name: Upload Playwright report

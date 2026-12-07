@@ -1,6 +1,7 @@
 // Resume reliability (docs/resume-reliability-2026-11-05.md), against the mock build: play, seek to a spot, leave in every way the app can be
 // left, come back, and the player is within 1 s of where it was. The BFF side (ledger, Jellyfin, clocks) is tests/contract/resume-reliability.test.ts.
 import { expect, test, type Page } from '@playwright/test';
+import { leavePlayer } from './support/player';
 
 type W = { __evsiuReports: { event: string; positionSec: number; itemId: string }[]; __evsiuPlayer?: { video: HTMLVideoElement; session: { startSec: number } } };
 const T = (page: Page) => page.evaluate(() => (window as unknown as W).__evsiuPlayer?.video.currentTime ?? 0);
@@ -32,7 +33,7 @@ test('Back (Escape) from the player saves the exact spot, and the next Play star
   await playTo(page, 30);
   await page.evaluate(() => { (window as unknown as W).__evsiuReports.length = 0; });
   const t = await T(page);
-  await page.keyboard.press('Escape');
+  await leavePlayer(page);
   await expect(page).not.toHaveURL(/\/play\//);
   // before the fix: nothing was sent at all on the way out (React had already detached the <video> when the cleanup ran)
   await expect.poll(async () => lastOf(await reports(page), 'stop')?.positionSec ?? 0, { timeout: 5000 }).toBeGreaterThan(t - 1);
@@ -53,7 +54,7 @@ test('Back (Escape) from the player saves the exact spot, and the next Play star
 test('web layout: Back docks the mini player (it keeps reporting); closing the mini player saves the spot', async ({ page }) => {
   await signIn(page, 'edison', 'web');
   const t0 = await playTo(page, 22);
-  await page.keyboard.press('Escape');
+  await leavePlayer(page); // Back (the first one only hides a visible bar while playing)
   await expect(page.getByTestId('mini-player')).toBeVisible();
   await page.evaluate(() => { (window as unknown as W).__evsiuReports.length = 0; });
   const t = await T(page);
@@ -118,7 +119,7 @@ test('a force-kill (the page dropped without any event) loses at most the last p
 test('resume points are per profile: another profile starts fresh, the first one still resumes', async ({ page }) => {
   await signIn(page);
   await playTo(page, 30);
-  await page.keyboard.press('Escape');
+  await leavePlayer(page);
   await expect(page).not.toHaveURL(/\/play\//);
   await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-kids').click();
@@ -137,7 +138,7 @@ test('resume points are per profile: another profile starts fresh, the first one
 test('Settings > About says what the app thinks: last sent position, what the server holds, age', async ({ page }) => {
   await signIn(page);
   await playTo(page, 30);
-  await page.keyboard.press('Escape');
+  await leavePlayer(page);
   await expect(page).not.toHaveURL(/\/play\//);
   await page.goto('/settings');
   const line = page.getByTestId('resume-diag');

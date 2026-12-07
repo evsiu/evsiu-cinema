@@ -2,6 +2,7 @@
 // is laid over its own rect, then scaled (uniformly, covering the viewport where the title backdrop will be) and faded
 // over 380 ms while the title page renders underneath. Glass-lite / reduced motion: no ghost, just the page crossfade.
 import { doesFocusableExist, getCurrentFocusKey, setFocus, setRestoring } from './spatial';
+import { positionRemembered } from './restore';
 
 const reduce = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
@@ -82,7 +83,7 @@ export function flipBack(): boolean {
       // back to where the card was at once (Apple TV restores the position, it doesn't scroll there)
       const el = document.querySelector(`[data-fk="${want.key.replace(/["\\]/g, '')}"]`);
       const row = el?.closest('[data-row]') ?? el;
-      if (row) {
+      if (row && !positionRemembered()) {
         const top = row.getBoundingClientRect().top;
         if (top < window.innerHeight * 0.12 || top > window.innerHeight * 0.8) window.scrollTo({ top: Math.max(0, window.scrollY + top - window.innerHeight * 0.3), behavior: 'auto' });
       }

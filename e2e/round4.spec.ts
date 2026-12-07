@@ -1,6 +1,7 @@
 // Round 4 (mock project): Apple TV app look & feel + the merged catalog in the demo. TMDB is intercepted with
 // page.route (requests never leave the browser), so "Connect TMDB" is exercised end to end against a fake.
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { focusedId, press } from './support/dpad';
 import { mkdirSync } from 'node:fs';
 
 const SHOTS = 'test-results/screens';
@@ -37,7 +38,9 @@ test('search: the single-row keyboard types, results are grouped Apple-style', a
   await page.goto('/search?layout=tv'); // the on-screen keyboard is a TV-layout feature (web and phone use the system keyboard)
   await expect(page.getByTestId('kb-a')).toHaveAttribute('data-focused', 'true');
   // D-pad along the one row: a → b → … then Enter types
-  for (let i = 0; i < 19; i++) await page.keyboard.press('ArrowRight'); // t
+  // settled presses (the D-pad takes one move per painted frame and drops presses that wait longer than half a second)
+  for (let i = 0; i < 25 && (await focusedId(page)) !== 'kb-t'; i++) await press(page, 'ArrowRight'); // t
+  await expect(page.getByTestId('kb-t')).toHaveAttribute('data-focused', 'true');
   await page.keyboard.press('Enter');
   await page.getByTestId('kb-o').click();
   await page.getByTestId('kb-p').click();
@@ -47,16 +50,14 @@ test('search: the single-row keyboard types, results are grouped Apple-style', a
   await expect(page.getByTestId('search-input')).toHaveValue('to');
 });
 
-test('player: Down opens the tab strip (Info · InSight · Episodes · Subtitles · Audio); tabs open their panel below', async ({ page }) => {
+test('player: Menu opens the tab strip (Info · InSight · Episodes · Subtitles · Audio); tabs open their panel below', async ({ page }) => {
   await signIn(page);
   await page.goto('/play/s-lowtide?episode=s-lowtide-s1e2');
   await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video.currentTime ?? 0), { timeout: 30_000 }).toBeGreaterThan(0.5);
   await page.getByTestId('vp-playpause').focus();
-  // scrubber → buttons → strip; if the controls auto-hid meanwhile (slow machine), one Down opens the strip directly
-  for (let i = 0; i < 3 && !(await page.getByTestId('player-strip').isVisible()); i++) {
-    await page.keyboard.press('ArrowDown');
-    await page.waitForTimeout(150);
-  }
+  // the remote's Menu key opens the strip (Down at the bar's bottom edge no longer does: the Fire TV bug, playerKeys.ts); Up from
+  // the scrub bar is the other way in (zk-player-keys covers it)
+  await page.keyboard.press('ContextMenu');
   await expect(page.getByTestId('player-strip')).toBeVisible();
   await expect(page.getByTestId('strip-info')).toHaveAttribute('data-focused', 'true');
   await expect(page.getByTestId('info-panel')).toBeVisible();
@@ -79,8 +80,10 @@ test('hero: a preview fades in on its own (~1.8 s), sound ramped in after the re
   await page.keyboard.press('Shift'); // a user activation (a remote press on a TV) — sound may play
   await expect(page.getByTestId('hero-preview')).toBeVisible({ timeout: 4000 });
   await expect(page.getByTestId('hero-preview')).toHaveAttribute('data-phase', 'on', { timeout: 4000 }); // shown once it really plays
-  // round 10: Preview sound (on by default) after the reveal — the key press was the user activation — ramped to 0.6
-  await expect.poll(() => page.getByTestId('hero-preview').locator('video').evaluate((v) => [(v as HTMLVideoElement).muted, Math.round((v as HTMLVideoElement).volume * 10) / 10]), { timeout: 3000 }).toEqual([false, 0.6]);
+  // round 10: Preview sound (on by default) after the reveal — the key press was the user activation — ramped in to the preview level,
+  // which by default matches the player's own volume (Settings → Preview volume 'match', shared/previewVolume.ts); a fresh profile's
+  // player is at full volume
+  await expect.poll(() => page.getByTestId('hero-preview').locator('video').evaluate((v) => [(v as HTMLVideoElement).muted, Math.round((v as HTMLVideoElement).volume * 10) / 10]), { timeout: 3000 }).toEqual([false, 1]);
   await expect(page.getByTestId('hero-sound')).toHaveAttribute('aria-label', 'Mute preview');
   await page.keyboard.press('ArrowDown'); // focus leaves the hero → preview stops
   await expect(page.getByTestId('hero-preview')).toHaveCount(0);

@@ -77,7 +77,7 @@ test('YouTube preview: invisible until PLAYING, fades out on PAUSED, never focus
   await page.goto('/title/movie/tmdb-movie-900001?glass=full'); // YouTube previews: full glass (lite TVs: NAS trailers only)
   await expect(page.getByTestId('title-page')).toBeVisible();
   // the dwell (1 s) creates the player; nothing shows yet
-  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __yt?: unknown }).__yt), { timeout: 8000 }).toBe(true);
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __yt?: unknown }).__yt), { timeout: 15_000 }).toBe(true); // the app asks the server ~6.6 s for its own clip before the YouTube fallback
   const pv = page.getByTestId('title-preview');
   await expect(pv).toHaveAttribute('data-phase', 'loading');
   expect(await pv.evaluate((e) => getComputedStyle(e).opacity)).toBe('0');

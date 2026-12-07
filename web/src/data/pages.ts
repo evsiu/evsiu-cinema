@@ -125,7 +125,9 @@ export function peekPage<T>(key: string): { data: T; fresh: boolean } | undefine
     }
     return undefined;
   }
-  return { data: e.data as T, fresh: e.v === version && Date.now() - e.at < FRESH_MS && !isPartial(e.data) };
+  // a refetch in flight (loadPage stamps the new version on the entry before its answer arrives) means the data held is the old answer:
+  // a second reader of the same key in the same commit (Recordings + the Live dock after a bump) must wait for it, not keep the old one
+  return { data: e.data as T, fresh: e.v === version && !e.inflight && Date.now() - e.at < FRESH_MS && !isPartial(e.data) };
 }
 
 /** fetch (deduped while in flight) and remember the answer */
