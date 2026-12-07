@@ -111,7 +111,9 @@ export class DownloadEngine {
         // 3. segments, N at a time, skipping files already stored (resume)
         const total = bin.length || 1;
         let done = 0;
-        let bytes = 0;
+        // a resumed download keeps counting from what it had stored (the files it skips below were counted then): the size it reports
+        // as complete used to be only the part fetched after the resume
+        let bytes = l.bytesDone || 0;
         const conc = this.d.concurrency ?? 4;
         let i = 0;
         const worker = async () => {
@@ -121,6 +123,7 @@ export class DownloadEngine {
               const buf = await this.d.fetchBuf(r.url, ac.signal);
               await this.d.files.put(id, r.name, buf, contentTypeFor(r.name));
               bytes += buf.byteLength;
+              l.bytesDone = bytes; // kept on the record, so a pause / error in between saves it too
             }
             done++;
             if (done % 8 === 0 || done === total) await set({ progress: Math.min(0.95, (done / total) * 0.95), bytesDone: bytes });
@@ -232,7 +235,12 @@ export class DownloadEngine {
         await this.d.files.removeAll(l.rec.id);
         await this.d.meta.remove(l.rec.id);
       } else {
-        l.rec = { ...l.rec, expiresAt: s.expiresAt, firstPlayedAt: s.firstPlayedAt ?? l.rec.firstPlayedAt, revokedAt: s.revokedAt };
+        let v = s;
+        // played offline: the server has not heard of the first play yet. Tell it now; until it answers the local (shorter) clock
+        // stands. Taking the server's expiry as it was gave an offline-played copy its full pre-play lifetime back.
+        // (the server starts its clock when it hears, possibly days later: the earlier local end stands)
+        if (l.rec.firstPlayedAt && !s.firstPlayedAt) v = await this.d.api.played(l.rec.id).then((x) => ({ ...x, expiresAt: Math.min(x.expiresAt, l.rec.expiresAt) }), () => ({ ...s, expiresAt: Math.min(s.expiresAt, l.rec.expiresAt) }));
+        l.rec = { ...l.rec, expiresAt: v.expiresAt, firstPlayedAt: v.firstPlayedAt ?? l.rec.firstPlayedAt, revokedAt: v.revokedAt };
         await this.d.meta.put(l);
       }
     }

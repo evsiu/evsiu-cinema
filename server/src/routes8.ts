@@ -70,6 +70,16 @@ export interface Watch {
   notifiedAt?: number;
 }
 
+/** a timer callback that skips its turn while the previous run of `fn` is still going (errors are swallowed: the next turn tries again) */
+export function noOverlap(fn: () => Promise<unknown>): () => void {
+  let running = false;
+  return () => {
+    if (running) return;
+    running = true;
+    void fn().catch(() => undefined).finally(() => (running = false));
+  };
+}
+
 /**
  * What a "Notify me" watch is waiting for: the episode it was set on (an episode Get), else the title. Asking about the title for an
  * episode watch said "ready" as soon as ANY episode of the show was on the NAS, so the notification came before the episode had landed.
@@ -404,7 +414,9 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     return done;
   };
   const every = Math.max(10, Number(env.NOTIFY_EVERY_SEC ?? 60)) * 1000;
-  const tick = setInterval(() => void checkWatches().catch(() => 0), every);
+  // one round at a time: a round that takes longer than the interval (many watches, a slow Seerr) used to overlap the next, and
+  // both could find the same title ready and send the notification (and the phone push) twice
+  const tick = setInterval(noOverlap(checkWatches), every);
   tick.unref();
 
   // ---------- stack health (admin): one list of every service the app depends on, with timings ----------
@@ -526,9 +538,12 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     return { ...(lastAudit() ?? empty), running: auditRunning(), progress: auditProgress() };
   });
   // nightly at about 04:10 server time, with whichever admin session is signed in (a page build needs one)
+  // (a 10-minute window checked every 5 min: once per night, not twice)
+  let auditNight = '';
   setInterval(() => {
     const now = new Date();
-    if (now.getHours() !== 4 || now.getMinutes() < 10 || now.getMinutes() >= 20) return;
+    if (now.getHours() !== 4 || now.getMinutes() < 10 || now.getMinutes() >= 20 || auditNight === now.toDateString() || auditRunning()) return;
+    auditNight = now.toDateString();
     const admin = [...catalog.sessions.values()].find((x) => x.profile.isAdmin);
     void (admin ? Promise.resolve(admin) : catalog.auditSession().catch(() => undefined)).then((who) => (who ? runCatalogAudit(catalog, who) : undefined)).then((r) => { if (r) app.log.info({ audit: r.summary }, 'catalog audit'); }).catch(() => undefined);
   }, 5 * 60_000).unref();
