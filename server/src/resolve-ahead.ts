@@ -12,6 +12,8 @@
 import { hedgeConfigFromEnv, type HedgedSearch, type HedgeQuery, type Hit } from './hedged-search';
 import type { ReleaseTriage, TriageCandidate } from './release-triage';
 import { triageSig } from './release-triage';
+import { envNumber, envOff } from './envparse';
+import type { AuditSink } from './state';
 
 export type ResolveReason = 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list';
 export const RESOLVE_REASONS: readonly ResolveReason[] = ['title-open', 'play-focus', 'next-episode', 'continue-watching', 'my-list'];
@@ -29,16 +31,15 @@ export interface ResolveConfig {
 }
 
 export function resolveConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ResolveConfig {
-  const n = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
   const m = (env.RESOLVE_AHEAD ?? 'on').toLowerCase();
   return {
-    mode: m === 'off' || m === 'false' || m === '0' ? 'off' : m === 'dry' ? 'dry' : 'on',
-    perProfilePerMin: n(env.RESOLVE_PER_PROFILE_MIN, 6),
-    perProfilePerHour: n(env.RESOLVE_PER_PROFILE_HOUR, 60),
-    freshMs: n(env.RESOLVE_FRESH_MIN, 20) * 60_000,
-    failCooldownMs: n(env.RESOLVE_FAIL_COOLDOWN_MIN, 10) * 60_000,
-    maxInflight: n(env.RESOLVE_MAX_INFLIGHT, 2),
-    keep: n(env.RESOLVE_KEEP, 4),
+    mode: envOff(m) ? 'off' : m === 'dry' ? 'dry' : 'on',
+    perProfilePerMin: envNumber(env.RESOLVE_PER_PROFILE_MIN, 6, 0),
+    perProfilePerHour: envNumber(env.RESOLVE_PER_PROFILE_HOUR, 60, 0),
+    freshMs: envNumber(env.RESOLVE_FRESH_MIN, 20, 0) * 60_000,
+    failCooldownMs: envNumber(env.RESOLVE_FAIL_COOLDOWN_MIN, 10, 0) * 60_000,
+    maxInflight: envNumber(env.RESOLVE_MAX_INFLIGHT, 2, 0),
+    keep: envNumber(env.RESOLVE_KEEP, 4, 0),
   };
 }
 
@@ -76,7 +77,7 @@ export class ResolveAhead {
     private d: {
       hedge?: HedgedSearch;
       triage?: ReleaseTriage;
-      audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
+      audit?: AuditSink;
       now?: () => number;
     },
   ) {}

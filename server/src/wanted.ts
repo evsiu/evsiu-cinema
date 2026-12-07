@@ -10,7 +10,8 @@
 //     rolling 24 h, WANTED_SPACING_SEC (default 60) apart, at most WANTED_MAX_SEARCHES (default 5) per title, Usenet-only indexers (fail
 //     closed, like the Researcher). It never monitors, unmonitors, blocklists or deletes anything.
 //   · WANTED_SWEEP=off disables it (server/src/app.ts starts it outside NODE_ENV=test)
-import { arrCall, envNumber } from './arrhttp';
+import { arrCall } from './arrhttp';
+import { envNumber } from './envparse';
 import type { BlocklistArr } from './blocklist-audit';
 import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
 import { pipelineDown, type ArrHealth } from '../../shared/prepare-stage';

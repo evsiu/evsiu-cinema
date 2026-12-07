@@ -12,6 +12,8 @@
 import { arrCall } from './arrhttp';
 import type { ArrEndpoint } from './arrstatus';
 import type { LibFile, ProbeResult } from './healer';
+import { envNumber, envOff } from './envparse';
+import type { AuditSink } from './state';
 
 export interface ReadyProbeArr {
   name: string;
@@ -28,8 +30,7 @@ export interface ReadyProbeConfig {
 
 export function readyProbeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ReadyProbeConfig {
   const m = (env.READY_PROBE ?? 'on').toLowerCase();
-  const n = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
-  return { mode: m === 'off' || m === 'false' || m === '0' ? 'off' : 'on', capMs: n(env.READY_PROBE_CAP_SEC, 8) * 1000, freshMs: n(env.READY_PROBE_FRESH_MIN, 30) * 60_000, points: Math.max(2, n(env.READY_PROBE_POINTS, 3)) };
+  return { mode: envOff(m) ? 'off' : 'on', capMs: envNumber(env.READY_PROBE_CAP_SEC, 8) * 1000, freshMs: envNumber(env.READY_PROBE_FRESH_MIN, 30) * 60_000, points: Math.max(2, envNumber(env.READY_PROBE_POINTS, 3)) };
 }
 
 export type ReadyVerdict = { verdict: 'ok' | 'bad' | 'slow' | 'skip'; reason?: string; ms?: number; healed?: boolean };
@@ -41,7 +42,7 @@ export interface ReadyProbeDeps {
   probe: (path: string, points: number, timeoutMs: number) => Promise<ProbeResult>;
   /** Healer.heal: blocklist the release, delete the file, search again (throws when the mount is unhealthy) */
   heal?: (f: LibFile, reason: string) => Promise<unknown>;
-  audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
+  audit?: AuditSink;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
   now?: () => number;
 }

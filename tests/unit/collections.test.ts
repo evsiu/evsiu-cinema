@@ -334,3 +334,28 @@ describe('festival dates are the published ones (not a day off)', () => {
     expect(fromDayNum(lunarNewYear(2028))).toEqual({ y: 2028, m: 1, d: 26 });
   });
 });
+
+describe('a rule discover cannot express is met by reading deeper, not by a short row', () => {
+  // TMDB's Japanese list is mostly anime: Japanese Live Action (no animation) used to keep ~10 of its first 40 titles and stop there
+  const mk = (n: number, kind: 'movie' | 'tv', genre: number): Candidate => ({ key: `${kind}:${n}`, kind, title: `T${n}`, date: '2015-01-01', hasPoster: true, popularity: 50, voteAverage: 8, voteCount: 5000, genreIds: [genre], language: 'ja', adult: false, data: undefined }) as unknown as Candidate;
+  const page = (kind: 'movie' | 'tv', p: number) => Array.from({ length: 40 }, (_, i) => mk(p * 100 + i, kind, i % 4 === 0 ? 18 : 16)); // a quarter live action
+  it('reads further pages until the row is full, and only for such a recipe', async () => {
+    const asked: DiscoverQuery[] = [];
+    const b = { discover: async (q: DiscoverQuery) => (asked.push(q), (q.page ?? 1) <= 6 ? page(q.kind as 'movie' | 'tv', q.page ?? 1) : []), trending: async () => [], netflix: async () => null } as unknown as CollectionBackend;
+    const row = await planCollection(b, 'japanese-live', { now: utc('2026-11-01T19:00:00Z'), limit: 40 });
+    expect(row!.items.length).toBe(40);
+    expect(row!.items.every((c) => !(c as Candidate).genreIds?.includes(16))).toBe(true);
+    expect(Math.max(...asked.map((q) => q.page ?? 1))).toBeGreaterThan(1);
+    // a recipe discover expresses fully (Spanish: language upstream) reads only the pages it was given
+    asked.length = 0;
+    await planCollection(b, 'spanish', { now: utc('2026-11-01T19:00:00Z'), limit: 40 });
+    expect(Math.max(...asked.map((q) => q.page ?? 1))).toBe(1);
+  });
+  it('stops when TMDB has no more pages', async () => {
+    const asked: DiscoverQuery[] = [];
+    const b = { discover: async (q: DiscoverQuery) => (asked.push(q), (q.page ?? 1) === 1 ? page(q.kind as 'movie' | 'tv', 1) : []), trending: async () => [], netflix: async () => null } as unknown as CollectionBackend;
+    const row = await planCollection(b, 'japanese-live', { now: utc('2026-11-01T19:00:00Z'), limit: 40 });
+    expect(row!.items.length).toBe(20); // 10 films + 10 series that fit
+    expect(asked.filter((q) => (q.page ?? 1) > 2).length).toBe(0); // page 2 came back empty: no page 3
+  });
+});

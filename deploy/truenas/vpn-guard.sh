@@ -8,7 +8,7 @@
 # their own network (they never used the VPN), so stopping them when the tunnel dropped only caused outages and protected nothing.
 PROTECTED=${PROTECTED:-"qbittorrent byparr"}
 STATE=${STATE:-/state/stopped}
-NTFY=${NTFY:-http://192.168.12.90:8097/vpn-guard}
+NTFY=${NTFY:-}   # http://<NAS_IP>:8097/vpn-guard, passed in by the installer
 TUNNEL=${TUNNEL:-gluetun}
 INTERVAL=${INTERVAL:-15}
 mkdir -p "$(dirname "$STATE")"; touch "$STATE"

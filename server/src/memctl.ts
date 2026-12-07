@@ -21,6 +21,7 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { envNumber } from './envparse';
 
 const GiB = 1024 ** 3;
 
@@ -119,7 +120,7 @@ export interface MemConfig {
   params: MemParams;
 }
 
-const gb = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d) * GiB;
+const gb = (v: string | undefined, d: number) => envNumber(v, d) * GiB;
 
 /** env names match deploy/compose.yml: MEM_FLOOR_GB, MEM_MEMINFO, MEM_HOST_MEMINFO, MEM_CGROUP_DIR, MEM_PSI */
 export function memConfigFromEnv(env: NodeJS.ProcessEnv = process.env, maxBytes = DEFAULT_MEM_PARAMS.maxBytes): MemConfig {

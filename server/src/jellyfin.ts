@@ -28,7 +28,33 @@ import type { IndexedItem } from './tmdbindex';
 
 export type { BaseItemDto, UserDto, MediaSegmentDto, PlaybackInfoResponse, UserItemDataDto, UserPolicy };
 
-const LIST_FIELDS: ItemFields[] = [ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.DateCreated, ItemFields.MediaStreams];
+const LIST_FIELDS: ItemFields[] = [ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.DateCreated, ItemFields.MediaStreams, ItemFields.Path];
+
+/**
+ * A library that is not part of the film / series catalogue: Jellyfin's Live TV recordings (DVR) and the Sports libraries. Their items
+ * are Movie / Series to Jellyfin ("Live: SportsCenter", a recording with no year), but they have their own pages (Live TV → Recordings,
+ * Sports); listed as films and shows they were wrong titles in Browse "On your NAS", Ready to play, genre rows and search.
+ */
+export function isNonCatalogFolder(f: { Name?: string | null; CollectionType?: string | null; Locations?: string[] | null }): boolean {
+  if ((f.Locations ?? []).some((l) => /(^|[\\/])livetv[\\/]recordings([\\/]|$)/i.test(l))) return true;
+  if (!f.CollectionType && /^recordings$/i.test((f.Name ?? '').trim())) return true;
+  return isSportsFolder(f);
+}
+
+export function isSportsFolder(f: { Name?: string | null; Locations?: string[] | null }): boolean {
+  const names = (process.env.SPORTS_LIBRARIES ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  return names.length ? names.includes((f.Name ?? '').toLowerCase()) : /\bsports?\b/i.test(f.Name ?? '') || (f.Locations ?? []).some((l) => /(^|\/)sports?(\/|$)/i.test(l));
+}
+
+/** an item whose file lives under one of `roots` (folder paths, either slash) */
+export function underAny(path: string | null | undefined, roots: string[]): boolean {
+  if (!path || !roots.length) return false;
+  const p = path.replace(/\\/g, '/').toLowerCase();
+  return roots.some((r) => {
+    const root = r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+    return !!root && (p === root || p.startsWith(`${root}/`));
+  });
+}
 
 /** Capabilities from the client: full MediaCaps (current LiveSource) or flat probe results (older clients). */
 export type ClientCaps = MediaCaps | (ProbeResults & { cls?: undefined; maxBitrate?: number });
@@ -167,14 +193,15 @@ export class JellyfinAdapter {
   }
 
   async latest(token: string, userId: string, limit = 24): Promise<BaseItemDto[]> {
-    const r = await getLibraryApi(this.api(token)).getLatestMedia({ userId, limit, fields: LIST_FIELDS, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], enableUserData: true, groupItems: true });
-    return r.data;
+    // a few extra: recordings / sports items are dropped afterwards and must not shorten the row
+    const r = await getLibraryApi(this.api(token)).getLatestMedia({ userId, limit: limit + 12, fields: LIST_FIELDS, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], enableUserData: true, groupItems: true });
+    return (await this.catalogOnly(r.data)).slice(0, limit);
   }
 
   favorites(token: string, userId: string): Promise<BaseItemDto[]> {
     return this.inflight.run(`favs:${token}:${userId}`, async () => {
       const r = await getLibraryApi(this.api(token)).getItems({ userId, isFavorite: true, recursive: true, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], fields: LIST_FIELDS, enableUserData: true, sortBy: [ItemSortBy.DateCreated], sortOrder: [SortOrder.Descending] });
-      return r.data.Items ?? [];
+      return this.catalogOnly(r.data.Items ?? []);
     });
   }
 
@@ -184,14 +211,15 @@ export class JellyfinAdapter {
       includeItemTypes: q.kinds ?? [BaseItemKind.Movie, BaseItemKind.Series], limit: q.limit ?? 60, fields: LIST_FIELDS, enableUserData: true,
       sortBy: q.sortBy ?? [ItemSortBy.SortName], sortOrder: [SortOrder.Ascending],
     });
-    return r.data.Items ?? [];
+    // a library-wide list is the film / series catalogue; a read of one library (Sports) or of named ids is taken as asked
+    return q.parentId || q.ids?.length ? r.data.Items ?? [] : this.catalogOnly(r.data.Items ?? []);
   }
 
   /**
    * The whole library a user can see (every movie and series, no cap): paged 500 at a time until the server's own TotalRecordCount is
    * reached, with the fields search needs (overview, genres, tags, studios, cast, tagline). Used to build the search index and by the coverage readout.
    */
-  async libraryAll(token: string, userId: string, o: { pageSize?: number; maxItems?: number } = {}): Promise<{ items: BaseItemDto[]; total: number; pages: number }> {
+  async libraryAll(token: string, userId: string, o: { pageSize?: number; maxItems?: number } = {}): Promise<{ items: BaseItemDto[]; total: number; pages: number; nonCatalog: number }> {
     const lib = getLibraryApi(this.api(token));
     const page = o.pageSize ?? 500;
     const items: BaseItemDto[] = [];
@@ -200,7 +228,7 @@ export class JellyfinAdapter {
     for (let start = 0; ; start += page) {
       const r = await lib.getItems({
         userId, recursive: true, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], startIndex: start, limit: page, enableTotalRecordCount: true,
-        fields: [ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.DateCreated, ItemFields.Tags, ItemFields.Studios, ItemFields.People, ItemFields.Taglines, ItemFields.OriginalTitle],
+        fields: [ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.DateCreated, ItemFields.Tags, ItemFields.Studios, ItemFields.People, ItemFields.Taglines, ItemFields.OriginalTitle, ItemFields.Path],
         enableUserData: true, imageTypeLimit: 1, sortBy: [ItemSortBy.SortName], sortOrder: [SortOrder.Ascending],
       });
       pages++;
@@ -209,7 +237,9 @@ export class JellyfinAdapter {
       items.push(...got);
       if (!got.length || start + got.length >= total || (o.maxItems && items.length >= o.maxItems)) break;
     }
-    return { items, total, pages };
+    // the total is what Jellyfin counts; the items are the catalogue (recordings / sports left out, counted in nonCatalog)
+    const kept = await this.catalogOnly(items);
+    return { items: kept, total, pages, nonCatalog: items.length - kept.length };
   }
 
   /**
@@ -411,12 +441,29 @@ export class JellyfinAdapter {
   async sportsLibraries(): Promise<string[]> {
     if (this.sportsLibCache && Date.now() - this.sportsLibCache.at < 300_000) return this.sportsLibCache.ids;
     const folders = (await getLibraryStructureApi(this.serverApi()).getVirtualFolders()).data;
-    const names = (process.env.SPORTS_LIBRARIES ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
     const ids = folders
-      .filter((f) => f.ItemId && (names.length ? names.includes((f.Name ?? '').toLowerCase()) : /\bsports?\b/i.test(f.Name ?? '') || (f.Locations ?? []).some((l) => /(^|\/)sports?(\/|$)/i.test(l))))
+      .filter((f) => f.ItemId && isSportsFolder(f))
       .map((f) => f.ItemId!);
     this.sportsLibCache = { at: Date.now(), ids };
     return ids;
+  }
+
+  private nonCatalogCache: { at: number; roots: string[] } | null = null;
+  /** the folders of the libraries that are not films / series (DVR recordings, sports), re-read every 5 min; [] when Jellyfin can't say */
+  async nonCatalogRoots(): Promise<string[]> {
+    if (this.nonCatalogCache && Date.now() - this.nonCatalogCache.at < 300_000) return this.nonCatalogCache.roots;
+    const folders = await getLibraryStructureApi(this.serverApi()).getVirtualFolders().then((r) => r.data, () => null);
+    if (!folders) return this.nonCatalogCache?.roots ?? [];
+    const roots = folders.filter(isNonCatalogFolder).flatMap((f) => f.Locations ?? []).filter(Boolean);
+    this.nonCatalogCache = { at: Date.now(), roots };
+    return roots;
+  }
+
+  /** the film / series catalogue only: drops recordings and sports items (see isNonCatalogFolder) */
+  private async catalogOnly(items: BaseItemDto[]): Promise<BaseItemDto[]> {
+    if (!items.some((i) => i.Path)) return items;
+    const roots = await this.nonCatalogRoots().catch(() => [] as string[]);
+    return roots.length ? items.filter((i) => !underAny(i.Path, roots)) : items;
   }
 
   /** "Remove from Continue Watching": reset the resume position. */

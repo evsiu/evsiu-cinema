@@ -78,7 +78,7 @@ A root must list and be non-empty, and a recently seen good file (ring of 5, exp
 
 ## Blocklist verification (`blocklist-audit.ts`, `nntp-prober.ts`)
 
-Policy and thresholds: [blocklist-policy.md](blocklist-policy.md). Variables (defaults in README's table): `BLOCKLIST_RETRY` (`on`/`dry`/`off`), `BLOCKLIST_RETRY_EVERY_MIN` (10), `BLOCKLIST_RETRY_COOLDOWN_MIN` (5), `BLOCKLIST_RETRY_MAX` (1), `BLOCKLIST_RETRY_PER_SWEEP` (5), `BLOCKLIST_RETRY_MAX_AGE_H` (48), `BLOCKLIST_RETRY_PAGES` (5), `BLOCKLIST_RETRY_MATCH`, `BLOCKLIST_RETRY_NEVER_MATCH`, `BLOCKLIST_VERIFY_PER_SWEEP` (6), `BLOCKLIST_DEAD_TTL_DAYS` (7), `BLOCKLIST_UNKNOWN_BACKOFF_MIN` (30), `BLOCKLIST_MAX_ALIVE_UNBLOCKS` (3), `BLOCKLIST_VERIFY_MANUAL` (`off`), `BLOCKLIST_DEAD_FRAC` (0.01), `BLOCKLIST_DEAD_RUN` (4), `BLOCKLIST_GAP_NEEDS_PAR2` (`on`), `BLOCKLIST_REQUIRE_DIRECT_MEDIA` (`on`), `NNTP_HOST` / `NNTP_PORT` (563) / `NNTP_USER` / `NNTP_PASS` / `NNTP_TLS`, `NNTP_PROBE_CONNS` (6), `NNTP_CMD_TIMEOUT_SEC` (20), `NNTP_RETRIES` (3), `NNTP_PROBE_MAX_SEC` (180), `NNTP_PROBE_BODY`. `PROWLARR_URL` / `PROWLARR_API_KEY` are used to fetch the NZB.
+Policy and thresholds: [blocklist-policy.md](blocklist-policy.md). Variables (defaults in [configuration.md](configuration.md)): `BLOCKLIST_RETRY` (`on`/`dry`/`off`), `BLOCKLIST_RETRY_EVERY_MIN` (10), `BLOCKLIST_RETRY_COOLDOWN_MIN` (5), `BLOCKLIST_RETRY_MAX` (1), `BLOCKLIST_RETRY_PER_SWEEP` (5), `BLOCKLIST_RETRY_MAX_AGE_H` (48), `BLOCKLIST_RETRY_PAGES` (5), `BLOCKLIST_RETRY_MATCH`, `BLOCKLIST_RETRY_NEVER_MATCH`, `BLOCKLIST_VERIFY_PER_SWEEP` (6), `BLOCKLIST_DEAD_TTL_DAYS` (7), `BLOCKLIST_UNKNOWN_BACKOFF_MIN` (30), `BLOCKLIST_MAX_ALIVE_UNBLOCKS` (3), `BLOCKLIST_VERIFY_MANUAL` (`off`), `BLOCKLIST_DEAD_FRAC` (0.01), `BLOCKLIST_DEAD_RUN` (4), `BLOCKLIST_GAP_NEEDS_PAR2` (`on`), `BLOCKLIST_REQUIRE_DIRECT_MEDIA` (`on`), `NNTP_HOST` / `NNTP_PORT` (563) / `NNTP_USER` / `NNTP_PASS` / `NNTP_TLS`, `NNTP_PROBE_CONNS` (6), `NNTP_CMD_TIMEOUT_SEC` (20), `NNTP_RETRIES` (3), `NNTP_PROBE_MAX_SEC` (180), `NNTP_PROBE_BODY`. `PROWLARR_URL` / `PROWLARR_API_KEY` are used to fetch the NZB.
 
 ## Healer, researcher, AltMount
 
@@ -91,7 +91,7 @@ Policy and thresholds: [blocklist-policy.md](blocklist-policy.md). Variables (de
 | `ALTMOUNT_URL` / `ALTMOUNT_API_KEY` | – | enables the degraded-file guard; also `ALTMOUNT_API_AUTH`, `ALTMOUNT_PATH_MAP`, `ALTMOUNT_TIMEOUT_SEC`, `ALTMOUNT_DEGRADED_STATUSES`, `ALTMOUNT_DEGRADED_MIN_MISSING` (README) |
 | `RESEARCH_MIN_SEC` / `RESEARCH_MAX_TRIES` / `RESEARCH_WINDOW_H` | `600` / `6` / `24` | re-search spacing / tries per title / window |
 | `EPISODE_GET_DAILY` / `EPISODE_GET_4K` | `20` / – | per-profile daily single-episode Gets (0 = unlimited; admin exempt) / `all` opens the 4K Sonarr to every profile |
-| `SONARR_QUALITY_PROFILE_ID` / `SONARR_ROOT_FOLDER` | first `WEB-1080p`/`HD-1080p` profile, first root | used only when a Get has to add the series to Sonarr |
+| `SONARR_QUALITY_PROFILE_ID` / `SONARR_ROOT_FOLDER` | `WEB-1080p`, else `HD-1080p`, else the first profile; first root | used only when a Get has to add the series to Sonarr |
 
 ## Playback start (`catalog.ts`, `play-latency.ts`)
 

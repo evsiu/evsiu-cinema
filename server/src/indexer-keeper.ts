@@ -13,7 +13,8 @@
 //   · a Newznab test issues one API query (a capabilities-style request): cheap, but it is NOT free — it can count against an indexer's
 //     API-hit limit, which is why failing indexers are spaced out instead of tested on every pass
 //   · ensure() is the on-demand path (a title found no release / a search saw 0 indexers); tick() is the periodic one
-import { arrCall, envNumber } from './arrhttp';
+import { arrCall } from './arrhttp';
+import { envNumber } from './envparse';
 import type { BlocklistArr } from './blocklist-audit';
 import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
 

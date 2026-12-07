@@ -44,6 +44,9 @@ export interface CollectionPlanOptions {
 
 /** a collection with fewer exact matches than this is topped up with same-genre, well-rated titles (never beyond it) */
 const TOP_UP_BELOW = 24;
+/** how many more discover pages a list whose recipe filters after the fetch may read, and the size of a full page */
+const DEEP_PAGES = 4;
+const DISCOVER_PAGE_SIZE = 20;
 const exactCount = (lists: { items: { key: string }[] }[]): number => new Set(lists.flatMap((l) => l.items.map((c) => c.key))).size;
 
 /** the year of a candidate's release / first-air date ('' when undated) */
@@ -216,6 +219,30 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
       const q = queries[i];
       if (items.length) lists.push({ source: `d:${q.kind}:${q.company ?? q.network ?? ''}:${q.language ?? ''}:${q.page}`, weight: WEIGHTS.category, items });
     });
+    // A rule discover can't express (Seerr has no "without genre": Japanese Live Action drops the anime that fills TMDB's Japanese list) is applied
+    // here, after the fetch, so a full list can come back with a handful of survivors. Such a list is read further, page by page, until the row is
+    // full or TMDB runs out (at most DEEP_PAGES more; each page is cached like the first). Recipes without such a rule never pay for it.
+    const want = o.limit ?? 20;
+    for (const kind of kinds) {
+      const kq = kind === 'movie' ? s.movie : s.tv;
+      if (!kq?.excludeGenres?.length && !kq?.requireGenres?.length) continue;
+      const fits = (c: Candidate<D>) => c.kind === kind && fitsRecipe(def, c) && released(c) && certOk(c);
+      const survivors = () => new Set(lists.filter((l) => l.source.startsWith(`d:${kind === 'movie' ? 'movie' : 'tv'}:`)).flatMap((l) => l.items.filter(fits).map((c) => c.key))).size;
+      let last = queries.map((q, i) => ({ q, n: got[i]!.length })).filter((x) => x.q.kind === kind && x.q.page === pages && x.q.voteCountGte !== 0);
+      for (let extra = 1; extra <= DEEP_PAGES && survivors() < want; extra++) {
+        // only a list that came back full has more behind it
+        const more = last.filter((x) => x.n >= DISCOVER_PAGE_SIZE).map((x) => ({ ...x.q, page: pages + extra }));
+        if (!more.length) break;
+        const before = survivors();
+        const res = await Promise.all(more.map((q) => lim(() => b.discover(q)).catch(() => [] as Candidate<D>[])));
+        res.forEach((items, i) => {
+          const q = more[i]!;
+          if (items.length) lists.push({ source: `d:${q.kind}:${q.company ?? q.network ?? ''}:${q.language ?? ''}:${q.page}`, weight: WEIGHTS.category, items });
+        });
+        last = more.map((q, i) => ({ q, n: res[i]!.length }));
+        if (survivors() === before) break; // a page that adds nothing new: TMDB has run out of matching titles
+      }
+    }
   }
   // A narrow recipe (keywords AND a genre, or a high rating bar) can come back with a handful of titles. Top it up with the same
   // genre without the keywords / with half the vote floor, ranked after the exact matches — a collection is never a sparse shelf.

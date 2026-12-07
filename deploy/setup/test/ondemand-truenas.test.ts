@@ -66,7 +66,7 @@ async function boot(dir: string) {
   for (const kind of ['radarr', 'sonarr'] as const) {
     const f = servarrFake(kind, kind, kind === 'radarr' ? specs.radarr : specs.sonarr, KEYS[kind]);
     const cat = kind === 'radarr' ? 'movieCategory' : 'tvCategory';
-    f.state.downloadclients.push({ id: id(), name: 'qBittorrent', implementation: 'QBittorrent', implementationName: 'qBittorrent', configContract: 'QBittorrentSettings', protocol: 'torrent', enable: true, priority: 1, removeCompletedDownloads: false, removeFailedDownloads: true, tags: [], fields: [field(0, 'host', '192.168.12.90'), field(1, 'port', 8095), field(5, 'username', 'edison', 'userName'), field(6, 'password', QBIT.pass, 'password'), field(7, cat, kind)] });
+    f.state.downloadclients.push({ id: id(), name: 'qBittorrent', implementation: 'QBittorrent', implementationName: 'qBittorrent', configContract: 'QBittorrentSettings', protocol: 'torrent', enable: true, priority: 1, removeCompletedDownloads: false, removeFailedDownloads: true, tags: [], fields: [field(0, 'host', '192.168.1.20'), field(1, 'port', 8095), field(5, 'username', 'edison', 'userName'), field(6, 'password', QBIT.pass, 'password'), field(7, cat, kind)] });
     arrIndexers[kind] = [{ id: id(), name: '1337x (Prowlarr)', protocol: 'torrent', enableRss: true, enableAutomaticSearch: true, enableInteractiveSearch: true, priority: 25, fields: [], tags: [] }];
     f.server
       .on('GET', '/api/v3/indexer', () => ({ json: arrIndexers[kind] }))
@@ -217,7 +217,7 @@ async function nntpFake(): Promise<{ port: number; server: NetServer }> {
 function envFor(b: Awaited<ReturnType<typeof boot>>, dir: string, extra: Record<string, string> = {}) {
   return {
     PATH: process.env.PATH ?? '/usr/bin:/bin',
-    OD_STATE: join(dir, 'state.json'), OD_MOUNT: '/mnt/apps/appdata/evsiu-ondemand/mount', OD_LAN_HOST: '192.168.12.90',
+    OD_STATE: join(dir, 'state.json'), OD_MOUNT: '/mnt/apps/appdata/evsiu-ondemand/mount', OD_LAN_HOST: '192.168.1.20',
     OD_RADARR_URL: b.urls.radarr!, OD_SONARR_URL: b.urls.sonarr!, OD_PROWLARR_URL: b.urls.prowlarr!, OD_ALTMOUNT_URL: b.urls.altmount!,
     OD_MAINTAINERR_URL: b.urls.maintainerr!, OD_CLEANUPARR_URL: b.urls.cleanuparr!, OD_QBIT_URL: b.urls.qbittorrent!, OD_JELLYFIN_URL: b.urls.jellyfin!,
     OD_ALTMOUNT_PORT: '3000', OD_FS_PORT: '8191', OD_RADARR_MEDIA_DEST: '/media', OD_SONARR_MEDIA_DEST: '/media',
@@ -281,7 +281,7 @@ describe('ondemand-install.sh: embedded configurator against the contract fakes'
       const st = b.arr[kind]!.state;
       const am1 = st.downloadclients.find((x) => x.name === 'AltMount')!;
       expect(am1).toMatchObject({ implementation: 'Sabnzbd', priority: 1, enable: true });
-      expect(Object.fromEntries(am1.fields!.map((f) => [f.name, f.value]))).toMatchObject({ host: '192.168.12.90', port: 3000, urlBase: '/sabnzbd', apiKey: 'f'.repeat(32) });
+      expect(Object.fromEntries(am1.fields!.map((f) => [f.name, f.value]))).toMatchObject({ host: '192.168.1.20', port: 3000, urlBase: '/sabnzbd', apiKey: 'f'.repeat(32) });
       expect(st.downloadclients.find((x) => x.implementation === 'QBittorrent')).toMatchObject({ priority: 2, removeCompletedDownloads: true });
       expect(st.tags.map((t) => t.label).sort()).toEqual(['evsiu-keep', 'prewarm']);
       expect(st.delayprofiles[0]).toMatchObject({ preferredProtocol: 'usenet', torrentDelay: 10, usenetDelay: 0 });
@@ -289,7 +289,7 @@ describe('ondemand-install.sh: embedded configurator against the contract fakes'
     }
     // Prowlarr: proxy pointed at the new FlareSolverr, tested, 1337x back on, the sync ran
     const proxy = b.prowlarr.state.indexerproxies[0]!;
-    expect(proxy.fields!.find((f) => f.name === 'host')!.value).toBe('http://192.168.12.90:8191/');
+    expect(proxy.fields!.find((f) => f.name === 'host')!.value).toBe('http://192.168.1.20:8191/');
     expect(b.prowlarr.state.indexers.find((i) => i.name === '1337x')!.enable).toBe(true);
     expect(b.commands()).toBe(1);
     // qBittorrent: malware names blocked (existing pattern kept), seeding limits
@@ -297,13 +297,13 @@ describe('ondemand-install.sh: embedded configurator against the contract fakes'
     expect(b.prefs).toMatchObject({ excluded_file_names_enabled: true, max_ratio: 1.0, max_seeding_time: 1440, max_ratio_enabled: true, max_seeding_time_enabled: true, max_ratio_act: 0, bypass_auth_subnet_whitelist_enabled: false });
     // Cleanuparr: instances, client, failed-import strikes in Exclude mode (Include + no patterns is refused by 2.10.11), rules, malware list
     expect(b.cleanuparr.state.arr.radarr).toHaveLength(1);
-    expect(b.cleanuparr.state.clients[0]).toMatchObject({ typeName: 'qBittorrent', host: 'http://192.168.12.90:8095/' });
+    expect(b.cleanuparr.state.clients[0]).toMatchObject({ typeName: 'qBittorrent', host: 'http://192.168.1.20:8095/' });
     expect(b.cleanuparr.state.qc.failedImport).toMatchObject({ maxStrikes: 3, patternMode: 'Exclude', patterns: [] });
     expect(b.rules.stall!.map((r) => r.name)).toEqual(['evsiu stalled']);
     expect(b.rules.slow![0]).toMatchObject({ name: 'evsiu slow', minSpeed: '100KB', maxStrikes: 5 });
     expect(b.mb()).toMatchObject({ enabled: true, deleteIfAnyFileBlocked: true, radarr: { enabled: true, blocklistType: 'Blacklist' }, sonarr: { enabled: true } });
     // Maintainerr: Jellyfin admin, *arr servers, 2 groups per on-demand library (not Sports), preview only
-    expect(b.maintainerr.state.settings).toMatchObject({ media_server_type: 'jellyfin', jellyfin_url: 'http://192.168.12.90:8096', jellyfin_user_id: '22222222222222222222222222222222', seerr_url: 'http://192.168.12.90:5055' });
+    expect(b.maintainerr.state.settings).toMatchObject({ media_server_type: 'jellyfin', jellyfin_url: 'http://192.168.1.20:8096', jellyfin_user_id: '22222222222222222222222222222222', seerr_url: 'http://192.168.1.20:5055' });
     expect(b.maintainerr.state.rules.map((g) => g.name).sort()).toEqual(['evsiu · Movies · on demand', 'evsiu · Movies · unwatched pre-warms', 'evsiu · Shows · on demand', 'evsiu · Shows · unwatched pre-warms']);
     expect(b.maintainerr.state.rules.every((g) => g.arrAction === 4)).toBe(true);
     expect(first.maintainerr).toMatch(/preview +evsiu · Movies · on demand +\d+ title\(s\) would be removed +\(not armed/);
@@ -412,7 +412,7 @@ describe('ondemand-install.sh: a full run with stub docker / midclt on PATH', ()
       for (const d of ['movies', 'tv']) mkdirSync(join(tank, 'media', d), { recursive: true });
       for (const k of ['radarr', 'sonarr', 'prowlarr', 'sportarr'] as const) writeFileSync(join(ad, k, 'config.xml'), `<Config>\n  <Port>${k === 'sportarr' ? 1867 : 7878}</Port>\n  <ApiKey>${KEYS[k]}</ApiKey>\n</Config>\n`);
       writeFileSync(join(ad, 'seerr/settings.json'), JSON.stringify({ main: { apiKey: KEYS.seerr } }));
-      writeFileSync(join(ad, 'evsiu-cinema/app.env'), `JELLYFIN_API_KEY=${KEYS.jellyfin}\n`, { mode: 0o600 });
+      writeFileSync(join(ad, 'evsiu-cinema/app.env'), `JELLYFIN_API_KEY=${KEYS.jellyfin}\nNAS_IP=192.168.1.20\n`, { mode: 0o600 }); // NAS_IP: written by install.sh
       const mount = join(ad, 'evsiu-ondemand/mount');
       // stubs: the NAS's docker / midclt / ss / findmnt, recording what the script asked for
       const bin = join(dir, 'bin');

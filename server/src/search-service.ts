@@ -128,7 +128,7 @@ export interface LibrarySnapshot {
   index: SearchIndex;
   at: number;
   ms: number;
-  fetched: { movies: number; series: number; total: number; jellyfinTotal: number };
+  fetched: { movies: number; series: number; total: number; jellyfinTotal: number; /** Live TV recordings and sports items: in Jellyfin, not films or series (their own pages) */ nonCatalog?: number };
   searchable: { movies: number; series: number };
   dropped: Map<string, { count: number; examples: string[] }>;
   fieldCoverage: { overview: number; tags: number; genres: number; people: number; studios: number; tagline: number; originalTitle: number; tmdbId: number };
@@ -253,7 +253,7 @@ export class SearchService {
 
   private async buildLibrary(s: SearchSession): Promise<LibrarySnapshot> {
     const t0 = this.now();
-    const [{ items, total }, idx] = await Promise.all([this.p.jf.libraryAll(s.token, s.userId), this.p.tmdbIndex().catch(() => null)]);
+    const [{ items, total, nonCatalog = 0 }, idx] = await Promise.all([this.p.jf.libraryAll(s.token, s.userId), this.p.tmdbIndex().catch(() => null)]);
     const dropped = new Map<string, { count: number; examples: string[] }>();
     const index = new SearchIndex();
     const titles = new Map<string, TitleSummary>();
@@ -302,7 +302,7 @@ export class SearchService {
     index.add(docs);
     return {
       index, at: this.now(), ms: this.now() - t0, titles, dropped, fieldCoverage: cov,
-      fetched: { movies: fm, series: fs, total: items.length, jellyfinTotal: total }, searchable: { movies, series },
+      fetched: { movies: fm, series: fs, total: items.length, jellyfinTotal: total, nonCatalog }, searchable: { movies, series },
     };
   }
 

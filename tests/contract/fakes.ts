@@ -413,6 +413,8 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     { Name: 'Movies 4K', CollectionType: 'movies', ItemId: 'lib-movies-4k', Locations: ['/mnt/media/movies-4k'] },
     { Name: 'Shows', CollectionType: 'tvshows', ItemId: 'lib-shows', Locations: ['/mnt/media/tv'] },
     { Name: 'Sports', CollectionType: 'tvshows', ItemId: 'lib-sports', Locations: ['/mnt/media/sports'] },
+    // Jellyfin's Live TV recordings (DVR): no collection type, its own folder (the NAS has one: /config/data/livetv/recordings)
+    { Name: 'Recordings', CollectionType: null, ItemId: 'lib-recordings', Locations: ['/config/data/livetv/recordings'] },
   ]);
   jf.post('/Items/:id/Refresh', async (_req, reply) => reply.code(204).send());
   // ephemeral library: the janitor removes the items of deleted files (DELETE /Items/{itemId}, server key)

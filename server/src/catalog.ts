@@ -58,7 +58,7 @@ import { THEMES, themesInSeason } from '../../shared/search/themes';
 import type { CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../shared/types';
 import { TmdbLogos } from './logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
-import { EpisodeGetter, episodeGetConfigFromEnv, firstEpisodeIdFor, parseTmdbEpisode, type EpisodeState } from './episodeget';
+import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from './episodeget';
 import { arrStatusConfigFromEnv } from './arrstatus';
 import { ArrTruth, type TruthIndex } from './arrtruth';
 import { tmdbUnreleased, unreleasedFrom } from '../../shared/release-gate';
@@ -78,7 +78,7 @@ import { access, lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promi
 import { join } from 'node:path';
 import { withMeta } from './profiles';
 import type { PageRow } from '../../shared/catalog/plan';
-import { ATTRIBUTION, serviceById, type ServiceId } from '../../shared/catalog/services';
+import { ATTRIBUTION, CATEGORIES, serviceById, type ServiceId } from '../../shared/catalog/services';
 import { SeerrClient, type SeerrMediaInfo, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult } from './seerr';
 import { StateDb } from './state';
 import { HttpError } from './errors';
@@ -939,7 +939,9 @@ export class LiveCatalog {
       const hidden = items.length < floor;
       stats.push({ id: r.id, title: r.title, returned: hidden ? 0 : items.length, planned: r.items.length, eligible: r.eligible ?? r.items.length, cap: r.cap ?? null, dropped: [...why].map(([reason, count]) => ({ reason, count })), hidden, seeAll: null, sample: items.slice(0, 3).map((i) => i.title.title) });
       if (hidden) continue;
-      const seeAll = r.category && genreById(r.category) ? (r.service ? `/browse?genre=${r.category}&sort=popular&service=${encodeURIComponent(r.service)}` : `/genre/${r.category}`) : r.id.startsWith('svc-') ? `/service/${r.service}` : seeAllFor(r.id, tag, r.service);
+      // a category with no genre page of its own (Anime, International, Reality) opens the page that lists all of it; on a service page none does (it would widen past the service)
+      const catSeeAll = r.category && !r.service ? CATEGORIES.find((c) => c.id === r.category)?.seeAll : undefined;
+      const seeAll = r.category && genreById(r.category) ? (r.service ? `/browse?genre=${r.category}&sort=popular&service=${encodeURIComponent(r.service)}` : `/genre/${r.category}`) : catSeeAll ?? (r.id.startsWith('svc-') ? `/service/${r.service}` : seeAllFor(r.id, tag, r.service));
       stats[stats.length - 1]!.seeAll = seeAll ?? null;
       rows.push({ id: r.id, title: r.title, layout: r.layout, items, note: r.note, service: r.service, seeAll });
     }
@@ -1195,7 +1197,9 @@ export class LiveCatalog {
           for (let i = 0; i < seasons.length; i += 6) full.push(...(await Promise.all(seasons.slice(i, i + 6).map((x) => this.cs!.season(pid.tmdbId, x.seasonNumber, s.seerrUserId).catch(() => x)))));
           // a series-only match (Seerr says the show is available / partly there, but no Jellyfin item) is not an episode being Ready: Play on it would find nothing
           const epAvail = seriesOnlyEpisodeAvailability(base.availability);
-          seerrSeasons = full.map((x) => ({
+          // an announced season TMDB lists with no episodes yet (Severance S3, Bluey S4) is not a season anyone can open: no empty tile.
+          // A season whose episode list could not be read (the fallback above) still has its episode count and stays.
+          seerrSeasons = full.filter((x) => (x.episodes?.length ?? 0) > 0 || ((x as { episodeCount?: number }).episodeCount ?? 0) > 0).map((x) => ({
             number: x.seasonNumber,
             name: x.name ?? `Season ${x.seasonNumber}`,
             availability: epAvail,
@@ -1574,7 +1578,8 @@ export class LiveCatalog {
     const st = this.searchSvc.keywords.stats();
     const dropped = [...lib.dropped].map(([reason, v]) => ({ reason, count: v.count, examples: v.examples }));
     const notes: string[] = [];
-    if (lib.fetched.total !== lib.fetched.jellyfinTotal) notes.push(`Jellyfin reported ${lib.fetched.jellyfinTotal} titles but ${lib.fetched.total} were read: a library scan may have been running`);
+    if (lib.fetched.nonCatalog) notes.push(`${lib.fetched.nonCatalog} Live TV recordings / sports items are in Jellyfin but not listed as films or series (they have their own pages)`);
+    if (lib.fetched.total + (lib.fetched.nonCatalog ?? 0) !== lib.fetched.jellyfinTotal) notes.push(`Jellyfin reported ${lib.fetched.jellyfinTotal} titles but ${lib.fetched.total} were read: a library scan may have been running`);
     const searchable = lib.searchable.movies + lib.searchable.series;
     if (searchable + dropped.reduce((n, d) => n + d.count, 0) !== lib.fetched.total) notes.push('searchable + dropped does not add up to what was read');
     const cap = rails.filter((r) => r.capped);
@@ -1874,7 +1879,10 @@ export class LiveCatalog {
   }
 
   private async prioritiseFirstEpisode(s: Session, titleId: string, tmdbId: number, seasons?: number[]): Promise<void> {
-    const episodeId = firstEpisodeIdFor(tmdbId, seasons);
+    // where this profile is in the show (the progress ledger, never wiped) decides which episode goes first; Seerr's season sizes place a season's end
+    const watched = (() => { try { return this.state.ledger.byTitle(`ep:tmdb:${tmdbId}`).filter((r) => r.profile === s.userId); } catch { return []; } })();
+    const sizes = watched.length ? await this.seerrDetails('tv', tmdbId, s.seerrUserId).then((d) => new Map(((d as SeerrTvDetails).seasons ?? []).map((x) => [x.seasonNumber, x.episodeCount ?? 0] as [number, number])), () => undefined) : undefined;
+    const episodeId = startEpisodeIdFor(tmdbId, seasons, watched, sizes);
     try {
       await Promise.race([this.getEpisode(s, titleId, episodeId, 'now', 'first-episode'), new Promise<void>((r) => setTimeout(r, Number(process.env.FIRST_EPISODE_WAIT_MS ?? 8000)).unref())]);
       this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.first-episode', target: episodeId, ok: true, detail: { seasons: seasons ?? 'all' } });
@@ -3598,7 +3606,7 @@ export class LiveCatalog {
     if (r.alreadyHad) { if (this.alreadyHad.size > 500) this.alreadyHad.delete(this.alreadyHad.keys().next().value as string); this.alreadyHad.set(`${ep.tmdb}:${ep.season}:${ep.episode}`, Date.now()); }
     if (!r.alreadyHad && !r.unreleased) this.researcher.noteSearched('episodes', { seriesId: r.seriesId, episodeIds: [r.episodeId] });
     if (r.prefilter && r.prefilter.action !== 'skipped') this.onPrepareNote?.(`${titleId}|${lane}|${episodeId}`, { action: r.prefilter.action, reason: r.prefilter.reason, picked: r.prefilter.picked, droppedGroups: r.prefilter.dropped?.groups, droppedCount: r.prefilter.dropped?.count, considered: r.prefilter.considered, searchMs: r.prefilter.searchMs, grabMs: r.prefilter.grabMs });
-    this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'get.episode', target: episodeId, ok: true, detail: { reason, lane, tvdb, seriesId: r.seriesId, episodeId: r.episodeId, addedSeries: r.added, ...(r.prefilter ? { prefilter: r.prefilter.action } : {}) } });
+    this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'get.episode', target: episodeId, ok: true, detail: { reason, lane, tvdb, seriesId: r.seriesId, episodeId: r.episodeId, addedSeries: r.added, ...(r.prefilter ? { prefilter: r.prefilter.action } : {}), ...(r.inFlight ? { inFlight: true } : {}) } });
     this.touchHome(s.userId);
     return this.episodeStatus(s, titleId, episodeId, lane);
   }

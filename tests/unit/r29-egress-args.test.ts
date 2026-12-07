@@ -6,9 +6,9 @@ describe('preview tools go out through the VPN proxy when one is configured', ()
   afterEach(() => (was === undefined ? delete process.env.EGRESS_PROXY : (process.env.EGRESS_PROXY = was)));
   const c = { name: 'android', format: 'best' };
   it('adds --proxy to yt-dlp', () => {
-    process.env.EGRESS_PROXY = 'http://192.168.12.90:8899';
+    process.env.EGRESS_PROXY = 'http://192.168.1.20:8899';
     const a = ytdlpArgs('dQw4w9WgXcQ', c);
-    expect(a[a.indexOf('--proxy') + 1]).toBe('http://192.168.12.90:8899');
+    expect(a[a.indexOf('--proxy') + 1]).toBe('http://192.168.1.20:8899');
   });
   it('adds nothing when unset or off', () => {
     delete process.env.EGRESS_PROXY;

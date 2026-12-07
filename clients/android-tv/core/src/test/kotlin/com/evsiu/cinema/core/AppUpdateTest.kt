@@ -8,7 +8,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class AppUpdateTest {
-    private val base = "http://192.168.12.90:8473"
+    private val base = "http://192.168.1.20:8473"
     private val sha = "a".repeat(64)
     private fun body(vararg extra: String) =
         """{"versionCode":57,"versionName":"0.1.0-main.57","sha256":"$sha","size":12345678,"url":"/get/evsiu-cinema-androidtv.apk","minSdk":25,"package":"com.evsiu.cinema.tv"${extra.joinToString("") { ",$it" }}}"""
@@ -44,7 +44,7 @@ class AppUpdateTest {
     @Test
     fun urlMustStayOnTheConfiguredServer() {
         assertEquals("$base/get/a.apk", AppUpdate.resolveUrl(base, "$base/get/a.apk"))
-        assertEquals(null, AppUpdate.resolveUrl(base, "http://192.168.12.91:8473/get/a.apk"))
+        assertEquals(null, AppUpdate.resolveUrl(base, "http://192.168.1.21:8473/get/a.apk"))
         assertEquals(null, AppUpdate.resolveUrl(base, "file:///sdcard/a.apk"))
         assertEquals("https://media.evsiu.com/get/a.apk", AppUpdate.resolveUrl("https://media.evsiu.com", "/get/a.apk"))
     }

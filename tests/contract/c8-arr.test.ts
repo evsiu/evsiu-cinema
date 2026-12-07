@@ -287,7 +287,7 @@ describe('Preparing: Radarr/Sonarr states through /api/status', () => {
     const w = (await app.inject({ method: 'GET', url: '/api/prepare/weights', headers: H() })).json() as Record<string, { from: string; samples: number; sec: Record<string, number> }>;
     for (const k of ['movie', 'episode', 'season', 'show']) expect(w[k]).toMatchObject({ from: 'seed', samples: 0 });
     expect(Object.keys(w.episode!.sec)).toEqual(['request', 'adding', 'searching', 'chosen', 'fetching', 'importing', 'library', 'verifying']);
-    expect((w as unknown as { seedBasis: string }).seedBasis).toMatch(/unmeasured/);
+    expect((w as unknown as { seedBasis: string }).seedBasis).toMatch(/median of \d+ finished preparations on the NAS/);
   });
 
   it('Sonarr: a series search that found nothing → no releases', async () => {

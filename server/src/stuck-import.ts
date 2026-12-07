@@ -8,7 +8,8 @@
 // Safety: at most 2 removals per tick; an instance whose health reports the download client unavailable is skipped; a title imported in
 // the last 10 minutes is left alone; STUCK_IMPORT=off disables everything.
 // The arr blocklists the release itself, so the heal note recorded here is kind 'timeout' (re-verifiable by the NNTP prober, not a hard fact).
-import { arrCall, envNumber } from './arrhttp';
+import { arrCall } from './arrhttp';
+import { envNumber } from './envparse';
 import { type BlocklistArr, type HealNoteStore } from './blocklist-audit';
 
 export interface StuckConfig {

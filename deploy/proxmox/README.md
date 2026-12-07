@@ -19,7 +19,7 @@ Proxmox host                                   media CT 120 (unprivileged)
 /mnt/evsiu/cache   XFS on zvol nvme-pool/evsiu-cache ──► /srv/cache     rclone VFS cache, head files, Jellyfin cache
                    (sparse 320G, primarycache=metadata)
 nvme-pool:subvol-120-disk-1 (ZFS) ─────────────────────► /srv/appdata   configs + SQLite of every app (vzdump: yes)
-/mnt/evsiu/media   NFS 192.168.12.90:/mnt/tank/media ──► /mnt/media     libraries (symlinks), torrents, kept files
+/mnt/evsiu/media   NFS <NAS_IP>:/mnt/tank/media ──► /mnt/media     libraries (symlinks), torrents, kept files
 /mnt/evsiu/backups NFS …:/mnt/tank/backups ────────────► /mnt/backups   the BFF's nightly ledger backups
 /dev/dri/renderD128 (gid = CT render group) ───────────► /dev/dri/renderD128
 /dev/net/tun ──────────────────────────────────────────► /dev/net/tun   Gluetun
