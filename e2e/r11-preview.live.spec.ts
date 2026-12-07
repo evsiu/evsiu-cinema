@@ -70,8 +70,11 @@ test('web hover: 400 ms stationary hover → panel; the server-direct clip is on
   await signIn(page);
   await page.goto('/?glass=full');
   await serverReady(page);
-  const card = page.locator(`[aria-label="${(await firstMovie(page)).label}"]`).first();
+  const m = await firstMovie(page);
+  const card = page.locator(`[aria-label="${m.label}"]`).first();
   await page.waitForTimeout(1500); // Home has settled (lazy rows; a card moving under the pointer cancels a hover)
+  // a row far down Home draws its cards only once it comes near the screen: bring the row there first
+  await page.locator(`[data-row-id="${m.row}"]`).evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await card.evaluate((e) => e.scrollIntoView({ block: 'center' })); // mid-screen, clear of the top bar
   await page.waitForTimeout(800);
   const box = (await card.boundingBox())!;
