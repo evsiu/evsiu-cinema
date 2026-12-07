@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { StatusResponse } from '../../shared/api';
-import type { HomeData, PlaybackSession, Profile, SearchResults, TitleDetail } from '../../shared/types';
+import type { HomeData, PlaybackSession, Profile, SearchResults, TitleDetail, TitleSummary } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
 import { loadSecret, Signer } from '../../server/src/security';
@@ -306,7 +306,7 @@ describe('My List', () => {
     expect((await app.inject({ method: 'POST', url: '/api/mylist', headers: H(), payload: { titleId: 'tmdb-movie-900003', on: false } })).json()).toEqual({ ok: true, via: 'seerr' });
     const calls = since(n);
     const [add] = find(calls, 'seerr', 'POST', '/api/v1/watchlist');
-    expect(add.body).toEqual({ tmdbId: 900003, mediaType: 'movie' });
+    expect(add.body).toEqual({ tmdbId: 900003, mediaType: 'movie', title: 'The Long Meridian' });
     expect(add.headers['x-api-user']).toBe('1');
     const [del] = find(calls, 'seerr', 'DELETE', '/api/v1/watchlist/900003');
     expect(del.query).toEqual({ mediaType: 'movie' });
@@ -314,6 +314,43 @@ describe('My List', () => {
   it('GET /api/mylist merges favourites + watchlist', async () => {
     const list = (await app.inject({ method: 'GET', url: '/api/mylist', headers: H() })).json() as { id: string }[];
     expect(list.map((t) => t.id)).toEqual(['tmdb-movie-900001', 'tmdb-movie-900002']);
+  });
+  it('a watchlist row Seerr kept without a title is drawn from the title’s own detail (no blank tile)', async () => {
+    fakes.state.watchlist = [{ tmdbId: 900002, mediaType: 'movie', title: '' }];
+    try {
+      await app.inject({ method: 'POST', url: '/api/mylist', headers: H(), payload: { titleId: 'tmdb-movie-900099', on: false } }); // drops the 15 s cache
+      const list = (await app.inject({ method: 'GET', url: '/api/mylist', headers: H() })).json() as TitleSummary[];
+      const ash = list.find((t) => t.id === 'tmdb-movie-900002')!;
+      expect(ash.title).toBe('Ashfall');
+      expect(ash.poster.kind).toBe('url');
+      expect(ash.user?.inMyList).toBe(true);
+    } finally {
+      fakes.state.watchlist = null;
+    }
+  });
+  it('the + is idempotent, carries the title, and the title page shows ✓ for a watchlisted title', async () => {
+    fakes.state.watchlist = [];
+    try {
+      const n = fakes.calls.length;
+      const add = () => app.inject({ method: 'POST', url: '/api/mylist', headers: H(), payload: { titleId: 'tmdb-tv-970007', on: true } });
+      expect((await add()).json()).toEqual({ ok: true, via: 'seerr' });
+      // a second press (another device, a double tap): Seerr answers 409, which is what was asked for
+      const again = await add();
+      expect(again.statusCode, again.body).toBe(200);
+      expect(find(since(n), 'seerr', 'POST', '/api/v1/watchlist')[0].body).toEqual({ tmdbId: 970007, mediaType: 'tv', title: 'Fixture Series 7' });
+      const d = (await app.inject({ method: 'GET', url: '/api/title/show/tmdb-tv-970007', headers: H() })).json() as TitleDetail;
+      expect(d.user?.inMyList).toBe(true);
+      const home = (await app.inject({ method: 'GET', url: '/api/home', headers: H() })).json() as { rows: { id: string; items: { title: { id: string } }[] }[] };
+      expect(home.rows.find((r) => r.id === 'mylist')?.items.map((i) => i.title.id)).toContain('tmdb-tv-970007');
+      const off = () => app.inject({ method: 'POST', url: '/api/mylist', headers: H(), payload: { titleId: 'tmdb-tv-970007', on: false } });
+      expect((await off()).statusCode).toBe(200);
+      expect((await off()).statusCode).toBe(200); // already gone: 404 from Seerr is fine
+      expect(fakes.state.watchlist).toEqual([]);
+      const d2 = (await app.inject({ method: 'GET', url: '/api/title/show/tmdb-tv-970007', headers: H() })).json() as TitleDetail;
+      expect(d2.user?.inMyList).toBeFalsy();
+    } finally {
+      fakes.state.watchlist = null;
+    }
   });
 });
 
