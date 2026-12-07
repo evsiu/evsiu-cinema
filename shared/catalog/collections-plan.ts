@@ -246,7 +246,7 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
   if (!lists.some((l) => l.items.length)) return null;
   const limit = o.limit ?? 20;
   const floors = { movie: s.votes?.movie ?? FLOORS.movie, tv: s.votes?.tv ?? FLOORS.tv };
-  let items = fuse(lists, { now: o.now, floors, languages: s.languages?.length ? s.languages : ['en'], filter: (c) => kinds.includes(c.kind) && fitsRecipe(def, c), limit: Math.max(limit, 40), maxPerCollection: s.order === 'release' || s.titles || def.group === 'studios' ? 99 : 2 });
+  let items = fuse(lists, { now: o.now, floors, languages: s.languages?.length ? s.languages : ['en'], filter: (c) => kinds.includes(c.kind) && fitsRecipe(def, c), limit: Math.max(limit, 40), maxPerCollection: s.order === 'release' || s.titles || def.group === 'studios' || limit > 100 ? 99 : 2 });
   if (s.order === 'release') items = items.slice().sort((a, b2) => (a.date ?? '9999') < (b2.date ?? '9999') ? -1 : (a.date ?? '9999') > (b2.date ?? '9999') ? 1 : 0);
   else if (s.titles && !curated) {
     // a curated list keeps its own order (most recent winner first)

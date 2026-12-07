@@ -182,3 +182,18 @@ describe('holiday tiles only hold the holiday', () => {
     expect(titles('ramadan')).not.toContain('Black Panther');
   });
 });
+
+describe('Christmas tiles hold every Christmas film, not a sample', () => {
+  const def = (id: string) => COLLECTIONS.find((c) => c.id === id)!;
+  it('reads the narrower Christmas tags too (Die Hard is "christmas party", Carry-On "christmas eve"), never the generic "holiday"', () => {
+    for (const id of ['christmas', 'christmas-all', 'christmas-family', 'christmas-romance']) {
+      const kw = (def(id).source.keywords ?? []).join('|').split('|');
+      expect(kw, id).toEqual(expect.arrayContaining(['christmas', 'christmas party', 'christmas eve', 'santa claus']));
+      expect(kw, id).not.toContain('holiday');
+    }
+  });
+  it('Every Christmas Movie reaches far down TMDB (a 40-vote floor: ~800 films, not the 165 most voted)', () => {
+    expect(def('christmas-all').source.votes?.movie).toBeLessThanOrEqual(50);
+    expect(def('christmas-all').group).toBe('seasonal');
+  });
+});

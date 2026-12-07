@@ -984,6 +984,7 @@ halloween-family: Hocus Pocus | The Nightmare Before Christmas | Coraline | Casp
 halloween-supernatural: The Conjuring | Insidious | The Exorcist | Hereditary | The Haunting of Hill House | Poltergeist | Sinister
 thanksgiving: Planes, Trains and Automobiles | Home for the Holidays | Pieces of April | Thanksgiving | Addams Family Values | Free Birds
 christmas: Home Alone | Elf | Love Actually | Die Hard | National Lampoon's Christmas Vacation | It's a Wonderful Life | The Polar Express | A Christmas Story | Klaus | The Holiday
+christmas-all: Home Alone | Elf | Love Actually | Die Hard | National Lampoon's Christmas Vacation | It's a Wonderful Life | The Polar Express | A Christmas Story | Klaus | The Holiday
 christmas-family: The Polar Express | Elf | Klaus | Arthur Christmas | The Muppet Christmas Carol | How the Grinch Stole Christmas | Home Alone
 christmas-romance: Love Actually | The Holiday | While You Were Sleeping | Last Christmas | Serendipity | The Family Stone
 new-year: When Harry Met Sally... | New Year's Eve | About Time | 200 Cigarettes | Trading Places | The Poseidon Adventure

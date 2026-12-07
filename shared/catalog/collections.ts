@@ -124,6 +124,9 @@ const BOTH = (movie?: string, tv?: string) => ({ movie: M(movie), tv: M(tv) });
 // 10752 War, 37 Western. Series: 10759 Action & Adventure, 16, 35, 80, 99, 18, 10751, 10762 Kids, 9648, 10764 Reality,
 // 10765 Sci-Fi & Fantasy, 10768 War & Politics, 37.
 const KIDS_TV = '10751|10762|16';
+/** Christmas as TMDB tags it (Dec 2026 check of 92 well-known Christmas films: "christmas" alone missed Die Hard, Carry-On, Falling for
+ * Christmas...; these narrower tags catch them). Never the generic "holiday" tag: that is Coco, Groundhog Day and Thanksgiving too. */
+const XMAS = 'christmas|santa claus|christmas eve|christmas party|christmas spirit|christmas tree|xmas|saving christmas|christmas romance|christmas music';
 const NOT_KIDS_UNSAFE = [27, 53, 80];
 
 /** Best Picture winners (Academy Awards) — title as TMDB lists it, release year. */
@@ -228,11 +231,13 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'thanksgiving', title: 'Thanksgiving Gatherings', subtitle: 'Family tables, long drives home', group: 'seasonal', theme: 'harvest', priority: 45, window: { event: 'thanksgiving', before: 14, after: 1 },
     source: { movie: M(), tv: M(), keywords: ['thanksgiving'], votes: { movie: 100, tv: 30 } } },
   { id: 'christmas', title: 'Christmas Classics', subtitle: 'The ones you watch every December', group: 'seasonal', theme: 'christmas', priority: 60, window: { from: '11-25', to: '12-31' },
-    source: { movie: M(undefined, { excludeGenres: [27] }), tv: M(), keywords: ['christmas'], votes: { movie: 400, tv: 60 } } },
+    source: { movie: M(undefined, { excludeGenres: [27] }), tv: M(), keywords: [XMAS], votes: { movie: 400, tv: 60 } } },
+  { id: 'christmas-all', title: 'Every Christmas Movie', subtitle: 'Everything set at Christmas, most popular first', group: 'seasonal', theme: 'christmas', priority: 59, window: { from: '11-25', to: '12-31' },
+    source: { movie: M(), tv: M(), keywords: [XMAS], votes: { movie: 40, tv: 10 } } },
   { id: 'christmas-family', title: 'Family Christmas', subtitle: 'Snow, elves and everyone on the sofa', group: 'seasonal', theme: 'christmas', kids: true, priority: 60, window: { from: '11-25', to: '12-31' },
-    source: { movie: M('10751|16'), tv: M(KIDS_TV), keywords: ['christmas'], votes: { movie: 150, tv: 30 } } },
+    source: { movie: M('10751|16'), tv: M(KIDS_TV), keywords: [XMAS], votes: { movie: 150, tv: 30 } } },
   { id: 'christmas-romance', title: 'Festive Romance', subtitle: 'Fairy lights and second chances', group: 'seasonal', theme: 'christmas', priority: 60, window: { from: '11-25', to: '12-31' },
-    source: { movie: M('10749'), keywords: ['christmas'], votes: { movie: 80 } } },
+    source: { movie: M('10749'), keywords: [XMAS], votes: { movie: 80 } } },
   { id: 'new-year', title: 'New Year, New Story', subtitle: 'Countdowns, resolutions and fresh starts', group: 'seasonal', theme: 'newyear', priority: 60, window: { from: '12-26', to: '01-03' },
     source: { movie: M(), titles: T_NEW_YEAR } },
   { id: 'valentines', title: 'Valentine’s Love Stories', subtitle: 'For the two of you', group: 'seasonal', theme: 'valentine', priority: 55, window: { from: '02-01', to: '02-15' },
