@@ -32,6 +32,7 @@ import { categoryOf, effectivePrefs, ORIGINAL_AUDIO, rememberCategory } from '..
 import { LiveTogether } from './together';
 import { ackReport, noteReport, pending, queueReport, type QueuedReport } from '../progress-queue';
 import { adminScoped } from '../../../../shared/links';
+import { creditsStart } from '../../../../shared/up-next-rules';
 
 /** round 8 BFF routes (server/src/routes8.ts) */
 const API8 = {
@@ -765,7 +766,9 @@ export class LiveSource implements CinemaSource {
     // screen in use for the per-profile limit); trailers / previews only ever send the stop.
     if (s.ephemeral && s.preview && event !== 'stop') return;
     const at = Date.now();
-    const q: QueuedReport = { itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, ...(s.durationSec ? { durationSec: s.durationSec } : {}), ...(s.segments?.find((x) => x.type === 'Outro')?.startSec ? { creditsAtSec: s.segments.find((x) => x.type === 'Outro')!.startSec } : {}) };
+    // where the credits start by the players' own rule (a trusted Outro marker, else a credits chapter): the server marks it watched from there
+    const credits = s.durationSec ? creditsStart({ dur: s.durationSec, outroStartSec: s.segments?.find((x) => x.type === 'Outro')?.startSec, chapters: s.chapters ?? [] }) : undefined;
+    const q: QueuedReport = { itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, ...(s.durationSec ? { durationSec: s.durationSec } : {}), ...(credits ? { creditsAtSec: credits } : {}) };
     const kv = typeof localStorage !== 'undefined' ? localStorage : undefined;
     // written first: if the app is killed before the answer, the next launch delivers it (with this time)
     if (kv && !s.ephemeral) queueReport(kv, q);

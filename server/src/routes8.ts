@@ -70,6 +70,14 @@ export interface Watch {
   notifiedAt?: number;
 }
 
+/**
+ * What a "Notify me" watch is waiting for: the episode it was set on (an episode Get), else the title. Asking about the title for an
+ * episode watch said "ready" as soon as ANY episode of the show was on the NAS, so the notification came before the episode had landed.
+ */
+export function watchStatus(c: { status(s: Session, titleId: string, lane: Lane): Promise<StatusResponse>; episodeStatus(s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse> }, s: Session, w: Pick<Watch, 'titleId' | 'lane' | 'episodeId'>): Promise<StatusResponse> {
+  return w.episodeId?.startsWith('tmdbep-') ? c.episodeStatus(s, w.titleId, w.episodeId, w.lane) : c.status(s, w.titleId, w.lane);
+}
+
 /** a title's kind from the client, else what its id says (tmdb-tv-… is a show); jf-… ids can't tell */
 export function kindFor(titleId: string, given?: unknown): TitleKind | undefined {
   if (given === 'movie' || given === 'show') return given;
@@ -381,7 +389,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       const live = [...catalog.sessions.values()].find((x) => x.userId === w.profile);
       const s: Session = live ?? ({ id: `watch:${w.profile}`, token: cfg.jellyfinApiKey, userId: w.profile, profile: { id: w.profile, name: '', avatarSeed: w.profile, isAdmin: false, isKids: false, hasPin: false }, seerrUserId: w.seerrUser, username: '' } as Session);
       try {
-        const st = await catalog.status(s, w.titleId, w.lane);
+        const st = await watchStatus(catalog, s, w);
         if (st.event.step === 'ready') {
           await notifyReady(w);
           done++;
