@@ -38,7 +38,7 @@ Note: the soccer Elo file stops at 2 Nov 2026 and does not update; the rugby one
 - 28/28 leagues: scoreboard and standings 200; news 200 (Premiership and NASCAR return 0 items); leaders where a feed exists.
 - 14/14 sources ok in source health.
 - Page crawl, 43 pages at TV 1080 and phone in Edge: no API errors, CLS 0, no overflow, no broken images, no silhouettes.
-- Live lag (old build: 30 s page poll, 20 s cache): see `local/sports/out/fresh-*.json` on the PC; figures in the PR thread. After deploy the same probe runs at the new 7 s poll.
+- Live lag on the old build (30 s page poll, 20 s cache), measured 7 Dec 19:03 to 20:03 UTC on Serie A, Premier League and La Liga: ESPN showed 8 different scorelines across those games during the hour. Exactly one score change could be timed in both ESPN and the app, and the app showed it 32.6 s after ESPN (Sassuolo v Venezia). The probe never saw the other 7 scorelines in the app (for example Cagliari 1-0 Fiorentina, Arsenal 1-1 Tottenham). Some are scores a game already had when the probe started, which can't be timed. Others were likely a mismatch in how the probe names the teams. That is one sample, so it only backs up the code reading: old worst case about 30 s poll + 20 s cache, about 50 to 60 s. The new build's worst case is 7 s poll + 12 s cache, under 20 s. After deploy, run the same probe (`fresh.cmd <league> 7000 60 <out>`) to measure the new build.
 - Portrait coverage: 100% for NBA, WNBA, NFL, MLB, NHL and the three NCAA leagues; soccer poor (EPL 2/12 photos load, La Liga 0/9, Bundesliga 2/12, Serie A 4/12, Ligue 1 1/8, Liga MX 0/10, UCL 3/11, MLS 17/21); misses show the initials badge.
 
 ## Gaps that need a paid source
