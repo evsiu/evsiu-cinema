@@ -1,7 +1,7 @@
 // Sports audit (Dec 2026, plan 01b phase 3, mutation check): a kids profile gets no odds, no win probability, no prediction and no portrait from
 // ANY sports route, present or future. Every /api/sports route in shared/api.ts is called as the kids profile with every parameter a route reads;
 // each must refuse (403) or answer without any market, model or person-photo field. A new route added to API without the kids guard fails here.
-// Checked by mutation on 7 Dec 2026: making sportsOk() return true for kids turns this file red (see docs/audit-2026-12/sports-matrix.md).
+// Checked by mutation on 7 Dec 2026: making sportsOk() return true for kids turns this file red (see docs/notes/audit-2026-12/sports-matrix.md).
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

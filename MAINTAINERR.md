@@ -72,7 +72,7 @@ the same resume point; Continue Watching kept showing it meanwhile, labelled "On
 
 ## Ephemeral library (the janitor)
 
-Streamed media doesn't stay on the NAS. `server/src/janitor.ts` (policy: `shared/janitor-policy.ts`) runs every
+Streamed media doesn't stay on the NAS. `server/src/pipeline/janitor.ts` (policy: `shared/janitor-policy.ts`) runs every
 `JANITOR_EVERY_MIN` (30) minutes, first 5 minutes after start, and removes files through Radarr / Sonarr:
 
 | What | Leaves when |

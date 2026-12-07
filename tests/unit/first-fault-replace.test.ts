@@ -1,9 +1,9 @@
 // First-fault fast replace (pipeline phase 2, item 6): a file imported minutes ago that faults is judged at once; the replacement is the
 // next verified candidate from the earlier triage, with no new search; the healer's re-search goes through the same prefilter.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Healer, healerConfigFromEnv, type LibFile } from '../../server/src/healer';
-import { MemoryProvenKv, ProvenStore, provenConfigFromEnv } from '../../server/src/proven';
-import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/release-prefilter';
+import { Healer, healerConfigFromEnv, type LibFile } from '../../server/src/pipeline/healer';
+import { MemoryProvenKv, ProvenStore, provenConfigFromEnv } from '../../server/src/pipeline/proven';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/pipeline/release-prefilter';
 import { SONARR, World } from '../pipeline/world';
 
 let w: World;

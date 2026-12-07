@@ -2,8 +2,8 @@
 // (the double grab of 4 Nov), and a running search command blocks another one.
 import { describe, expect, it, vi } from 'vitest';
 import { LiveCatalog } from '../../server/src/catalog';
-import { Coalescer } from '../../server/src/prepare-gate';
-import { Researcher } from '../../server/src/research';
+import { Coalescer } from '../../server/src/pipeline/prepare-gate';
+import { Researcher } from '../../server/src/pipeline/research';
 
 const E = { url: 'http://sonarr', apiKey: 'k' };
 

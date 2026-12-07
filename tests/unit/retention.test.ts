@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { janitorPlan } from '../../shared/janitor-policy';
 import { resumable, type LedgerRow } from '../../shared/ledger';
 import { keepOptionsFromEnv, keepSet, keptBy } from '../../shared/protect';
-import { janitorConfigFromEnv } from '../../server/src/janitor';
-import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/release-prefilter';
-import { ReleaseLedger } from '../../server/src/release-ledger';
+import { janitorConfigFromEnv } from '../../server/src/pipeline/janitor';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/pipeline/release-prefilter';
+import { ReleaseLedger } from '../../server/src/pipeline/release-ledger';
 
 const H = 3_600_000;
 const NOW = Date.parse('2026-11-05T12:00:00Z');

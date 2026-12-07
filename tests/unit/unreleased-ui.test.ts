@@ -3,7 +3,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { ArrTruth } from '../../server/src/arrtruth';
+import { ArrTruth } from '../../server/src/arr/arrtruth';
 import { fromSeerr } from '../../server/src/map';
 import type { SeerrMovieResult, SeerrTvResult } from '../../server/src/seerr';
 import { comingBadge, isUnreleased, tmdbUnreleased, unreleasedFrom, unreleasedLabel } from '../../shared/release-gate';

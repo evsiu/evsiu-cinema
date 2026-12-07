@@ -1,5 +1,5 @@
-// Honest "Preparing" states from Radarr / Sonarr (pure; unit + contract tested in tests/unit/c8-prepare.test.ts and
-// tests/contract/c8-arr.test.ts). Seerr only says "processing" with a download percentage; Radarr/Sonarr know more:
+// Honest "Preparing" states from Radarr / Sonarr (pure; unit + contract tested in tests/unit/prepare.test.ts and
+// tests/contract/arr.test.ts). Seerr only says "processing" with a download percentage; Radarr/Sonarr know more:
 //
 //   queue      GET /api/v3/queue?movieIds= | seriesIds=   status, trackedDownloadState, sizeleft/size, timeleft
 //   history    GET /api/v3/history/movie?movieId= | /history/series?seriesId=   grabbed / downloadFailed / imported

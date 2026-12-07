@@ -1,4 +1,4 @@
-// OPT-IN effects for the swarm loader (docs/swarm-fx-2026-11-05.md): error suite, stage colour, finish effects, livelier gradient.
+// OPT-IN effects for the swarm loader (docs/notes/swarm-fx-2026-11-05.md): error suite, stage colour, finish effects, livelier gradient.
 // Nothing here runs unless a loader asks for it: the default SwarmEngine / composeBalls / shader are untouched, and SwarmEngineFx with no fx
 // input returns exactly the base engine's output (tests/unit/swarm-fx.test.ts). Same rules as the engine: every extra output is a smooth
 // function of time (targets move, state eases), the number of balls is fixed per instance (20 when fx is on, padded with r = 0).
@@ -410,7 +410,7 @@ void main(){
   gl_FragColor=vec4(oc*A,A);
 }`;
 
-// ---- production forms and glyphs (the approved subset of the lab: docs/swarm-fx-integration-2026-11-06.md) -------------------------------------
+// ---- production forms and glyphs (the approved subset of the lab: docs/notes/swarm-fx-integration-2026-11-06.md) -------------------------------------
 // check2 = the tick as two capsules; the glyph set is pause, hourglass, exclamation, question, cross, block, clock, drive (+ wifi-off for >= 200 px with a caption).
 // No padlock (its body and shackle fuse into a bell) and no digit codes (support-style heroes only, not used by the app yet).
 const cap = (x: number, y: number, x2: number, y2: number, r: number, u = 0, c = 0): El => ({ x, y, x2, y2, r, u, c });

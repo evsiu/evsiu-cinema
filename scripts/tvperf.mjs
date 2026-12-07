@@ -1,4 +1,4 @@
-// Fire TV performance audit (docs/firetv-perf-2026-11-06.md). Headless Chromium, TV layout at 1920x1080, CPU throttled.
+// Fire TV performance audit (docs/notes/firetv-perf-2026-11-06.md). Headless Chromium, TV layout at 1920x1080, CPU throttled.
 //   node scripts/tvperf.mjs --base http://127.0.0.1:5783 [--rate 4] [--label after] [--out file.json] [--only home,title,prepare,live,player] [--inventory]
 // Per scenario: requestAnimationFrame gap p50/p95/p99 and the share of gaps over 25 ms, long tasks, and the CDP Performance deltas
 // (layout / style recalc counts and durations, script and task time). --inventory also lists what runs on a TV page: running CSS

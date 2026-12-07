@@ -44,7 +44,7 @@ eARC. Fire TV settings first: *Match Original Frame Rate* **On**, *Dynamic Range
 
 **Applied in round 8** (all three, exactly as below): `detectCaps()` returns the shell's `nativeCaps()`, the player
 hands sessions to `handOffToNative()` (and doesn't pre-buffer under the shell), and `buildApp()` calls
-`registerApkRoutes(app)`. Covered by `tests/contract/c8-apk.test.ts` (`/get/firetv` → 302 → APK through the real BFF,
+`registerApkRoutes(app)`. Covered by `tests/contract/apk.test.ts` (`/get/firetv` → 302 → APK through the real BFF,
 tunnel refused) and `e2e/c8-player.live.spec.ts` (an injected fake `window.evsiuNative`: its caps reach `/api/play`,
 the spec it receives, event reporting, `closed` → back). Deploy side still needs `ANDROID_APK_DIR` (or `_PATH` / `_URL`).
 

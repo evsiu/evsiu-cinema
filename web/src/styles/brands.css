@@ -137,7 +137,7 @@ html.glass-lite .brand-tile {
 /* the season tile: an illustrated scene (components/SeasonScene.tsx) with the label set directly ON it, no box. Readability comes from three things:
    a scrim that belongs to the text block (full strength under every line, eased out above it: so a one-line tile keeps more of its art),
    whose strength --st-a is solved per picture (components/seasonTone.ts: the brightest pixels the label can land on must still give 3.4:1 alone),
-   and a layered shadow on the glyphs. Measured over every scene at 1920 / 1280 / 390: >= 4.5:1 (docs/season-tile-text-2026-11-05.md). */
+   and a layered shadow on the glyphs. Measured over every scene at 1920 / 1280 / 390: >= 4.5:1 (docs/notes/season-tile-text-2026-11-05.md). */
 .brand-tile-season {
   background: #101218;
   --st-a: 0.5; /* safe on any art (white included) until the picture has been read */

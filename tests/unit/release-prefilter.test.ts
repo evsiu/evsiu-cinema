@@ -1,6 +1,6 @@
-// Dead release-group memory + release pre-filter (server/src/release-prefilter.ts); Sonarr is faked.
+// Dead release-group memory + release pre-filter (server/src/pipeline/release-prefilter.ts); Sonarr is faked.
 import { describe, expect, it } from 'vitest';
-import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv, releaseGroupOf, releaseSig, type ArrRelease, type PrefilterConfig } from '../../server/src/release-prefilter';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv, releaseGroupOf, releaseSig, type ArrRelease, type PrefilterConfig } from '../../server/src/pipeline/release-prefilter';
 import { checkArrRequest } from '../contract/arr-spec';
 
 const H = 3_600_000;

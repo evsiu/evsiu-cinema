@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LANDING_WINDOW_MS, LandingScan } from '../../server/src/landing-scan';
+import { LANDING_WINDOW_MS, LandingScan } from '../../server/src/pipeline/landing-scan';
 
 describe('library scan after a download finishes (LandingScan)', () => {
   it('scans while a just-finished download has not landed, and stops once it is on the NAS', () => {

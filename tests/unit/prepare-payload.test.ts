@@ -1,10 +1,10 @@
-// The honest-progress payload (docs/pipeline-assessment-2026-11-05.md): the optional PrepareEvent fields the server adds.
+// The honest-progress payload (docs/notes/pipeline-assessment-2026-11-05.md): the optional PrepareEvent fields the server adds.
 // Backward compatibility is the contract: every field is additive, and the pre-existing ones keep their values.
 import { describe, expect, it } from 'vitest';
 import { detailFromArr, stageFromArr, withStage, type ArrSnapshot } from '../../shared/prepare-stage';
 import type { PrepareEvent } from '../../shared/types';
-import { AltMountQueue, normNzo } from '../../server/src/altmount-queue';
-import { PrepareTracker } from '../../server/src/prepare-track';
+import { AltMountQueue, normNzo } from '../../server/src/pipeline/altmount-queue';
+import { PrepareTracker } from '../../server/src/pipeline/prepare-track';
 
 const NOW = Date.parse('2026-11-05T20:00:00Z');
 const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();

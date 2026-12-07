@@ -1,0 +1,321 @@
+// Hedged per-indexer search (docs/notes/prepare-pipeline-phase2-2026-11-05.md, item 2).
+//
+// Prowlarr answers an interactive search only when ALL its indexers have answered (Task.WhenAll) and every indexer may take 15 s, so one slow
+// or rate-limited indexer (Usenet-Crawler) sets the time of the whole search: 3-8 s on a normal day, 15 s on a bad one. This asks the
+// usenet indexers ONE BY ONE (Prowlarr /api/v1/search?indexerIds=<id>), by ID (tvdbId / tmdbId / imdbId, never by name first), in parallel, and
+// stops waiting at the deadline (HEDGE_DEADLINE_MS, default 2500): what arrived is used now, what arrives later is kept as the fallback
+// (`late`). A 429 / 5xx / timeout parks that indexer for HEDGE_PENALTY_SEC (60). Every indexer query is charged to the shared indexer
+// budget ('user'); an indexer the budget refuses is not asked. The arr's own interactive search still runs (it is the authority on profile,
+// cutoff and rejections): the hedge only starts when that search has not answered after HEDGE_AFTER_MS (default 1200), and the first
+// complete answer wins. Results from here enter the arr through POST /release/push, where the decision engine still decides.
+import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
+import type { ProwlarrEndpoint } from '../usenet/nzb-source';
+import type { ArrRelease, PrefilterRequest } from './release-prefilter';
+import { envNumber, envOff } from '../envparse';
+import type { AuditSink } from '../state';
+
+export interface HedgeConfig {
+  mode: 'off' | 'on';
+  deadlineMs: number;
+  afterMs: number;
+  perIndexerMs: number;
+  penaltyMs: number;
+  indexerCacheMs: number;
+  /** preferred resolution when ranking Prowlarr results (the arr's profile still decides on push) */
+  prefer: string;
+}
+
+
+export function hedgeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): HedgeConfig {
+  const m = (env.HEDGED_SEARCH ?? 'on').toLowerCase();
+  return {
+    mode: envOff(m) ? 'off' : 'on',
+    deadlineMs: envNumber(env.HEDGE_DEADLINE_MS, 2500),
+    afterMs: envNumber(env.HEDGE_AFTER_MS, 1200),
+    perIndexerMs: envNumber(env.HEDGE_INDEXER_MS, 12_000),
+    penaltyMs: envNumber(env.HEDGE_PENALTY_SEC, 60) * 1000,
+    indexerCacheMs: envNumber(env.HEDGE_INDEXER_CACHE_SEC, 600) * 1000,
+    prefer: env.HEDGE_PREFER ?? '1080p',
+  };
+}
+
+export interface HedgeIndexer {
+  id: number;
+  name: string;
+  priority: number;
+}
+
+export interface HedgeQuery {
+  kind: 'tv' | 'movie';
+  tvdbId?: number;
+  tmdbId?: number;
+  imdbId?: string;
+  season?: number;
+  episode?: number;
+  /** only for the ladder rungs that search by name */
+  title?: string;
+  year?: number;
+  /** the ladder's "no ID" rungs set this */
+  byName?: boolean;
+}
+
+export interface Hit extends ArrRelease {
+  source: 'prowlarr';
+}
+
+export interface HedgeResult {
+  hits: Hit[];
+  /** every indexer answered (or failed) before the deadline */
+  complete: boolean;
+  perIndexer: { id: number; name: string; ms: number; status: 'ok' | 'timeout' | 'error' | 'rate-limited' | 'parked' | 'budget' | 'pending'; count: number }[];
+  ms: number;
+  /** the hits of the indexers that were still running at the deadline (resolves when they are all done) */
+  late: Promise<Hit[]>;
+}
+
+interface ProwlarrRow {
+  guid?: string;
+  indexerId?: number;
+  indexer?: string;
+  title?: string;
+  size?: number;
+  protocol?: string;
+  downloadUrl?: string;
+  publishDate?: string;
+  age?: number;
+  ageHours?: number;
+  categories?: { id?: number }[];
+}
+
+const SE_RX = /\bS(\d{1,2})[ ._-]?E(\d{1,3})(?:[ ._-]?E?(\d{1,3}))?\b|\b(\d{1,2})x(\d{2,3})\b/i;
+const PACK_RX = /\bS\d{1,2}\b(?![ ._-]?E\d)|\bSeason[ ._]\d+|\bComplete[ ._]Series\b/i;
+
+/** does this title belong to that episode? (episodes: S01E02 / 1x02 / S01E02E03 multi-episode; a season pack is not an episode) */
+export function titleMatchesEpisode(title: string, season: number, episode: number): boolean {
+  const m = SE_RX.exec(title);
+  if (!m) return false;
+  const s = Number(m[1] ?? m[4]);
+  const e1 = Number(m[2] ?? m[5]);
+  const e2 = m[3] !== undefined ? Number(m[3]) : e1;
+  return s === season && episode >= Math.min(e1, e2) && episode <= Math.max(e1, e2);
+}
+export const looksLikePack = (title: string): boolean => PACK_RX.test(title) && !SE_RX.test(title);
+
+/** a rough preference order for results that never saw the arr's profile: wanted resolution first, web/bluray over the rest, then size; very fresh (< 1 h) posts last (not yet propagated) */
+export function roughRank(h: { title?: string | null; size?: number; ageHours?: number }, prefer = '1080p'): number {
+  const t = (h.title ?? '').toLowerCase();
+  let score = 0;
+  if (t.includes(prefer)) score += 100;
+  else if (/2160p|4k|uhd/.test(t)) score += 40;
+  else if (/1080p/.test(t)) score += 60;
+  else if (/720p/.test(t)) score += 30;
+  if (/web[-. ]?dl|webrip|bluray|blu-ray|remux/.test(t)) score += 20;
+  if (/\b(cam|hdcam|ts|telesync|hdts)\b/.test(t)) score -= 200;
+  if (h.ageHours !== undefined && h.ageHours < 1) score -= 15;
+  score += Math.min(10, (h.size ?? 0) / 1_000_000_000);
+  return score;
+}
+
+/** the ID query for a prefilter request (undefined = no usable id: the arr's own search only) */
+export function queryOf(req: Pick<PrefilterRequest, 'kind' | 'ids' | 'season' | 'episode'>): HedgeQuery | undefined {
+  const i = req.ids;
+  if (!i) return undefined;
+  if (req.kind === 'sonarr') return i.tvdbId || i.imdbId ? { kind: 'tv', tvdbId: i.tvdbId, imdbId: i.imdbId, season: req.season, episode: req.episode } : undefined;
+  return i.tmdbId || i.imdbId ? { kind: 'movie', tmdbId: i.tmdbId, imdbId: i.imdbId } : undefined;
+}
+
+export class HedgedSearch {
+  private idx: { at: number; list: HedgeIndexer[] } | null = null;
+  private parked = new Map<number, number>();
+  readonly lateStore = new Map<string, { at: number; hits: Hit[] }>();
+  counters = { searches: 0, hedged: 0, queries: 0, budgetDenied: 0, parked: 0, lateHits: 0, usedHedge: 0 };
+  /** search durations (ms until the deadline or completion) */
+  readonly durations: number[] = [];
+  private now: () => number;
+
+  constructor(readonly cfg: HedgeConfig, private d: { prowlarr: ProwlarrEndpoint; fetchImpl?: typeof fetch; budget?: SharedIndexerBudget; now?: () => number; audit?: AuditSink }) {
+    this.now = d.now ?? Date.now;
+  }
+
+  get enabled(): boolean {
+    return this.cfg.mode === 'on';
+  }
+
+  private get f(): typeof fetch {
+    return this.d.fetchImpl ?? fetch;
+  }
+  private headers = () => ({ 'X-Api-Key': this.d.prowlarr.apiKey, accept: 'application/json' });
+
+  /** enabled usenet indexers (cached 10 min) */
+  async indexers(): Promise<HedgeIndexer[]> {
+    if (this.idx && this.now() - this.idx.at < this.cfg.indexerCacheMs) return this.idx.list;
+    try {
+      const r = await this.f(`${this.d.prowlarr.url}/api/v1/indexer`, { headers: this.headers(), signal: AbortSignal.timeout(5000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const rows = (await r.json()) as { id?: number; name?: string; enable?: boolean; protocol?: string; priority?: number }[];
+      const list = (Array.isArray(rows) ? rows : []).filter((x) => typeof x.id === 'number' && x.enable !== false && String(x.protocol ?? 'usenet') === 'usenet').map((x) => ({ id: x.id!, name: x.name ?? String(x.id), priority: x.priority ?? 25 })).sort((a, b) => a.priority - b.priority || a.id - b.id);
+      this.idx = { at: this.now(), list };
+      return list;
+    } catch {
+      return this.idx?.list ?? [];
+    }
+  }
+
+  park(id: number): void {
+    this.parked.set(id, this.now() + this.cfg.penaltyMs);
+    this.counters.parked++;
+  }
+
+  private toHit(row: ProwlarrRow, ix: HedgeIndexer): Hit | null {
+    if (!row.guid || !row.title || !row.downloadUrl) return null;
+    if (row.protocol && row.protocol !== 'usenet') return null;
+    return { guid: row.guid, indexerId: row.indexerId ?? ix.id, indexer: row.indexer ?? ix.name, title: row.title, size: row.size, protocol: 'usenet', downloadUrl: row.downloadUrl, publishDate: row.publishDate, ageHours: row.ageHours ?? (row.age !== undefined ? row.age * 24 : undefined), source: 'prowlarr' };
+  }
+
+  private params(q: HedgeQuery, id: number): URLSearchParams {
+    const p = new URLSearchParams({ indexerIds: String(id), limit: '100' });
+    if (q.kind === 'tv') {
+      p.set('type', 'tvsearch');
+      if (!q.byName) {
+        if (q.tvdbId) p.set('tvdbId', String(q.tvdbId));
+        if (q.imdbId) p.set('imdbId', q.imdbId);
+        if (q.tmdbId) p.set('tmdbId', String(q.tmdbId));
+      }
+      if (q.byName && q.title) p.set('query', q.title);
+      if (q.season !== undefined) p.set('season', String(q.season));
+      if (q.episode !== undefined) p.set('ep', String(q.episode));
+    } else {
+      p.set('type', 'movie');
+      if (!q.byName) {
+        if (q.tmdbId) p.set('tmdbId', String(q.tmdbId));
+        if (q.imdbId) p.set('imdbId', q.imdbId);
+      }
+      if (q.byName && q.title) p.set('query', q.year ? `${q.title} ${q.year}` : q.title);
+    }
+    return p;
+  }
+
+  /** the results, filtered to the item asked for and ranked roughly; an ID query that returns nothing is a legitimate empty answer */
+  private shape(q: HedgeQuery, hits: Hit[]): Hit[] {
+    const keep = hits.filter((h) => (q.kind === 'tv' && q.season !== undefined && q.episode !== undefined ? titleMatchesEpisode(h.title ?? '', q.season, q.episode) : true));
+    const seen = new Set<string>();
+    const out: Hit[] = [];
+    for (const h of keep.sort((a, b) => roughRank(b, this.cfg.prefer) - roughRank(a, this.cfg.prefer))) {
+      const k = `${(h.title ?? '').toLowerCase()}|${h.size ?? 0}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(h);
+    }
+    return out;
+  }
+
+  /** ask every usenet indexer, in parallel, by ID; settle at the deadline with what arrived */
+  async search(q: HedgeQuery, consumer: 'user' | 'resolve' | 'canary' = 'user'): Promise<HedgeResult> {
+    this.counters.searches++;
+    const t0 = this.now();
+    const all = await this.indexers();
+    const budget = this.d.budget ?? sharedIndexerBudget();
+    const per: HedgeResult['perIndexer'] = [];
+    const hitsBy: Hit[][] = [];
+    const jobs: Promise<void>[] = [];
+    const pendingIdx = new Set<number>();
+    for (const ix of all) {
+      const rec: HedgeResult['perIndexer'][number] = { id: ix.id, name: ix.name, ms: 0, status: 'pending', count: 0 };
+      per.push(rec);
+      if ((this.parked.get(ix.id) ?? 0) > this.now()) { rec.status = 'parked'; continue; }
+      if (!budget.take(consumer).ok) { rec.status = 'budget'; this.counters.budgetDenied++; continue; }
+      this.counters.queries++;
+      pendingIdx.add(ix.id);
+      jobs.push((async () => {
+        const s = this.now();
+        try {
+          const r = await this.f(`${this.d.prowlarr.url}/api/v1/search?${this.params(q, ix.id)}`, { headers: this.headers(), signal: AbortSignal.timeout(this.cfg.perIndexerMs) });
+          rec.ms = this.now() - s;
+          if (r.status === 429 || r.status === 503) { rec.status = 'rate-limited'; this.park(ix.id); return; }
+          if (!r.ok) { rec.status = 'error'; this.park(ix.id); return; }
+          const rows = (await r.json()) as ProwlarrRow[];
+          const hs = (Array.isArray(rows) ? rows : []).map((x) => this.toHit(x, ix)).filter((x): x is Hit => !!x);
+          rec.status = 'ok';
+          rec.count = hs.length;
+          hitsBy.push(hs);
+        } catch (e) {
+          rec.ms = this.now() - s;
+          rec.status = /timeout|abort/i.test(String((e as Error)?.name) + String((e as Error)?.message)) ? 'timeout' : 'error';
+          this.park(ix.id);
+        } finally {
+          pendingIdx.delete(ix.id);
+        }
+      })());
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<'deadline'>((res) => { timer = setTimeout(() => res('deadline'), this.cfg.deadlineMs); timer.unref?.(); });
+    const all$ = Promise.allSettled(jobs).then(() => 'all' as const);
+    const first = await Promise.race([all$, deadline]);
+    if (timer) clearTimeout(timer);
+    const complete = first === 'all';
+    const hits = this.shape(q, hitsBy.flat());
+    const snapshotN = hitsBy.length;
+    const late = all$.then(() => {
+      const extra = this.shape(q, hitsBy.slice(snapshotN).flat()).filter((h) => !hits.some((x) => x.guid === h.guid));
+      this.counters.lateHits += extra.length;
+      if (extra.length) {
+        const key = JSON.stringify(q);
+        this.lateStore.set(key, { at: this.now(), hits: extra });
+        if (this.lateStore.size > 50) this.lateStore.delete(this.lateStore.keys().next().value as string);
+      }
+      return extra;
+    });
+    const ms = this.now() - t0;
+    this.durations.push(ms);
+    if (this.durations.length > 200) this.durations.shift();
+    return { hits, complete, perIndexer: per, ms, late };
+  }
+
+  /** results the deadline missed, kept for the fallback (e.g. the ladder asks again for the same query) */
+  lateFor(q: HedgeQuery): Hit[] {
+    const e = this.lateStore.get(JSON.stringify(q));
+    return e && this.now() - e.at < 10 * 60_000 ? e.hits : [];
+  }
+
+  summary(): Record<string, unknown> {
+    const d = [...this.durations].sort((a, b) => a - b);
+    return { mode: this.cfg.mode, counters: this.counters, parked: [...this.parked].filter(([, t]) => t > this.now()).map(([id]) => id), searchMs: { n: d.length, p50: d[Math.floor(d.length * 0.5)] ?? null, p95: d[Math.floor(d.length * 0.95)] ?? null } };
+  }
+
+  /**
+   * The ReleasePrefilter `search` hook: race the arr's interactive search with the hedge. The hedge starts only when the arr has not answered
+   * after afterMs; if it has not answered by the deadline either, the hedge's hits are used (pushed through the arr's decision engine) and the
+   * arr's late answer stays available as the fallback.
+   */
+  hook(): (req: PrefilterRequest, arrSearch: () => Promise<ArrRelease[]>) => Promise<ArrRelease[] | { list: ArrRelease[]; late?: Promise<ArrRelease[]> }> {
+    return async (req, arrSearch) => {
+      const q = this.enabled ? queryOf(req) : undefined;
+      const arrP = arrSearch();
+      if (!q) return arrP;
+      arrP.catch(() => undefined);
+      const t0 = this.now();
+      const quick = await Promise.race([arrP.then((l) => ({ l }), (e) => ({ e })), new Promise<'slow'>((r) => { const t = setTimeout(() => r('slow'), this.cfg.afterMs); t.unref?.(); })]);
+      if (quick !== 'slow') {
+        if ('e' in quick) throw quick.e;
+        return quick.l;
+      }
+      this.counters.hedged++;
+      const hedgeP = this.search(q);
+      const remaining = Math.max(0, this.cfg.deadlineMs - (this.now() - t0));
+      const win = await Promise.race([
+        arrP.then((l) => ({ kind: 'arr' as const, l }), () => ({ kind: 'arrfail' as const })),
+        hedgeP.then((h) => ({ kind: 'hedge' as const, h })),
+        new Promise<{ kind: 'deadline' }>((r) => { const t = setTimeout(() => r({ kind: 'deadline' }), remaining + 50); t.unref?.(); }),
+      ]);
+      if (win.kind === 'arr') return win.l;
+      const h = await hedgeP;
+      const rank = (x: Hit) => x;
+      this.d.audit?.add({ actor: 'hedged-search', actorName: 'Hedged search', action: 'search.hedge', target: req.label, ok: h.hits.length > 0, detail: { ms: h.ms, hits: h.hits.length, complete: h.complete, indexers: h.perIndexer.map((p) => `${p.name}:${p.status}:${p.count}:${p.ms}ms`), arrSlow: true } });
+      if (!h.hits.length) return arrP; // nothing from the hedge: wait for the arr
+      this.counters.usedHedge++;
+      const late = arrP.then((l) => l, () => [] as ArrRelease[]);
+      const merged = h.hits.map(rank);
+      return { list: merged, late };
+    };
+  }
+}

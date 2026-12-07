@@ -1,4 +1,4 @@
-// "Preparing" time budget (pure; tests/unit/c8-prepare.test.ts). The page polls /api/status; this decides when to
+// "Preparing" time budget (pure; tests/unit/prepare.test.ts). The page polls /api/status; this decides when to
 // stop pretending it's about to start:
 //
 //   ok     progress is moving, or it's early

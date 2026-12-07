@@ -1,6 +1,6 @@
 // Shared fakes for the pipeline-guard tests: a Sonarr that keeps its own state (blocklist, episodes, files, history) and a media runner
 // that answers ffprobe / ffmpeg from a fake file system. Deterministic: time is a variable, nothing sleeps.
-import type { MediaRunner, ProbeInfo } from '../../server/src/verify';
+import type { MediaRunner, ProbeInfo } from '../../server/src/pipeline/verify';
 
 export type FileKind = 'healthy' | 'degraded' | 'exe' | 'zero' | 'truncated' | 'stub' | 'slow';
 
