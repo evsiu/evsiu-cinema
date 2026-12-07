@@ -40,7 +40,6 @@ export function initSpatialNav(): void {
     pending.length = 0;
     noteOk();
   }, true);
-  window.addEventListener('keyup', (e) => isSelectKey(e) && noteOk(), true);
   // OK held down: Android repeats the key (~every 50 ms after ~0.5 s) and the engine presses the focused control on every keydown, so a held OK
   // toggled a setting back and forth, added a title to My List and removed it, pushed the player route twice. Only the first keydown of a press
   // counts. (The player owns its own keys and may use a held OK; it keeps every repeat. Text fields keep theirs too.)

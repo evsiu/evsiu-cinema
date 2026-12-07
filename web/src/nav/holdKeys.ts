@@ -10,7 +10,7 @@ import { createHold, HOLD_DEFAULT_MS, HOLD_SPEEDS, type Hold } from './hold';
 import { layerOpen, onLayerClosed, openFor, shakeTile } from '../components/subtileStore';
 import { load, save } from '../data/store';
 import { toastActionPending } from './toastKey';
-import { appClick, noteOk } from './okPress';
+import { appClick } from './okPress';
 
 const ARROW_GUARD_MS = 250;
 const MOVE_SLOP = 10;
@@ -94,7 +94,6 @@ export function initHold(): void {
         return;
       }
       const sel = isSelectKey(e);
-      if (sel && !e.repeat) noteOk(); // the D-pad engine's own note never runs when this listener swallows the key
       // while the machine is busy with an Enter that began on a tile (charging, or the layer it opened with the key still down), every
       // Enter keydown (its auto-repeat) is swallowed here: the D-pad engine must not press the layer's first item
       if (sel && keyHold && keyHold.phase() !== 'idle') {
@@ -134,7 +133,6 @@ export function initHold(): void {
     'keyup',
     (e) => {
       if (!isSelectKey(e) || !keyHold || keyHold.phase() === 'idle') return;
-      noteOk();
       e.preventDefault();
       e.stopImmediatePropagation();
       keyHold.up();
