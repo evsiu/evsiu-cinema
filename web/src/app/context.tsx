@@ -1,3 +1,4 @@
+import { refreshMyList } from '../data/myList';
 import { sweepIntents } from './pendingRec';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CinemaSource, Profile, Settings } from '../../../shared/types';
@@ -146,6 +147,8 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
     return () => mq.removeEventListener?.('change', f);
   }, []);
 
+  // My List membership (every + / ✓): read for the profile, again whenever pages refresh (a toggle, a playback stop)
+  useEffect(() => void refreshMyList(source, profile?.id, version ? 0 : 5000), [source, profile?.id, version]);
   // the page cache is per profile; a bump marks every entry stale (refetched in the background on the next visit)
   setPageScope(profile?.id, version);
   const value = useMemo(() => ({ source, profile, setProfile, settings, setSettings, toast, toasts, version, bump, theme }), [source, profile, setProfile, settings, setSettings, toast, toasts, version, bump, theme]);

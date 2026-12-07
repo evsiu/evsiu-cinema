@@ -2,6 +2,7 @@
 // and the builder turns (ctx, env) into the list. All filtering (kids profile, hide scores, offline, state of the title) happens HERE,
 // before the layer opens: an empty list means the tile shakes ("No options") instead of opening an empty layer.
 // Pure module (no React, no DOM) so it is unit tested directly.
+import { isListed } from '../data/myList';
 import { playCta } from '../../../shared/resume';
 import { isPlayable } from '../../../shared/availability';
 import { isUnreleased } from '../../../shared/release-gate';
@@ -110,7 +111,7 @@ function titleItems(t: TitleSummary, env: SubtileEnv): SubtileItem[] {
     out.push({ id: 'play', label: cta.label, hint: cta.left || undefined, icon: 'play', run: () => env.go(playPath(t)) });
   }
   out.push({ id: 'details', label: `Go to ${kindWord(t)}`, hint: t.year ? String(t.year) : undefined, icon: 'info', run: () => env.go(titlePath(t)) });
-  const listed = !!t.user?.inMyList;
+  const listed = isListed(t);
   out.push({
     id: 'list',
     label: listed ? 'Remove from My List' : 'Add to My List',
