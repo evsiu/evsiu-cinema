@@ -25,6 +25,7 @@ process.env.FFPROBE = process.env.FFPROBE ?? 'ffprobe';
 process.env.YTDLP_BIN = join(root, 'tests/fixtures/fake-yt-dlp.mjs');
 process.env.FAKE_YTDLP_MEDIA = `http://127.0.0.1:${port}/__fake/yt/reel`;
 process.env.PREVIEW_YTDLP_AUTOUPDATE = '0';
+process.env.FAKE_YTDLP_ACODEC = process.env.FAKE_YT_H264 === '1' ? 'mp4a.40.2' : 'opus';
 const reelMp4 = readFileSync(join(root, process.env.FAKE_YT_H264 === '1' ? 'web/src/assets/media/reel.mp4' : 'web/src/assets/media/reel.webm'));
 const fakes = await startFakes({
   warmFile: { path: remoteFile, size: statSync(remoteFile).size },

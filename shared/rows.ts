@@ -1,5 +1,6 @@
 // Home-row builders. Pure; MockSource composes them over its catalog and the BFF over Jellyfin + Seerr data.
 import { allowedForProfile, isOnNas } from './filters';
+import { isUnreleased } from './release-gate';
 import { titleKeys } from './upnext';
 import type { Episode, Profile, Row, RowItem, TitleSummary } from './types';
 
@@ -113,6 +114,9 @@ export function pickHero(titles: TitleSummary[], n = 5, now: number = Date.now()
       if (days >= -14 && days <= 120) s += 25 * (1 - Math.max(0, days) / 120); // fresh: just out or about to be
       else if (days > 120 && days < 365) s += 6;
     }
+    // not out yet: the hero's button would read "Not available". The hero is the one slot that must be playable, so an unreleased title
+    // only leads when nothing released is left (the "Coming ..." rows still show it, with its date)
+    if (isUnreleased(t, now) || (rel && rel > now)) s -= 80;
     if (isOnNas(t)) s += 20; // ready to press play beats "request it"
     if (t.score) s += Math.max(0, Math.min(10, (t.score - 5.5) * 2.5)); // quality, only above a middling 5.5
     if (t.official && Object.keys(t.official).length) s += 8; // sits on an official chart

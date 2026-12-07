@@ -52,23 +52,10 @@ test('Up Next: Clear all asks first, then empties the list and Undo restores it;
   await expect(page.getByTestId('row-upnext')).toHaveCount(0);
 });
 
-test('Recently played: Manage removes one title, Clear all asks and empties the row; Undo works', async ({ page }) => {
+test('Home has no Recently played row (Edison, 7 Dec 2026); Up Next stays', async ({ page }) => {
   await signIn(page);
-  const row = page.getByTestId('row-recent');
-  await expect(row).toBeVisible();
-  const firstId = (await row.locator('.poster-card').first().getAttribute('data-testid'))!;
-  await shot(page, 'recent');
-  await page.getByTestId('manage-recent').click();
-  await row.locator('.poster-card').first().click();
-  await expect(row.locator(`[data-testid="${firstId}"]`)).toHaveCount(0);
-  await page.getByTestId('toast-action').click();
-  await expect(row.locator(`[data-testid="${firstId}"]`)).toHaveCount(1);
-  await page.getByTestId('manage-clear-recent').click();
-  await expect(page.getByTestId('clear-text-recent')).toContainText('Nothing is deleted');
-  await page.getByTestId('clear-confirm-recent').click();
-  await expect(page.getByTestId('row-recent')).toHaveCount(0);
-  // Up Next is untouched by clearing Recently played
   await expect(page.getByTestId('row-upnext')).toBeVisible();
+  await expect(page.getByTestId('row-recent')).toHaveCount(0);
 });
 
 test('Hold-Select style option: the Up Next card menu offers Remove (the older path still works)', async ({ page }) => {
