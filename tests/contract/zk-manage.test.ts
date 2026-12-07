@@ -57,23 +57,22 @@ afterAll(async () => {
 });
 
 describe('Up Next and Recently played: remove one, clear all, undo (per profile; nothing deleted)', () => {
-  it('Remove from Recently played hides that title only; playing it again brings it back; another profile is unaffected', async () => {
+  it('Home has no Recently played row (Edison, 7 Dec 2026); a removal still hides the title from Up Next only for this profile, and playing it again brings it back', async () => {
     const edison = J.IDS.edison;
     await rows(); // the profile's home snapshot exists, so touchHome rebuilds it
     ep(edison, 970001, 1, Date.now() - 3 * DAY, { played: true });
     ep(edison, 970002, 1, Date.now() - DAY, { pos: 1200 });
     ep(edison, 970003, 1, Date.now() - 2 * 3600_000, { played: true });
     catalog.touchHome(edison);
-    expect(ids((await rows()).find((r) => r.id === 'recent'))).toEqual(['tmdb-tv-970003', 'tmdb-tv-970002', 'tmdb-tv-970001']);
+    expect((await rows()).find((r) => r.id === 'recent')).toBeUndefined();
+    expect(ids((await rows()).find((r) => r.id === 'upnext'))).toContain('tmdb-tv-970002');
     const before = catalog.state.ledger.all().length;
     expect((await post('/api/recent/remove', { titleId: 'tmdb-tv-970002' })).statusCode).toBe(200);
-    expect(ids((await rows()).find((r) => r.id === 'recent'))).toEqual(['tmdb-tv-970003', 'tmdb-tv-970001']);
-    // removing from either list removes it from the other too, and no ledger row went
+    // one list for removal: gone from Up Next too, and no ledger row went
     expect(ids((await rows()).find((r) => r.id === 'upnext'))).not.toContain('tmdb-tv-970002');
     expect(catalog.state.ledger.all().length).toBe(before);
     expect(audit('recent.remove')[0]).toMatchObject({ ok: true, target: 'tmdb-tv-970002' });
     // the marker is stored server side (every device of the profile), and not for anyone else
-    expect([...catalog.state.ledger.dismissed('recent', edison).keys()]).toEqual(['tmdb:show:970002']);
     expect([...catalog.state.ledger.dismissed('upnext', edison).keys()]).toEqual(['tmdb:show:970002']);
     expect(catalog.state.ledger.dismissed('recent', J.IDS.kids).size).toBe(0);
     // new watching re-adds it
@@ -81,24 +80,7 @@ describe('Up Next and Recently played: remove one, clear all, undo (per profile;
     ep(edison, 970002, 1, Date.now(), { pos: 1500 });
     await new Promise((r) => setTimeout(r, 15));
     catalog.touchHome(edison);
-    expect(ids((await rows()).find((r) => r.id === 'recent'))).toContain('tmdb-tv-970002');
-    // undo of the removal of another title
-    await post('/api/recent/remove', { titleId: 'tmdb-tv-970001' });
-    expect(ids((await rows()).find((r) => r.id === 'recent'))).not.toContain('tmdb-tv-970001');
-    expect((await post('/api/recent/restore', { titleIds: ['tmdb-tv-970001'] })).statusCode).toBe(200);
-    expect(ids((await rows()).find((r) => r.id === 'recent'))).toContain('tmdb-tv-970001');
-  });
-
-  it('Clear Recently played reports the previous cut-off, and restore puts it back', async () => {
-    const edison = J.IDS.edison;
-    const shownBefore = ((await rows()).find((x) => x.id === 'recent')?.items ?? []).map((i) => i.title.id);
-    const r = await post('/api/recent/clear', {});
-    const prev = (r.json() as { prevClearedAt: number }).prevClearedAt;
-    expect(prev).toBe(0);
-    expect((await rows()).find((x) => x.id === 'recent')).toBeUndefined();
-    expect((await post('/api/recent/restore', { clearedAt: prev, titleIds: shownBefore })).statusCode).toBe(200);
-    expect(ids((await rows()).find((x) => x.id === 'recent')).length).toBeGreaterThan(0);
-    expect(catalog.state.ledger.recentClearedAt(edison)).toBe(0);
+    expect(ids((await rows()).find((r) => r.id === 'upnext'))).toContain('tmdb-tv-970002');
   });
 
   it('Up Next: Remove drops one item, Clear all drops the list, Undo restores it; the media ledger is untouched and new watching re-adds', async () => {

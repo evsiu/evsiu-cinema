@@ -817,6 +817,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     private fun markStarted() {
         started = true
+        recovery.played = true
         audioHealth.restart()
         emit(PlayerEvents.START)
         clock.reset(SystemClock.elapsedRealtime())
@@ -881,6 +882,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 ui.postDelayed(retryRun, a.delayMs)
             }
             RecoveryStep.RESESSION -> failOver(error, f, PlayerEvents.RECOVER_RESESSION, a.reason)
+            RecoveryStep.REMUX -> failOver(error, f, PlayerEvents.RECOVER_REMUX, a.reason)
             RecoveryStep.WEB_FALLBACK -> failOver(error, f, PlayerEvents.RECOVER_WEB, a.reason)
             RecoveryStep.GIVE_UP -> failOver(error, f, null, a.reason)
         }

@@ -23,7 +23,7 @@ import { API, prepareEventFrom, type FaultBody, type PrepareCancelResult, type P
 import { availabilityFromSeerr } from '../../shared/availability';
 import { allowedForProfile, applyFilters, certLevel, isOnNas } from '../../shared/filters';
 import { GENRES, genreById, jellyfinGenreNames } from '../../shared/genres';
-import { dropDismissed, filterRowsForProfile, mergeDismissed, myListRow, pickHero, readyRow, recentRow } from '../../shared/rows';
+import { dropDismissed, filterRowsForProfile, mergeDismissed, myListRow, pickHero, readyRow } from '../../shared/rows';
 import { upNextRow, withoutKnownShows } from '../../shared/upnext';
 import { correctQuery } from '../../shared/search/fuzzy';
 import { discoverParams, discoverParamsFromQuery } from '../../shared/search/discover';
@@ -168,6 +168,9 @@ export interface PlayOptions {
   rClientMbps?: number;
   /** the last session failed to decode (or the device has no HEVC): live channels must not be an HEVC-only source */
   avc?: boolean;
+  /** the client's player hit a damaged spot in the direct-played file: Jellyfin remuxes it to HLS (ffmpeg reads past what the
+   *  device's demuxer stops at); video and audio are still copied where the device plays them */
+  noDirect?: boolean;
   /** round 11: a muted trailer preview (with extra: 'trailer') — never counts as a screen against the stream limit */
   preview?: boolean;
   /** a download for offline use (server/src/downloads.ts): starts at 0, writes no progress, takes no screen, no pre-buffer */
@@ -775,7 +778,7 @@ export class LiveCatalog {
       ),
     );
     const mergedP = this.mergedRows(s, (b) => this.merged!.home({ kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, ...b }), deadline, 'home');
-    const ledgerP = resumeEntriesP.then((re) => bounded(this.ledgerUpNext(s, re.map((e) => e.title.id), deadline, late), { inProgress: [], next: [], recent: [] }));
+    const ledgerP = resumeEntriesP.then((re) => bounded(this.ledgerUpNext(s, re.map((e) => e.title.id), deadline, late), { inProgress: [], next: [] }));
     const bywP = resumeP.then((resume) => bounded(this.becauseYouWatched(s, resume.find((x) => x.Type === BaseItemKind.Movie && x.ProviderIds?.Tmdb), deadline, late), null));
     const reqP = bounded(this.requestedRow(s), null);
     const extraP = this.homeExtra ? bounded(this.homeExtra(s), null) : Promise.resolve(null);
@@ -803,7 +806,7 @@ export class LiveCatalog {
     const readyShown = dropDismissed(ready, mergeDismissed(dUp, dRecent), act);
     const rows: (Row | null)[] = [
       dropDismissed(upNext, dUp, act),
-      dropDismissed(recentRow([...fromLedger.recent, ...resumeEntries], { maxAgeDays: this.progress.recentDays, clearedAt: this.state.ledger.recentClearedAt(s.userId) }), dRecent, act),
+      // no "Recently played" row on Home (Edison, 7 Dec 2026): Up Next already holds what is in progress
       ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, readyShown, ...seasonal] : [r])),
       byw,
       myListRow(myList),
@@ -2535,10 +2538,11 @@ export class LiveCatalog {
     const preview = o.extra === 'trailer' || !!o.download || (isLive && !!o.preview);
     if (!preview) this.checkStreams(s);
     // PlaybackInfo: the BFF's RAM cache answers repeat direct plays (Jellyfin is the slowest upstream call on this path)
-    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}`;
+    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect ? ':nd' : ''}`;
     // PBINFO_CACHE=off: every Play asks Jellyfin (TTFF measurements of a first play)
     // a track other than the file's default can't be direct played: ask for the transcode at once instead of asking twice
     const needNoDirect = (() => {
+      if (o.noDirect && !isLive) return true;
       if (isLive || audioIndex === undefined) return false;
       const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
       const def = auds.find((x) => x.IsDefault) ?? auds[0];
@@ -3274,8 +3278,8 @@ export class LiveCatalog {
    * Continue Watching / Up Next entries that only the ledger knows: titles evicted from the NAS (or not re-imported
    * yet) that this profile was in the middle of, and the next episode of series whose last episode they finished.
    */
-  async ledgerUpNext(s: Session, alreadyShown: string[], _deadline?: number, _onPartial?: () => void): Promise<{ inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[]; next: { title: TitleSummary; episode: Episode; fresh?: boolean; lastPlayed?: string }[]; recent: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[]; nextMovies?: { title: TitleSummary; collection: string }[]; knownShows?: string[] }> {
-    const empty = { inProgress: [], next: [], recent: [], nextMovies: [], knownShows: [] };
+  async ledgerUpNext(s: Session, alreadyShown: string[], _deadline?: number, _onPartial?: () => void): Promise<{ inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[]; next: { title: TitleSummary; episode: Episode; fresh?: boolean; lastPlayed?: string }[]; nextMovies?: { title: TitleSummary; collection: string }[]; knownShows?: string[] }> {
+    const empty = { inProgress: [], next: [], nextMovies: [], knownShows: [] };
     if (!this.cs) return empty;
     const idx = await this.tmdbIndex();
     // the ledger is authoritative for what it knows: a show Jellyfin's resume list also carries is still built here (the row dedupes by title and the newer play wins)
@@ -3301,17 +3305,7 @@ export class LiveCatalog {
     const rows = [...this.progress.continueRows(s.userId).filter((r) => r.kind === 'movie'), ...places.filter((p) => p.kind === 'resume').map((p) => p.row)].sort((a, b) => rowActivity(b) - rowActivity(a)).slice(0, 60);
     const firsts = rows;
     const nextRows = places.flatMap((p) => (p.kind === 'next' ? [{ last: p.row, season: p.season, episode: p.episode, at: p.at, again: false }] : p.kind === 'again' ? [{ last: p.row, season: p.row.season!, episode: p.row.episode!, at: p.at, again: true }] : [])).slice(0, 60);
-    // Recently played: every title this profile started or finished in the last RECENT_PLAYED_DAYS (30), whatever the percentage (Continue Watching hides < 5 % and > 90 %); one per show, newest first
-    const recentRows = this.progress.recentRows(s.userId, { limit: 20 });
-    const [details, nextDetails, recentDetails] = await Promise.all([Promise.all(firsts.map((r) => titleOf(r))), Promise.all(nextRows.map((n) => titleOf(n.last))), Promise.all(recentRows.map((r) => titleOf(r)))]);
-    const recent: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[] = [];
-    for (const [i, r] of recentRows.entries()) {
-      const x = recentDetails[i];
-      if (!x) continue;
-      const pr = r.played ? 1 : rowProgress(r);
-      const t = { ...x.t, user: { ...x.t.user, progress: pr, positionSec: r.positionSec } };
-      recent.push({ title: t, episode: r.kind === 'episode' ? epStub(t, r.tmdb!, r.season!, r.episode!, r) : undefined, progress: pr, lastPlayed: new Date(rowActivity(r)).toISOString() });
-    }
+    const [details, nextDetails] = await Promise.all([Promise.all(firsts.map((r) => titleOf(r))), Promise.all(nextRows.map((n) => titleOf(n.last)))]);
     for (const [i, r] of firsts.entries()) {
       const x = details[i];
       if (!x) continue;
@@ -3381,8 +3375,8 @@ export class LiveCatalog {
       if (img) x.episode = { ...ep, still: img };
       return x;
     };
-    await Promise.all([...inProgress, ...next, ...recent].map(withStill));
-    return { inProgress, next, recent, nextMovies, knownShows: this.progress.knownShows(s.userId) };
+    await Promise.all([...inProgress, ...next].map(withStill));
+    return { inProgress, next, nextMovies, knownShows: this.progress.knownShows(s.userId) };
   }
 
   private logoKey(t: TitleSummary): string | undefined {

@@ -469,7 +469,6 @@ export class MockSource implements CinemaSource {
     const seasonal = (await this.sm()).seasonalRows();
     const rows: (Row | null)[] = [
       upShown && upShown.items.length ? upShown : null,
-      this.recentPlayedRow(),
       ...disc.rows,
       nas.length >= 4 ? { id: 'nas', title: 'On Your NAS', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: '/browse?where=nas', note: `Plays instantly · ${LIBRARY_NOTE}` } : null,
       ...seasonal,
@@ -1066,7 +1065,7 @@ export class MockSource implements CinemaSource {
   }
 
   // ---------- playback ----------
-  async startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; extra?: string; lane?: Lane; maxBitrateMbps?: number; subtitleIndex?: number; burnInSubtitles?: boolean; rClientMbps?: number; avc?: boolean } = {}): Promise<PlaybackSession> {
+  async startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; extra?: string; lane?: Lane; maxBitrateMbps?: number; subtitleIndex?: number; burnInSubtitles?: boolean; rClientMbps?: number; avc?: boolean; noDirect?: boolean; webEngine?: boolean } = {}): Promise<PlaybackSession> {
     // BFF + Jellyfin PlaybackInfo; a RAM-warm title's PlaybackInfo is already cached in the BFF
     const cache = this.cacheState(titleId);
     if (cache === 'ram' && !opts.extra) await this.lat(20, 60);

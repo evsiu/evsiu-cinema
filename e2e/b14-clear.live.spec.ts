@@ -1,5 +1,5 @@
 // Batch 14 (live-fake stack: fake Jellyfin / Seerr / Radarr, never a real NAS): Settings "Clear all downloaded media" counts first and only
-// deletes after the confirmation; Settings "Recently played" clears the row. Neither touches what you have watched.
+// deletes after the confirmation. It never touches what you have watched.
 import { expect, test, type Page } from '@playwright/test';
 
 test.describe.configure({ mode: 'serial' });
@@ -34,26 +34,3 @@ test('Clear all downloaded media: the count comes first, nothing is deleted unti
   expect(fake.problems).toEqual([]);
 });
 
-test('Recently played: Clear asks first, empties the row; what it showed also leaves Up Next (one list for removal); Restore puts it back', async ({ page }) => {
-  await signIn(page);
-  // what the row shows before the clear (the restore below puts exactly this back, so later specs on this server still see Up Next)
-  const shown = await page.locator('[data-row-id="recent"] [data-testid^="card-"]').evaluateAll((es) => es.map((e) => e.getAttribute('data-testid')!.slice('card-'.length)));
-  expect(shown.length).toBeGreaterThan(0);
-  await page.goto('/settings');
-  await page.getByTestId('recent-clear').click();
-  const cleared = page.waitForResponse((r) => r.url().includes('/api/recent/clear'));
-  await page.getByTestId('recent-clear-confirm').click();
-  const res = await cleared;
-  const { prevClearedAt } = (await res.json()) as { prevClearedAt?: number };
-  // the profile's session header, as the app sends it
-  const auth = Object.fromEntries(Object.entries(res.request().headers()).filter(([k]) => /session/i.test(k)));
-  await expect(page.getByText(/Recently played cleared/)).toBeVisible();
-  await page.goto('/');
-  await expect(page.getByTestId('home')).toBeVisible();
-  await expect(page.locator('[data-row-id="recent"]')).toHaveCount(0);
-  // nothing was deleted: the restore (the same call an Undo makes) brings the titles back
-  const r = await page.request.post('/api/recent/restore', { data: { titleIds: shown, clearedAt: prevClearedAt ?? 0 }, headers: auth });
-  expect(r.ok()).toBe(true);
-  await page.reload();
-  await expect(page.locator('[data-row-id="upnext"]')).toBeVisible();
-});

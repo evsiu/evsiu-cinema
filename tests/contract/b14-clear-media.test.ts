@@ -211,7 +211,7 @@ describe('Clear Recently played (this profile only; the row only)', () => {
     catalog.state.ledger.record(profile, { key: `ep:tmdb:${tmdb}:s1e${e}`, kind: 'episode', tmdb, season: 1, episode: e, title: `Fixture Series ${tmdb - 970000}`, durationSec: 3000, positionSec: o.pos ?? 0, played: o.played, at, source: 'report' });
   const rowIds = async (s = admin) => ((await app.inject({ method: 'GET', url: '/api/home', headers: H(s) })).json() as HomeData).rows;
 
-  it('Up Next: the most recently played show first, each at the episode to resume; Recently played agrees; the clear empties only that row', async () => {
+  it('Up Next: the most recently played show first, each at the episode to resume; Home has no Recently played row', async () => {
     const edison = J.IDS.edison;
     // three shows: 970001 finished E2 three days ago, 970002 part-way through E1 a day ago, 970003 finished E1 two hours ago (never E4, which is also on the NAS)
     ep(edison, 970001, 1, Date.now() - 4 * DAY, { played: true });
@@ -223,25 +223,7 @@ describe('Clear Recently played (this profile only; the row only)', () => {
     const up = rows.find((r) => r.id === 'upnext')!;
     const mine = up.items.filter((i) => /^tmdb-tv-97000[123]$/.test(i.title.id));
     expect(mine.map((i) => [i.title.id, i.caption])).toEqual([['tmdb-tv-970003', 'Next · S1 · E2'], ['tmdb-tv-970002', 'Resume S1 · E1'], ['tmdb-tv-970001', 'Next · S1 · E3']]);
-    const recent = rows.find((r) => r.id === 'recent')!;
-    expect(recent.items.map((i) => i.title.id).filter((id) => /^tmdb-tv-97000[123]$/.test(id))).toEqual(['tmdb-tv-970003', 'tmdb-tv-970002', 'tmdb-tv-970001']);
-    // another profile's history is its own
-    const before = catalog.state.ledger.all().length;
-    expect((await app.inject({ method: 'POST', url: '/api/recent/clear', headers: H(kids) })).statusCode).toBe(200);
-    expect((await rowIds()).find((r) => r.id === 'recent')?.items.length).toBe(recent.items.length);
-    // the clear
-    const res = await app.inject({ method: 'POST', url: '/api/recent/clear', headers: H() });
-    expect(res.statusCode).toBe(200);
-    rows = await rowIds();
+    // no Recently played row on Home (Edison, 7 Dec 2026)
     expect(rows.find((r) => r.id === 'recent')).toBeUndefined();
-    // the history itself is untouched; the three lists are one list now, so Up Next lets go of those titles too
-    expect(catalog.state.ledger.all().length).toBe(before);
-    const up2 = rows.find((r) => r.id === 'upnext');
-    expect((up2?.items ?? []).filter((i) => /^tmdb-tv-97000[123]$/.test(i.title.id))).toEqual([]);
-    expect(audit('recent.clear')[0]).toMatchObject({ ok: true });
-    // playing a show again brings it back to the row (and only it)
-    ep(edison, 970001, 3, Date.now() + 1000, { pos: 600 });
-    catalog.touchHome(edison);
-    expect((await rowIds()).find((r) => r.id === 'recent')!.items.map((i) => i.title.id).filter((id) => /^tmdb-tv-97000/.test(id))).toEqual(['tmdb-tv-970001']);
   });
 });

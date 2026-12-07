@@ -7,6 +7,7 @@ import { scrollTo as animateScroll } from './scrollAnim';
 import { focusKick } from './focusfx';
 import { OPPOSITE, pickFirst, pickNext, type Box, type Cand, type Dir } from './dpad';
 import { dirOfKey, isBackKey, isSelectKey } from './keys';
+import { noteOk, pressGuard } from './okPress';
 import { inputIsTouch, railRevealLeft } from './railReveal';
 import { noteFocus } from './restore';
 import './perfProbe';
@@ -31,6 +32,14 @@ export function initSpatialNav(): void {
   // Enter: 13 / 'Enter', plus Android's DPAD_CENTER (23) for a shell that forwards the raw code
   setKeyMap({ left: [], right: [], up: [], down: [], enter: [13, 'Enter', 23] });
   window.addEventListener('keydown', onArrowKey);
+  // OK presses what is on screen now. Arrow presses still waiting for their frame (the governor below) are not on screen yet: OK drops them
+  // instead of running first and moving on afterwards. And the press is noted so the click a TV web view may send for the same OK
+  // (to the DOM-focused element, which follows the ring a frame later) cannot press a different control (see pressGuard).
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || !isSelectKey(e)) return;
+    pending.length = 0;
+    noteOk();
+  }, true);
   // OK held down: Android repeats the key (~every 50 ms after ~0.5 s) and the engine presses the focused control on every keydown, so a held OK
   // toggled a setting back and forth, added a title to My List and removed it, pushed the player route twice. Only the first keydown of a press
   // counts. (The player owns its own keys and may use a held OK; it keeps every repeat. Text fields keep theirs too.)
@@ -553,7 +562,13 @@ export function Focusable({ as = 'button', focusKey, className = '', style, chil
       ref,
       className: `focusable ${className}${focused ? ' is-focused' : ''}${unavailable ? ' is-unavailable' : ''}`,
       style,
-      onClick: disabled ? undefined : activation(unavailable, onEnter, onBlocked),
+      onClick: disabled ? undefined : (e: React.MouseEvent) => {
+        if (e.detail === 0 && pressGuard()) {
+          e.preventDefault();
+          return;
+        }
+        activation(unavailable, onEnter, onBlocked)?.();
+      },
       'aria-label': unavailable && label ? `${label}, ${unavailable}` : label,
       'aria-disabled': unavailable ? true : undefined,
       'data-testid': testId,

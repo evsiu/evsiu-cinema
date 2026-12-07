@@ -16,11 +16,20 @@ export function setQueryParam(url: string, key: string, value: string | number |
   return rest.length ? `${path}?${rest.join('&')}` : path;
 }
 
-/** the Jellyfin transcode URL for another play session / start position (StartTimeTicks is left out at 0, as Jellyfin does) */
+/** an HLS playlist URL (Jellyfin's dynamic HLS: master.m3u8 / main.m3u8) */
+const isHlsUrl = (url: string) => /\.m3u8(\?|$)/i.test(url);
+
+/**
+ * The Jellyfin transcode URL for another play session / start position (StartTimeTicks is left out at 0, as Jellyfin does).
+ * An HLS URL never carries StartTimeTicks: Jellyfin builds its own HLS URLs without it (the player seeks to the start), and its
+ * segment endpoint answers 400 "StartTimeTicks is not allowed" to every segment of a playlist that has it. Re-aiming a cached
+ * answer with it was the endless spinner on a second resume of the same episode (7 Dec 2026).
+ */
 export function retargetTranscodeUrl(url: string, o: { playSessionId?: string; startSec?: number }): string {
   let u = url;
   if (o.playSessionId !== undefined) u = setQueryParam(u, 'PlaySessionId', o.playSessionId);
-  if (o.startSec !== undefined) u = setQueryParam(u, 'StartTimeTicks', o.startSec > 0 ? Math.round(o.startSec * 10_000_000) : undefined);
+  if (isHlsUrl(u)) u = setQueryParam(u, 'StartTimeTicks', undefined);
+  else if (o.startSec !== undefined) u = setQueryParam(u, 'StartTimeTicks', o.startSec > 0 ? Math.round(o.startSec * 10_000_000) : undefined);
   return u;
 }
 

@@ -378,3 +378,37 @@ class AudioPickTest {
         assertEquals("medium", SubtitleLook.nextSize("small"))
     }
 }
+
+class RemuxRecoveryTest {
+    @Test
+    fun aDamagedSpotInADirectPlayThatAlreadyPlayedIsRemuxedNotSentToTheWebPlayer() {
+        val p = RecoveryPolicy(hls = false)
+        p.played = true
+        assertEquals(RecoveryStep.RETRY, p.decide(Fault(FaultKind.MEDIA)).step)
+        val second = p.decide(Fault(FaultKind.MEDIA))
+        assertEquals(RecoveryStep.REMUX, second.step)
+        assertTrue(second.reason.contains("remux"))
+    }
+
+    @Test
+    fun neverPlayedOrAlreadyHlsOrUnsupportedStillFallsBackToTheWebPlayer() {
+        val fresh = RecoveryPolicy(hls = false)
+        fresh.decide(Fault(FaultKind.DECODE))
+        assertEquals(RecoveryStep.WEB_FALLBACK, fresh.decide(Fault(FaultKind.DECODE)).step)
+        val hls = RecoveryPolicy(hls = true).also { it.played = true }
+        hls.decide(Fault(FaultKind.MEDIA))
+        assertEquals(RecoveryStep.WEB_FALLBACK, hls.decide(Fault(FaultKind.MEDIA)).step)
+        val unsupported = RecoveryPolicy(hls = false).also { it.played = true }
+        unsupported.decide(Fault(FaultKind.UNSUPPORTED))
+        assertEquals(RecoveryStep.WEB_FALLBACK, unsupported.decide(Fault(FaultKind.UNSUPPORTED)).step)
+    }
+
+    @Test
+    fun remuxCountsAsANewSession() {
+        val p = RecoveryPolicy(hls = false, RecoveryOptions(maxResessions = 1)).also { it.played = true }
+        p.decide(Fault(FaultKind.MEDIA))
+        assertEquals(RecoveryStep.REMUX, p.decide(Fault(FaultKind.MEDIA)).step)
+        p.decide(Fault(FaultKind.MEDIA))
+        assertEquals(RecoveryStep.GIVE_UP, p.decide(Fault(FaultKind.MEDIA)).step)
+    }
+}

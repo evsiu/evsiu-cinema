@@ -30,6 +30,7 @@ services:
       # Fails closed: tunnel down = those fetches error, never a direct connection.
       EGRESS_PROXY: http://__NAS_IP__:8899
       PREVIEW_PROXY: "off"   # trailers go out directly: YouTube blocks the VPN IP ("confirm you are not a bot")
+      # EGRESS_DIRECT_HOSTS defaults to espn.com,espncdn.com: ESPN answers 403 to the VPN exit, so scores, standings and logos go direct ("off" = all through the VPN)
       STATE_DIR: /config
       STATE_BACKUP_DIR: /backups
       STATE_BACKUP_AT: "03:30"

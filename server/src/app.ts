@@ -82,7 +82,7 @@ import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
 import { registerPreviews, type PreviewService } from './previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
-import { egressFetch } from './egress';
+import { directHosts, egressFetch, splitFetch } from './egress';
 import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, trimMasterToTile, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './livestart';
 import { sportsOnlyGuide } from '../../shared/sports-timeline';
 import { linkLiveGame } from './livegame';
@@ -592,18 +592,20 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const sportsLimiter = new SportsRateLimiter(2, 6);
   const sportsDisk = new DiskCache(join(cfg.cacheDir, 'sports'));
   const savedHealth = (() => { try { const raw = catalog.state.kvAll('srchealth').find((x) => x.key === 'book')?.value; return raw ? JSON.parse(raw) : undefined; } catch { return undefined; } })();
+  // sports data goes through the VPN like every outside call, except the hosts that refuse VPN exits (ESPN: server/src/egress.ts)
+  const sportsFetch = splitFetch(egress, fetchImpl, directHosts(process.env.EGRESS_DIRECT_HOSTS));
   const sportsHealth = new HealthBook(Date.now, (e) => app.log.warn(e, 'sports source state changed'), (snap) => { try { catalog.state.kvPut('srchealth', 'book', JSON.stringify(snap)); } catch { /* a health note is not worth a failure */ } }, savedHealth);
-  const weather = new Weather(new SwrCache(), egress, sportsHealth, sportsLimiter);
-  const espn = new EspnSports(new SwrCache(), egress, Date.now, { disk: sportsDisk, health: sportsHealth, limiter: sportsLimiter });
+  const weather = new Weather(new SwrCache(), sportsFetch, sportsHealth, sportsLimiter);
+  const espn = new EspnSports(new SwrCache(), sportsFetch, Date.now, { disk: sportsDisk, health: sportsHealth, limiter: sportsLimiter });
   const sportsOk = (req: FastifyRequest) => !session(req).profile.isKids;
   // athlete portraits: the browser never calls a photo CDN. Sports responses carry signed /api/img/portrait URLs (adult profiles only: a kids profile
   // gets no sports data and so no portrait URL); the route validates, resizes, caches and answers a miss with a 404 the page turns into its silhouette.
   // SPORTS_PORTRAITS=off keeps the old behaviour (the feed's own URLs) and makes the route answer 404.
   const portraitsOn = () => process.env.SPORTS_PORTRAITS !== 'off';
-  const portraits = new Portraits({ dir: join(cfg.cacheDir, 'portraits'), fetchImpl: egress, log: (l) => app.log.warn(l) });
+  const portraits = new Portraits({ dir: join(cfg.cacheDir, 'portraits'), fetchImpl: sportsFetch, log: (l) => app.log.warn(l) });
   registerPortraitRoute(app, portraits, signer, portraitsOn);
   // league / team logos: same idea, a closed list of ESPN logo folders (shared/sports-art.ts), WebP with alpha, immutable + ETag
-  registerLogoRoute(app, new Logos({ dir: join(cfg.cacheDir, 'logos'), fetchImpl: egress, log: (l) => app.log.warn(l) }), portraitsOn);
+  registerLogoRoute(app, new Logos({ dir: join(cfg.cacheDir, 'logos'), fetchImpl: sportsFetch, log: (l) => app.log.warn(l) }), portraitsOn);
   const px = <T,>(league: string, data: T): T => (portraitsOn() ? proxyHeadshots(data, league, signer) : data);
   // which live game the playing channel is airing (play-location overlay): strict, unique matches only (shared/venue-link.ts)
   catalog.liveGameLink = (info) => linkLiveGame({ id: info.channelId, name: info.name, programs: [info.now].filter((p): p is NonNullable<typeof p> => !!p), now: info.now }, (l) => espn.scoreboard(l));
@@ -672,12 +674,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return reply.header('content-length', ad.bytes).send(openAd(ad.path));
   });
   // free open-data modules (MLB / Savant, NHL / MoneyPuck, F1, Cricsheet, StatsBomb) and the nflverse table synced nightly into SQLite
-  const openCtx = new OpenCtx({ f: egress, disk: sportsDisk, health: sportsHealth, limiter: sportsLimiter });
+  const openCtx = new OpenCtx({ f: sportsFetch, disk: sportsDisk, health: sportsHealth, limiter: sportsLimiter });
   const nflStore = new NflverseStore(join(cfg.cacheDir, 'open', 'nflverse.sqlite'));
   app.addHook('onClose', async () => { try { nflStore.close(); } catch { /* already closed */ } });
   if (process.env.NODE_ENV !== 'test') startNightlySync({ ctx: openCtx, nfl: nflStore, health: sportsHealth, log: app.log });
-  registerSportsDataRoutes(app, { espn, sportsOk, px, health: sportsHealth, limiter: sportsLimiter, fetchImpl: egress, open: new OpenData(openCtx, nflStore) });
-  const f1 = new F1Source(new SwrCache(), egress);
+  registerSportsDataRoutes(app, { espn, sportsOk, px, health: sportsHealth, limiter: sportsLimiter, fetchImpl: sportsFetch, open: new OpenData(openCtx, nflStore) });
+  const f1 = new F1Source(new SwrCache(), sportsFetch);
   if (process.env.NODE_ENV !== 'test') {
     // the season fold is ~3 s cold (40 rounds of results): warm it at boot and keep it fresh, so the F1 page never pays it
     const warmF1 = () => void f1.season().catch(() => {});

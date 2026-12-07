@@ -104,10 +104,12 @@ test.describe('launch speed', () => {
     for (let i = 0; i < 16; i++) {
       await page.keyboard.press('ArrowDown');
       await page.waitForTimeout(450);
-      if (await page.evaluate(() => !!document.activeElement?.closest('.poster-card'))) break;
+      // a poster row long enough that Right lands on another poster (a short row's Right is its See all)
+      if (await page.evaluate(() => { const c = document.activeElement?.closest('.poster-card'); return !!c && (c.closest('[data-row-id]')?.querySelectorAll('.poster-card').length ?? 0) > 3; })) break;
     }
     await page.keyboard.press('ArrowRight');
     await page.waitForTimeout(1500); // 300 ms dwell + the queue
+    expect(await page.evaluate(() => !!document.activeElement?.closest('.poster-card'))).toBe(true);
     expect(wide.length).toBeGreaterThan(0);
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('title-page')).toBeVisible();
