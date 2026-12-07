@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { createHold, HOLD_WATCHDOG_MS, SHAKE_MS, type HoldClock, type HoldPhase } from '../../web/src/nav/hold';
 import { buildSubtiles, filterItems, registeredKinds, type SubtileEnv, type SubtileItem } from '../../web/src/components/subtileRegistry';
+import '../../web/src/components/subtileSports';
 import { liftedRect, placeStack } from '../../web/src/components/subtilePlace';
 import { T, title } from './fixtures';
 import type { Episode, Genre, LiveChannel, LiveProgram, Profile } from '../../shared/types';

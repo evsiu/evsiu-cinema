@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../app/context';
 import { LiveVenue } from '../components/VenueScene';
 import { LivePitches } from '../components/PitchZone';
-import { venueWanted } from '../../../shared/venue-link';
+import { venueWanted } from '../../../shared/venue-wanted';
 import { DEFAULT_SPORTS_VIEW } from '../../../shared/types';
 import type { GameDetail } from '../../../shared/sports';
 import '../styles/venue.css';

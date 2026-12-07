@@ -7,7 +7,7 @@
 // do, a channel that needs it stays in the web player: decided per channel, per play, here.
 //
 // Pure and unit-tested (tests/unit/native-live-gate.test.ts).
-import { venueWanted } from '../../../shared/venue-link';
+import { venueWanted } from '../../../shared/venue-wanted';
 import { DEFAULT_SPORTS_VIEW } from '../../../shared/types';
 import type { PlaybackSession, Settings } from '../../../shared/types';
 
