@@ -284,6 +284,13 @@ test('search "hana morikawa" → person → On-demand title → Play → Prepari
   await expect(page.getByText('On your NAS').first()).toBeVisible(); // flipped to Ready
 });
 
+/** whether the mock's saved profile state has this title on My List */
+const listed = (page: import('@playwright/test').Page, id: string) =>
+  page.evaluate((id) => Object.keys(localStorage).some((k) => {
+    if (!/state\./.test(k)) return false;
+    try { return (JSON.parse(localStorage.getItem(k) ?? 'null')?.myList ?? []).includes(id); } catch { return false; }
+  }), id);
+
 test('My List add/remove from the title page', async ({ page }) => {
   await signIn(page);
   await page.goto('/title/movie/m-lemon');
@@ -291,12 +298,15 @@ test('My List add/remove from the title page', async ({ page }) => {
   await expect(btn).toHaveAttribute('aria-pressed', 'false');
   await btn.click();
   await expect(btn).toHaveAttribute('aria-pressed', 'true');
+  // the toggle shows at once (optimistic) and the write lands 40-120 ms later: a full page load before then would drop it
+  await expect.poll(() => listed(page, 'm-lemon')).toBe(true);
   await page.goto('/mylist');
   await expect(page.getByTestId('card-m-lemon')).toBeVisible();
   await shot(page, '17-mylist-1080');
   await page.goto('/title/movie/m-lemon');
   await page.getByTestId('title-mylist').click();
   await expect(page.getByTestId('title-mylist')).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => listed(page, 'm-lemon')).toBe(false);
   await page.goto('/mylist');
   await expect(page.getByTestId('mylist-page')).toBeVisible();
   await expect(page.getByTestId('card-m-lemon')).toHaveCount(0);
