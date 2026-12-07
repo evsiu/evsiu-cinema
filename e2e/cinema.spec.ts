@@ -245,7 +245,7 @@ test('search "hana morikawa" → person → On-demand title → Play → Prepari
   await shot(page, '14-person-1080');
   await page.getByTestId('person-grid').getByTestId('card-m-ashfall').click();
   await expect(page.getByTestId('title-page')).toBeVisible();
-  await expect(page.getByText(/Not on your NAS|^Get$/).first()).toBeVisible();
+  await expect(page.getByText(/Streams on demand|^On demand$/).first()).toBeVisible();
   await shot(page, '15-title-ondemand-1080');
   // every step the Preparing view shows (a short step like "mounted" can come and go between two samples on a busy runner)
   await page.evaluate(() => {
