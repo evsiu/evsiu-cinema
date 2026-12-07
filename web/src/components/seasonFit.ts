@@ -56,8 +56,3 @@ export function fitLabel(label: string): Fit {
 }
 
 const round = (x: number): number => Math.round(x * 10000) / 10000;
-
-/** the same size in px for a tile of a given width, kept at or above a floor (the TV label floor) */
-export function fitPx(label: string, tileWidthPx: number, floorPx = 0): number {
-  return Math.max(floorPx, fitLabel(label).ratio * tileWidthPx);
-}

@@ -2,7 +2,7 @@
 // coming from a near-instant re-fetch (known-good release ledger) + the saved resume point - not from keeping files.
 import { describe, expect, it } from 'vitest';
 import { janitorPlan } from '../../shared/janitor-policy';
-import { resumable, resumeCaption, type LedgerRow } from '../../shared/ledger';
+import { resumable, type LedgerRow } from '../../shared/ledger';
 import { keepOptionsFromEnv, keepSet, keptBy } from '../../shared/protect';
 import { janitorConfigFromEnv } from '../../server/src/janitor';
 import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/release-prefilter';
@@ -34,7 +34,6 @@ describe('evict -> re-request -> resumes at the saved position', () => {
     expect(janitorPlan([{ ...saved, updatedAt: NOW - 11 * H }], [movie], [], { now: NOW, roots: ['/media/movies'] }).due).toEqual([]);
     // evicting never writes the ledger: the row is exactly what it was, and it is still resumable
     expect(resumable(saved)).toBe(true);
-    expect(resumeCaption(saved, false)).toBe('Resume · 60 min left · Get');
   });
 
   it('re-requesting it pushes the known-good release straight back (no search), so it is Ready fast; the ledger row resumes there', async () => {

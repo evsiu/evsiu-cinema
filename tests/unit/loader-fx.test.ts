@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyseRgba, contrast, loaderPalette } from '../../web/src/fx/loaderPalette';
-import { IDLE_INPUT, STEP_PROGRESS, SwarmEngine, prepareProgress, stageOf, swarmDpr, swarmProgressFrom } from '../../web/src/fx/swarm';
+import { IDLE_INPUT, STEP_PROGRESS, SwarmEngine, stageOf, swarmDpr, swarmProgressFrom } from '../../web/src/fx/swarm';
 import { seedWeights } from '../../shared/prepare-progress';
 import { tooSlowFor } from '../../web/src/fx/SwarmLoader';
 
@@ -53,21 +53,6 @@ describe('prepare progress (real steps only)', () => {
     expect(Math.floor(stageOf(STEP_PROGRESS.found!))).toBe(2);
     expect(Math.floor(stageOf(STEP_PROGRESS.mounted!))).toBe(3);
     expect(stageOf(1)).toBe(4);
-  });
-  it('uses measured bytes only while a source loads, and stays inside the step window', () => {
-    const base = prepareProgress({ step: 'found' });
-    const half = prepareProgress({ step: 'found', measuredFraction: 0.5 });
-    const full = prepareProgress({ step: 'found', measuredFraction: 1 });
-    expect(half).toBeGreaterThan(base);
-    expect(full).toBeLessThan(STEP_PROGRESS.mounted!);
-    expect(prepareProgress({ step: 'searching', measuredFraction: 0.9 })).toBe(STEP_PROGRESS.searching);
-  });
-  it('creeps with time-in-step against the usual time, capped, and invents nothing without it', () => {
-    expect(prepareProgress({ step: 'searching' })).toBe(STEP_PROGRESS.searching);
-    const c = prepareProgress({ step: 'searching', stepElapsedSec: 1000, typicalSec: 10 });
-    expect(c).toBeGreaterThan(STEP_PROGRESS.searching!);
-    expect(c).toBeLessThan(STEP_PROGRESS.found!);
-    expect(prepareProgress({ step: 'ready' })).toBe(1);
   });
 });
 

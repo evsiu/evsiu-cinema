@@ -33,13 +33,6 @@ export function planBreaks({ durationSec, everyMin, chapters, segments }: BreakI
   return out;
 }
 
-/** the first planned break that playback has just reached (within `window` s) and not yet taken; points far behind the playhead count as passed */
-export function dueBreak(plan: readonly number[], taken: ReadonlySet<number>, now: number, window = 8): { due?: number; passed: number[] } {
-  const passed = plan.filter((p) => !taken.has(p) && now > p + window);
-  const due = plan.find((p) => !taken.has(p) && now >= p && now <= p + window);
-  return { due, passed };
-}
-
 /**
  * Break detection from two consecutive polls of the playhead (`prev` -> `now`, `wallSec` of real time apart).
  * - A point the picture PLAYED THROUGH (prev < p <= now, the playhead moved no faster than real time plus a little) is due, however late

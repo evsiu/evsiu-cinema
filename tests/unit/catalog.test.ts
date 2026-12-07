@@ -5,7 +5,7 @@ import fc from 'fast-check';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { chart, diversify, freshness, fuse, PagePlanner, providerBadge, quality, type Candidate, type SourceList } from '../../shared/catalog/merge';
-import { matchTitle, netflixKey, nextNetflixRefresh, normTitle, parseCountriesTsv, parseGlobalTsv, parseMostPopularTsv, parseTsv, splitSeason, TsvFormatError } from '../../shared/catalog/netflix';
+import { matchTitle, netflixKey, nextNetflixRefresh, normTitle, parseCountriesTsv, parseGlobalTsv, parseTsv, splitSeason, TsvFormatError } from '../../shared/catalog/netflix';
 import { planHome, planService, type CatalogBackend, type DiscoverQuery } from '../../shared/catalog/plan';
 import { CATEGORIES, resolveProviders, SERVICES } from '../../shared/catalog/services';
 
@@ -66,11 +66,6 @@ describe('Netflix Top 10 TSVs (real header formats)', () => {
     expect(g.tvNonEn.map((e) => e.title)).toEqual(snapshot.global.tv_non_en);
     expect(g.filmsNonEn.every((e) => e.english === false && e.kind === 'movie')).toBe(true);
     expect(g.filmsEn[0].views).toBe(5_000_000);
-  });
-  it('most-popular: per category', () => {
-    const m = parseMostPopularTsv(fx('most-popular.tsv'));
-    expect(Object.keys(m)).toEqual(['Films (English)', 'TV (English)']);
-    expect(m['TV (English)'][0]).toMatchObject({ kind: 'tv', season: 'Season 1' });
   });
   it('a changed header is an error (keep the last good list), not silent garbage', () => {
     expect(() => parseTsv('country\tweek\n', ['country_iso2'])).toThrow(TsvFormatError);

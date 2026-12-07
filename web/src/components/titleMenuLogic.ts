@@ -6,11 +6,6 @@ import { LANGUAGES, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
  * 6 % across and 5 % down); this is the same maths for the code that has to know it (and for the tests): the box the sheet may use.
  */
 export type SafeBox = { left: number; top: number; width: number; height: number };
-export function safeBox(vw: number, vh: number, tv: boolean): SafeBox {
-  const x = tv ? Math.round(vw * 0.06) : Math.min(12, Math.round(vw * 0.03));
-  const y = tv ? Math.round(vh * 0.05) : Math.min(12, Math.round(vh * 0.02));
-  return { left: x, top: y, width: Math.max(0, vw - 2 * x), height: Math.max(0, vh - 2 * y) };
-}
 
 /**
  * No scrolling: when the content is taller than the room (very many languages, a small viewport) the sheet's type scale is stepped down

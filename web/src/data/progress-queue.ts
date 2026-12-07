@@ -48,11 +48,6 @@ export function ackReport(kv: KV, itemId: string, at: number): void {
 export function pending(kv: KV, now = Date.now()): QueuedReport[] {
   return Object.values(read(kv)).filter((r) => now - r.at < MAX_AGE_MS).sort((a, b) => a.at - b.at);
 }
-/** the freshest position the device holds for an item (used with the server's by timestamp) */
-export function localPosition(kv: KV, itemId: string): { positionSec: number; at: number } | undefined {
-  const r = read(kv)[itemId];
-  return r ? { positionSec: r.positionSec, at: r.at } : undefined;
-}
 /** server and device each hold a position with a time: the later one wins (never "the bigger one": a rewatch from 0 is newer) */
 export function newest<T extends { at: number }>(a: T | undefined, b: T | undefined): T | undefined {
   if (!a) return b;

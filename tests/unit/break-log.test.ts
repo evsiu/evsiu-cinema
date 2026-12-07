@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BreakDetector, BreakMachine, FRAME_BYTES, type Feat, type Profile } from '../../server/src/breakdetect';
-import { BreakLog, evictOldest, fpRate, logConfigFromEnv, rotationPlan, shouldDisable, summarize, type LogConfig, type SpanRecord } from '../../server/src/breaklog';
+import { BreakLog, fpRate, logConfigFromEnv, rotationPlan, shouldDisable, summarize, type LogConfig, type SpanRecord } from '../../server/src/breaklog';
 
 const SCRATCH = process.env.TMPDIR || '/tmp';
 const tmp = () => { mkdirSync(SCRATCH, { recursive: true }); return mkdtempSync(join(SCRATCH, 'bdlog-')); };
@@ -19,15 +19,6 @@ describe('pure parts', () => {
     expect(rotationPlan(5000, 10, 1000, 10_000).rotate).toBe(true);
     expect(rotationPlan(0, 5000, 1000, 10_000).rotate).toBe(false); // a lone huge line is still written
     expect(rotationPlan(1, 1, 1000, 1500)).toEqual({ rotate: false, keepRotated: 1 }); // never fewer than current + 1
-  });
-
-  it('evictOldest: drops oldest first until count and bytes hold, never the newest', () => {
-    const items = [1, 2, 3, 4, 5].map((n) => ({ id: `s${n}`, bytes: 10 }));
-    expect(evictOldest(items, 10, 100)).toEqual([]);
-    expect(evictOldest(items, 3, 100)).toEqual(['s1', 's2']);
-    expect(evictOldest(items, 10, 25)).toEqual(['s1', 's2', 's3']);
-    expect(evictOldest(items, 1, 1)).toEqual(['s1', 's2', 's3', 's4']);
-    expect(evictOldest([], 1, 1)).toEqual([]);
   });
 
   it('fpRate: false / (good + false), null until something is labelled', () => {

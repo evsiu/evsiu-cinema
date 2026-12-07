@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIT, fitLabel, fitPx, longestLine } from '../../web/src/components/seasonFit';
+import { FIT, fitLabel, longestLine } from '../../web/src/components/seasonFit';
 
 const NAMES = ['Halloween', 'Thanksgiving', 'Christmas', 'Native American Heritage Month', 'Lunar New Year', 'Fourth of July Weekend', 'Black History Month', 'Fall', 'Ramadan & Eid'];
 
@@ -31,8 +31,6 @@ describe('season tile name fit', () => {
   it('a very long name is set at the budget size (the CSS floor then decides) and the floor wins in px', () => {
     const long = 'The Extraordinarily Long Seasonal Observance Of Everything Weekend';
     expect(fitLabel(long).ratio).toBeGreaterThan(0);
-    expect(fitPx(long, 100, 22)).toBe(22);
-    expect(fitPx('Halloween', 300, 22)).toBeCloseTo(fitLabel('Halloween').ratio * 300, 5);
   });
   it('the TV tile (312 px wide) fits a two-line 22 px name inside 35% of its height', () => {
     const W = 19.5 * 16;
