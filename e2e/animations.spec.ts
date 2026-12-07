@@ -114,7 +114,6 @@ test('focus in / out: poster scale 1.10 + lift −8 px in 300 ms, tile 1.08, out
   await page.keyboard.press('ArrowDown'); // brand shelf
   await page.keyboard.press('ArrowDown'); // Up Next (16:9 tiles)
   await expect.poll(async () => parseMatrix((await styleOf(page, '.land-card.is-focused .fx-lift', ['transform']))?.transform ?? ''), { timeout: 3000 }).toEqual({ scale: 1.08, ty: -8 });
-  await page.keyboard.press('ArrowDown'); // Recently played (a row's Manage button is no stop on the way down: FTV-4)
   const r = await pace(page, 'focus-move (desktop)', () => page.keyboard.press('ArrowDown'), 450, { budget: false }); // first poster row
   const focused = '.poster-card.is-focused .fx-lift, .top10-card.is-focused .fx-lift';
   const end = parseMatrix((await styleOf(page, focused, ['transform']))!.transform);
@@ -303,7 +302,7 @@ test.describe('FLIP timing', () => {
   test('FLIP poster → title (400 ms zoom, then fade) and the reverse zoom into the card on Back; page push 400 ms', async ({ page }) => {
     await signIn(page, '?glass=full&fx=full');
     // down to the first poster row, one settled press at a time (the D-pad takes one move per painted frame; the stops on the way are
-    // Seasons & holidays, the brand shelf, Up Next and Recently played with their Manage buttons)
+    // Seasons & holidays, the brand shelf, Up Next with its Manage button)
     const onPoster = () => page.locator('.poster-card.is-focused, .top10-card.is-focused').count();
     for (let i = 0; i < 10 && !(await onPoster()); i++) await press(page, 'ArrowDown');
     await page.waitForTimeout(500);

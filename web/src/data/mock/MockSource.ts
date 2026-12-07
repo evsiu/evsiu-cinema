@@ -469,7 +469,6 @@ export class MockSource implements CinemaSource {
     const seasonal = (await this.sm()).seasonalRows();
     const rows: (Row | null)[] = [
       upShown && upShown.items.length ? upShown : null,
-      this.recentPlayedRow(),
       ...disc.rows,
       nas.length >= 4 ? { id: 'nas', title: 'On Your NAS', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: '/browse?where=nas', note: `Plays instantly · ${LIBRARY_NOTE}` } : null,
       ...seasonal,
