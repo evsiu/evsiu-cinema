@@ -12,7 +12,7 @@ import { DEFAULT_SPORTS_VIEW } from '../../../shared/types';
 import type { GameDetail } from '../../../shared/sports';
 import '../styles/venue.css';
 
-/** how often the game's feed is re-read; under the gate's 45 s staleness limit and over the server's 30 s cache */
+/** how often the game's feed is re-read; under the gate's 45 s staleness limit (the server keeps a live summary 6 s: shared/sports.ts LIVE_TTL_MS) */
 export const POLL_MS = 20_000;
 
 export function PlayerVenue({ game, now }: { game: { league: string; id: string; until: string }; now?: number }) {

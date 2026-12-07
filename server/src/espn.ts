@@ -341,6 +341,25 @@ export function normalizeLeaders(j: J, def: { key: string; label: string; cat: s
   return { key: def.key, label: def.label, rows };
 }
 
+/**
+ * pure: ESPN's season leaders (site v3 `/leaders`) → the boards of `defs` it carries. The fallback when the byathlete feed answers with no values,
+ * which is what it does for college football (every stat "-", checked 7 Dec 2026); a stat the feed has no category for gets no board.
+ */
+export function normalizeSiteLeaders(j: J, defs: { key: string; label: string; stat: string }[]): LeaderBoard[] {
+  const cats = arr(j.leaders?.categories);
+  return defs.map((d) => {
+    const c = cats.find((x) => x.name === d.stat);
+    const rows: LeaderRow[] = [];
+    for (const l of arr(c?.leaders)) {
+      const at = l.athlete ?? {};
+      if (!at.displayName || l.displayValue == null || !(Number(l.value) > 0)) continue;
+      rows.push({ athleteId: str(at.id), rank: rows.length + 1, name: String(at.displayName), headshot: espnCdn(at.headshot?.href), team: str(l.team?.abbreviation), teamLogo: espnCdn(arr(l.team?.logos)[0]?.href), teamId: str(l.team?.id), value: String(l.displayValue) });
+      if (rows.length >= 5) break;
+    }
+    return { key: d.key, label: d.label, rows };
+  }).filter((b) => b.rows.length);
+}
+
 /** pure: ESPN roster JSON (a flat list, or position groups for football/hockey) → players */
 export function normalizeRoster(j: J): { roster: RosterPlayer[]; coach?: string } {
   const out: RosterPlayer[] = [];
@@ -728,7 +747,9 @@ export class EspnSports {
           }
         }),
       );
-      return { league: l.id, boards: [...boards.filter((b) => b.rows.length), ...(await extraP)] };
+      let found = boards.filter((b) => b.rows.length);
+      if (!found.length && defs.length) found = await this.json(`https://site.api.espn.com/apis/site/v3/sports/${l.sport}/${l.slug}/leaders`).then((j) => normalizeSiteLeaders(j, defs)).catch(() => []);
+      return { league: l.id, boards: [...found, ...(await extraP)] };
     });
   }
   private async soccerLeaders(l: League): Promise<LeaderBoard[]> {
