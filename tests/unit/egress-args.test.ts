@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ytdlpArgs } from '../../server/src/previews';
+import { ytdlpArgs } from '../../server/src/playback/previews';
 
 describe('preview tools go out through the VPN proxy when one is configured', () => {
   const was = process.env.EGRESS_PROXY;

@@ -13,7 +13,7 @@ import { buildApp } from '../../server/src/app';
 import type { LiveCatalog } from '../../server/src/catalog';
 import { loadConfig } from '../../server/src/config';
 import { pickTrailer } from '../../server/src/map';
-import { loadSecret, Signer } from '../../server/src/security';
+import { loadSecret, Signer } from '../../server/src/security/security';
 import { IDS } from '../fixtures/jellyfin';
 import { FAKE_VIDEOS, startFakes, type Call } from './fakes';
 import { spec, validateResponse } from './seerr-spec';

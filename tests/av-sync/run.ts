@@ -1,7 +1,7 @@
 // A/V sync measurement on the synthetic clips (tests/av-sync/clips.sh), through every path the app plays:
 //   source   the file itself (direct play; the browser's demuxer applies edit lists)
 //   jf       Jellyfin's own HLS transcode (fMP4, video + its muxed audio), from the start and after a seek to 7:13
-//   sidecar  the BFF's per-language AAC renditions (server/src/audiohls.ts) against Jellyfin's video timeline: from the
+//   sidecar  the BFF's per-language AAC renditions (server/src/playback/audiohls.ts) against Jellyfin's video timeline: from the
 //            start, after a seek to 7:13, after an audio-language switch at 3:00, and across the whole file (drift)
 // Usage: CLIPS=<dir> [JF_URL=http://127.0.0.1:8096 JF_TOKEN=… JF_USER=…] npx tsx tests/av-sync/run.ts [--out report.json]
 // Exit 1 when any measured |offset| > LIMIT_MS (20).
@@ -9,13 +9,13 @@ import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { AudioSidecar, SEG_SEC, segmentOf } from '../../server/src/audiohls';
-import { multiAudioGate } from '../../server/src/play-latency';
+import { AudioSidecar, SEG_SEC, segmentOf } from '../../server/src/playback/audiohls';
+import { multiAudioGate } from '../../server/src/playback/play-latency';
 import { buildDeviceProfile } from '../../shared/quality/profile';
 import { capsFromProbe } from '../../shared/quality/caps';
 import { PROBES } from '../fixtures/probes';
 import { beeps, flashes, offsets, startTimes, summary } from './marks';
-import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from '../../server/src/fmp4';
+import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from '../../server/src/playback/fmp4';
 
 const LIMIT_MS = Number(process.env.LIMIT_MS ?? 20);
 const CLIPS = process.env.CLIPS ?? 'av-clips';

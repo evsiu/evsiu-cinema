@@ -15,12 +15,12 @@
 // Jellyfin talks to, so the antenna lineup is the unencrypted ATSC 1.0 simulcast.
 import type { BaseItemDto, SeriesTimerInfoDto, TimerInfoDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import { ItemFields, ItemSortBy, SortOrder } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import type { LiveChannel, LiveInfo, LiveProgram, Recording, RecordingsData, SeriesTimer, SportsEvent, Timer } from '../../shared/types';
-import { linkSportsToGuide } from '../../shared/live/guide';
-import type { SwrCache } from '../../shared/swr';
-import type { JellyfinAdapter } from './jellyfin';
-import { jfChannelLogo, jfImg, recStillImg } from './map';
-import { HttpError } from './errors';
+import type { LiveChannel, LiveInfo, LiveProgram, Recording, RecordingsData, SeriesTimer, SportsEvent, Timer } from '../../../shared/types';
+import { linkSportsToGuide } from '../../../shared/live/guide';
+import type { SwrCache } from '../../../shared/swr';
+import type { JellyfinAdapter } from '../jellyfin';
+import { jfChannelLogo, jfImg, recStillImg } from '../map';
+import { HttpError } from '../errors';
 
 export interface LiveSession {
   token: string;

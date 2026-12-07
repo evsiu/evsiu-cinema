@@ -1,7 +1,7 @@
 // Takes the audio out of a fragmented-MP4 HLS piece (init segment or media segment), keeping the video byte for byte.
 //
 // Why: Jellyfin always muxes an audio track into its HLS video, but a gapless language switch needs the video playlist to
-// be video-only (server/src/audiohls.ts): hls.js/Media3 only switch an alternate-audio group without touching the picture
+// be video-only (server/src/playback/audiohls.ts): hls.js/Media3 only switch an alternate-audio group without touching the picture
 // when the main stream carries no audio. The audio samples are cut out of each `mdat`, the matching `traf` out of each
 // `moof`, and the remaining `trun` data offsets are fixed up.
 //

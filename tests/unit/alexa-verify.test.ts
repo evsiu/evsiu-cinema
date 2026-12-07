@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { checkCertUrl, makeVerifier } from '../../server/src/alexa-verify';
+import { checkCertUrl, makeVerifier } from '../../server/src/voice/alexa-verify';
 
 const SKILL = 'amzn1.ask.skill.11111111-2222-3333-4444-555555555555';
 const URL_OK = 'https://s3.amazonaws.com/echo.api/echo-api-cert-7.pem';

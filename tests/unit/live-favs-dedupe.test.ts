@@ -2,7 +2,7 @@
 // its favourite is not lost on either copy, and the "Live now" strip shows every starred channel exactly once, uncapped.
 import { describe, expect, it, vi } from 'vitest';
 import { SwrCache } from '../../shared/swr';
-import { LiveTvService } from '../../server/src/livetv';
+import { LiveTvService } from '../../server/src/live/livetv';
 import { starredStrip } from '../../web/src/components/starredStrip';
 import type { LiveChannel } from '../../shared/types';
 

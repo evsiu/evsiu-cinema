@@ -3,7 +3,7 @@ import { isTvLayout } from '../app/layout';
 //
 // Requested width ≥ rendered CSS px × devicePixelRatio × the largest scale the image is ever shown at (a focused
 // poster grows to 1.10, a focused tile to 1.08, a Ken Burns backdrop to 1.06), rounded UP to one of the proxy's size
-// classes (server/src/images.ts IMAGE_WIDTHS — the proxy renders only these). A 3440 px wide backdrop therefore asks for
+// classes (server/src/images/images.ts IMAGE_WIDTHS — the proxy renders only these). A 3440 px wide backdrop therefore asks for
 // 3840, which the proxy serves from TMDB's original; a 302 px poster on a 3440×1440 screen asks for 480 instead of the
 // old fixed 220 → 240 that was visibly soft there.
 

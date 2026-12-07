@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { measureStream, parseMaster, rankStreams, streamScore } from '../../server/src/streamrank';
+import { measureStream, parseMaster, rankStreams, streamScore } from '../../server/src/live/streamrank';
 
 const seg = (n: number) => new Uint8Array(n);
 function fakeFetch(map: Record<string, { body: string | Uint8Array; delay?: number }>): typeof fetch {
@@ -115,7 +115,7 @@ describe('iPhone video: H.264 only', () => {
 
 describe('HEVC-only live sources', () => {
   it('hevcOfMaster: true only when every rendition is HEVC', async () => {
-    const { hevcOfMaster } = await import('../../server/src/streamrank');
+    const { hevcOfMaster } = await import('../../server/src/live/streamrank');
     const hevc = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,CODECS="hvc1.1.6.L120,mp4a.40.2"\na.m3u8\n';
     const mixed = hevc + '#EXT-X-STREAM-INF:BANDWIDTH=2000000,CODECS="avc1.4d4028,mp4a.40.2"\nb.m3u8\n';
     expect(hevcOfMaster(hevc, 'https://x/y.m3u8')).toBe(true);

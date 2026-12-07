@@ -7,7 +7,7 @@
 // - Nothing is written to disk. ffmpeg never touches the network: it reads one segment the relay already fetched on stdin.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { envNum, Inflight, limiter } from './speed';
+import { envNum, Inflight, limiter } from '../speed';
 
 export type ThumbKind = 'still' | 'anim';
 export interface Thumb { buf: Buffer; type: 'image/jpeg' | 'image/webp'; kind: ThumbKind; madeAt: number }

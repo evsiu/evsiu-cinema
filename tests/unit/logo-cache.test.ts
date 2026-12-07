@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { IptvOrg } from '../../server/src/iptvorg';
-import { ImageCache, resolveImage } from '../../server/src/images';
-import { probeLogo } from '../../server/src/logopick';
+import { IptvOrg } from '../../server/src/live/iptvorg';
+import { ImageCache, resolveImage } from '../../server/src/images/images';
+import { probeLogo } from '../../server/src/images/logopick';
 import { contrastRatio, relLuminance } from '../../shared/logo';
 
 const solid = (w: number, h: number, c: { r: number; g: number; b: number; alpha: number }) => sharp({ create: { width: w, height: h, channels: 4, background: c } }).png().toBuffer();
@@ -163,8 +163,8 @@ describe('channel logo URL', () => {
 
 describe('channel logo URL signing', () => {
   it('still gets its signature and blurhash with the version parameter present', async () => {
-    const { signImageUrls, Signer } = await import('../../server/src/security');
-    const { annotateBlurhash } = await import('../../server/src/images');
+    const { signImageUrls, Signer } = await import('../../server/src/security/security');
+    const { annotateBlurhash } = await import('../../server/src/images/images');
     const { jfChannelLogo } = await import('../../server/src/map');
     const ref = jfChannelLogo('0123456789abcdef0123456789abcdef', 'abc123')!;
     const json = JSON.stringify({ logo: ref });

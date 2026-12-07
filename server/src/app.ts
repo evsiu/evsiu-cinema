@@ -13,10 +13,10 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
 import type { BrowseFilters, Rating, SearchQuery, TitleKind } from '../../shared/types';
 import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalog';
-import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security';
+import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security/security';
 import type { Config } from './config';
-import { RecStills } from './recstills';
-import { LiveThumbs, parseKind } from './livethumb';
+import { RecStills } from './live/recstills';
+import { LiveThumbs, parseKind } from './live/livethumb';
 import { gateMarket } from '../../shared/odds';
 import { ATTRIBUTION, Weather } from './weather';
 import { OpenData } from './open';
@@ -26,18 +26,18 @@ import { startNightlySync } from './sync';
 import { resolveVenue, wantsWeather } from './venues';
 import { Portraits, proxyHeadshots, registerPortraitRoute } from './portraits';
 import { Logos, registerLogoRoute } from './sports-logos';
-import { annotateBlurhash, ImageCache, imageSelfTest, imageSrcs, pickFormat, type ImageSelfTest } from './images';
+import { annotateBlurhash, ImageCache, imageSelfTest, imageSrcs, pickFormat, type ImageSelfTest } from './images/images';
 import { resolveClientClass, type ClientClass } from '../../shared/quality/caps';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
 import type { PrepareCancelBody, PrewarmBody, ResolveBody, StatusResponse } from '../../shared/api';
 import { parseTitleId } from './map';
 import type { Lane, RemoteCommand } from '../../shared/types';
 import { JellyfinAdapter } from './jellyfin';
-import { Warmer, warmConfigFromEnv } from './warm';
+import { Warmer, warmConfigFromEnv } from './playback/warm';
 import { SeerrClient, seerrOptionsFromEnv } from './seerr';
-import { clientIp, inAny, networkOf, RateLimiter } from './ratelimit';
+import { clientIp, inAny, networkOf, RateLimiter } from './security/ratelimit';
 import { ProfileAdmin, renderAvatarPng } from './profiles';
-import { IptvOrg, iptvConfigFromEnv } from './iptvorg';
+import { IptvOrg, iptvConfigFromEnv } from './live/iptvorg';
 import { EspnSports } from './espn';
 import { F1Source } from './f1';
 import { AdTracker } from './ads/adtrack';
@@ -48,11 +48,11 @@ import { adPath, listAds, openAd, parseRange as parseAdRange } from './ads/ads';
 import { leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
 import { KeepTagSync } from './keeptag';
-import { SecretBox } from './totp';
+import { SecretBox } from './security/totp';
 import { registerRound5 } from './routes5';
 import { registerDownloads } from './downloads';
 import { registerRound8, type Round8 } from './routes8';
-import { registerAlexa, type AlexaDeps } from './alexa';
+import { registerAlexa, type AlexaDeps } from './voice/alexa';
 import { AltMountDetector, altMountConfigFromEnv } from './pipeline/degraded';
 import { Healer, healerConfigFromEnv } from './pipeline/healer';
 import { sharedIndexerBudget } from './pipeline/indexer-budget';
@@ -77,24 +77,24 @@ import { ReadyProbe, readyProbeConfigFromEnv } from './pipeline/ready-probe';
 import { IntegrityVerifier, integrityConfigFromEnv } from './pipeline/integrity';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './pipeline/janitor';
 import { arrStatusConfigFromEnv } from './arr/arrstatus';
-import { parseRange } from './headstore';
+import { parseRange } from './playback/headstore';
 import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
-import { registerPreviews, type PreviewService } from './previews';
+import { registerPreviews, type PreviewService } from './playback/previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
-import { directHosts, egressFetch, splitFetch } from './egress';
-import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, trimMasterToTile, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './livestart';
+import { directHosts, egressFetch, splitFetch } from './live/egress';
+import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, trimMasterToTile, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './live/livestart';
 import { sportsOnlyGuide } from '../../shared/sports-timeline';
-import { linkLiveGame } from './livegame';
+import { linkLiveGame } from './live/livegame';
 import { DiskCache, RateLimiter as SportsRateLimiter } from './sports-infra';
 import { HealthBook } from './source-health';
 import { registerSportsDataRoutes } from './sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
-import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, markAdSegments, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './livehls';
-import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './fmp4';
-import { AudioSidecar, SEG_SEC, audioPlaylist, withAudioRenditions } from './audiohls';
+import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, markAdSegments, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
+import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
+import { AudioSidecar, SEG_SEC, audioPlaylist, withAudioRenditions } from './playback/audiohls';
 import { envNum } from './speed';
-import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './hardening';
+import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './security/hardening';
 import { buildReport, serverBuild } from './buildinfo';
 
 /**
@@ -174,7 +174,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   // third-party streaming hosts are reached only through the VPN proxy (EGRESS_PROXY); unset = direct (dev / tests)
   const egress = egressFetch(deps.fetchImpl ? undefined : process.env.EGRESS_PROXY, fetchImpl);
 
-  // ---------- security review 2026-10 (server/src/hardening.ts) ----------
+  // ---------- security review 2026-10 (server/src/security/hardening.ts) ----------
   // DNS rebinding: the API answers only for host names we know (IP literals, PUBLIC_URL, TUNNEL_HOSTS, *.ts.net,
   // ALLOWED_HOSTS); a cross-site browser write (foreign Origin / Sec-Fetch-Site: cross-site) is refused
   const hostOk = hostAllowList({ publicUrl: cfg.publicUrl, tunnelHosts: cfg.tunnelHosts, corsOrigins: cfg.corsOrigins, extra: (process.env.ALLOWED_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean) });
@@ -298,7 +298,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       await cat.stopWarming();
       cat.state.close();
     });
-    // free live TV from iptv-org (IPTV_ORG=on): one curated, probed M3U that Jellyfin reads as a tuner (server/src/iptvorg.ts).
+    // free live TV from iptv-org (IPTV_ORG=on): one curated, probed M3U that Jellyfin reads as a tuner (server/src/live/iptvorg.ts).
     // Served outside /api (Jellyfin reaches it by the Docker service name) and guarded by a key derived from the server secret.
     const iptvCfg = iptvConfigFromEnv(process.env, cfg.port);
     if (iptvCfg.enabled) {
@@ -592,7 +592,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const sportsLimiter = new SportsRateLimiter(2, 6);
   const sportsDisk = new DiskCache(join(cfg.cacheDir, 'sports'));
   const savedHealth = (() => { try { const raw = catalog.state.kvAll('srchealth').find((x) => x.key === 'book')?.value; return raw ? JSON.parse(raw) : undefined; } catch { return undefined; } })();
-  // sports data goes through the VPN like every outside call, except the hosts that refuse VPN exits (ESPN: server/src/egress.ts)
+  // sports data goes through the VPN like every outside call, except the hosts that refuse VPN exits (ESPN: server/src/live/egress.ts)
   const sportsFetch = splitFetch(egress, fetchImpl, directHosts(process.env.EGRESS_DIRECT_HOSTS));
   const sportsHealth = new HealthBook(Date.now, (e) => app.log.warn(e, 'sports source state changed'), (snap) => { try { catalog.state.kvPut('srchealth', 'book', JSON.stringify(snap)); } catch { /* a health note is not worth a failure */ } }, savedHealth);
   const weather = new Weather(new SwrCache(), sportsFetch, sportsHealth, sportsLimiter);
@@ -1433,7 +1433,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (tunnel(req) && cfg.tunnelStreaming === 'block') return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
     const rest = req.params['*'];
     const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
-    // gapless audio languages (server/src/audiohls.ts): the master playlist and the per-language audio renditions
+    // gapless audio languages (server/src/playback/audiohls.ts): the master playlist and the per-language audio renditions
     if (rest.startsWith('evsiu/')) return evsiuAudio(req, reply, pt, s, rest);
     // security review 2026-10: no encoded dot segments / backslashes / query smuggled into the path — the normalized
     // upstream URL must stay under /Videos/<this token's item>/ (else any Jellyfin GET with the viewer's token)
@@ -1627,7 +1627,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     reply.header('Access-Control-Allow-Origin', o).header('Vary', 'Origin').header('Access-Control-Allow-Headers', 'range, content-type').header('Access-Control-Expose-Headers', 'content-range, accept-ranges, content-length');
     if (req.method === 'OPTIONS') return reply.code(204).header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS').send();
   });
-  // live TV direct path (server/src/livehls.ts): the channel's own HLS, relayed and rewritten, no Jellyfin transcode
+  // live TV direct path (server/src/live/livehls.ts): the channel's own HLS, relayed and rewritten, no Jellyfin transcode
   const segCache = new SegmentCache(async (u) => {
     const tu = allowedUpstream(u);
     if (!tu) return null;
@@ -1660,7 +1660,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   }
   const adsWanted = new Set<string>();
   const liveUpgrade = new Map<string, { ok: number; at: number; busy: boolean }>();
-  // ---- live start-up (server/src/livestart.ts): a channel is resolved server-side in one pass (playlist -> start rendition -> first segment, which
+  // ---- live start-up (server/src/live/livestart.ts): a channel is resolved server-side in one pass (playlist -> start rendition -> first segment, which
   //      lands in the segment cache), candidates race with fail-fast, the stream that delivered last time starts first, and a prewarm can
   //      resolve a channel before the press. The player still gets every rendition: nothing here lowers the picture.
   const ownHistory = new LiveHistory();
@@ -1952,7 +1952,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       .finally(() => lim.release());
     return reply.code(202).send({ warmed: true, reason: 'started' });
   });
-  // Live thumbnails (server/src/livethumb.ts) for tiles on devices that cannot run a live decoder: a cached still / short animated WebP cut by
+  // Live thumbnails (server/src/live/livethumb.ts) for tiles on devices that cannot run a live decoder: a cached still / short animated WebP cut by
   // ffmpeg from one segment the relay itself fetched. 204 (the tile keeps its logo) when the channel is offline, unknown or ffmpeg is absent.
   const liveThumbs = new LiveThumbs({
     isOffline: (name) => {

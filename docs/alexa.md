@@ -55,7 +55,7 @@ VoiceBridge -> /play/<id>?episode=<id> -> native Media3 player (media session: A
 
 Ambiguity: an exact title with one match plays. Two different exact matches ("Dune" 1984 and 2021) play at once only if you said the kind ("the movie") or year, or one is at least 2.5 times as popular; otherwise Alexa asks "Which one? 1, Dune, the 1984 movie. 2, ..." and you answer "the first one" / "2021" / "the series". A fuzzy match (misheard title) is asked about, not played. "Season 9" of a two-season show is answered, not played.
 
-Files: `shared/voice-match.ts` (parser + ranker), `server/src/alexa.ts` (skill, linking, queue), `server/src/alexa-verify.ts` (Amazon's request checks), `web/src/voice/*` (poller, `/voice` route, Settings row), `clients/android-tv/core/.../VoiceLink.kt` (intents, media session actions), `docs/alexa-interaction-model.json`.
+Files: `shared/voice-match.ts` (parser + ranker), `server/src/voice/alexa.ts` (skill, linking, queue), `server/src/voice/alexa-verify.ts` (Amazon's request checks), `web/src/voice/*` (poller, `/voice` route, Settings row), `clients/android-tv/core/.../VoiceLink.kt` (intents, media session actions), `docs/alexa-interaction-model.json`.
 
 ## 4. What you do (about 30 minutes)
 

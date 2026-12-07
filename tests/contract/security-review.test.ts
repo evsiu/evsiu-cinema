@@ -13,7 +13,7 @@ import type { PlaybackSession } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
 import type { LiveCatalog } from '../../server/src/catalog';
 import { loadConfig } from '../../server/src/config';
-import { loggerOptions, redactUrl, streamUpstreamUrl } from '../../server/src/hardening';
+import { loggerOptions, redactUrl, streamUpstreamUrl } from '../../server/src/security/hardening';
 import { HARBOR_TMDB, IDS } from '../fixtures/jellyfin';
 import { startFakes } from './fakes';
 

@@ -8,8 +8,8 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
-import { imageClass, imageSrcs } from '../../server/src/images';
-import { loadSecret, Signer } from '../../server/src/security';
+import { imageClass, imageSrcs } from '../../server/src/images/images';
+import { loadSecret, Signer } from '../../server/src/security/security';
 import { IDS } from '../fixtures/jellyfin';
 import { startFakes } from './fakes';
 

@@ -2,9 +2,9 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ImageCache } from '../../server/src/images';
-import { recordingFrom } from '../../server/src/livetv';
-import { ffmpegStillArgs, isRecId, parseRecSource, RecStills, recSource, stillKey, stillOffset, type StillRunner } from '../../server/src/recstills';
+import { ImageCache } from '../../server/src/images/images';
+import { recordingFrom } from '../../server/src/live/livetv';
+import { ffmpegStillArgs, isRecId, parseRecSource, RecStills, recSource, stillKey, stillOffset, type StillRunner } from '../../server/src/live/recstills';
 
 const ID = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 7)]);

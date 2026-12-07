@@ -25,8 +25,8 @@ import { copyFile, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promis
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { headBytesFor } from '../../shared/sim/startpath';
-import type { Config } from './config';
+import { headBytesFor } from '../../../shared/sim/startpath';
+import type { Config } from '../config';
 import { MemController, type MemSnapshot } from './memctl';
 
 export type HeadReason = 'playing' | 'focus' | 'continue' | 'next-episode' | 'mylist' | 'hero' | 'rewatch';

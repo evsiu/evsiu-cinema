@@ -9,9 +9,9 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { availableParallelism } from 'node:os';
-import type { Config } from './config';
-import { envNum, Inflight, limiter, withTimeout } from './speed';
-import { parseRecSource, type RecStills } from './recstills';
+import type { Config } from '../config';
+import { envNum, Inflight, limiter, withTimeout } from '../speed';
+import { parseRecSource, type RecStills } from '../live/recstills';
 
 export interface ImageResult {
   body: Buffer;

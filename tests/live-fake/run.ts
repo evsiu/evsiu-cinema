@@ -94,7 +94,7 @@ async function start(): Promise<void> {
   // round 11: preview test hooks — resolution delay, forget resolutions / clips, the preview state
   app.post<{ Querystring: { delayMs?: string } }>('/__fake/previews/reset', async (req) => {
     process.env.FAKE_YTDLP_DELAY_MS = req.query.delayMs ?? '0';
-    const p = (app as unknown as { previews?: import('../../server/src/previews').PreviewService }).previews;
+    const p = (app as unknown as { previews?: import('../../server/src/playback/previews').PreviewService }).previews;
     p?.resolver.clear();
     p?.muxer.clips.delete('');
     return { ok: true };

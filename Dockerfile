@@ -17,7 +17,7 @@ FROM node:22-alpine
 # ffprobe: per-packet sizes of the cached head of a file (real VBR for smart start)
 # ffmpeg: round 11 trailer previews (copy-mux of YouTube's H.264 + AAC into a fragmented MP4, no transcode)
 RUN apk add --no-cache ffmpeg ca-certificates
-# Round 11: yt-dlp resolves trailer URLs for the server-direct previews (server/src/previews.ts). A PINNED release,
+# Round 11: yt-dlp resolves trailer URLs for the server-direct previews (server/src/playback/previews.ts). A PINNED release,
 # verified against that release's SHA2-256SUMS *and* the hash pinned here — the build fails on any mismatch. The server
 # self-updates it daily into /cache/bin (verified the same way; PREVIEW_YTDLP_AUTOUPDATE=0 disables).
 ARG YTDLP_VERSION=2026.08.19

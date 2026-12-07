@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IptvOrg, selectChannels } from '../../server/src/iptvorg';
+import { IptvOrg, selectChannels } from '../../server/src/live/iptvorg';
 
 const cfg = { countries: ['US'], languages: [] as string[], excludeCategories: [] as string[], maxChannels: 50 };
 

@@ -13,7 +13,7 @@
 // In memory there is a write-through Map for speed; `lastSeen` / token expiry are written back at most once a minute.
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
-import type { Profile } from '../../shared/types';
+import type { Profile } from '../../../shared/types';
 
 type Rec = Record<string, SQLInputValue>;
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowedUpstream, b64u, isPrivateHost, relayPath, rewritePlaylist, unb64u } from '../../server/src/livehls';
+import { allowedUpstream, b64u, isPrivateHost, relayPath, rewritePlaylist, unb64u } from '../../server/src/live/livehls';
 
 const link = (abs: string, pl: boolean) => relayPath('/api/livehls', 'T', abs, pl ? 'm3u8' : 'seg');
 
@@ -37,7 +37,7 @@ describe('live relay', () => {
   });
 });
 
-import { SegmentCache, segmentUrls } from '../../server/src/livehls';
+import { SegmentCache, segmentUrls } from '../../server/src/live/livehls';
 
 describe('segment cache', () => {
   it('serves a prefetched segment without a second fetch, and joins an in-flight one', async () => {
