@@ -56,12 +56,11 @@ export function libassAssets(): Plugin {
 // Round 8 bundle diet, shared by the main, demo and Tizen builds:
 //  - lodash-es → web/src/vendor/lodash-lite.ts: norigin-spatial-navigation imports 12 lodash functions, and the real
 //    sortBy/filter/findKey pull lodash's whole iteratee machinery (112 KB of the entry chunk)
-//  - hls.js → hls.js/light: no EME (no DRM here), no CMCD, no in-manifest subtitle/CEA-608 tracks (subtitles are
-//    delivered External and drawn by the app: <track> VTT, libass, PGS canvas), no alternate-audio renditions (Jellyfin
-//    muxes one audio track; Player.switchAudio falls back to a new PlaybackInfo session when hls.audioTracks is empty)
+//  - hls.js stays the FULL build, not hls.js/light: the light build has no alternate-audio renditions, and every converted
+//    audio track is one (the BFF's own AAC next to Jellyfin's video-only picture, server/src/audiohls.ts). With light, a film
+//    whose sound the browser can't decode (E-AC-3 Atmos on Chrome) played with no sound at all (7 Dec 2026).
 export const resolveAliases: AliasOptions = [
   { find: /^lodash-es$/, replacement: fileURLToPath(new URL('./src/vendor/lodash-lite.ts', import.meta.url)) },
-  { find: /^hls\.js$/, replacement: 'hls.js/light' },
   { find: /^\.\/Validator\/StyleValidator\.js$/, replacement: fileURLToPath(new URL('./src/vendor/dicebear-style-validator-stub.ts', import.meta.url)) },
 ];
 
@@ -113,7 +112,7 @@ export default defineConfig({
     assetsInlineLimit: 0,
     rollupOptions: {
       output: {
-        manualChunks: { hls: ['hls.js/light'] },
+        manualChunks: { hls: ['hls.js'] },
       },
     },
   },
