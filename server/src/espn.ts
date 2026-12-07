@@ -5,7 +5,7 @@
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
 import { drawPrice, parseEspnOdds, parseEspnWinProb } from './odds';
-import { leagueById, hasTable, rankingColumns, rankingKind, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type ScoreTrack, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
+import { leagueById, LIVE_MAX_STALE_MS, LIVE_TTL_MS, hasTable, rankingColumns, rankingKind, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type ScoreTrack, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
 import type { StandingRow } from '../../shared/sports';
 import { SwrCache as SwrCacheCtor, type SwrCache } from '../../shared/swr';
 import { gameModels } from './models/game';
@@ -538,17 +538,17 @@ export class EspnSports {
     if (!l) throw new Error('unknown league');
     const d = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date(this.now() - 5 * 3600_000).toISOString().slice(0, 10);
     const today = new Date(this.now() - 5 * 3600_000).toISOString().slice(0, 10);
-    return this.cache.get(`sports:sb:${l.id}:${d}`, d === today ? 20_000 : 300_000, async () => normalizeScoreboard(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/scoreboard?dates=${day(new Date(`${d}T12:00:00Z`))}&limit=100`), l, d));
+    return this.cache.get(`sports:sb:${l.id}:${d}`, d === today ? LIVE_TTL_MS : 300_000, async () => normalizeScoreboard(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/scoreboard?dates=${day(new Date(`${d}T12:00:00Z`))}&limit=100`), l, d), d === today ? LIVE_MAX_STALE_MS : Infinity);
   }
-  /** the raw summary, kept 30 s in a small cache of its own (the model assembly reads fields the page payload drops) */
+  /** the raw summary, kept LIVE_TTL_MS in a small cache of its own (the model assembly reads fields the page payload drops) */
   private raw = new SwrCacheCtor(() => this.now(), 24);
   private rawSummary(l: League, id: string): Promise<J> {
-    return this.raw.get(`sum:${l.id}:${id}`, 30_000, () => this.json(`${SITE}/sports/${l.sport}/${l.slug}/summary?event=${id}`));
+    return this.raw.get(`sum:${l.id}:${id}`, LIVE_TTL_MS, () => this.json(`${SITE}/sports/${l.sport}/${l.slug}/summary?event=${id}`), LIVE_MAX_STALE_MS);
   }
   async game(leagueId: string, id: string): Promise<GameDetail> {
     const l = leagueById(leagueId);
     if (!l || !/^[A-Za-z0-9-]{3,24}$/.test(id)) throw new Error('unknown game');
-    return this.cache.get(`sports:game:${l.id}:${id}`, 30_000, async () => normalizeSummary(await this.rawSummary(l, id), l));
+    return this.cache.get(`sports:game:${l.id}:${id}`, LIVE_TTL_MS, async () => normalizeSummary(await this.rawSummary(l, id), l), LIVE_MAX_STALE_MS);
   }
   /** model estimates for a game (shared/models.ts via server/src/models/game.ts). Adult profiles with the win-probability switch on only: the route decides. `useLine`: the Odds switch is on too, so the pregame spread / line may be an input. */
   async models(leagueId: string, id: string, o: { useLine: boolean }): Promise<GameModels | undefined> {

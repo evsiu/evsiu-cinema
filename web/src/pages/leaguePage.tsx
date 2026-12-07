@@ -30,6 +30,7 @@ import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
 import LiveDock from '../components/LiveDock';
+import { useLiveRefresh } from './useLiveRefresh';
 
 // four tabs at most (the TV rule): Scores carries what used to be the Overview (featured game, today, standings, Watch)
 type Tab = 'scores' | 'standings' | 'leaders' | 'news';
@@ -138,11 +139,7 @@ function LeagueBody({ league }: { league: League }) {
   // keep the scoreboard current while anything is live today (the board being looked at, or today's behind another day)
   const liveNow = live.length > 0;
   const refresh = date === today ? sb.reload : todayBoard.reload;
-  useEffect(() => {
-    if (!liveNow) return;
-    const t = setInterval(refresh, 30_000);
-    return () => clearInterval(t);
-  }, [liveNow, refresh]);
+  useLiveRefresh(liveNow, refresh);
   useInitialFocus('LG-tab-scores', [league.id]);
   const toggle = useCallback((s: SportSide) => {
     const k = teamKey(league.id, s.teamId);

@@ -35,6 +35,7 @@ import { Roll } from '../components/Roll';
 import { VenueWeather } from '../components/weather/VenueWeather';
 import LiveDock from '../components/LiveDock';
 import { BBBox, BBZones, FBDrives, FBField, FBLeaders, FBScoring, Later, LeadTracker, LineMovement, MatchRail, QuarterBars } from '../components/b4Lazy';
+import { useLiveRefresh } from './useLiveRefresh';
 
 /**
  * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose
@@ -115,12 +116,8 @@ export function GamePage() {
   useEffect(() => { if (data) setFetchedAt(Date.now()); }, [data]);
   const now = useNow(state === 'pre' ? 20_000 : 60_000, state === 'pre');
   useInitialFocus(data ? 'GP-back' : null, [!!data]);
-  // a game in progress refreshes itself (the BFF caches the summary for 30 s)
-  useEffect(() => {
-    if (state !== 'in') return;
-    const t = setInterval(reload, 30_000);
-    return () => clearInterval(t);
-  }, [state, reload]);
+  // a game in progress refreshes itself (R5: shared/sports.ts LIVE_REFRESH_MS)
+  useLiveRefresh(state === 'in', reload);
   if (!league) return <ErrorNote error={new Error('Unknown league')} retry={() => nav('/sports')} />;
   if (error && !data) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <Spinner />;
