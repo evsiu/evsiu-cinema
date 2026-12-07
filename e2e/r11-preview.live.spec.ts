@@ -125,12 +125,20 @@ test('keyboard / D-pad focus: the panel after 1.2 s of settled focus (pre-buffer
     await page.waitForTimeout(150);
     if (await page.locator(`[data-row-id="${movie.row}"] [data-focused="true"]`).count()) break;
   }
-  for (let i = 0; i < movie.idx; i++) {
-    await page.keyboard.press('ArrowRight');
+  // to the tile by what is focused, not by a press count: Down lands on the tile nearest the one above (the row above can be
+  // longer or shorter), and the D-pad governor can drop a press on a busy runner
+  const target = page.locator(`[aria-label="${movie.label}"][data-focused="true"]`);
+  for (let i = 0; i < movie.idx + 12 && !(await target.count()); i++) {
+    const dir = await page.evaluate((label) => {
+      const at = document.querySelector('[data-focused="true"]')?.getBoundingClientRect().x ?? 0;
+      const want = document.querySelector(`[aria-label="${label}"]`)?.getBoundingClientRect().x ?? 0;
+      return want < at ? 'ArrowLeft' : 'ArrowRight';
+    }, movie.label);
+    await page.keyboard.press(dir);
     t0 = Date.now();
     await page.waitForTimeout(150);
   }
-  await expect(page.locator(`[aria-label="${movie.label}"][data-focused="true"]`)).toHaveCount(1);
+  await expect(target).toHaveCount(1);
   await page.waitForTimeout(Math.max(0, 900 - (Date.now() - t0)));
   await expect(page.getByTestId('tile-preview')).toHaveCount(0); // not at 0.9 s
   await statusAsk.catch(() => undefined); // the decision (and the server pre-buffer) before the panel — skipped when the status is already cached
