@@ -528,6 +528,24 @@ const HEADLINE_BYTEAM: Record<string, string[]> = {
   baseball: ['avg', 'onBasePct', 'slugAvg', 'OPS', 'homeRuns', 'ERA', 'WHIP'],
 };
 
+/** Today's scoreboard: while a game is on (or one is due within QUIET_LEAD_MS, or a 'pre' game is past its start: delayed) the copy is kept
+ *  LIVE_TTL_MS and never served older than LIVE_MAX_STALE_MS, so scores stay live. A quiet board (nothing on, nothing about to start: an
+ *  off-season league, a day whose games are over, a morning before evening games) is answered from the cache at once and refreshed in the
+ *  background: the Sports page used to wait 1-2 s on ESPN for empty MLB / evening NHL boards (speed pass, 8 Dec 2026). The quiet copy is
+ *  never served past QUIET_LEAD_MS before the next start, so a game that begins is always seen live. */
+export const QUIET_TTL_MS = 60_000;
+export const QUIET_LEAD_MS = 120_000;
+export const QUIET_MAX_STALE_MS = 3 * 3600_000;
+export function quietBoardTtl(e: { value: Scoreboard; at: number } | undefined, now: number): [ttl: number, maxStale: number] {
+  const live: [number, number] = [LIVE_TTL_MS, LIVE_MAX_STALE_MS];
+  if (!e) return live;
+  if (e.value.games.some((g) => g.state === 'in')) return live;
+  const next = Math.min(...e.value.games.filter((g) => g.state === 'pre').map((g) => Date.parse(g.start)).filter((t) => Number.isFinite(t)));
+  const until = Math.min(next - QUIET_LEAD_MS, e.at + QUIET_MAX_STALE_MS);
+  if (now >= until) return live;
+  return [QUIET_TTL_MS, Math.max(QUIET_TTL_MS, until - e.at)];
+}
+
 /** ESPN is asked for about 2 requests a second at most (6 in flight); a 429 or 5xx is recorded in the health book and the cached copy is served */
 export class EspnSports {
   private get: ReturnType<typeof politeFetch>;
@@ -558,7 +576,9 @@ export class EspnSports {
     if (!l) throw new Error('unknown league');
     const d = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date(this.now() - 5 * 3600_000).toISOString().slice(0, 10);
     const today = new Date(this.now() - 5 * 3600_000).toISOString().slice(0, 10);
-    return this.cache.get(`sports:sb:${l.id}:${d}`, d === today ? LIVE_TTL_MS : 300_000, async () => normalizeScoreboard(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/scoreboard?dates=${day(new Date(`${d}T12:00:00Z`))}&limit=100`), l, d), d === today ? LIVE_MAX_STALE_MS : Infinity);
+    const key = `sports:sb:${l.id}:${d}`;
+    const [ttl, maxStale] = d === today ? quietBoardTtl(this.cache.peek<Scoreboard>(key), this.now()) : [300_000, Infinity];
+    return this.cache.get(key, ttl, async () => normalizeScoreboard(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/scoreboard?dates=${day(new Date(`${d}T12:00:00Z`))}&limit=100`), l, d), maxStale);
   }
   /** the raw summary, kept LIVE_TTL_MS in a small cache of its own (the model assembly reads fields the page payload drops) */
   private raw = new SwrCacheCtor(() => this.now(), 24);

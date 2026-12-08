@@ -69,12 +69,21 @@ function blurhashUrl(hash: string): Promise<string | undefined> {
 }
 
 /**
- * The proxied URL at an exact width class (art/sizes.ts) and, on Samsung TVs, WebP explicitly: their Chromium
- * 85-based engine has no AVIF decoder even if a server would offer it. `w` is in device pixels already.
+ * TV boxes ask for WebP explicitly. Samsung TVs: their Chromium 85-based engine has no AVIF decoder even if a server would offer it.
+ * The Fire TV / Android TV app (speed pass, 8 Dec 2026): AVIF decodes about 1.6x slower than WebP (q85, the same visually lossless
+ * look) for ~15 % fewer bytes, and on a stick's small ARM cores that decode time is what a fast row scroll waits for; on the LAN the
+ * bytes are free. Computers and phones keep AVIF.
  */
+let webpTv = false;
+export function prefersWebp(): boolean {
+  if (!webpTv) webpTv = currentCaps().cls === 'tizen' || (typeof navigator !== 'undefined' && /AFT\w|evsiuCinemaTV/.test(navigator.userAgent)) || (typeof document !== 'undefined' && document.documentElement.classList.contains('native-tv'));
+  return webpTv;
+}
+
+/** The proxied URL at an exact width class (art/sizes.ts), WebP on TV boxes (prefersWebp). `w` is in device pixels already. */
 export function sizedUrl(url: string, w?: number): string {
   if (!url.includes('/api/img?')) return url;
-  const tv = currentCaps().cls === 'tizen' ? '&f=webp' : '';
+  const tv = prefersWebp() ? '&f=webp' : '';
   if (!w) return url + tv;
   return `${url}&w=${w}${tv}`;
 }

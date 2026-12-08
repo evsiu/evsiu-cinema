@@ -11,6 +11,7 @@ import { multiviewMax } from '../../../shared/quality/caps';
 import { orderByHealth } from '../../../shared/channel-health';
 import type { LiveChannel, LiveProgram, RecordingsData } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
+import { peekPage } from '../data/pages';
 import { proc } from '../art/procedural';
 import { Icon } from '../components/Icon';
 import { DockCounts } from '../components/LiveDock';
@@ -68,7 +69,10 @@ export function LivePage() {
   const [group, setGroup] = usePageState('group', '', true);
   const [find, setFind] = usePageState('find', '', true);
   // two stages: the next 6 hours answer fast (small programme query) and the page is usable at once; the full 24 h replaces it
-  const quick = useData(() => source.getLiveGuide({ hours: 6 }), [version], 'live:guide:6');
+  // a return visit already holds the 24 h guide (shown at once, refreshed in the background): the 6 h stage would only download and
+  // parse ~1.2 MB more of the same channels (speed pass, 8 Dec 2026: 1,500 channels, 1.2 MB + 2.5 MB of JSON per visit before)
+  const [haveFull] = useState(() => !!peekPage<LiveChannel[]>('live:guide')?.data);
+  const quick = useData(() => (haveFull ? Promise.resolve(undefined) : source.getLiveGuide({ hours: 6 })), [version, haveFull], haveFull ? undefined : 'live:guide:6');
   const full = useData(() => source.getLiveGuide({ hours: 24 }), [version], 'live:guide');
   const data = full.data ?? quick.data;
   const error = data ? undefined : full.error ?? quick.error;
