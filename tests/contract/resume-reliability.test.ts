@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PlaybackSession } from '../../shared/types';
 import type { PositionInfo } from '../../shared/api';
 import { buildApp } from '../../server/src/app';
-import type { LiveCatalog } from '../../server/src/catalog';
+import type { LiveCatalog } from '../../server/src/catalog/catalog';
 import { loadConfig } from '../../server/src/config';
 import * as J from '../fixtures/jellyfin';
 import { startFakes } from './fakes';

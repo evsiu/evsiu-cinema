@@ -1,12 +1,12 @@
 // Jellyfin + Seerr DTOs → evsiu domain model (shared/types.ts).
 import type { BaseItemDto, MediaSegmentDto, UserDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { availabilityFromSeerr } from '../../shared/availability';
-import { canonicalGenreNames, genresFromTmdb } from '../../shared/genres';
-import { ticksToSec } from '../../shared/resume';
-import type { Credit, Episode, ImageRef, MediaSegment, Profile, TitleKind, TitleSummary, Track } from '../../shared/types';
-import type { SeerrCredit, SeerrMediaInfo, SeerrMovieResult, SeerrTvResult } from './seerr';
-import { recSource } from './live/recstills';
-import { tmdbUnreleased } from '../../shared/release-gate';
+import { availabilityFromSeerr } from '../../../shared/availability';
+import { canonicalGenreNames, genresFromTmdb } from '../../../shared/genres';
+import { ticksToSec } from '../../../shared/resume';
+import type { Credit, Episode, ImageRef, MediaSegment, Profile, TitleKind, TitleSummary, Track } from '../../../shared/types';
+import type { SeerrCredit, SeerrMediaInfo, SeerrMovieResult, SeerrTvResult } from '../upstream/seerr';
+import { recSource } from '../live/recstills';
+import { tmdbUnreleased } from '../../../shared/release-gate';
 
 // ---------- ids ----------
 export type ParsedId = { src: 'tmdb'; kind: 'movie' | 'tv'; tmdbId: number } | { src: 'jf'; itemId: string };
@@ -289,7 +289,7 @@ export function profileFrom(u: UserDto, kidsMaxCert: string): Profile {
 }
 
 // ---------- quality ----------
-import type { SourceInfo } from '../../shared/quality/path';
+import type { SourceInfo } from '../../../shared/quality/path';
 
 export function sourceInfoFrom(streams: NonNullable<BaseItemDto['MediaStreams']>, container?: string | null, bitrate?: number | null): SourceInfo | undefined {
   const v = streams.find((x) => x.Type === 'Video');

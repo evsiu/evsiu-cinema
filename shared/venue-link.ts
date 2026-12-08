@@ -5,11 +5,9 @@
 // Pure and unit tested (tests/unit/venue-link.test.ts); the server feeds it the scoreboards (server/src/live/livegame.ts).
 import type { SportGame, SportSide } from './sports';
 import { channelForBroadcast } from './sports';
-import { overlayMode } from './venue';
-import type { SportsViewPrefs } from './types';
+import type { LiveGameLink } from './venue-wanted';
+export { linkValid, venueWanted, type LiveGameLink } from './venue-wanted';
 
-/** what a live play session carries about the game on screen */
-export interface LiveGameLink { league: string; id: string; /** when the linked programme ends (ISO): the link is void after it */ until: string }
 export interface LinkChannel { id: string; name: string; programs: { start: string; end: string; title?: string }[] }
 export interface LinkGame { league: string; game: SportGame }
 
@@ -53,14 +51,4 @@ export function gameForChannel(ch: LinkChannel, games: LinkGame[], now: number):
   if (pick.length > 1) pick = hits.filter((x) => channelForBroadcast(x.game.broadcast, [ch]) !== undefined);
   if (pick.length !== 1) return undefined;
   return { league: pick[0].league, id: pick[0].game.id, until: p.end };
-}
-
-/** is a link still good at `now` (not past the programme it was made for) */
-export function linkValid(l: LiveGameLink | undefined, now: number): l is LiveGameLink {
-  return !!l && Date.parse(l.until) > now;
-}
-
-/** should the player fetch and show the overlay at all: a linked, still-current game, the profile's mode (per-sport override first) not off, scores not hidden */
-export function venueWanted(game: LiveGameLink | undefined, prefs: Pick<SportsViewPrefs, 'liveOverlay' | 'perSport'>, spoilerFree: boolean, now: number): boolean {
-  return linkValid(game, now) && !spoilerFree && overlayMode(prefs, game.league) !== 'off';
 }

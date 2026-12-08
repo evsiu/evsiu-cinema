@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ProgressService, type PlayMeta } from '../../server/src/progress';
+import { ProgressService, type PlayMeta } from '../../server/src/catalog/progress';
 import { StateDb } from '../../server/src/state';
 import { resolveNext } from '../../shared/next-episode';
 import { rowActivity, showPlace, type LedgerRow } from '../../shared/ledger';
@@ -196,7 +196,7 @@ describe('Recently played (ProgressService.recentRows)', () => {
     expect(again.recentRows('u')).toEqual([]);
   });
   it('RECENT_PLAYED_DAYS is read from the environment (default 30, bad values fall back)', async () => {
-    const { recentDaysFromEnv } = await import('../../server/src/progress');
+    const { recentDaysFromEnv } = await import('../../server/src/catalog/progress');
     expect(recentDaysFromEnv({})).toBe(30);
     expect(recentDaysFromEnv({ RECENT_PLAYED_DAYS: '14' })).toBe(14);
     expect(recentDaysFromEnv({ RECENT_PLAYED_DAYS: '0' })).toBe(30);

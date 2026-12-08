@@ -6,18 +6,18 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { SwrCache } from '../../shared/swr';
-import type { Candidate, MediaKind } from '../../shared/catalog/merge';
-import type { DiscoverQuery, PageRow } from '../../shared/catalog/plan';
-import { normName } from '../../shared/catalog/services';
-import { looseTitle, normTitle, sameTitle, titleQueries } from '../../shared/catalog/netflix';
-import { collectionById, dayKey, localDay, parseDateOverride, type Seed, type TitleRef } from '../../shared/catalog/collections';
-import { planCollection, type CollectionBackend, type SeedResult } from '../../shared/catalog/collections-plan';
-import { BRANDS } from '../../shared/catalog/brands';
-import type { ImageRef, Row } from '../../shared/types';
+import { SwrCache } from '../../../shared/swr';
+import type { Candidate, MediaKind } from '../../../shared/catalog/merge';
+import type { DiscoverQuery, PageRow } from '../../../shared/catalog/plan';
+import { normName } from '../../../shared/catalog/services';
+import { looseTitle, normTitle, sameTitle, titleQueries } from '../../../shared/catalog/netflix';
+import { collectionById, dayKey, localDay, parseDateOverride, type Seed, type TitleRef } from '../../../shared/catalog/collections';
+import { planCollection, type CollectionBackend, type SeedResult } from '../../../shared/catalog/collections-plan';
+import { BRANDS } from '../../../shared/catalog/brands';
+import type { ImageRef, Row } from '../../../shared/types';
 import { tmdbImg } from './map';
 import { candidateFromSeerr, seerrDiscoverParams, type MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
-import type { SeerrClient, SeerrMovieDetails, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvDetails } from './seerr';
+import type { SeerrClient, SeerrMovieDetails, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvDetails } from '../upstream/seerr';
 
 const COLLECTION_TTL = {
   discover: 6 * 3600_000,

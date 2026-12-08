@@ -1,7 +1,7 @@
 // Not released yet: a title nobody can have must never spend indexer budget, never be blocklisted / flagged, and is searched once it can exist
 import { describe, expect, it } from 'vitest';
 import { EpisodeGetter } from '../../server/src/pipeline/episodeget';
-import { Findable } from '../../server/src/findable';
+import { Findable } from '../../server/src/catalog/findable';
 import { budgetConfigFromEnv, SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { Researcher, type ResearchConfig } from '../../server/src/pipeline/research';
 import { WantedList, WantedSweeper, wantedConfigFromEnv, type WantedConfig } from '../../server/src/pipeline/wanted';

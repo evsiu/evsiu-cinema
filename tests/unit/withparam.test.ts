@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { withParam } from '../../server/src/catalog';
+import { withParam } from '../../server/src/catalog/catalog';
 
 describe('withParam', () => {
   it('replaces the audio index Jellyfin put in the URL', () => {

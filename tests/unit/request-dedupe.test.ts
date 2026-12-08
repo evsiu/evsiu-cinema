@@ -1,7 +1,7 @@
 // Dedupe: duplicate Get / request collapse into one; the status poll right after a Get does not start a second EpisodeSearch
 // (the double grab of 4 Nov), and a running search command blocks another one.
 import { describe, expect, it, vi } from 'vitest';
-import { LiveCatalog } from '../../server/src/catalog';
+import { LiveCatalog } from '../../server/src/catalog/catalog';
 import { Coalescer } from '../../server/src/pipeline/prepare-gate';
 import { Researcher } from '../../server/src/pipeline/research';
 

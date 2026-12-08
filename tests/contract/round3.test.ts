@@ -40,7 +40,7 @@ const warmer = new Warmer(
 
 let fakes: Awaited<ReturnType<typeof startFakes>>;
 let app: FastifyInstance;
-let catalog: import('../../server/src/catalog').LiveCatalog | null = null;
+let catalog: import('../../server/src/catalog/catalog').LiveCatalog | null = null;
 let cacheDir: string;
 let signer: Signer;
 let sid = '';

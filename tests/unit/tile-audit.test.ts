@@ -4,7 +4,7 @@ import { BRANDS } from '../../shared/catalog/brands';
 import { COLLECTIONS } from '../../shared/catalog/collections';
 import { matchTitle, netflixKey, sameTitle } from '../../shared/catalog/netflix';
 import { auditCurated, auditTile, auditTiles, tmdbPosterOf, type TileTitle } from '../../shared/catalog/tile-audit';
-import { pickTitle } from '../../server/src/collections';
+import { pickTitle } from '../../server/src/catalog/collections';
 import { TmdbLogos } from '../../server/src/images/logos';
 import { StateDb } from '../../server/src/state';
 import type { ImageRef } from '../../shared/types';

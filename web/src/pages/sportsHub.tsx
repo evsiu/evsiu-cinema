@@ -1,6 +1,7 @@
 // Shared sports pieces: team badge, game card, game detail sheet and the standings table. The pages themselves are
 // pages/leaguePage.tsx (one full page per league), pages/sportsLive.tsx (the hub's hero + ticker) and pages/olympics.tsx.
 // Design (sports4.css): team-tinted cards with big tabular numerals; a card is a fixed-height block so grids stay even.
+import '../components/subtileSports';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { imgUrl } from '../components/imgUrl';
 import { useNavigate } from 'react-router-dom';

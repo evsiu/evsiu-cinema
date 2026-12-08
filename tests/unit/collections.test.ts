@@ -11,7 +11,7 @@ import { BRANDS } from '../../shared/catalog/brands';
 import type { Candidate } from '../../shared/catalog/merge';
 import type { DiscoverQuery } from '../../shared/catalog/plan';
 import { certLevel } from '../../shared/filters';
-import { collectionDiscoverParams, pickTitle } from '../../server/src/collections';
+import { collectionDiscoverParams, pickTitle } from '../../server/src/catalog/collections';
 import { COLLECTION_LISTS, unknownReferences } from '../../web/src/data/mock/collections-snapshot';
 import { SnapshotBackend } from '../../web/src/data/mock/realtitles';
 

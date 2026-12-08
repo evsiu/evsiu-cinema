@@ -9,21 +9,21 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { allowedForProfile } from '../../shared/filters';
-import { genreById, type GenreDef } from '../../shared/genres';
-import { SearchIndex, compileQuery, compileTheme, type CompiledQuery, type Hit, type SearchDoc } from '../../shared/search/engine';
-import { fold } from '../../shared/search/text';
-import { buildSearchPage, buildThemeList, docFromSummary } from '../../shared/search/page';
-import { parseQuery } from '../../shared/search/parse';
-import { placesMatching } from '../../shared/search/places';
-import { SERVICES } from '../../shared/catalog/services';
-import { THEMES, themeById, type ThemeDef } from '../../shared/search/themes';
-import { matchEntity, type SearchEntity } from '../../shared/search/entities';
-import type { Person, SearchPage, SearchQuery, ThemeList, TitleSummary } from '../../shared/types';
-import type { JellyfinAdapter } from './jellyfin';
-import type { SeerrClient, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvResult } from './seerr';
+import { allowedForProfile } from '../../../shared/filters';
+import { genreById, type GenreDef } from '../../../shared/genres';
+import { SearchIndex, compileQuery, compileTheme, type CompiledQuery, type Hit, type SearchDoc } from '../../../shared/search/engine';
+import { fold } from '../../../shared/search/text';
+import { buildSearchPage, buildThemeList, docFromSummary } from '../../../shared/search/page';
+import { parseQuery } from '../../../shared/search/parse';
+import { placesMatching } from '../../../shared/search/places';
+import { SERVICES } from '../../../shared/catalog/services';
+import { THEMES, themeById, type ThemeDef } from '../../../shared/search/themes';
+import { matchEntity, type SearchEntity } from '../../../shared/search/entities';
+import type { Person, SearchPage, SearchQuery, ThemeList, TitleSummary } from '../../../shared/types';
+import type { JellyfinAdapter } from '../upstream/jellyfin';
+import type { SeerrClient, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvResult } from '../upstream/seerr';
 import { fromJellyfin, tmdbImg, tmdbPersonId } from './map';
-import { withTimeout } from './speed';
+import { withTimeout } from '../speed';
 import type { TmdbIndex } from './tmdbindex';
 
 /** what the service needs from the Catalog (kept as a port so the class is testable on its own) */

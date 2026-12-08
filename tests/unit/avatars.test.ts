@@ -5,7 +5,7 @@ import {
   AVATAR_CATALOG, AVATAR_CATEGORIES, AVATAR_COUNT, customAvatarId, avatarBackground, avatarEntry, loadAvatarFace, defaultAvatarFor, isAvatarId,
   normalizeAvatarInput, randomAvatarId, resolveAvatarId, searchAvatars,
 } from '../../shared/avatars';
-import { renderAvatarPng } from '../../server/src/profiles';
+import { renderAvatarPng } from '../../server/src/catalog/profiles';
 
 describe('avatar catalog', () => {
   it('icons in theme rows, unique ids / labels, sane fields', () => {

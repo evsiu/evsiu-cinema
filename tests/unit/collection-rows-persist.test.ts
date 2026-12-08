@@ -1,10 +1,10 @@
 // Collection row snapshot: persisted rows survive a restart, are loaded stale (a refresh still runs), are bounded,
 // and a version/day change invalidates them. Fakes only: an in-memory StateDb and a stub Seerr client.
 import { describe, expect, it } from 'vitest';
-import { CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from '../../server/src/collections';
+import { CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from '../../server/src/catalog/collections';
 import { StateDb } from '../../server/src/state';
 import { dayKey, localDay } from '../../shared/catalog/collections';
-import type { SeerrClient } from '../../server/src/seerr';
+import type { SeerrClient } from '../../server/src/upstream/seerr';
 
 const T0 = new Date('2026-06-10T18:00:00Z');
 const stub = {} as SeerrClient;

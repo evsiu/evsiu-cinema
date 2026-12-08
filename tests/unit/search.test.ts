@@ -82,7 +82,7 @@ describe('rankAndGroup', () => {
   });
 });
 
-import { pickNamed } from '../../server/src/catalog';
+import { pickNamed } from '../../server/src/catalog/catalog';
 describe('pickNamed (studio / keyword match)', () => {
   const cos = [{ id: 1, name: 'Ghibli Museum Shop Limited' }, { id: 10342, name: 'Studio Ghibli' }, { id: 5, name: 'Pixar' }];
   it('finds a studio by a word of its name', () => expect(pickNamed(cos, 'ghibli', true)).toBe(10342));
