@@ -683,6 +683,12 @@ export class SearchService {
     const ft = fold(text);
     const wholeTheme = !entity && themes.length === 1 && (!!theme || fold(themes[0]!.label) === ft || (themes[0]!.aliases ?? []).some((a) => fold(a) === ft));
     if (wholeTheme) for (const h of [...remoteHits, ...rest]) if (lead.has(h.doc.id)) h.score = 100 + Math.min(0.99, Math.log10(1 + (h.doc.popularity ?? 0)) / 4);
+    // a title named exactly what was typed ("severance", "breaking bad", "batman") comes first, most popular first: TMDB also files the word as a
+    // keyword, and its keyword catalogue (led above) holds obscure films that carry the name only as a foreign or alternative title
+    if (!theme && !entity && !wholeTheme && ft) {
+      const bare = (x: string) => x.replace(/^the /, '');
+      for (const h of [...remoteHits, ...rest]) if (bare(fold(h.doc.title)) === bare(ft)) h.score = 1000 + Math.min(0.99, Math.log10(1 + (h.doc.popularity ?? 0)) / 4);
+    }
     // within the lead, the catalogue's own order (release order for a saga, the brand page's order for a studio) unless a title names the query
     const remoteAll = [...remoteHits, ...rest].sort((a, b) => b.score - a.score || (order.get(a.doc.id) ?? 0) - (order.get(b.doc.id) ?? 0));
 
