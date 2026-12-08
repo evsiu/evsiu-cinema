@@ -1,4 +1,4 @@
-// Athlete portraits on the client. The BFF puts signed /api/img/portrait/... URLs into sports responses (server/src/portraits.ts); this adds the
+// Athlete portraits on the client. The BFF puts signed /api/img/portrait/... URLs into sports responses (server/src/sports/portraits.ts); this adds the
 // kind and a whitelisted width to them. A kids profile never gets a picture URL (the page draws its silhouette), whatever the data carried.
 import { useApp } from '../app/context';
 

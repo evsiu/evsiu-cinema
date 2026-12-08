@@ -11,7 +11,7 @@ usable on Fire TV (D-pad, 10-foot sizes) and at phone width. No new APIs.
   the weekend and circuit card to that round.
 - Behind the veil (hide-scores): points race, drivers (movement arrows vs the table before the last round), constructors (same),
   top three, latest result (gap, FL badge, places gained) and the starting grid.
-- Data: only what `server/src/f1.ts` already fetched. New fields are folded from the same Jolpica responses: schedule session times
+- Data: only what `server/src/sports/f1.ts` already fetched. New fields are folded from the same Jolpica responses: schedule session times
   (`FirstPractice`, `Qualifying`, `Sprint` ...), race `time`, circuit lat/long and locality, per-round constructor points, `FastestLap.rank`.
   The "qualifying grid" is the race's starting grid (`grid` on each result): Q1/Q2/Q3 times are a separate endpoint and are not fetched.
 - Pure helpers: `shared/f1-ui.ts` (movement, sessions, grid, fastest lap, countdown), tests in `tests/unit/f1-ui.test.ts`.

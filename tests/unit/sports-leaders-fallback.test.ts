@@ -2,7 +2,7 @@
 // boards came back empty; the season leaders feed (site v3) has them. Real feed, trimmed, 7 Dec 2026.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { normalizeSiteLeaders } from '../../server/src/espn';
+import { normalizeSiteLeaders } from '../../server/src/sports/espn';
 import { leaderDefs, leagueById } from '../../shared/sports';
 
 const j = JSON.parse(readFileSync(new URL('../fixtures/espn2/cfb-leaders-2026-12-07.json', import.meta.url), 'utf8'));

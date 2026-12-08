@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { leavingFrom } from '../../server/src/upstream/maintainerr';
-import { mergeSports, sportsFromSportarr } from '../../server/src/sportarr';
+import { mergeSports, sportsFromSportarr } from '../../server/src/sports/sportarr';
 import { allowedPushEndpoint, encryptPayload, generateVapid, loadVapid, vapidAuthorization } from '../../server/src/webpush';
 
 const hmac = (k: Buffer, d: Buffer) => createHmac('sha256', k).update(d).digest();

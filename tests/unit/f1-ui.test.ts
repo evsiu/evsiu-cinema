@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { countdown, driverMoves, fastestLap, gapLabel, lastRound, moveLabel, nextRound, nextSession, sessionState, sessionTime, startingGrid, teamMoves } from '../../shared/f1-ui';
-import { foldSeason, isoOf, sessionsOf } from '../../server/src/f1';
+import { foldSeason, isoOf, sessionsOf } from '../../server/src/sports/f1';
 import type { F1Driver, F1Result, F1Round, F1Session } from '../../shared/sports';
 
 const drv = (id: string, progression: number[]): F1Driver => ({ id, code: id.toUpperCase(), name: id, team: 't', color: '#fff', points: progression[progression.length - 1] ?? 0, wins: 0, podiums: 0, progression });

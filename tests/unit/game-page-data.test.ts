@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { liveSituation, normalizeSummary } from '../../server/src/espn';
+import { liveSituation, normalizeSummary } from '../../server/src/sports/espn';
 import { leagueById } from '../../shared/sports';
 
 const fx = (n: string) => JSON.parse(readFileSync(`tests/fixtures/espn/${n}.json`, 'utf8'));

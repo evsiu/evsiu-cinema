@@ -3,7 +3,7 @@
 //   NHL  api-web.nhle.com (plus/minus, ice time, save %, goals-against average, wins) · headshots assets.nhle.com
 //   F1   Jolpica (Ergast successor): drivers' points, wins, constructors' points
 // One GET per board, cached by the caller (15 min). Nothing here is required: a feed that fails just drops its boards.
-import type { LeaderBoard, LeaderRow } from '../../shared/sports';
+import type { LeaderBoard, LeaderRow } from '../../../shared/sports';
 import { arr, type J } from './json-read';
 
 type Fetch = typeof fetch;

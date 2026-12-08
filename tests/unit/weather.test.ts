@@ -1,11 +1,11 @@
-// Venue weather (server/src/weather.ts, venues.ts): the 28 Open-Meteo WMO codes, units, stale-on-error, 429 back-off, kill switch, venue resolution.
+// Venue weather (server/src/sports/weather.ts, venues.ts): the 28 Open-Meteo WMO codes, units, stale-on-error, 429 back-off, kill switch, venue resolution.
 import { describe, expect, it } from 'vitest';
 import { SwrCache } from '../../shared/swr';
-import { ATTRIBUTION, WMO, Weather, mapWmo, shapeWeather, weatherUrl } from '../../server/src/weather';
-import { HealthBook } from '../../server/src/source-health';
-import { UpstreamError } from '../../server/src/sports-infra';
-import { resolveVenue, venueCount, venuesNeedingReview, wantsWeather } from '../../server/src/venues';
-import venuesJson from '../../server/src/data/venues.json';
+import { ATTRIBUTION, WMO, Weather, mapWmo, shapeWeather, weatherUrl } from '../../server/src/sports/weather';
+import { HealthBook } from '../../server/src/sports/source-health';
+import { UpstreamError } from '../../server/src/sports/sports-infra';
+import { resolveVenue, venueCount, venuesNeedingReview, wantsWeather } from '../../server/src/sports/venues';
+import venuesJson from '../../server/src/sports/data/venues.json';
 
 const DOC_CODES = [0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99];
 const CONDITIONS = ['clear', 'partly', 'cloudy', 'rain', 'storm', 'snow', 'fog'];

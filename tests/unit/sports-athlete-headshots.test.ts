@@ -2,8 +2,8 @@
 // leaderboards only the athlete id; the mapper builds the headshot URL (the BFF signs it; a missing photo becomes an initials badge, never a body).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { athleteHeadshot, normalizeScoreboard } from '../../server/src/espn';
-import { proxyHeadshots } from '../../server/src/portraits';
+import { athleteHeadshot, normalizeScoreboard } from '../../server/src/sports/espn';
+import { proxyHeadshots } from '../../server/src/sports/portraits';
 import { leagueById } from '../../shared/sports';
 
 const pga = JSON.parse(readFileSync(new URL('../fixtures/espn2/pga-scoreboard-2026-12-07.json', import.meta.url), 'utf8'));

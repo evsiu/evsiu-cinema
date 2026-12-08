@@ -6,7 +6,7 @@
 // - the Commons file must carry a free licence (CC BY, CC BY-SA, CC0 or public domain), and the credit (author + licence) is shown with it;
 // - anything else (no match, two matches, a former club, another licence, a failed call) means no photo: the page keeps its initials badge.
 // Results (found or not) are kept for a week, so a player costs one lookup a week.
-import { SwrCache } from '../../shared/swr';
+import { SwrCache } from '../../../shared/swr';
 
 export interface WikiPhoto { thumb: string; credit: string; license: string; file: string; qid: string }
 import type { J } from './json-read';

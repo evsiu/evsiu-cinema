@@ -6,7 +6,7 @@ import sharp from 'sharp';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { leagueLogoRef, logoPath, logoUpstream, parseLogoUrl, teamLogoGuess, wordmark } from '../../shared/sports-art';
 import { featuredFor, playerOfGame, teamFace } from '../../shared/sports-people';
-import { Logos, registerLogoRoute, validLogo } from '../../server/src/sports-logos';
+import { Logos, registerLogoRoute, validLogo } from '../../server/src/sports/sports-logos';
 import type { GameDetail } from '../../shared/sports';
 
 describe('logo references', () => {

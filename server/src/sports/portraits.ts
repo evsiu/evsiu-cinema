@@ -11,9 +11,9 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { Inflight } from './speed';
-import { IMAGE_WIDTHS, snapWidth } from './images/images';
-import type { Signer } from './security/security';
+import { Inflight } from '../speed';
+import { IMAGE_WIDTHS, snapWidth } from '../images/images';
+import type { Signer } from '../security/security';
 import { WIKI_IMG } from './wikiPhoto';
 
 export type PortraitKind = 'cutout' | 'bio' | 'crest';
@@ -73,7 +73,7 @@ export interface PortraitDeps {
   retries?: number;
   timeoutMs?: number;
   log?: (line: string) => void;
-  /** soccer fallback: the Wikimedia Commons thumbnail for a player (server/src/wikiPhoto.ts), asked only for `src=wiki` URLs */
+  /** soccer fallback: the Wikimedia Commons thumbnail for a player (server/src/sports/wikiPhoto.ts), asked only for `src=wiki` URLs */
   wiki?: (sport: string, id: string) => Promise<string | undefined>;
 }
 

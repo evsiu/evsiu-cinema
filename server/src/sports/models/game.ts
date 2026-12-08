@@ -2,10 +2,10 @@
 // game route ONLY for adult profiles with the win-probability toggle on (gateMarket then strips it for anyone else). Every figure carries est:true,
 // its method and the size of the sample it was checked on; nothing is a measured fact.
 //   NFL has no model here on purpose: the study found our own NFL model mis-calibrated in the tails, so the page shows ESPN's series, labelled ESPN's.
-import type { GameDetail, League } from '../../../shared/sports';
-import type { GameModels, ModelBadge } from '../../../shared/sports-data';
-import { eventsFromScores, notableRuns, recentChances, scoringRuns } from '../../../shared/momentum';
-import { showPct } from '../../../shared/models';
+import type { GameDetail, League } from '../../../../shared/sports';
+import type { GameModels, ModelBadge } from '../../../../shared/sports-data';
+import { eventsFromScores, notableRuns, recentChances, scoringRuns } from '../../../../shared/momentum';
+import { showPct } from '../../../../shared/models';
 import { runningMax, secondsLeftInPeriod } from '../espn-data';
 import { baseSituation, soccerShotsWithText } from '../espn-modules';
 import { eloRugbyPregame, eloSoccerPregame, RUGBY_ELO_LEAGUES, SOCCER_ELO_LEAGUES, type RugbyResult, type SoccerResult } from './elo';
@@ -18,7 +18,7 @@ const clampPct = (p: number, lo: number, hi: number) => Math.min(hi, Math.max(lo
 export interface ModelOpts {
   /** the profile also turned the Odds switch on: the pregame spread / line may then be used as an input (it is odds data) */
   useLine: boolean;
-  /** pregame spread from the home view and the fair pregame home win chance, already parsed from the feed (server/src/odds.ts); only read when useLine */
+  /** pregame spread from the home view and the fair pregame home win chance, already parsed from the feed (server/src/sports/odds.ts); only read when useLine */
   homeSpread?: number;
   pregameHome?: number;
   /** club rugby results newer than the Elo file (the route fetches the season's results only for a rugby game not started) */

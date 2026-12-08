@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import fx from '../fixtures/models/model_cases.json';
-import * as M from '../../server/src/models';
+import * as M from '../../server/src/sports/models';
 const near = (a: number, b: number, e = 1e-9) => expect(Math.abs(a - b)).toBeLessThan(e);
 const F = fx as any;
 describe('normCdf vs scipy', () => { for (const c of F.cdf) it(`x=${c.x.toFixed(2)}`, () => near(M.normCdf(c.x), c.p, 1e-13)); });

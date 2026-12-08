@@ -2,7 +2,7 @@
 // Brier score printed on the page is reproducible and a change to the parameters that makes it worse fails.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { eloRugbyPregame, RUGBY_ELO, rugbyRatings, rugbyResultsFrom, type RugbyResult } from '../../server/src/models/elo';
+import { eloRugbyPregame, RUGBY_ELO, rugbyRatings, rugbyResultsFrom, type RugbyResult } from '../../server/src/sports/models/elo';
 
 const f = JSON.parse(readFileSync(new URL('../fixtures/models/rugby_union_results_2018_2026.json', import.meta.url), 'utf8')) as { teams: string[]; games: [string, string, number, number, number, number, number][] };
 const games: RugbyResult[] = f.games.map(([id, date, h, a, hs, as, n]) => ({ id, date, home: f.teams[h]!, away: f.teams[a]!, hs, as, neutral: !!n }));

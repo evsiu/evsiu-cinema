@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { eloSoccer1x2 } from '../../shared/models';
-import { eloSoccerPregame, eloTable, SOCCER_ELO, soccerRatings, soccerReplay, soccerResultsFrom, soccerSeason, type SoccerResult } from '../../server/src/models/elo';
+import { eloSoccerPregame, eloTable, SOCCER_ELO, soccerRatings, soccerReplay, soccerResultsFrom, soccerSeason, type SoccerResult } from '../../server/src/sports/models/elo';
 
 const f = JSON.parse(readFileSync(new URL('../fixtures/models/soccer_top5_results_2024_2026.json', import.meta.url), 'utf8')) as { ratings_2024_07_01: Record<string, number>; seasons_2024_07_01: Record<string, number>; teams: string[]; games: [string, string, number, number, number, number][] };
 const games: SoccerResult[] = f.games.map(([id, date, h, a, hs, as]) => ({ id, date, home: f.teams[h]!, away: f.teams[a]!, hs, as }));

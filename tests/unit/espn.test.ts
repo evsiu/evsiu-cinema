@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { newsImage, normalizeNews, normalizeScoreboard, normalizeStandings } from '../../server/src/espn';
+import { newsImage, normalizeNews, normalizeScoreboard, normalizeStandings } from '../../server/src/sports/espn';
 import { leagueById, LEAGUES } from '../../shared/sports';
 
 const fx = (n: string) => JSON.parse(readFileSync(`tests/fixtures/espn/${n}.json`, 'utf8'));
@@ -73,7 +73,7 @@ describe('sports hub: ESPN → shared shapes', () => {
   });
 });
 
-import { normalizeSummary } from '../../server/src/espn';
+import { normalizeSummary } from '../../server/src/sports/espn';
 describe('game page summary', () => {
   it('NFL: linescore, stat pairs, leaders, box score, win probability, scoring timeline', () => {
     const d = normalizeSummary(fx('sum_nfl'), L('nfl'));
@@ -112,7 +112,7 @@ describe('game page summary', () => {
 
 describe('sports hub: rankings (golf, tennis, UFC)', () => {
   it('ATP rankings become one ranked group with points and movement', async () => {
-    const { normalizeRankings } = await import('../../server/src/espn');
+    const { normalizeRankings } = await import('../../server/src/sports/espn');
     const st = normalizeRankings(fx('atp-rankings'), L('atp'));
     expect(st.groups).toHaveLength(1);
     expect(st.columns.map((c) => c.key)).toEqual(['points', 'trend']);
@@ -124,7 +124,7 @@ describe('sports hub: rankings (golf, tennis, UFC)', () => {
     expect(r.every((x, i) => i === 0 || x.rank > r[i - 1]!.rank)).toBe(true);
   });
   it('UFC rankings: pound-for-pound lists and weight classes, champions list folded into the division', async () => {
-    const { normalizeRankings } = await import('../../server/src/espn');
+    const { normalizeRankings } = await import('../../server/src/sports/espn');
     const st = normalizeRankings(fx('ufc-rankings'), L('ufc'));
     expect(st.groups.length).toBeGreaterThan(2);
     expect(st.groups[0]!.name).toMatch(/Pound for Pound/);
@@ -133,7 +133,7 @@ describe('sports hub: rankings (golf, tennis, UFC)', () => {
     expect(st.groups[0]!.rows[0]!.values.record).toMatch(/^\d+-\d+-\d+$/);
   });
   it('PGA FedExCup: ranked by points in the order ESPN sends', async () => {
-    const { normalizeGolfCup } = await import('../../server/src/espn');
+    const { normalizeGolfCup } = await import('../../server/src/sports/espn');
     const st = normalizeGolfCup(fx('golf-cup'), L('pga'));
     const rows = st.groups[0]!.rows;
     expect(st.groups[0]!.name).toMatch(/FedExCup 2026/);
@@ -144,7 +144,7 @@ describe('sports hub: rankings (golf, tennis, UFC)', () => {
     expect(Number(rows[1]!.values.cupPoints)).toBeLessThan(Number(rows[0]!.values.cupPoints));
   });
   it('an empty payload gives an empty table (the tab hides), not a throw', async () => {
-    const { normalizeRankings, normalizeGolfCup } = await import('../../server/src/espn');
+    const { normalizeRankings, normalizeGolfCup } = await import('../../server/src/sports/espn');
     expect(normalizeRankings({}, L('atp')).groups).toEqual([]);
     expect(normalizeGolfCup({}, L('pga')).groups).toEqual([]);
   });

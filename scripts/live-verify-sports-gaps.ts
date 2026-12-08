@@ -1,7 +1,7 @@
 // Live check of the three batch-17 sports modules against the real hosts (needs outbound HTTPS). Not part of the test suite:
 //   npx tsx scripts/live-verify-sports-gaps.ts
-import { OpenData } from '../server/src/open';
-import { OpenCtx } from '../server/src/open/ctx';
+import { OpenData } from '../server/src/sports/open';
+import { OpenCtx } from '../server/src/sports/open/ctx';
 
 const o = new OpenData(new OpenCtx({ f: fetch }));
 const show = (label: string, r: any): void => {

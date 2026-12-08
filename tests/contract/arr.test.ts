@@ -18,7 +18,7 @@ import type { StatusResponse } from '../../shared/api';
 import type { AppNotification, HomeData, SportsEvent, TitleDetail } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
 import { loadConfig, type Config } from '../../server/src/config';
-import type { Round8 } from '../../server/src/routes8';
+import type { Round8 } from '../../server/src/routes/status-notify';
 import * as J from '../fixtures/jellyfin';
 import { startFakes } from './fakes';
 

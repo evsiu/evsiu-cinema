@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DiskCache, politeFetch, RateLimiter, UpstreamError, USER_AGENT } from '../../server/src/sports-infra';
-import { HealthBook, HIDDEN_RETRY_MS, SOURCES, isEnabled, probeSource, type SourceDef } from '../../server/src/source-health';
+import { DiskCache, politeFetch, RateLimiter, UpstreamError, USER_AGENT } from '../../server/src/sports/sports-infra';
+import { HealthBook, HIDDEN_RETRY_MS, SOURCES, isEnabled, probeSource, type SourceDef } from '../../server/src/sports/source-health';
 
 describe('request budget', () => {
   it('lets a burst of 2 through and spaces the rest at 2 req/s', async () => {

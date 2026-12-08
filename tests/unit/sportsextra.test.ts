@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extraBoards } from '../../server/src/sportsextra';
+import { extraBoards } from '../../server/src/sports/sportsextra';
 
 const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 const NOW = Date.UTC(2026, 6, 1);

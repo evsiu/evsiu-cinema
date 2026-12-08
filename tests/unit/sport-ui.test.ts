@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { normalizeSummary, normalizeStandings } from '../../server/src/espn';
+import { normalizeSummary, normalizeStandings } from '../../server/src/sports/espn';
 import { bbColumns, plusMinus, shotDiet, shotZone, splitBox, zoneSummary } from '../../shared/basketball-ui';
 import { driveRows, driveStats, fieldWord, footballLeaders, scoreWord, scoringByPeriod } from '../../shared/football-ui';
 import { gamesBehind, playoffPicture } from '../../shared/playoff-picture';

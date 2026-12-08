@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeTeam } from '../../server/src/espn';
+import { normalizeTeam } from '../../server/src/sports/espn';
 import { leagueById } from '../../shared/sports';
 
 const info = { team: { displayName: 'Boston Celtics', abbreviation: 'BOS', color: '007a33', location: 'Boston', standingSummary: '1st in Atlantic Division', logos: [{ href: 'https://a.espncdn.com/i/teamlogos/nba/500/bos.png' }], record: { items: [{ summary: '60-22' }] } } };

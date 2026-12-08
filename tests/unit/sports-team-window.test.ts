@@ -2,7 +2,7 @@
 // "last 40 of the season" cut showed a January game as Next game and no results; the window must hold the Dec 7 game and the games before it.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { normalizeTeam, teamWindow } from '../../server/src/espn';
+import { normalizeTeam, teamWindow } from '../../server/src/sports/espn';
 import { leagueById } from '../../shared/sports';
 
 const sched = JSON.parse(readFileSync(new URL('../fixtures/espn2/nba-team14-schedule-2026-12-07.json', import.meta.url), 'utf8'));

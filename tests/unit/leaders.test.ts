@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeLeaders, normalizeStandings } from '../../server/src/espn';
+import { normalizeLeaders, normalizeStandings } from '../../server/src/sports/espn';
 import { leagueById, leaderDefs, leagueTheme, LEAGUES } from '../../shared/sports';
 
 const byAthlete = {

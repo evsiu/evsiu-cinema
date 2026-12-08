@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { ballSpot, baseSituation, footballDrives, soccerShots } from '../../server/src/espn-modules';
-import { normalizeSummary } from '../../server/src/espn';
+import { ballSpot, baseSituation, footballDrives, soccerShots } from '../../server/src/sports/espn-modules';
+import { normalizeSummary } from '../../server/src/sports/espn';
 import { parChip, setMargins } from '../../shared/sports-ui';
 import { driveBar, driveTally, driveX, layoutStats, pitchPos, shotBins, shotTally, sogByPeriod, statValue } from '../../shared/sports-game-ui';
 import { leagueById, type ShotPoint, type SoccerShot, type StatPair } from '../../shared/sports';

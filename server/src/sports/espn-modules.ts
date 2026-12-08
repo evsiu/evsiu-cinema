@@ -1,7 +1,7 @@
 // Normalisers for the per-sport centrepiece modules of the game page (bases, drives, ball spot, soccer shots). Pure functions over
 // the ESPN summary payload the game page already fetches: nothing here calls a new source, and anything the feed does not give
 // is left out (a module without data is not drawn).
-import type { BallSpot, BaseSituation, Drive, SoccerShot } from '../../shared/sports';
+import type { BallSpot, BaseSituation, Drive, SoccerShot } from '../../../shared/sports';
 import { arr, type J } from './json-read';
 
 const str = (x: unknown): string | undefined => (typeof x === 'string' && x ? x : undefined);

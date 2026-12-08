@@ -112,10 +112,10 @@ Generated 2026-12-06. 815 source files, 215,719 lines. Areas are a path/name heu
 - server/src/live/epgmap.ts: GuideSource
 - server/src/pipeline/episodeget.ts: EpisodeGetConfig (used inside its own file only)
 - server/src/pipeline/episodeget.ts: SeriesCancelResult (used inside its own file only)
-- server/src/espn-data.ts: statDisplay (used inside its own file only)
-- server/src/espn-data.ts: reconcileOps (used inside its own file only)
-- server/src/espn.ts: LeaguePool (used inside its own file only)
-- server/src/espn.ts: scoreTrackOf (used inside its own file only)
+- server/src/sports/espn-data.ts: statDisplay (used inside its own file only)
+- server/src/sports/espn-data.ts: reconcileOps (used inside its own file only)
+- server/src/sports/espn.ts: LeaguePool (used inside its own file only)
+- server/src/sports/espn.ts: scoreTrackOf (used inside its own file only)
 - server/src/catalog/findable.ts: FindableStore (used inside its own file only)
 - server/src/flags.ts: FlagName (used inside its own file only)
 - server/src/security/hardening.ts: AccessConfig (used inside its own file only)
@@ -183,11 +183,11 @@ Generated 2026-12-06. 815 source files, 215,719 lines. Areas are a path/name heu
 - server/src/playback/memctl.ts: MemSources (used inside its own file only)
 - server/src/catalog/merged.ts: MergedConfig (used inside its own file only)
 - server/src/catalog/merged.ts: CertStore (used inside its own file only)
-- server/src/models/elo.ts: EloLeague (used inside its own file only)
-- server/src/models/elo.ts: EloRow (used inside its own file only)
-- server/src/models/elo.ts: eloMlbPregame
-- server/src/models/game.ts: ModelOpts (used inside its own file only)
-- server/src/models/index.ts: PARAMS
+- server/src/sports/models/elo.ts: EloLeague (used inside its own file only)
+- server/src/sports/models/elo.ts: EloRow (used inside its own file only)
+- server/src/sports/models/elo.ts: eloMlbPregame
+- server/src/sports/models/game.ts: ModelOpts (used inside its own file only)
+- server/src/sports/models/index.ts: PARAMS
 - server/src/pipeline/mount-guard.ts: MountCheck (used inside its own file only)
 - server/src/pipeline/mount-guard.ts: MountGuardOpts (used inside its own file only)
 - server/src/usenet/nntp-prober.ts: ProbePolicy (used inside its own file only)
@@ -207,32 +207,32 @@ Generated 2026-12-06. 815 source files, 215,719 lines. Areas are a path/name heu
 - server/src/usenet/nzb.ts: unxml (used inside its own file only)
 - server/src/usenet/nzb.ts: PAR2_RX (used inside its own file only)
 - server/src/usenet/nzb.ts: fileNameFromSubject (used inside its own file only)
-- server/src/open/cricket-live.ts: cricketLiveUrl (used inside its own file only)
-- server/src/open/cricket.ts: summariseMatch (used inside its own file only)
-- server/src/open/cricket.ts: cricsheetUrl (used inside its own file only)
-- server/src/open/ctx.ts: OpenCtxOptions (used inside its own file only)
-- server/src/open/f1.ts: F1Race (used inside its own file only)
-- server/src/open/f1.ts: F1Standing (used inside its own file only)
-- server/src/open/f1.ts: Stint (used inside its own file only)
-- server/src/open/index.ts: OPEN_KINDS (used inside its own file only)
-- server/src/open/index.ts: OpenKind (used inside its own file only)
-- server/src/open/index.ts: SOFT_KINDS (used inside its own file only)
-- server/src/open/mlb.ts: MlbLine (used inside its own file only)
-- server/src/open/mlb.ts: MlbPlayer (used inside its own file only)
-- server/src/open/mlb.ts: mlbPlayerUrl (used inside its own file only)
-- server/src/open/mlb.ts: SavantRow (used inside its own file only)
-- server/src/open/mlb.ts: SavantExpected (used inside its own file only)
-- server/src/open/mlb.ts: savantUrl (used inside its own file only)
-- server/src/open/mma.ts: mmaScoreboardUrl (used inside its own file only)
-- server/src/open/mma.ts: mmaStatusUrl (used inside its own file only)
-- server/src/open/nhl.ts: NhlPlayer (used inside its own file only)
-- server/src/open/nhl.ts: TeamXg (used inside its own file only)
-- server/src/open/nhl.ts: TeamXgTable (used inside its own file only)
-- server/src/open/nhl.ts: moneyPuckUrl (used inside its own file only)
-- server/src/open/olympics.ts: wikiRawUrl (used inside its own file only)
-- server/src/open/olympics.ts: LA28_TITLE (used inside its own file only)
-- server/src/open/statsbomb.ts: SbCompetition (used inside its own file only)
-- server/src/open/statsbomb.ts: SbMatch (used inside its own file only)
+- server/src/sports/open/cricket-live.ts: cricketLiveUrl (used inside its own file only)
+- server/src/sports/open/cricket.ts: summariseMatch (used inside its own file only)
+- server/src/sports/open/cricket.ts: cricsheetUrl (used inside its own file only)
+- server/src/sports/open/ctx.ts: OpenCtxOptions (used inside its own file only)
+- server/src/sports/open/f1.ts: F1Race (used inside its own file only)
+- server/src/sports/open/f1.ts: F1Standing (used inside its own file only)
+- server/src/sports/open/f1.ts: Stint (used inside its own file only)
+- server/src/sports/open/index.ts: OPEN_KINDS (used inside its own file only)
+- server/src/sports/open/index.ts: OpenKind (used inside its own file only)
+- server/src/sports/open/index.ts: SOFT_KINDS (used inside its own file only)
+- server/src/sports/open/mlb.ts: MlbLine (used inside its own file only)
+- server/src/sports/open/mlb.ts: MlbPlayer (used inside its own file only)
+- server/src/sports/open/mlb.ts: mlbPlayerUrl (used inside its own file only)
+- server/src/sports/open/mlb.ts: SavantRow (used inside its own file only)
+- server/src/sports/open/mlb.ts: SavantExpected (used inside its own file only)
+- server/src/sports/open/mlb.ts: savantUrl (used inside its own file only)
+- server/src/sports/open/mma.ts: mmaScoreboardUrl (used inside its own file only)
+- server/src/sports/open/mma.ts: mmaStatusUrl (used inside its own file only)
+- server/src/sports/open/nhl.ts: NhlPlayer (used inside its own file only)
+- server/src/sports/open/nhl.ts: TeamXg (used inside its own file only)
+- server/src/sports/open/nhl.ts: TeamXgTable (used inside its own file only)
+- server/src/sports/open/nhl.ts: moneyPuckUrl (used inside its own file only)
+- server/src/sports/open/olympics.ts: wikiRawUrl (used inside its own file only)
+- server/src/sports/open/olympics.ts: LA28_TITLE (used inside its own file only)
+- server/src/sports/open/statsbomb.ts: SbCompetition (used inside its own file only)
+- server/src/sports/open/statsbomb.ts: SbMatch (used inside its own file only)
 - server/src/pipeline/pipeline-stats.ts: HistoryEvent (used inside its own file only)
 - server/src/pipeline/pipeline-stats.ts: ImportStats (used inside its own file only)
 - server/src/pipeline/pipeline-stats.ts: importStats (used inside its own file only)
@@ -240,10 +240,10 @@ Generated 2026-12-06. 815 source files, 215,719 lines. Areas are a path/name heu
 - server/src/playback/play-latency.ts: MultiAudioGateInput (used inside its own file only)
 - server/src/playback/play-latency.ts: PrestartOptions (used inside its own file only)
 - server/src/playback/play-latency.ts: PrestartOutcome (used inside its own file only)
-- server/src/portraits.ts: PORTRAIT_KINDS (used inside its own file only)
-- server/src/portraits.ts: espnDir (used inside its own file only)
-- server/src/portraits.ts: PortraitResult (used inside its own file only)
-- server/src/portraits.ts: PortraitDeps (used inside its own file only)
+- server/src/sports/portraits.ts: PORTRAIT_KINDS (used inside its own file only)
+- server/src/sports/portraits.ts: espnDir (used inside its own file only)
+- server/src/sports/portraits.ts: PortraitResult (used inside its own file only)
+- server/src/sports/portraits.ts: PortraitDeps (used inside its own file only)
 - server/src/pipeline/prepare-gate.ts: resetPrepareGate
 - server/src/pipeline/prepare-timings.ts: TimingAttempt (used inside its own file only)
 - server/src/pipeline/prepare-timings.ts: TimingDecision (used inside its own file only)
@@ -300,9 +300,9 @@ Generated 2026-12-06. 815 source files, 215,719 lines. Areas are a path/name heu
 - server/src/pipeline/research.ts: ResearchStore (used inside its own file only)
 - server/src/pipeline/research.ts: ResearchOutcome (used inside its own file only)
 - server/src/pipeline/resolve-ahead.ts: ResolveConfig (used inside its own file only)
-- server/src/routes5.ts: Round5Deps (used inside its own file only)
-- server/src/routes5.ts: Round5 (used inside its own file only)
-- server/src/routes8.ts: Round8Deps (used inside its own file only)
+- server/src/routes/account.ts: Round5Deps (used inside its own file only)
+- server/src/routes/account.ts: Round5 (used inside its own file only)
+- server/src/routes/status-notify.ts: Round8Deps (used inside its own file only)
 - server/src/ads/scte35.ts: splicePts (used inside its own file only)
 - server/src/pipeline/search-ladder.ts: LadderConfig (used inside its own file only)
 - server/src/pipeline/search-ladder.ts: NotFoundRecord (used inside its own file only)
@@ -327,24 +327,24 @@ Generated 2026-12-06. 815 source files, 215,719 lines. Areas are a path/name heu
 - server/src/security/sessions.ts: StoredSession (used inside its own file only)
 - server/src/security/sessions.ts: TokenSeal (used inside its own file only)
 - server/src/security/sessions.ts: StoredPlayToken (used inside its own file only)
-- server/src/source-health.ts: sourceById (used inside its own file only)
-- server/src/source-health.ts: HealthLog (used inside its own file only)
-- server/src/sportarr.ts: SportarrEvent (used inside its own file only)
-- server/src/sports-logos.ts: LOGO_MIN_BYTES (used inside its own file only)
-- server/src/sports-logos.ts: BROWSER_UA (used inside its own file only)
-- server/src/sports-logos.ts: LogoResult (used inside its own file only)
-- server/src/sports-logos.ts: LogoDeps (used inside its own file only)
-- server/src/sports-routes.ts: SportsRouteDeps (used inside its own file only)
+- server/src/sports/source-health.ts: sourceById (used inside its own file only)
+- server/src/sports/source-health.ts: HealthLog (used inside its own file only)
+- server/src/sports/sportarr.ts: SportarrEvent (used inside its own file only)
+- server/src/sports/sports-logos.ts: LOGO_MIN_BYTES (used inside its own file only)
+- server/src/sports/sports-logos.ts: BROWSER_UA (used inside its own file only)
+- server/src/sports/sports-logos.ts: LogoResult (used inside its own file only)
+- server/src/sports/sports-logos.ts: LogoDeps (used inside its own file only)
+- server/src/sports/sports-routes.ts: SportsRouteDeps (used inside its own file only)
 - server/src/state.ts: InviteLimits (used inside its own file only)
 - server/src/state.ts: AuditLog (used inside its own file only)
 - server/src/live/streamrank.ts: StreamMeasure (used inside its own file only)
 - server/src/pipeline/stuck-import.ts: StuckConfig (used inside its own file only)
 - server/src/pipeline/stuck-import.ts: StuckDeps (used inside its own file only)
 - server/src/pipeline/stuck-import.ts: StuckCounters (used inside its own file only)
-- server/src/sync/nflverse.ts: NFLVERSE_GAMES (used inside its own file only)
-- server/src/sync/nflverse.ts: NflGame (used inside its own file only)
+- server/src/sports/sync/nflverse.ts: NFLVERSE_GAMES (used inside its own file only)
+- server/src/sports/sync/nflverse.ts: NflGame (used inside its own file only)
 - server/src/catalog/tmdbindex.ts: LanePointers (used inside its own file only)
-- server/src/venues.ts: VenueRec (used inside its own file only)
+- server/src/sports/venues.ts: VenueRec (used inside its own file only)
 - server/src/pipeline/verify.ts: VerifyMode (used inside its own file only)
 - server/src/pipeline/verify.ts: VIDEO_EXTENSIONS (used inside its own file only)
 - server/src/pipeline/verify.ts: DANGEROUS_EXTENSIONS (used inside its own file only)
@@ -755,7 +755,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `ARR_EVENTS` |  | server/src/arr/arr-events.ts:45 |  |  |
 | `ARR_HOOK_MAX_BYTES` |  | server/src/arr/arr-events.ts:46 |  |  |
 | `ARR_TRUTH_SEC` | `30` | server/src/catalog/catalog.ts:313, server/src/catalog/catalog.ts:3456 |  |  |
-| `ARR_WEBHOOK_TOKEN` | `''` | server/src/app.ts:178, server/src/routes8.ts:429 |  |  |
+| `ARR_WEBHOOK_TOKEN` | `''` | server/src/app.ts:178, server/src/routes/status-notify.ts:429 |  |  |
 | `AUDIO_SIDECAR_JOBS` | `4` | server/src/app.ts:1352 |  |  |
 | `AUDIO_SIDECAR_READRATE` | `4` | server/src/app.ts:1352 |  |  |
 | `AUDIT_MOCK` | `'default` | scripts/sports-audit/sports-layout.spec.ts:11 |  |  |
@@ -822,7 +822,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `DOWNLOAD_UNSTARTED_DAYS` |  | shared/downloads.ts:100 |  |  |
 | `E2E_PORT` | `'5583'`, `4318}` }` | scripts/appletv-shots.ts:9, scripts/look-shots.ts:8, scripts/sports-audit/sports-layout.spec.ts:17 |  |  |
 | `EGRESS_PROXY` | `''` | server/src/app.ts:169, server/src/playback/previews.ts:79 |  |  |
-| `ENFORCE_2FA` |  | server/src/routes5.ts:63 |  |  |
+| `ENFORCE_2FA` |  | server/src/routes/account.ts:63 |  |  |
 | `EPISODE_GET_4K` |  | server/src/catalog/catalog.ts:3552 |  | yes |
 | `EPISODE_GET_DAILY` | `20` | server/src/catalog/catalog.ts:3554 |  | yes |
 | `EVSIU_PIN` |  | scripts/tile-audit.ts:83 |  | yes |
@@ -968,10 +968,10 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `NNTP_TRIAGE_CONNS` | `4` | server/src/app.ts:1110 |  |  |
 | `NNTP_USER` | `''` | server/src/usenet/nntp.ts:55 |  | yes |
 | `NODE_ENV` |  | server/src/app.ts:166, server/src/app.ts:246, server/src/app.ts:433 +25 |  | yes |
-| `NOTIFY_EVERY_SEC` | `60` | server/src/routes8.ts:396 |  |  |
-| `NTFY_TOKEN` |  | server/src/routes8.ts:347 | yes | yes |
-| `NTFY_TOPIC` |  | server/src/routes8.ts:343 | yes | yes |
-| `NTFY_URL` |  | server/src/routes8.ts:342 | yes | yes |
+| `NOTIFY_EVERY_SEC` | `60` | server/src/routes/status-notify.ts:396 |  |  |
+| `NTFY_TOKEN` |  | server/src/routes/status-notify.ts:347 | yes | yes |
+| `NTFY_TOPIC` |  | server/src/routes/status-notify.ts:343 | yes | yes |
+| `NTFY_URL` |  | server/src/routes/status-notify.ts:342 | yes | yes |
 | `PAGE_FRESH_SEC` | `120` | server/src/catalog/catalog.ts:3970 |  |  |
 | `PATTERN` |  | scripts/keydiag.mjs:24 |  |  |
 | `PBINFO_CACHE` |  | server/src/catalog/catalog.ts:2534 |  |  |
@@ -1029,7 +1029,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `READY_PROBE_CAP_SEC` |  | server/src/pipeline/ready-probe.ts:32 |  |  |
 | `READY_PROBE_FRESH_MIN` |  | server/src/pipeline/ready-probe.ts:32 |  |  |
 | `READY_PROBE_POINTS` |  | server/src/pipeline/ready-probe.ts:32 |  |  |
-| `READY_VERIFY_WAIT_MS` | `1200` | server/src/routes8.ts:648 |  |  |
+| `READY_VERIFY_WAIT_MS` | `1200` | server/src/routes/status-notify.ts:648 |  |  |
 | `RECENT_PLAYED_DAYS` |  | server/src/catalog/progress.ts:59, server/src/catalog/progress.ts:60 |  |  |
 | `REC_STILL_CONCURRENCY` | `2` | server/src/live/recstills.ts:109 |  |  |
 | `REC_STILL_MAX_FILES` | `400` | server/src/live/recstills.ts:107 |  |  |
@@ -1074,8 +1074,8 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `SONARR_QUALITY_PROFILE_ID` |  | server/src/pipeline/episodeget.ts:332 |  |  |
 | `SONARR_ROOT_FOLDER` |  | server/src/pipeline/episodeget.ts:333 |  |  |
 | `SONARR_URL` |  | server/src/arr/arrstatus.ts:26, server/src/config.ts:128 | yes | yes |
-| `SPORTARR_API_KEY` |  | server/src/sportarr.ts:67 |  |  |
-| `SPORTARR_URL` |  | server/src/sportarr.ts:67 |  | yes |
+| `SPORTARR_API_KEY` |  | server/src/sports/sportarr.ts:67 |  |  |
+| `SPORTARR_URL` |  | server/src/sports/sportarr.ts:67 |  | yes |
 | `SPORTS_LIBRARIES` | `''` | server/src/upstream/jellyfin.ts:414 |  |  |
 | `SPORTS_PORTRAITS` |  | server/src/app.ts:590 |  |  |
 | `STATE_BACKUP_AT` | `'03:30'` | server/src/config.ts:119 | yes | yes |
@@ -1112,7 +1112,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `UV_THREADPOOL_SIZE` | `= '8'` | server/src/env-first.ts:3 |  |  |
 | `VAPID_PRIVATE_KEY` |  | server/src/webpush.ts:34 |  |  |
 | `VAPID_PUBLIC_KEY` |  | server/src/webpush.ts:34 |  |  |
-| `VAPID_SUBJECT` |  | server/src/routes8.ts:191 |  |  |
+| `VAPID_SUBJECT` |  | server/src/routes/status-notify.ts:191 |  |  |
 | `VERBOSE` |  | scripts/keydiag.mjs:42 |  |  |
 | `VERIFY_CONCURRENCY` |  | server/src/pipeline/verify.ts:72 |  | yes |
 | `VERIFY_GRACE_MIN` |  | server/src/pipeline/verify.ts:69 |  | yes |
@@ -1147,8 +1147,8 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `WARM_TAIL_MB` | `2` | server/src/playback/warm.ts:56 |  | yes |
 | `WATCH_TOGETHER_SCOPE` |  | server/src/catalog/catalog.ts:3205, server/src/catalog/catalog.ts:3230 |  | yes |
 | `WEB_DIR` | `fileURLToPath(new URL('../../dist/web'` | server/src/config.ts:103 |  | yes |
-| `WEB_PUSH` |  | server/src/routes8.ts:188 |  |  |
-| `WEB_PUSH_HOSTS` | `''` | server/src/routes8.ts:192 |  |  |
+| `WEB_PUSH` |  | server/src/routes/status-notify.ts:188 |  |  |
+| `WEB_PUSH_HOSTS` | `''` | server/src/routes/status-notify.ts:192 |  |  |
 | `YTDLP_BIN` |  | server/src/playback/previews.ts:727 |  |  |
 
 ## Every file
@@ -1416,7 +1416,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `server/src/catalog/catalog.ts` | 4062 | catalog | 34 |
 | `server/src/catalog/collections.ts` | 327 | catalog | 8 |
 | `server/src/config.ts` | 154 | infra | 61 |
-| `server/src/data/venues.json` | 1537 | sports |  |
+| `server/src/sports/data/venues.json` | 1537 | sports |  |
 | `server/src/pipeline/degraded.ts` | 198 | infra | 3 |
 | `server/src/catalog/downloads.ts` | 218 | downloads | 3 |
 | `server/src/live/egress.ts` | 20 | other | 2 |
@@ -1425,10 +1425,10 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `server/src/live/epgmap.ts` | 109 | live | 2 |
 | `server/src/pipeline/episodeget.ts` | 352 | other | 6 |
 | `server/src/errors.ts` | 6 | other | 13 |
-| `server/src/espn-data.ts` | 395 | sports | 3 |
-| `server/src/espn-modules.ts` | 112 | sports | 3 |
-| `server/src/espn.ts` | 1029 | sports | 20 |
-| `server/src/f1.ts` | 144 | sports | 3 |
+| `server/src/sports/espn-data.ts` | 395 | sports | 3 |
+| `server/src/sports/espn-modules.ts` | 112 | sports | 3 |
+| `server/src/sports/espn.ts` | 1029 | sports | 20 |
+| `server/src/sports/f1.ts` | 144 | sports | 3 |
 | `server/src/catalog/findable.ts` | 290 | catalog | 7 |
 | `server/src/flags.ts` | 15 | other | 2 |
 | `server/src/playback/fmp4.ts` | 204 | other | 2 |
@@ -1456,42 +1456,42 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `server/src/live/mediarelay.ts` | 69 | other | 2 |
 | `server/src/playback/memctl.ts` | 304 | other | 4 |
 | `server/src/catalog/merged.ts` | 371 | other | 5 |
-| `server/src/models/elo.ts` | 63 | other | 2 |
-| `server/src/models/game.ts` | 187 | sports | 2 |
-| `server/src/models/index.ts` | 32 | other | 4 |
-| `server/src/models/params/elo_mlb.json` | 39 | other |  |
-| `server/src/models/params/elo_nba.json` | 38 | other |  |
-| `server/src/models/params/elo_nfl.json` | 45 | other |  |
-| `server/src/models/params/elo_nhl.json` | 41 | other |  |
-| `server/src/models/params/elo_soccer.json` | 169 | other |  |
-| `server/src/models/params/mlb_wp.json` | 36 | other |  |
-| `server/src/models/params/nba_wp.json` | 15 | other |  |
-| `server/src/models/params/nfl_wp.json` | 29 | other |  |
-| `server/src/models/params/nhl_wp.json` | 16 | other |  |
-| `server/src/models/params/soccer_wp.json` | 108 | other |  |
-| `server/src/models/params/xg_nhl.json` | 33 | other |  |
-| `server/src/models/params/xg_soccer.json` | 24 | other |  |
+| `server/src/sports/models/elo.ts` | 63 | other | 2 |
+| `server/src/sports/models/game.ts` | 187 | sports | 2 |
+| `server/src/sports/models/index.ts` | 32 | other | 4 |
+| `server/src/sports/models/params/elo_mlb.json` | 39 | other |  |
+| `server/src/sports/models/params/elo_nba.json` | 38 | other |  |
+| `server/src/sports/models/params/elo_nfl.json` | 45 | other |  |
+| `server/src/sports/models/params/elo_nhl.json` | 41 | other |  |
+| `server/src/sports/models/params/elo_soccer.json` | 169 | other |  |
+| `server/src/sports/models/params/mlb_wp.json` | 36 | other |  |
+| `server/src/sports/models/params/nba_wp.json` | 15 | other |  |
+| `server/src/sports/models/params/nfl_wp.json` | 29 | other |  |
+| `server/src/sports/models/params/nhl_wp.json` | 16 | other |  |
+| `server/src/sports/models/params/soccer_wp.json` | 108 | other |  |
+| `server/src/sports/models/params/xg_nhl.json` | 33 | other |  |
+| `server/src/sports/models/params/xg_soccer.json` | 24 | other |  |
 | `server/src/pipeline/mount-guard.ts` | 147 | other | 3 |
 | `server/src/usenet/nntp-prober.ts` | 218 | catalog | 4 |
 | `server/src/usenet/nntp.ts` | 447 | catalog | 10 |
 | `server/src/usenet/nzb-source.ts` | 225 | other | 5 |
 | `server/src/usenet/nzb.ts` | 63 | other | 5 |
-| `server/src/odds.ts` | 96 | other | 2 |
-| `server/src/open/cricket-live.ts` | 53 | sports | 2 |
-| `server/src/open/cricket.ts` | 35 | sports | 2 |
-| `server/src/open/csv.ts` | 20 | other | 4 |
-| `server/src/open/ctx.ts` | 50 | other | 15 |
-| `server/src/open/f1.ts` | 49 | sports | 2 |
-| `server/src/open/index.ts` | 81 | other | 4 |
-| `server/src/open/mlb.ts` | 54 | other | 2 |
-| `server/src/open/mma.ts` | 76 | other | 2 |
-| `server/src/open/nhl.ts` | 36 | other | 2 |
-| `server/src/open/olympics.ts` | 112 | sports | 2 |
-| `server/src/open/statsbomb.ts` | 19 | other | 2 |
-| `server/src/open/zip.ts` | 22 | other | 2 |
+| `server/src/sports/odds.ts` | 96 | other | 2 |
+| `server/src/sports/open/cricket-live.ts` | 53 | sports | 2 |
+| `server/src/sports/open/cricket.ts` | 35 | sports | 2 |
+| `server/src/sports/open/csv.ts` | 20 | other | 4 |
+| `server/src/sports/open/ctx.ts` | 50 | other | 15 |
+| `server/src/sports/open/f1.ts` | 49 | sports | 2 |
+| `server/src/sports/open/index.ts` | 81 | other | 4 |
+| `server/src/sports/open/mlb.ts` | 54 | other | 2 |
+| `server/src/sports/open/mma.ts` | 76 | other | 2 |
+| `server/src/sports/open/nhl.ts` | 36 | other | 2 |
+| `server/src/sports/open/olympics.ts` | 112 | sports | 2 |
+| `server/src/sports/open/statsbomb.ts` | 19 | other | 2 |
+| `server/src/sports/open/zip.ts` | 22 | other | 2 |
 | `server/src/pipeline/pipeline-stats.ts` | 123 | other | 3 |
 | `server/src/playback/play-latency.ts` | 156 | other | 3 |
-| `server/src/portraits.ts` | 216 | other | 3 |
+| `server/src/sports/portraits.ts` | 216 | other | 3 |
 | `server/src/pipeline/prepare-gate.ts` | 90 | other | 7 |
 | `server/src/pipeline/prepare-timings.ts` | 226 | other | 2 |
 | `server/src/pipeline/prepare-track.ts` | 199 | other | 5 |
@@ -1509,34 +1509,34 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `server/src/pipeline/release-triage.ts` | 492 | catalog | 6 |
 | `server/src/pipeline/research.ts` | 407 | catalog | 5 |
 | `server/src/pipeline/resolve-ahead.ts` | 195 | player | 4 |
-| `server/src/routes5.ts` | 364 | other | 1 |
-| `server/src/routes8.ts` | 691 | other | 4 |
+| `server/src/routes/account.ts` | 364 | other | 1 |
+| `server/src/routes/status-notify.ts` | 691 | other | 4 |
 | `server/src/ads/scte35.ts` | 200 | live | 4 |
 | `server/src/pipeline/search-ladder.ts` | 225 | catalog | 3 |
 | `server/src/catalog/search-service.ts` | 547 | catalog | 1 |
 | `server/src/security/security.ts` | 151 | infra | 12 |
 | `server/src/upstream/seerr.ts` | 427 | catalog | 14 |
 | `server/src/security/sessions.ts` | 314 | profiles | 1 |
-| `server/src/source-health.ts` | 155 | infra | 12 |
+| `server/src/sports/source-health.ts` | 155 | infra | 12 |
 | `server/src/speed.ts` | 209 | other | 11 |
-| `server/src/sportarr.ts` | 91 | sports | 2 |
-| `server/src/sports-infra.ts` | 133 | sports | 10 |
-| `server/src/sports-logos.ts` | 140 | sports | 2 |
-| `server/src/sports-routes.ts` | 103 | sports | 1 |
-| `server/src/sportsextra.ts` | 90 | sports | 2 |
+| `server/src/sports/sportarr.ts` | 91 | sports | 2 |
+| `server/src/sports/sports-infra.ts` | 133 | sports | 10 |
+| `server/src/sports/sports-logos.ts` | 140 | sports | 2 |
+| `server/src/sports/sports-routes.ts` | 103 | sports | 1 |
+| `server/src/sports/sportsextra.ts` | 90 | sports | 2 |
 | `server/src/state.ts` | 453 | other | 18 |
 | `server/src/live/streamrank.ts` | 157 | player | 4 |
 | `server/src/pipeline/stuck-import.ts` | 181 | other | 2 |
-| `server/src/sync/index.ts` | 17 | other | 1 |
-| `server/src/sync/nflverse.ts` | 71 | other | 4 |
+| `server/src/sports/sync/index.ts` | 17 | other | 1 |
+| `server/src/sports/sync/nflverse.ts` | 71 | other | 4 |
 | `server/src/catalog/tmdbindex.ts` | 65 | catalog | 5 |
 | `server/src/security/totp.ts` | 95 | other | 5 |
-| `server/src/venues.ts` | 31 | sports | 2 |
+| `server/src/sports/venues.ts` | 31 | sports | 2 |
 | `server/src/pipeline/verify.ts` | 728 | catalog | 9 |
 | `server/src/playback/vfscache.ts` | 51 | infra | 2 |
 | `server/src/pipeline/wanted.ts` | 245 | other | 4 |
 | `server/src/playback/warm.ts` | 518 | player | 10 |
-| `server/src/weather.ts` | 92 | other | 2 |
+| `server/src/sports/weather.ts` | 92 | other | 2 |
 | `server/src/webpush.ts` | 119 | other | 2 |
 | `server/src/usenet/yenc.ts` | 87 | other | 3 |
 | `shared/ad-box.ts` | 212 | other | 3 |

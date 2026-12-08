@@ -2,7 +2,7 @@
 // header feed answers for sport=cricket with every series that has a match in the window (live, stumps, scheduled, just finished), keyless like the
 // rest of ESPN. Verified against the live feed on 2026-11-05 (tests/fixtures/open/espn_cricket_header.json is a trimmed real answer).
 // Everything is read defensively: a field that is missing is left out, a feed that is not the expected shape is a ShapeError (two in a row hide the module).
-import type { CricketLive, CricketLiveMatch, CricketLiveTeam } from '../../../shared/sports-data';
+import type { CricketLive, CricketLiveMatch, CricketLiveTeam } from '../../../../shared/sports-data';
 import { OpenCtx, ShapeError, type Loaded } from './ctx';
 import { arr, espnCdn, type J } from '../json-read';
 

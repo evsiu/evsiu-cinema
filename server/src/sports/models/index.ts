@@ -1,9 +1,9 @@
-// Model parameters bound to the pure functions of shared/models.ts, plus the game-level assembly (server/src/models/game.ts).
+// Model parameters bound to the pure functions of shared/models.ts, plus the game-level assembly (server/src/sports/models/game.ts).
 // Parameter files (server/src/models/params/*.json) come from the offline study (models-report 2026-11-04); each carries its own "model" id.
 // Verdicts from the study that this module encodes:
 //   NBA / NHL / MLB / soccer in-play win probability: ship with caveat (labelled est.)       NFL: NOT shipped, ESPN's own series is used
 //   soccer + NHL shot xG: ship with caveat (est.)                                             Elo: soccer + MLB with caveat; NBA / NFL rank only; NHL not shipped
-import * as M from '../../../shared/models';
+import * as M from '../../../../shared/models';
 import nbaP from './params/nba_wp.json';
 import nflP from './params/nfl_wp.json';
 import nhlP from './params/nhl_wp.json';
@@ -28,4 +28,4 @@ export const wpMlb = (inning: number, top: boolean, outs: number, bases: number,
 export const wpSoccer = (minute: number, diff: number): [number, number, number] => M.wpSoccer(soccerP, minute, diff);
 export const xgSoccer = (s: M.SoccerShot): number => M.xgSoccer(xgSoccerP, s);
 export const xgNhl = (s: M.NhlShot): number => M.xgNhl(xgNhlP, s);
-export * from '../../../shared/models';
+export * from '../../../../shared/models';

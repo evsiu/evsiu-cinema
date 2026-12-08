@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { LEAGUE_TEAMS, leagueById, rankFraction, rankNumber, streakOf } from '../../shared/sports';
-import { compareToLeague, normalizePool, normalizeRoster, normalizeTeam } from '../../server/src/espn';
+import { compareToLeague, normalizePool, normalizeRoster, normalizeTeam } from '../../server/src/sports/espn';
 import { mockPlayerPage, mockPlayerId, mockTeamPage } from '../../web/src/data/mock/sportsHub';
 
 const pool = normalizePool([JSON.parse(readFileSync('tests/fixtures/espn/nba-byathlete.json', 'utf8'))]);

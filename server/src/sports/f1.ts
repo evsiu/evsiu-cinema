@@ -1,8 +1,8 @@
 // Formula 1 season analytics (round 29): the whole season's race results from Jolpica (the Ergast successor, no key) folded into
 // a points progression per driver, podium / win counts, the latest race with places gained, and the constructors' table.
 // Read through the VPN egress fetch; cached in memory by the caller's SwrCache. Nothing is stored.
-import type { F1Driver, F1Result, F1Round, F1Season, F1Session } from '../../shared/sports';
-import type { SwrCache } from '../../shared/swr';
+import type { F1Driver, F1Result, F1Round, F1Season, F1Session } from '../../../shared/sports';
+import type { SwrCache } from '../../../shared/swr';
 
 type J = Record<string, any>;
 const BASE = 'https://api.jolpi.ca/ergast/f1';

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { barFills, barKey, defaultGroup, l10Parts, noteLegend, num, streakTone } from '../../shared/sports-ui';
 import { capSections, sectionGames } from '../../shared/sports-game-ui';
 import { pickHeroes } from '../../shared/sports-live';
-import { normalizeStandings } from '../../server/src/espn';
+import { normalizeStandings } from '../../server/src/sports/espn';
 import { leagueById, type SportGame, type StandingRow } from '../../shared/sports';
 import { readFileSync } from 'node:fs';
 
@@ -116,7 +116,7 @@ describe('stage items', () => {
   });
 });
 
-import { teamColors, withTeamColors } from '../../server/src/espn';
+import { teamColors, withTeamColors } from '../../server/src/sports/espn';
 describe('standings team colours from the real /teams list', () => {
   it('fills rows that have no colour, leaves coloured rows alone', () => {
     const st = normalizeStandings(fx('st_nba'), leagueById('nba')!);

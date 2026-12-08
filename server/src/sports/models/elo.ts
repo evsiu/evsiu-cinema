@@ -3,7 +3,7 @@
 //   NBA, NFL: measurably worse than the closing line -> rating and RANK only, never shown as a win percentage where a line exists
 //   NHL: no skill over a coin -> NOT shipped
 import { ELO } from './index';
-import { eloSoccer1x2 } from '../../../shared/models';
+import { eloSoccer1x2 } from '../../../../shared/models';
 
 export type EloLeague = 'nba' | 'nfl' | 'mlb' | 'nhl' | 'soccer';
 export interface EloRow { team: string; rating: number; rank: number }
