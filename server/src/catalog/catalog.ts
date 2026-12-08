@@ -2087,7 +2087,10 @@ export class LiveCatalog {
     if (availability !== seerrSays) return { titleId, availability, event: { step: 'failed', progress: 0, message: `${arrName} isn’t fetching this one right now · it’s back to Get` }, jellyfinId: jfId };
     // stuck in Searching while the page polls: ask the arr's indexers again (at most every 10 min, a few tries a day)
     if (availability.state === 'preparing' && !jfId && !downloading && lane === 'now') this.onNoRelease?.();
-    if (availability.state === 'preparing' && !jfId && !downloading && lane === 'now') void (pid.kind === 'movie' ? this.researcher.movie(pid.tmdbId) : this.researcher.show(pid.tmdbId)).catch(() => undefined);
+    // not in the first minutes after the request itself: Seerr's search-on-add and the pre-filter are still working on it, and a third
+    // search from here grabbed the same release again (8 Dec, Spider-Man: Into the Spider-Verse)
+    const justAsked = Date.now() - (this.recentAsks.get(askKey) ?? 0) < 3 * 60_000;
+    if (availability.state === 'preparing' && !jfId && !downloading && lane === 'now' && !justAsked) void (pid.kind === 'movie' ? this.researcher.movie(pid.tmdbId) : this.researcher.show(pid.tmdbId)).catch(() => undefined);
     return { titleId, availability, event: prepareEventFrom(availability, !!d?.mediaInfo?.downloadStatus?.length), jellyfinId: jfId };
   }
 

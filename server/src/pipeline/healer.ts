@@ -436,11 +436,28 @@ export class Healer {
         this.pendingSearches.shift();
         continue;
       }
+      // a search deferred hours ago: the title may have been fetched (or removed) since. A search for one that has a file again lets the
+      // arr grab an "upgrade" — another copy — so only what is still monitored and missing is searched
+      const ids = await this.stillMissing(inst, next.name, next.ids);
+      if (!ids.length) {
+        this.pendingSearches.shift();
+        continue;
+      }
       if (!budget.take('heal').ok) return;
       this.pendingSearches.shift();
       budget.noteUserActivity();
-      await this.call(inst.e, 'POST', '/api/v3/command', {}, next.name === 'EpisodeSearch' ? { name: 'EpisodeSearch', episodeIds: next.ids } : { name: 'MoviesSearch', movieIds: next.ids }).catch((e) => this.d.log?.('healer: queued search failed', { error: String(e) }));
+      await this.call(inst.e, 'POST', '/api/v3/command', {}, next.name === 'EpisodeSearch' ? { name: 'EpisodeSearch', episodeIds: ids } : { name: 'MoviesSearch', movieIds: ids }).catch((e) => this.d.log?.('healer: queued search failed', { error: String(e) }));
     }
+  }
+
+  /** the ids that are still monitored and have no file (a lookup that fails keeps the id: the search was wanted) */
+  private async stillMissing(inst: HealArr, name: 'EpisodeSearch' | 'MoviesSearch', ids: number[]): Promise<number[]> {
+    const out: number[] = [];
+    for (const id of ids) {
+      const it = await this.call<{ monitored?: boolean; hasFile?: boolean }>(inst.e, 'GET', name === 'EpisodeSearch' ? `/api/v3/episode/${id}` : `/api/v3/movie/${id}`).catch(() => undefined);
+      if (!it || (it.monitored !== false && !it.hasFile)) out.push(id);
+    }
+    return out;
   }
 
   /** a re-search through the shared indexer budget; declined → queued for the next sweep (the file is already gone, the title shows "preparing") */
@@ -457,7 +474,10 @@ export class Healer {
     const budget = this.d.budget ?? sharedIndexerBudget();
     const t = budget.take('heal');
     if (!t.ok) {
-      this.pendingSearches.push({ app: inst.name, name, ids });
+      // once per item: a second failure of the same title while the budget is spent queued the same search twice
+      const queued = new Set(this.pendingSearches.filter((x) => x.app === inst.name && x.name === name).flatMap((x) => x.ids));
+      const fresh = ids.filter((id) => !queued.has(id));
+      if (fresh.length) this.pendingSearches.push({ app: inst.name, name, ids: fresh });
       this.d.log?.('healer: re-search deferred, the indexer budget is spent', { reason: t.reason, app: inst.name });
       return;
     }

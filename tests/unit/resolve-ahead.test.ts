@@ -22,6 +22,19 @@ const mk = (env: Record<string, string> = {}, resolveCap = 100) => {
 const arrPostsOrWrites = () => w.calls.filter((c) => c.method !== 'GET' && c.host !== 'prowlarr:9696');
 
 describe('resolve', () => {
+  it('a background ask (next episode on a Home left open) reuses its answer for 2 h; a title opened by hand after 20 min', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-GOOD', indexerId: 1 });
+    let t = 1_000_000;
+    const hedge = new HedgedSearch({ ...hedgeConfigFromEnv({}), deadlineMs: 600, afterMs: 100 }, { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const r = new ResolveAhead(resolveConfigFromEnv({}), { hedge, triage: w.triage().triage, now: () => t });
+    const bg = { ...REQ, reason: 'next-episode' as const };
+    expect((await r.resolve(bg)).action).toBe('resolved');
+    t += 60 * 60_000;
+    expect((await r.resolve(bg)).action).toBe('cached');
+    expect((await r.resolve(REQ)).action).toBe('resolved');
+  });
+
   it('finds and verifies a release by ID and writes nothing: no grab, no arr call at all', async () => {
     w.addIndexer(1, 'NZBgeek');
     w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-DEAD', indexerId: 1, allDead: true });

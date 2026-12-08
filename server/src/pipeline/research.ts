@@ -46,6 +46,7 @@ export interface ResearchStore {
 
 const MAX_SKIPPED = 200;
 const SKIP_TTL_MS = 24 * 3_600_000;
+const RECENT_GRAB_MS = 10 * 60_000;
 
 export type ResearchOutcome = 'pipeline-down' | 'searched' | 'downloading' | 'rate-limited' | 'gave-up' | 'not-wanted' | 'not-usenet' | 'unknown' | 'off' | 'error' | 'budget-deferred' | 'not-released' | 'search-running';
 
@@ -212,11 +213,35 @@ export class Researcher {
     this.reserve(key);
   }
 
-  /** is this arr already running (or has queued) a search command for these items? */
-  private async searchRunning(e: ArrEndpoint, name: 'MoviesSearch' | 'EpisodeSearch', field: 'movieIds' | 'episodeIds', ids: number[]): Promise<boolean> {
+  /**
+   * is this arr already running (or has queued) a search command for these items? For episodes, a whole-series or whole-season search of
+   * the same show counts too: Seerr adds a show with "search for missing episodes" (SeriesSearch), and an EpisodeSearch sent next to it
+   * walked the same releases and grabbed a second copy.
+   */
+  private async searchRunning(e: ArrEndpoint, name: 'MoviesSearch' | 'EpisodeSearch', field: 'movieIds' | 'episodeIds', ids: number[], seriesId?: number): Promise<boolean> {
     try {
       const cmds = await this.call<{ name?: string; status?: string; body?: Record<string, unknown> }[]>(e, 'GET', '/api/v3/command');
-      return (Array.isArray(cmds) ? cmds : []).some((c) => c.name === name && ['queued', 'started'].includes(c.status ?? '') && Array.isArray(c.body?.[field]) && (c.body![field] as number[]).some((x) => ids.includes(Number(x))));
+      return (Array.isArray(cmds) ? cmds : []).some((c) => {
+        if (!['queued', 'started'].includes(c.status ?? '')) return false;
+        if (c.name === name && Array.isArray(c.body?.[field]) && (c.body![field] as number[]).some((x) => ids.includes(Number(x)))) return true;
+        return seriesId !== undefined && (c.name === 'SeriesSearch' || c.name === 'SeasonSearch') && Number(c.body?.seriesId) === seriesId;
+      });
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * did anything grab a release for these items in the last few minutes? The arr's queue lags the download client, and AltMount imports in
+   * seconds, so neither the queue nor hasFile shows a grab made moments ago by the arr's own search, Seerr's search-on-add or the
+   * pre-filter. A search sent then grabbed the same release again (Spider-Man: Into the Spider-Verse, 8 Dec: three grabs in 7 s).
+   */
+  private async grabbedRecently(e: ArrEndpoint, path: string, query: ArrQuery, ids?: number[]): Promise<boolean> {
+    try {
+      const rows = await this.call<{ eventType?: string; date?: string; episodeId?: number }[] | { records?: { eventType?: string; date?: string; episodeId?: number }[] }>(e, 'GET', path, query);
+      const list = Array.isArray(rows) ? rows : (rows.records ?? []);
+      const t = this.now();
+      return list.some((h) => h.eventType === 'grabbed' && t - (Date.parse(h.date ?? '') || 0) < RECENT_GRAB_MS && (!ids || h.episodeId === undefined || ids.includes(h.episodeId)));
     } catch {
       return false;
     }
@@ -319,6 +344,7 @@ export class Researcher {
       if (live) return 'downloading';
       if (!(await this.usenetOnly(e))) return 'not-usenet';
       if (await this.searchRunning(e, 'MoviesSearch', 'movieIds', [m.id])) return 'search-running';
+      if (await this.grabbedRecently(e, '/api/v3/history/movie', { movieId: m.id, eventType: 'grabbed' })) return 'downloading';
       const pk2 = this.peek(key);
       if (pk2 !== 'ok') return pk2;
       if (!this.takeBudget(key)) return 'budget-deferred';
@@ -357,7 +383,8 @@ export class Researcher {
       const { live } = await this.cleanQueue(e, { seriesIds: seriesId }, (r) => r.seriesId === seriesId && (r.episodeId === undefined || ids.includes(r.episodeId)));
       if (live) return 'downloading';
       if (!(await this.usenetOnly(e))) return 'not-usenet';
-      if (await this.searchRunning(e, 'EpisodeSearch', 'episodeIds', ids)) return 'search-running';
+      if (await this.searchRunning(e, 'EpisodeSearch', 'episodeIds', ids, seriesId)) return 'search-running';
+      if (await this.grabbedRecently(e, '/api/v3/history/series', { seriesId, eventType: 'grabbed' }, ids)) return 'downloading';
       const pk2 = this.peek(key);
       if (pk2 !== 'ok') return pk2;
       if (!this.takeBudget(key)) return 'budget-deferred';

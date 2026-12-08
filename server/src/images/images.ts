@@ -6,7 +6,7 @@
 // - A BlurHash of every original is computed once and attached to later API responses as an instant placeholder.
 import { logoUpscale, trimMargin } from './logopick';
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { availableParallelism } from 'node:os';
 import type { Config } from '../config';
@@ -42,6 +42,8 @@ const AVIF_MAX_W = Number(process.env.IMAGE_AVIF_MAX_W ?? 1280);
 /** pictures this wide are never waited for on a cold miss (see ImageCache.load) */
 const WIDE_PX = 1280;
 const IMAGE_CACHE_VERSION = 'v4'; // v4: channel logos: faint glow / shadow no longer widens the trim box, and a small raster is brought to >= 256 px (lanczos3) so every mark can be sized by optical weight. v3: trimmed of their empty border
+/** a blurhash file nobody read for this long is removed at start (it is computed again the next time its picture is fetched) */
+const BLURHASH_KEEP_MS = 30 * 86_400_000;
 
 /** the kind of picture a source is: its recent display widths are learned per kind (posters 240-480 px, backdrops 1280-1920 px, logos ...) */
 export function imageClass(src: string): 'poster' | 'backdrop' | 'logo' | null {
@@ -210,7 +212,16 @@ export class ImageCache {
 
   /** Existing cache files, oldest first (mtime), so eviction picks up where the last run left off. */
   private async scan(): Promise<void> {
-    const names = (await readdir(this.cfg.cacheDir)).filter((n) => /^[0-9a-f]{40}$/.test(n));
+    const all = await readdir(this.cfg.cacheDir);
+    const names = all.filter((n) => /^[0-9a-f]{40}$/.test(n));
+    // blurhash files (<sha1 of src>.bh) are not part of the size budget and nothing deleted them: 36,697 had piled up by 8 Dec, 32,219
+    // older than 30 days. One that is still read is touched on every read (load), so only unread ones age out; a missing one is just
+    // computed again the next time the picture is fetched.
+    const old = Date.now() - BLURHASH_KEEP_MS;
+    for (const n of all.filter((x) => /^[0-9a-f]{40}\.bh$/.test(x))) {
+      const s = await stat(join(this.cfg.cacheDir, n)).catch(() => null);
+      if (s && s.mtimeMs < old) await unlink(join(this.cfg.cacheDir, n)).catch(() => {});
+    }
     const st = await Promise.all(names.map(async (n) => ({ n, s: await stat(join(this.cfg.cacheDir, n)).catch(() => null) })));
     for (const { n, s } of st.filter((x) => x.s).sort((a, b) => a.s!.mtimeMs - b.s!.mtimeMs)) {
       this.disk.set(n, s!.size);
@@ -345,7 +356,10 @@ export class ImageCache {
       this.stats.disk++;
       this.remember(key, r);
       this.touch(key, body.length);
-      if (!this.hashes.has(src)) void readFile(join(this.cfg.cacheDir, createHash('sha1').update(src).digest('hex') + '.bh'), 'utf8').then((h) => this.hashes.set(src, h)).catch(() => {});
+      if (!this.hashes.has(src)) {
+        const bh = join(this.cfg.cacheDir, createHash('sha1').update(src).digest('hex') + '.bh');
+        void readFile(bh, 'utf8').then((h) => { this.rememberHash(src, h); const n = new Date(); void utimes(bh, n, n).catch(() => {}); }).catch(() => {});
+      }
       return r;
     } catch {
       /* miss */
@@ -489,11 +503,18 @@ export class ImageCache {
       const { encode } = await import('blurhash');
       const { data, info } = await sharp(body).resize(32, 32, { fit: 'inside' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       const h = encode(new Uint8ClampedArray(data), info.width, info.height, 4, 3);
-      this.hashes.set(src, h);
+      this.rememberHash(src, h);
       await writeFile(join(this.cfg.cacheDir, createHash('sha1').update(src).digest('hex') + '.bh'), h).catch(() => {});
     } catch {
       /* placeholder is optional */
     }
+  }
+
+  /** blurhashes by source URL, at most 20,000 (it was an unbounded Map: one entry per picture ever served) */
+  private rememberHash(src: string, h: string): void {
+    this.hashes.delete(src);
+    this.hashes.set(src, h);
+    if (this.hashes.size > 20_000) this.hashes.delete(this.hashes.keys().next().value as string);
   }
 
   private remember(key: string, r: ImageResult) {

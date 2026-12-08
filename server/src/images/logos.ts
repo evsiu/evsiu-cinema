@@ -236,6 +236,10 @@ export class TmdbLogos {
     const now = Date.now();
     for (const [k, v] of this.mem) if (now - v.at > (v.path ? TTL_HIT : TTL_MISS)) this.mem.delete(k);
     this.state.kvPrune(NS, now - TTL_HIT);
+    // page-backdrop verdicts ('bd2') are looked up again after TTL_HIT anyway (warmBackdrop): they were never dropped, so every title ever
+    // opened stayed in the DB and in memory (4,879 rows / 10 MB on 8 Dec)
+    for (const [k, v] of this.bd) if (now - v.at > TTL_HIT) this.bd.delete(k);
+    this.state.kvPrune('bd2', now - TTL_HIT);
   }
 
   // ---------- studio / network marks for the brand shelf ----------

@@ -24,6 +24,11 @@ export interface ResolveConfig {
   perProfilePerHour: number;
   /** a resolution is reused this long; a failed one (nothing healthy) is not retried for failCooldownMs */
   freshMs: number;
+  /**
+   * the same, for the background reasons (next episode, Continue Watching, My List): a Home screen left open re-asked for the same next
+   * episode every 20 minutes all day (38 searches + NZB checks for one episode on 8 Dec), spending the indexer budget on nothing new
+   */
+  freshBgMs: number;
   failCooldownMs: number;
   maxInflight: number;
   /** candidates kept per item */
@@ -37,6 +42,7 @@ export function resolveConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Reso
     perProfilePerMin: envNumber(env.RESOLVE_PER_PROFILE_MIN, 6, 0),
     perProfilePerHour: envNumber(env.RESOLVE_PER_PROFILE_HOUR, 60, 0),
     freshMs: envNumber(env.RESOLVE_FRESH_MIN, 20, 0) * 60_000,
+    freshBgMs: envNumber(env.RESOLVE_FRESH_BG_MIN, 120, 0) * 60_000,
     failCooldownMs: envNumber(env.RESOLVE_FAIL_COOLDOWN_MIN, 10, 0) * 60_000,
     maxInflight: envNumber(env.RESOLVE_MAX_INFLIGHT, 2, 0),
     keep: envNumber(env.RESOLVE_KEEP, 4, 0),
@@ -115,7 +121,8 @@ export class ResolveAhead {
     if (!this.d.triage?.enabled) return skip('triage is off: nothing to verify with');
     const t = this.now();
     const have = this.done.get(req.key);
-    if (have && t - have.at < this.cfg.freshMs) { this.counters.cached++; return { action: 'cached', pick: pickOf(have.cands[0]!) }; }
+    const bg = req.reason === 'next-episode' || req.reason === 'continue-watching' || req.reason === 'my-list';
+    if (have && t - have.at < (bg ? Math.max(this.cfg.freshMs, this.cfg.freshBgMs ?? 0) : this.cfg.freshMs)) { this.counters.cached++; return { action: 'cached', pick: pickOf(have.cands[0]!) }; }
     if (t - (this.failed.get(req.key) ?? 0) < this.cfg.failCooldownMs) return skip('looked recently, nothing healthy');
     const running = this.inflight.get(req.key);
     if (running) return running;
