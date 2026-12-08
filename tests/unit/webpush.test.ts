@@ -6,7 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { leavingFrom } from '../../server/src/maintainerr';
+import { leavingFrom } from '../../server/src/upstream/maintainerr';
 import { mergeSports, sportsFromSportarr } from '../../server/src/sportarr';
 import { allowedPushEndpoint, encryptPayload, generateVapid, loadVapid, vapidAuthorization } from '../../server/src/webpush';
 

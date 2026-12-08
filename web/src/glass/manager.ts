@@ -11,11 +11,12 @@
 //     (overlays > player chrome > bars > segmented controls > chips); the rest keep the frost + rim;
 //   - an element over a playing video (inside .vp) must be small (the backdrop is re-filtered every video frame);
 //   - an element inside another glass element never gets a filter of its own (a nested backdrop only sees its parent).
-import { detectTier, dispUrl, specUrl, type GlassTier } from './lens';
+import { detectTier, dispUrl, specUrl, toneTable, type GlassTier } from './lens';
 
 const GROUPS: string[] = [
   // 0 overlays: sheets, menus, modals, toasts
-  '.modal, .actions-menu, .season-menu, .top-search-sheet, .about-sheet, .reauth-sheet, .program-sheet, .toast, .tmenu',
+  // (.about-sheet is the CONTENT of the About modal, not a surface: listing it drew a second panel inside the sheet whose rim cut across the tagline)
+  '.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .toast, .tmenu',
   // 1 player chrome
   '.vp-panel, .vp-bottom, .vp-strip, .vp-back, .mv-audio, .vol-track-wrap',
   // 2 bars and floating buttons
@@ -65,14 +66,16 @@ function ensureHost(): SVGDefsElement {
   return host;
 }
 
-function filterMarkup(id: string, W: number, H: number, shift: number, href: string, blur: number): string {
+function filterMarkup(id: string, W: number, H: number, shift: number, href: string, blur: number, dim: number): string {
   const sc = 2 * shift, D = DISPERSION;
   // blur inside the filter, then alpha back to 1: the blur treats everything outside the element as transparent, which would leave the outer ~2 sigma of the bezel
   // half-transparent (showing the sharp backdrop through it); un-premultiplying and forcing alpha 1 renormalises the edge instead
   const pre = blur > 0.4 ? `<feGaussianBlur in="SourceGraphic" stdDeviation="${blur}" result="b0"/>\n<feColorMatrix in="b0" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1" result="src"/>\n` : '';
-  const src = pre ? 'src' : 'SourceGraphic';
+  const t = toneTable(dim);
+  const tone = dim > 0.01 ? `<feComponentTransfer in="${pre ? 'src' : 'SourceGraphic'}" result="tone"><feFuncR type="table" tableValues="${t}"/><feFuncG type="table" tableValues="${t}"/><feFuncB type="table" tableValues="${t}"/></feComponentTransfer>\n` : '';
+  const src = tone ? 'tone' : pre ? 'src' : 'SourceGraphic';
   return `<filter id="${id}" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}" color-interpolation-filters="sRGB">
-${pre}<feImage href="${href}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" result="map"/>
+${pre}${tone}<feImage href="${href}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" result="map"/>
 <feDisplacementMap in="${src}" in2="map" scale="${(sc * (1 + D)).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dR"/>
 <feColorMatrix in="dR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cR"/>
 <feDisplacementMap in="${src}" in2="map" scale="${sc.toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dG"/>
@@ -86,9 +89,12 @@ ${pre}<feImage href="${href}" x="0" y="0" width="${W}" height="${H}" preserveAsp
  *  The blur lives INSIDE the element's own filter (feGaussianBlur before the displacement), not as a CSS blur() next to the url(): measured in Chromium, a blur()
  *  after a url() reference filter in backdrop-filter does not blur at all (text stays sharp behind a 12 px blur), and a blur() before it leaves the bezel unblurred.
  *  (The dashboard puts url() first with 1-3 px blurs, where nobody sees it; the tab bar and menus here need the real blur.) */
-const lensFilter = (id: string) => `url(#${id}) saturate(var(--lg-sat)) brightness(var(--lg-bri))`;
+const lensFilter = (id: string) => `url(#${id}) saturate(var(--lg-sat))`; // the dimming is the filter's own tone curve (--gl-dim), not a flat brightness()
 /** The element's blur radius (--gl-blur, set by the glass.css variant): it is folded into its own filter. */
-const blurOf = (el: HTMLElement) => { const v = parseFloat(getComputedStyle(el).getPropertyValue('--gl-blur')); return Number.isFinite(v) ? Math.max(0, v) : 4; };
+const numVar = (el: HTMLElement, name: string, dflt: number) => { const v = parseFloat(getComputedStyle(el).getPropertyValue(name)); return Number.isFinite(v) ? Math.max(0, v) : dflt; };
+const blurOf = (el: HTMLElement) => numVar(el, '--gl-blur', 1.5);
+/** The element's adaptive dimming strength (--gl-dim, 0..0.6, set by the glass.css variant): the share a white backdrop is pulled down by. */
+const dimOf = (el: HTMLElement) => Math.min(0.6, numVar(el, '--gl-dim', 0.35));
 
 /** The element's corner radius in px (999px pills, 50% circles and plain lengths), clamped to what fits. */
 function radiusOf(el: HTMLElement, W: number, H: number): number {
@@ -116,6 +122,8 @@ function measure(r: Rec) {
   const R = radiusOf(el, W, H), B = Math.max(8, Math.min(28, Math.min(W, H) / 2));
   const key = `${W}x${H}r${Math.round(R)}b${Math.round(B)}g${themeGain()}`;
   r.nested = !!el.parentElement?.closest(GLASS_SEL);
+  // CSS drops the nested element's own backdrop-filter: inside a filtered parent it only sees that parent's layer and paints a shifted ghost of the page
+  el.toggleAttribute('data-gl-nested', r.nested);
   if (key === r.key) { queueAlloc(); return; }
   r.W = W; r.H = H; r.R = R; r.B = B; r.key = key;
   const dpr = Math.min(2, Math.ceil(window.devicePixelRatio || 1));
@@ -135,6 +143,7 @@ function clearEl(r: Rec) {
   r.el.style.removeProperty('backdrop-filter');
   r.el.style.removeProperty('--gl-spec');
   r.el.removeAttribute('data-gl');
+  r.el.removeAttribute('data-gl-nested');
   if (r.id) host?.querySelector('#' + r.id)?.remove();
   r.id = ''; r.mode = '';
 }
@@ -174,7 +183,7 @@ function allocate() {
       const id = r.id || `lgm${++seq}`;
       const defs = ensureHost();
       defs.querySelector('#' + id)?.remove();
-      defs.insertAdjacentHTML('beforeend', filterMarkup(id, r.W, r.H, r.B * SHIFT, c.disp, blurOf(r.el)));
+      defs.insertAdjacentHTML('beforeend', filterMarkup(id, r.W, r.H, r.B * SHIFT, c.disp, blurOf(r.el), dimOf(r.el)));
       r.id = id;
       r.el.style.setProperty('backdrop-filter', lensFilter(id));
       r.el.dataset.gl = 'lens';

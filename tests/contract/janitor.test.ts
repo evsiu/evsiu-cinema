@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { StatusResponse } from '../../shared/api';
 import type { JanitorRunView, JanitorStatus, PlaybackSession, TitleDetail } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
-import type { LiveCatalog } from '../../server/src/catalog';
+import type { LiveCatalog } from '../../server/src/catalog/catalog';
 import { loadConfig } from '../../server/src/config';
 import { janitorConfigFromEnv, type Janitor } from '../../server/src/pipeline/janitor';
 import * as J from '../fixtures/jellyfin';

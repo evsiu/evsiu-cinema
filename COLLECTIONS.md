@@ -3,7 +3,7 @@
 How evsiu Media organises titles beyond the broad genre rows: micro-genres, moods, occasions, acclaim, eras,
 franchise and studio hubs, and seasonal rows that only show while their season is on. The registry is
 `shared/catalog/collections.ts` and the planner is `shared/catalog/collections-plan.ts`. The BFF side is
-`server/src/collections.ts`, and the UI is in `web/src/components/Seasonal*.tsx`.
+`server/src/catalog/collections.ts`, and the UI is in `web/src/components/Seasonal*.tsx`.
 
 ## What the big services do
 

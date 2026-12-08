@@ -121,9 +121,9 @@ export class EpisodeGetter {
     return out;
   }
 
-  private async defaults(e: ArrEndpoint): Promise<{ qualityProfileId: number; rootFolderPath: string }> {
+  private async defaults(e: ArrEndpoint, anime = false): Promise<{ qualityProfileId: number; rootFolderPath: string }> {
     const [qp, rf] = await Promise.all([
-      this.cfg.qualityProfileId ? Promise.resolve(this.cfg.qualityProfileId) : this.call<{ id: number; name?: string }[]>(e, 'GET', '/api/v3/qualityprofile').then((x) => pickQualityProfile(x)?.id),
+      this.cfg.qualityProfileId ? Promise.resolve(this.cfg.qualityProfileId) : this.call<{ id: number; name?: string }[]>(e, 'GET', '/api/v3/qualityprofile').then((x) => pickQualityProfile(x, anime)?.id),
       this.cfg.rootFolderPath ? Promise.resolve(this.cfg.rootFolderPath) : this.call<{ path: string }[]>(e, 'GET', '/api/v3/rootfolder').then((x) => x[0]?.path),
     ]);
     if (!qp || !rf) throw new Error('Sonarr has no quality profile or root folder to add the series with');
@@ -149,10 +149,13 @@ export class EpisodeGetter {
     // the lookup can return several results (a remake, a similarly named show): only the one with exactly this TVDB id counts
     const found = (await this.call<SonarrSeries[]>(e, 'GET', '/api/v3/series/lookup', { term: `tvdb:${tvdbId}` })).find((x) => x.tvdbId === tvdbId);
     if (!found) throw Object.assign(new Error(`Sonarr can't find TVDB ${tvdbId}`), { status: 404 });
-    const d = await this.defaults(e);
+    const anime = isAnimeSeries(found);
+    const d = await this.defaults(e, anime);
     const body: SonarrSeries = {
       ...found,
       id: undefined,
+      // anime: absolute numbering and the anime profile, as Seerr adds it (Sonarr's lookup always says 'standard')
+      ...(anime ? { seriesType: 'anime' } : {}),
       monitored: true,
       monitorNewItems: 'none',
       seasonFolder: true,
@@ -397,12 +400,24 @@ export function startEpisodeIdFor(
  * "Best available (4K first)" (deploy/truenas/best-quality-profile.py: 4K WEB with Dolby Vision / HDR10+ / Atmos, 1080p only when no 4K
  * exists) wins over all of them once it has been created, so the app's own adds follow the same best-quality rule as Seerr's.
  */
-export function pickQualityProfile<T extends { id: number; name?: string }>(profiles: T[]): T | undefined {
-  for (const rx of [/^Best available \(4K first\)$/i, /^WEB-1080p$/i, /^HD-1080p$/i]) {
+export function pickQualityProfile<T extends { id: number; name?: string }>(profiles: T[], anime = false): T | undefined {
+  // anime: "Best available (anime)" (best-quality-profile.py --anime) lets a 1080p release with both dubs beat a 4K upscale
+  for (const rx of [...(anime ? [/^Best available \(anime\)$/i] : []), /^Best available \(4K first\)$/i, /^WEB-1080p$/i, /^HD-1080p$/i]) {
     const hit = profiles.find((p) => rx.test(p.name ?? ''));
     if (hit) return hit;
   }
   return profiles[0];
+}
+
+/**
+ * Anime by what Sonarr's lookup says about the show (TVDB): the "Anime" genre, or Japanese animation. Sonarr's lookup reports every
+ * show as 'standard', so a series the app added never got the anime type (absolute numbering) or profile (Frieren, 8 Dec 2026).
+ */
+export function isAnimeSeries(s: { seriesType?: string; genres?: unknown; originalLanguage?: unknown }): boolean {
+  if (s.seriesType === 'anime') return true;
+  const genres = Array.isArray(s.genres) ? s.genres.map((g) => String(g).toLowerCase()) : [];
+  const lang = String((s.originalLanguage as { name?: string } | undefined)?.name ?? '').toLowerCase();
+  return genres.includes('anime') || (lang === 'japanese' && genres.includes('animation'));
 }
 
 export function parseTmdbEpisode(id: string | undefined): { tmdb: number; season: number; episode: number } | null {

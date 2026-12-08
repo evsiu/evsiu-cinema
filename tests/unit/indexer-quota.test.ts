@@ -3,7 +3,7 @@
 // and the blocklist audit has its own small daily allowance.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { SharedIndexerBudget, resetSharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
-import { Findable } from '../../server/src/findable';
+import { Findable } from '../../server/src/catalog/findable';
 import { IndexerBudget } from '../../server/src/usenet/nzb-source';
 import type { TitleSummary } from '../../shared/types';
 

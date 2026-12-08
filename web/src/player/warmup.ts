@@ -1,7 +1,7 @@
 // Speculative work for the next Play (round 6 "fastest video load"). Everything here is idempotent and cheap to call
 // again; it runs on a 600 ms dwell over Play (title page) and again when Play is pressed, in parallel with the BFF's
 // /api/play, so none of it sits on the critical path any more:
-//   - the BFF hint: head + tail into the RAM head store and PlaybackInfo computed for this device (server/src/catalog.ts
+//   - the BFF hint: head + tail into the RAM head store and PlaybackInfo computed for this device (server/src/catalog/catalog.ts
 //     hint → pbCache), so /api/play answers from RAM;
 //   - the hls.js chunk, on browsers without native HLS (Chrome/Edge), which only needs it for remux/transcode sessions;
 //   - the player chunk itself.

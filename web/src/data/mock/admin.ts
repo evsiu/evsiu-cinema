@@ -1,5 +1,5 @@
 // The demo's profile administration: profiles, invites, the audit trail and the admin's 2FA, all in browser storage.
-// Mirrors server/src/profiles.ts rules (names, PINs, kids limits, invite expiry / uses) so the UI behaves the same.
+// Mirrors server/src/catalog/profiles.ts rules (names, PINs, kids limits, invite expiry / uses) so the UI behaves the same.
 import { defaultAvatarFor, normalizeAvatarInput, resolveAvatarId } from '../../../../shared/avatars';
 import type { AdminProfile, AuditEntry, CreatedInvite, Invite, InvitePublic, NewProfileInput, Profile, ProfileLimits, ProfilePatch, TwoFactorStatus } from '../../../../shared/types';
 import { load, save } from '../store';

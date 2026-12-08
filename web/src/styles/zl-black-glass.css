@@ -24,19 +24,28 @@ body .sx2::before, body .sx2 .f1h::before, body .sx2.sports-page::before, body .
   background: linear-gradient(0deg, #000 0%, rgba(0, 0, 0, 0.9) 16%, rgba(0, 0, 0, 0.6) 34%, rgba(0, 0, 0, 0.28) 52%, rgba(0, 0, 0, 0) 74%);
 }
 
-/* ---------- 3. one liquid-glass material (the search bar's): top bar, buttons, chips, round controls ---------- */
+/* ---------- 3. one liquid-glass material (the search bar's): top bar, buttons, chips, round controls. Tint and blur come from glass.css's tokens (rev 6 "clear"):
+   this block only widens the set to the buttons glass.css does not list and wins over the older rounds; it never sets its own numbers ---------- */
 :root:not(.glass-lite):not([data-theme='day']) :is(.tabbar, .route-back, .icon-btn, .btn, .btn-capsule, .btn-primary, .chip:not(.on), .tab-chip, .btn-pill):not(.is-focused):not(:focus-visible):not(.on) {
-  background-color: rgba(var(--lg-rgb, 14, 15, 20), 0.26) !important;
+  background-color: rgba(var(--lg-rgb, 14, 15, 20), var(--gl-def, var(--lg-a-bar, 0.1))) !important;
   background-image: var(--gl-spec, none), var(--lg-sheen, linear-gradient(152deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 44%)) !important;
   box-shadow: var(--lg-edge, inset 0 1px 0 rgba(255, 255, 255, 0.38)), 0 0 0 0.5px var(--lg-hair, rgba(255, 255, 255, 0.14)), 0 8px 24px -10px rgba(0, 0, 0, 0.6) !important;
   color: #fff;
   border: 0 !important;
 }
 /* the frost where the lens (the bubble refraction, glass/manager.ts) is not live; where it is, its own inline filter stays in charge */
-:root:not(.glass-lite):not([data-theme='day']) :is(.tabbar, .route-back, .icon-btn, .btn, .btn-capsule, .btn-primary, .chip:not(.on), .tab-chip, .btn-pill):not([data-gl='lens']):not(.is-focused):not(:focus-visible):not(.on) {
-  -webkit-backdrop-filter: blur(10px) saturate(var(--lg-sat, 180%)) brightness(var(--lg-bri, 1)) !important;
-  backdrop-filter: blur(10px) saturate(var(--lg-sat, 180%)) brightness(var(--lg-bri, 1)) !important;
+:root:not(.glass-lite):not([data-theme='day']) :is(.tabbar, .route-back, .icon-btn, .btn, .btn-capsule, .btn-primary, .chip:not(.on), .tab-chip, .btn-pill):not([data-gl='lens']):not([data-gl-nested]):not(.is-focused):not(:focus-visible):not(.on) {
+  -webkit-backdrop-filter: blur(var(--gl-blur, 1.5px)) saturate(var(--lg-sat, 160%)) brightness(var(--lg-bri, 0.82)) !important;
+  backdrop-filter: blur(var(--gl-blur, 1.5px)) saturate(var(--lg-sat, 160%)) brightness(var(--lg-bri, 0.82)) !important;
 }
+/* glass inside glass (the manager marks it data-gl-nested): a button or chip on a sheet, menu, player panel or segmented control is a plain lit fill, never a second
+   backdrop-filter. A nested backdrop only sees its parent's layer, so it painted a shifted ghost of the page into the button (the About sheet's Close button) */
+:root:not(.glass-lite) [data-gl-nested]:not(.btn-primary):not(.is-focused):not(:focus-visible):not(.on) { background-color: rgba(255, 255, 255, 0.07) !important; }
+:root[data-theme='day']:not(.glass-lite) [data-gl-nested]:not(.btn-primary):not(.is-focused):not(:focus-visible):not(.on) { background-color: rgba(255, 255, 255, 0.5) !important; }
+/* labels on clear glass bars: a vibrant near-white (Apple's secondary label on glass), not the page's warm grey, which vanished over a bright sky */
+:root:not([data-theme='day']) :is(.tabbar, .phonebar) .tab:not(.active):not(.is-focused):not(:focus-visible) { color: rgba(255, 255, 255, 0.84); }
+:root:not([data-theme='day']) :is(.tabbar, .phonebar) .tab:not(.active):not(.is-focused):not(:focus-visible):hover { color: #fff; }
+
 /* Play / Resume: the brightest piece of glass on the page */
 :root:not(.glass-lite):not([data-theme='day']):not(.kbd) .metal-pill :is(.btn-capsule, .btn-primary),
 :root:not(.glass-lite):not([data-theme='day']) .metal-pill :is(.btn-capsule, .btn-primary):not(.is-focused):not(:focus-visible) {

@@ -3,7 +3,7 @@
 // when ANY check fails the overlay shows nothing (never a best guess). Pure; unit tested in tests/unit/venue.test.ts.
 import type { GameDetail, ShotMapData, ShotPoint } from './sports';
 import { leagueById } from './sports';
-import type { LiveOverlayMode, SportsViewPrefs } from './types';
+import type { LiveOverlayMode } from './types';
 
 /** a located feed this old (ms) is no longer "live" */
 export const MAX_AGE_MS = 45_000;
@@ -35,10 +35,7 @@ export function inBounds(kind: ShotMapData['kind'], p: Pick<ShotPoint, 'x' | 'y'
   return p.x >= 0 && p.x <= 250 && p.y >= 0 && p.y <= 250;
 }
 
-/** the overlay mode for one league: a per-sport override wins over the profile default */
-export function overlayMode(prefs: Pick<SportsViewPrefs, 'liveOverlay' | 'perSport'>, league: string): LiveOverlayMode {
-  return prefs.perSport?.[league] ?? prefs.liveOverlay;
-}
+export { overlayMode } from './venue-wanted';
 
 export interface GateInput {
   detail: GameDetail | undefined;

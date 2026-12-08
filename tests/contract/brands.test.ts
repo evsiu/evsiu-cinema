@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BRANDS } from '../../shared/catalog/brands';
-import { registerBrandRoutes } from '../../server/src/collections';
+import { registerBrandRoutes } from '../../server/src/catalog/collections';
 import Fastify from 'fastify';
 
 describe('GET /api/brands', () => {

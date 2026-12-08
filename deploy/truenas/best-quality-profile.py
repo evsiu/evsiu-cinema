@@ -19,10 +19,15 @@ The profile is built from the two TRaSH profiles that already exist on the arr (
       TrueHD Atmos 5000 > DTS:X 4500 > DD+ Atmos / Atmos 3000 > TrueHD 2750 > DTS-HD MA 2500 > FLAC/PCM 2250 > DTS-HD HRA 2000 >
       DD+ 1750 > DTS-ES 1500 > DTS 1250 > AAC 1000 > DD 750   (TRaSH audio scores; only where the profile had 0)
   * --remux (Radarr): also allow Remux-2160p and make it the cutoff (40-80 GB, peaks near 80 Mbps: not the default).
+  * --anime (Sonarr): also "Best available (anime)", Seerr's anime default (Edison, 8 Dec 2026). Most anime is made in 1080p, so a
+    "2160p" anime release is usually an upscale with Japanese audio only, and with 2160p ranked above 1080p it beat the 1080p release
+    carrying both dubs (Frieren S01E01). Here the allowed 1080p and 2160p qualities share ONE group, so custom-format scores decide:
+    a real 4K release still wins on its HDR / DV / audio scores, an upscale loses to dual audio (Dual audio +1000).
 
   sudo python3 best-quality-profile.py --dry-run        # show what would change
   sudo python3 best-quality-profile.py                  # create / update the profile in both arrs
   sudo python3 best-quality-profile.py --set-default    # ... and make it Seerr's default for new requests (the app follows Seerr)
+  sudo python3 best-quality-profile.py --anime --set-default   # ... plus the anime profile as Seerr's anime default
   sudo python3 best-quality-profile.py --undo           # put Seerr's defaults back from the backup file
 The app's own Sonarr adds (single episodes) pick this profile by name when it exists (server/src/pipeline/episodeget.ts pickQualityProfile).
 Keys are read from the apps' config.xml / Seerr's settings.json; nothing is printed. Custom formats that already exist are left as they are.
@@ -33,11 +38,14 @@ DRY = "--dry-run" in sys.argv
 REMUX = "--remux" in sys.argv
 SET_DEFAULT = "--set-default" in sys.argv
 UNDO = "--undo" in sys.argv
+ANIME = "--anime" in sys.argv
 HERE = os.path.dirname(os.path.abspath(__file__))
 TRASH = os.environ.get("TRASH_DIR", os.path.join(HERE, "..", "..", "config", "trash"))
 APPDATA = os.environ.get("APPDATA_DIR", "/mnt/apps/appdata")
 BACKUP = os.path.join(APPDATA, "evsiu-cinema", "best-quality-backup.json")
 NAME = "Best available (4K first)"
+ANIME_NAME = "Best available (anime)"
+DUAL_SLUG, DUAL_SCORE = "dual-audio", 1000
 APPS = {
     "radarr": {"port": 7878, "uhd": "UHD Bluray + WEB", "hd": "HD Bluray + WEB"},
     "sonarr": {"port": 8989, "uhd": "WEB-2160p", "hd": "WEB-1080p"},
@@ -110,10 +118,37 @@ def build(uhd, hd, formats_by_name, remux=False):
     return p
 
 
-def ensure_formats(app, port, key):
+def build_anime(best, dual_id):
+    """the anime profile from the built 4K-first one (pure): every allowed 1080p / 2160p quality in one group at the top tier
+    (scores decide between them), the cutoff on that group, Dual audio scored DUAL_SCORE"""
+    p = copy.deepcopy(best)
+    p.pop("id", None)
+    p["name"] = ANIME_NAME
+    tier = lambda it: it.get("allowed") and any(re.search(r"1080p|2160p", n) for n in item_names(it))
+    merged = [it for it in p["items"] if tier(it)]
+    if len(merged) > 1:
+        members = []
+        for it in merged:
+            members += it["items"] if it.get("items") else [{"quality": it["quality"], "items": [], "allowed": True}]
+        for m in members:
+            m["allowed"] = True
+        gid = max([1000] + [it.get("id", 0) for it in p["items"] if not it.get("quality")]) + 1
+        group = {"id": gid, "name": "1080p / 2160p", "allowed": True, "items": members}
+        old_ids = {it["quality"]["id"] if it.get("quality") else it["id"] for it in merged}
+        last = max(i for i, it in enumerate(p["items"]) if it in merged)
+        p["items"] = [group if i == last else it for i, it in enumerate(p["items"]) if i == last or it not in merged]
+        if p.get("cutoff") in old_ids:
+            p["cutoff"] = gid
+    for f in p.get("formatItems", []):
+        if f["format"] == dual_id:
+            f["score"] = DUAL_SCORE
+    return p
+
+
+def ensure_formats(app, port, key, slugs=None):
     have = {c["name"].lower(): c for c in call(port, key, "GET", "/customformat")}
     out = {}
-    for slug in list(FORCED) + DEFAULTED:
+    for slug in slugs or (list(FORCED) + DEFAULTED):
         path = os.path.join(TRASH, f"{app}-{slug}.json")
         want = json.load(open(path))
         default = want.get("trash_scores", {}).get("default", 0)
@@ -134,14 +169,14 @@ def ensure_formats(app, port, key):
     return out
 
 
-def seerr_put(app, srv):
+def seerr_put(app, srv, pre="active"):
     """Seerr's PUT /settings/<app>/<id> rejects `id` in the body (read-only); read back to prove the change took"""
     key, port = seerr()
     body = {k: v for k, v in srv.items() if k != "id"}
     call(port, key, "PUT", f"/settings/{app}/{srv['id']}", body, api="/api/v1")
     now = next((x for x in call(port, key, "GET", f"/settings/{app}", api="/api/v1") if x["id"] == srv["id"]), {})
-    if now.get("activeProfileId") != srv["activeProfileId"]:
-        sys.exit(f"seerr {app}: the default profile did not change (still {now.get('activeProfileName')})")
+    if now.get(pre + "ProfileId") != srv[pre + "ProfileId"]:
+        sys.exit(f"seerr {app}: the {pre} profile did not change (still {now.get(pre + 'ProfileName')})")
 
 
 def seerr():
@@ -149,13 +184,21 @@ def seerr():
     return s["main"]["apiKey"], int(os.environ.get("SEERR_PORT", "5055"))
 
 
-def set_seerr_default(app, profile_id, backup):
+def set_seerr_default(app, profile_id, backup, anime=False):
     key, port = seerr()
+    pre, name = ("activeAnime", ANIME_NAME) if anime else ("active", NAME)
     for srv in call(port, key, "GET", f"/settings/{app}", api="/api/v1"):
         if srv.get("is4k") or not srv.get("isDefault"):
             continue
-        backup.setdefault(app, {"id": srv["id"], "activeProfileId": srv["activeProfileId"], "activeProfileName": srv["activeProfileName"]})
-        srv["activeProfileId"], srv["activeProfileName"] = profile_id, NAME
+        backup.setdefault(app + ("_anime" if anime else ""), {"id": srv["id"], "activeProfileId": srv.get(pre + "ProfileId"), "activeProfileName": srv.get(pre + "ProfileName"), "anime": anime})
+        srv[pre + "ProfileId"], srv[pre + "ProfileName"] = profile_id, name
+        if anime:
+            if DRY:
+                print("seerr", app, srv["name"], "anime profile would be", name)
+            else:
+                seerr_put(app, srv, pre)
+                print("seerr", app, srv["name"], "anime profile ->", name)
+            continue
         if DRY:
             print("seerr", app, srv["name"], "default profile would be", NAME)
         else:
@@ -166,13 +209,14 @@ def set_seerr_default(app, profile_id, backup):
 def undo():
     b = json.load(open(BACKUP))
     key, port = seerr()
-    for app, old in b.items():
+    for name, old in b.items():
+        app, pre = name.removesuffix("_anime"), "activeAnime" if old.get("anime") else "active"
         for srv in call(port, key, "GET", f"/settings/{app}", api="/api/v1"):
             if srv["id"] == old["id"]:
-                srv["activeProfileId"], srv["activeProfileName"] = old["activeProfileId"], old["activeProfileName"]
+                srv[pre + "ProfileId"], srv[pre + "ProfileName"] = old["activeProfileId"], old["activeProfileName"]
                 if not DRY:
-                    seerr_put(app, srv)
-                print("seerr", app, "default profile back to", old["activeProfileName"])
+                    seerr_put(app, srv, pre)
+                print("seerr", app, pre, "profile back to", old["activeProfileName"])
 
 
 def main():
@@ -203,9 +247,28 @@ def main():
             print(app, NAME, "updated" if cur else "created", "id", pid)
         if SET_DEFAULT:
             set_seerr_default(app, pid, backup)
+        if ANIME and app == "sonarr":
+            dual = ensure_formats(app, port, key, [DUAL_SLUG])
+            dual_id = next(iter(dual.values()), (-1,))[0]
+            if not DRY:
+                profiles = {x["name"]: x for x in call(port, key, "GET", "/qualityprofile")}
+                p = dict(profiles[NAME])
+            a = build_anime(p, dual_id)
+            cur = profiles.get(ANIME_NAME)
+            if cur:
+                a["id"] = cur["id"]
+            print(app, ANIME_NAME, "items", [sorted(item_names(i)) for i in a["items"] if i.get("allowed")], "cutoff", a["cutoff"])
+            if DRY:
+                aid = cur["id"] if cur else -1
+            else:
+                aid = call(port, key, "PUT" if cur else "POST", f"/qualityprofile/{cur['id']}" if cur else "/qualityprofile", a)["id"]
+                print(app, ANIME_NAME, "updated" if cur else "created", "id", aid)
+            if SET_DEFAULT:
+                set_seerr_default(app, aid, backup, anime=True)
     if SET_DEFAULT and not DRY and backup:
-        if not os.path.exists(BACKUP):
-            json.dump(backup, open(BACKUP, "w"), indent=1)
+        old = json.load(open(BACKUP)) if os.path.exists(BACKUP) else {}
+        if any(k not in old for k in backup):  # the first value seen for each key is the one undo puts back
+            json.dump({**backup, **old}, open(BACKUP, "w"), indent=1)
             print("backup of Seerr's old defaults:", BACKUP)
 
 
