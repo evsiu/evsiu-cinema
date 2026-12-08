@@ -65,7 +65,8 @@ class LiveShiftTest {
     fun pauseNoteIsHonestAboutExpiry() {
         assertEquals("Paused, 12 s behind live", LiveShift.pauseNote(12.0, null))
         assertEquals("Paused, 12 s behind live", LiveShift.pauseNote(12.0, 90))
-        assertEquals("Paused, 12 s behind live. Resumes from here for about 20 s more", LiveShift.pauseNote(12.0, 20))
+        assertEquals("Paused, 12 s behind live", LiveShift.pauseNote(12.0, 20))
+        assertEquals("Paused, 12 s behind live. This spot is about to expire; play rejoins live", LiveShift.pauseNote(12.0, 8))
         assertEquals("Paused, 1 min 5 s behind live. This spot is about to expire; play rejoins live", LiveShift.pauseNote(65.0, 2))
     }
 

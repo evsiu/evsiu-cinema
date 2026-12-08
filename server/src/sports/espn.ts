@@ -13,7 +13,7 @@ import { buildTrack, type TrackPlay } from '../../../shared/score-track';
 import { extraBoards } from './sportsextra';
 import { ballSpot, baseSituation, footballDrives, soccerShots } from './espn-modules';
 import { broadcastsOf, normalizeAthleteStats, normalizeByTeam, normalizeCoreTeamStats, normalizeDepth, normalizeGameLogs, normalizeSplits, runningMax, seasonYear, sliceInjuries, teamResults, venueInfoOf, withExtraColumns } from './espn-data';
-import { DiskCache, politeFetch, RateLimiter, TTL_CLASS } from './sports-infra';
+import { DiskCache, politeFetch, RateLimiter, TTL_CLASS, UpstreamError } from './sports-infra';
 import type { HealthBook } from './source-health';
 import type { GameModels, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth } from '../../../shared/sports-data';
 import { arr, str, espnCdn, type J } from './json-read';
@@ -564,7 +564,9 @@ export class EspnSports {
       h?.success(source);
       return j;
     } catch (e) {
-      h?.failure(source, e);
+      // a page ESPN simply doesn't have (404: an old game, a player with no splits) answers fine: not an outage
+      if (e instanceof UpstreamError && e.status === 404) h?.success(source);
+      else h?.failure(source, e);
       throw e;
     }
   }
@@ -580,7 +582,10 @@ export class EspnSports {
     const d = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date(this.now() - 5 * 3600_000).toISOString().slice(0, 10);
     const today = new Date(this.now() - 5 * 3600_000).toISOString().slice(0, 10);
     const key = `sports:sb:${l.id}:${d}`;
-    const [ttl, maxStale] = d === today ? quietBoardTtl(this.cache.peek<Scoreboard>(key), this.now()) : [300_000, Infinity];
+    // the app asks for the DEVICE's date (Phoenix is UTC-7): its evening board is "yesterday" in UTC-5 while games still run. Any
+    // board within a day of today follows the live rules (quietBoardTtl is live while a game is on), not the 5-min archive TTL
+    const near = Math.abs(Date.parse(`${d}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) <= 86_400_000;
+    const [ttl, maxStale] = near ? quietBoardTtl(this.cache.peek<Scoreboard>(key), this.now()) : [300_000, Infinity];
     return this.cache.get(key, ttl, async () => normalizeScoreboard(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/scoreboard?dates=${day(new Date(`${d}T12:00:00Z`))}&limit=100`), l, d), maxStale);
   }
   /** the raw summary, kept LIVE_TTL_MS in a small cache of its own (the model assembly reads fields the page payload drops) */

@@ -23,7 +23,8 @@ describe('live pause (timeshift)', () => {
     expect(pauseTimeLeft(105, null, [])).toBeNull();
   });
   it('words the note honestly', () => {
-    expect(pauseNote(12, 20)).toBe('Paused, 12 s behind live. Resumes from here for about 20 s more');
+    expect(pauseNote(12, 20)).toBe('Paused, 12 s behind live');
+    expect(pauseNote(12, 8)).toContain('about to expire');
     expect(pauseNote(75, null)).toBe('Paused, 1 min 15 s behind live');
     expect(pauseNote(40, 1)).toContain('rejoins live');
   });
