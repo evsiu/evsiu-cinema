@@ -19,7 +19,7 @@ describe('fetchEpisodeId: one episode, never a season', () => {
 describe('nativeNextAhead: the Fire TV native player prepares the next episode', () => {
   const setup = (episodeId = 'tmdbep-9-1-2', enabled = true) => {
     let onEvent: ((e: PrepareEvent) => void) | undefined;
-    const src = { prepare: vi.fn((_t, cb: (e: PrepareEvent) => void) => ((onEvent = cb), () => undefined)), resolveAhead: vi.fn() };
+    const src = { prepare: vi.fn((_t: unknown, cb: (e: PrepareEvent) => void, _o?: unknown) => ((onEvent = cb), () => undefined)), resolveAhead: vi.fn() };
     let t = 0;
     const a = nativeNextAhead(src, { next: { titleId: 'tmdb-tv-9', episodeId, label: '', still: { kind: 'proc', seed: '', label: '', variant: 'still' } }, durationSec: 2400 }, enabled, () => t);
     return { a, src, fire: (e: PrepareEvent) => onEvent!(e), advance: (ms: number) => (t += ms) };
