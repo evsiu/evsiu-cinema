@@ -122,4 +122,10 @@
     <string name="sound">Sound</string>
     <string name="fx_dialogue">Enhance dialogue</string>
     <string name="fx_night">Reduce loud sounds</string>
+    <string name="language">Language</string>
+    <string name="language_desc">Language: audio and subtitles</string>
+    <string name="more">More</string>
+    <string name="speed_short">Speed</string>
+    <string name="sleep_short">Sleep</string>
+    <string name="pip_short">Mini player</string>
 </resources>

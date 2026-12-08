@@ -48,9 +48,25 @@
 
     <style name="Evsiu.IconButton">
         <item name="android:background">@drawable/icon_button</item>
-        <item name="android:tint">@color/capsule_text</item>
+        <item name="android:tint">@color/ink</item>
         <item name="android:focusable">true</item>
         <item name="android:padding">10dp</item>
         <item name="android:scaleType">fitCenter</item>
+    </style>
+    <!-- a labelled bar button (Language, the More row): icon + label, bare until focused (drawable/bar_pill.xml) -->
+    <style name="Evsiu.BarPill">
+        <item name="android:background">@drawable/bar_pill</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:drawableTint">@color/ink</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:drawablePadding">8dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:focusable">true</item>
+        <item name="android:stateListAnimator">@null</item>
     </style>
 </resources>

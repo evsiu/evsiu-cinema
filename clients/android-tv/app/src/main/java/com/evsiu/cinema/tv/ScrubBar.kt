@@ -47,9 +47,9 @@ class ScrubBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         }
 
     private val dp = resources.displayMetrics.density
-    private val well = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.glass_line_a) and 0x40FFFFFF }
+    private val well = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF } // the web bar's track: white at 20 %
     private val buffered = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.ink2) and 0x80FFFFFF.toInt() }
-    private val played = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.ink) }
+    private val played = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.bar_fill) } // the web bar's .vp-fill
     private val thumbGap = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.cursor_gap) }
     private val thumbPill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.ink) }
     private val r = RectF()
@@ -116,7 +116,7 @@ class ScrubBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         // the focused scrubber thickens (the web transport does the same on focus)
-        val h = (if (isFocused) 7 else 5) * dp
+        val h = (if (isFocused) 5 else 4) * dp
         val cy = height / 2f
         val top = cy - h / 2
         val rad = h / 2

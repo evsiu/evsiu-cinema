@@ -25,7 +25,7 @@
     <color name="glass_line_a">#73FFFFFF</color>
     <color name="glass_line_b">#0FFFFFFF</color>
     <!-- clear glass (player bar): thin dark tint + bright rim -->
-    <color name="glass_clear">#660E0F14</color>
+    <color name="glass_clear">#E00E0F14</color>
     <color name="glass_rim">#33FFFFFF</color>
     <!-- the dark ring between the two circles of the D-pad cursor -->
     <color name="cursor_gap">#F20A0B10</color>
@@ -33,4 +33,7 @@
     <color name="ad_track">#2EFFFFFF</color>
     <color name="scrim">#990E0F14</color>
     <color name="transparent">#00000000</color>
+    <!-- the web bar: times / chapter line, played line (.vp-fill) -->
+    <color name="bar_text">#FFDCE3EC</color>
+    <color name="bar_fill">#FF8EC1FF</color>
 </resources>

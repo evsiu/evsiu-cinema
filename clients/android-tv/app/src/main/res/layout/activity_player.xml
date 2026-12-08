@@ -99,12 +99,6 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="220dp"
-            android:layout_gravity="bottom"
-            android:background="@drawable/scrim_bottom" />
-
         <!-- scrub preview (trickplay thumbnail + time), moved over the scrub bar by PlayerActivity -->
         <com.evsiu.cinema.tv.TrickplayView
             android:id="@+id/trick"
@@ -114,6 +108,9 @@
             android:visibility="gone" />
 
 
+        <!-- The bar IS the web player's bar (desktop, scaled for TV in web/src/styles/player-browser.css): dark glass, title and
+             episode on one line, the scrub line, elapsed · chapter · remaining, then play/pause on the left and Language,
+             previous, next and More on the right; More opens a second row of labelled pills. -->
         <LinearLayout
             android:id="@+id/transport"
             android:layout_width="match_parent"
@@ -121,24 +118,21 @@
             android:layout_gravity="bottom"
             android:layout_marginStart="@dimen/gutter"
             android:layout_marginEnd="@dimen/gutter"
-            android:layout_marginBottom="18dp"
+            android:layout_marginBottom="27dp"
             android:background="@drawable/glass_bar"
             android:orientation="vertical"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
-            android:paddingTop="10dp"
-            android:paddingBottom="8dp">
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="10dp">
 
-            <!-- the title sits inside the bar, top left (the web player's layout) -->
             <LinearLayout
                 android:id="@+id/titleblock"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:paddingTop="4dp"
-                android:paddingBottom="2dp">
+                android:baselineAligned="true"
+                android:orientation="horizontal"
+                android:paddingBottom="6dp">
 
                 <TextView
                     android:id="@+id/title"
@@ -147,6 +141,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:singleLine="true"
+                    android:textColor="@color/ink"
                     android:textSize="15sp" />
 
                 <TextView
@@ -154,25 +149,24 @@
                     style="@style/Evsiu.Body"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
                     android:ellipsize="end"
                     android:singleLine="true"
-                    android:textColor="@color/ink1"
+                    android:textColor="@color/ink2"
                     android:textSize="11sp" />
             </LinearLayout>
 
             <com.evsiu.cinema.tv.ScrubBar
                 android:id="@+id/scrub"
                 android:layout_width="match_parent"
-                android:layout_height="30dp"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
+                android:layout_height="26dp"
                 android:focusable="true"
                 android:nextFocusDown="@id/btn_play" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginBottom="4dp"
                 android:orientation="horizontal">
 
                 <TextView
@@ -181,9 +175,10 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:fontFeatureSettings="tnum"
-                    android:textColor="@color/ink1"
+                    android:textColor="@color/bar_text"
                     android:textSize="@dimen/text_time" />
 
+                <!-- the current chapter's name (VOD), as the web bar; live: the pause note -->
                 <TextView
                     android:id="@+id/quality"
                     android:layout_width="wrap_content"
@@ -193,8 +188,8 @@
                     android:ellipsize="end"
                     android:maxWidth="520dp"
                     android:singleLine="true"
-                    android:textColor="@color/ink2"
-                    android:textSize="@dimen/text_small" />
+                    android:textColor="@color/bar_text"
+                    android:textSize="@dimen/text_time" />
 
                 <TextView
                     android:id="@+id/remaining"
@@ -203,23 +198,61 @@
                     android:layout_weight="1"
                     android:fontFeatureSettings="tnum"
                     android:gravity="end"
-                    android:textColor="@color/ink1"
+                    android:textColor="@color/bar_text"
                     android:textSize="@dimen/text_time" />
             </LinearLayout>
 
-            <!-- transport: back 10 · play/pause · forward 10 dead centre; subtitles / audio / info pinned to the right edge -->
             <FrameLayout
                 android:id="@+id/transport_row"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp">
+                android:layout_height="wrap_content">
 
-                <!-- live: back to the live edge (while behind it), Start over, Record -->
+                <!-- play / pause, left (the web bar's first button; the remote's own keys and the scrub line seek) -->
+                <LinearLayout
+                    android:id="@+id/center_group"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_vertical|start"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageButton
+                        android:id="@+id/btn_back10"
+                        style="@style/Evsiu.IconButton"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:contentDescription="@string/back_10"
+                        android:nextFocusUp="@id/scrub"
+                        android:src="@drawable/ic_back10"
+                        android:visibility="gone" />
+
+                    <ImageButton
+                        android:id="@+id/btn_play"
+                        style="@style/Evsiu.IconButton"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:contentDescription="@string/pause"
+                        android:nextFocusUp="@id/scrub"
+                        android:src="@drawable/ic_pause" />
+
+                    <ImageButton
+                        android:id="@+id/btn_fwd10"
+                        style="@style/Evsiu.IconButton"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:contentDescription="@string/forward_10"
+                        android:nextFocusUp="@id/scrub"
+                        android:src="@drawable/ic_forward10"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- live: back to the live edge (while behind it), Start over, Record — after play / pause -->
                 <LinearLayout
                     android:id="@+id/live_actions"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_vertical|start"
+                    android:layout_marginStart="58dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
@@ -254,44 +287,6 @@
                 </LinearLayout>
 
                 <LinearLayout
-                    android:id="@+id/center_group"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageButton
-                        android:id="@+id/btn_back10"
-                        android:nextFocusUp="@id/scrub"
-                        style="@style/Evsiu.IconButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:contentDescription="@string/back_10"
-                        android:src="@drawable/ic_back10" />
-
-                    <ImageButton
-                        android:id="@+id/btn_play"
-                        android:nextFocusUp="@id/scrub"
-                        style="@style/Evsiu.IconButton"
-                        android:layout_width="50dp"
-                        android:layout_height="50dp"
-                        android:layout_marginStart="18dp"
-                        android:layout_marginEnd="18dp"
-                        android:contentDescription="@string/pause"
-                        android:src="@drawable/ic_pause" />
-
-                    <ImageButton
-                        android:id="@+id/btn_fwd10"
-                        android:nextFocusUp="@id/scrub"
-                        style="@style/Evsiu.IconButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:contentDescription="@string/forward_10"
-                        android:src="@drawable/ic_forward10" />
-                </LinearLayout>
-
-                <LinearLayout
                     android:id="@+id/right_group"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -301,120 +296,119 @@
 
                     <ImageButton
                         android:id="@+id/btn_chdown"
-                        android:nextFocusUp="@id/scrub"
                         style="@style/Evsiu.IconButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="4dp"
+                        android:nextFocusUp="@id/scrub"
                         android:contentDescription="@string/channel_down"
                         android:src="@drawable/ic_ch_down"
                         android:visibility="gone" />
-
                     <ImageButton
                         android:id="@+id/btn_chup"
-                        android:nextFocusUp="@id/scrub"
                         style="@style/Evsiu.IconButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="4dp"
+                        android:nextFocusUp="@id/scrub"
                         android:contentDescription="@string/channel_up"
                         android:src="@drawable/ic_ch_up"
                         android:visibility="gone" />
-
-                    <ImageButton
-                        android:id="@+id/btn_chapters"
+                    <!-- Language: audio and subtitles in one place (the web bar's labelled button) -->
+                    <Button
+                        android:id="@+id/btn_lang"
+                        style="@style/Evsiu.BarPill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="4dp"
+                        android:contentDescription="@string/language_desc"
+                        android:drawableStart="@drawable/ic_subtitles"
                         android:nextFocusUp="@id/scrub"
-                        style="@style/Evsiu.IconButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:layout_marginEnd="8dp"
-                        android:contentDescription="@string/chapters"
-                        android:src="@drawable/ic_chapters"
-                        android:visibility="gone" />
+                        android:text="@string/language" />
 
                     <ImageButton
                         android:id="@+id/btn_prev"
-                        android:nextFocusUp="@id/scrub"
                         style="@style/Evsiu.IconButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="4dp"
+                        android:nextFocusUp="@id/scrub"
                         android:contentDescription="@string/previous_episode"
                         android:src="@drawable/ic_prev"
                         android:visibility="gone" />
-
                     <ImageButton
                         android:id="@+id/btn_next"
-                        android:nextFocusUp="@id/scrub"
                         style="@style/Evsiu.IconButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="4dp"
+                        android:nextFocusUp="@id/scrub"
                         android:contentDescription="@string/next_episode"
                         android:src="@drawable/ic_next"
                         android:visibility="gone" />
-
                     <ImageButton
-                        android:id="@+id/btn_speed"
-                        android:nextFocusUp="@id/scrub"
+                        android:id="@+id/btn_more"
                         style="@style/Evsiu.IconButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:layout_marginEnd="8dp"
-                        android:contentDescription="@string/speed"
-                        android:src="@drawable/ic_speed" />
-
-                    <ImageButton
-                        android:id="@+id/btn_subs"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="4dp"
                         android:nextFocusUp="@id/scrub"
-                        style="@style/Evsiu.IconButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:contentDescription="@string/subtitles"
-                        android:src="@drawable/ic_subtitles" />
-
-                    <ImageButton
-                        android:id="@+id/btn_audio"
-                        android:nextFocusUp="@id/scrub"
-                        style="@style/Evsiu.IconButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:layout_marginStart="8dp"
-                        android:contentDescription="@string/audio"
-                        android:src="@drawable/ic_audio" />
-
-                    <ImageButton
-                        android:id="@+id/btn_sleep"
-                        android:nextFocusUp="@id/scrub"
-                        style="@style/Evsiu.IconButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:layout_marginStart="8dp"
-                        android:contentDescription="@string/sleep_timer"
-                        android:src="@drawable/ic_sleep" />
-
-                    <ImageButton
-                        android:id="@+id/btn_pip"
-                        android:nextFocusUp="@id/scrub"
-                        style="@style/Evsiu.IconButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:layout_marginStart="8dp"
-                        android:contentDescription="@string/pip"
-                        android:src="@drawable/ic_pip"
-                        android:visibility="gone" />
-
-                    <ImageButton
-                        android:id="@+id/btn_info"
-                        android:nextFocusUp="@id/scrub"
-                        style="@style/Evsiu.IconButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:layout_marginStart="8dp"
-                        android:contentDescription="@string/info"
-                        android:src="@drawable/ic_info" />
+                        android:contentDescription="@string/more"
+                        android:src="@drawable/ic_more" />
                 </LinearLayout>
             </FrameLayout>
+
+            <!-- More: the web bar's second row of labelled pills -->
+            <LinearLayout
+                android:id="@+id/more_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="end|center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <Button
+                    android:id="@+id/btn_chapters"
+                    style="@style/Evsiu.BarPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="6dp"
+                    android:drawableStart="@drawable/ic_chapters"
+                    android:text="@string/chapters" android:visibility="gone" />
+                <Button
+                    android:id="@+id/btn_speed"
+                    style="@style/Evsiu.BarPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="6dp"
+                    android:drawableStart="@drawable/ic_speed"
+                    android:text="@string/speed_short" />
+                <Button
+                    android:id="@+id/btn_sleep"
+                    style="@style/Evsiu.BarPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="6dp"
+                    android:drawableStart="@drawable/ic_sleep"
+                    android:text="@string/sleep_short" />
+                <Button
+                    android:id="@+id/btn_pip"
+                    style="@style/Evsiu.BarPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="6dp"
+                    android:drawableStart="@drawable/ic_pip"
+                    android:text="@string/pip_short" android:visibility="gone" />
+                <Button
+                    android:id="@+id/btn_info"
+                    style="@style/Evsiu.BarPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="6dp"
+                    android:drawableStart="@drawable/ic_info"
+                    android:text="@string/info" />
+            </LinearLayout>
         </LinearLayout>
     </FrameLayout>
 
