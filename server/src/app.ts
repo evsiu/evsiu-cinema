@@ -1447,9 +1447,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const seg = sg![2] === 'init.mp4' ? 'init' : Number(sg![3]);
     if (seg !== 'init' && seg >= Math.ceil(m.durationSec / SEG_SEC)) return reply.code(404).send({ error: 'Past the end' });
     const rend = m.renditions.find((r) => r.index === idx);
+    // only a track found inside the file can be made here: Jellyfin's own number would name another stream (external files shift it)
+    if (!rend?.map) return reply.code(404).send({ error: 'No such audio track' });
     audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2, { srcChannels: rend?.channels, codec: m.codec });
     // the file's own stream ('a:N'), never Jellyfin's Index (external subtitle files shift it)
-    const buf = await audioSidecar.read(`${tok}-${idx}`, m.file, rend?.map ?? idx, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s));
+    const buf = await audioSidecar.read(`${tok}-${idx}`, m.file, rend.map, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s));
     if (!buf) return reply.code(504).send({ error: 'The audio track isn’t ready', code: 'audio_timeout' });
     return reply.header('content-type', 'audio/mp4').header('cache-control', 'private, max-age=300').header('content-length', String(buf.length)).send(buf);
   };
