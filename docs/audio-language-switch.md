@@ -2,11 +2,11 @@
 
 | Play | Engine | Switch | Where |
 |---|---|---|---|
-| Transcoded / remuxed HLS, fMP4 segments, 2+ audio tracks (Chrome, Edge, Firefox, Android, Fire/Android TV, iPad HEVC) | hls.js / Media3 / AVPlayer | **in place**: every language is a BFF-made AAC rendition, `nextAudioTrack` | `server/src/audiohls.ts`, `Player.switchAudio` |
+| Transcoded / remuxed HLS, fMP4 segments, 2+ audio tracks (Chrome, Edge, Firefox, Android, Fire/Android TV, iPad HEVC) | hls.js / Media3 / AVPlayer | **in place**: every language is a BFF-made AAC rendition, `nextAudioTrack` | `server/src/playback/audiohls.ts`, `Player.switchAudio` |
 | Samsung Tizen (AVPlay) | AVPlay | **in place**: `setSelectTrack` on the file's own tracks | `player/avplay.ts` |
 | **Direct play** where the engine lists the file's audio tracks (Safari macOS / iPadOS / iOS: WebKit `HTMLMediaElement.audioTracks`) | native `<video>` | **in place (new)**: enable one `AudioTrack`, disable the rest. Only when the element's list has the same length as the session's and the languages agree, else the old restart | `player/nativeAudio.ts` |
 | Direct play in Chromium / Firefox (no `audioTracks`) | native `<video>` | reload (new PlaybackInfo with `AudioStreamIndex` at the current position, frame held while it restarts) | `Player.switchAudio` |
-| **Apple H.264 transcode = MPEG-TS HLS** (iPhone via hls.js on the Managed Media Source, iPad on native HLS) | hls.js / AVPlayer | reload, same as above | gate `not-fmp4` in `server/src/play-latency.ts multiAudioGate` |
+| **Apple H.264 transcode = MPEG-TS HLS** (iPhone via hls.js on the Managed Media Source, iPad on native HLS) | hls.js / AVPlayer | reload, same as above | gate `not-fmp4` in `server/src/playback/play-latency.ts multiAudioGate` |
 
 ## Why the TS case (iPhone) still reloads
 
@@ -19,7 +19,7 @@ The sidecar needs three things that fMP4 gives and Jellyfin's TS HLS does not:
 2. **Picture without its own sound.** hls.js drops the muxed audio of the main fragments once an alternate audio track is selected
    (`stream-controller.ts`: `const audio = this.altAudio ? undefined : remuxResult.audio`), so on the iPhone's hls.js path TS would be
    tolerated. A **native** HLS player (iPad Safari/AVPlayer, Media3) is not documented to ignore audio muxed into a variant's segments when an
-   `EXT-X-MEDIA` group is declared, which is why the fMP4 path strips the audio out of every video segment (`server/src/fmp4.ts`). There is no TS
+   `EXT-X-MEDIA` group is declared, which is why the fMP4 path strips the audio out of every video segment (`server/src/playback/fmp4.ts`). There is no TS
    equivalent of that stripper (it would have to drop the audio PIDs from the PAT/PMT and every packet of them).
 3. **A verified decoder path.** Mixing TS video variants with fMP4 audio renditions in one master is legal HLS but is exactly the combination that
    `shared/quality/profile.ts` avoids for Apple: fMP4 H.264 + E-AC-3 remuxes fetched the first segment and never started on Safari, which is why

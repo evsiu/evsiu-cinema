@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { LOGO_MIN_LONG, logoUpscale, trimMargin } from '../../server/src/logopick';
+import { LOGO_MIN_LONG, logoUpscale, trimMargin } from '../../server/src/images/logopick';
 
 const S = sharp as unknown as Parameters<typeof trimMargin>[1];
 

@@ -13,7 +13,7 @@ import { API, SESSION_HEADER } from '../../shared/api';
 import type { PlaybackSession } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
-import { base32Decode, totp } from '../../server/src/totp';
+import { base32Decode, totp } from '../../server/src/security/totp';
 import { HARBOR_TMDB, IDS } from '../fixtures/jellyfin';
 import { startFakes } from './fakes';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GuideMerger, normName, xmltvTime, type EpgChannelRef } from '../../server/src/epgmap';
+import { GuideMerger, normName, xmltvTime, type EpgChannelRef } from '../../server/src/live/epgmap';
 
 /** the streaming merger fed every document at once */
 const mergeGuides = (sources: string[], refs: EpgChannelRef[], now: number) => {
@@ -35,7 +35,7 @@ describe('guide matching', () => {
   });
 });
 
-import { dropIncompleteTail } from '../../server/src/livehls';
+import { dropIncompleteTail } from '../../server/src/live/livehls';
 describe('live tail', () => {
   const mk = (n: number, start: string) => ['#EXTM3U', '#EXT-X-TARGETDURATION:12', `#EXT-X-PROGRAM-DATE-TIME:${start}`, ...Array.from({ length: n }, (_, i) => `#EXTINF:12.000,\nseg${i}.ts`)].join('\n');
   it('hides a segment that is still being written, keeps complete ones', () => {
@@ -48,7 +48,7 @@ describe('live tail', () => {
   });
 });
 
-import { decodeUpstream, encodeUpstream } from '../../server/src/livehls';
+import { decodeUpstream, encodeUpstream } from '../../server/src/live/livehls';
 describe('long upstream urls', () => {
   it('short urls stay base64, long ones become a short server-side id that decodes back', () => {
     const short = 'https://a.example/x/index.m3u8';
@@ -61,7 +61,7 @@ describe('long upstream urls', () => {
   });
 });
 
-import { indexTvLogos } from '../../server/src/iptvorg';
+import { indexTvLogos } from '../../server/src/live/iptvorg';
 describe('logo choice', () => {
   it('indexes tv-logos by normalised name', () => {
     const m = indexTvLogos(['countries/united-states/yahoo-finance-us.png', 'countries/united-kingdom/bbc-news-uk.png', 'misc/vod/x.png']);

@@ -18,9 +18,9 @@
 // header; without this the Cues fetch only begins then (one more Usenet round trip in series). See SIMULATION.md.
 import { execFile } from 'node:child_process';
 import { open, realpath } from 'node:fs/promises';
-import { binPackets, planStart, ThroughputEstimator, type PlanDecision } from '../../shared/quality/smartstart';
-import { usenetIngestMbps } from '../../shared/sim/startpath';
-import { envPathMap } from './envparse';
+import { binPackets, planStart, ThroughputEstimator, type PlanDecision } from '../../../shared/quality/smartstart';
+import { usenetIngestMbps } from '../../../shared/sim/startpath';
+import { envPathMap } from '../envparse';
 
 export interface WarmConfig {
   /** local roots the BFF may read (the read-only mount of the remote media), e.g. /mnt/remote */
@@ -219,7 +219,7 @@ export class Warmer {
     }
   }
 
-  /** follow the memory controller's prefetch switch (server/src/memctl.ts) */
+  /** follow the memory controller's prefetch switch (server/src/playback/memctl.ts) */
   setMemory(mem: { readonly prefetch: boolean } | null): void {
     this.mem = mem;
   }

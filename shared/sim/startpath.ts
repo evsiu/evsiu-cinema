@@ -150,7 +150,7 @@ export interface ControlParams {
 
 export const DEFAULT_CONTROL: ControlParams = { lanRttMs: 1, bffMs: 18, playbackInfoMedMs: 160, playbackInfoSigma: 0.45, playbackInfoCachedMs: 1.5, proxyMs: 1 };
 
-/** the RAM head store's sizes (server/src/headstore.ts uses the same rule) */
+/** the RAM head store's sizes (server/src/playback/headstore.ts uses the same rule) */
 export const HEAD_SEC = 45;
 export const TAIL_BYTES = 32 * 1024 * 1024;
 export const headBytesFor = (peakMbps: number, headSec = HEAD_SEC) => Math.ceil((headSec * peakMbps * 1e6) / 8);
@@ -217,7 +217,7 @@ function lineTrace(line: LineProfile, rng: Rng, seconds: number): Float64Array {
 /**
  * Steady-state Usenet ingest (Mbps) for N connections: each connection cycles RTT + server time + transfer of one
  * article; N of them in parallel, capped by the line. Used as the smart-start planner's prior before the first
- * measurement (server/src/warm.ts).
+ * measurement (server/src/playback/warm.ts).
  */
 export function usenetIngestMbps(lineMbps: number, u: Partial<UsenetParams> = {}): number {
   const p = { ...DEFAULT_USENET, ...u };

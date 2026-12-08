@@ -1174,7 +1174,7 @@ services:
           propagation: rshared              # the mount made in here reaches the host and every rslave consumer
       - __BASE__/rclone-cache:/cache        # VFS cache on the apps NVMe pool (vfs/ + vfsMeta/usenet/)
     # rclone creates its cache 0700/0600 as root; evsiu-cinema (uid 568) reads only the range metadata (vfsMeta,
-    # server/src/vfscache.ts), so a loop keeps that part world-readable. The cached video (vfs/) stays private.
+    # server/src/playback/vfscache.ts), so a loop keeps that part world-readable. The cached video (vfs/) stays private.
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-

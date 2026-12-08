@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { hostOf, selectChannels, withHostHeaders, type HostHeaders } from '../../server/src/iptvorg';
-import { rankStreams, streamScore } from '../../server/src/streamrank';
+import { hostOf, selectChannels, withHostHeaders, type HostHeaders } from '../../server/src/live/iptvorg';
+import { rankStreams, streamScore } from '../../server/src/live/streamrank';
 
 const cfg = { countries: [], languages: [], excludeCategories: [], maxChannels: 100 };
 const ch = (id: string) => ({ id, name: id, country: 'US' });
@@ -57,7 +57,7 @@ describe('score', () => {
   });
 });
 
-import { hasSurround } from '../../server/src/streamrank';
+import { hasSurround } from '../../server/src/live/streamrank';
 describe('quality scoring', () => {
   const base = { ok: true, ratio: 0.2, hevc: false, https: true };
   it('prefers more picture and 5.1 sound when delivery is equally smooth, but never a stuttering source', () => {

@@ -39,7 +39,7 @@ handoff at the current position).
 Media lives on Usenet behind AltMount (SABnzbd API, import strategy SYMLINK), mounted with rclone (FUSE, `usenet:` WebDAV remote); a cold read is only
 as fast as the Usenet ingest (often 20–60 Mbps in the evening). Buffering that in the browser would need gigabytes of RAM
 on a TV, so the BFF does it on the NAS instead: it mounts `/mnt/remote` **read-only** (same paths as Jellyfin) and, on
-Play, reads the file sequentially from the start position into rclone's VFS cache (`server/src/warm.ts`). At most
+Play, reads the file sequentially from the start position into rclone's VFS cache (`server/src/playback/warm.ts`). At most
 `WARM_MAX_JOBS` files warm at once, warming never runs more than 80 % of `VFS_CACHE_MAX_GB` ahead of playback, it follows
 the reported position, and it is cancelled on stop. The player's own buffer stays small: hls.js `maxBufferLength` 60 s,
 `maxBufferSize` 120 MB, `backBufferLength` 20 s. rclone must keep what was warmed:

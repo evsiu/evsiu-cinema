@@ -2,7 +2,7 @@
 // (a PMT stream of type 0x86). Segments are read once each (they are cached for playback anyway); the break's state is followed
 // across the playlist window and the ad segments are tagged `#EXT-X-EVSIU-AD`, exactly like Pluto-style stitched ads.
 // Fragmented-MP4 / CMAF playlists (`#EXT-X-MAP`) carry SCTE-35 as `emsg` boxes instead (emsg.ts): the same pipeline, read per segment.
-import { HAS_MARKERS, playlistSegments, tagSegments } from '../livehls';
+import { HAS_MARKERS, playlistSegments, tagSegments } from '../live/livehls';
 import { fmp4SegmentInfo, parseInit, type InitInfo } from './emsg';
 import { ptsDelta, scte35Events, scte35Pids, segmentStartPts, type SpliceEvent } from './scte35';
 

@@ -1,7 +1,7 @@
 # Ad timing precision audit
 
 Scope: `shared/ad-breaks.ts`, `web/src/player/Player.tsx` (ads section), `web/src/player/AdBreak.tsx`, `web/src/player/ads.ts`,
-`server/src/ads/adtrack.ts`, `server/src/ads/scte35.ts`, `server/src/livehls.ts` (`tagSegments`, `markAdSegments`).
+`server/src/ads/adtrack.ts`, `server/src/ads/scte35.ts`, `server/src/live/livehls.ts` (`tagSegments`, `markAdSegments`).
 
 ## 1. How break positions are chosen
 

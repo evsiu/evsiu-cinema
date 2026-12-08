@@ -9,7 +9,7 @@
 //                    reclaim when allocations outrun it (that is when tasks stall → PSI)
 //   cgroup         = the LXC's memory.high (reclaim + throttle above it) and memory.max (OOM above it, after reclaim)
 // PSI "some" is modelled from the share of each step that allocations wait for direct reclaim or swap, averaged like
-// the kernel's avg10 (EWMA, 2 s period). The BFF's controller (server/src/memctl.ts `step`, the same function) runs
+// the kernel's avg10 (EWMA, 2 s period). The BFF's controller (server/src/playback/memctl.ts `step`, the same function) runs
 // every 2 s on the MemAvailable / cgroup / PSI it would read, and acts: DONTNEED down to its budget at once, warm up
 // to it at NVMe speed.
 //

@@ -13,7 +13,7 @@
 // The result is the same `#EXT-X-EVSIU-AD[:OFFSET=,END=]` tag Pluto-style stitched ads and SCTE-35 breaks already produce (adtrack.ts), so
 // the web and native players cover the break at its real start and stop without knowing where the tag came from.
 import { spawn } from 'node:child_process';
-import { HAS_MARKERS, playlistSegments, tagSegments } from '../livehls';
+import { HAS_MARKERS, playlistSegments, tagSegments } from '../live/livehls';
 
 export const FRAME_W = 320;
 export const FRAME_H = 180;

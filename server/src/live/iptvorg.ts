@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fetchGuide, GuideMerger, normName, type EpgChannelRef } from './epgmap';
-import { bestRaster, logoIsWeak, pickBestLogo, probeLogo, type LogoMeta } from './logopick';
+import { bestRaster, logoIsWeak, pickBestLogo, probeLogo, type LogoMeta } from '../images/logopick';
 
 type LogoSharp = typeof import('sharp').default;
 let logoSharp: Promise<LogoSharp | null> | undefined;

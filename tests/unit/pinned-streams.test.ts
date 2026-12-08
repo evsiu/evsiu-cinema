@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyPinned, type HostHeaders, type IptvEntry } from '../../server/src/iptvorg';
+import { applyPinned, type HostHeaders, type IptvEntry } from '../../server/src/live/iptvorg';
 
 const e = (id: string, url: string, alts?: string[]): IptvEntry => ({ id, name: id, group: 'News', country: 'US', url, quality: 720, ...(alts ? { alts } : {}) });
 

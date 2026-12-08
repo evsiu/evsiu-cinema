@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_DIRECT_HOSTS, directHosts, splitFetch } from '../../server/src/egress';
+import { DEFAULT_DIRECT_HOSTS, directHosts, splitFetch } from '../../server/src/live/egress';
 
 // ESPN refuses the VPN exit (HTTP 403 since 6 Dec 2026), which hid every score and standing: its hosts go direct, everything else keeps the VPN
 describe('sports egress split', () => {

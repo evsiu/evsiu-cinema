@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { arbitrateSlots, baseBudget, classifyDevice, pickTileRung, previewEngine, previewPolicy, type PreviewEnv } from '../../shared/live/previewDevice';
-import { pickStartVariant, trimMasterToTile } from '../../server/src/livestart';
+import { pickStartVariant, trimMasterToTile } from '../../server/src/live/livestart';
 
 const UA = {
   fireTv: 'Mozilla/5.0 (Linux; Android 9; AFTMM Build/PS7233; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/85.0.4183.126 Mobile Safari/537.36',

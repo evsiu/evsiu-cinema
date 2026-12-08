@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bestRaster, logoIsWeak, logoUsable, MIN_SHORT_SIDE, pickBestLogo, rankLogos, type LogoCandidate } from '../../server/src/logopick';
-import { selectChannels } from '../../server/src/iptvorg';
+import { bestRaster, logoIsWeak, logoUsable, MIN_SHORT_SIDE, pickBestLogo, rankLogos, type LogoCandidate } from '../../server/src/images/logopick';
+import { selectChannels } from '../../server/src/live/iptvorg';
 
 const png = (url: string, width: number, height: number, extra: Partial<LogoCandidate> = {}): LogoCandidate => ({ url, width, height, format: 'PNG', tags: [], in_use: true, ...extra });
 

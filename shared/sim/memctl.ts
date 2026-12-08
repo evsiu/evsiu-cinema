@@ -1,6 +1,6 @@
-// The elastic memory controller's decision function — pure, no Node APIs, shared by the BFF (server/src/memctl.ts,
+// The elastic memory controller's decision function — pure, no Node APIs, shared by the BFF (server/src/playback/memctl.ts,
 // which feeds it MemAvailable / cgroup / PSI every 2 s) and the pressure simulation (shared/sim/memory.ts).
-// See server/src/memctl.ts for the rules in prose.
+// See server/src/playback/memctl.ts for the rules in prose.
 
 export interface MemParams {
   /** never below / above (bytes). The pinned tier is separate and not part of this budget */
