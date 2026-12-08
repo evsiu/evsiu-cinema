@@ -212,9 +212,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private lateinit var goLive: Button
     private lateinit var btnChUp: ImageButton
     private lateinit var btnChDown: ImageButton
-    private lateinit var btnChapters: ImageButton
-    private lateinit var btnSubs: ImageButton
-    private lateinit var btnSpeed: ImageButton
+    private lateinit var btnChapters: View
+    /** the Language button (audio + subtitles in one place, as the web bar) */
+    private lateinit var btnSubs: View
+    private lateinit var btnSpeed: View
+    private lateinit var moreRow: LinearLayout
     private lateinit var btnPrev: ImageButton
     private lateinit var btnNext: ImageButton
     private lateinit var liveBar: View
@@ -232,8 +234,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private lateinit var livebarLogo: ImageView
     private lateinit var sleepPill: TextView
     private lateinit var swipeHud: TextView
-    private lateinit var btnSleep: ImageButton
-    private lateinit var btnPip: ImageButton
+    private lateinit var btnSleep: View
+    private lateinit var btnPip: View
     private lateinit var rightGroup: LinearLayout
     private lateinit var centerGroup: View
     private lateinit var transportRow: FrameLayout
@@ -504,7 +506,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         btnChUp = findViewById(R.id.btn_chup)
         btnChDown = findViewById(R.id.btn_chdown)
         btnChapters = findViewById(R.id.btn_chapters)
-        btnSubs = findViewById(R.id.btn_subs)
+        btnSubs = findViewById(R.id.btn_lang)
+        moreRow = findViewById(R.id.more_row)
         btnSpeed = findViewById(R.id.btn_speed)
         btnPrev = findViewById(R.id.btn_prev)
         btnNext = findViewById(R.id.btn_next)
@@ -552,9 +555,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
         playBtn.setOnClickListener { togglePlay() }
         findViewById<ImageButton>(R.id.btn_back10).setOnClickListener { seekBy(-10_000) }
         findViewById<ImageButton>(R.id.btn_fwd10).setOnClickListener { seekBy(10_000) }
-        btnSubs.setOnClickListener { showSubtitlePanel() }
-        findViewById<ImageButton>(R.id.btn_audio).setOnClickListener { showAudioPanel() }
-        findViewById<ImageButton>(R.id.btn_info).setOnClickListener { showInfoPanel() }
+        btnSubs.setOnClickListener { showLanguagePanel() }
+        findViewById<View>(R.id.btn_info).setOnClickListener { showInfoPanel() }
+        findViewById<View>(R.id.btn_more).setOnClickListener { toggleMore() }
         btnNext.setOnClickListener { advanceToNext(auto = false) }
         btnPrev.setOnClickListener { goPrevious() }
         btnChUp.setOnClickListener { zapPress(-1) }
@@ -597,7 +600,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         scrub.durationMs = if (live != null) 0L else (spec.durationSec * 1000).roundToLong()
         findViewById<TextView>(R.id.title).text = spec.title
         findViewById<TextView>(R.id.subtitle).text = spec.subtitle ?: ""
-        quality.text = spec.qualityLine ?: spec.quality
+        quality.text = if (live != null) spec.qualityLine ?: spec.quality else ""
         btnNext.visibility = if (spec.next != null) View.VISIBLE else View.GONE
         btnPrev.visibility = if (spec.prev != null) View.VISIBLE else View.GONE
         btnChapters.visibility = if (live == null && spec.chapters.size >= 2) View.VISIBLE else View.GONE
@@ -1180,6 +1183,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
             val shown = scrubTarget ?: pos
             elapsed.text = formatClock(shown)
             remaining.text = "-${formatClock(max(0L, dur - shown))}"
+            // the centre of the line under the scrub bar: the chapter being watched (the web bar's .vp-chapter-name)
+            val chapter = Chapters.at(spec.chapters, shown / 1000.0)?.name.orEmpty()
+            if (quality.text.toString() != chapter) quality.text = chapter
         }
         if (sleep.due(now)) {
             p.pause()
@@ -2303,6 +2309,21 @@ class PlayerActivity : TvActivity(), Player.Listener {
         showPanel(getString(R.string.chapters), items, chapters.indexOf(here).coerceAtLeast(0))
     }
 
+    /** Language: audio and subtitles in one place (the web bar's Language button) */
+    private fun showLanguagePanel() {
+        if (isLive) return showCaptionsPanel()
+        showPanel(getString(R.string.language), listOf(getString(R.string.audio) to { showAudioPanel() }, getString(R.string.subtitles) to { showSubtitlePanel() }))
+    }
+
+    /** More: the second row of labelled buttons (chapters, speed, sleep, mini player, info), as the web bar */
+    private fun toggleMore() {
+        val open = moreRow.visibility != View.VISIBLE
+        moreRow.visibility = if (open) View.VISIBLE else View.GONE
+        if (open) (0 until moreRow.childCount).map { moreRow.getChildAt(it) }.firstOrNull { it.visibility == View.VISIBLE }?.requestFocus()
+        else findViewById<View>(R.id.btn_more).requestFocus()
+        scheduleHide()
+    }
+
     private fun showSubtitlePanel() {
         if (isLive) return showCaptionsPanel()
         // only what this stream can actually show (no entry that answers "unavailable"); before the tracks are known, the BFF's list
@@ -2761,7 +2782,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             }
             transportRow.minimumHeight = 0
             (centerGroup.layoutParams as FrameLayout.LayoutParams).also {
-                it.gravity = Gravity.CENTER
+                it.gravity = Gravity.CENTER_VERTICAL or Gravity.START
                 centerGroup.layoutParams = it
             }
         }
