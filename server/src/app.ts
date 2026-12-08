@@ -1027,7 +1027,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       instances: arrs,
       seerr: cat.seerr,
       ledgerRows: () => cat.state.ledger.all(),
-      keepEntries: (sinceDays, now) => cat.progress.keepSet(sinceDays, now),
+      // in progress / queued-next from the ledger, plus anything being played or downloaded right now (no position reported yet, or a device download)
+      keepEntries: (sinceDays, now) => [...cat.progress.keepSet(sinceDays, now), ...cat.inUseKeepEntries()],
       // zk-manage: read-only size of the app's own cache folders (shown in Manage storage; pictures are never deleted from there)
       cacheSizes: async () => {
         const { readdir, stat } = await import('node:fs/promises');

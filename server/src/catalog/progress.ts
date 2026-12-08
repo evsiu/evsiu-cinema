@@ -9,7 +9,7 @@ import type { BaseItemDto } from '../upstream/jellyfin';
 import { resumeStart } from '../../../shared/resume';
 import { holdResumePoint, mapResumePosition, reachedResumePoint, serverStamp } from '../../../shared/resume-guard';
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { acceptReport, episodeKey, episodeKeys, keepEntries, movieKey, needsWriteBack, parseKey, resumable, rowActivity, showPlace, titleKeyOf, userDataFor, type LedgerEvent, type LedgerRow, type ShowPlace } from '../../../shared/ledger';
+import { acceptReport, suspectJellyfinPlayed, episodeKey, episodeKeys, keepEntries, movieKey, needsWriteBack, parseKey, resumable, rowActivity, showPlace, titleKeyOf, userDataFor, type KeepEntry, type LedgerEvent, type LedgerRow, type ShowPlace } from '../../../shared/ledger';
 import type { JellyfinAdapter } from '../upstream/jellyfin';
 import type { ProgressLedger } from '../state';
 import type { IndexedItem } from './tmdbindex';
@@ -65,6 +65,8 @@ export class ProgressService {
   recentDays = recentDaysFromEnv();
   private active = new Map<string, ActivePlay>();
   private imported = new Map<string, number>();
+  /** Jellyfin Played marks that were not adopted (suspectJellyfinPlayed): shown in diagnostics, newest last */
+  readonly suspectPlayed: { profile: string; key: string; itemId: string; at: number }[] = [];
   /** write-backs done (for tests and the admin page) */
   readonly log: { at: number; profile: string; key: string; itemId: string; positionSec: number; played: boolean }[] = [];
 
@@ -146,6 +148,20 @@ export class ProgressService {
     if (this.active.size > 2000) this.active.delete(this.active.keys().next().value as string);
   }
 
+  /**
+   * Plays that are open right now (started, no stop yet) and that `alive` says still moved bytes or reported recently: the janitor never
+   * removes these, whatever the ledger says (a device download pulls the stream without reporting a position; a play that just began has
+   * no position yet).
+   */
+  openPlays(alive: (playSessionId: string) => boolean): KeepEntry[] {
+    const out: KeepEntry[] = [];
+    for (const [id, a] of this.active) {
+      if (!alive(id)) continue;
+      out.push({ profile: a.profile, key: a.key, titleKey: titleKeyOf(a.key), kind: a.kind, tmdb: a.tmdb, tvdb: a.tvdb, season: a.season, episode: a.episode, reason: 'playing' });
+    }
+    return out;
+  }
+
   /** the time a report happened: the device's own clock when it sent one (a queued report keeps its time), never in the future, never older than a week */
   private stamp(at?: number, sentAt?: number): number {
     return serverStamp(this.now(), at, sentAt);
@@ -218,6 +234,7 @@ export class ProgressService {
     const series = seriesIds.length ? await this.jf.providerIds(userToken, profile, seriesIds) : new Map();
     const evs: LedgerEvent[] = [];
     const seen = new Map<string, string>();
+    const suspects: { profile: string; key: string; itemId: string; at: number }[] = [];
     for (const it of [...res, ...played]) {
       const meta = this.metaFor(it, it.SeriesId ? series.get(it.SeriesId) : undefined);
       if (!meta || !it.Id) continue;
@@ -228,11 +245,23 @@ export class ProgressService {
       if (!at) continue;
       const pos = secs(ud?.PlaybackPositionTicks);
       if (pos > 0) evs.push({ ...this.ev(meta, at, 'jellyfin'), positionSec: pos, itemId: it.Id });
-      if (ud?.Played) evs.push({ ...this.ev(meta, at, 'jellyfin'), played: true, itemId: it.Id });
+      // a Played mark Jellyfin set while this app had the title part-way is a stop artefact, not a finish (shared/ledger suspectJellyfinPlayed)
+      if (ud?.Played && suspectJellyfinPlayed(this.ledger.get(profile, meta.key), at)) {
+        suspects.push({ profile, key: meta.key, itemId: it.Id, at });
+        this.suspectPlayed.push({ profile, key: meta.key, itemId: it.Id, at });
+        if (this.suspectPlayed.length > 200) this.suspectPlayed.shift();
+      } else if (ud?.Played) evs.push({ ...this.ev(meta, at, 'jellyfin'), played: true, itemId: it.Id });
       seen.set(meta.key, it.Id);
     }
     const n = this.ledger.recordMany(profile, evs);
-    for (const [key, itemId] of seen) this.ledger.markSynced(profile, key, itemId, this.now());
+    const healed = new Set<string>();
+    for (const sp of suspects) {
+      if (healed.has(sp.key)) continue;
+      const row = this.ledger.get(profile, sp.key);
+      // Jellyfin keeps the false mark until told: the ledger's part-way position goes back, so other Jellyfin apps resume there too
+      if (row && !row.played) await this.writeBack(profile, userToken, row, sp.itemId).then(() => healed.add(sp.key)).catch(() => undefined);
+    }
+    for (const [key, itemId] of seen) if (!healed.has(key)) this.ledger.markSynced(profile, key, itemId, this.now());
     return n;
   }
 

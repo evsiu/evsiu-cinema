@@ -288,6 +288,17 @@ describe('play', () => {
     expect(prog.map((p) => [p.PositionTicks, p.IsPaused])).toEqual([[18_100_000_000, false], [18_125_000_000, true]]);
     expect(find(calls, 'jellyfin', 'POST', '/Sessions/Playing/Stopped')[0].body).toEqual({ ItemId: IDS.meridian, MediaSourceId: 'ms1', PlaySessionId: 'ps-1', PositionTicks: 18_200_000_000 });
   });
+  // Jellyfin marks a title played when a stop has no PositionTicks (8 Dec 2026: Spider-Man at 14 min was marked watched and removed)
+  it('a report without a position never reaches Jellyfin without PositionTicks', async () => {
+    const n = fakes.calls.length;
+    for (const event of ['progress', 'stop'] as const) {
+      const r = await app.inject({ method: 'POST', url: '/api/playback/report', headers: H(), payload: { itemId: session.itemId, mediaSourceId: session.mediaSourceId, playSessionId: 'ps-nopos', event } });
+      expect(r.statusCode).toBe(200);
+    }
+    const calls = since(n);
+    expect(find(calls, 'jellyfin', 'POST', '/Sessions/Playing/Progress')).toHaveLength(0);
+    for (const c of find(calls, 'jellyfin', 'POST', '/Sessions/Playing/Stopped')) expect(typeof (c.body as { PositionTicks?: unknown }).PositionTicks).toBe('number');
+  });
 });
 
 describe('My List', () => {

@@ -593,7 +593,7 @@ services:
       # ephemeral library janitor (server/src/pipeline/janitor.ts): streamed titles leave the NAS once done; dry = audit only
       JANITOR: ${JANITOR:-on}
       JANITOR_EVERY_MIN: "30"
-      JANITOR_FINISHED_GRACE_H: "2"
+      # every title leaves JANITOR_IDLE_H after the last play, finished or not (no finish rule since 8 Dec 2026)
       JANITOR_UNSTARTED_H: "24"
       JANITOR_IDLE_H: "12"
       JANITOR_ROOTS: /media/movies,/media/tv

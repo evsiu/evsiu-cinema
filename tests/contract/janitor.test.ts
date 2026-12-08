@@ -115,7 +115,7 @@ describe('admin API', () => {
   });
 });
 
-describe('SIMULATION: Get → import → 95 % watched → + 25 h → deleted → On demand → re-request → resume restored', () => {
+describe('SIMULATION: Get → import → 95 % watched → idle window → deleted → On demand → re-request → resume restored', () => {
   it('Get the movie: Seerr request, import, Radarr has the file', async () => {
     Object.assign(fakes.state.harbor, { state: 'evicted', generation: 1, polls: 0 });
     catalog.invalidateIndex();
@@ -127,7 +127,7 @@ describe('SIMULATION: Get → import → 95 % watched → + 25 h → deleted →
     arrs.state.movies.push(fakeArrMovie(11, HARBOR, 'Quiet Harbor', Date.now() - HOUR, 6e9));
   });
 
-  it('Edison watches 95 % (57 s of 60): finished, leaves 24 h later', async () => {
+  it('Edison watches 95 % (57 s of 60): finished, but it leaves on the idle clock (3 days here), not because it was finished', async () => {
     const s = (await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900033', headers: H(), payload: {} })).json() as PlaybackSession;
     for (const [pos, event] of [[30, 'progress'], [57, 'stop']] as const)
       await app.inject({ method: 'POST', url: '/api/playback/report', headers: H(), payload: { itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec: pos, event } });
@@ -135,37 +135,37 @@ describe('SIMULATION: Get → import → 95 % watched → + 25 h → deleted →
     const st = await status();
     expect(st.plan).toEqual([]);
     const h = st.onNas.find((x) => x.titleId === 'tmdb-movie-900033')!;
-    expect(h).toMatchObject({ kind: 'movie', sizeBytes: 6e9, reason: 'finished', why: 'Finished' });
-    expect(Date.parse(h.leavesAt!) - Date.now()).toBeGreaterThan(23 * HOUR);
+    expect(h).toMatchObject({ kind: 'movie', sizeBytes: 6e9, reason: 'idle', why: 'Leaves if nobody plays it for 3 days' });
+    expect(Date.parse(h.leavesAt!) - Date.now()).toBeGreaterThan(71 * HOUR);
     expect(st.totalBytes).toBe(6e9);
     // every profile's title page says so
     for (const who of [admin, kids]) {
       const t = (await app.inject({ method: 'GET', url: '/api/title/movie/tmdb-movie-900033', headers: H(who) })).json() as TitleDetail;
-      if (who === admin) expect(t.nasLeaves).toMatchObject({ why: 'Finished' });
+      if (who === admin) expect(t.nasLeaves).toMatchObject({ why: 'Leaves if nobody plays it for 3 days' });
       if (who === admin) expect(Date.parse(t.nasLeaves!.at)).toBe(Date.parse(h.leavesAt!));
     }
   });
 
   it('a download in progress is skipped', async () => {
     arrs.state.radarrQueue = [{ id: 1, movieId: 11 }];
-    offset(25 * HOUR);
+    offset(73 * HOUR);
     const st = await status();
     expect(st.plan).toEqual([]);
     expect(st.onNas[0]).toMatchObject({ reason: 'downloading', leavesAt: null });
     arrs.state.radarrQueue = [];
   });
 
-  it('dry mode: + 25 h the plan says delete; nothing is deleted, the would-be action is audited', async () => {
+  it('dry mode: + 73 h the plan says delete; nothing is deleted, the would-be action is audited', async () => {
     jan.cfg.mode = 'dry';
     const st = await status();
-    expect(st.plan).toEqual([expect.objectContaining({ titleId: 'tmdb-movie-900033', action: 'delete-movie', reason: 'finished', sizeBytes: 6e9 })]);
+    expect(st.plan).toEqual([expect.objectContaining({ titleId: 'tmdb-movie-900033', action: 'delete-movie', reason: 'idle', sizeBytes: 6e9 })]);
     const n = arrs.calls.length;
     const sn = fakes.calls.length;
     const r = await runApi();
     expect(r).toMatchObject({ mode: 'dry', done: 0, freedBytes: 0, errors: [], actions: [{ action: 'delete-movie', dry: true }] });
     expect(writes(n)).toEqual([]);
     expect(seerrSince(sn).filter((c) => c.method === 'DELETE')).toEqual([]);
-    expect(audit('janitor.delete-movie')[0]).toMatchObject({ target: 'tmdb-movie-900033', ok: true, detail: expect.objectContaining({ dryRun: true, reason: 'finished' }) });
+    expect(audit('janitor.delete-movie')[0]).toMatchObject({ target: 'tmdb-movie-900033', ok: true, detail: expect.objectContaining({ dryRun: true, reason: 'idle' }) });
     expect(audit('janitor.run')[0]).toMatchObject({ actor: J.IDS.edison, ok: true, detail: expect.objectContaining({ mode: 'dry', trigger: 'manual' }) });
     expect(arrs.state.movies).toHaveLength(1);
   });
@@ -190,7 +190,7 @@ describe('SIMULATION: Get → import → 95 % watched → + 25 h → deleted →
     expect(audit('janitor.jellyfin.delete')[0]).toMatchObject({ target: 'tmdb-movie-900033', ok: true, detail: { items: [J.harborId(2)] } });
     expect(jfSince(sn).filter((c) => c.method === 'POST' && /^\/Items\/lib-movies(-4k)?\/Refresh$/.test(c.path)).map((c) => c.path).sort()).toEqual(['/Items/lib-movies-4k/Refresh', '/Items/lib-movies/Refresh']);
     // audited with the reason
-    expect(audit('janitor.delete-movie').find((a) => !a.detail?.dryRun)).toMatchObject({ target: 'tmdb-movie-900033', ok: true, detail: expect.objectContaining({ reason: 'finished', why: 'Finished', sizeBytes: 6e9, app: 'radarr', arrId: 11 }) });
+    expect(audit('janitor.delete-movie').find((a) => !a.detail?.dryRun)).toMatchObject({ target: 'tmdb-movie-900033', ok: true, detail: expect.objectContaining({ reason: 'idle', why: 'Nobody watched it for 3 days', sizeBytes: 6e9, app: 'radarr', arrId: 11 }) });
     expect(audit('janitor.seerr.reset')[0]).toMatchObject({ target: 'tmdb-movie-900033', ok: true, detail: { mediaId: 33, requests: [3302] } });
     expect(audit('janitor.jellyfin.refresh')[0]).toMatchObject({ target: 'movies', ok: true });
     expect(arrs.problems).toEqual([]);
@@ -232,26 +232,9 @@ describe('series: two profiles at different episodes', () => {
     ep(MIA, 2, { pos: 300, at: Date.now() - 3 * HOUR });
   });
 
-  it('only the episode both finished goes: episode file deleted, then unmonitored; the series stays', async () => {
+  it('while both are watching nothing goes, not even E1 that both finished (retention is time-based, never tied to finishing)', async () => {
     const st = await status();
-    expect(st.plan).toEqual([expect.objectContaining({ kind: 'episode', action: 'delete-episode', title: 'Low Tide S1 · E1', reason: 'finished', why: 'Finished by everyone', sizeBytes: 1e9 })]);
-    const t = (await app.inject({ method: 'GET', url: '/api/title/show/tmdb-tv-900101', headers: H() })).json() as TitleDetail;
-    expect(t.nasLeaves).toMatchObject({ episode: 'S1 · E1' });
-    const n = arrs.calls.length;
-    const sn = fakes.calls.length;
-    const r = await run();
-    expect(r).toMatchObject({ done: 1, freedBytes: 1e9, errors: [] });
-    expect(writes(n)).toEqual(['sonarr DELETE /api/v3/episodefile/2101', 'sonarr PUT /api/v3/episode/monitor']);
-    expect(arrSince(n).find((c) => c.method === 'PUT')!.body).toEqual({ episodeIds: [21001], monitored: false });
-    expect(arrs.state.episodes.find((e) => e.id === 21001)).toMatchObject({ monitored: false, hasFile: false });
-    // a partial clean-up leaves Seerr alone; Jellyfin's TV libraries rescan
-    expect(seerrSince(sn).filter((c) => c.method === 'DELETE')).toEqual([]);
-    expect(jfSince(sn).some((c) => c.path === '/Items/lib-shows/Refresh')).toBe(true);
-    // that episode's Jellyfin item is deleted, nothing else of the show
-    expect(jfSince(sn).filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([`/Items/${J.IDS.ep1}`]);
-    expect(audit('janitor.unmonitor')[0]).toMatchObject({ target: 'sonarr', ok: true, detail: expect.objectContaining({ episodeIds: [21001] }) });
-    expect(arrs.state.series).toHaveLength(1);
-    expect(arrs.problems).toEqual([]);
+    expect(st.plan).toEqual([]);
   });
 
   it('nothing of E2–E6 goes while both are watching (each one’s current episode and the next 2)', async () => {
@@ -259,14 +242,39 @@ describe('series: two profiles at different episodes', () => {
     expect((await status()).plan).toEqual([]);
   });
 
-  it('16 days later both are idle: the series leaves Sonarr with its files, and Seerr forgets it', async () => {
+  it('both idle but an episode is still wanted: files go one by one and are unmonitored; the series stays', async () => {
+    arrs.state.episodes.push({ id: 21007, seriesId: 21, seasonNumber: 1, episodeNumber: 7, title: 'Episode 7', monitored: true, hasFile: false, episodeFileId: 0 });
+    offset(4 * DAY);
+    const st = await status();
+    expect(st.plan.length).toBeGreaterThan(0);
+    // E1-E4 (watched, finished or part-way) by the idle clock, E5-E6 (never started) 7 days after import: every file, no series delete
+    expect(st.plan.map((i) => `${i.title}:${i.reason}`).sort()).toEqual(['Low Tide S1 · E1:idle', 'Low Tide S1 · E2:idle', 'Low Tide S1 · E3:idle', 'Low Tide S1 · E4:idle', 'Low Tide S1 · E5:unstarted', 'Low Tide S1 · E6:unstarted']);
+    const n = arrs.calls.length;
+    const sn = fakes.calls.length;
+    const r = await run();
+    expect(r).toMatchObject({ done: st.plan.length, errors: [] });
+    const w = writes(n);
+    expect(w).toContain('sonarr DELETE /api/v3/episodefile/2101');
+    expect(w).toContain('sonarr PUT /api/v3/episode/monitor');
+    expect(arrs.state.episodes.find((e) => e.id === 21001)).toMatchObject({ monitored: false, hasFile: false });
+    // a partial clean-up leaves Seerr alone; Jellyfin's TV libraries rescan
+    expect(seerrSince(sn).filter((c) => c.method === 'DELETE')).toEqual([]);
+    expect(jfSince(sn).some((c) => c.path === '/Items/lib-shows/Refresh')).toBe(true);
+    expect(jfSince(sn).filter((c) => c.method === 'DELETE').map((c) => c.path)).toContain(`/Items/${J.IDS.ep1}`);
+    expect(audit('janitor.unmonitor')[0]).toMatchObject({ target: 'sonarr', ok: true });
+    expect(arrs.state.series).toHaveLength(1);
+    expect(arrs.problems).toEqual([]);
+    arrs.state.episodes = arrs.state.episodes.filter((e) => e.id !== 21007);
+  });
+
+  it('16 days later, nothing wanted: the series leaves Sonarr, and Seerr forgets it', async () => {
     offset(16 * DAY);
     const st = await status();
     expect(st.plan).toEqual([expect.objectContaining({ kind: 'series', action: 'delete-series', reason: 'series-done', titleId: 'tmdb-tv-900101' })]);
     const n = arrs.calls.length;
     const sn = fakes.calls.length;
     const r = await run();
-    expect(r).toMatchObject({ done: 1, freedBytes: 5e9, errors: [] });
+    expect(r).toMatchObject({ done: 1, freedBytes: 0, errors: [] }); // its files already left one by one while E7 was wanted
     expect(writes(n)).toEqual(['sonarr DELETE /api/v3/series/21?deleteFiles=true&addImportListExclusion=false']);
     expect(seerrSince(sn).filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/api/v1/media/12']);
     expect(jfSince(sn).filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([`/Items/${J.IDS.lowtide}`]);
@@ -310,6 +318,30 @@ describe('safety', () => {
     expect(writes(n)).toEqual([]);
     arrs.state.movies = [];
     arrs.state.series = [];
+  });
+
+  // Edison, 8 Dec 2026: nothing that is playing or downloading right now leaves, whatever the clock says (a device download pulls the stream
+  // without reporting a position; a play that just began has none yet)
+  it('a title being played or downloaded right now is kept, even when its time is up; once it stops, it goes', async () => {
+    arrs.state.movies.push(fakeArrMovie(52, 900001, 'The Long Meridian', Date.now() - 30 * DAY));
+    const pr = await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload: { caps: { h264: true, aac: true } } });
+    expect(pr.statusCode, pr.body).toBe(200);
+    const s = pr.json() as PlaybackSession;
+    expect((await app.inject({ method: 'GET', url: s.url })).statusCode).toBe(200); // the stream proxy sees bytes for this play
+    offset(4 * DAY); // its last play (30 min in, from Jellyfin) is past the idle window
+    expect((await status()).plan).toEqual([expect.objectContaining({ titleId: 'tmdb-movie-900001', reason: 'idle' })]);
+    let n = arrs.calls.length;
+    const r = await run();
+    expect(r.actions).toEqual([expect.objectContaining({ title: 'The Long Meridian', reason: 'kept: someone is watching it' })]);
+    expect(writes(n)).toEqual([]);
+    expect(audit('janitor.keep-guard')[0]).toMatchObject({ target: 'tmdb-movie-900001', detail: expect.objectContaining({ ledger: 'playing' }) });
+    // the play stops: the next run removes it
+    await app.inject({ method: 'POST', url: '/api/playback/report', headers: H(), payload: { itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec: 0, event: 'stop' } });
+    n = arrs.calls.length;
+    await run();
+    expect(writes(n)).toEqual(['radarr DELETE /api/v3/movie/52?deleteFiles=true&addImportExclusion=false']);
+    arrs.state.movies = [];
+    offset(0);
   });
 
   it('Jellyfin unreachable: nothing is deleted that run (held, audited as dry)', async () => {

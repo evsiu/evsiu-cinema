@@ -6,9 +6,10 @@
 //   1. Jellyfin's Played / positions of every profile are pulled into the progress ledger (so a film watched in
 //      Swiftfin / Infuse counts); if Jellyfin can't be read, nothing is deleted that run;
 //   2. Radarr / Sonarr are read (movies with files, series, episode files, queue, root folders);
-//   3. shared/janitor-policy.ts decides (finished by everyone + 24 h, unstarted 7 days after import, idle 3 days;
-//      an active viewer's episode and the next 2 are never touched; anything downloading is skipped; only files
-//      inside JANITOR_ROOTS *and* the arr's own root folders);
+//   3. shared/janitor-policy.ts decides (time-based only, never tied to finishing: idle 12 h since the last play by anyone,
+//      unstarted 24 h after import; an active viewer's episode and the next one are never touched; anything downloading
+//      in the arr is skipped; anything being played or downloaded to a device right now is held by the keep guard; only
+//      files inside JANITOR_ROOTS *and* the arr's own root folders);
 //   4. JANITOR=on: Radarr DELETE /api/v3/movie/{id}?deleteFiles=true&addImportExclusion=false
 //                  Sonarr DELETE /api/v3/episodefile/{id}, then PUT /api/v3/episode/monitor { monitored: false }
 //                         (so Sonarr doesn't grab it again); a finished series DELETE /api/v3/series/{id}
@@ -57,7 +58,8 @@ const num = (v: string | undefined, d: number, min = 0) => {
 
 /**
  * JANITOR=on|dry|off (default on), JANITOR_EVERY_MIN, JANITOR_FIRST_MIN, JANITOR_ROOTS and the retention windows (phase 2 item 8: short and
- * time-based): JANITOR_FINISHED_GRACE_H (2), JANITOR_IDLE_H (12, since the last activity), JANITOR_UNSTARTED_H (24, after the import).
+ * time-based, never tied to finishing): JANITOR_IDLE_H (12, since the last activity, finished or not), JANITOR_UNSTARTED_H (24, after the
+ * import). JANITOR_FINISHED_GRACE_H is still read but no longer used (8 Dec 2026: the finish rule was dropped).
  * The older JANITOR_IDLE_DAYS / JANITOR_UNSTARTED_DAYS still work when the hour variable is not set.
  */
 export function janitorConfigFromEnv(env: NodeJS.ProcessEnv = process.env): JanitorConfig {

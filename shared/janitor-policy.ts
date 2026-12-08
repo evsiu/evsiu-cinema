@@ -5,16 +5,17 @@
 // Owner's rule: nothing streamed stays on the NAS. Retention is purely time-based and SHORT, and does not depend on finishing;
 // the ledger keeps every resume point and watched mark, so a re-request is back at the saved position in seconds (known-good
 // release ledger + resolve-ahead make the re-fetch near-instant). Defaults (phase 2, item 8):
-//   finished grace  2 h   (JANITOR_FINISHED_GRACE_H)  after the last profile finished it
+//   finished       no rule of its own (8 Dec 2026): a finished title leaves on the idle clock below
+//                  (JANITOR_FINISHED_GRACE_H is ignored)
 //   idle           12 h   (JANITOR_IDLE_H)            since the last activity of anyone who started it
 //   unstarted      24 h   (JANITOR_UNSTARTED_H)       after the import, when nobody started it
 //
 //   Movie (one Radarr movie with a file)
-//     a. finished: every profile that started it finished it (Played, or > 90 %), last activity > grace (2 h) ago
+//     a. (finished: no longer a rule; a finished film is idle-timed like any other started one)
 //     b. unstarted: nobody started it within `unstartedDays` (24 h) of the import
 //     c. idle: started, not finished by everyone, and every starter idle for > `idleDays` (12 h)
 //   Episode file (one Sonarr episode file)
-//     a. finished: every profile watching the series finished that episode (or is already past it) + 2 h grace
+//     a. (finished: no longer a rule; every active viewer done with it -> it leaves on the series idle clock)
 //     b. unstarted: nobody started that episode within 24 h of its import
 //     c. idle: every profile that watched the series idle for > 12 h (skipping around or never finishing changes nothing)
 //     never: the active viewer's CURRENT episode (the row they touched last, while in progress) and the single queued-next
@@ -205,9 +206,8 @@ function movieVerdict(rows: LedgerRow[], m: JanitorMovieInput, o: Required<Omit<
     if (imported === undefined) return { at: null, reason: 'unknown-import', why: 'Import date unknown — kept' };
     return { at: imported + o.unstartedDays * DAY, reason: 'unstarted', why: 'Nobody started it' };
   }
-  if (starters.every((r) => rowFinished(r, pct))) {
-    return { at: Math.max(...starters.map(lastOf)) + o.finishedGraceH * HOUR, reason: 'finished', why: starters.length > 1 ? 'Finished by everyone' : 'Finished' };
-  }
+  // finishing changes nothing (Edison, 8 Dec 2026: retention is time-based, never tied to finishing): a finished title leaves on the
+  // same idle clock as one in progress, counted from the last play
   const at = Math.max(...starters.map(eff)) + o.idleDays * DAY;
   const watching = starters.filter((r) => !rowFinished(r, pct) && o.now - eff(r) <= o.idleDays * DAY).length;
   return at <= o.now ? { at, reason: 'idle', why: `Nobody watched it for ${span(o.idleDays)}` } : { at, reason: 'idle', why: watching ? `${watching > 1 ? `${watching} profiles are` : 'Someone is'} watching — leaves if nobody plays it for ${span(o.idleDays)}` : `Leaves if nobody plays it for ${span(o.idleDays)}` };
@@ -264,9 +264,9 @@ function episodeVerdict(
     return { at, reason: 'idle', why: `Nobody watched the series for ${span(o.idleDays)}` };
   }
   if (active.every(doneFor)) {
-    const finishers = active.filter((v) => v.row && rowFinished(v.row, pct));
-    const at = (finishers.length ? Math.max(...finishers.map((v) => lastOf(v.row!))) : Math.max(...active.map((v) => v.last))) + o.finishedGraceH * HOUR;
-    return { at: Math.max(at, imported !== undefined ? imported : 0), reason: 'finished', why: active.length > 1 ? 'Finished by everyone' : 'Finished' };
+    // finishing changes nothing (retention is time-based): it leaves once the series has been idle for the window
+    const at = Math.max(...active.map((v) => eff(v.last))) + o.idleDays * DAY;
+    return { at, reason: 'idle', why: `Leaves if nobody plays the series for ${span(o.idleDays)}` };
   }
   // someone active hasn't got there yet: it stays until they finish it or go idle
   const waiting = active.filter((v) => !doneFor(v));

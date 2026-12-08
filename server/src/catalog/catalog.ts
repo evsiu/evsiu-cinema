@@ -90,7 +90,7 @@ import type { PlaybackInfoResponse, UserDto } from '../upstream/jellyfin';
 import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from '../playback/play-latency';
 import type { MediaCaps } from '../../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
-import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type LedgerRow } from '../../../shared/ledger';
+import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
 import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, markDeadChannels } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
@@ -3006,6 +3006,14 @@ export class LiveCatalog {
     return this.previewPlays.has(playSessionId);
   }
 
+  /** titles being played or downloaded right now (bytes or a report within IN_USE_MIN, 30 min): retention never removes them */
+  inUseKeepEntries(windowMs = Number(process.env.IN_USE_MIN || 30) * 60_000): KeepEntry[] {
+    const t = Date.now();
+    const last = new Map<string, number>();
+    for (const m of this.activeStreams.values()) for (const [id, at] of m) last.set(id, Math.max(at, last.get(id) ?? 0));
+    return this.progress.openPlays((id) => t - (last.get(id) ?? 0) < windowMs);
+  }
+
   streamActive(s: Session, playSessionId: string): void {
     if (this.previewPlays.has(playSessionId)) return;
     const stop = this.stoppedAt.get(playSessionId);
@@ -4080,6 +4088,13 @@ export class LiveCatalog {
 
   async report(s: Session, b: ReportBody): Promise<void> {
     this.lastPlaybackReport = Date.now();
+    // a report without a usable position (null / NaN / negative from a player that lost its element) must never reach Jellyfin as one:
+    // a stop with no PositionTicks is "played to completion" there. Progress without a position says nothing; a stop still closes the play,
+    // as a 0 that the ledger refuses (it then carries the ledger's own position, below)
+    if (typeof b.positionSec !== 'number' || !Number.isFinite(b.positionSec) || b.positionSec < 0) {
+      if (b.event !== 'stop') return;
+      b = { ...b, positionSec: 0 };
+    }
     const out = this.progress.reportChecked(s.userId, b.playSessionId, b.positionSec, b.event, { at: b.at, sentAt: b.sentAt, creditsAtSec: b.creditsAtSec });
     let outcome: ReportOutcome | undefined = out.row ? out : undefined;
     if (!out.row && b.itemId && !this.previewPlays.has(b.playSessionId) && (b.queued || b.event !== 'start')) {
