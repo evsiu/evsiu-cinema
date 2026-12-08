@@ -66,7 +66,9 @@ function pickNamed(list: { id: number; name: string }[] | undefined, q: string, 
   const n = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const w = n(q);
   if (!list?.length || !w) return undefined;
-  const exact = list.find((k) => n(k.name) === w);
+  // the name exactly as written first: TMDB holds near-twins that only punctuation tells apart ("mecha!" with 2 titles, listed before "mecha" with 300)
+  const lit = q.trim().toLowerCase();
+  const exact = list.find((k) => k.name.trim().toLowerCase() === lit) ?? list.find((k) => n(k.name) === w);
   if (exact) return exact.id;
   if (!loose) return undefined;
   const words = list.filter((k) => ` ${n(k.name)} `.includes(` ${w} `)).sort((x, y) => n(x.name).length - n(y.name).length);
@@ -245,7 +247,7 @@ export class SearchService {
 
   constructor(private p: SearchPorts) {
     this.now = p.now ?? Date.now;
-    this.keywords = new KeywordStore(join(p.cacheDir, 'search-keywords.json'), this.now);
+    this.keywords = new KeywordStore(join(p.cacheDir, 'search-keywords-v2.json'), this.now);
     for (const t of THEMES) for (const id of t.keywordIds ?? []) for (const n of t.keywords ?? []) if (n === t.keywords?.[0]) this.keywords.seed(n, id);
   }
 

@@ -4099,7 +4099,9 @@ export function pickNamed(list: { id: number; name: string }[] | undefined, q: s
   const n = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const w = n(q);
   if (!list?.length || !w) return undefined;
-  const exact = list.find((k) => n(k.name) === w);
+  // the name exactly as written first: TMDB holds near-twins that only punctuation tells apart ("mecha!" with 2 titles, listed before "mecha" with 300)
+  const lit = q.trim().toLowerCase();
+  const exact = list.find((k) => k.name.trim().toLowerCase() === lit) ?? list.find((k) => n(k.name) === w);
   if (exact) return exact.id;
   if (!loose) return undefined;
   // a whole-word hit; the shortest name wins ("Studio Ghibli" over "Ghibli Museum Shop Ltd")
