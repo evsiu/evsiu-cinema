@@ -47,6 +47,11 @@ export class SwrCache {
     return this.refresh(key, load);
   }
 
+  /** the stored copy and when it was loaded, without counting a hit or starting a refresh */
+  peek<T>(key: string): { value: T; at: number } | undefined {
+    return this.store.get(key) as Entry<T> | undefined;
+  }
+
   private refresh<T>(key: string, load: () => Promise<T>): Promise<T> {
     const running = this.inflight.get(key) as Promise<T> | undefined;
     if (running) return running;
