@@ -86,10 +86,13 @@ test.describe('Live strip per device', () => {
     const tiles = page.locator('.lps-tile');
     const last = tiles.nth((await tiles.count()) - 1);
     await last.scrollIntoViewIfNeeded();
-    const box = (await last.boundingBox())!;
-    // a hover is a pointer that rests on the tile: keep it there (small moves inside the tile) until the decoder arrives
+    // a hover is a pointer that rests on the tile: keep it there (small moves inside the tile) until the decoder arrives.
+    // The tile is measured on every move: on a 1080p window the page opens scrolled to the guide (its initial focus), and when that
+    // lands after the strip has drawn, a box read once beforehand points at the guide instead of the tile.
     let n = 0;
     await expect.poll(async () => {
+      await last.scrollIntoViewIfNeeded();
+      const box = (await last.boundingBox())!;
       await page.mouse.move(box.x + 20 + (n % 2) * 20, box.y + 20 + (n++ % 2) * 10);
       return last.locator('video.lps-video').count();
     }, { timeout: 15_000, intervals: [500] }).toBe(1);
