@@ -235,4 +235,12 @@ describe('a holiday search lists every title TMDB tags for it, not the first pag
     expect(seen.size).toBe(1000);
     expect(pg.sources.complete).toBe(true);
   });
+  it('"christmas" leads with the popular Christmas films, not a little-known special that has the word in its title', async () => {
+    const svc = service({
+      keywords: { christmas: [{ id: 207317, name: 'christmas' }] },
+      search: { christmas: [mr(5, 'Christmas Cookie Challenge', { popularity: 2 })] },
+      discover: (_p, kind) => (kind === 'movie' ? [mr(5, 'Christmas Cookie Challenge', { popularity: 2 }), mr(10719, 'Elf', { popularity: 80 }), mr(771, 'Home Alone', { popularity: 90 })] : []),
+    });
+    expect((await titles(svc, 'christmas')).slice(0, 3)).toEqual(['Home Alone', 'Elf', 'Christmas Cookie Challenge']);
+  });
 });

@@ -621,6 +621,11 @@ export class SearchService {
     // titles no word matched: only those a data-backed list returned (a fuzzy text lookup alone is not a match)
     const rest: Hit[] = remoteDocs.filter((d) => !matched.has(d.id) && qual.has(d.id)).map((d) => ({ doc: d, score: 1 - (order.get(d.id) ?? 0) / Math.max(1, remoteDocs.length) / 2, fields: ['title'], themes: [...(pool?.titles.get(d.id)?.themes ?? [])] }));
     for (const h of [...remoteHits, ...rest]) if (lead.has(h.doc.id)) h.score += 100; // a studio's / keyword's / person's catalogue the person typed leads
+    // the whole query is a theme ("christmas", "xmas", or its own page): its tagged titles lead by popularity, so Elf and Home Alone come before a
+    // little-known special that merely has the word in its title (a title match is no better evidence than TMDB's own tag)
+    const ft = fold(text);
+    const wholeTheme = !entity && themes.length === 1 && (!!theme || fold(themes[0]!.label) === ft || (themes[0]!.aliases ?? []).some((a) => fold(a) === ft));
+    if (wholeTheme) for (const h of [...remoteHits, ...rest]) if (lead.has(h.doc.id)) h.score = 100 + Math.min(0.99, Math.log10(1 + (h.doc.popularity ?? 0)) / 4);
     // within the lead, the catalogue's own order (release order for a saga, the brand page's order for a studio) unless a title names the query
     const remoteAll = [...remoteHits, ...rest].sort((a, b) => b.score - a.score || (order.get(a.doc.id) ?? 0) - (order.get(b.doc.id) ?? 0));
 

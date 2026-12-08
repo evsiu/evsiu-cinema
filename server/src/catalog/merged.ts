@@ -230,8 +230,10 @@ export class MergedCatalog {
       }),
     trending: () =>
       this.cache.get('cat:trending', CATALOG_TTL.trending, async () => {
-        const [a, b] = await Promise.all([this.seerr.trending(undefined, 1), this.seerr.trending(undefined, 2).catch(() => ({ results: [] as SeerrResult[] }))]);
-        return [...a.results, ...b.results].filter(isMedia).map(candidateFromSeerr);
+        // TMDB's trending list mixes films and series: two pages left the Shows page about 7 series (under a row's 8, so no Trending at all);
+        // five pages give each kind a full row (cached an hour)
+        const pages = await Promise.all([1, 2, 3, 4, 5].map((pg) => (pg === 1 ? this.seerr.trending(undefined, pg) : this.seerr.trending(undefined, pg).catch(() => ({ results: [] as SeerrResult[] })))));
+        return pages.flatMap((x) => x.results ?? []).filter(isMedia).map(candidateFromSeerr);
       }),
     netflix: () => this.netflix(),
   };
