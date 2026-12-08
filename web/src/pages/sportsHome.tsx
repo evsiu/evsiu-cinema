@@ -2,7 +2,7 @@
 // then your teams' games today, tonight's starts and the top stories. No video here: Watch is the place to put a game on.
 // Data: `around` (today's scoreboards across the leagues you follow and the big ones), the same fetch the Leagues view and the Watch stage use.
 import '../components/subtileSports';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -87,6 +87,12 @@ function TonightRow({ a, i }: { a: AroundGame; i: number }) {
 export function SportsHome({ around, hide, onWatch, onLeagues }: { around: AroundGame[] | undefined; hide: boolean; onWatch: () => void; onLeagues: () => void }) {
   const { settings } = useApp();
   const now = useNow();
+  // the page's foot goes in once the headlines beside it are (4 s at most): drawn first, it was pushed off the bottom when they arrived
+  const [newsIn, setNewsIn] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setNewsIn(true), 4000);
+    return () => clearTimeout(t);
+  }, []);
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   const items = useMemo(() => around ?? [], [around]);
   // live first, then what starts next; on a night with neither, today's finals (so the band is never an empty box)
@@ -157,12 +163,14 @@ export function SportsHome({ around, hide, onWatch, onLeagues }: { around: Aroun
         </div>
         <div className="b3-news">
           <div className="b3-sec-h"><h2 className="b3-h">Top stories</h2></div>
-          <HubHeadlines leagues={leagues} />
+          <HubHeadlines leagues={leagues} onSettled={() => setNewsIn(true)} />
         </div>
       </section>
-      <FocusSection focusKey="HB-foot" className="b3-foot" row>
-        <Focusable className="chip" onEnter={onLeagues} testId="home-open-leagues">Browse all leagues ›</Focusable>
-      </FocusSection>
+      {newsIn && (
+        <FocusSection focusKey="HB-foot" className="b3-foot" row>
+          <Focusable className="chip" onEnter={onLeagues} testId="home-open-leagues">Browse all leagues ›</Focusable>
+        </FocusSection>
+      )}
     </div>
   );
 }

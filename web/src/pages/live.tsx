@@ -234,7 +234,9 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
         if (x < el.scrollLeft + 4) el.scrollLeft = Math.max(0, x - 4);
         else if (x > el.scrollLeft + visibleW - g.slotPx * 0.8) el.scrollLeft = x - visibleW + g.slotPx * 1.2;
       }
-      measure();
+      // read now, not on the next frame: the cells' title padding (programmes that began left of the view) must follow the scroll in
+      // the same paint, or the titles jump ~70 px a frame later (the guide's last load shift)
+      setView({ top: el.scrollTop, left: el.scrollLeft, w: el.clientWidth, h: el.clientHeight });
     },
     [channels, g, win.start, measure], // eslint-disable-line react-hooks/exhaustive-deps
   );
