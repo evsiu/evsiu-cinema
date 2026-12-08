@@ -1,6 +1,7 @@
 // Sports → Home (Round 3 "Band + teams"): a scoreboard-first hub. The band on top is one glance at what is live (then what starts next),
 // then your teams' games today, tonight's starts and the top stories. No video here: Watch is the place to put a game on.
 // Data: `around` (today's scoreboards across the leagues you follow and the big ones), the same fetch the Leagues view and the Watch stage use.
+import '../components/subtileSports';
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';

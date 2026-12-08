@@ -40,7 +40,7 @@ describe.skipIf(!built)('first-load budget (dist/web)', () => {
         if (!existsSync(p) || readFileSync(p).length >= readFileSync(join(dist, r)).length) missing.push(r + ext);
       }
     }
-    expect(missing).toEqual([]);
+    expect(missing, 'build with npm run build:web: a bare vite build skips scripts/precompress.mjs').toEqual([]);
     const lazy = readdirSync(join(dist, 'assets')).filter((f) => f.endsWith('.js') && statSizeOver(join(dist, 'assets', f), 1024));
     for (const f of lazy) expect(existsSync(join(dist, 'assets', f + '.br')), f).toBe(true);
   });
