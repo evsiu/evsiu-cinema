@@ -43,11 +43,14 @@ test('add profile (admin): name, poster avatar picked with the D-pad, kids limit
   const focusedId = () => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? '');
   const isTile = (t: string) => /^avatar-(?!tab-|search|upload|remove)/.test(t);
   const seen: string[] = [];
-  for (let i = 0; i < 12 && !isTile(await focusedId()); i++) { seen.push(await focusedId()); await page.keyboard.press('ArrowDown'); }
+  // one move per painted frame (D-pad governor): let each press land before reading focus
+  const settle = () => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 90)))));
+  for (let i = 0; i < 12 && !isTile(await focusedId()); i++) { seen.push(await focusedId()); await page.keyboard.press('ArrowDown'); await settle(); }
   console.log('focus path', seen.join(' > '), '=>', await focusedId());
   expect(await focusedId(), 'D-pad reaches a tile').toMatch(/^avatar-/);
   expect(isTile(await focusedId())).toBe(true);
   await page.keyboard.press('ArrowRight');
+  await settle();
   const picked = await focusedId();
   expect(isTile(picked)).toBe(true);
   await page.keyboard.press('Enter');

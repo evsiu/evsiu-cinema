@@ -184,8 +184,11 @@ test('play a Ready title: resume-free start, skip intro, scrub with trickplay, b
   await expect(page.getByTestId('tracks-panel')).toHaveCount(0);
   const pos = (await video(page))!.t;
   expect(pos).toBeGreaterThan(25);
-  await page.keyboard.press('Escape'); // leaves player (reports stop)
-  await expect(page.getByTestId('title-page')).toBeVisible();
+  // Back first hides the bar the panel left on screen, then leaves the player (reports stop): playerKeys.ts BACK
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('title-page')).toBeVisible({ timeout: 1_500 });
+  }).toPass({ timeout: 10_000 });
   await page.goto('/');
   const card = page.getByTestId('continue-m-meridian');
   await expect(card).toBeVisible();
