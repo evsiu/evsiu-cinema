@@ -116,7 +116,9 @@ async function measureProfile(browser, name, rate, opts = {}) {
   if (opts.keysOnly) return r;
   if (process.env.BENCH_VERBOSE) console.error('[bench]', name, 'title open');
   // ---- title open: no dwell vs 400 ms dwell (prefetch window) ----
-  for (const [key, dwell, downs, rights] of [['titleOpenNoDwellMs', 0, 4, 3], ['titleOpenDwellMs', 400, 4, 5]]) {
+  // Down x4 lands on My List since Home lost its "Recently played" row; that row is short, so Right x5 reached its "See all" pill
+  // (and opened /mylist, never a title page). Both runs stay on posters.
+  for (const [key, dwell, downs, rights] of [['titleOpenNoDwellMs', 0, 4, 3], ['titleOpenDwellMs', 400, 4, 2]]) {
     const { ctx, page } = await np(browser, rate);
     await page.goto(`${MOCK}/`);
     await page.waitForSelector('[data-testid="hero-play"][data-focused="true"]', { timeout: 30_000 });

@@ -7,6 +7,7 @@
 import { toggleMyList, useListed } from '../data/myList';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { comingBadge } from '../../../shared/release-gate';
 import { isPlayable } from '../../../shared/availability';
 import type { TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
@@ -331,7 +332,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         {t.overview && <p className="hero-overview">{t.overview}</p>}
         <div className="hero-actions">
           <MetalPill><Focusable className="btn btn-capsule" focusKey={`${focusKey}-play`} onEnter={() => nav(playPath(t))} {...gate.props} onFocused={startPreviewTimer} onArrow={upToTabs} testId="hero-play">
-            {gate.label ? 'Not available' : (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
+            {gate.label ? comingBadge(t) || 'Coming soon' : (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
           </Focusable></MetalPill>
           <Focusable
             className="btn btn-circle"

@@ -51,12 +51,12 @@ function frame(now: number): void {
 }
 
 /** Scroll `el` along `axis` to `to` (clamped by the browser). Retargets a running animation of the same scroller and axis. */
-export function scrollTo(el: Scroller, axis: 'x' | 'y', want: number): void {
+export function scrollTo(el: Scroller, axis: 'x' | 'y', want: number, now = false): void {
   const d = document.documentElement;
   const max = el === window ? (axis === 'y' ? d.scrollHeight - innerHeight : d.scrollWidth - innerWidth) : axis === 'y' ? (el as HTMLElement).scrollHeight - (el as HTMLElement).clientHeight : (el as HTMLElement).scrollWidth - (el as HTMLElement).clientWidth;
   const to = Math.max(0, Math.min(Math.max(0, max), want));
   const cur = jobs.find((j) => j.el === el && j.axis === axis);
-  if (instant()) {
+  if (now || instant()) {
     if (cur) jobs.splice(jobs.indexOf(cur), 1);
     write({ el, axis, pos: 0, to, seen: 0 }, to);
     return;

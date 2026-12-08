@@ -101,7 +101,7 @@ describe('pickHero scoring', () => {
     const t = [mk('old', { popularity: 60, released: '2015-01-01' }), mk('fresh', { popularity: 50, released: '2026-10-20', score: 8 })];
     expect(pickHero(t, 1, now)[0]!.id).toBe('fresh');
   });
-  it('never leads with a title that is not out yet (its button would read "Not available"), unless nothing else is left', () => {
+  it('never leads with a title that is not out yet (its button would read "Coming <date>"), unless nothing else is left', () => {
     const now = Date.parse('2026-12-07');
     const soon = mk('soon', { popularity: 100, released: '2027-02-16', score: 8, unreleased: { until: '2027-02-16', label: 'Coming Feb 16, 2027' } as never });
     const later = mk('later', { popularity: 99, released: '2026-12-20' });

@@ -74,7 +74,7 @@ test('live: search a person, add an on-demand title to My List (Seerr watchlist)
   await expect(page.getByTestId('top-hit')).toContainText('Hana Morikawa');
   await page.screenshot({ path: 'test-results/screens/51-live-search-1080.png' });
   await page.goto('/title/movie/tmdb-movie-900002');
-  await expect(page.getByText(/Not on your NAS|^Get$/).first()).toBeVisible();
+  await expect(page.getByText(/Streams on demand|^On demand$/).first()).toBeVisible();
   // Ashfall is already on the fixture watchlist: the page says so (✓), so a press removes it and the next one adds it back
   const listBtn = page.getByTestId('title-mylist');
   await expect(listBtn).toHaveAttribute('aria-label', 'Remove from My List');
