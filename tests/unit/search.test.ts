@@ -88,6 +88,9 @@ describe('pickNamed (studio / keyword match)', () => {
   it('finds a studio by a word of its name', () => expect(pickNamed(cos, 'ghibli', true)).toBe(10342));
   it('prefers an exact name', () => expect(pickNamed(cos, 'studio ghibli', true)).toBe(10342));
   it('keywords need an exact match', () => expect(pickNamed(cos, 'ghib')).toBeUndefined());
+  // TMDB lists "mecha!" (2 titles) before "mecha" (300): punctuation must not make them the same keyword
+  it('prefers the name exactly as written over a punctuation twin', () => expect(pickNamed([{ id: 384065, name: 'mecha!' }, { id: 10046, name: 'mecha' }], 'mecha')).toBe(10046));
+  it('still matches through punctuation when there is no literal twin', () => expect(pickNamed([{ id: 1, name: "St. Patrick's Day" }], "st patrick's day")).toBe(1));
   it('empty query matches nothing', () => expect(pickNamed(cos, '  ', true)).toBeUndefined());
 });
 
