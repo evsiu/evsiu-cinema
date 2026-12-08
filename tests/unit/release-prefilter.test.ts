@@ -58,7 +58,7 @@ describe('DeadReleaseMemory', () => {
 // ---- a fake Sonarr ----
 const rel = (title: string, o: Partial<ArrRelease> = {}): ArrRelease => ({ guid: `https://nzb/${title}?apikey=LEAK`, indexerId: 3, indexer: 'NZBgeek', title, size: 1_500_000_000, protocol: 'usenet', approved: true, rejected: false, downloadAllowed: true, ...o });
 const failMsg = 'fast-fail segment check failed: no regular files were successfully processed';
-function fakeSonarr(opts: { releases: ArrRelease[]; blocklist?: { sourceTitle: string; episodeIds: number[]; message?: string; date?: string }[]; searchFails?: boolean; grabFails?: boolean }) {
+function fakeSonarr(opts: { releases: ArrRelease[]; blocklist?: { sourceTitle: string; episodeIds: number[]; message?: string; date?: string }[]; searchFails?: boolean; grabFails?: boolean; history?: () => { eventType: string; date: string; sourceTitle: string }[] }) {
   const calls: { method: string; path: string; query: string; body?: unknown }[] = [];
   const fetchImpl = (async (url: string, init?: { method?: string; body?: string }) => {
     const u = new URL(url);
@@ -67,6 +67,7 @@ function fakeSonarr(opts: { releases: ArrRelease[]; blocklist?: { sourceTitle: s
     calls.push({ method, path: u.pathname, query: u.search, body });
     const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
     if (u.pathname === '/api/v3/blocklist') return ok({ records: (opts.blocklist ?? []).map((b, i) => ({ id: i, date: new Date().toISOString(), message: failMsg, ...b })) });
+    if (u.pathname === '/api/v3/history' && opts.history) return ok({ records: opts.history() });
     if (u.pathname === '/api/v3/release' && method === 'GET') return opts.searchFails ? new Response('boom', { status: 500 }) : ok(opts.releases);
     if (u.pathname === '/api/v3/release' && method === 'POST') return opts.grabFails ? new Response('no', { status: 404 }) : ok({});
     return new Response('?', { status: 404 });
@@ -113,6 +114,32 @@ describe('ReleasePrefilter', () => {
     // audited without secrets
     const a = audits.find((x) => x.action === 'release.prefilter.grab')!;
     expect(JSON.stringify(a)).not.toMatch(/LEAK|SECRET-KEY|apikey/i);
+  });
+
+  it('the arr grabbed it itself while we searched (its own search-on-add): grabs nothing, and the caller must not search again', async () => {
+    let grabbedAt = '';
+    const f = fakeSonarr({
+      blocklist: deadBlocklist,
+      releases: [rel('Avatar.S01E03.1080p.WEB-DL.DDP5.1-NTb', { guid: 'g-ntb', indexerId: 9 })],
+      // a grab from before this search (the one a heal replaces) does not count; one made during it does
+      history: () => [{ eventType: 'grabbed', date: grabbedAt || new Date(Date.now() - 3_600_000).toISOString(), sourceTitle: 'Avatar.S01E03.1080p.WEB-DL.DDP5.1-NTb' }],
+    });
+    const { pf } = build(f);
+    grabbedAt = new Date().toISOString();
+    const out = await pf.searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: true, action: 'skipped' });
+    expect(f.calls.some((c) => c.path === '/api/v3/release' && c.method === 'POST')).toBe(false);
+    for (const c of f.calls) expect(checkArrRequest('sonarr', c.method, c.path, new URLSearchParams(c.query), c.body)).toEqual([]);
+  });
+
+  it('an older grab in the arr history does not stop a new grab (a heal replacing a bad file)', async () => {
+    const f = fakeSonarr({
+      blocklist: deadBlocklist,
+      releases: [rel('Avatar.S01E03.1080p.WEB-DL.DDP5.1-NTb', { guid: 'g-ntb', indexerId: 9 })],
+      history: () => [{ eventType: 'grabbed', date: new Date(Date.now() - 3_600_000).toISOString(), sourceTitle: 'Avatar.S01E03.1080p.WEB-DL-playWEB' }],
+    });
+    const { pf } = build(f);
+    expect(await pf.searchAndGrab(REQ)).toMatchObject({ handled: true, action: 'grabbed' });
   });
 
   it('never grabs a rejected, blocklisted, torrent or season-pack release, nor one already grabbed for this item', async () => {

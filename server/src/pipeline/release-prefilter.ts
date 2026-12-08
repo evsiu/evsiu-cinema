@@ -244,6 +244,8 @@ export interface PrefilterRequest {
   ids?: { tvdbId?: number; tmdbId?: number; imdbId?: string; title?: string; year?: number; alt?: string[]; anime?: boolean; absolute?: number };
   /** asked right before a grab: false = the arr started its own download meanwhile (a film Seerr handed to Radarr), grab nothing */
   stillWanted?: () => Promise<boolean>;
+  /** when this search began (set by searchAndGrab): a grab the arr itself made since then means it is already downloading */
+  startedAt?: number;
 }
 
 export type PrefilterOutcome = {
@@ -430,6 +432,25 @@ export class ReleasePrefilter {
     }
   }
 
+  /**
+   * Did the arr grab a release for this item itself since this search began (its own search-on-add racing ours)? Seen 7 and 8 Dec:
+   * Seerr's add made Radarr search, ours grabbed the same release 3 s later, and AltMount (which never dedupes) kept both as _1/_2 copies.
+   * The arr's queue lags its grab (the download client is polled), its history does not. A grab older than the search (the one a heal is
+   * replacing) does not count. Any read error = "no" (the old behaviour).
+   */
+  async arrGrabbedSince(req: PrefilterRequest): Promise<boolean> {
+    if (req.startedAt === undefined) return false;
+    const since = req.startedAt - 30_000;
+    try {
+      const hist = req.kind === 'sonarr'
+        ? await arrCall<{ records?: LedgerHistoryRow[] }>(this.fetchImpl, req.e, 'GET', '/api/v3/history', { page: 1, pageSize: 20, sortKey: 'date', sortDirection: 'descending', episodeId: req.itemId, eventType: 1 }, undefined, 5000).then((r) => r.records ?? [])
+        : await arrCall<LedgerHistoryRow[]>(this.fetchImpl, req.e, 'GET', '/api/v3/history/movie', { movieId: req.itemId, eventType: 1 }, undefined, 5000);
+      return (Array.isArray(hist) ? hist : []).some((h) => /^grabbed$/i.test(String(h.eventType)) && Date.parse(h.date ?? '') >= since && !this.grabbedBefore(`${req.app}:${req.kind}:${req.itemId}`, { guid: h.data?.guid ?? undefined, title: h.sourceTitle ?? undefined }));
+    } catch {
+      return false;
+    }
+  }
+
   /** Should the blocklist auditor leave this blocklisted release alone (it would be un-blocklisted and walked again)? */
   holdsRetry(app: string, kind: 'radarr' | 'sonarr', row: Pick<BlocklistRow, 'sourceTitle' | 'seriesId'>): string | undefined {
     if (!this.enabled) return undefined;
@@ -499,6 +520,7 @@ export class ReleasePrefilter {
     }
     let lastErr = '';
     if (req.stillWanted && !(await req.stillWanted().catch(() => true))) return { ...(sel ? { sel } : {}), lastErr: 'superseded' };
+    if (await this.arrGrabbedSince(req)) return { ...(sel ? { sel } : {}), lastErr: 'superseded' };
     for (const c of order.slice(0, 3)) {
       const g0 = this.now();
       const r = await this.grabCandidate(req, c);
@@ -548,6 +570,7 @@ export class ReleasePrefilter {
    */
   async searchAndGrab(req: PrefilterRequest): Promise<PrefilterOutcome> {
     this.counters.requests++;
+    req = { ...req, startedAt: req.startedAt ?? this.now() };
     if (req.noteKey) {
       this.reqs.set(req.noteKey, req);
       if (this.reqs.size > 200) this.reqs.delete(this.reqs.keys().next().value as string);
@@ -568,7 +591,7 @@ export class ReleasePrefilter {
       // (a) this exact item imported before and that release is not blocklisted: push it straight back, no search at all
       const known = ledger && lscope ? ledger.goodFor(req.app, lscope, item) : undefined;
       const itemKey0 = `${req.app}:${req.kind}:${req.itemId}`;
-      if (known && !blocklisted.has(known.title.toLowerCase()) && !this.d.memory.match(req.app, scope, known.title) && !this.grabbedBefore(itemKey0, { title: known.title, size: known.size }) && this.cfg.mode === 'on') {
+      if (known && !blocklisted.has(known.title.toLowerCase()) && !this.d.memory.match(req.app, scope, known.title) && !this.grabbedBefore(itemKey0, { title: known.title, size: known.size }) && this.cfg.mode === 'on' && !(await this.arrGrabbedSince(req))) {
         const pushed = await this.pushKnown(req, known.title);
         if (pushed) {
           this.noteGrab(itemKey0, { guid: '', title: known.title, size: known.size });
@@ -741,7 +764,8 @@ export class ReleasePrefilter {
         return runLadder();
       }
       const won = st.won;
-      if (!won && st.superseded) return skip('skipped', 'the arr started its own download meanwhile');
+      // the arr is already downloading it: handled, so the caller does not start one more search (a second grab = a second copy)
+      if (!won && st.superseded) return { ...skip('skipped', 'the arr started its own download meanwhile'), handled: true };
       if (!won) return skip('fallback', candidates.length ? (triInfo && triInfo.dead >= triInfo.triaged ? 'every release checked is gone from the provider' : 'grab refused') : list.length ? 'no usable release left after the filter' : 'interactive search found nothing', { considered: list.length, dropped: dropInfo, searchMs, ...(triInfo ? { triage: triInfo } : {}) });
       return grabbedOutcome();
     } catch (err) {
