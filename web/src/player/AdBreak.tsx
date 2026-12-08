@@ -19,7 +19,7 @@ const FADE_MS = 250;
 /** ads are mastered far louder than a film or a channel (about -9 LUFS against -23): they play at under half level */
 const AD_VOLUME = 0.4;
 
-export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onDone, geo, main, sports, announcedSec }: {
+export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onDone, geo, main, sports, announcedSec, level = 1 }: {
   ads: AdInfo[]; /** keep playing ads until `stop` (a live channel's break) */ endless: boolean; skippable: boolean; stop?: boolean;
   /** a live break's announced end (epoch ms) */ until?: number; kind?: 'pre' | 'mid' | 'live';
   /** the break is over (the last ad ended, was skipped, or `stop` came): the parent hands the channel back now */ onEnd: () => void;
@@ -28,6 +28,7 @@ export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onD
   /** the channel's picture, for drawing its marks back over our ad */ main?: HTMLVideoElement | null;
   /** a sports channel's break: broadcast-style parts (corner icon, lower-third, banner, L-bar squeeze-back, stinger) over the ads */ sports?: boolean;
   /** the channel's announced length (s) when the break began; picks timeout-class or break-class formats */ announcedSec?: number;
+  /** the player's own volume (0 = muted): an ad follows it instead of playing at a fixed level over a turned-down film */ level?: number;
 }) {
   // (a live break holds the NEXT ad too, so it can be fetched into the cache while this one plays)
   const [queue, setQueue] = useState<AdInfo[]>(() => {
@@ -82,14 +83,23 @@ export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onD
     const el = v.current;
     if (!el || !cur) return;
     lastShown = cur.id;
+    failedFor.current = undefined; // a new ad (the same one may come round again later)
     setMs(0);
     el.currentTime = 0;
-    el.volume = AD_VOLUME;
+    el.volume = Math.max(0, Math.min(1, AD_VOLUME * level));
+    if (level <= 0) { el.muted = true; setMuted(true); }
     void el.play().catch(() => { el.muted = true; setMuted(true); void el.play().catch(() => failed()); });
   }, [cur?.id, i]); // eslint-disable-line react-hooks/exhaustive-deps
   // an ad that cannot play (codec, 404) must not spin: a live break keeps appending ads, so after three failures in a row it gives up
   const errs = useRef(0);
-  const failed = () => { errs.current++; if (errs.current >= 3) finish(); else next(); };
+  // one broken ad fires both the element's error and the play() rejection: counted (and skipped) once
+  const failedFor = useRef<string | undefined>(undefined);
+  const failed = () => {
+    if (failedFor.current === cur?.id) return;
+    failedFor.current = cur?.id;
+    errs.current++;
+    if (errs.current >= 3) finish(); else next();
+  };
   const next = () => {
     if (done.current) return;
     if (endless) {

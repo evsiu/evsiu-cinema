@@ -2479,7 +2479,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       )}
 
       {session.live?.game && !adBreak && !useAvPlay && <PlayerVenue game={session.live.game} />}
-      {adBreak && <AdBreak key={adBreak.id} ads={adList.current ?? []} endless={adBreak.kind === 'live'} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onEnd={endBreak} onDone={() => dropBreak(adBreak.id)} geo={adGeo} main={video.current} sports={adBreak.kind === 'live' && isSportsLive(session.live)} announcedSec={adBreak.announcedSec} />}
+      {adBreak && <AdBreak key={adBreak.id} ads={adList.current ?? []} endless={adBreak.kind === 'live'} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onEnd={endBreak} onDone={() => dropBreak(adBreak.id)} geo={adGeo} main={video.current} sports={adBreak.kind === 'live' && isSportsLive(session.live)} announcedSec={adBreak.announcedSec} level={vol.muted ? 0 : playerGain(vol.v)} />}
       {freeze && <img className="vp-freeze" src={freeze} alt="" aria-hidden="true" data-testid="vp-freeze" />}
       {(freeze || !shown) && !useAvPlay && !resumePrompt && !holdPaused && !adBreak && (
         <div className="vp-loading" aria-hidden="true"><GlassLoader size={72} label="Starting" /></div>

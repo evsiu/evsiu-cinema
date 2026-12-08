@@ -110,10 +110,12 @@ test('live: progress ledger — watch 40 % → Maintainerr evicts → still in U
   await expect.poll(() => video(page), { timeout: 20_000 }).toBeGreaterThan(0.5);
   const first = await page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { itemId: string } } }).__evsiuPlayer.session.itemId);
   expect(first).toBe('aaaaaaaabbbbccccddddeeeeee010003');
+  // pause through the player (the remote's Pause key), not the element: a bare element pause leaves the player wanting to play, and its
+  // safety net resumes it within a second, so the stop could land at 24.3 s instead of 24
+  await page.evaluate(() => { for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { key: 'MediaPause', bubbles: true })); });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuPlayer: { video: HTMLVideoElement } }).__evsiuPlayer.video.paused)).toBe(true);
   await page.evaluate(() => {
-    const v = (window as unknown as { __evsiuPlayer: { video: HTMLVideoElement } }).__evsiuPlayer.video;
-    v.pause(); // pause first: a seek while playing can run on a few hundred ms past 24 before the pause lands
-    v.currentTime = 24;
+    (window as unknown as { __evsiuPlayer: { video: HTMLVideoElement } }).__evsiuPlayer.video.currentTime = 24;
   });
   await expect.poll(() => video(page)).toBeGreaterThan(23.5);
   await leavePlayer(page);

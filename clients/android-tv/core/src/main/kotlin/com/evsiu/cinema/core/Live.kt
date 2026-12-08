@@ -137,11 +137,8 @@ object LiveShift {
     /** "Paused, 12 s behind live. Resumes from here for about 20 s more" (port of `pauseNote`) */
     fun pauseNote(behindSec: Double, leftSec: Int?): String {
         val behind = if (behindSec >= 60) "${(behindSec / 60).toInt()} min ${Math.round(behindSec % 60)} s" else "${Math.round(behindSec)} s"
-        return when {
-            leftSec == null || leftSec > 45 -> "Paused, $behind behind live"
-            leftSec <= 2 -> "Paused, $behind behind live. This spot is about to expire; play rejoins live"
-            else -> "Paused, $behind behind live. Resumes from here for about $leftSec s more"
-        }
+        // no countdown (no time estimates in the UI): only a warning when the spot is about to leave the window
+        return if (leftSec != null && leftSec <= 10) "Paused, $behind behind live. This spot is about to expire; play rejoins live" else "Paused, $behind behind live"
     }
 
     /** the window must hold at least this much for a Start over inside it to mean anything */

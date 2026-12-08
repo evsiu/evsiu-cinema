@@ -1525,8 +1525,17 @@ class PlayerActivity : TvActivity(), Player.Listener {
         // only the answer to a zap / Start over (we are waiting for it) is for an open player
         if (next == null || !tuning || closing) return
         setIntent(intent)
+        val wasLive = isLive
         spec = next
         resetSession()
+        // live -> Start over's recording (or back): the player was built for the other kind (live: 1 s start buffer and a 20 Mbit/s
+        // first guess; VOD: the deep buffer). Rebuild it so a recording gets the VOD buffer instead of riding on the live one.
+        if (wasLive != isLive && player != null) {
+            player?.removeListener(this)
+            player?.release()
+            player = null
+            buildPlayer()
+        }
         // the governor starts fresh, so its cap from the last channel goes too (and a slow channel's lowest-rendition start
         // never carries into Start over's recording)
         if (::trackSelector.isInitialized) {

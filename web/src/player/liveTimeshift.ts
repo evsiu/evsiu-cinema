@@ -24,12 +24,11 @@ export function pauseTimeLeft(pos: number, seekable: Span | null, buffered: read
   return Math.max(0, Math.round(reach - seekable.a));
 }
 
-/** "Paused — 12 s behind live. Resumes from here for about 20 s more." */
+/** "Paused, 12 s behind live" (and a warning when the spot is about to leave the window; no countdown: no time estimates in the UI) */
 export function pauseNote(behindSec: number, left: number | null): string {
   const behind = behindSec >= 60 ? `${Math.floor(behindSec / 60)} min ${Math.round(behindSec % 60)} s` : `${Math.round(behindSec)} s`;
-  if (left === null || left > 45) return `Paused, ${behind} behind live`;
-  if (left <= 2) return `Paused, ${behind} behind live. This spot is about to expire; play rejoins live`;
-  return `Paused, ${behind} behind live. Resumes from here for about ${left} s more`;
+  if (left !== null && left <= 10) return `Paused, ${behind} behind live. This spot is about to expire; play rejoins live`;
+  return `Paused, ${behind} behind live`;
 }
 
 /**
