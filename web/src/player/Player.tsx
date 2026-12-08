@@ -621,6 +621,8 @@ function stillOf(v: HTMLVideoElement | null | undefined): string | null {
 
 /** titles that already got their one silent-audio retry on this page load */
 const silentRetried = new Set<string>();
+/** seconds the clock may run on one unchanged decoded-frame count before the picture counts as frozen (no real video holds one frame that long) */
+const FROZEN_PICTURE_SEC = 2.5;
 
 type RecoveryLogEntry = { step: string; reason: string; pos: number; at?: number };
 /** what the recovery did, for the e2e fault-injection tests and for "Stream info" */
@@ -1042,6 +1044,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const silentSamples = useRef(0);
   const silentSampleT = useRef(0);
   const healthySince = useRef<number | null>(null);
+  const frozen = useRef({ frames: -1, t: 0 });
+  const frozenFixAt = useRef(0);
+  const frozenFixes = useRef(0);
   useEffect(() => {
     const id = setInterval(() => {
       const v = video.current;
@@ -1064,6 +1069,29 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         breadcrumb('no-picture', { t: v.currentTime, w: v.videoWidth, h: v.videoHeight, frames: v.getVideoPlaybackQuality?.().totalVideoFrames, level: hh?.levels?.[hh.currentLevel ?? 0], engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
         // straight to a new H.264-only session (a 'decode' fault would first try recoverMediaError on the same feed)
         act.current(policy.decide({ kind: 'unsupported' }));
+      }
+      // the picture stopped while the sound plays on (a hole in the video track: the clock keeps running on the audio and the last frame
+      // stays up). The decoded-frame count stands still while the clock moves: re-seek to the playhead, which makes the engine re-sync
+      // the picture at the nearest keyframe (a short wait, never a frozen picture over running sound). Three in one session = a stall.
+      {
+        const frames = v.getVideoPlaybackQuality?.().totalVideoFrames;
+        if (frames === undefined || frames === 0 || v.readyState < 2 || v.seeking) {
+          frozen.current = { frames: frames ?? -1, t: v.currentTime };
+        } else if (frames !== frozen.current.frames || v.currentTime < frozen.current.t) {
+          frozen.current = { frames, t: v.currentTime };
+        } else if (v.currentTime - frozen.current.t >= FROZEN_PICTURE_SEC && now - frozenFixAt.current > 10_000) {
+          frozenFixAt.current = now;
+          frozenFixes.current++;
+          breadcrumb('frozen-picture', { t: v.currentTime, since: frozen.current.t, frames, n: frozenFixes.current, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
+          frozen.current = { frames, t: v.currentTime };
+          if (frozenFixes.current >= 3) {
+            frozenFixes.current = 0;
+            act.current(policy.decide({ kind: 'stall' }));
+          } else {
+            const at = v.currentTime;
+            v.currentTime = at;
+          }
+        }
       }
       if (v.muted || v.volume === 0) silentSamples.current = 0;
       // picture and clock run but the decoder has produced no audio at all (a device that claims Dolby support and plays silence):

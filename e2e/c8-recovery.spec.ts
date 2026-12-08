@@ -70,3 +70,29 @@ test('network drop while playing → hls.js startLoad with backoff → plays on 
   await expect.poll(() => t(page), { timeout: 20_000 }).toBeGreaterThan(before + 0.5);
   expect((await sessionId(page)).playSessionId).toBe(first);
 });
+
+test('picture frozen while the sound plays on (decoded frames stand still) → re-sync seek at the playhead, same session', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/play/m-glasshouse?restart=1');
+  await expect.poll(() => t(page), { timeout: 30_000 }).toBeGreaterThan(1);
+  const first = (await sessionId(page)).playSessionId;
+  await page.evaluate(() => {
+    const v = ((window as unknown as W).__evsiuPlayer as { video: HTMLVideoElement }).video;
+    (window as unknown as W).__seeks = 0;
+    v.addEventListener('seeking', () => ((window as unknown as W).__seeks = ((window as unknown as W).__seeks as number) + 1));
+  });
+  // a healthy picture is left alone
+  await page.waitForTimeout(4000);
+  expect(await page.evaluate(() => (window as unknown as W).__seeks as number)).toBe(0);
+  // the decoder stops producing frames while the clock runs on (a hole in the video track)
+  await page.evaluate(() => {
+    const v = ((window as unknown as W).__evsiuPlayer as { video: HTMLVideoElement }).video;
+    const n = v.getVideoPlaybackQuality().totalVideoFrames || 1;
+    v.getVideoPlaybackQuality = () => ({ totalVideoFrames: n, droppedVideoFrames: 0, corruptedVideoFrames: 0, creationTime: performance.now() }) as VideoPlaybackQuality;
+  });
+  const at = await t(page);
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__seeks as number), { timeout: 10_000 }).toBeGreaterThan(0);
+  // re-synced where it was (no jump back, no skip ahead) and still the same session
+  expect(Math.abs((await t(page)) - at)).toBeLessThan(6);
+  expect((await sessionId(page)).playSessionId).toBe(first);
+});
