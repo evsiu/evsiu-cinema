@@ -936,6 +936,8 @@ export class LiveCatalog {
     // kids: certifications for every title on the page in one batch (shared cache, one time budget)
     const shown = new Map((await this.kidsSafe(s, pageRows.flatMap((r) => r.items.map(map).filter((t): t is TitleSummary => !!t)), deadline, late)).map((t) => [t.id, t]));
     const stats: RailStat[] = [];
+    // titles a row leaves out because they are not out yet (in cinemas, a date ahead): they go to this page's Coming Soon instead of nowhere
+    const notOutYet = new Map<string, TitleSummary>();
     for (const r of pageRows) {
       const official = r.layout === 'top10' && !!r.service && /top10-(movie|tv)$/.test(r.id);
       const items: RowItem[] = [];
@@ -958,6 +960,7 @@ export class LiveCatalog {
         // collection's own page, greyed with its date), never in Trending, a genre row or a service row
         if (r.id !== 'coming-soon' && !r.id.startsWith('col-') && isUnreleased(title)) {
           drop('not released yet (listed in Coming Soon)');
+          if (!notOutYet.has(title.id)) notOutYet.set(title.id, title);
           continue;
         }
         // a Top 10 always shows all ten places (a title not on the NAS yet just reads "Available" / request): no skipped numbers
@@ -983,6 +986,15 @@ export class LiveCatalog {
       const seeAll = r.category && genreById(r.category) ? (r.service ? `/browse?genre=${r.category}&sort=popular&service=${encodeURIComponent(r.service)}` : `/genre/${r.category}`) : catSeeAll ?? (r.id.startsWith('svc-') ? `/service/${r.service}` : seeAllFor(r.id, tag, r.service));
       stats[stats.length - 1]!.seeAll = seeAll ?? null;
       rows.push({ id: r.id, title: r.title, layout: r.layout, items, note: r.note, service: r.service, seeAll });
+    }
+    // Coming Soon leads with what is already in cinemas or nearest to out (Trending's "The Hunger Games" in its opening weeks was on no row at all)
+    const soonRow = rows.find((r) => r.id === 'coming-soon');
+    if (soonRow && notOutYet.size) {
+      const have = new Set(soonRow.items.map((i) => i.title.id));
+      const add = [...notOutYet.values()].filter((t) => !have.has(t.id)).sort((a, b) => (a.unreleased?.until ?? '9999').localeCompare(b.unreleased?.until ?? '9999'));
+      soonRow.items = [...add.map((title) => ({ title })), ...soonRow.items];
+      const st = stats.find((x) => x.id === 'coming-soon');
+      if (st) st.returned = soonRow.items.length;
     }
     this.railStats.set(tag, { at: Date.now(), rails: stats });
     // the hero candidates: the chart rows first, then the first rows of the page (trending, new, popular), so the pick is scored over

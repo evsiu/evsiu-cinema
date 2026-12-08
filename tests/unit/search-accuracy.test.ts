@@ -24,6 +24,8 @@ function service(o: {
   keywords?: Record<string, { id: number; name: string }[]>;
   companies?: Record<string, { id: number; name: string }[]>;
   discover?: (p: Record<string, string | number>, kind: 'movie' | 'tv') => unknown[];
+  /** a paged TMDB list (page, totalPages, totalResults) instead of one page */
+  discoverPaged?: (p: Record<string, string | number>, kind: 'movie' | 'tv') => { page: number; totalPages: number; totalResults: number; results: unknown[] };
   collections?: Record<string, TitleSummary[]>;
   person?: Record<number, TitleSummary[]>;
 }) {
@@ -31,8 +33,8 @@ function service(o: {
     search: async (q: string) => page(o.search?.[q.toLowerCase()] ?? []),
     searchKeyword: async (q: string) => page(o.keywords?.[q.toLowerCase()] ?? []),
     searchCompany: async (q: string) => page(o.companies?.[q.toLowerCase()] ?? []),
-    discoverMovies: async (p: Record<string, string | number>) => page(o.discover?.(p, 'movie') ?? []),
-    discoverTv: async (p: Record<string, string | number>) => page(o.discover?.(p, 'tv') ?? []),
+    discoverMovies: async (p: Record<string, string | number>) => o.discoverPaged?.(p, 'movie') ?? page(o.discover?.(p, 'movie') ?? []),
+    discoverTv: async (p: Record<string, string | number>) => o.discoverPaged?.(p, 'tv') ?? page(o.discover?.(p, 'tv') ?? []),
   };
   const ports: SearchPorts = {
     jf: { libraryAll: async () => ({ items: [], total: 0, pages: 1, nonCatalog: 0 }) } as unknown as SearchPorts['jf'],
@@ -195,5 +197,50 @@ describe('Christmas tiles hold every Christmas film, not a sample', () => {
   it('Every Christmas Movie reaches far down TMDB (a 40-vote floor: ~800 films, not the 165 most voted)', () => {
     expect(def('christmas-all').source.votes?.movie).toBeLessThanOrEqual(50);
     expect(def('christmas-all').group).toBe('seasonal');
+  });
+});
+
+describe('a holiday search lists every title TMDB tags for it, not the first pages', () => {
+  it('search reads the same Christmas tags as the Christmas tiles (no drift between search and the rows)', () => {
+    const th = THEMES.find((t) => t.id === 'christmas')!;
+    for (const id of ['christmas', 'christmas-all', 'christmas-family', 'christmas-romance']) {
+      const kw = (COLLECTIONS.find((c) => c.id === id)!.source.keywords ?? []).join('|').split('|');
+      expect(th.keywords, id).toEqual(expect.arrayContaining(kw));
+    }
+  });
+  it('"christmas" pages past 600 titles and says how many TMDB has (1,000 here), with every keyword in the query', async () => {
+    const asked = new Set<string>();
+    const PER = 20, PAGES = 50; // 1,000 films: the old 30-page cap stopped at 600
+    const svc = service({
+      keywords: Object.fromEntries(THEMES.find((t) => t.id === 'christmas')!.keywords!.map((n, i) => [n, [{ id: 9000 + i, name: n }]])),
+      discoverPaged: (p, kind) => {
+        asked.add(String(p.keywords));
+        if (kind === 'tv') return { page: 1, totalPages: 0, totalResults: 0, results: [] };
+        const pg = Number(p.page ?? 1);
+        return { page: pg, totalPages: PAGES, totalResults: PER * PAGES, results: pg > PAGES ? [] : Array.from({ length: PER }, (_, i) => mr(pg * 100 + i, `Xmas film ${pg}-${i}`, { popularity: 1000 - pg })) };
+      },
+    });
+    const first = await svc.search(sess, { q: 'christmas', pageSize: 120 });
+    expect(first.sources.upstreamTotal).toBe(1000);
+    expect([...asked].some((k) => k.split('|').length === THEMES.find((t) => t.id === 'christmas')!.keywords!.length)).toBe(true);
+    // Load more, page after page, the way the app asks: titles 841-960 on page 8, the last 40 on page 9, then the list says it is complete
+    let pg = first;
+    const seen = new Set(first.items.map((t) => t.id));
+    for (let n = 2; n <= 9; n++) {
+      pg = await svc.search(sess, { q: 'christmas', pageSize: 120, page: n });
+      pg.items.forEach((t) => seen.add(t.id));
+      if (n === 8) expect(pg.items.length).toBe(120);
+    }
+    expect(pg.items.length).toBe(40);
+    expect(seen.size).toBe(1000);
+    expect(pg.sources.complete).toBe(true);
+  });
+  it('"christmas" leads with the popular Christmas films, not a little-known special that has the word in its title', async () => {
+    const svc = service({
+      keywords: { christmas: [{ id: 207317, name: 'christmas' }] },
+      search: { christmas: [mr(5, 'Christmas Cookie Challenge', { popularity: 2 })] },
+      discover: (_p, kind) => (kind === 'movie' ? [mr(5, 'Christmas Cookie Challenge', { popularity: 2 }), mr(10719, 'Elf', { popularity: 80 }), mr(771, 'Home Alone', { popularity: 90 })] : []),
+    });
+    expect((await titles(svc, 'christmas')).slice(0, 3)).toEqual(['Home Alone', 'Elf', 'Christmas Cookie Challenge']);
   });
 });
