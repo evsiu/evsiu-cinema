@@ -50,8 +50,11 @@ test('Browse: the whole catalog, a page at a time — Load more by D-pad focus o
   await expect(cards.first()).toBeVisible();
   // the grid is windowed: the DOM holds the rows near the screen, `data-total` is how many titles are loaded (one page = 60; the next page is fetched ahead as the window nears the end)
   const loaded = async () => Number(await page.getByTestId('vgrid').getAttribute('data-total'));
-  const first = await loaded();
-  expect(first).toBeGreaterThanOrEqual(60); // page 1 (60), and the next page already fetched ahead when the list is that short
+  // page 1 (60), and the next page fetched ahead when the list is that short: read the count once that fetch-ahead has settled
+  // (read too early on a slow runner, the filter check below saw 60 before and 120 after: CI 8 Dec)
+  let first = await loaded();
+  await expect.poll(async () => { const n = await loaded(); const same = n === first; first = n; return same; }, { intervals: [600], timeout: 10_000 }).toBe(true);
+  expect(first).toBeGreaterThanOrEqual(60);
   const more = page.getByTestId('browse-load-more');
   if (await more.isVisible()) {
     await more.focus();
