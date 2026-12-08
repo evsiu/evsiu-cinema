@@ -55,7 +55,7 @@ import { crumb, sendClientLog } from '../app/crumbs';
 import { creditsStart, endOfPlay, inCredits } from '../../../shared/up-next-rules';
 import { liveResumeTarget, pauseNote, pauseTimeLeft, LiveWindowSmoother } from './liveTimeshift';
 import { QualityGovernor, levelLabel } from './qualityGovernor';
-import { nextPrewarmDue } from '../../../shared/prewarm';
+import { fetchEpisodeId, nextPrewarmDue } from '../../../shared/prewarm';
 import { PlayerVenue } from './PlayerVenue';
 import '../styles/player-browser.css';
 
@@ -371,8 +371,11 @@ export default function PlayerPage() {
         if (ready) return begin();
         // not on the NAS yet: Play goes straight to the Preparing screen (load / offload — nothing is asked, nothing is "downloaded")
         setPhase('preparing');
+        // one episode, never its season or the whole show: an episode not on the NAS is asked for by its TMDB id (a "ghost" Jellyfin
+        // episode too); with no episode known the server picks the one this profile watches next
+        const fetchId = ep ? fetchEpisodeId(t.tmdbId, ep) : undefined;
         // the item about to be prepared: its release is resolved first (a no-op when the title page already did)
-        if (ep) resolveEpisodeAhead(source, t.id, ep.id, 'play-focus');
+        if (fetchId) resolveEpisodeAhead(source, t.id, fetchId, 'play-focus');
         else resolveItemAhead(source, t.id, 'play-focus');
         cancel = source.prepare(t, (e) => {
           if (!alive) return;
@@ -402,7 +405,7 @@ export default function PlayerPage() {
           // the arr gave up: the Preparing screen says so ("Could not finish") and offers Retry / Leave; it is not a toast and a jump back
           // (that was the rule before the screen had its own failed state, and it made Retry unreachable)
           if (e.step === 'failed') setError(e.message);
-        }, { episodeId: ep?.id, season: ep?.season, lane });
+        }, { episodeId: fetchId, season: ep?.season, lane });
       } catch (e) {
         setError((e as Error).message);
         setPhase('error');
@@ -1613,7 +1616,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         return;
       }
       // an episode the title page lists as ready is still verified once; tmdbep ids are Gets
-      const epId = ep?.id ?? nextId;
+      const epId = ep ? fetchEpisodeId(title.tmdbId, ep) : nextId;
       // resolve-ahead first: the release is found and verified before the background prepare asks for the episode
       resolveEpisodeAhead(source, title.id, epId, 'next-episode');
       cancel = source.prepare(title, (ev) => {

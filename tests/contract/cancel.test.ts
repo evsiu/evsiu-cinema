@@ -398,59 +398,57 @@ describe('SEERR_WITHDRAW_ON_CANCEL (default OFF): cancelling one season also wit
   });
 });
 
-describe('PRIORITISE_FIRST_EPISODE (default OFF): a show request asks Sonarr for the first episode before the rest', () => {
+describe('No whole-show fetch (Edison, 8 Dec): a show / season request without an episode is ONE episode through Sonarr, never a Seerr request', () => {
   const run = async (body: Record<string, unknown>) => {
     const order: string[] = [];
     const real = catalog.getEpisode.bind(catalog);
     const seerrPosts = () => fakes.calls.filter((c) => c.server === 'seerr' && c.method === 'POST' && c.path === '/api/v1/request').length;
     const base = seerrPosts();
     (catalog as unknown as { getEpisode: unknown }).getEpisode = async (...a: Parameters<typeof catalog.getEpisode>) => {
-      order.push(`episode ${a[2]} (${a[4]}) seerr-posts-so-far=${seerrPosts() - base}`);
+      order.push(`episode ${a[2]} (${a[4]})`);
+      return real(...a);
+    };
+    let status = 0;
+    try {
+      const res = await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: body });
+      status = res.statusCode;
+    } finally {
+      (catalog as unknown as { getEpisode: unknown }).getEpisode = real;
+    }
+    return { order, seerr: seerrPosts() - base, status };
+  };
+  it('a season: episode 1 of that season only, no Seerr request', async () => {
+    reset();
+    const r = await run({ titleId: 'tmdb-tv-900101', seasons: [3, 2] });
+    expect(r.order).toEqual(['episode tmdbep-900101-2-1 (get)']);
+    expect(r.seerr).toBe(0);
+  });
+  it('the whole show: S1E1 only (nothing watched yet), no Seerr request; the audit says what it became', async () => {
+    reset();
+    const r = await run({ titleId: 'tmdb-tv-900101', lane: 'now' });
+    expect(r.order).toEqual(['episode tmdbep-900101-1-1 (get)']);
+    expect(r.seerr).toBe(0);
+    expect(catalog.state.audit.list({ limit: 20 }).find((x) => x.action === 'request.show-as-episode')).toMatchObject({ target: 'tmdbep-900101-1-1', ok: true });
+  });
+  it('the Preparing poll without an episode follows the episode the request became', async () => {
+    const seen: string[] = [];
+    const real = catalog.episodeStatus.bind(catalog);
+    (catalog as unknown as { episodeStatus: unknown }).episodeStatus = async (...a: Parameters<typeof catalog.episodeStatus>) => {
+      seen.push(a[2]);
       return real(...a);
     };
     try {
-      const res = await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: body });
+      const res = await app.inject({ method: 'GET', url: '/api/status/tmdb-tv-900101?heal=1', headers: H() });
       expect(res.statusCode, res.body).toBe(200);
     } finally {
-      (catalog as unknown as { getEpisode: unknown }).getEpisode = real;
+      (catalog as unknown as { episodeStatus: unknown }).episodeStatus = real;
     }
-    return { order, seerr: seerrPosts() - base };
-  };
-  it('off by default: only the Seerr request goes out', async () => {
-    reset();
-    delete process.env.PRIORITISE_FIRST_EPISODE;
-    const r = await run({ titleId: 'tmdb-tv-900101', seasons: [2] });
-    expect(r.order).toEqual([]);
-    expect(r.seerr).toBe(1);
+    expect(seen).toContain('tmdbep-900101-1-1');
   });
-  it('on: episode 1 of the lowest season asked for goes to Sonarr FIRST (before the Seerr request), then the request goes out as before', async () => {
+  it('a film still goes to Seerr as before', async () => {
     reset();
-    process.env.PRIORITISE_FIRST_EPISODE = 'on';
-    try {
-      const r = await run({ titleId: 'tmdb-tv-900101', seasons: [3, 2] });
-      expect(r.order).toEqual(['episode tmdbep-900101-2-1 (first-episode) seerr-posts-so-far=0']);
-      expect(r.seerr).toBe(1);
-      const all = await run({ titleId: 'tmdb-tv-900101' });
-      expect(all.order).toEqual(['episode tmdbep-900101-1-1 (first-episode) seerr-posts-so-far=0']);
-      expect(catalog.state.audit.list({ limit: 20 }).find((x) => x.action === 'request.first-episode')).toMatchObject({ target: expect.stringMatching(/^tmdbep-900101-/), ok: true });
-    } finally {
-      delete process.env.PRIORITISE_FIRST_EPISODE;
-    }
-  });
-  it('on, but Sonarr refuses the episode: the whole-show request still goes out (best effort)', async () => {
-    reset();
-    process.env.PRIORITISE_FIRST_EPISODE = 'on';
-    const real = catalog.getEpisode.bind(catalog);
-    (catalog as unknown as { getEpisode: unknown }).getEpisode = async () => { throw new Error('Sonarr says no'); };
-    try {
-      const before = fakes.calls.filter((c) => c.server === 'seerr' && c.method === 'POST' && c.path === '/api/v1/request').length;
-      const res = await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: { titleId: 'tmdb-tv-900101', seasons: [5] } }); // (a different key: identical requests inside 15 s are coalesced)
-      expect(res.statusCode).toBe(200);
-      expect(fakes.calls.filter((c) => c.server === 'seerr' && c.method === 'POST' && c.path === '/api/v1/request').length - before).toBe(1);
-      expect(catalog.state.audit.list({ limit: 20 }).find((x) => x.action === 'request.first-episode' && !x.ok)).toBeTruthy();
-    } finally {
-      (catalog as unknown as { getEpisode: unknown }).getEpisode = real;
-      delete process.env.PRIORITISE_FIRST_EPISODE;
-    }
+    const before = fakes.calls.filter((c) => c.server === 'seerr' && c.method === 'POST' && c.path === '/api/v1/request').length;
+    await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: { titleId: 'tmdb-movie-900002' } });
+    expect(fakes.calls.filter((c) => c.server === 'seerr' && c.method === 'POST' && c.path === '/api/v1/request').length - before).toBe(1);
   });
 });
