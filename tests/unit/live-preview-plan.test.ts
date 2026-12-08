@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FIRST_FRAME_BUDGET_MS, pickPreviewLevel, planPreviews, PREVIEW_MAX_BW, RETRY_AFTER_MS, TV_DWELL_MS } from '../../web/src/components/livePreviewPlan';
-import { PREVIEW_MAX_BW as SERVER_MAX_BW, pickStartVariant, resolveCandidate, type ResolveDeps } from '../../server/src/livestart';
+import { PREVIEW_MAX_BW as SERVER_MAX_BW, pickStartVariant, resolveCandidate, type ResolveDeps } from '../../server/src/live/livestart';
 
 const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
 

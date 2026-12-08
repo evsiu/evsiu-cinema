@@ -21,7 +21,7 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { envNumber } from './envparse';
+import { envNumber } from '../envparse';
 
 const GiB = 1024 ** 3;
 
@@ -99,8 +99,8 @@ export function parseCgroup(files: { current?: string; high?: string; max?: stri
 export const cgroupAvailable = (c: CgroupMem): number | null => (c.limit === null ? null : c.limit - c.usage + c.reclaimable);
 
 // ---------------------------------------------------------------- the controller (pure, in shared/sim/memctl.ts)
-import { DEFAULT_MEM_PARAMS, initialMemState, step, type MemMode, type MemParams, type MemState } from '../../shared/sim/memctl';
-export { DEFAULT_MEM_PARAMS, initialMemState, step, type MemInput, type MemMode, type MemParams, type MemState } from '../../shared/sim/memctl';
+import { DEFAULT_MEM_PARAMS, initialMemState, step, type MemMode, type MemParams, type MemState } from '../../../shared/sim/memctl';
+export { DEFAULT_MEM_PARAMS, initialMemState, step, type MemInput, type MemMode, type MemParams, type MemState } from '../../../shared/sim/memctl';
 
 // ---------------------------------------------------------------- wiring to the files
 

@@ -5,7 +5,7 @@ import Fastify from 'fastify';
 import sharp from 'sharp';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Portraits, MIN_BYTES, portraitSources, portraitSigValue, proxyHeadshots, registerPortraitRoute, sniff, validImage, wikiPortraitUrl } from '../../server/src/portraits';
-import { Signer } from '../../server/src/security';
+import { Signer } from '../../server/src/security/security';
 
 let png: Buffer; // a real 300x400 PNG with alpha, well over 2 KB
 beforeAll(async () => {

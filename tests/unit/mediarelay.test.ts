@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, describe, expect, it } from 'vitest';
-import { MediaRelay } from '../../server/src/mediarelay';
+import { MediaRelay } from '../../server/src/live/mediarelay';
 
 describe('MediaRelay', () => {
   const body = Buffer.from('0123456789abcdef');

@@ -1306,7 +1306,7 @@ export class MockSource implements CinemaSource {
     if (!j) throw new Error('Unknown play session');
     const net = this.mockNet();
     const elapsed = ((Date.now() - j.at) / 1000) * this.speed;
-    // a head in the RAM store lets the planner use the model prior at once (server/src/warm.ts); otherwise the first
+    // a head in the RAM store lets the planner use the model prior at once (server/src/playback/warm.ts); otherwise the first
     // ingest measurement takes ~0.6 s (NVMe-warm) or longer (cold: the first Usenet articles)
     const measuring = !j.local && !j.headLocal && elapsed < (j.measureSec ?? 0.6);
     const warmedBytes = j.local ? j.sizeBytes : Math.min(j.sizeBytes, Math.floor((net.ingest * 1e6 * elapsed) / 8));
@@ -1879,7 +1879,7 @@ export class MockSource implements CinemaSource {
   /** the demo has no head store; e2e tests read the hints */
   hintPlay(titleId: string, episodeId?: string): void {
     ((globalThis as { __evsiuHints?: unknown[] }).__evsiuHints ??= []).push({ titleId, episodeId });
-    // the BFF would now copy the head + tail into its RAM store and cache PlaybackInfo (server/src/headstore.ts)
+    // the BFF would now copy the head + tail into its RAM store and cache PlaybackInfo (server/src/playback/headstore.ts)
     this.ramWarm.add(titleId);
   }
 
@@ -1892,7 +1892,7 @@ export class MockSource implements CinemaSource {
   private ramWarm = new Set<string>();
   /**
    * Round 6: the BFF reads rclone's VFS cache metadata, so a head already on the NVMe cache plans at once like a RAM
-   * head (server/src/vfscache.ts). Off only when scripts/ttff.mjs injects __evsiuFastLoad = false (the round-5 "before" arm).
+   * head (server/src/playback/vfscache.ts). Off only when scripts/ttff.mjs injects __evsiuFastLoad = false (the round-5 "before" arm).
    */
   private nvmeMetaKnown(): boolean {
     return (globalThis as { __evsiuFastLoad?: boolean }).__evsiuFastLoad !== false;

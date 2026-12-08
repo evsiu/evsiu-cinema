@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { Warmer, warmConfigFromEnv } from '../../server/src/warm';
+import { Warmer, warmConfigFromEnv } from '../../server/src/playback/warm';
 
 const root = mkdtempSync(join(tmpdir(), 'evsiu-win-'));
 const file = join(root, 'Movie.mkv');

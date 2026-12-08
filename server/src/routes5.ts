@@ -13,8 +13,8 @@ import type { Config } from './config';
 import { HttpError } from './errors';
 import type { KeepTagSync } from './keeptag';
 import type { Actor, ProfileAdmin } from './profiles';
-import type { RateLimiter } from './ratelimit';
-import { newSecret, otpauthUri, SecretBox, verifyTotp, base32Encode } from './totp';
+import type { RateLimiter } from './security/ratelimit';
+import { newSecret, otpauthUri, SecretBox, verifyTotp, base32Encode } from './security/totp';
 import { tmdbTitleId } from './map';
 
 export interface Round5Deps {

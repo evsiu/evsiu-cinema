@@ -4,7 +4,7 @@
 // (logoScore) gave size at most +10 points while "transparent", "horizontal" and "wordmark proportions" gave +65, so a
 // 100-px wide wordmark beat a 2000-px one, and every SVG was ranked last (-100). pickBestLogo ranks by what the picture
 // can actually show on a 4K screen: vector first, then real pixel area.
-import { analyzeRgba, logoBackdrop, type LogoFields } from '../../shared/logo';
+import { analyzeRgba, logoBackdrop, type LogoFields } from '../../../shared/logo';
 
 export interface LogoCandidate { url: string; in_use?: boolean; tags?: string[]; width?: number; height?: number; format?: string | null }
 

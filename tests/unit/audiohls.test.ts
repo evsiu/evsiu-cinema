@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { AudioSidecar, SEG_SEC, audioPlaylist, audioShiftTicks, ffmpegArgs, segmentOf, shiftTfdt, withAudioRenditions } from '../../server/src/audiohls';
+import { AudioSidecar, SEG_SEC, audioPlaylist, audioShiftTicks, ffmpegArgs, segmentOf, shiftTfdt, withAudioRenditions } from '../../server/src/playback/audiohls';
 
 const MASTER = [
   '#EXTM3U',

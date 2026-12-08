@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { mkdir, readdir, readFile, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { envNum, Inflight, limiter } from './speed';
+import { envNum, Inflight, limiter } from '../speed';
 
 export const REC_RE = /^rec:([0-9a-f]{32}):(\d{1,6})$/;
 export const REC_MIN_SEC = 30;

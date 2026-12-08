@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildM3u, IptvOrg, probeStream, selectChannels, type IptvChannelRow, type IptvStreamRow } from '../../server/src/iptvorg';
+import { buildM3u, IptvOrg, probeStream, selectChannels, type IptvChannelRow, type IptvStreamRow } from '../../server/src/live/iptvorg';
 
 const cfg = { countries: ['US'], languages: [] as string[], excludeCategories: ['shop'], maxChannels: 10 };
 const ch = (id: string, over: Partial<IptvChannelRow> = {}): IptvChannelRow => ({ id, name: id, country: 'US', categories: ['news'], ...over });

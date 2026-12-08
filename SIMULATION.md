@@ -186,9 +186,9 @@ What is feasible, plainly:
 ## How the model feeds the app
 
 - **Smart start** (`shared/quality/smartstart.ts`) takes `localBytes` — what the head store (page cache or NVMe) and rclone's NVMe cache already hold — so a RAM-warm play needs no wait even for a remux, and a cold one waits only for the deficit the VBR trace says the line cannot cover.
-- **Warmer prior** (`server/src/warm.ts`) uses `usenetIngestMbps(LINE_MBPS, USENET_CONNECTIONS)` as the ingest rate before the first measurement.
-- **Head store** (`server/src/headstore.ts`) sizes heads with the same `headBytesFor(peak, 45 s)` rule and keeps the 32 MB tail, so the Cues read never goes to Usenet for a candidate title. Round 8: the files live on the NVMe cache volume and are kept warm in the page cache as far as the memory controller (`server/src/memctl.ts`) allows; head and tail are filled in parallel.
-- **Cold-start Cues read** (`server/src/warm.ts`, `WARM_TAIL_MB` = 2): `/api/play` starts reading the last 2 MiB of a cold file in parallel with the start, so the player's Cues request finds them local.
+- **Warmer prior** (`server/src/playback/warm.ts`) uses `usenetIngestMbps(LINE_MBPS, USENET_CONNECTIONS)` as the ingest rate before the first measurement.
+- **Head store** (`server/src/playback/headstore.ts`) sizes heads with the same `headBytesFor(peak, 45 s)` rule and keeps the 32 MB tail, so the Cues read never goes to Usenet for a candidate title. Round 8: the files live on the NVMe cache volume and are kept warm in the page cache as far as the memory controller (`server/src/playback/memctl.ts`) allows; head and tail are filled in parallel.
+- **Cold-start Cues read** (`server/src/playback/warm.ts`, `WARM_TAIL_MB` = 2): `/api/play` starts reading the last 2 MiB of a cold file in parallel with the start, so the player's Cues request finds them local.
 
 ## Round 8: the cold-start Cues read
 

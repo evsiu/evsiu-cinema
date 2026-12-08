@@ -12,8 +12,8 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { Inflight } from './speed';
-import { IMAGE_WIDTHS, snapWidth } from './images';
-import type { Signer } from './security';
+import { IMAGE_WIDTHS, snapWidth } from './images/images';
+import type { Signer } from './security/security';
 import { WIKI_IMG } from './wikiPhoto';
 
 export type PortraitKind = 'cutout' | 'bio' | 'crest';

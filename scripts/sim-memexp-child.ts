@@ -4,8 +4,8 @@
 //   npx tsx scripts/sim-memexp-child.ts <cgroupDir> <headsDir> <durationSec> <psiFile|none> <file>...
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { HeadStore } from '../server/src/headstore';
-import { DEFAULT_MEM_PARAMS, MemController } from '../server/src/memctl';
+import { HeadStore } from '../server/src/playback/headstore';
+import { DEFAULT_MEM_PARAMS, MemController } from '../server/src/playback/memctl';
 
 const [cg, dir, dur, psiArg, ...files] = process.argv.slice(2);
 const MiB = 1024 * 1024;

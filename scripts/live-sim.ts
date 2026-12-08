@@ -1,10 +1,10 @@
 // SIMULATION of live start-up against a local fake HLS origin (tests/helpers/fake-hls-origin.ts). It is NOT a measurement of the real
 // service: it replays the relay's start-up sequence (old: staggered playlist race, then the player's variant + segment requests to the
 // origin; new: server-side one-pass resolve with fail-fast race, remembered winner, prewarm) with the same modules the BFF uses
-// (server/src/livestart.ts), for a few origin behaviours, and prints time to first segment as the player would see it.
+// (server/src/live/livestart.ts), for a few origin behaviours, and prints time to first segment as the player would see it.
 //   npx tsx scripts/live-sim.ts [--hop 25] [--runs 3]
 // hop = browser <-> BFF round trip per request (3 requests are always needed: master, rendition playlist, first segment).
-import { planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from '../server/src/livestart';
+import { planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from '../server/src/live/livestart';
 import { startFakeHlsOrigin, type FakeChannel } from '../tests/helpers/fake-hls-origin';
 
 const arg = (n: string, d: number) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? Number(process.argv[i + 1]) : d; };

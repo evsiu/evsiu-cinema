@@ -2,7 +2,7 @@
 // assembled guide is the same object while its caches are warm (so the serialised body / ETag / brotli are reused).
 import { describe, expect, it, vi } from 'vitest';
 import { SwrCache } from '../../shared/swr';
-import { LiveTvService, programFrom } from '../../server/src/livetv';
+import { LiveTvService, programFrom } from '../../server/src/live/livetv';
 import { BigMemo } from '../../server/src/app';
 
 const prog = (i: number, ch: string) => ({

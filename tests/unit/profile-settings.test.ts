@@ -14,7 +14,7 @@ describe('profile settings store', () => {
   });
 });
 
-import { indexTvLogos } from '../../server/src/iptvorg';
+import { indexTvLogos } from '../../server/src/live/iptvorg';
 describe('tv-logos index', () => {
   it('keeps CNN and CNN International apart', () => {
     const m = indexTvLogos(['countries/world-europe/cnn-int.png', 'countries/united-states/cnn-us.png', 'countries/united-kingdom/cnn-international-uk.png']);
@@ -27,7 +27,7 @@ describe('tv-logos index', () => {
 import { playerGain } from '../../web/src/components/previewGain';
 describe('player taper', () => { it('is monotone, full at 100, silent at 0', () => { expect(playerGain(0)).toBe(0); expect(playerGain(100)).toBe(1); expect(playerGain(50)).toBeLessThan(0.4); expect(playerGain(30)).toBeLessThan(playerGain(31)); }); });
 
-import { mergeSameId, urlRank } from '../../server/src/iptvorg';
+import { mergeSameId, urlRank } from '../../server/src/live/iptvorg';
 describe('stream order of a merged channel', () => {
   it('the broadcaster\'s own feed leads and a session-bound aggregator link goes last', () => {
     const e = (url: string, alts?: string[]) => ({ id: 'BloombergTV.us', name: 'Bloomberg TV', group: 'News', country: 'US', url, quality: 480, ...(alts ? { alts } : {}) });

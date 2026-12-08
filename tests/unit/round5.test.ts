@@ -9,9 +9,9 @@ import { guideWindow, linkSportsToGuide, moveFocus, programBox, programIndexAt, 
 import { planStart } from '../../shared/quality/smartstart';
 import { CLASSES, LINES, Rng, contentTrace, headBytesFor, quantile, runCell, simulatePlay, startConns, usenetIngestMbps } from '../../shared/sim/startpath';
 import type { LiveChannel, LiveProgram, SportsEvent } from '../../shared/types';
-import { HeadStore, PlaybackInfoCache, parseRange } from '../../server/src/headstore';
-import { RateLimiter, clientIp, inCidr, networkOf } from '../../server/src/ratelimit';
-import { SecretBox, base32Decode, base32Encode, hotp, totp, verifyTotp } from '../../server/src/totp';
+import { HeadStore, PlaybackInfoCache, parseRange } from '../../server/src/playback/headstore';
+import { RateLimiter, clientIp, inCidr, networkOf } from '../../server/src/security/ratelimit';
+import { SecretBox, base32Decode, base32Encode, hotp, totp, verifyTotp } from '../../server/src/security/totp';
 
 describe('admin 2FA: TOTP', () => {
   const secret = Buffer.from('12345678901234567890');

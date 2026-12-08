@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { iptvConfigFromEnv, limitChannels, mergeExtra, parseM3u, type IptvEntry } from '../../server/src/iptvorg';
+import { iptvConfigFromEnv, limitChannels, mergeExtra, parseM3u, type IptvEntry } from '../../server/src/live/iptvorg';
 
 const e = (name: string, o: Partial<IptvEntry> = {}): IptvEntry => ({ id: name, name, group: 'News', country: 'US', url: `https://x/${name}.m3u8`, quality: 720, ...o });
 

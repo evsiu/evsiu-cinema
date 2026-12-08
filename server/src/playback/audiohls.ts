@@ -14,7 +14,7 @@
 // file's start, as Jellyfin's video), whatever the audio track's own start: every job seeks with -ss (0 included) and pads
 // the gap before a late-starting track with silence (aresample first_pts=0), instead of -copyts timestamps that the MP4
 // muxer re-based to the job's first sample (a track starting 0.5 s late played 0.5 s early). The encoder's priming lives
-// in an edit list that MSE ignores: it is baked into the fragment times and the edit list removed (server/src/fmp4.ts),
+// in an edit list that MSE ignores: it is baked into the fragment times and the edit list removed (server/src/playback/fmp4.ts),
 // and the picture's own presentation delay is added so sound lands on Jellyfin's video as every player shows it.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';

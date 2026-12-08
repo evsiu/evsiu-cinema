@@ -1,7 +1,7 @@
 # Live TV start-up (time to first frame)
 
-Branch `live`, 2026-11-02. Code: `server/src/livestart.ts` (pure core), the relay in `server/src/app.ts` (`liveRelay`, `startChannel`,
-`POST /api/live/warm`), `server/src/iptvorg.ts` (history, codec check), `web/src/player/Player.tsx`, `web/src/pages/live.tsx`,
+Branch `live`, 2026-11-02. Code: `server/src/live/livestart.ts` (pure core), the relay in `server/src/app.ts` (`liveRelay`, `startChannel`,
+`POST /api/live/warm`), `server/src/live/iptvorg.ts` (history, codec check), `web/src/player/Player.tsx`, `web/src/pages/live.tsx`,
 `shared/live/warm.ts`, `scripts/live-bench.mjs`, `scripts/live-sim.ts`.
 
 ## 1. What a tile press cost before (file:line at commit a183616)

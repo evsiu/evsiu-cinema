@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { addRange, resumeFrom, Warmer } from '../../server/src/warm';
+import { addRange, resumeFrom, Warmer } from '../../server/src/playback/warm';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const MB = 1_000_000;

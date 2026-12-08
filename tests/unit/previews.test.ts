@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ClipCache, CLIENTS, classifyFailure, expireOf, ffmpegArgs, isYouTubeKey, newerVersion, parseResolution, parseYtdlpVersion, PreviewResolver, previewStart, shaFromSums,
   TokenBucket, updateYtdlp, YtdlpBinary, ytdlpArgs,
-} from '../../server/src/previews';
+} from '../../server/src/playback/previews';
 
 const FAKE = fileURLToPath(new URL('../fixtures/fake-yt-dlp.mjs', import.meta.url));
 let log = '';
@@ -354,7 +354,7 @@ describe('yt-dlp binary and the verified self-update', () => {
 
 describe('a mux that dies part-way', () => {
   it('is answered from memory for 10 min (the client takes the YouTube fallback) instead of a new ffmpeg per ask; a dead-URL failure resolves again', async () => {
-    const { PreviewService } = await import('../../server/src/previews');
+    const { PreviewService } = await import('../../server/src/playback/previews');
     const svc = new PreviewService({ bin: 'yt-dlp', cachedBin: '/tmp/none/bin/yt-dlp', ffmpeg: 'ffmpeg', ramBytes: 1 << 20, maxMuxes: 1, maxResolves: 1, perHour: 1, autoUpdate: false, clipSec: 60, enabled: true }, { trailer: async () => undefined } as never);
     const fail = (svc.muxer as unknown as { onFail: (ck: string, e: Error, bytes: number) => void }).onFail;
     const t0 = Date.now();

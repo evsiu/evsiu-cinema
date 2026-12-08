@@ -2,7 +2,7 @@
 // and a global daily budget, persisted as a small JSON file in the cache dir.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PREWARM_TTL_MS } from '../../shared/prewarm';
+import { PREWARM_TTL_MS } from '../../../shared/prewarm';
 
 interface State {
   day: string;

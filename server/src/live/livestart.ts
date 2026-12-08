@@ -7,7 +7,7 @@
 // Nothing here lowers picture quality: the top-ranked stream keeps its head start, renditions are never filtered below the best.
 import { parseMaster } from './streamrank';
 import { looksLikePlaylist, playlistSegments } from './livehls';
-import { pickTileRung, TILE_MAX_BW } from '../../shared/live/previewDevice';
+import { pickTileRung, TILE_MAX_BW } from '../../../shared/live/previewDevice';
 
 // ---------- what the player will ask for first ----------
 

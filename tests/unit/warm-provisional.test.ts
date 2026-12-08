@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PROVISIONAL_PRIOR_SHARE, provisionalPlay } from '../../server/src/warm';
+import { PROVISIONAL_PRIOR_SHARE, provisionalPlay } from '../../server/src/playback/warm';
 import { planStart, type PlanInput } from '../../shared/quality/smartstart';
 
 const base = (avgMbps: number): PlanInput => ({ rIngest: undefined, rClient: 300, bins: [], binSec: 2, avgMbps, durationSec: 6000, startSec: 0, serverCacheBytes: 100e9 });

@@ -57,7 +57,7 @@ export function libassAssets(): Plugin {
 //  - lodash-es → web/src/vendor/lodash-lite.ts: norigin-spatial-navigation imports 12 lodash functions, and the real
 //    sortBy/filter/findKey pull lodash's whole iteratee machinery (112 KB of the entry chunk)
 //  - hls.js stays the FULL build, not hls.js/light: the light build has no alternate-audio renditions, and every converted
-//    audio track is one (the BFF's own AAC next to Jellyfin's video-only picture, server/src/audiohls.ts). With light, a film
+//    audio track is one (the BFF's own AAC next to Jellyfin's video-only picture, server/src/playback/audiohls.ts). With light, a film
 //    whose sound the browser can't decode (E-AC-3 Atmos on Chrome) played with no sound at all (7 Dec 2026).
 export const resolveAliases: AliasOptions = [
   { find: /^lodash-es$/, replacement: fileURLToPath(new URL('./src/vendor/lodash-lite.ts', import.meta.url)) },
