@@ -28,6 +28,8 @@ export interface AudioRendition {
   name: string;
   lang: string;
   isDefault: boolean;
+  /** the track's own channel count (8 = 7.1: folded down with audioFilter) */
+  channels?: number;
 }
 
 /** absolute stream time → the 0-based segment holding it */
@@ -129,22 +131,47 @@ export interface SidecarOpts {
 }
 
 /** ffmpeg command for one job: audio track `index` of `file`, from segment `startSeg` on */
-export type AudioCodec = 'aac' | 'opus';
-const audioCodecArgs = (c: AudioCodec) => (c === 'opus' ? ['-c:a', 'libopus', '-b:a', '160k'] : ['-c:a', 'aac', '-b:a', '192k']);
+// The codec follows the device (profile.ts transcodeAudioTarget): E-AC-3 where it passes through to the TV / soundbar,
+// Dolby Digital where only that does ("Soundbar audio: Dolby Digital 5.1"), AAC elsewhere.
+export type AudioCodec = 'aac' | 'opus' | 'eac3' | 'ac3';
+/** bitrates: AAC 64 kbps a channel (384 kbps for 5.1: at the old 192 kbps a 5.1 track had 32 kbps a channel), Dolby at disc rates */
+export function audioCodecArgs(c: AudioCodec, channels = 2): string[] {
+  if (c === 'opus') return ['-c:a', 'libopus', '-b:a', '160k'];
+  if (c === 'eac3') return ['-c:a', 'eac3', '-b:a', channels > 2 ? '640k' : '256k'];
+  if (c === 'ac3') return ['-c:a', 'ac3', '-b:a', channels > 2 ? '640k' : '224k'];
+  return ['-c:a', 'aac', '-b:a', `${Math.max(192, 64 * channels)}k`];
+}
+
+/** the HLS CODECS string of a rendition */
+export const CODEC_STRING: Record<AudioCodec, string> = { aac: 'mp4a.40.2', eac3: 'ec-3', ac3: 'ac-3', opus: 'opus' };
 
 /** ffmpeg's AAC encoder delay: 1024 samples at 48 kHz (Opus carries its pre-skip in dOps, which decoders apply) */
 export const AAC_PRIMING_SEC = 1024 / 48000;
+/** encoder delay per codec (measured with a click at a known sample: AAC 1024, AC-3 / E-AC-3 256) */
+export const PRIMING_SEC: Record<AudioCodec, number> = { aac: AAC_PRIMING_SEC, eac3: 256 / 48000, ac3: 256 / 48000, opus: 0 };
 
-export function ffmpegArgs(file: string, index: number, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac', channels = 2): string[] {
+/**
+ * The fold-down. ffmpeg's own 7.1 → 5.1 adds each back channel at 0.707 on top of a full-level side channel, so the
+ * surround channels peak 4.6 dB over full scale, and the float encoders keep that until the decoder clips it: crackle
+ * from the rear speakers only. A 7.1 source folds back + side at half level each instead (fronts untouched); every other
+ * fold-down (5.1 / 7.1 → stereo) is normalized so no output channel can pass full scale.
+ */
+export function audioFilter(srcChannels: number | undefined, channels: number): string {
+  const base = 'aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1';
+  return srcChannels === 8 && channels === 6 ? `pan=5.1(side)|c0=c0|c1=c1|c2=c2|c3=c3|c4<c4+c6|c5<c5+c7,${base}` : base;
+}
+
+export function ffmpegArgs(file: string, index: number, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac', channels = 2, srcChannels?: number): string[] {
   const t = startSeg * SEG_SEC;
+  const ch = codec === 'opus' ? 2 : channels;
   return [
     '-hide_banner', '-loglevel', 'error', '-nostdin',
     ...(readRate > 0 ? ['-readrate', String(readRate), '-readrate_initial_burst', '40'] : []),
     '-ss', t.toFixed(3),
     '-i', file,
     '-map', `0:${index}`, '-vn', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
-    '-af', 'aresample=async=1:min_hard_comp=0.01:first_pts=0',
-    ...audioCodecArgs(codec), '-ac', String(codec === 'aac' ? channels : 2), '-ar', '48000',
+    '-af', audioFilter(srcChannels, ch),
+    ...audioCodecArgs(codec, ch), '-ac', String(ch), '-ar', '48000',
     '-f', 'hls', '-hls_time', String(SEG_SEC), '-hls_playlist_type', 'event', '-hls_list_size', '0',
     '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments+temp_file',
     '-start_number', String(startSeg), '-hls_segment_filename', join(dir, '%d.m4s'),
@@ -197,7 +224,7 @@ export class AudioSidecar {
     const dir = this.dirFor(key);
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
-    const proc = spawn(this.ffmpeg, ffmpegArgs(file, index, seg, dir, this.readRate, this.o.codec, this.chans.get(key) ?? 2), { stdio: ['ignore', 'ignore', 'pipe'] });
+    const proc = spawn(this.ffmpeg, ffmpegArgs(file, index, seg, dir, this.readRate, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key)), { stdio: ['ignore', 'ignore', 'pipe'] });
     const job: Job = { key, dir, start: seg, proc, done: false, lastUse: this.now() };
     let err = '';
     proc.stderr?.on('data', (c: Buffer) => {
@@ -241,7 +268,7 @@ export class AudioSidecar {
         const dir = `${this.dirFor(key)}-init`;
         await rm(dir, { recursive: true, force: true });
         await mkdir(dir, { recursive: true });
-        const args = ffmpegArgs(file, index, 0, dir, 0, this.o.codec, this.chans.get(key) ?? 2);
+        const args = ffmpegArgs(file, index, 0, dir, 0, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key));
         args.splice(args.indexOf('-i') + 2, 0, '-t', '1');
         await new Promise<void>((resolve) => {
           const proc = spawn(this.ffmpeg, args, { stdio: 'ignore' });
@@ -263,9 +290,18 @@ export class AudioSidecar {
 
   private priming = new Map<string, number>();
   private chans = new Map<string, number>();
-  /** the channel count a rendition is made with (what Jellyfin would have sent: 2, or up to 6 for a surround setup); set before its first read */
-  layout(key: string, channels: number): void {
-    if (!this.chans.has(key)) this.chans.set(key, Math.max(1, Math.min(6, Math.round(channels) || 2)));
+  private src = new Map<string, number>();
+  private codecs = new Map<string, AudioCodec>();
+  private codecOf(key: string): AudioCodec {
+    return this.codecs.get(key) ?? this.o.codec ?? 'aac';
+  }
+  /** the channel count a rendition is made with (what Jellyfin would have sent: 2, or up to 6 for a surround setup), the
+   *  track's own channel count (for the fold-down) and the codec; set before its first read */
+  layout(key: string, channels: number, o: { srcChannels?: number; codec?: AudioCodec } = {}): void {
+    if (this.chans.has(key)) return;
+    this.chans.set(key, Math.max(1, Math.min(6, Math.round(channels) || 2)));
+    if (o.srcChannels) this.src.set(key, o.srcChannels);
+    if (o.codec) this.codecs.set(key, o.codec);
   }
 
   /**
@@ -280,7 +316,7 @@ export class AudioSidecar {
     const init = await readFile(initFile);
     // ffmpeg's HLS fMP4 output does not mark the AAC encoder's 1024 priming samples with an edit list (measured: every
     // sidecar path sat +21 ms late): take them from the edit list when there is one, else from the encoder
-    if (!this.priming.has(key)) this.priming.set(key, trackEdits(init)?.find((e) => e.handler === 'soun')?.mediaSec || ((this.o.codec ?? 'aac') === 'aac' ? AAC_PRIMING_SEC : 0));
+    if (!this.priming.has(key)) this.priming.set(key, trackEdits(init)?.find((e) => e.handler === 'soun')?.mediaSec || PRIMING_SEC[this.codecOf(key)]);
     if (seg === 'init') return dropEdits(init) ?? init;
     const r = await this.segment(key, file, index, seg);
     if (!r) return null;
@@ -368,6 +404,8 @@ export class AudioSidecar {
       this.inits.delete(k);
       this.priming.delete(k);
       this.chans.delete(k);
+      this.src.delete(k);
+      this.codecs.delete(k);
       void rm(`${this.dirFor(k)}-init`, { recursive: true, force: true }).catch(() => undefined);
     }
     for (const j of this.jobs.values()) if (n - j.lastUse > this.idleMs) void this.kill(j.key);

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { AudioSidecar, SEG_SEC, audioPlaylist, audioShiftTicks, ffmpegArgs, segmentOf, shiftTfdt, withAudioRenditions } from '../../server/src/playback/audiohls';
+import { AudioSidecar, CODEC_STRING, PRIMING_SEC, SEG_SEC, audioCodecArgs, audioFilter, audioPlaylist, audioShiftTicks, ffmpegArgs, segmentOf, shiftTfdt, withAudioRenditions } from '../../server/src/playback/audiohls';
 
 const MASTER = [
   '#EXTM3U',
@@ -61,11 +61,35 @@ describe('audio playlist', () => {
     // A/V sync: no -copyts (the MP4 muxer re-based it to the track's first sample); a seek from 0 too, and the gap before a
     // late-starting track filled, so segment N always starts at N x 3.84 s of the file
     expect(a).not.toContain('-copyts');
-    expect(a[a.indexOf('-af') + 1]).toBe('aresample=async=1:min_hard_comp=0.01:first_pts=0');
+    expect(a[a.indexOf('-af') + 1]).toBe('aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1');
     const z = ffmpegArgs('/m/f.mkv', 2, 0, '/d', 4);
     expect(z[z.indexOf('-ss') + 1]).toBe('0.000');
     expect(audioShiftTicks(0, 1024 / 48000, 0)).toBe(0);
     expect(audioShiftTicks(4, 1024 / 48000, 2 / 24)).toBe(Math.round((4 * SEG_SEC + 2 / 24 - 1024 / 48000) * 48000));
+  });
+});
+
+describe('rendition codec, bitrate and fold-down (rear-speaker crackle, 8 Dec)', () => {
+  it('7.1 folds back + side at half level each; other fold-downs are normalized', () => {
+    expect(audioFilter(8, 6)).toMatch(/^pan=5\.1\(side\)\|c0=c0\|c1=c1\|c2=c2\|c3=c3\|c4<c4\+c6\|c5<c5\+c7,aresample=.*rematrix_maxval=1$/);
+    expect(audioFilter(6, 2)).toBe('aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1');
+    expect(audioFilter(undefined, 6)).not.toContain('pan=');
+    const a = ffmpegArgs('/m/f.mkv', 1, 0, '/d', 4, 'aac', 6, 8);
+    expect(a[a.indexOf('-af') + 1]).toContain('pan=5.1(side)');
+    expect(a[a.indexOf('-ac') + 1]).toBe('6');
+  });
+  it('codec follows the device: E-AC-3 / Dolby Digital at disc rates, AAC 64 kbps a channel', () => {
+    expect(audioCodecArgs('aac', 2)).toEqual(['-c:a', 'aac', '-b:a', '192k']);
+    expect(audioCodecArgs('aac', 6)).toEqual(['-c:a', 'aac', '-b:a', '384k']);
+    expect(audioCodecArgs('eac3', 6)).toEqual(['-c:a', 'eac3', '-b:a', '640k']);
+    expect(audioCodecArgs('ac3', 6)).toEqual(['-c:a', 'ac3', '-b:a', '640k']);
+    const e = ffmpegArgs('/m/f.mkv', 1, 0, '/d', 4, 'eac3', 6, 6);
+    expect(e[e.indexOf('-c:a') + 1]).toBe('eac3');
+    expect(CODEC_STRING.eac3).toBe('ec-3');
+    expect(PRIMING_SEC.eac3).toBeCloseTo(256 / 48000, 6);
+    const m = withAudioRenditions(MASTER, R, 2, (x) => x, () => 'u', CODEC_STRING.eac3, 6)!;
+    expect(m).toMatch(/CODECS="[^"]*ec-3"/);
+    expect(m).not.toMatch(/CODECS="[^"]*mp4a/);
   });
 });
 
@@ -133,6 +157,13 @@ describe.skipIf(!hasFfmpeg)('AudioSidecar with real ffmpeg', () => {
     expect(tfdt(s3!)).toBeCloseTo(3 * SEG_SEC - PRIMING, 1);
     expect(side.active).toBeLessThanOrEqual(3);
   }, 60_000);
+  it('E-AC-3 renditions (devices that pass Dolby through) sit on the same timeline, with the AC-3 encoder delay', async () => {
+    side.layout('k-e', 2, { codec: 'eac3', srcChannels: 1 });
+    const init = (await side.read('k-e', file, 2, 'init'))!;
+    const s1 = (await side.read('k-e', file, 2, 1))!;
+    expect(probe(init, s1).codec_name).toBe('eac3');
+    expect(tfdt(s1)).toBeCloseTo(SEG_SEC - 256 / 48000, 3);
+  }, 60_000);
   it('an init segment in use is kept past 30 min; one unread for 30 min is swept', async () => {
     let t = 0;
     const s2 = new AudioSidecar({ cacheDir: join(dir, 'sweep'), readRate: 0, now: () => t });
@@ -178,4 +209,23 @@ describe.skipIf(!hasFfmpeg)('AudioSidecar with real ffmpeg', () => {
     expect(hz(i2, s2)).toBeGreaterThan(840);
     expect(hz(i2, s2)).toBeLessThan(920);
   }, 60_000);
+});
+
+describe.skipIf(!hasFfmpeg)('7.1 fold-down with real ffmpeg', () => {
+  const peaks = (af: string) => {
+    // a 0.9 full-scale tone in every one of the 8 channels, folded to 5.1: float samples, so nothing hides a value over 1
+    const raw = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1', '-filter_complex', `[0]volume=7.2,asplit=8[a][b][c][d][e][f][g][h];[a][b][c][d][e][f][g][h]join=inputs=8:channel_layout=7.1,${af}`, '-ac', '6', '-f', 'f32le', '-c:a', 'pcm_f32le', '-'], { maxBuffer: 64 << 20 });
+    const f = new Float32Array(raw.buffer, raw.byteOffset, raw.length / 4);
+    const p = [0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < f.length; i++) p[i % 6] = Math.max(p[i % 6], Math.abs(f[i]));
+    return p;
+  };
+  it("ffmpeg's own fold-down pushes the surround channels over full scale; ours keeps every channel at the source level", () => {
+    const old = peaks('aresample=async=1:min_hard_comp=0.01:first_pts=0');
+    expect(Math.max(old[4], old[5])).toBeGreaterThan(1.2);
+    const now = peaks(audioFilter(8, 6));
+    for (const [i, v] of now.entries()) if (i !== 3) expect(v).toBeLessThanOrEqual(0.91);
+    expect(now[4]).toBeGreaterThan(0.85); // rears not turned down
+    expect(now[0]).toBeGreaterThan(0.85); // fronts untouched
+  });
 });

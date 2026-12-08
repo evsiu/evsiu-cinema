@@ -149,7 +149,7 @@ export interface AudioPick {
  * Choose the audio track. `languages`: preference order (ISO 639-1/2), e.g. the profile's audio language then the
  * original language. Returns undefined when the item has no audio.
  */
-export function pickAudioTrack(tracks: AudioTrackInfo[], caps: MediaCaps, o: { languages?: string[] } = {}): AudioPick | undefined {
+export function pickAudioTrack(tracks: AudioTrackInfo[], caps: MediaCaps, o: { languages?: string[]; carry?: HlsCarry } = {}): AudioPick | undefined {
   if (!tracks.length) return undefined;
   // English by default: it is the last preference before the file's own default track
   const prefs = [...(o.languages ?? []), 'en'].map(lang3).filter((l) => l !== 'und');
@@ -173,7 +173,8 @@ export function pickAudioTrack(tracks: AudioTrackInfo[], caps: MediaCaps, o: { l
   // 2. best directly playable
   const scored = pool.map((t) => {
     const f = classifyAudio(t);
-    const h = deviceHandles(caps, f, t.channels);
+    const h0 = deviceHandles(caps, f, t.channels);
+    const h = h0 && (!o.carry || carried(t, o.carry)) ? h0 : null;
     return { t, f, h, score: h ? AUDIO_RANK[h.as] * 100 + Math.min(16, t.channels) + (t.isDefault ? 0.5 : 0) : -1 };
   });
   const playable = scored.filter((x) => x.h).sort((a, b) => b.score - a.score || a.t.index - b.t.index);
@@ -190,6 +191,33 @@ export function pickAudioTrack(tracks: AudioTrackInfo[], caps: MediaCaps, o: { l
   // (the same choice as profile.ts transcodeAudioTarget)
   const to: AudioFormat = caps.audio.eac3 ? 'eac3' : caps.audio.ac3 && caps.passthrough ? 'ac3' : 'aac';
   return { index: conv.t.index, format: conv.f, heard: to, mode: 'convert', reason: `${AUDIO_LABEL[conv.f]} isn't playable here, so Jellyfin converts it to ${AUDIO_LABEL[to]} ${to !== 'aac' ? '5.1' : caps.audio.maxChannels >= 6 ? '5.1' : 'stereo'}` };
+}
+
+/**
+ * What a remux / transcode (HLS) carries as is: the codecs of the transcode URL's AudioCodec list, up to its channel
+ * count. A track outside it is converted by Jellyfin even when the device could bitstream it from the file (HLS has no
+ * TrueHD / DTS), so with `carry` set such a track no longer counts as playable: a same-language track that is carried
+ * (the disc's own Dolby Digital 5.1) wins over converting TrueHD 7.1 to 5.1.
+ */
+export interface HlsCarry {
+  codecs: string[];
+  maxChannels?: number;
+}
+
+const codecFamily = (c: string) => {
+  const x = c.toLowerCase();
+  return x === 'ec-3' || x === 'ec3' ? 'eac3' : x === 'ac-3' ? 'ac3' : x === 'dca' ? 'dts' : x === 'mlp' ? 'truehd' : x;
+};
+
+const carried = (t: AudioTrackInfo, c: HlsCarry) => c.codecs.map(codecFamily).includes(codecFamily(t.codec)) && (!c.maxChannels || t.channels <= c.maxChannels);
+
+/** the HlsCarry of a Jellyfin transcode URL (undefined when the URL names no audio codecs) */
+export function hlsCarryOf(url: string | null | undefined): HlsCarry | undefined {
+  const q = new URLSearchParams((url ?? '').split('?')[1] ?? '');
+  const codecs = (q.get('AudioCodec') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (!codecs.length) return undefined;
+  const n = Number(q.get('AudioChannels') ?? q.get('TranscodingMaxAudioChannels') ?? q.get('MaxAudioChannels'));
+  return { codecs, maxChannels: Number.isFinite(n) && n > 0 ? n : undefined };
 }
 
 const channelsLabel = (ch: number) => (ch >= 8 ? '7.1' : ch >= 6 ? '5.1' : ch === 2 ? '2.0' : ch === 1 ? 'mono' : `${ch}ch`);
