@@ -115,21 +115,26 @@ export function CuratedCollectionPage() {
   const decor = useSeasonalOn();
   const def = collectionById(id);
   // a failed load (server unreachable, 5xx) is not "not enough titles": it says so and offers Try again
-  const [state, setState] = useState<{ row: Row | null; loading: boolean; error?: string }>({ row: null, loading: true });
+  const [state, setState] = useState<{ row: Row | null; loading: boolean; error?: string; hasMore?: boolean; more?: boolean }>({ row: null, loading: true });
   const [attempt, setAttempt] = useState(0);
   const [find, setFind] = useState('');
+  // the whole collection, not a sample: the first read is PAGE titles; "Show more" asks for PAGE more until the list runs out (the server says hasMore)
+  const PAGE = 120;
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => setLimit(PAGE), [def?.id, override, profile?.id]);
   useEffect(() => {
     let live = true;
-    setState({ row: null, loading: true });
+    // a bigger read keeps the titles already on screen (and the focus on them) until the longer list arrives
+    setState((st) => (limit > PAGE && st.row ? { ...st, more: true } : { row: null, loading: true }));
     if (!def || !source.getCuratedCollection) return setState({ row: null, loading: false });
     source
-      .getCuratedCollection(def.id, { limit: 120, date: override })
-      .then((r) => live && setState({ row: r.row, loading: false }))
-      .catch((e: Error) => live && setState({ row: null, loading: false, error: e.message || 'no answer' }));
+      .getCuratedCollection(def.id, { limit, date: override })
+      .then((r) => live && setState({ row: r.row, loading: false, hasMore: !!r.hasMore }))
+      .catch((e: Error) => live && setState((st) => (limit > PAGE && st.row ? { ...st, more: false, hasMore: false } : { row: null, loading: false, error: e.message || 'no answer' })));
     return () => {
       live = false;
     };
-  }, [def, source, override, profile?.id, attempt]);
+  }, [def, source, override, profile?.id, attempt, limit]);
   useInitialFocus(state.row ? 'CURATED-find' : null, [state.row === null]);
   type View = 'curated' | 'series' | 'decades' | 'new' | 'top';
   // each kind of collection opens in the view that suits it: eras by decade, franchises as series, acclaim best-first
@@ -198,7 +203,7 @@ export function CuratedCollectionPage() {
           <p className="cp-sub">{def.subtitle}</p>
           {state.row && (
             <p className="cp-stats" data-testid="curated-stats">
-              <span>{all.length} titles</span>
+              <span>{all.length}{state.hasMore ? '+' : ''} titles</span>
               {nMovies > 0 && nShows > 0 && <span>{nMovies} movies · {nShows} shows</span>}
               {years.length > 1 && <span>{Math.min(...years)}–{Math.max(...years)}</span>}
             </p>
@@ -241,6 +246,13 @@ export function CuratedCollectionPage() {
             )) : <TitleGrid items={[]} focusPrefix="CURATED" empty="Nothing in this collection matches." />
           ) : (
             <TitleGrid items={shown} focusPrefix="CURATED" empty="Nothing in this collection matches." />
+          )}
+          {state.hasMore && !find && (
+            <FocusSection focusKey="CURATED-showmore" className="cp-showmore" row>
+              <Focusable className="btn btn-pill" focusKey="CURATED-showmore-btn" onEnter={() => !state.more && setLimit((l) => l + PAGE)} testId="curated-show-more">
+                {state.more ? 'Loading more…' : 'Show more'}
+              </Focusable>
+            </FocusSection>
           )}
           {siblings.length > 0 && !find && (
             <FocusSection focusKey="CURATED-more" className="cp-more" testId="curated-more">

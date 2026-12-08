@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { SharedIndexerBudget, resetSharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
-import { Findable } from '../../server/src/findable';
+import { Findable } from '../../server/src/catalog/findable';
 
 const T = (n: number) => ({ kind: 'movie' as const, title: `Film ${n}`, year: 2020, tmdbId: n });
 function fake() {

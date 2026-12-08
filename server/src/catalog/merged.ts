@@ -3,13 +3,13 @@
 // are the pure engine in shared/catalog; this file is the Seerr backend, the Netflix fetch/match with its weekly
 // cache, and the TTLs (provider popularity 6 h, trending 1 h, Netflix weekly — keeping the last good list — and the
 // title-match cache 30 days).
-import { SwrCache } from '../../shared/swr';
-import type { Candidate } from '../../shared/catalog/merge';
-import { matchTitle, netflixKey, nextNetflixRefresh, NETFLIX_TSV, parseCountriesTsv, parseGlobalTsv, splitSeason, type NetflixEntry } from '../../shared/catalog/netflix';
-import { planHome, planService, type CatalogBackend, type DiscoverQuery, type OfficialLists, type PageRow, type ProviderMap } from '../../shared/catalog/plan';
-import { FLOORS, resolveProviders, type ServiceId } from '../../shared/catalog/services';
-import { limiter } from '../../shared/catalog/plan';
-import { SeerrError, type SeerrClient, type SeerrMovieDetails, type SeerrMovieResult, type SeerrResult, type SeerrTvDetails, type SeerrTvResult } from './seerr';
+import { SwrCache } from '../../../shared/swr';
+import type { Candidate } from '../../../shared/catalog/merge';
+import { matchTitle, netflixKey, nextNetflixRefresh, NETFLIX_TSV, parseCountriesTsv, parseGlobalTsv, splitSeason, type NetflixEntry } from '../../../shared/catalog/netflix';
+import { planHome, planService, type CatalogBackend, type DiscoverQuery, type OfficialLists, type PageRow, type ProviderMap } from '../../../shared/catalog/plan';
+import { FLOORS, resolveProviders, type ServiceId } from '../../../shared/catalog/services';
+import { limiter } from '../../../shared/catalog/plan';
+import { SeerrError, type SeerrClient, type SeerrMovieDetails, type SeerrMovieResult, type SeerrResult, type SeerrTvDetails, type SeerrTvResult } from '../upstream/seerr';
 
 export type SeerrMedia = SeerrMovieResult | SeerrTvResult;
 

@@ -9,9 +9,9 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AdminProfile, Profile } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
-import type { LiveCatalog } from '../../server/src/catalog';
+import type { LiveCatalog } from '../../server/src/catalog/catalog';
 import { loadConfig } from '../../server/src/config';
-import { renderAvatarPng } from '../../server/src/profiles';
+import { renderAvatarPng } from '../../server/src/catalog/profiles';
 import * as J from '../fixtures/jellyfin';
 import { startFakes, type Call } from './fakes';
 

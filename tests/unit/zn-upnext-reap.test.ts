@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { LiveCatalog as Catalog } from '../../server/src/catalog';
+import { LiveCatalog as Catalog } from '../../server/src/catalog/catalog';
 import { PrewarmLedger } from '../../server/src/playback/prewarm-ledger';
 
 type Any = Record<string, any>;

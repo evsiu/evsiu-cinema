@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ProgressService } from '../../server/src/progress';
+import { ProgressService } from '../../server/src/catalog/progress';
 import { StateDb } from '../../server/src/state';
 
 describe('importFromJellyfin', () => {

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../server/src/app';
-import type { LiveCatalog } from '../../server/src/catalog';
+import type { LiveCatalog } from '../../server/src/catalog/catalog';
 import { loadConfig } from '../../server/src/config';
 import { IDS } from '../fixtures/jellyfin';
 import { startFakes } from './fakes';

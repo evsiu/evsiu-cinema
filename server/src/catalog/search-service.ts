@@ -9,20 +9,21 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { allowedForProfile } from '../../shared/filters';
-import { genreById, type GenreDef } from '../../shared/genres';
-import { SearchIndex, compileQuery, compileTheme, type CompiledQuery, type Hit, type SearchDoc } from '../../shared/search/engine';
-import { fold } from '../../shared/search/text';
-import { buildSearchPage, buildThemeList, docFromSummary } from '../../shared/search/page';
-import { parseQuery } from '../../shared/search/parse';
-import { placesMatching } from '../../shared/search/places';
-import { SERVICES } from '../../shared/catalog/services';
-import { THEMES, themeById, type ThemeDef } from '../../shared/search/themes';
-import type { Person, SearchPage, SearchQuery, ThemeList, TitleSummary } from '../../shared/types';
-import type { JellyfinAdapter } from './jellyfin';
-import type { SeerrClient, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvResult } from './seerr';
+import { allowedForProfile } from '../../../shared/filters';
+import { genreById, type GenreDef } from '../../../shared/genres';
+import { SearchIndex, compileQuery, compileTheme, type CompiledQuery, type Hit, type SearchDoc } from '../../../shared/search/engine';
+import { fold } from '../../../shared/search/text';
+import { buildSearchPage, buildThemeList, docFromSummary } from '../../../shared/search/page';
+import { parseQuery } from '../../../shared/search/parse';
+import { placesMatching } from '../../../shared/search/places';
+import { SERVICES } from '../../../shared/catalog/services';
+import { THEMES, themeById, type ThemeDef } from '../../../shared/search/themes';
+import { matchEntity, type SearchEntity } from '../../../shared/search/entities';
+import type { Person, SearchPage, SearchQuery, ThemeList, TitleSummary } from '../../../shared/types';
+import type { JellyfinAdapter } from '../upstream/jellyfin';
+import type { SeerrClient, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvResult } from '../upstream/seerr';
 import { fromJellyfin, tmdbImg, tmdbPersonId } from './map';
-import { withTimeout } from './speed';
+import { withTimeout } from '../speed';
 import type { TmdbIndex } from './tmdbindex';
 
 /** what the service needs from the Catalog (kept as a port so the class is testable on its own) */
@@ -47,6 +48,10 @@ export interface SearchPorts {
   /** service id → TMDB watch-provider ids, and the household region: a search for a service's name lists what is ON that service */
   providers?: () => Promise<Record<string, number[]>>;
   region?: string;
+  /** a studio / franchise the person named: the titles of its collections (the same lists as its brand page), in page order */
+  collectionTitles?: (s: SearchSession, ids: string[]) => Promise<TitleSummary[]>;
+  /** a person the person named exactly: their films and series (TMDB combined credits), best known first */
+  personTitles?: (s: SearchSession, tmdbPersonId: number) => Promise<TitleSummary[]>;
 }
 
 export interface SearchSession {
@@ -66,6 +71,19 @@ function pickNamed(list: { id: number; name: string }[] | undefined, q: string, 
   if (!loose) return undefined;
   const words = list.filter((k) => ` ${n(k.name)} `.includes(` ${w} `)).sort((x, y) => n(x.name).length - n(y.name).length);
   return words[0]?.id ?? list.find((k) => n(k.name).startsWith(w))?.id;
+}
+
+/** "Studio Ghibli", "Pixar Animation Studios", "A24" for "ghibli" / "pixar" / "a24": the typed name plus only a house word around it */
+const HOUSE_WORDS = new Set(['studio', 'studios', 'pictures', 'films', 'film', 'entertainment', 'animation', 'productions', 'production', 'company', 'the', 'inc', 'ltd', 'llc', 'co']);
+export function isHouseName(name: string, q: string): boolean {
+  const n = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+  const want = n(q);
+  const have = n(name);
+  if (!want.length) return false;
+  for (let i = 0; i + want.length <= have.length; i++) {
+    if (want.every((w, j) => have[i + j] === w)) return have.every((w, j) => (j >= i && j < i + want.length) || HOUSE_WORDS.has(w));
+  }
+  return false;
 }
 
 // ---------- TMDB keyword ids, resolved by name once and kept on disk ----------
@@ -121,6 +139,15 @@ export class KeywordStore {
     for (const [k, v] of this.map) (v.id === null ? unresolved.push(k) : resolved++);
     return { resolved, unresolved };
   }
+}
+
+function addTitle(pool: Pool, t: TitleSummary, src: { themeId?: string; lead?: boolean; qualifies: boolean }): void {
+  const cur = pool.titles.get(t.id);
+  if (cur) {
+    if (src.themeId) cur.themes.add(src.themeId);
+    if (src.lead) cur.lead = true;
+    if (src.qualifies) cur.q = true;
+  } else pool.titles.set(t.id, { t, themes: new Set(src.themeId ? [src.themeId] : []), order: pool.titles.size, lead: !!src.lead, q: src.qualifies });
 }
 
 // ---------- the library index ----------
@@ -180,12 +207,17 @@ interface Source {
   results?: number;
   /** counted as the size of the catalogue: a service's provider list or a studio's */
   sizes?: boolean;
+  /** what this list returns belongs to the query by TMDB's own data (a keyword, a company, a provider, a genre), so a title from it needs no
+   *  matching word. A plain text search is TMDB's fuzzy title lookup: its titles count only when the words match ("a24" is not "24 Hours"). */
+  qualifies: boolean;
+  /** upstream pages per read step (default: the service's pagesPerStep) */
+  perStep?: number;
   done: boolean;
 }
 interface Pool {
   at: number;
   sources: Source[];
-  titles: Map<string, { t: TitleSummary; themes: Set<string>; order: number; lead: boolean }>;
+  titles: Map<string, { t: TitleSummary; themes: Set<string>; order: number; lead: boolean; q: boolean }>;
   people: Person[];
   pagesRead: number;
   unresolved: string[];
@@ -313,7 +345,7 @@ export class SearchService {
     return (await cs.searchKeyword(name, s.seerrUserId)).results;
   }
 
-  private async buildSources(s: SearchSession, cq: CompiledQuery, themes: ThemeDef[], rawQuery: string, genre?: GenreDef): Promise<{ sources: Source[]; unresolved: string[] }> {
+  private async buildSources(s: SearchSession, cq: CompiledQuery, themes: ThemeDef[], rawQuery: string, genre?: GenreDef, entity?: SearchEntity): Promise<{ sources: Source[]; unresolved: string[] }> {
     const cs = this.p.cs();
     if (!cs) return { sources: [], unresolved: [] };
     const sources: Source[] = [];
@@ -322,7 +354,7 @@ export class SearchService {
     const textQueries = [rawQuery, ...themes.map((t) => t.label)].filter((x) => x && !seenQ.has(fold(x)) && !!seenQ.add(fold(x)));
     for (const tq of textQueries) {
       if (tq.trim().length < 2) continue;
-      sources.push({ key: `search:${tq}`, kind: 'search', fetch: (page) => cs.search(tq, s.seerrUserId, page).catch(() => null), next: 1, total: 0, done: false });
+      sources.push({ key: `search:${tq}`, kind: 'search', qualifies: false, fetch: (page) => cs.search(tq, s.seerrUserId, page).catch(() => null), next: 1, total: 0, done: false });
     }
     // each theme: its TMDB keywords (verified ids + names resolved once and cached on disk), one discover list per media type
     for (const th of themes) {
@@ -337,24 +369,44 @@ export class SearchService {
         for (const media of ['movie', 'tv'] as const) {
           const q: Record<string, string | number> = { keywords: kw, sortBy: 'popularity.desc' };
           sources.push({
-            key: `kw:${th.id}:${media}`, kind: 'discover', media, themeId: th.id, lead: true, next: 1, total: 0, done: false,
+            key: `kw:${th.id}:${media}`, kind: 'discover', media, themeId: th.id, lead: true, qualifies: true, next: 1, total: 0, done: false,
+            fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }) : cs.discoverTv({ ...q, page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
+          });
+        }
+      }
+    }
+    // a language theme ("International"): the most popular titles in each of its original languages (one page per step: 16 lists)
+    for (const th of themes) {
+      for (const lang of th.languages ?? []) {
+        for (const media of ['movie', 'tv'] as const) {
+          const q: Record<string, string | number> = { language: lang, sortBy: 'popularity.desc' };
+          sources.push({
+            key: `lang:${th.id}:${lang}:${media}`, kind: 'discover', media, themeId: th.id, qualifies: true, perStep: 1, next: 1, total: 0, done: false,
             fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }) : cs.discoverTv({ ...q, page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
           });
         }
       }
     }
     // a plain word that is a TMDB keyword or a studio / network ("pixar", "ghibli"): its catalogue
-    if (!themes.length && rawQuery.trim().length >= 3 && cq.clauses.length) {
-      const [kw, co] = await Promise.all([cs.searchKeyword(rawQuery, s.seerrUserId).catch(() => null), cs.searchCompany(rawQuery, s.seerrUserId).catch(() => null)]);
+    // (an entity the person named is its own catalogue: only TMDB's keyword of exactly that name may add to it, never a company that merely
+    // contains the word: "marvel" is not "Marvel Knights' best of")
+    if (!themes.length && rawQuery.trim().length >= 3 && cq.clauses.length && !entity?.service) {
+      // bounded like every other upstream read: a slow Seerr lookup costs the catalogue, never the answer
+      const [kw, co] = await Promise.all([
+        withTimeout(cs.searchKeyword(rawQuery, s.seerrUserId).catch(() => null), 2500, null),
+        entity ? null : withTimeout(cs.searchCompany(rawQuery, s.seerrUserId).catch(() => null), 2500, null),
+      ]);
       const kwId = pickNamed(kw?.results, rawQuery);
-      const coId = pickNamed(co?.results, rawQuery, true);
+      // a studio's catalogue only for its own name (exact, or the name with "Studio(s) / Pictures / Films / Entertainment" around it), never a
+      // longer name that happens to contain the word
+      const coId = pickNamed(co?.results?.filter((c) => isHouseName(c.name, rawQuery)), rawQuery, true);
       if (kwId || coId) {
         for (const media of ['movie', 'tv'] as const) {
           const q: Record<string, string | number> = { sortBy: 'popularity.desc' };
           if (kwId) q.keywords = kwId;
           if (coId) q[media === 'movie' ? 'studio' : 'network'] = coId;
           sources.push({
-            key: `kw:${rawQuery}:${media}`, kind: 'discover', media, lead: !!coId, next: 1, total: 0, done: false,
+            key: `kw:${rawQuery}:${media}`, kind: 'discover', media, lead: true, qualifies: true, next: 1, total: 0, done: false,
             fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }) : cs.discoverTv({ ...q, page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
           });
         }
@@ -362,7 +414,7 @@ export class SearchService {
     }
     // a streaming service's name ("netflix", "hulu"): everything TMDB lists on that service here, not only what the company produced
     const nq = fold(rawQuery).trim();
-    const svc = nq.length >= 3 ? SERVICES.find((x) => fold(x.label) === nq || x.id === nq) : undefined;
+    const svc = entity?.service ? SERVICES.find((x) => x.id === entity.service) : !entity && nq.length >= 3 ? SERVICES.find((x) => fold(x.label) === nq || x.id === nq) : undefined;
     if (svc && this.p.providers && this.p.region) {
       const ids = ((await this.p.providers().catch(() => ({}))) as Record<string, number[]>)[svc.id];
       if (ids?.length) {
@@ -371,19 +423,19 @@ export class SearchService {
           // the same list as the service's See all: released titles on that service (nothing announced and not out yet)
           const q: Record<string, string | number> = { watchProviders: ids.join('|'), watchRegion: this.p.region, sortBy: 'popularity.desc', [media === 'movie' ? 'primaryReleaseDateLte' : 'firstAirDateLte']: today };
           sources.push({
-            key: `svc:${svc.id}:${media}`, kind: 'discover', media, lead: true, sizes: true, next: 1, total: 0, done: false,
+            key: `svc:${svc.id}:${media}`, kind: 'discover', media, lead: true, qualifies: true, sizes: true, next: 1, total: 0, done: false,
             fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }) : cs.discoverTv({ ...q, page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
           });
         }
       }
     }
     // a genre word ("comedies", "horror"): that genre, most popular first
-    if (genre) {
+    if (genre && !entity) {
       for (const media of ['movie', 'tv'] as const) {
         const gid = media === 'movie' ? genre.tmdbMovieId : genre.tmdbTvId;
         if (!gid) continue;
         sources.push({
-          key: `genre:${genre.id}:${media}`, kind: 'discover', media, next: 1, total: 0, done: false,
+          key: `genre:${genre.id}:${media}`, kind: 'discover', media, qualifies: true, next: 1, total: 0, done: false,
           fetch: (page) => (media === 'movie' ? cs.discoverMovies({ genre: gid, sortBy: 'popularity.desc', page }) : cs.discoverTv({ genre: gid, sortBy: 'popularity.desc', page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
         });
       }
@@ -400,7 +452,7 @@ export class SearchService {
       jobs.push(
         (async () => {
           const pages: number[] = [];
-          for (let i = 0; i < n && !src.done; i++) {
+          for (let i = 0; i < Math.min(n, src.perStep ?? n) && !src.done; i++) {
             const pg = src.next + i;
             if (src.total && pg > src.total) break;
             pages.push(pg);
@@ -414,14 +466,10 @@ export class SearchService {
             src.results = Math.max(src.results ?? 0, g.totalResults ?? 0);
             pool.pagesRead++;
             const media = g.results.filter((r): r is SeerrMovieResult | SeerrTvResult => r.mediaType === 'movie' || r.mediaType === 'tv' || (!!src.media && !('mediaType' in r && r.mediaType === 'person')));
-            const fixed = media.map((r) => ({ ...r, mediaType: (r as { mediaType?: string }).mediaType ?? (src.media === 'tv' ? 'tv' : 'movie') })) as (SeerrMovieResult | SeerrTvResult)[];
-            for (const t of await this.p.mapSeerr(fixed)) {
-              const cur = pool.titles.get(t.id);
-              if (cur) {
-                if (src.themeId) cur.themes.add(src.themeId);
-                if (src.lead) cur.lead = true;
-              } else pool.titles.set(t.id, { t, themes: new Set(src.themeId ? [src.themeId] : []), order: pool.titles.size, lead: !!src.lead });
-            }
+            // never an adult entry, and from a fuzzy text search never a stub (no poster and next to no votes: fan uploads, parodies, placeholders)
+            const real = media.filter((r) => !(r as { adult?: boolean }).adult && (src.qualifies || !!r.posterPath || ((r as { voteCount?: number }).voteCount ?? 0) >= 3));
+            const fixed = real.map((r) => ({ ...r, mediaType: (r as { mediaType?: string }).mediaType ?? (src.media === 'tv' ? 'tv' : 'movie') })) as (SeerrMovieResult | SeerrTvResult)[];
+            for (const t of await this.p.mapSeerr(fixed)) addTitle(pool, t, src);
             if (src.kind === 'search' && g.page === 1) {
               for (const r of g.results) {
                 if (r.mediaType !== 'person') continue;
@@ -444,7 +492,7 @@ export class SearchService {
     return added;
   }
 
-  private async pool(s: SearchSession, key: string, make: () => Promise<{ sources: Source[]; unresolved: string[] }>, need: number): Promise<Pool> {
+  private async pool(s: SearchSession, key: string, make: () => Promise<{ sources: Source[]; unresolved: string[] }>, need: number, after?: (p: Pool) => Promise<void>): Promise<Pool> {
     const ck = `${s.profile.isKids ? `kids:${s.profile.maxCert ?? ''}` : 'all'}|${key}`;
     let pool = this.pools.get(ck);
     if (pool && this.now() - pool.at > 10 * 60_000) pool = undefined;
@@ -454,9 +502,9 @@ export class SearchService {
       const mk = (async () => {
         const { sources, unresolved } = await make();
         const p: Pool = { at: this.now(), sources, titles: new Map(), people: [], pagesRead: 0, unresolved };
-        await this.readPages(p, this.pagesPerStep);
+        await Promise.all([this.readPages(p, this.pagesPerStep), after?.(p).catch(() => undefined)]);
         // every upstream read timed out or failed: a slow moment, not an empty theme. Answer with what there is but never keep it for ten minutes (the next ask reads again).
-        if (!p.pagesRead && sources.length) return p;
+        if (!p.pagesRead && !p.titles.size && sources.length) return p;
         this.pools.set(ck, p);
         if (this.pools.size > 60) this.pools.delete(this.pools.keys().next().value as string);
         return p;
@@ -471,6 +519,24 @@ export class SearchService {
     return pool;
   }
 
+  private peekPool(s: SearchSession, key: string): Pool | null {
+    const p = this.pools.get(`${s.profile.isKids ? `kids:${s.profile.maxCert ?? ''}` : 'all'}|${key}`);
+    return p && this.now() - p.at <= 10 * 60_000 ? p : null;
+  }
+
+  /** titles that belong to the query by data (an entity's collections, a person's credits) go to the front of the pool, in their own order */
+  private static lead(pool: Pool, ts: TitleSummary[]): void {
+    const rest = [...pool.titles.values()];
+    pool.titles = new Map();
+    for (const t of ts) addTitle(pool, t, { lead: true, qualifies: true });
+    for (const e of rest) {
+      const cur = pool.titles.get(e.t.id);
+      if (cur) {
+        for (const th of e.themes) cur.themes.add(th);
+      } else pool.titles.set(e.t.id, { ...e, order: pool.titles.size });
+    }
+  }
+
   // ---------- the query ----------
   async search(s: SearchSession, q: SearchQuery): Promise<SearchPage> {
     const page = Math.max(1, Math.floor(q.page ?? 1));
@@ -479,46 +545,81 @@ export class SearchService {
     if (q.theme && !theme) throw Object.assign(new Error('Unknown theme'), { statusCode: 404 });
     if (theme && theme.kids === false && s.profile.isKids) throw Object.assign(new Error('Not available on this profile'), { statusCode: 403 });
     const text = (q.q ?? '').trim().slice(0, 200);
+    // a studio, franchise or service named exactly ("marvel", "pixar movies", "star wars", "hbo"): its real catalogue, never a theme or a genre
+    const entity = theme ? undefined : matchEntity(text);
     const parsed = parseQuery(text);
-    const genre = parsed.genres[0] ? genreById(parsed.genres[0]) : undefined;
-    const cq: CompiledQuery = theme ? compileTheme(theme) : compileQuery(text);
+    const genre = !entity && parsed.genres[0] ? genreById(parsed.genres[0]) : undefined;
+    const cq: CompiledQuery = theme ? compileTheme(theme) : compileQuery(text, entity ? { themes: false } : {});
     const themes = theme ? [theme] : cq.themes.filter((h) => h.score >= 0.8 || cq.themes.length === 1).map((h) => h.theme).filter((t) => !(s.profile.isKids && t.kids === false));
     const lib = await this.library(s);
     // 1) library hits (the whole library, every field)
-    const libHits = lib.index.search(cq, { prefix: !theme });
-    const wantRemote = q.where !== 'nas' && !!this.p.cs();
+    let libHits = lib.index.search(cq, { prefix: !theme && !entity });
+    const wantRemote = !!this.p.cs();
     const needRemote = Math.max(0, page * pageSize - libHits.length) + pageSize;
-    const key = theme ? `theme:${theme.id}` : `q:${fold(text)}|${parsed.genres.join(',')}`;
-    const pool = wantRemote && (theme || cq.clauses.length) ? await this.pool(s, key, () => this.buildSources(s, cq, themes, theme ? '' : text, genre), needRemote) : null;
+    const key = theme ? `theme:${theme.id}` : entity ? `ent:${entity.id}` : `q:${fold(text)}|${parsed.genres.join(',')}`;
+    const after = async (p: Pool): Promise<void> => {
+      if (entity?.collections.length && this.p.collectionTitles) {
+        const ts = await withTimeout(this.p.collectionTitles(s, entity.collections), 8000, [] as TitleSummary[]);
+        SearchService.lead(p, ts);
+      }
+    };
+    // "On the NAS" lists library titles only, but a library title that belongs by TMDB's data (a keyword-only Christmas film) still counts:
+    // the lists already read for this query are used (never fetched just for this filter, so it stays instant)
+    const pool = !wantRemote || !(theme || cq.clauses.length) ? null : q.where === 'nas' ? this.peekPool(s, key) : await this.pool(s, key, () => this.buildSources(s, cq, themes, theme ? '' : text, genre, entity), needRemote, after);
+    // a person named exactly ("tom hanks"): their films and series lead (TMDB credits), then what else the words find
+    if (pool && !theme && !entity && !themes.length && this.p.personTitles) {
+      const who = pool.people.find((p) => fold(p.name) === fold(text));
+      const pk = `person:${who?.tmdbId}`;
+      if (who?.tmdbId && !pool.unresolved.includes(pk)) {
+        const ts = await withTimeout(this.p.personTitles(s, who.tmdbId), 6000, [] as TitleSummary[]);
+        if (ts.length) {
+          SearchService.lead(pool, ts);
+          pool.unresolved.push(pk); // marks the pool as enriched (kept with it for ten minutes)
+        }
+      }
+    }
 
-    // 2) obtainable hits: scored by the same engine; the ones TMDB itself returned for this word / keyword stay even when no word of ours matches
+    // an entity: titles in its catalogue, or carrying its name as whole words in the title (or, in the library, in the studio credits)
+    const fq = fold(text);
+    // whole words, the possessive too ("Marvel's Agents of S.H.I.E.L.D." folds to "marvels agents ...")
+    const has = (hay: string) => { const h = ` ${fold(hay)} `; return h.includes(` ${fq} `) || h.includes(` ${fq}s `); };
+    const named = (d: SearchDoc) => has(`${d.title} ${d.originalTitle ?? ''}`) || (d.studios ?? []).some(has);
+    if (entity) libHits = libHits.filter((h) => named(h.doc) || !!pool?.titles.get(h.doc.id)?.lead);
+
+    // 2) obtainable hits: scored by the same engine; the ones a TMDB list returned for this keyword / studio / theme stay even when no word of ours matches
     const have = new Set(libHits.map((h) => h.doc.id));
     const remoteDocs: SearchDoc[] = [];
     const order = new Map<string, number>();
     const lead = new Set<string>();
+    const qual = new Set<string>();
     if (pool) {
       let i = 0;
       for (const [id, e] of pool.titles) {
         if (have.has(id)) continue;
         const own = lib.index.get(id);
         if (own) {
-          // a library title TMDB lists for this word / keyword but whose own text has no match (a keyword-only Christmas film): still a library hit
-          libHits.push({ doc: { ...own, themes: [...(own.themes ?? []), ...e.themes] }, score: e.themes.size ? 8 : 4, fields: e.themes.size ? ['keywords'] : ['title'], themes: [...e.themes] });
+          // a library title a TMDB list puts under this keyword / studio but whose own text has no match (a keyword-only Christmas film): still a library hit
+          if (!e.q) continue;
+          libHits.push({ doc: { ...own, themes: [...(own.themes ?? []), ...e.themes] }, score: e.lead ? 104 : e.themes.size ? 8 : 4, fields: e.themes.size ? ['keywords'] : ['collection'], themes: [...e.themes] });
           have.add(id);
           continue;
         }
         remoteDocs.push(docFromSummary(e.t, [...e.themes]));
         order.set(id, i++);
         if (e.lead) lead.add(id);
+        if (e.q) qual.add(id);
       }
       libHits.sort((a, b) => b.score - a.score || (b.doc.popularity ?? 0) - (a.doc.popularity ?? 0));
     }
     const remoteIndex = new SearchIndex(remoteDocs);
-    const remoteHits = remoteDocs.length ? remoteIndex.search(cq, { prefix: !theme }) : [];
+    let remoteHits = remoteDocs.length ? remoteIndex.search(cq, { prefix: !theme && !entity }) : [];
+    if (entity) remoteHits = remoteHits.filter((h) => lead.has(h.doc.id) || named(h.doc));
     const matched = new Set(remoteHits.map((h) => h.doc.id));
-    const rest: Hit[] = remoteDocs.filter((d) => !matched.has(d.id)).map((d) => ({ doc: d, score: 1 - (order.get(d.id) ?? 0) / Math.max(1, remoteDocs.length) / 2, fields: ['title'], themes: [...(pool?.titles.get(d.id)?.themes ?? [])] }));
-    for (const h of [...remoteHits, ...rest]) if (lead.has(h.doc.id)) h.score += 100; // a studio's / keyword's catalogue the person typed leads
-    const remoteAll = [...remoteHits, ...rest].sort((a, b) => b.score - a.score);
+    // titles no word matched: only those a data-backed list returned (a fuzzy text lookup alone is not a match)
+    const rest: Hit[] = remoteDocs.filter((d) => !matched.has(d.id) && qual.has(d.id)).map((d) => ({ doc: d, score: 1 - (order.get(d.id) ?? 0) / Math.max(1, remoteDocs.length) / 2, fields: ['title'], themes: [...(pool?.titles.get(d.id)?.themes ?? [])] }));
+    for (const h of [...remoteHits, ...rest]) if (lead.has(h.doc.id)) h.score += 100; // a studio's / keyword's / person's catalogue the person typed leads
+    // within the lead, the catalogue's own order (release order for a saga, the brand page's order for a studio) unless a title names the query
+    const remoteAll = [...remoteHits, ...rest].sort((a, b) => b.score - a.score || (order.get(a.doc.id) ?? 0) - (order.get(b.doc.id) ?? 0));
 
     // 3) a kids profile: only obtainable titles with a known certification inside the ceiling (the library index was filtered when it was built)
     let remoteOk = remoteAll;
@@ -534,8 +635,8 @@ export class SearchService {
     }
     // 4) filters, facet counts, library-first order, sort and the page itself (shared with the demo)
     return buildSearchPage({
-      query: q, text, theme, themes, libHits, remoteHits: remoteOk, people: pool?.people, upstreamMore: !!pool?.sources.some((x) => !x.done), ...(() => { const c = catalogueSize(pool); return c ? { upstreamTotal: c.total, upstreamMovies: c.movies, upstreamShows: c.shows, upstreamCapped: c.capped, confirmed: this.p.confirmed?.(remoteOk.map((h) => h.doc.ref)) } : {}; })(),
-      places: placesMatching(text, { kids: s.profile.isKids }), didYouMean: lib.index.didYouMean(text), kids: s.profile.isKids, isNatural: parsed.isNatural,
+      query: q, text, theme, themes, libHits, remoteHits: remoteOk, people: entity ? [] : pool?.people, upstreamMore: !!pool?.sources.some((x) => !x.done), ...(() => { const c = catalogueSize(pool); return c ? { upstreamTotal: c.total, upstreamMovies: c.movies, upstreamShows: c.shows, upstreamCapped: c.capped, confirmed: this.p.confirmed?.(remoteOk.map((h) => h.doc.ref)) } : {}; })(),
+      places: entity ? undefined : placesMatching(text, { kids: s.profile.isKids }), didYouMean: entity ? null : lib.index.didYouMean(text), kids: s.profile.isKids, isNatural: parsed.isNatural,
     });
   }
 

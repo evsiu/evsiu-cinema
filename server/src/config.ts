@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { memConfigFromEnv, type MemConfig } from './playback/memctl';
-import { mergedConfigFromEnv } from './merged';
+import { mergedConfigFromEnv } from './catalog/merged';
 
 // Runtime configuration from the environment. Secrets stay on the server; the browser never sees them.
 export interface Config {

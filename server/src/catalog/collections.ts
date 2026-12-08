@@ -6,18 +6,18 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { SwrCache } from '../../shared/swr';
-import type { Candidate, MediaKind } from '../../shared/catalog/merge';
-import type { DiscoverQuery, PageRow } from '../../shared/catalog/plan';
-import { normName } from '../../shared/catalog/services';
-import { looseTitle, normTitle, sameTitle, titleQueries } from '../../shared/catalog/netflix';
-import { collectionById, dayKey, localDay, parseDateOverride, type Seed, type TitleRef } from '../../shared/catalog/collections';
-import { planCollection, type CollectionBackend, type SeedResult } from '../../shared/catalog/collections-plan';
-import { BRANDS } from '../../shared/catalog/brands';
-import type { ImageRef, Row } from '../../shared/types';
+import { SwrCache } from '../../../shared/swr';
+import type { Candidate, MediaKind } from '../../../shared/catalog/merge';
+import type { DiscoverQuery, PageRow } from '../../../shared/catalog/plan';
+import { normName } from '../../../shared/catalog/services';
+import { looseTitle, normTitle, sameTitle, titleQueries } from '../../../shared/catalog/netflix';
+import { collectionById, dayKey, localDay, parseDateOverride, type Seed, type TitleRef } from '../../../shared/catalog/collections';
+import { planCollection, type CollectionBackend, type SeedResult } from '../../../shared/catalog/collections-plan';
+import { BRANDS } from '../../../shared/catalog/brands';
+import type { ImageRef, Row } from '../../../shared/types';
 import { tmdbImg } from './map';
 import { candidateFromSeerr, seerrDiscoverParams, type MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
-import type { SeerrClient, SeerrMovieDetails, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvDetails } from './seerr';
+import type { SeerrClient, SeerrMovieDetails, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvDetails } from '../upstream/seerr';
 
 const COLLECTION_TTL = {
   discover: 6 * 3600_000,
@@ -246,10 +246,11 @@ export class CollectionsService {
     const def = collectionById(id);
     if (!def) return Promise.resolve(null);
     const at = o.date ?? this.now();
-    const limit = Math.min(100, Math.max(4, o.limit ?? 20));
+    // a collection page lists everything that fits: it asks for more ("Show more") until the list runs out, up to 1000 titles
+    const limit = Math.min(COLLECTION_PAGE_MAX, Math.max(4, o.limit ?? 20));
     const key = `row:${id}|${o.kind ?? 'all'}|${o.kids ? `kids:${o.kidsMaxCert ?? 'PG'}` : 'all'}|${dayKey(localDay(at))}|${limit}`;
     return this.rows
-      .get(key, COLLECTION_TTL.row, () => planCollection(this.backend, def, { now: at, region: this.region, kind: o.kind, kids: o.kids, kidsMaxCert: o.kidsMaxCert, limit, pages: Math.min(5, Math.ceil(limit / 20)), concurrency: o.concurrency ?? 4 }))
+      .get(key, COLLECTION_TTL.row, () => planCollection(this.backend, def, { now: at, region: this.region, kind: o.kind, kids: o.kids, kidsMaxCert: o.kidsMaxCert, limit, pages: Math.min(26, Math.ceil(limit / 40) + 1), concurrency: o.concurrency ?? 4 }))
       .then((r) => {
         // an empty answer isn't kept (Seerr may have been down); the lookups behind it are cached, so asking again is cheap
         if (!r) this.rows.invalidate(key);
@@ -257,6 +258,9 @@ export class CollectionsService {
       });
   }
 }
+
+/** the most titles one collection page lists (each planner page is 40 TMDB titles per list, so 1000 = 26 pages) */
+export const COLLECTION_PAGE_MAX = 1000;
 
 /** what the route needs from the catalog (LiveCatalog.collectionRow) */
 export interface CollectionRowSource<S> {
@@ -276,7 +280,9 @@ export function registerCollectionRoutes<S>(app: FastifyInstance, catalog: Colle
     const date = parseDateOverride(req.query.date, new Date());
     const r = await catalog.collectionRow(s, id, { kind, date, limit });
     if (r.partial) reply.header('x-evsiu-partial', '1');
-    return { id, row: r.row, partial: r.partial };
+    // a full answer may have more behind it: the page offers "Show more" (a bigger limit) until a read comes back short
+    const n = r.row?.items.length ?? 0;
+    return { id, row: r.row, partial: r.partial, hasMore: !!limit && n >= limit - 10 && limit < COLLECTION_PAGE_MAX };
   });
   /** GET /api/seasonal-filled?date= → { ids }: the in-season collections that really have titles for this profile (the Seasonal tile, page and lanes show only these) */
   app.get<{ Querystring: Record<string, string> }>('/api/seasonal-filled', async (req) => {

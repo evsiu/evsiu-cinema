@@ -48,7 +48,7 @@ describe('mergeSameId', () => {
   });
 });
 
-import { languageName, tracksFrom } from '../../server/src/map';
+import { languageName, tracksFrom } from '../../server/src/catalog/map';
 describe('track labels are language names', () => {
   it('names languages and only disambiguates duplicates', () => {
     expect(languageName('eng')).toBe('English');

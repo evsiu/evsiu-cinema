@@ -20,11 +20,11 @@ import { BaseItemKind, ItemFields, ItemFilter, ItemSortBy, MediaType, MetadataRe
 import axios, { type AxiosInstance } from 'axios';
 import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
-import { envNum, Inflight } from './speed';
-import { capsFromProbe, type ClientClass, type MediaCaps, type ProbeResults } from '../../shared/quality/caps';
-import { buildDeviceProfile as buildSharedProfile } from '../../shared/quality/profile';
-import type { Config } from './config';
-import type { IndexedItem } from './tmdbindex';
+import { envNum, Inflight } from '../speed';
+import { capsFromProbe, type ClientClass, type MediaCaps, type ProbeResults } from '../../../shared/quality/caps';
+import { buildDeviceProfile as buildSharedProfile } from '../../../shared/quality/profile';
+import type { Config } from '../config';
+import type { IndexedItem } from '../catalog/tmdbindex';
 
 export type { BaseItemDto, UserDto, MediaSegmentDto, PlaybackInfoResponse, UserItemDataDto, UserPolicy };
 

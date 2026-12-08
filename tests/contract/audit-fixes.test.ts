@@ -9,7 +9,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AdminProfile, PlaybackSession, Profile, TitleDetail } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
-import type { LiveCatalog } from '../../server/src/catalog';
+import type { LiveCatalog } from '../../server/src/catalog/catalog';
 import { loadConfig } from '../../server/src/config';
 import { Live8Store, kindFor } from '../../server/src/routes8';
 import * as J from '../fixtures/jellyfin';

@@ -6,7 +6,7 @@ Nothing here is invented: each statement was read from the code named next to it
 
 ```
 UI (Play / Get)
-  -> BFF (server/src/catalog.ts)       title not on the NAS: Seerr request (movies, whole seasons) or Sonarr direct (one episode, episodeget.ts)
+  -> BFF (server/src/catalog/catalog.ts)       title not on the NAS: Seerr request (movies, whole seasons) or Sonarr direct (one episode, episodeget.ts)
   -> Sonarr / Radarr                   monitor + search; they own the blocklist and the import
   -> Prowlarr                          fans the search out to the indexers: NZBgeek (+ Usenet-Crawler)
   -> AltMount v0.3.2                   the download client, speaks the SABnzbd API; "downloads" nothing: it STATs the articles and

@@ -14,7 +14,7 @@ import type { BrowseResult, HomeData, Row, SearchResults, ServicePage, TitleSumm
 import { certLevel } from '../../shared/filters';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
-import { usCertification } from '../../server/src/merged';
+import { usCertification } from '../../server/src/catalog/merged';
 import { IDS } from '../fixtures/jellyfin';
 import { CERT_FIXTURES, startFakes } from './fakes';
 

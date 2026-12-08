@@ -5,7 +5,7 @@ import { dedupeSameTitle, planCollection, type CollectionBackend } from '../../s
 import type { Candidate } from '../../shared/catalog/merge';
 import { looseTitle, titleHead, titleQueries } from '../../shared/catalog/netflix';
 import { auditCurated, auditTile, type TileTitle } from '../../shared/catalog/tile-audit';
-import { pickTitle } from '../../server/src/collections';
+import { pickTitle } from '../../server/src/catalog/collections';
 
 const mv = (id: number, title: string, date: string, extra: object = {}) => ({ id, mediaType: 'movie' as const, title, releaseDate: date, ...extra });
 
@@ -110,7 +110,7 @@ describe('studio rows hide posterless unreleased tiles', () => {
 
 describe('CollectionsService.backend.titles', () => {
   it('falls back to the subtitle-less query, then page 2, and fetches a pinned id directly', async () => {
-    const { CollectionsService } = await import('../../server/src/collections');
+    const { CollectionsService } = await import('../../server/src/catalog/collections');
     const calls: string[] = [];
     const seerr = {
       search: async (q: string, _u?: number, page = 1) => {
@@ -150,7 +150,7 @@ describe('the BBC page reads every BBC channel', () => {
 
 describe('CollectionsService.backend.discover', () => {
   it("the planner's page n reads TMDB pages 2n-1 and 2n (a deeper page is new titles, not pages 1-2 again)", async () => {
-    const { CollectionsService } = await import('../../server/src/collections');
+    const { CollectionsService } = await import('../../server/src/catalog/collections');
     const pages: number[] = [];
     const res = (page: number) => ({ page, totalPages: 50, results: Array.from({ length: 20 }, (_, i) => ({ id: page * 100 + i, mediaType: 'movie', title: `M${page}-${i}`, releaseDate: '2015-01-01', genreIds: [18], posterPath: '/p.jpg' })) });
     const seerr = { discoverMovies: async (p: { page: number }) => (pages.push(p.page), res(p.page)), discoverTv: async (p: { page: number }) => (pages.push(p.page), res(p.page)) };

@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
-import { seeAllFor } from '../../server/src/catalog';
+import { seeAllFor } from '../../server/src/catalog/catalog';
 import { SESSION_HEADER } from '../../shared/api';
 import { IDS } from '../fixtures/jellyfin';
 import { startFakes } from './fakes';

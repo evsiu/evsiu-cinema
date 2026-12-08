@@ -21,7 +21,7 @@ export const FILTERS: { key: keyof BrowseFilters; label: string; opts: Opt[] }[]
   { key: 'minScore', label: 'Rating', opts: [{ v: '', label: 'Any' }, { v: '6', label: '6+' }, { v: '7', label: '7+' }, { v: '8', label: '8+' }] },
   { key: 'maxRuntime', label: 'Runtime', opts: [{ v: '', label: 'Any' }, { v: '90', label: 'Under 90 min' }, { v: '120', label: 'Under 2 h' }] },
   { key: 'language', label: 'Language', opts: [{ v: '', label: 'English' }, ...[['any', 'Any language'], ['ko', 'Korean'], ['ja', 'Japanese'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['hi', 'Hindi'], ['zh', 'Chinese'], ['tr', 'Turkish'], ['sv', 'Swedish'], ['da', 'Danish'], ['ru', 'Russian'], ['ar', 'Arabic'], ['th', 'Thai'], ['nl', 'Dutch'], ['pl', 'Polish']].map(([v, label]) => ({ v: v!, label: label! }))] },
-  { key: 'where', label: 'Where', opts: [{ v: 'all', label: 'Everywhere' }, { v: 'nas', label: 'On your NAS' }] },
+  { key: 'where', label: 'Where', opts: [{ v: 'all', label: 'Everywhere' }, { v: 'nas', label: 'On your NAS' }, { v: 'ondemand', label: 'On demand' }] },
   { key: 'sort', label: 'Sort', opts: [{ v: 'popular', label: 'Popular' }, { v: 'newest', label: 'Newest' }, { v: 'oldest', label: 'Oldest' }, { v: 'score', label: 'Top rated' }, { v: 'az', label: 'A–Z' }, { v: 'added', label: 'Recently added' }] },
 ];
 
@@ -139,7 +139,8 @@ export function BrowsePage() {
   const moreOpen = more || hiddenActive > 0;
   const moreOn = hiddenActive > 0;
   const chip = (x: (typeof FILTERS)[number]) => {
-    const val = x.opts.find((o) => o.v === current(x.key))!;
+    // a link can carry a value this chip doesn't list: show the default rather than crash the page
+    const val = x.opts.find((o) => o.v === current(x.key)) ?? x.opts[0];
     const on = !!params.get(x.key);
     return (
       <Focusable key={x.key} focusKey={`FILTER-${x.key}`} className={`chip filter-chip${on ? ' active' : ''}`} onEnter={() => (x.key === 'language' ? setPick((v) => !v) : cycle(x.key))} label={`${x.label}: ${val.label}. Press to change`} testId={`filter-${x.key}`}>
