@@ -23,7 +23,8 @@ concurrency:
 jobs:
   av-sync:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # the 2 h drift clip needs about 3 h to build, transcode and measure; the 10 min clips finish well inside 90
+    timeout-minutes: ${{ fromJSON(inputs.seconds || '600') > 3600 && 240 || 90 }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
