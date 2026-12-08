@@ -50,8 +50,13 @@ GitHub Actions (android.yml)          NAS                                      T
   The app closes while it is replaced; open it again from the home screen.
 - Back on the card while downloading cancels the download. Nothing is installed without pressing Update now, and the
   download/install steps refuse to start while the native player is open.
-- Fallback: if the device refuses PackageInstaller sessions the app opens the APK with `ACTION_VIEW` through its own
-  read-only content provider (`UpdateFileProvider`, serves only the downloaded update).
+- **Fire TV (Fire OS)** skips PackageInstaller sessions and opens the APK with `ACTION_VIEW` through the app's own
+  read-only content provider (`UpdateFileProvider`, serves only the downloaded update): the same Install screen Downloader
+  uses. A session's confirm screen started from a broadcast receiver never appeared on a Fire TV Stick (2026-12-08: the
+  card said "Choose Install on the next screen" and nothing came).
+- Other devices use a session; its confirm screen is started from the Activity on screen. If the session fails plainly, or
+  (Android 11 and older) the system has not asked for the confirm click within 8 s, the app abandons it and opens the
+  `ACTION_VIEW` screen instead.
 
 ## What is manual, once
 

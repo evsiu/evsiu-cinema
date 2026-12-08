@@ -1,6 +1,7 @@
 package com.evsiu.cinema.tv
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -16,6 +17,7 @@ import com.evsiu.cinema.core.AppUpdate
 import com.evsiu.cinema.core.UpdateInfo
 import java.io.File
 import java.io.IOException
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -59,6 +61,28 @@ object Updater {
 
     @Volatile
     private var cancelled = false
+
+    /** the Activity on screen: the installer is started from it (a start from a receiver's context can be dropped on Fire OS) */
+    private var host: WeakReference<Activity>? = null
+
+    /** the session handed to PackageInstaller and the file behind it, for the ACTION_VIEW fallback */
+    @Volatile
+    private var sessionId = -1
+    @Volatile
+    private var sessionApk: File? = null
+    @Volatile
+    private var sessionInfo: UpdateInfo? = null
+
+    /** the system asked for the confirm click (or the install finished) for [sessionId] */
+    @Volatile
+    private var sessionAnswered = false
+
+    /** how long a session may stay silent before the plain "open this APK" screen is used instead */
+    private const val SESSION_WATCHDOG_MS = 8000L
+
+    /** Fire OS: its installer is reliable only through the plain "open this APK" screen (what Downloader uses) */
+    private val isFireOs: Boolean
+        get() = Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
 
     // ------------------------------------------------------------------ observers (main thread)
 
@@ -201,6 +225,7 @@ object Updater {
 
     /** Back from the "Install unknown apps" screen: carry on if the switch is on now. */
     fun onResume(ctx: Context) {
+        if (ctx is Activity) host = WeakReference(ctx)
         if (state is State.NeedsPermission && canInstall(ctx)) download(ctx)
     }
 
@@ -290,9 +315,19 @@ object Updater {
     // ------------------------------------------------------------------ install
 
     private fun install(app: Context, apk: File, info: UpdateInfo) {
+        if (isFireOs) {
+            viewFallback(app, apk, info)
+            return
+        }
         try {
-            installViaSession(app, apk)
+            sessionApk = apk
+            sessionInfo = info
+            sessionAnswered = false
+            val id = installViaSession(app, apk)
+            sessionId = id
             set(State.Installing(info))
+            // Android 11 and older always need the confirm click: no answer at all means this firmware dropped the session
+            if (Build.VERSION.SDK_INT < 31) main.postDelayed({ sessionSilent(app, id) }, SESSION_WATCHDOG_MS)
         } catch (_: IOException) {
             viewFallback(app, apk, info)
         } catch (_: SecurityException) {
@@ -306,7 +341,7 @@ object Updater {
 
     // A mutable PendingIntent is required here: the system adds the status extras (and on Android 12+ rejects an immutable one for sessions).
     @SuppressLint("UnspecifiedImmutableFlag")
-    private fun installViaSession(app: Context, apk: File) {
+    private fun installViaSession(app: Context, apk: File): Int {
         val installer = app.packageManager.packageInstaller
         for (s in installer.mySessions) {
             try {
@@ -335,6 +370,48 @@ object Updater {
             }
             session.commit(pending.intentSender)
         }
+        return id
+    }
+
+    private fun sessionSilent(app: Context, id: Int) {
+        if (id != sessionId || sessionAnswered) return
+        val apk = sessionApk ?: return
+        val info = sessionInfo ?: return
+        if (state !is State.Installing && state !is State.Available) return
+        sessionAnswered = true
+        try {
+            app.packageManager.packageInstaller.abandonSession(id)
+        } catch (_: SecurityException) {
+            // already gone
+        }
+        viewFallback(app, apk, info)
+    }
+
+    /** from [InstallResultReceiver]: the system wants the confirm click; show its screen from the Activity on screen */
+    fun confirm(ctx: Context, confirm: Intent) {
+        val app = ctx.applicationContext
+        sessionAnswered = true
+        main.post {
+            if (!startScreen(app, confirm)) {
+                val apk = sessionApk
+                val info = sessionInfo
+                if (apk != null && info != null) viewFallback(app, apk, info)
+                else installResult(app, PackageInstaller.STATUS_FAILURE, null)
+            }
+        }
+    }
+
+    /** start a system screen from the visible Activity if there is one, else from the app (new task) */
+    private fun startScreen(app: Context, intent: Intent): Boolean {
+        val a = host?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
+        return try {
+            if (a != null) a.startActivity(intent) else app.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     /** Some firmware refuses sessions from a sideloaded app: the plain "open this APK" screen does the same job. */
@@ -342,19 +419,27 @@ object Updater {
         val uri = Uri.parse("content://${app.packageName}.updates/${apk.name}")
         val view = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, APK_MIME)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            app.startActivity(view)
-            set(State.Installing(info))
-        } catch (_: ActivityNotFoundException) {
-            set(State.Failed(app.getString(R.string.update_no_installer), info))
-        } catch (_: SecurityException) {
-            set(State.Failed(app.getString(R.string.update_no_installer), info))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // called from the download thread too: Activity starts belong on the main thread
+        main.post {
+            if (startScreen(app, view)) set(State.Installing(info))
+            else set(State.Failed(app.getString(R.string.update_no_installer), info))
         }
     }
 
     /** from [InstallResultReceiver] */
     fun installResult(app: Context, status: Int, message: String?) {
+        sessionAnswered = true
+        // a plain failure from a session (not the user's Cancel, not a signature or storage problem): try the plain screen once
+        if (status == PackageInstaller.STATUS_FAILURE && sessionId != -1) {
+            val apk = sessionApk
+            val i = sessionInfo
+            sessionId = -1
+            if (apk != null && apk.isFile && i != null) {
+                viewFallback(app, apk, i)
+                return
+            }
+        }
         val info = when (val s = state) {
             is State.Installing -> s.info
             is State.Available -> s.info
