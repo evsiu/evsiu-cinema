@@ -33,6 +33,9 @@ body .sx2::before, body .sx2 .f1h::before, body .sx2.sports-page::before, body .
   color: #fff;
   border: 0 !important;
 }
+/* the managed rim (--gl-spec) is a PNG of W*dpr x H*dpr pixels: at its natural size it drew twice as large on a 2x screen (iPad, retina Mac, phones),
+   so its rounded corner cut a curved line across every pill and round button (Edison, 8 Dec). Every layer is sized to the element, never tiled */
+:root:not(.glass-lite) [style*='--gl-spec'] { background-size: 100% 100% !important; background-repeat: no-repeat !important; }
 /* the frost where the lens (the bubble refraction, glass/manager.ts) is not live; where it is, its own inline filter stays in charge */
 :root:not(.glass-lite):not([data-theme='day']) :is(.tabbar, .route-back, .icon-btn, .btn, .btn-capsule, .btn-primary, .chip:not(.on), .tab-chip, .btn-pill):not([data-gl='lens']):not([data-gl-nested]):not(.is-focused):not(:focus-visible):not(.on) {
   -webkit-backdrop-filter: blur(var(--gl-blur, 1.5px)) saturate(var(--lg-sat, 160%)) brightness(var(--lg-bri, 0.82)) !important;
