@@ -4,7 +4,8 @@
   z-index: 300; /* above the tab bar, sidebar, trailer overlay and the FLIP ghost */
   padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
   box-sizing: border-box;
-  background: rgba(0, 0, 0, 0.62);
+  /* light: the sheet is clear glass, so the page behind should still read as the page (the glass's own dimming carries the text) */
+  background: rgba(0, 0, 0, 0.3);
 }
 .modal.about-modal {
   width: min(46rem, 100%);
@@ -15,10 +16,7 @@
   overscroll-behavior: contain;
   scrollbar-width: none;
   padding: 1.6rem 1.6rem 1.4rem;
-  background: rgba(24, 26, 33, 0.9) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(1.4);
-  backdrop-filter: blur(28px) saturate(1.4);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  /* the material is the shared clear glass (glass.css READING); the old near-opaque 0.9 fill and 28 px frost are gone */
 }
 .modal.about-modal::-webkit-scrollbar { display: none; }
 .about-modal .modal-title { font-size: 1.8rem; line-height: 1.15; margin-bottom: 1rem; padding-right: 2.6rem; }

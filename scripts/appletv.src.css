@@ -42,7 +42,7 @@
 }
 
 /* the shared glass material (glass.css) reads these: no pink/blue fringe, no hairline ring, no managed rim (--gl-spec is set inline per element, hence !important) */
-.page:not(.sx2), .tabbar-wrap, .toasts, .vp, .prepare, .profiles-page, .modal, .actions-menu, .season-menu, .tmenu, .about-sheet, .reauth-sheet, .program-sheet, .top-search-sheet {
+.page:not(.sx2), .tabbar-wrap, .toasts, .vp, .prepare, .profiles-page, .modal, .actions-menu, .season-menu, .tmenu, .reauth-sheet, .program-sheet, .top-search-sheet {
   --lg-hair: transparent;
   --lg-chroma: inset 0 0 0 0 transparent;
   --lg-glow: inset 0 1px 0 rgba(215, 228, 255, 0.14);
@@ -50,7 +50,7 @@
 }
 
 /* the 1px gradient rim every .glass element paints (app.css .glass::before: white .45 -> .06 -> .22) is a white stroke: it becomes a tinted specular that only lights the top edge */
-.tabbar-wrap .glass::before, .toasts .glass::before, .vp .glass::before, .page:not(.sx2) .glass::before, .modal.glass::before, .actions-menu.glass::before, .season-menu.glass::before, .tmenu.glass::before, .about-sheet.glass::before, .reauth-sheet.glass::before, .program-sheet.glass::before, .top-search-sheet.glass::before, .vp-panel.glass::before, .vp-bottom.glass::before {
+.tabbar-wrap .glass::before, .toasts .glass::before, .vp .glass::before, .page:not(.sx2) .glass::before, .modal.glass::before, .actions-menu.glass::before, .season-menu.glass::before, .tmenu.glass::before, .reauth-sheet.glass::before, .program-sheet.glass::before, .top-search-sheet.glass::before, .vp-panel.glass::before, .vp-bottom.glass::before {
   background: linear-gradient(180deg, rgba(var(--atv-tint), 0.2), rgba(var(--atv-tint), 0) 30%);
   opacity: 1;
 }
@@ -170,7 +170,7 @@ html.kbd .page:not(.sx2) :is(.rail-chip.is-focused, .seg.is-focused, .rail-chip[
   transform: scale(1.05);
 }
 /* Effects Lite / TV flat material of the chrome: the same frosted tint, no 1px white rim */
-html.glass-lite :is(.tabbar, .phonebar, .toast, .modal, .actions-menu, .season-menu, .top-search-sheet, .about-sheet, .reauth-sheet, .program-sheet),
+html.glass-lite :is(.tabbar, .phonebar, .toast, .modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet),
 html.glass-lite .page:not(.sx2) :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule)) {
   box-shadow: var(--atv-top-light), var(--atv-shadow-card);
 }
@@ -283,7 +283,7 @@ html.kbd .lk-key.is-focused { background: var(--atv-plate-hi); color: var(--ink)
 /* ---------- 11. menus, toasts, dialogs, sheets ---------- */
 .toast { border-radius: 999px; box-shadow: var(--atv-top-light), var(--atv-shadow-plate); font-weight: 500; }
 .toast-act { background: rgba(var(--atv-tint), 0.4); color: var(--ink); font-weight: 500; }
-.modal, .actions-menu, .season-menu, .about-sheet, .reauth-sheet, .program-sheet, .tmenu, .vp-panel { border-radius: var(--atv-r-plate); border: 0; }
+.modal, .actions-menu, .season-menu, .reauth-sheet, .program-sheet, .tmenu, .vp-panel { border-radius: var(--atv-r-plate); border: 0; }
 .tmenu-h, .about-sheet .sheet-h { color: var(--ink2); font-size: 1rem; }
 
 /* ---------- 12. profiles and Prepare ---------- */
