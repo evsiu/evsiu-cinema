@@ -38,6 +38,7 @@ import { Warmer, warmConfigFromEnv } from './playback/warm';
 import { SeerrClient, seerrOptionsFromEnv } from './upstream/seerr';
 import { clientIp, inAny, networkOf, RateLimiter } from './security/ratelimit';
 import { ProfileAdmin, renderAvatarPng } from './catalog/profiles';
+import { ChannelCheck } from './live/channelcheck';
 import { IptvOrg, iptvConfigFromEnv } from './live/iptvorg';
 import { EspnSports } from './sports/espn';
 import { F1Source } from './sports/f1';
@@ -328,6 +329,15 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       });
       app.addHook('onReady', async () => org.start(() => org.register(cfg.jellyfinUrl, jf.authHeader(cfg.jellyfinApiKey)).catch((e) => app.log.warn(`iptv-org: Jellyfin registration failed: ${(e as Error).message}`))));
       app.addHook('onClose', async () => org.stop());
+      // which free channels really show a picture (server/src/live/channelcheck.ts): blank / dead ones leave the guide, and come back when they play
+      if (process.env.LIVE_CHECK !== 'off') {
+        const check = new ChannelCheck({ channels: () => org.channelStreams(), fetch: org.streamFetch(), file: join(cfg.cacheDir, 'iptv', 'channel-check.json'), log: (m) => app.log.info(m) });
+        catalog.liveHidden = check;
+        org.preferUrl = (name) => check.workingUrl(name);
+        org.checkSummary = () => check.summary();
+        app.addHook('onReady', async () => check.start());
+        app.addHook('onClose', async () => check.stop());
+      }
     }
     imageCache = new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line), new RecStills({ dir: join(cfg.cacheDir, 'recstills'), jellyfinUrl: cfg.jellyfinUrl, auth: () => jf.authHeader(cfg.jellyfinApiKey), log: (line) => app.log.warn(line) }));
     previews = registerLive(app, cfg, catalog, imageCache, fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs, egress, deps.alexaVerify);
