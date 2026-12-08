@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickBackdrop } from '../../server/src/logos';
+import { pickBackdrop } from '../../server/src/images/logos';
 
 const b = (file_path: string, o: Record<string, unknown> = {}) => ({ file_path, iso_639_1: null, vote_average: 5, vote_count: 3, width: 1920, height: 1080, ...o });
 const UHD = { width: 3840, height: 2160 };

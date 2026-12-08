@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   headStartMs, LiveHistory, pickStartVariant, planRace, PrimeCache, raceCandidates, resolveCandidate, startSegmentUrls, WarmLimiter,
   type PlanItem, type ResolveDeps, type Resolved,
-} from '../../server/src/livestart';
+} from '../../server/src/live/livestart';
 import { startFakeHlsOrigin, type FakeOrigin } from '../helpers/fake-hls-origin';
 
 const MASTER = `#EXTM3U

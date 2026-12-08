@@ -165,7 +165,7 @@ describe('live relay start-up (real BFF, fake origin)', () => {
   });
 
   it('prewarm: the guide asks, the channel is resolved ahead of the press, and the press then costs the origin nothing more; capped, and silent while anything plays', async () => {
-    const { LiveHistory } = await import('../../server/src/livestart');
+    const { LiveHistory } = await import('../../server/src/live/livestart');
     const urls = ['best'].map((s) => `http://${s}.origin.test/master.m3u8`);
     const stub = { history: new LiveHistory(), urlFor: () => urls[0], altsFor: () => [] as string[], avcUrlFor: async () => urls[0], noteHealthy: () => undefined };
     (app as unknown as { iptvOrg?: unknown }).iptvOrg = stub;
@@ -203,7 +203,7 @@ describe('live relay start-up (real BFF, fake origin)', () => {
   });
 
   it('ahead warm: the neighbour of the playing channel is resolved even though something plays, within a budget of its own; the next press finds it ready', async () => {
-    const { LiveHistory } = await import('../../server/src/livestart');
+    const { LiveHistory } = await import('../../server/src/live/livestart');
     // its own origin: 'alt' segments fetched by the earlier tests stay in the segment cache while the live window has not moved (4 s), and a cache hit never reaches the origin
     const urls = ['nbr'].map((s) => `http://${s}.origin.test/master.m3u8`);
     const stub = { history: new LiveHistory(), urlFor: () => urls[0], altsFor: () => [] as string[], avcUrlFor: async () => urls[0], noteHealthy: () => undefined };

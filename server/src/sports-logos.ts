@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { logoUpstream, validLogoRef, LOGO_DIRS, type LogoRef, type LogoScope } from '../../shared/sports-art';
 import { Inflight } from './speed';
-import { IMAGE_WIDTHS, snapWidth } from './images';
+import { IMAGE_WIDTHS, snapWidth } from './images/images';
 import { sniff } from './portraits';
 
 export const LOGO_MIN_BYTES = 300;

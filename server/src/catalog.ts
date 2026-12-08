@@ -1,11 +1,11 @@
 // LiveCatalog: the BFF's brain. Merges Jellyfin (what is on the NAS, users, playback) with Seerr (all of TMDB,
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
 import { LandingScan } from './pipeline/landing-scan';
-import type { TrackEdit } from './fmp4';
+import type { TrackEdit } from './playback/fmp4';
 import { rankRelated } from '../../shared/catalog/related';
 import { BRANDS } from '../../shared/catalog/brands';
 import { seasonalNow } from '../../shared/catalog/collections';
-import { relayPath } from './livehls';
+import { relayPath } from './live/livehls';
 import { randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../shared/facts';
 import { SwrCache, TTL } from '../../shared/swr';
@@ -16,7 +16,7 @@ import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../shared/
 import { audioLabel, codecLabel, rangeLabel, resLabel } from '../../shared/quality/path';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
 import { audioTracksFromStreams, lang2, pickAudioTrack } from '../../shared/quality/audio';
-import { vfsCacheConfigFromEnv, vfsCachedBytes } from './vfscache';
+import { vfsCacheConfigFromEnv, vfsCachedBytes } from './playback/vfscache';
 import type { IndexEntry } from '../../shared/search/local-index';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
@@ -39,12 +39,12 @@ import type { Config } from './config';
 import { JellyfinAdapter, resolveCaps, type ClientCaps } from './jellyfin';
 import { TmdbIndex } from './tmdbindex';
 import { Findable } from './findable';
-import { Warmer, warmConfigFromEnv, type WarmStatus } from './warm';
-import { loadSecret } from './security';
-import { PlayTokenStore, SessionStore } from './sessions';
-import { PrewarmLedger } from './prewarm-ledger';
+import { Warmer, warmConfigFromEnv, type WarmStatus } from './playback/warm';
+import { loadSecret } from './security/security';
+import { PlayTokenStore, SessionStore } from './security/sessions';
+import { PrewarmLedger } from './playback/prewarm-ledger';
 import type { ClientClass } from '../../shared/quality/caps';
-import type { AudioRendition } from './audiohls';
+import type { AudioRendition } from './playback/audiohls';
 import { baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../shared/quality/path';
 import { allowedRanges } from '../../shared/quality/profile';
 import {
@@ -57,7 +57,7 @@ import { SearchService } from './search-service';
 import { pageFromLegacy } from '../../shared/search/page';
 import { THEMES, themesInSeason } from '../../shared/search/themes';
 import type { CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../shared/types';
-import { TmdbLogos } from './logos';
+import { TmdbLogos } from './images/logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from './pipeline/episodeget';
 import { arrStatusConfigFromEnv } from './arr/arrstatus';
@@ -83,10 +83,10 @@ import { ATTRIBUTION, CATEGORIES, serviceById, type ServiceId } from '../../shar
 import { SeerrClient, type SeerrMediaInfo, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError } from './seerr';
 import { StateDb } from './state';
 import { HttpError } from './errors';
-import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from './headstore';
-import { LiveTvService } from './livetv';
+import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from './playback/headstore';
+import { LiveTvService } from './live/livetv';
 import type { PlaybackInfoResponse, UserDto } from './jellyfin';
-import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from './play-latency';
+import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from './playback/play-latency';
 import type { MediaCaps } from '../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
 import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type LedgerRow } from '../../shared/ledger';
@@ -128,9 +128,9 @@ export interface PlayToken {
   /** live TV direct path: the channel's own HLS URL, relayed by /api/livehls (no Jellyfin transcode) */
   liveUrl?: string;
   liveName?: string;
-  /** a muted live tile preview (the Live strip): not a screen, resolved at a tile-sized rendition (server/src/livestart.ts PREVIEW_MAX_BW) */
+  /** a muted live tile preview (the Live strip): not a screen, resolved at a tile-sized rendition (server/src/live/livestart.ts PREVIEW_MAX_BW) */
   livePreview?: boolean;
-  /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/audiohls.ts); memory only */
+  /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/playback/audiohls.ts); memory only */
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
   av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts' };
@@ -2761,7 +2761,7 @@ export class LiveCatalog {
     const streams = src.MediaStreams ?? item.MediaStreams ?? [];
     const tracks = tracksFrom(item, streams, stream, src.Id);
     // Gapless audio languages: a transcoded (HLS) play of a file with 2+ audio tracks is served as ONE master playlist with
-    // every language as its own rendition (server/src/audiohls.ts), so switching language never reloads the stream.
+    // every language as its own rendition (server/src/playback/audiohls.ts), so switching language never reloads the stream.
     // Skipped for live TV, direct play, previews/trailers, Samsung's AVPlay (its own audio picker), a file this server cannot read itself, and MULTI_AUDIO=off.
     let multiGate: string | null = multiAudioGate({ protocol, isLive, preview, transcodingUrl: src.TranscodingUrl, path: src.Path, audioTracks: tracks.audio.length, clientClass: o.clientClass, env: process.env.MULTI_AUDIO, audioCodec: streams.find((x) => x.Type === 'Audio' && x.Index === (audioIndex ?? audioChoice?.index ?? tracks.audio.find((t) => t.isDefault)?.index ?? tracks.audio[0]?.index))?.Codec ?? undefined });
     if (!multiGate) {

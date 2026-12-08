@@ -1,5 +1,5 @@
 // Round 9: the width the app asks the image proxy for is ≥ CSS px × DPR × the largest on-screen scale, rounded up to
-// one of the proxy's size classes (which must match server/src/images.ts).
+// one of the proxy's size classes (which must match server/src/images/images.ts).
 import { describe, expect, it, vi } from 'vitest';
 import { IMAGE_WIDTHS, measureWidth, requestWidth } from '../../web/src/art/sizes';
 import { readFileSync } from 'node:fs';
@@ -33,8 +33,8 @@ describe('requestWidth', () => {
           if (css * dpr * scale <= 3840) expect(w).toBeGreaterThanOrEqual(Math.ceil(css * dpr * scale));
         }
   });
-  it('the classes match the proxy’s (server/src/images.ts)', () => {
-    const src = readFileSync(new URL('../../server/src/images.ts', import.meta.url), 'utf8');
+  it('the classes match the proxy’s (server/src/images/images.ts)', () => {
+    const src = readFileSync(new URL('../../server/src/images/images.ts', import.meta.url), 'utf8');
     const m = src.match(/IMAGE_WIDTHS = \[([\d,\s]+)\]/);
     expect(m).toBeTruthy();
     expect(m![1].split(',').map((x) => Number(x.trim()))).toEqual([...IMAGE_WIDTHS]);

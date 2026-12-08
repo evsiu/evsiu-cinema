@@ -22,7 +22,7 @@ describe('planBreaks', () => {
   });
 });
 
-import { markAdSegments, rewritePlaylist } from '../../server/src/livehls';
+import { markAdSegments, rewritePlaylist } from '../../server/src/live/livehls';
 import { cueFromTags } from '../../web/src/player/ads';
 describe('tagging stitched ads in a playlist', () => {
   const pl = (segs: string[]) => ['#EXTM3U', '#EXT-X-TARGETDURATION:5', '#EXT-X-MEDIA-SEQUENCE:7', ...segs.flatMap((u) => ['#EXT-X-KEY:METHOD=NONE', '#EXTINF:5,', u]), ''].join('\n');

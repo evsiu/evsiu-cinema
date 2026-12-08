@@ -15,13 +15,13 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { TitleSummary } from '../../shared/types';
-import { chooseFrom, normalizeTitle, parseSpoken, pickTitle, spokenName, type Candidate, type SpokenRequest } from '../../shared/voice-match';
+import type { TitleSummary } from '../../../shared/types';
+import { chooseFrom, normalizeTitle, parseSpoken, pickTitle, spokenName, type Candidate, type SpokenRequest } from '../../../shared/voice-match';
 import { makeVerifier, type AlexaEnvelope } from './alexa-verify';
-import type { LiveCatalog, Session } from './catalog';
-import type { Config } from './config';
-import { HttpError } from './errors';
-import { RateLimiter } from './ratelimit';
+import type { LiveCatalog, Session } from '../catalog';
+import type { Config } from '../config';
+import { HttpError } from '../errors';
+import { RateLimiter } from '../security/ratelimit';
 
 // ---------------------------------------------------------------- configuration
 

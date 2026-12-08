@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { StateDb } from '../../server/src/state';
-import { TmdbLogos, pickLogo, pickLatinLogo } from '../../server/src/logos';
+import { TmdbLogos, pickLogo, pickLatinLogo } from '../../server/src/images/logos';
 
 describe('pickLogo', () => {
   it('prefers English, then the most-voted, then the widest; rejects non-English-only art', () => {

@@ -948,13 +948,13 @@ export class LiveSource implements CinemaSource {
       if (mine && Object.keys(mine).length) void this.call(API.settings, { method: 'PUT', body: JSON.stringify({ settings: mine }), background: true }).catch(() => undefined);
     }
   }
-  /** Alexa / voice: commands queued for this profile (server/src/alexa.ts), consumed once. Empty unless Alexa is enabled and linked. */
+  /** Alexa / voice: commands queued for this profile (server/src/voice/alexa.ts), consumed once. Empty unless Alexa is enabled and linked. */
   async voicePending(): Promise<import('../../voice/voice').VoiceCommand[]> {
     const r = await this.call<{ commands: import('../../voice/voice').VoiceCommand[] }>('/api/voice/pending', { background: true });
     return r.commands || [];
   }
 
-  /** Alexa set-up state for Settings (server/src/alexa.ts AlexaStatus) */
+  /** Alexa set-up state for Settings (server/src/voice/alexa.ts AlexaStatus) */
   voiceStatus(): Promise<import('../../voice/voice').VoiceStatus> {
     return this.call('/api/alexa/status', { background: true });
   }

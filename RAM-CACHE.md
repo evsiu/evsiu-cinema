@@ -54,7 +54,7 @@ Those need hours of pre-warm (or the "Play now" lane's WEB-DL).
 
 ## The head store (BFF, round 8)
 
-`server/src/headstore.ts` + `server/src/memctl.ts`, enabled by default in `MODE=live`.
+`server/src/playback/headstore.ts` + `server/src/playback/memctl.ts`, enabled by default in `MODE=live`.
 
 - **What is kept**: for each candidate title, the first `HEADSTORE_HEAD_SEC` (45) seconds at the file's peak bitrate
   (from Jellyfin's media info; 1.6 × the average when unknown, capped at 120 Mbps) and the last `HEADSTORE_TAIL_MB`
@@ -85,12 +85,12 @@ Those need hours of pre-warm (or the "Play now" lane's WEB-DL).
 - **Smart start**: the planner (`shared/quality/smartstart.ts`) receives `localBytes` (what the head store holds), so a
   head-store remux needs no head-start wait even when the line could not keep up on its own.
 - **Cold plays**: `/api/play` starts reading the last `WARM_TAIL_MB` (2) MiB of the file in parallel with the start
-  (`server/src/warm.ts`), unless the head store has the tail. Saves ≈ 0.3–0.4 s at p50 on cold WEB-DL starts on the
+  (`server/src/playback/warm.ts`), unless the head store has the tail. Saves ≈ 0.3–0.4 s at p50 on cold WEB-DL starts on the
   median line (SIMULATION.md "the cold-start Cues read").
 
 ## The elastic memory controller
 
-`server/src/memctl.ts` (decision function `step` in `shared/sim/memctl.ts`, shared with the pressure simulation).
+`server/src/playback/memctl.ts` (decision function `step` in `shared/sim/memctl.ts`, shared with the pressure simulation).
 Every `MEM_INTERVAL_MS` (2 000) it reads:
 
 | Source | Env (deploy/compose.yml) | Used as |

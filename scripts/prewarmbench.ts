@@ -6,7 +6,7 @@ import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { ImageCache } from '../server/src/images';
+import { ImageCache } from '../server/src/images/images';
 import { loadConfig } from '../server/src/config';
 
 const dir = process.argv[2]!;

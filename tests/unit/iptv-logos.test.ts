@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IptvOrg } from '../../server/src/iptvorg';
+import { IptvOrg } from '../../server/src/live/iptvorg';
 
 describe('channel logos are served from our own cache', () => {
   it('rewrites logos (vector ones too: rendered to PNG when cached), fetches each logo once and negative-caches refusals', async () => {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { LiveCatalog as Catalog } from '../../server/src/catalog';
-import { PrewarmLedger } from '../../server/src/prewarm-ledger';
+import { PrewarmLedger } from '../../server/src/playback/prewarm-ledger';
 
 type Any = Record<string, any>;
 const EP = 'tmdb-tv-7:tmdbep-7-1-3';
