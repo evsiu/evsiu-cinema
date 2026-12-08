@@ -4,7 +4,7 @@
 import { isOnNas } from '../../../../shared/filters';
 import { SearchIndex, compileQuery, compileTheme } from '../../../../shared/search/engine';
 import { buildSearchPage, buildThemeList, docFromSummary } from '../../../../shared/search/page';
-import { parseQuery } from '../../../../shared/search/parse';
+import { describeQuery, parseQuery } from '../../../../shared/search/parse';
 import { placesMatching } from '../../../../shared/search/places';
 import { themeById, themesInSeason } from '../../../../shared/search/themes';
 import type { CatalogCoverage, Person, Row, SearchPage, SearchQuery, ThemeList, TitleSummary } from '../../../../shared/types';
@@ -65,7 +65,7 @@ export class SearchMock {
     const hits = this.index().search(cq, { prefix: !theme });
     return buildSearchPage({
       query: q, text, theme, themes, libHits: hits.filter((h) => h.doc.library), remoteHits: hits.filter((h) => !h.doc.library), people: this.i.people(),
-      upstreamMore: false, places: placesMatching(text, { kids: this.i.kids() }), didYouMean: this.index().didYouMean(text), kids: this.i.kids(), isNatural: parsed.isNatural,
+      upstreamMore: false, places: placesMatching(text, { kids: this.i.kids() }), didYouMean: this.index().didYouMean(text), kids: this.i.kids(), isNatural: parsed.isNatural, interpretation: parsed.isNatural ? describeQuery(parsed) : undefined,
     });
   }
 

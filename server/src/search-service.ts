@@ -14,7 +14,7 @@ import { genreById, type GenreDef } from '../../shared/genres';
 import { SearchIndex, compileQuery, compileTheme, type CompiledQuery, type Hit, type SearchDoc } from '../../shared/search/engine';
 import { fold } from '../../shared/search/text';
 import { buildSearchPage, buildThemeList, docFromSummary } from '../../shared/search/page';
-import { parseQuery } from '../../shared/search/parse';
+import { describeQuery, parseQuery } from '../../shared/search/parse';
 import { placesMatching } from '../../shared/search/places';
 import { SERVICES } from '../../shared/catalog/services';
 import { THEMES, themeById, type ThemeDef } from '../../shared/search/themes';
@@ -535,7 +535,7 @@ export class SearchService {
     // 4) filters, facet counts, library-first order, sort and the page itself (shared with the demo)
     return buildSearchPage({
       query: q, text, theme, themes, libHits, remoteHits: remoteOk, people: pool?.people, upstreamMore: !!pool?.sources.some((x) => !x.done), ...(() => { const c = catalogueSize(pool); return c ? { upstreamTotal: c.total, upstreamMovies: c.movies, upstreamShows: c.shows, upstreamCapped: c.capped, confirmed: this.p.confirmed?.(remoteOk.map((h) => h.doc.ref)) } : {}; })(),
-      places: placesMatching(text, { kids: s.profile.isKids }), didYouMean: lib.index.didYouMean(text), kids: s.profile.isKids, isNatural: parsed.isNatural,
+      places: placesMatching(text, { kids: s.profile.isKids }), didYouMean: lib.index.didYouMean(text), kids: s.profile.isKids, isNatural: parsed.isNatural, interpretation: parsed.isNatural ? describeQuery(parsed) : undefined,
     });
   }
 

@@ -62,6 +62,8 @@ export interface PageInput {
   didYouMean?: string | null;
   kids?: boolean;
   isNatural?: boolean;
+  /** what a natural query was read as ("1990s · Sci-Fi"), shown above the results */
+  interpretation?: string;
 }
 
 export function buildSearchPage(i: PageInput): SearchPage {
@@ -106,6 +108,7 @@ export function buildSearchPage(i: PageInput): SearchPage {
     sources: { library: i.libHits.length, obtainable: i.remoteHits.length, complete: !i.upstreamMore, ...(i.upstreamMore && i.upstreamTotal ? { upstreamTotal: i.upstreamTotal, upstreamMovies: i.upstreamMovies, upstreamShows: i.upstreamShows, upstreamCapped: i.upstreamCapped, confirmed: i.confirmed } : {}) },
   };
   if (i.theme) out.theme = themeChip(i.theme);
+  if (i.interpretation) out.interpretation = i.interpretation;
   if (page === 1) {
     out.themes = i.themes.map((t) => themeChip(t));
     const related = i.theme ? (i.theme.related ?? []).map((id) => themeById(id)).filter((t): t is ThemeDef => !!t) : suggestThemes(i.text, 10, i.themes);

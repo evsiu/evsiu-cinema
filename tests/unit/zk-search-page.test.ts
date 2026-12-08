@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { SearchIndex, compileQuery, compileTheme } from '../../shared/search/engine';
 import { buildSearchPage, buildThemeList, docFromSummary } from '../../shared/search/page';
 import { themeById } from '../../shared/search/themes';
+import { describeQuery, parseQuery } from '../../shared/search/parse';
 import { balanceRows } from '../../shared/rows';
 import { synthChristmas } from '../../web/src/data/mock/searchMock';
 import type { Row } from '../../shared/types';
@@ -73,5 +74,18 @@ describe('Home rails', () => {
     const shared = ['a', 'b', 'c', 'd', 'e', 'f'];
     const rows = balanceRows([mk('trending', shared), mk('season-christmas', shared), mk('trending2', shared), mk('x-other', shared)]);
     expect(rows.find((r) => r.id === 'season-christmas')?.items).toHaveLength(6);
+  });
+});
+
+describe('natural queries say how they were read', () => {
+  it('"90s sci-fi" carries "1990s · Sci-Fi" for the Showing line; a plain word carries none', () => {
+    const page = (q: string) => {
+      const cq = compileQuery(q);
+      const hits = idx.search(cq, { prefix: true });
+      const parsed = parseQuery(q);
+      return buildSearchPage({ query: { q }, text: q, themes: [], libHits: hits.filter((h) => h.doc.library), remoteHits: hits.filter((h) => !h.doc.library), upstreamMore: false, isNatural: parsed.isNatural, interpretation: parsed.isNatural ? describeQuery(parsed) : undefined });
+    };
+    expect(page('90s sci-fi').interpretation).toContain('1990s · Sci-Fi');
+    expect(page('christmas').interpretation).toBeUndefined();
   });
 });
