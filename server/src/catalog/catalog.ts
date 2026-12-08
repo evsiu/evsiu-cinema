@@ -2808,7 +2808,8 @@ export class LiveCatalog {
         ptok.multi = {
           file: mPath,
           durationSec: dur,
-          renditions: tracks.audio.map((a) => ({ index: a.index, name: a.label, lang: a.language, isDefault: a.index === chosen, channels: streams.find((x) => x.Type === 'Audio' && x.Index === a.index)?.Channels ?? undefined, map: fileAudioSpec(streams, a.index) })),
+          // only tracks inside the file (an external audio file can't be read by the sidecar's -map): fileAudioSpec is undefined for those
+          renditions: tracks.audio.filter((a) => fileAudioSpec(streams, a.index)).map((a) => ({ index: a.index, name: a.label, lang: a.language, isDefault: a.index === chosen, channels: streams.find((x) => x.Type === 'Audio' && x.Index === a.index)?.Channels ?? undefined, map: fileAudioSpec(streams, a.index) })),
           selected: chosen,
           jfPath: m[1],
           jfQuery: m[2].replace(/(^|&)(api_key|ApiKey)=[^&]*/gi, ''),
