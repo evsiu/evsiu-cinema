@@ -8,7 +8,8 @@ import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
 import { isSportsLive } from '../../../shared/sports-ads';
 import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref } from '../../../shared/title-prefs';
 import { lang2, lang3 } from '../../../shared/quality/audio';
-import { enableNativeAudio, nativeAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
+import { enableNativeAudio, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
+import { readVolume } from './watchControls';
 import type Hls from 'hls.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -46,9 +47,9 @@ import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, Reco
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
 import { initTizenVoice, setVoicePlayer } from '../native/voice';
-import { clampVol, rampVolume, VolumeControl, volumeSliderAllowed } from '../components/Volume';
+import { rampVolume, VolumeControl, volumeSliderAllowed } from '../components/Volume';
 import { playerGain } from '../components/previewGain';
-import { load, save } from '../data/store';
+import { save } from '../data/store';
 import { reauth } from '../app/reauth';
 import { crumb, sendClientLog } from '../app/crumbs';
 import { creditsStart, endOfPlay, inCredits } from '../../../shared/up-next-rules';
@@ -621,6 +622,8 @@ function stillOf(v: HTMLVideoElement | null | undefined): string | null {
 
 /** titles that already got their one silent-audio retry on this page load */
 const silentRetried = new Set<string>();
+/** seconds the clock may run on one unchanged decoded-frame count before the picture counts as frozen (no real video holds one frame that long) */
+const FROZEN_PICTURE_SEC = 2.5;
 
 type RecoveryLogEntry = { step: string; reason: string; pos: number; at?: number };
 /** what the recovery did, for the e2e fault-injection tests and for "Stream info" */
@@ -763,9 +766,29 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const [burnAsk, setBurnAsk] = useState<number | null>(null);
   // ---- volume (web / desktop slider; phones and TVs keep the hardware / remote volume and only get Mute) ----
   // this device's last level (localStorage) first, else the profile setting
-  const [vol, setVol] = useState<{ v: number; muted: boolean }>(() => load<{ v: number; muted: boolean } | null>('player.volume', null) ?? { v: clampVol(settings.playerVolume ?? 100), muted: !!settings.playerMuted });
+  // every play starts with sound (the level is kept; a mute lasts for the play it was pressed in): readVolume, shared with the Watch stage
+  const [vol, setVol] = useState<{ v: number; muted: boolean }>(() => readVolume(settings));
   const volRef = useRef(vol);
   volRef.current = vol;
+  /** the browser would only start the picture silent (autoplay policy: Safari / iPad when no tap started the play): a "Sound on" pill
+   *  shows, and the first touch or key anywhere gives the sound back (a tap counts as the permission the browser wants) */
+  const [soundPrompt, setSoundPrompt] = useState(false);
+  /** muted by the browser's policy, not by the person: nothing may unmute it but a touch / key (an unmute without one makes Safari pause) */
+  const policyMuted = useRef(false);
+  const soundOnNextTouch = (el: HTMLVideoElement) => {
+    if (policyMuted.current) return;
+    policyMuted.current = true;
+    setSoundPrompt(true);
+    const unmute = () => {
+      window.removeEventListener('pointerdown', unmute);
+      window.removeEventListener('keydown', unmute);
+      policyMuted.current = false;
+      if (!volRef.current.muted) el.muted = false;
+      setSoundPrompt(false);
+    };
+    window.addEventListener('pointerdown', unmute);
+    window.addEventListener('keydown', unmute);
+  };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const volSave = useRef<ReturnType<typeof setTimeout>>();
@@ -1042,6 +1065,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const silentSamples = useRef(0);
   const silentSampleT = useRef(0);
   const healthySince = useRef<number | null>(null);
+  const frozen = useRef({ frames: -1, t: 0 });
+  const frozenFixAt = useRef(0);
+  const frozenFixes = useRef(0);
   useEffect(() => {
     const id = setInterval(() => {
       const v = video.current;
@@ -1064,6 +1090,29 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         breadcrumb('no-picture', { t: v.currentTime, w: v.videoWidth, h: v.videoHeight, frames: v.getVideoPlaybackQuality?.().totalVideoFrames, level: hh?.levels?.[hh.currentLevel ?? 0], engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
         // straight to a new H.264-only session (a 'decode' fault would first try recoverMediaError on the same feed)
         act.current(policy.decide({ kind: 'unsupported' }));
+      }
+      // the picture stopped while the sound plays on (a hole in the video track: the clock keeps running on the audio and the last frame
+      // stays up). The decoded-frame count stands still while the clock moves: re-seek to the playhead, which makes the engine re-sync
+      // the picture at the nearest keyframe (a short wait, never a frozen picture over running sound). Three in one session = a stall.
+      {
+        const frames = v.getVideoPlaybackQuality?.().totalVideoFrames;
+        if (frames === undefined || frames === 0 || v.readyState < 2 || v.seeking) {
+          frozen.current = { frames: frames ?? -1, t: v.currentTime };
+        } else if (frames !== frozen.current.frames || v.currentTime < frozen.current.t) {
+          frozen.current = { frames, t: v.currentTime };
+        } else if (v.currentTime - frozen.current.t >= FROZEN_PICTURE_SEC && now - frozenFixAt.current > 10_000) {
+          frozenFixAt.current = now;
+          frozenFixes.current++;
+          breadcrumb('frozen-picture', { t: v.currentTime, since: frozen.current.t, frames, n: frozenFixes.current, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
+          frozen.current = { frames, t: v.currentTime };
+          if (frozenFixes.current >= 3) {
+            frozenFixes.current = 0;
+            act.current(policy.decide({ kind: 'stall' }));
+          } else {
+            const at = v.currentTime;
+            v.currentTime = at;
+          }
+        }
       }
       if (v.muted || v.volume === 0) silentSamples.current = 0;
       // picture and clock run but the decoder has produced no audio at all (a device that claims Dolby support and plays silence):
@@ -1176,16 +1225,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       // autoplay policy refused sound: start muted and hand the sound back on the next touch / key
       if ((err as { name?: string })?.name === 'NotAllowedError' && !el.muted) {
         el.muted = true;
-        el.play().then(
-          () => {
-            const unmute = () => {
-              el.muted = false;
-            };
-            window.addEventListener('pointerdown', unmute, { once: true });
-            window.addEventListener('keydown', unmute, { once: true });
-          },
-          () => undefined,
-        );
+        soundOnNextTouch(el);
+        el.play().catch(() => undefined);
       }
     });
   };
@@ -1282,16 +1323,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         // give the sound back on the next touch / key, so a title still starts by itself like before
         if ((err as { name?: string })?.name === 'NotAllowedError' && !v.muted) {
           v.muted = true;
-          v.play().then(
-            () => {
-              const unmute = () => {
-                v.muted = false;
-              };
-              window.addEventListener('pointerdown', unmute, { once: true });
-              window.addEventListener('keydown', unmute, { once: true });
-            },
-            () => setPlaying(false),
-          );
+          soundOnNextTouch(v);
+          v.play().catch(() => setPlaying(false));
         } else setPlaying(false);
       });
     }
@@ -1443,10 +1476,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (volApplied.current !== v) {
       volApplied.current = v;
       v.volume = target;
-      v.muted = vol.muted;
+      v.muted = vol.muted || policyMuted.current;
       return;
     }
-    if (!vol.muted) v.muted = false;
+    if (!vol.muted && !policyMuted.current) v.muted = false;
     return rampVolume(v, target, 160, () => {
       if (volRef.current.muted) v.muted = true;
     });
@@ -1888,12 +1921,18 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     for (let i = 0; i < 5 && mounted.current && !adBreakRef.current; i++) {
       if (!v.paused) break;
       markIntent();
-      try { await v.play(); } catch { v.muted = true; try { await v.play(); } catch { /* retry */ } }
+      try { await v.play(); } catch (err) {
+        if ((err as { name?: string })?.name === 'NotAllowedError' && !v.muted) {
+          v.muted = true;
+          soundOnNextTouch(v);
+          try { await v.play(); } catch { /* retry */ }
+        }
+      }
       if (!v.paused) break;
       await new Promise((r) => setTimeout(r, 400));
     }
     if (!mounted.current || adBreakRef.current) return;
-    if (was !== null && was !== v.muted) { try { v.muted = was; } catch { /* stays as it is */ } }
+    if (was !== null && was !== v.muted && !policyMuted.current) { try { v.muted = was; } catch { /* stays as it is */ } }
     if (v.paused) { setControls(true); toast('Tap play to continue', 'ok'); }
   };
   useEffect(() => {
@@ -2104,6 +2143,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (session.protocol === 'direct' && !hls.current) {
       const native = (video.current as unknown as { audioTracks?: ArrayLike<NativeAudioTrack> } | null)?.audioTracks;
       const at = nativeAudioOrdinal(native, session.audioTracks, index);
+      if (native && at >= 0 && enableNativeAudio(native, at)) return;
+    }
+    // Native HLS (Safari on iPad / iPhone / Mac): every language is a rendition of the one master playlist, so the element's own
+    // audioTracks switch in place, like hls.js's nextAudioTrack (no new stream, no reload)
+    if (session.protocol === 'hls' && !hls.current) {
+      const native = (video.current as unknown as { audioTracks?: ArrayLike<NativeAudioTrack> } | null)?.audioTracks;
+      const at = nativeHlsAudioOrdinal(native, session.audioTracks, index);
       if (native && at >= 0 && enableNativeAudio(native, at)) return;
     }
     const h = hls.current;
@@ -2436,6 +2482,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         <div className="vp-loading" aria-hidden="true"><GlassLoader size={72} label="Starting" /></div>
       )}
       <div className="vp-top">
+        {soundPrompt && (
+          <button className="vp-sound-on glass glass-dark" data-testid="sound-on" onClick={() => setSoundPrompt(false)}>
+            Sound on
+          </button>
+        )}
         <button className="vp-back glass glass-dark" onClick={() => (report('stop'), onExit())} aria-label="Back">
           <Icon name="back" size={22} />
         </button>

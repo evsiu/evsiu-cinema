@@ -223,6 +223,43 @@ export function hlsCarryOf(url: string | null | undefined): HlsCarry | undefined
 const channelsLabel = (ch: number) => (ch >= 8 ? '7.1' : ch >= 6 ? '5.1' : ch === 2 ? '2.0' : ch === 1 ? 'mono' : `${ch}ch`);
 
 /** Jellyfin MediaStreams → AudioTrackInfo[] */
+/**
+ * The audio tracks worth listing: one per language. A file often carries the same language twice (Spider-Man: TrueHD Atmos 7.1 and a
+ * Dolby Digital 5.1 copy); on any one device only one of them is the better listen, so the other is hidden instead of showing
+ * "English 1" / "English 2". `keep` (the track playing now) always stays; otherwise the track pickAudioTrack would choose for that
+ * language on this device stays. Commentary / described-audio tracks are never merged: each is its own choice.
+ */
+export function distinctAudioTracks(tracks: AudioTrackInfo[], caps: MediaCaps, o: { keep?: number; carry?: HlsCarry } = {}): Set<number> {
+  const keep = new Set<number>();
+  const groups = new Map<string, AudioTrackInfo[]>();
+  for (const t of tracks) {
+    const l = lang3(t.language ?? '');
+    if (isCommentary(t) || !l || l === 'und') {
+      keep.add(t.index);
+      continue;
+    }
+    const g = groups.get(l) ?? [];
+    g.push(t);
+    groups.set(l, g);
+  }
+  for (const [l, g] of groups) {
+    if (g.length === 1) keep.add(g[0]!.index);
+    else if (o.keep !== undefined && g.some((t) => t.index === o.keep)) keep.add(o.keep);
+    else keep.add(pickAudioTrack(g, caps, { languages: [l], carry: o.carry })?.index ?? g[0]!.index);
+  }
+  return keep;
+}
+
+/** a short, plain name for a track's sound, for telling two tracks in one language apart: "Dolby Atmos", "Dolby Digital 5.1", "Stereo" */
+export function soundName(t: Pick<AudioTrackInfo, 'codec' | 'profile' | 'channels' | 'title'>): string {
+  const c = (t.codec ?? '').toLowerCase();
+  const ch = t.channels >= 8 ? '7.1' : t.channels >= 6 ? '5.1' : t.channels === 2 ? 'Stereo' : t.channels === 1 ? 'Mono' : `${t.channels} channels`;
+  if (/atmos/i.test(`${t.profile ?? ''} ${t.title ?? ''}`)) return 'Dolby Atmos';
+  if (/dts:?x/i.test(`${t.profile ?? ''} ${t.title ?? ''}`)) return 'DTS:X';
+  const name = c === 'truehd' ? 'Dolby TrueHD' : c === 'eac3' ? 'Dolby Digital Plus' : c === 'ac3' ? 'Dolby Digital' : c.startsWith('dts') ? 'DTS' : c === 'flac' || c.startsWith('pcm') ? 'Lossless' : '';
+  return name ? (ch === 'Stereo' || ch === 'Mono' ? `${name} ${ch === 'Mono' ? 'Mono' : '2.0'}` : `${name} ${ch}`) : ch;
+}
+
 export function audioTracksFromStreams(streams: { Type?: string | null; Index?: number; Codec?: string | null; Profile?: string | null; Channels?: number | null; Language?: string | null; Title?: string | null; DisplayTitle?: string | null; IsDefault?: boolean }[]): AudioTrackInfo[] {
   return streams
     .filter((s) => s.Type === 'Audio' && typeof s.Index === 'number')

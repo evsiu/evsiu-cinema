@@ -3,6 +3,7 @@ import type { BaseItemDto, MediaSegmentDto, UserDto } from '@jellyfin/sdk/lib/ge
 import { availabilityFromSeerr } from '../../../shared/availability';
 import { canonicalGenreNames, genresFromTmdb } from '../../../shared/genres';
 import { ticksToSec } from '../../../shared/resume';
+import { soundName } from '../../../shared/quality/audio';
 import type { Credit, Episode, ImageRef, MediaSegment, Profile, TitleKind, TitleSummary, Track } from '../../../shared/types';
 import type { SeerrCredit, SeerrMediaInfo, SeerrMovieResult, SeerrTvResult } from '../upstream/seerr';
 import { recSource } from '../live/recstills';
@@ -234,7 +235,7 @@ export function languageName(code?: string | null): string | undefined {
 const QUALIFIER = (title?: string | null): string => (/forced/i.test(title ?? '') ? 'Forced' : /sdh|hearing|\bcc\b/i.test(title ?? '') ? 'SDH' : /commentary/i.test(title ?? '') ? 'Commentary' : '');
 
 /** Audio and subtitle choices read as the language name only ("English", "Español" → "Spanish"); a qualifier (Forced, SDH, Commentary) or a number only where two tracks would otherwise read the same */
-function plainLabels(list: Track[], titles: (string | null | undefined)[], fallback: string): void {
+function plainLabels(list: Track[], titles: (string | null | undefined)[], fallback: string, sound?: (i: number) => string): void {
   const base = list.map((t, i) => languageName(t.language) ?? (titles[i] ? String(titles[i]).split(' - ')[0]!.trim() : '') ?? fallback);
   const count = new Map<string, number>();
   for (const b of base) count.set(b, (count.get(b) ?? 0) + 1);
@@ -247,16 +248,25 @@ function plainLabels(list: Track[], titles: (string | null | undefined)[], fallb
     }
     t.label = l;
   });
+  // still two the same: audio says how each sounds ("English · Dolby Atmos" / "English · Dolby Digital 5.1"), a number only as a last resort
+  if (sound) {
+    const same = new Map<string, number>();
+    for (const t of list) same.set(t.label, (same.get(t.label) ?? 0) + 1);
+    list.forEach((t, i) => {
+      if ((same.get(t.label) ?? 0) > 1) t.label = `${t.label} · ${sound(i)}`;
+    });
+  }
   const again = new Map<string, number>();
   for (const t of list) again.set(t.label, (again.get(t.label) ?? 0) + 1);
   for (const t of list) if ((again.get(t.label) ?? 0) > 1) t.label = `${t.label} ${n.set(t.label, (n.get(t.label) ?? 0) + 1).get(t.label)}`;
 }
 
-export function tracksFrom(it: BaseItemDto | undefined, streams: NonNullable<BaseItemDto['MediaStreams']>, streamUrl: (deliveryUrl: string) => string, msId?: string): { audio: Track[]; subs: Track[] } {
+/** `keepAudio`: the audio tracks to list (distinctAudioTracks: one per language); labels are made over the listed ones only */
+export function tracksFrom(it: BaseItemDto | undefined, streams: NonNullable<BaseItemDto['MediaStreams']>, streamUrl: (deliveryUrl: string) => string, msId?: string, keepAudio?: Set<number>): { audio: Track[]; subs: Track[] } {
   const audio: Track[] = [];
   const subs: Track[] = [];
   for (const s of streams) {
-    if (s.Type === 'Audio') audio.push({ index: s.Index ?? 0, label: s.DisplayTitle ?? s.Language ?? 'Audio', language: s.Language ?? 'und', codec: s.Codec ?? undefined, isDefault: s.IsDefault ?? false });
+    if (s.Type === 'Audio' && (!keepAudio || keepAudio.has(s.Index ?? 0))) audio.push({ index: s.Index ?? 0, label: s.DisplayTitle ?? s.Language ?? 'Audio', language: s.Language ?? 'und', codec: s.Codec ?? undefined, isDefault: s.IsDefault ?? false });
     if (s.Type === 'Subtitle') {
       const codec = (s.Codec ?? '').toLowerCase();
       const format: Track['format'] = codec === 'pgssub' || codec === 'pgs' ? 'pgs' : codec === 'ass' || codec === 'ssa' ? 'ass' : s.IsTextSubtitleStream === false ? 'burn-in' : 'vtt';
@@ -267,8 +277,9 @@ export function tracksFrom(it: BaseItemDto | undefined, streams: NonNullable<Bas
       subs.push({ index: s.Index ?? 0, label: subtitleLabel(s.DisplayTitle, s.Language), language: s.Language ?? 'und', codec: s.Codec ?? undefined, isDefault: s.IsDefault ?? false, url, format });
     }
   }
-  const streamsOf = (type: string) => streams.filter((x) => x.Type === type).map((x) => x.DisplayTitle);
-  plainLabels(audio, streamsOf('Audio'), 'Audio');
+  const streamsOf = (type: string) => streams.filter((x) => x.Type === type && (type !== 'Audio' || !keepAudio || keepAudio.has(x.Index ?? 0))).map((x) => x.DisplayTitle);
+  const audioStreams = streams.filter((x) => x.Type === 'Audio' && (!keepAudio || keepAudio.has(x.Index ?? 0)));
+  plainLabels(audio, streamsOf('Audio'), 'Audio', (i) => soundName({ codec: audioStreams[i]?.Codec ?? '', profile: audioStreams[i]?.Profile ?? undefined, channels: audioStreams[i]?.Channels ?? 2, title: [audioStreams[i]?.Title, audioStreams[i]?.DisplayTitle].filter(Boolean).join(' ') }));
   plainLabels(subs, streamsOf('Subtitle'), 'Subtitles');
   return { audio, subs };
 }

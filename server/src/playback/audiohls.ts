@@ -170,9 +170,24 @@ export const PRIMING_SEC: Record<AudioCodec, number> = { aac: AAC_PRIMING_SEC, e
  * from the rear speakers only. A 7.1 source folds back + side at half level each instead (fronts untouched); every other
  * fold-down (5.1 / 7.1 → stereo) is normalized so no output channel can pass full scale.
  */
+/** surround folded to stereo: the standard Lo/Ro weights (front 1, centre and surrounds -3 dB, LFE left out) WITHOUT ffmpeg's
+ *  normalisation, which divides the mix by 2.4 and with rematrix_maxval=1 played Spider-Man at -25.5 LUFS, ~10 dB under normal
+ *  ("the volume is very low" on the iPad, 8 Dec). Now ~7.7 dB louder (about -18 LUFS there). A look-ahead limiter at -1 dBFS
+ *  catches the loud-scene peaks that sum past full scale, so nothing clips (the crackle fix stays). */
+const STEREO_LIMIT = 'alimiter=limit=0.891:attack=5:release=150:level=false';
+function stereoFold(src: number): string {
+  const s = '0.707';
+  // 5.1: FL FR FC LFE SL SR; 7.1: FL FR FC LFE BL BR SL SR (backs and sides both go to their own side)
+  const l = src >= 8 ? `${s}*c4+${s}*c6` : `${s}*c4`;
+  const r = src >= 8 ? `${s}*c5+${s}*c7` : `${s}*c5`;
+  return `pan=stereo|c0=c0+${s}*c2+${l}|c1=c1+${s}*c2+${r},${STEREO_LIMIT}`;
+}
+
 export function audioFilter(srcChannels: number | undefined, channels: number): string {
   const base = 'aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1';
-  return srcChannels === 8 && channels === 6 ? `pan=5.1(side)|c0=c0|c1=c1|c2=c2|c3=c3|c4<c4+c6|c5<c5+c7,${base}` : base;
+  if (srcChannels === 8 && channels === 6) return `pan=5.1(side)|c0=c0|c1=c1|c2=c2|c3=c3|c4<c4+c6|c5<c5+c7,${base}`;
+  if ((srcChannels ?? 0) >= 6 && channels === 2) return `${stereoFold(srcChannels!)},${base}`;
+  return base;
 }
 
 export function ffmpegArgs(file: string, index: StreamRef, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac', channels = 2, srcChannels?: number): string[] {

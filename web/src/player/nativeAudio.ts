@@ -29,3 +29,24 @@ export function enableNativeAudio(native: ArrayLike<NativeAudioTrack>, ordinal: 
   for (let i = 0; i < native.length; i++) if (native[i]!.enabled !== (i === ordinal)) return false;
   return true;
 }
+
+/**
+ * The same for native HLS (Safari / WebKit playing our master playlist itself): the element lists the master's audio renditions, whose
+ * NAME is the session track's label (server/src/playback/audiohls.ts). Match by label first (unique per title), then fall back to the
+ * position rule above. -1 = cannot tell; the caller restarts the stream.
+ */
+export function nativeHlsAudioOrdinal(native: ArrayLike<Pick<NativeAudioTrack, 'language' | 'label'>> | undefined | null, tracks: readonly (SessionAudioTrack & { label?: string })[], wantedIndex: number): number {
+  if (!native || native.length < 2) return -1;
+  const want = tracks.find((t) => t.index === wantedIndex);
+  if (!want) return -1;
+  if (want.label) {
+    let hit = -1;
+    for (let i = 0; i < native.length; i++) {
+      if ((native[i]!.label ?? '').trim() !== want.label.trim()) continue;
+      if (hit >= 0) return -1; // two the same: not safe
+      hit = i;
+    }
+    if (hit >= 0) return hit;
+  }
+  return nativeAudioOrdinal(native, tracks, wantedIndex);
+}
