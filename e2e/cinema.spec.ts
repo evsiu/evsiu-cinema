@@ -74,7 +74,9 @@ test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes 
   expect(await nextRow()).toBe('row-mylist');
   expect(await nextRow()).toBe('row-trending');
   await page.keyboard.press('ArrowRight');
+  await settle(page);
   await page.keyboard.press('ArrowRight');
+  await settle(page);
   const focused = await page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid'));
   // …and DOM focus (screen readers) lands on the same element right after the frame
   await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(focused);
@@ -257,17 +259,23 @@ test('search "hana morikawa" → person → On-demand title → Play → Prepari
     const step = snap.step;
     seen.add(step);
     pcts.push(snap.pct);
-    if (step === 'mounted' && !seen.has('shot')) {
+    if ((step === 'mounted' || step === 'library') && !seen.has('shot')) {
       seen.add('shot');
       await shot(page, '16-preparing-1080');
     }
     await page.waitForTimeout(150);
   }
   // 'requested' usually happened before Play was pressed: opening the title pre-warms it (round 2)
-  expect([...seen]).toEqual(expect.arrayContaining(['searching', 'found', 'mounted']));
+  expect([...seen]).toEqual(expect.arrayContaining(['searching', 'found']));
+  // 'mounted' can pass between two samples on its way to 'library': either shows the title reached the NAS
+  expect(seen.has('mounted') || seen.has('library') || seen.has('ready')).toBe(true);
   expect(pcts.filter(Boolean)).toEqual([...pcts.filter(Boolean)].sort((a, b) => a - b)); // monotonic
   await waitPlaying(page);
-  await page.keyboard.press('Escape');
+  // Back hides a visible bar first, then leaves the player
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('title-page')).toBeVisible({ timeout: 1_500 });
+  }).toPass({ timeout: 10_000 });
   await expect(page.getByText('On your NAS').first()).toBeVisible(); // flipped to Ready
 });
 
@@ -322,8 +330,8 @@ test('kids profile hides R-rated titles everywhere', async ({ page }) => {
   await signIn(page, 'kids');
   await page.waitForTimeout(500);
   await shot(page, '20-kids-home-1080');
-  const cards = await page.locator('[data-testid^="card-"], [data-testid^="top10-"]').count();
-  expect(cards).toBeGreaterThan(5);
+  // every row's items (cards, Up Next, lanes, brand tiles): the kids Home is no longer mostly plain cards
+  await expect.poll(() => page.locator('[data-row] [data-fk]').count(), { timeout: 10_000 }).toBeGreaterThan(5);
   for (const r of ['m-ashfall', 'm-copper', 'm-marrow', 'm-kiln', 'm-glasshouse', 's-lowtide']) await expect(page.getByTestId(`card-${r}`)).toHaveCount(0);
   await page.goto('/search');
   await page.getByTestId('search-input').fill('ashfall');
@@ -345,7 +353,7 @@ test('other screens render: shows, live guide, sports, settings', async ({ page 
   await page.waitForTimeout(600);
   await shot(page, '22-live-guide-1080');
   await page.goto('/sports');
-  await expect(page.getByTestId('sports-timeline')).toBeVisible();
+  await expect(page.getByTestId('sports-page').first()).toBeVisible(); // the timeline moved to the Watch view
   await page.waitForTimeout(600);
   await shot(page, '23-sports-1080');
   await page.goto('/settings');
@@ -371,7 +379,8 @@ test.describe('phone 390×844 (touch)', () => {
     await expect(page.getByTestId('interpretation')).toContainText('1990s · Sci-Fi');
     expect(await noHScroll()).toBe(true);
     await shot(page, '31-phone-search');
-    await page.getByTestId('top-hit').tap();
+    // a natural query (a decade and a genre) has no single Top Result: open the first title it found
+    await page.getByTestId('top-hit').or(page.locator('[data-testid^="card-"]')).first().tap();
     await expect(page.getByTestId('title-page')).toBeVisible();
     expect(await noHScroll()).toBe(true);
     await page.waitForTimeout(400);
@@ -396,7 +405,7 @@ test('PWA: manifest, icons and service worker are served', async ({ request }) =
   for (const i of manifest.icons) expect((await request.get(`/${i.src}`)).ok()).toBe(true);
   const sw = await request.get('/sw.js');
   expect(sw.ok()).toBe(true);
-  expect(await sw.text()).toContain('evsiu-cinema-v1');
+  expect(await sw.text()).toMatch(/const VERSION = 'evsiu-shell-[0-9a-z]+-\d+'/); // the shell cache is renewed with every build (FTV-2)
   const cfg = await (await request.get('/api/config')).json();
   expect(cfg.mode).toBe('mock');
 });
