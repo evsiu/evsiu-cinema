@@ -80,7 +80,6 @@ function lazyImpl<P>(load: () => Promise<{ default: ComponentType<P> }>) {
 }
 
 const gooeyFan = lazyImpl<{ children: ReactNode; pitch: number }>(() => import('./GooeyFanImpl'));
-const gooeyTabs = lazyImpl<{ x: number; y?: number; w: number; h: number; seg?: boolean }>(() => import('./GooeyTabsImpl'));
 const focusBeam = lazyImpl<{ w: number; h: number; r: number }>(() => import('./FocusBeamImpl'));
 const liveBeam = lazyImpl<{ children: ReactNode; className?: string }>(() => import('./LiveBeamImpl'));
 
@@ -93,28 +92,6 @@ export function GooeyFan({ children }: { children: ReactNode }) {
 /** start loading the layer's liquid while the app is idle, so the first open already has it */
 export function warmSubtileFx(): void {
   if (canAfford()) gooeyFan.start();
-}
-
-/** the top bar's liquid indicator behind the active tab (measures `.tabbar .tab.active`) */
-export function TabGoo({ path }: { path: string }) {
-  const ok = useCanAfford();
-  const Impl = gooeyTabs.use(ok);
-  const [box, setBox] = useState<{ x: number; w: number; h: number } | null>(null);
-  useEffect(() => {
-    if (!ok) return;
-    const measure = () => {
-      const bar = document.querySelector<HTMLElement>('.tabbar');
-      const tab = bar?.querySelector<HTMLElement>('.tab.active');
-      if (!bar || !tab || !bar.offsetWidth) return setBox(null);
-      setBox({ x: tab.offsetLeft, w: tab.offsetWidth, h: tab.offsetHeight });
-    };
-    measure();
-    const t = setTimeout(measure, 120); // after the tab's own class change has painted
-    window.addEventListener('resize', measure);
-    return () => (clearTimeout(t), window.removeEventListener('resize', measure));
-  }, [ok, path, Impl]);
-  if (!ok || !Impl || !box) return null;
-  return <Impl x={box.x} w={box.w} h={box.h} />;
 }
 
 /**

@@ -194,10 +194,7 @@ html.layout-tv .subtile-nocap { font-size: 1.4rem; }
 
 /* ---- libraries.dev pieces (capable devices only; none of these nodes exist on a TV / Lite / Off) ---- */
 .tabbar { position: relative; }
-.tab-goo { position: absolute; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; z-index: 0; }
-.tab-goo-blob { position: absolute; left: 0; top: 0.35rem; border-radius: 999px; will-change: transform; }
 .tabbar > .focusable { position: relative; z-index: 1; }
-.tabbar:has(.tab-goo) .tab.active:not(.is-focused) { background: transparent; }
 /* the segmented controls of Live and Sports: the same liquid, behind the selected segment (fx/Libs.tsx SegGoo) */
 .seg-goo-probe { display: none; }
 .sg-seg.seg-goo-host { position: relative; }
