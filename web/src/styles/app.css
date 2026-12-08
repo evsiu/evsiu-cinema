@@ -100,6 +100,10 @@ p {
   min-height: 100vh;
 }
 .main {
+  /* flow-root keeps a page's top margin inside main: without it the margin
+     collapsed through .app, #root and body, so body jumped ~150 px down when
+     the first content rendered (a layout shift on Live, Sports, My List, Settings). */
+  display: flow-root;
   padding-bottom: 4rem;
 }
 .app.bare .main {
