@@ -364,7 +364,9 @@ export class JellyfinAdapter {
 
   async report(token: string, event: 'start' | 'progress' | 'pause' | 'stop', p: { itemId: string; mediaSourceId: string; playSessionId: string; positionSec: number; audioIndex?: number; subtitleIndex?: number }): Promise<void> {
     const s = getSessionApi(this.api(token));
-    const PositionTicks = Math.round(p.positionSec * 10_000_000);
+    // never undefined / null: Jellyfin treats a stop without a position as played to completion (and marks the title watched)
+    if (!Number.isFinite(p.positionSec)) throw new Error(`playback ${event} without a position`);
+    const PositionTicks = Math.max(0, Math.round(p.positionSec * 10_000_000));
     const base = { ItemId: p.itemId, MediaSourceId: p.mediaSourceId, PlaySessionId: p.playSessionId, PositionTicks };
     if (event === 'start') await s.reportPlaybackStart({ playbackStartInfo: { ...base, CanSeek: true, IsPaused: false, AudioStreamIndex: p.audioIndex, SubtitleStreamIndex: p.subtitleIndex } });
     else if (event === 'stop') await s.reportPlaybackStopped({ playbackStopInfo: base });

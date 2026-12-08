@@ -119,6 +119,19 @@ function finished(positionSec: number, durationSec: number | undefined, rules = 
   return !!durationSec && durationSec >= rules.minDurationSec && positionSec / durationSec > rules.maxPct;
 }
 
+/**
+ * A Jellyfin "Played" mark the ledger should NOT adopt: this app reported the title part-way (not finished, by its own rules) within
+ * `windowMs` of Jellyfin's LastPlayedDate. That is Jellyfin closing a play it no longer knew the position of (a stop with no position,
+ * an item whose runtime was unknown after a re-import) and calling it complete, not the person finishing it: 8 Dec 2026 a stop around a
+ * server restart marked Spider-Man watched at 14 min of 145, and the janitor removed it 2 h later as "finished". A real finish in
+ * this app marks the row played on its own; a finish in another Jellyfin app comes long after the last report here. Pure.
+ */
+export function suspectJellyfinPlayed(row: LedgerRow | undefined, jfPlayedAt: number, windowMs = 30 * 60_000, rules = LEDGER_RESUME): boolean {
+  if (!row || row.played || row.source !== 'report' || !(row.positionSec > 0) || !jfPlayedAt) return false;
+  if (finished(row.positionSec, row.durationSec, rules, row.creditsAtSec)) return false;
+  return Math.abs(jfPlayedAt - row.updatedAt) <= windowMs;
+}
+
 /** Apply one event to the stored row (or create it). Pure. */
 export function mergeProgress(prev: LedgerRow | undefined, profile: string, ev: LedgerEvent, rules = LEDGER_RESUME): LedgerRow {
   const base: LedgerRow = prev ?? { profile, key: ev.key, kind: ev.kind, positionSec: 0, played: false, updatedAt: 0, source: ev.source, hidden: false };

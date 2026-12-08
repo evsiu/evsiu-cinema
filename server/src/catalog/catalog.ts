@@ -4068,6 +4068,13 @@ export class LiveCatalog {
 
   async report(s: Session, b: ReportBody): Promise<void> {
     this.lastPlaybackReport = Date.now();
+    // a report without a usable position (null / NaN / negative from a player that lost its element) must never reach Jellyfin as one:
+    // a stop with no PositionTicks is "played to completion" there. Progress without a position says nothing; a stop still closes the play,
+    // as a 0 that the ledger refuses (it then carries the ledger's own position, below)
+    if (typeof b.positionSec !== 'number' || !Number.isFinite(b.positionSec) || b.positionSec < 0) {
+      if (b.event !== 'stop') return;
+      b = { ...b, positionSec: 0 };
+    }
     const out = this.progress.reportChecked(s.userId, b.playSessionId, b.positionSec, b.event, { at: b.at, sentAt: b.sentAt, creditsAtSec: b.creditsAtSec });
     let outcome: ReportOutcome | undefined = out.row ? out : undefined;
     if (!out.row && b.itemId && !this.previewPlays.has(b.playSessionId) && (b.queued || b.event !== 'start')) {
