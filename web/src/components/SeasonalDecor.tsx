@@ -50,6 +50,21 @@ export function useSeasonalFilled(): ReadonlySet<string> | undefined {
   return ids;
 }
 
+/** the filled list plus whether it is still being waited for (4 s at most): a shelf or a lane list that places its seasonal items
+ * before the answer shows some, then takes them away (the Home season tiles slid ~330 px a half second in) */
+export function useSeasonalFilledWait(): { filled: ReadonlySet<string> | undefined; waiting: boolean } {
+  const { source } = useApp();
+  const filled = useSeasonalFilled();
+  const [late, setLate] = useState(false);
+  const waiting = !!source.getSeasonalFilled && filled === undefined && !late;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(() => setLate(true), 4000);
+    return () => clearTimeout(t);
+  }, [waiting]);
+  return { filled, waiting };
+}
+
 /** Settings → Seasonal decorations (default On) */
 export function useSeasonalOn(): boolean {
   const { settings } = useApp();
