@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../server/src/config';
-import { HeadStore, pickAdvisor, type CacheAdvisor, type HeadCandidate, type MemGovernor } from '../../server/src/headstore';
-import { Warmer, warmConfigFromEnv } from '../../server/src/warm';
+import { HeadStore, pickAdvisor, type CacheAdvisor, type HeadCandidate, type MemGovernor } from '../../server/src/playback/headstore';
+import { Warmer, warmConfigFromEnv } from '../../server/src/playback/warm';
 
 const MiB = 1024 * 1024;
 const mkFile = (bytes: number) => {

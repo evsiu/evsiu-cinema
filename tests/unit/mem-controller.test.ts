@@ -2,7 +2,7 @@
 // MemController wiring against fake /proc and cgroup files.
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_MEM_PARAMS, MemController, cgroupAvailable, initialMemState, memConfigFromEnv, parseCgroup, parseMeminfo, parsePsi, readSources, step, type MemConfig, type MemInput, type MemParams, type MemState } from '../../server/src/memctl';
+import { DEFAULT_MEM_PARAMS, MemController, cgroupAvailable, initialMemState, memConfigFromEnv, parseCgroup, parseMeminfo, parsePsi, readSources, step, type MemConfig, type MemInput, type MemParams, type MemState } from '../../server/src/playback/memctl';
 
 const GiB = 1024 ** 3;
 const P: MemParams = { ...DEFAULT_MEM_PARAMS, maxBytes: 64 * GiB };

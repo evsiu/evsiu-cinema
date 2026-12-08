@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { looksLikePlaylist } from '../../server/src/livehls';
+import { looksLikePlaylist } from '../../server/src/live/livehls';
 
 describe('live relay playlist sanity', () => {
   it('an empty or non-playlist body is not a playlist (so the relay serves its last good one)', () => {

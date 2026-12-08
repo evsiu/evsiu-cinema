@@ -8,7 +8,7 @@
 
 import { pickTileRung, TILE_MAX_BW } from '../../../shared/live/previewDevice';
 
-/** the highest start-rendition bandwidth of a tile preview; the same number the server primes with (server/src/livestart.ts PREVIEW_MAX_BW) */
+/** the highest start-rendition bandwidth of a tile preview; the same number the server primes with (server/src/live/livestart.ts PREVIEW_MAX_BW) */
 export const PREVIEW_MAX_BW = TILE_MAX_BW;
 /** a tile with no first frame by now shows its logo for good and its session is dropped */
 export const FIRST_FRAME_BUDGET_MS = 9_000;

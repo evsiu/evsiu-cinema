@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { buildApp } from '../server/src/app';
 import { loadConfig } from '../server/src/config';
-import { loadSecret, Signer } from '../server/src/security';
+import { loadSecret, Signer } from '../server/src/security/security';
 import { fakeArt, startFakes } from '../tests/contract/fakes';
 
 process.env.NODE_ENV = 'test';

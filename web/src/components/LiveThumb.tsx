@@ -1,4 +1,4 @@
-// A server-made still / short animation of a live channel (server/src/livethumb.ts) for a tile on a device that cannot run a live decoder.
+// A server-made still / short animation of a live channel (server/src/live/livethumb.ts) for a tile on a device that cannot run a live decoder.
 // Renders nothing until the picture is in hand, and nothing at all when the server has none (offline, no ffmpeg): the logo underneath stays.
 import { useEffect, useState } from 'react';
 import { useApp } from '../app/context';

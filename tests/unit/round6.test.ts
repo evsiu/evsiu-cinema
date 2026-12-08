@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CLASSES_8K, CLIENT_LINKS, LINES, runCell } from '../../shared/sim/startpath';
-import { contiguousFrom, vfsCachedBytes } from '../../server/src/vfscache';
+import { contiguousFrom, vfsCachedBytes } from '../../server/src/playback/vfscache';
 
 const k8 = (id: string) => CLASSES_8K.find((c) => c.id === id)!;
 const link = (id: string) => CLIENT_LINKS.find((l) => l.id === id)!.mbps;

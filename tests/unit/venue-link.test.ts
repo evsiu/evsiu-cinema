@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Scoreboard, SportGame } from '../../shared/sports';
 import { START_EARLY_MS, START_LATE_MS, gameForChannel, linkValid, venueWanted, type LinkChannel } from '../../shared/venue-link';
-import { linkLiveGame, SURFACE_LEAGUES } from '../../server/src/livegame';
+import { linkLiveGame, SURFACE_LEAGUES } from '../../server/src/live/livegame';
 import { LiveCatalog } from '../../server/src/catalog';
 
 const T0 = Date.parse('2026-11-02T00:00:00Z');

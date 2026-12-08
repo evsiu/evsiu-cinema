@@ -11,7 +11,7 @@ covers the whole set.
   are unit tests of the new helpers). After: 21 passed.
 - Simulation: `tests/contract/securitysim.ts`, run by `tests/contract/security-sim.test.ts` and by
   `npx tsx scripts/securitysim.ts`. 54 steps, all passing (table at the end).
-- New hardening code: `server/src/hardening.ts`. The other changes are small and marked `security review 2026-10` in
+- New hardening code: `server/src/security/hardening.ts`. The other changes are small and marked `security review 2026-10` in
   `app.ts`, `catalog.ts`, `routes5.ts`, `profiles.ts`, `security.ts` and `sessions.ts`.
 
 ## Findings

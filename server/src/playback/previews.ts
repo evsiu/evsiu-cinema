@@ -19,22 +19,22 @@
 //   • Updater — yt-dlp breaks when YouTube changes: the image ships a pinned, SHA-256-verified release; once a day the
 //     newest release is fetched from GitHub, verified against its SHA2-256SUMS and used when its --version is newer
 //     (PREVIEW_YTDLP_AUTOUPDATE=0 disables). Failures are logged and ignored.
-import { egressFetch } from './egress';
-import { MediaRelay } from './mediarelay';
+import { egressFetch } from '../live/egress';
+import { MediaRelay } from '../live/mediarelay';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { HomeData, PreviewStatus, TitleKind, TitleSummary } from '../../shared/types';
+import type { HomeData, PreviewStatus, TitleKind, TitleSummary } from '../../../shared/types';
 export type { PreviewStatus };
-import type { LiveCatalog, Session } from './catalog';
-import type { Config } from './config';
+import type { LiveCatalog, Session } from '../catalog';
+import type { Config } from '../config';
 import { parseRange } from './headstore';
-import { networkOf } from './ratelimit';
-import { TokenStore } from './security';
-import { envNumber } from './envparse';
+import { networkOf } from '../security/ratelimit';
+import { TokenStore } from '../security/security';
+import { envNumber } from '../envparse';
 
 const YT_KEY_RE = /^[A-Za-z0-9_-]{11}$/;
 export const isYouTubeKey = (k: unknown): k is string => typeof k === 'string' && YT_KEY_RE.test(k);

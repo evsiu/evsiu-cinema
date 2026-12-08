@@ -7,9 +7,9 @@
 //
 // Never on the request path: `peek()` answers from memory at once; a miss queues a background lookup (3 at a time,
 // ~40/s ceiling) so the NEXT load of the page carries the logo. `warm()` lets the hero wait a moment for a first answer.
-import type { StateDb } from './state';
-import { tmdbImg } from './map';
-import type { ImageRef } from '../../shared/types';
+import type { StateDb } from '../state';
+import { tmdbImg } from '../map';
+import type { ImageRef } from '../../../shared/types';
 
 const NS = 'logo';
 const TTL_HIT = 30 * 86_400_000;
