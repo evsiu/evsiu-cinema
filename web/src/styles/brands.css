@@ -46,7 +46,8 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.95), inset 0 1.5px 0 #fff, 0 0 0 1px var(--b-accent);
+  /* no white border on a selection (Edison's rule): a top light, a faint glass edge and the brand's own glow */
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.22), 0 0 0 1px var(--b-accent), 0 18px 40px -14px var(--b-accent);
   opacity: 0;
   transition: opacity var(--t-focus) var(--ease);
   pointer-events: none;
