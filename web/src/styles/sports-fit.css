@@ -162,8 +162,9 @@ html body .sx2 svg text.sm-t:not(.end), html body .sx2 svg text.f1-axis, html bo
 /* ticker tile header: the league mark and a long state chip ("Starts in 3 h 49 min") share the tile; the chip drops under the mark instead of running past the tile's edge */
 .sx2 .sx-t-head { flex-wrap: wrap; gap: .3rem .5rem; justify-content: flex-start; }
 .sx2 .sx-t-head .sx-chip { white-space: normal; max-width: 100%; }
-/* timeline tiles: a long title or subtitle wraps to a second line instead of ending in an ellipsis */
-.sx2 .tl-title, .sx2 .tl-sub { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-overflow: clip; }
+/* timeline tiles: a long title or subtitle wraps onto as many lines as it needs instead of being cut (a 2-line clamp cut the guide's 3-line
+   "Coastal Football League: Harbour City vs Lakeshore" on a phone; which programme lands there depends on the clock) */
+.sx2 .tl-title, .sx2 .tl-sub { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 
 /* ---- round 3: shapes the real feeds have and the first mock did not (a network on every game, a "Watch · ESPN" carrier button, a quiet day) ---- */
 /* the sports buttons ("Watch · ESPN", "Game details") were 13.7px on a phone; the phone, tablet and desktop floor is 14px, the base size where it is larger */

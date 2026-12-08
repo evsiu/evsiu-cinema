@@ -12,6 +12,8 @@
 
 /* ---------- match rail (soccer / rugby) ---------- */
 .b5-rail { position: relative; height: 11.5rem; border-radius: 14px; background: rgba(0, 0, 0, .28); overflow: hidden; }
+/* a third lane (three quick goals on one side) sits 4.25rem off the line plus its dot and clock: the 11.5rem rail cut its clock and let it run into the key above */
+.b5-rail.deep { height: 15.5rem; }
 .b5-rail-line { position: absolute; left: 1.6%; right: 1.6%; top: 50%; height: 2px; margin-top: -1px; background: rgba(255, 255, 255, .35); }
 .b5-rail-half { position: absolute; top: 12%; bottom: 12%; width: 0; border-left: 1px dashed rgba(255, 255, 255, .28); }
 .b5-rail-key { display: flex; flex-wrap: wrap; gap: .3rem 1.4rem; margin: 0 0 .6rem; color: var(--b4-mute, #a3afc0); font-size: max(14px, .9rem); }
