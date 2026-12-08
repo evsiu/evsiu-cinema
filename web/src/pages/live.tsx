@@ -80,9 +80,10 @@ export function LivePage() {
     t.setMinutes(0, 0, 0);
     const start = new Date(t.getTime() - 3600_000).toISOString();
     const end = new Date(t.getTime() + 24 * 3600_000).toISOString();
-    return (data ?? []).map((c) => (c.programs.length ? c : { ...c, programs: [{ id: `${c.id}:live`, title: 'Live', start, end }] }));
+    // ordered before the placeholder blocks go in: a channel with no guide of its own sorts after the ones that have one
+    return orderByHealth(data ?? []).map((c) => (c.programs.length ? c : { ...c, programs: [{ id: `${c.id}:live`, title: 'Live', start, end }] }));
   }, [data]);
-  const channels = useMemo(() => (data ? orderByHealth(withBlocks.filter((c) => (!favOnly || c.favorite) && (!group || c.group === group) && matchesAll(find, `${c.name} ${c.number} ${c.group ?? ''}`))) : []), [data, withBlocks, favOnly, group, find]);
+  const channels = useMemo(() => (data ? withBlocks.filter((c) => (!favOnly || c.favorite) && (!group || c.group === group) && matchesAll(find, `${c.name} ${c.number} ${c.group ?? ''}`)) : []), [data, withBlocks, favOnly, group, find]);
   useInitialFocus(data ? (tab === 'guide' ? 'GUIDE' : tab === 'channels' ? 'CHT-0' : 'LIVE-TAB-recordings') : null, [!!data, tab]);
   const max = multiviewMax(source.caps().cls);
   const mvIds = (data ?? []).filter((c) => c.favorite).slice(0, max);

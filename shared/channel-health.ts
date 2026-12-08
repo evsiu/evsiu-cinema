@@ -141,8 +141,28 @@ export function markDeadChannels(channels: LiveChannel[], health: Pick<ChannelHe
   return any ? out : channels;
 }
 
-/** dead channels after the live ones (a favourite stays where it is: the person put it there), original order kept otherwise */
-export function orderByHealth<T extends { dead?: boolean; favorite?: boolean }>(channels: T[]): T[] {
-  if (!channels.some((c) => c.dead && !c.favorite)) return channels;
-  return [...channels.filter((c) => !c.dead || c.favorite), ...channels.filter((c) => c.dead && !c.favorite)];
+/**
+ * Leave out the free channels the channel check hid (no picture on two checks in a row; server/src/live/channelcheck.ts). An antenna
+ * channel is never hidden by it, and a favourite stays, greyed as dead. Same array back when nothing is hidden.
+ */
+export function hideCheckedChannels(channels: LiveChannel[], hidden: { isHidden(name: string): boolean; count(): number } | undefined): LiveChannel[] {
+  if (!hidden?.count()) return channels;
+  let any = false;
+  const out: LiveChannel[] = [];
+  for (const c of channels) {
+    if (c.source === 'antenna' || !hidden.isHidden(c.name)) { out.push(c); continue; }
+    any = true;
+    if (c.favorite) out.push(c.dead ? c : { ...c, dead: true });
+  }
+  return any ? out : channels;
+}
+
+/**
+ * Playing channels with a guide first, then playing channels with no guide (nothing to show but "Live"), then dead ones. A favourite
+ * stays where it is (the person put it there); the original order is kept inside each band.
+ */
+export function orderByHealth<T extends { dead?: boolean; favorite?: boolean; programs?: { length: number } }>(channels: T[]): T[] {
+  const band = (c: T) => (c.favorite ? 0 : c.dead ? 2 : c.programs && c.programs.length === 0 ? 1 : 0);
+  if (!channels.some((c) => band(c) > 0)) return channels;
+  return [0, 1, 2].flatMap((b) => channels.filter((c) => band(c) === b));
 }

@@ -209,6 +209,41 @@ export function applyPinned(pool: IptvEntry[], hdrs: HostHeaders, pinned = PINNE
   return out;
 }
 
+/**
+ * A stream filed under the wrong channel: iptv-org lists Cartoon Network's West feed (turnerlive .../toonwest/...) as CNN, so CNN played
+ * Cartoon Network's "we'll be right back" card (found 8 Dec 2026). Regional twins of one channel share an address that differs only in an
+ * east / west / pacific ending and numbers, so streams are grouped by that address with those parts taken out; when two channels claim one
+ * group, the channel with fewer streams in it is the misfiled one and loses them (a tie keeps both: no evidence either way). Data-driven, no list.
+ */
+export function feedFamily(url: string): string | undefined {
+  let u: URL;
+  try { u = new URL(url); } catch { return undefined; }
+  let twin = false;
+  const path = u.pathname.toLowerCase().split('/').map((seg) => {
+    const m = /^([a-z]+?)[-_]?(east|west|pacific|central|mountain|atlantic)$/.exec(seg);
+    if (m) { twin = true; return m[1]; }
+    return seg.replace(/\d+/g, '#');
+  }).join('/');
+  return twin ? `${u.host.toLowerCase()}${path}` : undefined;
+}
+export function misfiledStreams(streams: Pick<IptvStreamRow, 'channel' | 'url'>[]): Set<string> {
+  const fam = new Map<string, Map<string, string[]>>();
+  for (const s of streams) {
+    const k = s.channel && s.url ? feedFamily(s.url) : undefined;
+    if (!k) continue;
+    const by = fam.get(k) ?? fam.set(k, new Map()).get(k)!;
+    (by.get(s.channel!) ?? by.set(s.channel!, []).get(s.channel!)!).push(s.url);
+  }
+  const out = new Set<string>();
+  for (const by of fam.values()) {
+    if (by.size < 2) continue;
+    const top = Math.max(...[...by.values()].map((v) => v.length));
+    if ([...by.values()].filter((v) => v.length === top).length > 1) continue;
+    for (const urls of by.values()) if (urls.length < top) for (const u of urls) out.add(u);
+  }
+  return out;
+}
+
 export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRow[], feeds: IptvFeedRow[], logos: IptvLogoRow[], cfg: Pick<IptvConfig, 'countries' | 'languages' | 'excludeCategories' | 'maxChannels'>, hostHdrs?: HostHeaders): IptvEntry[] {
   const logosOf = new Map<string, IptvLogoRow[]>();
   for (const l of logos) { const a = logosOf.get(l.channel); if (a) a.push(l); else logosOf.set(l.channel, [l]); }
@@ -217,8 +252,9 @@ export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRo
   // every usable stream per channel, best first (higher quality, https before http): the first that answers is published
   const rank = (a: IptvStreamRow, b: IptvStreamRow) => QUALITY_RANK(b.quality) - QUALITY_RANK(a.quality) || Number(b.url.startsWith('https')) - Number(a.url.startsWith('https'));
   const all = new Map<string, IptvStreamRow[]>();
+  const misfiled = misfiledStreams(streams);
   for (const s of streams) {
-    if (!s.channel || !s.url || BAD_URL.test(s.url)) continue;
+    if (!s.channel || !s.url || BAD_URL.test(s.url) || misfiled.has(s.url)) continue;
     if (s.user_agent || s.referrer) {
       // only usable when we can send those headers (relay + probe); one header set per host
       const host = hostOf(s.url);
@@ -313,7 +349,7 @@ async function probeAll(entries: IptvEntry[], f: Fetch, concurrency = 24, timeou
   return alive;
 }
 
-export interface IptvStatus { enabled: boolean; channels: number; candidates: number; refreshedAt?: number; error?: string; epg: boolean; countries: string[] }
+export interface IptvStatus { enabled: boolean; channels: number; candidates: number; refreshedAt?: number; error?: string; epg: boolean; countries: string[]; /** the channel check's tally (playing / hidden) */ check?: unknown }
 
 export class IptvOrg {
   private m3u = '';
@@ -376,8 +412,27 @@ export class IptvOrg {
     }
     const k = name.trim().toLowerCase();
     if ((this.bad.get(k) ?? 0) > Date.now()) return undefined;
-    return this.urls.map.get(k);
+    const first = this.urls.map.get(k);
+    // the channel check saw the first stream blank or dead and another of the channel's streams playing: that one leads
+    const w = first ? this.preferUrl?.(name) : undefined;
+    return w && w !== first && this.altMap.get(k)?.includes(w) ? w : first;
   }
+  /** set by the channel check (server/src/live/channelcheck.ts): the stream it last saw playing, when that is not the first one */
+  preferUrl?: (name: string) => string | undefined;
+  /** every published channel with its streams in play order, for the channel check */
+  channelStreams(): { name: string; urls: string[] }[] {
+    const out: { name: string; urls: string[] }[] = [];
+    const lines = this.m3u.split('\n');
+    for (let i = 0; i < lines.length - 1; i++) {
+      const m = /^#EXTINF[^,]*,(.*)$/.exec(lines[i]!);
+      const u = lines[i + 1]!.trim();
+      const name = m?.[1]?.trim();
+      if (name && /^https?:\/\//.test(u)) out.push({ name, urls: [u, ...(this.altMap.get(name.toLowerCase()) ?? [])] });
+    }
+    return out;
+  }
+  /** the fetch the relay uses for third-party hosts (VPN egress + each host's required headers) */
+  streamFetch(): Fetch { return this.hf; }
   /** the relay couldn't read this channel's playlist: use Jellyfin for it for a few minutes */
   private hevcSeen = new Map<string, { hevc: boolean; at: number }>();
   /** is this stream HEVC-only? (master playlist CODECS, cached 6 h, kept across restarts) */
@@ -451,9 +506,18 @@ export class IptvOrg {
   private urls?: { src: string; map: Map<string, string> };
   private altMap = new Map<string, string[]>();
   /** other live streams of the same channel, tried by the relay when the first doesn't answer */
-  altsFor(name: string): string[] { return this.altMap.get(name.trim().toLowerCase()) ?? []; }
+  altsFor(name: string): string[] {
+    const k = name.trim().toLowerCase();
+    const alts = this.altMap.get(k) ?? [];
+    const w = this.preferUrl?.(name);
+    const first = this.urls?.map.get(k);
+    // when the check promoted an alternative to lead (urlFor), the playlist's first stream takes its place among the fallbacks
+    return w && first && w !== first && alts.includes(w) ? [first, ...alts.filter((u) => u !== w)] : alts;
+  }
   private bad = new Map<string, number>();
-  status(): IptvStatus { return { ...this.st }; }
+  /** the channel check's tally, for /healthz */
+  checkSummary?: () => unknown;
+  status(): IptvStatus { return { ...this.st, ...(this.checkSummary ? { check: this.checkSummary() } : {}) }; }
   private guideXml = '';
   guideUrl(): string { return `${this.cfg.selfUrl}/iptv/guide.xml?k=${this.key()}`; }
   guide(): string { return this.guideXml; }

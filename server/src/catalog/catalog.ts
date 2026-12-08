@@ -91,7 +91,7 @@ import type { MediaCaps } from '../../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
 import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type LedgerRow } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
-import { CHANNEL_DOWN_MESSAGE, ChannelHealth, markDeadChannels } from '../../../shared/channel-health';
+import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, markDeadChannels } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
 
 export interface Session {
@@ -414,7 +414,9 @@ export class LiveCatalog {
   /** one Get of one episode per person per 3 s: a prewarm and a Play (or a double click) that arrive together make one Sonarr call, one budget unit, one audit line */
   /** which live channels are off air right now (shared/channel-health.ts): the relay and /api/play report into it, the guide reads it */
   readonly channelHealth = new ChannelHealth();
-  private deadGuide: { ref: LiveChannel[]; version: number; out: LiveChannel[] } | null = null;
+  private deadGuide: { ref: LiveChannel[]; version: string; out: LiveChannel[] } | null = null;
+  /** the channel check's verdicts (server/src/live/channelcheck.ts): channels hidden because they never show a picture */
+  liveHidden?: { isHidden(name: string): boolean; count(): number; version: number };
   private readonly episodeGetOnce = new Coalescer<StatusResponse>(3_000);
   /** the pipeline timings sink (routes8.ts): one note per release decision, keyed like the PrepareTracker */
   onPrepareNote?: (key: string, note: { action: string; reason: string; picked?: { title: string; group: string; indexer: string; sizeMb: number; rank: number }; droppedGroups?: string[]; droppedCount?: number; considered?: number; searchMs?: number; grabMs?: number }) => void;
@@ -1683,12 +1685,15 @@ export class LiveCatalog {
   async live(s: Session, hours = 24): Promise<LiveChannel[]> {
     try {
       const g = await this.liveTv.guide({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, hours);
-      // channels that are off air carry `dead` (the guide greys them); the same array is handed back while nothing is dead or nothing changed
+      // channels that are off air carry `dead` (the guide greys them); the channel check's hidden ones (blank or dead on every recent check) are
+      // left out, except a favourite, which stays greyed where the person put it. The same array is handed back while nothing changed.
+      const hid = this.liveHidden;
       const dead = this.channelHealth.dead();
-      if (!dead.size) return g;
-      if (this.deadGuide && this.deadGuide.ref === g && this.deadGuide.version === this.channelHealth.version) return this.deadGuide.out;
-      const out = markDeadChannels(g, this.channelHealth);
-      this.deadGuide = { ref: g, version: this.channelHealth.version, out };
+      if (!dead.size && !hid?.count()) return g;
+      const version = `${this.channelHealth.version}:${hid?.version ?? 0}`;
+      if (this.deadGuide && this.deadGuide.ref === g && this.deadGuide.version === version) return this.deadGuide.out;
+      const out = hideCheckedChannels(markDeadChannels(g, this.channelHealth), hid);
+      this.deadGuide = { ref: g, version, out };
       return out;
     } catch (e) {
       const status = (e as { response?: { status?: number } }).response?.status;
