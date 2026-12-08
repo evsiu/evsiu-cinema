@@ -229,7 +229,7 @@ export class MergedCatalog {
         return (page.results ?? []).map((r) => candidateFromSeerr({ ...r, mediaType: q.kind } as SeerrMedia));
       }),
     trending: () =>
-      this.cache.get('cat:trending', CATALOG_TTL.trending, async () => {
+      this.cache.get('cat:trending:5p', CATALOG_TTL.trending, async () => {
         // TMDB's trending list mixes films and series: two pages left the Shows page about 7 series (under a row's 8, so no Trending at all);
         // five pages give each kind a full row (cached an hour)
         const pages = await Promise.all([1, 2, 3, 4, 5].map((pg) => (pg === 1 ? this.seerr.trending(undefined, pg) : this.seerr.trending(undefined, pg).catch(() => ({ results: [] as SeerrResult[] })))));

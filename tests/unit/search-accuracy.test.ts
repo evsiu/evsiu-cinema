@@ -243,4 +243,21 @@ describe('a holiday search lists every title TMDB tags for it, not the first pag
     });
     expect((await titles(svc, 'christmas')).slice(0, 3)).toEqual(['Home Alone', 'Elf', 'Christmas Cookie Challenge']);
   });
+  it('Load more never repeats or skips a title, even when titles read later rank higher', async () => {
+    const PER = 20, PAGES = 50;
+    const svc = service({
+      keywords: Object.fromEntries(THEMES.find((t) => t.id === 'christmas')!.keywords!.map((n, i) => [n, [{ id: 9100 + i, name: n }]])),
+      // later TMDB pages carry MORE popular titles here: before the fix each read pushed them in ahead of what page 1 had shown
+      discoverPaged: (p, kind) => {
+        if (kind === 'tv') return { page: 1, totalPages: 0, totalResults: 0, results: [] };
+        const pg = Number(p.page ?? 1);
+        return { page: pg, totalPages: PAGES, totalResults: PER * PAGES, results: pg > PAGES ? [] : Array.from({ length: PER }, (_, i) => mr(pg * 100 + i, `Xmas ${pg}-${i}`, { popularity: pg * 10 + i })) };
+      },
+    });
+    const seen: string[] = [];
+    for (let n = 1; n <= 17; n++) seen.push(...(await svc.search(sess, { q: 'christmas', pageSize: 60, page: n })).items.map((t) => t.id));
+    expect(seen.length).toBe(1000);
+    expect(new Set(seen).size).toBe(1000);
+  });
 });
+

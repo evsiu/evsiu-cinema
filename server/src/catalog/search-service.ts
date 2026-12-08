@@ -223,6 +223,15 @@ interface Pool {
   people: Person[];
   pagesRead: number;
   unresolved: string[];
+  /** the order titles were first answered in (library and obtainable apart): a later page never re-ranks what an earlier page showed */
+  shown?: { lib: Map<string, number>; remote: Map<string, number> };
+}
+
+/** what was answered before keeps its place, in that order; titles read since come after, in their own (score) order */
+function keepOrder<T extends { doc: { id: string } }>(hits: T[], seen: Map<string, number>): T[] {
+  const out = [...hits].sort((a, b) => (seen.get(a.doc.id) ?? Infinity) - (seen.get(b.doc.id) ?? Infinity));
+  for (const h of out) if (!seen.has(h.doc.id)) seen.set(h.doc.id, seen.size);
+  return out;
 }
 
 /** the size of the catalogue the person typed (a service by name): TMDB's own count per media type, so "189+" can say "about 8,500" */
@@ -640,6 +649,13 @@ export class SearchService {
       const missing = this.p.notAvailable(remoteOk.map((h) => h.doc.ref));
       if (missing.size) remoteOk = remoteOk.filter((h) => !missing.has(h.doc.id));
       this.p.warm?.(remoteOk.slice(0, 12).map((h) => h.doc.ref));
+    }
+    // 3c) Load more reads further down TMDB's lists while the person pages: a title found later must not push one in ahead of what
+    // earlier pages already showed (page 3 repeated page 2 and skipped as many). Order is kept per query for the pool's life.
+    if (pool) {
+      const shown = (pool.shown ??= { lib: new Map(), remote: new Map() });
+      libHits = keepOrder(libHits, shown.lib);
+      remoteOk = keepOrder(remoteOk, shown.remote);
     }
     // 4) filters, facet counts, library-first order, sort and the page itself (shared with the demo)
     return buildSearchPage({
