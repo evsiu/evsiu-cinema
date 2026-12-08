@@ -33,6 +33,9 @@ export default function SearchPage() {
   const roleF: SearchRole | undefined = SEARCH_ROLES.find((r) => r.key === roleParam)?.key;
   // round 8: an empty search screen shows what's popular (the TV app's "Top Searches"), not a blank field
   const [popular, setPopular] = useState<TitleSummary[]>([]);
+  // the popular row sits under the theme shelves: it waits for them, or it drew first and was then pushed off the screen
+  // when the shelves arrived (the Search page's one layout jump, worst on a phone)
+  const [shelvesReady, setShelvesReady] = useState(false);
   useEffect(() => {
     let alive = true;
     source
@@ -195,8 +198,8 @@ export default function SearchPage() {
             </div>
           </FocusSection>
         )}
-        {!q && <ThemeShelves />}
-        {!q && popular.length > 0 && (
+        {!q && <ThemeShelves onSettled={() => setShelvesReady(true)} />}
+        {!q && shelvesReady && popular.length > 0 && (
           <FocusSection focusKey="S-POPULAR" className="search-popular row" row testId="search-popular">
             <h2 className="row-title">Popular right now</h2>
             <div className="row-track">

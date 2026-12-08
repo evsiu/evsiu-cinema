@@ -293,7 +293,7 @@ export function ResultsList({ st, prefix = 'SR', storeKey, emptyText }: { st: Pa
 }
 
 /** the empty Search screen: what is in season now, then every theme by group */
-export function ThemeShelves() {
+export function ThemeShelves({ onSettled }: { onSettled?: () => void } = {}) {
   const { source } = useApp();
   const nav = useNavigate();
   const [list, setList] = useState<ThemeList | null>(null);
@@ -325,6 +325,9 @@ export function ThemeShelves() {
       .catch(done);
     return () => (clearTimeout(cap), void (alive = false));
   }, [source]);
+  useEffect(() => {
+    if (settled) onSettled?.();
+  }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!list || !settled) return <Spinner />;
   const active = list.groups.find((g) => g.id === gid) ?? list.groups.find((g) => g.themes.some((t) => t.inSeason)) ?? list.groups[0];
   return (

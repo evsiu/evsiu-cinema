@@ -10,7 +10,7 @@ import { capForPage, rotation, seasonalNow, seasonPriority, themeNow, type Colle
 import { useApp } from '../app/context';
 import { RowView, SkeletonTrack } from './cards';
 import { Focusable, FocusSection } from '../nav/spatial';
-import { SeasonalBackdrop, SeasonOrnament, useCollectionsDate, useSeasonalFilled, useSeasonalOn } from './SeasonalDecor';
+import { SeasonalBackdrop, SeasonOrnament, useCollectionsDate, useSeasonalFilledWait, useSeasonalOn } from './SeasonalDecor';
 
 const HOME_ROTATION = 6;
 const KIND_ROTATION = 20;
@@ -126,17 +126,10 @@ export function CollectionLanes({ page, pageRows }: { page: 'home' | TitleKind; 
   const picks = rotation(at, { kids, kind, profileId: profile?.id, count: page === 'home' ? HOME_ROTATION : KIND_ROTATION });
   // Movies / Shows also carry the seasonal rows (their kind), after the page rows
   // (a busy week has many occasions live at once: the six that lead — holiday weeks before long seasons — are shown, the rest are in the Seasonal hub)
-  const { source } = useApp();
-  const filled = useSeasonalFilled();
   // which seasonal rows have titles is known a moment after the page draws: the lanes wait for it (a few seconds at most), so a lane
   // never shows and is then taken away, or appears between two rows already on screen
-  const [filledLate, setFilledLate] = useState(false);
-  const waitFilled = page !== 'home' && !!source.getSeasonalFilled && filled === undefined && !filledLate;
-  useEffect(() => {
-    if (!waitFilled) return;
-    const t = setTimeout(() => setFilledLate(true), 4000);
-    return () => clearTimeout(t);
-  }, [waitFilled]);
+  const { filled, waiting } = useSeasonalFilledWait();
+  const waitFilled = page !== 'home' && waiting;
   const seasonal = page === 'home' ? [] : [...seasonalNow(at, { kids, kind })].filter((d) => !filled || filled.has(d.id)).sort((a, b) => seasonPriority(b) - seasonPriority(a)).slice(0, 6);
   const all = waitFilled ? [] : [...seasonal, ...picks.filter((c) => !seasonal.includes(c))];
   // what each lane fetched (undefined: not yet). The dedupe (a title in at most 2 rows, a row hidden below 4 titles) runs in PAGE

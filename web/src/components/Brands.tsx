@@ -14,7 +14,7 @@ import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { useSubtiles } from './useSubtiles';
 import { Art, sizedUrl } from './art';
-import { SeasonOrnament, useCollectionsDate, useSeasonalFilled, useSeasonalOn } from './SeasonalDecor';
+import { SeasonOrnament, useCollectionsDate, useSeasonalFilledWait, useSeasonalOn } from './SeasonalDecor';
 import { SeasonScene } from './SeasonSceneLazy';
 import { BrandScene } from './BrandScene';
 import { fitLabel } from './seasonFit';
@@ -211,12 +211,14 @@ export function SeasonShelf() {
   const { at } = useCollectionsDate();
   const loc = useLocation();
   const kids = !!profile?.isKids;
-  const filled = useSeasonalFilled();
+  const { filled, waiting } = useSeasonalFilledWait();
   const fx = source.getSeasonalFilled ? undefined : seasonFixtures(loc.search); // ?seasonFx=n: synthetic names for the e2e (mock source only)
   const seasons = useMemo(() => fx ?? seasonTiles(at, { kids, only: filled }), [fx, at, kids, filled]);
   if (!seasons.length) return null;
+  // until the server says which occasions have titles, the shelf holds its height unseen (and unfocusable): the tiles then
+  // appear in their final places instead of sliding when an empty occasion drops out
   return (
-    <FocusSection as="section" focusKey="SEASONS" className="row row-brands row-seasons" row testId="season-shelf" ariaLabel="Seasons and holidays">
+    <FocusSection as="section" focusKey="SEASONS" className="row row-brands row-seasons" row testId="season-shelf" ariaLabel="Seasons and holidays" style={waiting ? { visibility: 'hidden' } : undefined} focusable={!waiting}>
       <div className="row-track brand-track">
         {seasons.map((t, i) => <SeasonTileView key={t.key} tile={t} focusKey={`SEASONS-${i}`} />)}
       </div>

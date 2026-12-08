@@ -199,7 +199,7 @@ export function SkeletonRows({ n = 6, tall = false }: { n?: number; tall?: boole
 }
 
 /** top stories from the two leagues you follow most; fetched only when the block scrolls near the screen (two requests, once) */
-export function HubHeadlines({ leagues }: { leagues: League[] }) {
+export function HubHeadlines({ leagues, onSettled }: { leagues: League[]; /** the headlines are in (or there are none): what sits below them can be placed */ onSettled?: () => void }) {
   const { source, profile } = useApp();
   const box = useRef<HTMLDivElement>(null);
   const near = useNearScreen(box);
@@ -215,6 +215,10 @@ export function HubHeadlines({ leagues }: { leagues: League[] }) {
     [near, ids.join(','), profile?.id],
     near ? `hubnews:${ids.join(',')}` : undefined,
   );
+  const settled = near && !d.loading && d.data !== undefined;
+  useEffect(() => {
+    if (settled) onSettled?.();
+  }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <section className="s4-hubnews" ref={box}>
       {d.data && d.data.length > 0 && (

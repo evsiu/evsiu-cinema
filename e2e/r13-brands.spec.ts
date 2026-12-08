@@ -140,6 +140,9 @@ test('D-pad: Right walks the shelf, Enter opens the tile, Back returns to Home',
   await page.mouse.move(1, 1); // the season row is centred now: the pointer left over the profile picker would sit on one of its tiles and steal the focus (hover focuses)
   // the remote: Down from the hero's buttons lands on the shelf's first card (the season). Each press waits for focus to actually move
   // (event-driven) instead of sleeping a fixed time that a loaded machine can overrun.
+  // the page's own first focus (the hero's Play) comes first: a press before it lands nowhere, the engine recovers onto the first
+  // row on screen (Up next) and the walk goes down the page instead of onto the shelf (seen on a loaded machine)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuNav?: { getCurrentFocusKey(): string | null } }).__evsiuNav?.getCurrentFocusKey() ?? null), { timeout: 10_000 }).toBeTruthy();
   const focusedTile = () => page.locator('[data-testid^="brand-tile-"][data-focused="true"]').first().getAttribute('data-testid', { timeout: 500 }).catch(() => null);
   for (let i = 0; i < 4 && (await focusedTile()) !== 'brand-tile-season'; i++) {
     const before = await page.evaluate(() => (window as unknown as { __evsiuNav?: { getCurrentFocusKey(): string } }).__evsiuNav?.getCurrentFocusKey());
