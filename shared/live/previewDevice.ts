@@ -129,7 +129,7 @@ export const TILE_PREFER_HEIGHT = 540;
  * The index of the rendition a tile plays: among H.264 rungs with bandwidth <= maxBw the best one that is also <= 540p (480p-class: more
  * than a 16:9 tile of 400 css px can show, a fraction of a 720p decode); if every rung is taller (or has no RESOLUTION) the best that fits;
  * else the best of any codec that fits; else the lowest bandwidth. -1: no rungs. The server trims the master playlist to this rung
- * (server/src/livestart.ts trimMasterToTile), so a native-HLS player (Safari, Tizen, webOS) that cannot cap levels from script gets one rendition.
+ * (server/src/live/livestart.ts trimMasterToTile), so a native-HLS player (Safari, Tizen, webOS) that cannot cap levels from script gets one rendition.
  */
 export function pickTileRung(rungs: Rung[], maxBw = TILE_MAX_BW, preferHeight = TILE_PREFER_HEIGHT): number {
   if (!rungs.length) return -1;

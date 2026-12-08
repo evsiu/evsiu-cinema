@@ -8,4 +8,4 @@ Run on the NAS against its own BFF (127.0.0.1:8473). Python 3 stdlib only. Read-
 * `sig.py`    game-state vs channel-marker logger (app game/scoreboard endpoints, ESPN direct, channel playlist tags + PROGRAM-DATE-TIME), jsonl to ~/n6o (not /tmp: the NAS rebooted mid-study and /tmp was wiped)
 
 Gotcha for the file bridge: `cd x && cmd &` backgrounds the whole list with the bridge's stdout, so the job never returns; use `(cd x; setsid nohup cmd >log 2>&1 </dev/null &)`.
-Results: docs/nas-audit-n6-2026-11-03.md
+Results: docs/notes/nas-audit-n6-2026-11-03.md

@@ -13,8 +13,8 @@ import type { AdminProfile, CreatedInvite, HomeData, LiveChannel, PlaybackSessio
 import { buildApp } from '../../server/src/app';
 import type { LiveCatalog } from '../../server/src/catalog';
 import { loadConfig } from '../../server/src/config';
-import { Warmer, warmConfigFromEnv } from '../../server/src/warm';
-import { base32Decode, totp } from '../../server/src/totp';
+import { Warmer, warmConfigFromEnv } from '../../server/src/playback/warm';
+import { base32Decode, totp } from '../../server/src/security/totp';
 import * as J from '../fixtures/jellyfin';
 import { startFakes, type Call } from './fakes';
 import { sdkOpsFor } from './jellyfin-sdk';

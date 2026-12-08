@@ -101,9 +101,10 @@ export function availabilityLabel(a: Availability, long = false): string {
     case 'partial':
       return 'Partly ready';
     case 'ondemand': {
-      // not on the NAS: "Get" fetches it (never "Available", which reads as "plays now")
-      if (a.note) return `${long ? 'Not on your NAS' : 'Get'} · ${a.note}`;
-      return long ? 'Not on your NAS · Get it' : 'Get';
+      // not on the NAS: Play fetches it and starts it. Never "Get" (Edison's rule: no Get / download wording outside the Download
+      // button) and never "Available", which reads as "on the NAS already"
+      if (a.note) return `${long ? 'Streams on demand' : 'On demand'} · ${a.note}`;
+      return long ? 'Streams on demand' : 'On demand';
     }
     case 'preparing':
       return a.note ? `Preparing · ${a.note}` : `Preparing · ${Math.round((a.progress ?? 0) * 100)}%`;

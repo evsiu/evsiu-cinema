@@ -1,8 +1,8 @@
 // Degraded-file guard: AltMount (damage_policy "tolerant") imports releases with missing Usenet segments; reads succeed (zero fill)
 // so the healer's probe says healthy. The detector asks AltMount's health API; the healer treats a hit as broken.
 import { describe, expect, it } from 'vitest';
-import { AltMountDetector, altMountConfigFromEnv, degradedReason, parseMissing, recordMatches, type AltMountConfig, type HealthRecord } from '../../server/src/degraded';
-import { Healer, healerConfigFromEnv, type HealerConfig, type LibFile } from '../../server/src/healer';
+import { AltMountDetector, altMountConfigFromEnv, degradedReason, parseMissing, recordMatches, type AltMountConfig, type HealthRecord } from '../../server/src/pipeline/degraded';
+import { Healer, healerConfigFromEnv, type HealerConfig, type LibFile } from '../../server/src/pipeline/healer';
 
 const NOW = Date.parse('2026-11-02T12:00:00Z');
 const iso = (d: number) => new Date(NOW - d * 86_400_000).toISOString();

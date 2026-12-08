@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Healer, type HealerConfig } from '../../server/src/healer';
+import { Healer, type HealerConfig } from '../../server/src/pipeline/healer';
 
 const cfg: HealerConfig = { mode: 'on', intervalMin: 30, recentDays: 14, olderPerSweep: 2, confirmSec: 0, probeBytes: 1024, probeTimeoutMs: 1000, roots: ['/r'], pathMap: [], degradedMode: 'on' };
 const NOW = Date.parse('2026-11-01T12:00:00Z');

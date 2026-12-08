@@ -1,8 +1,8 @@
 // Persisted stage timings (30 days), the tracker's replacing state, and the Ready probe.
 import { describe, expect, it } from 'vitest';
-import { PrepareTimings, attemptsFromHistory } from '../../server/src/prepare-timings';
-import { PrepareTracker } from '../../server/src/prepare-track';
-import { ReadyProbe, readyProbeConfigFromEnv } from '../../server/src/ready-probe';
+import { PrepareTimings, attemptsFromHistory } from '../../server/src/pipeline/prepare-timings';
+import { PrepareTracker } from '../../server/src/pipeline/prepare-track';
+import { ReadyProbe, readyProbeConfigFromEnv } from '../../server/src/pipeline/ready-probe';
 
 const D = 86_400_000;
 const memStore = () => {

@@ -2,7 +2,7 @@
 // game it is handed really is the one on screen, so this is deliberately strict: the channel's CURRENT programme must name BOTH
 // teams of a game that is live right now, the programme must overlap the game's start, and exactly one game may qualify
 // (a second candidate is settled only by the game's broadcast network naming this channel). Anything else links nothing.
-// Pure and unit tested (tests/unit/venue-link.test.ts); the server feeds it the scoreboards (server/src/livegame.ts).
+// Pure and unit tested (tests/unit/venue-link.test.ts); the server feeds it the scoreboards (server/src/live/livegame.ts).
 import type { SportGame, SportSide } from './sports';
 import { channelForBroadcast } from './sports';
 import type { LiveGameLink } from './venue-wanted';

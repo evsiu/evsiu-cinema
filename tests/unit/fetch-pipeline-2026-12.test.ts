@@ -1,8 +1,8 @@
-// Fetch pipeline fixes from the 6 Dec 2026 NAS review (docs/fetch-pipeline-2026-12.md). Each case replays what the NAS logged that day:
+// Fetch pipeline fixes from the 6 Dec 2026 NAS review (docs/notes/fetch-pipeline-2026-12.md). Each case replays what the NAS logged that day:
 // a whole-show request grabbed S3E6 at 12:21:08, the person's own Get at 12:21:59 searched again, every result was the release already
 // grabbed, the ladder noted "not found", and the screen said so until the episode imported at 12:22:37.
 import { describe, expect, it } from 'vitest';
-import { EpisodeGetter, firstEpisodeIdFor, pickQualityProfile, startEpisodeIdFor } from '../../server/src/episodeget';
+import { EpisodeGetter, firstEpisodeIdFor, pickQualityProfile, startEpisodeIdFor } from '../../server/src/pipeline/episodeget';
 import { arrHasRelease } from '../../shared/prepare-stage';
 import type { PrepareEvent } from '../../shared/types';
 

@@ -24,7 +24,7 @@ The profile is built from the two TRaSH profiles that already exist on the arr (
   sudo python3 best-quality-profile.py                  # create / update the profile in both arrs
   sudo python3 best-quality-profile.py --set-default    # ... and make it Seerr's default for new requests (the app follows Seerr)
   sudo python3 best-quality-profile.py --undo           # put Seerr's defaults back from the backup file
-The app's own Sonarr adds (single episodes) pick this profile by name when it exists (server/src/episodeget.ts pickQualityProfile).
+The app's own Sonarr adds (single episodes) pick this profile by name when it exists (server/src/pipeline/episodeget.ts pickQualityProfile).
 Keys are read from the apps' config.xml / Seerr's settings.json; nothing is printed. Custom formats that already exist are left as they are.
 """
 import copy, json, os, re, subprocess, sys, time

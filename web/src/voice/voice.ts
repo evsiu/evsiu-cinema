@@ -1,7 +1,7 @@
 // Voice commands on the TV: what an Alexa / deep-link command turns into (a /play route). Pure; the poller is VoiceBridge.tsx.
 import type { Episode, HomeData, TitleDetail } from '../../../shared/types';
 
-/** GET /api/voice/pending (server/src/alexa.ts VoiceCommand) */
+/** GET /api/voice/pending (server/src/voice/alexa.ts VoiceCommand) */
 export interface VoiceCommand {
   id: string;
   at: number;
@@ -80,7 +80,7 @@ export async function planVoice(
   return { path: playRoute(c.titleId, t ? pickEpisode(t, c.mode) : undefined), say };
 }
 
-/** GET /api/voice/resolve (server/src/alexa.ts Resolution) */
+/** GET /api/voice/resolve (server/src/voice/alexa.ts Resolution) */
 export interface VoiceResolution {
   request: { title: string; mode: 'play' | 'resume' | 'next'; kind?: 'movie' | 'show'; season?: number; episode?: number; year?: number };
   decision: 'play' | 'ambiguous' | 'none' | 'resume' | 'next';

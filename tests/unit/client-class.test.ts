@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classifyClient, classifyUserAgent, resolveClientClass } from '../../shared/quality/caps';
-import { multiAudioGate } from '../../server/src/play-latency';
+import { multiAudioGate } from '../../server/src/playback/play-latency';
 
 const UA = {
   fireTvChrome: 'Mozilla/5.0 (Linux; Android 9; AFTMM Build/PS7233; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/85.0.4183.127 Mobile Safari/537.36',

@@ -12,7 +12,7 @@ Code map
 | the tile `<video>` (`PreviewVideo`), sessions, `useLivePreviews` | `web/src/components/livePreviews.tsx` |
 | TV focus plan, first-frame budget, retry window | `web/src/components/livePreviewPlan.ts` |
 | surfaces | `LivePreviewStrip.tsx`, `SportsTimeline.tsx`, `pages/sportsStage.tsx` |
-| server: warm / prime at the tile rung, master trimmed to the tile rung | `server/src/livestart.ts` (`PREVIEW_MAX_BW`, `trimMasterToTile`), `server/src/app.ts` (relay, `/api/live/warm`) |
+| server: warm / prime at the tile rung, master trimmed to the tile rung | `server/src/live/livestart.ts` (`PREVIEW_MAX_BW`, `trimMasterToTile`), `server/src/app.ts` (relay, `/api/live/warm`) |
 | Playwright | `e2e/r42-live-previews.spec.ts` |
 
 ## Device matrix
@@ -84,7 +84,7 @@ the fallback today.
 ## Server-made thumbnails for devices with no decoder
 
 A device whose policy is `still` with `engine: 'none'` (no MSE and no native HLS) gets a picture instead of only the channel logo:
-`GET /api/live/thumb?name=<channel>&kind=still|anim` (server/src/livethumb.ts). The BFF resolves the channel the way a tile preview does
+`GET /api/live/thumb?name=<channel>&kind=still|anim` (server/src/live/livethumb.ts). The BFF resolves the channel the way a tile preview does
 (`startChannel`, tile-sized rendition), takes the first segment out of its RAM cache and pipes it to `ffmpeg` on stdin (no ffmpeg network
 access, so the egress proxy / auth stays the relay's): one JPEG frame (`still`) or ~2 s of 5 fps animated WebP (`anim`, 320 px wide; the
 client asks for `still` under reduced motion / Data Saver). In-memory cache, 60 s TTL (120 s for an animation, `LIVE_THUMB_TTL_MS`), at most 150

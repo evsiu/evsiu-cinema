@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { memConfigFromEnv, type MemConfig } from './memctl';
+import { memConfigFromEnv, type MemConfig } from './playback/memctl';
 import { mergedConfigFromEnv } from './merged';
 
 // Runtime configuration from the environment. Secrets stay on the server; the browser never sees them.
@@ -67,7 +67,7 @@ export interface Config {
    * page cache as far as the memory controller allows, plus a small pinned tmpfs tier for now-playing + next.
    */
   headStore: { dir: string; maxGb: number; headSec: number; tailMb: number; enabled: boolean; pinnedDir?: string; pinnedGb: number; concurrency: number; playingDelaySec: number; advisor: string; rewarmMin: number };
-  /** elastic memory controller (server/src/memctl.ts): MemAvailable + PSI → warm budget, prefetch on/off */
+  /** elastic memory controller (server/src/playback/memctl.ts): MemAvailable + PSI → warm budget, prefetch on/off */
   mem: MemConfig;
   /** a cold direct play's opening `bytes=0-` is fetched upstream as a small range first, then the rest (0 = off) */
   firstRangeBytes: number;

@@ -1,4 +1,4 @@
-// Per-channel health (pure; unit-tested in tests/unit/b16-channel-health.test.ts, exercised through the BFF in tests/contract/b16-dead-channels.test.ts).
+// Per-channel health (pure; unit-tested in tests/unit/channel-health.test.ts, exercised through the BFF in tests/contract/dead-channels.test.ts).
 //
 // A live channel that cannot be played is flagged so the guide can grey it instead of offering a tile that fails every time:
 //   fail('play-500' | 'segment-404' | 'all-down')   one failure; a second one inside `windowMs` (or an 'all-down', which means every stream of the

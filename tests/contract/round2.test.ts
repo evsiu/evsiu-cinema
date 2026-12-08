@@ -9,7 +9,7 @@ import { capsFromProbe } from '../../shared/quality/caps';
 import type { PlaybackSession } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
-import { loadSecret, Signer } from '../../server/src/security';
+import { loadSecret, Signer } from '../../server/src/security/security';
 import { IDS } from '../fixtures/jellyfin';
 import { startFakes, type Call } from './fakes';
 import { matchOperation, validateQuery, validateRequestBody } from './seerr-spec';

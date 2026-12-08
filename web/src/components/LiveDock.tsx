@@ -33,11 +33,12 @@ export function useDockItems(): { items: Record<Seg, TlItem[]>; loaded: boolean 
 }
 
 /** Home's Live band: the dock's three counts as a line under the heading (same numbers as the capsule in the top bar) */
-export function DockCounts() {
+export function DockCounts({ lead }: { lead?: string } = {}) {
   const { items, loaded } = useDockItems();
   const n = (s: Seg) => (loaded ? String(items[s].length) : '-');
   return (
-    <p className="b3-counts" data-testid="band-counts" aria-label={`${n('live')} live, ${n('rec')} recorded, ${n('soon')} coming up`}>
+    <p className="b3-counts" data-testid="band-counts" aria-label={`${lead ? `${lead}: ` : ''}${n('live')} live, ${n('rec')} recorded, ${n('soon')} coming up`}>
+      {lead && <span className="b3-ct b3-ct-lead">{lead}</span>}
       {(['live', 'rec', 'soon'] as const).map((s) => (
         <span key={s} className={`b3-ct b3-ct-${s}`} data-testid={`band-count-${s}`}>
           {s === 'live' ? <i className="b3-dk-dot live" /> : s === 'rec' ? <i className="b3-dk-dot rec" /> : <Icon name="clock" size={16} />}

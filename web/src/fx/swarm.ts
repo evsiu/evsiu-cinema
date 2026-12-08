@@ -1,6 +1,6 @@
 // The swarm loader's engine. Pure TypeScript (no DOM), so the lab, the unit tests and the React component all run the same code.
 //
-// WHY THIS EXISTS (the flicker, docs/swarm-loader-2026-11-05.md): the old scenes were functions of (time, progress): `angle = t * w(p)`.
+// WHY THIS EXISTS (the flicker, docs/notes/swarm-loader-2026-11-05.md): the old scenes were functions of (time, progress): `angle = t * w(p)`.
 // Any change of progress changes w, and the angle jumps by t * dw (at t = 60 s a 0.05 change of w is a 3 rad jump), so every Prepare step
 // made the blobs teleport. On top of that the palette snapped when the art arrived, `lowCost` and `size` re-ran the canvas effect (width
 // reset = one blank frame, clock back to 0), unknown -> known progress started from a different radius, and the tier switch re-created the

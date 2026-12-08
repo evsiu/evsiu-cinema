@@ -133,7 +133,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   // when each step was first reached (real arrival times)
   const reachedAt = new Map<PrepareStep, number>();
   for (const x of stampList) if (!reachedAt.has(x.e.step)) reachedAt.set(x.e.step, x.at);
-  // the server keeps the clock (server/src/prepare-track.ts): leaving and coming back continues the same count instead of restarting at 0:00
+  // the server keeps the clock (server/src/pipeline/prepare-track.ts): leaving and coming back continues the same count instead of restarting at 0:00
   const lastStamp = stampList[stampList.length - 1];
   // (the clock figures come from the SAME poll as the stamp: `last` is the latest visible step, which can be several polls older, and
   // pairing its elapsed time with a newer arrival time pushed the start later on every poll, so the count stalled or jumped back)

@@ -61,7 +61,7 @@ services:
       TRUSTED_PROXIES: __NAS_IP__/32,172.16.0.0/12,127.0.0.0/8
       LAN_CIDRS: __LAN_CIDRS__
       REQUIRE_ADMIN_2FA: "true"
-      # security review 2026-10 (docs/SECURITY-REVIEW-2026-10.md): verify the Cloudflare Access JWT on the tunnel
+      # security review 2026-10 (docs/notes/SECURITY-REVIEW-2026-10.md): verify the Cloudflare Access JWT on the tunnel
       CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}   # e.g. evsiu  (evsiu.cloudflareaccess.com)
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}                   # the Access application's AUD tag
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-media.evsiu.com}                   # extra host names besides PUBLIC_URL, IPs, *.ts.net (DNS-rebinding guard)

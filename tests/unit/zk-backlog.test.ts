@@ -1,4 +1,4 @@
-// The 6 Nov backlog (docs/backlog-zk-2026-11-06.md): verifying stage, transient arr failures, long-poll signature, channel down flag,
+// The 6 Nov backlog (docs/notes/backlog-zk-2026-11-06.md): verifying stage, transient arr failures, long-poll signature, channel down flag,
 // weights derivation, first-episode id, flags.
 import { describe, expect, it } from 'vitest';
 import type { StatusResponse } from '../../shared/api';
@@ -7,15 +7,15 @@ import { STAGE_CAPTION, VERIFYING_MESSAGE, nextProgress, seedWeights, type Progr
 import { STAGE_ID, statusSig } from '../../shared/prepare-stage';
 import { deriveReport, formatReport, recordsOf } from '../../shared/prepare-weights-report';
 import type { LiveChannel, PrepareEvent } from '../../shared/types';
-import { AltMountQueue, ALT_STALE_MS } from '../../server/src/altmount-queue';
-import { ArrDegraded } from '../../server/src/arr-degraded';
-import { ArrReadError, ArrStatus } from '../../server/src/arrstatus';
-import { ArrTruth } from '../../server/src/arrtruth';
-import { firstEpisodeIdFor } from '../../server/src/episodeget';
+import { AltMountQueue, ALT_STALE_MS } from '../../server/src/pipeline/altmount-queue';
+import { ArrDegraded } from '../../server/src/arr/arr-degraded';
+import { ArrReadError, ArrStatus } from '../../server/src/arr/arrstatus';
+import { ArrTruth } from '../../server/src/arr/arrtruth';
+import { firstEpisodeIdFor } from '../../server/src/pipeline/episodeget';
 import { flagOn } from '../../server/src/flags';
-import { PrepareTracker } from '../../server/src/prepare-track';
-import { ReadyGate, verifyingStatus } from '../../server/src/ready-gate';
-import type { ReadyVerdict } from '../../server/src/ready-probe';
+import { PrepareTracker } from '../../server/src/pipeline/prepare-track';
+import { ReadyGate, verifyingStatus } from '../../server/src/pipeline/ready-gate';
+import type { ReadyVerdict } from '../../server/src/pipeline/ready-probe';
 
 const ready = (): StatusResponse => ({ titleId: 'tmdb-movie-1', availability: { state: 'ready' }, event: { step: 'ready', progress: 1, message: 'Ready' }, jellyfinId: 'jf1' });
 const T0 = 1_000_000;

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AltMountWatcher, StageMachine, StatusWaiters, arrEventsConfigFromEnv, hookTokenOk, parseHook, restartGuard } from '../../server/src/arr-events';
+import { AltMountWatcher, StageMachine, StatusWaiters, arrEventsConfigFromEnv, hookTokenOk, parseHook, restartGuard } from '../../server/src/arr/arr-events';
 
 describe('hookTokenOk', () => {
   it('accepts only the exact secret, whatever the length', () => {

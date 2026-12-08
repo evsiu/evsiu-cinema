@@ -5,7 +5,7 @@ import { prepareEventFrom } from '../../shared/api';
 describe('Seerr status → availability', () => {
   it('no media info → On demand', () => {
     expect(availabilityFromSeerr(undefined)).toMatchObject({ state: 'ondemand' });
-    expect(availabilityLabel(availabilityFromSeerr(undefined))).toBe('Get');
+    expect(availabilityLabel(availabilityFromSeerr(undefined))).toBe('On demand');
   });
   it('UNKNOWN(1) and DELETED(7) → On demand', () => {
     expect(availabilityFromSeerr({ status: MediaStatus.UNKNOWN }).state).toBe('ondemand');

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../server/src/app';
 import { loadConfig } from '../server/src/config';
-import { IptvOrg } from '../server/src/iptvorg';
+import { IptvOrg } from '../server/src/live/iptvorg';
 import { IDS, CHANNEL_IDS } from '../tests/fixtures/jellyfin';
 import { startFakes } from '../tests/contract/fakes';
 import { startFakeHlsOrigin } from '../tests/helpers/fake-hls-origin';

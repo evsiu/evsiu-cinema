@@ -2,9 +2,9 @@
 // grab, push, queue, history, commands), a Prowlarr/indexer that serves NZBs and per-indexer searches, a real TCP NNTP fake and
 // a small AltMount model. Everything is deterministic; latencies are injected per route.
 import { FakeNntp, buildNzb, type BuiltNzb, type SegSpec } from '../unit/nntp-fakes';
-import { ReleaseTriage, triageConfigFromEnv, type TriageConfig } from '../../server/src/release-triage';
-import { SharedIndexerBudget } from '../../server/src/indexer-budget';
-import { NntpClient } from '../../server/src/nntp';
+import { ReleaseTriage, triageConfigFromEnv, type TriageConfig } from '../../server/src/pipeline/release-triage';
+import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
+import { NntpClient } from '../../server/src/usenet/nntp';
 
 export const SONARR = { url: 'http://sonarr:8989', apiKey: 'SONARR-KEY' };
 export const RADARR = { url: 'http://radarr:7878', apiKey: 'RADARR-KEY' };

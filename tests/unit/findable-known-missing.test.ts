@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { TitleSummary } from '../../shared/types';
-import { SharedIndexerBudget, resetSharedIndexerBudget } from '../../server/src/indexer-budget';
+import { SharedIndexerBudget, resetSharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { Findable } from '../../server/src/findable';
 
 const T = (n: number, extra: Partial<TitleSummary> = {}) => ({ id: `tmdb-movie-${n}`, kind: 'movie' as const, title: `Film ${n}`, year: 2020, tmdbId: n, availability: { state: 'available' }, ...extra }) as unknown as TitleSummary;

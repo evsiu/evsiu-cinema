@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EpisodeGetter, resolveEpisode, type SonarrEpisode } from '../../server/src/episodeget';
+import { EpisodeGetter, resolveEpisode, type SonarrEpisode } from '../../server/src/pipeline/episodeget';
 
 const E = { url: 'http://sonarr', apiKey: 'k' };
 const ep = (id: number, s: number, n: number, abs?: number, extra: Partial<SonarrEpisode> = {}): SonarrEpisode => ({ id, seriesId: 1, seasonNumber: s, episodeNumber: n, monitored: false, hasFile: false, absoluteEpisodeNumber: abs ?? null, ...extra });

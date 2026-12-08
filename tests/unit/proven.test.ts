@@ -2,9 +2,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { HeadStore, type CacheAdvisor, type HeadCandidate } from '../../server/src/headstore';
-import { Healer, type HealerConfig, type LibFile } from '../../server/src/healer';
-import { MemoryProvenKv, ProvenStore, classifyFault, provenConfigFromEnv, type CheckResult, type ProvenConfig, type ProvenDeps } from '../../server/src/proven';
+import { HeadStore, type CacheAdvisor, type HeadCandidate } from '../../server/src/playback/headstore';
+import { Healer, type HealerConfig, type LibFile } from '../../server/src/pipeline/healer';
+import { MemoryProvenKv, ProvenStore, classifyFault, provenConfigFromEnv, type CheckResult, type ProvenConfig, type ProvenDeps } from '../../server/src/pipeline/proven';
 import { RecoveryPolicy } from '../../shared/player-recovery';
 
 const T0 = Date.parse('2026-11-02T08:00:00Z');

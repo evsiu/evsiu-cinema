@@ -21,7 +21,7 @@ process.env.WARM_ROOTS = remote;
 process.env.FFPROBE = process.env.FFPROBE ?? 'ffprobe';
 // round 11: server-direct previews — a fake yt-dlp whose "googlevideo" URLs are the test reel served by this BFF.
 // Playwright's Chromium has no H.264 / AAC decoder, so the browser e2e serves the VP9 + Opus reel (ffmpeg copy-muxes
-// it into the same fragmented MP4); the contract test (tests/contract/r11-preview.test.ts) uses the H.264 + AAC one.
+// it into the same fragmented MP4); the contract test (tests/contract/preview.test.ts) uses the H.264 + AAC one.
 process.env.YTDLP_BIN = join(root, 'tests/fixtures/fake-yt-dlp.mjs');
 process.env.FAKE_YTDLP_MEDIA = `http://127.0.0.1:${port}/__fake/yt/reel`;
 process.env.PREVIEW_YTDLP_AUTOUPDATE = '0';
@@ -94,7 +94,7 @@ async function start(): Promise<void> {
   // round 11: preview test hooks — resolution delay, forget resolutions / clips, the preview state
   app.post<{ Querystring: { delayMs?: string } }>('/__fake/previews/reset', async (req) => {
     process.env.FAKE_YTDLP_DELAY_MS = req.query.delayMs ?? '0';
-    const p = (app as unknown as { previews?: import('../../server/src/previews').PreviewService }).previews;
+    const p = (app as unknown as { previews?: import('../../server/src/playback/previews').PreviewService }).previews;
     p?.resolver.clear();
     p?.muxer.clips.delete('');
     return { ok: true };

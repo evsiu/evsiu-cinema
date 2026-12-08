@@ -233,7 +233,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
       setFailed(false);
       return;
     }
-    if (image?.kind === 'url' && image.blurhash && !ph) void blurhashUrl(image.blurhash).then(setPh);
+    if (image?.kind === 'url' && image.blurhash && !ph && fb !== 'text') void blurhashUrl(image.blurhash).then(setPh);
     if (eager) return () => clearTimeout(timer.current);
     attempt.current = 0;
     setFailed(false);
@@ -336,16 +336,19 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     if (im && typeof im.decode === 'function') im.decode().then(reveal, reveal);
     else reveal();
   };
+  // a logo (text fallback) is a transparent cut-out: no placeholder box behind it while it loads (the BlurHash tint drew a visible
+  // rectangle over the hero for a moment); it stays invisible until decoded, then eases in
+  const logo = fb === 'text';
   return (
     <img
       ref={el}
-      className={`art ${className}${loaded ? (fade.current ? ' art-fade' : '') : ' art-loading'}`}
+      className={`art ${className}${logo ? ' art-logo' : ''}${loaded ? (fade.current || logo ? ' art-fade' : '') : ' art-loading'}`}
       src={src || undefined}
       alt={alt}
       decoding="async"
       draggable={false}
       {...({ fetchpriority: eager ? 'high' : 'auto' } as Record<string, string>)}
-      style={image?.kind === 'url' && image.focal ? { objectPosition: focalPos(image.focal) } : !loaded && under ? { backgroundImage: `url(${under})`, backgroundSize: 'cover', backgroundPosition: 'center' } : !loaded && remote && image?.kind === 'url' && image.blurhash ? { backgroundColor: blurhashColor(image.blurhash), ...(ph ? { backgroundImage: `url(${ph})`, backgroundSize: 'cover' } : null) } : undefined}
+      style={image?.kind === 'url' && image.focal ? { objectPosition: focalPos(image.focal) } : !loaded && under ? { backgroundImage: `url(${under})`, backgroundSize: 'cover', backgroundPosition: 'center' } : !loaded && !logo && remote && image?.kind === 'url' && image.blurhash ? { backgroundColor: blurhashColor(image.blurhash), ...(ph ? { backgroundImage: `url(${ph})`, backgroundSize: 'cover' } : null) } : undefined}
       onLoad={src ? done : undefined}
       onError={src ? fail : undefined}
     />

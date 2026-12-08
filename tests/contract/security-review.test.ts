@@ -1,4 +1,4 @@
-// Security review 2026-10 (docs/SECURITY-REVIEW-2026-10.md): one test per fixed finding. Each failed against the
+// Security review 2026-10 (docs/notes/SECURITY-REVIEW-2026-10.md): one test per fixed finding. Each failed against the
 // code before the review and passes after it. Fakes: tests/contract/fakes.ts (Jellyfin, Seerr) plus a tiny Sonarr and
 // a Cloudflare Access certs endpoint below.
 import { generateKeyPairSync, sign as rsaSign, type KeyObject } from 'node:crypto';
@@ -13,7 +13,7 @@ import type { PlaybackSession } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
 import type { LiveCatalog } from '../../server/src/catalog';
 import { loadConfig } from '../../server/src/config';
-import { loggerOptions, redactUrl, streamUpstreamUrl } from '../../server/src/hardening';
+import { loggerOptions, redactUrl, streamUpstreamUrl } from '../../server/src/security/hardening';
 import { HARBOR_TMDB, IDS } from '../fixtures/jellyfin';
 import { startFakes } from './fakes';
 

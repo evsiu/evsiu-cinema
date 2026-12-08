@@ -1,0 +1,297 @@
+// Live TV over Jellyfin's Live TV (source-agnostic): whatever tuners Jellyfin has — an HDHomeRun on an antenna,
+// M3U playlists of free ad-supported streaming channels — with an XMLTV / Schedules Direct guide, and DVR
+// recordings through Jellyfin timers. Every endpoint used is a @jellyfin/sdk LiveTvApi call (paths verified in
+// tests/contract/livetv.test.ts):
+//   GET  /LiveTv/Channels            channels (+ user favourites)
+//   POST /LiveTv/Programs            the guide window (POST: hundreds of channel ids don't fit a query string)
+//   GET  /LiveTv/Timers/Defaults     defaults for a recording of a programme
+//   POST /LiveTv/Timers              record one airing          DELETE /LiveTv/Timers/{id}
+//   POST /LiveTv/SeriesTimers        record a series            DELETE /LiveTv/SeriesTimers/{id}
+//   GET  /LiveTv/Timers, /LiveTv/SeriesTimers, /LiveTv/Recordings
+//   POST/DELETE /UserFavoriteItems/{channelId}                  channel favourites
+//   POST /Items/{channelId}/PlaybackInfo (AutoOpenLiveStream) to tune; POST /LiveStreams/Close on stop frees the tuner
+// Channel numbers like 3.1 are ATSC virtual channels from the antenna (HDHomeRun); plain numbers come from the free
+// streaming (FAST) playlist (e.g. FastChannels' M3U + XMLTV). ATSC 3.0 channels with DRM can't be tuned by anything
+// Jellyfin talks to, so the antenna lineup is the unencrypted ATSC 1.0 simulcast.
+import type { BaseItemDto, SeriesTimerInfoDto, TimerInfoDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
+import { ItemFields, ItemSortBy, SortOrder } from '@jellyfin/sdk/lib/generated-client/models/index.js';
+import type { LiveChannel, LiveInfo, LiveProgram, Recording, RecordingsData, SeriesTimer, SportsEvent, Timer } from '../../../shared/types';
+import { linkSportsToGuide } from '../../../shared/live/guide';
+import type { SwrCache } from '../../../shared/swr';
+import type { JellyfinAdapter } from '../jellyfin';
+import { jfChannelLogo, jfImg, recStillImg } from '../map';
+import { HttpError } from '../errors';
+
+export interface LiveSession {
+  token: string;
+  userId: string;
+  isKids?: boolean;
+}
+
+const jfId = (id: string) => id.replace(/^jf-/, '');
+
+/** "7.1" style numbers are ATSC virtual channels (antenna via HDHomeRun); plain numbers come from M3U playlists */
+function channelSource(number: string | null | undefined, tunerHint?: string | null): LiveChannel['source'] {
+  if (/hdhomerun|hdhr/i.test(tunerHint ?? '')) return 'antenna';
+  if (/m3u/i.test(tunerHint ?? '')) return 'streaming';
+  return /^\d+\.\d+$/.test(number ?? '') ? 'antenna' : 'streaming';
+}
+
+/** "2026-10-29T15:00:00.0000000Z" -> "2026-10-29T15:00:00Z": same instant, 5 bytes less, x ~10k programmes */
+const shortTime = (t: string | null | undefined): string => (t ?? '').replace(/\.0+Z$/, 'Z');
+
+/**
+ * One guide cell. The guide is ~10k of these, so the payload is the page-load cost: false flags are omitted (every flag
+ * is optional and read as truthy) and `overview` is left out unless asked for: it was a third of the bytes and is only
+ * shown for the one focused / opened programme, which fetches it on demand (GET /api/live/program/:id).
+ */
+export function programFrom(p: BaseItemDto, withOverview = false): LiveProgram {
+  const ep = p.EpisodeTitle ? `${p.ParentIndexNumber && p.IndexNumber ? `S${p.ParentIndexNumber} · E${p.IndexNumber} · ` : ''}${p.EpisodeTitle}` : undefined;
+  return {
+    id: p.Id!, title: p.Name ?? '', start: shortTime(p.StartDate), end: shortTime(p.EndDate), genre: p.Genres?.[0] ?? undefined, episode: ep,
+    ...(withOverview && p.Overview ? { overview: p.Overview } : {}),
+    ...(p.IsSports ? { isSports: true } : {}), ...(p.IsNews ? { isNews: true } : {}), ...(p.IsKids ? { isKids: true } : {}), ...(p.IsMovie ? { isMovie: true } : {}),
+    ...(p.IsPremiere || (p.IsSeries === true && p.IsRepeat === false) ? { isNew: true } : {}),
+    seriesId: p.SeriesId ?? undefined, timerId: p.TimerId ?? undefined, seriesTimerId: p.SeriesTimerId ?? undefined,
+  };
+}
+
+export interface MergedChannel { c: BaseItemDto; number: string; alts: string[]; programs: LiveProgram[] }
+
+/**
+ * One row per channel. Jellyfin lists a channel once per tuner / playlist that carries it (Bloomberg TV from the iptv-org
+ * playlist AND from a FAST playlist, both number 43): same normalised name + same kind of source = the same channel. The
+ * best copy leads (it has a logo, then the longer guide, then comes first), the others' ids are kept as `alts` (playback
+ * is resolved by channel name, so every copy's streams stay failover candidates), and a missing logo / guide is filled from a twin.
+ */
+export function mergeDuplicateChannels(channels: BaseItemDto[], byChannel: Map<string, LiveProgram[]>, keyOf: (name: string | null | undefined) => string): MergedChannel[] {
+  const groups = new Map<string, BaseItemDto[]>();
+  const order: Array<BaseItemDto[]> = [];
+  channels.forEach((c, i) => {
+    const k = keyOf(c.Name);
+    const gk = k ? `${k}|${channelSource(c.ChannelNumber)}` : `#${i}`;
+    const g = groups.get(gk);
+    if (g) g.push(c);
+    else { const n = [c]; groups.set(gk, n); order.push(n); }
+  });
+  const progs = (c: BaseItemDto) => byChannel.get(c.Id ?? '') ?? [];
+  return order.map((g) => {
+    const lead = g.find((c) => c.ImageTags?.Primary) ?? g[0]!;
+    const withProgs = progs(lead).length ? lead : g.reduce((a, b) => (progs(b).length > progs(a).length ? b : a), lead);
+    const first = g[0]!;
+    const number = first.ChannelNumber ?? String(channels.indexOf(first) + 1);
+    const merged: BaseItemDto = g.some((c) => c.UserData?.IsFavorite) && !lead.UserData?.IsFavorite ? { ...lead, UserData: { ...(lead.UserData ?? {}), IsFavorite: true } as BaseItemDto['UserData'] } : lead;
+    return { c: merged, number: lead.ChannelNumber ?? number, alts: g.filter((c) => c !== lead && c.Id).map((c) => c.Id!), programs: progs(withProgs) };
+  });
+}
+
+export class LiveTvService {
+  /** programme id -> overview, filled as the guide loads (ids are global; bounded) so the lazy endpoint costs no upstream call */
+  private overviews = new Map<string, string>();
+  private assembled = new Map<string, { channels: unknown; progs: unknown; out: LiveChannel[] }>();
+
+  constructor(private jf: JellyfinAdapter, private cache: SwrCache, private now: () => number = Date.now, private favs?: { get(user: string): Map<string, string>; set(user: string, key: string, name: string, on: boolean): void }) {}
+
+  /** a channel's stable identity for favourites: its name, lower-cased, letters and digits only (Jellyfin's channel ids change when the list is rebuilt) */
+  private chNames = new Map<string, Map<string, string>>();
+  private favKey = (name: string | null | undefined) => (name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+  /** the synopsis of one guide programme (the guide itself ships without them); '' when unknown */
+  async overview(s: LiveSession, programId: string): Promise<string> {
+    const hit = this.overviews.get(programId);
+    if (hit !== undefined) return hit;
+    await this.guide(s, 24).catch(() => []);
+    return this.overviews.get(programId) ?? '';
+  }
+
+  /** Channels + guide: from 30 min before the current half hour, `hours` long. */
+  async guide(s: LiveSession, hours = 24): Promise<LiveChannel[]> {
+    const api = this.jf.liveTv(s.token);
+    const start = Math.floor(this.now() / 1800_000) * 1800_000 - 1800_000;
+    const want = Math.min(48, Math.max(1, hours));
+    // one upstream query serves every guide length: Sports/Live/the player bar ask for 36 / 24 / 3 h, and each used to cost its own
+    // ~6 s Jellyfin programme query. The window is bucketed (<=36 h -> 36, else 48) and each request slices its own length from it.
+    const end = start + (want <= 36 ? 36 : 48) * 3600_000;
+    const cut = start + want * 3600_000;
+    // hours <= 0: just the channel list (search, the channel picker): no programme query at all
+    const channels = await this.cache.get(`live:ch:${s.userId}`, 60_000, async () =>
+      (await api.getLiveTvChannels({ userId: s.userId, enableUserData: true, enableImages: true, imageTypeLimit: 1, enableFavoriteSorting: true, sortBy: [ItemSortBy.SortName], sortOrder: SortOrder.Ascending, isKids: s.isKids || undefined, limit: 5000 })).data.Items ?? [],
+    );
+    const progs = hours <= 0 ? [] : await this.cache.get(`live:pg:${s.userId}:${start}:${end}`, 120_000, async () =>
+      // POST /LiveTv/Programs: hundreds of channel ids would make a GET query string too long
+      (await api.getPrograms({
+        getProgramsDto: {
+          UserId: s.userId, ChannelIds: channels.map((c) => c.Id!).filter(Boolean), MinEndDate: new Date(start).toISOString(), MaxStartDate: new Date(end).toISOString(),
+          SortBy: [ItemSortBy.StartDate], SortOrder: [SortOrder.Ascending], Fields: [ItemFields.Overview, ItemFields.Genres], EnableImages: false, Limit: 60_000, EnableTotalRecordCount: false,
+        },
+      })).data.Items ?? [],
+    );
+    // same inputs (the SWR cache hands back the same arrays) -> the same assembled guide, so everything downstream that
+    // keys on its identity (the serialised /api/live body, its ETag, its brotli) is reused instead of rebuilt per request
+    const memoKey = `${s.userId}:${hours <= 0 ? 0 : `${start}:${cut}`}`;
+    const memo = this.assembled.get(memoKey);
+    if (memo && memo.channels === channels && memo.progs === progs) return memo.out;
+    const byChannel = new Map<string, LiveProgram[]>();
+    if (this.overviews.size > 60_000) this.overviews.clear();
+    for (const p of progs) {
+      if (!p.ChannelId) continue;
+      if (p.Id && p.Overview) this.overviews.set(p.Id, p.Overview);
+      if (p.StartDate && new Date(p.StartDate).getTime() >= cut) continue;
+      const list = byChannel.get(p.ChannelId);
+      if (list) list.push(programFrom(p));
+      else byChannel.set(p.ChannelId, [programFrom(p)]);
+    }
+    // favourites survive a rebuilt channel list: ours (by stable name) OR Jellyfin's; Jellyfin-only ones are copied here, ours missing on Jellyfin are re-applied there
+    this.chNames.set(s.userId, new Map(channels.filter((c) => c.Id).map((c) => [c.Id!, c.Name ?? ''])));
+    const mine = this.favs?.get(s.userId);
+    if (this.favs && mine) {
+      for (const c of channels) {
+        const k = this.favKey(c.Name);
+        if (!k) continue;
+        const jfFav = !!c.UserData?.IsFavorite;
+        if (jfFav && !mine.has(k)) { this.favs.set(s.userId, k, c.Name ?? '', true); mine.set(k, c.Name ?? ''); }
+        else if (!jfFav && mine.has(k) && c.Id) void this.jf.setFavorite(s.token, s.userId, c.Id, true).catch(() => {});
+      }
+    }
+    const out = mergeDuplicateChannels(channels, byChannel, this.favKey).map(({ c, number, alts, programs }) => ({
+      id: `jf-${c.Id}`, number, name: c.Name ?? '', logoSeed: c.Id ?? '', logo: jfChannelLogo(c.Id, c.ImageTags?.Primary),
+      source: channelSource(c.ChannelNumber), favorite: !!c.UserData?.IsFavorite || (!!mine && mine.has(this.favKey(c.Name))), hd: !!c.IsHD, programs,
+      ...(alts.length ? { altIds: alts.map((a) => `jf-${a}`) } : {}),
+    }));
+    if (this.assembled.size >= 24) this.assembled.delete(this.assembled.keys().next().value as string);
+    this.assembled.set(memoKey, { channels, progs, out });
+    return out;
+  }
+
+  async favorite(s: LiveSession, channelId: string, on: boolean): Promise<void> {
+    const names = this.chNames.get(s.userId);
+    const name = names?.get(jfId(channelId)) ?? '';
+    if (this.favs && name) this.favs.set(s.userId, this.favKey(name), name, on);
+    // a channel listed twice (same name) is one channel: star / unstar every copy, so none of them contradicts the stored favourite
+    const key = this.favKey(name);
+    const ids = new Set<string>([jfId(channelId)]);
+    if (key && names) for (const [id, n] of names) if (this.favKey(n) === key) ids.add(id);
+    for (const id of ids) {
+      if (id === jfId(channelId)) await this.jf.setFavorite(s.token, s.userId, id, on);
+      else await this.jf.setFavorite(s.token, s.userId, id, on).catch(() => undefined);
+    }
+    this.cache.invalidate(`live:ch:${s.userId}`);
+  }
+
+  /** Record one airing (POST /LiveTv/Timers) or its series (POST /LiveTv/SeriesTimers), from Jellyfin's defaults. */
+  async record(s: LiveSession, programId: string, series = false): Promise<Timer | SeriesTimer> {
+    if (s.isKids) throw new HttpError(403, 'Kids profiles can’t schedule recordings');
+    const api = this.jf.liveTv(s.token);
+    const defaults = (await api.getDefaultTimer({ programId })).data;
+    this.invalidate(s);
+    if (series) {
+      const body: SeriesTimerInfoDto = { ...defaults, RecordNewOnly: true, RecordAnyChannel: false, RecordAnyTime: true };
+      await api.createSeriesTimer({ seriesTimerInfoDto: body });
+      return { id: defaults.Id ?? `series-${programId}`, title: defaults.Name ?? '', channelId: defaults.ChannelId ? `jf-${defaults.ChannelId}` : undefined, channelName: defaults.ChannelName ?? undefined, newOnly: true, anyChannel: false };
+    }
+    const timer: TimerInfoDto = { ...defaults, ProgramId: programId };
+    await api.createTimer({ timerInfoDto: timer });
+    // Jellyfin assigns its own id on create: the one in `defaults` is a throwaway, and cancelling with it is a 404
+    const real = await this.findTimer(s, programId).catch(() => undefined);
+    return timerFrom(real ?? timer);
+  }
+
+  /** a timer by its id or by the programme it records, running ones included (isScheduled hides those) */
+  private async findTimer(s: LiveSession, idOrProgram: string): Promise<TimerInfoDto | undefined> {
+    const items = (await this.jf.liveTv(s.token).getTimers({})).data.Items ?? [];
+    return items.find((x) => x.Id === idOrProgram) ?? items.find((x) => x.ProgramId === idOrProgram || x.ProgramInfo?.Id === idOrProgram);
+  }
+
+  async cancel(s: LiveSession, timerId: string, series = false): Promise<void> {
+    const api = this.jf.liveTv(s.token);
+    if (series) await api.cancelSeriesTimer({ timerId });
+    else {
+      try { await api.cancelTimer({ timerId }); }
+      catch (e) {
+        if ((e as { response?: { status?: number } }).response?.status !== 404) throw e;
+        const real = await this.findTimer(s, timerId);   // a stale or programme id: stop the timer it really means
+        if (!real?.Id || real.Id === timerId) throw e;
+        await api.cancelTimer({ timerId: real.Id });
+      }
+    }
+    this.invalidate(s);
+  }
+
+  /**
+   * delete a finished (or running) recording AND its file. Jellyfin's own DELETE /LiveTv/Recordings/{id} only drops the
+   * library entry (the .ts file stays on the NAS and a running ffmpeg keeps writing it), so: stop the timer that is
+   * recording it, then remove the item through /Items/{id} (server key), which deletes the file location too.
+   */
+  async deleteRecording(s: LiveSession, recordingId: string): Promise<void> {
+    const id = recordingId.replace(/^jf-/, '');
+    if (!/^[0-9a-f]{32}$/i.test(id.replace(/-/g, ''))) throw new HttpError(400, 'Unknown recording');
+    const item = await this.jf.item(s.token, s.userId, id).catch(() => null);
+    if (item?.TimerId) await this.jf.liveTv(s.token).cancelTimer({ timerId: item.TimerId }).catch(() => undefined);
+    try {
+      await this.jf.deleteItem(id);
+    } catch (e) {
+      // nothing to remove through the library (already gone): fall back to the Live TV call
+      await this.jf.liveTv(s.token).deleteRecording({ recordingId: id });
+    }
+    this.invalidate(s);
+  }
+
+  private invalidate(s: LiveSession) {
+    this.cache.invalidate(`live:pg:${s.userId}:`);
+    this.cache.invalidate(`live:rec:${s.userId}`);
+  }
+
+  async recordings(s: LiveSession): Promise<RecordingsData> {
+    return this.cache.get(`live:rec:${s.userId}`, 15_000, async () => {
+      const api = this.jf.liveTv(s.token);
+      const [rec, timers, series] = await Promise.all([
+        api.getRecordings({ userId: s.userId, enableUserData: true, enableImages: true, imageTypeLimit: 1, fields: [ItemFields.Overview], limit: 200 }).then((r) => r.data.Items ?? []),
+        api.getTimers({}).then((r) => r.data.Items ?? []),
+        api.getSeriesTimers({}).then((r) => r.data.Items ?? []),
+      ]);
+      return {
+        recordings: rec.map(recordingFrom),
+        scheduled: timers.map(timerFrom),
+        series: series.map((t) => ({ id: t.Id ?? '', title: t.Name ?? '', channelId: t.ChannelId ? `jf-${t.ChannelId}` : undefined, channelName: t.ChannelName ?? undefined, newOnly: !!t.RecordNewOnly, anyChannel: !!t.RecordAnyChannel })),
+      };
+    });
+  }
+
+  /** what the player overlay needs for a channel: now / next, and a recording of the current programme (Start over) */
+  async liveInfo(s: LiveSession, channelItemId: string): Promise<LiveInfo> {
+    const [guide, rec] = await Promise.all([this.guide(s, 4).catch(() => [] as LiveChannel[]), this.recordings(s).catch(() => null)]);
+    const ch = guide.find((c) => c.id === `jf-${channelItemId}`);
+    const t = this.now();
+    const idx = ch ? ch.programs.findIndex((p) => Date.parse(p.start) <= t && Date.parse(p.end) > t) : -1;
+    const now = idx >= 0 ? ch!.programs[idx] : undefined;
+    const startOver = now && rec ? rec.recordings.find((r) => r.channelId === `jf-${channelItemId}` && (r.programId === now.id || (Date.parse(r.start) <= Date.parse(now.start) + 60_000 && Date.parse(r.end) >= Date.parse(now.end) - 60_000))) : undefined;
+    return { channelId: `jf-${channelItemId}`, number: ch?.number ?? '', name: ch?.name ?? '', ...(ch?.logo ? { logo: ch.logo } : {}), now, next: idx >= 0 ? ch!.programs[idx + 1] : undefined, startOverId: startOver?.id };
+  }
+
+  /** Sportarr events (library) → the live channel airing them */
+  async linkSports(s: LiveSession, events: SportsEvent[]): Promise<SportsEvent[]> {
+    const guide = await this.guide(s, 24).catch(() => [] as LiveChannel[]);
+    return linkSportsToGuide(events, guide, this.now());
+  }
+}
+
+function recStatus(x?: string | null): Recording['status'] {
+  return x === 'InProgress' ? 'recording' : x === 'Error' || x === 'Cancelled' ? 'failed' : 'completed';
+}
+
+export function recordingFrom(r: BaseItemDto): Recording {
+  return {
+    id: `jf-${r.Id}`, title: r.Name ?? '', episode: r.EpisodeTitle ?? undefined, channelId: r.ChannelId ? `jf-${r.ChannelId}` : '', channelName: r.ChannelName ?? '', start: r.StartDate ?? (r as { PremiereDate?: string }).PremiereDate ?? r.DateCreated ?? '', end: r.EndDate ?? r.StartDate ?? r.DateCreated ?? '',
+    status: recStatus((r as { Status?: string }).Status ?? (r.IsLive ? 'InProgress' : 'Completed')), programId: (r as { ProgramId?: string }).ProgramId ?? undefined, seriesTimerId: r.SeriesTimerId ?? undefined,
+    image: jfImg(r.Id, 'Primary', r.ImageTags?.Primary, 640) ?? jfImg(r.Id, 'Thumb', r.ImageTags?.Thumb, 640) ?? jfImg(r.Id, 'Backdrop', r.BackdropImageTags?.[0], 640) ?? jfImg(r.SeriesId ?? undefined, 'Primary', r.SeriesPrimaryImageTag, 640) , channelLogo: jfChannelLogo(r.ChannelId ?? undefined, r.ChannelPrimaryImageTag), still: recStatus((r as { Status?: string }).Status ?? (r.IsLive ? 'InProgress' : 'Completed')) === 'completed' ? recStillImg(r.Id, r.RunTimeTicks ? r.RunTimeTicks / 1e7 : r.StartDate && r.EndDate ? (Date.parse(r.EndDate) - Date.parse(r.StartDate)) / 1000 : undefined) : undefined,
+    progress: r.UserData?.PlayedPercentage ? r.UserData.PlayedPercentage / 100 : undefined,
+  };
+}
+
+function timerFrom(t: TimerInfoDto): Timer {
+  const st = t.Status;
+  return {
+    id: t.Id ?? '', programId: t.ProgramId ?? '', channelId: t.ChannelId ? `jf-${t.ChannelId}` : '', channelName: t.ChannelName ?? '', title: t.Name ?? '', start: t.StartDate ?? '', end: t.EndDate ?? '',
+    status: st === 'InProgress' ? 'recording' : st === 'ConflictedNotOk' ? 'conflict' : 'scheduled', seriesTimerId: t.SeriesTimerId ?? undefined,
+  };
+}

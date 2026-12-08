@@ -1,11 +1,11 @@
 process.env.BLOCKLIST_INDEXER_DAILY = '1000000'; // the daily indexer allowance is tested on its own (indexer-quota.test.ts)
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { BlocklistAuditor, MemoryHealNotes, MemoryRetryStore, blocklistRetryConfigFromEnv, classifyEntry, classifyHealReason, type BlocklistArr, type BlocklistEntry, type BlocklistRetryConfig } from '../../server/src/blocklist-audit';
-import { Healer, healerConfigFromEnv, type LibFile } from '../../server/src/healer';
-import { NntpClient } from '../../server/src/nntp';
-import { DEFAULT_POLICY, NntpArticleProber, judge, longestMissingRun, verifyNzb, type Tally } from '../../server/src/nntp-prober';
-import { parseNzb } from '../../server/src/nzb';
-import { arrReleaseStrategy, fetchText, historyUrlStrategy, matchRelease, obtainNzb, prowlarrSearchStrategy } from '../../server/src/nzb-source';
+import { BlocklistAuditor, MemoryHealNotes, MemoryRetryStore, blocklistRetryConfigFromEnv, classifyEntry, classifyHealReason, type BlocklistArr, type BlocklistEntry, type BlocklistRetryConfig } from '../../server/src/pipeline/blocklist-audit';
+import { Healer, healerConfigFromEnv, type LibFile } from '../../server/src/pipeline/healer';
+import { NntpClient } from '../../server/src/usenet/nntp';
+import { DEFAULT_POLICY, NntpArticleProber, judge, longestMissingRun, verifyNzb, type Tally } from '../../server/src/usenet/nntp-prober';
+import { parseNzb } from '../../server/src/usenet/nzb';
+import { arrReleaseStrategy, fetchText, historyUrlStrategy, matchRelease, obtainNzb, prowlarrSearchStrategy } from '../../server/src/usenet/nzb-source';
 import { FakeNntp, buildNzb, type BuiltNzb, type SegSpec } from './nntp-fakes';
 import { FakeArr } from './pipeline-fakes';
 

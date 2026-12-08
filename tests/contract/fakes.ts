@@ -770,7 +770,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     state.requested = true;
     return reply.code(201).send(f('request-created'));
   });
-  // ephemeral library (server/src/janitor.ts): Seerr forgets a title that left the NAS
+  // ephemeral library (server/src/pipeline/janitor.ts): Seerr forgets a title that left the NAS
   se.delete<{ Params: { id: string } }>('/api/v1/request/:id', async (req, reply) => {
     state.seerrDeleted.requests.push(Number(req.params.id));
     return reply.code(204).send();

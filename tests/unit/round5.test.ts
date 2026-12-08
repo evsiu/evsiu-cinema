@@ -9,9 +9,9 @@ import { guideWindow, linkSportsToGuide, moveFocus, programBox, programIndexAt, 
 import { planStart } from '../../shared/quality/smartstart';
 import { CLASSES, LINES, Rng, contentTrace, headBytesFor, quantile, runCell, simulatePlay, startConns, usenetIngestMbps } from '../../shared/sim/startpath';
 import type { LiveChannel, LiveProgram, SportsEvent } from '../../shared/types';
-import { HeadStore, PlaybackInfoCache, parseRange } from '../../server/src/headstore';
-import { RateLimiter, clientIp, inCidr, networkOf } from '../../server/src/ratelimit';
-import { SecretBox, base32Decode, base32Encode, hotp, totp, verifyTotp } from '../../server/src/totp';
+import { HeadStore, PlaybackInfoCache, parseRange } from '../../server/src/playback/headstore';
+import { RateLimiter, clientIp, inCidr, networkOf } from '../../server/src/security/ratelimit';
+import { SecretBox, base32Decode, base32Encode, hotp, totp, verifyTotp } from '../../server/src/security/totp';
 
 describe('admin 2FA: TOTP', () => {
   const secret = Buffer.from('12345678901234567890');
@@ -66,7 +66,7 @@ describe('rate limits and the real client IP', () => {
   });
 });
 
-// (the avatar set moved to tests/unit/r11-avatars.test.ts: Fluent Emoji 3D since round 11)
+// (the avatar set moved to tests/unit/avatars.test.ts: Fluent Emoji 3D since round 11)
 
 describe('guide grid maths', () => {
   const T = Date.UTC(2026, 9, 13, 19, 10);

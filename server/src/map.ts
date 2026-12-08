@@ -5,7 +5,7 @@ import { canonicalGenreNames, genresFromTmdb } from '../../shared/genres';
 import { ticksToSec } from '../../shared/resume';
 import type { Credit, Episode, ImageRef, MediaSegment, Profile, TitleKind, TitleSummary, Track } from '../../shared/types';
 import type { SeerrCredit, SeerrMediaInfo, SeerrMovieResult, SeerrTvResult } from './seerr';
-import { recSource } from './recstills';
+import { recSource } from './live/recstills';
 import { tmdbUnreleased } from '../../shared/release-gate';
 
 // ---------- ids ----------

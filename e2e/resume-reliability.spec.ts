@@ -1,4 +1,4 @@
-// Resume reliability (docs/resume-reliability-2026-11-05.md), against the mock build: play, seek to a spot, leave in every way the app can be
+// Resume reliability (docs/notes/resume-reliability-2026-11-05.md), against the mock build: play, seek to a spot, leave in every way the app can be
 // left, come back, and the player is within 1 s of where it was. The BFF side (ledger, Jellyfin, clocks) is tests/contract/resume-reliability.test.ts.
 import { expect, test, type Page } from '@playwright/test';
 import { leavePlayer } from './support/player';
