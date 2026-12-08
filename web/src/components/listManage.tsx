@@ -14,7 +14,7 @@ import { markRemoved, unmarkRemoved } from '../data/removed';
 
 export type ListKind = 'upnext' | 'recent' | 'ready';
 export const listKindOf = (row: Row): ListKind | null => (row.id === 'upnext' || row.id === 'continue' ? 'upnext' : row.id === 'recent' ? 'recent' : row.id === 'ready' ? 'ready' : null);
-const NAME: Record<ListKind, string> = { upnext: 'Up Next', recent: 'Recently played', ready: 'Ready to play' };
+const NAME: Record<ListKind, string> = { upnext: 'Continue Watching', recent: 'Recently played', ready: 'Ready to play' };
 const UNDO_MS = 6000;
 
 export interface ListManage {
@@ -121,8 +121,8 @@ export function useListManage(row: Row, onChanged?: () => void): ListManage {
       <Modal open={confirm} onClose={() => setConfirm(false)} title={`Clear ${NAME[kind]}?`} focusKey={`CLEAR-${kind.toUpperCase()}`}>
         <p className="muted" data-testid={`clear-text-${kind}`}>
           {kind === 'upnext'
-            ? `Takes ${row.items.length} ${row.items.length === 1 ? 'title' : 'titles'} out of your Up Next and Ready to play. Nothing is deleted: your watched marks and where you stopped are kept, and anything you watch again comes back.`
-            : `Empties your Recently played (${row.items.length} ${row.items.length === 1 ? 'title' : 'titles'}) and takes them out of Up Next and Ready to play too. Nothing is deleted: your watched marks and where you stopped are kept.`}
+            ? `Takes ${row.items.length} ${row.items.length === 1 ? 'title' : 'titles'} out of Continue Watching and Ready to play. Nothing is deleted: your watched marks and where you stopped are kept, and anything you watch again comes back.`
+            : `Empties your Recently played (${row.items.length} ${row.items.length === 1 ? 'title' : 'titles'}) and takes them out of Continue Watching and Ready to play too. Nothing is deleted: your watched marks and where you stopped are kept.`}
         </p>
         <FocusSection focusKey={`CLEAR-${kind.toUpperCase()}-ACT`} className="modal-actions" row>
           <Focusable className="btn btn-pill" onEnter={() => setConfirm(false)} testId={`clear-keep-${kind}`}>

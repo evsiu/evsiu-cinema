@@ -172,17 +172,17 @@ registerSubtiles('continue', ({ t, ep, removable, onRemoved }, env) => {
     out.push({
       id: 'remove',
       testId: 'remove-continue',
-      label: 'Remove from Up Next',
+      label: 'Remove from Continue Watching',
       icon: 'close',
       danger: true,
       run: async () => {
         try {
           await env.removeFromContinue(t.id);
         } catch (e) {
-          env.toast(`Couldn’t remove ${t.title} from Up Next — ${(e as Error).message || 'try again'}`, 'err');
+          env.toast(`Couldn’t remove ${t.title} from Continue Watching — ${(e as Error).message || 'try again'}`, 'err');
           return;
         }
-        env.toast(`Removed ${t.title} from Up Next`, 'info', env.restoreContinue ? { label: 'Undo', ms: 6000, run: () => void env.restoreContinue!([t.id]).then(() => env.changed(), () => env.toast('Couldn’t undo', 'err')) } : undefined);
+        env.toast(`Removed ${t.title} from Continue Watching`, 'info', env.restoreContinue ? { label: 'Undo', ms: 6000, run: () => void env.restoreContinue!([t.id]).then(() => env.changed(), () => env.toast('Couldn’t undo', 'err')) } : undefined);
         onRemoved?.();
       },
     });

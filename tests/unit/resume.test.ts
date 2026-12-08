@@ -6,8 +6,9 @@ describe('resume math', () => {
     expect(ticksToSec(36_000_000_000)).toBe(3600);
     expect(ticksToSec(null)).toBe(0);
   });
-  it('Jellyfin defaults: <5 % start, 5–90 % resume, ≥90 % played', () => {
-    expect(resumeDecision(60, 6000)).toBe('start'); // 1 %
+  it('defaults: under 5 % and under a minute start, 5 % or a minute in resume, ≥90 % played', () => {
+    expect(resumeDecision(59, 6000)).toBe('start'); // 1 %, under a minute
+    expect(resumeDecision(60, 6000)).toBe('resume'); // 1 %, a minute in
     expect(resumeDecision(600, 6000)).toBe('resume'); // 10 %
     expect(resumeDecision(5399, 6000)).toBe('resume');
     expect(resumeDecision(5400, 6000)).toBe('played'); // 90 %

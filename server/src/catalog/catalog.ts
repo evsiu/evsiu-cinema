@@ -11,7 +11,7 @@ import { extraVideos, personFacts, titleFacts } from '../../../shared/facts';
 import { SwrCache, TTL } from '../../../shared/swr';
 import { resolveNext } from '../../../shared/next-episode';
 import { decideNext, epRef } from '../../../shared/up-next-rules';
-import { resumeStart } from '../../../shared/resume';
+import { resumeStart, ticksToSec } from '../../../shared/resume';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../shared/prewarm';
 import { audioLabel, codecLabel, rangeLabel, resLabel } from '../../../shared/quality/path';
 import { ThroughputEstimator } from '../../../shared/quality/smartstart';
@@ -802,6 +802,7 @@ export class LiveCatalog {
             title: series,
             episode: isEp ? episodeFrom(it, series.id) : undefined,
             progress: (it.UserData?.PlayedPercentage ?? 0) / 100,
+            positionSec: ticksToSec(it.UserData?.PlaybackPositionTicks),
             lastPlayed: it.UserData?.LastPlayedDate ?? '',
           };
         }),
@@ -827,7 +828,7 @@ export class LiveCatalog {
     // Next Up (it can pick another episode, e.g. after the highest one played) only fills in shows the ledger has never seen
     const known = new Set(fromLedger.knownShows ?? []);
     const jfNext = withoutKnownShows(nextItems, known);
-    const upNext = upNextRow({ inProgress: [...resumeEntries, ...fromLedger.inProgress], nextEpisodes: [...jfNext, ...fromLedger.next], nextMovies: fromLedger.nextMovies ?? [], readyRequests: [], myList, limit: 40 });
+    const upNext = upNextRow({ inProgress: [...resumeEntries, ...fromLedger.inProgress], nextEpisodes: [...jfNext, ...fromLedger.next], nextMovies: fromLedger.nextMovies ?? [], limit: 40 });
     // zk-manage: what this profile removed from Up Next / Recently played stays out until it is played again (nothing is deleted)
     const dUp = this.state.ledger.dismissed('upnext', s.userId);
     const dRecent = this.state.ledger.dismissed('recent', s.userId);
@@ -3408,13 +3409,13 @@ export class LiveCatalog {
    * Continue Watching / Up Next entries that only the ledger knows: titles evicted from the NAS (or not re-imported
    * yet) that this profile was in the middle of, and the next episode of series whose last episode they finished.
    */
-  async ledgerUpNext(s: Session, alreadyShown: string[], _deadline?: number, _onPartial?: () => void): Promise<{ inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[]; next: { title: TitleSummary; episode: Episode; fresh?: boolean; lastPlayed?: string }[]; nextMovies?: { title: TitleSummary; collection: string }[]; knownShows?: string[] }> {
+  async ledgerUpNext(s: Session, alreadyShown: string[], _deadline?: number, _onPartial?: () => void): Promise<{ inProgress: { title: TitleSummary; episode?: Episode; progress: number; positionSec?: number; lastPlayed: string }[]; next: { title: TitleSummary; episode: Episode; fresh?: boolean; lastPlayed?: string }[]; nextMovies?: { title: TitleSummary; collection: string }[]; knownShows?: string[] }> {
     const empty = { inProgress: [], next: [], nextMovies: [], knownShows: [] };
     if (!this.cs) return empty;
     const idx = await this.tmdbIndex();
     // the ledger is authoritative for what it knows: a show Jellyfin's resume list also carries is still built here (the row dedupes by title and the newer play wins)
     void alreadyShown;
-    const inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[] = [];
+    const inProgress: { title: TitleSummary; episode?: Episode; progress: number; positionSec?: number; lastPlayed: string }[] = [];
     const next: { title: TitleSummary; episode: Episode; fresh?: boolean; lastPlayed?: string }[] = [];
     const titleOf = async (r: LedgerRow): Promise<{ t: TitleSummary; seasons?: SeerrTvDetails['seasons'] } | null> => {
       if (!r.tmdb) return null;
@@ -3440,7 +3441,7 @@ export class LiveCatalog {
       const x = details[i];
       if (!x) continue;
       const t = { ...x.t, user: { ...x.t.user, progress: rowProgress(r), positionSec: r.positionSec } };
-      inProgress.push({ title: t, episode: r.kind === 'episode' ? epStub(t, r.tmdb!, r.season!, r.episode!, r) : undefined, progress: rowProgress(r), lastPlayed: new Date(rowActivity(r)).toISOString() });
+      inProgress.push({ title: t, episode: r.kind === 'episode' ? epStub(t, r.tmdb!, r.season!, r.episode!, r) : undefined, progress: rowProgress(r), positionSec: r.positionSec, lastPlayed: new Date(rowActivity(r)).toISOString() });
     }
     for (const [i, n] of nextRows.entries()) {
       const x = nextDetails[i];

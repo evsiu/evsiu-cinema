@@ -98,7 +98,8 @@ describe('8 · Settings that used to do nothing on the web', () => {
 describe('6 · Remove from Up Next reaches a live install', () => {
   it('in-progress Up Next items are removable; next episodes / just arrived are not', () => {
     const t = (id: string) => ({ id, kind: 'movie' as const, title: id, year: 2026, genres: [], overview: '', poster: { kind: 'proc' as const, seed: id, label: id, variant: 'poster' as const }, backdrop: { kind: 'proc' as const, seed: id, label: id, variant: 'backdrop' as const }, availability: { state: 'ready' as const } });
-    const row = upNextRow({ inProgress: [{ title: t('a'), progress: 0.4, lastPlayed: '2026-10-17T10:00:00Z' }], nextEpisodes: [], readyRequests: [t('b')], myList: [] })!;
+    const ep = { id: 'e', showId: 'b', season: 1, number: 2, title: 'x', overview: '', runtimeMin: 25, still: t('b').backdrop, availability: { state: 'ready' as const } };
+    const row = upNextRow({ inProgress: [{ title: t('a'), progress: 0.4, lastPlayed: '2026-10-17T10:00:00Z' }], nextEpisodes: [{ title: { ...t('b'), kind: 'show' as const }, episode: ep }] })!;
     expect(row.items.map((i) => [i.title.id, !!i.removable])).toEqual([['a', true], ['b', false]]);
   });
 });

@@ -523,7 +523,7 @@ export class Janitor {
     if (mode !== 'on') missing.push(mode === 'dry' ? 'JANITOR=on (it is dry: deletes nothing)' : 'JANITOR=on (it is off)');
     if (!this.cfg.fullClearDelete) missing.push('FULL_CLEAR_DELETE=on');
     const gates: ClearMediaView['gates'] = { janitor: mode, fullClearDelete: this.cfg.fullClearDelete, canDelete: missing.length === 0, missing };
-    const kept = ['Watched marks, resume points and Up Next (the progress ledger)', 'Recently played', 'Pictures and the art cache', 'Anything outside the NAS media folders (personal files)'];
+    const kept = ['Watched marks, resume points and Continue Watching (the progress ledger)', 'Recently played', 'Pictures and the art cache', 'Anything outside the NAS media folders (personal files)'];
     const { movies, series } = await this.inputs();
     const allowed = (path: string | undefined, arrRoots?: string[]) => insideRoots(path, this.cfg.roots) && (!arrRoots || insideRoots(path, arrRoots));
     const items: PlanItem[] = [];

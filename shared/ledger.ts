@@ -13,6 +13,8 @@
 //   3. Finishing (≥ 90 %, the resume rules in shared/resume.ts) marks played and resets the position to 0.
 
 export type LedgerKind = 'movie' | 'episode';
+import { RESUME_MIN_SEC } from './resume';
+
 export type LedgerSource = 'report' | 'jellyfin' | 'import' | 'manual';
 
 export interface LedgerRow {
@@ -97,8 +99,11 @@ export function parseKey(key: string): ParsedKey | null {
 /** the series part of an episode key ("ep:tmdb:123"), or the movie key itself */
 export const titleKeyOf = (key: string): string => key.replace(/:s\d+e\d+$/, '');
 
-/** Same thresholds as Jellyfin's defaults (shared/resume.ts): < 5 % = not started, > 90 % = finished. */
-const LEDGER_RESUME = { minPct: 0.05, maxPct: 0.9, minDurationSec: 300 };
+/**
+ * Same thresholds as shared/resume.ts: > 90 % = finished; started = 5 % in OR a full minute in (RESUME_MIN_SEC), whichever comes first.
+ * Jellyfin's 5 % alone meant a 3-hour film needed 9 minutes before it reached Continue Watching (8 Dec 2026: a film stopped at 1:18 was missing).
+ */
+const LEDGER_RESUME = { minPct: 0.05, maxPct: 0.9, minDurationSec: 300, minSec: RESUME_MIN_SEC };
 /** the finish threshold is configurable (server env RESUME_FINISH_PCT, 0.5 .. 1): where "in progress" ends and "finished" begins when no credits marker is known */
 export function configureResume(o: Partial<typeof LEDGER_RESUME>): void {
   if (o.maxPct !== undefined && o.maxPct >= 0.5 && o.maxPct <= 1) LEDGER_RESUME.maxPct = o.maxPct;
@@ -165,11 +170,12 @@ export function rowProgress(r: Pick<LedgerRow, 'positionSec' | 'durationSec'>): 
   return r.durationSec ? Math.min(1, r.positionSec / r.durationSec) : 0;
 }
 
-/** In the resume window (5 %..90 %) and not hidden. */
+/** In the resume window (5 % or a minute in, up to 90 %) and not hidden. */
 export function resumable(r: LedgerRow, rules = LEDGER_RESUME): boolean {
   if (r.hidden || !r.durationSec || r.positionSec <= 0) return false;
   const p = r.positionSec / r.durationSec;
-  return p >= rules.minPct && p <= rules.maxPct;
+  if (p > rules.maxPct) return false;
+  return p >= rules.minPct || (r.durationSec >= rules.minDurationSec && r.positionSec >= rules.minSec);
 }
 
 /** when this row was last played (a position change or a finish), ms epoch */

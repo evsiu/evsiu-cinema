@@ -1,15 +1,14 @@
-// Up Next (Apple TV app style): one queue mixing what you're watching, the next episodes, requests that just became
-// ready, and My List titles that are ready. Deduped by title, in-progress first.
+// Continue Watching (row id 'upnext'): one queue of what you're watching, films and shows together, the most recently played first:
+// films and episodes stopped part-way, the next episode of a show you're following, then the next film of a series you finished.
+// My List has its own row on Home and is not repeated here (Edison, 8 Dec 2026). Deduped by title.
 import type { Episode, Row, RowItem, TitleSummary } from './types';
 import { playCta } from './resume';
 
 export interface UpNextInput {
-  inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[];
+  inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string; /** where it stopped; lets a long film count as started a minute in, before 5 % */ positionSec?: number }[];
   nextEpisodes: { title: TitleSummary; episode: Episode; fresh?: boolean; /** when the episode before it was watched (ISO): newest first among the ones that are not new */ lastPlayed?: string }[];
   /** the next film of a series of films whose earlier part was finished (a sequel, the next in a collection) */
   nextMovies?: { title: TitleSummary; collection: string }[];
-  readyRequests: TitleSummary[];
-  myList: TitleSummary[];
   limit?: number;
 }
 
@@ -54,14 +53,12 @@ export function upNextRow(i: UpNextInput): Row | null {
   const watching: { k: number; at: string; make: () => RowItem }[] = [];
   for (const e of i.inProgress)
     // the ledger already applied its own length rule: a short item it holds is listed
-    if (playCta({ progress: e.progress }).kind === 'resume')
+    if (playCta({ progress: e.progress, positionSec: e.positionSec }).kind === 'resume')
       // audit fix: in-progress items can be removed ("Remove from Up Next" had no way in on a live install)
       watching.push({ k: watching.length, at: e.lastPlayed, make: () => ({ title: { ...e.title, user: { ...e.title.user, progress: e.progress } }, episode: e.episode, caption: e.episode ? `Resume S${e.episode.season} · E${e.episode.number}` : 'Resume', removable: true }) });
   for (const n of i.nextEpisodes) watching.push({ k: watching.length, at: n.lastPlayed ?? '', make: () => ({ title: n.title, episode: n.episode, caption: `${fresh(n) ? 'New' : 'Next'} · S${n.episode.season} · E${n.episode.number}` }) });
   watching.sort((a, b) => (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) || 0 : a.at ? -1 : b.at ? 1 : 0) || a.k - b.k);
   for (const w of watching) push(w.make());
   for (const m of i.nextMovies ?? []) push({ title: m.title, caption: `Next in ${m.collection}` });
-  for (const t of i.readyRequests.filter((t) => t.availability.state === 'ready')) push({ title: t, caption: 'Just arrived' });
-  for (const t of i.myList.filter((t) => t.availability.state === 'ready' || t.availability.state === 'partial')) push({ title: t, caption: 'From My List' });
-  return out.length ? { id: 'upnext', title: 'Up Next', layout: 'landscape', items: out } : null;
+  return out.length ? { id: 'upnext', title: 'Continue Watching', layout: 'landscape', items: out } : null;
 }

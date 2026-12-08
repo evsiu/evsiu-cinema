@@ -62,25 +62,33 @@ describe('SwrCache', () => {
 });
 
 describe('Up Next', () => {
-  it('in-progress, then next episodes, then ready requests, then ready My List; deduped', () => {
+  it('Continue Watching: in-progress films and shows, then next episodes; My List and new arrivals stay out (their own rows); deduped', () => {
     const ep = { id: 'e4', showId: 's1', season: 1, number: 4, title: 'x', overview: '', runtimeMin: 50, still: T.lowtide.poster, availability: { state: 'ready' as const } };
     const r = upNextRow({
       inProgress: [{ title: T.meridian, progress: 0.4, lastPlayed: '2026-10-12' }, { title: T.vector, progress: 0.99, lastPlayed: '2026-10-13' }],
       nextEpisodes: [{ title: T.lowtide, episode: ep }],
-      readyRequests: [T.fennel, T.ashfall],
-      myList: [T.meridian, T.sundial, T.halcyon],
     })!;
-    expect(r.items.map((i) => [i.title.id, i.caption])).toEqual([
-      ['m1', 'Resume'], ['s1', 'Next · S1 · E4'], ['m5', 'Just arrived'], ['m6', 'From My List'],
-    ]);
-    expect(upNextRow({ inProgress: [], nextEpisodes: [], readyRequests: [], myList: [] })).toBeNull();
+    expect(r.title).toBe('Continue Watching');
+    expect(r.items.map((i) => [i.title.id, i.caption])).toEqual([['m1', 'Resume'], ['s1', 'Next · S1 · E4']]);
+    expect(upNextRow({ inProgress: [], nextEpisodes: [] })).toBeNull();
+  });
+
+  it('a long film stopped a minute in is in Continue Watching (under 5 % of its length), a few seconds in is not', () => {
+    const r = upNextRow({
+      inProgress: [
+        { title: T.meridian, progress: 78 / 10462, positionSec: 78, lastPlayed: '2026-12-08T11:12:00Z' },
+        { title: T.vector, progress: 20 / 10462, positionSec: 20, lastPlayed: '2026-12-08T11:13:00Z' },
+      ],
+      nextEpisodes: [],
+    })!;
+    expect(r.items.map((i) => [i.title.id, i.caption])).toEqual([['m1', 'Resume']]);
   });
 
   it('an episode that came out in the last three weeks is tagged New, but the order is by the most recent play, not by freshness', () => {
     const mk = (id: string, airDate?: string) => ({ id, showId: 's', season: 2, number: 5, title: 'x', overview: '', runtimeMin: 50, still: T.lowtide.poster, availability: { state: 'ondemand' as const }, airDate });
     const day = new Date(Date.now() - 2 * 86_400_000).toISOString();
     const old = new Date(Date.now() - 90 * 86_400_000).toISOString();
-    const r = upNextRow({ inProgress: [], nextEpisodes: [{ title: T.vector, episode: mk('a', old), lastPlayed: '2026-11-04T10:00:00Z' }, { title: T.lowtide, episode: mk('b', day), lastPlayed: '2026-11-01T10:00:00Z' }], readyRequests: [], myList: [] })!;
+    const r = upNextRow({ inProgress: [], nextEpisodes: [{ title: T.vector, episode: mk('a', old), lastPlayed: '2026-11-04T10:00:00Z' }, { title: T.lowtide, episode: mk('b', day), lastPlayed: '2026-11-01T10:00:00Z' }] })!;
     expect(r.items.map((i) => i.caption)).toEqual(['Next · S2 · E5', 'New · S2 · E5']);
   });
 });
@@ -131,18 +139,14 @@ describe('Up Next shows a show once (round 15)', () => {
       nextEpisodes: [
         { title: mk('jf-9', 'Avatar: Seven Havens'), episode: ep('Into the Storm') },
         { title: mk('tmdb-tv-5', 'Avatar: Seven Havens', { tmdbId: 5 }), episode: ep('Episode 2') },
-      ],
-      readyRequests: [],
-      myList: [],
+      ]
     })!;
     expect(r.items.map((i) => i.episode?.title)).toEqual(['Into the Storm']);
   });
   it('matches by TMDB id when the names differ, and keeps different shows apart', () => {
     const r = upNextRow({
       inProgress: [{ title: mk('jf-1', 'Shogun', { tmdbId: 7 }), progress: 0.3, lastPlayed: '2026-10-12' }],
-      nextEpisodes: [{ title: mk('tmdb-tv-7', 'Shōgun', { tmdbId: 7 }), episode: ep('x') }, { title: mk('jf-2', 'Another Show'), episode: ep('y') }],
-      readyRequests: [],
-      myList: [],
+      nextEpisodes: [{ title: mk('tmdb-tv-7', 'Shōgun', { tmdbId: 7 }), episode: ep('x') }, { title: mk('jf-2', 'Another Show'), episode: ep('y') }]
     })!;
     expect(r.items.map((i) => i.title.id)).toEqual(['jf-1', 'jf-2']);
   });

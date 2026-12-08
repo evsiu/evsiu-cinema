@@ -126,16 +126,14 @@ describe('Up Next order: the most recently played show is leftmost', () => {
   it('in-progress and next-episode shows interleave by last play (a finished show watched yesterday is before a resume from last week)', () => {
     const row = upNextRow({
       inProgress: [{ title: t('a', 'A', 1), episode: e(3), progress: 0.4, lastPlayed: iso(7) }, { title: t('b', 'B', 2), episode: e(9), progress: 0.5, lastPlayed: iso(2) }],
-      nextEpisodes: [{ title: t('c', 'C', 3), episode: e(2), lastPlayed: iso(1) }, { title: t('d', 'D', 4), episode: e(4), lastPlayed: iso(5), fresh: true }],
-      readyRequests: [], myList: [],
+      nextEpisodes: [{ title: t('c', 'C', 3), episode: e(2), lastPlayed: iso(1) }, { title: t('d', 'D', 4), episode: e(4), lastPlayed: iso(5), fresh: true }]
     })!;
     expect(row.items.map((i) => [i.title.id, i.caption])).toEqual([['c', 'Next · S1 · E2'], ['b', 'Resume S1 · E9'], ['d', 'New · S1 · E4'], ['a', 'Resume S1 · E3']]);
   });
   it('the same show from two sources: the one with the newer play wins (the ledger\'s E3 over Jellyfin\'s older resume of E5)', () => {
     const row = upNextRow({
       inProgress: [{ title: t('jf-1', 'Show 1', 1), episode: e(5), progress: 0.5, lastPlayed: iso(5) }],
-      nextEpisodes: [{ title: t('tmdb-tv-1', 'Show 1', 1), episode: e(3), lastPlayed: iso(1) }],
-      readyRequests: [], myList: [],
+      nextEpisodes: [{ title: t('tmdb-tv-1', 'Show 1', 1), episode: e(3), lastPlayed: iso(1) }]
     })!;
     expect(row.items).toHaveLength(1);
     expect(row.items[0]!.caption).toBe('Next · S1 · E3');
