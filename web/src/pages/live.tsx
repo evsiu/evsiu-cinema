@@ -21,7 +21,6 @@ import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
 import { Art, EmptyState, ErrorNote, Modal, ProgressBar, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import { useSubtiles } from '../components/useSubtiles';
-import { SegGoo } from '../fx/Libs';
 import '../styles/round5.css';
 import { hasRemembered, rememberedUi, usePageState, useUiEcho } from '../nav/restore';
 import { isPhone, isTvLayout } from '../app/layout';
@@ -101,7 +100,6 @@ export function LivePage() {
         </p>
         <div className="lv-bar">
           <FocusSection focusKey="LIVE-TABS" className="sg-seg" row>
-            <SegGoo sel={tab} />
             {TABS.map((t) => (
               <Focusable key={t.id} focusKey={`LIVE-TAB-${t.id}`} className={`seg${tab === t.id ? ' on' : ''}`} selected={tab === t.id} onEnter={() => nav(t.id === 'guide' ? '/live' : `/live/${t.id}`, { replace: true })} testId={`live-tab-${t.id}`}>
                 {t.label}

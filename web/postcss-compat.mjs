@@ -8,14 +8,14 @@ const MODERN_PSEUDO = /:(focus-visible|has|is|where)\(|:focus-visible/;
 
 // One highlight at a time (8 Dec 2026): in D-pad / keyboard mode (html.kbd) the pointer's :hover must not light a second control. A page that
 // scrolls under a resting mouse, or a remote's web view, left a hovered tile looking selected next to the focused one. Every :hover selector
-// is gated on "not in kbd mode" with zero added specificity (:where), so it wins or loses exactly as before. Chromium 85 drops the gated rule
-// (it has no :where): that engine is the Tizen TV, which has no pointer.
+// is gated on "not in kbd mode". Plain :not() (Chromium 85 safe, so no rule is split or duplicated): it adds one class + one element of
+// specificity, which only matters while the pointer is in charge, where a hover rule is meant to win anyway.
 const ROOT_HEAD = /^(html|:root)((?:[.#[:][^\s>+~]*)?)/;
 export function gateHover(sel) {
   if (!sel.includes(':hover') || /\.kbd\b/.test(sel)) return sel;
   const m = ROOT_HEAD.exec(sel);
-  if (m) return `${m[1]}${m[2]}:where(:not(.kbd))${sel.slice(m[0].length)}`;
-  return `:where(html:not(.kbd)) ${sel}`;
+  if (m) return `${m[1]}${m[2]}:not(.kbd)${sel.slice(m[0].length)}`;
+  return `html:not(.kbd) ${sel}`;
 }
 
 export default function compat() {

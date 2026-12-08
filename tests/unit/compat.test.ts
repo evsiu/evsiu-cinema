@@ -53,10 +53,10 @@ describe('CSS for Chromium 85 (Tizen 6.5)', () => {
     expect(users.length).toBeGreaterThan(0);
     expect(users.filter((u) => !fallbacks.has(u))).toEqual([]);
   });
-  it('every :hover is off in D-pad mode (html.kbd): one highlight at a time, with no added specificity', async () => {
-    expect(gateHover('.card:hover .card-art')).toBe(':where(html:not(.kbd)) .card:hover .card-art');
-    expect(gateHover("html.glass-lite .x:hover")).toBe('html.glass-lite:where(:not(.kbd)) .x:hover');
-    expect(gateHover(":root:not([data-theme='day']) .tab:hover")).toBe(":root:not([data-theme='day']):where(:not(.kbd)) .tab:hover");
+  it('every :hover is off in D-pad mode (html.kbd): one highlight at a time, Chromium 85 safe', async () => {
+    expect(gateHover('.card:hover .card-art')).toBe('html:not(.kbd) .card:hover .card-art');
+    expect(gateHover("html.glass-lite .x:hover")).toBe('html.glass-lite:not(.kbd) .x:hover');
+    expect(gateHover(":root:not([data-theme='day']) .tab:hover")).toBe(":root:not([data-theme='day']):not(.kbd) .tab:hover");
     expect(gateHover('html:not(.kbd) .tile:hover')).toBe('html:not(.kbd) .tile:hover');
     const css = ['tokens', 'app', 'appletv', 'zl-black-glass', 'brands', 'seasonal'].map((f) => readFileSync(`web/src/styles/${f}.css`, 'utf8')).join('\n');
     const root = postcss.parse((await postcss([compat()]).process(css, { from: undefined })).css);

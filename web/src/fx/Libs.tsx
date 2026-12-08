@@ -94,17 +94,6 @@ export function warmSubtileFx(): void {
   if (canAfford()) gooeyFan.start();
 }
 
-/**
- * the same liquid indicator behind the selected segment (`.seg.on`) of a segmented control: Live's tabs, Sports' Home / Watch / Leagues,
- * a league's tabs. Place it as the first child of the `.sg-seg` section; it measures its parent. `sel` is whatever changes with the
- * selection (re-measure). Capable devices only: on a TV / Lite / Off it renders nothing and the plain pill stays.
- */
-export function SegGoo({ sel }: { sel: string }) {
-  void sel;
-  return null; // retired: the metaball look lives in the loader only (one consistent use); the plain pill stays
-}
-
-
 /** a liquid-metal ring around the primary Play / Resume glass pill: pure CSS (zl-black-glass.css), the same wrapper on every render, so the button never re-mounts or goes missing */
 export function MetalPill({ children }: { children: ReactNode }) {
   return <span className="metal-pill">{children}</span>;

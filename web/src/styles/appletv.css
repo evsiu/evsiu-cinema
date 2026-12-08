@@ -57,9 +57,7 @@
 
 /* ---------- 2. type: sentence case, one family, 400 / 500 ---------- */
 /* section titles and kickers: no caps, no wide tracking, quiet colour */
-.page:not(.sx2) .kicker, .page:not(.sx2) .side-h, .page:not(.sx2) .details-col h3, .page:not(.sx2) .info-grid h3, .page:not(.sx2) .sb-heading,
-.prepare .kicker, .prepare-detail dt, .about-sheet .sheet-h, .about-sheet .pref-label, .playback-prefs .quality-chips .pref-label, .vp-panel h3, .tmenu-h, .tmenu-rate-h,
-.curated-head .kicker, .page:not(.sx2) .ep-num, .vp-ep-num, .page:not(.sx2) .section-title.came {
+.page:not(.sx2) .kicker, .page:not(.sx2) .side-h, .page:not(.sx2) .details-col h3, .page:not(.sx2) .info-grid h3, .prepare .kicker, .prepare-detail dt, .about-sheet .sheet-h, .about-sheet .pref-label, .playback-prefs .quality-chips .pref-label, .vp-panel h3, .tmenu-h, .tmenu-rate-h, .curated-head .kicker, .page:not(.sx2) .ep-num, .vp-ep-num, .page:not(.sx2) .section-title.came {
   text-transform: none;
   letter-spacing: 0.005em;
   font-family: var(--atv-ui);
