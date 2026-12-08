@@ -207,7 +207,7 @@ interface Source {
   total: number;
   /** TMDB's own result count for this list (a catalogue the person typed) */
   results?: number;
-  /** counted as the size of the catalogue: a service's provider list or a studio's */
+  /** a complete list whose TMDB size is the size of the catalogue (a service, a studio or keyword, a theme's keywords, a genre): read to its end, counted as "about N" */
   sizes?: boolean;
   /** what this list returns belongs to the query by TMDB's own data (a keyword, a company, a provider, a genre), so a title from it needs no
    *  matching word. A plain text search is TMDB's fuzzy title lookup: its titles count only when the words match ("a24" is not "24 Hours"). */
@@ -361,17 +361,16 @@ export class SearchService {
     // each theme: its TMDB keywords (verified ids + names resolved once and cached on disk), one discover list per media type
     for (const th of themes) {
       const ids = new Set<number>(th.keywordIds ?? []);
-      for (const n of (th.keywords ?? []).slice(0, 4)) {
-        const id = await withTimeout(this.keywords.resolve(n, (x) => this.lookupKeyword(x, s)), 2500, null as number | null);
-        if (id) ids.add(id);
-        else unresolved.push(n);
-      }
+      // every keyword of the theme (the same set its collections use), resolved together: a cap here hid most of TMDB's Christmas tags
+      const names = th.keywords ?? [];
+      const got = await Promise.all(names.map((n) => withTimeout(this.keywords.resolve(n, (x) => this.lookupKeyword(x, s)), 2500, null as number | null)));
+      got.forEach((id, i) => (id ? ids.add(id) : unresolved.push(names[i]!)));
       if (ids.size) {
         const kw = [...ids].join('|');
         for (const media of ['movie', 'tv'] as const) {
           const q: Record<string, string | number> = { keywords: kw, sortBy: 'popularity.desc' };
           sources.push({
-            key: `kw:${th.id}:${media}`, kind: 'discover', media, themeId: th.id, lead: true, qualifies: true, next: 1, total: 0, done: false,
+            key: `kw:${th.id}:${media}`, kind: 'discover', media, themeId: th.id, lead: true, qualifies: true, sizes: true, next: 1, total: 0, done: false,
             fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }) : cs.discoverTv({ ...q, page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
           });
         }
@@ -408,7 +407,7 @@ export class SearchService {
           if (kwId) q.keywords = kwId;
           if (coId) q[media === 'movie' ? 'studio' : 'network'] = coId;
           sources.push({
-            key: `kw:${rawQuery}:${media}`, kind: 'discover', media, lead: true, qualifies: true, next: 1, total: 0, done: false,
+            key: `kw:${rawQuery}:${media}`, kind: 'discover', media, lead: true, qualifies: true, sizes: true, next: 1, total: 0, done: false,
             fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }) : cs.discoverTv({ ...q, page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
           });
         }
@@ -437,7 +436,7 @@ export class SearchService {
         const gid = media === 'movie' ? genre.tmdbMovieId : genre.tmdbTvId;
         if (!gid) continue;
         sources.push({
-          key: `genre:${genre.id}:${media}`, kind: 'discover', media, qualifies: true, next: 1, total: 0, done: false,
+          key: `genre:${genre.id}:${media}`, kind: 'discover', media, qualifies: true, sizes: true, next: 1, total: 0, done: false,
           fetch: (page) => (media === 'movie' ? cs.discoverMovies({ genre: gid, sortBy: 'popularity.desc', page }) : cs.discoverTv({ genre: gid, sortBy: 'popularity.desc', page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
         });
       }
@@ -461,9 +460,11 @@ export class SearchService {
           }
           const got = await Promise.all(pages.map((pg) => withTimeout(src.fetch(pg), 5000, null as SeerrPage<SeerrResult> | null)));
           let ok = 0;
+          let empty = false;
           for (const g of got) {
             if (!g) continue;
             ok++;
+            if (!g.results?.length) empty = true; // past the end of the list (TMDB reports no pages for an empty list)
             src.total = Math.max(src.total, g.totalPages ?? 0);
             src.results = Math.max(src.results ?? 0, g.totalResults ?? 0);
             pool.pagesRead++;
@@ -485,7 +486,7 @@ export class SearchService {
             added = true;
           }
           src.next += pages.length;
-          if (!ok || (src.total && src.next > src.total)) src.done = true;
+          if (!ok || empty || (src.total && src.next > src.total)) src.done = true;
           if (src.next > (src.sizes ? 500 : this.maxRemotePages)) src.done = true;
         })(),
       );
