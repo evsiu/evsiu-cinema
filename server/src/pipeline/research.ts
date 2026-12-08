@@ -218,13 +218,15 @@ export class Researcher {
    * the same show counts too: Seerr adds a show with "search for missing episodes" (SeriesSearch), and an EpisodeSearch sent next to it
    * walked the same releases and grabbed a second copy.
    */
-  private async searchRunning(e: ArrEndpoint, name: 'MoviesSearch' | 'EpisodeSearch', field: 'movieIds' | 'episodeIds', ids: number[], seriesId?: number): Promise<boolean> {
+  private async searchRunning(e: ArrEndpoint, name: 'MoviesSearch' | 'EpisodeSearch', field: 'movieIds' | 'episodeIds', ids: number[], seriesId?: number, seasons?: Set<number>): Promise<boolean> {
     try {
       const cmds = await this.call<{ name?: string; status?: string; body?: Record<string, unknown> }[]>(e, 'GET', '/api/v3/command');
       return (Array.isArray(cmds) ? cmds : []).some((c) => {
         if (!['queued', 'started'].includes(c.status ?? '')) return false;
         if (c.name === name && Array.isArray(c.body?.[field]) && (c.body![field] as number[]).some((x) => ids.includes(Number(x)))) return true;
-        return seriesId !== undefined && (c.name === 'SeriesSearch' || c.name === 'SeasonSearch') && Number(c.body?.seriesId) === seriesId;
+        if (seriesId === undefined || Number(c.body?.seriesId) !== seriesId) return false;
+        // a season search covers only its own season (when the episodes' seasons are known)
+        return c.name === 'SeriesSearch' || (c.name === 'SeasonSearch' && (!seasons?.size || seasons.has(Number(c.body?.seasonNumber))));
       });
     } catch {
       return false;
@@ -238,10 +240,13 @@ export class Researcher {
    */
   private async grabbedRecently(e: ArrEndpoint, path: string, query: ArrQuery, ids?: number[]): Promise<boolean> {
     try {
-      const rows = await this.call<{ eventType?: string; date?: string; episodeId?: number }[] | { records?: { eventType?: string; date?: string; episodeId?: number }[] }>(e, 'GET', path, query);
+      type H = { eventType?: string; date?: string; episodeId?: number; downloadId?: string };
+      const rows = await this.call<H[] | { records?: H[] }>(e, 'GET', path, query);
       const list = Array.isArray(rows) ? rows : (rows.records ?? []);
       const t = this.now();
-      return list.some((h) => h.eventType === 'grabbed' && t - (Date.parse(h.date ?? '') || 0) < RECENT_GRAB_MS && (!ids || h.episodeId === undefined || ids.includes(h.episodeId)));
+      // a grab that already failed (AltMount rejected it, the queue row was blocklisted) is not one to wait for
+      const failed = new Set(list.filter((h) => h.eventType === 'downloadFailed' && h.downloadId).map((h) => h.downloadId));
+      return list.some((h) => h.eventType === 'grabbed' && !(h.downloadId && failed.has(h.downloadId)) && t - (Date.parse(h.date ?? '') || 0) < RECENT_GRAB_MS && (!ids || h.episodeId === undefined || ids.includes(h.episodeId)));
     } catch {
       return false;
     }
@@ -344,7 +349,7 @@ export class Researcher {
       if (live) return 'downloading';
       if (!(await this.usenetOnly(e))) return 'not-usenet';
       if (await this.searchRunning(e, 'MoviesSearch', 'movieIds', [m.id])) return 'search-running';
-      if (await this.grabbedRecently(e, '/api/v3/history/movie', { movieId: m.id, eventType: 'grabbed' })) return 'downloading';
+      if (await this.grabbedRecently(e, '/api/v3/history/movie', { movieId: m.id })) return 'downloading';
       const pk2 = this.peek(key);
       if (pk2 !== 'ok') return pk2;
       if (!this.takeBudget(key)) return 'budget-deferred';
@@ -383,8 +388,9 @@ export class Researcher {
       const { live } = await this.cleanQueue(e, { seriesIds: seriesId }, (r) => r.seriesId === seriesId && (r.episodeId === undefined || ids.includes(r.episodeId)));
       if (live) return 'downloading';
       if (!(await this.usenetOnly(e))) return 'not-usenet';
-      if (await this.searchRunning(e, 'EpisodeSearch', 'episodeIds', ids, seriesId)) return 'search-running';
-      if (await this.grabbedRecently(e, '/api/v3/history/series', { seriesId, eventType: 'grabbed' }, ids)) return 'downloading';
+      const seasons = new Set((Array.isArray(rows) ? rows : []).filter((x) => ids.includes(x.id) && typeof (x as { seasonNumber?: number }).seasonNumber === 'number').map((x) => (x as { seasonNumber?: number }).seasonNumber!));
+      if (await this.searchRunning(e, 'EpisodeSearch', 'episodeIds', ids, seriesId, seasons)) return 'search-running';
+      if (await this.grabbedRecently(e, '/api/v3/history/series', { seriesId }, ids)) return 'downloading';
       const pk2 = this.peek(key);
       if (pk2 !== 'ok') return pk2;
       if (!this.takeBudget(key)) return 'budget-deferred';

@@ -32,6 +32,7 @@ describe('resolve', () => {
     expect((await r.resolve(bg)).action).toBe('resolved');
     t += 60 * 60_000;
     expect((await r.resolve(bg)).action).toBe('cached');
+    expect(r.peek(bg.key)).toBe(true); // Play can still use it
     expect((await r.resolve(REQ)).action).toBe('resolved');
   });
 

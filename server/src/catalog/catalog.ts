@@ -1981,6 +1981,7 @@ export class LiveCatalog {
       this.cache.invalidate(`seerr:${pid.kind === 'movie' ? 'movie' : 'tv'}:`);
       this.cache.invalidate(`seerrreq:${s.seerrUserId}`);
       this.recentAsks.set(`${pid.kind}:${pid.tmdbId}`, Date.now());
+      this.noteSearchedAsk(`${pid.kind}:${pid.tmdbId}`);
       this.noteAsker(`${pid.kind}:${pid.tmdbId}`, s);
       this.watcher?.activate(`${pid.kind}:${pid.tmdbId}`);
       this.seerrMemo.clear();
@@ -2086,16 +2087,23 @@ export class LiveCatalog {
     }
     if (availability !== seerrSays) return { titleId, availability, event: { step: 'failed', progress: 0, message: `${arrName} isn’t fetching this one right now · it’s back to Get` }, jellyfinId: jfId };
     // stuck in Searching while the page polls: ask the arr's indexers again (at most every 10 min, a few tries a day)
-    if (availability.state === 'preparing' && !jfId && !downloading && lane === 'now') this.onNoRelease?.();
-    // not in the first minutes after the request itself: Seerr's search-on-add and the pre-filter are still working on it, and a third
-    // search from here grabbed the same release again (8 Dec, Spider-Man: Into the Spider-Verse)
-    const justAsked = Date.now() - (this.recentAsks.get(askKey) ?? 0) < 3 * 60_000;
+    // not in the first minutes after a request that went out: Seerr's search-on-add and the pre-filter are still working on it, and a third
+    // search from here grabbed the same release again (8 Dec, Spider-Man: Into the Spider-Verse). A repeat press on a title already asked
+    // for (Seerr 409) starts no search of its own, so it does not hold the re-search back.
+    const justAsked = Date.now() - (this.searchedAsks.get(askKey) ?? 0) < 3 * 60_000;
+    if (availability.state === 'preparing' && !jfId && !downloading && lane === 'now' && !justAsked) this.onNoRelease?.();
     if (availability.state === 'preparing' && !jfId && !downloading && lane === 'now' && !justAsked) void (pid.kind === 'movie' ? this.researcher.movie(pid.tmdbId) : this.researcher.show(pid.tmdbId)).catch(() => undefined);
     return { titleId, availability, event: prepareEventFrom(availability, !!d?.mediaInfo?.downloadStatus?.length), jellyfinId: jfId };
   }
 
   /** titles asked for in the last minutes (key `movie:123`): the arr may not have them yet */
   private recentAsks = new Map<string, number>();
+  /** requests that really went out (Seerr accepted them, so the arr searches on add): no extra search from the status poll for 3 min */
+  private searchedAsks = new Map<string, number>();
+  private noteSearchedAsk(key: string): void {
+    this.searchedAsks.set(key, Date.now());
+    if (this.searchedAsks.size > 500) this.searchedAsks.delete(this.searchedAsks.keys().next().value as string);
+  }
   private healedAt = new Map<string, number>();
   /**
    * Seerr remembers a title as available / processing, but Jellyfin doesn't have it and Radarr / Sonarr aren't holding it (a file
@@ -2115,6 +2123,7 @@ export class LiveCatalog {
       this.cache.invalidate(`seerrreq:${s.seerrUserId}`);
       await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, ...(pid.kind === 'tv' ? { seasons: 'all' as const } : {}), is4k: false }, await this.seerrActor(s));
       this.recentAsks.set(key, Date.now());
+      this.noteSearchedAsk(key);
       console.warn(`[heal] ${key}: Seerr's record was stale (not on the NAS, not in the arr) — reset and requested again`);
       return true;
     } catch (e) {
@@ -2439,6 +2448,7 @@ export class LiveCatalog {
     const r = await run();
     this.sweepCancel(`movie:${pid.tmdbId}`, run);
     this.recentAsks.delete(`movie:${pid.tmdbId}`);
+    this.searchedAsks.delete(`movie:${pid.tmdbId}`);
     const requestsWithdrawn = await this.withdrawRequests(s, 'movie', pid.tmdbId, lane);
     this.cache.invalidate('seerr:movie:');
     return { ok: true, queueRemoved: r.queueRemoved, fileDeleted: r.fileDeleted, unmonitored: r.unmonitored, searchesStopped: r.commandsCancelled, requestsWithdrawn, ...(r.clientRemoved ? { clientRemoved: r.clientRemoved } : {}) };
@@ -2471,6 +2481,7 @@ export class LiveCatalog {
       this.cache.invalidate(`sonarr:eps:${tvdb}`);
     }
     this.recentAsks.delete(`tv:${tmdbId}`);
+    this.searchedAsks.delete(`tv:${tmdbId}`);
     // nothing of the show is in the library: the open Seerr request goes too (else Seerr keeps handing it to Sonarr)
     let requestsWithdrawn = have.size === 0 && season === undefined ? await this.withdrawRequests(s, 'tv', tmdbId, lane) : 0;
     // SEERR_WITHDRAW_ON_CANCEL=on (default OFF, docs/notes/backlog-zk-2026-11-06.md): cancelling ONE season also withdraws this profile's open Seerr request

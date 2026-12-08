@@ -438,6 +438,7 @@ export class Healer {
       }
       // a search deferred hours ago: the title may have been fetched (or removed) since. A search for one that has a file again lets the
       // arr grab an "upgrade" — another copy — so only what is still monitored and missing is searched
+      if (!budget.peek('heal').ok) return; // nothing would be sent: no lookups either
       const ids = await this.stillMissing(inst, next.name, next.ids);
       if (!ids.length) {
         this.pendingSearches.shift();
@@ -450,11 +451,28 @@ export class Healer {
     }
   }
 
-  /** the ids that are still monitored and have no file (a lookup that fails keeps the id: the search was wanted) */
+  /**
+   * the ids that are still monitored, have no file and are not being downloaded or freshly grabbed (the arr's own redownload after a
+   * failure, a Researcher search). A lookup that fails for a network reason keeps the id (the search was wanted); a 404 (removed from the
+   * arr) drops it.
+   */
   private async stillMissing(inst: HealArr, name: 'EpisodeSearch' | 'MoviesSearch', ids: number[]): Promise<number[]> {
+    const ep = name === 'EpisodeSearch';
+    type Q = { movieId?: number; episodeId?: number };
+    const queue = await this.call<{ records?: Q[] }>(inst.e, 'GET', '/api/v3/queue', { page: 1, pageSize: 200 }).catch(() => ({ records: [] as Q[] }));
+    const busy = new Set((queue.records ?? []).map((r) => (ep ? r.episodeId : r.movieId)).filter((x): x is number => typeof x === 'number'));
+    type H = { eventType?: string; date?: string; movieId?: number; episodeId?: number; downloadId?: string };
+    const hist = await this.call<{ records?: H[] }>(inst.e, 'GET', '/api/v3/history', { page: 1, pageSize: 100, sortKey: 'date', sortDirection: 'descending' }).catch(() => ({ records: [] as H[] }));
+    const rows = hist.records ?? [];
+    const failed = new Set(rows.filter((h) => h.eventType === 'downloadFailed' && h.downloadId).map((h) => h.downloadId));
+    const now = this.now();
+    for (const h of rows) if (h.eventType === 'grabbed' && !(h.downloadId && failed.has(h.downloadId)) && now - (Date.parse(h.date ?? '') || 0) < 10 * 60_000) { const id = ep ? h.episodeId : h.movieId; if (typeof id === 'number') busy.add(id); }
     const out: number[] = [];
     for (const id of ids) {
-      const it = await this.call<{ monitored?: boolean; hasFile?: boolean }>(inst.e, 'GET', name === 'EpisodeSearch' ? `/api/v3/episode/${id}` : `/api/v3/movie/${id}`).catch(() => undefined);
+      if (busy.has(id)) continue;
+      let gone = false;
+      const it = await this.call<{ monitored?: boolean; hasFile?: boolean }>(inst.e, 'GET', ep ? `/api/v3/episode/${id}` : `/api/v3/movie/${id}`).catch((err: { status?: number }) => { gone = err?.status === 404; return undefined; });
+      if (gone) continue;
       if (!it || (it.monitored !== false && !it.hasFile)) out.push(id);
     }
     return out;

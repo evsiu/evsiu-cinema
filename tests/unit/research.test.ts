@@ -171,5 +171,7 @@ describe('Researcher: arr health, persistence, show gate', () => {
     expect(await new Researcher(cfg, other.fetchImpl).episodes(3, [1, 2])).toBe('searched');
     const grabbed = fake({ history: [{ eventType: 'grabbed', date: new Date().toISOString(), episodeId: 2 }] });
     expect(await new Researcher(cfg, grabbed.fetchImpl).episodes(3, [1, 2])).toBe('downloading');
+    const failedGrab = fake({ history: [{ eventType: 'grabbed', date: new Date().toISOString(), episodeId: 2, downloadId: 'x' }, { eventType: 'downloadFailed', date: new Date().toISOString(), episodeId: 2, downloadId: 'x' }] });
+    expect(await new Researcher(cfg, failedGrab.fetchImpl).episodes(3, [1, 2])).toBe('searched');
   });
 });
