@@ -1,0 +1,19 @@
+{
+  "trash_description": "evsiu (not TRaSH): a release carrying the original audio AND an English dub, for the anime profile (best-quality-profile.py --anime). Scored there only.",
+  "trash_scores": {
+    "default": 1000
+  },
+  "name": "Dual audio",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Dual / multi audio in the title",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(dual[ ._-]?audio|dual|multi[ ._-]?audio)\\b|\\b(ja|jpn?)[+&](en|eng)\\b|\\b(en|eng)[+&](ja|jpn?)\\b"
+      }
+    }
+  ]
+}
