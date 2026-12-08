@@ -289,14 +289,18 @@ test('My List add/remove from the title page', async ({ page }) => {
   await page.goto('/title/movie/m-lemon');
   const btn = page.getByTestId('title-mylist');
   await expect(btn).toHaveAttribute('aria-pressed', 'false');
+  // the ✓ flips at once (optimistic); wait for the mock write itself before page.goto reloads the app
+  const saved = () => page.evaluate(() => Object.keys(localStorage).filter((k) => /state\.[^.]+$/.test(k)).some((k) => (JSON.parse(localStorage.getItem(k)!)?.myList ?? []).includes('m-lemon')));
   await btn.click();
   await expect(btn).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(saved).toBe(true);
   await page.goto('/mylist');
   await expect(page.getByTestId('card-m-lemon')).toBeVisible();
   await shot(page, '17-mylist-1080');
   await page.goto('/title/movie/m-lemon');
   await page.getByTestId('title-mylist').click();
   await expect(page.getByTestId('title-mylist')).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(saved).toBe(false);
   await page.goto('/mylist');
   await expect(page.getByTestId('mylist-page')).toBeVisible();
   await expect(page.getByTestId('card-m-lemon')).toHaveCount(0);
