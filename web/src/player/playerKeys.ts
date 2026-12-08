@@ -5,7 +5,7 @@
 //
 //   BAR HIDDEN   Down / Up        reveal the bar, park the cursor on the primary control (the scrub bar; Live: the play button)
 //                Left / Right     the same + one seek step (VOD)
-//                OK               reveal + play / pause (a held OK does nothing more)
+//                OK               reveal + play / pause (a held OK does nothing more); on a card (Skip, Up Next): the card's button
 //   BAR SHOWN    Down             next row down (scrub -> controls -> More row); at the bottom edge: nothing (it used to open the
 //                                 TOP tab strip: the Fire TV bug)
 //                Up               next row up; at the bar's top edge (the scrub bar, or Live's channel row): open the tab strip
@@ -100,7 +100,8 @@ export function decideKey(k: PKey, env: KeyEnv): Act {
     case 'ok':
       // a held OK (Fire TV Select long press) never repeats the action
       if (env.held) return { consume: true };
-      if (env.zone === 'modal') return PASS;
+      // a card's own button (Skip Intro, Up Next, the finale) acts on OK even while the bar is hidden: it used to pause the film instead
+      if (env.zone === 'modal' || env.zone === 'card') return PASS;
       if (!env.shown) return { consume: true, focusPrimary: true, toggle: 'toggle' };
       if (env.zone === 'none') return { consume: true, focusPrimary: true };
       return PASS;

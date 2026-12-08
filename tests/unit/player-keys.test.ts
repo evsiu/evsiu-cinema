@@ -64,6 +64,9 @@ describe('Down / Up', () => {
   it('a card (Skip / Up Next) with the bar hidden keeps its own arrows; Down goes to the bar', () => {
     expect(decideKey('left', env({ shown: false, zone: 'card' })).consume).toBe(false);
     expect(decideKey('down', env({ shown: false, zone: 'card' }))).toEqual({ consume: true, focusPrimary: true });
+    // OK on Skip Intro presses the button; it used to pause the film (the bar is hidden while a card is up)
+    expect(decideKey('ok', env({ shown: false, zone: 'card' })).consume).toBe(false);
+    expect(decideKey('ok', env({ shown: true, zone: 'card' })).consume).toBe(false);
   });
   it('a modal owns every arrow and OK', () => {
     for (const k of ['up', 'down', 'left', 'right', 'ok'] as const) expect(decideKey(k, env({ zone: 'modal', shown: false })).consume).toBe(false);
