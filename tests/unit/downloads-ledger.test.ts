@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_DOWNLOAD_POLICY as P } from '../../shared/downloads';
-import { DownloadLedger } from '../../server/src/downloads';
+import { DownloadLedger } from '../../server/src/catalog/downloads';
 import { StateDb } from '../../server/src/state';
 
 const DAY = 86_400_000;

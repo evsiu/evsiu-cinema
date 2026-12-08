@@ -19,7 +19,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { StatusResponse } from '../../shared/api';
 import type { TitleDetail } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
-import type { LiveCatalog } from '../../server/src/catalog';
+import type { LiveCatalog } from '../../server/src/catalog/catalog';
 import { loadConfig } from '../../server/src/config';
 import { IDS } from '../fixtures/jellyfin';
 import { seerrFixture, startFakes, type Call } from './fakes';

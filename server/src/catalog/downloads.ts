@@ -5,15 +5,15 @@
 // honest. The device enforces the same end time with no network.
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { API } from '../../shared/api';
+import { API } from '../../../shared/api';
 import {
   DEFAULT_DOWNLOAD_QUALITY, DOWNLOAD_QUALITY, estimateBytes, expiryAfterPlay, issueExpiry, policyFromEnv, renewedExpiry, toView,
   type DownloadPolicy, type DownloadQuality, type DownloadRecord, type DownloadState, type DownloadView,
-} from '../../shared/downloads';
-import type { PlaybackSession } from '../../shared/types';
+} from '../../../shared/downloads';
+import type { PlaybackSession } from '../../../shared/types';
 import type { LiveCatalog, Session } from './catalog';
-import { HttpError } from './errors';
-import type { StateDb } from './state';
+import { HttpError } from '../errors';
+import type { StateDb } from '../state';
 
 type Row = Record<string, unknown>;
 

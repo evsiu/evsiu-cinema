@@ -55,8 +55,8 @@ Status: **FIXED** (with a test), **GUARD** (already safe, test added), **OPEN** 
 |---|---|
 | `shared/resume-guard.ts` (new) | `holdResumePoint`, `reachedResumePoint`, `mapResumePosition`, `serverStamp`, `positionTrusted`, `describeAge` (all pure) |
 | `shared/ledger.ts` | `durationSec` only follows the position (it is the length of the file the position was measured in) |
-| `server/src/progress.ts` | `reportChecked` / `reportLateChecked` (say whether the ledger took it), rewind hold (`begin(..., {startSec, resumed})`), `serverStamp`, file-length mapping in `beforePlay`, `positionOf` |
-| `server/src/catalog.ts` | A refused report is **not** forwarded to Jellyfin (a refused stop still closes the stream, carrying the ledger position); `positionInfo()` |
+| `server/src/catalog/progress.ts` | `reportChecked` / `reportLateChecked` (say whether the ledger took it), rewind hold (`begin(..., {startSec, resumed})`), `serverStamp`, file-length mapping in `beforePlay`, `positionOf` |
+| `server/src/catalog/catalog.ts` | A refused report is **not** forwarded to Jellyfin (a refused stop still closes the stream, carrying the ledger position); `positionInfo()` |
 | `server/src/app.ts`, `shared/api.ts`, `shared/types.ts` | `GET /api/playback/position/:itemId`, `PositionInfo`, `ReportBody.sentAt`, optional `CinemaSource.savedPosition` |
 | `web/src/player/Player.tsx` | `knownPos` fallback, `positionTrusted` gate, save on unexpected pause, `evsiu:app-pause`, seek marks the start as reached |
 | `web/src/data/live/LiveSource.ts`, `mock/MockSource.ts`, `progress-queue.ts` | `sentAt`, keepalive for `pause`, `savedPosition`, last-report note for diagnostics |

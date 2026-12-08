@@ -13,6 +13,8 @@
 | `images/` | Image proxy and cache, title logos, channel logo choice |
 | `security/` | Request hardening, signed URLs, rate limits, sessions, admin 2FA |
 | `voice/` | Alexa skill |
+| `catalog/` | What the app shows: the LiveCatalog (Jellyfin + Seerr merged), collections and brand pages, search, findable / available rules, progress ledger, profiles, downloads, catalog audit |
+| `upstream/` | Clients for Jellyfin, Seerr and Maintainerr |
 | `models/`, `open/`, `sync/`, `data/` | Sports prediction models, open sports sources, nflverse sync, venue data |
 
-Files still at the top level are the core (`app.ts`, `config.ts`, `state.ts`, `speed.ts`, `flags.ts` ...), the catalog (`catalog.ts`, `collections.ts`, `merged.ts`, `search-service.ts`, `jellyfin.ts`, `seerr.ts` ...) and sports (`espn*.ts`, `f1.ts`, `odds.ts`, `sports-*.ts` ...). Those last two groups move into folders of their own once the open work on them has landed.
+Files still at the top level are the core (`app.ts`, `config.ts`, `state.ts`, `speed.ts`, `flags.ts` ...), the extra routes (`routes5.ts`, `routes8.ts`) and sports (`espn*.ts`, `f1.ts`, `odds.ts`, `sports-*.ts` ...). Sports moves into a folder of its own once the open sports work has landed.

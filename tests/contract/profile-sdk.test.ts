@@ -7,7 +7,7 @@ import {
 } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import { capsFromProbe, type ClientClass } from '../../shared/quality/caps';
 import { buildDeviceProfile } from '../../shared/quality/profile';
-import { deviceProfileFor } from '../../server/src/jellyfin';
+import { deviceProfileFor } from '../../server/src/upstream/jellyfin';
 import { PROBES } from '../fixtures/probes';
 
 const vals = (e: object) => Object.values(e) as string[];

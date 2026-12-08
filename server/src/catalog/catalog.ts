@@ -1,52 +1,52 @@
 // LiveCatalog: the BFF's brain. Merges Jellyfin (what is on the NAS, users, playback) with Seerr (all of TMDB,
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
-import { LandingScan } from './pipeline/landing-scan';
-import type { TrackEdit } from './playback/fmp4';
-import { rankRelated } from '../../shared/catalog/related';
-import { BRANDS } from '../../shared/catalog/brands';
-import { seasonalNow } from '../../shared/catalog/collections';
-import { relayPath } from './live/livehls';
+import { LandingScan } from '../pipeline/landing-scan';
+import type { TrackEdit } from '../playback/fmp4';
+import { rankRelated } from '../../../shared/catalog/related';
+import { BRANDS } from '../../../shared/catalog/brands';
+import { seasonalNow } from '../../../shared/catalog/collections';
+import { relayPath } from '../live/livehls';
 import { randomBytes } from 'node:crypto';
-import { extraVideos, personFacts, titleFacts } from '../../shared/facts';
-import { SwrCache, TTL } from '../../shared/swr';
-import { resolveNext } from '../../shared/next-episode';
-import { decideNext, epRef } from '../../shared/up-next-rules';
-import { resumeStart } from '../../shared/resume';
-import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../shared/prewarm';
-import { audioLabel, codecLabel, rangeLabel, resLabel } from '../../shared/quality/path';
-import { ThroughputEstimator } from '../../shared/quality/smartstart';
-import { audioTracksFromStreams, lang2, pickAudioTrack } from '../../shared/quality/audio';
-import { vfsCacheConfigFromEnv, vfsCachedBytes } from './playback/vfscache';
-import type { IndexEntry } from '../../shared/search/local-index';
+import { extraVideos, personFacts, titleFacts } from '../../../shared/facts';
+import { SwrCache, TTL } from '../../../shared/swr';
+import { resolveNext } from '../../../shared/next-episode';
+import { decideNext, epRef } from '../../../shared/up-next-rules';
+import { resumeStart } from '../../../shared/resume';
+import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../shared/prewarm';
+import { audioLabel, codecLabel, rangeLabel, resLabel } from '../../../shared/quality/path';
+import { ThroughputEstimator } from '../../../shared/quality/smartstart';
+import { audioTracksFromStreams, lang2, pickAudioTrack } from '../../../shared/quality/audio';
+import { vfsCacheConfigFromEnv, vfsCachedBytes } from '../playback/vfscache';
+import type { IndexEntry } from '../../../shared/search/local-index';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { API, prepareEventFrom, type FaultBody, type PrepareCancelResult, type PositionInfo, type ReportBody, type StatusResponse } from '../../shared/api';
-import { availabilityFromSeerr } from '../../shared/availability';
-import { allowedForProfile, applyFilters, certLevel, isOnNas } from '../../shared/filters';
-import { GENRES, genreById, jellyfinGenreNames } from '../../shared/genres';
-import { dropDismissed, filterRowsForProfile, mergeDismissed, myListRow, pickHero, readyRow } from '../../shared/rows';
-import { upNextRow, withoutKnownShows } from '../../shared/upnext';
-import { correctQuery } from '../../shared/search/fuzzy';
-import { discoverParams, discoverParamsFromQuery } from '../../shared/search/discover';
-import { describeQuery, parseQuery } from '../../shared/search/parse';
-import { personScore, rankAndGroup } from '../../shared/search/rank';
-import { classifyCredit, knownFor as knownForCredits, labelOfDepartment, pickTitleCrew, summarizePerson } from '../../shared/people';
+import { API, prepareEventFrom, type FaultBody, type PrepareCancelResult, type PositionInfo, type ReportBody, type StatusResponse } from '../../../shared/api';
+import { availabilityFromSeerr } from '../../../shared/availability';
+import { allowedForProfile, applyFilters, certLevel, isOnNas } from '../../../shared/filters';
+import { GENRES, genreById, jellyfinGenreNames } from '../../../shared/genres';
+import { dropDismissed, filterRowsForProfile, mergeDismissed, myListRow, pickHero, readyRow } from '../../../shared/rows';
+import { upNextRow, withoutKnownShows } from '../../../shared/upnext';
+import { correctQuery } from '../../../shared/search/fuzzy';
+import { discoverParams, discoverParamsFromQuery } from '../../../shared/search/discover';
+import { describeQuery, parseQuery } from '../../../shared/search/parse';
+import { personScore, rankAndGroup } from '../../../shared/search/rank';
+import { classifyCredit, knownFor as knownForCredits, labelOfDepartment, pickTitleCrew, summarizePerson } from '../../../shared/people';
 import type {
   BrowseFilters, BrowseResult, Credit, Episode, Genre, Lane, QualityLane, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCollaborator, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
   SportsEvent, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
-} from '../../shared/types';
-import type { Config } from './config';
-import { JellyfinAdapter, resolveCaps, type ClientCaps } from './jellyfin';
+} from '../../../shared/types';
+import type { Config } from '../config';
+import { JellyfinAdapter, resolveCaps, type ClientCaps } from '../upstream/jellyfin';
 import { TmdbIndex } from './tmdbindex';
 import { Findable } from './findable';
-import { Warmer, warmConfigFromEnv, type WarmStatus } from './playback/warm';
-import { loadSecret } from './security/security';
-import { PlayTokenStore, SessionStore } from './security/sessions';
-import { PrewarmLedger } from './playback/prewarm-ledger';
-import type { ClientClass } from '../../shared/quality/caps';
-import type { AudioRendition } from './playback/audiohls';
-import { baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../shared/quality/path';
-import { allowedRanges } from '../../shared/quality/profile';
+import { Warmer, warmConfigFromEnv, type WarmStatus } from '../playback/warm';
+import { loadSecret } from '../security/security';
+import { PlayTokenStore, SessionStore } from '../security/sessions';
+import { PrewarmLedger } from '../playback/prewarm-ledger';
+import type { ClientClass } from '../../../shared/quality/caps';
+import type { AudioRendition } from '../playback/audiohls';
+import { baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
+import { allowedRanges } from '../../../shared/quality/profile';
 import {
   creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
   tmdbTitleId, tracksFrom, sourceInfoFrom,
@@ -54,44 +54,44 @@ import {
 import { CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
 import { CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
 import { SearchService } from './search-service';
-import { pageFromLegacy } from '../../shared/search/page';
-import { THEMES, themesInSeason } from '../../shared/search/themes';
-import type { CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../shared/types';
-import { TmdbLogos } from './images/logos';
-import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
-import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from './pipeline/episodeget';
-import { arrStatusConfigFromEnv } from './arr/arrstatus';
-import { ArrTruth, type TruthIndex } from './arr/arrtruth';
-import { isUnreleased, tmdbUnreleased, unreleasedFrom } from '../../shared/release-gate';
-import { Researcher, researchConfigFromEnv } from './pipeline/research';
-import { Coalescer } from './pipeline/prepare-gate';
-import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from './pipeline/release-prefilter';
-import { NotFoundBook, ladderConfigFromEnv } from './pipeline/search-ladder';
-import { AltMountQueue } from './pipeline/altmount-queue';
-import { AltMountWatcher, StageMachine, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from './arr/arr-events';
-import { ReleaseLedger, ledgerConfigFromEnv } from './pipeline/release-ledger';
-import { arrCall } from './arr/arrhttp';
-import { RESOLVE_REASONS, type ResolveOutcome, type ResolveAhead, type ResolveReason } from './pipeline/resolve-ahead';
-import { WantedList } from './pipeline/wanted';
-import { pathTail } from './pipeline/verify';
-import type { ProvenStore } from './pipeline/proven';
+import { pageFromLegacy } from '../../../shared/search/page';
+import { THEMES, themesInSeason } from '../../../shared/search/themes';
+import type { CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../../shared/types';
+import { TmdbLogos } from '../images/logos';
+import { envNum, Snapshots, withTimeout, type SnapshotValue } from '../speed';
+import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from '../pipeline/episodeget';
+import { arrStatusConfigFromEnv } from '../arr/arrstatus';
+import { ArrTruth, type TruthIndex } from '../arr/arrtruth';
+import { isUnreleased, tmdbUnreleased, unreleasedFrom } from '../../../shared/release-gate';
+import { Researcher, researchConfigFromEnv } from '../pipeline/research';
+import { Coalescer } from '../pipeline/prepare-gate';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../pipeline/release-prefilter';
+import { NotFoundBook, ladderConfigFromEnv } from '../pipeline/search-ladder';
+import { AltMountQueue } from '../pipeline/altmount-queue';
+import { AltMountWatcher, StageMachine, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from '../arr/arr-events';
+import { ReleaseLedger, ledgerConfigFromEnv } from '../pipeline/release-ledger';
+import { arrCall } from '../arr/arrhttp';
+import { RESOLVE_REASONS, type ResolveOutcome, type ResolveAhead, type ResolveReason } from '../pipeline/resolve-ahead';
+import { WantedList } from '../pipeline/wanted';
+import { pathTail } from '../pipeline/verify';
+import type { ProvenStore } from '../pipeline/proven';
 import { access, lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withMeta } from './profiles';
-import type { PageRow } from '../../shared/catalog/plan';
-import { ATTRIBUTION, CATEGORIES, serviceById, type ServiceId } from '../../shared/catalog/services';
-import { SeerrClient, type SeerrMediaInfo, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError } from './seerr';
-import { StateDb } from './state';
-import { HttpError } from './errors';
-import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from './playback/headstore';
-import { LiveTvService } from './live/livetv';
-import type { PlaybackInfoResponse, UserDto } from './jellyfin';
-import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from './playback/play-latency';
-import type { MediaCaps } from '../../shared/quality/caps';
+import type { PageRow } from '../../../shared/catalog/plan';
+import { ATTRIBUTION, CATEGORIES, serviceById, type ServiceId } from '../../../shared/catalog/services';
+import { SeerrClient, type SeerrMediaInfo, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError } from '../upstream/seerr';
+import { StateDb } from '../state';
+import { HttpError } from '../errors';
+import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from '../playback/headstore';
+import { LiveTvService } from '../live/livetv';
+import type { PlaybackInfoResponse, UserDto } from '../upstream/jellyfin';
+import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from '../playback/play-latency';
+import type { MediaCaps } from '../../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
-import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type LedgerRow } from '../../shared/ledger';
-import { flagOffSwitch, flagOn } from './flags';
-import { CHANNEL_DOWN_MESSAGE, ChannelHealth, markDeadChannels } from '../../shared/channel-health';
+import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type LedgerRow } from '../../../shared/ledger';
+import { flagOffSwitch, flagOn } from '../flags';
+import { CHANNEL_DOWN_MESSAGE, ChannelHealth, markDeadChannels } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
 
 export interface Session {
@@ -174,7 +174,7 @@ export interface PlayOptions {
   noDirect?: boolean;
   /** round 11: a muted trailer preview (with extra: 'trailer') — never counts as a screen against the stream limit */
   preview?: boolean;
-  /** a download for offline use (server/src/downloads.ts): starts at 0, writes no progress, takes no screen, no pre-buffer */
+  /** a download for offline use (server/src/catalog/downloads.ts): starts at 0, writes no progress, takes no screen, no pre-buffer */
   download?: boolean;
 }
 
@@ -393,7 +393,7 @@ export class LiveCatalog {
   /** phase 2 item 5: search + triage ahead of Play (resolve-ahead.ts), set by app.ts */
   resolver?: ResolveAhead;
   /** pipeline canary (canary.ts), set by app.ts; CANARY=off by default */
-  canary?: import('./pipeline/canary').Canary;
+  canary?: import('../pipeline/canary').Canary;
   attachResolver(r: ResolveAhead): void {
     this.resolver = r;
     this.prefilter.attach({ resolved: r });
@@ -4111,7 +4111,7 @@ export function pickNamed(list: { id: number; name: string }[] | undefined, q: s
 export const onlyAvailable = (): boolean => process.env.STREAM_AVAILABLE_ONLY !== '0';
 
 /** an episode's availability from Sonarr's state (undefined: keep what it was) */
-function episodeAvailability(st: EpisodeState | undefined, fallback: import('../../shared/types').Availability): import('../../shared/types').Availability {
+function episodeAvailability(st: EpisodeState | undefined, fallback: import('../../../shared/types').Availability): import('../../../shared/types').Availability {
   if (st === 'importing') return { state: 'preparing', progress: 0.95, note: 'Adding to library' };
   if (st === 'searching') return { state: 'preparing', progress: 0.1, note: 'Searching' };
   if (st === 'get') return { state: 'ondemand' };
@@ -4119,7 +4119,7 @@ function episodeAvailability(st: EpisodeState | undefined, fallback: import('../
 }
 
 /** an episode's availability when only the SERIES matched (no Jellyfin item): never Ready/partial, those need the episode's own file */
-export function seriesOnlyEpisodeAvailability(a: import('../../shared/types').Availability): import('../../shared/types').Availability {
+export function seriesOnlyEpisodeAvailability(a: import('../../../shared/types').Availability): import('../../../shared/types').Availability {
   return a.state === 'ready' || a.state === 'partial' ? { state: 'ondemand' } : a;
 }
 

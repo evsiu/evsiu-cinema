@@ -29,7 +29,7 @@ import { PassThrough } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { HomeData, PreviewStatus, TitleKind, TitleSummary } from '../../../shared/types';
 export type { PreviewStatus };
-import type { LiveCatalog, Session } from '../catalog';
+import type { LiveCatalog, Session } from '../catalog/catalog';
 import type { Config } from '../config';
 import { parseRange } from './headstore';
 import { networkOf } from '../security/ratelimit';

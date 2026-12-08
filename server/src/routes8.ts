@@ -22,12 +22,12 @@ import type { AppNotification, HomeData, Lane, Rating, Row, SportsEvent, TitleDe
 import { ArrReadError, ArrStatus, arrStatusConfigFromEnv } from './arr/arrstatus';
 import { hookTokenOk, parseHook } from './arr/arr-events';
 import { parseTmdbEpisode } from './pipeline/episodeget';
-import type { LiveCatalog, Session } from './catalog';
+import type { LiveCatalog, Session } from './catalog/catalog';
 import type { Config } from './config';
 import { HttpError } from './errors';
-import { auditProgress, auditRunning, lastAudit, runCatalogAudit } from './catalog-audit';
-import { MaintainerrClient } from './maintainerr';
-import { fromJellyfin, parseTitleId } from './map';
+import { auditProgress, auditRunning, lastAudit, runCatalogAudit } from './catalog/catalog-audit';
+import { MaintainerrClient } from './upstream/maintainerr';
+import { fromJellyfin, parseTitleId } from './catalog/map';
 import { PrepareTracker } from './pipeline/prepare-track';
 import { PrepareTimings, attemptsFromHistory } from './pipeline/prepare-timings';
 import { prepareGate, type PrepareGate } from './pipeline/prepare-gate';

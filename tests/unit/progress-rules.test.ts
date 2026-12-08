@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ProgressService, type PlayMeta } from '../../server/src/progress';
+import { ProgressService, type PlayMeta } from '../../server/src/catalog/progress';
 import { StateDb } from '../../server/src/state';
 import { acceptReport, configureResume, keepEntries, mergeProgress, resumable, type LedgerEvent } from '../../shared/ledger';
 import { resumeStart } from '../../shared/resume';

@@ -2,7 +2,7 @@
 // into a separate library, so the remux of a film is its own Jellyfin item next to the WEB-DL. Lanes are resolved
 // from Seerr's own pointers (mediaInfo.jellyfinMediaId / jellyfinMediaId4k) first, then from configured 4K library
 // roots — never from "whichever is bigger".
-import type { Lane } from '../../shared/types';
+import type { Lane } from '../../../shared/types';
 
 export interface IndexedItem {
   id: string;

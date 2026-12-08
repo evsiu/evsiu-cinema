@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
-import { runCatalogAudit } from '../../server/src/catalog-audit';
+import { runCatalogAudit } from '../../server/src/catalog/catalog-audit';
 import { IDS } from '../fixtures/jellyfin';
 import { startFakes } from './fakes';
 
