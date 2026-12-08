@@ -8,7 +8,7 @@ import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
 import { isSportsLive } from '../../../shared/sports-ads';
 import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref } from '../../../shared/title-prefs';
 import { lang2, lang3 } from '../../../shared/quality/audio';
-import { enableNativeAudio, nativeAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
+import { enableNativeAudio, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
 import type Hls from 'hls.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -2104,6 +2104,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (session.protocol === 'direct' && !hls.current) {
       const native = (video.current as unknown as { audioTracks?: ArrayLike<NativeAudioTrack> } | null)?.audioTracks;
       const at = nativeAudioOrdinal(native, session.audioTracks, index);
+      if (native && at >= 0 && enableNativeAudio(native, at)) return;
+    }
+    // Native HLS (Safari on iPad / iPhone / Mac): every language is a rendition of the one master playlist, so the element's own
+    // audioTracks switch in place, like hls.js's nextAudioTrack (no new stream, no reload)
+    if (session.protocol === 'hls' && !hls.current) {
+      const native = (video.current as unknown as { audioTracks?: ArrayLike<NativeAudioTrack> } | null)?.audioTracks;
+      const at = nativeHlsAudioOrdinal(native, session.audioTracks, index);
       if (native && at >= 0 && enableNativeAudio(native, at)) return;
     }
     const h = hls.current;

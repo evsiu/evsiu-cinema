@@ -15,7 +15,7 @@ import { resumeStart, ticksToSec } from '../../../shared/resume';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../shared/prewarm';
 import { audioLabel, codecLabel, rangeLabel, resLabel } from '../../../shared/quality/path';
 import { ThroughputEstimator } from '../../../shared/quality/smartstart';
-import { audioTracksFromStreams, hlsCarryOf, lang2, pickAudioTrack } from '../../../shared/quality/audio';
+import { audioTracksFromStreams, distinctAudioTracks, hlsCarryOf, lang2, pickAudioTrack } from '../../../shared/quality/audio';
 import { vfsCacheConfigFromEnv, vfsCachedBytes } from '../playback/vfscache';
 import type { IndexEntry } from '../../../shared/search/local-index';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
@@ -2793,7 +2793,11 @@ export class LiveCatalog {
       throw e;
     }
     const streams = src.MediaStreams ?? item.MediaStreams ?? [];
-    const tracks = tracksFrom(item, streams, stream, src.Id);
+    // HLS: one audio track per language (the one that sounds best here, or the one playing): no "English 1" / "English 2", and no
+    // rendition made for a copy nobody needs. Direct play and Samsung AVPlay keep the file's full list (their in-place switch maps by
+    // position in it); duplicates there read "English · Dolby Atmos" / "English · Dolby Digital 5.1".
+    const keepAudio = item.Type === BaseItemKind.TvChannel || protocol !== 'hls' || o.clientClass === 'tizen' ? undefined : distinctAudioTracks(audioTracksFromStreams(streams), caps, { keep: audioIndex ?? audioChoice?.index, carry: protocol === 'hls' && src.TranscodingUrl ? hlsCarryOf(src.TranscodingUrl) : undefined });
+    const tracks = tracksFrom(item, streams, stream, src.Id, keepAudio);
     // Gapless audio languages: a transcoded (HLS) play of a file with 2+ audio tracks is served as ONE master playlist with
     // every language as its own rendition (server/src/playback/audiohls.ts), so switching language never reloads the stream.
     // Skipped for live TV, direct play, previews/trailers, Samsung's AVPlay (its own audio picker), a file this server cannot read itself, and MULTI_AUDIO=off.
