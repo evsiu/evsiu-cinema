@@ -176,3 +176,26 @@ describe('SpellDict learning', () => {
     expect(d.correct('wednes')).toBeNull();
   });
 });
+
+describe('a title named exactly what was typed leads', () => {
+  it('beats an obscure film in the same word\'s TMDB keyword list (its alternative title)', async () => {
+    const asked: string[] = [];
+    const cs = {
+      search: async (q: string) => (asked.push(q), page(q.toLowerCase() === 'severance' ? [{ id: 95396, mediaType: 'tv', name: 'Severance', overview: '', posterPath: '/p.jpg', voteCount: 3000, popularity: 57 }, mr(5072, 'Severance', 3.5)] : [])),
+      searchKeyword: async (q: string) => page(q.toLowerCase() === 'severance' ? [{ id: 777, name: 'severance' }] : []),
+      searchCompany: async () => page([]),
+      discoverMovies: async (p: Record<string, string | number>) => page(p.keywords ? [mr(1149246, 'Nine to Forever', 0.2), mr(5072, 'Severance', 3.5)] : []),
+      discoverTv: async () => page([]),
+    };
+    const ports: SearchPorts = {
+      jf: { libraryAll: async () => ({ items: [], total: 0, pages: 1, nonCatalog: 0 }) } as unknown as SearchPorts['jf'],
+      cs: () => cs as unknown as ReturnType<SearchPorts['cs']>,
+      tmdbIndex: async () => ({ has: () => true, get: () => undefined }) as unknown as Awaited<ReturnType<SearchPorts['tmdbIndex']>>,
+      mapSeerr: async (rs: (SeerrMovieResult | SeerrTvResult)[]) => rs.map((r) => ts(`tmdb-${r.mediaType}-${r.id}`, ('title' in r && r.title) || ('name' in r && (r as { name?: string }).name) || '', { kind: r.mediaType === 'tv' ? 'show' : 'movie', popularity: r.popularity })),
+      kidsSafe: async (_s, x) => x,
+      cacheDir: '/tmp/evsiu-search-spelling-test',
+    };
+    const pg = await new SearchService(ports).search(sess, { q: 'severance' });
+    expect(pg.items.map((t) => t.id).slice(0, 3)).toEqual(['tmdb-tv-95396', 'tmdb-movie-5072', 'tmdb-movie-1149246']);
+  });
+});
