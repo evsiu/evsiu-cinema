@@ -371,6 +371,11 @@ export class JellyfinAdapter {
     else await s.reportPlaybackProgress({ playbackProgressInfo: { ...base, CanSeek: true, IsPaused: event === 'pause', AudioStreamIndex: p.audioIndex, SubtitleStreamIndex: p.subtitleIndex } });
   }
 
+  /** keeps the play's transcode job alive (Jellyfin kills an HLS job after 60 s without a segment request or a ping) */
+  async ping(token: string, playSessionId: string): Promise<void> {
+    await getSessionApi(this.api(token)).pingPlaybackSession({ playSessionId });
+  }
+
   async setFavorite(token: string, userId: string, itemId: string, on: boolean): Promise<void> {
     const ud = getUserDataApi(this.api(token));
     if (on) await ud.markFavoriteItem({ itemId, userId });
