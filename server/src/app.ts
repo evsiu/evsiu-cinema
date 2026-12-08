@@ -1446,8 +1446,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (pl) return reply.header('content-type', HLS_TYPE).header('cache-control', 'no-store').send(audioPlaylist(m.durationSec, `${base}/evsiu/a/${idx}`));
     const seg = sg![2] === 'init.mp4' ? 'init' : Number(sg![3]);
     if (seg !== 'init' && seg >= Math.ceil(m.durationSec / SEG_SEC)) return reply.code(404).send({ error: 'Past the end' });
-    audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2, { srcChannels: m.renditions.find((r) => r.index === idx)?.channels, codec: m.codec });
-    const buf = await audioSidecar.read(`${tok}-${idx}`, m.file, idx, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s));
+    const rend = m.renditions.find((r) => r.index === idx);
+    audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2, { srcChannels: rend?.channels, codec: m.codec });
+    // the file's own stream ('a:N'), never Jellyfin's Index (external subtitle files shift it)
+    const buf = await audioSidecar.read(`${tok}-${idx}`, m.file, rend?.map ?? idx, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s));
     if (!buf) return reply.code(504).send({ error: 'The audio track isn’t ready', code: 'audio_timeout' });
     return reply.header('content-type', 'audio/mp4').header('cache-control', 'private, max-age=300').header('content-length', String(buf.length)).send(buf);
   };
