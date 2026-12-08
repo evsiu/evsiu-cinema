@@ -103,7 +103,7 @@ export function LiveStage({ items, hide }: { items: StageItem[]; hide: boolean }
         </FocusSection>
       </div>
       <FocusSection focusKey="STG-rail" className="s4-stage-rail" testId="stage-rail">
-        <h2 className="s4-stage-h"><i className="tl-dot" />Live now <small>{items.length}</small></h2>
+        <h2 className="s4-stage-h"><i className="tl-dot" />Live now</h2>
         {listed.map((it) => {
           const i = items.indexOf(it);
           const gg = it.game?.game;

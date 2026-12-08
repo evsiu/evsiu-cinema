@@ -14,7 +14,8 @@ import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
 import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
-import { CountUp, Face, heroColors, heroVars, isCutout, num } from '../components/athlete';
+import { Face, heroColors, heroVars, isCutout, num } from '../components/athlete';
+import { CountUp } from '../components/athleteCharts';
 import { TeamFace } from '../components/sportsArt';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { LEAGUE_TEAMS, leagueById, rankFraction, rankNumber, streakOf, teamKey, type RosterPlayer, type SportGame, type SportSide } from '../../../shared/sports';
@@ -168,7 +169,7 @@ export function TeamPage() {
   const nTeams = LEAGUE_TEAMS[lid];
   return (
     <div className="page team-page sx2" data-testid="team-page" style={heroVars(data.color, data.alt)}>
-      <LiveDock />
+      <LiveDock shortcut={false} />
       <header className="tm-hero" style={heroVars(data.color, data.alt)}>
         <div className="pp-wash" aria-hidden="true" />
         {imgUrl(data.logo) && <img className="tm-ghost" src={imgUrl(data.logo)} alt="" aria-hidden="true" decoding="async" />}

@@ -35,6 +35,8 @@ import { Roll } from '../components/Roll';
 import { VenueWeather } from '../components/weather/VenueWeather';
 import LiveDock from '../components/LiveDock';
 import { BBBox, BBZones, FBDrives, FBField, FBLeaders, FBScoring, Later, LeadTracker, LineMovement, MatchRail, QuarterBars } from '../components/b4Lazy';
+import { useLiveRefresh } from './useLiveRefresh';
+import { ModelsPanel } from './gameModels';
 
 /**
  * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose
@@ -115,12 +117,8 @@ export function GamePage() {
   useEffect(() => { if (data) setFetchedAt(Date.now()); }, [data]);
   const now = useNow(state === 'pre' ? 20_000 : 60_000, state === 'pre');
   useInitialFocus(data ? 'GP-back' : null, [!!data]);
-  // a game in progress refreshes itself (the BFF caches the summary for 30 s)
-  useEffect(() => {
-    if (state !== 'in') return;
-    const t = setInterval(reload, 30_000);
-    return () => clearInterval(t);
-  }, [state, reload]);
+  // a game in progress refreshes itself (R5: shared/sports.ts LIVE_REFRESH_MS)
+  useLiveRefresh(state === 'in', reload);
   if (!league) return <ErrorNote error={new Error('Unknown league')} retry={() => nav('/sports')} />;
   if (error && !data) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <Spinner />;
@@ -173,6 +171,8 @@ export function GamePage() {
     matchup: !!data.matchup || (market.odds && !!data.odds) || (market.prob && !!data.winProbSeries?.predictor),
     live: !!data.live && g.state === 'in' && !hide,
     wp: !!data.winProb && !hide && market.prob,
+    // the BFF's own estimates (sent only with the win-probability switch on, never to kids); once a game started, only with scores shown
+    models: !!data.models && market.prob && (g.state === 'pre' || !hide),
     ls: !!data.periods && !hide,
     perf: !!data.leaders && !(hide && g.state !== 'pre'),
     stats: !!data.stats && (g.state === 'pre' || !hide),
@@ -252,6 +252,7 @@ export function GamePage() {
                 {ov.move && <Later h={10}><LineMovement d={data} /></Later>}
                 {ov.fbField && <Later h={8}><FBField d={data} /></Later>}
                 {ov.fbDrives && <Later h={14}><FBDrives d={data} /></Later>}
+                {ov.models && <ModelsPanel d={data} />}
                 {ov.wp && <WinProbChart d={data} />}
                 {ov.track && <Later h={26}><LeadTracker d={data} /></Later>}
                 {ov.ls && <Linescore d={data} />}

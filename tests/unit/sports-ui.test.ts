@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { barFills, barKey, capSections, defaultGroup, l10Parts, noteLegend, num, sectionGames, streakTone } from '../../shared/sports-ui';
+import { barFills, barKey, defaultGroup, l10Parts, noteLegend, num, streakTone } from '../../shared/sports-ui';
+import { capSections, sectionGames } from '../../shared/sports-game-ui';
 import { pickHeroes } from '../../shared/sports-live';
 import { normalizeStandings } from '../../server/src/espn';
 import { leagueById, type SportGame, type StandingRow } from '../../shared/sports';
@@ -143,7 +144,8 @@ describe('scoreShare', () => {
   });
 });
 
-import { boxColumns, initialsOf, stepPath } from '../../shared/sports-ui';
+import { initialsOf } from '../../shared/sports-ui';
+import { boxColumns, stepPath } from '../../shared/sports-game-ui';
 describe('game page helpers', () => {
   it('stepPath holds each value until the next sample', () => {
     expect(stepPath([0.5, 1, 0], 100, 100)).toBe('M0,50.0 L50.0,50.0 L50.0,0.0 L100.0,0.0 L100.0,100.0');
@@ -168,7 +170,7 @@ describe('game page helpers', () => {
 describe('bracket, cut line and card segments (stage 1)', () => {
   const g = (id: string, note: string | undefined, start: string): SportGame => ({ id, name: id, start, state: 'pre', detail: '', note, sides: [{ name: 'A', short: 'A' }, { name: 'B', short: 'B' }] });
   it('reads a round from the note, earliest first', async () => {
-    const { roundOf } = await import('../../shared/sports-ui');
+    const { roundOf } = await import('../../shared/sports-game-ui');
     expect(roundOf('Round of 64')).toEqual({ label: 'Round of 64', order: 1 });
     expect(roundOf('Sweet 16')?.order).toBe(3);
     expect(roundOf('Elite Eight')?.order).toBe(4);
@@ -179,14 +181,14 @@ describe('bracket, cut line and card segments (stage 1)', () => {
     expect(roundOf(undefined)).toBeUndefined();
   });
   it('groups only games that carry a round, in round then start order, and drops duplicates', async () => {
-    const { buildBracket } = await import('../../shared/sports-ui');
+    const { buildBracket } = await import('../../shared/sports-game-ui');
     const b = buildBracket([g('c', 'Semifinal', '2026-03-28T20:00Z'), g('a2', 'Round of 16', '2026-03-20T20:00Z'), g('a1', 'Round of 16', '2026-03-20T18:00Z'), g('x', 'Week 3', '2026-03-01T00:00Z'), g('a1', 'Round of 16', '2026-03-20T18:00Z')]);
     expect(b.map((r) => r.label)).toEqual(['Round of 16', 'Semifinals']);
     expect(b[0]!.games.map((x) => x.id)).toEqual(['a1', 'a2']);
     expect(buildBracket([g('x', 'Week 3', '2026-03-01T00:00Z')])).toEqual([]);
   });
   it('splits an MMA card into segments', async () => {
-    const { cardSegments } = await import('../../shared/sports-ui');
+    const { cardSegments } = await import('../../shared/sports-game-ui');
     const b = (name: string) => g(name, undefined, '2026-03-01T00:00Z');
     const s = cardSegments([b('Co-main'), b('Prelim'), b('Early Prelims'), b('Heavyweight')]);
     expect(s.map((x) => x.label)).toEqual(['Main card', 'Prelims', 'Early prelims']);

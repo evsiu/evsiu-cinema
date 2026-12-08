@@ -3,9 +3,10 @@
 // GameDetail and draws only what the feed gave: a module without its data returns null (the page never shows an empty frame).
 // Spoiler rules live in GamePage; Chromium 85 safe (no aspect-ratio / :has / color-mix), transform + opacity animation only.
 import { memo } from 'react';
-import { Focusable } from '../nav/spatial';
+import { Focusable, FocusSection } from '../nav/spatial';
+import { isTvLayout } from '../app/layout';
 import type { GameDetail, SportSide } from '../../../shared/sports';
-import { driveBar, driveTally, driveX, pitchPos, shotBins, shotTally, sogByPeriod } from '../../../shared/sports-ui';
+import { driveBar, driveTally, driveX, pitchPos, shotBins, shotTally, sogByPeriod } from '../../../shared/sports-game-ui';
 import { pairColors } from '../pages/gameParts';
 import { useSvgUnit } from './useSvgUnit';
 import { Rink, venueDot, venuePos, venueViewBox } from './venueSurfaces';
@@ -192,20 +193,36 @@ function FootballModuleBase({ d }: { d: GameDetail }) {
   const col = (side: 'away' | 'home') => (side === 'away' ? ca : ch);
   const ball = d.ball;
   const label = `${dr.length} drives: ${s[0].short} ${tally.away.drives} for ${tally.away.yards} yards, ${s[1].short} ${tally.home.drives} for ${tally.home.yards} yards`;
+  const word = (k: string, r?: string) => ({ td: 'touchdown', fg: 'field goal', turnover: 'turnover', punt: 'punt' } as Record<string, string>)[k] ?? (r || 'drive');
+  const tvRows = isTvLayout();
+  // R20 (sports audit, Dec 2026): every drive is its own D-pad stop (the chart was one stop, so a TV viewer could not read a single drive)
   return (
-    <Mod title="Drive chart" sub={`${dr.length} drives`} id="mod-football" label={label}>
+    <section className="gm-panel sm-mod" data-testid="mod-football" aria-label={label}>
+      <h3 className="gm-h">Drive chart<small className="gp-tier">{`${dr.length} drives`}</small></h3>
       <div className="sm-fb-ends"><span style={{ color: ch }}>{s[1].short} end zone</span><span style={{ color: ca }}>{s[0].short} end zone</span></div>
-      <ol className="sm-fb" aria-hidden="true">
-        {dr.map((x) => {
+      <FocusSection focusKey="GM-drives" className="sm-fb" as="ul">
+        {dr.map((x, i) => {
           const bar = driveBar(x);
-          return (
-            <li key={x.id} data-testid="drive-row" className={`k-${x.kind}`}>
+          const team = x.side === 'away' ? s[0].short : s[1].short;
+          const rowLabel = `${x.period ? `Quarter ${x.period}, ` : ''}${team} drive${x.yards != null ? `, ${x.yards} yards` : ''}, ${word(x.kind, x.result)}`;
+          const cells = (
+            <>
               <span className="sm-fb-q">{x.period ? `Q${x.period}` : ''}</span>
               <span className="sm-fb-track">
                 <i className="sm-fb-bar" style={{ left: `${bar.x}%`, width: `${bar.w}%`, background: col(x.side) }} />
                 <em className={`sm-fb-res k-${x.kind}`} style={{ [x.side === 'away' ? 'left' : 'right']: `${x.side === 'away' ? Math.min(92, bar.x + bar.w) : Math.min(92, 100 - bar.x)}%` }}>{KIND_WORD[x.kind] || x.result}</em>
               </span>
               <span className="sm-fb-y">{x.yards != null ? `${x.yards} yd` : ''}</span>
+            </>
+          );
+          // a drive row is only a focus stop for the remote (TV); on touch it is plain text, not a 16px tap target
+          return tvRows ? (
+            <Focusable key={x.id} as="li" testId="drive-row" focusKey={`GM-drive-${i}`} className={`k-${x.kind}`} label={rowLabel}>
+              {cells}
+            </Focusable>
+          ) : (
+            <li key={x.id} data-testid="drive-row" className={`k-${x.kind}`} aria-label={rowLabel}>
+              {cells}
             </li>
           );
         })}
@@ -216,9 +233,9 @@ function FootballModuleBase({ d }: { d: GameDetail }) {
             <span className="sm-fb-y">{ball.text ?? ''}</span>
           </li>
         )}
-      </ol>
+      </FocusSection>
       <p className="sm-key"><i style={{ background: ca }} />{s[0].short} drives right <b>{tally.away.drives}</b> · {tally.away.yards} yd<i style={{ background: ch }} />{s[1].short} drives left <b>{tally.home.drives}</b> · {tally.home.yards} yd</p>
-    </Mod>
+    </section>
   );
 }
 

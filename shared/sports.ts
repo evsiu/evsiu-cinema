@@ -61,6 +61,12 @@ export const rankingKind = (l: League): RankingKind | undefined => (l.sport === 
 /** the league has something for the Standings tab: a standings table or a ranking */
 export const hasTable = (l: League): boolean => l.standings || !!rankingKind(l);
 
+/** R5 live freshness (sports audit, Dec 2026; target: scores at most 15 s behind ESPN). The BFF keeps today's scoreboard and a game summary
+ *  LIVE_TTL_MS and never serves a copy older than LIVE_MAX_STALE_MS; a page with something live asks again every LIVE_REFRESH_MS while it is on screen.
+ *  Worst case behind ESPN: refresh + TTL + one fetch, about 13 s; typical about 6 s. */
+export const LIVE_TTL_MS = 6_000;
+export const LIVE_MAX_STALE_MS = 12_000;
+export const LIVE_REFRESH_MS = 7_000;
 export const leagueById = (id: string): League | undefined => LEAGUES.find((l) => l.id === id);
 
 /** one side of a match: a team (logo + colour) or an athlete (flag) */
@@ -92,6 +98,8 @@ export interface FieldEntry {
   headshot?: string;
   /** "−16", "1:31.204", "+4.2 s" */
   value?: string;
+  /** the athlete's ESPN id, when the row is an athlete: the row opens their player page */
+  athleteId?: string;
 }
 
 export type GameState = 'pre' | 'in' | 'post';
@@ -381,6 +389,8 @@ export interface PlayerPage {
   next?: { id: string; start: string; opp: string; home: boolean; broadcast?: string };
   /** how the player's numbers stand against the league's qualified players (only when ESPN's league table lists the player) */
   vsLeague?: LeagueCompare;
+  /** set when the photo is not ESPN's (soccer: Wikimedia Commons): author, licence and source, shown with the photo */
+  photoCredit?: string;
 }
 /** one row per stat: the player's value, the league average, and where the player sits (percentile 0..100, 100 = best; rank of `pool`) */
 export interface LeagueCompare {

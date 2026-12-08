@@ -17,6 +17,7 @@ import { LeagueDirectory } from './sportsDirectory';
 import { aroundLeagues, HubHeadlines, SkeletonHero, SkeletonRows, SportsPulse, useAround } from './sportsLive';
 import { LiveStage } from './sportsStage';
 import { stageItems } from '../../../shared/sports-live';
+import { isAiringSport } from '../../../shared/sports-timeline';
 import { SportsWatch, useSportsWatch } from './sportsWatch';
 import { SportsHome } from './sportsHome';
 import '../styles/sports-b5.css';
@@ -91,7 +92,8 @@ export function SportsPage() {
   const around = useAround(leagues);
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   // the badge counts channels that are showing sport right now (a sports programme or a live event on them), not every channel in the sports group (that read as "94 live")
-  const liveNowCount = watch.onNow.filter((x) => x.p?.isSports || x.ev).length;
+  // (shared/sports-timeline isAiringSport: the same test the rail's "N live" uses, so the tab and the rail never disagree)
+  const liveNowCount = watch.onNow.filter((x) => isAiringSport(x.p)).length;
   const stage = useMemo(() => stageItems(watch.onNow, around.data ?? [], guide.data ?? [], favs), [watch.onNow, around.data, guide.data, favs]);
   // Watch opens first when there is something to watch (live now, recorded, scheduled); otherwise the scores
   const [picked, setPicked] = useState<View | null>(() => {
@@ -125,7 +127,7 @@ export function SportsPage() {
   const mvIds = [...new Set([...data.filter((e) => e.status !== 'upcoming').map((e) => multiviewIdFor(e)).filter((x): x is string => !!x), ...watch.onNow.map((x) => x.c.id)])];
   return (
     <div className="page sports-page sx2" data-testid="sports-page">
-      <LiveDock />
+      <LiveDock shortcut={false} />
       <div className="sp-titlebar">
         <h1 className="page-title">Sports</h1>
         <FocusSection focusKey="SPORTS-view" className="sg-seg glass-seg sp-views" row>

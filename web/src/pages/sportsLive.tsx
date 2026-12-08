@@ -23,6 +23,7 @@ import '../styles/sports-fit.css';
 
 export { useNow } from './useNow';
 import { useNow } from './useNow';
+import { useLiveRefresh } from './useLiveRefresh';
 
 const DEFAULT_AROUND = ['nfl', 'nba', 'mlb', 'nhl', 'eng.1', 'usa.1'];
 
@@ -46,11 +47,7 @@ export function useAround(leagues: League[]) {
     `around:${key}:${day}`,
   );
   const live = (d.data ?? []).some((a) => a.game.state === 'in');
-  useEffect(() => {
-    if (!live) return;
-    const t = setInterval(d.reload, 30_000);
-    return () => clearInterval(t);
-  }, [live, d.reload]);
+  useLiveRefresh(live, d.reload);
   return d;
 }
 

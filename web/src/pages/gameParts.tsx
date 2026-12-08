@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Badge } from './sportsHub';
 import { playerPath } from './PlayerPage';
-import { boxColumns, layoutStats, stepPath } from '../../../shared/sports-ui';
+import { boxColumns, layoutStats, stepPath } from '../../../shared/sports-game-ui';
 import { leagueById, type BoxGroup, type GameDetail, type LeaderPair, type Matchup, type Performer, type SportSide, type TimelineItem, type WinProbMark } from '../../../shared/sports';
 
 // ---------- colour helpers ----------

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { ballSpot, baseSituation, footballDrives, soccerShots } from '../../server/src/espn-modules';
 import { normalizeSummary } from '../../server/src/espn';
-import { driveBar, driveTally, driveX, layoutStats, parChip, pitchPos, setMargins, shotBins, shotTally, sogByPeriod, statValue } from '../../shared/sports-ui';
+import { parChip, setMargins } from '../../shared/sports-ui';
+import { driveBar, driveTally, driveX, layoutStats, pitchPos, shotBins, shotTally, sogByPeriod, statValue } from '../../shared/sports-game-ui';
 import { leagueById, type ShotPoint, type SoccerShot, type StatPair } from '../../shared/sports';
 
 const fx = (n: string) => JSON.parse(readFileSync(new URL(`../fixtures/espn/${n}.json`, import.meta.url), 'utf8'));

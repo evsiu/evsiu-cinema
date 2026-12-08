@@ -4,7 +4,7 @@
 // hidden, results, positions of a started event and winners are not shown. Styles: styles/sports-v2.css (.ev-*).
 import '../styles/sports-studio-events.css';
 import '../styles/look-glass-sports.css';
-import { useEffect, useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
@@ -15,7 +15,7 @@ import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { channelForBroadcast, leagueById, leagueTheme, type SportGame, type SportSide } from '../../../shared/sports';
 import type { LiveChannel } from '../../../shared/types';
 import type { MmaBoutState, MmaCard } from '../../../shared/sports-data';
-import { cardSegments } from '../../../shared/sports-ui';
+import { cardSegments } from '../../../shared/sports-game-ui';
 import { Badge, StateText, addDays, ymd } from './sportsHub';
 import '../styles/sports.css';
 import '../styles/league.css';
@@ -25,6 +25,7 @@ import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import '../styles/sports-b17.css';
 import LiveDock from '../components/LiveDock';
+import { useLiveRefresh } from './useLiveRefresh';
 
 /** "KO/TKO (Elbows) · R3 1:28" for a finished bout, from the core status; "" when the feed gave no method */
 const resultLine = (b: MmaBoutState | undefined): string => {
@@ -63,11 +64,9 @@ export function EventPage() {
   const mmaAns = mmaReq.data as { available: boolean; data?: MmaCard } | undefined;
   const cardState = mmaAns?.available ? mmaAns.data : undefined;
   const live = g?.state === 'in' || (cardState?.live ?? 0) > 0;
-  useEffect(() => {
-    if (!isMma || !live) return undefined;
-    const tm = setInterval(() => mmaReq.reload(), 20_000);
-    return () => clearInterval(tm);
-  }, [isMma, live, mmaReq.reload]);
+  // R5: a live leaderboard or fight card refreshes itself (it never did for golf and racing before the Dec 2026 audit)
+  const reloadLive = useCallback(() => { board.reload(); if (isMma) mmaReq.reload(); }, [board.reload, isMma, mmaReq.reload]);
+  useLiveRefresh(live, reloadLive);
   const boutById = useMemo(() => new Map((cardState?.bouts ?? []).map((b) => [b.id, b])), [cardState]);
   useInitialFocus(g ? 'EV-back' : null, [!!g]);
   if (!league) return <ErrorNote error={new Error('Unknown league')} retry={() => nav('/sports')} />;
@@ -132,7 +131,7 @@ export function EventPage() {
             <FocusSection focusKey="EV-field" className="ev-table sx-g2">
               <div className="ev-tr ev-th"><span>Pos</span><span>{golf ? 'Player' : 'Driver'}</span><span>{golf ? 'To par' : started ? 'Gap' : ''}</span></div>
               {g.field.map((f, i) => (
-                <Focusable key={f.pos + f.name} as="div" focusKey={`EV-f${i}`} className="ev-tr" testId={`event-row-${i}`} label={`${f.pos}. ${f.name}`} onEnter={() => undefined}>
+                <Focusable key={f.pos + f.name} as="div" focusKey={`EV-f${i}`} className={`ev-tr${f.athleteId ? ' ev-open' : ''}`} testId={`event-row-${i}`} label={`${f.pos}. ${f.name}${f.athleteId ? ', open player page' : ''}`} onEnter={() => (f.athleteId ? nav(`/sports/player/${encodeURIComponent(league.id)}/${encodeURIComponent(f.athleteId)}`) : undefined)}>
                   <b>{hide && started ? '·' : f.pos}</b>
                   <span className="ev-who"><Badge s={{ name: f.name, short: f.name, flag: f.flag }} size={34} />{f.name}</span>
                   <em>{hide && started ? '·' : golf ? <ParChip value={f.value} /> : f.value ?? ''}</em>

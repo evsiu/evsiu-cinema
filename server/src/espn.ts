@@ -5,7 +5,7 @@
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
 import { drawPrice, parseEspnOdds, parseEspnWinProb } from './odds';
-import { leagueById, hasTable, rankingColumns, rankingKind, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type ScoreTrack, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
+import { leagueById, LIVE_MAX_STALE_MS, LIVE_TTL_MS, hasTable, rankingColumns, rankingKind, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type ScoreTrack, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
 import type { StandingRow } from '../../shared/sports';
 import { SwrCache as SwrCacheCtor, type SwrCache } from '../../shared/swr';
 import { gameModels } from './models/game';
@@ -17,7 +17,9 @@ import { DiskCache, politeFetch, RateLimiter, TTL_CLASS } from './sports-infra';
 import type { HealthBook } from './source-health';
 import type { GameModels, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth } from '../../shared/sports-data';
 import { arr, str, espnCdn, type J } from './json-read';
+import { espnDir } from './portraits';
 import { percentileRank, rankOf } from '../../shared/percentile';
+import { RUGBY_ELO, RUGBY_ELO_LEAGUES, rugbyResultsFrom, SOCCER_ELO, SOCCER_ELO_LEAGUES, soccerResultsFrom, type RugbyResult, type SoccerResult } from './models/elo';
 
 
 const SITE = 'https://site.api.espn.com/apis/site/v2';
@@ -40,6 +42,19 @@ function sideFrom(c: J, kind: 'team' | 'athlete', pre = false): SportSide {
   return { ...base, score: pre ? undefined : str(c.score), record: str(record), winner: c.winner === true ? true : undefined, sets: kind === 'athlete' && sets.length > 1 && c.score == null ? sets : undefined };
 }
 
+/**
+ * an athlete's ESPN headshot when the scoreboard row names the athlete but carries no picture (golf leaderboards, tennis and MMA scoreboards
+ * give only the id): ESPN keeps every athlete's photo at /i/headshots/<sport>/players/full/<id>.png. The URL is never shown as is: the BFF turns it
+ * into the signed portrait route, which answers a missing photo with a 404 the page draws as an initials badge (sports audit, Dec 2026: the
+ * Hero World Challenge podium showed initials for Scottie Scheffler, whose photo exists).
+ */
+const athleteIdOf = (c: J): string | undefined => { const id = str(c.athlete?.id ?? (c.type === 'athlete' ? c.id : undefined)); return id && /^\d{1,12}$/.test(id) ? id : undefined; };
+export function athleteHeadshot(league: League, c: J): string | undefined {
+  const id = athleteIdOf(c);
+  const dir = espnDir(league.id);
+  return id && dir ? `https://a.espncdn.com/i/headshots/${dir}/players/full/${id}.png` : undefined;
+}
+
 function gameFrom(e: J, comp: J, league: League, name?: string): SportGame | null {
   const st = comp.status ?? e.status ?? {};
   const type = st.type ?? {};
@@ -57,12 +72,13 @@ function gameFrom(e: J, comp: J, league: League, name?: string): SportGame | nul
   if (cs.length === 2) {
     const ordered = [...cs].sort((a, b) => (a.homeAway === 'away' ? -1 : b.homeAway === 'away' ? 1 : Number(a.order ?? 0) - Number(b.order ?? 0)));
     g.sides = [sideFrom(ordered[0]!, kind, g.state === 'pre'), sideFrom(ordered[1]!, kind, g.state === 'pre')];
+    if (kind === 'athlete') g.sides = g.sides.map((s, i) => (s.headshot ? s : { ...s, headshot: athleteHeadshot(league, ordered[i]!) })) as [SportSide, SportSide];
     if (!g.name || kind === 'team') g.name = `${g.sides[0].name} at ${g.sides[1].name}`;
     return g;
   }
   if (cs.length > 2) {
     g.field = cs
-      .map((c, i) => ({ pos: Number(c.order ?? i + 1), name: c.athlete?.displayName ?? c.team?.displayName ?? '', flag: espnCdn(c.athlete?.flag?.href), headshot: espnCdn(c.athlete?.headshot?.href ?? c.athlete?.headshot), value: str(c.score) ?? str(c.statistics?.[0]?.displayValue) }))
+      .map((c, i) => ({ pos: Number(c.order ?? i + 1), name: c.athlete?.displayName ?? c.team?.displayName ?? '', flag: espnCdn(c.athlete?.flag?.href), headshot: espnCdn(c.athlete?.headshot?.href ?? c.athlete?.headshot) ?? athleteHeadshot(league, c), value: str(c.score) ?? str(c.statistics?.[0]?.displayValue), athleteId: athleteIdOf(c) }))
       .filter((f) => f.name)
       .sort((a, b) => a.pos - b.pos)
       .slice(0, 40);
@@ -246,7 +262,7 @@ export function normalizeNews(j: J): SportNewsItem[] {
 }
 
 /** pure: ESPN team + schedule JSON → the team page (schedule scores arrive as {displayValue}, flattened for gameFrom) */
-export function normalizeTeam(info: J, sched: J, league: League, id: string): TeamPage {
+export function normalizeTeam(info: J, sched: J, league: League, id: string, now: number = Date.now()): TeamPage {
   const t = info.team ?? {};
   const events = arr(sched.events).map((e) => ({
     ...e,
@@ -276,8 +292,22 @@ export function normalizeTeam(info: J, sched: J, league: League, id: string): Te
     record: str(arr(t.record?.items)[0]?.summary),
     standing: str(t.standingSummary),
     location: str(t.location),
-    games: games.slice(-40),
+    games: teamWindow(games, now),
   };
+}
+
+/**
+ * pure: the 40 games a team page carries, centred on today: up to 20 already played and the rest from the next one on. A full season is 82 NBA /
+ * NHL games (162 MLB): the old "last 40 of the season" cut kept only games from mid-January on, so in December the page's Next game card was a
+ * January game and the results were empty (sports audit, Dec 2026).
+ */
+export function teamWindow<T extends { start: string; state?: string }>(games: T[], now: number, n = 40): T[] {
+  if (games.length <= n) return games;
+  // the first game not finished yet (in progress, or starting from six hours ago on); none = the season is over: the last n
+  let i = games.findIndex((g) => g.state === 'in' || (g.state !== 'post' && Date.parse(g.start) >= now - 6 * 3600_000));
+  if (i < 0) return games.slice(-n);
+  const from = Math.max(0, Math.min(i - Math.floor(n / 2), games.length - n));
+  return games.slice(from, from + n);
 }
 
 /** pure: the venue name a team's games are played at most often (at least twice), or undefined */
@@ -310,6 +340,25 @@ export function normalizeLeaders(j: J, def: { key: string; label: string; cat: s
     }
   }
   return { key: def.key, label: def.label, rows };
+}
+
+/**
+ * pure: ESPN's season leaders (site v3 `/leaders`) → the boards of `defs` it carries. The fallback when the byathlete feed answers with no values,
+ * which is what it does for college football (every stat "-", checked 7 Dec 2026); a stat the feed has no category for gets no board.
+ */
+export function normalizeSiteLeaders(j: J, defs: { key: string; label: string; stat: string }[]): LeaderBoard[] {
+  const cats = arr(j.leaders?.categories);
+  return defs.map((d) => {
+    const c = cats.find((x) => x.name === d.stat);
+    const rows: LeaderRow[] = [];
+    for (const l of arr(c?.leaders)) {
+      const at = l.athlete ?? {};
+      if (!at.displayName || l.displayValue == null || !(Number(l.value) > 0)) continue;
+      rows.push({ athleteId: str(at.id), rank: rows.length + 1, name: String(at.displayName), headshot: espnCdn(at.headshot?.href), team: str(l.team?.abbreviation), teamLogo: espnCdn(arr(l.team?.logos)[0]?.href), teamId: str(l.team?.id), value: String(l.displayValue) });
+      if (rows.length >= 5) break;
+    }
+    return { key: d.key, label: d.label, rows };
+  }).filter((b) => b.rows.length);
 }
 
 /** pure: ESPN roster JSON (a flat list, or position groups for football/hockey) → players */
@@ -509,17 +558,17 @@ export class EspnSports {
     if (!l) throw new Error('unknown league');
     const d = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date(this.now() - 5 * 3600_000).toISOString().slice(0, 10);
     const today = new Date(this.now() - 5 * 3600_000).toISOString().slice(0, 10);
-    return this.cache.get(`sports:sb:${l.id}:${d}`, d === today ? 20_000 : 300_000, async () => normalizeScoreboard(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/scoreboard?dates=${day(new Date(`${d}T12:00:00Z`))}&limit=100`), l, d));
+    return this.cache.get(`sports:sb:${l.id}:${d}`, d === today ? LIVE_TTL_MS : 300_000, async () => normalizeScoreboard(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/scoreboard?dates=${day(new Date(`${d}T12:00:00Z`))}&limit=100`), l, d), d === today ? LIVE_MAX_STALE_MS : Infinity);
   }
-  /** the raw summary, kept 30 s in a small cache of its own (the model assembly reads fields the page payload drops) */
+  /** the raw summary, kept LIVE_TTL_MS in a small cache of its own (the model assembly reads fields the page payload drops) */
   private raw = new SwrCacheCtor(() => this.now(), 24);
   private rawSummary(l: League, id: string): Promise<J> {
-    return this.raw.get(`sum:${l.id}:${id}`, 30_000, () => this.json(`${SITE}/sports/${l.sport}/${l.slug}/summary?event=${id}`));
+    return this.raw.get(`sum:${l.id}:${id}`, LIVE_TTL_MS, () => this.json(`${SITE}/sports/${l.sport}/${l.slug}/summary?event=${id}`), LIVE_MAX_STALE_MS);
   }
   async game(leagueId: string, id: string): Promise<GameDetail> {
     const l = leagueById(leagueId);
     if (!l || !/^[A-Za-z0-9-]{3,24}$/.test(id)) throw new Error('unknown game');
-    return this.cache.get(`sports:game:${l.id}:${id}`, 30_000, async () => normalizeSummary(await this.rawSummary(l, id), l));
+    return this.cache.get(`sports:game:${l.id}:${id}`, LIVE_TTL_MS, async () => normalizeSummary(await this.rawSummary(l, id), l), LIVE_MAX_STALE_MS);
   }
   /** model estimates for a game (shared/models.ts via server/src/models/game.ts). Adult profiles with the win-probability switch on only: the route decides. `useLine`: the Odds switch is on too, so the pregame spread / line may be an input. */
   async models(leagueId: string, id: string, o: { useLine: boolean }): Promise<GameModels | undefined> {
@@ -527,7 +576,27 @@ export class EspnSports {
     if (!l || !/^[A-Za-z0-9-]{3,24}$/.test(id)) throw new Error('unknown game');
     const [j, d] = await Promise.all([this.rawSummary(l, id), this.game(leagueId, id)]);
     const od = o.useLine ? parseEspnOdds(j, { away: d.game.sides?.[0]?.short ?? '', home: d.game.sides?.[1]?.short ?? '' }, this.now(), l.sport === 'soccer') : undefined;
-    return gameModels(l, j, d, { useLine: o.useLine, homeSpread: od?.spread?.line, pregameHome: od?.fair?.home });
+    const rugbyRecent = l.sport === 'rugby' && d.game.state === 'pre' ? await this.rugbyRecent().catch(() => undefined) : undefined;
+    const soccerRecent = (SOCCER_ELO_LEAGUES as readonly string[]).includes(l.id) && d.game.state === 'pre' ? await this.soccerRecent().catch(() => undefined) : undefined;
+    return gameModels(l, j, d, { useLine: o.useLine, homeSpread: od?.spread?.line, pregameHome: od?.fair?.home, rugbyRecent, soccerRecent });
+  }
+  /** club rugby results since the Elo file's date (four leagues, the years since it), read at most every 6 h: the rating keeps up with the season */
+  private rugbyRecent(): Promise<RugbyResult[]> {
+    return this.cache.get('sports:rugby-elo-recent', 6 * 3600_000, async () => {
+      const from = Number(RUGBY_ELO.as_of.slice(0, 4)), to = new Date(this.now()).getUTCFullYear();
+      const out: RugbyResult[] = [];
+      for (const id of RUGBY_ELO_LEAGUES) for (let y = from; y <= to; y++) out.push(...rugbyResultsFrom(await this.json(`${SITE}/sports/rugby/${id}/scoreboard?dates=${y}&limit=1000`)));
+      return out.filter((g) => g.date > RUGBY_ELO.as_of);
+    });
+  }
+  /** top-5 league soccer results since the soccer Elo file's date (the years since it), read at most every 6 h */
+  private soccerRecent(): Promise<SoccerResult[]> {
+    return this.cache.get('sports:soccer-elo-recent', 6 * 3600_000, async () => {
+      const from = Number(SOCCER_ELO.as_of.slice(0, 4)), to = new Date(this.now()).getUTCFullYear();
+      const out: SoccerResult[] = [];
+      for (const id of SOCCER_ELO_LEAGUES) for (let y = from; y <= to; y++) out.push(...soccerResultsFrom(await this.json(`${SITE}/sports/soccer/${id}/scoreboard?dates=${y}&limit=1000`)));
+      return out.filter((g) => g.date > SOCCER_ELO.as_of);
+    });
   }
   /** the venue name / city of a game, for the weather lookup */
   async venueOf(leagueId: string, id: string): Promise<{ name: string; city?: string; state?: string; espnId?: string; indoor?: boolean } | undefined> {
@@ -548,7 +617,7 @@ export class EspnSports {
         this.coreTeamStats(l, id).catch(() => undefined),
         this.teamInjuries(l.id, id).catch(() => undefined),
       ]);
-      const page = normalizeTeam(info, sched, l, id);
+      const page = normalizeTeam(info, sched, l, id, this.now());
       const nw = normalizeNews(news).slice(0, 8);
       if (nw.length) page.news = nw;
       const r = normalizeRoster(ros);
@@ -699,7 +768,9 @@ export class EspnSports {
           }
         }),
       );
-      return { league: l.id, boards: [...boards.filter((b) => b.rows.length), ...(await extraP)] };
+      let found = boards.filter((b) => b.rows.length);
+      if (!found.length && defs.length) found = await this.json(`https://site.api.espn.com/apis/site/v3/sports/${l.sport}/${l.slug}/leaders`).then((j) => normalizeSiteLeaders(j, defs)).catch(() => []);
+      return { league: l.id, boards: [...found, ...(await extraP)] };
     });
   }
   private async soccerLeaders(l: League): Promise<LeaderBoard[]> {

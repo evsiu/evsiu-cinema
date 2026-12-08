@@ -24,13 +24,19 @@ export class SwrCache {
   misses = 0;
   constructor(private now: () => number = () => Date.now(), private maxEntries = 2000) {}
 
-  async get<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  /** `maxStaleMs`: a copy older than this is not served while it refreshes; the caller waits for the new one (live scores, sports audit Dec 2026:
+   *  a scoreboard nobody had asked for in a minute was served a minute old). The old copy is still the answer when the refresh fails. */
+  async get<T>(key: string, ttlMs: number, load: () => Promise<T>, maxStaleMs = Infinity): Promise<T> {
     if (ttlMs <= 0) return load();
     const e = this.store.get(key) as Entry<T> | undefined;
     const age = e ? this.now() - e.at : Infinity;
     if (e && age < ttlMs) {
       this.hits++;
       return e.value;
+    }
+    if (e && age > maxStaleMs) {
+      this.stale++;
+      return this.refresh(key, load).catch(() => e.value);
     }
     if (e) {
       this.stale++;

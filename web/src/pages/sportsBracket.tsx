@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { accent } from '../../../shared/sports-live';
 import type { SportGame } from '../../../shared/sports';
-import type { BracketRound } from '../../../shared/sports-ui';
+import type { BracketRound } from '../../../shared/sports-game-ui';
 import { Badge } from './sportsHub';
 
 export function BracketView({ rounds, leagueId, hide }: { rounds: BracketRound[]; leagueId: string; hide: boolean }) {

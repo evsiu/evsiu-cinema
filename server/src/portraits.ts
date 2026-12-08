@@ -14,6 +14,7 @@ import type { FastifyInstance } from 'fastify';
 import { Inflight } from './speed';
 import { IMAGE_WIDTHS, snapWidth } from './images/images';
 import type { Signer } from './security/security';
+import { WIKI_IMG } from './wikiPhoto';
 
 export type PortraitKind = 'cutout' | 'bio' | 'crest';
 export const PORTRAIT_KINDS: PortraitKind[] = ['cutout', 'bio', 'crest'];
@@ -26,7 +27,7 @@ const ESPN_DIR: Record<string, string> = {
   'mens-college-basketball': 'mens-college-basketball', 'womens-college-basketball': 'womens-college-basketball',
   pga: 'golf', atp: 'tennis', wta: 'tennis', ufc: 'mma', f1: 'f1', 'nascar-premier': 'nascar', irl: 'indycar',
 };
-const soccerLike = (s: string) => /^[a-z]{3}\.\d$|^uefa\./.test(s);
+export const soccerLike = (s: string) => /^[a-z]{3}\.\d$|^uefa\./.test(s);
 export const espnDir = (sport: string): string | undefined => ESPN_DIR[sport] ?? (soccerLike(sport) ? 'soccer' : undefined);
 
 export interface Source { name: string; url: string }
@@ -72,6 +73,8 @@ export interface PortraitDeps {
   retries?: number;
   timeoutMs?: number;
   log?: (line: string) => void;
+  /** soccer fallback: the Wikimedia Commons thumbnail for a player (server/src/wikiPhoto.ts), asked only for `src=wiki` URLs */
+  wiki?: (sport: string, id: string) => Promise<string | undefined>;
 }
 
 export class Portraits {
@@ -84,13 +87,13 @@ export class Portraits {
   private file = (n: string) => join(this.d.dir, n);
 
   /** one upstream attempt with retries on network errors and 5xx (a 404 or an HTML page is a definite miss, never retried) */
-  private async fetchOne(url: string): Promise<{ ok: Buffer } | { miss: 'missing' | 'error' }> {
+  private async fetchOne(url: string, ua = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'): Promise<{ ok: Buffer } | { miss: 'missing' | 'error' }> {
     const tries = (this.d.retries ?? 2) + 1;
     let last: 'missing' | 'error' = 'missing';
     for (let i = 0; i < tries; i++) {
       if (i) { this.stats.retries++; await new Promise((r) => setTimeout(r, 150 * i)); }
       try {
-        const res = await this.d.fetchImpl(url, { signal: AbortSignal.timeout(this.d.timeoutMs ?? 5000), headers: { accept: 'image/png,image/jpeg,image/webp', 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' } });
+        const res = await this.d.fetchImpl(url, { signal: AbortSignal.timeout(this.d.timeoutMs ?? 5000), headers: { accept: 'image/png,image/jpeg,image/webp', 'user-agent': ua } });
         if (res.status >= 500) { last = 'error'; continue; }
         if (!res.ok) return { miss: 'missing' };
         const body = Buffer.from(await res.arrayBuffer());
@@ -104,8 +107,8 @@ export class Portraits {
   }
 
   /** the validated original of a player, from disk or the first source that has one */
-  private async original(sport: string, id: string, alt?: string, native = false): Promise<{ body: Buffer; source: string } | { miss: 'missing' | 'error' }> {
-    const k = this.key(`${sport}:${id}:${alt ?? ''}${native ? ':n' : ''}`);
+  private async original(sport: string, id: string, alt?: string, native = false, wiki = false): Promise<{ body: Buffer; source: string } | { miss: 'missing' | 'error' }> {
+    const k = this.key(`${sport}:${id}:${alt ?? ''}${native ? ':n' : ''}${wiki ? ':w' : ''}`);
     const mk = `m-${k}`;
     const until = this.missUntil.get(mk);
     if (until && this.now() < until) { this.stats.negativeHits++; return { miss: 'missing' }; }
@@ -118,8 +121,10 @@ export class Portraits {
       if (this.now() - m.mtimeMs < (this.d.missTtlMs ?? 6 * 3600_000)) { this.missUntil.set(mk, m.mtimeMs + (this.d.missTtlMs ?? 6 * 3600_000)); this.stats.negativeHits++; return { miss: 'missing' }; }
     } catch { /* no marker */ }
     let worst: 'missing' | 'error' = 'missing';
-    for (const s of portraitSources(sport, id, alt, native)) {
-      const r = await this.fetchOne(s.url);
+    let sources = portraitSources(sport, id, alt, native);
+    if (wiki) { const u = await this.d.wiki?.(sport, id).catch(() => undefined); sources = u && WIKI_IMG.test(u) ? [{ name: 'wikimedia', url: u }] : []; }
+    for (const s of sources) {
+      const r = await this.fetchOne(s.url, s.name === 'wikimedia' ? 'evsiu-media/1.0 (private home media app; sports player photos)' : undefined);
       if ('ok' in r) {
         this.stats.fetched++;
         await mkdir(this.d.dir, { recursive: true }).catch(() => undefined);
@@ -136,13 +141,18 @@ export class Portraits {
     return { miss: worst };
   }
 
-  async get(sport: string, id: string, kind: PortraitKind, w: number | undefined, alt?: string, native = false): Promise<PortraitResult> {
+  /** does ESPN have a photo for this player? (the same cached lookup the route makes) */
+  async has(sport: string, id: string): Promise<boolean> {
+    return !('miss' in (await this.original(sport, id)));
+  }
+
+  async get(sport: string, id: string, kind: PortraitKind, w: number | undefined, alt?: string, native = false, wiki = false): Promise<PortraitResult> {
     const width = snapWidth(w ?? (kind === 'cutout' ? 640 : kind === 'bio' ? 480 : 160)) ?? 640;
-    const k = this.key(`${sport}:${id}:${alt ?? ''}${native ? ':n' : ''}`);
+    const k = this.key(`${sport}:${id}:${alt ?? ''}${native ? ':n' : ''}${wiki ? ':w' : ''}`);
     const vf = this.file(`v-${k}-${kind}-${width}.webp`);
     try { const body = await readFile(vf); if (body.length) { this.stats.served++; return { body, contentType: 'image/webp', source: 'disk' }; } } catch { /* render */ }
     return this.inflight.run(`${k}:${kind}:${width}`, async () => {
-      const o = await this.original(sport, id, alt, native);
+      const o = await this.original(sport, id, alt, native, wiki);
       if ('miss' in o) return { miss: true as const, reason: o.miss };
       try {
         const sharp = this.d.sharp ?? (await import('sharp')).default;
@@ -165,7 +175,9 @@ export class Portraits {
 }
 
 /** the value the BFF signs for a portrait URL: the player, not the size, so a page can ask for any whitelisted size */
-export const portraitSigValue = (sport: string, id: string) => `portrait:${sport}:${id}`;
+export const portraitSigValue = (sport: string, id: string, wiki = false) => `portrait:${sport}:${id}${wiki ? ':wiki' : ''}`;
+/** the signed URL of a player's Wikimedia photo (a square, face-weighted crop: it is a photo, not a cutout) */
+export const wikiPortraitUrl = (sport: string, id: string, signer: Signer): string => `/api/img/portrait/${encodeURIComponent(sport)}/${id}?kind=crest&src=wiki&sig=${signer.sign(portraitSigValue(sport, id, true))}`;
 
 /** the headshot URLs the BFF itself emits (ESPN full headshots, and the league CDNs' own for the MLB / NHL leader boards) → signed proxy URLs.
  *  Anything else, and any URL it does not recognise, is left exactly as it was. */
@@ -196,17 +208,18 @@ export function proxyHeadshots<T>(payload: T, sport: string, signer: Signer): T 
 
 /** registers the route. `allowed` is checked per request (it is where a deployment can switch portraits off) */
 export function registerPortraitRoute(app: FastifyInstance, p: Portraits, signer: Signer, allowed: () => boolean = () => true): void {
-  app.get<{ Params: { sport: string; id: string }; Querystring: { kind?: string; w?: string; alt?: string; native?: string; sig?: string } }>('/api/img/portrait/:sport/:id', async (req, reply) => {
+  app.get<{ Params: { sport: string; id: string }; Querystring: { kind?: string; w?: string; alt?: string; native?: string; src?: string; sig?: string } }>('/api/img/portrait/:sport/:id', async (req, reply) => {
     const { sport, id } = req.params;
     const q = req.query;
     if (!/^[a-z0-9.-]{2,40}$/.test(sport) || !/^\d{1,12}$/.test(id)) return reply.code(400).send({ error: 'bad portrait' });
-    if (!signer.verify(portraitSigValue(sport, id), q.sig)) return reply.code(403).send({ error: 'unsigned image URL' });
+    const wiki = q.src === 'wiki';
+    if (!signer.verify(portraitSigValue(sport, id, wiki), q.sig)) return reply.code(403).send({ error: 'unsigned image URL' });
     if (!allowed()) return reply.code(404).header('Cache-Control', 'no-store').send({ error: 'portraits are off', fallback: 'silhouette' });
     const kind = (PORTRAIT_KINDS as string[]).includes(q.kind ?? '') ? (q.kind as PortraitKind) : 'cutout';
     const w = q.w ? Number(q.w) : undefined;
     if (w !== undefined && !(IMAGE_WIDTHS as readonly number[]).some((x) => x >= w)) return reply.code(400).send({ error: 'bad width' });
     const alt = q.alt && /^\d{1,12}$/.test(q.alt) ? q.alt : undefined;
-    const r = await p.get(sport, id, kind, w, alt, q.native === '1');
+    const r = await p.get(sport, id, kind, w, alt, q.native === '1', wiki);
     if ('miss' in r) return reply.code(404).header('Cache-Control', r.reason === 'missing' ? 'public, max-age=3600' : 'no-store').header('x-evsiu-fallback', 'silhouette').send({ error: 'no portrait', fallback: 'silhouette' });
     const etag = `"${createHash('sha1').update(r.body).digest('hex').slice(0, 20)}"`;
     if (req.headers['if-none-match'] === etag) return reply.code(304).header('ETag', etag).header('Cache-Control', 'public, max-age=604800, immutable').send();

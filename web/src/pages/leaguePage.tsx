@@ -16,7 +16,7 @@ import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { DEFAULT_SPORTS_VIEW } from '../../../shared/types';
 import { leagueMark, margin } from '../../../shared/sports-live';
 import { LeagueLogo } from '../components/sportsArt';
-import { buildBracket, capSections, sectionGames } from '../../../shared/sports-ui';
+import { buildBracket, capSections, sectionGames } from '../../../shared/sports-game-ui';
 import { addDays, Detail, GameCard, StandingsView, ymd } from './sportsHub';
 import { ChannelChips, DayStrip, FeaturedGame, LeaderBoardPanel, MiniTable, NewsBlock } from './leagueParts';
 import { BracketView } from './sportsBracket';
@@ -30,6 +30,7 @@ import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
 import LiveDock from '../components/LiveDock';
+import { useLiveRefresh } from './useLiveRefresh';
 
 // four tabs at most (the TV rule): Scores carries what used to be the Overview (featured game, today, standings, Watch)
 type Tab = 'scores' | 'standings' | 'leaders' | 'news';
@@ -138,11 +139,7 @@ function LeagueBody({ league }: { league: League }) {
   // keep the scoreboard current while anything is live today (the board being looked at, or today's behind another day)
   const liveNow = live.length > 0;
   const refresh = date === today ? sb.reload : todayBoard.reload;
-  useEffect(() => {
-    if (!liveNow) return;
-    const t = setInterval(refresh, 30_000);
-    return () => clearInterval(t);
-  }, [liveNow, refresh]);
+  useLiveRefresh(liveNow, refresh);
   useInitialFocus('LG-tab-scores', [league.id]);
   const toggle = useCallback((s: SportSide) => {
     const k = teamKey(league.id, s.teamId);
@@ -191,7 +188,7 @@ function LeagueBody({ league }: { league: League }) {
 
   return (
     <div className="page league-page lm sx2" data-testid="league-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
-      <LiveDock />
+      <LiveDock shortcut={false} />
       <header className="lm-head">
         <span className="lm-mark" aria-hidden="true">{leagueMark(league.short)}</span>
         <div className="lm-row">

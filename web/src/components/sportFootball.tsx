@@ -5,7 +5,7 @@ import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Focusable } from '../nav/spatial';
 import { driveRows, driveStats, fieldWord, footballLeaders, scoreWord, scoringByPeriod } from '../../../shared/football-ui';
-import { driveX } from '../../../shared/sports-ui';
+import { driveX } from '../../../shared/sports-game-ui';
 import type { GameDetail, SportSide } from '../../../shared/sports';
 import { Badge } from '../pages/sportsHub';
 import { pairColors } from '../pages/gameParts';
