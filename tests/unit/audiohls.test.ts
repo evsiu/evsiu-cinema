@@ -91,7 +91,9 @@ describe('the file\'s own audio stream, not Jellyfin\'s Index (Spider-Man played
 describe('rendition codec, bitrate and fold-down (rear-speaker crackle, 8 Dec)', () => {
   it('7.1 folds back + side at half level each; other fold-downs are normalized', () => {
     expect(audioFilter(8, 6)).toMatch(/^pan=5\.1\(side\)\|c0=c0\|c1=c1\|c2=c2\|c3=c3\|c4<c4\+c6\|c5<c5\+c7,aresample=.*rematrix_maxval=1$/);
-    expect(audioFilter(6, 2)).toBe('aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1');
+    expect(audioFilter(6, 2)).toBe('pan=stereo|c0=c0+0.707*c2+0.707*c4|c1=c1+0.707*c2+0.707*c5,alimiter=limit=0.891:attack=5:release=150:level=false,aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1');
+    expect(audioFilter(8, 2)).toContain('c0=c0+0.707*c2+0.707*c4+0.707*c6|c1=c1+0.707*c2+0.707*c5+0.707*c7');
+    expect(audioFilter(2, 2)).toBe('aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1');
     expect(audioFilter(undefined, 6)).not.toContain('pan=');
     const a = ffmpegArgs('/m/f.mkv', 1, 0, '/d', 4, 'aac', 6, 8);
     expect(a[a.indexOf('-af') + 1]).toContain('pan=5.1(side)');
@@ -253,5 +255,30 @@ describe.skipIf(!hasFfmpeg)('7.1 fold-down with real ffmpeg', () => {
     for (const [i, v] of now.entries()) if (i !== 3) expect(v).toBeLessThanOrEqual(0.91);
     expect(now[4]).toBeGreaterThan(0.85); // rears not turned down
     expect(now[0]).toBeGreaterThan(0.85); // fronts untouched
+  });
+});
+
+describe.skipIf(!hasFfmpeg)('surround to stereo loudness with real ffmpeg ("the volume is very low" on the iPad)', () => {
+  const measure = (af: string, amp: number[]) => {
+    const ins = amp.flatMap((a, i) => ['-f', 'lavfi', '-i', `anoisesrc=color=pink:amplitude=${a}:duration=6:seed=${i + 1}`]);
+    const join = `${amp.map((_, i) => `[${i}]`).join('')}join=inputs=${amp.length}:channel_layout=5.1(side),${af}`;
+    const raw = execFileSync('ffmpeg', ['-v', 'error', ...ins, '-filter_complex', join, '-ac', '2', '-f', 'f32le', '-c:a', 'pcm_f32le', '-'], { maxBuffer: 64 << 20 });
+    const f = new Float32Array(raw.buffer, raw.byteOffset, raw.length / 4);
+    let peak = 0;
+    let sum = 0;
+    for (const x of f) {
+      peak = Math.max(peak, Math.abs(x));
+      sum += x * x;
+    }
+    return { peak, rmsDb: 10 * Math.log10(sum / f.length) };
+  };
+  it('a film-like 5.1 mix plays ~7 dB louder than ffmpeg\'s normalised fold-down', () => {
+    const film = [0.25, 0.25, 0.6, 0.1, 0.15, 0.15];
+    const old = measure('aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1', film);
+    const now = measure(audioFilter(6, 2), film);
+    expect(now.rmsDb - old.rmsDb).toBeGreaterThan(6);
+  });
+  it('a full-scale scene in every channel is held at -1 dBFS (no clipping, no crackle)', () => {
+    expect(measure(audioFilter(6, 2), [0.9, 0.9, 0.9, 0.9, 0.9, 0.9]).peak).toBeLessThanOrEqual(0.9);
   });
 });
