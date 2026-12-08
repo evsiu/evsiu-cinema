@@ -46,6 +46,8 @@ const API8 = {
 
 /** back-off for GETs while the BFF restarts (≈ 10 s in all) */
 const RESTART_RETRY_MS = [250, 500, 750, 1000, 1500, 2000, 2000, 2000];
+/** how many big GET answers call({ memo }) keeps for 304s (guide variants, Home, Movies, Shows, a few service pages) */
+const MEMO_MAX = 12;
 
 class HttpError extends Error {
   constructor(public status: number, message: string, public code?: string) {
@@ -57,6 +59,7 @@ export class LiveSource implements CinemaSource {
   readonly mode = 'live' as const;
   private session: string | null = load<string | null>('live.session', null);
   private profile: Profile | null = load<Profile | null>('live.profile', null);
+  private memo = new Map<string, { etag: string; data: unknown }>();
 
   constructor(private base = '') {
     if (this.session) queueMicrotask(() => this.startNotificationSync());
@@ -135,7 +138,7 @@ export class LiveSource implements CinemaSource {
     return this.resuming;
   }
 
-  private async call<T>(path: string, init: RequestInit & { query?: Record<string, unknown>; noResume?: boolean; background?: boolean; interactive?: boolean; retried?: boolean } = {}): Promise<T> {
+  private async call<T>(path: string, init: RequestInit & { query?: Record<string, unknown>; noResume?: boolean; background?: boolean; interactive?: boolean; retried?: boolean; memo?: boolean } = {}): Promise<T> {
     // a re-sign-in is running: wait for it (this request then carries the new session)
     if (this.resuming && !init.noResume) await this.resuming.catch(() => false);
     let url = this.base + path;
@@ -154,10 +157,22 @@ export class LiveSource implements CinemaSource {
     // round 10: a GET while the BFF restarts (an update: the container is down for a few seconds) waits for it to come
     // back instead of showing "Can't reach your cinema": connection refused / 503, retried for up to ~10 s
     const get = !init.method || init.method.toUpperCase() === 'GET';
+    // big pages asked for again (the 24 h guide is 2.5 MB of JSON, Home ~0.6 MB): the last answer is kept with its ETag and an unchanged
+    // page comes back as a 304 the app answers from memory - no download, no JSON.parse, and the SAME object, so the page cache's
+    // sameData() is a reference check instead of two full JSON.stringify passes (speed pass, 8 Dec 2026)
+    const memoKey = url + '\n' + (headers[SESSION_HEADER] ?? '');
+    const memo = init.memo && get ? this.memo.get(memoKey) : undefined;
+    if (memo) headers['if-none-match'] = memo.etag;
+    const { memo: _m, query: _q, noResume: _n, background: _b, interactive: _i, retried: _r, ...req } = init;
     let res: Response;
     for (let i = 0; ; i++) {
       try {
-        res = await fetch(url, { ...init, headers: { ...headers, ...(init.headers as Record<string, string>) } });
+        res = await fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
+        if (res.status === 304 && memo) {
+          this.memo.delete(memoKey);
+          this.memo.set(memoKey, memo);
+          return memo.data as T;
+        }
         // (the reverse proxy answers 502/504 with its own HTML page while the container restarts)
         if (!(get && (res.status === 503 || res.status === 502 || res.status === 504) && i < RESTART_RETRY_MS.length)) break;
       } catch (e) {
@@ -216,7 +231,16 @@ export class LiveSource implements CinemaSource {
       throw new HttpError(res.status, msg, code);
     }
     if (res.status === 204) return undefined as T;
-    const data = this.abs((await res.json()) as T);
+    const text = await res.text();
+    // packaged clients (absolute base): the BFF's relative /api/ links are made absolute on the text, so the page is parsed once
+    // (it used to be parsed, stringified and parsed again)
+    const data = JSON.parse(this.base ? text.replace(/"\/api\//g, `"${this.base}/api/`) : text) as T;
+    const etag = init.memo && get ? res.headers.get('etag') : null;
+    if (etag && data && typeof data === 'object') {
+      this.memo.delete(memoKey);
+      this.memo.set(memoKey, { etag, data });
+      while (this.memo.size > MEMO_MAX) this.memo.delete(this.memo.keys().next().value as string);
+    }
     // round 9: the BFF built this page inside its time budget and it isn't complete yet — the page cache refetches it
     // ~2 s later and merges without a flash (data/pages.ts PARTIAL)
     if (res.headers.get('x-evsiu-partial') === '1' && data && typeof data === 'object') Object.defineProperty(data, PARTIAL, { value: true, enumerable: false });
@@ -287,13 +311,9 @@ export class LiveSource implements CinemaSource {
   }
 
   /** BFF returns same-origin paths (/api/img, /api/stream); packaged apps need them absolute. */
-  private abs<T>(data: T): T {
-    if (!this.base) return data;
-    return JSON.parse(JSON.stringify(data).replace(/"\/api\//g, `"${this.base}/api/`)) as T;
-  }
 
   async getHome(): Promise<HomeData> {
-    const h = await this.call<HomeData>(API.home);
+    const h = await this.call<HomeData>(API.home, { memo: true });
     // Settings → "Download titles in the background from Continue Watching" (explicit opt-in, default off): what is on
     // this profile's own Continue Watching / Up Next rows but not on the NAS is fetched ahead (deduped, rate-limited,
     // the BFF's daily budget). Never anything from browsing.
@@ -319,10 +339,10 @@ export class LiveSource implements CinemaSource {
     return this.call(`/api/collections/${encodeURIComponent(id)}`, { query: { ...(o.kind ? { kind: o.kind } : {}), ...(o.date ? { date: o.date } : {}), ...(o.limit ? { limit: o.limit } : {}) } });
   }
   getKindHome(kind: TitleKind): Promise<HomeData> {
-    return this.call<HomeData>(API.kindHome(kind));
+    return this.call<HomeData>(API.kindHome(kind), { memo: true });
   }
   getService(id: string): Promise<ServicePage> {
-    return this.call<ServicePage>(API.service(id));
+    return this.call<ServicePage>(API.service(id), { memo: true });
   }
   browse(f: BrowseFilters): Promise<{ items: TitleSummary[]; total: number }> {
     return this.call(API.browse, { query: f as Record<string, unknown> });
@@ -406,7 +426,7 @@ export class LiveSource implements CinemaSource {
     return this.call(API.sportsNews, { query: { league } });
   }
   getLiveGuide(opts: { hours?: number; sports?: boolean } = {}): Promise<LiveChannel[]> {
-    return this.call(API.live, { query: { hours: opts.hours, sports: opts.sports ? 1 : undefined } });
+    return this.call(API.live, { query: { hours: opts.hours, sports: opts.sports ? 1 : undefined }, memo: true });
   }
   async getProgramOverview(programId: string): Promise<string> {
     return (await this.call<{ overview: string }>(API.liveProgram(programId))).overview;
