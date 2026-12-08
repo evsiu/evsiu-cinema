@@ -4,8 +4,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { ArrTruth } from '../../server/src/arr/arrtruth';
-import { fromSeerr } from '../../server/src/map';
-import type { SeerrMovieResult, SeerrTvResult } from '../../server/src/seerr';
+import { fromSeerr } from '../../server/src/catalog/map';
+import type { SeerrMovieResult, SeerrTvResult } from '../../server/src/upstream/seerr';
 import { comingBadge, isUnreleased, tmdbUnreleased, unreleasedFrom, unreleasedLabel } from '../../shared/release-gate';
 
 // the web modules read `window` / `document` at import; this node environment has no DOM, so a bare stub is enough for rendering to a string
@@ -97,10 +97,10 @@ describe('web controls', () => {
   it('the availability mark says when it comes, not "Get"', () => {
     const on = renderToStaticMarkup(createElement(AvailabilityMark, { a: { state: 'ondemand' }, long: true, unreleased: u }));
     expect(on).toContain('Not released yet — Jan 1, 2099');
-    expect(on).not.toContain('Get it');
+    expect(on).not.toContain('Streams on demand');
     expect(on).toContain('data-unreleased="true"');
     const out = renderToStaticMarkup(createElement(AvailabilityMark, { a: { state: 'ondemand' }, long: true }));
-    expect(out).toContain('Get it');
+    expect(out).toContain('Streams on demand');
     expect(out).not.toContain('data-unreleased');
     // on the NAS wins over a stale field
     expect(renderToStaticMarkup(createElement(AvailabilityMark, { a: { state: 'ready' }, long: true, unreleased: u }))).toContain('On your NAS');

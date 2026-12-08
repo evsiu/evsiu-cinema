@@ -1,6 +1,6 @@
 // Round 12 live-log fixes: Seerr sometimes hands over a full TMDB URL where a path is expected (178 image 404s on the NAS)
 import { describe, expect, it } from 'vitest';
-import { tmdbImg, tmdbPath } from '../../server/src/map';
+import { tmdbImg, tmdbPath } from '../../server/src/catalog/map';
 
 describe('tmdb image paths', () => {
   it('keeps a plain path, reduces a full URL (with the double slash) to its file', () => {

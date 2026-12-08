@@ -11,7 +11,7 @@ import { BRANDS } from '../../shared/catalog/brands';
 import type { Candidate } from '../../shared/catalog/merge';
 import type { DiscoverQuery } from '../../shared/catalog/plan';
 import { certLevel } from '../../shared/filters';
-import { collectionDiscoverParams, pickTitle } from '../../server/src/collections';
+import { collectionDiscoverParams, pickTitle } from '../../server/src/catalog/collections';
 import { COLLECTION_LISTS, unknownReferences } from '../../web/src/data/mock/collections-snapshot';
 import { SnapshotBackend } from '../../web/src/data/mock/realtitles';
 
@@ -285,9 +285,9 @@ describe('demo snapshot behind every collection', () => {
   });
 });
 
-describe('relevance: a narrow recipe is topped up only to a shelf and only with titles that fit', () => {
+describe('relevance: a narrow recipe shows only its exact matches (never padded with same-genre titles)', () => {
   const mk = (n: number, genre: number, extra: Partial<Candidate> = {}): Candidate => ({ key: `movie:${n}`, kind: 'movie', title: `T${n}`, date: '2015-01-01', hasPoster: true, popularity: 50, voteAverage: 8, voteCount: 5000, genreIds: [genre], language: 'en', adult: false, data: undefined, ...extra }) as unknown as Candidate;
-  it('exact matches lead; top-up never passes 24 and drops off-genre titles', async () => {
+  it('8 exact matches stay 8; nothing from the wider genre list joins them', async () => {
     const exact = Array.from({ length: 8 }, (_, i) => mk(i + 1, 878));
     const wide = [...Array.from({ length: 40 }, (_, i) => mk(100 + i, 878)), ...Array.from({ length: 10 }, (_, i) => mk(200 + i, 35))];
     const b = {
@@ -299,9 +299,7 @@ describe('relevance: a narrow recipe is topped up only to a shelf and only with 
     const row = await planCollection(b, def, { now: utc('2026-11-01T19:00:00Z'), kind: 'movie', limit: 120, pages: 1 });
     expect(row).not.toBeNull();
     const ids = row!.items.map((i) => (i as { key?: string }).key ?? '');
-    expect(row!.items.length).toBeLessThanOrEqual(24);
-    expect(row!.items.length).toBeGreaterThanOrEqual(20);
-    expect(ids.some((k) => /movie:2\d\d/.test(k))).toBe(false); // no comedies in a sci-fi shelf
+    expect(ids.sort()).toEqual(exact.map((c) => c.key).sort());
   });
 });
 

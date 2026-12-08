@@ -34,6 +34,59 @@ object LiveBuffer {
         PLAYBACK_START_MS in 1..AFTER_REBUFFER_MS && AFTER_REBUFFER_MS <= MIN_BUFFER_MS && MIN_BUFFER_MS <= MAX_BUFFER_MS
 }
 
+/**
+ * The live transport bar without the sawtooth. ExoPlayer's live window moves in whole segments: each playlist refresh drops the oldest
+ * segment and adds a newest one, so the window's start, end and live point jump forward a segment at a time while the picture moves on
+ * smoothly. Drawn raw, the playhead slid right for a few seconds and snapped back by a segment, over and over (seen on a Fire TV,
+ * 7 Dec 2026: the time bar kept looping back and forth). Here each edge is kept on the stream's own clock (positions that only grow:
+ * window position + the window's offset in the stream), carried forward at wall-clock speed between refreshes, and eased toward the
+ * player's stepped value; a real jump (a seek, a retune, a stall that fell behind) snaps.
+ */
+class LiveBarSmoother {
+    private var start = Double.NaN
+    private var end = Double.NaN
+    private var live = Double.NaN
+    private var lastAt = Long.MIN_VALUE
+
+    data class Bar(val windowMs: Long, val positionMs: Long, val defaultPositionMs: Long)
+
+    fun reset() {
+        start = Double.NaN
+        end = Double.NaN
+        live = Double.NaN
+        lastAt = Long.MIN_VALUE
+    }
+
+    /**
+     * @param nowMs a monotonic clock (SystemClock.elapsedRealtime)
+     * @param offsetMs where the window starts in the stream (Timeline.Window.positionInFirstPeriodMs)
+     * @param windowMs the window's length, [positionMs] and [defaultPositionMs] inside it (raw player values)
+     */
+    fun update(nowMs: Long, offsetMs: Long, windowMs: Long, positionMs: Long, defaultPositionMs: Long): Bar {
+        val dt = if (lastAt == Long.MIN_VALUE) 0L else (nowMs - lastAt).coerceIn(0L, 5_000L)
+        lastAt = nowMs
+        val k = min(1.0, dt / EASE_MS.toDouble())
+        fun follow(cur: Double, raw: Double): Double {
+            if (cur.isNaN() || abs(raw - cur) > SNAP_MS) return raw
+            val carried = cur + dt // the window moves at wall-clock speed whether or not this viewer plays
+            return carried + (raw - carried) * k
+        }
+        start = follow(start, offsetMs.toDouble())
+        end = follow(end, (offsetMs + windowMs).toDouble())
+        live = follow(live, (offsetMs + defaultPositionMs).toDouble())
+        val win = max(0.0, end - start)
+        val pos = (offsetMs + positionMs) - start
+        return Bar(win.roundToLong(), pos.coerceIn(0.0, win).roundToLong(), (live - start).coerceIn(0.0, win).roundToLong())
+    }
+
+    companion object {
+        /** a gap this big is a real move (seek, retune), never a segment step */
+        const val SNAP_MS = 25_000L
+        /** how quickly the drawn edges settle on the player's (a segment step spreads over several seconds) */
+        const val EASE_MS = 6_000L
+    }
+}
+
 object LiveShift {
     /** within this many ms of the live position counts as "live" (the web bar: `behindLive > 8`) */
     const val AT_LIVE_MS = 8_000L

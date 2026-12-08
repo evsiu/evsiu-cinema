@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../server/src/app';
-import type { LiveCatalog } from '../../server/src/catalog';
+import type { LiveCatalog } from '../../server/src/catalog/catalog';
 import { loadConfig } from '../../server/src/config';
 import type { PreviewService, PreviewStatus } from '../../server/src/playback/previews';
 import { IDS } from '../fixtures/jellyfin';

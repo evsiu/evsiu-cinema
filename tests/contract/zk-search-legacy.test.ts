@@ -36,11 +36,12 @@ describe('legacy /api/search?q=christmas (60 Christmas films upstream, 28 of the
     const tagOnly = [50, 51, 52, 53].filter((i) => !ids.has(`tmdb-movie-${710000 + i}`)).length;
     expect(tagOnly).toBe(0);
     expect(res.movies.length).toBeGreaterThanOrEqual(60); // was 40
-    expect(res.shows.length).toBeGreaterThanOrEqual(20);
+    // the top hit is listed on its own (a title now: a person whose name merely resembles the query is never the top hit)
+    expect(res.shows.length + (res.top?.type === 'title' && res.top.title.kind === 'show' ? 1 : 0)).toBeGreaterThanOrEqual(20);
   });
   it('B) no keyword id: every page of the Seerr search is read, not only the first 20 mixed results', async () => {
     const res = await run({});
     expect(res.movies.length).toBeGreaterThanOrEqual(60); // was 10
-    expect(res.shows.length).toBeGreaterThanOrEqual(20); // was 6
+    expect(res.shows.length + (res.top?.type === 'title' && res.top.title.kind === 'show' ? 1 : 0)).toBeGreaterThanOrEqual(20); // was 6
   });
 });

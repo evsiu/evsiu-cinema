@@ -2,7 +2,7 @@
 // library (/config/data/livetv/recordings) made "Live: SportsCenter (1979)" a film and "Live: Countdown to Election Night (0)" a show in
 // Browse "On your NAS", Ready to play and search. These are the folder rules that keep them out.
 import { describe, expect, it } from 'vitest';
-import { isNonCatalogFolder, isSportsFolder, underAny } from '../../server/src/jellyfin';
+import { isNonCatalogFolder, isSportsFolder, underAny } from '../../server/src/upstream/jellyfin';
 
 // the NAS's virtual folders, as /Library/VirtualFolders returned them (6 Dec 2026)
 const NAS = [

@@ -8,14 +8,14 @@ import { holdMsError } from '../../shared/hold';
 import { keepOptionsFromEnv, protectedTitles } from '../../shared/protect';
 import { resolveAvatarId } from '../../shared/avatars';
 import type { AdminProfile, Profile, ProfileLimits, ProtectedTitleView, TwoFactorStatus } from '../../shared/types';
-import type { LiveCatalog, Session } from './catalog';
+import type { LiveCatalog, Session } from './catalog/catalog';
 import type { Config } from './config';
 import { HttpError } from './errors';
-import type { KeepTagSync } from './keeptag';
-import type { Actor, ProfileAdmin } from './profiles';
+import type { KeepTagSync } from './catalog/keeptag';
+import type { Actor, ProfileAdmin } from './catalog/profiles';
 import type { RateLimiter } from './security/ratelimit';
 import { newSecret, otpauthUri, SecretBox, verifyTotp, base32Encode } from './security/totp';
-import { tmdbTitleId } from './map';
+import { tmdbTitleId } from './catalog/map';
 
 export interface Round5Deps {
   session: (req: FastifyRequest) => Session;

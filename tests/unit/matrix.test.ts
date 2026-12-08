@@ -10,7 +10,7 @@ import { AltMountWatcher } from '../../server/src/arr/arr-events';
 import { Coalescer } from '../../server/src/pipeline/prepare-gate';
 import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/pipeline/release-prefilter';
 import { ResolveAhead, resolveConfigFromEnv } from '../../server/src/pipeline/resolve-ahead';
-import { LiveCatalog } from '../../server/src/catalog';
+import { LiveCatalog } from '../../server/src/catalog/catalog';
 import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { PROWLARR, SONARR, World } from '../pipeline/world';
 

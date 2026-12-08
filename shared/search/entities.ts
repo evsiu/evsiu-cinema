@@ -1,0 +1,106 @@
+// Named things a search can mean exactly: a studio ("pixar", "a24"), a franchise ("marvel", "star wars", "james bond") or a
+// streaming service ("netflix", "hbo"). A query that IS one of these names lists that entity's real catalogue (the same
+// TMDB-backed collections its brand page shows: company ids, TMDB collections, the service's provider list) plus titles
+// that carry the name as whole words. It is never widened to a theme, a genre or a fuzzy guess: "marvel" is Marvel, not
+// every superhero film, and "pixar" is Pixar, not every animated title.
+//
+// Pure data, derived from shared/catalog/brands.ts and shared/catalog/collections.ts (one source of truth with the pages).
+import { BRANDS } from '../catalog/brands';
+import { COLLECTIONS, collectionById } from '../catalog/collections';
+import type { ServiceId } from '../catalog/services';
+import { fold } from './text';
+
+export interface SearchEntity {
+  id: string;
+  label: string;
+  /** the collections whose titles are this entity's catalogue (franchises in release order, studios by popularity) */
+  collections: string[];
+  /** a streaming service: its catalogue is what TMDB lists on that service in the household's region */
+  service?: ServiceId;
+  /** the names that select it (folded) */
+  names: string[];
+}
+
+/** names people type for an entity beyond its own label (keys: brand id, else collection id) */
+const EXTRA: Record<string, string[]> = {
+  marvel: ['marvel', 'marvel studios', 'mcu', 'marvel cinematic universe', 'marvel universe'],
+  dc: ['dc', 'dc comics', 'dc studios', 'dceu', 'dc universe', 'dc extended universe'],
+  starwars: ['star wars', 'starwars'],
+  ghibli: ['ghibli', 'studio ghibli'],
+  pixar: ['pixar', 'pixar animation studios'],
+  dreamworks: ['dreamworks', 'dreamworks animation'],
+  disneyanim: ['walt disney animation', 'walt disney animation studios', 'disney animation'],
+  disney: ['disney', 'disney plus', 'disney+'],
+  max: ['hbo', 'hbo max', 'max'],
+  prime: ['prime video', 'amazon prime', 'amazon prime video', 'amazon video'],
+  appletv: ['apple tv', 'apple tv+', 'apple tv plus'],
+  paramount: ['paramount+', 'paramount plus'],
+  natgeo: ['national geographic', 'nat geo', 'natgeo'],
+  warner: ['warner bros', 'warner brothers', 'warner'],
+  universal: ['universal pictures', 'universal studios'],
+  paramountpics: ['paramount pictures'],
+  sony: ['sony pictures', 'columbia pictures'],
+  fox: ['20th century fox', '20th century studios', 'twentieth century fox'],
+  searchlight: ['searchlight', 'searchlight pictures', 'fox searchlight'],
+  focus: ['focus features'],
+  legendary: ['legendary pictures', 'legendary entertainment'],
+  newline: ['new line', 'new line cinema'],
+  castlerock: ['castle rock', 'castle rock entertainment'],
+  bluesky: ['blue sky', 'blue sky studios'],
+  sonyanimation: ['sony animation', 'sony pictures animation'],
+  adultswim: ['adult swim'],
+  cartoonnetwork: ['cartoon network'],
+  'wizarding-world': ['harry potter', 'wizarding world', 'fantastic beasts'],
+  'james-bond': ['james bond', '007', 'bond'],
+  'fast-furious': ['fast and furious', 'fast & furious', 'fast furious', 'the fast and the furious'],
+  'middle-earth': ['lord of the rings', 'the lord of the rings', 'lotr', 'middle earth', 'tolkien'],
+  'mission-impossible': ['mission impossible'],
+  jurassic: ['jurassic park', 'jurassic world', 'jurassic'],
+  'toy-story': ['toy story'],
+  'john-wick': ['john wick'],
+  'indiana-jones': ['indiana jones'],
+  lucasfilm: ['lucasfilm'],
+};
+/** a brand hub that also carries neighbours (Star Wars → Indiana Jones): what its NAME means in a search */
+const ONLY: Record<string, string[]> = { starwars: ['star-wars', 'star-wars-tv'] };
+/** brands whose own label is an everyday word ("Universal", "Focus", "Legendary"): selected only by their full names above */
+const LABEL_ONLY_BY_EXTRA = new Set(['universal', 'focus', 'legendary', 'fox', 'paramount', 'disney', 'appletv', 'prime', 'max']);
+
+/** collections whose title alone is an everyday word ("Legendary") */
+const GENERIC_TITLES = new Set(['legendary', 'universal', 'focus']);
+/** words around a name that do not change what is meant ("pixar movies", "the marvel films") */
+const NOISE = new Set(['the', 'movie', 'movies', 'film', 'films', 'show', 'shows', 'series', 'tv', 'collection', 'franchise', 'saga', 'all']);
+export function entityKey(s: string): string {
+  return fold(s).split(' ').filter((w) => w && !NOISE.has(w)).join(' ');
+}
+
+function build(): Map<string, SearchEntity> {
+  const by = new Map<string, SearchEntity>();
+  const put = (e: SearchEntity) => {
+    for (const n of e.names) if (n && !by.has(n)) by.set(n, e);
+  };
+  for (const b of BRANDS) {
+    const names = [...(EXTRA[b.id] ?? []), ...(LABEL_ONLY_BY_EXTRA.has(b.id) ? [] : [b.label, b.id])].map(entityKey).filter(Boolean);
+    const collections = b.service ? [] : (ONLY[b.id] ?? b.collections).filter((c) => !!collectionById(c));
+    if (!b.service && !collections.length) continue;
+    put({ id: b.id, label: b.label, collections, ...(b.service ? { service: b.service } : {}), names: [...new Set(names)] });
+  }
+  for (const c of COLLECTIONS) {
+    if (c.group !== 'franchises' && c.group !== 'studios') continue;
+    const names = [...(EXTRA[c.id] ?? []), ...(GENERIC_TITLES.has(c.id) ? [] : [c.title])].map(entityKey).filter(Boolean);
+    put({ id: c.id, label: c.title, collections: [c.id], names: [...new Set(names)] });
+  }
+  return by;
+}
+let MAP: Map<string, SearchEntity> | null = null;
+
+/** the entity a whole query names, if any ("Marvel", "pixar movies", "the lord of the rings"); never a partial or fuzzy match */
+export function matchEntity(q: string): SearchEntity | undefined {
+  const k = entityKey(q);
+  if (!k) return undefined;
+  return (MAP ??= build()).get(k);
+}
+
+export function allEntities(): SearchEntity[] {
+  return [...new Set((MAP ??= build()).values())];
+}

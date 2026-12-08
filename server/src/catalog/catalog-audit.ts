@@ -1,12 +1,12 @@
 // Catalog audit: builds every top-level page (Movies, Shows, each streaming service) and every curated collection the way a
 // signed-in admin sees them, runs the shared page validator, and keeps the latest report: thin rows, repeats beyond the cap,
 // empty collections, pages that failed to build. Run on demand (/api/admin/catalog-audit) and nightly.
-import { COLLECTIONS, sampleDayInWindow } from '../../shared/catalog/collections';
-import { SERVICES } from '../../shared/catalog/services';
-import { validatePage } from '../../shared/catalog/validate';
-import { THEMES } from '../../shared/search/themes';
-import { allowedForProfile } from '../../shared/filters';
-import type { HomeData, Row, ServicePage, TitleSummary } from '../../shared/types';
+import { COLLECTIONS, sampleDayInWindow } from '../../../shared/catalog/collections';
+import { SERVICES } from '../../../shared/catalog/services';
+import { validatePage } from '../../../shared/catalog/validate';
+import { THEMES } from '../../../shared/search/themes';
+import { allowedForProfile } from '../../../shared/filters';
+import type { HomeData, Row, ServicePage, TitleSummary } from '../../../shared/types';
 import type { LiveCatalog, Session } from './catalog';
 
 export interface AuditReport {
@@ -15,6 +15,10 @@ export interface AuditReport {
   pages: { page: string; rows: number; titles: number; thinRows: string[]; problems: string[]; error?: string }[];
   collections: { id: string; titles: number }[];
   thinCollections: string[];
+  /** completeness: every collection whose first page came back full is read again twice as deep. It must grow (the page's "Show more"
+   * reaches the rest); one that does not grow while TMDB has more is cut short. `deeper` is what the second read held. */
+  recall: { id: string; first: number; deeper: number }[];
+  recallIssues: string[];
   /** every seasonal / holiday collection read on a day inside its own window: what its tile page would show */
   seasonal: { id: string; title: string; day: string; titles: number; sample: string[] }[];
   thinSeasonal: string[];
@@ -155,6 +159,17 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
       return { id: c.id, title: c.title, day: sampleDayInWindow(c, year), titles: j.n, sample: (j.row?.items ?? []).slice(0, 14).map((it) => `${it.title.title} (${it.title.year || '?'})`) };
     });
     const thinSeasonal = seasonal.filter((c) => c.titles < 8).map((c) => `${c.id} (${c.titles})`);
+    // completeness, not just "not thin": a full first page (a cap, not the end of the list) must lead to more
+    progress!.phase = 'completeness';
+    const full = jobs.filter((j) => j.n >= j.limit - 10);
+    const recall: AuditReport['recall'] = [];
+    const recallIssues: string[] = [];
+    await pool(full, 4, async (j) => {
+      const deeper = await catalog.collectionRow(s, j.id, { limit: j.limit * 2, date: j.date }).then((r) => r.row?.items.length ?? 0, () => -1);
+      recall.push({ id: j.id, first: j.n, deeper });
+      if (deeper <= j.n) recallIssues.push(`${j.id}: ${j.n} titles at ${j.limit}, still ${deeper < 0 ? 'failed' : deeper} at ${j.limit * 2}`);
+    });
+    recall.sort((a, b) => a.id.localeCompare(b.id));
     const fixedSize = new Set(COLLECTIONS.filter((c) => c.group === 'franchises' && c.source.seeds?.length).map((c) => c.id)); // a film series is as long as it is (Middle-earth is six films)
     const curated = new Set(COLLECTIONS.filter((c) => (c.source as { titles?: readonly unknown[] }).titles?.length).map((c) => c.id)); // a hand-made list is as long as it is; only an empty one is a problem
     const thinCollections = collections.filter((c) => (curated.has(c.id) || fixedSize.has(c.id) ? c.titles < 4 : c.titles < 12)).map((c) => `${c.id} (${c.titles})`); // a series or hand-made list is as long as it is, but a page needs 4 to show at all
@@ -212,8 +227,8 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
     const library = cov ? { jellyfin: cov.library.jellyfinReports.total, searchable: cov.library.searchable.total, notes: cov.notes } : null;
     const bad = pages.filter((p) => p.error || p.problems.length).length;
     last = {
-      at: new Date().toISOString(), ms: Date.now() - t0, pages, collections, thinCollections, seasonal, thinSeasonal, seeAllIssues, searchIssues, searchChecked, serviceTotals, library,
-      summary: `${pages.length} pages (${bad} with problems), ${collections.length} collections (${thinCollections.length} under 12 titles), ${seasonal.length} seasonal (${thinSeasonal.length} under 8), ${seeAllLinks.size} See-all links (${seeAllIssues.length} with problems), ${searchChecked} searches (${searchIssues.length} thin)`,
+      at: new Date().toISOString(), ms: Date.now() - t0, pages, collections, thinCollections, recall, recallIssues, seasonal, thinSeasonal, seeAllIssues, searchIssues, searchChecked, serviceTotals, library,
+      summary: `${pages.length} pages (${bad} with problems), ${collections.length} collections (${thinCollections.length} under 12 titles), ${recall.length} full collections read deeper (${recallIssues.length} cut short), ${seasonal.length} seasonal (${thinSeasonal.length} under 8), ${seeAllLinks.size} See-all links (${seeAllIssues.length} with problems), ${searchChecked} searches (${searchIssues.length} thin)`,
     };
     return last;
   })().finally(() => { running = null; progress = null; });

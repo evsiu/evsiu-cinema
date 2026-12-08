@@ -16,8 +16,8 @@ import { normName } from '../../shared/catalog/services';
 import { COLLECTIONS, parseDateOverride } from '../../shared/catalog/collections';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
-import { CollectionsService } from '../../server/src/collections';
-import { SeerrClient } from '../../server/src/seerr';
+import { CollectionsService } from '../../server/src/catalog/collections';
+import { SeerrClient } from '../../server/src/upstream/seerr';
 import { IDS } from '../fixtures/jellyfin';
 import { startFakes } from './fakes';
 import { matchOperation, validateQuery, validateResponse } from './seerr-spec';
@@ -189,6 +189,13 @@ describe('GET /api/collections/:id (BFF)', () => {
     const ms = performance.now() - t0;
     expect(again.json().row.items.length).toBe(row.items.length);
     expect(ms).toBeLessThan(50);
+  });
+  it('a collection page is the whole list: a full answer says hasMore, a short one (the end of the list) does not', async () => {
+    const small = (await get('/api/collections/superhero?date=2026-10-20&limit=4', sid)).json() as { row: Row; hasMore: boolean };
+    expect(small.row.items.length).toBeGreaterThanOrEqual(4);
+    expect(small.hasMore).toBe(true);
+    const laika = (await get('/api/collections/laika?limit=100', sid)).json() as { row: Row | null; hasMore: boolean };
+    expect(laika.hasMore).toBe(false);
   });
   it('Movies / Shows: one kind only', async () => {
     const m = (await get('/api/collections/westerns?kind=movie', sid)).json().row as Row;

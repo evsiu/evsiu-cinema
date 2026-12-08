@@ -95,7 +95,7 @@ interface Props {
   onNotify?: () => void;
   /** "Search again" on the not-available state: ask the arr to look once more (episodes: a new EpisodeSearch) */
   onRetry?: () => void;
-  /** "Cancel": stop the fetch and keep nothing (server/src/catalog.ts cancelPrepare); the parent leaves when it is done */
+  /** "Cancel": stop the fetch and keep nothing (server/src/catalog/catalog.ts cancelPrepare); the parent leaves when it is done */
   onCancel?: () => Promise<void> | void;
   /** the swarm finished forming its tick and handing off after "ready": the parent may start the player now */
   onFinished?: () => void;

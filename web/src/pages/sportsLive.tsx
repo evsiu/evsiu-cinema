@@ -1,6 +1,7 @@
 // Sports pulse: the hub's hero carousel + score ticker, shared helpers (the "around the leagues" fetch) and the skeletons that
 // give every sports page a first paint with no layout shift. Data: the same scoreboards the league pages read
 // (source.getScoreboard); nothing is stored. Kids profiles get no games from the source, so nothing shows for them.
+import '../components/subtileSports';
 import { LeagueLogo } from '../components/sportsArt';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';

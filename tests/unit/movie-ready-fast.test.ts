@@ -1,7 +1,7 @@
 // The film-Ready fast path (LiveCatalog.fastMovieLookup): Radarr has the file, Jellyfin lists it N seconds later.
 // Polls come every 2 s (the client's prepare() poll); the lookup is throttled to one Jellyfin search per MOVIE_READY_GAP_MS.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LiveCatalog } from '../../server/src/catalog';
+import { LiveCatalog } from '../../server/src/catalog/catalog';
 
 afterEach(() => vi.useRealTimers());
 

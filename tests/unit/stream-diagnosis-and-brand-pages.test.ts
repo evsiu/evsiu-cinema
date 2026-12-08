@@ -71,6 +71,6 @@ describe('brand pages', () => {
   it('Marvel and DC pages do not share a generic superhero row', () => {
     for (const id of ['marvel', 'dc']) expect(BRANDS.find((b) => b.id === id)?.collections).not.toContain('superhero');
     expect(BRANDS.find((b) => b.id === 'marvel')?.collections).toEqual(['mcu', 'marvel-studios']);
-    expect(BRANDS.find((b) => b.id === 'dc')?.collections).toEqual(['dc']);
+    expect(BRANDS.find((b) => b.id === 'dc')?.collections).toEqual(['dc', 'dc-tv']);
   });
 });

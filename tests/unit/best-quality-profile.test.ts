@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { pickQualityProfile } from '../../server/src/pipeline/episodeget';
+import { isAnimeSeries, pickQualityProfile } from '../../server/src/pipeline/episodeget';
 
 const hasPython = (() => {
   try {
@@ -93,6 +93,48 @@ describe.skipIf(!hasPython)('Best available (4K first): 4K whenever it exists, 1
     const before = JSON.stringify([uhd, hd]);
     build(true);
     expect(JSON.stringify([uhd, hd])).toBe(before);
+  });
+});
+
+describe.skipIf(!hasPython)('Best available (anime): dual audio beats a 4K upscale, a real 4K HDR release still wins', () => {
+  // Sonarr-shaped 4K-first profile: WEB 1080p (group) < WEB 2160p (group), Bluray-1080p not allowed; CF 10 = Dual audio
+  const sonarrBest = { ...uhd, name: 'Best available (4K first)', items: items(['WEB 1080p', 'WEB 2160p']), cutoff: 1002 };
+  function anime(): Built {
+    const py = `
+import json, sys, importlib.util
+spec = importlib.util.spec_from_file_location("bqp", "deploy/truenas/best-quality-profile.py")
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+print(json.dumps(m.build_anime(json.load(sys.stdin), 10)))`;
+    return JSON.parse(execFileSync('python3', ['-I', '-B', '-c', py], { input: JSON.stringify(sonarrBest), cwd: process.cwd() }).toString());
+  }
+  it('puts every allowed 1080p and 2160p quality in ONE group at the top tier, so scores decide between them', () => {
+    const p = anime();
+    expect(p.name).toBe('Best available (anime)');
+    expect(p).not.toHaveProperty('id');
+    const on = p.items.filter((i) => i.allowed) as unknown as { id: number; name: string; items: { quality: { name: string }; allowed: boolean }[] }[];
+    expect(on).toHaveLength(1);
+    expect(on[0]!.items.map((m) => m.quality.name).sort()).toEqual(['WEBDL-1080p', 'WEBDL-2160p', 'WEBRip-1080p', 'WEBRip-2160p']);
+    expect(on[0]!.items.every((m) => m.allowed)).toBe(true);
+    expect(on[0]!.id).toBeGreaterThan(1002);
+    expect(p.cutoff).toBe(on[0]!.id);
+    // the group sits where WEB 2160p was (the top): nothing allowed outranks it
+    expect(p.items.indexOf(on[0] as never)).toBe(sonarrBest.items.findIndex((i) => (i as { name?: string }).name === 'WEB 2160p') - 1);
+  });
+  it('scores Dual audio 1000 and keeps every other score', () => {
+    const p = anime();
+    expect(score(p, 10)).toBe(1000);
+    expect(score(p, 1)).toBe(-10000);
+    expect(score(p, 9)).toBe(5000);
+  });
+  it('the app adds anime with this profile and the anime type', () => {
+    const list = [{ id: 7, name: 'WEB-1080p' }, { id: 9, name: 'Best available (4K first)' }, { id: 10, name: 'Best available (anime)' }];
+    expect(pickQualityProfile(list, true)?.id).toBe(10);
+    expect(pickQualityProfile(list)?.id).toBe(9);
+    expect(pickQualityProfile(list.slice(0, 2), true)?.id).toBe(9);
+    expect(isAnimeSeries({ genres: ['Animation', 'Anime', 'Fantasy'] })).toBe(true);
+    expect(isAnimeSeries({ genres: ['Animation'], originalLanguage: { name: 'Japanese' } })).toBe(true);
+    expect(isAnimeSeries({ genres: ['Animation'], originalLanguage: { name: 'English' } })).toBe(false);
+    expect(isAnimeSeries({ genres: ['Drama'], originalLanguage: { name: 'Japanese' } })).toBe(false);
   });
 });
 

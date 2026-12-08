@@ -42,12 +42,9 @@ export interface CollectionPlanOptions {
   concurrency?: number;
 }
 
-/** a collection with fewer exact matches than this is topped up with same-genre, well-rated titles (never beyond it) */
-const TOP_UP_BELOW = 24;
 /** how many more discover pages a list whose recipe filters after the fetch may read, and the size of a full page */
 const DEEP_PAGES = 4;
 const DISCOVER_PAGE_SIZE = 20;
-const exactCount = (lists: { items: { key: string }[] }[]): number => new Set(lists.flatMap((l) => l.items.map((c) => c.key))).size;
 
 /** the year of a candidate's release / first-air date ('' when undated) */
 const yearKey = (c: Candidate): string => (c.date ?? '').slice(0, 4);
@@ -244,34 +241,12 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
       }
     }
   }
-  // A narrow recipe (keywords AND a genre, or a high rating bar) can come back with a handful of titles. Top it up with the same
-  // genre without the keywords / with half the vote floor, ranked after the exact matches — a collection is never a sparse shelf.
-  if (!curated && !s.titles?.length && !s.seeds?.length && (s.keywords?.length || s.voteAverageGte) && exactCount(lists) < TOP_UP_BELOW) {
-    const relaxed: DiscoverQuery[] = [];
-    for (const kind of kinds) {
-      const kq = (kind === 'movie' ? s.movie : s.tv)!;
-      if (!kq.genres) continue; // no genre to hold on to: relaxing would be an arbitrary popular list
-      const floor = kind === 'movie' ? s.votes?.movie ?? FLOORS.movie : s.votes?.tv ?? FLOORS.tv;
-      const lte = s.released?.lte && s.released.lte < today ? s.released.lte : today;
-      for (let pg = 1; pg <= 2; pg++)
-        relaxed.push({
-          kind, sortBy: 'vote_average.desc', region: o.region ?? 'US', genres: kq.genres,
-          ...(s.runtime?.gte ? { runtimeGte: s.runtime.gte } : {}), ...(s.runtime?.lte ? { runtimeLte: s.runtime.lte } : {}),
-          voteAverageGte: Math.max(6.5, (s.voteAverageGte ?? 7) - 0.3), voteCountGte: Math.max(kind === 'movie' ? 500 : 150, Math.round(floor / 2)), dateLte: lte,
-          ...(s.released?.gte ? { dateGte: s.released.gte } : {}), ...(o.kids ? { certLte: kidsCeiling(kind, o.kidsMaxCert) } : {}), page: pg,
-        });
-    }
-    const more = await Promise.all(relaxed.map((q) => lim(() => b.discover(q)).catch(() => [] as Candidate<D>[])));
-    // only enough to reach a shelf's worth, best rated first, and only titles that fit the recipe's genre rules: the exact matches stay the collection
-    const need = TOP_UP_BELOW - exactCount(lists);
-    const have = new Set(lists.flatMap((l) => l.items.map((c) => c.key)));
-    const extra = more.flat().filter((c) => !have.has(c.key) && kinds.includes(c.kind) && fitsRecipe(def, c) && released(c) && certOk(c)).slice(0, Math.max(0, need));
-    if (extra.length) lists.push({ source: 'relaxed', weight: WEIGHTS.category * 0.4, items: extra });
-  }
+  // No top-up: a narrow recipe (keywords AND a genre, a high rating bar) shows only its exact matches. Padding it with same-genre titles put
+  // non-Christmas romances under "Festive Romance"; a row with fewer than 4 real matches is hidden instead.
   if (!lists.some((l) => l.items.length)) return null;
   const limit = o.limit ?? 20;
   const floors = { movie: s.votes?.movie ?? FLOORS.movie, tv: s.votes?.tv ?? FLOORS.tv };
-  let items = fuse(lists, { now: o.now, floors, languages: s.languages?.length ? s.languages : ['en'], filter: (c) => kinds.includes(c.kind) && fitsRecipe(def, c), limit: Math.max(limit, 40), maxPerCollection: s.order === 'release' || s.titles || def.group === 'studios' ? 99 : 2 });
+  let items = fuse(lists, { now: o.now, floors, languages: s.languages?.length ? s.languages : ['en'], filter: (c) => kinds.includes(c.kind) && fitsRecipe(def, c), limit: Math.max(limit, 40), maxPerCollection: s.order === 'release' || s.titles || def.group === 'studios' || limit > 100 ? 99 : 2 });
   if (s.order === 'release') items = items.slice().sort((a, b2) => (a.date ?? '9999') < (b2.date ?? '9999') ? -1 : (a.date ?? '9999') > (b2.date ?? '9999') ? 1 : 0);
   else if (s.titles && !curated) {
     // a curated list keeps its own order (most recent winner first)

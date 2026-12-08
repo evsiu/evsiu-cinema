@@ -9,8 +9,7 @@
     "xmas",
     "christmas movies",
     "christmas films",
-    "christmas shows",
-    "holiday movies"
+    "christmas shows"
    ],
    "strong": [
     "christmas",
@@ -26,11 +25,7 @@
    "weak": [
     "santa",
     "elf",
-    "elves",
     "reindeer",
-    "carol",
-    "carols",
-    "snow",
     "mistletoe",
     "sleigh",
     "north pole",
@@ -56,7 +51,7 @@
    "season": {
     "from": "11-25",
     "to": "12-31"
-  },
+   },
    "blurb": "Trees, snow, Santa and everything in between.",
    "related": [
     "holiday",
@@ -100,7 +95,7 @@
    "season": {
     "from": "11-10",
     "to": "01-05"
-  },
+   },
    "blurb": "Seasonal favourites for the holidays.",
    "related": [
     "christmas",
@@ -132,10 +127,8 @@
     "witches",
     "ghost",
     "haunted",
-    "costume",
     "haunting",
-    "spooky",
-    "monster"
+    "spooky"
    ],
    "keywords": [
     "halloween",
@@ -146,7 +139,7 @@
    "season": {
     "from": "10-01",
     "to": "10-31"
-  },
+   },
    "blurb": "Spooky season picks, from family-friendly to full fright.",
    "related": [
     "horror",
@@ -170,11 +163,7 @@
    ],
    "weak": [
     "turkey dinner",
-    "family dinner",
-    "harvest",
-    "pumpkin pie",
-    "dysfunctional family",
-    "family reunion"
+    "pumpkin pie"
    ],
    "keywords": [
     "thanksgiving"
@@ -183,7 +172,7 @@
     "event": "thanksgiving",
     "before": 14,
     "after": 1
-  },
+   },
    "blurb": "Family dinners, travel chaos and gratitude.",
    "related": [
     "family-night",
@@ -211,10 +200,7 @@
     "love",
     "romance",
     "romantic",
-    "date",
-    "wedding",
-    "crush",
-    "heart"
+    "wedding"
    ],
    "genres": [
     "Romance"
@@ -225,7 +211,7 @@
    "season": {
     "from": "02-01",
     "to": "02-15"
-  },
+   },
    "blurb": "Love stories for February.",
    "related": [
     "romcom",
@@ -242,15 +228,10 @@
    ],
    "strong": [
     "easter",
-    "easter bunny",
-    "resurrection",
-    "lent"
+    "easter bunny"
    ],
    "weak": [
-    "spring",
-    "bunny",
-    "egg hunt",
-    "passion"
+    "egg hunt"
    ],
    "keywords": [
     "easter",
@@ -260,7 +241,7 @@
     "event": "easter",
     "before": 10,
     "after": 1
-  },
+   },
    "blurb": "Spring, family and faith.",
    "related": [
     "family-night",
@@ -284,14 +265,10 @@
     "new year's eve",
     "new year's day",
     "nye",
-    "countdown",
     "midnight kiss"
    ],
    "weak": [
-    "resolution",
-    "resolutions",
-    "fresh start",
-    "party"
+    "resolutions"
    ],
    "keywords": [
     "new year's eve",
@@ -300,7 +277,7 @@
    "season": {
     "from": "12-26",
     "to": "01-03"
-  },
+   },
    "blurb": "Countdowns, resolutions and fresh starts.",
    "related": [
     "christmas",
@@ -315,7 +292,6 @@
     "chanukah",
     "hannukah",
     "hanukah",
-    "jewish holiday",
     "festival of lights"
    ],
    "strong": [
@@ -326,20 +302,18 @@
     "festival of lights"
    ],
    "weak": [
-    "jewish",
     "latkes",
     "maccabee",
     "maccabees"
    ],
    "keywords": [
-    "hanukkah",
-    "jewish"
+    "hanukkah"
    ],
    "season": {
     "event": "hanukkah",
     "before": 3,
     "after": 1
-  },
+   },
    "blurb": "Eight nights of light.",
    "related": [
     "christmas",
@@ -361,22 +335,16 @@
     "rangoli"
    ],
    "weak": [
-    "festival of lights",
-    "bollywood",
-    "indian family",
-    "hindu",
-    "lamps",
-    "fireworks"
+    "festival of lights"
    ],
    "keywords": [
-    "diwali",
-    "bollywood"
+    "diwali"
    ],
    "season": {
     "event": "diwali",
     "before": 7,
     "after": 3
-  },
+   },
    "blurb": "The festival of lights, on screen.",
    "related": [
     "foreign-language",
@@ -403,11 +371,7 @@
    ],
    "weak": [
     "dragon dance",
-    "dumplings",
-    "family reunion",
-    "lantern festival",
-    "mandarin",
-    "cantonese"
+    "lantern festival"
    ],
    "keywords": [
     "chinese new year",
@@ -417,7 +381,7 @@
     "event": "lunar-new-year",
     "before": 5,
     "after": 4
-  },
+   },
    "blurb": "Reunion dinners, red envelopes and dragon dances.",
    "related": [
     "martial-arts",
@@ -446,12 +410,8 @@
     "declaration of independence"
    ],
    "weak": [
-    "fireworks",
-    "patriot",
-    "patriotic",
     "founding fathers",
-    "revolutionary war",
-    "barbecue"
+    "revolutionary war"
    ],
    "keywords": [
     "independence day",
@@ -460,7 +420,7 @@
    "season": {
     "from": "06-28",
     "to": "07-05"
-  },
+   },
    "blurb": "Fireworks, flags and founding stories.",
    "related": [
     "war",
@@ -473,18 +433,13 @@
    "group": "holidays",
    "aliases": [
     "mothers day",
-    "mother's day movies",
-    "moms",
-    "mom"
+    "mother's day movies"
    ],
    "strong": [
     "mother's day",
     "mothers day"
    ],
    "weak": [
-    "mother",
-    "mothers",
-    "mom",
     "motherhood",
     "single mother"
    ],
@@ -496,7 +451,7 @@
     "event": "mothers-day",
     "before": 7,
     "after": 0
-  },
+   },
    "blurb": "For mums, grandmas and the mothers we choose.",
    "related": [
     "family-night",
@@ -509,21 +464,14 @@
    "group": "holidays",
    "aliases": [
     "fathers day",
-    "father's day movies",
-    "dads",
-    "dad"
+    "father's day movies"
    ],
    "strong": [
     "father's day",
     "fathers day"
    ],
    "weak": [
-    "father",
-    "dad",
-    "daddy",
-    "fatherhood",
-    "father and son",
-    "father and daughter"
+    "fatherhood"
    ],
    "keywords": [
     "father's day",
@@ -534,7 +482,7 @@
     "event": "fathers-day",
     "before": 7,
     "after": 0
-  },
+   },
    "blurb": "Dads on screen: tough, tender and terrible at directions.",
    "related": [
     "family-night",
@@ -548,7 +496,6 @@
    "aliases": [
     "st patricks day",
     "saint patricks day",
-    "irish",
     "st patrick"
    ],
    "strong": [
@@ -559,20 +506,15 @@
     "shamrock"
    ],
    "weak": [
-    "ireland",
-    "irish",
-    "dublin",
-    "pub",
-    "celtic"
+    "shamrock"
    ],
    "keywords": [
-    "st. patrick's day",
-    "ireland"
+    "st. patrick's day"
    ],
    "season": {
     "from": "03-10",
     "to": "03-18"
-  },
+   },
    "blurb": "Ireland, leprechauns and pints.",
    "related": [
     "laugh-out-loud"
@@ -583,7 +525,6 @@
    "label": "Black Friday",
    "group": "holidays",
    "aliases": [
-    "shopping",
     "holiday shopping"
    ],
    "strong": [
@@ -604,7 +545,7 @@
     "event": "black-friday",
     "before": 7,
     "after": 0
-  },
+   },
    "blurb": "Retail chaos.",
    "related": [
     "thanksgiving",
@@ -618,8 +559,7 @@
    "aliases": [
     "ramadan",
     "eid",
-    "eid al-fitr",
-    "muslim holiday"
+    "eid al-fitr"
    ],
    "strong": [
     "ramadan",
@@ -629,14 +569,10 @@
     "iftar"
    ],
    "weak": [
-    "muslim",
-    "mosque",
-    "islam",
-    "islamic"
+    "iftar"
    ],
    "keywords": [
-    "ramadan",
-    "islam"
+    "ramadan"
    ],
    "blurb": "Stories of faith, family and festivity.",
    "related": [
@@ -648,7 +584,6 @@
    "label": "Summer vacation",
    "group": "styles",
    "aliases": [
-    "summer",
     "summer movies",
     "summer holiday",
     "summer break",
@@ -682,7 +617,7 @@
    "season": {
     "from": "06-01",
     "to": "08-31"
-  },
+   },
    "blurb": "Sun, sand and long days.",
    "related": [
     "road-trip",
@@ -724,7 +659,7 @@
    "season": {
     "from": "12-01",
     "to": "02-29"
-  },
+   },
    "blurb": "Cosy up with something snowy.",
    "related": [
     "christmas",
@@ -758,7 +693,7 @@
    "season": {
     "from": "03-01",
     "to": "05-31"
-  },
+   },
    "blurb": "New growth and fresh starts.",
    "related": [
     "easter",
@@ -795,7 +730,7 @@
    "season": {
     "from": "09-01",
     "to": "11-30"
-  },
+   },
    "blurb": "Cosy small towns and falling leaves.",
    "related": [
     "cozy",
@@ -809,11 +744,9 @@
    "group": "moods",
    "aliases": [
     "cosy",
-    "comfort",
     "comfort watch",
     "comfort movies",
     "cozy movies",
-    "warm",
     "heartwarming",
     "snuggle"
    ],
@@ -1178,8 +1111,7 @@
     "action movies",
     "explosive",
     "adrenaline",
-    "blockbuster",
-    "fast and furious"
+    "blockbuster"
    ],
    "strong": [
     "action-packed",
@@ -1265,7 +1197,6 @@
    "group": "occasions",
    "aliases": [
     "date night",
-    "date",
     "date movies",
     "romantic",
     "romance night",
@@ -1328,8 +1259,6 @@
     "children",
     "adventure",
     "animated",
-    "pixar",
-    "disney",
     "sing-along",
     "heartwarming",
     "siblings"
@@ -1442,14 +1371,11 @@
    "label": "Game night",
    "group": "occasions",
    "aliases": [
-    "party",
     "party movies",
     "group watch",
     "with friends",
     "friends night",
-    "movie marathon",
-    "marathon",
-    "binge"
+    "movie marathon"
    ],
    "strong": [
     "game night",
@@ -1480,10 +1406,8 @@
    "group": "occasions",
    "aliases": [
     "rainy",
-    "rain",
     "sick day",
     "lazy sunday",
-    "sunday",
     "lazy day",
     "stay in"
    ],
@@ -1547,13 +1471,10 @@
    "label": "Background watch",
    "group": "occasions",
    "aliases": [
-    "background",
     "chill",
     "relaxing",
     "calm",
-    "nature",
     "ambient",
-    "sleep",
     "bedtime",
     "soothing"
    ],
@@ -1649,10 +1570,8 @@
     "time loop",
     "time machine",
     "time-travel",
-    "back to the future",
     "time traveler",
-    "time traveller",
-    "groundhog"
+    "time traveller"
    ],
    "strong": [
     "time travel",
@@ -1846,7 +1765,6 @@
     "zombie",
     "zombies",
     "undead",
-    "walking dead",
     "zombie apocalypse",
     "outbreak",
     "infected"
@@ -2063,7 +1981,6 @@
     "payback",
     "vigilante",
     "revenge thriller",
-    "avenge",
     "retribution"
    ],
    "strong": [
@@ -2304,37 +2221,19 @@
    "aliases": [
     "superheroes",
     "super hero",
-    "super heroes",
-    "marvel",
-    "dc",
-    "comic book",
-    "comic-book",
-    "caped",
-    "vigilante hero",
-    "heroes",
-    "mcu"
+    "super heroes"
    ],
    "strong": [
     "superhero",
     "superheroes",
     "super hero",
-    "comic book",
-    "comic-book",
     "superpowers",
     "super powers"
    ],
    "weak": [
-    "marvel",
-    "dc comics",
-    "mutant",
-    "masked",
-    "avenger",
-    "avengers",
-    "justice league",
-    "powers",
-    "hero",
-    "sidekick",
-    "villain"
+    "superheroine",
+    "caped crusader",
+    "secret identity"
    ],
    "genres": [
     "Action",
@@ -2342,9 +2241,7 @@
     "Fantasy"
    ],
    "keywords": [
-    "superhero",
-    "based on comic",
-    "super power"
+    "superhero"
    ],
    "blurb": "Capes, powers and big villains.",
    "related": [
@@ -2409,12 +2306,10 @@
    "aliases": [
     "slasher",
     "slasher movies",
-    "killer",
     "serial killer",
     "masked killer",
     "final girl",
-    "stalk and slash",
-    "scream"
+    "stalk and slash"
    ],
    "strong": [
     "slasher",
@@ -2522,11 +2417,8 @@
     "murder mysteries",
     "detective",
     "detectives",
-    "mystery",
-    "mysteries",
     "cozy mystery",
     "locked room",
-    "clue",
     "sleuth"
    ],
    "strong": [
@@ -2626,12 +2518,10 @@
     "spy movies",
     "espionage",
     "secret agent",
-    "agents",
     "cia",
     "mi6",
     "kgb",
     "cold war",
-    "bond",
     "assassin"
    ],
    "strong": [
@@ -2885,12 +2775,6 @@
     "animated movies",
     "animation movies",
     "cartoons",
-    "pixar",
-    "disney",
-    "anime",
-    "studio ghibli",
-    "ghibli",
-    "dreamworks",
     "stop motion",
     "stop-motion",
     "claymation"
@@ -2898,7 +2782,6 @@
    "strong": [
     "animated",
     "animation",
-    "pixar",
     "stop motion",
     "stop-motion",
     "claymation",
@@ -2906,9 +2789,6 @@
    ],
    "weak": [
     "cartoon",
-    "disney",
-    "dreamworks",
-    "ghibli",
     "hand-drawn",
     "computer animated",
     "talking toys"
@@ -2929,6 +2809,39 @@
    "genreOnly": true
   },
   {
+   "id": "anime",
+   "label": "Anime",
+   "group": "styles",
+   "aliases": [
+    "anime series",
+    "anime movies",
+    "japanese animation",
+    "manga adaptation"
+   ],
+   "strong": [
+    "anime"
+   ],
+   "weak": [
+    "isekai",
+    "shonen",
+    "shoujo",
+    "shojo",
+    "mecha"
+   ],
+   "genres": [
+    "Animation"
+   ],
+   "keywords": [
+    "anime"
+   ],
+   "blurb": "Japanese animation, films and series.",
+   "related": [
+    "animation",
+    "martial-arts",
+    "fantasy-quest"
+   ]
+  },
+  {
    "id": "sports-movies",
    "label": "Sports",
    "group": "real",
@@ -2946,9 +2859,7 @@
     "hockey",
     "golf",
     "tennis",
-    "athlete",
-    "coach",
-    "team"
+    "athlete"
    ],
    "strong": [
     "sports",
@@ -3156,12 +3067,10 @@
     "nature",
     "wildlife",
     "animals",
-    "planet earth",
     "ocean",
     "oceans",
     "safari",
     "natural world",
-    "earth",
     "environment",
     "climate"
    ],
@@ -3213,7 +3122,6 @@
     "medieval",
     "victorian",
     "roman",
-    "rome",
     "royal",
     "royals",
     "monarchy"
@@ -3264,8 +3172,6 @@
    "aliases": [
     "travel",
     "travelogue",
-    "journey",
-    "trip",
     "world travel",
     "abroad",
     "vacation",
@@ -3318,8 +3224,7 @@
     "foodie",
     "restaurant",
     "culinary",
-    "kitchen",
-    "bake off"
+    "kitchen"
    ],
    "strong": [
     "chef",
@@ -3361,9 +3266,6 @@
     "concerts",
     "concert film",
     "rockumentary",
-    "band",
-    "bands",
-    "rock",
     "rock and roll",
     "hip hop",
     "jazz",
@@ -3463,61 +3365,41 @@
     "foreign",
     "foreign films",
     "foreign language",
+    "foreign language films",
     "subtitled",
-    "subtitles",
     "world cinema",
     "international",
-    "korean",
+    "international films",
+    "non english",
     "k-drama",
     "kdrama",
-    "japanese",
-    "french",
-    "spanish",
-    "german",
-    "italian",
-    "bollywood",
-    "hindi",
-    "chinese",
-    "turkish",
-    "scandinavian",
-    "nordic noir",
-    "anime"
-   ],
-   "strong": [
-    "foreign language",
-    "world cinema",
-    "international",
-    "k-drama",
-    "kdrama",
-    "bollywood",
     "nordic noir"
    ],
-   "weak": [
-    "korean",
-    "japanese",
-    "french",
-    "spanish",
-    "german",
-    "italian",
-    "hindi",
-    "mandarin",
-    "cantonese",
-    "turkish",
-    "swedish",
-    "danish",
-    "norwegian",
-    "subtitled"
+   "strong": [
+    "k-drama",
+    "kdrama",
+    "nordic noir",
+    "foreign language film"
    ],
-   "keywords": [
-    "foreign language",
-    "korean",
-    "bollywood"
-   ],
+   "weak": [],
+   "keywords": [],
    "blurb": "Cinema from everywhere.",
    "related": [
     "diwali",
     "lunar-new-year"
-   ]
+   ],
+   "nonEnglish": true,
+   "languages": [
+    "ko",
+    "ja",
+    "es",
+    "fr",
+    "hi",
+    "de",
+    "it",
+    "zh"
+   ],
+   "aliasWords": false
   },
   {
    "id": "cult-classics",
@@ -3758,8 +3640,6 @@
     "anthologies",
     "short stories",
     "episodic",
-    "twilight zone",
-    "black mirror",
     "portmanteau"
    ],
    "strong": [
@@ -3793,7 +3673,6 @@
     "mini-series",
     "limited series",
     "event series",
-    "binge",
     "bingeable",
     "one season",
     "prestige tv"
@@ -3831,8 +3710,6 @@
     "game show",
     "talent show",
     "dating show",
-    "survivor",
-    "bake off",
     "baking show",
     "cooking show",
     "contest"
@@ -3921,7 +3798,6 @@
     "prison",
     "jailbreak",
     "prison break",
-    "escape",
     "prison movies",
     "convict",
     "inmate",
@@ -3978,7 +3854,6 @@
     "survival thriller",
     "deserted island",
     "shipwreck",
-    "mountain",
     "climbing"
    ],
    "strong": [
@@ -4031,7 +3906,6 @@
     "expedition",
     "explorers",
     "jungle",
-    "indiana jones",
     "pirates",
     "pirate",
     "swashbuckler",
@@ -4085,11 +3959,7 @@
     "monster",
     "creature feature",
     "creature",
-    "godzilla",
     "kaiju",
-    "frankenstein",
-    "dracula",
-    "mummy",
     "witches",
     "witch"
    ],
@@ -4148,9 +4018,7 @@
     "androids",
     "cyborg",
     "machines",
-    "sentient machine",
-    "terminator",
-    "matrix"
+    "sentient machine"
    ],
    "strong": [
     "robot",

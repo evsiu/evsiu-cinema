@@ -3,8 +3,8 @@
 // stops being protected. A Maintainerr rule then excludes anything carrying the tag (MAINTAINERR.md has the rule set).
 // Endpoints (contracts/radarr-openapi.json, contracts/sonarr-openapi.json; tests/contract/round5.test.ts):
 //   GET/POST /api/v3/tag · GET /api/v3/movie · PUT /api/v3/movie/editor · GET /api/v3/series · PUT /api/v3/series/editor
-import type { ProtectedTitle } from '../../shared/protect';
-import type { Config } from './config';
+import type { ProtectedTitle } from '../../../shared/protect';
+import type { Config } from '../config';
 
 interface ArrTag {
   id: number;

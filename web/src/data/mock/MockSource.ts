@@ -1049,7 +1049,7 @@ export class MockSource implements CinemaSource {
   }
 
   /**
-   * "Cancel" on the Preparing screen, as the BFF does it (server/src/catalog.ts cancelPrepare): stop the fetch and keep nothing. A title (or
+   * "Cancel" on the Preparing screen, as the BFF does it (server/src/catalog/catalog.ts cancelPrepare): stop the fetch and keep nothing. A title (or
    * episode) the library already holds is kept; for a show, the episodes already in the library stay and are counted.
    */
   async cancelPrepare(title: TitleSummary, opts: { lane?: Lane; episodeId?: string; season?: number } = {}): Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }> {

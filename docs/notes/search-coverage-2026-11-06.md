@@ -9,12 +9,12 @@ Line numbers are on `rel-zj` (before this branch). Every row is covered by a tes
 
 | # | What | Where (rel-zj) | Effect | Fix on this branch |
 |---|------|----------------|--------|--------------------|
-| 1 | Obtainable side of a search reads **one** Seerr search page (20 mixed results: movies, shows and people) | `server/src/catalog.ts:1260` `this.cs.search(q, seerrUserId)` | About 10 to 12 movies for "christmas". **Root cause of "12" when the Seerr keyword path is not taken.** | `SearchService` pool reads 3 pages per step, extended on load-more up to 30 pages (`server/src/search-service.ts`, `pool`, `buildSources`) |
-| 2 | Library side is a Jellyfin **title-only** `searchTerm` capped at 30 | `server/src/catalog.ts:1260` `searchTerm: q, limit: 30` | Library films that mention Christmas only in overview, tags, genre or studio are missed; more than 30 title matches are cut | Whole library read into a per-user index (`libraryAll`, pages of 500), searched on title, original title, tagline, overview, genres, tags, keywords, studios, people, collection (`search-service.ts` `library()`, `shared/search/engine.ts`) |
+| 1 | Obtainable side of a search reads **one** Seerr search page (20 mixed results: movies, shows and people) | `server/src/catalog/catalog.ts:1260` `this.cs.search(q, seerrUserId)` | About 10 to 12 movies for "christmas". **Root cause of "12" when the Seerr keyword path is not taken.** | `SearchService` pool reads 3 pages per step, extended on load-more up to 30 pages (`server/src/catalog/search-service.ts`, `pool`, `buildSources`) |
+| 2 | Library side is a Jellyfin **title-only** `searchTerm` capped at 30 | `server/src/catalog/catalog.ts:1260` `searchTerm: q, limit: 30` | Library films that mention Christmas only in overview, tags, genre or studio are missed; more than 30 title matches are cut | Whole library read into a per-user index (`libraryAll`, pages of 500), searched on title, original title, tagline, overview, genres, tags, keywords, studios, people, collection (`search-service.ts` `library()`, `shared/search/engine.ts`) |
 | 3 | Hard `slice(0, 40)` on movies and shows | `shared/search/rank.ts:141-142` | When the Seerr keyword/discover path works, 40 is the ceiling, silently. **Second root cause of "12 / 40".** | Slices removed; the page builder pages with totals (`shared/search/page.ts`) |
 | 4 | Search answer has no total, no page, no "load more"; UI prints "Movies" with a count of what was cut | `shared/types.ts` `SearchResults`, `web/src/pages/Search.tsx` `Group` | A person cannot tell 12 of 12 from 12 of 90 | `SearchPage` with `total`, `counts`, `hasMore`; UI shows "N results", library and available counts, Load more on D-pad Down / scroll |
-| 5 | Browse "On your NAS" read 200 items and page 2 was empty | `server/src/catalog.ts:963-972` (`limit: 200`, `page > 1 ? []`) | A library over 200 titles is not browsable | Browse nas branch pages the whole library snapshot, 60 per page, with total and hasMore |
-| 6 | Home "Ready to play" is the newest 20, with no See all | `server/src/catalog.ts:693,727` (`latest(..., 20)`), `shared/rows.ts` `readyRow` | New additions beyond 20 are unreachable from Home | `READY_ROW_MAX = 60` plus `seeAll: /browse?where=nas&sort=added` |
+| 5 | Browse "On your NAS" read 200 items and page 2 was empty | `server/src/catalog/catalog.ts:963-972` (`limit: 200`, `page > 1 ? []`) | A library over 200 titles is not browsable | Browse nas branch pages the whole library snapshot, 60 per page, with total and hasMore |
+| 6 | Home "Ready to play" is the newest 20, with no See all | `server/src/catalog/catalog.ts:693,727` (`latest(..., 20)`), `shared/rows.ts` `readyRow` | New additions beyond 20 are unreachable from Home | `READY_ROW_MAX = 60` plus `seeAll: /browse?where=nas&sort=added` |
 | 7 | No theme or holiday concept; "xmas", "christmas movies", "holiday" find different sets | n/a | "Search must work by themes and holidays" not met | `shared/search/themes.json` (92 themes), synonym layer, theme keyword discover, theme landing pages |
 | 8 | Only fuzzy title matching; no stemming, synonyms or accent folding | `shared/search/fuzzy.ts` | "christmases", "xmas", "rom com", "wwii" miss | `shared/search/text.ts` (fold, stem, synonyms), prefix and typo tiers in the index |
 | 9 | Search results cached per query for 5 minutes with no invalidation on library events | `jf.userCached('search:...')` at `catalog.ts:1260` | A title that just finished importing is not searchable for up to 5 minutes | Library snapshot TTL 5 min **and** `invalidateLibrary()` hooked into `invalidateIndex` and `onTruthChange` |
@@ -53,15 +53,15 @@ Shared (also used by the demo):
 
 Server:
 
-* `server/src/search-service.ts` (new): per-user library snapshot (all of Jellyfin, ghosts, duplicates and kids-disallowed items dropped and counted),
+* `server/src/catalog/search-service.ts` (new): per-user library snapshot (all of Jellyfin, ghosts, duplicates and kids-disallowed items dropped and counted),
   `KeywordStore` (TMDB keyword ids by name via Seerr `/search/keyword`, cached in `CACHE_DIR/search-keywords.json`, 30 day TTL, 3 day miss TTL),
   obtainable `Pool` (multi-search for the query and theme labels, theme keyword discover movie and tv, studio and keyword catalogues, genre discover;
   3 pages per step, up to 30 on load-more; cached 10 minutes, 60 entries, single-flight), `search`, `themeList`.
-* `server/src/catalog.ts`: `searchPage`, `themeList`, `seasonalRows` (up to two in-season shelves with at least 4 titles, shortest window first, See all
+* `server/src/catalog/catalog.ts`: `searchPage`, `themeList`, `seasonalRows` (up to two in-season shelves with at least 4 titles, shortest window first, See all
   to `/theme/:id`), `coverage`, per-rail stats (returned / eligible / dropped reasons), `READY_ROW_MAX = 60`, Browse nas paging. The legacy `/api/search`
   stays for old clients: plain, theme and genre queries delegate to the new pipeline (up to 120 in one answer); structured queries keep the discover path
   without the 40 cut.
-* `server/src/jellyfin.ts` `libraryAll`; `server/src/app.ts` routes.
+* `server/src/upstream/jellyfin.ts` `libraryAll`; `server/src/app.ts` routes.
 
 Web:
 

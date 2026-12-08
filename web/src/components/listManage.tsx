@@ -3,7 +3,7 @@
 //   · "Clear all" asks in an in-app panel (D-pad friendly, no browser confirm()) before it empties the list;
 //   · Hold-Select on a card also offers Remove (subtileRegistry);
 //   · a removal shows an Undo toast for 6 s (a pointer / touch button; a remote relies on the title returning when it is watched again).
-// None of this deletes media, watched marks or resume points: the server only stores a per-profile "dismissed" marker (server/src/catalog.ts).
+// None of this deletes media, watched marks or resume points: the server only stores a per-profile "dismissed" marker (server/src/catalog/catalog.ts).
 import { useCallback, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Focusable, FocusSection } from '../nav/spatial';

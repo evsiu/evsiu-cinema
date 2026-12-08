@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SeerrClient } from '../../server/src/seerr';
+import { SeerrClient } from '../../server/src/upstream/seerr';
 
 describe('SeerrClient.callStats', () => {
   it('counts calls, the last hour and the busiest minute', async () => {

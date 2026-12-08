@@ -18,8 +18,8 @@ import { ItemFields, ItemSortBy, SortOrder } from '@jellyfin/sdk/lib/generated-c
 import type { LiveChannel, LiveInfo, LiveProgram, Recording, RecordingsData, SeriesTimer, SportsEvent, Timer } from '../../../shared/types';
 import { linkSportsToGuide } from '../../../shared/live/guide';
 import type { SwrCache } from '../../../shared/swr';
-import type { JellyfinAdapter } from '../jellyfin';
-import { jfChannelLogo, jfImg, recStillImg } from '../map';
+import type { JellyfinAdapter } from '../upstream/jellyfin';
+import { jfChannelLogo, jfImg, recStillImg } from '../catalog/map';
 import { HttpError } from '../errors';
 
 export interface LiveSession {

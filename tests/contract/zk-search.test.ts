@@ -140,7 +140,7 @@ describe('search "christmas": nothing is cut', () => {
   it('the legacy GET /api/search answers far more than the old 12 / 40', async () => {
     const r = await get<SearchResults>('/api/search?q=christmas');
     expect(r.movies.length).toBeGreaterThanOrEqual(60);
-    expect(r.shows.length).toBe(20);
+    expect(r.shows.length + (r.top?.type === 'title' && r.top.title.kind === 'show' ? 1 : 0)).toBe(20);
     expect(r.totals!.movies).toBeGreaterThanOrEqual(60);
   });
 });

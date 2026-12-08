@@ -5,13 +5,13 @@
 //   • when an item (re)appears under a new id, the ledger's state is written back into Jellyfin's UserData
 //     (POST /UserItems/{itemId}/UserData), so every client resumes at the right place;
 //   • Continue Watching / Up Next include titles that are NOT on the NAS any more ("On demand").
-import type { BaseItemDto } from './jellyfin';
-import { resumeStart } from '../../shared/resume';
-import { holdResumePoint, mapResumePosition, reachedResumePoint, serverStamp } from '../../shared/resume-guard';
+import type { BaseItemDto } from '../upstream/jellyfin';
+import { resumeStart } from '../../../shared/resume';
+import { holdResumePoint, mapResumePosition, reachedResumePoint, serverStamp } from '../../../shared/resume-guard';
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { acceptReport, episodeKey, episodeKeys, keepEntries, movieKey, needsWriteBack, parseKey, resumable, rowActivity, showPlace, titleKeyOf, userDataFor, type LedgerEvent, type LedgerRow, type ShowPlace } from '../../shared/ledger';
-import type { JellyfinAdapter } from './jellyfin';
-import type { ProgressLedger } from './state';
+import { acceptReport, episodeKey, episodeKeys, keepEntries, movieKey, needsWriteBack, parseKey, resumable, rowActivity, showPlace, titleKeyOf, userDataFor, type LedgerEvent, type LedgerRow, type ShowPlace } from '../../../shared/ledger';
+import type { JellyfinAdapter } from '../upstream/jellyfin';
+import type { ProgressLedger } from '../state';
 import type { IndexedItem } from './tmdbindex';
 
 export interface PlayMeta {

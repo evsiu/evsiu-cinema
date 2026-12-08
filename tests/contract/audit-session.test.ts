@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
-import { runCatalogAudit } from '../../server/src/catalog-audit';
+import { runCatalogAudit } from '../../server/src/catalog/catalog-audit';
 import { IDS } from '../fixtures/jellyfin';
 import { startFakes } from './fakes';
 
@@ -45,6 +45,6 @@ describe('audit session', () => {
     const kidsPages = r.pages.filter((p) => p.page.startsWith('Kids · '));
     expect(kidsPages.length).toBeGreaterThan(3);
     expect(kidsPages.flatMap((p) => p.problems.filter((x) => /ceiling|unrated/.test(x)))).toEqual([]);
-    expect(r.seeAllIssues).toEqual([]); // every See all opens a non-empty list, and a service page's stays on its service
+    expect(r.seeAllIssues, JSON.stringify(r.seeAllIssues)).toEqual([]); // every See all opens a non-empty list, and a service page's stays on its service
   }, 120_000);
 });
