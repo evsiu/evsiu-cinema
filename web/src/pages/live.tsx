@@ -3,7 +3,7 @@
 // Source-agnostic: whatever Jellyfin's Live TV has — antenna channels through an HDHomeRun, free streaming channels
 // from an M3U playlist — with its XMLTV / Schedules Direct guide and DVR timers.
 import '../styles/sports.css';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { createWarmScheduler, type WarmScheduler } from '../../../shared/live/warm';
 import { guideWindow, moveFocus, programBox, programIndexAt, programsBetween, SLOT_MS, visibleRows, type GuideFocus } from '../../../shared/live/guide';
@@ -107,6 +107,12 @@ export function LivePage() {
             <Focusable className={`chip icon${favOnly ? ' on' : ''}`} selected={favOnly} onEnter={() => setFavOnly((x) => !x)} testId="live-fav-only" label="Favorites only" title="Favorites only">
               ★ <span className="sp-tool-label">Favorites</span>
             </Focusable>
+            {/* holds Multiview's place until the channels arrive, so the bar does not jump when it appears */}
+            {!data && (
+              <span className="chip icon" aria-hidden="true" style={{ visibility: 'hidden' }}>
+                <Icon name="grid4" size={18} /> <span className="sp-tool-label">Multiview</span>
+              </span>
+            )}
             {mvList.length >= 2 && (
               <Focusable className="chip icon" onEnter={() => nav(`/multiview?ids=${mvList.map(encodeURIComponent).join(',')}`)} testId="live-multiview" label="Multiview" title="Multiview">
                 <Icon name="grid4" size={18} /> <span className="sp-tool-label">Multiview</span>
@@ -196,11 +202,13 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, [measure]);
-  // start with "now" near the left edge
-  useEffect(() => {
+  // start with "now" near the left edge; measured before paint so titles of programmes that began
+  // left of the view are not first drawn under the channel column and then jump right
+  useLayoutEffect(() => {
     const el = scroller.current;
     // (not when Back is putting the guide back where it was left)
     if (el && !hasRemembered(el)) el.scrollLeft = Math.max(0, xOf(Math.floor(Date.now() / SLOT_MS) * SLOT_MS) - g.slotPx * 0.5);
+    if (el) setView({ top: el.scrollTop, left: el.scrollLeft, w: el.clientWidth, h: el.clientHeight });
     measure();
   }, [channels.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
