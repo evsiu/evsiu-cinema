@@ -585,7 +585,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       q: (qs.q ?? '').slice(0, 200), theme,
       kind: pick(qs.kind, ['all', 'movie', 'show'] as const), where: pick(qs.where, ['all', 'nas', 'ondemand'] as const), genre: qs.genre ? qs.genre.slice(0, 40) : undefined,
       decade: num(qs.decade, 1900, 2030), minScore: num(qs.minScore, 0, 10), sort: pick(qs.sort, ['relevance', 'popular', 'newest', 'score', 'az', 'added'] as const),
-      page: num(qs.page, 1, 500), pageSize: num(qs.pageSize, 10, 120),
+      page: num(qs.page, 1, 500), pageSize: num(qs.pageSize, 10, 120), ...(qs.exact === '1' || qs.exact === 'true' ? { exact: true } : {}),
     };
   };
   app.get<{ Querystring: Record<string, string> }>(API.searchPage, async (req) => catalog.searchPage(session(req), searchQuery(req.query)));

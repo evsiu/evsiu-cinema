@@ -27,6 +27,7 @@ import { GENRES, genreById, jellyfinGenreNames } from '../../../shared/genres';
 import { dropDismissed, filterRowsForProfile, mergeDismissed, myListRow, pickHero, readyRow } from '../../../shared/rows';
 import { upNextRow, withoutKnownShows } from '../../../shared/upnext';
 import { correctQuery } from '../../../shared/search/fuzzy';
+import { Spelling } from './spelling';
 import { discoverParams, discoverParamsFromQuery } from '../../../shared/search/discover';
 import { describeQuery, parseQuery } from '../../../shared/search/parse';
 import { personScore, rankAndGroup } from '../../../shared/search/rank';
@@ -265,6 +266,8 @@ export class LiveCatalog {
 
   /** search v2: the library index + obtainable titles + the theme layer (search-service.ts) */
   readonly searchSvc: SearchService;
+  /** words of popular titles and people, for "did you mean" (spelling.ts) */
+  readonly spelling: Spelling;
   /** the last build of each page's rails: what was returned / eligible / dropped (diagnostics) */
   private railStats = new Map<string, { at: number; rails: RailStat[] }>();
 
@@ -272,7 +275,16 @@ export class LiveCatalog {
   constructor(private cfg: Config, readonly jf: JellyfinAdapter, readonly seerr: SeerrClient | null, warmer?: Warmer, fetchImpl: typeof fetch = fetch, state?: StateDb) {
     this.fetchImpl = fetchImpl;
     this.cs = seerr ? cachedSeerr(seerr, this.cache) : null;
+    // search spelling: TMDB's daily title / people lists (live only; tests and the fake stack learn from what they serve)
+    const exportsOn = !!seerr && process.env.NODE_ENV !== 'test' && !process.env.VITEST && process.env.SEARCH_SPELL_EXPORTS !== 'off';
+    this.spelling = new Spelling(join(cfg.cacheDir, 'spell-words-v1.json'), exportsOn ? (fetchImpl as unknown as ConstructorParameters<typeof Spelling>[1]) : null, Date.now, (m, d) => console.warn(m, JSON.stringify(d ?? {})));
+    if (exportsOn) {
+      const tick = () => void this.spelling.refresh().catch(() => undefined);
+      setTimeout(tick, 90_000).unref();
+      setInterval(tick, 6 * 3600_000).unref();
+    }
     this.searchSvc = new SearchService({
+      spelling: this.spelling,
       jf, cs: () => this.cs, tmdbIndex: () => this.tmdbIndex(), cacheDir: cfg.cacheDir,
       notAvailable: (ts) => (onlyAvailable() ? this.findable.knownMissing(ts) : new Set<string>()), warm: (ts) => { if (onlyAvailable()) this.findable.warm(ts); }, confirmed: (ts) => this.findable.confirmed(ts),
       providers: () => (this.merged ? (this.merged.providers() as Promise<Record<string, number[]>>) : Promise.resolve({})), region: cfg.catalog.region,

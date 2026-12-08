@@ -99,11 +99,14 @@ export default function SearchPage() {
     setParams({ ...(query ? { q: query } : {}), ...(scope ? { in: scope } : {}), ...(scope === 'people' && roleF ? { role: roleF } : {}) }, { replace: true });
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
   // one paged call: titles (library first, then what can be got), people, top hit, categories and theme chips; a new query aborts the old one
+  // "Search instead for ...": the words exactly as typed, for this query only (a new query gets spelling help again)
+  const [exactQ, setExactQ] = useState<string | null>(null);
+  const exact = !!query && exactQ === query;
   const sq = useMemo(() => {
     if (!query) return null;
     const kind = scope === 'movie' || scope === 'show' ? scope : filters.kind === 'movie' || filters.kind === 'show' ? filters.kind : 'all';
-    return toQuery(query, { ...filters, kind });
-  }, [query, scope, filters]);
+    return toQuery(query, { ...filters, kind }, exact ? { exact: true } : {});
+  }, [query, scope, filters, exact]);
   const st = usePagedSearch(source, sq, { debounce: SEARCH_DEBOUNCE_MS });
   const pg = st.pg;
   const loading = st.loading;
@@ -230,9 +233,19 @@ export default function SearchPage() {
             </p>
           )}
           {res?.corrected && (
-            <p className="interpretation">
-              <span className="muted">Showing results for</span> “{res.corrected}”
-            </p>
+            <FocusSection focusKey="S-CORR" className="sm-corr" row testId="search-corrected">
+              <p className="interpretation">
+                <span className="muted">Showing results for</span> “{res.corrected}”
+              </p>
+              <Focusable className="link" focusKey="S-CORR-btn" onEnter={() => setExactQ(query)} testId="search-instead-btn">
+                Search for “{query}” instead
+              </Focusable>
+            </FocusSection>
+          )}
+          {!res?.corrected && pg?.didYouMean && (
+            <FocusSection focusKey="S-DYM" className="result-group sm-dym" row testId="did-you-mean">
+              <p className="empty">Did you mean <Focusable className="chip" focusKey="S-DYM-btn" onEnter={() => setQ(pg.didYouMean!)} testId="did-you-mean-btn">{pg.didYouMean}</Focusable> ?</p>
+            </FocusSection>
           )}
           {failed && !loading && (
             <FocusSection focusKey="S-ERR" className="search-error" row testId="search-error">
@@ -362,11 +375,6 @@ export default function SearchPage() {
           )}
           {pg && !scope && !peopleOnly && <ThemeChips title="Themes" themes={pg.themes} focusKey="S-THEMES" testId="search-themes" />}
           {pg && !peopleOnly && <ResultsList st={st} prefix="SR" storeKey={`search:${query}:${JSON.stringify(filters)}`} />}
-          {pg?.didYouMean && pg.total < 3 && (
-            <FocusSection focusKey="S-DYM" className="result-group sm-dym" row testId="did-you-mean">
-              <p className="empty">Did you mean <Focusable className="chip" focusKey="S-DYM-btn" onEnter={() => setQ(pg.didYouMean!)} testId="did-you-mean-btn">{pg.didYouMean}</Focusable> ?</p>
-            </FocusSection>
-          )}
           {pg && (empty || pg.total < 3) && !scope && <ThemeChips title="Related themes" themes={pg.related} focusKey="S-REL" testId="search-related" />}
           {res && res.genres.length > 0 && (
             <FocusSection focusKey="S-GENRES" className="result-group" row>

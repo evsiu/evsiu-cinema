@@ -132,9 +132,16 @@ describe('search "christmas": nothing is cut', () => {
   });
 
   it('did you mean / related themes when little is found', async () => {
+    // spelling help: the words that were meant are searched straight away ("Showing results for ...")
     const r = await get<SearchPage>('/api/search/page?q=gingerbred%20pakt');
-    expect(r.total).toBeLessThan(3);
-    expect(r.didYouMean ?? '').toBe('gingerbread pact');
+    expect(r.corrected).toBe('gingerbread pact');
+    expect(r.items.length).toBeGreaterThan(0);
+    expect(r.items.every((t) => /gingerbread pact/i.test(t.title))).toBe(true);
+    // "Search instead" (exact): the typed words, with the suggestion offered
+    const x = await get<SearchPage>('/api/search/page?q=gingerbred%20pakt&exact=1');
+    expect(x.corrected).toBeUndefined();
+    expect(x.total).toBeLessThan(3);
+    expect(x.didYouMean ?? '').toBe('gingerbread pact');
   });
 
   it('the legacy GET /api/search answers far more than the old 12 / 40', async () => {

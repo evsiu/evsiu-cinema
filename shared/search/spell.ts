@@ -1,0 +1,194 @@
+// "Did you mean": spelling correction for search, weighted by how popular the titles carrying each word are.
+// Pure and deterministic (the server fills it from TMDB's daily title lists plus every title it sees; the tests fill it by hand).
+//
+// A word is corrected when it is not a word of any known title ("hary" -> "harry", "fronzen" -> "frozen"), or when it only names
+// obscure titles while a word one typo away (or the same letters split in two: "spiderman" -> "spider man") names far more popular
+// ones ("interstelar" -> "interstellar": TMDB holds a junk title spelt that way). The caller decides whether the corrected words
+// actually find better titles than the typed ones before showing them (search-service.ts), so a correction is a proposal, never a guess.
+import { allowedTypos, editDistance, normalize } from './fuzzy';
+
+/** a known word must be this many times less popular than its near twin before the twin is proposed instead */
+export const RARE_RATIO = 20;
+/** a word carried by titles this popular in total is a real word, never "corrected" (junk uploads sit near 0.5) */
+export const REAL_WORD = 3;
+
+export interface SpellResult {
+  /** the corrected query (normalized: lower case, no punctuation) */
+  text: string;
+  /** every changed word was unknown (no title carries it): safe to search the correction straight away */
+  sure: boolean;
+}
+
+const words = (s: string): string[] => normalize(s).split(/[\s-]+/).filter(Boolean);
+
+export class SpellDict {
+  private w = new Map<string, number>();
+  private byLen: Map<string, string[]> | null = null;
+  private sorted: string[] | null = null;
+  private memo = new Map<string, SpellResult | null>();
+
+  get size(): number {
+    return this.w.size;
+  }
+
+  /** every word of a title, weighted by the title's popularity (a word's weight is the sum over the titles that carry it) */
+  add(title: string, popularity = 1): void {
+    const p = Math.max(0.01, Number.isFinite(popularity) ? popularity : 1);
+    const seen = new Set<string>();
+    for (const t of words(title)) {
+      if (t.length < 2 || /^\d+$/.test(t) || seen.has(t)) continue;
+      seen.add(t);
+      const had = this.w.get(t);
+      this.w.set(t, (had ?? 0) + p);
+      if (had === undefined) this.index(t);
+    }
+    if (this.memo.size) this.memo.clear();
+  }
+
+  /** a new word joins the built lookups in place (rebuilding them costs ~100 ms; a title learned mid-search must not) */
+  private index(t: string): void {
+    if (this.byLen) {
+      const b = `${t[0]}${t.length}`;
+      const l = this.byLen.get(b);
+      if (l) l.push(t);
+      else this.byLen.set(b, [t]);
+    }
+    if (this.sorted) {
+      let lo = 0;
+      let hi = this.sorted.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (this.sorted[mid]! < t) lo = mid + 1;
+        else hi = mid;
+      }
+      this.sorted.splice(lo, 0, t);
+    }
+  }
+
+  /** build the lookups now (after loading a dictionary) rather than on the first search */
+  warm(): void {
+    this.lens();
+    this.sorted ??= [...this.w.keys()].sort();
+  }
+
+  /** words and weights, for saving */
+  entries(): [string, number][] {
+    return [...this.w];
+  }
+
+  load(entries: Iterable<[string, number]>): void {
+    for (const [k, v] of entries) if (typeof k === 'string' && Number.isFinite(v)) this.w.set(k, Math.max(this.w.get(k) ?? 0, v));
+    this.byLen = this.sorted = null;
+    this.memo.clear();
+  }
+
+  weight(word: string): number {
+    return this.w.get(word) ?? 0;
+  }
+
+  /** words by first letter and length: a typo rarely touches the first letter, so a lookup scans a sliver of the dictionary */
+  private lens(): Map<string, string[]> {
+    if (this.byLen) return this.byLen;
+    const m = new Map<string, string[]>();
+    for (const k of this.w.keys()) {
+      const b = `${k[0]}${k.length}`;
+      const l = m.get(b);
+      if (l) l.push(k);
+      else m.set(b, [k]);
+    }
+    this.byLen = m;
+    return m;
+  }
+
+  /** the most popular word that starts with `p` (the word still being typed), looking at a bounded number of them */
+  private prefixWeight(p: string): number {
+    const a = (this.sorted ??= [...this.w.keys()].sort());
+    let lo = 0;
+    let hi = a.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (a[mid]! < p) lo = mid + 1;
+      else hi = mid;
+    }
+    let best = 0;
+    for (let i = lo; i < a.length && i < lo + 3000 && a[i]!.startsWith(p); i++) if (a[i] !== p) best = Math.max(best, this.w.get(a[i]!)!);
+    return best;
+  }
+
+  /** the best replacement for one word, or null to keep it; `typing`: the last word, maybe not finished ("interst") */
+  word(wd: string, typing = false): { to: string; known: boolean } | null {
+    if (/^\d/.test(wd) || wd.length < 3) return null;
+    const have = this.weight(wd);
+    if (have >= REAL_WORD) return null;
+    const r = this.best(wd, have);
+    // a word still being typed that begins a title word at least as popular as the fix: let them finish
+    if (r && typing && this.prefixWeight(wd) >= this.weight(r.to.split(' ')[0]!)) return null;
+    return r;
+  }
+
+  private best(wd: string, have: number): { to: string; known: boolean } | null {
+    // a three-letter word: only a swapped pair ("teh" -> "the"), and only when the typed one is no word at all
+    if (wd.length === 3) {
+      if (have) return null;
+      let best: string | null = null;
+      for (const c of [wd[1] + wd[0] + wd[2], wd[0] + wd[2] + wd[1]]) if (c !== wd && this.weight(c) > (best ? this.weight(best) : 0)) best = c;
+      return best ? { to: best, known: false } : null;
+    }
+    const k = have ? 1 : allowedTypos(wd.length);
+    const need = have ? have * RARE_RATIO : 0;
+    let best: string | null = null;
+    let bestD = k + 1;
+    let bestW = 0;
+    const lens = this.lens();
+    // first letter as typed, or the second one (the first two swapped, or a stray first letter)
+    const firsts = wd[1] === wd[0] ? [wd[0]] : [wd[0], wd[1]];
+    for (let l = wd.length - k; l <= wd.length + k; l++) for (const f of firsts) {
+      for (const c of lens.get(`${f}${l}`) ?? []) {
+        if (c === wd) continue;
+        const cw = this.w.get(c)!;
+        if (cw <= need) continue;
+        const d = editDistance(wd, c, bestD);
+        if (d > k) continue;
+        if (d < bestD || (d === bestD && cw > bestW)) {
+          best = c;
+          bestD = d;
+          bestW = cw;
+        }
+      }
+    }
+    // the same letters as two words ("spiderman", "toystory"): both halves must be words, and together outweigh a typo fix
+    let split: string | null = null;
+    let splitW = 0;
+    for (let i = 2; i <= wd.length - 2; i++) {
+      const a = wd.slice(0, i);
+      const b = wd.slice(i);
+      const sw = Math.min(this.weight(a), this.weight(b));
+      if (sw > splitW && sw > need) {
+        split = `${a} ${b}`;
+        splitW = sw;
+      }
+    }
+    if (split && (!best || bestD > 1 || splitW >= bestW)) return { to: split, known: !!have };
+    return best ? { to: best, known: !!have } : null;
+  }
+
+  /** the query with each misspelt word replaced, or null when nothing changes */
+  correct(q: string): SpellResult | null {
+    const key = normalize(q);
+    if (this.memo.has(key)) return this.memo.get(key)!;
+    let changed = false;
+    let sure = true;
+    const ws = words(q);
+    const out = ws.map((wd, i) => {
+      const r = this.w.size ? this.word(wd, i === ws.length - 1) : null;
+      if (!r) return wd;
+      changed = true;
+      if (r.known) sure = false;
+      return r.to;
+    });
+    const res = changed ? { text: out.join(' '), sure } : null;
+    if (this.memo.size > 2000) this.memo.clear();
+    this.memo.set(key, res);
+    return res;
+  }
+}
