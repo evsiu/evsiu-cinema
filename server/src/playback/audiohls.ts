@@ -30,6 +30,20 @@ export interface AudioRendition {
   isDefault: boolean;
   /** the track's own channel count (8 = 7.1: folded down with audioFilter) */
   channels?: number;
+  /** the track inside the FILE, as ffmpeg names it ('a:1' = the file's second audio stream). Jellyfin's Index is not a file
+   *  index: external files next to the video (downloaded .srt subtitles) are numbered first and push every embedded stream
+   *  up (Spider-Man: Jellyfin's English track 3 was the file's Portuguese stream 3). */
+  map?: string;
+}
+
+/** an ffmpeg stream of input 0: a number (absolute stream index in the file) or a specifier such as 'a:1' */
+export type StreamRef = number | string;
+
+/** the file-level ffmpeg specifier of Jellyfin audio stream `index`: its position among the file's own (not external) audio streams */
+export function fileAudioSpec(streams: { Type?: string | null; Index?: number; IsExternal?: boolean | null }[], index: number): string | undefined {
+  const own = streams.filter((x) => x.Type === 'Audio' && !x.IsExternal && typeof x.Index === 'number').sort((a, b) => a.Index! - b.Index!);
+  const n = own.findIndex((x) => x.Index === index);
+  return n < 0 ? undefined : `a:${n}`;
 }
 
 /** absolute stream time → the 0-based segment holding it */
@@ -161,7 +175,7 @@ export function audioFilter(srcChannels: number | undefined, channels: number): 
   return srcChannels === 8 && channels === 6 ? `pan=5.1(side)|c0=c0|c1=c1|c2=c2|c3=c3|c4<c4+c6|c5<c5+c7,${base}` : base;
 }
 
-export function ffmpegArgs(file: string, index: number, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac', channels = 2, srcChannels?: number): string[] {
+export function ffmpegArgs(file: string, index: StreamRef, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac', channels = 2, srcChannels?: number): string[] {
   const t = startSeg * SEG_SEC;
   const ch = codec === 'opus' ? 2 : channels;
   return [
@@ -214,7 +228,7 @@ export class AudioSidecar {
     return join(this.o.cacheDir, 'audio-hls', key.replace(/[^A-Za-z0-9_-]/g, '_'));
   }
 
-  private async start(key: string, file: string, index: number, seg: number): Promise<Job> {
+  private async start(key: string, file: string, index: StreamRef, seg: number): Promise<Job> {
     await this.kill(key);
     while (this.jobs.size >= this.maxJobs) {
       const oldest = [...this.jobs.values()].sort((a, b) => a.lastUse - b.lastUse)[0];
@@ -261,7 +275,7 @@ export class AudioSidecar {
 
   /** The init segment is the same whichever segment a job starts at, so it is made once by a short ffmpeg run of its own:
    *  asking the segment job for it would start a job at 0 even when playback resumes at the 40-minute mark. */
-  private init(key: string, file: string, index: number): Promise<string | null> {
+  private init(key: string, file: string, index: StreamRef): Promise<string | null> {
     let p = this.inits.get(key);
     if (!p) {
       p = (async () => {
@@ -308,7 +322,7 @@ export class AudioSidecar {
    * The segment's bytes on the picture's timeline (an init segment is segment "init"), or null when it cannot be made.
    * `videoShiftSec` is the presentation delay of the video this audio goes with (its edit list: fmp4.ts trackEdits).
    */
-  async read(key: string, file: string, index: number, seg: number | 'init', videoShiftSec = 0): Promise<Buffer | null> {
+  async read(key: string, file: string, index: StreamRef, seg: number | 'init', videoShiftSec = 0): Promise<Buffer | null> {
     const initFile = await this.init(key, file, index);
     if (!initFile) return null;
     // in use: the sweep keeps it (it used to delete it 30 min after it was made, mid-film, so a segment read in flight could fail)
@@ -326,7 +340,7 @@ export class AudioSidecar {
     return shiftTfdt(buf, audioShiftTicks(r.startSeg, this.priming.get(key) ?? 0, videoShiftSec));
   }
 
-  private async segment(key: string, file: string, index: number, seg: number, timeoutMs = 25_000): Promise<{ path: string; startSeg: number } | null> {
+  private async segment(key: string, file: string, index: StreamRef, seg: number, timeoutMs = 25_000): Promise<{ path: string; startSeg: number } | null> {
     const job = await this.serial(key, async () => {
       let j = this.jobs.get(key);
       // a seek (behind the job's start, or far past what it has made so far) starts a new job at that segment

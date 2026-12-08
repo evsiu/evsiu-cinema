@@ -44,7 +44,7 @@ import { loadSecret } from '../security/security';
 import { PlayTokenStore, SessionStore } from '../security/sessions';
 import { PrewarmLedger } from '../playback/prewarm-ledger';
 import type { ClientClass } from '../../../shared/quality/caps';
-import type { AudioCodec, AudioRendition } from '../playback/audiohls';
+import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback/audiohls';
 import { baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
@@ -2808,7 +2808,7 @@ export class LiveCatalog {
         ptok.multi = {
           file: mPath,
           durationSec: dur,
-          renditions: tracks.audio.map((a) => ({ index: a.index, name: a.label, lang: a.language, isDefault: a.index === chosen, channels: streams.find((x) => x.Type === 'Audio' && x.Index === a.index)?.Channels ?? undefined })),
+          renditions: tracks.audio.map((a) => ({ index: a.index, name: a.label, lang: a.language, isDefault: a.index === chosen, channels: streams.find((x) => x.Type === 'Audio' && x.Index === a.index)?.Channels ?? undefined, map: fileAudioSpec(streams, a.index) })),
           selected: chosen,
           jfPath: m[1],
           jfQuery: m[2].replace(/(^|&)(api_key|ApiKey)=[^&]*/gi, ''),

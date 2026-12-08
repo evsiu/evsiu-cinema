@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { AudioSidecar, CODEC_STRING, PRIMING_SEC, SEG_SEC, audioCodecArgs, audioFilter, audioPlaylist, audioShiftTicks, ffmpegArgs, segmentOf, shiftTfdt, withAudioRenditions } from '../../server/src/playback/audiohls';
+import { AudioSidecar, CODEC_STRING, fileAudioSpec, PRIMING_SEC, SEG_SEC, audioCodecArgs, audioFilter, audioPlaylist, audioShiftTicks, ffmpegArgs, segmentOf, shiftTfdt, withAudioRenditions } from '../../server/src/playback/audiohls';
 
 const MASTER = [
   '#EXTM3U',
@@ -66,6 +66,25 @@ describe('audio playlist', () => {
     expect(z[z.indexOf('-ss') + 1]).toBe('0.000');
     expect(audioShiftTicks(0, 1024 / 48000, 0)).toBe(0);
     expect(audioShiftTicks(4, 1024 / 48000, 2 / 24)).toBe(Math.round((4 * SEG_SEC + 2 / 24 - 1024 / 48000) * 48000));
+  });
+});
+
+describe('the file\'s own audio stream, not Jellyfin\'s Index (Spider-Man played Portuguese, 8 Dec)', () => {
+  // two downloaded .srt files next to the movie: Jellyfin numbers them 0 and 1, every embedded stream moves up by 2
+  const streams = [
+    { Type: 'Subtitle', Index: 0, IsExternal: true },
+    { Type: 'Subtitle', Index: 1, IsExternal: true },
+    { Type: 'Video', Index: 2 },
+    { Type: 'Audio', Index: 3 }, // English TrueHD = the file's stream 1, its first audio
+    { Type: 'Audio', Index: 4 }, // English AC-3
+    { Type: 'Audio', Index: 5 }, // Portuguese E-AC-3 = the file's stream 3
+  ];
+  it('maps by position among the file\'s own audio streams', () => {
+    expect(fileAudioSpec(streams, 3)).toBe('a:0');
+    expect(fileAudioSpec(streams, 5)).toBe('a:2');
+    expect(fileAudioSpec(streams, 1)).toBeUndefined();
+    const a = ffmpegArgs('/m/f.mkv', 'a:0', 0, '/d', 4);
+    expect(a[a.indexOf('-map') + 1]).toBe('0:a:0');
   });
 });
 
@@ -163,6 +182,13 @@ describe.skipIf(!hasFfmpeg)('AudioSidecar with real ffmpeg', () => {
     const s1 = (await side.read('k-e', file, 2, 1))!;
     expect(probe(init, s1).codec_name).toBe('eac3');
     expect(tfdt(s1)).toBeCloseTo(SEG_SEC - 256 / 48000, 3);
+  }, 60_000);
+  it('a rendition named by its place among the file\'s audio streams reads that stream', async () => {
+    // the file's streams: video 0, 440 Hz 1, 880 Hz 2 -> 'a:1' is the 880 Hz one, the same as stream 2
+    const byIndex = (await side.read('k-m1', file, 2, 0))!;
+    const bySpec = (await side.read('k-m2', file, 'a:1', 0))!;
+    expect(bySpec.length).toBeGreaterThan(0);
+    expect(Math.abs(bySpec.length - byIndex.length)).toBeLessThan(64);
   }, 60_000);
   it('an init segment in use is kept past 30 min; one unread for 30 min is swept', async () => {
     let t = 0;

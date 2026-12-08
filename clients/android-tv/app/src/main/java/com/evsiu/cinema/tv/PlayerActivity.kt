@@ -642,6 +642,17 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 .setBufferDurationsMs(LiveBuffer.MIN_BUFFER_MS, LiveBuffer.MAX_BUFFER_MS, LiveBuffer.PLAYBACK_START_MS, LiveBuffer.AFTER_REBUFFER_MS)
                 .build(),
         )
+        // VOD: a deep buffer. Media3's default stops loading at ~128 MB of video, which is only ~25 s of a 40 Mbit/s UHD
+        // Blu-ray (Spider-Man, 8 Dec: 3 s pieces that took 4-11 s to arrive over the Fire Stick's ~46 Mbit/s Wi-Fi emptied
+        // it, and the picture froze while the separate audio track kept going). Up to 150 s and up to half the app's heap
+        // (largeHeap; at most 400 MB) are loaded ahead in easy scenes to ride through busy ones; start and restart stay quick.
+        else builder.setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(VOD_MIN_BUFFER_MS, VOD_MAX_BUFFER_MS, VOD_START_MS, VOD_AFTER_REBUFFER_MS)
+                .setTargetBufferBytes(vodBufferBytes(Runtime.getRuntime().maxMemory()))
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .build(),
+        )
         val p = builder
             .setTrackSelector(trackSelector)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -2933,3 +2944,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
         super.onDestroy()
     }
 }
+
+/** VOD buffer (see the load control in PlayerActivity): durations in ms, and the byte budget from the app's heap ceiling */
+internal const val VOD_MIN_BUFFER_MS = 60_000
+internal const val VOD_MAX_BUFFER_MS = 150_000
+internal const val VOD_START_MS = 2_500
+internal const val VOD_AFTER_REBUFFER_MS = 6_000
+internal fun vodBufferBytes(maxHeap: Long): Int = (maxHeap / 2).coerceIn(64L shl 20, 400L shl 20).toInt()
