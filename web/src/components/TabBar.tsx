@@ -6,7 +6,6 @@ import { Icon } from './Icon';
 import { ProfileAvatar } from './Avatar';
 import { prefetchPage } from '../data/pages';
 import { tabTarget } from '../nav/restore';
-import { TabGoo } from '../fx/Libs';
 
 const TABS = [
   { path: '/search', label: 'Search', icon: 'search', iconOnly: true },
@@ -77,7 +76,6 @@ export function TabBar() {
           <span className="brand-word">media</span>
         </div>
         <FocusSection as="nav" focusKey="TABS" className="tabbar glass" ariaLabel="Main">
-          <TabGoo path={loc.pathname} />
           {TABS.map((t) => (
             <Focusable
               key={t.path}

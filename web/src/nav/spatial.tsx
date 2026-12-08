@@ -58,6 +58,16 @@ export function initSpatialNav(): void {
     if (e.key.startsWith('Arrow') || e.key === 'Enter' || e.key === 'Tab') html.classList.add('kbd');
   }, true);
   window.addEventListener('pointerdown', () => !isTV && html.classList.remove('kbd'), true);
+  // a mouse that really moves takes over again (hover comes back, the ring goes): in kbd mode :hover styles are off (postcss-compat gateHover),
+  // so without this a desktop user who pressed an arrow once would get no hover feedback until a click. A resting mouse (a page scrolling under
+  // it fires pointermove with no movement) and a few px of jitter don't count.
+  let moved = 0;
+  window.addEventListener('keydown', () => void (moved = 0), true);
+  window.addEventListener('pointermove', (e) => {
+    if (isTV || e.pointerType !== 'mouse' || !html.classList.contains('kbd')) return;
+    moved += Math.abs(e.movementX) + Math.abs(e.movementY);
+    if (moved > 24) html.classList.remove('kbd');
+  }, true);
   // round 10 (TV audit): typing in a text field — OK / Enter submits its form, ←/→ move the caret — never reach the
   // D-pad engine (it listens on window). Before, OK in the password sheet re-pressed the profile tile behind it and
   // cleared the field, so a password profile couldn't sign in with a remote. ↑/↓ still leave the field.
@@ -532,8 +542,16 @@ function useAutoKey(given: string | undefined, label: string | undefined, testId
   return given ?? ref.current;
 }
 
-export function Focusable({ as = 'button', focusKey, className = '', style, children, onEnter, onFocused, onArrow, label, disabled, unavailable, onBlocked, testId, focusable = true, title, role, selected, onKeyDown, onPointerMove, onPointerLeave, extraProps }: FocusableProps) {
-  const ownKey = useAutoKey(focusKey, label, testId);
+export function Focusable(props: FocusableProps) {
+  const ownKey = useAutoKey(props.focusKey, props.label, props.testId);
+  // the engine (norigin) registers a control under the key it was MOUNTED with and keeps that registration for its whole life; a card
+  // keyed by title (React) whose position key changes (ROW-x-0 -> ROW-x-1 when a fresh answer reorders the row) left the engine's entry
+  // for a position pointing at another card's node and press handler: the ring sat on one title and OK opened another (8 Dec 2026).
+  // A new key is a new control: remount it.
+  return createElement(FocusableInner, { ...props, key: ownKey ?? '', ownKey });
+}
+
+function FocusableInner({ as = 'button', className = '', style, children, onEnter, onFocused, onArrow, label, disabled, unavailable, onBlocked, testId, focusable = true, title, role, selected, onKeyDown, onPointerMove, onPointerLeave, extraProps, ownKey }: FocusableProps & { ownKey: string | undefined }) {
   const { ref, focused, focusKey: realKey } = useFocusable({
     focusKey: ownKey,
     focusable: focusable && !disabled,

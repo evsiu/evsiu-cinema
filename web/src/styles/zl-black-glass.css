@@ -107,3 +107,17 @@ html.layout-tv .pw-chip { width: 2.3rem !important; height: 2.3rem !important; b
 @media (max-width: 760px) { .pw-chip { width: 1.6rem !important; height: 1.6rem !important; } }
 /* the big Play / Resume wheel inside the capsule: the same thin line */
 .btn-capsule .pw * { stroke-width: 1.7px !important; }
+
+/* ---- top bar: ONE highlight (8 Dec 2026, Edison: "home stays highlighted when it's not hovered over"; on Fire TV the focused tab and the page's
+   tab were two near-identical pills, "like you're selecting two things"). The pill belongs to focus (D-pad) and hover (mouse) only; the page you are
+   on is marked by bright text and a small dot under it. The label's weight never changes, so no tab moves when the page changes. ---- */
+.tabbar .tab.active { position: relative; }
+html.kbd .tabbar .tab.active:not(.is-focused):not(:focus-visible),
+html:not(.kbd) .tabbar .tab.active:not(:hover):not(:focus-visible) { background: transparent; box-shadow: none; color: var(--ink); }
+.tabbar .tab.active::after {
+  content: ''; position: absolute; left: 50%; bottom: 0.3rem; width: 0.25rem; height: 0.25rem; margin-left: -0.125rem;
+  border-radius: 50%; background: currentColor; opacity: 0.9; pointer-events: none;
+}
+html.layout-tv .tabbar .tab.active::after { bottom: 0.28rem; width: 0.3rem; height: 0.3rem; margin-left: -0.15rem; }
+/* mouse only: the pill follows the pointer (never in D-pad mode, where a pointer resting over the bar would light a second tab) */
+html:not(.kbd) .tabbar .tab:hover { background: var(--atv-plate-hi); color: var(--ink); }

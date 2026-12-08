@@ -401,7 +401,6 @@
 
 /* ---------- 10-ft type scale (TV layout, 1080p: 1rem ≈ 16 px) ---------- */
 html.layout-tv .row-note,
-html.layout-tv .sb-clock,
 html.layout-tv .vp-times,
 html.layout-tv .vp-chapter-name,
 html.layout-tv .card-caption,
@@ -458,9 +457,6 @@ html.layout-tv .hero-chip {
 html.layout-tv .poster-chip {
   height: 1.7rem;
   padding: 0 0.55rem;
-}
-html.layout-tv .sb-heading {
-  font-size: 1rem;
 }
 html.layout-tv .gp {
   padding-top: 0.3rem;
