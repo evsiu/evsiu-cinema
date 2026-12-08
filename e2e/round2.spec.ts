@@ -171,13 +171,24 @@ test('subtitles: PGS drawn on a canvas, ASS through libass (wasm), image formats
   });
   expect(painted).toBeGreaterThan(1000);
   await shot(page, '27-player-pgs-1080');
-  // ASS: libass worker + wasm from /libass/, rendering into its own canvas
-  await page.getByTestId('sub-en-ass').click();
+  // ASS: libass worker + wasm from /libass/, rendering into its own canvas. The tracks panel closes itself after a few idle seconds
+  // (painting the PGS cue + the screenshot can take that long on a slow CI runner): open it again if it went
+  // (the controls fade with it: a mouse move brings them back; the Language button toggles, so it may take a second press)
+  const pick = async (id: string) => {
+    await expect(async () => {
+      if (await page.getByTestId(id).isVisible()) return;
+      await page.mouse.move(400 + Math.random() * 200, 300 + Math.random() * 200);
+      await page.getByTestId('vp-tracks').click({ timeout: 2000 });
+      await expect(page.getByTestId(id)).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 20_000 });
+    await page.getByTestId(id).click();
+  };
+  await pick('sub-en-ass');
   await expect(canvas).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => !!(window as unknown as { __evsiuAss?: boolean }).__evsiuAss)).toBe(true);
   await expect.poll(() => page.locator('canvas.libassjs-canvas').count(), { timeout: 15_000 }).toBeGreaterThan(0);
   // an image (DVD) track asks before burning in, and says what it costs
-  await page.getByTestId('sub-fr-burn-in').click();
+  await pick('sub-fr-burn-in');
   await expect(page.getByTestId('burn-in-confirm')).toContainText('re-encodes the whole video');
   await page.getByTestId('burn-in-yes').click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { burnedInSubtitles?: boolean; qualityPath?: { line: string } } } }).__evsiuPlayer.session.qualityPath?.line)).toMatch(/subtitles burned in$/);
