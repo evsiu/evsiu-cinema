@@ -8,10 +8,11 @@ describe('volume persistence (same {v, muted} as the main player)', () => {
     expect(readVolume({ playerVolume: 30, playerMuted: false }, () => null)).toEqual({ v: 30, muted: false });
     expect(readVolume(undefined, () => null)).toEqual({ v: 100, muted: false });
   });
-  it('never starts at 0 unless the person muted', () => {
+  it('every play starts with sound: a mute or a 0 left from the last play does not carry over', () => {
     expect(readVolume(undefined, () => ({ v: 0, muted: false }))).toEqual({ v: UNMUTE_FALLBACK, muted: false });
-    expect(readVolume(undefined, () => ({ v: 0, muted: true }))).toEqual({ v: 0, muted: true });
-    expect(readVolume(undefined, () => ({ v: 40, muted: true }))).toEqual({ v: 40, muted: true });
+    expect(readVolume(undefined, () => ({ v: 0, muted: true }))).toEqual({ v: UNMUTE_FALLBACK, muted: false });
+    expect(readVolume(undefined, () => ({ v: 40, muted: true }))).toEqual({ v: 40, muted: false });
+    expect(readVolume({ playerVolume: 30, playerMuted: true }, () => null)).toEqual({ v: 30, muted: false });
   });
   it('writes clamped values to the device and the profile', () => {
     let dev: unknown;

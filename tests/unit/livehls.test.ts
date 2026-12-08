@@ -69,3 +69,11 @@ describe('segment cache', () => {
     expect(segmentUrls('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8', 'https://x.test/m.m3u8')).toEqual([]);
   });
 });
+
+describe('relay never reaches the home network through another spelling', () => {
+  it('IPv4-mapped IPv6 and carrier-grade NAT (Tailscale) are private', () => {
+    for (const u of ['http://[::ffff:127.0.0.1]/x', 'http://[::ffff:c0a8:101]/', 'http://100.100.1.2/', 'http://[::ffff:10.0.0.1]/']) expect(allowedUpstream(u)).toBeNull();
+    expect(allowedUpstream('http://[::ffff:8.8.8.8]/')).not.toBeNull();
+    expect(allowedUpstream('http://100.128.0.1/')).not.toBeNull();
+  });
+});

@@ -3,7 +3,7 @@ import { queueRowFailed, Researcher, type ResearchConfig } from '../../server/sr
 
 const cfg: ResearchConfig = { radarr: { url: 'http://r', apiKey: 'k' }, sonarr: { url: 'http://s', apiKey: 'k' }, minGapMs: 600_000, maxTries: 3, windowMs: 86_400_000 };
 
-function fake(opts: { queue?: unknown[]; indexers?: unknown[]; movie?: unknown; health?: { health: unknown[] } } = {}) {
+function fake(opts: { queue?: unknown[]; indexers?: unknown[]; movie?: unknown; health?: { health: unknown[] }; history?: unknown[]; commands?: unknown[] } = {}) {
   const calls: string[] = [];
   const fetchImpl = (async (url: string, init?: RequestInit) => {
     const u = new URL(url);
@@ -13,6 +13,8 @@ function fake(opts: { queue?: unknown[]; indexers?: unknown[]; movie?: unknown; 
     if (u.pathname === '/api/v3/indexer') return j(opts.indexers ?? [{ protocol: 'usenet', enableAutomaticSearch: true }]);
     if (u.pathname === '/api/v3/queue') return j({ records: opts.queue ?? [] });
     if (u.pathname === '/api/v3/movie') return j([opts.movie ?? { id: 7, monitored: true, hasFile: false }]);
+    if (u.pathname === '/api/v3/history/movie' || u.pathname === '/api/v3/history/series') return j(opts.history ?? []);
+    if (u.pathname === '/api/v3/command' && (init?.method ?? 'GET') === 'GET') return j(opts.commands ?? []);
     return j({});
   }) as unknown as typeof fetch;
   return { calls, fetchImpl };
@@ -151,5 +153,25 @@ describe('Researcher: arr health, persistence, show gate', () => {
       expect(await r.show(9)).toBe('rate-limited');
     }
     expect(f.calls.filter((c) => c.includes('/api/v3/series')).length).toBe(1);
+  });
+
+  it('does not search a film that something else grabbed minutes ago (the arr queue and hasFile lag the grab)', async () => {
+    const t = Date.parse('2026-12-08T14:40:00Z');
+    const f = fake({ history: [{ eventType: 'grabbed', date: '2026-12-08T14:39:51Z' }] });
+    expect(await new Researcher(cfg, f.fetchImpl, () => t).movie(5)).toBe('downloading');
+    expect(searches(f.calls)).toEqual([]);
+    const old = fake({ history: [{ eventType: 'grabbed', date: '2026-12-08T13:00:00Z' }] });
+    expect(await new Researcher(cfg, old.fetchImpl, () => t).movie(5)).toBe('searched');
+  });
+
+  it('does not send an EpisodeSearch while Sonarr runs a whole-series or season search of that show', async () => {
+    const f = fake({ commands: [{ name: 'SeriesSearch', status: 'started', body: { seriesId: 3 } }] });
+    expect(await new Researcher(cfg, f.fetchImpl).episodes(3, [1, 2])).toBe('search-running');
+    const other = fake({ commands: [{ name: 'SeasonSearch', status: 'queued', body: { seriesId: 9, seasonNumber: 1 } }] });
+    expect(await new Researcher(cfg, other.fetchImpl).episodes(3, [1, 2])).toBe('searched');
+    const grabbed = fake({ history: [{ eventType: 'grabbed', date: new Date().toISOString(), episodeId: 2 }] });
+    expect(await new Researcher(cfg, grabbed.fetchImpl).episodes(3, [1, 2])).toBe('downloading');
+    const failedGrab = fake({ history: [{ eventType: 'grabbed', date: new Date().toISOString(), episodeId: 2, downloadId: 'x' }, { eventType: 'downloadFailed', date: new Date().toISOString(), episodeId: 2, downloadId: 'x' }] });
+    expect(await new Researcher(cfg, failedGrab.fetchImpl).episodes(3, [1, 2])).toBe('searched');
   });
 });

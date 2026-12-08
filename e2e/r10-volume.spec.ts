@@ -89,3 +89,30 @@ test('player volume on a phone: Mute only, no slider', async ({ browser }) => {
   await expect(page.getByTestId('vp-volume-slider')).toHaveCount(0);
   await ctx.close();
 });
+
+test('every play starts with sound: a mute from the last play does not carry over', async ({ page }) => {
+  await signIn(page);
+  await page.evaluate(() => localStorage.setItem('evsiu.cinema.player.volume', JSON.stringify({ v: 30, muted: true })));
+  await play(page);
+  await expect.poll(async () => (await media(page))!, { timeout: 5000 }).toMatchObject({ vol: gain(30), muted: false });
+});
+
+test('the browser refuses sound (autoplay policy): picture starts silent with a "Sound on" pill; the first key gives the sound back', async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = HTMLMediaElement.prototype.play;
+    let gesture = false;
+    addEventListener('keydown', () => (gesture = true), true);
+    addEventListener('pointerdown', () => (gesture = true), true);
+    HTMLMediaElement.prototype.play = function () {
+      if (!this.muted && !gesture && location.pathname.startsWith('/play/')) return Promise.reject(new DOMException('autoplay policy', 'NotAllowedError'));
+      return real.call(this);
+    };
+  });
+  await signIn(page);
+  await page.goto('/play/m-meridian?restart=1');
+  await expect(page.getByTestId('sound-on')).toBeVisible({ timeout: 20_000 });
+  expect((await media(page))!.muted).toBe(true);
+  await page.keyboard.press('Shift');
+  await expect(page.getByTestId('sound-on')).toHaveCount(0);
+  expect((await media(page))!.muted).toBe(false);
+});

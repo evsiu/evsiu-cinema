@@ -146,7 +146,8 @@ export function useZap(live: LiveInfo | undefined): (dir: -1 | 1) => void {
     () => (dir: -1 | 1) => {
       if (!live || !list.length) return;
       const i = list.findIndex((c) => c.id === live.channelId);
-      const next = list[(i + dir + list.length) % list.length];
+      // a channel not in the list (filtered out): Up goes to the first, Down to the last, not one off
+      const next = i < 0 ? list[dir > 0 ? 0 : list.length - 1] : list[(i + dir + list.length) % list.length];
       if (next) nav(`/play/${encodeURIComponent(next.id)}?channel=1`, { replace: true });
     },
     [live, list, nav],

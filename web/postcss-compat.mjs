@@ -6,11 +6,28 @@
 // - `color-mix()` (Chromium 111) needs a plain colour declared before it (checked by the CSS audit test)
 const MODERN_PSEUDO = /:(focus-visible|has|is|where)\(|:focus-visible/;
 
+// One highlight at a time (8 Dec 2026): in D-pad / keyboard mode (html.kbd) the pointer's :hover must not light a second control. A page that
+// scrolls under a resting mouse, or a remote's web view, left a hovered tile looking selected next to the focused one. Every :hover selector
+// is gated on "not in kbd mode". Plain :not() (Chromium 85 safe, so no rule is split or duplicated): it adds one class + one element of
+// specificity, which only matters while the pointer is in charge, where a hover rule is meant to win anyway.
+const ROOT_HEAD = /^(html|:root)((?:[.#[:][^\s>+~]*)?)/;
+export function gateHover(sel) {
+  if (!sel.includes(':hover') || /\.kbd\b/.test(sel)) return sel;
+  const m = ROOT_HEAD.exec(sel);
+  if (m) return `${m[1]}${m[2]}:not(.kbd)${sel.slice(m[0].length)}`;
+  return `html:not(.kbd) ${sel}`;
+}
+
 export default function compat() {
   return {
     postcssPlugin: 'evsiu-compat',
     Rule(rule) {
-      if (!rule.selectors || rule.selectors.length < 2) return;
+      if (!rule.selectors) return;
+      if (rule.selector.includes(':hover')) {
+        const gated = rule.selectors.map(gateHover);
+        if (gated.some((g, i) => g !== rule.selectors[i])) rule.selectors = gated;
+      }
+      if (rule.selectors.length < 2) return;
       const modern = rule.selectors.filter((s) => MODERN_PSEUDO.test(s));
       if (!modern.length || modern.length === rule.selectors.length) return;
       const legacy = rule.selectors.filter((s) => !MODERN_PSEUDO.test(s));

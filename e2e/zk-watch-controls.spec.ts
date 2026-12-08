@@ -84,15 +84,14 @@ test('autoplay policy refuses sound: starts muted, shows Tap to unmute, any key 
   await page.context().close();
 });
 
-test('a person-set mute stays muted: no prompt, and a key press does not unmute', async ({ browser }) => {
+test('a mute left from an earlier play does not carry over: the next play starts with sound at the saved level', async ({ browser }) => {
   const page = await ready(browser, { viewport: { width: 1280, height: 720 } });
   await page.evaluate(() => localStorage.setItem('evsiu.cinema.player.volume', JSON.stringify({ v: 64, muted: true })));
   await page.reload();
   await expect(page.getByTestId('sports-stage')).toBeVisible();
   await expect.poll(() => state(page), { timeout: 20_000 }).not.toBeNull();
-  await expect(page.getByTestId('stage-sound-state')).toHaveAttribute('data-state', 'muted');
-  await page.keyboard.press('ArrowDown');
-  expect((await state(page))!.muted).toBe(true);
+  await expect(page.getByTestId('stage-sound-state')).toHaveAttribute('data-state', 'on');
+  await expect.poll(async () => (await state(page))?.muted, { timeout: 10_000 }).toBe(false);
   await page.context().close();
 });
 

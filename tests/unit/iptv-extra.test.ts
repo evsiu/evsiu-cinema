@@ -35,3 +35,9 @@ describe('round 23 · more live channels', () => {
     expect(iptvConfigFromEnv({ IPTV_ORG: 'on', IPTV_EPG_URL: 'https://g/a.xml, https://g/b.xml' }, 3000).epgUrls).toEqual(['https://g/a.xml', 'https://g/b.xml']);
   });
 });
+
+describe('playlist names', () => {
+  it('a line with no attributes takes the text after the first comma, not the whole line', () => {
+    expect(parseM3u('#EXTM3U\n#EXTINF:-1,Plain News\nhttps://cdn.test/a.m3u8\n')[0]?.name).toBe('Plain News');
+  });
+});

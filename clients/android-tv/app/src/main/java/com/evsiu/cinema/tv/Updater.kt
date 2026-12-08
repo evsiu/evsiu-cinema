@@ -57,8 +57,10 @@ object Updater {
     var state: State = State.Idle
         private set
 
+    /** bumped by every download and cancel: a run whose number is old was cancelled (a cancel then a quick retry used to
+     * reset one shared flag, so the first run carried on and installed alongside the second) */
     @Volatile
-    private var cancelled = false
+    private var generation = 0
 
     // ------------------------------------------------------------------ observers (main thread)
 
@@ -181,20 +183,21 @@ object Updater {
             set(State.NeedsPermission(info))
             return
         }
-        cancelled = false
+        val gen = ++generation
         set(State.Downloading(info, 0))
         io.execute {
             try {
-                val file = fetchApk(app, info)
-                if (cancelled) throw Cancelled()
+                if (gen != generation) throw Cancelled()
+                val file = fetchApk(app, info, gen)
+                if (gen != generation) throw Cancelled()
                 if (PlayerHub.playing) throw UpdateException(app.getString(R.string.update_playing))
                 install(app, file, info)
             } catch (_: Cancelled) {
-                set(State.Available(info))
+                // cancel() already put the offer back; a newer run owns the state now
             } catch (e: UpdateException) {
-                set(State.Failed(e.message ?: app.getString(R.string.update_failed_generic), info))
+                if (gen == generation) set(State.Failed(e.message ?: app.getString(R.string.update_failed_generic), info))
             } catch (_: IOException) {
-                set(State.Failed(app.getString(R.string.update_download_failed), info))
+                if (gen == generation) set(State.Failed(app.getString(R.string.update_download_failed), info))
             }
         }
     }
@@ -205,7 +208,7 @@ object Updater {
     }
 
     fun cancel() {
-        cancelled = true
+        generation++
         val s = state
         if (s is State.Downloading) set(State.Available(s.info))
     }
@@ -234,9 +237,9 @@ object Updater {
     }
 
     private fun verifyFile(f: File, info: UpdateInfo): Boolean =
-        f.isFile && f.length() == info.size && AppUpdate.sha256Hex(f.inputStream().buffered()) == info.sha256
+        f.isFile && f.length() == info.size && f.inputStream().buffered().use { AppUpdate.sha256Hex(it) } == info.sha256
 
-    private fun fetchApk(app: Context, info: UpdateInfo): File {
+    private fun fetchApk(app: Context, info: UpdateInfo, gen: Int): File {
         val dir = updatesDir(app)
         val target = File(dir, apkName(info))
         deleteDownloads(app, keep = target.name)
@@ -260,7 +263,7 @@ object Updater {
             conn.inputStream.use { input ->
                 part.outputStream().use { out ->
                     while (true) {
-                        if (cancelled) throw Cancelled()
+                        if (gen != generation) throw Cancelled()
                         val n = input.read(buf)
                         if (n < 0) break
                         done += n
@@ -270,12 +273,12 @@ object Updater {
                         val now = System.nanoTime()
                         if (now - lastPost > 200_000_000L) {
                             lastPost = now
-                            set(State.Downloading(info, done))
+                            if (gen == generation) set(State.Downloading(info, done))
                         }
                     }
                 }
             }
-            set(State.Downloading(info, done))
+            if (gen == generation) set(State.Downloading(info, done))
             if (AppUpdate.verify(info.size, info.sha256, done, AppUpdate.hex(md.digest())) !is AppUpdate.Verify.Ok) {
                 throw UpdateException(app.getString(R.string.update_corrupt))
             }

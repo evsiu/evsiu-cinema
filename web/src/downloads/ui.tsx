@@ -54,7 +54,14 @@ export function OfflinePlayer({ d, onClose, engine }: { d: LocalDownload; onClos
     };
     v.addEventListener('loadedmetadata', onMeta, { once: true });
     const tick = setInterval(() => v.currentTime > 5 && void e.savePosition(d.rec.id, v.ended || v.currentTime > d.durationSec - 90 ? 0 : v.currentTime), 5000);
-    return () => (clearInterval(tick), detach(), void e.savePosition(d.rec.id, v.currentTime > d.durationSec - 90 ? 0 : v.currentTime));
+    return () => {
+      clearInterval(tick);
+      // Read the position before detach() resets the element; a copy that never started keeps its saved spot.
+      const at = v.currentTime;
+      const ended = v.ended || at > d.durationSec - 90;
+      detach();
+      if (ended || at > 5) void e.savePosition(d.rec.id, ended ? 0 : at);
+    };
   }, [d.rec.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const v = ref.current;

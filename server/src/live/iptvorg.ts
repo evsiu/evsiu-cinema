@@ -54,7 +54,10 @@ export function parseM3u(text: string): Array<{ id: string; name: string; group:
     const line = raw.trim();
     if (line.startsWith('#EXTINF')) {
       const a = (k: string) => new RegExp(`${k}="([^"]*)"`, 'i').exec(line)?.[1] ?? '';
-      const name = (line.slice(line.lastIndexOf('",') + 2) || line.slice(line.indexOf(',') + 1)).replace(/\s*[ⓈⒼ]+\s*$/u, '').trim() || a('tvg-name');
+      // the title follows the last attribute's '",'; with no attributes it follows the first comma (a missing '",' used to
+      // give slice(1): the whole #EXTINF line as the name)
+      const q = line.lastIndexOf('",');
+      const name = (q >= 0 ? line.slice(q + 2) : line.slice(line.indexOf(',') + 1)).replace(/\s*[ⓈⒼ]+\s*$/u, '').trim() || a('tvg-name');
       cur = { id: a('tvg-id'), name, group: a('group-title'), country: a('tvg-country').toUpperCase(), logo: a('tvg-logo') || undefined };
       hdr = false;
     } else if (line.startsWith('#EXTVLCOPT') && /user-agent|referrer|referer/i.test(line)) {

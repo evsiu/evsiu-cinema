@@ -249,10 +249,12 @@ test.describe('Hold-Select layer (desktop, mouse)', () => {
     await expect(page).toHaveURL(/\/title\/movie\//);
   });
 
-  test('?fx=full: the layer fans out as liquid, the top bar has the liquid indicator, the focused tile has the beam, Play has the metal ring; ?fx=lite has none of it', async ({ page }) => {
+  test('?fx=full: the layer fans out as liquid, the focused tile has the beam, Play has the metal ring; ?fx=lite has none of it', async ({ page }) => {
     await signIn(page, '&fx=full&glass=full');
     await page.goto('/movies?mockSpeed=6&fx=full&glass=full');
-    await expect(page.locator('.tab-goo')).toBeAttached({ timeout: 10_000 });
+    // the top bar's liquid indicator behind the page's tab was retired (8 Dec 2026): the pill is for hover / focus only, the page's tab is a dot
+    await expect(page.getByTestId('tab-movies')).toBeVisible();
+    expect(await page.locator('.tab-goo').count()).toBe(0);
     await focusTile(page, 'ROW-trending-1');
     await page.keyboard.press('ArrowRight');
     await page.waitForTimeout(500);

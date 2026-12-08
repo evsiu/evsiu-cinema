@@ -165,6 +165,8 @@ export class ProfileAdmin {
       AuthenticationProviderId: base.AuthenticationProviderId ?? 'Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider',
       PasswordResetProviderId: base.PasswordResetProviderId ?? 'Jellyfin.Server.Implementations.Users.DefaultPasswordResetProvider',
       ...policyPatch(o.kidsMax, o.limits),
+      // a limits edit on the admin profile must not take its admin rights away (policyPatch is written for the profiles it creates)
+      ...(base.IsAdministrator ? { IsAdministrator: true } : {}),
     });
   }
 
@@ -211,6 +213,9 @@ export class ProfileAdmin {
   async updateSelf(actor: Actor, id: string, patch: Record<string, unknown>): Promise<AdminProfile> {
     const extra = Object.keys(patch ?? {}).filter((k) => k !== 'name' && k !== 'avatar');
     if (extra.length) throw new HttpError(403, 'Only the name and the picture can be changed here');
+    for (const k of ['name', 'avatar'] as const) {
+      if (patch[k] != null && typeof patch[k] !== 'string') throw new HttpError(400, `${k} must be text`);
+    }
     return this.update(actor, id, { name: patch.name as string | undefined, avatar: patch.avatar as string | undefined });
   }
 
@@ -240,7 +245,7 @@ export class ProfileAdmin {
       limits = { ...limits, ...validateLimits(patch.limits) };
       const kids = patch.kidsMax !== undefined ? patch.kidsMax : u.Policy?.MaxParentalRating !== undefined && u.Policy?.MaxParentalRating !== null ? certForScore(u.Policy.MaxParentalRating) ?? null : null;
       await this.applyPolicy(id, u.Policy, { kidsMax: kids, limits });
-      u.Policy = { ...(u.Policy ?? ({} as UserPolicy)), ...policyPatch(kids, limits) };
+      u.Policy = { ...(u.Policy ?? ({} as UserPolicy)), ...policyPatch(kids, limits), ...(u.Policy?.IsAdministrator ? { IsAdministrator: true } : {}) };
       if (meta?.seerrUser !== undefined && this.seerr && patch.limits)
         await this.seerr.setQuotas(meta.seerrUser, { movieQuotaLimit: limits.movieQuota ?? null, movieQuotaDays: limits.movieQuota !== undefined ? limits.quotaDays ?? 7 : null, tvQuotaLimit: limits.tvQuota ?? null, tvQuotaDays: limits.tvQuota !== undefined ? limits.quotaDays ?? 7 : null }).catch(() => undefined);
       changes.limits = limits;
@@ -418,7 +423,8 @@ function policyPatch(kidsMax: string | null | undefined, l: ProfileLimits): Part
 }
 
 function certForScore(score: number): string | undefined {
-  const order = ['G', 'PG', 'PG-13', 'TV-14'];
+  // every rating the kids picker offers maps back to itself (TV-Y7 = 7 used to come back as G, and the next limits edit saved G)
+  const order = ['G', 'TV-Y7', 'PG', 'PG-13', 'TV-14'];
   const hit = order.filter((c) => RATING_SCORE[c] <= score);
   return hit[hit.length - 1];
 }

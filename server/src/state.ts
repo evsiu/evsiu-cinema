@@ -59,6 +59,8 @@ export class StateDb {
     // batch 16: the credits marker rides on the ledger row — older files lack the column
     const pcols = (this.db.prepare('PRAGMA table_info(progress)').all() as Rec[]).map((c) => String(c.name));
     if (!pcols.includes('credits_at_sec')) this.db.exec('ALTER TABLE progress ADD COLUMN credits_at_sec REAL');
+    // kv namespaces no code reads or writes any more (the first backdrop cache 'bd', replaced by 'bd2'; 'avatar-art'): leftovers that were never cleared
+    try { this.db.prepare("DELETE FROM kv_cache WHERE ns IN ('bd', 'avatar-art')").run(); } catch { /* best effort */ }
     this.ledger = new ProgressLedger(this.db);
     this.audit = new AuditLog(this.db);
   }

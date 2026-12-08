@@ -99,118 +99,6 @@ html.layout-tv .sidebar-scrim { display: none !important; }
 html.kbd .sidebar {
   visibility: visible;
 }
-.sb-glass {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: rgba(19, 20, 26, 0.72);
-  -webkit-backdrop-filter: blur(40px) saturate(170%);
-  backdrop-filter: blur(40px) saturate(170%);
-  box-shadow: 24px 0 60px rgba(0, 0, 0, 0.45), inset -1px 0 0 rgba(255, 255, 255, 0.12);
-}
-:root[data-theme='day'] .sb-glass {
-  background: rgba(248, 245, 239, 0.82);
-}
-html.glass-lite .sb-glass {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  background: rgba(19, 20, 26, 0.96);
-}
-.sb-inner {
-  position: relative;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  padding: 2.4rem 1.6rem 2rem 2.2rem;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-.sb-inner::-webkit-scrollbar {
-  display: none;
-}
-.sb-profile {
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-  padding: 0.5rem;
-  margin: 0 0 1.4rem -0.5rem;
-  border-radius: 999px;
-  text-align: left;
-  transition: transform var(--t-focus-out) var(--ease-out), background var(--t-focus-out);
-}
-.sb-avatar {
-  width: 3.2rem;
-  height: 3.2rem;
-  border-radius: 50%;
-  overflow: hidden;
-  flex: none;
-}
-.sb-profile-text {
-  display: flex;
-  flex-direction: column;
-}
-.sb-name {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: 1.2rem;
-  color: var(--ink);
-}
-.sb-clock {
-  font-size: 0.85rem;
-  color: var(--ink2);
-}
-.sb-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-.sb-item {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  height: 3.1rem;
-  padding: 0 1.1rem;
-  border-radius: 14px;
-  color: var(--ink1);
-  font-size: 1.15rem;
-  font-weight: 400;
-  text-align: left;
-  transition: transform var(--t-focus-out) var(--ease-out), background var(--t-focus-out), color var(--t-focus-out);
-}
-.sb-item.active {
-  color: var(--ink);
-  background: rgba(255, 255, 255, 0.1);
-}
-.sb-item.active::before {
-  content: '';
-  position: absolute;
-  left: -0.9rem;
-  width: 4px;
-  height: 1.4rem;
-  background: var(--seal);
-}
-.sb-item {
-  position: relative;
-}
-html.kbd .sb-item.is-focused,
-html.kbd .sb-profile.is-focused,
-.sb-item:hover {
-  background: var(--ink);
-  color: var(--on-ink);
-  transform: scale(1.04);
-  transition-duration: var(--t-focus-in);
-}
-.sb-heading {
-  margin: 1.6rem 0 0.6rem 1.1rem;
-  font-family: var(--font-display);
-  font-size: 0.8rem;
-  font-weight: 500;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--ink3);
-}
 /* came line: a hairline rule with a small square, after the art-glass cames */
 .came {
   position: relative;
@@ -254,26 +142,6 @@ html.kbd .sb-profile.is-focused,
   height: 3.4rem;
   font-size: 1.4rem;
   border-radius: 12px;
-}
-html.kbd .sb-profile.is-focused .sb-name,
-html.kbd .sb-profile.is-focused .sb-clock {
-  color: inherit;
-}
-.sb-item:focus-visible,
-.sb-profile:focus-visible {
-  outline: none;
-}
-html.kbd .sb-item.is-focused .sb-mono {
-  background: var(--on-ink);
-  color: var(--ink);
-}
-.sb-services .sb-item {
-  height: 2.85rem;
-  font-size: 1.05rem;
-}
-.sb-spacer {
-  flex: 1;
-  min-height: 1.5rem;
 }
 /* content dims 40 % and shifts 24 px while the sidebar is open */
 .sidebar-scrim {
@@ -1808,11 +1676,6 @@ html.kbd .profile.is-focused .profile-avatar,
   display: flex;
   gap: 1rem;
   justify-content: center;
-}
-.sb-avatar.avatar-tile,
-.sb-profile .avatar-tile {
-  width: 2.6rem;
-  height: 2.6rem;
 }
 
 /* ---------- round 5: live channel banner in the player ---------- */

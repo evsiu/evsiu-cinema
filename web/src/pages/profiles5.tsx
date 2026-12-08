@@ -731,7 +731,9 @@ export function ProfileEditorPage() {
     setName(existing.name);
     setAvatar(resolveAvatarId(existing.avatar, existing.name));
     setKids(existing.isKids ? (existing.maxCert ?? "PG") : null);
-    setLimits({ ...limits, ...existing.limits });
+    // the profile's own limits only: a limit it does not have is "No limit", not the new-profile default (editing one other limit used to
+    // save 2 screens / 8 Mbps on a profile that had neither)
+    setLimits({ ...existing.limits });
     setImage(existing.image?.kind === "url" ? existing.image.url : null);
   }, [existing]); // eslint-disable-line react-hooks/exhaustive-deps
   useInitialFocus(
@@ -767,7 +769,7 @@ export function ProfileEditorPage() {
         if (!ex.isAdmin) {
           const exKids = ex.isKids ? (ex.maxCert ?? "PG") : null;
           if (kids !== exKids) patch.kidsMax = kids;
-          if (!sameLimits(limits, { ...DEFAULT_EDITOR_LIMITS, ...ex.limits })) patch.limits = limits;
+          if (!sameLimits(limits, ex.limits ?? {})) patch.limits = limits;
         }
         saved = Object.keys(patch).length ? await run(() => source.updateProfile(id!, patch)) : ex;
         if (saved.warning) warnings.push(saved.warning);
@@ -886,16 +888,16 @@ export function ProfileEditorPage() {
             <Chips
               k="PE-STREAMS"
               label="Screens at once"
-              value={limits.maxStreams ?? 2}
-              onPick={(v) => setLimits({ ...limits, maxStreams: v })}
-              opts={[1, 2, 3, 4].map((v) => ({ v, label: String(v) }))}
+              value={limits.maxStreams ?? null}
+              onPick={(v) => setLimits({ ...limits, maxStreams: v ?? undefined })}
+              opts={[{ v: null, label: "No limit" }, ...[1, 2, 3, 4].map((v) => ({ v, label: String(v) }))]}
             />
             <Chips
               k="PE-REMOTE"
               label="Away from home (the upload is 18 Mbps for everyone)"
-              value={limits.remoteMbps ?? 8}
-              onPick={(v) => setLimits({ ...limits, remoteMbps: v })}
-              opts={[4, 6, 8, 12].map((v) => ({ v, label: `${v} Mbps` }))}
+              value={limits.remoteMbps ?? null}
+              onPick={(v) => setLimits({ ...limits, remoteMbps: v ?? undefined })}
+              opts={[{ v: null, label: "No limit" }, ...[4, 6, 8, 12].map((v) => ({ v, label: `${v} Mbps` }))]}
             />
             <Chips
               k="PE-MOVIES"

@@ -17,13 +17,13 @@ export const clamp = (v: number): number => Math.max(0, Math.min(100, Math.round
 type Profile = { playerVolume?: number; playerMuted?: boolean };
 
 /**
- * This device's last level first, else the profile setting. Never silent unless the person muted: a stored 0 that is not marked
- * muted (a slider dragged to the end and left) reads as the fallback level, not as a stream that "has no sound".
+ * This device's last level first, else the profile setting. Every play starts WITH sound (Edison, 8 Dec): a mute lasts for the play
+ * it was pressed in, and a stored 0 (muted, or a slider dragged to the end and left) reads as the fallback level.
  */
 export function readVolume(settings: Profile | undefined, read: () => Vol | null = () => load<Vol | null>(VOL_KEY, null)): Vol {
   const saved = read();
   const raw: Vol = saved && typeof saved.v === 'number' ? { v: clamp(saved.v), muted: !!saved.muted } : { v: clamp(settings?.playerVolume ?? 100), muted: !!settings?.playerMuted };
-  return !raw.muted && raw.v === 0 ? { v: UNMUTE_FALLBACK, muted: false } : raw;
+  return { v: raw.v === 0 ? UNMUTE_FALLBACK : raw.v, muted: false };
 }
 
 /** persist: the device value at once, the profile setting through `profile` (the caller debounces it) */

@@ -170,11 +170,17 @@ describe('guide', () => {
   });
 });
 
+describe('ffmpeg missing', () => {
+  it('a runner that cannot start answers null, not an empty (dead) result', async () => {
+    expect(await spawnCheckRunner('/nonexistent/ffmpeg-xyz')(['-version'], Buffer.alloc(0), 2000)).toBeNull();
+  });
+});
+
 // the real ffmpeg on generated clips (skipped where ffmpeg is not installed): guards the filter's escaping, which fails silently
 const hasFfmpeg = (() => { try { return spawnSync('ffmpeg', ['-version']).status === 0; } catch { return false; } })();
 describe.skipIf(!hasFfmpeg)('ffmpeg judges real clips', () => {
   const clip = (src: string) => spawnSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', `${src}:size=320x180:rate=25`, '-t', '3', '-c:v', 'libx264', '-f', 'mpegts', 'pipe:1'], { maxBuffer: 1e7 }).stdout as Buffer;
   it.each([['testsrc2=rate=25', 'ok'], ['color=black', 'black'], ['color=red', 'still']])('%s -> %s', async (src, want) => {
-    expect(judgeFrames(parseSignalStats(await spawnCheckRunner()(ffmpegCheckArgs(), clip(src), 20_000)))).toBe(want);
+    expect(judgeFrames(parseSignalStats((await spawnCheckRunner()(ffmpegCheckArgs(), clip(src), 20_000)) ?? ''))).toBe(want);
   });
 });
