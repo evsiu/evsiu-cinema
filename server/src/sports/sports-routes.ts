@@ -1,9 +1,9 @@
 // Sports data routes (batch 1) on top of the existing hub routes in app.ts. EVERY route is guarded by `sportsOk` (kids profiles get nothing:
-// empty data, or 403 where the existing routes answer 403), and every module is behind a kill switch + health state (server/src/source-health.ts).
+// empty data, or 403 where the existing routes answer 403), and every module is behind a kill switch + health state (server/src/sports/source-health.ts).
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { API } from '../../shared/api';
-import { leagueById } from '../../shared/sports';
-import { HttpError } from './errors';
+import { API } from '../../../shared/api';
+import { leagueById } from '../../../shared/sports';
+import { HttpError } from '../errors';
 import type { EspnSports } from './espn';
 import { HealthBook, probeAll } from './source-health';
 import type { RateLimiter } from './sports-infra';
@@ -18,7 +18,7 @@ export interface SportsRouteDeps {
   health: HealthBook;
   limiter: RateLimiter;
   fetchImpl: typeof fetch;
-  /** open-data modules (server/src/open/index.ts) when enabled */
+  /** open-data modules (server/src/sports/open/index.ts) when enabled */
   open?: { handle: (kind: string, q: Record<string, string | undefined>) => Promise<unknown> };
 }
 

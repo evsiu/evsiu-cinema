@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ago, favourite, fmtLine, fmtMoney, fromMoneylines, gateMarket, isStale, oddsVisible, pct, STALE_MS } from '../../shared/odds';
 import { americanToDecimal, devig, impliedFromDecimal } from '../../shared/odds-math';
-import { parseEspnOdds, parseEspnWinProb } from '../../server/src/odds';
-import { matchupFrom } from '../../server/src/espn';
+import { parseEspnOdds, parseEspnWinProb } from '../../server/src/sports/odds';
+import { matchupFrom } from '../../server/src/sports/espn';
 import { probFromMoneylines } from '../../shared/sports';
 
 describe('American to decimal, implied probability, de-vig', () => {
@@ -163,7 +163,7 @@ describe('ESPN adapter', () => {
 describe('real ESPN summary (NBA fixture)', () => {
   it('normalizeSummary carries a clean GameOdds and a win-probability series; the route gate removes both', async () => {
     const { readFileSync } = await import('node:fs');
-    const { normalizeSummary } = await import('../../server/src/espn');
+    const { normalizeSummary } = await import('../../server/src/sports/espn');
     const { leagueById } = await import('../../shared/sports');
     const j = JSON.parse(readFileSync(new URL('../fixtures/espn/sum_nba_final.json', import.meta.url), 'utf8'));
     const d = normalizeSummary(j, leagueById('nba')!);

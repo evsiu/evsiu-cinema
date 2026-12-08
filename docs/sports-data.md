@@ -63,7 +63,7 @@ Pure functions; fitted parameters live in `server/src/models/params/*.json` and 
 
 Not shipped: NFL win probability (ESPN's own series is used), NHL xG from ESPN plays (ESPN has shots on goal only, so the sample is miscalibrated; use api-web / MoneyPuck), NHL Elo.
 
-## Weather (server/src/weather.ts, venues.ts, data/venues.json)
+## Weather (server/src/sports/weather.ts, venues.ts, data/venues.json)
 
 - Open-Meteo `current` + `daily`, Fahrenheit / mph / inch, 15 minute cache per venue (coordinates to 3 dp). The last good reading is served flagged `stale` when the source fails.
 - 28 documented WMO codes -> 7 conditions (`clear partly cloudy rain storm snow fog`) with `intensity` 1-3 and `icy`; an unknown code is `cloudy`.
@@ -113,7 +113,7 @@ Notes:
 
 Nightly sync (`server/src/sync/`): nflverse `games.csv` at about 03:40 server time and 90 s after boot when the table is empty or older than a day; a failed sync leaves the previous table. Never runs under tests.
 
-## Source health (server/src/source-health.ts)
+## Source health (server/src/sports/source-health.ts)
 
 States `ok` / `stale` / `hidden`, kept across restarts (kv `srchealth`), logged as `source_state` on every change.
 
@@ -122,7 +122,7 @@ States `ok` / `stale` / `hidden`, kept across restarts (kv `srchealth`), logged 
 - **429 is a back-off, not a failure:** 15 minutes, doubling up to 6 hours per consecutive 429; it never counts towards `hidden`.
 - Kill switches (`SRC_<NAME>=off`): `ESPN, ESPN_CORE, MLB, SAVANT, NHL, MONEYPUCK, NFLVERSE, OPENF1, JOLPICA, F1DB, CRICSHEET, STATSBOMB, WIKIPEDIA, OPEN_METEO` (cricket live and UFC rounds ride on `ESPN` / `ESPN_CORE`; the Olympics modules on `WIKIPEDIA`).
 
-### Cache TTL classes (server/src/sports-infra.ts)
+### Cache TTL classes (server/src/sports/sports-infra.ts)
 
 live 20 s, near-live 60 s, odds 5 min, standings and team stats 30 min, player 15 min, injuries 10 min, weather 15 min, depth 6 h, source files 12 h, Statcast 24 h, player career 12 h, past seasons 7 days.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { noOverlap, watchStatus } from '../../server/src/routes8';
+import { noOverlap, watchStatus } from '../../server/src/routes/status-notify';
 import type { StatusResponse } from '../../shared/api';
 
 const res = (step: 'ready' | 'searching'): StatusResponse => ({ titleId: 'tmdb-tv-1', availability: step === 'ready' ? { state: 'ready' } : { state: 'preparing', progress: 0.2 }, event: { step, progress: step === 'ready' ? 1 : 0.2, message: step } }) as StatusResponse;

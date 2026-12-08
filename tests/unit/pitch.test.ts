@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { GameDetail, PitchMapData, PitchPoint } from '../../shared/sports';
 import { countConsistent, countLine, pitchGate, pitchLine, visiblePitches } from '../../shared/pitch';
 import { MAX_AGE_MS, EVENT_MS } from '../../shared/venue';
-import { pitchMap } from '../../server/src/espn';
+import { pitchMap } from '../../server/src/sports/espn';
 import { LivePitches, PitchScene } from '../../web/src/components/PitchZone';
 import { DEFAULT_SPORTS_VIEW } from '../../shared/types';
 

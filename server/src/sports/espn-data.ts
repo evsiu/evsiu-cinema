@@ -1,10 +1,10 @@
 // ESPN data normalisers (batch 1). Pure functions over ESPN JSON (core team statistics with ranks, statistics/byteam, athlete career / splits /
 // game log, league-wide injuries, depth charts, schedule results, standings extras, venue / officials / broadcasts). The class that fetches them
-// is EspnSports (server/src/espn.ts); nothing here does I/O. ESPN's JSON is untyped, so every access is optional-chained and anything missing
+// is EspnSports (server/src/sports/espn.ts); nothing here does I/O. ESPN's JSON is untyped, so every access is optional-chained and anything missing
 // is left out (a module without data is not drawn).
-import type { League, SportGame, StandingColumn, Standings } from '../../shared/sports';
-import type { BroadcastInfo, CareerRow, CareerTable, DepthFormation, DepthPosition, GameLogRow, GameLogType, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, SplitGroup, StatCell, TeamResults, TeamStatGroup, VenueInfo } from '../../shared/sports-data';
-import { opsOfficial } from '../../shared/box-stats';
+import type { League, SportGame, StandingColumn, Standings } from '../../../shared/sports';
+import type { BroadcastInfo, CareerRow, CareerTable, DepthFormation, DepthPosition, GameLogRow, GameLogType, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, SplitGroup, StatCell, TeamResults, TeamStatGroup, VenueInfo } from '../../../shared/sports-data';
+import { opsOfficial } from '../../../shared/box-stats';
 import { arr, str, espnCdn, type J } from './json-read';
 
 const numOf = (x: unknown): number | undefined => {

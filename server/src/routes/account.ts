@@ -3,19 +3,19 @@
 // enrolled (or REQUIRE_ADMIN_2FA=true) — a TOTP verification within the last 12 h on this session.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import QRCode from 'qrcode';
-import { API } from '../../shared/api';
-import { holdMsError } from '../../shared/hold';
-import { keepOptionsFromEnv, protectedTitles } from '../../shared/protect';
-import { resolveAvatarId } from '../../shared/avatars';
-import type { AdminProfile, Profile, ProfileLimits, ProtectedTitleView, TwoFactorStatus } from '../../shared/types';
-import type { LiveCatalog, Session } from './catalog/catalog';
-import type { Config } from './config';
-import { HttpError } from './errors';
-import type { KeepTagSync } from './catalog/keeptag';
-import type { Actor, ProfileAdmin } from './catalog/profiles';
-import type { RateLimiter } from './security/ratelimit';
-import { newSecret, otpauthUri, SecretBox, verifyTotp, base32Encode } from './security/totp';
-import { tmdbTitleId } from './catalog/map';
+import { API } from '../../../shared/api';
+import { holdMsError } from '../../../shared/hold';
+import { keepOptionsFromEnv, protectedTitles } from '../../../shared/protect';
+import { resolveAvatarId } from '../../../shared/avatars';
+import type { AdminProfile, Profile, ProfileLimits, ProtectedTitleView, TwoFactorStatus } from '../../../shared/types';
+import type { LiveCatalog, Session } from '../catalog/catalog';
+import type { Config } from '../config';
+import { HttpError } from '../errors';
+import type { KeepTagSync } from '../catalog/keeptag';
+import type { Actor, ProfileAdmin } from '../catalog/profiles';
+import type { RateLimiter } from '../security/ratelimit';
+import { newSecret, otpauthUri, SecretBox, verifyTotp, base32Encode } from '../security/totp';
+import { tmdbTitleId } from '../catalog/map';
 
 export interface Round5Deps {
   session: (req: FastifyRequest) => Session;

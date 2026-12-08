@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { normalizeSummary } from '../../server/src/espn';
+import { normalizeSummary } from '../../server/src/sports/espn';
 import { buildTrack, clockLabel, clockPlan, clockSeconds, elapsedAt, leadStats, marginPath, quarterRows, scoringRuns, trackEnd } from '../../shared/score-track';
 import { leagueById, type ScoreTrack } from '../../shared/sports';
 

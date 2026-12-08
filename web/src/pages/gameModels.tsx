@@ -1,4 +1,4 @@
-// The BFF's own estimates for a game (server/src/models/game.ts): pre-game Elo chances (soccer, rugby union), in-game win chances
+// The BFF's own estimates for a game (server/src/sports/models/game.ts): pre-game Elo chances (soccer, rugby union), in-game win chances
 // (NBA, NHL, MLB, soccer), soccer xG and NBA scoring runs. The server computed and sent them since batch 1, but no page drew them
 // (sports audit, Dec 2026). Shown only when the profile turned Win probability on (the server sends nothing otherwise, never to kids),
 // and, once a game has started, only with scores shown. Every figure says it is an estimate, how it was made and what it was checked on.

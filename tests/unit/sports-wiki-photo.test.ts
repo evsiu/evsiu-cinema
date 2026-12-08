@@ -1,7 +1,7 @@
 // Soccer player photos from Wikimedia (sports audit, Dec 2026): strict match on real recorded Wikidata / Commons answers.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { sameClub, WikiPhotos } from '../../server/src/wikiPhoto';
+import { sameClub, WikiPhotos } from '../../server/src/sports/wikiPhoto';
 
 const fx = JSON.parse(readFileSync(new URL('../fixtures/espn2/wikimedia-kane-dembele-2026-12-07.json', import.meta.url), 'utf8')) as { answers: Record<string, unknown> };
 function fake(edit: (url: string, j: any) => any = (_u, j) => j) { // eslint-disable-line @typescript-eslint/no-explicit-any

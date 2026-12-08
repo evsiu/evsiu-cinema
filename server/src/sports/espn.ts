@@ -1,24 +1,24 @@
-// Sports data for the hub (server/src/espn.ts): ESPN's public site API (no key; undocumented, so every read is defensive and
+// Sports data for the hub (server/src/sports/espn.ts): ESPN's public site API (no key; undocumented, so every read is defensive and
 // a failure just means that panel says "unavailable"). It is normalised into shared/sports.ts shapes and cached in memory for
-// seconds (live scores) to minutes (standings, headlines); nothing is persisted. Market data (lines, predictor) is parsed by server/src/odds.ts and only sent when the profile turned it on.
+// seconds (live scores) to minutes (standings, headlines); nothing is persisted. Market data (lines, predictor) is parsed by server/src/sports/odds.ts and only sent when the profile turned it on.
 //   GET {site}/sports/{sport}/{slug}/scoreboard?dates=YYYYMMDD     games / races / cards of the day
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
 import { drawPrice, parseEspnOdds, parseEspnWinProb } from './odds';
-import { leagueById, LIVE_MAX_STALE_MS, LIVE_TTL_MS, hasTable, rankingColumns, rankingKind, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type ScoreTrack, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
-import type { StandingRow } from '../../shared/sports';
-import { SwrCache as SwrCacheCtor, type SwrCache } from '../../shared/swr';
+import { leagueById, LIVE_MAX_STALE_MS, LIVE_TTL_MS, hasTable, rankingColumns, rankingKind, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type ScoreTrack, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../../shared/sports';
+import type { StandingRow } from '../../../shared/sports';
+import { SwrCache as SwrCacheCtor, type SwrCache } from '../../../shared/swr';
 import { gameModels } from './models/game';
-import { buildTrack, type TrackPlay } from '../../shared/score-track';
+import { buildTrack, type TrackPlay } from '../../../shared/score-track';
 import { extraBoards } from './sportsextra';
 import { ballSpot, baseSituation, footballDrives, soccerShots } from './espn-modules';
 import { broadcastsOf, normalizeAthleteStats, normalizeByTeam, normalizeCoreTeamStats, normalizeDepth, normalizeGameLogs, normalizeSplits, runningMax, seasonYear, sliceInjuries, teamResults, venueInfoOf, withExtraColumns } from './espn-data';
 import { DiskCache, politeFetch, RateLimiter, TTL_CLASS } from './sports-infra';
 import type { HealthBook } from './source-health';
-import type { GameModels, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth } from '../../shared/sports-data';
+import type { GameModels, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth } from '../../../shared/sports-data';
 import { arr, str, espnCdn, type J } from './json-read';
 import { espnDir } from './portraits';
-import { percentileRank, rankOf } from '../../shared/percentile';
+import { percentileRank, rankOf } from '../../../shared/percentile';
 import { RUGBY_ELO, RUGBY_ELO_LEAGUES, rugbyResultsFrom, SOCCER_ELO, SOCCER_ELO_LEAGUES, soccerResultsFrom, type RugbyResult, type SoccerResult } from './models/elo';
 
 
@@ -570,7 +570,7 @@ export class EspnSports {
     if (!l || !/^[A-Za-z0-9-]{3,24}$/.test(id)) throw new Error('unknown game');
     return this.cache.get(`sports:game:${l.id}:${id}`, LIVE_TTL_MS, async () => normalizeSummary(await this.rawSummary(l, id), l), LIVE_MAX_STALE_MS);
   }
-  /** model estimates for a game (shared/models.ts via server/src/models/game.ts). Adult profiles with the win-probability switch on only: the route decides. `useLine`: the Odds switch is on too, so the pregame spread / line may be an input. */
+  /** model estimates for a game (shared/models.ts via server/src/sports/models/game.ts). Adult profiles with the win-probability switch on only: the route decides. `useLine`: the Odds switch is on too, so the pregame spread / line may be an input. */
   async models(leagueId: string, id: string, o: { useLine: boolean }): Promise<GameModels | undefined> {
     const l = leagueById(leagueId);
     if (!l || !/^[A-Za-z0-9-]{3,24}$/.test(id)) throw new Error('unknown game');

@@ -1,6 +1,6 @@
 // /api/sports/open?kind=...: the free open-data modules behind one validated entry point. Adult profiles only (the route checks); every answer names
 // its source and credit line, says when it is the stored copy (stale), and a module that is off or hidden answers `available:false` so the page leaves the panel out.
-import { HttpError } from '../errors';
+import { HttpError } from '../../errors';
 import { NflverseStore } from '../sync/nflverse';
 import { cricketRecent } from './cricket';
 import { cricketLive } from './cricket-live';

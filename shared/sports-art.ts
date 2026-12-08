@@ -1,4 +1,4 @@
-// League and team logos for the sports pages. Pure helpers shared by the BFF (server/src/sports-logos.ts) and the SPA (web/src/components/sportsArt.tsx).
+// League and team logos for the sports pages. Pure helpers shared by the BFF (server/src/sports/sports-logos.ts) and the SPA (web/src/components/sportsArt.tsx).
 // The browser never calls a logo CDN: ESPN logo URLs found in sports data are turned into /api/img/logo/:scope/:dir/:id, which the BFF fetches,
 // validates, converts to WebP (alpha kept) and caches. Nothing here makes a request.
 import type { League } from './sports';

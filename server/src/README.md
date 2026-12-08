@@ -15,6 +15,7 @@
 | `voice/` | Alexa skill |
 | `catalog/` | What the app shows: the LiveCatalog (Jellyfin + Seerr merged), collections and brand pages, search, findable / available rules, progress ledger, profiles, downloads, catalog audit |
 | `upstream/` | Clients for Jellyfin, Seerr and Maintainerr |
-| `models/`, `open/`, `sync/`, `data/` | Sports prediction models, open sports sources, nflverse sync, venue data |
+| `sports/` | Sports data: ESPN, F1, odds, portraits and logos, weather and venues, free-source health; `sports/models` (prediction models), `sports/open` (open sports sources), `sports/sync` (nflverse), `sports/data` (venue data) |
+| `routes/` | Route groups outside app.ts: `account.ts` (profiles, invites, settings, ledger export, 2FA, backups) and `status-notify.ts` (Preparing status, Notify me and Web Push, ratings, Leaving Soon, admin pipeline views) |
 
-Files still at the top level are the core (`app.ts`, `config.ts`, `state.ts`, `speed.ts`, `flags.ts` ...), the extra routes (`routes5.ts`, `routes8.ts`) and sports (`espn*.ts`, `f1.ts`, `odds.ts`, `sports-*.ts` ...). Sports moves into a folder of its own once the open sports work has landed.
+Files still at the top level are the core: `index.ts` / `env-first.ts` (start-up), `app.ts` (routes), `config.ts`, `envparse.ts`, `flags.ts`, `state.ts` (SQLite state), `speed.ts` (deadlines, circuit breakers, caches), `buildinfo.ts`, `errors.ts`, `webpush.ts`.

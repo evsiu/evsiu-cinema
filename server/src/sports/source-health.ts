@@ -7,7 +7,7 @@
 //   HTTP 429           -> rate_limited: back off, serve cache, does NOT count towards hidden
 //   hidden             -> one trial fetch every 15 min (half-open), so a source that comes back is used again without waiting for the nightly canary
 // Sources NOT reachable from the NAS (NBA cdn / stats, F1 livetiming, ClubElo, tennis-data, Sackmann, Understat) are deliberately absent.
-import type { SourceHealth, SourceHealthReport, SourceState } from '../../shared/sports-data';
+import type { SourceHealth, SourceHealthReport, SourceState } from '../../../shared/sports-data';
 import { politeFetch, RateLimiter, UpstreamError } from './sports-infra';
 
 export interface SourceDef {

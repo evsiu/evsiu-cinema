@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shotMap } from '../../server/src/espn';
+import { shotMap } from '../../server/src/sports/espn';
 import { leagueById } from '../../shared/sports';
 
 describe('MLB spray chart', () => {

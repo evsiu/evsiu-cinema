@@ -18,15 +18,15 @@ import type { Config } from './config';
 import { RecStills } from './live/recstills';
 import { LiveThumbs, parseKind } from './live/livethumb';
 import { gateMarket } from '../../shared/odds';
-import { ATTRIBUTION, Weather } from './weather';
-import { OpenData } from './open';
-import { OpenCtx } from './open/ctx';
-import { NflverseStore } from './sync/nflverse';
-import { startNightlySync } from './sync';
-import { resolveVenue, wantsWeather } from './venues';
-import { Portraits, proxyHeadshots, registerPortraitRoute, soccerLike, wikiPortraitUrl } from './portraits';
-import { WikiPhotos } from './wikiPhoto';
-import { Logos, registerLogoRoute } from './sports-logos';
+import { ATTRIBUTION, Weather } from './sports/weather';
+import { OpenData } from './sports/open';
+import { OpenCtx } from './sports/open/ctx';
+import { NflverseStore } from './sports/sync/nflverse';
+import { startNightlySync } from './sports/sync';
+import { resolveVenue, wantsWeather } from './sports/venues';
+import { Portraits, proxyHeadshots, registerPortraitRoute, soccerLike, wikiPortraitUrl } from './sports/portraits';
+import { WikiPhotos } from './sports/wikiPhoto';
+import { Logos, registerLogoRoute } from './sports/sports-logos';
 import { annotateBlurhash, ImageCache, imageSelfTest, imageSrcs, pickFormat, type ImageSelfTest } from './images/images';
 import { resolveClientClass, type ClientClass } from '../../shared/quality/caps';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
@@ -39,8 +39,8 @@ import { SeerrClient, seerrOptionsFromEnv } from './upstream/seerr';
 import { clientIp, inAny, networkOf, RateLimiter } from './security/ratelimit';
 import { ProfileAdmin, renderAvatarPng } from './catalog/profiles';
 import { IptvOrg, iptvConfigFromEnv } from './live/iptvorg';
-import { EspnSports } from './espn';
-import { F1Source } from './f1';
+import { EspnSports } from './sports/espn';
+import { F1Source } from './sports/f1';
 import { AdTracker } from './ads/adtrack';
 import { BreakDetector, enabledProfiles } from './ads/breakdetect';
 import { BreakLog, breakLogEnabled, logConfigFromEnv } from './ads/breaklog';
@@ -50,9 +50,9 @@ import { leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
 import { KeepTagSync } from './catalog/keeptag';
 import { SecretBox } from './security/totp';
-import { registerRound5 } from './routes5';
+import { registerRound5 } from './routes/account';
 import { registerDownloads } from './catalog/downloads';
-import { registerRound8, type Round8 } from './routes8';
+import { registerRound8, type Round8 } from './routes/status-notify';
 import { registerAlexa, type AlexaDeps } from './voice/alexa';
 import { AltMountDetector, altMountConfigFromEnv } from './pipeline/degraded';
 import { Healer, healerConfigFromEnv } from './pipeline/healer';
@@ -87,9 +87,9 @@ import { directHosts, egressFetch, splitFetch } from './live/egress';
 import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, trimMasterToTile, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './live/livestart';
 import { sportsOnlyGuide } from '../../shared/sports-timeline';
 import { linkLiveGame } from './live/livegame';
-import { DiskCache, RateLimiter as SportsRateLimiter } from './sports-infra';
-import { HealthBook } from './source-health';
-import { registerSportsDataRoutes } from './sports-routes';
+import { DiskCache, RateLimiter as SportsRateLimiter } from './sports/sports-infra';
+import { HealthBook } from './sports/source-health';
+import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, markAdSegments, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
@@ -588,7 +588,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const ev = await catalog.sports(s);
     return r8 ? r8.sports(s, ev) : ev;
   });
-  // Sports hub: scoreboards, standings and headlines (server/src/espn.ts, in-memory cache only); kids profiles get nothing
+  // Sports hub: scoreboards, standings and headlines (server/src/sports/espn.ts, in-memory cache only); kids profiles get nothing
   // batch 1: a request budget for ESPN (about 2 req/s), a gzip disk cache for the heavy feeds, and the health book of every outside source (state ok / stale / hidden, kept in kv across restarts)
   const sportsLimiter = new SportsRateLimiter(2, 6);
   const sportsDisk = new DiskCache(join(cfg.cacheDir, 'sports'));
@@ -603,7 +603,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // gets no sports data and so no portrait URL); the route validates, resizes, caches and answers a miss with a 404 the page turns into its silhouette.
   // SPORTS_PORTRAITS=off keeps the old behaviour (the feed's own URLs) and makes the route answer 404.
   const portraitsOn = () => process.env.SPORTS_PORTRAITS !== 'off';
-  // soccer players ESPN has no photo for: the Wikimedia Commons photo Wikidata lists, strict match + credit (server/src/wikiPhoto.ts)
+  // soccer players ESPN has no photo for: the Wikimedia Commons photo Wikidata lists, strict match + credit (server/src/sports/wikiPhoto.ts)
   const wikiPhotos = new WikiPhotos(sportsFetch);
   const wikiFor = async (sport: string, id: string) => { const p = await espn.player(sport, id); return wikiPhotos.find(p.name, p.team?.name); };
   const portraits = new Portraits({ dir: join(cfg.cacheDir, 'portraits'), fetchImpl: sportsFetch, log: (l) => app.log.warn(l), wiki: async (sport, id) => soccerLike(sport) ? (await wikiFor(sport, id))?.thumb : undefined });

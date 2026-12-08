@@ -11,7 +11,7 @@ import type { AdminProfile, PlaybackSession, Profile, TitleDetail } from '../../
 import { buildApp } from '../../server/src/app';
 import type { LiveCatalog } from '../../server/src/catalog/catalog';
 import { loadConfig } from '../../server/src/config';
-import { Live8Store, kindFor } from '../../server/src/routes8';
+import { Live8Store, kindFor } from '../../server/src/routes/status-notify';
 import * as J from '../fixtures/jellyfin';
 import { startFakes } from './fakes';
 

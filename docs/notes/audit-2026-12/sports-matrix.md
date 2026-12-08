@@ -25,7 +25,7 @@ Not verified anywhere: real Fire TV (no device access from here), anything only 
 | Cricket | partial (ESPN header feed live, Cricsheet results) | missing (ESPN IPL standings has metadata only off-season, see 3) | built (innings summary) | missing | missing | n/a | n/a | n/a | n/a | missing | missing | built |
 | Olympics | partial (past medal tables, LA 2028 schedule) | partial | partial | n/a | missing | n/a | n/a | n/a | n/a | n/a | n/a | built |
 
-Odds and win probability: per profile, off by default (`shared/types.ts` DEFAULT_SETTINGS `sportsOdds:false`, `sportsWinProb:false`), never for kids, hidden with hide-scores (`shared/odds.ts` oddsVisible, server `gateMarket`). Model figures carry est:true, method and sample size (`server/src/models/game.ts` badge()).
+Odds and win probability: per profile, off by default (`shared/types.ts` DEFAULT_SETTINGS `sportsOdds:false`, `sportsWinProb:false`), never for kids, hidden with hide-scores (`shared/odds.ts` oddsVisible, server `gateMarket`). Model figures carry est:true, method and sample size (`server/src/sports/models/game.ts` badge()).
 
 ## 2. Requirement lines
 

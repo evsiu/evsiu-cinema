@@ -1,5 +1,5 @@
 // Odds and win probability, normalised. Informational only: nothing here links to a sportsbook, nudges a bet or ranks a "pick".
-// De-vig maths lives in shared/odds-math.ts (Shin for three-way markets). Pure functions (unit tested in tests/unit/odds.test.ts); the ESPN adapter is server/src/odds.ts. Rules that live in the UI too:
+// De-vig maths lives in shared/odds-math.ts (Shin for three-way markets). Pure functions (unit tested in tests/unit/odds.test.ts); the ESPN adapter is server/src/sports/odds.ts. Rules that live in the UI too:
 // off by default (Settings → Sports → Odds, and a separate Win probability toggle), never on a kids profile, nothing at all while scores are hidden
 // (a line, a predictor or its movement can give a result away), always labelled "Informational only".
 

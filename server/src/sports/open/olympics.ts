@@ -3,7 +3,7 @@
 // "| gold_USA = 40 | silver_USA = 44 | bronze_USA = 42", and the LA 2028 calendar as a table with one <!--day--> marker per cell. Both layouts were
 // read from the live articles on 2026-11-05 (tests/fixtures/open/wikipedia_*.txt are those pages' real wikitext). An article whose layout changed is a
 // ShapeError (two in a row hide the module), never a half-empty table. Only whitelisted article titles are ever requested.
-import type { MedalRow, MedalTable, OlympicsDay, OlympicsGamesOption, OlympicsSchedule } from '../../../shared/sports-data';
+import type { MedalRow, MedalTable, OlympicsDay, OlympicsGamesOption, OlympicsSchedule } from '../../../../shared/sports-data';
 import { OpenCtx, ShapeError, type Loaded } from './ctx';
 
 const RAW = 'https://en.wikipedia.org/w/index.php?action=raw&title=';

@@ -15,7 +15,7 @@ import type { StatusResponse } from '../../shared/api';
 import { statusSig } from '../../shared/prepare-stage';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
-import type { Round8 } from '../../server/src/routes8';
+import type { Round8 } from '../../server/src/routes/status-notify';
 import * as J from '../fixtures/jellyfin';
 import { startFakes } from './fakes';
 

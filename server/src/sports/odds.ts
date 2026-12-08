@@ -1,7 +1,7 @@
 // ESPN → shared/odds.ts. Reads the `pickcenter` (lines), `predictor` (pre-game projection) and `winprobability` (live line) blocks of a game summary.
 // Deliberately drops everything that is not a number or a provider name: ESPN's `link` / `links` / hrefs to sportsbooks are never copied.
 // TTL: the parsed summary lives in EspnSports' SwrCache for 30 s (game summaries), so `asOf` is the time the feed was last read, and the page's stale marker is honest.
-import { fromMoneylines, type GameOdds, type WinProbSeries } from '../../shared/odds';
+import { fromMoneylines, type GameOdds, type WinProbSeries } from '../../../shared/odds';
 import { arr, type J } from './json-read';
 
 const num = (x: unknown): number | undefined => {

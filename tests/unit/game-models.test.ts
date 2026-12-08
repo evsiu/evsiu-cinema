@@ -1,12 +1,12 @@
-// Game-level model assembly (server/src/models/game.ts): every output is flagged est. with a method and n, variants follow the Odds switch,
+// Game-level model assembly (server/src/sports/models/game.ts): every output is flagged est. with a method and n, variants follow the Odds switch,
 // the soccer xG estimate holds up on real ESPN shot coordinates, and basketball runs are exact arithmetic (no est.).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { leagueById } from '../../shared/sports';
 import { gateMarket } from '../../shared/odds';
-import { normalizeSummary } from '../../server/src/espn';
-import { espnToStatsBomb, gameModels, parseInning, shotFlags, soccerMinute } from '../../server/src/models/game';
-import { xgSoccer } from '../../server/src/models';
+import { normalizeSummary } from '../../server/src/sports/espn';
+import { espnToStatsBomb, gameModels, parseInning, shotFlags, soccerMinute } from '../../server/src/sports/models/game';
+import { xgSoccer } from '../../server/src/sports/models';
 
 const fx = (n: string) => JSON.parse(readFileSync(new URL(`../fixtures/espn/${n}.json`, import.meta.url), 'utf8'));
 const CASES: Array<[string, string]> = [['nba', 'sum_nba'], ['nba', 'sum_nba_final'], ['nhl', 'sum_nhl'], ['nhl', 'sum_nhl_final'], ['mlb', 'sum_mlb'], ['eng.1', 'sum_soccer'], ['eng.1', 'sum_epl_shots'], ['nfl', 'sum_nfl']];

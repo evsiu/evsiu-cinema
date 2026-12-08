@@ -1,5 +1,5 @@
 // Sports data (batch 1): the shapes of the extra ESPN-backed endpoints (team stats with ranks, player career / splits / game log, injuries,
-// depth charts, venue + weather) and of the source-health report. The server (server/src/espn-data.ts, server/src/sports-routes.ts) builds
+// depth charts, venue + weather) and of the source-health report. The server (server/src/sports/espn-data.ts, server/src/sports/sports-routes.ts) builds
 // them; nothing here has behaviour. Every module is optional: a payload without a field simply has no such panel.
 
 /** one cell of a stat table: `value` is the feed's display string; `rank` is the league rank (1 = best) when the feed ranks that stat */
@@ -84,7 +84,7 @@ export interface TeamResults {
   avgMargin?: number;
 }
 
-/** weather as the venue reports it (ESPN's own block; NFL / college football) or as Open-Meteo gives it (server/src/weather.ts) */
+/** weather as the venue reports it (ESPN's own block; NFL / college football) or as Open-Meteo gives it (server/src/sports/weather.ts) */
 export type WeatherCondition = 'clear' | 'partly' | 'cloudy' | 'rain' | 'storm' | 'snow' | 'fog';
 export interface VenueWeather {
   cond: WeatherCondition;
@@ -111,7 +111,7 @@ export interface VenueInfo {
   country?: string;
   indoor?: boolean;
   grass?: boolean;
-  /** 'open' air, 'retractable' roof or 'dome' (server/src/data/venues.json); weather only for 'open' */
+  /** 'open' air, 'retractable' roof or 'dome' (server/src/sports/data/venues.json); weather only for 'open' */
   roof?: 'open' | 'retractable' | 'dome';
   capacity?: number;
   attendance?: number;
@@ -145,7 +145,7 @@ export interface GameModels {
   recentChances?: ModelBadge & { value: number };
 }
 
-// ---------- source health (server/src/source-health.ts) ----------
+// ---------- source health (server/src/sports/source-health.ts) ----------
 export type SourceState = 'ok' | 'stale' | 'hidden';
 export interface SourceHealth {
   id: string;
@@ -165,7 +165,7 @@ export interface SourceHealth {
 }
 export interface SourceHealthReport { asOf: number; sources: SourceHealth[] }
 
-// ---------- Elo ratings (server/src/models/elo.ts eloTable) ----------
+// ---------- Elo ratings (server/src/sports/models/elo.ts eloTable) ----------
 export interface EloTable {
   league: string;
   /** false: the study found no skill, nothing is shown */
@@ -180,12 +180,12 @@ export interface EloTable {
 }
 
 export type ExtraQuery = { league: string; id?: string; season?: number; /** /api/sports/open only: which open-data module */ kind?: string; /** /api/sports/open only: YYYY-MM-DD (mma-card: the day of the card) */ date?: string };
-/** one finished cricket match from Cricsheet's ball-by-ball files (server/src/open/cricket.ts) */
+/** one finished cricket match from Cricsheet's ball-by-ball files (server/src/sports/open/cricket.ts) */
 export interface CricketInnings { team: string; runs: number; wickets: number; balls: number; overs: string }
 export interface CricketMatch { id: string; date: string; type: string; teams: string[]; venue?: string; event?: string; winner?: string; margin?: string; playerOfMatch?: string; innings: CricketInnings[] }
 export interface OpenAnswer<T> { kind: string; available: boolean; /** why a module is unavailable (switched off, hidden, backing off, upstream failed) */ reason?: string; source?: string; credit?: string; stale?: boolean; asOf?: number; data?: T }
 
-/** live and upcoming cricket from ESPN's scoreboard header feed (server/src/open/cricket-live.ts, kind=cricket-live) */
+/** live and upcoming cricket from ESPN's scoreboard header feed (server/src/sports/open/cricket-live.ts, kind=cricket-live) */
 export interface CricketLiveTeam { name: string; short: string; /** "290 & 134/5 (46 ov) (f/o)", ESPN's own score line; empty before the team bats */ score: string; winner?: boolean; logo?: string }
 export interface CricketLiveMatch {
   id: string;
@@ -211,7 +211,7 @@ export interface CricketLiveMatch {
 }
 export interface CricketLive { matches: CricketLiveMatch[]; live: number }
 
-/** MMA round state for one UFC card (server/src/open/mma.ts, kind=mma-card) */
+/** MMA round state for one UFC card (server/src/sports/open/mma.ts, kind=mma-card) */
 export interface MmaBoutState {
   /** ESPN competition id: the same id as the bout on the scoreboard */
   id: string;
@@ -229,7 +229,7 @@ export interface MmaBoutState {
 }
 export interface MmaCard { event: { id: string; name: string; state: 'pre' | 'in' | 'post' }; bouts: MmaBoutState[]; live: number }
 
-/** Olympic and Paralympic medal tables of past Games (server/src/open/olympics.ts, kind=olympics-medals) */
+/** Olympic and Paralympic medal tables of past Games (server/src/sports/open/olympics.ts, kind=olympics-medals) */
 export interface OlympicsGamesOption { id: string; label: string; kind: 'summer' | 'winter'; para: boolean; year: number }
 export interface MedalRow { code: string; name: string; gold: number; silver: number; bronze: number; total: number; /** IOC ordering; absent for an NOC the IOC leaves out of its table (listed for comparison) */ rank?: number; unofficial?: boolean }
 export interface MedalTable { games: OlympicsGamesOption; options: OlympicsGamesOption[]; rows: MedalRow[]; totals: { gold: number; silver: number; bronze: number; nocs: number } }

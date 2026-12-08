@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchupFrom } from '../../server/src/espn';
+import { matchupFrom } from '../../server/src/sports/espn';
 import { probFromMoneylines } from '../../shared/sports';
 
 const ids = new Map<string, 'away' | 'home'>([['1', 'away'], ['2', 'home']]);

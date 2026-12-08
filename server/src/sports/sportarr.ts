@@ -6,7 +6,7 @@
 //                                   broadcast, monitored, hasFile, homeScore, awayScore, status, thumbUrl
 // Auth: X-Api-Key (Sportarr's API key, Settings → General). Config: SPORTARR_URL, SPORTARR_API_KEY.
 // Events with a file are already in Jellyfin (catalog.sports() lists those); Sportarr adds the upcoming fixtures.
-import type { SportsEvent } from '../../shared/types';
+import type { SportsEvent } from '../../../shared/types';
 
 export interface SportarrEvent {
   id: number;

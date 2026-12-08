@@ -55,7 +55,7 @@ self.addEventListener('fetch', (e) => {
   }
 });
 
-/* Round 8: "Ready to watch" Web Push (server/src/routes8.ts + webpush.ts). The payload is JSON:
+/* Round 8: "Ready to watch" Web Push (server/src/routes/status-notify.ts + webpush.ts). The payload is JSON:
    { title, body, url, tag, id }. Clicking focuses an open evsiu window (navigating it) or opens one. */
 self.addEventListener('push', (e) => {
   let d = {};

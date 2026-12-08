@@ -1,8 +1,8 @@
 // Batch 1, step 2: ESPN data fixes on real payloads (tests/fixtures/espn2/, trimmed from live ESPN on 2026-11-04).
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import * as D from '../../server/src/espn-data';
-import { EspnSports, normalizeScoreboard, normalizeStandings, normalizeTeam, normalizeSummary, winProbMarks } from '../../server/src/espn';
+import * as D from '../../server/src/sports/espn-data';
+import { EspnSports, normalizeScoreboard, normalizeStandings, normalizeTeam, normalizeSummary, winProbMarks } from '../../server/src/sports/espn';
 import { leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
 

@@ -4,7 +4,7 @@
 // Verified on 2026-11-05 against pre and final cards (tests/fixtures/open/espn_ufc_*.json). The IN-PROGRESS shape (period + displayClock while
 // state is "in") could not be observed because no card was live; it uses the same status object as the final bouts, and is covered by a
 // synthetic fixture in the tests. docs/sports-data.md marks it unverified.
-import type { MmaBoutState, MmaCard } from '../../../shared/sports-data';
+import type { MmaBoutState, MmaCard } from '../../../../shared/sports-data';
 import { OpenCtx, ShapeError, type Loaded } from './ctx';
 import { arr, type J } from '../json-read';
 

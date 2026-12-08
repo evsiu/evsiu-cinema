@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { foldSeason } from '../../server/src/f1';
+import { foldSeason } from '../../server/src/sports/f1';
 
 const driver = (id: string, g: string, f: string, code: string) => ({ driverId: id, givenName: g, familyName: f, code });
 const res = (position: number, grid: number, d: ReturnType<typeof driver>, team: string, points: number, time?: string) => ({ position: String(position), positionText: String(position), grid: String(grid), points: String(points), status: 'Finished', Driver: d, Constructor: { constructorId: team, name: team }, ...(time ? { Time: { time }, FastestLap: { Time: { time: '1:39.0' } } } : {}) });

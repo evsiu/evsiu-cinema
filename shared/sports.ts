@@ -1,6 +1,6 @@
 // Sports hub model (round 21): scoreboards, standings and headlines for every league the hub covers, in ONE shape the
 // UI can draw for any sport: a match between two sides (team sports, tennis, a fight), a field ranked by position
-// (F1, NASCAR, golf), or a card of bouts (UFC). The server (server/src/espn.ts) normalises ESPN's public site API into
+// (F1, NASCAR, golf), or a card of bouts (UFC). The server (server/src/sports/espn.ts) normalises ESPN's public site API into
 // this; the mock source builds the same shapes. Nothing is stored: scoreboards are cached for seconds, standings for minutes.
 
 import { fromAmerican } from './odds-math';
@@ -279,7 +279,7 @@ export interface GameDetail {
   recap?: { headline: string; summary?: string };
   /** the matchup before / around the game: ESPN's projection, the betting line, each side's last five, the season series */
   matchup?: Matchup;
-  /** venue facts; `venue.weather` only for outdoor venues (server/src/weather.ts) */
+  /** venue facts; `venue.weather` only for outdoor venues (server/src/sports/weather.ts) */
   venue?: import('./sports-data').VenueInfo;
   /** every broadcast the feed lists, national first */
   broadcasts?: import('./sports-data').BroadcastInfo[];

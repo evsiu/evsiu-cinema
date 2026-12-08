@@ -1,4 +1,4 @@
-// Venue coordinates for the weather lookup (server/src/data/venues.json). A venue is matched by ESPN id, then by name, then by league + city when
+// Venue coordinates for the weather lookup (server/src/sports/data/venues.json). A venue is matched by ESPN id, then by name, then by league + city when
 // that city has exactly one venue in the league. Only open-air venues get weather: domes and retractable roofs never do (the roof state is not known).
 // Entries marked needsReview were entered by hand and are approximate; they are still used (a few hundred metres do not change a forecast).
 import data from './data/venues.json';

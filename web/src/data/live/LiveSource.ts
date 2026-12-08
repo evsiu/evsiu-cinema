@@ -35,7 +35,7 @@ import { ackReport, noteReport, pending, queueReport, type QueuedReport } from '
 import { adminScoped } from '../../../../shared/links';
 import { creditsStart } from '../../../../shared/up-next-rules';
 
-/** round 8 BFF routes (server/src/routes8.ts) */
+/** round 8 BFF routes (server/src/routes/status-notify.ts) */
 const API8 = {
   notify: '/api/notify',
   notifications: '/api/notifications',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { homeGround } from '../../server/src/espn';
+import { homeGround } from '../../server/src/sports/espn';
 
 describe('homeGround', () => {
   it('is the venue a team plays at most often, city stripped', () => {

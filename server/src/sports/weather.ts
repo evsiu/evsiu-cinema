@@ -2,8 +2,8 @@
 // Weather data by Open-Meteo.com (CC BY 4.0, non-commercial use; https://open-meteo.com/) - the attribution string travels in the payload.
 // Fahrenheit / mph / inch. 15-minute cache per venue (coordinates rounded to 3 decimals), the last good reading is served (flagged stale) when the
 // source fails, rate-limited or switched off (SRC_OPEN_METEO=off); the module is then simply absent from the game payload.
-import type { VenueWeather, WeatherCondition } from '../../shared/sports-data';
-import type { SwrCache } from '../../shared/swr';
+import type { VenueWeather, WeatherCondition } from '../../../shared/sports-data';
+import type { SwrCache } from '../../../shared/swr';
 import { isEnabled, type HealthBook } from './source-health';
 import { politeFetch, TTL_CLASS, type RateLimiter } from './sports-infra';
 

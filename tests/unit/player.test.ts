@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { leagueById } from '../../shared/sports';
-import { normalizePlayer, normalizeRoster, normalizeTeamStats } from '../../server/src/espn';
+import { normalizePlayer, normalizeRoster, normalizeTeamStats } from '../../server/src/sports/espn';
 import { mockPlayerPage, mockPlayerId } from '../../web/src/data/mock/sportsHub';
 
 const nba = leagueById('nba')!;
