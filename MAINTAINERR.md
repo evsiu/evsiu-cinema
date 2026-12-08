@@ -77,10 +77,10 @@ Streamed media doesn't stay on the NAS. `server/src/pipeline/janitor.ts` (policy
 
 | What | Leaves when |
 |---|---|
-| Movie | every profile that started it finished it (Played or > 90 %) and the last activity is > `JANITOR_FINISHED_GRACE_H` (24) h old · nobody started it within `JANITOR_UNSTARTED_DAYS` (7) of the import · every starter idle > `JANITOR_IDLE_DAYS` (3 — Play is temporary; a re-request resumes from the ledger. Downloads are different: that copy lives on the device, 14 days / 48 h after first play) |
-| Episode file | every active viewer of the series finished it (or is past it) + 24 h · nobody started it within 7 days of its import · every viewer idle > 3 days. Never an active viewer's current episode or the next 2 |
+| Movie | finished or not, nobody played it for `JANITOR_IDLE_H` (12) h (finishing is never a reason on its own, 8 Dec 2026) · nobody started it within `JANITOR_UNSTARTED_H` (24) h of the import (Play is temporary; a re-request resumes from the ledger. Downloads are different: that copy lives on the device, 14 days / 48 h after first play) |
+| Episode file | nobody started it within 24 h of its import · every viewer of the series idle > 12 h (finished or not). Never an active viewer's current episode or the next one |
 | Series | no files left (or all leaving), nothing monitored-and-missing, nobody mid-series, added > 6 h ago → removed from Sonarr |
-| Never | anything in the download queue; anything outside `JANITOR_ROOTS` (`/media/movies,/media/tv`) **and** the arr's own root folders; sports (Sportarr isn't handled) |
+| Never | anything in the download queue; anything being played or downloaded to a device right now (bytes or a report in the last 30 min); anything outside `JANITOR_ROOTS` (`/media/movies,/media/tv`) **and** the arr's own root folders; sports (Sportarr isn't handled) |
 
 Actions (`JANITOR=on`): Radarr `DELETE /api/v3/movie/{id}?deleteFiles=true&addImportExclusion=false`; Sonarr
 `DELETE /api/v3/episodefile/{id}` + `PUT /api/v3/episode/monitor {monitored:false}`, or `DELETE /api/v3/series/{id}?deleteFiles=true&addImportListExclusion=false`;

@@ -89,7 +89,7 @@ import type { PlaybackInfoResponse, UserDto } from '../upstream/jellyfin';
 import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from '../playback/play-latency';
 import type { MediaCaps } from '../../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
-import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type LedgerRow } from '../../../shared/ledger';
+import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
 import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, markDeadChannels } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
@@ -2992,6 +2992,14 @@ export class LiveCatalog {
   /** a trailer / live-tile preview play (it never counts as a screen) */
   isPreviewPlay(playSessionId: string): boolean {
     return this.previewPlays.has(playSessionId);
+  }
+
+  /** titles being played or downloaded right now (bytes or a report within IN_USE_MIN, 30 min): retention never removes them */
+  inUseKeepEntries(windowMs = Number(process.env.IN_USE_MIN || 30) * 60_000): KeepEntry[] {
+    const t = Date.now();
+    const last = new Map<string, number>();
+    for (const m of this.activeStreams.values()) for (const [id, at] of m) last.set(id, Math.max(at, last.get(id) ?? 0));
+    return this.progress.openPlays((id) => t - (last.get(id) ?? 0) < windowMs);
   }
 
   streamActive(s: Session, playSessionId: string): void {

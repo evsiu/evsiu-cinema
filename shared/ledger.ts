@@ -265,7 +265,7 @@ export function needsWriteBack(r: LedgerRow, jf: { positionSec?: number; played?
 }
 
 /** one title the retention janitor must not remove for this profile */
-export interface KeepEntry { profile: string; key: string; titleKey: string; kind: LedgerKind; tmdb?: number; tvdb?: number; season?: number; episode?: number; reason: 'in-progress' | 'up-next' }
+export interface KeepEntry { profile: string; key: string; titleKey: string; kind: LedgerKind; tmdb?: number; tvdb?: number; season?: number; episode?: number; reason: 'in-progress' | 'up-next' | 'playing' }
 
 /**
  * What must stay available (or be re-fetchable) per profile: every episode / film in progress (in the resume window, not hidden)

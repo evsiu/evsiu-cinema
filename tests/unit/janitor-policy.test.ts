@@ -31,43 +31,46 @@ const dueKeys = (p: ReturnType<typeof plan>) => p.due.map((i) => `${i.action}:${
 const epDue = (p: ReturnType<typeof plan>) => p.due.filter((i) => i.action === 'delete-episode').map((i) => i.episodes![0]).sort((a, b) => a - b);
 
 describe('movies', () => {
-  it('(a) finished by its only viewer: kept for the 24 h grace, then due', () => {
+  // Edison, 8 Dec 2026: retention is time-based, never tied to finishing (a false Played mark had removed a film 2 h later)
+  it('(a) finished by its only viewer: no finish rule, it leaves on the idle clock from the last play', () => {
     const rows = [movieRow('ed', 1, { played: true, at: NOW - 23 * H })];
     const p = plan(rows, [movie(1)]);
     expect(p.due).toEqual([]);
-    expect(p.onNas[0]).toMatchObject({ reason: 'finished', why: 'Finished', leavesAt: NOW + H });
-    const later = plan(rows, [movie(1)], [], NOW + 2 * H);
+    expect(p.onNas[0]).toMatchObject({ reason: 'idle', why: 'Leaves if nobody plays it for 3 days', leavesAt: NOW - 23 * H + 3 * D });
+    const later = plan(rows, [movie(1)], [], NOW + 50 * H);
     expect(dueKeys(later)).toEqual(['delete-movie:movie:tmdb:1']);
-    expect(later.due[0]).toMatchObject({ reason: 'finished', app: 'radarr', arrId: 1, sizeBytes: 8e9 });
+    expect(later.due[0]).toMatchObject({ reason: 'idle', app: 'radarr', arrId: 1, sizeBytes: 8e9 });
   });
 
   it('> 90 % watched counts as finished without a Played mark (a 60 s test reel at 57 s too)', () => {
     expect(rowFinished(movieRow('ed', 1, { pos: 5500, dur: 6000, at: NOW }))).toBe(true);
     expect(rowFinished(movieRow('ed', 1, { pos: 57, dur: 60, at: NOW }))).toBe(true);
     expect(rowFinished(movieRow('ed', 1, { pos: 5300, dur: 6000, at: NOW }))).toBe(false);
-    expect(dueKeys(plan([movieRow('ed', 1, { pos: 5500, at: NOW - 25 * H })], [movie(1)]))).toEqual(['delete-movie:movie:tmdb:1']);
+    expect(dueKeys(plan([movieRow('ed', 1, { pos: 5500, at: NOW - 4 * D })], [movie(1, { importedAt: NOW - 10 * D })]))).toEqual(['delete-movie:movie:tmdb:1']);
   });
 
-  it('several profiles: one still watching protects it; once everyone finished (+24 h) it goes', () => {
-    const a = movieRow('ed', 1, { played: true, at: NOW - 3 * D });
+  it('several profiles: one still watching protects it; once everyone is idle it goes', () => {
+    const a = movieRow('ed', 1, { played: true, at: NOW - 5 * D });
     const b = movieRow('mia', 1, { pos: 1800, at: NOW - 2 * D });
     const p = plan([a, b], [movie(1, { importedAt: NOW - 10 * D })]);
     expect(p.due).toEqual([]);
     expect(p.onNas[0].reason).toBe('idle');
     expect(p.onNas[0].why).toMatch(/Someone is watching/);
     expect(p.onNas[0].leavesAt).toBe(NOW - 2 * D + 3 * D);
-    const b2 = movieRow('mia', 1, { played: true, at: NOW - 30 * H });
+    // finished by everyone 30 h ago: still on the idle clock
+    expect(plan([a, movieRow('mia', 1, { played: true, at: NOW - 30 * H })], [movie(1, { importedAt: NOW - 10 * D })]).due).toEqual([]);
+    const b2 = movieRow('mia', 1, { played: true, at: NOW - 4 * D });
     const p2 = plan([a, b2], [movie(1, { importedAt: NOW - 10 * D })]);
     expect(dueKeys(p2)).toEqual(['delete-movie:movie:tmdb:1']);
-    expect(p2.due[0].why).toBe('Finished by everyone');
+    expect(p2.due[0].why).toBe('Nobody watched it for 3 days');
   });
 
-  it('kids: a kids profile part-way through protects the film like anyone; kids + adult both finished → due', () => {
+  it('kids: a kids profile part-way through protects the film like anyone; kids + adult both done and idle → due', () => {
     const adult = movieRow('ed', 7, { played: true, at: NOW - 5 * D });
     const kidsMid = movieRow('kids', 7, { pos: 2000, at: NOW - 1 * D });
     expect(plan([adult, kidsMid], [movie(7)]).due).toEqual([]);
-    const kidsDone = movieRow('kids', 7, { played: true, at: NOW - 2 * D });
-    expect(dueKeys(plan([adult, kidsDone], [movie(7)]))).toEqual(['delete-movie:movie:tmdb:7']);
+    const kidsDone = movieRow('kids', 7, { played: true, at: NOW - 4 * D });
+    expect(dueKeys(plan([adult, kidsDone], [movie(7, { importedAt: NOW - 10 * D })]))).toEqual(['delete-movie:movie:tmdb:7']);
   });
 
   it('rewatch: Played, then part-way through again → not finished, kept until idle', () => {
@@ -76,8 +79,9 @@ describe('movies', () => {
     const p = plan([rewatch], [movie(2, { importedAt: NOW - 30 * D })]);
     expect(p.due).toEqual([]);
     expect(p.onNas[0]).toMatchObject({ reason: 'idle', leavesAt: NOW - 1 * D + 3 * D });
-    // the rewatch finished (position back to 0, Played) → finished rule
-    expect(dueKeys(plan([movieRow('ed', 2, { played: true, at: NOW - 2 * D })], [movie(2, { importedAt: NOW - 30 * D })]))).toEqual(['delete-movie:movie:tmdb:2']);
+    // the rewatch finished (position back to 0, Played) → the idle clock from that finish
+    expect(plan([movieRow('ed', 2, { played: true, at: NOW - 2 * D })], [movie(2, { importedAt: NOW - 30 * D })]).due).toEqual([]);
+    expect(dueKeys(plan([movieRow('ed', 2, { played: true, at: NOW - 4 * D })], [movie(2, { importedAt: NOW - 30 * D })]))).toEqual(['delete-movie:movie:tmdb:2']);
   });
 
   it('(b) nobody started it: kept for 7 days after the import, then due; unknown import date → kept', () => {
@@ -140,10 +144,12 @@ describe('movies', () => {
 });
 
 describe('episodes and series', () => {
-  it('next-2 protection: the viewer’s current episode and the next 2 are never planned; finished ones go after 24 h', () => {
+  it('next-2 protection: the viewer’s current episode and the next 2 are never planned; finished ones go on the idle clock', () => {
     const rows = [epRow('ed', 50, 1, 1, { played: true, at: NOW - 3 * D }), epRow('ed', 50, 1, 2, { played: true, at: NOW - 2 * D }), epRow('ed', 50, 1, 3, { pos: 600, at: NOW - H })];
     const p = plan(rows, [], [show(50, 6, { files: files(50, 6, NOW - 3 * D) })]);
-    expect(epDue(p)).toEqual([1, 2]);
+    // finishing changes nothing: E1-E2 leave once the viewer has been idle for the window
+    expect(epDue(p)).toEqual([]);
+    expect(p.scheduled.find((i) => i.episodes?.[0] === 1)).toMatchObject({ reason: 'idle', at: NOW - H + 3 * D });
     const planned = p.scheduled.filter((i) => i.action === 'delete-episode').map((i) => i.episodes![0]);
     expect(planned).not.toContain(3);
     expect(planned).not.toContain(4);
@@ -151,7 +157,7 @@ describe('episodes and series', () => {
     // E6: nobody started it, imported 3 days ago → leaves 7 days after the import
     expect(p.scheduled.find((i) => i.episodes?.[0] === 6)).toMatchObject({ reason: 'unstarted', at: NOW - 3 * D + 7 * D });
     // the deleted episodes are unmonitored by the janitor: the plan carries their Sonarr episode ids
-    expect(p.due.find((i) => i.episodes?.[0] === 1)).toMatchObject({ fileId: 1001, episodeIds: [101] });
+    expect(p.scheduled.find((i) => i.episodes?.[0] === 1)).toMatchObject({ fileId: 1001, episodeIds: [101] });
     // somebody is mid-series → the series stays in Sonarr
     expect(p.scheduled.some((i) => i.action === 'delete-series')).toBe(false);
   });
@@ -170,14 +176,16 @@ describe('episodes and series', () => {
     const b = [epRow('mia', 60, 1, 1, { played: true, at: NOW - 4 * D }), epRow('mia', 60, 1, 2, { pos: 300, at: NOW - 3 * H })];
     const s = show(60, 8, { files: files(60, 8, NOW - 16 * D), wanted: true });
     const p = plan([...a, ...b], [], [s]);
-    // E1: both finished; E8: nobody started it, imported 16 days ago
-    expect(epDue(p)).toEqual([1, 8]);
+    // E8: nobody started it, imported 16 days ago; E1 (both finished) waits for the idle clock
+    expect(epDue(p)).toEqual([8]);
+    expect(p.scheduled.find((i) => i.episodes?.[0] === 1)).toMatchObject({ reason: 'idle' });
     // E2 (B's current), E3–E4 (B's next 2), E5 (A's current), E6–E7 (A's next 2) are kept
     for (const e of [2, 3, 4, 5, 6, 7]) expect(p.scheduled.find((i) => i.episodes?.[0] === e)).toBeUndefined();
-    // B goes idle for 15 days (A keeps watching): B no longer holds E2–E4 — A finished them, so they go
+    // B goes idle for 15 days (A keeps watching): B no longer holds E2–E4 — A finished them, so they leave on A's idle clock
     const bIdle = [epRow('mia', 60, 1, 1, { played: true, at: NOW - 20 * D }), epRow('mia', 60, 1, 2, { pos: 300, at: NOW - 15 * D })];
     const p2 = plan([...a, ...bIdle], [], [s]);
-    expect(epDue(p2)).toEqual([1, 2, 3, 4, 8]);
+    expect(epDue(p2)).toEqual([8]);
+    for (const e of [1, 2, 3, 4]) expect(p2.scheduled.find((i) => i.episodes?.[0] === e)).toMatchObject({ reason: 'idle', at: NOW - 2 * H + 3 * D });
     expect(p2.scheduled.find((i) => i.episodes?.[0] === 5)).toBeUndefined();
   });
 
@@ -188,7 +196,8 @@ describe('episodes and series', () => {
     const p = plan([...a, epRow('mia', 61, 1, 1, { pos: 100, at: NOW - H })], [], [s]);
     expect(epDue(p)).toEqual([]);
     const p2 = plan([...a, epRow('mia', 61, 1, 3, { pos: 100, at: NOW - H })], [], [s]);
-    expect(epDue(p2)).toEqual([1, 2]);
+    expect(epDue(p2)).toEqual([]);
+    expect(p2.scheduled.filter((i) => i.action === 'delete-episode').map((i) => i.episodes![0]).sort()).toEqual([1, 2, 6]);
   });
 
   it('a rewatch of an episode already Played keeps it (in progress again)', () => {
@@ -226,10 +235,10 @@ describe('episodes and series', () => {
   });
 
   it('a double-episode file goes only when both halves are due', () => {
-    const f: JanitorEpisodeFileInput = { fileId: 9, season: 1, episodes: [1, 2], episodeIds: [11, 12], path: '/media/tv/Show 68/Season 1/S01E01-E02.mkv', sizeBytes: 2e9, importedAt: NOW - 3 * D };
+    const f: JanitorEpisodeFileInput = { fileId: 9, season: 1, episodes: [1, 2], episodeIds: [11, 12], path: '/media/tv/Show 68/Season 1/S01E01-E02.mkv', sizeBytes: 2e9, importedAt: NOW - 5 * D };
     const s = show(68, 6, { files: [f], wanted: true });
     expect(plan([epRow('ed', 68, 1, 1, { played: true, at: NOW - 2 * D }), epRow('ed', 68, 1, 2, { pos: 100, at: NOW - H })], [], [s]).due).toEqual([]);
-    const p = plan([epRow('ed', 68, 1, 1, { played: true, at: NOW - 2 * D }), epRow('ed', 68, 1, 2, { played: true, at: NOW - 2 * D }), epRow('ed', 68, 1, 3, { played: true, at: NOW - 2 * D })], [], [s]);
+    const p = plan([epRow('ed', 68, 1, 1, { played: true, at: NOW - 4 * D }), epRow('ed', 68, 1, 2, { played: true, at: NOW - 4 * D }), epRow('ed', 68, 1, 3, { played: true, at: NOW - 4 * D })], [], [s]);
     expect(p.due[0]).toMatchObject({ fileId: 9, episodeIds: [11, 12] });
   });
 
@@ -260,15 +269,15 @@ describe('leavesPhrase', () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// Phase 2 item 8: the production defaults. Retention is purely time-based and short (finished 2 h, idle 12 h, unstarted 24 h after the
+// Phase 2 item 8: the production defaults. Retention is purely time-based and short (idle 12 h, finished or not; unstarted 24 h after the
 // import); only the active viewer's current episode / movie and the single queued-next episode are held.
-describe('short retention defaults (2 h / 12 h / 24 h, next 1)', () => {
+describe('short retention defaults (12 h / 24 h, next 1)', () => {
   const short = (rows: LedgerRow[], movies: JanitorMovieInput[], series: JanitorSeriesInput[] = [], now = NOW) => janitorPlan(rows, movies, series, { now, roots: ROOTS });
 
-  it('movie: finished leaves 2 h after the last finish; unstarted 24 h after the import; started-and-idle 12 h after the last play', () => {
-    const fin = [movieRow('ed', 1, { played: true, at: NOW - 3 * H })];
+  it('movie: finished or not, it leaves 12 h after the last play; unstarted 24 h after the import', () => {
+    const fin = [movieRow('ed', 1, { played: true, at: NOW - 13 * H })];
     expect(dueKeys(short(fin, [movie(1)]))).toEqual(['delete-movie:movie:tmdb:1']);
-    expect(short([movieRow('ed', 1, { played: true, at: NOW - H })], [movie(1)]).due).toEqual([]);
+    expect(short([movieRow('ed', 1, { played: true, at: NOW - 11 * H })], [movie(1)]).due).toEqual([]);
     expect(dueKeys(short([], [movie(2, { importedAt: NOW - 25 * H })]))).toEqual(['delete-movie:movie:tmdb:2']);
     expect(short([], [movie(2, { importedAt: NOW - 23 * H })]).due).toEqual([]);
     const idle = (h: number) => short([movieRow('ed', 3, { pos: 1800, at: NOW - h * H })], [movie(3, { importedAt: NOW - 3 * D })]);
@@ -281,10 +290,10 @@ describe('short retention defaults (2 h / 12 h / 24 h, next 1)', () => {
     // E2 played earlier, then jumped to E6 (part-way, touched an hour ago); E7 is the queued next; E1..E10 are on the NAS
     const rows = [epRow('ed', 5, 1, 2, { played: true, at: NOW - 6 * H }), epRow('ed', 5, 1, 6, { pos: 900, at: NOW - H })];
     const p = short(rows, [], [show(5, 10, { files: files(5, 10, NOW - 30 * H) })]);
-    // E6 (current) and E7 (queued next) are held. Due now: E2 (finished 6 h ago, 2 h grace) and E8-E10 (never started, 24 h after their import)
-    expect(epDue(p)).toEqual([2, 8, 9, 10]);
-    // 2 h later the viewer's last activity is 3 h old: the episodes behind the current one (past, unplayed) have lapsed their grace too
-    expect(epDue(short(rows, [], [show(5, 10, { files: files(5, 10, NOW - 30 * H) })], NOW + 2 * H))).toEqual([1, 2, 3, 4, 5, 8, 9, 10]);
+    // E6 (current) and E7 (queued next) are held. Due now: E8-E10 (never started, 24 h after their import). E1-E5 (behind the
+    // viewer, finished or skipped) leave on the viewer's idle clock, not because they were finished
+    expect(epDue(p)).toEqual([8, 9, 10]);
+    expect(epDue(short(rows, [], [show(5, 10, { files: files(5, 10, NOW - 30 * H) })], NOW + 2 * H))).toEqual([8, 9, 10]);
     // 13 h later the viewer is idle: the rest goes, including the series
     const later = short(rows, [], [show(5, 10, { files: files(5, 10, NOW - 30 * H) })], NOW + 13 * H);
     expect(dueKeys(later)).toContain('delete-series:ep:tmdb:5');
@@ -293,11 +302,14 @@ describe('short retention defaults (2 h / 12 h / 24 h, next 1)', () => {
   it('finale first: the viewer\'s place is the episode touched last, not the highest-numbered one', () => {
     const rows = [epRow('ed', 6, 1, 8, { played: true, at: NOW - 5 * H }), epRow('ed', 6, 1, 2, { pos: 600, at: NOW - H })];
     const p = short(rows, [], [show(6, 8, { files: files(6, 8, NOW - 30 * H) })]);
-    expect(epDue(p)).toEqual([8]); // the finale played earlier is just a finished episode (2 h grace over)
-    const later = epDue(short(rows, [], [show(6, 8, { files: files(6, 8, NOW - 30 * H) })], NOW + 2 * H));
-    expect(later).not.toContain(2); // the current episode
-    expect(later).not.toContain(3); // the single queued-next episode
-    expect(later).toContain(1);
+    expect(epDue(p)).toEqual([]); // the finale played earlier is just a finished episode: it waits for the idle clock
+    const planned = p.scheduled.filter((i) => i.action === 'delete-episode').map((i) => i.episodes![0]);
+    expect(planned).not.toContain(2); // the current episode
+    expect(planned).not.toContain(3); // the single queued-next episode
+    expect(planned).toContain(1);
+    expect(planned).toContain(8);
+    // once the viewer is idle for 12 h the whole series goes
+    expect(dueKeys(short(rows, [], [show(6, 8, { files: files(6, 8, NOW - 30 * H) })], NOW + 12 * H))).toContain('delete-series:ep:tmdb:6');
   });
 
   it('a rewatch of a Played episode holds it; the series is removed from Sonarr once nothing is held, wanted or downloading', () => {

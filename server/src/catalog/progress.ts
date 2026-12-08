@@ -9,7 +9,7 @@ import type { BaseItemDto } from '../upstream/jellyfin';
 import { resumeStart } from '../../../shared/resume';
 import { holdResumePoint, mapResumePosition, reachedResumePoint, serverStamp } from '../../../shared/resume-guard';
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { acceptReport, suspectJellyfinPlayed, episodeKey, episodeKeys, keepEntries, movieKey, needsWriteBack, parseKey, resumable, rowActivity, showPlace, titleKeyOf, userDataFor, type LedgerEvent, type LedgerRow, type ShowPlace } from '../../../shared/ledger';
+import { acceptReport, suspectJellyfinPlayed, episodeKey, episodeKeys, keepEntries, movieKey, needsWriteBack, parseKey, resumable, rowActivity, showPlace, titleKeyOf, userDataFor, type KeepEntry, type LedgerEvent, type LedgerRow, type ShowPlace } from '../../../shared/ledger';
 import type { JellyfinAdapter } from '../upstream/jellyfin';
 import type { ProgressLedger } from '../state';
 import type { IndexedItem } from './tmdbindex';
@@ -146,6 +146,20 @@ export class ProgressService {
     const from = o.resumed && o.startSec ? this.ledger.get(profile, meta.key)?.positionSec || undefined : undefined;
     this.active.set(playSessionId, { ...meta, profile, itemId, ...(from ? { startSec: o.startSec, from } : {}) });
     if (this.active.size > 2000) this.active.delete(this.active.keys().next().value as string);
+  }
+
+  /**
+   * Plays that are open right now (started, no stop yet) and that `alive` says still moved bytes or reported recently: the janitor never
+   * removes these, whatever the ledger says (a device download pulls the stream without reporting a position; a play that just began has
+   * no position yet).
+   */
+  openPlays(alive: (playSessionId: string) => boolean): KeepEntry[] {
+    const out: KeepEntry[] = [];
+    for (const [id, a] of this.active) {
+      if (!alive(id)) continue;
+      out.push({ profile: a.profile, key: a.key, titleKey: titleKeyOf(a.key), kind: a.kind, tmdb: a.tmdb, tvdb: a.tvdb, season: a.season, episode: a.episode, reason: 'playing' });
+    }
+    return out;
   }
 
   /** the time a report happened: the device's own clock when it sent one (a queued report keeps its time), never in the future, never older than a week */
