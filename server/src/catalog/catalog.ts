@@ -15,7 +15,7 @@ import { resumeStart } from '../../../shared/resume';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../shared/prewarm';
 import { audioLabel, codecLabel, rangeLabel, resLabel } from '../../../shared/quality/path';
 import { ThroughputEstimator } from '../../../shared/quality/smartstart';
-import { audioTracksFromStreams, lang2, pickAudioTrack } from '../../../shared/quality/audio';
+import { audioTracksFromStreams, hlsCarryOf, lang2, pickAudioTrack } from '../../../shared/quality/audio';
 import { vfsCacheConfigFromEnv, vfsCachedBytes } from '../playback/vfscache';
 import type { IndexEntry } from '../../../shared/search/local-index';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
@@ -44,9 +44,9 @@ import { loadSecret } from '../security/security';
 import { PlayTokenStore, SessionStore } from '../security/sessions';
 import { PrewarmLedger } from '../playback/prewarm-ledger';
 import type { ClientClass } from '../../../shared/quality/caps';
-import type { AudioRendition } from '../playback/audiohls';
+import type { AudioCodec, AudioRendition } from '../playback/audiohls';
 import { baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
-import { allowedRanges } from '../../../shared/quality/profile';
+import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
   creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
   tmdbTitleId, tracksFrom, sourceInfoFrom,
@@ -149,6 +149,8 @@ export interface MultiAudio {
   audioIds?: Set<number>;
   /** channels of the BFF's renditions: what Jellyfin's transcode would have put out (2, or up to 6), never more than the track has */
   channels?: number;
+  /** codec of the BFF's renditions (the device's transcode target: E-AC-3 / Dolby Digital where it passes through, else AAC) */
+  codec?: AudioCodec;
 }
 
 export interface PlayOptions {
@@ -2626,8 +2628,9 @@ export class LiveCatalog {
     // the audio track: chosen here and sent explicitly (Jellyfin would take the file's default track) — language first,
     // then object audio > lossless > lossy among what this device can play as is (shared/quality/audio.ts)
     const chosenSource = (chosenSourceId ? item.MediaSources?.find((m) => m.Id === chosenSourceId) : item.MediaSources?.[0]) ?? undefined;
-    const audioChoice = o.audioIndex === undefined && item.Type !== BaseItemKind.TvChannel ? pickAudioTrack(audioTracksFromStreams(chosenSource?.MediaStreams ?? item.MediaStreams ?? []), caps, { languages: o.audioLang && /^[a-z]{2,3}$/i.test(o.audioLang) ? [o.audioLang] : s.audioLanguage ? [s.audioLanguage] : [] }) : undefined;
-    const audioIndex = o.audioIndex ?? audioChoice?.index;
+    const audioLangs = o.audioLang && /^[a-z]{2,3}$/i.test(o.audioLang) ? [o.audioLang] : s.audioLanguage ? [s.audioLanguage] : [];
+    let audioChoice = o.audioIndex === undefined && item.Type !== BaseItemKind.TvChannel ? pickAudioTrack(audioTracksFromStreams(chosenSource?.MediaStreams ?? item.MediaStreams ?? []), caps, { languages: audioLangs }) : undefined;
+    let audioIndex = o.audioIndex ?? audioChoice?.index;
     // subtitles: none unless the person picked a track (-1), so Jellyfin never burns in a default image track and
     // turns a direct play into a full 4K video transcode; burning in is only ever an explicit choice
     const isLive = item.Type === BaseItemKind.TvChannel;
@@ -2720,6 +2723,17 @@ export class LiveCatalog {
       this.touchHome(s.userId);
       throw new HttpError(410, 'This one is no longer on the NAS. It was removed from your library — press Get to fetch it again.', undefined, 'file_missing');
     }
+    // A remux / transcode (HLS) carries only the codecs in its URL: a track picked for bitstreaming from the file (TrueHD, DTS)
+    // would be converted there (7.1 folded to 5.1, re-encoded). When a track in the same language is carried as is, it plays
+    // instead: Spider-Man's own Dolby Digital 5.1 rather than its TrueHD 7.1 converted on a Fire TV. A person's own pick stays.
+    if (!isLive && audioChoice && o.audioIndex === undefined && src.TranscodingUrl && !(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl))) {
+      const carry = hlsCarryOf(src.TranscodingUrl);
+      const again = carry ? pickAudioTrack(audioTracksFromStreams(src.MediaStreams ?? chosenSource?.MediaStreams ?? item.MediaStreams ?? []), caps, { languages: audioLangs, carry }) : undefined;
+      if (again && again.mode !== 'convert' && again.index !== audioIndex) {
+        audioChoice = again;
+        audioIndex = again.index;
+      }
+    }
     // Jellyfin has been seen putting the file's default track in the transcode URL whatever was asked for: the URL is the
     // contract (its AudioStreamIndex decides which track ffmpeg maps), so the chosen track is set there
     if (!isLive && audioIndex !== undefined && src.TranscodingUrl) src.TranscodingUrl = withParam(src.TranscodingUrl, 'AudioStreamIndex', audioIndex);
@@ -2781,11 +2795,13 @@ export class LiveCatalog {
         ptok.multi = {
           file: mPath,
           durationSec: dur,
-          renditions: tracks.audio.map((a) => ({ index: a.index, name: a.label, lang: a.language, isDefault: a.index === chosen })),
+          renditions: tracks.audio.map((a) => ({ index: a.index, name: a.label, lang: a.language, isDefault: a.index === chosen, channels: streams.find((x) => x.Type === 'Audio' && x.Index === a.index)?.Channels ?? undefined })),
           selected: chosen,
           jfPath: m[1],
           jfQuery: m[2].replace(/(^|&)(api_key|ApiKey)=[^&]*/gi, ''),
           channels: Math.min(transcodeChannels(src.TranscodingUrl) ?? 2, streams.find((x) => x.Type === 'Audio' && x.Index === chosen)?.Channels ?? 2, 6),
+          // AUDIO_SIDECAR_CODEC=aac: every rendition AAC, as before E-AC-3 / Dolby Digital renditions
+          codec: process.env.AUDIO_SIDECAR_CODEC === 'aac' ? 'aac' : transcodeAudioTarget(caps).codec,
         };
         url = `${streamBase}/evsiu/master.m3u8`;
         multiGate = 'ok';

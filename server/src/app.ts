@@ -94,7 +94,7 @@ import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, markAdSegments, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
-import { AudioSidecar, SEG_SEC, audioPlaylist, withAudioRenditions } from './playback/audiohls';
+import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, withAudioRenditions } from './playback/audiohls';
 import { envNum } from './speed';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './security/hardening';
 import { buildReport, serverBuild } from './buildinfo';
@@ -1435,7 +1435,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       }
       if (!up.ok) return reply.code(up.status).send({ error: 'Jellyfin refused the stream' });
       const dir = m.jfPath.slice(0, m.jfPath.lastIndexOf('/') + 1);
-      const text = withAudioRenditions(await up.text(), m.renditions, m.selected, (rel) => `${base}${dir}${rel}`, (i) => `${base}/evsiu/a/${i}.m3u8`, 'mp4a.40.2', m.channels ?? 2);
+      const text = withAudioRenditions(await up.text(), m.renditions, m.selected, (rel) => `${base}${dir}${rel}`, (i) => `${base}/evsiu/a/${i}.m3u8`, CODEC_STRING[m.codec ?? 'aac'], m.channels ?? 2);
       if (!text) return reply.code(502).send({ error: 'Unexpected stream playlist' });
       return reply.header('content-type', HLS_TYPE).header('cache-control', 'no-store').send(text);
     }
@@ -1446,7 +1446,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (pl) return reply.header('content-type', HLS_TYPE).header('cache-control', 'no-store').send(audioPlaylist(m.durationSec, `${base}/evsiu/a/${idx}`));
     const seg = sg![2] === 'init.mp4' ? 'init' : Number(sg![3]);
     if (seg !== 'init' && seg >= Math.ceil(m.durationSec / SEG_SEC)) return reply.code(404).send({ error: 'Past the end' });
-    audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2);
+    audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2, { srcChannels: m.renditions.find((r) => r.index === idx)?.channels, codec: m.codec });
     const buf = await audioSidecar.read(`${tok}-${idx}`, m.file, idx, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s));
     if (!buf) return reply.code(504).send({ error: 'The audio track isn’t ready', code: 'audio_timeout' });
     return reply.header('content-type', 'audio/mp4').header('cache-control', 'private, max-age=300').header('content-length', String(buf.length)).send(buf);

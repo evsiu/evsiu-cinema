@@ -1,6 +1,6 @@
 // Round 6: best-available audio per device, 8K handling in caps / DeviceProfile / quality path.
 import { describe, expect, it } from 'vitest';
-import { AUDIO_RANK, audioTracksFromStreams, classifyAudio, deviceHandles, pickAudioTrack, type AudioTrackInfo } from '../../shared/quality/audio';
+import { AUDIO_RANK, audioTracksFromStreams, classifyAudio, deviceHandles, hlsCarryOf, pickAudioTrack, type AudioTrackInfo } from '../../shared/quality/audio';
 import { capsFromProbe, shieldCaps, WIDTH_4K, WIDTH_8K, type MediaCaps } from '../../shared/quality/caps';
 import { describeQualityPath, planPlayback, resLabel, type SourceInfo } from '../../shared/quality/path';
 import { buildDeviceProfile, directAudioCodecs } from '../../shared/quality/profile';
@@ -184,5 +184,35 @@ describe('Android TV shell, Soundbar audio: Dolby Digital 5.1 (rear speakers tha
   it('a browser with AC-3 decode but no passthrough keeps AAC as its conversion target', () => {
     const web: MediaCaps = { ...dd, passthrough: false };
     expect(planPlayback(src, web).audioOut.codec).toBe('aac');
+  });
+});
+
+describe('a remux (HLS) picks a track it carries as is (Spider-Man, 8 Dec)', () => {
+  // Spider-Man: TrueHD Atmos 7.1 first, the disc's English Dolby Digital 5.1, a Portuguese DD+ marked default
+  const spidey: AudioTrackInfo[] = [
+    { index: 1, codec: 'truehd', profile: 'Dolby TrueHD + Dolby Atmos', channels: 8, language: 'eng' },
+    { index: 2, codec: 'ac3', channels: 6, language: 'eng' },
+    { index: 3, codec: 'eac3', channels: 6, language: 'por', isDefault: true },
+  ];
+  const url = '/videos/x/master.m3u8?VideoCodec=hevc&AudioCodec=eac3,ac3,aac&AudioStreamIndex=1&AudioChannels=6&SegmentContainer=mp4';
+  it('reads the carried codecs and channels from the transcode URL', () => {
+    expect(hlsCarryOf(url)).toEqual({ codecs: ['eac3', 'ac3', 'aac'], maxChannels: 6 });
+    expect(hlsCarryOf('/videos/x/stream?static=true')).toBeUndefined();
+  });
+  it('a device that bitstreams TrueHD from the file still gets the English Dolby Digital in a remux', () => {
+    expect(pickAudioTrack(spidey, shield)!.index).toBe(1); // direct play: TrueHD Atmos
+    const p = pickAudioTrack(spidey, shield, { carry: hlsCarryOf(url) })!;
+    expect(p.index).toBe(2);
+    expect(p.mode).not.toBe('convert');
+  });
+  it('never trades the language for a carried track; with nothing carried it converts the best source', () => {
+    const onlyTrueHd = [spidey[0], spidey[2]];
+    const p = pickAudioTrack(onlyTrueHd, shield, { carry: hlsCarryOf(url) })!;
+    expect(p.index).toBe(1);
+    expect(p.mode).toBe('convert');
+  });
+  it('a 7.1 E-AC-3 track over the carried channel count is not carried as is', () => {
+    const p = pickAudioTrack([{ index: 1, codec: 'eac3', channels: 8, language: 'eng' }, { index: 2, codec: 'ac3', channels: 6, language: 'eng' }], shield, { carry: { codecs: ['eac3', 'ac3'], maxChannels: 6 } })!;
+    expect(p.index).toBe(2);
   });
 });
