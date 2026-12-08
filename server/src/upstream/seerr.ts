@@ -1,8 +1,8 @@
 // Seerr (Overseerr-compatible API v1) client. Every path/param/body used here is checked against
 // contracts/seerr-api.yml by tests/contract/seerr-spec.test.ts. Auth: X-Api-Key + X-Api-User (act as that user;
 // supported by server/middleware/auth.ts but missing from the OpenAPI spec).
-import type { SeerrMediaInfoLike } from '../../shared/availability';
-import { CircuitBreaker, envNum, limiter } from './speed';
+import type { SeerrMediaInfoLike } from '../../../shared/availability';
+import { CircuitBreaker, envNum, limiter } from '../speed';
 
 export interface SeerrMediaInfo extends SeerrMediaInfoLike {
   id?: number;

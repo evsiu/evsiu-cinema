@@ -96,18 +96,18 @@ Generated 2026-12-06. 815 source files, 215,719 lines. Areas are a path/name heu
 - server/src/pipeline/canary.ts: CanaryState (used inside its own file only)
 - server/src/pipeline/canary.ts: CanaryStore (used inside its own file only)
 - server/src/pipeline/canary.ts: CanaryRun (used inside its own file only)
-- server/src/catalog-audit.ts: AuditReport (used inside its own file only)
-- server/src/catalog.ts: PlayToken (used inside its own file only)
-- server/src/catalog.ts: MultiAudio (used inside its own file only)
-- server/src/catalog.ts: RailStat (used inside its own file only)
-- server/src/catalog.ts: READY_ROW_MAX (used inside its own file only)
-- server/src/catalog.ts: LEGACY_SEARCH_MAX (used inside its own file only)
-- server/src/catalog.ts: BROWSE_UPSTREAM_PAGES (used inside its own file only)
-- server/src/catalog.ts: SpeedConfig (used inside its own file only)
-- server/src/collections.ts: CollectionRowSource (used inside its own file only)
+- server/src/catalog/catalog-audit.ts: AuditReport (used inside its own file only)
+- server/src/catalog/catalog.ts: PlayToken (used inside its own file only)
+- server/src/catalog/catalog.ts: MultiAudio (used inside its own file only)
+- server/src/catalog/catalog.ts: RailStat (used inside its own file only)
+- server/src/catalog/catalog.ts: READY_ROW_MAX (used inside its own file only)
+- server/src/catalog/catalog.ts: LEGACY_SEARCH_MAX (used inside its own file only)
+- server/src/catalog/catalog.ts: BROWSE_UPSTREAM_PAGES (used inside its own file only)
+- server/src/catalog/catalog.ts: SpeedConfig (used inside its own file only)
+- server/src/catalog/collections.ts: CollectionRowSource (used inside its own file only)
 - server/src/pipeline/degraded.ts: DegradedHit (used inside its own file only)
-- server/src/downloads.ts: DownloadDeps (used inside its own file only)
-- server/src/downloads.ts: CreateBody (used inside its own file only)
+- server/src/catalog/downloads.ts: DownloadDeps (used inside its own file only)
+- server/src/catalog/downloads.ts: CreateBody (used inside its own file only)
 - server/src/ads/emsg.ts: Emsg (used inside its own file only)
 - server/src/live/epgmap.ts: GuideSource
 - server/src/pipeline/episodeget.ts: EpisodeGetConfig (used inside its own file only)
@@ -116,7 +116,7 @@ Generated 2026-12-06. 815 source files, 215,719 lines. Areas are a path/name heu
 - server/src/espn-data.ts: reconcileOps (used inside its own file only)
 - server/src/espn.ts: LeaguePool (used inside its own file only)
 - server/src/espn.ts: scoreTrackOf (used inside its own file only)
-- server/src/findable.ts: FindableStore (used inside its own file only)
+- server/src/catalog/findable.ts: FindableStore (used inside its own file only)
 - server/src/flags.ts: FlagName (used inside its own file only)
 - server/src/security/hardening.ts: AccessConfig (used inside its own file only)
 - server/src/playback/headstore.ts: provenBoost (used inside its own file only)
@@ -153,7 +153,7 @@ Generated 2026-12-06. 815 source files, 215,719 lines. Areas are a path/name heu
 - server/src/pipeline/janitor.ts: AuditLike (used inside its own file only)
 - server/src/pipeline/janitor.ts: JanitorDeps (used inside its own file only)
 - server/src/pipeline/janitor.ts: JanitorRouteDeps (used inside its own file only)
-- server/src/keeptag.ts: KeepSyncResult (used inside its own file only)
+- server/src/catalog/keeptag.ts: KeepSyncResult (used inside its own file only)
 - server/src/live/livegame.ts: SURFACE_SPORTS (used inside its own file only)
 - server/src/live/livestart.ts: FetchedText (used inside its own file only)
 - server/src/live/livestart.ts: ResolveOpts (used inside its own file only)
@@ -174,15 +174,15 @@ Generated 2026-12-06. 815 source files, 215,719 lines. Areas are a path/name heu
 - server/src/images/logopick.ts: logoRank (used inside its own file only)
 - server/src/images/logos.ts: TmdbLogoEntry (used inside its own file only)
 - server/src/images/logos.ts: LATIN_LANGS (used inside its own file only)
-- server/src/maintainerr.ts: MaintainerrCollection (used inside its own file only)
-- server/src/maintainerr.ts: MaintainerrMedia (used inside its own file only)
-- server/src/maintainerr.ts: LeavingItem (used inside its own file only)
-- server/src/map.ts: ParsedId (used inside its own file only)
+- server/src/upstream/maintainerr.ts: MaintainerrCollection (used inside its own file only)
+- server/src/upstream/maintainerr.ts: MaintainerrMedia (used inside its own file only)
+- server/src/upstream/maintainerr.ts: LeavingItem (used inside its own file only)
+- server/src/catalog/map.ts: ParsedId (used inside its own file only)
 - server/src/playback/memctl.ts: Psi (used inside its own file only)
 - server/src/playback/memctl.ts: CgroupMem (used inside its own file only)
 - server/src/playback/memctl.ts: MemSources (used inside its own file only)
-- server/src/merged.ts: MergedConfig (used inside its own file only)
-- server/src/merged.ts: CertStore (used inside its own file only)
+- server/src/catalog/merged.ts: MergedConfig (used inside its own file only)
+- server/src/catalog/merged.ts: CertStore (used inside its own file only)
 - server/src/models/elo.ts: EloLeague (used inside its own file only)
 - server/src/models/elo.ts: EloRow (used inside its own file only)
 - server/src/models/elo.ts: eloMlbPregame
@@ -261,7 +261,7 @@ Generated 2026-12-06. 815 source files, 215,719 lines. Areas are a path/name heu
 - server/src/playback/previews.ts: MuxerOptions (used inside its own file only)
 - server/src/playback/previews.ts: PreviewMuxer (used inside its own file only)
 - server/src/playback/previews.ts: PreviewConfig (used inside its own file only)
-- server/src/profiles.ts: ProfileWarn (used inside its own file only)
+- server/src/catalog/profiles.ts: ProfileWarn (used inside its own file only)
 - server/src/pipeline/proven.ts: ClientFault (used inside its own file only)
 - server/src/pipeline/proven.ts: FaultClass (used inside its own file only)
 - server/src/pipeline/proven.ts: ProvenHow (used inside its own file only)
@@ -307,23 +307,23 @@ Generated 2026-12-06. 815 source files, 215,719 lines. Areas are a path/name heu
 - server/src/pipeline/search-ladder.ts: LadderConfig (used inside its own file only)
 - server/src/pipeline/search-ladder.ts: NotFoundRecord (used inside its own file only)
 - server/src/pipeline/search-ladder.ts: NotFoundStore (used inside its own file only)
-- server/src/search-service.ts: SearchPorts (used inside its own file only)
-- server/src/search-service.ts: SearchSession (used inside its own file only)
-- server/src/search-service.ts: KeywordStore (used inside its own file only)
-- server/src/search-service.ts: LibrarySnapshot (used inside its own file only)
-- server/src/search-service.ts: docFromJellyfin (used inside its own file only)
-- server/src/seerr.ts: SeerrPersonResult (used inside its own file only)
-- server/src/seerr.ts: SeerrCast (used inside its own file only)
-- server/src/seerr.ts: SeerrCrew (used inside its own file only)
-- server/src/seerr.ts: SeerrRelatedVideo (used inside its own file only)
-- server/src/seerr.ts: SeerrDetailExtras (used inside its own file only)
-- server/src/seerr.ts: SeerrSeason (used inside its own file only)
-- server/src/seerr.ts: SeerrPersonDetails (used inside its own file only)
-- server/src/seerr.ts: SeerrRequest (used inside its own file only)
-- server/src/seerr.ts: SeerrUser (used inside its own file only)
-- server/src/seerr.ts: SeerrWatchlistItem (used inside its own file only)
-- server/src/seerr.ts: SeerrCall (used inside its own file only)
-- server/src/seerr.ts: SeerrClientOptions (used inside its own file only)
+- server/src/catalog/search-service.ts: SearchPorts (used inside its own file only)
+- server/src/catalog/search-service.ts: SearchSession (used inside its own file only)
+- server/src/catalog/search-service.ts: KeywordStore (used inside its own file only)
+- server/src/catalog/search-service.ts: LibrarySnapshot (used inside its own file only)
+- server/src/catalog/search-service.ts: docFromJellyfin (used inside its own file only)
+- server/src/upstream/seerr.ts: SeerrPersonResult (used inside its own file only)
+- server/src/upstream/seerr.ts: SeerrCast (used inside its own file only)
+- server/src/upstream/seerr.ts: SeerrCrew (used inside its own file only)
+- server/src/upstream/seerr.ts: SeerrRelatedVideo (used inside its own file only)
+- server/src/upstream/seerr.ts: SeerrDetailExtras (used inside its own file only)
+- server/src/upstream/seerr.ts: SeerrSeason (used inside its own file only)
+- server/src/upstream/seerr.ts: SeerrPersonDetails (used inside its own file only)
+- server/src/upstream/seerr.ts: SeerrRequest (used inside its own file only)
+- server/src/upstream/seerr.ts: SeerrUser (used inside its own file only)
+- server/src/upstream/seerr.ts: SeerrWatchlistItem (used inside its own file only)
+- server/src/upstream/seerr.ts: SeerrCall (used inside its own file only)
+- server/src/upstream/seerr.ts: SeerrClientOptions (used inside its own file only)
 - server/src/security/sessions.ts: StoredSession (used inside its own file only)
 - server/src/security/sessions.ts: TokenSeal (used inside its own file only)
 - server/src/security/sessions.ts: StoredPlayToken (used inside its own file only)
@@ -343,7 +343,7 @@ Generated 2026-12-06. 815 source files, 215,719 lines. Areas are a path/name heu
 - server/src/pipeline/stuck-import.ts: StuckCounters (used inside its own file only)
 - server/src/sync/nflverse.ts: NFLVERSE_GAMES (used inside its own file only)
 - server/src/sync/nflverse.ts: NflGame (used inside its own file only)
-- server/src/tmdbindex.ts: LanePointers (used inside its own file only)
+- server/src/catalog/tmdbindex.ts: LanePointers (used inside its own file only)
 - server/src/venues.ts: VenueRec (used inside its own file only)
 - server/src/pipeline/verify.ts: VerifyMode (used inside its own file only)
 - server/src/pipeline/verify.ts: VIDEO_EXTENSIONS (used inside its own file only)
@@ -754,7 +754,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `ARR_DEGRADED_FAIL_SEC` |  | server/src/arr/arr-degraded.ts:20 |  |  |
 | `ARR_EVENTS` |  | server/src/arr/arr-events.ts:45 |  |  |
 | `ARR_HOOK_MAX_BYTES` |  | server/src/arr/arr-events.ts:46 |  |  |
-| `ARR_TRUTH_SEC` | `30` | server/src/catalog.ts:313, server/src/catalog.ts:3456 |  |  |
+| `ARR_TRUTH_SEC` | `30` | server/src/catalog/catalog.ts:313, server/src/catalog/catalog.ts:3456 |  |  |
 | `ARR_WEBHOOK_TOKEN` | `''` | server/src/app.ts:178, server/src/routes8.ts:429 |  |  |
 | `AUDIO_SIDECAR_JOBS` | `4` | server/src/app.ts:1352 |  |  |
 | `AUDIO_SIDECAR_READRATE` | `4` | server/src/app.ts:1352 |  |  |
@@ -803,8 +803,8 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `CANARY_STAGE_TIMEOUT_S` |  | server/src/pipeline/canary.ts:39 |  |  |
 | `CAST_CORS` |  | server/src/app.ts:1559 |  |  |
 | `CAST_CORS_ORIGINS` | `''` | server/src/app.ts:1558 |  |  |
-| `CATALOG_REGION` | `'US'` | server/src/merged.ts:35 |  | yes |
-| `CATALOG_WARM_MIN` | `env.NODE_ENV === 'test' ? 0 : 30`, `= '30'` | server/src/catalog.ts:3976, scripts/serverbench.ts:19, scripts/serverbench.ts:213 +2 |  |  |
+| `CATALOG_REGION` | `'US'` | server/src/catalog/merged.ts:35 |  | yes |
+| `CATALOG_WARM_MIN` | `env.NODE_ENV === 'test' ? 0 : 30`, `= '30'` | server/src/catalog/catalog.ts:3976, scripts/serverbench.ts:19, scripts/serverbench.ts:213 +2 |  |  |
 | `CF_ACCESS_AUD` | `''` | server/src/security/hardening.ts:148 | yes | yes |
 | `CF_ACCESS_CERTS_URL` |  | server/src/security/hardening.ts:149 |  |  |
 | `CF_ACCESS_TEAM_DOMAIN` |  | server/src/security/hardening.ts:149 | yes | yes |
@@ -823,17 +823,17 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `E2E_PORT` | `'5583'`, `4318}` }` | scripts/appletv-shots.ts:9, scripts/look-shots.ts:8, scripts/sports-audit/sports-layout.spec.ts:17 |  |  |
 | `EGRESS_PROXY` | `''` | server/src/app.ts:169, server/src/playback/previews.ts:79 |  |  |
 | `ENFORCE_2FA` |  | server/src/routes5.ts:63 |  |  |
-| `EPISODE_GET_4K` |  | server/src/catalog.ts:3552 |  | yes |
-| `EPISODE_GET_DAILY` | `20` | server/src/catalog.ts:3554 |  | yes |
+| `EPISODE_GET_4K` |  | server/src/catalog/catalog.ts:3552 |  | yes |
+| `EPISODE_GET_DAILY` | `20` | server/src/catalog/catalog.ts:3554 |  | yes |
 | `EVSIU_PIN` |  | scripts/tile-audit.ts:83 |  | yes |
-| `EVSIU_PLAY_SERIAL` |  | server/src/catalog.ts:2539, server/src/catalog.ts:2553 |  |  |
+| `EVSIU_PLAY_SERIAL` |  | server/src/catalog/catalog.ts:2539, server/src/catalog/catalog.ts:2553 |  |  |
 | `EVSIU_PROFILE` |  | scripts/tile-audit.ts:81 |  | yes |
 | `EVSIU_SESSION` |  | scripts/live-bench.mjs:360 |  |  |
 | `EVSIU_URL` | `'http://127.0.0.1:8080'` | scripts/tile-audit.ts:19 |  | yes |
 | `FFMPEG` |  | server/src/ads/breakdetect.ts:245, server/src/ads/breaklog.ts:177, server/src/live/livethumb.ts:36 +4 |  | yes |
 | `FFPROBE` | `'ffprobe'` | server/src/pipeline/verify.ts:83, server/src/playback/warm.ts:54 |  | yes |
-| `FINDABLE_USENET` | `'on'` | server/src/findable.ts:102 |  |  |
-| `FIRST_EPISODE_WAIT_MS` | `8000` | server/src/catalog.ts:1874 |  |  |
+| `FINDABLE_USENET` | `'on'` | server/src/catalog/findable.ts:102 |  |  |
+| `FIRST_EPISODE_WAIT_MS` | `8000` | server/src/catalog/catalog.ts:1874 |  |  |
 | `FIRST_RANGE_MB` | `2` | server/src/config.ts:131 |  | yes |
 | `FULL` |  | scripts/appletv-shots.ts:29, scripts/look-shots.ts:26 |  |  |
 | `FULL_CLEAR_DELETE` | `'off'` | server/src/pipeline/janitor.ts:71 |  |  |
@@ -864,10 +864,10 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `HEDGE_INDEXER_MS` |  | server/src/pipeline/hedged-search.ts:34 |  |  |
 | `HEDGE_PENALTY_SEC` |  | server/src/pipeline/hedged-search.ts:35 |  |  |
 | `HEDGE_PREFER` | `'1080p'` | server/src/pipeline/hedged-search.ts:37 |  |  |
-| `HOME_BUDGET_MS` | `1500` | server/src/catalog.ts:3967 |  |  |
-| `HOME_FRESH_SEC` | `20` | server/src/catalog.ts:3969 |  |  |
-| `HOME_MAX_STALE_MIN` | `30` | server/src/catalog.ts:3971 |  |  |
-| `HOME_PRECOMPUTE` | `= 'on'` | server/src/catalog.ts:3975, scripts/serverbench.ts:18, scripts/serverbench.ts:213 +2 |  |  |
+| `HOME_BUDGET_MS` | `1500` | server/src/catalog/catalog.ts:3967 |  |  |
+| `HOME_FRESH_SEC` | `20` | server/src/catalog/catalog.ts:3969 |  |  |
+| `HOME_MAX_STALE_MIN` | `30` | server/src/catalog/catalog.ts:3971 |  |  |
+| `HOME_PRECOMPUTE` | `= 'on'` | server/src/catalog/catalog.ts:3975, scripts/serverbench.ts:18, scripts/serverbench.ts:213 +2 |  |  |
 | `HOST` | `'0.0.0.0'` | server/src/config.ts:89 | yes | yes |
 | `IMAGE_AVIF_MAX_W` | `1280` | server/src/images/images.ts:41 |  |  |
 | `IMAGE_CACHE_MAX_MB` | `2048` | server/src/config.ts:116 |  | yes |
@@ -901,9 +901,9 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `JANITOR_UNSTARTED_DAYS` |  | server/src/pipeline/janitor.ts:68 |  | yes |
 | `JANITOR_UNSTARTED_H` |  | server/src/pipeline/janitor.ts:68 | yes |  |
 | `JELLYFIN_API_KEY` |  | server/src/config.ts:91 | yes | yes |
-| `JELLYFIN_MAX_SOCKETS` | `32` | server/src/jellyfin.ts:58 |  |  |
+| `JELLYFIN_MAX_SOCKETS` | `32` | server/src/upstream/jellyfin.ts:58 |  |  |
 | `JELLYFIN_PASSWORD` |  | server/src/config.ts:93 |  | yes |
-| `JELLYFIN_TIMEOUT_MS` | `20000` | server/src/jellyfin.ts:63 |  |  |
+| `JELLYFIN_TIMEOUT_MS` | `20000` | server/src/upstream/jellyfin.ts:63 |  |  |
 | `JELLYFIN_URL` | `'http://jellyfin:8096'` | server/src/config.ts:90 | yes | yes |
 | `JELLYFIN_USER` |  | server/src/config.ts:92 |  | yes |
 | `JF_DIRECT_REFRESH` |  | server/src/arr/arr-events.ts:51 |  |  |
@@ -913,7 +913,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `KEEPER_LONGTERM_GAP_MIN` |  | server/src/pipeline/indexer-keeper.ts:47 |  |  |
 | `KEEPER_MIN_GAP_SEC` |  | server/src/pipeline/indexer-keeper.ts:46 |  |  |
 | `KEEP_NEXT_EPISODES` |  | server/src/pipeline/janitor.ts:70, shared/protect.ts:156 |  |  |
-| `KEEP_PASSWORDS` |  | server/src/app.ts:246, server/src/catalog.ts:444, server/src/jellyfin.ts:119 |  | yes |
+| `KEEP_PASSWORDS` |  | server/src/app.ts:246, server/src/catalog/catalog.ts:444, server/src/upstream/jellyfin.ts:119 |  | yes |
 | `KEEP_TAG` | `'evsiu-keep'` | server/src/config.ts:126 | yes | yes |
 | `KEEP_TAG_EVERY_MIN` | `60` | server/src/config.ts:129 |  | yes |
 | `KIDS_MAX_CERT` | `'PG'` | server/src/config.ts:104 |  | yes |
@@ -924,18 +924,18 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `LADDER_RUNG_SEC` |  | server/src/pipeline/search-ladder.ts:39 |  |  |
 | `LAN_CIDRS` | `'192.168.0.0/16` | server/src/config.ts:121 | yes | yes |
 | `LIBRARY_4K_PATHS` | `''` | server/src/config.ts:109 | yes | yes |
-| `LIBRARY_GAP_TRIES` | `6` | server/src/catalog.ts:2229 |  |  |
+| `LIBRARY_GAP_TRIES` | `6` | server/src/catalog/catalog.ts:2229 |  |  |
 | `LINE_MBPS` | `223` | server/src/playback/warm.ts:60 | yes | yes |
 | `LITE` |  | scripts/keydiag.mjs:20 |  |  |
-| `LIVE_PLAY_RETRY_MS` | `300` | server/src/catalog.ts:2432 |  |  |
+| `LIVE_PLAY_RETRY_MS` | `300` | server/src/catalog/catalog.ts:2432 |  |  |
 | `LIVE_SEG_RETRY_MS` | `250` | server/src/app.ts:1799 |  |  |
 | `LIVE_THUMB_CONCURRENCY` | `1` | server/src/live/livethumb.ts:115 |  |  |
 | `LIVE_THUMB_MAX` | `150` | server/src/live/livethumb.ts:114 |  |  |
 | `LIVE_THUMB_TTL_MS` | `60_000` | server/src/live/livethumb.ts:113 |  |  |
-| `LOGIN_SEERR_MS` | `500` | server/src/catalog.ts:3973 |  |  |
+| `LOGIN_SEERR_MS` | `500` | server/src/catalog/catalog.ts:3973 |  |  |
 | `LOG_LEVEL` | `'info'` | server/src/app.ts:166, scripts/imagebench.ts:16, scripts/serverbench.ts:16 | yes |  |
-| `MAINTAINERR_API_KEY` |  | server/src/maintainerr.ts:67 |  |  |
-| `MAINTAINERR_URL` |  | server/src/maintainerr.ts:67 |  | yes |
+| `MAINTAINERR_API_KEY` |  | server/src/upstream/maintainerr.ts:67 |  |  |
+| `MAINTAINERR_URL` |  | server/src/upstream/maintainerr.ts:67 |  | yes |
 | `MANAGE_DELETE_MAX` |  | server/src/pipeline/janitor.ts:616 |  |  |
 | `MEMEXP_PSI` | `'none'` | scripts/sim-memexp.ts:80 |  |  |
 | `MEM_CGROUP_DIR` |  | server/src/playback/memctl.ts:135 | yes | yes |
@@ -951,11 +951,11 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `MEM_PSI_STOP` | `DEFAULT_MEM_PARAMS.psiStop` | server/src/playback/memctl.ts:152 |  | yes |
 | `MEM_SELF_CGROUP_DIR` | `'/sys/fs/cgroup'` | server/src/playback/memctl.ts:134 |  | yes |
 | `MODE` |  | server/src/config.ts:80 | yes | yes |
-| `MOVIE_READY_GAP_MS` | `3000` | server/src/catalog.ts:2233 |  |  |
-| `MULTI_AUDIO` |  | server/src/catalog.ts:2652 |  |  |
-| `NETFLIX_TOP10` |  | server/src/merged.ts:38 |  | yes |
-| `NETFLIX_TOP10_GLOBAL_URL` | `NETFLIX_TSV.global` | server/src/merged.ts:40 |  | yes |
-| `NETFLIX_TOP10_URL` | `NETFLIX_TSV.countries` | server/src/merged.ts:39 |  | yes |
+| `MOVIE_READY_GAP_MS` | `3000` | server/src/catalog/catalog.ts:2233 |  |  |
+| `MULTI_AUDIO` |  | server/src/catalog/catalog.ts:2652 |  |  |
+| `NETFLIX_TOP10` |  | server/src/catalog/merged.ts:38 |  | yes |
+| `NETFLIX_TOP10_GLOBAL_URL` | `NETFLIX_TSV.global` | server/src/catalog/merged.ts:40 |  | yes |
+| `NETFLIX_TOP10_URL` | `NETFLIX_TSV.countries` | server/src/catalog/merged.ts:39 |  | yes |
 | `NNTP_CMD_TIMEOUT_SEC` |  | server/src/usenet/nntp.ts:60 |  | yes |
 | `NNTP_HOST` | `''` | server/src/usenet/nntp.ts:49 |  | yes |
 | `NNTP_PASS` | `''` | server/src/usenet/nntp.ts:56 |  | yes |
@@ -972,12 +972,12 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `NTFY_TOKEN` |  | server/src/routes8.ts:347 | yes | yes |
 | `NTFY_TOPIC` |  | server/src/routes8.ts:343 | yes | yes |
 | `NTFY_URL` |  | server/src/routes8.ts:342 | yes | yes |
-| `PAGE_FRESH_SEC` | `120` | server/src/catalog.ts:3970 |  |  |
+| `PAGE_FRESH_SEC` | `120` | server/src/catalog/catalog.ts:3970 |  |  |
 | `PATTERN` |  | scripts/keydiag.mjs:24 |  |  |
-| `PBINFO_CACHE` |  | server/src/catalog.ts:2534 |  |  |
-| `PBINFO_HLS_CACHE` |  | server/src/catalog.ts:2609 |  |  |
-| `PBINFO_HLS_TTL_SEC` | `240` | server/src/catalog.ts:2770 |  |  |
-| `PLAN_CONCURRENCY` | `10` | server/src/catalog.ts:3972 |  |  |
+| `PBINFO_CACHE` |  | server/src/catalog/catalog.ts:2534 |  |  |
+| `PBINFO_HLS_CACHE` |  | server/src/catalog/catalog.ts:2609 |  |  |
+| `PBINFO_HLS_TTL_SEC` | `240` | server/src/catalog/catalog.ts:2770 |  |  |
+| `PLAN_CONCURRENCY` | `10` | server/src/catalog/catalog.ts:3972 |  |  |
 | `PORT` | `8080` | server/src/config.ts:88 | yes | yes |
 | `PREFILTER_FAIL_MATCH` |  | server/src/pipeline/release-prefilter.ts:39, server/src/pipeline/release-prefilter.ts:40 |  |  |
 | `PREFILTER_MIN_FAILS` |  | server/src/pipeline/release-prefilter.ts:45 |  |  |
@@ -986,7 +986,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `PREFILTER_SEARCH_TIMEOUT_SEC` |  | server/src/pipeline/release-prefilter.ts:48 |  |  |
 | `PREFILTER_TTL_H` |  | server/src/pipeline/release-prefilter.ts:44 |  |  |
 | `PREPARE_GATE_MAX_SEC` | `240` | server/src/pipeline/prepare-gate.ts:55 |  |  |
-| `PRESTART` |  | server/src/catalog.ts:2639 |  |  |
+| `PRESTART` |  | server/src/catalog/catalog.ts:2639 |  |  |
 | `PREVIEWS` |  | server/src/playback/previews.ts:736 |  |  |
 | `PREVIEW_CLIP_SEC` |  | server/src/playback/previews.ts:735 |  |  |
 | `PREVIEW_MAX_MUXES` |  | server/src/playback/previews.ts:731 |  |  |
@@ -1001,7 +1001,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `PREWARM_TAG_RADARR` |  | server/src/config.ts:115 | yes | yes |
 | `PREWARM_TAG_SONARR` |  | server/src/config.ts:115 | yes | yes |
 | `PROFILE` |  | scripts/keydiag.mjs:23, scripts/keydiag.mjs:28 |  | yes |
-| `PROFILES_SHOW_HIDDEN` | `'true'` | server/src/jellyfin.ts:142 |  |  |
+| `PROFILES_SHOW_HIDDEN` | `'true'` | server/src/upstream/jellyfin.ts:142 |  |  |
 | `PROVEN` |  | server/src/pipeline/proven.ts:36 |  | yes |
 | `PROVEN_DEMOTE` |  | server/src/pipeline/proven.ts:37 |  | yes |
 | `PROVEN_FAST_REPLACE_MIN` |  | server/src/pipeline/proven.ts:51 |  |  |
@@ -1030,7 +1030,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `READY_PROBE_FRESH_MIN` |  | server/src/pipeline/ready-probe.ts:32 |  |  |
 | `READY_PROBE_POINTS` |  | server/src/pipeline/ready-probe.ts:32 |  |  |
 | `READY_VERIFY_WAIT_MS` | `1200` | server/src/routes8.ts:648 |  |  |
-| `RECENT_PLAYED_DAYS` |  | server/src/progress.ts:59, server/src/progress.ts:60 |  |  |
+| `RECENT_PLAYED_DAYS` |  | server/src/catalog/progress.ts:59, server/src/catalog/progress.ts:60 |  |  |
 | `REC_STILL_CONCURRENCY` | `2` | server/src/live/recstills.ts:109 |  |  |
 | `REC_STILL_MAX_FILES` | `400` | server/src/live/recstills.ts:107 |  |  |
 | `REC_STILL_MAX_MB` | `96` | server/src/live/recstills.ts:108 |  |  |
@@ -1038,7 +1038,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `RELEASE_LEDGER_BAD_DAYS` |  | server/src/pipeline/release-ledger.ts:32 |  |  |
 | `RELEASE_LEDGER_GOOD_DAYS` |  | server/src/pipeline/release-ledger.ts:32 |  |  |
 | `RELEASE_PREFILTER` | `'on'` | server/src/pipeline/release-prefilter.ts:37 |  |  |
-| `RELEASE_PREFILTER_MOVIES` | `'on'` | server/src/catalog.ts:1858 |  |  |
+| `RELEASE_PREFILTER_MOVIES` | `'on'` | server/src/catalog/catalog.ts:1858 |  |  |
 | `RELEASE_TRIAGE` | `'on'` | server/src/pipeline/release-triage.ts:47 |  |  |
 | `REQUIRE_ACCESS_ON_TUNNEL` |  | server/src/config.ts:111 | yes | yes |
 | `REQUIRE_ADMIN_2FA` |  | server/src/config.ts:124 | yes | yes |
@@ -1056,14 +1056,14 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `SAVE_PASSES` |  | scripts/season-text-lab/run-lab.mjs:61 |  |  |
 | `SEARCH_LADDER` | `'on'` | server/src/pipeline/search-ladder.ts:35 |  |  |
 | `SEERR_API_KEY` |  | server/src/config.ts:95 | yes | yes |
-| `SEERR_BREAKER_FAILURES` | `5` | server/src/seerr.ts:263 |  |  |
-| `SEERR_BREAKER_OPEN_MS` | `20_000` | server/src/seerr.ts:264 |  |  |
-| `SEERR_CONCURRENCY` | `12` | server/src/seerr.ts:262 |  |  |
-| `SEERR_STATUS_TTL_MS` | `(process.env.NODE_ENV === 'test' ? 0 : 2` | server/src/catalog.ts:2052 |  |  |
-| `SEERR_TIMEOUT_MS` | `6000` | server/src/seerr.ts:260 |  |  |
+| `SEERR_BREAKER_FAILURES` | `5` | server/src/upstream/seerr.ts:263 |  |  |
+| `SEERR_BREAKER_OPEN_MS` | `20_000` | server/src/upstream/seerr.ts:264 |  |  |
+| `SEERR_CONCURRENCY` | `12` | server/src/upstream/seerr.ts:262 |  |  |
+| `SEERR_STATUS_TTL_MS` | `(process.env.NODE_ENV === 'test' ? 0 : 2` | server/src/catalog/catalog.ts:2052 |  |  |
+| `SEERR_TIMEOUT_MS` | `6000` | server/src/upstream/seerr.ts:260 |  |  |
 | `SEERR_URL` |  | server/src/config.ts:94 | yes | yes |
 | `SEERR_USER_MAP` | `''` | server/src/config.ts:82 |  | yes |
-| `SEERR_WRITE_TIMEOUT_MS` | `20_000` | server/src/seerr.ts:261 |  |  |
+| `SEERR_WRITE_TIMEOUT_MS` | `20_000` | server/src/upstream/seerr.ts:261 |  |  |
 | `SERVER_NAME` | `'evsiu'` | server/src/config.ts:107 | yes | yes |
 | `SESSION_IDLE_DAYS` | `30` | server/src/config.ts:113 |  | yes |
 | `SHARP_CONCURRENCY` | `1` | server/src/images/images.ts:122 |  |  |
@@ -1076,7 +1076,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `SONARR_URL` |  | server/src/arr/arrstatus.ts:26, server/src/config.ts:128 | yes | yes |
 | `SPORTARR_API_KEY` |  | server/src/sportarr.ts:67 |  |  |
 | `SPORTARR_URL` |  | server/src/sportarr.ts:67 |  | yes |
-| `SPORTS_LIBRARIES` | `''` | server/src/jellyfin.ts:414 |  |  |
+| `SPORTS_LIBRARIES` | `''` | server/src/upstream/jellyfin.ts:414 |  |  |
 | `SPORTS_PORTRAITS` |  | server/src/app.ts:590 |  |  |
 | `STATE_BACKUP_AT` | `'03:30'` | server/src/config.ts:119 | yes | yes |
 | `STATE_BACKUP_CMD` |  | server/src/config.ts:119 |  | yes |
@@ -1084,12 +1084,12 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `STATE_BACKUP_KEEP` | `14` | server/src/config.ts:119 | yes | yes |
 | `STATE_FILE` | `join(env.STATE_DIR ?? env.CACHE_DIR ?? '` | server/src/config.ts:118 | yes | yes |
 | `STATUS_WAIT` |  | server/src/arr/arr-events.ts:50 |  |  |
-| `STREAM_AVAILABLE_ONLY` |  | server/src/catalog.ts:3996 |  |  |
+| `STREAM_AVAILABLE_ONLY` |  | server/src/catalog/catalog.ts:3996 |  |  |
 | `STUCK_IMPORT` | `'on'` | server/src/pipeline/stuck-import.ts:22 |  |  |
 | `STUCK_IMPORT_SEC` |  | server/src/pipeline/stuck-import.ts:24 |  |  |
 | `STUCK_IMPORT_WORKERS` |  | server/src/pipeline/stuck-import.ts:25 |  |  |
 | `SX2` |  | scripts/appletv-shots.ts:28 |  |  |
-| `TITLE_EPISODES_BUDGET_MS` | `6000` | server/src/catalog.ts:3968 |  |  |
+| `TITLE_EPISODES_BUDGET_MS` | `6000` | server/src/catalog/catalog.ts:3968 |  |  |
 | `TMDB_API_BASE` | `'https://api.themoviedb.org/3'` | server/src/config.ts:99 |  |  |
 | `TMDB_IMAGE_BASE` | `'https://image.tmdb.org/t/p'` | server/src/config.ts:100 |  | yes |
 | `TMDB_READ_TOKEN` |  | server/src/config.ts:98 |  |  |
@@ -1137,7 +1137,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `WANTED_MAX_SEARCHES` |  | server/src/pipeline/wanted.ts:98 |  |  |
 | `WANTED_SPACING_SEC` |  | server/src/pipeline/wanted.ts:97 |  |  |
 | `WANTED_SWEEP` | `'on'` | server/src/pipeline/wanted.ts:95 |  |  |
-| `WARM_CERT_BUDGET_MS` | `60_000` | server/src/catalog.ts:3977 |  |  |
+| `WARM_CERT_BUDGET_MS` | `60_000` | server/src/catalog/catalog.ts:3977 |  |  |
 | `WARM_CHUNK_MB` | `8` | server/src/playback/warm.ts:52 |  | yes |
 | `WARM_MAX_JOBS` | `2` | server/src/playback/warm.ts:51 | yes | yes |
 | `WARM_PATH_MAP` | `''` | server/src/pipeline/healer.ts:61, server/src/pipeline/verify.ts:85, server/src/playback/warm.ts:50 |  | yes |
@@ -1145,7 +1145,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `WARM_PRIOR_CAP_MBPS` | `60` | server/src/playback/warm.ts:60 |  |  |
 | `WARM_ROOTS` | `'/mnt/remote'` | server/src/pipeline/healer.ts:59, server/src/pipeline/mount-guard.ts:57, server/src/playback/vfscache.ts:21 +2 | yes | yes |
 | `WARM_TAIL_MB` | `2` | server/src/playback/warm.ts:56 |  | yes |
-| `WATCH_TOGETHER_SCOPE` |  | server/src/catalog.ts:3205, server/src/catalog.ts:3230 |  | yes |
+| `WATCH_TOGETHER_SCOPE` |  | server/src/catalog/catalog.ts:3205, server/src/catalog/catalog.ts:3230 |  | yes |
 | `WEB_DIR` | `fileURLToPath(new URL('../../dist/web'` | server/src/config.ts:103 |  | yes |
 | `WEB_PUSH` |  | server/src/routes8.ts:188 |  |  |
 | `WEB_PUSH_HOSTS` | `''` | server/src/routes8.ts:192 |  |  |
@@ -1412,13 +1412,13 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `server/src/ads/breaklog.ts` | 416 | infra | 4 |
 | `server/src/ads/breakroutes.ts` | 52 | other | 1 |
 | `server/src/pipeline/canary.ts` | 235 | other | 3 |
-| `server/src/catalog-audit.ts` | 213 | catalog | 3 |
-| `server/src/catalog.ts` | 4062 | catalog | 34 |
-| `server/src/collections.ts` | 327 | catalog | 8 |
+| `server/src/catalog/catalog-audit.ts` | 213 | catalog | 3 |
+| `server/src/catalog/catalog.ts` | 4062 | catalog | 34 |
+| `server/src/catalog/collections.ts` | 327 | catalog | 8 |
 | `server/src/config.ts` | 154 | infra | 61 |
 | `server/src/data/venues.json` | 1537 | sports |  |
 | `server/src/pipeline/degraded.ts` | 198 | infra | 3 |
-| `server/src/downloads.ts` | 218 | downloads | 3 |
+| `server/src/catalog/downloads.ts` | 218 | downloads | 3 |
 | `server/src/live/egress.ts` | 20 | other | 2 |
 | `server/src/ads/emsg.ts` | 185 | other | 2 |
 | `server/src/env-first.ts` | 4 | other | 1 |
@@ -1429,7 +1429,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `server/src/espn-modules.ts` | 112 | sports | 3 |
 | `server/src/espn.ts` | 1029 | sports | 20 |
 | `server/src/f1.ts` | 144 | sports | 3 |
-| `server/src/findable.ts` | 290 | catalog | 7 |
+| `server/src/catalog/findable.ts` | 290 | catalog | 7 |
 | `server/src/flags.ts` | 15 | other | 2 |
 | `server/src/playback/fmp4.ts` | 204 | other | 2 |
 | `server/src/security/hardening.ts` | 257 | other | 2 |
@@ -1442,8 +1442,8 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `server/src/pipeline/indexer-keeper.ts` | 149 | other | 3 |
 | `server/src/live/iptvorg.ts` | 723 | live | 13 |
 | `server/src/pipeline/janitor.ts` | 855 | other | 5 |
-| `server/src/jellyfin.ts` | 540 | other | 8 |
-| `server/src/keeptag.ts` | 91 | other | 2 |
+| `server/src/upstream/jellyfin.ts` | 540 | other | 8 |
+| `server/src/catalog/keeptag.ts` | 91 | other | 2 |
 | `server/src/live/livegame.ts` | 21 | sports | 2 |
 | `server/src/live/livehls.ts` | 244 | player | 9 |
 | `server/src/live/livestart.ts` | 448 | live | 7 |
@@ -1451,11 +1451,11 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `server/src/live/livetv.ts` | 298 | live | 4 |
 | `server/src/images/logopick.ts` | 178 | catalog | 5 |
 | `server/src/images/logos.ts` | 330 | catalog | 4 |
-| `server/src/maintainerr.ts` | 96 | catalog | 2 |
-| `server/src/map.ts` | 306 | other | 15 |
+| `server/src/upstream/maintainerr.ts` | 96 | catalog | 2 |
+| `server/src/catalog/map.ts` | 306 | other | 15 |
 | `server/src/live/mediarelay.ts` | 69 | other | 2 |
 | `server/src/playback/memctl.ts` | 304 | other | 4 |
-| `server/src/merged.ts` | 371 | other | 5 |
+| `server/src/catalog/merged.ts` | 371 | other | 5 |
 | `server/src/models/elo.ts` | 63 | other | 2 |
 | `server/src/models/game.ts` | 187 | sports | 2 |
 | `server/src/models/index.ts` | 32 | other | 4 |
@@ -1497,8 +1497,8 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `server/src/pipeline/prepare-track.ts` | 199 | other | 5 |
 | `server/src/playback/previews.ts` | 1003 | other | 5 |
 | `server/src/playback/prewarm-ledger.ts` | 71 | player | 2 |
-| `server/src/profiles.ts` | 444 | player | 5 |
-| `server/src/progress.ts` | 373 | player | 6 |
+| `server/src/catalog/profiles.ts` | 444 | player | 5 |
+| `server/src/catalog/progress.ts` | 373 | player | 6 |
 | `server/src/pipeline/proven.ts` | 684 | catalog | 4 |
 | `server/src/security/ratelimit.ts` | 132 | other | 5 |
 | `server/src/pipeline/ready-gate.ts` | 55 | other | 2 |
@@ -1513,9 +1513,9 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `server/src/routes8.ts` | 691 | other | 4 |
 | `server/src/ads/scte35.ts` | 200 | live | 4 |
 | `server/src/pipeline/search-ladder.ts` | 225 | catalog | 3 |
-| `server/src/search-service.ts` | 547 | catalog | 1 |
+| `server/src/catalog/search-service.ts` | 547 | catalog | 1 |
 | `server/src/security/security.ts` | 151 | infra | 12 |
-| `server/src/seerr.ts` | 427 | catalog | 14 |
+| `server/src/upstream/seerr.ts` | 427 | catalog | 14 |
 | `server/src/security/sessions.ts` | 314 | profiles | 1 |
 | `server/src/source-health.ts` | 155 | infra | 12 |
 | `server/src/speed.ts` | 209 | other | 11 |
@@ -1529,7 +1529,7 @@ Documented = named in deploy/compose.yml or the docs (deploy/.env.example could 
 | `server/src/pipeline/stuck-import.ts` | 181 | other | 2 |
 | `server/src/sync/index.ts` | 17 | other | 1 |
 | `server/src/sync/nflverse.ts` | 71 | other | 4 |
-| `server/src/tmdbindex.ts` | 65 | catalog | 5 |
+| `server/src/catalog/tmdbindex.ts` | 65 | catalog | 5 |
 | `server/src/security/totp.ts` | 95 | other | 5 |
 | `server/src/venues.ts` | 31 | sports | 2 |
 | `server/src/pipeline/verify.ts` | 728 | catalog | 9 |

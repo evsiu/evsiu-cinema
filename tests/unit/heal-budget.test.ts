@@ -1,7 +1,7 @@
 process.env.BLOCKLIST_INDEXER_DAILY = '1000000';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BlocklistAuditor, MemoryHealNotes, MemoryRetryStore, blocklistRetryConfigFromEnv, classifyEntry, classifyHealReason, type ArticleProber, type BlocklistArr } from '../../server/src/pipeline/blocklist-audit';
-import { Findable } from '../../server/src/findable';
+import { Findable } from '../../server/src/catalog/findable';
 import { Healer, type HealerConfig, type LibFile } from '../../server/src/pipeline/healer';
 import { SharedIndexerBudget, budgetConfigFromEnv, resetSharedIndexerBudget, type BudgetStore } from '../../server/src/pipeline/indexer-budget';
 import { MountDownError, MountGuard, type MountFs, type MountSentinel } from '../../server/src/pipeline/mount-guard';

@@ -154,7 +154,7 @@ describe('image proxy: channel logos', () => {
 
 describe('channel logo URL', () => {
   it('carries a version so browsers and CDNs drop pre-trim copies served as immutable', async () => {
-    const { jfChannelLogo } = await import('../../server/src/map');
+    const { jfChannelLogo } = await import('../../server/src/catalog/map');
     const r = jfChannelLogo('0123456789abcdef0123456789abcdef', 'abc123');
     expect(r && r.kind === 'url' && r.url).toMatch(/&lv=4$/);
     expect(jfChannelLogo(undefined, 'x')).toBeUndefined();
@@ -165,7 +165,7 @@ describe('channel logo URL signing', () => {
   it('still gets its signature and blurhash with the version parameter present', async () => {
     const { signImageUrls, Signer } = await import('../../server/src/security/security');
     const { annotateBlurhash } = await import('../../server/src/images/images');
-    const { jfChannelLogo } = await import('../../server/src/map');
+    const { jfChannelLogo } = await import('../../server/src/catalog/map');
     const ref = jfChannelLogo('0123456789abcdef0123456789abcdef', 'abc123')!;
     const json = JSON.stringify({ logo: ref });
     const signed = signImageUrls(json, new Signer(Buffer.from('k'.repeat(32))));

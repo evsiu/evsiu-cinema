@@ -18,7 +18,7 @@
 //                  Jellyfin: a scan of the affected libraries; the BFF's caches of those titles are dropped
 //      JANITOR=dry: the same plan, logged and audited (once per item), nothing deleted. JANITOR=off: nothing.
 // The progress ledger is never touched: a re-request brings the title back under a new Jellyfin item id and the
-// ledger writes every profile's position back (server/src/progress.ts onIndexChange / reconcileTitle).
+// ledger writes every profile's position back (server/src/catalog/progress.ts onIndexChange / reconcileTitle).
 //
 // Sports (Sportarr, /media/sports) are not handled: Sportarr has its own API, and /media/sports isn't in the default
 // JANITOR_ROOTS, so a Sonarr series pointing there is skipped too.
@@ -31,8 +31,8 @@ import type { ClearMediaView, JanitorOnNasView, ManageDeleteView, ManageItem, Ma
 import type { ArrEndpoint } from '../arr/arrstatus';
 import { arrCall, type ArrQuery } from '../arr/arrhttp';
 import { HttpError } from '../errors';
-import { parseTitleId, tmdbTitleId } from '../map';
-import type { SeerrClient, SeerrMediaInfo } from '../seerr';
+import { parseTitleId, tmdbTitleId } from '../catalog/map';
+import type { SeerrClient, SeerrMediaInfo } from '../upstream/seerr';
 import { createHash, randomBytes } from 'node:crypto';
 import { envOff } from '../envparse';
 

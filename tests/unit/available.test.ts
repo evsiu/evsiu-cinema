@@ -1,8 +1,8 @@
 // Round 19: streaming surfaces list titles that are on the NAS or findable on an indexer (not only what is on the NAS);
 // are not "on the NAS".
 import { describe, expect, it } from 'vitest';
-import { onlyAvailable } from '../../server/src/catalog';
-import { Findable, releaseMatches, searchName } from '../../server/src/findable';
+import { onlyAvailable } from '../../server/src/catalog/catalog';
+import { Findable, releaseMatches, searchName } from '../../server/src/catalog/findable';
 import { ArrTruth } from '../../server/src/arr/arrtruth';
 import type { TitleSummary } from '../../shared/types';
 

@@ -1,12 +1,12 @@
 // Catalog audit: builds every top-level page (Movies, Shows, each streaming service) and every curated collection the way a
 // signed-in admin sees them, runs the shared page validator, and keeps the latest report: thin rows, repeats beyond the cap,
 // empty collections, pages that failed to build. Run on demand (/api/admin/catalog-audit) and nightly.
-import { COLLECTIONS, sampleDayInWindow } from '../../shared/catalog/collections';
-import { SERVICES } from '../../shared/catalog/services';
-import { validatePage } from '../../shared/catalog/validate';
-import { THEMES } from '../../shared/search/themes';
-import { allowedForProfile } from '../../shared/filters';
-import type { HomeData, Row, ServicePage, TitleSummary } from '../../shared/types';
+import { COLLECTIONS, sampleDayInWindow } from '../../../shared/catalog/collections';
+import { SERVICES } from '../../../shared/catalog/services';
+import { validatePage } from '../../../shared/catalog/validate';
+import { THEMES } from '../../../shared/search/themes';
+import { allowedForProfile } from '../../../shared/filters';
+import type { HomeData, Row, ServicePage, TitleSummary } from '../../../shared/types';
 import type { LiveCatalog, Session } from './catalog';
 
 export interface AuditReport {

@@ -11,7 +11,7 @@ Watching normally never asks for a download: Up Next is already warm (prefetch /
 
 ## What "long-term download" is here (nothing parallel was built)
 The codebase already had device downloads: `web/src/downloads/engine.ts` pulls the same HLS stream a play would (cut to a bitrate), stores it
-on the device (Cache API + service worker), and the BFF (`server/src/downloads.ts`, `shared/downloads.ts`) keeps a **licence ledger**
+on the device (Cache API + service worker), and the BFF (`server/src/catalog/downloads.ts`, `shared/downloads.ts`) keeps a **licence ledger**
 (who, what, which device, when it ends). **The NAS keeps nothing for a download**, so there is no pin / keep to add and nothing for the
 auto-cleaner (Maintainerr / janitor) to exempt; the existing keep-tag (`keeptag.ts`) is for keep-while-watching and is untouched.
 The old entry was a "Download" row buried in the title's "..." menu. This change gives it real buttons on the same engine and endpoints.
@@ -51,7 +51,7 @@ The panel copy says 14 days / 48 hours; if you change the env, the copy needs th
 Thin Roboto weights (400 body, 500 figures), tinted-glass focus (no white border or white fill), TV floors from `--tv-lab` / `--tv-dat` (22/28 px at 1080p, 15/19 at 720p). Progress is a one-circle SVG ring (a determinate bar of real progress, not a spinner; 24 swarm canvases on an episode row would be heavy on a TV). Styles live in `web/src/styles/download.css`.
 
 ## Files
-`web/src/downloads/plan.ts` (pure rules), `web/src/downloads/TitleDownloads.tsx` (buttons, menu, panel; context provider only mounted when allowed), `web/src/downloads/ui.tsx` (the old sheet removed), `web/src/pages/Title.tsx` (wiring), `web/src/data/mock/MockSource.ts` (`downloadApi` for the demo / e2e), `server/src/downloads.ts` (Kids guard), tests `download-plan`, `downloads-api`, `e2e/zk-download.spec.ts`.
+`web/src/downloads/plan.ts` (pure rules), `web/src/downloads/TitleDownloads.tsx` (buttons, menu, panel; context provider only mounted when allowed), `web/src/downloads/ui.tsx` (the old sheet removed), `web/src/pages/Title.tsx` (wiring), `web/src/data/mock/MockSource.ts` (`downloadApi` for the demo / e2e), `server/src/catalog/downloads.ts` (Kids guard), tests `download-plan`, `downloads-api`, `e2e/zk-download.spec.ts`.
 
 ## Decisions for Edison (defaults applied meanwhile)
 1. **Retention.** Default stays 14 days / 48 h after Play. "Long-term" might mean 30+ days or until removed. Recommended: keep 14 / 48 for now; raise `DOWNLOAD_UNSTARTED_DAYS` to 30 if you want a trip-length copy. A true "keep until I remove it" would drop the safety net that stops forgotten copies filling a phone.

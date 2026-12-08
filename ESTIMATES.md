@@ -124,7 +124,7 @@ Head store entry (45 s × peak + 32 MB tail) averages 236 MB for the assumed lib
 | Torrent | peer discovery 10–90 s; swarm rate large ≥ 50 seeds 150 Mbps, medium 10–50 seeds 50 Mbps, small < 10 seeds 8 Mbps (log-normal σ 0.5); WireGuard (Mullvad) overhead 5 % | judgment; the whole file must finish before import |
 | QSV transcode (i5-1235U, Iris Xe 80 EU) | 4K HEVC 10-bit HDR → 1080p with VPP tone mapping ≈ 100 fps aggregate; 1080p → 720p H.264 ≈ 260 fps; 1080p → 1080p 8 Mbps HEVC ≈ 200 fps | ESTIMATE — community Jellyfin/QSV numbers for Alder Lake low-power encoders, not measured on this NAS. Streams = aggregate fps ÷ 24 × 0.8 safety |
 | Library mix | 60 % 1080p WEB-DL, 25 % 4K WEB-DL, 15 % 4K remux | judgment from the round-6 quality profiles |
-| Head-store candidates | per profile ≈ 25 (Continue ≤ 12, next episodes, My List top 5, hero 6), 30 % shared between profiles, + 20 dwell entries/day kept 2 days | server/src/catalog.ts candidate refresh |
+| Head-store candidates | per profile ≈ 25 (Continue ≤ 12, next episodes, My List top 5, hero 6), 30 % shared between profiles, + 20 dwell entries/day kept 2 days | server/src/catalog/catalog.ts candidate refresh |
 | Progress ledger | ≈ 300 B per (profile, title) row incl. index; each profile starts 30 % of the library (capped at 600 titles) | shared/ledger.ts row + SQLite overhead (estimate) |
 | Start path | see SIMULATION.md | calibrated storage tiers (bench-results/headbench.json (2026-10-14T02:18:45.815Z, Intel(R) Xeon(R) Processor @ 2.10GHz)); network constants are estimates |
 

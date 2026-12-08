@@ -1,7 +1,7 @@
 // The BFF's download endpoints: the guards (Kids profile, profile limit, duplicate on a device, somebody else's copy) and the licence lifecycle.
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { registerDownloads } from '../../server/src/downloads';
+import { registerDownloads } from '../../server/src/catalog/downloads';
 import { HttpError } from '../../server/src/errors';
 import { StateDb } from '../../server/src/state';
 

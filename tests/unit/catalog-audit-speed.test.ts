@@ -1,6 +1,6 @@
 // The catalog audit reads collections in parallel (six at a time), re-reads only the thin / partial ones, reports progress, and stays correct.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { auditProgress, runCatalogAudit } from '../../server/src/catalog-audit';
+import { auditProgress, runCatalogAudit } from '../../server/src/catalog/catalog-audit';
 import { COLLECTIONS } from '../../shared/catalog/collections';
 
 const stub = (onRow: (id: string, call: number) => { n: number; partial: boolean }) => {

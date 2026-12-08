@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { discoverParams, discoverParamsFromQuery } from '../../shared/search/discover';
 import { parseQuery } from '../../shared/search/parse';
 import { GENRES } from '../../shared/genres';
-import { SeerrClient } from '../../server/src/seerr';
+import { SeerrClient } from '../../server/src/upstream/seerr';
 import { seerrFixture } from './fakes';
 import { declaredHeaders, matchOperation, spec, validateQuery, validateRequestBody, validateResponse } from './seerr-spec';
 

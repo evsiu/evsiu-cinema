@@ -9,15 +9,15 @@
 //   BFF state  avatar id + version, limits as set here, who created it and when, invite codes (hashed), the audit trail
 import { randomBytes } from 'node:crypto';
 import type { UserDto, UserPolicy } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { avatarEntry, loadAvatarFace, setAvatarStyleLoader, defaultAvatarFor, normalizeAvatarInput, resolveAvatarId, squircleMaskSvg } from '../../shared/avatars';
-import type { AdminProfile, CreatedInvite, Invite, InvitePublic, NewProfileInput, Profile, ProfileLimits, ProfilePatch, RedeemInput } from '../../shared/types';
-import type { LedgerExport } from '../../shared/ledger';
-import type { Config } from './config';
-import type { JellyfinAdapter } from './jellyfin';
+import { avatarEntry, loadAvatarFace, setAvatarStyleLoader, defaultAvatarFor, normalizeAvatarInput, resolveAvatarId, squircleMaskSvg } from '../../../shared/avatars';
+import type { AdminProfile, CreatedInvite, Invite, InvitePublic, NewProfileInput, Profile, ProfileLimits, ProfilePatch, RedeemInput } from '../../../shared/types';
+import type { LedgerExport } from '../../../shared/ledger';
+import type { Config } from '../config';
+import type { JellyfinAdapter } from '../upstream/jellyfin';
 import { profileFrom } from './map';
-import type { SeerrClient } from './seerr';
-import { normalizeCode, StateDb, type InviteRow, type ProfileMeta } from './state';
-import { HttpError } from './errors';
+import type { SeerrClient } from '../upstream/seerr';
+import { normalizeCode, StateDb, type InviteRow, type ProfileMeta } from '../state';
+import { HttpError } from '../errors';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 

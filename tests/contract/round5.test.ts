@@ -11,7 +11,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AdminProfile, CreatedInvite, HomeData, LiveChannel, PlaybackSession, RecordingsData, TitleDetail } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
-import type { LiveCatalog } from '../../server/src/catalog';
+import type { LiveCatalog } from '../../server/src/catalog/catalog';
 import { loadConfig } from '../../server/src/config';
 import { Warmer, warmConfigFromEnv } from '../../server/src/playback/warm';
 import { base32Decode, totp } from '../../server/src/security/totp';

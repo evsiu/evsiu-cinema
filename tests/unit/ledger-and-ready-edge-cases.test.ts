@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { keepEntries, keepEntriesHold, mergeProgress, type LedgerEvent, type LedgerRow } from '../../shared/ledger';
-import { ProgressService } from '../../server/src/progress';
+import { ProgressService } from '../../server/src/catalog/progress';
 import { StateDb } from '../../server/src/state';
-import { seriesOnlyEpisodeAvailability } from '../../server/src/catalog';
+import { seriesOnlyEpisodeAvailability } from '../../server/src/catalog/catalog';
 import { Coalescer } from '../../server/src/pipeline/prepare-gate';
 
 const ev = (o: Partial<LedgerEvent>): LedgerEvent => ({ key: 'movie:tmdb:1', kind: 'movie', tmdb: 1, at: 1000, source: 'report', durationSec: 6000, ...o });

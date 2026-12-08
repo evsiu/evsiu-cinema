@@ -9,8 +9,8 @@ import { THEMES, matchThemes } from '../../shared/search/themes';
 import { BRANDS } from '../../shared/catalog/brands';
 import { COLLECTIONS } from '../../shared/catalog/collections';
 import { fold } from '../../shared/search/text';
-import { SearchService, isHouseName, type SearchPorts, type SearchSession } from '../../server/src/search-service';
-import type { SeerrMovieResult, SeerrTvResult } from '../../server/src/seerr';
+import { SearchService, isHouseName, type SearchPorts, type SearchSession } from '../../server/src/catalog/search-service';
+import type { SeerrMovieResult, SeerrTvResult } from '../../server/src/upstream/seerr';
 
 const ts = (id: string, title: string, o: Partial<TitleSummary> = {}): TitleSummary => ({
   id, kind: 'movie', title, year: 2010, genres: [], overview: '', popularity: 10,

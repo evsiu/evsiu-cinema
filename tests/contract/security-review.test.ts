@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SESSION_HEADER } from '../../shared/api';
 import type { PlaybackSession } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
-import type { LiveCatalog } from '../../server/src/catalog';
+import type { LiveCatalog } from '../../server/src/catalog/catalog';
 import { loadConfig } from '../../server/src/config';
 import { loggerOptions, redactUrl, streamUpstreamUrl } from '../../server/src/security/hardening';
 import { HARBOR_TMDB, IDS } from '../fixtures/jellyfin';

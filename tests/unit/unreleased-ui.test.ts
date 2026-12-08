@@ -4,8 +4,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { ArrTruth } from '../../server/src/arr/arrtruth';
-import { fromSeerr } from '../../server/src/map';
-import type { SeerrMovieResult, SeerrTvResult } from '../../server/src/seerr';
+import { fromSeerr } from '../../server/src/catalog/map';
+import type { SeerrMovieResult, SeerrTvResult } from '../../server/src/upstream/seerr';
 import { comingBadge, isUnreleased, tmdbUnreleased, unreleasedFrom, unreleasedLabel } from '../../shared/release-gate';
 
 // the web modules read `window` / `document` at import; this node environment has no DOM, so a bare stub is enough for rendering to a string
