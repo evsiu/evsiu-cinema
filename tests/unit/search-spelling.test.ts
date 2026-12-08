@@ -1,0 +1,178 @@
+// Search spelling (Dec 2026): close-enough typing finds what was meant, like a web search. The cases are the ones that failed on the
+// live app (8 Dec): nothing found for "hary potter" / "fronzen" / "teh office", junk on top for "interstelar" / "spiderman" / "batmen".
+// A correction must find clearly better titles than the typed words before it replaces them; exact spellings are never touched.
+import { describe, expect, it } from 'vitest';
+import { Readable } from 'node:stream';
+import type { TitleSummary } from '../../shared/types';
+import { SpellDict } from '../../shared/search/spell';
+import { readExport } from '../../server/src/catalog/spelling';
+import { SearchService, type SearchPorts, type SearchSession } from '../../server/src/catalog/search-service';
+import type { SeerrMovieResult, SeerrTvResult } from '../../server/src/upstream/seerr';
+
+// popular titles (TMDB popularity) plus the junk uploads that carry the typos people make
+const TITLES: [string, number][] = [
+  ['Stranger Things', 300], ['Harry Potter and the Philosopher\'s Stone', 150], ['The Godfather', 120], ['Frozen', 100], ['Frozen II', 80],
+  ['Breaking Bad', 400], ['The Avengers', 150], ['Avengers: Endgame', 200], ['The Office', 250], ['Interstellar', 140], ['Interstelar', 0.6],
+  ['Spider-Man', 90], ['Spider-Man: No Way Home', 200], ['Spider-Man: Into the Spider-Verse', 100], ['Evil Spiderman', 0.5], ['Batman', 60],
+  ['The Batman', 150], ['Batmens', 0.4], ['The Lord of the Rings: The Fellowship of the Ring', 120], ['Reigns', 1], ['The Thing', 30],
+  ['Percy Jackson and the Olympians', 150], ['Toy Story', 120], ['Frieren: Beyond Journey\'s End', 60], ['Friend', 0.5],
+];
+const dict = () => {
+  const d = new SpellDict();
+  for (const [t, p] of TITLES) d.add(t, p);
+  return d;
+};
+
+describe('SpellDict: the word that was meant, weighted by popularity', () => {
+  const d = dict();
+  const fix = (q: string) => d.correct(q)?.text ?? null;
+  it('fixes words no title carries', () => {
+    expect(fix('stranger thigns')).toBe('stranger things');
+    expect(fix('hary potter')).toBe('harry potter');
+    expect(fix('the godfahter')).toBe('the godfather');
+    expect(fix('fronzen')).toBe('frozen');
+    expect(fix('breking bad')).toBe('breaking bad');
+    expect(fix('avngers')).toBe('avengers');
+    expect(fix('teh office')).toBe('the office');
+    expect(fix('lord of the rigns')).toBe('lord of the rings');
+    expect(fix('percy jakson')).toBe('percy jackson');
+    expect(fix('batmen')).toBe('batman');
+    expect(d.correct('fronzen')?.sure).toBe(true);
+  });
+  it('a word only junk titles carry gives way to its popular twin (never a sure fix: the typed word exists)', () => {
+    expect(fix('interstelar')).toBe('interstellar');
+    expect(fix('spiderman')).toBe('spider man');
+    expect(fix('toystory')).toBe('toy story');
+    expect(d.correct('interstelar')?.sure).toBe(false);
+  });
+  it('leaves real words alone', () => {
+    for (const q of ['frozen', 'the thing', 'interstellar', 'breaking bad', 'frieren', 'the office', 'spider-man']) expect(fix(q)).toBeNull();
+  });
+  it('keeps short words and numbers as typed', () => {
+    expect(fix('up')).toBeNull();
+    expect(fix('1917')).toBeNull();
+  });
+  it('an empty dictionary proposes nothing', () => {
+    expect(new SpellDict().correct('fronzen')).toBeNull();
+  });
+});
+
+describe('readExport: the most popular names of a TMDB daily list, bounded', () => {
+  it('keeps the top names, skips adult entries and broken lines', async () => {
+    const lines = [
+      ...Array.from({ length: 50 }, (_, i) => JSON.stringify({ adult: false, id: i, original_title: `Film ${i}`, popularity: i, video: false })),
+      JSON.stringify({ adult: true, id: 99, original_title: 'Adult', popularity: 1000 }),
+      '{broken',
+      '',
+    ];
+    const rows = await readExport(Readable.from(lines), 'original_title', 5);
+    expect(rows.map((r) => r[0])).toEqual(['Film 49', 'Film 48', 'Film 47', 'Film 46', 'Film 45']);
+  });
+});
+
+// ---------- through the real SearchService ----------
+const ts = (id: string, title: string, o: Partial<TitleSummary> = {}): TitleSummary => ({
+  id, kind: 'movie', title, year: 2010, genres: [], overview: '', popularity: 10,
+  poster: { kind: 'proc', seed: id, label: title, variant: 'poster' }, backdrop: { kind: 'proc', seed: id, label: title, variant: 'backdrop' }, availability: { state: 'available' } as unknown as TitleSummary['availability'], ...o,
+});
+const mr = (id: number, title: string, popularity: number): SeerrMovieResult => ({ id, mediaType: 'movie', title, overview: '', posterPath: '/p.jpg', voteCount: 500, popularity }) as SeerrMovieResult;
+const page = <T>(results: T[]) => ({ page: 1, totalPages: 1, totalResults: results.length, results });
+
+// what TMDB's text search answers for each spelling (it matches letters, not meaning)
+const SEARCH: Record<string, unknown[]> = {
+  interstelar: [mr(1, 'Interstelar', 0.6)],
+  interstellar: [mr(2, 'Interstellar', 140)],
+  spiderman: [mr(3, 'Evil Spiderman', 0.5)],
+  'spider man': [mr(4, 'Spider-Man: No Way Home', 200), mr(5, 'Spider-Man', 90)],
+  'harry potter': [mr(6, 'Harry Potter and the Philosopher\'s Stone', 150)],
+  frozen: [mr(7, 'Frozen', 100), mr(8, 'Frozen II', 80)],
+  batmens: [mr(9, 'Batmens', 0.4)],
+  batman: [mr(10, 'The Batman', 150), mr(11, 'Batman', 60)],
+};
+
+function service(spell = true) {
+  const asked = new Set<string>();
+  const cs = {
+    search: async (q: string) => (asked.add(q.toLowerCase()), page(SEARCH[q.toLowerCase()] ?? [])),
+    searchKeyword: async () => page([]),
+    searchCompany: async () => page([]),
+    discoverMovies: async () => page([]),
+    discoverTv: async () => page([]),
+  };
+  const d = dict();
+  const ports: SearchPorts = {
+    jf: { libraryAll: async () => ({ items: [], total: 0, pages: 1, nonCatalog: 0 }) } as unknown as SearchPorts['jf'],
+    cs: () => cs as unknown as ReturnType<SearchPorts['cs']>,
+    tmdbIndex: async () => ({ has: () => true, get: () => undefined }) as unknown as Awaited<ReturnType<SearchPorts['tmdbIndex']>>,
+    mapSeerr: async (rs: (SeerrMovieResult | SeerrTvResult)[]) => rs.map((r) => ts(`tmdb-${r.mediaType}-${r.id}`, ('title' in r && r.title) || '', { popularity: r.popularity })),
+    kidsSafe: async (_s, x) => x,
+    cacheDir: '/tmp/evsiu-search-spelling-test',
+    ...(spell ? { spelling: { dict: d, ready: async () => undefined, learn: (t?: string, p?: number) => t && d.add(t, p) } } : {}),
+  };
+  return { svc: new SearchService(ports), asked };
+}
+const sess: SearchSession = { token: 't', userId: 'u', profile: { isKids: false } };
+
+describe('search with spelling: what was meant comes first', () => {
+  it('a typo nothing matches shows the corrected search ("Showing results for")', async () => {
+    const { svc } = service();
+    const pg = await svc.search(sess, { q: 'hary potter' });
+    expect(pg.corrected).toBe('harry potter');
+    expect(pg.items[0]?.title).toBe('Harry Potter and the Philosopher\'s Stone');
+    expect(pg.query).toBe('hary potter');
+  });
+  it('popular titles beat a junk title spelt exactly like the typo', async () => {
+    const { svc } = service();
+    const a = await svc.search(sess, { q: 'interstelar' });
+    expect(a.corrected).toBe('interstellar');
+    expect(a.items[0]?.title).toBe('Interstellar');
+    const b = await svc.search(sess, { q: 'spiderman' });
+    expect(b.corrected).toBe('spider man');
+    expect(b.items.map((t) => t.title)).toContain('Spider-Man');
+    expect(b.items.map((t) => t.title)).not.toContain('Evil Spiderman');
+  });
+  it('"Search instead" (exact) answers the words as typed', async () => {
+    const { svc } = service();
+    const pg = await svc.search(sess, { q: 'interstelar', exact: true });
+    expect(pg.corrected).toBeUndefined();
+    expect(pg.items[0]?.title).toBe('Interstelar');
+  });
+  it('a correct spelling is searched once and never corrected', async () => {
+    const { svc, asked } = service();
+    const pg = await svc.search(sess, { q: 'frozen' });
+    expect(pg.corrected).toBeUndefined();
+    expect(pg.didYouMean).toBeUndefined();
+    expect(pg.items.map((t) => t.title)).toEqual(['Frozen', 'Frozen II']);
+    expect([...asked]).toEqual(['frozen']);
+  });
+  it('without a dictionary search behaves as before', async () => {
+    const { svc } = service(false);
+    const pg = await svc.search(sess, { q: 'interstelar' });
+    expect(pg.corrected).toBeUndefined();
+    expect(pg.items[0]?.title).toBe('Interstelar');
+  });
+});
+
+describe('SpellDict while typing', () => {
+  it('a word still being typed is left alone when it begins a popular title word', () => {
+    const d = dict();
+    expect(d.correct('interst')).toBeNull();
+    expect(d.correct('stranger thi')).toBeNull();
+    expect(d.correct('breaki')).toBeNull();
+    // ... but a finished typo is fixed even when some obscure word starts with it
+    d.add('Haryana Diaries', 0.3);
+    expect(d.correct('hary potter')?.text).toBe('harry potter');
+    expect(d.correct('hary')?.text).toBe('harry');
+  });
+});
+
+describe('SpellDict learning', () => {
+  it('a word learned after the lookups were built is found', () => {
+    const d = dict();
+    d.warm();
+    expect(d.correct('wednesdya')).toBeNull();
+    d.add('Wednesday', 200);
+    expect(d.correct('wednesdya')?.text).toBe('wednesday');
+    expect(d.correct('wednes')).toBeNull();
+  });
+});

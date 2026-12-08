@@ -741,6 +741,8 @@ export interface SearchQuery {
   sort?: 'relevance' | 'popular' | 'newest' | 'score' | 'az' | 'added';
   page?: number;
   pageSize?: number;
+  /** search the words as typed (no spelling correction): "Search instead for ..." */
+  exact?: boolean;
 }
 
 /**

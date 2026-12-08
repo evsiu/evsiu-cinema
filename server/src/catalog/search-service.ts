@@ -25,6 +25,8 @@ import type { SeerrClient, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvResu
 import { fromJellyfin, tmdbImg, tmdbPersonId } from './map';
 import { withTimeout } from '../speed';
 import type { TmdbIndex } from './tmdbindex';
+import type { Spelling } from './spelling';
+import { fuzzyScore } from '../../../shared/search/fuzzy';
 
 /** what the service needs from the Catalog (kept as a port so the class is testable on its own) */
 export interface SearchPorts {
@@ -52,6 +54,8 @@ export interface SearchPorts {
   collectionTitles?: (s: SearchSession, ids: string[]) => Promise<TitleSummary[]>;
   /** a person the person named exactly: their films and series (TMDB combined credits), best known first */
   personTitles?: (s: SearchSession, tmdbPersonId: number) => Promise<TitleSummary[]>;
+  /** "did you mean": popular title / people words (spelling.ts) */
+  spelling?: Pick<Spelling, 'dict' | 'ready' | 'learn'>;
 }
 
 export interface SearchSession {
@@ -331,6 +335,7 @@ export class SearchService {
       }
       titles.set(t.id, t);
       docs.push(docFromJellyfin(it, t));
+      this.p.spelling?.learn(t.title, Math.max(5, t.popularity ?? 0));
       if (isShow) series++;
       else movies++;
       if (it.Overview) cov.overview++;
@@ -481,7 +486,11 @@ export class SearchService {
             // never an adult entry, and from a fuzzy text search never a stub (no poster and next to no votes: fan uploads, parodies, placeholders)
             const real = media.filter((r) => !(r as { adult?: boolean }).adult && (src.qualifies || !!r.posterPath || ((r as { voteCount?: number }).voteCount ?? 0) >= 3));
             const fixed = real.map((r) => ({ ...r, mediaType: (r as { mediaType?: string }).mediaType ?? (src.media === 'tv' ? 'tv' : 'movie') })) as (SeerrMovieResult | SeerrTvResult)[];
-            for (const t of await this.p.mapSeerr(fixed)) addTitle(pool, t, src);
+            for (const t of await this.p.mapSeerr(fixed)) {
+              addTitle(pool, t, src);
+              // a data-backed list (keyword / studio / theme) teaches the speller real titles; a fuzzy text search would teach it typos
+              if (src.qualifies) this.p.spelling?.learn(t.title, t.popularity);
+            }
             if (src.kind === 'search' && g.page === 1) {
               for (const r of g.results) {
                 if (r.mediaType !== 'person') continue;
@@ -550,7 +559,46 @@ export class SearchService {
   }
 
   // ---------- the query ----------
+  /**
+   * A search, spelling included: a word no popular title carries ("fronzen", "stranger thigns"), or one only junk titles carry while a
+   * near twin names popular ones ("interstelar", "spiderman"), is corrected, and both spellings are searched at once. The correction's
+   * results are shown ("Showing results for ...") only when they are clearly better title matches than the typed words found; otherwise
+   * the typed words' results stay and the correction is offered as "Did you mean". `exact` searches the words as typed.
+   */
   async search(s: SearchSession, q: SearchQuery): Promise<SearchPage> {
+    const text = (q.q ?? '').trim().slice(0, 200);
+    const sp = this.p.spelling;
+    // the library's own "did you mean" (a word no library title has) only when the words found next to nothing
+    const quiet = (pg: SearchPage): SearchPage => (pg.didYouMean && pg.total >= 3 ? { ...pg, didYouMean: undefined } : pg);
+    if (!sp || q.theme || q.exact || text.length < 3 || matchEntity(text)) return quiet(await this.searchOnce(s, q));
+    await sp.ready();
+    const fix = sp.dict.correct(text);
+    if (!fix || fold(fix.text) === fold(text)) return quiet(await this.searchOnce(s, q));
+    const [orig, alt] = await Promise.all([this.searchOnce(s, q), this.searchOnce(s, { ...q, q: fix.text }).catch(() => null)]);
+    if (!alt) return quiet(orig);
+    const so = SearchService.strength(orig, text);
+    const sa = SearchService.strength(alt, fix.text);
+    if (sa > 0 && sa >= Math.max(so, 0.01) * SearchService.BETTER) return { ...alt, query: orig.query, corrected: fix.text, didYouMean: undefined };
+    return sa > so ? { ...orig, didYouMean: fix.text } : quiet(orig);
+  }
+
+  /** how much better the corrected words' titles must be (popularity of the best close title match) before they replace the typed ones */
+  static readonly BETTER = 5;
+
+  /** the popularity of the best title (or person) the page found that really reads like `text` (0: nothing close) */
+  static strength(pg: SearchPage, text: string): number {
+    let best = 0;
+    const t = fold(text);
+    for (const it of [...(pg.top?.type === 'title' ? [pg.top.title] : []), ...pg.items]) {
+      if (fuzzyScore(text, it.title) < 0.85) continue;
+      const lib = it.availability?.state === 'ready' || it.availability?.state === 'partial';
+      best = Math.max(best, lib ? Math.max(10, it.popularity ?? 0) : Math.max(0.1, it.popularity ?? 0));
+    }
+    for (const p of pg.people ?? []) if (fold(p.name) === t) best = Math.max(best, 10);
+    return best;
+  }
+
+  private async searchOnce(s: SearchSession, q: SearchQuery): Promise<SearchPage> {
     const page = Math.max(1, Math.floor(q.page ?? 1));
     const pageSize = Math.max(10, Math.min(120, Math.floor(q.pageSize ?? 60)));
     const theme = q.theme ? themeById(q.theme) : undefined;
