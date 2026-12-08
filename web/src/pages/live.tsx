@@ -187,6 +187,10 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
   });
   useUiEcho('gRow', focus.row);
   useUiEcho('gT', focus.t);
+  // a filter (or a dead channel hidden) can shorten the list under the cursor: keep it on a real row
+  useEffect(() => {
+    if (channels.length && focus.row > channels.length - 1) setFocusState((f) => ({ ...f, row: channels.length - 1 }));
+  }, [channels.length, focus.row]);
   const [active, setActive] = useState(false);
   const warm = useWarmScheduler();
   const warmName = active ? channels[focus.row]?.name : undefined;

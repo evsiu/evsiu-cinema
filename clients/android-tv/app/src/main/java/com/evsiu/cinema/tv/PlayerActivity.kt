@@ -268,6 +268,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     // live (core/Live.kt)
     private val isLive: Boolean get() = spec.live != null
+
+    /** this instance's identity in PlayerHub.owner */
+    private val hubToken = Any()
     private var zap: ChannelZap? = null
     private var tuning = false
     private var tuningSince = 0L
@@ -423,6 +426,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         buildMediaSession()
         applyImmersive()
         applyOrientationLayout()
+        PlayerHub.owner = hubToken
+        PlayerHub.playing = true
         PlayerHub.liveUpdate = { onLiveUpdate(it) }
         PlayerHub.closeQuietly = {
             // the web app plays the channel itself: leave without a word (the stop was sent before the zap)
@@ -1522,6 +1527,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
         setIntent(intent)
         spec = next
         resetSession()
+        // the governor starts fresh, so its cap from the last channel goes too (and a slow channel's lowest-rendition start
+        // never carries into Start over's recording)
+        if (::trackSelector.isInitialized) {
+            trackSelector.setParameters(trackSelector.buildUponParameters().setMaxVideoBitrate(Int.MAX_VALUE).setForceLowestBitrate(forceLowest && isLive).build())
+        }
         bindSpec()
         updateSessionMetadata()
         initAds()
@@ -2925,8 +2935,12 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (Build.VERSION.SDK_INT >= 31 && ::playerView.isInitialized) {
             (playerView.videoSurfaceView as? SurfaceView)?.holder?.surface?.takeIf { it.isValid }?.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
         }
-        PlayerHub.closeQuietly = null
-        PlayerHub.liveUpdate = null
+        // only this player's own hooks: a newer player that opened before this one finished closing keeps its own
+        val mine = PlayerHub.owner === hubToken
+        if (mine) {
+            PlayerHub.closeQuietly = null
+            PlayerHub.liveUpdate = null
+        }
         releaseAds()
         trickLoader?.close()
         logoLoader?.close()
@@ -2940,7 +2954,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
         player?.removeListener(this)
         player?.release()
         player = null
-        PlayerHub.playing = false
+        if (mine) {
+            PlayerHub.playing = false
+            PlayerHub.owner = null
+        }
         super.onDestroy()
     }
 }

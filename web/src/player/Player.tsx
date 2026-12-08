@@ -1,3 +1,4 @@
+import { isTvLayout } from '../app/layout';
 import { disablePlatformAudio } from '../quality/detect';
 import { useMediaSession } from './mediaSession';
 import { AdBreak } from './AdBreak';
@@ -1367,6 +1368,14 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // reload) — LiveSource sends it as a keepalive fetch, so it survives the unload. Ephemeral sessions (live TV,
   // trailers) need it too: it closes Jellyfin's live stream and frees the profile's screen.
   const stopped = useRef<PlaybackSession | null>(null);
+  /** Back out of the player: on a big screen (not a TV) a picture on screen docks into the corner player and keeps playing, so no
+   * 'stop' (it used to close the play on the server while the corner player went on). Otherwise the stop goes out now, once. */
+  const stopForExit = () => {
+    if (dockCtx && !isTvLayout() && shown && !useAvPlay) return;
+    if (stopped.current === session) return;
+    stopped.current = session;
+    report('stop');
+  };
   useEffect(() => {
     const stop = () => {
       if (stopped.current === session) return;
@@ -1527,7 +1536,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       setControls(false);
       return;
     }
-    report('stop');
+    stopForExit();
     onExit();
   }, !mini);
 
@@ -1786,7 +1795,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       playNow(); // jumping somewhere plays from there, like any media player
       return;
     }
-    v.currentTime = Math.max(0, Math.min(dur - 0.5, s));
+    // the length can still be 0 before the first metadata (some sessions carry none): clamp only to a known end, else every seek landed on 0
+    const end = dur || (Number.isFinite(v.duration) ? v.duration : 0) || session.durationSec || 0;
+    v.currentTime = Math.max(0, end > 0 ? Math.min(end - 0.5, s) : s);
     setT(v.currentTime);
     groupSend('seek', v.currentTime);
     // a seek (bar, drag, ±10 s, a chapter, the keyboard) resumes playing from the new spot instead of leaving it paused
@@ -2277,7 +2288,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const n = scrub === null ? 0 : (wx.__scrubN ?? 0);
     wx.__scrubN = n + 1;
     const step = n < 2 ? 10 : n < 4 ? 20 : n < 7 ? 30 : 60;
-    const next = Math.max(lo, Math.min(lo + span - 0.5, base + (dir === 'right' ? step : -step)));
+    const target = base + (dir === 'right' ? step : -step);
+    const next = Math.max(lo, span > 0 ? Math.min(lo + span - 0.5, target) : target);
     setScrub(next);
     clearTimeout(w.__scrubT as ReturnType<typeof setTimeout>);
     w.__scrubT = setTimeout(() => {
@@ -2436,7 +2448,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         <div className="vp-loading" aria-hidden="true"><GlassLoader size={72} label="Starting" /></div>
       )}
       <div className="vp-top">
-        <button className="vp-back glass glass-dark" onClick={() => (report('stop'), onExit())} aria-label="Back">
+        <button className="vp-back glass glass-dark" onClick={() => (stopForExit(), onExit())} aria-label="Back">
           <Icon name="back" size={22} />
         </button>
         <div className="vp-titles">

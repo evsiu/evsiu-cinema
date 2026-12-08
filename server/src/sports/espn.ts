@@ -540,7 +540,10 @@ export function quietBoardTtl(e: { value: Scoreboard; at: number } | undefined, 
   const live: [number, number] = [LIVE_TTL_MS, LIVE_MAX_STALE_MS];
   if (!e) return live;
   if (e.value.games.some((g) => g.state === 'in')) return live;
-  const next = Math.min(...e.value.games.filter((g) => g.state === 'pre').map((g) => Date.parse(g.start)).filter((t) => Number.isFinite(t)));
+  const starts = e.value.games.filter((g) => g.state === 'pre').map((g) => Date.parse(g.start));
+  // a game whose start can't be read (TBD) could begin any time: no quiet stretch (it used to be skipped, so the board could sit 3 h stale)
+  if (starts.some((t) => !Number.isFinite(t))) return live;
+  const next = Math.min(...starts);
   const until = Math.min(next - QUIET_LEAD_MS, e.at + QUIET_MAX_STALE_MS);
   if (now >= until) return live;
   return [QUIET_TTL_MS, Math.max(QUIET_TTL_MS, until - e.at)];

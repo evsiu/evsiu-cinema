@@ -2804,6 +2804,8 @@ export class LiveCatalog {
       segs = await (segsP ?? this.jf.segments(s.token, itemId));
     } catch (e) {
       dropEarly();
+      // the play never reaches the client: stop pinging its transcode (it used to be pinged until the idle limit)
+      this.keepAlive.drop(info.PlaySessionId);
       throw e;
     }
     const streams = src.MediaStreams ?? item.MediaStreams ?? [];

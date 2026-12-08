@@ -22,5 +22,9 @@ describe('quietBoardTtl (today scoreboard cache rules)', () => {
   });
   it('a game about to start: live rules', () => expect(quietBoardTtl({ value: board(g('pre', T + QUIET_LEAD_MS - 1)), at: T - 1000 }, T)).toEqual(LIVE));
   it('a delayed game (pre, past its start): live rules', () => expect(quietBoardTtl({ value: board(g('pre', T - 600_000)), at: T - 1000 }, T)).toEqual(LIVE));
+  it('a game with no readable start (TBD): live rules', () => {
+    const tbd = { state: 'pre', start: 'TBD' } as SportGame;
+    expect(quietBoardTtl({ value: board(tbd, g('pre', T + 9 * 3600_000)), at: T - 1000 }, T)).toEqual(LIVE);
+  });
   it('a quiet copy older than the cap: live rules (waits for a fresh one)', () => expect(quietBoardTtl({ value: board(), at: T - QUIET_MAX_STALE_MS - 1 }, T)).toEqual(LIVE));
 });
