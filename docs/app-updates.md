@@ -48,7 +48,10 @@ GitHub Actions (android.yml)          NAS                                      T
 - **On demand**: Menu on the profile picker -> **Check for updates**, or the **Check for updates** button on the Setup screen
   (works before the first connection, using the address typed in the field).
 - **Update now**: the card shows download progress, the app verifies size and SHA-256 (a mismatch is thrown away), then hands
-  the file to Android's PackageInstaller. Android shows its own **"Do you want to update this app?"** screen: that single
+  the file to Android's installer. Fire TVs (manufacturer Amazon) get the plain "open this APK" screen (`ACTION_VIEW`, the
+  same screen Downloader uses): on 8 Dec 2026 a committed PackageInstaller session on a Fire TV Stick 4K Max never showed its
+  confirmation. Elsewhere the session is used, and if its screen hasn't appeared within 5 s the app opens the APK instead.
+  The card's **Install** button opens the system screen again. Android shows its own **"Do you want to update this app?"** screen: that single
   Install click is the only thing the user does. Silent installs are impossible without device-owner rights, on Fire OS too.
   The app closes while it is replaced; open it again from the home screen.
 - Back on the card while downloading cancels the download. Nothing is installed without pressing Update now, and the

@@ -173,6 +173,7 @@ object Updater {
             is State.Available -> s.info
             is State.NeedsPermission -> s.info
             is State.Failed -> s.info ?: return
+            is State.Installing -> s.info
             else -> return
         }
         if (PlayerHub.playing) {
@@ -292,10 +293,35 @@ object Updater {
 
     // ------------------------------------------------------------------ install
 
+    /** the APK handed to the installer last, so "Install" on the card can open the system screen again */
+    @Volatile
+    private var lastApk: File? = null
+
+    /** the session's confirmation screen was started (set by [InstallResultReceiver]); the watchdog stands down */
+    @Volatile
+    var confirmShown = false
+
+    /**
+     * Fire OS: a sideloaded app's PackageInstaller session can be committed without its "Install?" screen ever appearing
+     * (8 Dec 2026: Update now -> "Choose Install on the next screen" -> nothing, on a Fire TV Stick 4K Max). The plain
+     * "open this APK" screen is what Downloader uses there and always shows, so Fire TVs go straight to it.
+     */
+    private val preferView: Boolean get() = Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
+
+    private const val CONFIRM_WAIT_MS = 5000L
+
     private fun install(app: Context, apk: File, info: UpdateInfo) {
+        lastApk = apk
+        if (preferView) return viewFallback(app, apk, info)
         try {
+            confirmShown = false
             installViaSession(app, apk)
             set(State.Installing(info))
+            // no confirmation screen and no answer in time: the session went nowhere, open the APK instead
+            main.postDelayed({
+                val s = state
+                if (!confirmShown && s is State.Installing && s.info == info) io.execute { viewFallback(app, apk, info) }
+            }, CONFIRM_WAIT_MS)
         } catch (_: IOException) {
             viewFallback(app, apk, info)
         } catch (_: SecurityException) {
@@ -355,6 +381,16 @@ object Updater {
             set(State.Failed(app.getString(R.string.update_no_installer), info))
         }
     }
+
+    /** "Install" on the card while waiting for the system screen: open it again (the user may have backed out of it, or it never came) */
+    fun reopenInstaller(ctx: Context) {
+        val s = state as? State.Installing ?: return
+        val apk = lastApk?.takeIf { verifyFileQuick(it, s.info) } ?: return download(ctx)
+        confirmShown = true
+        io.execute { viewFallback(ctx.applicationContext, apk, s.info) }
+    }
+
+    private fun verifyFileQuick(f: File, info: UpdateInfo) = f.isFile && f.length() == info.size
 
     /** from [InstallResultReceiver] */
     fun installResult(app: Context, status: Int, message: String?) {
