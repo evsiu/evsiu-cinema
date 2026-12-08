@@ -85,7 +85,8 @@
     <string name="update_permission_body">Android needs your OK once. Open settings, turn on “Allow from this source” for evsiu Media, then press Back to return here. On older Fire TVs, turn on “Apps from Unknown Sources” instead.</string>
     <string name="update_open_settings">Open settings</string>
     <string name="update_installing_title">Confirm the update</string>
-    <string name="update_installing_body">Choose Install on the next screen. The app closes while it updates; open it again from your home screen afterwards.</string>
+    <string name="update_installing_body">Choose Install on the next screen. The app closes while it updates; open it again from your home screen afterwards. No screen? Press Install.</string>
+    <string name="update_install">Install</string>
     <string name="update_failed_title">The update didn’t install</string>
     <string name="update_failed_generic">Something went wrong.</string>
     <string name="update_failed_detail">Android said: %1$s</string>

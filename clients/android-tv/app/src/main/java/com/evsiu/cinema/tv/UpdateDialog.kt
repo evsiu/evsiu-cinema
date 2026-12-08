@@ -99,8 +99,9 @@ class UpdateDialog(private val activity: Activity) {
             }
             is Updater.State.Installing -> {
                 set(R.string.update_installing_title, activity.getString(R.string.update_installing_body))
-                button(primary, R.string.update_ok) { dialog.dismiss() }
-                secondary.visibility = View.GONE
+                // the system's screen sits on top of this card; if it never came (or was backed out of), Install opens it again
+                button(primary, R.string.update_install) { Updater.reopenInstaller(activity) }
+                button(secondary, R.string.update_close) { dialog.dismiss() }
             }
             is Updater.State.Failed -> {
                 set(R.string.update_failed_title, s.message)

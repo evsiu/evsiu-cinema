@@ -24,6 +24,7 @@ class InstallResultReceiver : BroadcastReceiver() {
             }
             confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
+                Updater.confirmShown = true
                 context.startActivity(confirm)
             } catch (_: ActivityNotFoundException) {
                 Updater.installResult(context.applicationContext, PackageInstaller.STATUS_FAILURE, null)
