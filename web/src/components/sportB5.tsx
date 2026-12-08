@@ -50,7 +50,7 @@ export function MatchRail({ d }: { d: GameDetail }) {
   return (
     <Mod title="Match timeline" sub={`${away.short} ${goals('away')} – ${goals('home')} ${home.short}`} id="mod-rail" label={label}>
  <p className="b5-rail-key" aria-hidden="true"><span><Badge s={away} size={22} />{away.short} above the line</span><span><Badge s={home} size={22} />{home.short} below</span></p>
-      <Focusable as="div" className="b5-rail" testId="match-rail" label={label} onEnter={() => setSel(sel === null ? 0 : null)} onArrow={(dir) => (dir === 'left' ? !step(-1) : dir === 'right' ? !step(1) : true)}>
+      <Focusable as="div" className={`b5-rail${lanes.some((l) => l >= 2) ? ' deep' : ''}`} testId="match-rail" label={label} onEnter={() => setSel(sel === null ? 0 : null)} onArrow={(dir) => (dir === 'left' ? !step(-1) : dir === 'right' ? !step(1) : true)}>
         <span className="b5-rail-line" aria-hidden="true" />
         <span className="b5-rail-half" style={{ left: `${(rail.half / rail.length) * 100}%` }} aria-hidden="true" />
         {ev.map(mark)}
