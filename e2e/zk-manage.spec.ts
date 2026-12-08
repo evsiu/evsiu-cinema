@@ -29,7 +29,7 @@ test('Up Next: tiles use the episode frame (landscape), Manage removes one title
   await shot(page, 'upnext-manage');
   await row.locator('.land-card').first().click();
   await expect(row.locator(`[data-testid="${firstId}"]`)).toHaveCount(0);
-  await expect(page.getByText(/Removed .* from Up Next/)).toBeVisible();
+  await expect(page.getByText(/Removed .* from Continue Watching/)).toBeVisible();
   await page.getByTestId('toast-action').click();
   await expect(row.locator(`[data-testid="${firstId}"]`)).toHaveCount(1);
 });
