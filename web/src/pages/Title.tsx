@@ -12,7 +12,7 @@ import { resolvePlayFocus, resolveTitleAhead } from '../data/resolve';
 import { Modal } from '../components/ui';
 import { TitleMenu } from '../components/TitleMenu';
 import { isOut, outLabel } from '../../../shared/release';
-import { isUnreleased } from '../../../shared/release-gate';
+import { comingBadge, isUnreleased } from '../../../shared/release-gate';
 import { gateProps, UnreleasedNote, useGate } from '../components/UnreleasedNote';
 import { comingLine, money } from '../../../shared/facts';
 import { groupTitleCredits } from '../../../shared/people';
@@ -379,7 +379,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             }}
           >
             <span className="play-main">
-              {gate.label ? 'Not available' : (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
+              {gate.label ? comingBadge(isUnreleased(nextEp) ? nextEp : t) || 'Coming soon' : (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
               {/* approved variant A: "Resume · 1h 12m left" on one line inside the pill */}
               {resumable && cta.left && !gate.label ? (
                 <span className="play-progress" data-testid="play-left">

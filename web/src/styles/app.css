@@ -48,9 +48,19 @@ p {
   font-family: var(--font-mono);
 }
 .link {
-  color: var(--media);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  /* Quiet text action (Apple TV style): no blue, no underline; brightens when focused. */
+  color: var(--ink2);
+  text-decoration: none;
+  border-radius: 999px;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.link:hover,
+.link[data-focused='true'] {
+  color: var(--ink);
+}
+.link[data-focused='true'] {
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 0 0 0.35rem rgba(255, 255, 255, 0.12);
 }
 :focus {
   outline: none;
@@ -2450,6 +2460,18 @@ html.glass-lite .land-play {
 }
 .art-loading {
   background-color: var(--surface);
+}
+/* logos: nothing shows until the cut-out has decoded (no box, no half-drawn image), then it eases in */
+.art.art-logo.art-loading {
+  background: transparent;
+  opacity: 0;
+}
+.art.art-logo.art-fade {
+  animation: art-logo-in 0.28s ease-out;
+}
+@keyframes art-logo-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 /* a picture that arrived after its card was already on screen eases in (opacity only: compositor, no paint) instead of popping over its placeholder */
 .art-fade {

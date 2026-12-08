@@ -113,7 +113,7 @@ export function LivePage() {
               </Focusable>
             )}
           </FocusSection>
-          <DockCounts />
+          <DockCounts lead="Sports" />
           {tab !== 'recordings' && <PageFind value={find} onChange={setFind} placeholder="Find a channel" focusKey="LIVE-FIND" testId="live-find" />}
         </div>
         {groups.length > 1 && tab !== 'recordings' && (
@@ -301,7 +301,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
                         key={p.id}
                         className={`gp${on ? ' focused' : ''}${airing ? ' airing' : ''}${p.isSports ? ' sports' : ''}${p.timerId ? ' rec' : ''}`}
                         // a programme that began left of the view keeps its title readable next to the channel column
-                        style={{ transform: `translateX(${x}px)`, width: Math.max(0, w - 4), paddingLeft: x < view.left ? `calc(0.75rem + ${Math.min(view.left - x, Math.max(0, w - 96))}px)` : undefined }}
+                        style={{ transform: `translateX(${x}px)`, width: Math.max(0, w - 4), paddingLeft: x < view.left ? `calc(0.75rem + ${Math.min(view.left - x, Math.max(0, w - 44))}px)` : undefined }}
                         data-testid={`prog-${p.id}`}
                         onPointerDown={() => {
                           // a press-and-hold on a cell is about that cell
