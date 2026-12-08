@@ -1076,6 +1076,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         }
         return out;
       },
+      myListHolders: (g) => cat.myListHolders(g.kind, g.tmdbId),
+      restoreMyList: (g, ids) => cat.restoreMyList(g.kind, g.tmdbId, g.title, ids),
       refreshLibrary: (kind) => cat.jf.refreshLibraries(kind),
       afterRemoval: (keys) => cat.afterLibraryRemoval(keys),
       audit: cat.state.audit,

@@ -81,7 +81,7 @@ export interface FakeState {
   netflixDown?: boolean;
   // ---------- round 5 ----------
   /** Jellyfin user data per user → item (what POST /UserItems/{id}/UserData wrote) */
-  userData: Map<string, Map<string, { PlaybackPositionTicks?: number | null; Played?: boolean | null; LastPlayedDate?: string | null }>>;
+  userData: Map<string, Map<string, { PlaybackPositionTicks?: number | null; Played?: boolean | null; LastPlayedDate?: string | null; IsFavorite?: boolean }>>;
   /** Quiet Harbor: on the NAS → evicted by Maintainerr → requested → re-imported under a new item id */
   harbor: { state: 'present' | 'evicted' | 'requested'; generation: number; polls: number; seerrStale?: boolean };
   /** ephemeral library: what Seerr was asked to forget (DELETE /request/{id}, DELETE /media/{id}) */
@@ -427,8 +427,15 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   });
   jf.get<{ Params: { id: string } }>('/MediaSegments/:id', async (req) => (req.params.id === J.IDS.meridian ? J.segments : { Items: [], TotalRecordCount: 0, StartIndex: 0 }));
   for (const p of ['/Sessions/Playing', '/Sessions/Playing/Progress', '/Sessions/Playing/Stopped', '/Sessions/Playing/Ping']) jf.post(p, async (_req, reply) => reply.code(204).send());
-  jf.post<{ Params: { id: string } }>('/UserFavoriteItems/:id', async (req) => ({ IsFavorite: true, Played: false, Key: 'k', ItemId: req.params.id }));
-  jf.delete<{ Params: { id: string } }>('/UserFavoriteItems/:id', async (req) => ({ IsFavorite: false, Played: false, Key: 'k', ItemId: req.params.id }));
+  // the flag is kept per user (an ids= read shows it), like Jellyfin's user data
+  const fav = (userId: string | undefined, id: string, on: boolean) => {
+    if (!userId) return;
+    const mine = state.userData.get(userId) ?? new Map();
+    mine.set(id, { ...(mine.get(id) ?? {}), IsFavorite: on });
+    state.userData.set(userId, mine);
+  };
+  jf.post<{ Params: { id: string }; Querystring: { userId?: string } }>('/UserFavoriteItems/:id', async (req) => (fav(req.query.userId, req.params.id, true), { IsFavorite: true, Played: false, Key: 'k', ItemId: req.params.id }));
+  jf.delete<{ Params: { id: string }; Querystring: { userId?: string } }>('/UserFavoriteItems/:id', async (req) => (fav(req.query.userId, req.params.id, false), { IsFavorite: false, Played: false, Key: 'k', ItemId: req.params.id }));
   // round 2: played state, remote-control sessions, SyncPlay
   jf.post<{ Params: { id: string } }>('/UserPlayedItems/:id', async (req) => ({ Played: true, Key: 'k', ItemId: req.params.id }));
   jf.delete<{ Params: { id: string } }>('/UserPlayedItems/:id', async (req) => ({ Played: false, Key: 'k', ItemId: req.params.id }));
@@ -777,7 +784,11 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   });
   se.delete<{ Params: { id: string } }>('/api/v1/media/:id', async (req, reply) => {
     state.seerrDeleted.media.push(Number(req.params.id));
-    if (req.params.id === '33') state.harbor.seerrStale = false;
+    if (req.params.id === '33') {
+      state.harbor.seerrStale = false;
+      // like real Seerr: the media row's watchlist rows go with it (ON DELETE CASCADE)
+      if (state.watchlist) state.watchlist = state.watchlist.filter((w) => !(w.mediaType === 'movie' && w.tmdbId === 900033));
+    }
     return reply.code(204).send();
   });
   se.get('/api/v1/user/:id/watchlist', async () => (state.watchlist ? { page: 1, totalPages: 1, totalResults: state.watchlist.length, results: state.watchlist.map((w) => ({ ...w, ratingKey: '' })) } : f('watchlist')));

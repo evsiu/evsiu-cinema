@@ -1791,6 +1791,48 @@ export class LiveCatalog {
     return [...favs, ...wl];
   }
 
+  /**
+   * Janitor: the profiles (as Seerr users) that have this title on My List — a favourite on any of its Jellyfin copies, or
+   * a Seerr watchlist row. Asked before the title leaves the NAS: the favourite goes with the Jellyfin item, and Seerr's
+   * media reset drops its watchlist rows. Throws when Jellyfin can't be read (the caller says so and carries on).
+   */
+  async myListHolders(kind: 'movie' | 'tv', tmdbId: number): Promise<number[]> {
+    const key = this.cfg.jellyfinApiKey;
+    if (!this.seerr || !key) return [];
+    const ids = (await this.tmdbIndex()).all(`${kind}:${tmdbId}`).map((x) => x.id);
+    const out = new Set<number>();
+    for (const u of await this.jf.listUsers()) {
+      if (!u.Id || !u.Name) continue;
+      const sid = await this.seerrUserFor(u.Name).catch(() => undefined);
+      if (sid === undefined) continue;
+      const fav = ids.length ? (await this.jf.items(key, u.Id, { ids, kinds: [BaseItemKind.Movie, BaseItemKind.Series], limit: ids.length })).some((it) => it.UserData?.IsFavorite) : false;
+      if (fav) {
+        out.add(sid);
+        continue;
+      }
+      for (let p = 1; p <= 10; p++) {
+        const page = await this.seerr.watchlist(sid, p).catch(() => null);
+        if (page?.results?.some((w) => w.tmdbId === tmdbId && watchlistKind(w) === kind)) {
+          out.add(sid);
+          break;
+        }
+        if (!page || p >= (page.totalPages ?? 1)) break;
+      }
+    }
+    return [...out];
+  }
+
+  /** Janitor: put a title that left the NAS back on these Seerr users' watchlists (My List keeps it, shown "On demand") */
+  async restoreMyList(kind: 'movie' | 'tv', tmdbId: number, title: string, seerrUserIds: number[]): Promise<void> {
+    if (!this.seerr) return;
+    for (const sid of seerrUserIds) {
+      await this.seerr.addToWatchlist({ tmdbId, mediaType: kind, ...(title ? { title } : {}) }, sid).catch((e: unknown) => {
+        if ((e as SeerrError).status !== 409) throw e;
+      });
+    }
+    for (const u of await this.jf.listUsers().catch(() => [])) if (u.Id) this.touchHome(u.Id);
+  }
+
   /** Owned → Jellyfin favourite; not owned → Seerr watchlist. Idempotent: adding what is there, or removing what isn't, is fine. */
   async setMyList(s: Session, titleId: string, on: boolean): Promise<'jellyfin' | 'seerr'> {
     const pid = parseTitleId(titleId);
