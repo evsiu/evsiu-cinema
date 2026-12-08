@@ -1,4 +1,3 @@
-import { isTvLayout } from '../app/layout';
 import { disablePlatformAudio } from '../quality/detect';
 import { useMediaSession } from './mediaSession';
 import { AdBreak } from './AdBreak';
@@ -1368,14 +1367,6 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // reload) — LiveSource sends it as a keepalive fetch, so it survives the unload. Ephemeral sessions (live TV,
   // trailers) need it too: it closes Jellyfin's live stream and frees the profile's screen.
   const stopped = useRef<PlaybackSession | null>(null);
-  /** Back out of the player: on a big screen (not a TV) a picture on screen docks into the corner player and keeps playing, so no
-   * 'stop' (it used to close the play on the server while the corner player went on). Otherwise the stop goes out now, once. */
-  const stopForExit = () => {
-    if (dockCtx && !isTvLayout() && shown && !useAvPlay) return;
-    if (stopped.current === session) return;
-    stopped.current = session;
-    report('stop');
-  };
   useEffect(() => {
     const stop = () => {
       if (stopped.current === session) return;
@@ -1536,7 +1527,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       setControls(false);
       return;
     }
-    stopForExit();
+    report('stop');
     onExit();
   }, !mini);
 
@@ -2448,7 +2439,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         <div className="vp-loading" aria-hidden="true"><GlassLoader size={72} label="Starting" /></div>
       )}
       <div className="vp-top">
-        <button className="vp-back glass glass-dark" onClick={() => (stopForExit(), onExit())} aria-label="Back">
+        <button className="vp-back glass glass-dark" onClick={() => (report('stop'), onExit())} aria-label="Back">
           <Icon name="back" size={22} />
         </button>
         <div className="vp-titles">
