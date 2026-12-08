@@ -426,7 +426,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     return reply.code(204).send();
   });
   jf.get<{ Params: { id: string } }>('/MediaSegments/:id', async (req) => (req.params.id === J.IDS.meridian ? J.segments : { Items: [], TotalRecordCount: 0, StartIndex: 0 }));
-  for (const p of ['/Sessions/Playing', '/Sessions/Playing/Progress', '/Sessions/Playing/Stopped']) jf.post(p, async (_req, reply) => reply.code(204).send());
+  for (const p of ['/Sessions/Playing', '/Sessions/Playing/Progress', '/Sessions/Playing/Stopped', '/Sessions/Playing/Ping']) jf.post(p, async (_req, reply) => reply.code(204).send());
   jf.post<{ Params: { id: string } }>('/UserFavoriteItems/:id', async (req) => ({ IsFavorite: true, Played: false, Key: 'k', ItemId: req.params.id }));
   jf.delete<{ Params: { id: string } }>('/UserFavoriteItems/:id', async (req) => ({ IsFavorite: false, Played: false, Key: 'k', ItemId: req.params.id }));
   // round 2: played state, remote-control sessions, SyncPlay
