@@ -89,7 +89,8 @@ class MainActivity : TvActivity() {
         PlayerHub.attach(events)
         registerHdmiReceiver()
         pendingPath = voicePath(intent)
-        if (savedInstanceState == null || pendingPath != null) load() else web.restoreState(savedInstanceState)
+        // restoreState answers null when it had nothing usable (a big back stack is dropped): load fresh instead of a blank screen
+        if (savedInstanceState == null || pendingPath != null || web.restoreState(savedInstanceState) == null) load()
     }
 
     // ACTION_HDMI_AUDIO_PLUG is a protected system broadcast; the exported/not-exported flag only exists on API 33+
@@ -245,7 +246,9 @@ class MainActivity : TvActivity() {
             web.onResume()
             web.resumeTimers()
         }
-        PlayerHub.playing = false
+        // no player open (one that never started, e.g. a bad spec): nothing plays. A player in picture-in-picture is still open while
+        // this activity resumes behind it: clearing the flag then let an update install mid-film
+        if (PlayerHub.owner == null) PlayerHub.playing = false
         // back from the "Install unknown apps" screen; and the throttled (~6 h) launch check, never while a video plays
         if (base.isNotEmpty()) {
             Updater.onResume(this)

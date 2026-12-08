@@ -57,19 +57,21 @@ export const ffmpegCheckArgs = (): string[] => [
 ];
 
 /** run ffmpeg on `input` (stdin), resolve its stdout text; '' on any failure */
-export type CheckRunner = (args: string[], input: Buffer, timeoutMs: number) => Promise<string>;
+/** ffmpeg's stdout; null when ffmpeg could not run at all (that says nothing about the channel) */
+export type CheckRunner = (args: string[], input: Buffer, timeoutMs: number) => Promise<string | null>;
 export function spawnCheckRunner(bin = process.env.FFMPEG || 'ffmpeg'): CheckRunner {
   return (args, input, timeoutMs) => new Promise((resolve) => {
     let done = false;
     const out: Buffer[] = [];
     let p: ReturnType<typeof spawn>;
-    try { p = spawn(bin, args, { stdio: ["pipe", "pipe", "ignore"] }); } catch { resolve(''); return; }
+    try { p = spawn(bin, args, { stdio: ["pipe", "pipe", "ignore"] }); } catch { resolve(null); return; }
     const end = () => { if (done) return; done = true; clearTimeout(t); p.kill('SIGKILL'); resolve(Buffer.concat(out).toString('utf8').slice(0, 400_000)); };
     const t = setTimeout(end, timeoutMs);
     p.stdin!.on('error', () => undefined);
     p.stdin!.end(input);
     p.stdout!.on('data', (c: Buffer) => { out.push(c); });
-    p.on('error', end);
+    // 'error' = the process could not start (no ffmpeg): unknown, never a dead channel
+    p.on('error', () => { if (done) return; done = true; clearTimeout(t); resolve(null); });
     p.on('close', end);
   });
 }
@@ -143,6 +145,8 @@ export async function fetchSample(url: string, f: Fetch, ms = 15_000): Promise<B
     return undefined;
   }
 }
+
+class RunnerUnavailable extends Error {}
 
 export interface ChannelState { verdict: Verdict; at: number; bad: number; firstBadAt?: number; hidden: boolean; next: number; url?: string }
 
@@ -230,7 +234,9 @@ export class ChannelCheck {
       const sample = await fetchSample(u, this.o.fetch);
       if (sample === 'encrypted') return this.record(name, 'ok', u === urls[0] ? undefined : u);
       if (!sample) continue;
-      const v = judgeFrames(parseSignalStats(await this.o.run(ffmpegCheckArgs(), sample, this.o.timeoutMs)));
+      const out = await this.o.run(ffmpegCheckArgs(), sample, this.o.timeoutMs);
+      if (out === null) throw new RunnerUnavailable();
+      const v = judgeFrames(parseSignalStats(out));
       if (v === 'ok') return this.record(name, 'ok', u === urls[0] ? undefined : u);
       if (worst === 'dead') worst = v;
     }
@@ -252,7 +258,8 @@ export class ChannelCheck {
         .sort((a, b) => (this.st.get(this.key(a.name))?.next ?? 0) - (this.st.get(this.key(b.name))?.next ?? 0));
       for (const c of due) {
         if (this.stopped || this.o.now() - t0 > budgetMs) break;
-        await this.checkOne(c.name, c.urls).catch(() => undefined);
+        const stop = await this.checkOne(c.name, c.urls).then(() => false, (e) => e instanceof RunnerUnavailable);
+        if (stop) { this.o.log('channel check: ffmpeg did not start; nothing judged this pass'); break; }
         n++;
         if (n % 50 === 0) this.save();
         if (this.o.gapMs) await new Promise((r) => setTimeout(r, this.o.gapMs).unref());

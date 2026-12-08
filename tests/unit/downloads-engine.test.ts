@@ -117,3 +117,26 @@ describe('interrupted downloads', () => {
     expect((await meta.get('d1'))!.status).toBe('error');
   });
 });
+
+describe('download engine: a finished copy the server never heard about', () => {
+  it('sync tells the server again instead of deleting the copy', async () => {
+    let completeOk = false;
+    const complete = vi.fn(async () => { if (!completeOk) throw new Error('offline'); return view({ state: 'ready' }); });
+    const { e, meta, api } = make({ complete, list: vi.fn(async () => [view({ state: 'failed' })]) });
+    await e.start(opts);
+    expect((await meta.get('d1'))!.status).toBe('done');
+    completeOk = true;
+    await e.sync();
+    expect(api.complete).toHaveBeenCalledTimes(2);
+    expect(await meta.get('d1')).toBeTruthy();
+  });
+  it('one failed segment stops the other workers', async () => {
+    let calls = 0;
+    const { e, api } = make();
+    (e as never as { d: { fetchBuf: unknown } }).d.fetchBuf = async () => { calls++; throw new Error('net'); };
+    const l = await e.start(opts);
+    expect(l.status).toBe('error');
+    expect(calls).toBeLessThanOrEqual(4);
+    expect(api.failed).toHaveBeenCalledTimes(1);
+  });
+});

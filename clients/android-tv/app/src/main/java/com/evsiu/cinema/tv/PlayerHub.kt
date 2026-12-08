@@ -26,6 +26,10 @@ object PlayerHub {
     @Volatile
     var liveUpdate: ((String) -> Unit)? = null
 
+    /** the PlayerActivity that set the hooks above: an older one closing after a newer one opened must not clear the newer one's */
+    @Volatile
+    var owner: Any? = null
+
     /** what your own ads remember across the sessions of one channel (one pre-roll per visit; the last ad shown) */
     val adMemory = AdMemory()
 

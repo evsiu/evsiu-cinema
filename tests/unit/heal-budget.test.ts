@@ -83,7 +83,7 @@ describe('MountGuard', () => {
 // ---------------------------------------------------------------- A. healer
 const hcfg: HealerConfig = { mode: 'on', intervalMin: 30, recentDays: 14, olderPerSweep: 0, confirmSec: 0, probeBytes: 1024, probeTimeoutMs: 1000, roots: ['/r'], pathMap: [], degradedMode: 'on' };
 
-function arrFetch(opts: { slowDelete?: () => Promise<void> } = {}) {
+function arrFetch(opts: { slowDelete?: () => Promise<void>; episodeHasFile?: () => boolean } = {}) {
   const calls: string[] = [];
   const fetchImpl = (async (url: string, init?: RequestInit) => {
     const u = new URL(url);
@@ -93,6 +93,7 @@ function arrFetch(opts: { slowDelete?: () => Promise<void> } = {}) {
     if (u.pathname === '/api/v3/series') return j([{ id: 1, tmdbId: 99, title: 'Avatar', statistics: { episodeFileCount: 1 } }]);
     if (u.pathname === '/api/v3/episodefile' && m === 'GET') return j([{ id: 10, path: '/tv/a/e10.mkv', dateAdded: iso(1) }]);
     if (u.pathname === '/api/v3/episode') return j([{ id: 710, episodeFileId: 10, seasonNumber: 1, episodeNumber: 10 }]);
+    if (u.pathname === '/api/v3/episode/710') return j({ id: 710, monitored: true, hasFile: opts.episodeHasFile?.() ?? false });
     if (u.pathname === '/api/v3/history' && m === 'GET') return j({ records: [{ id: 4, eventType: 'grabbed', episodeId: 710, sourceTitle: 'Avatar.S01E10.1080p' }] });
     if (m === 'DELETE') await opts.slowDelete?.();
     return j({});
@@ -105,8 +106,8 @@ const sentinel = (ok: boolean): MountSentinel & { good: string[]; calls: number 
   const s = { good: [] as string[], calls: 0, check: async () => (s.calls++, ok ? { ok: true } : { ok: false, reason: 'ENOTCONN' }), noteGood: (p: string) => void s.good.push(p) };
   return s;
 };
-const mkHealer = (o: { mount?: MountSentinel; probe?: (p: string) => Promise<{ ok: boolean; reason?: string }>; budget?: SharedIndexerBudget; slowDelete?: () => Promise<void>; notes?: MemoryHealNotes } = {}) => {
-  const a = arrFetch({ slowDelete: o.slowDelete });
+const mkHealer = (o: { mount?: MountSentinel; probe?: (p: string) => Promise<{ ok: boolean; reason?: string }>; budget?: SharedIndexerBudget; slowDelete?: () => Promise<void>; notes?: MemoryHealNotes; episodeHasFile?: () => boolean } = {}) => {
+  const a = arrFetch({ slowDelete: o.slowDelete, episodeHasFile: o.episodeHasFile });
   const h = new Healer(hcfg, { instances: [{ name: 'sonarr', kind: 'sonarr', e: { url: 'http://s', apiKey: 'k' } }], fetchImpl: a.fetchImpl, probe: o.probe, mount: o.mount, budget: o.budget, notes: o.notes, now: () => NOW, sleep: async () => undefined });
   return { h, calls: a.calls };
 };
@@ -294,6 +295,21 @@ describe('B · the healer re-search is paid from the budget', () => {
     t += DAY + 1; // the allowance rolls over
     await h.sweep();
     expect(calls).toContain('POST /api/v3/command');
+  });
+  it('a deferred search is dropped when the episode has a file again by then (a search would grab an upgrade: another copy)', async () => {
+    let t = NOW;
+    let has = false;
+    const b = new SharedIndexerBudget({ config: () => budgetConfigFromEnv({ INDEXER_DAILY_TOTAL: '10', INDEXER_CAP_HEAL: '1' } as NodeJS.ProcessEnv), now: () => t });
+    b.take('heal');
+    const { h, calls } = mkHealer({ mount: sentinel(true), budget: b, episodeHasFile: () => has });
+    await h.heal(file(), 'short read');
+    await h.heal(file(), 'short read');
+    has = true; // fetched meanwhile (the person pressed Play)
+    t += DAY + 1;
+    await h.sweep();
+    // the queued search was dropped; the one search sent is this sweep's own heal of the (fake) file it lists again
+    expect(calls.filter((c) => c === 'POST /api/v3/command')).toHaveLength(1);
+    expect(calls.indexOf('GET /api/v3/episode/710')).toBeLessThan(calls.indexOf('POST /api/v3/command'));
   });
   it('a heal search is counted as consumer "heal" and marks user activity', async () => {
     const b = new SharedIndexerBudget({ config: () => budgetConfigFromEnv({} as NodeJS.ProcessEnv), now: () => NOW });

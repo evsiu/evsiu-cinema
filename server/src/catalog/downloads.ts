@@ -189,6 +189,7 @@ export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d:
 
   app.post<{ Params: { id: string } }>('/api/downloads/:id/renew', async (req) => {
     const { r } = own(req, req.params.id);
+    if (r.revokedAt) throw new HttpError(410, 'This download was removed — download it again.', undefined, 'download_ended');
     const end = renewedExpiry(r, now(), policy);
     if (end === null) throw new HttpError(409, r.firstPlayedAt ? 'A copy you have started watching can’t be renewed — download it again.' : 'This download has already expired — download it again.', undefined, 'download_not_renewable');
     ledger.renew(r.id, end);

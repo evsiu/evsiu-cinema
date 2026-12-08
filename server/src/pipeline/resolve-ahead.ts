@@ -24,6 +24,11 @@ export interface ResolveConfig {
   perProfilePerHour: number;
   /** a resolution is reused this long; a failed one (nothing healthy) is not retried for failCooldownMs */
   freshMs: number;
+  /**
+   * the same, for the background reasons (next episode, Continue Watching, My List): a Home screen left open re-asked for the same next
+   * episode every 20 minutes all day (38 searches + NZB checks for one episode on 8 Dec), spending the indexer budget on nothing new
+   */
+  freshBgMs: number;
   failCooldownMs: number;
   maxInflight: number;
   /** candidates kept per item */
@@ -37,6 +42,7 @@ export function resolveConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Reso
     perProfilePerMin: envNumber(env.RESOLVE_PER_PROFILE_MIN, 6, 0),
     perProfilePerHour: envNumber(env.RESOLVE_PER_PROFILE_HOUR, 60, 0),
     freshMs: envNumber(env.RESOLVE_FRESH_MIN, 20, 0) * 60_000,
+    freshBgMs: envNumber(env.RESOLVE_FRESH_BG_MIN, 120, 0) * 60_000,
     failCooldownMs: envNumber(env.RESOLVE_FAIL_COOLDOWN_MIN, 10, 0) * 60_000,
     maxInflight: envNumber(env.RESOLVE_MAX_INFLIGHT, 2, 0),
     keep: envNumber(env.RESOLVE_KEEP, 4, 0),
@@ -63,6 +69,8 @@ export interface ResolveOutcome {
 interface Resolved {
   at: number;
   cands: TriageCandidate[];
+  /** made for a background reason: usable (and not looked up again) for freshBgMs */
+  bg?: boolean;
 }
 
 export class ResolveAhead {
@@ -115,7 +123,8 @@ export class ResolveAhead {
     if (!this.d.triage?.enabled) return skip('triage is off: nothing to verify with');
     const t = this.now();
     const have = this.done.get(req.key);
-    if (have && t - have.at < this.cfg.freshMs) { this.counters.cached++; return { action: 'cached', pick: pickOf(have.cands[0]!) }; }
+    // a background ask may lean on any answer up to freshBgMs old; a person opening the title wants one from the last freshMs
+    if (have && t - have.at < (isBg(req.reason) ? this.ttl({ bg: true }) : this.cfg.freshMs)) { this.counters.cached++; return { action: 'cached', pick: pickOf(have.cands[0]!) }; }
     if (t - (this.failed.get(req.key) ?? 0) < this.cfg.failCooldownMs) return skip('looked recently, nothing healthy');
     const running = this.inflight.get(req.key);
     if (running) return running;
@@ -143,7 +152,7 @@ export class ResolveAhead {
       const first = sel.pick;
       if (!first) return this.none(req, sel.allDead ? 'every candidate is gone from the provider' : 'nothing verified', t0);
       const keep = [first, ...cands.filter((c) => c !== first && !dead(c))].slice(0, this.cfg.keep);
-      this.done.set(req.key, { at: this.now(), cands: keep });
+      this.done.set(req.key, { at: this.now(), cands: keep, bg: isBg(req.reason) });
       if (this.done.size > 200) this.done.delete(this.done.keys().next().value as string);
       this.counters.resolved++;
       const ms = this.now() - t0;
@@ -166,14 +175,19 @@ export class ResolveAhead {
   take(key: string): TriageCandidate[] | undefined {
     const r = this.done.get(key);
     this.done.delete(key);
-    if (!r || this.now() - r.at > this.cfg.freshMs) return undefined;
+    if (!r || this.now() - r.at > this.ttl(r)) return undefined;
     this.counters.used++;
     return r.cands;
   }
 
   peek(key: string): boolean {
     const r = this.done.get(key);
-    return !!r && this.now() - r.at < this.cfg.freshMs;
+    return !!r && this.now() - r.at < this.ttl(r);
+  }
+
+  /** how long a resolution stays usable: freshBgMs for one made for a background reason (Play may still use it), else freshMs */
+  private ttl(r: { bg?: boolean }): number {
+    return r.bg ? Math.max(this.cfg.freshMs, this.cfg.freshBgMs ?? 0) : this.cfg.freshMs;
   }
 
   forget(key: string): void {
@@ -185,6 +199,8 @@ export class ResolveAhead {
     return { mode: this.cfg.mode, enabled: this.enabled, held: this.done.size, inflight: this.inflight.size, counters: this.counters, hedgeDeadlineMs: hedgeConfigFromEnv().deadlineMs };
   }
 }
+
+const isBg = (r: ResolveReason) => r === 'next-episode' || r === 'continue-watching' || r === 'my-list';
 
 function toCand(h: Hit, rank: number): TriageCandidate {
   return { sig: triageSig(h), guid: h.guid, indexerId: h.indexerId, title: (h.title ?? '').trim(), size: h.size, downloadUrl: h.downloadUrl, rank, source: 'prowlarr', publishDate: h.publishDate, indexer: h.indexer ?? undefined };

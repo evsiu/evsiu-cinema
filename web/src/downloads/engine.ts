@@ -116,8 +116,10 @@ export class DownloadEngine {
         let bytes = l.bytesDone || 0;
         const conc = this.d.concurrency ?? 4;
         let i = 0;
+        // one failed segment stops the other workers too (they used to keep fetching until the list ran out)
+        let failure: unknown = null;
         const worker = async () => {
-          while (i < bin.length) {
+          while (i < bin.length && failure === null) {
             const r = bin[i++];
             if (!(await this.d.files.has(id, r.name))) {
               const buf = await this.d.fetchBuf(r.url, ac.signal);
@@ -129,7 +131,11 @@ export class DownloadEngine {
             if (done % 8 === 0 || done === total) await set({ progress: Math.min(0.95, (done / total) * 0.95), bytesDone: bytes });
           }
         };
-        await Promise.all(Array.from({ length: conc }, worker));
+        const guarded = () => worker().catch((e) => {
+          if (failure === null) failure = e;
+        });
+        await Promise.all(Array.from({ length: conc }, guarded));
+        if (failure !== null) throw failure;
         await set({ entry: entryName, bytesDone: bytes });
       }
       // 4. subtitles → local VTT (best effort; a missing one never fails the download)
@@ -230,7 +236,13 @@ export class DownloadEngine {
     }
     const byId = new Map(server.map((s) => [s.id, s]));
     for (const l of await this.d.meta.all()) {
-      const s = byId.get(l.rec.id);
+      let s = byId.get(l.rec.id);
+      // a copy that finished here while the server never heard (complete() failed, then the server's sweep gave it up as
+      // 'failed'): tell it again instead of deleting a good copy
+      if (s && (s.state === 'failed' || s.state === 'issued') && l.status === 'done') {
+        const v = await this.d.api.complete(l.rec.id, l.bytesDone).catch(() => null);
+        if (v) s = v;
+      }
       if (!s || s.state === 'revoked' || s.state === 'failed') {
         await this.d.files.removeAll(l.rec.id);
         await this.d.meta.remove(l.rec.id);

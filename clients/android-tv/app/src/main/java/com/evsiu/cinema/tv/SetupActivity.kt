@@ -96,7 +96,7 @@ class SetupActivity : Activity() {
         }
     }
 
-    private fun check(base: String): ServerCheck.Result {
+    private fun check(base: String, hops: Int = 0): ServerCheck.Result {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL("$base/api/config").openConnection() as HttpURLConnection).apply {
@@ -110,7 +110,8 @@ class SetupActivity : Activity() {
             if (code in 301..308) {
                 val loc = conn.getHeaderField("Location")
                 val next = if (loc != null) ServerCheck.normalize(loc) else null
-                if (next != null && next != base) { conn.disconnect(); return check(next) }
+                // at most 3 hops: two addresses that redirect to each other used to recurse until the app crashed
+                if (next != null && next != base && hops < 3) { conn.disconnect(); return check(next, hops + 1) }
             }
             val body = if (code == 200) conn.inputStream.bufferedReader().use { it.readText() } else null
             ServerCheck.interpret(base, code, body)

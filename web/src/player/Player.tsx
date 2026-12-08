@@ -1819,7 +1819,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       playNow(); // jumping somewhere plays from there, like any media player
       return;
     }
-    v.currentTime = Math.max(0, Math.min(dur - 0.5, s));
+    // the length can still be 0 before the first metadata (some sessions carry none): clamp only to a known end, else every seek landed on 0
+    const end = dur || (Number.isFinite(v.duration) ? v.duration : 0) || session.durationSec || 0;
+    v.currentTime = Math.max(0, end > 0 ? Math.min(end - 0.5, s) : s);
     setT(v.currentTime);
     groupSend('seek', v.currentTime);
     // a seek (bar, drag, ±10 s, a chapter, the keyboard) resumes playing from the new spot instead of leaving it paused
@@ -2323,7 +2325,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const n = scrub === null ? 0 : (wx.__scrubN ?? 0);
     wx.__scrubN = n + 1;
     const step = n < 2 ? 10 : n < 4 ? 20 : n < 7 ? 30 : 60;
-    const next = Math.max(lo, Math.min(lo + span - 0.5, base + (dir === 'right' ? step : -step)));
+    const target = base + (dir === 'right' ? step : -step);
+    const next = Math.max(lo, span > 0 ? Math.min(lo + span - 0.5, target) : target);
     setScrub(next);
     clearTimeout(w.__scrubT as ReturnType<typeof setTimeout>);
     w.__scrubT = setTimeout(() => {
