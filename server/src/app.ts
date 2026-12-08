@@ -842,8 +842,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const lane = req.query.lane === 'best' ? 'best' : 'now';
     const read = (): Promise<StatusResponse> => {
       // round 9: one episode's state (Get → Searching → Adding to library → Ready)
-      if (req.query.episode) return r8 ? r8.episodeStatus(s, req.params.id, req.query.episode, lane) : catalog.episodeStatus(s, req.params.id, req.query.episode, lane);
       const heal = req.query.heal === '1';
+      // a show asked for without an episode became one episode (no whole-show fetch): the Preparing screen's poll follows that episode
+      const episode = req.query.episode ?? (heal ? catalog.showStartFor(s.userId, req.params.id, lane) : undefined);
+      if (episode) return r8 ? r8.episodeStatus(s, req.params.id, episode, lane) : catalog.episodeStatus(s, req.params.id, episode, lane);
       return r8 ? r8.status(s, req.params.id, lane, heal) : catalog.status(s, req.params.id, lane, heal);
     };
     // Long-poll (phase 2 item 4): ?wait=<seconds, ≤ 3>&sig=<what the client last saw>. When nothing changed since `sig`, the reply is held until

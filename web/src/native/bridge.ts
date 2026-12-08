@@ -17,6 +17,7 @@ import { liveAdsActive, liveNativeBlock } from './liveGate';
 import { guideSnapshot, logoUrl, nativeProgram, recordToggle } from './liveCtl';
 import { isSportsLive } from '../../../shared/sports-ads';
 import { crumb, sendClientLog } from '../app/crumbs';
+import { nativeNextAhead } from './nextAhead';
 
 interface EvsiuNative {
   capabilities(): string;
@@ -71,7 +72,7 @@ export interface NativeHandoffOpts {
   /** arrived by Next episode / autoplay */
   flow: boolean;
   lane?: Lane;
-  settings: Pick<Settings, 'autoplayNext' | 'stillWatchingAfter' | 'subtitleSize' | 'subtitleStyle'>;
+  settings: Pick<Settings, 'autoplayNext' | 'stillWatchingAfter' | 'subtitleSize' | 'subtitleStyle' | 'prepareNext'>;
   /** the audio language to start on (shared/title-prefs effectivePrefs) */
   audioLang?: string;
   /** live: the zapping lineup in guide order (channel up / down in the native player); absent = no channel keys natively */
@@ -363,6 +364,8 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   let auto = false;
   let reset = false;
   let fault: { pos: number; reason: string; recover: 'resession' | 'remux' | 'web' } | null = null;
+  // "Prepare the next episode" (default On): the native player's clock drives it, as the web player's does in Player.tsx
+  const ahead = s.live ? null : nativeNextAhead(source, s, opts?.settings.prepareNext !== false);
   const report = (pos: number, ev: 'start' | 'progress' | 'pause' | 'stop') => void source.reportPlayback(s, pos, ev).catch(() => {});
   const lane = opts?.lane ? `&lane=${opts.lane}` : '';
   const answer = (o: object) => {
@@ -393,6 +396,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
       case 'progress':
         nativeFaults = 0; // it played well for a while
         report(e.positionSec, e.type);
+        ahead?.progress(e.positionSec);
         break;
       case 'ended':
         if (e.next) {
@@ -453,6 +457,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         if (e.prev) prev = e.prev;
         if (e.reset) reset = true;
         delete w.__evsiuNativeEvent;
+        ahead?.stop();
         if (fault && opts?.onFault) {
           opts.onFault(fault);
         } else if (next) {

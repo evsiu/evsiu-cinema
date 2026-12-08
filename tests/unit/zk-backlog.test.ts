@@ -340,8 +340,8 @@ describe('5 · deriving the seed weights from the NAS timings', () => {
 describe('6 / 7 · switches default OFF', () => {
   it('flagOn is false unless set to on / 1 / true / yes', () => {
     expect(flagOn('SEERR_WITHDRAW_ON_CANCEL', {})).toBe(false);
-    expect(flagOn('PRIORITISE_FIRST_EPISODE', { PRIORITISE_FIRST_EPISODE: 'off' })).toBe(false);
-    expect(flagOn('PRIORITISE_FIRST_EPISODE', { PRIORITISE_FIRST_EPISODE: '' })).toBe(false);
+    expect(flagOn('SEERR_WITHDRAW_ON_CANCEL', { SEERR_WITHDRAW_ON_CANCEL: 'off' })).toBe(false);
+    expect(flagOn('SEERR_WITHDRAW_ON_CANCEL', { SEERR_WITHDRAW_ON_CANCEL: '' })).toBe(false);
     for (const v of ['on', 'ON', '1', 'true', 'yes']) expect(flagOn('SEERR_WITHDRAW_ON_CANCEL', { SEERR_WITHDRAW_ON_CANCEL: v })).toBe(true);
   });
   it('the first episode of a request: episode 1 of the lowest asked season (season 1 for the whole show; never the specials)', () => {

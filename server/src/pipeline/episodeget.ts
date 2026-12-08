@@ -350,7 +350,7 @@ export function episodeGetConfigFromEnv(env: NodeJS.ProcessEnv, now?: ArrEndpoin
 /** tmdbep-<tmdb>-<season>-<episode> → numbers */
 /**
  * The episode a show request will be watched from first: episode 1 of the lowest season asked for (season 1 for "all"; specials, season 0, are
- * not a first episode). Used by PRIORITISE_FIRST_EPISODE (catalog.requestNow).
+ * not a first episode). The fallback of startEpisodeIdFor.
  */
 export function firstEpisodeIdFor(tmdb: number, seasons?: number[] | 'all'): string {
   const asked = Array.isArray(seasons) ? seasons.filter((n) => Number.isInteger(n) && n > 0) : [];
@@ -358,7 +358,7 @@ export function firstEpisodeIdFor(tmdb: number, seasons?: number[] | 'all'): str
 }
 
 /**
- * The episode a whole-show / season request should put first in the queue: where this profile is in the series, not always S1E1.
+ * The ONE episode a show / season request (no episode named) fetches: where this profile is in the series, not always S1E1.
  * (6 Dec 2026: a show was requested while S3E5 was being watched; S1E1 jumped the queue and the S3E6 Get waited 89 s behind 18 other episodes.)
  *   · the profile's most recently touched episode (season > 0) that is not finished: that one (resume);
  *   · finished: the next one in that season, or E1 of the next season (season sizes from Seerr/TMDB when known);

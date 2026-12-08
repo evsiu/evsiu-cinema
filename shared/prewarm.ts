@@ -112,3 +112,12 @@ export function continuePrewarmTargets(rows: { id: string; items: { title: { id:
   }
   return out;
 }
+
+/**
+ * The id to ask for when an episode is not on the NAS: always ONE episode (tmdbep-<tmdb>-<season>-<episode>), never its season or the show.
+ * An episode Jellyfin still lists but whose file is gone (a "ghost": jfep id, availability ondemand) used to fall back to a season request.
+ */
+export function fetchEpisodeId(showTmdbId: number | undefined, ep: { id: string; season: number; number: number; availability: { state: string } }): string {
+  if (ep.id.startsWith('tmdbep-') || ep.availability.state === 'ready' || !showTmdbId || !(ep.season > 0) || !(ep.number > 0)) return ep.id;
+  return `tmdbep-${showTmdbId}-${ep.season}-${ep.number}`;
+}

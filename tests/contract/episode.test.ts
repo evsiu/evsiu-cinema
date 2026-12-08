@@ -1,7 +1,7 @@
 // Round 9 · no automatic downloads; one episode at a time; availability from the truth.
 //   · "Get" on one episode → Sonarr only: the series added monitoring nothing and searching nothing, then exactly that
 //     episode monitored + EpisodeSearch for it. No Seerr request (it would ask Sonarr for whole seasons).
-//   · "Get season" keeps Seerr's season request; films are unchanged.
+//   · a season / whole-show request is one episode too (no Seerr request); films are unchanged.
 //   · pre-warm reasons title-open / play-focus are refused (400); the next-episode (90 s in) pre-warm is the same single-
 //     episode path.
 //   · the title page lists the episodes TMDB has that the NAS doesn't, each "Get" / "Searching" / "Adding to library".
@@ -247,10 +247,14 @@ describe('one episode at a time (Sonarr)', () => {
     expect(st3.availability).toEqual({ state: 'ondemand' });
   });
 
-  it('"Get season" keeps Seerr’s season request; films are unchanged', async () => {
+  it('a season request is ONE episode (its first), never the season: no Seerr request (Edison, 8 Dec: no whole-show fetch)', async () => {
     const n = fakes.calls.length;
+    const a = arrCalls.length;
     await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: { titleId: 'tmdb-tv-900101', seasons: [2] } });
-    expect(seerrPosts(fakes.calls.slice(n)).map((c) => c.body)).toEqual([{ mediaType: 'tv', mediaId: 900101, seasons: [2], is4k: false }]);
+    expect(seerrPosts(fakes.calls.slice(n))).toEqual([]);
+    const calls = arrCalls.slice(a).filter((c) => c.app === 'sonarr');
+    expect(calls.filter((c) => c.method === 'PUT' && c.path === '/api/v3/episode/monitor').map((c) => (c.body as { episodeIds: number[] }).episodeIds.length)).toEqual([1]);
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/api/v3/command' && ['SeasonSearch', 'SeriesSearch'].includes((c.body as { name: string }).name))).toBe(false);
   });
 
   it('pre-warm: title-open / play-focus are refused; next-episode (90 s in) takes the single-episode path', async () => {

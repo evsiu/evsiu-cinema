@@ -1973,23 +1973,32 @@ export class LiveCatalog {
     this.findable.hold();
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only TMDB titles can be requested');
-    // round 9: one episode → Sonarr, that episode only ("Get season" sends seasons and keeps the Seerr path)
+    // round 9: one episode → Sonarr, that episode only
     if (episodeId) {
       const pe = parseTmdbEpisode(episodeId);
       if (pe) { this.endCancelSweep(`ep:${pe.tmdb}:${pe.season}:${pe.episode}`); this.endCancelSweep(`series:${pe.tmdb}`); }
       return this.getEpisode(s, titleId, episodeId, lane, 'get');
     }
+    // Edison (8 Dec): a show is never fetched whole, nor a season. A show (or season) request without an episode becomes a Get of the ONE
+    // episode this profile will watch next (the progress ledger decides: resume, or the one after the last finished, else S1E1 / the
+    // season's first); the player prepares the episode after it while this one plays. The status poll without an episode follows it.
+    if (pid.kind === 'tv') {
+      if (!this.episodes.enabled) throw new HttpError(503, 'Getting a show needs Sonarr (SONARR_URL / SONARR_API_KEY).');
+      const start = await this.showStartEpisode(s, pid.tmdbId, seasons);
+      this.endCancelSweep(`ep:${pid.tmdbId}:${parseTmdbEpisode(start)?.season}:${parseTmdbEpisode(start)?.episode}`);
+      this.endCancelSweep(`series:${pid.tmdbId}`);
+      this.showStarts.set(`${s.userId}|${titleId}|${lane}`, { episodeId: start, at: Date.now() });
+      if (this.showStarts.size > 500) this.showStarts.delete(this.showStarts.keys().next().value as string);
+      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.show-as-episode', target: start, ok: true, detail: { seasons: seasons ?? 'all', lane } });
+      return this.getEpisode(s, titleId, start, lane, 'get');
+    }
     this.endCancelSweep(`movie:${pid.tmdbId}`);
-    this.endCancelSweep(`series:${pid.tmdbId}`);
     if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
     await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
     const actor = await this.seerrActor(s);
-    // PRIORITISE_FIRST_EPISODE=on (default OFF): the episode that will be watched first is asked of Sonarr BEFORE the rest of the request, so it is
-    // searched, grabbed and queued in AltMount's serial queue ahead of the episodes Seerr hands over a moment later. Best effort and bounded.
-    if (pid.kind === 'tv' && lane === 'now' && flagOn('PRIORITISE_FIRST_EPISODE') && this.episodes.enabled) await this.prioritiseFirstEpisode(s, titleId, pid.tmdbId, seasons);
     try {
       // "Best quality" goes to Seerr's 4K server (radarr4k/sonarr4k: remux + lossless audio); "Play now" to the standard one
-      await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, ...(pid.kind === 'tv' ? { seasons: seasons?.length ? seasons : 'all' } : {}), is4k: lane === 'best' }, actor);
+      await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, is4k: lane === 'best' }, actor);
       this.cache.invalidate(`seerr:${pid.kind === 'movie' ? 'movie' : 'tv'}:`);
       this.cache.invalidate(`seerrreq:${s.seerrUserId}`);
       this.recentAsks.set(`${pid.kind}:${pid.tmdbId}`, Date.now());
@@ -2011,18 +2020,20 @@ export class LiveCatalog {
     return this.status(s, titleId, lane);
   }
 
-  private async prioritiseFirstEpisode(s: Session, titleId: string, tmdbId: number, seasons?: number[]): Promise<void> {
-    // where this profile is in the show (the progress ledger, never wiped) decides which episode goes first; Seerr's season sizes place a season's end
+  /** a show request without an episode: the episode it became (per profile, title, lane), so a status poll without an episode follows it */
+  private showStarts = new Map<string, { episodeId: string; at: number }>();
+  /** the episode this profile will watch next, as the request path and the stale-record heal pick it */
+  private async showStartEpisode(s: Session, tmdbId: number, seasons?: number[]): Promise<string> {
+    // where this profile is in the show (the progress ledger, never wiped) decides; Seerr's season sizes place a season's end
     const watched = (() => { try { return this.state.ledger.byTitle(`ep:tmdb:${tmdbId}`).filter((r) => r.profile === s.userId); } catch { return []; } })();
-    const sizes = watched.length ? await this.seerrDetails('tv', tmdbId, s.seerrUserId).then((d) => new Map(((d as SeerrTvDetails).seasons ?? []).map((x) => [x.seasonNumber, x.episodeCount ?? 0] as [number, number])), () => undefined) : undefined;
-    const episodeId = startEpisodeIdFor(tmdbId, seasons, watched, sizes);
-    try {
-      await Promise.race([this.getEpisode(s, titleId, episodeId, 'now', 'first-episode'), new Promise<void>((r) => setTimeout(r, Number(process.env.FIRST_EPISODE_WAIT_MS ?? 8000)).unref())]);
-      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.first-episode', target: episodeId, ok: true, detail: { seasons: seasons ?? 'all' } });
-    } catch (e) {
-      // the whole-show request still goes out; the first episode just does not jump the queue
-      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.first-episode', target: episodeId, ok: false, detail: { error: String(e instanceof Error ? e.message : e).slice(0, 120) } });
-    }
+    const sizes = watched.length && this.seerr ? await this.seerrDetails('tv', tmdbId, s.seerrUserId).then((d) => new Map(((d as SeerrTvDetails).seasons ?? []).map((x) => [x.seasonNumber, x.episodeCount ?? 0] as [number, number])), () => undefined) : undefined;
+    return startEpisodeIdFor(tmdbId, seasons, watched, sizes);
+  }
+
+  /** the episode a show-level request (no episode) became for this profile in the last 12 h, if any */
+  showStartFor(userId: string, titleId: string, lane: Lane): string | undefined {
+    const hit = this.showStarts.get(`${userId}|${titleId}|${lane}`);
+    return hit && Date.now() - hit.at < 12 * 3600_000 ? hit.episodeId : undefined;
   }
 
   /** `heal`: the person pressed Play / Get on it (the Preparing screen polls with it) — a stale Seerr record may be reset and asked for again */
@@ -2133,7 +2144,14 @@ export class LiveCatalog {
       await this.seerr.deleteMedia(mi.id).catch(gone);
       this.cache.invalidate(`seerr:${pid.kind === 'movie' ? 'movie' : 'tv'}:`);
       this.cache.invalidate(`seerrreq:${s.seerrUserId}`);
-      await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, ...(pid.kind === 'tv' ? { seasons: 'all' as const } : {}), is4k: false }, await this.seerrActor(s));
+      if (pid.kind === 'tv') {
+        // never the whole show again: the one episode this profile watches next (the poll follows it)
+        if (!this.episodes.enabled) return false;
+        const titleId = `tmdb-tv-${pid.tmdbId}`;
+        const start = await this.showStartEpisode(s, pid.tmdbId);
+        this.showStarts.set(`${s.userId}|${titleId}|now`, { episodeId: start, at: Date.now() });
+        await this.getEpisode(s, titleId, start, 'now', 'heal');
+      } else await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, is4k: false }, await this.seerrActor(s));
       this.recentAsks.set(key, Date.now());
       this.noteSearchedAsk(key);
       console.warn(`[heal] ${key}: Seerr's record was stale (not on the NAS, not in the arr) — reset and requested again`);
