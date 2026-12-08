@@ -12,14 +12,14 @@ describe('Up Next', () => {
   it('a show listed by two sources keeps the real poster of either', () => {
     const stub = t('jf-1', 'Curb Your Enthusiasm');
     const real = t('tmdb-tv-4', 'Curb Your Enthusiasm', { poster: { kind: 'url', url: '/p.jpg' }, tmdbId: 4 } as Partial<TitleSummary>);
-    const row = upNextRow({ inProgress: [], nextEpisodes: [{ title: stub, episode: ep(2) }, { title: real, episode: ep(2) }], readyRequests: [], myList: [] })!;
+    const row = upNextRow({ inProgress: [], nextEpisodes: [{ title: stub, episode: ep(2) }, { title: real, episode: ep(2) }] })!;
     expect(row.items).toHaveLength(1);
     expect(row.items[0]!.title.id).toBe('jf-1');
     expect(row.items[0]!.title.poster).toEqual({ kind: 'url', url: '/p.jpg' });
   });
   it('lists the next film of a series and every show (more than 20)', () => {
     const shows = Array.from({ length: 30 }, (_, k) => ({ title: t(`s${k}`, `Show ${k}`), episode: ep(2) }));
-    const row = upNextRow({ inProgress: [], nextEpisodes: shows, nextMovies: [{ title: t('m1', 'Sequel', { kind: 'movie' } as Partial<TitleSummary>), collection: 'The Saga' }], readyRequests: [], myList: [] })!;
+    const row = upNextRow({ inProgress: [], nextEpisodes: shows, nextMovies: [{ title: t('m1', 'Sequel', { kind: 'movie' } as Partial<TitleSummary>), collection: 'The Saga' }] })!;
     expect(row.items.length).toBe(31);
     expect(row.items.find((i) => i.title.id === 'm1')!.caption).toBe('Next in The Saga');
   });

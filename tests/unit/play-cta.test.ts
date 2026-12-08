@@ -6,9 +6,12 @@ describe('playCta: Play / Resume / Watch again', () => {
     expect(playCta({})).toMatchObject({ kind: 'play', fraction: 0, label: 'Play', left: '' });
     expect(playCta({ progress: 0, runtimeSec: 6000 })).toMatchObject({ kind: 'play' });
   });
-  it('a stray 2 % is still Play: the server starts from the beginning below 5 %, so the button must not promise a resume', () => {
-    expect(playCta({ progress: 0.02, runtimeSec: 6000 }).kind).toBe('play');
-    expect(resumeDecision(0.02 * 6000, 6000)).toBe('start');
+  it('a few seconds in is still Play; a minute in is Resume even under 5 % (the server resumes from a minute, so the button agrees)', () => {
+    expect(playCta({ progress: 0.005, runtimeSec: 6000 }).kind).toBe('play'); // 30 s
+    expect(resumeDecision(0.005 * 6000, 6000)).toBe('start');
+    expect(playCta({ progress: 0.02, runtimeSec: 6000 }).kind).toBe('resume'); // 2 min
+    expect(resumeDecision(0.02 * 6000, 6000)).toBe('resume');
+    expect(playCta({ progress: 78 / 10462, positionSec: 78 }).kind).toBe('resume'); // 8 Dec: a 2h54m film stopped at 1:18
   });
   it('5 to 90 % is Resume with the lit fraction and the time left', () => {
     const c = playCta({ progress: 0.5, runtimeSec: 7200 });

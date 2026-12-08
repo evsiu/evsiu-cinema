@@ -445,7 +445,7 @@ export class MockSource implements CinemaSource {
         const title = this.catalog.get(r.titleId);
         if (!title) return null;
         const ep = r.episodeId ? this.findEpisode(r.episodeId)?.ep : undefined;
-        return { title: this.withUser(title), episode: ep, progress: r.positionSec / r.durationSec, lastPlayed: r.lastPlayed };
+        return { title: this.withUser(title), episode: ep, progress: r.positionSec / r.durationSec, positionSec: r.positionSec, lastPlayed: r.lastPlayed };
       })
       .filter((x): x is ContinueEntry => !!x && this.allowed(x.title) && !this.st.hiddenContinue.includes(x.title.id));
     // next up: for shows with a played episode and nothing in progress, the following episode
@@ -460,12 +460,11 @@ export class MockSource implements CinemaSource {
     const lastWatched = [...entries].sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed))[0]?.title;
     // round 9: no automatic pre-warm from Continue Watching unless the background-download opt-in is on
     if (this.getSettings().prewarm) this.prewarmContinue(entries);
-    const recentReady = Object.keys(this.overrides).map((id) => this.catalog.get(id)).filter((t): t is TitleDetail => !!t && t.availability.state === 'ready').map((t) => this.withUser(t));
     const myList = this.st.myList.map((id) => this.catalog.get(id)).filter((t): t is TitleDetail => !!t).map((t) => this.withUser(t));
     const disc = await this.discovery({});
     const nas = library.filter(isOnNas);
     const hiddenUp = new Set(this.st.hiddenUp ?? []);
-    const upRow = withRemovable(upNextRow({ inProgress: entries, nextEpisodes: next, readyRequests: recentReady, myList, limit: 16 }));
+    const upRow = withRemovable(upNextRow({ inProgress: entries, nextEpisodes: next, limit: 16 }));
     const upShown = upRow ? { ...upRow, items: upRow.items.filter((i) => !hiddenUp.has(i.title.id)) } : null;
     const seasonal = (await this.sm()).seasonalRows();
     const rows: (Row | null)[] = [
@@ -1742,7 +1741,7 @@ export class MockSource implements CinemaSource {
       dryRun: true, movies: items.filter((i) => i.kind === 'movie').length, series: items.filter((i) => i.kind === 'series').length, episodeFiles: items.filter((i) => i.kind === 'series').length,
       totalBytes: items.reduce((n, i) => n + i.sizeBytes, 0), items: items.map(({ tmdbId: _t, ...i }) => i), skipped: [],
       gates: { janitor: 'on', fullClearDelete: true, canDelete: true, missing: [] },
-      kept: ['Watched marks, resume points and Up Next (the progress ledger)', 'Recently played', 'Pictures and the art cache', 'Anything outside the NAS media folders (personal files)'], ...extra,
+      kept: ['Watched marks, resume points and Continue Watching (the progress ledger)', 'Recently played', 'Pictures and the art cache', 'Anything outside the NAS media folders (personal files)'], ...extra,
     });
     if (o.dryRun || !o.confirm) {
       this.clearToken = `mock-${Date.now()}`;

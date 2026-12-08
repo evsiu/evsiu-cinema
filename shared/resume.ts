@@ -10,9 +10,14 @@ export interface ResumeConfig {
   maxResumePct: number;
   /** items shorter than this never resume (Jellyfin default MinResumeDurationSeconds = 300) */
   minResumeDurationSec: number;
+  /** this far in (seconds) counts as started even under minResumePct: 5 % of a 3-hour film is 9 minutes */
+  minResumeSec?: number;
 }
 
-const JELLYFIN_RESUME_DEFAULTS: ResumeConfig = { minResumePct: 5, maxResumePct: 90, minResumeDurationSec: 300 };
+/** a full minute in is "started" (Continue Watching, Resume) even before 5 %; Jellyfin's 5 % alone hid a long film stopped at 1:18 (8 Dec 2026) */
+export const RESUME_MIN_SEC = 60;
+
+const JELLYFIN_RESUME_DEFAULTS: ResumeConfig = { minResumePct: 5, maxResumePct: 90, minResumeDurationSec: 300, minResumeSec: RESUME_MIN_SEC };
 
 export type ResumeDecision = 'start' | 'resume' | 'played';
 
@@ -21,7 +26,7 @@ export function resumeDecision(positionSec: number, durationSec: number, cfg: Re
   if (durationSec < cfg.minResumeDurationSec) return positionSec >= durationSec * (cfg.maxResumePct / 100) ? 'played' : 'start';
   const pct = (positionSec / durationSec) * 100;
   if (pct >= cfg.maxResumePct) return 'played';
-  if (pct < cfg.minResumePct) return 'start';
+  if (pct < cfg.minResumePct && !(cfg.minResumeSec && positionSec >= cfg.minResumeSec)) return 'start';
   return 'resume';
 }
 
@@ -79,14 +84,17 @@ export interface PlayCta {
   /** "1h 12m left" while partly watched, else '' */
   left: string;
 }
-export function playCta(i: { progress?: number; played?: boolean; runtimeSec?: number }): PlayCta {
+export function playCta(i: { progress?: number; played?: boolean; runtimeSec?: number; positionSec?: number }): PlayCta {
   const p = Number.isFinite(i.progress) ? Math.max(0, Math.min(1, i.progress!)) : 0;
   const runtimeSec = i.runtimeSec && i.runtimeSec > 0 ? i.runtimeSec : 0;
   // the server never resumes an item shorter than 5 minutes; a runtime that is not known does not block resuming
   const resumable = runtimeSec === 0 || runtimeSec >= JELLYFIN_RESUME_DEFAULTS.minResumeDurationSec;
   const pct = p * 100;
-  if (pct >= JELLYFIN_RESUME_DEFAULTS.maxResumePct || (i.played && !(resumable && pct >= JELLYFIN_RESUME_DEFAULTS.minResumePct))) return { kind: 'again', fraction: 1, label: 'Watch again', left: '' };
-  if (resumable && pct >= JELLYFIN_RESUME_DEFAULTS.minResumePct) return { kind: 'resume', fraction: p, label: 'Resume', left: runtimeSec ? remainingLabel(p * runtimeSec, runtimeSec) : '' };
+  // started = 5 % in, or a minute in (the same rule as the ledger's, shared/ledger.ts resumable)
+  const posSec = i.positionSec ?? (runtimeSec ? p * runtimeSec : 0);
+  const started = p > 0 && (pct >= JELLYFIN_RESUME_DEFAULTS.minResumePct || posSec >= RESUME_MIN_SEC);
+  if (pct >= JELLYFIN_RESUME_DEFAULTS.maxResumePct || (i.played && !(resumable && started))) return { kind: 'again', fraction: 1, label: 'Watch again', left: '' };
+  if (resumable && started) return { kind: 'resume', fraction: p, label: 'Resume', left: runtimeSec ? remainingLabel(p * runtimeSec, runtimeSec) : '' };
   return { kind: 'play', fraction: 0, label: 'Play', left: '' };
 }
 

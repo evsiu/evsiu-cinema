@@ -1308,7 +1308,7 @@ export function SharingSection() {
       data-testid="sharing-section"
     >
       <h2 className="row-title">Family &amp; sharing</h2>
-      <p className="muted settings-intro">Each profile has its own Up Next, My List and history.</p>
+      <p className="muted settings-intro">Each profile has its own Continue Watching, My List and history.</p>
       <FocusSection focusKey="SHARE-P" className="share-profiles" row>
         {(profiles ?? []).map((p) => (
           <Focusable
@@ -2113,7 +2113,7 @@ export function RecentlyPlayedSection() {
   return (
     <section className="settings-section" id="recently-played" data-testid="recent-section">
       <h2 className="row-title">Recently played</h2>
-      <p className="muted">Titles drop off this row by themselves after 30 days without playing them. Clearing it empties the row now; what you have watched, where you stopped and Up Next are kept.</p>
+      <p className="muted">Titles drop off this row by themselves after 30 days without playing them. Clearing it empties the row now; what you have watched, where you stopped and Continue Watching are kept.</p>
       <FocusSection focusKey="RECENT" className="settings-list">
         <Focusable className="setting" testId="recent-clear" onEnter={() => setConfirm(true)}>
           <span>Clear Recently played</span>
@@ -2123,7 +2123,7 @@ export function RecentlyPlayedSection() {
         </Focusable>
       </FocusSection>
       <Modal open={confirm} onClose={() => setConfirm(false)} title="Clear Recently played?" focusKey="RECENT-CONFIRM">
-        <p className="muted">The row starts empty. Your watched marks, resume points and Up Next stay.</p>
+        <p className="muted">The row starts empty. Your watched marks, resume points and Continue Watching stay.</p>
         <FocusSection focusKey="RECENT-ACT" className="modal-actions" row>
           <Focusable className="btn btn-pill" onEnter={() => setConfirm(false)}>
             Keep

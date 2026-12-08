@@ -10,6 +10,7 @@ export interface ContinueEntry {
   title: TitleSummary;
   episode?: Episode;
   progress: number;
+  positionSec?: number;
   lastPlayed: string; // ISO
 }
 

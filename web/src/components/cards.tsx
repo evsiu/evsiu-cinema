@@ -206,7 +206,7 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
       className={`card land-card fx${resuming ? ' is-resuming' : ''}${managing ? ' is-managing' : ''}`}
       onEnter={managing && onManageRemove ? () => onManageRemove(t) : play}
       {...(managing ? {} : gate)}
-      label={managing ? `Remove ${t.title} from Up Next` : `${t.title}${ep ? `, ${item.caption}` : ''}${resuming ? `, ${Math.round(progress * 100)}% watched` : ''}`}
+      label={managing ? `Remove ${t.title} from Continue Watching` : `${t.title}${ep ? `, ${item.caption}` : ''}${resuming ? `, ${Math.round(progress * 100)}% watched` : ''}`}
       testId={`${testPrefix}-${t.id}`}
       onFocused={() => (focusBackdrop(t.backdrop), dwellPrefetch(source, t.kind, t.id, 300, ep?.id), tileDwell(metaRef.current?.parentElement ?? null, t, true), onFocused?.())}
       onPointerMove={(e) => (pointerTilt(e), tileDwell(metaRef.current?.parentElement ?? null, t))}
