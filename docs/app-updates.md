@@ -42,6 +42,9 @@ GitHub Actions (android.yml)          NAS                                      T
 - **Automatic check**: when the app starts or is resumed, at most once per ~6 h, never while a video plays. If a newer
   `versionCode` exists a small capsule "Update available (v0.1.0-main.57)" appears top-right of the main screen. Tap it, or
   press **Menu** on the remote, to open the update card.
+- **In Settings**: when a newer build is on the server, **Update available** sits at the top of Settings (it opens the update
+  card). **This TV > Check for updates** is always there with the installed version. Apps from before 7 Dec 2026 (no
+  `update:1`) get a row that says to press Menu on Who's watching and takes you there.
 - **On demand**: Menu on the profile picker -> **Check for updates**, or the **Check for updates** button on the Setup screen
   (works before the first connection, using the address typed in the field).
 - **Update now**: the card shows download progress, the app verifies size and SHA-256 (a mismatch is thrown away), then hands

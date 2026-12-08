@@ -206,3 +206,10 @@ html body .settings-page.settings-calm .notes {
     height: 3.5rem;
   }
 }
+
+/* "Update available" at the top of Settings (TV app, only while a newer build waits on the server): the one row that keeps
+   its glass plate at rest, so it is seen without scrolling to This TV */
+html body .settings-page.settings-calm .settings-update-ready .settings-list > .setting.setting-update-ready:not(.is-focused):not([data-focused="true"]) {
+  background: var(--atv-plate, var(--surface)) !important;
+  box-shadow: var(--atv-top-light, none) !important;
+}

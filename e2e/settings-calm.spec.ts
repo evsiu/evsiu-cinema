@@ -67,12 +67,56 @@ test('Fire TV app: This TV shows Soundbar audio and Check for updates through th
   await expect(page.getByTestId('settings-jump-this-tv')).toBeVisible();
 });
 
-test('an older TV app without the flags gets no This TV group', async ({ page }) => {
+test('Fire TV app: a newer build on the server shows Update available at the top of Settings', async ({ page }) => {
+  await page.addInitScript((caps) => {
+    const w = window as unknown as Record<string, unknown>;
+    const st = { checks: 0 };
+    w.__tv = st;
+    w.evsiuNative = {
+      capabilities: () => caps,
+      play: () => false,
+      version: () => '0.1.0-main.57 (57)',
+      features: () => 'live:1,update:1',
+      checkForUpdates: () => { st.checks++; },
+    };
+  }, CAPS);
+  await page.route('**/api/app/android/latest', (r) =>
+    r.fulfill({ json: { versionCode: 58, versionName: '0.1.0-main.58', package: 'com.evsiu.cinema.tv', sha256: '0'.repeat(64), size: 1, url: '/get/x.apk', minSdk: 25 } }),
+  );
+  await signIn(page);
+  await page.goto('/settings');
+  const top = page.getByTestId('setting-update-top');
+  await expect(top).toContainText('Update available');
+  await expect(top).toContainText('Version 0.1.0-main.58 is ready');
+  await expect(page.getByTestId('setting-update')).toContainText('Update available');
+  await top.click();
+  expect(await page.evaluate(() => (window as unknown as { __tv: { checks: number } }).__tv.checks)).toBe(1);
+});
+
+test('Fire TV app: no Update available row when the installed build is the newest', async ({ page }) => {
+  await page.addInitScript((caps) => {
+    (window as unknown as Record<string, unknown>).evsiuNative = {
+      capabilities: () => caps, play: () => false, version: () => '0.1.0-main.58 (58)', features: () => 'update:1', checkForUpdates: () => {},
+    };
+  }, CAPS);
+  await page.route('**/api/app/android/latest', (r) => r.fulfill({ json: { versionCode: 58, versionName: '0.1.0-main.58', package: 'com.evsiu.cinema.tv' } }));
+  await signIn(page);
+  await page.goto('/settings');
+  await expect(page.getByTestId('setting-update')).toContainText('Version 0.1.0-main.58');
+  await expect(page.getByTestId('setting-update')).toContainText('Check for updates');
+  await expect(page.getByTestId('update-ready')).toHaveCount(0);
+});
+
+test('an older TV app without the flags: This TV says where its update lives and goes there', async ({ page }) => {
   await page.addInitScript((caps) => {
     (window as unknown as Record<string, unknown>).evsiuNative = { capabilities: () => caps, play: () => false, version: () => 'old (40)', features: () => 'live:1' };
   }, CAPS);
   await signIn(page);
   await page.goto('/settings');
   await expect(page.getByTestId('settings-page')).toBeVisible();
-  await expect(page.getByTestId('this-tv')).toHaveCount(0);
+  await expect(page.getByTestId('setting-sound')).toHaveCount(0);
+  const row = page.getByTestId('setting-update');
+  await expect(row).toContainText('press Menu');
+  await row.click();
+  await expect(page).toHaveURL(/\/profiles$/);
 });

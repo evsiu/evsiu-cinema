@@ -170,6 +170,39 @@ export function nativeCheckUpdates(): void {
   }
 }
 
+/** inside the Android TV / Fire TV app (any version, also builds from before the feature flags) */
+export function inNativeShell(): boolean {
+  return !!native();
+}
+
+export interface AppUpdateStatus {
+  /** the installed build's name without the code ("0.1.0-main.90"), or null when the app does not say */
+  installed: string | null;
+  /** the newer build on the server ("0.1.0-main.91"), or null when this one is current (or the server could not be asked) */
+  available: string | null;
+}
+
+/**
+ * Is there a newer app build on the server? Asks the same endpoint the app's own updater asks (GET /api/app/android/latest,
+ * home network only: through the tunnel it answers 403 and this reports nothing new) and compares version codes.
+ * Null outside the TV app.
+ */
+export async function fetchAppUpdate(signal?: AbortSignal): Promise<AppUpdateStatus | null> {
+  const v = nativeVersion();
+  if (!inNativeShell()) return null;
+  const installed = v?.replace(/\s*\(\d+\)$/, '') || null;
+  const code = Number(/\((\d+)\)\s*$/.exec(v ?? '')?.[1] ?? NaN);
+  try {
+    const r = await fetch('/api/app/android/latest', { signal, cache: 'no-store' });
+    if (!r.ok) return { installed, available: null };
+    const j = (await r.json()) as { versionCode?: number; versionName?: string; package?: string };
+    const newer = Number.isFinite(code) && typeof j.versionCode === 'number' && j.versionCode > code && (!j.package || j.package === 'com.evsiu.cinema.tv');
+    return { installed, available: newer ? (j.versionName ?? `build ${j.versionCode}`) : null };
+  } catch {
+    return { installed, available: null };
+  }
+}
+
 /** the TV app's own version ("0.1.0-main.56 (56)"), or null outside the shell */
 export function nativeVersion(): string | null {
   try {

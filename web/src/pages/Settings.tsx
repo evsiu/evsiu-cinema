@@ -28,7 +28,7 @@ import { perfLine, perfReset } from '../nav/perfProbe';
 import { swarmBudgetLine } from '../fx/tvBudget';
 import { buildDiffers, fetchServerBuild, loadedBuild } from '../app/updateCheck';
 import type { BuildReport } from '../../../shared/api';
-import { SOUND_CHOICES, hasNativeUpdates, nativeCheckUpdates, nativeSound, nativeVersion, setNativeSound, type SoundChoice } from '../native/bridge';
+import { SOUND_CHOICES, fetchAppUpdate, hasNativeUpdates, inNativeShell, nativeCheckUpdates, nativeSound, nativeVersion, setNativeSound, type AppUpdateStatus, type SoundChoice } from '../native/bridge';
 // the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
 const Round5Sections = lazy(() =>
   import('./profiles5').then((m) => ({
@@ -199,16 +199,62 @@ const SOUND_HINT: Record<SoundChoice, string> = {
   pcm: 'Decoded on this TV',
 };
 
+/** the TV app's update status for this page: the installed version, and a newer build on the server (null outside the TV app) */
+function useAppUpdate(): AppUpdateStatus | null {
+  const [st, setSt] = useState<AppUpdateStatus | null>(() => {
+    const v = nativeVersion();
+    return inNativeShell() ? { installed: v?.replace(/\s*\(\d+\)$/, '') || null, available: null } : null;
+  });
+  useEffect(() => {
+    if (!inNativeShell()) return;
+    const ac = new AbortController();
+    void fetchAppUpdate(ac.signal).then((r) => r && !ac.signal.aborted && setSt(r));
+    return () => ac.abort();
+  }, []);
+  return st;
+}
+
+/**
+ * The app update row (TV app only). Apps with "update:1" open their own update card (check, Update now, Install); an older
+ * app cannot be driven from here, so the row says where its update lives (Menu on Who's watching) and takes you there.
+ */
+function UpdateRow({ st, focusKey, testId }: { st: AppUpdateStatus; focusKey: string; testId: string }) {
+  const nav = useNavigate();
+  const direct = hasNativeUpdates();
+  const ver = st.installed ? `Version ${st.installed}` : '';
+  const hint = !direct
+    ? 'On Who’s watching, press Menu ☰, then Check for updates'
+    : st.available
+      ? `Version ${st.available} is ready`
+      : ver;
+  return (
+    <Focusable
+      focusKey={focusKey}
+      className={`setting${st.available ? ' setting-update-ready' : ''}`}
+      testId={testId}
+      onEnter={direct ? nativeCheckUpdates : () => nav('/profiles')}
+      label={st.available ? 'Update available' : 'Check for updates'}
+    >
+      <span className="setting-label">
+        {st.available ? 'Update available' : 'Check for updates'}
+        {hint && <small>{hint}</small>}
+      </span>
+      <span className="setting-val">
+        {st.available && direct ? 'Update' : null} <Icon name="chevronRight" size={16} />
+      </span>
+    </Focusable>
+  );
+}
+
 /** This TV (the Android TV / Fire TV app only): Soundbar audio and app updates, the same choices as the player's Info panel and Menu on Who's watching */
-function ThisTvSection() {
+function ThisTvSection({ update }: { update: AppUpdateStatus | null }) {
   const [sound, setSound] = useState(nativeSound);
-  const updates = hasNativeUpdates();
-  if (!sound && !updates) return null;
-  const version = nativeVersion()?.replace(/\s*\(\d+\)$/, '');
+  if (!sound && !update) return null;
   return (
     <section className="settings-section" id="this-tv" data-testid="this-tv">
       <h2 className="row-title">This TV</h2>
       <FocusSection focusKey="SETTINGS-this-tv" className="settings-list">
+        {update && <UpdateRow st={update} focusKey="SET-update" testId="setting-update" />}
         {sound && (
           <Focusable
             focusKey="SET-sound"
@@ -227,17 +273,6 @@ function ThisTvSection() {
             </span>
             <span className="setting-val">
               {SOUND_LABEL[sound.choice]} <Icon name="chevronRight" size={16} />
-            </span>
-          </Focusable>
-        )}
-        {updates && (
-          <Focusable focusKey="SET-update" className="setting" testId="setting-update" onEnter={nativeCheckUpdates} label="Check for updates">
-            <span className="setting-label">
-              Check for updates
-              {version && <small>Version {version}</small>}
-            </span>
-            <span className="setting-val">
-              <Icon name="chevronRight" size={16} />
             </span>
           </Focusable>
         )}
@@ -341,7 +376,8 @@ export default function SettingsPage() {
   const caps = source.caps();
   useEffect(() => () => source.markNotificationsRead(), [source]);
   const groups = groupedOpts(source.mode === 'mock', !!profile?.isKids, settings);
-  const tv = !!nativeSound() || hasNativeUpdates();
+  const update = useAppUpdate();
+  const tv = !!nativeSound() || !!update;
   const extra = [
     ...(tv ? [{ id: 'this-tv', label: 'This TV', after: 'Playback' }] : []),
   ];
@@ -349,6 +385,13 @@ export default function SettingsPage() {
     <div className="page settings-page settings-calm" data-testid="settings-page">
       <h1 className="page-title">Settings</h1>
       <SectionRail groups={groups.map((g) => g.title)} extra={extra} />
+      {update?.available && (
+        <section className="settings-section settings-update-ready" data-testid="update-ready">
+          <FocusSection focusKey="SETTINGS-update-ready" className="settings-list">
+            <UpdateRow st={update} focusKey="SET-update-top" testId="setting-update-top" />
+          </FocusSection>
+        </section>
+      )}
       {profile && (
         <section className="settings-section settings-profile-section" id="profile">
           <FocusSection focusKey="SET-PROFILE" className="settings-profile" row>
@@ -418,7 +461,7 @@ export default function SettingsPage() {
             })}
           </FocusSection>
         </section>
-        {g.title === 'Playback' && <ThisTvSection />}
+        {g.title === 'Playback' && <ThisTvSection update={update} />}
         </Fragment>
       ))}
       <VoiceSettings />
