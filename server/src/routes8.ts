@@ -534,7 +534,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       if (req.query.wait === '1') return { ...(await p), running: false, progress: null };
       p.catch(() => undefined);
     }
-    const empty = { at: '', ms: 0, pages: [], collections: [], thinCollections: [], seasonal: [], thinSeasonal: [], summary: '' };
+    const empty = { at: '', ms: 0, pages: [], collections: [], thinCollections: [], recall: [], recallIssues: [], seasonal: [], thinSeasonal: [], summary: '' };
     return { ...(lastAudit() ?? empty), running: auditRunning(), progress: auditProgress() };
   });
   // nightly at about 04:10 server time, with whichever admin session is signed in (a page build needs one)
@@ -545,7 +545,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (now.getHours() !== 4 || now.getMinutes() < 10 || now.getMinutes() >= 20 || auditNight === now.toDateString() || auditRunning()) return;
     auditNight = now.toDateString();
     const admin = [...catalog.sessions.values()].find((x) => x.profile.isAdmin);
-    void (admin ? Promise.resolve(admin) : catalog.auditSession().catch(() => undefined)).then((who) => (who ? runCatalogAudit(catalog, who) : undefined)).then((r) => { if (r) app.log.info({ audit: r.summary }, 'catalog audit'); }).catch(() => undefined);
+    void (admin ? Promise.resolve(admin) : catalog.auditSession().catch(() => undefined)).then((who) => (who ? runCatalogAudit(catalog, who) : undefined)).then((r) => { if (r) app.log.info({ audit: r.summary, recallIssues: r.recallIssues }, 'catalog audit'); }).catch(() => undefined);
   }, 5 * 60_000).unref();
   // and once after every start, as soon as an admin is signed in: a new build's collections are read the same night, with the seasonal
   // tiles' titles written to the log (what each holiday page shows, checkable without a screen)
@@ -562,7 +562,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     }).then((r) => {
       if (!r) return;
       app.log.info({ pageSizes: r.pages.map((x) => `${x.page}: ${x.rows} rows, ${x.titles} titles`) }, 'catalog audit pages');
-      app.log.info({ audit: r.summary, thinSeasonal: r.thinSeasonal, seeAllIssues: r.seeAllIssues, searchIssues: r.searchIssues, serviceTotals: r.serviceTotals.map((x) => `${x.service}: TMDB ${x.tmdbMovies} movies + ${x.tmdbShows} shows; page ${x.onPage}; See all ${x.reachable ? 'ok' : 'EMPTY'} (${x.seeAllTotal} titles; search says ${x.searchTotal})`), library: r.library, findable: (catalog as unknown as { findableStats?: () => unknown }).findableStats?.(), collectionCounts: r.collections.filter((c) => /^(bbc|hbo|nat|fx|amc|show|starz|adult|nick|cartoon|disney|pixar|marvel|ghibli|a24)/.test(c.id)).map((c) => `${c.id}: ${c.titles}`), thinCollections: r.thinCollections, badPages: r.pages.filter((x) => x.error || x.problems.length).map((x) => ({ page: x.page, error: x.error, thinRows: x.thinRows, problems: x.problems.slice(0, 8) })) }, 'catalog audit (boot)');
+      app.log.info({ audit: r.summary, recallIssues: r.recallIssues, thinSeasonal: r.thinSeasonal, seeAllIssues: r.seeAllIssues, searchIssues: r.searchIssues, serviceTotals: r.serviceTotals.map((x) => `${x.service}: TMDB ${x.tmdbMovies} movies + ${x.tmdbShows} shows; page ${x.onPage}; See all ${x.reachable ? 'ok' : 'EMPTY'} (${x.seeAllTotal} titles; search says ${x.searchTotal})`), library: r.library, findable: (catalog as unknown as { findableStats?: () => unknown }).findableStats?.(), collectionCounts: r.collections.filter((c) => /^(bbc|hbo|nat|fx|amc|show|starz|adult|nick|cartoon|disney|pixar|marvel|ghibli|a24)/.test(c.id)).map((c) => `${c.id}: ${c.titles}`), thinCollections: r.thinCollections, badPages: r.pages.filter((x) => x.error || x.problems.length).map((x) => ({ page: x.page, error: x.error, thinRows: x.thinRows, problems: x.problems.slice(0, 8) })) }, 'catalog audit (boot)');
       for (const c of r.seasonal) app.log.info({ seasonal: c.id, day: c.day, n: c.titles, sample: c.sample.join(' | ') }, 'seasonal tile');
     }).catch(() => undefined);
   }, 60_000).unref();

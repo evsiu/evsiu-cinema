@@ -190,6 +190,13 @@ describe('GET /api/collections/:id (BFF)', () => {
     expect(again.json().row.items.length).toBe(row.items.length);
     expect(ms).toBeLessThan(50);
   });
+  it('a collection page is the whole list: a full answer says hasMore, a short one (the end of the list) does not', async () => {
+    const small = (await get('/api/collections/superhero?date=2026-10-20&limit=4', sid)).json() as { row: Row; hasMore: boolean };
+    expect(small.row.items.length).toBeGreaterThanOrEqual(4);
+    expect(small.hasMore).toBe(true);
+    const laika = (await get('/api/collections/laika?limit=100', sid)).json() as { row: Row | null; hasMore: boolean };
+    expect(laika.hasMore).toBe(false);
+  });
   it('Movies / Shows: one kind only', async () => {
     const m = (await get('/api/collections/westerns?kind=movie', sid)).json().row as Row;
     for (const i of m.items) expect(i.title.kind).toBe('movie');

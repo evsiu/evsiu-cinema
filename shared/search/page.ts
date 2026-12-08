@@ -3,6 +3,7 @@
 import { genreById } from '../genres';
 import type { Person, SearchPage, SearchPlace, SearchQuery, SearchResults, ThemeChip, ThemeList, TitleSummary } from '../types';
 import { fuzzyScore } from './fuzzy';
+import { fold } from './text';
 import { genreMatches } from './genre-match';
 import { suggestThemes, type Hit, type SearchDoc } from './engine';
 import { isOnNas } from '../filters';
@@ -26,10 +27,13 @@ export function sortHits(xs: Hit[], sort: NonNullable<SearchQuery['sort']>): Hit
   }
 }
 
+const personKey = (x: string) => fold(x).replace(/^the /, '');
+/** people whose name is the query, starts with it, or holds it as whole words (a typo of a full name still counts), best first */
 export function rankPeople(q: string, people: Person[]): Person[] {
+  const k = ` ${personKey(q)} `;
   return people
-    .map((p) => ({ p, s: fuzzyScore(q, p.name) }))
-    .filter((x) => x.s > 0.5)
+    .map((p) => ({ p, s: ` ${personKey(p.name)} `.includes(k) ? Math.max(0.9, fuzzyScore(q, p.name)) : fuzzyScore(q, p.name) }))
+    .filter((x) => x.s >= 0.8)
     .sort((a, b) => b.s - a.s)
     .slice(0, 12)
     .map((x) => x.p);
@@ -109,7 +113,10 @@ export function buildSearchPage(i: PageInput): SearchPage {
       if (all.length < 3 && i.didYouMean) out.didYouMean = i.didYouMean;
       const top = all[0];
       const best = out.people[0];
-      if (best && fuzzyScore(i.text, best.name) >= 0.85) out.top = { type: 'person', person: best };
+      // the top hit is a person only when the query IS their name ("tom hanks"), never because a nickname contains it ("Douglas 'Top Gun' Martins")
+      const exactPerson = best && personKey(best.name) === personKey(i.text);
+      const exactTitle = top && personKey(top.doc.title) === personKey(i.text);
+      if (exactPerson && !exactTitle) out.top = { type: 'person', person: best };
       else if (top && top.score >= 12) out.top = { type: 'title', title: top.doc.ref as TitleSummary };
     }
   }

@@ -62,7 +62,7 @@ import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from './pipeline/episodeget';
 import { arrStatusConfigFromEnv } from './arr/arrstatus';
 import { ArrTruth, type TruthIndex } from './arr/arrtruth';
-import { tmdbUnreleased, unreleasedFrom } from '../../shared/release-gate';
+import { isUnreleased, tmdbUnreleased, unreleasedFrom } from '../../shared/release-gate';
 import { Researcher, researchConfigFromEnv } from './pipeline/research';
 import { Coalescer } from './pipeline/prepare-gate';
 import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from './pipeline/release-prefilter';
@@ -274,6 +274,19 @@ export class LiveCatalog {
       notAvailable: (ts) => (onlyAvailable() ? this.findable.knownMissing(ts) : new Set<string>()), warm: (ts) => { if (onlyAvailable()) this.findable.warm(ts); }, confirmed: (ts) => this.findable.confirmed(ts),
       providers: () => (this.merged ? (this.merged.providers() as Promise<Record<string, number[]>>) : Promise.resolve({})), region: cfg.catalog.region,
       mapSeerr: (r) => this.mapSeerr(r, undefined as unknown as Session), kidsSafe: (sess, ts) => this.kidsSafe(sess as unknown as Session, ts),
+      // a studio / franchise named in a search: exactly the titles its brand page lists (same collections, same availability rules)
+      collectionTitles: async (sess, ids) => {
+        const rows = await Promise.all(ids.map((id) => this.collectionRow(sess as unknown as Session, id, { limit: 100 }).then((r) => r.row?.items ?? [], () => [])));
+        const seen = new Set<string>();
+        return rows.flat().map((it) => it.title).filter((t): t is TitleSummary => !!t && !seen.has(t.id) && !!seen.add(t.id));
+      },
+      // a person named in a search: what they acted in, voiced, directed, wrote or created (not appearances as themselves, cameos or archive footage), best known first
+      personTitles: async (sess, tmdbId) => {
+        const p = await this.person(sess as unknown as Session, tmdbPersonId(tmdbId));
+        const keep = new Set(['Actor', 'Voice actor', 'Director', 'Writer', 'Creator']);
+        const seen = new Set<string>();
+        return p.credits.filter((c) => c.cls && keep.has(c.cls.label) && !seen.has(c.title.id) && !!seen.add(c.title.id)).map((c) => c.title).sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
+      },
     });
     this.merged = seerr ? new MergedCatalog(seerr, this.cache, cfg.catalog, fetchImpl) : null;
     this.warmer = warmer ?? new Warmer(warmConfigFromEnv());
@@ -937,6 +950,12 @@ export class LiveCatalog {
         }
         // `shown` is keyed by title, so a title that sits in several rows would carry the last row's chart position; each row keeps its own
         const title = { ...kept, providers: t.providers, official: t.official };
+        // "show only titles that are actually available": a film or series that is not out yet belongs in Coming Soon (and on a studio's or
+        // collection's own page, greyed with its date), never in Trending, a genre row or a service row
+        if (r.id !== 'coming-soon' && !r.id.startsWith('col-') && isUnreleased(title)) {
+          drop('not released yet (listed in Coming Soon)');
+          continue;
+        }
         // a Top 10 always shows all ten places (a title not on the NAS yet just reads "Available" / request): no skipped numbers
         if (okIds && r.id !== 'coming-soon' && r.layout !== 'top10' && !okIds.has(title.id)) {
           drop('not findable on any indexer (STREAM_AVAILABLE_ONLY)');
@@ -1033,7 +1052,17 @@ export class LiveCatalog {
     const tmdb = Number(it.ProviderIds?.Tmdb);
     const rec = await this.cs!.recommendations('movie', tmdb, s.seerrUserId).catch(() => null);
     if (!rec?.results.length) return null;
-    return { id: `byw-${tmdb}`, title: `Because you watched ${it.Name}`, layout: 'poster', items: (await this.kidsSafe(s, await this.mapSeerr(rec.results, s), deadline, onPartial)).map((title) => ({ title })) };
+    const titles = await this.playableOnly(await this.kidsSafe(s, await this.mapSeerr(rec.results, s), deadline, onPartial));
+    if (!titles.length) return null;
+    return { id: `byw-${tmdb}`, title: `Because you watched ${it.Name}`, layout: 'poster', items: titles.map((title) => ({ title })) };
+  }
+
+  /** recommendations list only what can be watched: nothing announced and not out yet, and (STREAM_AVAILABLE_ONLY) only what an indexer has */
+  private async playableOnly(list: TitleSummary[]): Promise<TitleSummary[]> {
+    const out = list.filter((t) => !isUnreleased(t));
+    if (!onlyAvailable() || !out.length) return out;
+    const ok = await this.findable.filter(out, 2500);
+    return out.filter((t) => ok.has(t.id));
   }
 
   genres(): Genre[] {
@@ -1350,7 +1379,7 @@ export class LiveCatalog {
       const d = det as { genres?: { name: string }[]; releaseDate?: string; firstAirDate?: string } | null;
       const year = Number((d?.releaseDate ?? d?.firstAirDate ?? '').slice(0, 4)) || undefined;
       const ranked = rankRelated({ id, genres: (d?.genres ?? []).map((g) => g.name), year, kind: pid.kind === 'movie' ? 'movie' : 'show' }, recs, like);
-      return await this.kidsSafe(s, ranked);
+      return await this.playableOnly(await this.kidsSafe(s, ranked));
     }
     if (pid.src === 'jf') return this.kidsSafe(s, (await this.jf.similar(s.token, s.userId, pid.itemId)).map(fromJellyfin));
     return [];

@@ -13,6 +13,10 @@ const WEIGHT: Record<FieldName, number> = { title: 10, orig: 7, tags: 6, keyword
 const FIELD_NAMES = Object.keys(FIELD) as FieldName[];
 /** the fields a "weak" theme word may match in: never a long overview alone */
 const WEAK_MASK = FIELD.title | FIELD.orig | FIELD.tags | FIELD.keywords | FIELD.collection;
+/** where a word that only resembles the query (a prefix while typing, a typo) may match: names, never an overview ("marvel" is not "marvelous" in a plot summary) */
+const LOOSE_MASK = FIELD.title | FIELD.orig | FIELD.people | FIELD.collection;
+/** fields that alone never make a multi-word query match unless the words appear there as the phrase typed */
+const PROSE = FIELD.overview | FIELD.tagline | FIELD.genres;
 
 export interface SearchDoc {
   id: string;
@@ -222,8 +226,9 @@ export class SearchIndex {
   private term(term: string, fieldMask: number, prefix: boolean): Map<number, { s: number; mask: number }> {
     const m = new Map<number, { s: number; mask: number }>();
     for (const [w, q] of this.expand(term, prefix)) {
+      const fm = q < 1 ? fieldMask & LOOSE_MASK : fieldMask;
       for (const p of this.post.get(w) ?? []) {
-        const mask = p.mask & fieldMask;
+        const mask = p.mask & fm;
         if (!mask) continue;
         let best = 0;
         for (const f of FIELD_NAMES) if (mask & FIELD[f]) best = Math.max(best, WEIGHT[f]);
@@ -289,7 +294,8 @@ export class SearchIndex {
       for (const th of c.themes) {
         const gset = new Set((th.genres ?? []).map((g) => g.toLowerCase()));
         this.docs.forEach((d, i) => {
-          const viaTmdb = d.themes?.includes(th.id);
+          const viaLang = !!th.nonEnglish && !!d.ref.language && d.ref.language !== 'en' && d.ref.language !== 'xx';
+          const viaTmdb = d.themes?.includes(th.id) || viaLang;
           const viaGenre = gset.size > 0 && d.genres.some((g) => gset.has(g.toLowerCase()));
           if (!viaTmdb && !(viaGenre && th.genreOnly)) return;
           const s = viaTmdb ? WEIGHT.keywords * 0.9 : WEIGHT.genres * 0.6;
@@ -320,6 +326,11 @@ export class SearchIndex {
           s += v.s;
           mask |= v.mask;
           for (const t of v.themes) th.add(t);
+        }
+        // "star wars" in a plot summary means the phrase, not "a star" somewhere and "a war" elsewhere
+        if (cq.terms.length > 1 && !th.size && !(mask & ~PROSE)) {
+          const prose = ` ${fold(`${doc.overview ?? ''} ${doc.tagline ?? ''}`)} `;
+          if (!prose.includes(` ${cq.folded} `)) continue;
         }
         s *= n / per.length;
         const ft = this.foldedTitles[i] ?? '';
