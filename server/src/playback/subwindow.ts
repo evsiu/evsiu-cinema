@@ -1,0 +1,140 @@
+// Fast text subtitles: the cues around the playback position, read straight from the file.
+//
+// Jellyfin turns an embedded text subtitle into a file by reading the WHOLE video once (all its text tracks in one ffmpeg pass,
+// SubtitleEncoder): on a 42 GB film that sits on Usenet behind AltMount the first pick showed nothing for over a minute
+// (Spider-Man, 9 Dec: 80 s), and on a cold file it can take much longer. Subtitles are interleaved with the picture, so the cues
+// for minute 40 sit next to minute 40's video. Here each request reads one short window (WIN_SEC) of the file from the playback
+// position — bytes the player reads anyway, so they are usually already in the mount's cache — and answers with that window's
+// cues as WebVTT, with the file's own (absolute) timestamps. The web player asks for the window it is in and the next one.
+import { spawn } from 'node:child_process';
+import { LEAD_SEC, parseVtt, WIN_SEC, type Cue } from '../../../shared/subs/cuewindow';
+
+export { WIN_SEC, LEAD_SEC, parseVtt, type Cue };
+
+/** the file-level ffmpeg specifier ('s:N') of Jellyfin subtitle stream `index`: its position among the file's own text/image subtitle
+ *  streams (external .srt files next to the video are numbered by Jellyfin too, but are not inside the file) */
+export function fileSubSpec(streams: { Type?: string | null; Index?: number; IsExternal?: boolean | null }[], index: number): string | undefined {
+  const own = streams.filter((x) => x.Type === 'Subtitle' && !x.IsExternal && typeof x.Index === 'number').sort((a, b) => a.Index! - b.Index!);
+  const n = own.findIndex((x) => x.Index === index);
+  return n < 0 ? undefined : `s:${n}`;
+}
+
+/** text codecs ffmpeg turns into WebVTT cleanly (ASS keeps its own renderer; image formats can't be text) */
+export const WINDOW_CODECS = new Set(['subrip', 'srt', 'webvtt', 'vtt', 'mov_text', 'text']);
+
+const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+function stamp(s: number): string {
+  const ms = Math.max(0, Math.round(s * 1000));
+  return `${pad(Math.floor(ms / 3_600_000))}:${pad(Math.floor(ms / 60_000) % 60)}:${pad(Math.floor(ms / 1000) % 60)}.${pad(ms % 1000, 3)}`;
+}
+export function vttOf(cues: Cue[]): string {
+  return ['WEBVTT', '', ...cues.map((c) => `${stamp(c.start)} --> ${stamp(c.end)}\n${c.text}\n`)].join('\n');
+}
+
+/** the cues of window `win` ([win*WIN_SEC, (win+1)*WIN_SEC)): a cue belongs to the window it starts in, or to the first one when it began
+ *  before the read (still on screen at the window's start) */
+export function windowCues(cues: Cue[], win: number): Cue[] {
+  const a = win * WIN_SEC;
+  const b = a + WIN_SEC;
+  const seen = new Set<string>();
+  return cues
+    .filter((c) => c.end > a && c.start < b && (c.start >= a || c.end > a))
+    .filter((c) => {
+      const k = `${c.start}|${c.text}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    })
+    .sort((x, y) => x.start - y.start);
+}
+
+export function windowArgs(file: string, spec: string, win: number): string[] {
+  const a = win * WIN_SEC;
+  // -copyts: the cues keep the file's own timestamps (what the player's clock shows); -to stops at the window's end, so only the
+  // window's stretch of the file is read
+  return ['-hide_banner', '-loglevel', 'error', '-nostdin', '-copyts', '-ss', String(Math.max(0, a - LEAD_SEC)), '-i', file, '-map', `0:${spec}`, '-to', String(a + WIN_SEC), '-c:s', 'webvtt', '-f', 'webvtt', 'pipe:1'];
+}
+
+export interface SubWindowOptions {
+  ffmpeg?: string;
+  /** windows read at once (all viewers) */
+  maxJobs?: number;
+  /** windows kept in memory */
+  keep?: number;
+  /** a window that takes longer is cut there: its cues so far are kept (a long quiet stretch must not read on and on) */
+  timeoutMs?: number;
+  run?: (args: string[], timeoutMs: number) => Promise<{ out: string; complete: boolean }>;
+}
+
+/** reads windows with ffmpeg; same window asked twice = one read; the last `keep` windows stay in memory */
+export class SubWindows {
+  private cache = new Map<string, string>();
+  private inflight = new Map<string, Promise<string | null>>();
+  private running = 0;
+  private queue: (() => void)[] = [];
+  stats = { reads: 0, hits: 0, failed: 0 };
+  constructor(private o: SubWindowOptions = {}) {}
+
+  read(file: string, spec: string, win: number): Promise<string | null> {
+    const key = `${file}|${spec}|${win}`;
+    const hit = this.cache.get(key);
+    if (hit !== undefined) {
+      this.stats.hits++;
+      this.cache.delete(key);
+      this.cache.set(key, hit);
+      return Promise.resolve(hit);
+    }
+    const had = this.inflight.get(key);
+    if (had) return had;
+    const p = this.slot()
+      .then(() => (this.o.run ?? runFfmpeg(this.o.ffmpeg ?? 'ffmpeg'))(windowArgs(file, spec, win), this.o.timeoutMs ?? 20_000))
+      .then(({ out, complete }) => {
+        this.stats.reads++;
+        const vtt = vttOf(windowCues(parseVtt(out), win));
+        // a window cut short is served but not kept: the next ask reads it again (by then the mount has more of it cached)
+        if (complete) this.cache.set(key, vtt);
+        while (this.cache.size > (this.o.keep ?? 400)) this.cache.delete(this.cache.keys().next().value as string);
+        return vtt;
+      })
+      .catch(() => {
+        this.stats.failed++;
+        return null;
+      })
+      .finally(() => {
+        this.inflight.delete(key);
+        this.running--;
+        this.queue.shift()?.();
+      });
+    this.inflight.set(key, p);
+    return p;
+  }
+
+  private slot(): Promise<void> {
+    if (this.running < (this.o.maxJobs ?? 4)) {
+      this.running++;
+      return Promise.resolve();
+    }
+    return new Promise((r) => this.queue.push(() => (this.running++, r())));
+  }
+}
+
+function runFfmpeg(bin: string) {
+  return (args: string[], timeoutMs: number): Promise<{ out: string; complete: boolean }> =>
+    new Promise((resolve, reject) => {
+      const proc = spawn(bin, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+      const chunks: Buffer[] = [];
+      let cut = false;
+      const t = setTimeout(() => {
+        cut = true;
+        proc.kill('SIGKILL');
+      }, timeoutMs);
+      proc.stdout.on('data', (c: Buffer) => chunks.push(c));
+      proc.on('error', (e) => (clearTimeout(t), reject(e)));
+      proc.on('close', (code) => {
+        clearTimeout(t);
+        // cut short: what was read so far still counts (the rest of the window is asked again later)
+        if (code === 0 || cut) resolve({ out: Buffer.concat(chunks).toString('utf8'), complete: !cut });
+        else reject(new Error(`ffmpeg exited ${code}`));
+      });
+    });
+}

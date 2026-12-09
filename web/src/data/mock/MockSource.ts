@@ -46,7 +46,7 @@ import type { IndexEntry } from '../../../../shared/search/local-index';
 import { describeQualityPath, planPlayback, audioLabel, codecLabel, rangeLabel, resLabel, type SourceInfo } from '../../../../shared/quality/path';
 import { LINE_PROFILES, planStart, syntheticTrace, type LineProfile } from '../../../../shared/quality/smartstart';
 import { applyStreamingQuality, type MediaCaps } from '../../../../shared/quality/caps';
-import { categoryOf, effectivePrefs, rememberCategory } from '../../../../shared/title-prefs';
+import { effectivePrefs, rememberOriginal } from '../../../../shared/title-prefs';
 import { currentCaps } from '../../quality/detect';
 import { MockTogether } from './together';
 import { upNextRow } from '../../../../shared/upnext';
@@ -600,7 +600,7 @@ export class MockSource implements CinemaSource {
       nextEpisodeId = (eps.find((e) => e.user?.progress) ?? eps.find((e) => !e.user?.played && e.availability.state === 'ready') ?? eps[0])?.id;
     }
     const out: TitleDetail = { ...t, ...withUser, seasons, nextEpisodeId, ...mockFacts(t, seasons), ...(t.id === 'm-meridian' ? { audioLangCodes: ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'pl', 'sv'], subtitleLangCodes: ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'pl', 'sv', 'nl', 'da', 'fi', 'no', 'tr', 'ar'] } : {}), lanes: t.kind === 'movie' ? this.lanes(t) : undefined, collectionId: t.collection ? `col-${t.collection}` : undefined };
-    rememberCategory(out.id, categoryOf(out));
+    rememberOriginal(out.id, out.facts?.originalLang ?? out.facts?.originalLanguage);
     const nasLeaves = this.nasLeavesFor(out);
     return nasLeaves ? { ...out, nasLeaves } : out;
   }

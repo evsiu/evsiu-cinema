@@ -101,6 +101,7 @@ import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-mo
 import { allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, withAudioRenditions } from './playback/audiohls';
+import { SubWindows } from './playback/subwindow';
 import { envNum } from './speed';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './security/hardening';
 import { buildReport, serverBuild } from './buildinfo';
@@ -1510,6 +1511,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     for (const end of flowing.get(sid) ?? []) end();
     flowing.delete(sid);
   };
+  const subWindows = new SubWindows({ maxJobs: envNum(process.env, 'SUB_WINDOW_JOBS', 4) });
   const audioSidecar = new AudioSidecar({ cacheDir: cfg.cacheDir, maxJobs: envNum(process.env, 'AUDIO_SIDECAR_JOBS', 4), readRate: envNum(process.env, 'AUDIO_SIDECAR_READRATE', 4) });
   app.addHook('onClose', async () => audioSidecar.close());
   const HLS_TYPE = 'application/vnd.apple.mpegurl';
@@ -1569,6 +1571,16 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (tunnel(req) && cfg.tunnelStreaming === 'block') return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
     const rest = req.params['*'];
     const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    // fast text subtitles (server/src/playback/subwindow.ts): one window of cues read from the file at the playback position
+    const sw = /^evsiu\/s\/(\d+)\/(\d+)\.vtt$/.exec(rest);
+    if (sw) {
+      const spec = pt.subs?.map[Number(sw[1])];
+      if (!pt.subs || !spec) return reply.code(404).send({ error: 'No such subtitle track' });
+      catalog.streamActive(s, pt.playSessionId);
+      const vtt = await subWindows.read(pt.subs.file, spec, Number(sw[2]));
+      if (vtt === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
+      return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vtt);
+    }
     // gapless audio languages (server/src/playback/audiohls.ts): the master playlist and the per-language audio renditions
     if (rest.startsWith('evsiu/')) return evsiuAudio(req, reply, pt, s, rest);
     // security review 2026-10: no encoded dot segments / backslashes / query smuggled into the path — the normalized

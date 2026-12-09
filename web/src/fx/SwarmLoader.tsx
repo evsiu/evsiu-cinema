@@ -66,6 +66,8 @@ export interface SwarmLoaderProps {
   progress?: number | null;
   /** same-origin image URL the colours are taken from */
   art?: string;
+  /** the colours themselves (wins over `art`): the player's loader over a paused frame (loaderPalette.contentPalette) */
+  palette?: string[];
   failed?: boolean;
   /** the work finished: the swarm merges, pops and settles green */
   ready?: boolean;
@@ -84,10 +86,11 @@ export interface SwarmLoaderProps {
   onFinished?: () => void;
 }
 
-export function SwarmLoader({ size = 64, label = 'Loading', progress, art, failed = false, ready = false, stalled = false, shedSeq = 0, taskKey = '', variant = TIGHT, className = '', fx, onFinished }: SwarmLoaderProps) {
+export function SwarmLoader({ size = 64, label = 'Loading', progress, art, palette: given, failed = false, ready = false, stalled = false, shedSeq = 0, taskKey = '', variant = TIGHT, className = '', fx, onFinished }: SwarmLoaderProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [gen, setGen] = useState(0); // only bumped when WebGL could not start (a fresh canvas for the vector renderer), before the first paint
-  const [palette, setPalette] = useState<string[]>(() => cachedPalette(art) ?? DEFAULT_PALETTE);
+  const [artPal, setPalette] = useState<string[]>(() => cachedPalette(art) ?? DEFAULT_PALETTE);
+  const palette = given && given.length ? given : artPal;
   const state: LoaderState = failed ? 'failed' : ready ? 'ready' : 'run';
   const input = useRef<SwarmInput>({ progress: null, state: 'run', stalled: false, palette, shedSeq, taskKey, motion: 'full' });
   input.current = { ...input.current, progress: progress ?? null, state, stalled, palette, shedSeq, taskKey };

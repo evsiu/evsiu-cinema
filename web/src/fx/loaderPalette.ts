@@ -89,3 +89,64 @@ export function loaderPalette(a: ArtAnalysis, min = 3): string[] {
   ];
 }
 
+
+/**
+ * What sits right behind a loader drawn over a paused frame: the patch under it (the centre of the picture), as the screen shows it
+ * (the frame's own dim and the soft scrim behind the loader already applied). `hi` is the 90th-percentile luminance of that patch as a
+ * grey: the bright end of what the bubbles can land on, not the average, so a bright window in a dark room still counts.
+ */
+export interface Behind {
+  /** grey (#rrggbb) at the patch's 90th-percentile luminance */
+  hi: string;
+  /** the patch's colour analysis (hue for frames whose title art has none) */
+  tone: ArtAnalysis;
+}
+
+/** the centre patch of a w x h RGBA sample, times `dim` (0..1, the frame dim and scrim together) */
+export function behindOf(rgba: ArrayLike<number>, w: number, h: number, dim = 1, frac = 0.34): Behind {
+  const x0 = Math.floor((w * (1 - frac)) / 2), x1 = Math.ceil((w * (1 + frac)) / 2);
+  const y0 = Math.floor((h * (1 - frac)) / 2), y1 = Math.ceil((h * (1 + frac)) / 2);
+  const patch: number[] = [];
+  const lums: number[] = [];
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      const i = (y * w + x) * 4;
+      const r = (rgba[i] ?? 0) * dim, g = (rgba[i + 1] ?? 0) * dim, b = (rgba[i + 2] ?? 0) * dim;
+      patch.push(r, g, b, 255);
+      lums.push(luminance(`#${hex2(r / 255)}${hex2(g / 255)}${hex2(b / 255)}`));
+    }
+  lums.sort((a, b) => a - b);
+  const p90 = lums.length ? lums[Math.min(lums.length - 1, Math.floor(lums.length * 0.9))]! : 0;
+  return { hi: greyOf(p90), tone: analyseRgba(patch) };
+}
+
+/** the sRGB grey whose relative luminance is `l` */
+export function greyOf(l: number): string {
+  const v = l <= 0.0031308 ? l * 12.92 : 1.055 * Math.pow(l, 1 / 2.4) - 0.055;
+  const h = hex2(v);
+  return `#${h}${h}${h}`;
+}
+
+/**
+ * The player's loader colours. Hue: the title's own colour (its art, the same family the Preparing screen used), else the frame's, else a
+ * cool tint. Lightness: pushed until the main colour clears `min` contrast against the BRIGHT end of what is really behind the bubbles
+ * (Behind.hi), so they stay visible on any frame. No frame (a first start on black): checked against black.
+ */
+export type LoaderTone = 'vivid' | 'soft' | 'white';
+export function contentPalette(art: ArtAnalysis | null, behind: Behind | null, min = 3, tone: LoaderTone = 'vivid'): string[] {
+  const hueSrc = art && !art.gray ? art : behind && !behind.tone.gray ? behind.tone : (art ?? behind?.tone ?? null);
+  const bg = behind ? behind.hi : '#000000';
+  const a: ArtAnalysis = { hue: hueSrc?.hue ?? 210, gray: hueSrc?.gray ?? true, avgL: luminance(bg), avgHex: bg };
+  if (tone === 'soft') return loaderPalette(a, min);
+  const dark = a.avgL < 0.3;
+  if (tone === 'white') return [lift(a.hue, 10, dark ? 94 : 12, bg, min), lift(a.hue, 6, dark ? 88 : 18, bg, min), lift(a.hue, 14, dark ? 82 : 22, bg, min), dark ? '#ffffff' : '#0b0b0d'];
+  // vivid: the strongest colour of the title's hue that still clears `min`: start at a saturated mid lightness and lift only as far as needed
+  const s = a.gray ? 45 : 94;
+  const base = dark ? 56 : 42;
+  return [
+    lift(a.hue, s, base, bg, min),
+    lift(a.hue + 22, s, base + (dark ? 6 : -4), bg, min),
+    lift(a.hue - 22, s, base + (dark ? 2 : -2), bg, min),
+    lift(a.hue, Math.max(20, s - 30), base + (dark ? 26 : -14), bg, min),
+  ];
+}
