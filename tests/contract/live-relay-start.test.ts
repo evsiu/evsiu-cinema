@@ -13,6 +13,9 @@ import { loadConfig } from '../../server/src/config';
 import { IDS, CHANNEL_IDS } from '../fixtures/jellyfin';
 import { startFakeHlsOrigin, type FakeOrigin } from '../helpers/fake-hls-origin';
 import { startFakes } from './fakes';
+import { createServer, type Server } from 'node:http';
+import { gzipSync } from 'node:zlib';
+import { relayPath } from '../../server/src/live/livehls';
 
 process.env.NODE_ENV = 'test';
 let fakes: Awaited<ReturnType<typeof startFakes>>;
@@ -20,6 +23,10 @@ let origin: FakeOrigin;
 let app: FastifyInstance;
 let catalog: NonNullable<Awaited<ReturnType<typeof buildApp>>['catalog']>;
 let sid = '';
+/** an origin like Pluto TV's CDN: the AES key is labelled a playlist and gzipped (content-length = the gzipped size) */
+const KEY = Buffer.from('3a566e8f0a5eec689e8e6801f8c8ff73', 'hex');
+let keyServer: Server;
+let keyUrl = '';
 const H = () => ({ 'x-evsiu-session': sid });
 const L = { ladder: [800_000, 4_500_000], segDur: 4, windowSegs: 8, segBytes: 20_000 };
 const hitsOf = (re: RegExp) => origin.hits.filter((h) => re.test(h.path)).length;
@@ -34,11 +41,19 @@ beforeAll(async () => {
     CACHE_DIR: mkdtempSync(join(tmpdir(), 'evsiu-liverelay-')), WEB_DIR: '/nonexistent',
   });
   // "x.origin.test" -> the fake HLS origin on loopback; everything else (the fake Jellyfin / Seerr) as usual
+  keyServer = createServer((req, res) => {
+    const z = gzipSync(KEY);
+    res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl', 'content-encoding': 'gzip', 'content-length': String(z.length) });
+    res.end(z);
+  });
+  await new Promise<void>((ok) => keyServer.listen(0, '127.0.0.1', () => ok()));
+  keyUrl = `http://127.0.0.1:${(keyServer.address() as { port: number }).port}`;
   const realFetch = fetch;
   const fetchImpl = ((input: unknown, init?: RequestInit) => {
     const u = typeof input === 'string' ? input : input instanceof URL ? input.toString() : (input as Request).url;
     const m = /^http:\/\/([a-z0-9]+)\.origin\.test(\/.*)?$/.exec(u);
     if (!m) return realFetch(input as never, init);
+    if (m[1] === 'keys') return realFetch(`${keyUrl}${m[2] ?? ''}`, init).then((r) => (Object.defineProperty(r, 'url', { value: u }), r));
     // (the response must report the public URL: the relay builds the player's links from it)
     return realFetch(`${origin.url}/${m[1]}${m[2] ?? ''}`, init).then((r) => (Object.defineProperty(r, 'url', { value: u }), r));
   }) as typeof fetch;
@@ -49,6 +64,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await app?.close();
   await origin?.close();
+  keyServer?.close();
   await fakes?.close();
 });
 
@@ -284,5 +300,15 @@ describe('live tile previews (the Live strip)', () => {
     expect(org).toBeUndefined(); // (without an IPTV org the warm endpoint answers 202 off; this checks it accepts the preview flag)
     const r = await app.inject({ method: 'POST', url: '/api/live/warm', headers: H(), payload: { name: 'Desert 3', preview: true } });
     expect(r.statusCode).toBe(202);
+  });
+
+  it('an AES key its origin labels a playlist and gzips (Pluto TV) is passed through as the 16 key bytes, not refused as "Not a playlist"', async () => {
+    const { session } = await tune(['best']);
+    const tok = /\/api\/livehls\/([^/]+)\//.exec(session.url)![1]!;
+    const r = await app.inject({ method: 'GET', url: relayPath('/api/livehls', tok, 'http://keys.origin.test/live/v1/prd/Ch/ts_aes/1796740867.key') });
+    expect(r.statusCode).toBe(200);
+    expect(r.rawPayload.equals(KEY)).toBe(true);
+    expect(r.headers['content-type']).toBe('application/octet-stream');
+    expect(r.headers['content-length']).not.toBe(String(gzipSync(KEY).length)); // never the encoded size of a decoded body
   });
 });

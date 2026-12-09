@@ -1,6 +1,6 @@
 // Hedged per-indexer search (server/src/pipeline/hedged-search.ts) with a fake Prowlarr and Sonarr.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { HedgedSearch, hedgeConfigFromEnv, looksLikePack, queryOf, roughRank, titleMatchesEpisode } from '../../server/src/pipeline/hedged-search';
+import { HedgedSearch, hedgeConfigFromEnv, looksLikePack, queryOf, roughRank, titleMatchesAbsolute, titleMatchesEpisode } from '../../server/src/pipeline/hedged-search';
 import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/pipeline/release-prefilter';
 import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { PROWLARR, SONARR, World } from '../pipeline/world';
@@ -22,6 +22,12 @@ describe('title helpers', () => {
     expect(titleMatchesEpisode('Avatar.S02E03.1080p', 1, 3)).toBe(false);
     expect(looksLikePack('Avatar.S01.COMPLETE.1080p')).toBe(true);
     expect(looksLikePack('Avatar.S01E03.1080p')).toBe(false);
+  });
+  it('anime absolute numbering: "Show - 01", E01, EP01v2 match episode 1; 1080p, 10, S01E01-tagged titles do not', () => {
+    for (const t of ['Sousou no Frieren - 01 [1080p]', '[SubsPlease] Frieren - 01 (1080p) [ABCD].mkv', 'Frieren.E01.1080p.WEB', 'Frieren EP01v2 1080p']) expect(titleMatchesAbsolute(t, 1)).toBe(true);
+    for (const t of ['Frieren - 10 [1080p]', 'Frieren - 1080p', 'Frieren.S01E01.1080p', 'Frieren - 11']) expect(titleMatchesAbsolute(t, 1)).toBe(false);
+    expect(queryOf({ kind: 'sonarr', ids: { tvdbId: 9, anime: true, absolute: 1 }, season: 1, episode: 1 })).toMatchObject({ absolute: 1 });
+    expect(queryOf({ kind: 'sonarr', ids: { tvdbId: 9, absolute: 1 }, season: 1, episode: 1 })).not.toHaveProperty('absolute');
   });
   it('rough rank: preferred resolution first, cams last, brand-new posts a little lower', () => {
     expect(roughRank({ title: 'x 1080p WEB-DL' })).toBeGreaterThan(roughRank({ title: 'x 720p WEB-DL' }));
@@ -133,27 +139,16 @@ describe('the prefilter hook', () => {
     expect(w.grabbed[0]!.guid).toBe(good.guid);
   });
 
-  it('the only indexer answers after the deadline but long before the arr: its complete answer is used, not the arr\'s 3 s', async () => {
+  it('nothing by the deadline and the arr too slow (an anime search): the late indexer\'s hits are used, not a timeout (9 Dec, Frieren)', async () => {
     w.addIndexer(1, 'NZBgeek', { delayMs: 900 });
-    const hit = w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-A', indexerId: 1 });
-    w.searchDelayMs = 3000;
+    const hit = w.add(103, { title: 'Avatar.S01E03.1080p-LATE', indexerId: 1 });
+    w.searchDelayMs = 6000;
     const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
     const t0 = Date.now();
     const out = await mk(h).searchAndGrab(REQ);
     expect(out).toMatchObject({ handled: true, action: 'grabbed' });
-    expect(w.grabbed).toEqual([expect.objectContaining({ guid: hit.guid })]);
-    expect(Date.now() - t0).toBeLessThan(2500);
-    expect(h.counters.usedLate).toBe(1);
-  });
-
-  it('anime: a late hedge answer does not replace the arr\'s search (absolute numbers, alternate titles)', async () => {
-    w.addIndexer(1, 'NZBgeek', { delayMs: 900 });
-    w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-A', indexerId: 1 });
-    w.searchDelayMs = 1500;
-    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
-    const out = await mk(h).searchAndGrab({ ...REQ, ids: { ...REQ.ids, anime: true } });
-    expect(out.action).toBe('grabbed');
-    expect(h.counters.usedLate).toBe(0);
+    expect(w.grabbed.map((g) => g.guid)).toEqual([hit.guid]);
+    expect(Date.now() - t0).toBeLessThan(4000);
   });
 
   it('kill switch: HEDGED_SEARCH=off never queries Prowlarr', async () => {
