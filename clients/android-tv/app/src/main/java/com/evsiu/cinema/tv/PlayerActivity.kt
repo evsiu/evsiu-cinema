@@ -93,6 +93,7 @@ import com.evsiu.cinema.core.Frac
 import com.evsiu.cinema.core.FrameRateMatcher
 import com.evsiu.cinema.core.GuideRefresh
 import com.evsiu.cinema.core.KeyMap
+import com.evsiu.cinema.core.SelfFocus
 import com.evsiu.cinema.core.LiveAdPlanner
 import com.evsiu.cinema.core.LiveBuffer
 import com.evsiu.cinema.core.LiveBarSmoother
@@ -1213,12 +1214,17 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val seg = Segments.active(spec.segments, pos / 1000.0)
         if (seg != activeSegment) {
             activeSegment = seg
-            if (seg == null) skip.visibility = View.GONE else {
+            if (seg == null) {
+                skip.visibility = View.GONE
+                skipWantsFocus = false
+            } else {
                 skip.text = Segments.label(seg, spec.next != null)
                 skip.visibility = View.VISIBLE
-                if (controls.visibility != View.VISIBLE && panel.visibility != View.VISIBLE) skip.requestFocus()
+                skipWantsFocus = true
             }
         }
+        // Skip intro / the Up Next card take the focus by themselves only on a quiet tick (core SelfFocus): never in the instant after a key
+        takeSelfFocus()
         if (clock.due(now, p.isPlaying) && started) emit(PlayerEvents.PROGRESS)
         if (!started || closing) return
         // up next: the countdown card in the credits (core/UpNext.kt)
@@ -2047,10 +2053,28 @@ class PlayerActivity : TvActivity(), Player.Listener {
         upnextKicker.text = getString(R.string.next_episode_in, upNext.secondsLeft)
         upnext.visibility = View.VISIBLE
         skip.visibility = View.GONE
-        if (panel.visibility != View.VISIBLE) upnextPlay.requestFocus()
+        upnextWantsFocus = true
+        takeSelfFocus()
+    }
+
+    /** the remote's last key (any key): a card that appears right after it does not take the focus that key was meant for */
+    private var lastKeyAt = Long.MIN_VALUE / 2
+    private var skipWantsFocus = false
+    private var upnextWantsFocus = false
+
+    private fun takeSelfFocus() {
+        if (!SelfFocus.allowed(SystemClock.uptimeMillis(), lastKeyAt) || panel.visibility == View.VISIBLE) return
+        if (upnextWantsFocus) {
+            upnextWantsFocus = false
+            if (upnext.visibility == View.VISIBLE) upnextPlay.requestFocus()
+        } else if (skipWantsFocus) {
+            skipWantsFocus = false
+            if (skip.visibility == View.VISIBLE && controls.visibility != View.VISIBLE) skip.requestFocus()
+        }
     }
 
     private fun hideUpNext() {
+        upnextWantsFocus = false
         if (upnext.visibility != View.VISIBLE) return
         upnext.visibility = View.GONE
         if (activeSegment != null) skip.visibility = View.VISIBLE
@@ -2866,6 +2890,12 @@ class PlayerActivity : TvActivity(), Player.Listener {
     // Back is handled through OnBackInvokedCallback on API 33+ (TvActivity); this key path only serves Fire OS 7/8 (API 28–30).
     @android.annotation.SuppressLint("GestureBackNavigation")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            lastKeyAt = SystemClock.uptimeMillis()
+            // the viewer is driving: a card waiting to take the focus leaves it where the keys put it
+            skipWantsFocus = false
+            upnextWantsFocus = false
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
         // an ad is up (a channel's own break): the remote waits, like the web player's ad overlay
         if (adRun != null) return adKey(event)
