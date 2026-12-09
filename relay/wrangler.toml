@@ -1,0 +1,13 @@
+# Watch-party relay on Cloudflare's free plan (see relay/README.md). Deploy only after Edison's OK.
+name = "evsiu-party-relay"
+main = "worker.ts"
+compatibility_date = "2026-12-01"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "PartyRoom"
+
+# free plan: Durable Objects must use the SQLite storage backend
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PartyRoom"]

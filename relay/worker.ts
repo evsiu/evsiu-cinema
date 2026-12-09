@@ -1,0 +1,106 @@
+// Cloudflare Worker + Durable Object for the watch-party relay (free plan: SQLite-backed Durable Objects, WebSocket
+// hibernation). One Durable Object per room id; it keeps no storage beyond each socket's small attachment and a frame
+// counter. Deploy: relay/README.md.
+import { ROOM_ID, type RelayFrame } from '../shared/party';
+import { admit, farewell, receive, welcome, type Peer, type PeerState, type RoomHost } from './room';
+
+/* minimal ambient types, so this file type-checks without @cloudflare/workers-types */
+interface CfWebSocket {
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  serializeAttachment(v: unknown): void;
+  deserializeAttachment(): unknown;
+}
+interface DoState {
+  acceptWebSocket(ws: CfWebSocket): void;
+  getWebSockets(): CfWebSocket[];
+  storage: { get<T>(k: string): Promise<T | undefined>; put(k: string, v: unknown): Promise<void> };
+  blockConcurrencyWhile<T>(fn: () => Promise<T>): Promise<T>;
+}
+interface DoNamespace {
+  idFromName(name: string): unknown;
+  get(id: unknown): { fetch(req: Request): Promise<Response> };
+}
+interface Env {
+  ROOMS: DoNamespace;
+}
+declare const WebSocketPair: { new (): { 0: CfWebSocket; 1: CfWebSocket } };
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    const m = /^\/room\/([^/]+)$/.exec(url.pathname);
+    if (url.pathname === '/' || url.pathname === '/healthz') return new Response('evsiu party relay', { status: 200 });
+    if (!m || !ROOM_ID.test(m[1])) return new Response('not found', { status: 404 });
+    if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('websocket only', { status: 426 });
+    return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(req);
+  },
+};
+
+export class PartyRoom {
+  private seq = 0;
+  constructor(private state: DoState) {
+    void state.blockConcurrencyWhile(async () => {
+      // only every 50th number is stored: after a wake-up, jump past any number that may already have been handed out,
+      // because connected members ignore a number that does not move forward
+      this.seq = ((await state.storage.get<number>('seq')) ?? 0) + 50;
+      await state.storage.put('seq', this.seq);
+    });
+  }
+  private peer(ws: CfWebSocket): Peer {
+    const state = (ws.deserializeAttachment() as PeerState | null) ?? { id: 'unknown', joinedAt: 0, tokens: 0, refilledAt: 0, strikes: 0 };
+    return {
+      state,
+      send: (f: RelayFrame) => {
+        try {
+          ws.send(JSON.stringify(f));
+        } catch {
+          /* gone */
+        }
+      },
+      close: (c, r) => {
+        try {
+          ws.close(c, r);
+        } catch {
+          /* gone */
+        }
+      },
+      save: () => ws.serializeAttachment(state),
+    };
+  }
+  private host(): RoomHost {
+    return {
+      peers: () => this.state.getWebSockets().map((w) => this.peer(w)),
+      now: () => Date.now(),
+      nextSeq: () => {
+        this.seq++;
+        if (this.seq % 50 === 0) void this.state.storage.put('seq', this.seq);
+        return this.seq;
+      },
+    };
+  }
+  async fetch(_req: Request): Promise<Response> {
+    const pair = new WebSocketPair();
+    const [client, server] = [pair[0], pair[1]];
+    const host = this.host();
+    const a = admit(host, host.peers());
+    this.state.acceptWebSocket(server);
+    if ('refuse' in a) {
+      server.send(JSON.stringify(a.refuse));
+      server.close(1013, 'room full');
+    } else {
+      server.serializeAttachment(a.state);
+      welcome(this.host(), this.peer(server));
+    }
+    return new Response(null, { status: 101, webSocket: client } as ResponseInit & { webSocket: CfWebSocket });
+  }
+  async webSocketMessage(ws: CfWebSocket, msg: string | ArrayBuffer): Promise<void> {
+    receive(this.host(), this.peer(ws), msg);
+  }
+  async webSocketClose(ws: CfWebSocket): Promise<void> {
+    farewell(this.host(), this.peer(ws));
+  }
+  async webSocketError(ws: CfWebSocket): Promise<void> {
+    farewell(this.host(), this.peer(ws));
+  }
+}

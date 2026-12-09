@@ -57,6 +57,7 @@
     <string name="reconnecting">Reconnecting…</string>
     <string name="lower_quality">Lowered the quality to keep playing</string>
     <string name="chapters">Chapters</string>
+    <string name="party_react">React</string>
     <string name="live_pill">LIVE</string>
     <string name="live_pill_dot">\u25CF LIVE</string>
     <string name="go_live">Go live</string>

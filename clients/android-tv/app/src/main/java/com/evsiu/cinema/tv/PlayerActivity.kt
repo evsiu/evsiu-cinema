@@ -128,6 +128,10 @@ import com.evsiu.cinema.core.StallWatch
 import com.evsiu.cinema.core.SubtitleLook
 import com.evsiu.cinema.core.SubtitlePick
 import com.evsiu.cinema.core.SwipeAdjust
+import com.evsiu.cinema.core.PartyCommand
+import com.evsiu.cinema.core.PartyEcho
+import com.evsiu.cinema.core.PartyEvents
+import com.evsiu.cinema.core.PartyFeed
 import com.evsiu.cinema.core.TapTracker
 import com.evsiu.cinema.core.TransportRules
 import com.evsiu.cinema.core.UpNext
@@ -213,6 +217,15 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private lateinit var btnChUp: ImageButton
     private lateinit var btnChDown: ImageButton
     private lateinit var btnChapters: View
+    private lateinit var btnParty: View
+
+    // watch party (spec.party, core/Party.kt): the party runs in the web app behind this player; here it is applied and shown
+    private val partyEcho = PartyEcho()
+    private val partyFeed = PartyFeed()
+    private var partyStalled = false
+    private var partyPosAt = 0L
+    private var partyLines: LinearLayout? = null
+    private var partyPill: TextView? = null
     /** the Language button (audio + subtitles in one place, as the web bar) */
     private lateinit var btnSubs: View
     private lateinit var btnSpeed: View
@@ -434,6 +447,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             closing = true
             finish()
         }
+        if (spec.party && !isLive) startParty()
         initAds()
         if (isLive) startLive() else if (spec.resumePrompt && spec.startSec > 5) showResumePanel() else start(spec.startSec)
         ui.post(tick)
@@ -511,6 +525,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         btnChUp = findViewById(R.id.btn_chup)
         btnChDown = findViewById(R.id.btn_chdown)
         btnChapters = findViewById(R.id.btn_chapters)
+        btnParty = findViewById(R.id.btn_party)
         btnSubs = findViewById(R.id.btn_lang)
         moreRow = findViewById(R.id.more_row)
         btnSpeed = findViewById(R.id.btn_speed)
@@ -568,6 +583,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         btnChUp.setOnClickListener { zapPress(-1) }
         btnChDown.setOnClickListener { zapPress(1) }
         btnChapters.setOnClickListener { showChaptersPanel() }
+        btnParty.setOnClickListener { showReactions() }
         goLive.setOnClickListener { rejoinLive() }
         scrub.onTouchScrub = { ms, done -> touchScrub(ms, done) }
         if (touchUi) {
@@ -801,6 +817,15 @@ class PlayerActivity : TvActivity(), Player.Listener {
         buffering.visibility = if (playbackState == Player.STATE_BUFFERING || retryPending || tuning) View.VISIBLE else View.GONE
         updateSession()
         if (closing) return
+        if (spec.party && started && adRun == null) {
+            if (playbackState == Player.STATE_BUFFERING && !partyStalled) {
+                partyStalled = true
+                emitParty(PartyEvents.STALL)
+            } else if (playbackState == Player.STATE_READY && partyStalled) {
+                partyStalled = false
+                emitParty(PartyEvents.READY)
+            }
+        }
         // (a film's pre-roll holds the start: the picture only starts when the ad is over, see resumeAfterFilmAd)
         if (playbackState == Player.STATE_READY && !started && !preHold) markStarted()
         // a rebuffer the viewer felt (not the first load, not a seek they asked for): the quality governor's input
@@ -859,10 +884,18 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (isPlaying) scheduleHide() else setControls(true)
     }
 
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        // the viewer pressed play or pause (or the party asked for it: then it is an echo and stays quiet)
+        if (!spec.party || !started || closing || adRun != null || isLive) return
+        val act = if (playWhenReady) PartyEvents.PLAY else PartyEvents.PAUSE
+        if (!partyEcho.isEcho(act, positionSec(), SystemClock.elapsedRealtime())) emitParty(act)
+    }
+
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
             lastSeekAt = SystemClock.elapsedRealtime()
             audioHealth.restart()
+            if (spec.party && started && adRun == null && !isLive && !partyEcho.isEcho(PartyEvents.SEEK, newPosition.positionMs / 1000.0, lastSeekAt)) emitParty(PartyEvents.SEEK)
         }
         updateSession()
     }
@@ -1166,6 +1199,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun onTick() {
         val p = player ?: return
         val now = SystemClock.elapsedRealtime()
+        if (spec.party && partyLines != null) partyTick(now)
         val pos = p.currentPosition
         val dur = if (isLive) liveWindowMs(p) else if (p.duration > 0) p.duration else (spec.durationSec * 1000).roundToLong()
         if (isLive && dur > 0L) {
@@ -2281,6 +2315,121 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     // ---------------------------------------------------------------- panels (resume, subtitles, audio, info)
 
+    // ---------------------------------------------------------------- watch party (core/Party.kt)
+
+    private fun startParty() {
+        val d = resources.displayMetrics.density
+        val ink = getColor(R.color.ink)
+        val lines = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).also {
+                it.marginStart = (40 * d).toInt()
+                it.bottomMargin = (190 * d).toInt()
+            }
+        }
+        val pill = TextView(this).apply {
+            setTextColor(ink)
+            textSize = 15f
+            setBackgroundResource(R.drawable.glass_panel)
+            setPadding((14 * d).toInt(), (6 * d).toInt(), (14 * d).toInt(), (6 * d).toInt())
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).also {
+                it.topMargin = (28 * d).toInt()
+                it.marginEnd = (40 * d).toInt()
+            }
+            visibility = View.GONE
+        }
+        root.addView(lines)
+        root.addView(pill)
+        partyLines = lines
+        partyPill = pill
+        btnParty.visibility = View.VISIBLE
+        PlayerHub.party = { onPartyCommand(it) }
+    }
+
+    private fun emitParty(act: String, emoji: String? = null) {
+        partyPosAt = SystemClock.elapsedRealtime()
+        PlayerHub.emit(PartyEvents.json(spec.playSessionId, act, positionSec(), player?.playWhenReady == true, emoji))
+    }
+
+    private fun partyTick(now: Long) {
+        if (started && now - partyPosAt >= PartyEvents.POS_EVERY_MS) emitParty(PartyEvents.POS)
+        // lines fade out after a while: redraw only when the visible set changed
+        if ((partyLines?.childCount ?: 0) != partyFeed.visible(now).size) renderPartyLines(now)
+    }
+
+    /** the party's commands; each change it causes is noted so that it is not reported back as the viewer's own */
+    private fun onPartyCommand(json: String) {
+        val p = player ?: return
+        if (closing || adRun != null) return
+        val now = SystemClock.elapsedRealtime()
+        when (val c = PartyCommand.parse(json) ?: return) {
+            is PartyCommand.Play -> {
+                partySeek(c.sec, now)
+                if (!p.playWhenReady) {
+                    partyEcho.applied(PartyEvents.PLAY, null, now)
+                    resumePlayback()
+                }
+            }
+            is PartyCommand.Pause -> {
+                if (p.playWhenReady) {
+                    partyEcho.applied(PartyEvents.PAUSE, null, now)
+                    p.pause()
+                }
+                partySeek(c.sec, now)
+            }
+            is PartyCommand.Seek -> partySeek(c.sec, now)
+            is PartyCommand.Line -> {
+                partyFeed.add(c, now)
+                renderPartyLines(now)
+            }
+            is PartyCommand.Status -> {
+                partyPill?.text = c.text
+                partyPill?.visibility = if (c.text.isEmpty()) View.GONE else View.VISIBLE
+            }
+            PartyCommand.End -> {
+                partyFeed.clear()
+                renderPartyLines(now)
+                partyPill?.visibility = View.GONE
+                btnParty.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun partySeek(sec: Double?, now: Long) {
+        if (sec == null || Math.abs(positionSec() - sec) <= 1.0) return
+        partyEcho.applied(PartyEvents.SEEK, sec, now)
+        seekTo((sec * 1000).roundToLong())
+    }
+
+    /** plain TextViews: chat text is never read as markup */
+    private fun renderPartyLines(now: Long) {
+        val box = partyLines ?: return
+        box.removeAllViews()
+        val d = resources.displayMetrics.density
+        val ink = getColor(R.color.ink)
+        for (l in partyFeed.visible(now)) {
+            box.addView(TextView(this).apply {
+                text = if (l.sys) l.text else "${l.name}   ${l.text}"
+                setTextColor(ink)
+                textSize = 17f
+                alpha = if (l.sys) 0.72f else 1f
+                if (l.sys) setTypeface(typeface, Typeface.ITALIC)
+                maxWidth = (520 * d).toInt()
+                setShadowLayer(6 * d, 0f, 1 * d, 0x8C000000.toInt())
+                setPadding(0, (3 * d).toInt(), 0, (3 * d).toInt())
+            })
+        }
+    }
+
+    private fun showReactions() {
+        showPanel(getString(R.string.party_react), PartyEvents.REACTIONS.map { e ->
+            e to {
+                hidePanel()
+                emitParty(PartyEvents.REACT, e)
+            }
+        })
+    }
+
     private fun showPanel(title: String, items: List<Pair<String, () -> Unit>>, selected: Int = 0) {
         panelTitle.text = title
         panelItems.removeAllViews()
@@ -2949,6 +3098,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (mine) {
             PlayerHub.closeQuietly = null
             PlayerHub.liveUpdate = null
+            PlayerHub.party = null
         }
         releaseAds()
         trickLoader?.close()

@@ -63,6 +63,7 @@ const loadService = () => import('./pages/Service');
 const loadBrand = () => import('./pages/Brand');
 const PlayerPage = route(loadPlayer, 'default');
 const SearchPage = route(loadSearch, 'default');
+const PartyJoinPage = route(() => import('./pages/PartyJoin'), 'default');
 const ThemePage = route(loadTheme, 'default');
 const SettingsPage = route(loadSettings, 'default');
 const MultiviewPage = route(loadExtras, 'MultiviewPage');
@@ -155,7 +156,7 @@ function Shell() {
   useEffect(() => {
     if (!ADMIN_SCOPE_RE.test(loc.pathname)) source.endAdmin?.();
   }, [loc.pathname, source]);
-  const bare = loc.pathname.startsWith('/play') || loc.pathname.startsWith('/profiles') || loc.pathname.startsWith('/multiview') || loc.pathname.startsWith('/invite') || loc.pathname.startsWith('/party');
+  const bare = loc.pathname.startsWith('/play') || loc.pathname.startsWith('/profiles') || loc.pathname.startsWith('/multiview') || loc.pathname.startsWith('/invite') || loc.pathname.startsWith('/party') || loc.pathname.startsWith('/together/join');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -250,6 +251,7 @@ function Shell() {
             <Route path="/invite" element={<InvitePage />} />
             <Route path="/invite/:code" element={<InvitePage />} />
             <Route path="/party/:ticket" element={<PartyPage />} />
+            <Route path="/together/join" element={<PartyJoinPage />} />
             <Route path="/" element={<HomePage />} />
             <Route path="/movies" element={<KindPage kind="movie" />} />
             <Route path="/shows" element={<KindPage kind="show" />} />

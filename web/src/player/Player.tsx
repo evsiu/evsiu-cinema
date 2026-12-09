@@ -39,6 +39,10 @@ import { resolveEpisodeAhead, resolveItemAhead } from '../data/resolve';
 import { currentLinkMbps, liveHlsConfig } from './liveStart';
 import { linkSampler } from '../data/link';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
+import { partyHub } from '../party/session';
+import { isTvClient } from '../art/loader';
+import { PartyChat, usePartyView } from '../party/PartyChat';
+import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';
 import { fourKOffer } from '../../../shared/quality/path';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
@@ -58,6 +62,7 @@ import { QualityGovernor, levelLabel } from './qualityGovernor';
 import { fetchEpisodeId, nextPrewarmDue } from '../../../shared/prewarm';
 import { PlayerVenue } from './PlayerVenue';
 import '../styles/player-browser.css';
+import '../styles/party.css';
 
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;
@@ -733,7 +738,8 @@ interface VPProps {
 }
 
 function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered, initialStill, playPath, partyId }: VPProps) {
-  const { source, settings, setSettings, toast } = useApp();
+  const { source, settings, setSettings, toast, profile } = useApp();
+  const profileName = () => profile?.name ?? 'Guest';
   const dockCtx = usePlayRoute();
   const rnav = useNavigate();
   const nav = dockCtx ? dockCtx.nav : rnav;
@@ -821,6 +827,100 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       .then((g) => (setGroup(g), toast(`Joined ${g.name}`)))
       .catch((e: Error) => toast(`Couldn’t join the watch party — ${e.message || 'ask for a new link'}`, 'err'));
   }, [partyId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ---- watch party across homes (party/*): this player is the party's player while it is open ----
+  const party = usePartyView();
+  const [chatOpen, setChatOpen] = useState(false);
+  const [partyCode, setPartyCode] = useState<string | null>(null);
+  const partyTitle = (): PartyTitle => {
+    const epId = new URLSearchParams(playPath.split('?')[1] ?? '').get('episode');
+    const ep = epId ? title?.seasons?.flatMap((x) => x.episodes).find((e) => e.id === epId || e.jellyfinId === epId) : undefined;
+    return {
+      kind: title?.kind === 'show' || ep ? 'show' : 'movie',
+      id: session.titleId,
+      name: title?.title ?? session.title,
+      ...(ep ? { season: ep.season, episode: ep.number } : {}),
+      ...(session.durationSec ? { durationSec: Math.round(session.durationSec) } : {}),
+    };
+  };
+  const partyStall = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** the play / pause the party applied here: its media event must not be sent back as this home's own press */
+  const partyApplied = useRef<{ kind: 'pause' | 'unpause'; at: number } | null>(null);
+  const partyStalled = useRef(false);
+  useEffect(() => {
+    if (session.live || session.ephemeral) return;
+    // back after a reload: rejoin the party this browser was in, when it is about this title
+    const saved = partyHub.current.status === 'off' ? partyHub.saved() : null;
+    if (saved && saved.t.id === session.titleId) void partyHub.join(saved, profileName()).catch(() => undefined);
+    partyHub.attach({
+      pos: () => video.current?.currentTime ?? 0,
+      playing: () => !!video.current && !video.current.paused,
+      play: () => {
+        if (video.current && !video.current.paused) return;
+        partyApplied.current = { kind: 'unpause', at: Date.now() };
+        playNow();
+      },
+      pause: () => {
+        if (video.current?.paused) return;
+        partyApplied.current = { kind: 'pause', at: Date.now() };
+        pauseNow();
+      },
+      seek: (sec) => {
+        const v = video.current;
+        if (!v) return;
+        v.currentTime = sec;
+        setT(sec);
+      },
+      title: partyTitle,
+    });
+    const v = video.current;
+    // a stall longer than a moment makes the other homes wait for this one
+    const waiting = () => {
+      clearTimeout(partyStall.current);
+      partyStall.current = setTimeout(() => {
+        partyStalled.current = true;
+        partyHub.engineRef?.localStall();
+      }, 1200);
+    };
+    const resumed = () => {
+      clearTimeout(partyStall.current);
+      if (partyStalled.current) partyHub.engineRef?.localReady();
+      partyStalled.current = false;
+    };
+    v?.addEventListener('waiting', waiting);
+    v?.addEventListener('playing', resumed);
+    v?.addEventListener('canplay', resumed);
+    const unsub = partyHub.subscribe((_pv, e) => {
+      if (e?.type === 'applied') toast(`${e.by} ${e.what === 'pause' ? 'paused' : 'pressed play'}`);
+      if (e?.type === 'navigate') {
+        const ep = title?.seasons?.find((x) => x.number === e.title.season)?.episodes.find((x) => x.number === e.title.episode);
+        if (ep) nav(`/play/${encodeURIComponent(session.titleId)}?episode=${encodeURIComponent(ep.id)}&flow=1`, { replace: true });
+      }
+    });
+    return () => {
+      clearTimeout(partyStall.current);
+      v?.removeEventListener('waiting', waiting);
+      v?.removeEventListener('playing', resumed);
+      v?.removeEventListener('canplay', resumed);
+      unsub();
+      partyHub.attach(null);
+    };
+  }, [session.playSessionId, title?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const startHomeParty = async () => {
+    try {
+      const code = await partyHub.host(partyTitle(), profileName());
+      setPartyCode(code);
+      const link = `${location.origin}/together/join#${code}`;
+      try {
+        if (!navigator.clipboard) throw new Error('no clipboard');
+        await navigator.clipboard.writeText(link);
+        toast('Party link copied: send it to the other home');
+      } catch {
+        toast('The party link is shown in the panel', 'info');
+      }
+    } catch (e) {
+      toast((e as Error).message || 'Couldn’t start the party', 'err');
+    }
+  };
   const [wdts, setWdts] = useState(false);
   const [burnAsk, setBurnAsk] = useState<number | null>(null);
   // ---- volume (web / desktop slider; phones and TVs keep the hardware / remote volume and only get Mute) ----
@@ -1814,6 +1914,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
   }, [group?.id, session]); // eslint-disable-line react-hooks/exhaustive-deps
   const groupSend = (kind: 'pause' | 'unpause' | 'seek', pos?: number) => {
+    // a party across homes hears every press too (party/engine.ts), except the play / pause the party itself just applied
+    const pe = partyHub.engineRef;
+    const echo = partyApplied.current;
+    if (echo && echo.kind === kind && Date.now() - echo.at < 2000) partyApplied.current = null;
+    else if (pe) kind === 'pause' ? pe.localPause() : kind === 'unpause' ? pe.localPlay() : pe.localSeek();
     if (!group || Date.now() - remoteEcho.current < 400) return;
     const wt = source.watchTogether();
     void (kind === 'pause' ? wt.pause() : kind === 'unpause' ? wt.unpause() : wt.seek(pos ?? 0)).catch((e: Error) => toast(`The watch party didn’t get that — ${e.message || 'try again'}`, 'err'));
@@ -2584,7 +2689,14 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             {session.qualityPath?.warning} · <b>Play the 4K version</b>
           </button>
         )}
+        <PartyChat open={chatOpen} onClose={() => setChatOpen(false)} canType={!isTvClient()} />
         <div className="vp-status">
+          {party.status !== 'off' && (
+            <span className="pill" data-testid="party-status">
+              <Icon name="share" size={14} /> Party · {party.members.length}
+              {party.status !== 'live' ? ' · reconnecting' : party.waiting.length ? ` · waiting for ${party.waiting.join(', ')}` : ''}
+            </span>
+          )}
           {group && (
             <span className="pill" data-testid="together-status">
               <Icon name="share" size={14} /> {group.name} · {group.participants.length}
@@ -2920,6 +3032,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
               <Icon name="share" size={22} />
             </Focusable>
           )}
+          {party.status !== 'off' && (
+            <Focusable className={`vp-btn${chatOpen ? ' on' : ''}`} label={party.unread ? `Party chat, ${party.unread} new` : 'Party chat'} onEnter={() => setChatOpen((o) => !o)} testId="vp-party-chat" title="Chat">
+              <Icon name="info" size={22} />
+              {party.unread > 0 && <span className="vp-badge">{party.unread}</span>}
+            </Focusable>
+          )}
           <Focusable className="vp-btn" label="Stream info" onEnter={() => openPanel('info')} testId="vp-info" title="Info">
             <Icon name="info" size={24} />
           </Focusable>
@@ -3168,6 +3286,26 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                     <Icon name="share" size={16} /> Join {g.name} ({g.participants.length})
                   </Focusable>
                 ))}
+              </>
+            )}
+            <h3 className="vp-sub">With another home</h3>
+            {party.status === 'off' ? (
+              <Focusable className="vp-opt" onEnter={() => void startHomeParty()} testId="party-start">
+                <Icon name="plus" size={16} /> Start a party across homes
+              </Focusable>
+            ) : (
+              <>
+                <p className="vp-note" data-testid="party-members">
+                  {party.members.map((m) => m.name).join(', ')}. Everyone can play, pause and seek.
+                </p>
+                {(partyCode ?? party.code) && (
+                  <p className="vp-note mono small" data-testid="party-link" style={{ wordBreak: 'break-all', userSelect: 'all' }}>
+                    {`${location.origin}/together/join#${partyCode ?? party.code}`}
+                  </p>
+                )}
+                <Focusable className="vp-opt" onEnter={() => (partyHub.leave(), setPartyCode(null))} testId="party-leave">
+                  <Icon name="close" size={16} /> Leave the party
+                </Focusable>
               </>
             )}
           </div>

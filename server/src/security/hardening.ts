@@ -117,7 +117,7 @@ const DEFAULT_CSP = [
   "object-src 'none'",
 ].join('; ');
 
-export function securityHeaders(o: { https: boolean; html: boolean; api: boolean; csp?: string }): Record<string, string> {
+export function securityHeaders(o: { https: boolean; html: boolean; api: boolean; csp?: string; /** extra connect-src origins (the watch-party relay) */ connect?: string[] }): Record<string, string> {
   const h: Record<string, string> = {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
@@ -127,7 +127,8 @@ export function securityHeaders(o: { https: boolean; html: boolean; api: boolean
   if (o.https) h['Strict-Transport-Security'] = 'max-age=15552000';
   if (o.html) {
     h['X-Frame-Options'] = 'DENY';
-    const csp = o.csp === undefined ? DEFAULT_CSP : o.csp;
+    let csp = o.csp === undefined ? DEFAULT_CSP : o.csp;
+    if (o.csp === undefined && o.connect?.length) csp = csp.replace("connect-src 'self'", `connect-src 'self' ${o.connect.join(' ')}`);
     if (csp && csp !== 'off') h['Content-Security-Policy'] = csp;
   }
   if (o.api) h['X-Frame-Options'] = 'DENY';

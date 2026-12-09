@@ -179,6 +179,8 @@ export interface ConfigResponse {
   via?: 'lan' | 'tunnel';
   /** false when video may not stream over this path (tunnel) */
   streaming?: boolean;
+  /** the watch-party relay for parties across homes (shared/party.ts), e.g. wss://party.evsiu.com; absent = off */
+  partyRelay?: string;
 }
 
 export interface LoginRequest {

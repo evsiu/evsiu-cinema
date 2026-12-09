@@ -39,6 +39,7 @@
     "@fastify/compress": "^9.2.2",
     "@fastify/static": "^10.1.6",
     "@jellyfin/sdk": "^1.0.0",
+    "@noble/ciphers": "2.5.0",
     "@paper-design/shaders-react": "0.0.82",
     "axios": "^1.20.0",
     "blurhash": "^2.0.5",
@@ -64,6 +65,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.7",
+    "@types/ws": "^8.18.2",
     "@typescript-eslint/parser": "^8.71.2",
     "@vitejs/plugin-react": "^4.7.0",
     "ajv": "^8.20.0",
@@ -83,6 +85,7 @@
     "vite": "^6.4.4",
     "vite-plugin-singlefile": "^2.3.3",
     "vitest": "^3.2.7",
+    "ws": "^8.23.1",
     "yaml": "^2.9.1"
   },
   "engines": {

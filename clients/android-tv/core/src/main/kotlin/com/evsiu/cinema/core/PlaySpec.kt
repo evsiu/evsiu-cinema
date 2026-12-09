@@ -138,6 +138,8 @@ data class PlaySpec(
     val live: LiveSpec? = null,
     /** the owner's own ads: the covers of a live channel's own breaks, or a film's pre-roll / mid-rolls; only sent to apps that advertise `ads:1` */
     val ads: AdsSpec? = null,
+    /** a watch party is on ("party:1"): report the viewer's play/pause/seek, apply the party's, show its chat (core/Party.kt) */
+    val party: Boolean = false,
 ) {
     val isLive: Boolean get() = live != null
     val isHls: Boolean get() = protocol == "hls" || url.contains(".m3u8")
@@ -205,6 +207,7 @@ data class PlaySpec(
                 }.sortedBy { it.startSec },
                 live = LiveSpec.parse(o["live"].obj()),
                 ads = AdsSpec.parse(o["ads"].obj()),
+                party = o.bool("party") ?: false,
                 prefs = if (pp == null) PlayPrefs() else PlayPrefs(
                     flow = pp.bool("flow") ?: false,
                     autoplayNext = pp.bool("autoplayNext") ?: true,
