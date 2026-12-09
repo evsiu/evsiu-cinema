@@ -2062,6 +2062,15 @@ export class LiveCatalog {
       if (st === 403) throw new HttpError(403, lane === 'best' ? 'This profile can’t request the Best-quality (4K) version, or its request limit is used up.' : 'This profile’s request limit is used up for now.', undefined, 'request_budget');
       // 409: already requested — fine, we just poll
       if (st !== 409) throw e;
+      // Seerr already holds a request, so Seerr itself does nothing more. Radarr may have drifted under it: the film un-monitored by an
+      // earlier cancel (Radarr ignores it for good), or removed (nothing will ever pick it up). Neither may wait out the 3 min "just asked" window.
+      if (pid.kind === 'movie' && lane === 'now') {
+        const arr = await this.radarrMovieState(pid.tmdbId).catch(() => 'unknown' as const);
+        // not in Radarr at all: the Preparing poll's heal resets Seerr's stale record and asks again right away
+        if (arr === 'missing') return this.status(s, titleId, lane, true);
+        // un-monitored: monitored again and fetched (known-good release first) by the pre-filter, which starts no search for a monitored film here
+        if (arr === 'unmonitored') void this.prefilterMovie(pid.tmdbId, `${titleId}|${lane}|`, true).catch(() => undefined);
+      }
       this.recentAsks.set(`${pid.kind}:${pid.tmdbId}`, Date.now());
     }
     return this.status(s, titleId, lane);
@@ -2227,19 +2236,41 @@ export class LiveCatalog {
    * are known and Radarr has not queued anything yet, pick the best live release from the interactive search instead. Off by default: it
    * races Seerr's own search, so it only acts when the queue is still empty.
    */
-  private async prefilterMovie(tmdbId: number, noteKey: string): Promise<void> {
+  /** where Radarr has the film: 'missing' (not added), 'unmonitored', 'has' (file on disk), 'wanted'; 'unknown' without Radarr */
+  private async radarrMovieState(tmdbId: number): Promise<'missing' | 'unmonitored' | 'has' | 'wanted' | 'unknown'> {
+    const e = this.cfg.keepTag.radarr;
+    if (!e) return 'unknown';
+    const m = (await arrCall<{ tmdbId?: number; monitored?: boolean; hasFile?: boolean }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
+    return !m ? 'missing' : m.hasFile ? 'has' : m.monitored === false ? 'unmonitored' : 'wanted';
+  }
+
+  /**
+   * `repeat`: a press on a film Seerr already holds a request for (409). Only an un-monitored film is acted on then (monitored again,
+   * then fetched); a monitored one is already being searched by Radarr and must not get a second search from here.
+   */
+  private async prefilterMovie(tmdbId: number, noteKey: string, repeat = false): Promise<void> {
     const e = this.cfg.keepTag.radarr;
     if (!e || !this.prefilter.enabled) return;
     // Seerr adds the film to Radarr within a second or two: look early (600 ms), then every 1.2 s, so the choice is made before Radarr's own search grabs.
     // A film that played here before (its release stored, release-ledger + local-nzb) looks sooner and more often: the known-good release must
     // reach Radarr before Radarr's own search-on-add grabs some other one (each look is one cheap GET /movie)
+    // a cancel (or a newer request, which runs its own pre-filter) after this one started ends it: never monitor a cancelled film again
+    const gen = this.cancelGen.get(`movie:${tmdbId}`);
     const known = await this.prefilter.knownLocal('radarr', `tmdb:${tmdbId}`).catch(() => null);
     const [first, gap, tries] = known ? [250, 400, 30] : [600, 1_200, 12];
     for (let i = 0; i < tries; i++) {
       await new Promise((r) => setTimeout(r, i === 0 ? first : gap));
       const m = (await arrCall<{ id: number; tmdbId?: number; imdbId?: string; year?: number; title?: string; alternateTitles?: { title?: string }[]; monitored?: boolean; hasFile?: boolean }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
       if (!m) continue;
-      if (!m.monitored || m.hasFile) return;
+      if (m.hasFile || this.cancelGen.get(`movie:${tmdbId}`) !== gen) return;
+      if (repeat && m.monitored !== false) return;
+      if (m.monitored === false) {
+        // asked for now, so wanted: an un-monitored film (an earlier cancel, Seerr's own add racing) is refused by Radarr's decision engine
+        // ("Movie is not monitored") and never searched, which stalls the request. Monitor it again before pushing or searching.
+        await arrCall(this.fetchImpl, e, 'PUT', '/api/v3/movie/editor', {}, { movieIds: [m.id], monitored: true });
+        this.state.audit.add({ actor: 'system', action: 'request.movie-remonitor', target: `movie:${tmdbId}`, ok: true, detail: { radarrId: m.id, repeat } });
+        void this.truth.index(true).catch(() => null);
+      }
       const q = await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id });
       if (q.records?.length) return;
       const out = await this.prefilter.searchAndGrab({
@@ -3531,6 +3562,15 @@ export class LiveCatalog {
     const mine = circleOf(s.userId);
     return groups.filter((g) => g.participants.some((n) => n.toLowerCase() === s.profile.name.toLowerCase() || (byName.has(n.toLowerCase()) && circleOf(byName.get(n.toLowerCase())) === mine)));
   }
+  /** this profile is in that group (only a member hands out links to it) */
+  async syncMember(s: Session, groupId: string): Promise<boolean> {
+    const g = (await this.jf.syncPlay(s.token).syncPlayGetGroups()).data.map(groupFrom).find((x) => x.id === groupId);
+    const me = [s.username, s.profile.name].filter(Boolean).map((n) => n.toLowerCase());
+    return !!g && g.participants.some((p) => me.includes(p.toLowerCase()));
+  }
+  async syncGroupExists(s: Session, groupId: string): Promise<boolean> {
+    return (await this.jf.syncPlay(s.token).syncPlayGetGroups()).data.some((g) => g.GroupId === groupId);
+  }
   async syncList(s: Session): Promise<WatchGroup[]> {
     return this.visibleGroups(s);
   }
@@ -3545,8 +3585,9 @@ export class LiveCatalog {
     if (!mine) throw new HttpError(502, 'Jellyfin created the watch party but doesn’t list it — try again');
     return mine;
   }
-  async syncJoin(s: Session, groupId: string): Promise<void> {
-    if (!s.profile.isAdmin && process.env.WATCH_TOGETHER_SCOPE !== 'all' && !(await this.visibleGroups(s)).some((g) => g.id === groupId)) throw new HttpError(404, 'That Watch Together group isn’t available to this profile');
+  /** `viaLink`: the session opened a signed watch-party link to this group (security/guest.ts), so its circle doesn't matter */
+  async syncJoin(s: Session, groupId: string, viaLink = false): Promise<void> {
+    if (!viaLink && !s.profile.isAdmin && process.env.WATCH_TOGETHER_SCOPE !== 'all' && !(await this.visibleGroups(s)).some((g) => g.id === groupId)) throw new HttpError(404, 'That Watch Together group isn’t available to this profile');
     await this.jf.syncPlay(s.token).syncPlayJoinGroup({ joinGroupRequestDto: { GroupId: groupId } });
   }
   async syncCommand(s: Session, cmd: 'pause' | 'unpause' | 'seek' | 'leave' | 'queue' | 'ready' | 'buffering', o: { positionSec?: number; itemId?: string; isPlaying?: boolean; playlistItemId?: string } = {}): Promise<void> {

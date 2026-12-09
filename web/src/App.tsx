@@ -14,7 +14,7 @@ import { SubtileHost } from './components/SubtileHost';
 import { FocusBeam } from './fx/Libs';
 import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
 import { commitRoute, installPositionMemory, prepareRoute, resetPositions } from './nav/restore';
-import { ProfilesPage } from './pages/Profiles';
+import { PartyPage, ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
 import { KindPage } from './pages/Kind';
 import { registerChunk } from './data/pages';
@@ -155,7 +155,7 @@ function Shell() {
   useEffect(() => {
     if (!ADMIN_SCOPE_RE.test(loc.pathname)) source.endAdmin?.();
   }, [loc.pathname, source]);
-  const bare = loc.pathname.startsWith('/play') || loc.pathname.startsWith('/profiles') || loc.pathname.startsWith('/multiview') || loc.pathname.startsWith('/invite');
+  const bare = loc.pathname.startsWith('/play') || loc.pathname.startsWith('/profiles') || loc.pathname.startsWith('/multiview') || loc.pathname.startsWith('/invite') || loc.pathname.startsWith('/party');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -249,6 +249,7 @@ function Shell() {
             <Route path="/profiles/manage" element={<ManageProfilesPage />} />
             <Route path="/invite" element={<InvitePage />} />
             <Route path="/invite/:code" element={<InvitePage />} />
+            <Route path="/party/:ticket" element={<PartyPage />} />
             <Route path="/" element={<HomePage />} />
             <Route path="/movies" element={<KindPage kind="movie" />} />
             <Route path="/shows" element={<KindPage kind="show" />} />

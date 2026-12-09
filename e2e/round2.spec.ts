@@ -330,3 +330,27 @@ test('phone as remote + handoff, Watch Together across two tabs, glass lite togg
 async function openMore(page: Page) {
   if (!(await page.getByTestId('vp-more-row').count())) await page.getByTestId('vp-more').click();
 }
+
+// 9 Dec 2026 (guest entrance): a watch-party link opens the same title in another tab and joins the party
+test('watch-party link: Copy invite link, open it elsewhere, land in the party', async ({ page, context }) => {
+  await signIn(page);
+  await page.goto('/play/m-meridian?restart=1');
+  await waitPlaying(page);
+  await openMore(page);
+  await page.getByTestId('vp-together').click();
+  await page.getByTestId('together-create').click();
+  await expect(page.getByTestId('together-status')).toBeVisible();
+  // the panel stays open on the party: its first option makes the link
+  if (!(await page.getByTestId('together-link').count())) {
+    await openMore(page);
+    await page.getByTestId('vp-together').click();
+  }
+  await page.getByTestId('together-link').click();
+  const url = (await page.getByTestId('together-link-url').textContent())?.trim() ?? '';
+  expect(url).toContain('/party/');
+  const b = await context.newPage();
+  await b.goto(url);
+  await expect(b).toHaveURL(/\/play\/m-meridian\?party=/);
+  await expect(b.getByTestId('together-status')).toContainText('watch party');
+  await b.close();
+});

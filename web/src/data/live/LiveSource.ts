@@ -1,13 +1,17 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
 import { clearPersistedPages } from '../pages';
 import type { DownloadView } from '../../../../shared/downloads';
-import { API, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
+import { API, GUEST_HEADER, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
   type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type SearchPage, type SearchQuery, type ThemeList, type CatalogCoverage, type Settings, type SportsEvent,
   type TitleDetail, type TitleKind, type TitleSummary,
 } from '../../../../shared/types';
 import { load, remove, save } from '../store';
+
+/** this browser's guest device key (set when an invite is redeemed); sent with every call, used only at the guest entrance */
+const GUEST_KEY = 'live.guestKey';
+const guestKey = (): string | null => load<string | null>(GUEST_KEY, null);
 import { HOLD_DEFAULT_MS, normalizeHoldMs } from '../../../../shared/hold';
 import { statusSig } from '../../../../shared/prepare-stage';
 import { reauth } from '../../app/reauth';
@@ -154,6 +158,9 @@ export class LiveSource implements CinemaSource {
     const admin = this.elevated && adminScoped(path) ? this.elevated : null;
     if (admin) headers[SESSION_HEADER] = admin.session;
     else if (this.session) headers[SESSION_HEADER] = this.session;
+    // the guest entrance lists only the invited profiles this device redeemed (server/src/security/guest.ts)
+    const gk = guestKey();
+    if (gk) headers[GUEST_HEADER] = gk;
     // round 10: a GET while the BFF restarts (an update: the container is down for a few seconds) waits for it to come
     // back instead of showing "Can't reach your cinema": connection refused / 503, retried for up to ~10 s
     const get = !init.method || init.method.toUpperCase() === 'GET';
@@ -516,8 +523,11 @@ export class LiveSource implements CinemaSource {
   inviteInfo(code: string): Promise<InvitePublic> {
     return this.call(API.invite(code));
   }
-  redeemInvite(code: string, input: RedeemInput): Promise<Profile> {
-    return this.call(API.inviteRedeem(code), { method: 'POST', body: JSON.stringify(input) });
+  async redeemInvite(code: string, input: RedeemInput): Promise<Profile> {
+    const r = await this.call<Profile & { deviceKey?: string }>(API.inviteRedeem(code), { method: 'POST', body: JSON.stringify(input) });
+    const { deviceKey, ...p } = r;
+    if (deviceKey) save(GUEST_KEY, deviceKey);
+    return p;
   }
   exportProgress(): Promise<LedgerExportFile> {
     return this.call(API.ledgerExport);

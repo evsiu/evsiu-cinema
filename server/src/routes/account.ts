@@ -14,6 +14,7 @@ import { HttpError } from '../errors';
 import type { KeepTagSync } from '../catalog/keeptag';
 import type { Actor, ProfileAdmin } from '../catalog/profiles';
 import type { RateLimiter } from '../security/ratelimit';
+import { GUEST_HEADER, type GuestKeys } from '../security/guest';
 import { newSecret, otpauthUri, SecretBox, verifyTotp, base32Encode } from '../security/totp';
 import { tmdbTitleId } from '../catalog/map';
 
@@ -26,6 +27,8 @@ export interface Round5Deps {
   box: SecretBox;
   /** profile list / sign-in / invites through the tunnel only behind Cloudflare Access */
   gate: (req: FastifyRequest) => void | Promise<void>;
+  /** the guest entrance (security/guest.ts): a redeemed invite there hands the device its key */
+  guest?: { is: (req: FastifyRequest) => boolean; keys: GuestKeys };
 }
 
 const MFA_TTL = 12 * 3600_000;
@@ -245,6 +248,8 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     const r = admin.createInvite(actorOf(req, s), req.body);
     // the link the admin sees points at whatever host they used (LAN name, Tailscale name or the public URL)
     if (!cfg.publicUrl) r.url = `${req.protocol}://${req.headers['x-forwarded-host'] ?? req.headers.host}/invite/${r.code}`;
+    // people from outside the house open the guest entrance (Tailscale share); it lists only their own profile
+    if (cfg.guestUrl) r.url = `${cfg.guestUrl}/invite/${r.code}`;
     r.qrSvg = await QRCode.toString(r.url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#14181dff', light: '#efe6d2ff' } });
     return reply.code(201).send(r);
   });
@@ -263,7 +268,9 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     await d.gate(req);
     limit('invite', ip(req));
     const p = await admin.redeem(req.params.code, req.body ?? { name: '' }, ip(req));
-    return reply.code(201).send(p);
+    // the device key lists every invited profile this device made (several people on one laptop each redeem their own)
+    const deviceKey = d.guest?.keys.issue([...d.guest.keys.profiles(req.headers[GUEST_HEADER]), p.id]);
+    return reply.code(201).send(deviceKey ? { ...p, deviceKey } : p);
   });
 
   // ---------- keep-while-watching ----------

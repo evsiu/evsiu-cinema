@@ -56,6 +56,14 @@ export interface Config {
   lanCidrs: string[];
   /** public base URL used in invite links (e.g. https://media.evsiu.com) */
   publicUrl: string;
+  /**
+   * Guest entrance (9 Dec 2026): a second port of the same server for people outside the household (Tailscale node
+   * share, the tailnet policy lets them reach only this port). On it only invited profiles bound to the device are
+   * listed, household profiles and admin calls are refused, and every play counts as remote. 0 = off.
+   */
+  guestPort: number;
+  /** base URL guests open (invite and watch-party links), e.g. https://nas.tailnet.ts.net:8443; empty = the host the link was made on */
+  guestUrl: string;
   /** default limits for new profiles */
   profileDefaults: { maxStreams: number; remoteMbps: number; movieQuota?: number; tvQuota?: number; quotaDays: number };
   /** admin 2FA: required for admin actions once enrolled; REQUIRE_ADMIN_2FA=true makes enrolment mandatory */
@@ -120,6 +128,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustedProxies: list(env.TRUSTED_PROXIES ?? '127.0.0.0/8,::1/128,172.16.0.0/12'),
     lanCidrs: list(env.LAN_CIDRS ?? '192.168.0.0/16,10.0.0.0/8'),
     publicUrl: (env.PUBLIC_URL ?? '').replace(/\/$/, ''),
+    guestPort: Number(env.GUEST_PORT ?? 0) || 0,
+    guestUrl: (env.GUEST_URL ?? '').replace(/\/$/, ''),
     profileDefaults: { maxStreams: Number(env.DEFAULT_MAX_STREAMS ?? 2), remoteMbps: Number(env.DEFAULT_REMOTE_MBPS ?? 8), movieQuota: env.DEFAULT_MOVIE_QUOTA ? Number(env.DEFAULT_MOVIE_QUOTA) : undefined, tvQuota: env.DEFAULT_TV_QUOTA ? Number(env.DEFAULT_TV_QUOTA) : undefined, quotaDays: Number(env.DEFAULT_QUOTA_DAYS ?? 7) },
     requireAdmin2fa: env.REQUIRE_ADMIN_2FA === 'true',
     keepTag: {

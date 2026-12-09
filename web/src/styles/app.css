@@ -997,6 +997,13 @@ html.layout-tv .page > .page-title {
   font-size: 3.4rem;
   color: var(--ink);
 }
+.profiles-empty {
+  max-width: 32rem;
+  text-align: center;
+  font-weight: 300;
+  color: var(--ink-2, var(--ink));
+  opacity: 0.8;
+}
 .profiles-grid {
   display: flex;
   gap: 3rem;

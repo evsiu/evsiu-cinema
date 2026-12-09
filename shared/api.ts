@@ -91,6 +91,10 @@ export const API = {
   togetherCommand: '/api/together/command',
   togetherEvents: '/api/together/events',
   togetherToken: '/api/together/token',
+  /** a signed watch-party link to the caller's group (guests included) */
+  togetherLink: '/api/together/link',
+  /** open a watch-party link: the session may join that group; answers { groupId, path } */
+  togetherParty: '/api/together/party',
   warm: (id: string) => `/api/warm/${encodeURIComponent(id)}`,
   // ---------- round 5 ----------
   hint: '/api/hint',
@@ -156,6 +160,8 @@ export const API = {
 export type ApiErrorCode = 'mfa_required' | 'mfa_enrol' | 'stream_limit' | 'rate_limited';
 
 export const SESSION_HEADER = 'x-evsiu-session';
+/** the guest device key (server/src/security/guest.ts): which invited profiles this browser may see at the guest entrance */
+export const GUEST_HEADER = 'x-evsiu-guest';
 
 /** one build: package version, short commit ('unknown' when built without one) and the ISO time it was made */
 export interface BuildInfo { version: string; sha: string; time: string }
