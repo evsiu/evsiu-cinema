@@ -233,3 +233,4 @@ html.layout-tv .sx-short-i b { font-size: var(--tv-dat, 28px); }
 .sx-short-i { display: inline-flex; align-items: center; gap: .4rem; }
 .sx-short-i b { font-weight: 500; font-variant-numeric: tabular-nums; }
 @media (max-width: 600px) { .sx-short-more { display: none; } }
+@media (max-width: 760px) { .sx-short-sec { top: 4.4rem; } } /* phone: no top tab bar (--tab-h 0), so below the logo / search / profile header, beside the back pill */

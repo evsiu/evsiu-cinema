@@ -310,6 +310,18 @@ const MGenre = memo(GenreTile);
 const CARD_AHEAD = 6;
 const CARD_MIN = 8;
 
+// a built row's real height, kept when it goes back to a placeholder (scrolled far away, or the page left for a title): the placeholder
+// then holds exactly that height, so Back lands on the card that was opened (a phone placeholder was 308 px for a 243 px poster row,
+// and the rows above the card were all placeholders after Back: the card ended ~290 px off)
+const rowHeights = new Map<string, number>();
+const rowHeightKey = (id: string) => `${typeof location === 'undefined' ? '' : location.pathname}|${id}`;
+const noteRowHeight = (id: string, shell: HTMLElement | null) => {
+  const sec = shell?.firstElementChild as HTMLElement | null;
+  if (!sec || sec.hasAttribute('data-ph')) return;
+  const h = sec.offsetHeight;
+  if (h > 0) rowHeights.set(rowHeightKey(id), h);
+};
+
 export function RowView({ row, index, onChanged }: { row: Row; index: number; onChanged?: () => void }) {
   const nav = useNavigate();
   const key = `ROW-${row.id}`;
@@ -333,8 +345,12 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
       else drop = setTimeout(() => setNear(false), 4000);
     }, { rootMargin: '100% 0px 100% 0px' });
     io.observe(el);
-    return () => (io.disconnect(), clearTimeout(drop));
+    // the built row's height, kept up to date while it is laid out (a hidden page measures 0 and is ignored)
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => noteRowHeight(row.id, el));
+    ro?.observe(el);
+    return () => (io.disconnect(), ro?.disconnect(), clearTimeout(drop));
   }, []);
+  const knownH = near ? undefined : rowHeights.get(rowHeightKey(row.id));
   // a row that is not built yet still counts as a row for Up / Down: the press builds it on the spot (nav/spatial.tsx), so a held key can
   // never run past it
   const phRef = useRef<HTMLElement>(null);
@@ -388,7 +404,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
   return (
     <div ref={ref} className={`row-shell row-shell-${row.layout}`} data-row-id={row.id}>
       {!near ? (
-        <section ref={phRef} data-ph="" className={`row row-${row.layout} row-placeholder`} aria-label={row.title} aria-busy="true" data-testid={`row-${row.id}`}>
+        <section ref={phRef} data-ph="" className={`row row-${row.layout} row-placeholder`} style={knownH ? { height: knownH, minHeight: knownH, containIntrinsicSize: `auto ${knownH}px` } : undefined} aria-label={row.title} aria-busy="true" data-testid={`row-${row.id}`}>
           <div className="row-head">
             <h2 className="row-title">{row.title}</h2>
             {row.note && <span className="row-note">{row.note}</span>}
