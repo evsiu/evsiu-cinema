@@ -141,7 +141,7 @@ class FakePlayer implements PartyPlayer {
 
 const MOVIE: PartyTitle = { kind: 'movie', id: 'tmdb-movie-603', name: 'The Matrix', durationSec: 8160 };
 
-async function party(n: number, o: { titles?: PartyTitle[]; keys?: string[] } = {}) {
+async function party(n: number, o: { titles?: PartyTitle[]; keys?: string[]; remotes?: number[] } = {}) {
   const clock = new Clock();
   const net = new Net(clock);
   const room = newRoomId();
@@ -152,7 +152,7 @@ async function party(n: number, o: { titles?: PartyTitle[]; keys?: string[] } = 
     const player = new FakePlayer(clock, o.titles?.[i] ?? MOVIE);
     const events: PartyEvent[] = [];
     const sealer = await Sealer.create(o.keys?.[i] ?? key, room);
-    const engine = new PartyEngine({ invite, name: ['Edison', 'Sam', 'Ana', 'Lee'][i] ?? `P${i}`, me: newSenderId(), sealer, player, connect: net.connect, now: clock.now, setTimer: clock.set, clearTimer: clock.clear, onEvent: (e) => events.push(e) });
+    const engine = new PartyEngine({ invite, name: ['Edison', 'Sam', 'Ana', 'Lee'][i] ?? `P${i}`, me: newSenderId(), sealer, player, remote: o.remotes?.includes(i), connect: net.connect, now: clock.now, setTimer: clock.set, clearTimer: clock.clear, onEvent: (e) => events.push(e) });
     engine.start();
     people.push({ player, engine, events });
     await settle();
@@ -460,6 +460,41 @@ describe('party engine', () => {
     a.engine.localTitle();
     await clock.advance(10);
     expect(b.events.filter((e) => e.type === 'navigate')).toHaveLength(1); // not adjacent
+  });
+
+  it('a phone used as a remote drives the TVs but never keeps time; when the time-keeper leaves, a TV takes over', async () => {
+    const { clock, people } = await party(3, { remotes: [2] });
+    const [a, b, r] = people;
+    const idOf = (e: PartyEngine) => (e as unknown as { d: { me: string } }).d.me;
+    a.player.play();
+    a.engine.localPlay();
+    await clock.advance(10);
+    expect(b.player.playing()).toBe(true);
+    expect(r.player.playing()).toBe(true); // the stand-in follows on paper
+    // the remote pauses, jumps to 5:00 and plays: both TVs follow
+    r.player.pause();
+    r.engine.localPause();
+    await clock.advance(10);
+    expect(a.player.playing() || b.player.playing()).toBe(false);
+    r.player.seek(300);
+    r.engine.localSeek();
+    await clock.advance(10);
+    expect(Math.abs(a.player.pos() - 300)).toBeLessThan(1);
+    expect(Math.abs(b.player.pos() - 300)).toBeLessThan(1);
+    r.player.play();
+    r.engine.localPlay();
+    await clock.advance(10);
+    expect(a.player.playing() && b.player.playing()).toBe(true);
+    // a TV keeps time, never the remote
+    for (const p of people) expect(p.engine.controller).not.toBe(idOf(r.engine));
+    // a TV drifts: the time-keeper (a TV) pulls it back, the remote's paper clock doesn't
+    b.player.seek(b.player.pos() + 20);
+    await clock.advance(PARTY.tickMs * 2 + 10);
+    expect(Math.abs(a.player.pos() - b.player.pos())).toBeLessThan(PARTY.driftSec);
+    a.engine.stop();
+    await clock.advance(10);
+    expect(b.engine.controller).toBe(idOf(b.engine));
+    expect(r.engine.controller).toBe(idOf(b.engine));
   });
 
   it('when the controller leaves, another home takes over the ticks', async () => {

@@ -235,6 +235,63 @@ test('a TV joins the party: its own player follows, it controls the others, sees
   await tvEvent(tv, { type: 'closed', positionSec: 40 });
 });
 
+test('a TV joins without typing: it shows a code, a phone sends the party, and the phone becomes its remote and chat', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const a = await home(browser, HOMES[0]);
+  const tv = await tvHome(browser, HOMES[1]);
+  const phone = await home(browser, HOMES[1]);
+
+  await a.goto('/play/m-meridian?restart=1');
+  await expect.poll(async () => (await video(a))?.t ?? 0, { timeout: 30_000 }).toBeGreaterThan(0.5);
+  await showBar(a);
+  await openMore(a);
+  await a.getByTestId('vp-together').click();
+  await a.getByTestId('party-start').click();
+  const link = ((await a.getByTestId('party-link').textContent()) ?? '').trim();
+
+  // the TV: Settings > Watch party > Join a party on this TV
+  await tv.goto('/settings');
+  await tv.getByTestId('setting-party-tv').click();
+  await expect(tv.getByTestId('party-tv-code')).toHaveText(/^[A-HJ-NP-Z]{6}$/, { timeout: 15_000 });
+  const code = ((await tv.getByTestId('party-tv-code').textContent()) ?? '').trim();
+
+  // the phone: the QR code's link, with the party link pasted
+  await phone.goto(`/together/pair?c=${code}`);
+  await phone.getByTestId('party-pair-link').fill(link);
+  // a wrong code is refused and says so
+  await phone.getByTestId('party-pair-code').fill('ZZZZZZ');
+  await phone.getByTestId('party-pair-send').click();
+  await expect(phone.getByTestId('party-pair-error')).toContainText('No TV');
+  // the TV is listed by name too; send to it
+  await phone.getByTestId('party-pair-tv').first().click();
+  await expect(phone.getByTestId('party-pair-sent')).toContainText('The Long Meridian');
+
+  // the TV joins on its own and hands the title to its player as a party
+  await expect.poll(() => tv.evaluate(() => (window as unknown as { __specs: string[] }).__specs.length), { timeout: 20_000 }).toBeGreaterThan(0);
+  expect((JSON.parse(await tv.evaluate(() => (window as unknown as { __specs: string[] }).__specs.at(-1)!)) as { party?: boolean }).party).toBe(true);
+  await tvEvent(tv, { type: 'start', positionSec: 0 });
+
+  // the phone becomes the remote: three members, and its presses reach both players
+  await phone.getByTestId('party-pair-remote').click();
+  await expect(phone.getByTestId('party-remote-status')).toContainText('Party · 3', { timeout: 20_000 });
+  await expect(a.getByTestId('party-status')).toContainText('Party · 3', { timeout: 20_000 });
+  await expect(phone.getByTestId('party-remote-play')).toHaveText('Pause', { timeout: 10_000 });
+  await phone.getByTestId('party-remote-play').click();
+  await expect.poll(async () => (await video(a))?.paused, { timeout: 10_000 }).toBe(true);
+  await expect.poll(async () => (await tvCommands(tv)).some((c) => c.cmd === 'pause'), { timeout: 10_000 }).toBe(true);
+  // chat typed on the phone shows over the TV picture and in A's chat
+  await phone.getByTestId('party-input').fill('typed on the phone');
+  await phone.getByTestId('party-input').press('Enter');
+  await expect.poll(async () => (await tvCommands(tv)).some((c) => c.cmd === 'line' && c.text === 'typed on the phone'), { timeout: 10_000 }).toBe(true);
+  await showBar(a);
+  await openMore(a);
+  await a.getByTestId('vp-party-chat').click();
+  await expect(a.getByTestId('party-chat')).toContainText('typed on the phone', { timeout: 10_000 });
+  // the phone's Play brings everyone back
+  await phone.getByTestId('party-remote-play').click();
+  await expect.poll(async () => (await video(a))?.paused, { timeout: 10_000 }).toBe(false);
+});
+
 test('a party link that has been tampered with, or has expired, is refused', async ({ browser }) => {
   const b = await home(browser, HOMES[1]);
   await b.goto('/together/join#evsiu-party-1.eyJ2IjoxfQ');

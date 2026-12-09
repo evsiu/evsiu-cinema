@@ -41,3 +41,13 @@
 .party-note { font-size: 0.8rem; opacity: 0.7; }
 .vp-badge { position: absolute; top: 2px; right: 2px; min-width: 1.1rem; height: 1.1rem; border-radius: 0.55rem; background: rgba(255, 255, 255, 0.85); color: #111; font-size: 0.7rem; display: grid; place-items: center; }
 .party-join-form input { width: min(36rem, 86vw); padding: 0.8rem 1rem; border-radius: 12px; border: 0; background: rgba(0, 0, 0, 0.35); color: inherit; font: inherit; }
+
+/* ---- watch party on a TV: code screen, phone pairing, phone remote (pages/PartyTv.tsx) ---- */
+.party-tv-pair { display: flex; align-items: center; gap: 3rem; }
+.party-tv-qr { border-radius: 18px; background: #fff; padding: 10px; }
+.party-tv-code { margin: 0 0 1rem; font-size: 4.2rem; font-weight: 300; letter-spacing: 0.35em; }
+.party-pair-tvs { flex-wrap: wrap; }
+.party-remote-time { font-size: 2.6rem; font-weight: 200; margin: 0.6rem 0 1.2rem; font-variant-numeric: tabular-nums; }
+.party-remote-pad { display: flex; gap: 0.8rem; justify-content: center; margin-bottom: 1rem; }
+.party-remote-play { min-width: 8rem; }
+.party-remote .party-chat { position: static; width: min(30rem, 92vw); max-height: 40vh; margin-top: 1rem; }

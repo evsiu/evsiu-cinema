@@ -1,4 +1,5 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
+import { registerPairing, TvPairing } from './party/pairing';
 import { CHANNEL_DOWN_MESSAGE } from '../../shared/channel-health';
 import { statusSig } from '../../shared/prepare-stage';
 import { configureResume } from '../../shared/ledger';
@@ -345,6 +346,9 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     imageCache = new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line), new RecStills({ dir: join(cfg.cacheDir, 'recstills'), jellyfinUrl: cfg.jellyfinUrl, auth: () => jf.authHeader(cfg.jellyfinApiKey), log: (line) => app.log.warn(line) }));
     previews = registerLive(app, cfg, catalog, imageCache, fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs, egress, deps.alexaVerify);
   } else {
+    // the TV pairing needs no media server: it works in mock mode too (one shared caller: there are no sessions)
+    registerPairing(app, new TvPairing(), () => ({ owner: 'mock', guest: false }));
+    app.setErrorHandler((err: Error, _req, reply) => reply.code(err instanceof HttpError ? err.status : 500).send({ error: err instanceof HttpError ? err.message : 'Something went wrong' }));
     app.all('/api/*', async (_req, reply) => reply.code(404).send({ error: 'MODE=mock: the browser runs MockSource; no live API' }));
   }
 
@@ -932,6 +936,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const base = cfg.guestUrl || `${req.protocol}://${req.headers['x-forwarded-host'] ?? req.headers.host}`;
     return { url: `${base}/party/${parties.issue(groupId, path)}` };
   });
+  registerPairing(app, new TvPairing(), (req) => ({ owner: session(req).id, guest: guestReq(req) }));
   app.post<{ Body: { ticket?: string } }>(API.togetherParty, async (req) => {
     const s = session(req);
     const t = parties.open(req.body?.ticket);

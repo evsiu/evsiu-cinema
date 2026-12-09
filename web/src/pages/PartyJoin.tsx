@@ -18,6 +18,11 @@ export default function PartyJoinPage() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const inv: PartyInvite | null = code ? decodeInvite(code) : null;
+  // handed over by a phone (TV pairing): join straight away
+  const go = new URLSearchParams(loc.search).get('go') === '1';
+  useEffect(() => {
+    if (go && inv && profile) void join();
+  }, [go, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (profile) return;
     if (code) sessionStorage.setItem('party.pending', code);

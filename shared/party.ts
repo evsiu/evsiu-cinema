@@ -66,7 +66,8 @@ export interface PartyInvite {
 
 /** plaintext inside a sealed frame */
 export type PartyMsg =
-  | { k: 'hello'; title: PartyTitle; want: boolean }
+  /** `remote`: a phone used as a TV's remote and chat: it plays nothing, so it never keeps time for the party */
+  | { k: 'hello'; title: PartyTitle; want: boolean; remote?: boolean }
   | { k: 'state'; playing: boolean; pos: number; title: PartyTitle; ctl: boolean }
   | { k: 'wait' }
   | { k: 'ready' }
@@ -169,7 +170,7 @@ export function envelopeOk(e: unknown): e is PartyEnvelope {
   if (!m || typeof m !== 'object') return false;
   switch (m.k) {
     case 'hello':
-      return titleOk(m.title) && typeof m.want === 'boolean';
+      return titleOk(m.title) && typeof m.want === 'boolean' && (m.remote === undefined || typeof m.remote === 'boolean');
     case 'state':
       return typeof m.playing === 'boolean' && typeof m.pos === 'number' && Number.isFinite(m.pos) && m.pos >= 0 && m.pos < 100_000 && titleOk(m.title) && typeof m.ctl === 'boolean';
     case 'chat':

@@ -15,6 +15,8 @@ export interface PartyView {
   waiting: string[];
   /** unread chat lines while the chat is closed */
   unread: number;
+  /** this device is a remote for a TV (it plays nothing) */
+  remote: boolean;
 }
 
 type Listener = (v: PartyView, e?: PartyEvent) => void;
@@ -27,6 +29,20 @@ export function partyRelay(): Promise<string | null> {
     .then((c) => c?.partyRelay ?? null)
     .catch(() => null);
   return relayPromise;
+}
+
+/** a remote's stand-in player: it follows the party's position on paper, so its presses carry the right time */
+export function ghostPlayer(t: PartyTitle, now: () => number = Date.now): PartyPlayer {
+  let pos = 0;
+  let playing = false;
+  let at = now();
+  const cur = () => (playing ? pos + (now() - at) / 1000 : pos);
+  const set = (p: number, pl: boolean) => {
+    pos = p;
+    playing = pl;
+    at = now();
+  };
+  return { pos: cur, playing: () => playing, play: () => set(cur(), true), pause: () => set(cur(), false), seek: (s) => set(s, playing), title: () => t };
 }
 
 const idle: PartyPlayer = {
@@ -42,7 +58,7 @@ class PartyHub {
   private engine: PartyEngine | null = null;
   private player: PartyPlayer | null = null;
   private listeners = new Set<Listener>();
-  private view: PartyView = { invite: null, code: null, status: 'off', members: [], lines: [], waiting: [], unread: 0 };
+  private view: PartyView = { invite: null, code: null, status: 'off', members: [], lines: [], waiting: [], unread: 0, remote: false };
   chatOpen = false;
 
   get current(): PartyView {
@@ -68,14 +84,15 @@ class PartyHub {
   }
 
   /** join (or rejoin) a party from its invite */
-  async join(invite: PartyInvite, name: string): Promise<void> {
-    if (this.view.invite?.i === invite.i && this.engine) return;
+  async join(invite: PartyInvite, name: string, o: { remote?: boolean } = {}): Promise<void> {
+    if (this.view.invite?.i === invite.i && this.engine && this.view.remote === !!o.remote) return;
     if (!partyCryptoAvailable()) throw new Error('This screen cannot make secure random numbers, so it cannot join a party');
     const relay = await partyRelay();
     // this page may only reach the relay its server allows (CSP); a party on another relay can't be joined from here
     if (!relay || new URL(relay).host !== new URL(invite.r).host) throw new Error('That party uses a relay this server doesn’t allow');
     this.leave();
     const sealer = await Sealer.create(invite.k, invite.i);
+    if (o.remote) this.player = ghostPlayer(invite.t);
     const proxy: PartyPlayer = {
       pos: () => (this.player ?? idle).pos(),
       playing: () => (this.player ?? idle).playing(),
@@ -92,10 +109,11 @@ class PartyHub {
       player: proxy,
       connect: (url) => new WebSocket(url) as unknown as import('./engine').SocketLike,
       onEvent: (e) => this.onEvent(e),
+      remote: !!o.remote,
     });
     this.engine = engine;
     save('party.invite', invite);
-    this.set({ invite, code: encodeInvite(invite), status: 'connecting', members: [...engine.members.values()], lines: [], waiting: [], unread: 0 });
+    this.set({ invite, code: encodeInvite(invite), status: 'connecting', members: [...engine.members.values()], lines: [], waiting: [], unread: 0, remote: !!o.remote });
     engine.start();
   }
 
@@ -118,9 +136,31 @@ class PartyHub {
 
   /** the player playing here (null when it closes) */
   attach(p: PartyPlayer | null): void {
+    if (this.view.remote) return; // a remote keeps its stand-in
     const before = this.player?.title();
     this.player = p;
     if (p && this.engine && before && JSON.stringify(before) !== JSON.stringify(p.title())) this.engine.localTitle();
+  }
+  /** where the party is, as this device sees it (a remote: its stand-in's paper clock) */
+  position(): { pos: number; playing: boolean } {
+    const p = this.player ?? idle;
+    return { pos: p.pos(), playing: p.playing() };
+  }
+  /** a remote's buttons: the stand-in moves, and the party is told */
+  remoteControl(act: 'play' | 'pause' | 'back' | 'fwd'): void {
+    const p = this.player;
+    const e = this.engine;
+    if (!p || !e || !this.view.remote) return;
+    if (act === 'play') {
+      p.play();
+      e.localPlay();
+    } else if (act === 'pause') {
+      p.pause();
+      e.localPause();
+    } else {
+      p.seek(Math.max(0, p.pos() + (act === 'back' ? -10 : 10)));
+      e.localSeek();
+    }
   }
   get engineRef(): PartyEngine | null {
     return this.engine;
@@ -132,7 +172,8 @@ class PartyHub {
     this.engine?.stop();
     this.engine = null;
     remove('party.invite');
-    this.set({ invite: null, code: null, status: 'off', members: [], lines: [], waiting: [], unread: 0 });
+    if (this.view.remote) this.player = null; // (a real player stays attached: it may be about to host or join another)
+    this.set({ invite: null, code: null, status: 'off', members: [], lines: [], waiting: [], unread: 0, remote: false });
   }
   /** after a reload: the party this browser was in, while its invite is valid */
   saved(): PartyInvite | null {

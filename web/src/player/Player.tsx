@@ -3303,6 +3303,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                     {`${location.origin}/together/join#${partyCode ?? party.code}`}
                   </p>
                 )}
+                <Focusable className="vp-opt" onEnter={() => nav('/together/pair')} testId="party-to-tv">
+                  <Icon name="airplay" size={16} /> Watch on TV
+                </Focusable>
                 <Focusable className="vp-opt" onEnter={() => (partyHub.leave(), setPartyCode(null))} testId="party-leave">
                   <Icon name="close" size={16} /> Leave the party
                 </Focusable>

@@ -95,6 +95,10 @@ export const API = {
   togetherLink: '/api/together/link',
   /** open a watch-party link: the session may join that group; answers { groupId, path } */
   togetherParty: '/api/together/party',
+  /** watch party → TV: a TV's 6-letter code (POST: new code; GET /:code: poll; POST /:code: a phone sends the party link) */
+  partyTv: '/api/party/tv',
+  /** TVs waiting for a party link (GET) */
+  partyTvs: '/api/party/tvs',
   warm: (id: string) => `/api/warm/${encodeURIComponent(id)}`,
   // ---------- round 5 ----------
   hint: '/api/hint',

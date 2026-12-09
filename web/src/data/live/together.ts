@@ -93,6 +93,18 @@ export class LiveTogether implements WatchTogether {
   openParty(ticket: string): Promise<{ groupId: string; path: string }> {
     return this.call<{ groupId: string; path: string }>(API.togetherParty, { method: 'POST', body: JSON.stringify({ ticket }) });
   }
+  tvOpen(name: string): Promise<{ code: string; expiresAt: number }> {
+    return this.call(API.partyTv, { method: 'POST', body: JSON.stringify({ name }) });
+  }
+  tvPoll(code: string): Promise<{ invite: string | null }> {
+    return this.call(`${API.partyTv}/${encodeURIComponent(code)}`);
+  }
+  async tvList(): Promise<{ code: string; name: string; ageSec: number }[]> {
+    return (await this.call<{ tvs: { code: string; name: string; ageSec: number }[] }>(API.partyTvs)).tvs;
+  }
+  async tvSend(code: string, invite: string): Promise<void> {
+    await this.call(`${API.partyTv}/${encodeURIComponent(code)}`, { method: 'POST', body: JSON.stringify({ invite }) });
+  }
 
   async leave(): Promise<void> {
     await this.command({ cmd: 'leave' });

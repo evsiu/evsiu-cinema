@@ -18,6 +18,7 @@ import { setHoldMs } from '../nav/holdKeys';
 import { normalizeHoldMs } from '../../../shared/hold';
 import { forgetServer, savedServer } from '../app/ServerSetup';
 import { Icon } from '../components/Icon';
+import { isTvClient } from '../art/loader';
 import '../styles/sports.css';
 import '../styles/settings-calm.css';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
@@ -281,6 +282,28 @@ function ThisTvSection({ update }: { update: AppUpdateStatus | null }) {
   );
 }
 
+/** Watch party across homes: a TV shows a code to join with; a phone or computer sends a party to a TV (pages/PartyTv.tsx) */
+function WatchPartySection() {
+  const nav = useNavigate();
+  const tv = isTvClient() || inNativeShell();
+  return (
+    <section className="settings-section" id="watch-party" data-testid="settings-watch-party">
+      <h2 className="row-title">Watch party</h2>
+      <FocusSection focusKey="SETTINGS-watch-party" className="settings-list">
+        <Focusable focusKey="SET-party" className="setting" testId={tv ? 'setting-party-tv' : 'setting-party-send'} onEnter={() => nav(tv ? '/together/tv' : '/together/pair')}>
+          <span className="setting-label">
+            {tv ? 'Join a party on this TV' : 'Watch on TV'}
+            <small>{tv ? 'Shows a code; send the party from your phone' : 'Send a party to a TV that shows a code'}</small>
+          </span>
+          <span className="setting-val">
+            <Icon name="chevronRight" size={16} />
+          </span>
+        </Focusable>
+      </FocusSection>
+    </section>
+  );
+}
+
 /** the open weather backdrops' renderer, tier and frame rate (set by components/weather/WeatherBackdrop while one is on screen) */
 function weatherDiag(): string {
   const f = (window as unknown as { __evsiuWeather?: () => { renderer: string; tier: string; fps: number; size: string; degraded: boolean }[] }).__evsiuWeather;
@@ -462,6 +485,7 @@ export default function SettingsPage() {
           </FocusSection>
         </section>
         {g.title === 'Playback' && <ThisTvSection update={update} />}
+        {g.title === 'Playback' && <WatchPartySection />}
         </Fragment>
       ))}
       <VoiceSettings />

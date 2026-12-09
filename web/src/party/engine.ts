@@ -41,6 +41,8 @@ export interface Member {
   name: string;
   relayId?: string;
   title?: PartyTitle;
+  /** a phone used as a remote (plays nothing): never the one keeping time */
+  remote?: boolean;
   /** last message from this member (local clock) */
   seen?: number;
 }
@@ -68,6 +70,8 @@ export interface EngineDeps {
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (h: unknown) => void;
   onEvent?: (e: PartyEvent) => void;
+  /** this device is a remote (a phone driving a TV): its presses count, but it never keeps time for the party */
+  remote?: boolean;
 }
 
 const RETRY_MS = [500, 1000, 2000, 5000, 10_000, 20_000];
@@ -108,7 +112,7 @@ export class PartyEngine {
     this.now = d.now ?? Date.now;
     this.setTimer = d.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
     this.clearTimer = d.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
-    this.members.set(d.me, { from: d.me, name: d.name, title: d.player.title() });
+    this.members.set(d.me, { from: d.me, name: d.name, title: d.player.title(), ...(d.remote ? { remote: true } : {}) });
   }
 
   // ---------------------------------------------------------------- connection
@@ -196,7 +200,7 @@ export class PartyEngine {
         this.setStatus('live');
         if (this.pingTimer) this.clearTimer(this.pingTimer);
         this.pingTimer = this.setTimer(() => this.ping(), 25_000);
-        await this.send({ k: 'hello', title: this.d.player.title(), want: true });
+        await this.send({ k: 'hello', title: this.d.player.title(), want: true, ...(this.d.remote ? { remote: true } : {}) });
         this.scheduleTick();
         return;
       case 'pong':
@@ -264,7 +268,7 @@ export class PartyEngine {
   }
   /** when the controller leaves, the member with the smallest id takes over (every device picks the same one) */
   private successor(): string | null {
-    const ids = [...this.members.keys()].sort();
+    const ids = [...this.members.values()].filter((m) => !m.remote).map((m) => m.from).sort();
     return ids[0] ?? null;
   }
   private emitMembers() {
@@ -297,13 +301,14 @@ export class PartyEngine {
     switch (msg.k) {
       case 'hello':
         m.title = msg.title;
+        if (msg.remote) m.remote = true;
         this.compareTitle(e.from, msg.title);
         if (isMe) return;
         // everyone answers a newcomer once, so it knows who is here (and the same "who takes over" choice as the rest)
-        if (msg.want) void this.send({ k: 'hello', title: this.d.player.title(), want: false });
+        if (msg.want) void this.send({ k: 'hello', title: this.d.player.title(), want: false, ...(this.d.remote ? { remote: true } : {}) });
         // the controller (or, with none yet / after a reconnect, the member with the smallest id: possibly the newcomer
         // itself, which learns it from these answers) states where we are, and from then on keeps the party in step
-        if ((msg.want && this.controller === this.d.me) || (this.controller === null && this.successor() === this.d.me)) {
+        if (!this.d.remote && ((msg.want && this.controller === this.d.me) || (this.controller === null && this.successor() === this.d.me))) {
           this.controller = this.d.me;
           void this.stateNow(false).then(() => this.scheduleTick());
         }
@@ -378,7 +383,12 @@ export class PartyEngine {
       }
       return;
     }
-    if (s.ctl) this.controller = from;
+    // a remote's press is followed, but a player keeps the time: the controller stays (or becomes) a member who plays
+    const fromRemote = !!this.members.get(from)?.remote;
+    if (s.ctl && fromRemote) {
+      if (this.controller === null || !this.members.has(this.controller) || this.members.get(this.controller)?.remote) this.controller = this.successor();
+    } else if (s.ctl) this.controller = from;
+    else if (fromRemote) return;
     else if (this.controller === null || !this.members.has(this.controller)) this.controller = from;
     else if (from !== this.controller) {
       // only the controller's ticks count. Two controllers (a split: each side thought the other had left) settle on
