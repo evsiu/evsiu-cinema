@@ -64,6 +64,7 @@ import { QualityGovernor, levelLabel } from './qualityGovernor';
 import { fetchEpisodeId, nextPrewarmDue } from '../../../shared/prewarm';
 import { PlayerVenue } from './PlayerVenue';
 import { hoverNone, pictureClick, toggleFullscreen } from './pictureClick';
+import '../styles/player-freeze.css';
 import '../styles/player-browser.css';
 import '../styles/party.css';
 import { analysisFor, cachedAnalysis } from '../fx/artPalette';
