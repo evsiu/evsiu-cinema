@@ -52,6 +52,8 @@ import { SwrCache } from '../../shared/swr';
 import { KeepTagSync } from './catalog/keeptag';
 import { SecretBox } from './security/totp';
 import { registerRound5 } from './routes/account';
+import { canSelfRestart, registerSetupRoutes } from './routes/setup';
+import { SetupStore } from './setup/store';
 import { registerDownloads } from './catalog/downloads';
 import { registerRound8, type Round8 } from './routes/status-notify';
 import { registerAlexa, type AlexaDeps } from './voice/alexa';
@@ -353,6 +355,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   const tagOf = new BigMemo<string>();
   app.addHook('onSend', async (req, reply, payload) => {
     if (req.method !== 'GET' || typeof payload !== 'string' || !req.url.startsWith('/api/') || reply.statusCode !== 200) return payload;
+    // a route that said no-store (Settings > Setup) is neither tagged nor kept in the compressed cache
+    if (String(reply.getHeader('cache-control') ?? '').includes('no-store')) return payload;
     const tag = tagOf.get(payload) ?? tagOf.set(payload, `W/"${createHash('sha1').update(payload).digest('base64url').slice(0, 27)}"`);
     reply.header('ETag', tag).header('Cache-Control', 'private, no-cache');
     if (req.headers['if-none-match'] === tag) {
@@ -1003,6 +1007,16 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     limiter,
     box: new SecretBox(secret),
     gate,
+  });
+  // Settings > Setup (admin): enter / test keys, stored sealed next to the state database; automatic updates on/off
+  registerSetupRoutes(app, cfg, catalog, {
+    adminSession: r5.adminSession,
+    ip,
+    limit: r5.limit,
+    store: new SetupStore(dirname(cfg.stateFile), secret),
+    updaterDir: join(dirname(cfg.stateFile), 'updater'),
+    fetchImpl,
+    restart: canSelfRestart() ? () => process.kill(process.pid, 'SIGTERM') : undefined,
   });
   r8 = registerRound8(app, cfg, catalog, { session: (req) => session(req), fetchImpl });
   // Alexa voice control (docs/alexa.md): the /alexa/* endpoints exist only with ALEXA_ENABLED=1 and the skill secrets; /api/voice/* and /api/alexa/status are always there

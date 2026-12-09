@@ -1,0 +1,58 @@
+// The demo's Settings > Setup: same groups as the server (shared/setup-fields.ts), values kept in memory only, and
+// Test answers by shape (an address and a key of the right length work). Nothing is stored or sent anywhere.
+import { cleanValue, hint, SETUP_FIELDS, SETUP_GROUPS } from '../../../../shared/setup-fields';
+
+const vals = new Map<string, string>([
+  ['JELLYFIN_URL', 'http://jellyfin:8096'],
+  ['JELLYFIN_API_KEY', 'demo0000000000000000000000001a2b'],
+  ['SEERR_URL', 'http://seerr:5055'],
+  ['SEERR_API_KEY', 'demo0000000000000000000000003c4d'],
+  ['RADARR_URL', 'http://radarr:7878'],
+  ['RADARR_API_KEY', 'demo0000000000000000000000005e6f'],
+  ['SONARR_URL', 'http://sonarr:8989'],
+  ['SONARR_API_KEY', 'demo00000000000000000000000071a8'],
+]);
+let pending = false;
+let auto = true;
+
+const view = () => ({
+  groups: SETUP_GROUPS.map((g) => ({
+    id: g.id, label: g.label, about: g.about, help: g.help, required: !!g.required, testable: g.testable,
+    fields: g.fields.map((f) => ({ env: f.env, label: f.label, kind: f.kind, placeholder: f.placeholder, set: vals.has(f.env), source: vals.has(f.env) ? 'saved' : null, hint: hint(f, vals.get(f.env)) })),
+  })),
+  restartPending: pending,
+  canRestart: true,
+  updates: { auto, present: true, current: 'v1.4.2', latest: 'v1.4.2', checkedAt: Date.now() },
+});
+
+export const mockSetup = {
+  view: async () => view(),
+  save: async (values: Record<string, string | null>) => {
+    for (const [k, v] of Object.entries(values)) {
+      const f = SETUP_FIELDS.get(k);
+      if (!f) throw new Error('Unknown setting');
+      if (v === null) vals.delete(k);
+      else vals.set(k, cleanValue(f, v));
+    }
+    pending = true;
+    return view();
+  },
+  test: async (group: string, typed: Record<string, string>) => {
+    const g = SETUP_GROUPS.find((x) => x.id === group);
+    if (!g) return { ok: false, detail: 'Nothing to test' };
+    const get = (n: string) => typed[n] ?? vals.get(n);
+    const missing = g.fields.find((f) => f.env !== 'NNTP_PORT' && !get(f.env));
+    if (missing) return { ok: false, detail: missing.kind === 'url' ? 'Add the address' : 'Add the key' };
+    const key = g.fields.find((f) => f.kind === 'secret');
+    if (key && (get(key.env) ?? '').length < 8) return { ok: false, detail: 'Wrong key' };
+    return { ok: true, detail: group === 'prowlarr' ? '3 indexers on' : 'Connected' };
+  },
+  restart: async () => {
+    pending = false;
+    return { ok: true };
+  },
+  updates: async (on: boolean) => {
+    auto = on;
+    return view().updates;
+  },
+};

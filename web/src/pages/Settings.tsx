@@ -471,6 +471,12 @@ export default function SettingsPage() {
       {profile?.isAdmin && (
         <section className="settings-section" id="admin-tools">
           <h2 className="row-title">Server</h2>
+          <FocusSection focusKey="SETTINGS-setup" className="settings-list">
+              <Focusable className="setting" focusKey="SET-setup" onEnter={() => nav('/settings/setup')} testId="open-setup">
+                <span className="setting-label">Setup<small>Keys and updates</small></span>
+                <Icon name="chevronRight" size={16} />
+              </Focusable>
+            </FocusSection>
           <Disclosure id="server-tools" label="Health, catalog and ad-break tools">
             <StackHealth source={source} />
             <CoverageAbout source={source} />

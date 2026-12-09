@@ -556,6 +556,22 @@ export class LiveSource implements CinemaSource {
     if (!res.ok) throw new Error('No picture');
     return URL.createObjectURL(await res.blob());
   }
+  // Settings > Setup (admin): write-only keys, Test buttons, restart, automatic updates (server/src/routes/setup.ts)
+  setupView<T = unknown>(): Promise<T> {
+    return this.call('/api/admin/setup');
+  }
+  setupSave<T = unknown>(values: Record<string, string | null>): Promise<T> {
+    return this.call('/api/admin/setup', { method: 'PUT', body: JSON.stringify({ values }) });
+  }
+  setupTest(group: string, values: Record<string, string>): Promise<{ ok: boolean; detail: string }> {
+    return this.call('/api/admin/setup/test', { method: 'POST', body: JSON.stringify({ group, values }) });
+  }
+  setupRestart(): Promise<{ ok: boolean }> {
+    return this.call('/api/admin/setup/restart', { method: 'POST', body: '{}' });
+  }
+  setupUpdates<T = unknown>(auto: boolean): Promise<T> {
+    return this.call('/api/admin/setup/updates', { method: 'PUT', body: JSON.stringify({ auto }) });
+  }
   stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> }> {
     return this.call('/api/admin/stack');
   }
