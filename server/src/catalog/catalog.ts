@@ -2256,15 +2256,21 @@ export class LiveCatalog {
     if (tmdbId) this.recentAsks.set(`${kind}:${tmdbId}`, Math.max(this.recentAsks.get(`${kind}:${tmdbId}`) ?? 0, Date.now() - 60_000));
     this.seerrMemo.clear();
     void this.truth.index(true).catch(() => null);
-    if (kind === 'movie') await this.triggerScan('movie', 1_000, false).catch(() => false);
-    else {
-      const seriesId = tmdbId ? (await this.tmdbIndex()).get(`tv:${tmdbId}`) : undefined;
-      // an import EVENT is the news that the throttle (8 s per show) exists to protect against: refresh now
-      if (seriesId) this.lastSeriesScan.delete(seriesId);
-      await this.scanImportedEpisode(seriesId).catch(() => undefined);
-    }
-    this.waiters.notify(tmdbId ? `${kind}:${tmdbId}` : undefined);
+    // the waiting status polls hear "imported" now, not after the library scan request has been answered (Jellyfin can take a while to
+    // accept it); the targeted look for the item starts at the same time (its first look is ~300 ms later, the scan is asked for by then)
+    const key = tmdbId ? `${kind}:${tmdbId}` : undefined;
+    const scan = kind === 'movie'
+      ? this.triggerScan('movie', 1_000, false).catch(() => false)
+      : (async () => {
+          const seriesId = tmdbId ? (await this.tmdbIndex()).get(`tv:${tmdbId}`) : undefined;
+          // an import EVENT is the news that the throttle (8 s per show) exists to protect against: refresh now
+          if (seriesId) this.lastSeriesScan.delete(seriesId);
+          await this.scanImportedEpisode(seriesId);
+        })().catch(() => undefined);
+    this.waiters.notify(key);
     this.targetedReady(kind, tmdbId, eps);
+    await scan;
+    this.waiters.notify(key);
   }
 
   /** a short-lived memo of Seerr's detail read, so a poll every 2 s does not mean a Seerr call every 2 s (SEERR_STATUS_TTL_MS, default 2500) */

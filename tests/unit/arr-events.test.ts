@@ -76,6 +76,19 @@ describe('StatusWaiters', () => {
     expect(await b).toBe(false);
     expect(w.waiting).toBe(0);
   });
+  it('a wake that lands while the status is being read is not lost: wait(since) answers at once (9 Dec)', async () => {
+    let t = 1000;
+    const w = new StatusWaiters(300, () => t);
+    const readAt = t;
+    t += 400;
+    w.notify('movie:1'); // the import event arrives during the first read
+    t += 300;
+    const t0 = Date.now();
+    expect(await w.wait('movie:1', 3000, readAt)).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(50);
+    expect(await w.wait('movie:2', 30, readAt)).toBe(false); // another item's event does not count
+    expect(await w.wait('movie:1', 30, t)).toBe(false); // nothing new since the second read
+  });
   it('notify() without a key wakes everyone; a full house answers at once', async () => {
     const w = new StatusWaiters(2);
     const a = w.wait('x', 5000);

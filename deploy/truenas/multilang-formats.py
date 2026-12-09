@@ -3,6 +3,8 @@
 Creates two custom formats ("Multi-audio", "Multi-subs") in Radarr and Sonarr (from config/*-cf-multi-*.json) and gives
 them a small positive score in every quality profile. Quality order still decides first, and the TRaSH tier scores
 (1600-1800 per group) are far larger than +25 / +10, so a multi-language release only wins between otherwise equal ones.
+The BFF (server/src/pipeline/release-rank.ts) adds a stronger but still lossless preference on top: at the same quality, with every
+picture / sound format matched and no smaller file, the release with more audio languages goes first even across group tiers (WEB-DL).
   sudo python3 multilang-formats.py            # apply (idempotent)
   sudo python3 multilang-formats.py --dry-run
 Keys are read from the apps' config.xml. Run on the NAS; undo = delete the two formats in Settings -> Custom Formats."""

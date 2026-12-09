@@ -147,9 +147,17 @@ export class StageMachine {
 export class StatusWaiters {
   private w = new Map<string, Set<() => void>>();
   private total = 0;
-  constructor(private readonly cap = 300) {}
-  /** resolves true when notified, false on the timeout (or at once when too many are waiting) */
-  wait(key: string, ms: number): Promise<boolean> {
+  /** when each item (and "everything") was last notified: a wake that lands while the status is being read is not lost */
+  private last = new Map<string, number>();
+  private lastAll = 0;
+  constructor(private readonly cap = 300, private now: () => number = Date.now) {}
+  /**
+   * resolves true when notified, false on the timeout (or at once when too many are waiting). `since`: when the caller read the state
+   * it is waiting to see change; a notify after that resolves at once (9 Dec: an import event that arrived during the first status read
+   * was lost and the long-poll sat out its full 3 s)
+   */
+  wait(key: string, ms: number, since?: number): Promise<boolean> {
+    if (since !== undefined && Math.max(this.last.get(key) ?? 0, this.lastAll) >= since) return Promise.resolve(true);
     if (this.total >= this.cap || ms <= 0) return Promise.resolve(false);
     return new Promise((resolve) => {
       let done = false;
@@ -173,6 +181,12 @@ export class StatusWaiters {
   }
   /** wake the waiters of one item (`movie:123`, `tv:456`); no key wakes everyone (an event we cannot place) */
   notify(key?: string): void {
+    const t = this.now();
+    if (key) {
+      this.last.delete(key);
+      this.last.set(key, t);
+      if (this.last.size > 500) this.last.delete(this.last.keys().next().value as string);
+    } else this.lastAll = t;
     const sets = key ? [this.w.get(key)] : [...this.w.values()];
     for (const s of sets) if (s) for (const f of [...s]) f();
   }
