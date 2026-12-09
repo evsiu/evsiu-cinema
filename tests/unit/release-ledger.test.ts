@@ -140,6 +140,51 @@ describe('pre-filter + ledger', () => {
     expect(await new ReleasePrefilter(cfg, { memory: new DeadReleaseMemory(cfg), ledger }).knownLocal('radarr', 'tmdb:791523')).toBeNull();
   });
 
+  it('a refused push is on the record with the arr\'s reason', async () => {
+    const f = sonarr({ episodeHistory: [], pushRejected: true, releases: [] });
+    const { ledger } = mk();
+    ledger.markGood('sonarr', 'tmdb:55', 'S01E03', 'Avatar.S01E03.1080p-NTb', { src: 'verify', verified: true });
+    const cfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const audits: { action: string; detail?: Record<string, unknown> }[] = [];
+    const pf = new ReleasePrefilter(cfg, { fetchImpl: f.fetchImpl, memory: new DeadReleaseMemory(cfg), ledger, audit: { add: (e) => void audits.push(e as never) }, localNzb: { urlFor: async (r) => `http://nas:8473/api/hooks/nzb/${r}.nzb?token=T` } });
+    await pf.searchAndGrab(REQ);
+    const a = audits.find((x) => x.action === 'release.ledger.push-refused');
+    expect(a?.detail).toMatchObject({ title: 'Avatar.S01E03.1080p-NTb', local: true });
+    expect(JSON.stringify(a)).not.toContain('token=');
+  });
+
+  it('a pushed film grabbed again by Radarr\'s own search-on-add: the later queue row is dropped (never blocklisted), a queued MoviesSearch cancelled (9 Dec, Spider-Verse)', async () => {
+    const calls: { method: string; path: string; query: string }[] = [];
+    let queue: { id: number; movieId: number }[] = [];
+    const fetchImpl = (async (url: string, init?: { method?: string }) => {
+      const u = new URL(url);
+      const method = init?.method ?? 'GET';
+      calls.push({ method, path: u.pathname, query: u.search });
+      const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
+      if (u.pathname === '/api/v3/release/push') { queue = [{ id: 89, movieId: 67 }, { id: 90, movieId: 67 }]; return ok([{ title: 'x', approved: true }]); }
+      if (u.pathname === '/api/v3/queue' && method === 'GET') return ok({ records: queue });
+      if (u.pathname.startsWith('/api/v3/queue/') && method === 'DELETE') { queue = queue.filter((r) => `/api/v3/queue/${r.id}` !== u.pathname); return ok({}); }
+      if (u.pathname === '/api/v3/command' && method === 'GET') return ok([{ id: 5, name: 'MoviesSearch', status: 'queued', body: { movieIds: [67] } }, { id: 6, name: 'MoviesSearch', status: 'queued', body: { movieIds: [1] } }]);
+      if (u.pathname.startsWith('/api/v3/command/') && method === 'DELETE') return ok({});
+      if (u.pathname === '/api/v3/history/movie') return ok([]);
+      if (u.pathname === '/api/v3/blocklist') return ok({ records: [] });
+      return ok([]);
+    }) as unknown as typeof fetch;
+    const { ledger } = mk();
+    ledger.markGood('radarr', 'tmdb:324857', 'movie', 'Spider-Verse.2018.2160p-MgB', { src: 'proven', verified: true });
+    const cfg = { ...prefilterConfigFromEnv({}), refreshMs: 0, oneGrabPollMs: 5 };
+    const pf = new ReleasePrefilter(cfg, { fetchImpl, memory: new DeadReleaseMemory(cfg), ledger, localNzb: { urlFor: async (r) => `http://nas:8473/api/hooks/nzb/${r}.nzb?token=T` } });
+    const out = await pf.searchAndGrab({ kind: 'radarr', app: 'radarr', e: { url: 'http://r', apiKey: 'K' }, itemId: 67, label: 'Spider-Verse', ledgerScope: 'tmdb:324857' });
+    expect(out).toMatchObject({ handled: true, via: 'ledger-push' });
+    await new Promise((r) => setTimeout(r, 300));
+    const del = calls.filter((c) => c.method === 'DELETE');
+    expect(del.map((c) => c.path)).toContain('/api/v3/queue/90');
+    expect(del.map((c) => c.path)).not.toContain('/api/v3/queue/89');
+    expect(del.find((c) => c.path === '/api/v3/queue/90')!.query).toContain('blocklist=false');
+    expect(del.map((c) => c.path)).toContain('/api/v3/command/5');
+    expect(del.map((c) => c.path)).not.toContain('/api/v3/command/6');
+  });
+
   it('no stored NZB: the arr history link is used as before', async () => {
     const f = sonarr({ episodeHistory: [grabbed] });
     const { ledger } = mk();
