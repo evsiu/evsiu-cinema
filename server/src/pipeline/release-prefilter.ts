@@ -12,6 +12,7 @@
 //      automatic search, exactly as before. RELEASE_PREFILTER=off disables all of it; =dry searches and audits the decision but grabs nothing.
 // The record is rebuilt from Sonarr's blocklist (the source of truth, GET /api/v3/blocklist) and kept in the state DB (kv 'dead-releases'),
 // bounded to 300 entries. Movies use the same code against Radarr (scope: all movies; PREFILTER_MIN_FAILS_MOVIES, default 3).
+import { hardcodedSubs } from './release-rank';
 import { arrCall } from '../arr/arrhttp';
 import { envNumber, envOff } from '../envparse';
 import type { ArrEndpoint } from '../arr/arrstatus';
@@ -247,6 +248,8 @@ export interface PrefilterRequest {
   consumer?: 'user' | 'heal';
   /** `movie:603` / `tv:1396:1:2`: a release resolve-ahead already verified for this item is grabbed first, with no search */
   resolveKey?: string;
+  /** the audio language the viewer wants (profile setting or this title's pick) and the title's original one: release-rank.ts preferLanguage */
+  lang?: { want?: string; original?: string };
   /** ids the hedged search and the ladder query by (never by name first) */
   ids?: { tvdbId?: number; tmdbId?: number; imdbId?: string; title?: string; year?: number; alt?: string[]; anime?: boolean; absolute?: number };
   /** asked right before a grab: false = the arr started its own download meanwhile (a film Seerr handed to Radarr), grab nothing */
@@ -714,7 +717,7 @@ export class ReleasePrefilter {
       let langPromoted: string | undefined;
       const fromProwlarr = list.length > 1 && list.every((r) => r.source === 'prowlarr');
       if (ranker && fromProwlarr) {
-        const rr = await ranker.rank(req.kind, list, { anime: req.ids?.anime }).catch(() => undefined);
+        const rr = await ranker.rank(req.kind, list, { anime: req.ids?.anime, lang: req.lang }).catch(() => undefined);
         if (rr) { list = rr.list; langPromoted = rr.promoted; }
       }
       const itemKey = `${req.app}:${req.kind}:${req.itemId}`;
@@ -731,6 +734,12 @@ export class ReleasePrefilter {
           const title = (r.title ?? '').trim();
           if (title && blocklisted.has(title.toLowerCase())) return;
           if (this.grabbedBefore(itemKey, r)) return;
+          // subtitles burned into the picture are never wanted (Radarr refuses them by default; Sonarr does not look)
+          if (hardcodedSubs(title)) {
+            droppedN++;
+            if (!dropped.includes('hardcoded-subs')) dropped.push('hardcoded-subs');
+            return;
+          }
           const g = this.d.memory.match(req.app, scope, title, r.releaseGroup) ?? (dead.has(releaseGroupOf(title, r.releaseGroup)) ? releaseGroupOf(title, r.releaseGroup) : undefined) ?? (ledger && lscope && ledger.isBad(req.app, lscope, title) ? 'known-bad-release' : undefined);
           if (g) {
             droppedN++;
@@ -744,7 +753,7 @@ export class ReleasePrefilter {
       const candidates = filterList(list);
       // the arr's own list: its order stands, except that more audio languages go first when picture and sound are equal or better
       if (ranker && !fromProwlarr && candidates.length > 1) {
-        const pr = await ranker.preferLanguages(req.kind, candidates.map((c) => c.r), { anime: req.ids?.anime }).catch(() => undefined);
+        const pr = await ranker.preferLanguages(req.kind, candidates.map((c) => c.r), { anime: req.ids?.anime, lang: req.lang }).catch(() => undefined);
         if (pr?.promoted) {
           const pos = new Map(pr.list.map((r, i) => [r, i]));
           candidates.sort((a, b) => pos.get(a.r)! - pos.get(b.r)!);

@@ -838,7 +838,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   app.post<{ Body: RequestBody }>(API.request, async (req) => {
     r8?.trackStart(req.body.titleId, req.body.lane === 'best' ? 'best' : 'now', req.body.episodeId);
-    return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane, req.body.episodeId);
+    return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane, req.body.episodeId, typeof req.body.audioLang === 'string' && /^[a-z]{2,3}$/i.test(req.body.audioLang) ? req.body.audioLang.toLowerCase() : undefined);
   });
   app.get<{ Params: { id: string }; Querystring: { lane?: Lane; episode?: string; heal?: string; wait?: string; sig?: string } }>('/api/status/:id', async (req) => {
     const s = session(req);

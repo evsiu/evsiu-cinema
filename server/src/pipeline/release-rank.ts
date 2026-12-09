@@ -1,6 +1,6 @@
-// The arr's own ranking for releases the arr has not ranked, and "more audio languages" when picture and sound are equal (9 Dec 2026).
+// The arr's own ranking for releases the arr has not ranked, and the audio language the viewer chose (9 Dec 2026).
 //
-// Two jobs, both pure re-ordering (nothing is dropped, nothing is grabbed here, the arr's decision engine still decides on every push):
+// Pure re-ordering (nothing is dropped, nothing is grabbed here, the arr's decision engine still decides on every push):
 //
 // 1. rank(): hits found through Prowlarr (resolve-ahead before Play, the hedged search when the arr is slow) never saw the quality profile.
 //    They were ordered by hedged-search.ts roughRank, which puts 1080p above 2160p and knows nothing of HDR, Atmos, x265 penalties or group
@@ -10,14 +10,11 @@
 //    Formats that depend on the item (language specs: "Language: Not Original" fires for every unmatched title) or on the size (parse has
 //    none) are left out of that score; the arr applies them on push.
 //
-// 2. preferLanguages(): among releases of the SAME quality whose picture and sound are at least as good, the one with more audio languages
-//    goes first, so switching language mid-play has more to switch to. Never at any quality cost:
-//      - same quality id (same resolution and source), no negative custom format,
-//      - every picture / sound format the leader has is matched or beaten (sum of HDR, DV, HDR10+, audio-codec scores >= the leader's),
-//      - not smaller than 95 % of the leader (extra dubs add bytes; a smaller file can mean a lower video bitrate),
-//      - a group tier / streaming-service / repack difference is waived only for untouched video (WEB-DL, Remux: the same stream whoever
-//        posted it); an encode (Bluray x264/x265, WEBRip) must be within 100 points of the leader's whole score.
-//    It only swaps the top of the list; the triage still checks health in that order and falls to the next one at no extra wait.
+// 2. The viewer's audio language (Edison, 9 Dec: "the fastest release in the language we select, no extra languages"): the profile's audio
+//    language (Settings), or the one picked for this title. When it IS the title's original language (the usual case) nothing moves: the
+//    arr's best release is already in it. When it is another language (an English dub of an anime, a Spanish track of an English film), the
+//    releases that carry it go first, each group still in the arr's quality order; with none that carries it, the order stays as it is.
+//    No extra-languages preference any more: a bigger multi-language file is not preferred.
 // RELEASE_RANK=off disables both (the order is then exactly as before).
 import { arrCall } from '../arr/arrhttp';
 import type { ArrEndpoint } from '../arr/arrstatus';
@@ -33,10 +30,6 @@ export interface RankConfig {
   /** titles parsed per list (NZBgeek answers 100 per query) */
   maxParse: number;
   profileTtlMs: number;
-  /** a promoted release may be this much smaller than the leader */
-  minSizeRatio: number;
-  /** how far below the leader's whole score an encode with more languages may be (group tier jitter: Tier 01 vs Tier 03 = 100) */
-  encodeTolerance: number;
 }
 
 export function rankConfigFromEnv(env: NodeJS.ProcessEnv = process.env): RankConfig {
@@ -47,8 +40,6 @@ export function rankConfigFromEnv(env: NodeJS.ProcessEnv = process.env): RankCon
     deadlineMs: Math.max(100, envNumber(env.RANK_DEADLINE_MS, 1500)),
     maxParse: Math.max(1, Math.floor(envNumber(env.RANK_MAX_PARSE, 120))),
     profileTtlMs: envNumber(env.RANK_PROFILE_TTL_MIN, 10) * 60_000,
-    minSizeRatio: Math.min(1, Math.max(0, envNumber(env.RANK_LANG_MIN_SIZE_RATIO, 0.95))),
-    encodeTolerance: Math.max(0, envNumber(env.RANK_LANG_ENCODE_TOLERANCE, 100)),
   };
 }
 
@@ -87,11 +78,16 @@ const MARKER = /(?:^|[ ._\-[(])(?:(?:19|20)\d{2}|s\d{1,2}e\d{1,4}|s\d{1,2}|\d{1,
 const MULTI = /(?<![a-z0-9])(?:multi(?![ ._-]?subs?(?![a-z]))|multi[ ._-]?(?:audio|lang(?:uage)?s?))(?![a-z0-9])/i;
 const DUAL = /(?<![a-z0-9])dual(?:[ ._-]?audio)?(?![a-z0-9])|(?<![a-z0-9])(?:german|ger)[ ._-]dl(?![a-z0-9])/i;
 
-/**
- * How many audio languages a release name says it carries: the languages it names, and at least 2 for MULTi / Dual audio / "German.DL".
- * 1 when it says nothing (one language, the original). Subtitles ("MULTi-SUBS", "ENG-SUB") are not audio.
- */
-export function audioLanguageCount(title: string | null | undefined): number {
+/** a language as an ISO 639-1 code: "es", "spa", "Spanish", "Castellano" -> "es"; unknown -> undefined (pure) */
+export function langCode(x: string | null | undefined): string | undefined {
+  const w = (x ?? '').trim().toLowerCase();
+  if (!w) return undefined;
+  for (const [code, rx] of LANGS) if (w === code || rx.test(w)) return code;
+  return /^[a-z]{2}$/.test(w) ? w : undefined;
+}
+
+/** the audio languages a release name says it carries (after the year / SxxEyy marker; subtitles are not audio) (pure) */
+export function audioLanguages(title: string | null | undefined): { named: Set<string>; multi: boolean; dual: boolean } {
   const t = (title ?? '').replace(/\.(?:mkv|mp4|nzb)$/i, '');
   const m = MARKER.exec(t);
   const tail = m ? t.slice(m.index + m[0].length) : t;
@@ -102,9 +98,34 @@ export function audioLanguageCount(title: string | null | undefined): number {
     if (!w || words[i + 1] === 'sub') continue;
     for (const [code, rx] of LANGS) if (rx.test(w)) named.add(code);
   }
-  let n = named.size;
-  if (MULTI.test(tail) || DUAL.test(tail)) n = Math.max(n, 2);
-  return Math.max(1, n);
+  return { named, multi: MULTI.test(tail), dual: DUAL.test(tail) };
+}
+
+/**
+ * Subtitles burned into the picture (Edison, 9 Dec: never). Radarr's own rule, after the year / SxxEyy marker: "HC", "SUBBED",
+ * "HARDSUB(S)", "HARDCODED", and any "<word>SUB(S)" such as KORSUB, HCSUBS, except soft ones (SOFTSUBS, MULTISUBS, ESUBS) (pure).
+ */
+export function hardcodedSubs(title: string | null | undefined): boolean {
+  const t = (title ?? '').replace(/\.(?:mkv|mp4|nzb)$/i, '');
+  const m = MARKER.exec(t);
+  const tail = m ? t.slice(m.index + m[0].length) : t;
+  return /(?<![a-z0-9])(?:hc|subbed|hard[ ._-]?subs?|hardcoded(?:[ ._-]?subs?)?)(?![a-z0-9])/i.test(tail)
+    || /(?<![a-z0-9])(?!(?:soft|multi|e|no)subs?(?![a-z0-9]))[a-z]+subs?(?![a-z0-9])/i.test(tail);
+}
+
+/**
+ * Does this release carry audio in `want`? true / false, or undefined when it can't be told. A name with no language in it is the original
+ * language. "Dual audio" is original + English (anime, German.DL: German + original); "MULTi" is original + French (the scene's use) (pure).
+ */
+export function carriesLanguage(title: string | null | undefined, parsed: string[], want: string, original?: string): boolean | undefined {
+  const a = audioLanguages(title);
+  for (const n of parsed) { const c = langCode(n); if (c) a.named.add(c); }
+  if (a.named.has(want)) return true;
+  if (a.dual && (want === 'en' || want === original || (want === 'de' && /german|ger/i.test(title ?? '')))) return true;
+  if (a.multi && (want === original || want === 'fr')) return true;
+  if (!a.named.size && !a.multi && !a.dual) return original ? want === original : undefined;
+  if (want === original && (a.multi || a.dual)) return true;
+  return a.named.size ? false : undefined;
 }
 
 // ---------------------------------------------------------------- the profile
@@ -163,7 +184,8 @@ export interface RankRow<T> {
   qualityName?: string;
   formatIds: number[];
   size?: number;
-  langs: number;
+  /** audio languages the arr's parser found in the name */
+  langNames?: string[];
 }
 
 const TIERISH = /\btier\b|\bscene\b/i;
@@ -193,28 +215,25 @@ export function arrOrder<T>(rows: RankRow<T>[], p: RankProfile): RankRow<T>[] {
   });
 }
 
+/** what the viewer wants to hear: ISO 639-1 codes (langCode) */
+export interface LangWish {
+  want?: string;
+  original?: string;
+}
+
 /**
- * More audio languages first when picture and sound are equal or better (rules in the header). Looks at the first `window` rows; returns the
- * rows with the chosen one moved to the front, and which one moved (pure).
+ * The viewer's language first when it is not the original (header, 2). Stable: inside each group the arr's order stands. Returns the rows
+ * and the release that now leads when it changed (pure).
  */
-export function preferMoreLanguages<T>(rows: RankRow<T>[], p: RankProfile, cfg: Pick<RankConfig, 'minSizeRatio' | 'encodeTolerance'>, o: { window?: number; skipItemDependent?: boolean } = {}): { rows: RankRow<T>[]; promoted?: RankRow<T>; over?: RankRow<T> } {
-  const lead = rows[0];
-  if (!lead || lead.qualityId === undefined) return { rows };
-  const fl = rowFacts(lead, p, o);
-  if (fl.q < 0) return { rows };
-  let best: RankRow<T> | undefined;
-  for (const b of rows.slice(1, o.window ?? 10)) {
-    if (b.langs <= lead.langs || b.qualityId !== lead.qualityId) continue;
-    if (best && b.langs <= best.langs) continue;
-    const fb = rowFacts(b, p, o);
-    if (fb.negative || fb.core < fl.core) continue;
-    const untouched = /web[- ]?dl|remux/i.test(lead.qualityName ?? '');
-    if (!untouched && fb.score < fl.score - cfg.encodeTolerance) continue;
-    if (lead.size && b.size && b.size < lead.size * cfg.minSizeRatio) continue;
-    best = b;
-  }
-  if (!best) return { rows };
-  return { rows: [best, ...rows.filter((r) => r !== best)], promoted: best, over: lead };
+export function preferLanguage<T extends { title?: string | null }>(rows: RankRow<T>[], wish: LangWish | undefined): { rows: RankRow<T>[]; promoted?: RankRow<T> } {
+  const want = langCode(wish?.want);
+  const original = langCode(wish?.original);
+  // the original must be known: otherwise an English viewer of an English film would see every "ENG"-tagged name jump ahead
+  if (!want || !original || !rows.length || want === original) return { rows };
+  const has = rows.map((r) => carriesLanguage(r.item.title, r.langNames ?? [], want, original) === true);
+  if (!has.some(Boolean) || has[0]) return { rows };
+  const out = [...rows.filter((_, i) => has[i]), ...rows.filter((_, i) => !has[i])];
+  return { rows: out, promoted: out[0] };
 }
 
 // ---------------------------------------------------------------- the ranker
@@ -289,17 +308,17 @@ export class ReleaseRanker {
   }
 
   /**
-   * Prowlarr hits in the arr's order (quality, score), then more languages first where nothing is lost. Fails open: no arr, no profile,
-   * a slow parse = the old order for whatever was not parsed in time.
+   * Prowlarr hits in the arr's order (quality, score), then the viewer's language first when it is not the original. Fails open: no arr,
+   * no profile, a slow parse = the old order for whatever was not parsed in time.
    */
-  async rank<T extends { title?: string | null; size?: number }>(kind: Kind, items: T[], o: { anime?: boolean } = {}): Promise<{ list: T[]; reordered: boolean; promoted?: string }> {
+  async rank<T extends { title?: string | null; size?: number }>(kind: Kind, items: T[], o: { anime?: boolean; lang?: LangWish } = {}): Promise<{ list: T[]; reordered: boolean; promoted?: string }> {
     if (!this.enabled || items.length < 2) return { list: items, reordered: false };
     const e = this.d.arrs()[kind];
     const t0 = this.now();
     const p = e ? await Promise.race([this.profile(kind, o.anime), new Promise<undefined>((r) => { const t = setTimeout(() => r(undefined), this.cfg.deadlineMs); t.unref?.(); })]) : undefined;
     if (!e || !p) { this.counters.failOpen++; return { list: items, reordered: false }; }
     this.counters.ranked++;
-    const rows: RankRow<T>[] = items.map((item, idx) => ({ item, idx, formatIds: [], size: item.size, langs: audioLanguageCount(item.title) }));
+    const rows: RankRow<T>[] = items.map((item, idx) => ({ item, idx, formatIds: [], size: item.size }));
     const todo = rows.slice(0, this.cfg.maxParse);
     let next = 0;
     const deadline = t0 + this.cfg.deadlineMs;
@@ -314,12 +333,12 @@ export class ReleaseRanker {
         r.qualityId = got.qualityId;
         r.qualityName = got.qualityName;
         r.formatIds = got.formatIds;
-        r.langs = Math.max(r.langs, got.langs.length);
+        r.langNames = got.langs;
       }
     };
     await Promise.all(Array.from({ length: Math.min(this.cfg.concurrency, todo.length) }, worker));
     let sorted = arrOrder(rows, p);
-    const pref = preferMoreLanguages(sorted, p, this.cfg, { skipItemDependent: true });
+    const pref = preferLanguage(sorted, o.lang);
     sorted = pref.rows;
     if (pref.promoted) this.counters.promoted++;
     const reordered = sorted.some((r, i) => r.idx !== i);
@@ -328,23 +347,19 @@ export class ReleaseRanker {
   }
 
   /**
-   * The arr's own ranked list (interactive search): its order stands, except that a release with more audio languages and equal or better
-   * picture and sound moves to the front. No parse needed: the arr's answer carries quality and formats.
+   * The arr's own ranked list (interactive search): its order stands, except that releases in the viewer's language go first when that is not
+   * the original. No parse needed: the arr's answer carries its languages.
    */
-  async preferLanguages<T extends ArrRankable>(kind: Kind, items: T[], o: { anime?: boolean } = {}): Promise<{ list: T[]; promoted?: string }> {
+  async preferLanguages<T extends ArrRankable>(_kind: Kind, items: T[], o: { anime?: boolean; lang?: LangWish } = {}): Promise<{ list: T[]; promoted?: string }> {
     if (!this.enabled || items.length < 2) return { list: items };
-    const p = await Promise.race([this.profile(kind, o.anime), new Promise<undefined>((r) => { const t = setTimeout(() => r(undefined), 300); t.unref?.(); })]);
-    if (!p) return { list: items };
     const rows: RankRow<T>[] = items.map((item, idx) => ({
       item,
       idx,
-      qualityId: item.quality?.quality?.id,
-      qualityName: item.quality?.quality?.name,
-      formatIds: (item.customFormats ?? []).map((c) => c.id),
+      formatIds: [],
       size: item.size,
-      langs: Math.max(audioLanguageCount(item.title), (item.languages ?? []).filter((l) => l.name && !/^(?:unknown|original|any)$/i.test(l.name)).length),
+      langNames: (item.languages ?? []).map((l) => l.name ?? '').filter((n) => n && !/^(?:unknown|original|any)$/i.test(n)),
     }));
-    const pref = preferMoreLanguages(rows, p, this.cfg);
+    const pref = preferLanguage(rows, o.lang);
     if (!pref.promoted) return { list: items };
     this.counters.promoted++;
     return { list: pref.rows.map((r) => r.item), promoted: String(pref.promoted.item.title ?? '').slice(0, 140) };

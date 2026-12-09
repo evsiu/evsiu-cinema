@@ -1997,9 +1997,9 @@ export class LiveCatalog {
   }
 
   // ---------- requests & polling ----------
-  async request(s: Session, titleId: string, seasons?: number[], lane: Lane = 'now', episodeId?: string): Promise<StatusResponse> {
+  async request(s: Session, titleId: string, seasons?: number[], lane: Lane = 'now', episodeId?: string, audioLang?: string): Promise<StatusResponse> {
     // the same person asking for the same thing again inside 15 s (double click, client retry): one request, one search
-    const once = this.requestOnce.run(`req|${s.userId}|${titleId}|${lane}|${(seasons ?? []).join(',')}|${episodeId ?? ''}`, () => this.requestNow(s, titleId, seasons, lane, episodeId));
+    const once = this.requestOnce.run(`req|${s.userId}|${titleId}|${lane}|${(seasons ?? []).join(',')}|${episodeId ?? ''}`, () => this.requestNow(s, titleId, seasons, lane, episodeId, audioLang));
     if (!once.shared) return once.p;
     const first = await once.p;
     // the shared answer is a few seconds old: report the state as it is now
@@ -2011,7 +2011,7 @@ export class LiveCatalog {
     this.requestOnce.forget(`req|${userId}|${titleId}|${lane}||${episodeId ?? ''}`);
   }
 
-  private async requestNow(s: Session, titleId: string, seasons?: number[], lane: Lane = 'now', episodeId?: string): Promise<StatusResponse> {
+  private async requestNow(s: Session, titleId: string, seasons?: number[], lane: Lane = 'now', episodeId?: string, audioLang?: string): Promise<StatusResponse> {
     this.findable.hold();
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only TMDB titles can be requested');
@@ -2019,7 +2019,7 @@ export class LiveCatalog {
     if (episodeId) {
       const pe = parseTmdbEpisode(episodeId);
       if (pe) { this.endCancelSweep(`ep:${pe.tmdb}:${pe.season}:${pe.episode}`); this.endCancelSweep(`series:${pe.tmdb}`); }
-      return this.getEpisode(s, titleId, episodeId, lane, 'get');
+      return this.getEpisode(s, titleId, episodeId, lane, 'get', audioLang);
     }
     // Edison (8 Dec): a show is never fetched whole, nor a season. A show (or season) request without an episode becomes a Get of the ONE
     // episode this profile will watch next (the progress ledger decides: resume, or the one after the last finished, else S1E1 / the
@@ -2032,7 +2032,7 @@ export class LiveCatalog {
       this.showStarts.set(`${s.userId}|${titleId}|${lane}`, { episodeId: start, at: Date.now() });
       if (this.showStarts.size > 500) this.showStarts.delete(this.showStarts.keys().next().value as string);
       this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.show-as-episode', target: start, ok: true, detail: { seasons: seasons ?? 'all', lane } });
-      return this.getEpisode(s, titleId, start, lane, 'get');
+      return this.getEpisode(s, titleId, start, lane, 'get', audioLang);
     }
     this.endCancelSweep(`movie:${pid.tmdbId}`);
     if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
@@ -2049,7 +2049,7 @@ export class LiveCatalog {
       this.watcher?.activate(`${pid.kind}:${pid.tmdbId}`);
       this.seerrMemo.clear();
       this.notFound.forget(`${titleId}|${lane}|`);
-      if (pid.kind === 'movie' && lane === 'now' && (process.env.RELEASE_PREFILTER_MOVIES ?? 'on').toLowerCase() !== 'off') void this.prefilterMovie(pid.tmdbId, `${titleId}|${lane}|`).catch(() => undefined);
+      if (pid.kind === 'movie' && lane === 'now' && (process.env.RELEASE_PREFILTER_MOVIES ?? 'on').toLowerCase() !== 'off') void this.prefilterMovie(pid.tmdbId, `${titleId}|${lane}|`, false, audioLang).catch(() => undefined);
       this.touchHome(s.userId);
     } catch (e) {
       const st = e instanceof Error && 'status' in e ? (e as { status: number }).status : 0;
@@ -2064,7 +2064,7 @@ export class LiveCatalog {
         // not in Radarr at all: the Preparing poll's heal resets Seerr's stale record and asks again right away
         if (arr === 'missing') return this.status(s, titleId, lane, true);
         // un-monitored: monitored again and fetched (known-good release first) by the pre-filter, which starts no search for a monitored film here
-        if (arr === 'unmonitored') void this.prefilterMovie(pid.tmdbId, `${titleId}|${lane}|`, true).catch(() => undefined);
+        if (arr === 'unmonitored') void this.prefilterMovie(pid.tmdbId, `${titleId}|${lane}|`, true, audioLang).catch(() => undefined);
       }
       this.recentAsks.set(`${pid.kind}:${pid.tmdbId}`, Date.now());
     }
@@ -2243,7 +2243,7 @@ export class LiveCatalog {
    * `repeat`: a press on a film Seerr already holds a request for (409). Only an un-monitored film is acted on then (monitored again,
    * then fetched); a monitored one is already being searched by Radarr and must not get a second search from here.
    */
-  private async prefilterMovie(tmdbId: number, noteKey: string, repeat = false): Promise<void> {
+  private async prefilterMovie(tmdbId: number, noteKey: string, repeat = false, audioLang?: string): Promise<void> {
     const e = this.cfg.keepTag.radarr;
     if (!e || !this.prefilter.enabled) return;
     // Seerr adds the film to Radarr within a second or two: look early (600 ms), then every 1.2 s, so the choice is made before Radarr's own search grabs.
@@ -2255,7 +2255,7 @@ export class LiveCatalog {
     const [first, gap, tries] = known ? [250, 400, 30] : [600, 1_200, 12];
     for (let i = 0; i < tries; i++) {
       await new Promise((r) => setTimeout(r, i === 0 ? first : gap));
-      const m = (await arrCall<{ id: number; tmdbId?: number; imdbId?: string; year?: number; title?: string; alternateTitles?: { title?: string }[]; monitored?: boolean; hasFile?: boolean }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
+      const m = (await arrCall<{ id: number; tmdbId?: number; imdbId?: string; year?: number; title?: string; alternateTitles?: { title?: string }[]; monitored?: boolean; hasFile?: boolean; originalLanguage?: { name?: string } }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
       if (!m) continue;
       if (m.hasFile || this.cancelGen.get(`movie:${tmdbId}`) !== gen) return;
       if (repeat && m.monitored !== false) return;
@@ -2270,6 +2270,7 @@ export class LiveCatalog {
       if (q.records?.length) return;
       const out = await this.prefilter.searchAndGrab({
         kind: 'radarr', app: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ledgerScope: `tmdb:${tmdbId}`, noteKey, background: true, resolveKey: `movie:${tmdbId}`, ids: { tmdbId, imdbId: m.imdbId, title: m.title, year: m.year, alt: (m.alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean) },
+        ...(audioLang ? { lang: { want: audioLang, original: m.originalLanguage?.name } } : {}),
         stillWanted: async () => !(await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id })).records?.length,
       });
       if (out.action !== 'skipped') this.onPrepareNote?.(noteKey, { action: out.action, reason: out.reason, picked: out.picked, droppedGroups: out.dropped?.groups, droppedCount: out.dropped?.count, considered: out.considered, searchMs: out.searchMs, grabMs: out.grabMs });
@@ -3837,15 +3838,15 @@ export class LiveCatalog {
    * pre-warm): Sonarr monitors and searches that episode only. No Seerr request (Seerr always asks for whole
    * seasons); attribution goes to the audit log.
    */
-  async getEpisode(s: Session, titleId: string, episodeId: string, lane: Lane = 'now', reason = 'get'): Promise<StatusResponse> {
-    const once = this.episodeGetOnce.run(`ep|${s.userId}|${titleId}|${lane}|${episodeId}`, () => this.getEpisodeNow(s, titleId, episodeId, lane, reason));
+  async getEpisode(s: Session, titleId: string, episodeId: string, lane: Lane = 'now', reason = 'get', audioLang?: string): Promise<StatusResponse> {
+    const once = this.episodeGetOnce.run(`ep|${s.userId}|${titleId}|${lane}|${episodeId}`, () => this.getEpisodeNow(s, titleId, episodeId, lane, reason, audioLang));
     if (!once.shared) return once.p;
     const first = await once.p;
     // the shared answer is a moment old: report the state as it is now
     return this.episodeStatus(s, titleId, episodeId, lane).catch(() => first);
   }
 
-  private async getEpisodeNow(s: Session, titleId: string, episodeId: string, lane: Lane = 'now', reason = 'get'): Promise<StatusResponse> {
+  private async getEpisodeNow(s: Session, titleId: string, episodeId: string, lane: Lane = 'now', reason = 'get', audioLang?: string): Promise<StatusResponse> {
     this.findable.hold();
     // a person asking again ("try again" after a not-found) starts a fresh search; the schedule's own retries do not come through here
     if (reason === 'get') this.notFound.forget(`${titleId}|${lane}|${episodeId}`);
@@ -3884,7 +3885,7 @@ export class LiveCatalog {
     }
     let r;
     try {
-      r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, lane, await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode), { noteKey: `${titleId}|${lane}|${episodeId}` });
+      r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, lane, await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode), { noteKey: `${titleId}|${lane}|${episodeId}`, audioLang });
     } catch (e) {
       giveBack();
       const st = (e as { status?: number }).status;

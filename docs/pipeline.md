@@ -93,22 +93,25 @@ Policy and thresholds: [blocklist-policy.md](blocklist-policy.md). Variables (de
 | `EPISODE_GET_DAILY` / `EPISODE_GET_4K` | `20` / – | per-profile daily single-episode Gets (0 = unlimited; admin exempt) / `all` opens the 4K Sonarr to every profile |
 | `SONARR_QUALITY_PROFILE_ID` / `SONARR_ROOT_FOLDER` | `WEB-1080p`, else `HD-1080p`, else the first profile; first root | used only when a Get has to add the series to Sonarr |
 
-## Release ranking and audio languages (`release-rank.ts`)
+## Release ranking and audio language (`release-rank.ts`)
 
 Releases found through Prowlarr (resolve-ahead before Play, the hedged search when the arr is slow) are put in the arr's own order before
 anything is verified or grabbed: every title goes through the arr's `GET /api/v3/parse` (its parser and custom-format engine, a few ms each),
 then quality (profile order, 4K first) and custom-format score decide, exactly as the arr would. Before this, `roughRank` put 1080p above 2160p.
 
-Among releases of the same quality, one with more audio languages goes first when nothing is lost: every picture / sound format of the
-leader matched or beaten (HDR, DV, HDR10+, audio codec scores), no negative format, at least 95 % of the leader's size, and for encodes
-(not WEB-DL / Remux) within 100 points of the leader's whole score. The arr's own interactive-search list keeps its order otherwise.
+Audio language (Edison, 9 Dec): titles play in their original language, so fetching wants the original-language audio, which both arrs
+already require (Radarr profile language "Original", Sonarr "Language: Not Original" -10000). No extra-languages preference. Only when a
+title has its own audio pick that is not the original (`audioLang` on `POST /api/request`, ISO 639-1/2) do the releases that carry it go
+first, each group still in the arr's quality order; if none carries it, nothing moves. Subtitles in the profile's language come from Bazarr.
+
+Releases with subtitles burned into the picture (HC, SUBBED, HARDSUB, KORSUB and other `<word>SUBS` tags after the year / episode marker,
+Radarr's rule; not SOFTSUBS / MULTi-SUBS / ESubs) are dropped before triage, for both arrs.
 
 | Variable | Default | Effect |
 |---|---|---|
-| `RELEASE_RANK` | `on` | `off`: Prowlarr hits keep the rough order, no language preference |
+| `RELEASE_RANK` | `on` | `off`: Prowlarr hits keep the rough order, no audio-language move |
 | `RANK_DEADLINE_MS` | `1500` | wall cap for parsing one list (titles not parsed keep their order after the parsed ones) |
 | `RANK_PARSE_CONCURRENCY` / `RANK_MAX_PARSE` | `12` / `120` | parses at once / titles parsed per list |
-| `RANK_LANG_MIN_SIZE_RATIO` / `RANK_LANG_ENCODE_TOLERANCE` | `0.95` / `100` | the size and encode-score guards above |
 
 ## Playback start (`catalog.ts`, `play-latency.ts`)
 

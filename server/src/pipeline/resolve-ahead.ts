@@ -14,7 +14,7 @@ import type { ReleaseTriage, TriageCandidate } from './release-triage';
 import { triageSig } from './release-triage';
 import { envNumber, envOff } from '../envparse';
 import type { AuditSink } from '../state';
-import type { ReleaseRanker } from './release-rank';
+import { hardcodedSubs, type ReleaseRanker } from './release-rank';
 
 export type ResolveReason = 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list';
 export const RESOLVE_REASONS: readonly ResolveReason[] = ['title-open', 'play-focus', 'next-episode', 'continue-watching', 'my-list'];
@@ -57,6 +57,8 @@ export interface ResolveRequest {
   reason: ResolveReason;
   query: HedgeQuery;
   label: string;
+  /** the viewer's audio language (release-rank.ts preferLanguage) */
+  lang?: { want?: string; original?: string };
 }
 
 export interface ResolveOutcome {
@@ -146,10 +148,11 @@ export class ResolveAhead {
     const t0 = this.now();
     try {
       const res = await this.d.hedge!.search(req.query, 'resolve');
-      let hits = [...res.hits];
-      // ranked like the arr ranks (quality first: 4K before 1080p; HDR / audio / tiers by the profile's scores), more audio languages at equal quality
+      // never subtitles burned into the picture
+      let hits = res.hits.filter((h) => !hardcodedSubs(h.title));
+      // ranked like the arr ranks (quality first: 4K before 1080p; HDR / audio / tiers by the profile's scores); a picked audio language first
       if (this.d.ranker?.enabled && hits.length > 1) {
-        const rr = await this.d.ranker.rank(req.query.kind === 'tv' ? 'sonarr' : 'radarr', hits).catch(() => undefined);
+        const rr = await this.d.ranker.rank(req.query.kind === 'tv' ? 'sonarr' : 'radarr', hits, { lang: req.lang }).catch(() => undefined);
         if (rr) hits = rr.list;
       }
       if (!hits.length && res.perIndexer.length && res.perIndexer.every((x) => x.status === 'budget')) { this.counters.budgetDenied++; return { action: 'skipped', why: 'indexer budget', ms: this.now() - t0 }; }

@@ -1,6 +1,6 @@
 // Release ranking (server/src/pipeline/release-rank.ts): Prowlarr hits in the arr's order, more audio languages only when nothing is lost.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ReleaseRanker, arrOrder, audioLanguageCount, preferMoreLanguages, rankConfigFromEnv, toRankProfile, type RankRow } from '../../server/src/pipeline/release-rank';
+import { ReleaseRanker, arrOrder, carriesLanguage, hardcodedSubs, langCode, preferLanguage, rankConfigFromEnv, toRankProfile, type RankRow } from '../../server/src/pipeline/release-rank';
 import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/pipeline/hedged-search';
 import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { ResolveAhead, resolveConfigFromEnv, type ResolveRequest } from '../../server/src/pipeline/resolve-ahead';
@@ -41,7 +41,6 @@ const FORMATS = [
   { id: 9, name: 'HD Bluray Tier 01', specifications: [{ implementation: 'ReleaseGroupSpecification' }] },
 ];
 const P = toRankProfile(PROFILE, FORMATS);
-const CFG = rankConfigFromEnv({});
 
 /** what the arr's GET /api/v3/parse answers for a title (a model of its parser + custom formats, good enough for these titles) */
 function parseOf(title: string): { parsedMovieInfo: { quality: { quality: { id: number; name: string } } }; customFormats: { id: number }[] } {
@@ -85,17 +84,32 @@ const mkRanker = (f: typeof fetch, env: Record<string, string> = {}) => new Rele
 const titles = (l: { title?: string | null }[]) => l.map((x) => x.title);
 
 describe('audio languages in a release name', () => {
-  it('counts named languages after the year / episode marker, MULTi and Dual audio as at least two, subtitles not at all', () => {
-    expect(audioLanguageCount('Dune.Part.Two.2024.2160p.WEB-DL.DDP5.1.Atmos.H.265-FLUX')).toBe(1);
-    expect(audioLanguageCount('Dune.Part.Two.2024.MULTi.2160p.WEB-DL.H265-FW')).toBe(2);
-    expect(audioLanguageCount('Spider-Man.2026.2160p.UHD.BluRay.TrueHD.Atmos.7.1.DV.x265-TRUNKS.DUAL-AFLA')).toBe(2);
-    expect(audioLanguageCount('Film.2023.1080p.BluRay.ITA.ENG.SPA.DTS-HD.x264-GRP')).toBe(3);
-    expect(audioLanguageCount('Film.2023.German.DL.1080p.WEB.h264-GRP')).toBe(2);
-    expect(audioLanguageCount('The.French.Dispatch.2021.1080p.WEB-DL-GRP')).toBe(1); // French is the title, not a track
-    expect(audioLanguageCount('Show.S01E01.1080p.WEB-DL.MULTi-SUBS-GRP')).toBe(1);
-    expect(audioLanguageCount('Show.S01E01.1080p.WEB-DL.ENG-SUB-GRP')).toBe(1);
-    expect(audioLanguageCount('Show.S01E01.1080p.WEB-DL.DDP5.1-NTb')).toBe(1); // "-DL" is not German.DL
-    expect(audioLanguageCount('Sousou.no.Frieren.S01E01.1080p.WEB.Dual-Audio.AAC-GRP')).toBe(2);
+  it('normalises codes and names', () => {
+    expect(langCode('spa')).toBe('es');
+    expect(langCode('Spanish')).toBe('es');
+    expect(langCode('eng')).toBe('en');
+    expect(langCode('ja')).toBe('ja');
+    expect(langCode('Japanese')).toBe('ja');
+    expect(langCode('')).toBeUndefined();
+    expect(langCode('orig')).toBeUndefined();
+  });
+  it('tells whether a release carries a language: named tracks, Dual audio = original + English, MULTi = original + French, untagged = original', () => {
+    expect(carriesLanguage('Film.2023.1080p.BluRay.ITA.ENG.SPA.DTS-HD.x264-GRP', [], 'es', 'en')).toBe(true);
+    expect(carriesLanguage('Sousou.no.Frieren.S01E01.1080p.WEB.Dual-Audio.AAC-GRP', [], 'en', 'ja')).toBe(true);
+    expect(carriesLanguage('Sousou.no.Frieren.S01E01.1080p.WEB.AAC-SubsPlease', [], 'en', 'ja')).toBe(false);
+    expect(carriesLanguage('Dune.Part.Two.2024.MULTi.2160p.WEB-DL.H265-FW', [], 'fr', 'en')).toBe(true);
+    expect(carriesLanguage('Dune.Part.Two.2024.2160p.WEB-DL.H265-FLUX', [], 'en', 'en')).toBe(true);
+    expect(carriesLanguage('Dune.Part.Two.2024.2160p.WEB-DL.H265-FLUX', [], 'es', 'en')).toBe(false);
+    expect(carriesLanguage('The.French.Dispatch.2021.1080p.WEB-DL-GRP', [], 'fr', 'en')).toBe(false); // French is the title, not a track
+    expect(carriesLanguage('Show.S01E01.1080p.WEB-DL.SPA-SUB-GRP', [], 'es', 'en')).toBe(false); // subtitles are not audio
+    expect(carriesLanguage('Film.2023.1080p.WEB-DL-GRP', ['Spanish'], 'es', 'en')).toBe(true); // the arr's parser
+  });
+});
+
+describe('burned-in subtitles', () => {
+  it("flags Radarr's hardcoded-sub tags after the year / episode marker, never soft ones", () => {
+    for (const t of ['Film.2024.1080p.HC.WEB-DL-GRP', 'Film.2024.KORSUB.1080p.HDRip-GRP', 'Film.2024.1080p.WEB.HardSub.x264-GRP', 'Show.S01E01.720p.HCSUBS-GRP', 'Film.2024.1080p.Hardcoded.Subs-GRP', 'Film.2024.720p.WEBRip.Subbed-GRP']) expect(hardcodedSubs(t)).toBe(true);
+    for (const t of ['Film.2024.2160p.WEB-DL.DDP5.1-FLUX', 'Film.2024.1080p.WEB-DL.MULTi-SUBS-GRP', 'Film.2024.1080p.WEB-DL.ESubs-GRP', 'Film.2024.1080p.SOFTSUBS-GRP', 'Show.S01E01.1080p.WEB-DL.ENG-SUB-GRP', 'HC.Film.2024.1080p.WEB-DL-GRP']) expect(hardcodedSubs(t)).toBe(false);
   });
 });
 
@@ -110,7 +124,7 @@ describe('the profile and the arr order', () => {
 
   const row = (idx: number, title: string, size?: number): RankRow<{ title: string }> => {
     const p = parseOf(title);
-    return { item: { title }, idx, qualityId: p.parsedMovieInfo.quality.quality.id, qualityName: p.parsedMovieInfo.quality.quality.name, formatIds: p.customFormats.map((c) => c.id), size, langs: audioLanguageCount(title) };
+    return { item: { title }, idx, qualityId: p.parsedMovieInfo.quality.quality.id, qualityName: p.parsedMovieInfo.quality.quality.name, formatIds: p.customFormats.map((c) => c.id), size };
   };
 
   it('quality first (4K before 1080p, whatever the rough order said), then score; the language format of an unmatched title does not count', () => {
@@ -118,23 +132,19 @@ describe('the profile and the arr order', () => {
     expect(arrOrder(rows, P).map((r) => r.idx)).toEqual([1, 2, 0]);
   });
 
-  it('more languages first at the same quality with equal sound: a MULTi WEB-DL beats a Tier 01 one (same untouched stream)', () => {
+  it('the original language (or none asked) changes nothing: a bigger MULTi file is not preferred any more', () => {
     const rows = [row(0, 'M.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR-FLUX', 20e9), row(1, 'M.2024.MULTi.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR-FW', 21e9)];
-    const out = preferMoreLanguages(rows, P, CFG, { skipItemDependent: true });
-    expect(out.promoted?.idx).toBe(1);
+    expect(preferLanguage(rows, undefined).promoted).toBeUndefined();
+    expect(preferLanguage(rows, { want: 'eng', original: 'English' }).promoted).toBeUndefined();
+    expect(preferLanguage(rows, { want: 'spa' }).promoted).toBeUndefined(); // original unknown: never guess
   });
 
-  it('never at a quality cost: worse sound, lower resolution, a penalised format, a smaller file, or an encode far below the leader', () => {
-    const lead = row(0, 'M.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR-FLUX', 20e9);
-    const keep = (b: RankRow<{ title: string }>) => preferMoreLanguages([lead, b], P, CFG, { skipItemDependent: true }).promoted;
-    expect(keep(row(1, 'M.2024.MULTi.2160p.WEB-DL.DDP5.1.DV.HDR-FW', 21e9))).toBeUndefined(); // DD+ without Atmos
-    expect(keep(row(1, 'M.2024.MULTi.1080p.WEB-DL.DDP5.1.Atmos-FW', 21e9))).toBeUndefined(); // 1080p
-    expect(keep(row(1, 'M.2024.MULTi.2160p.WEB-DL.DDP5.1.Atmos-FW', 21e9))).toBeUndefined(); // no HDR
-    expect(keep(row(1, 'M.2024.MULTi.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR-FW', 15e9))).toBeUndefined(); // lower bitrate
-    const blu = row(0, 'M.2024.1080p.BluRay.DDP5.1-PiGNUS', 12e9);
-    expect(preferMoreLanguages([blu, row(1, 'M.2024.MULTi.1080p.BluRay.DDP5.1-NOGRP', 13e9)], P, CFG, { skipItemDependent: true }).promoted).toBeUndefined(); // encode: tier gap 1800
-    const x265 = row(0, 'M.2024.1080p.WEB-DL.DDP5.1-NTb', 3e9);
-    expect(preferMoreLanguages([x265, row(1, 'M.2024.MULTi.1080p.WEB-DL.DDP5.1.x265-FW', 4e9)], P, CFG, { skipItemDependent: true }).promoted).toBeUndefined(); // x265 (HD) penalty
+  it("another language picked: releases that carry it go first, each group in the arr's order; none carries it = no change", () => {
+    const rows = [row(0, 'M.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR-FLUX'), row(1, 'M.2024.1080p.WEB-DL.SPA.DDP5.1-GRP'), row(2, 'M.2024.2160p.WEB-DL.ENG.SPA.DDP5.1.DV.HDR-GRP'), row(3, 'M.2024.1080p.WEB-DL-NTb')];
+    const out = preferLanguage(rows, { want: 'es', original: 'English' });
+    expect(out.rows.map((r) => r.idx)).toEqual([1, 2, 0, 3]);
+    expect(out.promoted?.idx).toBe(1);
+    expect(preferLanguage(rows, { want: 'de', original: 'English' }).promoted).toBeUndefined();
   });
 });
 
@@ -144,8 +154,8 @@ describe('ReleaseRanker', () => {
     const r = mkRanker(a.f);
     const hits = [{ title: 'M.2024.1080p.WEB-DL.DDP5.1-NTb', size: 3e9 }, { title: 'M.2024.MULTi.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR-FW', size: 21e9 }, { title: 'M.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR-FLUX', size: 20e9 }];
     const out = await r.rank('radarr', hits);
-    expect(titles(out.list)).toEqual(['M.2024.MULTi.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR-FW', 'M.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR-FLUX', 'M.2024.1080p.WEB-DL.DDP5.1-NTb']);
-    expect(out.promoted).toContain('MULTi');
+    expect(titles(out.list)).toEqual(['M.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR-FLUX', 'M.2024.MULTi.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR-FW', 'M.2024.1080p.WEB-DL.DDP5.1-NTb']); // 4K first, then the arr's score (FLUX tier), no MULTi bonus
+    expect(out.promoted).toBeUndefined();
     await r.rank('radarr', hits);
     expect(a.calls.filter((c) => c === '/api/v3/parse')).toHaveLength(3);
     expect(a.calls.filter((c) => c === '/api/v3/qualityprofile')).toHaveLength(1);
@@ -166,14 +176,15 @@ describe('ReleaseRanker', () => {
     expect(titles(out.list)).toEqual(titles(hits));
   });
 
-  it("the arr's own list: its order stands unless a release with more languages loses nothing", async () => {
+  it("the arr's own list: its order stands; a picked language that is not the original moves its releases first", async () => {
     const r = mkRanker(fakeArr().f);
-    const arr = (title: string, size: number) => { const p = parseOf(title); return { title, size, quality: p.parsedMovieInfo.quality, customFormats: p.customFormats.filter((c) => c.id !== 5) }; };
-    const lead = arr('S.S01E01.1080p.AMZN.WEB-DL.DDP5.1-NTb', 2e9);
-    const multi = arr('S.S01E01.MULTi.1080p.AMZN.WEB-DL.DDP5.1-FW', 2.3e9);
-    const worse = arr('S.S01E01.MULTi.1080p.WEB-DL-FW', 2.3e9);
-    expect(titles((await r.preferLanguages('sonarr', [lead, worse])).list)).toEqual([lead.title, worse.title]);
-    expect(titles((await r.preferLanguages('sonarr', [lead, worse, multi])).list)).toEqual([multi.title, lead.title, worse.title]);
+    const lead = { title: 'S.S01E01.2160p.AMZN.WEB-DL.DDP5.1-NTb', size: 2e9, languages: [{ name: 'English' }] };
+    const dub = { title: 'S.S01E01.1080p.WEB-DL.DDP5.1-GRP', size: 2e9, languages: [{ name: 'Spanish' }, { name: 'English' }] };
+    expect(titles((await r.preferLanguages('sonarr', [lead, dub])).list)).toEqual([lead.title, dub.title]);
+    expect(titles((await r.preferLanguages('sonarr', [lead, dub], { lang: { want: 'en', original: 'English' } })).list)).toEqual([lead.title, dub.title]);
+    const out = await r.preferLanguages('sonarr', [lead, dub], { lang: { want: 'spa', original: 'English' } });
+    expect(titles(out.list)).toEqual([dub.title, lead.title]);
+    expect(out.promoted).toBe(dub.title);
   });
 });
 
