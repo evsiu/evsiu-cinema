@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Prefer releases with more audio / subtitle languages, without ever trading away quality.
+"""Multi-language custom formats for Radarr and Sonarr, scored 0 since 9 Dec 2026.
+Edison (9 Dec): titles play in their original language (subtitles in the profile's language come from Bazarr), and the release picked
+is the fastest one at full quality in that language, so more languages earn nothing any more: SCORES is 0 (the formats stay, to see
+the tags in the arrs' release lists). MULTILANG_SCORES=on restores the old +25 / +10.
+Old text: prefer releases with more audio / subtitle languages, without ever trading away quality.
 Creates two custom formats ("Multi-audio", "Multi-subs") in Radarr and Sonarr (from config/*-cf-multi-*.json) and gives
 them a small positive score in every quality profile. Quality order still decides first, and the TRaSH tier scores
 (1600-1800 per group) are far larger than +25 / +10, so a multi-language release only wins between otherwise equal ones.
-The BFF (server/src/pipeline/release-rank.ts) adds a stronger but still lossless preference on top: at the same quality, with every
-picture / sound format matched and no smaller file, the release with more audio languages goes first even across group tiers (WEB-DL).
   sudo python3 multilang-formats.py            # apply (idempotent)
   sudo python3 multilang-formats.py --dry-run
 Keys are read from the apps' config.xml. Run on the NAS; undo = delete the two formats in Settings -> Custom Formats."""
@@ -14,7 +16,7 @@ DRY = "--dry-run" in sys.argv
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = os.environ.get("CFG_DIR", os.path.join(HERE, "..", "..", "config"))
 APPDATA = os.environ.get("APPDATA_DIR", "/mnt/apps/appdata")
-SCORES = {"multi-audio": 25, "multi-subs": 10}
+SCORES = {"multi-audio": 25, "multi-subs": 10} if os.environ.get("MULTILANG_SCORES") == "on" else {"multi-audio": 0, "multi-subs": 0}
 APPS = (("radarr", 7878), ("sonarr", 8989))
 
 
