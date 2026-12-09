@@ -40,7 +40,14 @@ function scrollDrivenParallax(): boolean {
     } catch {
       sdParallax = false;
     }
-    if (sdParallax) document.documentElement.classList.add('sd-parallax');
+    // the rule lives here, not in the initial CSS (that file has a gzip budget): added once, only where the engine can run it.
+    // The backdrop moves down at half the scroll speed over the first 1200 px, then stays parked: the same curve as the JS path below.
+    if (sdParallax) {
+      document.documentElement.classList.add('sd-parallax');
+      const st = document.createElement('style');
+      st.textContent = 'html.sd-parallax .hero-art{animation:hero-parallax linear both;animation-timeline:scroll(root block);animation-range:0px 1200px}@keyframes hero-parallax{from{transform:translate3d(0,0,0)}to{transform:translate3d(0,600px,0)}}';
+      document.head.appendChild(st);
+    }
   }
   return sdParallax;
 }

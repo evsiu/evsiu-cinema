@@ -237,20 +237,6 @@ html.glass-lite .pb-layer.on {
 .hero-art {
   will-change: transform;
 }
-/* the hero parallax (Hero.tsx): the backdrop moves down at half the scroll speed over the first 1200 px, then stays parked there. Engines
-   with scroll-driven animations run it on the compositor, in step with the scroll; others get the same curve from a JS transform write.
-   (Chromium 85 / Tizen ignores the whole block: no html.sd-parallax there.) */
-@supports (animation-timeline: scroll()) {
-  html.sd-parallax .hero-art {
-    animation: hero-parallax linear both;
-    animation-timeline: scroll(root block);
-    animation-range: 0px 1200px;
-  }
-  @keyframes hero-parallax {
-    from { transform: translate3d(0, 0, 0); }
-    to { transform: translate3d(0, 600px, 0); }
-  }
-}
 .hero-img.kenburns {
   animation: hero-in var(--t-hero) var(--ease) both, kenburns 12s ease-in-out 0.6s infinite alternate;
   transform-origin: 60% 40%;
