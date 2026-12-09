@@ -12,7 +12,7 @@ import { lang2, lang3 } from '../../../shared/quality/audio';
 import { enableNativeAudio, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
 import { readVolume } from './watchControls';
 import type Hls from 'hls.js';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { usePlayRoute } from './PlayDock';
 import { isPlayable } from '../../../shared/availability';
@@ -26,6 +26,7 @@ import { guardTextTracks } from './trackGuard';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
 import { Art, CoonleyRing, GlassLoader, Modal } from '../components/ui';
+import '../styles/player-stage.css';
 import { getTitleCached, invalidateTitles } from '../data/prefetch';
 import { classifyKey, decideKey } from './playerKeys';
 import { readKeyEnv } from './playerFocus';
@@ -512,7 +513,7 @@ export default function PlayerPage() {
       {phase === 'loading' && title?.backdrop && <Art image={title.backdrop} className="player-loading-bg" w={1280} />}
       {phase === 'loading' && (
         <div className="player-center">
-          <GlassLoader size={72} label="Loading" palette={loaderPal} fx={PLAYER_FX} />
+          <LoaderStage label="Loading" palette={loaderPal} />
         </div>
       )}
       {phase === 'preparing' && title && (
@@ -648,7 +649,7 @@ export default function PlayerPage() {
         </div>
       )}
       {reconnecting && (phase === 'playing' || phase === 'resume') && (
-        <div className="vp-loading" data-testid="reconnecting" title={reconnecting}><GlassLoader size={72} label="Loading" palette={reconnectPal} fx={PLAYER_FX} /></div>
+        <div className="vp-loading" data-testid="reconnecting" title={reconnecting}><LoaderStage label="Loading" palette={reconnectPal} /></div>
       )}
     </div>
   );
@@ -675,6 +676,26 @@ interface Still {
 const FREEZE_DIM = (1 - 0.28) * (1 - 0.3);
 /** the player's loaders: the swarm's livelier look, coloured by the content (no Preparing-stage colours: there are no stages here) */
 const PLAYER_FX: FxInput = { ...BASE_FX, stageColor: undefined };
+
+/** #rrggbb -> rgba() (the glow and the bar fade the title colour without color-mix, which Chromium 85 lacks) */
+function rgba(hex: string | undefined, a: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? '');
+  const n = m ? parseInt(m[1]!, 16) : 0xb478ff;
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+/** The player's loader, staged like the start screen (design A): a breathing glow and a running light bar in the title's colour.
+ *  One component for loading, starting and reconnecting, so the stage never jumps between them. */
+function LoaderStage({ palette, label }: { palette: string[]; label: string }) {
+  const c = palette[0];
+  const style = { '--ls-c': rgba(c, 1), '--ls-hi': rgba(palette[2] ?? c, 1), '--ls-g1': rgba(c, 0.3), '--ls-g2': rgba(c, 0.1) } as CSSProperties;
+  return (
+    <div className="ls" style={style}>
+      <span className="ls-glow" aria-hidden="true" />
+      <GlassLoader size={72} label={label} palette={palette} fx={PLAYER_FX} />
+      <span className="ls-bar" aria-hidden="true"><i /></span>
+    </div>
+  );
+}
 
 /** a still of the picture on screen (JPEG data URL + the patch under the loader), or null when there is none or the frame is cross-origin (tainted) */
 function stillOf(v: HTMLVideoElement | null | undefined): Still | null {
@@ -2698,8 +2719,14 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           <img src={freeze.url} alt="" />
         </div>
       )}
+      {/* the same dimmed backdrop as the Loading phase, under the bar (like the paused frame), so Loading -> Starting is one screen */}
+      {!freeze && !shown && !useAvPlay && !adBreak && title?.backdrop && (
+        <div className="vp-stage-bg" aria-hidden="true"><Art image={title.backdrop} className="player-loading-bg" w={1280} /></div>
+      )}
       {((freeze && !freezeOut) || !shown) && !useAvPlay && !resumePrompt && !holdPaused && !adBreak && (
-        <div className={`vp-loading${freeze ? ' over-frame' : ''}`} aria-hidden="true" data-testid="vp-loading"><GlassLoader size={72} label="Starting" palette={loaderPalette} fx={PLAYER_FX} /></div>
+        <div className={`vp-loading${freeze ? ' over-frame' : ''}`} aria-hidden="true" data-testid="vp-loading">
+          <LoaderStage label="Starting" palette={loaderPalette} />
+        </div>
       )}
       <div className="vp-top">
         {soundPrompt && (
