@@ -906,18 +906,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const volSave = useRef<ReturnType<typeof setTimeout>>();
-  const changeVolume = useCallback(
-    (next: { v: number; muted: boolean }) => {
-      setVol(next);
-      save('player.volume', next);
-      // the profile setting: written once the slider settles
-      clearTimeout(volSave.current);
-      volSave.current = setTimeout(() => setSettings({ ...settingsRef.current, playerVolume: next.v, playerMuted: next.muted }), 400);
-    },
-    [setSettings],
-  );
-  useEffect(() => () => clearTimeout(volSave.current), []);
+  // this device only (watchControls.readVolume): a level set here never turns another device down, so nothing goes to the profile
+  const changeVolume = useCallback((next: { v: number; muted: boolean }) => {
+    setVol(next);
+    save('player.volume', next);
+  }, []);
   // round 10: while the film is on screen, background requests never open the sign-in sheet (app/reauth.ts)
   useEffect(() => {
     reauth.playerOpen(true);

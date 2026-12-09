@@ -1,4 +1,5 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
+import { ensureStereoDownmix } from './playback/downmix';
 import { CHANNEL_DOWN_MESSAGE } from '../../shared/channel-health';
 import { statusSig } from '../../shared/prepare-stage';
 import { configureResume } from '../../shared/ledger';
@@ -240,6 +241,16 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   const openStatus: { attempts: number; cleared: number; remaining: number | null; lastError?: string } = { attempts: 0, cleared: 0, remaining: null };
   if (cfg.mode === 'live') {
     const jf = new JellyfinAdapter(cfg);
+    // the stereo fold-down Jellyfin uses for stereo-only clients plays as loud as the app's own (playback/downmix.ts)
+    if (cfg.jellyfinApiKey) {
+      app.addHook('onReady', async () => {
+        setTimeout(() => {
+          ensureStereoDownmix(cfg.jellyfinUrl, jf.authHeader(cfg.jellyfinApiKey), fetchImpl as never)
+            .then((r) => { if (r === 'fixed') app.log.info('jellyfin: stereo downmix set to Lo/Ro (AC-4), boost 1'); })
+            .catch((e) => app.log.warn(`jellyfin: stereo downmix check failed: ${(e as Error).message}`));
+        }, 15_000).unref();
+      });
+    }
     const seerr = cfg.seerrUrl && cfg.seerrApiKey ? new SeerrClient(cfg.seerrUrl, cfg.seerrApiKey, fetchImpl, seerrOptionsFromEnv()) : null;
     catalog = new LiveCatalog(cfg, jf, seerr, deps.warmer ?? new Warmer(warmConfigFromEnv()), fetchImpl);
     const cat = catalog;

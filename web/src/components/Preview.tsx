@@ -24,7 +24,7 @@
 // activation (TVs: always); refused → muted, and the toggle stays so one click enables it (saved as the setting).
 import { DWELL_POLL_MS } from './focusDwell';
 import { constrainedNetwork } from '../app/netinfo';
-import { previewLevel, soundTogglePatch, TV_VOLUME_SCALE } from './previewGain';
+import { pageVolumeControl, previewLevel, soundTogglePatch, TV_VOLUME_SCALE } from './previewGain';
 import { detectBars, fillTransform } from '../../../shared/letterbox';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../../../shared/types';
@@ -795,7 +795,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
  */
 export function usePreviewVolume(): number {
   const { settings } = useApp();
-  return resolvePreviewVolume(settings.previewVolumeMode, settings.previewVolume, playbackVolume(load(PLAYER_VOLUME_KEY, null), settings));
+  return resolvePreviewVolume(settings.previewVolumeMode, settings.previewVolume, playbackVolume(load(PLAYER_VOLUME_KEY, null), pageVolumeControl()));
 }
 
 export function usePreviewSound(resetKey: unknown): { sound: boolean; toggle: () => void; onBlocked: () => void; volume: number; setVolume: (v: number) => void } {

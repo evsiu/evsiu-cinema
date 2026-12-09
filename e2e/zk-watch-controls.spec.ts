@@ -110,7 +110,7 @@ test('TV D-pad and media keys: play/pause, mute, volume steps, focus reaches the
   await page.keyboard.press('m');
   await expect.poll(async () => (await state(page))?.muted).toBe(false);
   await media(page, 'AudioVolumeDown', 174);
-  expect((await page.evaluate(() => JSON.parse(localStorage.getItem('evsiu.cinema.player.volume')!))).v).toBe(59);
+  expect((await page.evaluate(() => JSON.parse(localStorage.getItem('evsiu.cinema.player.volume')!))).v).toBe(95);
   // the D-pad reaches the bar: focus the play button with the app's own focus call, then drive it with arrow keys only
   const focusKey = (k: string) => page.evaluate((x) => (window as unknown as { __evsiuNav: { setFocus: (k: string) => void } }).__evsiuNav.setFocus(x), k);
   const focused = () => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? '');
