@@ -410,7 +410,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!req.url.startsWith('/api/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/avatar-art/') || req.url.startsWith('/api/stream/') || req.url.startsWith('/api/livehls/') || /^\/api\/preview\/[^/]+\/[^/?]+(\?|$)/.test(req.url)) return;
     const sid = req.headers[SESSION_HEADER] as string | undefined;
     const who = (sid && catalog.sessions.get(sid)?.userId) || `ip:${ip(req)}`;
-    const wait = limiter.take('api', who) || (req.method === 'POST' && (req.url.startsWith(API.request) || req.url.startsWith(API.prewarm)) ? limiter.take('request', who) : 0) || (req.method === 'POST' && req.url.startsWith('/api/play/') ? limiter.take('play', who) : 0);
+    const wait = limiter.take('api', who) || (req.method === 'POST' && req.url.startsWith(API.request) ? limiter.take('request', who) : 0) || (req.method === 'POST' && req.url.startsWith(API.prewarm) ? limiter.take('prewarm', who) : 0) || (req.method === 'POST' && req.url.startsWith('/api/play/') ? limiter.take('play', who) : 0);
     if (wait) return reply.code(429).header('Retry-After', String(wait)).send({ error: 'Too many requests — slow down a little.', code: 'rate_limited' });
   });
   const idleMs = cfg.sessionIdleDays * 86_400_000;

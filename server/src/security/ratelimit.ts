@@ -9,8 +9,10 @@ export interface BucketSpec {
 const RATE_CLASSES = {
   /** every authenticated API call */
   api: { perMinute: 600, burst: 120 },
-  /** Seerr requests + background pre-warm requests */
+  /** Seerr requests (the person's own Get / Play) */
   request: { perMinute: 6, burst: 10 },
+  /** background pre-warm: its own bucket, so several devices of one profile warming pages never 429 a real request */
+  prewarm: { perMinute: 6, burst: 10 },
   /** per-profile settings writes (debounced 600 ms by the client): their own bucket, so a run of toggles is never refused
    *  (the last one would be lost on the server) and never eats into the Seerr request budget */
   settings: { perMinute: 60, burst: 30 },
