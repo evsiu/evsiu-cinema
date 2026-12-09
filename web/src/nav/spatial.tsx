@@ -550,12 +550,10 @@ let quietKey: string | null = null;
  */
 export function syncRingToPointer(key: string | undefined): void {
   if (!key || getCurrentFocusKey() === key || !doesFocusableExist(key)) return;
+  // (the engine may run the control's onFocus after this returns: the mark is taken by that onFocus, or dropped a moment later)
   quietKey = key;
-  try {
-    engineSetFocus(key);
-  } finally {
-    quietKey = null;
-  }
+  engineSetFocus(key);
+  setTimeout(() => { if (quietKey === key) quietKey = null; }, 300);
 }
 
 /** keys handed to Focusables that were given none: derived from the control's own label / test id (+ the order it mounted in), so they are the same on every visit and position restore can find the control again. */
@@ -621,11 +619,13 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
         currentKey = realKey;
       }
       const quiet = quietKey === realKey; // moved here by a click / tap: the control is where the pointer is, nothing to reveal
+      if (quiet) quietKey = null;
       // while a position restore runs, it owns the page's y (it re-applies it as the rows above mount); a reveal here would re-centre the row on a transient layout
       if (!quiet) revealFocused(ref.current as HTMLElement, !!lastMove && lastMove.to === realKey, !!restoringKey);
       noteFocus(realKey, ref.current as HTMLElement);
       if (!quiet) focusKick(ref.current as HTMLElement);
-      focusDomAfterPaint(ref.current as HTMLElement);
+      // (a click / tap already put DOM focus where it belongs: a later .focus() here took it back from a field the press opened)
+      if (!quiet) focusDomAfterPaint(ref.current as HTMLElement);
       onFocused?.();
     },
     accessibilityLabel: label,
