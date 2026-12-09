@@ -20,26 +20,28 @@ describe('episode release dates', () => {
   });
 });
 
+// the profile-defaults path ("Play in original language" off; the rule itself: language-rules.test.ts)
+const PROFILE = { ...DEFAULT_SETTINGS, originalLanguage: false };
 describe('per-title language / quality preferences', () => {
   it('defaults: English audio, subtitles off, auto quality', () => {
-    expect(effectivePrefs(DEFAULT_SETTINGS, 't1')).toMatchObject({ audioLang: 'en', subtitleLang: 'off', quality: 'auto' });
+    expect(effectivePrefs(PROFILE, 't1')).toMatchObject({ audioLang: 'en', subtitleLang: 'off', quality: 'auto' });
   });
   it('an override applies to that title only; one equal to the default is dropped', () => {
-    const a = withTitlePref(DEFAULT_SETTINGS, 't1', { audioLang: 'es', quality: '720p' });
+    const a = withTitlePref(PROFILE, 't1', { audioLang: 'es', quality: '720p' });
     expect(effectivePrefs(a, 't1')).toMatchObject({ audioLang: 'es', quality: '720p' });
     expect(effectivePrefs(a, 't2').audioLang).toBe('en');
     const b = withTitlePref(a, 't1', { audioLang: 'en', quality: 'auto' });
     expect(b.titlePrefs).toEqual({});
   });
   it('profile defaults move titles without an override; reset removes the override', () => {
-    const a = withTitlePref(DEFAULT_SETTINGS, 't1', { subtitleLang: 'fr' });
+    const a = withTitlePref(PROFILE, 't1', { subtitleLang: 'fr' });
     const moved = { ...a, defaultAudioLang: 'ja' };
     expect(effectivePrefs(moved, 't1')).toMatchObject({ audioLang: 'ja', subtitleLang: 'fr' });
     expect(effectivePrefs(moved, 't9').audioLang).toBe('ja');
     expect(effectivePrefs(withoutTitlePref(moved, 't1'), 't1').subtitleLang).toBe('off');
   });
   it('keeps at most 300 titles, dropping the oldest', () => {
-    let s = DEFAULT_SETTINGS;
+    let s = PROFILE;
     for (let i = 0; i < 320; i++) s = withTitlePref(s, `t${i}`, { audioLang: 'es' });
     expect(Object.keys(s.titlePrefs!)).toHaveLength(300);
     expect(s.titlePrefs!['t0']).toBeUndefined();
