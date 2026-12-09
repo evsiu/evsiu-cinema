@@ -192,12 +192,6 @@ export class JellyfinAdapter {
     });
   }
 
-  async latest(token: string, userId: string, limit = 24): Promise<BaseItemDto[]> {
-    // a few extra: recordings / sports items are dropped afterwards and must not shorten the row
-    const r = await getLibraryApi(this.api(token)).getLatestMedia({ userId, limit: limit + 12, fields: LIST_FIELDS, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], enableUserData: true, groupItems: true });
-    return (await this.catalogOnly(r.data)).slice(0, limit);
-  }
-
   favorites(token: string, userId: string): Promise<BaseItemDto[]> {
     return this.inflight.run(`favs:${token}:${userId}`, async () => {
       const r = await getLibraryApi(this.api(token)).getItems({ userId, isFavorite: true, recursive: true, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], fields: LIST_FIELDS, enableUserData: true, sortBy: [ItemSortBy.DateCreated], sortOrder: [SortOrder.Descending] });

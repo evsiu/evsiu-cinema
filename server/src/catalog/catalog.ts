@@ -814,7 +814,7 @@ export class LiveCatalog {
     const nextP = bounded(this.jf.nextUp(s.token, s.userId), []);
     // My List: the same list as the My List page (favourites + watchlist), not only the Jellyfin half
     const favsP = bounded(this.myList(s), []);
-    const latestP = bounded(this.jf.userCached(s.userId, 'latest-ready', () => this.jf.latest(s.token, s.userId, READY_ROW_MAX)), []);
+    const readyP = bounded(this.readyToPlay(s), null);
     const resumeEntriesP = resumeP.then((resume) =>
       Promise.all(
         resume.map(async (it) => {
@@ -840,15 +840,12 @@ export class LiveCatalog {
     });
     const reqP = bounded(this.requestedRow(s), null);
     const extraP = this.homeExtra ? bounded(this.homeExtra(s), null) : Promise.resolve(null);
-    const [next, favs, resumeEntries, merged, fromLedger, byw, requested, extra, latest] = await Promise.all([nextP, favsP, resumeEntriesP, mergedP, ledgerP, bywP, reqP, extraP, latestP]);
+    const [next, favs, resumeEntries, merged, fromLedger, byw, requested, extra, ready] = await Promise.all([nextP, favsP, resumeEntriesP, mergedP, ledgerP, bywP, reqP, extraP, readyP]);
     const nextItems = next.map((ep) => {
       const seriesTitle = fromJellyfin({ Id: ep.SeriesId ?? undefined, Name: ep.SeriesName, Type: BaseItemKind.Series, ImageTags: ep.SeriesPrimaryImageTag ? { Primary: ep.SeriesPrimaryImageTag } : {}, BackdropImageTags: ep.ParentBackdropImageTags ?? [], ProviderIds: {} });
       return { title: seriesTitle, episode: episodeFrom(ep, seriesTitle.id) };
     });
     const myList = favs;
-    // Ready to play = the library's newest additions (Jellyfin), with a "See all" to the whole library newest first; never silently capped
-    const readyBase = readyRow(this.nasTruth(latest.map(fromJellyfin), 'drop'));
-    const ready = readyBase ? { ...readyBase, seeAll: '/browse?where=nas&sort=added' } : null;
     // in season (Christmas from mid-November, Halloween in October ...): a rail of the theme's library titles first, with a landing page behind "See all"
     const seasonal = await withTimeout(this.seasonalRows(s).catch(() => [] as Row[]), 3500, [] as Row[]);
     // the ledger decides every show it knows (the most recently played episode: resumed if unfinished, else the one after it); Jellyfin's own
@@ -898,6 +895,18 @@ export class LiveCatalog {
     this.headTimer.unref?.();
   }
 
+  /**
+   * Ready to play = everything in the library (the same index Browse › In your library and search use), newest arrival first,
+   * watched or not, however it got there (a request, a replay, a test fetch): nothing on the NAS is hidden. Jellyfin's own
+   * "latest" list was used before; it leaves out titles marked played, so a watched or falsely-played title vanished from Home.
+   */
+  private async readyToPlay(s: Session, kind?: TitleKind): Promise<Row | null> {
+    const lib = await this.searchSvc.library(s);
+    const titles = applyFilters([...lib.titles.values()].filter((t) => !kind || t.kind === kind), { where: 'all', sort: 'added' });
+    const row = readyRow(titles.slice(0, READY_ROW_MAX));
+    return row ? { ...row, seeAll: `/browse?where=nas&sort=added${kind ? `&kind=${kind}` : ''}` } : null;
+  }
+
   /** Movies / TV Shows pages: the merged catalog for one media type, with deeper category rows. */
   async kindHome(s: Session, kind: TitleKind): Promise<HomeData> {
     return (await this.pageWithMeta(s, `kind:${kind}`)).value as HomeData;
@@ -930,8 +939,14 @@ export class LiveCatalog {
     const kids = { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert };
     if (page.startsWith('kind:')) {
       const kind = page.slice(5) as TitleKind;
-      const merged = await this.mergedRows(s, (b) => this.merged!.home({ ...kids, kind: kind === 'movie' ? 'movie' : 'tv', ...b }), deadline, `kind:${kind}`);
-      return { value: { hero: merged.hero, rows: filterRowsForProfile(merged.rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution }, partial: merged.partial };
+      const [merged, ready] = await Promise.all([
+        this.mergedRows(s, (b) => this.merged!.home({ ...kids, kind: kind === 'movie' ? 'movie' : 'tv', ...b }), deadline, `kind:${kind}`),
+        withTimeout(this.readyToPlay(s, kind).catch(() => null), Math.max(1, deadline - Date.now()), null),
+      ]);
+      // this page's titles in the library, right under Trending (as on Home)
+      const at = merged.rows.findIndex((r) => r.id === 'trending');
+      const rows = ready ? [...merged.rows.slice(0, at + 1), ready, ...merged.rows.slice(at + 1)] : merged.rows;
+      return { value: { hero: merged.hero, rows: filterRowsForProfile(rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution }, partial: merged.partial };
     }
     const svc = serviceById(page.slice(4))!;
     if (!this.merged) return { value: { service: { id: svc.id, label: svc.label }, hero: [], rows: [], unavailable: 'Seerr is not configured, so there is no streaming-service data.' } };
