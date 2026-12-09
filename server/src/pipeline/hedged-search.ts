@@ -52,6 +52,8 @@ export interface HedgeQuery {
   imdbId?: string;
   season?: number;
   episode?: number;
+  /** anime: the absolute episode number (titles numbered only that way match too) */
+  absolute?: number;
   /** only for the ladder rungs that search by name */
   title?: string;
   year?: number;
@@ -99,6 +101,14 @@ export function titleMatchesEpisode(title: string, season: number, episode: numb
   const e2 = m[3] !== undefined ? Number(m[3]) : e1;
   return s === season && episode >= Math.min(e1, e2) && episode <= Math.max(e1, e2);
 }
+/**
+ * anime releases are often numbered by absolute episode only ("Show - 01 [1080p]", "Show E01", "Show EP01v2"): with an S/E query those were all
+ * dropped and only mislabelled S01E01 posts of other shows were left (9 Dec, Frieren). A title carrying an S/E tag must match by S/E instead.
+ */
+export function titleMatchesAbsolute(title: string, absolute: number): boolean {
+  if (SE_RX.test(title)) return false;
+  return new RegExp(`(?:\\s-\\s|[ ._\\[(]E|[ ._\\[(]EP|#)0*${Math.floor(absolute)}(?:v\\d)?(?=$|[ ._\\])\\[(-])`, 'i').test(title);
+}
 export const looksLikePack = (title: string): boolean => PACK_RX.test(title) && !SE_RX.test(title);
 
 /** a rough preference order for results that never saw the arr's profile: wanted resolution first, web/bluray over the rest, then size; very fresh (< 1 h) posts last (not yet propagated) */
@@ -120,7 +130,7 @@ export function roughRank(h: { title?: string | null; size?: number; ageHours?: 
 export function queryOf(req: Pick<PrefilterRequest, 'kind' | 'ids' | 'season' | 'episode'>): HedgeQuery | undefined {
   const i = req.ids;
   if (!i) return undefined;
-  if (req.kind === 'sonarr') return i.tvdbId || i.imdbId ? { kind: 'tv', tvdbId: i.tvdbId, imdbId: i.imdbId, season: req.season, episode: req.episode } : undefined;
+  if (req.kind === 'sonarr') return i.tvdbId || i.imdbId ? { kind: 'tv', tvdbId: i.tvdbId, imdbId: i.imdbId, season: req.season, episode: req.episode, ...(i.anime && i.absolute ? { absolute: i.absolute } : {}) } : undefined;
   return i.tmdbId || i.imdbId ? { kind: 'movie', tmdbId: i.tmdbId, imdbId: i.imdbId } : undefined;
 }
 
@@ -217,7 +227,7 @@ export class HedgedSearch {
 
   /** the results, filtered to the item asked for and ranked roughly; an ID query that returns nothing is a legitimate empty answer */
   private shape(q: HedgeQuery, hits: Hit[]): Hit[] {
-    const keep = hits.filter((h) => (q.kind === 'tv' && q.season !== undefined && q.episode !== undefined ? titleMatchesEpisode(h.title ?? '', q.season, q.episode) : true));
+    const keep = hits.filter((h) => (q.kind === 'tv' && q.season !== undefined && q.episode !== undefined ? titleMatchesEpisode(h.title ?? '', q.season, q.episode) || (q.absolute !== undefined && titleMatchesAbsolute(h.title ?? '', q.absolute)) : true));
     const seen = new Set<string>();
     const out: Hit[] = [];
     for (const h of keep.sort((a, b) => roughRank(b, this.cfg.prefer) - roughRank(a, this.cfg.prefer))) {
@@ -331,7 +341,22 @@ export class HedgedSearch {
       const h = await hedgeP;
       const rank = (x: Hit) => x;
       this.d.audit?.add({ actor: 'hedged-search', actorName: 'Hedged search', action: 'search.hedge', target: req.label, ok: h.hits.length > 0, detail: { ms: h.ms, hits: h.hits.length, complete: h.complete, indexers: h.perIndexer.map((p) => `${p.name}:${p.status}:${p.count}:${p.ms}ms`), arrSlow: true } });
-      if (!h.hits.length) return arrP; // nothing from the hedge: wait for the arr
+      if (!h.hits.length) {
+        // nothing by the deadline: the arr's answer or the hedge's late indexers, whichever brings releases first. An anime search through the
+        // arr can take 75 s+ (several titles, page by page, ~2 s apart) and time out, while the same indexer answers the ID query in < 1 s
+        // just after the hedge's 2.5 s deadline (9 Dec, Frieren: NZBgeek "pending" at the deadline, the arr search then timed out at 30 s)
+        if (h.complete) return arrP;
+        const lateFirst = h.late.then((x) => (x.length ? x : new Promise<Hit[]>(() => undefined)));
+        const first = await Promise.race([arrP.then((l) => ({ kind: 'arr' as const, l }), (e: unknown) => ({ kind: 'arrfail' as const, e })), lateFirst.then((x) => ({ kind: 'late' as const, x }))]);
+        if (first.kind === 'arr') return first.l;
+        if (first.kind === 'late') {
+          this.counters.usedHedge++;
+          return { list: first.x, late: arrP.then((l) => l, () => [] as ArrRelease[]) };
+        }
+        const x = await h.late;
+        if (x.length) { this.counters.usedHedge++; return { list: x }; }
+        throw first.e;
+      }
       this.counters.usedHedge++;
       const late = arrP.then((l) => l, () => [] as ArrRelease[]);
       const merged = h.hits.map(rank);

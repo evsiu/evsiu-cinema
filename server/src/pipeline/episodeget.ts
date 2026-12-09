@@ -144,6 +144,14 @@ export class EpisodeGetter {
     return !rows.some((r) => /downloadFailed|Imported/i.test(r.eventType ?? '') && Date.parse(r.date!) >= lastGrab);
   }
 
+  /** the series itself monitored (its seasons and new items untouched); a no-op when it already is */
+  private async ensureSeriesMonitored(e: ArrEndpoint, seriesId: number): Promise<boolean> {
+    const cur = await this.call<SonarrSeries>(e, 'GET', `/api/v3/series/${seriesId}`);
+    if (cur.monitored !== false) return false;
+    await this.call<unknown>(e, 'PUT', `/api/v3/series/${seriesId}`, {}, { ...cur, monitored: true });
+    return true;
+  }
+
   /** add the series monitoring nothing and searching nothing (the episode is monitored on its own afterwards) */
   private async addSeries(e: ArrEndpoint, tvdbId: number): Promise<SonarrSeries> {
     // the lookup can return several results (a remake, a similarly named show): only the one with exactly this TVDB id counts
@@ -195,6 +203,11 @@ export class EpisodeGetter {
     if (!ep) throw Object.assign(new Error(`Sonarr has no S${season}E${episode}${absolute && s.seriesType === 'anime' ? ` (absolute ${absolute})` : ''} for this show`), { status: 404 });
     if (ep.hasFile) return { seriesId, episodeId: ep.id, added, alreadyHad: true, wasMonitored: !!ep.monitored };
     if (!ep.monitored) await this.call<unknown>(e, 'PUT', '/api/v3/episode/monitor', {}, { episodeIds: [ep.id], monitored: true });
+    // the SERIES must be monitored too, or Sonarr refuses every release for it ("[Permanent] Series is not monitored"). Sonarr turns a series
+    // added with addOptions.monitor 'none' off by itself during its post-add refresh (9 Dec, Frieren: the known-good release pushed back
+    // was refused in 30 ms, and a 2.5 min search fetched the very same release). Seasons and new items stay unmonitored: only this
+    // episode is wanted. Read fresh: the add's own answer predates that refresh.
+    await this.ensureSeriesMonitored(e, seriesId).catch(() => undefined);
     // not aired yet: it stays monitored (Sonarr grabs it when it airs, and the wanted sweeper searches it) but no search is issued now
     const gate = episodeGate(ep, Date.now());
     if (gate.unreleased) return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, unreleased: { date: gate.date } };

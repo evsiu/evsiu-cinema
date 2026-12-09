@@ -140,6 +140,19 @@ describe('pre-filter + ledger', () => {
     expect(await new ReleasePrefilter(cfg, { memory: new DeadReleaseMemory(cfg), ledger }).knownLocal('radarr', 'tmdb:791523')).toBeNull();
   });
 
+  it('a refused push is on the record with the arr\'s reason', async () => {
+    const f = sonarr({ episodeHistory: [], pushRejected: true, releases: [] });
+    const { ledger } = mk();
+    ledger.markGood('sonarr', 'tmdb:55', 'S01E03', 'Avatar.S01E03.1080p-NTb', { src: 'verify', verified: true });
+    const cfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const audits: { action: string; detail?: Record<string, unknown> }[] = [];
+    const pf = new ReleasePrefilter(cfg, { fetchImpl: f.fetchImpl, memory: new DeadReleaseMemory(cfg), ledger, audit: { add: (e) => void audits.push(e as never) }, localNzb: { urlFor: async (r) => `http://nas:8473/api/hooks/nzb/${r}.nzb?token=T` } });
+    await pf.searchAndGrab(REQ);
+    const a = audits.find((x) => x.action === 'release.ledger.push-refused');
+    expect(a?.detail).toMatchObject({ title: 'Avatar.S01E03.1080p-NTb', local: true });
+    expect(JSON.stringify(a)).not.toContain('token=');
+  });
+
   it('no stored NZB: the arr history link is used as before', async () => {
     const f = sonarr({ episodeHistory: [grabbed] });
     const { ledger } = mk();

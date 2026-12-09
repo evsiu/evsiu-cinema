@@ -439,9 +439,12 @@ export class ReleasePrefilter {
   /** how the last pushKnown went: 'local' = the stored NZB (no indexer), 'history' = the arr's own grab link */
   private async pushKnown(req: PrefilterRequest, title: string): Promise<false | 'local' | 'history'> {
     const push = async (downloadUrl: string, publishDate?: string | null): Promise<boolean> => {
-      const res = await arrCall<(Partial<ArrRelease> & { rejected?: boolean })[]>(this.fetchImpl, req.e, 'POST', '/api/v3/release/push', {}, { title, downloadUrl, protocol: 'usenet', publishDate: publishDate ?? new Date().toISOString() }, 20_000);
+      const res = await arrCall<(Partial<ArrRelease> & { rejected?: boolean; rejections?: unknown[] })[]>(this.fetchImpl, req.e, 'POST', '/api/v3/release/push', {}, { title, downloadUrl, protocol: 'usenet', publishDate: publishDate ?? new Date().toISOString() }, 20_000);
       const first = Array.isArray(res) ? res[0] : undefined;
-      return !!first && first.rejected !== true && first.approved !== false;
+      const ok = !!first && first.rejected !== true && first.approved !== false;
+      // a refused push is the arr's word on why the known-good release cannot come back: on the record (9 Dec, Frieren, "Series is not monitored")
+      if (!ok) this.audit('release.ledger.push-refused', req.label, false, { app: req.app, title: title.slice(0, 140), local: !downloadUrl.startsWith('http') || downloadUrl.includes('/api/hooks/nzb/'), rejections: (first?.rejections ?? []).map((r) => String(typeof r === 'string' ? r : (r as { reason?: string })?.reason ?? JSON.stringify(r)).slice(0, 160)).slice(0, 5) });
+      return ok;
     };
     // 1. the NZB AltMount kept from the first import: works with every indexer down and after the arr forgot the item (re-added = new id, no history)
     try {
@@ -459,6 +462,14 @@ export class ReleasePrefilter {
     } catch {
       return false;
     }
+  }
+
+  /** the arr's own automatic search for this one item (it grabs by its profile when anything turns up) */
+  private async arrAutoSearch(req: PrefilterRequest): Promise<void> {
+    if (req.stillWanted && !(await req.stillWanted())) return;
+    const body = req.kind === 'sonarr' ? { name: 'EpisodeSearch', episodeIds: [req.itemId] } : { name: 'MoviesSearch', movieIds: [req.itemId] };
+    await arrCall<unknown>(this.fetchImpl, req.e, 'POST', '/api/v3/command', {}, body, 10_000);
+    this.audit('release.prefilter.arr-search', req.label, true, { app: req.app, why: 'ladder found nothing in its window; the arr keeps searching' });
   }
 
   /**
@@ -787,6 +798,10 @@ export class ReleasePrefilter {
           rungs = lr.rungs;
           if (lr.found && st.won) return grabbedOutcome();
           const down = list.length ? null : await this.d.indexersDown?.().catch(() => null);
+          // a background request already told its caller "handled", so nobody else will search: hand it to the arr's own automatic search.
+          // Its interactive answer may simply have been too slow for our 30 s (an anime search through the arr took 75 s+ on 9 Dec, and found
+          // three good Frieren releases a minute after our "not found"; nothing was grabbed). With every indexer down there is nothing to ask.
+          if (req.background && !down?.length && this.cfg.mode === 'on') void this.arrAutoSearch(req).catch(() => undefined);
           return notFoundOutcome(lr, down);
         };
         if (req.background) {

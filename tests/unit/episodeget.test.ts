@@ -14,6 +14,12 @@ function fake(w: World) {
     const j = (x: unknown) => new Response(JSON.stringify(x), { status: 200 });
     if (u.pathname === '/api/v3/series' && m === 'GET') return j(w.series);
     if (u.pathname === '/api/v3/series/lookup') return j(w.lookup);
+    const one = /^\/api\/v3\/series\/(\d+)$/.exec(u.pathname);
+    if (one) {
+      const row = w.series.find((x) => x.id === Number(one[1]));
+      if (m === 'PUT') Object.assign(row ?? {}, JSON.parse(String(init!.body)));
+      return j(row ?? {});
+    }
     if (u.pathname === '/api/v3/series' && m === 'POST') {
       const b = JSON.parse(String(init!.body));
       w.series.push({ ...b, id: 1 });
@@ -53,6 +59,21 @@ describe('episode resolution: anime and foreign titles', () => {
     const { g } = fake(w);
     await expect(g.getEpisode(100, 1, 13, 'now')).rejects.toMatchObject({ status: 404 });
     await expect(g.getEpisode(200, 1, 13, 'now', 13)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('a series Sonarr left unmonitored is switched on before the push / search (9 Dec, Frieren: "Series is not monitored" refused the known-good release)', async () => {
+    const w: World = { series: [{ id: 1, tvdbId: 100, seriesType: 'anime', monitored: false, monitorNewItems: 'none', seasons: [{ seasonNumber: 1, monitored: false }] }], lookup: [], episodes: [ep(10, 1, 1, 1)] };
+    const { g, calls } = fake(w);
+    await g.getEpisode(100, 1, 1, 'now', 1);
+    expect(calls).toContain('PUT /api/v3/series/1');
+    expect(w.series[0]).toMatchObject({ monitored: true, monitorNewItems: 'none', seasons: [{ seasonNumber: 1, monitored: false }] });
+    // the PUT comes before the search
+    expect(calls.indexOf('PUT /api/v3/series/1')).toBeLessThan(calls.findIndex((c) => c.startsWith('POST /api/v3/command')));
+    // already monitored: no write
+    const w2: World = { series: [{ id: 1, tvdbId: 100, monitored: true }], lookup: [], episodes: [ep(10, 1, 1)] };
+    const f2 = fake(w2);
+    await f2.g.getEpisode(100, 1, 1, 'now');
+    expect(f2.calls).not.toContain('PUT /api/v3/series/1');
   });
 
   it('a standard series is unchanged: exact season/episode, one episode query', async () => {
