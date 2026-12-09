@@ -895,6 +895,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (closing) return
         // only a real pause (the viewer, the remote, the OS) shows the bar; a rebuffer leaves it as it is
         if (playWhenReady) scheduleHide() else setControls(true)
+        partyPlayIntent(playWhenReady)
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -909,8 +910,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (isPlaying) scheduleHide()
     }
 
-    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-        // the viewer pressed play or pause (or the party asked for it: then it is an echo and stays quiet)
+    /** the viewer pressed play or pause (or the party asked for it: then it is an echo and stays quiet) */
+    private fun partyPlayIntent(playWhenReady: Boolean) {
         if (!spec.party || !started || closing || adRun != null || isLive) return
         val act = if (playWhenReady) PartyEvents.PLAY else PartyEvents.PAUSE
         if (!partyEcho.isEcho(act, positionSec(), SystemClock.elapsedRealtime())) emitParty(act)
