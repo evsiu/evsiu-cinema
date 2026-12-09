@@ -1,97 +1,84 @@
 import { describe, expect, it } from 'vitest';
-import { animeAudioHint, animeFromLibrary, baseLangs, categoryOf, effectivePrefs, pickSubtitleTrack, subtitleLangFor, withTitlePref } from '../../shared/title-prefs';
+import { baseLangs, dropSubtitlePicks, effectivePrefs, langCode, requestAudioLang, startSubtitleTrack, subtitleLangFor, withTitlePref, yourLanguage } from '../../shared/title-prefs';
 import { DEFAULT_SETTINGS } from '../../shared/types';
 
+// Edison, 9 Dec 2026: every title plays in its original language; subtitles in your language only when that audio isn't yours
 const S = { ...DEFAULT_SETTINGS };
-describe('title category', () => {
-  it('anime = animation made in Japan, or the anime keyword', () => {
-    expect(categoryOf({ genres: ['Animation', 'Action'], facts: { originalLanguage: 'ja', countries: ['JP'], keywords: [] } })).toBe('anime');
-    expect(categoryOf({ genres: ['Drama'], facts: { keywords: ['Anime'] } })).toBe('anime');
+const OFF = { ...S, originalLanguage: false };
+
+describe('original-language rule', () => {
+  it('is on by default: original audio, subtitles decided by what is heard', () => {
+    expect(S.originalLanguage).toBe(true);
+    expect(effectivePrefs(S, 'a', 'ja')).toMatchObject({ audioLang: 'orig', subtitleLang: 'en', source: 'original', autoSubs: true });
+    expect(effectivePrefs(S, 'b', 'en')).toMatchObject({ audioLang: 'orig', subtitleLang: 'off', source: 'original' });
+    // original not known yet: subtitles offered in your language until the audio that plays settles it
+    expect(effectivePrefs(S, 'c', undefined).subtitleLang).toBe('en');
   });
-  it('a live-action Japanese film is foreign, not anime', () => {
-    expect(categoryOf({ genres: ['Drama'], facts: { originalLanguage: 'ja', countries: ['JP'], keywords: [] } })).toBe('foreign');
+  it('subtitles follow the audio that actually plays', () => {
+    const e = effectivePrefs(S, 'x', undefined);
+    expect(subtitleLangFor(e, S, 'jpn')).toBe('en'); // anime in Japanese
+    expect(subtitleLangFor(e, S, 'eng')).toBe('off'); // English film (Spider-Man): none
+    expect(subtitleLangFor(e, S, 'und', 'ko')).toBe('en'); // unlabelled track: the original language decides
+    expect(subtitleLangFor(e, S, 'eng', 'ja')).toBe('off'); // anime without its Japanese track: English plays, no subtitles
+    expect(subtitleLangFor(e, { ...S, defaultAudioLang: 'es' }, 'eng')).toBe('es');
   });
-  it('a Western cartoon and an English film have no category', () => {
-    expect(categoryOf({ genres: ['Animation'], facts: { originalLanguage: 'en', countries: ['US'], keywords: [] } })).toBeUndefined();
-    expect(categoryOf({ genres: ['Drama'] })).toBeUndefined();
+  it('off: your language and the Subtitles setting, for every title', () => {
+    expect(effectivePrefs(OFF, 'a', 'ja')).toMatchObject({ audioLang: 'en', subtitleLang: 'off', source: 'profile' });
+    expect(effectivePrefs({ ...OFF, defaultSubtitleLang: 'en' }, 'a', 'ja').subtitleLang).toBe('en');
+    expect(effectivePrefs(OFF, 'a').autoSubs).toBeUndefined();
+    expect(baseLangs(OFF)).toMatchObject({ source: 'profile' });
   });
-});
-describe('title category: TMDB names', () => {
-  it('reads language / country names as the facts carry them', () => {
-    expect(categoryOf({ genres: ['Animation'], facts: { originalLanguage: 'Japanese', countries: ['Japan'], keywords: [] } })).toBe('anime');
-    expect(categoryOf({ genres: ['Drama'], facts: { originalLanguage: 'English', countries: ['United States of America'], keywords: [] } })).toBeUndefined();
-    expect(categoryOf({ genres: ['Drama'], facts: { originalLanguage: 'Korean', countries: ['South Korea'], keywords: [] } })).toBe('foreign');
-    expect(categoryOf({ genres: ['Drama'], facts: { originalLanguage: 'No Language', countries: [], keywords: [] } })).toBeUndefined();
+  it('a title’s own choice wins; picking only its audio keeps subtitles automatic', () => {
+    expect(effectivePrefs({ ...S, titlePrefs: { a: { audioLang: 'en' } } }, 'a', 'ja')).toMatchObject({ audioLang: 'en', subtitleLang: 'off', source: 'title', autoSubs: true });
+    expect(effectivePrefs({ ...S, titlePrefs: { a: { audioLang: 'ja' } } }, 'a', 'en')).toMatchObject({ audioLang: 'ja', subtitleLang: 'en' });
+    expect(effectivePrefs({ ...S, titlePrefs: { a: { subtitleLang: 'es' } } }, 'a', 'en')).toMatchObject({ subtitleLang: 'es', source: 'title' });
+    expect(effectivePrefs({ ...S, titlePrefs: { a: { subtitleLang: 'off' } } }, 'a', 'ja').autoSubs).toBeUndefined();
   });
-});
-describe('language rules', () => {
-  it('anime: Japanese audio + English subtitles by default', () => {
-    expect(effectivePrefs(S, 'a', 'anime')).toMatchObject({ audioLang: 'ja', subtitleLang: 'en', source: 'anime' });
+  it('an override equal to what the rule gives is dropped', () => {
+    expect(withTitlePref(S, 'x', { audioLang: 'orig' }).titlePrefs).toEqual({});
+    expect(withTitlePref(OFF, 'x', { audioLang: 'en' }).titlePrefs).toEqual({});
   });
-  it('anime rule set to "default" falls back to the profile', () => {
-    expect(effectivePrefs({ ...S, animeAudioLang: 'default', animeSubtitleLang: 'default' }, 'a', 'anime')).toMatchObject({ audioLang: 'en', subtitleLang: 'off', source: 'profile' });
+  it('your language; language codes from TMDB codes and names', () => {
+    expect(yourLanguage(S)).toBe('en');
+    expect(yourLanguage({ defaultAudioLang: 'orig', defaultSubtitleLang: 'fr' })).toBe('fr');
+    expect(langCode('ja')).toBe('ja');
+    expect(langCode('jpn')).toBe('ja');
+    expect(langCode('Japanese')).toBe('ja');
+    expect(langCode('xx')).toBeUndefined();
+    expect(langCode('No Language')).toBeUndefined();
   });
-  it('foreign: original audio, subtitles in the viewer’s language', () => {
-    expect(effectivePrefs(S, 'f', 'foreign')).toMatchObject({ audioLang: 'orig', subtitleLang: 'en', source: 'foreign' });
-    expect(effectivePrefs({ ...S, defaultAudioLang: 'es', defaultSubtitleLang: 'off' }, 'f', 'foreign').subtitleLang).toBe('es');
-    expect(effectivePrefs({ ...S, defaultSubtitleLang: 'fr' }, 'f', 'foreign').subtitleLang).toBe('fr');
+  it('fetching asks for a language only for a title’s own choice or with the rule off', () => {
+    expect(requestAudioLang(S, 't')).toBeUndefined();
+    expect(requestAudioLang({ ...S, titlePrefs: { t: { audioLang: 'es' } } }, 't')).toBe('es');
+    expect(requestAudioLang(OFF, 't')).toBe('en');
+    expect(requestAudioLang({ ...S, titlePrefs: { t: { audioLang: 'orig' } } }, 't')).toBeUndefined();
   });
-  it('foreign rule off: the profile default', () => {
-    expect(effectivePrefs({ ...S, foreignFilms: 'default' }, 'f', 'foreign')).toMatchObject({ audioLang: 'en', source: 'profile' });
-  });
-  it('a title’s own choice wins over the category; English audio on an anime drops its subtitles', () => {
-    const s = { ...S, titlePrefs: { a: { audioLang: 'en' } } };
-    expect(effectivePrefs(s, 'a', 'anime')).toMatchObject({ audioLang: 'en', subtitleLang: 'off', source: 'title' });
-    const s2 = { ...S, titlePrefs: { a: { audioLang: 'en', subtitleLang: 'es' } } };
-    expect(effectivePrefs(s2, 'a', 'anime')).toMatchObject({ audioLang: 'en', subtitleLang: 'es' });
-  });
-  it('ordinary titles use the profile defaults', () => {
-    expect(effectivePrefs(S, 'x')).toMatchObject({ audioLang: 'en', subtitleLang: 'off', source: 'profile' });
-    expect(baseLangs(S)).toMatchObject({ source: 'profile' });
-  });
-  it('an override equal to the profile default is still dropped for ordinary titles', () => {
-    expect(withTitlePref(S, 'x', { audioLang: 'en' }).titlePrefs).toEqual({});
+  it('subtitle picks saved before the rule are dropped once (Spider-Man kept English on)', () => {
+    expect(dropSubtitlePicks({ a: { subtitleLang: 'en' }, b: { audioLang: 'ja', subtitleLang: 'en' }, c: { quality: '720p' } })).toEqual({ b: { audioLang: 'ja' }, c: { quality: '720p' } });
   });
 });
 
-describe('anime default (Japanese audio + English subtitles, a switch in Settings)', () => {
-  const P = { defaultAudioLang: 'en', defaultSubtitleLang: 'off', animeAudioLang: 'ja', animeSubtitleLang: 'en' };
-  it('is on by default and the switch turns it off', () => {
-    expect(effectivePrefs(P, 'x1', 'anime')).toMatchObject({ audioLang: 'ja', subtitleLang: 'en', source: 'anime' });
-    expect(effectivePrefs({ ...P, animeRule: false }, 'x1', 'anime')).toMatchObject({ audioLang: 'en', subtitleLang: 'off', source: 'profile' });
+describe('which subtitle track starts', () => {
+  // Spider-Man: Brand New Day (DUAL release): sideloaded Arabic / Russian first, then the file's own 48 tracks
+  const subs = [
+    { index: 0, language: 'ara', label: 'Arabic' },
+    { index: 1, language: 'rus', label: 'Russian' },
+    { index: 6, language: 'eng', label: 'English (United Kingdom)' },
+    { index: 8, language: 'eng', label: 'English (Signs & Songs)' },
+    { index: 9, language: 'eng', label: 'English (SDH)' },
+    { index: 12, language: 'spa', label: 'Spanish - Forced' },
+    { index: 13, language: 'eng', label: 'English - Forced' },
+  ];
+  it('nothing unless the language calls for it (never the first track, never a file default)', () => {
+    expect(startSubtitleTrack(subs, 'off', 'jpn')).toBe(-1);
+    expect(startSubtitleTrack(subs, 'off', undefined)).toBe(-1);
   });
-  it('recognises anime from library facts alone', () => {
-    expect(animeFromLibrary({ genres: ['Anime'] })).toBe(true);
-    expect(animeFromLibrary({ genres: ['Action'], tags: ['anime'] })).toBe(true);
-    expect(animeFromLibrary({ genres: ['Animation'], countries: ['Japan'] })).toBe(true);
-    expect(animeFromLibrary({ genres: ['Animation'], originalTitle: '葬送のフリーレン' })).toBe(true);
-    expect(animeFromLibrary({ genres: ['Animation', 'Comedy'], audioLangs: ['jpn', 'eng'] })).toBe(true);
-    expect(animeFromLibrary({ genres: ['Animation', 'Family'], countries: ['United States of America'], audioLangs: ['eng'], originalTitle: 'Frozen' })).toBe(false);
-    expect(animeFromLibrary({ genres: ['Animation'], originalTitle: '哪吒之魔童降世', audioLangs: ['chi'] })).toBe(false);
-    expect(animeFromLibrary({ genres: ['Drama'], countries: ['Japan'], audioLangs: ['jpn'] })).toBe(false);
+  it('a full track in the language, not Signs & Songs or Forced', () => {
+    expect(startSubtitleTrack(subs, 'en', 'jpn')).toBe(6);
+    expect(startSubtitleTrack([subs[3], subs[2]], 'en', 'jpn')).toBe(6);
   });
-  it('asks the server to apply it only when this device does not already know and the title has no choice of its own', () => {
-    expect(animeAudioHint(P, 'unknown-title')).toBe('ja');
-    expect(animeAudioHint({ ...P, animeRule: false }, 'unknown-title')).toBeUndefined();
-    expect(animeAudioHint({ ...P, titlePrefs: { t: { audioLang: 'en' } } }, 't')).toBeUndefined();
-    expect(animeAudioHint({ ...P, animeAudioLang: 'default' }, 'unknown-title')).toBeUndefined();
-  });
-  it('drops the English subtitles when the file has no Japanese track (English audio plays)', () => {
-    const eff = effectivePrefs(P, 'x2', 'anime');
-    expect(subtitleLangFor(eff, P, 'jpn')).toBe('en');
-    expect(subtitleLangFor(eff, P, 'eng')).toBe('off');
-    expect(subtitleLangFor(eff, { ...P, defaultSubtitleLang: 'es' }, 'eng')).toBe('es');
-    expect(subtitleLangFor(effectivePrefs(P, 'x3'), P, 'eng')).toBe('off');
-  });
-  it('starts on the full English track, not Signs & Songs', () => {
-    const subs = [
-      { index: 3, language: 'eng', label: 'English (Signs & Songs)' },
-      { index: 4, language: 'eng', label: 'English' },
-      { index: 5, language: 'spa', label: 'Spanish' },
-    ];
-    expect(pickSubtitleTrack(subs, 'en')).toBe(4);
-    expect(pickSubtitleTrack(subs.slice(0, 1), 'en')).toBe(3);
-    expect(pickSubtitleTrack(subs, 'de')).toBe(-1);
-    expect(pickSubtitleTrack(subs, 'off')).toBe(-1);
+  it('with subtitles off, a forced track in the language being heard (foreign-language parts)', () => {
+    expect(startSubtitleTrack(subs, 'off', 'eng')).toBe(13);
+    expect(startSubtitleTrack(subs.slice(0, 6), 'off', 'eng')).toBe(-1);
   });
 });

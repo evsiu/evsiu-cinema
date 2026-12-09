@@ -635,6 +635,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 .setTunnelingEnabled(prefs.tunneling && !isLive)
                 // an AVR / soundbar switched on mid-film: re-select so E-AC-3 starts passing through
                 .setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true)
+                // a file's own "default" subtitle flag never switches text on (only the picked track, or a forced one in the
+                // audio's language, which ExoPlayer still selects)
+                .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                 .build(),
         )
         val renderers = soundRenderers(prefs.effectiveSoundOutput).setEnableDecoderFallback(true)

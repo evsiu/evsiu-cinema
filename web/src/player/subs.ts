@@ -163,6 +163,11 @@ export function setCueLift(video: HTMLVideoElement | null | undefined, lift: boo
   }
 }
 
+/** the script track attachCueWindows made for this stream, if any */
+export function cueTrackFor(video: HTMLVideoElement, base: string | undefined): TextTrack | undefined {
+  return base ? made.get(video)?.get(base) : undefined;
+}
+
 export interface CueWindowsOpts {
   label: string;
   lang: string;

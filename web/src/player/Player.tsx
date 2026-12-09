@@ -6,7 +6,7 @@ import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
 import { AdMemory, breakTick, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
 import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
 import { isSportsLive } from '../../../shared/sports-ads';
-import { effectivePrefs, ORIGINAL_AUDIO, pickSubtitleTrack, subtitleLangFor, withTitlePref } from '../../../shared/title-prefs';
+import { effectivePrefs, ORIGINAL_AUDIO, startSubtitleTrack, subtitleLangFor, withTitlePref } from '../../../shared/title-prefs';
 import { lang2, lang3 } from '../../../shared/quality/audio';
 import { enableNativeAudio, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
 import { readVolume } from './watchControls';
@@ -20,7 +20,8 @@ import { audioEffectsAvailable } from '../../../shared/quality/caps';
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
 import { positionTrusted } from '../../../shared/resume-guard';
 import type { AdInfo, Lane, LiveChannel, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
-import { attachAss, attachCueWindows, attachPgs, attachVttOverlay, setCueLift, type Dispose } from './subs';
+import { attachAss, attachCueWindows, attachPgs, attachVttOverlay, cueTrackFor, setCueLift, type Dispose } from './subs';
+import { guardTextTracks } from './trackGuard';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
 import { Art, CoonleyRing, GlassLoader, Modal } from '../components/ui';
@@ -819,8 +820,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const prefs = effectivePrefs(settings, session.titleId);
   // the track the BFF chose (best this device plays, in the profile's language) — Jellyfin's default track otherwise
   const [audio, setAudio] = useState<number>(session.audioChoice?.index ?? session.audioTracks.find((a) => lang3(a.language) === lang3(prefs.audioLang))?.index ?? session.audioTracks.find((a) => a.isDefault)?.index ?? session.audioTracks[0]?.index ?? 0);
-  // subtitles follow the audio that actually plays (anime without a Japanese track gets the profile's subtitles, not English over English)
-  const [sub, setSub] = useState<number>(() => pickSubtitleTrack(session.subtitleTracks, subtitleLangFor(prefs, settings, session.audioTracks.find((a) => a.index === audio)?.language)));
+  // subtitles follow the audio that actually plays: in your language only when that audio isn't (a release without the original track: none)
+  const [sub, setSub] = useState<number>(() => startSubtitleTrack(session.subtitleTracks, subtitleLangFor(prefs, settings, session.audioTracks.find((a) => a.index === audio)?.language, session.originalLanguage), session.audioTracks.find((a) => a.index === audio)?.language));
   const [rate, setRate] = useState(1);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [stillWatching, setStillWatching] = useState(false);
@@ -1412,12 +1413,15 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   }, [holdPaused]);
 
   // ---- subtitles: WebVTT as <track>; ASS/SSA via libass (wasm); PGS on a canvas — never burned in unless chosen ----
+  // only the picked track may show, also when the browser or hls.js switches one on later (subs.ts guardTextTracks)
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    const cues = session.subtitleTracks.find((x) => x.index === sub)?.cues;
+    return guardTextTracks(v, (tt) => tt.id === `sub-${sub}` || (!!cues && tt === cueTrackFor(v, cues)));
+  }, [sub, session]);
   useEffect(() => {
     const v = video.current!;
-    for (let i = 0; i < v.textTracks.length; i++) {
-      const tt = v.textTracks[i];
-      tt.mode = tt.id === `sub-${sub}` ? 'showing' : 'disabled';
-    }
     const t = session.subtitleTracks.find((x) => x.index === sub);
     // a text track the server reads window by window from the file: shown at once (no wait for a whole-film extraction)
     if (t?.cues && !useAvPlay && (t.format ?? 'vtt') === 'vtt') {

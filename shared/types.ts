@@ -241,6 +241,8 @@ export interface TitleFacts {
   status?: string;
   originalTitle?: string;
   originalLanguage?: string;
+  /** TMDB original_language as a code ('ja'); originalLanguage is its English name for display */
+  originalLang?: string;
   countries: string[];
   spokenLanguages: string[];
   budget?: number;
@@ -976,9 +978,9 @@ export interface Trickplay {
 export interface AdInfo { id: string; name: string; url: string }
 
 export interface PlaybackSession {
-  /** the server recognised the title as anime from its library facts (genres, tags, countries, the file's own audio): the client
-   *  remembers it, so the anime language rule applies even when the title page was never opened on this device */
-  category?: 'anime';
+  /** the title's original language (TMDB original_language, ISO 639-1), when the BFF knows it: the client remembers it so the
+   *  original-language rule's subtitles and the title sheet know it without the title page */
+  originalLanguage?: string;
   /** live channel whose best rendition delivered its first segment slowly last time: the player starts on the lowest rendition and steps up (instead of starting on the best) */
   liveSafeStart?: boolean;
   /** a live play from outside the home network: the most Mbit/s this session may carry (the profile's remote cap); the player starts on a rendition that fits it */
@@ -1148,9 +1150,10 @@ export interface Settings {
   defaultSubtitleLang: string;
   /** per profile: a language code (English by default) or 'orig' = the file's own audio */
   defaultAudioLang: string;
-  /** language rules (shared/title-prefs.ts): anime plays in its own language rule (default On); Off = the profile's languages */
-  animeRule?: boolean;
-  /** language rules (shared/title-prefs.ts): anime defaults to this audio / subtitle language ('default' = the profile's) */
+  /** "Play in original language" (shared/title-prefs.ts, default On): every title in its original audio, with subtitles in your
+   *  language (defaultAudioLang) only when that audio isn't in it. Off = defaultAudioLang + defaultSubtitleLang for every title */
+  originalLanguage?: boolean;
+  /** retired 9 Dec 2026 (the original-language rule covers anime and foreign titles); old saved settings may still carry them */
   animeAudioLang?: string;
   animeSubtitleLang?: string;
   /** foreign-language films and shows: 'original' = the file's own audio with subtitles in your language */
@@ -1437,10 +1440,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'night',
   defaultSubtitleLang: 'off',
   defaultAudioLang: 'en',
-  animeRule: true,
-  animeAudioLang: 'ja',
-  animeSubtitleLang: 'en',
-  foreignFilms: 'original',
+  originalLanguage: true,
   prewarm: false,
   prepareNext: true,
   glass: 'auto',

@@ -52,7 +52,7 @@ test('title page: no Versions / quality lanes anywhere (the app picks the best i
   expect(box.r).toBeLessThanOrEqual(box.w * 0.94 + 1);
   expect(box.t).toBeGreaterThanOrEqual(box.h * 0.05 - 1);
   expect(box.b).toBeLessThanOrEqual(box.h * 0.95 + 1);
-  for (const id of ['title-audioLang-en', 'title-subtitleLang-off', 'menu-mylist', 'title-watched', 'title-share', 'rate-down', 'rate-up', 'rate-love', 'actions-close']) await expect(page.getByTestId(id)).toBeInViewport();
+  for (const id of ['title-audioLang-orig', 'title-subtitleLang-off', 'menu-mylist', 'title-watched', 'title-share', 'rate-down', 'rate-up', 'rate-love', 'actions-close']) await expect(page.getByTestId(id)).toBeInViewport();
   await shot(page, '20-title-menu-1080');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('actions-menu')).toHaveCount(0);

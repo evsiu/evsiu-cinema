@@ -29,7 +29,7 @@ import { CAST_CAPS } from '../../player/cast';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
 import { applyStreamingQuality } from '../../../../shared/quality/caps';
-import { animeAudioHint, categoryOf, effectivePrefs, ORIGINAL_AUDIO, rememberCategory } from '../../../../shared/title-prefs';
+import { dropSubtitlePicks, effectivePrefs, rememberOriginal, requestAudioLang } from '../../../../shared/title-prefs';
 import { LiveTogether } from './together';
 import { ackReport, noteReport, pending, queueReport, type QueuedReport } from '../progress-queue';
 import { adminScoped } from '../../../../shared/links';
@@ -354,7 +354,7 @@ export class LiveSource implements CinemaSource {
     return this.call(API.genre(id));
   }
   getTitle(kind: TitleKind, id: string): Promise<TitleDetail> {
-    return this.call<TitleDetail>(API.title(kind, id)).then((t) => (rememberCategory(t.id, categoryOf(t)), t));
+    return this.call<TitleDetail>(API.title(kind, id)).then((t) => (rememberOriginal(t.id, t.facts?.originalLang ?? t.facts?.originalLanguage), t));
   }
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]> {
     return this.call(API.similar(kind, id));
@@ -654,7 +654,10 @@ export class LiveSource implements CinemaSource {
         const epGet = !!opts.episodeId?.startsWith('tmdbep-');
         if (opts.lane === 'best' || epGet || (!opts.background && (title.availability.state === 'ondemand' || title.availability.state === 'partial'))) {
           emit({ step: 'requested', progress: 0.03, message: opts.lane === 'best' ? 'Requesting the Best-quality version (4K server)…' : 'Sending request…' });
-          await this.call(API.request, { method: 'POST', body: JSON.stringify(epGet ? { titleId: title.id, episodeId: opts.episodeId, lane: opts.lane } : { titleId: title.id, seasons: opts.season ? [opts.season] : undefined, lane: opts.lane }) });
+          // the audio language to fetch: only a title's own choice, or your language when "Play in original language" is off
+          // (otherwise the arr's own order already wants the original-language audio)
+          const fetchLang = requestAudioLang(this.getSettings(), title.id);
+          await this.call(API.request, { method: 'POST', body: JSON.stringify(epGet ? { titleId: title.id, episodeId: opts.episodeId, lane: opts.lane, audioLang: fetchLang } : { titleId: title.id, seasons: opts.season ? [opts.season] : undefined, lane: opts.lane, audioLang: fetchLang }) });
         }
         await poll();
       } catch (e) {
@@ -763,7 +766,8 @@ export class LiveSource implements CinemaSource {
     // Settings → Streaming quality (1080p / 720p) caps its picture size and the max bitrate (trailer previews keep theirs)
     // the profile's defaults, or what this title was set to on its page (shared/title-prefs.ts)
     const eff = effectivePrefs(this.getSettings(), titleId);
-    const audioLang = eff.audioLang === ORIGINAL_AUDIO ? undefined : eff.audioLang;
+    // 'orig' goes as is: the BFF plays the title's original language (TMDB) and reports it back
+    const audioLang = eff.audioLang;
     // `webEngine`: inside the TV app, a session the web player plays itself (trailers, previews, a fallback) is built for the web
     // view's own engine, not for the native player's abilities
     const webEngine = opts.webEngine || (hasNativePlayer() && (opts.preview || opts.extra === 'trailer'));
@@ -775,11 +779,9 @@ export class LiveSource implements CinemaSource {
       // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
       const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
       const { webEngine: _w, ...rest } = opts;
-      // the anime rule's audio, for the BFF to use if it recognises the title as anime (this device may never have opened its page)
-      const animeAudioLang = opts.extra || opts.preview || opts.audioIndex !== undefined ? undefined : animeAudioHint(this.getSettings(), titleId);
-      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, audioLang, animeAudioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }).then((s) => {
-        // remembered under both ids, so the player's subtitles and the next Play follow the rule too
-        if (s.category === 'anime') for (const id of new Set([titleId, s.titleId])) rememberCategory(id, 'anime');
+      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }).then((s) => {
+        // remembered under both ids, so the title sheet and the next Play know it without the title page
+        for (const id of new Set([titleId, s.titleId])) rememberOriginal(id, s.originalLanguage);
         return s;
       });
     });
@@ -935,6 +937,9 @@ export class LiveSource implements CinemaSource {
     // round 9: settings saved before "prepareNext" existed carry the old prewarm default (On) — background downloads
     // become an explicit opt-in, so they start Off
     if (saved.prepareNext === undefined && saved.prewarm) saved.prewarm = false;
+    // 9 Dec 2026, "Play in original language": subtitle picks saved per title before the rule (many were tests of the player's
+    // subtitle menu, e.g. English kept on for Spider-Man) are dropped once, so subtitles show only by the rule or a new pick
+    if (saved.originalLanguage === undefined && saved.titlePrefs) saved.titlePrefs = dropSubtitlePicks(saved.titlePrefs);
     // the hold speed was device-local before it became a profile setting: a profile without one adopts this device's
     return { ...DEFAULT_SETTINGS, ...saved, holdMs: normalizeHoldMs(saved.holdMs ?? load<number>('holdMs', HOLD_DEFAULT_MS)) };
   }
