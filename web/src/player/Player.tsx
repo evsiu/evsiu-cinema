@@ -59,6 +59,7 @@ import { liveResumeTarget, pauseNote, pauseTimeLeft, LiveWindowSmoother } from '
 import { QualityGovernor, levelLabel } from './qualityGovernor';
 import { fetchEpisodeId, nextPrewarmDue } from '../../../shared/prewarm';
 import { PlayerVenue } from './PlayerVenue';
+import { hoverNone, pictureClick, toggleFullscreen } from './pictureClick';
 import '../styles/player-browser.css';
 import { analysisFor, cachedAnalysis } from '../fx/artPalette';
 import { behindOf, contentPalette, type ArtAnalysis, type Behind } from '../fx/loaderPalette';
@@ -797,7 +798,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const started = useRef(false);
   const [t, setT] = useState(session.startSec);
   const [dur, setDur] = useState(session.durationSec);
-  const [playing, setPlaying] = useState(false);
+  // a title (or a fresh session after a reconnect) that starts by itself shows Pause from the first frame: no Play flash between sessions
+  const [playing, setPlaying] = useState(() => !holdPaused);
   const playingRef = useRef(false);
   playingRef.current = playing;
   const adBreakRef = useRef(false);
@@ -946,6 +948,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     onRecovered();
   };
   const act = useRef<(a: RecoveryAction) => void>(() => undefined);
+  /** a new session is on its way (resession / give-up): the old element must not be played again meanwhile, or the picture runs on,
+   *  pauses and jumps back when the new one arrives (the "play, pause, play" after resuming from a long pause) */
+  const leaving = useRef(false);
+  useEffect(() => {
+    leaving.current = false;
+  }, [session]);
   act.current = (a: RecoveryAction) => {
     const pos = video.current && video.current.currentTime > 0 ? video.current.currentTime : lastPos.current;
     recoveryLog({ step: a.step, reason: a.reason, pos });
@@ -968,10 +976,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         hls.current?.recoverMediaError();
         return;
       case 'resession':
+        leaving.current = true;
         onReconnecting(a.reason);
         schedule(() => onFault(pos, a.reason), a.delayMs);
         return;
       case 'give-up':
+        leaving.current = true;
         onFault(pos, a.reason, true, started.current);
     }
   };
@@ -1274,7 +1284,29 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   /** play now (a press of play, a seek, a switch finishing): the desired state is playing again */
   const playNow = () => {
     wantPlay.current = true;
+    // back after a long pause: the transcode is gone and the link may be stale, so go straight to a fresh session at this spot. The
+    // old element is never played first (it used to run for a moment, pause itself and then jump: play, pause, play)
+    if (resumeNeedsNewSession()) return;
     ensurePlaying('play');
+  };
+  /** how the last press on the player started (mouse / touch / pen): a mouse click on the picture plays / pauses, a tap shows the controls */
+  const lastPointer = useRef('');
+  /** Play/Pause does what the button shows: while a fresh session is fetched after a long pause the old element is paused, yet the
+   *  viewer asked to play, so a press pauses (it used to "play" again and keep going) */
+  const togglePlay = () => {
+    const v = video.current;
+    if (!v) return;
+    if (!v.paused || (wantPlay.current && leaving.current)) pauseNow();
+    else playNow();
+  };
+  const resumeNeedsNewSession = (): boolean => {
+    const v = video.current;
+    if (!v || session.live || pausedAt.current === null || !policy.longPause(Date.now() - pausedAt.current)) return false;
+    pausedAt.current = null;
+    markIntent();
+    setPlaying(true); // the button shows what was asked for; the loader covers the short wait
+    act.current(policy.decide({ kind: 'long-pause' }));
+    return true;
   };
   const awaitingReady = useRef(false);
   const startGateAt = useRef<number | null>(null);
@@ -1282,7 +1314,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const holdsPlayback = () => holdPaused || adHold.current || adBreakRef.current || casting;
   const ensurePlaying = (why: string) => {
     const el = video.current;
-    if (!el || !wantPlay.current || !mounted.current || !el.paused || el.ended || holdsPlayback()) return;
+    if (!el || !wantPlay.current || !mounted.current || leaving.current || !el.paused || el.ended || holdsPlayback()) return;
     if (document.visibilityState !== 'visible' && why !== 'visible') return;
     // the start-up loop (iOS Safari / native HLS): a play() while the header is loading or a seek to the resume point is in flight
     // gets aborted by that seek ("pause"), the recovery plays again into the next seek, and so on — pause, play, pause, play at the
@@ -1351,7 +1383,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (!el || !started.current) return;
       const actuallyPlaying = !el.paused && !el.ended;
       // while we are quietly resuming a pause nobody asked for, the icon stays on Pause
-      setPlaying(actuallyPlaying || (wantPlay.current && !holdPaused && el.paused && !el.ended && autoResumes.current.length > 0 && Date.now() - (autoResumes.current[autoResumes.current.length - 1] ?? 0) < 2500));
+      setPlaying(actuallyPlaying || (wantPlay.current && leaving.current) || (wantPlay.current && !holdPaused && el.paused && !el.ended && autoResumes.current.length > 0 && Date.now() - (autoResumes.current[autoResumes.current.length - 1] ?? 0) < 2500));
     }, 400);
     return () => clearInterval(id);
   }, [session, holdPaused]);
@@ -1656,7 +1688,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       else if (act.skip) v.currentTime = Math.max(0, v.currentTime + act.skip);
       if (act.toggle === 'play') playNow();
       else if (act.toggle === 'pause') pauseNow();
-      else if (act.toggle) (v.paused ? playNow() : pauseNow());
+      else if (act.toggle) togglePlay();
     };
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('pointermove', showControls);
@@ -2591,6 +2623,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       const nearEnd = !!pv.duration && pv.duration - pv.currentTime <= 1.5;
       // nobody asked for this pause (a stall, the OS, an audio-focus blip, a seek in flight): keep the picture "playing" and play again
       // after a short, growing delay — the buttons never flip to Play and back
+      if (leaving.current) return; // our own pause while the new session is fetched: nothing to resume, nothing to report
       if (wantPlay.current && !pv.ended && !nearEnd && !holdsPlayback() && document.visibilityState === 'visible' && started.current) {
         const n = autoResumes.current.filter((x) => Date.now() - x < 10_000).length;
         breadcrumb('unexpected-pause', { t: pv.currentTime, ready: pv.readyState, n, trace: trace.current.slice(-8).join(' | ') });
@@ -2625,9 +2658,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     },
   };
 
-  if (dockCtx) dockCtx.ctl.current = { toggle: () => (video.current?.paused ? playNow() : pauseNow()), seekBy: (d: number) => seekTo((video.current?.currentTime ?? 0) + d), pip: () => void togglePip() };   // the corner player's button goes through the same path as the real one
+  if (dockCtx) dockCtx.ctl.current = { toggle: () => togglePlay(), seekBy: (d: number) => seekTo((video.current?.currentTime ?? 0) + d), pip: () => void togglePip() };   // the corner player's button goes through the same path as the real one
   return (
-    <div ref={rootEl} data-boundary="" className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); /* a tap on the picture itself, like any media player: the controls (back, bar, menus) go away while it plays, and come back on the next tap */ closeMenus(); if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} data-testid="video-player">
+    <div ref={rootEl} data-boundary="" className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onPointerDown={(e) => { lastPointer.current = e.pointerType; }} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); const how = miniRef.current ? 'controls' : pictureClick({ pointer: lastPointer.current, detail: e.detail, hoverNone: hoverNone(), menuOpen: !!(panel || strip) }); closeMenus(); if (how === 'toggle') { togglePlay(); showControls(); return; } if (how === 'close-menus') return showControls(); /* a tap on the picture itself (touch), like any phone player: the controls go away while it plays, and come back on the next tap */ if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} onDoubleClick={(e) => { if (miniRef.current || pictureClick({ pointer: lastPointer.current, detail: 1, hoverNone: hoverNone(), menuOpen: false }) !== 'toggle' || (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom')) return; toggleFullscreen(); }} data-testid="video-player">
       {useAvPlay ? (
         // Samsung AVPlay renders on the TV's video plane under the page; this element marks where (hole-punched)
         <object ref={avObject} type="application/avplayer" className="vp-video vp-avplay" data-testid="avplayer" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
@@ -2815,8 +2848,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                 seekTo(scrub);
                 setScrub(null);
               } else {
-                const v = video.current!;
-                (v.paused ? playNow() : pauseNow());
+                togglePlay();
               }
             }}
             onArrow={(dir) => {
@@ -2927,7 +2959,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           {session.live && !playing && win && behindLive > 0.5 && <span className="muted small" role="status" data-testid="live-pause-note">{pauseNote(behindLive, pauseLeft)}</span>}
         </div>
         <FocusSection focusKey="VP-BTNS" className="vp-buttons" row>
-          <Focusable className="vp-btn" focusKey="VP-play" label={playing ? 'Pause' : 'Play'} onEnter={() => (video.current!.paused ? playNow() : pauseNow())} testId="vp-playpause">
+          <Focusable className="vp-btn" focusKey="VP-play" label={playing ? 'Pause' : 'Play'} onEnter={() => togglePlay()} testId="vp-playpause">
             <Icon name={playing ? 'pause' : 'play'} size={24} />
           </Focusable>
           {!useAvPlay && (

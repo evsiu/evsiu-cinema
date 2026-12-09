@@ -1984,9 +1984,12 @@ html.kbd .setting.is-focused .setting-val {
   bottom: -2px;
   width: 2px;
   background: rgba(14, 15, 20, 0.9);
+  /* above the played part too (the fill is its own layer): sections stay visible when going back */
+  z-index: 1;
 }
 .vp-head {
   position: absolute;
+  z-index: 3;
   top: 50%;
   width: 16px;
   height: 16px;
@@ -2002,6 +2005,7 @@ html.kbd .setting.is-focused .setting-val {
 }
 .vp-trick {
   position: absolute;
+  z-index: 4;
   bottom: 1.6rem;
   transform: translateX(-50%);
   display: flex;
