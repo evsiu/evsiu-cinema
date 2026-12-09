@@ -32,10 +32,11 @@ describe('page reveal', () => {
     expect(p.has('rv-hold')).toBe(true);
     expect(revealDone(b)).toBe(true);
     expect(p.has('rv-hold')).toBe(false);
+    expect(p.has('rv-quick')).toBe(false); // released at once: the normal entry
   });
 
   it('shows the page anyway after HOLD_MS; a picture that missed it eases in on its own', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const { p, img } = page([]);
     const a = {};
     holdReveal(a, img());
@@ -43,6 +44,7 @@ describe('page reveal', () => {
     expect(p.has('rv-hold')).toBe(true);
     vi.advanceTimersByTime(HOLD_MS);
     expect(p.has('rv-hold')).toBe(false);
+    expect(p.has('rv-quick')).toBe(true); // the wait is taken out of its entry fade
     expect(revealDone(a)).toBe(false);
   });
 

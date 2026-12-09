@@ -13,7 +13,8 @@
 /** the longest a page waits for its pictures before it shows anyway (first paint is never pushed past this) */
 export const HOLD_MS = 380;
 
-type Group = { page: HTMLElement; pending: Set<object>; timer: ReturnType<typeof setTimeout>; open: boolean };
+type Group = { page: HTMLElement; pending: Set<object>; timer: ReturnType<typeof setTimeout>; open: boolean; at: number };
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const groupOf = new WeakMap<object, Group>();
 const seen = new WeakSet<HTMLElement>();
 let batch: { token: object; el: HTMLElement }[] = [];
@@ -48,6 +49,8 @@ function release(g: Group): void {
   if (g.open) return;
   g.open = true;
   clearTimeout(g.timer);
+  // a page that waited a while makes up for it with a shorter entry fade: the wait is not added to the time it takes to appear
+  if (now() - g.at > 120) g.page.classList.add('rv-quick');
   g.page.classList.remove('rv-hold');
 }
 
@@ -75,7 +78,7 @@ function flush(): void {
       seen.add(page);
       if (!freshPage(page)) continue;
       page.classList.add('rv-hold');
-      g = { page, pending: new Set(), timer: setTimeout(() => release(g!), HOLD_MS), open: false };
+      g = { page, pending: new Set(), timer: setTimeout(() => release(g!), HOLD_MS), open: false, at: now() };
       groups.set(page, g);
     }
     g.pending.add(token);

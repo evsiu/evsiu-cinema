@@ -430,6 +430,7 @@ html.glass-lite .page {
    (380 ms at most), then everything fades in together */
 .page.rv-hold { opacity: 0; animation-play-state: paused; }
 .page.rv-hold .hero-content { animation-play-state: paused; }
+.page.rv-quick, .page.rv-quick .hero-content { animation-duration: 180ms; }
 /* the first hero slide comes in with its page (no second, slower fade of its own); a late picture eases in (.art-fade) */
 .hero:not([data-rotated]):not([data-slide]) .hero-img.in { animation: none; }
 .hero:not([data-rotated]):not([data-slide]) .hero-img.in.kenburns { animation: kenburns 12s ease-in-out 0.6s infinite alternate; }
