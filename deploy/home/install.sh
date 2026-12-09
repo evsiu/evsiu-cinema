@@ -131,11 +131,17 @@ fi
 defdata=/opt/evsiu/data
 for pool in /mnt/*/; do [ -d "${pool}" ] && [ -w "${pool}" ] && [ "$pool" != /mnt/remote/ ] && { defdata=${pool%/}/evsiu; break; }; done
 ask EVSIU_DATA "Folder for everything (needs ~100 GB free)" "$defdata"
-echo "  Your Usenet provider (the account you pay for, e.g. Frugal, Newshosting, Eweka):"
-ask USENET_HOST "Server" "" ; ask USENET_PORT "Port" 563; ask USENET_USER "User" ""; ask USENET_PASS "Password" "" secret
-ask USENET_CONNECTIONS "Connections your plan allows" 20
-echo "  Your TMDB API Read Access Token (free: themoviedb.org > Settings > API; the long one). It gives the app its artwork:"
-ask TMDB_READ_TOKEN "TMDB token" "" secret
+echo
+echo "  Your Usenet PROVIDER (the paid account films stream from, e.g. Newshosting, Frugal, Eweka)."
+echo "  These are in its welcome email or on its account page:"
+ask USENET_HOST "Provider server address (e.g. news.newshosting.com)" "" ; ask USENET_PORT "Port (usually 563)" 563
+ask USENET_USER "Provider user name" ""; ask USENET_PASS "Provider password" "" secret
+ask USENET_CONNECTIONS "Connections your plan allows (20 if unsure)" 20
+echo
+echo "  Your TMDB token (free; gives the app its artwork). themoviedb.org > Settings > API > copy the long"
+echo "  'API Read Access Token' (not the short API Key):"
+ask TMDB_READ_TOKEN "TMDB API Read Access Token" "" secret
+echo
 ask JELLYFIN_ADMIN_USER "Admin name" admin
 
 DATA=$(envget EVSIU_DATA)
@@ -228,9 +234,12 @@ cat <<EOF
 
   Open  http://${ip:-this-computer}:${port:-8095}  and pick your profile.
 
-  Two things only you can do:
-   1. Add an indexer in Prowlarr: http://${ip:-this-computer}:9696  (Indexers > Add)
-   2. Check Settings > Setup in the app: every row green. Alerts and a web address are optional there.
+  One thing left, by hand: add your Usenet INDEXER (e.g. NZBgeek) to Prowlarr.
+   1. Open http://${ip:-this-computer}:9696
+   2. Indexers > Add Indexer > search your indexer's name > click it
+   3. Paste the API key from your indexer's website (its profile/API page) > Test > Save
+
+  Then in the app: Settings > Setup. Every row should be green.
 
   Updates install by themselves from new releases (Settings > Setup to turn off).
   Passwords for Jellyfin and the other tools: sudo grep PASSWORD $ENVF

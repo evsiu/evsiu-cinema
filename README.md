@@ -29,8 +29,8 @@ Prowlarr, Seerr, AltMount and the app), connects it all, and keeps it updated fr
 curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo bash
 ```
 
-1. **Before:** a Usenet provider, one indexer account and a free TMDB token ([what you need](SELF-HOSTING.md#1-what-you-need)).
-2. **After:** add the indexer in Prowlarr, then check **Settings › Setup** in the app (all green).
+1. **Before:** a Usenet provider (e.g. Newshosting), a Usenet indexer (e.g. NZBgeek) and a free TMDB token ([what you need, where to find each](SELF-HOSTING.md#1-what-you-need)).
+2. **After:** add your Usenet indexer's API key in Prowlarr ([how](SELF-HOSTING.md#3-add-your-usenet-indexer-once)), then check **Settings › Setup** in the app (all green).
 3. **Your devices:** [Fire TV, Android TV, Apple TV, iPhone, iPad, Mac, Windows, browsers](docs/setup/README.md).
 
 Full guide: [SELF-HOSTING.md](SELF-HOSTING.md) · releases and updates: [docs/RELEASING.md](docs/RELEASING.md)

@@ -1,6 +1,6 @@
 # Host your own evsiu Media
 
-Your own copy, on your own computer or NAS, in three steps. About 20 minutes, most of it waiting.
+Your own copy, on your own computer or NAS, in five steps. About 20 minutes, most of it waiting.
 
 ## 1. What you need
 
@@ -10,16 +10,20 @@ Your own copy, on your own computer or NAS, in three steps. About 20 minutes, mo
 - An Intel CPU with graphics (Quick Sync) is best: it converts video for devices that need it.
 - A wired connection and 100 Mbps or faster internet.
 
-**Three accounts**
+**Three accounts** (make them before you install)
 
-| Account | What it's for | Cost |
-|---|---|---|
-| A Usenet provider (Frugal, Newshosting, Eweka…) | where the films and shows stream from | paid, monthly |
-| One Usenet indexer (NZBGeek, DrunkenSlug…) | finds them | usually a small yearly fee |
-| [TMDB](https://www.themoviedb.org/signup) | artwork, logos, trailers and title details: the app looks bare without it | free |
+| What | What it does | Examples | Cost | Where it goes |
+|---|---|---|---|---|
+| **Usenet provider** | the server the films and shows actually stream from | Newshosting, Frugal Usenet, Eweka | paid, monthly | the installer asks for its **server**, **port**, **user name** and **password** (from the provider's welcome email) |
+| **Usenet indexer** | the search engine that finds them on the provider | NZBgeek, DrunkenSlug, NZBFinder | small yearly fee | after install, in Prowlarr: your indexer's **API key** (step 3 below) |
+| **TMDB account** | artwork, logos, trailers and title details: the app looks bare without it | themoviedb.org | free | the installer asks for your **API Read Access Token** |
 
-TMDB key: sign up, then [Settings › API](https://www.themoviedb.org/settings/api) › request a developer key, and copy
-the long **API Read Access Token** (not the short API key). The installer asks for it.
+Where to find each one:
+- **Usenet provider:** the welcome email, or the provider's account page. Port is usually **563**. It also says how
+  many **connections** your plan allows (the installer asks; 20 if you don't know).
+- **Usenet indexer API key:** log in to the indexer's website › your **profile** or **API** page › copy the API key.
+- **TMDB token:** sign up at themoviedb.org › [Settings › API](https://www.themoviedb.org/settings/api) › request a
+  developer key (personal use) › copy the long **API Read Access Token**. Not the short "API Key".
 
 **Optional**
 - [Tailscale](https://tailscale.com) (free): watch away from home.
@@ -34,7 +38,7 @@ On the computer, in a terminal:
 curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo bash
 ```
 
-It asks where to keep the files, your Usenet provider, your TMDB token and an admin name, then does everything else: generates every
+It asks where to keep the files, your Usenet provider's details, your TMDB token and an admin name, then does everything else: generates every
 password and key, starts the services, connects them, and prints the address to open.
 
 **Invited to a private copy?** The repository is private, so the installer needs a GitHub key once:
@@ -56,12 +60,23 @@ If the key stops working (expired, or you left the repo), updates pause until yo
 use SSH with Container Manager installed. Docker must be installed first everywhere else
 ([get Docker](https://docs.docker.com/engine/install/)).
 
-Then, once:
-1. Open Prowlarr at `http://<your server>:9696` › **Indexers › Add** › your indexer › Save.
-2. Open the app at `http://<your server>:8095`, pick your profile, go to **Settings › Setup**. Everything should show a
-   green dot.
+## 3. Add your Usenet indexer (once)
 
-## 3. Your devices
+The installer can't sign in to your indexer for you, so this one step is by hand. It takes a minute:
+
+1. In a browser, open Prowlarr: `http://<your server>:9696` (the installer prints the address).
+2. **Indexers › Add Indexer**. Type your indexer's name (for example NZBgeek) in the search box and click it.
+3. Paste your indexer's **API key** into the **API Key** box. Leave everything else as it is.
+4. Click **Test** (a green tick), then **Save**.
+
+Prowlarr shares it with the movie and show downloaders by itself.
+
+## 4. Check it
+
+Open the app at `http://<your server>:8095`, pick your profile, and go to **Settings › Setup**. Every row should have a
+green dot. A red one says what's wrong; tap it, fix the value, **Test**, **Save**, then **Restart**.
+
+## 5. Your devices
 
 [Fire TV, Android TV, Apple TV, iPhone and iPad, Mac, Windows, any browser](docs/setup/README.md).
 
