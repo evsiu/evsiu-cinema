@@ -58,6 +58,8 @@ export interface PageInput {
   didYouMean?: string | null;
   kids?: boolean;
   isNatural?: boolean;
+  /** titles named exactly what was typed: first, ahead of the library's looser matches ("war dogs" is War Dogs before a war film on the NAS) */
+  frontIds?: Set<string>;
 }
 
 export function buildSearchPage(i: PageInput): SearchPage {
@@ -87,7 +89,11 @@ export function buildSearchPage(i: PageInput): SearchPage {
   const want = q.where ?? 'all';
   const part1 = want === 'ondemand' ? [] : sorted(libF.filter(kindOk));
   const part2 = want === 'nas' ? [] : sorted(remF.filter(kindOk));
-  const all = [...part1, ...part2];
+  let all = [...part1, ...part2];
+  if (i.frontIds?.size && (q.sort ?? 'relevance') === 'relevance') {
+    const front = all.filter((h) => i.frontIds!.has(h.doc.id)).sort((a, b) => Number(b.doc.library) - Number(a.doc.library) || (b.doc.popularity ?? 0) - (a.doc.popularity ?? 0));
+    if (front.length) all = [...front, ...all.filter((h) => !i.frontIds!.has(h.doc.id))];
+  }
   const slice = all.slice((page - 1) * pageSize, page * pageSize);
   const more = i.upstreamMore && want !== 'nas';
   const out: SearchPage = {
@@ -146,7 +152,7 @@ export function pageFromLegacy(res: SearchResults, q: SearchQuery): SearchPage {
 
 export function docFromSummary(t: TitleSummary, themes?: string[]): SearchDoc {
   return {
-    id: t.id, kind: t.kind, title: t.title, overview: t.overview, genres: t.genres, studios: t.studio ? [t.studio] : [], collection: t.collection, themes,
+    id: t.id, kind: t.kind, title: t.title, ...(t.originalTitle ? { originalTitle: t.originalTitle } : {}), overview: t.overview, genres: t.genres, studios: t.studio ? [t.studio] : [], collection: t.collection, themes,
     year: t.year, library: isOnNas(t), popularity: t.popularity, ref: t,
   };
 }

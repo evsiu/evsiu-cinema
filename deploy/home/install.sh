@@ -5,12 +5,16 @@
 #
 # or, from a checkout:   sudo ./deploy/home/install.sh
 #
-# It asks for three things (where to keep the files, your Usenet provider, an admin name), generates every other
+# It asks for four things (where to keep the files, your Usenet provider, your TMDB token, an admin name), generates every other
 # password and key, starts the stack, and wires the services together. Re-run it any time: it keeps your keys and data.
 #   --yes            take the defaults / the values already in .env, ask nothing
 #   --rollback       go back to the version that ran before the last update
 #   --uninstall      stop and remove the containers (your files stay)
 # Never prints a secret. Everything private stays in deploy/home/.env (mode 600) and the data folder.
+#
+# Private repository (you were invited): your read-only GitHub key goes in GITHUB_TOKEN, e.g.
+#   curl -fsSL -H "Authorization: token $KEY" https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo EVSIU_GITHUB_TOKEN="$KEY" bash
+# (it asks for it otherwise). See SELF-HOSTING.md, "Invited to a private copy".
 set -euo pipefail
 
 REPO=${GITHUB_RELEASE_REPO:-evsiu/evsiu-cinema}
@@ -44,20 +48,36 @@ ask() { # ask VAR "Question" default [secret]
 
 [ "$(id -u)" = 0 ] || die "Run it with sudo (it creates folders and a mount)."
 
+# GitHub key for a private repository: used for the release check, git and the image registry, never printed
+GH_TOKEN=${EVSIU_GITHUB_TOKEN:-}
+gh_api() { curl -fsSL ${GH_TOKEN:+-H "Authorization: token $GH_TOKEN"} -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$REPO${1:+/$1}"; }
+gh_git() { # git with the key as an HTTP header (nothing written to .git/config)
+  if [ -n "$GH_TOKEN" ]; then git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')" "$@"
+  else git "$@"; fi
+}
+need_key() { # the repository is private and no key was given: ask once
+  gh_api "" >/dev/null 2>&1 && return 0
+  [ -r /dev/tty ] || die "This copy is private: run it again with EVSIU_GITHUB_TOKEN set to your GitHub key (see SELF-HOSTING.md)."
+  echo "  This copy of evsiu Media is private. Paste the GitHub key you made for it (read-only; it isn't shown):"
+  read -r -s -p "  GitHub key: " GH_TOKEN < /dev/tty; echo
+  gh_api "" >/dev/null 2>&1 || die "That key can't see $REPO. Check you accepted the invite and the key has the 'repo' and 'read:packages' boxes ticked."
+}
+
 # ---------------------------------------------------------------- 0. get the bundle (when piped from curl)
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /)
 if [ ! -f "$HERE/compose.yml" ]; then
   DIR=${EVSIU_DIR:-/opt/evsiu}
   command -v git >/dev/null || die "Install git first (apt install git), then run this again."
-  TAG=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1 || true)
+  need_key
+  TAG=$(gh_api releases/latest 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1 || true)
   say "Getting evsiu Media ${TAG:-(newest)} into $DIR"
   if [ -d "$DIR/.git" ]; then
-    git -C "$DIR" fetch -q --tags origin
+    gh_git -C "$DIR" fetch -q --tags origin
   else
-    git clone -q ${TAG:+--branch "$TAG"} --depth 1 "https://github.com/$REPO.git" "$DIR"
+    gh_git clone -q ${TAG:+--branch "$TAG"} --depth 1 "https://github.com/$REPO.git" "$DIR"
   fi
   [ -n "$TAG" ] && git -C "$DIR" -c advice.detachedHead=false checkout -q "$TAG"
-  exec bash "$DIR/deploy/home/install.sh" "$@"
+  EVSIU_GITHUB_TOKEN=$GH_TOKEN exec bash "$DIR/deploy/home/install.sh" "$@"
 fi
 cd "$HERE"
 BUNDLE=$(cd ../.. && pwd)
@@ -97,18 +117,37 @@ chmod 600 "$ENVF"
 # the pinned image tags come from the main stack's list, so both stacks move together
 grep -E '^[A-Z0-9_]+_(TAG|IMAGE)=' ../.env.example | grep -v '^EVSIU_IMAGE=' | sed -E 's/[[:space:]]+#.*$//' | while IFS= read -r line; do envset "${line%%=*}" "${line#*=}"; done
 grep -q '^COSIGN_TAG=' "$ENVF" || envset COSIGN_TAG v2.4.1
+# the GitHub key (private copies only): kept in .env for the updater, the app downloads and the image registry
+[ -n "$GH_TOKEN" ] || GH_TOKEN=$(envget GITHUB_TOKEN)
+[ -n "$GH_TOKEN" ] || need_key
+if [ -n "$GH_TOKEN" ]; then
+  envset GITHUB_TOKEN "$GH_TOKEN"
+  if ! printf '%s' "$GH_TOKEN" | docker login ghcr.io -u token --password-stdin >/dev/null 2>&1; then
+    die "The GitHub key was refused by ghcr.io (it needs 'read:packages')."
+  fi
+  ok "Signed in to the image registry"
+fi
 
 defdata=/opt/evsiu/data
 for pool in /mnt/*/; do [ -d "${pool}" ] && [ -w "${pool}" ] && [ "$pool" != /mnt/remote/ ] && { defdata=${pool%/}/evsiu; break; }; done
 ask EVSIU_DATA "Folder for everything (needs ~100 GB free)" "$defdata"
-echo "  Your Usenet provider (the account you pay for, e.g. Frugal, Newshosting, Eweka):"
-ask USENET_HOST "Server" "" ; ask USENET_PORT "Port" 563; ask USENET_USER "User" ""; ask USENET_PASS "Password" "" secret
-ask USENET_CONNECTIONS "Connections your plan allows" 20
+echo
+echo "  Your Usenet PROVIDER (the paid account films stream from, e.g. Newshosting, Frugal, Eweka)."
+echo "  These are in its welcome email or on its account page:"
+ask USENET_HOST "Provider server address (e.g. news.newshosting.com)" "" ; ask USENET_PORT "Port (usually 563)" 563
+ask USENET_USER "Provider user name" ""; ask USENET_PASS "Provider password" "" secret
+ask USENET_CONNECTIONS "Connections your plan allows (20 if unsure)" 20
+echo
+echo "  Your TMDB token (free; gives the app its artwork). themoviedb.org > Settings > API > copy the long"
+echo "  'API Read Access Token' (not the short API Key):"
+ask TMDB_READ_TOKEN "TMDB API Read Access Token" "" secret
+echo
 ask JELLYFIN_ADMIN_USER "Admin name" admin
 
 DATA=$(envget EVSIU_DATA)
 [ -n "$DATA" ] || die "No data folder."
 [ -n "$(envget USENET_HOST)" ] || echo "  No Usenet provider yet: add it later and run this again."
+[ -n "$(envget TMDB_READ_TOKEN)" ] || echo "  No TMDB token yet: the app has no artwork until you add it (Settings > Setup in the app)."
 tz=$(cat /etc/timezone 2>/dev/null || timedatectl show -p Timezone --value 2>/dev/null || echo UTC)
 [ -n "$(envget TZ)" ] || envset TZ "$tz"
 if [ -z "$(envget PUID)" ]; then
@@ -166,7 +205,7 @@ img=""
 if [ -n "$ver" ] && [ -z "$(envget EVSIU_IMAGE)" ]; then
   if docker pull -q "ghcr.io/$REPO:${ver#v}" >/dev/null 2>&1; then
     ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "ghcr.io/$REPO:${ver#v}")
-    if sh ./updater.sh verify "$ref" >/dev/null 2>&1; then img=$ref; ok "App $ver (signature checked)"; fi
+    if GITHUB_TOKEN=$GH_TOKEN EVSIU_BUNDLE=$BUNDLE sh ./updater.sh verify "$ref" >/dev/null 2>&1; then img=$ref; ok "App $ver (signature checked)"; fi
   fi
 fi
 if [ -z "$(envget EVSIU_IMAGE)" ]; then
@@ -195,9 +234,12 @@ cat <<EOF
 
   Open  http://${ip:-this-computer}:${port:-8095}  and pick your profile.
 
-  Two things only you can do:
-   1. Add an indexer in Prowlarr: http://${ip:-this-computer}:9696  (Indexers > Add)
-   2. Optional: Settings > Setup in the app for a free TMDB key (logos), alerts and a web address.
+  One thing left, by hand: add your Usenet INDEXER (e.g. NZBgeek) to Prowlarr.
+   1. Open http://${ip:-this-computer}:9696
+   2. Indexers > Add Indexer > search your indexer's name > click it
+   3. Paste the API key from your indexer's website (its profile/API page) > Test > Save
+
+  Then in the app: Settings > Setup. Every row should be green.
 
   Updates install by themselves from new releases (Settings > Setup to turn off).
   Passwords for Jellyfin and the other tools: sudo grep PASSWORD $ENVF

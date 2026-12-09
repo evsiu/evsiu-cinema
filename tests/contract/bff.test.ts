@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { StatusResponse } from '../../shared/api';
-import type { HomeData, PlaybackSession, Profile, SearchResults, TitleDetail, TitleSummary } from '../../shared/types';
+import type { HomeData, PlaybackSession, Profile, SearchPage, SearchResults, TitleDetail, TitleSummary } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
 import { loadSecret, Signer } from '../../server/src/security/security';
@@ -123,7 +123,8 @@ describe('home rows', () => {
     for (const c of disc) if (!c.query.keywords) expect(c.headers['x-api-user']).toBeUndefined();
     expect(disc.filter((c) => !c.query.keywords).length).toBeGreaterThan(10);
     expect(find(calls, 'seerr', 'GET', '/api/v1/discover/trending')[0].query).toEqual({ page: '1' });
-    expect(find(calls, 'seerr', 'GET', '/api/v1/movie/900001/recommendations')[0].headers['x-api-user']).toBe('1');
+    // "Because you watched" reads TMDB's recommendations once for everyone (the related ranking is per title, not per user)
+    expect(find(calls, 'seerr', 'GET', '/api/v1/movie/900001/recommendations')[0].headers['x-api-user']).toBeUndefined();
   });
   it('rows in Apple TV app order with correct availability mapping', () => {
     const ids = home.rows.map((r) => r.id);
@@ -154,19 +155,37 @@ describe('search', () => {
     const n = fakes.calls.length;
     const r = (await app.inject({ method: 'GET', url: `/api/search?q=${encodeURIComponent('movies with Hana Morikawa')}`, headers: H() })).json() as SearchResults;
     const calls = since(n);
-    expect(find(calls, 'seerr', 'GET', '/api/v1/search')[0].query.query).toBe('hana morikawa');
+    expect(find(calls, 'seerr', 'GET', '/api/v1/search').map((c) => c.query.query)).toContain('hana morikawa');
     expect(find(calls, 'seerr', 'GET', '/api/v1/person/800004')).toHaveLength(1);
     expect(find(calls, 'seerr', 'GET', '/api/v1/person/800004/combined_credits')).toHaveLength(1);
     expect(r.top).toMatchObject({ type: 'person', person: { name: 'Hana Morikawa' } });
     expect(r.movies.map((m) => [m.title, m.availability.state])).toEqual([['The Long Meridian', 'ready'], ['Ashfall', 'ondemand']]);
     expect(r.interpretation).toBe('Movies · With Hana Morikawa');
   });
-  it('“90s sci-fi” → Seerr discover with genre + release-date window', async () => {
+  it('“90s sci-fi” → Seerr discover with genre + release-date window (every title TMDB lists, paged)', async () => {
     const n = fakes.calls.length;
     await app.inject({ method: 'GET', url: `/api/search?q=${encodeURIComponent('90s sci-fi')}`, headers: H() });
     const qs = find(since(n), 'seerr', 'GET', /^\/api\/v1\/discover\/(movies|tv)$/).map((c) => c.query);
-    expect(qs).toContainEqual({ genre: '878', primaryReleaseDateGte: '1990-01-01', primaryReleaseDateLte: '1999-12-31', sortBy: 'popularity.desc', voteCountGte: '60' });
-    expect(qs).toContainEqual({ genre: '10765', firstAirDateGte: '1990-01-01', firstAirDateLte: '1999-12-31', sortBy: 'popularity.desc', voteCountGte: '25' });
+    expect(qs).toContainEqual({ genre: '878', primaryReleaseDateGte: '1990-01-01', primaryReleaseDateLte: '1999-12-31', sortBy: 'popularity.desc', voteCountGte: '10', page: '1' });
+    expect(qs).toContainEqual({ genre: '10765', firstAirDateGte: '1990-01-01', firstAirDateLte: '1999-12-31', sortBy: 'popularity.desc', voteCountGte: '5', page: '1' });
+  });
+});
+
+describe('search: facets', () => {
+  it('"kdrama" → Korean (original language) dramas, series first; never a spelling fix to "drama"', async () => {
+    const n = fakes.calls.length;
+    const r = (await app.inject({ method: 'GET', url: `/api/search/page?q=kdrama`, headers: H() })).json() as SearchPage;
+    const qs = find(since(n), 'seerr', 'GET', /^\/api\/v1\/discover\/(movies|tv)$/).map((c) => c.query);
+    expect(qs).toContainEqual(expect.objectContaining({ genre: '18', language: 'ko', page: '1' }));
+    expect(qs.every((q) => q.language === 'ko' && q.genre === '18')).toBe(true);
+    expect(r.corrected).toBeUndefined();
+    expect(r.interpretation).toBe('K-drama');
+  });
+  it('"horror comedy" asks for both genres at once (AND), not either word', async () => {
+    const n = fakes.calls.length;
+    await app.inject({ method: 'GET', url: `/api/search/page?q=${encodeURIComponent('horror comedy')}`, headers: H() });
+    const qs = find(since(n), 'seerr', 'GET', '/api/v1/discover/movies').map((c) => c.query);
+    expect(qs).toContainEqual(expect.objectContaining({ genre: '35,27' }));
   });
 });
 

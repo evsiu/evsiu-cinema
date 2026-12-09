@@ -159,6 +159,8 @@ export interface TitleSummary {
   leavingOn?: string;
   addedOn?: string;
   language?: string;
+  /** the title in its own language when it differs ("La casa de papel" for Money Heist): search finds it by either */
+  originalTitle?: string;
   collection?: string;
   studio?: string;
   /** title logo art (TMDB logos); the UI falls back to the title in Jost Light */
@@ -312,6 +314,10 @@ export interface PersonCredit {
   /** TMDB department of a crew credit (Sound, Camera ...) */
   tmdbDepartment?: string;
   cls?: import('./people').CreditClass;
+  /** the year of this person's credit (TV: their first episode, not the year the show began); absent on older servers */
+  year?: number;
+  /** not out yet: a future date, or announced with no date */
+  upcoming?: boolean;
 }
 
 /** someone who keeps turning up next to this person in titles on the NAS */
