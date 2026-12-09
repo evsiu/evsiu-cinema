@@ -426,6 +426,23 @@ html.glass-lite .page {
 .page.title-peek.no-enter {
   animation: none;
 }
+/* one reveal per page (art/reveal.ts): a new page waits, invisible at its entry frame, until its backdrop and logo have decoded
+   (380 ms at most), then everything fades in together */
+.page.rv-hold { opacity: 0; animation-play-state: paused; }
+.page.rv-hold .hero-content { animation-play-state: paused; }
+/* the first hero slide comes in with its page (no second, slower fade of its own); a late picture eases in (.art-fade) */
+.hero:not([data-rotated]):not([data-slide]) .hero-img.in { animation: none; }
+.hero:not([data-rotated]):not([data-slide]) .hero-img.in.kenburns { animation: kenburns 12s ease-in-out 0.6s infinite alternate; }
+.hero:not([data-rotated]):not([data-slide]) .hero-img.in.art-fade { animation: art-in 0.22s ease-out; }
+.hero:not([data-rotated]):not([data-slide]) .hero-img.in.kenburns.art-fade { animation: art-in 0.22s ease-out, kenburns 12s ease-in-out 0.6s infinite alternate; }
+html.glass-lite .hero:not([data-rotated]):not([data-slide]) .hero-img.in.kenburns { animation: none; }
+html.glass-lite .hero:not([data-rotated]):not([data-slide]) .hero-img.in.kenburns.art-fade { animation: art-in 0.22s ease-out; }
+html.layout-tv .hero:not([data-rotated]):not([data-slide]) .hero-img.in.kenburns { animation: none !important; }
+html.layout-tv .hero:not([data-rotated]):not([data-slide]) .hero-img.in.kenburns.art-fade { animation: art-in 0.22s ease-out !important; }
+@media (prefers-reduced-motion: reduce) {
+  .hero:not([data-rotated]):not([data-slide]) .hero-img.in.kenburns { animation: none; }
+  .hero:not([data-rotated]):not([data-slide]) .hero-img.in.kenburns.art-fade { animation: art-in 0.22s ease-out; }
+}
 
 /* sidebar = a sheet from the left: 400 ms spring-like decel; the content dims and shifts with it */
 .sidebar {

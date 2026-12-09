@@ -1,0 +1,85 @@
+// One coherent reveal per page (web/src/art/reveal.ts): a new page holds until its eager art has decoded (or HOLD_MS), then shows as one.
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { HOLD_MS, holdReveal, isDecoded, noteDecoded, revealDone } from '../../web/src/art/reveal';
+
+type Anim = { currentTime: number | null; playState: string };
+function page(classes: string[], anims: Anim[] = [{ currentTime: 0, playState: 'running' }]) {
+  const set = new Set(['page', ...classes]);
+  const p = {
+    classList: { add: (c: string) => set.add(c), remove: (c: string) => set.delete(c), contains: (c: string) => set.has(c) },
+    getAnimations: () => anims,
+    has: (c: string) => set.has(c),
+  };
+  const img = (): HTMLElement => ({ isConnected: true, closest: () => p }) as unknown as HTMLElement;
+  return { p, img };
+}
+const tick = () => new Promise<void>((r) => queueMicrotask(r));
+
+beforeAll(() => {
+  (globalThis as { document?: unknown }).document ??= {};
+});
+afterEach(() => vi.useRealTimers());
+
+describe('page reveal', () => {
+  it('holds a new page until every eager picture has decoded, then releases it once', async () => {
+    const { p, img } = page([]);
+    const a = {}, b = {};
+    holdReveal(a, img());
+    holdReveal(b, img());
+    await tick();
+    expect(p.has('rv-hold')).toBe(true);
+    expect(revealDone(a)).toBe(true); // shows with the page: no fade of its own
+    expect(p.has('rv-hold')).toBe(true);
+    expect(revealDone(b)).toBe(true);
+    expect(p.has('rv-hold')).toBe(false);
+  });
+
+  it('shows the page anyway after HOLD_MS; a picture that missed it eases in on its own', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { p, img } = page([]);
+    const a = {};
+    holdReveal(a, img());
+    await tick();
+    expect(p.has('rv-hold')).toBe(true);
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(p.has('rv-hold')).toBe(false);
+    expect(revealDone(a)).toBe(false);
+  });
+
+  it('never hides a page that is already showing (entry animation under way, replacing a peek or a skeleton)', async () => {
+    for (const { p, img } of [page([], [{ currentTime: 200, playState: 'running' }]), page(['no-enter']), page(['after-skeleton']), page([], [])]) {
+      const a = {};
+      holdReveal(a, img());
+      await tick();
+      expect(p.has('rv-hold')).toBe(false);
+      expect(revealDone(a)).toBe(false);
+    }
+  });
+
+  it('holds a page only on its first paint (a hero rotating later never hides it)', async () => {
+    const { p, img } = page([]);
+    const a = {};
+    holdReveal(a, img());
+    await tick();
+    revealDone(a);
+    const b = {};
+    holdReveal(b, img());
+    await tick();
+    expect(p.has('rv-hold')).toBe(false);
+  });
+
+  it('a picture decoded before the batch is flushed counts as with the page', async () => {
+    const { p, img } = page([]);
+    const a = {};
+    holdReveal(a, img());
+    expect(revealDone(a)).toBe(true);
+    await tick();
+    expect(p.has('rv-hold')).toBe(false);
+  });
+
+  it('remembers decoded pictures', () => {
+    expect(isDecoded('/api/img?u=x&w=800')).toBe(false);
+    noteDecoded('/api/img?u=x&w=800');
+    expect(isDecoded('/api/img?u=x&w=800')).toBe(true);
+  });
+});
