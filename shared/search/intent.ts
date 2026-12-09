@@ -280,8 +280,14 @@ export function parseIntent(raw: string): Intent {
     i.labels.push(String(pq.year));
   }
   if (pq.yearFrom) {
-    i.yearFrom = pq.yearFrom;
-    i.labels.push(`since ${pq.yearFrom}`);
+    // "movies from 2010" is that year; "since 2010" / "after 2010" are open ranges
+    if (new RegExp(`\\bfrom ${pq.yearFrom}\\b`).test(norm(raw)) && !/\b(to|until|till|through|onwards?)\b/.test(norm(raw))) {
+      i.yearFrom = i.yearTo = pq.yearFrom;
+      i.labels.push(String(pq.yearFrom));
+    } else {
+      i.yearFrom = pq.yearFrom;
+      i.labels.push(`since ${pq.yearFrom}`);
+    }
   }
   if (pq.yearTo) {
     i.yearTo = pq.yearTo - 1;

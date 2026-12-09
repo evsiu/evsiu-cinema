@@ -219,7 +219,8 @@ export const READY_ROW_MAX = 60;
 export const LEGACY_SEARCH_MAX = 120;
 
 /** a query with person / decade / year / runtime / 4K / sort parts: answered by discover filters (the structured path), not the text index */
-const isStructured = (p: ReturnType<typeof parseQuery>): boolean => !!p.person || !!p.decade || !!p.year || !!p.yearFrom || !!p.yearTo || !!p.maxRuntime || !!p.minRuntime || !!p.is4k || !!p.sort;
+// a bare year ("1917", "2012") is a film title, not a filter
+const isStructured = (p: ReturnType<typeof parseQuery>): boolean => !/^\s*(19|20)\d\d\s*$/.test(p.raw) && (!!p.person || !!p.decade || !!p.year || !!p.yearFrom || !!p.yearTo || !!p.maxRuntime || !!p.minRuntime || !!p.is4k || !!p.sort);
 
 /** Seerr's watchlist row says `mediaType` (code) or `type` (OpenAPI) */
 const watchlistKind = (w: SeerrWatchlistItem): 'movie' | 'tv' => w.mediaType ?? (w.type === 'tv' || w.type === 'show' ? 'tv' : 'movie');
