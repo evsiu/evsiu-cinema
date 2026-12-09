@@ -280,8 +280,75 @@ export function tracksFrom(it: BaseItemDto | undefined, streams: NonNullable<Bas
   const streamsOf = (type: string) => streams.filter((x) => x.Type === type && (type !== 'Audio' || !keepAudio || keepAudio.has(x.Index ?? 0))).map((x) => x.DisplayTitle);
   const audioStreams = streams.filter((x) => x.Type === 'Audio' && (!keepAudio || keepAudio.has(x.Index ?? 0)));
   plainLabels(audio, streamsOf('Audio'), 'Audio', (i) => soundName({ codec: audioStreams[i]?.Codec ?? '', profile: audioStreams[i]?.Profile ?? undefined, channels: audioStreams[i]?.Channels ?? 2, title: [audioStreams[i]?.Title, audioStreams[i]?.DisplayTitle].filter(Boolean).join(' ') }));
-  plainLabels(subs, streamsOf('Subtitle'), 'Subtitles');
+  // one subtitle per language, kind and regional variant: a release often carries the same English track as SRT and PGS
+  // (plus UK and US copies), which read as "English 1 / 2 / 3". The best of each group is offered, the rest are marked dup.
+  // Real variants stay (Chinese Simplified / Traditional / Cantonese, Brazilian / European Portuguese).
+  const subStreams = streams.filter((x) => x.Type === 'Subtitle');
+  const keep = distinctSubtitles(subs, subStreams);
+  subs.forEach((t) => {
+    if (!keep.has(t.index)) t.dup = true;
+  });
+  subtitleLabels(subs.filter((t) => !t.dup), subStreams);
+  // a dup reads as its kept twin (a client that doesn't know dup yet still shows a sensible name)
+  const labelOf = new Map(subs.filter((t) => !t.dup).map((t) => [subtitleGroup(t, subStreams), t.label]));
+  for (const t of subs) if (t.dup) t.label = labelOf.get(subtitleGroup(t, subStreams)) ?? t.label;
   return { audio, subs };
+}
+
+type SubStream = NonNullable<BaseItemDto['MediaStreams']>[number];
+const streamOf = (t: Track, streams: SubStream[]) => streams.find((x) => (x.Index ?? 0) === t.index);
+/** Forced / SDH / Commentary / plain, from Jellyfin's flags and the track's own title */
+function subtitleKind(s: SubStream | undefined): string {
+  if (!s) return '';
+  if (s.IsForced) return 'Forced';
+  if (s.IsHearingImpaired) return 'SDH';
+  return QUALIFIER([s.Title, s.DisplayTitle].filter(Boolean).join(' '));
+}
+const subLang = (l?: string | null): string => {
+  const c = (l ?? 'und').toLowerCase().trim();
+  return languageName(c) ?? c;
+};
+const VARIANT_NOISE = /\b(forced|sdh|cc|hearing impaired|commentary|default|external|full|subtitles?|subs?|subrip|srt|pgs|pgssub|hdmv|ass|ssa|vtt|webvtt|text|international sort)\b/gi;
+/** the regional / script variant a subtitle's title names ("Simplified", "Brazil", "Cantonese"); English variants (UK / US) read the same */
+function subtitleVariant(t: Track, s: SubStream | undefined): string {
+  const name = subLang(t.language);
+  if (name === 'English') return '';
+  const raw = `${s?.Title ?? ''}`.replace(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ').replace(VARIANT_NOISE, ' ');
+  return raw.replace(/[()[\],\-–:|]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function subtitleGroup(t: Track, streams: SubStream[]): string {
+  const s = streamOf(t, streams);
+  return `${subLang(t.language)}|${subtitleKind(s)}|${subtitleVariant(t, s).toLowerCase()}`;
+}
+/** text renders on every player without a re-encode; bitmaps (PGS) need a canvas or an embedded read; burn-in needs a transcode */
+const SUB_RANK: Record<string, number> = { vtt: 0, ass: 1, pgs: 2, 'burn-in': 3 };
+/** the subtitle tracks to offer: one per group, the lightest format first, then the file's default, then file order */
+export function distinctSubtitles(subs: Track[], streams: SubStream[]): Set<number> {
+  const best = new Map<string, Track>();
+  const r = (x: Track) => SUB_RANK[x.format ?? 'vtt'] ?? 3;
+  for (const t of subs) {
+    const g = subtitleGroup(t, streams);
+    const b = best.get(g);
+    if (!b || r(t) < r(b) || (r(t) === r(b) && t.isDefault && !b.isDefault)) best.set(g, t);
+  }
+  return new Set([...best.values()].map((t) => t.index));
+}
+/** "English", then "English (SDH)" / "Chinese (Simplified)" only where two would read the same, a number only as a last resort */
+function subtitleLabels(list: Track[], streams: SubStream[]): void {
+  const base = list.map((t) => languageName(t.language) ?? subtitleLabel(streamOf(t, streams)?.DisplayTitle, t.language).split(' - ')[0]!.trim() ?? 'Subtitles');
+  const count = (xs: string[]) => xs.reduce((m, x) => m.set(x, (m.get(x) ?? 0) + 1), new Map<string, number>());
+  let labels = base.slice();
+  const c1 = count(labels);
+  labels = labels.map((l, i) => {
+    if ((c1.get(l) ?? 0) < 2) return l;
+    const s = streamOf(list[i]!, streams);
+    const extra = [subtitleVariant(list[i]!, s), subtitleKind(s)].filter(Boolean).join(', ');
+    return extra ? `${l} (${extra})` : l;
+  });
+  const c2 = count(labels);
+  const n = new Map<string, number>();
+  labels = labels.map((l) => ((c2.get(l) ?? 0) > 1 ? `${l} ${n.set(l, (n.get(l) ?? 0) + 1).get(l)}` : l));
+  list.forEach((t, i) => (t.label = labels[i]!));
 }
 
 // ---------- users → profiles ----------

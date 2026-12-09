@@ -14,6 +14,8 @@ data class TrackSpec(
     val url: String?,
     /** vtt | ass | pgs | burn-in (web semantics) */
     val format: String?,
+    /** another track of the same language and kind is the one to offer: kept for index mapping, left out of the menu */
+    val dup: Boolean = false,
 )
 
 data class SegmentSpec(val type: String, val startSec: Double, val endSec: Double)
@@ -155,6 +157,7 @@ data class PlaySpec(
                     isDefault = m.bool("isDefault") ?: false,
                     url = m.str("url")?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
                     format = m.str("format"),
+                    dup = m.bool("dup") ?: false,
                 )
             }
             val qp = o["qualityPath"].obj()

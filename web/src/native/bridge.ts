@@ -313,7 +313,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     subtitleTracks: s.subtitleTracks.map(absTrack),
     audioIndex: s.audioChoice?.index,
     // the web player's default: the first track in the profile's subtitle language, else off
-    subtitleIndex: s.subtitleTracks.find((t) => t.language === lang)?.index ?? -1,
+    subtitleIndex: s.subtitleTracks.find((t) => !t.dup && t.language === lang)?.index ?? -1,
     segments: s.segments,
     next: s.next ? { titleId: s.next.titleId, episodeId: s.next.episodeId, label: s.next.label } : undefined,
     // the web player asks only when Settings say so and not when arriving by Next / autoplay / Start over

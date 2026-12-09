@@ -142,7 +142,7 @@ export class DownloadEngine {
       const subs: LocalDownload['subs'] = [];
       let k = 0;
       for (const t of session.subtitleTracks ?? []) {
-        if (!t.url || (t.format && t.format !== 'vtt')) continue;
+        if (t.dup || !t.url || (t.format && t.format !== 'vtt')) continue;
         try {
           const text = await this.d.fetchText(new URL(t.url, location.href).toString(), ac.signal);
           const name = `sub${k++}.vtt`;
