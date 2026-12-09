@@ -108,7 +108,7 @@ export function ChannelLogo({ image, seed, meta, w = 240, className = '' }: { im
   }
   return (
     <div ref={box} className={`chlogo ${className}`} style={style}>
-      {near ? <Art image={image} w={w} /> : null}
+      {near ? <Art image={image} w={w} fb="text" /> : null}
     </div>
   );
 }
