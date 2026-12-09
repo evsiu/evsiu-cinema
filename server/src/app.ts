@@ -71,6 +71,7 @@ import { HedgedSearch, hedgeConfigFromEnv } from './pipeline/hedged-search';
 import { hookTokenOk } from './arr/arr-events';
 import { LocalNzb, localNzbConfigFromEnv, safeReleaseName } from './pipeline/local-nzb';
 import { ResolveAhead, resolveConfigFromEnv } from './pipeline/resolve-ahead';
+import { ReleaseRanker, rankConfigFromEnv } from './pipeline/release-rank';
 import { Canary, arrCanaryOps, canaryConfigFromEnv } from './pipeline/canary';
 import { SearchLadder, ladderConfigFromEnv } from './pipeline/search-ladder';
 import { Verifier, verifyConfigFromEnv } from './pipeline/verify';
@@ -866,7 +867,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   app.post<{ Body: RequestBody }>(API.request, async (req) => {
     r8?.trackStart(req.body.titleId, req.body.lane === 'best' ? 'best' : 'now', req.body.episodeId);
-    return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane, req.body.episodeId);
+    return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane, req.body.episodeId, typeof req.body.audioLang === 'string' && /^[a-z]{2,3}$/i.test(req.body.audioLang) ? req.body.audioLang.toLowerCase() : undefined);
   });
   app.get<{ Params: { id: string }; Querystring: { lane?: Lane; episode?: string; heal?: string; wait?: string; sig?: string } }>('/api/status/:id', async (req) => {
     const s = session(req);
@@ -884,12 +885,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // of at its next fixed poll. A client that sends neither gets the plain answer as before (STATUS_WAIT=off does the same for all).
     const wait = Math.min(3, Math.max(0, Number(req.query.wait) || 0));
     if (!wait || !catalog.arrEventsCfg.statusWait) return read();
+    const readAt = Date.now();
     const first = await read();
     const sigOf = (r: StatusResponse) => statusSig(r.event);
     if (first.event.step === 'ready' || first.event.step === 'failed' || sigOf(first) !== (req.query.sig ?? '')) return first;
     const pid = parseTitleId(req.params.id);
     if (!pid || pid.src !== 'tmdb') return first;
-    await catalog.waiters.wait(`${pid.kind}:${pid.tmdbId}`, wait * 1000);
+    await catalog.waiters.wait(`${pid.kind}:${pid.tmdbId}`, wait * 1000, readAt);
     return read();
   });
   app.post<{ Body: PrepareCancelBody }>(API.prepareCancel, async (req) => {
@@ -1256,9 +1258,14 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const ladder = new SearchLadder(ladderConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge });
     cat.prefilter.attach({ ladder });
     app.decorate('ladder', ladder);
+    // release ranking (release-rank.ts, RELEASE_RANK=off): Prowlarr hits in the arr's own order (4K first, HDR / audio / tiers by the profile),
+    // and more audio languages first when picture and sound are equal or better
+    const ranker = new ReleaseRanker(rankConfigFromEnv(), { fetchImpl, arrs: () => ({ radarr: arrs.find((a) => a.name === 'radarr')?.e, sonarr: arrs.find((a) => a.name === 'sonarr')?.e }), log: (msg, detail) => app.log.info(detail ?? {}, msg) });
+    cat.prefilter.attach({ ranker });
+    app.decorate('ranker', ranker);
     // resolve-ahead (resolve-ahead.ts, RESOLVE_AHEAD=off|dry|on): search + triage only, for what a person is about to play; Play then grabs the verified release at once
     {
-      const resolver = new ResolveAhead(resolveConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, triage: cat.prefilter.triage, audit: cat.state.audit });
+      const resolver = new ResolveAhead(resolveConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, triage: cat.prefilter.triage, audit: cat.state.audit, ranker });
       cat.attachResolver(resolver);
     }
     // pipeline canary (canary.ts): CANARY=off by default; dry reports only; on needs CANARY_DELETE=on to remove what it added (its own tag + ledger)
@@ -1556,6 +1563,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!url) return reply.code(400).send({ error: 'path not allowed' });
     // the client has reached the media itself: a transcode prestart (init segment + segment 0) stands down
     catalog.prestart.noteClient(pt.playSessionId, rest);
+    // a resume: the init segment waits until the prestart has asked for the resume segment (ffmpeg starts there, not at 0:00)
+    await catalog.prestart.holdInit(pt.playSessionId, rest);
     // a stream that is pulling bytes counts as a screen, whether or not its player sends progress reports
     catalog.streamActive(s, pt.playSessionId);
     const end = () => reply.raw.destroy();
