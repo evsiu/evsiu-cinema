@@ -68,6 +68,7 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.evsiu.cinema.core.AdBox
+import com.evsiu.cinema.core.PlayIntent
 import com.evsiu.cinema.core.AdCarry
 import com.evsiu.cinema.core.AdCues
 import com.evsiu.cinema.core.AdDecision
@@ -846,9 +847,28 @@ class PlayerActivity : TvActivity(), Player.Listener {
         clock.reset(SystemClock.elapsedRealtime())
     }
 
+    /**
+     * The Play / Pause button shows what the viewer asked for (playWhenReady), not whether frames are moving this instant: a rebuffer
+     * after pressing play is "playing, waiting for data" (the spinner says so), not a pause. Following isPlaying flipped the icon
+     * Pause -> Play -> Pause and popped the bar up on every rebuffer right after a resume (9 Dec "play pause several times").
+     * Same rule as the web player (its icon follows the desired state while the element waits). core PlayIntent decides.
+     */
+    private fun showPlayIntent() {
+        val p = player ?: return
+        val want = PlayIntent.showsPause(p.playWhenReady, p.playbackState)
+        playBtn.setImageResource(if (want) R.drawable.ic_pause else R.drawable.ic_play)
+        playBtn.contentDescription = getString(if (want) R.string.pause else R.string.play)
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        showPlayIntent()
+        if (closing) return
+        // only a real pause (the viewer, the remote, the OS) shows the bar; a rebuffer leaves it as it is
+        if (playWhenReady) scheduleHide() else setControls(true)
+    }
+
     override fun onIsPlayingChanged(isPlaying: Boolean) {
-        playBtn.setImageResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-        playBtn.contentDescription = getString(if (isPlaying) R.string.pause else R.string.play)
+        showPlayIntent()
         val p = player ?: return
         if (!isPlaying && started && !closing && adRun == null && p.playbackState == Player.STATE_READY && !p.playWhenReady) {
             emit(PlayerEvents.PAUSE)
@@ -856,7 +876,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         }
         if (isPlaying) pausedAt = 0L
         updateSession()
-        if (isPlaying) scheduleHide() else setControls(true)
+        if (isPlaying) scheduleHide()
     }
 
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -2230,7 +2250,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val p = player ?: return
         if (adRun != null) return
         if (scrubTarget != null) return commitScrub()
-        if (p.isPlaying) p.pause() else resumePlayback()
+        // the desired state, not isPlaying: a press while it rebuffers after a resume pauses (it used to call play again, so the
+        // viewer had to press twice and saw the icon flip)
+        if (PlayIntent.toggleWantsPause(p.playWhenReady, p.playbackState)) p.pause() else resumePlayback()
     }
 
     private fun seekTo(ms: Long) {
