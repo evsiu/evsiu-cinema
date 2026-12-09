@@ -6,7 +6,7 @@ import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
 import { AdMemory, breakTick, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
 import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
 import { isSportsLive } from '../../../shared/sports-ads';
-import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref } from '../../../shared/title-prefs';
+import { effectivePrefs, ORIGINAL_AUDIO, pickSubtitleTrack, subtitleLangFor, withTitlePref } from '../../../shared/title-prefs';
 import { lang2, lang3 } from '../../../shared/quality/audio';
 import { enableNativeAudio, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
 import { readVolume } from './watchControls';
@@ -817,9 +817,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const [scrub, setScrub] = useState<number | null>(null);
   // this title's own choices (set on its page), else the profile's defaults: audio English, subtitles Off, quality Auto
   const prefs = effectivePrefs(settings, session.titleId);
-  const [sub, setSub] = useState<number>(() => session.subtitleTracks.find((s) => !s.dup && lang3(s.language) === lang3(prefs.subtitleLang))?.index ?? -1);
   // the track the BFF chose (best this device plays, in the profile's language) — Jellyfin's default track otherwise
   const [audio, setAudio] = useState<number>(session.audioChoice?.index ?? session.audioTracks.find((a) => lang3(a.language) === lang3(prefs.audioLang))?.index ?? session.audioTracks.find((a) => a.isDefault)?.index ?? session.audioTracks[0]?.index ?? 0);
+  // subtitles follow the audio that actually plays (anime without a Japanese track gets the profile's subtitles, not English over English)
+  const [sub, setSub] = useState<number>(() => pickSubtitleTrack(session.subtitleTracks, subtitleLangFor(prefs, settings, session.audioTracks.find((a) => a.index === audio)?.language)));
   const [rate, setRate] = useState(1);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [stillWatching, setStillWatching] = useState(false);

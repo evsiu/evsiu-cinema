@@ -29,7 +29,7 @@ import { CAST_CAPS } from '../../player/cast';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
 import { applyStreamingQuality } from '../../../../shared/quality/caps';
-import { categoryOf, effectivePrefs, ORIGINAL_AUDIO, rememberCategory } from '../../../../shared/title-prefs';
+import { animeAudioHint, categoryOf, effectivePrefs, ORIGINAL_AUDIO, rememberCategory } from '../../../../shared/title-prefs';
 import { LiveTogether } from './together';
 import { ackReport, noteReport, pending, queueReport, type QueuedReport } from '../progress-queue';
 import { adminScoped } from '../../../../shared/links';
@@ -775,7 +775,13 @@ export class LiveSource implements CinemaSource {
       // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
       const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
       const { webEngine: _w, ...rest } = opts;
-      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true });
+      // the anime rule's audio, for the BFF to use if it recognises the title as anime (this device may never have opened its page)
+      const animeAudioLang = opts.extra || opts.preview || opts.audioIndex !== undefined ? undefined : animeAudioHint(this.getSettings(), titleId);
+      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, audioLang, animeAudioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }).then((s) => {
+        // remembered under both ids, so the player's subtitles and the next Play follow the rule too
+        if (s.category === 'anime') for (const id of new Set([titleId, s.titleId])) rememberCategory(id, 'anime');
+        return s;
+      });
     });
   }
 

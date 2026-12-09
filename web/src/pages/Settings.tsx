@@ -59,6 +59,7 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'defaultAudioLang', label: 'Audio language', opts: [...LANGUAGES.map((l) => ({ v: l.code, label: l.label })), { v: ORIGINAL_AUDIO, label: 'Original' }] },
   { key: 'defaultSubtitleLang', label: 'Subtitles', opts: [{ v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
   // language rules: a category's own default, below a title's own choice and above the two defaults (shared/title-prefs.ts)
+  { key: 'animeRule', label: 'Anime in Japanese', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'animeAudioLang', label: 'Anime audio', opts: [{ v: 'default', label: 'Same as above' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label })), { v: ORIGINAL_AUDIO, label: 'Original' }] },
   { key: 'animeSubtitleLang', label: 'Anime subtitles', opts: [{ v: 'default', label: 'Same as above' }, { v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
   { key: 'foreignFilms', label: 'Foreign-language titles', opts: [{ v: 'original', label: 'Original + subtitles' }, { v: 'default', label: 'My language' }] },
@@ -88,7 +89,7 @@ const HINTS: Record<string, string> = {
   defaultLane: 'Which version plays when there are two',
   prepareNext: 'Loads one episode ahead',
   prewarm: 'Loads Continue Watching titles early',
-  animeAudioLang: 'A title’s own choice still wins',
+  animeRule: 'With English subtitles. A title’s own choice still wins',
   foreignFilms: 'Titles not in English',
   ads: 'Plays clips from the server’s ads folder',
   adsOverLive: 'Only on channels that mark their breaks',
@@ -99,7 +100,7 @@ const HINTS: Record<string, string> = {
 };
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Playback', keys: ['quality', 'defaultLane', 'autoplayNext', 'askResume', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
-  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'defaultSubtitleLang', 'subtitleSize', 'subtitleStyle', 'foreignFilms', 'animeAudioLang', 'animeSubtitleLang'] },
+  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'defaultSubtitleLang', 'subtitleSize', 'subtitleStyle', 'foreignFilms', 'animeRule', 'animeAudioLang', 'animeSubtitleLang'] },
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolumeMode', 'previewVolume'] },
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor'] },
   { title: 'Sports', keys: ['spoilerFree', 'sportsOdds', 'sportsWinProb'] },
@@ -115,6 +116,7 @@ function groupedOpts(mock: boolean, kids: boolean, st: Settings) {
     ...(st.previewSound === false ? ['previewVolumeMode', 'previewVolume'] : []),
     ...(st.previewVolumeMode !== 'custom' ? ['previewVolume'] : []),
     ...(!st.ads ? ['adsOverLive', 'adsPre', 'adsEvery'] : []),
+    ...(st.animeRule === false ? ['animeAudioLang', 'animeSubtitleLang'] : []),
   ]);
   const groups = GROUPS.map((g) => ({ title: g.title, items: g.keys.filter((k) => !hidden.has(k)).map((k) => all.find((o) => o.key === k)).filter((o): o is (typeof all)[number] => !!o) }));
   const rest = all.filter((o) => !used.has(o.key));

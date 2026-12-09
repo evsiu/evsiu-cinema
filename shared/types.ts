@@ -976,6 +976,9 @@ export interface Trickplay {
 export interface AdInfo { id: string; name: string; url: string }
 
 export interface PlaybackSession {
+  /** the server recognised the title as anime from its library facts (genres, tags, countries, the file's own audio): the client
+   *  remembers it, so the anime language rule applies even when the title page was never opened on this device */
+  category?: 'anime';
   /** live channel whose best rendition delivered its first segment slowly last time: the player starts on the lowest rendition and steps up (instead of starting on the best) */
   liveSafeStart?: boolean;
   /** a live play from outside the home network: the most Mbit/s this session may carry (the profile's remote cap); the player starts on a rendition that fits it */
@@ -1145,6 +1148,8 @@ export interface Settings {
   defaultSubtitleLang: string;
   /** per profile: a language code (English by default) or 'orig' = the file's own audio */
   defaultAudioLang: string;
+  /** language rules (shared/title-prefs.ts): anime plays in its own language rule (default On); Off = the profile's languages */
+  animeRule?: boolean;
   /** language rules (shared/title-prefs.ts): anime defaults to this audio / subtitle language ('default' = the profile's) */
   animeAudioLang?: string;
   animeSubtitleLang?: string;
@@ -1432,6 +1437,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'night',
   defaultSubtitleLang: 'off',
   defaultAudioLang: 'en',
+  animeRule: true,
   animeAudioLang: 'ja',
   animeSubtitleLang: 'en',
   foreignFilms: 'original',

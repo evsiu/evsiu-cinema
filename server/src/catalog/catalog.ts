@@ -8,6 +8,7 @@ import { seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
 import { randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../../shared/facts';
+import { animeFromLibrary } from '../../../shared/title-prefs';
 import { SwrCache, TTL } from '../../../shared/swr';
 import { resolveNext } from '../../../shared/next-episode';
 import { decideNext, epRef } from '../../../shared/up-next-rules';
@@ -164,6 +165,8 @@ export interface PlayOptions {
   audioIndex?: number;
   /** the profile's / title's audio language (ISO 639-1); the best track in it is chosen when no audioIndex is given */
   audioLang?: string;
+  /** the anime rule's audio language (shared/title-prefs.ts animeAudioHint): used instead of audioLang when this title is anime */
+  animeAudioLang?: string;
   subtitleIndex?: number;
   /** explicit choice: burn the selected subtitle into the picture (re-encodes video) */
   burnInSubtitles?: boolean;
@@ -2738,7 +2741,11 @@ export class LiveCatalog {
     // the audio track: chosen here and sent explicitly (Jellyfin would take the file's default track) — language first,
     // then object audio > lossless > lossy among what this device can play as is (shared/quality/audio.ts)
     const chosenSource = (chosenSourceId ? item.MediaSources?.find((m) => m.Id === chosenSourceId) : item.MediaSources?.[0]) ?? undefined;
-    const audioLangs = o.audioLang && /^[a-z]{2,3}$/i.test(o.audioLang) ? [o.audioLang] : s.audioLanguage ? [s.audioLanguage] : [];
+    // anime from the library's own facts (series / movie genres + tags + countries, the file's first audio): the client may not know yet
+    const streamsNow = chosenSource?.MediaStreams ?? item.MediaStreams ?? [];
+    const anime = !o.extra && item.Type !== BaseItemKind.TvChannel && animeFromLibrary({ genres: top.Genres, tags: top.Tags, countries: top.ProductionLocations, originalTitle: top.OriginalTitle, audioLangs: streamsNow.filter((x) => x.Type === 'Audio').map((x) => x.Language) });
+    const wantLang = anime && o.animeAudioLang ? o.animeAudioLang : o.audioLang;
+    const audioLangs = wantLang && /^[a-z]{2,3}$/i.test(wantLang) ? [wantLang] : s.audioLanguage ? [s.audioLanguage] : [];
     let audioChoice = o.audioIndex === undefined && item.Type !== BaseItemKind.TvChannel ? pickAudioTrack(audioTracksFromStreams(chosenSource?.MediaStreams ?? item.MediaStreams ?? []), caps, { languages: audioLangs }) : undefined;
     let audioIndex = o.audioIndex ?? audioChoice?.index;
     // subtitles: none unless the person picked a track (-1), so Jellyfin never burns in a default image track and
@@ -2955,7 +2962,7 @@ export class LiveCatalog {
     if (!isLive && item.Type !== BaseItemKind.TvChannel) {
       // which audio track was asked for and which one Jellyfin put in the stream URL (one line per Play), and whether the BFF AAC sidecar
       // (audiohls: every language as its own rendition) carries the audio, or why not — enough to diagnose a silent stream from the logs
-      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached, cacheKind: hlsHit ? 'hls' : directHit ? 'direct' : null, audiohls: multiGate === 'ok', multiAudio: multiGate, audioTracks: tracks.audio.length, clientClass: o.clientClass ?? null, prestart: prestartState }));
+      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, ...(anime ? { anime: o.animeAudioLang ?? true } : {}), sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached, cacheKind: hlsHit ? 'hls' : directHit ? 'direct' : null, audiohls: multiGate === 'ok', multiAudio: multiGate, audioTracks: tracks.audio.length, clientClass: o.clientClass ?? null, prestart: prestartState }));
     }
     const tpInfo = item.Trickplay?.[src.Id] ?? Object.values(item.Trickplay ?? {})[0];
     const tpWidth = tpInfo ? Object.keys(tpInfo).map(Number).sort((a, b) => a - b).find((w) => w >= 240) ?? Number(Object.keys(tpInfo)[0]) : undefined;
@@ -3039,6 +3046,7 @@ export class LiveCatalog {
       burnedInSubtitles: !!o.burnInSubtitles && (src.TranscodingUrl ?? '').includes('SubtitleMethod=Encode'),
       headCached: !!head,
       audioChoice: audioChoice ? { index: audioChoice.index, reason: audioChoice.reason, mode: audioChoice.mode } : undefined,
+      ...(anime ? { category: 'anime' as const } : {}),
       ...(isLive ? { ephemeral: true, live: await liveP, ...(liveUp && this.liveStartSafe?.(item.Name ?? '') ? { liveSafeStart: true } : {}), ...(liveUp && remoteCap && Number.isFinite(remoteCap) ? { liveLinkCapMbps: remoteCap } : {}) } : {}),
     };
   }

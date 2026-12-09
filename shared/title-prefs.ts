@@ -2,6 +2,7 @@
 // (audio English, subtitles Off, quality Auto); a title page can change them for that title only. The player and both
 // sources read the effective values here, so a choice made on a show page applies to every episode of that show.
 import type { Settings, TitlePrefs } from './types';
+import { lang3 } from './quality/audio';
 
 export const LANGUAGES: { code: string; label: string }[] = [
   { code: 'en', label: 'English' },
@@ -72,19 +73,66 @@ export function rememberCategory(titleId: string, c: TitleCategory | undefined):
     /* no storage */
   }
 }
+/**
+ * Anime from what the library itself knows (the BFF at Play, so a title played straight from a row is recognised without its
+ * page): an "Anime" genre or tag, or Animation made in Japan / titled in Japanese / whose file's own first audio is Japanese.
+ */
+export function animeFromLibrary(t: { genres?: (string | null)[] | null; tags?: (string | null)[] | null; countries?: (string | null)[] | null; originalTitle?: string | null; audioLangs?: (string | null | undefined)[] }): boolean {
+  const low = (xs?: (string | null)[] | null) => (xs ?? []).filter((x): x is string => !!x).map((x) => x.trim().toLowerCase());
+  const g = low(t.genres);
+  if (g.includes('anime') || low(t.tags).includes('anime')) return true;
+  if (!g.includes('animation')) return false;
+  const japan = low(t.countries).some((c) => c === 'japan' || c === 'jp');
+  // kana or CJK ideographs in the original title (a Chinese donghua also has ideographs, so it needs Japan or Japanese audio too)
+  const kana = /[\u3040-\u30ff]/.test(t.originalTitle ?? '');
+  const firstAudio = (t.audioLangs ?? []).find((l) => l && lang3(l) !== 'und');
+  return japan || kana || (!!firstAudio && lang3(firstAudio) === 'jpn');
+}
+
+/**
+ * What Play sends so the BFF can apply the anime rule itself: the rule's audio language, when the rule is on, this title has no
+ * audio choice of its own and this device doesn't already know the title is anime (then the normal audio language carries it).
+ */
+export function animeAudioHint(s: Partial<RuleSettings>, titleId: string | undefined): string | undefined {
+  if (s.animeRule === false || !titleId) return undefined;
+  if (s.titlePrefs?.[titleId]?.audioLang !== undefined || categoryFor(titleId) === 'anime') return undefined;
+  const a = baseLangs(s, 'anime');
+  return a.source === 'anime' && a.audioLang !== ORIGINAL_AUDIO && a.audioLang !== baseLangs(s).audioLang && /^[a-z]{2,3}$/.test(a.audioLang) ? a.audioLang : undefined;
+}
+
+/**
+ * The subtitle language once the audio track is known: the anime rule's subtitles go with its audio. When the file has no track
+ * in that language (an English-only release), the person hears their own language, so the profile's subtitle default applies.
+ */
+export function subtitleLangFor(eff: EffectivePrefs, s: Partial<RuleSettings>, audioLanguage: string | undefined): string {
+  if (eff.source !== 'anime' || eff.audioLang === ORIGINAL_AUDIO || !audioLanguage || lang3(audioLanguage) === 'und') return eff.subtitleLang;
+  return lang3(audioLanguage) === lang3(eff.audioLang) ? eff.subtitleLang : (s.defaultSubtitleLang ?? 'off');
+}
+
+/**
+ * The subtitle track to start with in a language: a full dialogue track before a Forced / "Signs & Songs" one (anime releases
+ * often list the signs-only English track first, which shows almost nothing over Japanese audio). -1 when there is none.
+ */
+export function pickSubtitleTrack(tracks: { index: number; language: string; label?: string; dup?: boolean }[], lang: string): number {
+  if (!lang || lang === 'off') return -1;
+  const same = tracks.filter((t) => !t.dup && lang3(t.language) === lang3(lang));
+  const partial = (t: { label?: string }) => /\b(forced|signs?|songs?)\b/i.test(t.label ?? '');
+  return (same.find((t) => !partial(t)) ?? same[0])?.index ?? -1;
+}
+
 function categoryFor(titleId: string | undefined): TitleCategory | undefined {
   if (!titleId) return undefined;
   loadCats();
   return (cats.get(titleId) || undefined) as TitleCategory | undefined;
 }
 
-type RuleSettings = Pick<Settings, 'defaultAudioLang' | 'defaultSubtitleLang' | 'quality' | 'titlePrefs' | 'animeAudioLang' | 'animeSubtitleLang' | 'foreignFilms'>;
+type RuleSettings = Pick<Settings, 'defaultAudioLang' | 'defaultSubtitleLang' | 'quality' | 'titlePrefs' | 'animeRule' | 'animeAudioLang' | 'animeSubtitleLang' | 'foreignFilms'>;
 
 /** audio + subtitles from the category rule, or the profile defaults */
 export function baseLangs(s: Partial<RuleSettings>, cat?: TitleCategory): { audioLang: string; subtitleLang: string; source: 'anime' | 'foreign' | 'profile' } {
   const audio = s.defaultAudioLang ?? 'en';
   const subs = s.defaultSubtitleLang ?? 'off';
-  if (cat === 'anime') {
+  if (cat === 'anime' && s.animeRule !== false) {
     const a = s.animeAudioLang ?? 'ja';
     const sb = s.animeSubtitleLang ?? 'en';
     if (a !== RULE_DEFAULT || sb !== RULE_DEFAULT) return { audioLang: a === RULE_DEFAULT ? audio : a, subtitleLang: sb === RULE_DEFAULT ? subs : sb, source: 'anime' };
