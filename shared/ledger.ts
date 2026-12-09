@@ -302,3 +302,21 @@ export function acceptReport(prev: Pick<LedgerRow, 'updatedAt' | 'positionSec'> 
   if (prev && at <= prev.updatedAt) return false;         // an older (or duplicate) report: the stored one is newer
   return true;
 }
+
+/**
+ * Several devices on one profile playing the same title at once (phone + TV): the rule is "the device that is actually watching
+ * decides". Every report is still latest-timestamp-wins, with one exception: a device that has NOT played since its own last saved
+ * report (sitting paused, its app in the background, a paused native player that keeps sending heartbeats) must not drag the resume
+ * point back over a place another device has moved it to since. Its pause / stop / heartbeat repeats a position the person already left
+ * on the other screen; the next real playback (or a seek) on it moves the point again as normal.
+ *
+ * `mine`: this play's last accepted report (position + ledger timestamp). True = refuse this report. Pure.
+ */
+export function staleSecondScreen(prev: Pick<LedgerRow, 'updatedAt' | 'positionSec' | 'played' | 'playedAt'> | undefined, positionSec: number, mine: { pos: number; at: number } | undefined, slackSec = 2): boolean {
+  if (!prev || !mine) return false;
+  const moved = Math.abs(positionSec - mine.pos) >= slackSec;          // this device played or sought since its last report
+  if (moved) return false;
+  const since = rowActivity(prev) > mine.at;                         // the row changed after this device last wrote it
+  const elsewhere = Math.abs(prev.positionSec - mine.pos) >= slackSec || (prev.played && (prev.playedAt ?? 0) > mine.at); // ...to another place, or finished
+  return since && elsewhere;
+}
