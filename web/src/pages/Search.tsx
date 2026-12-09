@@ -16,7 +16,8 @@ import { labelOfDepartment, matchesSearchRole, personKicker, SEARCH_ROLES, type 
 import '../styles/people.css';
 
 const KEYS = 'abcdefghijklmnopqrstuvwxyz1234567890'.split('');
-const SUGGESTIONS = ['90s sci-fi', 'short comedies', 'movies with Hana Morikawa', 'directed by Mara Okonkwo-Reyes', '4K thrillers on my NAS', 'westerns'];
+// real people and plain phrases the parser understands (the mock catalogue's made-up names showed on the live app)
+const SUGGESTIONS = ['90s sci-fi', 'short comedies', 'movies with Tom Hanks', 'directed by Christopher Nolan', '4K thrillers', 'westerns'];
 
 type SpeechRec = { lang: string; interimResults: boolean; onresult: (e: { results: { 0: { transcript: string } }[] }) => void; onend: () => void; start: () => void };
 

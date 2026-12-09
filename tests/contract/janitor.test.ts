@@ -172,6 +172,8 @@ describe('SIMULATION: Get → import → 95 % watched → idle window → delete
 
   it('on: Radarr deletes movie + files, Seerr forgets the request and the media, Jellyfin rescans; every call is in the specs', async () => {
     jan.cfg.mode = 'on';
+    // Edison has it on My List (a Jellyfin favourite: it is on the NAS)
+    expect((await app.inject({ method: 'POST', url: '/api/mylist', headers: H(), payload: { titleId: `tmdb-movie-${HARBOR}`, on: true } })).json()).toEqual({ ok: true, via: 'jellyfin' });
     const n = arrs.calls.length;
     const sn = fakes.calls.length;
     const r = await run();
@@ -180,6 +182,12 @@ describe('SIMULATION: Get → import → 95 % watched → idle window → delete
     expect(arrSince(n).every((c) => c.key === 'rk' || c.key === 'sk')).toBe(true);
     const sd = seerrSince(sn).filter((c) => c.method === 'DELETE').map((c) => c.path);
     expect(sd).toEqual(['/api/v1/request/3302', '/api/v1/media/33']);
+    // My List keeps it: the favourite went with the Jellyfin item, so it is put on Edison's Seerr watchlist AFTER the media reset
+    const wl = seerrSince(sn).filter((c) => c.path === '/api/v1/watchlist' && c.method === 'POST');
+    expect(wl).toHaveLength(1);
+    expect(seerrSince(sn).findIndex((c) => c === wl[0])).toBeGreaterThan(seerrSince(sn).findIndex((c) => c.path === '/api/v1/media/33'));
+    expect(fakes.state.watchlist?.some((w) => w.tmdbId === HARBOR && w.mediaType === 'movie')).toBe(true);
+    expect(audit('janitor.mylist.keep')[0]).toMatchObject({ target: `tmdb-movie-${HARBOR}`, ok: true, detail: { profiles: 1 } });
     expect(fakes.state.seerrDeleted).toEqual({ requests: [3302], media: [33] });
     expect(seerrProblems(seerrSince(sn))).toEqual([]);
     // Jellyfin: the item itself is deleted (a scan keeps items whose folder became empty), then the libraries rescan
@@ -202,6 +210,10 @@ describe('SIMULATION: Get → import → 95 % watched → idle window → delete
     expect(t.nasLeaves).toBeUndefined();
     expect(catalog.state.ledger.get(J.IDS.edison, `movie:tmdb:${HARBOR}`)).toMatchObject({ positionSec: 57, durationSec: 60 });
     expect((await status()).onNas).toEqual([]);
+    // still on My List (from the watchlist now), shown On demand
+    const list = (await app.inject({ method: 'GET', url: '/api/mylist', headers: H() })).json() as { id: string }[];
+    expect(list.map((x) => x.id)).toContain(`tmdb-movie-${HARBOR}`);
+    expect(t.user?.inMyList).toBe(true);
   });
 
   it('re-request → re-import under a new item id → the ledger writes the position back; the new copy gets 7 days', async () => {

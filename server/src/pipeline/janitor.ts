@@ -102,6 +102,13 @@ export interface JanitorDeps {
    * single episodes. Returns the item ids removed. A scan alone keeps items whose library folder is now empty.
    */
   removeJellyfinItems?: (r: { kind: 'movie' | 'tv'; tmdbId: number; whole: boolean; episodes?: { season: number; episode: number }[] }) => Promise<string[]>;
+  /**
+   * My List survives a title leaving the NAS. A Jellyfin favourite dies with the Jellyfin item, and Seerr's media reset
+   * drops the title's watchlist rows (they cascade with the media row), so who had it on their list is asked BEFORE the
+   * removal (Seerr user ids), and `restoreMyList` puts it back on each of those Seerr watchlists afterwards.
+   */
+  myListHolders?: (g: { kind: 'movie' | 'tv'; tmdbId: number }) => Promise<number[]>;
+  restoreMyList?: (g: { kind: 'movie' | 'tv'; tmdbId: number; title: string }, seerrUserIds: number[]) => Promise<void>;
   /** Jellyfin library scan (catalog.jf.refreshLibraries) */
   refreshLibrary: (kind: 'movie' | 'tv') => Promise<unknown>;
   /** drop the BFF's cached pages / index for these titles ("movie:123", "tv:456") */
@@ -327,6 +334,13 @@ export class Janitor {
     const unmonitor = new Map<string, number[]>();
     const removed: PlanItem[] = [];
     const kinds = new Set<'movie' | 'tv'>();
+    // who has each whole title on My List, read before anything is deleted (the Jellyfin item, and with it the favourite, goes)
+    const holders = new Map<string, number[]>();
+    if (!dry) for (const item of items) {
+      if (item.action === 'delete-episode' || !item.tmdbId) continue;
+      const k = `${item.action === 'delete-movie' ? 'movie' : 'tv'}:${item.tmdbId}`;
+      if (!holders.has(k)) holders.set(k, await this.myListHolders({ kind: item.action === 'delete-movie' ? 'movie' : 'tv', tmdbId: item.tmdbId }, out));
+    }
     for (const item of items) {
       if (item.action === 'delete-episode' && seriesGoing.has(`${item.app}:${item.arrId}`)) continue;
       const i = inst.get(item.app);
@@ -408,7 +422,10 @@ export class Janitor {
         }
       }
     }
-    for (const g of gone.values()) await this.resetSeerr(g, who, out);
+    for (const [k, g] of gone) {
+      await this.resetSeerr(g, who, out);
+      await this.restoreMyList(g, holders.get(k) ?? [], who, out);
+    }
     // 4. Jellyfin forgets the files; the BFF drops what it cached about these titles
     for (const kind of kinds) {
       try {
@@ -443,6 +460,29 @@ export class Janitor {
     }
   }
 
+  /** the Seerr users who have this title on My List; [] when it can't be read (the removal still goes ahead, and says so) */
+  private async myListHolders(g: { kind: 'movie' | 'tv'; tmdbId: number }, out: { errors: string[] }): Promise<number[]> {
+    if (!this.d.myListHolders) return [];
+    try {
+      return await this.d.myListHolders(g);
+    } catch (e) {
+      out.errors.push(`My List (${g.kind}:${g.tmdbId}): ${(e as Error).message.slice(0, 200)}`);
+      return [];
+    }
+  }
+
+  private async restoreMyList(g: { kind: 'movie' | 'tv'; tmdbId: number; title: string }, seerrUserIds: number[], who: Record<string, unknown>, out: { errors: string[] }): Promise<void> {
+    if (!seerrUserIds.length || !this.d.restoreMyList) return;
+    const target = tmdbTitleId(g.kind, g.tmdbId);
+    try {
+      await this.d.restoreMyList(g, seerrUserIds);
+      this.d.audit.add({ ...who, action: 'janitor.mylist.keep', target, ok: true, detail: { profiles: seerrUserIds.length } });
+    } catch (e) {
+      out.errors.push(`My List (${g.title}): ${(e as Error).message.slice(0, 200)}`);
+      this.d.audit.add({ ...who, action: 'janitor.mylist.keep', target, ok: false, detail: { error: (e as Error).message.slice(0, 200) } });
+    }
+  }
+
   private finish(out: JanitorRunView, who: Record<string, unknown>, trigger: 'schedule' | 'manual'): void {
     this.lastRun = out;
     if (trigger === 'manual' || out.done || out.errors.length) this.d.audit.add({ ...who, action: 'janitor.run', ok: !out.errors.length, detail: { mode: out.mode, trigger, done: out.done, freedBytes: out.freedBytes, planned: out.actions.length, errors: out.errors.length, ...(out.held ? { held: out.held } : {}) } });
@@ -463,6 +503,7 @@ export class Janitor {
     if (!hits.length) throw new HttpError(404, 'That title isn’t on the NAS');
     const inst = new Map(this.d.instances.map((i) => [i.name, i]));
     const out = { title: hits[0]!.title, removed: 0, freedBytes: 0, errors: [] as string[] };
+    const holders = await this.myListHolders({ kind, tmdbId }, out);
     for (const h of hits) {
       const i = inst.get(h.app);
       if (!i) continue;
@@ -493,6 +534,7 @@ export class Janitor {
         }
       }
       await this.resetSeerr({ kind, tmdbId, title: out.title }, who, { errors: out.errors } as JanitorRunView);
+      await this.restoreMyList({ kind, tmdbId, title: out.title }, holders, who, out);
     }
     try {
       await this.d.refreshLibrary(kind);
