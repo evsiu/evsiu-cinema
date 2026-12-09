@@ -58,14 +58,23 @@ export function warmPicture(url: string | undefined): void {
   if (kept.length > 4) kept.shift();
 }
 
+/** the page and the parts of it with an entry animation of their own (the hero text rises) */
+const parts = (page: HTMLElement): HTMLElement[] => [page, ...Array.from(page.querySelectorAll<HTMLElement>('.hero-content'))];
+
 function release(g: Group): void {
   if (g.open) return;
   g.open = true;
   shownSinceNav = true;
   clearTimeout(g.timer);
   // a page that waited a while makes up for it with a shorter entry fade: the wait is not added to the time it takes to appear
-  if (now() - g.at > 120) g.page.classList.add('rv-quick');
+  const quick = now() - g.at > 120;
   g.page.classList.remove('rv-hold');
+  for (const el of parts(g.page)) {
+    el.style.opacity = '';
+    el.style.animationPlayState = '';
+    if (quick) el.style.animationDuration = '180ms';
+  }
+  if (quick) g.page.classList.add('rv-quick');
 }
 
 /** a page counts as new while its entry animation has not started moving (it was mounted in this commit) */
@@ -95,6 +104,11 @@ function flush(): void {
         continue;
       }
       page.classList.add('rv-hold');
+      // inline on the page element itself (never html/body), so the hold costs no initial CSS: invisible, entry animation paused at its first frame
+      for (const el of parts(page)) {
+        el.style.opacity = '0';
+        el.style.animationPlayState = 'paused';
+      }
       g = { page, pending: new Set(), timer: setTimeout(() => release(g!), HOLD_MS), open: false, at: now() };
       groups.set(page, g);
     }

@@ -8,6 +8,8 @@ function page(classes: string[], anims: Anim[] = [{ currentTime: 0, playState: '
   const p = {
     classList: { add: (c: string) => set.add(c), remove: (c: string) => set.delete(c), contains: (c: string) => set.has(c) },
     getAnimations: () => anims,
+    style: {} as Record<string, string>,
+    querySelectorAll: () => [],
     has: (c: string) => set.has(c),
   };
   const img = (): HTMLElement => ({ isConnected: true, closest: () => p }) as unknown as HTMLElement;

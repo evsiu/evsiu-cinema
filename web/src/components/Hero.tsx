@@ -331,7 +331,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       <div className="hero-art" aria-hidden="true" ref={art} data-testid="hero-art" style={focalVars(heroArt(t, pp))}>
         {prev !== null && prev !== i && <Art key={`p${items[prev]?.id}`} image={heroArt(items[prev], pp)} className="hero-img out" eager />}
         {peek !== null && peek !== i && <Art key={`k${items[peek]?.id}`} image={heroArt(items[peek], pp)} className="hero-img peek" eager />}
-        <Art key={t.id} image={heroArt(t, pp)} className="hero-img in kenburns" eager fb={pp ? 'poster' : 'backdrop'} />
+        <Art key={t.id} image={heroArt(t, pp)} className={`hero-img in kenburns${prev === null && !slide ? ' h1st' : ''}`} eager fb={pp ? 'poster' : 'backdrop'} />
         {pvFor === t.id && <TrailerPreview key={`v${t.id}`} t={t} active={preview} sound={sound} volume={pvVolume} onSoundBlocked={soundBlocked} onPlaying={setPlaying} onActivate={() => (noteTitle(t), nav(titlePath(t)))} className="hero-preview" testId="hero-preview" />}
         <div className="scrim-left" />
         <div className="scrim-bottom" />
