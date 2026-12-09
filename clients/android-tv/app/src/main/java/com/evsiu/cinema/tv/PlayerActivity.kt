@@ -2452,6 +2452,19 @@ class PlayerActivity : TvActivity(), Player.Listener {
         showPanel(getString(R.string.subtitles), items, 1 + tracks.indexOfFirst { it.index == subtitleIndex }.coerceAtLeast(-1))
     }
 
+    /**
+     * Another audio track of the playing file, in place. The new track's samples start where the extractor has read to (up to the
+     * whole forward buffer ahead), so on its own the switch left seconds of silence, and with tunneling or passthrough (a new sink
+     * format) the sound could come back out of step with the picture (9 Dec, Spider-Verse on the Fire TV). Seeking to the current
+     * position right after the reselection flushes both renderers and restarts them together on the new track: a short rebuffer
+     * from the cache, then picture and sound in sync.
+     */
+    private fun switchAudioTrack(p: ExoPlayer, g: Tracks.Group) {
+        val at = p.currentPosition
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
+        p.seekTo(at)
+    }
+
     private fun showAudioPanel() {
         val p = player ?: return
         // only tracks this device can play (decode or pass through to the soundbar): a DTS / TrueHD track the sink can't take is left out
@@ -2460,7 +2473,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             val f = g.getTrackFormat(0)
             val label = listOfNotNull(f.label, f.language?.uppercase(), AudioPick.codecName(f.sampleMimeType), AudioPick.channelLabel(f.channelCount)).distinct().joinToString(" · ")
             label to {
-                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
+                if (!g.isSelected) switchAudioTrack(p, g)
                 hidePanel()
             }
         }
