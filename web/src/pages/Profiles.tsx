@@ -97,6 +97,12 @@ export function ProfilesPage() {
       <h1 className="profiles-title">Who’s watching?</h1>
       {error && <ErrorNote error={error} retry={reload} />}
       {!data && !error && <Spinner />}
+      {data && !data.length && (
+        // the guest entrance lists only profiles this browser redeemed: none yet
+        <p className="profiles-empty" data-testid="profiles-empty">
+          Open your invite link to get started. Already in the household? Use your usual evsiu Media address.
+        </p>
+      )}
       {data && (
         <FocusSection focusKey="PROFILES" className="profiles-grid">
           {data.map((p) => (

@@ -426,8 +426,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   }
   app.addHook('onRequest', async (req, reply) => {
     if (!guestReq(req)) return;
-    // no household management from the guest entrance
-    if (/^\/api\/(admin|2fa|ledger\/import)(\/|\?|$)/.test(req.url)) return reply.code(403).send({ error: 'Not available to guests', code: 'guest_only' });
+    // no household management from the guest entrance, and none of the server-to-server doors: arr webhooks (they hand out
+    // NZBs), the IPTV playlist, Alexa, app downloads. /healthz answers only that the server is up.
+    if (/^\/(api\/(admin|2fa|ledger\/import|hooks|alexa|v3)|iptv|alexa|get)(\/|\?|$)/.test(req.url)) return reply.code(403).send({ error: 'Not available to guests', code: 'guest_only' });
+    if (/^\/healthz(\?|$)/.test(req.url)) return reply.send({ ok: true });
   });
   // per-profile (else per-IP) budget for every API call
   app.addHook('onRequest', async (req, reply) => {
@@ -934,6 +936,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const s = session(req);
     const t = parties.open(req.body?.ticket);
     if (!t) throw new HttpError(410, 'This watch-party link has expired. Ask for a new one.');
+    // the party may have ended since the link was made (everyone left: Jellyfin drops the group)
+    if (!(await catalog.syncGroupExists(s, t.g))) throw new HttpError(410, 'That watch party has ended. Ask for a new link.');
     let set = partyGroups.get(s.id);
     if (!set) partyGroups.set(s.id, (set = new Set()));
     set.add(t.g);

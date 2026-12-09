@@ -3502,6 +3502,9 @@ export class LiveCatalog {
     const me = [s.username, s.profile.name].filter(Boolean).map((n) => n.toLowerCase());
     return !!g && g.participants.some((p) => me.includes(p.toLowerCase()));
   }
+  async syncGroupExists(s: Session, groupId: string): Promise<boolean> {
+    return (await this.jf.syncPlay(s.token).syncPlayGetGroups()).data.some((g) => g.GroupId === groupId);
+  }
   async syncList(s: Session): Promise<WatchGroup[]> {
     return this.visibleGroups(s);
   }

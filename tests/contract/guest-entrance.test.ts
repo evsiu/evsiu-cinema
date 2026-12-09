@@ -11,6 +11,7 @@ import { GUEST_HEADER, SESSION_HEADER } from '../../shared/api';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
 import { PartyTickets, safePlayPath } from '../../server/src/security/guest';
+import { loadSecret } from '../../server/src/security/security';
 import { IDS } from '../fixtures/jellyfin';
 import { startFakes } from './fakes';
 
@@ -24,6 +25,7 @@ let kids = '';
 let guestId = '';
 let deviceKey = '';
 let guest = '';
+let cacheDir = '';
 const webDir = mkdtempSync(join(tmpdir(), 'evsiu-guest-web-'));
 
 /** a request through the guest entrance (a real socket on the guest port) */
@@ -48,7 +50,7 @@ const H = (sid: string) => ({ [SESSION_HEADER]: sid });
 beforeAll(async () => {
   writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>evsiu</title><div id="root"></div>');
   fakes = await startFakes();
-  const dir = mkdtempSync(join(tmpdir(), 'evsiu-guest-'));
+  const dir = (cacheDir = mkdtempSync(join(tmpdir(), 'evsiu-guest-')));
   const cfg = loadConfig({
     MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key',
     CACHE_DIR: dir, STATE_DIR: dir, WEB_DIR: webDir, TRUSTED_PROXIES: '127.0.0.0/8', LAN_CIDRS: '127.0.0.0/8,192.168.1.0/24',
@@ -102,6 +104,14 @@ describe('guest entrance: profiles', () => {
     expect((await g('/api/2fa', { sid: guest })).status).toBe(403);
     expect((await g('/api/together', { sid: guest })).status).toBe(200);
   });
+
+  it('closes the server-to-server doors: webhooks (NZBs), IPTV, Alexa, app downloads; health says only "up"', async () => {
+    for (const p of ['/api/hooks/arr', '/api/hooks/nzb/x.nzb', '/iptv/playlist.m3u?k=x', '/alexa/link', '/api/alexa/status', '/get/firetv', '/api/v3/release/push', '/api/ledger/import'])
+      expect((await g(p, { sid: guest })).status, p).toBe(403);
+    expect((await g('/healthz')).json).toEqual({ ok: true });
+    // the household side still sees the full health report
+    expect(Object.keys((await app.inject({ method: 'GET', url: '/healthz' })).json()).length).toBeGreaterThan(2);
+  });
 });
 
 describe('guest entrance: watch-party link', () => {
@@ -122,6 +132,13 @@ describe('guest entrance: watch-party link', () => {
     expect((await g('/api/together/g1/join', { method: 'POST', sid: guest })).status).toBe(200);
     // the link names one group: another stays closed
     expect((await g('/api/together/g9/join', { method: 'POST', sid: guest })).status).toBe(404);
+  });
+
+  it('a link to a party that has ended says so', async () => {
+    const ended = new PartyTickets(loadSecret(cacheDir)).issue('g-gone', '/play/tmdb-movie-900001');
+    const r = await g('/api/together/party', { method: 'POST', sid: guest, body: { ticket: ended } });
+    expect(r.status).toBe(410);
+    expect(r.json.error).toMatch(/ended/);
   });
 
   it('a link only opens play pages, and expires', () => {
