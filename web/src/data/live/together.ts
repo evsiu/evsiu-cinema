@@ -87,6 +87,13 @@ export class LiveTogether implements WatchTogether {
     return g;
   }
 
+  async partyLink(groupId: string, path: string): Promise<string> {
+    return (await this.call<{ url: string }>(API.togetherLink, { method: 'POST', body: JSON.stringify({ groupId, path }) })).url;
+  }
+  openParty(ticket: string): Promise<{ groupId: string; path: string }> {
+    return this.call<{ groupId: string; path: string }>(API.togetherParty, { method: 'POST', body: JSON.stringify({ ticket }) });
+  }
+
   async leave(): Promise<void> {
     await this.command({ cmd: 'leave' });
     this.playlistItemId = undefined;

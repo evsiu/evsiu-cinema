@@ -18,7 +18,16 @@ The direct LAN fallback is `http://<LXC_IP>:8095`. It works at home even if DNS 
 | Second house, Samsung/LG app | needs the site-to-site router there ([RUNBOOK §8.6](deploy/RUNBOOK.md)) | yes, same cap |
 | Away, no Tailscale | sign in with Cloudflare Access | browse and request only |
 
-Guests: an admin creates an invite in **Settings → Profiles & sharing → Invite someone**. The guest opens the link, picks a name and avatar, and gets their own profile, My List and Continue Watching. For video from outside your home, share the NAS node with them in Tailscale (admin console → Machines → Share).
+Guests: an admin creates an invite in **Settings → Profiles & sharing → Invite someone**. The guest opens the link, picks a name and avatar, and gets their own profile, My List and Continue Watching.
+
+### Watching with people outside the house
+
+Guests use a browser; they don't need the app.
+
+1. **Guest entrance.** Set `GUEST_PORT` and `GUEST_URL` (`deploy/.env.example`). On that port the app lists only the profiles that browser redeemed from an invite. It never shows the household's profiles, refuses admin calls, and counts every play as remote (the per-profile cap away from home; the ~18 Mbps upload carries about two remote streams).
+2. **Tailscale share.** Share the NAS machine with the guest (admin console → Machines → Share), and in the tailnet policy give `autogroup:shared` access to the guest port **only**. Without that rule a shared user reaches every port on the NAS (Jellyfin, the *arr apps, Vaultwarden…).
+3. **Invite.** With `GUEST_URL` set, invite links point at the guest entrance.
+4. **Watch together.** Start a watch party in the player (share icon), then **Copy invite link**. The link opens the same title and joins the party. It is signed and lasts 6 hours. Pause, play and seek stay in sync (Jellyfin SyncPlay).
 
 ---
 

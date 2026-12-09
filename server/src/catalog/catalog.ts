@@ -3496,6 +3496,12 @@ export class LiveCatalog {
     const mine = circleOf(s.userId);
     return groups.filter((g) => g.participants.some((n) => n.toLowerCase() === s.profile.name.toLowerCase() || (byName.has(n.toLowerCase()) && circleOf(byName.get(n.toLowerCase())) === mine)));
   }
+  /** this profile is in that group (only a member hands out links to it) */
+  async syncMember(s: Session, groupId: string): Promise<boolean> {
+    const g = (await this.jf.syncPlay(s.token).syncPlayGetGroups()).data.map(groupFrom).find((x) => x.id === groupId);
+    const me = [s.username, s.profile.name].filter(Boolean).map((n) => n.toLowerCase());
+    return !!g && g.participants.some((p) => me.includes(p.toLowerCase()));
+  }
   async syncList(s: Session): Promise<WatchGroup[]> {
     return this.visibleGroups(s);
   }
@@ -3510,8 +3516,9 @@ export class LiveCatalog {
     if (!mine) throw new HttpError(502, 'Jellyfin created the watch party but doesn’t list it — try again');
     return mine;
   }
-  async syncJoin(s: Session, groupId: string): Promise<void> {
-    if (!s.profile.isAdmin && process.env.WATCH_TOGETHER_SCOPE !== 'all' && !(await this.visibleGroups(s)).some((g) => g.id === groupId)) throw new HttpError(404, 'That Watch Together group isn’t available to this profile');
+  /** `viaLink`: the session opened a signed watch-party link to this group (security/guest.ts), so its circle doesn't matter */
+  async syncJoin(s: Session, groupId: string, viaLink = false): Promise<void> {
+    if (!viaLink && !s.profile.isAdmin && process.env.WATCH_TOGETHER_SCOPE !== 'all' && !(await this.visibleGroups(s)).some((g) => g.id === groupId)) throw new HttpError(404, 'That Watch Together group isn’t available to this profile');
     await this.jf.syncPlay(s.token).syncPlayJoinGroup({ joinGroupRequestDto: { GroupId: groupId } });
   }
   async syncCommand(s: Session, cmd: 'pause' | 'unpause' | 'seek' | 'leave' | 'queue' | 'ready' | 'buffering', o: { positionSec?: number; itemId?: string; isPlaying?: boolean; playlistItemId?: string } = {}): Promise<void> {
