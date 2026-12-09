@@ -228,7 +228,7 @@ export class JellyfinAdapter {
     for (let start = 0; ; start += page) {
       const r = await lib.getItems({
         userId, recursive: true, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], startIndex: start, limit: page, enableTotalRecordCount: true,
-        fields: [ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.DateCreated, ItemFields.Tags, ItemFields.Studios, ItemFields.People, ItemFields.Taglines, ItemFields.OriginalTitle, ItemFields.Path],
+        fields: [ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.DateCreated, ItemFields.Tags, ItemFields.Studios, ItemFields.People, ItemFields.Taglines, ItemFields.OriginalTitle, ItemFields.Path, ItemFields.ProductionLocations],
         enableUserData: true, imageTypeLimit: 1, sortBy: [ItemSortBy.SortName], sortOrder: [SortOrder.Ascending],
       });
       pages++;

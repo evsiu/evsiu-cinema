@@ -9,7 +9,7 @@
 //   play(spec)      native Media3 playback of a session the BFF already started (Atmos/TrueHD/DTS passthrough,
 //                   HDR10/HDR10+/DV, frame-rate matching), with progress coming back as events that are reported
 //                   to the BFF here, exactly like the web player's own reports (start, every 10 s, pause, stop).
-import { effectivePrefs } from '../../../shared/title-prefs';
+import { effectivePrefs, startSubtitleTrack, subtitleLangFor } from '../../../shared/title-prefs';
 import type { NavigateFunction } from 'react-router-dom';
 import type { MediaCaps } from '../../../shared/quality/caps';
 import type { AdInfo, CinemaSource, Lane, LiveChannel, PlaybackSession, Settings, Track } from '../../../shared/types';
@@ -292,7 +292,9 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   if (s.live) {
     if (liveNativeBlock(s, source.getSettings(), hasNativeLive(), Date.now(), hasNativeAds())) return decline();
   } else if (s.ephemeral) return decline();
-  const lang = effectivePrefs(source.getSettings(), s.titleId).subtitleLang;
+  const eff = effectivePrefs(source.getSettings(), s.titleId);
+  const startAudio = s.audioTracks.find((a) => a.index === s.audioChoice?.index) ?? s.audioTracks.find((a) => a.isDefault) ?? s.audioTracks[0];
+  const lang = subtitleLangFor(eff, source.getSettings(), startAudio?.language, s.originalLanguage);
   const ads = s.live ? nativeAds(source.getSettings(), opts?.ads) : nativeVodAds(source.getSettings(), opts?.ads);
   const spec = {
     v: 1,
@@ -312,8 +314,8 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     audioTracks: s.audioTracks,
     subtitleTracks: s.subtitleTracks.map(absTrack),
     audioIndex: s.audioChoice?.index,
-    // the web player's default: the first track in the profile's subtitle language, else off
-    subtitleIndex: s.subtitleTracks.find((t) => !t.dup && t.language === lang)?.index ?? -1,
+    // the web player's default: a full track in the subtitle language (the original-language rule: only when the audio isn't in your language), else off
+    subtitleIndex: startSubtitleTrack(s.subtitleTracks, lang, startAudio?.language),
     segments: s.segments,
     next: s.next ? { titleId: s.next.titleId, episodeId: s.next.episodeId, label: s.next.label } : undefined,
     // the web player asks only when Settings say so and not when arriving by Next / autoplay / Start over

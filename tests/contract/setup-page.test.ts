@@ -1,0 +1,150 @@
+// Settings > Setup (server/src/routes/setup.ts): admin only, values are write-only (never echoed, never logged in the
+// audit detail, sealed on disk), tests answer in plain words, link-local addresses are refused, updates switch.
+import { createServer, type Server } from 'node:http';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../../server/src/app';
+import { loadConfig } from '../../server/src/config';
+import { SETUP_API } from '../../server/src/routes/setup';
+import { SetupStore } from '../../server/src/setup/store';
+import { cleanValue, hint, SETUP_FIELDS } from '../../shared/setup-fields';
+import { blockedAddress } from '../../server/src/setup/tests';
+import { loadSecret } from '../../server/src/security/security';
+import * as J from '../fixtures/jellyfin';
+import { startFakes } from './fakes';
+
+process.env.NODE_ENV = 'test';
+
+let fakes: Awaited<ReturnType<typeof startFakes>>;
+let app: FastifyInstance;
+let admin = '';
+let kids = '';
+let dir = '';
+let jf: Server;
+let jfUrl = '';
+const H = (s: string) => ({ 'x-evsiu-session': s });
+const login = async (profileId: string, pin?: string) => ((await app.inject({ method: 'POST', url: '/api/login', payload: { profileId, pin } })).json() as { session: string }).session;
+const SECRET = 'abcdef0123456789abcdef0123456789';
+
+beforeAll(async () => {
+  fakes = await startFakes();
+  const base = process.env.TMPDIR || tmpdir();
+  mkdirSync(base, { recursive: true });
+  dir = mkdtempSync(join(base, 'evsiu-setup-'));
+  // a tiny Jellyfin: /System/Info answers 200 only for the right token
+  jf = createServer((req, res) => {
+    if (req.url === '/System/Info') res.writeHead(req.headers['x-emby-token'] === SECRET ? 200 : 401).end('{"Version":"12.2.0"}');
+    else res.writeHead(404).end();
+  });
+  await new Promise<void>((r) => jf.listen(0, '127.0.0.1', r));
+  jfUrl = `http://127.0.0.1:${(jf.address() as { port: number }).port}`;
+  const cfg = loadConfig({ MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key', TMDB_IMAGE_BASE: `${fakes.seerrUrl}/t/p`, CACHE_DIR: dir, WEB_DIR: '/nonexistent', HEADSTORE: 'off' });
+  ({ app } = await buildApp(cfg));
+  await app.ready();
+  admin = await login(J.IDS.edison, '1234');
+  kids = await login(J.IDS.kids);
+});
+afterAll(async () => {
+  await app?.close();
+  await fakes?.close();
+  jf?.close();
+});
+
+describe('Setup page: who may use it', () => {
+  it('Kids get 403, no session 401, on every route', async () => {
+    const routes: [string, string, object?][] = [
+      ['GET', SETUP_API.setup],
+      ['PUT', SETUP_API.setup, { values: { TMDB_READ_TOKEN: 'x' } }],
+      ['POST', SETUP_API.test, { group: 'jellyfin' }],
+      ['POST', SETUP_API.restart, {}],
+      ['PUT', SETUP_API.updates, { auto: false }],
+    ];
+    for (const [method, url, payload] of routes) {
+      expect((await app.inject({ method: method as 'GET', url, headers: H(kids), payload })).statusCode, `${method} ${url} kids`).toBe(403);
+      expect((await app.inject({ method: method as 'GET', url, payload })).statusCode, `${method} ${url} anon`).toBe(401);
+    }
+  });
+});
+
+describe('Setup page: values are write-only', () => {
+  it('saves a key, shows only "set" and the last 4, never the value', async () => {
+    const put = await app.inject({ method: 'PUT', url: SETUP_API.setup, headers: H(admin), payload: { values: { TMDB_READ_TOKEN: SECRET, PROWLARR_URL: 'http://prowlarr:9696/' } } });
+    expect(put.statusCode).toBe(200);
+    expect(put.body).not.toContain(SECRET);
+    const get = await app.inject({ method: 'GET', url: SETUP_API.setup, headers: H(admin) });
+    expect(get.headers['cache-control']).toBe('no-store');
+    expect(get.body).not.toContain(SECRET);
+    const v = get.json() as { restartPending: boolean; groups: { id: string; fields: { env: string; set: boolean; source: string | null; hint?: string }[] }[] };
+    const tmdb = v.groups.find((g) => g.id === 'tmdb')!.fields[0]!;
+    expect(tmdb).toMatchObject({ set: true, source: 'saved', hint: SECRET.slice(-4) });
+    expect(v.groups.find((g) => g.id === 'prowlarr')!.fields[0]).toMatchObject({ set: true, hint: 'http://prowlarr:9696' });
+    expect(v.restartPending).toBe(true);
+  });
+  it('is sealed on disk and readable back with the install secret', () => {
+    const raw = readFileSync(join(dir, 'setup-keys.json'), 'utf8');
+    expect(raw).not.toContain(SECRET);
+    const s = new SetupStore(dir, loadSecret(dir));
+    expect(s.get('TMDB_READ_TOKEN')).toBe(SECRET);
+    const env: NodeJS.ProcessEnv = { TMDB_READ_TOKEN: 'from-env' };
+    expect(s.applyTo(env)).toContain('TMDB_READ_TOKEN');
+    expect(env.TMDB_READ_TOKEN).toBe(SECRET);
+  });
+  it('the audit log names the fields, never the values', async () => {
+    const r = await app.inject({ method: 'GET', url: '/api/admin/audit', headers: H(admin) });
+    expect(r.body).toContain('setup.save');
+    expect(r.body).not.toContain(SECRET);
+  });
+  it('refuses unknown names, bad addresses and multi-line values; null clears', async () => {
+    const put = (values: object) => app.inject({ method: 'PUT', url: SETUP_API.setup, headers: H(admin), payload: { values } });
+    expect((await put({ PATH: '/bin' })).statusCode).toBe(400);
+    expect((await put({ RADARR_URL: 'file:///etc/passwd' })).statusCode).toBe(400);
+    expect((await put({ RADARR_URL: 'http://user:pw@radarr:7878' })).statusCode).toBe(400);
+    expect((await put({ RADARR_API_KEY: 'a\nb' })).statusCode).toBe(400);
+    expect((await put({ TMDB_READ_TOKEN: null })).statusCode).toBe(200);
+    expect(new SetupStore(dir, loadSecret(dir)).get('TMDB_READ_TOKEN')).toBeUndefined();
+  });
+});
+
+describe('Setup page: Test', () => {
+  const test = (group: string, values?: object) => app.inject({ method: 'POST', url: SETUP_API.test, headers: H(admin), payload: { group, values } });
+  it('works with the right key, says "Wrong key" otherwise, and never echoes either', async () => {
+    const ok = await test('jellyfin', { JELLYFIN_URL: jfUrl, JELLYFIN_API_KEY: SECRET });
+    expect(ok.json()).toEqual({ ok: true, detail: 'Connected' });
+    const bad = await test('jellyfin', { JELLYFIN_URL: jfUrl, JELLYFIN_API_KEY: 'nope-nope-nope' });
+    expect(bad.json()).toEqual({ ok: false, detail: 'Wrong key' });
+    expect(bad.body).not.toContain('nope-nope');
+  });
+  it('refuses link-local / metadata addresses', async () => {
+    const r = await test('radarr', { RADARR_URL: 'http://169.254.169.254', RADARR_API_KEY: 'k' });
+    expect(r.json()).toEqual({ ok: false, detail: 'That address isn’t allowed' });
+    expect(blockedAddress('fe80::1')).toBe(true);
+    expect(blockedAddress('192.168.1.10')).toBe(false);
+  });
+  it('asks for what is missing', async () => {
+    expect((await test('sportarr')).json()).toEqual({ ok: false, detail: 'Add the address' });
+    expect((await test('remote')).statusCode).toBe(400);
+  });
+});
+
+describe('Setup page: automatic updates switch', () => {
+  it('writes the flag the updater reads, and reads its status', async () => {
+    const upd = join(dir, 'updater');
+    mkdirSync(upd, { recursive: true });
+    writeFileSync(join(upd, 'status.json'), JSON.stringify({ current: 'v1.2.3', latest: 'v1.3.0', checkedAt: 5, last: { at: 4, ok: true, from: 'v1.2.2', to: 'v1.2.3', detail: '<b>x</b>' }, junk: SECRET }));
+    const r = await app.inject({ method: 'PUT', url: SETUP_API.updates, headers: H(admin), payload: { auto: false } });
+    expect(r.json()).toMatchObject({ auto: false, present: true, current: 'v1.2.3', latest: 'v1.3.0' });
+    expect(r.body).not.toContain(SECRET);
+    expect(readFileSync(join(upd, 'auto'), 'utf8').trim()).toBe('off');
+  });
+});
+
+describe('fields', () => {
+  it('hint: addresses in full, short secrets never, long ones last 4', () => {
+    expect(hint(SETUP_FIELDS.get('NNTP_PASS')!, 'short-pass')).toBeUndefined();
+    expect(hint(SETUP_FIELDS.get('RADARR_API_KEY')!, SECRET)).toBe('6789');
+    expect(cleanValue(SETUP_FIELDS.get('SEERR_URL')!, ' http://seerr:5055/ ')).toBe('http://seerr:5055');
+  });
+});

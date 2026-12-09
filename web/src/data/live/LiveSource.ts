@@ -33,7 +33,7 @@ import { CAST_CAPS } from '../../player/cast';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
 import { applyStreamingQuality } from '../../../../shared/quality/caps';
-import { categoryOf, effectivePrefs, ORIGINAL_AUDIO, rememberCategory } from '../../../../shared/title-prefs';
+import { dropSubtitlePicks, effectivePrefs, rememberOriginal, requestAudioLang } from '../../../../shared/title-prefs';
 import { LiveTogether } from './together';
 import { ackReport, noteReport, pending, queueReport, type QueuedReport } from '../progress-queue';
 import { adminScoped } from '../../../../shared/links';
@@ -361,7 +361,7 @@ export class LiveSource implements CinemaSource {
     return this.call(API.genre(id));
   }
   getTitle(kind: TitleKind, id: string): Promise<TitleDetail> {
-    return this.call<TitleDetail>(API.title(kind, id)).then((t) => (rememberCategory(t.id, categoryOf(t)), t));
+    return this.call<TitleDetail>(API.title(kind, id)).then((t) => (rememberOriginal(t.id, t.facts?.originalLang ?? t.facts?.originalLanguage), t));
   }
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]> {
     return this.call(API.similar(kind, id));
@@ -566,6 +566,22 @@ export class LiveSource implements CinemaSource {
     if (!res.ok) throw new Error('No picture');
     return URL.createObjectURL(await res.blob());
   }
+  // Settings > Setup (admin): write-only keys, Test buttons, restart, automatic updates (server/src/routes/setup.ts)
+  setupView<T = unknown>(): Promise<T> {
+    return this.call('/api/admin/setup');
+  }
+  setupSave<T = unknown>(values: Record<string, string | null>): Promise<T> {
+    return this.call('/api/admin/setup', { method: 'PUT', body: JSON.stringify({ values }) });
+  }
+  setupTest(group: string, values: Record<string, string>): Promise<{ ok: boolean; detail: string }> {
+    return this.call('/api/admin/setup/test', { method: 'POST', body: JSON.stringify({ group, values }) });
+  }
+  setupRestart(): Promise<{ ok: boolean }> {
+    return this.call('/api/admin/setup/restart', { method: 'POST', body: '{}' });
+  }
+  setupUpdates<T = unknown>(auto: boolean): Promise<T> {
+    return this.call('/api/admin/setup/updates', { method: 'PUT', body: JSON.stringify({ auto }) });
+  }
   stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> }> {
     return this.call('/api/admin/stack');
   }
@@ -664,7 +680,10 @@ export class LiveSource implements CinemaSource {
         const epGet = !!opts.episodeId?.startsWith('tmdbep-');
         if (opts.lane === 'best' || epGet || (!opts.background && (title.availability.state === 'ondemand' || title.availability.state === 'partial'))) {
           emit({ step: 'requested', progress: 0.03, message: opts.lane === 'best' ? 'Requesting the Best-quality version (4K server)…' : 'Sending request…' });
-          await this.call(API.request, { method: 'POST', body: JSON.stringify(epGet ? { titleId: title.id, episodeId: opts.episodeId, lane: opts.lane } : { titleId: title.id, seasons: opts.season ? [opts.season] : undefined, lane: opts.lane }) });
+          // the audio language to fetch: only a title's own choice, or your language when "Play in original language" is off
+          // (otherwise the arr's own order already wants the original-language audio)
+          const fetchLang = requestAudioLang(this.getSettings(), title.id);
+          await this.call(API.request, { method: 'POST', body: JSON.stringify(epGet ? { titleId: title.id, episodeId: opts.episodeId, lane: opts.lane, audioLang: fetchLang } : { titleId: title.id, seasons: opts.season ? [opts.season] : undefined, lane: opts.lane, audioLang: fetchLang }) });
         }
         await poll();
       } catch (e) {
@@ -773,19 +792,24 @@ export class LiveSource implements CinemaSource {
     // Settings → Streaming quality (1080p / 720p) caps its picture size and the max bitrate (trailer previews keep theirs)
     // the profile's defaults, or what this title was set to on its page (shared/title-prefs.ts)
     const eff = effectivePrefs(this.getSettings(), titleId);
-    const audioLang = eff.audioLang === ORIGINAL_AUDIO ? undefined : eff.audioLang;
+    // 'orig' goes as is: the BFF plays the title's original language (TMDB) and reports it back
+    const audioLang = eff.audioLang;
     // `webEngine`: inside the TV app, a session the web player plays itself (trailers, previews, a fallback) is built for the web
     // view's own engine, not for the native player's abilities
     const webEngine = opts.webEngine || (hasNativePlayer() && (opts.preview || opts.extra === 'trailer'));
     const capsP = webEngine ? webEngineCaps() : Promise.resolve(currentCaps());
     // a position the device still holds (app killed mid-play) reaches the server first, so the resume point below is the newest of the two
-    const held = pending(localStorage).length ? Promise.race([this.flushPositions(), new Promise<void>((r) => setTimeout(r, 1500))]) : Promise.resolve();
+    const held = pending(localStorage, Date.now(), this.profileKey()).length ? Promise.race([this.flushPositions(), new Promise<void>((r) => setTimeout(r, 1500))]) : Promise.resolve();
     return Promise.all([capsP, held]).then(([base]) => {
       const q = applyStreamingQuality(base, opts.extra === 'trailer' ? 'auto' : eff.quality, opts.maxBitrateMbps);
       // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
       const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
       const { webEngine: _w, ...rest } = opts;
-      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true });
+      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }).then((s) => {
+        // remembered under both ids, so the title sheet and the next Play know it without the title page
+        for (const id of new Set([titleId, s.titleId])) rememberOriginal(id, s.originalLanguage);
+        return s;
+      });
     });
   }
 
@@ -798,6 +822,9 @@ export class LiveSource implements CinemaSource {
     return this.call<WarmInfo>(API.warm(warmId), { query: { rClient: rClientMbps } });
   }
 
+  /** the signed-in profile, so reports held on this device are only ever delivered under the profile that watched */
+  private profileKey(): string | undefined { return this.profile?.id || undefined; }
+
   async reportPlayback(s: PlaybackSession, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop'): Promise<void> {
     // ephemeral sessions write no resume point (the BFF keeps no ledger entry for them), but they still end: the stop
     // closes a live channel's Jellyfin live stream and frees the screen. Live channels also report start / progress (a
@@ -806,14 +833,15 @@ export class LiveSource implements CinemaSource {
     const at = Date.now();
     // where the credits start by the players' own rule (a trusted Outro marker, else a credits chapter): the server marks it watched from there
     const credits = s.durationSec ? creditsStart({ dur: s.durationSec, outroStartSec: s.segments?.find((x) => x.type === 'Outro')?.startSec, chapters: s.chapters ?? [] }) : undefined;
-    const q: QueuedReport = { itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, ...(s.durationSec ? { durationSec: s.durationSec } : {}), ...(credits ? { creditsAtSec: credits } : {}) };
+    const profile = this.profileKey();
+    const q: QueuedReport = { itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, ...(profile ? { profile } : {}), ...(s.durationSec ? { durationSec: s.durationSec } : {}), ...(credits ? { creditsAtSec: credits } : {}) };
     const kv = typeof localStorage !== 'undefined' ? localStorage : undefined;
     // written first: if the app is killed before the answer, the next launch delivers it (with this time)
     if (kv && !s.ephemeral) queueReport(kv, q);
-    if (!s.ephemeral) noteReport(kv, { itemId: s.itemId, title: s.title, positionSec, event, at });
+    if (!s.ephemeral) noteReport(kv, { itemId: s.itemId, title: s.title, positionSec, event, at }, profile);
     // sentAt: this device's clock as the report leaves, so the server can put `at` on its own clock (a TV with the wrong time cannot lose to an older report)
     const body = JSON.stringify({ itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, sentAt: Date.now(), durationSec: q.durationSec, creditsAtSec: q.creditsAtSec });
-    const done = () => { if (kv && !s.ephemeral) ackReport(kv, s.itemId, at); };
+    const done = () => { if (kv && !s.ephemeral) ackReport(kv, s.itemId, at, profile); };
     const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
     // a pause is the moment an app is about to be put away (Fire TV Home, a call, the screen): keepalive, so it leaves even if the page is frozen right after
     if ((event === 'stop' || event === 'pause' || hidden) && this.session) {
@@ -831,10 +859,12 @@ export class LiveSource implements CinemaSource {
   /** deliver reports the device held (offline, app killed): at launch, when the network returns, when the app comes back to the front, and before a play */
   async flushPositions(): Promise<void> {
     if (typeof localStorage === 'undefined' || !this.session) return;
-    for (const r of pending(localStorage)) {
+    const profile = this.profileKey();
+    for (const r of pending(localStorage, Date.now(), profile)) {
       try {
-        await this.call(API.report, { method: 'POST', body: JSON.stringify({ ...r, queued: true, sentAt: Date.now() }), background: true });
-        ackReport(localStorage, r.itemId, r.at);
+        const { profile: _p, ...body } = r;
+        await this.call(API.report, { method: 'POST', body: JSON.stringify({ ...body, queued: true, sentAt: Date.now() }), background: true });
+        ackReport(localStorage, r.itemId, r.at, r.profile);
       } catch { return; /* still offline: they stay queued */ }
     }
   }
@@ -939,6 +969,9 @@ export class LiveSource implements CinemaSource {
     // round 9: settings saved before "prepareNext" existed carry the old prewarm default (On) — background downloads
     // become an explicit opt-in, so they start Off
     if (saved.prepareNext === undefined && saved.prewarm) saved.prewarm = false;
+    // 9 Dec 2026, "Play in original language": subtitle picks saved per title before the rule (many were tests of the player's
+    // subtitle menu, e.g. English kept on for Spider-Man) are dropped once, so subtitles show only by the rule or a new pick
+    if (saved.originalLanguage === undefined && saved.titlePrefs) saved.titlePrefs = dropSubtitlePicks(saved.titlePrefs);
     // the hold speed was device-local before it became a profile setting: a profile without one adopts this device's
     return { ...DEFAULT_SETTINGS, ...saved, holdMs: normalizeHoldMs(saved.holdMs ?? load<number>('holdMs', HOLD_DEFAULT_MS)) };
   }

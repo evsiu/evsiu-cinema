@@ -7,7 +7,8 @@ import { Art, AvailabilityMark, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import { lifeLine } from '../../../shared/facts';
 import {
-  CHIP_NAME, chipOfLabel, classifyCredit, filterCredits, groupByDecade, knownFor, oneRowPerTitle, parseRoleParam, primaryLine, sortCredits, summarizePerson, tvLine,
+  CHIP_NAME, chipOfLabel, classifyCredit, countsAsActive, creditYear, filterCredits, groupByDecade, knownFor, oneRowPerTitle, parseRoleParam, primaryLine, sortCredits, summarizePerson, tvLine, yearLine,
+  type PersonLife,
   type CreditClass, type CreditSort, type RoleChip,
 } from '../../../shared/people';
 import type { Person, PersonCollaborator, PersonCredit, TitleSummary } from '../../../shared/types';
@@ -53,8 +54,9 @@ function PersonView({ p }: { p: Person }) {
     return !!roleParam && !lib.some((c) => c.cls.chip === roleParam) && all.some((c) => c.cls.chip === roleParam);
   });
   const scope = everything ? all : lib;
-  const header = useMemo(() => summarizePerson(all, p.knownFor), [all, p.knownFor]);
-  const scoped = useMemo(() => summarizePerson(scope, p.knownFor), [scope, p.knownFor]);
+  const life: PersonLife = useMemo(() => ({ birthday: p.birthday, deathday: p.deathday }), [p.birthday, p.deathday]);
+  const header = useMemo(() => summarizePerson(all, p.knownFor, life), [all, p.knownFor, life]);
+  const scoped = useMemo(() => summarizePerson(scope, p.knownFor, life), [scope, p.knownFor, life]);
   const headChip = header.primary[0] ? scoped.chips.find((c) => c.key === chipOfLabel(header.primary[0]!)) : undefined;
   const chips = useMemo(() => (headChip ? [headChip, ...scoped.chips.filter((c) => c.key !== headChip.key)] : scoped.chips), [scoped, headChip]);
 
@@ -94,7 +96,7 @@ function PersonView({ p }: { p: Person }) {
 
   const base = useMemo(() => filterCredits(scope, { chip: 'all', isLibrary: inLib }), [scope]); // eslint-disable-line react-hooks/exhaustive-deps
   const genres = useMemo(() => [...new Set(base.filter((c) => chip === 'all' || c.cls.chip === chip).flatMap((c) => c.title.genres))].sort(), [base, chip]);
-  const decades = useMemo(() => [...new Set(base.map((c) => Math.floor(c.title.year / 10) * 10).filter((d) => d > 1800))].sort((a, b) => b - a), [base]);
+  const decades = useMemo(() => [...new Set(base.map((c) => Math.floor(creditYear(c) / 10) * 10).filter((d) => d > 1800))].sort((a, b) => b - a), [base]);
   const shown = useMemo(() => {
     const f = filterCredits(scope, { chip, kind, yearFrom: decade, yearTo: decade ? decade + 9 : undefined, genre, text, isLibrary: inLib });
     return sortCredits(chip === 'all' ? oneRowPerTitle(sortCredits(f, 'newest', inLib)) : f, sort, inLib);
@@ -174,7 +176,7 @@ function PersonView({ p }: { p: Person }) {
             </p>
           )}
           <p className="muted psn-stats" data-testid="person-stats">
-            {new Set(all.map((c) => c.title.id)).size} titles · {new Set(lib.map((c) => c.title.id)).size} in your library{header.years ? ` · active ${header.years[0]}${header.years[1] !== header.years[0] ? `–${header.years[1]}` : ''}` : ''}
+            {new Set(all.map((c) => c.title.id)).size} titles · {new Set(lib.map((c) => c.title.id)).size} in your library{header.years ? ` · active ${header.years[0]}${header.years[1] !== header.years[0] ? `–${header.years[1]}` : ''}` : ''}{header.upcoming ? ` · ${header.upcoming} upcoming` : ''}
           </p>
           {header.roles.length > 1 && (
             <p className="psn-tags" data-testid="person-role-tags">
@@ -183,7 +185,7 @@ function PersonView({ p }: { p: Person }) {
               ))}
             </p>
           )}
-          {header.years && header.years[1] > header.years[0] && <Timeline credits={all} years={header.years} roles={header.roles.filter((r) => r.label !== 'Thanks' && r.label !== 'Archive footage').slice(0, 4).map((r) => r.label)} />}
+          {header.years && header.years[1] > header.years[0] && <Timeline credits={all.filter((c) => countsAsActive(c, life))} years={header.years} roles={header.roles.filter((r) => r.label !== 'Thanks' && r.label !== 'Archive footage').slice(0, 4).map((r) => r.label)} />}
         </div>
       </header>
 
@@ -192,7 +194,7 @@ function PersonView({ p }: { p: Person }) {
           <div className="row-head"><h2 className="row-title">Known for</h2></div>
           <div className="row-track">
             {kf.map((c, i) => (
-              <PosterCard key={c.title.id} t={c.title} focusKey={`PS-KF-${i}`} caption={`${c.role && c.cls.chip !== 'directing' ? c.role : c.cls.label} · ${c.title.year}`} />
+              <PosterCard key={c.title.id} t={c.title} focusKey={`PS-KF-${i}`} caption={[c.role && c.cls.chip !== 'directing' ? c.role : c.cls.label, creditYear(c) || ''].filter(Boolean).join(' · ')} />
             ))}
           </div>
         </FocusSection>
@@ -338,7 +340,7 @@ function CreditTile({ c, focusKey, caption, lib }: { c: Cred; focusKey: string; 
   const t = c.title;
   const tv = tvLine(c);
   return (
-    <Focusable as="div" focusKey={focusKey} className={`card poster-card psn-tile${lib ? ' in-lib' : ''}`} onEnter={() => nav(titlePath(t))} label={`${t.title}${t.year ? `, ${t.year}` : ''}, ${caption}`} testId={`card-${t.id}`}>
+    <Focusable as="div" focusKey={focusKey} className={`card poster-card psn-tile${lib ? ' in-lib' : ''}`} onEnter={() => nav(titlePath(t))} label={`${t.title}${yearLine(c) ? `, ${yearLine(c)}` : ''}, ${caption}`} testId={`card-${t.id}`}>
       <FxArt image={t.poster} title={t.title} variant="poster" w={220}>
         <span className="poster-avail">
           <AvailabilityMark a={t.availability} compact unreleased={t.unreleased} />
@@ -347,19 +349,19 @@ function CreditTile({ c, focusKey, caption, lib }: { c: Cred; focusKey: string; 
       <div className="card-meta">
         <span className="card-title">{t.title}</span>
         <span className="card-caption psn-role">{caption}</span>
-        <span className="card-caption psn-sub">{tv ?? (t.year ? String(t.year) : '')}</span>
+        <span className="card-caption psn-sub">{tv ?? yearLine(c)}</span>
       </div>
     </Focusable>
   );
 }
 
-/** years active, one thin track per role: a mark for every year with a credit (decoration; the numbers above say the same) */
+/** years active, one thin track per role: a mark for every year with a credit inside the active range (decoration; the numbers above say the same) */
 function Timeline({ credits, years, roles }: { credits: Cred[]; years: [number, number]; roles: string[] }) {
   const span = Math.max(1, years[1] - years[0]);
   return (
     <div className="psn-timeline" aria-hidden="true" data-testid="person-timeline">
       {roles.map((label) => {
-        const ys = [...new Set(credits.filter((c) => c.cls.label === label && c.title.year > 1800).map((c) => c.title.year))];
+        const ys = [...new Set(credits.filter((c) => c.cls.label === label).map(creditYear))].filter((y) => y >= years[0] && y <= years[1]);
         return (
           <div key={label} className="psn-tl-row">
             <span className="psn-tl-label">{label}</span>

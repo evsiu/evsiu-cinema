@@ -31,6 +31,15 @@ export interface RawCredit {
   department?: string;
   episodeCount?: number;
   genres?: string[];
+  /** TMDB genre ids: Talk (10767) and News (10763) have no app genre, and say "this is not a part" */
+  genreIds?: number[];
+}
+
+/** documentary, news, talk and reality: a person on screen there is themselves, not playing a part */
+const NONFICTION_IDS = [99, 10763, 10764, 10767];
+const NONFICTION_NAMES = ['documentary', 'reality', 'news', 'talk'];
+export function isNonFiction(genres: string[] | undefined, genreIds?: number[]): boolean {
+  return (genreIds ?? []).some((g) => NONFICTION_IDS.includes(g)) || (genres ?? []).some((g) => NONFICTION_NAMES.includes(g.toLowerCase()));
 }
 
 /** a show with at least this many episodes for the person is a regular / recurring role; fewer is a guest spot */
@@ -92,6 +101,10 @@ export function classifyCredit(c: RawCredit): CreditClass {
   if (c.side === 'crew') return classifyJob(c.job, c.department);
   const ch = (c.character ?? '').trim().toLowerCase();
   if (/archive|archival|stock footage|file footage/.test(ch)) return mk('Archive footage');
+  // "Self (voice)", "Himself - Guest": appearing as themselves, whatever the medium
+  if (/^(self|himself|herself|themselves?|themself)\b/.test(ch)) return mk('Self');
+  // no part named in a documentary / talk show / news / reality title: they are there as themselves
+  if (!ch && isNonFiction(c.genres, c.genreIds)) return mk('Self');
   // voice: said so, a narrator, or an animated film / series (their cast is voices)
   if (/\bvoice\b|narrat|\(vo\)|voice-?over/.test(ch)) return mk('Voice actor');
   if (/uncredited|\bcameo\b|\bextras?\b|\bbackground\b|bystander|passer-?by|crowd|audience member|unnamed|unbilled/.test(ch)) return mk('Extra / cameo');
@@ -119,6 +132,61 @@ export interface PersonCreditLike {
   title: TitleSummary;
   cls: CreditClass;
   episodeCount?: number;
+  /** the year of THIS person's credit (a talk show that began in 1953 they first visited in 2026 is 2026); absent: the title's year */
+  year?: number;
+  /** not out yet (a future date, or no date at all: announced / in development) */
+  upcoming?: boolean;
+}
+
+/** the year a credit belongs to (0: unknown) */
+export const creditYear = (c: { year?: number; title: TitleSummary }): number => c.year ?? c.title.year ?? 0;
+
+// ---------------------------------------------------------------- when a credit happened
+export interface CreditDates {
+  mediaType: 'movie' | 'tv';
+  /** movie release date */
+  releaseDate?: string | null;
+  /** a show's first air date (when the SHOW began, not when this person was in it) */
+  firstAirDate?: string | null;
+  /** TMDB: the air date of this person's first episode */
+  firstCreditAirDate?: string | null;
+  genreIds?: number[];
+}
+
+export interface PersonLife {
+  birthday?: string | null;
+  deathday?: string | null;
+}
+
+const yearOf = (d?: string | null): number => (d && /^\d{4}/.test(d) ? Number(d.slice(0, 4)) : 0);
+
+/**
+ * When a credit happened, and whether it is still to come. TV uses the person's own first episode when TMDB knows it;
+ * a show's start year only stands in when it is possible (not before the person was born). A credit with no date at all
+ * is an announced project (upcoming).
+ */
+export function dateCredit(c: CreditDates, life: PersonLife = {}, todayIso = new Date().toISOString().slice(0, 10)): { year: number; upcoming: boolean } {
+  const own = c.mediaType === 'tv' ? c.firstCreditAirDate || '' : '';
+  const date = (own || (c.mediaType === 'tv' ? c.firstAirDate : c.releaseDate) || '').slice(0, 10);
+  // no date: an announced project, unless the person has died (then it is only an undated title, nothing is coming)
+  if (!date) return { year: 0, upcoming: !life.deathday };
+  let year = yearOf(date);
+  const born = yearOf(life.birthday);
+  // a show without the person's own episode date: a start year before they were born, or a talk / news show's start year,
+  // says nothing about when they were on it
+  if (!own && c.mediaType === 'tv' && ((born && year < born) || (c.genreIds ?? []).some((g) => g === 10767 || g === 10763))) year = 0;
+  return { year, upcoming: date > todayIso };
+}
+
+/**
+ * After someone died, new titles can only use what they left behind: an appearance in a documentary, as themselves or with
+ * no part named is archive footage. A real part released soon after (a posthumous film) stays what it is.
+ */
+export function posthumousClass(cls: CreditClass, year: number, side: 'cast' | 'crew', character: string | undefined, nonFiction: boolean, life: PersonLife): CreditClass {
+  const died = yearOf(life.deathday);
+  if (!died || side !== 'cast' || year <= died + 1) return cls;
+  if (cls.label === 'Self' || cls.label === 'Extra / cameo' || nonFiction || !(character ?? '').trim()) return mk('Archive footage');
+  return cls;
 }
 
 export interface RoleCount {
@@ -156,14 +224,39 @@ export interface PersonProfile {
   roles: RoleCount[];
   /** the filter chips the person has, primary role first, with distinct-title counts */
   chips: { key: RoleChip; count: number }[];
-  /** first and last year of work */
+  /** first and last year of released work (archive footage, thanks, upcoming and posthumous titles don't stretch it) */
   years?: [number, number];
+  /** distinct titles still to come */
+  upcoming: number;
+}
+
+/** labels that are not work the person did (their image reused, a thank-you line) */
+const NOT_WORK: RoleLabel[] = ['Archive footage', 'Thanks'];
+
+/** the years a credit can place on the "active" range */
+export function countsAsActive(c: PersonCreditLike, life: PersonLife = {}): boolean {
+  const y = creditYear(c);
+  if (c.upcoming || y < 1850 || NOT_WORK.includes(c.cls.label)) return false;
+  const born = yearOf(life.birthday);
+  const died = yearOf(life.deathday);
+  if (born && y < born) return false;
+  // a film can come out the year after its star died; a TV airing after that is a rerun or a compilation
+  if (died && y > died + (c.title.kind === 'movie' ? 1 : 0)) return false;
+  return true;
+}
+
+export function activeYears(credits: PersonCreditLike[], life: PersonLife = {}): [number, number] | undefined {
+  const ok = credits.filter((c) => countsAsActive(c, life));
+  // the career is the work; appearances as themselves only stand in for someone who has nothing else
+  const work = ok.filter((c) => c.cls.label !== 'Self');
+  const ys = (work.length ? work : ok).map(creditYear);
+  return ys.length ? [Math.min(...ys), Math.max(...ys)] : undefined;
 }
 
 const CORE: RoleLabel[] = ['Actor', 'Voice actor', 'Director', 'Writer', 'Creator', 'Producer', 'Composer', 'Cinematographer', 'Editor'];
 
 /** "Actor, Director": the roles that carry the career. `hint` is TMDB's known_for_department (breaks ties, covers an empty filmography) */
-export function summarizePerson(credits: PersonCreditLike[], hint?: string): PersonProfile {
+export function summarizePerson(credits: PersonCreditLike[], hint?: string, life: PersonLife = {}): PersonProfile {
   const roles = roleCounts(credits);
   const w = (r: RoleCount) => r.count * WEIGHT[r.label];
   const hintLabel = hint ? labelOfDepartment(hint) : undefined;
@@ -191,8 +284,8 @@ export function summarizePerson(credits: PersonCreditLike[], hint?: string): Per
   const chips = [...chipCount.entries()]
     .map(([key, s]) => ({ key, count: s.size }))
     .sort((a, b) => (a.key === primaryChip ? -1 : 0) - (b.key === primaryChip ? -1 : 0) || b.count - a.count);
-  const ys = credits.map((c) => c.title.year).filter((y) => y > 1850);
-  return { primary, mixed, roles: ranked, chips, years: ys.length ? [Math.min(...ys), Math.max(...ys)] : undefined };
+  const upcoming = new Set(credits.filter((c) => c.upcoming).map((c) => c.title.id)).size;
+  return { primary, mixed, roles: ranked, chips, years: activeYears(credits, life), upcoming };
 }
 
 function mixedName(p: RoleLabel[]): string | undefined {
@@ -228,13 +321,44 @@ export function filterCredits<T extends PersonCreditLike & { role?: string }>(cr
   return credits.filter((c) => {
     if (f.chip && f.chip !== 'all' && c.cls.chip !== f.chip) return false;
     if (f.kind && c.title.kind !== f.kind) return false;
-    if (f.yearFrom && c.title.year < f.yearFrom) return false;
-    if (f.yearTo && c.title.year > f.yearTo) return false;
+    if (f.yearFrom && creditYear(c) < f.yearFrom) return false;
+    if (f.yearTo && creditYear(c) > f.yearTo) return false;
     if (f.genre && !c.title.genres.includes(f.genre)) return false;
     if (f.library && !f.isLibrary(c.title)) return false;
     if (q && !`${c.title.title} ${c.role ?? ''} ${c.cls.label}`.toLowerCase().includes(q)) return false;
     return true;
   });
+}
+
+/**
+ * TMDB lists one person in one title more than once ("Self" and "Self - Guest" on the same talk show; a regular credited
+ * under two character names): one credit per title and role, with the parts joined and the episodes added up.
+ */
+export function mergeSameRole<T extends PersonCreditLike & { role: string }>(credits: T[]): T[] {
+  const at = new Map<string, number>();
+  const out: T[] = [];
+  for (const c of credits) {
+    const k = `${c.title.id}|${c.cls.label}`;
+    const i = at.get(k);
+    if (i === undefined) {
+      at.set(k, out.length);
+      out.push({ ...c });
+      continue;
+    }
+    const m = out[i]!;
+    const all = [...new Set([...m.role.split(' / '), c.role].map((r) => r.trim()).filter(Boolean))];
+    // "Self" and "Self - Guest" say one thing: keep the fuller one
+    const roles = all.filter((r) => !all.some((o) => o !== r && o.toLowerCase().startsWith(r.toLowerCase())));
+    const ys = [creditYear(m), creditYear(c)].filter((y) => y > 0);
+    out[i] = {
+      ...m,
+      role: roles.join(' / '),
+      ...(m.episodeCount || c.episodeCount ? { episodeCount: (m.episodeCount ?? 0) + (c.episodeCount ?? 0) } : {}),
+      ...(ys.length ? { year: Math.min(...ys) } : {}),
+      ...(m.upcoming && c.upcoming ? { upcoming: true } : { upcoming: undefined }),
+    };
+  }
+  return out;
 }
 
 /** one entry per title (the "All" view): a title where the person is credited twice (Writer + Producer) shows once, under the role that says most */
@@ -258,12 +382,14 @@ export function oneRowPerTitle<T extends PersonCreditLike>(credits: T[]): T[] {
 export function sortCredits<T extends PersonCreditLike>(credits: T[], sort: CreditSort, isLibrary: (t: TitleSummary) => boolean): T[] {
   const by = (fn: (a: T, b: T) => number) => [...credits].sort(fn);
   const pop = (t: TitleSummary) => t.popularity ?? (t.score ?? 0) * 10;
+  // an announced title with no date yet is the newest thing there is
+  const y = (c: T) => creditYear(c) || (c.upcoming ? 9999 : 0);
   switch (sort) {
-    case 'oldest': return by((a, b) => a.title.year - b.title.year || pop(b.title) - pop(a.title));
-    case 'popular': return by((a, b) => pop(b.title) - pop(a.title) || b.title.year - a.title.year);
-    case 'rating': return by((a, b) => (b.title.score ?? 0) - (a.title.score ?? 0) || b.title.year - a.title.year);
-    case 'library': return by((a, b) => Number(isLibrary(b.title)) - Number(isLibrary(a.title)) || b.title.year - a.title.year);
-    default: return by((a, b) => b.title.year - a.title.year || pop(b.title) - pop(a.title));
+    case 'oldest': return by((a, b) => (y(a) || 9999) - (y(b) || 9999) || pop(b.title) - pop(a.title));
+    case 'popular': return by((a, b) => pop(b.title) - pop(a.title) || y(b) - y(a));
+    case 'rating': return by((a, b) => (b.title.score ?? 0) - (a.title.score ?? 0) || y(b) - y(a));
+    case 'library': return by((a, b) => Number(isLibrary(b.title)) - Number(isLibrary(a.title)) || y(b) - y(a));
+    default: return by((a, b) => y(b) - y(a) || pop(b.title) - pop(a.title));
   }
 }
 
@@ -275,7 +401,7 @@ export function decadeOf(year: number): string {
 export function groupByDecade<T extends PersonCreditLike>(credits: T[]): { decade: string; items: T[] }[] {
   const out: { decade: string; items: T[] }[] = [];
   for (const c of credits) {
-    const d = decadeOf(c.title.year);
+    const d = c.upcoming ? 'Upcoming' : decadeOf(creditYear(c));
     const last = out[out.length - 1];
     if (last && last.decade === d) last.items.push(c);
     else out.push({ decade: d, items: [c] });
@@ -289,7 +415,9 @@ export function knownFor<T extends PersonCreditLike>(credits: T[], n = 8): T[] {
   // a lead part counts for more than a guest spot or a thank-you
   const weight = (c: T) => WEIGHT[c.cls.label];
   const best = new Map<string, T>();
-  for (const c of credits) {
+  // known for what is out: an announced sequel is not what anyone knows them from yet
+  const out = credits.filter((c) => !c.upcoming);
+  for (const c of out.length ? out : credits) {
     const cur = best.get(c.title.id);
     if (!cur || weight(c) > weight(cur)) best.set(c.title.id, c);
   }
@@ -297,11 +425,18 @@ export function knownFor<T extends PersonCreditLike>(credits: T[], n = 8): T[] {
 }
 
 /** series label for a TV credit: "42 eps · 2011" (regulars) or "Guest · 1 ep · 2015" */
-export function tvLine(c: { cls: CreditClass; episodeCount?: number; title: TitleSummary }): string | undefined {
+export function tvLine(c: { cls: CreditClass; episodeCount?: number; title: TitleSummary; year?: number; upcoming?: boolean }): string | undefined {
   if (c.title.kind !== 'show') return undefined;
   const eps = c.episodeCount;
   const n = eps ? `${eps} ep${eps === 1 ? '' : 's'}` : undefined;
-  return [c.cls.label === 'Guest star' ? 'Guest' : undefined, n, c.title.year || undefined].filter(Boolean).join(' · ') || undefined;
+  return [c.cls.label === 'Guest star' ? 'Guest' : undefined, n, yearLine(c) || undefined].filter(Boolean).join(' · ') || undefined;
+}
+
+/** the year under a filmography tile: the credit's own year, "Upcoming" for an announced title */
+export function yearLine(c: { title: TitleSummary; year?: number; upcoming?: boolean }): string {
+  const y = creditYear(c);
+  if (c.upcoming) return y ? `${y} · Upcoming` : 'Upcoming';
+  return y ? String(y) : '';
 }
 
 /** search: the role label of a person for the result card and the People filter */

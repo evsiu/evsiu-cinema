@@ -7,8 +7,7 @@ A private, Apple TV–style streaming app for a home media server. It is a web a
 clients that sit in front of **Jellyfin**, **Seerr** and the **\*arr** stack on a home NAS, and make the whole thing
 feel like one polished streaming service for a household and a few invited guests.
 
-The repository is named `evsiu-cinema`; the product is **evsiu Media**. It is built for one home and is not a general
-release, but the code, tests and docs are public for reference.
+The repository is named `evsiu-cinema`; the product is **evsiu Media**.
 
 <table>
   <tr>
@@ -21,12 +20,28 @@ release, but the code, tests and docs are public for reference.
   </tr>
 </table>
 
+## Set it up
+
+Host your own copy on any computer or NAS with Docker. One command installs everything (Jellyfin, Radarr, Sonarr,
+Prowlarr, Seerr, AltMount and the app), connects it all, and keeps it updated from signed releases:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo bash
+```
+
+1. **Before:** a Usenet provider (e.g. Newshosting), a Usenet indexer (e.g. NZBgeek) and a free TMDB token ([what you need, where to find each](SELF-HOSTING.md#1-what-you-need)).
+2. **After:** add your Usenet indexer's API key in Prowlarr ([how](SELF-HOSTING.md#3-add-your-usenet-indexer-once)), then check **Settings › Setup** in the app (all green).
+3. **Your devices:** [Fire TV, Android TV, Apple TV, iPhone, iPad, Mac, Windows, browsers](docs/setup/README.md).
+
+Full guide: [SELF-HOSTING.md](SELF-HOSTING.md) · releases and updates: [docs/RELEASING.md](docs/RELEASING.md)
+
 ## Contents
 
+- [Set it up](#set-it-up)
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
 - [Repository layout](#repository-layout)
-- [Getting started](#getting-started)
+- [Develop](#develop)
 - [Testing](#testing)
 - [CI and releases](#ci-and-releases)
 - [Deployment](#deployment)
@@ -123,7 +138,7 @@ Details, including the Jellyfin and Seerr calls behind every screen: [docs/archi
 | [`scripts/`](scripts) | Build helpers, benchmarks, the start-path simulator, release tooling and NAS / sports audit scripts |
 | [`docs/`](docs/README.md) | Guides, design notes, audits and status logs ([index](docs/README.md)) |
 
-## Getting started
+## Develop
 
 You need **Node.js 22.13 or newer** (the BFF uses `node:sqlite`) and npm. `ffmpeg` is needed only to regenerate the test
 media and for a few preview tests.
@@ -195,12 +210,16 @@ GitHub Actions runs on pushes to the default branch, `integration`, and on versi
 | [Apple TV app](.github/workflows/apple-tv.yml) | Compiles the SwiftUI client on macOS |
 | [Release](.github/workflows/release.yml) | Turns a `vX.Y.Z` tag (cut by `npm run release`) into a GitHub Release with the changes since the last tag |
 
+Images are signed with Sigstore; home installs take only signed `v*` releases ([docs/RELEASING.md](docs/RELEASING.md)).
+
 ## Deployment
 
 The app ships as one container image: the built SPA and the BFF in a single Node 22 Alpine image that runs as a
-non-root user and exposes `/healthz`. There are two ways to run it.
+non-root user and exposes `/healthz`. There are three ways to run it.
 
-- **The full stack (recommended).** [`deploy/`](deploy/README.md) stands up the whole media stack (Jellyfin, Seerr,
+- **Home install (simplest).** [SELF-HOSTING.md](SELF-HOSTING.md): one command, the lean stack in
+  [`deploy/home/`](deploy/home/compose.yml), automatic signed updates.
+- **The full stack (Edison's NAS).** [`deploy/`](deploy/README.md) stands up the whole media stack (Jellyfin, Seerr,
   Radarr / Sonarr, Prowlarr, AltMount, rclone, Bazarr, Maintainerr, the app and more) from one pinned `compose.yml`,
   then configures it end to end with the idempotent `evsiu-setup` CLI. Follow [deploy/RUNBOOK.md](deploy/RUNBOOK.md)
   phase by phase. Check [deploy/MEMORY.md](deploy/MEMORY.md) before adding services.

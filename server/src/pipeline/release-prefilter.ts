@@ -12,6 +12,7 @@
 //      automatic search, exactly as before. RELEASE_PREFILTER=off disables all of it; =dry searches and audits the decision but grabs nothing.
 // The record is rebuilt from Sonarr's blocklist (the source of truth, GET /api/v3/blocklist) and kept in the state DB (kv 'dead-releases'),
 // bounded to 300 entries. Movies use the same code against Radarr (scope: all movies; PREFILTER_MIN_FAILS_MOVIES, default 3).
+import { hardcodedSubs } from './release-rank';
 import { arrCall } from '../arr/arrhttp';
 import { envNumber, envOff } from '../envparse';
 import type { ArrEndpoint } from '../arr/arrstatus';
@@ -20,6 +21,7 @@ import { itemKeyOf, type LedgerHistoryRow, type ReleaseLedger } from './release-
 import { sharedIndexerBudget } from './indexer-budget';
 import { triageSig, type ReleaseTriage, type SelectResult, type TriageCandidate } from './release-triage';
 import type { AuditSink } from '../state';
+import type { ReleaseRanker } from './release-rank';
 
 export type PrefilterMode = 'off' | 'dry' | 'on';
 
@@ -205,6 +207,10 @@ export interface ArrRelease {
   publishDate?: string;
   age?: number;
   ageHours?: number;
+  /** the arr's parse of it (GET /api/v3/release): read by the language preference (release-rank.ts) */
+  quality?: { quality?: { id?: number; name?: string } };
+  customFormats?: { id: number; name?: string }[] | null;
+  languages?: { id?: number; name?: string }[] | null;
 }
 
 export interface BlocklistRow {
@@ -242,6 +248,8 @@ export interface PrefilterRequest {
   consumer?: 'user' | 'heal';
   /** `movie:603` / `tv:1396:1:2`: a release resolve-ahead already verified for this item is grabbed first, with no search */
   resolveKey?: string;
+  /** the audio language the viewer wants (profile setting or this title's pick) and the title's original one: release-rank.ts preferLanguage */
+  lang?: { want?: string; original?: string };
   /** ids the hedged search and the ladder query by (never by name first) */
   ids?: { tvdbId?: number; tmdbId?: number; imdbId?: string; title?: string; year?: number; alt?: string[]; anime?: boolean; absolute?: number };
   /** asked right before a grab: false = the arr started its own download meanwhile (a film Seerr handed to Radarr), grab nothing */
@@ -297,6 +305,8 @@ export interface PrefilterDeps {
   indexersDown?: () => Promise<string[] | null>;
   /** a background ladder finished */
   onLadderDone?: (req: PrefilterRequest, out: PrefilterOutcome) => void;
+  /** the arr's ranking for Prowlarr hits + more audio languages at equal quality (release-rank.ts); unset = the order as found */
+  ranker?: Pick<ReleaseRanker, 'enabled' | 'rank' | 'preferLanguages'>;
   /** hedged per-indexer search (hedged-search.ts): gets the arr search as a function it may race; unset = the arr's interactive search */
   search?: (req: PrefilterRequest, arrSearch: () => Promise<ArrRelease[]>) => Promise<ArrRelease[] | { list: ArrRelease[]; late?: Promise<ArrRelease[]> }>;
 }
@@ -339,7 +349,7 @@ export class ReleasePrefilter {
   }
 
   /** the later-built parts (app.ts builds the NNTP client after the catalog): triage, hedged search, fallback ladder */
-  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone' | 'resolved' | 'localNzb' | 'indexersDown'>>): void {
+  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone' | 'resolved' | 'localNzb' | 'indexersDown' | 'ranker'>>): void {
     Object.assign(this.d, parts);
   }
 
@@ -702,6 +712,14 @@ export class ReleasePrefilter {
         return skip('fallback', `interactive search failed: ${String(err).slice(0, 100)}`, { searchMs: this.now() - t0 });
       }
       const searchMs = this.now() - t0;
+      // hits found through Prowlarr never saw the quality profile: put them in the arr's own order (release-rank.ts) before anything is chosen
+      const ranker = this.d.ranker?.enabled ? this.d.ranker : undefined;
+      let langPromoted: string | undefined;
+      const fromProwlarr = list.length > 1 && list.every((r) => r.source === 'prowlarr');
+      if (ranker && fromProwlarr) {
+        const rr = await ranker.rank(req.kind, list, { anime: req.ids?.anime, lang: req.lang }).catch(() => undefined);
+        if (rr) { list = rr.list; langPromoted = rr.promoted; }
+      }
       const itemKey = `${req.app}:${req.kind}:${req.itemId}`;
       const dropped: string[] = [];
       let droppedN = 0;
@@ -716,6 +734,12 @@ export class ReleasePrefilter {
           const title = (r.title ?? '').trim();
           if (title && blocklisted.has(title.toLowerCase())) return;
           if (this.grabbedBefore(itemKey, r)) return;
+          // subtitles burned into the picture are never wanted (Radarr refuses them by default; Sonarr does not look)
+          if (hardcodedSubs(title)) {
+            droppedN++;
+            if (!dropped.includes('hardcoded-subs')) dropped.push('hardcoded-subs');
+            return;
+          }
           const g = this.d.memory.match(req.app, scope, title, r.releaseGroup) ?? (dead.has(releaseGroupOf(title, r.releaseGroup)) ? releaseGroupOf(title, r.releaseGroup) : undefined) ?? (ledger && lscope && ledger.isBad(req.app, lscope, title) ? 'known-bad-release' : undefined);
           if (g) {
             droppedN++;
@@ -727,6 +751,15 @@ export class ReleasePrefilter {
         return out;
       };
       const candidates = filterList(list);
+      // the arr's own list: its order stands, except that more audio languages go first when picture and sound are equal or better
+      if (ranker && !fromProwlarr && candidates.length > 1) {
+        const pr = await ranker.preferLanguages(req.kind, candidates.map((c) => c.r), { anime: req.ids?.anime, lang: req.lang }).catch(() => undefined);
+        if (pr?.promoted) {
+          const pos = new Map(pr.list.map((r, i) => [r, i]));
+          candidates.sort((a, b) => pos.get(a.r)! - pos.get(b.r)!);
+          langPromoted = pr.promoted;
+        }
+      }
       // (b) series reputation: the release that imported for this item before, then groups that imported fine for other episodes of the series —
       // but only inside the best quality tier Sonarr itself ranked first, so a profile / cutoff is never traded for a favourite group
       let via: PrefilterOutcome['via'] = droppedN ? 'filter' : undefined;
@@ -804,7 +837,7 @@ export class ReleasePrefilter {
           ...(triInfo ? { triage: triInfo } : {}),
           ...(usedRung ? { rungs: [...(rungs ?? []), usedRung], lowerQuality: usedRung === 'soft-rejected' } : {}),
         };
-        this.audit('release.prefilter.grab', req.label, true, { app: req.app, via, picked, dropped: dropInfo, considered: list.length, searchMs, grabMs: o.grabMs, triage: triInfo, rungs: o.rungs });
+        this.audit('release.prefilter.grab', req.label, true, { app: req.app, via, picked, dropped: dropInfo, considered: list.length, searchMs, grabMs: o.grabMs, triage: triInfo, rungs: o.rungs, ...(langPromoted ? { langPromoted, langWon: langPromoted === won.c.title.slice(0, 140) } : {}) });
         return o;
       };
       if (!st.won && ladder && !st.superseded) {

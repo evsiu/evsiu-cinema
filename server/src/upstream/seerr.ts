@@ -45,6 +45,7 @@ export interface SeerrTvResult {
   genreIds?: number[];
   popularity?: number;
   voteAverage?: number;
+  voteCount?: number;
   originalLanguage?: string;
   mediaInfo?: SeerrMediaInfo;
 }
@@ -197,11 +198,15 @@ export interface SeerrCredit {
   overview?: string;
   popularity?: number;
   voteAverage?: number;
+  voteCount?: number;
+  originalLanguage?: string;
   character?: string;
   job?: string;
   department?: string;
-  /** TV cast: episodes (TMDB combined_credits `episode_count`; unverified that Seerr passes it through) */
+  /** TV: episodes this person is in (TMDB combined_credits `episode_count`; Seerr passes it through, checked 9 Dec 2026) */
   episodeCount?: number;
+  /** TV: the air date of this person's first episode. TMDB only: Seerr drops it (checked 9 Dec 2026) */
+  firstCreditAirDate?: string;
   mediaInfo?: SeerrMediaInfo;
 }
 
@@ -362,8 +367,8 @@ export class SeerrClient {
   season(tvId: number, n: number, userId?: number) {
     return this.call<SeerrSeason>({ method: 'GET', path: `/tv/${tvId}/season/${n}`, userId });
   }
-  recommendations(kind: 'movie' | 'tv', id: number, userId?: number) {
-    return this.call<SeerrPage<SeerrMovieResult | SeerrTvResult>>({ method: 'GET', path: `/${kind}/${id}/recommendations`, userId });
+  recommendations(kind: 'movie' | 'tv', id: number, userId?: number, page?: number) {
+    return this.call<SeerrPage<SeerrMovieResult | SeerrTvResult>>({ method: 'GET', path: `/${kind}/${id}/recommendations`, ...(page ? { query: { page } } : {}), userId });
   }
   similar(kind: 'movie' | 'tv', id: number, userId?: number) {
     return this.call<SeerrPage<SeerrMovieResult | SeerrTvResult>>({ method: 'GET', path: `/${kind}/${id}/similar`, userId });

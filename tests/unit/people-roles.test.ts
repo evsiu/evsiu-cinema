@@ -1,7 +1,7 @@
 // Person pages (round zk): what a credit is, what a person is, and the filter / sort / group steps.
 import { describe, expect, it } from 'vitest';
 import {
-  classifyCredit, classifyJob, decadeOf, filterCredits, groupByDecade, groupTitleCredits, knownFor, matchesSearchRole, oneRowPerTitle, parseRoleParam, personKicker, pickTitleCrew, sortCredits, summarizePerson, tvLine,
+  activeYears, classifyCredit, classifyJob, creditYear, dateCredit, decadeOf, mergeSameRole, posthumousClass, yearLine, filterCredits, groupByDecade, groupTitleCredits, knownFor, matchesSearchRole, oneRowPerTitle, parseRoleParam, personKicker, pickTitleCrew, sortCredits, summarizePerson, tvLine,
   type CreditClass, type PersonCreditLike,
 } from '../../shared/people';
 import type { TitleSummary } from '../../shared/types';
@@ -225,5 +225,75 @@ describe('title page credits', () => {
     );
     expect(g.map((x) => x.heading)).toEqual(['Cast', 'Voice cast', 'Directed by', 'Written by', 'Guest stars', 'Music by']);
     expect(g[0]!.chip).toBe('acting');
+  });
+});
+
+// 9 Dec 2026: Robert Pattinson's page said "active 1953–2028" (a 2026 Oscars appearance dated by the show's 1953 start,
+// and The Batman Part II counted as done work). Shapes below are taken from TMDB's real combined_credits.
+describe('when a credit happened (person page accuracy)', () => {
+  const today = '2026-12-09';
+  const pattinson = { birthday: '1986-05-13' };
+  it('a TV credit is dated by the person\'s own first episode, not the show\'s start', () => {
+    expect(dateCredit({ mediaType: 'tv', firstAirDate: '1953-03-19', firstCreditAirDate: '2026-03-15' }, pattinson, today)).toEqual({ year: 2026, upcoming: false });
+    expect(dateCredit({ mediaType: 'tv', firstAirDate: '2003-01-26', firstCreditAirDate: '2009-11-20' }, pattinson, today).year).toBe(2009);
+  });
+  it('without the own date, an impossible or talk-show start year is unknown rather than wrong', () => {
+    expect(dateCredit({ mediaType: 'tv', firstAirDate: '1953-03-19' }, pattinson, today).year).toBe(0);
+    expect(dateCredit({ mediaType: 'tv', firstAirDate: '1992-05-25', genreIds: [10767, 35] }, pattinson, today).year).toBe(0);
+    expect(dateCredit({ mediaType: 'tv', firstAirDate: '2004-11-29', genreIds: [10765] }, pattinson, today).year).toBe(2004);
+  });
+  it('future and undated titles are upcoming; nothing is upcoming for someone who has died', () => {
+    expect(dateCredit({ mediaType: 'movie', releaseDate: '2028-02-17' }, pattinson, today)).toEqual({ year: 2028, upcoming: true });
+    expect(dateCredit({ mediaType: 'movie', releaseDate: '2026-12-15' }, pattinson, today)).toEqual({ year: 2026, upcoming: true });
+    expect(dateCredit({ mediaType: 'movie' }, pattinson, today)).toEqual({ year: 0, upcoming: true });
+    expect(dateCredit({ mediaType: 'movie' }, { birthday: '1926-06-01', deathday: '1962-08-05' }, today).upcoming).toBe(false);
+  });
+  it('talk shows and documentaries without a part are appearances as themselves', () => {
+    expect(cast('', { mediaType: 'tv', episodeCount: 1, genreIds: [10767, 35] }).label).toBe('Self');
+    expect(cast('', { genres: ['Documentary'] }).label).toBe('Self');
+    expect(cast('Self (voice)', { mediaType: 'tv', genreIds: [10767] }).label).toBe('Self');
+    expect(cast('Self (archive footage)').label).toBe('Archive footage');
+    expect(cast('Narrator', { genres: ['Animation'] }).label).toBe('Voice actor');
+  });
+  it('after someone died, documentaries and self appearances are archive footage; a posthumous film stays a part', () => {
+    const mm = { birthday: '1926-06-01', deathday: '1962-08-05' };
+    expect(posthumousClass({ label: 'Self', chip: 'self' }, 2001, 'cast', 'Self', true, mm).label).toBe('Archive footage');
+    expect(posthumousClass(A, 1995, 'cast', '', true, mm).label).toBe('Archive footage');
+    expect(posthumousClass(A, 1963, 'cast', 'Roslyn', false, mm).label).toBe('Actor');
+    expect(posthumousClass(A, 1978, 'cast', 'Billy Lo', false, { deathday: '1973-07-20' }).label).toBe('Actor');
+    expect(posthumousClass(W, 1990, 'crew', undefined, false, mm).label).toBe('Writer');
+  });
+  it('the active range is released work only: no archive footage, upcoming titles, thanks or posthumous reuse', () => {
+    const life = { birthday: '1986-05-13' };
+    const s = summarizePerson([
+      cr(A, { year: 2004 }), cr(A, { year: 2026 }), cr({ label: 'Self', chip: 'self' }, { year: 1953, kind: 'show' }, { year: 2026 }),
+      cr(A, { year: 2028 }, { upcoming: true }), cr(A, { year: 0 }, { upcoming: true }), cr({ label: 'Archive footage', chip: 'self' }, { year: 2023 }), cr(job('Thanks'), { year: 2025 }),
+    ], 'Acting', life);
+    expect(s.years).toEqual([2004, 2026]);
+    expect(s.upcoming).toBe(2);
+    expect(activeYears([cr(A, { year: 1955 }), cr(A, { year: 1978 })], { birthday: '1940-11-27', deathday: '1973-07-20' })).toEqual([1955, 1955]);
+    expect(activeYears([cr(A, { year: 1947 }), cr(A, { year: 1963 })], { deathday: '1962-08-05' })).toEqual([1947, 1963]);
+    // only appearances as themselves: those are the range
+    expect(activeYears([cr({ label: 'Self', chip: 'self' }, { year: 2010 }), cr({ label: 'Self', chip: 'self' }, { year: 2015 })])).toEqual([2010, 2015]);
+  });
+  it('one credit per title and role: the parts join, episodes add up, the earliest year stays', () => {
+    const t = title({ kind: 'show', year: 2003 });
+    const S: CreditClass = { label: 'Self', chip: 'self' };
+    const m = mergeSameRole([{ title: t, cls: S, role: 'Self - Guest', episodeCount: 1, year: 2012 }, { title: t, cls: S, role: 'Self', episodeCount: 1, year: 2011 }, { title: t, cls: P, role: 'Producer' }]);
+    expect(m).toHaveLength(2);
+    expect(m[0]).toMatchObject({ role: 'Self - Guest', episodeCount: 2, year: 2011 });
+  });
+  it('sorting, grouping and tile years use the credit year; undated upcoming titles lead "Newest"', () => {
+    const show = cr(A, { kind: 'show', year: 1953 }, { year: 2026 });
+    const old = cr(A, { year: 2010 });
+    const tba = cr(A, { year: 0 }, { upcoming: true });
+    expect(sortCredits([old, show, tba], 'newest', () => false)).toEqual([tba, show, old]);
+    expect(sortCredits([tba, show, old], 'oldest', () => false)).toEqual([old, show, tba]);
+    expect(creditYear(show)).toBe(2026);
+    expect(groupByDecade([tba, show, old]).map((g) => g.decade)).toEqual(['Upcoming', '2020s', '2010s']);
+    expect(yearLine(tba)).toBe('Upcoming');
+    expect(yearLine(cr(A, { year: 2028 }, { upcoming: true }))).toBe('2028 · Upcoming');
+    expect(filterCredits([show, old], { yearFrom: 2020, yearTo: 2029, isLibrary: () => false })).toEqual([show]);
+    expect(knownFor([cr(A, { year: 2028, popularity: 999 }, { upcoming: true }), cr(A, { year: 2010, popularity: 5 })], 1)[0]!.title.year).toBe(2010);
   });
 });
