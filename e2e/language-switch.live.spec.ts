@@ -9,8 +9,9 @@ import { expect, test, type Page } from '@playwright/test';
 
 /** the fake Jellyfin's file is placeholder bytes: this test plays a real (generated) picture so there is a frame to keep */
 function realClip(): string {
-  const f = join(mkdtempSync(join(tmpdir(), 'lsw-')), 'clip.mp4');
-  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '60', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', f]);
+  // VP9 + Opus in WebM: every Chromium build plays it (CI's open-source Chromium has no H.264 / AAC)
+  const f = join(mkdtempSync(join(tmpdir(), 'lsw-')), 'clip.webm');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '60', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '600k', '-c:a', 'libopus', f]);
   return f;
 }
 
@@ -32,7 +33,7 @@ test('audio switch: the paused frame stays under a content-coloured loader, neve
   page.on('console', (m) => console.log('[console]', m.type(), m.text().slice(0, 200)));
   test.skip(!(() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })(), 'needs ffmpeg');
   const clip = realClip();
-  await page.route('**/api/stream/**/stream?*', (r) => r.fulfill({ path: clip, contentType: 'video/mp4' }));
+  await page.route('**/api/stream/**/stream?*', (r) => r.fulfill({ path: clip, contentType: 'video/webm' }));
   // start at the top of the clip (the fixture's resume point is past its end)
   await page.route('**/api/play/**', async (r) => {
     if (r.request().method() !== 'POST') return r.continue();
@@ -74,7 +75,7 @@ test('audio switch: the paused frame stays under a content-coloured loader, neve
 test('subtitles: a pick shows the cues around the playhead at once, window by window (no whole-film wait)', async ({ page }) => {
   test.skip(!(() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })(), 'needs ffmpeg');
   const clip = realClip();
-  await page.route('**/api/stream/**/stream?*', (r) => r.fulfill({ path: clip, contentType: 'video/mp4' }));
+  await page.route('**/api/stream/**/stream?*', (r) => r.fulfill({ path: clip, contentType: 'video/webm' }));
   const asked: string[] = [];
   // the server's windows (server/src/playback/subwindow.ts), answered here: window N holds one cue at N*30+1 s
   await page.route('**/test-cues/*.vtt', (r) => {
