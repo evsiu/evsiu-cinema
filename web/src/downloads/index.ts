@@ -75,3 +75,34 @@ export function deviceName(): string {
 }
 
 export const fmtBytes = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
+
+const ua = (): string => (typeof navigator === 'undefined' ? '' : navigator.userAgent);
+
+/** a phone (small screen, little storage): Downloads start on Standard there */
+export const isPhone = (): boolean => /iPhone|iPod/.test(ua()) || (/Android/.test(ua()) && /Mobile/.test(ua()));
+
+/** iPhone / iPad in a Safari tab (not opened from the Home Screen): Safari clears a site's saved data after 7 days of
+ *  Safari use without a visit, so the app suggests adding it to the Home Screen, where that never happens */
+export function iosTabNotInstalled(): boolean {
+  const ios = /iPhone|iPod|iPad/.test(ua()) || (/Macintosh/.test(ua()) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1);
+  if (!ios || typeof window === 'undefined') return false;
+  const standalone = (navigator as unknown as { standalone?: boolean }).standalone === true || window.matchMedia?.('(display-mode: standalone)').matches;
+  return !standalone;
+}
+
+let persistAsked = false;
+/** Ask the browser to keep this site's storage (downloads) instead of clearing it under storage pressure. No prompt in
+ *  Chrome / Edge / Safari (they decide from how much the site is used); Firefox asks once, and then also lifts its
+ *  10 GB limit to half the disk. */
+export async function requestPersist(): Promise<boolean> {
+  try {
+    const st = (navigator as unknown as { storage?: { persisted?: () => Promise<boolean>; persist?: () => Promise<boolean> } }).storage;
+    if (!st?.persist) return false;
+    if (await st.persisted?.()) return true;
+    if (persistAsked) return false;
+    persistAsked = true;
+    return await st.persist();
+  } catch {
+    return false;
+  }
+}

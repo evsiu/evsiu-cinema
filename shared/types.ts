@@ -1174,6 +1174,10 @@ export interface Settings {
    * and odds. `perSport` overrides `liveOverlay` for one league ("nba" → "events"). Hide-by-exclusion: a stat group added later shows by default.
    */
   sportsView?: SportsViewPrefs;
+  /** Settings › Downloads: a saved copy expires this many days after it is saved (7 / 14 / 30; unwatched ones renew when online) */
+  downloadKeepDays?: number;
+  /** … or this many hours after you first press Play (48 / 168), whichever comes first */
+  downloadAfterPlayHours?: number;
   /** MockSource only: simulated connection */
   mockLine: LineProfile;
   defaultLane: Lane;
@@ -1447,6 +1451,8 @@ export const DEFAULT_SETTINGS: Settings = {
   mockLine: 'median',
   defaultLane: 'now',
   seasonalDecor: true,
+  downloadKeepDays: 14,
+  downloadAfterPlayHours: 48,
   ads: false,
   adsOverLive: true,
   adsPre: 1,

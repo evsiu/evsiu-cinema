@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DownloadEngine, type DownloadApi } from '../../web/src/downloads/engine';
+import { DownloadEngine, OutOfSpaceError, isQuotaError, type DownloadApi } from '../../web/src/downloads/engine';
 import { MemoryFiles, MemoryMeta } from '../../web/src/downloads/store';
 import { DEFAULT_DOWNLOAD_POLICY, issueExpiry, type DownloadView } from '../../shared/downloads';
 
@@ -13,7 +13,7 @@ const pages: Record<string, string> = {
   'https://nas/s/en.vtt': 'WEBVTT\n\n00:00.000 --> 00:01.000\nhi',
 };
 function make(over: Partial<DownloadApi> = {}, now = () => T0) {
-  const api: DownloadApi = { create: vi.fn(async () => ({ download: view(), session, estimateBytes: 1 })), complete: vi.fn(async () => view({ state: 'ready' })), failed: vi.fn(async () => {}), played: vi.fn(async () => view({ firstPlayedAt: T0, expiresAt: T0 + 48 * 3600e3 })), renew: vi.fn(), revoke: vi.fn(async () => {}), list: vi.fn(async () => [view()]), ...over } as DownloadApi;
+  const api: DownloadApi = { create: vi.fn(async () => ({ download: view(), session, estimateBytes: 1 })), complete: vi.fn(async () => view({ state: 'ready' })), failed: vi.fn(async () => {}), played: vi.fn(async () => view({ firstPlayedAt: T0, expiresAt: T0 + 48 * 3600e3 })), session: vi.fn(async () => session), renew: vi.fn(async () => view({ state: 'ready' })), revoke: vi.fn(async () => {}), list: vi.fn(async () => [view()]), ...over } as DownloadApi;
   const files = new MemoryFiles();
   const meta = new MemoryMeta();
   const e = new DownloadEngine({ api, files, meta, now, fetchText: async (u) => pages[u] ?? Promise.reject(new Error('404 ' + u)), fetchBuf: async () => new ArrayBuffer(100) });
@@ -79,7 +79,7 @@ describe('download engine', () => {
     const l = await e.start(opts);
     expect(l.status).toBe('paused');
     expect((await meta.get('d1'))!.bytesDone).toBe(100); // the first segment, saved with the pause
-    await e.resume('d1', async () => session);
+    await e.resume('d1');
     expect(api.complete).toHaveBeenLastCalledWith('d1', 200);
   });
   it('sweep deletes expired copies, files included', async () => {
@@ -114,7 +114,66 @@ describe('interrupted downloads', () => {
     l.status = 'downloading';
     await meta.put(l);
     await e.recoverInterrupted();
-    expect((await meta.get('d1'))!.status).toBe('error');
+    expect((await meta.get('d1'))!.status).toBe('paused');
+    expect((await meta.get('d1'))!.reason).toBe('interrupted');
+  });
+});
+
+describe('download engine: out of space, expiry setting, renewal', () => {
+  const quota = () => Object.assign(new Error('The quota has been exceeded.'), { name: 'QuotaExceededError' });
+  it('recognises every browser’s quota error', () => {
+    expect(isQuotaError(quota())).toBe(true);
+    expect(isQuotaError({ name: 'NS_ERROR_DOM_QUOTA_REACHED' })).toBe(true);
+    expect(isQuotaError(new Error('404 on s1.ts'))).toBe(false);
+  });
+  it('a full device pauses the copy, keeps what it saved, tells the caller, and resumes to a whole copy', async () => {
+    const { e, files, meta, api } = make();
+    let full = true;
+    const put = files.put.bind(files);
+    files.put = async (id, name, body, type) => {
+      if (full && name === 'r2.ts') throw quota();
+      return put(id, name, body, type);
+    };
+    await expect(e.start(opts)).rejects.toBeInstanceOf(OutOfSpaceError);
+    const l = (await meta.get('d1'))!;
+    expect(l.status).toBe('paused');
+    expect(l.reason).toBe('space');
+    expect(api.failed).not.toHaveBeenCalled(); // the licence stays
+    expect(await files.has('d1', 'r1.ts')).toBe(true); // what was saved is kept
+    full = false;
+    const done = await e.resume('d1');
+    expect(done!.status).toBe('done');
+    expect(await files.has('d1', 'r2.ts')).toBe(true);
+    expect(api.session).toHaveBeenCalledWith('d1');
+  });
+  it('never calls a copy complete when a file is missing', async () => {
+    const { e, files } = make();
+    const has = files.has.bind(files);
+    let checks = 0;
+    files.has = async (id, name) => (name === 'r1.ts' && ++checks > 1 ? false : has(id, name));
+    const l = await e.start(opts);
+    expect(l.status).toBe('error');
+  });
+  it('keeps the expiry the profile chose on the copy, and the offline first play uses its own window', async () => {
+    const { e, meta } = make({ played: vi.fn(async () => Promise.reject(new Error('offline'))) });
+    await e.start({ ...opts, keepDays: 30, afterPlayHours: 168 });
+    expect((await meta.get('d1'))!.rec.keepDays).toBe(30);
+    const l = (await meta.get('d1'))!;
+    l.rec.expiresAt = T0 + 30 * 86400e3;
+    await meta.put(l);
+    await e.markPlayed('d1');
+    expect((await meta.get('d1'))!.rec.expiresAt).toBe(T0 + 168 * 3600e3);
+  });
+  it('an unwatched copy renews when online once a day of its window has passed; a watched one never does', async () => {
+    let t = T0;
+    const renewed = view({ state: 'ready', expiresAt: T0 + 3 * 86400e3 + 14 * 86400e3 });
+    const { e, api } = make({ list: vi.fn(async () => [view({ state: 'ready' })]), renew: vi.fn(async () => renewed) }, () => t);
+    await e.start(opts);
+    await e.sync();
+    expect(api.renew).not.toHaveBeenCalled(); // nothing used up yet
+    t = T0 + 3 * 86400e3;
+    await e.sync();
+    expect(api.renew).toHaveBeenCalledTimes(1);
   });
 });
 

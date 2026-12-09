@@ -13,6 +13,8 @@ export interface LocalDownload {
   progress: number;
   bytesDone: number;
   error?: string;
+  /** why a copy is paused: the person paused it, the device ran out of space, no connection, or the app closed mid-way */
+  reason?: 'user' | 'space' | 'offline' | 'interrupted';
   /** entry file inside /_dl/<id>/ */
   entry?: string;
   /** subtitle tracks saved as local VTT: name inside /_dl/<id>/ */
