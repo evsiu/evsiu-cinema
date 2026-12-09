@@ -201,6 +201,12 @@ export interface AltMountWatchConfig {
   apiKey: string;
   pathMap: [string, string][];
   timeoutMs: number;
+  /**
+   * after a kick, while the arr still lists the download as waiting to import, kick again after each of these delays
+   * (ALTMOUNT_REKICK=off: one kick only). The arr's first import try often fails ("ffprobe exited 1", "path does not
+   * exist": its view of the new folder lags by a few seconds) and its own monitor only retries once a minute.
+   */
+  rekickMs?: number[];
 }
 
 export interface WatchDeps {
@@ -222,7 +228,8 @@ export class AltMountWatcher {
   private timer?: ReturnType<typeof setTimeout>;
   private running = false;
   private primed = false;
-  readonly counters = { polls: 0, kicks: 0, pathTimeouts: 0, errors: 0 };
+  readonly counters = { polls: 0, kicks: 0, pathTimeouts: 0, errors: 0, rekicks: 0, rekickImported: 0 };
+  private following = new Set<string>();
   constructor(readonly cfg: AltMountWatchConfig & { pollMs: number; pathWaitMs: number }, private readonly deps: WatchDeps) {}
 
   /** a user request is active: poll fast for a while (the entry expires by itself after `forMs`) */
@@ -322,8 +329,44 @@ export class AltMountWatcher {
       }
     }));
     this.deps.onKicked?.({ nzoId: sl.nzo_id ?? '', category: cat, kicked, pathMs: (this.deps.now ?? Date.now)() - t0, visible });
+    if (sl.nzo_id) for (const k of kicked) void this.follow(k, sl.nzo_id);
+  }
+
+  /**
+   * Watch the arr's queue for this download until it is imported; while it still waits (importPending / importBlocked, i.e.
+   * the first try failed), kick again on a short backoff instead of leaving it to the arr's once-a-minute monitor.
+   * Measured 9 Dec: Oppenheimer, Inside Out 2 and The Bear each waited ~60 s here after a failed first try.
+   */
+  private async follow(k: 'sonarr' | 'radarr', nzoId: string): Promise<void> {
+    const delays = this.cfg.rekickMs ?? DEFAULT_REKICK_MS;
+    const key = `${k}:${nzoId}`;
+    if (!delays.length || this.following.has(key)) return;
+    this.following.add(key);
+    const id = nzoId.toLowerCase();
+    try {
+      for (const ms of delays) {
+        await new Promise((res) => setTimeout(res, ms).unref?.());
+        const e = this.deps.arrs()[k];
+        if (!e) return;
+        const q = await arrCall<{ records?: { downloadId?: string; status?: string; trackedDownloadState?: string }[] }>(
+          this.deps.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 200, includeUnknownMovieItems: true, includeUnknownSeriesItems: true }, undefined, 8_000,
+        ).catch(() => undefined);
+        if (!q) continue;
+        const rows = (q.records ?? []).filter((r) => String(r.downloadId ?? '').toLowerCase() === id);
+        if (!rows.length) { this.counters.rekickImported++; return; } // imported (or removed): done
+        const waiting = rows.some((r) => /^import(pending|blocked)$/i.test(String(r.trackedDownloadState ?? '')));
+        if (!waiting) continue; // still downloading on AltMount's side, or importing right now
+        await arrCall(this.deps.fetchImpl, e, 'POST', '/api/v3/command', {}, { name: 'RefreshMonitoredDownloads' }, 8_000)
+          .then(() => { this.counters.rekicks++; }, () => { this.counters.errors++; });
+      }
+    } finally {
+      this.following.delete(key);
+    }
   }
 }
+
+/** ~65 s of follow-up in all: dense first (the folder usually shows up within seconds), then the arr's own minute takes over */
+const DEFAULT_REKICK_MS = [1_500, 2_000, 2_500, 3_000, 4_000, 5_000, 6_000, 8_000, 10_000, 12_000, 12_000];
 
 export function altMountWatchConfigFromEnv(env: NodeJS.ProcessEnv = process.env): (AltMountWatchConfig & { pollMs: number; pathWaitMs: number }) | null {
   const c = arrEventsConfigFromEnv(env);
@@ -337,6 +380,7 @@ export function altMountWatchConfigFromEnv(env: NodeJS.ProcessEnv = process.env)
     timeoutMs: Number(env.ALTMOUNT_TIMEOUT_SEC ?? 5) * 1000,
     pollMs: c.watchPollMs,
     pathWaitMs: c.pathWaitMs,
+    ...((env.ALTMOUNT_REKICK ?? '').toLowerCase() === 'off' ? { rekickMs: [] } : {}),
   };
 }
 
