@@ -234,6 +234,15 @@ describe('IntegrityVerifier', () => {
     expect(sleep.mock.calls.filter(([ms]) => ms === 2000)).toHaveLength(3);
   });
 
+  it('pauses reading while somebody watches', async () => {
+    const s = await setup();
+    let watching = 2;
+    const sleep = vi.fn(async (_ms: number) => undefined);
+    const v = new IntegrityVerifier(cfg(s.nzbDir), { nntp: { body: s.body }, resolve: async () => s.file, streaming: () => watching-- > 0, sleep });
+    expect((await v.verify(lib('/x'))).verdict).toBe('ok');
+    expect(sleep.mock.calls.filter(([ms]) => ms === 2000)).toHaveLength(2);
+  });
+
   it('schedule() checks each file once, after the delay, and survives a restart through the store', async () => {
     const s = await setup();
     const rows: { key: string; value: string; at: number }[] = [];

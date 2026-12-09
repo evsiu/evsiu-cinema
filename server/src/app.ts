@@ -1206,6 +1206,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       refreshLibrary: (kind) => cat.jf.refreshLibraries(kind),
       notes: healNotes,
       busy: () => prepareGate().busy(),
+      streaming: () => cat.anyStreaming(),
       mount: mountGuard,
       afterHeal: (keys) => cat.afterLibraryRemoval(keys),
       // the re-search after a heal goes through the pre-grab triage (the next verified release from the earlier search, no new search); HEAL_VIA_PREFILTER=off = the arr's own search command
@@ -1430,6 +1431,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       resolve: (p) => healer.localPath(p),
       heal: healFile,
       busy: () => prepareGate().busy(),
+      streaming: () => cat.anyStreaming(),
       store: st,
       audit: st.audit,
       log: (msg, detail) => app.log.info(detail ?? {}, msg),

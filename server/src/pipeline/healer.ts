@@ -117,6 +117,12 @@ export interface SweepResult {
 export interface HealerDeps {
   /** true while a person waits on a Preparing screen (prepare-gate.ts): AltMount imports serially, so this job yields and runs on its next tick */
   busy?: () => boolean;
+  /**
+   * true while somebody watches (catalog.anyStreaming). A probe reads through rclone, whose 32 MB chunks and read-ahead turn one 16 KB
+   * look into tens of MB from Usenet; a 12-file sweep pulled ~850 MB and made a viewer's fresh jumps wait 10+ s on AltMount's
+   * connections (9 Dec 2026). So a sweep waits for a quiet moment; a stall the player reported (kick) still runs.
+   */
+  streaming?: () => boolean;
   instances: HealArr[];
   fetchImpl?: typeof fetch;
   /** probe override (tests); default reads ranges from the mount */
@@ -310,6 +316,7 @@ export class Healer {
     try {
       const res: SweepResult = { at: this.now(), probed: 0, broken: 0, outage: false, outcomes: [] };
       if (this.d.busy?.() && !this.urgent) return (this.last = { ...res, skipped: 'user-prepare-active' });
+      if (this.d.streaming?.() && !this.urgent) return (this.last = { ...res, skipped: 'streaming' });
       await this.drainPendingSearches();
       const all = await this.files();
       const files = this.pick(all).filter((f) => this.now() - f.importedAt > 3 * 60_000);
@@ -318,6 +325,8 @@ export class Healer {
       const suspects: { f: LibFile; reason: string }[] = [];
       const seen = new Set<string>();
       for (const f of files) {
+        // somebody started watching mid-sweep: stop reading; nothing is judged from a half sweep, the next tick starts over
+        if (!urgent && this.d.streaming?.()) return (this.last = { ...res, skipped: 'streaming' });
         const p = await this.probe(f.path, this.now() - f.importedAt < 2 * 86_400_000 ? 14 : 4);
         res.probed++;
         seen.add(f.path);
