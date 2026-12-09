@@ -10,15 +10,18 @@ Your own copy, on your own computer or NAS, in three steps. About 20 minutes, mo
 - An Intel CPU with graphics (Quick Sync) is best: it converts video for devices that need it.
 - A wired connection and 100 Mbps or faster internet.
 
-**Two accounts**
+**Three accounts**
 
 | Account | What it's for | Cost |
 |---|---|---|
 | A Usenet provider (Frugal, Newshosting, Eweka…) | where the films and shows stream from | paid, monthly |
 | One Usenet indexer (NZBGeek, DrunkenSlug…) | finds them | usually a small yearly fee |
+| [TMDB](https://www.themoviedb.org/signup) | artwork, logos, trailers and title details: the app looks bare without it | free |
+
+TMDB key: sign up, then [Settings › API](https://www.themoviedb.org/settings/api) › request a developer key, and copy
+the long **API Read Access Token** (not the short API key). The installer asks for it.
 
 **Optional**
-- A free [TMDB](https://www.themoviedb.org/settings/api) read access token: title logos and artwork.
 - [Tailscale](https://tailscale.com) (free): watch away from home.
 
 You don't need to set up Jellyfin, Radarr, Sonarr or anything else: the installer does it.
@@ -31,8 +34,23 @@ On the computer, in a terminal:
 curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo bash
 ```
 
-It asks where to keep the files, your Usenet provider and an admin name, then does everything else: generates every
+It asks where to keep the files, your Usenet provider, your TMDB token and an admin name, then does everything else: generates every
 password and key, starts the services, connects them, and prints the address to open.
+
+**Invited to a private copy?** The repository is private, so the installer needs a GitHub key once:
+
+1. Accept the GitHub invite.
+2. Make a key: GitHub › Settings › Developer settings › Personal access tokens › **Tokens (classic)** › Generate new
+   token (classic). Tick **repo** and **read:packages**, set no expiry (or remember to renew it), and copy it.
+3. Install with it (it is kept in `deploy/home/.env`, never shown, and used only to read releases and the app image):
+
+```bash
+read -rs -p "GitHub key: " KEY; echo
+curl -fsSL -H "Authorization: token $KEY" https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo EVSIU_GITHUB_TOKEN="$KEY" bash
+```
+
+If the key stops working (expired, or you left the repo), updates pause until you put a new one in
+`deploy/home/.env` (`GITHUB_TOKEN=`) and run `sudo ./deploy/home/install.sh --yes`.
 
 **TrueNAS SCALE:** run it from **System › Shell** (or SSH); it suggests a folder on your pool. **Synology / QNAP:**
 use SSH with Container Manager installed. Docker must be installed first everywhere else
@@ -41,7 +59,7 @@ use SSH with Container Manager installed. Docker must be installed first everywh
 Then, once:
 1. Open Prowlarr at `http://<your server>:9696` › **Indexers › Add** › your indexer › Save.
 2. Open the app at `http://<your server>:8095`, pick your profile, go to **Settings › Setup**. Everything should show a
-   green dot. Add your TMDB token there if you have one.
+   green dot.
 
 ## 3. Your devices
 

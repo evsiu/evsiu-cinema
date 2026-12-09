@@ -33,7 +33,7 @@ const key = (env: string, label = 'API key'): SetupField => ({ env, label, kind:
 export const SETUP_GROUPS: SetupGroup[] = [
   { id: 'jellyfin', label: 'Jellyfin', about: 'Your library and playback', required: true, help: 'https://jellyfin.org/docs/general/server/configuration/#api-keys', fields: [url('JELLYFIN_URL', 'http://jellyfin:8096'), key('JELLYFIN_API_KEY')], testable: true },
   { id: 'seerr', label: 'Seerr', about: 'Requests', required: true, help: 'https://docs.seerr.dev', fields: [url('SEERR_URL', 'http://seerr:5055'), key('SEERR_API_KEY')], testable: true },
-  { id: 'tmdb', label: 'TMDB', about: 'Logos and artwork (free)', help: 'https://www.themoviedb.org/settings/api', fields: [key('TMDB_READ_TOKEN', 'Read access token')], testable: true },
+  { id: 'tmdb', label: 'TMDB', about: 'Artwork, logos and title details (free)', required: true, help: 'https://www.themoviedb.org/settings/api', fields: [key('TMDB_READ_TOKEN', 'Read access token')], testable: true },
   { id: 'radarr', label: 'Radarr', about: 'Movies', required: true, fields: [url('RADARR_URL', 'http://radarr:7878'), key('RADARR_API_KEY')], testable: true },
   { id: 'sonarr', label: 'Sonarr', about: 'Shows', required: true, fields: [url('SONARR_URL', 'http://sonarr:8989'), key('SONARR_API_KEY')], testable: true },
   { id: 'prowlarr', label: 'Prowlarr', about: 'Indexers', fields: [url('PROWLARR_URL', 'http://prowlarr:9696'), key('PROWLARR_API_KEY')], testable: true },
