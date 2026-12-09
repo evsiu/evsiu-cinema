@@ -200,6 +200,15 @@ export class StateDb {
     this.db.prepare('INSERT INTO kv_cache (ns, key, value, at) VALUES (?, ?, ?, ?) ON CONFLICT(ns, key) DO UPDATE SET value = excluded.value, at = excluded.at').run(ns, key, value, at);
   }
 
+  /** key + stamp of every row of a namespace, without the values */
+  kvStamps(ns: string): { key: string; at: number }[] {
+    return (this.db.prepare('SELECT key, at FROM kv_cache WHERE ns = ?').all(ns) as Rec[]).map((r) => ({ key: String(r.key), at: Number(r.at) }));
+  }
+
+  kvDelete(ns: string, key: string): void {
+    this.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run(ns, key);
+  }
+
   kvPrune(ns: string, before: number): number {
     return Number(this.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND at < ?').run(ns, before).changes);
   }

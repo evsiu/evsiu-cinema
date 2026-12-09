@@ -221,6 +221,9 @@ describe('kids certifications and Seerr users survive a restart (state DB)', () 
     // the catalog rows' certifications are all known; only per-profile rows (Because you watched) may still ask
     expect(a.catalog.speedStats().certLookups - lookups).toBeLessThan(5);
     expect(since(a.fakes, n).filter((c) => c.path.includes('/discover/'))).toEqual([]);
+    // the 10-min persist rewrites the ~20 MB cache file only when something in it changed
+    expect(await a.catalog.persistCaches()).toBeGreaterThan(0);
+    expect(await a.catalog.persistCaches()).toBe(0);
     await a.close();
     // the catalog caches were written for the next start
     const { existsSync } = await import('node:fs');
