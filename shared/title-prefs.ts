@@ -2,6 +2,7 @@
 // (audio English, subtitles Off, quality Auto); a title page can change them for that title only. The player and both
 // sources read the effective values here, so a choice made on a show page applies to every episode of that show.
 import type { Settings, TitlePrefs } from './types';
+import { lang2, lang3 } from './quality/audio';
 
 export const LANGUAGES: { code: string; label: string }[] = [
   { code: 'en', label: 'English' },
@@ -22,91 +23,137 @@ export interface EffectivePrefs {
   subtitleLang: string;
   quality: Settings['quality'];
   /** which rule decided audio / subtitles (for the title sheet's one-line explanation) */
-  source?: 'title' | 'anime' | 'foreign' | 'profile';
+  source?: 'title' | 'original' | 'profile';
+  /** subtitles follow the audio that plays: in your language only when the audio isn't (subtitleLangFor) */
+  autoSubs?: boolean;
 }
 
-// ---- language rules (round 24) ----
-// Precedence: this title's own choice  >  its category's rule (anime / foreign-language)  >  the profile's default.
-// A category is learned when a title's details load (the registry below; kept in localStorage so Continue Watching
-// knows it too) — detection is TMDB facts only: Animation + (Japan | ja | "anime" keyword), or an original language
-// other than English.
-export type TitleCategory = 'anime' | 'foreign';
-const RULE_DEFAULT = 'default';
-type Facts = { originalLanguage?: string; countries?: string[]; keywords?: string[] };
-
-export function categoryOf(t: { genres?: string[]; facts?: Facts | null }): TitleCategory | undefined {
-  const g = (t.genres ?? []).map((x) => x.toLowerCase());
-  const f = t.facts ?? {};
-  // TMDB facts carry names ("Japanese", "Japan") — codes ("ja", "JP") are accepted too
-  const lang = (f.originalLanguage ?? '').trim().toLowerCase();
-  const kw = (f.keywords ?? []).map((x) => x.toLowerCase());
-  const japanese = lang === 'ja' || lang === 'japanese' || (f.countries ?? []).some((c) => /^(jp|japan)$/i.test(c.trim()));
-  if (kw.includes('anime') || (g.includes('animation') && japanese)) return 'anime';
-  const none = !lang || ['en', 'english', 'xx', 'zxx', 'none', 'no language', 'unknown'].includes(lang);
-  return none ? undefined : 'foreign';
-}
-
-const CAT_KEY = 'evsiu.titlecat';
-const cats = new Map<string, TitleCategory | ''>();
+// ---- language rule (Edison, 9 Dec 2026) ----
+// Precedence: this title's own choice  >  "Play in original language" (default On)  >  the profile's two defaults.
+// On: every title plays in its ORIGINAL language (TMDB original_language, resolved by the BFF at Play), with subtitles in
+// your language only when that audio isn't already in it. Anime falls out of it (Japanese audio, subtitles in your language);
+// an English film in an English profile plays with none. Off: your language's audio + the Subtitles setting, for every title.
+// The original language of a title is remembered when its page or a session reports it (localStorage, so Continue Watching
+// and the title sheet know it too).
+const ORIG_KEY = 'evsiu.titleorig';
+const origs = new Map<string, string>();
 let loaded = false;
-function loadCats() {
+function loadOrigs() {
   if (loaded) return;
   loaded = true;
   try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CAT_KEY) : null;
-    if (raw) for (const [k, v] of Object.entries(JSON.parse(raw) as Record<string, string>)) cats.set(k, v as TitleCategory | '');
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ORIG_KEY) : null;
+    if (raw) for (const [k, v] of Object.entries(JSON.parse(raw) as Record<string, string>)) origs.set(k, v);
   } catch {
     /* no storage */
   }
 }
-/** called when a title's details load */
-export function rememberCategory(titleId: string, c: TitleCategory | undefined): void {
-  loadCats();
-  if (cats.get(titleId) === (c ?? '')) return;
-  cats.delete(titleId);
-  cats.set(titleId, c ?? '');
-  while (cats.size > 400) cats.delete(cats.keys().next().value as string);
+/** called when a title's details or a play session carry its original language (ISO 639-1 / -2 or an English name) */
+export function rememberOriginal(titleId: string | undefined, lang: string | undefined): void {
+  const code = langCode(lang);
+  if (!titleId || !code) return;
+  loadOrigs();
+  if (origs.get(titleId) === code) return;
+  origs.delete(titleId);
+  origs.set(titleId, code);
+  while (origs.size > 600) origs.delete(origs.keys().next().value as string);
   try {
-    localStorage.setItem(CAT_KEY, JSON.stringify(Object.fromEntries(cats)));
+    localStorage.setItem(ORIG_KEY, JSON.stringify(Object.fromEntries(origs)));
   } catch {
     /* no storage */
   }
 }
-function categoryFor(titleId: string | undefined): TitleCategory | undefined {
+export function originalOf(titleId: string | undefined): string | undefined {
   if (!titleId) return undefined;
-  loadCats();
-  return (cats.get(titleId) || undefined) as TitleCategory | undefined;
+  loadOrigs();
+  return origs.get(titleId);
+}
+/** 'ja' from 'ja' / 'jpn' / 'Japanese'; undefined for unknown / no language */
+export function langCode(l: string | undefined): string | undefined {
+  const x = (l ?? '').trim().toLowerCase();
+  if (!x || ['xx', 'zxx', 'und', 'none', 'no language', 'unknown'].includes(x)) return undefined;
+  const byName = LANGUAGES.find((o) => o.label.toLowerCase() === x)?.code;
+  if (byName) return byName;
+  return /^[a-z]{2,3}$/.test(x) ? lang2(x) : undefined;
 }
 
-type RuleSettings = Pick<Settings, 'defaultAudioLang' | 'defaultSubtitleLang' | 'quality' | 'titlePrefs' | 'animeAudioLang' | 'animeSubtitleLang' | 'foreignFilms'>;
+type RuleSettings = Pick<Settings, 'defaultAudioLang' | 'defaultSubtitleLang' | 'quality' | 'titlePrefs' | 'originalLanguage'>;
 
-/** audio + subtitles from the category rule, or the profile defaults */
-export function baseLangs(s: Partial<RuleSettings>, cat?: TitleCategory): { audioLang: string; subtitleLang: string; source: 'anime' | 'foreign' | 'profile' } {
-  const audio = s.defaultAudioLang ?? 'en';
-  const subs = s.defaultSubtitleLang ?? 'off';
-  if (cat === 'anime') {
-    const a = s.animeAudioLang ?? 'ja';
-    const sb = s.animeSubtitleLang ?? 'en';
-    if (a !== RULE_DEFAULT || sb !== RULE_DEFAULT) return { audioLang: a === RULE_DEFAULT ? audio : a, subtitleLang: sb === RULE_DEFAULT ? subs : sb, source: 'anime' };
-  }
-  if (cat === 'foreign' && (s.foreignFilms ?? 'original') === 'original') {
-    // original audio needs subtitles in the language the viewer watches in
-    return { audioLang: ORIGINAL_AUDIO, subtitleLang: subs !== 'off' ? subs : audio !== ORIGINAL_AUDIO ? audio : 'en', source: 'foreign' };
-  }
-  return { audioLang: audio, subtitleLang: subs, source: 'profile' };
+/** the language the person watches in: their audio language ("Your language"), English when that is set to Original */
+export function yourLanguage(s: Partial<RuleSettings>): string {
+  const a = s.defaultAudioLang ?? 'en';
+  return a === ORIGINAL_AUDIO ? (s.defaultSubtitleLang && s.defaultSubtitleLang !== 'off' ? s.defaultSubtitleLang : 'en') : a;
 }
 
-export function effectivePrefs(s: Partial<RuleSettings>, titleId: string | undefined, cat: TitleCategory | undefined = categoryFor(titleId)): EffectivePrefs {
+/** audio + subtitles before this title's own choice: the original-language rule, or the profile's two defaults */
+export function baseLangs(s: Partial<RuleSettings>, original?: string): { audioLang: string; subtitleLang: string; source: 'original' | 'profile' } {
+  if (s.originalLanguage !== false) {
+    const mine = yourLanguage(s);
+    // until the original language is known, subtitles are offered in your language; the audio that plays settles it
+    return { audioLang: ORIGINAL_AUDIO, subtitleLang: original && lang3(original) === lang3(mine) ? 'off' : mine, source: 'original' };
+  }
+  return { audioLang: s.defaultAudioLang ?? 'en', subtitleLang: s.defaultSubtitleLang ?? 'off', source: 'profile' };
+}
+
+export function effectivePrefs(s: Partial<RuleSettings>, titleId: string | undefined, original: string | undefined = originalOf(titleId)): EffectivePrefs {
   const o: TitlePrefs = (titleId && s.titlePrefs?.[titleId]) || {};
-  const base = baseLangs(s, cat);
-  // picking the audio language yourself on this title drops the category's subtitles with it (English audio needs none)
-  const subsFollowCategory = o.audioLang === undefined || o.subtitleLang !== undefined || base.source === 'profile';
+  const base = baseLangs(s, original);
+  const ruled = base.source === 'original';
+  // a title's own audio choice keeps the rule's subtitles automatic (Japanese picked on a dub: subtitles on; English: off)
+  const autoSubs = ruled && o.subtitleLang === undefined;
+  const audioLang = o.audioLang ?? base.audioLang;
+  const subtitleLang =
+    o.subtitleLang ??
+    (autoSubs && o.audioLang !== undefined && o.audioLang !== ORIGINAL_AUDIO ? (lang3(o.audioLang) === lang3(yourLanguage(s)) ? 'off' : yourLanguage(s)) : base.subtitleLang);
   return {
-    audioLang: o.audioLang ?? base.audioLang,
-    subtitleLang: o.subtitleLang ?? (subsFollowCategory ? base.subtitleLang : (s.defaultSubtitleLang ?? 'off')),
+    audioLang,
+    subtitleLang,
     quality: o.quality ?? s.quality ?? 'auto',
     source: o.audioLang !== undefined || o.subtitleLang !== undefined ? 'title' : base.source,
+    ...(autoSubs ? { autoSubs: true } : {}),
   };
+}
+
+/** the audio language a fetch should prefer (POST /api/request `audioLang`): a title's own audio choice, or your language when the
+ *  original-language rule is off; undefined = the arr's own order (it already wants the original-language audio) */
+export function requestAudioLang(s: Partial<RuleSettings>, titleId: string): string | undefined {
+  const own = s.titlePrefs?.[titleId]?.audioLang;
+  const want = own ?? (s.originalLanguage === false ? s.defaultAudioLang ?? 'en' : undefined);
+  return want && want !== ORIGINAL_AUDIO ? want : undefined;
+}
+
+/**
+ * The subtitle language once the audio track that plays is known: with the rule on, subtitles in your language only when that
+ * audio isn't (a file without the original-language track plays your language: no subtitles). Otherwise the chosen setting.
+ */
+export function subtitleLangFor(eff: EffectivePrefs, s: Partial<RuleSettings>, audioLanguage: string | undefined, original?: string): string {
+  if (!eff.autoSubs) return eff.subtitleLang;
+  const heard = audioLanguage && lang3(audioLanguage) !== 'und' ? audioLanguage : original;
+  if (!heard) return eff.subtitleLang;
+  const mine = yourLanguage(s);
+  return lang3(heard) === lang3(mine) ? 'off' : mine;
+}
+
+/**
+ * The subtitle track to start with in a language: a full dialogue track before a Forced / "Signs & Songs" one (anime releases
+ * often list the signs-only English track first, which shows almost nothing over Japanese audio). -1 when there is none.
+ */
+export function pickSubtitleTrack(tracks: { index: number; language: string; label?: string; dup?: boolean }[], lang: string): number {
+  if (!lang || lang === 'off') return -1;
+  const same = tracks.filter((t) => !t.dup && lang3(t.language) === lang3(lang));
+  const partial = (t: { label?: string }) => /\b(forced|signs?|songs?)\b/i.test(t.label ?? '');
+  return (same.find((t) => !partial(t)) ?? same[0])?.index ?? -1;
+}
+
+/**
+ * The track to start on: a full track in the subtitle language; with subtitles off, only a FORCED track in the language being
+ * heard (the lines for foreign-language parts of a film, e.g. Spanish dialogue in an English film). A file's own "default" flags
+ * are never followed: nothing else shows unless picked.
+ */
+export function startSubtitleTrack(tracks: { index: number; language: string; label?: string; dup?: boolean }[], lang: string, audioLanguage: string | undefined): number {
+  const full = pickSubtitleTrack(tracks, lang);
+  if (full >= 0 || !audioLanguage || lang3(audioLanguage) === 'und') return full;
+  return tracks.find((t) => /\bforced\b/i.test(t.label ?? '') && lang3(t.language) === lang3(audioLanguage))?.index ?? -1;
 }
 
 const MAX_TITLES = 300;
@@ -114,7 +161,7 @@ const MAX_TITLES = 300;
 /** the settings with this title's override changed; an override equal to the profile default is dropped, the oldest titles fall off */
 export function withTitlePref<S extends Partial<RuleSettings>>(s: S, titleId: string, patch: TitlePrefs): S {
   const next: TitlePrefs = { ...(s.titlePrefs?.[titleId] ?? {}), ...patch };
-  const cb = baseLangs(s, categoryFor(titleId));
+  const cb = effectivePrefs({ ...s, titlePrefs: {} }, titleId);
   const base = { audioLang: cb.audioLang, subtitleLang: cb.subtitleLang, quality: s.quality ?? 'auto' };
   for (const k of Object.keys(next) as (keyof TitlePrefs)[]) if (next[k] === undefined || next[k] === base[k]) delete next[k];
   const all = { ...(s.titlePrefs ?? {}) };
@@ -123,6 +170,16 @@ export function withTitlePref<S extends Partial<RuleSettings>>(s: S, titleId: st
   const keys = Object.keys(all);
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX_TITLES))) delete all[k];
   return { ...s, titlePrefs: all };
+}
+
+/** per-title overrides without their subtitle picks (an override left empty goes) */
+export function dropSubtitlePicks(all: Record<string, TitlePrefs>): Record<string, TitlePrefs> {
+  const out: Record<string, TitlePrefs> = {};
+  for (const [k, v] of Object.entries(all)) {
+    const { subtitleLang: _drop, ...rest } = v;
+    if (Object.keys(rest).length) out[k] = rest;
+  }
+  return out;
 }
 
 /** the settings without this title's override */

@@ -35,9 +35,9 @@ export function langOpts(codes: string[] | undefined, cur: string): { v: string;
 }
 
 export type LangRow = { v: string; label: string; on: boolean };
-/** Audio: every audio language of the title, then Original */
-export function audioRows(audioCodes: string[] | undefined, cur: string): LangRow[] {
-  return [...langOpts(audioCodes, cur), { v: ORIGINAL_AUDIO, label: 'Original' }].map((o) => ({ ...o, on: o.v === cur }));
+/** Audio: every audio language of the title, then Original (named when the title's original language is known) */
+export function audioRows(audioCodes: string[] | undefined, cur: string, original?: string): LangRow[] {
+  return [...langOpts(audioCodes, cur), { v: ORIGINAL_AUDIO, label: original ? `Original (${langLabel(original)})` : 'Original' }].map((o) => ({ ...o, on: o.v === cur }));
 }
 /** Subtitles: Off, then every subtitle language of the title */
 export function subtitleRows(subtitleCodes: string[] | undefined, cur: string): LangRow[] {

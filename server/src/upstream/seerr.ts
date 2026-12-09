@@ -200,8 +200,10 @@ export interface SeerrCredit {
   character?: string;
   job?: string;
   department?: string;
-  /** TV cast: episodes (TMDB combined_credits `episode_count`; unverified that Seerr passes it through) */
+  /** TV: episodes this person is in (TMDB combined_credits `episode_count`; Seerr passes it through, checked 9 Dec 2026) */
   episodeCount?: number;
+  /** TV: the air date of this person's first episode. TMDB only: Seerr drops it (checked 9 Dec 2026) */
+  firstCreditAirDate?: string;
   mediaInfo?: SeerrMediaInfo;
 }
 

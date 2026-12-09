@@ -8,6 +8,7 @@ import { seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
 import { randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../../shared/facts';
+import { langCode, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
 import { SwrCache, TTL } from '../../../shared/swr';
 import { resolveNext } from '../../../shared/next-episode';
 import { decideNext, epRef } from '../../../shared/up-next-rules';
@@ -31,7 +32,8 @@ import { Spelling } from './spelling';
 import { discoverParams, discoverParamsFromQuery } from '../../../shared/search/discover';
 import { describeQuery, parseQuery } from '../../../shared/search/parse';
 import { personScore, rankAndGroup } from '../../../shared/search/rank';
-import { classifyCredit, knownFor as knownForCredits, labelOfDepartment, pickTitleCrew, summarizePerson } from '../../../shared/people';
+import { classifyCredit, dateCredit, isNonFiction, knownFor as knownForCredits, labelOfDepartment, mergeSameRole, pickTitleCrew, posthumousClass, sortCredits, summarizePerson, type CreditClass } from '../../../shared/people';
+import { tmdbCombinedCredits } from '../upstream/tmdb-credits';
 import type {
   BrowseFilters, BrowseResult, Credit, Episode, Genre, Lane, QualityLane, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCollaborator, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
   SportsEvent, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
@@ -46,6 +48,7 @@ import { PlayTokenStore, SessionStore } from '../security/sessions';
 import { PrewarmLedger } from '../playback/prewarm-ledger';
 import type { ClientClass } from '../../../shared/quality/caps';
 import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback/audiohls';
+import { fileSubSpec, WINDOW_CODECS } from '../playback/subwindow';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
@@ -136,6 +139,8 @@ export interface PlayToken {
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
   av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts' };
+  /** fast text subtitles (playback/subwindow.ts): the file as the BFF reads it, and each Jellyfin subtitle index's stream inside it ('s:N') */
+  subs?: { file: string; map: Record<number, string> };
 }
 
 export interface MultiAudio {
@@ -159,7 +164,8 @@ export interface PlayOptions {
   episodeId?: string;
   startSec?: number;
   audioIndex?: number;
-  /** the profile's / title's audio language (ISO 639-1); the best track in it is chosen when no audioIndex is given */
+  /** the profile's / title's audio language (ISO 639-1); the best track in it is chosen when no audioIndex is given.
+   *  'orig' = the title's original language (TMDB original_language; the file's default track when TMDB doesn't say) */
   audioLang?: string;
   subtitleIndex?: number;
   /** explicit choice: burn the selected subtitle into the picture (re-encodes video) */
@@ -1416,13 +1422,29 @@ export class LiveCatalog {
   }
 
   // ---------- people ----------
+  /** a person's filmography: TMDB itself when a read token is set (it carries each TV credit's own first-episode date), else Seerr */
+  private async personCredits(tmdbId: number, seerrUserId?: number): Promise<{ cast: SeerrCredit[]; crew: SeerrCredit[] }> {
+    const token = this.cfg.tmdbReadToken;
+    if (token) {
+      try {
+        return await this.cache.get(`seerr:combinedCredits:tmdb:${tmdbId}`, TTL.seerrPerson, () => tmdbCombinedCredits(this.cfg.tmdbApiBase, token, tmdbId));
+      } catch {
+        // TMDB unreachable: Seerr's copy (no per-episode dates) beats no page
+      }
+    }
+    return this.cs!.combinedCredits(tmdbId, seerrUserId);
+  }
+
   async person(s: Session, id: string): Promise<Person> {
     const pid = parsePersonId(id);
     if (!pid) throw new HttpError(400, 'Bad person id');
     if (pid.src === 'tmdb') {
       if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
-      const [p, credits, idx] = await Promise.all([this.cs!.person(pid.tmdbId, s.seerrUserId), this.cs!.combinedCredits(pid.tmdbId, s.seerrUserId), this.tmdbIndex()]);
-      const all: PersonCredit[] = [];
+      const [p, credits, idx] = await Promise.all([this.cs!.person(pid.tmdbId, s.seerrUserId), this.personCredits(pid.tmdbId, s.seerrUserId), this.tmdbIndex()]);
+      const life = { birthday: p.birthday, deathday: p.deathday };
+      const today = new Date().toISOString().slice(0, 10);
+      type Cls = PersonCredit & { cls: CreditClass };
+      const raw: Cls[] = [];
       const seen = new Set<string>();
       for (const [side, list] of [['cast', credits.cast], ['crew', credits.crew]] as const) {
         for (const c of list) {
@@ -1431,32 +1453,36 @@ export class LiveCatalog {
           const key = `${t.id}|${side}|${c.job ?? ''}|${c.character ?? ''}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          const cls = classifyCredit({ mediaType: c.mediaType, side, character: c.character, job: c.job, department: c.department, episodeCount: c.episodeCount, genres: t.genres });
-          all.push({
+          const { year, upcoming } = dateCredit(c, life, today);
+          const nonFiction = isNonFiction(t.genres, c.genreIds);
+          const cls = posthumousClass(classifyCredit({ mediaType: c.mediaType, side, character: c.character, job: c.job, department: c.department, episodeCount: c.episodeCount, genres: t.genres, genreIds: c.genreIds }), year, side, c.character, nonFiction, life);
+          raw.push({
             title: t, role: c.character || c.job || '', side, cls,
             department: cls.chip === 'directing' ? 'Directing' : cls.chip === 'writing' ? 'Writing' : side === 'crew' ? 'Production' : 'Acting',
             ...(c.episodeCount ? { episodeCount: c.episodeCount } : {}),
             ...(side === 'crew' && c.department ? { tmdbDepartment: c.department } : {}),
+            year, ...(upcoming ? { upcoming } : {}),
           });
         }
       }
+      const all: Cls[] = mergeSameRole(raw);
       if (s.profile.isKids) {
         const ok = new Map((await this.kidsSafe(s, all.map((c) => c.title))).map((t) => [t.id, t]));
         all.splice(0, all.length, ...all.filter((c) => ok.has(c.title.id)).map((c) => ({ ...c, title: ok.get(c.title.id)! })));
       }
-      all.sort((a, b) => b.title.year - a.title.year);
-      const prof = summarizePerson(all.map((c) => ({ title: c.title, cls: c.cls!, episodeCount: c.episodeCount })), p.knownForDepartment);
+      all.splice(0, all.length, ...sortCredits(all, 'newest', () => false));
+      const prof = summarizePerson(all, p.knownForDepartment, life);
       return {
         id, tmdbId: pid.tmdbId, name: p.name, knownFor: p.knownForDepartment ?? 'Acting',
         // a limited profile gets no outside biography text (it is written for adults and is not rating-checked)
         bio: s.profile.isKids ? '' : (p.biography ?? ''),
         born: [p.birthday, p.placeOfBirth].filter(Boolean).join(', ') || undefined, ...personFacts(p),
         photo: tmdbImg('h632', p.profilePath) ?? { kind: 'proc', seed: id, label: p.name, variant: 'person' }, credits: all,
-        roles: prof.primary, knownForTitles: knownForCredits(all.map((c) => ({ title: c.title, cls: c.cls! })), 3).map((c) => c.title.title),
+        roles: prof.primary, knownForTitles: knownForCredits(all, 3).map((c) => c.title.title),
       };
     }
     const item = await this.jf.item(s.token, s.userId, pid.itemId);
-    const titles = await this.jf.items(s.token, s.userId, { personIds: [pid.itemId], limit: 100 });
+    const titles = await this.jf.items(s.token, s.userId, { personIds: [pid.itemId], limit: 1000 });
     return {
       id, name: item.Name ?? '', knownFor: 'Acting', bio: item.Overview ?? '', photo: jfImg(item.Id, 'Primary', item.ImageTags?.Primary, 600) ?? { kind: 'proc', seed: id, label: item.Name ?? '', variant: 'person' },
       credits: titles.map((t) => ({ title: fromJellyfin(t), role: '', department: 'Acting' as const, side: 'cast' as const, cls: classifyCredit({ mediaType: t.Type === 'Series' ? 'tv' : 'movie', side: 'cast' }) })),
@@ -2682,6 +2708,14 @@ export class LiveCatalog {
    * Play. A live channel gets one retry when Jellyfin / the tuner answers 5xx (a tuner busy for a moment is common), and a second failure is
    * recorded in the channel's health (shared/channel-health.ts) so the guide can grey it. Everything else plays as it always did.
    */
+  /** a library title's original language (TMDB original_language via the cached Seerr detail), ISO 639-1 */
+  private async originalLanguageOf(s: Session, top: BaseItemDto): Promise<string | undefined> {
+    const tmdb = Number(top.ProviderIds?.Tmdb ?? 0);
+    if (!this.cs || !tmdb) return undefined;
+    const d = top.Type === BaseItemKind.Series ? await this.cs.tv(tmdb, s.seerrUserId) : top.Type === BaseItemKind.Movie ? await this.cs.movie(tmdb, s.seerrUserId) : undefined;
+    return langCode((d as { originalLanguage?: string } | undefined)?.originalLanguage);
+  }
+
   async play(s: Session, titleId: string, o: PlayOptions): Promise<PlaybackSession> {
     const pid = parseTitleId(titleId);
     const ch = pid?.src === 'jf' ? await this.jf.itemCached(s.token, s.userId, pid.itemId).then((it) => (it?.Type === BaseItemKind.TvChannel ? it : undefined), () => undefined) : undefined;
@@ -2755,6 +2789,7 @@ export class LiveCatalog {
     // TMDB decides which episode is next (season rollover, finale, unaired); runs alongside the rest of Play and is only waited for at the end
     const nextP = nextCtx ? this.reconcileNext(s, titleId, nextCtx, next).catch(() => next) : undefined;
     const item = itemId === top.Id ? top : await this.jf.itemCached(s.token, s.userId, itemId);
+    const originalP = o.audioLang === ORIGINAL_AUDIO && !o.extra && item.Type !== BaseItemKind.TvChannel ? withTimeout(this.originalLanguageOf(s, top).catch(() => undefined), 1500, undefined) : Promise.resolve(undefined);
     // security review 2026-10: kids playback is checked here too, not only by Jellyfin's parental rating (which lets
     // unrated items through): the title's certification must be known and within the ceiling; a channel must be one
     // of the profile's (kids) channels
@@ -2773,7 +2808,12 @@ export class LiveCatalog {
     // the audio track: chosen here and sent explicitly (Jellyfin would take the file's default track) — language first,
     // then object audio > lossless > lossy among what this device can play as is (shared/quality/audio.ts)
     const chosenSource = (chosenSourceId ? item.MediaSources?.find((m) => m.Id === chosenSourceId) : item.MediaSources?.[0]) ?? undefined;
-    const audioLangs = o.audioLang && /^[a-z]{2,3}$/i.test(o.audioLang) ? [o.audioLang] : s.audioLanguage ? [s.audioLanguage] : [];
+    // "Play in original language": the title's TMDB original_language (cached Seerr detail, usually warm from the title page);
+    // when TMDB doesn't answer in time, the file's own default track (releases flag the original language as default)
+    const original = await originalP;
+    const fileDefault = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).find((x) => x.Type === 'Audio' && x.IsDefault)?.Language ?? undefined;
+    const wantLang = o.audioLang === ORIGINAL_AUDIO ? original ?? langCode(fileDefault) : o.audioLang;
+    const audioLangs = wantLang && /^[a-z]{2,3}$/i.test(wantLang) ? [wantLang] : o.audioLang === ORIGINAL_AUDIO ? [] : s.audioLanguage ? [s.audioLanguage] : [];
     let audioChoice = o.audioIndex === undefined && item.Type !== BaseItemKind.TvChannel ? pickAudioTrack(audioTracksFromStreams(chosenSource?.MediaStreams ?? item.MediaStreams ?? []), caps, { languages: audioLangs }) : undefined;
     let audioIndex = o.audioIndex ?? audioChoice?.index;
     // subtitles: none unless the person picked a track (-1), so Jellyfin never burns in a default image track and
@@ -2943,6 +2983,21 @@ export class LiveCatalog {
     // position in it); duplicates there read "English · Dolby Atmos" / "English · Dolby Digital 5.1".
     const keepAudio = item.Type === BaseItemKind.TvChannel || protocol !== 'hls' || o.clientClass === 'tizen' ? undefined : distinctAudioTracks(audioTracksFromStreams(streams), caps, { keep: audioIndex ?? audioChoice?.index, carry: protocol === 'hls' && src.TranscodingUrl ? hlsCarryOf(src.TranscodingUrl) : undefined });
     const tracks = tracksFrom(item, streams, stream, src.Id, keepAudio);
+    // Fast text subtitles (server/src/playback/subwindow.ts): an embedded text track is served window by window from the file at the
+    // playback position, so a pick shows at once instead of after Jellyfin's whole-file extraction. Not for live TV or previews, nor a
+    // file this server cannot read itself (the player then keeps Jellyfin's full-file URL).
+    if (!isLive && !preview && src.Path && tracks.subs.some((t) => t.format === 'vtt') && (await access(src.Path).then(() => true, () => false))) {
+      const ptok = this.playTokens.get(token);
+      const map: Record<number, string> = {};
+      for (const t of tracks.subs) {
+        const spec = t.format === 'vtt' && WINDOW_CODECS.has((t.codec ?? '').toLowerCase()) ? fileSubSpec(streams, t.index) : undefined;
+        if (!spec) continue;
+        map[t.index] = spec;
+        t.cues = `${streamBase}/evsiu/s/${t.index}`;
+      }
+      if (ptok && Object.keys(map).length) ptok.subs = { file: src.Path, map };
+      else for (const t of tracks.subs) delete t.cues;
+    }
     // Gapless audio languages: a transcoded (HLS) play of a file with 2+ audio tracks is served as ONE master playlist with
     // every language as its own rendition (server/src/playback/audiohls.ts), so switching language never reloads the stream.
     // Skipped for live TV, direct play, previews/trailers, Samsung's AVPlay (its own audio picker), a file this server cannot read itself, and MULTI_AUDIO=off.
@@ -2975,7 +3030,7 @@ export class LiveCatalog {
     if (!isLive && item.Type !== BaseItemKind.TvChannel) {
       // which audio track was asked for and which one Jellyfin put in the stream URL (one line per Play), and whether the BFF AAC sidecar
       // (audiohls: every language as its own rendition) carries the audio, or why not — enough to diagnose a silent stream from the logs
-      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached, cacheKind: hlsHit ? 'hls' : directHit ? 'direct' : null, audiohls: multiGate === 'ok', multiAudio: multiGate, audioTracks: tracks.audio.length, clientClass: o.clientClass ?? null, prestart: prestartState }));
+      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, ...(o.audioLang === ORIGINAL_AUDIO ? { original: original ?? null } : {}), sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached, cacheKind: hlsHit ? 'hls' : directHit ? 'direct' : null, audiohls: multiGate === 'ok', multiAudio: multiGate, audioTracks: tracks.audio.length, clientClass: o.clientClass ?? null, prestart: prestartState }));
     }
     const tpInfo = item.Trickplay?.[src.Id] ?? Object.values(item.Trickplay ?? {})[0];
     const tpWidth = tpInfo ? Object.keys(tpInfo).map(Number).sort((a, b) => a - b).find((w) => w >= 240) ?? Number(Object.keys(tpInfo)[0]) : undefined;
@@ -3059,6 +3114,7 @@ export class LiveCatalog {
       burnedInSubtitles: !!o.burnInSubtitles && (src.TranscodingUrl ?? '').includes('SubtitleMethod=Encode'),
       headCached: !!head,
       audioChoice: audioChoice ? { index: audioChoice.index, reason: audioChoice.reason, mode: audioChoice.mode } : undefined,
+      ...(original ? { originalLanguage: original } : {}),
       ...(isLive ? { ephemeral: true, live: await liveP, ...(liveUp && this.liveStartSafe?.(item.Name ?? '') ? { liveSafeStart: true } : {}), ...(liveUp && remoteCap && Number.isFinite(remoteCap) ? { liveLinkCapMbps: remoteCap } : {}) } : {}),
     };
   }

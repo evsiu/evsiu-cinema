@@ -2,6 +2,8 @@ import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useM
 import { useLocation, useNavigate, type NavigateOptions, type To } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { isTvLayout } from '../app/layout';
+import { AdMemory } from '../../../shared/ad-breaks';
+import { playTargetKey } from './playTarget';
 
 /**
  * The player, kept alive outside the route so it can shrink into a floating mini player while you browse.
@@ -16,7 +18,10 @@ export interface PlayRoute {
   /** the player reports whether there is something worth keeping (a picture on screen) */
   report: (ready: boolean) => void;
   ctl: { current: { toggle: () => void; seekBy: (d: number) => void; pip: () => void } | null };
+  /** the ads already shown, kept across the players of one sitting (a zap back to a channel or the next episode does not replay a pre-roll) */
+  adMem: AdMemory;
 }
+
 
 const Ctx = createContext<PlayRoute | null>(null);
 export const usePlayRoute = (): PlayRoute | null => useContext(Ctx);
@@ -62,7 +67,8 @@ export function PlayDockHost(): ReactNode {
   miniRef.current = mini;
   const dockRef = useRef(dock);
   dockRef.current = dock;
-  const close = useCallback(() => { setMini(false); setDock(null); ready.current = false; }, []);
+  const adMem = useRef(new AdMemory());
+  const close = useCallback(() => { setMini(false); setDock(null); ready.current = false; adMem.current = new AdMemory(); }, []);
   const nav = useCallback((to: To | number, opts?: NavigateOptions) => {
     if (miniRef.current) {
       if (typeof to === 'number') return close();                        // "back" from a docked player means close it
@@ -77,7 +83,7 @@ export function PlayDockHost(): ReactNode {
   const route = useMemo<PlayRoute | null>(() => {
     if (!dock) return null;
     const m = /^\/play\/([^/]+)/.exec(dock.pathname);
-    return { id: m ? decodeURIComponent(m[1]) : undefined, qs: new URLSearchParams(dock.search), nav, mini, report, ctl };
+    return { id: m ? decodeURIComponent(m[1]) : undefined, qs: new URLSearchParams(dock.search), nav, mini, report, ctl, adMem: adMem.current };
   }, [dock, nav, mini, report]);
 
   // the corner player stops with the app: sign-out / profile switch land on /profiles
@@ -99,7 +105,7 @@ export function PlayDockHost(): ReactNode {
   return (
     <div ref={host} className={`play-host${mini ? ' mini' : ''}`} data-testid={mini ? 'mini-player' : undefined}>
       <Ctx.Provider value={route}>
-        <Suspense fallback={null}><PlayerPage /></Suspense>
+        <Suspense fallback={null}><PlayerPage key={playTargetKey(dock.pathname, dock.search)} /></Suspense>
       </Ctx.Provider>
       {mini && (
         <div className="pd-ui">
