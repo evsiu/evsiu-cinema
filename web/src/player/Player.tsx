@@ -1,4 +1,5 @@
 import { disablePlatformAudio } from '../quality/detect';
+import { clockMarks, clockRenders } from './clockTick';
 import { useMediaSession } from './mediaSession';
 import { AdBreak } from './AdBreak';
 import { bestAudio, type AudioRendition } from './audioPick';
@@ -2517,6 +2518,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const fourK = fourKOffer(session);
   const tp = session.trickplay;
   const scrubPos = scrub ?? t;
+  /** something on screen shows or follows the clock: the controls, a paused frame, a panel, the strip, the corner player, the Up Next card (its countdown) */
+  const clockShown = controls || !playing || !!panel || strip || mini || scrub !== null || nearEnd;
+  useEffect(() => {
+    // the controls came back: show where the picture is now, not up to a second ago
+    const v = video.current;
+    if (clockShown && v && Number.isFinite(v.currentTime) && v.currentTime !== tRef.current) setT(v.currentTime);
+  }, [clockShown]); // eslint-disable-line react-hooks/exhaustive-deps
   const tile = tp ? trickplayTile(scrubPos, tp) : null;
   // the bar spans the film, or (live) the window the relay can still rewind into
   const lo = session.live ? win?.a ?? 0 : 0;
@@ -2556,7 +2564,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
   media.current = {
     timeupdate: (v) => {
-      setT(v.currentTime);
+      // the clock re-renders the whole player: 4 a second while something shows it, else once a second and at every mark (clockTick.ts)
+      if (session.live || clockRenders(tRef.current, v.currentTime, clockShown, clockMarks(session.segments, dur, creditsAt))) setT(v.currentTime);
       if (v.currentTime > 0 && Number.isFinite(v.currentTime)) knownPos.current = v.currentTime;
       if (session.live && v.seekable.length) {
         const a = v.seekable.start(0);

@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { checkPlan, canDownloadProfile, planDownload, stateFor, storageReserve, summarize } from '../../web/src/downloads/plan';
+import { checkPlan, canDownloadProfile, planDownload, smallerThatFits, stateFor, storageReserve, summarize } from '../../web/src/downloads/plan';
 import type { LocalDownload } from '../../web/src/downloads/store';
 import type { Episode, TitleDetail } from '../../shared/types';
 
@@ -21,14 +21,19 @@ describe('planDownload', () => {
     expect(p.targets).toHaveLength(1);
     expect(p.bytes).toBeGreaterThan(2e9); // 2 h at 3 Mbps + audio
   });
-  it('a season takes only aired episodes that are on the NAS and says what it left out', () => {
+  it('a season takes every aired episode; one not on the NAS is fetched there first; unaired ones are left out', () => {
     const p = planDownload(show, { kind: 'season', season: 1 }, 'small', Date.parse('2026-11-06'));
-    expect(p.targets.map((t) => t.episodeId)).toEqual(['s1e1', 's1e2']);
+    expect(p.targets.map((t) => t.episodeId)).toEqual(['s1e1', 's1e2', 's1e3']);
+    expect(p.targets.map((t) => !!t.fetch)).toEqual([false, false, true]);
     expect(p.notOnNas).toBe(1);
     expect(p.notOut).toBe(1);
   });
+  it('a film not on the NAS is fetched first; an unavailable one is never offered', () => {
+    expect(planDownload({ ...movie, availability: { state: 'ondemand' } } as TitleDetail, { kind: 'movie' }, 'small').targets[0]!.fetch).toBe(true);
+    expect(planDownload({ ...movie, availability: { state: 'unavailable' } } as TitleDetail, { kind: 'movie' }, 'small').targets).toHaveLength(0);
+  });
   it('"all" spans every season; one episode is just that one', () => {
-    expect(planDownload(show, { kind: 'all' }, 'small').targets.map((t) => t.label)).toEqual(['S1 E1', 'S1 E2', 'S2 E1', 'S2 E2']);
+    expect(planDownload(show, { kind: 'all' }, 'small').targets.map((t) => t.label)).toEqual(['S1 E1', 'S1 E2', 'S1 E3', 'S2 E1', 'S2 E2']);
     expect(planDownload(show, { kind: 'episode', episodeId: 's2e2' }, 'small').targets).toHaveLength(1);
   });
   it('quality changes the estimate', () => {
@@ -70,7 +75,25 @@ describe('state per film / episode', () => {
     expect(stateFor([], 'm', undefined, new Set(['m|']))).toEqual({ kind: 'working', progress: 0 });
   });
   it('summarize counts', () => {
-    expect(summarize(['s1e1', 's1e2', 's2e1', 's2e2'].map((e) => stateFor(items, 'show', e)))).toEqual({ done: 1, working: 1, failed: 1, total: 4 });
+    expect(summarize(['s1e1', 's1e2', 's2e1', 's2e2'].map((e) => stateFor(items, 'show', e)))).toEqual({ done: 1, working: 1, paused: 0, failed: 1, total: 4 });
+  });
+  it('a paused copy says so, and whether it ran out of space', () => {
+    const p = { ...local('show', 's2e2', 'paused', 0.5), reason: 'space' as const };
+    expect(stateFor([p], 'show', 's2e2')).toEqual({ kind: 'paused', progress: 0.5, id: 'shows2e2', space: true });
+  });
+});
+
+describe('smaller size offer when space runs short', () => {
+  it('offers the best smaller quality that fits, or nothing', () => {
+    const plan = planDownload(movie, { kind: 'movie' }, 'high');
+    const quota = 100e9;
+    const smallBytes = planDownload(movie, { kind: 'movie' }, 'small').bytes;
+    const stdBytes = planDownload(movie, { kind: 'movie' }, 'standard').bytes;
+    const roomFor = (n: number) => ({ quota, used: quota - storageReserve(quota) - n });
+    expect(smallerThatFits(plan, 'high', roomFor(stdBytes))).toMatchObject({ quality: 'standard' });
+    expect(smallerThatFits(plan, 'high', roomFor(smallBytes))).toMatchObject({ quality: 'small' });
+    expect(smallerThatFits(plan, 'high', roomFor(smallBytes - 1))).toBeNull();
+    expect(smallerThatFits(plan, 'small', roomFor(1e12))).toBeNull();
   });
 });
 
