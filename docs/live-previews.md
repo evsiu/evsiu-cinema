@@ -65,7 +65,7 @@ the fallback today.
    tile rendition (`trimMasterToTile`): best H.264 up to 5 Mbit/s, a rung of at most 540p preferred (`pickTileRung`, shared with the client). Native-HLS players cannot cap levels themselves.
 5. `PreviewVideo`: muted / inline attributes set before `play()`, hls.js capped at the same rung with a short buffer (8 s); first painted frame (`requestVideoFrameCallback`, else the clock moving)
    fades the picture in; `waiting` for 1.2 s hides it again.
-6. Failure paths all end in the still and free the decoder: fatal hls.js error, `error` event, no painted frame in 9 s, a stall longer than 15 s, a refused `play()`.
+6. Failure paths all end in the still and free the decoder: fatal hls.js error, `error` event, no painted frame in 14 s (longer than the server's 12 s start-up race), a stall longer than 15 s, a refused `play()`.
    The tile is retried after 30 s.
 
 ## Defects fixed in this pass
@@ -80,6 +80,19 @@ the fallback today.
 - Hover / touch priority: the tile the pointer is on takes the slot first (strip + rail); on TVs focus does.
 - VOD trailers from the NAS (`Preview.tsx`) asked `canPlayType('application/vnd.apple.mpegurl')` directly: current Chrome answers "maybe" and then cannot demux TS, so the trailer died. It now uses the player's `needsHlsJs` rule.
 - Tile rung: 720p-class (4.5 Mbit/s) was decoded for a ~400 px tile; now a 480p-class rung is preferred, and the master is trimmed so Safari / Tizen / webOS do not start on or adapt up to 1080p.
+
+## Defects fixed 9 Dec (tiles that "don't always work")
+
+Found by sweeping 70 free channels through the real strip on the live NAS (Edge, desktop and Fire TV paths).
+- Pluto TV `ts_aes` channels (Crunchyroll, South Park Coleccion, ...) never played, in a tile OR full screen: their CDN labels the AES key
+  `application/vnd.apple.mpegurl` and gzips it, so the relay parsed the key as a playlist and answered `502 Not a playlist`. The file name now
+  decides (`isPlaylistResponse`: `.key` / `.ts` / ... are media), the key goes out as `application/octet-stream`, and a decoded gzip body is never
+  sent (or cached) with the encoded content-length (`expectedLength`).
+- Chromium can present the first frame before the element reaches HAVE_CURRENT_DATA; the one `requestVideoFrameCallback` then found
+  readyState 1 and was never re-armed, so a tile that played without stalling stayed on its logo and gave up. The watch now goes on frame by
+  frame (and `timeupdate` re-arms it) until the picture is on.
+- A failed session start (`/api/play` blip) was retried only when the set of wanted tiles changed, i.e. never on a desktop strip or a focused TV
+  tile: now retried after 2 s and 6 s while the tile is still wanted.
 
 ## Server-made thumbnails for devices with no decoder
 

@@ -103,6 +103,17 @@ export function rewritePlaylist(text: string, base: string, link: (absolute: str
   return out.join('\n');
 }
 
+/** media (never playlist) file names: an origin that labels its AES key or a segment `application/vnd.apple.mpegurl` (Pluto TV's ts_aes keys do) must not be parsed as a playlist */
+const MEDIA_EXT = /\.(key|ts|aac|ac3|ec3|eac3|mp3|mp4|m4s|m4a|m4v|cmfv|cmfa|vtt|webvtt|srt|bin)$/i;
+/** does this upstream answer hold a playlist? The file name decides when it says so; the content type only for names that say nothing (`/playlist?id=`) */
+export const isPlaylistResponse = (pathname: string, contentType: string | null): boolean =>
+  /\.m3u8?$/i.test(pathname) || (!MEDIA_EXT.test(pathname) && /mpegurl|m3u/i.test(contentType ?? ''));
+/** the content type the player is handed for a media answer: a mislabelled key / segment gets a neutral one (a player that trusts the label would read it as text) */
+export const mediaContentType = (pathname: string, contentType: string | null): string | null =>
+  /mpegurl|m3u/i.test(contentType ?? '') && MEDIA_EXT.test(pathname) ? (/\.key$/i.test(pathname) ? 'application/octet-stream' : 'video/mp2t') : contentType;
+/** the byte length a body must have, or 0 when it can't be checked: fetch() hands over the DECODED body of a gzip / br answer, whose content-length is the encoded size */
+export const expectedLength = (headers: Headers): number => (headers.get('content-encoding') ? 0 : Number(headers.get('content-length')) || 0);
+
 export const looksLikePlaylist = (_contentType: string | null, head: string): boolean => head.trimStart().startsWith('#EXTM3U'); // the body decides: an origin's empty or error page sent as mpegurl is not a playlist
 
 /** Small in-memory segment cache: playlists trigger a read-ahead of the newest segments, so the player's request is
