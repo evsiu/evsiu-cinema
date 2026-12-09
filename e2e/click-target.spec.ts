@@ -146,3 +146,36 @@ for (const [name, size] of Object.entries(SIZES)) {
     expect([...new Set(bad)]).toEqual([]);
   });
 }
+
+// 9 Dec 2026, Fire TV: the ring sat on Severance (Ready to play) and OK opened The Greatest, a tile in a row above. OK on a tile went to
+// "the first lit tile in the page", so any tile above that still showed a stale highlight took the press. OK now presses the tile the
+// D-pad engine is on, whatever else on the page looks lit.
+test('OK opens the tile the ring is on, even when a tile in a row above still looks lit', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page, '?layout=tv');
+  // down the page until the ring is on a poster card with another poster card above it in the page
+  let ring: string | null = null;
+  for (let i = 0; i < 14 && !ring; i++) {
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(350);
+    ring = await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('[data-focused="true"]');
+      const id = el?.getAttribute('data-testid') ?? '';
+      if (!el || !el.hasAttribute('data-hold') || !id.startsWith('card-')) return null;
+      const all = Array.from(document.querySelectorAll<HTMLElement>('[data-hold][data-testid^="card-"]'));
+      return all.findIndex((c) => c.getAttribute('data-testid') !== id) < all.indexOf(el) ? id : null;
+    });
+  }
+  expect(ring, 'reached a poster row below another poster row').toBeTruthy();
+  // a stale highlight on a different tile earlier in the page (what the Fire TV showed)
+  const stale = await page.evaluate((r) => {
+    const el = Array.from(document.querySelectorAll<HTMLElement>('[data-hold][data-testid^="card-"]')).find((c) => c.getAttribute('data-testid') !== r)!;
+    el.setAttribute('data-focused', 'true');
+    el.classList.add('is-focused');
+    return el.getAttribute('data-testid');
+  }, ring);
+  expect(stale).not.toBe(ring);
+  await page.keyboard.press('Enter');
+  const id = ring!.replace(/^card-/, '');
+  await expect(page).toHaveURL(new RegExp(`/title/(movie|show)/${id}$`));
+});
