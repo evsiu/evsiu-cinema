@@ -132,6 +132,11 @@ export function suspectJellyfinPlayed(row: LedgerRow | undefined, jfPlayedAt: nu
   return Math.abs(jfPlayedAt - row.updatedAt) <= windowMs;
 }
 
+/** the ledger last heard of this title from this app's own player, part-way (not finished by the app's rules) */
+export function partWayByReport(row: LedgerRow | undefined, rules = LEDGER_RESUME): boolean {
+  return !!row && !row.played && row.source === 'report' && row.positionSec > 0 && !finished(row.positionSec, row.durationSec, rules, row.creditsAtSec);
+}
+
 /** Apply one event to the stored row (or create it). Pure. */
 export function mergeProgress(prev: LedgerRow | undefined, profile: string, ev: LedgerEvent, rules = LEDGER_RESUME): LedgerRow {
   const base: LedgerRow = prev ?? { profile, key: ev.key, kind: ev.kind, positionSec: 0, played: false, updatedAt: 0, source: ev.source, hidden: false };

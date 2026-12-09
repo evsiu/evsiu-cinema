@@ -9,7 +9,7 @@ import type { BaseItemDto } from '../upstream/jellyfin';
 import { resumeStart } from '../../../shared/resume';
 import { holdResumePoint, mapResumePosition, reachedResumePoint, serverStamp } from '../../../shared/resume-guard';
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { acceptReport, staleSecondScreen, suspectJellyfinPlayed, episodeKey, episodeKeys, keepEntries, movieKey, needsWriteBack, parseKey, resumable, rowActivity, showPlace, titleKeyOf, userDataFor, type KeepEntry, type LedgerEvent, type LedgerRow, type ShowPlace } from '../../../shared/ledger';
+import { acceptReport, partWayByReport, staleSecondScreen, suspectJellyfinPlayed, episodeKey, episodeKeys, keepEntries, movieKey, needsWriteBack, parseKey, resumable, rowActivity, showPlace, titleKeyOf, userDataFor, type KeepEntry, type LedgerEvent, type LedgerRow, type ShowPlace } from '../../../shared/ledger';
 import type { JellyfinAdapter } from '../upstream/jellyfin';
 import type { ProgressLedger } from '../state';
 import type { IndexedItem } from './tmdbindex';
@@ -245,6 +245,21 @@ export class ProgressService {
     const evs: LedgerEvent[] = [];
     const seen = new Map<string, string>();
     const suspects: { profile: string; key: string; itemId: string; at: number }[] = [];
+    // a Played mark that came long after this app's last part-way report: genuine only if some OTHER Jellyfin client stopped it. Stops
+    // through this app always carry a position (Jellyfin then never calls it complete before the end), so a mark whose every stop is this
+    // app's own client is a play opened without the app's reports (a probe, a crashed player) that Jellyfin closed with no position
+    const lateMarks = played.filter((it) => {
+      const meta = this.metaFor(it, it.SeriesId ? series.get(it.SeriesId) : undefined);
+      const row = meta && this.ledger.get(profile, meta.key);
+      const at = Date.parse(it.UserData?.LastPlayedDate ?? '');
+      return !!row && !!at && it.UserData?.Played && !suspectJellyfinPlayed(row, at) && partWayByReport(row) && at > row.updatedAt;
+    });
+    const oldest = Math.min(...lateMarks.map((it) => this.ledger.get(profile, this.metaFor(it, it.SeriesId ? series.get(it.SeriesId) : undefined)!.key)!.updatedAt));
+    const stops = lateMarks.length && this.jf.playbackStops ? await this.jf.playbackStops(oldest).catch(() => undefined) : undefined;
+    const appOnly = (itemId: string) => {
+      const c = stops?.get(itemId.replace(/-/g, '').toLowerCase());
+      return !!c && c.app > 0 && c.other === 0;
+    };
     for (const it of [...res, ...played]) {
       const meta = this.metaFor(it, it.SeriesId ? series.get(it.SeriesId) : undefined);
       if (!meta || !it.Id) continue;
@@ -256,7 +271,7 @@ export class ProgressService {
       const pos = secs(ud?.PlaybackPositionTicks);
       if (pos > 0) evs.push({ ...this.ev(meta, at, 'jellyfin'), positionSec: pos, itemId: it.Id });
       // a Played mark Jellyfin set while this app had the title part-way is a stop artefact, not a finish (shared/ledger suspectJellyfinPlayed)
-      if (ud?.Played && suspectJellyfinPlayed(this.ledger.get(profile, meta.key), at)) {
+      if (ud?.Played && (suspectJellyfinPlayed(this.ledger.get(profile, meta.key), at) || (lateMarks.includes(it) && appOnly(it.Id)))) {
         suspects.push({ profile, key: meta.key, itemId: it.Id, at });
         this.suspectPlayed.push({ profile, key: meta.key, itemId: it.Id, at });
         if (this.suspectPlayed.length > 200) this.suspectPlayed.shift();

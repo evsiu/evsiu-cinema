@@ -489,6 +489,32 @@ export class JellyfinAdapter {
     return (await getUserDataApi(this.api(token)).updateItemUserData({ itemId, userId, updateUserItemDataDto: d })).data;
   }
 
+  /**
+   * Who stopped each item since `sinceMs`, from Jellyfin's activity log ("<user> has finished playing <item> on <client>"): per item id,
+   * how many stops came through this app ("evsiu Media") and how many through any other client. Server API key; undefined when the log
+   * can't be read (the caller then keeps its old rule).
+   */
+  async playbackStops(sinceMs: number, limit = 2000): Promise<Map<string, { app: number; other: number }> | undefined> {
+    if (!this.cfg.jellyfinApiKey) return undefined;
+    try {
+      const r = await this.http.get<{ Items?: { ItemId?: string | null; Type?: string; Name?: string }[] }>(`${this.cfg.jellyfinUrl.replace(/\/$/, '')}/System/ActivityLog/Entries`, {
+        params: { minDate: new Date(sinceMs).toISOString(), hasUserId: true, limit }, headers: { Authorization: this.authHeader(this.cfg.jellyfinApiKey) }, timeout: 8000,
+      });
+      const out = new Map<string, { app: number; other: number }>();
+      for (const e of r.data.Items ?? []) {
+        if (!e.ItemId || !/PlaybackStopped$/.test(e.Type ?? '')) continue;
+        const id = e.ItemId.replace(/-/g, '').toLowerCase();
+        const c = out.get(id) ?? { app: 0, other: 0 };
+        if (/ on evsiu Media$/.test(e.Name ?? '')) c.app++;
+        else c.other++;
+        out.set(id, c);
+      }
+      return out;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** a user's resumable or played movies/episodes (ledger import on login) */
   async progressItems(token: string, userId: string, filter: 'resumable' | 'played', limit = 2000): Promise<BaseItemDto[]> {
     const r = await getLibraryApi(this.api(token)).getItems({

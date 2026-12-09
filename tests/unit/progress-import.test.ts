@@ -52,4 +52,31 @@ describe('importFromJellyfin', () => {
     await svc.importFromJellyfin('u1', 'key', true);
     expect(st.ledger.get('u1', 'movie:tmdb:1')?.played).toBe(true);
   });
+  it('does not adopt a late Played mark when every stop came through this app (a play opened without its reports, 9 Dec Spider-Man)', async () => {
+    const st = new StateDb(join(mkdtempSync(join(tmpdir(), 'pi-')), 's.db'));
+    const t = Date.parse('2026-12-08T19:20:00Z');
+    st.ledger.record('u1', { key: 'movie:tmdb:1', kind: 'movie', tmdb: 1, positionSec: 870, durationSec: 8700, at: t, source: 'report', itemId: 'm1' });
+    const film = { Id: 'm1', Type: 'Movie', Name: 'Spider-Man', ProviderIds: { Tmdb: '1' }, UserData: { Played: true, LastPlayedDate: '2026-12-09T19:16:52Z' } };
+    const writes: unknown[] = [];
+    const jf = {
+      progressItems: async (_t: string, _u: string, f: string) => (f === 'played' ? [film] : []), providerIds: async () => new Map(),
+      playbackStops: async () => new Map([['m1', { app: 3, other: 0 }]]), writeUserData: async (...a: unknown[]) => void writes.push(a),
+    };
+    const svc = new ProgressService(jf as never, st.ledger, 'key', () => t + 24 * 3_600_000);
+    await svc.importFromJellyfin('u1', 'key', true);
+    expect(st.ledger.get('u1', 'movie:tmdb:1')?.played).toBe(false);
+    expect(st.ledger.get('u1', 'movie:tmdb:1')?.positionSec).toBe(870);
+    expect(svc.suspectPlayed).toHaveLength(1);
+  });
+
+  it('adopts it when another Jellyfin client stopped the title', async () => {
+    const st = new StateDb(join(mkdtempSync(join(tmpdir(), 'pi-')), 's.db'));
+    const t = Date.parse('2026-12-08T19:20:00Z');
+    st.ledger.record('u1', { key: 'movie:tmdb:1', kind: 'movie', tmdb: 1, positionSec: 870, durationSec: 8700, at: t, source: 'report', itemId: 'm1' });
+    const film = { Id: 'm1', Type: 'Movie', Name: 'Spider-Man', ProviderIds: { Tmdb: '1' }, UserData: { Played: true, LastPlayedDate: '2026-12-09T19:16:52Z' } };
+    const jf = { progressItems: async (_t: string, _u: string, f: string) => (f === 'played' ? [film] : []), providerIds: async () => new Map(), playbackStops: async () => new Map([['m1', { app: 1, other: 1 }]]) };
+    const svc = new ProgressService(jf as never, st.ledger, 'key', () => t + 24 * 3_600_000);
+    await svc.importFromJellyfin('u1', 'key', true);
+    expect(st.ledger.get('u1', 'movie:tmdb:1')?.played).toBe(true);
+  });
 });
