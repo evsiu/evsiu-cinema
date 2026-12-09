@@ -188,6 +188,7 @@ Sportarr, *full sync*. Every torrent indexer gets **Minimum Seeders 3** (raised 
 | `--vfs-cache-mode full`, `--cache-dir /cache` (NVMe XFS) | | F | needed for seeking; README decision |
 | `--vfs-cache-max-size 200G --vfs-cache-max-age 48h --vfs-cache-min-free-space 20G` | | J | holds whole pre-warmed remuxes for the evening line |
 | `--vfs-read-chunk-size 32M --vfs-read-chunk-size-limit 32M` | | J | README; fixed chunks match NzbDav's article fetches |
+| `--vfs-read-chunk-streams 4` | | J | 9 Dec 2026 live: a cold read of a 42 GB 4K file ran ~10 MB/s on one stream and ~32 MB/s on four, so seeks into unread parts of big 4K files took 4-23 s. Four chunks are fetched in parallel |
 | `--buffer-size 64M --vfs-read-ahead 256M` | | J | README decision. NzbDav's guide suggests `--buffer-size 0M` to avoid double caching; 64 MB × open files is bounded anonymous memory (~0.5 GB, inside rclone's 2 GB limit) |
 | `--dir-cache-time 30s --poll-interval 0` | | J | new imports appear within 30 s; WebDAV has no change polling |
 | **`--links`**, **`--use-cookies`** | | F | **required by NzbDav** (symlinks; no re-auth per request — NzbDav setup guide). *Missing from the flags in docs/playback.md; added here* |

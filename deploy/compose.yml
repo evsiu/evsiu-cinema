@@ -251,7 +251,7 @@ services:
         --uid ${PUID:-568} --gid ${PGID:-568} --umask 002
         --vfs-cache-mode full --cache-dir /cache
         --vfs-cache-max-size ${VFS_CACHE_MAX_GB:-200}G --vfs-cache-max-age 48h --vfs-cache-min-free-space 20G
-        --vfs-read-chunk-size 32M --vfs-read-chunk-size-limit 32M
+        --vfs-read-chunk-size 32M --vfs-read-chunk-size-limit 32M --vfs-read-chunk-streams 4
         --buffer-size 64M --vfs-read-ahead 256M
         --dir-cache-time 30s --poll-interval 0
         --log-level INFO
