@@ -8,6 +8,8 @@ import { attachStream } from '../player/hls';
 import { FIRST_FRAME_BUDGET_MS, pickPreviewLevel } from './livePreviewPlan';
 import { noteAutoplayBlocked, useDocVisible, usePreviewGrant, usePreviewPolicy } from './previewBudget';
 
+/** when a failed session start is tried again (ms after each failure) */
+const START_RETRIES = [2_000, 6_000];
 /** a stall (waiting without recovering) this long drops the tile back to its still and frees the decoder */
 const STALL_FAIL_MS = 15_000;
 
@@ -95,16 +97,22 @@ export function PreviewVideo({ session, onFail, onFrame, sound }: { session: Pla
     v.disablePictureInPicture = true;
     (v as HTMLVideoElement & { disableRemotePlayback?: boolean }).disableRemotePlayback = true;
     type RvfcVideo = HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
-    const shown = () => {
-      if (dead || !(v.videoWidth > 0) || v.readyState < 2) return;
+    /** the picture is on (cleared by a stall): while it is off, every presented frame is a chance to turn it on */
+    let on = false;
+    const shown = (): boolean => {
+      if (dead || !(v.videoWidth > 0) || v.readyState < 2) return false;
       clearTimeout(deadTimer);
       if (!framed) {
         framed = true;
         cb.current.onFrame?.(Date.now() - t0);
       }
+      on = true;
       setLive(true);
+      return true;
     };
-    // a frame the compositor has presented; engines without it (older WebViews) accept a moving clock with a decoded size
+    // a frame the compositor has presented; engines without it (older WebViews) accept a moving clock with a decoded size.
+    // Chromium can present the first frame BEFORE the element reports HAVE_CURRENT_DATA: that callback finds readyState 1 and the next
+    // 'playing' may never come (a stream that starts and never stalls), so the watch goes on frame by frame until the picture is shown.
     const arm = () => {
       if (armed || dead) return;
       const r = (v as RvfcVideo).requestVideoFrameCallback;
@@ -112,7 +120,7 @@ export function PreviewVideo({ session, onFail, onFrame, sound }: { session: Pla
         armed = true;
         r.call(v, () => {
           armed = false;
-          shown();
+          if (!shown()) arm();
         });
       }
     };
@@ -123,14 +131,16 @@ export function PreviewVideo({ session, onFail, onFrame, sound }: { session: Pla
       if (!(v as RvfcVideo).requestVideoFrameCallback && v.currentTime > 0) shown();
     };
     const onTime = () => {
-      if (!(v as RvfcVideo).requestVideoFrameCallback && v.currentTime > 0.05) shown();
+      if (!(v as RvfcVideo).requestVideoFrameCallback) {
+        if (v.currentTime > 0.05) shown();
+      } else if (!on) arm();
     };
     const onWaiting = () => {
       clearTimeout(stallTimer);
-      stallTimer = setTimeout(() => setLive(false), 1_200);
+      stallTimer = setTimeout(() => ((on = false), setLive(false)), 1_200);
       // a stall that does not recover is a dead stream: give the decoder back instead of holding it on a frozen tile
       clearTimeout(deadTimer);
-      deadTimer = setTimeout(() => (setLive(false), fail()), STALL_FAIL_MS);
+      deadTimer = setTimeout(() => ((on = false), setLive(false), fail()), STALL_FAIL_MS);
     };
     const fail = () => {
       if (!dead) cb.current.onFail?.();
@@ -216,6 +226,9 @@ export function usePreviewSessions(wanted: string[], enabled: boolean): Record<s
   const { source } = useApp();
   const [sessions, setSessions] = useState<Record<string, PlaybackSession>>({});
   const live = useRef(new Map<string, { s?: PlaybackSession; gone: boolean }>());
+  /** failed starts per channel id (reset when the id stops being wanted) */
+  const tries = useRef(new Map<string, number>());
+  const [retry, setRetry] = useState(0);
   const key = enabled ? wanted.join(',') : '';
   useEffect(() => {
     const want = new Set(key ? key.split(',') : []);
@@ -240,14 +253,21 @@ export function usePreviewSessions(wanted: string[], enabled: boolean): Record<s
         (s) => {
           if (e.gone) return void source.reportPlayback(s, 0, 'stop').catch(() => undefined);
           e.s = s;
+          tries.current.delete(id);
           setSessions((cur) => ({ ...cur, [id]: s }));
         },
         () => {
-          if (!e.gone) map.delete(id); // a failed start is retried the next time the id is wanted
+          if (e.gone) return;
+          map.delete(id);
+          // a start that failed (a network blip, a busy server) is tried again while the tile is still wanted: 2 s, 6 s, then the next time it is wanted
+          const n = (tries.current.get(id) ?? 0) + 1;
+          tries.current.set(id, n);
+          if (n <= START_RETRIES.length) setTimeout(() => setRetry((x) => x + 1), START_RETRIES[n - 1]);
         },
       );
     }
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+    for (const id of [...tries.current.keys()]) if (!want.has(id)) tries.current.delete(id);
+  }, [key, retry]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(
     () => () => {
       for (const e of live.current.values()) {

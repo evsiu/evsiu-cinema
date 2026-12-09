@@ -9,7 +9,7 @@ import type { BaseItemDto } from '../upstream/jellyfin';
 import { resumeStart } from '../../../shared/resume';
 import { holdResumePoint, mapResumePosition, reachedResumePoint, serverStamp } from '../../../shared/resume-guard';
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { acceptReport, suspectJellyfinPlayed, episodeKey, episodeKeys, keepEntries, movieKey, needsWriteBack, parseKey, resumable, rowActivity, showPlace, titleKeyOf, userDataFor, type KeepEntry, type LedgerEvent, type LedgerRow, type ShowPlace } from '../../../shared/ledger';
+import { acceptReport, staleSecondScreen, suspectJellyfinPlayed, episodeKey, episodeKeys, keepEntries, movieKey, needsWriteBack, parseKey, resumable, rowActivity, showPlace, titleKeyOf, userDataFor, type KeepEntry, type LedgerEvent, type LedgerRow, type ShowPlace } from '../../../shared/ledger';
 import type { JellyfinAdapter } from '../upstream/jellyfin';
 import type { ProgressLedger } from '../state';
 import type { IndexedItem } from './tmdbindex';
@@ -32,6 +32,8 @@ interface ActivePlay extends PlayMeta {
   itemId: string;
   /** a real position (>= 1 s) has been reported in this session */
   reported?: boolean;
+  /** this play's last accepted report (position + ledger time): a paused second screen can't undo another device's progress (shared/ledger staleSecondScreen) */
+  mine?: { pos: number; at: number };
   /** where this play began (the rewound resume start) and the saved point it resumed from: reports between the two keep the saved point */
   startSec?: number;
   from?: number;
@@ -184,9 +186,11 @@ export class ProgressService {
     if (a.from && reachedResumePoint(positionSec, a.from)) a.passed = true;
     const pos = holdResumePoint(positionSec, { startSec: a.startSec ?? 0, from: a.from, passed: a.passed });
     // a 0 from a player that has not got going yet, or a report older than what is stored, never moves the resume point
-    if (!acceptReport(prev, pos, at, !!a.reported, event)) return { row: prev ?? null, accepted: false, position: prev && !prev.played ? prev.positionSec : pos };
+    // another device on this profile moved the point (or finished the title) while this one sat still: this report is not news
+    if (!acceptReport(prev, pos, at, !!a.reported, event) || staleSecondScreen(prev, pos, a.mine)) return { row: prev ?? null, accepted: false, position: prev && !prev.played ? prev.positionSec : pos };
     if (pos >= 1) a.reported = true;
     const row = this.ledger.record(profile, { ...this.ev(a, at, 'report'), positionSec: pos, itemId: a.itemId, creditsAtSec: o.creditsAtSec });
+    a.mine = { pos, at: rowActivity(row) };
     // Jellyfin gets the same report from us, so its copy matches
     this.ledger.markSynced(profile, row.key, a.itemId, this.now());
     return { row, accepted: true, position: pos };

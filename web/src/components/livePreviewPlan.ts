@@ -10,8 +10,11 @@ import { pickTileRung, TILE_MAX_BW } from '../../../shared/live/previewDevice';
 
 /** the highest start-rendition bandwidth of a tile preview; the same number the server primes with (server/src/live/livestart.ts PREVIEW_MAX_BW) */
 export const PREVIEW_MAX_BW = TILE_MAX_BW;
-/** a tile with no first frame by now shows its logo for good and its session is dropped */
-export const FIRST_FRAME_BUDGET_MS = 9_000;
+/**
+ * a tile with no first frame by now shows its logo and its session is dropped. Longer than the server's own start-up deadline (it races a
+ * channel's streams for up to 12 s, server/src/app.ts startChannel), so a slow origin that the server is still answering is not given up on first.
+ */
+export const FIRST_FRAME_BUDGET_MS = 14_000;
 /** after a failure the tile is not retried for this long (the user can still press it to open the channel) */
 export const RETRY_AFTER_MS = 30_000;
 /** how long the focus rests on a tile before it starts streaming (a held D-pad sweeps across the row without starting anything) */
