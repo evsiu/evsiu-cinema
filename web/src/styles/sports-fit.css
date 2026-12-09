@@ -243,3 +243,6 @@ html.layout-tv body .sx2 .gm-pf-line { font-size: max(1.75rem, var(--tv-dat, 28p
 .f1p .f1-round > small, .sx2 .f1-round > small { grid-column: 1 / -1; }
 /* phone tap target: the shot-zone team chips were 39 px wide */
 html:not(.layout-tv) body .sx2 .chip.sm { min-width: 44px; }
+/* game hero on a small phone (360 px): a long team name ("Manchester City") ran 1 px past the right gutter; a step smaller, and a word
+   that still doesn't fit its column breaks instead of leaving it */
+@media (max-width: 420px) { .sx2 .gm-side b { font-size: 1.25rem; overflow-wrap: anywhere; } }

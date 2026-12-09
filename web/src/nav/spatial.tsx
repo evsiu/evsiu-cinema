@@ -32,12 +32,13 @@ export function initSpatialNav(): void {
   // Enter: 13 / 'Enter', plus Android's DPAD_CENTER (23) for a shell that forwards the raw code
   setKeyMap({ left: [], right: [], up: [], down: [], enter: [13, 'Enter', 23] });
   window.addEventListener('keydown', onArrowKey);
-  // OK presses what is on screen now. Arrow presses still waiting for their frame (the governor below) are not on screen yet: OK drops them
-  // instead of running first and moving on afterwards. And the press is noted so the click a TV web view may send for the same OK
-  // (to the DOM-focused element, which follows the ring a frame later) cannot press a different control (see pressGuard).
+  // OK presses where the person's arrows lead. Arrow presses still waiting for their frame (the governor below) are made first, right
+  // now, so OK never lands on a control the ring only passed through (9 Dec, Fire TV: Up + Right to Settings, then OK while the stick was
+  // busy, dropped the waiting moves and started the hero title instead). And the press is noted so the click a TV web view may send for
+  // the same OK (to the DOM-focused element, which follows the ring a frame later) cannot press a different control (see pressGuard).
   window.addEventListener('keydown', (e) => {
     if (e.repeat || !isSelectKey(e)) return;
-    pending.length = 0;
+    flushPending();
     noteOk();
   }, true);
   // OK held down: Android repeats the key (~every 50 ms after ~0.5 s) and the engine presses the focused control on every keydown, so a held OK
@@ -214,21 +215,63 @@ export function nextFocusKey(cur: string, dir: Dir, commit = false): string | nu
 // A held key repeats every 30-40 ms; a Fire Stick needs far longer than that to follow a move (focus ring, row reveal, newly mounted
 // cards). Moves worked out from a screen that had not caught up skipped rows or ran to the end of the page. Now a move is made, then
 // nothing else is until its frame has been painted (two rAFs) and a minimum gap has passed; a repeat that arrives meanwhile is dropped,
-// distinct presses wait their turn (at most four). The gap grows with the measured frame time, so a slow device is never fed faster than it paints.
+// distinct presses wait their turn (at most PENDING_MAX). The gap grows with the measured frame time, so a slow device is never fed faster than it paints.
 let busy = false;
-/** distinct presses (not auto-repeats) that arrived while a move was being painted: kept in order, at most four, the rest are dropped */
+/** distinct presses (not auto-repeats) that arrived while a move was being painted: kept in order, at most PENDING_MAX, the rest are dropped */
 const pending: KeyboardEvent[] = [];
 let frameMs = 16;
 const GAP_REPEAT = 70;
+
+/** how long a distinct press may wait for a busy screen and still be made (a Fire Stick starting a trailer can stall a second) */
+const PENDING_MAX_MS = 1500;
+/** distinct presses kept while a move is painted: a person counting presses (Up, Right x7 to Settings) expects every one */
+const PENDING_MAX = 10;
 
 let lockToken = 0;
 function release(token: number): void {
   if (token !== lockToken || !busy) return; // already released by the other path (frame or watchdog)
   busy = false;
-  // a press that has waited longer than half a second is stale (the person has moved on): it is not replayed late
+  // a press that has waited far too long is stale (the person has moved on): it is not replayed late
   let p = pending.shift();
-  while (p && performance.now() - p.timeStamp > 500) p = pending.shift();
+  while (p && performance.now() - p.timeStamp > PENDING_MAX_MS) p = pending.shift();
   if (p) onArrowKey(p);
+}
+/** OK: make every waiting move now, in order, so OK presses the control those moves end on */
+function flushPending(): void {
+  if (!pending.length) return;
+  const waiting = pending.splice(0);
+  lockToken++; // the earlier frame / watchdog releases become no-ops
+  busy = false;
+  // the engine's current key is not updated until it has handled a move, so the moves are walked here from key to key and the
+  // focus is set once, on where they end
+  let cur = getCurrentFocusKey();
+  for (const p of waiting) {
+    const dir = dirOfKey(p);
+    if (!dir || !cur || !elementOf(cur)) break;
+    const own = arrowFns.get(cur);
+    if (own) {
+      const curEl = elementOf(cur);
+      arrowCtx = curEl ? { el: curEl, dir } : null;
+      let handled = false;
+      try {
+        handled = own(dir) === false;
+      } finally {
+        arrowCtx = null;
+      }
+      if (handled) {
+        cur = getCurrentFocusKey();
+        continue;
+      }
+    }
+    const to = nextFocusKey(cur, dir, true);
+    if (to) {
+      lastMove = { from: cur, to, dir };
+      cur = to;
+    }
+  }
+  trail = [];
+  runX = null;
+  if (cur && cur !== getCurrentFocusKey()) engineSetFocus(cur);
 }
 function lock(t0: number): void {
   busy = true;
@@ -269,8 +312,8 @@ function onArrowKey(e: KeyboardEvent): void {
   e.stopPropagation();
   if (e.repeat) noteHold();
   if (busy) {
-    // a repeat is simply dropped (the next one will find the screen caught up); a distinct press waits its turn (four at most)
-    if (!e.repeat && pending.length < 4) pending.push(e);
+    // a repeat is simply dropped (the next one will find the screen caught up); a distinct press waits its turn
+    if (!e.repeat && pending.length < PENDING_MAX) pending.push(e);
     return;
   }
   lastArrowAt = performance.now();
