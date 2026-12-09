@@ -53,6 +53,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -663,6 +664,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build(),
         )
+        // a saved copy: read from the app's download cache only, never the network (OfflineDownloads)
+        if (spec.offlineId != null) builder.setMediaSourceFactory(DefaultMediaSourceFactory(OfflineDownloads.playbackFactory(this)))
         val p = builder
             .setTrackSelector(trackSelector)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -706,6 +709,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     }
 
     private fun mediaItem(): MediaItem {
+        spec.offlineId?.let { return offlineMediaItem(it) }
         // text sidecars (srt arrives from the BFF as WebVTT, ass/ssa as-is); bitmap tracks (PGS) are read from the container by Media3, never side-loaded
         val subs = spec.subtitleTracks.filter { SubtitlePick.sideLoaded(it) }.map {
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(it.url))
@@ -715,6 +719,19 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 .setId("ext-${it.index}")
                 .setSelectionFlags(if (it.index == spec.subtitleIndex) C.SELECTION_FLAG_DEFAULT else 0)
                 .build()
+        }
+        return MediaItem.Builder()
+            .setUri(spec.url)
+            .setMimeType(if (spec.isHls) MimeTypes.APPLICATION_M3U8 else null)
+            .setSubtitleConfigurations(subs)
+            .build()
+    }
+
+    /** a saved copy: its HLS from the download cache, its subtitles from the files saved beside it */
+    private fun offlineMediaItem(id: String): MediaItem {
+        val subs = OfflineDownloads.get(this, id)?.subs.orEmpty().mapIndexedNotNull { i, sub ->
+            val uri = OfflineDownloads.subtitleUri(this, id, sub) ?: return@mapIndexedNotNull null
+            MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(MimeTypes.TEXT_VTT).setLanguage(sub.language).setLabel(sub.label).setId("off-$i").build()
         }
         return MediaItem.Builder()
             .setUri(spec.url)
@@ -769,6 +786,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     private fun emit(type: String, extra: Map<String, Any?> = emptyMap(), at: Double = positionSec()) {
         PlayerHub.emit(PlayerEvents.json(type, spec.playSessionId, at, extra))
+        // a saved copy keeps its own resume spot (there may be no web app or server to tell); the end of the film starts it over
+        spec.offlineId?.let { id ->
+            val pos = if (type == PlayerEvents.ENDED || (spec.durationSec > 0 && at > spec.durationSec - 90)) 0.0 else at
+            if ((type != PlayerEvents.START && at > 5) || type == PlayerEvents.ENDED) Thread { OfflineDownloads.savePosition(applicationContext, id, pos) }.start()
+        }
     }
 
     private fun sendStop() {
@@ -1188,6 +1210,18 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     // ---------------------------------------------------------------- transport
 
+    /** the bar's clock and chapter. Only while the controls show: each setText asks the whole window for a layout pass, and the tick
+     *  used to do that twice a second for hidden controls through a whole film (wasted-work audit, 9 Dec 2026). */
+    private fun drawVodClock(shown: Long, dur: Long) {
+        val e = formatClock(shown)
+        if (elapsed.text.toString() != e) elapsed.text = e
+        val r = "-${formatClock(max(0L, dur - shown))}"
+        if (remaining.text.toString() != r) remaining.text = r
+        // the centre of the line under the scrub bar: the chapter being watched (the web bar's .vp-chapter-name)
+        val chapter = Chapters.at(spec.chapters, shown / 1000.0)?.name.orEmpty()
+        if (quality.text.toString() != chapter) quality.text = chapter
+    }
+
     private fun onTick() {
         val p = player ?: return
         val now = SystemClock.elapsedRealtime()
@@ -1220,14 +1254,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 return
             }
             liveTick(p, pos, dur, now)
-        } else {
-            val shown = scrubTarget ?: pos
-            elapsed.text = formatClock(shown)
-            remaining.text = "-${formatClock(max(0L, dur - shown))}"
-            // the centre of the line under the scrub bar: the chapter being watched (the web bar's .vp-chapter-name)
-            val chapter = Chapters.at(spec.chapters, shown / 1000.0)?.name.orEmpty()
-            if (quality.text.toString() != chapter) quality.text = chapter
-        }
+        } else if (controls.visibility == View.VISIBLE) drawVodClock(scrubTarget ?: pos, dur)
         if (sleep.due(now)) {
             p.pause()
             Toast.makeText(this, R.string.sleep_paused, Toast.LENGTH_LONG).show()
@@ -2259,6 +2286,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun setControls(visible: Boolean) {
         if ((inPip || adRun != null) && visible) return // the small window shows the picture only; an ad is up: no transport
         controls.visibility = if (visible) View.VISIBLE else View.GONE
+        if (visible && !isLive) player?.let { p -> drawVodClock(scrubTarget ?: p.currentPosition, if (p.duration > 0) p.duration else (spec.durationSec * 1000).roundToLong()) }
         if (visible) {
             if (currentFocus == null || currentFocus == playerView) scrub.requestFocus()
             prefetchTrick()

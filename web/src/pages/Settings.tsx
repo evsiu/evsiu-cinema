@@ -64,6 +64,8 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'subtitleStyle', label: 'Subtitle style', opts: [{ v: 'plain', label: 'Plain' }, { v: 'shadow', label: 'Shadow' }, { v: 'box', label: 'Boxed' }] },
   { key: 'prepareNext', label: 'Prepare the next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'prewarm', label: 'Background downloads', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
+  { key: 'downloadKeepDays', label: 'Downloads expire', opts: [7, 14, 30].map((v) => ({ v, label: `${v} days` })) },
+  { key: 'downloadAfterPlayHours', label: 'After you start watching', opts: [{ v: 48, label: '2 days' }, { v: 168, label: '7 days' }] },
   { key: 'ads', label: 'Your own ads', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'adsOverLive', label: 'Cover live TV breaks', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'adsPre', label: 'Ad before playing', opts: [{ v: 0, label: 'Off' }, { v: 1, label: 'On' }] },
@@ -91,12 +93,14 @@ const HINTS: Record<string, string> = {
   spoilerFree: 'Reveal them on each game',
   sportsOdds: 'Hidden while scores are hidden',
   sportsWinProb: 'Hidden while scores are hidden',
+  downloadKeepDays: 'Unwatched downloads renew when online',
 };
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Playback', keys: ['quality', 'autoplayNext', 'askResume', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
   { title: 'Language & subtitles', keys: ['defaultAudioLang', 'originalLanguage', 'defaultSubtitleLang', 'subtitleSize', 'subtitleStyle'] },
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolumeMode', 'previewVolume'] },
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor'] },
+  { title: 'Downloads', keys: ['downloadKeepDays', 'downloadAfterPlayHours'] },
   { title: 'Sports', keys: ['spoilerFree', 'sportsOdds', 'sportsWinProb'] },
   { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery'] },
 ];
@@ -117,7 +121,7 @@ function groupedOpts(mock: boolean, kids: boolean, st: Settings) {
   const rest = all.filter((o) => !used.has(o.key));
   if (rest.length) groups.push({ title: mock ? 'Demo' : 'Other', items: rest });
   // market data is never offered on a kids profile
-  return groups.map((g) => (kids && g.title === 'Sports' ? { ...g, items: g.items.filter((o) => o.key === 'spoilerFree') } : g)).filter((g) => g.items.length);
+  return groups.filter((g) => !(kids && g.title === 'Downloads')).map((g) => (kids && g.title === 'Sports' ? { ...g, items: g.items.filter((o) => o.key === 'spoilerFree') } : g)).filter((g) => g.items.length);
 }
 
 /** jump chips for every section on the page (one row, scrolls sideways); the chip of the section in view is lit */

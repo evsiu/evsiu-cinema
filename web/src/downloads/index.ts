@@ -1,13 +1,16 @@
 // The app-wide download engine (one per page load), plus the helpers the UI shares.
 import type { CinemaSource as Source } from '../../../shared/types';
 import { DownloadEngine } from './engine';
-import { CacheFiles, IdbMeta } from './store';
+import { CacheFiles, IdbMeta, MemoryFiles } from './store';
+import { nativeDownloads } from '../native/bridge';
 import { SHELL_CACHE } from '../app/updateCheck';
 
 let engine: DownloadEngine | null = null;
 let forSource: Source | null = null;
 
-export const supportsDownloads = (source: Source): boolean => typeof caches !== 'undefined' && typeof indexedDB !== 'undefined' && !!source.downloadApi && 'serviceWorker' in navigator;
+/** browsers: Cache API + a service worker (secure pages only); the TV app ("dl:1"): its own download store */
+export const supportsDownloads = (source: Source): boolean =>
+  !!source.downloadApi && typeof indexedDB !== 'undefined' && (!!nativeDownloads() || (typeof caches !== 'undefined' && 'serviceWorker' in navigator));
 
 /** the service worker serves /_dl/ files; it is registered once Downloads are used (and on every later start, so offline boot works) */
 export function ensureServiceWorker(): Promise<void> {
@@ -50,7 +53,8 @@ export function getEngine(source: Source): DownloadEngine {
     if (!r.ok) throw new Error(`${r.status} on ${new URL(u, location.href).pathname.split('/').pop()}`);
     return r;
   };
-  engine = new DownloadEngine({ api, meta: new IdbMeta(), files: new CacheFiles(), fetchText: async (u, s) => (await get(u, s)).text(), fetchBuf: async (u, s) => (await get(u, s)).arrayBuffer() });
+  const native = nativeDownloads();
+  engine = new DownloadEngine({ api, meta: new IdbMeta(), files: native ? new MemoryFiles() : new CacheFiles(), native, fetchText: async (u, s) => (await get(u, s)).text(), fetchBuf: async (u, s) => (await get(u, s)).arrayBuffer() });
   return engine;
 }
 
@@ -70,8 +74,51 @@ export function deviceId(): string {
 
 export function deviceName(): string {
   const ua = navigator.userAgent;
-  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows PC' : 'This device';
+  const os = /AFT/.test(ua) ? 'Fire TV' : /evsiuCinemaTV/.test(ua) ? 'TV' : /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows PC' : 'This device';
   return os;
 }
 
 export const fmtBytes = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
+
+const ua = (): string => (typeof navigator === 'undefined' ? '' : navigator.userAgent);
+
+/** a phone (small screen, little storage): Downloads start on Standard there */
+export const isPhone = (): boolean => /iPhone|iPod/.test(ua()) || (/Android/.test(ua()) && /Mobile/.test(ua()));
+
+/** iPhone / iPad in a Safari tab (not opened from the Home Screen): Safari clears a site's saved data after 7 days of
+ *  Safari use without a visit, so the app suggests adding it to the Home Screen, where that never happens */
+export function iosTabNotInstalled(): boolean {
+  const ios = /iPhone|iPod|iPad/.test(ua()) || (/Macintosh/.test(ua()) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1);
+  if (!ios || typeof window === 'undefined') return false;
+  const standalone = (navigator as unknown as { standalone?: boolean }).standalone === true || window.matchMedia?.('(display-mode: standalone)').matches;
+  return !standalone;
+}
+
+/** the storage figure the Download panel checks against: the TV app's real disk numbers, else the browser's estimate */
+export async function readStorage(): Promise<{ used: number; quota: number } | null> {
+  const nat = nativeDownloads()?.storage();
+  if (nat && nat.total > 0) return { used: Math.max(0, nat.total - nat.free), quota: nat.total };
+  try {
+    const e = await (navigator as unknown as { storage?: { estimate?: () => Promise<{ usage?: number; quota?: number }> } }).storage?.estimate?.();
+    return e && e.quota ? { used: e.usage ?? 0, quota: e.quota } : null;
+  } catch {
+    return null;
+  }
+}
+
+let persistAsked = false;
+/** Ask the browser to keep this site's storage (downloads) instead of clearing it under storage pressure. No prompt in
+ *  Chrome / Edge / Safari (they decide from how much the site is used); Firefox asks once, and then also lifts its
+ *  10 GB limit to half the disk. */
+export async function requestPersist(): Promise<boolean> {
+  try {
+    const st = (navigator as unknown as { storage?: { persisted?: () => Promise<boolean>; persist?: () => Promise<boolean> } }).storage;
+    if (!st?.persist) return false;
+    if (await st.persisted?.()) return true;
+    if (persistAsked) return false;
+    persistAsked = true;
+    return await st.persist();
+  } catch {
+    return false;
+  }
+}
