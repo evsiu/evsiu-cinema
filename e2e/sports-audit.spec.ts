@@ -9,7 +9,10 @@ const day = (back: number) => new Date(Date.now() - 5 * 3600_000 - back * 86400_
 test('R6: the Watch shortcut sits top-right on game and player pages, counts like the hub, and opens Sports > Watch', async ({ page }) => {
   await signIn(page, tv);
   await page.goto('/sports?mockSpeed=6&mockQuiet=0&layout=tv');
-  const hubLive = Number((await page.getByTestId('band-count-live').locator('b').innerText()).trim());
+  // the hub's count fills in once its first board has loaded (reading it at once could catch the 0 it starts at)
+  const count = page.getByTestId('band-count-live').locator('b');
+  await expect.poll(async () => Number((await count.innerText()).trim()), { timeout: 15_000 }).toBeGreaterThan(0);
+  const hubLive = Number((await count.innerText()).trim());
   await page.goto('/sports/player/nba/100001?mockSpeed=6&mockQuiet=0&layout=tv');
   const sc = page.getByTestId('sports-shortcut');
   await expect(sc).toBeVisible();

@@ -124,3 +124,10 @@ html:not(.kbd) .tabbar .tab.active:not(:hover):not(:focus-visible) { background:
 html.layout-tv .tabbar .tab.active::after { bottom: 0.28rem; width: 0.3rem; height: 0.3rem; margin-left: -0.15rem; }
 /* mouse only: the pill follows the pointer (never in D-pad mode, where a pointer resting over the bar would light a second tab) */
 html:not(.kbd) .tabbar .tab:hover { background: var(--atv-plate-hi); color: var(--ink); }
+
+/* ---- top bar focus you can see from the sofa (9 Dec 2026, Edison on Fire TV: "the dot doesn't move", "not clear when we are on Settings").
+   The focused tab, gear and profile turn into a bright plate with dark ink (tvOS style), so the ring is never mistaken for the page dot;
+   no border, only fill + lift. The page you are on keeps its dot (dark on the bright plate when both meet). ---- */
+html.kbd:not([data-theme='day']) .tabbar .tab.is-focused { background: #f2f4f8; color: #0b0d12; box-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.7); }
+html.kbd:not([data-theme='day']) .top-right .icon-btn.is-focused { background: #f2f4f8; color: #0b0d12; transform: scale(1.14); box-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.7); }
+html.kbd:not([data-theme='day']) .top-right .avatar-btn.is-focused { transform: scale(1.2); box-shadow: 0 0 0 0 transparent, 0 0 26px 4px rgba(242, 244, 248, 0.55); }
