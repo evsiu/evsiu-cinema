@@ -10,7 +10,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import { allowedForProfile } from '../../../shared/filters';
-import { genreById, type GenreDef } from '../../../shared/genres';
+import { GENRES, genreById, type GenreDef } from '../../../shared/genres';
 import { SearchIndex, compileQuery, compileTheme, type CompiledQuery, type Hit, type SearchDoc } from '../../../shared/search/engine';
 import { fold } from '../../../shared/search/text';
 import { buildSearchPage, buildThemeList, docFromSummary } from '../../../shared/search/page';
@@ -702,7 +702,8 @@ export class SearchService {
       const from = i.yearFrom ? `${i.yearFrom}-01-01` : undefined;
       const to = i.yearTo !== undefined ? `${i.yearTo}-12-31` : undefined;
       const upper = to && to < today ? to : today;
-      const floor = i.sort === 'score' ? (media === 'movie' ? 200 : 80) : i.sort === 'newest' ? 3 : media === 'movie' ? 10 : 5;
+      // titles enough people have seen to rate: the catalogue of a facet, not every upload TMDB lists under it
+      const floor = i.sort === 'score' ? (media === 'movie' ? 200 : 80) : i.sort === 'newest' ? 5 : media === 'movie' ? 40 : 15;
       const sortBy = i.sort === 'score' ? 'vote_average.desc' : i.sort === 'newest' ? `${dateKey}.desc` : 'popularity.desc';
       // the default order reads two lists side by side: popular now, and best known (most voted): "90s action" is Terminator 2 and Speed too
       const sorts = i.sort ? [sortBy] : [sortBy, 'vote_count.desc'];
@@ -891,7 +892,10 @@ export class SearchService {
     // a studio, franchise or service named exactly ("marvel", "pixar movies", "star wars", "hbo"): its real catalogue, never a theme or a genre
     const entity = theme ? undefined : matchEntity(text);
     const parsed = parseQuery(text);
-    const genre = !entity && parsed.genres[0] ? genreById(parsed.genres[0]) : undefined;
+    // a genre's whole catalogue only when the query IS that genre ("horror", "comedies"): never for a mood word inside a title
+    // ("the dark knight" is not every crime film), never beside other words
+    const bareWords = fold(text).split(' ').filter((w) => w && !['the', 'a', 'an', 'movie', 'movies', 'film', 'films', 'show', 'shows', 'series', 'tv'].includes(w)).join(' ');
+    const genre = !entity && parsed.genres.length === 1 && GENRES.some((g) => g.id === parsed.genres[0] && [g.name, ...g.synonyms].some((x) => fold(x) === bareWords)) ? genreById(parsed.genres[0]!) : undefined;
     const cq: CompiledQuery = theme ? compileTheme(theme) : compileQuery(text, entity ? { themes: false } : {});
     const themes = theme ? [theme] : cq.themes.filter((h) => h.score >= 0.8 || cq.themes.length === 1).map((h) => h.theme).filter((t) => !(s.profile.isKids && t.kids === false));
     const lib = await this.library(s);
@@ -988,7 +992,13 @@ export class SearchService {
       for (const h of [...remoteHits, ...rest]) if (bare(fold(h.doc.title)) === bare(ft) || (h.doc.originalTitle && bare(fold(h.doc.originalTitle)) === bare(ft))) h.score = 1000 + Math.min(0.99, Math.log10(1 + (h.doc.popularity ?? 0)) / 4);
     }
     // within the lead, the catalogue's own order (release order for a saga, the brand page's order for a studio) unless a title names the query
-    const remoteAll = [...remoteHits, ...rest].sort((a, b) => b.score - a.score || (order.get(a.doc.id) ?? 0) - (order.get(b.doc.id) ?? 0));
+    let remoteAll = [...remoteHits, ...rest].sort((a, b) => b.score - a.score || (order.get(a.doc.id) ?? 0) - (order.get(b.doc.id) ?? 0));
+    // relevance cut for word matches: a title that only resembles the query far less than the best match (a word in a plot summary, one of
+    // two words) is dropped, so "the dark knight" lists the Batman films, not every knight. Lists the query names by data (lead) always stay.
+    if (!theme && !entity && !wholeTheme) {
+      const top = Math.max(0, ...remoteAll.filter((h) => !lead.has(h.doc.id) && h.score < 1000).map((h) => h.score)); // the exact-title lift (1000+) is not a measure of the rest
+      if (top > 0) remoteAll = remoteAll.filter((h) => lead.has(h.doc.id) || h.score >= top * 0.25);
+    }
 
     // 3) a kids profile: only obtainable titles with a known certification inside the ceiling (the library index was filtered when it was built)
     let remoteOk = remoteAll;

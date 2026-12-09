@@ -30,7 +30,7 @@ import { upNextRow, withoutKnownShows } from '../../../shared/upnext';
 import { correctQuery } from '../../../shared/search/fuzzy';
 import { Spelling } from './spelling';
 import { discoverParams, discoverParamsFromQuery } from '../../../shared/search/discover';
-import { describeQuery, parseQuery } from '../../../shared/search/parse';
+import { parseQuery } from '../../../shared/search/parse';
 import { personScore, rankAndGroup } from '../../../shared/search/rank';
 import { classifyCredit, dateCredit, isNonFiction, knownFor as knownForCredits, labelOfDepartment, mergeSameRole, pickTitleCrew, posthumousClass, sortCredits, summarizePerson, type CreditClass } from '../../../shared/people';
 import { tmdbCombinedCredits } from '../upstream/tmdb-credits';
@@ -1581,13 +1581,14 @@ export class LiveCatalog {
     const facets = q.trim().length >= 2 ? await this.searchSvc.facetSpec(s, q.trim()).catch(() => null) : null;
     if (facets || (!isStructured(parsed) && q.trim().length >= 1)) {
       // plain words, themes, genres, "horror movies" ...: the v2 pipeline (whole library, every field, obtainable titles, themes), as many as one answer carries
-      const text = facets ? q : parsed.isNatural && parsed.text ? parsed.text : q;
+      // the words as typed: facets were read above, and stripping a mood word off a title broke "the dark knight" into Crime · Thriller · "knight"
+      const text = q;
       const pg = await this.searchPage(s, { q: text, kind: facets ? undefined : parsed.kind, where: parsed.where, pageSize: LEGACY_SEARCH_MAX });
       const art = (xs: TitleSummary[]) => xs.map((t, i) => (i < 24 ? this.withLogo(t) : t));
       const top = pg.top?.type === 'title' ? { ...pg.top, title: this.withLogo(pg.top.title) } : pg.top;
       const topId = top?.type === 'title' ? top.title.id : '';
       return {
-        query: q, interpretation: facets ? pg.interpretation : parsed.isNatural ? describeQuery(parsed) : undefined, corrected: pg.corrected, top, people: pg.people ?? [],
+        query: q, interpretation: facets ? pg.interpretation : undefined, corrected: pg.corrected, top, people: pg.people ?? [],
         movies: art(pg.items.filter((t) => t.kind === 'movie' && t.id !== topId)), shows: art(pg.items.filter((t) => t.kind === 'show' && t.id !== topId)),
         genres: pg.genres ?? [], places: pg.places, totals: { movies: pg.counts.movies, shows: pg.counts.shows, library: pg.counts.library, available: pg.counts.available },
       };

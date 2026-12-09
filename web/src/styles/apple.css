@@ -1629,8 +1629,8 @@ html.kbd .vp-ep.is-focused {
 }
 .avatar-img {
   object-fit: cover;
-  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><path d='M48,0 C9,0 0,9 0,48 C0,87 9,96 48,96 C87,96 96,87 96,48 C96,9 87,0 48,0 Z'/></svg>") center / 100% 100% no-repeat;
-  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><path d='M48,0 C9,0 0,9 0,48 C0,87 9,96 48,96 C87,96 96,87 96,48 C96,9 87,0 48,0 Z'/></svg>") center / 100% 100% no-repeat;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><path d='M48 0C9 0 0 9 0 48s9 48 48 48 48-9 48-48S87 0 48 0Z'/></svg>") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><path d='M48 0C9 0 0 9 0 48s9 48 48 48 48-9 48-48S87 0 48 0Z'/></svg>") center / 100% 100% no-repeat;
 }
 .profiles-page .profile-avatar {
   border-radius: 50%;
