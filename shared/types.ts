@@ -951,6 +951,9 @@ export interface Track {
   codec?: string;
   isDefault?: boolean;
   url?: string; // external subtitle url (vtt / ass / sup)
+  /** subtitles only: the cues around a position, window by window (`${cues}/<window>.vtt`, WIN_SEC each, file timestamps), read
+   *  straight from the file: shows at once where `url` (the whole track) first waits for the whole film to be read */
+  cues?: string;
   /** how the player renders it: WebVTT track, libass (ASS/SSA), canvas (PGS); 'burn-in' = only by re-encoding video */
   format?: 'vtt' | 'ass' | 'pgs' | 'burn-in';
   /** subtitles only: another track of the same language and kind (plain / Forced / SDH / Commentary) is the one to offer.

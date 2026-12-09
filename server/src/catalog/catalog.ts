@@ -46,6 +46,7 @@ import { PlayTokenStore, SessionStore } from '../security/sessions';
 import { PrewarmLedger } from '../playback/prewarm-ledger';
 import type { ClientClass } from '../../../shared/quality/caps';
 import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback/audiohls';
+import { fileSubSpec, WINDOW_CODECS } from '../playback/subwindow';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
@@ -136,6 +137,8 @@ export interface PlayToken {
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
   av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts' };
+  /** fast text subtitles (playback/subwindow.ts): the file as the BFF reads it, and each Jellyfin subtitle index's stream inside it ('s:N') */
+  subs?: { file: string; map: Record<number, string> };
 }
 
 export interface MultiAudio {
@@ -2905,6 +2908,21 @@ export class LiveCatalog {
     // position in it); duplicates there read "English · Dolby Atmos" / "English · Dolby Digital 5.1".
     const keepAudio = item.Type === BaseItemKind.TvChannel || protocol !== 'hls' || o.clientClass === 'tizen' ? undefined : distinctAudioTracks(audioTracksFromStreams(streams), caps, { keep: audioIndex ?? audioChoice?.index, carry: protocol === 'hls' && src.TranscodingUrl ? hlsCarryOf(src.TranscodingUrl) : undefined });
     const tracks = tracksFrom(item, streams, stream, src.Id, keepAudio);
+    // Fast text subtitles (server/src/playback/subwindow.ts): an embedded text track is served window by window from the file at the
+    // playback position, so a pick shows at once instead of after Jellyfin's whole-file extraction. Not for live TV or previews, nor a
+    // file this server cannot read itself (the player then keeps Jellyfin's full-file URL).
+    if (!isLive && !preview && src.Path && tracks.subs.some((t) => t.format === 'vtt') && (await access(src.Path).then(() => true, () => false))) {
+      const ptok = this.playTokens.get(token);
+      const map: Record<number, string> = {};
+      for (const t of tracks.subs) {
+        const spec = t.format === 'vtt' && WINDOW_CODECS.has((t.codec ?? '').toLowerCase()) ? fileSubSpec(streams, t.index) : undefined;
+        if (!spec) continue;
+        map[t.index] = spec;
+        t.cues = `${streamBase}/evsiu/s/${t.index}`;
+      }
+      if (ptok && Object.keys(map).length) ptok.subs = { file: src.Path, map };
+      else for (const t of tracks.subs) delete t.cues;
+    }
     // Gapless audio languages: a transcoded (HLS) play of a file with 2+ audio tracks is served as ONE master playlist with
     // every language as its own rendition (server/src/playback/audiohls.ts), so switching language never reloads the stream.
     // Skipped for live TV, direct play, previews/trailers, Samsung's AVPlay (its own audio picker), a file this server cannot read itself, and MULTI_AUDIO=off.

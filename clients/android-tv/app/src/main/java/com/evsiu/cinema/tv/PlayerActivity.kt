@@ -690,7 +690,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
     }
 
     private fun captionStyle(): CaptionStyleCompat {
-        val face: Typeface = if (Build.VERSION.SDK_INT >= 26) resources.getFont(R.font.ibm_plex_sans_semibold) else Typeface.DEFAULT_BOLD
+        // the Apple TV subtitle face: Inter, the free SF stand-in (SF itself may only ship on Apple devices), as the web player's ::cue
+        val face: Typeface = if (Build.VERSION.SDK_INT >= 26) resources.getFont(R.font.inter_semibold) else Typeface.DEFAULT_BOLD
         val ink = getColor(R.color.ink)
         return when (SubtitleLook.edge(spec.prefs.subtitleStyle)) {
             SubtitleLook.Edge.NONE -> CaptionStyleCompat(ink, 0x00000000, 0x00000000, CaptionStyleCompat.EDGE_TYPE_NONE, 0x00000000, face)
