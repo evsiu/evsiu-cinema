@@ -64,12 +64,18 @@ function segment(b: Buffer): NzbSegment {
 function file(b: Buffer): NzbFile | null {
   const p = new Pb(b);
   let subject = '';
+  let poster: string | undefined;
+  let date: number | undefined;
+  const groups: string[] = [];
   const segs: NzbSegment[] = [];
   while (!p.done) {
     const tag = p.varint();
     const f = Math.floor(tag / 8);
     const w = tag & 7;
     if (f === 1 && w === 2) subject = p.bytes().toString('utf8');
+    else if (f === 2 && w === 2) poster = p.bytes().toString('utf8');
+    else if (f === 3 && w === 0) date = p.varint();
+    else if (f === 4 && w === 2) groups.push(p.bytes().toString('utf8'));
     else if (f === 5 && w === 2) segs.push(segment(p.bytes()));
     else p.skip(w);
   }
@@ -77,7 +83,7 @@ function file(b: Buffer): NzbFile | null {
   segs.sort((a, b) => a.number - b.number);
   const name = fileNameFromSubject(subject);
   const par2 = PAR2_RX.test(name) || PAR2_RX.test(subject);
-  return { subject, name, par2, main: !par2 && !EXTRA_RX.test(name), bytes: segs.reduce((n, s) => n + s.bytes, 0), segments: segs };
+  return { subject, name, par2, main: !par2 && !EXTRA_RX.test(name), bytes: segs.reduce((n, s) => n + s.bytes, 0), segments: segs, ...(poster ? { poster } : {}), ...(date ? { date } : {}), ...(groups.length ? { groups } : {}) };
 }
 
 /** the decompressed protobuf → an Nzb (throws when it does not decode) */

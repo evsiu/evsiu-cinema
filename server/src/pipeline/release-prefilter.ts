@@ -286,6 +286,13 @@ export interface PrefilterDeps {
   notFound?: { note(key: string, rungs: string[]): unknown; forget(key: string): void };
   /** resolve-ahead (resolve-ahead.ts): verified releases found before Play was pressed, consumed once */
   resolved?: { take(key: string): TriageCandidate[] | undefined };
+  /** releases AltMount imported before, served by the BFF itself (local-nzb.ts): the ledger push needs no indexer and no arr history */
+  localNzb?: { urlFor(release: string): Promise<string | null> };
+  /**
+   * Every usenet indexer is unreachable, rate-limited or disabled right now (hedged-search.ts indexersDown): their names, else null.
+   * An empty search then means "could not ask", not "not found", and the status says so.
+   */
+  indexersDown?: () => Promise<string[] | null>;
   /** a background ladder finished */
   onLadderDone?: (req: PrefilterRequest, out: PrefilterOutcome) => void;
   /** hedged per-indexer search (hedged-search.ts): gets the arr search as a function it may race; unset = the arr's interactive search */
@@ -300,6 +307,8 @@ export interface SearchLadderHook {
 }
 
 const LEDGER_MS = 15 * 60_000;
+/** the rung a not-found record carries when every indexer was down during the search (status-notify.ts words it differently) */
+export const INDEXERS_DOWN_RUNG = 'indexers-down';
 
 export class ReleasePrefilter {
   private fetchImpl: typeof fetch;
@@ -318,7 +327,7 @@ export class ReleasePrefilter {
   }
 
   /** the later-built parts (app.ts builds the NNTP client after the catalog): triage, hedged search, fallback ladder */
-  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone' | 'resolved'>>): void {
+  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone' | 'resolved' | 'localNzb' | 'indexersDown'>>): void {
     Object.assign(this.d, parts);
   }
 
@@ -417,16 +426,26 @@ export class ReleasePrefilter {
    * POST /api/v3/release/push runs it through the normal decision engine (quality profile, cutoff, blocklist, monitored). False when the
    * history is gone, the arr rejects it, or anything fails: the caller then searches as usual.
    */
-  private async pushKnown(req: PrefilterRequest, title: string): Promise<boolean> {
+  /** how the last pushKnown went: 'local' = the stored NZB (no indexer), 'history' = the arr's own grab link */
+  private async pushKnown(req: PrefilterRequest, title: string): Promise<false | 'local' | 'history'> {
+    const push = async (downloadUrl: string, publishDate?: string | null): Promise<boolean> => {
+      const res = await arrCall<(Partial<ArrRelease> & { rejected?: boolean })[]>(this.fetchImpl, req.e, 'POST', '/api/v3/release/push', {}, { title, downloadUrl, protocol: 'usenet', publishDate: publishDate ?? new Date().toISOString() }, 20_000);
+      const first = Array.isArray(res) ? res[0] : undefined;
+      return !!first && first.rejected !== true && first.approved !== false;
+    };
+    // 1. the NZB AltMount kept from the first import: works with every indexer down and after the arr forgot the item (re-added = new id, no history)
+    try {
+      const local = await this.d.localNzb?.urlFor(title);
+      if (local && (await push(local))) return 'local';
+    } catch { /* the history link below */ }
+    // 2. the indexer link from the arr's own grab history
     try {
       const hist = req.kind === 'sonarr'
         ? await arrCall<{ records?: LedgerHistoryRow[] }>(this.fetchImpl, req.e, 'GET', '/api/v3/history', { page: 1, pageSize: 50, sortKey: 'date', sortDirection: 'descending', episodeId: req.itemId }, undefined, 8000).then((r) => r.records ?? [])
         : await arrCall<LedgerHistoryRow[]>(this.fetchImpl, req.e, 'GET', '/api/v3/history/movie', { movieId: req.itemId }, undefined, 8000);
       const g = (Array.isArray(hist) ? hist : []).find((h) => /^grabbed$/i.test(String(h.eventType)) && (h.sourceTitle ?? '').trim().toLowerCase() === title.toLowerCase() && h.data?.downloadUrl);
       if (!g?.data?.downloadUrl) return false;
-      const res = await arrCall<(Partial<ArrRelease> & { rejected?: boolean })[]>(this.fetchImpl, req.e, 'POST', '/api/v3/release/push', {}, { title, downloadUrl: g.data.downloadUrl, protocol: 'usenet', publishDate: g.data.publishedDate ?? new Date().toISOString() }, 20_000);
-      const first = Array.isArray(res) ? res[0] : undefined;
-      return !!first && first.rejected !== true && first.approved !== false;
+      return (await push(g.data.downloadUrl, g.data.publishedDate)) ? 'history' : false;
     } catch {
       return false;
     }
@@ -596,8 +615,8 @@ export class ReleasePrefilter {
         if (pushed) {
           this.noteGrab(itemKey0, { guid: '', title: known.title, size: known.size });
           this.counters.grabbed++;
-          this.audit('release.ledger.push', req.label, true, { app: req.app, title: known.title.slice(0, 140), group: known.group, verified: !!known.verified, ageDays: Math.round((this.now() - known.at) / 86_400_000) });
-          return { handled: true, action: 'grabbed', via: 'ledger-push', reason: 'this item imported before: the same release was pushed back to the arr', picked: { title: known.title.slice(0, 140), group: known.group, indexer: known.indexer ?? '', sizeMb: Math.round((known.size ?? 0) / 1_048_576), rank: -1 } };
+          this.audit('release.ledger.push', req.label, true, { app: req.app, title: known.title.slice(0, 140), group: known.group, verified: !!known.verified, ageDays: Math.round((this.now() - known.at) / 86_400_000), from: pushed });
+          return { handled: true, action: 'grabbed', via: 'ledger-push', reason: pushed === 'local' ? 'this item imported before: its stored NZB was handed back to the arr (no indexer needed)' : 'this item imported before: the same release was pushed back to the arr', picked: { title: known.title.slice(0, 140), group: known.group, indexer: known.indexer ?? '', sizeMb: Math.round((known.size ?? 0) / 1_048_576), rank: -1 } };
         }
       }
       const dead = new Set([...this.d.memory.deadGroups(req.app, scope), ...(ledger && lscope ? ledger.distrustedGroups(req.app, lscope) : [])]);
@@ -711,11 +730,13 @@ export class ReleasePrefilter {
       }
       let usedRung: string | undefined;
       const nfKey = req.noteKey ?? `${req.app}:${req.kind}:${req.itemId}`;
-      const notFoundOutcome = (lr: { rungs: string[]; ms: number }): PrefilterOutcome => {
+      const notFoundOutcome = (lr: { rungs: string[]; ms: number }, down?: string[] | null): PrefilterOutcome => {
         this.counters.notFound++;
-        this.d.notFound?.note(nfKey, lr.rungs);
-        this.audit('release.prefilter.not-found', req.label, false, { app: req.app, considered: list.length, rungs: lr.rungs, ladderMs: lr.ms, searchMs, afterMs: this.now() - t0 });
-        return { handled: true, action: 'not-found', reason: `nothing usable after ${lr.rungs.length} search step(s) in ${Math.round((this.now() - t0) / 100) / 10} s`, considered: list.length, dropped: dropInfo, searchMs, rungs: lr.rungs, ...(triInfo ? { triage: triInfo } : {}) };
+        // every indexer was down: nothing was really searched; the status tells the person that, not "not found" (9 Dec, Wildwood)
+        const rungsNoted = down?.length ? [...lr.rungs, INDEXERS_DOWN_RUNG] : lr.rungs;
+        this.d.notFound?.note(nfKey, rungsNoted);
+        this.audit('release.prefilter.not-found', req.label, false, { app: req.app, considered: list.length, rungs: rungsNoted, ladderMs: lr.ms, searchMs, afterMs: this.now() - t0, ...(down?.length ? { indexersDown: down } : {}) });
+        return { handled: true, action: 'not-found', reason: down?.length ? `every indexer is unreachable right now (${down.join(', ')})` : `nothing usable after ${lr.rungs.length} search step(s) in ${Math.round((this.now() - t0) / 100) / 10} s`, considered: list.length, dropped: dropInfo, searchMs, rungs: lr.rungs, ...(triInfo ? { triage: triInfo } : {}) };
       };
       const grabbedOutcome = (): PrefilterOutcome => {
         const won = st.won!;
@@ -754,7 +775,9 @@ export class ReleasePrefilter {
             },
           });
           rungs = lr.rungs;
-          return lr.found && st.won ? grabbedOutcome() : notFoundOutcome(lr);
+          if (lr.found && st.won) return grabbedOutcome();
+          const down = list.length ? null : await this.d.indexersDown?.().catch(() => null);
+          return notFoundOutcome(lr, down);
         };
         if (req.background) {
           // the person's request returns now; the ladder keeps going inside its 30 s and reports through onLadderDone (status shows "searching" until then)

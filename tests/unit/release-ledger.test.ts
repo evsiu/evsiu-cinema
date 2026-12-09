@@ -106,6 +106,35 @@ describe('pre-filter + ledger', () => {
     expect(JSON.stringify(audits)).not.toContain('SECRET');
   });
 
+  it('the stored NZB goes back first: no arr history needed (the item was deleted and re-added) and no indexer asked (9 Dec, Wildwood)', async () => {
+    const f = sonarr({ episodeHistory: [] });
+    const { ledger } = mk();
+    ledger.markGood('sonarr', 'tmdb:55', 'S01E03', 'Avatar.S01E03.1080p-NTb', { src: 'verify', verified: true });
+    const cfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const asked: string[] = [];
+    const audits: { action: string; detail?: unknown }[] = [];
+    const pf = new ReleasePrefilter(cfg, { fetchImpl: f.fetchImpl, memory: new DeadReleaseMemory(cfg), ledger, audit: { add: (e) => void audits.push(e) }, localNzb: { urlFor: async (r) => (asked.push(r), `http://nas:8473/api/hooks/nzb/${encodeURIComponent(r)}.nzb?token=T`) } });
+    const out = await pf.searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: true, via: 'ledger-push' });
+    expect(out.reason).toMatch(/stored NZB/);
+    expect(asked).toEqual(['Avatar.S01E03.1080p-NTb']);
+    const push = f.calls.find((c) => c.path === '/api/v3/release/push')!;
+    expect(push.body).toMatchObject({ title: 'Avatar.S01E03.1080p-NTb', protocol: 'usenet', downloadUrl: 'http://nas:8473/api/hooks/nzb/Avatar.S01E03.1080p-NTb.nzb?token=T' });
+    expect(f.calls.some((c) => c.path === '/api/v3/release' && c.method === 'GET')).toBe(false);
+    for (const c of f.calls) expect(checkArrRequest('sonarr', c.method, c.path, new URLSearchParams(c.query), c.body)).toEqual([]);
+    expect(audits.find((a) => a.action === 'release.ledger.push')?.detail).toMatchObject({ from: 'local' });
+  });
+
+  it('no stored NZB: the arr history link is used as before', async () => {
+    const f = sonarr({ episodeHistory: [grabbed] });
+    const { ledger } = mk();
+    ledger.markGood('sonarr', 'tmdb:55', 'S01E03', 'Avatar.S01E03.1080p-NTb', { src: 'verify', verified: true });
+    const cfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const pf = new ReleasePrefilter(cfg, { fetchImpl: f.fetchImpl, memory: new DeadReleaseMemory(cfg), ledger, localNzb: { urlFor: async () => null } });
+    expect(await pf.searchAndGrab(REQ)).toMatchObject({ handled: true, via: 'ledger-push' });
+    expect(f.calls.find((c) => c.path === '/api/v3/release/push')!.body).toMatchObject({ downloadUrl: 'https://nzbgeek/getnzb?apikey=SECRET' });
+  });
+
   it('the arr rejecting the push (profile, cutoff, blocklist) falls through to the search, still preferring the remembered release', async () => {
     const f = sonarr({ episodeHistory: [grabbed], pushRejected: true, releases: [rel('Avatar.S01E03-OTHER', { guid: 'g1' }), rel('Avatar.S01E03.1080p-NTb', { guid: 'g2' })] });
     const { pf } = setup(f, (l) => l.markGood('sonarr', 'tmdb:55', 'S01E03', 'Avatar.S01E03.1080p-NTb', { src: 'history' }));

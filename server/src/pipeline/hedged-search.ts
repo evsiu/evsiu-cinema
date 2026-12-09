@@ -161,6 +161,26 @@ export class HedgedSearch {
     }
   }
 
+  /**
+   * Is every usenet indexer out right now? Prowlarr's own status (an indexer it disabled after failures, e.g. "Request Limit reached" or
+   * "Unable to connect") or parked here after an error / rate limit. Returns their names when ALL are out (none configured counts too),
+   * null when at least one can answer or the status cannot be read (fail open: then it is an honest "not found").
+   */
+  async indexersDown(): Promise<string[] | null> {
+    try {
+      const all = await this.indexers();
+      const r = await this.f(`${this.d.prowlarr.url}/api/v1/indexerstatus`, { headers: this.headers(), signal: AbortSignal.timeout(5000) });
+      if (!r.ok) return null;
+      const rows = (await r.json()) as { indexerId?: number; disabledTill?: string }[];
+      const now = this.now();
+      const disabled = new Set((Array.isArray(rows) ? rows : []).filter((x) => typeof x.indexerId === 'number' && Date.parse(x.disabledTill ?? '') > now).map((x) => x.indexerId!));
+      const out = all.filter((ix) => disabled.has(ix.id) || (this.parked.get(ix.id) ?? 0) > now);
+      return out.length === all.length ? out.map((ix) => ix.name) : null;
+    } catch {
+      return null;
+    }
+  }
+
   park(id: number): void {
     this.parked.set(id, this.now() + this.cfg.penaltyMs);
     this.counters.parked++;

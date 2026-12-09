@@ -21,6 +21,7 @@ import { SEED_BASIS, weightsFromTimings } from '../../../shared/prepare-progress
 import type { AppNotification, HomeData, Lane, Rating, Row, SportsEvent, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
 import { ArrReadError, ArrStatus, arrStatusConfigFromEnv } from '../arr/arrstatus';
 import { hookTokenOk, parseHook } from '../arr/arr-events';
+import { INDEXERS_DOWN_RUNG } from '../pipeline/release-prefilter';
 import { parseTmdbEpisode } from '../pipeline/episodeget';
 import type { LiveCatalog, Session } from '../catalog/catalog';
 import type { Config } from '../config';
@@ -343,7 +344,10 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (nf && arrHasRelease(r.event)) { catalog.notFound.forget(key); return r; }
     if (!nf) return r;
     if (catalog.notFound.retryDue(key)) catalog.prefilter.retry(key);
-    const message = 'Not found on your indexers right now. It stays on the list and is searched again; tap Notify me to hear when it is ready.';
+    // every indexer was unreachable / over its limit during the search: nothing was really looked for, so do not say "not found"
+    const message = nf.rungs?.includes(INDEXERS_DOWN_RUNG)
+      ? 'Your indexers aren’t answering right now, so this can’t be fetched yet. It is tried again automatically; tap Notify me to hear when it is ready.'
+      : 'Not found on your indexers right now. It stays on the list and is searched again; tap Notify me to hear when it is ready.';
     return { ...r, availability: { state: 'unavailable', note: message }, event: { step: 'failed', progress: 0, message }, notFound: { since: nf.since, tried: nf.tries, message } };
   };
   const status = async (s: Session, titleId: string, lane: Lane, heal = false): Promise<StatusResponse> => {
