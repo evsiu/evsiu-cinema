@@ -30,6 +30,8 @@ export interface PrefilterConfig {
   minFailsMovies: number;
   maxEntries: number;
   searchTimeoutMs: number;
+  /** how often the 25 s single-grab guard after a ledger push looks (tests shorten it) */
+  oneGrabPollMs?: number;
   refreshMs: number;
   /** blocklist messages that count as an AltMount fast-fail / import failure */
   failMatch: RegExp;
@@ -464,6 +466,30 @@ export class ReleasePrefilter {
     }
   }
 
+  /**
+   * A pushed film can still be grabbed a second time by Radarr's own search-on-add (Seerr's add starts it; Radarr's queue does not know the
+   * push yet when that search decides). 9 Dec, Spider-Verse: pushed 16:48:32, grabbed again by Search 16:48:38, AltMount kept two copies.
+   * For 25 s after the push: cancel a MoviesSearch for this film that has not started, and drop every queue row after the first one
+   * (removed from AltMount, never blocklisted: it is the same good release).
+   */
+  private async oneGrabAfterPush(req: PrefilterRequest): Promise<void> {
+    const until = this.now() + 25_000;
+    const sleep = (ms: number) => new Promise((r) => { const t = setTimeout(r, ms); t.unref?.(); });
+    let cancelled = 0;
+    let dropped = 0;
+    for (let i = 0; i < 25 && this.now() < until; i++) {
+      const cmds = await arrCall<{ id: number; name?: string; status?: string; body?: { movieIds?: number[] } }[]>(this.fetchImpl, req.e, 'GET', '/api/v3/command', {}, undefined, 5000).catch(() => []);
+      for (const c of Array.isArray(cmds) ? cmds : []) {
+        if (c.name === 'MoviesSearch' && c.status === 'queued' && c.body?.movieIds?.includes(req.itemId)) await arrCall(this.fetchImpl, req.e, 'DELETE', `/api/v3/command/${c.id}`, {}, undefined, 5000).then(() => cancelled++, () => undefined);
+      }
+      const q = await arrCall<{ records?: { id: number; movieId?: number }[] }>(this.fetchImpl, req.e, 'GET', '/api/v3/queue', { page: 1, pageSize: 20, movieIds: req.itemId }, undefined, 5000).catch(() => ({ records: [] }));
+      const rows = (q.records ?? []).filter((r) => r.movieId === undefined || r.movieId === req.itemId).sort((a, b) => a.id - b.id);
+      for (const r of rows.slice(1)) await arrCall(this.fetchImpl, req.e, 'DELETE', `/api/v3/queue/${r.id}`, { removeFromClient: true, blocklist: false, skipRedownload: true }, undefined, 5000).then(() => dropped++, () => undefined);
+      await sleep(this.cfg.oneGrabPollMs ?? 1000);
+    }
+    if (cancelled || dropped) this.audit('release.ledger.one-grab', req.label, true, { app: req.app, cancelledSearches: cancelled, droppedGrabs: dropped });
+  }
+
   /** the arr's own automatic search for this one item (it grabs by its profile when anything turns up) */
   private async arrAutoSearch(req: PrefilterRequest): Promise<void> {
     if (req.stillWanted && !(await req.stillWanted())) return;
@@ -633,6 +659,7 @@ export class ReleasePrefilter {
       const itemKey0 = `${req.app}:${req.kind}:${req.itemId}`;
       if (known && !blocklisted.has(known.title.toLowerCase()) && !this.d.memory.match(req.app, scope, known.title) && !this.grabbedBefore(itemKey0, { title: known.title, size: known.size }) && this.cfg.mode === 'on' && !(await this.arrGrabbedSince(req))) {
         const pushed = await this.pushKnown(req, known.title);
+        if (pushed && req.kind === 'radarr') void this.oneGrabAfterPush(req).catch(() => undefined);
         if (pushed) {
           this.noteGrab(itemKey0, { guid: '', title: known.title, size: known.size });
           this.counters.grabbed++;
