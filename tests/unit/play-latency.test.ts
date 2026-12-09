@@ -106,6 +106,31 @@ describe('TranscodePrestarter', () => {
     expect(await r.done).toBe('started');
     expect(f.calls).toEqual(['/videos/abc/master.m3u8', '/videos/abc/main.m3u8', '/videos/abc/hls1/main/1880.mp4']);
   });
+  it('a resume holds the player\'s init request until the resume segment was asked for; the init request does not stop the prestart', async () => {
+    const segs = Array.from({ length: 100 }, (_, i) => `#EXTINF:3,\nhls1/main/${i}.mp4`).join('\n');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const f = fakeJf({ main: `#EXTM3U\n#EXT-X-MAP:URI="hls1/main/-1.mp4"\n${segs}\n`, onMaster: () => undefined });
+    const slow = (async (url: string, init?: RequestInit) => { if (new URL(url).pathname.endsWith('main.m3u8')) await gate; return f.fetchImpl(url, init); }) as unknown as typeof fetch;
+    const p = new TranscodePrestarter({ fetchImpl: slow, baseUrl: 'http://jf:8096/', authHeader: (t) => `MB ${t}` });
+    const r = p.start('P', '/videos/abc/master.m3u8?PlaySessionId=P', 'tok', 120);
+    p.noteClient('P', '/videos/abc/hls1/main/-1.mp4');
+    let held = true;
+    const hold = p.holdInit('P', '/videos/abc/hls1/main/-1.mp4', 5_000).then(() => { held = false; });
+    await new Promise((x) => setTimeout(x, 30));
+    expect(held).toBe(true);
+    release();
+    expect(await r.done).toBe('started');
+    await hold;
+    expect(f.calls).toContain('/videos/abc/hls1/main/40.mp4');
+    // a start-from-0 play and a non-init path are never held
+    const t0 = Date.now();
+    await p.holdInit('P', '/videos/abc/hls1/main/41.mp4', 5_000);
+    const q = mk(fakeJf());
+    q.start('Q', '/videos/abc/master.m3u8', 't');
+    await q.holdInit('Q', '/videos/abc/hls1/main/-1.mp4', 5_000);
+    expect(Date.now() - t0).toBeLessThan(1_000);
+  });
   it('segmentAt: the segment whose time range holds the point; 0 for the start; the last one past the end', () => {
     const pl = '#EXTM3U\n#EXTINF:3,\na0\n#EXTINF:3,\na1\n#EXTINF:2.5,\na2\n';
     expect(segmentAt(pl, 0)).toEqual({ uri: 'a0', index: 0 });

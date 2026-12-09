@@ -1507,6 +1507,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!url) return reply.code(400).send({ error: 'path not allowed' });
     // the client has reached the media itself: a transcode prestart (init segment + segment 0) stands down
     catalog.prestart.noteClient(pt.playSessionId, rest);
+    // a resume: the init segment waits until the prestart has asked for the resume segment (ffmpeg starts there, not at 0:00)
+    await catalog.prestart.holdInit(pt.playSessionId, rest);
     // a stream that is pulling bytes counts as a screen, whether or not its player sends progress reports
     catalog.streamActive(s, pt.playSessionId);
     const end = () => reply.raw.destroy();

@@ -129,8 +129,13 @@ export function segmentAt(playlist: string, atSec = 0): { uri: string; index: nu
   return last;
 }
 
+/** the fMP4 init segment of Jellyfin's dynamic HLS (hls1/<name>/-1.mp4) */
+export const isInitRequest = (path: string): boolean => /\/-1\.mp4(\?|$)/i.test(path);
+
+type Entry = { clientAt?: number; outcome?: PrestartOutcome; resume?: boolean; issued?: Promise<void>; markIssued?: () => void };
+
 export class TranscodePrestarter {
-  private seen = new Map<string, { clientAt?: number; outcome?: PrestartOutcome }>();
+  private seen = new Map<string, Entry>();
   /** counters for diagnostics */
   stats = { started: 0, duplicate: 0, clientFirst: 0, failed: 0 };
 
@@ -140,11 +145,24 @@ export class TranscodePrestarter {
   noteClient(playSessionId: string, path: string): void {
     if (!isSegmentRequest(path)) return;
     const e = this.seen.get(playSessionId);
+    // a resume's prestart asks for the resume segment, not the init one: the player's init request must not stop it (holdInit waits for it)
+    if (e?.resume && isInitRequest(path)) return;
     if (e) e.clientAt ??= Date.now();
     else this.remember(playSessionId, { clientAt: Date.now() });
   }
 
-  private remember(id: string, e: { clientAt?: number; outcome?: PrestartOutcome }): void {
+  /**
+   * The player's init-segment request of a resume. Sent to Jellyfin before the prestart's request for the resume segment, it starts
+   * ffmpeg at 0:00 (9 Dec live: 11-14 s for the init, then a restart with -ss for the player's segment, then a fault and a reload). Held
+   * until that segment has been asked for (ffmpeg then starts at the resume point and writes the init file), at most `maxMs`.
+   */
+  async holdInit(playSessionId: string, path: string, maxMs = 4_000): Promise<void> {
+    const e = this.seen.get(playSessionId);
+    if (!e?.resume || !e.issued || !isInitRequest(path)) return;
+    await Promise.race([e.issued, new Promise<void>((r) => { const t = setTimeout(r, maxMs); t.unref?.(); })]);
+  }
+
+  private remember(id: string, e: Entry): void {
     this.seen.set(id, e);
     const max = this.o.max ?? 300;
     while (this.seen.size > max) this.seen.delete(this.seen.keys().next().value as string);
@@ -161,10 +179,12 @@ export class TranscodePrestarter {
       this.stats[outcome === 'client-first' ? 'clientFirst' : 'duplicate']++;
       return { outcome, done: Promise.resolve(outcome) };
     }
-    const entry: { clientAt?: number; outcome?: PrestartOutcome } = {};
+    const entry: Entry = { resume: startSec > 0 };
+    entry.issued = new Promise<void>((r) => { entry.markIssued = r; });
     this.remember(playSessionId, entry);
     const done = this.run(entry, transcodingUrl, token, startSec).catch((): PrestartOutcome => 'failed').then((r) => {
       entry.outcome = r;
+      entry.markIssued?.();
       if (r === 'started') this.stats.started++;
       else if (r === 'client-first') this.stats.clientFirst++;
       else this.stats.failed++;
@@ -179,7 +199,7 @@ export class TranscodePrestarter {
     return r;
   }
 
-  private async run(entry: { clientAt?: number }, transcodingUrl: string, token: string, startSec = 0): Promise<PrestartOutcome> {
+  private async run(entry: Entry, transcodingUrl: string, token: string, startSec = 0): Promise<PrestartOutcome> {
     const signal = AbortSignal.timeout(this.o.timeoutMs ?? 12_000);
     const base = `${this.o.baseUrl.replace(/\/$/, '')}/${transcodingUrl.replace(/^\/+/, '')}`;
     const resolve = (rel: string, from: string) => new URL(rel, from).toString();
@@ -203,6 +223,8 @@ export class TranscodePrestarter {
     if (map && seg.index === 0) jobs.push(this.get(resolve(map, variantUrl), token, signal).then((r) => r.arrayBuffer()));
     // the segment answers once ffmpeg has written it: headers are enough, the body is not needed
     jobs.push(this.get(resolve(seg.uri, variantUrl), token, signal).then((r) => r.body?.cancel().catch(() => undefined)));
+    // Jellyfin starts ffmpeg as soon as it has the segment request; let a held init request through a moment later
+    setTimeout(() => entry.markIssued?.(), 300).unref?.();
     await Promise.all(jobs);
     return 'started';
   }
