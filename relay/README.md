@@ -16,8 +16,10 @@ It stores nothing about a party except, in the Cloudflare version, a frame count
 ## Cloudflare (free plan)
 
 `worker.ts` + `wrangler.toml`: a Worker and a SQLite-backed Durable Object with WebSocket hibernation, which the free
-plan includes. Deploy from this folder with `npx wrangler deploy`, add a custom domain (for example
-`party.evsiu.com`), then set `PARTY_RELAY_URL=wss://party.evsiu.com` in each home's `app.env` and restart the app.
+plan includes. Deploy from this folder with `npx wrangler deploy` (the first deploy on an account needs one visit to the
+dashboard's Workers & Pages page). It answers at `https://evsiu-party-relay.<account>.workers.dev`; set
+`PARTY_RELAY_URL=wss://evsiu-party-relay.<account>.workers.dev` in each home's `app.env` and restart the app. A custom
+domain works too, but not one behind Cloudflare Access or a LAN DNS rewrite: guests in other homes must reach it directly.
 The server only lets pages reach the relay named there (Content-Security-Policy `connect-src`).
 
 ## Node (self-hosting, tests)
