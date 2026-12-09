@@ -175,6 +175,12 @@ export class ProgressService {
     return r.row;
   }
 
+  /** the play session is live and belongs to another profile: its reports must never be filed under this one */
+  ownedByOther(playSessionId: string, profile: string): boolean {
+    const a = this.active.get(playSessionId);
+    return !!a && a.profile !== profile;
+  }
+
   /** like report(), and says whether the ledger took it (a refused report must not reach Jellyfin either: its copy would get a newer date and win the next resume) */
   reportChecked(profile: string, playSessionId: string, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop', o: { at?: number; sentAt?: number; creditsAtSec?: number } = {}): ReportOutcome {
     const a = this.active.get(playSessionId);

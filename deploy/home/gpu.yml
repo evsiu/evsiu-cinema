@@ -1,0 +1,5 @@
+# Added by install.sh when this computer has an Intel/AMD GPU (/dev/dri/renderD128): hardware transcoding in Jellyfin.
+services:
+  jellyfin:
+    devices: ["/dev/dri/renderD128:/dev/dri/renderD128"]
+    group_add: ["${RENDER_GID:-104}"]

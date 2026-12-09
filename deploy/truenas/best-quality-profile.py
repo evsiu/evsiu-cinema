@@ -22,7 +22,7 @@ The profile is built from the two TRaSH profiles that already exist on the arr (
   * --anime (Sonarr): also "Best available (anime)", Seerr's anime default (Edison, 8 Dec 2026). Most anime is made in 1080p, so a
     "2160p" anime release is usually an upscale with Japanese audio only, and with 2160p ranked above 1080p it beat the 1080p release
     carrying both dubs (Frieren S01E01). Here the allowed 1080p and 2160p qualities share ONE group, so custom-format scores decide:
-    a real 4K release still wins on its HDR / DV / audio scores, an upscale loses to dual audio (Dual audio +1000).
+    a real 4K release wins on its HDR / DV / audio scores, an upscale loses on "Upscaled". Dual audio scored 0 since 9 Dec (was +1000).
 
   sudo python3 best-quality-profile.py --dry-run        # show what would change
   sudo python3 best-quality-profile.py                  # create / update the profile in both arrs
@@ -45,7 +45,8 @@ APPDATA = os.environ.get("APPDATA_DIR", "/mnt/apps/appdata")
 BACKUP = os.path.join(APPDATA, "evsiu-cinema", "best-quality-backup.json")
 NAME = "Best available (4K first)"
 ANIME_NAME = "Best available (anime)"
-DUAL_SLUG, DUAL_SCORE = "dual-audio", 1000
+# Edison 9 Dec (card "Drop it"): anime plays in Japanese, so a dub earns nothing (was +1000 since 8 Dec)
+DUAL_SLUG, DUAL_SCORE = "dual-audio", 0
 APPS = {
     "radarr": {"port": 7878, "uhd": "UHD Bluray + WEB", "hd": "HD Bluray + WEB"},
     "sonarr": {"port": 8989, "uhd": "WEB-2160p", "hd": "WEB-1080p"},

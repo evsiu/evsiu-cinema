@@ -173,6 +173,13 @@ describe('fetch-apk', () => {
     expect(lines.join('\n')).not.toContain(TOKEN);
   });
 
+  it('APK_ANONYMOUS=on (a public repo, home installs): asks without a token, sends no Authorization header', async () => {
+    const r = await fetchReleases({ ...opts, token: '', anonymous: true });
+    expect(r.disabled).toBe(false);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((x) => x.auth === undefined)).toBe(true);
+  });
+
   it('parses sha256sum output (./ prefixes, binary marker) and intervals', () => {
     const h = 'a'.repeat(64);
     expect([...parseSums(`${h}  ./x.apk\n${h} *y.ipk\nnot a line\n`)]).toEqual([['x.apk', h], ['y.ipk', h]]);

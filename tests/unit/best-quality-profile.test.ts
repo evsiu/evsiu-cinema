@@ -96,7 +96,7 @@ describe.skipIf(!hasPython)('Best available (4K first): 4K whenever it exists, 1
   });
 });
 
-describe.skipIf(!hasPython)('Best available (anime): dual audio beats a 4K upscale, a real 4K HDR release still wins', () => {
+describe.skipIf(!hasPython)('Best available (anime): 1080p and 2160p in one group, scores decide', () => {
   // Sonarr-shaped 4K-first profile: WEB 1080p (group) < WEB 2160p (group), Bluray-1080p not allowed; CF 10 = Dual audio
   const sonarrBest = { ...uhd, name: 'Best available (4K first)', items: items(['WEB 1080p', 'WEB 2160p']), cutoff: 1002 };
   function anime(): Built {
@@ -120,9 +120,9 @@ print(json.dumps(m.build_anime(json.load(sys.stdin), 10)))`;
     // the group sits where WEB 2160p was (the top): nothing allowed outranks it
     expect(p.items.indexOf(on[0] as never)).toBe(sonarrBest.items.findIndex((i) => (i as { name?: string }).name === 'WEB 2160p') - 1);
   });
-  it('scores Dual audio 1000 and keeps every other score', () => {
+  it('scores Dual audio 0 (Edison 9 Dec: anime plays in Japanese) and keeps every other score', () => {
     const p = anime();
-    expect(score(p, 10)).toBe(1000);
+    expect(score(p, 10)).toBe(0);
     expect(score(p, 1)).toBe(-10000);
     expect(score(p, 9)).toBe(5000);
   });

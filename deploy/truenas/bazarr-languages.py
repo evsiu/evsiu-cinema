@@ -6,7 +6,10 @@ What it does:
   - enables the free providers that need no account (list below); drops yifysubtitles (its TLS is broken), gives subf2m the
     user-agent it refuses to run without
   - turns adaptive searching off (a title only lives for days: no back-off), keeps the 6-hourly search of what's missing
-  - after every downloaded subtitle asks Jellyfin to scan, so the new track shows up in the player's menu at once
+  - turns Bazarr's post-processing OFF. It used to POST Jellyfin /Library/Refresh after every subtitle: a new 4K movie gets
+    10-20 subtitles in its first minutes, and each call cancelled and restarted the WHOLE library scan (13 full scans in
+    3 h on 9 Dec), which slowed the new title's own pick-up. Jellyfin's real-time monitor (on for every library, 3 s
+    delay) already adds each .srt to its title within seconds, one folder refresh per burst.
 Accounts it can NOT create (do these yourself in Bazarr -> Settings -> Providers): OpenSubtitles.com (username + password),
 SubDL (API key from subdl.com), Addic7ed, Podnapisi-like sites that need a login. Subtitles are small (~50 KB each) and live
 next to the title's symlink, so Radarr / Sonarr deleting the title folder removes them; tidy.sh sweeps any strays."""
@@ -23,20 +26,6 @@ DROP_PROVIDERS = {"yifysubtitles"}
 import os
 if os.environ.get("KEEP_OPENSUBTITLES") != "1":
     DROP_PROVIDERS = DROP_PROVIDERS | {"opensubtitlescom", "opensubtitles"}
-def nas_ip():
-    """this NAS's LAN address: $NAS_IP, else NAS_IP in evsiu-cinema's app.env (kept out of git), else the default route's"""
-    if os.environ.get("NAS_IP"):
-        return os.environ["NAS_IP"]
-    try:
-        for line in open("/mnt/apps/appdata/evsiu-cinema/app.env"):
-            if line.startswith("NAS_IP="):
-                return line.split("=", 1)[1].strip()
-    except OSError:
-        pass
-    m = re.search(r" src ([0-9.]+)", subprocess.run(["ip", "-4", "route", "get", "1.1.1.1"], capture_output=True, text=True).stdout)
-    return m.group(1) if m else "127.0.0.1"
-
-
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 
 
@@ -64,13 +53,10 @@ def main():
                 p["items"].append({"id": nid, "language": c, "audio_exclude": "False", "audio_only_include": "False", "hi": "False", "forced": "False"})
     providers = [p["name"] for p in get("/providers")["data"] if p["name"] not in DROP_PROVIDERS]
     providers += [p for p in FREE_PROVIDERS if p not in providers]
-    jf_key = next((l.split("=", 1)[1] for l in sh(["docker", "inspect", "evsiu-cinema", "--format", "{{range .Config.Env}}{{println .}}{{end}}"]).splitlines() if l.startswith("JELLYFIN_API_KEY=")), "")
     form = [("languages-enabled", c) for c in langs] + [("languages-profiles", json.dumps(profiles))]
     form += [("settings-general-enabled_providers", p) for p in providers]
     form += [("settings-general-adaptive_searching", "false"), ("settings-subf2m-user_agent", UA)]
-    if jf_key:
-        cmd = f"curl -s -m10 -o /dev/null -X POST -H 'Authorization: MediaBrowser Token=\"{jf_key}\"' http://{nas_ip()}:8096/Library/Refresh"
-        form += [("settings-general-use_postprocessing", "true"), ("settings-general-postprocessing_cmd", cmd), ("settings-general-use_postprocessing_threshold", "false")]
+    form += [("settings-general-use_postprocessing", "false"), ("settings-general-postprocessing_cmd", "")]
     open("/tmp/bazarr-settings.body", "w").write(urllib.parse.urlencode(form))
     out = sh(["curl", "-s", "-m", "120", "-w", " HTTP %{http_code}", "-X", "POST", "-H", "X-API-KEY: " + key, "--data-binary", "@/tmp/bazarr-settings.body", "http://localhost:6767/api/system/settings"])
     # start a search for what is missing now instead of waiting for the 6-hourly one

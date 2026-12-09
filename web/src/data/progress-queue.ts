@@ -12,6 +12,8 @@ export interface QueuedReport {
   event: 'start' | 'progress' | 'pause' | 'stop';
   /** device clock, ms epoch, when the position was read */
   at: number;
+  /** the profile that watched: a held report is only ever delivered under that profile (several profiles share one device) */
+  profile?: string;
 }
 export interface KV { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
 
@@ -30,23 +32,31 @@ function write(kv: KV, q: Record<string, QueuedReport>): void {
   } catch { /* storage full / blocked: the live report still goes out */ }
 }
 
-/** remember a report (keeps only the newest per item; a 0 never replaces a real position of the same session) */
+// one entry per profile and item: two profiles watching the same title on this device keep their own positions
+const slot = (itemId: string, profile?: string) => (profile ? `${profile}:${itemId}` : itemId);
+
+/** remember a report (keeps only the newest per item and profile; a 0 never replaces a real position of the same session) */
 export function queueReport(kv: KV, r: QueuedReport): void {
   const q = read(kv);
-  const prev = q[r.itemId];
+  const k = slot(r.itemId, r.profile);
+  const prev = q[k];
   if (prev && prev.at > r.at) return;
   if (prev && r.positionSec < 1 && prev.positionSec >= 1 && prev.playSessionId === r.playSessionId) return;
-  q[r.itemId] = r;
+  q[k] = r;
   write(kv, q);
 }
 /** the server has it: forget it unless a newer one was queued meanwhile */
-export function ackReport(kv: KV, itemId: string, at: number): void {
+export function ackReport(kv: KV, itemId: string, at: number, profile?: string): void {
   const q = read(kv);
-  if (q[itemId] && q[itemId].at <= at) { delete q[itemId]; write(kv, q); }
+  const k = slot(itemId, profile);
+  if (q[k] && q[k].at <= at) { delete q[k]; write(kv, q); }
 }
-/** everything still waiting, oldest first, minus anything older than a week */
-export function pending(kv: KV, now = Date.now()): QueuedReport[] {
-  return Object.values(read(kv)).filter((r) => now - r.at < MAX_AGE_MS).sort((a, b) => a.at - b.at);
+/** what is still waiting for this profile, oldest first, minus anything older than a week. Another profile's reports wait for that
+ *  profile (they are never sent under this one); an entry from before profiles were recorded goes with whoever flushes first, as before */
+export function pending(kv: KV, now = Date.now(), profile?: string): QueuedReport[] {
+  return Object.values(read(kv))
+    .filter((r) => now - r.at < MAX_AGE_MS && (profile === undefined || !r.profile || r.profile === profile))
+    .sort((a, b) => a.at - b.at);
 }
 /** server and device each hold a position with a time: the later one wins (never "the bigger one": a rewatch from 0 is newer) */
 export function newest<T extends { at: number }>(a: T | undefined, b: T | undefined): T | undefined {
@@ -58,14 +68,16 @@ export function newest<T extends { at: number }>(a: T | undefined, b: T | undefi
 // ---- diagnostics (Settings > About): the last position this device sent, whatever the server did with it ----
 const DIAG_KEY = 'evsiu-resume-diag';
 export interface LastReport { itemId: string; title?: string; positionSec: number; event: string; at: number }
-export function noteReport(kv: KV | undefined, r: LastReport): void {
+const diagKey = (profile?: string) => (profile ? `${DIAG_KEY}.${profile}` : DIAG_KEY);
+/** kept per profile: Settings > About on one profile never shows what another profile played */
+export function noteReport(kv: KV | undefined, r: LastReport, profile?: string): void {
   if (!kv) return;
   try {
     // a progress tick is the common case: keep one small record; a 0 before the playhead got going is not interesting
     if (r.positionSec < 1 && r.event !== 'stop') return;
-    kv.setItem(DIAG_KEY, JSON.stringify(r));
+    kv.setItem(diagKey(profile), JSON.stringify(r));
   } catch { /* storage blocked */ }
 }
-export function lastReport(kv: KV | undefined): LastReport | undefined {
-  try { const v = JSON.parse(kv?.getItem(DIAG_KEY) ?? 'null') as LastReport | null; return v && typeof v.itemId === 'string' ? v : undefined; } catch { return undefined; }
+export function lastReport(kv: KV | undefined, profile?: string): LastReport | undefined {
+  try { const v = JSON.parse(kv?.getItem(diagKey(profile)) ?? 'null') as LastReport | null; return v && typeof v.itemId === 'string' ? v : undefined; } catch { return undefined; }
 }
