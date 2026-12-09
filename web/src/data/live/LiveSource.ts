@@ -785,7 +785,7 @@ export class LiveSource implements CinemaSource {
     const webEngine = opts.webEngine || (hasNativePlayer() && (opts.preview || opts.extra === 'trailer'));
     const capsP = webEngine ? webEngineCaps() : Promise.resolve(currentCaps());
     // a position the device still holds (app killed mid-play) reaches the server first, so the resume point below is the newest of the two
-    const held = pending(localStorage).length ? Promise.race([this.flushPositions(), new Promise<void>((r) => setTimeout(r, 1500))]) : Promise.resolve();
+    const held = pending(localStorage, Date.now(), this.profileKey()).length ? Promise.race([this.flushPositions(), new Promise<void>((r) => setTimeout(r, 1500))]) : Promise.resolve();
     return Promise.all([capsP, held]).then(([base]) => {
       const q = applyStreamingQuality(base, opts.extra === 'trailer' ? 'auto' : eff.quality, opts.maxBitrateMbps);
       // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
@@ -804,6 +804,9 @@ export class LiveSource implements CinemaSource {
     return this.call<WarmInfo>(API.warm(warmId), { query: { rClient: rClientMbps } });
   }
 
+  /** the signed-in profile, so reports held on this device are only ever delivered under the profile that watched */
+  private profileKey(): string | undefined { return this.profile?.id || undefined; }
+
   async reportPlayback(s: PlaybackSession, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop'): Promise<void> {
     // ephemeral sessions write no resume point (the BFF keeps no ledger entry for them), but they still end: the stop
     // closes a live channel's Jellyfin live stream and frees the screen. Live channels also report start / progress (a
@@ -812,14 +815,15 @@ export class LiveSource implements CinemaSource {
     const at = Date.now();
     // where the credits start by the players' own rule (a trusted Outro marker, else a credits chapter): the server marks it watched from there
     const credits = s.durationSec ? creditsStart({ dur: s.durationSec, outroStartSec: s.segments?.find((x) => x.type === 'Outro')?.startSec, chapters: s.chapters ?? [] }) : undefined;
-    const q: QueuedReport = { itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, ...(s.durationSec ? { durationSec: s.durationSec } : {}), ...(credits ? { creditsAtSec: credits } : {}) };
+    const profile = this.profileKey();
+    const q: QueuedReport = { itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, ...(profile ? { profile } : {}), ...(s.durationSec ? { durationSec: s.durationSec } : {}), ...(credits ? { creditsAtSec: credits } : {}) };
     const kv = typeof localStorage !== 'undefined' ? localStorage : undefined;
     // written first: if the app is killed before the answer, the next launch delivers it (with this time)
     if (kv && !s.ephemeral) queueReport(kv, q);
-    if (!s.ephemeral) noteReport(kv, { itemId: s.itemId, title: s.title, positionSec, event, at });
+    if (!s.ephemeral) noteReport(kv, { itemId: s.itemId, title: s.title, positionSec, event, at }, profile);
     // sentAt: this device's clock as the report leaves, so the server can put `at` on its own clock (a TV with the wrong time cannot lose to an older report)
     const body = JSON.stringify({ itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, sentAt: Date.now(), durationSec: q.durationSec, creditsAtSec: q.creditsAtSec });
-    const done = () => { if (kv && !s.ephemeral) ackReport(kv, s.itemId, at); };
+    const done = () => { if (kv && !s.ephemeral) ackReport(kv, s.itemId, at, profile); };
     const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
     // a pause is the moment an app is about to be put away (Fire TV Home, a call, the screen): keepalive, so it leaves even if the page is frozen right after
     if ((event === 'stop' || event === 'pause' || hidden) && this.session) {
@@ -837,10 +841,12 @@ export class LiveSource implements CinemaSource {
   /** deliver reports the device held (offline, app killed): at launch, when the network returns, when the app comes back to the front, and before a play */
   async flushPositions(): Promise<void> {
     if (typeof localStorage === 'undefined' || !this.session) return;
-    for (const r of pending(localStorage)) {
+    const profile = this.profileKey();
+    for (const r of pending(localStorage, Date.now(), profile)) {
       try {
-        await this.call(API.report, { method: 'POST', body: JSON.stringify({ ...r, queued: true, sentAt: Date.now() }), background: true });
-        ackReport(localStorage, r.itemId, r.at);
+        const { profile: _p, ...body } = r;
+        await this.call(API.report, { method: 'POST', body: JSON.stringify({ ...body, queued: true, sentAt: Date.now() }), background: true });
+        ackReport(localStorage, r.itemId, r.at, r.profile);
       } catch { return; /* still offline: they stay queued */ }
     }
   }

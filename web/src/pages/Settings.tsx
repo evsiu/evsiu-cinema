@@ -349,8 +349,9 @@ function ResumeDiag({ source }: { source: CinemaSource }) {
   useEffect(() => {
     let live = true;
     const kv = typeof localStorage !== 'undefined' ? localStorage : undefined;
-    const mine = lastReport(kv);
-    const queued = kv ? pending(kv).length : 0;
+    const who = source.currentProfile()?.id || undefined;
+    const mine = lastReport(kv, who);
+    const queued = kv ? pending(kv, Date.now(), who).length : 0;
     if (!mine) { setLine(`nothing played on this device yet · queued ${queued}`); return; }
     const now = Date.now();
     const me = `this app sent ${formatClock(mine.positionSec)} (${mine.event}) ${describeAge(now - mine.at)}`;

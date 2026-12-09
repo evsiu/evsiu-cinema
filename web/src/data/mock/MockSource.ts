@@ -1225,7 +1225,7 @@ export class MockSource implements CinemaSource {
     }
     this.persist();
     (globalThis as { __evsiuReports?: unknown[] }).__evsiuReports?.push({ event, positionSec, itemId: s.itemId });
-    try { noteReport(localStorage, { itemId: s.itemId, title: s.title, positionSec, event, at: Date.now() }); } catch { /* storage blocked */ }
+    try { noteReport(localStorage, { itemId: s.itemId, title: s.title, positionSec, event, at: Date.now() }, this.profile?.id); } catch { /* storage blocked */ }
   }
 
   async savedPosition(itemId: string): Promise<import('../../../../shared/api').PositionInfo | undefined> {

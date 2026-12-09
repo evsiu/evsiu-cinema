@@ -4184,6 +4184,8 @@ export class LiveCatalog {
       if (b.event !== 'stop') return;
       b = { ...b, positionSec: 0 };
     }
+    // another profile's play (a report that device held while that profile was signed in): never filed here, never sent to Jellyfin as this user
+    if (this.progress.ownedByOther(b.playSessionId, s.userId)) return;
     const out = this.progress.reportChecked(s.userId, b.playSessionId, b.positionSec, b.event, { at: b.at, sentAt: b.sentAt, creditsAtSec: b.creditsAtSec });
     let outcome: ReportOutcome | undefined = out.row ? out : undefined;
     if (!out.row && b.itemId && !this.previewPlays.has(b.playSessionId) && (b.queued || b.event !== 'start')) {
