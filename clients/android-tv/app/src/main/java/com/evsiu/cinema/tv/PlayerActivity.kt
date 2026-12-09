@@ -68,6 +68,7 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.evsiu.cinema.core.AdBox
+import com.evsiu.cinema.core.PlayIntent
 import com.evsiu.cinema.core.AdCarry
 import com.evsiu.cinema.core.AdCues
 import com.evsiu.cinema.core.AdDecision
@@ -93,6 +94,7 @@ import com.evsiu.cinema.core.Frac
 import com.evsiu.cinema.core.FrameRateMatcher
 import com.evsiu.cinema.core.GuideRefresh
 import com.evsiu.cinema.core.KeyMap
+import com.evsiu.cinema.core.SelfFocus
 import com.evsiu.cinema.core.LiveAdPlanner
 import com.evsiu.cinema.core.LiveBuffer
 import com.evsiu.cinema.core.LiveBarSmoother
@@ -651,6 +653,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 .setTunnelingEnabled(prefs.tunneling && !isLive)
                 // an AVR / soundbar switched on mid-film: re-select so E-AC-3 starts passing through
                 .setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true)
+                // a file's own "default" subtitle flag never switches text on (only the picked track, or a forced one in the
+                // audio's language, which ExoPlayer still selects)
+                .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                 .build(),
         )
         val renderers = soundRenderers(prefs.effectiveSoundOutput).setEnableDecoderFallback(true)
@@ -706,7 +711,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
     }
 
     private fun captionStyle(): CaptionStyleCompat {
-        val face: Typeface = if (Build.VERSION.SDK_INT >= 26) resources.getFont(R.font.ibm_plex_sans_semibold) else Typeface.DEFAULT_BOLD
+        // the Apple TV subtitle face: Inter, the free SF stand-in (SF itself may only ship on Apple devices), as the web player's ::cue
+        val face: Typeface = if (Build.VERSION.SDK_INT >= 26) resources.getFont(R.font.inter_semibold) else Typeface.DEFAULT_BOLD
         val ink = getColor(R.color.ink)
         return when (SubtitleLook.edge(spec.prefs.subtitleStyle)) {
             SubtitleLook.Edge.NONE -> CaptionStyleCompat(ink, 0x00000000, 0x00000000, CaptionStyleCompat.EDGE_TYPE_NONE, 0x00000000, face)
@@ -871,9 +877,28 @@ class PlayerActivity : TvActivity(), Player.Listener {
         clock.reset(SystemClock.elapsedRealtime())
     }
 
+    /**
+     * The Play / Pause button shows what the viewer asked for (playWhenReady), not whether frames are moving this instant: a rebuffer
+     * after pressing play is "playing, waiting for data" (the spinner says so), not a pause. Following isPlaying flipped the icon
+     * Pause -> Play -> Pause and popped the bar up on every rebuffer right after a resume (9 Dec "play pause several times").
+     * Same rule as the web player (its icon follows the desired state while the element waits). core PlayIntent decides.
+     */
+    private fun showPlayIntent() {
+        val p = player ?: return
+        val want = PlayIntent.showsPause(p.playWhenReady, p.playbackState)
+        playBtn.setImageResource(if (want) R.drawable.ic_pause else R.drawable.ic_play)
+        playBtn.contentDescription = getString(if (want) R.string.pause else R.string.play)
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        showPlayIntent()
+        if (closing) return
+        // only a real pause (the viewer, the remote, the OS) shows the bar; a rebuffer leaves it as it is
+        if (playWhenReady) scheduleHide() else setControls(true)
+    }
+
     override fun onIsPlayingChanged(isPlaying: Boolean) {
-        playBtn.setImageResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-        playBtn.contentDescription = getString(if (isPlaying) R.string.pause else R.string.play)
+        showPlayIntent()
         val p = player ?: return
         if (!isPlaying && started && !closing && adRun == null && p.playbackState == Player.STATE_READY && !p.playWhenReady) {
             emit(PlayerEvents.PAUSE)
@@ -881,7 +906,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         }
         if (isPlaying) pausedAt = 0L
         updateSession()
-        if (isPlaying) scheduleHide() else setControls(true)
+        if (isPlaying) scheduleHide()
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -1247,12 +1272,17 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val seg = Segments.active(spec.segments, pos / 1000.0)
         if (seg != activeSegment) {
             activeSegment = seg
-            if (seg == null) skip.visibility = View.GONE else {
+            if (seg == null) {
+                skip.visibility = View.GONE
+                skipWantsFocus = false
+            } else {
                 skip.text = Segments.label(seg, spec.next != null)
                 skip.visibility = View.VISIBLE
-                if (controls.visibility != View.VISIBLE && panel.visibility != View.VISIBLE) skip.requestFocus()
+                skipWantsFocus = true
             }
         }
+        // Skip intro / the Up Next card take the focus by themselves only on a quiet tick (core SelfFocus): never in the instant after a key
+        takeSelfFocus()
         if (clock.due(now, p.isPlaying) && started) emit(PlayerEvents.PROGRESS)
         if (!started || closing) return
         // up next: the countdown card in the credits (core/UpNext.kt)
@@ -2081,10 +2111,28 @@ class PlayerActivity : TvActivity(), Player.Listener {
         upnextKicker.text = getString(R.string.next_episode_in, upNext.secondsLeft)
         upnext.visibility = View.VISIBLE
         skip.visibility = View.GONE
-        if (panel.visibility != View.VISIBLE) upnextPlay.requestFocus()
+        upnextWantsFocus = true
+        takeSelfFocus()
+    }
+
+    /** the remote's last key (any key): a card that appears right after it does not take the focus that key was meant for */
+    private var lastKeyAt = Long.MIN_VALUE / 2
+    private var skipWantsFocus = false
+    private var upnextWantsFocus = false
+
+    private fun takeSelfFocus() {
+        if (!SelfFocus.allowed(SystemClock.uptimeMillis(), lastKeyAt) || panel.visibility == View.VISIBLE) return
+        if (upnextWantsFocus) {
+            upnextWantsFocus = false
+            if (upnext.visibility == View.VISIBLE) upnextPlay.requestFocus()
+        } else if (skipWantsFocus) {
+            skipWantsFocus = false
+            if (skip.visibility == View.VISIBLE && controls.visibility != View.VISIBLE) skip.requestFocus()
+        }
     }
 
     private fun hideUpNext() {
+        upnextWantsFocus = false
         if (upnext.visibility != View.VISIBLE) return
         upnext.visibility = View.GONE
         if (activeSegment != null) skip.visibility = View.VISIBLE
@@ -2264,7 +2312,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val p = player ?: return
         if (adRun != null) return
         if (scrubTarget != null) return commitScrub()
-        if (p.isPlaying) p.pause() else resumePlayback()
+        // the desired state, not isPlaying: a press while it rebuffers after a resume pauses (it used to call play again, so the
+        // viewer had to press twice and saw the icon flip)
+        if (PlayIntent.toggleWantsPause(p.playWhenReady, p.playbackState)) p.pause() else resumePlayback()
     }
 
     private fun seekTo(ms: Long) {
@@ -3015,6 +3065,12 @@ class PlayerActivity : TvActivity(), Player.Listener {
     // Back is handled through OnBackInvokedCallback on API 33+ (TvActivity); this key path only serves Fire OS 7/8 (API 28–30).
     @android.annotation.SuppressLint("GestureBackNavigation")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            lastKeyAt = SystemClock.uptimeMillis()
+            // the viewer is driving: a card waiting to take the focus leaves it where the keys put it
+            skipWantsFocus = false
+            upnextWantsFocus = false
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
         // an ad is up (a channel's own break): the remote waits, like the web player's ad overlay
         if (adRun != null) return adKey(event)

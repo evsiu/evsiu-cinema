@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AltMountWatcher, StageMachine, StatusWaiters, arrEventsConfigFromEnv, hookTokenOk, parseHook, restartGuard } from '../../server/src/arr/arr-events';
+import { AltMountWatcher, altMountWatchConfigFromEnv, StageMachine, StatusWaiters, arrEventsConfigFromEnv, hookTokenOk, parseHook, restartGuard } from '../../server/src/arr/arr-events';
 
 describe('hookTokenOk', () => {
   it('accepts only the exact secret, whatever the length', () => {
@@ -75,6 +75,19 @@ describe('StatusWaiters', () => {
     expect(await a).toBe(true);
     expect(await b).toBe(false);
     expect(w.waiting).toBe(0);
+  });
+  it('a wake that lands while the status is being read is not lost: wait(since) answers at once (9 Dec)', async () => {
+    let t = 1000;
+    const w = new StatusWaiters(300, () => t);
+    const readAt = t;
+    t += 400;
+    w.notify('movie:1'); // the import event arrives during the first read
+    t += 300;
+    const t0 = Date.now();
+    expect(await w.wait('movie:1', 3000, readAt)).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(50);
+    expect(await w.wait('movie:2', 30, readAt)).toBe(false); // another item's event does not count
+    expect(await w.wait('movie:1', 30, t)).toBe(false); // nothing new since the second read
   });
   it('notify() without a key wakes everyone; a full house answers at once', async () => {
     const w = new StatusWaiters(2);
@@ -164,6 +177,38 @@ describe('AltMountWatcher', () => {
     await w.tick();
     const urls = calls.filter((c) => c.method === 'POST').map((c) => c.url).sort();
     expect(urls).toEqual(['http://radarr:7878/api/v3/command', 'http://sonarr:8989/api/v3/command']);
+  });
+
+  it('kicks again while the arr still waits to import (its first try failed), and stops once it is imported', async () => {
+    const posts: string[] = [];
+    let queueReads = 0;
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes('/sabnzbd/api')) return new Response(JSON.stringify({ history: { slots: [{ nzo_id: 'ABC', status: 'Completed', storage: '', category: 'movies', completed: doneNow() }] } }), { status: 200 });
+      if (u.includes('/api/v3/queue')) {
+        queueReads++;
+        // 1st read: the arr's import failed (ffprobe could not read the file yet); 2nd: importing; 3rd: gone = imported
+        const recs = queueReads === 1 ? [{ downloadId: 'abc', trackedDownloadState: 'importBlocked' }] : queueReads === 2 ? [{ downloadId: 'abc', trackedDownloadState: 'importing' }] : [{ downloadId: 'other', trackedDownloadState: 'importBlocked' }];
+        return new Response(JSON.stringify({ records: recs }), { status: 200 });
+      }
+      if (init?.method === 'POST') posts.push(u);
+      return new Response('{}', { status: 201 });
+    }) as unknown as typeof fetch;
+    const w = new AltMountWatcher({ url: 'http://am:8080', apiKey: 'K', pathMap: [], timeoutMs: 2000, pollMs: 400, pathWaitMs: 0, rekickMs: [5, 5, 5, 5, 5] }, {
+      fetchImpl,
+      arrs: () => ({ radarr: { url: 'http://radarr:7878', apiKey: 'RK' } }),
+    });
+    await w.tick();
+    await new Promise((r) => setTimeout(r, 120));
+    expect(posts).toEqual(['http://radarr:7878/api/v3/command', 'http://radarr:7878/api/v3/command']);
+    expect(w.counters.rekicks).toBe(1);
+    expect(w.counters.rekickImported).toBe(1);
+    expect(queueReads).toBe(3);
+  });
+
+  it('ALTMOUNT_REKICK=off keeps the single kick', () => {
+    expect(altMountWatchConfigFromEnv({ ALTMOUNT_URL: 'http://am', ALTMOUNT_API_KEY: 'k', ALTMOUNT_REKICK: 'off' })?.rekickMs).toEqual([]);
+    expect(altMountWatchConfigFromEnv({ ALTMOUNT_URL: 'http://am', ALTMOUNT_API_KEY: 'k' })?.rekickMs).toBeUndefined();
   });
 
   it('polls only while a request is active, and a failing AltMount is just counted', async () => {

@@ -1,6 +1,6 @@
 // Settings (code-split: not needed for first paint).
 import { perfLine as launchPerfLine } from '../app/perfmetrics';
-import { LANGUAGES, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
+import { LANGUAGES } from '../../../shared/title-prefs';
 import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ATTRIBUTION } from '../../../shared/catalog/services';
 import type { MockSource } from '../data/mock/MockSource';
@@ -57,12 +57,10 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'previewVolume', label: 'Volume', opts: [20, 40, 60, 80, 100].map((v) => ({ v, label: `${v} %` })) },
   { key: 'stillWatchingAfter', label: '“Still watching?” after', opts: [{ v: 2, label: '2 episodes' }, { v: 3, label: '3 episodes' }, { v: 5, label: '5 episodes' }, { v: 99, label: 'Never' }] },
   // per profile; any title's page can override them for that title (shared/title-prefs.ts)
-  { key: 'defaultAudioLang', label: 'Audio language', opts: [...LANGUAGES.map((l) => ({ v: l.code, label: l.label })), { v: ORIGINAL_AUDIO, label: 'Original' }] },
+  { key: 'defaultAudioLang', label: 'Your language', opts: LANGUAGES.map((l) => ({ v: l.code, label: l.label })) },
+  // the original-language rule (shared/title-prefs.ts): any title's page can still change audio / subtitles for that title
+  { key: 'originalLanguage', label: 'Play in original language', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'defaultSubtitleLang', label: 'Subtitles', opts: [{ v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
-  // language rules: a category's own default, below a title's own choice and above the two defaults (shared/title-prefs.ts)
-  { key: 'animeAudioLang', label: 'Anime audio', opts: [{ v: 'default', label: 'Same as above' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label })), { v: ORIGINAL_AUDIO, label: 'Original' }] },
-  { key: 'animeSubtitleLang', label: 'Anime subtitles', opts: [{ v: 'default', label: 'Same as above' }, { v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
-  { key: 'foreignFilms', label: 'Foreign-language titles', opts: [{ v: 'original', label: 'Original + subtitles' }, { v: 'default', label: 'My language' }] },
   { key: 'subtitleSize', label: 'Subtitle size', opts: [{ v: 'small', label: 'Small' }, { v: 'medium', label: 'Medium' }, { v: 'large', label: 'Large' }] },
   { key: 'subtitleStyle', label: 'Subtitle style', opts: [{ v: 'plain', label: 'Plain' }, { v: 'shadow', label: 'Shadow' }, { v: 'box', label: 'Boxed' }] },
   { key: 'defaultLane', label: 'Default version', opts: [{ v: 'now', label: 'Fastest start' }, { v: 'best', label: 'Best quality' }] },
@@ -89,8 +87,7 @@ const HINTS: Record<string, string> = {
   defaultLane: 'Which version plays when there are two',
   prepareNext: 'Loads one episode ahead',
   prewarm: 'Loads Continue Watching titles early',
-  animeAudioLang: 'A title’s own choice still wins',
-  foreignFilms: 'Titles not in English',
+  originalLanguage: 'Subtitles in your language when it isn’t',
   ads: 'Plays clips from the server’s ads folder',
   adsOverLive: 'Only on channels that mark their breaks',
   adsEvery: 'Films and episodes only',
@@ -100,7 +97,7 @@ const HINTS: Record<string, string> = {
 };
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Playback', keys: ['quality', 'defaultLane', 'autoplayNext', 'askResume', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
-  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'defaultSubtitleLang', 'subtitleSize', 'subtitleStyle', 'foreignFilms', 'animeAudioLang', 'animeSubtitleLang'] },
+  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'originalLanguage', 'defaultSubtitleLang', 'subtitleSize', 'subtitleStyle'] },
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolumeMode', 'previewVolume'] },
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor'] },
   { title: 'Sports', keys: ['spoilerFree', 'sportsOdds', 'sportsWinProb'] },
@@ -116,6 +113,8 @@ function groupedOpts(mock: boolean, kids: boolean, st: Settings) {
     ...(st.previewSound === false ? ['previewVolumeMode', 'previewVolume'] : []),
     ...(st.previewVolumeMode !== 'custom' ? ['previewVolume'] : []),
     ...(!st.ads ? ['adsOverLive', 'adsPre', 'adsEvery'] : []),
+    // the rule decides subtitles while it is on
+    ...(st.originalLanguage !== false ? ['defaultSubtitleLang'] : []),
   ]);
   const groups = GROUPS.map((g) => ({ title: g.title, items: g.keys.filter((k) => !hidden.has(k)).map((k) => all.find((o) => o.key === k)).filter((o): o is (typeof all)[number] => !!o) }));
   const rest = all.filter((o) => !used.has(o.key));
@@ -372,8 +371,9 @@ function ResumeDiag({ source }: { source: CinemaSource }) {
   useEffect(() => {
     let live = true;
     const kv = typeof localStorage !== 'undefined' ? localStorage : undefined;
-    const mine = lastReport(kv);
-    const queued = kv ? pending(kv).length : 0;
+    const who = source.currentProfile()?.id || undefined;
+    const mine = lastReport(kv, who);
+    const queued = kv ? pending(kv, Date.now(), who).length : 0;
     if (!mine) { setLine(`nothing played on this device yet · queued ${queued}`); return; }
     const now = Date.now();
     const me = `this app sent ${formatClock(mine.positionSec)} (${mine.event}) ${describeAge(now - mine.at)}`;
@@ -495,6 +495,12 @@ export default function SettingsPage() {
       {profile?.isAdmin && (
         <section className="settings-section" id="admin-tools">
           <h2 className="row-title">Server</h2>
+          <FocusSection focusKey="SETTINGS-setup" className="settings-list">
+              <Focusable className="setting" focusKey="SET-setup" onEnter={() => nav('/settings/setup')} testId="open-setup">
+                <span className="setting-label">Setup<small>Keys and updates</small></span>
+                <Icon name="chevronRight" size={16} />
+              </Focusable>
+            </FocusSection>
           <Disclosure id="server-tools" label="Health, catalog and ad-break tools">
             <StackHealth source={source} />
             <CoverageAbout source={source} />

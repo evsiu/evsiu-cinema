@@ -41,17 +41,19 @@ test('title page: no per-title Quality chips (Auto + the player menu cover it); 
   await page.getByTestId('title-actions-more').click();
   await expect(page.getByTestId('actions-menu')).toBeVisible();
   await expect(page.getByTestId('title-quality-auto')).toHaveCount(0);
-  await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
+  await expect(page.getByTestId('title-audioLang-orig')).toHaveClass(/on/);
 });
 
-test('title page: audio / subtitles are per title; the profile defaults stay English / Off', async ({ page }) => {
+test('title page: audio / subtitles are per title; the profile plays everything in its original language', async ({ page }) => {
   await signIn(page);
   await page.goto('/settings');
   await expect(page.getByTestId('setting-defaultAudioLang')).toContainText('English');
-  await expect(page.getByTestId('setting-defaultSubtitleLang')).toContainText('Off');
+  await expect(page.getByTestId('setting-originalLanguage')).toContainText('On');
+  // the rule decides subtitles while it is on: no separate Subtitles row
+  await expect(page.getByTestId('setting-defaultSubtitleLang')).toHaveCount(0);
   await page.goto('/title/movie/m-meridian');
   await page.getByTestId('title-actions-more').click();
-  await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
+  await expect(page.getByTestId('title-audioLang-orig')).toHaveClass(/on/);
   await expect(page.getByTestId('title-subtitleLang-off')).toHaveClass(/on/);
   await page.getByTestId('title-audioLang-es').click();
   await page.getByTestId('title-subtitleLang-en').click();
@@ -60,19 +62,22 @@ test('title page: audio / subtitles are per title; the profile defaults stay Eng
   // another title is untouched
   await page.goto('/title/movie/m-glasshouse');
   await page.getByTestId('title-actions-more').click();
-  await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
-  // the choice survives a reload, and the player starts with it: Spanish audio, English subtitles on
+  await expect(page.getByTestId('title-audioLang-orig')).toHaveClass(/on/);
+  // the choice survives a reload
   await page.goto('/title/movie/m-meridian');
   await page.getByTestId('title-actions-more').click();
   await expect(page.getByTestId('title-audioLang-es')).toHaveClass(/on/);
   await page.getByTestId('pref-reset').click();
-  await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
+  await expect(page.getByTestId('title-audioLang-orig')).toHaveClass(/on/);
   await expect(page.getByTestId('pref-reset')).toHaveCount(0);
 });
 
-test('profile default language is per profile: changing Audio language in Settings moves every title without an override', async ({ page }) => {
+test('with "Play in original language" off, Your language moves every title without an override', async ({ page }) => {
   await signIn(page);
   await page.goto('/settings');
+  await page.getByTestId('setting-originalLanguage').click(); // On → Off
+  await expect(page.getByTestId('setting-originalLanguage')).toContainText('Off');
+  await expect(page.getByTestId('setting-defaultSubtitleLang')).toContainText('Off');
   await page.getByTestId('setting-defaultAudioLang').click(); // English → Spanish
   await expect(page.getByTestId('setting-defaultAudioLang')).toContainText('Spanish');
   await page.goto('/title/movie/m-meridian');
@@ -80,20 +85,22 @@ test('profile default language is per profile: changing Audio language in Settin
   await expect(page.getByTestId('title-audioLang-es')).toHaveClass(/on/);
 });
 
-test('language rules: an anime defaults to Japanese audio + English subtitles; English on that title is its own choice', async ({ page }) => {
+test('original language: a Japanese title gets its own audio + subtitles in your language; English audio on it is its own choice', async ({ page }) => {
   await signIn(page);
   await page.goto('/title/movie/m-wren'); // the demo's anime-style title (Japanese, animation)
   await page.getByTestId('title-actions-more').click();
-  await expect(page.getByTestId('title-audioLang-ja')).toHaveClass(/on/);
+  await expect(page.getByTestId('title-audioLang-orig')).toHaveClass(/on/);
+  await expect(page.getByTestId('title-audioLang-orig')).toContainText('Japanese');
   await expect(page.getByTestId('title-subtitleLang-en')).toHaveClass(/on/);
-  await expect(page.locator('.tmenu-note')).toContainText(/anime/i); // the explanation moved from the audio column to the note under Subtitles
+  await expect(page.locator('.tmenu-note')).toContainText(/original language/i);
   await page.getByTestId('title-audioLang-en').click();
   await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
   await expect(page.getByTestId('title-subtitleLang-off')).toHaveClass(/on/);
   await page.getByTestId('pref-reset').click();
-  await expect(page.getByTestId('title-audioLang-ja')).toHaveClass(/on/);
-  // an ordinary English title is untouched
+  await expect(page.getByTestId('title-audioLang-orig')).toHaveClass(/on/);
+  // an English title: original audio, no subtitles
   await page.goto('/title/movie/m-meridian');
   await page.getByTestId('title-actions-more').click();
-  await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
+  await expect(page.getByTestId('title-audioLang-orig')).toHaveClass(/on/);
+  await expect(page.getByTestId('title-subtitleLang-off')).toHaveClass(/on/);
 });

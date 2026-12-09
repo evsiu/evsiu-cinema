@@ -8,6 +8,7 @@ import { seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
 import { randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../../shared/facts';
+import { langCode, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
 import { SwrCache, TTL } from '../../../shared/swr';
 import { resolveNext } from '../../../shared/next-episode';
 import { decideNext, epRef } from '../../../shared/up-next-rules';
@@ -46,6 +47,7 @@ import { PlayTokenStore, SessionStore } from '../security/sessions';
 import { PrewarmLedger } from '../playback/prewarm-ledger';
 import type { ClientClass } from '../../../shared/quality/caps';
 import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback/audiohls';
+import { fileSubSpec, WINDOW_CODECS } from '../playback/subwindow';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
@@ -136,6 +138,8 @@ export interface PlayToken {
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
   av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts' };
+  /** fast text subtitles (playback/subwindow.ts): the file as the BFF reads it, and each Jellyfin subtitle index's stream inside it ('s:N') */
+  subs?: { file: string; map: Record<number, string> };
 }
 
 export interface MultiAudio {
@@ -159,7 +163,8 @@ export interface PlayOptions {
   episodeId?: string;
   startSec?: number;
   audioIndex?: number;
-  /** the profile's / title's audio language (ISO 639-1); the best track in it is chosen when no audioIndex is given */
+  /** the profile's / title's audio language (ISO 639-1); the best track in it is chosen when no audioIndex is given.
+   *  'orig' = the title's original language (TMDB original_language; the file's default track when TMDB doesn't say) */
   audioLang?: string;
   subtitleIndex?: number;
   /** explicit choice: burn the selected subtitle into the picture (re-encodes video) */
@@ -1997,9 +2002,9 @@ export class LiveCatalog {
   }
 
   // ---------- requests & polling ----------
-  async request(s: Session, titleId: string, seasons?: number[], lane: Lane = 'now', episodeId?: string): Promise<StatusResponse> {
+  async request(s: Session, titleId: string, seasons?: number[], lane: Lane = 'now', episodeId?: string, audioLang?: string): Promise<StatusResponse> {
     // the same person asking for the same thing again inside 15 s (double click, client retry): one request, one search
-    const once = this.requestOnce.run(`req|${s.userId}|${titleId}|${lane}|${(seasons ?? []).join(',')}|${episodeId ?? ''}`, () => this.requestNow(s, titleId, seasons, lane, episodeId));
+    const once = this.requestOnce.run(`req|${s.userId}|${titleId}|${lane}|${(seasons ?? []).join(',')}|${episodeId ?? ''}`, () => this.requestNow(s, titleId, seasons, lane, episodeId, audioLang));
     if (!once.shared) return once.p;
     const first = await once.p;
     // the shared answer is a few seconds old: report the state as it is now
@@ -2011,7 +2016,7 @@ export class LiveCatalog {
     this.requestOnce.forget(`req|${userId}|${titleId}|${lane}||${episodeId ?? ''}`);
   }
 
-  private async requestNow(s: Session, titleId: string, seasons?: number[], lane: Lane = 'now', episodeId?: string): Promise<StatusResponse> {
+  private async requestNow(s: Session, titleId: string, seasons?: number[], lane: Lane = 'now', episodeId?: string, audioLang?: string): Promise<StatusResponse> {
     this.findable.hold();
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only TMDB titles can be requested');
@@ -2019,7 +2024,7 @@ export class LiveCatalog {
     if (episodeId) {
       const pe = parseTmdbEpisode(episodeId);
       if (pe) { this.endCancelSweep(`ep:${pe.tmdb}:${pe.season}:${pe.episode}`); this.endCancelSweep(`series:${pe.tmdb}`); }
-      return this.getEpisode(s, titleId, episodeId, lane, 'get');
+      return this.getEpisode(s, titleId, episodeId, lane, 'get', audioLang);
     }
     // Edison (8 Dec): a show is never fetched whole, nor a season. A show (or season) request without an episode becomes a Get of the ONE
     // episode this profile will watch next (the progress ledger decides: resume, or the one after the last finished, else S1E1 / the
@@ -2032,7 +2037,7 @@ export class LiveCatalog {
       this.showStarts.set(`${s.userId}|${titleId}|${lane}`, { episodeId: start, at: Date.now() });
       if (this.showStarts.size > 500) this.showStarts.delete(this.showStarts.keys().next().value as string);
       this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.show-as-episode', target: start, ok: true, detail: { seasons: seasons ?? 'all', lane } });
-      return this.getEpisode(s, titleId, start, lane, 'get');
+      return this.getEpisode(s, titleId, start, lane, 'get', audioLang);
     }
     this.endCancelSweep(`movie:${pid.tmdbId}`);
     if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
@@ -2049,7 +2054,7 @@ export class LiveCatalog {
       this.watcher?.activate(`${pid.kind}:${pid.tmdbId}`);
       this.seerrMemo.clear();
       this.notFound.forget(`${titleId}|${lane}|`);
-      if (pid.kind === 'movie' && lane === 'now' && (process.env.RELEASE_PREFILTER_MOVIES ?? 'on').toLowerCase() !== 'off') void this.prefilterMovie(pid.tmdbId, `${titleId}|${lane}|`).catch(() => undefined);
+      if (pid.kind === 'movie' && lane === 'now' && (process.env.RELEASE_PREFILTER_MOVIES ?? 'on').toLowerCase() !== 'off') void this.prefilterMovie(pid.tmdbId, `${titleId}|${lane}|`, false, audioLang).catch(() => undefined);
       this.touchHome(s.userId);
     } catch (e) {
       const st = e instanceof Error && 'status' in e ? (e as { status: number }).status : 0;
@@ -2064,7 +2069,7 @@ export class LiveCatalog {
         // not in Radarr at all: the Preparing poll's heal resets Seerr's stale record and asks again right away
         if (arr === 'missing') return this.status(s, titleId, lane, true);
         // un-monitored: monitored again and fetched (known-good release first) by the pre-filter, which starts no search for a monitored film here
-        if (arr === 'unmonitored') void this.prefilterMovie(pid.tmdbId, `${titleId}|${lane}|`, true).catch(() => undefined);
+        if (arr === 'unmonitored') void this.prefilterMovie(pid.tmdbId, `${titleId}|${lane}|`, true, audioLang).catch(() => undefined);
       }
       this.recentAsks.set(`${pid.kind}:${pid.tmdbId}`, Date.now());
     }
@@ -2243,7 +2248,7 @@ export class LiveCatalog {
    * `repeat`: a press on a film Seerr already holds a request for (409). Only an un-monitored film is acted on then (monitored again,
    * then fetched); a monitored one is already being searched by Radarr and must not get a second search from here.
    */
-  private async prefilterMovie(tmdbId: number, noteKey: string, repeat = false): Promise<void> {
+  private async prefilterMovie(tmdbId: number, noteKey: string, repeat = false, audioLang?: string): Promise<void> {
     const e = this.cfg.keepTag.radarr;
     if (!e || !this.prefilter.enabled) return;
     // Seerr adds the film to Radarr within a second or two: look early (600 ms), then every 1.2 s, so the choice is made before Radarr's own search grabs.
@@ -2255,7 +2260,7 @@ export class LiveCatalog {
     const [first, gap, tries] = known ? [250, 400, 30] : [600, 1_200, 12];
     for (let i = 0; i < tries; i++) {
       await new Promise((r) => setTimeout(r, i === 0 ? first : gap));
-      const m = (await arrCall<{ id: number; tmdbId?: number; imdbId?: string; year?: number; title?: string; alternateTitles?: { title?: string }[]; monitored?: boolean; hasFile?: boolean }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
+      const m = (await arrCall<{ id: number; tmdbId?: number; imdbId?: string; year?: number; title?: string; alternateTitles?: { title?: string }[]; monitored?: boolean; hasFile?: boolean; originalLanguage?: { name?: string } }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
       if (!m) continue;
       if (m.hasFile || this.cancelGen.get(`movie:${tmdbId}`) !== gen) return;
       if (repeat && m.monitored !== false) return;
@@ -2270,6 +2275,7 @@ export class LiveCatalog {
       if (q.records?.length) return;
       const out = await this.prefilter.searchAndGrab({
         kind: 'radarr', app: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ledgerScope: `tmdb:${tmdbId}`, noteKey, background: true, resolveKey: `movie:${tmdbId}`, ids: { tmdbId, imdbId: m.imdbId, title: m.title, year: m.year, alt: (m.alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean) },
+        ...(audioLang ? { lang: { want: audioLang, original: m.originalLanguage?.name } } : {}),
         stillWanted: async () => !(await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id })).records?.length,
       });
       if (out.action !== 'skipped') this.onPrepareNote?.(noteKey, { action: out.action, reason: out.reason, picked: out.picked, droppedGroups: out.dropped?.groups, droppedCount: out.dropped?.count, considered: out.considered, searchMs: out.searchMs, grabMs: out.grabMs });
@@ -2287,15 +2293,21 @@ export class LiveCatalog {
     if (tmdbId) this.recentAsks.set(`${kind}:${tmdbId}`, Math.max(this.recentAsks.get(`${kind}:${tmdbId}`) ?? 0, Date.now() - 60_000));
     this.seerrMemo.clear();
     void this.truth.index(true).catch(() => null);
-    if (kind === 'movie') await this.triggerScan('movie', 1_000, false).catch(() => false);
-    else {
-      const seriesId = tmdbId ? (await this.tmdbIndex()).get(`tv:${tmdbId}`) : undefined;
-      // an import EVENT is the news that the throttle (8 s per show) exists to protect against: refresh now
-      if (seriesId) this.lastSeriesScan.delete(seriesId);
-      await this.scanImportedEpisode(seriesId).catch(() => undefined);
-    }
-    this.waiters.notify(tmdbId ? `${kind}:${tmdbId}` : undefined);
+    // the waiting status polls hear "imported" now, not after the library scan request has been answered (Jellyfin can take a while to
+    // accept it); the targeted look for the item starts at the same time (its first look is ~300 ms later, the scan is asked for by then)
+    const key = tmdbId ? `${kind}:${tmdbId}` : undefined;
+    const scan = kind === 'movie'
+      ? this.triggerScan('movie', 1_000, false).catch(() => false)
+      : (async () => {
+          const seriesId = tmdbId ? (await this.tmdbIndex()).get(`tv:${tmdbId}`) : undefined;
+          // an import EVENT is the news that the throttle (8 s per show) exists to protect against: refresh now
+          if (seriesId) this.lastSeriesScan.delete(seriesId);
+          await this.scanImportedEpisode(seriesId);
+        })().catch(() => undefined);
+    this.waiters.notify(key);
     this.targetedReady(kind, tmdbId, eps);
+    await scan;
+    this.waiters.notify(key);
   }
 
   /** a short-lived memo of Seerr's detail read, so a poll every 2 s does not mean a Seerr call every 2 s (SEERR_STATUS_TTL_MS, default 2500) */
@@ -2675,6 +2687,14 @@ export class LiveCatalog {
    * Play. A live channel gets one retry when Jellyfin / the tuner answers 5xx (a tuner busy for a moment is common), and a second failure is
    * recorded in the channel's health (shared/channel-health.ts) so the guide can grey it. Everything else plays as it always did.
    */
+  /** a library title's original language (TMDB original_language via the cached Seerr detail), ISO 639-1 */
+  private async originalLanguageOf(s: Session, top: BaseItemDto): Promise<string | undefined> {
+    const tmdb = Number(top.ProviderIds?.Tmdb ?? 0);
+    if (!this.cs || !tmdb) return undefined;
+    const d = top.Type === BaseItemKind.Series ? await this.cs.tv(tmdb, s.seerrUserId) : top.Type === BaseItemKind.Movie ? await this.cs.movie(tmdb, s.seerrUserId) : undefined;
+    return langCode((d as { originalLanguage?: string } | undefined)?.originalLanguage);
+  }
+
   async play(s: Session, titleId: string, o: PlayOptions): Promise<PlaybackSession> {
     const pid = parseTitleId(titleId);
     const ch = pid?.src === 'jf' ? await this.jf.itemCached(s.token, s.userId, pid.itemId).then((it) => (it?.Type === BaseItemKind.TvChannel ? it : undefined), () => undefined) : undefined;
@@ -2748,6 +2768,7 @@ export class LiveCatalog {
     // TMDB decides which episode is next (season rollover, finale, unaired); runs alongside the rest of Play and is only waited for at the end
     const nextP = nextCtx ? this.reconcileNext(s, titleId, nextCtx, next).catch(() => next) : undefined;
     const item = itemId === top.Id ? top : await this.jf.itemCached(s.token, s.userId, itemId);
+    const originalP = o.audioLang === ORIGINAL_AUDIO && !o.extra && item.Type !== BaseItemKind.TvChannel ? withTimeout(this.originalLanguageOf(s, top).catch(() => undefined), 1500, undefined) : Promise.resolve(undefined);
     // security review 2026-10: kids playback is checked here too, not only by Jellyfin's parental rating (which lets
     // unrated items through): the title's certification must be known and within the ceiling; a channel must be one
     // of the profile's (kids) channels
@@ -2766,7 +2787,12 @@ export class LiveCatalog {
     // the audio track: chosen here and sent explicitly (Jellyfin would take the file's default track) — language first,
     // then object audio > lossless > lossy among what this device can play as is (shared/quality/audio.ts)
     const chosenSource = (chosenSourceId ? item.MediaSources?.find((m) => m.Id === chosenSourceId) : item.MediaSources?.[0]) ?? undefined;
-    const audioLangs = o.audioLang && /^[a-z]{2,3}$/i.test(o.audioLang) ? [o.audioLang] : s.audioLanguage ? [s.audioLanguage] : [];
+    // "Play in original language": the title's TMDB original_language (cached Seerr detail, usually warm from the title page);
+    // when TMDB doesn't answer in time, the file's own default track (releases flag the original language as default)
+    const original = await originalP;
+    const fileDefault = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).find((x) => x.Type === 'Audio' && x.IsDefault)?.Language ?? undefined;
+    const wantLang = o.audioLang === ORIGINAL_AUDIO ? original ?? langCode(fileDefault) : o.audioLang;
+    const audioLangs = wantLang && /^[a-z]{2,3}$/i.test(wantLang) ? [wantLang] : o.audioLang === ORIGINAL_AUDIO ? [] : s.audioLanguage ? [s.audioLanguage] : [];
     let audioChoice = o.audioIndex === undefined && item.Type !== BaseItemKind.TvChannel ? pickAudioTrack(audioTracksFromStreams(chosenSource?.MediaStreams ?? item.MediaStreams ?? []), caps, { languages: audioLangs }) : undefined;
     let audioIndex = o.audioIndex ?? audioChoice?.index;
     // subtitles: none unless the person picked a track (-1), so Jellyfin never burns in a default image track and
@@ -2920,7 +2946,7 @@ export class LiveCatalog {
     // pinged for 10 min) while it read the same slow Usenet file, so each attempt made the next one slower
     if (protocol === 'hls' && !liveUp && !preview && !o.download && src.TranscodingUrl) this.endPreviousTranscode(s, info.PlaySessionId);
     // a transcode: ffmpeg starts now (init segment + segment 0, same PlaySessionId) while the client loads the playlists
-    if (protocol === 'hls' && !liveUp && !isLive && !direct && !o.download && src.TranscodingUrl && process.env.PRESTART !== 'off') prestartState = this.prestart.start(info.PlaySessionId, src.TranscodingUrl, s.token).outcome;
+    if (protocol === 'hls' && !liveUp && !isLive && !direct && !o.download && src.TranscodingUrl && process.env.PRESTART !== 'off') prestartState = this.prestart.start(info.PlaySessionId, src.TranscodingUrl, s.token, startSec ?? 0).outcome;
     let segs: Awaited<ReturnType<JellyfinAdapter['segments']>>;
     try {
       segs = await (segsP ?? this.jf.segments(s.token, itemId));
@@ -2936,6 +2962,21 @@ export class LiveCatalog {
     // position in it); duplicates there read "English · Dolby Atmos" / "English · Dolby Digital 5.1".
     const keepAudio = item.Type === BaseItemKind.TvChannel || protocol !== 'hls' || o.clientClass === 'tizen' ? undefined : distinctAudioTracks(audioTracksFromStreams(streams), caps, { keep: audioIndex ?? audioChoice?.index, carry: protocol === 'hls' && src.TranscodingUrl ? hlsCarryOf(src.TranscodingUrl) : undefined });
     const tracks = tracksFrom(item, streams, stream, src.Id, keepAudio);
+    // Fast text subtitles (server/src/playback/subwindow.ts): an embedded text track is served window by window from the file at the
+    // playback position, so a pick shows at once instead of after Jellyfin's whole-file extraction. Not for live TV or previews, nor a
+    // file this server cannot read itself (the player then keeps Jellyfin's full-file URL).
+    if (!isLive && !preview && src.Path && tracks.subs.some((t) => t.format === 'vtt') && (await access(src.Path).then(() => true, () => false))) {
+      const ptok = this.playTokens.get(token);
+      const map: Record<number, string> = {};
+      for (const t of tracks.subs) {
+        const spec = t.format === 'vtt' && WINDOW_CODECS.has((t.codec ?? '').toLowerCase()) ? fileSubSpec(streams, t.index) : undefined;
+        if (!spec) continue;
+        map[t.index] = spec;
+        t.cues = `${streamBase}/evsiu/s/${t.index}`;
+      }
+      if (ptok && Object.keys(map).length) ptok.subs = { file: src.Path, map };
+      else for (const t of tracks.subs) delete t.cues;
+    }
     // Gapless audio languages: a transcoded (HLS) play of a file with 2+ audio tracks is served as ONE master playlist with
     // every language as its own rendition (server/src/playback/audiohls.ts), so switching language never reloads the stream.
     // Skipped for live TV, direct play, previews/trailers, Samsung's AVPlay (its own audio picker), a file this server cannot read itself, and MULTI_AUDIO=off.
@@ -2968,7 +3009,7 @@ export class LiveCatalog {
     if (!isLive && item.Type !== BaseItemKind.TvChannel) {
       // which audio track was asked for and which one Jellyfin put in the stream URL (one line per Play), and whether the BFF AAC sidecar
       // (audiohls: every language as its own rendition) carries the audio, or why not — enough to diagnose a silent stream from the logs
-      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached, cacheKind: hlsHit ? 'hls' : directHit ? 'direct' : null, audiohls: multiGate === 'ok', multiAudio: multiGate, audioTracks: tracks.audio.length, clientClass: o.clientClass ?? null, prestart: prestartState }));
+      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, ...(o.audioLang === ORIGINAL_AUDIO ? { original: original ?? null } : {}), sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached, cacheKind: hlsHit ? 'hls' : directHit ? 'direct' : null, audiohls: multiGate === 'ok', multiAudio: multiGate, audioTracks: tracks.audio.length, clientClass: o.clientClass ?? null, prestart: prestartState }));
     }
     const tpInfo = item.Trickplay?.[src.Id] ?? Object.values(item.Trickplay ?? {})[0];
     const tpWidth = tpInfo ? Object.keys(tpInfo).map(Number).sort((a, b) => a - b).find((w) => w >= 240) ?? Number(Object.keys(tpInfo)[0]) : undefined;
@@ -3052,6 +3093,7 @@ export class LiveCatalog {
       burnedInSubtitles: !!o.burnInSubtitles && (src.TranscodingUrl ?? '').includes('SubtitleMethod=Encode'),
       headCached: !!head,
       audioChoice: audioChoice ? { index: audioChoice.index, reason: audioChoice.reason, mode: audioChoice.mode } : undefined,
+      ...(original ? { originalLanguage: original } : {}),
       ...(isLive ? { ephemeral: true, live: await liveP, ...(liveUp && this.liveStartSafe?.(item.Name ?? '') ? { liveSafeStart: true } : {}), ...(liveUp && remoteCap && Number.isFinite(remoteCap) ? { liveLinkCapMbps: remoteCap } : {}) } : {}),
     };
   }
@@ -3841,15 +3883,15 @@ export class LiveCatalog {
    * pre-warm): Sonarr monitors and searches that episode only. No Seerr request (Seerr always asks for whole
    * seasons); attribution goes to the audit log.
    */
-  async getEpisode(s: Session, titleId: string, episodeId: string, lane: Lane = 'now', reason = 'get'): Promise<StatusResponse> {
-    const once = this.episodeGetOnce.run(`ep|${s.userId}|${titleId}|${lane}|${episodeId}`, () => this.getEpisodeNow(s, titleId, episodeId, lane, reason));
+  async getEpisode(s: Session, titleId: string, episodeId: string, lane: Lane = 'now', reason = 'get', audioLang?: string): Promise<StatusResponse> {
+    const once = this.episodeGetOnce.run(`ep|${s.userId}|${titleId}|${lane}|${episodeId}`, () => this.getEpisodeNow(s, titleId, episodeId, lane, reason, audioLang));
     if (!once.shared) return once.p;
     const first = await once.p;
     // the shared answer is a moment old: report the state as it is now
     return this.episodeStatus(s, titleId, episodeId, lane).catch(() => first);
   }
 
-  private async getEpisodeNow(s: Session, titleId: string, episodeId: string, lane: Lane = 'now', reason = 'get'): Promise<StatusResponse> {
+  private async getEpisodeNow(s: Session, titleId: string, episodeId: string, lane: Lane = 'now', reason = 'get', audioLang?: string): Promise<StatusResponse> {
     this.findable.hold();
     // a person asking again ("try again" after a not-found) starts a fresh search; the schedule's own retries do not come through here
     if (reason === 'get') this.notFound.forget(`${titleId}|${lane}|${episodeId}`);
@@ -3888,7 +3930,7 @@ export class LiveCatalog {
     }
     let r;
     try {
-      r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, lane, await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode), { noteKey: `${titleId}|${lane}|${episodeId}` });
+      r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, lane, await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode), { noteKey: `${titleId}|${lane}|${episodeId}`, audioLang });
     } catch (e) {
       giveBack();
       const st = (e as { status?: number }).status;
@@ -4225,6 +4267,8 @@ export class LiveCatalog {
       if (b.event !== 'stop') return;
       b = { ...b, positionSec: 0 };
     }
+    // another profile's play (a report that device held while that profile was signed in): never filed here, never sent to Jellyfin as this user
+    if (this.progress.ownedByOther(b.playSessionId, s.userId)) return;
     const out = this.progress.reportChecked(s.userId, b.playSessionId, b.positionSec, b.event, { at: b.at, sentAt: b.sentAt, creditsAtSec: b.creditsAtSec });
     let outcome: ReportOutcome | undefined = out.row ? out : undefined;
     if (!out.row && b.itemId && !this.previewPlays.has(b.playSessionId) && (b.queued || b.event !== 'start')) {

@@ -78,9 +78,28 @@ const origin = (u: string): string => {
   }
 };
 
+/**
+ * The arrs reach Prowlarr by its container name (their indexers' base URL is http://prowlarr:9696/<id>/), which the BFF can't
+ * resolve (ENOTFOUND): every NZB link from the arr's own release list failed, so triage never checked those (9 Dec, all
+ * "NZB unobtainable: fetch failed"). A link on Prowlarr's port with Prowlarr's /<indexer id>/download path is sent to the
+ * configured Prowlarr URL instead. Anything else is left as it is.
+ */
+export function viaProwlarr(url: string, prowlarr?: { url: string }): string {
+  if (!prowlarr?.url) return url;
+  try {
+    const u = new URL(url);
+    const p = new URL(prowlarr.url);
+    if (u.origin === p.origin || u.port !== p.port || !/^\/\d+\/(download|api)\b/.test(u.pathname)) return url;
+    const base = p.pathname.replace(/\/+$/, '');
+    return `${p.origin}${base}${u.pathname}${u.search}`;
+  } catch {
+    return url;
+  }
+}
+
 /** GET text; the Prowlarr key goes only to Prowlarr's own origin; redirects are followed by hand so it never leaks */
 export async function fetchText(ctx: Pick<NzbCtx, 'fetchImpl' | 'prowlarr'>, url: string, timeoutMs = 30_000): Promise<string> {
-  let cur = url;
+  let cur = viaProwlarr(url, ctx.prowlarr);
   for (let hop = 0; hop < 4; hop++) {
     if (!/^https?:\/\//i.test(cur)) throw new Error('refusing a non-http(s) URL');
     const headers: Record<string, string> = { accept: 'application/x-nzb, application/xml, */*' };

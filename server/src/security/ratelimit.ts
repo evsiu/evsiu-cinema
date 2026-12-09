@@ -28,6 +28,8 @@ const RATE_CLASSES = {
   clearpreview: { perMinute: 10, burst: 10 },
   /** zk-manage: confirmed deletes from "Manage storage" (a few titles at a time, so a little roomier than a full clean-up), per admin profile */
   manage: { perMinute: 6, burst: 6 },
+  /** Settings > Setup "Test" buttons (each one calls a service), per admin profile */
+  'setup-test': { perMinute: 20, burst: 10 },
   /** stream start (play), per profile */
   play: { perMinute: 30, burst: 15 },
 } satisfies Record<string, BucketSpec>;

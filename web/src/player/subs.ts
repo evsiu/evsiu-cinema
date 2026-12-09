@@ -2,6 +2,7 @@
 // - PGS (Blu-ray bitmaps): parsed in JS (shared/subs/pgs.ts) and drawn on a canvas over the picture
 // - ASS/SSA (styled): libass compiled to WebAssembly (@jellyfin/libass-wasm, as jellyfin-web uses), in a worker
 import { activeCue, parsePgs, type PgsCue } from '../../../shared/subs/pgs';
+import { parseVtt as parseWindow, WIN_SEC, windowOf } from '../../../shared/subs/cuewindow';
 
 export type Dispose = () => void;
 
@@ -138,5 +139,116 @@ export async function attachVttOverlay(media: { currentTime: number }, host: HTM
   return () => {
     clearInterval(id);
     box.remove();
+  };
+}
+
+// ---- text subtitles window by window (server/src/playback/subwindow.ts) ----
+// The cues around the playhead are fetched one short window at a time and added to a script-made text track, so a pick shows at
+// once instead of after Jellyfin has read the whole film for the track. ::cue styling (font, shadow, size) applies as to a <track>.
+
+/** one script track per video element and subtitle stream: addTextTrack can't be undone, so a stream picked again reuses its track */
+const made = new WeakMap<HTMLVideoElement, Map<string, TextTrack>>();
+
+/** while the control bar is up, text cues sit above it (as on Apple TV) instead of behind it: the line counted from the bottom */
+const LIFT_LINE = -5;
+const lifted = new WeakMap<HTMLVideoElement, boolean>();
+const lineFor = (v: HTMLVideoElement): LineAndPositionSetting => (lifted.get(v) ? LIFT_LINE : 'auto');
+export function setCueLift(video: HTMLVideoElement | null | undefined, lift: boolean): void {
+  if (!video) return;
+  lifted.set(video, lift);
+  const line = lineFor(video);
+  for (const tt of Array.from(video.textTracks)) {
+    if (tt.mode !== 'showing') continue;
+    for (const c of Array.from(tt.cues ?? [])) if ((c as VTTCue).line !== line) (c as VTTCue).line = line;
+  }
+}
+
+/** the script track attachCueWindows made for this stream, if any */
+export function cueTrackFor(video: HTMLVideoElement, base: string | undefined): TextTrack | undefined {
+  return base ? made.get(video)?.get(base) : undefined;
+}
+
+export interface CueWindowsOpts {
+  label: string;
+  lang: string;
+  /** the first window has not arrived yet (true) / has (false): the player may say "Subtitles loading" */
+  onWaiting?: (waiting: boolean) => void;
+  fetchImpl?: typeof fetch;
+}
+
+export function attachCueWindows(video: HTMLVideoElement, base: string, o: CueWindowsOpts): Dispose {
+  let tracks = made.get(video);
+  if (!tracks) made.set(video, (tracks = new Map()));
+  let track = tracks.get(base);
+  if (!track) {
+    track = video.addTextTrack('subtitles', o.label, o.lang);
+    tracks.set(base, track);
+  }
+  const tt = track;
+  tt.mode = 'showing';
+  const have = new Set<string>();
+  for (const c of Array.from(tt.cues ?? [])) have.add(`${c.startTime}|${(c as VTTCue).text}`);
+  const done = new Set<number>();
+  const busy = new Set<number>();
+  const tries = new Map<number, number>();
+  let stop = false;
+  let waiting = false;
+  const setWaiting = (w: boolean) => {
+    if (w === waiting) return;
+    waiting = w;
+    o.onWaiting?.(w);
+  };
+  const f = o.fetchImpl ?? fetch;
+  const load = (w: number) => {
+    if (stop || done.has(w) || busy.has(w) || (tries.get(w) ?? 0) >= 5) return;
+    busy.add(w);
+    tries.set(w, (tries.get(w) ?? 0) + 1);
+    void f(`${base}/${w}.vtt`)
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      .then((text) => {
+        if (stop) return;
+        for (const c of parseWindow(text)) {
+          const k = `${c.start}|${c.text}`;
+          if (have.has(k)) continue;
+          have.add(k);
+          const cue = new VTTCue(c.start, c.end, c.text);
+          cue.line = lineFor(video);
+          tt.addCue(cue);
+        }
+        done.add(w);
+        if (w === windowOf(video.currentTime)) setWaiting(false);
+      })
+      .catch(() => {
+        // the NAS answered late or not at all: ask again shortly (a cold stretch of the file gets faster as it is cached)
+        if (!stop) setTimeout(() => (busy.delete(w), tick()), 2500);
+        return;
+      })
+      .finally(() => {
+        if (done.has(w)) busy.delete(w);
+      });
+  };
+  const tick = () => {
+    if (stop) return;
+    const t = video.currentTime;
+    const w = windowOf(t);
+    load(w);
+    load(w + 1);
+    if (t - w * WIN_SEC > WIN_SEC / 2) load(w + 2);
+  };
+  tick();
+  const slow = setTimeout(() => !stop && !done.has(windowOf(video.currentTime)) && setWaiting(true), 1500);
+  const onSeek = () => {
+    if (!done.has(windowOf(video.currentTime))) setTimeout(() => !stop && !done.has(windowOf(video.currentTime)) && setWaiting(true), 1500);
+    tick();
+  };
+  video.addEventListener('timeupdate', tick);
+  video.addEventListener('seeking', onSeek);
+  return () => {
+    stop = true;
+    clearTimeout(slow);
+    video.removeEventListener('timeupdate', tick);
+    video.removeEventListener('seeking', onSeek);
+    tt.mode = 'disabled';
+    setWaiting(false);
   };
 }

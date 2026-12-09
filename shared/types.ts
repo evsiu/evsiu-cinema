@@ -250,6 +250,8 @@ export interface TitleFacts {
   status?: string;
   originalTitle?: string;
   originalLanguage?: string;
+  /** TMDB original_language as a code ('ja'); originalLanguage is its English name for display */
+  originalLang?: string;
   countries: string[];
   spokenLanguages: string[];
   budget?: number;
@@ -960,6 +962,9 @@ export interface Track {
   codec?: string;
   isDefault?: boolean;
   url?: string; // external subtitle url (vtt / ass / sup)
+  /** subtitles only: the cues around a position, window by window (`${cues}/<window>.vtt`, WIN_SEC each, file timestamps), read
+   *  straight from the file: shows at once where `url` (the whole track) first waits for the whole film to be read */
+  cues?: string;
   /** how the player renders it: WebVTT track, libass (ASS/SSA), canvas (PGS); 'burn-in' = only by re-encoding video */
   format?: 'vtt' | 'ass' | 'pgs' | 'burn-in';
   /** subtitles only: another track of the same language and kind (plain / Forced / SDH / Commentary) is the one to offer.
@@ -982,6 +987,9 @@ export interface Trickplay {
 export interface AdInfo { id: string; name: string; url: string }
 
 export interface PlaybackSession {
+  /** the title's original language (TMDB original_language, ISO 639-1), when the BFF knows it: the client remembers it so the
+   *  original-language rule's subtitles and the title sheet know it without the title page */
+  originalLanguage?: string;
   /** live channel whose best rendition delivered its first segment slowly last time: the player starts on the lowest rendition and steps up (instead of starting on the best) */
   liveSafeStart?: boolean;
   /** a live play from outside the home network: the most Mbit/s this session may carry (the profile's remote cap); the player starts on a rendition that fits it */
@@ -1151,7 +1159,10 @@ export interface Settings {
   defaultSubtitleLang: string;
   /** per profile: a language code (English by default) or 'orig' = the file's own audio */
   defaultAudioLang: string;
-  /** language rules (shared/title-prefs.ts): anime defaults to this audio / subtitle language ('default' = the profile's) */
+  /** "Play in original language" (shared/title-prefs.ts, default On): every title in its original audio, with subtitles in your
+   *  language (defaultAudioLang) only when that audio isn't in it. Off = defaultAudioLang + defaultSubtitleLang for every title */
+  originalLanguage?: boolean;
+  /** retired 9 Dec 2026 (the original-language rule covers anime and foreign titles); old saved settings may still carry them */
   animeAudioLang?: string;
   animeSubtitleLang?: string;
   /** foreign-language films and shows: 'original' = the file's own audio with subtitles in your language */
@@ -1438,9 +1449,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'night',
   defaultSubtitleLang: 'off',
   defaultAudioLang: 'en',
-  animeAudioLang: 'ja',
-  animeSubtitleLang: 'en',
-  foreignFilms: 'original',
+  originalLanguage: true,
   prewarm: false,
   prepareNext: true,
   glass: 'auto',

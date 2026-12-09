@@ -63,6 +63,7 @@ export function titleFacts(kind: 'movie' | 'show', d: DetailLike): TitleFacts {
     status: d.status || undefined,
     originalTitle: d.originalTitle ?? d.originalName,
     originalLanguage: languageName(d.originalLanguage),
+    originalLang: d.originalLanguage && d.originalLanguage !== 'xx' ? d.originalLanguage : undefined,
     countries: (d.productionCountries ?? []).map((c) => c.name).filter((n): n is string => !!n).slice(0, 4),
     spokenLanguages: (d.spokenLanguages ?? []).map((l) => l.englishName ?? l.name).filter((n): n is string => !!n).slice(0, 5),
     companies: named(d.productionCompanies, 4),

@@ -1,0 +1,379 @@
+# evsiu Media for anyone: the lean stack install.sh brings up on one computer or NAS with Docker.
+# Everything lives under EVSIU_DATA (one folder). Streams from Usenet through AltMount; no VPN or torrents needed.
+# You don't run this by hand: ./install.sh writes .env, generates every password and key, starts it, and wires the
+# services together. Edison's own Proxmox stack is ../compose.yml (more services, Mullvad, NPM); this one is a subset.
+#   docker compose ps            what runs
+#   docker compose logs -f app   the app's log
+#   ./install.sh                 re-run any time: keeps your keys and data, updates the bundle
+
+name: evsiu
+
+x-base: &base
+  restart: unless-stopped
+  networks: [media]
+  logging:
+    driver: local
+    options: { max-size: "10m", max-file: "3" }
+
+x-lsio: &lsio
+  PUID: ${PUID:-1000}
+  PGID: ${PGID:-1000}
+  TZ: ${TZ:-UTC}
+  UMASK: "002"
+
+x-media: &media
+  type: bind
+  source: ${EVSIU_DATA:?run ./install.sh}/media
+  target: /mnt/media
+
+x-remote: &remote
+  type: bind
+  source: ${EVSIU_DATA:?run ./install.sh}/remote
+  target: /mnt/remote
+  read_only: true
+  bind: { propagation: rslave }
+
+x-after-mount: &after-mount
+  rclone: { condition: service_healthy, restart: true }
+
+x-arr: &arr
+  <<: *base
+  init: false
+  depends_on: *after-mount
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${PORT_CHECK}/ping >/dev/null || exit 1"]
+    interval: 30s
+    timeout: 5s
+    retries: 3
+    start_period: 60s
+  mem_limit: 1g
+
+services:
+  # Usenet → files you can stream (SABnzbd API for Radarr/Sonarr, WebDAV for rclone)
+  altmount:
+    <<: *base
+    image: ${ALTMOUNT_IMAGE:-ghcr.io/javi11/altmount}:${ALTMOUNT_TAG:?run ./install.sh}
+    container_name: altmount
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-UTC}
+      PORT: "8080"
+      JWT_SECRET: ${ALTMOUNT_JWT_SECRET:?run ./install.sh}
+    volumes:
+      - ${EVSIU_DATA}/config/altmount:/config
+      - *media
+      - *remote
+    ports: ["3000:8080"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/live || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    mem_limit: 2g
+
+  # mounts AltMount's WebDAV at remote/altmount for everyone else
+  rclone:
+    <<: *base
+    image: rclone/rclone:${RCLONE_TAG:?run ./install.sh}
+    container_name: rclone
+    depends_on:
+      altmount: { condition: service_healthy, restart: true }
+    cap_add: [SYS_ADMIN]
+    devices: ["/dev/fuse:/dev/fuse"]
+    security_opt: ["apparmor:unconfined"]
+    environment:
+      TZ: ${TZ:-UTC}
+      RCLONE_CONFIG_USENET_TYPE: webdav
+      RCLONE_CONFIG_USENET_URL: http://altmount:8080/webdav/
+      RCLONE_CONFIG_USENET_VENDOR: other
+      RCLONE_CONFIG_USENET_USER: ${USENET_DAV_USER:-rclone}
+      RCLONE_CONFIG_USENET_PASS: ${USENET_DAV_PASS_OBSCURED:?run ./install.sh}
+    volumes:
+      - type: bind
+        source: ${EVSIU_DATA}/remote
+        target: /mnt/remote
+        bind: { propagation: rshared }
+      - ${EVSIU_DATA}/cache/rclone:/cache
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mkdir -p /mnt/remote/altmount;
+        fusermount3 -uz /mnt/remote/altmount 2>/dev/null || fusermount -uz /mnt/remote/altmount 2>/dev/null || true;
+        exec rclone mount usenet: /mnt/remote/altmount
+        --allow-other --links --use-cookies
+        --uid ${PUID:-1000} --gid ${PGID:-1000} --umask 002
+        --vfs-cache-mode full --cache-dir /cache
+        --vfs-cache-max-size ${VFS_CACHE_MAX_GB:-50}G --vfs-cache-max-age 48h --vfs-cache-min-free-space 10G
+        --vfs-read-chunk-size 32M --vfs-read-chunk-size-limit 32M
+        --buffer-size 64M --vfs-read-ahead 256M
+        --dir-cache-time 30s --poll-interval 0 --log-level INFO
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q ' /mnt/remote/altmount fuse.rclone ' /proc/mounts && ls /mnt/remote/altmount >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 30s
+    mem_limit: 2g
+
+  jellyfin:
+    <<: *base
+    image: jellyfin/jellyfin:${JELLYFIN_TAG:?run ./install.sh}
+    container_name: jellyfin
+    user: "${PUID:-1000}:${PGID:-1000}"
+    depends_on: *after-mount
+    environment:
+      TZ: ${TZ:-UTC}
+    tmpfs: ["/transcode:size=2g,mode=1777"]
+    volumes:
+      - ${EVSIU_DATA}/config/jellyfin:/config
+      - ${EVSIU_DATA}/cache/jellyfin:/cache
+      - *media
+      - *remote
+    ports: ["8096:8096"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8096/health | grep -q Healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    mem_limit: 6g
+
+  seerr:
+    <<: *base
+    image: ghcr.io/seerr-team/seerr:${SEERR_TAG:?run ./install.sh}
+    container_name: seerr
+    user: "${PUID:-1000}:${PGID:-1000}"
+    depends_on:
+      jellyfin: { condition: service_healthy }
+    environment: { TZ: "${TZ:-UTC}", PORT: "5055", LOG_LEVEL: info }
+    volumes: ["${EVSIU_DATA}/config/seerr:/app/config"]
+    ports: ["5055:5055"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:5055/api/v1/status || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    mem_limit: 1g
+
+  # "Play now" (regular) and "Best quality" (4K) need one Radarr and one Sonarr each
+  radarr:
+    <<: *arr
+    image: lscr.io/linuxserver/radarr:${RADARR_TAG:?run ./install.sh}
+    container_name: radarr
+    environment: { <<: *lsio, PORT_CHECK: "7878", RADARR__AUTH__APIKEY: "${RADARR_API_KEY:?run ./install.sh}", RADARR__AUTH__METHOD: Forms, RADARR__AUTH__REQUIRED: DisabledForLocalAddresses }
+    volumes: ["${EVSIU_DATA}/config/radarr:/config", *media, *remote]
+    ports: ["7878:7878"]
+  radarr-4k:
+    <<: *arr
+    image: lscr.io/linuxserver/radarr:${RADARR_TAG:?run ./install.sh}
+    container_name: radarr-4k
+    environment: { <<: *lsio, PORT_CHECK: "7878", RADARR__AUTH__APIKEY: "${RADARR_4K_API_KEY:?run ./install.sh}", RADARR__AUTH__METHOD: Forms, RADARR__AUTH__REQUIRED: DisabledForLocalAddresses }
+    volumes: ["${EVSIU_DATA}/config/radarr-4k:/config", *media, *remote]
+    ports: ["7879:7878"]
+  sonarr:
+    <<: *arr
+    image: lscr.io/linuxserver/sonarr:${SONARR_TAG:?run ./install.sh}
+    container_name: sonarr
+    environment: { <<: *lsio, PORT_CHECK: "8989", SONARR__AUTH__APIKEY: "${SONARR_API_KEY:?run ./install.sh}", SONARR__AUTH__METHOD: Forms, SONARR__AUTH__REQUIRED: DisabledForLocalAddresses }
+    volumes: ["${EVSIU_DATA}/config/sonarr:/config", *media, *remote]
+    ports: ["8989:8989"]
+  sonarr-4k:
+    <<: *arr
+    image: lscr.io/linuxserver/sonarr:${SONARR_TAG:?run ./install.sh}
+    container_name: sonarr-4k
+    environment: { <<: *lsio, PORT_CHECK: "8989", SONARR__AUTH__APIKEY: "${SONARR_4K_API_KEY:?run ./install.sh}", SONARR__AUTH__METHOD: Forms, SONARR__AUTH__REQUIRED: DisabledForLocalAddresses }
+    volumes: ["${EVSIU_DATA}/config/sonarr-4k:/config", *media, *remote]
+    ports: ["8990:8989"]
+
+  prowlarr:
+    <<: *base
+    image: lscr.io/linuxserver/prowlarr:${PROWLARR_TAG:?run ./install.sh}
+    container_name: prowlarr
+    init: false
+    environment: { <<: *lsio, PROWLARR__AUTH__APIKEY: "${PROWLARR_API_KEY:?run ./install.sh}", PROWLARR__AUTH__METHOD: Forms, PROWLARR__AUTH__REQUIRED: DisabledForLocalAddresses }
+    volumes: ["${EVSIU_DATA}/config/prowlarr:/config"]
+    ports: ["9696:9696"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9696/ping >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    mem_limit: 512m
+
+  flaresolverr:
+    <<: *base
+    image: ghcr.io/flaresolverr/flaresolverr:${FLARESOLVERR_TAG:?run ./install.sh}
+    container_name: flaresolverr
+    environment: { TZ: "${TZ:-UTC}", LOG_LEVEL: info }
+    mem_limit: 1g
+
+  # quality profiles ("Play now", "Best quality"): run once by install.sh, then daily
+  recyclarr:
+    <<: *base
+    image: ghcr.io/recyclarr/recyclarr:${RECYCLARR_TAG:?run ./install.sh}
+    container_name: recyclarr
+    init: false
+    user: "${PUID:-1000}:${PGID:-1000}"
+    depends_on:
+      radarr: { condition: service_healthy }
+      radarr-4k: { condition: service_healthy }
+      sonarr: { condition: service_healthy }
+      sonarr-4k: { condition: service_healthy }
+    environment:
+      TZ: ${TZ:-UTC}
+      CRON_SCHEDULE: "@daily"
+      RADARR_URL: http://radarr:7878
+      RADARR_API_KEY: ${RADARR_API_KEY}
+      RADARR_4K_URL: http://radarr-4k:7878
+      RADARR_4K_API_KEY: ${RADARR_4K_API_KEY}
+      SONARR_URL: http://sonarr:8989
+      SONARR_API_KEY: ${SONARR_API_KEY}
+      SONARR_4K_URL: http://sonarr-4k:8989
+      SONARR_4K_API_KEY: ${SONARR_4K_API_KEY}
+    volumes:
+      - ${EVSIU_DATA}/config/recyclarr:/config
+      - ../../config/recyclarr.yml:/config/recyclarr.yml:ro
+    mem_limit: 256m
+
+  # the app (web + TV apps' server). The image is the one CI built from a tagged release (EVSIU_IMAGE, pinned by
+  # digest); install.sh builds it from this checkout instead when the release image can't be pulled.
+  app:
+    <<: *base
+    build: { context: ../.., dockerfile: Dockerfile }
+    image: ${EVSIU_IMAGE:-ghcr.io/evsiu/evsiu-cinema:latest}
+    container_name: evsiu-cinema
+    user: "${PUID:-1000}:${PGID:-1000}"
+    depends_on:
+      rclone: { condition: service_healthy, restart: true }
+      jellyfin: { condition: service_healthy }
+      seerr: { condition: service_healthy }
+    environment:
+      MODE: live
+      PORT: "8080"
+      TZ: ${TZ:-UTC}
+      SERVER_NAME: ${SERVER_NAME:-evsiu}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      LAN_CIDRS: ${LAN_CIDRS:-192.168.0.0/16,10.0.0.0/8,172.16.0.0/12}
+      TRUSTED_PROXIES: 127.0.0.0/8,172.16.0.0/12
+      JELLYFIN_URL: http://jellyfin:8096
+      JELLYFIN_API_KEY: ${JELLYFIN_API_KEY:-}
+      SEERR_URL: http://seerr:5055
+      SEERR_API_KEY: ${SEERR_API_KEY:-}
+      RADARR_URL: http://radarr:7878
+      RADARR_API_KEY: ${RADARR_API_KEY}
+      SONARR_URL: http://sonarr:8989
+      SONARR_API_KEY: ${SONARR_API_KEY}
+      RADARR_4K_URL: http://radarr-4k:7878
+      RADARR_4K_API_KEY: ${RADARR_4K_API_KEY}
+      SONARR_4K_URL: http://sonarr-4k:8989
+      SONARR_4K_API_KEY: ${SONARR_4K_API_KEY}
+      PROWLARR_URL: http://prowlarr:9696
+      PROWLARR_API_KEY: ${PROWLARR_API_KEY}
+      ALTMOUNT_URL: http://altmount:8080
+      ALTMOUNT_API_KEY: ${ALTMOUNT_API_KEY}
+      NNTP_HOST: ${USENET_HOST:-}
+      NNTP_PORT: ${USENET_PORT:-563}
+      NNTP_USER: ${USENET_USER:-}
+      NNTP_PASS: ${USENET_PASS:-}
+      TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
+      PREWARM_TAG_RADARR: ${PREWARM_TAG_RADARR:-}
+      PREWARM_TAG_SONARR: ${PREWARM_TAG_SONARR:-}
+      LIBRARY_4K_PATHS: /mnt/media/movies-4k,/mnt/media/tv-4k
+      JANITOR_ROOTS: /mnt/media/movies,/mnt/media/tv,/mnt/media/movies-4k,/mnt/media/tv-4k
+      WARM_ROOTS: /mnt/remote
+      RCLONE_MOUNT_ROOT: /mnt/remote/altmount
+      HEADSTORE_DIR: /heads
+      HEADSTORE_GB: ${HEADSTORE_GB:-20}
+      MEM_FLOOR_GB: ${MEM_FLOOR_GB:-2}
+      STATE_DIR: /config
+      STATE_BACKUP_DIR: /config/backups
+      CACHE_DIR: /cache
+      ANDROID_APK_DIR: /apk
+      EVSIU_SELF_RESTART: "on"
+    volumes:
+      - ${EVSIU_DATA}/config/evsiu:/config
+      - ${EVSIU_DATA}/cache/evsiu:/cache
+      - ${EVSIU_DATA}/cache/heads:/heads
+      - ${EVSIU_DATA}/apk:/apk:ro
+      - *remote
+    ports: ["${APP_PORT:-8095}:8080"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    mem_limit: ${APP_MEM_LIMIT:-4g}
+
+  # the Fire TV / Android TV app from the newest release, served by the app at /get/firetv
+  apk-fetch:
+    <<: *base
+    image: node:${NODE_TAG:?run ./install.sh}
+    container_name: evsiu-apk-fetch
+    user: "${PUID:-1000}:${PGID:-1000}"
+    working_dir: /work
+    entrypoint: ["node", "/work/setup/dist/cli.js", "fetch-apk", "--loop"]
+    environment:
+      GITHUB_RELEASE_REPO: ${GITHUB_RELEASE_REPO:-evsiu/evsiu-cinema}
+      APK_RELEASE_TAGS: latest
+      APK_ANONYMOUS: "on"
+      APK_FETCH_INTERVAL: 12h
+      APK_DIR: /apk
+    volumes:
+      - ../setup:/work/setup:ro
+      - ${EVSIU_DATA}/apk:/apk
+    mem_limit: 256m
+
+  # automatic updates from tagged releases (updater.sh): verify the signature, update, roll back if unhealthy.
+  # Off: Settings > Setup > Automatic updates, or AUTO_UPDATE=off in .env.
+  updater:
+    <<: *base
+    image: docker:${DOCKER_CLI_TAG:?run ./install.sh}
+    container_name: evsiu-updater
+    # the checkout is mounted at its own path: compose files it runs resolve their relative paths like on the host
+    working_dir: ${EVSIU_BUNDLE:?run ./install.sh}/deploy/home
+    entrypoint: ["/bin/sh", "${EVSIU_BUNDLE}/deploy/home/updater.sh"]
+    environment:
+      AUTO_UPDATE: ${AUTO_UPDATE:-on}
+      UPDATE_EVERY_H: ${UPDATE_EVERY_H:-6}
+      UPDATE_HOUR: ${UPDATE_HOUR:-4}
+      GITHUB_RELEASE_REPO: ${GITHUB_RELEASE_REPO:-evsiu/evsiu-cinema}
+      COSIGN_TAG: ${COSIGN_TAG:-v2.4.1}
+      EVSIU_BUNDLE: ${EVSIU_BUNDLE}
+      TZ: ${TZ:-UTC}
+      STATUS_DIR: /status
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${EVSIU_BUNDLE}:${EVSIU_BUNDLE}
+      - ${EVSIU_DATA}/config/evsiu/updater:/status
+    mem_limit: 256m
+
+  # wires everything together (deploy/setup): install.sh runs it; profile keeps it from starting on its own
+  setup:
+    profiles: [setup]
+    image: node:${NODE_TAG:-22.22.0-alpine}
+    container_name: evsiu-setup
+    networks: [media]
+    user: "0:0"
+    working_dir: /work
+    entrypoint: ["node", "/work/setup/dist/cli.js"]
+    command: ["plan"]
+    environment:
+      EVSIU_ENV: /work/home/.env
+      EVSIU_APPDATA: /appdata
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+    volumes:
+      - ..:/work
+      - ${EVSIU_DATA}/config:/appdata
+
+networks:
+  media:
+    name: evsiu
+    driver: bridge

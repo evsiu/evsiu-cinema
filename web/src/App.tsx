@@ -101,6 +101,7 @@ const ManageProfilesPage = route(loadProfiles5, 'ManageProfilesPage');
 const InvitePage = route(loadProfiles5, 'InvitePage');
 const ChangePicturePage = route(loadProfiles5, 'ChangePicturePage');
 const LivePage = route(loadLive, 'LivePage');
+const SetupPage = route(() => import('./pages/SetupPage'), 'SetupPage');
 
 // focus / hover dwell on a sidebar item or tab (data/pages.ts prefetchPage) also warms the route's chunk
 registerChunk('/search', SearchPage.preload);
@@ -285,6 +286,7 @@ function Shell() {
             <Route path="/play/:id" element={null} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/settings/picture" element={<ChangePicturePage />} />
+            <Route path="/settings/setup" element={<SetupPage />} />
             <Route path="/multiview" element={<MultiviewPage />} />
             <Route path="/remote" element={<RemotePage />} />
             <Route path="/collection/:id" element={<CollectionPage />} />

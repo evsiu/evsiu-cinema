@@ -5,7 +5,7 @@
 // round Close button close it and focus returns to the "..." button. Quality is not offered here (the app picks the best version itself).
 import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { effectivePrefs, withTitlePref, withoutTitlePref } from '../../../shared/title-prefs';
+import { effectivePrefs, originalOf, withTitlePref, withoutTitlePref } from '../../../shared/title-prefs';
 import type { TitlePrefs } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection, setFocus, useBackHandler } from '../nav/spatial';
@@ -60,17 +60,15 @@ export function TitleMenu({ open, onClose, titleId, audioCodes, subtitleCodes, c
   const eff = effectivePrefs(settings, titleId);
   const changed = !!settings.titlePrefs?.[titleId];
   const set = (patch: TitlePrefs) => setSettings(withTitlePref(settings, titleId, patch));
-  const aud = audioRows(audioCodes, eff.audioLang);
+  const aud = audioRows(audioCodes, eff.audioLang, originalOf(titleId));
   const sub = subtitleRows(subtitleCodes, eff.subtitleLang);
   const firstAud = Math.max(0, aud.findIndex((o) => o.on));
   const why =
     eff.source === 'title'
       ? 'Just for this title.'
-      : eff.source === 'anime'
-        ? 'Anime plays the way you set it for anime (Settings → Language).'
-        : eff.source === 'foreign'
-          ? 'Original audio with subtitles in your language (Settings → Language).'
-          : 'Your profile’s defaults.';
+      : eff.source === 'original'
+        ? 'Original language, with subtitles when it isn’t yours (Settings → Language).'
+        : 'Your profile’s defaults.';
   const chip = (o: LangRow, kind: 'audioLang' | 'subtitleLang', prefix: string, focusKey?: string) => (
     <Focusable key={o.v} focusKey={focusKey} className={`tmenu-chip${o.on ? ' on' : ''}`} selected={o.on} label={`${prefix}: ${o.label}`} onEnter={() => set({ [kind]: o.v })} testId={`title-${kind}-${o.v}`}>
       {o.on && <Icon name="check" size={16} />}
