@@ -127,6 +127,9 @@ test('smart start: VBR-aware plans — WEB-DL plays at once on 22 Mbps, remux ge
   await page.goto('/play/m-meridian?restart=1&lane=best');
   const card = page.getByTestId('smart-start');
   await expect(card).toBeVisible();
+  // the screen fills the player (a stray position:relative once shrank it to the card's own height: a band across the top of the TV)
+  const vh = page.viewportSize()!.height;
+  expect((await card.boundingBox())!.height).toBeGreaterThan(vh * 0.95);
   await expect(card).toHaveAttribute('data-bottleneck', 'ingest');
   await expect(page.getByTestId('smart-detail')).toContainText('Arriving from Usenet at 22 Mbps');
   await expect(page.getByTestId('smart-full')).toHaveText('Wait for full quality') // no time estimates in the app;

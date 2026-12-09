@@ -2561,10 +2561,7 @@ html.kbd .lane.is-focused::after,
   font-size: 0.85rem;
 }
 
-/* smart start */
-.smart-start {
-  position: relative;
-}
+/* smart start (.player-center already fills the player: no position override here, or the card shrinks the screen to its own height) */
 .smart-bg {
   position: absolute;
   inset: 0;

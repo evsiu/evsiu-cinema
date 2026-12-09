@@ -373,6 +373,12 @@ export class JellyfinAdapter {
     else await s.reportPlaybackProgress({ playbackProgressInfo: { ...base, CanSeek: true, IsPaused: event === 'pause', AudioStreamIndex: p.audioIndex, SubtitleStreamIndex: p.subtitleIndex } });
   }
 
+  /** ends a play's ffmpeg job (DELETE /Videos/ActiveEncodings) without a playback report, so the resume point is untouched */
+  async stopEncoding(token: string, playSessionId: string): Promise<void> {
+    const dev = this.devices.get(token) ?? this.cfg.deviceId;
+    await this.http.delete(`${this.cfg.jellyfinUrl.replace(/\/$/, '')}/Videos/ActiveEncodings`, { params: { deviceId: dev, playSessionId }, headers: { Authorization: this.authHeader(token) }, timeout: 5000 });
+  }
+
   /** keeps the play's transcode job alive (Jellyfin kills an HLS job after 60 s without a segment request or a ping) */
   async ping(token: string, playSessionId: string): Promise<void> {
     await getSessionApi(this.api(token)).pingPlaybackSession({ playSessionId });

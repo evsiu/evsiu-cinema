@@ -46,7 +46,7 @@ import { PlayTokenStore, SessionStore } from '../security/sessions';
 import { PrewarmLedger } from '../playback/prewarm-ledger';
 import type { ClientClass } from '../../../shared/quality/caps';
 import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback/audiohls';
-import { baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
+import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
   creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
@@ -2809,6 +2809,15 @@ export class LiveCatalog {
     const src = info.MediaSources?.[0];
     if (!src?.Id || !info.PlaySessionId) dropEarly();
     if (!src?.Id || !info.PlaySessionId) throw new HttpError(502, 'Jellyfin returned no playable media source');
+    // Dolby Vision 8.1 on an HDR10 TV: copy the HDR10 base layer instead of a full tone-map (see allowBaseLayerCopy)
+    if (src.TranscodingUrl) {
+      const v = (src.MediaStreams ?? []).find((x) => x.Type === 'Video');
+      const fixed = allowBaseLayerCopy(src.TranscodingUrl, v?.VideoRangeType ? String(v.VideoRangeType) : undefined, caps);
+      if (fixed !== src.TranscodingUrl) {
+        console.warn('[play-range-copy]', JSON.stringify({ item: itemId, range: v?.VideoRangeType ?? null }));
+        src.TranscodingUrl = fixed;
+      }
+    }
     // The library entry outlived its file (deleted by hand, a clean-slate, Radarr/Sonarr removing it): Jellyfin would start a
     // transcode that can never open the input and the player would wait for a segment forever. The library entry is the
     // symlink itself, so when even that is gone the stale item is dropped and the person is told straight away; a symlink
@@ -2869,6 +2878,9 @@ export class LiveCatalog {
     }
     let prestartState: string | null = null;
     if (protocol === 'hls' && !liveUp && !preview && !o.download && src.TranscodingUrl && process.env.TRANSCODE_KEEPALIVE !== 'off') this.keepAlive.track(info.PlaySessionId, s.token);
+    // one transcode per device: a retry, a new Play or a lower-quality restart used to leave the previous ffmpeg running (and
+    // pinged for 10 min) while it read the same slow Usenet file, so each attempt made the next one slower
+    if (protocol === 'hls' && !liveUp && !preview && !o.download && src.TranscodingUrl) this.endPreviousTranscode(s, info.PlaySessionId);
     // a transcode: ffmpeg starts now (init segment + segment 0, same PlaySessionId) while the client loads the playlists
     if (protocol === 'hls' && !liveUp && !isLive && !direct && !o.download && src.TranscodingUrl && process.env.PRESTART !== 'off') prestartState = this.prestart.start(info.PlaySessionId, src.TranscodingUrl, s.token).outcome;
     let segs: Awaited<ReturnType<JellyfinAdapter['segments']>>;
@@ -3059,6 +3071,16 @@ export class LiveCatalog {
   /** play sessions that reported `stop` (a trailing range request right after doesn't count as a screen again) */
   private stoppedAt = new Map<string, number>();
   /** Jellyfin transcode plays pinged every 30 s so their ffmpeg job is not killed while the player is quiet (full buffer, pause) */
+  /** the transcode each signed-in device last started (BFF session id → Jellyfin PlaySessionId + token) */
+  private readonly deviceTranscode = new Map<string, { playSessionId: string; token: string }>();
+  private endPreviousTranscode(s: Session, playSessionId: string): void {
+    const prev = this.deviceTranscode.get(s.id);
+    this.deviceTranscode.set(s.id, { playSessionId, token: s.token });
+    if (this.deviceTranscode.size > 500) this.deviceTranscode.delete(this.deviceTranscode.keys().next().value as string);
+    if (!prev || prev.playSessionId === playSessionId) return;
+    this.keepAlive.drop(prev.playSessionId);
+    void this.jf.stopEncoding(prev.token, prev.playSessionId).catch(() => {});
+  }
   readonly keepAlive = new TranscodeKeepAlive((token, id) => this.jf.ping(token, id), { idleMs: Number(process.env.TRANSCODE_KEEPALIVE_IDLE_MIN || 10) * 60_000 });
   /** the stream proxy saw bytes for this play: it counts as a screen whether or not its player sends reports */
   /** a trailer / live-tile preview play (it never counts as a screen) */

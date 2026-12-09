@@ -953,6 +953,9 @@ export interface Track {
   url?: string; // external subtitle url (vtt / ass / sup)
   /** how the player renders it: WebVTT track, libass (ASS/SSA), canvas (PGS); 'burn-in' = only by re-encoding video */
   format?: 'vtt' | 'ass' | 'pgs' | 'burn-in';
+  /** subtitles only: another track of the same language and kind (plain / Forced / SDH / Commentary) is the one to offer.
+   *  Kept in the list so native players can still map indexes to the file's embedded tracks; menus leave it out. */
+  dup?: boolean;
 }
 
 export interface Trickplay {

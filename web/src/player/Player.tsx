@@ -67,6 +67,8 @@ type Phase = 'loading' | 'preparing' | 'measuring' | 'smart' | 'buffering' | 're
 const w = window as unknown as Record<string, unknown>;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** the NAS head start cached nothing new for this long: start anyway (the player buffers on its own) */
+const STALL_START_MS = 12_000;
 
 /** best-effort breadcrumb to the BFF log (why a player is reconnecting): never throws, never blocks playback */
 function breadcrumb(what: string, detail: Record<string, unknown>): void {
@@ -145,7 +147,11 @@ export default function PlayerPage() {
   const nativeOpts = useRef<NativeHandoffOpts | null>(null);
   const navRef = useRef(nav);
   navRef.current = nav;
+  /** a play the server started (its transcode may be running) that is still waiting on the smart-start card: ended if the
+   *  person leaves before it reaches the player, so its ffmpeg doesn't keep reading the file */
+  const unclaimed = useRef<PlaybackSession | null>(null);
   const afterStart = useCallback((s: PlaybackSession) => {
+    unclaimed.current = null;
     // Android TV / Fire TV shell: the native Media3 player takes the session (passthrough, HDR/frame-rate switching)
     const opts: NativeHandoffOpts = {
       askResume: !restart && !flow && (settings.askResume || !!w.__evsiuAskResume),
@@ -302,6 +308,7 @@ export default function PlayerPage() {
         const s = await source.startPlayback(id!, { episodeId, startSec: restart ? 0 : takeCarry(), extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, maxBitrateMbps: opts.maxBitrateMbps, rClientMbps: rClient ?? undefined, avc: avcOnly.current || undefined });
         // a file that is local to the NAS (or a play already capped below the line) has nothing to plan
         if (s.ephemeral || !s.warm || opts.skipSmart || (fast && s.warm.local)) return afterStart(s);
+        unclaimed.current = s;
         setSession(s);
         let rc = rClient;
         // a big file and no idea of this device's link: one small probe (≤ 1 s), in parallel with the server measuring
@@ -326,7 +333,12 @@ export default function PlayerPage() {
             w.__evsiuSmart = st.plan;
             if (st.plan.mode === 'now' || st.ready) return afterStart(s);
             setWarm(st);
-            setPhase('smart');
+            // a short head start at full quality is not a question: it just starts (with "Start now anyway" on screen);
+            // only a real trade-off (a long wait, or more than the cache can hold) asks
+            if (st.plan.mode === 'prebuffer' && st.plan.bottleneck === 'ingest') {
+              setBufferLeft(st.etaSec ?? st.plan.waitSec);
+              setPhase('buffering');
+            } else setPhase('smart');
             return;
           }
           if (!shown && Date.now() - t0 > 250) {
@@ -335,7 +347,8 @@ export default function PlayerPage() {
           }
           // no measurement after 8 s (e.g. NzbDav slow to respond): play; the NAS keeps warming in the background
           if (Date.now() - t0 > 8000) return afterStart(s);
-          await sleep(100);
+          // 4 polls a second is plenty for a measurement that takes 1-3 s (it was 10: ~70 requests per start)
+          await sleep(250);
         }
       } catch (e) {
         setError((e as Error).message);
@@ -414,6 +427,9 @@ export default function PlayerPage() {
     return () => {
       alive = false;
       cancel?.();
+      const u = unclaimed.current;
+      unclaimed.current = null;
+      if (u) void source.reportPlayback(u, u.startSec, 'stop').catch(() => {});
       const pv = (w.__evsiuPlayer as { video?: HTMLVideoElement } | undefined)?.video;
       if (pv && !restart && !extra && pv.currentTime > 5 && Number.isFinite(pv.duration) && pv.duration - pv.currentTime > 30) carry.current = { key: `${id}|${episodeId ?? ''}`, pos: pv.currentTime };
       // progress / availability changed while we were here: the title page must not show its prefetched copy
@@ -428,10 +444,21 @@ export default function PlayerPage() {
     let stop = false;
     const scale = (source as unknown as { timeScale?: number }).timeScale ?? 1;
     const clientWaitEnds = warm?.plan?.bottleneck === 'client' ? Date.now() + (warm.plan.waitSec * 1000) / scale : 0;
+    // the head start never becomes a dead end: when the NAS stops caching (the read stalled, the warm job is gone or
+    // failed) or the status can't be read, the film starts anyway and the player's own buffer takes over
+    let lastBytes = -1;
+    let lastMove = Date.now();
     (async () => {
       while (!stop) {
         const st = await source.warmStatus(session.warm!.id).catch(() => null);
         if (stop) return;
+        if (st && st.warmedBytes !== lastBytes) {
+          lastBytes = st.warmedBytes;
+          lastMove = Date.now();
+        }
+        if (!st || st.state === 'cancelled' || st.state === 'error') {
+          if (Date.now() - lastMove > 3000) return afterStart(session);
+        } else if (st.plan?.bottleneck !== 'client' && Date.now() - lastMove > STALL_START_MS) return afterStart(session);
         if (st) {
           setWarm(st);
           w.__evsiuWarm = st;
@@ -462,6 +489,7 @@ export default function PlayerPage() {
   const playLower = (): void => {
     if (!session || !warm?.plan) return;
     void source.reportPlayback(session, session.startSec, 'stop').catch(() => {});
+    unclaimed.current = null;
     const fb = warm.plan.fallbackMbps;
     setWarm(null);
     setPhase('loading');
@@ -742,7 +770,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const [scrub, setScrub] = useState<number | null>(null);
   // this title's own choices (set on its page), else the profile's defaults: audio English, subtitles Off, quality Auto
   const prefs = effectivePrefs(settings, session.titleId);
-  const [sub, setSub] = useState<number>(() => session.subtitleTracks.find((s) => lang3(s.language) === lang3(prefs.subtitleLang))?.index ?? -1);
+  const [sub, setSub] = useState<number>(() => session.subtitleTracks.find((s) => !s.dup && lang3(s.language) === lang3(prefs.subtitleLang))?.index ?? -1);
   // the track the BFF chose (best this device plays, in the profile's language) — Jellyfin's default track otherwise
   const [audio, setAudio] = useState<number>(session.audioChoice?.index ?? session.audioTracks.find((a) => lang3(a.language) === lang3(prefs.audioLang))?.index ?? session.audioTracks.find((a) => a.isDefault)?.index ?? session.audioTracks[0]?.index ?? 0);
   const [rate, setRate] = useState(1);
@@ -2074,7 +2102,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const subRows = (() => {
     const want = lang3(prefs.subtitleLang && prefs.subtitleLang !== 'off' ? prefs.subtitleLang : 'en');
     const rank = (t: { language: string }) => (lang3(t.language) === want ? 0 : lang3(t.language) === 'eng' ? 1 : 2);
-    return [...session.subtitleTracks].sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label));
+    return session.subtitleTracks.filter((t) => !t.dup).sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label));
   })();
   /** audio choices: the session's own list, else whatever tracks the stream itself carries (a live channel with several languages) */
   const audioRows: { index: number; label: string }[] =

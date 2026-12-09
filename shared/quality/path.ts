@@ -241,3 +241,27 @@ export function fourKOffer(s: { titleId: string; lane?: 'now' | 'best'; qualityP
   if (s.qualityPath?.offer !== 'request-4k' || s.lane !== 'best') return null;
   return { path: `/play/${encodeURIComponent(s.titleId)}?lane=now` };
 }
+
+/** transcode reasons that say nothing about the video stream itself (the video can still be copied) */
+const NON_VIDEO_REASONS = new Set([
+  'ContainerNotSupported', 'AudioCodecNotSupported', 'AudioChannelsNotSupported', 'AudioProfileNotSupported', 'AudioSampleRateNotSupported',
+  'AudioBitDepthNotSupported', 'AudioBitrateNotSupported', 'SecondaryAudioNotSupported', 'SubtitleCodecNotSupported', 'UnknownAudioStreamInfo', 'DirectPlayError',
+]);
+
+/**
+ * Jellyfin's StreamBuilder writes AllowVideoStreamCopy=false into the TranscodingUrl when the only video problem is the
+ * HDR range (Dolby Vision 8.1 on an HDR10-only TV). Its encoder would copy that video (the HDR10 base layer plays as is),
+ * but the flag forbids it, so every seek restarted ffmpeg as a full 4K HDR → SDR tone-map (Spider-Man, 9 Dec 2026: 5 fps
+ * from a Usenet file, the play never started). When every other reason is about audio / container / subtitles and the
+ * range has a base layer this client shows, the flag is turned back on: a remux, same picture quality, a fraction of the work.
+ */
+export function allowBaseLayerCopy(transcodingUrl: string, range: string | undefined, caps: MediaCaps): string {
+  const m = /([?&])AllowVideoStreamCopy=false(?=&|$)/i.exec(transcodingUrl);
+  if (!m || !range) return transcodingUrl;
+  const reasons = (/[?&]TranscodeReasons=([^&]*)/i.exec(transcodingUrl)?.[1] ?? '').split(/,|%2C/i).map((x) => decodeURIComponent(x).trim()).filter(Boolean);
+  if (!reasons.includes('VideoRangeTypeNotSupported')) return transcodingUrl;
+  if (!reasons.every((r) => r === 'VideoRangeTypeNotSupported' || NON_VIDEO_REASONS.has(r))) return transcodingUrl;
+  const base = baseLayerRange(range);
+  if (!base || base === 'SDR' || !rangeCopyable(range, caps)) return transcodingUrl;
+  return transcodingUrl.replace(m[0], `${m[1]}AllowVideoStreamCopy=true`);
+}

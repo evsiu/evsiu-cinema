@@ -2359,7 +2359,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         // only what this stream can actually show (no entry that answers "unavailable"); before the tracks are known, the BFF's list
         val now = player?.currentTracks ?: Tracks.EMPTY
         val known = now.groups.any { it.type == C.TRACK_TYPE_TEXT }
-        val tracks = spec.subtitleTracks.filter { it.format != "burn-in" && (!known || subtitleGroupFor(it.index, now) != null) }
+        val tracks = spec.subtitleTracks.filter { !it.dup && it.format != "burn-in" && (!known || subtitleGroupFor(it.index, now) != null) }
         val items = mutableListOf<Pair<String, () -> Unit>>(getString(R.string.subtitles_off) to {
             applySubtitle(-1)
             hidePanel()
