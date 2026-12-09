@@ -46,7 +46,7 @@ import { PlayTokenStore, SessionStore } from '../security/sessions';
 import { PrewarmLedger } from '../playback/prewarm-ledger';
 import type { ClientClass } from '../../../shared/quality/caps';
 import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback/audiohls';
-import { baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
+import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
   creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
@@ -2809,6 +2809,15 @@ export class LiveCatalog {
     const src = info.MediaSources?.[0];
     if (!src?.Id || !info.PlaySessionId) dropEarly();
     if (!src?.Id || !info.PlaySessionId) throw new HttpError(502, 'Jellyfin returned no playable media source');
+    // Dolby Vision 8.1 on an HDR10 TV: copy the HDR10 base layer instead of a full tone-map (see allowBaseLayerCopy)
+    if (src.TranscodingUrl) {
+      const v = (src.MediaStreams ?? []).find((x) => x.Type === 'Video');
+      const fixed = allowBaseLayerCopy(src.TranscodingUrl, v?.VideoRangeType ? String(v.VideoRangeType) : undefined, caps);
+      if (fixed !== src.TranscodingUrl) {
+        console.warn('[play-range-copy]', JSON.stringify({ item: itemId, range: v?.VideoRangeType ?? null }));
+        src.TranscodingUrl = fixed;
+      }
+    }
     // The library entry outlived its file (deleted by hand, a clean-slate, Radarr/Sonarr removing it): Jellyfin would start a
     // transcode that can never open the input and the player would wait for a segment forever. The library entry is the
     // symlink itself, so when even that is gone the stale item is dropped and the person is told straight away; a symlink
