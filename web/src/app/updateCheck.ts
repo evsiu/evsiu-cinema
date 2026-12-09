@@ -80,6 +80,11 @@ export function startUpdateCheck(opts: { everyMs?: number; isBusy?: () => boolea
     console.info('[evsiu] a newer build is on the server; reloading at the next page change');
   };
   let startup = true;
+  // a press or a click since this page opened: from then on a reload may only happen where it cannot swallow one (see below)
+  let acted = false;
+  const act = () => void (acted = true);
+  window.addEventListener('pointerdown', act, { capture: true, once: true });
+  window.addEventListener('keydown', act, { capture: true, once: true });
   const check = async () => {
     if (pending) return;
     const first = startup;
@@ -101,17 +106,22 @@ export function startUpdateCheck(opts: { everyMs?: number; isBusy?: () => boolea
     } catch {
       /* storage blocked */
     }
-    if (first && startupReload(b?.web ?? { sha: liveEntry ?? '?', time: '' }, opts.isBusy?.() ?? false, store, () => location.reload())) return;
+    // the start-up reload only while nobody has touched the page yet: a reload a moment after a click throws that click away
+    if (first && !acted && startupReload(b?.web ?? { sha: liveEntry ?? '?', time: '' }, opts.isBusy?.() ?? false, store, () => location.reload())) return;
     flag();
   };
   const maybeReload = () => {
     if (pending && !(opts.isBusy?.() ?? false)) location.reload();
   };
   setInterval(() => void check(), opts.everyMs ?? 10 * 60_000);
+  // Coming back to the tab is NOT a quiet moment: the person came back to press something, and a reload right then threw that press
+  // away (9 Dec, desktop: back to the tab, a click on a Live channel, and the page reloaded under it). Coming back only asks the server;
+  // the reload waits for a page change (the press has already picked where to go, and the reload lands there) or for the tab to be hidden.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') void check().then(maybeReload);
+    if (document.visibilityState === 'visible') void check();
+    else maybeReload();
   });
-  // route changes (pushState/popstate) are quiet moments
+  // route changes (pushState/popstate) are quiet moments: the reload opens the URL the press asked for
   window.addEventListener('popstate', maybeReload);
   const push = history.pushState.bind(history);
   history.pushState = (...args: Parameters<History['pushState']>) => {

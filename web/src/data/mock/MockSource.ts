@@ -1075,6 +1075,9 @@ export class MockSource implements CinemaSource {
   async startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; extra?: string; lane?: Lane; maxBitrateMbps?: number; subtitleIndex?: number; burnInSubtitles?: boolean; rClientMbps?: number; avc?: boolean; noDirect?: boolean; webEngine?: boolean } = {}): Promise<PlaybackSession> {
     // BFF + Jellyfin PlaybackInfo; a RAM-warm title's PlaybackInfo is already cached in the BFF
     const cache = this.cacheState(titleId);
+    // e2e hook (mock only): hold one title's start this many ms, to stand for a slow NAS (e2e/click-target.spec.ts)
+    const hold = (globalThis as { __evsiuMockPlayDelay?: Record<string, number> }).__evsiuMockPlayDelay?.[titleId];
+    if (hold) await new Promise((r) => setTimeout(r, hold));
     if (cache === 'ram' && !opts.extra) await this.lat(20, 60);
     else await this.lat(150, 350);
     if (opts.extra || !this.catalog.has(titleId)) return this.adHocSession(titleId, opts.extra, opts.startSec);

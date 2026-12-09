@@ -27,3 +27,33 @@ export function appClick(el: HTMLElement): void {
     appClicking = false;
   }
 }
+
+// ---- a control that appears by itself (Skip intro, the Up Next card) and takes the ring ----
+// It takes it only when no key was pressed a moment before, and never once a key has been pressed since it appeared: an OK meant for
+// play / pause landed on Skip that appeared in the same instant, and skipped (what was pressed is not what happened). Same rule as the
+// Fire TV player (clients/android-tv core SelfFocus).
+export const SELF_FOCUS_QUIET_MS = 700;
+let keyAt = -1e9;
+if (typeof window !== 'undefined') window.addEventListener('keydown', () => void (keyAt = performance.now()), true);
+
+/** the last key press of any kind (performance.now() time) */
+export const lastKeyAt = (): number => keyAt;
+
+/** may a control that just appeared by itself take the ring now? */
+export function selfFocusAllowed(shownAt: number, now = performance.now(), last = keyAt): 'now' | 'wait' | 'never' {
+  if (last > shownAt) return 'never';
+  return now - last >= SELF_FOCUS_QUIET_MS ? 'now' : 'wait';
+}
+
+/** take the ring for `take` once it is quiet; returns a cancel */
+export function takeFocusWhenQuiet(take: () => void, firstDelay = 50): () => void {
+  const shownAt = performance.now();
+  let id: ReturnType<typeof setTimeout>;
+  const tick = () => {
+    const v = selfFocusAllowed(shownAt);
+    if (v === 'now') take();
+    else if (v === 'wait') id = setTimeout(tick, 120);
+  };
+  id = setTimeout(tick, firstDelay);
+  return () => clearTimeout(id);
+}
