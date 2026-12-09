@@ -127,6 +127,11 @@ export interface HealerDeps {
   fetchImpl?: typeof fetch;
   /** probe override (tests); default reads ranges from the mount */
   probe?: (path: string, points?: number, timeoutMs?: number) => Promise<ProbeResult>;
+  /**
+   * the sweep's probe asked of the provider (article-probe.ts): STAT of sampled articles from the release's NZB, null when it cannot
+   * tell. Set → the sweep never reads through the mount while somebody watches. Unset (tests, no NNTP) → mount reads as before.
+   */
+  articles?: (local: string, points: number) => Promise<ProbeResult | null>;
   /** knows which files AltMount imported with missing segments (default: none) */
   degraded?: DegradedDetector;
   /** records WHY each release was marked failed, so the blocklist auditor can tell corruption (stays) from a timeout heal (re-verifiable) */
@@ -248,6 +253,26 @@ export class Healer {
     return this.cfg.roots.some((r) => real === r || real.startsWith(r.endsWith('/') ? r : `${r}/`)) ? real : null;
   }
 
+  /** attach the provider-side probe once the NNTP pool exists (app.ts builds the healer first) */
+  attachArticles(fn: HealerDeps['articles']): void {
+    this.d.articles = fn;
+  }
+
+  /**
+   * the sweep's look at one file: the provider's word on the articles when it can give it (a few bytes), else a read through the
+   * mount — which rclone turns into 32 MB+ downloads per spot, so that fallback is skipped (not judged) while somebody watches
+   */
+  async sweepProbe(path: string, points: number, timeoutMs = this.cfg.probeTimeoutMs): Promise<ProbeResult & { skipped?: boolean }> {
+    if (this.d.probe || !this.d.articles) return this.probe(path, points, timeoutMs);
+    const local = await this.localPath(path);
+    if (local) {
+      const a = await this.d.articles(local, points).catch(() => null);
+      if (a) return a;
+      if (this.d.streaming?.()) return { ok: true, skipped: true, reason: 'not read: somebody is watching' };
+    }
+    return this.probe(path, points, timeoutMs);
+  }
+
   /** reads a few small ranges across the file; a takedown shows as a read error or a short read */
   async probe(path: string, points = 4, timeoutMs = this.cfg.probeTimeoutMs): Promise<ProbeResult> {
     if (this.d.probe) return this.d.probe(path, points, timeoutMs);
@@ -327,9 +352,10 @@ export class Healer {
       for (const f of files) {
         // somebody started watching mid-sweep: stop reading; nothing is judged from a half sweep, the next tick starts over
         if (!urgent && this.d.streaming?.()) return (this.last = { ...res, skipped: 'streaming' });
-        const p = await this.probe(f.path, this.now() - f.importedAt < 2 * 86_400_000 ? 14 : 4);
-        res.probed++;
+        const p = await this.sweepProbe(f.path, this.now() - f.importedAt < 2 * 86_400_000 ? 14 : 4);
         seen.add(f.path);
+        if (p.skipped) continue;
+        res.probed++;
         if (p.ok) this.strikes.delete(f.path);
         else suspects.push({ f, reason: p.reason ?? 'unreadable' });
       }
@@ -344,7 +370,8 @@ export class Healer {
         const m2 = await this.mountCheck();
         if (!m2.ok) return this.mountDown(res, m2.reason);
         for (const s of suspects) {
-          const p = await this.probe(s.f.path, this.now() - s.f.importedAt < 2 * 86_400_000 ? 14 : 4, this.cfg.probeTimeoutMs * 3);
+          const p = await this.sweepProbe(s.f.path, this.now() - s.f.importedAt < 2 * 86_400_000 ? 14 : 4, this.cfg.probeTimeoutMs * 3);
+          if (p.skipped) continue;
           if (p.ok) { this.strikes.delete(s.f.path); continue; }
           if (!p.soft) { dead.push({ f: s.f, reason: p.reason ?? s.reason }); continue; }
           // only slow, never an error: AltMount's own full-segment sweeps and imports can hold the line for a minute.

@@ -59,6 +59,7 @@ import { registerDownloads } from './catalog/downloads';
 import { registerRound8, type Round8 } from './routes/status-notify';
 import { registerAlexa, type AlexaDeps } from './voice/alexa';
 import { AltMountDetector, altMountConfigFromEnv } from './pipeline/degraded';
+import { ArticleProbe } from './pipeline/article-probe';
 import { Healer, healerConfigFromEnv } from './pipeline/healer';
 import { sharedIndexerBudget } from './pipeline/indexer-budget';
 import { MountGuard, mountRootsFromEnv } from './pipeline/mount-guard';
@@ -1438,6 +1439,15 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     });
     app.addHook('onClose', async () => integrity.stop());
     app.decorate('integrity', integrity);
+    // the healer's sweep asks the provider about sampled articles (article-probe.ts) instead of reading through rclone, whose 32 MB+
+    // chunk downloads per probed spot starved a play on 9 Dec 2026. Its own 2-connection pool; HEAL_ARTICLES=off = mount reads as before.
+    const healNzbDir = (process.env.INTEGRITY_NZB_DIR ?? '/altmount-nzbs').trim();
+    if (nntpCfg && healNzbDir && (process.env.HEAL_ARTICLES ?? 'on').toLowerCase() !== 'off') {
+      const healNntp = new NntpClient({ ...nntpCfg, maxConns: Math.max(1, Math.min(4, Number(process.env.NNTP_HEAL_CONNS ?? 2))), cmdTimeoutMs: 8_000, connectTimeoutMs: 8_000, retries: 1, retryBaseMs: 300 }, { log: (msg, detail) => app.log.info(detail ?? {}, msg) });
+      app.addHook('onClose', async () => healNntp.close());
+      const articles = new ArticleProbe({ nzbDir: healNzbDir, src: healNntp });
+      healer.attachArticles((local, points) => articles.probe(local, points));
+    }
     r8?.setReadyProbe(new ReadyProbe(readyProbeConfigFromEnv(), { instances: arrs, fetchImpl, probe: (p, n, t) => healer.probe(p, n, t), heal: healFile, audit: st.audit, log: (msg, detail) => app.log.info(detail ?? {}, msg), afterOk: (f) => integrity.schedule(f) }));
     cat.proven = proven;
     app.decorate('proven', proven);
