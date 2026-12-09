@@ -90,3 +90,49 @@ describe('channel categories for the Live page', () => {
     expect(org.groupOf('nope')).toBeUndefined();
   });
 });
+
+// Wasted-work audit (9 Dec 2026): a BFF restart (every deploy) used to re-sweep ~3,600 streams and make Jellyfin refresh its
+// whole guide (minutes at 80-100 % CPU on the NAS) for a lineup that had not changed.
+describe('restarts do not redo a recent sweep or re-kick Jellyfin', () => {
+  const conf = { enabled: true, countries: ['US'], languages: [], excludeCategories: [], maxChannels: 10, selfUrl: 'http://c:1', refreshHours: 24, epgUrls: [], extraPlaylists: [], probe: true };
+  const data: Record<string, unknown> = { channels: [ch('a', { name: 'Alpha' })], streams: [st('a', 'https://x/a1.m3u8', '1080p'), st('a', 'https://x/a2.m3u8', '720p')], feeds: [], logos: [] };
+  const net = (async (u: string) => {
+    const n = /api\/(\w+)\.json/.exec(u)?.[1];
+    return n ? new Response(JSON.stringify(data[n])) : new Response('#EXTM3U');
+  }) as unknown as typeof fetch;
+  it('a restart within refreshHours keeps the playlist and its alternative streams, and schedules the sweep for when it is due', async () => {
+    const dir = `/tmp/iptv-restart-${process.pid}-${Math.random()}`;
+    const a = new IptvOrg(conf, dir, 'k', net);
+    expect(a.dueIn()).toBe(0); // first run: sweep now
+    await a.refresh();
+    const alts = a.altsFor('Alpha');
+    const b = new IptvOrg(conf, dir, 'k', net);
+    expect(b.playlist()).toBe(a.playlist());
+    expect(b.altsFor('Alpha')).toEqual(alts);
+    expect(b.dueIn()).toBeGreaterThan(23 * 3600_000);
+    expect(b.dueIn(Date.now() + 25 * 3600_000)).toBe(0);
+  });
+  it('register kicks the Jellyfin guide refresh only when the playlist or guide changed', async () => {
+    const dir = `/tmp/iptv-kick-${process.pid}-${Math.random()}`;
+    const kicks: string[] = [];
+    const lan = (async (u: string, o?: RequestInit) => {
+      if (u.endsWith('/System/Configuration/livetv')) return new Response(JSON.stringify({ TunerHosts: [{ Url: 'http://c:1/iptv/playlist.m3u?k=' }], ListingProviders: [] }));
+      if (u.endsWith('/ScheduledTasks')) return new Response(JSON.stringify([{ Id: 'rg', Key: 'RefreshGuide', State: 'Idle' }]));
+      if (u.includes('/ScheduledTasks/Running/')) kicks.push(String(o?.method));
+      return new Response('{}');
+    }) as unknown as typeof fetch;
+    const a = new IptvOrg(conf, dir, 'k', net, undefined, undefined, lan);
+    await a.refresh();
+    await a.register('http://jf', 'x');
+    expect(kicks).toHaveLength(1);
+    await a.register('http://jf', 'x');
+    const b = new IptvOrg(conf, dir, 'k', net, undefined, undefined, lan); // a restart
+    await b.register('http://jf', 'x');
+    expect(kicks).toHaveLength(1);
+    data.channels = [ch('a', { name: 'Alpha' }), ch('z', { name: 'Zed' })];
+    data.streams = [...(data.streams as IptvStreamRow[]), st('z', 'https://x/z.m3u8')];
+    await b.refresh();
+    await b.register('http://jf', 'x');
+    expect(kicks).toHaveLength(2);
+  });
+});

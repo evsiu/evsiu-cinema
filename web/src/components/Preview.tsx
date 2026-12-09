@@ -22,6 +22,7 @@
 //     outside the box), pointer-events none, and is shown only after ≥ 1.5 s of continuous PLAYING.
 // Sound (Settings → Preview sound, on by default): after the reveal, ramped over 400 ms, when the page has had a user
 // activation (TVs: always); refused → muted, and the toggle stays so one click enables it (saved as the setting).
+import { DWELL_POLL_MS } from './focusDwell';
 import { constrainedNetwork } from '../app/netinfo';
 import { previewLevel, soundTogglePatch, TV_VOLUME_SCALE } from './previewGain';
 import { detectBars, fillTransform } from '../../../shared/letterbox';
@@ -848,11 +849,14 @@ export function useFocusDwell(root: { current: HTMLElement | null }, ms: number,
     el?.addEventListener('pointerleave', leave);
     // initial focus lands a moment after mount
     const first = setTimeout(check, 120);
-    // focus can land later than that (the page data arrives after mount): re-check on every focus change and a slow poll
+    // focus can land later than that (the page data arrives after mount): re-check on every focus change, and poll slowly for the
+    // first seconds only (a page left open used to run this query twice a second for as long as it stayed open)
     document.addEventListener('focusin', onKey, true);
     const poll = setInterval(check, 500);
+    const pollEnd = setTimeout(() => clearInterval(poll), DWELL_POLL_MS);
     return () => {
       clearInterval(poll);
+      clearTimeout(pollEnd);
       document.removeEventListener('focusin', onKey, true);
       clearTimeout(timer);
       clearTimeout(first);
