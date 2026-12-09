@@ -992,6 +992,13 @@ export class SearchService {
       for (const h of [...remoteHits, ...rest]) if (bare(fold(h.doc.title)) === bare(ft) || (h.doc.originalTitle && bare(fold(h.doc.originalTitle)) === bare(ft))) h.score = 1000 + Math.min(0.99, Math.log10(1 + (h.doc.popularity ?? 0)) / 4);
     }
     // within the lead, the catalogue's own order (release order for a saga, the brand page's order for a studio) unless a title names the query
+    // a word search lists titles that carry the words where a person would look for them (title, original title, cast and crew, franchise,
+    // studio, tags, TMDB keywords), never only somewhere in a plot summary: "the dark knight" is not every film whose synopsis says "dark"
+    if (!theme && !entity && !themes.length) {
+      const named = (h: Hit) => h.fields.some((f) => f !== 'overview' && f !== 'tagline' && f !== 'genres');
+      remoteHits = remoteHits.filter((h) => lead.has(h.doc.id) || named(h));
+      libHits = libHits.filter((h) => named(h) || !!pool?.titles.get(h.doc.id)?.q);
+    }
     let remoteAll = [...remoteHits, ...rest].sort((a, b) => b.score - a.score || (order.get(a.doc.id) ?? 0) - (order.get(b.doc.id) ?? 0));
     // relevance cut for word matches: a title that only resembles the query far less than the best match (a word in a plot summary, one of
     // two words) is dropped, so "the dark knight" lists the Batman films, not every knight. Lists the query names by data (lead) always stay.
