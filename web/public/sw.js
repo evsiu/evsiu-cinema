@@ -6,7 +6,7 @@
    - hashed /assets/*: cache first (immutable)
    - /api/* and media (HLS, streams, images from the BFF): never cached here (BFF + browser cache handle them) */
 const VERSION = '__EVSIU_SHELL_CACHE__';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png'];
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './boot-watch.js'];
 
 self.addEventListener('install', (e) => {
   // one missing file must not stop the worker installing (downloads and push depend on it)
@@ -35,6 +35,11 @@ self.addEventListener('fetch', (e) => {
         })
         .catch(() => caches.match('./index.html').then((r) => r || caches.match('./')).then((r) => r || new Response('Offline', { status: 503 }))),
     );
+    return;
+  }
+  // the boot watchdog (index.html): network first, the shell's copy when the server is down, so a start from the cached shell can still recover
+  if (url.pathname.endsWith('/boot-watch.js')) {
+    e.respondWith(fetch(req).catch(() => caches.match('./boot-watch.js').then((r) => r || new Response('', { status: 503 }))));
     return;
   }
   // hashed assets, and the avatar art (fixed names: the per-build VERSION refreshes them every release)
