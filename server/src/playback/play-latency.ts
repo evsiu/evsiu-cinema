@@ -109,6 +109,26 @@ const SEGMENT_PATH = /\.(mp4|m4s|ts|aac)(\?|$)|\/hls1\//i;
 /** a request the client makes for media (not a playlist) — from then on it has started the transcode itself */
 export const isSegmentRequest = (path: string): boolean => SEGMENT_PATH.test(path) && !/\.m3u8(\?|$)/i.test(path);
 
+/** the media segment of an HLS media playlist that holds `atSec` (sum of #EXTINF), else the last one; segment 0 for 0 (pure) */
+export function segmentAt(playlist: string, atSec = 0): { uri: string; index: number } | undefined {
+  let t = 0;
+  let dur = 0;
+  let index = 0;
+  let last: { uri: string; index: number } | undefined;
+  for (const raw of playlist.split(/\r?\n/)) {
+    const l = raw.trim();
+    if (!l) continue;
+    const inf = /^#EXTINF:([\d.]+)/i.exec(l);
+    if (inf) { dur = Number(inf[1]) || 0; continue; }
+    if (l.startsWith('#')) continue;
+    last = { uri: l, index };
+    if (atSec <= 0 || t + dur > atSec) return last;
+    t += dur;
+    index++;
+  }
+  return last;
+}
+
 export class TranscodePrestarter {
   private seen = new Map<string, { clientAt?: number; outcome?: PrestartOutcome }>();
   /** counters for diagnostics */
@@ -131,10 +151,10 @@ export class TranscodePrestarter {
   }
 
   /**
-   * Start the init segment + segment 0 of this transcode in the background. Returns at once (the work is not awaited by the Play);
+   * Start the init segment + segment 0 of this transcode in the background (a resume: only the segment that holds `startSec`, see run). Returns at once (the work is not awaited by the Play);
    * the promise it hands back settles when the prestart is done and is for tests only. At most one per PlaySessionId.
    */
-  start(playSessionId: string, transcodingUrl: string, token: string): { outcome: PrestartOutcome; done: Promise<PrestartOutcome> } {
+  start(playSessionId: string, transcodingUrl: string, token: string, startSec = 0): { outcome: PrestartOutcome; done: Promise<PrestartOutcome> } {
     const prior = this.seen.get(playSessionId);
     if (prior) {
       const outcome = prior.clientAt !== undefined ? 'client-first' : 'duplicate';
@@ -143,7 +163,7 @@ export class TranscodePrestarter {
     }
     const entry: { clientAt?: number; outcome?: PrestartOutcome } = {};
     this.remember(playSessionId, entry);
-    const done = this.run(entry, transcodingUrl, token).catch((): PrestartOutcome => 'failed').then((r) => {
+    const done = this.run(entry, transcodingUrl, token, startSec).catch((): PrestartOutcome => 'failed').then((r) => {
       entry.outcome = r;
       if (r === 'started') this.stats.started++;
       else if (r === 'client-first') this.stats.clientFirst++;
@@ -159,7 +179,7 @@ export class TranscodePrestarter {
     return r;
   }
 
-  private async run(entry: { clientAt?: number }, transcodingUrl: string, token: string): Promise<PrestartOutcome> {
+  private async run(entry: { clientAt?: number }, transcodingUrl: string, token: string, startSec = 0): Promise<PrestartOutcome> {
     const signal = AbortSignal.timeout(this.o.timeoutMs ?? 12_000);
     const base = `${this.o.baseUrl.replace(/\/$/, '')}/${transcodingUrl.replace(/^\/+/, '')}`;
     const resolve = (rel: string, from: string) => new URL(rel, from).toString();
@@ -172,14 +192,17 @@ export class TranscodePrestarter {
     const variantUrl = resolve(variant, base);
     const main = await (await this.get(variantUrl, token, signal)).text();
     const map = /#EXT-X-MAP:[^\r\n]*URI="([^"]+)"/i.exec(main)?.[1];
-    const seg0 = first(main);
-    if (!seg0) return 'failed';
+    const seg = segmentAt(main, startSec);
+    if (!seg) return 'failed';
     // the client got to the media first: ffmpeg is running because of it
     if (entry.clientAt !== undefined) return 'client-first';
     const jobs: Promise<unknown>[] = [];
-    if (map) jobs.push(this.get(resolve(map, variantUrl), token, signal).then((r) => r.arrayBuffer()));
-    // segment 0 answers once ffmpeg has written it: headers are enough, the body is not needed
-    jobs.push(this.get(resolve(seg0, variantUrl), token, signal).then((r) => r.body?.cancel().catch(() => undefined)));
+    // A resume asks for the segment that holds the resume point and nothing before it. Fetching the init segment or segment 0 started
+    // ffmpeg at 0:00; the player's request for its segment then made Jellyfin kill it and start again with -ss (9 Dec, Spider-Man at
+    // 1:34:02: 16 s at 0:00 first). Started at segment N, ffmpeg writes the init file too, so the player's init request is served from disk.
+    if (map && seg.index === 0) jobs.push(this.get(resolve(map, variantUrl), token, signal).then((r) => r.arrayBuffer()));
+    // the segment answers once ffmpeg has written it: headers are enough, the body is not needed
+    jobs.push(this.get(resolve(seg.uri, variantUrl), token, signal).then((r) => r.body?.cancel().catch(() => undefined)));
     await Promise.all(jobs);
     return 'started';
   }

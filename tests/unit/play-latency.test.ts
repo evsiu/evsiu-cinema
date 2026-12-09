@@ -3,7 +3,7 @@ import { IndexerKeeper } from '../../server/src/pipeline/indexer-keeper';
 import { SharedIndexerBudget, resetSharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { pipelineStats } from '../../server/src/pipeline/pipeline-stats';
 import { PlaybackInfoCache } from '../../server/src/playback/headstore';
-import { isSegmentRequest, multiAudioGate, retargetInfo, retargetTranscodeUrl, setQueryParam, TranscodePrestarter } from '../../server/src/playback/play-latency';
+import { isSegmentRequest, multiAudioGate, retargetInfo, retargetTranscodeUrl, segmentAt, setQueryParam, TranscodePrestarter } from '../../server/src/playback/play-latency';
 import { Researcher, type ResearchConfig } from '../../server/src/pipeline/research';
 import { Warmer, warmConfigFromEnv } from '../../server/src/playback/warm';
 
@@ -71,7 +71,7 @@ describe('multiAudioGate', () => {
 describe('TranscodePrestarter', () => {
   const MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8?PlaySessionId=P&api_key=k\n';
   const MAIN = '#EXTM3U\n#EXT-X-MAP:URI="hls1/main/-1.mp4?runtimeTicks=0"\n#EXTINF:6,\nhls1/main/0.mp4?runtimeTicks=0&actualSegmentLengthTicks=60000000\n';
-  function fakeJf(opts: { fail?: boolean; onMaster?: () => void } = {}) {
+  function fakeJf(opts: { fail?: boolean; onMaster?: () => void; main?: string } = {}) {
     const calls: string[] = [];
     const auth: string[] = [];
     const fetchImpl = (async (url: string, init?: RequestInit) => {
@@ -83,7 +83,7 @@ describe('TranscodePrestarter', () => {
         opts.onMaster?.();
         return new Response(MASTER);
       }
-      if (u.pathname.endsWith('main.m3u8')) return new Response(MAIN);
+      if (u.pathname.endsWith('main.m3u8')) return new Response(opts.main ?? MAIN);
       return new Response('bytes');
     }) as unknown as typeof fetch;
     return { calls, auth, fetchImpl };
@@ -98,6 +98,22 @@ describe('TranscodePrestarter', () => {
     expect(await r.done).toBe('started');
     expect(f.calls).toEqual(['/videos/abc/master.m3u8', '/videos/abc/main.m3u8', '/videos/abc/hls1/main/-1.mp4', '/videos/abc/hls1/main/0.mp4']);
     expect(new Set(f.auth)).toEqual(new Set(['MB tok']));
+  });
+  it('a resume starts ffmpeg at the resume point: only the segment holding it, no init and no segment 0 (9 Dec, Spider-Man at 1:34)', async () => {
+    const segs = Array.from({ length: 2000 }, (_, i) => `#EXTINF:3,\nhls1/main/${i}.mp4?runtimeTicks=${i * 30_000_000}`).join('\n');
+    const f = fakeJf({ main: `#EXTM3U\n#EXT-X-MAP:URI="hls1/main/-1.mp4"\n${segs}\n` });
+    const r = mk(f).start('P', '/videos/abc/master.m3u8?PlaySessionId=P', 'tok', 5642.6);
+    expect(await r.done).toBe('started');
+    expect(f.calls).toEqual(['/videos/abc/master.m3u8', '/videos/abc/main.m3u8', '/videos/abc/hls1/main/1880.mp4']);
+  });
+  it('segmentAt: the segment whose time range holds the point; 0 for the start; the last one past the end', () => {
+    const pl = '#EXTM3U\n#EXTINF:3,\na0\n#EXTINF:3,\na1\n#EXTINF:2.5,\na2\n';
+    expect(segmentAt(pl, 0)).toEqual({ uri: 'a0', index: 0 });
+    expect(segmentAt(pl, 2.9)).toEqual({ uri: 'a0', index: 0 });
+    expect(segmentAt(pl, 3)).toEqual({ uri: 'a1', index: 1 });
+    expect(segmentAt(pl, 7)).toEqual({ uri: 'a2', index: 2 });
+    expect(segmentAt(pl, 99)).toEqual({ uri: 'a2', index: 2 });
+    expect(segmentAt('#EXTM3U\n', 5)).toBeUndefined();
   });
   it('one prestart per PlaySessionId', async () => {
     const f = fakeJf();
