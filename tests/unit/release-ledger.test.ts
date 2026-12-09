@@ -125,6 +125,21 @@ describe('pre-filter + ledger', () => {
     expect(audits.find((a) => a.action === 'release.ledger.push')?.detail).toMatchObject({ from: 'local' });
   });
 
+  it('knownLocal: a played-before item with its NZB stored needs no resolve-ahead search; anything else does', async () => {
+    const { ledger } = mk();
+    ledger.markGood('sonarr', 'tmdb:55', 'S01E03', 'Avatar.S01E03.1080p-NTb', { src: 'verify', verified: true });
+    ledger.markGood('radarr', 'tmdb:791523', 'movie', 'Wildwood.2026.2160p-BYNDR', { src: 'proven', verified: true });
+    const cfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const stored = new Set(['Avatar.S01E03.1080p-NTb', 'Wildwood.2026.2160p-BYNDR']);
+    const pf = new ReleasePrefilter(cfg, { memory: new DeadReleaseMemory(cfg), ledger, localNzb: { urlFor: async (r) => (stored.has(r) ? `http://x/${r}.nzb` : null) } });
+    expect(await pf.knownLocal('sonarr', 'tmdb:55', 1, 3)).toBe('Avatar.S01E03.1080p-NTb');
+    expect(await pf.knownLocal('radarr', 'tmdb:791523')).toBe('Wildwood.2026.2160p-BYNDR');
+    expect(await pf.knownLocal('sonarr', 'tmdb:55', 1, 4)).toBeNull();
+    stored.clear();
+    expect(await pf.knownLocal('radarr', 'tmdb:791523')).toBeNull();
+    expect(await new ReleasePrefilter(cfg, { memory: new DeadReleaseMemory(cfg), ledger }).knownLocal('radarr', 'tmdb:791523')).toBeNull();
+  });
+
   it('no stored NZB: the arr history link is used as before', async () => {
     const f = sonarr({ episodeHistory: [grabbed] });
     const { ledger } = mk();

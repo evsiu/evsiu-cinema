@@ -2420,6 +2420,8 @@ export class LiveCatalog {
       const d = (await this.seerrDetails('movie', pid.tmdbId, s.seerrUserId).catch(() => undefined)) as SeerrMovieDetails | undefined;
       if (!d) return skip('no details');
       if (d.releaseDate && Date.parse(d.releaseDate) > Date.now()) return skip('not released yet');
+      // played here before and its NZB is still stored: Play hands that exact release back without any search (no indexer query spent now)
+      if (await this.prefilter.knownLocal('radarr', `tmdb:${pid.tmdbId}`)) return skip('the release that played before is stored here');
       const imdb = (d as { externalIds?: { imdbId?: string } }).externalIds?.imdbId ?? (d as { imdbId?: string }).imdbId;
       return this.resolver.resolve({ key: `movie:${pid.tmdbId}`, profile: s.userId, reason, label: `${d.title} (${String(d.releaseDate ?? '').slice(0, 4)})`, query: { kind: 'movie', tmdbId: pid.tmdbId, imdbId: imdb } });
     }
@@ -2427,6 +2429,7 @@ export class LiveCatalog {
     if (!ep || ep.tmdb !== pid.tmdbId) return skip('a show is resolved one episode at a time');
     const seriesId = idx.get(`tv:${ep.tmdb}`);
     if (seriesId && (await this.jf.episodeBySE(s.token, s.userId, seriesId, ep.season, ep.episode).catch(() => undefined))?.Id) return skip('already on the NAS');
+    if (await this.prefilter.knownLocal('sonarr', `tmdb:${ep.tmdb}`, ep.season, ep.episode)) return skip('the release that played before is stored here');
     const tvdb = await this.tvdbFor(s, ep.tmdb);
     if (!tvdb) return skip('no TheTVDB id');
     return this.resolver.resolve({ key: `tv:${ep.tmdb}:${ep.season}:${ep.episode}`, profile: s.userId, reason, label: `${titleId} S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`, query: { kind: 'tv', tvdbId: tvdb, season: ep.season, episode: ep.episode } });

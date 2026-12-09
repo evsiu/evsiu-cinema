@@ -326,6 +326,16 @@ export class ReleasePrefilter {
     return this.cfg.mode !== 'off';
   }
 
+  /**
+   * The release that played fine for this item before, when its NZB is still stored here: the title, else null. Such an item needs no
+   * search at all (the ledger push hands it back from the stored NZB), so resolve-ahead skips it and spends no indexer query on it.
+   */
+  async knownLocal(app: string, scope: string, season?: number, episode?: number): Promise<string | null> {
+    const g = this.d.ledger?.enabled && this.cfg.mode === 'on' ? this.d.ledger.goodFor(app, scope, itemKeyOf(season, episode)) : undefined;
+    if (!g || !this.d.localNzb) return null;
+    return (await this.d.localNzb.urlFor(g.title).catch(() => null)) ? g.title : null;
+  }
+
   /** the later-built parts (app.ts builds the NNTP client after the catalog): triage, hedged search, fallback ladder */
   attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone' | 'resolved' | 'localNzb' | 'indexersDown'>>): void {
     Object.assign(this.d, parts);
