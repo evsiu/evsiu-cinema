@@ -31,6 +31,8 @@ export interface SearchDoc {
   studios?: string[];
   people?: string[];
   collection?: string;
+  /** ISO origin / production countries, when known (library titles: Jellyfin's production locations) */
+  countries?: string[];
   /** ids of themes TMDB itself put the title in (found through the theme's keyword): they qualify without any word matching */
   themes?: string[];
   year: number;
@@ -273,7 +275,7 @@ export class SearchIndex {
    * Every title matching ALL the query's clauses (a clause is a word, or a theme with its alternatives), best first. With no result and several
    * clauses it relaxes to "most of the words". `limit` (default none) is applied after ranking; the total is always the full match count.
    */
-  search(q: string | CompiledQuery, opts: { themes?: boolean; filter?: (d: SearchDoc) => boolean; prefix?: boolean } = {}): Hit[] {
+  search(q: string | CompiledQuery, opts: { themes?: boolean; filter?: (d: SearchDoc) => boolean; prefix?: boolean; relax?: boolean } = {}): Hit[] {
     const cq = typeof q === 'string' ? compileQuery(q, opts) : q;
     if (!cq.clauses.length) return [];
     const prefix = opts.prefix !== false;
@@ -344,7 +346,7 @@ export class SearchIndex {
       return hits.sort((a, b) => b.score - a.score || (b.doc.popularity ?? 0) - (a.doc.popularity ?? 0) || b.doc.year - a.doc.year || a.doc.title.localeCompare(b.doc.title));
     };
     let hits = rank(per.length);
-    if (!hits.length && per.length > 1) hits = rank(Math.ceil(per.length / 2));
+    if (!hits.length && per.length > 1 && opts.relax !== false) hits = rank(Math.ceil(per.length / 2));
     return hits;
   }
 

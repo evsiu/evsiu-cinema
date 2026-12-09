@@ -159,6 +159,8 @@ export interface TitleSummary {
   leavingOn?: string;
   addedOn?: string;
   language?: string;
+  /** the title in its own language when it differs ("La casa de papel" for Money Heist): search finds it by either */
+  originalTitle?: string;
   collection?: string;
   studio?: string;
   /** title logo art (TMDB logos); the UI falls back to the title in Jost Light */

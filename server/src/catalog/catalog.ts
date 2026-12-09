@@ -56,6 +56,7 @@ import { CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from 
 import { CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
 import { SearchService } from './search-service';
 import { pageFromLegacy } from '../../../shared/search/page';
+import { TmdbClient } from '../upstream/tmdb';
 import { THEMES, themesInSeason } from '../../../shared/search/themes';
 import type { CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../../shared/types';
 import { TmdbLogos } from '../images/logos';
@@ -283,8 +284,10 @@ export class LiveCatalog {
       setTimeout(tick, 90_000).unref();
       setInterval(tick, 6 * 3600_000).unref();
     }
+    let tmdbClient: TmdbClient | undefined;
     this.searchSvc = new SearchService({
       spelling: this.spelling,
+      tmdb: () => (cfg.tmdbReadToken ? (tmdbClient ??= new TmdbClient(cfg.tmdbReadToken, cfg.tmdbApiBase, fetchImpl)) : null),
       jf, cs: () => this.cs, tmdbIndex: () => this.tmdbIndex(), cacheDir: cfg.cacheDir,
       notAvailable: (ts) => (onlyAvailable() ? this.findable.knownMissing(ts) : new Set<string>()), warm: (ts) => { if (onlyAvailable()) this.findable.warm(ts); }, confirmed: (ts) => this.findable.confirmed(ts),
       providers: () => (this.merged ? (this.merged.providers() as Promise<Record<string, number[]>>) : Promise.resolve({})), region: cfg.catalog.region,
@@ -1493,15 +1496,16 @@ export class LiveCatalog {
   // ---------- search ----------
   async search(s: Session, q: string): Promise<SearchResults> {
     const parsed = parseQuery(q);
-    if (!isStructured(parsed) && q.trim().length >= 1) {
+    const facets = q.trim().length >= 2 ? await this.searchSvc.facetSpec(s, q.trim()).catch(() => null) : null;
+    if (facets || (!isStructured(parsed) && q.trim().length >= 1)) {
       // plain words, themes, genres, "horror movies" ...: the v2 pipeline (whole library, every field, obtainable titles, themes), as many as one answer carries
-      const text = parsed.isNatural && parsed.text ? parsed.text : q;
-      const pg = await this.searchPage(s, { q: text, kind: parsed.kind, where: parsed.where, pageSize: LEGACY_SEARCH_MAX });
+      const text = facets ? q : parsed.isNatural && parsed.text ? parsed.text : q;
+      const pg = await this.searchPage(s, { q: text, kind: facets ? undefined : parsed.kind, where: parsed.where, pageSize: LEGACY_SEARCH_MAX });
       const art = (xs: TitleSummary[]) => xs.map((t, i) => (i < 24 ? this.withLogo(t) : t));
       const top = pg.top?.type === 'title' ? { ...pg.top, title: this.withLogo(pg.top.title) } : pg.top;
       const topId = top?.type === 'title' ? top.title.id : '';
       return {
-        query: q, interpretation: parsed.isNatural ? describeQuery(parsed) : undefined, corrected: pg.corrected, top, people: pg.people ?? [],
+        query: q, interpretation: facets ? pg.interpretation : parsed.isNatural ? describeQuery(parsed) : undefined, corrected: pg.corrected, top, people: pg.people ?? [],
         movies: art(pg.items.filter((t) => t.kind === 'movie' && t.id !== topId)), shows: art(pg.items.filter((t) => t.kind === 'show' && t.id !== topId)),
         genres: pg.genres ?? [], places: pg.places, totals: { movies: pg.counts.movies, shows: pg.counts.shows, library: pg.counts.library, available: pg.counts.available },
       };
@@ -1515,6 +1519,11 @@ export class LiveCatalog {
     try {
       const text = (q.q ?? '').trim();
       if (!q.theme && text) {
+        // facets first ("kdrama", "90s action", "tom hanks comedies"): one TMDB list under all of them, paged like any search
+        if (!q.exact) {
+          const spec = await this.searchSvc.facetSpec(s, text).catch(() => null);
+          if (spec) return await this.searchSvc.facetSearch(s, q, spec);
+        }
         const parsed = parseQuery(text);
         if (isStructured(parsed)) return pageFromLegacy(await this.searchStructured(s, text), q);
       }
