@@ -323,6 +323,8 @@ services:
       GITHUB_RELEASE_REPO: ${GITHUB_RELEASE_REPO:-evsiu/evsiu-cinema}
       APK_RELEASE_TAGS: latest
       APK_ANONYMOUS: "on"
+      # a private copy: the read-only GitHub key from install (a public one needs none)
+      GITHUB_RELEASE_TOKEN: ${GITHUB_TOKEN:-}
       APK_FETCH_INTERVAL: 12h
       APK_DIR: /apk
     volumes:
@@ -345,6 +347,7 @@ services:
       UPDATE_HOUR: ${UPDATE_HOUR:-4}
       GITHUB_RELEASE_REPO: ${GITHUB_RELEASE_REPO:-evsiu/evsiu-cinema}
       COSIGN_TAG: ${COSIGN_TAG:-v2.4.1}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       EVSIU_BUNDLE: ${EVSIU_BUNDLE}
       TZ: ${TZ:-UTC}
       STATUS_DIR: /status

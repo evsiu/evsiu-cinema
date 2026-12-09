@@ -110,6 +110,8 @@ export function titleMatchesAbsolute(title: string, absolute: number): boolean {
   return new RegExp(`(?:\\s-\\s|[ ._\\[(]E|[ ._\\[(]EP|#)0*${Math.floor(absolute)}(?:v\\d)?(?=$|[ ._\\])\\[(-])`, 'i').test(title);
 }
 export const looksLikePack = (title: string): boolean => PACK_RX.test(title) && !SE_RX.test(title);
+/** a TV release (episode or season pack): never the answer to a movie query (9 Dec live: an indexer returned "Reactions.2022.S08E08" for Wicked's ID) */
+export const looksLikeTv = (title: string): boolean => SE_RX.test(title) || PACK_RX.test(title);
 
 /** a rough preference order for results that never saw the arr's profile: wanted resolution first, web/bluray over the rest, then size; very fresh (< 1 h) posts last (not yet propagated) */
 export function roughRank(h: { title?: string | null; size?: number; ageHours?: number }, prefer = '1080p'): number {
@@ -227,7 +229,7 @@ export class HedgedSearch {
 
   /** the results, filtered to the item asked for and ranked roughly; an ID query that returns nothing is a legitimate empty answer */
   private shape(q: HedgeQuery, hits: Hit[]): Hit[] {
-    const keep = hits.filter((h) => (q.kind === 'tv' && q.season !== undefined && q.episode !== undefined ? titleMatchesEpisode(h.title ?? '', q.season, q.episode) || (q.absolute !== undefined && titleMatchesAbsolute(h.title ?? '', q.absolute)) : true));
+    const keep = hits.filter((h) => (q.kind === 'tv' && q.season !== undefined && q.episode !== undefined ? titleMatchesEpisode(h.title ?? '', q.season, q.episode) || (q.absolute !== undefined && titleMatchesAbsolute(h.title ?? '', q.absolute)) : q.kind === 'movie' ? !looksLikeTv(h.title ?? '') : true));
     const seen = new Set<string>();
     const out: Hit[] = [];
     for (const h of keep.sort((a, b) => roughRank(b, this.cfg.prefer) - roughRank(a, this.cfg.prefer))) {

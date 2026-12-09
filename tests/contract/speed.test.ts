@@ -220,7 +220,8 @@ describe('kids certifications and Seerr users survive a restart (state DB)', () 
     await a.app.inject({ method: 'GET', url: '/api/home', headers: H(kid) });
     // the catalog rows' certifications are all known; only per-profile rows (Because you watched) may still ask
     expect(a.catalog.speedStats().certLookups - lookups).toBeLessThan(5);
-    expect(since(a.fakes, n).filter((c) => c.path.includes('/discover/'))).toEqual([]);
+    // (Because you watched ranks related titles per seed title: its keyword lists, sorted by votes, are per-title reads, not catalog rows)
+    expect(since(a.fakes, n).filter((c) => c.path.includes('/discover/') && c.query.sortBy !== 'vote_count.desc')).toEqual([]);
     // the 10-min persist rewrites the ~20 MB cache file only when something in it changed
     expect(await a.catalog.persistCaches()).toBeGreaterThan(0);
     expect(await a.catalog.persistCaches()).toBe(0);
