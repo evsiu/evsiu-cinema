@@ -45,6 +45,7 @@ export interface SeerrTvResult {
   genreIds?: number[];
   popularity?: number;
   voteAverage?: number;
+  voteCount?: number;
   originalLanguage?: string;
   mediaInfo?: SeerrMediaInfo;
 }
@@ -197,6 +198,8 @@ export interface SeerrCredit {
   overview?: string;
   popularity?: number;
   voteAverage?: number;
+  voteCount?: number;
+  originalLanguage?: string;
   character?: string;
   job?: string;
   department?: string;
@@ -362,8 +365,8 @@ export class SeerrClient {
   season(tvId: number, n: number, userId?: number) {
     return this.call<SeerrSeason>({ method: 'GET', path: `/tv/${tvId}/season/${n}`, userId });
   }
-  recommendations(kind: 'movie' | 'tv', id: number, userId?: number) {
-    return this.call<SeerrPage<SeerrMovieResult | SeerrTvResult>>({ method: 'GET', path: `/${kind}/${id}/recommendations`, userId });
+  recommendations(kind: 'movie' | 'tv', id: number, userId?: number, page?: number) {
+    return this.call<SeerrPage<SeerrMovieResult | SeerrTvResult>>({ method: 'GET', path: `/${kind}/${id}/recommendations`, ...(page ? { query: { page } } : {}), userId });
   }
   similar(kind: 'movie' | 'tv', id: number, userId?: number) {
     return this.call<SeerrPage<SeerrMovieResult | SeerrTvResult>>({ method: 'GET', path: `/${kind}/${id}/similar`, userId });

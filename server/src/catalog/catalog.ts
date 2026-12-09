@@ -2,7 +2,7 @@
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
 import { LandingScan } from '../pipeline/landing-scan';
 import type { TrackEdit } from '../playback/fmp4';
-import { rankRelated } from '../../../shared/catalog/related';
+import { rankRelated, RELATED_VOTE_FLOOR } from '../../../shared/catalog/related';
 import { BRANDS } from '../../../shared/catalog/brands';
 import { seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
@@ -52,7 +52,7 @@ import {
   creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
   tmdbTitleId, tracksFrom, sourceInfoFrom,
 } from './map';
-import { CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
+import { candidateFromSeerr, CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
 import { CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
 import { SearchService } from './search-service';
 import { pageFromLegacy } from '../../../shared/search/page';
@@ -81,7 +81,7 @@ import { join } from 'node:path';
 import { withMeta } from './profiles';
 import type { PageRow } from '../../../shared/catalog/plan';
 import { ATTRIBUTION, CATEGORIES, serviceById, type ServiceId } from '../../../shared/catalog/services';
-import { SeerrClient, type SeerrMediaInfo, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError } from '../upstream/seerr';
+import { SeerrClient, type SeerrMediaInfo, type SeerrPage, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError } from '../upstream/seerr';
 import { StateDb } from '../state';
 import { HttpError } from '../errors';
 import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from '../playback/headstore';
@@ -823,7 +823,12 @@ export class LiveCatalog {
     );
     const mergedP = this.mergedRows(s, (b) => this.merged!.home({ kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, ...b }), deadline, 'home');
     const ledgerP = resumeEntriesP.then((re) => bounded(this.ledgerUpNext(s, re.map((e) => e.title.id), deadline, late), { inProgress: [], next: [] }));
-    const bywP = resumeP.then((resume) => bounded(this.becauseYouWatched(s, resume.find((x) => x.Type === BaseItemKind.Movie && x.ProviderIds?.Tmdb), deadline, late), null));
+    // the latest film or show in progress (a show through its series item, which carries the TMDB id)
+    const bywP = resumeP.then(async (resume) => {
+      const last = resume.find((x) => (x.Type === BaseItemKind.Movie && x.ProviderIds?.Tmdb) || (x.Type === BaseItemKind.Episode && x.SeriesId));
+      const seed = last?.Type === BaseItemKind.Episode ? await bounded(this.jf.item(s.token, s.userId, last.SeriesId!), undefined) : last;
+      return bounded(this.becauseYouWatched(s, seed?.ProviderIds?.Tmdb ? seed : undefined, deadline, late), null);
+    });
     const reqP = bounded(this.requestedRow(s), null);
     const extraP = this.homeExtra ? bounded(this.homeExtra(s), null) : Promise.resolve(null);
     const [next, favs, resumeEntries, merged, fromLedger, byw, requested, extra, latest] = await Promise.all([nextP, favsP, resumeEntriesP, mergedP, ledgerP, bywP, reqP, extraP, latestP]);
@@ -1080,9 +1085,10 @@ export class LiveCatalog {
   private async becauseYouWatched(s: Session, it: BaseItemDto | undefined, deadline?: number, onPartial?: () => void): Promise<Row | null> {
     if (!it || !this.seerr) return null;
     const tmdb = Number(it.ProviderIds?.Tmdb);
-    const rec = await this.cs!.recommendations('movie', tmdb, s.seerrUserId).catch(() => null);
-    if (!rec?.results.length) return null;
-    const titles = await this.playableOnly(await this.kidsSafe(s, await this.mapSeerr(rec.results, s), deadline, onPartial));
+    // the same ranking as the title page's "You might also like" (TMDB's raw recommendations were often unrelated)
+    const rel = await this.related(it.Type === BaseItemKind.Series ? 'tv' : 'movie', tmdb).catch(() => [] as SeerrMedia[]);
+    if (!rel.length) return null;
+    const titles = await this.playableOnly(await this.kidsSafe(s, await this.mapSeerr(rel, s), deadline, onPartial));
     if (!titles.length) return null;
     return { id: `byw-${tmdb}`, title: `Because you watched ${it.Name}`, layout: 'poster', items: titles.map((title) => ({ title })) };
   }
@@ -1399,20 +1405,69 @@ export class LiveCatalog {
     const pid = parseTitleId(id);
     if (!pid) throw new HttpError(400, 'Bad title id');
     if (pid.src === 'tmdb' && this.seerr) {
-      const [r, sim, det] = await Promise.all([
-        this.cs!.recommendations(pid.kind, pid.tmdbId, s.seerrUserId).catch(() => null),
-        this.cs!.similar(pid.kind, pid.tmdbId, s.seerrUserId).catch(() => null),
-        (pid.kind === 'movie' ? this.cs!.movie(pid.tmdbId, s.seerrUserId) : this.cs!.tv(pid.tmdbId, s.seerrUserId)).catch(() => null),
-      ]);
-      const recs = r ? await this.mapSeerr(r.results, s) : [];
-      const like = sim ? await this.mapSeerr(sim.results, s) : [];
-      const d = det as { genres?: { name: string }[]; releaseDate?: string; firstAirDate?: string } | null;
-      const year = Number((d?.releaseDate ?? d?.firstAirDate ?? '').slice(0, 4)) || undefined;
-      const ranked = rankRelated({ id, genres: (d?.genres ?? []).map((g) => g.name), year, kind: pid.kind === 'movie' ? 'movie' : 'show' }, recs, like);
-      return await this.playableOnly(await this.kidsSafe(s, ranked));
+      const ranked = await this.related(pid.kind, pid.tmdbId, s.seerrUserId);
+      return await this.playableOnly(await this.kidsSafe(s, await this.mapSeerr(ranked, s)));
     }
     if (pid.src === 'jf') return this.kidsSafe(s, (await this.jf.similar(s.token, s.userId, pid.itemId)).map(fromJellyfin));
     return [];
+  }
+
+  /**
+   * What is genuinely related to one TMDB title (shared/catalog/related.ts ranks it): the franchise, titles sharing its rarer
+   * TMDB keywords, TMDB's recommendations, the same director / creator, the same original language. Every list read is a
+   * cached Seerr call (keyword lists are shared by every title carrying the keyword); a list that is slow is left out after
+   * 4 s rather than holding the row. The ranked list is cached an hour.
+   */
+  private related(kind: 'movie' | 'tv', tmdbId: number, uid?: number): Promise<SeerrMedia[]> {
+    return this.cache.get(`related:v2:${kind}:${tmdbId}`, 60 * 60_000, async () => {
+      const cs = this.cs!;
+      const capped = <T>(p: Promise<T>): Promise<T | null> => {
+        let t: ReturnType<typeof setTimeout> | undefined;
+        return Promise.race([p.catch(() => null), new Promise<null>((res) => (t = setTimeout(() => res(null), 4000)))]).finally(() => clearTimeout(t));
+      };
+      const asMedia = (rs: readonly unknown[] | undefined): SeerrMedia[] => ((rs ?? []) as SeerrMedia[]).map((r) => ({ ...r, mediaType: kind }) as SeerrMedia);
+      const cands = (rs: readonly unknown[] | undefined) => asMedia(rs).map(candidateFromSeerr);
+      const floor = Math.round(RELATED_VOTE_FLOOR[kind] / 2);
+      const discover = (params: Record<string, string | number>) => {
+        const q = { sortBy: 'vote_count.desc', voteCountGte: floor, ...params };
+        return capped<SeerrPage<SeerrMovieResult | SeerrTvResult>>(kind === 'movie' ? cs.discoverMovies(q) : cs.discoverTv(q));
+      };
+      const det = (await capped<SeerrMovieDetails | SeerrTvDetails>(kind === 'movie' ? cs.movie(tmdbId) : cs.tv(tmdbId))) as (SeerrMovieDetails & SeerrTvDetails) | null;
+      if (!det) {
+        const r = await capped(cs.recommendations(kind, tmdbId, uid));
+        return asMedia(r?.results);
+      }
+      const genreIds = (det.genres ?? []).map((g) => g.id);
+      const language = det.originalLanguage;
+      const year = Number((det.releaseDate ?? det.firstAirDate ?? '').slice(0, 4)) || undefined;
+      const people = kind === 'movie' ? (det.credits?.crew ?? []).filter((c) => c.job === 'Director').map((c) => c.id) : (det.createdBy ?? []).map((c) => c.id);
+      const [recs1, recs2, sim, col, size, kwLists, peopleLists, lang] = await Promise.all([
+        capped(cs.recommendations(kind, tmdbId, undefined, 1)),
+        capped(cs.recommendations(kind, tmdbId, undefined, 2)),
+        capped(cs.similar(kind, tmdbId)),
+        kind === 'movie' && det.collection?.id ? capped(cs.collection(det.collection.id)) : null,
+        discover({}),
+        Promise.all((det.keywords ?? []).slice(0, 12).map((k) => discover({ keywords: String(k.id) }))),
+        Promise.all([...new Set(people)].slice(0, 2).map((p) => capped(cs.combinedCredits(p)))),
+        // TMDB lists a title's genres most-defining first: the same language and its first two genres (AND)
+        language && language !== 'en' && genreIds.length ? discover({ language, genre: genreIds.slice(0, 2).join(',') }) : null,
+      ]);
+      const own = new Set(['Director', 'Creator', 'Screenplay', 'Writer', 'Novel']);
+      const peopleWork = peopleLists
+        .flatMap((c) => (c?.crew ?? []).filter((x) => x.mediaType === kind && own.has(x.job ?? '')))
+        .sort((a, b) => (b.voteCount ?? 0) - (a.voteCount ?? 0));
+      const ranked = rankRelated<SeerrMedia>({
+        src: { tmdbId, kind, genreIds, language, year },
+        recs: cands([...(recs1?.results ?? []), ...(recs2?.results ?? [])]),
+        similar: cands(sim?.results),
+        franchise: cands(col?.parts),
+        keywords: kwLists.map((l) => ({ total: l?.totalResults ?? 0, items: cands(l?.results) })),
+        catalogSize: size?.totalResults ?? 0,
+        people: cands(peopleWork.slice(0, 20)),
+        sameLanguage: cands(lang?.results),
+      });
+      return ranked.map((c) => c.data!).filter(Boolean);
+    });
   }
 
   // ---------- people ----------

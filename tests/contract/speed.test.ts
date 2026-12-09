@@ -220,7 +220,8 @@ describe('kids certifications and Seerr users survive a restart (state DB)', () 
     await a.app.inject({ method: 'GET', url: '/api/home', headers: H(kid) });
     // the catalog rows' certifications are all known; only per-profile rows (Because you watched) may still ask
     expect(a.catalog.speedStats().certLookups - lookups).toBeLessThan(5);
-    expect(since(a.fakes, n).filter((c) => c.path.includes('/discover/'))).toEqual([]);
+    // (Because you watched ranks related titles per seed title: its keyword lists, sorted by votes, are per-title reads, not catalog rows)
+    expect(since(a.fakes, n).filter((c) => c.path.includes('/discover/') && c.query.sortBy !== 'vote_count.desc')).toEqual([]);
     await a.close();
     // the catalog caches were written for the next start
     const { existsSync } = await import('node:fs');

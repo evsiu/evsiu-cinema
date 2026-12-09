@@ -123,7 +123,8 @@ describe('home rows', () => {
     for (const c of disc) if (!c.query.keywords) expect(c.headers['x-api-user']).toBeUndefined();
     expect(disc.filter((c) => !c.query.keywords).length).toBeGreaterThan(10);
     expect(find(calls, 'seerr', 'GET', '/api/v1/discover/trending')[0].query).toEqual({ page: '1' });
-    expect(find(calls, 'seerr', 'GET', '/api/v1/movie/900001/recommendations')[0].headers['x-api-user']).toBe('1');
+    // "Because you watched" reads TMDB's recommendations once for everyone (the related ranking is per title, not per user)
+    expect(find(calls, 'seerr', 'GET', '/api/v1/movie/900001/recommendations')[0].headers['x-api-user']).toBeUndefined();
   });
   it('rows in Apple TV app order with correct availability mapping', () => {
     const ids = home.rows.map((r) => r.id);
