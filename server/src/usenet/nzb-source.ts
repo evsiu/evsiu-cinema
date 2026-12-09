@@ -78,9 +78,28 @@ const origin = (u: string): string => {
   }
 };
 
+/**
+ * The arrs hand out Prowlarr's download links under the address THEY know it by (http://prowlarr:9696/1/download?..., a name that exists only
+ * on their own Docker network). From here that is ENOTFOUND, so every release found by the arr's search went unchecked (9 Dec). Such a link is
+ * asked at the configured Prowlarr instead. Only a Prowlarr proxy link on a bare container name moves; an indexer's own URL stays as it is.
+ */
+export function reachableUrl(url: string, prowlarr?: ProwlarrEndpoint): string {
+  const base = prowlarr ? origin(prowlarr.url) : '';
+  if (!base || origin(url) === base) return url;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return url;
+  }
+  const containerName = /^[a-z0-9_-]*[a-z_][a-z0-9_-]*$/i.test(u.hostname);
+  if (!containerName || !/\/\d+\/download$/.test(u.pathname) || !u.searchParams.has('link')) return url;
+  return `${base}${u.pathname}${u.search}`;
+}
+
 /** GET text; the Prowlarr key goes only to Prowlarr's own origin; redirects are followed by hand so it never leaks */
 export async function fetchText(ctx: Pick<NzbCtx, 'fetchImpl' | 'prowlarr'>, url: string, timeoutMs = 30_000): Promise<string> {
-  let cur = url;
+  let cur = reachableUrl(url, ctx.prowlarr);
   for (let hop = 0; hop < 4; hop++) {
     if (!/^https?:\/\//i.test(cur)) throw new Error('refusing a non-http(s) URL');
     const headers: Record<string, string> = { accept: 'application/x-nzb, application/xml, */*' };

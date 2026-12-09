@@ -5,7 +5,7 @@ import { Healer, healerConfigFromEnv, type LibFile } from '../../server/src/pipe
 import { NntpClient } from '../../server/src/usenet/nntp';
 import { DEFAULT_POLICY, NntpArticleProber, judge, longestMissingRun, verifyNzb, type Tally } from '../../server/src/usenet/nntp-prober';
 import { parseNzb } from '../../server/src/usenet/nzb';
-import { arrReleaseStrategy, fetchText, historyUrlStrategy, matchRelease, obtainNzb, prowlarrSearchStrategy } from '../../server/src/usenet/nzb-source';
+import { arrReleaseStrategy, fetchText, historyUrlStrategy, matchRelease, obtainNzb, prowlarrSearchStrategy, reachableUrl } from '../../server/src/usenet/nzb-source';
 import { FakeNntp, buildNzb, type BuiltNzb, type SegSpec } from './nntp-fakes';
 import { FakeArr } from './pipeline-fakes';
 
@@ -454,6 +454,22 @@ describe('NZB sources', () => {
     expect(await fetchText(mkCtx(w), `${PROWLARR}/1/download`)).toBe(nz.xml);
     expect(w.seen.map((s) => s.key)).toEqual([PKEY, null]);
     await expect(fetchText(mkCtx(w), 'file:///etc/passwd')).rejects.toThrow(/non-http/);
+  });
+
+  it("the arr's Prowlarr link on a container name is asked at the configured Prowlarr; other links stay", async () => {
+    const p = { url: 'http://192.0.2.10:9696', apiKey: PKEY };
+    const arrLink = 'http://prowlarr:9696/1/download?apikey=k&link=a%2Bb%3D&file=Show+S01E03';
+    expect(reachableUrl(arrLink, p)).toBe('http://192.0.2.10:9696/1/download?apikey=k&link=a%2Bb%3D&file=Show+S01E03');
+    for (const u of ['https://api.indexer.test/1/download?link=x', 'http://prowlarr:9696/api?t=get&id=1', 'http://192.0.2.99:9696/1/download?link=x', 'nope']) expect(reachableUrl(u, p)).toBe(u);
+    expect(reachableUrl(arrLink)).toBe(arrLink);
+    const asked: string[] = [];
+    const fetchImpl = (async (u: string | URL | Request) => {
+      asked.push(String(u));
+      if (new URL(String(u)).hostname === 'prowlarr') throw new TypeError('fetch failed');
+      return new Response(nz.xml);
+    }) as typeof fetch;
+    expect(await fetchText({ fetchImpl, prowlarr: p }, arrLink)).toBe(nz.xml);
+    expect(asked).toHaveLength(1);
   });
 
   it('prowlarr-search: matches by guid, refuses a same-title different-size upload', async () => {
