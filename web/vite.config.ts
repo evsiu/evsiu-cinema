@@ -62,6 +62,7 @@ export function libassAssets(): Plugin {
 export const resolveAliases: AliasOptions = [
   { find: /^lodash-es$/, replacement: fileURLToPath(new URL('./src/vendor/lodash-lite.ts', import.meta.url)) },
   { find: /^\.\/Validator\/StyleValidator\.js$/, replacement: fileURLToPath(new URL('./src/vendor/dicebear-style-validator-stub.ts', import.meta.url)) },
+  { find: /^\.\/Validator\/OptionsValidator\.js$/, replacement: fileURLToPath(new URL('./src/vendor/dicebear-options-validator-stub.ts', import.meta.url)) },
 ];
 
 // <link rel=preload> for the fonts the first screen sets (hero title Jost 300, rows Jost 500, UI Plex Sans 400). Main build
