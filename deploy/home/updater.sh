@@ -23,6 +23,20 @@ HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-180}
 SKIP_SETUP=qbittorrent,sportarr,bazarr,cleanuparr,maintainerr
 ENVF=.env
 
+# a private repository: the GitHub key from .env (GITHUB_TOKEN) signs the release check, git and the registry; a public one needs none
+TOKEN=${GITHUB_TOKEN:-}
+gh_git() {
+  if [ -n "$TOKEN" ]; then git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')" "$@"
+  else git "$@"; fi
+}
+# the login lives in the checkout (same path on the host and in this container), so cosign, started through the host's
+# Docker, can read it too. Ignored by git, mode 700.
+if [ -n "$TOKEN" ]; then
+  export DOCKER_CONFIG="${EVSIU_BUNDLE:-$(cd ../.. && pwd)}/deploy/home/.docker"
+  mkdir -p "$DOCKER_CONFIG" && chmod 700 "$DOCKER_CONFIG"
+fi
+registry_login() { [ -z "$TOKEN" ] || printf '%s' "$TOKEN" | docker login ghcr.io -u token --password-stdin > /dev/null 2>&1 || true; }
+
 log() { echo "$(date '+%Y-%m-%d %H:%M') $*"; }
 envget() { grep -E "^$1=" "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
 envset() {
@@ -30,13 +44,16 @@ envset() {
 }
 
 verify() { # keyless Sigstore: the certificate must name this repo's docker.yml at a v* tag
-  docker run --rm "ghcr.io/sigstore/cosign/cosign:$COSIGN" verify \
+  # a private image: the registry login is handed to cosign read-only
+  set --
+  if [ -n "$TOKEN" ]; then registry_login; set -- -v "$DOCKER_CONFIG/config.json:/creds/config.json:ro" -e DOCKER_CONFIG=/creds; fi
+  docker run --rm "$@" "ghcr.io/sigstore/cosign/cosign:$COSIGN" verify \
     --certificate-identity-regexp "^https://github.com/$REPO/\.github/workflows/docker\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com "$1" > /dev/null
 }
 
 latest_tag() {
-  wget -qO- --header 'Accept: application/vnd.github+json' "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
+  wget -qO- --header 'Accept: application/vnd.github+json' ${TOKEN:+--header "Authorization: token $TOKEN"} "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
     | sed -n 's/.*"tag_name": *"\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | head -1
 }
 
@@ -87,6 +104,7 @@ install() { # install TAG
   log "installing $tag (from ${cur:-unknown})"
   # 1. the image, checked before anything changes
   # a release is published a few minutes before CI finishes its image: not there yet = try again later, not a failure
+  registry_login
   docker pull -q "$IMAGE:${tag#v}" > /dev/null 2>&1 || { log "$tag: image not published yet"; return 0; }
   ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:${tag#v}" | grep "^$IMAGE@sha256:" | head -1)
   if ! verify "$ref"; then
@@ -96,7 +114,7 @@ install() { # install TAG
   fi
   # 2. the bundle (compose files, setup CLI) at the release tag
   prev_ref=$(git -C "$EVSIU_BUNDLE" rev-parse HEAD)
-  git -C "$EVSIU_BUNDLE" fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
+  gh_git -C "$EVSIU_BUNDLE" fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
   git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$tag"
   echo "$prev_ref $prev_img $cur" > "$STATUS_DIR/previous"
   # 3. switch, then make sure it came up
