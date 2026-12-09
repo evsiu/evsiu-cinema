@@ -605,6 +605,8 @@ export default function PlayerPage() {
           <VideoPlayer
             key={session.playSessionId}
             initialStill={carryStill.current}
+            playPath={partyPath(id ?? '', qs)}
+            partyId={qs.get('party')}
             adMem={adMem.current}
             session={session}
             title={title}
@@ -638,6 +640,17 @@ export default function PlayerPage() {
 }
 
 /** a still of the picture on screen (JPEG data URL), or null when there is none or the frame is cross-origin (tainted) */
+/** the play page a watch-party link opens: the same title / episode / channel, never this device's resume or lane choices */
+function partyPath(id: string, qs: URLSearchParams): string {
+  const keep = new URLSearchParams();
+  for (const k of ['episode', 'channel', 'event', 'extra']) {
+    const v = qs.get(k);
+    if (v) keep.set(k, v);
+  }
+  const q = keep.toString();
+  return `/play/${encodeURIComponent(id)}${q ? `?${q}` : ''}`;
+}
+
 function stillOf(v: HTMLVideoElement | null | undefined): string | null {
   try {
     if (!v || !v.videoWidth || v.readyState < 2) return null;
@@ -713,9 +726,13 @@ interface VPProps {
   onRecovered: () => void;
   /** the last picture of the session this one replaces (a recovery restart): shown dimmed under the loader until this one plays */
   initialStill?: string | null;
+  /** this play's page (/play/<title>?episode=…): what a watch-party link opens */
+  playPath: string;
+  /** arrived from a watch-party link: the group to join */
+  partyId?: string | null;
 }
 
-function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered, initialStill }: VPProps) {
+function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered, initialStill, playPath, partyId }: VPProps) {
   const { source, settings, setSettings, toast } = useApp();
   const dockCtx = usePlayRoute();
   const rnav = useNavigate();
@@ -793,6 +810,17 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const [groups, setGroups] = useState<WatchGroup[] | null>(null);
   // the shared Watch Together session keeps its group across players (the next episode stays in the party)
   const [group, setGroup] = useState<WatchGroup | null>(() => source.watchTogether().current?.() ?? null);
+  /** the watch-party link handed out from this player (shown in the panel: a TV or plain-http page can't copy) */
+  const [partyUrl, setPartyUrl] = useState<string | null>(null);
+  // arrived from a watch-party link (/party/…): join that group once (security/guest.ts lets this session in)
+  useEffect(() => {
+    if (!partyId || group?.id === partyId) return;
+    const wt = source.watchTogether();
+    void wt
+      .join(partyId)
+      .then((g) => (setGroup(g), toast(`Joined ${g.name}`)))
+      .catch((e: Error) => toast(`Couldn’t join the watch party — ${e.message || 'ask for a new link'}`, 'err'));
+  }, [partyId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [wdts, setWdts] = useState(false);
   const [burnAsk, setBurnAsk] = useState<number | null>(null);
   // ---- volume (web / desktop slider; phones and TVs keep the hardware / remote volume and only get Mute) ----
@@ -2330,6 +2358,23 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     }
   };
 
+  const shareParty = async () => {
+    const wt = source.watchTogether();
+    if (!group || !wt.partyLink) return;
+    try {
+      const url = await wt.partyLink(group.id, playPath);
+      setPartyUrl(url);
+      try {
+        if (!navigator.clipboard) throw new Error('no clipboard');
+        await navigator.clipboard.writeText(url);
+        toast('Watch-party link copied');
+      } catch {
+        toast('The link is shown in the panel', 'info');
+      }
+    } catch (e) {
+      toast(`Couldn’t make a link — ${(e as Error).message || 'try again'}`, 'err');
+    }
+  };
   const joinGroup = async (g: WatchGroup | null) => {
     const wt = source.watchTogether();
     try {
@@ -3099,7 +3144,17 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                 <p className="vp-note" data-testid="together-group">
                   In “{group.name}” with {group.participants.join(', ')}. Pause, play and seek stay in sync.
                 </p>
-                <Focusable focusKey="PANEL-first" className="vp-opt" onEnter={leaveGroup} testId="together-leave">
+                {source.watchTogether().partyLink && (
+                  <Focusable focusKey="PANEL-first" className="vp-opt" onEnter={() => void shareParty()} testId="together-link">
+                    <Icon name="share" size={16} /> Copy invite link
+                  </Focusable>
+                )}
+                {partyUrl && (
+                  <p className="vp-note mono small" data-testid="together-link-url" style={{ wordBreak: 'break-all', userSelect: 'all' }}>
+                    {partyUrl}
+                  </p>
+                )}
+                <Focusable focusKey={source.watchTogether().partyLink ? undefined : 'PANEL-first'} className="vp-opt" onEnter={leaveGroup} testId="together-leave">
                   <Icon name="close" size={16} /> Leave
                 </Focusable>
               </>

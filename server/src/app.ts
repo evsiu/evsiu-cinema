@@ -38,6 +38,7 @@ import { Warmer, warmConfigFromEnv } from './playback/warm';
 import { SeerrClient, seerrOptionsFromEnv } from './upstream/seerr';
 import { clientIp, inAny, networkOf, RateLimiter } from './security/ratelimit';
 import { ProfileAdmin, renderAvatarPng } from './catalog/profiles';
+import { GUEST_HEADER, GuestKeys, isGuest, listenGuestPort, PartyTickets, safePlayPath } from './security/guest';
 import { ChannelCheck } from './live/channelcheck';
 import { IptvOrg, iptvConfigFromEnv } from './live/iptvorg';
 import { EspnSports } from './sports/espn';
@@ -181,7 +182,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   // ---------- security review 2026-10 (server/src/security/hardening.ts) ----------
   // DNS rebinding: the API answers only for host names we know (IP literals, PUBLIC_URL, TUNNEL_HOSTS, *.ts.net,
   // ALLOWED_HOSTS); a cross-site browser write (foreign Origin / Sec-Fetch-Site: cross-site) is refused
-  const hostOk = hostAllowList({ publicUrl: cfg.publicUrl, tunnelHosts: cfg.tunnelHosts, corsOrigins: cfg.corsOrigins, extra: (process.env.ALLOWED_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean) });
+  const hostOk = hostAllowList({ publicUrl: cfg.publicUrl, tunnelHosts: cfg.tunnelHosts, corsOrigins: cfg.corsOrigins, extra: [...(process.env.ALLOWED_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean), ...(cfg.guestUrl ? [cfg.guestUrl] : [])] });
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/')) return;
     // the arr webhooks come from the arr containers by their own host name and carry a secret: the host check does not apply to them
@@ -406,6 +407,30 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const limiter = new RateLimiter();
   /** the real client address (CF-Connecting-IP / X-Forwarded-For only from trusted proxies) */
   const ip = (req: FastifyRequest) => clientIp(req.socket.remoteAddress ?? req.ip, req.headers, cfg.trustedProxies);
+  // ---- guests (security/guest.ts): the guest port lists only invited profiles this device redeemed, never the household ----
+  const guestKeys = new GuestKeys(loadSecret(cfg.cacheDir));
+  const parties = new PartyTickets(loadSecret(cfg.cacheDir));
+  /** watch-party groups a session opened a link to (it may join them though they are outside its circle) */
+  const partyGroups = new Map<string, Set<string>>();
+  const guestReq = (req: FastifyRequest) => isGuest(req.raw, cfg.guestPort);
+  /** an invited profile (made from an invite), as opposed to the household's */
+  const invited = (userId: string) => !!catalog.state.meta(userId)?.inviteId;
+  const guestVisible = (req: FastifyRequest, profileId: string) => invited(profileId) && guestKeys.profiles(req.headers[GUEST_HEADER]).includes(profileId);
+  if (cfg.guestPort && process.env.NODE_ENV !== 'test') {
+    let guestSrv: { close(): unknown } | null = null;
+    app.addHook('onListen', async () => {
+      guestSrv = await listenGuestPort(app.server, cfg.guestPort, cfg.host);
+      app.log.info(`guest entrance on :${cfg.guestPort}${cfg.guestUrl ? ` (${cfg.guestUrl})` : ''}`);
+    });
+    app.addHook('onClose', async () => void guestSrv?.close());
+  }
+  app.addHook('onRequest', async (req, reply) => {
+    if (!guestReq(req)) return;
+    // no household management from the guest entrance, and none of the server-to-server doors: arr webhooks (they hand out
+    // NZBs), the IPTV playlist, Alexa, app downloads. /healthz answers only that the server is up.
+    if (/^\/(api\/(admin|2fa|ledger\/import|hooks|alexa|v3)|iptv|alexa|get)(\/|\?|$)/.test(req.url)) return reply.code(403).send({ error: 'Not available to guests', code: 'guest_only' });
+    if (/^\/healthz(\?|$)/.test(req.url)) return reply.send({ ok: true });
+  });
   // per-profile (else per-IP) budget for every API call
   app.addHook('onRequest', async (req, reply) => {
     // (media: stream proxy and preview clips — a <video> makes many Range requests per play)
@@ -441,10 +466,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       catalog.playTokens.revokeSession(s.id);
       throw new HttpError(401, 'Session expired', undefined, 'session_ended');
     }
+    // a household profile's session is never used through the guest entrance
+    if (guestReq(req) && !invited(s.userId)) throw new HttpError(403, 'This profile isn’t available here', undefined, 'guest_only');
     s.lastSeen = now;
     catalog.sessions.touch(s);
     s.ip = ip(req);
-    s.remote = networkOf(s.ip, cfg.lanCidrs) !== 'lan';
+    s.remote = guestReq(req) || networkOf(s.ip, cfg.lanCidrs) !== 'lan';
     if (!lastLive && !liveWarmQueued) { liveWarmQueued = true; setTimeout(() => warmLive(s), 3_000).unref(); }   // first request after a restart (sessions survive it): warm Live too
     return s;
   };
@@ -475,7 +502,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
 
   app.get(API.profiles, async (req) => {
     await gate(req);
-    return (await catalog.profiles()).map((p) => ({ ...p, pinKind: p.hasPin ? ('password' as const) : ('none' as const) }));
+    const all = (await catalog.profiles()).map((p) => ({ ...p, pinKind: p.hasPin ? ('password' as const) : ('none' as const) }));
+    return guestReq(req) ? all.filter((p) => guestVisible(req, p.id)) : all;
   });
   app.post<{ Body: LoginRequest }>(API.login, async (req) => {
     await gate(req);
@@ -483,6 +511,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (wait) throw new HttpError(429, 'Too many sign-in attempts. Try again in a minute.', wait);
     if (!req.body || typeof req.body !== 'object' || typeof req.body.profileId !== 'string' || (req.body.pin !== undefined && req.body.pin !== null && typeof req.body.pin !== 'string')) throw new HttpError(400, 'Expected { profileId, pin }');
     // reserved before the first await: parallel guesses count against the lockout too (security review 2026-10)
+    if (guestReq(req) && !guestVisible(req, req.body.profileId)) throw new HttpError(404, 'Unknown profile');
     const locked = guard.attempt(req.body.profileId);
     if (locked) throw new HttpError(429, `Too many wrong PINs. This profile is locked for ${Math.ceil(locked / 60)} min.`, locked);
     try {
@@ -491,8 +520,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       guard.success(req.body.profileId);
       s.createdAt = s.lastSeen = Date.now();
       s.ip = ip(req);
-      s.remote = networkOf(s.ip, cfg.lanCidrs) !== 'lan';
-      catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'login', ip: s.ip, ok: true, detail: { remote: s.remote } });
+      s.remote = guestReq(req) || networkOf(s.ip, cfg.lanCidrs) !== 'lan';
+      catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'login', ip: s.ip, ok: true, detail: { remote: s.remote, ...(guestReq(req) ? { guest: true } : {}) } });
       catalog.scheduleHeads();
       // build this profile's Home while the app switches screens (the Home request then shares it)
       catalog.precomputeHome(s);
@@ -888,7 +917,33 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.post<{ Params: { id: string }; Body: { titleId: string; episodeId?: string; startSec?: number; lane?: Lane } }>('/api/remote/:id/handoff', async (req) => (await catalog.handoff(session(req), req.params.id, req.body.titleId, req.body), { ok: true }));
   app.get(API.together, async (req) => catalog.syncList(session(req)));
   app.post<{ Body: { name: string } }>(API.together, async (req) => catalog.syncCreate(session(req), req.body.name || 'Watch together'));
-  app.post<{ Params: { id: string } }>('/api/together/:id/join', async (req) => (await catalog.syncJoin(session(req), req.params.id), { ok: true }));
+  app.post<{ Params: { id: string } }>('/api/together/:id/join', async (req) => {
+    const s = session(req);
+    await catalog.syncJoin(s, req.params.id, !!partyGroups.get(s.id)?.has(req.params.id));
+    return { ok: true };
+  });
+  // watch-party link: a member of a group hands out a signed link to it (6 h); whoever opens it may join that group
+  app.post<{ Body: { groupId?: string; path?: string } }>(API.togetherLink, async (req) => {
+    const s = session(req);
+    const path = safePlayPath(req.body?.path);
+    const groupId = typeof req.body?.groupId === 'string' ? req.body.groupId : '';
+    if (!path || !groupId) throw new HttpError(400, 'Expected { groupId, path }');
+    if (!(await catalog.syncMember(s, groupId))) throw new HttpError(404, 'Join the watch party first');
+    const base = cfg.guestUrl || `${req.protocol}://${req.headers['x-forwarded-host'] ?? req.headers.host}`;
+    return { url: `${base}/party/${parties.issue(groupId, path)}` };
+  });
+  app.post<{ Body: { ticket?: string } }>(API.togetherParty, async (req) => {
+    const s = session(req);
+    const t = parties.open(req.body?.ticket);
+    if (!t) throw new HttpError(410, 'This watch-party link has expired. Ask for a new one.');
+    // the party may have ended since the link was made (everyone left: Jellyfin drops the group)
+    if (!(await catalog.syncGroupExists(s, t.g))) throw new HttpError(410, 'That watch party has ended. Ask for a new link.');
+    let set = partyGroups.get(s.id);
+    if (!set) partyGroups.set(s.id, (set = new Set()));
+    set.add(t.g);
+    if (partyGroups.size > 2000) partyGroups.delete(partyGroups.keys().next().value!);
+    return { groupId: t.g, path: t.p };
+  });
   app.post<{ Body: { cmd: 'pause' | 'unpause' | 'seek' | 'leave' | 'queue' | 'ready' | 'buffering'; positionSec?: number; itemId?: string; isPlaying?: boolean; playlistItemId?: string } }>(API.togetherCommand, async (req) => {
     const cmd = req.body?.cmd;
     if (!['pause', 'unpause', 'seek', 'leave', 'queue', 'ready', 'buffering'].includes(cmd)) throw new HttpError(400, 'Unknown watch-together command');
@@ -1003,6 +1058,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     limiter,
     box: new SecretBox(secret),
     gate,
+    guest: { is: guestReq, keys: guestKeys },
   });
   r8 = registerRound8(app, cfg, catalog, { session: (req) => session(req), fetchImpl });
   // Alexa voice control (docs/alexa.md): the /alexa/* endpoints exist only with ALEXA_ENABLED=1 and the skill secrets; /api/voice/* and /api/alexa/status are always there

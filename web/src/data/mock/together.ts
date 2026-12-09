@@ -51,6 +51,19 @@ export class MockTogether implements WatchTogether {
     this.send({ type: 'group', group: this.group });
     return this.group;
   }
+  // the demo's link is the group and page in the clear (nothing to sign: it never leaves this browser)
+  async partyLink(groupId: string, path: string): Promise<string> {
+    return `${location.origin}/party/${encodeURIComponent(btoa(JSON.stringify({ g: groupId, p: path })))}`;
+  }
+  async openParty(ticket: string): Promise<{ groupId: string; path: string }> {
+    try {
+      const t = JSON.parse(atob(decodeURIComponent(ticket))) as { g: string; p: string };
+      if (typeof t.g === 'string' && typeof t.p === 'string' && t.p.startsWith('/play/')) return { groupId: t.g, path: t.p };
+    } catch {
+      /* fall through */
+    }
+    throw new Error('This watch-party link has expired. Ask for a new one.');
+  }
   async leave(): Promise<void> {
     if (!this.group) return;
     const g = { ...this.group, participants: this.group.participants.filter((p) => p !== this.me()) };

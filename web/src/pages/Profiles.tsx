@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { Profile } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { ProfileAvatar } from '../components/Avatar';
@@ -37,6 +37,9 @@ export function ProfilesPage() {
   // profiles are open: one tap signs in. Only a profile whose Jellyfin account still has a password (it couldn't be cleared) asks for it here.
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  // a watch-party link opened before signing in comes back here afterwards (only that page: never an outside address)
+  const after = new URLSearchParams(useLocation().search).get('next');
+  const backTo = after && /^\/party\/[A-Za-z0-9._%-]+$/.test(after) ? after : null;
   useInitialFocus(data ? `PROFILE-${current?.id ?? data[0]?.id}` : null, [data]);
 
   const enter = async (p: Profile, code?: string, then: string | null = next) => {
@@ -68,7 +71,7 @@ export function ProfilesPage() {
       bump();
       setPinFor(null);
       setNext(null);
-      nav(then ?? '/', { replace: !then });
+      nav(then ?? backTo ?? '/', { replace: !then });
     } catch (e) {
       setPinError((e as Error).message);
     } finally {
@@ -94,6 +97,12 @@ export function ProfilesPage() {
       <h1 className="profiles-title">Who’s watching?</h1>
       {error && <ErrorNote error={error} retry={reload} />}
       {!data && !error && <Spinner />}
+      {data && !data.length && (
+        // the guest entrance lists only profiles this browser redeemed: none yet
+        <p className="profiles-empty" data-testid="profiles-empty">
+          Open your invite link to get started. Already in the household? Use your usual evsiu Media address.
+        </p>
+      )}
       {data && (
         <FocusSection focusKey="PROFILES" className="profiles-grid">
           {data.map((p) => (
@@ -143,6 +152,44 @@ export function ProfilesPage() {
           </div>
         </form>
       </Modal>
+    </div>
+  );
+}
+
+/**
+ * A watch-party link (/party/<ticket>): sign in first if needed, then open the party's play page, which joins the group.
+ * The ticket is signed and expires (server/src/security/guest.ts); a guest's own profile is enough to use it.
+ */
+export function PartyPage() {
+  const { source, profile } = useApp();
+  const nav = useNavigate();
+  const { ticket = '' } = useParams();
+  const [err, setErr] = useState<Error | null>(null);
+  useEffect(() => {
+    if (!profile) {
+      nav(`/profiles?next=${encodeURIComponent(`/party/${ticket}`)}`, { replace: true });
+      return;
+    }
+    const wt = source.watchTogether();
+    if (!wt.openParty) return setErr(new Error('Watch parties aren’t available here.'));
+    let on = true;
+    void wt
+      .openParty(ticket)
+      .then(({ groupId, path }) => on && nav(`${path}${path.includes('?') ? '&' : '?'}party=${encodeURIComponent(groupId)}`, { replace: true }))
+      .catch((e: Error) => on && setErr(e));
+    return () => void (on = false);
+  }, [profile?.id, ticket]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="profiles-page" data-testid="party-page">
+      <h1 className="profiles-title">Watch party</h1>
+      {err ? <ErrorNote error={err} /> : <Spinner label="Joining the watch party" />}
+      {err && (
+        <FocusSection focusKey="PARTY-foot" className="profiles-foot" row>
+          <Focusable className="btn btn-pill" onEnter={() => nav('/')} testId="party-home">
+            Go home
+          </Focusable>
+        </FocusSection>
+      )}
     </div>
   );
 }

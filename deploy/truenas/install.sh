@@ -184,6 +184,7 @@ services:
       - /mnt/apps/appdata/evsiu-ondemand/altmount/.nzbs:/altmount-nzbs:ro   # AltMount's stored NZBs: the PAR2 integrity check reads them (integrity.ts)
     ports:
       - "__EVSIU_PORT__:8080"   # install.sh picks a free host port (8095 is qBittorrent here); default 8473
+      - "127.0.0.1:8474:8081"   # guest entrance (GUEST_PORT=8081 in app.env), localhost only: `tailscale serve` gives shared guests HTTPS to it (ACCESS.md)
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
       interval: 30s

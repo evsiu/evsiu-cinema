@@ -62,6 +62,10 @@ export interface WatchTogether {
   buffering?(positionSec: number, isPlaying: boolean): Promise<void>;
   /** the group this device is in (shared across players: the next episode keeps it) */
   current?(): WatchGroup | null;
+  /** a watch-party link to `groupId` that opens `path` (a /play/… page); guests outside the household can join through it */
+  partyLink?(groupId: string, path: string): Promise<string>;
+  /** open a watch-party link (its ticket): the group to join and the play page to open */
+  openParty?(ticket: string): Promise<{ groupId: string; path: string }>;
   /** group state changes + commands from other members */
   subscribe(cb: (e: TogetherEvent) => void): () => void;
 }
