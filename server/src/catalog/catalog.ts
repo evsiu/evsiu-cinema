@@ -716,7 +716,7 @@ export class LiveCatalog {
     const idx = await this.tmdbIndex();
     return results
       .filter((r): r is SeerrMovieResult | SeerrTvResult | SeerrCredit => r.mediaType === 'movie' || r.mediaType === 'tv')
-      .map((r) => this.truthify(fromSeerr(r, idx.get(`${r.mediaType}:${r.id}`))));
+      .map((r) => this.truthify(fromSeerr(r, idx.lib(`${r.mediaType}:${r.id}`))));
   }
 
   /**
@@ -847,7 +847,7 @@ export class LiveCatalog {
     });
     const myList = favs;
     // Ready to play = the library's newest additions (Jellyfin), with a "See all" to the whole library newest first; never silently capped
-    const readyBase = readyRow(latest.map(fromJellyfin));
+    const readyBase = readyRow(this.nasTruth(latest.map(fromJellyfin), 'drop'));
     const ready = readyBase ? { ...readyBase, seeAll: '/browse?where=nas&sort=added' } : null;
     // in season (Christmas from mid-November, Halloween in October ...): a rail of the theme's library titles first, with a landing page behind "See all"
     const seasonal = await withTimeout(this.seasonalRows(s).catch(() => [] as Row[]), 3500, [] as Row[]);
@@ -953,7 +953,7 @@ export class LiveCatalog {
     const [pageRows, idx] = await Promise.all([deadline === undefined ? planned : withTimeout(planned, Math.max(1, deadline - Date.now()) + 250, [] as PageRow<SeerrMedia>[], late), this.tmdbIndex()]);
     const map = (m: PageRow<SeerrMedia>['items'][number]): TitleSummary | null => {
       if (!m.data) return null;
-      const t = fromSeerr(m.data, idx.get(`${m.data.mediaType}:${m.data.id}`));
+      const t = fromSeerr(m.data, idx.lib(`${m.data.mediaType}:${m.data.id}`));
       const trailer = this.knownTrailer(m.data.mediaType === 'tv' ? 'tv' : 'movie', m.data.id, t.jellyfinId);
       return this.truthify({ ...t, providers: m.providers.length ? m.providers : undefined, official: Object.keys(m.official).length ? m.official : undefined, ...(trailer ? { trailer } : {}) });
     };
@@ -1079,12 +1079,13 @@ export class LiveCatalog {
     const uid = s.seerrUserId;
     const r = await this.cache.get(`seerrreq:${uid}`, 60_000, () => this.seerr!.requests({ take: 10, requestedBy: uid, sort: 'added', filter: 'unavailable' }, uid)).catch(() => null);
     const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5);
+    const idx = await this.tmdbIndex().catch(() => null);
     const titles = await Promise.all(
       open.map(async (q) => {
         const kind = q.media!.mediaType === 'tv' ? 'tv' : 'movie';
         const d = await (kind === 'movie' ? this.cs!.movie(q.media!.tmdbId!, s.seerrUserId) : this.cs!.tv(q.media!.tmdbId!, s.seerrUserId)).catch(() => null);
         if (!d) return null;
-        return fromSeerr({ ...(d as object), id: q.media!.tmdbId!, mediaType: kind, genreIds: d.genres?.map((g) => g.id), mediaInfo: d.mediaInfo ?? q.media } as SeerrMovieResult | SeerrTvResult, undefined);
+        return fromSeerr({ ...(d as object), id: q.media!.tmdbId!, mediaType: kind, genreIds: d.genres?.map((g) => g.id), mediaInfo: d.mediaInfo ?? q.media } as SeerrMovieResult | SeerrTvResult, idx ? idx.lib(`${kind}:${q.media!.tmdbId!}`) : undefined);
       }),
     );
     const items = titles.filter((t): t is TitleSummary => !!t).map((title) => ({ title }));
@@ -1123,7 +1124,7 @@ export class LiveCatalog {
       this.jf.items(s.token, s.userId, { genres: jellyfinGenreNames(g), limit: 40 }).catch(() => []),
     ]);
     const [nas, ms, ts] = await Promise.all([
-      this.kidsSafe(s, local.map(fromJellyfin)),
+      this.kidsSafe(s, this.nasTruth(local.map(fromJellyfin), 'drop')),
       movies ? this.kidsSafe(s, await this.mapSeerr(movies.results, s)) : [],
       tv ? this.kidsSafe(s, await this.mapSeerr(tv.results, s)) : [],
     ]).then(async ([a, m, t]) => {
@@ -1260,7 +1261,7 @@ export class LiveCatalog {
         facts = titleFacts('movie', d);
         videos = extraVideos({ ...d, relatedVideos: rv }, trailerFromDetail?.key);
         const cert = d.releases?.results?.find((r) => r.iso_3166_1 === 'US')?.release_dates?.find((x) => x.certification)?.certification;
-        base = { ...fromSeerr({ ...d, mediaType: 'movie', genreIds: d.genres?.map((g) => g.id) }, jfId), cert: cert || undefined, runtimeMin: d.runtime };
+        base = { ...fromSeerr({ ...d, mediaType: 'movie', genreIds: d.genres?.map((g) => g.id) }, jfId ?? null), cert: cert || undefined, runtimeMin: d.runtime };
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         crew = pickTitleCrew(d.credits?.crew ?? []).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.job ?? '', department: c.job === 'Director' ? 'Directing' : c.department === 'Writing' ? 'Writing' : 'Production', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         tagline = d.tagline || undefined;
@@ -1278,7 +1279,7 @@ export class LiveCatalog {
         facts = titleFacts('show', d);
         videos = extraVideos({ ...d, relatedVideos: rv }, trailerFromDetail?.key);
         const cert = d.contentRatings?.results?.find((r) => r.iso_3166_1 === 'US')?.rating;
-        base = { ...fromSeerr({ ...d, mediaType: 'tv', genreIds: d.genres?.map((g) => g.id) }, jfId), cert, runtimeMin: d.episodeRunTime?.[0] };
+        base = { ...fromSeerr({ ...d, mediaType: 'tv', genreIds: d.genres?.map((g) => g.id) }, jfId ?? null), cert, runtimeMin: d.episodeRunTime?.[0] };
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         crew = (d.createdBy ?? []).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: 'Creator', department: 'Directing', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         tagline = d.tagline || undefined;
@@ -1417,7 +1418,7 @@ export class LiveCatalog {
       const ranked = await this.related(pid.kind, pid.tmdbId, s.seerrUserId);
       return await this.playableOnly(await this.kidsSafe(s, await this.mapSeerr(ranked, s)));
     }
-    if (pid.src === 'jf') return this.kidsSafe(s, (await this.jf.similar(s.token, s.userId, pid.itemId)).map(fromJellyfin));
+    if (pid.src === 'jf') return this.kidsSafe(s, this.nasTruth((await this.jf.similar(s.token, s.userId, pid.itemId)).map(fromJellyfin), 'mark'));
     return [];
   }
 
@@ -1507,7 +1508,7 @@ export class LiveCatalog {
       for (const [side, list] of [['cast', credits.cast], ['crew', credits.crew]] as const) {
         for (const c of list) {
           if (c.mediaType !== 'movie' && c.mediaType !== 'tv') continue;
-          const t = fromSeerr(c, idx.get(`${c.mediaType}:${c.id}`));
+          const t = fromSeerr(c, idx.lib(`${c.mediaType}:${c.id}`));
           const key = `${t.id}|${side}|${c.job ?? ''}|${c.character ?? ''}`;
           if (seen.has(key)) continue;
           seen.add(key);
@@ -1543,7 +1544,7 @@ export class LiveCatalog {
     const titles = await this.jf.items(s.token, s.userId, { personIds: [pid.itemId], limit: 1000 });
     return {
       id, name: item.Name ?? '', knownFor: 'Acting', bio: item.Overview ?? '', photo: jfImg(item.Id, 'Primary', item.ImageTags?.Primary, 600) ?? { kind: 'proc', seed: id, label: item.Name ?? '', variant: 'person' },
-      credits: titles.map((t) => ({ title: fromJellyfin(t), role: '', department: 'Acting' as const, side: 'cast' as const, cls: classifyCredit({ mediaType: t.Type === 'Series' ? 'tv' : 'movie', side: 'cast' }) })),
+      credits: titles.map((t) => ({ title: this.nasTruth([fromJellyfin(t)], 'mark')[0]!, role: '', department: 'Acting' as const, side: 'cast' as const, cls: classifyCredit({ mediaType: t.Type === 'Series' ? 'tv' : 'movie', side: 'cast' }) })),
       roles: ['Actor'],
     };
   }
@@ -1639,10 +1640,12 @@ export class LiveCatalog {
     } else if (parsed.isNatural) {
       const g = parsed.genres[0] ? genreById(parsed.genres[0]) : undefined;
       titles = (await this.jf.items(s.token, s.userId, { genres: g ? [g.name === 'Sci-Fi' ? 'Science Fiction' : g.name] : undefined, years: parsed.decade ? Array.from({ length: 10 }, (_, i) => parsed.decade! + i) : undefined, is4K: parsed.is4k, limit: 100 })).map(fromJellyfin);
+      titles = this.nasTruth(titles, 'drop');
     } else {
       const [remote, local] = await Promise.all([this.cs ? this.cs.search(q, s.seerrUserId).catch(() => null) : null, this.jf.userCached(s.userId, `search:${q.toLowerCase()}`, () => this.jf.items(s.token, s.userId, { searchTerm: q, limit: 30 })).catch(() => [])]);
-      const localTitles = local.map(fromJellyfin);
+      const localTitles = this.nasTruth(local.map(fromJellyfin), 'mark');
       const remoteTitles = remote ? await this.mapSeerr(remote.results.filter(isMediaResult), s) : [];
+      const pidx = remote?.results.some((x) => x.mediaType === 'person') ? await this.tmdbIndex().catch(() => null) : null;
       const byId = new Map<string, TitleSummary>();
       for (const t of [...remoteTitles, ...localTitles]) byId.set(t.id, byId.has(t.id) ? { ...byId.get(t.id)!, ...t, poster: byId.get(t.id)!.poster } : t);
       titles = [...byId.values()];
@@ -1650,7 +1653,7 @@ export class LiveCatalog {
         .filter((x): x is Extract<SeerrResult, { mediaType: 'person' }> => x.mediaType === 'person')
         .map((p) => ({
           id: tmdbPersonId(p.id), tmdbId: p.id, name: p.name, knownFor: p.knownForDepartment ?? 'Acting', roles: [labelOfDepartment(p.knownForDepartment)], knownForTitles: (p.knownFor ?? []).map((k) => ('title' in k && k.title) || ('name' in k && k.name) || '').filter(Boolean).slice(0, 3), bio: '', photo: tmdbImg('w185', p.profilePath) ?? { kind: 'proc', seed: String(p.id), label: p.name, variant: 'person' },
-          credits: (p.knownFor ?? []).map((k) => ({ title: fromSeerr(k, undefined), role: '', department: 'Acting' as const })),
+          credits: (p.knownFor ?? []).map((k) => ({ title: fromSeerr(k, pidx ? pidx.lib(`${k.mediaType}:${k.id}`) : undefined), role: '', department: 'Acting' as const })),
         }));
     }
     let extraTitles: TitleSummary[] | undefined;
@@ -1855,7 +1858,7 @@ export class LiveCatalog {
 
   private async loadMyList(s: Session): Promise<TitleSummary[]> {
     const [favItems, wlRaw] = await Promise.all([this.jf.favorites(s.token, s.userId), this.watchlist(s).catch(() => [] as SeerrWatchlistItem[])]);
-    const favs = favItems.map(fromJellyfin);
+    const favs = this.nasTruth(favItems.map(fromJellyfin), 'mark');
     const seen = new Set(favs.map((f) => f.id));
     const todo = wlRaw.filter((w) => !seen.has(tmdbTitleId(watchlistKind(w), w.tmdbId)));
     const idx = todo.length ? await this.tmdbIndex() : null;
@@ -1864,7 +1867,7 @@ export class LiveCatalog {
     const wl = await mapLimit(todo, 6, async (w): Promise<TitleSummary> => {
       const mt = watchlistKind(w);
       const id = tmdbTitleId(mt, w.tmdbId);
-      const jfId = idx?.get(`${mt}:${w.tmdbId}`);
+      const jfId = idx ? idx.lib(`${mt}:${w.tmdbId}`) : undefined;
       const kind = mt === 'tv' ? 'show' : 'movie';
       const d = await this.seerrDetail(mt, w.tmdbId, s, 4000);
       if (d) {
@@ -1873,7 +1876,7 @@ export class LiveCatalog {
       }
       const name = w.title || 'Untitled';
       return {
-        id, kind, tmdbId: w.tmdbId, jellyfinId: jfId, title: name, year: 0, genres: [], overview: '',
+        id, kind, tmdbId: w.tmdbId, jellyfinId: jfId ?? undefined, title: name, year: 0, genres: [], overview: '',
         poster: { kind: 'proc', seed: id, label: name, variant: 'poster' }, backdrop: { kind: 'proc', seed: id, label: name, variant: 'backdrop' },
         availability: availabilityFromSeerr(undefined, !!jfId, kind), user: { inMyList: true },
       } satisfies TitleSummary;
@@ -3574,7 +3577,7 @@ export class LiveCatalog {
     if (!m) throw new HttpError(404, 'Unknown collection');
     const box = await this.jf.item(s.token, s.userId, m[1]);
     const items = await this.jf.items(s.token, s.userId, { kinds: [BaseItemKind.Movie, BaseItemKind.Series], limit: 100, parentId: m[1] });
-    return { id, name: box.Name ?? 'Collection', overview: box.Overview ?? '', backdrop: jfImg(box.Id, 'Backdrop', box.BackdropImageTags?.[0], 1920) ?? { kind: 'proc', seed: id, label: box.Name ?? '', variant: 'backdrop' }, items: await this.kidsSafe(s, items.map(fromJellyfin)) };
+    return { id, name: box.Name ?? 'Collection', overview: box.Overview ?? '', backdrop: jfImg(box.Id, 'Backdrop', box.BackdropImageTags?.[0], 1920) ?? { kind: 'proc', seed: id, label: box.Name ?? '', variant: 'backdrop' }, items: await this.kidsSafe(s, this.nasTruth(items.map(fromJellyfin), 'mark')) };
   }
 
   /**
@@ -3586,7 +3589,7 @@ export class LiveCatalog {
     const c = await this.cs!.collection(tmdbId, s.seerrUserId).catch(() => { throw new HttpError(404, 'Unknown collection'); });
     const [idx, truth] = await Promise.all([this.tmdbIndex(), this.truth.index().catch(() => null)]);
     // release order; undated (announced) parts last
-    const parts = (c.parts ?? []).filter((p) => !p.adult).sort((a, b) => (a.releaseDate || '9999').localeCompare(b.releaseDate || '9999')).map((p) => this.truthify(fromSeerr({ ...p, mediaType: 'movie' }, idx.get(`movie:${p.id}`)), truth));
+    const parts = (c.parts ?? []).filter((p) => !p.adult).sort((a, b) => (a.releaseDate || '9999').localeCompare(b.releaseDate || '9999')).map((p) => this.truthify(fromSeerr({ ...p, mediaType: 'movie' }, idx.lib(`movie:${p.id}`)), truth));
     const items = await this.kidsSafe(s, parts);
     return { id, name: c.name, overview: c.overview ?? '', backdrop: tmdbImg('w1280', c.backdropPath) ?? items[0]?.backdrop ?? { kind: 'proc' as const, seed: id, label: c.name, variant: 'backdrop' as const }, items };
   }
@@ -3596,7 +3599,8 @@ export class LiveCatalog {
     return this.cache.get(`index:${s.userId}`, 10 * 60_000, async () => {
       const items = await this.jf.items(s.token, s.userId, { limit: 5000, sortBy: [] });
       // kids: only titles with a known certification within the ceiling (Jellyfin lets unrated items through)
-      return items.filter((i) => !s.profile.isKids || allowedForProfile(fromJellyfin(i), s.profile)).map((i) => {
+      const ok = new Set(this.nasTruth(items.map(fromJellyfin), 'drop').map((t) => t.id));
+      return items.filter((i) => ok.has(fromJellyfin(i).id) && (!s.profile.isKids || allowedForProfile(fromJellyfin(i), s.profile))).map((i) => {
         const t = fromJellyfin(i);
         return { id: t.id, label: t.title, kind: t.kind, sub: String(t.year || ''), ready: true, weight: Math.round((t.score ?? 5) * 50) };
       });
@@ -3725,7 +3729,7 @@ export class LiveCatalog {
       const kind = r.kind === 'movie' ? 'movie' : 'tv';
       const d = await (kind === 'movie' ? this.cs!.movie(r.tmdb, s.seerrUserId) : this.cs!.tv(r.tmdb, s.seerrUserId)).catch(() => null);
       if (!d) return null;
-      const t = fromSeerr({ ...(d as object), id: r.tmdb, mediaType: kind, genreIds: d.genres?.map((g) => g.id) } as SeerrMovieResult | SeerrTvResult, idx.get(`${kind}:${r.tmdb}`));
+      const t = fromSeerr({ ...(d as object), id: r.tmdb, mediaType: kind, genreIds: d.genres?.map((g) => g.id) } as SeerrMovieResult | SeerrTvResult, idx.lib(`${kind}:${r.tmdb}`));
       return { t: { ...t, runtimeMin: 'runtime' in d ? d.runtime : (d as SeerrTvDetails).episodeRunTime?.[0] }, seasons: 'seasons' in d ? (d as SeerrTvDetails).seasons : undefined };
     };
     const epStub = (t: TitleSummary, tmdb: number, season: number, episode: number, r?: LedgerRow): Episode => ({
@@ -3789,7 +3793,7 @@ export class LiveCatalog {
         const at = parts.findIndex((x) => x.id === r.tmdb);
         const nxt = parts.slice(at + 1).find((x) => x.releaseDate! <= new Date().toISOString().slice(0, 10) && !startedTmdb.has(x.id));
         if (at < 0 || !nxt) return;
-        nextMovies.push({ title: fromSeerr({ ...(nxt as object), mediaType: 'movie' } as SeerrMovieResult, idx.get(`movie:${nxt.id}`)), collection: col.name.replace(/\s*(Collection|Saga)$/i, '') });
+        nextMovies.push({ title: fromSeerr({ ...(nxt as object), mediaType: 'movie' } as SeerrMovieResult, idx.lib(`movie:${nxt.id}`)), collection: col.name.replace(/\s*(Collection|Saga)$/i, '') });
       } catch { /* no sequel info: nothing added */ }
     }));
     // Up Next tiles show the EPISODE's own frame (TMDB still), never the series art: epStub starts from the backdrop, and each episode is patched
@@ -3844,6 +3848,21 @@ export class LiveCatalog {
       if (av !== t.availability) out = { ...t, availability: av };
     }
     return this.releaseGate(out, idx);
+  }
+
+  /**
+   * "In your library" = in the library index (Jellyfin minus ghosts Radarr / Sonarr no longer have a file for, minus files
+   * missing on disk). A title read straight from Jellyfin (Ready to play, genre pages, My List favourites, similar, typeahead)
+   * that the index does not hold is a ghost: `drop` removes it from library-only lists, `mark` shows it as on demand (its tmdb
+   * page then reads the index too). Before the first index build nothing is known and everything passes.
+   */
+  private nasTruth<T extends TitleSummary>(items: T[], mode: 'drop' | 'mark'): T[] {
+    const map = this.indexMap;
+    if (!map) return items;
+    const ghost = (t: T) => !!t.tmdbId && (t.availability.state === 'ready' || t.availability.state === 'partial') && !map.has(`${t.kind === 'show' ? 'tv' : 'movie'}:${t.tmdbId}`);
+    if (!items.some(ghost)) return items;
+    if (mode === 'drop') return items.filter((t) => !ghost(t));
+    return items.map((t) => (ghost(t) ? { ...t, availability: { state: 'ondemand' as const }, jellyfinId: undefined, badges: undefined } : t));
   }
 
   /**

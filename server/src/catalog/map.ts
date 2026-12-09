@@ -87,14 +87,21 @@ const fallback = (seed: string, label: string, variant: 'poster' | 'backdrop' | 
 // ---------- Seerr → TitleSummary ----------
 const year = (d?: string | null) => (d ? Number(d.slice(0, 4)) || 0 : 0);
 
-export function fromSeerr(r: SeerrMovieResult | SeerrTvResult | SeerrCredit, inLibrary: string | undefined): TitleSummary {
+/**
+ * @param inLibrary the title's Jellyfin item from the library index. `null`: the index was read and the title is NOT on the
+ * NAS — the index is the truth (it already drops Jellyfin ghosts and files missing on disk), so Seerr's own "available" record
+ * (which lags removals) is not believed. `undefined`: nobody checked the index, Seerr's record is the best guess.
+ */
+export function fromSeerr(r: SeerrMovieResult | SeerrTvResult | SeerrCredit, inLibrary: string | null | undefined): TitleSummary {
   const kind: TitleKind = r.mediaType === 'tv' ? 'show' : 'movie';
   const name = ('title' in r && r.title) || ('name' in r && r.name) || 'Untitled';
   const date = ('releaseDate' in r && r.releaseDate) || ('firstAirDate' in r && r.firstAirDate) || undefined;
   const mi: SeerrMediaInfo | undefined = r.mediaInfo;
-  const jfId = inLibrary ?? (mi?.jellyfinMediaId && (mi.status === 4 || mi.status === 5) ? mi.jellyfinMediaId : undefined);
+  const jfId = inLibrary === null ? undefined : (inLibrary ?? (mi?.jellyfinMediaId && (mi.status === 4 || mi.status === 5) ? mi.jellyfinMediaId : undefined));
+  // the index says it is not on the NAS while Seerr still says available: Seerr is stale (a removal it hasn't synced yet)
+  const seerrStale = inLibrary === null && (mi?.status === 4 || mi?.status === 5);
   const id = tmdbTitleId(r.mediaType === 'tv' ? 'tv' : 'movie', r.id);
-  const availability = availabilityFromSeerr(mi, !!jfId, kind);
+  const availability = seerrStale ? ({ state: 'ondemand' } as const) : availabilityFromSeerr(mi, !!jfId, kind);
   // not out yet (a future TMDB date) and not on the NAS: Play / Get are disabled in the UI (Radarr's own verdict refines it: catalog.releaseGate)
   const unreleased = tmdbUnreleased(date, availability.state === 'ready' || availability.state === 'partial', Date.now());
   return {
