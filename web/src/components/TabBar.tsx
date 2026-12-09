@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -66,6 +66,8 @@ export function TabBar() {
     return () => (io.disconnect(), s.remove());
   }, []);
   const active = (p: string) => (p === '/' ? loc.pathname === '/' : loc.pathname.startsWith(p));
+  const line = useRef<HTMLSpanElement>(null);
+  useTabUnderline(line, loc.pathname);
   // round 10 (TV audit): the top bar is hidden in the 10-foot layout (sidebar only) — its controls must not be D-pad
   // targets there (Up from a title's buttons used to land on an invisible tab and focus was lost)
   return (
@@ -92,6 +94,8 @@ export function TabBar() {
               {t.iconOnly ? <Icon name={t.icon} size={22} /> : t.label}
             </Focusable>
           ))}
+          {/* the page you are on: one underline that slides from tab to tab (9 Dec 2026, Edison: "i dont like the dot on the top bar, can we make it an underline") */}
+          <span ref={line} className="tab-underline" aria-hidden="true" />
         </FocusSection>
         <FocusSection focusKey="TOPRIGHT" className="top-right">
           <button className="icon-btn glass phone-search" aria-label="Search" data-testid="phone-search" onClick={() => nav('/search')}>
@@ -116,6 +120,42 @@ export function TabBar() {
       </nav>
     </>
   );
+}
+
+/** the underline is drawn at this width and scaled to the label: only transform changes, so the slide stays on the compositor (Fire TV) */
+const LINE_BASE = 100;
+
+/** puts the sliding underline under the active tab's label: on page change, when the bar resizes (window, fonts, layout switch) */
+function useTabUnderline(line: React.RefObject<HTMLSpanElement | null>, path: string) {
+  const placed = useRef(false);
+  useLayoutEffect(() => {
+    const el = line.current;
+    const bar = el?.parentElement;
+    if (!el || !bar) return;
+    const place = () => {
+      const tab = bar.querySelector<HTMLElement>('.tab.active');
+      if (!tab || !tab.offsetWidth) {
+        el.classList.remove('on');
+        return;
+      }
+      const cs = getComputedStyle(tab);
+      const padL = parseFloat(cs.paddingLeft) || 0;
+      const w = Math.max(8, tab.clientWidth - padL - (parseFloat(cs.paddingRight) || 0));
+      el.style.transform = `translate3d(${tab.offsetLeft + padL}px,0,0) scaleX(${w / LINE_BASE})`;
+      el.classList.add('on');
+      if (!placed.current) {
+        placed.current = true;
+        // the first placement appears in place; only later page changes slide
+        requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('ready')));
+      }
+    };
+    place();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => place());
+    ro.observe(bar);
+    document.fonts?.ready.then(place, () => undefined);
+    return () => ro.disconnect();
+  }, [line, path]);
 }
 
 /** the gear on the Settings page itself closes it again: back where the person came from, else Home */
