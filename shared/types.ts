@@ -490,7 +490,7 @@ export interface JanitorPlanView {
   title: string;
   sizeBytes: number;
   action: 'delete-movie' | 'delete-episode' | 'delete-series';
-  reason: 'finished' | 'unstarted' | 'idle' | 'series-done';
+  reason: 'finished' | 'unstarted' | 'idle' | 'series-done' | 'never-arrived';
   why: string;
   /** when it is due (ISO) */
   at: string;

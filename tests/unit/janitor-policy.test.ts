@@ -324,3 +324,27 @@ describe('short retention defaults (12 h / 24 h, next 1)', () => {
     expect(short(rows, [], [show(7, 3, { files: [], wanted: true })], NOW + 13 * H).due).toEqual([]);
   });
 });
+
+// Edison, 9 Dec 2026 ("Clear the released ones"): a request that never arrived must not wait in Radarr for weeks (Radarr would grab a
+// 20-40 GB file by itself one day); unreleased and unmonitored ones are left alone
+describe('requests that never arrived (Radarr movie, no file)', () => {
+  const w = (tmdb: number, o: Partial<import('../../shared/janitor-policy').JanitorWantedMovie> = {}) => ({
+    app: 'radarr', arrId: tmdb, tmdbId: tmdb, title: `Film ${tmdb}`, path: `/media/movies/Film ${tmdb} (2026)`, monitored: true, downloading: false, addedAt: NOW - 40 * D, releasedAt: NOW - 20 * D, ...o,
+  });
+  const run = (wanted: ReturnType<typeof w>[], now = NOW) => janitorPlan([], [], [], { now, roots: ROOTS, wanted });
+  it('released, monitored, waiting more than 3 days: leaves Radarr and Seerr ("never-arrived"), not listed as on the NAS', () => {
+    const p = run([w(1)]);
+    expect(p.due).toEqual([expect.objectContaining({ key: 'movie:tmdb:1', action: 'delete-movie', reason: 'never-arrived', sizeBytes: 0 })]);
+    expect(p.onNas).toEqual([]);
+  });
+  it('the 3 days count from the later of added and released', () => {
+    expect(run([w(2, { addedAt: NOW - 2 * D, releasedAt: NOW - 30 * D })]).due).toEqual([]);
+    expect(run([w(3, { addedAt: NOW - 30 * D, releasedAt: NOW - 1 * D })]).due).toEqual([]);
+    expect(run([w(3, { addedAt: NOW - 30 * D, releasedAt: NOW - 1 * D })], NOW + 2 * D + H).due).toHaveLength(1);
+  });
+  it('left alone: not released yet (in cinemas), release unknown, unmonitored, downloading, outside the roots', () => {
+    expect(run([
+      w(4, { releasedAt: NOW + 10 * D }), w(5, { releasedAt: undefined }), w(6, { monitored: false }), w(7, { downloading: true }), w(8, { path: '/mnt/personal/Film 8' }),
+    ]).scheduled).toEqual([]);
+  });
+});
