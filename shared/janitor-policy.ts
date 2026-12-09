@@ -23,6 +23,10 @@
 //   Series: no file left (or every remaining file leaving now), nothing still wanted/downloading, nobody holding an
 //     episode → removed from Sonarr altogether (no unmonitored record is kept, and it does not matter whether every aired
 //     episode was played).
+//   Wanted movie (a Radarr movie with NO file, 9 Dec 2026): a request that never arrived and still waits — monitored, released (digital or
+//     physical date passed), not downloading, for more than `staleWantedDays` (3) since it was added or released, whichever is later —
+//     leaves Radarr and Seerr ("never-arrived"), so Radarr can't grab it on its own weeks later; it shows On demand and Play fetches it.
+//     Unreleased (still in cinemas) and unmonitored ones are left alone.
 //   Always skipped: a title that is still downloading (in the arr's queue), a file without a known import date when
 //   that date decides, and anything outside the allowed root folders (personal data, sports, …).
 //
@@ -37,7 +41,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
 export type JanitorMode = 'on' | 'dry' | 'off';
-export type JanitorReason = 'finished' | 'unstarted' | 'idle' | 'series-done';
+export type JanitorReason = 'finished' | 'unstarted' | 'idle' | 'series-done' | 'never-arrived';
 export type JanitorAction = 'delete-movie' | 'delete-episode' | 'delete-series';
 
 export interface JanitorPolicyOptions {
@@ -54,6 +58,25 @@ export interface JanitorPolicyOptions {
   finishedPct?: number;
   /** absolute folders files may be deleted from (/media/movies, /media/tv); empty = nothing is allowed */
   roots: string[];
+  /** Radarr movies with no file (requests that never arrived); unset = not looked at */
+  wanted?: JanitorWantedMovie[];
+  /** days a released, monitored, file-less movie may wait before it leaves (JANITOR_STALE_WANTED_DAYS, 3) */
+  staleWantedDays?: number;
+}
+
+export interface JanitorWantedMovie {
+  app: string;
+  arrId: number;
+  tmdbId: number;
+  title: string;
+  path: string;
+  monitored: boolean;
+  downloading: boolean;
+  /** ms epoch the movie was added to Radarr */
+  addedAt?: number;
+  /** ms epoch of the earliest home release (digital or physical); undefined = not released / unknown */
+  releasedAt?: number;
+  arrRoots?: string[];
 }
 
 export interface JanitorMovieInput {
@@ -195,7 +218,7 @@ interface Verdict {
   why: string;
 }
 
-function movieVerdict(rows: LedgerRow[], m: JanitorMovieInput, o: Required<Omit<JanitorPolicyOptions, 'roots'>>): Verdict {
+function movieVerdict(rows: LedgerRow[], m: JanitorMovieInput, o: Required<Omit<JanitorPolicyOptions, 'roots' | 'wanted' | 'staleWantedDays'>>): Verdict {
   const imported = m.importedAt;
   const pct = o.finishedPct;
   // a profile that finished an earlier copy (before this import) asked for it again or didn't: either way it isn't
@@ -233,7 +256,7 @@ function episodeVerdict(
   imported: number | undefined,
   byProfile: Map<string, LedgerRow[]>,
   keep: Map<string, string[]>,
-  o: Required<Omit<JanitorPolicyOptions, 'roots'>>,
+  o: Required<Omit<JanitorPolicyOptions, 'roots' | 'wanted' | 'staleWantedDays'>>,
 ): EpisodeVerdict {
   const pct = o.finishedPct;
   const kept = keep.get(`${season}:${episode}`);
@@ -305,6 +328,14 @@ export function janitorPlan(rows: LedgerRow[], movies: JanitorMovieInput[], seri
     onNas.push({ key, kind: 'movie', title: m.title, tmdbId: m.tmdbId, sizeBytes: m.sizeBytes, leavesAt: v.at, why: v.why, reason: v.reason });
     if (v.at !== null && v.reason !== 'watching' && v.reason !== 'next-up' && v.reason !== 'downloading' && v.reason !== 'unknown-import')
       scheduled.push({ key, kind: 'movie', action: 'delete-movie', reason: v.reason, why: v.why, at: v.at, app: m.app, arrId: m.arrId, tmdbId: m.tmdbId, title: m.title, sizeBytes: m.sizeBytes });
+  }
+
+  // requests that never arrived (no file): they leave Radarr / Seerr once released and stale; nothing is on the NAS, so no onNas row
+  const stale = (opts.staleWantedDays ?? 3) * DAY;
+  for (const w of opts.wanted ?? []) {
+    if (!w.monitored || w.downloading || w.addedAt === undefined || w.releasedAt === undefined || w.releasedAt > o.now || !allowed(w.path, w.arrRoots)) continue;
+    const at = Math.max(w.addedAt, w.releasedAt) + stale;
+    scheduled.push({ key: `movie:tmdb:${w.tmdbId}`, kind: 'movie', action: 'delete-movie', reason: 'never-arrived', why: 'Requested, never arrived', at, app: w.app, arrId: w.arrId, tmdbId: w.tmdbId, title: w.title, sizeBytes: 0 });
   }
 
   for (const s of series) {

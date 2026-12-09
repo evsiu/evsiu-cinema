@@ -26,7 +26,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { API } from '../../../shared/api';
 import { keepSet, keptBy } from '../../../shared/protect';
-import { insideRoots, janitorPlan, type JanitorMode, type JanitorMovieInput, type JanitorPlan, type JanitorSeriesInput, type PlanItem } from '../../../shared/janitor-policy';
+import { insideRoots, janitorPlan, type JanitorWantedMovie, type JanitorMode, type JanitorMovieInput, type JanitorPlan, type JanitorSeriesInput, type PlanItem } from '../../../shared/janitor-policy';
 import { keepEntriesHold, rowActivity, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
 import type { ClearMediaView, JanitorOnNasView, ManageDeleteView, ManageItem, ManageView, JanitorPlanView, JanitorRunView, JanitorStatus, TitleDetail } from '../../../shared/types';
 import type { ArrEndpoint } from '../arr/arrstatus';
@@ -46,6 +46,8 @@ export interface JanitorConfig {
   idleDays: number;
   /** episodes kept after a viewer's place (KEEP_NEXT_EPISODES, 1) */
   nextEpisodes: number;
+  /** days a released, monitored movie with no file may wait in Radarr (JANITOR_STALE_WANTED_DAYS, 3) */
+  staleWantedDays: number;
   roots: string[];
   /** FULL_CLEAR_DELETE=on: the second key the "clear all downloaded media" action needs (the first is JANITOR=on); default off */
   fullClearDelete: boolean;
@@ -72,6 +74,7 @@ export function janitorConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Jani
     unstartedDays: env.JANITOR_UNSTARTED_H !== undefined && env.JANITOR_UNSTARTED_H !== '' ? num(env.JANITOR_UNSTARTED_H, 24) / 24 : num(env.JANITOR_UNSTARTED_DAYS, 1),
     idleDays: env.JANITOR_IDLE_H !== undefined && env.JANITOR_IDLE_H !== '' ? num(env.JANITOR_IDLE_H, 12) / 24 : num(env.JANITOR_IDLE_DAYS, 0.5),
     nextEpisodes: Math.floor(num(env.KEEP_NEXT_EPISODES, 1)),
+    staleWantedDays: num(env.JANITOR_STALE_WANTED_DAYS, 3),
     fullClearDelete: (env.FULL_CLEAR_DELETE ?? 'off').toLowerCase() === 'on',
     roots: (env.JANITOR_ROOTS ?? '/media/movies,/media/tv').split(',').map((x) => x.trim().replace(/\/+$/, '')).filter((x) => x.startsWith('/') && x.length > 1),
   };
@@ -129,6 +132,9 @@ interface RadarrMovie {
   sizeOnDisk?: number;
   added?: string;
   movieFile?: { id?: number; path?: string; size?: number; dateAdded?: string };
+  monitored?: boolean;
+  digitalRelease?: string;
+  physicalRelease?: string;
 }
 interface SonarrSeries {
   id: number;
@@ -233,10 +239,25 @@ export class Janitor {
     return { movies, series };
   }
 
+  /** Radarr movies with no file (requests that never arrived): the policy's stale-wanted rule */
+  async wantedMovies(): Promise<JanitorWantedMovie[]> {
+    const out: JanitorWantedMovie[] = [];
+    for (const inst of this.d.instances) {
+      if (inst.kind !== 'radarr') continue;
+      const [roots, queue, list] = await Promise.all([this.roots(inst.e), this.queued(inst.e, 'movieId'), this.call<RadarrMovie[]>(inst.e, 'GET', '/api/v3/movie')]);
+      for (const m of list) {
+        if (m.hasFile || !m.tmdbId || !m.path) continue;
+        const home = [ms(m.digitalRelease), ms(m.physicalRelease)].filter((x): x is number => x !== undefined);
+        out.push({ app: inst.name, arrId: m.id, tmdbId: m.tmdbId, title: m.title ?? `TMDB ${m.tmdbId}`, path: m.path, monitored: m.monitored !== false, downloading: queue.has(m.id), addedAt: ms(m.added), releasedAt: home.length ? Math.min(...home) : undefined, arrRoots: roots });
+      }
+    }
+    return out;
+  }
+
   /** the plan as of now (reads the arrs) */
   async plan(): Promise<JanitorPlan> {
-    const { movies, series } = await this.inputs();
-    const plan = janitorPlan(this.d.ledgerRows(), movies, series, { now: this.clock(), finishedGraceH: this.cfg.finishedGraceH, unstartedDays: this.cfg.unstartedDays, idleDays: this.cfg.idleDays, nextEpisodes: this.cfg.nextEpisodes, roots: this.cfg.roots });
+    const [{ movies, series }, wanted] = await Promise.all([this.inputs(), this.wantedMovies()]);
+    const plan = janitorPlan(this.d.ledgerRows(), movies, series, { now: this.clock(), finishedGraceH: this.cfg.finishedGraceH, unstartedDays: this.cfg.unstartedDays, idleDays: this.cfg.idleDays, nextEpisodes: this.cfg.nextEpisodes, roots: this.cfg.roots, wanted, staleWantedDays: this.cfg.staleWantedDays });
     this.cached = { at: this.clock(), plan };
     return plan;
   }
