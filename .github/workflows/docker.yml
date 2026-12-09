@@ -1,7 +1,8 @@
 # Builds the existing Dockerfile (SPA + BFF) and pushes ghcr.io/evsiu/evsiu-cinema on integration and version tags:
 # tags <branch> + latest (default branch, integration), and integration also publishes :main, the tag app-update.sh pulls
 # by default; sha-<short>, <version> and <major>.<minor> (v* tags). The job summary prints the
-# digest; deploy/app-update.sh pins digests in the NAS's .env (RUNBOOK "Updating the app").
+# digest; deploy/app-update.sh pins digests in the NAS's .env (RUNBOOK "Updating the app"). Every pushed image is signed
+# with Sigstore (keyless); home installs (deploy/home) take only v* tag images whose signature checks out.
 # Pull requests build without pushing. amd64 only (the NAS is x86-64).
 name: Docker image
 
@@ -21,6 +22,7 @@ on:
 permissions:
   contents: read
   packages: write
+  id-token: write   # keyless Sigstore signing: home installs only accept images this workflow signed at a v* tag
 
 concurrency:
   group: docker-${{ github.ref }}
@@ -67,6 +69,14 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # deploy/home/updater.sh verifies this signature (certificate = this workflow at refs/tags/vX.Y.Z) before it installs
+      - uses: sigstore/cosign-installer@v3
+        if: github.event_name != 'pull_request'
+      - name: Sign the image (Sigstore, keyless)
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
       - name: Digest to pin (deploy/app-update.sh pull pins it on the NAS)
         if: github.event_name != 'pull_request'
         env:

@@ -76,8 +76,9 @@ export function otpauthUri(secret: Buffer, account: string, issuer = 'evsiu Medi
 /** AES-256-GCM with a key derived from the install secret; output "iv.tag.ciphertext" (base64url). */
 export class SecretBox {
   private key: Buffer;
-  constructor(installSecret: Buffer) {
-    this.key = Buffer.from(hkdfSync('sha256', installSecret, Buffer.from('evsiu-totp'), Buffer.from('totp-secret-v1'), 32));
+  /** `purpose` separates keys: the TOTP secrets and the Setup page's keys never share one */
+  constructor(installSecret: Buffer, purpose: { salt: string; info: string } = { salt: 'evsiu-totp', info: 'totp-secret-v1' }) {
+    this.key = Buffer.from(hkdfSync('sha256', installSecret, Buffer.from(purpose.salt), Buffer.from(purpose.info), 32));
   }
   seal(plain: Buffer): string {
     const iv = randomBytes(12);

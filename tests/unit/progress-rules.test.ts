@@ -29,6 +29,15 @@ describe('late and zero reports', () => {
     svc.report('u', 'b', 0, 'pause');
     expect(st.ledger.get('u', ep(1, 2).key)?.positionSec).toBe(900);
   });
+  it("one profile's play session is never filed under another profile", () => {
+    svc.begin('a', 'kid', 'i1', ep(1, 2));
+    expect(svc.ownedByOther('a', 'mum')).toBe(true);
+    expect(svc.ownedByOther('a', 'kid')).toBe(false);
+    expect(svc.ownedByOther('gone', 'mum')).toBe(false); // unknown session: the late path decides by the item
+    clock += 1000;
+    expect(svc.reportChecked('mum', 'a', 900, 'progress').row).toBeNull();
+    expect(st.ledger.get('mum', ep(1, 2).key)).toBeUndefined();
+  });
   it('a real seek back to the start after playing is accepted', () => {
     svc.begin('a', 'u', 'i1', ep(1, 2));
     clock += 1000; svc.report('u', 'a', 900, 'progress');
@@ -144,6 +153,23 @@ describe('device queue', () => {
     expect(pending(kv, 1000 + 8 * DAY)).toHaveLength(0);
     kv.m.set('evsiu-pos-queue', '{nope');
     expect(pending(kv)).toEqual([]);
+  });
+  it('keeps each profile apart on a shared device: a held report is only delivered under the profile that watched', () => {
+    const kv = mem();
+    queueReport(kv, r({ at: 1000, positionSec: 300, profile: 'kid' }));
+    queueReport(kv, r({ at: 2000, positionSec: 40, profile: 'mum', playSessionId: 'p2' }));
+    // same title, two profiles: neither replaces the other
+    expect(pending(kv, 3000)).toHaveLength(2);
+    expect(pending(kv, 3000, 'kid').map((x) => x.positionSec)).toEqual([300]);
+    expect(pending(kv, 3000, 'mum').map((x) => x.positionSec)).toEqual([40]);
+    expect(pending(kv, 3000, 'guest')).toEqual([]);
+    // an ack for one profile leaves the other waiting
+    ackReport(kv, 'i1', 2000, 'mum');
+    expect(pending(kv, 3000, 'mum')).toEqual([]);
+    expect(pending(kv, 3000, 'kid')).toHaveLength(1);
+    // an entry from before profiles were recorded still goes out (with whoever flushes first, as it did before)
+    queueReport(kv, r({ itemId: 'old', at: 2500 }));
+    expect(pending(kv, 3000, 'guest').map((x) => x.itemId)).toEqual(['old']);
   });
   it('the later timestamp wins between device and server, not the bigger number', () => {
     expect(newest({ at: 5, p: 900 }, { at: 9, p: 30 })?.p).toBe(30);
