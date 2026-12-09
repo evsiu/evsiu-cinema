@@ -51,6 +51,15 @@
             android:layout_marginTop="8dp"
             android:text="@string/offline_body" />
 
+        <!-- downloads saved on this TV: they play with no server (OfflineDownloads) -->
+        <LinearLayout
+            android:id="@+id/offline_copies"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

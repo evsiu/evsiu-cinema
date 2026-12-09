@@ -6,12 +6,13 @@ import { Modal, Spinner, StateScene } from '../components/ui';
 import { useNavigate } from 'react-router-dom';
 import { fmtBytes, getEngine } from '../downloads';
 import { OfflinePlayer, remainingLabel, useDownloads } from '../downloads/ui';
+import { resumeDownload } from '../downloads/TitleDownloads';
 import type { LocalDownload } from '../downloads/store';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 
 const stateLine = (d: LocalDownload): string => {
   if (d.status === 'downloading' || d.status === 'queued') return `Downloading ${Math.round(d.progress * 100)}%`;
-  if (d.status === 'paused') return `Paused at ${Math.round(d.progress * 100)}%`;
+  if (d.status === 'paused') return d.reason === 'space' ? `Paused at ${Math.round(d.progress * 100)}%: out of space` : `Paused at ${Math.round(d.progress * 100)}%`;
   if (d.status === 'error') return d.error ?? 'Download failed';
   const left = remainingLabel(d).replace(/ left$/, '');
   return d.rec.firstPlayedAt ? `Leaves in ${left}` : `Watch within ${left}`;
@@ -101,7 +102,12 @@ export function DownloadsPage() {
                         Pause
                       </Focusable>
                     )}
-                    <Focusable focusKey={ready || d.status === 'downloading' ? undefined : `DL-${i}`} className="btn btn-circle" onEnter={() => setAsk(d)} testId={`download-delete-${d.rec.id}`} label={`Delete ${d.rec.title}`}>
+                    {d.status === 'paused' && (
+                      <Focusable focusKey={`DL-${i}`} className="btn btn-pill" onEnter={() => void resumeDownload(source, d.rec.id, toast)} testId={`download-resume-${d.rec.id}`} label={`Resume ${d.rec.title}`}>
+                        Resume
+                      </Focusable>
+                    )}
+                    <Focusable focusKey={ready || d.status === 'downloading' || d.status === 'paused' ? undefined : `DL-${i}`} className="btn btn-circle" onEnter={() => setAsk(d)} testId={`download-delete-${d.rec.id}`} label={`Delete ${d.rec.title}`}>
                       <Icon name="close" size={18} />
                     </Focusable>
                   </div>

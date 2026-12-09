@@ -1,6 +1,6 @@
 // Hedged per-indexer search (server/src/pipeline/hedged-search.ts) with a fake Prowlarr and Sonarr.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { HedgedSearch, hedgeConfigFromEnv, looksLikePack, queryOf, roughRank, titleMatchesAbsolute, titleMatchesEpisode } from '../../server/src/pipeline/hedged-search';
+import { HedgedSearch, hedgeConfigFromEnv, looksLikePack, looksLikeTv, queryOf, roughRank, titleMatchesAbsolute, titleMatchesEpisode } from '../../server/src/pipeline/hedged-search';
 import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/pipeline/release-prefilter';
 import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { PROWLARR, SONARR, World } from '../pipeline/world';
@@ -22,6 +22,10 @@ describe('title helpers', () => {
     expect(titleMatchesEpisode('Avatar.S02E03.1080p', 1, 3)).toBe(false);
     expect(looksLikePack('Avatar.S01.COMPLETE.1080p')).toBe(true);
     expect(looksLikePack('Avatar.S01E03.1080p')).toBe(false);
+  });
+  it('a TV release is never a movie answer (9 Dec: "Reactions.2022.S08E08" came back for Wicked\'s ID); movie titles pass', () => {
+    for (const t of ['Reactions.2022.S08E08.1080p.PBS.WEB-DL.AAC2.0.H.264-FUZEER', 'Show.S03.COMPLETE.2160p', 'Show 1x03 720p', 'Show.Season.2.1080p']) expect(looksLikeTv(t)).toBe(true);
+    for (const t of ['Wicked.2024.iTA-ENG.Bluray.2160p.HEVC.HDR.x265-CYBER', 'Dune.Part.Two.2024.2160p.UHD.BluRay.x265-STRiKES', 'Se7en.1995.2160p.UHD.BluRay', 'S1m0ne.2002.1080p.WEB-DL', '2001.A.Space.Odyssey.1968.2160p']) expect(looksLikeTv(t)).toBe(false);
   });
   it('anime absolute numbering: "Show - 01", E01, EP01v2 match episode 1; 1080p, 10, S01E01-tagged titles do not', () => {
     for (const t of ['Sousou no Frieren - 01 [1080p]', '[SubsPlease] Frieren - 01 (1080p) [ABCD].mkv', 'Frieren.E01.1080p.WEB', 'Frieren EP01v2 1080p']) expect(titleMatchesAbsolute(t, 1)).toBe(true);

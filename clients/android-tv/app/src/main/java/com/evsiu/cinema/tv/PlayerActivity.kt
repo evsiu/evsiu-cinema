@@ -53,6 +53,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -663,6 +664,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build(),
         )
+        // a saved copy: read from the app's download cache only, never the network (OfflineDownloads)
+        if (spec.offlineId != null) builder.setMediaSourceFactory(DefaultMediaSourceFactory(OfflineDownloads.playbackFactory(this)))
         val p = builder
             .setTrackSelector(trackSelector)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -706,6 +709,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     }
 
     private fun mediaItem(): MediaItem {
+        spec.offlineId?.let { return offlineMediaItem(it) }
         // text sidecars (srt arrives from the BFF as WebVTT, ass/ssa as-is); bitmap tracks (PGS) are read from the container by Media3, never side-loaded
         val subs = spec.subtitleTracks.filter { SubtitlePick.sideLoaded(it) }.map {
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(it.url))
@@ -715,6 +719,19 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 .setId("ext-${it.index}")
                 .setSelectionFlags(if (it.index == spec.subtitleIndex) C.SELECTION_FLAG_DEFAULT else 0)
                 .build()
+        }
+        return MediaItem.Builder()
+            .setUri(spec.url)
+            .setMimeType(if (spec.isHls) MimeTypes.APPLICATION_M3U8 else null)
+            .setSubtitleConfigurations(subs)
+            .build()
+    }
+
+    /** a saved copy: its HLS from the download cache, its subtitles from the files saved beside it */
+    private fun offlineMediaItem(id: String): MediaItem {
+        val subs = OfflineDownloads.get(this, id)?.subs.orEmpty().mapIndexedNotNull { i, sub ->
+            val uri = OfflineDownloads.subtitleUri(this, id, sub) ?: return@mapIndexedNotNull null
+            MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(MimeTypes.TEXT_VTT).setLanguage(sub.language).setLabel(sub.label).setId("off-$i").build()
         }
         return MediaItem.Builder()
             .setUri(spec.url)
@@ -769,6 +786,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     private fun emit(type: String, extra: Map<String, Any?> = emptyMap(), at: Double = positionSec()) {
         PlayerHub.emit(PlayerEvents.json(type, spec.playSessionId, at, extra))
+        // a saved copy keeps its own resume spot (there may be no web app or server to tell); the end of the film starts it over
+        spec.offlineId?.let { id ->
+            val pos = if (type == PlayerEvents.ENDED || (spec.durationSec > 0 && at > spec.durationSec - 90)) 0.0 else at
+            if ((type != PlayerEvents.START && at > 5) || type == PlayerEvents.ENDED) Thread { OfflineDownloads.savePosition(applicationContext, id, pos) }.start()
+        }
     }
 
     private fun sendStop() {

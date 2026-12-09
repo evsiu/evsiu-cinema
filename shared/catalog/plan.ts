@@ -244,12 +244,44 @@ export function kidsCertOk(o: Pick<PlanOptions, 'kids' | 'kidsMaxCert'>): (c: Ca
 const opts = (o: PlanOptions, extra: Partial<Parameters<typeof fuse>[1]> = {}) => ({ now: o.now, floors: { movie: FLOORS.movie, tv: FLOORS.tv }, strictLanguage: true, ...extra });
 const ofKind = (o: PlanOptions) => (c: Candidate) => !o.kind || c.kind === o.kind;
 /** Anime has a section of its own: Japanese-language animation is not repeated in Animation (and the other way round it stays) */
-const apart = (cat: CategoryDef, ok: (c: Candidate) => boolean) => (c: Candidate) => ok(c) && !(cat.id === 'animation' && c.language === 'ja') && !(cat.id === 'anime' && (c.language ?? 'ja') !== 'ja');
+const apart = (cat: CategoryDef, ok: (c: Candidate) => boolean) => (c: Candidate) => ok(c) && !(cat.id === 'animation' && c.language === 'ja') && !(cat.id === 'anime' && (c.language ?? 'ja') !== 'ja') && categoryHygiene(cat)(c);
 const inCategory = (cat: CategoryDef) => (c: Candidate) => {
   if (cat.international) return !!c.language && c.language !== 'en';
   if (!c.genreIds?.length || !cat.genreIds) return false;
   if (cat.id === 'anime' && c.language && c.language !== 'ja') return false;
   return c.genreIds.some((g) => cat.genreIds!.includes(g));
+};
+
+/** TV Talk and News: TMDB also tags talk shows Comedy (The Tonight Show, The Daily Show) — they are not comedy, drama or family titles */
+const TALK_NEWS = [10767, 10763];
+/** TV Reality (game and competition shows: Jeopardy!, wrestling) */
+const REALITY = 10764;
+/**
+ * What a category row must never show, whatever genre TMDB also gave the title: talk / news shows outside Reality and
+ * Documentary; in Family & Kids, game shows and grown-up sitcoms (TMDB tags Frasier, Bewitched and That '70s Show
+ * "Family"): a series is a kids' one when TMDB says Kids, or it is family animation; in International, Japanese
+ * animation (it has the Anime row).
+ */
+export const categoryHygiene = (cat: CategoryDef) => (c: Candidate): boolean => {
+  const g = c.genreIds ?? [];
+  if (cat.id !== 'reality' && cat.id !== 'documentary' && g.some((x) => TALK_NEWS.includes(x))) return false;
+  if (cat.id === 'family') {
+    if (g.includes(REALITY)) return false;
+    if (c.kind === 'tv' && !g.includes(10762) && !(g.includes(16) && g.includes(10751))) return false;
+  }
+  if (cat.international && c.language === 'ja' && g.includes(16)) return false;
+  return true;
+};
+
+/**
+ * A Top 10 is what people watch now: a title counts when it is on the official chart, trending this week, or new
+ * (out within the last 18 months). TMDB's popularity alone kept 2005-era procedurals (Criminal Minds, Bones, NCIS)
+ * and catalogue films (It's a Wonderful Life) at the top of "Top 10 across your services" all year.
+ */
+export const currentNow = (now: Date, trendingKeys: ReadonlySet<string>, officialKeys: ReadonlySet<string>) => (c: Candidate): boolean => {
+  if (trendingKeys.has(c.key) || officialKeys.has(c.key)) return true;
+  if (!c.date) return false;
+  return now.getTime() - Date.parse(c.date) <= 548 * 86_400_000;
 };
 
 /** Provider membership for badges ("Popular on Max · Hulu"), from every service's popular lists. */
@@ -314,8 +346,15 @@ export async function planHome<D>(b: CatalogBackend<D>, providers: ProviderMap, 
   // 1. Top 10 across your services (fused): every service's popular list + Netflix's official chart + trending
   // (only when it really fuses ≥ 2 services; with one service it would just repeat that service's chart)
   if (p.services().length >= 2) {
-    push({ id: 'top10-all', title: label ? `Top 10 ${label} across your services` : 'Top 10 across your services', layout: 'top10' },
-      withProviders(fuse([...perService, ...official, trend], opts(o, { filter: (c) => ofKind(o)(c) && kidsOk(c), limit: 30 })), idx), 10, 'top10');
+    // on one of your services (or the official chart), and current: trending, charted or new (see currentNow)
+    const onService = new Set(perService.flatMap((l) => l.items.map((c) => c.key)));
+    const officialKeys = new Set(official.flatMap((l) => l.items.map((c) => c.key)));
+    const now = currentNow(o.now, new Set(trendItems.map((c) => c.key)), officialKeys);
+    const ok = (c: Candidate) => ofKind(o)(c) && kidsOk(c) && (onService.has(c.key) || officialKeys.has(c.key));
+    const ranked = fuse([...perService, ...official, trend], opts(o, { filter: ok, limit: 60 }));
+    // current titles first; the rest only fill a thin week (all ten places are always shown)
+    const top = [...ranked.filter(now), ...ranked.filter((c) => !now(c))].slice(0, 30);
+    push({ id: 'top10-all', title: label ? `Top 10 ${label} across your services` : 'Top 10 across your services', layout: 'top10' }, withProviders(top, idx), 10, 'top10');
   }
   // 2. (Netflix's own Top 10 lives on its service page; Home and the Films / Shows pages carry only the fused one above)
   // 3. Trending now
@@ -385,7 +424,14 @@ export async function planService<D>(b: CatalogBackend<D>, providers: ProviderMa
     const list = k === 'movie' ? nf!.films : nf!.tv;
     push({ id: `${service}-top10-${k}`, title: `Top 10 ${k === 'movie' ? 'Films' : 'Shows'} on ${label}`, layout: 'top10', service, note: `Official · US · week of ${nf!.week}` }, chart(`netflix-top10-${k}`, 'netflix', list), 10, 'top10');
   }
-  if (!charted.length) push({ id: `${service}-top10`, title: `Top 10 on ${label}`, layout: 'top10', service, note: b.popularityNote ?? 'Ranked by popularity · TMDB watch providers' }, fuse(pop, opts(o, { limit: 20 })), 10, 'top10');
+  if (!charted.length) {
+    // what is watched on it now (trending, or out within 18 months), not its most popular catalogue titles of all time
+    const trending = new Set((await p.trending()).map((c) => c.key));
+    const cur = currentNow(o.now, trending, new Set());
+    const ranked = fuse(pop, opts(o, { limit: 40 }));
+    const top = [...ranked.filter(cur), ...ranked.filter((c) => !cur(c))].slice(0, 20);
+    push({ id: `${service}-top10`, title: `Top 10 on ${label}`, layout: 'top10', service, note: b.popularityNote ?? 'Ranked by popularity · TMDB watch providers' }, top, 10, 'top10');
+  }
   const fresh = await Promise.all(kinds.map(async (k) => ({ source: `new:${service}:${k}`, weight: WEIGHTS.service, service, items: await p.serviceNew(service, k) } as SourceList<D>)));
   push({ id: `${service}-new`, title: `New on ${label}`, layout: 'poster', service }, fuse(fresh, opts(o, { floors: { movie: FLOORS.newMovie, tv: FLOORS.newTv }, freshBoost: 1 })), 20);
   for (const k of kinds) {
@@ -396,7 +442,7 @@ export async function planService<D>(b: CatalogBackend<D>, providers: ProviderMa
     if (o.kids && !KIDS_CATS.has(cat.id)) continue;
     if (cat.international) {
       const intl = pop.map((l) => ({ ...l, source: `${l.source}:intl`, items: l.items.filter(inCategory(cat)) }));
-      push({ id: `${service}-cat-${cat.id}`, title: cat.title, layout: 'poster', service, category: cat.id }, fuse(intl, opts(o, { international: true })), 20);
+      push({ id: `${service}-cat-${cat.id}`, title: cat.title, layout: 'poster', service, category: cat.id }, fuse(intl, opts(o, { international: true, filter: categoryHygiene(cat) })), 20);
       continue;
     }
     const lists: SourceList<D>[] = [];
