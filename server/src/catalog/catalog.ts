@@ -2445,12 +2445,14 @@ export class LiveCatalog {
               if (it?.Id) { this.index?.idx.add(key, it.Id); void this.tmdbIndex(true).catch(() => undefined); found = true; }
             }
           } else {
-            const seriesId = (await this.tmdbIndex()).get(`tv:${tmdbId}`);
             const want = eps.filter((e) => e.season !== undefined && e.episode);
-            if (seriesId && want.length) {
+            if (!want.length) break;
+            // a brand-new show is not in the index yet: find the series itself (it appears seconds after the scan)
+            const seriesId = (await this.tmdbIndex()).get(`tv:${tmdbId}`) ?? (await this.fastSeriesLookup(s, tmdbId));
+            if (seriesId) {
               const got = await Promise.all(want.slice(0, 3).map((e) => this.jf.episodeBySE(s.token, s.userId, seriesId, e.season!, e.episode!).catch(() => undefined)));
               found = got.every((g) => !!g?.Id);
-            } else break;
+            }
           }
           if (found) {
             this.stages.advance(key, 'ready');
@@ -2619,6 +2621,34 @@ export class LiveCatalog {
     void this.tmdbIndex(true).catch(() => undefined);
     this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'movie.ready-fast', target: key, ok: true });
     return it.Id;
+  }
+
+  private seriesProbeAt = new Map<number, number>();
+  /**
+   * A brand-new show: Sonarr imported its first episode and Jellyfin creates the series a few seconds after the scan, but the TMDB index
+   * (rebuilt at most once a minute for page reads) still lacks it, so the episode status and the targeted import look could not see the
+   * episode for up to a minute (measured 9 Dec: Severance 51 s, Shogun 34 s from import to Ready; known shows 3 s). Look the series up by
+   * name directly instead (one Jellyfin search per MOVIE_READY_GAP_MS per show, the same throttle as films) and put it in the index.
+   */
+  async fastSeriesLookup(s: Session, tmdbId: number): Promise<string | undefined> {
+    const t = Date.now();
+    if (t - (this.seriesProbeAt.get(tmdbId) ?? 0) < Math.min(this.movieReadyGapMs, 1_500)) return undefined;
+    this.seriesProbeAt.set(tmdbId, t);
+    if (this.seriesProbeAt.size > 200) this.seriesProbeAt.delete(this.seriesProbeAt.keys().next().value as number);
+    const d = (await this.seerrDetails('tv', tmdbId, s.seerrUserId).catch(() => undefined)) as SeerrTvDetails | undefined;
+    if (!d) return undefined;
+    const y = Number(d.firstAirDate?.slice(0, 4)) || undefined;
+    const names = [...new Set([d.name, (d as { originalName?: string }).originalName].filter((n): n is string => !!n))];
+    for (const name of names) {
+      const it = await this.jf.findByNameYear(s.token, s.userId, name, y, 'tv', tmdbId).catch(() => undefined);
+      if (!it?.Id) continue;
+      const key = `tv:${tmdbId}`;
+      this.index?.idx.add(key, it.Id);
+      void this.tmdbIndex(true).catch(() => undefined);
+      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'series.ready-fast', target: key, ok: true });
+      return it.Id;
+    }
+    return undefined;
   }
 
   /**
@@ -4058,6 +4088,12 @@ export class LiveCatalog {
     if (st === 'searching' && got && lane === 'now') this.onNoRelease?.();
     if (st === 'searching' && got && lane === 'now') void this.researcher.episodes(got.ep.seriesId, [got.ep.id]).catch(() => undefined);
     // a file Sonarr imported that Jellyfin hasn't scanned yet: scan now
+    // a brand-new show: Sonarr has the file and Jellyfin may already list the new series, which the index learns only on its next rebuild
+    if (st === 'importing' && !seriesId && lane === 'now') {
+      const sid = await this.fastSeriesLookup(s, ep.tmdb);
+      const it = sid ? await this.jf.episodeBySE(s.token, s.userId, sid, ep.season, ep.episode).catch(() => undefined) : undefined;
+      if (sid && it?.Id) return { titleId, availability: { state: 'ready' }, event: { step: 'ready', progress: 1, message: 'Ready' }, jellyfinId: sid };
+    }
     if (st === 'importing') {
       // Sonarr has the file, Jellyfin does not list it: refresh the library now (not behind the 8 s per-show throttle) and say so
       // (reconnecting = Sonarr already held the file when it was asked for, i.e. it was NOT just downloaded)
