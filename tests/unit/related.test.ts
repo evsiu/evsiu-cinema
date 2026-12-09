@@ -70,6 +70,11 @@ describe('rankRelated', () => {
     expect(titles(out)).toContain('Weak only');
   });
 
+  it('leaves out undated titles (announced, not out), even in the franchise', () => {
+    const out = rankRelated(base({ franchise: [C('Part Four', { date: undefined })], recs: [C('Unannounced', { date: '' }), C('Heat')] }));
+    expect(titles(out)).toEqual(['Heat']);
+  });
+
   it('films and shows are not mixed', () => {
     expect(rankRelated(base({ recs: [C('A show', { kind: 'tv' })] }))).toEqual([]);
   });
