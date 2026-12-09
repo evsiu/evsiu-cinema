@@ -9,7 +9,7 @@ import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
 import { isSportsLive } from '../../../shared/sports-ads';
 import { effectivePrefs, ORIGINAL_AUDIO, startSubtitleTrack, subtitleLangFor, withTitlePref } from '../../../shared/title-prefs';
 import { lang2, lang3 } from '../../../shared/quality/audio';
-import { enableNativeAudio, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
+import { enableNativeAudio, hlsJsAudioOrdinal, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
 import { readVolume } from './watchControls';
 import type Hls from 'hls.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -102,7 +102,9 @@ export default function PlayerPage() {
     if (!flow) autoplayStreak = 0;
   }, [id, episodeId, flow]);
   const extra = qs.get('extra') ?? (qs.get('event') ? 'event' : qs.get('channel') ? 'live' : undefined);
-  const { source, settings, toast } = useApp();
+  const { source, settings, setSettings, toast } = useApp();
+  const outerSettings = useRef(settings);
+  outerSettings.current = settings;
   const lane: Lane = (qs.get('lane') as Lane | null) ?? settings.defaultLane ?? 'now';
   const nav = dock ? dock.nav : rnav;
   const [phase, setPhase] = useState<Phase>('loading');
@@ -141,8 +143,10 @@ export default function PlayerPage() {
   const resessioning = useRef(false);
   /** the last picture of a session being replaced by a recovery restart; read once by the next VideoPlayer as it mounts */
   const carryStill = useRef<Still | null>(null);
+  /** the replaced session was paused (an audio switch while paused): the next VideoPlayer opens paused on that frame */
+  const carryPaused = useRef(false);
   // the new VideoPlayer has read it while rendering: the next session (an audio or quality switch) starts without it
-  useEffect(() => void (carryStill.current = null), [session?.playSessionId]);
+  useEffect(() => void ((carryStill.current = null), (carryPaused.current = false)), [session?.playSessionId]);
   const avcOnly = useRef(false);
   const policyFor = (protocol: 'hls' | 'direct'): RecoveryPolicy => {
     const opts: RecoveryOptions = { ...DEFAULT_RECOVERY, ...((w.__evsiuRecoveryOpts as Partial<RecoveryOptions> | undefined) ?? {}) };
@@ -215,7 +219,7 @@ export default function PlayerPage() {
    * the stream link expired (401), Jellyfin restarted (404), the proxy dropped, or after a long pause.
    */
   const resession = useCallback(
-    async (pos: number, reason: string, giveUp = false, played = true, toNative = false, noDirect = false) => {
+    async (pos: number, reason: string, giveUp = false, played = true, toNative = false, noDirect = false, audioIndex?: number) => {
       // (the VideoPlayer already logged the decision; this logs the outcome: new-session / error)
       if (giveUp) {
         setReconnecting(null);
@@ -245,7 +249,7 @@ export default function PlayerPage() {
             // inside the TV app, a session this page will play itself must fit the web view's own engine (no DD+, no MKV, stereo AAC),
             // not the native player's abilities; a damaged spot in a direct-played file goes back to the native player as a remux
             const webEngine = !toNative && hasNativePlayer();
-            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, avc: avcOnly.current || undefined, noDirect: noDirect || undefined, webEngine: webEngine || undefined });
+            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, avc: avcOnly.current || undefined, noDirect: noDirect || undefined, webEngine: webEngine || undefined, audioIndex });
             if (!alive.current) return;
             recoveryLog({ step: 'new-session', reason, pos });
             // the native player asked for it: hand the fresh session back to it (no Resume? question, it carries on at `pos`)
@@ -293,7 +297,14 @@ export default function PlayerPage() {
     },
     [source, id, episodeId, extra, lane],
   );
-  nativeFault.current = (f) => void resession(f.pos, `native: ${f.reason}`, false, true, f.recover !== 'web', f.recover === 'remux');
+  nativeFault.current = (f) => {
+    // a language picked in the native player on a single-audio stream: remembered for this title like a pick in the web player
+    if (f.audioIndex !== undefined) {
+      const t = sessionRef.current?.audioTracks.find((a) => a.index === f.audioIndex);
+      if (t?.language && lang3(t.language) !== 'und' && sessionRef.current) setSettings(withTitlePref(outerSettings.current, sessionRef.current.titleId, { audioLang: lang2(t.language) }));
+    }
+    void resession(f.pos, `native: ${f.reason}`, false, true, f.recover !== 'web', f.recover === 'remux', f.audioIndex);
+  };
 
   /**
    * Start a play. Big files wait for the server's measurement of how fast the file is arriving (warming through the
@@ -616,6 +627,7 @@ export default function PlayerPage() {
           <VideoPlayer
             key={session.playSessionId}
             initialStill={carryStill.current}
+            startPaused={carryPaused.current}
             playPath={partyPath(id ?? '', qs)}
             partyId={qs.get('party')}
             adMem={adMem.current}
@@ -623,9 +635,10 @@ export default function PlayerPage() {
             title={title}
             paused={phase !== 'playing'}
             onExit={back}
-            onSession={(s, still) => {
+            onSession={(s, still, paused) => {
               // an audio / quality / subtitle switch: the new player opens on the paused picture of this one (never black)
               carryStill.current = still ?? null;
+              carryPaused.current = !!paused;
               setSession(s);
             }}
             policy={policyFor(session.protocol === 'hls' ? 'hls' : 'direct')}
@@ -768,7 +781,9 @@ interface VPProps {
   paused: boolean;
   onExit: () => void;
   /** a new session at the same spot (an audio / quality / subtitle switch); `still` = this player's last picture, shown by the next one until it plays */
-  onSession: (s: PlaybackSession, still?: Still | null) => void;
+  /** paused: the switch happened while paused, so the new session must stay paused at the same frame */
+  onSession: (s: PlaybackSession, still?: Still | null, paused?: boolean) => void;
+  startPaused?: boolean;
   resumePrompt?: { at: number; resume: () => void; restart: () => void };
   /** recovery policy for this play (owned by the page so it survives re-created sessions) */
   policy: RecoveryPolicy;
@@ -784,7 +799,7 @@ interface VPProps {
   partyId?: string | null;
 }
 
-function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered, initialStill, playPath, partyId }: VPProps) {
+function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered, initialStill, playPath, partyId, startPaused }: VPProps) {
   const { source, settings, setSettings, toast } = useApp();
   const dockCtx = usePlayRoute();
   const rnav = useNavigate();
@@ -800,7 +815,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const [t, setT] = useState(session.startSec);
   const [dur, setDur] = useState(session.durationSec);
   // a title (or a fresh session after a reconnect) that starts by itself shows Pause from the first frame: no Play flash between sessions
-  const [playing, setPlaying] = useState(() => !holdPaused);
+  const [playing, setPlaying] = useState(() => !holdPaused && !startPaused);
+  /** opened paused by an audio switch made while paused: the first play effect must not start it */
+  const openPaused = useRef(!!startPaused);
   const playingRef = useRef(false);
   playingRef.current = playing;
   const adBreakRef = useRef(false);
@@ -1461,7 +1478,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   useEffect(() => {
     const v = video.current!;
     if (holdPaused) v.pause();
-    else {
+    else if (openPaused.current) {
+      // an audio switch made while paused: the new stream waits on the same frame until the viewer presses play
+      openPaused.current = false;
+      wantPlay.current = false;
+      v.pause();
+      setPlaying(false);
+    } else {
       wantPlay.current = true; // a title (or a resumed one) starts by itself
       v.play().catch((err: unknown) => {
         // the browser refused to start with sound (autoplay policy, e.g. after a navigation without a fresh tap): start muted and
@@ -2295,10 +2318,18 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       requestAnimationFrame(check);
     };
     v?.addEventListener('playing', onPlaying, { once: true });
+    // paused at the switch point: the new stream's first frame at that point is the picture (nothing will move to end the still)
+    const onPausedFrame = () => {
+      if (v && v.paused && !wantPlay.current && v.readyState >= 2) done();
+    };
+    v?.addEventListener('seeked', onPausedFrame);
+    v?.addEventListener('loadeddata', onPausedFrame);
     return () => {
       clearTimeout(t);
       clearTimeout(gone);
       v?.removeEventListener('playing', onPlaying);
+      v?.removeEventListener('seeked', onPausedFrame);
+      v?.removeEventListener('loadeddata', onPausedFrame);
     };
   }, [freeze, session]); // eslint-disable-line react-hooks/exhaustive-deps
   const loaderPalette = usePlayerLoaderPalette(title, freeze?.behind ?? null);
@@ -2317,6 +2348,14 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
     setTimeout(tick, 150);
   };
+  const audioSeq = useRef(0);
+  const switchFrom = useRef<number | null>(null);
+  /** an in-place switch: subtitles follow the language now heard, as a new session would start them (original-language rule) */
+  const followSubs = (language: string | undefined) => {
+    const eff = effectivePrefs(settingsRef.current, session.titleId);
+    if (!eff.autoSubs || !language) return;
+    setSub(startSubtitleTrack(session.subtitleTracks, subtitleLangFor(eff, settingsRef.current, language, session.originalLanguage), language));
+  };
   const switchAudio = async (index: number) => {
     closeSoon();
     // the track that is already playing: nothing to reload
@@ -2327,36 +2366,60 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const picked = session.audioTracks.find((a) => a.index === index);
     if (picked?.language && lang3(picked.language) !== 'und') rememberLang({ audioLang: lang2(picked.language) });
     // Samsung AVPlay: the file's own audio tracks switch in place (no new stream, no re-buffer); a stream that cannot falls through to the restart below
-    if (useAvPlay && (video.current as unknown) instanceof AvPlayElement && (video.current as unknown as AvPlayElement).selectAudio({ lang: picked?.language, ordinal: picked ? session.audioTracks.indexOf(picked) : undefined })) return;
+    if (useAvPlay && (video.current as unknown) instanceof AvPlayElement && (video.current as unknown as AvPlayElement).selectAudio({ lang: picked?.language, ordinal: picked ? session.audioTracks.indexOf(picked) : undefined })) {
+      followSubs(picked?.language);
+      return;
+    }
     // Direct play in an engine that lists the file's audio tracks (WebKit): enable the other one in place, no new stream (player/nativeAudio.ts)
     if (session.protocol === 'direct' && !hls.current) {
       const native = (video.current as unknown as { audioTracks?: ArrayLike<NativeAudioTrack> } | null)?.audioTracks;
       const at = nativeAudioOrdinal(native, session.audioTracks, index);
-      if (native && at >= 0 && enableNativeAudio(native, at)) return;
+      if (native && at >= 0 && enableNativeAudio(native, at)) {
+        // a progressive file reads ahead: restart both at the playhead so the new language starts here, in step with the picture
+        const v = video.current;
+        if (v && !v.seeking) v.currentTime = v.currentTime;
+        followSubs(picked?.language);
+        return;
+      }
     }
     // Native HLS (Safari on iPad / iPhone / Mac): every language is a rendition of the one master playlist, so the element's own
     // audioTracks switch in place, like hls.js's nextAudioTrack (no new stream, no reload)
     if (session.protocol === 'hls' && !hls.current) {
       const native = (video.current as unknown as { audioTracks?: ArrayLike<NativeAudioTrack> } | null)?.audioTracks;
       const at = nativeHlsAudioOrdinal(native, session.audioTracks, index);
-      if (native && at >= 0 && enableNativeAudio(native, at)) return;
+      if (native && at >= 0 && enableNativeAudio(native, at)) {
+        followSubs(picked?.language);
+        return;
+      }
     }
     const h = hls.current;
     if (h && h.audioTracks.length > 1) {
       // nextAudioTrack = the smooth switch: the new language is fetched at the playback position and the old audio is only
-      // dropped once the new one is buffered, so neither sound nor picture stops (audioTrack = would flush the audio first)
-      h.nextAudioTrack = session.audioTracks.length ? Math.max(0, session.audioTracks.findIndex((a) => a.index === index)) : index;
-      return;
+      // dropped once the new one is buffered, so neither sound nor picture stops (audioTrack = would flush the audio first).
+      // The rendition is found by name / language, never by a guessed position (a wrong guess played the wrong language)
+      const at = session.audioTracks.length ? hlsJsAudioOrdinal(h.audioTracks, session.audioTracks, index) : index;
+      if (at >= 0 && at < h.audioTracks.length) {
+        h.nextAudioTrack = at;
+        followSubs(picked?.language);
+        return;
+      }
     }
     // Jellyfin: different audio stream = new PlaybackInfo/stream URL at the current position
     if (source.mode === 'live') {
-      const pos = video.current?.currentTime ?? 0;
-      const still = grabFrame();
+      // several picks in a row: only the last one's session is used (an earlier one answering late must not win)
+      const seq = ++audioSeq.current;
+      // the playhead the switch started from: a later pick keeps it (the picture is frozen there meanwhile)
+      const pos = switchFrom.current ?? video.current?.currentTime ?? 0;
+      switchFrom.current = pos;
+      const still = freeze ?? grabFrame();
       try {
         const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: index, lane: session.lane });
-        onSession({ ...s, startSec: pos }, still);
-        resumeWhenReady(wasPlaying);
+        if (seq !== audioSeq.current || !mounted.current) return;
+        switchFrom.current = null;
+        onSession({ ...s, startSec: pos }, still, !wasPlaying);
       } catch (e) {
+        if (seq !== audioSeq.current || !mounted.current) return;
+        switchFrom.current = null;
         // the current stream (and its audio) keeps playing: the picker shows that track again
         setAudio(was);
         setFreeze(null);

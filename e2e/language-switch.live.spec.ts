@@ -2,7 +2,7 @@
 // on screen, dimmed, with the loader over it in the title's colour, until the new stream plays. Against the real BFF (MODE=live, fake
 // Jellyfin): the Meridian fixture has English + Spanish audio and plays as a direct file, which Chromium can't switch in place.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -115,4 +115,109 @@ test('subtitles: a pick shows the cues around the playhead at once, window by wi
   expect(asked).toEqual(expect.arrayContaining(['0', '1']));
   expect(full).toEqual([]);
   await page.screenshot({ path: 'test-results/screens/subtitles-window.png' });
+});
+
+const hasFfmpeg = () => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } };
+
+/** play the Meridian fixture from 2 s with a real clip; every later POST /api/play is recorded (audioIndex) and held `holdMs` */
+async function startClip(page: Page, holdMs: number) {
+  // served with byte ranges, like the BFF does, so the new session can start at the switch point (a plain 200 can't seek)
+  const clip = readFileSync(realClip());
+  await page.route('**/api/stream/**/stream?*', (r) => {
+    const m = /bytes=(\d+)-(\d*)/.exec(r.request().headers()['range'] ?? '');
+    if (!m) return r.fulfill({ body: clip, contentType: 'video/webm', headers: { 'accept-ranges': 'bytes' } });
+    const a = Number(m[1]);
+    const b = m[2] ? Math.min(Number(m[2]), clip.length - 1) : clip.length - 1;
+    return r.fulfill({ status: 206, body: clip.subarray(a, b + 1), contentType: 'video/webm', headers: { 'accept-ranges': 'bytes', 'content-range': `bytes ${a}-${b}/${clip.length}` } });
+  });
+  const picks: (number | undefined)[] = [];
+  let first = true;
+  await page.route('**/api/play/**', async (r) => {
+    if (r.request().method() !== 'POST') return r.continue();
+    const body = r.request().postDataJSON() as Record<string, unknown>;
+    if (first) {
+      first = false;
+      return r.continue({ postData: JSON.stringify({ ...body, startSec: 2 }) });
+    }
+    picks.push(body.audioIndex as number | undefined);
+    await new Promise((res) => setTimeout(res, holdMs));
+    // the fake Jellyfin reuses one PlaySessionId; real Jellyfin gives each session its own (the player remounts on it)
+    const res = await r.fetch();
+    const j = (await res.json()) as { playSessionId: string };
+    return r.fulfill({ response: res, json: { ...j, playSessionId: `${j.playSessionId}-${picks.length}` } });
+  });
+  await signIn(page);
+  await page.goto('/title/movie/tmdb-movie-900001');
+  await page.getByTestId('title-play').click();
+  await expect(page.getByTestId('video-player')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => t(page), { timeout: 30_000 }).toBeGreaterThan(2.5);
+  return picks;
+}
+const audioOpts = (page: Page) => page.getByTestId('tracks-panel').locator('.vp-opt:not([data-testid^="sub-"])');
+async function openPanel(page: Page) {
+  await page.getByTestId('video-player').hover();
+  if (!(await page.getByTestId('tracks-panel').isVisible())) await page.getByTestId('vp-tracks').click();
+}
+/** pick the audio language that is not playing (the live-fake remembers a title's last pick across tests); returns its name */
+async function pickOtherAudio(page: Page): Promise<string> {
+  await openPanel(page);
+  const o = audioOpts(page).and(page.locator(':not(.on)')).first();
+  const name = (await o.innerText()).trim();
+  await o.click();
+  return name;
+}
+const audioOn = async (page: Page) => (await openPanel(page), (await audioOpts(page).and(page.locator('.on')).allInnerTexts()).join(' ').trim());
+
+test('audio switch while paused: the new language waits on the same frame, paused', async ({ page }) => {
+  test.skip(!hasFfmpeg(), 'needs ffmpeg');
+  const picks = await startClip(page, 300);
+  await page.getByTestId('video-player').hover();
+  await page.getByTestId('vp-playpause').click();
+  await expect.poll(() => page.evaluate(() => ((window as unknown as W).__evsiuPlayer as { video: HTMLVideoElement }).video.paused)).toBe(true);
+  const at = await t(page);
+  await pickOtherAudio(page);
+  await expect.poll(() => picks.length, { timeout: 10_000 }).toBe(1);
+  // the new session opened, the still lifted, and it is still paused where it was
+  await expect(page.getByTestId('vp-freeze')).toHaveCount(0, { timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  const after = await page.evaluate(() => {
+    const v = ((window as unknown as W).__evsiuPlayer as { video: HTMLVideoElement }).video;
+    return { paused: v.paused, time: v.currentTime };
+  });
+  expect(after.paused).toBe(true);
+  expect(Math.abs(after.time - at)).toBeLessThan(1.5);
+});
+
+test('rapid audio switches: only the last pick wins, at the same place, and it keeps playing', async ({ page }) => {
+  test.skip(!hasFfmpeg(), 'needs ffmpeg');
+  const picks = await startClip(page, 1500);
+  const at = await t(page);
+  const first = await audioOn(page);
+  await pickOtherAudio(page);
+  await expect.poll(() => picks.length, { timeout: 5_000 }).toBe(1);
+  await pickOtherAudio(page); // back to the first language while the other session is still on its way
+  await expect.poll(() => picks.length, { timeout: 10_000 }).toBe(2);
+  await expect(page.getByTestId('vp-freeze')).toHaveCount(0, { timeout: 30_000 });
+  await page.waitForTimeout(2000); // a late Spanish answer must not take over
+  expect(await audioOn(page)).toBe(first);
+  const t1 = await t(page);
+  expect(t1).toBeGreaterThan(at - 1.5);
+  await expect.poll(() => t(page), { timeout: 20_000 }).toBeGreaterThan(t1 + 0.5);
+});
+
+test('audio switch, then a subtitle pick: the subtitle shows on the new session', async ({ page }) => {
+  test.skip(!hasFfmpeg(), 'needs ffmpeg');
+  const picks = await startClip(page, 200);
+  const now = await pickOtherAudio(page);
+  await expect.poll(() => picks.length, { timeout: 10_000 }).toBe(1);
+  await expect(page.getByTestId('vp-freeze')).toHaveCount(0, { timeout: 30_000 });
+  await openPanel(page);
+  const subOn = (await page.getByTestId('sub-eng').getAttribute('aria-pressed')) === 'true';
+  await page.getByTestId(subOn ? 'sub-off' : 'sub-eng').click();
+  await expect
+    .poll(() => page.evaluate(() => Array.from(document.querySelector('video')!.textTracks).filter((x) => x.mode === 'showing').length), { timeout: 10_000 })
+    .toBe(subOn ? 0 : 1);
+  // the subtitle pick kept the new audio and opened no new stream
+  expect(await audioOn(page)).toBe(now);
+  expect(picks.length).toBe(1);
 });

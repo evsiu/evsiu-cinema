@@ -71,6 +71,9 @@ interface NativeEvent {
   /** on `error`: what the native player wants next. 'resession' = start a new session and hand it back; 'web' = play it in the web player */
   /** remux: a damaged spot in a direct-played file; a new session without direct play goes back to the native player */
   recover?: 'resession' | 'remux' | 'web';
+  /** on `error` with recover 'resession': not a fault but an audio-language pick on a single-audio stream (a transcode carries one
+   *  track): the new session carries this track, at this position */
+  audioIndex?: number;
 }
 
 /** What the web app tells the native player about this play (every field is optional on the native side: older apps ignore them). */
@@ -88,7 +91,7 @@ export interface NativeHandoffOpts {
   /** your ads folder (`source.getAds()`): live, the native player plays them over the channel's own breaks when the app advertises `ads:1` and Settings turn ads on; films and episodes, before the picture and at planned seams when it advertises `adsvod:1` */
   ads?: AdInfo[];
   /** native playback failed past its own retries: carry on at `pos` with a fresh session (handed back to the native player) or in the web player */
-  onFault?: (f: { pos: number; reason: string; recover: 'resession' | 'remux' | 'web' }) => void;
+  onFault?: (f: { pos: number; reason: string; recover: 'resession' | 'remux' | 'web'; audioIndex?: number }) => void;
 }
 
 /** consecutive autoplayed episodes, for "Still watching?" (the web player keeps its own count for its own plays) */
@@ -373,7 +376,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   let prev: NativeEvent['prev'];
   let auto = false;
   let reset = false;
-  let fault: { pos: number; reason: string; recover: 'resession' | 'remux' | 'web' } | null = null;
+  let fault: { pos: number; reason: string; recover: 'resession' | 'remux' | 'web'; audioIndex?: number } | null = null;
   // "Prepare the next episode" (default On): the native player's clock drives it, as the web player's does in Player.tsx
   const ahead = s.live ? null : nativeNextAhead(source, s, opts?.settings.prepareNext !== false);
   const report = (pos: number, ev: 'start' | 'progress' | 'pause' | 'stop') => void source.reportPlayback(s, pos, ev).catch(() => {});
@@ -396,7 +399,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     w.__evsiuNativeLast = e;
     if (e.type !== 'progress') crumb(`n:${e.type}`, e.type === 'error' ? `${e.code ?? ''} ${e.recover ?? ''}` : Math.round(e.positionSec));
     // the native player's faults reach the BFF log (the Fire TV has no devtools): what failed, where, live or not, and what happens next
-    if (e.type === 'error') sendClientLog('native-error', { code: e.code, message: (e.message ?? '').slice(0, 200), pos: Math.round(e.positionSec), live: !!s.live, recover: e.recover ?? null, protocol: s.protocol, quality: s.quality });
+    if (e.type === 'error' && e.audioIndex === undefined) sendClientLog('native-error', { code: e.code, message: (e.message ?? '').slice(0, 200), pos: Math.round(e.positionSec), live: !!s.live, recover: e.recover ?? null, protocol: s.protocol, quality: s.quality });
     switch (e.type) {
       case 'start':
       case 'pause':
@@ -416,7 +419,10 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         break;
       case 'error':
         if (e.next) next = e.next;
-        if (e.recover && opts?.onFault) {
+        if (e.recover === 'resession' && typeof e.audioIndex === 'number' && opts?.onFault) {
+          // an audio-language pick, not a failure: no fault count, no fallback to the web player
+          fault = { pos: e.positionSec, reason: 'audio switch', recover: 'resession', audioIndex: e.audioIndex };
+        } else if (e.recover && opts?.onFault) {
           nativeFaults++;
           // the native player keeps failing: the web player (H.264-only when it was a decode fault) takes it from here
           fault = { pos: e.positionSec, reason: e.message ?? e.code ?? 'native playback error', recover: e.recover === 'web' || nativeFaults > MAX_NATIVE_FAULTS ? 'web' : e.recover === 'remux' ? 'remux' : 'resession' };

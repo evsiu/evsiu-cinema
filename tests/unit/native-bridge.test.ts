@@ -128,6 +128,20 @@ describe('native bridge', () => {
     expect(onFault).toHaveBeenLastCalledWith({ pos: 10, reason: 'gone', recover: 'web' });
   });
 
+  it('an audio-language pick on a single-audio stream is a new session at the same place, never counted as a fault', () => {
+    install();
+    const onFault = vi.fn();
+    for (let i = 0; i < 5; i++) {
+      const nav = vi.fn();
+      bridge.handOffToNative(session(), source, nav as never, opts({ onFault }));
+      emit({ type: 'error', message: 'audio switch', code: 'AUDIO_SWITCH', recover: 'resession', audioIndex: 3 });
+      emit({ type: 'closed' });
+      expect(nav).not.toHaveBeenCalled();
+      // five picks in a row (rapid switching) never fall back to the web player
+      expect(onFault).toHaveBeenLastCalledWith({ pos: 10, reason: 'audio switch', recover: 'resession', audioIndex: 3 });
+    }
+  });
+
   it('an older app (error without recover) still just goes back', () => {
     install();
     const nav = vi.fn();
