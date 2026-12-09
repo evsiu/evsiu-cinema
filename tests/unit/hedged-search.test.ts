@@ -133,6 +133,29 @@ describe('the prefilter hook', () => {
     expect(w.grabbed[0]!.guid).toBe(good.guid);
   });
 
+  it('the only indexer answers after the deadline but long before the arr: its complete answer is used, not the arr\'s 3 s', async () => {
+    w.addIndexer(1, 'NZBgeek', { delayMs: 900 });
+    const hit = w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-A', indexerId: 1 });
+    w.searchDelayMs = 3000;
+    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const t0 = Date.now();
+    const out = await mk(h).searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed' });
+    expect(w.grabbed).toEqual([expect.objectContaining({ guid: hit.guid })]);
+    expect(Date.now() - t0).toBeLessThan(2500);
+    expect(h.counters.usedLate).toBe(1);
+  });
+
+  it('anime: a late hedge answer does not replace the arr\'s search (absolute numbers, alternate titles)', async () => {
+    w.addIndexer(1, 'NZBgeek', { delayMs: 900 });
+    w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-A', indexerId: 1 });
+    w.searchDelayMs = 1500;
+    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const out = await mk(h).searchAndGrab({ ...REQ, ids: { ...REQ.ids, anime: true } });
+    expect(out.action).toBe('grabbed');
+    expect(h.counters.usedLate).toBe(0);
+  });
+
   it('kill switch: HEDGED_SEARCH=off never queries Prowlarr', async () => {
     w.addIndexer(1, 'NZBgeek');
     w.add(103, { title: 'Avatar.S01E03.1080p-A', indexerId: 1 });

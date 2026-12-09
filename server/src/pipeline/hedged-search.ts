@@ -128,7 +128,7 @@ export class HedgedSearch {
   private idx: { at: number; list: HedgeIndexer[] } | null = null;
   private parked = new Map<number, number>();
   readonly lateStore = new Map<string, { at: number; hits: Hit[] }>();
-  counters = { searches: 0, hedged: 0, queries: 0, budgetDenied: 0, parked: 0, lateHits: 0, usedHedge: 0 };
+  counters = { searches: 0, hedged: 0, queries: 0, budgetDenied: 0, parked: 0, lateHits: 0, usedHedge: 0, usedLate: 0 };
   /** search durations (ms until the deadline or completion) */
   readonly durations: number[] = [];
   private now: () => number;
@@ -331,7 +331,25 @@ export class HedgedSearch {
       const h = await hedgeP;
       const rank = (x: Hit) => x;
       this.d.audit?.add({ actor: 'hedged-search', actorName: 'Hedged search', action: 'search.hedge', target: req.label, ok: h.hits.length > 0, detail: { ms: h.ms, hits: h.hits.length, complete: h.complete, indexers: h.perIndexer.map((p) => `${p.name}:${p.status}:${p.count}:${p.ms}ms`), arrSlow: true } });
-      if (!h.hits.length) return arrP; // nothing from the hedge: wait for the arr
+      if (!h.hits.length) {
+        // The deadline came while an indexer was still answering (9 Dec: NZBgeek "pending" at 2.5 s, then the arr took 22-25 s).
+        // Whichever full answer comes first is used: the hedge's once EVERY indexer has answered (the same ID search the arr runs),
+        // or the arr's. Not for anime: the arr also searches by absolute number and alternate titles there, which an ID search misses.
+        if (!h.complete && !req.ids?.anime) {
+          const next = await Promise.race([
+            arrP.then((l) => ({ kind: 'arr' as const, l }), () => ({ kind: 'arrfail' as const })),
+            h.late.then((extra) => ({ kind: 'late' as const, extra })),
+          ]);
+          if (next.kind === 'arr') return next.l;
+          const extra = next.kind === 'late' ? next.extra : await h.late;
+          if (extra.length) {
+            this.counters.usedLate++;
+            this.d.audit?.add({ actor: 'hedged-search', actorName: 'Hedged search', action: 'search.hedge-late', target: req.label, ok: true, detail: { hits: extra.length, ms: this.now() - t0 } });
+            return { list: extra, late: arrP.then((l) => l, () => [] as ArrRelease[]) };
+          }
+        }
+        return arrP; // nothing from the hedge: wait for the arr
+      }
       this.counters.usedHedge++;
       const late = arrP.then((l) => l, () => [] as ArrRelease[]);
       const merged = h.hits.map(rank);
