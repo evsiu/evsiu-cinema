@@ -1163,6 +1163,18 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     // ---------------------------------------------------------------- transport
 
+    /** the bar's clock and chapter. Only while the controls show: each setText asks the whole window for a layout pass, and the tick
+     *  used to do that twice a second for hidden controls through a whole film (wasted-work audit, 9 Dec 2026). */
+    private fun drawVodClock(shown: Long, dur: Long) {
+        val e = formatClock(shown)
+        if (elapsed.text.toString() != e) elapsed.text = e
+        val r = "-${formatClock(max(0L, dur - shown))}"
+        if (remaining.text.toString() != r) remaining.text = r
+        // the centre of the line under the scrub bar: the chapter being watched (the web bar's .vp-chapter-name)
+        val chapter = Chapters.at(spec.chapters, shown / 1000.0)?.name.orEmpty()
+        if (quality.text.toString() != chapter) quality.text = chapter
+    }
+
     private fun onTick() {
         val p = player ?: return
         val now = SystemClock.elapsedRealtime()
@@ -1195,14 +1207,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 return
             }
             liveTick(p, pos, dur, now)
-        } else {
-            val shown = scrubTarget ?: pos
-            elapsed.text = formatClock(shown)
-            remaining.text = "-${formatClock(max(0L, dur - shown))}"
-            // the centre of the line under the scrub bar: the chapter being watched (the web bar's .vp-chapter-name)
-            val chapter = Chapters.at(spec.chapters, shown / 1000.0)?.name.orEmpty()
-            if (quality.text.toString() != chapter) quality.text = chapter
-        }
+        } else if (controls.visibility == View.VISIBLE) drawVodClock(scrubTarget ?: pos, dur)
         if (sleep.due(now)) {
             p.pause()
             Toast.makeText(this, R.string.sleep_paused, Toast.LENGTH_LONG).show()
@@ -2211,6 +2216,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun setControls(visible: Boolean) {
         if ((inPip || adRun != null) && visible) return // the small window shows the picture only; an ad is up: no transport
         controls.visibility = if (visible) View.VISIBLE else View.GONE
+        if (visible && !isLive) player?.let { p -> drawVodClock(scrubTarget ?: p.currentPosition, if (p.duration > 0) p.duration else (spec.durationSec * 1000).roundToLong()) }
         if (visible) {
             if (currentFocus == null || currentFocus == playerView) scrub.requestFocus()
             prefetchTrick()

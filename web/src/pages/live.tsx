@@ -441,8 +441,9 @@ function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: 
   );
 }
 
-/** a star on a channel: tap / click to favorite (a remote holds Enter on the channel for the same in its sheet) */
-function FavStar({ c }: { c: LiveChannel }) {
+/** a star on a channel: tap / click to favorite (a remote holds Enter on the channel for the same in its sheet). Memoised: the guide
+ *  re-renders on every D-pad move, and each visible row's star used to re-render with it (about 15 per press) for an unchanged star. */
+const FavStar = memo(function FavStar({ c }: { c: LiveChannel }) {
   const { source, bump, toast } = useApp();
   return (
     <button
@@ -464,7 +465,7 @@ function FavStar({ c }: { c: LiveChannel }) {
       {c.favorite ? '★' : '☆'}
     </button>
   );
-}
+}, (a, b) => a.c.id === b.c.id && a.c.favorite === b.c.favorite && a.c.name === b.c.name);
 
 // ---------- channels: now / next ----------
 function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now: number; p?: LiveProgram; n?: LiveProgram; warm: WarmScheduler }) {

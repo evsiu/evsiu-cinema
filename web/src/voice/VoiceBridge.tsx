@@ -1,18 +1,20 @@
 // Polls GET /api/voice/pending while a profile is signed in on a TV, and opens what the speaker asked for ("Alexa, ask evsiu Media
 // to play Severance"). Cheap: one tiny request every 4 s, only while the page is visible and not already playing. The server queue
 // is empty (and answers instantly) unless Alexa is enabled and linked; commands older than 2 minutes are dropped server-side.
+// While the server says Alexa is off (the usual case) a TV asks only every 5 minutes instead of 900 times an hour.
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../app/context';
 import type { CinemaSource } from '../../../shared/types';
-import { planResolution, planVoice, type VoiceCommand, type VoiceResolution } from './voice';
+import { planResolution, planVoice, voicePollMs, type VoiceCommand, type VoiceResolution } from './voice';
 
 interface VoiceSource {
   voicePending(): Promise<VoiceCommand[]>;
+  /** false once the server said Alexa is off (LiveSource); undefined when unknown */
+  voiceEnabled?(): boolean | undefined;
 }
 const hasVoice = (s: unknown): s is VoiceSource => typeof (s as Partial<VoiceSource>).voicePending === 'function';
 
-const POLL_MS = 4000;
 
 export function VoiceBridge() {
   const { source, profile, toast } = useApp();
@@ -48,11 +50,12 @@ export function VoiceBridge() {
         busy.current = false;
       }
     };
-    const t = setInterval(() => void tick(), POLL_MS);
-    void tick();
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const loop = () => void tick().finally(() => { if (!stop) t = setTimeout(loop, voicePollMs(src.voiceEnabled?.())); });
+    loop();
     return () => {
       stop = true;
-      clearInterval(t);
+      clearTimeout(t);
     };
   }, [source, profile, playing, nav, toast]);
   return null;

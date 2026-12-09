@@ -1,6 +1,9 @@
 // Voice commands on the TV: what an Alexa / deep-link command turns into (a /play route). Pure; the poller is VoiceBridge.tsx.
 import type { Episode, HomeData, TitleDetail } from '../../../shared/types';
 
+/** VoiceBridge's poll: every 4 s while Alexa can queue something, every 5 minutes while the server says it is off */
+export const voicePollMs = (enabled: boolean | undefined): number => (enabled === false ? 5 * 60_000 : 4000);
+
 /** GET /api/voice/pending (server/src/voice/alexa.ts VoiceCommand) */
 export interface VoiceCommand {
   id: string;
