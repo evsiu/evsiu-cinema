@@ -141,7 +141,7 @@
 /* the title "..." menu keeps its own layout (title-menu.css); in full glass its violet body and decor are replaced by the shared material above */
 :root:not(.glass-lite) .tmenu::before { display: none; }
 /* CARDS: list rows and score cards (many on a page): regular tint, a lighter blur, a CSS-only corner-lit hairline, never a filter */
-:root:not(.glass-lite) :is(.sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .lane) {
+:root:not(.glass-lite) :is(.sg-card, .sn-card, .gp-panel, .gp-recap, .st-row) {
   background-color: rgba(var(--lg-rgb), var(--lg-a-read));
   background-image: var(--lg-sheen);
   -webkit-backdrop-filter: blur(14px) saturate(var(--lg-sat)) brightness(var(--lg-bri));
@@ -149,7 +149,7 @@
   box-shadow: inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.4), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.14), var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm);
   border: 0;
 }
-:root[data-theme='day']:not(.glass-lite) :is(.sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .lane) {
+:root[data-theme='day']:not(.glass-lite) :is(.sg-card, .sn-card, .gp-panel, .gp-recap, .st-row) {
   box-shadow: inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.95), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.5), var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm);
 }
 /* the unmanaged rim (before the first measure, or if the manager is absent): the old ring, now a hairline lit top left */
@@ -207,7 +207,7 @@ html.glass-lite .reauth-sheet, html.glass-lite .program-sheet {
 html.glass-lite .sg-day:not(.on), html.glass-lite .vol-track-wrap { background: var(--lg-body); box-shadow: var(--lg-spec); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); border: 0; }
 @media (prefers-reduced-transparency: reduce) {
   :root :is(.glass, .tabbar, .phonebar, .route-back, .page-find, .vp-back, .vp-bottom, .vp-strip, .vp-panel, .mv-audio, .vol-track-wrap, .modal, .toast, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet),
-  :root :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-rail, .sg-seg, .gp-seg, .glass-seg, .sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .lane, .sg-day:not(.on)) {
+  :root :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-rail, .sg-seg, .gp-seg, .glass-seg, .sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .sg-day:not(.on)) {
     -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: var(--lg-solid) !important;
   }
   .glass::before { display: none; }

@@ -71,8 +71,8 @@ evicted.
   and results across the NAS and the full catalogue.
 - **The best picture and sound each device can take.** Every play sends what the device can really decode, and the
   backend builds a matching Jellyfin device profile: direct play wherever possible, passthrough of Dolby Atmos where the
-  device allows it, and a plain-words explanation of any conversion. Two lanes per title: *Play now* (4K WEB-DL) and
-  *Best quality* (4K remux, lossless audio).
+  device allows it, and a plain-words explanation of any conversion. One version per title: the best release the
+  quality profile finds (4K first).
 - **Fast starts.** Server-side warming of the Usenet mount, a measured "smart start" plan, and a RAM head store that
   starts recently relevant titles in well under a second.
 - **Live TV and DVR.** Antenna (HDHomeRun) and free streaming channels through Jellyfin Live TV, a 24-hour guide,

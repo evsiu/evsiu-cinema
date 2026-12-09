@@ -7,7 +7,6 @@ import { titlePollActive, titlePollDelayMs } from '../../shared/prepare-budget';
 import { applyStreamingQuality, capsFromProbe } from '../../shared/quality/caps';
 import { continuePrewarmTargets } from '../../shared/prewarm';
 import { multiviewIdFor, sportsEventAction } from '../../shared/live/guide';
-import { fourKOffer } from '../../shared/quality/path';
 import { upNextRow } from '../../shared/upnext';
 import { adminScoped, notificationPath, titleTrailer, youtubeEmbedUrl } from '../../shared/links';
 import { LiveTogether, TOGETHER_RETRY_MS, type EventSourceLike } from '../../web/src/data/live/together';
@@ -125,13 +124,6 @@ describe('4 · Sports cards and Multiview', () => {
   });
 });
 
-describe('11 · the 4K offer only where there is another version', () => {
-  it('Best quality (8K) → the Play-now lane; on the Play-now lane there is nothing to switch to', () => {
-    expect(fourKOffer({ titleId: 'm 1', lane: 'best', qualityPath: { offer: 'request-4k' } })).toEqual({ path: '/play/m%201?lane=now' });
-    expect(fourKOffer({ titleId: 'm', lane: 'now', qualityPath: { offer: 'request-4k' } })).toBeNull();
-    expect(fourKOffer({ titleId: 'm', lane: 'best', qualityPath: {} })).toBeNull();
-  });
-});
 
 describe('3 / 11 · trailer button, notification links, admin scope', () => {
   it('the Trailer button only for a known trailer', () => {

@@ -152,7 +152,7 @@ export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d:
     let session: PlaybackSession;
     try {
       session = await catalog.play(s, b.titleId, {
-        episodeId: b.episodeId, download: true, maxBitrateMbps: DOWNLOAD_QUALITY[quality].mbps, caps: (b.caps as never) ?? ({ h264: true, aac: true } as never), clientClass: (b.clientClass as never) ?? 'chromium', audioLang: b.audioLang, lane: 'now',
+        episodeId: b.episodeId, download: true, maxBitrateMbps: DOWNLOAD_QUALITY[quality].mbps, caps: (b.caps as never) ?? ({ h264: true, aac: true } as never), clientClass: (b.clientClass as never) ?? 'chromium', audioLang: b.audioLang,
       });
     } catch (e) {
       throw e;

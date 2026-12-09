@@ -81,7 +81,7 @@ export function janitorConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Jani
 }
 
 export interface ArrInstance {
-  /** "radarr", "radarr4k", "sonarr", "sonarr4k" */
+  /** "radarr", "sonarr" */
   name: string;
   kind: 'radarr' | 'sonarr';
   e: ArrEndpoint;

@@ -22,17 +22,12 @@ checked by a test), including `SubtitleCodecNotSupported` (a burned-in subtitle 
 and `ContainerBitrateExceedsLimit`. The device profile sets `BreakOnNonKeyFrames` only where jellyfin-web does (Apple and
 hls.js/MSE; never for Tizen's native HLS player) and carries `VideoProfile`/`VideoLevel`/`VideoBitDepth` conditions.
 
-### Two versions per title
+### One version per title
 
-*Play now* (default) is the 4K WEB-DL with E-AC-3 Atmos (~15–25 Mbps) from the normal
-Radarr/Sonarr. *Best quality* is the 4K remux with lossless TrueHD Atmos / DTS-HD MA, requested through Seerr's **4K server**
-(`is4k: true`). The 4K server imports into its own library, so one TMDB id maps to **two Jellyfin items**; the BFF keeps a
-list per TMDB id and picks by lane, never by bitrate: Best → Seerr's `jellyfinMediaId4k`, else the item under
-`LIBRARY_4K_PATHS`; Play now → `jellyfinMediaId`, else the item outside those paths. Best never falls back to the Play-now
-copy (Play on that lane answers "The Best-quality version is not on the NAS yet", and the lane shows Seerr's 4K status). Send to Shield uses the same lane. The title page shows both with format, size
-and average/peak bitrate. Choosing Best quality on a device that can't pass lossless audio explains *"Lossless audio needs
-a player like a Shield; on this TV you'll get E-AC-3 Atmos"* and offers **Send to Shield** (Jellyfin remote-session
-handoff at the current position).
+Each title has one version: whatever the arrs' quality profile grabbed (4K first, see `deploy/truenas/best-quality-profile.py`).
+Requests always go to Seerr's regular server (`is4k: false`). One TMDB id maps to the Jellyfin items for it; the BFF
+plays Seerr's `jellyfinMediaId`, else the first item. (The old second "Best quality" lane on a separate 4K server, and
+the "Default version" setting, were removed in Dec 2026: no install has that server.)
 
 ### Server-side pre-buffering (warming)
 

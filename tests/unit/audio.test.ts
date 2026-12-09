@@ -143,17 +143,16 @@ describe('8K', () => {
     expect([cond(tizen, 'Width'), cond(tizen, 'Height')]).toEqual(['3840', '2160']);
     expect([cond(tizen8k, 'Width'), cond(tizen8k, 'Height')]).toEqual(['7680', '4320']);
   });
-  it('an 8K file on a 4K TV is a (heavy) transcode and the quality path says so and offers the 4K version; on an 8K TV it direct-plays', () => {
+  it('an 8K file on a 4K TV is a (heavy) transcode and the quality path says so; on an 8K TV it direct-plays', () => {
     const on4k = planPlayback(src8k, tizen);
     expect(on4k.decision).toBe('transcode');
     expect(on4k.reasons).toContain('VideoResolutionNotSupported');
     const q = describeQualityPath(src8k, on4k, tizen);
-    expect(q.offer).toBe('request-4k');
     expect(q.line).toMatch(/8K file on a 4K screen/);
     expect(q.why[0]).toMatch(/scale 8K down in real time/);
     const on8k = planPlayback(src8k, tizen8k);
     expect(on8k.decision).toBe('direct');
-    expect(describeQualityPath(src8k, on8k, tizen8k).offer).toBeUndefined();
+    expect(describeQualityPath(src8k, on8k, tizen8k).warning).toBeUndefined();
     expect(resLabel(7680)).toBe('4320p (8K)');
   });
   it('direct-play audio list per class declares every format the class plays', () => {

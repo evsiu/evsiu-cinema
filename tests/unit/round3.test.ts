@@ -1,4 +1,4 @@
-// Round 3 unit tests: TmdbIndex lane resolution, PGS parsing (cross-checked against ffmpeg's decoder), the warmer's
+// Round 3 unit tests: TmdbIndex item pick, PGS parsing (cross-checked against ffmpeg's decoder), the warmer's
 // bounds, bounded pre-warm memory, O(1) typeahead indexing, and the hot-path helpers.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -21,25 +21,16 @@ const hasFfmpeg = (() => {
   }
 })();
 
-describe('TmdbIndex: lanes by Seerr pointer / library root, never by size', () => {
-  const idx = new TmdbIndex(new Map([['movie:1', [{ id: 'webdl', path: '/media/movies/A.mkv' }, { id: 'remux', path: '/media/movies-4k/A.mkv' }]]]), ['/media/movies-4k']);
-  it('Seerr pointers win', () => {
-    expect(idx.forLane('movie:1', 'best', { jellyfinMediaId: 'webdl', jellyfinMediaId4k: 'remux' })).toBe('remux');
-    expect(idx.forLane('movie:1', 'now', { jellyfinMediaId: 'webdl', jellyfinMediaId4k: 'remux' })).toBe('webdl');
+describe('TmdbIndex: the item Seerr points at, else the first copy', () => {
+  const idx = new TmdbIndex(new Map([['movie:1', [{ id: 'a', path: '/media/movies/A.mkv' }, { id: 'b', path: '/media/movies2/A.mkv' }]]]));
+  it('Seerr\'s pointer wins when Jellyfin has it', () => {
+    expect(idx.pick('movie:1', { jellyfinMediaId: 'b' })).toBe('b');
+    expect(idx.pick('movie:1', { jellyfinMediaId: 'gone' })).toBe('a');
   });
-  it('without pointers the 4K library root decides', () => {
-    expect(idx.forLane('movie:1', 'best')).toBe('remux');
-    expect(idx.forLane('movie:1', 'now')).toBe('webdl');
-    expect(idx.get('movie:1')).toBe('webdl');
-  });
-  it('Best never falls back to the Play-now copy', () => {
-    const one = new TmdbIndex(new Map([['movie:2', [{ id: 'only', path: '/media/movies/B.mkv' }]]]), ['/media/movies-4k']);
-    expect(one.forLane('movie:2', 'best')).toBeUndefined();
-    expect(one.forLane('movie:2', 'now')).toBe('only');
-    // two items, no roots configured, Seerr knows the standard one → the other is the 4K copy
-    const two = new TmdbIndex(new Map([['movie:3', [{ id: 'a' }, { id: 'b' }]]]));
-    expect(two.forLane('movie:3', 'best', { jellyfinMediaId: 'a' })).toBe('b');
-    expect(two.forLane('movie:3', 'best')).toBeUndefined();
+  it('without a pointer, the first copy', () => {
+    expect(idx.pick('movie:1')).toBe('a');
+    expect(idx.get('movie:1')).toBe('a');
+    expect(new TmdbIndex().pick('movie:9', { jellyfinMediaId: 'x' })).toBe('x');
   });
 });
 

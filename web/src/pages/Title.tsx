@@ -286,7 +286,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
         setNotifying(false);
         toast('We won’t notify you about this one', 'info');
       } else {
-        const how = await notifier.notifyWhenReady!(t, { lane: 'now' });
+        const how = await notifier.notifyWhenReady!(t);
         setNotifying(true);
         toast(how === 'push' ? `We’ll notify this device when ${t.title} is ready` : `We’ll let you know in the app when ${t.title} is ready`, 'ok');
       }

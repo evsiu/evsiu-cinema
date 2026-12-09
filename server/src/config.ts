@@ -30,8 +30,6 @@ export interface Config {
   serverName: string;
   /** origins allowed to call the API cross-origin (packaged Tizen app = "null" / file://) */
   corsOrigins: string[];
-  /** path prefixes (as Jellyfin sees them) of the libraries Seerr's 4K server imports into, e.g. /media/movies-4k */
-  library4kPaths: string[];
   /** video through a Cloudflare Tunnel: blocked by default (Cloudflare ToS, and it would ride the home upload) */
   tunnelStreaming: 'block' | 'allow';
   /** profile list + login through the tunnel only behind Cloudflare Access (Cf-Access-Authenticated-User-Email) */
@@ -114,7 +112,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     version: env.APP_VERSION ?? '0.1.0',
     serverName: env.SERVER_NAME ?? 'evsiu',
     corsOrigins: (env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
-    library4kPaths: (env.LIBRARY_4K_PATHS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     tunnelStreaming: env.TUNNEL_STREAMING === 'allow' ? 'allow' : 'block',
     requireAccessOnTunnel: env.REQUIRE_ACCESS_ON_TUNNEL !== 'false',
     tunnelHosts: (env.TUNNEL_HOSTS ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),

@@ -405,7 +405,7 @@ describe('No whole-show fetch (Edison, 8 Dec): a show / season request without a
     const seerrPosts = () => fakes.calls.filter((c) => c.server === 'seerr' && c.method === 'POST' && c.path === '/api/v1/request').length;
     const base = seerrPosts();
     (catalog as unknown as { getEpisode: unknown }).getEpisode = async (...a: Parameters<typeof catalog.getEpisode>) => {
-      order.push(`episode ${a[2]} (${a[4]})`);
+      order.push(`episode ${a[2]} (${a[3]})`);
       return real(...a);
     };
     let status = 0;
@@ -425,7 +425,7 @@ describe('No whole-show fetch (Edison, 8 Dec): a show / season request without a
   });
   it('the whole show: S1E1 only (nothing watched yet), no Seerr request; the audit says what it became', async () => {
     reset();
-    const r = await run({ titleId: 'tmdb-tv-900101', lane: 'now' });
+    const r = await run({ titleId: 'tmdb-tv-900101' });
     expect(r.order).toEqual(['episode tmdbep-900101-1-1 (get)']);
     expect(r.seerr).toBe(0);
     expect(catalog.state.audit.list({ limit: 20 }).find((x) => x.action === 'request.show-as-episode')).toMatchObject({ target: 'tmdbep-900101-1-1', ok: true });

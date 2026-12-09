@@ -1,4 +1,4 @@
-// Round 2: quality lanes, smart start, pre-warming, typeahead and the Apple TV parity features (MockSource, Chromium).
+// Round 2: one version per title, smart start, pre-warming, typeahead and the Apple TV parity features (MockSource, Chromium).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 
@@ -123,8 +123,8 @@ test('smart start: VBR-aware plans — WEB-DL plays at once on 22 Mbps, remux ge
   await waitPlaying(page);
   expect(await page.evaluate(() => (window as unknown as { __evsiuSmart: { mode: string; bottleneck: string } }).__evsiuSmart)).toMatchObject({ mode: 'now', bottleneck: 'ingest' });
 
-  // the 58 Mbps remux (Best quality) over the same line needs a real head start, counted in bytes cached on the NAS
-  await page.goto('/play/m-meridian?restart=1&lane=best');
+  // a 130 Mbps 8K remux over the same line needs a real head start, counted in bytes cached on the NAS
+  await page.goto('/play/m-temple?restart=1');
   const card = page.getByTestId('smart-start');
   await expect(card).toBeVisible();
   // the screen fills the player (a stray position:relative once shrank it to the card's own height: a band across the top of the TV)
@@ -314,7 +314,7 @@ test('phone as remote + handoff, Watch Together across two tabs, glass lite togg
   await openMore(page);
   await page.getByTestId('vp-send').click();
   await page.getByTestId('send-dev-s95').click();
-  await expect.poll(() => remoteLog(page)).toContainEqual(expect.stringMatching(/^dev-s95:handoff:m-meridian@\d+:now$/));
+  await expect.poll(() => remoteLog(page)).toContainEqual(expect.stringMatching(/^dev-s95:handoff:m-meridian@\d+$/));
 
   await page.goto('/settings');
   await page.getByTestId('setting-glass').click(); // auto → full

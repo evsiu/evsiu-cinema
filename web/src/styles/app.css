@@ -2502,68 +2502,6 @@ html.glass-lite .land-play {
   to { opacity: 1; }
 }
 
-/* quality lanes on the title page */
-.lanes {
-  display: flex;
-  gap: 1.2rem;
-  padding: 0 var(--gutter);
-  margin: 0 0 1.8rem;
-  flex-wrap: wrap;
-}
-.lane {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  min-width: 17rem;
-  max-width: 24rem;
-  padding: 1rem 1.2rem;
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
-  cursor: pointer;
-  transition: transform var(--t-focus) var(--ease);
-}
-.lane::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 2px var(--ink);
-  opacity: 0;
-  transition: opacity var(--t-focus);
-  pointer-events: none;
-}
-html.kbd .lane.is-focused,
-.lane:hover {
-  transform: translateY(-2px);
-}
-html.kbd .lane.is-focused::after,
-.lane:focus-visible::after {
-  opacity: 1;
-}
-.lane-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-}
-.lane-label {
-  font-weight: 400;
-}
-.lane-spec {
-  color: var(--ink2);
-  font-size: 0.92rem;
-}
-.lane-meta {
-  font-size: 0.8rem;
-  color: var(--ink3, var(--ink2));
-}
-.lane-note {
-  margin-top: 0.3rem;
-  font-size: 0.82rem;
-  color: var(--wait);
-}
 .title-collection {
   padding: 0 var(--gutter);
   margin: -0.8rem 0 1.6rem;
@@ -2878,10 +2816,6 @@ html.kbd .remote-btn.is-focused {
 @media (max-width: 720px) {
   .vp-cast {
     grid-template-columns: 1fr;
-  }
-  .lane {
-    min-width: 0;
-    width: 100%;
   }
   .vp-status {
     display: none;

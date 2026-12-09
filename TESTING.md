@@ -137,7 +137,7 @@ document is published on developer.themoviedb.org, which isn't reachable here, a
 
 | # | Fix | Test(s) that would have caught it |
 |---|---|---|
-| H1 | One TMDB id → list of Jellyfin items; Best = `jellyfinMediaId4k` / 4K library root, Play now = `jellyfinMediaId`; never by bitrate; Send to Shield uses the lane | `round3.test.ts` (contract) *Play now plays jellyfinMediaId, Best plays jellyfinMediaId4k*, *LIBRARY_4K_PATHS picks… a missing 4K copy is a 409*; `round3.test.ts` (unit) TmdbIndex ×3 — fakes carry two items per TMDB id |
+| H1 | One TMDB id → list of Jellyfin items; plays Seerr's `jellyfinMediaId`, else the first item; never by bitrate (the old Best/4K lane is gone) | `round3.test.ts` (contract) *the item Seerr points at (jellyfinMediaId) plays…*; `round3.test.ts` (unit) *TmdbIndex: the item Seerr points at, else the first copy* |
 | H2 | Server-side warming through the read-only rclone mount (bounded jobs, ahead-of-playback cap, cancel on stop, traversal refused); countdown in warmed bytes; hls.js 60 s / 120 MB | unit *Warmer reads from the play position…*, *queues beyond maxJobs; refuses paths outside the roots and traversal*; contract *play starts warming the remote file…*; e2e smart start (byte-counted "X of Y MB cached on the NAS") |
 | H3 | R = min(R_ingest, R_client); passive samples incl. aborted ranges; reset per play; first play waits for the measurement | contract *a slower client link becomes the bottleneck*, *a range request the player abandons half-way still counts*; unit *EWMA… partial transfers count; reset per play* |
 | H4 | Real VBR from ffprobe packet sizes; S = worst window; average × 1.1 while unknown; never auto-transcode | `smartstart.test.ts` (15): two regressions (WEB-DL on 22 Mbps; 65 Mbps remux on 94 Mbps), fast-check properties over VBR traces / varying R / finite client buffer (no underrun, bounded over-buffering), choice-not-transcode; unit ffprobe CSV parsing + a real ffprobe run on the test reel |
@@ -219,7 +219,7 @@ for Jellyfin and Seerr and record every request. The real BFF (`buildApp`, real 
 | Flow | Asserted |
 |---|---|
 | DeviceProfile → PlaybackInfo | for each client class the `POST /Items/{id}/PlaybackInfo` body carries the class's profile (Tizen: TS HLS, `eac3,ac3,aac` transcode audio, no TrueHD/DTS DirectPlay, `VideoRangeType` without `DOVI`, `MaxStreamingBitrate` 94 000 000); flat probe results accepted; smart-start "lower quality" lowers `MaxStreamingBitrate`. `profile-sdk.test.ts`: every enum value in every generated profile is a member of the SDK's `DlnaProfileType`, `MediaStreamProtocol`, `EncodingContext`, `ProfileConditionType/Value`, `CodecType`, `SubtitleDeliveryMethod`, `VideoRangeType` enums, and the object type-checks as the SDK's `DeviceProfile` |
-| quality lanes | Best quality → `POST /api/v1/request {…,"is4k":true}`; status polls read `mediaInfo.status4k`/`jellyfinMediaId4k`; movie detail exposes both lanes with format/size/bitrates |
+| one version | every request is `POST /api/v1/request {…,"is4k":false}` (a stray `lane=best` changes nothing); title detail has no lanes |
 | pre-warming | first title-page look sends one Play-now request, repeats are deduped (no second Seerr call), titles on the NAS are skipped, next-episode pre-request asks for that season only, bursts are rate-limited |
 | remote / handoff | `GET /Sessions?controllableByUserId=…&activeWithinSeconds=960` → devices (Shield flagged lossless); `POST /Sessions/{id}/Playing/PlayPause` and `/Playing/Seek?seekPositionTicks=`; handoff = `POST /Sessions/{id}/Playing?playCommand=PlayNow&itemIds=…&startPositionTicks=…&mediaSourceId=` (Best lane → 4K source) |
 | Watch Together | `/SyncPlay/List`, `/SyncPlay/New {GroupName}`, `/SyncPlay/Join {GroupId}`, `/SyncPlay/SetNewQueue {PlayingQueue, PlayingItemPosition, StartPositionTicks}`, `/SyncPlay/Pause`, `/Unpause`, `/Seek {PositionTicks}`, `/Leave`, each with the user token and a **per-login DeviceId** (SyncPlay keys sessions by device, so two people on the BFF must not share one) |
@@ -266,9 +266,8 @@ The tests run against the **production build**. `/opt/pw-browsers` Chromium matc
 11. PWA: manifest (standalone), every icon, `sw.js` and `/api/config` are served.
 
 **Rounds 2–3 (`round2.spec.ts`, 9 tests, project `mock`).**
-1. **Lanes:** The Long Meridian shows *Play now* and *Best quality* with format, GB and bitrates; Best says "Lossless audio
-   needs a player like a Shield"; choosing it opens the explainer ("…you'll get E-AC-3 Atmos/AAC 5.1"); **Send to Shield**
-   records `handoff:m-meridian@<pos>:best`; the collection link opens the Meridian Cycle page with both films.
+1. **One version:** the title page shows no Versions / quality lanes; the "..." menu carries audio + subtitles; the
+   collection link opens the Meridian Cycle page with both films.
 2. **Player parity:** quality-path line in the top bar and info panel, **Why?** list; chapters panel seeks to Act two;
    **What did they say?** jumps back ≥ 8 s and shows subtitles; speed 1.5×; **Enhance Dialogue** builds the Web Audio graph
    (+7 dB presence); sleep timer 15 min; **Who's on screen** lists the cast.

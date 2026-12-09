@@ -31,7 +31,7 @@ beforeAll(async () => {
   const cacheDir = mkdtempSync(join(tmpdir(), 'evsiu-r6-'));
   const built = await buildApp(loadConfig({
     MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key',
-    TMDB_IMAGE_BASE: `${fakes.seerrUrl}/t/p`, CACHE_DIR: cacheDir, WEB_DIR: '/nonexistent', HEADSTORE: 'off', LIBRARY_4K_PATHS: '/mnt/media/movies-4k', FIRST_RANGE_MB: '0.25',
+    TMDB_IMAGE_BASE: `${fakes.seerrUrl}/t/p`, CACHE_DIR: cacheDir, WEB_DIR: '/nonexistent', HEADSTORE: 'off', FIRST_RANGE_MB: '0.25',
   }));
   app = built.app;
   catalog = built.catalog!;
@@ -78,17 +78,16 @@ describe('8K and 4K versions of one title', () => {
     Id: 'x', Name: 'Two versions', Type: 'Movie',
     MediaSources: [v('s8k', '/mnt/media/movies-4k/X/X - 8K.mkv', 7680), v('s4k', '/mnt/media/movies-4k/X/X - Remux-2160p.mkv', 3840), v('s1080', '/mnt/media/movies/X/X - WEB-1080p.mkv', 1920)],
   };
-  type Pick = (it: unknown, lane: 'now' | 'best', caps?: unknown) => string | undefined;
-  const pick = () => (catalog as unknown as { sourceForLane: Pick }).sourceForLane.bind(catalog);
-  it('a 4K TV gets the 4K version of the Best lane, an 8K TV the 8K one; Play now stays in the regular library', () => {
-    expect(pick()(item, 'best', capsFromProbe('tizen', {}))).toBe('s4k');
-    expect(pick()(item, 'best', capsFromProbe('tizen', { uhd8k: true }))).toBe('s8k');
-    expect(pick()(item, 'best', shieldCaps())).toBe('s4k');
-    expect(pick()(item, 'now', capsFromProbe('tizen', {}))).toBe('s1080');
+  type Pick = (it: unknown, caps?: unknown) => string | undefined;
+  const pick = () => (catalog as unknown as { sourceFor: Pick }).sourceFor.bind(catalog);
+  it('a 4K TV gets the largest version it decodes (4K), never the NAS scaling 8K down; an 8K TV takes Jellyfin\'s own pick', () => {
+    expect(pick()(item, capsFromProbe('tizen', {}))).toBe('s4k');
+    expect(pick()(item, capsFromProbe('tizen', { uhd8k: true }))).toBeUndefined();
+    expect(pick()(item, shieldCaps())).toBe('s4k');
   });
-  it('only an 8K file: it is chosen (the quality path then warns and offers the 4K version)', () => {
+  it('only an 8K file: Jellyfin\'s own pick (the quality path then warns)', () => {
     const only8k = { ...item, MediaSources: [item.MediaSources[0]] };
-    expect(pick()(only8k, 'best', capsFromProbe('tizen', {}))).toBeUndefined(); // single source: Jellyfin's own pick
+    expect(pick()(only8k, capsFromProbe('tizen', {}))).toBeUndefined();
   });
 });
 

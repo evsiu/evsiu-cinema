@@ -63,13 +63,13 @@ describe('native bridge', () => {
   it('reports progress and goes to the next episode with flow=1 after an autoplayed end', () => {
     install();
     const nav = vi.fn();
-    bridge.handOffToNative(session(), source, nav as never, opts({ lane: 'now' }));
+    bridge.handOffToNative(session(), source, nav as never, opts());
     emit({ type: 'start' });
     emit({ type: 'progress', positionSec: 20 });
     expect(source.reportPlayback).toHaveBeenCalledWith(expect.anything(), 20, 'progress');
     emit({ type: 'ended', next: { titleId: 'show', episodeId: 'e2' }, auto: true });
     emit({ type: 'closed' });
-    expect(nav).toHaveBeenCalledWith('/play/show?episode=e2&flow=1&lane=now', { replace: true });
+    expect(nav).toHaveBeenCalledWith('/play/show?episode=e2&flow=1', { replace: true });
   });
 
   it('counts autoplayed episodes toward Still watching and a Yes starts the count again', () => {

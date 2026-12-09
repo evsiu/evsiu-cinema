@@ -1,4 +1,5 @@
-// Settings > Voice (Alexa): the set-up state from GET /api/alexa/status, and Unlink. Hidden when the source has no BFF (the demo).
+// Settings > Voice (Alexa): the set-up state from GET /api/alexa/status, and Unlink. Hidden when the source has no BFF (the demo)
+// or the server has no Alexa set-up at all (nothing here would do anything).
 import { useEffect, useState } from 'react';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -22,7 +23,7 @@ export function VoiceSettings() {
       off = true;
     };
   }, [api, n]);
-  if (!st) return null;
+  if (!st || !st.requested) return null;
   return (
     <section className="settings-section" id="voice" data-testid="voice-settings">
       <h2 className="row-title">Voice (Alexa)</h2>

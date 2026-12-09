@@ -1068,16 +1068,12 @@ html.kbd .btn-text.is-focused,
   color: var(--ink);
   padding-top: 1.1rem;
 }
-.title-section .lanes,
 .title-section .title-collection,
 .title-section .season-picker {
   margin-left: var(--gutter);
   margin-right: var(--gutter);
   padding-left: 0;
   padding-right: 0;
-}
-.title-section .lanes {
-  margin-top: 0.9rem;
 }
 .title-section .season-picker {
   margin-top: 0.9rem;

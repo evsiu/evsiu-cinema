@@ -12,7 +12,7 @@
 import { effectivePrefs, startSubtitleTrack, subtitleLangFor } from '../../../shared/title-prefs';
 import type { NavigateFunction } from 'react-router-dom';
 import type { MediaCaps } from '../../../shared/quality/caps';
-import type { AdInfo, CinemaSource, Lane, LiveChannel, PlaybackSession, Settings, Track } from '../../../shared/types';
+import type { AdInfo, CinemaSource, LiveChannel, PlaybackSession, Settings, Track } from '../../../shared/types';
 import { liveAdsActive, liveNativeBlock } from './liveGate';
 import { guideSnapshot, logoUrl, nativeProgram, recordToggle } from './liveCtl';
 import { isSportsLive } from '../../../shared/sports-ads';
@@ -71,7 +71,6 @@ export interface NativeHandoffOpts {
   askResume: boolean;
   /** arrived by Next episode / autoplay */
   flow: boolean;
-  lane?: Lane;
   settings: Pick<Settings, 'autoplayNext' | 'stillWatchingAfter' | 'subtitleSize' | 'subtitleStyle' | 'prepareNext'>;
   /** the audio language to start on (shared/title-prefs effectivePrefs) */
   audioLang?: string;
@@ -369,7 +368,6 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   // "Prepare the next episode" (default On): the native player's clock drives it, as the web player's does in Player.tsx
   const ahead = s.live ? null : nativeNextAhead(source, s, opts?.settings.prepareNext !== false);
   const report = (pos: number, ev: 'start' | 'progress' | 'pause' | 'stop') => void source.reportPlayback(s, pos, ev).catch(() => {});
-  const lane = opts?.lane ? `&lane=${opts.lane}` : '';
   const answer = (o: object) => {
     try {
       n.liveUpdate?.(JSON.stringify(o));
@@ -466,10 +464,10 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
           if (reset) nativeStreak = 0;
           else if (auto) nativeStreak++;
           else nativeStreak = 0;
-          nav(`/play/${encodeURIComponent(next.titleId)}?episode=${encodeURIComponent(next.episodeId)}&flow=1${lane}`, { replace: true });
+          nav(`/play/${encodeURIComponent(next.titleId)}?episode=${encodeURIComponent(next.episodeId)}&flow=1`, { replace: true });
         } else if (prev) {
           nativeStreak = 0;
-          nav(`/play/${encodeURIComponent(prev.titleId)}?episode=${encodeURIComponent(prev.episodeId)}&restart=1${lane}`, { replace: true });
+          nav(`/play/${encodeURIComponent(prev.titleId)}?episode=${encodeURIComponent(prev.episodeId)}&restart=1`, { replace: true });
         } else {
           nativeStreak = 0;
           nav(-1);

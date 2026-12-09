@@ -225,7 +225,7 @@ export interface BlocklistRow {
 
 export interface PrefilterRequest {
   kind: 'sonarr' | 'radarr';
-  /** the arr instance name (memory is per app: "sonarr", "sonarr4k") */
+  /** the arr instance name (memory is per app, e.g. "sonarr") */
   app: string;
   e: ArrEndpoint;
   /** Sonarr series id (the memory scope); unused for movies */

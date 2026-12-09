@@ -18,22 +18,21 @@ describe('request coalescing in LiveCatalog.request', () => {
   const s = { userId: 'u1' };
   it('a double click / client retry 6 s later runs one Get; the second answer is the fresh status', async () => {
     const { self, requestNow, episodeStatus } = mk();
-    const a = proto.request!.call(self, s, 'tmdb-tv-1', undefined, 'now', 'tmdbep-1-1-2');
-    const b = proto.request!.call(self, s, 'tmdb-tv-1', undefined, 'now', 'tmdbep-1-1-2');
+    const a = proto.request!.call(self, s, 'tmdb-tv-1', undefined, 'tmdbep-1-1-2');
+    const b = proto.request!.call(self, s, 'tmdb-tv-1', undefined, 'tmdbep-1-1-2');
     await Promise.all([a, b]);
     expect(requestNow).toHaveBeenCalledTimes(1);
     expect(episodeStatus).toHaveBeenCalledTimes(1);
   });
-  it('another person, another episode or another lane is a different request; forgetting (Ready / cancel) allows a new one', async () => {
+  it('another person, or another episode is a different request; forgetting (Ready / cancel) allows a new one', async () => {
     const { self, requestNow } = mk();
-    await proto.request!.call(self, s, 'tmdb-tv-1', undefined, 'now', 'tmdbep-1-1-2');
-    await proto.request!.call(self, { userId: 'u2' }, 'tmdb-tv-1', undefined, 'now', 'tmdbep-1-1-2');
-    await proto.request!.call(self, s, 'tmdb-tv-1', undefined, 'now', 'tmdbep-1-1-3');
-    await proto.request!.call(self, s, 'tmdb-tv-1', undefined, 'best', 'tmdbep-1-1-2');
+    await proto.request!.call(self, s, 'tmdb-tv-1', undefined, 'tmdbep-1-1-2');
+    await proto.request!.call(self, { userId: 'u2' }, 'tmdb-tv-1', undefined, 'tmdbep-1-1-2');
+    await proto.request!.call(self, s, 'tmdb-tv-1', undefined, 'tmdbep-1-1-3');
+    expect(requestNow).toHaveBeenCalledTimes(3);
+    proto.forgetRequest!.call(self, 'u1', 'tmdb-tv-1', 'tmdbep-1-1-2');
+    await proto.request!.call(self, s, 'tmdb-tv-1', undefined, 'tmdbep-1-1-2');
     expect(requestNow).toHaveBeenCalledTimes(4);
-    proto.forgetRequest!.call(self, 'u1', 'tmdb-tv-1', 'now', 'tmdbep-1-1-2');
-    await proto.request!.call(self, s, 'tmdb-tv-1', undefined, 'now', 'tmdbep-1-1-2');
-    expect(requestNow).toHaveBeenCalledTimes(5);
   });
 });
 

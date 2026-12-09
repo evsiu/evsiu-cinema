@@ -2,8 +2,7 @@
 // timeout, short caches so a page polling every 2–10 s costs Radarr/Sonarr ~1 request per resource per 3 s.
 // Endpoints and query parameters as in contracts/radarr-openapi.json / sonarr-openapi.json (tests/contract/arr.test.ts).
 //
-// Config: RADARR_URL / RADARR_API_KEY and SONARR_URL / SONARR_API_KEY (the same as the keep tag), plus optional
-// RADARR_4K_URL / RADARR_4K_API_KEY and SONARR_4K_URL / SONARR_4K_API_KEY for the Best-quality lane's servers.
+// Config: RADARR_URL / RADARR_API_KEY and SONARR_URL / SONARR_API_KEY (the same as the keep tag).
 import { episodeGate, movieGate, type RadarrMovieDates, type SonarrEpisodeDates } from '../../../shared/release-gate';
 import type { ArrCommand, ArrHealth, ArrHistoryItem, ArrQueueItem, ArrSnapshot } from '../../../shared/prepare-stage';
 
@@ -14,8 +13,6 @@ export interface ArrEndpoint {
 export interface ArrStatusConfig {
   radarr?: ArrEndpoint;
   sonarr?: ArrEndpoint;
-  radarr4k?: ArrEndpoint;
-  sonarr4k?: ArrEndpoint;
 }
 
 const ep = (url?: string, key?: string): ArrEndpoint | undefined => (url && key ? { url: url.replace(/\/$/, ''), apiKey: key } : undefined);
@@ -24,8 +21,6 @@ export function arrStatusConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Ar
   return {
     radarr: ep(env.RADARR_URL, env.RADARR_API_KEY),
     sonarr: ep(env.SONARR_URL, env.SONARR_API_KEY),
-    radarr4k: ep(env.RADARR_4K_URL, env.RADARR_4K_API_KEY),
-    sonarr4k: ep(env.SONARR_4K_URL, env.SONARR_4K_API_KEY),
   };
 }
 
@@ -100,8 +95,8 @@ export class ArrStatus {
    * what Radarr (movie) or Sonarr (tv) know about this TMDB id right now; null when that app isn't configured.
    * THROWS (ArrReadError) when a core read fails (timeout, network, 4xx/5xx): that is "not known right now", never an empty queue.
    */
-  async snapshot(kind: 'movie' | 'tv', tmdbId: number, lane: 'now' | 'best' = 'now', episode?: { season: number; episode: number }): Promise<ArrSnapshot | null> {
-    const e = kind === 'movie' ? (lane === 'best' ? this.cfg.radarr4k : undefined) ?? this.cfg.radarr : (lane === 'best' ? this.cfg.sonarr4k : undefined) ?? this.cfg.sonarr;
+  async snapshot(kind: 'movie' | 'tv', tmdbId: number, episode?: { season: number; episode: number }): Promise<ArrSnapshot | null> {
+    const e = kind === 'movie' ? this.cfg.radarr : this.cfg.sonarr;
     if (!e) return null;
     const health = this.soft<ArrHealth[]>(e, '/api/v3/health', {}, 30_000, []);
     const commands = this.soft<(ArrCommand & { body?: Record<string, unknown> })[]>(e, '/api/v3/command', {}, 3000, []);

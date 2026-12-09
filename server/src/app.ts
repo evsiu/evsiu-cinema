@@ -32,7 +32,7 @@ import { resolveClientClass, type ClientClass } from '../../shared/quality/caps'
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
 import type { PrepareCancelBody, PrewarmBody, ResolveBody, StatusResponse } from '../../shared/api';
 import { parseTitleId } from './catalog/map';
-import type { Lane, RemoteCommand } from '../../shared/types';
+import type { RemoteCommand } from '../../shared/types';
 import { JellyfinAdapter } from './upstream/jellyfin';
 import { Warmer, warmConfigFromEnv } from './playback/warm';
 import { SeerrClient, seerrOptionsFromEnv } from './upstream/seerr';
@@ -84,7 +84,6 @@ import { itemKeyOf } from './pipeline/release-ledger';
 import { ReadyProbe, readyProbeConfigFromEnv } from './pipeline/ready-probe';
 import { IntegrityVerifier, integrityConfigFromEnv } from './pipeline/integrity';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './pipeline/janitor';
-import { arrStatusConfigFromEnv } from './arr/arrstatus';
 import { parseRange } from './playback/headstore';
 import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
@@ -871,19 +870,18 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return { ok: true };
   });
   app.post<{ Body: RequestBody }>(API.request, async (req) => {
-    r8?.trackStart(req.body.titleId, req.body.lane === 'best' ? 'best' : 'now', req.body.episodeId);
-    return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane, req.body.episodeId, typeof req.body.audioLang === 'string' && /^[a-z]{2,3}$/i.test(req.body.audioLang) ? req.body.audioLang.toLowerCase() : undefined);
+    r8?.trackStart(req.body.titleId, req.body.episodeId);
+    return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.episodeId, typeof req.body.audioLang === 'string' && /^[a-z]{2,3}$/i.test(req.body.audioLang) ? req.body.audioLang.toLowerCase() : undefined);
   });
-  app.get<{ Params: { id: string }; Querystring: { lane?: Lane; episode?: string; heal?: string; wait?: string; sig?: string } }>('/api/status/:id', async (req) => {
+  app.get<{ Params: { id: string }; Querystring: { episode?: string; heal?: string; wait?: string; sig?: string } }>('/api/status/:id', async (req) => {
     const s = session(req);
-    const lane = req.query.lane === 'best' ? 'best' : 'now';
     const read = (): Promise<StatusResponse> => {
       // round 9: one episode's state (Get → Searching → Adding to library → Ready)
       const heal = req.query.heal === '1';
       // a show asked for without an episode became one episode (no whole-show fetch): the Preparing screen's poll follows that episode
-      const episode = req.query.episode ?? (heal ? catalog.showStartFor(s.userId, req.params.id, lane) : undefined);
-      if (episode) return r8 ? r8.episodeStatus(s, req.params.id, episode, lane) : catalog.episodeStatus(s, req.params.id, episode, lane);
-      return r8 ? r8.status(s, req.params.id, lane, heal) : catalog.status(s, req.params.id, lane, heal);
+      const episode = req.query.episode ?? (heal ? catalog.showStartFor(s.userId, req.params.id) : undefined);
+      if (episode) return r8 ? r8.episodeStatus(s, req.params.id, episode) : catalog.episodeStatus(s, req.params.id, episode);
+      return r8 ? r8.status(s, req.params.id, heal) : catalog.status(s, req.params.id, heal);
     };
     // Long-poll (phase 2 item 4): ?wait=<seconds, ≤ 3>&sig=<what the client last saw>. When nothing changed since `sig`, the reply is held until
     // an arr event / AltMount completion / import wakes this item (or `wait` passes), so the client sees the change in milliseconds instead
@@ -903,10 +901,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const s = session(req);
     const b = req.body ?? ({} as PrepareCancelBody);
     if (typeof b.titleId !== 'string') throw new HttpError(400, 'Bad title id');
-    const lane: Lane = b.lane === 'best' ? 'best' : 'now';
-    const r = await catalog.cancelPrepare(s, b.titleId, typeof b.episodeId === 'string' ? b.episodeId : undefined, lane, { season: Number.isInteger(b.season) && (b.season as number) >= 0 ? b.season : undefined });
-    r8?.trackForget(s.userId, b.titleId, lane, typeof b.episodeId === 'string' ? b.episodeId : undefined);
-    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'prepare.cancel', target: `${b.titleId} ${b.episodeId ?? ''}`.trim(), ip: req.ip, ok: true, detail: { lane, ...(typeof b.season === 'number' ? { season: b.season } : {}), queueRemoved: r.queueRemoved, clientRemoved: r.clientRemoved ?? 0, filesDeleted: r.filesDeleted ?? (r.fileDeleted ? 1 : 0), kept: !!r.kept } });
+    const r = await catalog.cancelPrepare(s, b.titleId, typeof b.episodeId === 'string' ? b.episodeId : undefined, { season: Number.isInteger(b.season) && (b.season as number) >= 0 ? b.season : undefined });
+    r8?.trackForget(s.userId, b.titleId, typeof b.episodeId === 'string' ? b.episodeId : undefined);
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'prepare.cancel', target: `${b.titleId} ${b.episodeId ?? ''}`.trim(), ip: req.ip, ok: true, detail: { ...(typeof b.season === 'number' ? { season: b.season } : {}), queueRemoved: r.queueRemoved, clientRemoved: r.clientRemoved ?? 0, filesDeleted: r.filesDeleted ?? (r.fileDeleted ? 1 : 0), kept: !!r.kept } });
     return r;
   });
   // resolve-ahead: search + verify, never a download (the per-profile rate limit lives in resolve-ahead.ts)
@@ -921,7 +918,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get(API.index, async (req) => catalog.typeaheadIndex(session(req)));
   app.get(API.remoteDevices, async (req) => catalog.remoteDevices(session(req)));
   app.post<{ Params: { id: string }; Body: { command: RemoteCommand; seekSec?: number } }>('/api/remote/:id/command', async (req) => (await catalog.remoteCommand(session(req), req.params.id, req.body.command, req.body.seekSec), { ok: true }));
-  app.post<{ Params: { id: string }; Body: { titleId: string; episodeId?: string; startSec?: number; lane?: Lane } }>('/api/remote/:id/handoff', async (req) => (await catalog.handoff(session(req), req.params.id, req.body.titleId, req.body), { ok: true }));
+  app.post<{ Params: { id: string }; Body: { titleId: string; episodeId?: string; startSec?: number } }>('/api/remote/:id/handoff', async (req) => (await catalog.handoff(session(req), req.params.id, req.body.titleId, req.body), { ok: true }));
   app.get(API.together, async (req) => catalog.syncList(session(req)));
   app.post<{ Body: { name: string } }>(API.together, async (req) => catalog.syncCreate(session(req), req.body.name || 'Watch together'));
   app.post<{ Params: { id: string } }>('/api/together/:id/join', async (req) => {
@@ -1092,12 +1089,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   // ephemeral library: streamed titles leave the NAS once they've done their job (JANITOR=on|dry|off)
   {
-    const x = arrStatusConfigFromEnv();
     const arrs: ArrInstance[] = janitorArrs ?? [
       ...(cfg.keepTag.radarr ? [{ name: 'radarr', kind: 'radarr' as const, e: cfg.keepTag.radarr }] : []),
-      ...(x.radarr4k ? [{ name: 'radarr4k', kind: 'radarr' as const, e: x.radarr4k }] : []),
       ...(cfg.keepTag.sonarr ? [{ name: 'sonarr', kind: 'sonarr' as const, e: cfg.keepTag.sonarr }] : []),
-      ...(x.sonarr4k ? [{ name: 'sonarr4k', kind: 'sonarr' as const, e: x.sonarr4k }] : []),
     ];
     const cat = catalog;
     jan = new Janitor(janitorConfigFromEnv(), {

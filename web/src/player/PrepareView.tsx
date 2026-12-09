@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { prepareVerdict, type Stamped } from '../../../shared/prepare-budget';
 import { isNoRelease, isNotReleased, prepareNotice } from '../../../shared/prepare-stage';
 import { fmtBytes, fmtElapsed, fmtSpeed, measure, type Measure } from '../../../shared/prepare-eta';
-import type { Lane, PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
+import type { PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
 import { Icon } from '../components/Icon';
 import { Art, GlassLoader } from '../components/ui';
 import { STAGES, swarmProgressFrom } from '../fx/swarm';
@@ -84,8 +84,6 @@ function useLoaderSize(): number {
 interface Props {
   title: TitleDetail;
   /** "S1 · E3  Name" when it is one episode that is being fetched */
-  /** which lane was asked for (Play now / Best quality) */
-  lane?: Lane;
   episodeLabel?: string;
   events: PrepareEvent[];
   /** the same events with arrival times (time budget, shared/prepare-budget.ts) */

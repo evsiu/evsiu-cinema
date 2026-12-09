@@ -10,7 +10,6 @@
   --lg-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
 }
 .chip,
-.lane,
 .btn:not(.btn-primary),
 .vol-track-wrap {
   background: var(--lg-fill);
@@ -25,7 +24,6 @@
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .chip,
-  .lane,
   .btn:not(.btn-primary),
   .vol-track-wrap {
     background: rgba(40, 40, 48, 0.92);
@@ -33,19 +31,6 @@
 }
 
 /* ---------- How to Watch: lanes and playback preferences on one grid ---------- */
-.title-section .lanes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(17rem, 24rem));
-  align-items: stretch;
-  gap: 1rem;
-}
-.lane {
-  min-width: 0;
-  max-width: none;
-}
-.lane-meta {
-  margin-top: auto;
-}
 .playback-prefs {
   display: block;
   margin: 1.4rem var(--gutter) 0;
@@ -507,4 +492,4 @@ html[data-theme='light'] .amb, html.theme-day .amb { opacity: 0.22; }
 
 /* ---- batch 20: the Apple TV weight. Body copy, captions, secondary labels, synopsis text and list rows are Regular (400) on purpose;
    Medium (500) is for titles, headings and buttons only. (Roboto on a Fire TV ships 400 / 500 / 700: nothing here asks for 600+.) ---- */
-body, p, li, dd, td, small, .muted, .small, .page-sub, .card-caption, .title-overview, .overview, .tagline, .tile-sub, .smart-sub, .vp-sub, .vp-ttl-sub, .svc-sub, .ta-sub, .sg-sub, .sm-sub, .b4-sub, .f1h-sub, .tl-sub, .prepare-msg, .setting-label small, .setting, .setting-val, .notes li, .gp-sub, .gd-sub, .gd-ov, .lane-meta, .row-note, .ch-name, .ch-num, .step-label, .step-time, .prepare-numbers, .prepare-ep { font-weight: 400; }
+body, p, li, dd, td, small, .muted, .small, .page-sub, .card-caption, .title-overview, .overview, .tagline, .tile-sub, .smart-sub, .vp-sub, .vp-ttl-sub, .svc-sub, .ta-sub, .sg-sub, .sm-sub, .b4-sub, .f1h-sub, .tl-sub, .prepare-msg, .setting-label small, .setting, .setting-val, .notes li, .gp-sub, .gd-sub, .gd-ov, .row-note, .ch-name, .ch-num, .step-label, .step-time, .prepare-numbers, .prepare-ep { font-weight: 400; }

@@ -21,7 +21,6 @@ Every environment variable the BFF (`server/`) reads, with its default. In the f
 | `WARM_MAX_JOBS` / `WARM_CHUNK_MB` | `2` / `8` | concurrent warm jobs; sequential read size |
 | `VFS_CACHE_MAX_GB` | `200` | rclone `--vfs-cache-max-size`; warming stays ≤ 80 % of it ahead of playback |
 | `FFPROBE` | `ffprobe` | binary for VBR packet sizes (`off` = use average × margin only) |
-| `LIBRARY_4K_PATHS` | – | library roots of Seerr's 4K server (Best quality items) |
 | `PREWARM_DAILY_BUDGET` | `20` | background requests per day, all users |
 | `PREWARM_TAG_RADARR` / `PREWARM_TAG_SONARR` | – | tag ids added to pre-warm requests (for the Maintainerr rule) |
 | `TUNNEL_STREAMING` | `block` | `allow` to permit video through the Cloudflare tunnel (not recommended) |
