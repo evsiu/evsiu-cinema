@@ -412,33 +412,52 @@ void main(){
 
 // ---- production forms and glyphs (the approved subset of the lab: docs/notes/swarm-fx-integration-2026-11-06.md) -------------------------------------
 // check2 = the tick as two capsules; the glyph set is pause, hourglass, exclamation, question, cross, block, clock, drive (+ wifi-off for >= 200 px with a caption).
+// Glyphs are tuned against the real field (sum of r^2/d^2, iso 1), not as plain strokes: chained capsules add up, so outlines need thin strokes and trimmed joints.
 // No padlock (its body and shackle fuse into a bell) and no digit codes (support-style heroes only, not used by the app yet).
 const cap = (x: number, y: number, x2: number, y2: number, r: number, u = 0, c = 0): El => ({ x, y, x2, y2, r, u, c });
 const dot = (x: number, y: number, r: number, u = 0, c = 0): El => ({ x, y, r, u, c });
 const reg = (id: string, fn: Form['fn']) => {
   FORMS[id] = { dur: 1.5, hold: 0.9, handT: 0.8, fade: 1, grow: 0.6, fn };
 };
-const arcCaps = (cx: number, cy: number, R: number, a0: number, a1: number, n: number, r: number, u: number, c = 0): El[] => {
+// The shader sums r^2/d^2 per element, so where two capsules share an end the field doubles and the stroke bulges into a bead.
+// pathCaps pulls every joint apart by about 2r (TRIM r from each side): the two rounded ends then add up to the stroke's own width.
+const TRIM = 0.9;
+const pathCaps = (pts: [number, number][], r: number, u: number, closed = false, c = 0): El[] => {
   const out: El[] = [];
-  for (let k = 0; k < n; k++) {
-    const t0 = lerp(a0, a1, k / n), t1 = lerp(a0, a1, (k + 1) / n);
-    out.push(cap(cx + Math.cos(t0) * R, cy + Math.sin(t0) * R, cx + Math.cos(t1) * R, cy + Math.sin(t1) * R, r, u + k * 0.04, c));
+  const n = closed ? pts.length : pts.length - 1;
+  for (let i = 0; i < n; i++) {
+    const [x, y] = pts[i]!, [x2, y2] = pts[(i + 1) % pts.length]!;
+    const k = (r * TRIM) / Math.hypot(x2 - x, y2 - y), a = closed || i > 0 ? k : 0, b = closed || i < n - 1 ? k : 0;
+    out.push(cap(x + (x2 - x) * a, y + (y2 - y) * a, x2 - (x2 - x) * b, y2 - (y2 - y) * b, r, u + i * 0.04, c));
   }
   return out;
+};
+/** an arc (angles in radians, y down) as n trimmed chords; a full turn closes on itself */
+const arcCaps = (cx: number, cy: number, R: number, a0: number, a1: number, n: number, r: number, u: number, c = 0): El[] => {
+  const full = Math.abs(a1 - a0) >= Math.PI * 2 - 1e-9;
+  const pts: [number, number][] = [];
+  for (let k = 0; k <= n - (full ? 1 : 0); k++) {
+    const t = lerp(a0, a1, k / n);
+    pts.push([cx + Math.cos(t) * R, cy + Math.sin(t) * R]);
+  }
+  return pathCaps(pts, r, u, full, c);
 };
 reg('check2', () => [cap(-0.2, 0.0, -0.07, 0.14, 0.042, 0), cap(-0.07, 0.14, 0.22, -0.17, 0.042, 0.5)]);
 reg('g:pause', () => [cap(-0.1, -0.16, -0.1, 0.16, 0.052, 0), cap(0.1, -0.16, 0.1, 0.16, 0.052, 0.1)]);
 reg('g:exclaim', () => [cap(0, -0.2, 0, 0.06, 0.042, 0), dot(0, 0.2, 0.052, 0.3)]);
 reg('g:cross', () => [cap(-0.18, -0.18, 0.18, 0.18, 0.04, 0), cap(0.18, -0.18, -0.18, 0.18, 0.04, 0.2)]);
-reg('g:hourglass', () => [cap(-0.13, -0.21, 0.13, -0.21, 0.03, 0), cap(-0.13, 0.21, 0.13, 0.21, 0.03, 0), cap(-0.11, -0.19, 0, 0, 0.026, 0.2), cap(0.11, -0.19, 0, 0, 0.026, 0.2), cap(0, 0, -0.11, 0.19, 0.026, 0.4), cap(0, 0, 0.11, 0.19, 0.026, 0.4)]);
-reg('g:question', () => [...arcCaps(0, -0.1, 0.125, -Math.PI * 0.97, Math.PI * 0.5, 12, 0.034, 0), cap(0, 0.025, 0, 0.08, 0.034, 0.5), dot(0, 0.215, 0.044, 0.7)]);
+const PI = Math.PI;
+// stroke weights: the single-stroke glyphs above use r 0.04-0.052; the outline glyphs use thinner strokes because their parts add up in the field
+reg('g:hourglass', () => [cap(-0.14, -0.21, 0.14, -0.21, 0.024, 0), cap(-0.14, 0.21, 0.14, 0.21, 0.024, 0), ...[-1, 1].flatMap((sy) => [-1, 1].map((sx) => cap(sx * 0.0925, sy * 0.194, 0, 0, 0.0195, sy > 0 ? 0.4 : 0.2)))]);
+reg('g:question', () => [...arcCaps(0, -0.1, 0.12, -PI * 0.97, PI * 0.5, 10, 0.028, 0), cap(0, 0.05, 0, 0.08, 0.03, 0.5), dot(0, 0.205, 0.041, 0.7)]);
 // the error set: exclaim (failed), question (nothing found), cross (cancelled), block (refused), clock (timed out), drive (disk), wifi-off (offline)
-reg('g:block', () => [...arcCaps(0, 0, 0.2, 0, Math.PI * 2 * 0.97, 10, 0.036, 0), cap(-0.14, 0.14, 0.14, -0.14, 0.036, 0.5, 3)]);
-reg('g:clock', () => [...arcCaps(0, 0, 0.2, 0, Math.PI * 2 * 0.97, 10, 0.03, 0), cap(0, 0, 0, -0.13, 0.03, 0.5), cap(0, 0, 0.09, 0.06, 0.03, 0.6)]);
-reg('g:drive', () => [cap(-0.22, -0.1, 0.22, -0.1, 0.032, 0), cap(-0.22, 0.14, 0.22, 0.14, 0.032, 0.1), cap(-0.22, -0.1, -0.22, 0.14, 0.032, 0.2), cap(0.22, -0.1, 0.22, 0.14, 0.032, 0.2), dot(0.13, 0.02, 0.034, 0.5), cap(-0.14, 0.02, 0.0, 0.02, 0.024, 0.4)]);
-reg('g:wifioff', () => {
-  const els: El[] = [dot(0, 0.22, 0.036, 0.1)];
-  for (const [R, u] of [[0.13, 0.2], [0.25, 0.3], [0.37, 0.4]] as [number, number][]) els.push(...arcCaps(0, 0.22, R, -2.3, -0.84, 2, 0.02, u));
-  els.push(cap(-0.28, -0.2, 0.28, 0.28, 0.02, 0.6, 3));
-  return els;
-});
+reg('g:block', () => [...arcCaps(0, 0, 0.21, 0, PI * 2, 16, 0.0225, 0), cap(-0.13, 0.13, 0.13, -0.13, 0.024, 0.5, 3)]);
+reg('g:clock', () => [...arcCaps(0, 0, 0.21, 0, PI * 2, 16, 0.0225, 0), cap(0, 0, 0, -0.13, 0.0225, 0.5), cap(0, 0, 0.09, 0.05, 0.0225, 0.6)]);
+reg('g:drive', () => [...pathCaps([[-0.23, -0.11], [0.23, -0.11], [0.23, 0.13], [-0.23, 0.13]], 0.0225, 0, true), dot(0.13, 0.01, 0.0255, 0.5), cap(-0.14, 0.01, -0.01, 0.01, 0.018, 0.4)]);
+// wi-fi off: the arcs stop short of the slash on both sides (the slash would otherwise web into them)
+reg('g:wifioff', () => [
+  dot(0, 0.13, 0.03, 0.1),
+  ...arcCaps(0, 0.13, 0.15, -PI * 0.75, -PI * 0.67, 1, 0.021, 0.2), ...arcCaps(0, 0.13, 0.15, -PI * 0.31, -PI * 0.25, 1, 0.021, 0.25),
+  ...arcCaps(0, 0.13, 0.29, -PI * 0.75, -PI * 0.7, 1, 0.021, 0.3), ...arcCaps(0, 0.13, 0.29, -PI * 0.57, -PI * 0.25, 5, 0.021, 0.35),
+  cap(-0.22, -0.24, 0.22, 0.24, 0.019, 0.6, 3),
+]);
