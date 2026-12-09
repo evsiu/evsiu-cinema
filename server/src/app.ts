@@ -94,7 +94,7 @@ import { DiskCache, RateLimiter as SportsRateLimiter } from './sports/sports-inf
 import { HealthBook } from './sports/source-health';
 import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
-import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, markAdSegments, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
+import { allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, withAudioRenditions } from './playback/audiohls';
 import { envNum } from './speed';
@@ -1693,9 +1693,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const r = await egress(tu, { headers: { 'user-agent': 'Mozilla/5.0 (evsiu-cinema live relay)', accept: '*/*', ...catalog.liveHeaders?.(tu.toString()) }, redirect: 'follow', signal: AbortSignal.timeout(20_000) });
     if (!r.ok) return null;
     const buf = Buffer.from(await r.arrayBuffer());
-    const want = Number(r.headers.get('content-length'));
+    const want = expectedLength(r.headers);
     if (want > 0 && buf.length !== want) return null; // a truncated body must never be cached or served
-    return { buf, type: r.headers.get('content-type') ?? 'video/mp2t' };
+    return { buf, type: mediaContentType(tu.pathname, r.headers.get('content-type')) ?? 'video/mp2t' };
   });
   // the last good rewritten playlist per (play token, playlist URL): a channel's origin now and then answers a poll with nothing, a 5xx or a
   // timeout; the player is handed the previous playlist (up to 90 s old) instead of an error, so a blip costs it nothing it has not already buffered
@@ -1945,7 +1945,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       return reply.code(up.status === 404 || up.status === 410 ? 404 : 502).send({ error: `The channel answered ${up.status}` });
     }
     const ct = up.headers.get('content-type');
-    const isPl = /\.m3u8?$/i.test(target.pathname) || /mpegurl|m3u/i.test(ct ?? '');
+    const isPl = isPlaylistResponse(target.pathname, ct);
     if (isPl) {
       const raw = await up.text().catch(() => '');
       const staleKey = `${req.params.tok}|${target}`;
@@ -1974,9 +1974,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(out);
     }
     reply.code(up.status);
+    // fetch() decoded a gzip / br body (Pluto TV's CDN gzips its keys): its content-length is the ENCODED size, so it is not passed on
+    const encoded = !!up.headers.get('content-encoding');
     for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
-      const v = up.headers.get(h);
-      if (v) reply.header(h, v);
+      const v = h === 'content-type' ? mediaContentType(target.pathname, ct) : up.headers.get(h);
+      if (v && !(encoded && (h === 'content-length' || h === 'content-range' || h === 'accept-ranges'))) reply.header(h, v);
     }
     reply.header('cache-control', 'public, max-age=60');
     if (!up.body) return reply.send();
