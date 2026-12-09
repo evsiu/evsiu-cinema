@@ -67,6 +67,8 @@ import { NntpClient, nntpConfigFromEnv } from './usenet/nntp';
 import { NntpArticleProber, probePolicyFromEnv } from './usenet/nntp-prober';
 import { ReleaseTriage, triageConfigFromEnv } from './pipeline/release-triage';
 import { HedgedSearch, hedgeConfigFromEnv } from './pipeline/hedged-search';
+import { hookTokenOk } from './arr/arr-events';
+import { LocalNzb, localNzbConfigFromEnv, safeReleaseName } from './pipeline/local-nzb';
 import { ResolveAhead, resolveConfigFromEnv } from './pipeline/resolve-ahead';
 import { Canary, arrCanaryOps, canaryConfigFromEnv } from './pipeline/canary';
 import { SearchLadder, ladderConfigFromEnv } from './pipeline/search-ladder';
@@ -183,7 +185,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/')) return;
     // the arr webhooks come from the arr containers by their own host name and carry a secret: the host check does not apply to them
-    if (process.env.ARR_WEBHOOK_TOKEN && /^\/api\/hooks\/(arr|restart-guard|keep-set)(\?|$)/.test(req.url)) return;
+    if (process.env.ARR_WEBHOOK_TOKEN && (/^\/api\/hooks\/(arr|restart-guard|keep-set)(\?|$)/.test(req.url) || /^\/api\/hooks\/nzb\/[^/?]+\.nzb(\?|$)/.test(req.url))) return;
     if (!hostOk(req.headers.host) || (req.headers['x-forwarded-host'] && !hostOk(String(req.headers['x-forwarded-host']).split(',')[0]))) return reply.code(421).send({ error: 'Unknown host name', code: 'bad_host' });
     if (crossSiteWrite(req.headers, req.method, cfg.corsOrigins) && !req.url.startsWith('/api/stream/')) return reply.code(403).send({ error: 'Cross-site request refused', code: 'cross_site' });
   });
@@ -1170,6 +1172,29 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const hedge = new HedgedSearch(hedgeCfg, { prowlarr: { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY }, fetchImpl, audit: cat.state.audit });
       cat.prefilter.attach({ search: hedge.hook() });
       app.decorate('hedge', hedge);
+    }
+    // every indexer down = "could not ask", not "not found" (9 Dec 2026, Wildwood): the not-found status words it that way
+    {
+      const hedge = (app as unknown as { hedge?: HedgedSearch }).hedge;
+      if (hedge) cat.prefilter.attach({ indexersDown: () => hedge.indexersDown() });
+    }
+    // local NZBs (local-nzb.ts, LOCAL_NZB=off): a release AltMount imported once goes back to the arr from its stored NZB, no indexer asked
+    {
+      const local = new LocalNzb(localNzbConfigFromEnv());
+      if (local.enabled) {
+        cat.prefilter.attach({ localNzb: local });
+        app.get<{ Params: { file: string }; Querystring: { token?: string } }>('/api/hooks/nzb/:file', async (req, reply) => {
+          if (!hookTokenOk(req.headers['x-evsiu-hook'] ?? req.query.token, local.cfg.token)) return reply.code(401).send({ error: 'bad token' });
+          const file = req.params.file;
+          if (!file.endsWith('.nzb')) return reply.code(404).send({ error: 'not found' });
+          const release = file.slice(0, -4);
+          if (!safeReleaseName(release)) return reply.code(400).send({ error: 'bad name' });
+          const xml = await local.xml(release);
+          if (!xml) return reply.code(404).send({ error: 'not found' });
+          cat.state.audit.add({ actor: 'local-nzb', actorName: 'Local NZB', action: 'local-nzb.serve', target: release.slice(0, 140), ok: true });
+          return reply.header('content-type', 'application/x-nzb; charset=utf-8').header('content-disposition', `attachment; filename="${release.replace(/[^\w.\-+()[\] ]/g, '_')}.nzb"`).send(xml);
+        });
+      }
     }
     // fallback ladder (search-ladder.ts, SEARCH_LADDER=off): alternate titles, year +/-1, soft-rejected, season pack, anime; honest not-found at ~30 s
     const ladder = new SearchLadder(ladderConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge });

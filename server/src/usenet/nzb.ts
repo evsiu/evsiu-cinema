@@ -15,6 +15,11 @@ export interface NzbFile {
   main: boolean;
   bytes: number;
   segments: NzbSegment[];
+  /** kept when the source carries them (AltMount's .nzbz does): needed to write the NZB back out (toNzbXml) */
+  poster?: string;
+  /** unix seconds */
+  date?: number;
+  groups?: string[];
 }
 export interface Nzb {
   files: NzbFile[];
@@ -59,4 +64,25 @@ export function parseNzb(xml: string): Nzb {
   }
   if (!files.length) throw new Error('NZB has no files');
   return { files };
+}
+
+const xmlEsc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!);
+
+/**
+ * An Nzb written back out as a standard NZB document (newzbin DTD 1.1), e.g. a release AltMount already imported once, handed to an arr
+ * again without asking an indexer (local-nzb.ts). Message-ids were validated when they were read, so nothing here can carry markup.
+ */
+export function toNzbXml(nzb: Nzb, meta: { name?: string } = {}): string {
+  const out: string[] = ['<?xml version="1.0" encoding="UTF-8"?>', '<!DOCTYPE nzb PUBLIC "-//newzBin//DTD NZB 1.1//EN" "http://www.newzbin.com/DTD/nzb/nzb-1.1.dtd">', '<nzb xmlns="http://www.newzbin.com/DTD/2003/nzb">'];
+  if (meta.name) out.push(`<head><meta type="name">${xmlEsc(meta.name)}</meta></head>`);
+  for (const f of nzb.files) {
+    out.push(`<file poster="${xmlEsc(f.poster ?? 'evsiu')}" date="${Math.max(0, Math.floor(f.date ?? 0))}" subject="${xmlEsc(f.subject)}">`);
+    out.push('<groups>');
+    for (const g of f.groups?.length ? f.groups : ['alt.binaries.misc']) out.push(`<group>${xmlEsc(g)}</group>`);
+    out.push('</groups>', '<segments>');
+    for (const sg of f.segments) out.push(`<segment bytes="${Math.max(0, Math.floor(sg.bytes))}" number="${Math.max(1, Math.floor(sg.number))}">${xmlEsc(sg.id)}</segment>`);
+    out.push('</segments>', '</file>');
+  }
+  out.push('</nzb>');
+  return out.join('\n');
 }

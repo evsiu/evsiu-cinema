@@ -142,3 +142,29 @@ describe('the prefilter hook', () => {
     expect(w.prowlarrSearches).toHaveLength(0);
   });
 });
+
+describe('indexersDown (9 Dec, Wildwood: NZBgeek unreachable + Usenet-Crawler over its limit read as "not found")', () => {
+  const fake = (status: { indexerId: number; disabledTill?: string }[] | 'fail') => (async (url: string | URL) => {
+    const u = String(url);
+    if (u.endsWith('/api/v1/indexer')) return new Response(JSON.stringify([{ id: 24, name: 'NZBgeek', enable: true, protocol: 'usenet' }, { id: 25, name: 'Usenet-Crawler', enable: true, protocol: 'usenet' }, { id: 3, name: '1337x', enable: true, protocol: 'torrent' }]), { status: 200 });
+    if (u.endsWith('/api/v1/indexerstatus')) return status === 'fail' ? new Response('x', { status: 500 }) : new Response(JSON.stringify(status), { status: 200 });
+    return new Response('?', { status: 404 });
+  }) as unknown as typeof fetch;
+  const soon = new Date(Date.now() + 600_000).toISOString();
+  const past = new Date(Date.now() - 600_000).toISOString();
+
+  it('every usenet indexer disabled by Prowlarr: their names', async () => {
+    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: fake([{ indexerId: 24, disabledTill: soon }, { indexerId: 25, disabledTill: soon }]) });
+    expect(await h.indexersDown()).toEqual(['NZBgeek', 'Usenet-Crawler']);
+  });
+  it('one still answering, an expired disable, or an unreadable status: null (an honest not-found)', async () => {
+    expect(await new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: fake([{ indexerId: 24, disabledTill: soon }]) }).indexersDown()).toBeNull();
+    expect(await new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: fake([{ indexerId: 24, disabledTill: soon }, { indexerId: 25, disabledTill: past }]) }).indexersDown()).toBeNull();
+    expect(await new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: fake('fail') }).indexersDown()).toBeNull();
+  });
+  it('an indexer parked here after an error counts as down too', async () => {
+    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: fake([{ indexerId: 24, disabledTill: soon }]) });
+    h.park(25);
+    expect(await h.indexersDown()).toEqual(['NZBgeek', 'Usenet-Crawler']);
+  });
+});
