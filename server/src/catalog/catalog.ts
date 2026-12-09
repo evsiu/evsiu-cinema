@@ -2225,9 +2225,13 @@ export class LiveCatalog {
   private async prefilterMovie(tmdbId: number, noteKey: string): Promise<void> {
     const e = this.cfg.keepTag.radarr;
     if (!e || !this.prefilter.enabled) return;
-    // Seerr adds the film to Radarr within a second or two: look early (600 ms), then every 1.2 s, so the choice is made before Radarr's own search grabs
-    for (let i = 0; i < 12; i++) {
-      await new Promise((r) => setTimeout(r, i === 0 ? 600 : 1_200));
+    // Seerr adds the film to Radarr within a second or two: look early (600 ms), then every 1.2 s, so the choice is made before Radarr's own search grabs.
+    // A film that played here before (its release stored, release-ledger + local-nzb) looks sooner and more often: the known-good release must
+    // reach Radarr before Radarr's own search-on-add grabs some other one (each look is one cheap GET /movie)
+    const known = await this.prefilter.knownLocal('radarr', `tmdb:${tmdbId}`).catch(() => null);
+    const [first, gap, tries] = known ? [250, 400, 30] : [600, 1_200, 12];
+    for (let i = 0; i < tries; i++) {
+      await new Promise((r) => setTimeout(r, i === 0 ? first : gap));
       const m = (await arrCall<{ id: number; tmdbId?: number; imdbId?: string; year?: number; title?: string; alternateTitles?: { title?: string }[]; monitored?: boolean; hasFile?: boolean }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
       if (!m) continue;
       if (!m.monitored || m.hasFile) return;
