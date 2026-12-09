@@ -218,7 +218,7 @@ gly('download', (_F, _H, P) => {
 });
 gly('search', () => [...Array.from({ length: 10 }, (_, k) => dot(-0.06 + Math.cos((k / 10) * TAU) * 0.15, -0.06 + Math.sin((k / 10) * TAU) * 0.15, 0.028, k / 12)), cap(0.06, 0.06, 0.23, 0.23, 0.044, 0.9)]);
 gly('hourglass', () => [cap(-0.13, -0.21, 0.13, -0.21, 0.03, 0), cap(-0.13, 0.21, 0.13, 0.21, 0.03, 0), cap(-0.11, -0.19, 0, 0, 0.026, 0.2), cap(0.11, -0.19, 0, 0, 0.026, 0.2), cap(0, 0, -0.11, 0.19, 0.026, 0.4), cap(0, 0, 0.11, 0.19, 0.026, 0.4)]);
-gly('question', () => [...arcCaps(0, -0.08, 0.13, -Math.PI * 0.95, Math.PI * 0.35, 5, 0.034, 0), cap(0.09, 0.03, 0, 0.08, 0.034, 0.4), cap(0, 0.08, 0, 0.1, 0.034, 0.4), dot(0, 0.23, 0.046, 0.7)]);
+gly('question', () => [...arcCaps(0, -0.1, 0.125, -Math.PI * 0.97, Math.PI * 0.5, 12, 0.034, 0), cap(0, 0.025, 0, 0.08, 0.034, 0.5), dot(0, 0.215, 0.044, 0.7)]);
 // a 7-segment font of capsules for codes ("404", "503", "E07"): up to 20 balls
 const SEG: Record<string, string> = { '0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd', '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg', E: 'adefg', F: 'aefg', A: 'abcefg', H: 'bcefg', '-': 'g' };
 export const codeEls = (txt: string, h = 0.42, r = 0.022): El[] => {
