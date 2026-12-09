@@ -11,7 +11,7 @@ import { Icon } from '../components/Icon';
 import { Modal } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useBackHandler } from '../nav/spatial';
 import { checkPlan, fmtSize, planDownload, smallerThatFits, stateFor, storageReserve, summarize, type DlScope, type DlState, type DlTarget, type Storage } from './plan';
-import { deviceId, deviceName, ensureServiceWorker, getEngine, iosTabNotInstalled, isPhone, requestPersist } from './index';
+import { deviceId, deviceName, ensureServiceWorker, getEngine, iosTabNotInstalled, isPhone, readStorage, requestPersist } from './index';
 import { OutOfSpaceError } from './engine';
 import { useDownloads } from './ui';
 import type { LocalDownload } from './store';
@@ -38,14 +38,6 @@ function usePending(): ReadonlySet<string> {
 
 const saveData = (): boolean => !!(navigator as unknown as { connection?: { saveData?: boolean } }).connection?.saveData;
 
-async function readStorage(): Promise<Storage | null> {
-  try {
-    const e = await (navigator as unknown as { storage?: { estimate?: () => Promise<{ usage?: number; quota?: number }> } }).storage?.estimate?.();
-    return e && e.quota ? { used: e.usage ?? 0, quota: e.quota } : null;
-  } catch {
-    return null;
-  }
-}
 
 /** the profile's expiry choice (Settings › Downloads), or the server default */
 export const expiryOf = (st: Pick<Settings, 'downloadKeepDays' | 'downloadAfterPlayHours'>): { keepDays: number; afterPlayHours: number } => ({

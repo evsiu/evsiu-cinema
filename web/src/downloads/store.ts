@@ -15,8 +15,10 @@ export interface LocalDownload {
   error?: string;
   /** why a copy is paused: the person paused it, the device ran out of space, no connection, or the app closed mid-way */
   reason?: 'user' | 'space' | 'offline' | 'interrupted';
-  /** entry file inside /_dl/<id>/ */
+  /** entry file inside /_dl/<id>/, or 'native' for a copy the TV app saved itself */
   entry?: string;
+  /** the TV app's copy: the stream it was cut from (its key in the app's download cache) */
+  nativeUrl?: string;
   /** subtitle tracks saved as local VTT: name inside /_dl/<id>/ */
   subs: { label: string; language: string; name: string }[];
   audio: { label: string; language: string }[];

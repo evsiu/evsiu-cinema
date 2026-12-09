@@ -199,3 +199,62 @@ describe('download engine: a finished copy the server never heard about', () => 
     expect(api.failed).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('download engine: the TV app saves the copy itself (dl:1)', () => {
+  type St = { state: 'queued' | 'downloading' | 'done' | 'failed' | 'space' | 'missing'; progress: number; bytes: number };
+  function nat(seq: St[], startAnswer: '' | 'space' | 'bad' = '') {
+    let i = 0;
+    return {
+      started: [] as object[],
+      removed: [] as string[],
+      updated: [] as object[],
+      paused: [] as string[],
+      start(c: object) { this.started.push(c); return startAnswer; },
+      state() { return seq[Math.min(i++, seq.length - 1)]!; },
+      pause(id: string) { this.paused.push(id); },
+      remove(id: string) { this.removed.push(id); },
+      update(c: object) { this.updated.push(c); },
+      storage: () => ({ free: 1e9, used: 0, total: 8e9 }),
+      play: () => true,
+    };
+  }
+  function makeNative(n: ReturnType<typeof nat>) {
+    const m = make();
+    (m.e as never as { d: { native: unknown; pollMs: number } }).d.native = n;
+    (m.e as never as { d: { pollMs: number } }).d.pollMs = 1;
+    return m;
+  }
+  it('hands the stream to the app, follows its progress, completes, and tells the app the copy’s clock', async () => {
+    const n = nat([{ state: 'downloading', progress: 0.5, bytes: 50 }, { state: 'done', progress: 1, bytes: 100 }]);
+    const { e, api, files } = makeNative(n);
+    const l = await e.start({ ...opts, keepDays: 7 });
+    expect(l.status).toBe('done');
+    expect(l.entry).toBe('native');
+    expect(n.started[0]).toMatchObject({ id: 'd1', url: 'https://nas/m/master.m3u8', subs: [{ url: 'https://nas/s/en.vtt' }] });
+    expect(api.complete).toHaveBeenCalledWith('d1', 100);
+    expect(n.updated.length).toBe(1);
+    expect(await files.has('d1', 'master.m3u8')).toBe(false); // nothing crawled in the page
+  });
+  it('the app out of room pauses the copy; removing deletes it in the app too', async () => {
+    const n = nat([{ state: 'space', progress: 0.3, bytes: 30 }]);
+    const { e, meta } = makeNative(n);
+    await expect(e.start(opts)).rejects.toBeInstanceOf(OutOfSpaceError);
+    expect((await meta.get('d1'))!.reason).toBe('space');
+    await e.remove('d1');
+    expect(n.removed).toEqual(['d1']);
+  });
+  it('refused up front for space before anything is saved', async () => {
+    const n = nat([], 'space');
+    const { e } = makeNative(n);
+    await expect(e.start(opts)).rejects.toBeInstanceOf(OutOfSpaceError);
+  });
+  it('resume carries on with the same stream (the app’s cache keeps what it saved)', async () => {
+    const n = nat([{ state: 'space', progress: 0.3, bytes: 30 }, { state: 'done', progress: 1, bytes: 100 }]);
+    const { e, api } = makeNative(n);
+    await expect(e.start(opts)).rejects.toBeInstanceOf(OutOfSpaceError);
+    const out = await e.resume('d1');
+    expect(out!.status).toBe('done');
+    expect(api.session).not.toHaveBeenCalled();
+    expect((n.started[1] as { url: string }).url).toBe('https://nas/m/master.m3u8');
+  });
+});
