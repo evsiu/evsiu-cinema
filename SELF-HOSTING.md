@@ -4,31 +4,55 @@ Your own copy, on your own computer or NAS, in five steps. About 20 minutes, mos
 
 ## 1. What you need
 
-**A computer that stays on**
-- Linux with Docker: Ubuntu or Debian, TrueNAS SCALE, Unraid, or a mini PC. x86-64 (Intel or AMD).
-- 8 GB memory (16 GB is comfortable), 4 cores, about 100 GB free disk.
-- An Intel CPU with graphics (Quick Sync) is best: it converts video for devices that need it.
-- A wired connection and 100 Mbps or faster internet.
+### Required
 
-**Three accounts** (make them before you install)
+Every item here is needed, or the install doesn't work (or the app looks bare).
 
-| What | What it does | Examples | Cost | Where it goes |
-|---|---|---|---|---|
-| **Usenet provider** | the server the films and shows actually stream from | Newshosting, Frugal Usenet, Eweka | paid, monthly | the installer asks for its **server**, **port**, **user name** and **password** (from the provider's welcome email) |
-| **Usenet indexer** | the search engine that finds them on the provider | NZBgeek, DrunkenSlug, NZBFinder | small yearly fee | after install, in Prowlarr: your indexer's **API key** (step 3 below) |
-| **TMDB account** | artwork, logos, trailers and title details: the app looks bare without it | themoviedb.org | free | the installer asks for your **API Read Access Token** |
+**1. A computer that stays on**
+- What: the server that runs everything. Linux with Docker: Ubuntu or Debian, TrueNAS SCALE, Unraid, or a mini PC.
+  Intel or AMD (x86-64). 8 GB memory (16 GB is comfortable), 4 cores, about 100 GB free disk, a wired connection and
+  100 Mbps or faster internet.
+- Get it ready: install **Docker** with Compose ([get Docker](https://docs.docker.com/engine/install/); on a NAS, from
+  its app screen) and **git** (`sudo apt install git`). On a VM or LXC, turn on **FUSE** for it. The installer checks
+  all of this first and tells you what's missing.
 
-Where to find each one:
-- **Usenet provider:** the welcome email, or the provider's account page. Port is usually **563**. It also says how
-  many **connections** your plan allows (the installer asks; 20 if you don't know).
-- **Usenet indexer API key:** log in to the indexer's website › your **profile** or **API** page › copy the API key.
-- **TMDB token:** sign up at themoviedb.org › [Settings › API](https://www.themoviedb.org/settings/api) › request a
-  developer key (personal use) › copy the long **API Read Access Token**. Not the short "API Key".
+**2. A Usenet provider** (paid, monthly)
+- What: the server the films and shows actually stream from. Examples: Newshosting, Frugal Usenet, Eweka.
+- Get it: sign up on the provider's website. The welcome email has your **server address**, **port** (usually 563),
+  **user name**, **password**, and how many **connections** your plan allows.
+- Where it goes: the installer asks for each of these (it says "Usenet PROVIDER").
 
-**Optional**
-- [Tailscale](https://tailscale.com) (free): watch away from home.
+**3. A Usenet indexer** (small yearly fee, some have a free tier)
+- What: the search engine that finds films and shows on your provider. Examples: NZBgeek, DrunkenSlug, NZBFinder.
+- Get it: sign up on the indexer's website, then open your **profile** or **API** page and copy the **API key**.
+- Where it goes: in Prowlarr, after the install ([step 3](#3-add-your-usenet-indexer-once)).
 
-You don't need to set up Jellyfin, Radarr, Sonarr or anything else: the installer does it.
+**4. A TMDB token** (free)
+- What: artwork, logos, trailers and title details. Without it the app has no pictures.
+- Get it: sign up at [themoviedb.org](https://www.themoviedb.org/signup) › [Settings › API](https://www.themoviedb.org/settings/api)
+  › request a developer key (personal use) › copy the long **API Read Access Token**, not the short "API Key".
+- Where it goes: the installer asks for it. You can change it later in **Settings › Setup › TMDB**.
+
+**5. A GitHub key** (free; only if you were invited to a private copy)
+- What: lets your server read the private repository to install and update.
+- Get it and where it goes: see [Invited to a private copy](#invited-to-a-private-copy) below.
+
+### Optional
+
+Nice to have. Skip any of these and everything above still works.
+
+| What | Why you'd want it | If you skip it | How |
+|---|---|---|---|
+| **Intel or AMD graphics** (Quick Sync / VAAPI) | converts video quickly for devices that can't play a file as it is | the processor does it instead: slower, and fewer people can watch at once | nothing to do: the installer finds `/dev/dri` and turns it on by itself |
+| **Tailscale** (free) | watch away from home, safely, with nothing opened to the internet | the app works at home only | [Away from home](docs/setup/away-from-home.md) |
+| **A web address** (e.g. `https://media.example.com`) | invite links for family that open anywhere | invite links use your home address | set it up ([ACCESS.md](ACCESS.md)), then **Settings › Setup › Web address** |
+| **Phone alerts** ([ntfy](https://ntfy.sh), free) | a note on your phone when something needs you | you check **Settings** yourself | make a topic in the ntfy app, then **Settings › Setup › Alerts** |
+
+**Not needed: a VPN.** This setup streams from your Usenet provider over an encrypted connection (port 563) and never
+uses torrents, so there's no VPN to buy or set up. (Only the original creator's own server runs torrents, which is
+why its setup uses one.) If you want a VPN anyway, the installer doesn't need it and won't use it.
+
+You don't need to set up Jellyfin, Radarr, Sonarr, Prowlarr, Seerr or AltMount either: the installer does it.
 
 ## 2. Install
 
@@ -41,7 +65,9 @@ curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/depl
 It asks where to keep the files, your Usenet provider's details, your TMDB token and an admin name, then does everything else: generates every
 password and key, starts the services, connects them, and prints the address to open.
 
-**Invited to a private copy?** The repository is private, so the installer needs a GitHub key once:
+### Invited to a private copy
+
+The repository is private, so the installer needs a GitHub key once:
 
 1. Accept the GitHub invite.
 2. Make a key: GitHub › Settings › Developer settings › Personal access tokens › **Tokens (classic)** › Generate new
