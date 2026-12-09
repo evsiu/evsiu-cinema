@@ -1,0 +1,52 @@
+// TMDB read-only client for the filters Seerr's discover routes don't pass on: origin country ("British", "Korean"), several original
+// languages at once, companies on series, people. Needs the free TMDB read-access token (TMDB_READ_TOKEN, the same one title logos use);
+// without it search falls back to Seerr's discover (original language only). Results come back in Seerr's shape so every mapper is shared.
+import type { SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvResult } from './seerr';
+
+type Raw = Record<string, unknown>;
+
+export function tmdbToSeerr(r: Raw, media?: 'movie' | 'tv'): SeerrResult | null {
+  const mt = (r.media_type as string | undefined) ?? media;
+  const base = {
+    id: Number(r.id), overview: (r.overview as string) ?? '', posterPath: (r.poster_path as string | null) ?? null, backdropPath: (r.backdrop_path as string | null) ?? null,
+    genreIds: (r.genre_ids as number[]) ?? [], popularity: Number(r.popularity ?? 0), voteAverage: Number(r.vote_average ?? 0), voteCount: Number(r.vote_count ?? 0),
+    originalLanguage: r.original_language as string | undefined, adult: !!r.adult,
+  };
+  if (mt === 'movie') return { ...base, mediaType: 'movie', title: String(r.title ?? r.original_title ?? ''), originalTitle: r.original_title as string, releaseDate: (r.release_date as string) || undefined } as SeerrMovieResult;
+  if (mt === 'tv') return { ...base, mediaType: 'tv', name: String(r.name ?? r.original_name ?? ''), originalName: r.original_name as string, firstAirDate: (r.first_air_date as string) || undefined, originCountry: r.origin_country } as unknown as SeerrTvResult;
+  if (mt === 'person') return { id: Number(r.id), mediaType: 'person', name: String(r.name ?? ''), profilePath: (r.profile_path as string | null) ?? null, popularity: Number(r.popularity ?? 0), knownForDepartment: r.known_for_department as string | undefined } as SeerrResult;
+  return null;
+}
+
+export class TmdbClient {
+  private cache = new Map<string, { at: number; v: unknown }>();
+  constructor(private token: string, private base = 'https://api.themoviedb.org/3', private fetchImpl: typeof fetch = fetch, private ttlMs = 10 * 60_000) {}
+
+  private async get<T>(path: string, q: Record<string, string | number | undefined>): Promise<T> {
+    const url = new URL(`${this.base}${path}`);
+    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
+    const key = url.toString();
+    const hit = this.cache.get(key);
+    if (hit && Date.now() - hit.at < this.ttlMs) return hit.v as T;
+    const res = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+    if (!res.ok) throw new Error(`TMDB ${path} → ${res.status}`);
+    const v = (await res.json()) as T;
+    this.cache.set(key, { at: Date.now(), v });
+    if (this.cache.size > 800) this.cache.delete(this.cache.keys().next().value as string);
+    return v;
+  }
+
+  private page(j: Raw, media?: 'movie' | 'tv'): SeerrPage<SeerrResult> {
+    const results = ((j.results as Raw[]) ?? []).map((r) => tmdbToSeerr(r, media)).filter((x): x is SeerrResult => !!x);
+    return { page: Number(j.page ?? 1), totalPages: Number(j.total_pages ?? 0), totalResults: Number(j.total_results ?? 0), results };
+  }
+
+  /** TMDB /discover/{movie|tv} with TMDB's own parameter names (with_genres, with_origin_country, with_keywords ...) */
+  async discover(media: 'movie' | 'tv', params: Record<string, string | number | undefined>, page = 1): Promise<SeerrPage<SeerrResult>> {
+    return this.page(await this.get<Raw>(`/discover/${media}`, { include_adult: 'false', language: 'en-US', ...params, page }), media);
+  }
+  async searchPerson(query: string): Promise<{ id: number; name: string; popularity: number; knownFor: string; profilePath?: string | null }[]> {
+    const j = await this.get<Raw>('/search/person', { query, include_adult: 'false', language: 'en-US' });
+    return ((j.results as Raw[]) ?? []).map((r) => ({ id: Number(r.id), name: String(r.name ?? ''), popularity: Number(r.popularity ?? 0), knownFor: String(r.known_for_department ?? ''), profilePath: r.profile_path as string | null }));
+  }
+}
