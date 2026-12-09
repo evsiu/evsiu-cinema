@@ -28,6 +28,7 @@ import { getTitleCached, invalidateTitles } from '../data/prefetch';
 import { classifyKey, decideKey } from './playerKeys';
 import { readKeyEnv } from './playerFocus';
 import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
+import { takeFocusWhenQuiet } from '../nav/okPress';
 import { applyAudioFx } from './audioFx';
 import { PrepareView } from './PrepareView';
 import { FINISH_PLAIN_MS, FINISH_SAFETY_MS, swarmStill } from '../fx/prepareFx';
@@ -123,7 +124,8 @@ export default function PlayerPage() {
   const [bufferLeft, setBufferLeft] = useState(0);
   const alive = useRef(true);
   useEffect(() => () => void (alive.current = false), []);
-  const adMem = useRef(new AdMemory());
+  // the dock keeps the ads already shown across its players (one per target, PlayDock playTargetKey); standalone, this player's own
+  const adMem = useRef(dock?.adMem ?? new AdMemory());
   // ---- recovery (shared/player-recovery.ts): one policy per play, surviving the re-created sessions ----
   const [reconnecting, setReconnecting] = useState<string | null>(null);
   const [, setRetryAt] = useState<number | null>(null);
@@ -3308,10 +3310,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 function SkipButton({ segment, onSkip }: { segment: MediaSegment; onSkip: () => void }) {
   const label = segment.type === 'Intro' ? 'Skip Intro' : segment.type === 'Outro' ? 'Skip Credits' : segment.type === 'Recap' ? 'Skip Recap' : 'Skip Preview';
   useEffect(() => {
-    // Apple-TV style: the skip button takes focus when it appears
-    const id = setTimeout(() => setFocus('SKIP-btn'), 50);
+    // Apple-TV style: the skip button takes focus when it appears, but never out from under a key that was just pressed (nav/okPress.ts)
+    const cancel = takeFocusWhenQuiet(() => setFocus('SKIP-btn'));
     return () => {
-      clearTimeout(id);
+      cancel();
       // when the segment ends (or was skipped) hand focus back to the scrubber instead of losing it
       if (getCurrentFocusKey() === 'SKIP-btn') setTimeout(() => setFocus('SCRUBBER'), 0);
     };
@@ -3340,7 +3342,8 @@ function FinaleFocus() {
   return null;
 }
 function NextFocus() {
-  useInitialFocus('NEXT-play', []);
+  // the Up Next card appears by itself: it takes the ring only when no key was just pressed (an OK meant for Pause must not start the next episode)
+  useEffect(() => takeFocusWhenQuiet(() => doesFocusableExist('NEXT-play') && setFocus('NEXT-play'), 0), []);
   return null;
 }
 function ResumeFocus({ open, k = 'RESUME-resume' }: { open: boolean; k?: string }) {

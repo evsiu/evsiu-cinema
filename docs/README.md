@@ -24,6 +24,8 @@ built the way it was, but the code and the undated guides win where they differ.
 |---|---|
 | [../deploy/README.md](../deploy/README.md) | The turnkey bundle: the 26-service stack, scripts and the `evsiu-setup` CLI |
 | [../deploy/RUNBOOK.md](../deploy/RUNBOOK.md) | Phase-by-phase setup from a bare host to "press Play", with verification and rollback |
+| [../SELF-HOSTING.md](../SELF-HOSTING.md) | Host your own copy: requirements, one-command install, Settings › Setup, updates |
+| [setup/](setup/README.md) | Short install guides per device (Fire TV, Android TV, Apple TV, iPhone/iPad, Mac, Windows, browsers) |
 | [deploy-standalone.md](deploy-standalone.md) | Adding only the app container to an existing Jellyfin + Seerr stack |
 | [../deploy/SETTINGS.md](../deploy/SETTINGS.md) | Best picture, audio, speed and efficiency settings for every service and device |
 | [../deploy/MEMORY.md](../deploy/MEMORY.md) | The shared RAM budget; check it before adding a service |
@@ -37,6 +39,7 @@ built the way it was, but the code and the undated guides win where they differ.
 | [../RAM-CACHE.md](../RAM-CACHE.md) | The RAM hot cache, transcode tmpfs and the start path |
 | [../config/jellyfin-server.md](../config/jellyfin-server.md) · [../config/seerr.md](../config/seerr.md) · [../config/recyclarr.yml](../config/recyclarr.yml) | Server settings for Jellyfin, Seerr (regular, 4K, 8K) and Recyclarr quality profiles |
 | [app-updates.md](app-updates.md) | How the Android / Fire TV app updates itself |
+| [RELEASING.md](RELEASING.md) | How a tagged release is built, signed and picked up by every home install |
 | [VERSIONING.md](VERSIONING.md) | Version numbers, sub-patches and the GitHub backup hook |
 | [../scripts/nas-audit/README.md](../scripts/nas-audit/README.md) | Read-only audits to run on the NAS |
 

@@ -15,6 +15,8 @@ import { out, registerSecret } from './log.js';
 
 export interface FetchOptions {
   token: string;
+  /** a public repository (home installs): read releases without a token */
+  anonymous?: boolean;
   repo: string;
   tags: string[];
   dir: string;
@@ -60,6 +62,7 @@ const SUMS_NAME = /^SHA256SUMS(-[a-z0-9]+)?$/;
 export function optionsFromEnv(env: NodeJS.ProcessEnv = process.env): FetchOptions & { intervalMs: number } {
   return {
     token: env.GITHUB_RELEASE_TOKEN ?? '',
+    anonymous: env.APK_ANONYMOUS === 'on',
     repo: env.GITHUB_RELEASE_REPO || 'evsiu/evsiu-cinema',
     tags: (env.APK_RELEASE_TAGS || 'android-latest,tv-latest').split(',').map((s) => s.trim()).filter(Boolean),
     dir: env.APK_DIR || '/apk',
@@ -105,14 +108,14 @@ function writeAtomic(path: string, data: string | Uint8Array, mode = 0o644): voi
 export async function fetchReleases(o: FetchOptions): Promise<FetchReport> {
   const rep: FetchReport = { ok: true, disabled: false, downloaded: [], unchanged: [], removed: [], problems: [] };
   mkdirSync(o.dir, { recursive: true });
-  if (!o.token) {
+  if (!o.token && !o.anonymous) {
     rep.disabled = true;
     writeStatus(o.dir, rep);
     return rep;
   }
-  registerSecret(o.token);
+  if (o.token) registerSecret(o.token);
   const f = o.fetchImpl ?? fetch;
-  const auth = { Authorization: `Bearer ${o.token}`, 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'evsiu-apk-fetch' };
+  const auth: Record<string, string> = { 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'evsiu-apk-fetch', ...(o.token ? { Authorization: `Bearer ${o.token}` } : {}) };
 
   const download = async (asset: Asset): Promise<Buffer> => {
     // the asset API answers 302 to a short-lived storage URL: follow it WITHOUT the token

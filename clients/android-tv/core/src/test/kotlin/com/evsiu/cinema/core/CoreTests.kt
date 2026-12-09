@@ -347,3 +347,13 @@ class CodecLevelsTest {
         assertEquals(153, CapabilityMapper.map(r).video.hevcLevel)
     }
 }
+
+class SelfFocusTest {
+    @Test
+    fun aCardThatAppearsRightAfterAKeyWaits() {
+        assertFalse(SelfFocus.allowed(nowMs = 10_000L, lastKeyMs = 9_800L))
+        assertFalse(SelfFocus.allowed(nowMs = 10_000L, lastKeyMs = 10_000L))
+        assertTrue(SelfFocus.allowed(nowMs = 10_000L, lastKeyMs = 9_300L))
+        assertTrue(SelfFocus.allowed(nowMs = 10_000L, lastKeyMs = Long.MIN_VALUE / 2))
+    }
+}

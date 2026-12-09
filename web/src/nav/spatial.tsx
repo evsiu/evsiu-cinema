@@ -541,6 +541,20 @@ type FocusableProps = {
 
 /** the focus key that had focus before the current one (the sidebar uses it to restore content focus) */
 let currentKey: string | null = null;
+/** a control the ring moves to because it was clicked / tapped (not an arrow): it gets the ring without the reveal scroll or the focus kick */
+let quietKey: string | null = null;
+/**
+ * A mouse / touch press on a control makes it the ring's control too. Otherwise the ring stayed where the page put it (Home: the hero's
+ * Play) and the next Enter, OK or Hold-Select pressed THAT control: a click on a tile followed by Enter started the hero title. The move
+ * is silent (no scroll, no kick; with a pointer the ring itself is hidden), and it happens before the press runs.
+ */
+export function syncRingToPointer(key: string | undefined): void {
+  if (!key || getCurrentFocusKey() === key || !doesFocusableExist(key)) return;
+  // (the engine may run the control's onFocus after this returns: the mark is taken by that onFocus, or dropped a moment later)
+  quietKey = key;
+  engineSetFocus(key);
+  setTimeout(() => { if (quietKey === key) quietKey = null; }, 300);
+}
 
 /** keys handed to Focusables that were given none: derived from the control's own label / test id (+ the order it mounted in), so they are the same on every visit and position restore can find the control again. */
 // A key is held by a mounted control (liveKeys) or reserved by a render that has not committed yet (pendingKeys). React throws a render away
@@ -604,11 +618,14 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
       if (currentKey !== realKey) {
         currentKey = realKey;
       }
+      const quiet = quietKey === realKey; // moved here by a click / tap: the control is where the pointer is, nothing to reveal
+      if (quiet) quietKey = null;
       // while a position restore runs, it owns the page's y (it re-applies it as the rows above mount); a reveal here would re-centre the row on a transient layout
-      revealFocused(ref.current as HTMLElement, !!lastMove && lastMove.to === realKey, !!restoringKey);
+      if (!quiet) revealFocused(ref.current as HTMLElement, !!lastMove && lastMove.to === realKey, !!restoringKey);
       noteFocus(realKey, ref.current as HTMLElement);
-      focusKick(ref.current as HTMLElement);
-      focusDomAfterPaint(ref.current as HTMLElement);
+      if (!quiet) focusKick(ref.current as HTMLElement);
+      // (a click / tap already put DOM focus where it belongs: a later .focus() here took it back from a field the press opened)
+      if (!quiet) focusDomAfterPaint(ref.current as HTMLElement);
       onFocused?.();
     },
     accessibilityLabel: label,
@@ -634,6 +651,8 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
           e.preventDefault();
           return;
         }
+        // a real pointer press (detail >= 1): what was clicked is now what the ring is on
+        if (e.detail > 0 && focusable) syncRingToPointer(realKey);
         activation(unavailable, onEnter, onBlocked)?.();
       },
       'aria-label': unavailable && label ? `${label}, ${unavailable}` : label,

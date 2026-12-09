@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# evsiu Media: one-command install on any Linux computer or NAS with Docker (Ubuntu, Debian, TrueNAS SCALE, Unraid…).
+#
+#   curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo bash
+#
+# or, from a checkout:   sudo ./deploy/home/install.sh
+#
+# It asks for three things (where to keep the files, your Usenet provider, an admin name), generates every other
+# password and key, starts the stack, and wires the services together. Re-run it any time: it keeps your keys and data.
+#   --yes            take the defaults / the values already in .env, ask nothing
+#   --rollback       go back to the version that ran before the last update
+#   --uninstall      stop and remove the containers (your files stay)
+# Never prints a secret. Everything private stays in deploy/home/.env (mode 600) and the data folder.
+set -euo pipefail
+
+REPO=${GITHUB_RELEASE_REPO:-evsiu/evsiu-cinema}
+SKIP_SETUP=qbittorrent,sportarr,bazarr,cleanuparr,maintainerr
+YES=0
+ACTION=install
+for a in "$@"; do
+  case $a in
+    --yes|-y) YES=1 ;;
+    --rollback) ACTION=rollback ;;
+    --uninstall) ACTION=uninstall ;;
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown option $a (try --help)" >&2; exit 2 ;;
+  esac
+done
+
+say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
+ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+die() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+ask() { # ask VAR "Question" default [secret]
+  local var=$1 q=$2 def=${3:-} secret=${4:-} cur
+  cur=$(envget "$var")
+  [ -n "$cur" ] && def=$cur
+  if [ "$YES" = 1 ] || [ ! -r /dev/tty ]; then envset "$var" "$def"; return; fi
+  local shown=$def
+  [ -n "$secret" ] && [ -n "$def" ] && shown="keep current"
+  local ans
+  if [ -n "$secret" ]; then read -r -s -p "  $q${shown:+ [$shown]}: " ans < /dev/tty; echo; else read -r -p "  $q${shown:+ [$shown]}: " ans < /dev/tty; fi
+  envset "$var" "${ans:-$def}"
+}
+
+[ "$(id -u)" = 0 ] || die "Run it with sudo (it creates folders and a mount)."
+
+# ---------------------------------------------------------------- 0. get the bundle (when piped from curl)
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /)
+if [ ! -f "$HERE/compose.yml" ]; then
+  DIR=${EVSIU_DIR:-/opt/evsiu}
+  command -v git >/dev/null || die "Install git first (apt install git), then run this again."
+  TAG=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1 || true)
+  say "Getting evsiu Media ${TAG:-(newest)} into $DIR"
+  if [ -d "$DIR/.git" ]; then
+    git -C "$DIR" fetch -q --tags origin
+  else
+    git clone -q ${TAG:+--branch "$TAG"} --depth 1 "https://github.com/$REPO.git" "$DIR"
+  fi
+  [ -n "$TAG" ] && git -C "$DIR" -c advice.detachedHead=false checkout -q "$TAG"
+  exec bash "$DIR/deploy/home/install.sh" "$@"
+fi
+cd "$HERE"
+BUNDLE=$(cd ../.. && pwd)
+ENVF=$HERE/.env
+
+envget() { [ -f "$ENVF" ] && grep -E "^$1=" "$ENVF" | tail -1 | cut -d= -f2- || true; }
+envset() { # replace or append KEY=value without printing it
+  local k=$1 v=$2 tmp
+  tmp=$(mktemp)
+  grep -vE "^$k=" "$ENVF" > "$tmp" || true
+  printf '%s=%s\n' "$k" "$v" >> "$tmp"
+  cat "$tmp" > "$ENVF"
+  rm -f "$tmp"
+}
+dc() { docker compose --env-file "$ENVF" "$@"; }
+
+case $ACTION in
+  rollback) dc exec -T updater sh "$HERE/updater.sh" rollback; exit $? ;;
+  uninstall) dc --profile setup down; echo "Stopped. Your files are still in $(envget EVSIU_DATA)."; exit 0 ;;
+esac
+
+# ---------------------------------------------------------------- 1. this computer
+say "1/6 Checking this computer"
+command -v docker >/dev/null || die "Docker isn't installed. Install it (https://docs.docker.com/engine/install/, or the Apps screen on a NAS) and run this again."
+docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing (the 'docker compose' command)."
+docker info >/dev/null 2>&1 || die "Docker isn't running."
+[ -e /dev/fuse ] || die "/dev/fuse is missing (needed to stream). On a VM or LXC, enable FUSE for it."
+[ "$(uname -m)" = x86_64 ] || echo "  Note: $(uname -m) — the app image is built for x86-64; it will be built here instead."
+mem=$(awk '/MemTotal/{printf "%d", $2/1048576}' /proc/meminfo)
+[ "$mem" -ge 7 ] || echo "  Note: ${mem} GB of memory; 8 GB or more is recommended."
+ok "Docker $(docker version --format '{{.Server.Version}}'), ${mem} GB memory"
+
+# ---------------------------------------------------------------- 2. answers
+say "2/6 A few questions (Enter keeps the value in brackets)"
+[ -f "$ENVF" ] || { cp .env.example "$ENVF"; }
+chmod 600 "$ENVF"
+# the pinned image tags come from the main stack's list, so both stacks move together
+grep -E '^[A-Z0-9_]+_(TAG|IMAGE)=' ../.env.example | grep -v '^EVSIU_IMAGE=' | sed -E 's/[[:space:]]+#.*$//' | while IFS= read -r line; do envset "${line%%=*}" "${line#*=}"; done
+grep -q '^COSIGN_TAG=' "$ENVF" || envset COSIGN_TAG v2.4.1
+
+defdata=/opt/evsiu/data
+for pool in /mnt/*/; do [ -d "${pool}" ] && [ -w "${pool}" ] && [ "$pool" != /mnt/remote/ ] && { defdata=${pool%/}/evsiu; break; }; done
+ask EVSIU_DATA "Folder for everything (needs ~100 GB free)" "$defdata"
+echo "  Your Usenet provider (the account you pay for, e.g. Frugal, Newshosting, Eweka):"
+ask USENET_HOST "Server" "" ; ask USENET_PORT "Port" 563; ask USENET_USER "User" ""; ask USENET_PASS "Password" "" secret
+ask USENET_CONNECTIONS "Connections your plan allows" 20
+ask JELLYFIN_ADMIN_USER "Admin name" admin
+
+DATA=$(envget EVSIU_DATA)
+[ -n "$DATA" ] || die "No data folder."
+[ -n "$(envget USENET_HOST)" ] || echo "  No Usenet provider yet: add it later and run this again."
+tz=$(cat /etc/timezone 2>/dev/null || timedatectl show -p Timezone --value 2>/dev/null || echo UTC)
+[ -n "$(envget TZ)" ] || envset TZ "$tz"
+if [ -z "$(envget PUID)" ]; then
+  if getent passwd apps >/dev/null; then envset PUID "$(id -u apps)"; envset PGID "$(id -g apps)"   # TrueNAS SCALE
+  else envset PUID "${SUDO_UID:-1000}"; envset PGID "${SUDO_GID:-1000}"; fi
+fi
+PUID=$(envget PUID); PGID=$(envget PGID)
+lan=$(ip -o -4 route show scope link 2>/dev/null | awk '$1 !~ /^(172\.(1[6-9]|2[0-9]|3[01])|169\.254)\./ {print $1}' | paste -sd, -)
+envset LAN_CIDRS "${lan:-192.168.0.0/16,10.0.0.0/8}"
+envset ALLOWED_HOSTS "$(hostname),$(hostname).local"
+envset EVSIU_BUNDLE "$BUNDLE"
+files=compose.yml
+if [ -e /dev/dri/renderD128 ]; then files=compose.yml:gpu.yml; envset RENDER_GID "$(stat -c %g /dev/dri/renderD128)"; fi
+envset COMPOSE_FILE "$files"
+ok "Answers saved in deploy/home/.env (private, not part of git)"
+
+# ---------------------------------------------------------------- 3. folders and the stream mount
+say "3/6 Folders"
+mkdir -p "$DATA"/{config/{altmount,jellyfin,seerr,radarr,radarr-4k,sonarr,sonarr-4k,prowlarr,recyclarr,evsiu/updater},cache/{rclone,jellyfin,evsiu,heads},apk,remote}
+mkdir -p "$DATA"/media/{movies,tv,movies-4k,tv-4k,keep/movies,keep/tv,recordings,.altmount/completed}
+chown -R "$PUID:$PGID" "$DATA"/config "$DATA"/cache "$DATA"/apk "$DATA"/media
+# rclone mounts inside remote/: the folder must be a shared mount so every container sees the stream files
+if [ "$(findmnt -no PROPAGATION "$DATA/remote" 2>/dev/null)" != shared ]; then
+  mountpoint -q "$DATA/remote" || mount --bind "$DATA/remote" "$DATA/remote"
+  mount --make-rshared "$DATA/remote"
+fi
+if command -v systemctl >/dev/null && [ -d /etc/systemd/system ]; then
+  cat > /etc/systemd/system/evsiu-remote.service <<EOF
+[Unit]
+Description=evsiu Media: shared mount for the stream folder
+Before=docker.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'mountpoint -q "$DATA/remote" || mount --bind "$DATA/remote" "$DATA/remote"; mount --make-rshared "$DATA/remote"'
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload && systemctl enable -q evsiu-remote.service 2>/dev/null || true
+fi
+[ -f /etc/version ] && grep -qi truenas /etc/version 2>/dev/null && echo "  TrueNAS: also add this as a Post Init script (System > Advanced > Init/Shutdown Scripts): mount --bind $DATA/remote $DATA/remote; mount --make-rshared $DATA/remote"
+ok "$DATA"
+
+# ---------------------------------------------------------------- 4. keys and passwords
+say "4/6 Generating passwords and keys"
+docker run --rm -v "$(cd .. && pwd):/work" -v "$DATA/config:/appdata" -e EVSIU_ENV=/work/home/.env -e EVSIU_APPDATA=/appdata \
+  "node:$(envget NODE_TAG)" node /work/setup/dist/cli.js seed | sed 's/^/  /'
+chmod 600 "$ENVF"
+
+# ---------------------------------------------------------------- 5. start
+say "5/6 Starting (the first time downloads about 5 GB)"
+# the app: the signed image of this release, else built right here from the checkout
+ver=$(git -C "$BUNDLE" describe --tags --exact-match 2>/dev/null || true)
+img=""
+if [ -n "$ver" ] && [ -z "$(envget EVSIU_IMAGE)" ]; then
+  if docker pull -q "ghcr.io/$REPO:${ver#v}" >/dev/null 2>&1; then
+    ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "ghcr.io/$REPO:${ver#v}")
+    if sh ./updater.sh verify "$ref" >/dev/null 2>&1; then img=$ref; ok "App $ver (signature checked)"; fi
+  fi
+fi
+if [ -z "$(envget EVSIU_IMAGE)" ]; then
+  if [ -n "$img" ]; then envset EVSIU_IMAGE "$img"
+  else envset EVSIU_IMAGE evsiu-cinema:local; echo "  Building the app here (3–6 min)…"; dc build -q app; ok "App built from this checkout"; fi
+fi
+[ -n "$ver" ] && envset EVSIU_VERSION "$ver"
+dc pull -q --ignore-buildable 2>/dev/null || dc pull -q --ignore-pull-failures 2>/dev/null || true
+dc up -d --remove-orphans
+ok "Started"
+
+# ---------------------------------------------------------------- 6. wire it together
+say "6/6 Connecting the services (2–5 min)"
+for s in radarr radarr-4k sonarr sonarr-4k jellyfin; do
+  for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$s" 2>/dev/null)" = healthy ] && break; sleep 5; done
+done
+dc run --rm recyclarr sync >/dev/null 2>&1 && ok "Quality profiles" || echo "  Quality profiles: will retry tonight"
+dc --profile setup run --rm setup apply --skip "$SKIP_SETUP" 2>&1 | grep -E '^(✓|✗|!|  [!✗])|blocked|failed|manual' | sed 's/^/  /' || true
+dc restart jellyfin >/dev/null
+dc up -d app >/dev/null
+ok "Done"
+
+ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+port=$(envget APP_PORT)
+cat <<EOF
+
+  Open  http://${ip:-this-computer}:${port:-8095}  and pick your profile.
+
+  Two things only you can do:
+   1. Add an indexer in Prowlarr: http://${ip:-this-computer}:9696  (Indexers > Add)
+   2. Optional: Settings > Setup in the app for a free TMDB key (logos), alerts and a web address.
+
+  Updates install by themselves from new releases (Settings > Setup to turn off).
+  Passwords for Jellyfin and the other tools: sudo grep PASSWORD $ENVF
+
+EOF
