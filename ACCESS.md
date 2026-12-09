@@ -25,7 +25,7 @@ Guests: an admin creates an invite in **Settings → Profiles & sharing → Invi
 Guests use a browser; they don't need the app.
 
 1. **Guest entrance.** Set `GUEST_PORT` and `GUEST_URL` (`deploy/.env.example`). On that port the app lists only the profiles that browser redeemed from an invite. It never shows the household's profiles, refuses admin calls, and counts every play as remote (the per-profile cap away from home; the ~18 Mbps upload carries about two remote streams).
-2. **Tailscale share.** Share the NAS machine with the guest (admin console → Machines → Share), and in the tailnet policy give `autogroup:shared` access to the guest port **only**. Without that rule a shared user reaches every port on the NAS (Jellyfin, the *arr apps, Vaultwarden…).
+2. **Tailscale share.** On the NAS the guest port is published on localhost only (`127.0.0.1:8474`), and `tailscale serve --bg --https=8443 http://127.0.0.1:8474` gives it HTTPS inside the tailnet (never `funnel`). Share the NAS machine with the guest (admin console → Machines → Share), and in the tailnet policy give `autogroup:shared` access to port 8443 **only**. Without that rule a shared user reaches every port on the NAS (Jellyfin, the *arr apps, Vaultwarden…).
 3. **Invite.** With `GUEST_URL` set, invite links point at the guest entrance.
 4. **Watch together.** Start a watch party in the player (share icon), then **Copy invite link**. The link opens the same title and joins the party. It is signed and lasts 6 hours. Pause, play and seek stay in sync (Jellyfin SyncPlay).
 
