@@ -44,8 +44,13 @@ and the TV app offers it in Settings › This TV.
 
 ## Things that must stay true
 
-- The GHCR package `evsiu-cinema` and this repository are readable by friends' installs (public), or they can't update.
-  If the repository goes private again, friends' installs stop updating (they keep working).
+- Friends' installs must be able to read the repository and the GHCR package `evsiu-cinema`. Both stay **private**:
+  invite each friend to the repository, and in the package's settings (github.com/evsiu?tab=packages › evsiu-cinema ›
+  Package settings) keep "Inherit access from source repository" on, so the invite also lets them pull the image.
+  Each friend installs with their own read-only GitHub key (SELF-HOSTING.md, "Invited to a private copy").
+  Removing someone from the repository stops their updates; their install keeps working on the version it has.
+- Invited people get write access to a personal repository by default: protect `integration` (Settings › Branches)
+  so only you can push or merge there.
 - Never move or delete a published `v*` tag.
 - Keep the Android keystore secret (`ANDROID_KEYSTORE_BASE64`) the same: a different signing key can't update an
   installed app.

@@ -20,3 +20,4 @@ local/
 .env.*
 !.env.example
 *.local.env
+deploy/home/.docker/
