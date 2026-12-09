@@ -139,7 +139,9 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     const t = setInterval(() => {
       // (not while its preview plays, or is about to)
       const previewing = playing || (preview && performance.now() - pvStartedAt.current < 8000);
-      if (!previewing && !document.activeElement?.closest?.('.hero') && !document.hidden && heroVisible && performance.now() - lastKeyAt > 4000) go(1);
+      // the D-pad ring (engine focus) counts, not only DOM focus: a TV web view's DOM focus can lag or be lost, and a slide that changed
+      // under a ring resting on Play made OK start a different title (9 Dec, Fire TV)
+      if (!previewing && !document.activeElement?.closest?.('.hero') && !root.current?.querySelector('[data-focused="true"]') && !document.hidden && heroVisible && performance.now() - lastKeyAt > 4000) go(1);
     }, 9000);
     return () => clearInterval(t);
   });
