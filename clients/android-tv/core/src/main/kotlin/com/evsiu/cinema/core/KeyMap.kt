@@ -92,3 +92,15 @@ object KeyMap {
         else -> 60
     }
 }
+
+/**
+ * A control that appears by itself (Skip intro, the Up Next card) takes the remote's focus only when no key was pressed a moment
+ * before. Otherwise an OK pressed for the control the viewer was on (play / pause, a button in the bar) landed on the card that
+ * appeared under it in the same instant, and skipped or jumped to the next episode: what was pressed is not what happened.
+ * The card still appears at once; it takes focus on the next quiet tick. Same rule as the web player (web/src/nav/okPress.ts quietForSelfFocus).
+ */
+object SelfFocus {
+    const val QUIET_MS = 700L
+
+    fun allowed(nowMs: Long, lastKeyMs: Long): Boolean = nowMs - lastKeyMs >= QUIET_MS
+}
