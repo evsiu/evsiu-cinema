@@ -18,6 +18,19 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 const groupOf = new WeakMap<object, Group>();
 const seen = new WeakSet<HTMLElement>();
 let batch: { token: object; el: HTMLElement }[] = [];
+/** a page has been on screen since the last navigation: nothing may be hidden again until the next one (a page element that is replaced
+ *  while its route is showing, e.g. cached data then fresh data, must not blink out) */
+let shownSinceNav = false;
+
+/** the app navigated (App's layout effect for each location): the next new page may hold its reveal */
+export function navigated(): void {
+  shownSinceNav = false;
+  if (typeof requestAnimationFrame === 'undefined' || typeof document === 'undefined') return;
+  // a page that showed without holding (no art to wait for) counts as shown once it has painted
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (document.querySelector('.page:not(.rv-hold)')) shownSinceNav = true;
+  }));
+}
 let flushQueued = false;
 
 /** decoded picture URLs (as asked for: sized, WebP on TV): an Art mounting with one of these paints it in its first frame */
@@ -48,6 +61,7 @@ export function warmPicture(url: string | undefined): void {
 function release(g: Group): void {
   if (g.open) return;
   g.open = true;
+  shownSinceNav = true;
   clearTimeout(g.timer);
   // a page that waited a while makes up for it with a shorter entry fade: the wait is not added to the time it takes to appear
   if (now() - g.at > 120) g.page.classList.add('rv-quick');
@@ -76,7 +90,10 @@ function flush(): void {
     if (!g) {
       if (seen.has(page)) continue;
       seen.add(page);
-      if (!freshPage(page)) continue;
+      if (shownSinceNav || !freshPage(page)) {
+        shownSinceNav = true;
+        continue;
+      }
       page.classList.add('rv-hold');
       g = { page, pending: new Set(), timer: setTimeout(() => release(g!), HOLD_MS), open: false, at: now() };
       groups.set(page, g);

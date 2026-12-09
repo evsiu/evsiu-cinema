@@ -1,6 +1,6 @@
 // One coherent reveal per page (web/src/art/reveal.ts): a new page holds until its eager art has decoded (or HOLD_MS), then shows as one.
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { HOLD_MS, holdReveal, isDecoded, noteDecoded, revealDone } from '../../web/src/art/reveal';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HOLD_MS, holdReveal, isDecoded, navigated, noteDecoded, revealDone } from '../../web/src/art/reveal';
 
 type Anim = { currentTime: number | null; playState: string };
 function page(classes: string[], anims: Anim[] = [{ currentTime: 0, playState: 'running' }]) {
@@ -19,6 +19,7 @@ beforeAll(() => {
   (globalThis as { document?: unknown }).document ??= {};
 });
 afterEach(() => vi.useRealTimers());
+beforeEach(() => navigated());
 
 describe('page reveal', () => {
   it('holds a new page until every eager picture has decoded, then releases it once', async () => {
@@ -77,6 +78,24 @@ describe('page reveal', () => {
     expect(revealDone(a)).toBe(true);
     await tick();
     expect(p.has('rv-hold')).toBe(false);
+  });
+
+  it('never hides a page again once one has shown since the navigation (a page element replaced under its route)', async () => {
+    const first = page([]);
+    const a = {};
+    holdReveal(a, first.img());
+    await tick();
+    revealDone(a);
+    const second = page([]);
+    const b = {};
+    holdReveal(b, second.img());
+    await tick();
+    expect(second.p.has('rv-hold')).toBe(false);
+    navigated();
+    const third = page([]);
+    holdReveal({}, third.img());
+    await tick();
+    expect(third.p.has('rv-hold')).toBe(true);
   });
 
   it('remembers decoded pictures', () => {

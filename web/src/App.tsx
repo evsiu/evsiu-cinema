@@ -18,6 +18,7 @@ import { PartyPage, ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
 import { KindPage } from './pages/Kind';
 import { registerChunk } from './data/pages';
+import { navigated } from './art/reveal';
 import { recoverFromStaleChunk, UPDATE_EVENT } from './app/updateCheck';
 
 // Code-split everything that isn't on the first-paint path (Home / Movies / TV / service pages and the profile
@@ -199,6 +200,7 @@ function Shell() {
   const restoring = useRef(false);
   useLayoutEffect(() => {
     restoring.current = commitRoute(loc.key);
+    navigated(); // the new page may hold its reveal for its pictures (art/reveal.ts)
   }, [loc.key]);
   // another profile sees its own pages: nothing of the previous one's positions is restored
   const profileId = profile?.id;
