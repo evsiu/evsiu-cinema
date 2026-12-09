@@ -59,6 +59,11 @@ export interface HedgeQuery {
   year?: number;
   /** the ladder's "no ID" rungs set this */
   byName?: boolean;
+  /**
+   * the show's names (title, original title, the arr's alternate titles): an ID search for an episode must come back as a release of
+   * this show. Some indexers ignore the ID and answer with any show's SxxEyy (9 Dec: Severance S01E01 resolved to "Zapheap.S01E01").
+   */
+  names?: string[];
 }
 
 export interface Hit extends ArrRelease {
@@ -109,6 +114,36 @@ export function titleMatchesAbsolute(title: string, absolute: number): boolean {
   if (SE_RX.test(title)) return false;
   return new RegExp(`(?:\\s-\\s|[ ._\\[(]E|[ ._\\[(]EP|#)0*${Math.floor(absolute)}(?:v\\d)?(?=$|[ ._\\])\\[(-])`, 'i').test(title);
 }
+const fold = (x: string): string => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
+const dropThe = (x: string): string => (x.startsWith('the') && x.length > 6 ? x.slice(3) : x);
+const COUNTRY_RX = /^(us|uk|au|nz|ca)$/i;
+
+/**
+ * Is this episode release (one with an SxxEyy / 1x02 tag) a release of the show with one of these names? The name is what comes before
+ * the tag, minus a leading [group], a trailing year or country (Shogun.2024, The.Office.US) and either side of an AKA. Titles without an
+ * episode tag (anime numbered only by absolute episode) and an empty name list are not judged here.
+ */
+export function seriesNameMatches(title: string, names: readonly string[]): boolean {
+  const want = new Set(names.map((n) => dropThe(fold(n.replace(/\([^)]*\)/g, ' ')))).filter((n) => n.length > 0));
+  if (!want.size) return true;
+  const m = SE_RX.exec(title);
+  if (!m) return true;
+  const lead = title.slice(0, m.index).replace(/^\s*\[[^\]]*\]\s*/, '');
+  const parts = lead.split(/[ ._-]+aka[ ._-]+/i);
+  for (const part of parts) {
+    const toks = part.split(/[ ._-]+/).filter(Boolean);
+    for (let k = 0; k < 2 && toks.length > 1; k++) {
+      const last = toks[toks.length - 1];
+      if (/^\(?(19|20)\d\d\)?$/.test(last) || COUNTRY_RX.test(last)) toks.pop();
+      else break;
+    }
+    const got = dropThe(fold(toks.join(' ')));
+    if (!got) return true; // a bare "S01E01..." title: nothing to compare
+    if (want.has(got)) return true;
+  }
+  return false;
+}
+
 export const looksLikePack = (title: string): boolean => PACK_RX.test(title) && !SE_RX.test(title);
 /** a TV release (episode or season pack): never the answer to a movie query (9 Dec live: an indexer returned "Reactions.2022.S08E08" for Wicked's ID) */
 export const looksLikeTv = (title: string): boolean => SE_RX.test(title) || PACK_RX.test(title);
@@ -132,7 +167,10 @@ export function roughRank(h: { title?: string | null; size?: number; ageHours?: 
 export function queryOf(req: Pick<PrefilterRequest, 'kind' | 'ids' | 'season' | 'episode'>): HedgeQuery | undefined {
   const i = req.ids;
   if (!i) return undefined;
-  if (req.kind === 'sonarr') return i.tvdbId || i.imdbId ? { kind: 'tv', tvdbId: i.tvdbId, imdbId: i.imdbId, season: req.season, episode: req.episode, ...(i.anime && i.absolute ? { absolute: i.absolute } : {}) } : undefined;
+  if (req.kind === 'sonarr') {
+    const names = [i.title, ...(i.alt ?? [])].filter((x): x is string => !!x);
+    return i.tvdbId || i.imdbId ? { kind: 'tv', tvdbId: i.tvdbId, imdbId: i.imdbId, season: req.season, episode: req.episode, ...(i.anime && i.absolute ? { absolute: i.absolute } : {}), ...(names.length ? { names } : {}) } : undefined;
+  }
   return i.tmdbId || i.imdbId ? { kind: 'movie', tmdbId: i.tmdbId, imdbId: i.imdbId } : undefined;
 }
 
@@ -229,7 +267,7 @@ export class HedgedSearch {
 
   /** the results, filtered to the item asked for and ranked roughly; an ID query that returns nothing is a legitimate empty answer */
   private shape(q: HedgeQuery, hits: Hit[]): Hit[] {
-    const keep = hits.filter((h) => (q.kind === 'tv' && q.season !== undefined && q.episode !== undefined ? titleMatchesEpisode(h.title ?? '', q.season, q.episode) || (q.absolute !== undefined && titleMatchesAbsolute(h.title ?? '', q.absolute)) : q.kind === 'movie' ? !looksLikeTv(h.title ?? '') : true));
+    const keep = hits.filter((h) => (q.kind === 'tv' && q.season !== undefined && q.episode !== undefined ? (titleMatchesEpisode(h.title ?? '', q.season, q.episode) || (q.absolute !== undefined && titleMatchesAbsolute(h.title ?? '', q.absolute))) && (q.byName || !q.names?.length || seriesNameMatches(h.title ?? '', q.names)) : q.kind === 'movie' ? !looksLikeTv(h.title ?? '') : true));
     const seen = new Set<string>();
     const out: Hit[] = [];
     for (const h of keep.sort((a, b) => roughRank(b, this.cfg.prefer) - roughRank(a, this.cfg.prefer))) {

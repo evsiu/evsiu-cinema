@@ -2564,7 +2564,10 @@ export class LiveCatalog {
     if (await this.prefilter.knownLocal('sonarr', `tmdb:${ep.tmdb}`, ep.season, ep.episode)) return skip('the release that played before is stored here');
     const tvdb = await this.tvdbFor(s, ep.tmdb);
     if (!tvdb) return skip('no TheTVDB id');
-    return this.resolver.resolve({ key: `tv:${ep.tmdb}:${ep.season}:${ep.episode}`, profile: s.userId, reason, label: `${titleId} S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`, query: { kind: 'tv', tvdbId: tvdb, season: ep.season, episode: ep.episode } });
+    // the show's names: an ID search must come back as this show's episode, not another show's SxxEyy
+    const td = (await this.seerrDetails('tv', ep.tmdb, s.seerrUserId).catch(() => undefined)) as { name?: string; originalName?: string } | undefined;
+    const names = [td?.name, td?.originalName].filter((x): x is string => !!x);
+    return this.resolver.resolve({ key: `tv:${ep.tmdb}:${ep.season}:${ep.episode}`, profile: s.userId, reason, label: `${titleId} S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`, query: { kind: 'tv', tvdbId: tvdb, season: ep.season, episode: ep.episode, ...(names.length ? { names } : {}) } });
   }
 
   /** may our own jobs restart Jellyfin / the mount right now? (never while someone watches or a playback report came in the last 15 min) */
