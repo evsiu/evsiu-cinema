@@ -32,7 +32,8 @@ import { Spelling } from './spelling';
 import { discoverParams, discoverParamsFromQuery } from '../../../shared/search/discover';
 import { describeQuery, parseQuery } from '../../../shared/search/parse';
 import { personScore, rankAndGroup } from '../../../shared/search/rank';
-import { classifyCredit, knownFor as knownForCredits, labelOfDepartment, pickTitleCrew, summarizePerson } from '../../../shared/people';
+import { classifyCredit, dateCredit, isNonFiction, knownFor as knownForCredits, labelOfDepartment, mergeSameRole, pickTitleCrew, posthumousClass, sortCredits, summarizePerson, type CreditClass } from '../../../shared/people';
+import { tmdbCombinedCredits } from '../upstream/tmdb-credits';
 import type {
   BrowseFilters, BrowseResult, Credit, Episode, Genre, Lane, QualityLane, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCollaborator, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
   SportsEvent, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
@@ -1421,13 +1422,29 @@ export class LiveCatalog {
   }
 
   // ---------- people ----------
+  /** a person's filmography: TMDB itself when a read token is set (it carries each TV credit's own first-episode date), else Seerr */
+  private async personCredits(tmdbId: number, seerrUserId?: number): Promise<{ cast: SeerrCredit[]; crew: SeerrCredit[] }> {
+    const token = this.cfg.tmdbReadToken;
+    if (token) {
+      try {
+        return await this.cache.get(`seerr:combinedCredits:tmdb:${tmdbId}`, TTL.seerrPerson, () => tmdbCombinedCredits(this.cfg.tmdbApiBase, token, tmdbId));
+      } catch {
+        // TMDB unreachable: Seerr's copy (no per-episode dates) beats no page
+      }
+    }
+    return this.cs!.combinedCredits(tmdbId, seerrUserId);
+  }
+
   async person(s: Session, id: string): Promise<Person> {
     const pid = parsePersonId(id);
     if (!pid) throw new HttpError(400, 'Bad person id');
     if (pid.src === 'tmdb') {
       if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
-      const [p, credits, idx] = await Promise.all([this.cs!.person(pid.tmdbId, s.seerrUserId), this.cs!.combinedCredits(pid.tmdbId, s.seerrUserId), this.tmdbIndex()]);
-      const all: PersonCredit[] = [];
+      const [p, credits, idx] = await Promise.all([this.cs!.person(pid.tmdbId, s.seerrUserId), this.personCredits(pid.tmdbId, s.seerrUserId), this.tmdbIndex()]);
+      const life = { birthday: p.birthday, deathday: p.deathday };
+      const today = new Date().toISOString().slice(0, 10);
+      type Cls = PersonCredit & { cls: CreditClass };
+      const raw: Cls[] = [];
       const seen = new Set<string>();
       for (const [side, list] of [['cast', credits.cast], ['crew', credits.crew]] as const) {
         for (const c of list) {
@@ -1436,32 +1453,36 @@ export class LiveCatalog {
           const key = `${t.id}|${side}|${c.job ?? ''}|${c.character ?? ''}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          const cls = classifyCredit({ mediaType: c.mediaType, side, character: c.character, job: c.job, department: c.department, episodeCount: c.episodeCount, genres: t.genres });
-          all.push({
+          const { year, upcoming } = dateCredit(c, life, today);
+          const nonFiction = isNonFiction(t.genres, c.genreIds);
+          const cls = posthumousClass(classifyCredit({ mediaType: c.mediaType, side, character: c.character, job: c.job, department: c.department, episodeCount: c.episodeCount, genres: t.genres, genreIds: c.genreIds }), year, side, c.character, nonFiction, life);
+          raw.push({
             title: t, role: c.character || c.job || '', side, cls,
             department: cls.chip === 'directing' ? 'Directing' : cls.chip === 'writing' ? 'Writing' : side === 'crew' ? 'Production' : 'Acting',
             ...(c.episodeCount ? { episodeCount: c.episodeCount } : {}),
             ...(side === 'crew' && c.department ? { tmdbDepartment: c.department } : {}),
+            year, ...(upcoming ? { upcoming } : {}),
           });
         }
       }
+      const all: Cls[] = mergeSameRole(raw);
       if (s.profile.isKids) {
         const ok = new Map((await this.kidsSafe(s, all.map((c) => c.title))).map((t) => [t.id, t]));
         all.splice(0, all.length, ...all.filter((c) => ok.has(c.title.id)).map((c) => ({ ...c, title: ok.get(c.title.id)! })));
       }
-      all.sort((a, b) => b.title.year - a.title.year);
-      const prof = summarizePerson(all.map((c) => ({ title: c.title, cls: c.cls!, episodeCount: c.episodeCount })), p.knownForDepartment);
+      all.splice(0, all.length, ...sortCredits(all, 'newest', () => false));
+      const prof = summarizePerson(all, p.knownForDepartment, life);
       return {
         id, tmdbId: pid.tmdbId, name: p.name, knownFor: p.knownForDepartment ?? 'Acting',
         // a limited profile gets no outside biography text (it is written for adults and is not rating-checked)
         bio: s.profile.isKids ? '' : (p.biography ?? ''),
         born: [p.birthday, p.placeOfBirth].filter(Boolean).join(', ') || undefined, ...personFacts(p),
         photo: tmdbImg('h632', p.profilePath) ?? { kind: 'proc', seed: id, label: p.name, variant: 'person' }, credits: all,
-        roles: prof.primary, knownForTitles: knownForCredits(all.map((c) => ({ title: c.title, cls: c.cls! })), 3).map((c) => c.title.title),
+        roles: prof.primary, knownForTitles: knownForCredits(all, 3).map((c) => c.title.title),
       };
     }
     const item = await this.jf.item(s.token, s.userId, pid.itemId);
-    const titles = await this.jf.items(s.token, s.userId, { personIds: [pid.itemId], limit: 100 });
+    const titles = await this.jf.items(s.token, s.userId, { personIds: [pid.itemId], limit: 1000 });
     return {
       id, name: item.Name ?? '', knownFor: 'Acting', bio: item.Overview ?? '', photo: jfImg(item.Id, 'Primary', item.ImageTags?.Primary, 600) ?? { kind: 'proc', seed: id, label: item.Name ?? '', variant: 'person' },
       credits: titles.map((t) => ({ title: fromJellyfin(t), role: '', department: 'Acting' as const, side: 'cast' as const, cls: classifyCredit({ mediaType: t.Type === 'Series' ? 'tv' : 'movie', side: 'cast' }) })),
