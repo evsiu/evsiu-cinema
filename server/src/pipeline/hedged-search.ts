@@ -28,6 +28,8 @@ export interface HedgeConfig {
   topRes?: number;
   /** how long they wait (HEDGE_TOP_WAIT_SEC, 20; 0 = never) */
   topWaitMs?: number;
+  /** a film is also asked for by name + year next to the ID query (HEDGE_MOVIE_TEXT, on): NZBgeek's ID answer can be the plain recent feed */
+  movieText?: boolean;
 }
 
 
@@ -43,6 +45,7 @@ export function hedgeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): HedgeC
     prefer: env.HEDGE_PREFER ?? '1080p',
     topRes: envNumber(env.HEDGE_TOP_RES, 2160),
     topWaitMs: envNumber(env.HEDGE_TOP_WAIT_SEC, 20) * 1000,
+    movieText: (env.HEDGE_MOVIE_TEXT ?? 'on').toLowerCase() !== 'off',
   };
 }
 
@@ -61,9 +64,11 @@ export interface HedgeQuery {
   episode?: number;
   /** anime: the absolute episode number (titles numbered only that way match too) */
   absolute?: number;
-  /** only for the ladder rungs that search by name */
+  /** the name to search by (ladder "no ID" rungs, a film's name query) and, for a film, the names its releases must carry */
   title?: string;
   year?: number;
+  /** a film's other names (original title, Radarr's alternative titles): a release named any of them is this film */
+  alt?: string[];
   /** the ladder's "no ID" rungs set this */
   byName?: boolean;
   /**
@@ -155,6 +160,31 @@ export const looksLikePack = (title: string): boolean => PACK_RX.test(title) && 
 /** a TV release (episode or season pack): never the answer to a movie query (9 Dec live: an indexer returned "Reactions.2022.S08E08" for Wicked's ID) */
 export const looksLikeTv = (title: string): boolean => SE_RX.test(title) || PACK_RX.test(title);
 
+const normName = (x: string): string =>
+  x.replace(/&amp;/gi, '&').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/['\u2019`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^the /, '');
+/**
+ * does this release name belong to that film? The words before the release's year must be one of the film's names, and that year within one of
+ * the film's. 10 Dec 2026: NZBgeek answered Deadpool & Wolverine's ID query with the plain feed of recent posts (other films, Brazilian TV), so an
+ * ID answer is no proof. Without a year the name must be followed by a resolution / source tag.
+ */
+export function movieTitleMatches(release: string, names: string[], year?: number): boolean {
+  const t = ` ${normName(release)} `;
+  const want = [...new Set(names.map(normName).filter(Boolean))];
+  if (!want.length) return true;
+  const years = [...t.matchAll(/ ((?:19|20)\d{2})(?= )/g)];
+  for (const m of years) {
+    const y = Number(m[1]);
+    if (year && Math.abs(y - year) > 1) continue;
+    const head = t.slice(0, m.index).trim().replace(/^the /, '');
+    if (want.includes(head)) return true;
+  }
+  if (!years.length || !year) {
+    const tag = / (2160p|1080p|720p|480p|4k|uhd|web ?dl|webrip|bluray|bdrip|remux|hdtv|dvdrip)\b/.exec(t);
+    if (tag && want.includes(t.slice(0, tag.index).trim().replace(/^the /, ''))) return true;
+  }
+  return false;
+}
+
 /** a rough preference order for results that never saw the arr's profile: wanted resolution first, web/bluray over the rest, then size; very fresh (< 1 h) posts last (not yet propagated) */
 export function roughRank(h: { title?: string | null; size?: number; ageHours?: number }, prefer = '1080p'): number {
   const t = (h.title ?? '').toLowerCase();
@@ -178,7 +208,7 @@ export function queryOf(req: Pick<PrefilterRequest, 'kind' | 'ids' | 'season' | 
     const names = [i.title, ...(i.alt ?? [])].filter((x): x is string => !!x);
     return i.tvdbId || i.imdbId ? { kind: 'tv', tvdbId: i.tvdbId, imdbId: i.imdbId, season: req.season, episode: req.episode, ...(i.anime && i.absolute ? { absolute: i.absolute } : {}), ...(names.length ? { names } : {}) } : undefined;
   }
-  return i.tmdbId || i.imdbId ? { kind: 'movie', tmdbId: i.tmdbId, imdbId: i.imdbId } : undefined;
+  return i.tmdbId || i.imdbId ? { kind: 'movie', tmdbId: i.tmdbId, imdbId: i.imdbId, ...(i.title ? { title: i.title } : {}), ...(i.year ? { year: i.year } : {}), ...(i.alt?.length ? { alt: i.alt } : {}) } : undefined;
 }
 
 export class HedgedSearch {
@@ -274,7 +304,8 @@ export class HedgedSearch {
 
   /** the results, filtered to the item asked for and ranked roughly; an ID query that returns nothing is a legitimate empty answer */
   private shape(q: HedgeQuery, hits: Hit[]): Hit[] {
-    const keep = hits.filter((h) => (q.kind === 'tv' && q.season !== undefined && q.episode !== undefined ? (titleMatchesEpisode(h.title ?? '', q.season, q.episode) || (q.absolute !== undefined && titleMatchesAbsolute(h.title ?? '', q.absolute))) && (q.byName || !q.names?.length || seriesNameMatches(h.title ?? '', q.names)) : q.kind === 'movie' ? !looksLikeTv(h.title ?? '') : true));
+    const names = q.kind === 'movie' && q.title ? [q.title, ...(q.alt ?? [])] : [];
+    const keep = hits.filter((h) => (q.kind === 'tv' && q.season !== undefined && q.episode !== undefined ? (titleMatchesEpisode(h.title ?? '', q.season, q.episode) || (q.absolute !== undefined && titleMatchesAbsolute(h.title ?? '', q.absolute))) && (q.byName || !q.names?.length || seriesNameMatches(h.title ?? '', q.names)) : q.kind === 'movie' ? !looksLikeTv(h.title ?? '') && (!names.length || movieTitleMatches(h.title ?? '', names, q.year)) : true));
     const seen = new Set<string>();
     const out: Hit[] = [];
     for (const h of keep.sort((a, b) => roughRank(b, this.cfg.prefer) - roughRank(a, this.cfg.prefer))) {
@@ -295,18 +326,20 @@ export class HedgedSearch {
     const per: HedgeResult['perIndexer'] = [];
     const hitsBy: Hit[][] = [];
     const jobs: Promise<void>[] = [];
-    const pendingIdx = new Set<number>();
-    for (const ix of all) {
-      const rec: HedgeResult['perIndexer'][number] = { id: ix.id, name: ix.name, ms: 0, status: 'pending', count: 0 };
+    // a film is asked for by ID and, in parallel, by name + year: NZBgeek's ID answer was the plain recent feed for Deadpool & Wolverine (10 Dec
+    // 2026: 9 unrelated films, none 4K) while its name query had 20 copies in 2160p. Both answers are kept to the film's own names (shape)
+    const variants: { q: HedgeQuery; tag: string }[] = [{ q, tag: '' }];
+    if (q.kind === 'movie' && q.title && !q.byName && this.cfg.movieText !== false) variants.push({ q: { ...q, byName: true }, tag: ' (name)' });
+    for (const ix of all) for (const v of variants) {
+      const rec: HedgeResult['perIndexer'][number] = { id: ix.id, name: ix.name + v.tag, ms: 0, status: 'pending', count: 0 };
       per.push(rec);
       if ((this.parked.get(ix.id) ?? 0) > this.now()) { rec.status = 'parked'; continue; }
       if (!budget.take(consumer).ok) { rec.status = 'budget'; this.counters.budgetDenied++; continue; }
       this.counters.queries++;
-      pendingIdx.add(ix.id);
       jobs.push((async () => {
         const s = this.now();
         try {
-          const r = await this.f(`${this.d.prowlarr.url}/api/v1/search?${this.params(q, ix.id)}`, { headers: this.headers(), signal: AbortSignal.timeout(this.cfg.perIndexerMs) });
+          const r = await this.f(`${this.d.prowlarr.url}/api/v1/search?${this.params(v.q, ix.id)}`, { headers: this.headers(), signal: AbortSignal.timeout(this.cfg.perIndexerMs) });
           rec.ms = this.now() - s;
           if (r.status === 429 || r.status === 503) { rec.status = 'rate-limited'; this.park(ix.id); return; }
           if (!r.ok) { rec.status = 'error'; this.park(ix.id); return; }
@@ -319,8 +352,6 @@ export class HedgedSearch {
           rec.ms = this.now() - s;
           rec.status = /timeout|abort/i.test(String((e as Error)?.name) + String((e as Error)?.message)) ? 'timeout' : 'error';
           this.park(ix.id);
-        } finally {
-          pendingIdx.delete(ix.id);
         }
       })());
     }
