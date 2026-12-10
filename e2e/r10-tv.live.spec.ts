@@ -45,21 +45,27 @@ test('TV: a sheet takes the D-pad focus when it opens (invite) and gives it back
   await expect.poll(() => focused(page)).toBe('invite-open');
 });
 
-test('TV: the search keyboard reaches every key with ←/→ (H between G and I)', async ({ page }) => {
+test('TV: the search grid keyboard: ←/→ walk a row, ↑/↓ keep the column, Right off the grid leaves it', async ({ page }) => {
   await tvSignIn(page);
   await page.goto('/search?layout=tv');
   await expect(page.getByTestId('search-keyboard')).toBeVisible();
-  await expect.poll(() => focused(page)).toMatch(/^kb-/);
-  // to "a", then right one key at a time through the alphabet
-  for (let i = 0; i < 40 && (await focused(page)) !== 'kb-a'; i++) await press(page, 'ArrowLeft');
+  await expect.poll(() => focused(page)).toBe('kb-a');
   const seen: string[] = [];
-  for (let i = 0; i < 25; i++) {
-    seen.push((await press(page, 'ArrowRight')) ?? '');
-  }
-  expect(seen).toEqual('bcdefghijklmnopqrstuvwxyz'.split('').map((c) => `kb-${c}`));
+  for (let i = 0; i < 5; i++) seen.push((await press(page, 'ArrowRight')) ?? '');
+  expect(seen).toEqual(['kb-b', 'kb-c', 'kb-d', 'kb-e', 'kb-f']);
+  // down the f column: l r x 4 0
+  const col: string[] = [];
+  for (let i = 0; i < 5; i++) col.push((await press(page, 'ArrowDown')) ?? '');
+  expect(col).toEqual(['kb-l', 'kb-r', 'kb-x', 'kb-4', 'kb-0']);
+  // up through the letters to the action row and back down to the same column
+  for (let i = 0; i < 6; i++) await press(page, 'ArrowUp');
+  expect(await focused(page)).toMatch(/^kb-(clear|mic)$/);
+  expect(await press(page, 'ArrowDown')).toBe('kb-f');
   await press(page, 'ArrowLeft');
-  await press(page, 'ArrowLeft');
-  expect(await focused(page)).toBe('kb-x');
+  expect(await press(page, 'ArrowDown')).toBe('kb-k');
+  // Right off the last column leaves the keyboard for the page beside it
+  await press(page, 'ArrowRight');
+  expect(await press(page, 'ArrowRight')).not.toMatch(/^kb-/);
 });
 
 // (a two-season show is needed for the dropdown: a Fixture Series from the discover pool, 2 × 4 episodes)

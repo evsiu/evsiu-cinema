@@ -1397,40 +1397,6 @@ html.kbd .details-col.is-focused {
 .search-box .clear {
   color: var(--ink2);
 }
-.osk-keys {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 0.4rem;
-}
-.osk-row {
-  display: flex;
-  gap: 0.4rem;
-  margin-top: 0.4rem;
-}
-.osk-key {
-  height: 3rem;
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--ink1);
-  font-size: 1.1rem;
-  text-transform: uppercase;
-  display: grid;
-  place-items: center;
-  flex: 1;
-  transition: transform var(--t-focus), background var(--t-focus);
-}
-.osk-key.wide {
-  flex: 2;
-}
-.osk-key.listening {
-  color: var(--seal);
-}
-html.kbd .osk-key.is-focused,
-.osk-key:hover {
-  background: var(--ink);
-  color: var(--on-ink);
-  transform: scale(1.08);
-}
 .side-h {
   font-family: var(--font-display);
   font-weight: 500;

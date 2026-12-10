@@ -1278,7 +1278,7 @@ html.kbd .popon-chip.is-focused,
   }
 }
 
-/* =================== Search: tvOS single-row keyboard =================== */
+/* =================== Search (keyboard: search.css) =================== */
 .search-page {
   padding-top: 2.6rem;
 }
@@ -1313,46 +1313,6 @@ html.layout-web .search-page {
 }
 .search-top .search-box input::placeholder {
   color: var(--ink3);
-}
-.osk-linear {
-  display: flex;
-  align-items: center;
-  gap: 0.15rem;
-  padding: 0.5rem 0.6rem;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 0 0 0 1px var(--line);
-  overflow: hidden;
-}
-.lk-key {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 3rem;
-  display: grid;
-  place-items: center;
-  border-radius: 999px;
-  font-family: var(--font-display);
-  font-size: 1.35rem;
-  font-weight: 400;
-  text-transform: uppercase;
-  color: var(--ink1);
-  transition: transform var(--t-focus-out) var(--ease-out), background var(--t-focus-out), color var(--t-focus-out);
-}
-.lk-key.wide {
-  flex: 1.8 1 0;
-}
-.lk-key.gap {
-  margin-left: 0.6rem;
-}
-html.kbd .lk-key.is-focused,
-.lk-key:hover {
-  background: var(--ink);
-  color: var(--on-ink);
-  transform: scale(1.25);
-  transition-duration: var(--t-focus-in);
-}
-.lk-key.listening {
-  color: var(--seal);
 }
 .search-page .search-layout {
   display: block;
@@ -1393,9 +1353,6 @@ html.kbd .lk-key.is-focused,
   font-size: 1rem;
 }
 @media (max-width: 760px) {
-  .osk-linear {
-    display: none;
-  }
   .search-page {
     padding-top: 1rem;
   }
@@ -1576,7 +1533,7 @@ html.kbd .vp-ep.is-focused {
 }
 
 .vp-strip-tab:focus-visible,
-.lk-key:focus-visible,
+.osk-key:focus-visible,
 .btn-text:focus-visible,
 .popon-chip:focus-visible {
   outline: none;

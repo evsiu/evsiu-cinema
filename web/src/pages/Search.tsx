@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { LiveChannel, TitleSummary } from '../../../shared/types';
 import { proc } from '../art/procedural';
@@ -11,11 +11,13 @@ import { Art, AvailabilityMark, Spinner, StateScene } from '../components/ui';
 import { isUnreleased } from '../../../shared/release-gate';
 import { SEARCH_DEBOUNCE_MS, typeaheadNow, warmTypeahead } from '../data/typeahead';
 import { FilterBar, NO_FILTERS, ResultsList, ThemeChips, ThemeShelves, toQuery, usePagedSearch, type Filters } from './SearchMore';
-import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
+import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { GridKeyboard } from '../components/GridKeyboard';
+import { isTvLayout } from '../app/layout';
+import '../styles/search.css';
 import { labelOfDepartment, matchesSearchRole, personKicker, SEARCH_ROLES, type RoleLabel, type SearchRole } from '../../../shared/people';
 import '../styles/people.css';
 
-const KEYS = 'abcdefghijklmnopqrstuvwxyz1234567890'.split('');
 // real people and plain phrases the parser understands (the mock catalogue's made-up names showed on the live app)
 const SUGGESTIONS = ['90s sci-fi', 'short comedies', 'movies with Tom Hanks', 'directed by Christopher Nolan', '4K thrillers', 'westerns'];
 
@@ -145,6 +147,18 @@ export default function SearchPage() {
   const labelsOf = (pe: { roles?: string[]; knownFor?: string }): RoleLabel[] => (pe.roles?.length ? (pe.roles as RoleLabel[]) : [labelOfDepartment(pe.knownFor)]);
   const peopleShown = (res?.people ?? []).filter((pe) => !roleF || matchesSearchRole(labelsOf(pe), roleF));
   const setScopeTo = (next: 'people' | null, role?: SearchRole) => setParams({ ...(q.trim() ? { q: q.trim() } : {}), ...(next ? { in: next } : {}), ...(next && role ? { role } : {}) }, { replace: true });
+  const typeBlock = suggestions.length > 0 && (
+    <FocusSection focusKey="S-TYPE" className="typeahead" testId="typeahead">
+      {suggestions.map((e, i) => (
+        <Focusable key={e.id} focusKey={`S-TYPE-${i}`} className="typeahead-item" onEnter={() => openEntry(e)} testId={`ta-${e.id}`}>
+          <Icon name={e.kind === 'person' ? 'people' : e.kind === 'show' ? 'shows' : 'movies'} size={18} />
+          <span className="ta-label">{e.label}</span>
+          {e.sub && <span className="ta-sub">{e.sub}</span>}
+          {e.ready && <span className="ta-ready">On your NAS</span>}
+        </Focusable>
+      ))}
+    </FocusSection>
+  );
   const topTitle = res?.top?.type === 'title' ? res.top.title : null;
   return (
     <div className="page search-page" data-testid="search-page">
@@ -155,7 +169,7 @@ export default function SearchPage() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && remember()}
-            placeholder={scope === 'movie' ? 'Search movies' : scope === 'show' ? 'Search TV shows' : scope === 'live' ? 'Search live channels' : scope === 'people' ? 'Search actors, directors, writers, composers' : 'Shows, Movies, People, “90s sci-fi”'}
+            placeholder={scope === 'movie' ? 'Search movies' : scope === 'show' ? 'Search TV shows' : scope === 'live' ? 'Search live channels' : scope === 'people' ? 'Search actors, directors, writers, composers' : isTvLayout() ? 'Search' : 'Shows, Movies, People, “90s sci-fi”'}
             aria-label="Search"
             data-testid="search-input"
             autoComplete="off"
@@ -168,9 +182,9 @@ export default function SearchPage() {
             </button>
           )}
         </label></LineBeam>
-        <LinearKeyboard setQ={setQ} voice={SR ? voice : undefined} listening={listening} />
+        <GridKeyboard setQ={setQ} voice={SR ? voice : undefined} listening={listening} />
       </div>
-      <div className="search-layout">
+      <div className="search-layout" data-nav-lane="">
         {!q && (
           <FocusSection focusKey="RECENT" className="search-recent" row>
             {recent.length > 0 && (
@@ -214,18 +228,7 @@ export default function SearchPage() {
           </FocusSection>
         )}
         <section className="search-results" aria-live="polite" onClickCapture={remember} data-ta-q={suggestions.length ? q : undefined}>
-          {suggestions.length > 0 && (
-            <FocusSection focusKey="S-TYPE" className="typeahead" testId="typeahead">
-              {suggestions.map((e, i) => (
-                <Focusable key={e.id} focusKey={`S-TYPE-${i}`} className="typeahead-item" onEnter={() => openEntry(e)} testId={`ta-${e.id}`}>
-                  <Icon name={e.kind === 'person' ? 'people' : e.kind === 'show' ? 'shows' : 'movies'} size={18} />
-                  <span className="ta-label">{e.label}</span>
-                  {e.sub && <span className="ta-sub">{e.sub}</span>}
-                  {e.ready && <span className="ta-ready">On your NAS</span>}
-                </Focusable>
-              ))}
-            </FocusSection>
-          )}
+          {typeBlock}
           {loading && !res && !suggestions.length && <Spinner />}
           {query && scope !== 'people' && (pg || filters !== NO_FILTERS) && <FilterBar f={filters} set={setFilters} page={pg} />}
           {res?.interpretation && (
@@ -394,42 +397,3 @@ export default function SearchPage() {
     </div>
   );
 }
-
-// tvOS-style single-row keyboard: a–z, 0–9, space, delete, mic in one line across the top (memoised: typing
-// re-renders the results, not the keys)
-const LinearKeyboard = memo(function LinearKeyboard({ setQ, voice, listening }: { setQ: (f: (x: string) => string) => void; voice?: () => void; listening: boolean }) {
-  // round 10 (TV audit): Left / Right step key by key in order. Geometry alone skipped narrow keys (the focused key's
-  // scale overlapped its neighbour, so "H" could never be reached from "I" or "G")
-  const order = [...KEYS.map((k) => `KEY-${k}`), 'KEY-space', 'KEY-del', 'KEY-clear', ...(voice ? ['KEY-mic'] : [])];
-  const step = (key: string) => (dir: string) => {
-    if (dir !== 'left' && dir !== 'right') return true;
-    const i = order.indexOf(key) + (dir === 'right' ? 1 : -1);
-    if (i < 0 || i >= order.length) return false;
-    setFocus(order[i]);
-    return false;
-  };
-  return (
-    <FocusSection focusKey="OSK" className="osk-linear" ariaLabel="Keyboard" row testId="search-keyboard">
-      {KEYS.map((k, i) => (
-        <Focusable key={k} focusKey={`KEY-${k}`} className={`lk-key${i === 26 ? ' gap' : ''}`} onEnter={() => setQ((x) => x + k)} onArrow={step(`KEY-${k}`)} label={k} testId={`kb-${k}`}>
-          {k}
-        </Focusable>
-      ))}
-      <Focusable className="lk-key wide gap" focusKey="KEY-space" onEnter={() => setQ((x) => x + ' ')} onArrow={step('KEY-space')} label="Space" testId="kb-space">
-        <Icon name="space" size={22} />
-      </Focusable>
-      <Focusable className="lk-key wide" focusKey="KEY-del" onEnter={() => setQ((x) => x.slice(0, -1))} onArrow={step('KEY-del')} label="Delete" testId="kb-delete">
-        <Icon name="backspace" size={22} />
-      </Focusable>
-      {/* the page's own "clear" (an ✕ inside the field) is a pointer-only button: a remote clears the whole query from here */}
-      <Focusable className="lk-key wide" focusKey="KEY-clear" onEnter={() => setQ(() => '')} onArrow={step('KEY-clear')} label="Clear all" testId="kb-clear">
-        <Icon name="close" size={22} />
-      </Focusable>
-      {voice && (
-        <Focusable className={`lk-key wide${listening ? ' listening' : ''}`} focusKey="KEY-mic" onEnter={voice} onArrow={step('KEY-mic')} label="Voice search" testId="kb-mic">
-          <Icon name="mic" size={22} />
-        </Focusable>
-      )}
-    </FocusSection>
-  );
-});

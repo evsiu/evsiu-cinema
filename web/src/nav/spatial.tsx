@@ -186,20 +186,26 @@ export function nextFocusKey(cur: string, dir: Dir, commit = false): string | nu
   const prefer = rev ? rev.from : lastMove && lastMove.to === cur && OPPOSITE[lastMove.dir] === dir ? lastMove.from : back;
   const anchor = anchorFor(cur, dir);
   let to: string | null = null;
-  // an unmounted row in the way is built and the press is worked out again (at most a few rows of them)
-  for (let round = 0; round < 8; round++) {
-    const c = collect(scope, el, vert(dir));
-    // the top bar is the row above the FIRST row only: while any row of the page lies above, Up takes that one
-    const body = dir === 'up' && !inChrome ? c.cands.filter((x) => !c.chrome.has(x.key)) : c.cands;
-    const opts = { viewportW: window.innerWidth, prefer, anchor };
-    to = pickNext(from, dir, body, opts) ?? (body !== c.cands ? pickNext(from, dir, c.cands, opts) : null);
-    const ph = to ? c.ph.get(to) : undefined;
-    if (!ph) break;
-    if (!commit) return null; // a read-only question (audit): the row is not built; "there is a row there"
-    placeholders.get(ph)?.();
-    if (ph.isConnected) { skipPh.add(ph); } // would not build: leave it out of the next round
+  // a lane (data-nav-lane: the Search page's results column beside the keyboard) keeps Up / Down inside it while it has a row
+  // that way; only past its first / last row does the rest of the page (the top bar) take the press
+  const lane = vert(dir) ? el.closest<HTMLElement>('[data-nav-lane]') : null;
+  for (const area of lane && (scope as Node).contains(lane) ? [lane, scope] : [scope]) {
+    // an unmounted row in the way is built and the press is worked out again (at most a few rows of them)
+    for (let round = 0; round < 8; round++) {
+      const c = collect(area, el, vert(dir));
+      // the top bar is the row above the FIRST row only: while any row of the page lies above, Up takes that one
+      const body = dir === 'up' && !inChrome ? c.cands.filter((x) => !c.chrome.has(x.key)) : c.cands;
+      const opts = { viewportW: window.innerWidth, prefer, anchor };
+      to = pickNext(from, dir, body, opts) ?? (body !== c.cands ? pickNext(from, dir, c.cands, opts) : null);
+      const ph = to ? c.ph.get(to) : undefined;
+      if (!ph) break;
+      if (!commit) return null; // a read-only question (audit): the row is not built; "there is a row there"
+      placeholders.get(ph)?.();
+      if (ph.isConnected) { skipPh.add(ph); } // would not build: leave it out of the next round
+    }
+    skipPh.clear();
+    if (to) break;
   }
-  skipPh.clear();
   if (to && to.startsWith('PH:')) return null;
   // Left / Right never hop from one shelf row to another: at the end of a row focus stays put (the fallback "about one row off" target
   // used to send Right from the last Seasons card to the first brand tile whenever the Seasons row was shorter than the screen)
