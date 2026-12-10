@@ -12,7 +12,7 @@
 //      automatic search, exactly as before. RELEASE_PREFILTER=off disables all of it; =dry searches and audits the decision but grabs nothing.
 // The record is rebuilt from Sonarr's blocklist (the source of truth, GET /api/v3/blocklist) and kept in the state DB (kv 'dead-releases'),
 // bounded to 300 entries. Movies use the same code against Radarr (scope: all movies; PREFILTER_MIN_FAILS_MOVIES, default 3).
-import { hardcodedSubs } from './release-rank';
+import { dvOnlyRescue, hardcodedSubs, releaseRes } from './release-rank';
 import { arrCall } from '../arr/arrhttp';
 import { envNumber, envOff } from '../envparse';
 import type { ArrEndpoint } from '../arr/arrstatus';
@@ -37,6 +37,8 @@ export interface PrefilterConfig {
   refreshMs: number;
   /** blocklist messages that count as an AltMount fast-fail / import failure */
   failMatch: RegExp;
+  /** the takedown fallback: a Dolby Vision copy without HDR fallback is tried after every copy of its resolution (LADDER_DV_ONLY=off: never) */
+  dvOnly?: boolean;
 }
 
 export function prefilterConfigFromEnv(env: NodeJS.ProcessEnv = process.env): PrefilterConfig {
@@ -54,6 +56,7 @@ export function prefilterConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Pr
     searchTimeoutMs: envNumber(env.PREFILTER_SEARCH_TIMEOUT_SEC, 30) * 1000,
     refreshMs: envNumber(env.PREFILTER_REFRESH_SEC, 60) * 1000,
     failMatch,
+    dvOnly: (env.LADDER_DV_ONLY ?? 'on').toLowerCase() !== 'off',
   };
 }
 
@@ -323,6 +326,12 @@ export interface SearchLadderHook {
 const LEDGER_MS = 15 * 60_000;
 /** the rung a not-found record carries when every indexer was down during the search (status-notify.ts words it differently) */
 export const INDEXERS_DOWN_RUNG = 'indexers-down';
+/** every copy that was looked at (the normal pass and the deep scan) is gone from the provider: a takedown, not a missing title */
+export const TAKEN_DOWN_RUNG = 'taken-down';
+function pubMs(c: { publishDate?: string }): number {
+  const t = c.publishDate ? Date.parse(c.publishDate) : NaN;
+  return Number.isFinite(t) ? t : 0;
+}
 
 export class ReleasePrefilter {
   private fetchImpl: typeof fetch;
@@ -541,6 +550,11 @@ export class ReleasePrefilter {
   private reqs = new Map<string, PrefilterRequest>();
   private retrying = new Set<string>();
   /** run the search + ladder again for an item that was not found (the retry schedule, search-ladder.ts NotFoundBook); false when it is unknown or already running */
+  /** the request a Preparing key belongs to (for following its grab), if this process saw it */
+  requestOf(noteKey: string): Pick<PrefilterRequest, 'kind' | 'e' | 'itemId' | 'label'> | undefined {
+    return this.reqs.get(noteKey);
+  }
+
   retry(noteKey: string): boolean {
     const req = this.reqs.get(noteKey);
     if (!req || this.retrying.has(noteKey)) return false;
@@ -557,13 +571,20 @@ export class ReleasePrefilter {
   /** sleep, replaceable in tests */
   wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  /** every usenet indexer is unreachable / over its limit right now (the takedown watch waits for them before searching again) */
+  async indexersDownNow(): Promise<boolean> {
+    const down = await this.d.indexersDown?.().catch(() => null);
+    return !!down?.length;
+  }
+
   async failover(noteKey: string): Promise<{ grabbed: boolean; reason: string }> {
     const req = this.reqs.get(noteKey);
     if (!req) return { grabbed: false, reason: 'request unknown (restarted?)' };
     const at = this.now();
     const o = await this.searchAndGrab({ ...req, background: false, noRetryMark: true, startedAt: undefined, grabbedAfter: at });
     if (o.action === 'grabbed' || (o.action === 'skipped' && o.handled)) return { grabbed: true, reason: o.reason };
-    if ((o.action === 'fallback' || o.action === 'not-found') && this.cfg.mode === 'on') {
+    // after a takedown (every copy triage saw is gone) the arr's own search would only grab one of the dead copies again
+    if ((o.action === 'fallback' || o.action === 'not-found') && this.cfg.mode === 'on' && !o.rungs?.includes(TAKEN_DOWN_RUNG)) {
       // the arr's own automatic search, once: it may hold a release our search did not get in time. Wait for its grab (at most ~60 s)
       await this.arrAutoSearch(req).catch(() => undefined);
       for (let i = 0; i < 30; i++) {
@@ -615,6 +636,24 @@ export class ReleasePrefilter {
     if (tri) {
       tri.book.put(itemKey, cands.slice(0, 12));
       try { sel = await tri.select(cands, { itemKey: req.label, consumer: req.consumer ?? 'user' }); } catch { sel = undefined; }
+      // a takedown: every candidate the normal pass looked at is gone. Look further down the list, newest upload first (re-posts come after
+      // the DMCA notices), before calling it not found (Dune: Part Two, 10 Dec 2026: the live copy was the 41st of 61)
+      if (sel && tri.cfg.mode === 'on' && sel.allDead && tri.cfg.deepMax > 0) {
+        const seen = sel.results;
+        const rest = cands.filter((c) => !seen.has(c.sig)).sort((a, b) => pubMs(b) - pubMs(a)).slice(0, tri.cfg.deepMax);
+        if (rest.length) {
+          const deep = await tri.select(rest, { itemKey: req.label, consumer: req.consumer ?? 'user', deep: true }).catch(() => undefined);
+          if (deep) {
+            for (const [k, v] of deep.results) seen.set(k, v);
+            // the best healthy one in the candidates' own order (quality first), not in the newest-first scan order
+            const pos = new Map(cands.map((c, i) => [c.sig, i]));
+            const healthy = rest.filter((c) => deep.results.get(c.sig)?.verdict === 'healthy').sort((a, b) => pos.get(a.sig)! - pos.get(b.sig)!);
+            const pick = healthy[0] ?? deep.pick;
+            sel = { ...sel, ...(pick ? { pick } : {}), ...(!pick && deep.fallback ? { fallback: deep.fallback } : {}), triaged: sel.triaged + deep.triaged, deadCount: sel.deadCount + deep.deadCount, unknownCount: sel.unknownCount + deep.unknownCount, ms: sel.ms + deep.ms, allDead: !pick && !deep.fallback, deep: { scanned: deep.triaged, dead: deep.deadCount } };
+            this.audit('release.prefilter.deep-scan', req.label, !!(pick ?? deep.fallback), { app: req.app, scanned: deep.triaged, dead: deep.deadCount, ...(pick ? { picked: pick.title.slice(0, 140), rank: pick.rank } : {}) });
+          }
+        }
+      }
       if (sel && tri.cfg.mode === 'on') {
         const dead = (c: TriageCandidate) => sel!.results.get(c.sig)?.verdict === 'dead';
         const first = sel.pick ?? sel.fallback;
@@ -778,6 +817,19 @@ export class ReleasePrefilter {
         });
         return out;
       };
+      // the takedown fallback (Edison, 10 Dec 2026): a Dolby Vision copy without HDR fallback, which the profile rejects only for that format,
+      // goes right after the last copy of its resolution. It is grabbed only when every copy as good or better is gone (triage), and before
+      // a lower resolution; TVs without Dolby Vision get the picture converted
+      const withDvRescue = (cands: { r: ArrRelease; rank: number }[], src: ArrRelease[]): void => {
+        if (this.cfg.dvOnly === false || !src.some((r) => r.rejected === true)) return;
+        for (const [rank, r] of src.entries()) {
+          if (!r.guid || typeof r.indexerId !== 'number' || !dvOnlyRescue(r, src)) continue;
+          if (blocklisted.has((r.title ?? '').trim().toLowerCase()) || this.grabbedBefore(itemKey, r)) continue;
+          const rx = releaseRes(r);
+          const at = cands.findIndex((c) => releaseRes(c.r) < rx);
+          cands.splice(at < 0 ? cands.length : at, 0, { r, rank });
+        }
+      };
       const candidates = filterList(list);
       // the arr's own list: its order stands, except that more audio languages go first when picture and sound are equal or better
       if (ranker && !fromProwlarr && candidates.length > 1) {
@@ -804,6 +856,7 @@ export class ReleasePrefilter {
           via = score(candidates[0]!) === 2 ? 'ledger-pick' : 'reputation';
         }
       }
+      withDvRescue(candidates, list);
       this.counters.dropped += droppedN;
       const dropInfo = { count: droppedN, groups: dropped };
       const tried = new Set<string>();
@@ -833,19 +886,24 @@ export class ReleasePrefilter {
       // the arr's own answer arrived after the hedge's deadline: it is the fallback when the hedged hits gave nothing
       if (!st.won && lateArr && !st.superseded) {
         const more = await lateArr.catch(() => [] as ArrRelease[]);
-        const fresh = filterList(more.filter((r) => !tried.has(triageSig(r))));
+        const left = more.filter((r) => !tried.has(triageSig(r)));
+        const fresh = filterList(left);
+        withDvRescue(fresh, left);
         if (fresh.length) await attempt(fresh.map(toCand));
         for (const r of more) tried.add(triageSig(r));
       }
       let usedRung: string | undefined;
       const nfKey = req.noteKey ?? `${req.app}:${req.kind}:${req.itemId}`;
+      const isTakenDown = (): boolean => !!triInfo && triInfo.dead > 0 && triInfo.unknown === 0;
       const notFoundOutcome = (lr: { rungs: string[]; ms: number }, down?: string[] | null): PrefilterOutcome => {
         this.counters.notFound++;
         // every indexer was down: nothing was really searched; the status tells the person that, not "not found" (9 Dec, Wildwood)
-        const rungsNoted = down?.length ? [...lr.rungs, INDEXERS_DOWN_RUNG] : lr.rungs;
+        // every copy triage looked at was gone (none unknown): a takedown. The status says so and the watch keeps looking for a re-post
+        const takenDown = !down?.length && isTakenDown();
+        const rungsNoted = down?.length ? [...lr.rungs, INDEXERS_DOWN_RUNG] : takenDown ? [...lr.rungs, TAKEN_DOWN_RUNG] : lr.rungs;
         this.d.notFound?.note(nfKey, rungsNoted);
         this.audit('release.prefilter.not-found', req.label, false, { app: req.app, considered: list.length, rungs: rungsNoted, ladderMs: lr.ms, searchMs, afterMs: this.now() - t0, ...(down?.length ? { indexersDown: down } : {}) });
-        return { handled: true, action: 'not-found', reason: down?.length ? `every indexer is unreachable right now (${down.join(', ')})` : `nothing usable after ${lr.rungs.length} search step(s) in ${Math.round((this.now() - t0) / 100) / 10} s`, considered: list.length, dropped: dropInfo, searchMs, rungs: lr.rungs, ...(triInfo ? { triage: triInfo } : {}) };
+        return { handled: true, action: 'not-found', reason: down?.length ? `every indexer is unreachable right now (${down.join(', ')})` : `nothing usable after ${lr.rungs.length} search step(s) in ${Math.round((this.now() - t0) / 100) / 10} s`, considered: list.length, dropped: dropInfo, searchMs, rungs: rungsNoted, ...(triInfo ? { triage: triInfo } : {}) };
       };
       const grabbedOutcome = (): PrefilterOutcome => {
         const won = st.won!;
@@ -889,7 +947,8 @@ export class ReleasePrefilter {
           // a background request already told its caller "handled", so nobody else will search: hand it to the arr's own automatic search.
           // Its interactive answer may simply have been too slow for our 30 s (an anime search through the arr took 75 s+ on 9 Dec, and found
           // three good Frieren releases a minute after our "not found"; nothing was grabbed). With every indexer down there is nothing to ask.
-          if (req.background && !down?.length && this.cfg.mode === 'on') void this.arrAutoSearch(req).catch(() => undefined);
+          // Not after a takedown: every copy triage saw is gone, and the arr's own search would only grab one of them again (Dune, 10 Dec 2026)
+          if (req.background && !down?.length && !isTakenDown() && this.cfg.mode === 'on') void this.arrAutoSearch(req).catch(() => undefined);
           return notFoundOutcome(lr, down);
         };
         if (req.background) {

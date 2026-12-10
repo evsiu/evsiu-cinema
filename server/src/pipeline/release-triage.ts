@@ -41,6 +41,10 @@ export interface TriageConfig {
   maxCache: number;
   /** TRIAGE_REJECT_ARCHIVES=on: an archive-only release (rar / 7z / zip) is dead for triage (the AltMount 0.3 behaviour); default off */
   rejectArchives: boolean;
+  /** when every candidate looked at is dead (a takedown), how many more are checked, newest upload first (0 = off) */
+  deepMax: number;
+  /** candidates checked in parallel per batch during that deep scan */
+  deepTopN: number;
 }
 
 
@@ -59,6 +63,9 @@ export function triageConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Triag
     maxCache: 1000,
     // AltMount 0.4 imports RAR / 7z sets (internal/importer/archive): an archive-only release is checked like any other (10 Dec 2026)
     rejectArchives: (env.TRIAGE_REJECT_ARCHIVES ?? 'off').toLowerCase() === 'on',
+    // Dune: Part Two (10 Dec 2026): 60 of 61 copies DMCA'd; the top 9 were all dead and the scan stopped there
+    deepMax: Math.max(0, Math.min(60, Math.floor(envNumber(env.TRIAGE_DEEP_MAX, 30)))),
+    deepTopN: Math.max(1, Math.min(10, Math.floor(envNumber(env.TRIAGE_DEEP_TOP_N, 6)))),
   };
 }
 
@@ -320,6 +327,8 @@ export interface SelectResult {
   ms: number;
   /** all candidates looked at were dead */
   allDead: boolean;
+  /** set when the deep scan ran (release-prefilter.ts chooseAndGrab) */
+  deep?: { scanned: number; dead: number };
 }
 
 export class ReleaseTriage {
@@ -443,18 +452,20 @@ export class ReleaseTriage {
    * Walk the ranked candidates in batches of topN. Within a batch every candidate is checked in parallel; the best-ranked healthy one wins
    * (a better-ranked one still running is waited for at most graceMs). Dead candidates are skipped without any network call.
    */
-  async select(cands: TriageCandidate[], o: { itemKey?: string; consumer?: 'user' | 'resolve' | 'canary' | 'heal'; maxBatches?: number } = {}): Promise<SelectResult> {
+  async select(cands: TriageCandidate[], o: { itemKey?: string; consumer?: 'user' | 'resolve' | 'canary' | 'heal'; maxBatches?: number; deep?: boolean } = {}): Promise<SelectResult> {
     const t0 = this.now();
     this.counters.selects++;
     const results = new Map<string, TriageResult>();
     const consumer = o.consumer ?? 'user';
-    const batches = Math.min(o.maxBatches ?? this.cfg.batches, this.cfg.batches);
+    // a deep scan (every top candidate was dead) walks up to deepMax candidates in wider batches; a normal one stops after batches x topN
+    const topN = o.deep ? this.cfg.deepTopN : this.cfg.topN;
+    const batches = o.deep ? Math.ceil(this.cfg.deepMax / topN) : Math.min(o.maxBatches ?? this.cfg.batches, this.cfg.batches);
     let pick: TriageCandidate | undefined;
     let fallback: TriageCandidate | undefined;
     let idx = 0;
     for (let b = 0; b < batches && !pick && idx < cands.length; b++) {
       const batch: TriageCandidate[] = [];
-      while (batch.length < this.cfg.topN && idx < cands.length) {
+      while (batch.length < topN && idx < cands.length) {
         const c = cands[idx++]!;
         const hit = this.cache.get(c.sig);
         if (hit?.verdict === 'dead') {
@@ -497,7 +508,7 @@ export class ReleaseTriage {
     this.durations.push(ms);
     if (this.durations.length > 200) this.durations.shift();
     const res: SelectResult = { ...(pick ? { pick } : {}), ...(!pick && fallback ? { fallback } : {}), results, triaged: all.length, deadCount, unknownCount, ms, allDead: !pick && !fallback && deadCount > 0 };
-    this.audit('release.triage', o.itemKey ?? '', true, { mode: this.cfg.mode, triaged: all.length, dead: deadCount, unknown: unknownCount, pickedRank: pick?.rank, fallbackRank: fallback?.rank, ms, reasons: all.slice(0, 5).map((r) => `${r.verdict}:${r.reason.slice(0, 60)}`) });
+    this.audit('release.triage', o.itemKey ?? '', true, { mode: this.cfg.mode, ...(o.deep ? { deep: true } : {}), triaged: all.length, dead: deadCount, unknown: unknownCount, pickedRank: pick?.rank, fallbackRank: fallback?.rank, ms, reasons: all.slice(0, 5).map((r) => `${r.verdict}:${r.reason.slice(0, 60)}`) });
     return res;
   }
 
