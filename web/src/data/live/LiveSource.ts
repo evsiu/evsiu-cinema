@@ -1002,15 +1002,29 @@ export class LiveSource implements CinemaSource {
       this.settingsPush = null;
       void this.pushSettings(at);
     }, 600);
+    // a change made just before the app is put away (Fire TV Home, a closed tab) still reaches the server: the pending write goes now,
+    // as a keepalive request that outlives the page (it used to be dropped with the 600 ms timer, and other devices never saw it)
+    if (!this.settingsFlushHooked && typeof window !== 'undefined' && typeof window.addEventListener === 'function' && typeof document !== 'undefined') {
+      this.settingsFlushHooked = true;
+      const flush = () => {
+        if (!this.settingsPush) return;
+        clearTimeout(this.settingsPush);
+        this.settingsPush = null;
+        void this.pushSettings(load<number>(this.key('settings.at'), Date.now()), true);
+      };
+      window.addEventListener('pagehide', flush);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+    }
   }
+  private settingsFlushHooked = false;
   /** PUT the changed keys (with the whole copy, which an older BFF stores as is); adopt the merged copy the BFF answers with */
-  private async pushSettings(at: number): Promise<void> {
+  private async pushSettings(at: number, keepalive = false): Promise<void> {
     const key = this.key('settings.at');
     const dirtyKey = this.key('settings.dirty');
     const sent = load<string[]>(dirtyKey, []);
     const mine = load<Partial<Settings> | null>(this.key('settings'), null);
     if (!mine) return;
-    const r = await this.call<{ ok: boolean; at?: number; settings?: Partial<Settings> }>(API.settings, { method: 'PUT', body: JSON.stringify({ settings: mine, changed: sent }), background: true }).catch(() => undefined);
+    const r = await this.call<{ ok: boolean; at?: number; settings?: Partial<Settings> }>(API.settings, { method: 'PUT', body: JSON.stringify({ settings: mine, changed: sent }), background: true, keepalive }).catch(() => undefined);
     // the BFF stamps the write with ITS clock; keeping that stamp here (unless a newer change was made meanwhile) means syncSettings
     // compares server time with server time. With the device's own clock a TV running a few minutes fast never adopted a newer change
     // made on another device, and pushed its own older settings over it.
