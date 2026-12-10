@@ -689,22 +689,22 @@ const FREEZE_DIM = (1 - 0.28) * (1 - 0.3);
 /** the player's loaders: the swarm's livelier look, coloured by the content (no Preparing-stage colours: there are no stages here) */
 const PLAYER_FX: FxInput = { ...BASE_FX, stageColor: undefined };
 
-/** #rrggbb -> rgba() (the glow and the bar fade the title colour without color-mix, which Chromium 85 lacks) */
+/** #rrggbb -> rgba() (the glow fades the title colour without color-mix, which Chromium 85 lacks) */
 function rgba(hex: string | undefined, a: number): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? '');
   const n = m ? parseInt(m[1]!, 16) : 0xb478ff;
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
-/** The player's loader, staged like the start screen (design A): a breathing glow and a running light bar in the title's colour.
+/** The player's loader: the swarm over a breathing glow in the title's colour. Only the bubbles show progress: no light bar
+ *  under them (Edison, 10 Dec: "we only need the blobs").
  *  One component for loading, starting and reconnecting, so the stage never jumps between them. */
 function LoaderStage({ palette, label }: { palette: string[]; label: string }) {
   const c = palette[0];
-  const style = { '--ls-c': rgba(c, 1), '--ls-hi': rgba(palette[2] ?? c, 1), '--ls-g1': rgba(c, 0.3), '--ls-g2': rgba(c, 0.1) } as CSSProperties;
+  const style = { '--ls-g1': rgba(c, 0.3), '--ls-g2': rgba(c, 0.1) } as CSSProperties;
   return (
     <div className="ls" style={style}>
       <span className="ls-glow" aria-hidden="true" />
       <GlassLoader size={72} label={label} palette={palette} fx={PLAYER_FX} />
-      <span className="ls-bar" aria-hidden="true"><i /></span>
     </div>
   );
 }
