@@ -27,14 +27,15 @@ describe('programFrom (guide cell)', () => {
   });
 });
 
-function service() {
+function service(now: () => number = () => Date.parse('2026-10-29T15:10:00Z')) {
   const channels = Array.from({ length: 300 }, (_, i) => ({ Id: `c${i}`, Name: `Chan ${i}`, ChannelNumber: String(i + 1) }));
   const items = channels.flatMap((c, ci) => Array.from({ length: 36 }, (_, k) => prog(ci * 36 + k, c.Id)));
   const getPrograms = vi.fn(async () => ({ data: { Items: items } }));
   const getLiveTvChannels = vi.fn(async () => ({ data: { Items: channels } }));
   const jf = { liveTv: () => ({ getPrograms, getLiveTvChannels }) };
-  const svc = new LiveTvService(jf as never, new SwrCache(), () => Date.parse('2026-10-29T15:10:00Z'));
-  return { svc, getPrograms, getLiveTvChannels };
+  const cache = new SwrCache(now);
+  const svc = new LiveTvService(jf as never, cache, now);
+  return { svc, getPrograms, getLiveTvChannels, cache };
 }
 const s = { token: 't', userId: 'u1', isKids: false };
 
@@ -60,6 +61,23 @@ describe('LiveTvService.guide', () => {
     expect(await svc.overview(s, 'p5')).toHaveLength(180);
     expect(await svc.overview(s, 'nope')).toBe('');
     expect(getPrograms).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Wasted-work audit (9 Dec 2026): the programme query costs Jellyfin ~10 s and 16 MB per call on the NAS, and the Live keep-warm
+// (every 25 s for 3 h after a Live visit) re-ran it every 2 minutes. Its content only changes with Jellyfin's guide; the window moves
+// every half hour.
+describe('the Live keep-warm does not re-query Jellyfin inside a guide window', () => {
+  it('one programme query per half-hour window, and the previous window is dropped', async () => {
+    let t = Date.parse('2026-10-29T15:00:05Z');
+    const { svc, getPrograms, cache } = service(() => t);
+    for (let i = 0; i < 70; i++) { await svc.guide(s, 24); t += 25_000; } // 29 min of keep-warm calls
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getPrograms).toHaveBeenCalledTimes(1);
+    t = Date.parse('2026-10-29T15:31:00Z'); // the next window
+    await svc.guide(s, 24);
+    expect(getPrograms).toHaveBeenCalledTimes(2);
+    expect(cache.entries(['live:pg:']).length).toBe(1);
   });
 });
 
