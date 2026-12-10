@@ -6,7 +6,7 @@ import { rankRelated, RELATED_VOTE_FLOOR } from '../../../shared/catalog/related
 import { BRANDS } from '../../../shared/catalog/brands';
 import { seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../../shared/facts';
 import { langCode, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
 import { SwrCache, TTL } from '../../../shared/swr';
@@ -4304,16 +4304,22 @@ export class LiveCatalog {
   }
   private get rowStore(): RowStore {
     const st = this.state;
-    return { load: () => st.kvAll(ROW_SNAPSHOT_NS), save: (k, v, at) => st.kvPut(ROW_SNAPSHOT_NS, k, v, at), prune: (before) => st.kvPrune(ROW_SNAPSHOT_NS, before) };
+    return { load: () => st.kvAll(ROW_SNAPSHOT_NS), save: (k, v, at) => st.kvPut(ROW_SNAPSHOT_NS, k, v, at), prune: (before) => st.kvPrune(ROW_SNAPSHOT_NS, before), stamps: () => st.kvStamps(ROW_SNAPSHOT_NS), remove: (k) => st.kvDelete(ROW_SNAPSHOT_NS, k) };
   }
+  /** fingerprint of the last catalog-cache.json written: an unchanged cache is not rewritten (it is ~20 MB, every 10 min) */
+  private persistedSig = '';
   async persistCaches(): Promise<number> {
     try { this.collections?.persistRows(this.rowStore); } catch { /* best effort */ }
     const entries = this.cache.entries(LiveCatalog.PERSIST);
     if (!entries.length) return 0;
+    const nf = this.merged?.netflixSnapshot() ?? null;
+    const sig = createHash('sha1').update(entries.map((e) => `${e.key}\u0000${e.at}`).join('\u0001')).update(`|${nf?.refreshAt ?? ''}|${nf ? 1 : 0}`).digest('hex');
+    if (sig === this.persistedSig) return 0;
     await mkdir(this.cfg.cacheDir, { recursive: true });
     const tmp = `${this.persistFile}.${process.pid}.tmp`;
-    await writeFile(tmp, JSON.stringify({ v: 1, at: Date.now(), entries, netflix: this.merged?.netflixSnapshot() ?? null }));
+    await writeFile(tmp, JSON.stringify({ v: 1, at: Date.now(), entries, netflix: nf }));
     await rename(tmp, this.persistFile);
+    this.persistedSig = sig;
     return entries.length;
   }
 

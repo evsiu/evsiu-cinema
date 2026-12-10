@@ -9,7 +9,7 @@ import type { SeerrClient } from '../../server/src/upstream/seerr';
 const T0 = new Date('2026-06-10T18:00:00Z');
 const stub = {} as SeerrClient;
 const mk = (now: () => Date) => new CollectionsService(stub, null, 'US', now);
-const storeOf = (st: StateDb, ns = ROW_SNAPSHOT_NS): RowStore => ({ load: () => st.kvAll(ns), save: (k, v, at) => st.kvPut(ns, k, v, at), prune: (b) => st.kvPrune(ns, b) });
+const storeOf = (st: StateDb, ns = ROW_SNAPSHOT_NS): RowStore => ({ load: () => st.kvAll(ns), save: (k, v, at) => st.kvPut(ns, k, v, at), prune: (b) => st.kvPrune(ns, b), stamps: () => st.kvStamps(ns), remove: (k) => st.kvDelete(ns, k) });
 const keyFor = (d: Date, id: string, limit = 20) => `row:${id}|all|all|${dayKey(localDay(d))}|${limit}`;
 const rowOf = (id: string) => ({ id, title: id, items: [{ id: `${id}-1` }] }) as never;
 const seed = (svc: CollectionsService, key: string, v: unknown, at: number) => (svc as unknown as { rows: { seed(k: string, v: unknown, at: number): void } }).rows.seed(key, v, at);
@@ -54,5 +54,21 @@ describe('collection row snapshot', () => {
     const st = new StateDb(':memory:');
     st.kvPut(ROW_SNAPSHOT_NS, keyFor(T0, 'old'), JSON.stringify(rowOf('old')), T0.getTime() - 3 * 86_400_000);
     expect(mk(() => T0).restoreRows(storeOf(st))).toBe(0);
+  });
+  it('rewrites only changed rows and keeps one snapshot, not every day of them', () => {
+    const st = new StateDb(':memory:');
+    const a = mk(() => T0);
+    seed(a, keyFor(T0, 'mcu'), rowOf('mcu'), T0.getTime() - 1000);
+    seed(a, keyFor(T0, 'pixar'), rowOf('pixar'), T0.getTime() - 2000);
+    expect(a.persistRows(storeOf(st))).toBe(2);
+    expect(a.persistRows(storeOf(st))).toBe(0); // nothing changed: nothing written
+    seed(a, keyFor(T0, 'mcu'), rowOf('mcu2'), T0.getTime());
+    expect(a.persistRows(storeOf(st))).toBe(1); // only the refreshed row
+    // the next day: yesterday's rows leave the store as soon as today's snapshot is saved
+    const t1 = new Date(T0.getTime() + 86_400_000);
+    const b = mk(() => t1);
+    seed(b, keyFor(t1, 'mcu'), rowOf('mcu'), t1.getTime());
+    expect(b.persistRows(storeOf(st))).toBe(1);
+    expect(st.kvAll(ROW_SNAPSHOT_NS).map((r) => r.key)).toEqual([keyFor(t1, 'mcu')]);
   });
 });
