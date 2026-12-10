@@ -686,6 +686,14 @@ export class ReleasePrefilter {
     if (req.stillWanted && !(await req.stillWanted().catch(() => true))) return { ...(sel ? { sel } : {}), lastErr: 'superseded' };
     if (await this.arrGrabbedSince(req)) return { ...(sel ? { sel } : {}), lastErr: 'superseded' };
     for (const c of order.slice(0, 3)) {
+      // a copy the check never looked at is checked before it is grabbed, never grabbed blind (10 Dec 2026, Gladiator II: the takedown scan
+      // verified a 1080p, its grab was refused, and an unchecked 2160p that turned out empty went next, costing a 38 s failover)
+      if (tri && tri.cfg.mode === 'on' && sel && !sel.results.has(c.sig)) {
+        const one = await tri.select([c], { itemKey: req.label, consumer: req.consumer ?? 'user' }).catch(() => undefined);
+        const v = one?.results.get(c.sig);
+        if (v) sel.results.set(c.sig, v);
+        if (v?.verdict === 'dead') { lastErr = 'gone from the provider'; continue; }
+      }
       const g0 = this.now();
       const r = await this.grabCandidate(req, c);
       if (r !== 'ok') {

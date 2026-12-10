@@ -274,6 +274,18 @@ describe('ReleaseTriage.select against the fake provider', () => {
     expect(checkArrRequest('sonarr', 'POST', '/api/v3/release/push', new URLSearchParams(push.query), push.body)).toEqual([]);
   });
 
+  it('the verified pick is refused: the next copy is checked before it is grabbed, never grabbed blind (Gladiator II, 10 Dec 2026)', async () => {
+    const a = w.add(103, { title: 'Show.S01E03.a-A' });
+    w.add(103, { title: 'Show.S01E03.empty-B', allDead: true });
+    const c = w.add(103, { title: 'Show.S01E03.c-C' });
+    w.postReleaseFails = true;
+    w.pushRejects.add(a.guid);
+    const { pf } = build({ topN: 1 });
+    const out = await pf.searchAndGrab(REQ);
+    expect(out.action).toBe('grabbed');
+    expect(w.grabbed).toEqual([expect.objectContaining({ guid: c.guid })]);
+  });
+
   it('RELEASE_TRIAGE=dry triages and audits but keeps the arr order; =off does not touch the provider', async () => {
     w.add(103, { title: 'Show.S01E03.dead-A', allDead: true });
     w.add(103, { title: 'Show.S01E03.ok-B' });
