@@ -63,7 +63,6 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'defaultSubtitleLang', label: 'Subtitles', opts: [{ v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
   { key: 'subtitleSize', label: 'Subtitle size', opts: [{ v: 'small', label: 'Small' }, { v: 'medium', label: 'Medium' }, { v: 'large', label: 'Large' }] },
   { key: 'subtitleStyle', label: 'Subtitle style', opts: [{ v: 'plain', label: 'Plain' }, { v: 'shadow', label: 'Shadow' }, { v: 'box', label: 'Boxed' }] },
-  { key: 'defaultLane', label: 'Default version', opts: [{ v: 'now', label: 'Fastest start' }, { v: 'best', label: 'Best quality' }] },
   { key: 'prepareNext', label: 'Prepare the next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'prewarm', label: 'Background downloads', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'downloadKeepDays', label: 'Downloads expire', opts: [7, 14, 30].map((v) => ({ v, label: `${v} days` })) },
@@ -86,7 +85,6 @@ const MOCK_OPTS: typeof SETTING_OPTS = [
 /** one short line each, only where the name alone doesn't say it */
 const HINTS: Record<string, string> = {
   quality: 'Auto plays the best this device handles',
-  defaultLane: 'Which version plays when there are two',
   prepareNext: 'Loads one episode ahead',
   prewarm: 'Loads Continue Watching titles early',
   originalLanguage: 'Subtitles in your language when it isn’t',
@@ -99,7 +97,7 @@ const HINTS: Record<string, string> = {
   downloadKeepDays: 'Unwatched downloads renew when online',
 };
 const GROUPS: { title: string; keys: string[] }[] = [
-  { title: 'Playback', keys: ['quality', 'defaultLane', 'autoplayNext', 'askResume', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
+  { title: 'Playback', keys: ['quality', 'autoplayNext', 'askResume', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
   { title: 'Language & subtitles', keys: ['defaultAudioLang', 'originalLanguage', 'defaultSubtitleLang', 'subtitleSize', 'subtitleStyle'] },
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolumeMode', 'previewVolume'] },
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor'] },

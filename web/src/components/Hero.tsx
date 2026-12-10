@@ -31,6 +31,26 @@ const focalVars = (img: TitleSummary['backdrop'] | undefined) => {
 };
 
 /** phones held upright get the portrait poster (the 16:9 backdrop would be sliced to a strip); TV, tablets and landscape keep the backdrop */
+/** CSS scroll-driven animations available: the hero parallax runs on the compositor (marks html.sd-parallax once). */
+let sdParallax: boolean | undefined;
+function scrollDrivenParallax(): boolean {
+  if (sdParallax === undefined) {
+    try {
+      sdParallax = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('animation-timeline: scroll()') && CSS.supports('animation-range: 0px 1200px');
+    } catch {
+      sdParallax = false;
+    }
+    // the rule lives here, not in the initial CSS (that file has a gzip budget): added once, only where the engine can run it.
+    // The backdrop moves down at half the scroll speed over the first 1200 px, then stays parked: the same curve as the JS path below.
+    if (sdParallax) {
+      document.documentElement.classList.add('sd-parallax');
+      const st = document.createElement('style');
+      st.textContent = 'html.sd-parallax .hero-art{animation:hero-parallax linear both;animation-timeline:scroll(root block);animation-range:0px 1200px}@keyframes hero-parallax{from{transform:translate3d(0,0,0)}to{transform:translate3d(0,600px,0)}}';
+      document.head.appendChild(st);
+    }
+  }
+  return sdParallax;
+}
 const portraitPhone = (): boolean => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 600px) and (orientation: portrait)').matches && !document.documentElement.classList.contains('layout-tv');
 const heroArt = (x: TitleSummary | undefined, p: boolean) => (p ? x?.poster : x?.backdrop);
 
@@ -172,6 +192,10 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       io.observe(el);
     }
     let raf = 0;
+    // where the engine has scroll-driven animations (Chromium 115+: the Fire TV / Android TV WebView, desktop Chrome / Edge) the parallax is
+    // pure CSS (apple.css, html.sd-parallax): the compositor moves the backdrop in the same frame as the scroll, with no scroll listener, no
+    // rAF and no style write on the main thread (the JS path below lagged the page by a frame and restyled the hero on every scrolled frame)
+    if (scrollDrivenParallax()) return () => io?.disconnect();
     // round 6: once the hero is out of view (and its backdrop parked at the last position) scrolling the rows no longer
     // costs a rAF callback + style write per frame (≈ 1.4 per D-pad press in the key-latency trace)
     const onScroll = () => {

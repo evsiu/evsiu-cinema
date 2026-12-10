@@ -1864,7 +1864,7 @@ html.kbd .setting.is-focused .setting-val {
    cue is first drawn) everywhere else. Other scripts fall through to the system's own font. */
 @font-face { font-family: 'Inter Subs'; src: url('/fonts/inter-semibold.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
 .vp-video::cue {
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Subs', system-ui, sans-serif;
+  font-family: -apple-system, 'SF Pro Text', 'Inter Subs', system-ui, sans-serif; /* (BlinkMacSystemFont = system-ui on every Chrome since 56) */
   font-weight: 600;
   color: #fff;
   background: transparent;
