@@ -39,7 +39,7 @@ export function ProfilesPage() {
   const [busy, setBusy] = useState<string | null>(null);
   // a watch-party link opened before signing in comes back here afterwards (only that page: never an outside address)
   const after = new URLSearchParams(useLocation().search).get('next');
-  const backTo = after && /^\/party\/[A-Za-z0-9._%-]+$/.test(after) ? after : null;
+  const backTo = after && (/^\/party\/[A-Za-z0-9._%-]+$/.test(after) || after === '/together/join' || after === '/together/tv' || /^\/together\/pair(\?c=[A-Za-z]{6})?$/.test(after)) ? after : null;
   useInitialFocus(data ? `PROFILE-${current?.id ?? data[0]?.id}` : null, [data]);
 
   const enter = async (p: Profile, code?: string, then: string | null = next) => {

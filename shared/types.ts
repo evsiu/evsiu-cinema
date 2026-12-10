@@ -48,6 +48,9 @@ export interface WatchTogether {
   partyLink?(groupId: string, path: string): Promise<string>;
   /** open a watch-party link (its ticket): the group to join and the play page to open */
   openParty?(ticket: string): Promise<{ groupId: string; path: string }>;
+  /** watch party → TV (server/src/party/pairing.ts): the TV's 6-letter code, its poll, the TVs waiting, and a phone sending a party to one */
+  /** one call for all four (pages/PartyTv.tsx builds the paths): GET when body is absent, else POST with that JSON body */
+  tv?<T>(path: string, body?: object): Promise<T>;
   /** group state changes + commands from other members */
   subscribe(cb: (e: TogetherEvent) => void): () => void;
 }

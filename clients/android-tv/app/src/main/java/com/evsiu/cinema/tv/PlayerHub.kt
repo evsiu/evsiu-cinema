@@ -26,6 +26,10 @@ object PlayerHub {
     @Volatile
     var liveUpdate: ((String) -> Unit)? = null
 
+    /** set by the open PlayerActivity during a watch party: the party's commands from the web app (core/Party.kt), on the UI thread */
+    @Volatile
+    var party: ((String) -> Unit)? = null
+
     /** the PlayerActivity that set the hooks above: an older one closing after a newer one opened must not clear the newer one's */
     @Volatile
     var owner: Any? = null

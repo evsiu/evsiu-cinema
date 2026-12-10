@@ -10,6 +10,7 @@
 //                   HDR10/HDR10+/DV, frame-rate matching), with progress coming back as events that are reported
 //                   to the BFF here, exactly like the web player's own reports (start, every 10 s, pause, stop).
 import type { NavigateFunction } from 'react-router-dom';
+import type { NativeParty, NativePartyEvent } from '../party/native';
 import type { MediaCaps } from '../../../shared/quality/caps';
 import type { AdInfo, CinemaSource, LiveChannel, PlaybackSession, Settings, Track } from '../../../shared/types';
 import { liveAdsActive, liveNativeBlock } from './liveGate';
@@ -35,6 +36,8 @@ interface EvsiuNative {
   setSoundOutput?(choice: string): void;
   /** open the app's update check ("update:1") */
   checkForUpdates?(): void;
+  /** watch party ("party:1"): a command for the open native player (party/native.ts) */
+  party?(json: string): void;
   /** offline downloads into the app's own storage ("dl:1"; clients/android-tv OfflineDownloads.kt) */
   dlStart?(json: string): string;
   dlState?(id: string): string;
@@ -46,7 +49,11 @@ interface EvsiuNative {
 }
 
 interface NativeEvent {
-  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap' | 'startover' | 'record' | 'guide';
+  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap' | 'startover' | 'record' | 'guide' | 'party';
+  /** on `party` ("party:1"): what the viewer did or how playback goes (party/native.ts) */
+  act?: NativePartyEvent['act'];
+  playing?: boolean;
+  emoji?: string;
   playSessionId: string;
   positionSec: number;
   next?: { titleId: string; episodeId: string };
@@ -108,6 +115,12 @@ const MAX_NATIVE_FAULTS = 2;
 let zapPending = false;
 
 const w = window as unknown as { evsiuNative?: EvsiuNative; __evsiuNativeEvent?: (json: string) => void; __evsiuNativeLast?: NativeEvent };
+
+/** a watch party is on in this tab (party/session.ts sets the global; it isn't loaded at all without a party) */
+function partyOn(): boolean {
+  const hub = (window as unknown as { __evsiuParty?: { current: { status: string } } }).__evsiuParty;
+  return !!hub && hub.current.status !== 'off';
+}
 
 function native(): EvsiuNative | null {
   try {
@@ -314,6 +327,8 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     if (liveNativeBlock(s, source.getSettings(), hasNativeLive(), Date.now(), hasNativeAds())) return decline();
   } else if (s.ephemeral) return decline();
   const subIdx = opts?.subtitleIndex?.(s) ?? -1;
+  const withParty = !s.live && partyOn();
+  if (withParty && !(nativeFeatures().has('party:1') && n.party)) return decline();
   const ads = s.live ? nativeAds(source.getSettings(), opts?.ads) : nativeVodAds(source.getSettings(), opts?.ads);
   const spec = {
     v: 1,
@@ -360,6 +375,8 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         }
       : undefined,
     ads,
+    // a party plays films and episodes natively only on apps that carry it through (party:1); others keep the web player
+    ...(withParty ? { party: true } : {}),
     prefs: opts
       ? {
           flow: opts.flow,
@@ -380,6 +397,15 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   }
   if (!accepted) return decline();
 
+  let party: NativeParty | null = null;
+  if (withParty) {
+    const episodeId = new URLSearchParams(location.search).get('episode');
+    void import('../party/native').then((m) => {
+      if (w.__evsiuNativeEvent !== onEvent) return; // the player closed before the module arrived
+      party = m.attachNative({ session: s, source, episodeId, send: (j) => n.party?.(j), closePlayer: () => n.closePlayer?.(), nav });
+    });
+  }
+
   let next: NativeEvent['next'];
   let prev: NativeEvent['prev'];
   let auto = false;
@@ -395,7 +421,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
       /* the player closed meanwhile */
     }
   };
-  w.__evsiuNativeEvent = (json: string) => {
+  const onEvent = (json: string) => {
     let e: NativeEvent;
     try {
       e = JSON.parse(json) as NativeEvent;
@@ -407,7 +433,11 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     if (e.type !== 'progress') crumb(`n:${e.type}`, e.type === 'error' ? `${e.code ?? ''} ${e.recover ?? ''}` : Math.round(e.positionSec));
     // the native player's faults reach the BFF log (the Fire TV has no devtools): what failed, where, live or not, and what happens next
     if (e.type === 'error' && e.audioIndex === undefined) sendClientLog('native-error', { code: e.code, message: (e.message ?? '').slice(0, 200), pos: Math.round(e.positionSec), live: !!s.live, recover: e.recover ?? null, protocol: s.protocol, quality: s.quality });
+    if (party && (e.type === 'start' || e.type === 'progress' || e.type === 'pause')) party.progress(e.positionSec, e.type !== 'pause');
     switch (e.type) {
+      case 'party':
+        if (e.act) party?.event({ act: e.act, positionSec: e.positionSec, playing: e.playing, emoji: e.emoji });
+        break;
       case 'start':
       case 'pause':
       case 'stop':
@@ -481,6 +511,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         if (e.reset) reset = true;
         delete w.__evsiuNativeEvent;
         ahead?.stop();
+        party?.close();
         if (fault && opts?.onFault) {
           opts.onFault(fault);
         } else if (next) {
@@ -498,6 +529,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         break;
     }
   };
+  w.__evsiuNativeEvent = onEvent;
   return true;
 }
 

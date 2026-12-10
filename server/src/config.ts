@@ -62,6 +62,8 @@ export interface Config {
   guestPort: number;
   /** base URL guests open (invite and watch-party links), e.g. https://nas.tailnet.ts.net:8443; empty = the host the link was made on */
   guestUrl: string;
+  /** watch-party relay (wss://…) for parties across homes; also added to the CSP's connect-src. Empty = off. */
+  partyRelay: string;
   /** default limits for new profiles */
   profileDefaults: { maxStreams: number; remoteMbps: number; movieQuota?: number; tvQuota?: number; quotaDays: number };
   /** admin 2FA: required for admin actions once enrolled; REQUIRE_ADMIN_2FA=true makes enrolment mandatory */
@@ -127,6 +129,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     publicUrl: (env.PUBLIC_URL ?? '').replace(/\/$/, ''),
     guestPort: Number(env.GUEST_PORT ?? 0) || 0,
     guestUrl: (env.GUEST_URL ?? '').replace(/\/$/, ''),
+    partyRelay: /^wss?:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._~/-]*)?$/.test(env.PARTY_RELAY_URL ?? '') ? env.PARTY_RELAY_URL!.replace(/\/$/, '') : '',
     profileDefaults: { maxStreams: Number(env.DEFAULT_MAX_STREAMS ?? 2), remoteMbps: Number(env.DEFAULT_REMOTE_MBPS ?? 8), movieQuota: env.DEFAULT_MOVIE_QUOTA ? Number(env.DEFAULT_MOVIE_QUOTA) : undefined, tvQuota: env.DEFAULT_TV_QUOTA ? Number(env.DEFAULT_TV_QUOTA) : undefined, quotaDays: Number(env.DEFAULT_QUOTA_DAYS ?? 7) },
     requireAdmin2fa: env.REQUIRE_ADMIN_2FA === 'true',
     keepTag: {

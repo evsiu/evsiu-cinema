@@ -1,4 +1,4 @@
-import { createElement, lazy, Suspense, useEffect, useLayoutEffect, useRef, type ComponentType } from 'react';
+import { createElement, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { BrowserRouter, HashRouter, MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { flipBack } from './nav/flip';
 import { useApp } from './app/context';
@@ -9,7 +9,7 @@ import { PageBackdrop } from './components/PageBackdrop';
 import { TilePreviewLayer } from './components/Preview';
 import { sidebar } from './nav/sidebar';
 import { Spinner, Toasts } from './components/ui';
-import { ReauthSheet } from './components/ReauthSheet';
+import { reauth } from './app/reauth';
 import { SubtileHost } from './components/SubtileHost';
 import { FocusBeam } from './fx/Libs';
 import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
@@ -63,6 +63,8 @@ const loadService = () => import('./pages/Service');
 const loadBrand = () => import('./pages/Brand');
 const PlayerPage = route(loadPlayer, 'default');
 const SearchPage = route(loadSearch, 'default');
+const PartyJoinPage = route(() => import('./pages/PartyJoin'), 'default');
+const PartyTvPages = route(() => import('./pages/PartyTv'), 'PartyTvPages');
 const ThemePage = route(loadTheme, 'default');
 const SettingsPage = route(loadSettings, 'default');
 const MultiviewPage = route(loadExtras, 'MultiviewPage');
@@ -160,7 +162,7 @@ function Shell() {
   useEffect(() => {
     if (!ADMIN_SCOPE_RE.test(loc.pathname)) source.endAdmin?.();
   }, [loc.pathname, source]);
-  const bare = loc.pathname.startsWith('/play') || loc.pathname.startsWith('/profiles') || loc.pathname === '/settings/picture' || loc.pathname.startsWith('/multiview') || loc.pathname.startsWith('/invite') || loc.pathname.startsWith('/party');
+  const bare = loc.pathname.startsWith('/play') || loc.pathname.startsWith('/profiles') || loc.pathname === '/settings/picture' || loc.pathname.startsWith('/multiview') || loc.pathname.startsWith('/invite') || loc.pathname.startsWith('/party') || loc.pathname.startsWith('/together/');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -256,6 +258,8 @@ function Shell() {
             <Route path="/invite" element={<InvitePage />} />
             <Route path="/invite/:code" element={<InvitePage />} />
             <Route path="/party/:ticket" element={<PartyPage />} />
+            <Route path="/together/join" element={<PartyJoinPage />} />
+            <Route path="/together/:view" element={<PartyTvPages />} />
             <Route path="/" element={<HomePage />} />
             <Route path="/movies" element={<KindPage kind="movie" />} />
             <Route path="/shows" element={<KindPage kind="show" />} />
@@ -297,7 +301,7 @@ function Shell() {
       <PlayDockHost />
       <VoiceBridge />
       <Toasts toasts={toasts} />
-      <ReauthSheet />
+      <ReauthSlot />
       <SubtileHost />
       <FocusBeam />
     </div>
@@ -339,4 +343,12 @@ export function App() {
       <Shell />
     </Router>
   );
+}
+
+/** the sign-in-again sheet is fetched only when a profile first needs it (reauth replays the open ask to a late subscriber) */
+const ReauthSheet = lazy(() => import('./components/ReauthSheet').then((m) => ({ default: m.ReauthSheet })));
+function ReauthSlot() {
+  const [need, setNeed] = useState(false);
+  useEffect(() => (need ? undefined : reauth.subscribe((a) => a && setNeed(true))), [need]);
+  return need ? <Suspense fallback={null}><ReauthSheet /></Suspense> : null;
 }
