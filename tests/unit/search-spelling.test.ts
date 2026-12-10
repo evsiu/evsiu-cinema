@@ -113,9 +113,11 @@ const SEARCH: Record<string, unknown[]> = {
   'frozen 2': [mr(22, 'A Frozen Christmas 2', 1), mr(23, 'Frozen Stupid 2', 0.5), mr(8, 'Frozen II', 80)],
   'e.t.': [mr(24, 'E.T.', 0.3), mr(25, 'E.T. the Extra-Terrestrial', 18)],
   '기생충': [mr(26, 'Parasite', 38)],
+  // "Dark" the series (and an obscure film) for a word that is also a mood
+  dark: [mr(27, 'Dark', 50), mr(28, 'Dark', 0.8)],
 };
 
-function service(spell = true) {
+function service(spell = true, extra: Record<string, unknown> = {}) {
   const asked = new Set<string>();
   const cs = {
     search: async (q: string) => (asked.add(q.toLowerCase()), page(SEARCH[q.toLowerCase()] ?? [])),
@@ -123,6 +125,7 @@ function service(spell = true) {
     searchCompany: async () => page([]),
     discoverMovies: async () => page([]),
     discoverTv: async () => page([]),
+    ...extra,
   };
   const d = dict();
   const ports: SearchPorts = {
@@ -180,6 +183,16 @@ describe('search with spelling: what was meant comes first', () => {
   it('an obscure title of exactly the typed name never leads a far better-known one with the same words', async () => {
     const { svc } = service();
     expect((await svc.search(sess, { q: 'e.t.' })).items[0]?.title).toBe('E.T. the Extra-Terrestrial');
+  });
+  it('a one-word title that is also a mood ("dark") is a title search: Dark the series first, not the dark-mood list', async () => {
+    // the mood's own TMDB keyword list answers with popular crime films, as it does live
+    const { svc } = service(true, {
+      searchKeyword: async (q: string) => page([{ id: 900 + q.length, name: q }]),
+      discoverMovies: async () => page([mr(40, 'Wildwood', 90), mr(41, 'Anatomy of a Fall', 70), mr(42, 'Se7en', 60)]),
+    });
+    expect(await svc.facetSpec(sess, 'dark')).toBeNull();
+    const dk = await svc.search(sess, { q: 'dark' });
+    expect(dk.items[0]?.title).toBe('Dark');
   });
   it('"Search instead" (exact) answers the words as typed', async () => {
     const { svc } = service();

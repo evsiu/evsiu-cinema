@@ -598,8 +598,9 @@ export class SearchService {
     if (memo && this.now() - memo.at < 10 * 60_000) return memo.spec;
     const cs = this.p.cs();
     const tm = this.p.tmdb?.() ?? null;
-    // a title named exactly what was typed and widely watched ("The French Connection", "American Pie", "War Dogs") is a title search
-    const titleGuard = words.length >= 2 && cs
+    // a title named exactly what was typed and widely watched ("The French Connection", "American Pie", "War Dogs", and one word too: "Dark",
+    // the series, is not the dark mood) is a title search: that title first, then what else the words find (the mood's list among them)
+    const titleGuard = (words.length >= 2 || !intent.strong) && cs
       ? withTimeout(cs.search(text, s.seerrUserId).then((r) => r.results.some((x) => {
           if (x.mediaType !== 'movie' && x.mediaType !== 'tv') return false;
           const name = fold(('title' in x && x.title) || ('name' in x && x.name) || '').replace(/^the /, '');
