@@ -29,6 +29,9 @@ import com.evsiu.cinema.core.str
  *   dlUpdate(json)              the web app's newer view of a copy (renewed online, first played elsewhere)
  *   dlStorage(): string         {"free","used","total","reserve"} in bytes: the disk's real free space
  *   dlPlay(json): boolean       play a saved copy in the native player with no network ({"id","startSec"}); false = not playable
+ *   pvMax(): string             native trailer previews ("pv:1", PreviewLayer.kt): {"vp9":2160} = the tallest VP9 decoded in hardware
+ *   pvPlay(json): boolean       play a preview clip behind the page: {"url","rect":[x,y,w,h] viewport fractions,"bars":[t,b,l,r],"volume"}
+ *   pvVolume(v) / pvStop()      its sound level (0-1, ramped) / stop it (answers with a "stopped" event)
  *
  * Events flow back as `window.__evsiuNativeEvent(json)` (see PlayerHub / MainActivity). Only pages from the chosen
  * server are ever loaded into the WebView (MainActivity refuses other origins), so only that app sees this object.
@@ -45,7 +48,7 @@ class NativeBridge(private val activity: MainActivity) {
          * sound / update: Soundbar audio and Check for updates rows in the web Settings page (hidden when absent).
          * party: watch parties in the native player (the web app hands a party title over only when this flag is present).
          */
-        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1,sound:1,update:1,dl:1,party:1"
+        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1,sound:1,update:1,dl:1,party:1,pv:1"
         private val SOUND_CHOICES = setOf("auto", "best", "dd", "pcm")
     }
 
@@ -159,6 +162,29 @@ class NativeBridge(private val activity: MainActivity) {
         if (OfflineDownloads.beginPlay(activity, id) == null) return false
         activity.runOnUiThread { activity.playOffline(id) }
         return true
+    }
+
+    @JavascriptInterface
+    fun pvMax(): String = "{\"vp9\":${PreviewLayer.vp9Max()}}"
+
+    @JavascriptInterface
+    fun pvPlay(json: String): Boolean {
+        if (json.length > 4096) return false
+        val url = try { com.evsiu.cinema.core.Json.parse(json).obj()?.str("url") } catch (_: IllegalArgumentException) { null } ?: return false
+        // the clip must come from the chosen server (the BFF's /api/preview route)
+        val base = Prefs(activity).server ?: return false
+        if (!com.evsiu.cinema.core.ServerCheck.sameOrigin(base, url)) return false
+        return activity.preview?.play(json) ?: false
+    }
+
+    @JavascriptInterface
+    fun pvVolume(v: Double) {
+        activity.preview?.setVolume(v)
+    }
+
+    @JavascriptInterface
+    fun pvStop() {
+        activity.preview?.stop()
     }
 
     @JavascriptInterface

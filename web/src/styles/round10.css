@@ -332,3 +332,30 @@ html.kbd .vp-more-row .vp-btn.is-focused::after {
   background: rgba(255, 255, 255, 0.92);
   color: #000;
 }
+
+/* native trailer previews (Fire TV app, native/nativePreview.ts): the page is see-through only inside the preview box */
+html.npv,
+html.npv body {
+  background: transparent !important;
+}
+/* the app-wide backdrop layer (PageBackdrop) is opaque too: #npv-bg carries the page colour meanwhile */
+html.npv .page-backdrop {
+  visibility: hidden;
+}
+#npv-bg {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--npv-bg, #000);
+}
+html.npv #npv-bg {
+  display: block;
+}
+.npv-host > .art {
+  transition: opacity 0.45s ease;
+}
+.npv-host.npv-shown > .art {
+  opacity: 0 !important;
+}
