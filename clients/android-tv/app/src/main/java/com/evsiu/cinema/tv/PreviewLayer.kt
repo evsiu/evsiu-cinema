@@ -7,10 +7,12 @@ import android.os.Looper
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import com.evsiu.cinema.core.Json
@@ -30,6 +32,7 @@ import com.evsiu.cinema.core.str
  * the surface may safely run past the box. Events go back as `window.__evsiuPreviewEvent(json)`:
  * {"type":"frame"} (first picture: the page may fade its artwork out), "ended", "error", "stopped" (with "pos", s).
  */
+@OptIn(UnstableApi::class)
 class PreviewLayer(private val activity: Activity, private val host: FrameLayout, private val emit: (String) -> Unit) {
     private val ui = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
