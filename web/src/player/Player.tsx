@@ -62,9 +62,8 @@ import { fetchEpisodeId, nextPrewarmDue } from '../../../shared/prewarm';
 import { PlayerVenue } from './PlayerVenue';
 import { hoverNone, pictureClick, toggleFullscreen } from './pictureClick';
 import '../styles/player-browser.css';
-import { analysisFor, cachedAnalysis } from '../fx/artPalette';
-import { behindOf, contentPalette, type ArtAnalysis, type Behind } from '../fx/loaderPalette';
-import { artRaw, sizedUrl } from '../components/art';
+import { useTitleLoaderPalette } from '../fx/useTitleLoaderPalette';
+import { behindOf, type Behind } from '../fx/loaderPalette';
 import type { FxInput } from '../fx/swarmFx';
 
 // consecutive autoplayed episodes, for "Still watching?"
@@ -701,18 +700,7 @@ function stillOf(v: HTMLVideoElement | null | undefined): Still | null {
 /** The player loader's colours: the title's own hue, made light (or dark) enough to clear 3:1 against what is really behind the bubbles
  *  (the paused frame's bright end, or black). Live channels without art take the frame's hue. */
 function usePlayerLoaderPalette(title: TitleDetail | null | undefined, behind: Behind | null): string[] {
-  const raw = title ? artRaw(title.backdrop) : undefined;
-  const artUrl = raw ? sizedUrl(raw, 96) : undefined;
-  const [art, setArt] = useState<ArtAnalysis | null>(() => cachedAnalysis(artUrl));
-  useEffect(() => {
-    if (!artUrl) return;
-    let live = true;
-    void analysisFor(artUrl).then((a) => live && a && setArt(a));
-    return () => {
-      live = false;
-    };
-  }, [artUrl]);
-  return useMemo(() => contentPalette(art, behind), [art, behind]);
+  return useTitleLoaderPalette(title, behind);
 }
 
 /** titles that already got their one silent-audio retry on this page load */
