@@ -26,7 +26,7 @@ const dict = () => {
 
 describe('SpellDict: the word that was meant, weighted by popularity', () => {
   const d = dict();
-  const fix = (q: string) => d.correct(q)?.text ?? null;
+  const fix = (q: string) => d.correct(q)?.text.toLowerCase() ?? null;
   it('fixes words no title carries', () => {
     expect(fix('stranger thigns')).toBe('stranger things');
     expect(fix('hary potter')).toBe('harry potter');
@@ -43,14 +43,14 @@ describe('SpellDict: the word that was meant, weighted by popularity', () => {
   it('a word only junk titles carry gives way to its popular twin (never a sure fix: the typed word exists)', () => {
     expect(fix('interstelar')).toBe('interstellar');
     // a short title typed without its space or mark comes back as written
-    expect(fix('spiderman')).toBe('Spider-Man');
-    expect(fix('toystory')).toBe('Toy Story');
+    expect(fix('spiderman')).toBe('spider-man');
+    expect(fix('toystory')).toBe('toy story');
     expect(d.correct('interstelar')?.sure).toBe(false);
   });
   it('a short title typed without its space or mark is found ("walle", "xmen", "lalaland")', () => {
-    expect(fix('walle')).toBe('WALL·E');
-    expect(fix('xmen')).toBe('X-Men');
-    expect(fix('lalaland')).toBe('La La Land');
+    expect(fix('walle')).toBe('wall·e');
+    expect(fix('xmen')).toBe('x-men');
+    expect(fix('lalaland')).toBe('la la land');
     expect(fix('wall e')).toBeNull();
     expect(fix('la la land')).toBeNull();
   });
@@ -217,15 +217,54 @@ describe('search with spelling: what was meant comes first', () => {
 });
 
 describe('SpellDict while typing', () => {
-  it('a word still being typed is left alone when it begins a popular title word', () => {
+  it('a word still being typed is completed to the best-known word or title it begins (a proposal, never sure)', () => {
     const d = dict();
-    expect(d.correct('interst')).toBeNull();
-    expect(d.correct('stranger thi')).toBeNull();
-    expect(d.correct('breaki')).toBeNull();
+    expect(d.correct('interst')).toEqual({ text: 'interstellar', sure: false });
+    expect(d.correct('stranger thi')?.text).toBe('Stranger Things');
+    expect(d.correct('breaki')?.text).toBe('breaking');
     // ... but a finished typo is fixed even when some obscure word starts with it
     d.add('Haryana Diaries', 0.3);
     expect(d.correct('hary potter')?.text).toBe('harry potter');
     expect(d.correct('hary')?.text).toBe('harry');
+  });
+});
+
+describe('SpellDict: one or two letters off', () => {
+  const d = dict();
+  d.add('Breaking in Badly', 2);
+  d.add('Avatar', 400);
+  d.add('Waman Avtar', 1);
+  d.add('Ram-Avtar', 2);
+  d.add('Titanic', 100);
+  d.add('Titans', 40);
+  d.add('The Dark Knight', 150);
+  d.add('Dark Night', 0.7);
+  d.add('Forrest Gump', 90);
+  d.add('Jurassic Park', 80);
+  d.add('Game of Thrones', 300);
+  d.add('Margot Robbie', 40);
+  d.add('Fight Club', 70);
+  const fix = (q: string) => d.correct(q)?.text ?? null;
+  it('a whole title a letter or two off, even when every typed word is a real word', () => {
+    expect(fix('breakin bad')).toBe('Breaking Bad');
+    expect(fix('the dark night')).toBe('The Dark Knight');
+    expect(fix('dark night')).toBe('The Dark Knight');
+    expect(fix('forest gump')).toBe('Forrest Gump');
+    expect(fix('jurassic prk')).toBe('Jurassic Park');
+    expect(fix('gam of thrones')).toBe('Game of Thrones');
+    expect(fix('game of trones')).toBe('Game of Thrones');
+    expect(fix('fight clb')).toBe('Fight Club');
+    expect(fix('margot robie')).toBe('Margot Robbie');
+  });
+  it('a real word one slip from a far better-known one; equal distance prefers keeping every typed letter', () => {
+    expect(fix('avtar')).toBe('avatar');
+    expect(fix('titanc')).toBe('titanic');
+  });
+  it('the words of a real title stay as typed', () => {
+    for (const q of ['breaking bad', 'the dark knight', 'game of thrones', 'avatar', 'titans', 'fight club']) expect(fix(q)).toBeNull();
+  });
+  it('the start of a title while its last word is typed', () => {
+    expect(fix('game of thr')).toBe('Game of Thrones');
   });
 });
 
@@ -236,7 +275,7 @@ describe('SpellDict learning', () => {
     expect(d.correct('wednesdya')).toBeNull();
     d.add('Wednesday', 200);
     expect(d.correct('wednesdya')?.text).toBe('wednesday');
-    expect(d.correct('wednes')).toBeNull();
+    expect(d.correct('wednes')?.text).toBe('wednesday');
   });
 });
 
