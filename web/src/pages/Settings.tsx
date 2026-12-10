@@ -1,6 +1,6 @@
 // Settings (code-split: not needed for first paint).
 import { perfLine as launchPerfLine } from '../app/perfmetrics';
-import { LANGUAGES, SUB_LANGUAGES } from '../../../shared/title-prefs';
+import { LANGUAGES, SUB_LANGUAGES } from '../../../shared/lang-options';
 import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ATTRIBUTION } from '../../../shared/catalog/services';
 import type { MockSource } from '../data/mock/MockSource';

@@ -1,9 +1,11 @@
 // Dialects and regional variants (shared/langvariant.ts): read only from evidence, used by labels, the audio / subtitle pick and Settings.
 import { describe, expect, it } from 'vitest';
-import { trackVariant, variantFit } from '../../shared/langvariant';
+import { variantFit } from '../../shared/langvariant';
+import { trackVariant } from '../../shared/langdetect';
 import { distinctAudioTracks, pickAudioTrack, type AudioTrackInfo } from '../../shared/quality/audio';
 import { shieldCaps } from '../../shared/quality/caps';
-import { langCode, pickSubtitleTrack, sameSpoken, subtitleLangFor } from '../../shared/title-prefs';
+import { langCode, sameSpoken } from '../../shared/title-prefs';
+import { pickSubtitleTrack, subtitleLangFor } from '../../shared/subtitle-pick';
 import { langLabel } from '../../web/src/components/titleMenuLogic';
 
 describe('trackVariant: from tags and titles, never guessed', () => {
@@ -45,7 +47,10 @@ describe('trackVariant: from tags and titles, never guessed', () => {
   });
 });
 
-const t = (index: number, language: string, title: string, codec = 'aac', channels = 2, isDefault = false): AudioTrackInfo => ({ index, language, title, codec, channels, isDefault });
+const t = (index: number, language: string, title: string, codec = 'aac', channels = 2, isDefault = false): AudioTrackInfo => {
+  const variant = trackVariant(language, title, 'audio');
+  return { index, language, title, codec, channels, isDefault, ...(variant ? { variant } : {}) };
+};
 describe('audio pick and list with dialects', () => {
   const caps = shieldCaps();
   const hk = [t(1, 'chi', 'Cantonese', 'ac3', 6, true), t(2, 'chi', 'Mandarin', 'eac3', 6), t(3, 'eng', 'English', 'ac3', 6)];

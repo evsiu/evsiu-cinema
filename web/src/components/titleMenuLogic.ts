@@ -1,5 +1,6 @@
 // The title page "..." menu: pure logic (placement next to its button, language rows), kept apart from the React so vitest (no jsdom) can test it.
-import { LANGUAGES, ORIGINAL_AUDIO, SUB_LANGUAGES } from '../../../shared/title-prefs';
+import { ORIGINAL_AUDIO } from '../../../shared/title-prefs';
+import { LANGUAGES, SUB_LANGUAGES } from '../../../shared/lang-options';
 import { variantLabel } from '../../../shared/langvariant';
 
 /**
