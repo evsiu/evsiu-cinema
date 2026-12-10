@@ -195,13 +195,17 @@ export function nextFocusKey(cur: string, dir: Dir, commit = false): string | nu
   const prefer = rev ? rev.from : lastMove && lastMove.to === cur && OPPOSITE[lastMove.dir] === dir ? lastMove.from : back;
   const anchor = anchorFor(cur, dir);
   let to: string | null = null;
+  // a lane (data-nav-lane: the Search page's results column beside the keyboard) keeps Up / Down inside it while it has a row
+  // that way; only past its first / last row does the rest of the page (the top bar) take the press
+  let area: ParentNode = (vert(dir) && el.closest('[data-nav-lane]')) || scope;
   // an unmounted row in the way is built and the press is worked out again (at most a few rows of them)
   for (let round = 0; round < 8; round++) {
-    const c = collect(scope, el, vert(dir));
+    const c = collect(area, el, vert(dir));
     // the top bar is the row above the FIRST row only: while any row of the page lies above, Up takes that one
     const body = dir === 'up' && !inChrome ? c.cands.filter((x) => !c.chrome.has(x.key)) : c.cands;
     const opts = { viewportW: window.innerWidth, prefer, anchor };
     to = pickNext(from, dir, body, opts) ?? (body !== c.cands ? pickNext(from, dir, c.cands, opts) : null);
+    if (!to && area !== scope) { area = scope; skipPh.clear(); continue; }
     const ph = to ? c.ph.get(to) : undefined;
     if (!ph) break;
     if (!commit) return null; // a read-only question (audit): the row is not built; "there is a row there"

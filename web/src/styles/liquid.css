@@ -289,12 +289,6 @@ svg rect {
   display: none !important;
 }
 
-/* ---------- search: the on-screen keyboard is for TVs; a desktop or phone types ---------- */
-html.layout-web .osk-linear,
-html.layout-phone .osk-linear {
-  display: none;
-}
-
 /* ---------- settings: fill the width on a desktop, in two columns ---------- */
 @media (min-width: 1100px) {
   html.layout-web .settings-list,

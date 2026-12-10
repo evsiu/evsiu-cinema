@@ -468,9 +468,6 @@ html.layout-tv .gd-title {
 html.layout-tv .gd-ov {
   font-size: 1.25rem;
 }
-html.layout-tv .lk-key {
-  font-size: 1.6rem;
-}
 /* captions only show under the focused poster: keep them to one line inside the poster width */
 html.layout-tv .poster-card .card-meta,
 html.layout-tv .top10-card .card-meta {

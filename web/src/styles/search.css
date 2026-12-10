@@ -1,0 +1,219 @@
+/* =================== Search (redesign, Dec 2026) ===================
+   TV: a compact 6 x 6 keyboard in a column on the left, suggestions and results beside it (nothing to scroll past to see
+   what you typed find). Desktop / phone: the system keyboard, one clear glass field. No per-key animations beyond the
+   focus plate (Fire TV: a key press repaints one key). */
+
+/* ---------- the field ---------- */
+.search-page .search-top .search-box {
+  height: 3.6rem;
+  padding: 0 1.1rem 0 1.2rem;
+  gap: 0.8rem;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  margin-bottom: 0;
+}
+.search-page .search-top .search-box > svg {
+  opacity: 0.6;
+  flex: none;
+}
+.search-page .search-top .search-box input {
+  font-family: var(--font-display);
+  font-weight: 300;
+  font-size: 1.6rem;
+  letter-spacing: 0.01em;
+  min-width: 0;
+}
+.search-page .search-top .search-box input::placeholder {
+  color: var(--ink3);
+  font-weight: 300;
+}
+
+/* ---------- the on-screen keyboard (TV only; a desktop or phone types) ---------- */
+.osk-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.osk-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.3rem;
+}
+.osk-acts {
+  margin-bottom: 0.3rem;
+}
+.osk-key {
+  height: 2.7rem;
+  display: grid;
+  place-items: center;
+  border-radius: 0.9rem;
+  font-family: var(--font-display);
+  font-weight: 300;
+  font-size: 1.45rem;
+  line-height: 1;
+  color: var(--ink1);
+  background: transparent;
+  text-transform: none;
+  transition: transform var(--t-focus-out) var(--ease-out), background-color var(--t-focus-out);
+}
+.osk-key.osk-act {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink2);
+}
+.osk-key.listening {
+  color: var(--seal);
+}
+html.kbd .osk-key.is-focused,
+.osk-key:hover {
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: none;
+  outline: 0;
+  transform: scale(1.12);
+  transition-duration: var(--t-focus-in);
+}
+html.layout-web .osk-grid,
+html.layout-phone .osk-grid {
+  display: none;
+}
+@media (max-width: 760px) {
+  .osk-grid {
+    display: none;
+  }
+}
+
+/* ---------- TV: keyboard column on the left, everything else beside it ---------- */
+html.layout-tv .search-page {
+  --kb-w: 19.5rem;
+  --kb-gap: 2.2rem;
+  display: grid;
+  grid-template-columns: var(--kb-w) minmax(0, 1fr);
+  column-gap: var(--kb-gap);
+  padding-left: var(--gutter);
+  padding-top: 8rem;
+  align-items: start;
+}
+html.layout-tv .search-page .search-top {
+  position: sticky;
+  top: 8rem;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+html.layout-tv .search-page .search-top .search-box {
+  height: 3rem;
+}
+html.layout-tv .search-page .search-top .search-box input {
+  font-size: 1.35rem;
+}
+/* the right side keeps the page's right margin; rows bleed only to the right edge, never under the keyboard */
+html.layout-tv .search-page .search-layout {
+  --gutter: 0px;
+  padding-right: max(5rem, 5vw);
+  min-width: 0;
+  overflow: hidden;
+}
+html.layout-tv .search-page .search-layout .row-track {
+  margin-right: calc(-1 * max(5rem, 5vw)) !important;
+  padding-right: max(5rem, 5vw) !important;
+}
+html.layout-tv .search-page .search-recent {
+  flex-direction: column;
+  gap: 1.2rem;
+  padding-top: 0;
+}
+/* suggestions read as a short list right beside the keys: Right from the last column lands on the first one */
+html.layout-tv .search-page .typeahead {
+  margin-top: 0;
+}
+html.layout-tv .search-page .typeahead {
+  gap: 0;
+  margin-bottom: 1.2rem;
+  max-width: none;
+}
+html.layout-tv .search-page .typeahead-item {
+  border-radius: 0.9rem;
+  padding: 0.4rem 0.8rem;
+}
+html.layout-tv .search-page .typeahead-item .ta-label {
+  font-size: 1.2rem;
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+html.layout-tv .search-page .typeahead-item .ta-sub,
+html.layout-tv .search-page .typeahead-item .ta-ready {
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+/* ---------- desktop and phone: one calm glass field, centred ---------- */
+html.layout-web .search-page .search-top {
+  max-width: 46rem;
+  margin: 0 auto 1.8rem;
+}
+html.layout-web .search-page .search-top .search-box {
+  height: 3.4rem;
+}
+@media (max-width: 760px) {
+  html.layout-web .search-page .search-top {
+    max-width: none;
+    margin: 0 0 1rem;
+  }
+  .search-page .search-top .search-box {
+    height: 2.9rem;
+  }
+  .search-page .search-top .search-box input {
+    font-size: 1.15rem;
+  }
+}
+html.layout-tv .search-page .search-recent .chips {
+  flex-wrap: wrap;
+}
+/* desktop: the suggestions sit straight under the field they belong to, the same width */
+@media (min-width: 761px) {
+  html.layout-web .search-page .search-results > .typeahead {
+    max-width: 46rem;
+    margin: -1rem auto 1.8rem;
+  }
+}
+
+/* ---------- TV keyboard languages: the language key and the candidate row (Chinese / Japanese) ---------- */
+.osk-grid .osk-row { order: 2; }
+.osk-grid .osk-acts { order: 0; }
+.osk-grid .osk-cands { order: 1; }
+.osk-grid .osk-cands {
+  display: flex;
+  gap: 0.3rem;
+  min-height: 2.7rem;
+  margin-bottom: 0.3rem;
+}
+.osk-cands .osk-key {
+  flex: 1 1 auto;
+  min-width: 2.7rem;
+  padding: 0 0.5rem;
+  font-family: var(--font-ui);
+  font-weight: 400;
+  font-size: 1.3rem;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.06);
+}
+.osk-cands .osk-key:first-child {
+  color: var(--ink);
+}
+.osk-key.osk-lang {
+  font-family: var(--font-ui);
+  font-size: 1.1rem;
+  font-weight: 500;
+  color: var(--ink1);
+}
+.osk-ko .osk-key {
+  font-family: var(--font-ui);
+  font-size: 1.3rem;
+}

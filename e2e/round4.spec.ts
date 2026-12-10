@@ -33,13 +33,13 @@ test('title page has Apple’s structure: logo/title, outlined badges, wide Play
   await expect(page.getByTestId('popular-on')).toContainText('#10 this week');
 });
 
-test('search: the single-row keyboard types, results are grouped Apple-style', async ({ page }) => {
+test('search: the grid keyboard types, results are grouped Apple-style', async ({ page }) => {
   await signIn(page);
   await page.goto('/search?layout=tv'); // the on-screen keyboard is a TV-layout feature (web and phone use the system keyboard)
   await expect(page.getByTestId('kb-a')).toHaveAttribute('data-focused', 'true');
-  // D-pad along the one row: a → b → … then Enter types
+  // the 6 x 6 grid: a → (down 3) s → (right) t, then Enter types
   // settled presses (the D-pad takes one move per painted frame and drops presses that wait longer than half a second)
-  for (let i = 0; i < 25 && (await focusedId(page)) !== 'kb-t'; i++) await press(page, 'ArrowRight'); // t
+  for (const k of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight']) await press(page, k);
   await expect(page.getByTestId('kb-t')).toHaveAttribute('data-focused', 'true');
   await page.keyboard.press('Enter');
   await page.getByTestId('kb-o').click();

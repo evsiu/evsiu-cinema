@@ -1,6 +1,6 @@
 // Search v2 building blocks: a paged, abortable search hook, the filter bar, the "N results" list that splits the library from what can be
 // got (and loads more on D-pad Down / scroll), theme chips and the themed shelves of the empty Search screen. Used by Search and Theme.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { isOnNas } from '../../../shared/filters';
 import { GENRES } from '../../../shared/genres';
@@ -87,16 +87,20 @@ export function usePagedSearch(source: CinemaSource, query: SearchQuery | null, 
         const r = await call({ ...query, page: 1 }, c.signal);
         if (n !== seq.current) return;
         state.current = { page: 1, hasMore: r.hasMore, query };
-        setPg(r);
-        setItems(r.items);
-        setFailed(null);
+        // the results draw as a transition: React yields to the remote between pieces of a long result list, so a key
+        // pressed while the answer for the last one is drawing moves / types at once (Fire TV: ~150 ms of drawing per answer)
+        startTransition(() => {
+          setPg(r);
+          setItems(r.items);
+          setFailed(null);
+          setLoading(false);
+        });
       } catch (e) {
         if (n !== seq.current || c.signal.aborted) return;
         setPg(null);
         setItems([]);
         setFailed((e as Error).message || 'The search didn’t answer');
-      } finally {
-        if (n === seq.current) setLoading(false);
+        setLoading(false);
       }
     }, attempt ? 0 : opts.debounce ?? 150);
     return () => {

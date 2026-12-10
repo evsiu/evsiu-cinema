@@ -32,7 +32,7 @@ export function ServicePageView() {
       </span>
       <h1 className="svc-name">{data.service.label}</h1>
       <span className="svc-sub">Popular on {data.service.label} · plays here</span>
-      <PageFind value={find} onChange={setFind} placeholder={`Search ${data.service.label}`} focusKey="SVC-find" testId="service-find" global={noMatches} />
+      <PageFind value={find} onChange={setFind} placeholder={`Search ${data.service.label}`} focusKey="SVC-find" testId="service-find" global={noMatches} tvOpens="all" />
     </header>
   );
   if (!data.rows.length) {

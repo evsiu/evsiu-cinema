@@ -85,3 +85,61 @@ test('D-pad: Down walks through the library, into the available titles, to Load 
   expect(seen.has('SR-LIB')).toBe(true);
   expect(seen.has('SR-AV')).toBe(true); // the second grid is reachable from the first with Down
 });
+
+// 10 Dec (Edison: "do we have to press Enter when we search?"): no field waits for Enter. Browse's "Search everything" opens the
+// full Search at the first letter and typing carries on there; a page whose own list has nothing that matches hands over by itself.
+test('page search fields never wait for Enter: Browse hands over at once and keeps the typing; Back does not bounce', async ({ page }) => {
+  await page.goto('/profiles?mockSpeed=6&layout=web');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/profiles?mockSpeed=6&layout=web');
+  await page.getByTestId('profile-edison').click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  await page.goto('/browse');
+  await page.getByTestId('browse-find').click();
+  await page.keyboard.type('the', { delay: 60 });
+  await expect(page.getByTestId('search-page')).toBeVisible();
+  await expect(page.getByTestId('search-input')).toBeFocused();
+  await page.keyboard.type(' long', { delay: 60 });
+  await expect(page.getByTestId('search-input')).toHaveValue(/^the long$|^t.*long$/);
+  await expect(page.getByTestId('result-total')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId('browse-page')).toBeVisible();
+  await page.waitForTimeout(1200);
+  await expect(page.getByTestId('browse-page')).toBeVisible(); // stays: no jump back to Search
+});
+
+test('TV: the Movies search field opens the grid keyboard on the Search page, limited to movies', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/movies');
+  await page.getByTestId('kind-movie-find-field').click();
+  await expect(page.getByTestId('search-keyboard')).toBeVisible();
+  await expect(page).toHaveURL(/\/search\?in=movie/);
+});
+
+// 10 Dec (Edison: switch the TV keyboard to other languages, Chinese included): the language key cycles EN / 简 / 繁 / あ / 한
+test('TV keyboard languages: pinyin picks a character, Hangul builds syllables, the choice is remembered', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/search?layout=tv');
+  await expect(page.getByTestId('kb-lang')).toHaveText('EN');
+  const tap = async (k: string) => {
+    await page.evaluate((key) => (window as unknown as { __evsiuNav: { setFocus: (k: string) => void } }).__evsiuNav.setFocus(key), `KEY-${k}`);
+    await page.waitForTimeout(60);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(60);
+  };
+  await tap('lang');
+  await expect(page.getByTestId('kb-lang')).toHaveText('简');
+  for (const k of 'ai') await tap(k);
+  await expect(page.getByTestId('search-input')).toHaveValue('ai'); // still composing
+  await expect(page.getByTestId('kb-cand-0')).toHaveText('爱');
+  await tap('cand-0');
+  await expect(page.getByTestId('search-input')).toHaveValue('爱');
+  await expect(page.getByTestId('kb-cand-0')).toHaveCount(0);
+  await tap('clear');
+  for (let i = 0; i < 3; i++) await tap('lang'); // 繁, あ, 한
+  await expect(page.getByTestId('kb-lang')).toHaveText('한');
+  for (const k of 'ㅎㅏㄴㄱㅜㄱ') await tap(k);
+  await expect(page.getByTestId('search-input')).toHaveValue('한국');
+  await page.reload();
+  await expect(page.getByTestId('kb-lang')).toHaveText('한');
+});
