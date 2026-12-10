@@ -75,6 +75,7 @@ import '../styles/party.css';
 import { useTitleLoaderPalette } from '../fx/useTitleLoaderPalette';
 import { behindOf, type Behind } from '../fx/loaderPalette';
 import type { FxInput } from '../fx/swarmFx';
+import { MetalPill } from '../fx/Libs';
 
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;
@@ -3016,7 +3017,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
               <span className="muted small" data-testid="next-no-release">Not available right now · we’ll keep trying</span>
             )}
             <div className="vp-next-actions">
-              <Focusable className="btn btn-primary" focusKey="NEXT-play" onEnter={() => playNext(false)} {...(nextNotOut && !nextReady ? { unavailable: nextNotOut, onBlocked: () => toast(nextNotOut, 'info') } : {})} testId="next-play">
+              <MetalPill><Focusable className="btn btn-primary" focusKey="NEXT-play" onEnter={() => playNext(false)} {...(nextNotOut && !nextReady ? { unavailable: nextNotOut, onBlocked: () => toast(nextNotOut, 'info') } : {})} testId="next-play">
                 {countdown !== null && countdown >= 0 ? (
                   <svg className="vp-ring" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" data-testid="next-ring" data-left={countdown}>
                     <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeOpacity=".25" strokeWidth="3" />
@@ -3026,7 +3027,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                   <Icon name="play" size={18} />
                 )}{' '}
                 Play now
-              </Focusable>
+              </Focusable></MetalPill>
               <Focusable
                 className="btn"
                 onEnter={() => {

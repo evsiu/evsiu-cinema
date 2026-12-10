@@ -229,6 +229,7 @@
                     <ImageButton
                         android:id="@+id/btn_play"
                         style="@style/Evsiu.IconButton"
+                        android:background="@drawable/play_button"
                         android:layout_width="48dp"
                         android:layout_height="48dp"
                         android:contentDescription="@string/pause"

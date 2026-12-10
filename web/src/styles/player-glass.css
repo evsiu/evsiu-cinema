@@ -196,3 +196,5 @@ html.kbd .vp .vp-scrubber.focusable.is-focused .vp-head,
 }
 html.kbd .vp .vp-scrubber.focusable.is-focused .vp-head::before,
 .vp .vp-track:active .vp-head::before { display: none; }
+/* Play / Pause: the one transport button with clear glass at rest (10 Dec, Edison: Liquid Glass on every Play); Fire TV native twin: drawable/play_button.xml */
+html:not(.kbd) .vp-btn[data-testid=vp-playpause],html.kbd .vp-btn[data-testid=vp-playpause]:not(.is-focused){background:var(--lg-sheen),rgba(255,255,255,.08);box-shadow:var(--lg-edge),inset 0 1px 0 rgba(255,255,255,.3),0 0 0 .5px rgba(255,255,255,.16)}

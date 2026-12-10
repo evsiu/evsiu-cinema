@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Play / Pause in the player bar: the web bar's clear glass disc at rest (web/src/styles/player-glass.css, vp-playpause: 8 % white,
+     top-lit sheen, hairline rim), and on D-pad focus exactly the lit slate glass of icon_button.xml. Only shapes, no blur (TV GPUs). -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="oval">
+            <gradient android:angle="315" android:startColor="#EB788096" android:endColor="#F24E5468" />
+            <stroke android:width="1dp" android:color="#9EFFFFFF" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="oval">
+            <gradient android:angle="315" android:startColor="#2EFFFFFF" android:endColor="#14FFFFFF" />
+            <stroke android:width="1dp" android:color="#38FFFFFF" />
+        </shape>
+    </item>
+</selector>
