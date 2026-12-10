@@ -1338,7 +1338,22 @@ export class SearchService {
     // the obscure twin steps aside for the best-known title that holds the words
     // every exact twin obscure ("E.T." uploads beside E.T. the Extra-Terrestrial); one well-known exact title ("Dark") keeps the lift itself
     const shadowed = allHits.some((h) => exactName(h.doc)) && !allHits.some((h) => exactName(h.doc) && twinOk(h.doc));
-    const exact = (d: SearchDoc) => (exactName(d) && twinOk(d)) || (shadowed && !exactName(d) && close(d) && closePop > 0 && (d.popularity ?? 0) === closePop);
+    // a word still being typed ("the offic", "the off"): the far best-known title those letters complete, word for word, counts as the exact
+    // title, so The Office stays on top while the person types instead of a library show tagged "office" (never over a well-known exact title,
+    // nor over a far better-known title that already holds the words as typed: "star" is not Stargate)
+    const qk = tk.split(' ').filter(Boolean);
+    const completes = (d: SearchDoc) => qk.length > 0 && qk[qk.length - 1]!.length >= 2 && [d.title, d.originalTitle].some((t) => {
+      if (!t) return false;
+      const w = titleKey(t).split(' ').filter(Boolean);
+      const last = w[w.length - 1] ?? '';
+      const typed = qk[qk.length - 1]!;
+      return w.length === qk.length && w.slice(0, -1).every((x, n) => x === qk[n]) && last !== typed && last.startsWith(typed);
+    });
+    const holdPop = Math.max(0, ...allHits.filter((h) => holds(h.doc)).map((h) => h.doc.popularity ?? 0));
+    const completion = allHits.some((h) => exactName(h.doc) && twinOk(h.doc)) ? undefined
+      : allHits.map((h) => ({ id: h.doc.id, pop: h.doc.popularity || pool?.titles.get(h.doc.id)?.t.popularity || 0, ok: completes(h.doc) })) // a library copy: TMDB's figure for it
+        .filter((x) => x.ok && x.pop >= 5 && x.pop >= 20 * holdPop).sort((a, b) => b.pop - a.pop)[0]?.id;
+    const exact = (d: SearchDoc) => d.id === completion || (exactName(d) && twinOk(d)) || (shadowed && !exactName(d) && close(d) && closePop > 0 && (d.popularity ?? 0) === closePop);
     if (!theme && !entity && !wholeTheme && ft) {
       for (const h of [...remoteHits, ...rest]) if (exact(h.doc)) h.score = 1000 + Math.min(0.99, Math.log10(1 + (h.doc.popularity ?? 0)) / 4);
     }
