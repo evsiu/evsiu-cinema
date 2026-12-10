@@ -62,6 +62,8 @@ export interface IntegrityDeps {
   heal?: (f: LibFile, reason: string) => Promise<unknown>;
   /** a person waits on a Preparing screen: reading pauses so it never competes with a request */
   busy?: () => boolean;
+  /** somebody watches (catalog.anyStreaming): reading pauses too, so the check never takes mount or Usenet bandwidth from a play */
+  streaming?: () => boolean;
   store?: IntegrityStore;
   audit?: AuditSink;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
@@ -197,7 +199,7 @@ export class IntegrityVerifier {
     try {
       for (let k = 0; k < n; k++) {
         if (this.stopped) return { verdict: 'skip', reason: 'stopped' };
-        while (this.d.busy?.()) {
+        while (this.d.busy?.() || this.d.streaming?.()) {
           await this.sleep(2_000);
           tRead = this.now();
           readBytes = 0;

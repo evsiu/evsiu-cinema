@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Healer, type HealerConfig } from '../../server/src/pipeline/healer';
 
 const cfg: HealerConfig = { mode: 'on', intervalMin: 30, recentDays: 14, olderPerSweep: 2, confirmSec: 0, probeBytes: 1024, probeTimeoutMs: 1000, roots: ['/r'], pathMap: [], degradedMode: 'on' };
@@ -74,6 +74,27 @@ describe('Healer', () => {
     await h.sweep();
     await h.sweep();
     expect(calls.some((c) => c.startsWith('DELETE'))).toBe(false);
+  });
+  it('waits while somebody watches: no probe reads, and a sweep stops when a play starts mid-way', async () => {
+    const probed: string[] = [];
+    let watching = true;
+    const a = fakeArr();
+    const h = new Healer({ ...cfg, olderPerSweep: 0 }, { instances: [{ name: 'sonarr', kind: 'sonarr', e: { url: 'http://s', apiKey: 'k' } }], fetchImpl: a.fetchImpl, probe: async (p) => (probed.push(p), (watching = true), { ok: false, reason: 'EIO' }), streaming: () => watching, now: () => NOW, sleep: async () => undefined });
+    expect((await h.sweep()).skipped).toBe('streaming');
+    expect(probed).toHaveLength(0);
+    watching = false;
+    const r = await h.sweep();
+    // the first probe ran; the play that started during it stops the sweep before the second file, and nothing is healed from half a sweep
+    expect(r.skipped).toBe('streaming');
+    expect(probed).toHaveLength(1);
+    expect(a.calls.some((c) => c.startsWith('DELETE'))).toBe(false);
+  });
+  it('a stall the player reported still sweeps while it plays', async () => {
+    const probed: string[] = [];
+    const a = fakeArr();
+    const h = new Healer({ ...cfg, olderPerSweep: 0 }, { instances: [{ name: 'sonarr', kind: 'sonarr', e: { url: 'http://s', apiKey: 'k' } }], fetchImpl: a.fetchImpl, probe: async (p) => (probed.push(p), { ok: true }), streaming: () => true, now: () => NOW, sleep: async () => undefined });
+    h.kick();
+    await vi.waitFor(() => expect(probed).toHaveLength(2));
   });
   it('a hard read error is still healed at once', async () => {
     const { h, calls } = mk(async (p) => (p.includes('e10') ? { ok: false, reason: 'EIO' } : { ok: true }), { olderPerSweep: 0 });
