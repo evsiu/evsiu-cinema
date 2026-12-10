@@ -59,7 +59,10 @@ shot 3-profiles
 if grep -qiE "who.s watching|profile" "$OUT/ui.xml"; then note "ok: profile picker on screen"; else note "FAIL: no profile picker in the WebView"; fail=1; fi
 
 # D-pad: pick the first profile, move around Home
-adb shell input keyevent 23; sleep 6; shot 4-home
+adb shell input keyevent 23; sleep 4
+# the fixture's Edison profile has the test password 1234 (tests/live-fake): the sign-in sheet takes it from the remote keyboard
+if screen_text | grep -q "Sign in"; then adb shell input text 1234; adb shell input keyevent 66; sleep 6; fi
+shot 4-home
 note "home screen text: $(screen_text)"
 for k in 20 20 22 22 22 19; do adb shell input keyevent $k; sleep 0.7; done
 shot 5-home-dpad
