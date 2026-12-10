@@ -844,6 +844,14 @@ html.layout-tv .land-card.is-resuming .land-logo {
 html.layout-web .svc-header {
   top: 9.4rem; /* under the Back control, not over it */
 }
+/* the name and one line over the hero, the search capsule beside them; no letter tile; TV: below the top bar */
+.service-page .svc-header{grid-template-columns:auto auto;column-gap:1.6rem;row-gap:.15rem}
+.service-page .svc-header .sb-mono{display:none}
+.service-page .svc-name{grid-column:1;grid-row:1;font-weight:300}
+.service-page .svc-sub{grid-column:1;grid-row:2;color:var(--ink3);font-weight:300}
+.service-page .svc-header .page-find{grid-column:2;grid-row:1/span 2;width:18rem}
+html.layout-tv .service-page .svc-header{top:calc(var(--tab-h) + 2.4rem)}
+@media (max-width:760px){html:not(.layout-tv) .service-page .svc-header{grid-template-columns:1fr;right:var(--gutter)}html:not(.layout-tv) .service-page .svc-header .page-find{grid-column:1;grid-row:3;width:100%;margin-top:.6rem}}
 
 /* FLIP ghost (poster → title) */
 .flip-ghost {

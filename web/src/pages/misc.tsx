@@ -5,12 +5,12 @@ import '../styles/look-glass-sports.css';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
-import { proc } from '../art/procedural';
 import { RowView, TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
 import { matchesAll, PageFind } from '../components/PageFind';
-import { Art, ErrorNote, Spinner } from '../components/ui';
-import { FindBand, narrowRows } from '../components/FindBand';
+import { ErrorNote, Spinner } from '../components/ui';
+import { narrowRows } from '../components/FindBand';
+import { ListHead } from '../components/ListHead';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
 import { LeagueDirectory } from './sportsDirectory';
@@ -32,21 +32,19 @@ export function GenrePage() {
   const { source } = useApp();
   const { data, error, reload } = useData(() => source.getGenre(id!), [id], `genre:${id}`);
   const [find, setFind] = usePageState('find', '', true);
-  useInitialFocus(data?.rows[0] ? `ROW-${data.rows[0].id}-0` : null, [id, !!data]);
+  // the page opens on its search capsule: the title and the first row stay in view (a focused first card grows over its row's name)
+  useInitialFocus(data ? 'GENRE-find' : null, [id, !!data]);
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <Spinner />;
   return (
-    <div className="page genre-page" data-testid="genre-page">
-      <header className="genre-head">
-        <Art image={proc(data.genre.seed, data.genre.name, 'backdrop')} className="genre-bg" eager />
-        <div className="scrim-bottom" />
-        <h1 className="page-title">{data.genre.name}</h1>
-      </header>
+    <div className="page genre-page list-page" data-testid="genre-page">
       {(() => {
         const rows = narrowRows({ hero: [], rows: data.rows }, find).rows;
         return (
           <>
-            <FindBand value={find} onChange={setFind} placeholder={`Search ${data.genre.name}`} focusKey="GENRE-find" testId="genre-find" global={!!find.trim() && !rows.length} />
+            <ListHead title={data.genre.name}>
+              <PageFind value={find} onChange={setFind} placeholder={`Search ${data.genre.name}`} focusKey="GENRE-find" testId="genre-find" global={!!find.trim() && !rows.length} />
+            </ListHead>
             <div className="rows">
               {rows.map((r, i) => (
                 <RowView key={r.id} row={r} index={i} />
@@ -66,11 +64,10 @@ export function MyListPage() {
   useEffect(() => void (data && profile && setMyListItems(profile.id, data)), [data, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [find, setFind] = usePageState('find', '', true);
   const shown = data ? data.filter((t) => matchesAll(find, `${t.title} ${t.genres.join(' ')} ${t.year || ''}`)) : data;
-  useInitialFocus(data?.length ? 'MYLIST-0' : null, [!!data]);
+  useInitialFocus(data?.length ? (data.length > 6 ? 'MYLIST-FIND' : 'MYLIST-0') : null, [!!data]);
   return (
-    <div className="page mylist-page" data-testid="mylist-page">
-      <h1 className="page-title">My List</h1>
-      {data && data.length > 6 && <PageFind value={find} onChange={setFind} placeholder="Find in My List" focusKey="MYLIST-FIND" testId="mylist-find" />}
+    <div className="page mylist-page list-page" data-testid="mylist-page">
+      <ListHead title="My List">{data && data.length > 6 && <PageFind value={find} onChange={setFind} placeholder="Find in My List" focusKey="MYLIST-FIND" testId="mylist-find" />}</ListHead>
       {shown ? <TitleGrid items={shown} focusPrefix="MYLIST" empty={find ? `Nothing in My List matches “${find}”.` : 'Add titles with + and they will wait for you here.'} /> : error ? <ErrorNote error={error} retry={reload} /> : <Spinner />}
     </div>
   );

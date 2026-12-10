@@ -1483,22 +1483,6 @@ html.kbd .top-hit-card.is-focused {
   color: var(--ink2);
   margin-bottom: 1.4rem;
 }
-.genre-head {
-  position: relative;
-  height: 42vh;
-  display: flex;
-  align-items: flex-end;
-  overflow: hidden;
-  margin-bottom: 1rem;
-}
-.genre-bg {
-  position: absolute;
-  inset: 0;
-}
-.genre-head .page-title {
-  position: relative;
-  margin: 0 0 2rem;
-}
 .genre-page .rows {
   margin-top: 0;
 }
