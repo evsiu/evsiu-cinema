@@ -1622,6 +1622,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // only a track found inside the file can be made here: Jellyfin's own number would name another stream (external files shift it)
     if (!rend?.map) return reply.code(404).send({ error: 'No such audio track' });
     audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2, { srcChannels: rend?.channels, codec: m.codec, timeMap: rend?.timeMap });
+    // ?warm=1: start this language at the playhead ahead of a possible switch (the Fire TV's Audio panel); answers at once
+    if (seg !== 'init' && (req.query as Record<string, string> | undefined)?.warm === '1') {
+      const started = await audioSidecar.warm(`${tok}-${idx}`, rend.file ?? m.file, rend.map, seg).catch(() => false);
+      return reply.code(204).header('x-evsiu-warm', started ? 'started' : 'skipped').send();
+    }
     // the file's own stream ('a:N'), never Jellyfin's Index (external subtitle files shift it)
     // the player dropped this request (a seek, a track switch): stop waiting for it, so it never holds or restarts the new position's job
     const gone = new AbortController();

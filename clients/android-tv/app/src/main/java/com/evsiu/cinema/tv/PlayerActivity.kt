@@ -86,6 +86,7 @@ import com.evsiu.cinema.core.AudioFx
 import com.evsiu.cinema.core.AudioHealth
 import com.evsiu.cinema.core.SoundOutput
 import com.evsiu.cinema.core.AudioPick
+import com.evsiu.cinema.core.AudioWarm
 import com.evsiu.cinema.core.CaptionLabel
 import com.evsiu.cinema.core.ChannelZap
 import com.evsiu.cinema.core.Chapters
@@ -681,6 +682,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 .setBufferDurationsMs(VOD_MIN_BUFFER_MS, VOD_MAX_BUFFER_MS, VOD_START_MS, VOD_AFTER_REBUFFER_MS)
                 .setTargetBufferBytes(vodBufferBytes(Runtime.getRuntime().maxMemory()))
                 .setPrioritizeTimeOverSizeThresholds(false)
+                // a little of what was just played stays in memory, from its keyframe: an audio switch seeks to the playhead
+                // (switchAudioTrack), and without it that seek threw away the loaded picture and fetched it again (10 Dec,
+                // Spider-Man BND 4K over HLS: ~4 s frozen on every language change, even with the new sound ready in 4 ms)
+                .setBackBuffer(VOD_BACK_BUFFER_MS, true)
                 .build(),
         )
         // a saved copy: read from the app's download cache only, never the network (OfflineDownloads)
@@ -2697,10 +2702,37 @@ class PlayerActivity : TvActivity(), Player.Listener {
         }
     }
 
+    /** the server's own sidecar session: start the other languages at the playhead while the panel is open (core/AudioWarm.kt) */
+    private fun warmOtherAudio(p: ExoPlayer, groups: List<Tracks.Group>) {
+        if (!spec.isHls || isLive) return
+        val offer = spec.audioTracks.filter { !it.dup }
+        val on = groups.firstOrNull { it.isSelected }?.getTrackFormat(0)
+        val playing = on?.let { f ->
+            offer.singleOrNull { !f.label.isNullOrEmpty() && it.label == f.label }?.index
+                ?: offer.filter { !f.language.isNullOrEmpty() && it.language.equals(f.language, ignoreCase = true) }.singleOrNull()?.index
+        }
+        val urls = AudioWarm.urls(spec.url, offer.map { it.index }, playing, p.currentPosition)
+        if (urls.isEmpty()) return
+        Thread {
+            for (u in urls) {
+                try {
+                    val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+                    c.connectTimeout = 3000
+                    c.readTimeout = 15000
+                    c.inputStream.use { it.skip(Long.MAX_VALUE) }
+                    c.disconnect()
+                } catch (_: Exception) {
+                    // a warm-up only: the switch itself still works without it
+                }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
     private fun showAudioPanel() {
         val p = player ?: return
         // only tracks this device can play (decode or pass through to the soundbar): a DTS / TrueHD track the sink can't take is left out
         val groups = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
+        warmOtherAudio(p, groups)
         sessionAudioItems(groups.size)?.let { items ->
             showPanel(getString(R.string.audio), items, spec.audioTracks.filter { !it.dup }.indexOfFirst { it.index == spec.audioIndex }.coerceAtLeast(0))
             return
@@ -3312,6 +3344,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
 /** VOD buffer (see the load control in PlayerActivity): durations in ms, and the byte budget from the app's heap ceiling */
 internal const val VOD_MIN_BUFFER_MS = 60_000
 internal const val VOD_MAX_BUFFER_MS = 150_000
+
+/** played video kept for an in-memory seek to the playhead (audio switch, short skip back); from the keyframe before it */
+internal const val VOD_BACK_BUFFER_MS = 8_000
 internal const val VOD_START_MS = 2_500
 internal const val VOD_AFTER_REBUFFER_MS = 6_000
 internal fun vodBufferBytes(maxHeap: Long): Int = (maxHeap / 2).coerceIn(64L shl 20, 400L shl 20).toInt()
