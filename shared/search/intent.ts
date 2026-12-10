@@ -120,8 +120,10 @@ const originById = (id: string): Origin => ORIGINS.find((x) => x.o.id === id)!.o
 
 /** shorthand that is an origin AND a kind of title ("kdrama" = Korean drama series) */
 interface Combo { names: string[]; origin?: string; genres?: string[]; anyGenres?: string[]; tvGenres?: number[]; kind?: TitleKind; preferKind?: TitleKind; label: string }
+/** scripted series of every kind: a K-drama is a Korean series (Reply 1988 is filed as a comedy), never a reality, talk or news show */
+const SCRIPTED = ['drama', 'comedy', 'crime', 'mystery', 'action', 'fantasy', 'scifi', 'history', 'war', 'family'];
 const DRAMA = (prefix: string[], origin: string, label: string): Combo => ({
-  names: prefix.flatMap((p) => [`${p}drama`, `${p}dramas`, `${p} drama`, `${p} dramas`]), origin, genres: ['drama'], preferKind: 'show', label,
+  names: prefix.flatMap((p) => [`${p}drama`, `${p}dramas`, `${p} drama`, `${p} dramas`]), origin, anyGenres: SCRIPTED, preferKind: 'show', label,
 });
 const COMBOS: Combo[] = [
   DRAMA(['k', 'korean'], 'kr', 'K-drama'),
@@ -133,8 +135,8 @@ const COMBOS: Combo[] = [
   DRAMA(['turkish'], 'tr', 'Turkish drama'),
   DRAMA(['pinoy', 'filipino'], 'ph', 'Filipino drama'),
   DRAMA(['indian'], 'in', 'Indian drama'),
-  { names: ['lakorn', 'lakorns'], origin: 'th', genres: ['drama'], preferKind: 'show', label: 'Thai drama' },
-  { names: ['dizi', 'dizis'], origin: 'tr', genres: ['drama'], preferKind: 'show', label: 'Turkish drama' },
+  { names: ['lakorn', 'lakorns'], origin: 'th', anyGenres: SCRIPTED, preferKind: 'show', label: 'Thai drama' },
+  { names: ['dizi', 'dizis'], origin: 'tr', anyGenres: SCRIPTED, preferKind: 'show', label: 'Turkish drama' },
   { names: ['kmovie', 'kmovies', 'k movie', 'k movies', 'k film', 'k films'], origin: 'kr', kind: 'movie', label: 'Korean' },
   { names: ['kshow', 'kshows', 'k show', 'k shows', 'k variety', 'korean variety', 'korean variety shows'], origin: 'kr', kind: 'show', tvGenres: [10764], label: 'Korean variety' },
   { names: ['jmovie', 'jmovies', 'j movie', 'j movies'], origin: 'jp', kind: 'movie', label: 'Japanese' },

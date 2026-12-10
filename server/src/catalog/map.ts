@@ -119,6 +119,7 @@ export function fromSeerr(r: SeerrMovieResult | SeerrTvResult | SeerrCredit, inL
     genres: genresFromTmdb(r.genreIds ?? []),
     score: r.voteAverage,
     popularity: r.popularity,
+    ...(typeof r.voteCount === 'number' ? { votes: r.voteCount } : {}),
     overview: r.overview ?? '',
     poster: tmdbImg('w500', r.posterPath) ?? fallback(id, name, 'poster'),
     backdrop: tmdbImg('w1280', r.backdropPath) ?? fallback(id, name, 'backdrop'),

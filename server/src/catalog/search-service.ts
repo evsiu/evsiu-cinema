@@ -9,10 +9,10 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { allowedForProfile } from '../../../shared/filters';
+import { allowedForProfile, isOnNas } from '../../../shared/filters';
 import { GENRES, genreById, type GenreDef } from '../../../shared/genres';
 import { SearchIndex, compileQuery, compileTheme, type CompiledQuery, type Hit, type SearchDoc } from '../../../shared/search/engine';
-import { fold, titleKey, words } from '../../../shared/search/text';
+import { STOP_WORDS, expandAbbreviations, fold, queryLanguage, queryTerms, titleKey, words } from '../../../shared/search/text';
 import { buildSearchPage, buildThemeList, docFromSummary } from '../../../shared/search/page';
 import { parseQuery } from '../../../shared/search/parse';
 import { placesMatching } from '../../../shared/search/places';
@@ -31,6 +31,7 @@ import { allowedTypos, editDistance, fuzzyScore } from '../../../shared/search/f
 import { countryCode, describeIntent, parseIntent, satisfies, type Checkable, type Intent } from '../../../shared/search/intent';
 import { matchThemes } from '../../../shared/search/themes';
 import type { TmdbClient } from '../upstream/tmdb';
+import type { Wikidata } from '../upstream/wikidata';
 
 /** what the service needs from the Catalog (kept as a port so the class is testable on its own) */
 export interface SearchPorts {
@@ -62,6 +63,8 @@ export interface SearchPorts {
   spelling?: Pick<Spelling, 'dict' | 'ready' | 'learn'>;
   /** direct TMDB reads (TMDB_READ_TOKEN): origin countries, several languages, companies on series, people */
   tmdb?: () => TmdbClient | null;
+  /** Wikidata: the films a studio released as well as made (A24's Hereditary), best known first */
+  wikidata?: () => Wikidata | null;
 }
 
 /** a facet search: the parsed facets and what the residual words named (a person, a studio, a TMDB keyword, a franchise / service) */
@@ -91,6 +94,24 @@ function pickNamed(list: { id: number; name: string }[] | undefined, q: string, 
   return words[0]?.id ?? list.find((k) => n(k.name).startsWith(w))?.id;
 }
 
+/**
+ * The typed words are a person's name or a part of it: a surname or first name ("nolan", "denzel"), a short form ("leo dicaprio") or a
+ * name still being typed ("tom han"). Every typed word is one of the name's words or the start of one (two letters for the last word).
+ */
+export function namesPerson(q: string, name: string): boolean {
+  const qs = fold(q).split(' ').filter(Boolean);
+  const ns = fold(name).split(' ').filter(Boolean);
+  if (!qs.length || qs.length > ns.length) return false;
+  const used = new Set<number>();
+  return qs.every((w, i) => {
+    const min = i === qs.length - 1 ? 2 : 3;
+    const j = ns.findIndex((n, k) => !used.has(k) && (n === w || (w.length >= min && n.startsWith(w))));
+    if (j < 0) return false;
+    used.add(j);
+    return true;
+  });
+}
+
 /** "Studio Ghibli", "Pixar Animation Studios", "A24" for "ghibli" / "pixar" / "a24": the typed name plus only a house word around it */
 const HOUSE_WORDS = new Set(['studio', 'studios', 'pictures', 'films', 'film', 'entertainment', 'animation', 'productions', 'production', 'company', 'the', 'inc', 'ltd', 'llc', 'co']);
 export function isHouseName(name: string, q: string): boolean {
@@ -105,8 +126,10 @@ export function isHouseName(name: string, q: string): boolean {
 }
 
 // ---------- TMDB keyword ids, resolved by name once and kept on disk ----------
+/** the second word of a holiday's sibling tag on TMDB ("diwali festival", "christmas eve", "thanksgiving dinner"), never "easter egg" */
+const OCCASION_WORDS = new Set(['festival', 'celebration', 'celebrations', 'dinner', 'special', 'party', 'eve', 'day', 'night', 'season', 'spirit', 'holiday', 'morning', 'feast']);
 export class KeywordStore {
-  private map = new Map<string, { id: number | null; at: number }>();
+  private map = new Map<string, { id: number | null; ids?: number[]; at: number }>();
   private loaded: Promise<void> | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   constructor(private file: string, private now: () => number = Date.now, private ttlMs = 30 * 86_400_000, private missTtlMs = 3 * 86_400_000) {}
@@ -114,7 +137,7 @@ export class KeywordStore {
   private load(): Promise<void> {
     return (this.loaded ??= readFile(this.file, 'utf8')
       .then((t) => {
-        const j = JSON.parse(t) as { map?: Record<string, { id: number | null; at: number }> };
+        const j = JSON.parse(t) as { map?: Record<string, { id: number | null; ids?: number[]; at: number }> };
         for (const [k, v] of Object.entries(j.map ?? {})) this.map.set(k, v);
       })
       .catch(() => undefined));
@@ -148,13 +171,34 @@ export class KeywordStore {
     this.save();
     return id;
   }
+  /**
+   * TMDB's other tags for the same occasion, named the word plus one occasion word ("diwali festival", "thanksgiving dinner",
+   * "halloween party"): Monkey Man carries only "diwali festival". Looked up once with the word and kept like an id.
+   */
+  async occasions(name: string, lookup: (n: string) => Promise<{ id: number; name: string }[] | undefined>): Promise<number[]> {
+    await this.load();
+    const key = `~occasions:${fold(name)}`;
+    const hit = this.map.get(key);
+    if (hit && this.now() - hit.at < this.ttlMs) return hit.ids ?? [];
+    let list: { id: number; name: string }[] | undefined;
+    try {
+      list = await lookup(name);
+    } catch {
+      return hit?.ids ?? [];
+    }
+    const base = fold(name);
+    const ids = (list ?? []).filter((k) => { const n = fold(k.name); return n.startsWith(`${base} `) && OCCASION_WORDS.has(n.slice(base.length + 1)); }).map((k) => k.id);
+    this.map.set(key, { id: null, ids, at: this.now() });
+    this.save();
+    return ids;
+  }
   seed(name: string, id: number): void {
     this.map.set(fold(name), { id, at: this.now() });
   }
   stats(): { resolved: number; unresolved: string[] } {
     let resolved = 0;
     const unresolved: string[] = [];
-    for (const [k, v] of this.map) (v.id === null ? unresolved.push(k) : resolved++);
+    for (const [k, v] of this.map) if (!k.startsWith('~')) (v.id === null ? unresolved.push(k) : resolved++);
     return { resolved, unresolved };
   }
 }
@@ -214,6 +258,11 @@ export function docFromJellyfin(it: BaseItemDto, t: TitleSummary): SearchDoc {
 
 export { docFromSummary };
 
+/** the words of a sentence that only carry it ("i want to watch that movie where ... goes into ...") */
+const SENTENCE_FILL = new Set(('i im want wanna to watch see find looking look for that this the a an movie movies film films show shows series tv one where which who whose ' +
+  'about with in on of and or but goes go going gets get got is are was were be been has have had me my you your it its there they them he she his her ' +
+  'some something like called named from into onto out up guy girl man woman people thing kind can could would should do does did remember forgot what').split(' '));
+
 /** words around a theme that still mean the theme itself ("christmas movies", "the best zombie films") */
 const THEME_FILL = new Set(words(['the', 'a', 'an', 'movie', 'movies', 'film', 'films', 'show', 'shows', 'series', 'tv', 'best', 'good', 'great', 'top', 'some', 'about', 'with', 'for', 'of', 'and', 'on', 'in', 'to', 'watch', 'new', 'old', 'classic', 'classics', 'all', 'time', 'family'].join(' ')));
 /** every word of the query is the theme's label or an alias (a typo of one counts), or filler */
@@ -246,8 +295,10 @@ interface Source {
   qualifies: boolean;
   /** upstream pages per read step (default: the service's pagesPerStep) */
   perStep?: number;
-  /** TMDB's text search for the words exactly as typed (not a theme's label) */
+  /** TMDB's text search for the words exactly as typed (not a theme's label), or another spelling of them */
   typed?: boolean;
+  /** a text search's words */
+  query?: string;
   done: boolean;
   /** pages asked for before the first read step (page 1 of a text search starts while the keyword / studio lookups run) */
   early?: Map<number, Promise<SeerrPage<SeerrResult> | null>>;
@@ -301,6 +352,8 @@ interface Pool {
   /** tq: the title's place in TMDB's own text search for the words as typed (it reads alternative and foreign titles too) */
   titles: Map<string, { t: TitleSummary; themes: Set<string>; order: number; lead: boolean; q: boolean; rank?: number; tq?: number }>;
   people: Person[];
+  /** TMDB's own first answer to the typed words was this person ("nolan", "denzel", "leo dicaprio", "tom han") */
+  firstPerson?: number;
   pagesRead: number;
   unresolved: string[];
   /** the order titles were first answered in (library and obtainable apart): a later page never re-ranks what an earlier page showed */
@@ -482,8 +535,9 @@ export class SearchService {
     for (const tq of textQueries) {
       // one letter or digit is a title too ("M", "X", "9"): TMDB answers it, and an exact title still leads
       if (!tq.trim()) continue;
-      sources.push({ key: `search:${tq}`, kind: 'search', qualifies: false, typed: tq === rawQuery, fetch: (page) => cs.search(tq, s.seerrUserId, page).catch(() => null), next: 1, total: 0, done: false });
+      sources.push({ key: `search:${tq}`, kind: 'search', query: tq, qualifies: false, typed: tq === rawQuery, fetch: (page) => cs.search(tq, s.seerrUserId, page).catch(() => null), next: 1, total: 0, done: false });
     }
+    if (rawQuery.trim() && !entity) sources.push(...this.variantSources(rawQuery));
     // the words' first page is read now, beside the keyword / studio lookups below (it was a whole round after them)
     for (const src of sources) void warmPage(src, 1);
     // each theme: its TMDB keywords (verified ids + names resolved once and cached on disk), one discover list per media type
@@ -493,6 +547,11 @@ export class SearchService {
       const names = th.keywords ?? [];
       const got = await Promise.all(names.map((n) => withTimeout(this.keywords.resolve(n, (x) => this.lookupKeyword(x, s)), 2500, null as number | null)));
       got.forEach((id, i) => (id ? ids.add(id) : unresolved.push(names[i]!)));
+      // a holiday's sibling tags ("diwali festival" holds Monkey Man), from the same keyword lookups
+      if (th.group === 'holidays') {
+        const more = await Promise.all(names.map((n) => withTimeout(this.keywords.occasions(n, (x) => this.lookupKeyword(x, s)), 2500, [] as number[])));
+        for (const m of more) for (const id of m) ids.add(id);
+      }
       if (ids.size) {
         const kw = [...ids].join('|');
         for (const media of ['movie', 'tv'] as const) {
@@ -529,6 +588,8 @@ export class SearchService {
       // a studio's catalogue only for its own name (exact, or the name with "Studio(s) / Pictures / Films / Entertainment" around it), never a
       // longer name that happens to contain the word
       const coId = pickNamed(co?.results?.filter((c) => isHouseName(c.name, rawQuery)), rawQuery, true);
+      const studio = coId ? this.studioSource(rawQuery) : null;
+      if (studio) sources.push(studio);
       if (kwId || coId) {
         // what is popular now AND the catalogue's best-known titles (most voted): Hereditary is A24 even in a month nobody streams it
         for (const sortBy of ['popularity.desc', 'vote_count.desc'] as const) {
@@ -573,6 +634,64 @@ export class SearchService {
       }
     }
     return { sources, unresolved };
+  }
+
+  /**
+   * Other ways TMDB can be asked for the same words, each read as typed (so TMDB's own top answers count as trusted):
+   *  · films and series apart: TMDB's mixed list buries a series it finds by an alternative title ("Cobra Kai" for "karate kid");
+   *  · an abbreviation spelt out ("dr strange" is Doctor Strange, "mr robot" Mister Robot's spelling stays too);
+   *  · two or three letters as initials ("et" is E.T.);
+   *  · the words in the language they are written in ("el padrino" is The Godfather's Spanish title), named in English.
+   */
+  private variantSources(raw: string): Source[] {
+    const tm = this.p.tmdb?.() ?? null;
+    const out: Source[] = [];
+    const one = (key: string, query: string, fetch: (page: number) => Promise<SeerrPage<SeerrResult> | null>, media?: 'movie' | 'tv', perStep = 1): Source =>
+      ({ key, kind: 'search', query, qualifies: false, typed: true, fetch, next: 1, total: 0, done: false, perStep, ...(media ? { media } : {}) });
+    const q = raw.trim();
+    if (tm) {
+      for (const media of ['movie', 'tv'] as const) out.push(one(`search-${media}:${q}`, q, (page) => Promise.resolve().then(() => tm.search(media, q, page)).catch(() => null), media));
+    }
+    const cs = this.p.cs();
+    const ask = (x: string) => (page: number) => Promise.resolve().then(() => (tm ? tm.search('multi', x, page) : cs ? cs.search(x, undefined, page) : null)).catch(() => null);
+    const spelt = expandAbbreviations(q);
+    if (spelt !== q) out.push(one(`search:${spelt}`, spelt, ask(spelt)));
+    if (/^[a-z]{2,3}$/i.test(q) && !STOP_WORDS.has(q.toLowerCase())) {
+      const dotted = `${q.split('').join('.')}.`;
+      out.push(one(`search:${dotted}`, dotted, ask(dotted)));
+    }
+    const lang = queryLanguage(q);
+    if (lang && tm) {
+      // a translated title: TMDB's best answers in that language, read again in English (only well-known ones: a few lookups at most)
+      out.push(one(`search-${lang}:${q}`, q, async (page) => {
+        if (page > 1) return null;
+        const r = await tm.search('multi', q, 1, lang).catch(() => null);
+        if (!r) return null;
+        const top = r.results.filter((x): x is SeerrMovieResult | SeerrTvResult => (x.mediaType === 'movie' || x.mediaType === 'tv') && (x.popularity ?? 0) >= 5).slice(0, 3);
+        const en = await Promise.all(top.map((x) => withTimeout(tm.title(x.mediaType, x.id).catch(() => null), 2500, null)));
+        return { page: 1, totalPages: 1, totalResults: en.filter(Boolean).length, results: en.filter((x): x is SeerrResult => !!x) };
+      }));
+    }
+    return out;
+  }
+
+  /**
+   * A studio's titles as Wikidata knows them: what it made AND what it released (TMDB lists A24's productions only, not Hereditary or
+   * Midsommar, which it distributed), best known first, named through TMDB in English. Twenty a page; null without both services.
+   */
+  private studioSource(name: string): Source | null {
+    const wd = this.p.wikidata?.() ?? null;
+    const tm = this.p.tmdb?.() ?? null;
+    if (!wd || !tm) return null;
+    return {
+      key: `wd:${fold(name)}`, kind: 'discover', lead: true, qualifies: true, perStep: 2, next: 1, total: 0, done: false,
+      fetch: async (page) => {
+        const all = await withTimeout(wd.studioTitles(name), 4500, []);
+        const ids = all.slice((page - 1) * 20, page * 20);
+        const got = await Promise.all(ids.map((x) => withTimeout(tm.title(x.media, x.tmdbId).catch(() => null), 3000, null)));
+        return { page, totalPages: Math.ceil(all.length / 20), totalResults: all.length, results: got.filter((x): x is SeerrResult => !!x) };
+      },
+    };
   }
 
   /**
@@ -630,12 +749,15 @@ export class SearchService {
               if (src.qualifies) this.p.spelling?.learn(t.title, t.popularity);
             }
             if (src.kind === 'search' && g.page === 1) {
+              if (src.typed && src.key === `search:${src.query}` && g.results[0]?.mediaType === 'person') pool.firstPerson ??= g.results[0].id;
               for (const r of g.results) {
                 if (r.mediaType !== 'person') continue;
                 if (pool.people.some((x) => x.tmdbId === r.id)) continue;
+                const pop = (r as { popularity?: number }).popularity;
+                const dept = (r as { knownForDepartment?: string }).knownForDepartment;
                 pool.people.push({
-                  id: tmdbPersonId(r.id), tmdbId: r.id, name: r.name, knownFor: 'Acting', bio: '', photo: tmdbImg('w185', r.profilePath) ?? { kind: 'proc', seed: String(r.id), label: r.name, variant: 'person' },
-                  credits: [],
+                  id: tmdbPersonId(r.id), tmdbId: r.id, name: r.name, knownFor: dept || 'Acting', bio: '', photo: tmdbImg('w185', r.profilePath) ?? { kind: 'proc', seed: String(r.id), label: r.name, variant: 'person' },
+                  credits: [], ...(typeof pop === 'number' ? { popularity: pop } : {}),
                 });
               }
             }
@@ -739,6 +861,10 @@ export class SearchService {
         const ids = new Set<number>(th.theme.keywordIds ?? []);
         const got = await Promise.all((th.theme.keywords ?? []).map((n) => withTimeout(this.keywords.resolve(n, (x) => this.lookupKeyword(x, s)), 2500, null as number | null)));
         for (const id of got) if (id) ids.add(id);
+        if (th.theme.group === 'holidays') {
+          const more = await Promise.all((th.theme.keywords ?? []).map((n) => withTimeout(this.keywords.occasions(n, (x) => this.lookupKeyword(x, s)), 2500, [] as number[])));
+          for (const m of more) for (const id of m) ids.add(id);
+        }
         if (ids.size) return { type: 'keyword', ids: [...ids], label: th.theme.label };
       }
       const one = !res.includes(' ');
@@ -762,7 +888,12 @@ export class SearchService {
     if (!isTitle && !titleAndYear) {
       // a weak facet ("movies", "best", "war") turns a search into a facet search only beside a person / studio / franchise / keyword
       if (by === undefined) spec = intent.strong ? { intent } : null;
-      else if (by) spec = intent.strong || by.type !== 'keyword' || !!intent.sort ? { intent, by } : null;
+      // (a kind is one: "anime movies", "time travel movies" are that keyword's films, never its series)
+      // (but a holiday stays its whole catalogue: "christmas movies" is every Christmas film, not only those with 40 votes)
+      else if (by) {
+        const holiday = by.type === 'keyword' && THEMES.some((t) => t.group === 'holidays' && t.label === by.label);
+        spec = intent.strong || by.type !== 'keyword' || !!intent.sort || (!!intent.kind && !holiday) ? { intent, by } : null;
+      }
     }
     this.specs.set(key, { at: this.now(), spec });
     if (this.specs.size > 300) this.specs.delete(this.specs.keys().next().value as string);
@@ -851,7 +982,8 @@ export class SearchService {
         };
         for (const sb of sorts) {
           sources.push({
-            key: `facet:${media}:${sb}`, kind: 'discover', media, lead: true, qualifies: true, sizes: sb === sortBy, ...(sb !== sortBy ? { perStep: 2 } : {}), next: 1, total: 0, done: false,
+            // the best-known list four pages deep: a category's classics reach past its first forty ("romcom": Crazy Rich Asians is 77th)
+            key: `facet:${media}:${sb}`, kind: 'discover', media, lead: true, qualifies: true, sizes: sb === sortBy, ...(sb !== sortBy ? { perStep: 4 } : {}), next: 1, total: 0, done: false,
             fetch: (page) => tm.discover(media, { ...q, sort_by: sb }, page).catch(() => null),
           });
         }
@@ -878,6 +1010,11 @@ export class SearchService {
           });
         }
       }
+    }
+    // a studio's released films too ("a24 horror": Hereditary), each checked against the facets like every other title
+    if (f.by?.type === 'company') {
+      const st = this.studioSource(f.by.label);
+      if (st) sources.push(st);
     }
     return { sources, unresolved: [] };
   }
@@ -930,7 +1067,10 @@ export class SearchService {
         const pop = t.popularity ?? 0;
         // a person's / franchise's own list leads in its order; TMDB lists interleave by position (films and series, popular and best known side by side)
         const pos = e.rank ?? n;
-        const sc = i.sort === 'score' ? (t.score ?? 0) : i.sort === 'newest' ? t.year + Math.min(0.9, pop / 1000) : by?.type === 'person' || by?.type === 'entity' ? 10 - e.order / 1000 : 10 - pos / 50;
+        // the default order: how widely seen (votes) with what is popular now mixed in, read as values, not list positions: "romcom" lists
+        // When Harry Met Sally and Crazy Rich Asians among the first, not after every list's twentieth title
+        const known = t.votes !== undefined ? 3 + Math.log10(1 + t.votes) + 0.6 * Math.log10(1 + pop) : 10 - pos / 50;
+        const sc = i.sort === 'score' ? (t.score ?? 0) : i.sort === 'newest' ? t.year + Math.min(0.9, pop / 1000) : by?.type === 'person' || by?.type === 'entity' ? 10 - e.order / 1000 : known;
         remote.push({ doc: docFromSummary(t), score: 100 + sc + (i.preferKind === t.kind ? 50 : 0) - n * 1e-6, fields: ['genres'], themes: [] });
       }
       remote.sort((a, b) => b.score - a.score);
@@ -985,10 +1125,46 @@ export class SearchService {
     // real answer: only a page with no title match near the top (Coco only by its cast and plot) tries fewer words
     if (pg.items.slice(0, 5).some((t) => pg.why?.[t.id]?.includes('title'))) return pg;
     const sub = await span('shorter', () => this.shorter(s, q));
-    if (!sub) return pg;
+    if (!sub) return pg.total ? pg : ((await span('sentence', () => this.sentence(s, q)).catch(() => null)) ?? pg);
     // the shorter words found what the full ones already lead with ("the man from uncle"): keep the typed words
     const lead = new Set(pg.items.slice(0, 5).map((t) => t.id));
     return pg.total && sub.items[0] && lead.has(sub.items[0].id) ? pg : sub;
+  }
+
+  /**
+   * A whole sentence that names no title ("that movie where leonardo dicaprio goes into dreams"): the people and the TMDB keywords its words
+   * name, and the titles that have them all (Inception: Leonardo DiCaprio + "dreams"). Only when the words found nothing as a title.
+   */
+  private async sentence(s: SearchSession, q: SearchQuery): Promise<SearchPage | null> {
+    const tm = this.p.tmdb?.() ?? null;
+    const text = (q.q ?? '').trim();
+    const ws = fold(text).split(' ').filter((w) => w && !SENTENCE_FILL.has(w));
+    if (!tm || fold(text).split(' ').length < 4 || !ws.length || ws.length > 8) return null;
+    // a person: two words in a row that are someone's whole name (the best known of them)
+    const pairs = ws.slice(0, -1).map((w, i) => `${w} ${ws[i + 1]}`).slice(0, 4);
+    const found = await Promise.all(pairs.map((pr) => withTimeout(tm.searchPerson(pr).catch(() => []), 2500, []).then((l) => l.filter((p) => fold(p.name) === pr).sort((a, b) => b.popularity - a.popularity)[0])));
+    const k = found.findIndex((p) => !!p && p.popularity >= 1);
+    const who = k >= 0 ? found[k]! : undefined;
+    const rest = ws.filter((_, i) => !who || (i !== k && i !== k + 1)).slice(0, 5);
+    // the other words as TMDB keywords ("dreams"), as typed or as one ("dream")
+    const kws = (await Promise.all(rest.flatMap((w) => [...new Set([w, w.replace(/s$/, '')])].filter((x) => x.length >= 3).map((x) => withTimeout(this.keywords.resolve(x, (n) => this.lookupKeyword(n, s)), 2500, null as number | null))))).filter((x): x is number => !!x);
+    if (!who && !kws.length) return null;
+    const params: Record<string, string | number | undefined> = { sort_by: 'popularity.desc', 'vote_count.gte': 10, with_keywords: kws.length ? kws.join('|') : undefined, with_cast: who?.id };
+    const lists = await Promise.all((who ? (['movie'] as const) : (['movie', 'tv'] as const)).map((m) => withTimeout(tm.discover(m, params).catch(() => null), 4000, null)));
+    let raw = lists.flatMap((l) => (l?.results ?? []) as (SeerrMovieResult | SeerrTvResult)[]);
+    // nothing has the person and the words together: the person's own best-known films
+    if (!raw.length && who) raw = ((await withTimeout(tm.discover('movie', { sort_by: 'vote_count.desc', with_cast: who.id }).catch(() => null), 4000, null))?.results ?? []) as (SeerrMovieResult | SeerrTvResult)[];
+    if (!raw.length) return null;
+    let ts = await this.p.mapSeerr(raw);
+    if (s.profile.isKids) ts = await this.p.kidsSafe(s, ts);
+    if (this.p.notAvailable) {
+      const missing = this.p.notAvailable(ts);
+      ts = ts.filter((t) => !missing.has(t.id));
+    }
+    const hits: Hit[] = ts.map((t, n) => ({ doc: docFromSummary(t), score: 100 - n / 100, fields: ['keywords'], themes: [] }));
+    const pg = buildSearchPage({ query: q, text, themes: [], libHits: hits.filter((h) => h.doc.library), remoteHits: hits.filter((h) => !h.doc.library), people: [], upstreamMore: false, isNatural: true });
+    if (pg.page === 1) pg.interpretation = [who ? `With ${who.name}` : '', ...rest].filter(Boolean).join(' · ');
+    return pg;
   }
 
   /**
@@ -1023,9 +1199,18 @@ export class SearchService {
     if (!fix || fold(fix.text) === fold(text)) return quiet(await this.searchOnce(s, q));
     const [orig, alt] = await Promise.all([this.searchOnce(s, q), span('spell.alt', () => this.searchOnce(s, { ...q, q: fix.text })).catch(() => null)]);
     if (!alt) return quiet(orig);
-    const so = SearchService.strength(orig, text);
-    const sa = SearchService.strength(alt, fix.text);
-    if (sa > 0 && sa >= Math.max(so, 0.01) * SearchService.BETTER) return { ...alt, query: orig.query, corrected: fix.text, didYouMean: undefined };
+    const bo = SearchService.best(orig, text);
+    const ba = SearchService.best(alt, fix.text);
+    // a well-known title TMDB answers the typed words with by another name ("live die repeat" is Edge of Tomorrow) is what they found
+    const answered = Math.max(0, ...orig.items.slice(0, 3).filter((t) => !isOnNas(t) && orig.why?.[t.id]?.includes('title')).map((t) => t.popularity ?? 0));
+    const so = Math.max(bo.pop, answered);
+    const sa = ba.pop;
+    const use = { ...alt, query: orig.query, corrected: fix.text, didYouMean: undefined };
+    if (sa > 0 && sa >= Math.max(so, 0.01) * SearchService.BETTER) return use;
+    // both spellings' best match is the same title ("interste" and "interstellar" both find Interstellar): the corrected words list it first
+    if (sa > 0 && ba.id && ba.id === bo.id && sa >= so) return use;
+    // the correction names a studio, franchise or service ("studio gibli" -> Studio Ghibli): its catalogue
+    if (alt.total && matchEntity(fix.text) && !matchEntity(text)) return use;
     // a title the typed words already found by name ("la chica del tren" = The Girl on the Train) is not second-guessed by a weaker guess
     const named = Math.max(0, ...orig.items.slice(0, 5).filter((t) => orig.why?.[t.id]?.includes('title')).map((t) => t.popularity ?? 0));
     return sa > so && sa > named ? { ...orig, didYouMean: fix.text } : quiet(orig);
@@ -1036,15 +1221,27 @@ export class SearchService {
 
   /** the popularity of the best title (or person) the page found that really reads like `text` (0: nothing close) */
   static strength(pg: SearchPage, text: string): number {
+    return SearchService.best(pg, text).pop;
+  }
+
+  /** the same, with the title (or person) that scored it */
+  static best(pg: SearchPage, text: string): { pop: number; id?: string } {
     let best = 0;
+    let id: string | undefined;
     const t = fold(text);
     for (const it of [...(pg.top?.type === 'title' ? [pg.top.title] : []), ...pg.items]) {
       if (fuzzyScore(text, it.title) < 0.85 && !(it.originalTitle && fuzzyScore(text, it.originalTitle) >= 0.85)) continue;
       const lib = it.availability?.state === 'ready' || it.availability?.state === 'partial';
-      best = Math.max(best, lib ? Math.max(10, it.popularity ?? 0) : Math.max(0.1, it.popularity ?? 0));
+      const v = lib ? Math.max(10, it.popularity ?? 0) : Math.max(0.1, it.popularity ?? 0);
+      if (v > best) (best = v, id = it.id);
     }
-    for (const p of pg.people ?? []) if (fold(p.name) === t) best = Math.max(best, 10);
-    return best;
+    // a person named exactly that counts as well as they are known ("Avtar" the sound engineer is no match for Avatar)
+    for (const p of pg.people ?? []) {
+      if (fold(p.name) !== t) continue;
+      const v = p.popularity ?? 10;
+      if (v > best) (best = v, id = p.id);
+    }
+    return { pop: best, id };
   }
 
   private searchOnce(s: SearchSession, q: SearchQuery): Promise<SearchPage> {
@@ -1087,8 +1284,13 @@ export class SearchService {
     // the lists already read for this query are used (never fetched just for this filter, so it stays instant)
     const pool = !wantRemote || !(theme || cq.clauses.length) ? null : q.where === 'nas' ? this.peekPool(s, key) : await span('pool', () => this.pool(s, key, () => this.buildSources(s, cq, themes, theme ? '' : text, genre, entity), needRemote, after));
     // a person named exactly ("tom hanks"): their films and series lead (TMDB credits), then what else the words find
+    // or the famous person TMDB itself answers the words with ("nolan", "denzel", "leo dicaprio", "tom han"): the same, with their card on top
+    const fp = pool?.firstPerson ? pool.people.find((p) => p.tmdbId === pool.firstPerson) : undefined;
+    // (someone called exactly that counts first only when they are known themselves: "denzel" is Denzel Washington, not an extra called Denzel)
+    const exactP = pool?.people.find((p) => fold(p.name) === fold(text));
+    const leadPerson = pool && !theme && !entity && !themes.length && !(exactP && (exactP.popularity ?? 10) >= 5) && fp && fp !== exactP && (fp.popularity ?? 0) >= 5 && namesPerson(text, fp.name) ? fp : undefined;
     if (pool && !theme && !entity && !themes.length && this.p.personTitles) {
-      const who = pool.people.find((p) => fold(p.name) === fold(text));
+      const who = leadPerson ?? exactP;
       const pk = `person:${who?.tmdbId}`;
       if (who?.tmdbId && !pool.unresolved.includes(pk)) {
         const pt = this.p.personTitles;
@@ -1133,7 +1335,8 @@ export class SearchService {
         order.set(id, i++);
         if (e.lead) lead.add(id);
         if (e.q) qual.add(id);
-        if (e.tq !== undefined && e.tq < 3 && (e.t.popularity ?? 0) >= 5) trusted.add(id);
+        // (or a far better-known one a little lower: "intocable" lists The Intouchables fifth, after uploads named exactly that)
+        if (e.tq !== undefined && ((e.tq < 3 && (e.t.popularity ?? 0) >= 5) || (e.tq < 6 && (e.t.popularity ?? 0) >= 15))) trusted.add(id);
       }
       libHits.sort((a, b) => b.score - a.score || (b.doc.popularity ?? 0) - (a.doc.popularity ?? 0));
     }
@@ -1149,7 +1352,7 @@ export class SearchService {
       }
     }
     // a person named exactly ("tom hanks"): library titles they are credited on (or on their TMDB credits), not every near-spelled name
-    const namedPerson = pool?.people.find((p) => fold(p.name) === fold(text));
+    const namedPerson = leadPerson ?? exactP;
     if (namedPerson && !entity && !theme) {
       const nm = fold(namedPerson.name);
       libHits = libHits.filter((h) => (h.doc.people ?? []).some((x) => fold(x) === nm) || !!pool?.titles.get(h.doc.id)?.lead || fold(h.doc.title).includes(nm));
@@ -1171,13 +1374,32 @@ export class SearchService {
     const tk = titleKey(text);
     const exactName = (d: SearchDoc) => !!tk && (titleKey(d.title) === tk || (!!d.originalTitle && titleKey(d.originalTitle) === tk));
     const allHits = [...libHits, ...remoteHits, ...rest];
-    const holds = (d: SearchDoc) => !!ft && ` ${fold(d.title)} `.includes(` ${ft} `);
-    const closePop = Math.max(0, ...allHits.filter((h) => !exactName(h.doc) && holds(h.doc)).map((h) => h.doc.popularity ?? 0));
+    // a title that holds the words, or their letters as initials ("et" in "E.T. the Extra-Terrestrial")
+    const initials = /^[a-z]{2,3}$/.test(ft) ? `${ft.split('').join(' ')} ` : '';
+    const holds = (d: SearchDoc) => !!ft && (` ${fold(d.title)} `.includes(` ${ft} `) || (!!initials && `${fold(d.title)} `.startsWith(initials)));
+    // a far better-known title TMDB itself answers the words with (a translation, an alternative title) shadows an obscure exact twin too
+    const close = (d: SearchDoc) => holds(d) || trusted.has(d.id);
+    const closePop = Math.max(0, ...allHits.filter((h) => !exactName(h.doc) && close(h.doc)).map((h) => h.doc.popularity ?? 0));
     const twinOk = (d: SearchDoc) => !!d.library || (d.popularity ?? 0) * 20 >= closePop;
     // the obscure twin steps aside for the best-known title that holds the words
     // every exact twin obscure ("E.T." uploads beside E.T. the Extra-Terrestrial); one well-known exact title ("Dark") keeps the lift itself
     const shadowed = allHits.some((h) => exactName(h.doc)) && !allHits.some((h) => exactName(h.doc) && twinOk(h.doc));
-    const exact = (d: SearchDoc) => (exactName(d) && twinOk(d)) || (shadowed && !exactName(d) && holds(d) && closePop > 0 && (d.popularity ?? 0) === closePop);
+    // a word still being typed ("the offic", "the off"): the far best-known title those letters complete, word for word, counts as the exact
+    // title, so The Office stays on top while the person types instead of a library show tagged "office" (never over a well-known exact title,
+    // nor over a far better-known title that already holds the words as typed: "star" is not Stargate)
+    const qk = tk.split(' ').filter(Boolean);
+    const completes = (d: SearchDoc) => qk.length > 0 && qk[qk.length - 1]!.length >= 2 && [d.title, d.originalTitle].some((t) => {
+      if (!t) return false;
+      const w = titleKey(t).split(' ').filter(Boolean);
+      const last = w[w.length - 1] ?? '';
+      const typed = qk[qk.length - 1]!;
+      return w.length === qk.length && w.slice(0, -1).every((x, n) => x === qk[n]) && last !== typed && last.startsWith(typed);
+    });
+    const holdPop = Math.max(0, ...allHits.filter((h) => holds(h.doc)).map((h) => h.doc.popularity ?? 0));
+    const completion = allHits.some((h) => exactName(h.doc) && twinOk(h.doc)) ? undefined
+      : allHits.map((h) => ({ id: h.doc.id, pop: h.doc.popularity || pool?.titles.get(h.doc.id)?.t.popularity || 0, ok: completes(h.doc) })) // a library copy: TMDB's figure for it
+        .filter((x) => x.ok && x.pop >= 5 && x.pop >= 20 * holdPop).sort((a, b) => b.pop - a.pop)[0]?.id;
+    const exact = (d: SearchDoc) => d.id === completion || (exactName(d) && twinOk(d)) || (shadowed && !exactName(d) && close(d) && closePop > 0 && (d.popularity ?? 0) === closePop);
     if (!theme && !entity && !wholeTheme && ft) {
       for (const h of [...remoteHits, ...rest]) if (exact(h.doc)) h.score = 1000 + Math.min(0.99, Math.log10(1 + (h.doc.popularity ?? 0)) / 4);
     }
@@ -1188,6 +1410,19 @@ export class SearchService {
       const named = (h: Hit) => h.fields.some((f) => f !== 'overview' && f !== 'tagline' && f !== 'genres');
       remoteHits = remoteHits.filter((h) => lead.has(h.doc.id) || trusted.has(h.doc.id) || named(h));
       libHits = libHits.filter((h) => named(h) || !!pool?.titles.get(h.doc.id)?.q);
+    }
+    // a well-known title named exactly what was typed ("space jam", "karate kid", "alien"): what else lists is what carries the words in its
+    // name, never a library film tagged "space" with a James in the cast, nor a keyword list's titles that hold none of the words
+    // (a title TMDB itself answers the words with, Cobra Kai for "karate kid", stays)
+    const exactWell = !theme && !entity && !!ft && allHits.some((h) => exact(h.doc) && (h.doc.library || (h.doc.popularity ?? 0) >= 5));
+    const qws = queryTerms(text);
+    const titleHolds = (d: SearchDoc) => { const w = new Set(words(`${d.title} ${d.originalTitle ?? ''}`)); return qws.length > 0 && qws.every((x) => w.has(x)); };
+    if (exactWell && !wholeTheme) {
+      const nameField = (h: Hit) => h.fields.some((f) => f === 'title' || f === 'orig' || f === 'collection');
+      libHits = libHits.filter((h) => exact(h.doc) || nameField(h) || titleHolds(h.doc));
+      const ok = (h: Hit) => exact(h.doc) || trusted.has(h.doc.id) || titleHolds(h.doc) || (!qual.has(h.doc.id) && nameField(h));
+      remoteHits = remoteHits.filter(ok);
+      for (let k = rest.length - 1; k >= 0; k--) if (!ok(rest[k]!)) rest.splice(k, 1);
     }
     let remoteAll = [...remoteHits, ...rest].sort((a, b) => b.score - a.score || (order.get(a.doc.id) ?? 0) - (order.get(b.doc.id) ?? 0));
     // relevance cut for word matches: a title that only resembles the query far less than the best match (a word in a plot summary, one of
@@ -1217,12 +1452,20 @@ export class SearchService {
       remoteOk = keepOrder(remoteOk, shown.remote);
     }
     // 4) filters, facet counts, library-first order, sort and the page itself (shared with the demo)
-    return buildSearchPage({
+    const built = buildSearchPage({
       query: q, text, theme, themes, libHits, remoteHits: remoteOk, people: entity ? [] : pool?.people, upstreamMore: !!pool?.sources.some((x) => !x.done), ...(() => { const c = catalogueSize(pool); return c ? { upstreamTotal: c.total, upstreamMovies: c.movies, upstreamShows: c.shows, upstreamCapped: c.capped, confirmed: this.p.confirmed?.(remoteOk.map((h) => h.doc.ref)) } : {}; })(),
       places: entity ? undefined : placesMatching(text, { kids: s.profile.isKids }), didYouMean: entity ? null : lib.index.didYouMean(text), kids: s.profile.isKids, isNatural: parsed.isNatural,
       // a theme's own word ("dark", "christmas") still puts a well-known title of exactly that name first ("Dark"), never an obscure one
-      frontIds: theme || entity ? undefined : new Set([...libHits, ...remoteOk].filter((h) => !!ft && exact(h.doc) && (!wholeTheme || h.doc.library || (h.doc.popularity ?? 0) >= 20)).map((h) => h.doc.id)),
+      frontIds: theme || entity ? undefined : new Set([...libHits, ...remoteOk].filter((h) => !!ft && exact(h.doc) && (!wholeTheme || h.doc.library || (h.doc.popularity ?? 0) >= 10)).map((h) => h.doc.id)),
+      // then every title carrying the words in its name ("Aliens", "Alien: Romulus" before the Aliens theme's other films)
+      ...(exactWell ? { front2: new Set([...libHits, ...remoteOk].filter((h) => titleHolds(h.doc) && !exact(h.doc)).map((h) => h.doc.id)) } : {}),
     });
+    // the person the words name leads the page with their card (their films are first already), never over a well-known exact title
+    if (leadPerson && built.page === 1 && !exactWell) {
+      built.top = { type: 'person', person: leadPerson };
+      built.people = [leadPerson, ...(built.people ?? []).filter((p) => p.tmdbId !== leadPerson.tmdbId)];
+    }
+    return built;
   }
 
   // ---------- taxonomy ----------
