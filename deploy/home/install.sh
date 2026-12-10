@@ -109,8 +109,8 @@ check_ports() {
   app_port=$(envget APP_PORT); app_port=${app_port:-8095}
   for p in "$app_port" 8096 5055 7878 7879 8989 8990 9696 3000; do
     ss -Hltn "sport = :$p" 2>/dev/null | grep -q . || continue
-    # ours from an earlier run: fine
-    [ -n "$(docker ps -q --filter "publish=$p" --filter "label=com.docker.compose.project=$(basename "$HERE")" 2>/dev/null)" ] && continue
+    # ours from an earlier run (compose.yml `name: evsiu`): fine
+    [ -n "$(docker ps -q --filter "publish=$p" --filter "label=com.docker.compose.project=evsiu" 2>/dev/null)" ] && continue
     busy="$busy $p"
   done
   [ -z "$busy" ] && return 0
@@ -272,8 +272,10 @@ ok "$DATA"
 
 # ---------------------------------------------------------------- 4. keys and passwords
 say "4/6 Generating passwords and keys"
-docker run --rm -v "$(cd .. && pwd):/work" -v "$DATA/config:/appdata" -e EVSIU_ENV=/work/home/.env -e EVSIU_APPDATA=/appdata \
-  "node:$(envget NODE_TAG)" node /work/setup/dist/cli.js seed | sed 's/^/  /'
+seed_out=$(docker run --rm -v "$(cd .. && pwd):/work" -v "$DATA/config:/appdata" -e EVSIU_ENV=/work/home/.env -e EVSIU_APPDATA=/appdata \
+  "node:$(envget NODE_TAG)" node /work/setup/dist/cli.js seed)
+printf '%s\n' "$seed_out" | sed 's/^/  /'
+case $seed_out in *"wrote /appdata/altmount/config.yaml"*) AM_CONF_CHANGED=1 ;; esac
 chmod 600 "$ENVF"
 
 # ---------------------------------------------------------------- 5. start
@@ -293,6 +295,8 @@ if [ -z "$(envget EVSIU_IMAGE)" ]; then
 fi
 [ -n "$ver" ] && envset EVSIU_VERSION "$ver"
 dc pull -q --ignore-buildable 2>/dev/null || dc pull -q --ignore-pull-failures 2>/dev/null || true
+# AltMount reads its config once: restart it (before `up` waits on its health) when seed just fixed an existing one
+if [ "${AM_CONF_CHANGED:-0}" = 1 ] && [ -n "$(docker ps -q --filter name=^altmount$)" ]; then docker restart altmount >/dev/null; fi
 dc up -d --remove-orphans
 ok "Started"
 
