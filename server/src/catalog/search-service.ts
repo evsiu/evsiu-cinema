@@ -1111,7 +1111,9 @@ export class SearchService {
         const pos = e.rank ?? n;
         // the default order: how widely seen (votes) with what is popular now mixed in, read as values, not list positions: "romcom" lists
         // When Harry Met Sally and Crazy Rich Asians among the first, not after every list's twentieth title
-        const known = t.votes !== undefined ? 3 + Math.log10(1 + t.votes) + 0.6 * Math.log10(1 + pop) : 10 - pos / 50;
+        // and how well liked, once enough people rated it (Reply 1988 is a K-drama classic at 8.9 with fewer votes than this year's hits)
+        const liked = t.votes !== undefined && t.votes >= 50 && t.score ? 0.7 * Math.max(-1.5, Math.min(1.5, t.score - 7)) : 0;
+        const known = t.votes !== undefined ? 3 + Math.log10(1 + t.votes) + 0.6 * Math.log10(1 + pop) + liked : 10 - pos / 50;
         const sc = i.sort === 'score' ? (t.score ?? 0) : i.sort === 'newest' ? t.year + Math.min(0.9, pop / 1000) : by?.type === 'person' || by?.type === 'entity' ? 10 - e.order / 1000 : known;
         remote.push({ doc: docFromSummary(t), score: 100 + sc + (i.preferKind === t.kind ? 50 : 0) + (e.b && !i.sort ? 20 : 0) - n * 1e-6, fields: ['genres'], themes: [] });
       }

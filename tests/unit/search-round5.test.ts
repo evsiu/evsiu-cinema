@@ -6,7 +6,8 @@ import { matchEntity } from '../../shared/search/entities';
 describe('a regional drama is scripted, dramas first', () => {
   it('kdrama never lists Running Man (Comedy + Reality) or an anime; Reply 1988 (Comedy) stays', () => {
     const kd = parseIntent('kdrama');
-    expect(kd.leadGenre).toBe('drama');
+    expect(kd.leadGenre).toBeUndefined();
+    expect(kd.preferKind).toBe('show');
     expect(satisfies({ kind: 'show', year: 2010, genres: ['Comedy', 'Reality'], language: 'ko' }, kd)).toBe(false);
     expect(satisfies({ kind: 'show', year: 2010, genres: ['Comedy', 'Talk'], language: 'ko' }, kd)).toBe(false);
     expect(satisfies({ kind: 'show', year: 2010, genres: ['Animation', 'Comedy'], language: 'ja' }, parseIntent('jdrama'))).toBe(false);
@@ -18,8 +19,13 @@ describe('a regional drama is scripted, dramas first', () => {
 });
 
 describe('romcom', () => {
-  it('leads with the titles TMDB tags "romantic comedy" (not Forrest Gump)', () => {
-    for (const q of ['romcom', 'romantic comedies', 'rom com']) expect(parseIntent(q).leadKeyword, q).toBe('romantic comedy');
+  it('films first, never a cartoon or an action film (Shrek 2, The Mask)', () => {
+    for (const q of ['romcom', 'romantic comedies', 'rom com']) {
+      const i = parseIntent(q);
+      expect(i.preferKind, q).toBe('movie');
+      expect(satisfies({ kind: 'movie', year: 2004, genres: ['Animation', 'Comedy', 'Romance'] }, i), q).toBe(false);
+      expect(satisfies({ kind: 'movie', year: 2018, genres: ['Comedy', 'Romance'] }, i), q).toBe(true);
+    }
   });
 });
 
