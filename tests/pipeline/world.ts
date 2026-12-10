@@ -36,6 +36,8 @@ export interface ReleaseSpec {
   qualityWeight?: number;
   /** soft/hard rejection texts */
   rejections?: string[];
+  /** the arr's custom formats on this release (names only matter) */
+  customFormats?: { id: number; name: string }[];
   /** the release only turns up for a NAME query containing this text (not for an ID query) and is NOT in the arr's own list */
   nameOnly?: string;
   /** in no indexer search, only in the arr list */
@@ -75,6 +77,10 @@ export class World {
   nzbFetches = 0;
   /** Prowlarr's indexers: per-indexer latency / status; their rows are the releases added with that indexerId */
   indexers = new Map<number, { name: string; delayMs: number; status: number; protocol?: string }>();
+  /** how the fake arr fetches a BFF-served NZB (set by a test that wires the hand-off) */
+  freshFetch?: (url: string) => Promise<string | undefined>;
+  /** releases that reached the arr as a hand-off of the NZB triage already held */
+  handoffs: string[] = [];
   prowlarrSearches: { id: number; query: string }[] = [];
   addIndexer(id: number, name: string, o: { delayMs?: number; status?: number; protocol?: string } = {}): void {
     this.indexers.set(id, { name, delayMs: o.delayMs ?? 0, status: o.status ?? 200, protocol: o.protocol });
@@ -114,7 +120,7 @@ export class World {
 
   private row(r: Release) {
     const s = r.spec;
-    return { guid: r.guid, indexerId: r.indexerId, indexer: s.indexer ?? 'NZBgeek', title: r.title, size: s.size ?? 1_500_000_000, protocol: s.protocol ?? 'usenet', approved: s.approved ?? !s.rejected, rejected: s.rejected ?? false, downloadAllowed: true, rejections: s.rejections ?? (s.rejected ? ['Quality not wanted'] : []), releaseGroup: s.group ?? null, fullSeason: s.fullSeason ?? false, qualityWeight: s.qualityWeight ?? 10, downloadUrl: r.dl, publishDate: new Date(Date.now() - (s.ageHours ?? 5) * 3_600_000).toISOString(), ageHours: s.ageHours ?? 5 };
+    return { guid: r.guid, indexerId: r.indexerId, indexer: s.indexer ?? 'NZBgeek', title: r.title, size: s.size ?? 1_500_000_000, protocol: s.protocol ?? 'usenet', approved: s.approved ?? !s.rejected, rejected: s.rejected ?? false, downloadAllowed: true, rejections: s.rejections ?? (s.rejected ? ['Quality not wanted'] : []), releaseGroup: s.group ?? null, fullSeason: s.fullSeason ?? false, qualityWeight: s.qualityWeight ?? 10, downloadUrl: r.dl, publishDate: new Date(Date.now() - (s.ageHours ?? 5) * 3_600_000).toISOString(), ageHours: s.ageHours ?? 5, ...(s.customFormats ? { customFormats: s.customFormats } : {}) };
   }
 
   fetchImpl = (async (url: string, init?: { method?: string; body?: string; headers?: Record<string, string> }) => {
@@ -156,7 +162,13 @@ export class World {
       return json({});
     }
     if (u.pathname === '/api/v3/release/push' && method === 'POST') {
-      const rel = [...this.releases.values()].find((r) => r.dl === body.downloadUrl);
+      // a hand-off of an NZB the BFF already holds (/api/hooks/nzb-fresh/<sig>.nzb): the fake arr reads the NZB and matches it to its release
+      let rel = [...this.releases.values()].find((r) => r.dl === body.downloadUrl);
+      if (!rel && this.freshFetch && /\/api\/hooks\/nzb-fresh\//.test(String(body.downloadUrl))) {
+        const xml = await this.freshFetch(String(body.downloadUrl));
+        rel = [...this.releases.values()].find((r) => r.xml === xml);
+        if (rel) this.handoffs.push(rel.guid);
+      }
       if (!rel) return new Response('unknown', { status: 400 });
       if (this.pushRejects.has(rel.guid)) return json([{ ...this.row(rel), approved: false, rejected: true }]);
       this.grabbed.push({ guid: rel.guid, via: 'push', at: this.now() });

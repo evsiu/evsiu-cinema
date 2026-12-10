@@ -9,6 +9,8 @@
 //   soft-rejected releases the arr rejected only for a SOFT reason (size window, retention): grabbed through the interactive path and flagged
 //                 `lowerQuality`; a profile / quality rejection is never overridden, 4K is never silently swapped for SD
 //   season-pack   a pack that contains the episode (LADDER_PACKS=off disables): one NZB, virtual files, the janitor clears it with the show
+//   dv-only       a takedown left only a Dolby Vision copy without an HDR fallback, which the profile scores below its minimum: grabbed at full
+//                 resolution (Edison, 10 Dec 2026, after Dune: Part Two); TVs without Dolby Vision get the picture converted. LADDER_DV_ONLY=off disables
 //   anime         absolute numbering ("Title 023") for anime series; specials (season 0) never use absolute numbers
 // Nothing is downloaded speculatively: a rung only SEARCHES and triages; the one accepted release is the one the person asked for.
 // If every rung is empty the answer is honest: `not-found` at about 30 s (the Preparing screen says so and offers "notify me"), the item stays
@@ -18,6 +20,7 @@ import { looksLikePack, type HedgedSearch, type Hit, titleMatchesEpisode } from 
 import type { ArrRelease, PrefilterRequest, SearchLadderHook } from './release-prefilter';
 import { triageSig, type TriageCandidate } from './release-triage';
 import { envNumber, envOff } from '../envparse';
+import { dvOnlyRescue } from './release-rank';
 
 export interface LadderConfig {
   enabled: boolean;
@@ -28,6 +31,8 @@ export interface LadderConfig {
   maxAltTitles: number;
   /** retry schedule after a not-found (ms since the last attempt), then the Researcher */
   retryMs: number[];
+  /** the dv-only rung (a Dolby Vision copy without HDR fallback, when nothing else is alive) */
+  dvOnly: boolean;
 }
 
 
@@ -39,6 +44,7 @@ export function ladderConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Ladde
     rungMs: envNumber(env.LADDER_RUNG_SEC, 4) * 1000,
     packs: (env.LADDER_PACKS ?? 'on').toLowerCase() !== 'off',
     maxAltTitles: Math.max(0, Math.floor(envNumber(env.LADDER_ALT_TITLES, 3))),
+    dvOnly: (env.LADDER_DV_ONLY ?? 'on').toLowerCase() !== 'off',
     retryMs: (env.LADDER_RETRY_SEC ?? '120,600,3600').split(',').map((x) => Number(x) * 1000).filter((x) => Number.isFinite(x) && x > 0),
   };
 }
@@ -153,6 +159,11 @@ export class SearchLadder implements SearchLadderHook {
       const hs = (await query({ kind: 'tv', byName: true, title: `${i.title} ${abs}` })).filter((h) => new RegExp(`(?:^|[^0-9])0*${i.absolute}(?:[^0-9]|$)`).test((h.title ?? '').replace(/\b(1080|720|2160|480)p\b|x26[45]|h\.?26[45]/gi, '')));
       if (await rungAccept('anime-absolute', hs)) return finish(true);
     }
+    // 7. a takedown left only a Dolby Vision copy without HDR fallback (best resolution, everything else gone)
+    if (this.cfg.dvOnly) {
+      const dv = ctx.list.filter((r) => dvOnlyRescue(r, ctx.list));
+      if (dv.length && (await rungAccept('dv-only', dv))) return finish(true);
+    }
     return finish(false);
   }
 }
@@ -172,6 +183,12 @@ export interface NotFoundStore {
   remove?(key: string): void;
 }
 
+/** a takedown is watched for a re-post for a week (uploaders re-post popular titles within hours to days), every 6 h after the first hour */
+export const TAKEDOWN_WATCH_MS = 7 * 86_400_000;
+export const TAKEDOWN_WATCH_GAP = 6 * 3_600_000;
+const isTakedown = (r: Pick<NotFoundRecord, 'rungs'>): boolean => !!r.rungs?.includes('taken-down');
+const keepMs = (r: Pick<NotFoundRecord, 'rungs'>): number => (isTakedown(r) ? TAKEDOWN_WATCH_MS : 86_400_000);
+
 /** items the ladder gave up on (24 h, persisted): the status says so honestly and the retry schedule decides when to look again */
 export class NotFoundBook {
   private m = new Map<string, NotFoundRecord>();
@@ -179,7 +196,7 @@ export class NotFoundBook {
     try {
       for (const r of store?.load() ?? []) {
         const v = JSON.parse(r.value) as NotFoundRecord;
-        if (v?.key && this.now() - v.lastTry < 86_400_000) this.m.set(v.key, v);
+        if (v?.key && this.now() - v.lastTry < keepMs(v)) this.m.set(v.key, v);
       }
     } catch { /* damaged rows are forgotten */ }
   }
@@ -196,7 +213,7 @@ export class NotFoundBook {
   get(key: string): NotFoundRecord | undefined {
     const r = this.m.get(key);
     if (!r) return undefined;
-    if (this.now() - r.lastTry > 86_400_000) {
+    if (this.now() - r.lastTry > keepMs(r)) {
       this.forget(key);
       return undefined;
     }
@@ -208,12 +225,18 @@ export class NotFoundBook {
     try { this.store?.remove?.(key); } catch { /* best effort */ }
   }
 
-  /** is another ladder run due? (after 2 min, then 10 min, then 1 h; then it is the Researcher's turn) */
+  /** is another ladder run due? (after 2 min, then 10 min, then 1 h; then it is the Researcher's turn). A takedown keeps being watched for a
+   *  re-post: every TAKEDOWN_WATCH_GAP (6 h) for TAKEDOWN_WATCH_MS (7 days) */
   retryDue(key: string): boolean {
     const r = this.m.get(key);
     if (!r) return false;
-    const gap = this.cfg.retryMs[r.tries - 1];
+    const gap = this.cfg.retryMs[r.tries - 1] ?? (isTakedown(r) && this.now() - r.since < TAKEDOWN_WATCH_MS ? TAKEDOWN_WATCH_GAP : undefined);
     return gap !== undefined && this.now() - r.lastTry >= gap;
+  }
+
+  /** the items being watched: taken down everywhere, or searched while every indexer was down */
+  watched(): NotFoundRecord[] {
+    return [...this.m.values()].filter((r) => isTakedown(r) || r.rungs.includes('indexers-down'));
   }
 
   /** the Researcher may search this item again (every retry step has run) */

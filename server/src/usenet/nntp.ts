@@ -290,6 +290,12 @@ export interface NntpClientOpts {
 export interface StatOpts {
   /** epoch ms: ids not answered by then come back as `error: deadline` */
   deadline?: number;
+  /**
+   * stop as soon as an answer settles the question (triage: one missing article of the main video already means dead). Ids not yet
+   * answered come back as `error: stopped`. A provider answers "missing" slowly (~0.7 s each on Newshosting, 10 Dec), so a dead
+   * release used to run into the 4.5 s triage cap and come back "unknown" instead of "dead".
+   */
+  stopWhen?: (r: StatResult) => boolean;
 }
 
 const classify = (code: number): ArticleState | 'transient' => (code === 223 || code === 222 || code === 221 ? 'present' : code === 430 || code === 423 ? 'missing' : 'transient');
@@ -321,14 +327,18 @@ export class NntpClient {
     const lastErr: string[] = ids.map(() => 'not attempted');
     let pending = ids.map((_, i) => i);
     let fatal = false;
-    for (let attempt = 0; attempt <= this.cfg.retries && pending.length; attempt++) {
+    let stopped = false;
+    for (let attempt = 0; attempt <= this.cfg.retries && pending.length && !stopped; attempt++) {
       if (attempt > 0) await this.backoff(attempt - 1);
       const queue = pending.slice();
-      const workers = Math.min(this.cfg.maxConns, Math.max(1, Math.ceil(queue.length / this.window)));
+      // spread a small check over every allowed socket (64 ids on 6 sockets = windows of 11, not 3 windows of 24): the provider answers each
+      // socket's commands one after another, so fewer per socket = the answer sooner; a big sweep keeps the full window
+      const win = Math.min(this.window, Math.max(4, Math.ceil(queue.length / this.cfg.maxConns)));
+      const workers = Math.min(this.cfg.maxConns, Math.max(1, Math.ceil(queue.length / win)));
       const work = async (): Promise<void> => {
         let conn: NntpConn | null = null;
         try {
-          while (queue.length) {
+          while (queue.length && !stopped) {
             if (opts.deadline && Date.now() > opts.deadline) return;
             if (!conn) {
               try {
@@ -343,10 +353,10 @@ export class NntpClient {
                 return;
               }
             }
-            const win = queue.splice(0, this.window);
+            const batch = queue.splice(0, win);
             try {
               const ok: number[] = [];
-              for (const i of win) {
+              for (const i of batch) {
                 if (!validMessageId(ids[i])) {
                   out[i] = { id: ids[i], state: 'error', detail: 'invalid message-id' };
                   continue;
@@ -354,17 +364,27 @@ export class NntpClient {
                 ok.push(i);
               }
               conn.write(ok.map((i) => `STAT ${bracket(ids[i])}\r\n`).join(''));
+              let answered = 0;
               for (const i of ok) {
+                if (stopped) break;
                 const r = await conn.status();
+                answered++;
                 const k = classify(r.code);
-                if (k === 'present' || k === 'missing') out[i] = { id: ids[i], state: k };
-                else lastErr[i] = `status ${r.code}`;
+                if (k === 'present' || k === 'missing') {
+                  out[i] = { id: ids[i], state: k };
+                  if (opts.stopWhen?.(out[i]!)) stopped = true;
+                } else lastErr[i] = `status ${r.code}`;
+              }
+              if (answered < ok.length) {
+                // answers still in flight on this socket: it cannot be reused for the next command
+                this.pool.release(conn, false);
+                conn = null;
               }
             } catch (e) {
               // the socket died / stalled mid-window: whatever was not answered stays pending for the next attempt
               const msg = this.redact((e as Error).message);
-              for (const i of win) if (!out[i]) lastErr[i] = msg;
-              this.pool.release(conn, false);
+              for (const i of batch) if (!out[i]) lastErr[i] = msg;
+              if (conn) this.pool.release(conn, false);
               conn = null;
             }
           }
@@ -377,7 +397,7 @@ export class NntpClient {
       if (fatal) break;
       if (opts.deadline && Date.now() > opts.deadline) break;
     }
-    return ids.map((id, i) => out[i] ?? { id, state: 'error', detail: opts.deadline && Date.now() > opts.deadline ? 'deadline' : lastErr[i] });
+    return ids.map((id, i) => out[i] ?? { id, state: 'error', detail: stopped ? 'stopped' : opts.deadline && Date.now() > opts.deadline ? 'deadline' : lastErr[i] });
   }
 
   private async single(id: string, cmd: 'BODY' | 'HEAD' | 'STAT', maxBytes: number): Promise<FetchResult> {

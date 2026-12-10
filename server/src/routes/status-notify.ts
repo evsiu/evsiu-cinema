@@ -21,7 +21,7 @@ import { SEED_BASIS, weightsFromTimings } from '../../../shared/prepare-progress
 import type { AppNotification, HomeData, Lane, Rating, Row, SportsEvent, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
 import { ArrReadError, ArrStatus, arrStatusConfigFromEnv } from '../arr/arrstatus';
 import { hookTokenOk, parseHook } from '../arr/arr-events';
-import { INDEXERS_DOWN_RUNG } from '../pipeline/release-prefilter';
+import { INDEXERS_DOWN_RUNG, TAKEN_DOWN_RUNG } from '../pipeline/release-prefilter';
 import { parseTmdbEpisode } from '../pipeline/episodeget';
 import type { LiveCatalog, Session } from '../catalog/catalog';
 import type { Config } from '../config';
@@ -226,6 +226,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       return degraded.hold(key, r);
     }
     if (!snap) return r;
+    if (catalog.follower?.active(key)) snap = { ...snap, failover: true };
     const event = withStage(r.event, stageFromArr(snap));
     const out = event === r.event ? r : { ...r, event: await withAltQueue(event, topQueueItem(snap)?.downloadId) };
     degraded.ok(key, out.event);
@@ -347,6 +348,8 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     // every indexer was unreachable / over its limit during the search: nothing was really looked for, so do not say "not found"
     const message = nf.rungs?.includes(INDEXERS_DOWN_RUNG)
       ? 'Your indexers aren’t answering right now, so this can’t be fetched yet. It is tried again automatically; tap Notify me to hear when it is ready.'
+      : nf.rungs?.includes(TAKEN_DOWN_RUNG)
+      ? 'Every copy of this was taken down by the provider. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
       : 'Not found on your indexers right now. It stays on the list and is searched again; tap Notify me to hear when it is ready.';
     return { ...r, availability: { state: 'unavailable', note: message }, event: { step: 'failed', progress: 0, message }, notFound: { since: nf.since, tried: nf.tries, message } };
   };
@@ -422,6 +425,32 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
   // both could find the same title ready and send the notification (and the phone push) twice
   const tick = setInterval(noOverlap(checkWatches), every);
   tick.unref();
+
+  // ---------- takedown / indexer watch (10 Dec 2026, Dune: Part Two) ----------
+  // A title whose every copy was taken down, or that was searched while every indexer was down, is looked for again without anyone polling:
+  // a takedown every 6 h for a week (re-posts), an indexer outage as soon as an indexer answers again. The search is the vetted one (triage,
+  // deep scan, the Dolby Vision fallback), never the arr's blind search. A grab is followed like any request; "Notify me" hears when it is ready.
+  const watchTakedowns = async (): Promise<number> => {
+    let n = 0;
+    const recs = catalog.notFound.watched?.() ?? [];
+    if (!recs.length) return 0;
+    const down = recs.some((r) => r.rungs.includes(INDEXERS_DOWN_RUNG)) ? await catalog.prefilter.indexersDownNow().catch(() => true) : true;
+    for (const r of recs) {
+      const due = r.rungs.includes(INDEXERS_DOWN_RUNG) ? !down : catalog.notFound.retryDue(r.key);
+      if (due && catalog.prefilter.retry(r.key)) {
+        n++;
+        // a copy it grabs is followed like a request: a dead one is replaced at once
+        const req = catalog.prefilter.requestOf(r.key);
+        if (req) void catalog.follower.follow({ key: r.key, kind: req.kind, e: req.e, itemId: req.itemId, label: req.label }, Date.now() - 5_000);
+        catalog.state.audit.add({ actor: 'system', action: 'request.takedown-watch', target: r.key, ok: true, detail: { tries: r.tries, rungs: r.rungs.slice(-3) } });
+      }
+    }
+    return n;
+  };
+  if (env.NODE_ENV !== 'test' && (env.TAKEDOWN_WATCH ?? 'on').toLowerCase() !== 'off') {
+    const tw = setInterval(noOverlap(watchTakedowns), Math.max(60, Number(env.TAKEDOWN_WATCH_EVERY_SEC ?? 300)) * 1000);
+    tw.unref();
+  }
 
   // ---------- stack health (admin): one list of every service the app depends on, with timings ----------
   const probe = async (name: string, f: () => Promise<string>): Promise<{ name: string; ok: boolean; ms: number; detail: string }> => {

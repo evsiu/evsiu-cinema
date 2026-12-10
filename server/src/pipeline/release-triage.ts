@@ -6,7 +6,7 @@
 //   2. per candidate: fetch the NZB once, read the message-ids of the MAIN files, sample 3-7 articles per file (first 3, last 2, random
 //      middle ones; at most 64 ids in all, the same shape as AltMount's own fast-fail), STAT them pipelined on a persistent pool,
 //   3. verdict: dead   a sampled article of the main video is missing (430 / 423), the NZB declares a gap (subject "1/470", 469 segments listed),
-//                      an executable payload, or an archive-only release (AltMount imports plain video)
+//                      or an executable payload (archive-only releases are sampled across every volume: AltMount 0.4 imports RAR sets)
 //               healthy every sampled article answered
 //               unknown NZB unobtainable, budget refused, provider trouble, timeout. Errors are NEVER counted as missing (nntp.ts rule).
 //   4. first healthy in rank order wins (a better-ranked candidate still running is waited for at most GRACE ms), the others stay cached.
@@ -39,8 +39,12 @@ export interface TriageConfig {
   ttlUnknownMs: number;
   maxIdsPerRelease: number;
   maxCache: number;
-  /** an archive-only release (rar / 7z / zip) is dead for triage: AltMount imports plain video only */
+  /** TRIAGE_REJECT_ARCHIVES=on: an archive-only release (rar / 7z / zip) is dead for triage (the AltMount 0.3 behaviour); default off */
   rejectArchives: boolean;
+  /** when every candidate looked at is dead (a takedown), how many more are checked, newest upload first (0 = off) */
+  deepMax: number;
+  /** candidates checked in parallel per batch during that deep scan */
+  deepTopN: number;
 }
 
 
@@ -50,14 +54,18 @@ export function triageConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Triag
     mode: envOff(m) ? 'off' : m === 'dry' ? 'dry' : 'on',
     topN: Math.max(1, Math.min(8, Math.floor(envNumber(env.TRIAGE_TOP_N, 3)))),
     batches: Math.max(1, Math.min(5, Math.floor(envNumber(env.TRIAGE_BATCHES, 3)))),
-    perCandidateMs: Math.max(500, envNumber(env.TRIAGE_CANDIDATE_MS, 4500)),
+    perCandidateMs: Math.max(500, envNumber(env.TRIAGE_CANDIDATE_MS, 8000)),
     graceMs: Math.max(0, envNumber(env.TRIAGE_GRACE_MS, 400)),
     ttlHealthyMs: envNumber(env.TRIAGE_TTL_HEALTHY_H, 6) * 3_600_000,
     ttlDeadMs: envNumber(env.TRIAGE_TTL_DEAD_H, 24) * 3_600_000,
     ttlUnknownMs: envNumber(env.TRIAGE_TTL_UNKNOWN_MIN, 10) * 60_000,
     maxIdsPerRelease: Math.max(8, Math.min(128, Math.floor(envNumber(env.TRIAGE_MAX_IDS, 64)))),
     maxCache: 1000,
-    rejectArchives: (env.TRIAGE_REJECT_ARCHIVES ?? 'on').toLowerCase() !== 'off',
+    // AltMount 0.4 imports RAR / 7z sets (internal/importer/archive): an archive-only release is checked like any other (10 Dec 2026)
+    rejectArchives: (env.TRIAGE_REJECT_ARCHIVES ?? 'off').toLowerCase() === 'on',
+    // Dune: Part Two (10 Dec 2026): 60 of 61 copies DMCA'd; the top 9 were all dead and the scan stopped there
+    deepMax: Math.max(0, Math.min(60, Math.floor(envNumber(env.TRIAGE_DEEP_MAX, 30)))),
+    deepTopN: Math.max(1, Math.min(10, Math.floor(envNumber(env.TRIAGE_DEEP_TOP_N, 6)))),
   };
 }
 
@@ -108,6 +116,26 @@ export function declaredParts(subject: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
+/** byte size a subject announces ("yEnc  805596548 (1/225)"), the decoded file size */
+export function subjectBytes(subject: string): number | undefined {
+  const m = /yEnc\s+(\d{5,})\s*\(\s*\d+\s*\/\s*\d+\s*\)/i.exec(subject);
+  return m ? Number(m[1]) : undefined;
+}
+
+/**
+ * The "(1/N)" count in a subject is only a claim. Some re-posters write a random N on every volume
+ * (live 10 Dec: Wonka TRiToN remux, every RAR volume 137 x 768,000 bytes but declared 141-166, all
+ * 60 STAT-sampled articles present). The listing counts as whole when its bytes reach the size the
+ * subject announces, or when another volume of the same set lists exactly the same count and bytes
+ * (a RAR set's volumes are cut to one size, so a matching sibling is a complete volume, not a hole).
+ * A real truncation still fails: STAT sampling of the listed articles and the importer decide then.
+ */
+export function listedLooksWhole(f: NzbFile, siblings: NzbFile[]): boolean {
+  const announced = subjectBytes(f.subject);
+  if (announced !== undefined && f.bytes >= announced) return true;
+  return siblings.some((o) => o !== f && !o.par2 && o.segments.length === f.segments.length && o.bytes === f.bytes && o.bytes > 0);
+}
+
 export interface Sample {
   ids: string[];
   /** the main video file the verdict is about (largest main file) */
@@ -116,6 +144,8 @@ export interface Sample {
   primaryIds: Set<string>;
   /** set when the NZB alone proves the release broken or unusable */
   preVerdict?: { verdict: 'dead'; reason: string };
+  /** a RAR / 7z set: the sample spans every volume and each sampled article decides */
+  archiveSet?: boolean;
 }
 
 /** first 3, last 2, random middle ones: 3-7 per file, 64 ids at most over all files (the primary file keeps its full sample) */
@@ -129,14 +159,14 @@ export function sampleNzb(nzb: Nzb, o: { maxIds?: number; rand?: () => number; r
   const exe = main.find((f) => EXEC_RX.test(f.name));
   if (exe) return none({ verdict: 'dead', reason: `executable payload (${exe.name})` });
   const videos = main.filter((f) => VIDEO_RX.test(f.name));
-  if (!videos.length && (o.rejectArchives ?? true) && main.some((f) => ARCHIVE_RX.test(f.name))) return none({ verdict: 'dead', reason: 'archive-only release (rar/7z/zip): not importable as plain video' });
+  if (!videos.length && (o.rejectArchives ?? false) && main.some((f) => ARCHIVE_RX.test(f.name))) return none({ verdict: 'dead', reason: 'archive-only release (rar/7z/zip): not importable as plain video' });
   const pool = videos.length ? videos : main;
   const primary = [...pool].sort((a, b) => b.bytes - a.bytes)[0]!;
   // a declared gap: the subject says N parts, fewer are listed (or the numbering has a hole). par2 cannot repair what AltMount streams
   const declared = declaredParts(primary.subject);
   const nums = primary.segments.map((s) => s.number);
   const contiguous = nums.every((n, i) => n === (nums[0] ?? 1) + i);
-  if ((declared !== undefined && declared > primary.segments.length) || !contiguous) {
+  if ((declared !== undefined && declared > primary.segments.length && !listedLooksWhole(primary, main)) || !contiguous) {
     return { ...none({ verdict: 'dead', reason: `gap: ${declared ?? '?'} parts declared, ${primary.segments.length} listed${contiguous ? '' : ' (numbering has a hole)'}` }), primary };
   }
   const pick = (f: NzbFile, per: number): string[] => {
@@ -153,6 +183,21 @@ export function sampleNzb(nzb: Nzb, o: { maxIds?: number; rand?: () => number; r
     }
     return [...idx].sort((a, b) => a - b).map((i) => f.segments[i]!.id);
   };
+  // a RAR / 7z set (AltMount 0.4 imports these): one missing article in ANY volume dooms the whole set there, so every volume's sample
+  // decides. The id cap is spread over the volumes (the first article of each, then random ones), the big ones first
+  if (!videos.length && main.some((f) => ARCHIVE_RX.test(f.name))) {
+    const vols = main.filter((f) => ARCHIVE_RX.test(f.name) || !/\.(nfo|sfv|txt|jpe?g|png|srt|sub|idx)$/i.test(f.name));
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    const add = (id: string | undefined) => { if (id && !seen.has(id) && ids.length < maxIds) { seen.add(id); ids.push(id); } };
+    const step = Math.max(1, Math.ceil(vols.length / maxIds));
+    for (let i = 0; i < vols.length; i += step) add(vols[i]!.segments[0]?.id);
+    for (let guard = 0; ids.length < maxIds && guard < maxIds * 4; guard++) {
+      const f = vols[Math.floor(rand() * vols.length)]!;
+      add(f.segments[Math.floor(rand() * f.segments.length)]?.id);
+    }
+    return { ids, primary, primaryIds: new Set(ids), archiveSet: true };
+  }
   const others = main.filter((f) => f !== primary);
   const primaryIds = pick(primary, 7);
   const ids = [...primaryIds];
@@ -302,6 +347,8 @@ export interface SelectResult {
   ms: number;
   /** all candidates looked at were dead */
   allDead: boolean;
+  /** set when the deep scan ran (release-prefilter.ts chooseAndGrab) */
+  deep?: { scanned: number; dead: number };
 }
 
 export class ReleaseTriage {
@@ -313,6 +360,34 @@ export class ReleaseTriage {
   private provider: { at: number; ok: boolean } | null = null;
   /** recent select durations, for the admin summary */
   readonly durations: number[] = [];
+  /**
+   * NZBs this triage just downloaded, kept a few minutes so the grab can hand the very same document to the arr from here (local-nzb.ts
+   * /api/hooks/nzb-fresh) instead of the arr downloading it from the indexer again: 3-10 s per grab (10 Dec: Godzilla Minus One 10.1 s).
+   */
+  private nzbs = new Map<string, { xml: string; at: number }>();
+  private static readonly NZB_KEEP_MS = 15 * 60_000;
+  private static readonly NZB_KEEP_BYTES = 96 * 1024 * 1024;
+
+  /** the NZB triage downloaded for this candidate in the last minutes, or undefined */
+  freshNzb(sig: string): string | undefined {
+    const e = this.nzbs.get(sig);
+    if (!e) return undefined;
+    if (this.now() - e.at > ReleaseTriage.NZB_KEEP_MS) { this.nzbs.delete(sig); return undefined; }
+    return e.xml;
+  }
+
+  private keepNzb(sig: string, xml: string): void {
+    this.nzbs.delete(sig);
+    this.nzbs.set(sig, { xml, at: this.now() });
+    let bytes = 0;
+    for (const v of this.nzbs.values()) bytes += v.xml.length;
+    for (const [k, v] of this.nzbs) {
+      if (bytes <= ReleaseTriage.NZB_KEEP_BYTES && this.now() - v.at <= ReleaseTriage.NZB_KEEP_MS) continue;
+      if (k === sig) continue;
+      this.nzbs.delete(k);
+      bytes -= v.xml.length;
+    }
+  }
 
   constructor(readonly cfg: TriageConfig, private d: TriageDeps) {
     this.now = d.now ?? Date.now;
@@ -377,7 +452,7 @@ export class ReleaseTriage {
       timer.unref?.();
     });
     try {
-      return await Promise.race([this.inner(c, consumer, out), cap]);
+      return await Promise.race([this.inner(c, consumer, out, t0 + this.cfg.perCandidateMs - 250), cap]);
     } catch (e) {
       return out('unknown', `triage error: ${String((e as Error).message).slice(0, 100)}`);
     } finally {
@@ -385,7 +460,7 @@ export class ReleaseTriage {
     }
   }
 
-  private async inner(c: TriageCandidate, consumer: 'user' | 'resolve' | 'canary' | 'heal', out: (v: TriageVerdict, r: string, x?: Partial<TriageResult>) => TriageResult): Promise<TriageResult> {
+  private async inner(c: TriageCandidate, consumer: 'user' | 'resolve' | 'canary' | 'heal', out: (v: TriageVerdict, r: string, x?: Partial<TriageResult>) => TriageResult, capAt: number): Promise<TriageResult> {
     if (!c.downloadUrl) return out('unknown', 'no NZB download URL on this candidate');
     if (!(await this.providerUp())) return out('unknown', 'usenet provider unreachable: not triaged');
     const b = this.d.budget ?? sharedIndexerBudget();
@@ -398,6 +473,7 @@ export class ReleaseTriage {
       this.counters.nzbFetches++;
       const xml = await fetchText({ fetchImpl: this.d.fetchImpl ?? fetch, prowlarr: this.d.prowlarr }, c.downloadUrl, Math.min(this.cfg.perCandidateMs, 15_000));
       nzb = parseNzb(xml);
+      this.keepNzb(c.sig, xml);
     } catch (e) {
       return out('unknown', `NZB unobtainable: ${String((e as Error).message).slice(0, 80)}`);
     }
@@ -405,11 +481,16 @@ export class ReleaseTriage {
     if (sample.preVerdict) return out('dead', sample.preVerdict.reason);
     if (!sample.ids.length) return out('unknown', 'NZB has no main-file articles');
     this.counters.stats += sample.ids.length;
-    const res = await this.d.src.statMany(sample.ids, { deadline: this.now() + Math.max(500, this.cfg.perCandidateMs - 500) });
+    // one missing article of the main video settles it: stop there instead of waiting on ~0.7 s "missing" answers for the rest
+    // the STAT deadline ends just before the candidate's cap, counted from the start (the NZB download already used part of it): what was
+    // answered by then still decides, a missing article = dead, instead of the cap turning everything into "unknown" (10 Dec: 4-6 of 9 Wonka
+    // copies came back "timed out after 4500 ms" and a dead one was grabbed blind)
+    const res = await this.d.src.statMany(sample.ids, { deadline: Math.max(this.now() + 300, capAt), stopWhen: (r) => r.state === 'missing' && sample.primaryIds.has(r.id) });
     let missing = 0;
     let errors = 0;
     let primaryMissing = 0;
     for (const r of res) {
+      if (r.state === 'error' && r.detail === 'stopped') continue; // not asked: the answer was already in
       if (r.state === 'missing') {
         missing++;
         if (sample.primaryIds.has(r.id)) primaryMissing++;
@@ -425,52 +506,63 @@ export class ReleaseTriage {
    * Walk the ranked candidates in batches of topN. Within a batch every candidate is checked in parallel; the best-ranked healthy one wins
    * (a better-ranked one still running is waited for at most graceMs). Dead candidates are skipped without any network call.
    */
-  async select(cands: TriageCandidate[], o: { itemKey?: string; consumer?: 'user' | 'resolve' | 'canary' | 'heal'; maxBatches?: number } = {}): Promise<SelectResult> {
+  async select(cands: TriageCandidate[], o: { itemKey?: string; consumer?: 'user' | 'resolve' | 'canary' | 'heal'; maxBatches?: number; deep?: boolean } = {}): Promise<SelectResult> {
     const t0 = this.now();
     this.counters.selects++;
     const results = new Map<string, TriageResult>();
     const consumer = o.consumer ?? 'user';
-    const batches = Math.min(o.maxBatches ?? this.cfg.batches, this.cfg.batches);
+    // a deep scan (every top candidate was dead) walks up to deepMax candidates in wider batches; a normal one stops after batches x topN
+    const topN = o.deep ? this.cfg.deepTopN : this.cfg.topN;
+    const batches = o.deep ? Math.ceil(this.cfg.deepMax / topN) : Math.min(o.maxBatches ?? this.cfg.batches, this.cfg.batches);
     let pick: TriageCandidate | undefined;
     let fallback: TriageCandidate | undefined;
+    // a sliding window, not batches: topN checks are in flight at once and a finished dead / unknown one frees its slot for the next
+    // candidate at once. An NZB download alone takes 2-8 s (NZBgeek, 10 Dec), so waiting for a whole batch before starting the next one
+    // cost Wonka three full 4.5 s caps (13.5 s). Same number of NZB downloads; the best-ranked healthy one still wins.
+    const limit = batches * topN;
+    const started: { c: TriageCandidate; r?: TriageResult }[] = [];
     let idx = 0;
-    for (let b = 0; b < batches && !pick && idx < cands.length; b++) {
-      const batch: TriageCandidate[] = [];
-      while (batch.length < this.cfg.topN && idx < cands.length) {
-        const c = cands[idx++]!;
-        const hit = this.cache.get(c.sig);
-        if (hit?.verdict === 'dead') {
-          this.counters.cacheHits++;
-          results.set(c.sig, { sig: c.sig, verdict: 'dead', reason: hit.reason, ms: 0, cached: true, sampled: 0, missing: 0, errors: 0 });
-          continue;
-        }
-        batch.push(c);
-      }
-      if (!batch.length) continue;
-      this.counters.candidates += batch.length;
-      const settled: (TriageResult | undefined)[] = batch.map(() => undefined);
-      const ps = batch.map((c, i) => this.triageOne(c, consumer).then((r) => { settled[i] = r; results.set(c.sig, r); }));
-      // progressive: finish when the best-ranked healthy one is known, or everything has answered
-      await new Promise<void>((resolve) => {
-        let graceTimer: NodeJS.Timeout | undefined;
-        let done = false;
-        const finish = () => { if (done) return; done = true; if (graceTimer) clearTimeout(graceTimer); resolve(); };
-        const check = () => {
-          const firstHealthy = settled.findIndex((r) => r?.verdict === 'healthy');
-          if (firstHealthy < 0) return settled.every((r) => r) ? finish() : undefined;
-          const outstandingAhead = settled.slice(0, firstHealthy).some((r) => !r);
+    let checked = 0;
+    await new Promise<void>((resolve) => {
+      let graceTimer: NodeJS.Timeout | undefined;
+      let done = false;
+      let inFlight = 0;
+      const finish = () => { if (done) return; done = true; if (graceTimer) clearTimeout(graceTimer); resolve(); };
+      const check = () => {
+        if (done) return;
+        const firstHealthy = started.findIndex((x) => x.r?.verdict === 'healthy');
+        if (firstHealthy >= 0) {
+          const outstandingAhead = started.slice(0, firstHealthy).some((x) => !x.r);
           if (!outstandingAhead) return finish();
           if (!graceTimer) { graceTimer = setTimeout(finish, this.cfg.graceMs); graceTimer.unref?.(); }
-        };
-        for (const p of ps) p.then(check, check);
-        check();
-      });
-      const hi = settled.findIndex((r) => r?.verdict === 'healthy');
-      if (hi >= 0) pick = batch[hi];
-      if (!fallback) {
-        const ui = settled.findIndex((r) => r?.verdict === 'unknown' || !r);
-        if (ui >= 0) fallback = batch[ui];
-      }
+          return; // a healthy one is in hand: start nothing new
+        }
+        // fill the free slots
+        while (inFlight < topN && checked < limit && idx < cands.length) {
+          const c = cands[idx++]!;
+          const hit = this.cache.get(c.sig);
+          if (hit?.verdict === 'dead') {
+            this.counters.cacheHits++;
+            results.set(c.sig, { sig: c.sig, verdict: 'dead', reason: hit.reason, ms: 0, cached: true, sampled: 0, missing: 0, errors: 0 });
+            continue;
+          }
+          const slot: { c: TriageCandidate; r?: TriageResult } = { c };
+          started.push(slot);
+          inFlight++;
+          checked++;
+          this.counters.candidates++;
+          this.triageOne(c, consumer).then((r) => { slot.r = r; results.set(c.sig, r); }, (e) => { slot.r = { sig: c.sig, verdict: 'unknown', reason: String((e as Error)?.message ?? e).slice(0, 100), ms: 0, cached: false, sampled: 0, missing: 0, errors: 1 }; })
+            .finally(() => { inFlight--; check(); });
+        }
+        if (inFlight === 0) finish();
+      };
+      check();
+    });
+    const hi = started.findIndex((x) => x.r?.verdict === 'healthy');
+    if (hi >= 0) pick = started[hi]!.c;
+    else {
+      const ui = started.findIndex((x) => x.r?.verdict === 'unknown' || !x.r);
+      if (ui >= 0) fallback = started[ui]!.c;
     }
     const all = [...results.values()];
     const deadCount = all.filter((r) => r.verdict === 'dead').length;
@@ -479,7 +571,7 @@ export class ReleaseTriage {
     this.durations.push(ms);
     if (this.durations.length > 200) this.durations.shift();
     const res: SelectResult = { ...(pick ? { pick } : {}), ...(!pick && fallback ? { fallback } : {}), results, triaged: all.length, deadCount, unknownCount, ms, allDead: !pick && !fallback && deadCount > 0 };
-    this.audit('release.triage', o.itemKey ?? '', true, { mode: this.cfg.mode, triaged: all.length, dead: deadCount, unknown: unknownCount, pickedRank: pick?.rank, fallbackRank: fallback?.rank, ms, reasons: all.slice(0, 5).map((r) => `${r.verdict}:${r.reason.slice(0, 60)}`) });
+    this.audit('release.triage', o.itemKey ?? '', true, { mode: this.cfg.mode, ...(o.deep ? { deep: true } : {}), triaged: all.length, dead: deadCount, unknown: unknownCount, pickedRank: pick?.rank, fallbackRank: fallback?.rank, ms, reasons: all.slice(0, 5).map((r) => `${r.verdict}:${r.reason.slice(0, 60)}`) });
     return res;
   }
 
