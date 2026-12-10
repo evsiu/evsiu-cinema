@@ -50,6 +50,8 @@ import { PrewarmLedger } from '../playback/prewarm-ledger';
 import type { ClientClass } from '../../../shared/quality/caps';
 import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback/audiohls';
 import { fileSubSpec, WINDOW_CODECS } from '../playback/subwindow';
+import { plannedTranslations } from '../../../shared/subs/translated';
+import { translationOn } from '../playback/subtranslate';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
@@ -143,6 +145,9 @@ export interface PlayToken {
   av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts' };
   /** fast text subtitles (playback/subwindow.ts): the file as the BFF reads it, and each Jellyfin subtitle index's stream inside it ('s:N') */
   subs?: { file: string; map: Record<number, string> };
+  /** translated subtitles (playback/subtranslate.ts): the real track they're made from (its window spec inside the file, its external
+   *  file, or its full Jellyfin URL), its language, and each translated track's target language */
+  trans?: { from: number; fromLang?: string; spec?: string; path?: string; url?: string; lang: Record<number, string> };
 }
 
 export interface MultiAudio {
@@ -3069,6 +3074,29 @@ export class LiveCatalog {
       }
       if (ptok && Object.keys(map).length) ptok.subs = { file: src.Path, map };
       else for (const t of tracks.subs) delete t.cues;
+    }
+    // Subtitles in any language (server/src/playback/subtranslate.ts): every app language the title has no real track in gets a
+    // "Translated" track, made window by window from its best real text track (English first). SUB_TRANSLATE=off: none.
+    if (!isLive && !preview && !o.extra && translationOn(process.env)) {
+      const plan = plannedTranslations(tracks.subs, { original: original ?? undefined });
+      const ptok = this.playTokens.get(token);
+      if (plan && ptok) {
+        const st = streams.find((x) => x.Type === 'Subtitle' && x.Index === plan.source.index);
+        const extPath = st?.IsExternal && st.Path ? st.Path : undefined;
+        const readable = extPath ? await access(extPath).then(() => true, () => false) : false;
+        ptok.trans = {
+          from: plan.source.index,
+          fromLang: plan.source.variant ?? plan.source.language,
+          ...(ptok.subs?.map[plan.source.index] ? { spec: ptok.subs.map[plan.source.index] } : readable ? { path: extPath } : {}),
+          ...(plan.source.url ? { url: plan.source.url } : {}),
+          lang: Object.fromEntries(plan.tracks.map((t) => [t.index, t.language])),
+        };
+        for (const t of plan.tracks) {
+          t.cues = `${streamBase}/evsiu/t/${t.index}`;
+          t.url = `${streamBase}/evsiu/t/${t.index}.vtt`;
+        }
+        tracks.subs.push(...plan.tracks);
+      }
     }
     // Gapless audio languages: a transcoded (HLS) play of a file with 2+ audio tracks is served as ONE master playlist with
     // every language as its own rendition (server/src/playback/audiohls.ts), so switching language never reloads the stream.

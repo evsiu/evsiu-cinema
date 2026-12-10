@@ -971,6 +971,9 @@ export interface Track {
   /** the dialect / regional variant the track's tag or title names ('zh-yue' Cantonese, 'zh-hant', 'es-419', 'pt-br'...; shared/langvariant.ts).
    *  Absent when the file doesn't say: the label then stays the plain language */
   variant?: string;
+  /** subtitles only: made by translating real track `from` into this language (server/src/playback/subtranslate.ts). Labelled
+   *  "Translated"; chosen automatically only when no real track in the language exists */
+  translated?: { from: number };
   /** subtitles only: another track of the same language and kind (plain / Forced / SDH / Commentary) is the one to offer.
    *  Kept in the list so native players can still map indexes to the file's embedded tracks; menus leave it out. */
   dup?: boolean;
