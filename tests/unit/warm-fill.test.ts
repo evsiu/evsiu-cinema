@@ -77,6 +77,21 @@ describe('whole-title fill', () => {
     w.stop('p');
   });
 
+  it('pauses when the player goes quiet (closed without a stop) and goes on once it reports again', async () => {
+    const { w } = mk({ fillIdleMs: 300, fillPauseMs: 0 });
+    await w.start('p', { ...input, sizeBytes: 40_000 * MB }); // too big to finish during the test
+    await sleep(500); // nobody reported since the start: the fill has paused
+    const at = w.filledBytes('p');
+    await sleep(300);
+    expect(w.filledBytes('p')).toBeLessThanOrEqual(at + 8 * MB); // at most reads already in flight
+    // the player reports again (every 100 ms here): the paused readers look again within 2 s and go on
+    const tick = setInterval(() => w.position('p', 2000), 100);
+    await sleep(2_500);
+    clearInterval(tick);
+    expect(w.filledBytes('p')).toBeGreaterThan(at + 8 * MB);
+    w.stop('p');
+  });
+
   it('off with 0 streams; stop ends it', async () => {
     const { w } = mk({ fillStreams: 0 });
     await w.start('p', input);
