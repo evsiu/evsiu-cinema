@@ -172,6 +172,18 @@ export function webOsCaps(c: MediaCaps, p: { supported4k: boolean; hevcMain10: b
   };
 }
 
+/** Soundbar audio on a TV that plays in its web engine (LG webOS, Samsung Tizen): the same manual choice as the Android TV app's. */
+export type TvSoundChoice = 'best' | 'dd' | 'pcm';
+/**
+ * best: whatever the TV passes to the soundbar (DD+ Atmos, Dolby Digital). dd: Dolby Digital 5.1 only (the NAS converts DD+ / TrueHD /
+ * DTS to AC-3 5.1): what fixed the rear-speaker crackle on the Fire TV + Vizio. pcm: no bitstream at all, the TV decodes AAC itself.
+ */
+export function withTvSound(c: MediaCaps, choice: TvSoundChoice): MediaCaps {
+  if (choice === 'best') return c;
+  const audio = { ...c.audio, eac3: false, eac3Atmos: false, truehd: false, dts: false, dtsHd: false, ac4: false, ac3: choice === 'dd' && c.audio.ac3, lpcm: choice === 'pcm' ? c.audio.lpcm : false };
+  return { ...c, audio, passthrough: choice === 'dd' && audio.ac3, losslessBitstream: false };
+}
+
 /**
  * The Shield-class player we hand off to for lossless audio (Jellyfin for Android TV / Kodi on an NVIDIA Shield, HDMI
  * to an AVR or eARC soundbar): bitstreams TrueHD (Atmos) and DTS-HD MA / DTS:X untouched, plus everything lossy.

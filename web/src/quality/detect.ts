@@ -3,6 +3,7 @@
 import { capsFromProbe, classifyClient, isWebOsUa, webOsCaps, type MediaCaps, type ProbeResults } from '../../../shared/quality/caps';
 import { nativeCaps } from '../native/bridge';
 import { hdrDirect, uhdCapable } from './display';
+import { applyTvSound } from './tvSound';
 
 let detected: MediaCaps | null = null;
 
@@ -44,10 +45,10 @@ export async function detectCaps(): Promise<MediaCaps> {
   // every play (the shell caches them and measures again after an HDMI change or a Soundbar audio change)
   const nc = nativeCaps();
   if (nc) return (detected = nc);
-  if (detected) return detected;
+  if (detected) return applyTvSound(detected);
   detected = await probeBrowser();
   (window as unknown as { __evsiuCaps: MediaCaps }).__evsiuCaps = detected;
-  return detected;
+  return applyTvSound(detected);
 }
 
 let webEngine: Promise<MediaCaps> | null = null;
@@ -189,5 +190,6 @@ export function currentCaps(): MediaCaps {
   const nc = nativeCaps();
   if (nc) return nc;
   const c = detected ?? capsFromProbe('generic', { h264: true, aac: true });
-  return memAudioOff || platformAudioOff() ? withoutPlatformAudio(c) : c;
+  // LG / Samsung: the Soundbar audio choice in Settings > This TV (quality/tvSound.ts)
+  return applyTvSound(memAudioOff || platformAudioOff() ? withoutPlatformAudio(c) : c);
 }

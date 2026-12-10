@@ -62,6 +62,9 @@ The page is LG's Chromium, so the shared caps class is `chromium`, with LG's fac
 - **HDR10 and HLG** on UHD models with HEVC Main 10; the TV switches to HDR from the stream itself.
 - **Dolby Digital / Dolby Digital Plus (Atmos)** go to the TV, which plays them or hands them to the soundbar untouched (set the TV's
   **Digital Sound Out** to **Passthrough** for Atmos on an eARC soundbar).
+- **Settings → This TV → Soundbar audio**: *Best* (default), *Dolby Digital 5.1* (the NAS converts DD+ / Atmos / TrueHD / DTS to AC-3
+  5.1: the fix for crackling wireless rear speakers, same as the Fire TV's) or *PCM* (no bitstream, the TV decodes). The Android TV app
+  also steps down by itself after audio stutters; a web engine can't see those, so on LG it is this manual choice.
 - **Dolby Vision is not available to web apps on webOS**: DV 8.x titles play their HDR10 base layer, DV 5 is converted on the NAS.
   No DTS / TrueHD passthrough either. For those, a Google TV or Fire TV box on the LG plays them natively.
 - Away from home: webOS has no Tailscale app, so the LG app is for the home network (like video on every TV app).

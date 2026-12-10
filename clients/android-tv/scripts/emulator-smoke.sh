@@ -17,6 +17,12 @@ fail=0
 shot() { adb exec-out screencap -p > "$OUT/$1.png" || true; }
 note() { echo "$*" | tee -a "$OUT/summary.txt"; }
 crashed() { adb logcat -d -b crash 2>/dev/null | grep -q "$PKG"; }
+# what the screen says (the WebView's accessibility text), for the run's annotations: screenshots are artifacts only
+screen_text() {
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE '(text|content-desc)="[^"]+"' | sed -E 's/^[a-z-]+="//; s/"$//' | awk 'length > 1' | head -40 | tr '\n' '|' | cut -c1-600
+}
+top_activity() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -oE '[a-zA-Z.]+/[a-zA-Z.]+' | head -1; }
 
 note "device: $(adb shell getprop ro.product.model | tr -d '\r') / Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $(adb shell getprop ro.build.version.sdk | tr -d '\r'))"
 note "features: $(adb shell pm list features | tr -d '\r' | grep -E 'leanback|google.android.tv|software.live_tv' | tr '\n' ' ')"
@@ -54,14 +60,16 @@ if grep -qiE "who.s watching|profile" "$OUT/ui.xml"; then note "ok: profile pick
 
 # D-pad: pick the first profile, move around Home
 adb shell input keyevent 23; sleep 6; shot 4-home
+note "home screen text: $(screen_text)"
 for k in 20 20 22 22 22 19; do adb shell input keyevent $k; sleep 0.7; done
 shot 5-home-dpad
 
 # a native play through the app's own deep link (core/VoiceLink.kt): the fake library's 60 s reel
 adb shell am start -a android.intent.action.VIEW -d "evsiu://play?q=Quiet%20Harbor" $PKG > /dev/null
-sleep 15
+for i in $(seq 1 30); do case "$(top_activity)" in *PlayerActivity*) break;; esac; sleep 1; done
+sleep 4
 shot 6-play
-note "player: $(adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | tr -d '\r')"
+note "after the play link: $(top_activity) | $(screen_text)"
 adb shell input keyevent 20; sleep 1; shot 7-play-bar
 adb shell input keyevent 4; sleep 3
 adb shell input keyevent 4; sleep 3

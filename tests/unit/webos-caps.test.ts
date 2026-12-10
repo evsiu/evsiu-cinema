@@ -1,6 +1,6 @@
 // LG webOS capability rules (shared/quality/caps.ts webOsCaps): what the TV's own media pipeline does that the web-engine probes miss.
 import { describe, expect, it } from 'vitest';
-import { capsFromProbe, isWebOsUa, webOsCaps, WIDTH_4K } from '../../shared/quality/caps';
+import { capsFromProbe, isWebOsUa, webOsCaps, withTvSound, WIDTH_4K } from '../../shared/quality/caps';
 import { buildDeviceProfile } from '../../shared/quality/profile';
 
 const LG_UA = 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36 WebAppManager';
@@ -32,5 +32,26 @@ describe('webOsCaps', () => {
     expect(c.hdr.hdr10).toBe(false);
     expect(c.audio.eac3).toBe(false);
     expect(c.passthrough).toBe(false);
+  });
+});
+
+describe('withTvSound (Settings > This TV > Soundbar audio on LG / Samsung)', () => {
+  const lg = webOsCaps(capsFromProbe('chromium', { h264: true, hevc: true, hevcMain10: true, aac: true, ac3: true, eac3: true }), { supported4k: true, hevcMain10: true, ac3: true, eac3: true });
+  const tizen = capsFromProbe('tizen', { h264: true, aac: true });
+  it('Best changes nothing', () => {
+    expect(withTvSound(lg, 'best')).toBe(lg);
+  });
+  it('Dolby Digital 5.1: AC-3 only (the NAS converts DD+ / Atmos / TrueHD / DTS), still passed through', () => {
+    for (const c of [lg, tizen]) {
+      const d = withTvSound(c, 'dd');
+      expect(d.audio).toMatchObject({ ac3: true, eac3: false, eac3Atmos: false, truehd: false, dts: false });
+      expect(d.passthrough).toBe(true);
+      expect(JSON.stringify(buildDeviceProfile(d))).not.toMatch(/eac3/);
+    }
+  });
+  it('PCM: no Dolby bitstream at all', () => {
+    const p = withTvSound(tizen, 'pcm');
+    expect(p.audio).toMatchObject({ ac3: false, eac3: false, eac3Atmos: false });
+    expect(p.passthrough).toBe(false);
   });
 });

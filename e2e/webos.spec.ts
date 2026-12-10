@@ -89,6 +89,14 @@ test('LG launcher: connect, framed web app, Back exits, change server, Pause key
   await f.evaluate(() => (location.href = '/settings'));
   await expect(f.getByTestId('change-server')).toBeVisible();
   await expect(f.getByTestId('change-server')).toContainText(SERVER);
+  // Soundbar audio (the Fire TV's crackle fix, for LG): Best → Dolby Digital 5.1, kept on the TV
+  await expect(f.getByTestId('setting-sound')).toContainText('Best');
+  await f.getByTestId('setting-sound').click();
+  await expect(f.getByTestId('setting-sound')).toContainText('Dolby Digital 5.1');
+  expect(await f.evaluate(() => localStorage.getItem('evsiu.tvSound'))).toBe('dd');
+  await f.getByTestId('setting-sound').click();
+  await f.getByTestId('setting-sound').click();
+  await expect(f.getByTestId('setting-sound')).toContainText('Best');
   await f.getByTestId('change-server').click();
   await expect(page.locator('#screen')).toBeVisible();
   await expect(page.locator('#url')).toHaveValue(SERVER);
