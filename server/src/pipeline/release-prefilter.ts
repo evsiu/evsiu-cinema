@@ -302,7 +302,7 @@ export interface PrefilterDeps {
   /** resolve-ahead (resolve-ahead.ts): verified releases found before Play was pressed, consumed once */
   resolved?: { take(key: string): TriageCandidate[] | undefined };
   /** releases AltMount imported before, served by the BFF itself (local-nzb.ts): the ledger push needs no indexer and no arr history */
-  localNzb?: { urlFor(release: string): Promise<string | null> };
+  localNzb?: { urlFor(release: string): Promise<string | null>; freshUrlFor?(sig: string): string | null };
   /**
    * Every usenet indexer is unreachable, rate-limited or disabled right now (hedged-search.ts indexersDown): their names, else null.
    * An empty search then means "could not ask", not "not found", and the status says so.
@@ -613,6 +613,18 @@ export class ReleasePrefilter {
    * decision engine (profile, cutoff, blocklist, monitored) still decides: 'rejected' means nothing was grabbed.
    */
   async grabCandidate(req: PrefilterRequest, c: TriageCandidate, searchedAt?: number): Promise<'ok' | 'rejected' | 'error'> {
+    // the NZB triage just downloaded goes to the arr from here: no second indexer download (3-10 s, 10 Dec). Rejected or failed: the usual way.
+    const local = this.d.triage?.freshNzb(c.sig) !== undefined ? this.d.localNzb?.freshUrlFor?.(c.sig) : null;
+    if (local) {
+      try {
+        const res = await arrCall<(Partial<ArrRelease> & { rejections?: string[] })[]>(this.fetchImpl, req.e, 'POST', '/api/v3/release/push', {}, { title: c.title, downloadUrl: local, protocol: 'usenet', publishDate: c.publishDate ?? new Date().toISOString(), ...(c.indexer ? { indexer: c.indexer } : {}), ...(c.size ? { size: c.size } : {}) }, 20_000);
+        const first = Array.isArray(res) ? res[0] : undefined;
+        if (!(first && (first.rejected === true || first.approved === false))) {
+          this.audit('release.prefilter.local-handoff', req.label, true, { app: req.app, title: c.title.slice(0, 140) });
+          return 'ok';
+        }
+      } catch { /* the usual way below */ }
+    }
     const fresh = c.source !== 'prowlarr' && (searchedAt === undefined || this.now() - searchedAt < 25 * 60_000);
     if (fresh && c.guid) {
       try {

@@ -168,6 +168,28 @@ describe('ReleaseTriage.select against the fake provider', () => {
     expect(w.grabbed.map((g) => g.guid)).toEqual([good.guid]);
   });
 
+  it('the grab hands the arr the NZB triage already downloaded (no second indexer download); a refused hand-off falls back to the usual grab', async () => {
+    const good = w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-NTb' });
+    const { triage } = build();
+    const audits: { action: string }[] = [];
+    const pcfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const pf = new ReleasePrefilter(pcfg, { fetchImpl: w.fetchImpl, memory: new DeadReleaseMemory(pcfg), triage, audit: { add: (e) => void audits.push(e) }, localNzb: { urlFor: async () => null, freshUrlFor: (sig) => `http://bff:8473/api/hooks/nzb-fresh/${sig}.nzb?token=t` } });
+    w.freshFetch = async (url) => triage.freshNzb(/nzb-fresh\/([0-9a-f]+)\.nzb/.exec(url)![1]!);
+    const out = await pf.searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed' });
+    expect(w.handoffs).toEqual([good.guid]);
+    expect(w.grabbed).toEqual([expect.objectContaining({ guid: good.guid, via: 'push' })]);
+    expect(audits.some((a) => a.action === 'release.prefilter.local-handoff')).toBe(true);
+    // the arr refuses the hand-off: the usual grab (its own cache) still happens
+    w.grabbed.length = 0;
+    w.handoffs.length = 0;
+    w.pushRejects.add(good.guid);
+    const c = { sig: triageSig({ guid: good.guid }), guid: good.guid, indexerId: 1, title: good.title, rank: 0, downloadUrl: good.dl, source: 'arr' as const };
+    expect(await pf.grabCandidate(REQ, c as never, Date.now())).toBe('ok');
+    expect(w.grabbed.map((g) => g.via)).toEqual(['release']);
+    w.freshFetch = undefined;
+  });
+
   it('all releases dead: nothing is grabbed, the caller falls back (no ladder here)', async () => {
     for (const n of [1, 2]) w.add(103, { title: `Avatar.S01E03.gone${n}-G${n}`, allDead: true });
     const { pf } = build();

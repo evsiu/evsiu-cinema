@@ -360,6 +360,34 @@ export class ReleaseTriage {
   private provider: { at: number; ok: boolean } | null = null;
   /** recent select durations, for the admin summary */
   readonly durations: number[] = [];
+  /**
+   * NZBs this triage just downloaded, kept a few minutes so the grab can hand the very same document to the arr from here (local-nzb.ts
+   * /api/hooks/nzb-fresh) instead of the arr downloading it from the indexer again: 3-10 s per grab (10 Dec: Godzilla Minus One 10.1 s).
+   */
+  private nzbs = new Map<string, { xml: string; at: number }>();
+  private static readonly NZB_KEEP_MS = 15 * 60_000;
+  private static readonly NZB_KEEP_BYTES = 96 * 1024 * 1024;
+
+  /** the NZB triage downloaded for this candidate in the last minutes, or undefined */
+  freshNzb(sig: string): string | undefined {
+    const e = this.nzbs.get(sig);
+    if (!e) return undefined;
+    if (this.now() - e.at > ReleaseTriage.NZB_KEEP_MS) { this.nzbs.delete(sig); return undefined; }
+    return e.xml;
+  }
+
+  private keepNzb(sig: string, xml: string): void {
+    this.nzbs.delete(sig);
+    this.nzbs.set(sig, { xml, at: this.now() });
+    let bytes = 0;
+    for (const v of this.nzbs.values()) bytes += v.xml.length;
+    for (const [k, v] of this.nzbs) {
+      if (bytes <= ReleaseTriage.NZB_KEEP_BYTES && this.now() - v.at <= ReleaseTriage.NZB_KEEP_MS) continue;
+      if (k === sig) continue;
+      this.nzbs.delete(k);
+      bytes -= v.xml.length;
+    }
+  }
 
   constructor(readonly cfg: TriageConfig, private d: TriageDeps) {
     this.now = d.now ?? Date.now;
@@ -445,6 +473,7 @@ export class ReleaseTriage {
       this.counters.nzbFetches++;
       const xml = await fetchText({ fetchImpl: this.d.fetchImpl ?? fetch, prowlarr: this.d.prowlarr }, c.downloadUrl, Math.min(this.cfg.perCandidateMs, 15_000));
       nzb = parseNzb(xml);
+      this.keepNzb(c.sig, xml);
     } catch (e) {
       return out('unknown', `NZB unobtainable: ${String((e as Error).message).slice(0, 80)}`);
     }

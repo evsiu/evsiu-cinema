@@ -55,6 +55,12 @@ export class LocalNzb {
     return `${this.cfg.baseUrl}/api/hooks/nzb/${encodeURIComponent(release)}.nzb?token=${encodeURIComponent(this.cfg.token)}`;
   }
 
+  /** the URL an arr can fetch an NZB triage downloaded moments ago from (release-triage.ts freshNzb): the grab skips a second indexer download */
+  freshUrlFor(sig: string): string | null {
+    if (!this.enabled || !/^[0-9a-f]{8,64}$/.test(sig)) return null;
+    return `${this.cfg.baseUrl}/api/hooks/nzb-fresh/${sig}.nzb?token=${encodeURIComponent(this.cfg.token)}`;
+  }
+
   /** the NZB document of a stored release, or null (not stored / does not decode) */
   async xml(release: string): Promise<string | null> {
     const path = await this.find(release);
