@@ -77,7 +77,7 @@ test('add profile (admin): name, poster avatar picked with the D-pad, kids limit
   await expect(page.getByTestId('manage-juniper')).toHaveCount(0);
 });
 
-test('invite: admin creates a one-time code (QR + link) → onboarding without a profile → name, picture, no PIN → home; the code is then used up', async ({ page }) => {
+test('invite: admin creates a one-time code (QR + link) → the link opens one screen (name + picture) → Start watching signs in → home; the code is then used up', async ({ page }) => {
   await signIn(page);
   await page.goto('/settings');
   await page.getByTestId('invite-open').click();
@@ -89,20 +89,18 @@ test('invite: admin creates a one-time code (QR + link) → onboarding without a
   await expect(page.getByTestId('invite-url')).toContainText(`/invite/${code}`);
   await page.getByTestId('invite-close').click();
   await expect(page.getByTestId('invite-list')).toContainText('Grandma');
-  // the guest's device: no profile selected
+  // the guest's device: no profile selected; the link opens straight on one screen (name + picture), Start watching signs in
   await page.goto('/profiles');
-  await page.getByTestId('profiles-have-invite').click();
+  await expect(page.getByTestId('profiles-manage')).toBeVisible();
+  await expect(page.getByText('Invite code')).toHaveCount(0); // no code entry on Who's watching any more
+  await page.goto(`/invite/${code.toLowerCase()}`);
   await expect(page.getByTestId('invite-page')).toBeVisible();
-  await page.getByTestId('invite-code').fill(code.toLowerCase());
-  await page.getByTestId('invite-check').click();
+  await expect(page.getByTestId('invite-start')).toBeDisabled();
   await page.getByTestId('name-input').fill('Rosa');
-  await page.getByTestId('invite-next').click();
   await expect(page.getByTestId('avatar-picker')).toBeVisible();
   await page.getByTestId('avatar-tab-adventurer').click();
   await page.getByTestId('avatar-d-adventurer-pepper').click();
   await shot(page, 'r5-invite');
-  await page.getByTestId('invite-next').click();
-  await expect(page.getByTestId('invite-done')).toContainText('Hello, Rosa');
   await page.getByTestId('invite-start').click();
   await expect(page.getByTestId('home')).toBeVisible();
   // once only

@@ -707,6 +707,22 @@ const LIMIT_KEYS = ["maxStreams", "remoteMbps", "movieQuota", "tvQuota", "quotaD
 const sameLimits = (a: ProfileLimits, b: ProfileLimits) =>
   LIMIT_KEYS.every((k) => (a[k] ?? null) === (b[k] ?? null));
 
+/**
+ * The profile settings pages need the admin's (scoped) session. Coming from Who's watching it is already there; opened
+ * straight from an address or after a reload it is not (it lives in memory only), which used to show "Not available on
+ * this profile ... hide this title". Profiles are open, so take the admin session here without a detour; only an admin
+ * whose account still has a password goes back to Who's watching to type it.
+ */
+async function withAdmin<T>(source: ReturnType<typeof useApp>["source"], me: Profile | null, fn: () => Promise<T>): Promise<T> {
+  if (!me?.isAdmin && !source.elevatedAdmin?.() && source.elevateAdmin) {
+    const admin = (await source.listProfiles()).find((p) => p.isAdmin);
+    if (!admin || admin.hasPin) throw Object.assign(new Error("Choose the admin profile first"), { needsPicker: true });
+    await source.elevateAdmin(admin.id);
+  }
+  return fn();
+}
+const needsPicker = (e: unknown) => !!(e as { needsPicker?: boolean } | null)?.needsPicker;
+
 export function ProfileEditorPage() {
   const { id } = useParams();
   const { source, toast, profile: me, bump, setProfile: setMe } = useApp();
@@ -714,9 +730,12 @@ export function ProfileEditorPage() {
   const { run, prompt } = useAdminCall();
   const editing = !!id;
   const { data: list, error } = useData(
-    () => run(() => source.adminProfiles()),
+    () => withAdmin(source, me, () => run(() => source.adminProfiles())),
     [],
   );
+  useEffect(() => {
+    if (needsPicker(error)) nav("/profiles", { replace: true });
+  }, [error]); // eslint-disable-line react-hooks/exhaustive-deps
   const existing = useMemo(() => list?.find((p) => p.id === id), [list, id]);
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState(() => randomAvatarId());
@@ -839,18 +858,8 @@ export function ProfileEditorPage() {
         <h1 className="pe-name">
           {name || (editing ? existing!.name : "New profile")}
         </h1>
-        <p className="muted">
-          {kids
-            ? `Kids · up to ${kids}`
-            : existing?.isAdmin
-              ? "Admin"
-              : "Everything on your NAS and more"}
-        </p>
-        {!editing && (
-          <p className="small muted">
-            Creates a Jellyfin user with access to the libraries, and a matching
-            Seerr user for requests.
-          </p>
+        {(kids || existing?.isAdmin) && (
+          <p className="muted">{kids ? `Kids · up to ${kids}` : "Admin"}</p>
         )}
       </aside>
       <div className="pe-form">
@@ -876,7 +885,7 @@ export function ProfileEditorPage() {
               value={kids}
               onPick={setKids}
               opts={[
-                { v: null, label: "Not a kids profile" },
+                { v: null, label: "Off" },
                 ...KIDS_LIMITS.map((c) => ({ v: c, label: c })),
               ]}
             />
@@ -894,7 +903,7 @@ export function ProfileEditorPage() {
             />
             <Chips
               k="PE-REMOTE"
-              label="Away from home (the upload is 18 Mbps for everyone)"
+              label="Away from home"
               value={limits.remoteMbps ?? null}
               onPick={(v) => setLimits({ ...limits, remoteMbps: v ?? undefined })}
               opts={[{ v: null, label: "No limit" }, ...[4, 6, 8, 12].map((v) => ({ v, label: `${v} Mbps` }))]}
@@ -959,8 +968,7 @@ export function ProfileEditorPage() {
         focusKey="DEL"
       >
         <p className="muted">
-          Their watch history (the progress ledger) is downloaded first and kept
-          with the nightly backups. Their requests stay in Seerr’s history.
+          Their watch history is saved to a file first.
         </p>
         <FocusSection focusKey="DEL-ACT" className="modal-actions" row>
           <Focusable
@@ -985,19 +993,22 @@ export function ProfileEditorPage() {
 
 // ---------- manage profiles ----------
 export function ManageProfilesPage() {
-  const { source, version } = useApp();
+  const { source, version, profile: me } = useApp();
   const nav = useNavigate();
   const { run, prompt } = useAdminCall();
   const { data, error, reload } = useData(
-    () => run(() => source.adminProfiles()),
+    () => withAdmin(source, me, () => run(() => source.adminProfiles())),
     [version],
   );
+  useEffect(() => {
+    if (needsPicker(error)) nav("/profiles", { replace: true });
+  }, [error]); // eslint-disable-line react-hooks/exhaustive-deps
   useInitialFocus(data ? `MP-${data[0]?.id}` : null, [!!data]);
   useBackHandler(() => nav("/profiles"));
   return (
     <div className="profiles-page manage" data-testid="manage-profiles">
       <h1 className="profiles-title">Manage profiles</h1>
-      {error && <ErrorNote error={error} retry={reload} />}
+      {error && !needsPicker(error) && <ErrorNote error={error} retry={reload} />}
       {!data && !error && <Spinner />}
       {data && (
         <FocusSection focusKey="MANAGE" className="profiles-grid">
@@ -1012,18 +1023,15 @@ export function ManageProfilesPage() {
             >
               <span className="profile-avatar">
                 <ProfileAvatar p={p} />
-                <span className="edit-badge" aria-hidden="true">
-                  ✎
+                {/* tvOS-style edit state: the picture dims under a thin pencil, no badge */}
+                <span className="edit-veil" aria-hidden="true">
+                  <Icon name="edit" size={40} />
                 </span>
               </span>
               <span className="profile-name">{p.name}</span>
-              <span className="profile-tag">
-                {p.isAdmin
-                  ? "Admin"
-                  : p.isKids
-                    ? `Kids · ${p.maxCert}`
-                    : `${p.limits.maxStreams ?? "∞"} screen${p.limits.maxStreams === 1 ? "" : "s"}`}
-              </span>
+              {(p.isAdmin || p.isKids) && (
+                <span className="profile-tag">{p.isAdmin ? "Admin" : `Kids · ${p.maxCert}`}</span>
+              )}
             </Focusable>
           ))}
           <Focusable
@@ -1033,7 +1041,7 @@ export function ManageProfilesPage() {
             testId="manage-add"
           >
             <span className="profile-avatar add-tile">
-              <Icon name="plus" size={44} />
+              <Icon name="plus" size={40} />
             </span>
             <span className="profile-name">Add profile</span>
           </Focusable>
@@ -1041,7 +1049,7 @@ export function ManageProfilesPage() {
       )}
       <FocusSection focusKey="MANAGE-DONE" className="profiles-foot" row>
         <Focusable
-          className="btn btn-pill"
+          className="btn btn-pill btn-primary"
           onEnter={() => nav("/profiles")}
           testId="manage-done"
         >
@@ -1054,28 +1062,29 @@ export function ManageProfilesPage() {
 }
 
 // ---------- invite onboarding (no profile needed) ----------
+/**
+ * An invite link (/invite/<code>) opens straight on one screen: name + picture, then "Start watching" makes the profile
+ * and signs in (it used to be name → Next → picture → Create → "Hello" → Start watching). /invite without a code is
+ * only a fallback for typing a code by hand; nothing in the app links to it any more.
+ */
 export function InvitePage() {
   const { code: param } = useParams();
   const { source, setProfile, bump, toast } = useApp();
   const nav = useNavigate();
   const [code, setCode] = useState(param ?? "");
   const [info, setInfo] = useState<InvitePublic | null>(null);
-  const [step, setStep] = useState<
-    "code" | "name" | "picture" | "done"
-  >(param ? "name" : "code");
+  const [step, setStep] = useState<"code" | "profile">(param ? "profile" : "code");
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState(() => randomAvatarId());
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [created, setCreated] = useState<Profile | null>(null);
   const check = useCallback(
     async (c: string) => {
       setErr("");
       try {
         const i = await source.inviteInfo(c.trim());
         setInfo(i);
-        if (i.valid) setStep("name");
-        else setStep("code");
+        setStep(i.valid ? "profile" : "code");
       } catch (e) {
         setErr((e as Error).message);
       }
@@ -1085,53 +1094,42 @@ export function InvitePage() {
   useEffect(() => {
     if (param) void check(param);
   }, [param, check]);
-  useInitialFocus(
-    step === "name"
-      ? isTvLayout()
-        ? "INV-K-A"
-        : null
-      : step === "picture"
-        ? `INVAV-${avatar}`
-        : step === "done"
-          ? "INV-start"
-          : "INV-check",
-    [step],
-  );
-  const create = async () => {
+  useInitialFocus(step === "profile" ? (isTvLayout() ? "INV-K-A" : null) : "INV-check", [step]);
+  const start = async () => {
     setBusy(true);
     setErr("");
+    let created: Profile;
     try {
-      const p = await source.redeemInvite(code, {
-        name: name.trim(),
-        avatar,
-      });
-      setCreated(p);
-      setStep("done");
+      created = await source.redeemInvite(code, { name: name.trim(), avatar });
     } catch (e) {
       setErr((e as Error).message);
-    } finally {
       setBusy(false);
+      return;
+    }
+    try {
+      setProfile(await source.login(created.id));
+      bump();
+      toast(`Welcome, ${created.name}`, "ok");
+      nav("/", { replace: true });
+    } catch (e) {
+      // the profile exists; signing in from here failed: say why, then it is one tap on Who's watching
+      toast(`Your profile is ready, but signing in didn’t work (${(e as Error).message || "try again"}). Choose ${created.name} to start.`, "err");
+      nav("/profiles", { replace: true });
     }
   };
-  const steps = ["name", "picture"] as const;
+  const preview = { name: name.trim() || "You", avatar };
   return (
     <div className="invite-page" data-testid="invite-page">
-      <div className="invite-card glass glass-dark">
+      <div className={`invite-card glass glass-dark${step === "profile" ? " wide" : ""}`}>
         <div className="profiles-brand">
           <span className="brand-seal" aria-hidden="true" />
           <span className="brand-word">media</span>
         </div>
         {step === "code" && (
           <>
-            <h1 className="invite-title">
-              {info && !info.valid
-                ? "This invite can’t be used"
-                : "You’re invited"}
-            </h1>
+            <h1 className="invite-title">{info && !info.valid ? "This invite can’t be used" : "You’re invited"}</h1>
             <p className="muted center" data-testid="invite-reason">
-              {info && !info.valid
-                ? info.reason
-                : "Enter the code from your invite (it looks like ABCD-EFGH-JKLM)."}
+              {info && !info.valid ? info.reason : "Enter the code from your invite."}
             </p>
             <input
               className="code-input wide mono"
@@ -1156,104 +1154,20 @@ export function InvitePage() {
             </FocusSection>
           </>
         )}
-        {step !== "code" && step !== "done" && (
-          <>
-            <h1 className="invite-title">
-              Welcome to {info?.serverName ?? "evsiu"}
-            </h1>
-            <p className="muted center">
-              {info?.label ? `Invite: ${info.label}. ` : ""}Make a profile of
-              your own — your own Up Next, My List and recommendations.
-            </p>
-            <ol className="invite-steps" aria-label="Steps">
-              {steps.map((s, i) => (
-                <li
-                  key={s}
-                  className={
-                    s === step
-                      ? "on"
-                      : steps.indexOf(step as (typeof steps)[number]) > i
-                        ? "done"
-                        : ""
-                  }
-                >
-                  <span className="ring" aria-hidden="true" />
-                  {["Your name", "A picture"][i]}
-                </li>
-              ))}
-            </ol>
-          </>
-        )}
-        {step === "name" && (
+        {step === "profile" && (
           <section className="invite-step">
+            <ProfileAvatar p={preview} className="invite-avatar" />
+            <h1 className="invite-title">Welcome to {info?.serverName ?? "evsiu Media"}</h1>
             <NameField id="INV" value={name} onChange={setName} autoFocus />
-            <FocusSection focusKey="INV-NEXT1" className="modal-actions" row>
+            <AvatarPicker value={avatar} onPick={setAvatar} focusPrefix="INVAV" />
+            <FocusSection focusKey="INV-GO" className="modal-actions" row>
               <Focusable
                 className="btn btn-pill btn-primary"
-                onEnter={() => setStep("picture")}
-                disabled={!name.trim()}
-                testId="invite-next"
-              >
-                Next
-              </Focusable>
-            </FocusSection>
-          </section>
-        )}
-        {step === "picture" && (
-          <section className="invite-step">
-            <AvatarPicker
-              value={avatar}
-              onPick={setAvatar}
-              focusPrefix="INVAV"
-            />
-            <FocusSection focusKey="INV-NEXT2" className="modal-actions" row>
-              <Focusable
-                className="btn btn-pill"
-                onEnter={() => setStep("name")}
-              >
-                Back
-              </Focusable>
-              <Focusable
-                className="btn btn-pill btn-primary"
-                onEnter={() => void create()}
-                disabled={busy}
-                testId="invite-next"
-              >
-                {busy ? "Creating…" : "Create profile"}
-              </Focusable>
-            </FocusSection>
-          </section>
-        )}
-        {step === "done" && created && (
-          <section className="invite-step center" data-testid="invite-done">
-            <ProfileAvatar p={created} className="invite-avatar" />
-            <h1 className="invite-title">Hello, {created.name}</h1>
-            <p className="muted">
-              Your profile is ready. Away from
-              home, watch through Tailscale — the invite email explains how.
-            </p>
-            <FocusSection focusKey="INV-DONE" className="modal-actions" row>
-              <Focusable
-                focusKey="INV-start"
-                className="btn btn-pill btn-primary"
+                onEnter={() => void start()}
+                disabled={busy || !name.trim()}
                 testId="invite-start"
-                onEnter={async () => {
-                  try {
-                    const p = await source.login(created.id);
-                    setProfile(p);
-                    bump();
-                    nav("/", { replace: true });
-                  } catch (e) {
-                    // the profile exists; signing in from here failed — say why, then pick it on Who's watching
-                    toast(
-                      `Your profile is ready, but signing in didn’t work (${(e as Error).message || "try again"}). Choose ${created.name} to start.`,
-                      "err",
-                    );
-                    nav("/profiles", { replace: true });
-                  }
-                }}
               >
-                Start watching
+                {busy ? "Setting up…" : "Start watching"}
               </Focusable>
             </FocusSection>
           </section>

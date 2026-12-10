@@ -526,9 +526,6 @@ html.glass-lite .page {
 .hero-search {
   gap: 0.6rem;
 }
-.profiles-page .profile.add .add-tile {
-  border-radius: 50%;
-}
 @media (max-width: 760px) {
   .avatar-grid {
     grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr));
