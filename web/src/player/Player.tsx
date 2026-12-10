@@ -68,7 +68,7 @@ import type { FxInput } from '../fx/swarmFx';
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;
 
-type Phase = 'loading' | 'preparing' | 'measuring' | 'smart' | 'buffering' | 'resume' | 'playing' | 'error';
+type Phase = 'loading' | 'preparing' | 'smart' | 'buffering' | 'resume' | 'playing' | 'error';
 
 const w = window as unknown as Record<string, unknown>;
 
@@ -293,7 +293,7 @@ export default function PlayerPage() {
 
   /**
    * Start a play. Big files wait for the server's measurement of how fast the file is arriving (warming through the
-   * NAS cache) instead of guessing; a visible "Checking…" step covers it. Then: play now, offer a head start (the
+   * NAS cache, answered in milliseconds) under the player's normal loader, at most 3 s. Then: play now, offer a head start (the
    * countdown follows bytes actually cached on the NAS), or offer the choice between waiting and lower quality.
    */
   /** the playhead of the title that was on screen when this effect re-ran for the SAME title (route refresh): the new play carries on from it instead of the last progress report */
@@ -319,7 +319,6 @@ export default function PlayerPage() {
         // a big file and no idea of this device's link: one small probe (≤ 1 s), in parallel with the server measuring
         if (rc === null && (s.bitrateMbps ?? 0) > 25) void source.clientLinkMbps({ probe: true }).then((v) => (rc = v)).catch(() => null);
         const t0 = Date.now();
-        let shown = false;
         let verified = false;
         for (;;) {
           if (!alive.current) return;
@@ -346,12 +345,9 @@ export default function PlayerPage() {
             } else setPhase('smart');
             return;
           }
-          if (!shown && Date.now() - t0 > 250) {
-            shown = true;
-            setPhase('measuring');
-          }
-          // no measurement after 8 s (e.g. NzbDav slow to respond): play; the NAS keeps warming in the background
-          if (Date.now() - t0 > 8000) return afterStart(s);
+          // the player's own loader stays up while this runs (the NAS answers in milliseconds: no separate "Checking" screen);
+          // no plan after 3 s (an upstream slow to respond): play; the NAS keeps warming in the background
+          if (Date.now() - t0 > 3000) return afterStart(s);
           // 4 polls a second is plenty for a measurement that takes 1-3 s (it was 10: ~70 requests per start)
           await sleep(250);
         }
@@ -549,12 +545,6 @@ export default function PlayerPage() {
           }
         />
       )}
-      {phase === 'measuring' && (
-        <div className="player-center" data-testid="smart-measuring">
-          <GlassLoader size={72} label="Checking" />
-          <p className="smart-sub">Checking how fast this file is arriving at the NAS…</p>
-        </div>
-      )}
       {(phase === 'smart' || phase === 'buffering') && warm?.plan && session && (
         <div className="player-center smart-start" data-testid="smart-start" data-mode={warm.plan.mode} data-bottleneck={warm.plan.bottleneck}>
           {title?.backdrop && <Art image={title.backdrop} className="smart-bg" w={960} />}
@@ -605,7 +595,7 @@ export default function PlayerPage() {
           </div>
         </div>
       )}
-      {(phase === 'resume' || phase === 'playing' || phase === 'buffering' || (prebufferEarly && (phase === 'loading' || phase === 'measuring'))) && session && (
+      {(phase === 'resume' || phase === 'playing' || phase === 'buffering' || (prebufferEarly && phase === 'loading')) && session && (
         <div className={phase === 'resume' || phase === 'playing' ? 'vp-wrap' : 'vp-prebuffer'}>
           <VideoPlayer
             key={session.playSessionId}
