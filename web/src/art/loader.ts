@@ -22,6 +22,27 @@ export const scrollGate = new ScrollGate();
 /** decoded pictures kept on low-RAM clients (a Fire Stick's renderer is killed when decoded bitmaps pile up) */
 export const decodedLru = new DecodedLru<object>(isLowEnd() ? 160 : Infinity);
 
+let typing = false;
+let typingTimer: ReturnType<typeof setTimeout> | undefined;
+/** how long after the last letter poster downloads stay held (a Fire TV keyboard press comes every ~150-300 ms while spelling a word) */
+export const TYPING_HOLD_MS = 450;
+/**
+ * A letter was typed (Search): on a TV, hold poster downloads until typing pauses. Each letter swaps the results, and every swap
+ * started ~150 posters downloading and decoding on the stick's GPU (10 Dec trace: 20-25 % late frames while typing); the tiles of the
+ * word half typed are gone before their pictures land. Eager art and a couple of on-screen tiles (heldSlots) still load, and the rest
+ * start as soon as typing pauses, so the final results look the same.
+ */
+export function noteTyping(): void {
+  if (!isLowEnd()) return;
+  typing = true;
+  imageQueue.hold(true);
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(() => {
+    typing = false;
+    imageQueue.hold(scrollGate.fast);
+  }, TYPING_HOLD_MS);
+}
+
 let started = false;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 /** feed the gate from every scroll in the document; hold the queue while the page is being flung past */
@@ -32,7 +53,7 @@ export function startScrollWatch(): void {
   let lastNudge = 0;
   let target: EventTarget | null = null;
   const apply = (changed: boolean) => {
-    if (changed) imageQueue.hold(scrollGate.fast);
+    if (changed) imageQueue.hold(scrollGate.fast || typing);
   };
   const read = () => {
     raf = 0;
