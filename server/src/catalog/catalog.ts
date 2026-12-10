@@ -69,6 +69,7 @@ import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } fr
 import { Reach } from './reach';
 import { TmdbLogos } from '../images/logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from '../speed';
+import { span } from '../trace';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from '../pipeline/episodeget';
 import { ArrTruth, type TruthIndex } from '../arr/arrtruth';
 import { isUnreleased, tmdbUnreleased, unreleasedFrom } from '../../../shared/release-gate';
@@ -1698,12 +1699,12 @@ export class LiveCatalog {
   // ---------- search ----------
   async search(s: Session, q: string): Promise<SearchResults> {
     const parsed = parseQuery(q);
-    const facets = q.trim().length >= 2 ? await this.searchSvc.facetSpec(s, q.trim()).catch(() => null) : null;
+    const facets = q.trim().length >= 2 ? await span('facet', () => this.searchSvc.facetSpec(s, q.trim())).catch(() => null) : null;
     if (facets || (!isStructured(parsed) && q.trim().length >= 1)) {
       // plain words, themes, genres, "horror movies" ...: the v2 pipeline (whole library, every field, obtainable titles, themes), as many as one answer carries
       // the words as typed: facets were read above, and stripping a mood word off a title broke "the dark knight" into Crime · Thriller · "knight"
       const text = q;
-      const pg = await this.searchPage(s, { q: text, kind: facets ? undefined : parsed.kind, where: parsed.where, pageSize: LEGACY_SEARCH_MAX });
+      const pg = await span('page', () => this.searchPage(s, { q: text, kind: facets ? undefined : parsed.kind, where: parsed.where, pageSize: LEGACY_SEARCH_MAX }));
       const art = (xs: TitleSummary[]) => xs.map((t, i) => (i < 24 ? this.withLogo(t) : t));
       const top = pg.top?.type === 'title' ? { ...pg.top, title: this.withLogo(pg.top.title) } : pg.top;
       const topId = top?.type === 'title' ? top.title.id : '';
@@ -1728,7 +1729,7 @@ export class LiveCatalog {
         // facets first ("kdrama", "90s action", "tom hanks comedies"): one TMDB list under all of them, paged like any search. Words that may
         // be either ("the dark knight", "heat 1995") start the title search beside the check, so a title costs one round of lookups, not two
         if (!q.exact) {
-          const specP = this.searchSvc.facetSpec(s, text).catch(() => null);
+          const specP = span('facet', () => this.searchSvc.facetSpec(s, text)).catch(() => null);
           const titleP = SearchService.facetMaybe(text) ? this.titleSearch(s, q, text).then((v) => ({ v }), (e: unknown) => ({ e })) : null;
           const spec = await specP;
           if (spec) {
