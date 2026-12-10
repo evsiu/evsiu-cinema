@@ -333,6 +333,18 @@ The message now ends with the reason (the player asks the stream once after givi
 app through Cloudflare: open `https://media.evsiu.com/api/config` on that phone, `"via":"lan"` is right, `"via":"tunnel"` means its DNS isn't the
 NAS (§8.5). If it says Jellyfin couldn't produce the video, read Jellyfin's log for the transcode (`docker logs --since 15m <jellyfin container>`).
 
+## Faster play starts and jumps (Jellyfin ffmpeg wrapper)
+
+Jellyfin reads a stream-copy HLS play (every browser, phone and Safari on an MKV) at 10x real time from the first second, and probes
+Blu-ray files for 200 s. `deploy/truenas/jellyfin-ffmpeg/ffmpeg` lets the first 30 s read at full speed and probes 20 s when subtitles
+are left out; everything else passes through. Measured on the NAS (10 Dec 2026, real Jellyfin commands): first segment 0.9 -> 0.12 s
+(Wonka remux), 2.1 -> 0.35 s (Coco, DTS converted), 2.35 -> 2.15 s (4K tone-map); every segment decoded cleanly.
+
+    sudo MODE=dry   bash deploy/truenas/jellyfin-ffmpeg-install.sh   # show the change
+    sudo MODE=apply bash deploy/truenas/jellyfin-ffmpeg-install.sh   # install + restart Jellyfin (refuses while anyone plays)
+    sudo MODE=undo  bash deploy/truenas/jellyfin-ffmpeg-install.sh   # back to Jellyfin's own ffmpeg
+    touch /mnt/apps/appdata/jellyfin/evsiu-ffmpeg/off                 # instant pass-through, no restart (rm to re-enable)
+
 ## Rollback / recovery quick reference
 | Situation | Do |
 |---|---|
