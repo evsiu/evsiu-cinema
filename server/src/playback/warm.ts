@@ -289,7 +289,7 @@ export class Warmer {
     // bytes already local (RAM head store) are not read again: warming starts where they end
     const localEnd = startByte + Math.max(0, input.localBytes ?? 0);
     const job: Job = {
-      id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, playedSec: (startByte / Math.max(1, input.sizeBytes)) * input.durationSec, est: new ThroughputEstimator(0.35, 256 * 1024),
+      id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, playedSec: input.startSec, est: new ThroughputEstimator(0.35, 256 * 1024),
       bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(), fillInflight: [], filled: 0, reportedAt: 0, jumpedAt: 0,
       ranges: localEnd > startByte ? [[startByte, Math.min(input.sizeBytes, localEnd)]] : [],
     };
