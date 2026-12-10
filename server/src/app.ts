@@ -102,6 +102,7 @@ import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
+import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, withAudioRenditions } from './playback/audiohls';
 import { SubWindows } from './playback/subwindow';
 import { envNum } from './speed';
@@ -1728,6 +1729,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (!out) return reply.code(502).send({ error: 'Unexpected video segment layout', code: 'segment_layout' });
       pt.est.add(out.length, Math.max(1, Date.now() - started0));
       return reply.code(200).header('content-type', 'video/mp4').header('cache-control', upstream.headers.get('cache-control') ?? 'private, max-age=300').header('content-length', String(out.length)).send(out);
+    }
+    // Jellyfin's own master (a single-audio title): never offer a re-encode next to the copied picture (playback/copyvariant.ts)
+    if (upstream.ok && req.method === 'GET' && /(^|\/)master\.m3u8$/i.test(rest)) {
+      const text = keepCopyVariants(await upstream.text());
+      return reply.code(200).header('content-type', upstream.headers.get('content-type') ?? HLS_TYPE).header('cache-control', 'no-store').send(text);
     }
     const total = split && upstream.status === 206 ? Number((upstream.headers.get('content-range') ?? '').split('/')[1]) : NaN;
     // (a file no larger than the first range, or an unknown size: the first answer is the whole answer)

@@ -16,6 +16,7 @@
 // muxer re-based to the job's first sample (a track starting 0.5 s late played 0.5 s early). The encoder's priming lives
 // in an edit list that MSE ignores: it is baked into the fragment times and the edit list removed (server/src/playback/fmp4.ts),
 // and the picture's own presentation delay is added so sound lands on Jellyfin's video as every player shows it.
+import { keepCopyVariants } from './copyvariant';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -90,7 +91,7 @@ const quote = (s: string) => s.replace(/["\r\n]/g, ' ').trim();
  * of one rendition. Returns null when the master has no variant to attach to.
  */
 export function withAudioRenditions(master: string, renditions: AudioRendition[], selected: number, variantUrl: (rel: string) => string, audioUri: (index: number) => string, audioCodec = 'mp4a.40.2', channels = 2): string | null {
-  const lines = master.split(/\r?\n/);
+  const lines = keepCopyVariants(master).split(/\r?\n/);
   const out: string[] = [];
   let attached = false;
   const media = renditions.map((r) => {

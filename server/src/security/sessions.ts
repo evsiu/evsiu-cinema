@@ -231,6 +231,8 @@ export interface StoredPlayToken {
   itemId: string;
   playSessionId: string;
   head?: string;
+  /** per-play details learned after the token was issued (audio renditions, subtitle map), JSON: a BFF restart mid-film keeps them */
+  extra?: string;
 }
 
 /**
@@ -243,6 +245,12 @@ export class PlayTokenStore<T extends StoredPlayToken> {
   hydrate: (t: StoredPlayToken) => T = (t) => t as T;
   constructor(private db: DatabaseSync, installSecret: Buffer, private ttlMs: number, private now: () => number = Date.now) {
     this.db.exec(SCHEMA);
+    // added 10 Dec 2026: an older state DB lacks the column (a duplicate-column error means it is there already)
+    try {
+      this.db.exec('ALTER TABLE play_tokens ADD COLUMN extra TEXT');
+    } catch {
+      /* already there */
+    }
     // the row carries its session id sealed under the token (AAD = token): only the stream URL opens it
     this.seal = new TokenSeal(installSecret, 'play-token-session-v1');
   }
@@ -267,7 +275,7 @@ export class PlayTokenStore<T extends StoredPlayToken> {
         this.db.prepare('DELETE FROM play_tokens WHERE tok_hash = ?').run(sha(t));
         return undefined;
       }
-      e = { v: this.hydrate({ sid, itemId: String(r.item_id), playSessionId: String(r.play_session_id), head: r.head == null ? undefined : String(r.head) }), exp: Number(r.exp), written: Number(r.exp) - this.ttlMs };
+      e = { v: this.hydrate({ sid, itemId: String(r.item_id), playSessionId: String(r.play_session_id), head: r.head == null ? undefined : String(r.head), extra: r.extra == null ? undefined : String(r.extra) }), exp: Number(r.exp), written: Number(r.exp) - this.ttlMs };
       this.m.set(t, e);
     }
     const n = this.now();
@@ -284,6 +292,11 @@ export class PlayTokenStore<T extends StoredPlayToken> {
       }
     }
     return e.v;
+  }
+  /** store the per-play details learned after issue (see StoredPlayToken.extra); a token that is gone is left alone */
+  persist(t: string, extra: unknown): void {
+    if (!this.m.has(t)) return;
+    this.db.prepare('UPDATE play_tokens SET extra = ? WHERE tok_hash = ?').run(JSON.stringify(extra), sha(t));
   }
   take(t: string): T | undefined {
     const v = this.get(t);
