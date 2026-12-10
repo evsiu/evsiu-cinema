@@ -199,6 +199,31 @@ describe('search: facets', () => {
   });
 });
 
+describe('page-dwell fetch (Edison, 10 Dec 2026: a film page open ~5 s starts the fetch)', () => {
+  it('a released film not on the NAS is requested as the user; a show never is', async () => {
+    const n = fakes.calls.length;
+    const r = await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: { titleId: 'tmdb-movie-900771', dwell: true } });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toEqual({ action: 'started' });
+    const reqs = find(since(n), 'seerr', 'POST', '/api/v1/request');
+    expect(reqs.map((c) => c.body)).toEqual([{ mediaType: 'movie', mediaId: 900771, is4k: false }]);
+    const m = fakes.calls.length;
+    const tv = await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: { titleId: 'tmdb-tv-900304', dwell: true } });
+    expect(tv.json()).toEqual({ action: 'skipped', why: 'films only' });
+    expect(find(since(m), 'seerr', 'POST', '/api/v1/request')).toEqual([]);
+  });
+
+  it('the same film again is not asked twice, and a profile gets at most 6 an hour', async () => {
+    const n = fakes.calls.length;
+    const again = await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: { titleId: 'tmdb-movie-900771', dwell: true } });
+    expect((again.json() as { action: string }).action).toBe('skipped');
+    expect(find(since(n), 'seerr', 'POST', '/api/v1/request')).toEqual([]);
+    const out: string[] = [];
+    for (let i = 2; i <= 7; i++) out.push(((await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: { titleId: `tmdb-movie-90077${i}`, dwell: true } })).json() as { action: string }).action);
+    expect(out).toEqual(['started', 'started', 'started', 'started', 'started', 'skipped']);
+  });
+});
+
 describe('request → poll until available', () => {
   it('POST /request with exact body as the user', async () => {
     const n = fakes.calls.length;

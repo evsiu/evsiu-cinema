@@ -2326,6 +2326,45 @@ export class LiveCatalog {
     return episodeId ? this.episodeStatus(s, titleId, episodeId).catch(() => first) : first;
   }
 
+  /** per profile: when its page-dwell fetches started (the last hour) */
+  private dwellAt = new Map<string, number[]>();
+  /**
+   * Edison (10 Dec 2026, card): a film page open for about 5 s starts the film's fetch, so Play finds it on its way (search, check and
+   * grab are done by then). Films only, never a show; only one that is out and not on the NAS; at most DWELL_FETCH_PER_HOUR (6) per
+   * profile, so browsing does not fill the library. What is fetched and never started is removed by the janitor as before. Off with
+   * PAGE_DWELL_FETCH=off. Never throws for a refusal: the page fired and forgot it.
+   */
+  async dwellFetch(s: Session, titleId: string, audioLang?: string): Promise<{ action: 'started' | 'skipped'; why?: string }> {
+    const skip = (why: string) => ({ action: 'skipped' as const, why });
+    if ((process.env.PAGE_DWELL_FETCH ?? 'on').toLowerCase() === 'off') return skip('off');
+    const pid = parseTitleId(titleId);
+    if (!pid || pid.src !== 'tmdb' || pid.kind !== 'movie') return skip('films only');
+    if (!this.seerr) return skip('no Seerr');
+    if ((await this.tmdbIndex()).has(TmdbIndex.key('movie', pid.tmdbId))) return skip('already on the NAS');
+    if (this.recentAsks.has(`movie:${pid.tmdbId}`) && Date.now() - (this.recentAsks.get(`movie:${pid.tmdbId}`) ?? 0) < 3 * 3600_000) return skip('already asked for');
+    const d = (await this.seerrDetails('movie', pid.tmdbId, s.seerrUserId).catch(() => undefined)) as SeerrMovieDetails | undefined;
+    if (!d) return skip('no details');
+    if (!d.releaseDate || Date.parse(d.releaseDate) > Date.now()) return skip('not released yet');
+    const cap = envNumber(process.env.DWELL_FETCH_PER_HOUR, 6);
+    const t = Date.now();
+    const recent = (this.dwellAt.get(s.userId) ?? []).filter((x) => t - x < 3600_000);
+    if (recent.length >= cap) {
+      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.dwell', target: titleId, ok: false, detail: { why: 'hourly cap', cap } });
+      return skip('hourly cap');
+    }
+    recent.push(t);
+    this.dwellAt.set(s.userId, recent);
+    if (this.dwellAt.size > 200) this.dwellAt.delete(this.dwellAt.keys().next().value as string);
+    try {
+      await this.request(s, titleId, undefined, undefined, audioLang);
+    } catch (e) {
+      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.dwell', target: titleId, ok: false, detail: { error: (e as Error).message.slice(0, 120) } });
+      return skip('request refused');
+    }
+    this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.dwell', target: titleId, ok: true, detail: { title: d.title, ...(audioLang ? { audioLang } : {}), thisHour: recent.length } });
+    return { action: 'started' };
+  }
+
   /** the item reached Ready / failed: a later request for it is a new one, not a duplicate of the earlier click */
   forgetRequest(userId: string, titleId: string, episodeId?: string): void {
     this.requestOnce.forget(`req|${userId}|${titleId}||${episodeId ?? ''}`);
