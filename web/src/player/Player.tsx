@@ -1433,6 +1433,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const startGateAt = useRef<number | null>(null);
   const startGateTimer = useRef<ReturnType<typeof setTimeout>>();
   const holdsPlayback = () => holdPaused || adHold.current || adBreakRef.current || casting;
+  /** the hold (the "Resume?" prompt, a pre-buffer) as of now, for callbacks that outlive a render (an ad's end) */
+  const holdRef = useRef(holdPaused);
+  holdRef.current = holdPaused;
   const ensurePlaying = (why: string) => {
     const el = video.current;
     if (!el || !wantPlay.current || !mounted.current || leaving.current || !el.paused || el.ended || holdsPlayback()) return;
@@ -1589,6 +1592,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       setPlaying(false);
     } else {
       wantPlay.current = true; // a title (or a resumed one) starts by itself
+      if (adHold.current || adBreakRef.current) return; // an ad is up: the picture starts when it ends (resumeMain)
       v.play().catch((err: unknown) => {
         // the browser refused to start with sound (autoplay policy, e.g. after a navigation without a fresh tap): start muted and
         // give the sound back on the next touch / key, so a title still starts by itself like before
@@ -2224,6 +2228,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const resumeMain = async () => {
     const v = video.current;
     if (!v) return;
+    if (holdRef.current) return; // the "Resume?" prompt (or a pre-buffer) still holds the picture: it starts once that is answered
     const was = adMuted.current;
     adMuted.current = null;
     wantPlay.current = true; // the picture comes back after a break
@@ -2252,16 +2257,17 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   }, [adsOn, session.live, session.itemId, useAvPlay]); // eslint-disable-line react-hooks/exhaustive-deps
   // pre-roll: ONE ad before a film or episode, once per title (a recovery's fresh session keeps the same item and does not repeat it).
   // Never on a live channel: tuning in is not an ad break.
+  // (not while the "Resume?" prompt is up: the ad would play over the question; it runs once it is answered)
   useEffect(() => {
-    if (!adsOn || session.live || (settings.adsPre ?? 0) < 1 || !adMem.claimPreRoll(session.itemId)) return;
+    if (holdPaused || !adsOn || session.live || (settings.adsPre ?? 0) < 1 || !adMem.claimPreRoll(session.itemId)) return;
     adHold.current = true; // closed before the picture can start
     void startBreak('pre').then(() => {
       if (adBreakRef.current) return;
       adHold.current = false; // no ads in the folder (or it failed): carry on as if nothing happened
       const v = video.current;
-      if (v?.paused) void v.play().catch(() => undefined);
+      if (v?.paused && !holdRef.current) void v.play().catch(() => undefined);
     });
-  }, [session.itemId, adsOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [session.itemId, adsOn, holdPaused]); // eslint-disable-line react-hooks/exhaustive-deps
   // breaks every N minutes of a show or film, at planned seams (chapters, commercial markers), never in an intro or the credits
   // (shared/ad-breaks.ts). Seeking past a point counts it as taken, so nothing replays after a skip.
   const takenBreaks = { current: adMem.takenFor(session.itemId) };

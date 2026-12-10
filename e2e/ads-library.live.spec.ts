@@ -41,5 +41,10 @@ test('import a video, see it converted with its length and still, rename it, rem
   await renamed.getByTestId('ad-remove').click();
   await expect(renamed).toHaveCount(0);
   expect(await page.evaluate(async () => (await (await fetch('/api/ads')).json()).length)).toBe(0);
-  await ads.click(); // ads back off, as the suite expects
+  // ads back off, as the suite expects: wait for the (debounced) save to reach the server, or the next spec on this live-fake server
+  // inherits ads On (the player tests on the same shard then failed)
+  const saved = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes('/api/settings') && (r.postDataJSON() as { settings?: { ads?: boolean } } | null)?.settings?.ads === false);
+  await ads.click();
+  await expect(ads).toContainText('Off');
+  await saved;
 });
