@@ -1,5 +1,4 @@
 import { perfSnapshot, startPerfMetrics } from './app/perfmetrics';
-import { startJankProbe } from './app/jankProbe';
 import '@fontsource/jost/latin-300.css';
 import '@fontsource/jost/latin-400.css';
 import '@fontsource/jost/latin-500.css';
@@ -131,7 +130,7 @@ const doneWaiting = () => {
 };
 
 startPerfMetrics(); // from the first line of the launch: LCP / first picture / CLS / long tasks (Settings > About)
-startJankProbe(); // TV only: key -> frame latency and frame pacing after each D-pad press, summarised to the BFF log (app/jankProbe.ts)
+void import('./app/jankProbe').then((m) => m.startJankProbe()).catch(() => undefined); // own chunk, off the first-load path. TV only: key -> frame latency and frame pacing after each D-pad press, summarised to the BFF log (app/jankProbe.ts)
 Promise.all([createSource({ onWaiting }), detectCaps().catch(() => null)]).then(([source]) => {
   doneWaiting();
   if (source) return start(source);

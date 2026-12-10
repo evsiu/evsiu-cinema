@@ -16,6 +16,7 @@ const TITLES: [string, number][] = [
   ['Spider-Man', 90], ['Spider-Man: No Way Home', 200], ['Spider-Man: Into the Spider-Verse', 100], ['Evil Spiderman', 0.5], ['Batman', 60],
   ['The Batman', 150], ['Batmens', 0.4], ['The Lord of the Rings: The Fellowship of the Ring', 120], ['Reigns', 1], ['The Thing', 30],
   ['Percy Jackson and the Olympians', 150], ['Toy Story', 120], ['Frieren: Beyond Journey\'s End', 60], ['Friend', 0.5],
+  ['WALL·E', 60], ['X-Men', 40], ['La La Land', 70], ['Casablanca', 25], ['Money Heist (La Casa de Papel)', 120], ['Casa Blanca', 0.8], ['Blanca', 1],
 ];
 const dict = () => {
   const d = new SpellDict();
@@ -25,7 +26,7 @@ const dict = () => {
 
 describe('SpellDict: the word that was meant, weighted by popularity', () => {
   const d = dict();
-  const fix = (q: string) => d.correct(q)?.text ?? null;
+  const fix = (q: string) => d.correct(q)?.text.toLowerCase() ?? null;
   it('fixes words no title carries', () => {
     expect(fix('stranger thigns')).toBe('stranger things');
     expect(fix('hary potter')).toBe('harry potter');
@@ -41,9 +42,23 @@ describe('SpellDict: the word that was meant, weighted by popularity', () => {
   });
   it('a word only junk titles carry gives way to its popular twin (never a sure fix: the typed word exists)', () => {
     expect(fix('interstelar')).toBe('interstellar');
-    expect(fix('spiderman')).toBe('spider man');
+    // a short title typed without its space or mark comes back as written
+    expect(fix('spiderman')).toBe('spider-man');
     expect(fix('toystory')).toBe('toy story');
     expect(d.correct('interstelar')?.sure).toBe(false);
+  });
+  it('a short title typed without its space or mark is found ("walle", "xmen", "lalaland")', () => {
+    expect(fix('walle')).toBe('wall·e');
+    expect(fix('xmen')).toBe('x-men');
+    expect(fix('lalaland')).toBe('la la land');
+    expect(fix('wall e')).toBeNull();
+    expect(fix('la la land')).toBeNull();
+  });
+  it('one word typed as two ("casa blanca") is joined when the joined word names real titles', () => {
+    expect(fix('casa blanca')).toBe('casablanca');
+    expect(d.correct('casa blanca')?.sure).toBe(false);
+    // never the other way round: "spider man" is not the junk "spiderman"
+    expect(fix('spider man')).toBeNull();
   });
   it('leaves real words alone', () => {
     for (const q of ['frozen', 'the thing', 'interstellar', 'breaking bad', 'frieren', 'the office', 'spider-man']) expect(fix(q)).toBeNull();
@@ -83,14 +98,29 @@ const SEARCH: Record<string, unknown[]> = {
   interstelar: [mr(1, 'Interstelar', 0.6)],
   interstellar: [mr(2, 'Interstellar', 140)],
   spiderman: [mr(3, 'Evil Spiderman', 0.5)],
+  'spider-man': [mr(4, 'Spider-Man: No Way Home', 200), mr(5, 'Spider-Man', 90)],
   'spider man': [mr(4, 'Spider-Man: No Way Home', 200), mr(5, 'Spider-Man', 90)],
   'harry potter': [mr(6, 'Harry Potter and the Philosopher\'s Stone', 150)],
   frozen: [mr(7, 'Frozen', 100), mr(8, 'Frozen II', 80)],
   batmens: [mr(9, 'Batmens', 0.4)],
   batman: [mr(10, 'The Batman', 150), mr(11, 'Batman', 60)],
+  'casa blanca': [mr(12, 'Casa Blanca', 0.8)],
+  casablanca: [mr(13, 'Casablanca', 25)],
+  'karate kid': [mr(30, 'The Karate Kid', 40), mr(31, 'Karate Kid', 25)],
+  // TMDB's lookup: nothing for the squashed spelling, the film for its own; alternative titles; sequel numbers written two ways
+  walle: [],
+  'wall·e': [mr(20, 'WALL·E', 60)],
+  'live die repeat': [mr(21, 'Edge of Tomorrow', 16)],
+  'frozen 2': [mr(22, 'A Frozen Christmas 2', 1), mr(23, 'Frozen Stupid 2', 0.5), mr(8, 'Frozen II', 80)],
+  'e.t.': [mr(24, 'E.T.', 0.3), mr(25, 'E.T. the Extra-Terrestrial', 18)],
+  '기생충': [mr(26, 'Parasite', 38)],
+  // TMDB does not know Spain's title "Bajo la misma luna", only "La misma luna" (Under the Same Moon)
+  'la misma luna': [{ ...mr(29, 'Under the Same Moon', 2.4), originalTitle: 'La misma luna' }],
+  // "Dark" the series (and an obscure film) for a word that is also a mood
+  dark: [mr(27, 'Dark', 50), mr(28, 'Dark', 0.8)],
 };
 
-function service(spell = true) {
+function service(spell = true, extra: Record<string, unknown> = {}, library: unknown[] = []) {
   const asked = new Set<string>();
   const cs = {
     search: async (q: string) => (asked.add(q.toLowerCase()), page(SEARCH[q.toLowerCase()] ?? [])),
@@ -98,13 +128,14 @@ function service(spell = true) {
     searchCompany: async () => page([]),
     discoverMovies: async () => page([]),
     discoverTv: async () => page([]),
+    ...extra,
   };
   const d = dict();
   const ports: SearchPorts = {
-    jf: { libraryAll: async () => ({ items: [], total: 0, pages: 1, nonCatalog: 0 }) } as unknown as SearchPorts['jf'],
+    jf: { libraryAll: async () => ({ items: library, total: library.length, pages: 1, nonCatalog: 0 }) } as unknown as SearchPorts['jf'],
     cs: () => cs as unknown as ReturnType<SearchPorts['cs']>,
     tmdbIndex: async () => ({ has: () => true, get: () => undefined }) as unknown as Awaited<ReturnType<SearchPorts['tmdbIndex']>>,
-    mapSeerr: async (rs: (SeerrMovieResult | SeerrTvResult)[]) => rs.map((r) => ts(`tmdb-${r.mediaType}-${r.id}`, ('title' in r && r.title) || '', { popularity: r.popularity })),
+    mapSeerr: async (rs: (SeerrMovieResult | SeerrTvResult)[]) => rs.map((r) => ts(`tmdb-${r.mediaType}-${r.id}`, ('title' in r && r.title) || '', { popularity: r.popularity, ...((r as { originalTitle?: string }).originalTitle ? { originalTitle: (r as { originalTitle?: string }).originalTitle } : {}) })),
     kidsSafe: async (_s, x) => x,
     cacheDir: '/tmp/evsiu-search-spelling-test',
     ...(spell ? { spelling: { dict: d, ready: async () => undefined, learn: (t?: string, p?: number) => t && d.add(t, p) } } : {}),
@@ -127,9 +158,59 @@ describe('search with spelling: what was meant comes first', () => {
     expect(a.corrected).toBe('interstellar');
     expect(a.items[0]?.title).toBe('Interstellar');
     const b = await svc.search(sess, { q: 'spiderman' });
-    expect(b.corrected).toBe('spider man');
+    expect(b.corrected).toBe('Spider-Man');
     expect(b.items.map((t) => t.title)).toContain('Spider-Man');
     expect(b.items.map((t) => t.title)).not.toContain('Evil Spiderman');
+  });
+  it('a title typed as two words ("casa blanca") shows the one-word title', async () => {
+    const { svc } = service();
+    const pg = await svc.search(sess, { q: 'casa blanca' });
+    expect(pg.corrected).toBe('casablanca');
+    expect(pg.items[0]?.title).toBe('Casablanca');
+  });
+  it('a short title typed without its mark ("walle") shows that title', async () => {
+    const { svc } = service();
+    const pg = await svc.search(sess, { q: 'walle' });
+    expect(pg.corrected).toBe('WALL·E');
+    expect(pg.items[0]?.title).toBe('WALL·E');
+  });
+  it('an alternative or original-script title TMDB knows finds the film though no word matches', async () => {
+    const { svc } = service();
+    expect((await svc.search(sess, { q: 'live die repeat' })).items[0]?.title).toBe('Edge of Tomorrow');
+    expect((await svc.search(sess, { q: '기생충' })).items[0]?.title).toBe('Parasite');
+  });
+  it('a sequel number written either way is the same title ("frozen 2" = Frozen II)', async () => {
+    const { svc } = service();
+    expect((await svc.search(sess, { q: 'frozen 2' })).items[0]?.title).toBe('Frozen II');
+  });
+  it('an obscure title of exactly the typed name never leads a far better-known one with the same words', async () => {
+    const { svc } = service();
+    expect((await svc.search(sess, { q: 'e.t.' })).items[0]?.title).toBe('E.T. the Extra-Terrestrial');
+  });
+  it('a one-word title that is also a mood ("dark") is a title search: Dark the series first, not the dark-mood list', async () => {
+    // the mood's own TMDB keyword list answers with popular crime films, as it does live
+    const { svc } = service(true, {
+      searchKeyword: async (q: string) => page([{ id: 900 + q.length, name: q }]),
+      discoverMovies: async () => page([mr(40, 'Wildwood', 90), mr(41, 'Anatomy of a Fall', 70), mr(42, 'Se7en', 60)]),
+    });
+    expect(await svc.facetSpec(sess, 'dark')).toBeNull();
+    const dk = await svc.search(sess, { q: 'dark' });
+    expect(dk.items[0]?.title).toBe('Dark');
+  });
+  it('nothing for the whole title: the words less an extra first or last word are tried ("bajo la misma luna")', async () => {
+    const { svc } = service();
+    const pg = await svc.search(sess, { q: 'bajo la misma luna' });
+    expect(pg.items[0]?.title).toBe('Under the Same Moon');
+    expect(pg.corrected).toBe('la misma luna');
+  });
+  it('"In your library" lists only titles that hold the words: "karate kid" is not Inside Out 2 (a kid in its tags)', async () => {
+    const lib = (id: string, name: string, tags: string[], overview = '') => ({ Id: id, Name: name, Type: 'Movie', Tags: tags, Overview: overview, ProductionYear: 2024 });
+    const { svc } = service(true, {}, [lib('jf1', 'Inside Out 2', ['kid', 'emotions']), lib('jf2', 'Percy Jackson and the Olympians', ['kid', 'greek mythology']), lib('jf3', 'Cobra Kai', ['karate'])]);
+    const pg = await svc.search(sess, { q: 'karate kid' });
+    const titles = pg.items.map((t) => t.title);
+    expect(titles).toContain('The Karate Kid');
+    expect(titles).not.toContain('Inside Out 2');
+    expect(titles).not.toContain('Percy Jackson and the Olympians');
   });
   it('"Search instead" (exact) answers the words as typed', async () => {
     const { svc } = service();
@@ -154,15 +235,62 @@ describe('search with spelling: what was meant comes first', () => {
 });
 
 describe('SpellDict while typing', () => {
-  it('a word still being typed is left alone when it begins a popular title word', () => {
+  it('a word still being typed is completed to the best-known word or title it begins (a proposal, never sure)', () => {
     const d = dict();
-    expect(d.correct('interst')).toBeNull();
-    expect(d.correct('stranger thi')).toBeNull();
-    expect(d.correct('breaki')).toBeNull();
+    expect(d.correct('interst')).toEqual({ text: 'interstellar', sure: false });
+    expect(d.correct('stranger thi')?.text).toBe('Stranger Things');
+    expect(d.correct('breaki')?.text).toBe('breaking');
     // ... but a finished typo is fixed even when some obscure word starts with it
     d.add('Haryana Diaries', 0.3);
     expect(d.correct('hary potter')?.text).toBe('harry potter');
     expect(d.correct('hary')?.text).toBe('harry');
+  });
+});
+
+describe('SpellDict: one or two letters off', () => {
+  const d = dict();
+  d.add('Breaking in Badly', 2);
+  d.add('Avatar', 400);
+  d.add('Waman Avtar', 1);
+  d.add('Ram-Avtar', 2);
+  d.add('Titanic', 100);
+  d.add('Titans', 40);
+  d.add('The Dark Knight', 150);
+  d.add('Dark Night', 0.7);
+  d.add('Forrest Gump', 90);
+  d.add('Jurassic Park', 80);
+  d.add('Game of Thrones', 300);
+  d.add('Margot Robbie', 40);
+  d.add('Fight Club', 70);
+  const fix = (q: string) => d.correct(q)?.text ?? null;
+  it('a whole title a letter or two off, even when every typed word is a real word', () => {
+    expect(fix('breakin bad')).toBe('Breaking Bad');
+    expect(fix('the dark night')).toBe('The Dark Knight');
+    expect(fix('dark night')).toBe('The Dark Knight');
+    expect(fix('forest gump')).toBe('Forrest Gump');
+    expect(fix('jurassic prk')).toBe('Jurassic Park');
+    expect(fix('gam of thrones')).toBe('Game of Thrones');
+    expect(fix('game of trones')).toBe('Game of Thrones');
+    expect(fix('fight clb')).toBe('Fight Club');
+    expect(fix('margot robie')).toBe('Margot Robbie');
+  });
+  it('a real word one slip from a far better-known one; equal distance prefers keeping every typed letter', () => {
+    expect(fix('avtar')).toBe('avatar');
+    expect(fix('titanc')).toBe('titanic');
+  });
+  it('the words of a real title stay as typed', () => {
+    for (const q of ['breaking bad', 'the dark knight', 'game of thrones', 'avatar', 'titans', 'fight club']) expect(fix(q)).toBeNull();
+  });
+  it('dotted and starred titles with a typo ("la confiential" is L.A. Confidential)', () => {
+    d.add('L.A. Confidential', 40);
+    d.add('S.W.A.T.', 60);
+    d.add('Confidential Assignment', 5);
+    expect(fix('la confiential')).toBe('L.A. Confidential');
+    expect(fix('la confidential')).toBe('L.A. Confidential');
+    expect(fix('swat')).toBe('S.W.A.T.');
+  });
+  it('the start of a title while its last word is typed', () => {
+    expect(fix('game of thr')).toBe('Game of Thrones');
   });
 });
 
@@ -173,7 +301,7 @@ describe('SpellDict learning', () => {
     expect(d.correct('wednesdya')).toBeNull();
     d.add('Wednesday', 200);
     expect(d.correct('wednesdya')?.text).toBe('wednesday');
-    expect(d.correct('wednes')).toBeNull();
+    expect(d.correct('wednes')?.text).toBe('wednesday');
   });
 });
 

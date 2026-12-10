@@ -1,12 +1,20 @@
 // Typo-tolerant string matching. Pure, no deps.
 
+// letters with no accent to strip that people type as plain Latin ("Søren" = "soren", "Straße" = "strasse")
+const LATIN = 'ø o æ ae œ oe ß ss ł l đ d ð d þ th ı i'.split(' ');
+/**
+ * Lower case, accents off, punctuation to spaces. Letters of every script stay (기생충, 千と千尋の神隠し, Бригада): a title typed in its own
+ * script must match its original title. Composed again after the accents come off, so Hangul and kana keep their usual form.
+ */
 export function normalize(s: string): string {
   return s
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
     .toLowerCase()
+    .replace(/[øæœßłđðþı]/g, (c) => LATIN[LATIN.indexOf(c) + 1])
     .replace(/&/g, ' and ')
-    .replace(/[^a-z0-9'\- ]+/g, ' ')
+    .replace(/[^\p{L}\p{N}'’\- ]+/gu, ' ')
     .replace(/['’]/g, '')
     .replace(/\s+/g, ' ')
     .trim();

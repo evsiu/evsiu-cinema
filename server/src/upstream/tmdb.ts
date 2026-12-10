@@ -1,7 +1,13 @@
 // TMDB read-only client for the filters Seerr's discover routes don't pass on: origin country ("British", "Korean"), several original
 // languages at once, companies on series, people. Needs the free TMDB read-access token (TMDB_READ_TOKEN, the same one title logos use);
 // without it search falls back to Seerr's discover (original language only). Results come back in Seerr's shape so every mapper is shared.
+import { Agent, fetch as ufetch } from 'undici';
 import type { SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvResult } from './seerr';
+
+// TMDB answers a warm connection in ~45 ms but a new one costs a TLS handshake (~150-300 ms from the NAS, measured 10 Dec). Node's default
+// drops an idle connection after 4 s, so most searches paid it: keep a few connections open for a minute between searches.
+const keepAlive = new Agent({ keepAliveTimeout: 60_000, keepAliveMaxTimeout: 120_000, connections: 8 });
+const tmdbFetch = ((url: string | URL, init?: RequestInit) => ufetch(url, { ...(init as object), dispatcher: keepAlive } as Parameters<typeof ufetch>[1])) as unknown as typeof fetch;
 
 type Raw = Record<string, unknown>;
 
@@ -20,7 +26,7 @@ export function tmdbToSeerr(r: Raw, media?: 'movie' | 'tv'): SeerrResult | null 
 
 export class TmdbClient {
   private cache = new Map<string, { at: number; v: unknown }>();
-  constructor(private token: string, private base = 'https://api.themoviedb.org/3', private fetchImpl: typeof fetch = fetch, private ttlMs = 10 * 60_000) {}
+  constructor(private token: string, private base = 'https://api.themoviedb.org/3', private fetchImpl: typeof fetch = tmdbFetch, private ttlMs = 10 * 60_000) {}
 
   private async get<T>(path: string, q: Record<string, string | number | undefined>): Promise<T> {
     const url = new URL(`${this.base}${path}`);

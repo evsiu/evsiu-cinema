@@ -29,7 +29,7 @@ import { upNextRow, withoutKnownShows } from '../../../shared/upnext';
 import { correctQuery } from '../../../shared/search/fuzzy';
 import { Spelling } from './spelling';
 import { discoverParams, discoverParamsFromQuery } from '../../../shared/search/discover';
-import { describeQuery, parseQuery } from '../../../shared/search/parse';
+import { parseQuery } from '../../../shared/search/parse';
 import { personScore, rankAndGroup } from '../../../shared/search/rank';
 import { classifyCredit, dateCredit, isNonFiction, knownFor as knownForCredits, labelOfDepartment, mergeSameRole, pickTitleCrew, posthumousClass, sortCredits, summarizePerson, type CreditClass } from '../../../shared/people';
 import { tmdbCombinedCredits } from '../upstream/tmdb-credits';
@@ -234,7 +234,49 @@ export const READY_ROW_MAX = 60;
 export const LEGACY_SEARCH_MAX = 120;
 
 /** a query with person / decade / year / runtime / 4K / sort parts: answered by discover filters (the structured path), not the text index */
-const isStructured = (p: ReturnType<typeof parseQuery>): boolean => !!p.person || !!p.decade || !!p.year || !!p.yearFrom || !!p.yearTo || !!p.maxRuntime || !!p.minRuntime || !!p.is4k || !!p.sort;
+// a bare year ("1917", "2012") is a film title, not a filter
+/**
+ * A title and its year ("casablanca 1942", "dune 2021", "the matrix 1999"): the title's own search with that year's titles first. Never an
+ * exact-year filter: TMDB dates a film by its first wide release (Casablanca premiered 1942 and is listed 1943), so a year filter hid it.
+ */
+export const titleYear = (p: ReturnType<typeof parseQuery>, now = new Date()): { text: string; year?: number } | null => {
+  if (!p.year || !p.text.trim() || p.decade || p.yearFrom || p.yearTo || p.person || p.genres.length || p.runtime || p.maxRuntime || p.minRuntime || p.is4k || p.sort) return null;
+  // a number that leads the words or is years away is part of the title ("2001: A Space Odyssey", "Blade Runner 2049"), not its year
+  if (new RegExp(`^\\s*${p.year}\\b`).test(p.raw) || p.year > now.getFullYear() + 2) return { text: p.raw.trim() };
+  const text = p.raw.replace(new RegExp(`\\b(?:(?:in|from)\\s+)?${p.year}\\b`, 'i'), ' ').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+  return text ? { text, year: p.year } : null;
+};
+
+// how a release is described rather than what it is called: "... extended edition", "director's cut", "remastered", "4k", "1080p"
+const EDITION = /\b(?:(?:extended|special|anniversary|collector'?s|ultimate|definitive|criterion|theatrical|unrated|uncut|remastered|imax)(?:\s+(?:edition|cut|version))?|director'?s\s+cut|final\s+cut|(?:special\s+)?edition)\b/gi;
+const QUALITY = /\b(?:4k|uhd|hdr10\+?|hdr|dolby\s+vision|dv|2160p|1080p|720p|blu-?ray|bluray|remux|web-?dl|x26[45]|hevc|atmos)\b/gi;
+/**
+ * A title typed with how the release is described ("the lord of the rings the fellowship of the ring extended edition 2001 4k"): those words
+ * off. Edition words always go; quality words only when what is left reads as a title (no genre, person or sort): "4k action" stays a filter.
+ */
+export function cleanTitleQuery(raw: string): string | null {
+  let t = raw.replace(EDITION, ' ').replace(/\s+/g, ' ').trim().replace(/\s+(?:the|a|an)$/i, '');
+  const noQ = t.replace(QUALITY, ' ').replace(/\s+/g, ' ').trim();
+  if (noQ !== t && noQ) {
+    const p = parseQuery(noQ);
+    if (p.text.trim().split(' ').length >= 2 && !p.genres.length && !p.person && !p.sort && !p.kind) t = noQ;
+  }
+  return t && t !== raw.trim() ? t : null;
+}
+/** a page with the titles from (about) `year` first, and the top hit moved to the same title's film of that year */
+export function yearFirst(pg: SearchPage, year: number): SearchPage {
+  const near = (t: TitleSummary): boolean => !!t.year && Math.abs(t.year - year) <= 1;
+  const items = [...pg.items.filter(near), ...pg.items.filter((t) => !near(t))];
+  let top = pg.top;
+  if (top?.type === 'title' && !near(top.title)) {
+    const name = top.title.title.toLowerCase();
+    const twin = items.find((t) => near(t) && t.title.toLowerCase() === name);
+    if (twin) top = { ...top, title: twin };
+  }
+  return { ...pg, items, top };
+}
+
+const isStructured = (p: ReturnType<typeof parseQuery>): boolean => !/^\s*(19|20)\d\d\s*$/.test(p.raw) && !titleYear(p) && (!!p.person || !!p.decade || !!p.year || !!p.yearFrom || !!p.yearTo || !!p.maxRuntime || !!p.minRuntime || !!p.is4k || !!p.sort);
 
 /** Seerr's watchlist row says `mediaType` (code) or `type` (OpenAPI) */
 const watchlistKind = (w: SeerrWatchlistItem): 'movie' | 'tv' => w.mediaType ?? (w.type === 'tv' || w.type === 'show' ? 'tv' : 'movie');
@@ -313,7 +355,7 @@ export class LiveCatalog {
     let tmdbClient: TmdbClient | undefined;
     this.searchSvc = new SearchService({
       spelling: this.spelling,
-      tmdb: () => (cfg.tmdbReadToken ? (tmdbClient ??= new TmdbClient(cfg.tmdbReadToken, cfg.tmdbApiBase, fetchImpl)) : null),
+      tmdb: () => (cfg.tmdbReadToken ? (tmdbClient ??= new TmdbClient(cfg.tmdbReadToken, cfg.tmdbApiBase, fetchImpl === globalThis.fetch ? undefined : fetchImpl)) : null),
       jf, cs: () => this.cs, tmdbIndex: () => this.tmdbIndex(), cacheDir: cfg.cacheDir,
       notAvailable: (ts) => (onlyAvailable() ? this.findable.knownMissing(ts) : new Set<string>()), warm: (ts) => { if (onlyAvailable()) this.findable.warm(ts); }, confirmed: (ts) => this.findable.confirmed(ts),
       providers: () => (this.merged ? (this.merged.providers() as Promise<Record<string, number[]>>) : Promise.resolve({})), region: cfg.catalog.region,
@@ -1610,13 +1652,14 @@ export class LiveCatalog {
     const facets = q.trim().length >= 2 ? await this.searchSvc.facetSpec(s, q.trim()).catch(() => null) : null;
     if (facets || (!isStructured(parsed) && q.trim().length >= 1)) {
       // plain words, themes, genres, "horror movies" ...: the v2 pipeline (whole library, every field, obtainable titles, themes), as many as one answer carries
-      const text = facets ? q : parsed.isNatural && parsed.text ? parsed.text : q;
+      // the words as typed: facets were read above, and stripping a mood word off a title broke "the dark knight" into Crime · Thriller · "knight"
+      const text = q;
       const pg = await this.searchPage(s, { q: text, kind: facets ? undefined : parsed.kind, where: parsed.where, pageSize: LEGACY_SEARCH_MAX });
       const art = (xs: TitleSummary[]) => xs.map((t, i) => (i < 24 ? this.withLogo(t) : t));
       const top = pg.top?.type === 'title' ? { ...pg.top, title: this.withLogo(pg.top.title) } : pg.top;
       const topId = top?.type === 'title' ? top.title.id : '';
       return {
-        query: q, interpretation: facets ? pg.interpretation : parsed.isNatural ? describeQuery(parsed) : undefined, corrected: pg.corrected, top, people: pg.people ?? [],
+        query: q, interpretation: facets ? pg.interpretation : undefined, corrected: pg.corrected, top, people: pg.people ?? [],
         movies: art(pg.items.filter((t) => t.kind === 'movie' && t.id !== topId)), shows: art(pg.items.filter((t) => t.kind === 'show' && t.id !== topId)),
         genres: pg.genres ?? [], places: pg.places, totals: { movies: pg.counts.movies, shows: pg.counts.shows, library: pg.counts.library, available: pg.counts.available },
       };
@@ -1630,13 +1673,23 @@ export class LiveCatalog {
     try {
       const text = (q.q ?? '').trim();
       if (!q.theme && text) {
-        // facets first ("kdrama", "90s action", "tom hanks comedies"): one TMDB list under all of them, paged like any search
+        // a release description ("extended edition", "4k") is not part of what to look for
+        const clean = q.exact ? null : cleanTitleQuery(text);
+        if (clean) return { ...(await this.searchPage(s, { ...q, q: clean })), query: text };
+        // facets first ("kdrama", "90s action", "tom hanks comedies"): one TMDB list under all of them, paged like any search. Words that may
+        // be either ("the dark knight", "heat 1995") start the title search beside the check, so a title costs one round of lookups, not two
         if (!q.exact) {
-          const spec = await this.searchSvc.facetSpec(s, text).catch(() => null);
+          const specP = this.searchSvc.facetSpec(s, text).catch(() => null);
+          const titleP = SearchService.facetMaybe(text) ? this.titleSearch(s, q, text).then((v) => ({ v }), (e: unknown) => ({ e })) : null;
+          const spec = await specP;
           if (spec) return await this.searchSvc.facetSearch(s, q, spec);
+          if (titleP) {
+            const r = await titleP;
+            if ('e' in r) throw r.e;
+            return r.v;
+          }
         }
-        const parsed = parseQuery(text);
-        if (isStructured(parsed)) return pageFromLegacy(await this.searchStructured(s, text), q);
+        return await this.titleSearch(s, q, text);
       }
       return await this.searchSvc.search(s, q);
     } catch (e) {
@@ -1644,6 +1697,18 @@ export class LiveCatalog {
       if (sc) throw new HttpError(sc, (e as Error).message);
       throw e;
     }
+  }
+
+  /** words that are not facets: a title and its year, a structured phrase ("movies with tom hanks"), or the word search with spelling */
+  private async titleSearch(s: Session, q: SearchQuery, text: string): Promise<SearchPage> {
+    const parsed = parseQuery(text);
+    const ty = titleYear(parsed);
+    if (ty) {
+      const pg = await this.searchSvc.search(s, { ...q, q: ty.text }, { facets: false });
+      return ty.year ? yearFirst(pg, ty.year) : pg;
+    }
+    if (isStructured(parsed)) return pageFromLegacy(await this.searchStructured(s, text), q);
+    return await this.searchSvc.search(s, q, { facets: false });
   }
 
   /** person / decade / year / runtime / 4K / sort phrases: the discover-filter path (people's filmographies, "90s sci-fi") */

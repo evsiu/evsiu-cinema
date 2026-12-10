@@ -166,8 +166,11 @@ describe('search', () => {
     const n = fakes.calls.length;
     await app.inject({ method: 'GET', url: `/api/search?q=${encodeURIComponent('90s sci-fi')}`, headers: H() });
     const qs = find(since(n), 'seerr', 'GET', /^\/api\/v1\/discover\/(movies|tv)$/).map((c) => c.query);
-    expect(qs).toContainEqual({ genre: '878', primaryReleaseDateGte: '1990-01-01', primaryReleaseDateLte: '1999-12-31', sortBy: 'popularity.desc', voteCountGte: '10', page: '1' });
-    expect(qs).toContainEqual({ genre: '10765', firstAirDateGte: '1990-01-01', firstAirDateLte: '1999-12-31', sortBy: 'popularity.desc', voteCountGte: '5', page: '1' });
+    // popular now and best known, side by side; only titles enough people rated
+    for (const sortBy of ['popularity.desc', 'vote_count.desc']) {
+      expect(qs).toContainEqual({ genre: '878', primaryReleaseDateGte: '1990-01-01', primaryReleaseDateLte: '1999-12-31', sortBy, voteCountGte: '40', page: '1' });
+      expect(qs).toContainEqual({ genre: '10765', firstAirDateGte: '1990-01-01', firstAirDateLte: '1999-12-31', sortBy, voteCountGte: '15', page: '1' });
+    }
   });
 });
 
@@ -180,6 +183,13 @@ describe('search: facets', () => {
     expect(qs.every((q) => q.language === 'ko' && q.genre === '18')).toBe(true);
     expect(r.corrected).toBeUndefined();
     expect(r.interpretation).toBe('K-drama');
+  });
+  it('"the dark knight" is a title search: a mood word inside a title never pulls in a whole genre', async () => {
+    const n = fakes.calls.length;
+    await app.inject({ method: 'GET', url: `/api/search?q=${encodeURIComponent('the dark knight')}`, headers: H() });
+    const calls = since(n);
+    expect(find(calls, 'seerr', 'GET', /^\/api\/v1\/discover\/(movies|tv)$/).filter((c) => c.query.genre)).toHaveLength(0);
+    expect(find(calls, 'seerr', 'GET', '/api/v1/search').map((c) => c.query.query)).toContain('the dark knight');
   });
   it('"horror comedy" asks for both genres at once (AND), not either word', async () => {
     const n = fakes.calls.length;
