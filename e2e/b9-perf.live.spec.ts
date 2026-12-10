@@ -38,6 +38,8 @@ test.describe('launch speed', () => {
     expect(kb('Script')).toBeLessThanOrEqual(560);
     expect(kb('Stylesheet')).toBeLessThanOrEqual(120);
     expect(kb('Font')).toBeLessThanOrEqual(100);
+    // requests: the idle prefetch takes only the pages Home opens straight into (Movies/TV, a title, the player, search); My List / Sports,
+    // Settings and Live load on their tab's focus dwell. Measured 114 on 10 Dec after that change (145 before it)
     expect(n).toBeLessThanOrEqual(130);
 
     // the hero URL the first launch ended up requesting is remembered for the next one

@@ -54,6 +54,8 @@ export interface WarmConfig {
   fillAfterSec?: number;
   /** a jump pauses the fill this long, so the new position's own reads have the line to themselves */
   fillPauseMs?: number;
+  /** a play with no progress report for this long (an app killed without a stop, a script, a long pause) stops filling; the next report restarts it */
+  fillIdleMs?: number;
 }
 
 export function warmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WarmConfig {
@@ -71,6 +73,7 @@ export function warmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WarmCon
     fillMaxBytes: Number(env.WARM_FILL_MAX_GB ?? 24) * 1e9,
     fillAfterSec: Number(env.WARM_FILL_AFTER_SEC ?? 90),
     fillPauseMs: Number(env.WARM_FILL_PAUSE_SEC ?? 10) * 1000,
+    fillIdleMs: Number(env.WARM_FILL_IDLE_MIN ?? 10) * 60_000,
     // the model says ~170 Mbps; the NAS measured 48-67 Mbps for one cold stream and no gain from more (2026-10-31), so the
     // starting estimate (used until the first real measurement) is capped: a too-hopeful prior starts playback early and stalls
     priorMbps: Math.min(usenetIngestMbps(Number(env.LINE_MBPS ?? 223) * 0.8, { conns: Number(env.USENET_CONNECTIONS ?? 20) }), Number(env.WARM_PRIOR_CAP_MBPS ?? 60)),
@@ -150,6 +153,8 @@ interface Job {
   filling?: boolean;
   fillInflight: [number, number][];
   filled: number;
+  /** when the last progress report came (0 = none yet: the play's start counts) */
+  reportedAt: number;
   jumpedAt: number;
 }
 
@@ -179,6 +184,9 @@ export function resumeFrom(r: [number, number][], played: number, align: number)
   for (const x of r) if (played >= x[0] && played < x[1]) return x[1];
   return Math.max(0, Math.floor(played / align) * align);
 }
+
+/** how far ahead of the playhead a media request may be and still be the player's own buffering (hls.js / Media3 hold up to ~150 s) */
+const JUMP_AHEAD_SEC = 180;
 
 export class Warmer {
   private jobs = new Map<string, Job>();
@@ -265,7 +273,7 @@ export class Warmer {
     const localEnd = startByte + Math.max(0, input.localBytes ?? 0);
     const job: Job = {
       id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, est: new ThroughputEstimator(0.35, 256 * 1024),
-      bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(), fillInflight: [], filled: 0, jumpedAt: 0,
+      bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(), fillInflight: [], filled: 0, reportedAt: 0, jumpedAt: 0,
       ranges: localEnd > startByte ? [[startByte, Math.min(input.sizeBytes, localEnd)]] : [],
     };
     this.jobs.set(id, job);
@@ -378,9 +386,16 @@ export class Warmer {
   /** Probe packet sizes for the newly cached stretch (≥ 60 s of content at a time). */
   private async maybeProbe(job: Job): Promise<void> {
     const prober = this.deps.probe ?? (this.cfg.ffprobe ? ffprobePackets(this.cfg.ffprobe) : null);
-    if (!prober || job.probing) return;
+    // the bins describe the stretch from the start position on, for the start plan: after a jump they serve nothing, and the
+    // read-ahead's offset then sits past a gap, which the probe read as cached (10 Dec: ffprobe pulled up to 407 MB of uncached
+    // Usenet data around the jump target while the player waited)
+    if (!prober || job.probing || job.jumpedAt) return;
     const bytesPerSec = Math.max(1, (job.input.avgMbps * 1e6) / 8);
-    const cachedToSec = job.offset >= job.input.sizeBytes ? job.input.durationSec : Math.min(job.input.durationSec, job.input.startSec + (job.offset - job.startByte) / bytesPerSec);
+    const fromByte = job.startByte + Math.max(0, job.probedToSec - job.input.startSec) * bytesPerSec;
+    // only the stretch actually held: the range that contains the next byte to probe
+    const held = job.ranges.find((x) => fromByte >= x[0] && fromByte < x[1]);
+    if (!held) return;
+    const cachedToSec = held[1] >= job.input.sizeBytes ? job.input.durationSec : Math.min(job.input.durationSec, job.input.startSec + (held[1] - job.startByte) / bytesPerSec);
     const span = Math.floor((cachedToSec - job.probedToSec) / this.cfg.binSec) * this.cfg.binSec;
     if (span < 60 && cachedToSec < job.input.durationSec) return;
     if (span <= 0) return;
@@ -439,6 +454,9 @@ export class Warmer {
   /** how long a fill reader waits before its next read; 0 = go, null = the fill is finished */
   private fillWait(job: Job): number | null {
     if (job.abort.signal.aborted) return null;
+    // nobody is reporting this play any more (no stop came: Night at the Museum 2 was filled to the last byte 11 min after its
+    // script ended, 10 Dec, evicting other titles from the 60 GB cache)
+    if (this.now() - (job.reportedAt || job.startedAt) > (this.cfg.fillIdleMs ?? 600_000)) return null;
     // memory pressure: no fill at all, the read-ahead alone keeps playback going
     if (this.mem && !this.mem.prefetch) return 2000;
     const pause = (this.cfg.fillPauseMs ?? 10_000) - (this.now() - job.jumpedAt);
@@ -495,6 +513,21 @@ export class Warmer {
     return this.jobs.get(id)?.filled ?? 0;
   }
 
+  /**
+   * A media request for `sec` reached the stream proxy. The player's own report of a jump comes only after the jump's data
+   * has arrived (the web player reports 0.7 s after 'seeked', else on its 10 s tick: 1.2-6.5 s late on 10 Dec), so the
+   * read-ahead and fill kept pulling the old stretch while the new one waited. A request far from the playhead is the jump:
+   * treat it as the report. Requests just ahead of the playhead are the player's normal buffering and change nothing.
+   */
+  requestAt(id: string, sec: number): void {
+    const j = this.jobs.get(id);
+    if (!j || !Number.isFinite(sec) || sec < 0) return;
+    const playedSec = (j.playedByte / Math.max(1, j.input.sizeBytes)) * j.input.durationSec;
+    const ahead = sec - playedSec;
+    if (ahead >= -5 && ahead <= JUMP_AHEAD_SEC) return;
+    this.position(id, sec);
+  }
+
   /** Progress reports move the play position (warming may then run further ahead). */
   position(id: string, positionSec: number): void {
     const j = this.jobs.get(id);
@@ -503,13 +536,12 @@ export class Warmer {
     // forward progress never moves the playhead behind the start, but a real seek BACK before it must (the read-ahead follows it there)
     const before = j.playedByte;
     j.playedByte = Math.max(0, played);
+    j.reportedAt = this.now();
     j.wake?.();
     const jumped = Math.abs(j.playedByte - before) > Math.max(48 * 1024 * 1024, ((j.input.avgMbps * 1e6) / 8) * 45);
-    if (jumped) {
-      j.jumpedAt = this.now();
-      // a big file's fill window follows the playhead: start the fill again if it had finished its old window
-      void this.fill(j);
-    }
+    if (jumped) j.jumpedAt = this.now();
+    // a big file's fill window follows the playhead, and a fill that stopped while nobody reported goes on: start it again (a running one is left alone)
+    void this.fill(j);
     if (!jumped && j.playedByte >= j.startByte) return;
     // a jump (either way): keep reading just beyond the playhead's covered stretch instead of where the old position left off
     const next = resumeFrom(j.ranges, j.playedByte, this.cfg.chunkBytes);

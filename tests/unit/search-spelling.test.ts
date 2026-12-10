@@ -54,6 +54,12 @@ describe('SpellDict: the word that was meant, weighted by popularity', () => {
     expect(fix('wall e')).toBeNull();
     expect(fix('la la land')).toBeNull();
   });
+  it('a typed number is a sequel, never a slip ("rocky 4" is not Rocky V, "godfather 2" is not The Godfather)', () => {
+    const n = new SpellDict();
+    for (const [t, p] of [['Rocky IV', 9.3], ['Rocky V', 7.2], ['The Godfather', 53], ['The Godfather Part II', 30]] as [string, number][]) n.add(t, p);
+    expect(n.correct('rocky 4')).toBeNull();
+    expect(n.correct('godfather 2')).toBeNull();
+  });
   it('one word typed as two ("casa blanca") is joined when the joined word names real titles', () => {
     expect(fix('casa blanca')).toBe('casablanca');
     expect(d.correct('casa blanca')?.sure).toBe(false);
@@ -117,7 +123,13 @@ const SEARCH: Record<string, unknown[]> = {
   // TMDB does not know Spain's title "Bajo la misma luna", only "La misma luna" (Under the Same Moon)
   'la misma luna': [{ ...mr(29, 'Under the Same Moon', 2.4), originalTitle: 'La misma luna' }],
   // "Dark" the series (and an obscure film) for a word that is also a mood
-  dark: [mr(27, 'Dark', 50), mr(28, 'Dark', 0.8)],
+  // as TMDB answers live: a far more popular title that holds the word first, then the exact ones (one well known, one obscure)
+  dark: [mr(32, 'Dark Shadows', 180), mr(27, 'Dark', 50), mr(28, 'Dark', 0.8)],
+  heat: [mr(33, 'WWE Heat', 79), mr(34, 'Heat', 22.7), mr(35, 'The Heat', 7.3), mr(37, 'Heat', 0.5)],
+  'godfather 2': [mr(240, 'The Godfather', 53), mr(241, 'Il rombo di un pugno - parte III', 0.2), mr(242, 'The Godfather', 0.8), mr(243, 'The Godfather Part II', 30)],
+  'la chica del tren': [mr(38, 'The Girl on the Train', 10)],
+  'la chica del': [mr(39, 'La chica del teibol', 2)],
+  'chica del tren': [mr(39, 'La chica del teibol', 2)],
 };
 
 function service(spell = true, extra: Record<string, unknown> = {}, library: unknown[] = []) {
@@ -196,12 +208,29 @@ describe('search with spelling: what was meant comes first', () => {
     expect(await svc.facetSpec(sess, 'dark')).toBeNull();
     const dk = await svc.search(sess, { q: 'dark' });
     expect(dk.items[0]?.title).toBe('Dark');
+    expect(dk.items[0]?.popularity).toBe(50);
   });
-  it('nothing for the whole title: the words less an extra first or last word are tried ("bajo la misma luna")', async () => {
+  it('a sequel number typed as a digit leads with that sequel ("godfather 2" = The Godfather Part II)', async () => {
     const { svc } = service();
+    expect((await svc.search(sess, { q: 'godfather 2' })).items[0]?.title).toBe('The Godfather Part II');
+  });
+  it('a well-known exact title leads a more popular one that only holds the word ("heat": Heat, not WWE Heat)', async () => {
+    const { svc } = service();
+    expect((await svc.search(sess, { q: 'heat' })).items[0]?.title).toBe('Heat');
+  });
+  it('nothing that reads like the whole title: the words less an extra first or last word are tried ("bajo la misma luna" found only Coco)', async () => {
+    // live, the typed words found only Coco, a library title, by its plot
+    const coco = { Id: 'jf9', Name: 'Coco', Type: 'Movie', Tags: [], Overview: 'Miguel, bajo la misma luna de los muertos', ProductionYear: 2017 };
+    const { svc } = service(true, {}, [coco]);
     const pg = await svc.search(sess, { q: 'bajo la misma luna' });
     expect(pg.items[0]?.title).toBe('Under the Same Moon');
     expect(pg.corrected).toBe('la misma luna');
+  });
+  it('a title TMDB found by a translated name keeps the typed words ("la chica del tren" is The Girl on the Train)', async () => {
+    const { svc } = service();
+    const pg = await svc.search(sess, { q: 'la chica del tren' });
+    expect(pg.items[0]?.title).toBe('The Girl on the Train');
+    expect(pg.corrected).toBeUndefined();
   });
   it('"In your library" lists only titles that hold the words: "karate kid" is not Inside Out 2 (a kid in its tags)', async () => {
     const lib = (id: string, name: string, tags: string[], overview = '') => ({ Id: id, Name: name, Type: 'Movie', Tags: tags, Overview: overview, ProductionYear: 2024 });

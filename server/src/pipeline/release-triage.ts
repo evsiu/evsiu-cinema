@@ -34,6 +34,8 @@ export interface TriageConfig {
   perCandidateMs: number;
   /** how long a better-ranked candidate that is still running is waited for once a lower-ranked one is healthy */
   graceMs: number;
+  /** a check still running after this long stops holding its window slot, so the next candidate starts (TRIAGE_SLOW_MS, 2500; 0 = never) */
+  slowMs?: number;
   ttlHealthyMs: number;
   ttlDeadMs: number;
   ttlUnknownMs: number;
@@ -56,6 +58,7 @@ export function triageConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Triag
     batches: Math.max(1, Math.min(5, Math.floor(envNumber(env.TRIAGE_BATCHES, 3)))),
     perCandidateMs: Math.max(500, envNumber(env.TRIAGE_CANDIDATE_MS, 8000)),
     graceMs: Math.max(0, envNumber(env.TRIAGE_GRACE_MS, 400)),
+    slowMs: Math.max(0, envNumber(env.TRIAGE_SLOW_MS, 2500)),
     ttlHealthyMs: envNumber(env.TRIAGE_TTL_HEALTHY_H, 6) * 3_600_000,
     ttlDeadMs: envNumber(env.TRIAGE_TTL_DEAD_H, 24) * 3_600_000,
     ttlUnknownMs: envNumber(env.TRIAGE_TTL_UNKNOWN_MIN, 10) * 60_000,
@@ -75,6 +78,15 @@ export function triageConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Triag
 export function triageSig(r: { guid?: string; title?: string | null; size?: number }): string {
   const base = r.guid ? `g|${r.guid}` : `t|${(r.title ?? '').trim().toLowerCase()}|${r.size ?? 0}`;
   return createHash('sha1').update(base).digest('hex').slice(0, 20);
+}
+
+/** the vertical resolution a release name announces (2160p / 4K / UHD = 2160), 0 when it names none */
+export function titleRes(title: string): number {
+  const t = title.toLowerCase();
+  const m = /(?:^|[^a-z0-9])(4320|2160|1080|720|576|480)[pi](?:[^a-z0-9]|$)/.exec(t);
+  if (m) return Number(m[1]);
+  if (/(?:^|[^a-z0-9])(?:4k|uhd)(?:[^a-z0-9]|$)/.test(t)) return 2160;
+  return 0;
 }
 
 export interface TriageCandidate {
@@ -520,9 +532,16 @@ export class ReleaseTriage {
     // candidate at once. An NZB download alone takes 2-8 s (NZBgeek, 10 Dec), so waiting for a whole batch before starting the next one
     // cost Wonka three full 4.5 s caps (13.5 s). Same number of NZB downloads; the best-ranked healthy one still wins.
     const limit = batches * topN;
+    const slowMs = o.deep ? 0 : (this.cfg.slowMs ?? 0);
     const started: { c: TriageCandidate; r?: TriageResult }[] = [];
     let idx = 0;
     let checked = 0;
+    // the healthy slot that wins: the first in scan order, or in a deep scan the best quality rank
+    const bestHealthy = (): number => {
+      let best = -1;
+      started.forEach((x, i) => { if (x.r?.verdict === 'healthy' && (best < 0 || (o.deep && x.c.rank < started[best]!.c.rank))) best = i; });
+      return best;
+    };
     await new Promise<void>((resolve) => {
       let graceTimer: NodeJS.Timeout | undefined;
       let done = false;
@@ -530,10 +549,17 @@ export class ReleaseTriage {
       const finish = () => { if (done) return; done = true; if (graceTimer) clearTimeout(graceTimer); resolve(); };
       const check = () => {
         if (done) return;
-        const firstHealthy = started.findIndex((x) => x.r?.verdict === 'healthy');
+        const firstHealthy = bestHealthy();
         if (firstHealthy >= 0) {
-          const outstandingAhead = started.slice(0, firstHealthy).some((x) => !x.r);
-          if (!outstandingAhead) return finish();
+          const best = started[firstHealthy]!;
+          // "ahead" is scan order normally; a deep scan walks newest first, so there it is the arr's quality rank (a live 2160p found in
+          // the same scan beats a newer live 1080p that answered first)
+          const ahead = o.deep ? started.filter((x) => !x.r && x.c.rank < best.c.rank) : started.slice(0, firstHealthy).filter((x) => !x.r);
+          if (!ahead.length) return finish();
+          // never trade picture for speed: a better-ranked copy of a higher resolution than the healthy one is waited for until it answers
+          // (its own perCandidateMs cap still bounds it); grace only applies between copies of the same resolution
+          const res = titleRes(best.c.title);
+          if (ahead.some((x) => titleRes(x.c.title) > res)) return;
           if (!graceTimer) { graceTimer = setTimeout(finish, this.cfg.graceMs); graceTimer.unref?.(); }
           return; // a healthy one is in hand: start nothing new
         }
@@ -546,19 +572,32 @@ export class ReleaseTriage {
             results.set(c.sig, { sig: c.sig, verdict: 'dead', reason: hit.reason, ms: 0, cached: true, sampled: 0, missing: 0, errors: 0 });
             continue;
           }
-          const slot: { c: TriageCandidate; r?: TriageResult } = { c };
+          const slot: { c: TriageCandidate; r?: TriageResult; freed?: boolean } = { c };
           started.push(slot);
           inFlight++;
           checked++;
           this.counters.candidates++;
+          // a slow check (its NZB download alone can pass 8 s on a busy NZBgeek: Severance S01E02, 10 Dec 2026, three 8 s timeouts in a row) stops
+          // holding its slot after slowMs, so the next candidate starts while it keeps running; at most 2 x topN checks are outstanding
+          let slowT: NodeJS.Timeout | undefined;
+          if (slowMs > 0) {
+            slowT = setTimeout(() => {
+              if (slot.r || slot.freed || started.filter((x) => !x.r).length >= topN * 2) return;
+              slot.freed = true;
+              inFlight--;
+              check();
+            }, slowMs);
+            slowT.unref?.();
+          }
           this.triageOne(c, consumer).then((r) => { slot.r = r; results.set(c.sig, r); }, (e) => { slot.r = { sig: c.sig, verdict: 'unknown', reason: String((e as Error)?.message ?? e).slice(0, 100), ms: 0, cached: false, sampled: 0, missing: 0, errors: 1 }; })
-            .finally(() => { inFlight--; check(); });
+            .finally(() => { if (slowT) clearTimeout(slowT); if (!slot.freed) inFlight--; check(); });
         }
+        if (inFlight === 0 && started.some((x) => !x.r)) return; // only freed slow checks are left: their own finish calls check() again
         if (inFlight === 0) finish();
       };
       check();
     });
-    const hi = started.findIndex((x) => x.r?.verdict === 'healthy');
+    const hi = bestHealthy();
     if (hi >= 0) pick = started[hi]!.c;
     else {
       const ui = started.findIndex((x) => x.r?.verdict === 'unknown' || !x.r);

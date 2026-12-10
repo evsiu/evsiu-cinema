@@ -201,4 +201,21 @@ describe('resolve: quality first and Play waiting for a running resolve (10 Dec 
     expect(w.prowlarrSearches).toHaveLength(1);
     expect(w.grabbed).toEqual([expect.objectContaining({ guid: good.guid })]);
   });
+  it('a resolve still searching after the head start no longer holds Play: the own search runs alongside and grabs (Beetlejuice Beetlejuice, 10 Dec 2026: 8 s dead wait)', async () => {
+    const good = w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-GOOD' });
+    const { triage } = w.triage();
+    let done!: () => void;
+    const slow = new Promise<void>((r) => { done = r; });
+    const resolved = { take: () => undefined, pending: () => slow };
+    const pcfg = { ...prefilterConfigFromEnv({}), refreshMs: 0, resolveHeadStartMs: 200, resolveWaitMs: 8_000 };
+    const audits: { action: string; detail?: Record<string, unknown> }[] = [];
+    const pf = new ReleasePrefilter(pcfg, { fetchImpl: w.fetchImpl, memory: new DeadReleaseMemory(pcfg), triage, resolved, audit: { add: (e) => void audits.push(e) } });
+    const t0 = Date.now();
+    const out = await pf.searchAndGrab({ kind: 'sonarr', app: 'sonarr', e: SONARR, seriesId: 7, itemId: 103, label: REQ.label, season: 1, episode: 3, resolveKey: REQ.key, ids: { tvdbId: 99 } });
+    done();
+    expect(Date.now() - t0).toBeLessThan(2_000);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed' });
+    expect(w.grabbed).toEqual([expect.objectContaining({ guid: good.guid })]);
+    expect(audits.find((a) => a.action === 'release.prefilter.resolve-wait')?.detail).toMatchObject({ answered: false, ownSearch: true });
+  });
 });

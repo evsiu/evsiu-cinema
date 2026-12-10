@@ -864,6 +864,8 @@ export class SearchService {
       query: { ...q, page, pageSize }, text, themes: [], libHits: libOrdered, remoteHits: remote, people: [], upstreamMore: !!pool?.sources.some((x) => !x.done),
       ...(c ? { upstreamTotal: c.total, upstreamMovies: c.movies, upstreamShows: c.shows, upstreamCapped: c.capped, confirmed: this.p.confirmed?.(remote.map((h) => h.doc.ref)) } : {}),
       kids: s.profile.isKids, isNatural: true,
+      // a word that names series ("kdrama", "dizi"): every series first, the library's ones leading, films after them
+      ...(i.preferKind ? { frontIds: new Set([...libOrdered, ...remote].filter((h) => h.doc.kind === i.preferKind).map((h) => h.doc.id)) } : {}),
     });
     if (pg.page === 1) {
       pg.interpretation = describeIntent(i, by?.type === 'person' ? `${i.personRole === 'director' ? 'Directed by' : 'With'} ${by.label}` : by?.label);
@@ -884,7 +886,17 @@ export class SearchService {
    */
   async search(s: SearchSession, q: SearchQuery, opts: { facets?: boolean } = {}): Promise<SearchPage> {
     const pg = await this.searchSpelled(s, q, opts);
-    return pg.total || q.exact || q.theme || (q.page ?? 1) > 1 ? pg : ((await this.shorter(s, q)) ?? pg);
+    if (q.exact || q.theme || (q.page ?? 1) > 1) return pg;
+    // nothing, or nothing that reads like the words ("bajo la misma luna" found only Coco): a shorter phrase may be the title
+    if (pg.total && SearchService.strength(pg, pg.corrected ?? (q.q ?? '').trim()) > 0) return pg;
+    // a title TMDB matched by a name the page does not show (a translation, "la chica del tren"; "agents of shield" for S.H.I.E.L.D.) is a
+    // real answer: only a page with no title match near the top (Coco only by its cast and plot) tries fewer words
+    if (pg.items.slice(0, 5).some((t) => pg.why?.[t.id]?.includes('title'))) return pg;
+    const sub = await this.shorter(s, q);
+    if (!sub) return pg;
+    // the shorter words found what the full ones already lead with ("the man from uncle"): keep the typed words
+    const lead = new Set(pg.items.slice(0, 5).map((t) => t.id));
+    return pg.total && sub.items[0] && lead.has(sub.items[0].id) ? pg : sub;
   }
 
   /**
@@ -922,7 +934,9 @@ export class SearchService {
     const so = SearchService.strength(orig, text);
     const sa = SearchService.strength(alt, fix.text);
     if (sa > 0 && sa >= Math.max(so, 0.01) * SearchService.BETTER) return { ...alt, query: orig.query, corrected: fix.text, didYouMean: undefined };
-    return sa > so ? { ...orig, didYouMean: fix.text } : quiet(orig);
+    // a title the typed words already found by name ("la chica del tren" = The Girl on the Train) is not second-guessed by a weaker guess
+    const named = Math.max(0, ...orig.items.slice(0, 5).filter((t) => orig.why?.[t.id]?.includes('title')).map((t) => t.popularity ?? 0));
+    return sa > so && sa > named ? { ...orig, didYouMean: fix.text } : quiet(orig);
   }
 
   /** how much better the corrected words' titles must be (popularity of the best close title match) before they replace the typed ones */
@@ -1063,7 +1077,8 @@ export class SearchService {
     const closePop = Math.max(0, ...allHits.filter((h) => !exactName(h.doc) && holds(h.doc)).map((h) => h.doc.popularity ?? 0));
     const twinOk = (d: SearchDoc) => !!d.library || (d.popularity ?? 0) * 20 >= closePop;
     // the obscure twin steps aside for the best-known title that holds the words
-    const shadowed = allHits.some((h) => exactName(h.doc) && !twinOk(h.doc));
+    // every exact twin obscure ("E.T." uploads beside E.T. the Extra-Terrestrial); one well-known exact title ("Dark") keeps the lift itself
+    const shadowed = allHits.some((h) => exactName(h.doc)) && !allHits.some((h) => exactName(h.doc) && twinOk(h.doc));
     const exact = (d: SearchDoc) => (exactName(d) && twinOk(d)) || (shadowed && !exactName(d) && holds(d) && closePop > 0 && (d.popularity ?? 0) === closePop);
     if (!theme && !entity && !wholeTheme && ft) {
       for (const h of [...remoteHits, ...rest]) if (exact(h.doc)) h.score = 1000 + Math.min(0.99, Math.log10(1 + (h.doc.popularity ?? 0)) / 4);

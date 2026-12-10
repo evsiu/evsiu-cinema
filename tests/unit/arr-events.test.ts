@@ -242,10 +242,14 @@ describe('prewarmHead', () => {
       await writeFile(`${root}/Movie (2024)/sample.mkv`, Buffer.alloc(1024));
       await writeFile(`${root}/Movie (2024)/movie.mkv`, Buffer.alloc(6 * 1024 * 1024));
       await writeFile(`${root}/notes.txt`, 'x');
-      await expect(prewarmHead(root, 1)).resolves.toBeUndefined();
-      await expect(prewarmHead(`${root}/Movie (2024)/movie.mkv`, 48)).resolves.toBeUndefined();
-      await expect(prewarmHead(`${root}/missing`, 48)).resolves.toBeUndefined();
-      await expect(prewarmHead(root, 0)).resolves.toBeUndefined();
+      const MB = 1024 * 1024;
+      await expect(prewarmHead(root, 1)).resolves.toBe(MB);
+      // head and tail of the 6 MB file: 1 MB + the last 2 MB; overlapping spans never read a byte twice
+      await expect(prewarmHead(root, 1, 2)).resolves.toBe(3 * MB);
+      await expect(prewarmHead(root, 5, 4)).resolves.toBe(6 * MB);
+      await expect(prewarmHead(`${root}/Movie (2024)/movie.mkv`, 48)).resolves.toBe(6 * MB);
+      await expect(prewarmHead(`${root}/missing`, 48)).resolves.toBe(0);
+      await expect(prewarmHead(root, 0)).resolves.toBe(0);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

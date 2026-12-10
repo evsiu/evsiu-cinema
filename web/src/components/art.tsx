@@ -289,7 +289,12 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
         started = true;
         startedAt.current = performance.now();
         start(sizedUrl(raw, measureWidth(el.current, w)));
-      }, p, order);
+      }, p, order, () => {
+        // where the card is now (the page may have been flung past it since it asked)
+        const im = el.current;
+        if (!im || !im.isConnected) return undefined;
+        return artPriority(im.getBoundingClientRect(), window.innerWidth, window.innerHeight, scrollGate.dirX, scrollGate.dirY);
+      });
     };
     if (!img || typeof IntersectionObserver === 'undefined') go(1, 0);
     else {

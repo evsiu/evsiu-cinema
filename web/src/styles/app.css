@@ -1148,12 +1148,13 @@ html.kbd .pin-key.is-focused,
   border-radius: 999px;
   padding: 0.8rem 1.4rem;
   color: var(--ink);
-  font-size: 0.98rem;
+  font-size: max(14px, 0.98rem); /* the text floors: 14 px on a phone, the TV label size from across the room */
   display: flex;
   align-items: center;
   gap: 0.6rem;
   animation: rise 240ms var(--ease) backwards;
 }
+html.layout-tv .toast { font-size: var(--tv-lab, 22px); }
 .toast-act {
   margin-left: 0.4rem;
   padding: 0.3rem 1rem;

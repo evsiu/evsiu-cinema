@@ -228,9 +228,14 @@ export interface WatchDeps {
 
 const VIDEO_EXT = /\.(mkv|mp4|m4v|ts|m2ts|avi|mov|webm)$/i;
 
-/** read the first `mb` MB of the largest video file under `dir` (one level deep), sequentially, then close it; errors are ignored */
-export async function prewarmHead(dir: string, mb: number): Promise<void> {
-  if (mb <= 0) return;
+/**
+ * read the first `mb` MB and the last `tailMb` MB of the largest video file under `dir` (one level deep), head and tail at once, then
+ * close it; errors are ignored. The tail matters as much as the head: Radarr's and Jellyfin's ffprobe read an MKV's Cues/Tags at the end
+ * of the file, and a cold Usenet read there cost seconds of "Adding it to your library" (Alien: Romulus, 10 Dec 2026: 10.6 s).
+ * Returns the bytes read.
+ */
+export async function prewarmHead(dir: string, mb: number, tailMb = 0): Promise<number> {
+  if (mb <= 0 && tailMb <= 0) return 0;
   let best: { path: string; size: number } | undefined;
   const look = async (d: string, depth: number): Promise<void> => {
     const ents = await readdir(d, { withFileTypes: true }).catch(() => []);
@@ -244,21 +249,31 @@ export async function prewarmHead(dir: string, mb: number): Promise<void> {
     }
   };
   const st = await stat(dir).catch(() => null);
-  if (!st) return;
+  if (!st) return 0;
   if (st.isFile()) best = { path: dir, size: st.size };
   else await look(dir, 0);
-  if (!best) return;
+  if (!best) return 0;
   const fh = await open(best.path, 'r').catch(() => null);
-  if (!fh) return;
-  try {
+  if (!fh) return 0;
+  const size = best.size;
+  const span = async (from: number, to: number): Promise<number> => {
     const buf = Buffer.allocUnsafe(4 * 1024 * 1024);
-    const want = Math.min(best.size, mb * 1024 * 1024);
-    for (let pos = 0; pos < want; ) {
-      const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, want - pos), pos);
-      if (!bytesRead) break;
-      pos += bytesRead;
-    }
-  } catch { /* best effort */ } finally {
+    let pos = from;
+    try {
+      while (pos < to) {
+        const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, to - pos), pos);
+        if (!bytesRead) break;
+        pos += bytesRead;
+      }
+    } catch { /* best effort */ }
+    return pos - from;
+  };
+  try {
+    const headEnd = Math.min(size, Math.max(0, mb) * 1024 * 1024);
+    const tailStart = Math.max(headEnd, size - Math.max(0, tailMb) * 1024 * 1024);
+    const [h, t] = await Promise.all([span(0, headEnd), tailStart < size ? span(tailStart, size) : Promise.resolve(0)]);
+    return h + t;
+  } finally {
     await fh.close().catch(() => undefined);
   }
 }

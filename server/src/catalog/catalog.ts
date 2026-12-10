@@ -28,6 +28,7 @@ import { GENRES, genreById, jellyfinGenreNames } from '../../../shared/genres';
 import { dropDismissed, filterRowsForProfile, mergeDismissed, myListRow, pickHero, readyRow } from '../../../shared/rows';
 import { upNextRow, withoutKnownShows } from '../../../shared/upnext';
 import { correctQuery } from '../../../shared/search/fuzzy';
+import { titleKey } from '../../../shared/search/text';
 import { Spelling } from './spelling';
 import { discoverParams, discoverParamsFromQuery } from '../../../shared/search/discover';
 import { parseQuery } from '../../../shared/search/parse';
@@ -272,13 +273,14 @@ export function cleanTitleQuery(raw: string): string | null {
   return t && t !== raw.trim() ? t : null;
 }
 /** a page with the titles from (about) `year` first, and the top hit moved to the same title's film of that year */
-export function yearFirst(pg: SearchPage, year: number): SearchPage {
+export function yearFirst(pg: SearchPage, year: number, text = ''): SearchPage {
   const near = (t: TitleSummary): boolean => !!t.year && Math.abs(t.year - year) <= 1;
   const items = [...pg.items.filter(near), ...pg.items.filter((t) => !near(t))];
   let top = pg.top;
   if (top?.type === 'title' && !near(top.title)) {
-    const name = top.title.title.toLowerCase();
-    const twin = items.find((t) => near(t) && t.title.toLowerCase() === name);
+    // the same-named film of that year: the top card's name, or the words typed ("dune 2021" when the card was Dune: Part Three)
+    const names = new Set([titleKey(top.title.title), titleKey(text)].filter(Boolean));
+    const twin = items.find((t) => near(t) && names.has(titleKey(t.title)));
     if (twin) top = { ...top, title: twin };
   }
   return { ...pg, items, top };
@@ -438,7 +440,7 @@ export class LiveCatalog {
     }
     {
       const wc = altMountWatchConfigFromEnv();
-      if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), prewarm: (dir) => prewarmHead(dir, envNumber(process.env.ALTMOUNT_PREWARM_MB, 48)), onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
+      if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), prewarm: (dir) => prewarmHead(dir, envNumber(process.env.ALTMOUNT_PREWARM_MB, 48), envNumber(process.env.ALTMOUNT_PREWARM_TAIL_MB, 16)).then(() => undefined), onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
     }
     this.altQueue = AltMountQueue.fromEnv(process.env, fetchImpl);
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
@@ -1728,7 +1730,22 @@ export class LiveCatalog {
           const specP = this.searchSvc.facetSpec(s, text).catch(() => null);
           const titleP = SearchService.facetMaybe(text) ? this.titleSearch(s, q, text).then((v) => ({ v }), (e: unknown) => ({ e })) : null;
           const spec = await specP;
-          if (spec) return await this.searchSvc.facetSearch(s, q, spec);
+          if (spec) {
+            const fs = await this.searchSvc.facetSearch(s, q, spec);
+            // facets that list nothing ("the dark night" read as dark + night, "tom holland" as Dutch + tom, "fargo show") were a misreading:
+            // the words are a title or a name
+            if (fs.total || (q.page ?? 1) > 1) return fs;
+            const r = titleP ? await titleP : await this.titleSearch(s, q, text).then((v) => ({ v }), () => null);
+            if (r && 'v' in r && r.v.total) return r.v;
+            // "fargo show" / "fargo movie": the title, of that kind
+            const kind = parseQuery(text).kind;
+            const rest = text.replace(/\b(tv show|tv series|shows?|series|tv|movies?|films?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+            if (kind && rest && rest !== text) {
+              const k = await this.titleSearch(s, { ...q, q: rest, kind }, rest).catch(() => null);
+              if (k?.total) return { ...k, query: text };
+            }
+            return fs;
+          }
           if (titleP) {
             const r = await titleP;
             if ('e' in r) throw r.e;
@@ -1751,7 +1768,7 @@ export class LiveCatalog {
     const ty = titleYear(parsed);
     if (ty) {
       const pg = await this.searchSvc.search(s, { ...q, q: ty.text }, { facets: false });
-      return ty.year ? yearFirst(pg, ty.year) : pg;
+      return ty.year ? yearFirst(pg, ty.year, ty.text) : pg;
     }
     if (isStructured(parsed)) return pageFromLegacy(await this.searchStructured(s, text), q);
     return await this.searchSvc.search(s, q, { facets: false });

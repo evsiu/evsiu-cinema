@@ -41,6 +41,8 @@ export interface PrefilterConfig {
   dvOnly?: boolean;
   /** how long Play waits for a resolve-ahead still running for the same item before searching itself (PREFILTER_RESOLVE_WAIT_SEC, 8) */
   resolveWaitMs?: number;
+  /** how long a running resolve is waited for alone before the own search starts alongside it (PREFILTER_RESOLVE_HEADSTART_MS, 1500) */
+  resolveHeadStartMs?: number;
 }
 
 export function prefilterConfigFromEnv(env: NodeJS.ProcessEnv = process.env): PrefilterConfig {
@@ -60,6 +62,7 @@ export function prefilterConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Pr
     failMatch,
     dvOnly: (env.LADDER_DV_ONLY ?? 'on').toLowerCase() !== 'off',
     resolveWaitMs: envNumber(env.PREFILTER_RESOLVE_WAIT_SEC, 8, 0) * 1000,
+    resolveHeadStartMs: envNumber(env.PREFILTER_RESOLVE_HEADSTART_MS, 1500, 0),
   };
 }
 
@@ -661,7 +664,10 @@ export class ReleasePrefilter {
       // the DMCA notices), before calling it not found (Dune: Part Two, 10 Dec 2026: the live copy was the 41st of 61)
       if (sel && tri.cfg.mode === 'on' && sel.allDead && tri.cfg.deepMax > 0) {
         const seen = sel.results;
-        const rest = cands.filter((c) => !seen.has(c.sig)).sort((a, b) => pubMs(b) - pubMs(a)).slice(0, tri.cfg.deepMax);
+        const rest = cands.filter((c) => !seen.has(c.sig)).sort((a, b) => pubMs(b) - pubMs(a)).slice(0, tri.cfg.deepMax)
+          // within the scanned set, higher resolution first (newest first within one resolution): the window then waits for a live 2160p
+          // instead of racing it against a live 1080p, so the result never depends on which NZB download answered first
+          .map((c, i) => ({ c, i, res: releaseRes({ title: c.title }) })).sort((a, b) => b.res - a.res || a.i - b.i).map((x) => x.c);
         if (rest.length) {
           const deep = await tri.select(rest, { itemKey: req.label, consumer: req.consumer ?? 'user', deep: true }).catch(() => undefined);
           if (deep) {
@@ -686,6 +692,14 @@ export class ReleasePrefilter {
     if (req.stillWanted && !(await req.stillWanted().catch(() => true))) return { ...(sel ? { sel } : {}), lastErr: 'superseded' };
     if (await this.arrGrabbedSince(req)) return { ...(sel ? { sel } : {}), lastErr: 'superseded' };
     for (const c of order.slice(0, 3)) {
+      // a copy the check never looked at is checked before it is grabbed, never grabbed blind (10 Dec 2026, Gladiator II: the takedown scan
+      // verified a 1080p, its grab was refused, and an unchecked 2160p that turned out empty went next, costing a 38 s failover)
+      if (tri && tri.cfg.mode === 'on' && sel && !sel.results.has(c.sig)) {
+        const one = await tri.select([c], { itemKey: req.label, consumer: req.consumer ?? 'user' }).catch(() => undefined);
+        const v = one?.results.get(c.sig);
+        if (v) sel.results.set(c.sig, v);
+        if (v?.verdict === 'dead') { lastErr = 'gone from the provider'; continue; }
+      }
       const g0 = this.now();
       const r = await this.grabCandidate(req, c);
       if (r !== 'ok') {
@@ -773,6 +787,21 @@ export class ReleasePrefilter {
       if (!dead.size && !trusted.size && !known && !tri && !ladder) return skip('skipped', 'no dead release groups known');
 
       const t0 = this.now();
+      // the interactive search, started at most once: either after the resolve below answered, or alongside it once it has run
+      // resolveHeadStartMs without an answer (Beetlejuice Beetlejuice, 10 Dec 2026: an 8 s dead wait for a resolve that then found nothing)
+      let searchP: Promise<ArrRelease[] | { list: ArrRelease[]; late?: Promise<ArrRelease[]> }> | undefined;
+      let searchT0 = 0;
+      const startSearch = () => {
+        if (!searchP) {
+          searchT0 = this.now();
+          // the interactive search spends indexer queries: counted for the shared budget, never refused (a person is waiting)
+          const tk = sharedIndexerBudget().take(req.consumer ?? 'user');
+          if (req.consumer === 'heal' && !tk.ok) searchP = Promise.reject(new Error('heal-budget'));
+          else searchP = this.d.search ? this.d.search(req, () => this.arrSearch(req)) : this.arrSearch(req);
+          searchP.catch(() => undefined);
+        }
+        return searchP;
+      };
       // resolve-ahead found and verified a release before Play was pressed: grab it now (the arr's decision engine still decides); if that fails the normal search follows
       if (req.resolveKey && this.d.resolved && this.cfg.mode === 'on') {
         // a resolve started when Play was pressed (or the title opened) is still searching: wait for it instead of asking the same indexers
@@ -780,8 +809,18 @@ export class ReleasePrefilter {
         const running = this.d.resolved.pending?.(req.resolveKey);
         if (running) {
           const w0 = this.now();
-          await Promise.race([running.catch(() => undefined), new Promise((r) => { const t = setTimeout(r, this.cfg.resolveWaitMs ?? 8_000); t.unref?.(); })]);
-          this.audit('release.prefilter.resolve-wait', req.label, true, { app: req.app, waitedMs: this.now() - w0 });
+          const sleep = (ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); t.unref?.(); });
+          const cap = this.cfg.resolveWaitMs ?? 8_000;
+          const head = Math.min(cap, this.cfg.resolveHeadStartMs ?? 1_500);
+          let answered = false;
+          const ran = running.then(() => { answered = true; }, () => { answered = true; });
+          await Promise.race([ran, sleep(head)]);
+          if (!answered && cap > head) {
+            // still searching: our own search starts now and the resolve keeps its chance until our list is in (or the cap)
+            const own = startSearch().then(() => undefined, () => undefined);
+            await Promise.race([ran, own, sleep(cap - head)]);
+          }
+          this.audit('release.prefilter.resolve-wait', req.label, true, { app: req.app, waitedMs: this.now() - w0, answered, ownSearch: !!searchP });
         }
         const pre = this.d.resolved.take(req.resolveKey);
         if (pre?.length) {
@@ -798,16 +837,14 @@ export class ReleasePrefilter {
       let list: ArrRelease[];
       let lateArr: Promise<ArrRelease[]> | undefined;
       try {
-        // the interactive search spends indexer queries: counted for the shared budget, never refused (a person is waiting)
-        const tk = sharedIndexerBudget().take(req.consumer ?? 'user');
-        if (req.consumer === 'heal' && !tk.ok) return skip('fallback', 'the heal share of the indexer budget is spent');
-        const got = await (this.d.search ? this.d.search(req, () => this.arrSearch(req)) : this.arrSearch(req));
+        const got = await startSearch();
         if (Array.isArray(got)) list = got;
         else { list = got.list; lateArr = got.late; }
       } catch (err) {
-        return skip('fallback', `interactive search failed: ${String(err).slice(0, 100)}`, { searchMs: this.now() - t0 });
+        if ((err as Error)?.message === 'heal-budget') return skip('fallback', 'the heal share of the indexer budget is spent');
+        return skip('fallback', `interactive search failed: ${String(err).slice(0, 100)}`, { searchMs: this.now() - searchT0 });
       }
-      const searchMs = this.now() - t0;
+      const searchMs = this.now() - searchT0;
       // hits found through Prowlarr never saw the quality profile: put them in the arr's own order (release-rank.ts) before anything is chosen
       const ranker = this.d.ranker?.enabled ? this.d.ranker : undefined;
       let langPromoted: string | undefined;
