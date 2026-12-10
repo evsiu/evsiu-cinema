@@ -19,7 +19,6 @@
 .psn-card .psn-timeline { width: 44rem; max-width: 100%; }
 .psn-card .psn-stats { margin-top: 0; }
 .psn-card .psn-timeline { margin-bottom: 0; }
-.psn-more-sentinel { grid-column: 1 / -1; display: block; height: 1px; }
 .psn-head-text { min-width: 0; flex: 1; }
 .psn-kicker { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
 .psn-mixed { padding: 0.1rem 0.7rem; border-radius: 999px; background: rgba(90, 160, 255, 0.22);

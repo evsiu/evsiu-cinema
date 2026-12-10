@@ -4,6 +4,7 @@ import { isOnNas } from '../../../shared/filters';
 import { useApp, useData } from '../app/context';
 import { FxArt, PosterCard, titlePath } from '../components/cards';
 import { ArtWash } from '../components/ArtWash';
+import { MoreOnScroll } from '../components/MoreOnScroll';
 import { Art, AvailabilityMark, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import { lifeLine } from '../../../shared/facts';
@@ -319,25 +320,12 @@ function PersonView({ p }: { p: Person }) {
                 })}
               </GroupBlock>
             ))}
-            {shown.length > limit && <MoreOnScroll key={limit} onNear={() => setLimit((n) => n + PAGE)} />}
+            {shown.length > limit && <MoreOnScroll key={limit} testId="person-more-sentinel" onNear={() => setLimit((n) => n + PAGE)} />}
           </FocusSection>
         )}
       </section>
     </div>
   );
-}
-
-/** no "Show more": the next page of tiles is drawn while the end of the list is still well below the screen (scrolling or D-pad) */
-function MoreOnScroll({ onNear }: { onNear: () => void }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return onNear();
-    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && (io.disconnect(), onNear()), { rootMargin: '0px 0px 150% 0px' });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return <span ref={ref} className="psn-more-sentinel" aria-hidden="true" data-testid="person-more-sentinel" />;
 }
 
 function GroupBlock({ head, n, children }: { head: string; n: number; children: React.ReactNode }) {
