@@ -59,6 +59,8 @@ export interface ResolveRequest {
   label: string;
   /** the viewer's audio language (release-rank.ts preferLanguage) */
   lang?: { want?: string; original?: string };
+  /** who pays the indexer queries: 'user' when a person already pressed Play and waits (the search would run anyway), else the resolve share */
+  consumer?: 'user' | 'resolve';
 }
 
 export interface ResolveOutcome {
@@ -134,7 +136,7 @@ export class ResolveAhead {
     const running = this.inflight.get(req.key);
     if (running) return running;
     if (this.inflight.size >= this.cfg.maxInflight) return skip('busy');
-    if (this.limited(req.profile)) { this.counters.rateLimited++; return skip('rate limited'); }
+    if (req.consumer !== 'user' && this.limited(req.profile)) { this.counters.rateLimited++; return skip('rate limited'); }
     if (this.cfg.mode === 'dry') {
       this.d.audit?.add({ actor: req.profile, actorName: 'Resolve-ahead', action: 'resolve.ahead.dry', target: req.label, ok: true, detail: { reason: req.reason, key: req.key } });
       return { action: 'dry', why: 'dry run: nothing searched' };
@@ -147,7 +149,7 @@ export class ResolveAhead {
   private async run(req: ResolveRequest): Promise<ResolveOutcome> {
     const t0 = this.now();
     try {
-      const res = await this.d.hedge!.search(req.query, 'resolve');
+      const res = await this.d.hedge!.search(req.query, req.consumer ?? 'resolve');
       // never subtitles burned into the picture
       let hits = res.hits.filter((h) => !hardcodedSubs(h.title));
       // quality first (Edison: speed never costs picture quality). The fast indexers' answer can lack the profile's top resolution while a
@@ -172,7 +174,7 @@ export class ResolveAhead {
       if (!hits.length && res.perIndexer.length && res.perIndexer.every((x) => x.status === 'budget')) { this.counters.budgetDenied++; return { action: 'skipped', why: 'indexer budget', ms: this.now() - t0 }; }
       const cands = hits.slice(0, 12).map((h, rank) => toCand(h, rank));
       if (!cands.length) return this.none(req, 'nothing found by ID', t0);
-      const sel = await this.d.triage!.select(cands, { itemKey: req.label, consumer: 'resolve' });
+      const sel = await this.d.triage!.select(cands, { itemKey: req.label, consumer: req.consumer ?? 'resolve' });
       const dead = (c: TriageCandidate) => sel.results.get(c.sig)?.verdict === 'dead';
       const first = sel.pick;
       if (!first) return this.none(req, sel.allDead ? 'every candidate is gone from the provider' : 'nothing verified', t0);

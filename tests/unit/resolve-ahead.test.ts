@@ -177,6 +177,14 @@ describe('resolve: quality first and Play waiting for a running resolve (10 Dec 
     expect(r.peek(MOVIE.key)).toBe(false);
   });
 
+  it('pressed Play: the early resolve is paid from the person\'s share, so a spent resolve share does not stop it', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-GOOD', indexerId: 1 });
+    const { r } = mk({}, 0);
+    expect((await r.resolve({ ...REQ, key: 'tv:5:1:9' })).action).toBe('skipped');
+    expect((await r.resolve({ ...REQ, consumer: 'user' })).action).toBe('resolved');
+  });
+
   it('Play while the resolve is still searching waits for it: one indexer search, no arr search, the verified copy is grabbed', async () => {
     w.addIndexer(1, 'NZBgeek', { delayMs: 300 });
     const good = w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-GOOD', indexerId: 1 });

@@ -2141,7 +2141,7 @@ export class LiveCatalog {
     const actor = await this.seerrActor(s);
     // the source search starts now, while Seerr adds the film to Radarr (2-5 s, 10 Dec 2026): the pre-filter then waits for this verified
     // pick instead of searching after the add. Not when another audio language was asked for (the full search ranks by language)
-    if (pid.kind === 'movie' && lane === 'now' && !audioLang && (process.env.RESOLVE_ON_REQUEST ?? 'on').toLowerCase() !== 'off') void this.resolveAhead(s, titleId, 'play-focus').catch(() => undefined);
+    if (pid.kind === 'movie' && lane === 'now' && !audioLang && (process.env.RESOLVE_ON_REQUEST ?? 'on').toLowerCase() !== 'off') void this.resolveAhead(s, titleId, 'play-focus', undefined, 'user').catch(() => undefined);
     try {
       // "Best quality" goes to Seerr's 4K server (radarr4k/sonarr4k: remux + lossless audio); "Play now" to the standard one
       await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, is4k: lane === 'best' }, actor);
@@ -2565,7 +2565,7 @@ export class LiveCatalog {
    * verify a release on the provider, remember it in memory, grab NOTHING and write nothing to Seerr / Sonarr / Radarr. Play then grabs the
    * verified release at once. A title already on the NAS, an unreleased one, or one a kids profile may not request is skipped.
    */
-  async resolveAhead(s: Session, titleId: string, reason: ResolveReason, episodeId?: string): Promise<ResolveOutcome> {
+  async resolveAhead(s: Session, titleId: string, reason: ResolveReason, episodeId?: string, consumer?: 'user'): Promise<ResolveOutcome> {
     const skip = (why: string): ResolveOutcome => ({ action: 'skipped', why });
     if (!this.resolver?.enabled) return skip('resolve-ahead is off');
     if (!RESOLVE_REASONS.includes(reason)) throw new HttpError(400, 'Unknown resolve reason');
@@ -2581,7 +2581,7 @@ export class LiveCatalog {
       // played here before and its NZB is still stored: Play hands that exact release back without any search (no indexer query spent now)
       if (await this.prefilter.knownLocal('radarr', `tmdb:${pid.tmdbId}`)) return skip('the release that played before is stored here');
       const imdb = (d as { externalIds?: { imdbId?: string } }).externalIds?.imdbId ?? (d as { imdbId?: string }).imdbId;
-      return this.resolver.resolve({ key: `movie:${pid.tmdbId}`, profile: s.userId, reason, label: `${d.title} (${String(d.releaseDate ?? '').slice(0, 4)})`, query: { kind: 'movie', tmdbId: pid.tmdbId, imdbId: imdb } });
+      return this.resolver.resolve({ key: `movie:${pid.tmdbId}`, profile: s.userId, reason, label: `${d.title} (${String(d.releaseDate ?? '').slice(0, 4)})`, query: { kind: 'movie', tmdbId: pid.tmdbId, imdbId: imdb }, ...(consumer ? { consumer } : {}) });
     }
     const ep = parseTmdbEpisode(episodeId);
     if (!ep || ep.tmdb !== pid.tmdbId) return skip('a show is resolved one episode at a time');
