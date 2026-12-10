@@ -35,6 +35,9 @@ const SYN: Record<string, string> = {
   xmas: 'christmas', noel: 'christmas', scifi: 'sciencefiction', cosy: 'cozy', romcom: 'romcom', cartoon: 'animation', animated: 'animation',
   flick: 'movie', flicks: 'movie', docu: 'documentary', docs: 'documentary', doc: 'documentary', docuseries: 'documentary', comedies: 'comedy', funny: 'comedy',
   spooky: 'halloween', scary: 'horror', creepy: 'horror', hilarious: 'comedy', teen: 'teenager', teens: 'teenager', teenage: 'teenager', kid: 'child', kids: 'child', children: 'child', childrens: 'child',
+  // sequel numbers however they are written: "Frozen II" = "frozen 2", "Ocean's Eleven" = "oceans 11", "Rocky IV" = "rocky 4"
+  ii: '2', iii: '3', iv: '4', vi: '6', vii: '7', viii: '8', ix: '9', xi: '11', xii: '12',
+  two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', eleven: '11', twelve: '12',
   hanukah: 'hanukkah', chanukah: 'hanukkah', hannukah: 'hanukkah', ww2: 'wwii', ww1: 'wwi', valentines: 'valentine', cop: 'police', cops: 'police', copper: 'police', mom: 'mother', mum: 'mother', dad: 'father', thanksgiving: 'thanksgiving',
 };
 const PHRASE_SYN: [RegExp, string][] = [
@@ -49,6 +52,19 @@ export function fold(s: string): string {
   let n = normalize(s.replace(/[-_/]+/g, ' '));
   for (const [re, to] of PHRASE_SYN) n = n.replace(re, to);
   return n.replace(/\s+/g, ' ').trim();
+}
+
+const NUMERALS = new Set(['ii', 'iii', 'iv', 'vi', 'vii', 'viii', 'ix', 'xi', 'xii', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']);
+const KEY_DROP = new Set(['part', 'chapter', 'vol', 'volume']);
+/**
+ * A title reduced to what tells it apart, for "is this exactly the title that was typed": no article in front, sequel numbers as digits,
+ * "part" / "chapter" dropped, no spaces or marks. "frozen 2" = "Frozen II", "godfather 2" = "The Godfather Part II", "walle" = "WALL·E",
+ * "quiet place" = "A Quiet Place", "oceans 11" = "Ocean's Eleven".
+ */
+export function titleKey(s: string): string {
+  const ws = fold(s).split(' ').filter(Boolean).map((w) => (NUMERALS.has(w) ? SYN[w]! : w));
+  if (ws.length > 1 && ['the', 'a', 'an'].includes(ws[0]!)) ws.shift();
+  return ws.filter((w, i) => i === 0 || !KEY_DROP.has(w)).join('');
 }
 
 /** folded + synonym-mapped + stemmed word list of a string (stop words kept; see `queryTerms` for queries) */

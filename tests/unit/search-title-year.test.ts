@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SearchPage, TitleSummary } from '../../shared/types';
 import { parseQuery } from '../../shared/search/parse';
-import { titleYear, yearFirst } from '../../server/src/catalog/catalog';
+import { cleanTitleQuery, titleYear, yearFirst } from '../../server/src/catalog/catalog';
 
 const t = (id: string, title: string, year: number) => ({ id, title, year, kind: 'movie' }) as unknown as TitleSummary;
 const page = (items: TitleSummary[]): SearchPage => ({ query: 'q', total: items.length, page: 1, pageSize: 60, hasMore: false, counts: { all: items.length, movies: items.length, shows: 0, library: 0, available: 0 }, items, top: { type: 'title', title: items[0]! }, sources: { library: 0, obtainable: items.length, complete: true } });
@@ -23,5 +23,19 @@ describe('a title and its year', () => {
     expect(pg.top?.type === 'title' && pg.top.title.id).toBe('c');
     // one year off still counts (premiere vs wide release)
     expect(yearFirst(page([t('x', 'Other', 1990), t('c', 'Casablanca', 1943)]), 1942).items[0]!.id).toBe('c');
+  });
+});
+
+describe('numbers that are part of the title, and release descriptions', () => {
+  it('a leading number or a far-future year stays in the title', () => {
+    expect(titleYear(parseQuery('2001 a space odyssey'))).toEqual({ text: '2001 a space odyssey' });
+    expect(titleYear(parseQuery('blade runner 2049'), new Date('2026-12-10'))).toEqual({ text: 'blade runner 2049' });
+  });
+  it('edition and quality words come off a title, not off a filter', () => {
+    expect(cleanTitleQuery('the lord of the rings the fellowship of the ring extended edition 2001 4k')).toBe('the lord of the rings the fellowship of the ring 2001');
+    expect(cleanTitleQuery("aliens director's cut")).toBe('aliens');
+    expect(cleanTitleQuery('blade runner the final cut')).toBe('blade runner');
+    expect(cleanTitleQuery('4k action movies')).toBeNull();
+    expect(cleanTitleQuery('dune')).toBeNull();
   });
 });

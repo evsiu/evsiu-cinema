@@ -12,7 +12,7 @@ import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/inde
 import { allowedForProfile } from '../../../shared/filters';
 import { GENRES, genreById, type GenreDef } from '../../../shared/genres';
 import { SearchIndex, compileQuery, compileTheme, type CompiledQuery, type Hit, type SearchDoc } from '../../../shared/search/engine';
-import { fold } from '../../../shared/search/text';
+import { fold, titleKey } from '../../../shared/search/text';
 import { buildSearchPage, buildThemeList, docFromSummary } from '../../../shared/search/page';
 import { parseQuery } from '../../../shared/search/parse';
 import { placesMatching } from '../../../shared/search/places';
@@ -158,14 +158,16 @@ export class KeywordStore {
   }
 }
 
-function addTitle(pool: Pool, t: TitleSummary, src: { themeId?: string; lead?: boolean; qualifies: boolean }, rank?: number): void {
+function addTitle(pool: Pool, t: TitleSummary, src: { themeId?: string; lead?: boolean; qualifies: boolean; typed?: boolean }, rank?: number): void {
   const cur = pool.titles.get(t.id);
+  const tq = src.typed && rank !== undefined ? rank : undefined;
   if (cur) {
     if (src.themeId) cur.themes.add(src.themeId);
     if (src.lead) cur.lead = true;
     if (src.qualifies) cur.q = true;
     if (rank !== undefined) cur.rank = Math.min(cur.rank ?? Infinity, rank);
-  } else pool.titles.set(t.id, { t, themes: new Set(src.themeId ? [src.themeId] : []), order: pool.titles.size, lead: !!src.lead, q: src.qualifies, ...(rank !== undefined ? { rank } : {}) });
+    if (tq !== undefined) cur.tq = Math.min(cur.tq ?? Infinity, tq);
+  } else pool.titles.set(t.id, { t, themes: new Set(src.themeId ? [src.themeId] : []), order: pool.titles.size, lead: !!src.lead, q: src.qualifies, ...(rank !== undefined ? { rank } : {}), ...(tq !== undefined ? { tq } : {}) });
 }
 
 // ---------- the library index ----------
@@ -231,13 +233,16 @@ interface Source {
   qualifies: boolean;
   /** upstream pages per read step (default: the service's pagesPerStep) */
   perStep?: number;
+  /** TMDB's text search for the words exactly as typed (not a theme's label) */
+  typed?: boolean;
   done: boolean;
 }
 interface Pool {
   at: number;
   sources: Source[];
   /** rank: the best position a title had in any one list (0 = first of a list): lists of different media / sort orders interleave by it */
-  titles: Map<string, { t: TitleSummary; themes: Set<string>; order: number; lead: boolean; q: boolean; rank?: number }>;
+  /** tq: the title's place in TMDB's own text search for the words as typed (it reads alternative and foreign titles too) */
+  titles: Map<string, { t: TitleSummary; themes: Set<string>; order: number; lead: boolean; q: boolean; rank?: number; tq?: number }>;
   people: Person[];
   pagesRead: number;
   unresolved: string[];
@@ -385,8 +390,9 @@ export class SearchService {
     const seenQ = new Set<string>();
     const textQueries = [rawQuery, ...themes.map((t) => t.label)].filter((x) => x && !seenQ.has(fold(x)) && !!seenQ.add(fold(x)));
     for (const tq of textQueries) {
-      if (tq.trim().length < 2) continue;
-      sources.push({ key: `search:${tq}`, kind: 'search', qualifies: false, fetch: (page) => cs.search(tq, s.seerrUserId, page).catch(() => null), next: 1, total: 0, done: false });
+      // one letter or digit is a title too ("M", "X", "9"): TMDB answers it, and an exact title still leads
+      if (!tq.trim()) continue;
+      sources.push({ key: `search:${tq}`, kind: 'search', qualifies: false, typed: tq === rawQuery, fetch: (page) => cs.search(tq, s.seerrUserId, page).catch(() => null), next: 1, total: 0, done: false });
     }
     // each theme: its TMDB keywords (verified ids + names resolved once and cached on disk), one discover list per media type
     for (const th of themes) {
@@ -944,6 +950,9 @@ export class SearchService {
     const order = new Map<string, number>();
     const lead = new Set<string>();
     const qual = new Set<string>();
+    // TMDB's own lookup also reads alternative, foreign and original-script titles ("live die repeat" is Edge of Tomorrow, "기생충" is Parasite,
+    // "sen to chihiro no kamikakushi" is Spirited Away): a widely watched title it ranks in its first three stays though none of our words match
+    const trusted = new Set<string>();
     if (pool) {
       let i = 0;
       for (const [id, e] of pool.titles) {
@@ -960,6 +969,7 @@ export class SearchService {
         order.set(id, i++);
         if (e.lead) lead.add(id);
         if (e.q) qual.add(id);
+        if (e.tq !== undefined && e.tq < 3 && (e.t.popularity ?? 0) >= 5) trusted.add(id);
       }
       libHits.sort((a, b) => b.score - a.score || (b.doc.popularity ?? 0) - (a.doc.popularity ?? 0));
     }
@@ -981,7 +991,7 @@ export class SearchService {
     if (entity) remoteHits = remoteHits.filter((h) => lead.has(h.doc.id) || named(h.doc));
     const matched = new Set(remoteHits.map((h) => h.doc.id));
     // titles no word matched: only those a data-backed list returned (a fuzzy text lookup alone is not a match)
-    const rest: Hit[] = remoteDocs.filter((d) => !matched.has(d.id) && qual.has(d.id)).map((d) => ({ doc: d, score: 1 - (order.get(d.id) ?? 0) / Math.max(1, remoteDocs.length) / 2, fields: ['title'], themes: [...(pool?.titles.get(d.id)?.themes ?? [])] }));
+    const rest: Hit[] = remoteDocs.filter((d) => !matched.has(d.id) && (qual.has(d.id) || (trusted.has(d.id) && !entity))).map((d) => ({ doc: d, score: 1 - (order.get(d.id) ?? 0) / Math.max(1, remoteDocs.length) / 2, fields: ['title'], themes: [...(pool?.titles.get(d.id)?.themes ?? [])] }));
     for (const h of [...remoteHits, ...rest]) if (lead.has(h.doc.id)) h.score += 100; // a studio's / keyword's / person's catalogue the person typed leads
     // the whole query is a theme ("christmas", "xmas", or its own page): its tagged titles lead by popularity, so Elf and Home Alone come before a
     // little-known special that merely has the word in its title (a title match is no better evidence than TMDB's own tag)
@@ -990,16 +1000,26 @@ export class SearchService {
     if (wholeTheme) for (const h of [...remoteHits, ...rest]) if (lead.has(h.doc.id)) h.score = 100 + Math.min(0.99, Math.log10(1 + (h.doc.popularity ?? 0)) / 4);
     // a title named exactly what was typed ("severance", "breaking bad", "batman") comes first, most popular first: TMDB also files the word as a
     // keyword, and its keyword catalogue (led above) holds obscure films that carry the name only as a foreign or alternative title
+    // "exactly" ignores an article, marks, spaces and how a sequel number is written (titleKey). An obscure title of that exact name never
+    // leads a far better-known one that starts with or contains the words ("E.T." the short vs "E.T. the Extra-Terrestrial")
+    const tk = titleKey(text);
+    const exactName = (d: SearchDoc) => !!tk && (titleKey(d.title) === tk || (!!d.originalTitle && titleKey(d.originalTitle) === tk));
+    const allHits = [...libHits, ...remoteHits, ...rest];
+    const holds = (d: SearchDoc) => !!ft && ` ${fold(d.title)} `.includes(` ${ft} `);
+    const closePop = Math.max(0, ...allHits.filter((h) => !exactName(h.doc) && holds(h.doc)).map((h) => h.doc.popularity ?? 0));
+    const twinOk = (d: SearchDoc) => !!d.library || (d.popularity ?? 0) * 20 >= closePop;
+    // the obscure twin steps aside for the best-known title that holds the words
+    const shadowed = allHits.some((h) => exactName(h.doc) && !twinOk(h.doc));
+    const exact = (d: SearchDoc) => (exactName(d) && twinOk(d)) || (shadowed && !exactName(d) && holds(d) && closePop > 0 && (d.popularity ?? 0) === closePop);
     if (!theme && !entity && !wholeTheme && ft) {
-      const bare = (x: string) => x.replace(/^the /, '');
-      for (const h of [...remoteHits, ...rest]) if (bare(fold(h.doc.title)) === bare(ft) || (h.doc.originalTitle && bare(fold(h.doc.originalTitle)) === bare(ft))) h.score = 1000 + Math.min(0.99, Math.log10(1 + (h.doc.popularity ?? 0)) / 4);
+      for (const h of [...remoteHits, ...rest]) if (exact(h.doc)) h.score = 1000 + Math.min(0.99, Math.log10(1 + (h.doc.popularity ?? 0)) / 4);
     }
     // within the lead, the catalogue's own order (release order for a saga, the brand page's order for a studio) unless a title names the query
     // a word search lists titles that carry the words where a person would look for them (title, original title, cast and crew, franchise,
     // studio, tags, TMDB keywords), never only somewhere in a plot summary: "the dark knight" is not every film whose synopsis says "dark"
     if (!theme && !entity && !themes.length) {
       const named = (h: Hit) => h.fields.some((f) => f !== 'overview' && f !== 'tagline' && f !== 'genres');
-      remoteHits = remoteHits.filter((h) => lead.has(h.doc.id) || named(h));
+      remoteHits = remoteHits.filter((h) => lead.has(h.doc.id) || trusted.has(h.doc.id) || named(h));
       libHits = libHits.filter((h) => named(h) || !!pool?.titles.get(h.doc.id)?.q);
     }
     let remoteAll = [...remoteHits, ...rest].sort((a, b) => b.score - a.score || (order.get(a.doc.id) ?? 0) - (order.get(b.doc.id) ?? 0));
@@ -1007,7 +1027,7 @@ export class SearchService {
     // two words) is dropped, so "the dark knight" lists the Batman films, not every knight. Lists the query names by data (lead) always stay.
     if (!theme && !entity && !wholeTheme) {
       const top = Math.max(0, ...remoteAll.filter((h) => !lead.has(h.doc.id) && h.score < 1000).map((h) => h.score)); // the exact-title lift (1000+) is not a measure of the rest
-      if (top > 0) remoteAll = remoteAll.filter((h) => lead.has(h.doc.id) || h.score >= top * 0.25);
+      if (top > 0) remoteAll = remoteAll.filter((h) => lead.has(h.doc.id) || trusted.has(h.doc.id) || h.score >= top * 0.25);
     }
 
     // 3) a kids profile: only obtainable titles with a known certification inside the ceiling (the library index was filtered when it was built)
@@ -1034,7 +1054,7 @@ export class SearchService {
       query: q, text, theme, themes, libHits, remoteHits: remoteOk, people: entity ? [] : pool?.people, upstreamMore: !!pool?.sources.some((x) => !x.done), ...(() => { const c = catalogueSize(pool); return c ? { upstreamTotal: c.total, upstreamMovies: c.movies, upstreamShows: c.shows, upstreamCapped: c.capped, confirmed: this.p.confirmed?.(remoteOk.map((h) => h.doc.ref)) } : {}; })(),
       places: entity ? undefined : placesMatching(text, { kids: s.profile.isKids }), didYouMean: entity ? null : lib.index.didYouMean(text), kids: s.profile.isKids, isNatural: parsed.isNatural,
       // a theme's own word ("dark", "christmas") still puts a well-known title of exactly that name first ("Dark"), never an obscure one
-      frontIds: theme || entity ? undefined : new Set([...libHits, ...remoteOk].filter((h) => { const b = (x: string) => fold(x).replace(/^the /, ''); return !!ft && (b(h.doc.title) === b(ft) || (!!h.doc.originalTitle && b(h.doc.originalTitle) === b(ft))) && (!wholeTheme || h.doc.library || (h.doc.popularity ?? 0) >= 20); }).map((h) => h.doc.id)),
+      frontIds: theme || entity ? undefined : new Set([...libHits, ...remoteOk].filter((h) => !!ft && exact(h.doc) && (!wholeTheme || h.doc.library || (h.doc.popularity ?? 0) >= 20)).map((h) => h.doc.id)),
     });
   }
 

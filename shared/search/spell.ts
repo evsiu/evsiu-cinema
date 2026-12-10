@@ -20,12 +20,16 @@ export interface SpellResult {
 }
 
 const words = (s: string): string[] => normalize(s).split(/[\s-]+/).filter(Boolean);
+/** a title with its spaces and punctuation gone: "WALL·E", "Wall-E" and "walle" are one key, so are "La La Land" and "lalaland" */
+export const squash = (s: string): string => normalize(s).replace(/[\s'-]+/g, '');
 
 export class SpellDict {
   private w = new Map<string, number>();
   private byLen: Map<string, string[]> | null = null;
   private sorted: string[] | null = null;
   private memo = new Map<string, SpellResult | null>();
+  /** squashed short title -> [the title as written, popularity]: only titles whose words are split by a space or a mark ("x men", "wall e") */
+  private ph = new Map<string, [string, number]>();
 
   get size(): number {
     return this.w.size;
@@ -42,7 +46,28 @@ export class SpellDict {
       this.w.set(t, (had ?? 0) + p);
       if (had === undefined) this.index(t);
     }
+    const n = words(title).join(' ');
+    const k = n.replace(/ /g, '');
+    if (k.length >= 4 && k !== n && n.split(' ').length <= 4 && !/[^a-z0-9 ]/.test(n)) {
+      // kept as written: TMDB finds "WALL·E" by its own spelling, not by "wall e"
+      const had = this.ph.get(k);
+      if (!had || had[1] < p) this.ph.set(k, [title.trim().slice(0, 80), p]);
+    }
     if (this.memo.size) this.memo.clear();
+  }
+
+  /** short titles by squashed key, for saving */
+  phrases(): [string, string, number][] {
+    return [...this.ph].map(([k, [n, p]]) => [k, n, p]);
+  }
+
+  loadPhrases(entries: Iterable<[string, string, number]>): void {
+    for (const e of entries) {
+      if (!Array.isArray(e) || typeof e[0] !== 'string' || typeof e[1] !== 'string' || !Number.isFinite(e[2])) continue;
+      const had = this.ph.get(e[0]);
+      if (!had || had[1] < e[2]) this.ph.set(e[0], [e[1], e[2]]);
+    }
+    this.memo.clear();
   }
 
   /** a new word joins the built lookups in place (rebuilding them costs ~100 ms; a title learned mid-search must not) */
@@ -117,7 +142,8 @@ export class SpellDict {
 
   /** the best replacement for one word, or null to keep it; `typing`: the last word, maybe not finished ("interst") */
   word(wd: string, typing = false): { to: string; known: boolean } | null {
-    if (/^\d/.test(wd) || wd.length < 3) return null;
+    // only Latin letters are spelt wrong the way this fixes (a word in another script is matched as typed)
+    if (/^\d/.test(wd) || wd.length < 3 || !/^[a-z0-9'-]+$/.test(wd)) return null;
     const have = this.weight(wd);
     if (have >= REAL_WORD) return null;
     const r = this.best(wd, have);
@@ -179,6 +205,13 @@ export class SpellDict {
     let changed = false;
     let sure = true;
     const ws = words(q);
+    // the whole query is a known short title typed without its spaces or marks ("walle", "xmen", "lalaland", "toystory"): that title's words
+    const ph = this.ph.get(ws.join(''));
+    if (ph && words(ph[0]).join(' ') !== ws.join(' ') && ph[1] >= REAL_WORD) {
+      const r = { text: ph[0], sure: false };
+      this.memo.set(key, r);
+      return r;
+    }
     const out = ws.map((wd, i) => {
       const r = this.w.size ? this.word(wd, i === ws.length - 1) : null;
       if (!r) return wd;

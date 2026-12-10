@@ -62,9 +62,11 @@ export class Spelling {
   ready(): Promise<void> {
     return (this.loaded ??= readFile(this.file, 'utf8')
       .then((t) => {
-        const j = JSON.parse(t) as { at?: number; words?: [string, number][] };
+        const j = JSON.parse(t) as { at?: number; words?: [string, number][]; phrases?: [string, string, number][] };
         this.dict.load(j.words ?? []);
-        this.at = j.at ?? 0;
+        this.dict.loadPhrases(j.phrases ?? []);
+        // a file saved before short titles were kept ("walle" -> "wall e") is read again from TMDB on the next refresh
+        this.at = j.phrases ? (j.at ?? 0) : 0;
         this.dict.warm();
       })
       .catch(() => undefined));
@@ -96,6 +98,7 @@ export class Spelling {
         }
         if (!got) return;
         this.dict.load(fresh.entries());
+        this.dict.loadPhrases(fresh.phrases());
         this.dict.warm();
         this.at = this.now();
         await this.save();
@@ -125,7 +128,7 @@ export class Spelling {
   }
 
   private async save(): Promise<void> {
-    const body = JSON.stringify({ version: 1, at: this.at, words: this.dict.entries().map(([w, n]) => [w, Math.round(n * 100) / 100]) });
+    const body = JSON.stringify({ version: 1, at: this.at, words: this.dict.entries().map(([w, n]) => [w, Math.round(n * 100) / 100]), phrases: this.dict.phrases().map(([k, w, n]) => [k, w, Math.round(n * 100) / 100]) });
     await mkdir(dirname(this.file), { recursive: true });
     await writeFile(`${this.file}.tmp`, body);
     await rename(`${this.file}.tmp`, this.file);

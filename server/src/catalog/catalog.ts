@@ -224,11 +224,30 @@ export const LEGACY_SEARCH_MAX = 120;
  * A title and its year ("casablanca 1942", "dune 2021", "the matrix 1999"): the title's own search with that year's titles first. Never an
  * exact-year filter: TMDB dates a film by its first wide release (Casablanca premiered 1942 and is listed 1943), so a year filter hid it.
  */
-export const titleYear = (p: ReturnType<typeof parseQuery>): { text: string; year: number } | null => {
+export const titleYear = (p: ReturnType<typeof parseQuery>, now = new Date()): { text: string; year?: number } | null => {
   if (!p.year || !p.text.trim() || p.decade || p.yearFrom || p.yearTo || p.person || p.genres.length || p.runtime || p.maxRuntime || p.minRuntime || p.is4k || p.sort) return null;
+  // a number that leads the words or is years away is part of the title ("2001: A Space Odyssey", "Blade Runner 2049"), not its year
+  if (new RegExp(`^\\s*${p.year}\\b`).test(p.raw) || p.year > now.getFullYear() + 2) return { text: p.raw.trim() };
   const text = p.raw.replace(new RegExp(`\\b(?:(?:in|from)\\s+)?${p.year}\\b`, 'i'), ' ').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
   return text ? { text, year: p.year } : null;
 };
+
+// how a release is described rather than what it is called: "... extended edition", "director's cut", "remastered", "4k", "1080p"
+const EDITION = /\b(?:(?:extended|special|anniversary|collector'?s|ultimate|definitive|criterion|theatrical|unrated|uncut|remastered|imax)(?:\s+(?:edition|cut|version))?|director'?s\s+cut|final\s+cut|(?:special\s+)?edition)\b/gi;
+const QUALITY = /\b(?:4k|uhd|hdr10\+?|hdr|dolby\s+vision|dv|2160p|1080p|720p|blu-?ray|bluray|remux|web-?dl|x26[45]|hevc|atmos)\b/gi;
+/**
+ * A title typed with how the release is described ("the lord of the rings the fellowship of the ring extended edition 2001 4k"): those words
+ * off. Edition words always go; quality words only when what is left reads as a title (no genre, person or sort): "4k action" stays a filter.
+ */
+export function cleanTitleQuery(raw: string): string | null {
+  let t = raw.replace(EDITION, ' ').replace(/\s+/g, ' ').trim().replace(/\s+(?:the|a|an)$/i, '');
+  const noQ = t.replace(QUALITY, ' ').replace(/\s+/g, ' ').trim();
+  if (noQ !== t && noQ) {
+    const p = parseQuery(noQ);
+    if (p.text.trim().split(' ').length >= 2 && !p.genres.length && !p.person && !p.sort && !p.kind) t = noQ;
+  }
+  return t && t !== raw.trim() ? t : null;
+}
 /** a page with the titles from (about) `year` first, and the top hit moved to the same title's film of that year */
 export function yearFirst(pg: SearchPage, year: number): SearchPage {
   const near = (t: TitleSummary): boolean => !!t.year && Math.abs(t.year - year) <= 1;
@@ -1624,6 +1643,9 @@ export class LiveCatalog {
     try {
       const text = (q.q ?? '').trim();
       if (!q.theme && text) {
+        // a release description ("extended edition", "4k") is not part of what to look for
+        const clean = q.exact ? null : cleanTitleQuery(text);
+        if (clean) return { ...(await this.searchPage(s, { ...q, q: clean })), query: text };
         // facets first ("kdrama", "90s action", "tom hanks comedies"): one TMDB list under all of them, paged like any search
         if (!q.exact) {
           const spec = await this.searchSvc.facetSpec(s, text).catch(() => null);
@@ -1631,7 +1653,10 @@ export class LiveCatalog {
         }
         const parsed = parseQuery(text);
         const ty = titleYear(parsed);
-        if (ty) return yearFirst(await this.searchSvc.search(s, { ...q, q: ty.text }), ty.year);
+        if (ty) {
+          const pg = await this.searchSvc.search(s, { ...q, q: ty.text });
+          return ty.year ? yearFirst(pg, ty.year) : pg;
+        }
         if (isStructured(parsed)) return pageFromLegacy(await this.searchStructured(s, text), q);
       }
       return await this.searchSvc.search(s, q);

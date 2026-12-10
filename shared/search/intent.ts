@@ -244,8 +244,15 @@ export function parseIntent(raw: string): Intent {
   let work = ` ${norm(raw)} `;
   // typo-tolerant pass: a word close to an origin / genre word (6+ letters) is that word ("korien", "thriler", "documentry"); never a word
   // that is itself common ("movies", "series", "dreams")
-  work = work.replace(/[a-z]{6,}/g, (w) => {
+  // five letters only one letter short of the word, and only beside another word ("koren thrillers")
+  const several = work.trim().split(' ').length >= 2;
+  work = work.replace(/[a-z]{5,}/g, (w) => {
     if (TYPO_VOCAB().has(w) || COMMON.has(w)) return w;
+    if (w.length === 5) {
+      if (!several || SOFT.has(w) || phrases().some((p) => p.name === w)) return w;
+      for (const v of TYPO_VOCAB()) if (v.length === 6 && v.slice(0, 3) === w.slice(0, 3) && editDistance(w, v, 1) === 1) return v;
+      return w;
+    }
     let best = '';
     let bd = 3;
     for (const v of TYPO_VOCAB()) {
