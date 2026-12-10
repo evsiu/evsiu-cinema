@@ -256,6 +256,8 @@ export interface PrefilterRequest {
   stillWanted?: () => Promise<boolean>;
   /** when this search began (set by searchAndGrab): a grab the arr itself made since then means it is already downloading */
   startedAt?: number;
+  /** failover (grab-follow.ts): only a grab after this moment counts as the arr's own new download (the failed one is older) */
+  grabbedAfter?: number;
 }
 
 export type PrefilterOutcome = {
@@ -516,7 +518,8 @@ export class ReleasePrefilter {
    */
   async arrGrabbedSince(req: PrefilterRequest): Promise<boolean> {
     if (req.startedAt === undefined) return false;
-    const since = req.startedAt - 30_000;
+    // a failover search: the copy that just failed was grabbed moments ago and must not count as "the arr is already downloading"
+    const since = req.grabbedAfter ?? req.startedAt - 30_000;
     try {
       const hist = req.kind === 'sonarr'
         ? await arrCall<{ records?: LedgerHistoryRow[] }>(this.fetchImpl, req.e, 'GET', '/api/v3/history', { page: 1, pageSize: 20, sortKey: 'date', sortDirection: 'descending', episodeId: req.itemId, eventType: 1 }, undefined, 5000).then((r) => r.records ?? [])
@@ -544,6 +547,31 @@ export class ReleasePrefilter {
     this.retrying.add(noteKey);
     void this.searchAndGrab({ ...req, background: true, noRetryMark: true }).then((o) => { if (o.action !== 'ladder-running') this.d.onLadderDone?.(req, o); }).catch(() => undefined).finally(() => this.retrying.delete(noteKey));
     return true;
+  }
+
+  /**
+   * The copy just grabbed for this item failed (grab-follow.ts): search again now and grab the next live copy. The failed one is on the arr's
+   * blocklist by then, which the search drops. Not background: the answer is final. Nothing usable → the arr's own automatic search runs
+   * once (it may know a release the hedged search did not get in time) and its grab is waited for.
+   */
+  /** sleep, replaceable in tests */
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async failover(noteKey: string): Promise<{ grabbed: boolean; reason: string }> {
+    const req = this.reqs.get(noteKey);
+    if (!req) return { grabbed: false, reason: 'request unknown (restarted?)' };
+    const at = this.now();
+    const o = await this.searchAndGrab({ ...req, background: false, noRetryMark: true, startedAt: undefined, grabbedAfter: at });
+    if (o.action === 'grabbed' || (o.action === 'skipped' && o.handled)) return { grabbed: true, reason: o.reason };
+    if ((o.action === 'fallback' || o.action === 'not-found') && this.cfg.mode === 'on') {
+      // the arr's own automatic search, once: it may hold a release our search did not get in time. Wait for its grab (at most ~60 s)
+      await this.arrAutoSearch(req).catch(() => undefined);
+      for (let i = 0; i < 30; i++) {
+        await this.wait(2_000);
+        if (await this.arrGrabbedSince({ ...req, startedAt: at, grabbedAfter: at })) return { grabbed: true, reason: `the arr's own search found one (${o.reason})` };
+      }
+    }
+    return { grabbed: false, reason: o.reason };
   }
 
   /** the arr's interactive search for one item (its own ranking, profile and rejections applied) */

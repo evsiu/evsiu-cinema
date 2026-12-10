@@ -6,7 +6,7 @@
 //   2. per candidate: fetch the NZB once, read the message-ids of the MAIN files, sample 3-7 articles per file (first 3, last 2, random
 //      middle ones; at most 64 ids in all, the same shape as AltMount's own fast-fail), STAT them pipelined on a persistent pool,
 //   3. verdict: dead   a sampled article of the main video is missing (430 / 423), the NZB declares a gap (subject "1/470", 469 segments listed),
-//                      an executable payload, or an archive-only release (AltMount imports plain video)
+//                      or an executable payload (archive-only releases are sampled across every volume: AltMount 0.4 imports RAR sets)
 //               healthy every sampled article answered
 //               unknown NZB unobtainable, budget refused, provider trouble, timeout. Errors are NEVER counted as missing (nntp.ts rule).
 //   4. first healthy in rank order wins (a better-ranked candidate still running is waited for at most GRACE ms), the others stay cached.
@@ -39,7 +39,7 @@ export interface TriageConfig {
   ttlUnknownMs: number;
   maxIdsPerRelease: number;
   maxCache: number;
-  /** an archive-only release (rar / 7z / zip) is dead for triage: AltMount imports plain video only */
+  /** TRIAGE_REJECT_ARCHIVES=on: an archive-only release (rar / 7z / zip) is dead for triage (the AltMount 0.3 behaviour); default off */
   rejectArchives: boolean;
 }
 
@@ -57,7 +57,8 @@ export function triageConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Triag
     ttlUnknownMs: envNumber(env.TRIAGE_TTL_UNKNOWN_MIN, 10) * 60_000,
     maxIdsPerRelease: Math.max(8, Math.min(128, Math.floor(envNumber(env.TRIAGE_MAX_IDS, 64)))),
     maxCache: 1000,
-    rejectArchives: (env.TRIAGE_REJECT_ARCHIVES ?? 'on').toLowerCase() !== 'off',
+    // AltMount 0.4 imports RAR / 7z sets (internal/importer/archive): an archive-only release is checked like any other (10 Dec 2026)
+    rejectArchives: (env.TRIAGE_REJECT_ARCHIVES ?? 'off').toLowerCase() === 'on',
   };
 }
 
@@ -116,6 +117,8 @@ export interface Sample {
   primaryIds: Set<string>;
   /** set when the NZB alone proves the release broken or unusable */
   preVerdict?: { verdict: 'dead'; reason: string };
+  /** a RAR / 7z set: the sample spans every volume and each sampled article decides */
+  archiveSet?: boolean;
 }
 
 /** first 3, last 2, random middle ones: 3-7 per file, 64 ids at most over all files (the primary file keeps its full sample) */
@@ -129,7 +132,7 @@ export function sampleNzb(nzb: Nzb, o: { maxIds?: number; rand?: () => number; r
   const exe = main.find((f) => EXEC_RX.test(f.name));
   if (exe) return none({ verdict: 'dead', reason: `executable payload (${exe.name})` });
   const videos = main.filter((f) => VIDEO_RX.test(f.name));
-  if (!videos.length && (o.rejectArchives ?? true) && main.some((f) => ARCHIVE_RX.test(f.name))) return none({ verdict: 'dead', reason: 'archive-only release (rar/7z/zip): not importable as plain video' });
+  if (!videos.length && (o.rejectArchives ?? false) && main.some((f) => ARCHIVE_RX.test(f.name))) return none({ verdict: 'dead', reason: 'archive-only release (rar/7z/zip): not importable as plain video' });
   const pool = videos.length ? videos : main;
   const primary = [...pool].sort((a, b) => b.bytes - a.bytes)[0]!;
   // a declared gap: the subject says N parts, fewer are listed (or the numbering has a hole). par2 cannot repair what AltMount streams
@@ -153,6 +156,21 @@ export function sampleNzb(nzb: Nzb, o: { maxIds?: number; rand?: () => number; r
     }
     return [...idx].sort((a, b) => a - b).map((i) => f.segments[i]!.id);
   };
+  // a RAR / 7z set (AltMount 0.4 imports these): one missing article in ANY volume dooms the whole set there, so every volume's sample
+  // decides. The id cap is spread over the volumes (the first article of each, then random ones), the big ones first
+  if (!videos.length && main.some((f) => ARCHIVE_RX.test(f.name))) {
+    const vols = main.filter((f) => ARCHIVE_RX.test(f.name) || !/\.(nfo|sfv|txt|jpe?g|png|srt|sub|idx)$/i.test(f.name));
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    const add = (id: string | undefined) => { if (id && !seen.has(id) && ids.length < maxIds) { seen.add(id); ids.push(id); } };
+    const step = Math.max(1, Math.ceil(vols.length / maxIds));
+    for (let i = 0; i < vols.length; i += step) add(vols[i]!.segments[0]?.id);
+    for (let guard = 0; ids.length < maxIds && guard < maxIds * 4; guard++) {
+      const f = vols[Math.floor(rand() * vols.length)]!;
+      add(f.segments[Math.floor(rand() * f.segments.length)]?.id);
+    }
+    return { ids, primary, primaryIds: new Set(ids), archiveSet: true };
+  }
   const others = main.filter((f) => f !== primary);
   const primaryIds = pick(primary, 7);
   const ids = [...primaryIds];

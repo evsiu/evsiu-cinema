@@ -226,6 +226,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       return degraded.hold(key, r);
     }
     if (!snap) return r;
+    if (catalog.follower?.active(key)) snap = { ...snap, failover: true };
     const event = withStage(r.event, stageFromArr(snap));
     const out = event === r.event ? r : { ...r, event: await withAltQueue(event, topQueueItem(snap)?.downloadId) };
     degraded.ok(key, out.event);

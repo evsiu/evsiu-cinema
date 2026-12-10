@@ -39,11 +39,27 @@ describe('sampleNzb (pure)', () => {
   });
   it('rejects an executable, an archive-only release and a declared gap from the NZB alone', () => {
     expect(sampleNzb(parseNzb(buildNzb('d', [{ name: 'setup.exe', segments: 5 }]).xml)).preVerdict?.reason).toMatch(/executable/);
-    expect(sampleNzb(parseNzb(buildNzb('e', [{ name: 'x.part01.rar', segments: 5 }, { name: 'x.part02.rar', segments: 5 }]).xml)).preVerdict?.reason).toMatch(/archive/);
-    expect(sampleNzb(parseNzb(buildNzb('e2', [{ name: 'x.part01.rar', segments: 5 }]).xml), { rejectArchives: false }).preVerdict).toBeUndefined();
+    // AltMount 0.4 imports RAR sets: only TRIAGE_REJECT_ARCHIVES=on brings the old rejection back
+    expect(sampleNzb(parseNzb(buildNzb('e', [{ name: 'x.part01.rar', segments: 5 }, { name: 'x.part02.rar', segments: 5 }]).xml), { rejectArchives: true }).preVerdict?.reason).toMatch(/archive/);
+    expect(sampleNzb(parseNzb(buildNzb('e2', [{ name: 'x.part01.rar', segments: 5 }]).xml)).preVerdict).toBeUndefined();
     const gap = buildNzb('f', [{ name: 'a.mkv', segments: 9 }]).xml.replace('(1/9)', '(1/12)');
     expect(sampleNzb(parseNzb(gap)).preVerdict?.reason).toMatch(/gap: 12 parts declared, 9 listed/);
     expect(declaredParts('[1/1] - "a.mkv" yEnc (1/470)')).toBe(470);
+  });
+  it('a RAR set is sampled across EVERY volume and every sampled article decides (one hole in any volume dooms the set)', () => {
+    const files = Array.from({ length: 120 }, (_, i) => ({ name: `x.part${String(i + 1).padStart(3, '0')}.rar`, segments: 30 }));
+    let seed = 7;
+    const lcg = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    const s = sampleNzb(parseNzb(buildNzb('rs', files).xml), { maxIds: 64, rand: lcg });
+    expect(s.archiveSet).toBe(true);
+    expect(s.ids.length).toBe(64);
+    expect([...s.ids].every((id) => s.primaryIds.has(id))).toBe(true);
+    // the spread reaches the last volumes, not only the biggest one
+    const nzb = parseNzb(buildNzb('rs', files).xml);
+    const vol = (id: string) => nzb.files.findIndex((f) => f.segments.some((g) => g.id === id));
+    expect(Math.max(...s.ids.map(vol))).toBeGreaterThanOrEqual(110);
+    const few = sampleNzb(parseNzb(buildNzb('rs2', [{ name: 'y.part1.rar', segments: 40 }, { name: 'y.part2.rar', segments: 40 }]).xml), { maxIds: 16, rand: Math.random });
+    expect(few.ids.length).toBe(16);
   });
   it('an obfuscated main file (no extension) is sampled, not rejected', () => {
     const s = sampleNzb(parseNzb(buildNzb('g', [{ name: 'a8f3k2jd9s', segments: 6 }]).xml));
@@ -115,13 +131,22 @@ describe('ReleaseTriage.select against the fake provider', () => {
     expect(w.grabbed).toHaveLength(0);
   });
 
-  it('a declared gap (subject 1/470, 469 listed) is rejected with the gap reason; a RAR-only release too', async () => {
+  it('a declared gap (subject 1/470, 469 listed) is rejected with the gap reason; a complete RAR set is healthy and grabbed', async () => {
     const gap = w.add(103, { title: 'Show.S01E03.gap-A', files: [{ name: 'a.mkv', segments: 9 }], declaredParts: 12 });
-    w.add(103, { title: 'Show.S01E03.rar-B', files: [{ name: 'a.part01.rar', segments: 9 }] });
-    const ok = w.add(103, { title: 'Show.S01E03.ok-C' });
+    const rar = w.add(103, { title: 'Show.S01E03.rar-B', files: [{ name: 'a.part01.rar', segments: 9 }] });
+    w.add(103, { title: 'Show.S01E03.ok-C' });
     const { pf, triage } = build();
     await pf.searchAndGrab(REQ);
     expect(triage.cache.get(triageSig({ guid: gap.guid }))?.reason).toMatch(/gap/);
+    expect(w.grabbed.map((g) => g.guid)).toEqual([rar.guid]);
+  });
+
+  it('a RAR set with one missing article in a later volume is dead (AltMount cannot stream a set with a hole)', async () => {
+    const holey = w.add(103, { title: 'Show.S01E03.rarhole-A', files: [{ name: 'a.part1.rar', segments: 4 }, { name: 'a.part2.rar', segments: 4 }], killed: (name) => name === 'a.part2.rar' });
+    const ok = w.add(103, { title: 'Show.S01E03.ok-B' });
+    const { pf, triage } = build();
+    await pf.searchAndGrab(REQ);
+    expect(triage.cache.get(triageSig({ guid: holey.guid }))?.verdict).toBe('dead');
     expect(w.grabbed.map((g) => g.guid)).toEqual([ok.guid]);
   });
 

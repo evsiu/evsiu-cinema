@@ -71,6 +71,7 @@ import { isUnreleased, tmdbUnreleased, unreleasedFrom } from '../../../shared/re
 import { Researcher, researchConfigFromEnv } from '../pipeline/research';
 import { Coalescer } from '../pipeline/prepare-gate';
 import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../pipeline/release-prefilter';
+import { GrabFollower, followConfigFromEnv } from '../pipeline/grab-follow';
 import { NotFoundBook, ladderConfigFromEnv } from '../pipeline/search-ladder';
 import { AltMountQueue } from '../pipeline/altmount-queue';
 import { AltMountWatcher, StageMachine, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from '../arr/arr-events';
@@ -360,6 +361,8 @@ export class LiveCatalog {
       this.episodes.prefilter = this.prefilter;
       this.notFound = new NotFoundBook(ladderConfigFromEnv(), { load: () => (st.kvPrune('not-found', Date.now() - 86_400_000), st.kvAll('not-found')), save: (k, v, at) => st.kvPut('not-found', k, v, at), remove: (k) => void st.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('not-found', k) });
       this.prefilter.attach({ notFound: this.notFound });
+      // a copy that fails while someone waits: the next live copy is grabbed at once (grab-follow.ts), not after the 10 min re-search
+      this.follower = new GrabFollower(followConfigFromEnv(), { fetchImpl, audit: st.audit, retry: (t) => this.prefilter.failover(t.key), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})) });
     }
     {
       const wc = altMountWatchConfigFromEnv();
@@ -412,6 +415,8 @@ export class LiveCatalog {
   readonly episodes: EpisodeGetter;
   /** dead release-group memory + interactive-search pre-filter (release-prefilter.ts); RELEASE_PREFILTER=off|dry|on */
   readonly prefilter: ReleasePrefilter;
+  /** next-copy failover while a person waits (grab-follow.ts); GRAB_FOLLOW=off */
+  readonly follower: GrabFollower;
   /** known-good / known-bad releases per item and series (release-ledger.ts); RELEASE_LEDGER=off */
   readonly releaseLedger: ReleaseLedger;
   /** phase 2 item 5: search + triage ahead of Play (resolve-ahead.ts), set by app.ts */
@@ -2358,12 +2363,15 @@ export class LiveCatalog {
       }
       const q = await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id });
       if (q.records?.length) return;
+      const searchFrom = Date.now();
       const out = await this.prefilter.searchAndGrab({
         kind: 'radarr', app: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ledgerScope: `tmdb:${tmdbId}`, noteKey, background: true, resolveKey: `movie:${tmdbId}`, ids: { tmdbId, imdbId: m.imdbId, title: m.title, year: m.year, alt: (m.alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean) },
         ...(audioLang ? { lang: { want: audioLang, original: m.originalLanguage?.name } } : {}),
         stillWanted: async () => !(await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id })).records?.length,
       });
       if (out.action !== 'skipped') this.onPrepareNote?.(noteKey, { action: out.action, reason: out.reason, picked: out.picked, droppedGroups: out.dropped?.groups, droppedCount: out.dropped?.count, considered: out.considered, searchMs: out.searchMs, grabMs: out.grabMs });
+      // whoever grabbed (we, or Radarr's own search racing us), a copy that fails is replaced by the next live one at once
+      if (this.cancelGen.get(`movie:${tmdbId}`) === gen) void this.follower.follow({ key: noteKey, kind: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}` }, searchFrom - 15_000);
       return;
     }
   }
@@ -2736,6 +2744,9 @@ export class LiveCatalog {
    * cancel is not enough: repeat it every 4 s for about 48 s, until the item is requested again.
    */
   private sweepCancel(key: string, run: () => Promise<unknown>): void {
+    // a cancelled item is not failed over to another copy (movie:603 / ep:1396:1:2 / series:1396)
+    const [kind, tmdb] = key.split(':');
+    if (tmdb) this.follower.stopMatching((k) => k.startsWith(kind === 'movie' ? `tmdb-movie-${tmdb}|` : `tmdb-tv-${tmdb}|`));
     const gen = (this.cancelGen.get(key) ?? 0) + 1;
     this.cancelGen.set(key, gen);
     let n = 0;
@@ -4033,6 +4044,8 @@ export class LiveCatalog {
     // the search is under way: the status polls that follow must not start a second one (research.ts noteSearched)
     if (r.alreadyHad) { if (this.alreadyHad.size > 500) this.alreadyHad.delete(this.alreadyHad.keys().next().value as string); this.alreadyHad.set(`${ep.tmdb}:${ep.season}:${ep.episode}`, Date.now()); }
     if (!r.alreadyHad && !r.unreleased) this.researcher.noteSearched('episodes', { seriesId: r.seriesId, episodeIds: [r.episodeId] });
+    // a copy that fails while this person waits: the next live one is grabbed at once (grab-follow.ts)
+    if (!r.alreadyHad && !r.unreleased && lane === 'now' && this.cfg.keepTag.sonarr) void this.follower.follow({ key: `${titleId}|${lane}|${episodeId}`, kind: 'sonarr', e: this.cfg.keepTag.sonarr, itemId: r.episodeId, label: `${titleId} ${episodeId}` }, Date.now() - 60_000);
     if (r.prefilter && r.prefilter.action !== 'skipped') this.onPrepareNote?.(`${titleId}|${lane}|${episodeId}`, { action: r.prefilter.action, reason: r.prefilter.reason, picked: r.prefilter.picked, droppedGroups: r.prefilter.dropped?.groups, droppedCount: r.prefilter.dropped?.count, considered: r.prefilter.considered, searchMs: r.prefilter.searchMs, grabMs: r.prefilter.grabMs });
     this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'get.episode', target: episodeId, ok: true, detail: { reason, lane, tvdb, seriesId: r.seriesId, episodeId: r.episodeId, addedSeries: r.added, ...(r.prefilter ? { prefilter: r.prefilter.action } : {}), ...(r.inFlight ? { inFlight: true } : {}) } });
     this.touchHome(s.userId);

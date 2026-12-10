@@ -70,6 +70,8 @@ export interface ArrSnapshot {
   unreleased?: { date?: string };
   /** the snapshot is scoped to one episode (queue / history / search were filtered to it) */
   episodeScoped?: boolean;
+  /** the BFF is grabbing the next live copy right now, after this one failed (grab-follow.ts): never "no copy" meanwhile */
+  failover?: boolean;
   health: ArrHealth[];
   now: number;
 }
@@ -167,6 +169,8 @@ function stageFromArrCore(s: ArrSnapshot): StageResult | null {
       stalled: false,
     };
   }
+  // the copy failed and the next live one is being searched for and grabbed now: that is what is happening, not "no copy found"
+  if (s.failover && !s.unreleased) return { stage: 'searching', message: 'That copy was taken down · getting the next one', progress: 0.22, stalled: false };
   const since = Math.max(t(s.search?.queued), t(s.search?.started)) || s.now - 15 * 60_000;
   const grabbed = s.history.filter((h) => h.eventType === 'grabbed' && t(h.date) >= since - 60_000).sort((a, b) => t(b.date) - t(a.date))[0];
   const failed = s.history.find((h) => h.eventType === 'downloadFailed' && t(h.date) >= since - 60_000);
