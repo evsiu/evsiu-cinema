@@ -230,11 +230,15 @@ const VIDEO_EXT = /\.(mkv|mp4|m4v|ts|m2ts|avi|mov|webm)$/i;
 
 /**
  * read the first `mb` MB and the last `tailMb` MB of the largest video file under `dir` (one level deep), head and tail at once, then
- * close it; errors are ignored. The tail matters as much as the head: Radarr's and Jellyfin's ffprobe read an MKV's Cues/Tags at the end
- * of the file, and a cold Usenet read there cost seconds of "Adding it to your library" (Alien: Romulus, 10 Dec 2026: 10.6 s).
- * Returns the bytes read.
+ * close it; errors are ignored. Returns the bytes read.
+ *
+ * Why so much head: Jellyfin's library ffprobe reads until it has seen a packet of every stream, and a Blu-ray's PGS subtitle tracks can
+ * stay silent for minutes, so it reads hundreds of MB sequentially from the start (rclone held 0-821 MB of The Wild Robot and 0-390 MB of
+ * Terrifier 3 after the scan; Jellyfin took 16 s and 4 s to list them, 10 Dec 2026). Read ahead of it in `par` parallel 32 MB pieces,
+ * nearest the start first, the probe's sequential read lands on bytes rclone already holds. The bytes are the ones the probe reads anyway.
+ * The tail matters too: Radarr's and Jellyfin's ffprobe read an MKV's Cues/Tags at the end.
  */
-export async function prewarmHead(dir: string, mb: number, tailMb = 0): Promise<number> {
+export async function prewarmHead(dir: string, mb: number, tailMb = 0, par = 1): Promise<number> {
   if (mb <= 0 && tailMb <= 0) return 0;
   let best: { path: string; size: number } | undefined;
   const look = async (d: string, depth: number): Promise<void> => {
@@ -269,10 +273,27 @@ export async function prewarmHead(dir: string, mb: number, tailMb = 0): Promise<
     return pos - from;
   };
   try {
-    const headEnd = Math.min(size, Math.max(0, mb) * 1024 * 1024);
-    const tailStart = Math.max(headEnd, size - Math.max(0, tailMb) * 1024 * 1024);
-    const [h, t] = await Promise.all([span(0, headEnd), tailStart < size ? span(tailStart, size) : Promise.resolve(0)]);
-    return h + t;
+    const MB = 1024 * 1024;
+    const headEnd = Math.min(size, Math.max(0, mb) * MB);
+    const tailStart = Math.max(headEnd, size - Math.max(0, tailMb) * MB);
+    // the head in 32 MB pieces, `par` at a time, in order from the start
+    const piece = 32 * MB;
+    let next = 0;
+    let head = 0;
+    const worker = async (): Promise<void> => {
+      while (next < headEnd) {
+        const from = next;
+        next = Math.min(headEnd, next + piece);
+        const n = await span(from, next);
+        head += n;
+        if (n < next - from) { next = headEnd; return; } // a short read: the file ends early or the mount gave up, stop reading
+      }
+    };
+    const [, t] = await Promise.all([
+      Promise.all(Array.from({ length: Math.max(1, Math.floor(par)) }, () => worker())),
+      tailStart < size ? span(tailStart, size) : Promise.resolve(0),
+    ]);
+    return head + t;
   } finally {
     await fh.close().catch(() => undefined);
   }
