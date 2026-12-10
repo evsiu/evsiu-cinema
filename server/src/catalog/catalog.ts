@@ -159,6 +159,22 @@ export interface MultiAudio {
   codec?: AudioCodec;
 }
 
+/** the parts of a play token learned after issue that a restart must keep (audioIds / A/V edits are re-learned from the init segment) */
+export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs'>): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs'] } {
+  const multi = t.multi ? (({ audioIds: _ids, ...rest }) => rest)(t.multi) : undefined;
+  return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}) };
+}
+
+export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi' | 'subs'> {
+  if (!extra) return {};
+  try {
+    const x = JSON.parse(extra) as ReturnType<typeof playExtraOf>;
+    return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}) };
+  } catch {
+    return {};
+  }
+}
+
 export interface PlayOptions {
   episodeId?: string;
   startSec?: number;
@@ -317,7 +333,7 @@ export class LiveCatalog {
     const secret = loadSecret(cfg.cacheDir);
     this.sessions = new SessionStore<Session>(this.state.db, secret, () => cfg.sessionIdleDays * 86_400_000);
     this.playTokens = new PlayTokenStore<PlayToken>(this.state.db, secret, 8 * 3600_000);
-    this.playTokens.hydrate = (t) => ({ ...t, est: new ThroughputEstimator() });
+    this.playTokens.hydrate = (t) => ({ ...t, est: new ThroughputEstimator(), ...playExtraFrom(t.extra) });
     // a session read back after a restart whose Seerr user id wasn't known yet: look it up again (non-blocking)
     this.sessions.hydrate = (st) => {
       const s = st as Session;
@@ -3088,7 +3104,10 @@ export class LiveCatalog {
         map[t.index] = spec;
         t.cues = `${streamBase}/evsiu/s/${t.index}`;
       }
-      if (ptok && Object.keys(map).length) ptok.subs = { file: src.Path, map };
+      if (ptok && Object.keys(map).length) {
+        ptok.subs = { file: src.Path, map };
+        this.playTokens.persist(token, playExtraOf(ptok));
+      }
       else for (const t of tracks.subs) delete t.cues;
     }
     // Gapless audio languages: a transcoded (HLS) play of a file with 2+ audio tracks is served as ONE master playlist with
@@ -3118,6 +3137,8 @@ export class LiveCatalog {
         };
         url = `${streamBase}/evsiu/master.m3u8`;
         multiGate = 'ok';
+        // a BFF restart (an update) mid-film used to drop these: the sound answered 410 and the player had to start over (10 Dec)
+        this.playTokens.persist(token, playExtraOf(ptok));
       } else multiGate = !ptok ? 'no-play-token' : !m ? 'master-url-unparsed' : dur <= 0 ? 'no-duration' : 'file-unreadable';
     }
     if (!isLive && item.Type !== BaseItemKind.TvChannel) {

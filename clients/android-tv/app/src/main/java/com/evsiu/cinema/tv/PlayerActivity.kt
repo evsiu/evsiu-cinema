@@ -70,6 +70,7 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.evsiu.cinema.core.AdBox
 import com.evsiu.cinema.core.PlayIntent
+import com.evsiu.cinema.core.FrozenPicture
 import com.evsiu.cinema.core.AdCarry
 import com.evsiu.cinema.core.AdCues
 import com.evsiu.cinema.core.AdDecision
@@ -381,6 +382,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     // recovery (core/Recovery.kt): decisions are pure, this activity carries them out
     private lateinit var recovery: RecoveryPolicy
     private var stallWatch = StallWatch()
+    private val frozenPicture = FrozenPicture()
     private var governor = QualityGovernor()
     private var goodSince = 0L
     private var lastSeekAt = 0L
@@ -455,6 +457,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             trickLoader = TrickplayLoader({ tp.sheetUrl(it) }, { u -> base != null && ServerCheck.sameOrigin(base, u) }, { onTrickSheet() })
         }
         stallWatch = StallWatch()
+        frozenPicture.reset()
         governor = QualityGovernor()
         started = false
         stopSent = false
@@ -1304,6 +1307,18 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val watched = if (isLive) pos + livePeriodOffsetMs(p) else pos
         if (!retryPending && stallWatch.update(now, p.playWhenReady && (p.playbackState == Player.STATE_BUFFERING || p.playbackState == Player.STATE_READY), watched)) {
             handleFault(Fault(FaultKind.STALL))
+        }
+        // a frozen picture over running sound (core/FrozenPicture.kt): the position moves, so the watchdog above never sees it.
+        // Tunneled frames skip the decoder counters, so it stays off there.
+        val frames = if (prefs.tunneling && !isLive) null else p.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount.toLong() }
+        val framesDue = p.isPlaying && p.playbackState == Player.STATE_READY && adRun == null && now - lastSeekAt > 4000
+        when (frozenPicture.update(now, frames, pos, framesDue)) {
+            FrozenPicture.Step.RESEEK -> {
+                lastSeekAt = now
+                p.seekTo(pos)
+            }
+            FrozenPicture.Step.STALL -> if (!retryPending) handleFault(Fault(FaultKind.STALL))
+            FrozenPicture.Step.NONE -> Unit
         }
         if (p.isPlaying) {
             if (goodSince == 0L) goodSince = now else if (now - goodSince >= RecoveryOptions().healthyMs) {
