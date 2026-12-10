@@ -1,0 +1,311 @@
+// Extra audio languages, set ahead (Edison, 10 Dec 2026: "Only for languages set ahead").
+//
+// Settings > Extra audio languages lists languages a profile wants to be able to switch to. When a film or episode on the NAS has no audio
+// track in one of them, a second copy of the same title that carries it is fetched in the background — straight into AltMount's "Default"
+// category, which no arr imports from, so the library file is never replaced — and its audio is lined up with the library copy
+// (server/src/playback/audiosync.ts). Only a copy that lines up (5 of 8 probes within 40 ms) is kept as a "companion"; the player then
+// offers that language next to the file's own (server/src/playback/audiohls.ts reads its audio, shifted by the measured offset).
+//
+// Measured 10 Dec: Frankenweenie, a Blu-ray MULTi copy vs the library's Disney+ copy: French +0.925 s, k 1, within 5 ms at 10 / 45 / 80 min.
+// A broken upload is rejected by AltMount within seconds; the next candidate is tried (at most MAX_TRIES per title and language).
+//
+// Paths (NAS probe 10 Dec): a Default item's video is at <mount>/complete/<nzb name>/<video> for this container and for Jellyfin.
+// Prowlarr results carry no languages: they come from the release name and are confirmed with ffprobe before syncing.
+// COMPANIONS=off disables it. Needs PROWLARR_URL/KEY, ALTMOUNT_URL/KEY and COMPANION_MOUNT (the streaming mount's root).
+import { spawn } from 'node:child_process';
+import { readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { lang3 } from '../../../shared/lang-codes';
+import { BASE_LANGS, variantLabel } from '../../../shared/langvariant';
+import { fetchText } from '../usenet/nzb-source';
+import { findSync, type SyncResult } from '../playback/audiosync';
+
+/** companion audio tracks are numbered from here (Jellyfin's own stream indexes are small; translated subtitles use 900000) */
+export const COMPANION_BASE = 800_000;
+
+/** a companion's menu name: just the language, as the file's own tracks read ('French', 'Spanish (Latin America)') */
+export function companionLabel(lang: string): string {
+  return variantLabel(lang) ?? BASE_LANGS.find(([c]) => c === lang.split('-')[0])?.[1] ?? lang;
+}
+
+export interface CompanionRecord {
+  itemId: string;
+  lang: string;
+  status: 'ready' | 'failed' | 'working';
+  /** the companion video file as this server and Jellyfin read it */
+  path?: string;
+  /** its audio stream in that language ('a:0') */
+  stream?: string;
+  /** tB = k * tA + c */
+  k?: number;
+  c?: number;
+  release?: string;
+  why?: string;
+  tries: number;
+  at: number;
+}
+
+export interface CompanionTarget {
+  itemId: string;
+  /** a film: "Frankenweenie 2012"; an episode: "Severance S01E01" */
+  query: string;
+  kind: 'movie' | 'tv';
+  /** the library file and the audio track the companion is lined up against */
+  file: string;
+  stream: string;
+  durationSec: number;
+  /** languages the file already has */
+  has: string[];
+}
+
+export interface CompanionConfig {
+  enabled: boolean;
+  prowlarr?: { url: string; apiKey: string };
+  altmount?: { url: string; apiKey: string };
+  mount: string;
+  maxTries: number;
+  /** fetches a day (indexer API budget) */
+  perDay: number;
+}
+
+export function companionConfigFromEnv(env: NodeJS.ProcessEnv = process.env): CompanionConfig {
+  const u = (k: string) => (env[k] ?? '').trim().replace(/\/+$/, '');
+  const prowlarr = u('PROWLARR_URL') && u('PROWLARR_API_KEY') ? { url: u('PROWLARR_URL'), apiKey: (env.PROWLARR_API_KEY ?? '').trim() } : undefined;
+  const altmount = u('ALTMOUNT_URL') && u('ALTMOUNT_API_KEY') ? { url: u('ALTMOUNT_URL'), apiKey: (env.ALTMOUNT_API_KEY ?? '').trim() } : undefined;
+  const mount = u('COMPANION_MOUNT') || '/mnt/apps/appdata/evsiu-ondemand/mount';
+  const off = /^(off|0|false|no)$/i.test((env.COMPANIONS ?? '').trim());
+  return { enabled: !off && !!prowlarr && !!altmount, prowlarr, altmount, mount, maxTries: Number(env.COMPANION_TRIES ?? 3) || 3, perDay: Number(env.COMPANION_PER_DAY ?? 20) || 20 };
+}
+
+/** languages a release NAME says it carries (only what the name says; ffprobe confirms) */
+export function releaseLanguages(title: string): { langs: string[]; multi: boolean } {
+  const t = ` ${title.replace(/[._\-[\]()]+/g, ' ')} `.toUpperCase();
+  const has = (re: RegExp) => re.test(t);
+  const langs = new Set<string>();
+  if (has(/ (TRUE)?FRENCH | VFF | VFQ | VFI | VF2? /)) langs.add('fr');
+  if (has(/ GERMAN /)) langs.add('de');
+  if (has(/ SPANISH | ESP | CASTELLANO | LATINO /)) langs.add('es');
+  if (has(/ ITALIAN | ITA /)) langs.add('it');
+  if (has(/ JAPANESE | JPN /)) langs.add('ja');
+  if (has(/ KOREAN | KOR /)) langs.add('ko');
+  if (has(/ PORTUGUESE | PT BR | DUBLADO | NACIONAL /)) langs.add('pt');
+  if (has(/ CHINESE | MANDARIN | CANTONESE | CHS | CHT /)) langs.add('zh');
+  if (has(/ RUSSIAN | RUS /)) langs.add('ru');
+  if (has(/ HINDI /)) langs.add('hi');
+  return { langs: [...langs], multi: has(/ MULTI | MULTI\d* | DUAL /) };
+}
+
+/** hardcoded subtitles: never a companion (the picture isn't used, but such releases are often re-cut fansubs) */
+const hardsub = (t: string) => /\b(HC|HARDSUBS?|[A-Z]{2,3}SUBS?)\b/i.test(t.replace(/[._-]/g, ' ')) && !/\bMULTI ?SUBS?\b/i.test(t.replace(/[._-]/g, ' '));
+
+export interface Candidate {
+  title: string;
+  size: number;
+  downloadUrl: string;
+  guid?: string;
+}
+
+/** candidates for `lang`, most likely first: the name says the language (not just MULTi), then smaller first (its audio is all we use) */
+export function rankCandidates(results: Candidate[], lang: string): Candidate[] {
+  const base = lang.split('-')[0]!;
+  return results
+    .filter((r) => r.downloadUrl && r.size > 200e6 && !hardsub(r.title))
+    .map((r) => ({ r, l: releaseLanguages(r.title) }))
+    .filter((x) => x.l.langs.includes(base) || x.l.multi)
+    .sort((a, b) => Number(b.l.langs.includes(base)) - Number(a.l.langs.includes(base)) || a.r.size - b.r.size)
+    .map((x) => x.r);
+}
+
+/** the profiles' extra audio languages (Settings JSON `extraAudioLang`, or a list in `extraAudioLangs`), deduplicated */
+export function wantedLanguages(settingsJson: string[]): string[] {
+  const out = new Set<string>();
+  for (const j of settingsJson) {
+    try {
+      const o = JSON.parse(j) as { extraAudioLangs?: unknown; extraAudioLang?: unknown };
+      const v = [...(Array.isArray(o.extraAudioLangs) ? o.extraAudioLangs : []), o.extraAudioLang];
+      for (const x of v) if (typeof x === 'string' && /^[a-z]{2}(-[a-z0-9]{2,4})?$/i.test(x)) out.add(x.toLowerCase());
+    } catch {
+      /* a broken settings row */
+    }
+  }
+  return [...out];
+}
+
+export interface CompanionDeps {
+  fetchImpl: typeof fetch;
+  kvAll: () => { key: string; value: string }[];
+  kvPut: (key: string, value: string) => void;
+  probeAudio?: (file: string) => Promise<{ stream: string; lang: string }[]>;
+  sync?: (a: { file: string; stream: string; durationSec: number }, b: { file: string; stream: string }) => Promise<SyncResult>;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  log?: (msg: string, d?: Record<string, unknown>) => void;
+}
+
+export class Companions {
+  private recs = new Map<string, CompanionRecord>();
+  private busy = false;
+  private queue: { t: CompanionTarget; lang: string }[] = [];
+  private today: { day: string; n: number } = { day: '', n: 0 };
+  constructor(
+    readonly cfg: CompanionConfig,
+    private d: CompanionDeps,
+  ) {
+    for (const r of d.kvAll()) {
+      try {
+        const v = JSON.parse(r.value) as CompanionRecord;
+        // a run cut short by a restart is tried again
+        this.recs.set(r.key, v.status === 'working' ? { ...v, status: 'failed', why: 'interrupted' } : v);
+      } catch {
+        /* skip */
+      }
+    }
+  }
+
+  /** ready companions of an item */
+  of(itemId: string): CompanionRecord[] {
+    return [...this.recs.values()].filter((r) => r.itemId === itemId && r.status === 'ready');
+  }
+  all(): CompanionRecord[] {
+    return [...this.recs.values()];
+  }
+
+  /** queue the missing languages of a title (no-op when off, already done, or out of tries) */
+  want(t: CompanionTarget, langs: string[]): void {
+    if (!this.cfg.enabled) return;
+    for (const lang of langs) {
+      if (t.has.some((h) => lang3(h) === lang3(lang))) continue;
+      const r = this.recs.get(`${t.itemId}|${lang}`);
+      if (r && (r.status !== 'failed' || r.tries >= this.cfg.maxTries)) continue;
+      if (this.queue.some((q) => q.t.itemId === t.itemId && q.lang === lang)) continue;
+      this.queue.push({ t, lang });
+    }
+    void this.pump();
+  }
+
+  private save(r: CompanionRecord): void {
+    this.recs.set(`${r.itemId}|${r.lang}`, r);
+    this.d.kvPut(`${r.itemId}|${r.lang}`, JSON.stringify(r));
+  }
+
+  private async pump(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      for (let job = this.queue.shift(); job; job = this.queue.shift()) {
+        const now = (this.d.now ?? Date.now)();
+        const day = new Date(now).toISOString().slice(0, 10);
+        if (this.today.day !== day) this.today = { day, n: 0 };
+        if (this.today.n >= this.cfg.perDay) {
+          this.queue.unshift(job);
+          break;
+        }
+        await this.run(job.t, job.lang).catch((e: Error) => this.d.log?.('companion failed', { item: job.t.itemId, lang: job.lang, why: e.message }));
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** search, add to AltMount, wait, confirm the language, line up: the first candidate that works is kept */
+  async run(t: CompanionTarget, lang: string): Promise<CompanionRecord> {
+    const prev = this.recs.get(`${t.itemId}|${lang}`);
+    let tries = prev?.tries ?? 0;
+    const rec = (x: Partial<CompanionRecord>): CompanionRecord => ({ itemId: t.itemId, lang, status: 'working', tries, at: (this.d.now ?? Date.now)(), ...x });
+    this.save(rec({}));
+    const cands = rankCandidates(await this.search(t), lang).filter((c) => c.title !== prev?.release);
+    for (const c of cands) {
+      if (tries >= this.cfg.maxTries) break;
+      tries++;
+      this.today.n++;
+      const name = `evsiu-companion-${t.itemId.slice(0, 12)}-${lang}-${tries}`;
+      try {
+        const nzb = await fetchText({ fetchImpl: this.d.fetchImpl, prowlarr: this.cfg.prowlarr }, c.downloadUrl, 60_000);
+        await this.addNzb(nzb, name);
+        const file = await this.waitFile(name);
+        const tracks = await (this.d.probeAudio ?? ffprobeAudio)(file);
+        const track = tracks.find((x) => lang3(x.lang) === lang3(lang));
+        if (!track) throw new Error('no audio track in that language');
+        const s = await (this.d.sync ?? ((a, b) => findSync(a, b)))({ file: t.file, stream: t.stream, durationSec: t.durationSec }, { file, stream: track.stream });
+        if (!s.ok) throw new Error(`does not line up (${s.agree}/8 agree, ${s.maxResidualMs ?? '-'} ms)`);
+        const done = rec({ status: 'ready', path: file, stream: track.stream, k: s.k, c: s.c, release: c.title });
+        this.save(done);
+        this.d.log?.('companion ready', { item: t.itemId, lang, release: c.title, k: s.k, c: s.c, ms: s.ms });
+        return done;
+      } catch (e) {
+        this.d.log?.('companion candidate failed', { item: t.itemId, lang, release: c.title, why: (e as Error).message });
+        this.save(rec({ status: 'failed', release: c.title, why: (e as Error).message }));
+      }
+    }
+    const failed = rec({ status: 'failed', why: cands.length ? 'no candidate lined up' : 'no release in that language' });
+    this.save(failed);
+    return failed;
+  }
+
+  private async search(t: CompanionTarget): Promise<Candidate[]> {
+    const p = this.cfg.prowlarr!;
+    const qs = new URLSearchParams({ query: t.query, type: 'search', limit: '100' });
+    qs.append('categories', t.kind === 'movie' ? '2000' : '5000');
+    const r = await this.d.fetchImpl(`${p.url}/api/v1/search?${qs}`, { headers: { 'X-Api-Key': p.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(60_000) });
+    if (!r.ok) throw new Error(`prowlarr ${r.status}`);
+    const list = (await r.json()) as { title?: string; size?: number; downloadUrl?: string; guid?: string; protocol?: string }[];
+    return list.filter((x) => x.protocol !== 'torrent' && x.title && x.downloadUrl).map((x) => ({ title: x.title!, size: x.size ?? 0, downloadUrl: x.downloadUrl!, guid: x.guid }));
+  }
+
+  private async addNzb(nzb: string, name: string): Promise<void> {
+    const a = this.cfg.altmount!;
+    const form = new FormData();
+    form.append('name', new Blob([nzb], { type: 'application/x-nzb' }), `${name}.nzb`);
+    const qs = new URLSearchParams({ mode: 'addfile', apikey: a.apiKey, cat: 'Default', nzbname: name, output: 'json' });
+    const r = await this.d.fetchImpl(`${a.url}/sabnzbd/api?${qs}`, { method: 'POST', body: form, signal: AbortSignal.timeout(60_000) });
+    if (!r.ok) throw new Error(`altmount add ${r.status}`);
+  }
+
+  /** the video file once AltMount has it on the mount (history Completed), or an error (Failed / 10 min) */
+  private async waitFile(name: string): Promise<string> {
+    const a = this.cfg.altmount!;
+    const sleep = this.d.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+    for (let i = 0; i < 120; i++) {
+      const r = await this.d.fetchImpl(`${a.url}/sabnzbd/api?${new URLSearchParams({ mode: 'history', apikey: a.apiKey, output: 'json', limit: '50' })}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+      const slots = r?.ok ? (((await r.json()) as { history?: { slots?: { name?: string; nzb_name?: string; status?: string; fail_message?: string }[] } }).history?.slots ?? []) : [];
+      const s = slots.find((x) => x.name === name || (x.nzb_name ?? '').replace(/\.nzb$/i, '') === name);
+      if (s?.status === 'Failed') throw new Error(`altmount: ${s.fail_message || 'failed'}`);
+      if (s?.status === 'Completed') {
+        const dir = join(this.cfg.mount, 'complete', name);
+        const f = await biggestVideo(dir);
+        if (f) return f;
+      }
+      await sleep(5000);
+    }
+    throw new Error('altmount: not ready after 10 min');
+  }
+}
+
+async function biggestVideo(dir: string): Promise<string | null> {
+  const names = await readdir(dir).catch(() => [] as string[]);
+  let best: { f: string; size: number } | null = null;
+  for (const n of names) {
+    if (!/\.(mkv|mp4|m4v|avi|ts|m2ts)$/i.test(n) || /sample/i.test(n)) continue;
+    const st = await stat(join(dir, n)).catch(() => null);
+    if (st && (!best || st.size > best.size)) best = { f: join(dir, n), size: st.size };
+  }
+  return best?.f ?? null;
+}
+
+/** the audio streams of a file with their languages ('a:0' = the file's first audio stream) */
+export function ffprobeAudio(file: string, bin = process.env.FFPROBE ?? 'ffprobe'): Promise<{ stream: string; lang: string }[]> {
+  return new Promise((res) => {
+    const p = spawn(bin, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream_tags=language,title', '-of', 'json', file], { stdio: ['ignore', 'pipe', 'ignore'] });
+    let o = '';
+    p.stdout.on('data', (c: Buffer) => (o += c.toString()));
+    p.on('error', () => res([]));
+    p.on('close', () => {
+      try {
+        const j = JSON.parse(o) as { streams?: { tags?: { language?: string; title?: string } }[] };
+        res((j.streams ?? []).map((s, i) => ({ stream: `a:${i}`, lang: s.tags?.language ?? 'und' })));
+      } catch {
+        res([]);
+      }
+    });
+  });
+}

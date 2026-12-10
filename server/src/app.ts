@@ -13,6 +13,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
 import type { BrowseFilters, Rating, SearchQuery, TitleKind } from '../../shared/types';
+import { Companions, companionConfigFromEnv } from './pipeline/companions';
 import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalog/catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security/security';
 import type { Config } from './config';
@@ -265,6 +266,19 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     // the RAM head store's candidates (Up Next of every active profile, …) every 5 minutes
     const headTick = setInterval(() => void cat.refreshHeads().catch(() => 0), 5 * 60_000);
     headTick.unref();
+    // extra audio languages set ahead in Settings: a second copy's audio is fetched and lined up in the background (pipeline/companions.ts)
+    const compCfg = companionConfigFromEnv();
+    if (compCfg.enabled && process.env.NODE_ENV !== 'test') {
+      cat.companions = new Companions(compCfg, {
+        fetchImpl,
+        kvAll: () => cat.state.kvAll('companion'),
+        kvPut: (k, v) => cat.state.kvPut('companion', k, v),
+        log: (msg, d) => app.log.info({ ...d }, `[companion] ${msg}`),
+      });
+      const compTick = setInterval(() => void cat.companionSweep().catch(() => 0), 15 * 60_000);
+      compTick.unref();
+      app.addHook('onReady', async () => { setTimeout(() => void cat.companionSweep().catch(() => 0), 120_000).unref(); });
+    }
     // round 9: warm the shared catalog caches as soon as the server listens, then every CATALOG_WARM_MIN
     app.addHook('onReady', async () => {
       cat.startWarming();
@@ -1588,9 +1602,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const rend = m.renditions.find((r) => r.index === idx);
     // only a track found inside the file can be made here: Jellyfin's own number would name another stream (external files shift it)
     if (!rend?.map) return reply.code(404).send({ error: 'No such audio track' });
-    audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2, { srcChannels: rend?.channels, codec: m.codec });
+    audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2, { srcChannels: rend?.channels, codec: m.codec, timeMap: rend?.timeMap });
     // the file's own stream ('a:N'), never Jellyfin's Index (external subtitle files shift it)
-    const buf = await audioSidecar.read(`${tok}-${idx}`, m.file, rend.map, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s));
+    const buf = await audioSidecar.read(`${tok}-${idx}`, rend.file ?? m.file, rend.map, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s));
     if (!buf) return reply.code(504).send({ error: 'The audio track isn’t ready', code: 'audio_timeout' });
     return reply.header('content-type', 'audio/mp4').header('cache-control', 'private, max-age=300').header('content-length', String(buf.length)).send(buf);
   };

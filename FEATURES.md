@@ -58,6 +58,7 @@ Coverage is counted at the bottom.
 | 3.4 | Chapters, speed, sleep timer, What did they say?, Who's on screen | e2e round2 › "player: quality-path line + Why?, What did they say?, chapters, speed, audio effects, sleep timer, who's on screen" | ✔ |
 | 3.5 | Subtitles: WebVTT, PGS on canvas, ASS via libass; image formats burned in only after a warning | e2e round2 › subtitles test; u round3 › PGS decoder tests; c round3 › "no subtitle unless picked…" | ✔ |
 | 3.5b | Subtitles in any app language: a "Translated" track per missing language, made window by window from the title's best real text track (Google Translate, or an OpenAI-compatible model via SUB_TRANSLATE_URL/KEY/MODEL; SUB_TRANSLATE=off); real tracks always win | u translated-subs; c translated-subs | ✔ |
+| 3.5c | Extra audio language (Settings › Language): new titles whose file lacks it get that language from a second copy (Prowlarr → AltMount "Default", never imported by Radarr/Sonarr), lined up by audio cross-correlation (speed + offset, refused unless 5 of 8 probes agree within 40 ms) and played through the HLS audio sidecar; COMPANIONS=off, COMPANION_PER_DAY (20) | u audiosync, companions; c companions | ✔ |
 | 3.6 | Audio track picker | e2e round2 › player test; c round6 › "an explicit choice from the player wins" | ✔ |
 | 3.7 | Next-episode card with countdown; autoplay | e2e cinema › "episodes: next-episode card with countdown at the credits" | ✔ |
 | 3.8 | "Still watching?" | e2e features › "Still watching? after N autoplayed episodes" | ✔ |

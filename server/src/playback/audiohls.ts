@@ -35,6 +35,15 @@ export interface AudioRendition {
    *  index: external files next to the video (downloaded .srt subtitles) are numbered first and push every embedded stream
    *  up (Spider-Man: Jellyfin's English track 3 was the file's Portuguese stream 3). */
   map?: string;
+  /** a companion (server/src/pipeline/companions.ts): the language comes from ANOTHER copy of the title, lined up as tB = k * tA + c */
+  file?: string;
+  timeMap?: TimeMap;
+}
+
+/** where a second copy's audio sits on the library copy's timeline: tB = k * tA + c (k 1 = same speed; 23.976 / 25 = a PAL copy) */
+export interface TimeMap {
+  k: number;
+  c: number;
 }
 
 /** an ffmpeg stream of input 0: a number (absolute stream index in the file) or a specifier such as 'a:1' */
@@ -191,16 +200,25 @@ export function audioFilter(srcChannels: number | undefined, channels: number): 
   return base;
 }
 
-export function ffmpegArgs(file: string, index: StreamRef, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac', channels = 2, srcChannels?: number): string[] {
+/** a companion's read: where to seek in ITS file for library time t, the speed change, and the silence before its first sound (library seconds) */
+export function companionRead(t: number, tm: TimeMap): { seek: number; tempo: number; delaySec: number } {
+  const tB = tm.k * t + tm.c;
+  return { seek: Math.max(0, tB), tempo: tm.k, delaySec: tB < 0 ? -tB / tm.k : 0 };
+}
+
+export function ffmpegArgs(file: string, index: StreamRef, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac', channels = 2, srcChannels?: number, tm?: TimeMap): string[] {
   const t = startSeg * SEG_SEC;
   const ch = codec === 'opus' ? 2 : channels;
+  const cr = tm ? companionRead(t, tm) : null;
+  // a companion: its own clock (seek, then played k times faster so k file-seconds last one library second) and its lead-in as silence
+  const pre = cr ? [...(Math.abs(cr.tempo - 1) > 1e-6 ? [`atempo=${cr.tempo.toFixed(6)}`] : []), ...(cr.delaySec > 0 ? [`adelay=${Math.round(cr.delaySec * 1000)}:all=1`] : [])] : [];
   return [
     '-hide_banner', '-loglevel', 'error', '-nostdin',
     ...(readRate > 0 ? ['-readrate', String(readRate), '-readrate_initial_burst', '40'] : []),
-    '-ss', t.toFixed(3),
+    '-ss', (cr ? cr.seek : t).toFixed(3),
     '-i', file,
     '-map', `0:${index}`, '-vn', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
-    '-af', audioFilter(srcChannels, ch),
+    '-af', [...pre, audioFilter(srcChannels, ch)].join(','),
     ...audioCodecArgs(codec, ch), '-ac', String(ch), '-ar', '48000',
     '-f', 'hls', '-hls_time', String(SEG_SEC), '-hls_playlist_type', 'event', '-hls_list_size', '0',
     '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments+temp_file',
@@ -254,7 +272,7 @@ export class AudioSidecar {
     const dir = this.dirFor(key);
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
-    const proc = spawn(this.ffmpeg, ffmpegArgs(file, index, seg, dir, this.readRate, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key)), { stdio: ['ignore', 'ignore', 'pipe'] });
+    const proc = spawn(this.ffmpeg, ffmpegArgs(file, index, seg, dir, this.readRate, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key), this.maps.get(key)), { stdio: ['ignore', 'ignore', 'pipe'] });
     const job: Job = { key, dir, start: seg, proc, done: false, lastUse: this.now() };
     let err = '';
     proc.stderr?.on('data', (c: Buffer) => {
@@ -298,7 +316,7 @@ export class AudioSidecar {
         const dir = `${this.dirFor(key)}-init`;
         await rm(dir, { recursive: true, force: true });
         await mkdir(dir, { recursive: true });
-        const args = ffmpegArgs(file, index, 0, dir, 0, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key));
+        const args = ffmpegArgs(file, index, 0, dir, 0, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key), this.maps.get(key));
         args.splice(args.indexOf('-i') + 2, 0, '-t', '1');
         await new Promise<void>((resolve) => {
           const proc = spawn(this.ffmpeg, args, { stdio: 'ignore' });
@@ -320,6 +338,7 @@ export class AudioSidecar {
 
   private priming = new Map<string, number>();
   private chans = new Map<string, number>();
+  private maps = new Map<string, TimeMap>();
   private src = new Map<string, number>();
   private codecs = new Map<string, AudioCodec>();
   private codecOf(key: string): AudioCodec {
@@ -327,7 +346,8 @@ export class AudioSidecar {
   }
   /** the channel count a rendition is made with (what Jellyfin would have sent: 2, or up to 6 for a surround setup), the
    *  track's own channel count (for the fold-down) and the codec; set before its first read */
-  layout(key: string, channels: number, o: { srcChannels?: number; codec?: AudioCodec } = {}): void {
+  layout(key: string, channels: number, o: { srcChannels?: number; codec?: AudioCodec; timeMap?: TimeMap } = {}): void {
+    if (o.timeMap) this.maps.set(key, o.timeMap);
     if (this.chans.has(key)) return;
     this.chans.set(key, Math.max(1, Math.min(6, Math.round(channels) || 2)));
     if (o.srcChannels) this.src.set(key, o.srcChannels);

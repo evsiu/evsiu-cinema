@@ -188,6 +188,10 @@ export class StateDb {
     const r = this.db.prepare('SELECT json, at FROM profile_settings WHERE profile = ?').get(profile) as Rec | undefined;
     return r ? { json: String(r.json), at: Number(r.at) } : null;
   }
+  /** every profile's synced settings JSON */
+  allSettingsJson(): string[] {
+    return (this.db.prepare('SELECT json FROM profile_settings').all() as Rec[]).map((r) => String(r.json));
+  }
   putSettings(profile: string, json: string, at = Date.now()): void {
     this.db.prepare('INSERT INTO profile_settings (profile, json, at) VALUES (?, ?, ?) ON CONFLICT(profile) DO UPDATE SET json = excluded.json, at = excluded.at').run(profile, json, at);
   }

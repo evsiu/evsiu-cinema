@@ -51,6 +51,7 @@ import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback
 import { fileSubSpec, WINDOW_CODECS } from '../playback/subwindow';
 import { plannedTranslations } from '../../../shared/subs/translated';
 import { translationOn } from '../playback/subtranslate';
+import { COMPANION_BASE, companionLabel, wantedLanguages, type Companions } from '../pipeline/companions';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
@@ -499,6 +500,8 @@ export class LiveCatalog {
   readonly stages = new StageMachine();
   readonly waiters = new StatusWaiters();
   watcher?: AltMountWatcher;
+  /** extra audio languages from a second copy (server/src/pipeline/companions.ts); set by app.ts */
+  companions?: Companions;
   /** AltMount's own queue (position + percentage for the Preparing screen; direct clean-up on Cancel). Unset without ALTMOUNT_URL / ALTMOUNT_API_KEY or with ALTMOUNT_QUEUE=off */
   altQueue?: AltMountQueue;
   readonly hookCounters = { received: 0, handled: 0, duplicates: 0, ignored: 0, health: 0, attention: 0 };
@@ -2595,6 +2598,35 @@ export class LiveCatalog {
   }
 
   /**
+   * Extra audio languages (server/src/pipeline/companions.ts): the newest films and episodes on the NAS whose file lacks one of the profiles'
+   * extra audio languages are queued for a second copy. Runs after every import and every 15 min (app.ts); cheap when nothing is wanted.
+   */
+  async companionSweep(limit = 40): Promise<number> {
+    const c = this.companions;
+    if (!c?.cfg.enabled) return 0;
+    const langs = wantedLanguages(this.state.allSettingsJson());
+    const key = this.cfg.jellyfinApiKey;
+    if (!langs.length || !key) return 0;
+    const qs = new URLSearchParams({ Recursive: 'true', IncludeItemTypes: 'Movie,Episode', Fields: 'Path,MediaStreams,ProductionYear,RunTimeTicks', SortBy: 'DateCreated', SortOrder: 'Descending', Limit: String(limit), IsMissing: 'false' });
+    const r = await this.fetchImpl(`${this.cfg.jellyfinUrl}/Items?${qs}`, { headers: { 'X-Emby-Token': key }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    if (!r?.ok) return 0;
+    const items = ((await r.json()) as { Items?: BaseItemDto[] }).Items ?? [];
+    let n = 0;
+    const pad = (x: number | null | undefined) => String(x ?? 0).padStart(2, '0');
+    for (const it of items) {
+      const streams = it.MediaStreams ?? [];
+      const audio = streams.filter((x) => x.Type === 'Audio' && !x.IsExternal);
+      const ref = audio.find((x) => (x.Language ?? '').toLowerCase().startsWith('en')) ?? audio.find((x) => x.IsDefault) ?? audio[0];
+      const stream = ref && typeof ref.Index === 'number' ? fileAudioSpec(streams, ref.Index) : undefined;
+      if (!it.Id || !it.Path || !stream || !it.RunTimeTicks) continue;
+      const query = it.Type === BaseItemKind.Episode ? `${it.SeriesName ?? ''} S${pad(it.ParentIndexNumber)}E${pad(it.IndexNumber)}` : `${it.Name ?? ''} ${it.ProductionYear ?? ''}`.trim();
+      c.want({ itemId: it.Id, query, kind: it.Type === BaseItemKind.Episode ? 'tv' : 'movie', file: it.Path, stream, durationSec: it.RunTimeTicks / 10_000_000, has: audio.map((x) => x.Language ?? 'und') }, langs);
+      n++;
+    }
+    return n;
+  }
+
+  /**
    * One Radarr / Sonarr webhook, already parsed and authenticated (routes8.ts). Only ids are used; whatever the arr knows about the item is
    * re-read from its API (truth.index) — never taken from the payload. Idempotent: the same event inside 2 s is a no-op.
    */
@@ -2617,6 +2649,8 @@ export class LiveCatalog {
       case 'Upgrade':
         if (key) { this.stages.advance(key, 'importing'); this.watcher?.release(key); }
         if (kind) await this.onArrImported(kind, tmdb, ev.episodes);
+        // extra audio languages: the new file is near the top of the library's newest
+        setTimeout(() => void this.companionSweep(10).catch(() => 0), 60_000).unref?.();
         break;
       case 'Grab':
         if (key) { this.stages.advance(key, 'grabbed'); this.watcher?.activate(key); this.waiters.notify(key); }
@@ -3031,8 +3065,13 @@ export class LiveCatalog {
     const fileDefault = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).find((x) => x.Type === 'Audio' && x.IsDefault)?.Language ?? undefined;
     const wantLang = o.audioLang === ORIGINAL_AUDIO ? original ?? langCode(fileDefault) : o.audioLang;
     const audioLangs = wantLang && /^[a-z]{2,3}$/i.test(wantLang) ? [wantLang] : o.audioLang === ORIGINAL_AUDIO ? [] : s.audioLanguage ? [s.audioLanguage] : [];
-    let audioChoice = o.audioIndex === undefined && item.Type !== BaseItemKind.TvChannel ? pickAudioTrack(audioTracksFromStreams(chosenSource?.MediaStreams ?? item.MediaStreams ?? []), caps, { languages: audioLangs }) : undefined;
-    let audioIndex = o.audioIndex ?? audioChoice?.index;
+    // extra audio languages from a second copy (server/src/pipeline/companions.ts): listed after the file's own; picking one plays the
+    // file's video as HLS with that language as an audio rendition read from the other copy (audiohls), never a direct play
+    const comps = item.Type === BaseItemKind.TvChannel || o.extra ? [] : (this.companions?.of(itemId) ?? []).filter((c) => c.path && c.stream && c.k !== undefined && c.c !== undefined);
+    const compAsk = o.audioIndex !== undefined && o.audioIndex >= COMPANION_BASE ? comps[o.audioIndex - COMPANION_BASE] : undefined;
+    const askIndex = o.audioIndex !== undefined && o.audioIndex >= COMPANION_BASE ? undefined : o.audioIndex;
+    let audioChoice = askIndex === undefined && item.Type !== BaseItemKind.TvChannel ? pickAudioTrack(audioTracksFromStreams(chosenSource?.MediaStreams ?? item.MediaStreams ?? []), caps, { languages: audioLangs }) : undefined;
+    let audioIndex = askIndex ?? audioChoice?.index;
     // subtitles: none unless the person picked a track (-1), so Jellyfin never burns in a default image track and
     // turns a direct play into a full 4K video transcode; burning in is only ever an explicit choice
     const isLive = item.Type === BaseItemKind.TvChannel;
@@ -3045,11 +3084,11 @@ export class LiveCatalog {
     const preview = o.extra === 'trailer' || !!o.download || (isLive && !!o.preview);
     if (!preview) this.checkStreams(s);
     // PlaybackInfo: the BFF's RAM cache answers repeat direct plays (Jellyfin is the slowest upstream call on this path)
-    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect ? ':nd' : ''}`;
+    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect || compAsk ? ':nd' : ''}`;
     // PBINFO_CACHE=off: every Play asks Jellyfin (TTFF measurements of a first play)
     // a track other than the file's default can't be direct played: ask for the transcode at once instead of asking twice
     const needNoDirect = (() => {
-      if (o.noDirect && !isLive) return true;
+      if ((o.noDirect || compAsk) && !isLive) return true;
       if (isLive || audioIndex === undefined) return false;
       const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
       const def = auds.find((x) => x.IsDefault) ?? auds[0];
@@ -3137,7 +3176,7 @@ export class LiveCatalog {
     // A remux / transcode (HLS) carries only the codecs in its URL: a track picked for bitstreaming from the file (TrueHD, DTS)
     // would be converted there (7.1 folded to 5.1, re-encoded). When a track in the same language is carried as is, it plays
     // instead: Spider-Man's own Dolby Digital 5.1 rather than its TrueHD 7.1 converted on a Fire TV. A person's own pick stays.
-    if (!isLive && audioChoice && o.audioIndex === undefined && src.TranscodingUrl && !(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl))) {
+    if (!isLive && audioChoice && askIndex === undefined && src.TranscodingUrl && !(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl))) {
       const carry = hlsCarryOf(src.TranscodingUrl);
       const again = carry ? pickAudioTrack(audioTracksFromStreams(src.MediaStreams ?? chosenSource?.MediaStreams ?? item.MediaStreams ?? []), caps, { languages: audioLangs, carry }) : undefined;
       if (again && again.mode !== 'convert' && again.index !== audioIndex) {
@@ -3200,6 +3239,7 @@ export class LiveCatalog {
     // position in it); duplicates there read "English · Dolby Atmos" / "English · Dolby Digital 5.1".
     const keepAudio = item.Type === BaseItemKind.TvChannel || protocol !== 'hls' || o.clientClass === 'tizen' ? undefined : distinctAudioTracks(audioTracksFromStreams(streams), caps, { keep: audioIndex ?? audioChoice?.index, carry: protocol === 'hls' && src.TranscodingUrl ? hlsCarryOf(src.TranscodingUrl) : undefined });
     const tracks = tracksFrom(item, streams, stream, src.Id, keepAudio);
+    tracks.audio.push(...comps.map((c, i) => ({ index: COMPANION_BASE + i, label: companionLabel(c.lang), language: c.lang })));
     // Fast text subtitles (server/src/playback/subwindow.ts): an embedded text track is served window by window from the file at the
     // playback position, so a pick shows at once instead of after Jellyfin's whole-file extraction. Not for live TV or previews, nor a
     // file this server cannot read itself (the player then keeps Jellyfin's full-file URL).
@@ -3258,8 +3298,11 @@ export class LiveCatalog {
           file: mPath,
           durationSec: dur,
           // only tracks inside the file (an external audio file can't be read by the sidecar's -map): fileAudioSpec is undefined for those
-          renditions: tracks.audio.filter((a) => fileAudioSpec(streams, a.index)).map((a) => ({ index: a.index, name: a.label, lang: a.language, isDefault: a.index === chosen, channels: streams.find((x) => x.Type === 'Audio' && x.Index === a.index)?.Channels ?? undefined, map: fileAudioSpec(streams, a.index) })),
-          selected: chosen,
+          renditions: [
+            ...tracks.audio.filter((a) => fileAudioSpec(streams, a.index)).map((a) => ({ index: a.index, name: a.label, lang: a.language, isDefault: !compAsk && a.index === chosen, channels: streams.find((x) => x.Type === 'Audio' && x.Index === a.index)?.Channels ?? undefined, map: fileAudioSpec(streams, a.index) })),
+            ...comps.map((c, i) => ({ index: COMPANION_BASE + i, name: companionLabel(c.lang), lang: c.lang, isDefault: compAsk === c, map: c.stream, file: c.path, timeMap: { k: c.k!, c: c.c! } })),
+          ],
+          selected: compAsk ? COMPANION_BASE + comps.indexOf(compAsk) : chosen,
           jfPath: m[1],
           jfQuery: m[2].replace(/(^|&)(api_key|ApiKey)=[^&]*/gi, ''),
           channels: Math.min(transcodeChannels(src.TranscodingUrl) ?? 2, streams.find((x) => x.Type === 'Audio' && x.Index === chosen)?.Channels ?? 2, 6),
@@ -3357,7 +3400,7 @@ export class LiveCatalog {
       warm,
       burnedInSubtitles: !!o.burnInSubtitles && (src.TranscodingUrl ?? '').includes('SubtitleMethod=Encode'),
       headCached: !!head,
-      audioChoice: audioChoice ? { index: audioChoice.index, reason: audioChoice.reason, mode: audioChoice.mode } : undefined,
+      audioChoice: compAsk ? { index: COMPANION_BASE + comps.indexOf(compAsk), reason: 'picked (second copy)', mode: 'decode' } : audioChoice ? { index: audioChoice.index, reason: audioChoice.reason, mode: audioChoice.mode } : undefined,
       ...(original ? { originalLanguage: original } : {}),
       ...(isLive ? { ephemeral: true, live: await liveP, ...(liveUp && this.liveStartSafe?.(item.Name ?? '') ? { liveSafeStart: true } : {}), ...(liveUp && remoteCap && Number.isFinite(remoteCap) ? { liveLinkCapMbps: remoteCap } : {}) } : {}),
     };
