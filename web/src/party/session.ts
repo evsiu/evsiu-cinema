@@ -2,7 +2,7 @@
 // Watch party across homes: the one party this browser is in, outliving players (the next episode stays in it) and
 // pages. The player attaches itself as the party's player; the chat panel and the Watch together panel read from here.
 import { API, type ConfigResponse } from '../../../shared/api';
-import { encodeInvite, PARTY, type PartyInvite, type PartyTitle } from '../../../shared/party';
+import { encodeInvite, PARTY, sameTitle, type PartyInvite, type PartyTitle } from '../../../shared/party';
 import { load, remove, save } from '../data/store';
 import { newRoomId, newRoomKey, newSenderId, partyCryptoAvailable, Sealer } from './crypto';
 import { PartyEngine, type ChatLine, type Member, type PartyEvent, type PartyPlayer, type PartyStatus } from './engine';
@@ -140,7 +140,9 @@ class PartyHub {
     if (this.view.remote) return; // a remote keeps its stand-in
     const before = this.player?.title();
     this.player = p;
-    if (p && this.engine && before && JSON.stringify(before) !== JSON.stringify(p.title())) this.engine.localTitle();
+    // only a real move to another title is announced: the same title in another player (a TV handing the web player's
+    // title to its own player, whose details fill in later) must not state its not-yet-started 0:00 as the party's spot
+    if (p && this.engine && before && !sameTitle(before, p.title())) this.engine.localTitle();
   }
   /** where the party is, as this device sees it (a remote: its stand-in's paper clock) */
   position(): { pos: number; playing: boolean } {

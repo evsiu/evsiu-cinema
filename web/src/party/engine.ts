@@ -189,6 +189,9 @@ export class PartyEngine {
       case 'hello':
         // back after a lost connection: the others may have moved on (and picked a new controller): listen first
         if (this.status === 'reconnecting') this.controller = null;
+        // alone in the room (the one who started the party, or the last one left): this device keeps the time, so a
+        // newcomer is told where the party is instead of choosing by id and pulling everyone to its own 0:00
+        if (f.peers.length === 1 && f.peers[0] === f.you && !this.d.remote) this.controller = this.d.me;
         this.relayOffset = f.ts - this.now();
         // a new connection (maybe to a restarted relay) starts its own order; replays are still stopped per sender below
         this.lastRelayS = 0;
