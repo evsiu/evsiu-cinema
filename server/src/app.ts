@@ -909,8 +909,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return { ok: true };
   });
   app.post<{ Body: RequestBody }>(API.request, async (req) => {
+    const lang = typeof req.body.audioLang === 'string' && /^[a-z]{2,3}$/i.test(req.body.audioLang) ? req.body.audioLang.toLowerCase() : undefined;
+    // a film page open for a few seconds: the server decides whether it may start (films only, out, not on the NAS, per-profile cap)
+    if (req.body.dwell === true) return catalog.dwellFetch(session(req), req.body.titleId, lang);
     r8?.trackStart(req.body.titleId, req.body.episodeId);
-    return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.episodeId, typeof req.body.audioLang === 'string' && /^[a-z]{2,3}$/i.test(req.body.audioLang) ? req.body.audioLang.toLowerCase() : undefined);
+    return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.episodeId, lang);
   });
   app.get<{ Params: { id: string }; Querystring: { episode?: string; heal?: string; wait?: string; sig?: string } }>('/api/status/:id', async (req) => {
     const s = session(req);
