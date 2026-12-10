@@ -1,6 +1,6 @@
 // Round 10: the player's volume slider (web / desktop): hover-expands from the speaker, a click / ↑ ↓ / the mouse wheel
 // change the media element's volume (ramped, no clicks), the level is a fill, and it persists across a reload
-// (localStorage + the profile setting). Phones keep Mute only (iOS has no page-controlled volume).
+// (this device's localStorage only). Phones keep Mute only and always play at full (iOS has no page-controlled volume).
 import { expect, test, type Page } from '@playwright/test';
 
 async function signIn(page: Page) {
@@ -69,14 +69,12 @@ test('player volume: hover expands the slider; click, ↑/↓ and the wheel set 
   await expect(page.getByTestId('vp-mute')).toHaveAttribute('aria-label', 'Unmute');
   await page.getByTestId('vp-mute').click();
   await expect.poll(async () => (await media(page))!, { timeout: 2000 }).toMatchObject({ vol: gain(30), muted: false });
-  // persists: this device (localStorage) and the profile setting
+  // persists on this device (localStorage); the level is per device, so nothing goes to the profile
   await page.waitForTimeout(600);
   await page.reload();
   await expect.poll(async () => (await media(page))?.t ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.3);
   expect((await media(page))!).toMatchObject({ vol: gain(30), muted: false });
   await expect(page.getByTestId('vp-volume-slider')).toHaveAttribute('aria-valuenow', '30');
-  const prof = await page.evaluate(() => Object.entries(localStorage).find(([k, v]) => !k.endsWith('player.volume') && v.includes('playerVolume'))?.[1] ?? '');
-  expect(prof).toContain('"playerVolume":30');
 });
 
 test('player volume on a phone: Mute only, no slider', async ({ browser }) => {
@@ -87,6 +85,16 @@ test('player volume on a phone: Mute only, no slider', async ({ browser }) => {
   await page.getByTestId('video-player').click();
   await expect(page.getByTestId('vp-mute')).toBeVisible();
   await expect(page.getByTestId('vp-volume-slider')).toHaveCount(0);
+  await ctx.close();
+});
+
+test('a phone always plays at full level: a level saved earlier (or on a computer) never turns it down', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  const page = await ctx.newPage();
+  await signIn(page);
+  await page.evaluate(() => localStorage.setItem('evsiu.cinema.player.volume', JSON.stringify({ v: 30, muted: true })));
+  await play(page);
+  await expect.poll(async () => (await media(page))!, { timeout: 5000 }).toMatchObject({ vol: 100, muted: false });
   await ctx.close();
 });
 

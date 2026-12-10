@@ -19,7 +19,7 @@ export type StageSoundApi = ReturnType<typeof useStageSound>;
 
 /** everything the stage needs to play with sound: the PreviewVideo `sound` prop and the state the bar shows */
 export function useStageSound(owner: string | null, active: boolean, onFull: () => void) {
-  const { settings, setSettings } = useApp();
+  const { settings } = useApp();
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const [vol, setVol] = useState<Vol>(() => readVolume(settings));
@@ -38,7 +38,6 @@ export function useStageSound(owner: string | null, active: boolean, onFull: () 
   const [clock, setClock] = useState({ t: 0, lo: 0, hi: 0 });
   const [tracks, setTracks] = useState<{ list: Track[]; cur: number }>({ list: [], cur: 0 });
   const [nudge, setNudge] = useState(0); // a tap / key keeps the bar up for a few seconds
-  const profileSave = useRef<ReturnType<typeof setTimeout>>();
   const playedMs = useRef(0);
   const reported = useRef(false);
 
@@ -56,16 +55,12 @@ export function useStageSound(owner: string | null, active: boolean, onFull: () 
   const change = useCallback(
     (next: Vol) => {
       setVol(next);
-      writeVolume(next, (v) => {
-        clearTimeout(profileSave.current);
-        profileSave.current = setTimeout(() => setSettings({ ...settingsRef.current, playerVolume: v.v, playerMuted: v.muted }), 400);
-      });
+      writeVolume(next); // this device only (watchControls.readVolume)
       // a person who moves the volume wants to hear it: the autoplay fallback's mute is lifted too
       if (!next.muted) setGesture(true);
     },
-    [setSettings],
+    [],
   );
-  useEffect(() => () => clearTimeout(profileSave.current), []);
 
   // the first key / click / tap lifts the browser's mute (the gesture also satisfies the autoplay policy for this play())
   useEffect(() => {

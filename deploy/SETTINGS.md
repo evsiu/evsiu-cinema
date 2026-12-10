@@ -43,7 +43,7 @@ audio needs the Shield (Best quality, "Send to Shield").
 | Max muxing queue | 2048 | J | remuxes with many audio tracks |
 | Deinterlacing | **BWDIF**, double rate | J | ATSC 1080i locals → 60p for sports |
 | Subtitle extraction on the fly | on | J | text subs become WebVTT; image subs are drawn by the app, never burned in unless chosen |
-| Stereo downmix | Dave750, boost 1 | J | only stereo clients; Dave750 keeps dialogue forward |
+| Stereo downmix | AC-4 (Lo/Ro), boost 1 | J | only stereo clients (iPhone); the same Lo/Ro weights as the BFF sidecar fold-down, so every stereo path plays at the same loudness. Boost 2 measured +6 dB hotter with peaks over full scale (9 Dec) |
 | Encoding threads | auto (−1) | J | |
 
 ### Server (`/System/Configuration`)
