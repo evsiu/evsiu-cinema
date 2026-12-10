@@ -8,6 +8,7 @@ import { Art, GlassLoader } from '../components/ui';
 import { STAGES, swarmProgressFrom } from '../fx/swarm';
 import { prepareFx, swarmStill } from '../fx/prepareFx';
 import { paletteFor } from '../fx/artPalette';
+import { useTitleLoaderPalette } from '../fx/useTitleLoaderPalette';
 import { STAGE_CAPTION, nextProgress, seedWeights, type PrepareKind, type ProgressState, type StageWeights } from '../../../shared/prepare-progress';
 import { artRaw, sizedUrl } from '../components/art';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
@@ -217,7 +218,10 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
     };
   }, [artUrl]);
   const paused = !!(view.stalled && /paused/i.test(pe?.message ?? ''));
-  const fx = prepareFx({ size: Math.round(loaderSize * 1.25), ready: last?.step === 'ready', failed, noRelease: noRelease && !notOut, notOut, cancelling, paused, offline, retries: view.retries, still: swarmStill() });
+  // the bubbles take the title's own colour (the same vivid rule as the player's loaders), not the per-stage colours
+  const loaderPal = useTitleLoaderPalette(title, null);
+  const fx0 = prepareFx({ size: Math.round(loaderSize * 1.25), ready: last?.step === 'ready', failed, noRelease: noRelease && !notOut, notOut, cancelling, paused, offline, retries: view.retries, still: swarmStill() });
+  const fx = fx0 && { ...fx0, stageColor: undefined };
   const art = artUrl;
   return (
     <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-stage={last?.stage ?? ''} data-cancelling={cancelling ? '1' : '0'} data-failed={failed ? '1' : '0'} data-notice={notice ?? ''} data-verdict={notOut ? 'not-released' : noRelease ? 'no-release' : verdict.state} data-measured={m.measured ? '1' : '0'} data-layout={hero ? 'hero' : 'ledger'} style={tint ? ({ ['--prep-tint' as string]: tint } as CSSProperties) : undefined}>
@@ -229,7 +233,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
       <div className="prepare-layout">
         {/* the one indicator: the swarm. Always mounted (never remounted between states), so every change is a glide */}
         <div className="prepare-loader" data-testid="prepare-loader" data-progress={progress === null ? "" : progress.toFixed(2)}>
-          <GlassLoader size={loaderSize} label={`Preparing: ${stageName}`} progress={progress} art={art} failed={failed} ready={last?.step === 'ready'} stalled={stalledNow} shedSeq={view.retries} taskKey={startKey} fx={fx} onFinished={onFinished} />
+          <GlassLoader size={loaderSize} label={`Preparing: ${stageName}`} progress={progress} art={art} palette={loaderPal} failed={failed} ready={last?.step === 'ready'} stalled={stalledNow} shedSeq={view.retries} taskKey={startKey} fx={fx} onFinished={onFinished} />
           <span className="prepare-stage" data-testid="prepare-stage" aria-live="polite">{stageName}</span>
           {hint && <span className="prepare-hint" data-testid="prepare-hint">{hint}</span>}
         </div>
