@@ -252,7 +252,8 @@ const withAdsParam = (u: string): string => `${u}${u.includes('?') ? '&' : '?'}a
  */
 export function nativeAds(st: Partial<Settings>, list: AdInfo[] | undefined): { list: AdInfo[]; overLive: true } | undefined {
   if (!hasNativeAds() || !liveAdsActive(st) || !list?.length) return undefined;
-  return { list: list.map((a) => ({ id: a.id, name: a.name, url: abs(a.url) })), overLive: true };
+  // (durSec: the native player picks ads that fit the time left in a break with a known length; an older app ignores it)
+  return { list: list.map(absAd), overLive: true };
 }
 /**
  * Would the web player run ads before or inside this film or episode? Mirrors Player.tsx: `adsOn = settings.ads`, then one ad before it
@@ -267,10 +268,13 @@ export function vodAdsActive(st: Partial<Settings>): boolean {
  * (0 never, -1 automatic by running time, else minutes between mid-roll ads; the app plans the seams with the same rules as
  * shared/ad-breaks.ts from the chapters and segments it already gets). Only for an app that advertises `adsvod:1`.
  */
-export function nativeVodAds(st: Partial<Settings>, list: AdInfo[] | undefined): { list: AdInfo[]; overLive: false; pre: 0 | 1; everyMin: number } | undefined {
+export function nativeVodAds(st: Partial<Settings>, list: AdInfo[] | undefined): { list: AdInfo[]; overLive: false; pre: 0 | 1; everyMin: number; perBreak?: number } | undefined {
   if (!hasNativeVodAds() || !vodAdsActive(st) || !list?.length) return undefined;
-  return { list: list.map((a) => ({ id: a.id, name: a.name, url: abs(a.url) })), overLive: false, pre: (st.adsPre ?? 0) >= 1 ? 1 : 0, everyMin: st.adsEvery ?? 0 };
+  // perBreak: Settings > Ads per break, as stored (unset is left out of the JSON; the app reads that as 1 and clamps the rest to 1-3)
+  return { list: list.map(absAd), overLive: false, pre: (st.adsPre ?? 0) >= 1 ? 1 : 0, everyMin: st.adsEvery ?? 0, perBreak: st.adsPerBreak };
 }
+/** an ad for the app: its URL made absolute; the rest as the server sent it (durSec for the fit rule; the app ignores what it does not read) */
+const absAd = (a: AdInfo): AdInfo => ({ ...a, url: abs(a.url) });
 const absTrack = (t: Track): Track => (t.url ? { ...t, url: abs(t.url) } : t);
 /** URL() percent-encodes the braces of a `{index}` template: keep the placeholder literal */
 const programme = nativeProgram;

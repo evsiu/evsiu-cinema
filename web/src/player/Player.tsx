@@ -2,7 +2,7 @@ import { disablePlatformAudio } from '../quality/detect';
 import { clockMarks, clockRenders } from './clockTick';
 import { useMediaSession } from './mediaSession';
 import { AdBreak } from './AdBreak';
-import { playableAds } from './ads';
+import { adsPerBreak, pickFit, playableAds } from './ads';
 import { bestAudio, type AudioRendition } from './audioPick';
 import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
 import { AdMemory, breakTick, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
@@ -2032,6 +2032,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (!adList.current.length || !mounted.current || adBreakRef.current) return;
       if (wanted && !wanted()) return;
       const v = video.current;
+      // a channel's break with less time left than any of your ads: no cover at all (it would only show a hold card); the channel's own
+      // break plays as it is, and this break is not tried again
+      const left0 = span?.announcedEnd !== undefined && v ? span.announcedEnd - v.currentTime : undefined;
+      if (kind === 'live' && left0 !== undefined && !pickFit(adList.current, left0)) { cueIgnore.current = span!.start; return; }
       adBreakRef.current = true;
       liveSpan.current = kind === 'live' ? span : undefined;
       setAdStop(false);
@@ -2169,7 +2173,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const segs = fr.map((f) => ({ start: f.start, dur: f.duration, tags: f.tagList ?? [] }));
     // a bare CUE-OUT whose tag slid out of the window carries on to its bound
     const open = liveSpan.current;
-    return adSpans(segs, open && !open.frag ? { hardEnd: open.hardEnd } : null);
+    return adSpans(segs, open && !open.frag ? { hardEnd: open.hardEnd, start: open.start, ...(open.announcedEnd !== undefined ? { announcedEnd: open.announcedEnd } : {}) } : null);
   };
   useEffect(() => {
     if (!adsOn || !settings.adsOverLive || !session.live || useAvPlay) return;
@@ -2695,7 +2699,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       )}
 
       {session.live?.game && !adBreak && !useAvPlay && <PlayerVenue game={session.live.game} />}
-      {adBreak && <AdBreak key={adBreak.id} ads={adList.current ?? []} endless={adBreak.kind === 'live'} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onEnd={endBreak} onDone={() => dropBreak(adBreak.id)} geo={adGeo} main={video.current} sports={adBreak.kind === 'live' && isSportsLive(session.live)} announcedSec={adBreak.announcedSec} level={vol.muted ? 0 : playerGain(vol.v)} />}
+      {adBreak && <AdBreak key={adBreak.id} ads={adList.current ?? []} endless={adBreak.kind === 'live'} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onEnd={endBreak} onDone={() => dropBreak(adBreak.id)} geo={adGeo} main={video.current} sports={adBreak.kind === 'live' && isSportsLive(session.live)} announcedSec={adBreak.announcedSec} level={vol.muted ? 0 : playerGain(vol.v)} count={adBreak.kind === 'live' ? 1 : adsPerBreak(settings)} />}
       {freeze && (
         <div className={`vp-freeze${freeze === initialStill ? ' carried' : ''}${freezeOut ? ' out' : ''}`} aria-hidden="true" data-testid="vp-freeze">
           <img src={freeze.url} alt="" />

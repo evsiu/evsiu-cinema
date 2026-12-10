@@ -1228,6 +1228,8 @@ export interface Settings {
   adsPre?: number;
   /** a film or episode: one ad at a planned seam every N minutes (0 = never, -1 = automatic by running time). Not used on live TV */
   adsEvery?: number;
+  /** a film or episode: how many of your ads each break (before playing, at a seam) plays back to back, 1-3. Not used on live TV */
+  adsPerBreak?: number;
   /** Sports hub: followed teams ("nba:30"), shown first; and the league last viewed */
   favoriteTeams?: string[];
   lastLeague?: string;
@@ -1494,6 +1496,7 @@ export const DEFAULT_SETTINGS: Settings = {
   adsOverLive: true,
   adsPre: 1,
   adsEvery: 0,
+  // (adsPerBreak: unset = 1, see player/ads.ts adsPerBreak; left out here to keep the first-load bundle in budget)
 };
 
 /** server/src/ads/breaklog.ts: one declared ad-break span of the picture-based detector */

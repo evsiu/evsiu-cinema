@@ -98,6 +98,18 @@ describe('adSpans: breaks as the channels really mark them', () => {
     expect(sp[0]).toMatchObject({ start: 50, end: 90, frag: false });
   });
 
+  it('carry is not used while the CUE-OUT is still in the window: the break keeps its start and its announced length', () => {
+    // the cover is up for the CUE-OUT at 6 s (16 s long); the next look at the same window must still see 6..22 with its length
+    const l = segs([[6], [6, '#EXT-X-CUE-OUT:DURATION=16'], [6], [6], [6, '#EXT-X-CUE-IN'], [6]]);
+    const first = adSpans(l)[0]!;
+    expect(first).toMatchObject({ start: 6, announcedEnd: 22 });
+    const again = adSpans(l, { hardEnd: first.hardEnd, start: first.start, announcedEnd: first.announcedEnd })[0]!;
+    expect(again).toMatchObject({ start: 6, end: 24, announcedEnd: 22 });
+    // once the CUE-OUT has slid out, the carry keeps the announced end too
+    const slid = adSpans(segs([[6], [6], [6, '#EXT-X-CUE-IN']], 30), { hardEnd: 26, start: 6, announcedEnd: 22 })[0]!;
+    expect(slid).toMatchObject({ start: 30, announcedEnd: 22 });
+  });
+
   it('no markers, no breaks: a channel without signalling (CNN) never yields a span', () => {
     expect(adSpans(segs(Array.from({ length: 10 }, () => [6, '#EXT-X-PROGRAM-DATE-TIME:2026-11-03T15:33:56.196Z'] as [number, string])))).toEqual([]);
     expect(adSpans([])).toEqual([]);

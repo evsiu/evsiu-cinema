@@ -147,6 +147,18 @@ class AdCuesTest {
         val bounded = AdCues.spans(seg("6.0") + seg("6.0") + seg("6.0"), AdCarry(hardEndMs = 9_000L))
         assertEquals(9_000L, bounded[0].endMs)
     }
+
+    @Test
+    fun theCarryIsNotUsedWhileTheCueOutIsStillInTheWindow() {
+        // the cover is up for the CUE-OUT at 6 s (16 s long): the next look at the same window still sees it from 6 s, with its length
+        val tags = seg("6.0") + seg("6.0", "#EXT-X-CUE-OUT:DURATION=16") + seg("6.0") + seg("6.0") + seg("6.0", "#EXT-X-CUE-IN") + seg("6.0")
+        val first = AdCues.spans(tags)[0]
+        assertEquals(6_000L, first.startMs)
+        assertEquals(22_000L, first.announcedEndMs)
+        val again = AdCues.spans(tags, AdCarry(first.hardEndMs, first.startMs))[0]
+        assertEquals(6_000L, again.startMs)
+        assertEquals(22_000L, again.announcedEndMs, "the length is not lost, so the countdown and the fit rule keep working")
+    }
 }
 
 class AdPlannerTest {

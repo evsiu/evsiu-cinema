@@ -56,6 +56,8 @@ test('a channel that opens and closes three breaks in quick succession: one cove
     await route.fulfill({ response: res, body });
   });
   await page.evaluate(() => localStorage.setItem('evsiu.mockLiveHls', '1'));
+  // ad lengths not listed (an older server): every break is covered whatever its length, cut when it ends (the fit rule has its own test)
+  await page.evaluate(() => localStorage.setItem('evsiu.mockAds', JSON.stringify([{ id: 'demo', name: 'Demo ad', url: '/media/demo-ad.webm', type: 'video/webm' }])));
   await adsOn(page);
   await page.goto('/live/channels');
   // count every cover that appears, and the most at once
@@ -121,4 +123,79 @@ test('Settings > Your ads: add a video, see it get ready, preview it as it plays
   await pp.getByTestId('ad-remove').click();
   await expect(lib.getByTestId('ad-item-Pixel Pizza')).toHaveCount(0);
   await expect(lib.getByTestId('ad-item-Demo ad')).toBeVisible();
+});
+
+test('live: set-length ads fit the break — a 16 s break gets the 12 s ad (never the 30 s one), holds the last 4 s, a 4 s break gets no cover', async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+  await page.route(/reel\.m3u8/, async (route) => {
+    const res = await route.fetch();
+    let body = await res.text();
+    const at = (seg: number, tag: string) => { body = body.replace(new RegExp(`(#EXTINF:[\\d.]+,\\n)(reel_0*${seg}\\.(?:ts|m4s))`), `${tag}\n$1$2`); };
+    at(1, '#EXT-X-CUE-OUT:DURATION=16'); at(5, '#EXT-X-CUE-IN'); // 4 s .. 20 s
+    at(7, '#EXT-X-CUE-OUT:DURATION=4'); at(8, '#EXT-X-CUE-IN'); // 28 s .. 32 s: shorter than every ad
+    await route.fulfill({ response: res, body });
+  });
+  await page.evaluate(() => {
+    localStorage.setItem('evsiu.mockLiveHls', '1');
+    localStorage.setItem('evsiu.mockAds', JSON.stringify([
+      { id: 'short', name: 'Short', url: '/media/demo-ad.webm', type: 'video/webm', durSec: 12 },
+      { id: 'long', name: 'Long', url: '/media/demo-ad.webm?long', type: 'video/webm', durSec: 30 },
+    ]));
+  });
+  await adsOn(page);
+  await page.goto('/live/channels');
+  // record every cover, every ad that starts, and when the cover holds
+  await page.evaluate(() => {
+    const w = window as unknown as { __fit: { covers: number; srcs: string[]; held: number[] } };
+    w.__fit = { covers: 0, srcs: [], held: [] };
+    new MutationObserver((ms) => {
+      for (const m of ms) for (const x of Array.from(m.addedNodes)) if (x instanceof HTMLElement && x.matches('[data-testid="ad-break"]')) w.__fit.covers++;
+      if (document.querySelector('[data-holding="1"]')) w.__fit.held.push((document.querySelector('[data-testid="video"]') as HTMLVideoElement).currentTime);
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'data-holding', 'class'] });
+    document.addEventListener('play', (e) => { const t = e.target as HTMLVideoElement; if (t.matches?.('[data-testid="ad-video"]')) w.__fit.srcs.push(t.getAttribute('src') ?? ''); }, true);
+  });
+  await page.locator('.channel-tile', { hasText: 'Kids Hour' }).first().click();
+  await expect.poll(() => page.getByTestId('video').evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0), { timeout: 20_000 }).toBe(true);
+  const mutedBefore = await page.getByTestId('video').evaluate((v: HTMLVideoElement) => v.muted);
+  await expect(page.getByTestId('ad-break')).toBeVisible({ timeout: 30_000 });
+  // the 12 s ad ends with about 4 s of the break left: no ad fits, so the last frame holds with the countdown (the channel's own ad never shows)
+  await expect(page.locator('[data-holding="1"]')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('ad-foot')).toHaveText(/^Back to live in 0:0[0-5]$/);
+  await expect(page.getByTestId('ad-counter')).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/shots/ads-live-hold.png' });
+  // the channel's break ends (20 s): the channel is back at once, picture and sound
+  await expect(page.getByTestId('ad-break')).toHaveCount(0, { timeout: 8_000 });
+  const back = await page.getByTestId('video').evaluate((el: HTMLVideoElement) => el.currentTime);
+  expect(back).toBeLessThan(21.5);
+  // past the 4 s break (28-32 s): it got no cover at all
+  await expect.poll(() => page.getByTestId('video').evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 40_000 }).toBeGreaterThan(33);
+  const v = await page.getByTestId('video').evaluate((el: HTMLVideoElement) => ({ paused: el.paused, muted: el.muted, vis: getComputedStyle(el).visibility }));
+  expect(v).toEqual({ paused: false, muted: mutedBefore, vis: 'visible' });
+  const fit = await page.evaluate(() => (window as unknown as { __fit: { covers: number; srcs: string[]; held: number[] } }).__fit);
+  expect(fit.covers).toBe(1);
+  expect(fit.srcs.length).toBeGreaterThan(0);
+  expect(fit.srcs.every((s) => !s.includes('long'))).toBe(true); // the 30 s ad never fits 16 s
+  expect(Math.min(...fit.held)).toBeGreaterThan(15); // it held only after the 12 s ad had played out
+});
+
+test('films: Ads per break = 2 plays two ads back to back, each skippable, then the film goes on from where it was', async ({ page }) => {
+  test.setTimeout(90_000);
+  await signIn(page);
+  await adsOn(page);
+  await page.getByTestId('setting-adsPerBreak').click();
+  await expect(page.getByTestId('setting-adsPerBreak')).toContainText('2');
+  await page.waitForTimeout(800);
+  await page.goto('/play/m-lemon?restart=1');
+  await expect(page.getByTestId('ad-break')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('ad-counter')).toHaveText(/^Ad 1 of 2( · 0:\d\d)?$/);
+  await expect(page.getByTestId('ad-skip')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('ad-skip').click();
+  await expect(page.getByTestId('ad-counter')).toHaveText(/^Ad 2 of 2( · 0:\d\d)?$/);
+  // the film has not started underneath
+  expect(await page.getByTestId('video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(0.5);
+  await expect(page.getByTestId('ad-skip')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('ad-skip').click();
+  await expect(page.getByTestId('ad-break')).toHaveCount(0, { timeout: 5_000 });
+  await expect.poll(() => page.getByTestId('video').evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0), { timeout: 20_000 }).toBe(true);
 });
