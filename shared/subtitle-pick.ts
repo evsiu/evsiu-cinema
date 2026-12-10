@@ -19,12 +19,14 @@ export function subtitleLangFor(eff: EffectivePrefs, s: Partial<RuleSettings>, a
  * The subtitle track to start with in a language: a full dialogue track before a Forced / "Signs & Songs" one (anime releases
  * often list the signs-only English track first, which shows almost nothing over Japanese audio). -1 when there is none.
  */
-export function pickSubtitleTrack(tracks: { index: number; language: string; label?: string; dup?: boolean; variant?: string }[], lang: string): number {
+export function pickSubtitleTrack(tracks: { index: number; language: string; label?: string; dup?: boolean; variant?: string; translated?: unknown }[], lang: string): number {
   if (!lang || lang === 'off') return -1;
   // the wished variant first (Brazilian for pt-br; Traditional / written Cantonese for a Cantonese speaker), then any of the language
   const want = lang.toLowerCase() === 'zh-yue' ? ['zh-yue', 'zh-hant'] : lang.toLowerCase() === 'zh-cmn' ? [] : [lang.toLowerCase()];
   const fit = (t: { variant?: string }) => (want.length && t.variant && want.includes(t.variant) ? 1 : 0);
-  const same = tracks.filter((t) => !t.dup && lang3(t.language) === lang3(lang)).sort((a, b) => fit(b) - fit(a));
+  // a real track before a translated one (a translated track is the fallback when the title has none in the language)
+  const rank = (t: { variant?: string; translated?: unknown }) => fit(t) - (t.translated ? 2 : 0);
+  const same = tracks.filter((t) => !t.dup && lang3(t.language) === lang3(lang)).sort((a, b) => rank(b) - rank(a));
   const partial = (t: { label?: string }) => /\b(forced|signs?|songs?)\b/i.test(t.label ?? '');
   return (same.find((t) => !partial(t)) ?? same[0])?.index ?? -1;
 }
@@ -34,7 +36,7 @@ export function pickSubtitleTrack(tracks: { index: number; language: string; lab
  * heard (the lines for foreign-language parts of a film, e.g. Spanish dialogue in an English film). A file's own "default" flags
  * are never followed: nothing else shows unless picked.
  */
-export function startSubtitleTrack(tracks: { index: number; language: string; label?: string; dup?: boolean; variant?: string }[], lang: string, audioLanguage: string | undefined): number {
+export function startSubtitleTrack(tracks: { index: number; language: string; label?: string; dup?: boolean; variant?: string; translated?: unknown }[], lang: string, audioLanguage: string | undefined): number {
   const full = pickSubtitleTrack(tracks, lang);
   if (full >= 0 || !audioLanguage || lang3(audioLanguage) === 'und') return full;
   return tracks.find((t) => /\bforced\b/i.test(t.label ?? '') && lang3(t.language) === lang3(audioLanguage))?.index ?? -1;

@@ -87,6 +87,9 @@ export interface NativeHandoffOpts {
   /** the subtitle track to start with (the web player's own rule, shared/title-prefs startSubtitleTrack); -1 = off. The player passes it,
    *  so the subtitle rules stay off the first-load path */
   subtitleIndex?: (s: PlaybackSession) => number;
+  /** your language (shared/title-prefs yourLanguage): the one translated subtitle track the native player is given besides the start
+   *  track (Media3 loads every side-loaded track up front, and each translated one is a whole translation) */
+  yourLang?: string;
   /** live: the zapping lineup in guide order (channel up / down in the native player); absent = no channel keys natively */
   lineup?: LiveChannel[];
   /** your ads folder (`source.getAds()`): live, the native player plays them over the channel's own breaks when the app advertises `ads:1` and Settings turn ads on; films and episodes, before the picture and at planned seams when it advertises `adsvod:1` */
@@ -275,6 +278,8 @@ export function nativeVodAds(st: Partial<Settings>, list: AdInfo[] | undefined):
   if (!hasNativeVodAds() || !vodAdsActive(st) || !list?.length) return undefined;
   return { list: list.map((a) => ({ id: a.id, name: a.name, url: abs(a.url) })), overLive: false, pre: (st.adsPre ?? 0) >= 1 ? 1 : 0, everyMin: st.adsEvery ?? 0 };
 }
+/** same language, ignoring the variant ('pt-br' ~ 'pt') */
+const sameBase = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && a.toLowerCase().split('-')[0] === b.toLowerCase().split('-')[0];
 const absTrack = (t: Track): Track => (t.url ? { ...t, url: abs(t.url) } : t);
 /** URL() percent-encodes the braces of a `{index}` template: keep the placeholder literal */
 const programme = nativeProgram;
@@ -304,6 +309,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   if (s.live) {
     if (liveNativeBlock(s, source.getSettings(), hasNativeLive(), Date.now(), hasNativeAds())) return decline();
   } else if (s.ephemeral) return decline();
+  const subIdx = opts?.subtitleIndex?.(s) ?? -1;
   const ads = s.live ? nativeAds(source.getSettings(), opts?.ads) : nativeVodAds(source.getSettings(), opts?.ads);
   const spec = {
     v: 1,
@@ -321,10 +327,10 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     quality: s.quality,
     qualityPath: s.qualityPath,
     audioTracks: s.audioTracks,
-    subtitleTracks: s.subtitleTracks.map(absTrack),
+    subtitleTracks: s.subtitleTracks.filter((t) => !t.translated || t.index === subIdx || sameBase(t.language, opts?.yourLang)).map(absTrack),
     audioIndex: s.audioChoice?.index,
     // the web player's default: a full track in the subtitle language (the original-language rule: only when the audio isn't in your language), else off
-    subtitleIndex: opts?.subtitleIndex?.(s) ?? -1,
+    subtitleIndex: subIdx,
     segments: s.segments,
     next: s.next ? { titleId: s.next.titleId, episodeId: s.next.episodeId, label: s.next.label } : undefined,
     // the web player asks only when Settings say so and not when arriving by Next / autoplay / Start over

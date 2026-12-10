@@ -7,7 +7,7 @@ import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
 import { AdMemory, breakTick, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
 import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
 import { isSportsLive } from '../../../shared/sports-ads';
-import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref } from '../../../shared/title-prefs';
+import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref, yourLanguage } from '../../../shared/title-prefs';
 import { startSubtitleTrack, subtitleLangFor } from '../../../shared/subtitle-pick';
 import { lang2, lang3 } from '../../../shared/quality/audio';
 import { enableNativeAudio, hlsJsAudioOrdinal, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
@@ -170,6 +170,7 @@ export default function PlayerPage() {
       flow,
       settings,
       audioLang: effectivePrefs(settings, s.titleId).audioLang,
+      yourLang: yourLanguage(settings),
       subtitleIndex: (x) => {
         const heard = x.audioTracks.find((a) => a.index === x.audioChoice?.index) ?? x.audioTracks.find((a) => a.isDefault) ?? x.audioTracks[0];
         const spoken = heard?.variant ?? heard?.language;

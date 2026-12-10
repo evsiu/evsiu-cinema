@@ -57,6 +57,7 @@ Coverage is counted at the bottom.
 | 3.3 | Skip intro / credits (media segments) | e2e cinema › "…skip intro…"; u resume › "skip button segment detection" | ✔ |
 | 3.4 | Chapters, speed, sleep timer, What did they say?, Who's on screen | e2e round2 › "player: quality-path line + Why?, What did they say?, chapters, speed, audio effects, sleep timer, who's on screen" | ✔ |
 | 3.5 | Subtitles: WebVTT, PGS on canvas, ASS via libass; image formats burned in only after a warning | e2e round2 › subtitles test; u round3 › PGS decoder tests; c round3 › "no subtitle unless picked…" | ✔ |
+| 3.5b | Subtitles in any app language: a "Translated" track per missing language, made window by window from the title's best real text track (Google Translate, or an OpenAI-compatible model via SUB_TRANSLATE_URL/KEY/MODEL; SUB_TRANSLATE=off); real tracks always win | u translated-subs; c translated-subs | ✔ |
 | 3.6 | Audio track picker | e2e round2 › player test; c round6 › "an explicit choice from the player wins" | ✔ |
 | 3.7 | Next-episode card with countdown; autoplay | e2e cinema › "episodes: next-episode card with countdown at the credits" | ✔ |
 | 3.8 | "Still watching?" | e2e features › "Still watching? after N autoplayed episodes" | ✔ |

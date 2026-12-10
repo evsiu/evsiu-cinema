@@ -104,6 +104,7 @@ import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, s
 import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, withAudioRenditions } from './playback/audiohls';
 import { SubWindows } from './playback/subwindow';
+import { TranslatedSubs, translatorFromEnv, type CueSource } from './playback/subtranslate';
 import { envNum } from './speed';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './security/hardening';
 import { buildReport, serverBuild } from './buildinfo';
@@ -1539,6 +1540,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     flowing.delete(sid);
   };
   const subWindows = new SubWindows({ maxJobs: envNum(process.env, 'SUB_WINDOW_JOBS', 4) });
+  const translator = translatorFromEnv(process.env, fetchImpl);
+  const translated = translator ? new TranslatedSubs({ translator, maxJobs: envNum(process.env, 'SUB_TRANSLATE_JOBS', 3) }) : null;
   const audioSidecar = new AudioSidecar({ cacheDir: cfg.cacheDir, maxJobs: envNum(process.env, 'AUDIO_SIDECAR_JOBS', 4), readRate: envNum(process.env, 'AUDIO_SIDECAR_READRATE', 4) });
   app.addHook('onClose', async () => audioSidecar.close());
   const HLS_TYPE = 'application/vnd.apple.mpegurl';
@@ -1605,6 +1608,41 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (!pt.subs || !spec) return reply.code(404).send({ error: 'No such subtitle track' });
       catalog.streamActive(s, pt.playSessionId);
       const vtt = await subWindows.read(pt.subs.file, spec, Number(sw[2]));
+      if (vtt === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
+      return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vtt);
+    }
+    // translated subtitles (server/src/playback/subtranslate.ts): a window at the playback position, or the whole track (native players)
+    const tw = /^evsiu\/t\/(\d+)(?:\/(\d+))?\.vtt$/.exec(rest);
+    if (tw) {
+      const tr = pt.trans;
+      const to = tr?.lang[Number(tw[1])];
+      if (!tr || !to || !translated) return reply.code(404).send({ error: 'No such subtitle track' });
+      catalog.streamActive(s, pt.playSessionId);
+      const key = `${pt.itemId}|${tr.from}`;
+      const subs = pt.subs;
+      // the track's own URL is the BFF's stream proxy path: the whole track is read from Jellyfin directly
+      const urlSrc: CueSource | null = tr.url
+        ? {
+            kind: 'url',
+            fetchText: async () => {
+              const path = tr.url!.slice(tr.url!.indexOf(req.params.tok) + req.params.tok.length + 1);
+              const q = path.indexOf('?');
+              // the same guard as the proxy: only this play's item, no smuggled segments
+              const up = streamUpstreamUrl(cfg.jellyfinUrl, q < 0 ? path : path.slice(0, q), q < 0 ? '' : path.slice(q), pt.itemId);
+              if (!up) return null;
+              const r = await fetchImpl(up, { headers: { Authorization: catalog.jf.authHeader(s.token) }, signal: AbortSignal.timeout(300_000) }).catch(() => null);
+              return r?.ok ? r.text() : null;
+            },
+          }
+        : null;
+      const fileSrc: CueSource | null = tr.path ? { kind: 'file', path: tr.path } : null;
+      // windows: read at the playback position (an embedded track) or cut from the whole file; a whole track (native players): the file or Jellyfin's track
+      const src: CueSource | null = tr.spec && subs ? { kind: 'window', read: (w) => subWindows.read(subs.file, tr.spec!, w) } : (fileSrc ?? urlSrc);
+      const wholeSrc = fileSrc ?? urlSrc;
+      if (!src) return reply.code(404).send({ error: 'No such subtitle track' });
+      const win = tw[2] === undefined ? null : Number(tw[2]);
+      const vtt = win === null ? (wholeSrc ? await translated.track(key, wholeSrc, to, tr.fromLang) : null) : await translated.window(key, src, to, win, tr.fromLang);
+      if (win !== null && vtt !== null) translated.ahead(key, src, to, win, 2, tr.fromLang);
       if (vtt === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
       return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vtt);
     }

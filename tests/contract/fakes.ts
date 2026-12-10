@@ -580,6 +580,10 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   });
   jf.post<{ Params: { id: string } }>('/UserItems/:id/Rating', async (req) => ({ Likes: true, Played: false, Key: 'k', ItemId: req.params.id }));
   jf.delete<{ Params: { id: string } }>('/UserItems/:id/Rating', async (req) => ({ Played: false, Key: 'k', ItemId: req.params.id }));
+  // a text subtitle track (the whole track, as Jellyfin's SubtitleEncoder answers it)
+  jf.get('/Videos/:id/:ms/Subtitles/:idx/:n/:file', async (_req, reply) =>
+    reply.header('content-type', 'text/vtt').send('WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nWhere are you going?\n\n00:00:31.000 --> 00:00:33.000\n<i>Come back!</i>\n'),
+  );
   jf.get('/Videos/:id/stream', async (req, reply) => {
     const body = opts.media?.body ?? Buffer.alloc(1000, 7);
     const type = opts.media?.type ?? 'video/mp4';
