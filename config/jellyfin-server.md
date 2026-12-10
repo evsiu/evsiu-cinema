@@ -42,8 +42,9 @@ The i5-1235U has Intel Iris Xe (Alder Lake, Gen12 Xe-LP). Jellyfin runs in the m
 | Enable fallback font / subtitle extraction on the fly | on / on | text subtitles become WebVTT for the player; image subtitles are drawn by the app (never burned in unless asked) |
 
 Audio (same page): **Allow audio passthrough of DTS / TrueHD** is about Jellyfin's own clients — evsiu Media's device
-profiles decide per device. **Downmix audio boost** 1, **stereo downmix algorithm** "Dave750" (only for stereo
-clients).
+profiles decide per device. **Downmix audio boost** 1, **stereo downmix algorithm** "AC-4" (only for stereo
+clients): the standard Lo/Ro weights, the same as the app's own sidecar fold-down, so a title is equally loud on every
+stereo device. Boost 2 plays about 6 dB hotter with peaks over full scale (clipping); Dave750 is 3 dB quieter.
 
 ### 8K
 

@@ -1,8 +1,8 @@
 // The Sports Watch stage's player controls: the rules, kept apart from the React bar so they can be unit tested.
-// Volume lives where the main player keeps it (localStorage evsiu.cinema.player.volume = {v, muted}, mirrored into the profile settings
-// playerVolume / playerMuted), so the stage, the full-screen player and the Settings slider always agree.
+// Volume lives where the main player keeps it (localStorage evsiu.cinema.player.volume = {v, muted}, this device only), so the stage
+// and the full-screen player always agree.
 import { load, save } from '../data/store';
-import { playerGain } from '../components/previewGain';
+import { pageVolumeControl, playerGain } from '../components/previewGain';
 
 export type Vol = { v: number; muted: boolean };
 
@@ -17,13 +17,17 @@ export const clamp = (v: number): number => Math.max(0, Math.min(100, Math.round
 type Profile = { playerVolume?: number; playerMuted?: boolean };
 
 /**
- * This device's last level first, else the profile setting. Every play starts WITH sound (Edison, 8 Dec): a mute lasts for the play
- * it was pressed in, and a stored 0 (muted, or a slider dragged to the end and left) reads as the fallback level.
+ * The level a play starts at. Every play starts WITH sound at a proper level (Edison, 8 + 9 Dec):
+ *  - a phone, tablet or TV (no in-app slider, pageVolumeControl): always full, the device's own volume is the knob
+ *  - a desktop browser: this device's last slider level, else full. The level is per device: a slider moved on one computer never
+ *    turns another device down (the profile's old playerVolume is not read any more).
+ *  - a mute lasts for the play it was pressed in, and a stored 0 (a slider dragged to the end and left) reads as the fallback level.
  */
-export function readVolume(settings: Profile | undefined, read: () => Vol | null = () => load<Vol | null>(VOL_KEY, null)): Vol {
+export function readVolume(_settings?: Profile, read: () => Vol | null = () => load<Vol | null>(VOL_KEY, null), slider: boolean = pageVolumeControl()): Vol {
+  if (!slider) return { v: 100, muted: false };
   const saved = read();
-  const raw: Vol = saved && typeof saved.v === 'number' ? { v: clamp(saved.v), muted: !!saved.muted } : { v: clamp(settings?.playerVolume ?? 100), muted: !!settings?.playerMuted };
-  return { v: raw.v === 0 ? UNMUTE_FALLBACK : raw.v, muted: false };
+  const v = saved && typeof saved.v === 'number' && Number.isFinite(saved.v) ? clamp(saved.v) : 100;
+  return { v: v === 0 ? UNMUTE_FALLBACK : v, muted: false };
 }
 
 /** persist: the device value at once, the profile setting through `profile` (the caller debounces it) */

@@ -62,9 +62,8 @@ import { fetchEpisodeId, nextPrewarmDue } from '../../../shared/prewarm';
 import { PlayerVenue } from './PlayerVenue';
 import { hoverNone, pictureClick, toggleFullscreen } from './pictureClick';
 import '../styles/player-browser.css';
-import { analysisFor, cachedAnalysis } from '../fx/artPalette';
-import { behindOf, contentPalette, type ArtAnalysis, type Behind } from '../fx/loaderPalette';
-import { artRaw, sizedUrl } from '../components/art';
+import { useTitleLoaderPalette } from '../fx/useTitleLoaderPalette';
+import { behindOf, type Behind } from '../fx/loaderPalette';
 import type { FxInput } from '../fx/swarmFx';
 
 // consecutive autoplayed episodes, for "Still watching?"
@@ -703,18 +702,7 @@ function stillOf(v: HTMLVideoElement | null | undefined): Still | null {
 /** The player loader's colours: the title's own hue, made light (or dark) enough to clear 3:1 against what is really behind the bubbles
  *  (the paused frame's bright end, or black). Live channels without art take the frame's hue. */
 function usePlayerLoaderPalette(title: TitleDetail | null | undefined, behind: Behind | null): string[] {
-  const raw = title ? artRaw(title.backdrop) : undefined;
-  const artUrl = raw ? sizedUrl(raw, 96) : undefined;
-  const [art, setArt] = useState<ArtAnalysis | null>(() => cachedAnalysis(artUrl));
-  useEffect(() => {
-    if (!artUrl) return;
-    let live = true;
-    void analysisFor(artUrl).then((a) => live && a && setArt(a));
-    return () => {
-      live = false;
-    };
-  }, [artUrl]);
-  return useMemo(() => contentPalette(art, behind), [art, behind]);
+  return useTitleLoaderPalette(title, behind);
 }
 
 /** titles that already got their one silent-audio retry on this page load */
@@ -908,18 +896,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const volSave = useRef<ReturnType<typeof setTimeout>>();
-  const changeVolume = useCallback(
-    (next: { v: number; muted: boolean }) => {
-      setVol(next);
-      save('player.volume', next);
-      // the profile setting: written once the slider settles
-      clearTimeout(volSave.current);
-      volSave.current = setTimeout(() => setSettings({ ...settingsRef.current, playerVolume: next.v, playerMuted: next.muted }), 400);
-    },
-    [setSettings],
-  );
-  useEffect(() => () => clearTimeout(volSave.current), []);
+  // this device only (watchControls.readVolume): a level set here never turns another device down, so nothing goes to the profile
+  const changeVolume = useCallback((next: { v: number; muted: boolean }) => {
+    setVol(next);
+    save('player.volume', next);
+  }, []);
   // round 10: while the film is on screen, background requests never open the sign-in sheet (app/reauth.ts)
   useEffect(() => {
     reauth.playerOpen(true);

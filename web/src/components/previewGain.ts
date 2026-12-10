@@ -19,3 +19,19 @@ export const soundTogglePatch = (sound: boolean, volume: number): { previewSound
   const on = !sound;
   return on && volume <= 0 ? { previewSound: true, previewVolume: 60, previewVolumeMode: 'custom' } : { previewSound: on };
 };
+
+const TV_UA = /Tizen|Web0S|webOS|SMART-TV|SmartTV|AFT|BRAVIA|; wv\)/i;
+
+/**
+ * Whether this device has an in-app volume level at all: a desktop / laptop browser (a fine pointer or a keyboard). Phones, tablets
+ * (iOS ignores page volume; Android follows the side buttons) and TVs / the Fire TV web view (the remote drives the TV, soundbar or
+ * HDMI level) have NO page level: their sound always leaves the app at full scale and the device's own volume is the only knob, so a
+ * level saved on another device (or left from an old build) can never make them quieter than every other app (Edison, 9 Dec).
+ */
+export function pageVolumeControl(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  if (TV_UA.test(navigator.userAgent) || document.documentElement.classList.contains('layout-tv')) return false;
+  if (window.matchMedia?.('(hover: none) and (pointer: coarse)').matches) return false;
+  if (/iPhone|iPad|iPod|Android.*Mobile/.test(navigator.userAgent)) return false;
+  return true;
+}

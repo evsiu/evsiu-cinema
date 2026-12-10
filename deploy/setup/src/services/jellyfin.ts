@@ -41,7 +41,7 @@ export function encodingOptions(): Record<string, unknown> {
     DeinterlaceDoubleRate: true,
     EnableSubtitleExtraction: true,
     DownMixAudioBoost: 1,
-    DownMixStereoAlgorithm: 'Dave750',
+    DownMixStereoAlgorithm: 'Ac4',
     EncodingThreadCount: -1,
   };
 }
