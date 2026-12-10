@@ -25,6 +25,7 @@ import '../styles/round5.css';
 import '../styles/live-peek.css';
 import { hasRemembered, rememberedUi, usePageState, useUiEcho } from '../nav/restore';
 import { isPhone, isTvLayout } from '../app/layout';
+import { MetalPill } from '../fx/Libs';
 
 /** synopses fetched so far (the guide payload omits them); a programme's text never changes */
 const overviews = new Map<string, string>();
@@ -457,9 +458,9 @@ function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: 
       {sheetOv && <p className="muted">{sheetOv}</p>}
       <FocusSection focusKey="SHEET-ACT" className="sheet-actions">
         {airing && (
-          <Focusable focusKey={first === 'watch' ? 'SHEET-first' : undefined} className="btn btn-pill btn-primary" onEnter={() => nav(`/play/${encodeURIComponent(ch.id)}?channel=1`)} testId="sheet-watch">
+          <MetalPill><Focusable focusKey={first === 'watch' ? 'SHEET-first' : undefined} className="btn btn-pill btn-primary" onEnter={() => nav(`/play/${encodeURIComponent(ch.id)}?channel=1`)} testId="sheet-watch">
             <Icon name="play" size={16} /> Watch live
-          </Focusable>
+          </Focusable></MetalPill>
         )}
         {recording && (
           <Focusable focusKey={first === 'play-rec' ? 'SHEET-first' : undefined} className="btn btn-pill" onEnter={() => nav(`/play/${encodeURIComponent(recording.id)}?restart=1`)} testId="sheet-startover">

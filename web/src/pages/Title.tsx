@@ -29,6 +29,13 @@ import { proc } from '../art/procedural';
 import { FxArt, PosterCard, playPath } from '../components/cards';
 /** the same play page, opening with a watch party across homes (Player: wp=1) */
 const withParty = (p: string) => `${p}${p.includes('?') ? '&' : '?'}wp=1`;
+/** a TV hosts from its lobby (pages/PartyTv.tsx): the QR for phones shows there, before the picture takes the screen */
+const partyLobby = (t: TitleDetail, epId?: string) => {
+  const ep = epId ? t.seasons?.flatMap((x) => x.episodes).find((e) => e.id === epId) : undefined;
+  const q = new URLSearchParams({ play: playPath(t, epId), k: t.kind, id: t.id, n: t.title });
+  if (ep) (q.set('s', String(ep.season)), q.set('e', String(ep.number)));
+  return `/together/host?${q}`;
+};
 import { supportsDownloads } from '../downloads';
 import { canDownloadProfile } from '../downloads/plan';
 import { DlEpisodeButton, DlMovieButton, DlProvider, DlShowMenu } from '../downloads/TitleDownloads';
@@ -36,6 +43,7 @@ import '../styles/download.css';
 import { serviceById } from '../../../shared/catalog/services';
 import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { Icon } from '../components/Icon';
+import { isTvClient } from '../art/loader';
 import { artRaw, shownArt } from '../components/art';
 import { Art, AvailabilityMark, Badge, ErrorNote, ProgressBar, Seal, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
@@ -407,25 +415,26 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             {!(resumable && cta.left) && !playable && !gate.label && t.availability.state === 'preparing' && <span className="btn-sub">Getting ready</span>}
           </Focusable></MetalPill>
           <UnreleasedNote label={gate.label} testId="title-unreleased" />
-          {!gate.label && (
-            // a watch party on this title (a show: the episode Play would start); the player opens with the party screen
-            <Focusable className="btn btn-circle" label="Watch party" focusKey="TITLE-party" onEnter={() => nav(withParty(playPath(t, nextEp?.id)))} testId="title-party">
-              <Icon name="people" size={22} />
-            </Focusable>
-          )}
-          <Focusable className="btn btn-circle" label={listed ? 'Remove from My List' : 'Add to My List'} onEnter={toggleList} testId="title-mylist" selected={listed}>
-            <Icon name={listed ? 'check' : 'plus'} size={24} />
-          </Focusable>
-          {canDownload && t.kind === 'movie' && <DlMovieButton gate={gate} />}
           {trailer && (
             <Focusable
               className="btn btn-circle"
               label="Trailer"
+              title="Trailer"
               focusKey="TITLE-trailer"
               onEnter={() => (trailer.kind === 'youtube' ? setYtOpen(true) : nav(`/play/${encodeURIComponent(t.id)}?extra=trailer`))}
               testId="title-trailer"
             >
               <Icon name="trailer" size={22} />
+            </Focusable>
+          )}
+          <Focusable className="btn btn-circle" label={listed ? 'Remove from My List' : 'Add to My List'} onEnter={toggleList} testId="title-mylist" selected={listed} title={listed ? 'In My List' : 'My List'}>
+            <Icon name={listed ? 'check' : 'plus'} size={24} />
+          </Focusable>
+          {canDownload && t.kind === 'movie' && <DlMovieButton gate={gate} />}
+          {!gate.label && (
+            // a watch party on this title, on this device (a show: the episode Play would start). A TV opens its lobby (QR for phones) first
+            <Focusable className="btn btn-circle" label="Watch party" focusKey="TITLE-party" onEnter={() => nav(isTvClient() ? partyLobby(t, nextEp?.id) : withParty(playPath(t, nextEp?.id)))} testId="title-party" title="Watch party">
+              <Icon name="people" size={22} />
             </Focusable>
           )}
           {notifier && (notifying || t.availability.state === 'requested' || t.availability.state === 'preparing') && (
@@ -443,6 +452,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             className={`btn btn-circle${actionsOpen ? ' on' : ''}`}
             focusKey="TITLE-more-actions"
             label="More options: audio, subtitles, watched, share"
+            title="More"
             selected={actionsOpen}
             testId="title-actions-more"
             onEnter={() => setActionsOpen((o) => !o)}

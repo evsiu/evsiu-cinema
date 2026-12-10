@@ -75,6 +75,7 @@ import '../styles/party.css';
 import { useTitleLoaderPalette } from '../fx/useTitleLoaderPalette';
 import { behindOf, type Behind } from '../fx/loaderPalette';
 import type { FxInput } from '../fx/swarmFx';
+import { MetalPill } from '../fx/Libs';
 
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;
@@ -508,6 +509,8 @@ export default function PlayerPage() {
   // its own player opens the stream)
   const loaderPal = usePlayerLoaderPalette(title, null);
   const reconnectPal = usePlayerLoaderPalette(title, carryStill.current?.behind ?? null);
+  /** a party that will show its panel: the page's own loaders sit where the picture will be, so Loading and Starting stay one bubble in one place */
+  const partyAhead = !dock && !isTvClient() && (qs.get('wp') === '1' || (partyHub.current.status !== 'off' && !partyHub.current.remote));
   const prebufferEarly = fastLoad() && !hasNativePlayer() && session?.protocol === 'direct';
   // a playback error is a small notice, not a screen: say it, and go back to where Play was pressed (the title page keeps Play)
   useEffect(() => {
@@ -528,7 +531,7 @@ export default function PlayerPage() {
   };
 
   return (
-    <div className="player-page" data-testid="player" data-phase={phase}>
+    <div className="player-page" data-testid="player" data-phase={phase} data-party-ahead={partyAhead ? '' : undefined} style={partyAhead ? ({ '--party-w': `${savedPanelW()}px` } as CSSProperties) : undefined}>
       {phase === 'loading' && title?.backdrop && <Art image={title.backdrop} className="player-loading-bg" w={1280} />}
       {phase === 'loading' && (
         <div className="player-center">
@@ -927,6 +930,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const partyPanel = party.status !== 'off' && !party.remote && !isTvClient() && !mini && !partyPanelHidden;
   /** the picture makes room for the panel (not when it has popped out into its own window) */
   const partySide = partyPanel && !partyPopped;
+  useEffect(() => {
+    const page = rootEl.current?.closest<HTMLElement>('.player-page');
+    if (!page) return;
+    page.setAttribute('data-party-side', partySide ? '1' : '0');
+    if (partySide) page.style.setProperty('--party-w', `${partyW}px`);
+    return () => page.removeAttribute('data-party-side');
+  }, [partySide, partyW]);
   const partyTitle = (): PartyTitle => {
     const epId = new URLSearchParams(playPath.split('?')[1] ?? '').get('episode');
     const ep = epId ? title?.seasons?.flatMap((x) => x.episodes).find((e) => e.id === epId || e.jellyfinId === epId) : undefined;
@@ -3016,7 +3026,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
               <span className="muted small" data-testid="next-no-release">Not available right now · we’ll keep trying</span>
             )}
             <div className="vp-next-actions">
-              <Focusable className="btn btn-primary" focusKey="NEXT-play" onEnter={() => playNext(false)} {...(nextNotOut && !nextReady ? { unavailable: nextNotOut, onBlocked: () => toast(nextNotOut, 'info') } : {})} testId="next-play">
+              <MetalPill><Focusable className="btn btn-primary" focusKey="NEXT-play" onEnter={() => playNext(false)} {...(nextNotOut && !nextReady ? { unavailable: nextNotOut, onBlocked: () => toast(nextNotOut, 'info') } : {})} testId="next-play">
                 {countdown !== null && countdown >= 0 ? (
                   <svg className="vp-ring" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" data-testid="next-ring" data-left={countdown}>
                     <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeOpacity=".25" strokeWidth="3" />
@@ -3026,7 +3036,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                   <Icon name="play" size={18} />
                 )}{' '}
                 Play now
-              </Focusable>
+              </Focusable></MetalPill>
               <Focusable
                 className="btn"
                 onEnter={() => {

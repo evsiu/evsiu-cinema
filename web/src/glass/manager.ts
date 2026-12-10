@@ -20,7 +20,7 @@ const GROUPS: string[] = [
   // 1 player chrome
   '.vp-panel, .vp-bottom, .vp-strip, .vp-back, .mv-audio, .vol-track-wrap',
   // 2 bars and floating buttons
-  '.tabbar, .phonebar, .route-back, .icon-btn.glass, .page-find.glass, .metal-pill .btn-capsule',
+  '.tabbar, .phonebar, .route-back, .icon-btn.glass, .page-find.glass, .metal-pill .btn',
   // 3 segmented controls
   '.sg-rail, .sg-seg, .gp-seg, .glass-seg',
   // 4 chips and buttons on cards

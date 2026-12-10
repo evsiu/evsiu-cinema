@@ -203,16 +203,19 @@ export class KeywordStore {
   }
 }
 
-function addTitle(pool: Pool, t: TitleSummary, src: { themeId?: string; lead?: boolean; qualifies: boolean; typed?: boolean }, rank?: number): void {
+function addTitle(pool: Pool, t: TitleSummary, src: { themeId?: string; lead?: boolean; qualifies: boolean; typed?: boolean; side?: boolean; boost?: boolean }, rank?: number): void {
   const cur = pool.titles.get(t.id);
-  const tq = src.typed && rank !== undefined ? rank : undefined;
+  const tq = src.typed && !src.side && rank !== undefined ? rank : undefined;
+  const ts = src.typed && src.side && rank !== undefined ? rank : undefined;
   if (cur) {
     if (src.themeId) cur.themes.add(src.themeId);
     if (src.lead) cur.lead = true;
     if (src.qualifies) cur.q = true;
     if (rank !== undefined) cur.rank = Math.min(cur.rank ?? Infinity, rank);
     if (tq !== undefined) cur.tq = Math.min(cur.tq ?? Infinity, tq);
-  } else pool.titles.set(t.id, { t, themes: new Set(src.themeId ? [src.themeId] : []), order: pool.titles.size, lead: !!src.lead, q: src.qualifies, ...(rank !== undefined ? { rank } : {}), ...(tq !== undefined ? { tq } : {}) });
+    if (ts !== undefined) cur.ts = Math.min(cur.ts ?? Infinity, ts);
+    if (src.boost) cur.b = true;
+  } else pool.titles.set(t.id, { t, themes: new Set(src.themeId ? [src.themeId] : []), order: pool.titles.size, lead: !!src.lead, q: src.qualifies, ...(rank !== undefined ? { rank } : {}), ...(tq !== undefined ? { tq } : {}), ...(ts !== undefined ? { ts } : {}), ...(src.boost ? { b: true } : {}) });
 }
 
 // ---------- the library index ----------
@@ -297,6 +300,11 @@ interface Source {
   perStep?: number;
   /** TMDB's text search for the words exactly as typed (not a theme's label), or another spelling of them */
   typed?: boolean;
+  /** a films-only / series-only search for the words: its top answers may stay beside a well-known exact title (Cobra Kai for "karate kid"),
+   *  never lead ("us" in series is The Office (US), "1984" American Horror Story: 1984) */
+  side?: boolean;
+  /** a list whose titles rank first among the facet's (TMDB's "romantic comedy" tag inside "romcom") */
+  boost?: boolean;
   /** a text search's words */
   query?: string;
   done: boolean;
@@ -350,7 +358,8 @@ interface Pool {
   sources: Source[];
   /** rank: the best position a title had in any one list (0 = first of a list): lists of different media / sort orders interleave by it */
   /** tq: the title's place in TMDB's own text search for the words as typed (it reads alternative and foreign titles too) */
-  titles: Map<string, { t: TitleSummary; themes: Set<string>; order: number; lead: boolean; q: boolean; rank?: number; tq?: number }>;
+  /** ts: its place in TMDB's films-only or series-only search for the words (a side list: it may keep a title, never lifts one) */
+  titles: Map<string, { t: TitleSummary; themes: Set<string>; order: number; lead: boolean; q: boolean; rank?: number; tq?: number; ts?: number; b?: boolean }>;
   people: Person[];
   /** TMDB's own first answer to the typed words was this person ("nolan", "denzel", "leo dicaprio", "tom han") */
   firstPerson?: number;
@@ -538,6 +547,11 @@ export class SearchService {
       sources.push({ key: `search:${tq}`, kind: 'search', query: tq, qualifies: false, typed: tq === rawQuery, fetch: (page) => cs.search(tq, s.seerrUserId, page).catch(() => null), next: 1, total: 0, done: false });
     }
     if (rawQuery.trim() && !entity) sources.push(...this.variantSources(rawQuery));
+    // a studio brand ("a24"): what it released as well as its brand page (Hereditary, Midsommar)
+    if (entity?.studio) {
+      const st = this.studioSource(entity.label);
+      if (st) sources.push(st);
+    }
     // the words' first page is read now, beside the keyword / studio lookups below (it was a whole round after them)
     for (const src of sources) void warmPage(src, 1);
     // each theme: its TMDB keywords (verified ids + names resolved once and cached on disk), one discover list per media type
@@ -650,7 +664,7 @@ export class SearchService {
       ({ key, kind: 'search', query, qualifies: false, typed: true, fetch, next: 1, total: 0, done: false, perStep, ...(media ? { media } : {}) });
     const q = raw.trim();
     if (tm) {
-      for (const media of ['movie', 'tv'] as const) out.push(one(`search-${media}:${q}`, q, (page) => Promise.resolve().then(() => tm.search(media, q, page)).catch(() => null), media));
+      for (const media of ['movie', 'tv'] as const) out.push({ ...one(`search-${media}:${q}`, q, (page) => Promise.resolve().then(() => tm.search(media, q, page)).catch(() => null), media), side: true });
     }
     const cs = this.p.cs();
     const ask = (x: string) => (page: number) => Promise.resolve().then(() => (tm ? tm.search('multi', x, page) : cs ? cs.search(x, undefined, page) : null)).catch(() => null);
@@ -959,6 +973,8 @@ export class SearchService {
       const any = [...new Set(i.anyGenres.map((g) => (media === 'movie' ? genreById(g)?.tmdbMovieId : genreById(g)?.tmdbTvId)).filter((x): x is number => !!x).concat(media === 'tv' ? i.tvGenres : []))];
       if (!and.length && !any.length && i.tvGenres.length && media !== 'tv') continue;
       const withGenres = and.length ? and.join(',') : any.join('|');
+      // never these (a K-drama is no variety show, nor a cartoon)
+      const notIds = [...new Set((i.notGenres ?? []).map((g) => (media === 'movie' ? genreById(g)?.tmdbMovieId : genreById(g)?.tmdbTvId)).filter((x): x is number => !!x).concat(media === 'tv' ? i.notTvGenres ?? [] : []))];
       const dateKey = media === 'movie' ? 'primary_release_date' : 'first_air_date';
       const from = i.yearFrom ? `${i.yearFrom}-01-01` : undefined;
       const to = i.yearTo !== undefined ? `${i.yearTo}-12-31` : undefined;
@@ -975,6 +991,7 @@ export class SearchService {
         const langs = origins.length && (origins.every((o) => o.strictLang) || !countries.length) ? [...new Set(origins.flatMap((o) => o.langs))] : [];
         const q: Record<string, string | number | undefined> = {
           with_genres: withGenres || undefined, with_keywords: kw.length ? kw.join('|') : undefined, with_companies: company,
+          without_genres: notIds.length ? notIds.join(',') : undefined,
           with_origin_country: countries.length ? countries.join('|') : undefined, with_original_language: langs.length ? langs.join('|') : undefined,
           [`${dateKey}.gte`]: from, [`${dateKey}.lte`]: upper, 'with_runtime.gte': i.minRuntime, 'with_runtime.lte': i.maxRuntime,
           'vote_count.gte': floor, sort_by: sortBy,
@@ -1011,9 +1028,21 @@ export class SearchService {
         }
       }
     }
+    // the facet's own TMDB tag ("romantic comedy" inside Romance + Comedy): its best-known titles, ranked first
+    if (i.leadKeyword && tm && !i.sort) {
+      const kid = await withTimeout(this.keywords.resolve(i.leadKeyword, (x) => this.lookupKeyword(x, s)), 2500, null as number | null);
+      if (kid) {
+        for (const media of medias) {
+          sources.push({
+            key: `facet-lead:${media}`, kind: 'discover', media, lead: true, qualifies: true, boost: true, perStep: 2, next: 1, total: 0, done: false,
+            fetch: (page) => tm.discover(media, { with_keywords: kid, sort_by: 'vote_count.desc', 'vote_count.gte': media === 'movie' ? 40 : 15 }, page).catch(() => null),
+          });
+        }
+      }
+    }
     // a studio's released films too ("a24 horror": Hereditary), each checked against the facets like every other title
-    if (f.by?.type === 'company') {
-      const st = this.studioSource(f.by.label);
+    if (f.by?.type === 'company' || (f.by?.type === 'entity' && f.by.entity.studio)) {
+      const st = this.studioSource(f.by.type === 'entity' ? f.by.entity.label : f.by.label);
       if (st) sources.push(st);
     }
     return { sources, unresolved: [] };
@@ -1027,7 +1056,7 @@ export class SearchService {
     const i = f.intent;
     const lib = await span('library', () => this.library(s));
     const by = f.by;
-    const key = `facet:${JSON.stringify({ g: i.genres, a: i.anyGenres, t: i.tvGenres, o: i.origins.map((o) => o.id), k: i.kind, y: [i.yearFrom, i.yearTo], r: [i.minRuntime, i.maxRuntime], s: i.sort, by: by && { t: by.type, id: by.type === 'entity' ? by.entity.id : by.type === 'keyword' ? by.ids : by.id } })}`;
+    const key = `facet:${JSON.stringify({ g: i.genres, a: i.anyGenres, t: i.tvGenres, n: [i.notGenres, i.notTvGenres], lk: i.leadKeyword, o: i.origins.map((o) => o.id), k: i.kind, y: [i.yearFrom, i.yearTo], r: [i.minRuntime, i.maxRuntime], s: i.sort, by: by && { t: by.type, id: by.type === 'entity' ? by.entity.id : by.type === 'keyword' ? by.ids : by.id } })}`;
     const after = async (p: Pool): Promise<void> => {
       if (by?.type === 'person' && this.p.personTitles) SearchService.lead(p, await withTimeout(this.p.personTitles(s, by.id), 6000, [] as TitleSummary[]));
       if (by?.type === 'entity' && by.entity.collections.length && this.p.collectionTitles) SearchService.lead(p, await withTimeout(this.p.collectionTitles(s, by.entity.collections), 8000, [] as TitleSummary[]));
@@ -1071,7 +1100,7 @@ export class SearchService {
         // When Harry Met Sally and Crazy Rich Asians among the first, not after every list's twentieth title
         const known = t.votes !== undefined ? 3 + Math.log10(1 + t.votes) + 0.6 * Math.log10(1 + pop) : 10 - pos / 50;
         const sc = i.sort === 'score' ? (t.score ?? 0) : i.sort === 'newest' ? t.year + Math.min(0.9, pop / 1000) : by?.type === 'person' || by?.type === 'entity' ? 10 - e.order / 1000 : known;
-        remote.push({ doc: docFromSummary(t), score: 100 + sc + (i.preferKind === t.kind ? 50 : 0) - n * 1e-6, fields: ['genres'], themes: [] });
+        remote.push({ doc: docFromSummary(t), score: 100 + sc + (i.preferKind === t.kind ? 50 : 0) + (e.b && !i.sort ? 20 : 0) - n * 1e-6, fields: ['genres'], themes: [] });
       }
       remote.sort((a, b) => b.score - a.score);
     }
@@ -1097,7 +1126,13 @@ export class SearchService {
       ...(c ? { upstreamTotal: c.total, upstreamMovies: c.movies, upstreamShows: c.shows, upstreamCapped: c.capped, confirmed: this.p.confirmed?.(remote.map((h) => h.doc.ref)) } : {}),
       kids: s.profile.isKids, isNatural: true,
       // a word that names series ("kdrama", "dizi"): every series first, the library's ones leading, films after them
-      ...(i.preferKind ? { frontIds: new Set([...libOrdered, ...remote].filter((h) => h.doc.kind === i.preferKind).map((h) => h.doc.id)) } : {}),
+      // ("kdrama": the dramas among them first, then its comedies like Reply 1988)
+      ...(i.preferKind ? (() => {
+        const kindIds = [...libOrdered, ...remote].filter((h) => h.doc.kind === i.preferKind);
+        const lead = i.leadGenre ? (genreById(i.leadGenre)?.name ?? i.leadGenre).toLowerCase() : '';
+        const leads = lead ? kindIds.filter((h) => (h.doc.genres ?? []).some((g) => g.toLowerCase() === lead)) : [];
+        return leads.length ? { frontIds: new Set(leads.map((h) => h.doc.id)), front2: new Set(kindIds.map((h) => h.doc.id)) } : { frontIds: new Set(kindIds.map((h) => h.doc.id)) };
+      })() : {}),
     });
     if (pg.page === 1) {
       pg.interpretation = describeIntent(i, by?.type === 'person' ? `${i.personRole === 'director' ? 'Directed by' : 'With'} ${by.label}` : by?.label);
@@ -1319,6 +1354,7 @@ export class SearchService {
     // TMDB's own lookup also reads alternative, foreign and original-script titles ("live die repeat" is Edge of Tomorrow, "기생충" is Parasite,
     // "sen to chihiro no kamikakushi" is Spirited Away): a widely watched title it ranks in its first three stays though none of our words match
     const trusted = new Set<string>();
+    const side = new Set<string>();
     if (pool) {
       let i = 0;
       for (const [id, e] of pool.titles) {
@@ -1337,6 +1373,7 @@ export class SearchService {
         if (e.q) qual.add(id);
         // (or a far better-known one a little lower: "intocable" lists The Intouchables fifth, after uploads named exactly that)
         if (e.tq !== undefined && ((e.tq < 3 && (e.t.popularity ?? 0) >= 5) || (e.tq < 6 && (e.t.popularity ?? 0) >= 15))) trusted.add(id);
+        else if (e.ts !== undefined && e.ts < 2 && (e.t.popularity ?? 0) >= 15) side.add(id);
       }
       libHits.sort((a, b) => b.score - a.score || (b.doc.popularity ?? 0) - (a.doc.popularity ?? 0));
     }
@@ -1360,13 +1397,23 @@ export class SearchService {
     if (entity) remoteHits = remoteHits.filter((h) => lead.has(h.doc.id) || named(h.doc));
     const matched = new Set(remoteHits.map((h) => h.doc.id));
     // titles no word matched: only those a data-backed list returned (a fuzzy text lookup alone is not a match)
-    const rest: Hit[] = remoteDocs.filter((d) => !matched.has(d.id) && (qual.has(d.id) || (trusted.has(d.id) && !entity))).map((d) => ({ doc: d, score: 1 - (order.get(d.id) ?? 0) / Math.max(1, remoteDocs.length) / 2, fields: ['title'], themes: [...(pool?.titles.get(d.id)?.themes ?? [])] }));
+    const rest: Hit[] = remoteDocs.filter((d) => !matched.has(d.id) && (qual.has(d.id) || ((trusted.has(d.id) || side.has(d.id)) && !entity))).map((d) => ({ doc: d, score: 1 - (order.get(d.id) ?? 0) / Math.max(1, remoteDocs.length) / 2, fields: ['title'], themes: [...(pool?.titles.get(d.id)?.themes ?? [])] }));
     for (const h of [...remoteHits, ...rest]) if (lead.has(h.doc.id)) h.score += 100; // a studio's / keyword's / person's catalogue the person typed leads
     // the whole query is a theme ("christmas", "xmas", or its own page): its tagged titles lead by popularity, so Elf and Home Alone come before a
     // little-known special that merely has the word in its title (a title match is no better evidence than TMDB's own tag)
     const ft = fold(text);
     const wholeTheme = !entity && themes.length === 1 && (!!theme || fold(themes[0]!.label) === ft || (themes[0]!.aliases ?? []).some((a) => fold(a) === ft));
-    if (wholeTheme) for (const h of [...remoteHits, ...rest]) if (lead.has(h.doc.id)) h.score = 100 + Math.min(0.99, Math.log10(1 + (h.doc.popularity ?? 0)) / 4);
+    // by how widely seen (votes) with what is popular now mixed in: Train to Busan before an obscure cartoon called "Zombie ..."; a title that
+    // only carries the word (not in the theme's TMDB lists) comes after the theme's own
+    if (wholeTheme) {
+      for (const h of [...remoteHits, ...rest]) {
+        if (!lead.has(h.doc.id)) { h.score = Math.min(h.score, 99); continue; }
+        const t = pool?.titles.get(h.doc.id)?.t;
+        const pop = h.doc.popularity ?? t?.popularity ?? 0;
+        const known = t?.votes !== undefined ? 3 + Math.log10(1 + t.votes) + 0.6 * Math.log10(1 + pop) : Math.log10(1 + pop);
+        h.score = 100 + Math.min(0.99, known / 12);
+      }
+    }
     // a title named exactly what was typed ("severance", "breaking bad", "batman") comes first, most popular first: TMDB also files the word as a
     // keyword, and its keyword catalogue (led above) holds obscure films that carry the name only as a foreign or alternative title
     // "exactly" ignores an article, marks, spaces and how a sequel number is written (titleKey). An obscure title of that exact name never
@@ -1417,10 +1464,12 @@ export class SearchService {
     const exactWell = !theme && !entity && !!ft && allHits.some((h) => exact(h.doc) && (h.doc.library || (h.doc.popularity ?? 0) >= 5));
     const qws = queryTerms(text);
     const titleHolds = (d: SearchDoc) => { const w = new Set(words(`${d.title} ${d.originalTitle ?? ''}`)); return qws.length > 0 && qws.every((x) => w.has(x)); };
+    // a side list's answer stays only beside a well-known exact title (Cobra Kai for "karate kid")
+    if (!exactWell || wholeTheme) for (let k = rest.length - 1; k >= 0; k--) if (side.has(rest[k]!.doc.id) && !trusted.has(rest[k]!.doc.id) && !qual.has(rest[k]!.doc.id)) rest.splice(k, 1);
     if (exactWell && !wholeTheme) {
       const nameField = (h: Hit) => h.fields.some((f) => f === 'title' || f === 'orig' || f === 'collection');
       libHits = libHits.filter((h) => exact(h.doc) || nameField(h) || titleHolds(h.doc));
-      const ok = (h: Hit) => exact(h.doc) || trusted.has(h.doc.id) || titleHolds(h.doc) || (!qual.has(h.doc.id) && nameField(h));
+      const ok = (h: Hit) => exact(h.doc) || trusted.has(h.doc.id) || side.has(h.doc.id) || titleHolds(h.doc) || (!qual.has(h.doc.id) && nameField(h));
       remoteHits = remoteHits.filter(ok);
       for (let k = rest.length - 1; k >= 0; k--) if (!ok(rest[k]!)) rest.splice(k, 1);
     }

@@ -94,9 +94,9 @@ export function warmSubtileFx(): void {
   if (canAfford()) gooeyFan.start();
 }
 
-/** a liquid-metal ring around the primary Play / Resume glass pill: pure CSS (zl-black-glass.css), the same wrapper on every render, so the button never re-mounts or goes missing */
-export function MetalPill({ children }: { children: ReactNode }) {
-  return <span className="metal-pill">{children}</span>;
+/** a liquid-metal ring around every Play / Resume / Watch glass pill (Home hero, title page, Up Next, Downloads, Live): pure CSS (zl-black-glass.css), the same wrapper on every render, so the button never re-mounts or goes missing */
+export function MetalPill({ children, block = false }: { children: ReactNode; block?: boolean }) {
+  return <span className={block ? 'metal-pill mp-block' : 'metal-pill'}>{children}</span>;
 }
 
 /** one subtle beam that follows the focused tile (a single instance for the app; nothing on a TV / Lite / Off) */

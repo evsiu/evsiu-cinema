@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { decodeInvite, type PartyInvite } from '../../../shared/party';
-import { partyHub } from '../party/session';
+import { partyHub, partyRelay } from '../party/session';
 import { useApp } from '../app/context';
 import { isTvClient } from '../art/loader';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -24,6 +24,36 @@ export default function PartyJoinPage() {
   const go = qs.get('go') === '1';
   // scanned from a TV's party screen: this phone is the TV's remote and chat (it plays nothing)
   const asRemote = qs.get('remote') === '1';
+  // the party's relay must be the one this server allows (its CSP): otherwise say so, and an admin can switch to it
+  const [relay, setRelay] = useState<string | null | undefined>(undefined);
+  useEffect(() => void partyRelay().then(setRelay, () => setRelay(null)), []);
+  const relayHost = (u: string) => {
+    try {
+      return new URL(u).host;
+    } catch {
+      return '';
+    }
+  };
+  const relayOff = !!inv && relay !== undefined && (!relay || relayHost(relay) !== relayHost(inv.r));
+  const [switching, setSwitching] = useState(false);
+  const api = source as unknown as { setupSave?: (v: Record<string, string | null>) => Promise<unknown>; setupRestart?: () => Promise<unknown>; setupView?: () => Promise<unknown> };
+  const useTheirRelay = async () => {
+    if (!inv || !api.setupSave || !api.setupRestart || !api.setupView) return;
+    setSwitching(true);
+    setErr('');
+    try {
+      sessionStorage.setItem('party.pending', code);
+      await api.setupSave({ PARTY_RELAY_URL: inv.r });
+      await api.setupRestart();
+      // the server comes back by itself; this page reloads (same link) once it answers again
+      const t0 = Date.now();
+      const wait = () => setTimeout(() => void api.setupView!().then(() => location.reload(), () => (Date.now() - t0 < 120_000 ? wait() : setSwitching(false))), 3000);
+      wait();
+    } catch (e) {
+      setSwitching(false);
+      setErr((e as Error).message);
+    }
+  };
   useEffect(() => {
     if (go && inv && profile) void join();
   }, [go, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -70,7 +100,7 @@ export default function PartyJoinPage() {
       <h1 className="profiles-title">Join the party</h1>
       {inv ? (
         <p className="profiles-empty" data-testid="party-join-what">
-          {asRemote ? `${inv.h}’s party: ${what}. This phone becomes the TV’s remote and chat.` : `${inv.h}’s party: ${what}. You each play it from your own server; only play, pause, seek and chat are shared.`}
+          {`${inv.h}’s party: ${what}`}
         </p>
       ) : (
         <form className="party-join-form" onSubmit={(e) => e.preventDefault()}>
@@ -78,16 +108,28 @@ export default function PartyJoinPage() {
           <input value={code} onChange={(e) => setCode(e.target.value.trim())} aria-label="Party link" placeholder="https://…/together/join#evsiu-party-1…" data-testid="party-join-code" />
         </form>
       )}
+      {relayOff && (
+        <p className="profiles-empty" data-testid="party-join-relay">
+          {relay ? `This party uses a different relay (${relayHost(inv!.r)}) than your server. ` : 'Your server isn’t set up for watch parties yet. '}
+          {profile?.isAdmin && api.setupSave ? 'You can switch your server to it; it restarts in a few seconds.' : 'Ask whoever runs your server to switch it to this party’s relay.'}
+        </p>
+      )}
       {err && <p className="pin-error" data-testid="party-join-error">{err}</p>}
       <FocusSection focusKey="PARTY-join" className="profiles-foot" row>
-        {inv && (
-          <Focusable className="btn btn-pill" onEnter={() => void join(asRemote)} testId="party-join-go">
-            {busy ? 'Joining…' : asRemote ? 'Be the remote' : 'Join the party'}
+        {inv && relayOff && profile?.isAdmin && api.setupSave && (
+          <Focusable className="btn btn-pill" onEnter={() => void useTheirRelay()} testId="party-join-userelay">
+            {switching ? 'Restarting…' : 'Use this relay'}
           </Focusable>
         )}
-        {inv && !asRemote && !isTvClient() && (
-          <Focusable className="btn btn-pill" onEnter={() => void join(true)} testId="party-join-remote">
-            Just chat and remote
+        {/* a TV plays it; a phone or computer either plays it too, or is the chat and remote for a TV in the room */}
+        {inv && !relayOff && (
+          <Focusable className="btn btn-pill" onEnter={() => void join(asRemote)} testId="party-join-go">
+            {busy ? 'Joining…' : asRemote ? 'Chat and remote' : 'Watch here'}
+          </Focusable>
+        )}
+        {inv && !relayOff && !isTvClient() && (
+          <Focusable className="btn btn-pill" onEnter={() => void join(!asRemote)} testId="party-join-other">
+            {asRemote ? 'Watch here' : 'Just chat'}
           </Focusable>
         )}
         <Focusable className="btn btn-pill" onEnter={() => nav('/')} testId="party-join-home">

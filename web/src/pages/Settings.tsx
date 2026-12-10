@@ -307,6 +307,17 @@ function WatchPartySection() {
             <Icon name="chevronRight" size={16} />
           </span>
         </Focusable>
+        {!tv && (
+          <Focusable className="setting" testId="setting-party-join" onEnter={() => nav('/together/join')}>
+            <span className="setting-label">
+              Join with a link
+              <small>Paste a party link from a friend with their own server</small>
+            </span>
+            <span className="setting-val">
+              <Icon name="chevronRight" size={16} />
+            </span>
+          </Focusable>
+        )}
       </FocusSection>
     </section>
   );

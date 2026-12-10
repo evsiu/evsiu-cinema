@@ -119,17 +119,13 @@
 .party-tray { max-height: 42vh; overflow-y: auto; border-radius: 14px; background: rgba(255, 255, 255, 0.05); padding: 0.5rem; }
 .party-stickers { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); gap: 0.4rem; }
 .party-stickers .party-sticker { cursor: pointer; }
-.party-gifpick input, .party-invite-tv input, .party-pick input { width: 100%; box-sizing: border-box; padding: 0.5rem 0.75rem; border-radius: 10px; border: 0; background: rgba(255, 255, 255, 0.1); color: inherit; font: inherit; }
+.party-gifpick input, .party-pick input { width: 100%; box-sizing: border-box; padding: 0.5rem 0.75rem; border-radius: 10px; border: 0; background: rgba(255, 255, 255, 0.1); color: inherit; font: inherit; }
 .party-gifgrid { columns: 2; column-gap: 0.4rem; margin-top: 0.5rem; }
 .party-gifgrid button { display: block; width: 100%; margin: 0 0 0.4rem; padding: 0; border: 0; background: rgba(255, 255, 255, 0.06); border-radius: 10px; overflow: hidden; cursor: pointer; break-inside: avoid; }
 .party-gifgrid img { display: block; width: 100%; height: auto; }
 .party-klipy { margin: 0.3rem 0 0; font-size: 0.68rem; opacity: 0.5; text-align: right; }
 .party-invite { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 0.7rem; text-align: center; }
 .party-invite-qr { width: 180px; height: 180px; border-radius: 16px; background: #fff; padding: 8px; box-sizing: border-box; }
-.party-invite-link { margin: 0; font-size: 0.72rem; opacity: 0.6; word-break: break-all; user-select: all; max-height: 3.2em; overflow: hidden; }
-.party-invite-tv { width: 100%; display: flex; flex-direction: column; gap: 0.45rem; align-items: stretch; }
-.party-invite-tv h4 { margin: 0.6rem 0 0; font-weight: 400; font-size: 0.9rem; opacity: 0.8; }
-.party-invite-tv form { display: flex; gap: 0.4rem; }
 .party-leave { border: 0; background: none; color: inherit; opacity: 0.55; font: inherit; font-size: 0.82rem; cursor: pointer; padding: 0.2rem; }
 .party-leave:hover { opacity: 0.9; }
 .party-tv-qr.small { width: 200px; height: 200px; padding: 8px; margin: 0.6rem 0; }
@@ -141,6 +137,10 @@ body.party-popout { margin: 0; background: #0e1016; color: #fff; overflow: hidde
   .vp.vp-partied { right: 0; bottom: auto; height: 56.25vw; }
   .vp-partied .party-panel, .party-panel:not(.popped) { top: 56.25vw; left: 0; width: auto; border-left: 0; padding-top: 0.7rem; }
   .party-grip { display: none; }
+  /* the picture is small here: a slim bar (no title, the party panel says what's on) so the picture still shows */
+  .vp.vp-partied .vp-ttl { display: none; }
+  .vp.vp-partied .vp-bottom { left: 8px; right: 8px; bottom: 6px; padding: 0.35rem 0.8rem 0.3rem; border-radius: 16px; }
+  .vp.vp-partied .vp-bottom .vp-time, .vp.vp-partied .vp-bottom .vp-chapter { font-size: 0.72rem; }
 }
 /* the phone remote's chat (pages/PartyTv.tsx) */
 .party-remote-chat { width: min(30rem, 92vw); height: 46vh; display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1rem; text-align: left; }
@@ -150,3 +150,23 @@ body.party-popout { margin: 0; background: #0e1016; color: #fff; overflow: hidde
 .party-pick-list { display: flex; flex-direction: column; gap: 0.35rem; }
 .party-pick-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border: 0; border-radius: 14px; background: rgba(255, 255, 255, 0.08); color: inherit; font: inherit; font-weight: 300; text-align: left; cursor: pointer; }
 .party-pick-row em { font-style: normal; opacity: 0.6; font-size: 0.85rem; }
+/* the player page's own loaders (Loading, reconnecting) and backdrop sit over the picture, not under the panel:
+   a party shows one bubble in one place, never two (VideoPlayer sets data-party-side; Player sets data-party-ahead before it mounts) */
+.player-page[data-party-side='1'] > .player-center,
+.player-page[data-party-side='1'] > .vp-loading,
+.player-page[data-party-side='1'] > .player-loading-bg,
+.player-page[data-party-ahead]:not([data-party-side]) > .player-center,
+.player-page[data-party-ahead]:not([data-party-side]) > .vp-loading,
+.player-page[data-party-ahead]:not([data-party-side]) > .player-loading-bg { right: var(--party-w, 360px); width: auto; }
+@media (orientation: portrait) and (max-width: 760px) {
+  .player-page[data-party-side='1'] > .player-center,
+  .player-page[data-party-side='1'] > .vp-loading,
+  .player-page[data-party-side='1'] > .player-loading-bg,
+  .player-page[data-party-ahead]:not([data-party-side]) > .player-center,
+  .player-page[data-party-ahead]:not([data-party-side]) > .vp-loading,
+  .player-page[data-party-ahead]:not([data-party-side]) > .player-loading-bg { right: 0; bottom: auto; height: 56.25vw; }
+}
+/* a TV's party lobby (pages/PartyTv.tsx PartyHostPage) */
+.party-host-what { margin-top: -0.6rem; font-size: 1.2rem; opacity: 0.85; }
+.party-host-members { margin: 1rem 0 0; font-size: 1.1rem; font-weight: 300; }
+.party-host .party-tv-pair p { text-align: left; }

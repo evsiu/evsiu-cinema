@@ -34,6 +34,13 @@ export interface Intent {
   anyGenres: string[];
   /** TV-only TMDB genres (Reality 10764, Soap 10766, Talk 10767, News 10763): any of them, series only */
   tvGenres: number[];
+  /** what never belongs (a K-drama is never a variety, talk or news show, nor a cartoon): canonical genre names or TV genre ids */
+  notGenres?: string[];
+  notTvGenres?: number[];
+  /** among the series, the ones of this genre first ("kdrama": the dramas, then the comedies like Reply 1988) */
+  leadGenre?: string;
+  /** titles TMDB also tags with this keyword come first ("romcom": the ones tagged "romantic comedy", before Forrest Gump and Shrek 2) */
+  leadKeyword?: string;
   /** origins (any one) */
   origins: Origin[];
   yearFrom?: number;
@@ -119,11 +126,13 @@ const ORIGINS = [
 const originById = (id: string): Origin => ORIGINS.find((x) => x.o.id === id)!.o;
 
 /** shorthand that is an origin AND a kind of title ("kdrama" = Korean drama series) */
-interface Combo { names: string[]; origin?: string; genres?: string[]; anyGenres?: string[]; tvGenres?: number[]; kind?: TitleKind; preferKind?: TitleKind; label: string }
+interface Combo { names: string[]; origin?: string; genres?: string[]; anyGenres?: string[]; tvGenres?: number[]; notGenres?: string[]; notTvGenres?: number[]; leadGenre?: string; kind?: TitleKind; preferKind?: TitleKind; label: string }
 /** scripted series of every kind: a K-drama is a Korean series (Reply 1988 is filed as a comedy), never a reality, talk or news show */
 const SCRIPTED = ['drama', 'comedy', 'crime', 'mystery', 'action', 'fantasy', 'scifi', 'history', 'war', 'family'];
+/** a regional drama: scripted, dramas first, never reality / talk / news (Running Man is filed Comedy + Reality) nor animation */
+const SERIES_DRAMA = { anyGenres: SCRIPTED, notGenres: ['animation'], notTvGenres: [10764, 10767, 10763], leadGenre: 'drama', preferKind: 'show' as TitleKind };
 const DRAMA = (prefix: string[], origin: string, label: string): Combo => ({
-  names: prefix.flatMap((p) => [`${p}drama`, `${p}dramas`, `${p} drama`, `${p} dramas`]), origin, anyGenres: SCRIPTED, preferKind: 'show', label,
+  names: prefix.flatMap((p) => [`${p}drama`, `${p}dramas`, `${p} drama`, `${p} dramas`]), origin, ...SERIES_DRAMA, label,
 });
 const COMBOS: Combo[] = [
   DRAMA(['k', 'korean'], 'kr', 'K-drama'),
@@ -135,8 +144,8 @@ const COMBOS: Combo[] = [
   DRAMA(['turkish'], 'tr', 'Turkish drama'),
   DRAMA(['pinoy', 'filipino'], 'ph', 'Filipino drama'),
   DRAMA(['indian'], 'in', 'Indian drama'),
-  { names: ['lakorn', 'lakorns'], origin: 'th', anyGenres: SCRIPTED, preferKind: 'show', label: 'Thai drama' },
-  { names: ['dizi', 'dizis'], origin: 'tr', anyGenres: SCRIPTED, preferKind: 'show', label: 'Turkish drama' },
+  { names: ['lakorn', 'lakorns'], origin: 'th', ...SERIES_DRAMA, label: 'Thai drama' },
+  { names: ['dizi', 'dizis'], origin: 'tr', ...SERIES_DRAMA, label: 'Turkish drama' },
   { names: ['kmovie', 'kmovies', 'k movie', 'k movies', 'k film', 'k films'], origin: 'kr', kind: 'movie', label: 'Korean' },
   { names: ['kshow', 'kshows', 'k show', 'k shows', 'k variety', 'korean variety', 'korean variety shows'], origin: 'kr', kind: 'show', tvGenres: [10764], label: 'Korean variety' },
   { names: ['jmovie', 'jmovies', 'j movie', 'j movies'], origin: 'jp', kind: 'movie', label: 'Japanese' },
@@ -149,9 +158,9 @@ const COMBOS: Combo[] = [
 ];
 
 /** genres and TV-only genres under the names people type (beyond GENRES' own synonyms) */
-interface GenreWord { names: string[]; genres?: string[]; anyGenres?: string[]; tvGenres?: number[]; kind?: TitleKind; label?: string }
+interface GenreWord { names: string[]; genres?: string[]; anyGenres?: string[]; tvGenres?: number[]; kind?: TitleKind; label?: string; leadKeyword?: string }
 const GENRE_WORDS: GenreWord[] = [
-  { names: ['romcom', 'romcoms', 'rom com', 'rom coms', 'romantic comedy', 'romantic comedies'], genres: ['romance', 'comedy'] },
+  { names: ['romcom', 'romcoms', 'rom com', 'rom coms', 'romantic comedy', 'romantic comedies'], genres: ['romance', 'comedy'], leadKeyword: 'romantic comedy' },
   { names: ['dramedy', 'dramedies'], genres: ['drama', 'comedy'] },
   { names: ['sitcom', 'sitcoms'], genres: ['comedy'], kind: 'show' },
   { names: ['reality', 'reality tv', 'reality show', 'reality shows', 'reality series'], tvGenres: [10764], kind: 'show', label: 'Reality' },
@@ -188,6 +197,9 @@ function phrases(): Phrase[] {
           if (c.origin) addOrigin(i, c.origin);
           for (const g of c.genres ?? []) if (!i.genres.includes(g)) i.genres.push(g);
           for (const g of c.anyGenres ?? []) if (!i.anyGenres.includes(g)) i.anyGenres.push(g);
+          if (c.notGenres) i.notGenres = [...new Set([...(i.notGenres ?? []), ...c.notGenres])];
+          if (c.notTvGenres) i.notTvGenres = [...new Set([...(i.notTvGenres ?? []), ...c.notTvGenres])];
+          if (c.leadGenre) i.leadGenre = c.leadGenre;
           for (const g of c.tvGenres ?? []) if (!i.tvGenres.includes(g)) i.tvGenres.push(g);
           if (c.kind) i.kind = c.kind;
           if (c.preferKind) i.preferKind = c.preferKind;
@@ -207,6 +219,7 @@ function phrases(): Phrase[] {
           for (const x of g.anyGenres ?? []) if (!i.anyGenres.includes(x)) i.anyGenres.push(x);
           for (const x of g.tvGenres ?? []) if (!i.tvGenres.includes(x)) i.tvGenres.push(x);
           if (g.kind && !i.kind) i.kind = g.kind;
+          if (g.leadKeyword) i.leadKeyword = g.leadKeyword;
           i.labels.push(g.label ?? (g.genres ?? []).map((x) => genreById(x)?.name ?? x).join(' '));
         },
       });
@@ -367,6 +380,7 @@ export function satisfies(t: Checkable, i: Intent): boolean | 'unknown' {
   if (i.maxRuntime && t.runtimeMin && t.runtimeMin > i.maxRuntime) return false;
   if (i.minRuntime && t.runtimeMin && t.runtimeMin < i.minRuntime) return false;
   const gs = new Set(t.genres.map((g) => g.toLowerCase()));
+  if (i.notGenres?.some((g) => gs.has(genreName(g))) || i.notTvGenres?.some((x) => gs.has(TV_GENRE_NAME[x] ?? ''))) return false;
   // TV lists file Horror / Romance / Thriller under keywords, not genres: a series is checked by what it has
   for (const g of i.genres) {
     const def = genreById(g);
