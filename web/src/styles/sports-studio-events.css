@@ -86,6 +86,8 @@ body .sx2.ev .ev-fo-side .st-cut.face { width: 17rem !important; height: 21rem !
 body .sx2.ev .ev-fo-side .ap-cutout { height: 22rem; }
 html.layout-tv body .sx2.ev .ev-fo-name b { font-size: 2.8rem; }
 
+/* the 3-column face-off (14rem middle) kept its columns under sports-b5's 2-column phone layout: long names ran into each other */
+@media (max-width: 860px) { body .sx2.ev .ev-fo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 @media (max-width: 960px) {
   body .sx2.ev .lm-title h1 { font-size: 3rem; }
   body .sx2.ev .ev-corner b { font-size: 1.5rem; }
@@ -94,7 +96,7 @@ html.layout-tv body .sx2.ev .ev-fo-name b { font-size: 2.8rem; }
   body .sx2.ev .ev-corner .ap-cutout { height: 10rem; }
   body .sx2.ev .ev-vsmark { font-size: 2.4rem; }
   body .sx2.ev .ev-fo-sets { font-size: 2.6rem; }
-  body .sx2.ev .ev-fo-name b { font-size: 1.4rem; }
+  body .sx2.ev .ev-fo-name b { font-size: 1.4rem; min-width: 0; overflow-wrap: anywhere; }
   body .sx2.ev .ev-fo-side .st-cut.face { width: 8rem !important; height: 10rem !important; }
   body .sx2.ev .ev-fo-side .ap-cutout { height: 10rem; }
 }
