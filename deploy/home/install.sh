@@ -99,6 +99,81 @@ case $ACTION in
   uninstall) dc --profile setup down; echo "Stopped. Your files are still in $(envget EVSIU_DATA)."; exit 0 ;;
 esac
 
+warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
+
+# ports the stack publishes (Jellyfin, Seerr, Radarr ×2, Sonarr ×2, Prowlarr, AltMount, the app). A port already used by
+# something else on this computer would stop that service starting, so say which one now, not as a container error later.
+check_ports() {
+  command -v ss >/dev/null || return 0
+  local app_port busy="" p
+  app_port=$(envget APP_PORT); app_port=${app_port:-8095}
+  for p in "$app_port" 8096 5055 7878 7879 8989 8990 9696 3000; do
+    ss -Hltn "sport = :$p" 2>/dev/null | grep -q . || continue
+    # ours from an earlier run: fine
+    [ -n "$(docker ps -q --filter "publish=$p" --filter "label=com.docker.compose.project=$(basename "$HERE")" 2>/dev/null)" ] && continue
+    busy="$busy $p"
+  done
+  [ -z "$busy" ] && return 0
+  case " $busy " in *" $app_port "*) echo "  Port $app_port (the app) is taken: put another free port in APP_PORT= in $ENVF and run this again." ;; esac
+  die "These ports are already used by something else on this computer:$busy
+  Often another Jellyfin, Radarr, Sonarr or Prowlarr. Stop it (or uninstall it), then run this again."
+}
+
+# the answers, checked where that is quick and certain; a problem is said in plain words with what to do
+check_answers() {
+  local free host port user pass tok code
+  # disk
+  mkdir -p "$DATA" 2>/dev/null || die "Can't create $DATA: pick another folder."
+  free=$(df -Pk "$DATA" 2>/dev/null | awk 'NR==2 {printf "%d", $4/1048576}')
+  if [ -n "$free" ]; then
+    [ "$free" -ge 20 ] || die "Only ${free} GB free in $DATA. It needs at least 20 GB (100 GB is comfortable). Pick a bigger folder."
+    [ "$free" -ge 80 ] || warn "${free} GB free in $DATA. It works, but 100 GB or more is comfortable."
+  fi
+  # Usenet provider: reachable, and the login works (over TLS, the way AltMount connects)
+  host=$(envget USENET_HOST); port=$(envget USENET_PORT); user=$(envget USENET_USER); pass=$(envget USENET_PASS)
+  if [ -z "$host" ]; then
+    warn "No Usenet provider yet: nothing will play until you add it. Run this again with its details."
+  elif ! timeout 8 bash -c "exec 3<>/dev/tcp/$host/${port:-563}" 2>/dev/null; then
+    warn "Can't reach your Usenet provider at $host:${port:-563}. Check the server address and port in its welcome email."
+  elif command -v openssl >/dev/null && [ -n "$user" ]; then
+    code=$(printf 'AUTHINFO USER %s\r\nAUTHINFO PASS %s\r\nQUIT\r\n' "$user" "$pass" \
+      | timeout 15 openssl s_client -quiet -connect "$host:${port:-563}" -servername "$host" 2>/dev/null | awk '/^(281|481|482|502)/ {print $1; exit}')
+    case $code in
+      281) ok "Usenet provider: signed in" ;;
+      481|482) die "Your Usenet provider refused the user name or password. Check them (they're in its welcome email) and run this again." ;;
+      502) warn "Your Usenet provider says too many connections are in use right now. Close other Usenet apps; it works once they're free." ;;
+      *) warn "Couldn't confirm the Usenet login (the provider may need a different port). Settings > Setup > Usenet provider > Test checks it later." ;;
+    esac
+  fi
+  # TMDB token: one call to TMDB only
+  tok=$(envget TMDB_READ_TOKEN)
+  if [ -z "$tok" ]; then
+    warn "No TMDB token yet: the app has no artwork until you add it (Settings > Setup > TMDB)."
+  else
+    code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H "Authorization: Bearer $tok" https://api.themoviedb.org/3/configuration || true)
+    case $code in
+      200) ok "TMDB token works" ;;
+      401) die "TMDB refused that token. Copy the long 'API Read Access Token' (not the short API Key) from themoviedb.org > Settings > API, and run this again." ;;
+      *) warn "Couldn't reach TMDB to check the token (no internet?). Settings > Setup > TMDB > Test checks it later." ;;
+    esac
+  fi
+}
+
+# after start: anything not healthy is named, with the one command that shows why
+report_health() {
+  local bad="" s st
+  for s in evsiu-cinema jellyfin seerr radarr sonarr prowlarr altmount; do
+    st=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$s" 2>/dev/null || echo missing)
+    case $st in healthy|running) ;; *) bad="$bad $s($st)" ;; esac
+  done
+  if [ -n "$bad" ]; then
+    warn "Not healthy yet:$bad"
+    echo "    See why: cd $HERE && sudo docker compose logs --tail 50 <name>   (a slow first start often fixes itself in a few minutes)"
+  else
+    ok "All services healthy"
+  fi
+}
+
 # ---------------------------------------------------------------- 1. this computer
 say "1/6 Checking this computer"
 command -v docker >/dev/null || die "Docker isn't installed. Install it (https://docs.docker.com/engine/install/, or the Apps screen on a NAS) and run this again."
@@ -108,6 +183,11 @@ docker info >/dev/null 2>&1 || die "Docker isn't running."
 [ "$(uname -m)" = x86_64 ] || echo "  Note: $(uname -m) — the app image is built for x86-64; it will be built here instead."
 mem=$(awk '/MemTotal/{printf "%d", $2/1048576}' /proc/meminfo)
 [ "$mem" -ge 7 ] || echo "  Note: ${mem} GB of memory; 8 GB or more is recommended."
+df_root=$(df -Pk / | awk 'NR==2 {printf "%d", $4/1048576}')
+[ "${df_root:-99}" -ge 10 ] || warn "Only ${df_root} GB free for Docker's own files (/). The first start downloads about 5 GB."
+command -v curl >/dev/null || die "curl is missing (apt install curl), then run this again."
+curl -s -o /dev/null -m 10 https://api.github.com || die "This computer can't reach the internet (GitHub didn't answer). Check its network, then run this again."
+check_ports
 ok "Docker $(docker version --format '{{.Server.Version}}'), ${mem} GB memory"
 
 # ---------------------------------------------------------------- 2. answers
@@ -146,8 +226,7 @@ ask JELLYFIN_ADMIN_USER "Admin name" admin
 
 DATA=$(envget EVSIU_DATA)
 [ -n "$DATA" ] || die "No data folder."
-[ -n "$(envget USENET_HOST)" ] || echo "  No Usenet provider yet: add it later and run this again."
-[ -n "$(envget TMDB_READ_TOKEN)" ] || echo "  No TMDB token yet: the app has no artwork until you add it (Settings > Setup in the app)."
+check_answers
 tz=$(cat /etc/timezone 2>/dev/null || timedatectl show -p Timezone --value 2>/dev/null || echo UTC)
 [ -n "$(envget TZ)" ] || envset TZ "$tz"
 if [ -z "$(envget PUID)" ]; then
@@ -226,7 +305,8 @@ dc run --rm recyclarr sync >/dev/null 2>&1 && ok "Quality profiles" || echo "  Q
 dc --profile setup run --rm setup apply --skip "$SKIP_SETUP" 2>&1 | grep -E '^(✓|✗|!|  [!✗])|blocked|failed|manual' | sed 's/^/  /' || true
 dc restart jellyfin >/dev/null
 dc up -d app >/dev/null
-ok "Done"
+for _ in $(seq 1 36); do [ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema 2>/dev/null)" = healthy ] && break; sleep 5; done
+report_health
 
 ip=$(hostname -I 2>/dev/null | awk '{print $1}')
 port=$(envget APP_PORT)

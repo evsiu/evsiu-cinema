@@ -11,6 +11,7 @@ const vals = new Map<string, string>([
   ['RADARR_API_KEY', 'demo0000000000000000000000005e6f'],
   ['SONARR_URL', 'http://sonarr:8989'],
   ['SONARR_API_KEY', 'demo00000000000000000000000071a8'],
+  ['TMDB_READ_TOKEN', 'demo000000000000000000000000tmdb'],
 ]);
 let pending = false;
 let auto = true;
@@ -47,6 +48,9 @@ export const mockSetup = {
     if (key && (get(key.env) ?? '').length < 8) return { ok: false, detail: 'Wrong key' };
     return { ok: true, detail: group === 'prowlarr' ? '3 indexers on' : 'Connected' };
   },
+  health: async () => ({
+    attention: SETUP_GROUPS.filter((g) => g.required && !g.fields.every((f) => vals.has(f.env))).map((g) => ({ id: g.id, label: g.label, detail: 'Add the key' })),
+  }),
   restart: async () => {
     pending = false;
     return { ok: true };

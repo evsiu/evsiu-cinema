@@ -1,0 +1,90 @@
+// What a friend's own copy can run into, and what it then says: the Settings › Setup "needs attention" row, a paused
+// Usenet indexer, and a saved value that would stop the server starting (it starts with its own values instead).
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Fastify from 'fastify';
+import { describe, expect, it } from 'vitest';
+import { registerSetupRoutes, SETUP_API } from '../../server/src/routes/setup';
+import { loadConfigWithSetup } from '../../server/src/setup/boot';
+import { SetupStore, setupBootProblem } from '../../server/src/setup/store';
+import { runSetupTest } from '../../server/src/setup/tests';
+import { loadSecret } from '../../server/src/security/security';
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+describe('Prowlarr test: the Usenet indexer', () => {
+  const get = (n: string) => ({ PROWLARR_URL: 'http://127.0.0.1:9696', PROWLARR_API_KEY: 'k' } as Record<string, string>)[n];
+  it('no indexer: says to add one, in plain words', async () => {
+    const r = await runSetupTest('prowlarr', get, (async () => json([])) as typeof fetch);
+    expect(r).toEqual({ ok: false, detail: 'No Usenet indexer yet: add yours in Prowlarr (Indexers › Add Indexer)' });
+  });
+  it('every indexer paused by Prowlarr (wrong key, daily limit): says which', async () => {
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    const f = (async (u: string | URL) => (String(u).endsWith('/indexerstatus') ? json([{ indexerId: 1, disabledTill: until }]) : json([{ id: 1, name: 'NZBgeek', enable: true }]))) as typeof fetch;
+    expect(await runSetupTest('prowlarr', get, f)).toEqual({ ok: false, detail: 'NZBgeek paused by Prowlarr: check its API key and daily limit' });
+  });
+  it('one of two paused: still works, and says so', async () => {
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    const f = (async (u: string | URL) => (String(u).endsWith('/indexerstatus') ? json([{ indexerId: 2, disabledTill: until }, { indexerId: 1, disabledTill: '2000-01-01T00:00:00Z' }]) : json([{ id: 1, name: 'A' }, { id: 2, name: 'B' }]))) as typeof fetch;
+    expect(await runSetupTest('prowlarr', get, f)).toEqual({ ok: true, detail: '1 indexer on (1 paused)' });
+  });
+});
+
+describe('Settings › Setup row: needs attention', () => {
+  const build = async (fetchImpl: typeof fetch) => {
+    const dir = mkdtempSync(join(tmpdir(), 'evsiu-health-'));
+    const store = new SetupStore(dir, Buffer.alloc(32, 7));
+    store.update({ JELLYFIN_URL: 'http://127.0.0.1:8096', JELLYFIN_API_KEY: 'jf', SEERR_URL: 'http://127.0.0.1:5055', SEERR_API_KEY: 's', RADARR_URL: 'http://127.0.0.1:7878', RADARR_API_KEY: 'r', SONARR_URL: 'http://127.0.0.1:8989', SONARR_API_KEY: 's', NNTP_HOST: '127.0.0.1', NNTP_USER: 'u', NNTP_PASS: 'p' });
+    const app = Fastify();
+    const audit = { add: () => undefined };
+    registerSetupRoutes(app, {} as never, { state: { audit } } as never, { adminSession: () => ({ userId: 'a', profile: { name: 'A' } }) as never, ip: () => '', limit: () => undefined, store, updaterDir: join(dir, 'updater'), fetchImpl });
+    await app.ready();
+    return { app, store, dir };
+  };
+  it('lists what is wrong (missing TMDB, wrong Radarr key), skips the Usenet provider, and caches for 10 min', async () => {
+    const urls: string[] = [];
+    const f = (async (u: string | URL, init?: RequestInit) => {
+      const s = String(u);
+      urls.push(s);
+      const h = (init?.headers ?? {}) as Record<string, string>;
+      return new Response('{}', { status: s.includes(':7878') && h['X-Api-Key'] === 'r' ? 401 : 200 });
+    }) as typeof fetch;
+    const { app } = await build(f);
+    const r = await app.inject({ method: 'GET', url: SETUP_API.health });
+    const body = r.json() as { attention: Array<{ id: string; detail: string }> };
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(body.attention).toEqual(expect.arrayContaining([{ id: 'tmdb', label: 'TMDB', detail: 'Add the token' }, { id: 'radarr', label: 'Radarr', detail: 'Wrong key' }]));
+    expect(body.attention.map((a) => a.id)).not.toContain('jellyfin');
+    expect(body.attention.map((a) => a.id)).not.toContain('usenet');
+    // optional services with nothing set are not nagged about
+    expect(body.attention.map((a) => a.id)).not.toContain('sportarr');
+    const n = urls.length;
+    await app.inject({ method: 'GET', url: SETUP_API.health });
+    expect(urls.length).toBe(n);
+    await app.close();
+  });
+  it('a failed update (rolled back, or a private copy\'s GitHub key refused) shows until the next one works', async () => {
+    const { app, dir } = await build((async () => new Response('{}')) as typeof fetch);
+    mkdirSync(join(dir, 'updater'), { recursive: true });
+    writeFileSync(join(dir, 'updater', 'status.json'), JSON.stringify({ current: 'v1.0.0', latest: '', checkedAt: 1, last: { at: 1, ok: false, detail: 'GitHub key refused: make a new one (SELF-HOSTING.md)' } }));
+    const body = (await app.inject({ method: 'GET', url: SETUP_API.health })).json() as { attention: Array<{ id: string; detail: string }> };
+    expect(body.attention).toContainEqual({ id: 'updates', label: 'Updates', detail: 'GitHub key refused: make a new one (SELF-HOSTING.md)' });
+    await app.close();
+  });
+});
+
+describe('a saved value that would stop the server starting', () => {
+  it('starts with the server values instead, and remembers why', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'evsiu-boot-'));
+    const env: NodeJS.ProcessEnv = { MODE: 'live', JELLYFIN_URL: 'http://jellyfin:8096', JELLYFIN_API_KEY: 'server-key', CACHE_DIR: dir, STATE_FILE: join(dir, 'state.db'), HEADSTORE: 'off' };
+    // Seerr address saved without its key: loadConfig refuses that pair
+    new SetupStore(dir, loadSecret(dir, env)).update({ SEERR_URL: 'http://seerr:5055' });
+    expect(SetupStore.fromEnv(env).get('SEERR_URL')).toBe('http://seerr:5055');
+    const out = loadConfigWithSetup(env);
+    expect(out.fallback).toMatch(/SEERR_API_KEY/);
+    expect(out.cfg.seerrUrl).toBeUndefined();
+    expect(out.cfg.jellyfinApiKey).toBe('server-key');
+    expect(setupBootProblem()).toMatch(/SEERR_API_KEY/);
+  });
+});

@@ -374,6 +374,27 @@ function HoldSpeedSetting() {
   );
 }
 
+/** Settings › Setup row: says which service needs attention (a missing key, a paused indexer, an update that rolled back) */
+function SetupRow({ source, onOpen }: { source: CinemaSource; onOpen: () => void }) {
+  const [need, setNeed] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    const api = source as unknown as { setupHealth?: () => Promise<{ problem?: string; attention: Array<{ label: string }> }> };
+    api.setupHealth?.().then((h) => { if (live) setNeed([...(h.problem ? ['Server settings'] : []), ...h.attention.map((a) => a.label)]); }, () => undefined);
+    return () => { live = false; };
+  }, [source]);
+  return (
+    <Focusable className="setting" focusKey="SET-setup" onEnter={onOpen} testId="open-setup">
+      <span className="setting-label">
+        Setup
+        <small data-testid="setup-attention">{need.length ? `Needs attention: ${need.slice(0, 3).join(', ')}${need.length > 3 ? ` +${need.length - 3}` : ''}` : 'Keys and updates'}</small>
+      </span>
+      {need.length > 0 && <span className="setup-attn-dot" aria-hidden />}
+      <Icon name="chevronRight" size={16} />
+    </Focusable>
+  );
+}
+
 /** "Resume: Low Tide S1E3 · this app sent 21:04 (progress) 12 s ago · server 21:04 from report, 12 s ago · queued 0": what the app thinks, so a wrong resume point can be told from a wrong server one */
 function ResumeDiag({ source }: { source: CinemaSource }) {
   const [line, setLine] = useState('looking…');
@@ -515,10 +536,7 @@ export default function SettingsPage() {
         <section className="settings-section" id="admin-tools">
           <h2 className="row-title">Server</h2>
           <FocusSection focusKey="SETTINGS-setup" className="settings-list">
-              <Focusable className="setting" focusKey="SET-setup" onEnter={() => nav('/settings/setup')} testId="open-setup">
-                <span className="setting-label">Setup<small>Keys and updates</small></span>
-                <Icon name="chevronRight" size={16} />
-              </Focusable>
+              <SetupRow source={source} onOpen={() => nav('/settings/setup')} />
             </FocusSection>
           <Disclosure id="server-tools" label="Health, catalog and ad-break tools">
             <StackHealth source={source} />

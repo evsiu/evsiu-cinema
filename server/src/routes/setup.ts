@@ -8,7 +8,7 @@ import type { LiveCatalog, Session } from '../catalog/catalog';
 import type { Config } from '../config';
 import { HttpError } from '../errors';
 import { cleanValue, hint, SETUP_FIELDS, SETUP_GROUPS } from '../../../shared/setup-fields';
-import { serverValue, type SetupStore } from '../setup/store';
+import { serverValue, setupBootProblem, type SetupStore } from '../setup/store';
 import { runSetupTest } from '../setup/tests';
 
 export const SETUP_API = {
@@ -16,6 +16,7 @@ export const SETUP_API = {
   test: '/api/admin/setup/test',
   restart: '/api/admin/setup/restart',
   updates: '/api/admin/setup/updates',
+  health: '/api/admin/setup/health',
 } as const;
 
 export interface SetupDeps {
@@ -70,6 +71,7 @@ export function readUpdateStatus(dir: string): UpdateStatus {
 
 export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog: LiveCatalog, d: SetupDeps): void {
   let restartPending = false;
+  let health: { at: number; run: Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }> }> } | undefined;
   const view = () => ({
     groups: SETUP_GROUPS.map((g) => ({
       id: g.id,
@@ -87,6 +89,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     })),
     restartPending,
     canRestart: !!d.restart,
+    bootProblem: setupBootProblem(),
     updates: readUpdateStatus(d.updaterDir),
   });
 
@@ -104,8 +107,12 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     for (const [name, raw] of Object.entries(values)) {
       const f = SETUP_FIELDS.get(name);
       if (!f) throw new HttpError(400, 'Unknown setting');
-      if (raw === null) changes[name] = null;
-      else {
+      if (raw === null) {
+        // a required service with nothing behind it (no value from the server's own settings) would stop the app starting
+        const g = SETUP_GROUPS.find((x) => x.fields.includes(f));
+        if (g?.required && !serverValue(name)) throw new HttpError(400, `${g.label} needs this. Change it instead of clearing it.`);
+        changes[name] = null;
+      } else {
         try {
           changes[name] = cleanValue(f, raw);
         } catch (e) {
@@ -116,6 +123,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     if (!Object.keys(changes).length) throw new HttpError(400, 'Nothing to save');
     d.store.update(changes);
     restartPending = true;
+    health = undefined;
     catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.save', target: 'server', ip: d.ip(req), ok: true, detail: { fields: Object.keys(changes) } });
     void reply.header('Cache-Control', 'no-store');
     return view();
@@ -138,6 +146,32 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
       }
     }
     return runSetupTest(g.id, (n) => typed[n] ?? d.store.get(n) ?? serverValue(n), d.fetchImpl);
+  });
+
+  // what needs the admin's attention, for the Settings row: every required service, plus any optional one that has a value.
+  // Only when an admin opens Settings, at most once per 10 min, and never the Usenet provider (a test uses one of its
+  // connections, which playback needs)
+  const HEALTH_MS = 10 * 60_000;
+  app.get(SETUP_API.health, async (req, reply) => {
+    d.adminSession(req);
+    void reply.header('Cache-Control', 'no-store');
+    const now = Date.now();
+    if (!health || now - health.at > HEALTH_MS) {
+      const at = now;
+      const run = (async () => {
+        const get = (n: string) => d.store.get(n) ?? serverValue(n);
+        const groups = SETUP_GROUPS.filter((g) => g.testable && g.id !== 'usenet' && (g.required || g.fields.some((f) => get(f.env))));
+        const results = await Promise.all(groups.map(async (g) => ({ g, r: await runSetupTest(g.id, get, d.fetchImpl).catch(() => ({ ok: false, detail: 'Not reachable' })) })));
+        const attention = results.filter((x) => !x.r.ok).map((x) => ({ id: x.g.id, label: x.g.label, detail: x.r.detail }));
+        // an update that failed (rolled back, signature, GitHub key refused) is shown until the next one works
+        const u = readUpdateStatus(d.updaterDir);
+        if (u.auto && u.last && !u.last.ok) attention.push({ id: 'updates', label: 'Updates', detail: u.last.detail || 'The last update was rolled back' });
+        return { problem: setupBootProblem() ? 'A saved value stopped the server starting' : undefined, attention };
+      })();
+      health = { at, run };
+      run.catch(() => { if (health?.run === run) health = undefined; });
+    }
+    return health.run;
   });
 
   app.post(SETUP_API.restart, async (req) => {

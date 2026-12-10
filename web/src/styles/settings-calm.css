@@ -347,3 +347,12 @@ html body .settings-page.settings-calm .ad-lib-empty { margin: 0; padding: 0.9re
 .ad-preview .ad-foot { display: none; } /* no show follows a preview */
 .ad-preview-close { position: absolute; z-index: 70; top: max(18px, env(safe-area-inset-top)); left: max(18px, env(safe-area-inset-left)); font: 400 14px/1 var(--font-ui); letter-spacing: 0.02em; color: #fff; border: 0; border-radius: 999px; padding: 9px 16px; cursor: pointer; }
 html.layout-tv .ad-preview-close { display: none; } /* Back closes it on a TV */
+/* Settings › Setup row: a small red dot when something needs the admin (SetupRow in pages/Settings.tsx) */
+.setup-attn-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: #ff453a;
+  flex: 0 0 auto;
+}

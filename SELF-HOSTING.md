@@ -129,3 +129,27 @@ it goes back to the previous one by itself. Your keys, profiles and watch histor
 - Passwords for the tools behind the app (Jellyfin, AltMount…): `sudo grep PASSWORD /opt/evsiu/deploy/home/.env`.
 - Remove: `sudo /opt/evsiu/deploy/home/install.sh --uninstall` (your files stay).
 - Stuck? `cd /opt/evsiu/deploy/home && sudo docker compose ps` shows what's not healthy.
+
+## If something goes wrong
+
+The installer checks most of this before it starts, and **Settings › Setup** shows a red dot (and the Settings row says
+"Needs attention") for anything that stops working later. What each one means:
+
+| What you see | Why | What to do |
+|---|---|---|
+| Installer: "ports are already used" | another Jellyfin, Radarr, Sonarr or Prowlarr runs on this computer | stop or uninstall it; for the app's own port, set `APP_PORT=` in `deploy/home/.env` |
+| Installer: "Only N GB free" | the data folder is too small | pick a folder on a bigger disk (it asks again when you re-run) |
+| Installer: "Usenet provider refused the user name or password" | a typo, or the account isn't active yet | copy them again from the provider's welcome email |
+| Installer or Setup: "Can't reach your Usenet provider" | wrong server address or port | check both in the welcome email (port is usually 563) |
+| Setup › Usenet provider: "Too many connections in use" | another Usenet app is using the account | close it; set "connections" to what your plan allows |
+| Installer or Setup › TMDB: "Wrong token" | the short API Key was used | use the long **API Read Access Token** |
+| Setup › Prowlarr: "No Usenet indexer yet" | the indexer step was skipped | [add it in Prowlarr](#3-add-your-usenet-indexer-once) |
+| Setup › Prowlarr: "NZBgeek paused by Prowlarr" | wrong indexer API key, or the daily limit of your plan | check the key on the indexer's site; a limit clears by itself the next day |
+| Search finds a title but it never starts | the indexer has no copy, or the provider lacks it | try again later; a second indexer helps |
+| Setup: "A saved value stopped the server starting" | a value saved on the page is incomplete | the app started with its own values; fix the red row, Save, Restart |
+| Setup › Updates: "GitHub key refused" | a private copy's key expired, or you're no longer invited | [make a new key](#invited-to-a-private-copy), put it in `GITHUB_TOKEN=` in `deploy/home/.env`, run `sudo ./deploy/home/install.sh --yes` |
+| Setup › Updates: "last update rolled back" | the new version didn't start properly | nothing: you're back on the version that worked, and the next release tries again |
+| Video stutters or won't play on one TV | that TV can't play the file as it is and the server converts it | works best with Intel/AMD graphics (found automatically); without them fewer people can watch at once |
+| The TV app can't find the server | wrong address on the TV's first screen | type `http://<your server's address>:8095` (the installer prints it); both must be on the same network or Tailscale |
+| A service shows "Not healthy" at the end of the install | a slow first start, usually | wait a few minutes; `sudo docker compose logs --tail 50 <name>` in `deploy/home` shows why |
+

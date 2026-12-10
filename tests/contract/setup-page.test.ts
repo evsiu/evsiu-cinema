@@ -61,6 +61,7 @@ describe('Setup page: who may use it', () => {
       ['POST', SETUP_API.test, { group: 'jellyfin' }],
       ['POST', SETUP_API.restart, {}],
       ['PUT', SETUP_API.updates, { auto: false }],
+      ['GET', SETUP_API.health],
     ];
     for (const [method, url, payload] of routes) {
       expect((await app.inject({ method: method as 'GET', url, headers: H(kids), payload })).statusCode, `${method} ${url} kids`).toBe(403);
@@ -103,8 +104,12 @@ describe('Setup page: values are write-only', () => {
     expect((await put({ RADARR_URL: 'file:///etc/passwd' })).statusCode).toBe(400);
     expect((await put({ RADARR_URL: 'http://user:pw@radarr:7878' })).statusCode).toBe(400);
     expect((await put({ RADARR_API_KEY: 'a\nb' })).statusCode).toBe(400);
-    expect((await put({ TMDB_READ_TOKEN: null })).statusCode).toBe(200);
-    expect(new SetupStore(dir, loadSecret(dir)).get('TMDB_READ_TOKEN')).toBeUndefined();
+    expect((await put({ PROWLARR_URL: null })).statusCode).toBe(200);
+    expect(new SetupStore(dir, loadSecret(dir)).get('PROWLARR_URL')).toBeUndefined();
+    // a required service with no value of the server's own behind it can't be cleared (the app would not start)
+    const cleared = await put({ JELLYFIN_API_KEY: null });
+    expect(cleared.statusCode).toBe(400);
+    expect(cleared.body).toContain('Jellyfin needs this');
   });
 });
 
