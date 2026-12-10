@@ -1020,17 +1020,20 @@ export class MockSource implements CinemaSource {
   private dlLedger = new Map<string, import('../../../../shared/downloads').DownloadView>();
   downloadApi(): import('../../downloads/engine').DownloadApi {
     const L = this.dlLedger;
+    const mockSession = () => ({ protocol: 'direct', url: reelMp4, durationSec: 600, audioTracks: [], subtitleTracks: [], chapters: [] }) as unknown as import('../../../../shared/types').PlaybackSession;
     const view = (r: import('../../../../shared/downloads').DownloadView) => ({ ...r, remainingMs: r.expiresAt - Date.now() });
     return {
       create: async (b) => {
         await delay(1500);
         const now = Date.now();
         const id = `mock-dl-${now}-${L.size}`;
-        const rec = { id, profile: this.profile?.id ?? 'p', titleId: b.titleId, episodeId: b.episodeId, kind: b.kind ?? 'movie', title: this.get(b.titleId)?.title ?? 'Title', deviceId: b.deviceId, deviceName: b.deviceName, quality: b.quality, issuedAt: now, expiresAt: now + 14 * 86_400_000, state: 'issued', remainingMs: 14 * 86_400_000 } as import('../../../../shared/downloads').DownloadView;
+        const keep = (b.keepDays ?? 14) * 86_400_000;
+        const rec = { id, profile: this.profile?.id ?? 'p', titleId: b.titleId, episodeId: b.episodeId, kind: b.kind ?? 'movie', title: this.get(b.titleId)?.title ?? 'Title', deviceId: b.deviceId, deviceName: b.deviceName, quality: b.quality, issuedAt: now, expiresAt: now + keep, state: 'issued', remainingMs: keep, keepDays: b.keepDays, afterPlayHours: b.afterPlayHours } as import('../../../../shared/downloads').DownloadView;
         L.set(id, rec);
-        const session = { protocol: 'direct', url: reelMp4, durationSec: 600, audioTracks: [], subtitleTracks: [], chapters: [] } as unknown as import('../../../../shared/types').PlaybackSession;
+        const session = mockSession();
         return { download: view(rec), session, estimateBytes: 1_000_000 };
       },
+      session: async () => mockSession(),
       complete: async (id) => { const r = L.get(id)!; r.state = 'ready'; return view(r); },
       failed: async (id) => void (L.get(id) && (L.get(id)!.state = 'failed')),
       played: async (id) => view(L.get(id)!),

@@ -394,7 +394,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           <Focusable className="btn btn-circle" label={listed ? 'Remove from My List' : 'Add to My List'} onEnter={toggleList} testId="title-mylist" selected={listed}>
             <Icon name={listed ? 'check' : 'plus'} size={24} />
           </Focusable>
-          {canDownload && t.kind === 'movie' && (playable || !!gate.label) && <DlMovieButton gate={gate} />}
+          {canDownload && t.kind === 'movie' && <DlMovieButton gate={gate} />}
           {trailer && (
             <Focusable
               className="btn btn-circle"

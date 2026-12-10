@@ -155,7 +155,7 @@ Coverage is counted at the bottom.
 | 10.2 | PWA (manifest, icons, service worker) | e2e cinema › PWA | ✔ |
 | 10.3 | Samsung Tizen package (Chromium 85 compat, file://, LAN BFF) | u compat › 5 tests; e2e tizen › packaged bundle | ✔ (package; a run on a real S95 is on the go-live checklist) |
 | 10.4 | Single-file demo incl. sandboxed iframes and blob: URLs | e2e demo, e2e preview | ✔ |
-| 10.5 | Downloads for offline | e2e features › "download a movie → Downloads page" (mock) | ◐ simulated; live needs a native shell |
+| 10.5 | Downloads for offline: every season and aired episode (fetched to the NAS first when needed), expiry setting (7/14/30 days, 2 or 7 days after first play) with renewal while online, per-device quality, out-of-space pause/resume; browsers via Cache API + service worker, the TV app (Fire TV, Zidoo, Shield) via its own Media3 download cache and native player ("dl:1") | e2e zk-download (mock), downloads.live (live-fake: save, offline play, delete); u download-plan, downloads-engine (incl. quota pause/resume, TV-app path), downloads-api, downloads-policy; Kotlin OfflineTest | ◐ browsers proved in CI; TV-app path unit-tested, needs a run on the Fire TV |
 | 10.6 | Notifications ("Ready to watch") | e2e features › "a background request that finishes shows a Ready toast"; c c8-arr › "watch → ready → a notification … and an encrypted push"; u c8-webpush | ◐ in-app + Web Push wired (round 8); delivery through a real push service unverified |
 
 ## 11. Round 10: sessions, previews, volume, per-episode Get, full flow audit
