@@ -26,7 +26,7 @@ import { parseQuery } from '../../../../shared/search/parse';
 import { rankAndGroup } from '../../../../shared/search/rank';
 import {
   DEFAULT_SETTINGS, type AppNotification, type Availability, type BrowseFilters, type CinemaSource, type Episode, type Genre,
-  type BrowseResult, type CatalogCoverage, type SearchPage, type SearchQuery, type ThemeList, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
+  type BrowseResult, type CatalogCoverage, type AppStats, type SearchPage, type SearchQuery, type ThemeList, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
   type ServicePage, type Settings, type SportsEvent, type Season, type TitleDetail, type TitleKind, type TitleSummary, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
   type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
   type ClearMediaView, type JanitorRunView, type JanitorStatus, type ManageDeleteView, type ManageView,
@@ -728,6 +728,15 @@ export class MockSource implements CinemaSource {
   }
   async getTheme(q: SearchQuery, signal?: AbortSignal): Promise<SearchPage> {
     return this.searchPage(q, signal);
+  }
+  /** the demo's library is its in-browser catalog; the on-demand figures are fixed illustrative numbers (no indexer to ask) */
+  async getStats(): Promise<AppStats> {
+    await this.lat(30, 80);
+    const ts = this.summaries().filter((t) => t.availability.state === 'ready' || t.availability.state === 'partial');
+    const movies = ts.filter((t) => t.kind === 'movie').length;
+    const shows = ts.filter((t) => t.kind === 'show').length;
+    const est = (n: number, e: number) => ({ estimate: Math.max(n, e), low: Math.max(n, Math.round(e * 0.9)), high: Math.round(e * 1.1), checked: 64, ready: true });
+    return { at: new Date().toISOString(), library: { movies, shows, episodes: shows * 8 }, reach: { movie: est(movies, 61_000), show: est(shows, 9_400) }, you: { movies: 4, episodes: 12, hours: 17 } };
   }
   async getCoverage(): Promise<CatalogCoverage> {
     await this.lat(40, 100);

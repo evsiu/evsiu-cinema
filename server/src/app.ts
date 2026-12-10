@@ -657,6 +657,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Params: { id: string }; Querystring: Record<string, string> }>('/api/themes/:id', async (req) => catalog.searchPage(session(req), searchQuery(req.query, req.params.id)));
   // admin: per-rail coverage (returned / eligible / dropped and why) and the library counts vs what Jellyfin reports
   app.get(API.coverage, async (req) => catalog.coverage(session(req)));
+  // Settings > Stats (every profile): cached counts, never waits on an indexer
+  app.get(API.stats, async (req) => catalog.stats(session(req)));
   app.get(API.sports, async (req) => {
     const s = session(req);
     const ev = await catalog.sports(s);

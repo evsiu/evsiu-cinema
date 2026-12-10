@@ -24,6 +24,7 @@ import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { ProfileAvatar } from '../components/Avatar';
 import { notificationPath } from '../../../shared/links';
 import { VoiceSettings } from '../voice/VoiceSettings';
+import { StatsSection } from './StatsSection';
 import { perfLine, perfReset } from '../nav/perfProbe';
 import { swarmBudgetLine } from '../fx/tvBudget';
 import { buildDiffers, fetchServerBuild, loadedBuild } from '../app/updateCheck';
@@ -384,6 +385,7 @@ export default function SettingsPage() {
   const tv = !!nativeSound() || !!update;
   const extra = [
     ...(tv ? [{ id: 'this-tv', label: 'This TV', after: 'Playback' }] : []),
+    { id: 'stats', label: 'Stats', after: '' },
   ];
   return (
     <div className="page settings-page settings-calm" data-testid="settings-page">
@@ -468,6 +470,7 @@ export default function SettingsPage() {
         {g.title === 'Playback' && <ThisTvSection update={update} />}
         </Fragment>
       ))}
+      <StatsSection source={source} />
       <VoiceSettings />
       <Suspense fallback={null}>
         <Round5Sections />

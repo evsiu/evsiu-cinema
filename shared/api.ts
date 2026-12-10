@@ -23,6 +23,8 @@ export const API = {
   theme: (id: string) => `/api/themes/${encodeURIComponent(id)}`,
   /** admin: per-rail coverage and library counts vs what Jellyfin reports */
   coverage: '/api/diag/catalog-coverage',
+  /** Settings > Stats: library counts, on-demand reach estimate, this profile's watching */
+  stats: '/api/stats',
   sports: '/api/sports',
   sportsScoreboard: '/api/sports/scoreboard',
   sportsStandings: '/api/sports/standings',

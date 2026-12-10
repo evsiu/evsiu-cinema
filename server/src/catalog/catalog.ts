@@ -64,7 +64,8 @@ import { SearchService } from './search-service';
 import { pageFromLegacy } from '../../../shared/search/page';
 import { TmdbClient } from '../upstream/tmdb';
 import { THEMES, themesInSeason } from '../../../shared/search/themes';
-import type { CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../../shared/types';
+import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../../shared/types';
+import { Reach } from './reach';
 import { TmdbLogos } from '../images/logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from '../speed';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from '../pipeline/episodeget';
@@ -310,6 +311,9 @@ export class LiveCatalog {
   /** sign-in sessions, durable in the state DB (sessions.ts): a restart or an update signs nobody out */
   readonly sessions: SessionStore<Session>;
   private findable: Findable;
+  /** Settings > Stats: the measured "how many can be watched" estimate (reach.ts); null without a TMDB token or Prowlarr */
+  private reach: Reach | null = null;
+  private statsCache: { at: number; v: Omit<AppStats, 'you'> } | null = null;
   private index: { at: number; idx: TmdbIndex } | null = null;
   private indexMap: Map<string, IndexedItem[]> | null = null;
   /** the write-back pass started by the last index refresh (tests await it) */
@@ -449,6 +453,32 @@ export class LiveCatalog {
       if (e.kind === 'movie' && e.tmdbId) this.findable.markUnreleased('movie', e.tmdbId, e.date ? Date.parse(`${e.date}T00:00:00Z`) + 86_400_000 : undefined);
     };
     for (const e of this.wanted.all()) markWanted(e);
+    if (cfg.tmdbReadToken && this.findable.enabled) {
+      const tmdb = new TmdbClient(cfg.tmdbReadToken, cfg.tmdbApiBase, fetchImpl, 60_000);
+      const yearOf = (d?: string) => (d && /^\d{4}/.test(d) ? Number(d.slice(0, 4)) : undefined);
+      this.reach = new Reach({
+        discover: async (kind, params, page) => {
+          const r = await tmdb.discover(kind === 'movie' ? 'movie' : 'tv', params, page);
+          return {
+            totalResults: r.totalResults,
+            results: r.results.map((x) => {
+              const m = x as { id: number; title?: string; name?: string; releaseDate?: string; firstAirDate?: string };
+              return { id: m.id, title: m.title ?? m.name ?? '', year: yearOf(m.releaseDate ?? m.firstAirDate) };
+            }).filter((x) => x.title),
+          };
+        },
+        check: (kind, t) => this.findable.check({ kind, tmdbId: t.id, title: t.title, year: t.year ?? 0 }, 'stats'),
+        onNas: async (kind, id) => (await this.tmdbIndex()).has(`${kind === 'movie' ? 'movie' : 'tv'}:${id}`),
+        store: { load: () => this.state.kvAll('reach'), save: (k, v, at) => this.state.kvPut('reach', k, v, at) },
+        dailySamples: envNum(process.env, 'INDEXER_CAP_STATS', 30),
+        log: (m, d) => console.info(`[${m}]`, JSON.stringify(d ?? {})),
+      });
+      if (process.env.NODE_ENV !== 'test' && !process.env.VITEST && process.env.STATS_REACH !== 'off') {
+        const tick = () => void this.reach?.step().catch(() => undefined);
+        setTimeout(tick, 3 * 60_000).unref();
+        setInterval(tick, 20 * 60_000).unref();
+      }
+    }
     this.wanted.onNote = markWanted;
     for (const r of this.state.kvAll('seerrUser')) this.seerrUsers.set(r.key, r.value === '' ? undefined : Number(r.value));
     this.homeSnaps = new Snapshots<HomeData>((key) => this.buildHome(key), { freshMs: this.speed.homeFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });
@@ -1836,6 +1866,37 @@ export class LiveCatalog {
       });
     }
     return rows;
+  }
+
+  /**
+   * Settings > Stats. Everything here is already in memory or the state DB (the library index, Radarr / Sonarr's last read, the reach
+   * sample, the progress ledger): opening the page never asks an indexer or TMDB. The shared part is kept 60 s.
+   */
+  async stats(s: Session): Promise<AppStats> {
+    if (!this.statsCache || Date.now() - this.statsCache.at > 60_000) {
+      const [idx, truth] = await Promise.all([this.tmdbIndex(), this.truth.index().catch(() => null)]);
+      let movies = 0;
+      let shows = 0;
+      let episodes = 0;
+      for (const k of idx.map.keys()) {
+        if (k.startsWith('movie:')) movies++;
+        else if (k.startsWith('tv:')) {
+          shows++;
+          episodes += truth?.showFiles?.get(Number(k.slice(3))) ?? 0;
+        }
+      }
+      const mv = this.reach?.estimate('movie', movies) ?? null;
+      const sh = this.reach?.estimate('show', shows) ?? null;
+      this.statsCache = { at: Date.now(), v: { at: new Date().toISOString(), library: { movies, shows, episodes }, reach: mv && sh ? { movie: mv, show: sh } : null } };
+    }
+    let mv = 0;
+    let ep = 0;
+    let sec = 0;
+    for (const r of this.state.ledger.list(s.userId)) {
+      if (r.played) r.kind === 'movie' ? mv++ : ep++;
+      sec += r.played ? r.durationSec ?? r.positionSec : r.positionSec;
+    }
+    return { ...this.statsCache.v, you: { movies: mv, episodes: ep, hours: Math.round(sec / 3600) } };
   }
 
   /**

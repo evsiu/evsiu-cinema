@@ -213,3 +213,85 @@ html body .settings-page.settings-calm .settings-update-ready .settings-list > .
   background: var(--atv-plate, var(--surface)) !important;
   box-shadow: var(--atv-top-light, none) !important;
 }
+
+/* Stats (Settings > Stats, pages/StatsSection.tsx): three equal tiles on the section plate, a big thin number over a quiet label.
+   No borders; the focused tile lifts like a row. Phones stack them. */
+html body .settings-page.settings-calm .stat-tiles {
+  display: flex;
+  gap: 0.75rem;
+}
+html body .settings-page.settings-calm .stat-tile {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  padding: 1.1rem 1.3rem 1rem;
+  border: 0;
+  border-radius: var(--atv-r-row, 18px);
+  background: var(--atv-plate, var(--surface));
+  box-shadow: var(--atv-top-light, none);
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+}
+html body .settings-page.settings-calm .stat-big {
+  font-size: 2.3rem;
+  font-weight: 200;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+html body .settings-page.settings-calm .stat-label {
+  font-size: 1rem;
+  font-weight: 500;
+}
+html body .settings-page.settings-calm .stat-sub {
+  font-size: 0.85rem;
+  color: var(--ink2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+html body .settings-page.settings-calm .stat-note {
+  margin: 0.6rem 0 0 0.25rem;
+  font-size: 0.85rem;
+  color: var(--ink2);
+}
+html.layout-tv body .settings-page.settings-calm .stat-big {
+  font-size: 2.8rem;
+}
+@media (max-width: 640px) {
+  html body .settings-page.settings-calm .stat-tiles {
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+}
+/* focus: the tile lifts like a Settings row (brighter plate, soft glow), no ring */
+html body .settings-page.settings-calm .stat-tile.is-focused,
+html body .settings-page.settings-calm .stat-tile[data-focused="true"],
+html body .settings-page.settings-calm .stat-tile:focus-visible {
+  background: var(--atv-plate-hi, var(--surface));
+  box-shadow: var(--atv-top-light, none), var(--atv-glow, none);
+  transform: scale(1.015);
+  outline: 0;
+}
+html body .settings-page.settings-calm .stat-tile {
+  transition: transform 0.18s ease, background-color 0.18s ease;
+}
+/* text floors (e2e appLayout): 14 px on web / phones, 22 px labels on a 1080p TV (15 px at 720p) */
+html body .settings-page.settings-calm .stat-sub,
+html body .settings-page.settings-calm .stat-note {
+  font-size: max(14px, 0.875rem);
+}
+html.layout-tv body .settings-page.settings-calm .stat-label,
+html.layout-tv body .settings-page.settings-calm .stat-sub,
+html.layout-tv body .settings-page.settings-calm .stat-note {
+  font-size: max(var(--tv-lab, 22px), 1rem);
+}
+html.layout-tv body .settings-page.settings-calm .stat-big {
+  font-size: max(var(--tv-dat, 28px), 2.8rem);
+}

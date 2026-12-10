@@ -773,6 +773,30 @@ export interface ThemeList {
   inSeason: ThemeChip[];
 }
 
+/** one "how many can be watched" figure: titles with a copy an indexer can supply, estimated from a random sample of TMDB's released titles */
+export interface ReachEstimate {
+  /** best estimate (never below what is on the NAS) */
+  estimate: number;
+  /** 95 % range */
+  low: number;
+  high: number;
+  /** random titles asked about so far (the sample) */
+  checked: number;
+  /** false until every popularity tier has enough answers to say anything */
+  ready: boolean;
+}
+
+/** GET /api/stats: the Settings > Stats numbers (cached on the server; the page never waits on an indexer) */
+export interface AppStats {
+  at: string;
+  /** on the NAS right now (the library index: Jellyfin minus ghosts and missing files) */
+  library: { movies: number; shows: number; episodes: number };
+  /** what can be played on demand; null when the server has no TMDB token or no indexer to ask */
+  reach: { movie: ReachEstimate; show: ReachEstimate } | null;
+  /** this profile's watching (the progress ledger) */
+  you: { movies: number; episodes: number; hours: number };
+}
+
 /** GET /api/diag/catalog-coverage (admin): what each rail returned, what was eligible and why items were dropped */
 export interface CatalogCoverage {
   at: string;
@@ -1254,6 +1278,8 @@ export interface CinemaSource {
   getTheme(q: SearchQuery, signal?: AbortSignal): Promise<SearchPage>;
   /** admin only: the catalog coverage readout (Settings > About) */
   getCoverage(): Promise<CatalogCoverage>;
+  /** Settings > Stats: library counts, what can be watched on demand, this profile's watching */
+  getStats(): Promise<AppStats>;
   getSports(): Promise<SportsEvent[]>;
   /** Sports hub (round 21): a league's games / race / card on a day (YYYY-MM-DD, default today), its table, its headlines */
   getScoreboard(league: string, date?: string): Promise<Scoreboard>;
