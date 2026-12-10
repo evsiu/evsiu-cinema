@@ -2784,7 +2784,7 @@ export class LiveCatalog {
     const key = this.cfg.jellyfinApiKey;
     if (!langs.length || !key) return 0;
     const qs = new URLSearchParams({ Recursive: 'true', IncludeItemTypes: 'Movie,Episode', Fields: 'Path,MediaStreams,ProductionYear,RunTimeTicks', SortBy: 'DateCreated', SortOrder: 'Descending', Limit: String(limit), IsMissing: 'false' });
-    const r = await this.fetchImpl(`${this.cfg.jellyfinUrl}/Items?${qs}`, { headers: { 'X-Emby-Token': key }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    const r = await this.fetchImpl(`${this.cfg.jellyfinUrl}/Items?${qs}`, { headers: { Authorization: `MediaBrowser Token="${key}"` }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
     if (!r?.ok) return 0;
     const items = ((await r.json()) as { Items?: BaseItemDto[] }).Items ?? [];
     let n = 0;

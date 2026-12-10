@@ -263,6 +263,9 @@ services:
       TRUSTED_PROXIES: 127.0.0.0/8,172.16.0.0/12
       JELLYFIN_URL: http://jellyfin:8096
       JELLYFIN_API_KEY: ${JELLYFIN_API_KEY:-}
+      # the admin profile stays one tap: Jellyfin 12 refuses an empty admin password, so the app signs in with this one
+      JELLYFIN_ADMIN_USER: ${JELLYFIN_ADMIN_USER:-}
+      JELLYFIN_ADMIN_PASSWORD: ${JELLYFIN_ADMIN_PASSWORD:-}
       SEERR_URL: http://seerr:5055
       SEERR_API_KEY: ${SEERR_API_KEY:-}
       RADARR_URL: http://radarr:7878

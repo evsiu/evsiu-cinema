@@ -37,7 +37,7 @@ import { ThroughputEstimator } from '../../shared/quality/smartstart';
 import type { PrepareCancelBody, PrewarmBody, ResolveBody, StatusResponse } from '../../shared/api';
 import { parseTitleId } from './catalog/map';
 import type { RemoteCommand } from '../../shared/types';
-import { JellyfinAdapter } from './upstream/jellyfin';
+import { JellyfinAdapter, knownPassword } from './upstream/jellyfin';
 import { Warmer, warmConfigFromEnv } from './playback/warm';
 import { SeerrClient, seerrOptionsFromEnv } from './upstream/seerr';
 import { clientIp, inAny, networkOf, RateLimiter } from './security/ratelimit';
@@ -299,6 +299,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
             let left = 0;
             for (const u of await jf.listUsers()) {
               if (!u.HasPassword || !u.Id) continue;
+              if (u.Name && knownPassword(u.Name) !== undefined) continue; // signed in by the server (home admin): keep it
               try {
                 try {
                   await jf.setPassword(u.Id, null);

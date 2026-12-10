@@ -36,7 +36,7 @@ beforeAll(async () => {
   dir = mkdtempSync(join(base, 'evsiu-setup-'));
   // a tiny Jellyfin: /System/Info answers 200 only for the right token
   jf = createServer((req, res) => {
-    if (req.url === '/System/Info') res.writeHead(req.headers['x-emby-token'] === SECRET ? 200 : 401).end('{"Version":"12.2.0"}');
+    if (req.url === '/System/Info') res.writeHead(req.headers.authorization === `MediaBrowser Token="${SECRET}"` ? 200 : 401).end('{"Version":"12.2.0"}');
     else res.writeHead(404).end();
   });
   await new Promise<void>((r) => jf.listen(0, '127.0.0.1', r));

@@ -88,3 +88,28 @@ describe('a saved value that would stop the server starting', () => {
     expect(setupBootProblem()).toMatch(/SEERR_API_KEY/);
   });
 });
+
+// fresh installs (10 Dec friend test): new Jellyfin refuses X-Emby-Token; upstream AltMount takes its key only on /sabnzbd/api
+describe('setup tests talk to fresh Jellyfin / upstream AltMount', () => {
+  it('Jellyfin: Authorization header', async () => {
+    const { runSetupTest } = await import('../../server/src/setup/tests');
+    let auth: string | null = null;
+    const f = (async (u: URL | string, init?: RequestInit) => {
+      auth = new Headers(init?.headers).get('authorization');
+      return new Response('{}', { status: auth === 'MediaBrowser Token="k"' ? 200 : 401 });
+    }) as typeof fetch;
+    const get = (n: string) => ({ JELLYFIN_URL: 'http://10.0.0.2:8096', JELLYFIN_API_KEY: 'k' })[n as 'JELLYFIN_URL'];
+    expect(await runSetupTest('jellyfin', get, f)).toEqual({ ok: true, detail: 'Connected' });
+  });
+  it('AltMount: SABnzbd queue with the key; a wrong key says so', async () => {
+    const { runSetupTest } = await import('../../server/src/setup/tests');
+    const f = (async (u: URL | string) => {
+      const url = new URL(String(u));
+      expect(url.pathname).toBe('/sabnzbd/api');
+      return new Response(JSON.stringify(url.searchParams.get('apikey') === 'good' ? { status: true, queue: {} } : { status: false, error: 'Invalid API key' }));
+    }) as typeof fetch;
+    const get = (key: string) => (n: string) => ({ ALTMOUNT_URL: 'http://10.0.0.2:8080', ALTMOUNT_API_KEY: key })[n as 'ALTMOUNT_URL'];
+    expect(await runSetupTest('altmount', get('good'), f)).toEqual({ ok: true, detail: 'Connected' });
+    expect(await runSetupTest('altmount', get('bad'), f)).toEqual({ ok: false, detail: 'Wrong key' });
+  });
+});
