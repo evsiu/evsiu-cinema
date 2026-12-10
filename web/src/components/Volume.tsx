@@ -5,18 +5,10 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { Focusable } from '../nav/spatial';
 import { Icon } from './Icon';
+import { pageVolumeControl } from './previewGain';
 
-const TV_UA = /Tizen|Web0S|webOS|SMART-TV|SmartTV|AFT|BRAVIA|; wv\)/i;
-
-/** a slider makes sense here: a desktop / laptop browser (a fine pointer or a keyboard), not a phone or a TV */
-export function volumeSliderAllowed(): boolean {
-  if (typeof window === 'undefined') return false;
-  if (TV_UA.test(navigator.userAgent) || document.documentElement.classList.contains('layout-tv')) return false;
-  // iOS / Android phones and tablets: volume belongs to the hardware buttons
-  if (window.matchMedia?.('(hover: none) and (pointer: coarse)').matches) return false;
-  if (/iPhone|iPad|iPod/.test(navigator.userAgent)) return false;
-  return true;
-}
+/** a slider makes sense here: a desktop / laptop browser (a fine pointer or a keyboard), not a phone, tablet or TV (previewGain.ts) */
+export const volumeSliderAllowed = pageVolumeControl;
 
 export const clampVol = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
 

@@ -6,12 +6,12 @@ import { expect, test, type Page } from '@playwright/test';
 const KEY = 'evsiu.cinema.player.volume';
 const gain = (v: number) => Math.pow(v / 100, 1.5); // previewGain / playerGain (web/src/components/previewGain.ts)
 
-async function openHome(page: Page, vol: { v: number; muted: boolean } | null, extra: Record<string, unknown> = {}) {
-  await page.goto('/profiles?mockSpeed=6&layout=tv');
+async function openHome(page: Page, vol: { v: number; muted: boolean } | null, extra: Record<string, unknown> = {}, layout: 'web' | 'tv' = 'web') {
+  await page.goto(`/profiles?mockSpeed=6&layout=${layout}`);
   await page.evaluate(() => localStorage.clear());
   if (vol || Object.keys(extra).length)
     await page.addInitScript(([k, v, e]) => { if (v) localStorage.setItem(k as string, JSON.stringify(v)); for (const [kk, vv] of Object.entries(e as Record<string, string>)) localStorage.setItem(kk, vv); }, [KEY, vol, extra] as const);
-  await page.goto('/profiles?mockSpeed=6&layout=tv');
+  await page.goto(`/profiles?mockSpeed=6&layout=${layout}`);
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible({ timeout: 60_000 });
 }
@@ -24,6 +24,13 @@ test('the hero preview plays at the volume the player is set to (same persisted 
   const h = (await heroVolume(page))!;
   expect(h.muted).toBe(false);
   expect(h.vol).toBeLessThanOrEqual(gain(35) + 0.005); // never above the playback level
+});
+
+test('a TV has no in-app level: previews play at full whatever level was saved (the remote is the volume)', async ({ page }) => {
+  test.setTimeout(150_000);
+  await openHome(page, { v: 35, muted: true }, {}, 'tv');
+  await expect.poll(async () => (await heroVolume(page))?.vol ?? -1, { timeout: 60_000 }).toBeCloseTo(1, 2);
+  expect((await heroVolume(page))!.muted).toBe(false);
 });
 
 test('a muted player keeps previews silent', async ({ page }) => {

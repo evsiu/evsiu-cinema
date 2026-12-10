@@ -5,13 +5,16 @@ import { DEFAULT_SETTINGS } from '../../shared/types';
 
 describe('playbackVolume: the one persisted value', () => {
   it('uses this device\'s saved player volume first', () => {
-    expect(playbackVolume({ v: 35, muted: false }, { playerVolume: 80 })).toEqual({ v: 35, muted: false });
-    expect(playbackVolume({ v: 35, muted: true }, { playerVolume: 80, playerMuted: false })).toEqual({ v: 35, muted: true });
+    expect(playbackVolume({ v: 35, muted: false })).toEqual({ v: 35, muted: false });
+    expect(playbackVolume({ v: 35, muted: true })).toEqual({ v: 35, muted: true });
   });
-  it('falls back to the profile setting, then to 100 (the player default)', () => {
-    expect(playbackVolume(null, { playerVolume: 80, playerMuted: true })).toEqual({ v: 80, muted: true });
-    expect(playbackVolume(undefined, {})).toEqual({ v: 100, muted: false });
-    expect(playbackVolume('junk', { playerVolume: Number.NaN })).toEqual({ v: 100, muted: false });
+  it('falls back to 100 (the player default); the level is per device', () => {
+    expect(playbackVolume(null)).toEqual({ v: 100, muted: false });
+    expect(playbackVolume(undefined)).toEqual({ v: 100, muted: false });
+    expect(playbackVolume('junk')).toEqual({ v: 100, muted: false });
+  });
+  it('a phone, tablet or TV has no in-app level: always 100', () => {
+    expect(playbackVolume({ v: 35, muted: true }, false)).toEqual({ v: 100, muted: false });
   });
   it('clamps', () => {
     expect(playbackVolume({ v: 250, muted: false }).v).toBe(100);

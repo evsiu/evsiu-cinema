@@ -3,16 +3,21 @@ import { describe, expect, it } from 'vitest';
 import { UNMUTE_FALLBACK, audioVerdict, elementLevel, mediaKeyAction, mmss, readVolume, scrubWindow, setLevel, soundPlan, toggleMute, unmuteOnGesture, writeVolume } from '../../web/src/player/watchControls';
 
 describe('volume persistence (same {v, muted} as the main player)', () => {
-  it('reads this device first, then the profile, then 100', () => {
-    expect(readVolume({ playerVolume: 30, playerMuted: false }, () => ({ v: 72, muted: false }))).toEqual({ v: 72, muted: false });
-    expect(readVolume({ playerVolume: 30, playerMuted: false }, () => null)).toEqual({ v: 30, muted: false });
-    expect(readVolume(undefined, () => null)).toEqual({ v: 100, muted: false });
+  it('a desktop reads its own last level, else 100; the profile level from another device is never read', () => {
+    expect(readVolume({ playerVolume: 30, playerMuted: false }, () => ({ v: 72, muted: false }), true)).toEqual({ v: 72, muted: false });
+    expect(readVolume({ playerVolume: 30, playerMuted: false }, () => null, true)).toEqual({ v: 100, muted: false });
+    expect(readVolume(undefined, () => null, true)).toEqual({ v: 100, muted: false });
+  });
+  it('a phone, tablet or TV (no in-app slider) always plays at full: its own volume is the knob', () => {
+    expect(readVolume({ playerVolume: 30, playerMuted: true }, () => ({ v: 25, muted: true }), false)).toEqual({ v: 100, muted: false });
+    expect(readVolume(undefined, () => null, false)).toEqual({ v: 100, muted: false });
+    expect(elementLevel(readVolume(undefined, () => ({ v: 10, muted: false }), false)).volume).toBe(1);
   });
   it('every play starts with sound: a mute or a 0 left from the last play does not carry over', () => {
-    expect(readVolume(undefined, () => ({ v: 0, muted: false }))).toEqual({ v: UNMUTE_FALLBACK, muted: false });
-    expect(readVolume(undefined, () => ({ v: 0, muted: true }))).toEqual({ v: UNMUTE_FALLBACK, muted: false });
-    expect(readVolume(undefined, () => ({ v: 40, muted: true }))).toEqual({ v: 40, muted: false });
-    expect(readVolume({ playerVolume: 30, playerMuted: true }, () => null)).toEqual({ v: 30, muted: false });
+    expect(readVolume(undefined, () => ({ v: 0, muted: false }), true)).toEqual({ v: UNMUTE_FALLBACK, muted: false });
+    expect(readVolume(undefined, () => ({ v: 0, muted: true }), true)).toEqual({ v: UNMUTE_FALLBACK, muted: false });
+    expect(readVolume(undefined, () => ({ v: 40, muted: true }), true)).toEqual({ v: 40, muted: false });
+    expect(readVolume({ playerVolume: 30, playerMuted: true }, () => null, true)).toEqual({ v: 100, muted: false });
   });
   it('writes clamped values to the device and the profile', () => {
     let dev: unknown;
@@ -25,7 +30,7 @@ describe('volume persistence (same {v, muted} as the main player)', () => {
   it('round trip: what was written is what the next stage (or the full player) reads', () => {
     let disk: { v: number; muted: boolean } | null = null;
     writeVolume({ v: 64, muted: false }, undefined, (v) => (disk = v));
-    expect(readVolume(undefined, () => disk)).toEqual({ v: 64, muted: false });
+    expect(readVolume(undefined, () => disk, true)).toEqual({ v: 64, muted: false });
   });
   it('slider to 0 means muted; the speaker on a stored 0 comes back to an audible level', () => {
     expect(setLevel({ v: 50, muted: false }, 0)).toEqual({ v: 0, muted: true });
