@@ -1,7 +1,7 @@
 // Pre-grab NNTP triage (server/src/pipeline/release-triage.ts) against a real TCP NNTP fake and fake indexer/arr servers.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ReleasePrefilter, DeadReleaseMemory, prefilterConfigFromEnv } from '../../server/src/pipeline/release-prefilter';
-import { CandidateBook, VerdictCache, declaredParts, sampleNzb, subjectBytes, triageConfigFromEnv, triageSig } from '../../server/src/pipeline/release-triage';
+import { CandidateBook, VerdictCache, declaredParts, sampleNzb, subjectBytes, triageConfigFromEnv, titleRes, triageSig } from '../../server/src/pipeline/release-triage';
 import { parseNzb } from '../../server/src/usenet/nzb';
 import { buildNzb } from './nntp-fakes';
 import { checkArrRequest } from '../contract/arr-spec';
@@ -166,6 +166,33 @@ describe('ReleaseTriage.select against the fake provider', () => {
     expect(Date.now() - t0).toBeLessThan(1_200);
     expect(out).toMatchObject({ handled: true, action: 'grabbed', picked: { rank: 3 } });
     expect(w.grabbed.map((g) => g.guid)).toEqual([good.guid]);
+  });
+
+  it('three slow NZB downloads do not hold the window: after TRIAGE_SLOW_MS the next candidate starts and a healthy one is grabbed (Severance S01E02, 10 Dec 2026)', async () => {
+    for (const n of [1, 2, 3]) w.add(103, { title: `Avatar.S01E03.slow${n}-S${n}`, nzbDelayMs: 2_000, allDead: true });
+    const good = w.add(103, { title: 'Avatar.S01E03.good-NTb' });
+    const { pf } = build({ topN: 3, batches: 3, slowMs: 300 });
+    const t0 = Date.now();
+    const out = await pf.searchAndGrab(REQ);
+    expect(Date.now() - t0).toBeLessThan(1_500);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed', picked: { rank: 3 } });
+    expect(w.grabbed.map((g) => g.guid)).toEqual([good.guid]);
+  });
+
+  it('speed never costs picture: a slow 2160p copy ranked first is waited for over a quick healthy 1080p one', async () => {
+    const uhd = w.add(103, { title: 'Avatar.S01E03.2160p.WEB-DL-UHD', nzbDelayMs: 1_200 });
+    w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-NTb' });
+    const { pf } = build({ topN: 3, batches: 3, slowMs: 300 });
+    const out = await pf.searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed', picked: { rank: 0 } });
+    expect(w.grabbed.map((g) => g.guid)).toEqual([uhd.guid]);
+  });
+
+  it('titleRes reads the resolution a release name announces', () => {
+    expect(titleRes('Dune.Part.Two.2024.2160p.WEB-DL.DV-FLUX')).toBe(2160);
+    expect(titleRes('Show S01E01 1080p WEB h264')).toBe(1080);
+    expect(titleRes('Movie.2020.UHD.BluRay.x265')).toBe(2160);
+    expect(titleRes('Movie.2020.DVDRip')).toBe(0);
   });
 
   it('the grab hands the arr the NZB triage already downloaded (no second indexer download); a refused hand-off falls back to the usual grab', async () => {
