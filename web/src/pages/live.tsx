@@ -380,7 +380,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
           </div>
         </div>
       </div>
-      {peek && <GuidePeek p={peek.p} row={peek.row} ov={peekOv} g={g} view={view} win={win} now={now} />}
+      {peek && <GuidePeek p={peek.p} row={peek.row} ov={peekOv} g={g} view={view} win={win} />}
     </Focusable>
   );
 });
@@ -394,7 +394,7 @@ const PEEK_HOVER_MS = 500;
  *  bottom of the guide), with the full title, the time, the episode and the synopsis. It replaced the strip that ran under the whole
  *  guide (10 Dec 2026): the details now sit where the eye already is, and the guide keeps every row. Shown only when there is
  *  something the cell itself cannot say (a synopsis or an episode name). */
-function GuidePeek({ p, row, ov, g, view, win, now }: { p: LiveProgram; row: number; ov: string | undefined; g: Geo; view: { top: number; left: number; w: number; h: number }; win: { start: number; end: number }; now: number }) {
+function GuidePeek({ p, row, ov, g, view, win }: { p: LiveProgram; row: number; ov: string | undefined; g: Geo; view: { top: number; left: number; w: number; h: number }; win: { start: number; end: number } }) {
   if (!ov && !p.episode) return null;
   const { x } = programBox(p, win.start, win.end, g.slotPx);
   const cellL = g.chW + Math.max(x, view.left) - view.left;
@@ -408,12 +408,10 @@ function GuidePeek({ p, row, ov, g, view, win, now }: { p: LiveProgram; row: num
   // on the side of the row with more of the guide showing (below when equal)
   const below = view.h - (cellT + g.rowH) >= cellT - g.headH;
   const style: CSSProperties = below ? { ...h, maxWidth: width, top: cellT + g.rowH + 6 } : { ...h, maxWidth: width, bottom: view.h - cellT + 6 };
-  const airing = Date.parse(p.start) <= now && Date.parse(p.end) > now;
   return (
     <div className={`guide-peek ${below ? 'below' : 'above'}`} style={style} data-testid="guide-peek" aria-live="polite">
       <span className="gpk-title">{p.title}</span>
       <span className="gpk-meta">
-        {airing && <span className="gpk-live">Live</span>}
         {hhmm(p.start)} – {hhmm(p.end)}
         {p.episode ? ` · ${p.episode}` : ''}
       </span>

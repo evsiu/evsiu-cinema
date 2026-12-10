@@ -44,24 +44,13 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  font-size: 0.85rem;
+  font-size: 0.9rem;
   font-weight: 400;
   color: var(--ink1);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.gpk-live {
-  flex: none;
-  padding: 0.05rem 0.4rem;
-  border-radius: 0.35rem;
-  background: #a4473b; /* the guide's NOW pill tone: white on it at 5.6:1 */
-  color: #fff;
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 .gpk-ov {
   margin-top: 0.15rem;
@@ -79,16 +68,8 @@ html.layout-tv .guide-peek {
   border-radius: 1.4rem;
 }
 html.layout-tv .gpk-title { font-size: max(var(--tv-dat), 1.25rem); }
-html.layout-tv .gpk-meta { font-size: max(var(--tv-lab), 0.85rem); }
-html.layout-tv .gpk-live { font-size: calc(max(var(--tv-lab), 0.85rem) * 0.78); }
-html.layout-tv .gpk-ov { font-size: max(var(--tv-lab), 0.92rem); }
-/* TVs and low-end devices: no backdrop blur, so the tint carries legibility over the cells behind (the card sits on busy text, not art) */
-html.glass-lite .guide-peek {
-  background: var(--lg-sheen), rgba(24, 26, 34, 0.96);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 0 0 1px rgba(255, 255, 255, 0.08), var(--lg-chroma), 0 18px 40px -12px rgba(0, 0, 0, 0.75);
-  text-shadow: none;
-}
-:root[data-theme='day'].glass-lite .guide-peek {
+html.layout-tv .gpk-meta { font-size: max(var(--tv-lab), 0.9rem); }
+html.layout-tv :root[data-theme='day'].glass-lite .guide-peek {
   background: var(--lg-sheen), rgba(248, 245, 239, 0.96);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(30, 30, 40, 0.08), 0 18px 40px -14px rgba(30, 30, 40, 0.3);
 }
