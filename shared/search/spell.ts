@@ -119,12 +119,14 @@ export class SpellDict {
     const self = (this.phBy!.get(`${q[0]}${q.length}`) ?? []).filter((e) => e[0] === q).reduce((m, e) => Math.max(m, e[2]), 0);
     const need = Math.max(REAL_WORD, self * RARE_RATIO);
     const k = q.length <= 7 ? 1 : 2;
+    // a number typed is a sequel or a year, never a slip: "rocky 4" is not Rocky V, "godfather 2" is not The Godfather
+    const digits = q.replace(/\D/g, '');
     let best: [string, string, number] | null = null;
     let bestD = k + 1;
     const firsts = q[1] === q[0] ? [q[0]] : [q[0]!, q[1]!];
     for (let l = q.length - k; l <= q.length + k; l++) for (const f of firsts) {
       for (const e of this.phBy!.get(`${f}${l}`) ?? []) {
-        if (e[0] === q || e[2] < need) continue;
+        if (e[0] === q || e[2] < need || (digits && e[0].replace(/\D/g, '') !== digits)) continue;
         const d = editDistance(q, e[0], bestD);
         if (d > k) continue;
         if (d < bestD || (d === bestD && e[2] > best![2])) (best = e, bestD = d);

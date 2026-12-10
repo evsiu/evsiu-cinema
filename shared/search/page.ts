@@ -29,6 +29,9 @@ export function sortHits(xs: Hit[], sort: NonNullable<SearchQuery['sort']>): Hit
 
 const personKey = (x: string) => fold(x).replace(/^the /, '');
 /** people whose name is the query, starts with it, or holds it as whole words (a typo of a full name still counts), best first */
+/** a person known for titles of their own (TMDB's known-for list), not a stray credit that happens to share a title's name */
+const exactPersonFamous = (p: Person | undefined): boolean => (p?.knownForTitles?.length ?? 0) >= 2;
+
 export function rankPeople(q: string, people: Person[]): Person[] {
   const k = ` ${personKey(q)} `;
   return people
@@ -121,7 +124,8 @@ export function buildSearchPage(i: PageInput): SearchPage {
       const best = out.people[0];
       // the top hit is a person only when the query IS their name ("tom hanks"), never because a nickname contains it ("Douglas 'Top Gun' Martins")
       const exactPerson = best && personKey(best.name) === personKey(i.text);
-      const exactTitle = top && personKey(top.doc.title) === personKey(i.text);
+      // a title lifted as the exact match ("e.t." = E.T. the Extra-Terrestrial) keeps the top spot over a little-known person of that name ("E.T")
+      const exactTitle = top && (personKey(top.doc.title) === personKey(i.text) || (!!i.frontIds?.has(top.doc.id) && !exactPersonFamous(best)));
       if (exactPerson && !exactTitle) out.top = { type: 'person', person: best };
       else if (top && top.score >= 12) out.top = { type: 'title', title: top.doc.ref as TitleSummary };
     }
