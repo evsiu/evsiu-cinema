@@ -37,6 +37,10 @@ export function deviceVp9Max(): Promise<number> {
   return (vp9 ??= (async () => {
     try {
       if (localStorage.getItem(VP9_OFF_KEY) === '1') return 0;
+      // Android web views (the Fire TV / Android TV app): H.264 only. 10 Dec 19:27Z the Fire TV Stick 4K Max (Amazon WebView 152)
+      // said VP9 2160 decodes smoothly and power-efficiently, got the 4K VP9 hero clip and played its sound with NO picture —
+      // and no error event, so nothing could fall back. Its native player is what shows 4K; the web view gets 1080 H.264.
+      if (typeof navigator !== 'undefined' && /; wv\)|AFT\w|evsiuCinemaTV/.test(navigator.userAgent)) return 0;
       if (typeof document === 'undefined' || !document.createElement('video').canPlayType('video/mp4; codecs="vp09.00.50.08"')) return 0;
       const mc = (navigator as Navigator & { mediaCapabilities?: MC }).mediaCapabilities;
       if (!mc?.decodingInfo) return 0;
