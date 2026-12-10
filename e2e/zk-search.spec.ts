@@ -19,7 +19,8 @@ test('search "christmas": every match is counted (96, not 12) and every page of 
   expect(n).toBeGreaterThanOrEqual(80); // 60 films + 20 series (+ any demo title that says so): nothing capped at 12
   // 60 per page: the next page loads on its own when the grid ends near the screen, or with the Load more button; either way all of them arrive
   const more = page.getByTestId('search-load-more');
-  if (await more.count()) await more.click();
+  // the button can go away under the click when the next page has already loaded on its own (the checks below cover both)
+  if (await more.count()) await more.click({ timeout: 10_000 }).catch(() => undefined);
   await expect(total(page)).not.toContainText('showing', { timeout: 15_000 });
   await expect(more).toHaveCount(0);
   await expect(page.getByTestId('result-library')).toContainText(/\d+ in your library/);
