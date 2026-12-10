@@ -1485,6 +1485,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     });
     app.addHook('onClose', async () => integrity.stop());
     app.decorate('integrity', integrity);
+    // a file's integrity check waits for its first real play (INTEGRITY_WHEN, integrity.ts)
+    cat.onWatched = (jfPath) => void cat.warmer.localPath(jfPath).then((real) => real && integrity.watched(real)).catch(() => undefined);
     // the healer's sweep asks the provider about sampled articles (article-probe.ts) instead of reading through rclone, whose 32 MB+
     // chunk downloads per probed spot starved a play on 9 Dec 2026. Its own 2-connection pool; HEAL_ARTICLES=off = mount reads as before.
     const healNzbDir = (process.env.INTEGRITY_NZB_DIR ?? '/altmount-nzbs').trim();

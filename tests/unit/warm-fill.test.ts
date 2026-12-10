@@ -77,6 +77,18 @@ describe('whole-title fill', () => {
     w.stop('p');
   });
 
+  it('a test play (noFill) gets only its read-ahead, never the whole title', async () => {
+    const { w, reads } = mk();
+    await w.start('p', { ...input, noFill: true });
+    await sleep(400);
+    expect(w.filledBytes('p')).toBe(0);
+    expect(Math.min(...reads.map(([o]) => o))).toBeGreaterThan(190 * MB);
+    w.position('p', 2010);
+    await sleep(200);
+    expect(w.filledBytes('p')).toBe(0);
+    w.stop('p');
+  });
+
   it('off with 0 streams; stop ends it', async () => {
     const { w } = mk({ fillStreams: 0 });
     await w.start('p', input);
