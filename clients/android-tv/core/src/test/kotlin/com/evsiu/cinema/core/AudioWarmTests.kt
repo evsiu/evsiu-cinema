@@ -1,0 +1,19 @@
+package com.evsiu.cinema.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class AudioWarmTests {
+    @Test
+    fun warmsEveryOtherLanguageAtThePlayhead() {
+        val m = "http://nas:8473/api/stream/tok123/evsiu/master.m3u8"
+        assertEquals(listOf("http://nas:8473/api/stream/tok123/evsiu/a/3/1562.m4s?warm=1"), AudioWarm.urls(m, listOf(3, 5), 5, 6_000_000))
+        assertEquals(listOf("http://nas:8473/api/stream/tok123/evsiu/a/4/0.m4s?warm=1", "http://nas:8473/api/stream/tok123/evsiu/a/5/0.m4s?warm=1"), AudioWarm.urls("$m?x=1", listOf(3, 4, 5, 3), 3, 0))
+    }
+
+    @Test
+    fun nothingWithoutTheSidecarOrAKnownTrack() {
+        assertEquals(emptyList(), AudioWarm.urls("http://nas/api/stream/t/videos/x/master.m3u8", listOf(1, 2), 1, 1000))
+        assertEquals(emptyList(), AudioWarm.urls("http://nas/api/stream/t/evsiu/master.m3u8", listOf(1, 2), null, 1000))
+    }
+}

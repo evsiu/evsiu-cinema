@@ -267,6 +267,34 @@ describe.skipIf(!hasFfmpeg)('a seek while the old position is still being made (
     }
   }, 60_000);
 
+  it('warm: a language started ahead of a switch serves its first pick from the running job, never evicts a playing one, and stops if unused', async () => {
+    const side = new AudioSidecar({ cacheDir: join(dir, 'w'), readRate: 0, ffmpeg: slow, maxJobs: 2 });
+    try {
+      expect(await side.warm('w-1', file, 0, 10)).toBe(true);
+      expect(await side.warm('w-1', file, 0, 10)).toBe(false); // already running
+      await new Promise((r) => setTimeout(r, 2_500)); // the menu is open for a moment
+      const t0 = Date.now();
+      expect(await side.read('w-1', file, 0, 10)).toBeTruthy();
+      expect(Date.now() - t0).toBeLessThan(1_200); // no 1.5 s start: the warm job was already there
+      expect(await side.read('w-2', file, 0, 0)).toBeTruthy(); // a playing track takes the second slot
+      expect(await side.warm('w-3', file, 0, 5)).toBe(false); // no free slot: nothing is evicted
+      expect(side.active).toBe(2);
+      // unused warm jobs stop on their own
+      expect(await side.warm('w-4', file, 0, 5, 300)).toBe(false);
+    } finally {
+      side.close();
+    }
+    const s2 = new AudioSidecar({ cacheDir: join(dir, 'w2'), readRate: 0, ffmpeg: slow });
+    try {
+      expect(await s2.warm('w-5', file, 0, 5, 300)).toBe(true);
+      expect(s2.active).toBe(1);
+      await new Promise((r) => setTimeout(r, 700));
+      expect(s2.active).toBe(0);
+    } finally {
+      s2.close();
+    }
+  }, 60_000);
+
   it('a request the player dropped stops waiting at once', async () => {
     const side = new AudioSidecar({ cacheDir: join(dir, 'b'), readRate: 0, ffmpeg: slow });
     try {
