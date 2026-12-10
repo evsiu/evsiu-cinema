@@ -248,7 +248,30 @@ interface Source {
   /** TMDB's text search for the words exactly as typed (not a theme's label) */
   typed?: boolean;
   done: boolean;
+  /** pages asked for before the first read step (page 1 of a text search starts while the keyword / studio lookups run) */
+  early?: Map<number, Promise<SeerrPage<SeerrResult> | null>>;
 }
+
+/** the most upstream pages one read step asks a source for at once (a step that needs many reads them together, not 3 at a time) */
+const MAX_STEP_PAGES = 12;
+/** starts reading a page now; the read step that wants it takes the same answer */
+const warmPage = (src: Source, page: number): Promise<SeerrPage<SeerrResult> | null> => {
+  src.early ??= new Map();
+  let p = src.early.get(page);
+  if (!p) {
+    p = withTimeout(src.fetch(page), 5000, null as SeerrPage<SeerrResult> | null);
+    src.early.set(page, p);
+  }
+  return p;
+};
+const takePage = (src: Source, page: number): Promise<SeerrPage<SeerrResult> | null> => {
+  const p = src.early?.get(page);
+  if (p) {
+    src.early!.delete(page);
+    return p;
+  }
+  return withTimeout(src.fetch(page), 5000, null as SeerrPage<SeerrResult> | null);
+};
 interface Pool {
   at: number;
   sources: Source[];
@@ -414,6 +437,8 @@ export class SearchService {
       if (!tq.trim()) continue;
       sources.push({ key: `search:${tq}`, kind: 'search', qualifies: false, typed: tq === rawQuery, fetch: (page) => cs.search(tq, s.seerrUserId, page).catch(() => null), next: 1, total: 0, done: false });
     }
+    // the words' first page is read now, beside the keyword / studio lookups below (it was a whole round after them)
+    for (const src of sources) void warmPage(src, 1);
     // each theme: its TMDB keywords (verified ids + names resolved once and cached on disk), one discover list per media type
     for (const th of themes) {
       const ids = new Set<number>(th.keywordIds ?? []);
@@ -503,6 +528,18 @@ export class SearchService {
     return { sources, unresolved };
   }
 
+  /**
+   * How many pages each source reads in one step so the pool reaches `need` titles in one round: the titles a page has added so far
+   * (a fuzzy search drops stubs, lists overlap: about 14 of 20 before any read), shared across the sources still reading. Never fewer than
+   * the usual step, never more than MAX_STEP_PAGES.
+   */
+  private stepPages(pool: Pool, need: number): number {
+    const live = pool.sources.filter((x) => !x.done).length || 1;
+    const missing = Math.max(0, need - pool.titles.size);
+    const perPage = pool.pagesRead ? Math.max(5, pool.titles.size / pool.pagesRead) : 14;
+    return Math.max(this.pagesPerStep, Math.min(MAX_STEP_PAGES, Math.ceil(missing / perPage / live)));
+  }
+
   /** reads the next `n` upstream pages of every source that has more; true when anything was added */
   private async readPages(pool: Pool, n: number): Promise<boolean> {
     let added = false;
@@ -511,13 +548,21 @@ export class SearchService {
       if (src.done) continue;
       jobs.push(
         (async () => {
+          const want = Math.min(n, src.perStep ?? n);
+          // more pages than a usual step from a list of unknown length whose first page is already on its way (a text search, read beside
+          // the lookups): that page tells how many there are, so a short list is never asked for pages past its end
+          if (want > this.pagesPerStep && !src.total && src.next === 1 && src.early?.has(1)) {
+            const first = await warmPage(src, 1);
+            if (first?.totalPages) src.total = first.totalPages;
+          }
+          const cap = src.sizes ? 500 : this.maxRemotePages;
           const pages: number[] = [];
-          for (let i = 0; i < Math.min(n, src.perStep ?? n) && !src.done; i++) {
+          for (let i = 0; i < want && !src.done; i++) {
             const pg = src.next + i;
-            if (src.total && pg > src.total) break;
+            if ((src.total && pg > src.total) || pg > cap) break;
             pages.push(pg);
           }
-          const got = await Promise.all(pages.map((pg) => withTimeout(src.fetch(pg), 5000, null as SeerrPage<SeerrResult> | null)));
+          const got = await Promise.all(pages.map((pg) => takePage(src, pg)));
           let ok = 0;
           let empty = false;
           for (const g of got) {
@@ -569,7 +614,7 @@ export class SearchService {
       const mk = (async () => {
         const { sources, unresolved } = await make();
         const p: Pool = { at: this.now(), sources, titles: new Map(), people: [], pagesRead: 0, unresolved };
-        await Promise.all([this.readPages(p, this.pagesPerStep), after?.(p).catch(() => undefined)]);
+        await Promise.all([this.readPages(p, this.stepPages(p, need)), after?.(p).catch(() => undefined)]);
         // every upstream read timed out or failed: a slow moment, not an empty theme. Answer with what there is but never keep it for ten minutes (the next ask reads again).
         if (!p.pagesRead && !p.titles.size && sources.length) return p;
         this.pools.set(ck, p);
@@ -581,7 +626,7 @@ export class SearchService {
     }
     // Load more past what has been read: read further upstream pages until `need` titles exist or nothing is left
     for (let guard = 0; guard < 4 && pool.titles.size < need && pool.sources.some((x) => !x.done); guard++) {
-      if (!(await this.readPages(pool, this.pagesPerStep))) break;
+      if (!(await this.readPages(pool, this.stepPages(pool, need)))) break;
     }
     return pool;
   }
