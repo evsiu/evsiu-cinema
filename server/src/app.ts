@@ -109,8 +109,12 @@ import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, withAudioRenditions
 import { SubWindows } from './playback/subwindow';
 import { TranslatedSubs, translatorFromEnv, type CueSource } from './playback/subtranslate';
 import { envNum } from './speed';
+import { traced } from './trace';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './security/hardening';
 import { buildReport, serverBuild } from './buildinfo';
+
+/** a route's own step timings (search), added to Server-Timing after app;dur */
+const steps = new WeakMap<object, string>();
 
 /**
  * Compressed API bodies by ETag (LRU): Home and page snapshots are identical for many requests, so brotli runs once
@@ -408,7 +412,10 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   // (Server-Timing last: it includes signing, BlurHash, ETag and compression)
   app.addHook('onSend', async (req, reply, payload) => {
     const t0 = started.get(req.raw);
-    if (t0 !== undefined && req.url.startsWith('/api/') && !req.url.startsWith('/api/stream/') && !req.url.startsWith('/api/livehls/')) reply.header('Server-Timing', `app;dur=${(Number(process.hrtime.bigint() - t0) / 1e6).toFixed(1)}`);
+    if (t0 !== undefined && req.url.startsWith('/api/') && !req.url.startsWith('/api/stream/') && !req.url.startsWith('/api/livehls/')) {
+      const own = steps.get(reply.raw);
+      reply.header('Server-Timing', `app;dur=${(Number(process.hrtime.bigint() - t0) / 1e6).toFixed(1)}${own ? `, ${own}` : ''}`);
+    }
     return payload;
   });
 
@@ -645,7 +652,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id/similar', async (req) => catalog.similar(session(req), req.params.kind, req.params.id));
   app.get<{ Params: { id: string } }>('/api/person/:id', async (req) => catalog.person(session(req), req.params.id));
   app.get<{ Params: { id: string } }>('/api/person/:id/collaborators', async (req) => catalog.personCollaborators(session(req), req.params.id));
-  app.get<{ Querystring: { q?: string } }>(API.search, async (req) => catalog.search(session(req), (req.query.q ?? '').slice(0, 200)));
+  // search answers carry their own step timings in Server-Timing (trace.ts): where a slow word's time went, without a debugger
+  const withTiming = async <T>(reply: FastifyReply, work: () => Promise<T>): Promise<T> => {
+    const { value, timing } = await traced(work);
+    if (timing) steps.set(reply.raw, timing);
+    return value;
+  };
+  app.get<{ Querystring: { q?: string } }>(API.search, async (req, reply) => withTiming(reply, () => catalog.search(session(req), (req.query.q ?? '').slice(0, 200))));
   // search v2: every match, a page at a time (library first, then what can be got), themes and holidays; GET /api/themes lists the taxonomy
   const searchQuery = (qs: Record<string, string | undefined>, theme?: string): SearchQuery => {
     const num = (v: string | undefined, lo: number, hi: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Math.floor(Number(v)))) : undefined);
@@ -657,7 +670,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       page: num(qs.page, 1, 500), pageSize: num(qs.pageSize, 10, 120), ...(qs.exact === '1' || qs.exact === 'true' ? { exact: true } : {}),
     };
   };
-  app.get<{ Querystring: Record<string, string> }>(API.searchPage, async (req) => catalog.searchPage(session(req), searchQuery(req.query)));
+  app.get<{ Querystring: Record<string, string> }>(API.searchPage, async (req, reply) => withTiming(reply, () => catalog.searchPage(session(req), searchQuery(req.query))));
   app.get(API.themes, async (req) => catalog.themeList(session(req)));
   app.get<{ Params: { id: string }; Querystring: Record<string, string> }>('/api/themes/:id', async (req) => catalog.searchPage(session(req), searchQuery(req.query, req.params.id)));
   // admin: per-rail coverage (returned / eligible / dropped and why) and the library counts vs what Jellyfin reports
