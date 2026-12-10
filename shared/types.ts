@@ -1172,6 +1172,9 @@ export interface Settings {
   /** retired 9 Dec 2026 (the original-language rule covers anime and foreign titles); old saved settings may still carry them */
   animeAudioLang?: string;
   animeSubtitleLang?: string;
+  /** Settings › Extra audio language: 'off' or a language code. New titles whose file lacks it get that language's audio from a second
+   *  copy, fetched and lined up in the background (server/src/pipeline/companions.ts) so it is in the audio menu before you press play */
+  extraAudioLang?: string;
   /** foreign-language films and shows: 'original' = the file's own audio with subtitles in your language */
   foreignFilms?: 'original' | 'default';
   /** per-title overrides of audio / subtitle language and quality, keyed by title id (shared/title-prefs.ts) */
@@ -1462,6 +1465,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultSubtitleLang: 'off',
   defaultAudioLang: 'en',
   originalLanguage: true,
+  extraAudioLang: 'off',
   prewarm: false,
   prepareNext: true,
   glass: 'auto',

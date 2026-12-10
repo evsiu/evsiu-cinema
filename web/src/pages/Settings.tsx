@@ -59,6 +59,7 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'defaultAudioLang', label: 'Your language', opts: LANGUAGES.map((l) => ({ v: l.code, label: l.label })) },
   // the original-language rule (shared/title-prefs.ts): any title's page can still change audio / subtitles for that title
   { key: 'originalLanguage', label: 'Play in original language', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
+  { key: 'extraAudioLang', label: 'Extra audio language', opts: [{ v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
   { key: 'defaultSubtitleLang', label: 'Subtitles', opts: [{ v: 'off', label: 'Off' }, ...SUB_LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
   { key: 'subtitleSize', label: 'Subtitle size', opts: [{ v: 'small', label: 'Small' }, { v: 'medium', label: 'Medium' }, { v: 'large', label: 'Large' }] },
   { key: 'subtitleStyle', label: 'Subtitle style', opts: [{ v: 'plain', label: 'Plain' }, { v: 'shadow', label: 'Shadow' }, { v: 'box', label: 'Boxed' }] },
@@ -87,6 +88,7 @@ const HINTS: Record<string, string> = {
   prepareNext: 'Loads one episode ahead',
   prewarm: 'Loads Continue Watching titles early',
   originalLanguage: 'Subtitles in your language when it isn’t',
+  extraAudioLang: 'Ready on new titles before you press play',
   ads: 'Plays clips from the server’s ads folder',
   adsOverLive: 'Only on channels that mark their breaks',
   adsEvery: 'Films and episodes only',
@@ -97,7 +99,7 @@ const HINTS: Record<string, string> = {
 };
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Playback', keys: ['quality', 'autoplayNext', 'askResume', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
-  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'originalLanguage', 'defaultSubtitleLang', 'subtitleSize', 'subtitleStyle'] },
+  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'originalLanguage', 'defaultSubtitleLang', 'extraAudioLang', 'subtitleSize', 'subtitleStyle'] },
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolumeMode', 'previewVolume'] },
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor'] },
   { title: 'Downloads', keys: ['downloadKeepDays', 'downloadAfterPlayHours'] },
