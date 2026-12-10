@@ -54,6 +54,12 @@ describe('SpellDict: the word that was meant, weighted by popularity', () => {
     expect(fix('wall e')).toBeNull();
     expect(fix('la la land')).toBeNull();
   });
+  it('a typed number is a sequel, never a slip ("rocky 4" is not Rocky V, "godfather 2" is not The Godfather)', () => {
+    const n = new SpellDict();
+    for (const [t, p] of [['Rocky IV', 9.3], ['Rocky V', 7.2], ['The Godfather', 53], ['The Godfather Part II', 30]] as [string, number][]) n.add(t, p);
+    expect(n.correct('rocky 4')).toBeNull();
+    expect(n.correct('godfather 2')).toBeNull();
+  });
   it('one word typed as two ("casa blanca") is joined when the joined word names real titles', () => {
     expect(fix('casa blanca')).toBe('casablanca');
     expect(d.correct('casa blanca')?.sure).toBe(false);
@@ -120,6 +126,7 @@ const SEARCH: Record<string, unknown[]> = {
   // as TMDB answers live: a far more popular title that holds the word first, then the exact ones (one well known, one obscure)
   dark: [mr(32, 'Dark Shadows', 180), mr(27, 'Dark', 50), mr(28, 'Dark', 0.8)],
   heat: [mr(33, 'WWE Heat', 79), mr(34, 'Heat', 22.7), mr(35, 'The Heat', 7.3), mr(37, 'Heat', 0.5)],
+  'godfather 2': [mr(240, 'The Godfather', 53), mr(241, 'Il rombo di un pugno - parte III', 0.2), mr(242, 'The Godfather', 0.8), mr(243, 'The Godfather Part II', 30)],
   'la chica del tren': [mr(38, 'The Girl on the Train', 10)],
   'la chica del': [mr(39, 'La chica del teibol', 2)],
   'chica del tren': [mr(39, 'La chica del teibol', 2)],
@@ -202,6 +209,10 @@ describe('search with spelling: what was meant comes first', () => {
     const dk = await svc.search(sess, { q: 'dark' });
     expect(dk.items[0]?.title).toBe('Dark');
     expect(dk.items[0]?.popularity).toBe(50);
+  });
+  it('a sequel number typed as a digit leads with that sequel ("godfather 2" = The Godfather Part II)', async () => {
+    const { svc } = service();
+    expect((await svc.search(sess, { q: 'godfather 2' })).items[0]?.title).toBe('The Godfather Part II');
   });
   it('a well-known exact title leads a more popular one that only holds the word ("heat": Heat, not WWE Heat)', async () => {
     const { svc } = service();
