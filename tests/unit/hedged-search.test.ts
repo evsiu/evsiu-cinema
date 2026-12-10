@@ -76,11 +76,25 @@ describe('HedgedSearch', () => {
     expect(r.perIndexer.map((p) => p.status)).toEqual(['ok', 'pending']);
     // ID query, no name; torrent indexer never asked
     const q = w.prowlarrSearches[0]!.query;
-    expect(q).toContain('tvdbId=99'); expect(q).toContain('season=1'); expect(q).toContain('ep=3'); expect(q).not.toContain('query=');
+    // Prowlarr reads IDs only as tokens inside `query` (plain tvdbId= / season= / ep= are ignored: an empty search, the recent feed)
+    expect(new URLSearchParams(q).get('query')).toBe('{TvdbId:99}{Season:1}{Episode:3}'); expect(q).not.toContain('tvdbId=');
     expect(w.prowlarrSearches.map((s) => s.id).sort()).toEqual([1, 2]);
     const late = await r.late;
     expect(late.map((x) => x.title)).toEqual(['Avatar.S01E03.720p-B']);
     expect(h.lateFor({ kind: 'tv', tvdbId: 99, season: 1, episode: 3 })).toHaveLength(1);
+  });
+
+  it('a film is asked for by its IMDb id as a Prowlarr {ImdbId:} token (10 Dec 2026: the old imdbId= parameter was ignored and returned the feed)', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(103, { title: 'Avatar.2009.2160p.UHD.BluRay.x265-A', indexerId: 1 });
+    const h = new HedgedSearch({ ...cfg(), movieText: false }, { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const r = await h.search({ kind: 'movie', tmdbId: 19995, imdbId: 'tt0499549', title: 'Avatar', year: 2009 });
+    expect(new URLSearchParams(w.prowlarrSearches[0]!.query).get('query')).toBe('{ImdbId:tt0499549}');
+    expect(r.hits.map((x) => x.title)).toEqual(['Avatar.2009.2160p.UHD.BluRay.x265-A']);
+    // no IMDb id: the TMDB token
+    w.prowlarrSearches.length = 0;
+    await h.search({ kind: 'movie', tmdbId: 19995, title: 'Avatar', year: 2009 });
+    expect(new URLSearchParams(w.prowlarrSearches[0]!.query).get('query')).toBe('{TmdbId:19995}');
   });
 
   it('an indexer that answers 429 is parked: the next search does not ask it again; each query is charged to the budget', async () => {
@@ -250,13 +264,13 @@ describe('a film is found by name too, and only its own releases count (10 Dec 2
     expect(movieTitleMatches('Civil.War.2024.PROPER.UHD.BluRay.2160p', ['Civil War'], 2019)).toBe(false);
   });
 
-  it('an ID answer that is the recent feed is dropped; the name query brings the 4K copies', async () => {
+  it('a film without an IMDb id is also asked for by name; junk in any answer is dropped; with an IMDb id the ID query alone is asked', async () => {
     w.addIndexer(1, 'NZBgeek');
     w.add(500, { title: 'Ant-Man.and.the.Wasp.Quantumania.2023.IMAX.2160p.DSNP.WEB-DL', indexerId: 1 });
     w.add(500, { title: 'A.Lenda.das.Nuvens.Rosadas.S01E03.2160p.IQ.WEB-DL', indexerId: 1 });
     w.add(500, { title: 'Deadpool.and.Wolverine.2024.2160p.UHD.BluRay.TrueHD.7.1.DoVi.HDR10.x265-W4NK3R', indexerId: 1, nameOnly: 'Deadpool' });
     const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
-    const q = queryOf({ kind: 'radarr', ids: { tmdbId: 533535, imdbId: 'tt6263850', title: 'Deadpool & Wolverine', year: 2024 } })!;
+    const q = queryOf({ kind: 'radarr', ids: { tmdbId: 533535, title: 'Deadpool & Wolverine', year: 2024 } })!;
     expect(q).toMatchObject({ title: 'Deadpool & Wolverine', year: 2024 });
     const r = await h.search(q);
     expect(r.hits.map((x) => x.title)).toEqual(['Deadpool.and.Wolverine.2024.2160p.UHD.BluRay.TrueHD.7.1.DoVi.HDR10.x265-W4NK3R']);
@@ -265,5 +279,9 @@ describe('a film is found by name too, and only its own releases count (10 Dec 2
     // HEDGE_MOVIE_TEXT=off: the ID query only (still filtered to the film's names)
     const off = new HedgedSearch(cfg({ movieText: false }), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
     expect((await off.search(q)).hits).toHaveLength(0);
+    // with an IMDb id: one query, the {ImdbId:} token
+    w.prowlarrSearches.length = 0;
+    await h.search(queryOf({ kind: 'radarr', ids: { tmdbId: 533535, imdbId: 'tt6263850', title: 'Deadpool & Wolverine', year: 2024 } })!);
+    expect(w.prowlarrSearches.map((x) => new URLSearchParams(x.query).get('query'))).toEqual(['{ImdbId:tt6263850}']);
   });
 });
