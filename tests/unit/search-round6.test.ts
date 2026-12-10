@@ -42,3 +42,15 @@ describe('initials of a well-known title', () => {
     expect(d.acronym('twd')).toBe('Tiny Wee Dogs');
   });
 });
+
+import { leetReadings } from '../../shared/search/spell';
+describe('a title with a digit for a letter', () => {
+  it('se7en reads seven; "seven" proposes Se7en', () => {
+    expect(leetReadings('se7en')).toContain('seven');
+    expect(leetReadings('m3gan')).toContain('megan');
+    const d = new SpellDict();
+    d.add('Se7en', 20);
+    d.add('Seven Sins', 1);
+    expect(d.correct('seven')?.text).toBe('Se7en');
+  });
+});

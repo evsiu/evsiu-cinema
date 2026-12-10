@@ -203,7 +203,7 @@ export class KeywordStore {
   }
 }
 
-function addTitle(pool: Pool, t: TitleSummary, src: { themeId?: string; lead?: boolean; qualifies: boolean; typed?: boolean; side?: boolean; boost?: boolean; extra?: boolean }, rank?: number): void {
+function addTitle(pool: Pool, t: TitleSummary, src: { themeId?: string; lead?: boolean; qualifies: boolean; typed?: boolean; side?: boolean; boost?: boolean; extra?: boolean; saga?: boolean }, rank?: number): void {
   const cur = pool.titles.get(t.id);
   const tq = src.typed && !src.side && rank !== undefined ? rank : undefined;
   const ts = src.typed && src.side && rank !== undefined ? rank : undefined;
@@ -216,7 +216,8 @@ function addTitle(pool: Pool, t: TitleSummary, src: { themeId?: string; lead?: b
     if (ts !== undefined) cur.ts = Math.min(cur.ts ?? Infinity, ts);
     if (src.boost) cur.b = true;
     if (!src.extra) delete cur.x;
-  } else pool.titles.set(t.id, { t, themes: new Set(src.themeId ? [src.themeId] : []), order: pool.titles.size, lead: !!src.lead, q: src.qualifies, ...(rank !== undefined ? { rank } : {}), ...(tq !== undefined ? { tq } : {}), ...(ts !== undefined ? { ts } : {}), ...(src.boost ? { b: true } : {}), ...(src.extra ? { x: true } : {}) });
+    if (src.saga) cur.sg = true;
+  } else pool.titles.set(t.id, { t, themes: new Set(src.themeId ? [src.themeId] : []), order: pool.titles.size, lead: !!src.lead, q: src.qualifies, ...(rank !== undefined ? { rank } : {}), ...(tq !== undefined ? { tq } : {}), ...(ts !== undefined ? { ts } : {}), ...(src.boost ? { b: true } : {}), ...(src.extra ? { x: true } : {}), ...(src.saga ? { sg: true } : {}) });
 }
 
 // ---------- the library index ----------
@@ -288,6 +289,8 @@ interface Source {
   themeId?: string;
   /** studio / network / keyword catalogue the person typed: ranks first among the obtainable titles */
   lead?: boolean;
+  /** the film series of a widely seen film the words name ("batman": The Dark Knight, with Batman Begins): kept beside the titles that hold the words */
+  saga?: boolean;
   /** a second account of a named studio's titles (Wikidata): a little-known title only it lists comes after the brand's own catalogue */
   extra?: boolean;
   next: number;
@@ -362,7 +365,7 @@ interface Pool {
   /** rank: the best position a title had in any one list (0 = first of a list): lists of different media / sort orders interleave by it */
   /** tq: the title's place in TMDB's own text search for the words as typed (it reads alternative and foreign titles too) */
   /** ts: its place in TMDB's films-only or series-only search for the words (a side list: it may keep a title, never lifts one) */
-  titles: Map<string, { t: TitleSummary; themes: Set<string>; order: number; lead: boolean; q: boolean; rank?: number; tq?: number; ts?: number; b?: boolean; x?: boolean }>;
+  titles: Map<string, { t: TitleSummary; themes: Set<string>; order: number; lead: boolean; q: boolean; rank?: number; tq?: number; ts?: number; b?: boolean; x?: boolean; sg?: boolean }>;
   people: Person[];
   /** TMDB's own first answer to the typed words was this person ("nolan", "denzel", "leo dicaprio", "tom han") */
   firstPerson?: number;
@@ -686,6 +689,24 @@ export class SearchService {
     if (/^[a-z]{2,3}$/i.test(q) && !STOP_WORDS.has(q.toLowerCase())) {
       const dotted = `${q.split('').join('.')}.`;
       out.push(one(`search:${dotted}`, dotted, ask(dotted)));
+    }
+    // the film series of the widely seen films the words begin ("batman": Batman Begins -> The Dark Knight Collection), two at most
+    if (tm && q.length >= 3) {
+      out.push({
+        key: `saga:${q}`, kind: 'discover', qualifies: true, saga: true, perStep: 1, next: 1, total: 0, done: false,
+        fetch: (page) => (async () => {
+          if (page > 1) return null;
+          const r = await tm.search('movie', q, 1).catch(() => null);
+          const k = titleKey(q);
+          const films = (r?.results ?? []).filter((x): x is SeerrMovieResult => x.mediaType === 'movie' && (x.voteCount ?? 0) >= 5000 && titleKey(x.title).startsWith(k))
+            .sort((a, b) => (b.voteCount ?? 0) - (a.voteCount ?? 0)).slice(0, 3);
+          if (!films.length) return { page: 1, totalPages: 1, totalResults: 0, results: [] };
+          const ids = [...new Set((await Promise.all(films.map((f) => withTimeout(tm.collectionOf(f.id).catch(() => null), 2500, null)))).filter((x): x is number => !!x))].slice(0, 2);
+          const parts = await Promise.all(ids.map((id) => withTimeout(tm.collection(id).catch(() => null), 2500, null)));
+          const results = parts.flatMap((p) => p?.results ?? []);
+          return { page: 1, totalPages: 1, totalResults: results.length, results };
+        })().catch(() => null),
+      });
     }
     const lang = queryLanguage(q);
     if (lang && tm) {
@@ -1401,6 +1422,7 @@ export class SearchService {
     // "sen to chihiro no kamikakushi" is Spirited Away): a widely watched title it ranks in its first three stays though none of our words match
     const trusted = new Set<string>();
     const side = new Set<string>();
+    const saga = new Set<string>();
     if (pool) {
       let i = 0;
       for (const [id, e] of pool.titles) {
@@ -1417,6 +1439,7 @@ export class SearchService {
         order.set(id, i++);
         if (e.lead) lead.add(id);
         if (e.q) qual.add(id);
+        if (e.sg) saga.add(id);
         // (or a far better-known one a little lower: "intocable" lists The Intouchables fifth, after uploads named exactly that)
         if (e.tq !== undefined && ((e.tq < 3 && (e.t.popularity ?? 0) >= 5) || (e.tq < 6 && (e.t.popularity ?? 0) >= 15))) trusted.add(id);
         else if (e.ts !== undefined && e.ts < 2 && (e.t.popularity ?? 0) >= 15) side.add(id);
@@ -1509,6 +1532,11 @@ export class SearchService {
     if (!theme && !entity && !wholeTheme && ft) {
       for (const h of [...remoteHits, ...rest]) if (exact(h.doc)) h.score = 1000 + Math.min(0.99, Math.log10(1 + (h.doc.popularity ?? 0)) / 4);
     }
+    // a film series' other films rank with the titles that hold the words, not after every obscure one ("batman": The Dark Knight)
+    if (saga.size && !theme && !entity && !wholeTheme) {
+      const st = Math.max(0, ...remoteHits.filter((h) => h.score < 1000 && !saga.has(h.doc.id)).map((h) => h.score));
+      for (const h of [...remoteHits, ...rest]) if (saga.has(h.doc.id) && h.score < 1000) h.score = Math.max(h.score, st * 0.9);
+    }
     // within the lead, the catalogue's own order (release order for a saga, the brand page's order for a studio) unless a title names the query
     // a word search lists titles that carry the words where a person would look for them (title, original title, cast and crew, franchise,
     // studio, tags, TMDB keywords), never only somewhere in a plot summary: "the dark knight" is not every film whose synopsis says "dark"
@@ -1528,7 +1556,7 @@ export class SearchService {
     if (exactWell && !wholeTheme) {
       const nameField = (h: Hit) => h.fields.some((f) => f === 'title' || f === 'orig' || f === 'collection');
       libHits = libHits.filter((h) => exact(h.doc) || nameField(h) || titleHolds(h.doc));
-      const ok = (h: Hit) => exact(h.doc) || trusted.has(h.doc.id) || side.has(h.doc.id) || titleHolds(h.doc) || (!qual.has(h.doc.id) && nameField(h));
+      const ok = (h: Hit) => exact(h.doc) || trusted.has(h.doc.id) || side.has(h.doc.id) || saga.has(h.doc.id) || titleHolds(h.doc) || (!qual.has(h.doc.id) && nameField(h));
       remoteHits = remoteHits.filter(ok);
       for (let k = rest.length - 1; k >= 0; k--) if (!ok(rest[k]!)) rest.splice(k, 1);
     }

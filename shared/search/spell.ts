@@ -86,6 +86,14 @@ export class SpellDict {
         if (this.phBy) this.phIndex([phraseKey(n.split(' ')), title.trim().slice(0, 80), p]);
       }
     }
+    // a title spelt with a digit for a letter ("Se7en", "M3GAN"): typed as the word it reads ("seven", "megan")
+    const one = words(title);
+    if (one.length === 1 && /[a-z]\d[a-z]/.test(one[0]!)) {
+      for (const d of leetReadings(one[0]!)) {
+        const had = this.ph.get(d);
+        if (d !== one[0] && (!had || had[1] < p)) (this.ph.set(d, [title.trim().slice(0, 80), p]), (this.ini = null), (this.phBy = this.phSorted = null));
+      }
+    }
     if (this.memo.size) this.memo.clear();
   }
 
@@ -398,4 +406,15 @@ export class SpellDict {
     this.memo.set(key, res);
     return res;
   }
+}
+
+const LEET: Record<string, string[]> = { '0': ['o'], '1': ['i', 'l'], '3': ['e'], '4': ['a'], '5': ['s'], '7': ['v', 't'], '8': ['b'], '9': ['g'] };
+/** the words a digit-for-letter spelling reads as ("se7en": seven, seten), four at most */
+export function leetReadings(w: string): string[] {
+  let out = [''];
+  for (const c of w) {
+    const opts = /\d/.test(c) ? LEET[c] ?? [c] : [c];
+    out = out.flatMap((o) => opts.map((x) => o + x)).slice(0, 4);
+  }
+  return out.filter((x) => /^[a-z]+$/.test(x));
 }
