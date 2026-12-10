@@ -354,6 +354,8 @@ async function probeAll(entries: IptvEntry[], f: Fetch, concurrency = 24, timeou
 
 export interface IptvStatus { enabled: boolean; channels: number; candidates: number; refreshedAt?: number; error?: string; epg: boolean; countries: string[]; /** the channel check's tally (playing / hidden) */ check?: unknown }
 
+interface RefreshState { refreshedAt?: number; candidates?: number; alts?: [string, string[]][]; kicked?: { hash: string; at: number } }
+
 export class IptvOrg {
   private m3u = '';
   private st: IptvStatus;
@@ -385,6 +387,25 @@ export class IptvOrg {
     try { this.hostHdrs = new Map(JSON.parse(readFileSync(join(dir, 'headers.json'), 'utf8')) as [string, { ua?: string; referer?: string }][]); } catch { /* none yet */ }
     try { this.guideXml = readFileSync(join(dir, 'guide.xml'), 'utf8'); } catch { /* none yet */ }
     try { this.m3u = readFileSync(join(dir, 'playlist.m3u'), 'utf8'); this.st.channels = (this.m3u.match(/^#EXTINF/gm) ?? []).length; } catch { /* first run */ }
+    try {
+      const k = JSON.parse(readFileSync(join(dir, 'refresh-state.json'), 'utf8')) as RefreshState;
+      if (this.m3u && typeof k.refreshedAt === 'number') this.st = { ...this.st, refreshedAt: k.refreshedAt, candidates: k.candidates ?? 0 };
+      if (this.m3u && Array.isArray(k.alts)) this.altMap = new Map(k.alts);
+      this.kicked = k.kicked;
+    } catch { /* none yet: the first sweep writes it */ }
+  }
+  /** what a restart needs to skip a sweep that ran lately: when it ran, its alternative streams, and what Jellyfin was last told to read */
+  private kicked?: RefreshState['kicked'];
+  private saveState(): void {
+    const k: RefreshState = { refreshedAt: this.st.refreshedAt, candidates: this.st.candidates, alts: [...this.altMap], kicked: this.kicked };
+    try { mkdirSync(this.dir, { recursive: true }); writeFileSync(join(this.dir, 'refresh-state.json'), JSON.stringify(k)); } catch { /* best effort */ }
+  }
+  /** ms until the next sweep is due: a playlist swept less than refreshHours ago is not swept again just because the server restarted */
+  dueIn(now = Date.now()): number {
+    const every = this.cfg.refreshHours * 3600_000;
+    const at = this.st.refreshedAt;
+    if (!this.m3u || !at || at > now) return 0;
+    return Math.max(0, at + every - now);
   }
   /** shared secret in the playlist URL: Jellyfin reads it over the Docker network, nobody else needs it */
   key(): string { return createHash('sha256').update('iptv:').update(this.secret).digest('hex').slice(0, 24); }
@@ -546,6 +567,8 @@ export class IptvOrg {
     } catch (e) { this.log(`iptv: guide build failed: ${(e as Error).message}`); }
   }
   playlistUrl(): string { return `${this.cfg.selfUrl}/iptv/playlist.m3u?k=${this.key()}`; }
+  /** what Jellyfin reads from us: the playlist and the matched guide */
+  contentHash(): string { return createHash('sha1').update(this.m3u).update('\0').update(this.guideXml).digest('hex'); }
 
   // Channel logos live on third-party hosts (Wikimedia answers 429 to hundreds of hotlinks per guide refresh, and Jellyfin
   // refuses SVGs). So the playlist points at our own cache: each logo is fetched once, politely, and served from disk.
@@ -734,6 +757,7 @@ export class IptvOrg {
       writeFileSync(join(this.dir, 'logos.json'), JSON.stringify(Object.fromEntries(this.logoSrc)));
       writeFileSync(join(this.dir, 'logos-alt.json'), JSON.stringify(Object.fromEntries(this.logoAlt)));
       this.st = { ...this.st, channels: live.length, candidates: pool.length, refreshedAt: Date.now(), error: undefined };
+      this.saveState();
       this.log(`iptv-org: ${live.length} live of ${pool.length} candidates`);
     } catch (e) {
       this.st = { ...this.st, error: (e as Error).message };
@@ -744,14 +768,24 @@ export class IptvOrg {
   start(after?: () => Promise<void>): void {
     if (!this.cfg.enabled) return;
     const run = () => void this.refresh().then(() => this.buildGuide()).then(() => after?.()).catch(() => undefined);
-    setTimeout(run, 20_000).unref();
-    this.timer = setInterval(run, this.cfg.refreshHours * 3600_000);
-    this.timer.unref();
+    // A sweep probes ~3,600 stream URLs, measures segments of multi-stream channels for up to 8 minutes, downloads tens of MB of
+    // guide XML and (through `after`) has Jellyfin re-read the lineup. It used to run 20 s after EVERY restart, i.e. after every
+    // deploy, several times a day, competing with playback. Now a restart within refreshHours of the last sweep keeps the saved
+    // playlist, guide and alternative streams and only re-checks the Jellyfin registration (which kicks nothing when unchanged).
+    const due = Math.max(20_000, this.dueIn());
+    if (due > 20_000) setTimeout(() => void after?.().catch(() => undefined), 20_000).unref();
+    this.first = setTimeout(() => {
+      run();
+      this.timer = setInterval(run, this.cfg.refreshHours * 3600_000);
+      this.timer.unref();
+    }, due);
+    this.first.unref();
     this.learnTimer = setInterval(() => this.saveLearned(), 30_000);
     this.learnTimer.unref();
   }
+  private first?: NodeJS.Timeout;
   private learnTimer?: NodeJS.Timeout;
-  stop(): void { if (this.timer) clearInterval(this.timer); if (this.learnTimer) clearInterval(this.learnTimer); this.saveLearned(); }
+  stop(): void { if (this.first) clearTimeout(this.first); if (this.timer) clearInterval(this.timer); if (this.learnTimer) clearInterval(this.learnTimer); this.saveLearned(); }
 
   /** make Jellyfin read the playlist (and the guide): idempotent, by URL */
   async register(jfUrl: string, authHeader: string): Promise<void> {
@@ -768,11 +802,17 @@ export class IptvOrg {
     }
     // Jellyfin re-reads the M3U only when the guide refreshes: kick that task so a bigger/changed lineup shows up now
     // instead of at the next daily run (best-effort; the playlist URL is unchanged so nothing else tells Jellyfin).
-    try {
-      const tasks = (await (await this.lan(`${jfUrl}/ScheduledTasks`, { headers: h })).json()) as { Id: string; Key: string; State?: string }[];
-      const t = tasks.find((x) => x.Key === 'RefreshGuide');
-      if (t && t.State !== 'Running') await this.lan(`${jfUrl}/ScheduledTasks/Running/${t.Id}`, { method: 'POST', headers: h });
-    } catch { /* best-effort */ }
+    // Only when the playlist or guide differs from what Jellyfin was last told to read: a guide refresh costs Jellyfin minutes at
+    // 80-100 % CPU (1,500 channels, their logos and the XMLTV), and it used to run after every BFF restart for an unchanged lineup.
+    const hash = this.contentHash();
+    if (this.kicked?.hash !== hash) {
+      try {
+        const tasks = (await (await this.lan(`${jfUrl}/ScheduledTasks`, { headers: h })).json()) as { Id: string; Key: string; State?: string }[];
+        const t = tasks.find((x) => x.Key === 'RefreshGuide');
+        if (t && t.State !== 'Running') await this.lan(`${jfUrl}/ScheduledTasks/Running/${t.Id}`, { method: 'POST', headers: h });
+        if (t) { this.kicked = { hash, at: Date.now() }; this.saveState(); }
+      } catch { /* best-effort */ }
+    }
     // the raw epgshare feeds are replaced by our matched guide (their channel ids never matched the playlist)
     type LP = { Id?: string; Type: string; Path?: string };
     const providers = (cfg.ListingProviders ?? []) as LP[];

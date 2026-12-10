@@ -1038,8 +1038,14 @@ export class LiveSource implements CinemaSource {
   }
   /** Alexa / voice: commands queued for this profile (server/src/voice/alexa.ts), consumed once. Empty unless Alexa is enabled and linked. */
   async voicePending(): Promise<import('../../voice/voice').VoiceCommand[]> {
-    const r = await this.call<{ commands: import('../../voice/voice').VoiceCommand[] }>('/api/voice/pending', { background: true });
+    const r = await this.call<{ commands: import('../../voice/voice').VoiceCommand[]; enabled?: boolean }>('/api/voice/pending', { background: true });
+    this.voiceOn = r.enabled;
     return r.commands || [];
+  }
+  private voiceOn: boolean | undefined;
+  /** what the last poll said about Alexa on the server (VoiceBridge slows down while it is off) */
+  voiceEnabled(): boolean | undefined {
+    return this.voiceOn;
   }
 
   /** Alexa set-up state for Settings (server/src/voice/alexa.ts AlexaStatus) */
