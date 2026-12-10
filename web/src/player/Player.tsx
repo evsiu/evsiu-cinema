@@ -797,6 +797,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // the loading orbs stay up until a picture is actually moving (not just until the session exists), and return on a stall
   const [shown, setShown] = useState(false);
   const [controls, setControls] = useState(true);
+  // Back put the bar away while paused: the paused picture stays clean until a key, a tap or play brings the bar back
+  const [pauseQuiet, setPauseQuiet] = useState(false);
+  useEffect(() => { if (playing) setPauseQuiet(false); }, [playing]);
   const [panel, setPanel] = useState<null | Panel>(null);
   const [strip, setStrip] = useState(false);
   const [more, setMore] = useState(false);
@@ -1561,6 +1564,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
   const showControls = useCallback(() => {
     setControls(true);
+    setPauseQuiet(false);
     clearTimeout(hideTimer.current);
     hideTimer.current = setTimeout(() => {
       if (!video.current || video.current.paused) return;
@@ -1665,7 +1669,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
   }, [showControls, dur, session.live, zap]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Back: menus first (More row, a panel, the tab strip), then a visible bar (while playing), then the player
+  // Back: menus first (More row, a panel, the tab strip), then a visible bar, then the player
   useBackHandler(() => {
     if (strip) {
       setStrip(false);
@@ -1690,9 +1694,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       setTimeout(() => setFocus('VP-play'), 30);
       return;
     }
-    if (rootEl.current?.classList.contains('show') && video.current && !video.current.paused && controls) {
+    // a visible bar always goes first (paused, buffering or playing): Back with the bar up hides it, the next Back leaves
+    if (rootEl.current?.classList.contains('show') && (controls || !playing)) {
       clearTimeout(hideTimer.current);
       setControls(false);
+      if (!playing) setPauseQuiet(true);
       return;
     }
     report('stop');
@@ -2634,7 +2640,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
   if (dockCtx) dockCtx.ctl.current = { toggle: () => togglePlay(), seekBy: (d: number) => seekTo((video.current?.currentTime ?? 0) + d), pip: () => void togglePip() };   // the corner player's button goes through the same path as the real one
   return (
-    <div ref={rootEl} data-boundary="" className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onPointerDown={(e) => { lastPointer.current = e.pointerType; }} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); const how = miniRef.current ? 'controls' : pictureClick({ pointer: lastPointer.current, detail: e.detail, hoverNone: hoverNone(), menuOpen: !!(panel || strip) }); closeMenus(); if (how === 'toggle') { togglePlay(); showControls(); return; } if (how === 'close-menus') return showControls(); /* a tap on the picture itself (touch), like any phone player: the controls go away while it plays, and come back on the next tap */ if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} onDoubleClick={(e) => { if (miniRef.current || pictureClick({ pointer: lastPointer.current, detail: 1, hoverNone: hoverNone(), menuOpen: false }) !== 'toggle' || (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom')) return; toggleFullscreen(); }} data-testid="video-player">
+    <div ref={rootEl} data-boundary="" className={`vp${controls || (!playing && !pauseQuiet) || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onPointerDown={(e) => { lastPointer.current = e.pointerType; }} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); const how = miniRef.current ? 'controls' : pictureClick({ pointer: lastPointer.current, detail: e.detail, hoverNone: hoverNone(), menuOpen: !!(panel || strip) }); closeMenus(); if (how === 'toggle') { togglePlay(); showControls(); return; } if (how === 'close-menus') return showControls(); /* a tap on the picture itself (touch), like any phone player: the controls go away while it plays, and come back on the next tap */ if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} onDoubleClick={(e) => { if (miniRef.current || pictureClick({ pointer: lastPointer.current, detail: 1, hoverNone: hoverNone(), menuOpen: false }) !== 'toggle' || (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom')) return; toggleFullscreen(); }} data-testid="video-player">
       {useAvPlay ? (
         // Samsung AVPlay renders on the TV's video plane under the page; this element marks where (hole-punched)
         <object ref={avObject} type="application/avplayer" className="vp-video vp-avplay" data-testid="avplayer" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />

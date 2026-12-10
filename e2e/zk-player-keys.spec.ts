@@ -66,7 +66,7 @@ async function walkTo(page: Page, tid: string) {
   }
   await expect.poll(() => focused(page)).toBe(tid);
 }
-/** hide the bar the quick way (Back hides a visible bar while playing) */
+/** hide the bar the quick way (Back hides a visible bar) */
 async function hideBar(page: Page) {
   await press(page, 'Back', { wait: 500 });
   await expect.poll(() => barShown(page)).toBe(false);
@@ -170,6 +170,20 @@ test.describe('VOD player on layout=tv', () => {
     await press(page, 'OK', { wait: 100 });
     for (let i = 0; i < 6; i++) await press(page, 'OK', { repeat: true, wait: 60 });
     await expect.poll(() => paused(page)).toBe(true);
+  });
+
+  test('Back with the bar up only hides the bar, even when paused; the next Back leaves the player', async ({ page }) => {
+    await open(page, VOD);
+    await hideBar(page);
+    await press(page, 'OK', { wait: 400 });
+    await expect.poll(() => paused(page)).toBe(true);
+    await expect.poll(() => barShown(page)).toBe(true);
+    await press(page, 'Back', { wait: 500 });
+    await expect.poll(() => barShown(page)).toBe(false);
+    expect(await page.evaluate(() => location.pathname)).toContain('/play/');
+    expect(await paused(page)).toBe(true);
+    await press(page, 'Back', { wait: 800 });
+    await expect.poll(() => page.evaluate(() => location.pathname)).not.toContain('/play/');
   });
 
   test('media keys: Play / Pause / PlayPause (DOM names and raw Android codes), FF / Rew are 30 s', async ({ page }) => {

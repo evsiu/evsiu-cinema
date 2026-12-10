@@ -3006,7 +3006,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 scrub.scrubMs = null
                 updateTrick(null)
             }
-            controls.visibility == View.VISIBLE && player?.isPlaying == true -> setControls(false)
+            // a visible bar always goes first (paused or rebuffering too): Back hides it, the next Back leaves
+            controls.visibility == View.VISIBLE -> {
+                ui.removeCallbacks(hide)
+                setControls(false)
+            }
             else -> close()
         }
     }
