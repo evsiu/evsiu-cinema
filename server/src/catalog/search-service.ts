@@ -625,11 +625,14 @@ export class SearchService {
       if (person && (!one || person.famous)) return person.by;
       if (company) return { type: 'company', id: company, label: res.replace(/\b\w/g, (c) => c.toUpperCase()) };
       if (keyword) return { type: 'keyword', ids: [keyword], label: res };
-      return person?.by ?? null;
+      // one word that is only an obscure person's name ("casablanca"): a title search, never that stranger's credits
+      return one ? null : person?.by ?? null;
     };
     const [isTitle, by] = await Promise.all([titleGuard, resolveResidual()]);
     let spec: FacetSpec | null = null;
-    if (!isTitle) {
+    // a title and one year ("casablanca 1942", "heat 1995"): the title's own search (catalog.ts titleYear), unless the words name a person or a franchise
+    const titleAndYear = !!res && intent.yearFrom !== undefined && intent.yearFrom === intent.yearTo && !intent.strong && by?.type !== 'person' && by?.type !== 'entity';
+    if (!isTitle && !titleAndYear) {
       // a weak facet ("movies", "best", "war") turns a search into a facet search only beside a person / studio / franchise / keyword
       if (by === undefined) spec = intent.strong ? { intent } : null;
       else if (by) spec = intent.strong || by.type !== 'keyword' || !!intent.sort ? { intent, by } : null;

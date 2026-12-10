@@ -16,6 +16,7 @@ const TITLES: [string, number][] = [
   ['Spider-Man', 90], ['Spider-Man: No Way Home', 200], ['Spider-Man: Into the Spider-Verse', 100], ['Evil Spiderman', 0.5], ['Batman', 60],
   ['The Batman', 150], ['Batmens', 0.4], ['The Lord of the Rings: The Fellowship of the Ring', 120], ['Reigns', 1], ['The Thing', 30],
   ['Percy Jackson and the Olympians', 150], ['Toy Story', 120], ['Frieren: Beyond Journey\'s End', 60], ['Friend', 0.5],
+  ['Casablanca', 25], ['Money Heist (La Casa de Papel)', 120], ['Casa Blanca', 0.8], ['Blanca', 1],
 ];
 const dict = () => {
   const d = new SpellDict();
@@ -44,6 +45,12 @@ describe('SpellDict: the word that was meant, weighted by popularity', () => {
     expect(fix('spiderman')).toBe('spider man');
     expect(fix('toystory')).toBe('toy story');
     expect(d.correct('interstelar')?.sure).toBe(false);
+  });
+  it('one word typed as two ("casa blanca") is joined when the joined word names real titles', () => {
+    expect(fix('casa blanca')).toBe('casablanca');
+    expect(d.correct('casa blanca')?.sure).toBe(false);
+    // never the other way round: "spider man" is not the junk "spiderman"
+    expect(fix('spider man')).toBeNull();
   });
   it('leaves real words alone', () => {
     for (const q of ['frozen', 'the thing', 'interstellar', 'breaking bad', 'frieren', 'the office', 'spider-man']) expect(fix(q)).toBeNull();
@@ -88,6 +95,8 @@ const SEARCH: Record<string, unknown[]> = {
   frozen: [mr(7, 'Frozen', 100), mr(8, 'Frozen II', 80)],
   batmens: [mr(9, 'Batmens', 0.4)],
   batman: [mr(10, 'The Batman', 150), mr(11, 'Batman', 60)],
+  'casa blanca': [mr(12, 'Casa Blanca', 0.8)],
+  casablanca: [mr(13, 'Casablanca', 25)],
 };
 
 function service(spell = true) {
@@ -130,6 +139,12 @@ describe('search with spelling: what was meant comes first', () => {
     expect(b.corrected).toBe('spider man');
     expect(b.items.map((t) => t.title)).toContain('Spider-Man');
     expect(b.items.map((t) => t.title)).not.toContain('Evil Spiderman');
+  });
+  it('a title typed as two words ("casa blanca") shows the one-word title', async () => {
+    const { svc } = service();
+    const pg = await svc.search(sess, { q: 'casa blanca' });
+    expect(pg.corrected).toBe('casablanca');
+    expect(pg.items[0]?.title).toBe('Casablanca');
   });
   it('"Search instead" (exact) answers the words as typed', async () => {
     const { svc } = service();

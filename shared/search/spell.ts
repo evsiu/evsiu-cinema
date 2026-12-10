@@ -186,6 +186,20 @@ export class SpellDict {
       if (r.known) sure = false;
       return r.to;
     });
+    // the same letters typed as two words ("casa blanca" -> "casablanca", "bat man" -> "batman"): proposed when the joined word is a real
+    // title word at least as common as the rarer half; the caller keeps it only if it finds clearly better titles
+    for (let i = 0; i + 1 < out.length; i++) {
+      const a = out[i]!;
+      const b = out[i + 1]!;
+      if (a !== ws[i] || b !== ws[i + 1] || /\d/.test(a + b) || a.length < 2 || b.length < 2) continue;
+      const j = a + b;
+      const jw = this.weight(j);
+      if (j.length < 5 || jw < REAL_WORD || jw * RARE_RATIO < Math.min(this.weight(a), this.weight(b))) continue;
+      out.splice(i, 2, j);
+      ws.splice(i, 2, j);
+      changed = true;
+      sure = false;
+    }
     const res = changed ? { text: out.join(' '), sure } : null;
     if (this.memo.size > 2000) this.memo.clear();
     this.memo.set(key, res);

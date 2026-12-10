@@ -220,7 +220,29 @@ export const LEGACY_SEARCH_MAX = 120;
 
 /** a query with person / decade / year / runtime / 4K / sort parts: answered by discover filters (the structured path), not the text index */
 // a bare year ("1917", "2012") is a film title, not a filter
-const isStructured = (p: ReturnType<typeof parseQuery>): boolean => !/^\s*(19|20)\d\d\s*$/.test(p.raw) && (!!p.person || !!p.decade || !!p.year || !!p.yearFrom || !!p.yearTo || !!p.maxRuntime || !!p.minRuntime || !!p.is4k || !!p.sort);
+/**
+ * A title and its year ("casablanca 1942", "dune 2021", "the matrix 1999"): the title's own search with that year's titles first. Never an
+ * exact-year filter: TMDB dates a film by its first wide release (Casablanca premiered 1942 and is listed 1943), so a year filter hid it.
+ */
+export const titleYear = (p: ReturnType<typeof parseQuery>): { text: string; year: number } | null => {
+  if (!p.year || !p.text.trim() || p.decade || p.yearFrom || p.yearTo || p.person || p.genres.length || p.runtime || p.maxRuntime || p.minRuntime || p.is4k || p.sort) return null;
+  const text = p.raw.replace(new RegExp(`\\b(?:(?:in|from)\\s+)?${p.year}\\b`, 'i'), ' ').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+  return text ? { text, year: p.year } : null;
+};
+/** a page with the titles from (about) `year` first, and the top hit moved to the same title's film of that year */
+export function yearFirst(pg: SearchPage, year: number): SearchPage {
+  const near = (t: TitleSummary): boolean => !!t.year && Math.abs(t.year - year) <= 1;
+  const items = [...pg.items.filter(near), ...pg.items.filter((t) => !near(t))];
+  let top = pg.top;
+  if (top?.type === 'title' && !near(top.title)) {
+    const name = top.title.title.toLowerCase();
+    const twin = items.find((t) => near(t) && t.title.toLowerCase() === name);
+    if (twin) top = { ...top, title: twin };
+  }
+  return { ...pg, items, top };
+}
+
+const isStructured = (p: ReturnType<typeof parseQuery>): boolean => !/^\s*(19|20)\d\d\s*$/.test(p.raw) && !titleYear(p) && (!!p.person || !!p.decade || !!p.year || !!p.yearFrom || !!p.yearTo || !!p.maxRuntime || !!p.minRuntime || !!p.is4k || !!p.sort);
 
 /** Seerr's watchlist row says `mediaType` (code) or `type` (OpenAPI) */
 const watchlistKind = (w: SeerrWatchlistItem): 'movie' | 'tv' => w.mediaType ?? (w.type === 'tv' || w.type === 'show' ? 'tv' : 'movie');
@@ -1608,6 +1630,8 @@ export class LiveCatalog {
           if (spec) return await this.searchSvc.facetSearch(s, q, spec);
         }
         const parsed = parseQuery(text);
+        const ty = titleYear(parsed);
+        if (ty) return yearFirst(await this.searchSvc.search(s, { ...q, q: ty.text }), ty.year);
         if (isStructured(parsed)) return pageFromLegacy(await this.searchStructured(s, text), q);
       }
       return await this.searchSvc.search(s, q);
