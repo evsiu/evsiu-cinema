@@ -3,7 +3,9 @@
 //   · "Clear all" asks in an in-app panel (D-pad friendly, no browser confirm()) before it empties the list;
 //   · Hold-Select on a card also offers Remove (subtileRegistry);
 //   · a removal shows an Undo toast for 6 s (a pointer / touch button; a remote relies on the title returning when it is watched again).
-// None of this deletes media, watched marks or resume points: the server only stores a per-profile "dismissed" marker (server/src/catalog/catalog.ts).
+// Edison (10 Dec): a title taken off these rows also leaves the NAS (load / offload): the server waits 20 s so Undo can stop it, keeps it when
+// another profile is part-way through it, and Play loads it again. Watched marks and resume points are never touched (server/src/catalog/catalog.ts
+// scheduleOffload, server/src/pipeline/janitor.ts removeTitle). Look: no red outlines or red chips; a small glass × on each card (manage.css).
 import { useCallback, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -58,7 +60,7 @@ export function useListManage(row: Row, onChanged?: () => void): ListManage {
           say(`Couldn’t remove ${t.title} from ${NAME[kind]} — ${(e as Error).message || 'try again'}`, 'err');
           return;
         }
-        say(`Removed ${t.title} from ${NAME[kind]}`, 'info', {
+        say(`Removed ${t.title}`, 'info', {
           label: 'Undo',
           ms: UNDO_MS,
           run: () => {
@@ -109,7 +111,7 @@ export function useListManage(row: Row, onChanged?: () => void): ListManage {
       ) : (
         <>
           {can && (
-            <Focusable className="btn btn-pill btn-sm btn-danger" onEnter={() => setConfirm(true)} testId={`manage-clear-${kind}`} label={`Clear all of ${NAME[kind]}`}>
+            <Focusable className="btn btn-pill btn-sm" onEnter={() => setConfirm(true)} testId={`manage-clear-${kind}`} label={`Clear all of ${NAME[kind]}`}>
               Clear all
             </Focusable>
           )}
@@ -118,15 +120,13 @@ export function useListManage(row: Row, onChanged?: () => void): ListManage {
           </Focusable>
         </>
       )}
-      <Modal open={confirm} onClose={() => setConfirm(false)} title={`Clear ${NAME[kind]}?`} focusKey={`CLEAR-${kind.toUpperCase()}`}>
+      <Modal open={confirm} onClose={() => setConfirm(false)} title={`Clear ${NAME[kind]}?`} focusKey={`CLEAR-${kind.toUpperCase()}`} className="manage-confirm list-confirm">
         <p className="muted" data-testid={`clear-text-${kind}`}>
-          {kind === 'upnext'
-            ? `Takes ${row.items.length} ${row.items.length === 1 ? 'title' : 'titles'} out of Continue Watching and Ready to play. Nothing is deleted: your watched marks and where you stopped are kept, and anything you watch again comes back.`
-            : `Empties your Recently played (${row.items.length} ${row.items.length === 1 ? 'title' : 'titles'}) and takes them out of Continue Watching and Ready to play too. Nothing is deleted: your watched marks and where you stopped are kept.`}
+          {`${row.items.length} ${row.items.length === 1 ? 'title leaves' : 'titles leave'} this row and the NAS. Play one to load it again; your place is kept.`}
         </p>
         <FocusSection focusKey={`CLEAR-${kind.toUpperCase()}-ACT`} className="modal-actions" row>
           <Focusable className="btn btn-pill" onEnter={() => setConfirm(false)} testId={`clear-keep-${kind}`}>
-            Keep
+            Cancel
           </Focusable>
           <Focusable className="btn btn-pill btn-danger" onEnter={() => void (busy ? undefined : clearAll())} testId={`clear-confirm-${kind}`}>
             {busy ? 'Clearing…' : 'Clear all'}

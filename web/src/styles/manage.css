@@ -4,9 +4,17 @@
 .row-head-ctl { margin-left: auto; display: inline-flex; align-items: center; }
 .row-head .row-manage .btn { height: 2.6rem; padding: 0 1.1rem; font-size: 1rem; }
 .btn-sm { height: 2.6rem; padding: 0 1.1rem; font-size: 1rem; }
-.card.is-managing { outline: 2px dashed var(--err, #e5484d); outline-offset: 4px; }
-.card-x { position: absolute; top: 0.5rem; left: 0.5rem; z-index: 3; display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.2rem 0.7rem; border-radius: 999px; background: var(--err, #e5484d); color: #fff; font-weight: 500; font-size: 14px; line-height: 1.4; }
-html.layout-tv .card-x { font-size: max(var(--tv-lab), 1em) !important; }
+/* 10 Dec: remove mode in the app's own look. No red dashed outline, no red chip: a small clear-glass × in each card's top-right corner (the
+   same material tokens as every other glass control, glass.css), turning red only on the card OK / click would remove. TV (glass-lite): tint only. */
+.card-x { position: absolute; top: 0.6rem; right: 0.6rem; z-index: 3; display: grid; place-items: center; width: 2.3rem; height: 2.3rem; border-radius: 50%; color: #fff; font-size: 1.15rem;
+  background: var(--lg-body), rgba(var(--lg-rgb), var(--lg-a-read)); box-shadow: var(--lg-spec); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); transition: background-color 160ms ease, transform 160ms ease; pointer-events: none; }
+.card-x svg { display: block; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)); }
+html.glass-lite .card-x { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(28, 30, 38, 0.72); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.card.is-managing:hover .card-x, html.kbd .card.is-managing.is-focused .card-x { background: rgba(229, 72, 77, 0.92); transform: scale(1.08); }
+html.layout-tv .card-x { width: 3rem; height: 3rem; font-size: 1.4rem; }
+.list-confirm { text-align: center; width: min(44rem, calc(100vw - 2rem)); }
+.list-confirm p { text-wrap: balance; }
+.list-confirm .modal-actions { justify-content: center; }
 
 .manage-modal { width: min(64rem, calc(100vw - 2rem)); max-height: 90vh; overflow-y: auto; scrollbar-width: none; }
 .manage-modal::-webkit-scrollbar { display: none; }

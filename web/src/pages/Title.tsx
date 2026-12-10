@@ -495,11 +495,11 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             </FocusSection>
           </TitleMenu>
         </FocusSection>
-        <Modal open={dropAsk} onClose={() => setDropAsk(false)} title={`Remove ${t.title} from the NAS?`} focusKey="TITLE-REMOVE">
-          <p className="muted">This deletes its files from the NAS and from Radarr / Sonarr, and it won’t be fetched again until someone requests it. Everyone’s place in it is kept.</p>
+        <Modal open={dropAsk} onClose={() => setDropAsk(false)} title={`Remove ${t.title} from the NAS?`} focusKey="TITLE-REMOVE" className="manage-confirm list-confirm">
+          <p className="muted">It leaves the NAS now. Play it to load it again; everyone’s place is kept.</p>
           <FocusSection focusKey="TITLE-REMOVE-ACT" className="modal-actions" row>
             <Focusable className="btn btn-pill" onEnter={() => setDropAsk(false)} testId="title-remove-keep">
-              Keep
+              Cancel
             </Focusable>
             <Focusable className="btn btn-pill btn-danger" onEnter={() => void dropFromNas()} testId="title-remove-confirm">
               {dropBusy ? 'Removing…' : 'Remove'}
