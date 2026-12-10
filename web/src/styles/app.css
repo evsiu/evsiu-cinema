@@ -729,7 +729,8 @@ html.kbd .chip.is-focused .muted {
   /* compositor-only focus: only transform and opacity animate (no box-shadow/outline paints); see the
      will-change note at the end of this file */
   transition: transform var(--t-focus) var(--ease);
-  corner-shape: squircle;
+  /* plain round corners only: corner-shape (squircle) is Chromium-only and does not pass to the inner layers (sheen, rim, focus wash),
+     which drew a round corner inside a squarer one; Safari and Fire TV ignore it, so one radius is the same shape everywhere */
   contain: layout paint; /* a card's art never changes the layout around it, and what it paints stays inside it */
 }
 .card-art::after {
