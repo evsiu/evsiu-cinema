@@ -375,6 +375,12 @@ test('Watch party on a title page: the party screen with the chat beside the pic
   await a.getByTestId('vp-party-chat').click();
   await expect(a.getByTestId('party-panel')).toBeVisible();
   await expect(a.getByTestId('party-input')).toBeFocused();
+
+  // leaving keeps nothing on the device: no party, no chat, no saved invite
+  expect(await a.evaluate(() => sessionStorage.getItem('evsiu.party'))).not.toBeNull();
+  await a.getByTestId('party-panel-leave').click();
+  await expect(a.getByTestId('party-panel')).toHaveCount(0);
+  expect(await a.evaluate(() => [sessionStorage.getItem('evsiu.party'), Object.keys(localStorage).filter((k) => /party\.invite/.test(k))])).toEqual([null, []]);
 });
 
 test('a phone with no party scans a TV code: it picks a title, the TV plays it, the phone is its remote and chat', async ({ browser }) => {

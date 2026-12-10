@@ -3,7 +3,7 @@
 // pages. The player attaches itself as the party's player; the chat panel and the Watch together panel read from here.
 import { API, type ConfigResponse } from '../../../shared/api';
 import { encodeInvite, PARTY, sameTitle, type PartyInvite, type PartyTitle } from '../../../shared/party';
-import { load, remove, save } from '../data/store';
+import { remove } from '../data/store';
 import { newRoomId, newRoomKey, newSenderId, partyCryptoAvailable, Sealer } from './crypto';
 import { PartyEngine, type ChatLine, type Member, type PartyEvent, type PartyPlayer, type PartyStatus } from './engine';
 
@@ -49,6 +49,30 @@ export function ghostPlayer(t: PartyTitle, now: () => number = Date.now): PartyP
   };
   return { pos: cur, playing: () => playing, play: () => set(cur(), true), pause: () => set(cur(), false), seek: (s) => set(s, playing), title: () => t };
 }
+
+// The party this tab is in, for a reload of the same tab only: kept in sessionStorage, so it is gone when the tab closes
+// or the party is left. Nothing about a party (chat, members, keys) outlives it on this device.
+const TAB_KEY = 'evsiu.party';
+const tab = {
+  get(): PartyInvite | null {
+    try {
+      const raw = globalThis.sessionStorage?.getItem(TAB_KEY);
+      return raw ? (JSON.parse(raw) as PartyInvite) : null;
+    } catch {
+      return null;
+    }
+  },
+  set(inv: PartyInvite | null) {
+    try {
+      if (inv) globalThis.sessionStorage?.setItem(TAB_KEY, JSON.stringify(inv));
+      else globalThis.sessionStorage?.removeItem(TAB_KEY);
+    } catch {
+      /* storage unavailable: a reload leaves the party */
+    }
+  },
+};
+// (older builds kept it in localStorage: cleared)
+remove('party.invite');
 
 const idle: PartyPlayer = {
   pos: () => 0,
@@ -117,7 +141,7 @@ class PartyHub {
       remote: !!o.remote,
     });
     this.engine = engine;
-    save('party.invite', invite);
+    tab.set(invite);
     this.set({ invite, code: encodeInvite(invite), status: 'connecting', members: [...engine.members.values()], lines: [], waiting: [], unread: 0, remote: !!o.remote });
     engine.start();
   }
@@ -178,14 +202,21 @@ class PartyHub {
   leave(): void {
     this.engine?.stop();
     this.engine = null;
-    remove('party.invite');
+    tab.set(null);
+    try {
+      globalThis.sessionStorage?.removeItem('party.pending');
+    } catch {
+      /* none */
+    }
     if (this.view.remote) this.player = null; // (a real player stays attached: it may be about to host or join another)
     this.set({ invite: null, code: null, status: 'off', members: [], lines: [], waiting: [], unread: 0, remote: false });
   }
   /** after a reload: the party this browser was in, while its invite is valid */
   saved(): PartyInvite | null {
-    const inv = load<PartyInvite | null>('party.invite', null);
-    return inv && inv.x > Date.now() ? inv : null;
+    const inv = tab.get();
+    if (inv && inv.x > Date.now()) return inv;
+    if (inv) tab.set(null); // expired: nothing left behind
+    return null;
   }
 }
 

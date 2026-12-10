@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { chatMedia, gifSrc, gifToken, gifUrlOk, STICKERS, stickerToken } from '../../shared/partyMedia';
 import { PARTY } from '../../shared/party';
 import { parseKlipy, PartyGifs } from '../../server/src/party/gifs';
+import { redactUrl } from '../../server/src/security/hardening';
+import { PartyRoom } from '../../relay/worker';
 
 const F = 'https://static.klipy.com/ii/abc/12/ab/xyz.webp';
 
@@ -77,5 +79,45 @@ describe('KLIPY search through the server', () => {
     await g.file('https://static.klipy.com/b.webp'); // pushes the first out of the 6-byte cache
     await g.file(F);
     expect(calls).toBe(5);
+  });
+});
+
+describe('nothing of a party is kept after it', () => {
+  it('GIFs leave the server RAM after the TTL', async () => {
+    let t = 0;
+    const g = new PartyGifs({ key: 'KEY123456', customerId: 'x', ttlMs: 1000, now: () => t, fetch: (async () => new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/webp' } })) as unknown as typeof fetch });
+    await g.file(F);
+    expect(g.cached).toBe(1);
+    t = 5000;
+    await g.file('https://static.klipy.com/other.webp');
+    expect(g.cached).toBe(1);
+    g.clear();
+    expect(g.cached).toBe(0);
+  });
+  it('GIF searches and picks are never written to the request log', () => {
+    expect(redactUrl('/api/party/gifs?q=my%20secret%20search&page=1')).toBe('/api/party/gifs?[redacted]');
+    expect(redactUrl(`/api/party/gif?u=${encodeURIComponent(F)}`)).toBe('/api/party/gif?[redacted]');
+  });
+  it('the relay room forgets its counter when the last member leaves', async () => {
+    const store = new Map<string, unknown>();
+    const sockets: object[] = [];
+    const state = {
+      acceptWebSocket: (ws: object) => sockets.push(ws),
+      getWebSockets: () => sockets as never[],
+      storage: { get: async (k: string) => store.get(k), put: async (k: string, v: unknown) => void store.set(k, v), deleteAll: async () => store.clear() },
+      blockConcurrencyWhile: async <T,>(fn: () => Promise<T>) => fn(),
+    };
+    const room = new PartyRoom(state as never);
+    await Promise.resolve();
+    expect(store.get('seq')).toBe(50);
+    const ws = (id: string) => ({ send: () => undefined, close: () => undefined, serializeAttachment: () => undefined, deserializeAttachment: () => ({ id, joinedAt: 0, tokens: 0, refilledAt: 0, strikes: 0 }) });
+    const a = ws('a');
+    const b = ws('b');
+    sockets.push(a, b);
+    await room.webSocketClose(a as never);
+    expect(store.size).toBe(1); // b is still there
+    sockets.splice(0, 1);
+    await room.webSocketClose(b as never);
+    expect(store.size).toBe(0);
   });
 });

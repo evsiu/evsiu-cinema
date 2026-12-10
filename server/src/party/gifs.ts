@@ -44,10 +44,11 @@ export function parseKlipy(body: unknown): { gifs: GifResult[]; more: boolean } 
 const TYPES = /^image\/(webp|gif)$/;
 
 export class PartyGifs {
-  private cache = new Map<string, { type: string; body: Buffer }>();
+  /** RAM only, a short while: nothing of a party is kept after it (Edison, 10 Dec) */
+  private cache = new Map<string, { type: string; body: Buffer; at: number }>();
   private bytes = 0;
   constructor(
-    private o: { key: string; fetch: typeof fetch; base?: string; customerId: string; cacheBytes?: number },
+    private o: { key: string; fetch: typeof fetch; base?: string; customerId: string; cacheBytes?: number; ttlMs?: number; now?: () => number },
   ) {}
 
   async search(q: string, page: number): Promise<{ gifs: GifResult[]; more: boolean }> {
@@ -66,6 +67,7 @@ export class PartyGifs {
   /** one GIF file, from the RAM cache or KLIPY */
   async file(url: string): Promise<{ type: string; body: Buffer }> {
     if (!gifUrlOk(url)) throw new HttpError(400, 'Not a GIF link');
+    this.sweep();
     const hit = this.cache.get(url);
     if (hit) {
       this.cache.delete(url);
@@ -78,7 +80,7 @@ export class PartyGifs {
     if (Number(r.headers.get('content-length') ?? 0) > GIF_MAX_BYTES) throw new HttpError(413, 'That GIF is too big');
     const body = Buffer.from(await r.arrayBuffer());
     if (body.length > GIF_MAX_BYTES) throw new HttpError(413, 'That GIF is too big');
-    const out = { type, body };
+    const out = { type, body, at: this.now() };
     this.cache.set(url, out);
     this.bytes += body.length;
     const cap = this.o.cacheBytes ?? 24 * 1024 * 1024;
@@ -88,6 +90,29 @@ export class PartyGifs {
       this.bytes -= v.body.length;
     }
     return out;
+  }
+
+  private now() {
+    return (this.o.now ?? Date.now)();
+  }
+  /** GIFs older than the TTL (30 min) leave RAM; a timer also empties it when nobody asks for a while */
+  private sweep() {
+    const old = this.now() - (this.o.ttlMs ?? 30 * 60_000);
+    for (const [k, v] of this.cache) {
+      if (v.at >= old) continue;
+      this.cache.delete(k);
+      this.bytes -= v.body.length;
+    }
+    clearTimeout(this.idle);
+    if (this.cache.size) this.idle = setTimeout(() => this.clear(), this.o.ttlMs ?? 30 * 60_000).unref?.();
+  }
+  private idle: ReturnType<typeof setTimeout> | undefined;
+  clear() {
+    this.cache.clear();
+    this.bytes = 0;
+  }
+  get cached(): number {
+    return this.cache.size;
   }
 }
 
