@@ -39,7 +39,25 @@ export function resolveItemAhead(source: CinemaSource, titleId: string, reason: 
   return send(source, { titleId, reason });
 }
 
+/** films whose page-dwell fetch was sent in this tab (one ask per film per 30 min; the server caps per profile per hour) */
+const dwellMemo = new ResolveMemo(30 * 60_000);
+/** Edison (10 Dec 2026): a film page open this long starts the film's fetch, so Play finds it on its way */
+export const PAGE_DWELL_MS = 5000;
+
+/**
+ * A film page that has been open PAGE_DWELL_MS: start the film's fetch (films only; one that is out and not on the NAS). Returns whether
+ * it asked. Shows are never fetched this way.
+ */
+export function dwellFetchTitle(source: CinemaSource, t: TitleDetail): boolean {
+  if (t.kind !== 'movie' || !source.dwellFetch) return false;
+  const target = titleTarget(t, 'title-open');
+  if (!target || !dwellMemo.fresh(target)) return false;
+  source.dwellFetch(target.titleId);
+  return true;
+}
+
 /** tests: forget what was asked */
 export function resetResolveMemo(): void {
   memo.clear();
+  dwellMemo.clear();
 }

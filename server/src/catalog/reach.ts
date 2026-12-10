@@ -7,7 +7,7 @@
 //   census   each stratum's size from TMDB discover's total_results. TMDB pages stop at 500 (10,000 results), so a stratum is
 //            split by release date into leaves of at most 10,000; a random title is then a leaf picked by its size, a random
 //            page of it and a random result on that page (uniform over the stratum). Re-counted weekly.
-//   sample   a few titles a day (INDEXER_CAP_STATS, default 30), paid from its own slice of the shared indexer budget (lowest
+//   sample   a few titles a day (INDEXER_CAP_STATS, default 30; a one-off burst of up to WARMUP_DAILY until the first figure), paid from its own slice of the shared indexer budget (lowest
 //            priority, keeps the 30 % reserve, yields while a person is fetching; the rails' checks have their own cap). A title on the NAS counts as available without asking.
 //            Answers are kept 120 days in the state DB, so a restart keeps the sample.
 //   estimate Σ stratum size × share found; the 95 % range from the binomial variance of each stratum. "ready" once every tier
@@ -23,8 +23,8 @@ export interface ReachTitle {
 export interface ReachDeps {
   /** TMDB discover: total_results and one page of results (TMDB parameter names) */
   discover(kind: ReachKind, params: Record<string, string | number>, page: number): Promise<{ totalResults: number; results: ReachTitle[] }>;
-  /** true: an indexer has it · false: none does · undefined: could not ask now (not recorded) */
-  check(kind: ReachKind, t: ReachTitle): Promise<boolean | undefined>;
+  /** true: an indexer has it · false: none does · undefined: could not ask now (not recorded). `cap`: today's allowance */
+  check(kind: ReachKind, t: ReachTitle, cap: number): Promise<boolean | undefined>;
   /** already on the NAS (counts as available, costs nothing) */
   onNas(kind: ReachKind, tmdbId: number): Promise<boolean>;
   store: { load(): { key: string; value: string; at: number }[]; save(key: string, value: string, at: number): void };
@@ -43,6 +43,9 @@ const DAY = 86_400_000;
 const CENSUS_MS = 7 * DAY;
 const SAMPLE_MS = 120 * DAY;
 export const MIN_PER_TIER = 8;
+/** until every tier has MIN_PER_TIER answers the first figure is the goal: one short burst (8 tiers x 8 = 64 checks, about an hour at
+ * one check a minute), then the steady daily allowance */
+export const WARMUP_DAILY = 72;
 /** earliest release date asked about (films from 1874 exist; television from 1928) */
 const START: Record<ReachKind, string> = { movie: '1870-01-01', show: '1925-01-01' };
 const dateKey: Record<ReachKind, string> = { movie: 'primary_release_date', show: 'first_air_date' };
@@ -185,13 +188,14 @@ export class Reach {
       await this.buildCensus();
       const c = this.census?.c;
       if (!c) return 'idle';
-      if (this.sampledToday() >= (this.d.dailySamples ?? 30)) return 'idle';
+      const cap = this.allowance();
+      if (this.sampledToday() >= cap) return 'idle';
       const s = this.nextStratum(c);
       if (!s) return 'idle';
       const sk = stratumKey(s.kind, s.tier);
       const t = await this.pick(s.kind, s.tier, c[sk]!);
       if (!t || this.samples.get(sk)?.has(t.id)) return 'skipped';
-      const ok = (await this.d.onNas(s.kind, t.id)) ? true : await this.d.check(s.kind, t);
+      const ok = (await this.d.onNas(s.kind, t.id)) ? true : await this.d.check(s.kind, t, cap);
       if (ok === undefined) return 'skipped';
       const at = this.now();
       this.record(sk, t.id, ok, at);
@@ -203,6 +207,22 @@ export class Reach {
     } finally {
       this.sampling = false;
     }
+  }
+
+  /** every tier of both kinds has enough answers for a figure */
+  warm(): boolean {
+    const c = this.census?.c;
+    if (!c) return false;
+    for (const kind of KINDS)
+      for (let tier = 0; tier < TIERS.length; tier++)
+        if ((c[stratumKey(kind, tier)]?.total ?? 0) > 0 && (this.samples.get(stratumKey(kind, tier))?.size ?? 0) < MIN_PER_TIER) return false;
+    return true;
+  }
+
+  /** checks allowed in a rolling day: the warm-up burst until the first figure, then the steady allowance */
+  allowance(): number {
+    const steady = this.d.dailySamples ?? 30;
+    return this.warm() ? steady : Math.max(steady, WARMUP_DAILY);
   }
 
   /** how many titles of `kind` can be watched (`floor`: what the NAS holds, the estimate never goes below it); null before the first census */

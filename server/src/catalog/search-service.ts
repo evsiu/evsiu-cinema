@@ -24,6 +24,7 @@ import type { JellyfinAdapter } from '../upstream/jellyfin';
 import type { SeerrClient, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvResult } from '../upstream/seerr';
 import { fromJellyfin, tmdbImg, tmdbPersonId } from './map';
 import { withTimeout } from '../speed';
+import { span } from '../trace';
 import type { TmdbIndex } from './tmdbindex';
 import type { Spelling } from './spelling';
 import { allowedTypos, editDistance, fuzzyScore } from '../../../shared/search/fuzzy';
@@ -310,7 +311,7 @@ const warmPage = (src: Source, page: number): Promise<SeerrPage<SeerrResult> | n
   src.early ??= new Map();
   let p = src.early.get(page);
   if (!p) {
-    p = withTimeout(src.fetch(page), 5000, null as SeerrPage<SeerrResult> | null);
+    p = withTimeout(span(`up.${src.kind}`, () => src.fetch(page)), 5000, null as SeerrPage<SeerrResult> | null);
     src.early.set(page, p);
   }
   return p;
@@ -321,7 +322,7 @@ const takePage = (src: Source, page: number): Promise<SeerrPage<SeerrResult> | n
     src.early!.delete(page);
     return p;
   }
-  return withTimeout(src.fetch(page), 5000, null as SeerrPage<SeerrResult> | null);
+  return withTimeout(span(`up.${src.kind}`, () => src.fetch(page)), 5000, null as SeerrPage<SeerrResult> | null);
 };
 interface Pool {
   at: number;
@@ -534,8 +535,8 @@ export class SearchService {
     if (!themes.length && rawQuery.trim().length >= 3 && cq.clauses.length && !entity?.service) {
       // bounded like every other upstream read: a slow Seerr lookup costs the catalogue, never the answer
       const [kw, co] = await Promise.all([
-        withTimeout(cs.searchKeyword(rawQuery, s.seerrUserId).catch(() => null), 2500, null),
-        entity ? null : withTimeout(cs.searchCompany(rawQuery, s.seerrUserId).catch(() => null), 2500, null),
+        withTimeout(span('up.keyword', () => cs.searchKeyword(rawQuery, s.seerrUserId)).catch(() => null), 2500, null),
+        entity ? null : withTimeout(span('up.company', () => cs.searchCompany(rawQuery, s.seerrUserId)).catch(() => null), 2500, null),
       ]);
       const kwId = pickNamed(kw?.results, rawQuery);
       // a studio's catalogue only for its own name (exact, or the name with "Studio(s) / Pictures / Films / Entertainment" around it), never a
@@ -696,7 +697,7 @@ export class SearchService {
             const real = media.filter((r) => !(r as { adult?: boolean }).adult && (src.qualifies || !!r.posterPath || ((r as { voteCount?: number }).voteCount ?? 0) >= 3));
             const fixed = real.map((r) => ({ ...r, mediaType: (r as { mediaType?: string }).mediaType ?? (src.media === 'tv' ? 'tv' : 'movie') })) as (SeerrMovieResult | SeerrTvResult)[];
             let j = 0;
-            for (const t of await this.p.mapSeerr(fixed)) {
+            for (const t of await span('map', () => this.p.mapSeerr(fixed))) {
               addTitle(pool, t, src, ((g.page ?? 1) - 1) * 20 + j++);
               // a data-backed list (keyword / studio / theme) teaches the speller real titles; a fuzzy text search would teach it typos
               if (src.qualifies) this.p.spelling?.learn(t.title, t.popularity);
@@ -734,9 +735,9 @@ export class SearchService {
       const inflight = this.inflight.get(ck);
       if (inflight) return (await inflight) as Pool;
       const mk = (async () => {
-        const { sources, unresolved } = await make();
+        const { sources, unresolved } = await span('pool.sources', make);
         const p: Pool = { at: this.now(), sources, titles: new Map(), people: [], pagesRead: 0, unresolved };
-        await Promise.all([this.readPages(p, this.stepPages(p, need)), after?.(p).catch(() => undefined)]);
+        await Promise.all([span('pool.read', () => this.readPages(p, this.stepPages(p, need))), after ? span('pool.after', () => after(p)).catch(() => undefined) : undefined]);
         // every upstream read timed out or failed: a slow moment, not an empty theme. Answer with what there is but never keep it for ten minutes (the next ask reads again).
         if (!p.pagesRead && !p.titles.size && sources.length) return p;
         this.pools.set(ck, p);
@@ -748,7 +749,7 @@ export class SearchService {
     }
     // Load more past what has been read: read further upstream pages until `need` titles exist or nothing is left
     for (let guard = 0; guard < 4 && pool.titles.size < need && pool.sources.some((x) => !x.done); guard++) {
-      if (!(await this.readPages(pool, this.stepPages(pool, need)))) break;
+      if (!(await span('pool.more', () => this.readPages(pool, this.stepPages(pool, need))))) break;
     }
     return pool;
   }
@@ -834,7 +835,7 @@ export class SearchService {
       // one word that is only an obscure person's name ("casablanca"): a title search, never that stranger's credits
       return one ? null : person?.by ?? null;
     };
-    const [isTitle, by] = await Promise.all([titleGuard, resolveResidual()]);
+    const [isTitle, by] = await Promise.all([span('facet.title', () => titleGuard), span('facet.words', resolveResidual)]);
     let spec: FacetSpec | null = null;
     // a title and one year ("casablanca 1942", "heat 1995"): the title's own search (catalog.ts titleYear), unless the words name a person or a franchise
     const titleAndYear = !!res && intent.yearFrom !== undefined && intent.yearFrom === intent.yearTo && !intent.strong && by?.type !== 'person' && by?.type !== 'entity';
@@ -978,7 +979,7 @@ export class SearchService {
     const pageSize = Math.max(10, Math.min(120, Math.floor(q.pageSize ?? 60)));
     const text = (q.q ?? '').trim().slice(0, 200);
     const i = f.intent;
-    const lib = await this.library(s);
+    const lib = await span('library', () => this.library(s));
     const by = f.by;
     const key = `facet:${JSON.stringify({ g: i.genres, a: i.anyGenres, t: i.tvGenres, o: i.origins.map((o) => o.id), k: i.kind, y: [i.yearFrom, i.yearTo], r: [i.minRuntime, i.maxRuntime], s: i.sort, by: by && { t: by.type, id: by.type === 'entity' ? by.entity.id : by.type === 'keyword' ? by.ids : by.id } })}`;
     const after = async (p: Pool): Promise<void> => {
@@ -1077,8 +1078,8 @@ export class SearchService {
     // a title TMDB matched by a name the page does not show (a translation, "la chica del tren"; "agents of shield" for S.H.I.E.L.D.) is a
     // real answer: only a page with no title match near the top (Coco only by its cast and plot) tries fewer words
     if (pg.items.slice(0, 5).some((t) => pg.why?.[t.id]?.includes('title'))) return pg;
-    const sub = await this.shorter(s, q);
-    if (!sub) return pg.total ? pg : ((await this.sentence(s, q).catch(() => null)) ?? pg);
+    const sub = await span('shorter', () => this.shorter(s, q));
+    if (!sub) return pg.total ? pg : ((await span('sentence', () => this.sentence(s, q)).catch(() => null)) ?? pg);
     // the shorter words found what the full ones already lead with ("the man from uncle"): keep the typed words
     const lead = new Set(pg.items.slice(0, 5).map((t) => t.id));
     return pg.total && sub.items[0] && lead.has(sub.items[0].id) ? pg : sub;
@@ -1147,10 +1148,10 @@ export class SearchService {
     // the library's own "did you mean" (a word no library title has) only when the words found next to nothing
     const quiet = (pg: SearchPage): SearchPage => (pg.didYouMean && pg.total >= 3 ? { ...pg, didYouMean: undefined } : pg);
     if (!sp || q.theme || q.exact || text.length < 3 || matchEntity(text)) return quiet(await this.searchOnce(s, q));
-    await sp.ready();
+    await span('spell.ready', () => sp.ready());
     const fix = sp.dict.correct(text);
     if (!fix || fold(fix.text) === fold(text)) return quiet(await this.searchOnce(s, q));
-    const [orig, alt] = await Promise.all([this.searchOnce(s, q), this.searchOnce(s, { ...q, q: fix.text }).catch(() => null)]);
+    const [orig, alt] = await Promise.all([this.searchOnce(s, q), span('spell.alt', () => this.searchOnce(s, { ...q, q: fix.text })).catch(() => null)]);
     if (!alt) return quiet(orig);
     const bo = SearchService.best(orig, text);
     const ba = SearchService.best(alt, fix.text);
@@ -1197,7 +1198,11 @@ export class SearchService {
     return { pop: best, id };
   }
 
-  private async searchOnce(s: SearchSession, q: SearchQuery): Promise<SearchPage> {
+  private searchOnce(s: SearchSession, q: SearchQuery): Promise<SearchPage> {
+    return span('once', () => this.searchOnceNow(s, q));
+  }
+
+  private async searchOnceNow(s: SearchSession, q: SearchQuery): Promise<SearchPage> {
     const page = Math.max(1, Math.floor(q.page ?? 1));
     const pageSize = Math.max(10, Math.min(120, Math.floor(q.pageSize ?? 60)));
     const theme = q.theme ? themeById(q.theme) : undefined;
@@ -1215,7 +1220,7 @@ export class SearchService {
     // a theme's whole list only when the theme is what was asked for ("christmas movies", "time travel"), never for one word of a title:
     // "karate kid" is not the Kids theme (it put Inside Out 2 and Percy Jackson under "In your library")
     const themes = theme ? [theme] : cq.themes.filter((h) => h.score >= 0.8 || cq.themes.length === 1).map((h) => h.theme).filter((t) => !(s.profile.isKids && t.kids === false) && themeCovers(t, text));
-    const lib = await this.library(s);
+    const lib = await span('library', () => this.library(s));
     // 1) library hits (the whole library, every field)
     let libHits = lib.index.search(cq, { prefix: !theme && !entity });
     // "most of the words" (a relaxed match) only when no title anywhere has them all: "war dogs" is War Dogs, not every war film on the NAS
@@ -1231,7 +1236,7 @@ export class SearchService {
     };
     // "On the NAS" lists library titles only, but a library title that belongs by TMDB's data (a keyword-only Christmas film) still counts:
     // the lists already read for this query are used (never fetched just for this filter, so it stays instant)
-    const pool = !wantRemote || !(theme || cq.clauses.length) ? null : q.where === 'nas' ? this.peekPool(s, key) : await this.pool(s, key, () => this.buildSources(s, cq, themes, theme ? '' : text, genre, entity), needRemote, after);
+    const pool = !wantRemote || !(theme || cq.clauses.length) ? null : q.where === 'nas' ? this.peekPool(s, key) : await span('pool', () => this.pool(s, key, () => this.buildSources(s, cq, themes, theme ? '' : text, genre, entity), needRemote, after));
     // a person named exactly ("tom hanks"): their films and series lead (TMDB credits), then what else the words find
     // or the famous person TMDB itself answers the words with ("nolan", "denzel", "leo dicaprio", "tom han"): the same, with their card on top
     const fp = pool?.firstPerson ? pool.people.find((p) => p.tmdbId === pool.firstPerson) : undefined;
@@ -1242,7 +1247,9 @@ export class SearchService {
       const who = leadPerson ?? exactP;
       const pk = `person:${who?.tmdbId}`;
       if (who?.tmdbId && !pool.unresolved.includes(pk)) {
-        const ts = await withTimeout(this.p.personTitles(s, who.tmdbId), 6000, [] as TitleSummary[]);
+        const pt = this.p.personTitles;
+        const tid = who.tmdbId;
+        const ts = await withTimeout(span('person', () => pt(s, tid)), 6000, [] as TitleSummary[]);
         if (ts.length) {
           SearchService.lead(pool, ts);
           pool.unresolved.push(pk); // marks the pool as enriched (kept with it for ten minutes)

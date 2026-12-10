@@ -184,6 +184,8 @@ export interface PreviewStatus {
   kind: 'youtube' | 'local' | 'none';
   state?: 'ready' | 'pending' | 'failed' | 'idle';
   height?: number;
+  /** the clip's video codec: avc1 (H.264) or vp09 (VP9, only when the app said this device decodes it smoothly) */
+  codec?: 'avc1' | 'vp09';
   /** where in the trailer the clip starts (s) — past the studio logos */
   startSec?: number;
   durationSec?: number;
@@ -1293,7 +1295,8 @@ export interface CinemaSource {
   /** round 9 (UI): the title's trailer for previews (GET /api/trailer/:kind/:id); optional — absent = none */
   getTrailer?(kind: TitleKind, id: string): Promise<TrailerRef | null>;
   /** round 11 (UI): is the server-direct preview clip ready? (GET /api/preview/:kind/:id/status; asking kicks its resolution) */
-  getPreviewStatus?(kind: TitleKind, id: string, opts?: { prebuffer?: boolean }): Promise<PreviewStatus | null>;
+  /** need / vp9: the device-pixel height the picture covers and the tallest VP9 the device decodes well (the server picks the rung) */
+  getPreviewStatus?(kind: TitleKind, id: string, opts?: { prebuffer?: boolean; need?: number; vp9?: number }): Promise<PreviewStatus | null>;
   getPerson(id: string): Promise<Person>;
   /** who they work with most among the titles on the NAS (lazy: the page asks after it has painted) */
   getPersonCollaborators(id: string): Promise<PersonCollaborator[]>;
@@ -1395,6 +1398,8 @@ export interface CinemaSource {
   hintPlay?(titleId: string, episodeId?: string): void;
   /** resolve-ahead: the BFF searches and verifies a release for what is about to be played; nothing is fetched (live mode; the demo records it) */
   resolveAhead?(titleId: string, reason: 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list', episodeId?: string): void;
+  /** a film page has been open a few seconds: start its fetch now, so Play finds it on its way (fire and forget; the server decides) */
+  dwellFetch?(titleId: string): void;
   /** the BFF's origin when it differs from the page's (packaged TV app): the player preconnects to it on the Play dwell */
   readonly streamOrigin?: string;
 

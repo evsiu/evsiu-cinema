@@ -34,10 +34,11 @@ import { PLAYER_VOLUME_KEY, playbackVolume, resolvePreviewVolume } from '../../.
 import { Art } from './art';
 import { attachStream, needsHlsJs } from '../player/hls';
 import { inputIsTouch } from '../nav/railReveal';
+import { noteVp9Failed, previewWant, type PreviewSurface } from './previewQuality';
 
 /** the zoom the last trailer needed: a new clip starts with it already applied, so no zoom is ever seen happening */
 
-export type PreviewSrc = { kind: 'file'; url: string } | { kind: 'local' } | { kind: 'direct'; url: string; startSec: number; height: number; clipSec: number } | { kind: 'youtube'; key: string };
+export type PreviewSrc = { kind: 'file'; url: string } | { kind: 'local' } | { kind: 'direct'; url: string; startSec: number; height: number; clipSec: number; codec?: 'avc1' | 'vp09' } | { kind: 'youtube'; key: string };
 
 // ---------- timing (ms unless noted) ----------
 /** a pointer resting this long on a card starts fetching its preview status */
@@ -120,15 +121,17 @@ function trailerFor(source: CinemaSource, t: TitleSummary): Promise<TrailerRef |
 }
 
 const statusCache = new Map<string, { p: Promise<PreviewStatus | null>; at: number; ready?: boolean; prebuffer: boolean }>();
-/** the server-direct clip's status: a ready answer is reused for 60 s, a not-ready one for 3 s (the server is resolving) */
-function previewStatusFor(source: CinemaSource, t: TitleSummary, prebuffer = false): Promise<PreviewStatus | null> {
+/** the server-direct clip's status: a ready answer is reused for 60 s, a not-ready one for 3 s (the server is resolving).
+ *  Per surface: a tile panel and the full-width hero / title backdrop get different rungs (previewQuality.ts). */
+function previewStatusFor(source: CinemaSource, t: TitleSummary, prebuffer = false, surface: PreviewSurface = 'full'): Promise<PreviewStatus | null> {
   if (!source.getPreviewStatus) return Promise.resolve(null);
-  const k = `${t.kind}:${t.id}`;
+  const ask = source.getPreviewStatus.bind(source);
+  const k = `${t.kind}:${t.id}:${surface}`;
   const hit = statusCache.get(k);
   const age = hit ? Date.now() - hit.at : Infinity;
   if (hit && (hit.ready === undefined || (hit.ready ? age < 60_000 : age < 3000)) && (!prebuffer || hit.prebuffer || hit.ready === false)) return hit.p;
   const e: { p: Promise<PreviewStatus | null>; at: number; ready?: boolean; prebuffer: boolean } = { p: Promise.resolve(null), at: Date.now(), prebuffer };
-  e.p = source.getPreviewStatus(t.kind, t.id, { prebuffer }).then(
+  e.p = previewWant(surface).then((w) => ask(t.kind, t.id, { prebuffer, need: w.need, vp9: w.vp9 })).then(
     (st) => ((e.ready = !!st?.ready), st),
     (err) => {
       e.ready = false;
@@ -142,20 +145,20 @@ function previewStatusFor(source: CinemaSource, t: TitleSummary, prebuffer = fal
 }
 
 /** what plays for this title, in the source order above (null: nothing — the artwork stays) */
-async function resolvePreview(source: CinemaSource, t: TitleSummary, prebuffer = false): Promise<PreviewSrc | null> {
+async function resolvePreview(source: CinemaSource, t: TitleSummary, prebuffer = false, surface: PreviewSurface = 'full'): Promise<PreviewSrc | null> {
   if (t.preview) return { kind: 'file', url: t.preview };
   if (t.trailer?.kind === 'local') return { kind: 'local' };
-  let st = await previewStatusFor(source, t, prebuffer);
+  let st = await previewStatusFor(source, t, prebuffer, surface);
   // the server is still cutting this title's clip: give it a few seconds before falling back to the YouTube frame (whose
   // buffering / title chrome is what showed as a flicker, and which plays nowhere the YouTube site is blocked)
   for (let i = 0; i < (nativeTv() ? 6 : 3) && st && !st.ready && st.state === 'pending' && st.kind === 'youtube'; i++) {
     await new Promise((r) => setTimeout(r, 2200));
-    st = await previewStatusFor(source, t, true);
+    st = await previewStatusFor(source, t, true, surface);
   }
   if (st) {
     if (st.kind === 'local') return { kind: 'local' };
     if (st.kind === 'none') return null;
-    if (st.ready && st.url) return { kind: 'direct', url: st.url, startSec: st.startSec ?? 0, height: st.height ?? 0, clipSec: st.clipSec ?? 60 };
+    if (st.ready && st.url) return { kind: 'direct', url: st.url, startSec: st.startSec ?? 0, height: st.height ?? 0, clipSec: st.clipSec ?? 60, codec: st.codec };
   }
   // not ready on the server (or an older server / the mock): the trailer itself
   const tr = await trailerFor(source, t);
@@ -165,9 +168,9 @@ async function resolvePreview(source: CinemaSource, t: TitleSummary, prebuffer =
   return null;
 }
 /** hover intent / settled focus: warm the caches so the decision is ready when the player is created */
-export function prefetchPreview(source: CinemaSource | null, t: TitleSummary, prebuffer = false): void {
+export function prefetchPreview(source: CinemaSource | null, t: TitleSummary, prebuffer = false, surface: PreviewSurface = 'full'): void {
   if (!source) return;
-  void resolvePreview(source, t, prebuffer).catch(() => null);
+  void resolvePreview(source, t, prebuffer, surface).catch(() => null);
 }
 
 // ---------- where a preview was (the title page continues from the same moment) ----------
@@ -321,10 +324,12 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
   /** where this run continues from (trailer time, s): the last preview of this title, moments ago */
   const resumeAt = useRef(previewPosition(t.id));
   const [ttff, setTtff] = useState<number | null>(null);
+  /** the tile panel or the full-width backdrop (hero, title page): sets the picture size asked for */
+  const surface: PreviewSurface = /\btile-trailer\b/.test(className) ? 'tile' : 'full';
 
   useEffect(() => {
     let alive = true;
-    void resolvePreview(source, t).then(
+    void resolvePreview(source, t, false, surface).then(
       (s) => {
         if (!alive) return;
         srcAt.current = performance.now();
@@ -631,6 +636,14 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
   const buffering = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(buffering.current), []);
   const onVideoError = () => {
+    // a VP9 clip this engine said it plays but can't: H.264 from now on (this device), and this run asks again at once
+    if (src?.kind === 'direct' && src.codec === 'vp09') {
+      debug('VP9 clip failed — H.264 from now on', { title: t.title });
+      noteVp9Failed();
+      statusCache.clear();
+      void resolvePreview(source, t, false, surface).then((s) => (s ? (setVideoUrl(null), setSrc(s)) : giveUp('direct clip failed')));
+      return;
+    }
     // the server clip failed (busy, URLs expired): the YouTube embed once, where allowed
     if (src?.kind === 'direct' && youtubeAllowed()) {
       void trailerFor(source, t).then((tr) => {
@@ -928,7 +941,7 @@ export function tileDwell(el: HTMLElement | null, t: TitleSummary, byFocus = fal
 function armTile(el: HTMLElement, t: TitleSummary, byFocus: boolean, since: number) {
   if (tileSource && previewsAllowed(tileAutoplay)) {
     const src = tileSource;
-    tileIntent = setTimeout(() => prefetchPreview(src, t, byFocus), byFocus ? TILE_PREBUFFER_MS : HOVER_INTENT_MS);
+    tileIntent = setTimeout(() => prefetchPreview(src, t, byFocus, 'tile'), byFocus ? TILE_PREBUFFER_MS : HOVER_INTENT_MS);
   }
   tileTimer = setTimeout(() => {
     tilePending = null;
@@ -1019,7 +1032,7 @@ export function TilePreviewLayer() {
       if (!lite()) return setOk(true);
       let alive = true;
       setOk(false);
-      void resolvePreview(source, tile.t).then((s) => alive && setOk(!!s));
+      void resolvePreview(source, tile.t, false, 'tile').then((s) => alive && setOk(!!s));
       return () => {
         alive = false;
       };

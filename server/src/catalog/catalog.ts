@@ -70,6 +70,7 @@ import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } fr
 import { Reach } from './reach';
 import { TmdbLogos } from '../images/logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from '../speed';
+import { span } from '../trace';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from '../pipeline/episodeget';
 import { ArrTruth, type TruthIndex } from '../arr/arrtruth';
 import { isUnreleased, tmdbUnreleased, unreleasedFrom } from '../../../shared/release-gate';
@@ -477,16 +478,20 @@ export class LiveCatalog {
             }).filter((x) => x.title),
           };
         },
-        check: (kind, t) => this.findable.check({ kind, tmdbId: t.id, title: t.title, year: t.year ?? 0 }, 'stats'),
+        check: (kind, t, cap) => this.findable.check({ kind, tmdbId: t.id, title: t.title, year: t.year ?? 0 }, 'stats', cap),
         onNas: async (kind, id) => (await this.tmdbIndex()).has(`${kind === 'movie' ? 'movie' : 'tv'}:${id}`),
         store: { load: () => this.state.kvAll('reach'), save: (k, v, at) => this.state.kvPut('reach', k, v, at) },
         dailySamples: envNum(process.env, 'INDEXER_CAP_STATS', 30),
         log: (m, d) => console.info(`[${m}]`, JSON.stringify(d ?? {})),
       });
       if (process.env.NODE_ENV !== 'test' && !process.env.VITEST && process.env.STATS_REACH !== 'off') {
-        const tick = () => void this.reach?.step().catch(() => undefined);
-        setTimeout(tick, 3 * 60_000).unref();
-        setInterval(tick, 20 * 60_000).unref();
+        // a check a minute until the first figure (about an hour), then one every 20 minutes
+        const tick = (): void => {
+          void (this.reach?.step() ?? Promise.resolve())
+            .catch(() => undefined)
+            .finally(() => setTimeout(tick, this.reach?.warm() ? 20 * 60_000 : 60_000).unref());
+        };
+        setTimeout(tick, 60_000).unref();
       }
     }
     this.wanted.onNote = markWanted;
@@ -1705,12 +1710,12 @@ export class LiveCatalog {
   // ---------- search ----------
   async search(s: Session, q: string): Promise<SearchResults> {
     const parsed = parseQuery(q);
-    const facets = q.trim().length >= 2 ? await this.searchSvc.facetSpec(s, q.trim()).catch(() => null) : null;
+    const facets = q.trim().length >= 2 ? await span('facet', () => this.searchSvc.facetSpec(s, q.trim())).catch(() => null) : null;
     if (facets || (!isStructured(parsed) && q.trim().length >= 1)) {
       // plain words, themes, genres, "horror movies" ...: the v2 pipeline (whole library, every field, obtainable titles, themes), as many as one answer carries
       // the words as typed: facets were read above, and stripping a mood word off a title broke "the dark knight" into Crime · Thriller · "knight"
       const text = q;
-      const pg = await this.searchPage(s, { q: text, kind: facets ? undefined : parsed.kind, where: parsed.where, pageSize: LEGACY_SEARCH_MAX });
+      const pg = await span('page', () => this.searchPage(s, { q: text, kind: facets ? undefined : parsed.kind, where: parsed.where, pageSize: LEGACY_SEARCH_MAX }));
       const art = (xs: TitleSummary[]) => xs.map((t, i) => (i < 24 ? this.withLogo(t) : t));
       const top = pg.top?.type === 'title' ? { ...pg.top, title: this.withLogo(pg.top.title) } : pg.top;
       const topId = top?.type === 'title' ? top.title.id : '';
@@ -1735,7 +1740,7 @@ export class LiveCatalog {
         // facets first ("kdrama", "90s action", "tom hanks comedies"): one TMDB list under all of them, paged like any search. Words that may
         // be either ("the dark knight", "heat 1995") start the title search beside the check, so a title costs one round of lookups, not two
         if (!q.exact) {
-          const specP = this.searchSvc.facetSpec(s, text).catch(() => null);
+          const specP = span('facet', () => this.searchSvc.facetSpec(s, text)).catch(() => null);
           const titleP = SearchService.facetMaybe(text) ? this.titleSearch(s, q, text).then((v) => ({ v }), (e: unknown) => ({ e })) : null;
           const spec = await specP;
           if (spec) {
@@ -2331,6 +2336,45 @@ export class LiveCatalog {
     const first = await once.p;
     // the shared answer is a few seconds old: report the state as it is now
     return episodeId ? this.episodeStatus(s, titleId, episodeId).catch(() => first) : first;
+  }
+
+  /** per profile: when its page-dwell fetches started (the last hour) */
+  private dwellAt = new Map<string, number[]>();
+  /**
+   * Edison (10 Dec 2026, card): a film page open for about 5 s starts the film's fetch, so Play finds it on its way (search, check and
+   * grab are done by then). Films only, never a show; only one that is out and not on the NAS; at most DWELL_FETCH_PER_HOUR (6) per
+   * profile, so browsing does not fill the library. What is fetched and never started is removed by the janitor as before. Off with
+   * PAGE_DWELL_FETCH=off. Never throws for a refusal: the page fired and forgot it.
+   */
+  async dwellFetch(s: Session, titleId: string, audioLang?: string): Promise<{ action: 'started' | 'skipped'; why?: string }> {
+    const skip = (why: string) => ({ action: 'skipped' as const, why });
+    if ((process.env.PAGE_DWELL_FETCH ?? 'on').toLowerCase() === 'off') return skip('off');
+    const pid = parseTitleId(titleId);
+    if (!pid || pid.src !== 'tmdb' || pid.kind !== 'movie') return skip('films only');
+    if (!this.seerr) return skip('no Seerr');
+    if ((await this.tmdbIndex()).has(TmdbIndex.key('movie', pid.tmdbId))) return skip('already on the NAS');
+    if (this.recentAsks.has(`movie:${pid.tmdbId}`) && Date.now() - (this.recentAsks.get(`movie:${pid.tmdbId}`) ?? 0) < 3 * 3600_000) return skip('already asked for');
+    const d = (await this.seerrDetails('movie', pid.tmdbId, s.seerrUserId).catch(() => undefined)) as SeerrMovieDetails | undefined;
+    if (!d) return skip('no details');
+    if (!d.releaseDate || Date.parse(d.releaseDate) > Date.now()) return skip('not released yet');
+    const cap = envNumber(process.env.DWELL_FETCH_PER_HOUR, 6);
+    const t = Date.now();
+    const recent = (this.dwellAt.get(s.userId) ?? []).filter((x) => t - x < 3600_000);
+    if (recent.length >= cap) {
+      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.dwell', target: titleId, ok: false, detail: { why: 'hourly cap', cap } });
+      return skip('hourly cap');
+    }
+    recent.push(t);
+    this.dwellAt.set(s.userId, recent);
+    if (this.dwellAt.size > 200) this.dwellAt.delete(this.dwellAt.keys().next().value as string);
+    try {
+      await this.request(s, titleId, undefined, undefined, audioLang);
+    } catch (e) {
+      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.dwell', target: titleId, ok: false, detail: { error: (e as Error).message.slice(0, 120) } });
+      return skip('request refused');
+    }
+    this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.dwell', target: titleId, ok: true, detail: { title: d.title, ...(audioLang ? { audioLang } : {}), thisHour: recent.length } });
+    return { action: 'started' };
   }
 
   /** the item reached Ready / failed: a later request for it is a new one, not a duplicate of the earlier click */

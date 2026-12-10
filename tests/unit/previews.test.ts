@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import {
-  ClipCache, CLIENTS, classifyFailure, expireOf, ffmpegArgs, isYouTubeKey, newerVersion, parseResolution, parseYtdlpVersion, PreviewResolver, previewStart, shaFromSums,
+  ClipCache, clipKey, CLIENTS, classifyFailure, expireOf, parseWant, pickPreviewVariant, ffmpegArgs, isYouTubeKey, newerVersion, parseResolution, parseYtdlpVersion, PreviewResolver, previewStart, shaFromSums,
   TokenBucket, updateYtdlp, YtdlpBinary, ytdlpArgs,
 } from '../../server/src/playback/previews';
 
@@ -36,13 +36,13 @@ describe('key validation and yt-dlp arguments', () => {
     for (const bad of ['', 'short', 'Official0011', 'Official00;', '../../etc/p', 'abc def ghi', 'Official00\n', '$(reboot)xx', undefined, 42])
       expect(isYouTubeKey(bad)).toBe(false);
   });
-  it('arg arrays (never a shell): web_embedded with the avc + AAC format first, the URL last after --', () => {
+  it('arg arrays (never a shell): tv_embedded (the whole ladder) with the avc + AAC format first, the URL last after --', () => {
     const a = ytdlpArgs('Official001', CLIENTS[0]);
     expect(a.slice(-2)).toEqual(['--', 'https://www.youtube.com/watch?v=Official001']);
-    expect(a).toContain('youtube:player_client=web_embedded');
+    expect(a).toContain('youtube:player_client=tv_embedded');
     expect(a[a.indexOf('-f') + 1]).toBe('bv*[height<=1080][vcodec^=avc1]+ba[acodec^=mp4a]/b[height<=1080]');
     expect(a[a.indexOf('--js-runtimes') + 1]).toBe('node');
-    expect(CLIENTS.map((c) => c.name)).toEqual(['web_embedded', 'tv_embedded', 'mweb']);
+    expect(CLIENTS.map((c) => c.name)).toEqual(['tv_embedded', 'web_embedded', 'mweb']);
     expect(() => ytdlpArgs('x; rm -rf /', CLIENTS[0])).toThrow();
   });
   it('the start offset skips the studio logos: min(10 s, 10 % of the trailer)', () => {
@@ -109,20 +109,20 @@ describe('PreviewResolver (fake yt-dlp)', () => {
     const r = new PreviewResolver({ bin: () => FAKE });
     const [a, b] = await Promise.all([r.resolve('Official001'), r.resolve('Official001')]);
     expect(a).toBe(b);
-    expect(a!.client).toBe('web_embedded');
+    expect(a!.client).toBe('tv_embedded');
     expect(a!.variants.map((v) => v.height)).toEqual([1080, 720]);
-    expect(calls()).toEqual(['web_embedded Official001']);
+    expect(calls()).toEqual(['tv_embedded Official001']);
     expect(r.state('Official001')).toBe('ready');
     await r.resolve('Official001'); // cached: no new run
     expect(calls()).toHaveLength(1);
   });
-  it('web_embedded bot-checked → mweb 360p', async () => {
+  it('tv_embedded and web_embedded bot-checked → mweb 360p', async () => {
     const r = new PreviewResolver({ bin: () => FAKE });
     const x = await r.resolve('MwebOnly001');
     expect(x!.client).toBe('mweb');
     expect(x!.variants).toHaveLength(1);
     expect(x!.variants[0].height).toBe(360);
-    expect(calls()).toEqual(['web_embedded MwebOnly001', 'tv_embedded MwebOnly001', 'mweb MwebOnly001']);
+    expect(calls()).toEqual(['tv_embedded MwebOnly001', 'web_embedded MwebOnly001', 'mweb MwebOnly001']);
   });
   it('bot-check / unavailable everywhere → null, negative-cached for 1 h (no new yt-dlp runs)', async () => {
     let now = Date.now();
@@ -142,12 +142,19 @@ describe('PreviewResolver (fake yt-dlp)', () => {
     expect(r.health().failures.bot).toBe(2);
     expect(r.health().lastError).toMatch(/^bot: ERROR/);
   });
-  it('embedding disabled on web_embedded → tv_embedded answers with 1080p', async () => {
+  it('refused by tv_embedded → web_embedded answers with 1080p', async () => {
     const r = new PreviewResolver({ bin: () => FAKE });
-    const x = await r.resolve('TvonlyKey01');
-    expect(x!.client).toBe('tv_embedded');
+    const x = await r.resolve('WebonlyKey1');
+    expect(x!.client).toBe('web_embedded');
     expect(x!.variants[0].height).toBe(1080);
-    expect(calls()).toEqual(['web_embedded TvonlyKey01', 'tv_embedded TvonlyKey01']);
+    expect(calls()).toEqual(['tv_embedded WebonlyKey1', 'web_embedded WebonlyKey1']);
+  });
+  it('a DRM video (tv_embedded lists encrypted rungs, its URLs refused ffmpeg on the NAS) → web_embedded answers first', async () => {
+    const r = new PreviewResolver({ bin: () => FAKE });
+    const x = await r.resolve('DrmTrailer1');
+    expect(x!.client).toBe('web_embedded');
+    expect(x!.variants.map((v) => v.height)).toEqual([1080]);
+    expect(calls()).toEqual(['tv_embedded DrmTrailer1', 'web_embedded DrmTrailer1']);
   });
   it('a trailer that exists only in 360p is kept as the last resort (after every client was tried)', async () => {
     const r = new PreviewResolver({ bin: () => FAKE });
@@ -155,7 +162,7 @@ describe('PreviewResolver (fake yt-dlp)', () => {
     expect(x).not.toBeNull();
     expect(x!.variants[0].height).toBe(360);
     expect(r.state('LowResKey01')).toBe('ready');
-    expect(calls().map((c) => c.split(' ')[0])).toEqual(['web_embedded', 'tv_embedded', 'mweb']);
+    expect(calls().map((c) => c.split(' ')[0])).toEqual(['tv_embedded', 'web_embedded', 'mweb']);
   });
   it('a high ask without a token waits for a refill that is near instead of being dropped', async () => {
     const r = new PreviewResolver({ bin: () => FAKE, perHour: 3600 }); // burst 1080, refill 2520 / h ≈ 1.4 s a token
@@ -247,6 +254,69 @@ describe('PreviewResolver (fake yt-dlp)', () => {
     const r = new PreviewResolver({ bin: () => FAKE });
     await expect(r.resolve('../etc/pass')).rejects.toThrow('bad YouTube key');
     expect(calls()).toHaveLength(0);
+  });
+});
+
+describe('the quality ladder (10 Dec: 1080p H.264 at ~1.6 Mbit/s everywhere was soft and blocky)', () => {
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const f = (id: string, h: number | null, v: string, a: string, proto: string, tbr: number, fps = 24) => ({ format_id: id, url: `https://rr1.googlevideo.com/videoplayback?itag=${id}&expire=${exp}`, height: h, vcodec: v, acodec: a, protocol: proto, tbr, fps });
+  // tv_embedded's list for a 4K trailer as the NAS saw it (Clayface, 10 Dec 2026), trimmed
+  const formats = [
+    f('140', null, 'none', 'mp4a.40.2', 'https', 129), f('251', null, 'none', 'opus', 'https', 122),
+    f('401', 2160, 'av01.0.12M.08', 'none', 'https', 3595), f('625', 2160, 'vp09.00.51.08', 'none', 'm3u8_native', 17801), f('313', 2160, 'vp9', 'none', 'https', 9599),
+    f('620', 1440, 'vp09.00.50.08', 'none', 'm3u8_native', 5356), f('271', 1440, 'vp9', 'none', 'https', 2196),
+    f('270', 1080, 'avc1.640028', 'none', 'm3u8_native', 2676), f('137', 1080, 'avc1.640028', 'none', 'https', 1437), f('614', 1080, 'vp09.00.40.08', 'none', 'm3u8_native', 1809),
+    f('232', 720, 'avc1.4D401F', 'none', 'm3u8_native', 1175), f('136', 720, 'avc1.4D401F', 'none', 'https', 396), f('609', 720, 'vp09.00.31.08', 'none', 'm3u8_native', 1070),
+    f('231', 480, 'avc1.4D401E', 'none', 'm3u8_native', 592),
+  ];
+  const j = { duration: 120, requested_formats: [formats[8], formats[0]], formats, http_headers: {} };
+  const r = parseResolution('Clayface001', 'tv_embedded', JSON.stringify(j))!;
+  const id = (v: { videoUrl: string }) => /itag=(\d+)/.exec(v.videoUrl)![1];
+  it('H.264 to 1080p and VP9 to 2160p, the HLS copy first (DASH muxes at real time), never AV1 or WebM VP9; all with the AAC audio', () => {
+    expect(r.variants.map((v) => `${v.codec}${v.height}:${id(v)}`)).toEqual(['vp092160:625', 'vp091440:620', 'avc11080:270', 'vp091080:614', 'avc1720:232', 'vp09720:609']);
+    expect(r.variants.every((v) => v.audioUrl?.includes('itag=140') && v.aac === true)).toBe(true);
+  });
+  it('a 1080p desktop with VP9 in hardware gets 1440p VP9 (scaled down beats a soft 1080p); without VP9 the 1080p H.264 HLS', () => {
+    expect(id(pickPreviewVariant(r.variants, 2160, { need: 1080, vp9: 2160 }))).toBe('620');
+    expect(id(pickPreviewVariant(r.variants, 2160, { need: 1080, vp9: 0 }))).toBe('270');
+  });
+  it('a 4K screen gets 2160p VP9; a device that decodes VP9 only to 1440 gets 1440', () => {
+    expect(id(pickPreviewVariant(r.variants, 2160, { need: 2160, vp9: 2160 }))).toBe('625');
+    expect(id(pickPreviewVariant(r.variants, 2160, { need: 2160, vp9: 1440 }))).toBe('620');
+  });
+  it('a small tile panel gets 720p; a remote link stays within its cap', () => {
+    expect(pickPreviewVariant(r.variants, 2160, { need: 540, vp9: 2160 }).height).toBe(720);
+    expect(pickPreviewVariant(r.variants, 720, { need: 2160, vp9: 2160 }).height).toBe(720);
+  });
+  it('at one height VP9 only when it carries more picture (Premium 1080p VP9 yes, a thin VP9 rung no)', () => {
+    const vs = [
+      { height: 1080, videoUrl: 'https://x/?itag=270', codec: 'avc1' as const, tbr: 4495 },
+      { height: 1080, videoUrl: 'https://x/?itag=616', codec: 'vp09' as const, tbr: 3856 },
+    ];
+    expect(id(pickPreviewVariant(vs, 1080, { need: 1080, vp9: 1080 }))).toBe('616');
+    expect(id(pickPreviewVariant([vs[0]!, { ...vs[1]!, tbr: 1809 }], 1080, { need: 1080, vp9: 1080 }))).toBe('270');
+  });
+  it('an older app (no h / v) keeps 1080p H.264; the asks are bounded', () => {
+    expect(parseWant({})).toEqual({ need: 1080, vp9: 0 });
+    expect(parseWant({ h: '1220', v: '2160' })).toEqual({ need: 1220, vp9: 2160 });
+    expect(parseWant({ h: '99999', v: '-5' })).toEqual({ need: 4320, vp9: 0 });
+    expect(parseWant({ h: 'x', v: 'y' })).toEqual({ need: 1080, vp9: 0 });
+    expect(id(pickPreviewVariant(r.variants, 1080, parseWant({})))).toBe('270');
+  });
+  it('RAM keys: H.264 keeps key:height, VP9 is its own clip', () => {
+    expect(clipKey('Clayface001', r.variants[2]!)).toBe('Clayface001:1080');
+    expect(clipKey('Clayface001', r.variants[0]!)).toBe('Clayface001:vp09-2160');
+  });
+  it('encrypted HLS rungs (has_drm true / "maybe": FairPlay skd:// keys ffmpeg cannot open) are never used: the DASH copy instead', () => {
+    const drm = (x: ReturnType<typeof f>) => ({ ...x, has_drm: 'maybe' });
+    const fs2 = [f('140', null, 'none', 'mp4a.40.2', 'https', 129), drm(f('292', 1080, 'avc1.640028', 'none', 'm3u8_native', 8589)), drm(f('270', 1080, 'avc1.640028', 'none', 'm3u8_native', 4734)), { ...f('137', 1080, 'avc1.640028', 'none', 'https', 3983), has_drm: false }, drm(f('289', 720, 'avc1.4D401F', 'none', 'm3u8_native', 6219)), f('136', 720, 'avc1.4D401F', 'none', 'https', 2098)];
+    const x = parseResolution('RawTrailer1', 'tv_embedded', JSON.stringify({ duration: 45, requested_formats: [fs2[3], fs2[0]], formats: fs2 }))!;
+    expect(x.variants.map((v) => `${v.height}:${id(v)}`)).toEqual(['1080:137', '720:136']);
+  });
+  it('web_embedded (muxed HLS 1080p, audio inside) stays one progressive variant', () => {
+    const w = parseResolution('Web00000001', 'web_embedded', JSON.stringify({ duration: 90, format_id: '96', url: 'https://manifest.googlevideo.com/x.m3u8', height: 1080, vcodec: 'avc1.640028', acodec: 'mp4a.40.2', protocol: 'm3u8_native', formats: [] }))!;
+    expect(w.variants).toHaveLength(1);
+    expect(pickPreviewVariant(w.variants, 1080, { need: 2160, vp9: 2160 }).height).toBe(1080);
   });
 });
 
