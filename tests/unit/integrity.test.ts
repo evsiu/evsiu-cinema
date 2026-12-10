@@ -234,6 +234,15 @@ describe('IntegrityVerifier', () => {
     expect(sleep.mock.calls.filter(([ms]) => ms === 2000)).toHaveLength(3);
   });
 
+  it('stops reading once the file leaves the library mid-check (no full read into the cache)', async () => {
+    const s = await setup();
+    let t = 0;
+    let calls = 0;
+    const v = new IntegrityVerifier(cfg(s.nzbDir), { nntp: { body: s.body }, resolve: async () => (++calls === 1 ? s.file : null), now: () => (t += 6_000), sleep: async () => undefined });
+    expect(await v.verify(lib('/x'))).toEqual({ verdict: 'skip', reason: 'removed during the check' });
+    expect(calls).toBe(2);
+  });
+
   it('pauses reading while somebody watches', async () => {
     const s = await setup();
     let watching = 2;

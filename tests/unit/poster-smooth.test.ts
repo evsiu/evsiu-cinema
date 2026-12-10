@@ -75,6 +75,70 @@ describe('LoadQueue', () => {
     expect(started).toBe(4);
     expect(q.queued).toBe(1);
   });
+  it('held with heldSlots: only pictures on screen NOW start, at most heldSlots of them; flung-past ones are demoted', () => {
+    const q = new LoadQueue({ max: 6, heldSlots: 2 });
+    const ran: string[] = [];
+    const where: Record<string, { prio: number; order: number } | undefined> = {};
+    const ask = (id: string, prio: number) => {
+      where[id] = { prio, order: 0 };
+      return q.request(() => ran.push(id), prio, 0, () => where[id]);
+    };
+    q.hold(true);
+    const relA = ask('onA', 1);
+    ask('onB', 1);
+    ask('passed', 1); // asked while on screen, but both held slots are busy
+    ask('ahead', 2);
+    ask('onC', 1);
+    expect(ran).toEqual(['onA', 'onB']);
+    where['passed'] = { prio: 3, order: 900 }; // the page is flung past it before its turn
+    relA();
+    expect(ran).toEqual(['onA', 'onB', 'onC']); // the freed held slot goes to what is on screen now, not to the older request
+    q.hold(false);
+    expect(ran).toEqual(['onA', 'onB', 'onC', 'ahead', 'passed']); // stopped: re-ranked, ahead (2) before the one behind (3)
+  });
+  it('releasing the hold re-ranks: what is on screen now beats what asked first as "on screen"', () => {
+    const q = new LoadQueue({ max: 1 });
+    const ran: string[] = [];
+    const where: Record<string, { prio: number; order: number }> = {};
+    const ask = (id: string, prio: number) => {
+      where[id] = { prio, order: 0 };
+      q.request(() => ran.push(id), prio, 0, () => where[id]);
+    };
+    q.hold(true);
+    ask('old', 1);
+    ask('new', 2);
+    where['old'] = { prio: 3, order: 2000 };
+    where['new'] = { prio: 1, order: 0 };
+    q.hold(false);
+    expect(ran).toEqual(['new']);
+  });
+  it('held: a picture that asked as "ahead" starts once the page brings it on screen (nudge), within the per-pump check budget', () => {
+    const q = new LoadQueue({ max: 6, heldSlots: 2 });
+    const ran: string[] = [];
+    const where: Record<string, { prio: number; order: number }> = {};
+    let reads = 0;
+    q.hold(true);
+    for (let i = 0; i < 10; i++) {
+      const id = 'a' + i;
+      where[id] = { prio: 2, order: 400 + i };
+      q.request(() => ran.push(id), 2, 400 + i, () => (reads++, where[id]));
+    }
+    expect(ran).toEqual([]);
+    reads = 0;
+    where['a7'] = { prio: 1, order: 0 }; // scrolled onto the screen
+    q.nudge();
+    expect(reads).toBeLessThanOrEqual(4); // nearest first, a7 is not reached in this pump
+    q.nudge();
+    q.nudge();
+    expect(ran).toEqual(['a7']);
+  });
+  it('a disconnected picture (rank undefined) never takes a held slot', () => {
+    const q = new LoadQueue({ max: 4, heldSlots: 2 });
+    let started = 0;
+    q.hold(true);
+    q.request(() => started++, 1, 0, () => undefined);
+    expect(started).toBe(0);
+  });
 });
 
 describe('ScrollGate', () => {

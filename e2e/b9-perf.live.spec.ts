@@ -38,7 +38,9 @@ test.describe('launch speed', () => {
     expect(kb('Script')).toBeLessThanOrEqual(560);
     expect(kb('Stylesheet')).toBeLessThanOrEqual(120);
     expect(kb('Font')).toBeLessThanOrEqual(100);
-    expect(n).toBeLessThanOrEqual(130);
+    // requests: ~50 of them are lazy page chunks the idle prefetch fetches after first paint, so new pages add to it (10 Dec release: watch
+    // party, listing ListHead, Settings glass, ad break: 130 -> 140 measured). The byte budgets above are what bound the launch itself.
+    expect(n).toBeLessThanOrEqual(150);
 
     // the hero URL the first launch ended up requesting is remembered for the next one
     const stored = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('evsiu.cinema.hero.')).map(([, v]) => v));

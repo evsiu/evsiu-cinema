@@ -523,6 +523,12 @@ export class ReleaseTriage {
     const started: { c: TriageCandidate; r?: TriageResult }[] = [];
     let idx = 0;
     let checked = 0;
+    // the healthy slot that wins: the first in scan order, or in a deep scan the best quality rank
+    const bestHealthy = (): number => {
+      let best = -1;
+      started.forEach((x, i) => { if (x.r?.verdict === 'healthy' && (best < 0 || (o.deep && x.c.rank < started[best]!.c.rank))) best = i; });
+      return best;
+    };
     await new Promise<void>((resolve) => {
       let graceTimer: NodeJS.Timeout | undefined;
       let done = false;
@@ -530,9 +536,12 @@ export class ReleaseTriage {
       const finish = () => { if (done) return; done = true; if (graceTimer) clearTimeout(graceTimer); resolve(); };
       const check = () => {
         if (done) return;
-        const firstHealthy = started.findIndex((x) => x.r?.verdict === 'healthy');
+        const firstHealthy = bestHealthy();
         if (firstHealthy >= 0) {
-          const outstandingAhead = started.slice(0, firstHealthy).some((x) => !x.r);
+          const ahead = started[firstHealthy]!;
+          // "ahead" is scan order normally; a deep scan walks newest first, so there it is the arr's quality rank (a live 2160p found in
+          // the same scan beats a newer live 1080p that answered first)
+          const outstandingAhead = o.deep ? started.some((x) => !x.r && x.c.rank < ahead.c.rank) : started.slice(0, firstHealthy).some((x) => !x.r);
           if (!outstandingAhead) return finish();
           if (!graceTimer) { graceTimer = setTimeout(finish, this.cfg.graceMs); graceTimer.unref?.(); }
           return; // a healthy one is in hand: start nothing new
@@ -558,7 +567,7 @@ export class ReleaseTriage {
       };
       check();
     });
-    const hi = started.findIndex((x) => x.r?.verdict === 'healthy');
+    const hi = bestHealthy();
     if (hi >= 0) pick = started[hi]!.c;
     else {
       const ui = started.findIndex((x) => x.r?.verdict === 'unknown' || !x.r);

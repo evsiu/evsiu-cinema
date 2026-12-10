@@ -41,5 +41,10 @@ test('import a video, see it converted with its length and still, rename it, rem
   await renamed.getByTestId('ad-remove').click();
   await expect(renamed).toHaveCount(0);
   expect(await page.evaluate(async () => (await (await fetch('/api/ads')).json()).length)).toBe(0);
-  await ads.click(); // ads back off, as the suite expects
+  // ads back off, as the suite expects: wait for the (600 ms debounced) settings write to reach the server, or the shared live-fake
+  // profile keeps ads on and later players open with an ad break instead of their resume question (live.spec, c8-player Cast)
+  const saved = page.waitForResponse((r) => r.url().includes('/api/settings') && r.request().method() === 'PUT' && r.ok());
+  await ads.click();
+  await expect(ads).toContainText('Off');
+  await saved;
 });
