@@ -108,6 +108,8 @@ export interface WarmJobInput {
   localBytes?: number;
   /** the end of the file is local (head store tail): no parallel Cues read */
   tailLocal?: boolean;
+  /** no whole-title fill (a test play, PlayOptions.probe): only the read-ahead runs */
+  noFill?: boolean;
 }
 
 export interface WarmStatus {
@@ -504,7 +506,7 @@ export class Warmer {
 
   /** Whole-title fill (see WarmConfig.fillStreams): `fillStreams` readers until every byte of the region has been read once. */
   private async fill(job: Job): Promise<void> {
-    if (job.filling || !(this.cfg.fillStreams && this.cfg.fillStreams > 0) || !job.local) return;
+    if (job.filling || job.input.noFill || !(this.cfg.fillStreams && this.cfg.fillStreams > 0) || !job.local) return;
     job.filling = true;
     const read: Reader = this.deps.read ?? defaultRead;
     const worker = async () => {
