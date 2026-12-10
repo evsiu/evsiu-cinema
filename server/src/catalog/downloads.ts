@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { API } from '../../../shared/api';
 import {
-  DEFAULT_DOWNLOAD_QUALITY, DOWNLOAD_QUALITY, estimateBytes, expiryAfterPlay, issueExpiry, policyFromEnv, renewedExpiry, toView,
+  DEFAULT_DOWNLOAD_QUALITY, DOWNLOAD_QUALITY, estimateBytes, expiryAfterPlay, issueExpiry, pickAfterPlayHours, pickKeepDays, policyFor, policyFromEnv, renewedExpiry, toView,
   type DownloadPolicy, type DownloadQuality, type DownloadRecord, type DownloadState, type DownloadView,
 } from '../../../shared/downloads';
 import type { PlaybackSession } from '../../../shared/types';
@@ -25,6 +25,10 @@ export class DownloadLedger {
       first_played_at INTEGER, completed_at INTEGER, bytes INTEGER, duration_sec REAL, revoked_at INTEGER, state TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS downloads_profile ON downloads(profile, issued_at);`);
+    // each copy's own windows (Settings › Downloads); older rows have none and live by the server policy
+    const cols = new Set((db.prepare('PRAGMA table_info(downloads)').all() as Row[]).map((c) => String(c.name)));
+    if (!cols.has('keep_days')) db.exec('ALTER TABLE downloads ADD COLUMN keep_days INTEGER');
+    if (!cols.has('after_play_hours')) db.exec('ALTER TABLE downloads ADD COLUMN after_play_hours INTEGER');
   }
 
   private rec(r: Row): DownloadRecord {
@@ -35,13 +39,14 @@ export class DownloadLedger {
       deviceId: String(r.device_id), deviceName: String(r.device_name), quality: String(r.quality) as DownloadQuality,
       issuedAt: Number(r.issued_at), expiresAt: Number(r.expires_at), firstPlayedAt: n(r.first_played_at), completedAt: n(r.completed_at), bytes: n(r.bytes),
       durationSec: n(r.duration_sec), revokedAt: n(r.revoked_at), state: String(r.state) as DownloadState,
+      keepDays: n(r.keep_days), afterPlayHours: n(r.after_play_hours),
     };
   }
 
   create(r: Omit<DownloadRecord, 'id' | 'state'>): DownloadRecord {
     const id = randomBytes(12).toString('hex');
-    this.db.prepare(`INSERT INTO downloads (id,profile,title_id,episode_id,kind,title,subtitle,poster,device_id,device_name,quality,issued_at,expires_at,duration_sec,state)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'issued')`).run(id, r.profile, r.titleId, r.episodeId ?? null, r.kind, r.title, r.subtitle ?? null, r.poster ?? null, r.deviceId, r.deviceName, r.quality, r.issuedAt, r.expiresAt, r.durationSec ?? null);
+    this.db.prepare(`INSERT INTO downloads (id,profile,title_id,episode_id,kind,title,subtitle,poster,device_id,device_name,quality,issued_at,expires_at,duration_sec,state,keep_days,after_play_hours)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'issued',?,?)`).run(id, r.profile, r.titleId, r.episodeId ?? null, r.kind, r.title, r.subtitle ?? null, r.poster ?? null, r.deviceId, r.deviceName, r.quality, r.issuedAt, r.expiresAt, r.durationSec ?? null, r.keepDays ?? null, r.afterPlayHours ?? null);
     return this.get(id)!;
   }
   get(id: string): DownloadRecord | undefined {
@@ -58,6 +63,10 @@ export class DownloadLedger {
   complete(id: string, bytes: number, now: number): void {
     this.db.prepare("UPDATE downloads SET state='ready', completed_at=?, bytes=? WHERE id=? AND revoked_at IS NULL").run(now, Math.max(0, Math.round(bytes)), id);
   }
+  /** a copy the sweep gave up on (no word for 6 h) that is being carried on */
+  reissue(id: string): void {
+    this.db.prepare("UPDATE downloads SET state='issued' WHERE id=? AND state='failed' AND revoked_at IS NULL").run(id);
+  }
   fail(id: string): void {
     this.db.prepare("UPDATE downloads SET state='failed' WHERE id=? AND state='issued'").run(id);
   }
@@ -65,7 +74,7 @@ export class DownloadLedger {
     const r = this.get(id);
     if (!r) return undefined;
     const first = r.firstPlayedAt ?? now;
-    const end = expiryAfterPlay({ expiresAt: r.expiresAt, firstPlayedAt: first }, now, p);
+    const end = expiryAfterPlay({ expiresAt: r.expiresAt, firstPlayedAt: first }, now, policyFor(r, p));
     this.db.prepare('UPDATE downloads SET first_played_at=?, expires_at=? WHERE id=?').run(first, end, id);
     return this.get(id);
   }
@@ -110,6 +119,9 @@ export interface CreateBody {
   caps?: unknown;
   clientClass?: string;
   audioLang?: string;
+  /** Settings › Downloads (7 / 14 / 30 days; 48 or 168 hours after the first Play) */
+  keepDays?: number;
+  afterPlayHours?: number;
 }
 
 export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d: DownloadDeps): { ledger: DownloadLedger; policy: DownloadPolicy; sweepTimer: NodeJS.Timeout } {
@@ -117,6 +129,11 @@ export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d:
   const policy = d.policy ?? policyFromEnv(process.env);
   const now = d.now ?? Date.now;
   const view = (r: DownloadRecord): DownloadView => toView(r, now());
+  // the stream a copy is cut from: the normal Play path, capped to the copy's bitrate (H.264/AAC unless the device says more)
+  const cut = (s: Session, titleId: string, episodeId: string | undefined, quality: DownloadQuality, b: Pick<CreateBody, 'caps' | 'clientClass' | 'audioLang'>): Promise<PlaybackSession> =>
+    catalog.play(s, titleId, {
+      episodeId, download: true, maxBitrateMbps: DOWNLOAD_QUALITY[quality].mbps, caps: (b.caps as never) ?? ({ h264: true, aac: true } as never), clientClass: (b.clientClass as never) ?? 'chromium', audioLang: b.audioLang, lane: 'now',
+    });
   const own = (req: FastifyRequest, id: string): { s: Session; r: DownloadRecord } => {
     const s = d.session(req);
     const r = ledger.get(id);
@@ -149,22 +166,29 @@ export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d:
     // the same title already on THIS device and still valid: refuse (the device deletes it first to re-download)
     const dup = ledger.list(s.userId).find((r) => r.deviceId === deviceId && r.titleId === b.titleId && (r.episodeId ?? '') === (b.episodeId ?? '') && toView(r, now()).state !== 'expired' && toView(r, now()).state !== 'revoked' && toView(r, now()).state !== 'failed');
     if (dup) throw new HttpError(409, 'This is already downloaded on this device.', undefined, 'download_exists');
-    let session: PlaybackSession;
-    try {
-      session = await catalog.play(s, b.titleId, {
-        episodeId: b.episodeId, download: true, maxBitrateMbps: DOWNLOAD_QUALITY[quality].mbps, caps: (b.caps as never) ?? ({ h264: true, aac: true } as never), clientClass: (b.clientClass as never) ?? 'chromium', audioLang: b.audioLang, lane: 'now',
-      });
-    } catch (e) {
-      throw e;
-    }
+    const session = await cut(s, b.titleId, b.episodeId, quality, b);
+    const keepDays = pickKeepDays(b.keepDays);
+    const afterPlayHours = pickAfterPlayHours(b.afterPlayHours);
     const t = now();
     const rec = ledger.create({
       profile: s.userId, titleId: b.titleId, episodeId: b.episodeId, kind: b.kind === 'show' || b.episodeId ? 'show' : 'movie',
       title: clean(session.title, 200) || 'Untitled', subtitle: session.subtitle ? clean(session.subtitle, 200) : undefined, poster: okPoster(b.poster),
-      deviceId, deviceName: clean(b.deviceName, 60) || 'This device', quality, issuedAt: t, expiresAt: issueExpiry(t, policy), durationSec: session.durationSec,
+      deviceId, deviceName: clean(b.deviceName, 60) || 'This device', quality, issuedAt: t, expiresAt: issueExpiry(t, policyFor({ keepDays }, policy)), durationSec: session.durationSec, keepDays, afterPlayHours,
     });
     d.audit?.(s, 'download.create', `${b.titleId}${b.episodeId ? `/${b.episodeId}` : ''}`, req);
     return { download: view(rec), session, estimateBytes: estimateBytes(session.durationSec, quality) };
+  });
+
+  // a download that stopped part-way (the app was closed, the device ran out of space): a fresh stream to carry on from. The copy keeps
+  // its licence and quality; the files it already holds are skipped (the same cut gives the same segment list)
+  app.post<{ Params: { id: string }; Body: Pick<CreateBody, 'caps' | 'clientClass' | 'audioLang'> }>('/api/downloads/:id/session', { bodyLimit: 16 * 1024 }, async (req) => {
+    const { s, r } = own(req, req.params.id);
+    d.limit('request', s.userId);
+    if (isEnded(r, now())) throw new HttpError(410, 'This download has ended.', undefined, 'download_ended');
+    if (r.state === 'ready') throw new HttpError(409, 'This download is already complete.', undefined, 'download_exists');
+    if (d.tunnelBlocked(req)) throw new HttpError(403, 'Downloads don’t go through the Cloudflare tunnel. Use home Wi-Fi/Ethernet or Tailscale.');
+    if (r.state === 'failed') ledger.reissue(r.id);
+    return { download: view(ledger.get(r.id)!), session: await cut(s, r.titleId, r.episodeId, r.quality, req.body ?? {}) };
   });
 
   app.post<{ Params: { id: string }; Body: { bytes?: number } }>('/api/downloads/:id/complete', async (req) => {
@@ -190,7 +214,7 @@ export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d:
   app.post<{ Params: { id: string } }>('/api/downloads/:id/renew', async (req) => {
     const { r } = own(req, req.params.id);
     if (r.revokedAt) throw new HttpError(410, 'This download was removed — download it again.', undefined, 'download_ended');
-    const end = renewedExpiry(r, now(), policy);
+    const end = renewedExpiry(r, now(), policyFor(r, policy));
     if (end === null) throw new HttpError(409, r.firstPlayedAt ? 'A copy you have started watching can’t be renewed — download it again.' : 'This download has already expired — download it again.', undefined, 'download_not_renewable');
     ledger.renew(r.id, end);
     return { download: view(ledger.get(r.id)!) };

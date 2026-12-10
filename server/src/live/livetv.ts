@@ -85,6 +85,15 @@ export function mergeDuplicateChannels(channels: BaseItemDto[], byChannel: Map<s
   });
 }
 
+// How long the guide's upstream answers are reused. The programme query is the heaviest call the app makes to Jellyfin (live NAS,
+// 9 Dec 2026: 17,890 programmes, 16 MB of JSON, ~10 s and ~10 CPU-seconds in Jellyfin per call), and the Live keep-warm
+// (app.ts, every 25 s for 3 h after a Live visit) used to repeat it every 2 minutes per profile. Its content only changes when
+// Jellyfin refreshes its guide (daily, or when the playlist changes) or a recording changes (invalidated below), and the window
+// itself moves every half hour (a new cache key), so it is kept for that half hour. The channel list changes even more rarely;
+// a favourite toggled here invalidates it at once.
+export const PROGRAMMES_TTL_MS = 30 * 60_000;
+export const CHANNELS_TTL_MS = 5 * 60_000;
+
 export class LiveTvService {
   /** programme id -> overview, filled as the guide loads (ids are global; bounded) so the lazy endpoint costs no upstream call */
   private overviews = new Map<string, string>();
@@ -114,10 +123,13 @@ export class LiveTvService {
     const end = start + (want <= 36 ? 36 : 48) * 3600_000;
     const cut = start + want * 3600_000;
     // hours <= 0: just the channel list (search, the channel picker): no programme query at all
-    const channels = await this.cache.get(`live:ch:${s.userId}`, 60_000, async () =>
+    const channels = await this.cache.get(`live:ch:${s.userId}`, CHANNELS_TTL_MS, async () =>
       (await api.getLiveTvChannels({ userId: s.userId, enableUserData: true, enableImages: true, imageTypeLimit: 1, enableFavoriteSorting: true, sortBy: [ItemSortBy.SortName], sortOrder: SortOrder.Ascending, isKids: s.isKids || undefined, limit: 5000 })).data.Items ?? [],
     );
-    const progs = hours <= 0 ? [] : await this.cache.get(`live:pg:${s.userId}:${start}:${end}`, 120_000, async () =>
+    const pgKey = `live:pg:${s.userId}:${start}:${end}`;
+    // a new half-hour window: the user's older windows (16 MB of programmes each on the NAS) are dropped, not left to age out of the cache
+    if (hours > 0 && !this.cache.peek(pgKey)) this.cache.invalidateWhere((k) => k.startsWith(`live:pg:${s.userId}:`) && !k.startsWith(`live:pg:${s.userId}:${start}:`));
+    const progs = hours <= 0 ? [] : await this.cache.get(pgKey, PROGRAMMES_TTL_MS, async () =>
       // POST /LiveTv/Programs: hundreds of channel ids would make a GET query string too long
       (await api.getPrograms({
         getProgramsDto: {

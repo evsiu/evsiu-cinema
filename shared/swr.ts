@@ -85,6 +85,11 @@ export class SwrCache {
     return this.store.size;
   }
 
+  /** drop every entry whose key passes `test` */
+  invalidateWhere(test: (key: string) => boolean): void {
+    for (const k of [...this.store.keys()]) if (test(k)) this.store.delete(k);
+  }
+
   invalidate(prefix = ''): void {
     for (const k of [...this.store.keys()]) if (k.startsWith(prefix)) this.store.delete(k);
   }
