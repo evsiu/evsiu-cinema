@@ -11,6 +11,8 @@
 //      on passthrough devices, AAC elsewhere — more channels and a lossless source are better inputs).
 // Pure and unit-tested (tests/unit/audio.test.ts).
 import type { MediaCaps } from './caps';
+import { variantFit, VARIANTS } from '../langvariant';
+import { trackVariant } from '../langdetect';
 
 export type AudioFormat =
   | 'truehd-atmos' | 'dtsx' | 'eac3-atmos' | 'truehd' | 'dts-hd-ma' | 'flac' | 'lpcm' | 'dts-hd-hra' | 'dts' | 'eac3' | 'ac4' | 'ac3' | 'opus' | 'aac' | 'mp3' | 'other';
@@ -25,21 +27,13 @@ export interface AudioTrackInfo {
   language?: string;
   title?: string;
   isDefault?: boolean;
+  /** dialect / regional variant ('zh-yue', 'es-419'; shared/langdetect.ts), set by audioTracksFromStreams */
+  variant?: string;
 }
 
-/** ISO 639-2 language of a track, lower-case ('eng'); 'und' when unknown. */
-export const lang3 = (l?: string) => {
-  const x = (l ?? '').toLowerCase();
-  const two: Record<string, string> = { en: 'eng', es: 'spa', fr: 'fre', de: 'ger', it: 'ita', ja: 'jpn', ko: 'kor', zh: 'chi', pt: 'por', fra: 'fre', deu: 'ger', zho: 'chi' };
-  return two[x] ?? (x || 'und');
-};
-
-/** the 2-letter code Settings / title preferences use for a track's language ('jpn' → 'ja'); the 3-letter code when there is no 2-letter one */
-export const lang2 = (l?: string): string => {
-  const three = lang3(l);
-  const back: Record<string, string> = { eng: 'en', spa: 'es', fre: 'fr', ger: 'de', ita: 'it', jpn: 'ja', kor: 'ko', chi: 'zh', por: 'pt' };
-  return back[three] ?? three;
-};
+// lang2 / lang3 live in shared/lang-codes.ts (small, on the first-load path); re-exported for the audio code's callers
+export { lang2, lang3 } from '../lang-codes';
+import { lang3 } from '../lang-codes';
 
 export function classifyAudio(t: Pick<AudioTrackInfo, 'codec' | 'profile' | 'title'>): AudioFormat {
   const c = t.codec.toLowerCase();
@@ -152,15 +146,20 @@ export interface AudioPick {
 export function pickAudioTrack(tracks: AudioTrackInfo[], caps: MediaCaps, o: { languages?: string[]; carry?: HlsCarry } = {}): AudioPick | undefined {
   if (!tracks.length) return undefined;
   // English by default: it is the last preference before the file's own default track
-  const prefs = [...(o.languages ?? []), 'en'].map(lang3).filter((l) => l !== 'und');
+  const prefs = [...(o.languages ?? []), 'en'].filter((l) => lang3(l) !== 'und');
   const main = tracks.filter((t) => !isCommentary(t));
   const pool0 = main.length ? main : tracks;
-  // 1. language: the first preferred language that has a track; else the default track's language; else everything
+  const variantOf = (t: AudioTrackInfo) => t.variant;
+  // 1. language: the first preferred language that has a track; else the default track's language; else everything. A dialect wish
+  //    ('zh-yue') takes that dialect first, then a Chinese track that doesn't say which; never Mandarin for Cantonese
   let pool: AudioTrackInfo[] | null = null;
-  for (const l of prefs) {
-    const xs = pool0.filter((t) => lang3(t.language) === l);
-    if (xs.length) {
-      pool = xs;
+  for (const want of prefs) {
+    const l = lang3(want);
+    const w = VARIANTS[want.toLowerCase()] ? want.toLowerCase() : undefined;
+    const fits = pool0.filter((t) => lang3(t.language) === l).map((t) => ({ t, f: variantFit(w, variantOf(t)) }));
+    const top = Math.max(0, ...fits.map((x) => x.f));
+    if (top > 0) {
+      pool = fits.filter((x) => x.f === top).map((x) => x.t);
       break;
     }
   }
@@ -168,7 +167,7 @@ export function pickAudioTrack(tracks: AudioTrackInfo[], caps: MediaCaps, o: { l
   // language (a Spanish AAC is not "better" than the English original that needs converting)
   if (!pool) {
     const def = pool0.find((t) => t.isDefault) ?? pool0[0];
-    pool = pool0.filter((t) => lang3(t.language) === lang3(def.language));
+    pool = pool0.filter((t) => lang3(t.language) === lang3(def.language) && variantOf(t) === variantOf(def));
   }
   // 2. best directly playable
   const scored = pool.map((t) => {
@@ -238,14 +237,17 @@ export function distinctAudioTracks(tracks: AudioTrackInfo[], caps: MediaCaps, o
       keep.add(t.index);
       continue;
     }
-    const g = groups.get(l) ?? [];
+    // Mandarin and Cantonese (Latin American and Spain Spanish...) are two choices, not two copies of one
+    const v = t.variant;
+    const key = v ?? l;
+    const g = groups.get(key) ?? [];
     g.push(t);
-    groups.set(l, g);
+    groups.set(key, g);
   }
-  for (const [l, g] of groups) {
+  for (const [key, g] of groups) {
     if (g.length === 1) keep.add(g[0]!.index);
     else if (o.keep !== undefined && g.some((t) => t.index === o.keep)) keep.add(o.keep);
-    else keep.add(pickAudioTrack(g, caps, { languages: [l], carry: o.carry })?.index ?? g[0]!.index);
+    else keep.add(pickAudioTrack(g, caps, { languages: [key], carry: o.carry })?.index ?? g[0]!.index);
   }
   return keep;
 }
@@ -263,5 +265,9 @@ export function soundName(t: Pick<AudioTrackInfo, 'codec' | 'profile' | 'channel
 export function audioTracksFromStreams(streams: { Type?: string | null; Index?: number; Codec?: string | null; Profile?: string | null; Channels?: number | null; Language?: string | null; Title?: string | null; DisplayTitle?: string | null; IsDefault?: boolean }[]): AudioTrackInfo[] {
   return streams
     .filter((s) => s.Type === 'Audio' && typeof s.Index === 'number')
-    .map((s) => ({ index: s.Index!, codec: s.Codec ?? '', profile: s.Profile ?? undefined, channels: s.Channels ?? 2, language: s.Language ?? undefined, title: [s.Title, s.DisplayTitle].filter(Boolean).join(' ') || undefined, isDefault: !!s.IsDefault }));
+    .map((s) => {
+      const title = [s.Title, s.DisplayTitle].filter(Boolean).join(' ') || undefined;
+      const variant = trackVariant(s.Language, title, 'audio');
+      return { index: s.Index!, codec: s.Codec ?? '', profile: s.Profile ?? undefined, channels: s.Channels ?? 2, language: s.Language ?? undefined, title, isDefault: !!s.IsDefault, ...(variant ? { variant } : {}) };
+    });
 }

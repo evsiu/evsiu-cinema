@@ -7,7 +7,8 @@ import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
 import { AdMemory, breakTick, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
 import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
 import { isSportsLive } from '../../../shared/sports-ads';
-import { effectivePrefs, ORIGINAL_AUDIO, startSubtitleTrack, subtitleLangFor, withTitlePref } from '../../../shared/title-prefs';
+import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref } from '../../../shared/title-prefs';
+import { startSubtitleTrack, subtitleLangFor } from '../../../shared/subtitle-pick';
 import { lang2, lang3 } from '../../../shared/quality/audio';
 import { enableNativeAudio, hlsJsAudioOrdinal, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
 import { readVolume } from './watchControls';
@@ -169,6 +170,12 @@ export default function PlayerPage() {
       flow,
       settings,
       audioLang: effectivePrefs(settings, s.titleId).audioLang,
+      subtitleIndex: (x) => {
+        const heard = x.audioTracks.find((a) => a.index === x.audioChoice?.index) ?? x.audioTracks.find((a) => a.isDefault) ?? x.audioTracks[0];
+        const spoken = heard?.variant ?? heard?.language;
+        const st = source.getSettings();
+        return startSubtitleTrack(x.subtitleTracks, subtitleLangFor(effectivePrefs(st, x.titleId), st, spoken, x.originalLanguage), spoken);
+      },
       onFault: (f) => nativeFault.current?.(f),
     };
     nativeOpts.current = opts;
@@ -857,7 +864,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // the track the BFF chose (best this device plays, in the profile's language) — Jellyfin's default track otherwise
   const [audio, setAudio] = useState<number>(session.audioChoice?.index ?? session.audioTracks.find((a) => lang3(a.language) === lang3(prefs.audioLang))?.index ?? session.audioTracks.find((a) => a.isDefault)?.index ?? session.audioTracks[0]?.index ?? 0);
   // subtitles follow the audio that actually plays: in your language only when that audio isn't (a release without the original track: none)
-  const [sub, setSub] = useState<number>(() => startSubtitleTrack(session.subtitleTracks, subtitleLangFor(prefs, settings, session.audioTracks.find((a) => a.index === audio)?.language, session.originalLanguage), session.audioTracks.find((a) => a.index === audio)?.language));
+  const [sub, setSub] = useState<number>(() => {
+    const heard = session.audioTracks.find((a) => a.index === audio);
+    return startSubtitleTrack(session.subtitleTracks, subtitleLangFor(prefs, settings, heard?.variant ?? heard?.language, session.originalLanguage), heard?.variant ?? heard?.language);
+  });
   const [rate, setRate] = useState(1);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [stillWatching, setStillWatching] = useState(false);

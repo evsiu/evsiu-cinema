@@ -2,19 +2,9 @@
 // (audio English, subtitles Off, quality Auto); a title page can change them for that title only. The player and both
 // sources read the effective values here, so a choice made on a show page applies to every episode of that show.
 import type { Settings, TitlePrefs } from './types';
-import { lang2, lang3 } from './quality/audio';
+import { lang2, lang3 } from './lang-codes';
+import { BASE_LANGS, variantFit, VARIANTS } from './langvariant';
 
-export const LANGUAGES: { code: string; label: string }[] = [
-  { code: 'en', label: 'English' },
-  { code: 'es', label: 'Spanish' },
-  { code: 'fr', label: 'French' },
-  { code: 'de', label: 'German' },
-  { code: 'it', label: 'Italian' },
-  { code: 'pt', label: 'Portuguese' },
-  { code: 'ja', label: 'Japanese' },
-  { code: 'ko', label: 'Korean' },
-  { code: 'zh', label: 'Chinese' },
-];
 /** audio only: no language preference — the file's own default (usually the original language) */
 export const ORIGINAL_AUDIO = 'orig';
 
@@ -72,12 +62,24 @@ export function originalOf(titleId: string | undefined): string | undefined {
 export function langCode(l: string | undefined): string | undefined {
   const x = (l ?? '').trim().toLowerCase();
   if (!x || ['xx', 'zxx', 'und', 'none', 'no language', 'unknown'].includes(x)) return undefined;
-  const byName = LANGUAGES.find((o) => o.label.toLowerCase() === x)?.code;
+  const byName = BASE_LANGS.find((b) => b[1].toLowerCase() === x)?.[0] ?? Object.keys(VARIANTS).find((k) => VARIANTS[k]!.label.toLowerCase() === x);
   if (byName) return byName;
-  return /^[a-z]{2,3}$/.test(x) ? lang2(x) : undefined;
+  const y = x.replace('_', '-');
+  if (VARIANTS[y]) return y;
+  // TMDB's original_language "cn" is Cantonese (Hong Kong films); "zh" is Chinese without saying which
+  if (y === 'cn' || y === 'yue') return 'zh-yue';
+  if (y === 'cmn') return 'zh-cmn';
+  return /^[a-z]{2,3}$/.test(y) ? lang2(y) : undefined;
 }
 
-type RuleSettings = Pick<Settings, 'defaultAudioLang' | 'defaultSubtitleLang' | 'quality' | 'titlePrefs' | 'originalLanguage'>;
+const asVariant = (c: string | undefined) => (c && VARIANTS[c.toLowerCase()] ? c.toLowerCase() : undefined);
+/** two languages a listener hears as the same: one language, and not two dialects that need subtitles (Mandarin vs Cantonese) */
+export function sameSpoken(a: string | undefined, b: string | undefined): boolean {
+  if (lang3(a) !== lang3(b)) return false;
+  return variantFit(asVariant(a), asVariant(b)) > 0 && variantFit(asVariant(b), asVariant(a)) > 0;
+}
+
+export type RuleSettings = Pick<Settings, 'defaultAudioLang' | 'defaultSubtitleLang' | 'quality' | 'titlePrefs' | 'originalLanguage'>;
 
 /** the language the person watches in: their audio language ("Your language"), English when that is set to Original */
 export function yourLanguage(s: Partial<RuleSettings>): string {
@@ -90,7 +92,7 @@ export function baseLangs(s: Partial<RuleSettings>, original?: string): { audioL
   if (s.originalLanguage !== false) {
     const mine = yourLanguage(s);
     // until the original language is known, subtitles are offered in your language; the audio that plays settles it
-    return { audioLang: ORIGINAL_AUDIO, subtitleLang: original && lang3(original) === lang3(mine) ? 'off' : mine, source: 'original' };
+    return { audioLang: ORIGINAL_AUDIO, subtitleLang: original && sameSpoken(original, mine) ? 'off' : mine, source: 'original' };
   }
   return { audioLang: s.defaultAudioLang ?? 'en', subtitleLang: s.defaultSubtitleLang ?? 'off', source: 'profile' };
 }
@@ -104,7 +106,7 @@ export function effectivePrefs(s: Partial<RuleSettings>, titleId: string | undef
   const audioLang = o.audioLang ?? base.audioLang;
   const subtitleLang =
     o.subtitleLang ??
-    (autoSubs && o.audioLang !== undefined && o.audioLang !== ORIGINAL_AUDIO ? (lang3(o.audioLang) === lang3(yourLanguage(s)) ? 'off' : yourLanguage(s)) : base.subtitleLang);
+    (autoSubs && o.audioLang !== undefined && o.audioLang !== ORIGINAL_AUDIO ? (sameSpoken(o.audioLang, yourLanguage(s)) ? 'off' : yourLanguage(s)) : base.subtitleLang);
   return {
     audioLang,
     subtitleLang,
@@ -120,40 +122,6 @@ export function requestAudioLang(s: Partial<RuleSettings>, titleId: string): str
   const own = s.titlePrefs?.[titleId]?.audioLang;
   const want = own ?? (s.originalLanguage === false ? s.defaultAudioLang ?? 'en' : undefined);
   return want && want !== ORIGINAL_AUDIO ? want : undefined;
-}
-
-/**
- * The subtitle language once the audio track that plays is known: with the rule on, subtitles in your language only when that
- * audio isn't (a file without the original-language track plays your language: no subtitles). Otherwise the chosen setting.
- */
-export function subtitleLangFor(eff: EffectivePrefs, s: Partial<RuleSettings>, audioLanguage: string | undefined, original?: string): string {
-  if (!eff.autoSubs) return eff.subtitleLang;
-  const heard = audioLanguage && lang3(audioLanguage) !== 'und' ? audioLanguage : original;
-  if (!heard) return eff.subtitleLang;
-  const mine = yourLanguage(s);
-  return lang3(heard) === lang3(mine) ? 'off' : mine;
-}
-
-/**
- * The subtitle track to start with in a language: a full dialogue track before a Forced / "Signs & Songs" one (anime releases
- * often list the signs-only English track first, which shows almost nothing over Japanese audio). -1 when there is none.
- */
-export function pickSubtitleTrack(tracks: { index: number; language: string; label?: string; dup?: boolean }[], lang: string): number {
-  if (!lang || lang === 'off') return -1;
-  const same = tracks.filter((t) => !t.dup && lang3(t.language) === lang3(lang));
-  const partial = (t: { label?: string }) => /\b(forced|signs?|songs?)\b/i.test(t.label ?? '');
-  return (same.find((t) => !partial(t)) ?? same[0])?.index ?? -1;
-}
-
-/**
- * The track to start on: a full track in the subtitle language; with subtitles off, only a FORCED track in the language being
- * heard (the lines for foreign-language parts of a film, e.g. Spanish dialogue in an English film). A file's own "default" flags
- * are never followed: nothing else shows unless picked.
- */
-export function startSubtitleTrack(tracks: { index: number; language: string; label?: string; dup?: boolean }[], lang: string, audioLanguage: string | undefined): number {
-  const full = pickSubtitleTrack(tracks, lang);
-  if (full >= 0 || !audioLanguage || lang3(audioLanguage) === 'und') return full;
-  return tracks.find((t) => /\bforced\b/i.test(t.label ?? '') && lang3(t.language) === lang3(audioLanguage))?.index ?? -1;
 }
 
 const MAX_TITLES = 300;

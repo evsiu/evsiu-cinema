@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { baseLangs, dropSubtitlePicks, effectivePrefs, langCode, requestAudioLang, startSubtitleTrack, subtitleLangFor, withTitlePref, yourLanguage } from '../../shared/title-prefs';
+import { baseLangs, dropSubtitlePicks, effectivePrefs, langCode, requestAudioLang, withTitlePref, yourLanguage } from '../../shared/title-prefs';
+import { startSubtitleTrack, subtitleLangFor } from '../../shared/subtitle-pick';
 import { DEFAULT_SETTINGS } from '../../shared/types';
 
 // Edison, 9 Dec 2026: every title plays in its original language; subtitles in your language only when that audio isn't yours

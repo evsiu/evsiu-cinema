@@ -1,5 +1,7 @@
 // The title page "..." menu: pure logic (placement next to its button, language rows), kept apart from the React so vitest (no jsdom) can test it.
-import { LANGUAGES, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
+import { ORIGINAL_AUDIO } from '../../../shared/title-prefs';
+import { LANGUAGES, SUB_LANGUAGES } from '../../../shared/lang-options';
+import { variantLabel } from '../../../shared/langvariant';
 
 /**
  * The menu is one big sheet in the middle of the screen. It is sized in CSS from the viewport (vw / vh clamps inside the TV safe area,
@@ -17,7 +19,7 @@ export function nextScale(scale: number, contentH: number, roomH: number, floor:
 }
 
 export function langLabel(code: string): string {
-  const known = LANGUAGES.find((l) => l.code === code)?.label;
+  const known = variantLabel(code) ?? [...LANGUAGES, ...SUB_LANGUAGES].find((l) => l.code === code)?.label;
   if (known) return known;
   try {
     return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code.toUpperCase();

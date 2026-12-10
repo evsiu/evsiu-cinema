@@ -1,6 +1,6 @@
 // Release ranking (server/src/pipeline/release-rank.ts): Prowlarr hits in the arr's order, more audio languages only when nothing is lost.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ReleaseRanker, arrOrder, carriesLanguage, hardcodedSubs, langCode, preferLanguage, rankConfigFromEnv, toRankProfile, type RankRow } from '../../server/src/pipeline/release-rank';
+import { ReleaseRanker, arrOrder, carriesLanguage, hardcodedSubs, langCode, preferLanguage, rankConfigFromEnv, releaseVariants, toRankProfile, type RankRow } from '../../server/src/pipeline/release-rank';
 import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/pipeline/hedged-search';
 import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { ResolveAhead, resolveConfigFromEnv, type ResolveRequest } from '../../server/src/pipeline/resolve-ahead';
@@ -145,6 +145,18 @@ describe('the profile and the arr order', () => {
     expect(out.rows.map((r) => r.idx)).toEqual([1, 2, 0, 3]);
     expect(out.promoted?.idx).toBe(1);
     expect(preferLanguage(rows, { want: 'de', original: 'English' }).promoted).toBeUndefined();
+  });
+
+  it('a dialect wish: LATINO before an untagged Spanish name before CASTELLANO is not demoted; Cantonese never takes MANDARIN', () => {
+    const rows = [row(0, 'M.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR-FLUX'), row(1, 'M.2024.2160p.WEB-DL.SPANISH.DDP5.1-GRP'), row(2, 'M.2024.1080p.WEB-DL.LATINO.DDP5.1-GRP'), row(3, 'M.2024.1080p.WEB-DL.CASTELLANO-GRP')];
+    expect(preferLanguage(rows, { want: 'es-419', original: 'English' }).rows.map((r) => r.idx)).toEqual([2, 1, 3, 0]);
+    expect(preferLanguage(rows, { want: 'es', original: 'English' }).promoted?.idx).toBe(1); // no variant wished: the fastest Spanish
+    const zh = [row(0, 'M.2024.2160p.WEB-DL.DDP5.1-FLUX'), row(1, 'M.2024.1080p.WEB-DL.MANDARIN.CHINESE.AAC-GRP'), row(2, 'M.2024.1080p.WEB-DL.CANTONESE.CHINESE.AAC-GRP')];
+    expect(preferLanguage(zh, { want: 'zh-yue', original: 'English' }).rows.map((r) => r.idx)).toEqual([2, 0, 1]);
+    expect(langCode('es-419')).toBe('es');
+    expect(langCode('cn')).toBe('zh');
+    expect(releaseVariants('Film.2020.1080p.BluRay.VFQ.FRENCH.x264-GRP')).toEqual(new Set(['fr-ca']));
+    expect(releaseVariants('Cast.Away.2000.1080p.BluRay.x264-GRP').size).toBe(0); // a word in the film's name is not a tag
   });
 });
 
