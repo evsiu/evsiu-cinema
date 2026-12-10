@@ -125,7 +125,7 @@
 :root:not(.glass-lite) :is(.chip, .btn):hover { --gl-def: 0.16; }
 /* READING surfaces (modals, sheets, menus, player panels, toasts): still clear glass (Edison prefers Apple's clear look to the frosted regular one), with a light
    7 px blur so the art behind turns soft rather than busy, a thin tint and the stronger tone curve, so text holds 4.5:1 over any artwork */
-:root:not(.glass-lite) :is(.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .toast, .vp-panel, .tmenu) {
+:root:not(.glass-lite) :is(.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek, .toast, .vp-panel, .tmenu) {
   --gl-def: var(--lg-a-read);
   --gl-blur: 7px;
   --gl-dim: var(--lg-dim-read);
@@ -206,7 +206,7 @@ html.glass-lite .reauth-sheet, html.glass-lite .program-sheet {
 /* (these two were never in the flat list: they keep their round-21 look in lite) */
 html.glass-lite .sg-day:not(.on), html.glass-lite .vol-track-wrap { background: var(--lg-body); box-shadow: var(--lg-spec); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); border: 0; }
 @media (prefers-reduced-transparency: reduce) {
-  :root :is(.glass, .tabbar, .phonebar, .route-back, .page-find, .vp-back, .vp-bottom, .vp-strip, .vp-panel, .mv-audio, .vol-track-wrap, .modal, .toast, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet),
+  :root :is(.glass, .tabbar, .phonebar, .route-back, .page-find, .vp-back, .vp-bottom, .vp-strip, .vp-panel, .mv-audio, .vol-track-wrap, .modal, .toast, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek),
   :root :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-rail, .sg-seg, .gp-seg, .glass-seg, .sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .sg-day:not(.on)) {
     -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: var(--lg-solid) !important;
   }

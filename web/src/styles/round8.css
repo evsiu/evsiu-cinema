@@ -116,33 +116,7 @@
   color: var(--ink);
 }
 
-/* ---------- Live guide: detail popup + cells, theme-aware ---------- */
-.live-page .guide2-detail {
-  background: rgba(14, 15, 20, 0.92);
-  color: #f5f1ea;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-.live-page .guide2-detail .gd-title {
-  color: #f5f1ea;
-}
-.live-page .guide2-detail .gd-ov,
-.live-page .guide2-detail .muted {
-  color: #d6d0c4;
-}
-:root[data-theme='day'] .live-page .guide2-detail {
-  background: rgba(248, 245, 239, 0.97);
-  color: var(--ink);
-  box-shadow: 0 18px 40px rgba(42, 43, 48, 0.22), inset 0 0 0 1px rgba(42, 43, 48, 0.14);
-}
-:root[data-theme='day'] .live-page .guide2-detail .gd-title {
-  color: var(--ink);
-}
-:root[data-theme='day'] .live-page .guide2-detail .gd-ov,
-:root[data-theme='day'] .live-page .guide2-detail .muted {
-  color: var(--ink1);
-}
+/* ---------- Live guide: cells, theme-aware ---------- */
 .live-page .gp-sub {
   color: var(--ink2);
 }
@@ -467,12 +441,6 @@ html.layout-tv .gp {
 html.layout-tv .ch-name,
 html.layout-tv .ch-num {
   font-size: 1.15rem;
-}
-html.layout-tv .gd-title {
-  font-size: 1.6rem;
-}
-html.layout-tv .gd-ov {
-  font-size: 1.25rem;
 }
 /* captions only show under the focused poster: keep them to one line inside the poster width */
 html.layout-tv .poster-card .card-meta,
