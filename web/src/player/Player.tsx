@@ -103,7 +103,9 @@ export default function PlayerPage() {
   }, [id, episodeId, flow]);
   const extra = qs.get('extra') ?? (qs.get('event') ? 'event' : qs.get('channel') ? 'live' : undefined);
   const { source, settings, toast } = useApp();
-  const lane: Lane = (qs.get('lane') as Lane | null) ?? settings.defaultLane ?? 'now';
+  // the main lane already fetches the best version there is (4K first, no quality traded for speed), so a play
+  // uses it unless a link names a lane; the old "Default version" setting is gone and a stored 'best' is ignored
+  const lane: Lane = qs.get('lane') === 'best' ? 'best' : 'now';
   const nav = dock ? dock.nav : rnav;
   const [phase, setPhase] = useState<Phase>('loading');
   const [title, setTitle] = useState<TitleDetail | null>(null);
