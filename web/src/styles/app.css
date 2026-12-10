@@ -135,8 +135,39 @@ p {
 .tabbar-wrap > * {
   pointer-events: auto;
 }
-.tabbar-wrap.scrolled {
-  background: linear-gradient(rgba(var(--scrim), 0.98) 0%, rgba(var(--scrim), 0.95) 64%, rgba(var(--scrim), 0) 100%); /* near-solid behind the bar so a scrolled page title no longer ghosts through, then a short fade */
+/* scroll edge (10 Dec 2026, Edison: "when we scroll why does a black bar follow the top?"). Once the page scrolls, the strip under the bar used
+   to turn near-solid black across the whole width. Now it is Apple's Liquid Glass scroll edge: the page softly blurs and dims under the bar and
+   fades to nothing below it, so there is no band and no edge, yet a heading passing under the logo is too soft to clash with it.
+   It lives on ::before, never on the bar itself: a backdrop-filter on .tabbar-wrap would make it the backdrop root of the glass pills inside it,
+   and they would stop seeing the page. Only opacity changes on scroll (compositor only). */
+.tabbar-wrap::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(100% + 1.4rem);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 260ms var(--ease);
+  background: linear-gradient(rgba(var(--scrim), 0.34) 0%, rgba(var(--scrim), 0.16) 55%, rgba(var(--scrim), 0) 100%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-mask-image: linear-gradient(#000 0%, #000 58%, rgba(0, 0, 0, 0.5) 80%, transparent 100%);
+  mask-image: linear-gradient(#000 0%, #000 58%, rgba(0, 0, 0, 0.5) 80%, transparent 100%);
+}
+.tabbar-wrap.scrolled::before {
+  opacity: 1;
+}
+/* glass-lite (TVs, Fire TV, reduced transparency): no backdrop blur anywhere, so a longer, eased tint carries it; still no solid band or edge */
+html.glass-lite .tabbar-wrap::before {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+  height: calc(100% + 3rem);
+  background: linear-gradient(rgba(var(--scrim), 0.94) 0%, rgba(var(--scrim), 0.9) 42%, rgba(var(--scrim), 0.55) 62%, rgba(var(--scrim), 0.22) 80%, rgba(var(--scrim), 0.05) 93%, rgba(var(--scrim), 0) 100%);
 }
 .brand {
   display: flex;
@@ -2326,12 +2357,7 @@ html:not(.kbd) .btn:focus-visible {
 }
 
 @media (max-width: 760px) {
-  .tabbar-wrap.scrolled {
-    background: rgba(var(--scrim), 0.78);
-    -webkit-backdrop-filter: blur(20px) saturate(160%);
-    backdrop-filter: blur(20px) saturate(160%);
-    box-shadow: 0 1px 0 var(--line);
-  }
+  /* the phone top bar gets the same scroll edge as every other size (see .tabbar-wrap::before), not a frosted dark strip with a hairline */
 }
 
 

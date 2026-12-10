@@ -52,10 +52,6 @@ html.layout-tv .set-rail { top: calc(var(--tab-h) + 1.8rem); background: rgba(20
 /* zm: nothing may read through the Settings rail or the gap above it (text showed between the top bar and the rail once scrolled) */
 html.layout-tv .sg-rail.set-rail { background: rgb(18, 21, 30) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.layout-tv .sg-rail.set-rail::before { content: ''; position: absolute; left: -1.5rem; right: -1.5rem; top: -1.9rem; height: 1.9rem; background: rgb(11, 13, 19); pointer-events: none; }
-/* zm: on the TV the scrolled top bar keeps a solid skirt down to the Settings rail (content read through its faded foot); the bar itself does not move */
-/* fully opaque behind the bar: at 97 % a hero line or row title under it still showed as a faint ghost on a dark-room TV */
-html.layout-tv .tabbar-wrap.scrolled::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 1.6rem; background: linear-gradient(rgb(var(--scrim)) 0%, rgba(var(--scrim), 0.9) 45%, rgba(var(--scrim), 0) 100%); pointer-events: none; }
-html.layout-tv .tabbar-wrap.scrolled { background: rgb(var(--scrim)); }
 /* zm: search suggestions on the TV: the title was smaller than its own subtitle */
 html.layout-tv .typeahead-item .ta-label { font-size: 1.5rem; }
 html.layout-tv .typeahead-item .ta-ready { font-size: 1.25rem; }
