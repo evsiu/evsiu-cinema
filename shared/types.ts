@@ -174,6 +174,16 @@ export interface TrailerRef {
   alts?: string[];
 }
 
+/** GET /api/yt/:key/status — a whole YouTube video (a Clips/Teasers shelf item or the Trailer button) served by the BFF as one MP4 */
+export interface YouTubeVideoStatus {
+  ready: boolean;
+  state?: 'ready' | 'pending' | 'failed' | 'idle';
+  height?: number;
+  codec?: 'avc1' | 'vp09';
+  durationSec?: number;
+  /** the video URL (carries a short-lived token: a <video> can't send the session header) */
+  url?: string;
+}
 /**
  * Round 11: GET /api/preview/:kind/:id/status — the server-direct preview of a title's YouTube trailer (the BFF resolves
  * it with yt-dlp and copy-muxes a 60 s fragmented MP4: a plain <video>, no YouTube UI, works on every TV).
@@ -186,6 +196,8 @@ export interface PreviewStatus {
   height?: number;
   /** the clip's video codec: avc1 (H.264) or vp09 (VP9, only when the app said this device decodes it smoothly) */
   codec?: 'avc1' | 'vp09';
+  /** the trailer's black bars (fractions of the frame), measured on the server: the app zooms to the picture without reading a frame */
+  bars?: { top: number; bottom: number; left: number; right: number };
   /** where in the trailer the clip starts (s) — past the studio logos */
   startSec?: number;
   durationSec?: number;
@@ -1297,6 +1309,8 @@ export interface CinemaSource {
   /** round 11 (UI): is the server-direct preview clip ready? (GET /api/preview/:kind/:id/status; asking kicks its resolution) */
   /** need / vp9: the device-pixel height the picture covers and the tallest VP9 the device decodes well (the server picks the rung) */
   getPreviewStatus?(kind: TitleKind, id: string, opts?: { prebuffer?: boolean; need?: number; vp9?: number }): Promise<PreviewStatus | null>;
+  /** a whole YouTube video played by the app's own <video> (null: not served, use the embed) */
+  getVideoStatus?(ytKey: string, opts?: { need?: number; vp9?: number }): Promise<YouTubeVideoStatus | null>;
   getPerson(id: string): Promise<Person>;
   /** who they work with most among the titles on the NAS (lazy: the page asks after it has painted) */
   getPersonCollaborators(id: string): Promise<PersonCollaborator[]>;
