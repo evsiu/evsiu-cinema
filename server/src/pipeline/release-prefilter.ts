@@ -39,6 +39,8 @@ export interface PrefilterConfig {
   failMatch: RegExp;
   /** the takedown fallback: a Dolby Vision copy without HDR fallback is tried after every copy of its resolution (LADDER_DV_ONLY=off: never) */
   dvOnly?: boolean;
+  /** how long Play waits for a resolve-ahead still running for the same item before searching itself (PREFILTER_RESOLVE_WAIT_SEC, 8) */
+  resolveWaitMs?: number;
 }
 
 export function prefilterConfigFromEnv(env: NodeJS.ProcessEnv = process.env): PrefilterConfig {
@@ -57,6 +59,7 @@ export function prefilterConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Pr
     refreshMs: envNumber(env.PREFILTER_REFRESH_SEC, 60) * 1000,
     failMatch,
     dvOnly: (env.LADDER_DV_ONLY ?? 'on').toLowerCase() !== 'off',
+    resolveWaitMs: envNumber(env.PREFILTER_RESOLVE_WAIT_SEC, 8, 0) * 1000,
   };
 }
 
@@ -300,7 +303,7 @@ export interface PrefilterDeps {
   /** items the ladder gave up on (search-ladder.ts) */
   notFound?: { note(key: string, rungs: string[]): unknown; forget(key: string): void };
   /** resolve-ahead (resolve-ahead.ts): verified releases found before Play was pressed, consumed once */
-  resolved?: { take(key: string): TriageCandidate[] | undefined };
+  resolved?: { take(key: string): TriageCandidate[] | undefined; pending?(key: string): Promise<unknown> | undefined };
   /** releases AltMount imported before, served by the BFF itself (local-nzb.ts): the ledger push needs no indexer and no arr history */
   localNzb?: { urlFor(release: string): Promise<string | null>; freshUrlFor?(sig: string): string | null };
   /**
@@ -772,6 +775,14 @@ export class ReleasePrefilter {
       const t0 = this.now();
       // resolve-ahead found and verified a release before Play was pressed: grab it now (the arr's decision engine still decides); if that fails the normal search follows
       if (req.resolveKey && this.d.resolved && this.cfg.mode === 'on') {
+        // a resolve started when Play was pressed (or the title opened) is still searching: wait for it instead of asking the same indexers
+        // again; it is capped, and nothing found means the normal search below
+        const running = this.d.resolved.pending?.(req.resolveKey);
+        if (running) {
+          const w0 = this.now();
+          await Promise.race([running.catch(() => undefined), new Promise((r) => { const t = setTimeout(r, this.cfg.resolveWaitMs ?? 8_000); t.unref?.(); })]);
+          this.audit('release.prefilter.resolve-wait', req.label, true, { app: req.app, waitedMs: this.now() - w0 });
+        }
         const pre = this.d.resolved.take(req.resolveKey);
         if (pre?.length) {
           const ik = `${req.app}:${req.kind}:${req.itemId}`;

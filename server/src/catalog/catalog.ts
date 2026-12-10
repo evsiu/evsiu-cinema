@@ -2139,6 +2139,9 @@ export class LiveCatalog {
     if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
     await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
     const actor = await this.seerrActor(s);
+    // the source search starts now, while Seerr adds the film to Radarr (2-5 s, 10 Dec 2026): the pre-filter then waits for this verified
+    // pick instead of searching after the add. Not when another audio language was asked for (the full search ranks by language)
+    if (pid.kind === 'movie' && lane === 'now' && !audioLang && (process.env.RESOLVE_ON_REQUEST ?? 'on').toLowerCase() !== 'off') void this.resolveAhead(s, titleId, 'play-focus').catch(() => undefined);
     try {
       // "Best quality" goes to Seerr's 4K server (radarr4k/sonarr4k: remux + lossless audio); "Play now" to the standard one
       await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, is4k: lane === 'best' }, actor);
