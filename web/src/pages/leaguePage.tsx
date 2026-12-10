@@ -75,7 +75,11 @@ function LeagueKicker({ group, tagline }: { group: string; tagline?: string }) {
 
 function UnknownLeague() {
   const nav = useNavigate();
-  return <EmptyState title="That league isn’t covered here" primary={{ label: 'All sports', onEnter: () => nav('/sports'), testId: 'league-back' }} />;
+  return (
+    <div className="page">
+      <EmptyState title="That league isn’t covered here" primary={{ label: 'All sports', onEnter: () => nav('/sports'), testId: 'league-back' }} />
+    </div>
+  );
 }
 
 export function LeaguePage() {

@@ -144,7 +144,6 @@
 
 /* ---- round 33: errors are a small notice, not a screen ---- */
 .error-note.compact { min-height: 0; margin: calc(var(--tab-h) + 4rem) auto 0; padding: 1.1rem 1.4rem; width: min(30rem, calc(100% - 2 * var(--gutter))); border-radius: 22px; background: var(--lg-solid, rgba(30,31,38,.8)); backdrop-filter: blur(24px); }
-.error-note.compact .state-mark { display: none; }
 .error-note.compact .state-title { font-size: 1.15rem; margin: 0 0 0.25rem; }
 .error-note.compact .state-body { font-size: 0.95rem; margin: 0 0 0.8rem; }
 
