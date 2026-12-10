@@ -24,6 +24,7 @@ import type { JellyfinAdapter } from '../upstream/jellyfin';
 import type { SeerrClient, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvResult } from '../upstream/seerr';
 import { fromJellyfin, tmdbImg, tmdbPersonId } from './map';
 import { withTimeout } from '../speed';
+import { span } from '../trace';
 import type { TmdbIndex } from './tmdbindex';
 import type { Spelling } from './spelling';
 import { allowedTypos, editDistance, fuzzyScore } from '../../../shared/search/fuzzy';
@@ -248,7 +249,30 @@ interface Source {
   /** TMDB's text search for the words exactly as typed (not a theme's label) */
   typed?: boolean;
   done: boolean;
+  /** pages asked for before the first read step (page 1 of a text search starts while the keyword / studio lookups run) */
+  early?: Map<number, Promise<SeerrPage<SeerrResult> | null>>;
 }
+
+/** the most upstream pages one read step asks a source for at once (a step that needs many reads them together, not 3 at a time) */
+const MAX_STEP_PAGES = 12;
+/** starts reading a page now; the read step that wants it takes the same answer */
+const warmPage = (src: Source, page: number): Promise<SeerrPage<SeerrResult> | null> => {
+  src.early ??= new Map();
+  let p = src.early.get(page);
+  if (!p) {
+    p = withTimeout(span(`up.${src.kind}`, () => src.fetch(page)), 5000, null as SeerrPage<SeerrResult> | null);
+    src.early.set(page, p);
+  }
+  return p;
+};
+const takePage = (src: Source, page: number): Promise<SeerrPage<SeerrResult> | null> => {
+  const p = src.early?.get(page);
+  if (p) {
+    src.early!.delete(page);
+    return p;
+  }
+  return withTimeout(span(`up.${src.kind}`, () => src.fetch(page)), 5000, null as SeerrPage<SeerrResult> | null);
+};
 interface Pool {
   at: number;
   sources: Source[];
@@ -414,6 +438,8 @@ export class SearchService {
       if (!tq.trim()) continue;
       sources.push({ key: `search:${tq}`, kind: 'search', qualifies: false, typed: tq === rawQuery, fetch: (page) => cs.search(tq, s.seerrUserId, page).catch(() => null), next: 1, total: 0, done: false });
     }
+    // the words' first page is read now, beside the keyword / studio lookups below (it was a whole round after them)
+    for (const src of sources) void warmPage(src, 1);
     // each theme: its TMDB keywords (verified ids + names resolved once and cached on disk), one discover list per media type
     for (const th of themes) {
       const ids = new Set<number>(th.keywordIds ?? []);
@@ -450,8 +476,8 @@ export class SearchService {
     if (!themes.length && rawQuery.trim().length >= 3 && cq.clauses.length && !entity?.service) {
       // bounded like every other upstream read: a slow Seerr lookup costs the catalogue, never the answer
       const [kw, co] = await Promise.all([
-        withTimeout(cs.searchKeyword(rawQuery, s.seerrUserId).catch(() => null), 2500, null),
-        entity ? null : withTimeout(cs.searchCompany(rawQuery, s.seerrUserId).catch(() => null), 2500, null),
+        withTimeout(span('up.keyword', () => cs.searchKeyword(rawQuery, s.seerrUserId)).catch(() => null), 2500, null),
+        entity ? null : withTimeout(span('up.company', () => cs.searchCompany(rawQuery, s.seerrUserId)).catch(() => null), 2500, null),
       ]);
       const kwId = pickNamed(kw?.results, rawQuery);
       // a studio's catalogue only for its own name (exact, or the name with "Studio(s) / Pictures / Films / Entertainment" around it), never a
@@ -503,6 +529,18 @@ export class SearchService {
     return { sources, unresolved };
   }
 
+  /**
+   * How many pages each source reads in one step so the pool reaches `need` titles in one round: the titles a page has added so far
+   * (a fuzzy search drops stubs, lists overlap: about 14 of 20 before any read), shared across the sources still reading. Never fewer than
+   * the usual step, never more than MAX_STEP_PAGES.
+   */
+  private stepPages(pool: Pool, need: number): number {
+    const live = pool.sources.filter((x) => !x.done).length || 1;
+    const missing = Math.max(0, need - pool.titles.size);
+    const perPage = pool.pagesRead ? Math.max(5, pool.titles.size / pool.pagesRead) : 14;
+    return Math.max(this.pagesPerStep, Math.min(MAX_STEP_PAGES, Math.ceil(missing / perPage / live)));
+  }
+
   /** reads the next `n` upstream pages of every source that has more; true when anything was added */
   private async readPages(pool: Pool, n: number): Promise<boolean> {
     let added = false;
@@ -511,13 +549,21 @@ export class SearchService {
       if (src.done) continue;
       jobs.push(
         (async () => {
+          const want = Math.min(n, src.perStep ?? n);
+          // more pages than a usual step from a list of unknown length whose first page is already on its way (a text search, read beside
+          // the lookups): that page tells how many there are, so a short list is never asked for pages past its end
+          if (want > this.pagesPerStep && !src.total && src.next === 1 && src.early?.has(1)) {
+            const first = await warmPage(src, 1);
+            if (first?.totalPages) src.total = first.totalPages;
+          }
+          const cap = src.sizes ? 500 : this.maxRemotePages;
           const pages: number[] = [];
-          for (let i = 0; i < Math.min(n, src.perStep ?? n) && !src.done; i++) {
+          for (let i = 0; i < want && !src.done; i++) {
             const pg = src.next + i;
-            if (src.total && pg > src.total) break;
+            if ((src.total && pg > src.total) || pg > cap) break;
             pages.push(pg);
           }
-          const got = await Promise.all(pages.map((pg) => withTimeout(src.fetch(pg), 5000, null as SeerrPage<SeerrResult> | null)));
+          const got = await Promise.all(pages.map((pg) => takePage(src, pg)));
           let ok = 0;
           let empty = false;
           for (const g of got) {
@@ -532,7 +578,7 @@ export class SearchService {
             const real = media.filter((r) => !(r as { adult?: boolean }).adult && (src.qualifies || !!r.posterPath || ((r as { voteCount?: number }).voteCount ?? 0) >= 3));
             const fixed = real.map((r) => ({ ...r, mediaType: (r as { mediaType?: string }).mediaType ?? (src.media === 'tv' ? 'tv' : 'movie') })) as (SeerrMovieResult | SeerrTvResult)[];
             let j = 0;
-            for (const t of await this.p.mapSeerr(fixed)) {
+            for (const t of await span('map', () => this.p.mapSeerr(fixed))) {
               addTitle(pool, t, src, ((g.page ?? 1) - 1) * 20 + j++);
               // a data-backed list (keyword / studio / theme) teaches the speller real titles; a fuzzy text search would teach it typos
               if (src.qualifies) this.p.spelling?.learn(t.title, t.popularity);
@@ -567,9 +613,9 @@ export class SearchService {
       const inflight = this.inflight.get(ck);
       if (inflight) return (await inflight) as Pool;
       const mk = (async () => {
-        const { sources, unresolved } = await make();
+        const { sources, unresolved } = await span('pool.sources', make);
         const p: Pool = { at: this.now(), sources, titles: new Map(), people: [], pagesRead: 0, unresolved };
-        await Promise.all([this.readPages(p, this.pagesPerStep), after?.(p).catch(() => undefined)]);
+        await Promise.all([span('pool.read', () => this.readPages(p, this.stepPages(p, need))), after ? span('pool.after', () => after(p)).catch(() => undefined) : undefined]);
         // every upstream read timed out or failed: a slow moment, not an empty theme. Answer with what there is but never keep it for ten minutes (the next ask reads again).
         if (!p.pagesRead && !p.titles.size && sources.length) return p;
         this.pools.set(ck, p);
@@ -581,7 +627,7 @@ export class SearchService {
     }
     // Load more past what has been read: read further upstream pages until `need` titles exist or nothing is left
     for (let guard = 0; guard < 4 && pool.titles.size < need && pool.sources.some((x) => !x.done); guard++) {
-      if (!(await this.readPages(pool, this.pagesPerStep))) break;
+      if (!(await span('pool.more', () => this.readPages(pool, this.stepPages(pool, need))))) break;
     }
     return pool;
   }
@@ -663,7 +709,7 @@ export class SearchService {
       // one word that is only an obscure person's name ("casablanca"): a title search, never that stranger's credits
       return one ? null : person?.by ?? null;
     };
-    const [isTitle, by] = await Promise.all([titleGuard, resolveResidual()]);
+    const [isTitle, by] = await Promise.all([span('facet.title', () => titleGuard), span('facet.words', resolveResidual)]);
     let spec: FacetSpec | null = null;
     // a title and one year ("casablanca 1942", "heat 1995"): the title's own search (catalog.ts titleYear), unless the words name a person or a franchise
     const titleAndYear = !!res && intent.yearFrom !== undefined && intent.yearFrom === intent.yearTo && !intent.strong && by?.type !== 'person' && by?.type !== 'entity';
@@ -796,7 +842,7 @@ export class SearchService {
     const pageSize = Math.max(10, Math.min(120, Math.floor(q.pageSize ?? 60)));
     const text = (q.q ?? '').trim().slice(0, 200);
     const i = f.intent;
-    const lib = await this.library(s);
+    const lib = await span('library', () => this.library(s));
     const by = f.by;
     const key = `facet:${JSON.stringify({ g: i.genres, a: i.anyGenres, t: i.tvGenres, o: i.origins.map((o) => o.id), k: i.kind, y: [i.yearFrom, i.yearTo], r: [i.minRuntime, i.maxRuntime], s: i.sort, by: by && { t: by.type, id: by.type === 'entity' ? by.entity.id : by.type === 'keyword' ? by.ids : by.id } })}`;
     const after = async (p: Pool): Promise<void> => {
@@ -892,7 +938,7 @@ export class SearchService {
     // a title TMDB matched by a name the page does not show (a translation, "la chica del tren"; "agents of shield" for S.H.I.E.L.D.) is a
     // real answer: only a page with no title match near the top (Coco only by its cast and plot) tries fewer words
     if (pg.items.slice(0, 5).some((t) => pg.why?.[t.id]?.includes('title'))) return pg;
-    const sub = await this.shorter(s, q);
+    const sub = await span('shorter', () => this.shorter(s, q));
     if (!sub) return pg;
     // the shorter words found what the full ones already lead with ("the man from uncle"): keep the typed words
     const lead = new Set(pg.items.slice(0, 5).map((t) => t.id));
@@ -926,10 +972,10 @@ export class SearchService {
     // the library's own "did you mean" (a word no library title has) only when the words found next to nothing
     const quiet = (pg: SearchPage): SearchPage => (pg.didYouMean && pg.total >= 3 ? { ...pg, didYouMean: undefined } : pg);
     if (!sp || q.theme || q.exact || text.length < 3 || matchEntity(text)) return quiet(await this.searchOnce(s, q));
-    await sp.ready();
+    await span('spell.ready', () => sp.ready());
     const fix = sp.dict.correct(text);
     if (!fix || fold(fix.text) === fold(text)) return quiet(await this.searchOnce(s, q));
-    const [orig, alt] = await Promise.all([this.searchOnce(s, q), this.searchOnce(s, { ...q, q: fix.text }).catch(() => null)]);
+    const [orig, alt] = await Promise.all([this.searchOnce(s, q), span('spell.alt', () => this.searchOnce(s, { ...q, q: fix.text })).catch(() => null)]);
     if (!alt) return quiet(orig);
     const so = SearchService.strength(orig, text);
     const sa = SearchService.strength(alt, fix.text);
@@ -955,7 +1001,11 @@ export class SearchService {
     return best;
   }
 
-  private async searchOnce(s: SearchSession, q: SearchQuery): Promise<SearchPage> {
+  private searchOnce(s: SearchSession, q: SearchQuery): Promise<SearchPage> {
+    return span('once', () => this.searchOnceNow(s, q));
+  }
+
+  private async searchOnceNow(s: SearchSession, q: SearchQuery): Promise<SearchPage> {
     const page = Math.max(1, Math.floor(q.page ?? 1));
     const pageSize = Math.max(10, Math.min(120, Math.floor(q.pageSize ?? 60)));
     const theme = q.theme ? themeById(q.theme) : undefined;
@@ -973,7 +1023,7 @@ export class SearchService {
     // a theme's whole list only when the theme is what was asked for ("christmas movies", "time travel"), never for one word of a title:
     // "karate kid" is not the Kids theme (it put Inside Out 2 and Percy Jackson under "In your library")
     const themes = theme ? [theme] : cq.themes.filter((h) => h.score >= 0.8 || cq.themes.length === 1).map((h) => h.theme).filter((t) => !(s.profile.isKids && t.kids === false) && themeCovers(t, text));
-    const lib = await this.library(s);
+    const lib = await span('library', () => this.library(s));
     // 1) library hits (the whole library, every field)
     let libHits = lib.index.search(cq, { prefix: !theme && !entity });
     // "most of the words" (a relaxed match) only when no title anywhere has them all: "war dogs" is War Dogs, not every war film on the NAS
@@ -989,13 +1039,15 @@ export class SearchService {
     };
     // "On the NAS" lists library titles only, but a library title that belongs by TMDB's data (a keyword-only Christmas film) still counts:
     // the lists already read for this query are used (never fetched just for this filter, so it stays instant)
-    const pool = !wantRemote || !(theme || cq.clauses.length) ? null : q.where === 'nas' ? this.peekPool(s, key) : await this.pool(s, key, () => this.buildSources(s, cq, themes, theme ? '' : text, genre, entity), needRemote, after);
+    const pool = !wantRemote || !(theme || cq.clauses.length) ? null : q.where === 'nas' ? this.peekPool(s, key) : await span('pool', () => this.pool(s, key, () => this.buildSources(s, cq, themes, theme ? '' : text, genre, entity), needRemote, after));
     // a person named exactly ("tom hanks"): their films and series lead (TMDB credits), then what else the words find
     if (pool && !theme && !entity && !themes.length && this.p.personTitles) {
       const who = pool.people.find((p) => fold(p.name) === fold(text));
       const pk = `person:${who?.tmdbId}`;
       if (who?.tmdbId && !pool.unresolved.includes(pk)) {
-        const ts = await withTimeout(this.p.personTitles(s, who.tmdbId), 6000, [] as TitleSummary[]);
+        const pt = this.p.personTitles;
+        const tid = who.tmdbId;
+        const ts = await withTimeout(span('person', () => pt(s, tid)), 6000, [] as TitleSummary[]);
         if (ts.length) {
           SearchService.lead(pool, ts);
           pool.unresolved.push(pk); // marks the pool as enriched (kept with it for ten minutes)

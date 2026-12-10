@@ -82,6 +82,8 @@ export class World {
   /** releases that reached the arr as a hand-off of the NZB triage already held */
   handoffs: string[] = [];
   prowlarrSearches: { id: number; query: string }[] = [];
+  /** what the fake Prowlarr answers an empty search with (no query, no ID token): the recent feed of unrelated posts */
+  feedJunk: string[] = ['Some.Other.Show.S03E07.1080p.WEB-DL-X', 'Unrelated.Film.2019.2160p.WEB-DL-Y'];
   addIndexer(id: number, name: string, o: { delayMs?: number; status?: number; protocol?: string } = {}): void {
     this.indexers.set(id, { name, delayMs: o.delayMs ?? 0, status: o.status ?? 200, protocol: o.protocol });
   }
@@ -146,7 +148,9 @@ export class World {
       if (ix.delayMs) await new Promise((r) => setTimeout(r, ix.delayMs));
       if (ix.status !== 200) return new Response('x', { status: ix.status });
       const qq = u.searchParams.get('query') ?? '';
-      const byId = !!(u.searchParams.get('tvdbId') || u.searchParams.get('tmdbId') || u.searchParams.get('imdbId'));
+      // Prowlarr reads IDs only as {ImdbId:…} / {TvdbId:…} tokens in `query`; plain id parameters are ignored (an empty search: the recent feed)
+      const byId = /\{(Imdb|Tmdb|Tvdb)Id:/.test(qq);
+      if (!byId && !qq.trim()) return json([...this.feedJunk].map((t, i) => ({ guid: `feed-${i}`, indexerId: id, indexer: ix.name, title: t, size: 1_000_000_000, protocol: 'usenet', downloadUrl: `http://nzb.example/feed-${i}`, publishDate: new Date().toISOString(), age: 0 })));
       return json([...this.releases.values()].filter((r) => r.indexerId === id && !r.spec.arrOnly && (r.spec.nameOnly ? !byId && qq.toLowerCase().includes(r.spec.nameOnly.toLowerCase()) : true)).map((r) => ({ guid: r.guid, indexerId: id, indexer: ix.name, title: r.title, size: r.spec.size ?? 1_500_000_000, protocol: 'usenet', downloadUrl: r.dl, publishDate: new Date().toISOString(), age: 0 })));
     }
     if (u.pathname === '/api/v3/blocklist') return json({ records: this.blocklist.map((b, i) => ({ id: i, date: new Date().toISOString(), message: 'fast-fail segment check failed: no regular files', ...b })) });

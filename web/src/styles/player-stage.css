@@ -1,24 +1,19 @@
-/* The player's loader stage: the start screen's look (design A, web/index.html #boot) in the title's own colour.
-   A soft glow that breathes behind the swarm and a hairline light bar that runs under it. Transform / opacity only (Fire TV),
+/* The player's loader stage: a soft glow in the title's own colour that breathes behind the swarm.
+   No bar under the bubbles: the swarm is the only loading indicator (Edison, 10 Dec). Transform / opacity only (Fire TV),
    no backdrop-filter, no color-mix (Chromium 85): the colours arrive as rgba strings from LoaderStage. */
-.ls { position: relative; display: grid; justify-items: center; gap: 18px; }
+.ls { position: relative; display: grid; justify-items: center; }
 .ls-glow {
   position: absolute; left: 50%; top: 50%; width: 120vmin; height: 120vmin; margin: -60vmin 0 0 -60vmin; pointer-events: none;
   background: radial-gradient(closest-side, var(--ls-g1), var(--ls-g2) 42%, rgba(0, 0, 0, 0) 72%);
   opacity: 0.75; animation: ls-glow 3.6s ease-in-out infinite;
 }
 .ls > .meta-loader { position: relative; }
-.ls-bar { position: relative; width: 92px; height: 2px; border-radius: 2px; overflow: hidden; background: rgba(255, 255, 255, 0.1); animation: ls-in 0.6s 0.15s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.ls-bar i { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0, 0, 0, 0), var(--ls-c) 55%, var(--ls-hi) 70%, rgba(0, 0, 0, 0)); transform: translateX(-100%); animation: ls-run 1.5s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
 .over-frame .ls-glow { display: none; }
 @keyframes ls-glow { 50% { opacity: 1; transform: scale(1.07); } }
-@keyframes ls-run { to { transform: translateX(100%); } }
-@keyframes ls-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .ls-glow, .ls-bar i { animation: none; }
-  .ls-bar i { transform: none; opacity: 0.6; }
+  .ls-glow { animation: none; }
 }
 /* the dimmed backdrop under the bar while the first frame is on its way (the paused frame's layer) */
 .vp-stage-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; background: #000; }
-/* TV: the transport bar is up while it starts and sits high on a 540 px screen; the stage moves up so the light bar clears it */
+/* TV: the transport bar is up while it starts and sits high on a 540 px screen; the stage moves up so the bubbles clear it */
 html.layout-tv .vp.show .vp-loading:not(.over-frame) .ls { transform: translateY(-12vh); }

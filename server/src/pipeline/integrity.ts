@@ -11,6 +11,10 @@
 //   source  the articles themselves do not match PAR2: the release is damaged → healed (blocklist, delete, next release)
 //   cache   the articles match PAR2 but the mount served other bytes: a cache layer is corrupt → audit + log (the file is fine)
 //   unknown the articles could not be fetched → audit only
+// WHEN (10 Dec, T-Mobile home internet slows past 1.2 TB a month): by default a Ready file only waits; its check starts once a person
+// starts watching it (Catalog.onWatched; test plays don't count), after the play, so the bytes the play and its whole-title fill pulled
+// are read back from rclone's cache instead of a second full download. Titles nobody plays are never read in full (they leave the
+// library unwatched). INTEGRITY_WHEN=ready = the old behaviour (check every Ready file at once).
 // INTEGRITY=off|dry|on (default on; dry never heals). INTEGRITY_NZB_DIR (AltMount's .nzbs, read-only), INTEGRITY_MBPS (read cap, 320),
 // INTEGRITY_DELAY_SEC (after Ready, 20), INTEGRITY_MAX_GB (bigger files are skipped, 40).
 import { open, readFile, stat } from 'node:fs/promises';
@@ -31,6 +35,8 @@ export interface IntegrityConfig {
   mbps: number;
   delayMs: number;
   maxBytes: number;
+  /** 'watched' (default): start a file's check only once a person plays it; 'ready': as soon as Ready passes */
+  when: 'watched' | 'ready';
 }
 
 export function integrityConfigFromEnv(env: NodeJS.ProcessEnv = process.env): IntegrityConfig {
@@ -42,6 +48,7 @@ export function integrityConfigFromEnv(env: NodeJS.ProcessEnv = process.env): In
     mbps: Math.max(8, envNumber(env.INTEGRITY_MBPS, 320)),
     delayMs: Math.max(0, envNumber(env.INTEGRITY_DELAY_SEC, 20)) * 1000,
     maxBytes: envNumber(env.INTEGRITY_MAX_GB, 40) * 1e9,
+    when: (env.INTEGRITY_WHEN ?? 'watched').trim().toLowerCase() === 'ready' ? 'ready' : 'watched',
   };
 }
 
@@ -53,6 +60,7 @@ export type IntegrityVerdict =
 export interface IntegrityStore {
   kvAll(ns: string): { key: string; value: string; at: number }[];
   kvPut(ns: string, key: string, value: string, at?: number): void;
+  kvDelete?(ns: string, key: string): void;
 }
 
 export interface IntegrityDeps {
@@ -72,6 +80,10 @@ export interface IntegrityDeps {
 }
 
 const NS = 'integrity';
+/** Ready files waiting for their first real play (survives restarts) */
+const NS_WAIT = 'integrity-wait';
+/** a waiting file nobody played for this long has left the library long ago (retention is 12-24 h) */
+const WAIT_MAX_MS = 3 * 86_400_000;
 /** articles of a PAR2 index we are willing to fetch (an index is 1-2 articles; a mislabelled recovery volume is not) */
 const MAX_INDEX_ARTICLES = 12;
 /** bad slices whose articles are fetched to tell source from cache damage */
@@ -82,6 +94,8 @@ const GONE_CHECK_MS = 5_000;
 export class IntegrityVerifier {
   readonly counters = { ok: 0, bad: 0, skip: 0, source: 0, cache: 0, unknown: 0 };
   private queue: { f: LibFile; due: number }[] = [];
+  /** key → the waiting file and its real path on the mount (when='watched') */
+  private waiting = new Map<string, { f: LibFile; real: string; at: number }>();
   private done = new Map<string, IntegrityVerdict>();
   private running = false;
   private stopped = false;
@@ -97,6 +111,15 @@ export class IntegrityVerifier {
         this.done.set(r.key, JSON.parse(r.value) as IntegrityVerdict);
       } catch { /* a bad row is just checked again */ }
     }
+    for (const r of d.store?.kvAll(NS_WAIT) ?? []) {
+      try {
+        const w = JSON.parse(r.value) as { f: LibFile; real: string };
+        if (!this.done.has(r.key) && this.now() - r.at < WAIT_MAX_MS) this.waiting.set(r.key, { ...w, at: r.at });
+        else this.unwait(r.key);
+      } catch {
+        this.unwait(r.key);
+      }
+    }
   }
 
   get enabled(): boolean {
@@ -107,9 +130,44 @@ export class IntegrityVerifier {
     return `${f.app}:${f.fileId}`;
   }
 
-  /** queue a file (Ready just said yes to it); each file is checked once */
+  /** Ready just said yes to a file: check it now (when='ready') or once somebody plays it (when='watched'); each file is checked once */
   schedule(f: LibFile): void {
     if (!this.enabled || this.stopped) return;
+    if (this.cfg.when === 'ready') return this.enqueue(f);
+    const k = this.key(f);
+    if (this.done.has(k) || this.waiting.has(k) || this.queue.some((q) => this.key(q.f) === k)) return;
+    void this.d.resolve(f.path).then((real) => {
+      if (!real || this.stopped || this.done.has(k)) return;
+      const at = this.now();
+      this.waiting.set(k, { f, real, at });
+      try {
+        this.d.store?.kvPut(NS_WAIT, k, JSON.stringify({ f, real }), at);
+      } catch { /* best effort: after a restart this file is just not checked */ }
+    }).catch(() => undefined);
+  }
+
+  /** a person started playing the file at this real path on the mount (Warmer.localPath of the play's Jellyfin path) */
+  watched(real: string): void {
+    if (!this.enabled || this.stopped) return;
+    for (const [k, w] of this.waiting) {
+      if (this.now() - w.at >= WAIT_MAX_MS) {
+        this.waiting.delete(k);
+        this.unwait(k);
+      } else if (w.real === real) {
+        this.waiting.delete(k);
+        this.unwait(k);
+        this.enqueue(w.f);
+      }
+    }
+  }
+
+  private unwait(k: string): void {
+    try {
+      this.d.store?.kvDelete?.(NS_WAIT, k);
+    } catch { /* best effort */ }
+  }
+
+  private enqueue(f: LibFile): void {
     const k = this.key(f);
     if (this.done.has(k) || this.queue.some((q) => this.key(q.f) === k)) return;
     this.queue.push({ f, due: this.now() + this.cfg.delayMs });
@@ -119,10 +177,11 @@ export class IntegrityVerifier {
   stop(): void {
     this.stopped = true;
     this.queue.length = 0;
+    this.waiting.clear();
   }
 
-  status(): { enabled: boolean; mode: string; queued: number; running: boolean; counters: IntegrityVerifier['counters']; last: IntegrityVerifier['last'] } {
-    return { enabled: this.enabled, mode: this.cfg.mode, queued: this.queue.length, running: this.running, counters: this.counters, last: this.last };
+  status(): { enabled: boolean; mode: string; when: string; waiting: number; queued: number; running: boolean; counters: IntegrityVerifier['counters']; last: IntegrityVerifier['last'] } {
+    return { enabled: this.enabled, mode: this.cfg.mode, when: this.cfg.when, waiting: this.waiting.size, queued: this.queue.length, running: this.running, counters: this.counters, last: this.last };
   }
 
   private async drain(): Promise<void> {

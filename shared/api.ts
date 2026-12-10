@@ -215,6 +215,11 @@ export interface RequestBody {
    * original language, which the arrs already require ("Language: Not Original"); subtitles in the profile's language come from Bazarr.
    */
   audioLang?: string;
+  /**
+   * Edison (10 Dec 2026): a film page open for a few seconds starts its fetch before Play. The server only takes it for a film that is
+   * not on the NAS and already out, at most a few per profile per hour (PAGE_DWELL_FETCH / DWELL_FETCH_PER_HOUR).
+   */
+  dwell?: boolean;
 }
 
 /** resolve-ahead: search + verify only, nothing is fetched (POST /api/resolve) */

@@ -279,25 +279,26 @@ export class HedgedSearch {
     return { guid: row.guid, indexerId: row.indexerId ?? ix.id, indexer: row.indexer ?? ix.name, title: row.title, size: row.size, protocol: 'usenet', downloadUrl: row.downloadUrl, publishDate: row.publishDate, ageHours: row.ageHours ?? (row.age !== undefined ? row.age * 24 : undefined), source: 'prowlarr' };
   }
 
+  /**
+   * Prowlarr's /api/v1/search takes IDs only as tokens inside `query` ({ImdbId:tt…}, {TvdbId:…}{Season:…}{Episode:…}): plain tmdbId= /
+   * imdbId= / tvdbId= / season= / ep= parameters are ignored, so until 10 Dec 2026 every hedge "ID query" was an empty search that returned
+   * the indexer's recent feed (live probe on NZBgeek: The Wild Robot, old params 100 unrelated posts; {ImdbId:tt29623480} 100 hits, 36 in
+   * 2160p, in 0.75 s; Severance S01E02 via {TvdbId:371980}{Season:1}{Episode:2} 52 hits in 0.7 s). NZBgeek answers {TmdbId:} with nothing,
+   * so a film goes by its IMDb id when it has one.
+   */
   private params(q: HedgeQuery, id: number): URLSearchParams {
     const p = new URLSearchParams({ indexerIds: String(id), limit: '100' });
     if (q.kind === 'tv') {
       p.set('type', 'tvsearch');
-      if (!q.byName) {
-        if (q.tvdbId) p.set('tvdbId', String(q.tvdbId));
-        if (q.imdbId) p.set('imdbId', q.imdbId);
-        if (q.tmdbId) p.set('tmdbId', String(q.tmdbId));
-      }
-      if (q.byName && q.title) p.set('query', q.title);
-      if (q.season !== undefined) p.set('season', String(q.season));
-      if (q.episode !== undefined) p.set('ep', String(q.episode));
+      const se = `${q.season !== undefined ? `{Season:${q.season}}` : ''}${q.episode !== undefined ? `{Episode:${q.episode}}` : ''}`;
+      if (q.byName && q.title) p.set('query', `${q.title}${se}`);
+      else if (q.tvdbId) p.set('query', `{TvdbId:${q.tvdbId}}${se}`);
+      else if (q.imdbId) p.set('query', `{ImdbId:${q.imdbId}}${se}`);
     } else {
       p.set('type', 'movie');
-      if (!q.byName) {
-        if (q.tmdbId) p.set('tmdbId', String(q.tmdbId));
-        if (q.imdbId) p.set('imdbId', q.imdbId);
-      }
       if (q.byName && q.title) p.set('query', q.year ? `${q.title} ${q.year}` : q.title);
+      else if (q.imdbId) p.set('query', `{ImdbId:${q.imdbId}}`);
+      else if (q.tmdbId) p.set('query', `{TmdbId:${q.tmdbId}}`);
     }
     return p;
   }
@@ -326,10 +327,11 @@ export class HedgedSearch {
     const per: HedgeResult['perIndexer'] = [];
     const hitsBy: Hit[][] = [];
     const jobs: Promise<void>[] = [];
-    // a film is asked for by ID and, in parallel, by name + year: NZBgeek's ID answer was the plain recent feed for Deadpool & Wolverine (10 Dec
-    // 2026: 9 unrelated films, none 4K) while its name query had 20 copies in 2160p. Both answers are kept to the film's own names (shape)
+    // a film without an IMDb id is also asked for by name + year (NZBgeek answers {TmdbId:} with nothing). With an IMDb id the ID query
+    // alone is complete (0.7 s, every 2160p copy) and the name query only cost a second indexer query and ~4 s; the "ID answer is the
+    // feed" seen on 10 Dec was our own ignored imdbId= parameter (see params). Both answers are kept to the film's own names (shape)
     const variants: { q: HedgeQuery; tag: string }[] = [{ q, tag: '' }];
-    if (q.kind === 'movie' && q.title && !q.byName && this.cfg.movieText !== false) variants.push({ q: { ...q, byName: true }, tag: ' (name)' });
+    if (q.kind === 'movie' && q.title && !q.byName && !q.imdbId && this.cfg.movieText !== false) variants.push({ q: { ...q, byName: true }, tag: ' (name)' });
     for (const ix of all) for (const v of variants) {
       const rec: HedgeResult['perIndexer'][number] = { id: ix.id, name: ix.name + v.tag, ms: 0, status: 'pending', count: 0 };
       per.push(rec);

@@ -372,8 +372,9 @@ export class LiveSource implements CinemaSource {
     return r?.trailer ?? null;
   }
   /** round 11: the server-direct preview clip (ready → a plain <video> on its URL; asking kicks its resolution) */
-  async getPreviewStatus(kind: TitleKind, id: string, opts: { prebuffer?: boolean } = {}): Promise<PreviewStatus | null> {
-    const r = await this.call<PreviewStatus>(`/api/preview/${kind}/${encodeURIComponent(id)}/status`, { query: { prebuffer: opts.prebuffer ? '1' : undefined }, background: true });
+  async getPreviewStatus(kind: TitleKind, id: string, opts: { prebuffer?: boolean; need?: number; vp9?: number } = {}): Promise<PreviewStatus | null> {
+    const query = { prebuffer: opts.prebuffer ? '1' : undefined, h: opts.need ? String(opts.need) : undefined, v: opts.need ? String(opts.vp9 ?? 0) : undefined };
+    const r = await this.call<PreviewStatus>(`/api/preview/${kind}/${encodeURIComponent(id)}/status`, { query, background: true });
     if (!r || typeof r.ready !== 'boolean') return null;
     return r.url ? { ...r, url: this.base + r.url } : r;
   }
@@ -637,6 +638,11 @@ export class LiveSource implements CinemaSource {
   /** resolve-ahead: the server finds and verifies a release for what is about to be played; nothing is fetched. Fire and forget. */
   resolveAhead(titleId: string, reason: 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list', episodeId?: string): void {
     this.call(API.resolve, { method: 'POST', body: JSON.stringify({ titleId, reason, episodeId }), background: true }).catch(() => undefined);
+  }
+
+  /** a film page open a few seconds: start its fetch (the server decides: films only, out, not on the NAS, a few per hour). Fire and forget. */
+  dwellFetch(titleId: string): void {
+    this.call(API.request, { method: 'POST', body: JSON.stringify({ titleId, dwell: true, audioLang: requestAudioLang(this.getSettings(), titleId) }), background: true }).catch(() => undefined);
   }
 
   /**

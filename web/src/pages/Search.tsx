@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type RefObject, type SetStateAction } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { LiveChannel, TitleSummary } from '../../../shared/types';
 import { proc } from '../art/procedural';
@@ -22,6 +22,69 @@ import '../styles/people.css';
 const SUGGESTIONS = ['90s sci-fi', 'short comedies', 'movies with Tom Hanks', 'directed by Christopher Nolan', '4K thrillers', 'westerns'];
 
 type SpeechRec = { lang: string; interimResults: boolean; onresult: (e: { results: { 0: { transcript: string } }[] }) => void; onend: () => void; start: () => void };
+
+/** The search box and the TV keyboard. They own what is typed, so a key press redraws only them (the box and the grid,
+ * a few ms); the page (suggestions, channel matches, results) takes each new query as a transition that React can
+ * interrupt for the next press. On the Fire TV stick a press used to redraw the whole page at once: 60-134 ms per letter.
+ * A query the page sets itself (a chip, voice, "Did you mean", Clear) flows back in through `q`. */
+const SearchField = memo(function SearchField({ q, onQ, onEnter, placeholder, busy, inputRef, voice, listening }: {
+  q: string;
+  onQ: (q: string) => void;
+  onEnter: () => void;
+  placeholder: string;
+  busy: boolean;
+  inputRef: RefObject<HTMLInputElement>;
+  voice?: () => void;
+  listening: boolean;
+}) {
+  const [text, setText] = useState(q);
+  const cur = useRef(q);
+  // values this field sent that the page may still commit on the way to the latest (transitions can land a letter behind)
+  const sent = useRef(new Set<string>());
+  // TV keyboard: pinyin / romaji still being composed (not searched yet), shown after the query in the field
+  const [composing, setComposing] = useState('');
+  useEffect(() => {
+    if (q === cur.current) sent.current.clear();
+    else if (!sent.current.has(q)) (cur.current = q, setText(q)); // set by the page itself
+  }, [q]);
+  const set = useCallback(
+    (v: SetStateAction<string>) => {
+      const n = typeof v === 'function' ? v(cur.current) : v;
+      if (n === cur.current) return;
+      cur.current = n;
+      sent.current.add(n);
+      setText(n);
+      startTransition(() => onQ(n));
+    },
+    [onQ],
+  );
+  return (
+    <>
+      <LineBeam><label className="search-box">
+        <Icon name="search" size={26} />
+        <input
+          ref={inputRef}
+          value={text + composing}
+          readOnly={!!composing}
+          onChange={(e) => set(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && onEnter()}
+          placeholder={placeholder}
+          aria-label="Search"
+          data-testid="search-input"
+          autoComplete="off"
+          spellCheck={false}
+        />
+        {busy && text && <StatusOrb />}
+        {text && (
+          <button className="clear" aria-label="Clear search" onClick={() => set('')}>
+            <Icon name="close" size={18} />
+          </button>
+        )}
+      </label></LineBeam>
+      <GridKeyboard setQ={set} voice={voice} listening={listening} onCompose={setComposing} />
+    </>
+  );
+});
 
 export default function SearchPage() {
   const { source } = useApp();
@@ -58,8 +121,6 @@ export default function SearchPage() {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [recent, setRecent] = useState(source.recentSearches());
   const [listening, setListening] = useState(false);
-  // TV keyboard: pinyin / romaji still being composed (not searched yet), shown after the query in the field
-  const [composing, setComposing] = useState('');
   const topRef = useRef<HTMLDivElement>(null);
   // arriving from a page's own search field mid-word (Browse, Sports, a page with nothing that matched): the field here takes
   // the next key, caret after the words already typed, so typing just carries on (web / phone; TV uses the grid keyboard)
@@ -110,9 +171,16 @@ export default function SearchPage() {
   };
 
   const query = q.trim();
+  // the address follows the words once typing pauses (or at once when a result is opened): every address change re-renders
+  // the whole app under the router, which on the Fire TV stick cost a long task per letter
+  const syncUrl = () =>
+    params.get('q') !== (query || null) && setParams({ ...(query ? { q: query } : {}), ...(scope ? { in: scope } : {}), ...(scope === 'people' && roleF ? { role: roleF } : {}) }, { replace: true });
+  const syncRef = useRef(syncUrl);
+  syncRef.current = syncUrl;
   useEffect(() => {
-    setParams({ ...(query ? { q: query } : {}), ...(scope ? { in: scope } : {}), ...(scope === 'people' && roleF ? { role: roleF } : {}) }, { replace: true });
-  }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
+    const t = setTimeout(() => syncRef.current(), 700);
+    return () => clearTimeout(t);
+  }, [query]);
   // one paged call: titles (library first, then what can be got), people, top hit, categories and theme chips; a new query aborts the old one
   // "Search instead for ...": the words exactly as typed, for this query only (a new query gets spelling help again)
   const [exactQ, setExactQ] = useState<string | null>(null);
@@ -137,11 +205,15 @@ export default function SearchPage() {
   };
 
   const remember = () => {
+    syncUrl();
     if (q.trim().length > 1) {
       source.addRecentSearch(q);
       setRecent(source.recentSearches());
     }
   };
+  const rememberLatest = useRef(remember);
+  rememberLatest.current = remember;
+  const rememberRef = useCallback(() => rememberLatest.current(), []);
   const SR = (window as unknown as { SpeechRecognition?: new () => SpeechRec; webkitSpeechRecognition?: new () => SpeechRec }).SpeechRecognition ??
     (window as unknown as { webkitSpeechRecognition?: new () => SpeechRec }).webkitSpeechRecognition;
   const voice = useCallback(() => {
@@ -175,28 +247,16 @@ export default function SearchPage() {
   return (
     <div className="page search-page" data-testid="search-page">
       <div className="search-top">
-        <LineBeam><label className="search-box">
-          <Icon name="search" size={26} />
-          <input
-            ref={inputRef}
-            value={q + composing}
-            readOnly={!!composing}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && remember()}
-            placeholder={scope === 'movie' ? 'Search movies' : scope === 'show' ? 'Search TV shows' : scope === 'live' ? 'Search live channels' : scope === 'people' ? 'Search actors, directors, writers, composers' : isTvLayout() ? 'Search' : 'Shows, Movies, People, “90s sci-fi”'}
-            aria-label="Search"
-            data-testid="search-input"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          {loading && q && <StatusOrb />}
-          {q && (
-            <button className="clear" aria-label="Clear search" onClick={() => setQ('')}>
-              <Icon name="close" size={18} />
-            </button>
-          )}
-        </label></LineBeam>
-        <GridKeyboard setQ={setQ} voice={SR ? voice : undefined} listening={listening} onCompose={setComposing} />
+        <SearchField
+          q={q}
+          onQ={setQ}
+          onEnter={rememberRef}
+          placeholder={scope === 'movie' ? 'Search movies' : scope === 'show' ? 'Search TV shows' : scope === 'live' ? 'Search live channels' : scope === 'people' ? 'Search actors, directors, writers, composers' : isTvLayout() ? 'Search' : 'Shows, Movies, People, “90s sci-fi”'}
+          busy={loading}
+          inputRef={inputRef}
+          voice={SR ? voice : undefined}
+          listening={listening}
+        />
       </div>
       <div className="search-layout" data-nav-lane="">
         {!q && (

@@ -69,6 +69,7 @@ import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } fr
 import { Reach } from './reach';
 import { TmdbLogos } from '../images/logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from '../speed';
+import { span } from '../trace';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from '../pipeline/episodeget';
 import { ArrTruth, type TruthIndex } from '../arr/arrtruth';
 import { isUnreleased, tmdbUnreleased, unreleasedFrom } from '../../../shared/release-gate';
@@ -211,6 +212,9 @@ export interface PlayOptions {
   preview?: boolean;
   /** a download for offline use (server/src/catalog/downloads.ts): starts at 0, writes no progress, takes no screen, no pre-buffer */
   download?: boolean;
+  /** a measurement script, not a person watching: the play gets its read-ahead but no whole-title fill and does not count as
+   *  "watched" for the integrity check, so test plays don't pull whole films over the home internet line (T-Mobile, 10 Dec) */
+  probe?: boolean;
 }
 
 export { HttpError };
@@ -470,16 +474,20 @@ export class LiveCatalog {
             }).filter((x) => x.title),
           };
         },
-        check: (kind, t) => this.findable.check({ kind, tmdbId: t.id, title: t.title, year: t.year ?? 0 }, 'stats'),
+        check: (kind, t, cap) => this.findable.check({ kind, tmdbId: t.id, title: t.title, year: t.year ?? 0 }, 'stats', cap),
         onNas: async (kind, id) => (await this.tmdbIndex()).has(`${kind === 'movie' ? 'movie' : 'tv'}:${id}`),
         store: { load: () => this.state.kvAll('reach'), save: (k, v, at) => this.state.kvPut('reach', k, v, at) },
         dailySamples: envNum(process.env, 'INDEXER_CAP_STATS', 30),
         log: (m, d) => console.info(`[${m}]`, JSON.stringify(d ?? {})),
       });
       if (process.env.NODE_ENV !== 'test' && !process.env.VITEST && process.env.STATS_REACH !== 'off') {
-        const tick = () => void this.reach?.step().catch(() => undefined);
-        setTimeout(tick, 3 * 60_000).unref();
-        setInterval(tick, 20 * 60_000).unref();
+        // a check a minute until the first figure (about an hour), then one every 20 minutes
+        const tick = (): void => {
+          void (this.reach?.step() ?? Promise.resolve())
+            .catch(() => undefined)
+            .finally(() => setTimeout(tick, this.reach?.warm() ? 20 * 60_000 : 60_000).unref());
+        };
+        setTimeout(tick, 60_000).unref();
       }
     }
     this.wanted.onNote = markWanted;
@@ -1698,12 +1706,12 @@ export class LiveCatalog {
   // ---------- search ----------
   async search(s: Session, q: string): Promise<SearchResults> {
     const parsed = parseQuery(q);
-    const facets = q.trim().length >= 2 ? await this.searchSvc.facetSpec(s, q.trim()).catch(() => null) : null;
+    const facets = q.trim().length >= 2 ? await span('facet', () => this.searchSvc.facetSpec(s, q.trim())).catch(() => null) : null;
     if (facets || (!isStructured(parsed) && q.trim().length >= 1)) {
       // plain words, themes, genres, "horror movies" ...: the v2 pipeline (whole library, every field, obtainable titles, themes), as many as one answer carries
       // the words as typed: facets were read above, and stripping a mood word off a title broke "the dark knight" into Crime · Thriller · "knight"
       const text = q;
-      const pg = await this.searchPage(s, { q: text, kind: facets ? undefined : parsed.kind, where: parsed.where, pageSize: LEGACY_SEARCH_MAX });
+      const pg = await span('page', () => this.searchPage(s, { q: text, kind: facets ? undefined : parsed.kind, where: parsed.where, pageSize: LEGACY_SEARCH_MAX }));
       const art = (xs: TitleSummary[]) => xs.map((t, i) => (i < 24 ? this.withLogo(t) : t));
       const top = pg.top?.type === 'title' ? { ...pg.top, title: this.withLogo(pg.top.title) } : pg.top;
       const topId = top?.type === 'title' ? top.title.id : '';
@@ -1728,7 +1736,7 @@ export class LiveCatalog {
         // facets first ("kdrama", "90s action", "tom hanks comedies"): one TMDB list under all of them, paged like any search. Words that may
         // be either ("the dark knight", "heat 1995") start the title search beside the check, so a title costs one round of lookups, not two
         if (!q.exact) {
-          const specP = this.searchSvc.facetSpec(s, text).catch(() => null);
+          const specP = span('facet', () => this.searchSvc.facetSpec(s, text)).catch(() => null);
           const titleP = SearchService.facetMaybe(text) ? this.titleSearch(s, q, text).then((v) => ({ v }), (e: unknown) => ({ e })) : null;
           const spec = await specP;
           if (spec) {
@@ -2324,6 +2332,45 @@ export class LiveCatalog {
     const first = await once.p;
     // the shared answer is a few seconds old: report the state as it is now
     return episodeId ? this.episodeStatus(s, titleId, episodeId).catch(() => first) : first;
+  }
+
+  /** per profile: when its page-dwell fetches started (the last hour) */
+  private dwellAt = new Map<string, number[]>();
+  /**
+   * Edison (10 Dec 2026, card): a film page open for about 5 s starts the film's fetch, so Play finds it on its way (search, check and
+   * grab are done by then). Films only, never a show; only one that is out and not on the NAS; at most DWELL_FETCH_PER_HOUR (6) per
+   * profile, so browsing does not fill the library. What is fetched and never started is removed by the janitor as before. Off with
+   * PAGE_DWELL_FETCH=off. Never throws for a refusal: the page fired and forgot it.
+   */
+  async dwellFetch(s: Session, titleId: string, audioLang?: string): Promise<{ action: 'started' | 'skipped'; why?: string }> {
+    const skip = (why: string) => ({ action: 'skipped' as const, why });
+    if ((process.env.PAGE_DWELL_FETCH ?? 'on').toLowerCase() === 'off') return skip('off');
+    const pid = parseTitleId(titleId);
+    if (!pid || pid.src !== 'tmdb' || pid.kind !== 'movie') return skip('films only');
+    if (!this.seerr) return skip('no Seerr');
+    if ((await this.tmdbIndex()).has(TmdbIndex.key('movie', pid.tmdbId))) return skip('already on the NAS');
+    if (this.recentAsks.has(`movie:${pid.tmdbId}`) && Date.now() - (this.recentAsks.get(`movie:${pid.tmdbId}`) ?? 0) < 3 * 3600_000) return skip('already asked for');
+    const d = (await this.seerrDetails('movie', pid.tmdbId, s.seerrUserId).catch(() => undefined)) as SeerrMovieDetails | undefined;
+    if (!d) return skip('no details');
+    if (!d.releaseDate || Date.parse(d.releaseDate) > Date.now()) return skip('not released yet');
+    const cap = envNumber(process.env.DWELL_FETCH_PER_HOUR, 6);
+    const t = Date.now();
+    const recent = (this.dwellAt.get(s.userId) ?? []).filter((x) => t - x < 3600_000);
+    if (recent.length >= cap) {
+      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.dwell', target: titleId, ok: false, detail: { why: 'hourly cap', cap } });
+      return skip('hourly cap');
+    }
+    recent.push(t);
+    this.dwellAt.set(s.userId, recent);
+    if (this.dwellAt.size > 200) this.dwellAt.delete(this.dwellAt.keys().next().value as string);
+    try {
+      await this.request(s, titleId, undefined, undefined, audioLang);
+    } catch (e) {
+      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.dwell', target: titleId, ok: false, detail: { error: (e as Error).message.slice(0, 120) } });
+      return skip('request refused');
+    }
+    this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.dwell', target: titleId, ok: true, detail: { title: d.title, ...(audioLang ? { audioLang } : {}), thisHour: recent.length } });
+    return { action: 'started' };
   }
 
   /** the item reached Ready / failed: a later request for it is a new one, not a duplicate of the earlier click */
@@ -3234,7 +3281,7 @@ export class LiveCatalog {
     // The file's path is known from the library item already: the server-side pre-read starts now, in parallel with PlaybackInfo
     // (under a provisional id, renamed to the real PlaySessionId below), and the tail (Cues) is kicked at the same time.
     const earlySrc = chosenSource;
-    const earlyWarm = earlySrc?.Path && earlySrc.Size && o.extra !== 'trailer' && !o.download && !isLive ? this.startWarm(`pre-${randomBytes(8).toString('hex')}`, earlySrc, item, startSec, caps, o.rClientMbps, !!directHit) : undefined;
+    const earlyWarm = earlySrc?.Path && earlySrc.Size && o.extra !== 'trailer' && !o.download && !isLive ? this.startWarm(`pre-${randomBytes(8).toString('hex')}`, earlySrc, item, startSec, caps, o.rClientMbps, !!directHit, !!o.probe) : undefined;
     const dropEarly = () => {
       if (earlyWarm) void earlyWarm.p.then(() => this.warmer.stop(earlyWarm.id), () => undefined);
     };
@@ -3474,7 +3521,7 @@ export class LiveCatalog {
       if (ew) {
         await ew.p.catch(() => undefined);
         this.warmer.rename(ew.id, info.PlaySessionId);
-      } else ew = this.startWarm(info.PlaySessionId, src, item, startSec, caps, o.rClientMbps, !!direct);
+      } else ew = this.startWarm(info.PlaySessionId, src, item, startSec, caps, o.rClientMbps, !!direct, !!o.probe);
       const st = await ew.p.catch(() => undefined);
       // keep this file's head/tail for the next time (resume, rewatch, another profile)
       if (this.heads && direct) {
@@ -3642,7 +3689,7 @@ export class LiveCatalog {
    * Start the server-side pre-read of a file (Warmer). Returns at once with the promise of the job's status; the job's id can be
    * renamed to the real PlaySessionId once PlaybackInfo has answered (Warmer.rename), after `p` has settled.
    */
-  private startWarm(id: string, ms: { Path?: string | null; Size?: number | null; RunTimeTicks?: number | null; Bitrate?: number | null; Container?: string | null; MediaStreams?: BaseItemDto['MediaStreams'] }, item: BaseItemDto, startSec: number, caps: MediaCaps, rClientMbps: number | undefined, useHead: boolean): { id: string; startSec: number; p: Promise<ReturnType<Warmer['status']>> } {
+  private startWarm(id: string, ms: { Path?: string | null; Size?: number | null; RunTimeTicks?: number | null; Bitrate?: number | null; Container?: string | null; MediaStreams?: BaseItemDto['MediaStreams'] }, item: BaseItemDto, startSec: number, caps: MediaCaps, rClientMbps: number | undefined, useHead: boolean, probe = false): { id: string; startSec: number; p: Promise<ReturnType<Warmer['status']>> } {
     const path = ms.Path!;
     const size = ms.Size!;
     const durationSec = (ms.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000;
@@ -3650,6 +3697,7 @@ export class LiveCatalog {
     const avgMbps = bitrateMbps ?? (size * 8) / 1e6 / Math.max(1, (ms.RunTimeTicks ?? 1) / 1e7);
     const startByte = Math.max(0, Math.floor(size * (startSec / Math.max(1, durationSec)) - size * 0.005));
     const head = useHead ? this.heads?.lookup(path, size) : undefined;
+    if (!probe) this.onWatched?.(path);
     const p = (async () =>
       this.warmer.start(id, {
         path, sizeBytes: size, durationSec, startSec, avgMbps,
@@ -3657,6 +3705,7 @@ export class LiveCatalog {
         rClient: rClientMbps, capMbps: caps.networkCapMbps, localBytes: head ? Math.max(0, head.headBytes - startByte) : await vfsCachedBytes(this.vfsCfg, path, startByte),
         // round 8: a cold play's Cues (end of the file) are read at once, in parallel with the header — unless the head store has the tail
         tailLocal: !!head && head.tailBytes > 0,
+        noFill: probe,
       }))();
     return { id, startSec, p };
   }
@@ -4656,6 +4705,10 @@ export class LiveCatalog {
     const cls = await this.proven.fault(b.playSessionId, s.userId, { kind: b.kind.slice(0, 32), status: typeof b.status === 'number' ? b.status : undefined, detail: typeof b.detail === 'string' ? b.detail.slice(0, 200) : undefined }).catch(() => undefined);
     return { ok: true, class: cls };
   }
+
+  /** a person started playing this file (Jellyfin MediaSource.Path); test plays (PlayOptions.probe) don't call it. app.ts uses it
+   *  to start the integrity check of titles someone actually watches */
+  onWatched?: (jellyfinPath: string) => void;
 
   /** is anybody streaming right now (a play that reported or pulled bytes in the last 90 s) */
   anyStreaming(): boolean {

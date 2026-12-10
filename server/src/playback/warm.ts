@@ -108,6 +108,8 @@ export interface WarmJobInput {
   localBytes?: number;
   /** the end of the file is local (head store tail): no parallel Cues read */
   tailLocal?: boolean;
+  /** no whole-title fill (a test play, PlayOptions.probe): only the read-ahead runs */
+  noFill?: boolean;
 }
 
 export interface WarmStatus {
@@ -289,7 +291,7 @@ export class Warmer {
     // bytes already local (RAM head store) are not read again: warming starts where they end
     const localEnd = startByte + Math.max(0, input.localBytes ?? 0);
     const job: Job = {
-      id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, playedSec: (startByte / Math.max(1, input.sizeBytes)) * input.durationSec, est: new ThroughputEstimator(0.35, 256 * 1024),
+      id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, playedSec: input.startSec, est: new ThroughputEstimator(0.35, 256 * 1024),
       bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(), fillInflight: [], filled: 0, reportedAt: 0, jumpedAt: 0,
       ranges: localEnd > startByte ? [[startByte, Math.min(input.sizeBytes, localEnd)]] : [],
     };
@@ -504,7 +506,7 @@ export class Warmer {
 
   /** Whole-title fill (see WarmConfig.fillStreams): `fillStreams` readers until every byte of the region has been read once. */
   private async fill(job: Job): Promise<void> {
-    if (job.filling || !(this.cfg.fillStreams && this.cfg.fillStreams > 0) || !job.local) return;
+    if (job.filling || job.input.noFill || !(this.cfg.fillStreams && this.cfg.fillStreams > 0) || !job.local) return;
     job.filling = true;
     const read: Reader = this.deps.read ?? defaultRead;
     const worker = async () => {

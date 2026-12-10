@@ -119,7 +119,7 @@ async function setup(o: { size?: number; served?: (b: Buffer) => Buffer; posted?
 }
 
 const lib = (path: string): LibFile => ({ app: 'sonarr', kind: 'sonarr', parentId: 1, title: 'Show', fileId: 42, path, importedAt: 0, episodeIds: [7], label: 'Show S01E01' });
-const cfg = (nzbDir: string, over: Partial<IntegrityConfig> = {}): IntegrityConfig => ({ mode: 'on', nzbDir, mbps: 1e6, delayMs: 0, maxBytes: 1e12, ...over });
+const cfg = (nzbDir: string, over: Partial<IntegrityConfig> = {}): IntegrityConfig => ({ mode: 'on', nzbDir, mbps: 1e6, delayMs: 0, maxBytes: 1e12, when: 'ready', ...over });
 
 // ---------- readers ----------
 describe('PAR2 reader', () => {
@@ -267,8 +267,50 @@ describe('IntegrityVerifier', () => {
     expect(again.status().queued).toBe(0);
   });
 
+  it("when='watched': a Ready file waits for its first real play, then is checked once; a restart keeps the wait", async () => {
+    const s = await setup();
+    const rows = new Map<string, { key: string; value: string; at: number }>();
+    const store = {
+      kvAll: (ns: string) => [...rows.values()].filter((r) => r.key.startsWith(`${ns}|`)).map((r) => ({ ...r, key: r.key.slice(ns.length + 1) })),
+      kvPut: (ns: string, key: string, value: string, at = 0) => void rows.set(`${ns}|${key}`, { key: `${ns}|${key}`, value, at }),
+      kvDelete: (ns: string, key: string) => void rows.delete(`${ns}|${key}`),
+    };
+    const deps = { nntp: { body: s.body }, resolve: async () => s.file, store, now: () => 1_000, sleep: async () => undefined };
+    const v = new IntegrityVerifier(cfg(s.nzbDir, { when: 'watched' }), deps);
+    v.schedule(lib('/x'));
+    await vi.waitFor(() => expect(v.status().waiting).toBe(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(v.counters.ok).toBe(0);
+    expect(v.status().queued).toBe(0);
+    v.watched('/somewhere/else.mkv');
+    expect(v.status().waiting).toBe(1);
+    // restart before anyone watched: the wait comes back from the store
+    const again = new IntegrityVerifier(cfg(s.nzbDir, { when: 'watched' }), deps);
+    expect(again.status().waiting).toBe(1);
+    again.watched(s.file);
+    await vi.waitFor(() => expect(again.counters.ok).toBe(1));
+    expect(again.status().waiting).toBe(0);
+    expect([...rows.keys()].some((k) => k.startsWith('integrity-wait|'))).toBe(false);
+    again.watched(s.file);
+    again.schedule(lib('/x'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(again.counters.ok).toBe(1);
+  });
+
+  it("when='watched': a file nobody plays for 3 days is dropped without a read", async () => {
+    const s = await setup();
+    let t = 0;
+    const v = new IntegrityVerifier(cfg(s.nzbDir, { when: 'watched' }), { nntp: { body: s.body }, resolve: async () => s.file, now: () => t });
+    v.schedule(lib('/x'));
+    await vi.waitFor(() => expect(v.status().waiting).toBe(1));
+    t = 3 * 86_400_000;
+    v.watched(s.file);
+    expect(v.status()).toMatchObject({ waiting: 0, queued: 0 });
+  });
+
   it('config: on by default, off without an NZB dir or with INTEGRITY=off, dry kept', () => {
-    expect(integrityConfigFromEnv({})).toMatchObject({ mode: 'on', nzbDir: '/altmount-nzbs', mbps: 320, delayMs: 20_000 });
+    expect(integrityConfigFromEnv({})).toMatchObject({ mode: 'on', nzbDir: '/altmount-nzbs', mbps: 320, delayMs: 20_000, when: 'watched' });
+    expect(integrityConfigFromEnv({ INTEGRITY_WHEN: 'ready' }).when).toBe('ready');
     expect(integrityConfigFromEnv({ INTEGRITY: 'off' }).mode).toBe('off');
     expect(integrityConfigFromEnv({ INTEGRITY_NZB_DIR: '' }).mode).toBe('off');
     expect(integrityConfigFromEnv({ INTEGRITY: 'dry', INTEGRITY_MBPS: '2' })).toMatchObject({ mode: 'dry', mbps: 8 });
