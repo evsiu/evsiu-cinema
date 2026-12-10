@@ -10,7 +10,7 @@ import { createHold, HOLD_DEFAULT_MS, HOLD_SPEEDS, type Hold } from './hold';
 import { layerOpen, onLayerClosed, openFor, shakeTile } from '../components/subtileStore';
 import { load, save } from '../data/store';
 import { toastActionPending } from './toastKey';
-import { appClick } from './okPress';
+import { appClick, ringElement } from './okPress';
 
 const ARROW_GUARD_MS = 250;
 const MOVE_SLOP = 10;
@@ -34,8 +34,12 @@ const inField = (t: EventTarget | null) => {
   return !!el && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || el.isContentEditable);
 };
 
-/** the focused tile that opted in */
-const focusedTile = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-hold][data-focused="true"]');
+/** the tile the D-pad ring is on, when it opted in. Decided by the engine's own key: "the first lit tile in the page" picked a tile in a
+ * row above whenever one still showed a stale highlight, and OK on Severance opened The Greatest (9 Dec 2026). */
+const focusedTile = (): HTMLElement | null => {
+  const el = ringElement();
+  return el && el.hasAttribute('data-hold') ? el : null;
+};
 
 let keyHold: Hold | null = null;
 let ptrHold: Hold | null = null;

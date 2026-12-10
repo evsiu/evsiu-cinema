@@ -62,6 +62,10 @@ export function sendClientLog(what: string, detail: Record<string, unknown> = {}
   } catch { return false; }
 }
 
+/** called with the new path on every route change (nav/okAudit.ts) */
+const routeHooks = new Set<(path: string) => void>();
+export const onRoute = (f: (path: string) => void): (() => void) => (routeHooks.add(f), () => void routeHooks.delete(f));
+
 const MEDIA = ['play', 'pause', 'waiting', 'stalled', 'playing', 'ended', 'error', 'seeking', 'emptied'] as const;
 
 /** route changes, focus moves and <video> state changes; called once at boot */
@@ -69,7 +73,11 @@ export function installCrumbs(): void {
   if (installed || typeof window === 'undefined') return;
   installed = true;
   try {
-    const route = () => crumb('route', safePath(location.hash.startsWith('#/') ? location.hash.slice(1) : location.pathname));
+    const route = () => {
+      const p = location.hash.startsWith('#/') ? location.hash.slice(1) : location.pathname;
+      crumb('route', safePath(p));
+      routeHooks.forEach((f) => { try { f(p); } catch { /* ignore */ } });
+    };
     route();
     for (const m of ['pushState', 'replaceState'] as const) {
       const orig = history[m];
