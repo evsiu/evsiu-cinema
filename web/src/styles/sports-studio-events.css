@@ -77,7 +77,8 @@ body .sx2.ev .ev-bout > em { font-family: var(--font-ui); font-size: 1rem; }
 body .sx2.ev .ev-bout.k-in > em { background: var(--st-live); color: #fff; padding: 0.2rem 0.8rem; border-radius: 999px; }
 
 /* ---------- tennis: the set table is the scoreboard (Barlow numerals), cutouts flank it ---------- */
-body .sx2.ev .ev-fo { grid-template-columns: minmax(0, 1fr) minmax(14rem, auto) minmax(0, 1fr); }
+/* wide screens only: on phones sports-b5's two-column face-off (scores on their own row) applies; this rule used to override it, squeezing one name to 0 px */
+@media (min-width: 861px) { body .sx2.ev .ev-fo { grid-template-columns: minmax(0, 1fr) minmax(14rem, auto) minmax(0, 1fr); } }
 body .sx2.ev .ev-fo-sets { font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 5rem; line-height: 1; letter-spacing: 0.08em; gap: 0.4rem; }
 body .sx2.ev .ev-fo-sets small { font-family: var(--font-ui); font-size: max(14px, 1.1rem); letter-spacing: 0.1em; }
 body .sx2.ev .ev-fo-name b { font-family: var(--font-display); font-weight: 300; font-size: 2.6rem; }
