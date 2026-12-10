@@ -42,7 +42,7 @@ Ends are abrupt by design: when the channel's break ends, the cover goes (the ch
 
 ## 4. Rotation (`planBreak`, `pickCreative`, `pickVariant`)
 
-Random pick from the pool, never the creative that played before (also across breaks: the break's `lastCreative`), a single-creative pool repeats it. Each layout can have its own pool (`pools`); today both draw from the one ads folder, because the folder holds video files only. Banner styles rotate the same way with their own memory. The break runs back to back until the channel says it is over: no count anywhere, no skip on live. `planBreak` returns the whole plan to the announced end (last creative marked `clipped`); `AdBreak` uses the same functions one creative at a time because the real end is the channel's. A creative whose length is unknown is planned as 15 s until the video's metadata arrives, then the chrome timings are recomputed from the real length.
+Random pick from the pool, never the creative that played before (also across breaks: the break's `lastCreative`), a single-creative pool repeats it. Each layout can have its own pool (`pools`); today both draw from the one ads folder, because the folder holds video files only. Banner styles rotate the same way with their own memory. The break runs back to back until the channel says it is over: no count anywhere, no skip on live. When the channel announces the break's length, each next ad is picked to FIT the time left (`pickFit` in web/src/player/ads.ts, `AdPick.fit` natively: a small search over the ad lengths keeps the end gap as small as the folder allows), and a gap no ad fits holds the last frame dimmed with "Back to live in 0:0x" instead of showing the channel's own ad. `planBreak` returns the whole plan to the announced end (last creative marked `clipped`); `AdBreak` uses the same functions one creative at a time because the real end is the channel's. A creative whose length is unknown is planned as 15 s until the video's metadata arrives, then the chrome timings are recomputed from the real length.
 
 ## 5. Device matrix
 
@@ -65,7 +65,7 @@ What is done: the pure logic is ported to `clients/android-tv/core/SportsAds.kt`
 
 ## 6. Honesty
 
-* Creatives are the house placeholders of the ads folder (the mock serves one `demo-ad.webm`). Sponsor names shown on the banner / lower-third are those files' names. No ad server, no tracking, no impression reporting, no real sponsors.
+* Creatives are the videos of the ads folder (the house placeholders, or what you import in Settings > Ads > Your ads; the mock serves one `demo-ad.webm`). Sponsor names shown on the banner / lower-third are those files' names. No ad server, no tracking, no impression reporting, no real sponsors.
 * Alignment is only as good as the channel's marks (segment-accurate, splice-accurate with PTS offsets). A channel without marks gets nothing. The game feed is deliberately not a trigger (section 1).
 * Not measured on a device: the look and frame rate of the wipe and the L-bar transition on a Fire TV Stick, `clip-path` cost in Chromium 85, and the native views (their frame rate on a Stick, and `PixelCopy` of the marks).
 
@@ -74,4 +74,4 @@ What is done: the pure logic is ported to `clients/android-tv/core/SportsAds.kt`
 `shared/sports-ads.ts` (classes, layout choice, chrome script, planner, rotation), `shared/sports-ad-layout.ts` (geometry),
 `web/src/player/SportsAdChrome.tsx` + `app.css` (`.sa-*`), `web/src/player/AdBreak.tsx` (`sports`, `announcedSec`; squeeze, hole, parts),
 `web/src/player/Player.tsx` (passes `sports = isSportsLive(session.live)` and the announced length); tests `tests/unit/sports-ads.test.ts`,
-`e2e/sports-ads.spec.ts`, `clients/android-tv/core/.../SportsAdsTests.kt`, `NativeAdsTests.kt`; native views `app/.../SportsAdView.kt`, `AdMarks.kt`, `PlayerActivity.kt` (ads section). Settings: unchanged (`ads` + `adsOverLive`); no new setting and no count.
+`e2e/sports-ads.spec.ts`, `clients/android-tv/core/.../SportsAdsTests.kt`, `NativeAdsTests.kt`; native views `app/.../SportsAdView.kt`, `AdMarks.kt`, `PlayerActivity.kt` (ads section). Settings: `ads` + `adsOverLive`; no count. The creatives are managed in Settings > Ads > Your ads (server/src/ads/library.ts): an imported video's name is the sponsor shown here.

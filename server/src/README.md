@@ -7,7 +7,7 @@
 | `pipeline/` | Getting a title onto the NAS and keeping it healthy: request, search, grab, import, verify, Ready gates, blocklist handling, healer, janitor, wanted list |
 | `usenet/` | Talking to Usenet directly: NNTP client and prober, NZB / NZBZ readers, PAR2, yEnc |
 | `arr/` | Radarr / Sonarr readers and webhooks (honest Preparing states, availability truth) |
-| `ads/` | Live-channel ad breaks (SCTE-35, emsg, break detection and its audit log) and the owner's own ads |
+| `ads/` | Live-channel ad breaks (SCTE-35, emsg, break detection and its audit log) and the owner's own ads (`library.ts`: imports from Settings, converted with ffmpeg; `adroutes.ts`) |
 | `live/` | Live TV: free iptv-org channels, HLS relay and start-up, guide matching, stream ranking, thumbnails, Jellyfin Live TV and recordings, VPN egress |
 | `playback/` | Starting and playing a file: head store, warming, memory controller, gapless audio-language switching (audiohls / fmp4), trailer previews, play latency |
 | `images/` | Image proxy and cache, title logos, channel logo choice |

@@ -25,11 +25,13 @@ import { ProfileAvatar } from '../components/Avatar';
 import { notificationPath } from '../../../shared/links';
 import { VoiceSettings } from '../voice/VoiceSettings';
 import { StatsSection } from './StatsSection';
+import { AdLibrary } from './AdLibrary';
 import { perfLine, perfReset } from '../nav/perfProbe';
 import { swarmBudgetLine } from '../fx/tvBudget';
 import { buildDiffers, fetchServerBuild, loadedBuild } from '../app/updateCheck';
 import type { BuildReport } from '../../../shared/api';
 import { SOUND_CHOICES, fetchAppUpdate, hasNativeUpdates, inNativeShell, nativeCheckUpdates, nativeSound, nativeVersion, setNativeSound, type AppUpdateStatus, type SoundChoice } from '../native/bridge';
+import { adsPerBreak } from '../player/ads';
 // the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
 const Round5Sections = lazy(() =>
   import('./profiles5').then((m) => ({
@@ -72,6 +74,7 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'adsOverLive', label: 'Cover live TV breaks', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'adsPre', label: 'Ad before playing', opts: [{ v: 0, label: 'Off' }, { v: 1, label: 'On' }] },
   { key: 'adsEvery', label: 'Ad breaks', opts: [{ v: 0, label: 'Never' }, { v: -1, label: 'Automatic' }, ...[10, 20, 30, 45].map((v) => ({ v, label: `${v} min` }))] },
+  { key: 'adsPerBreak', label: 'Ads per break', opts: [1, 2, 3].map((v) => ({ v, label: String(v) })) },
   { key: 'seasonalDecor', label: 'Seasonal decorations', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'glass', label: 'Glass effects', opts: [{ v: 'auto', label: 'Automatic' }, { v: 'full', label: 'Full' }, { v: 'lite', label: 'Lite' }] },
   { key: 'spoilerFree', label: 'Scores', opts: [{ v: true, label: 'Hidden' }, { v: false, label: 'Shown' }] },
@@ -90,7 +93,7 @@ const HINTS: Record<string, string> = {
   prewarm: 'Loads Continue Watching titles early',
   originalLanguage: 'Subtitles in your language when it isn’t',
   extraAudioLang: 'Ready on new titles before you press play',
-  ads: 'Plays clips from the server’s ads folder',
+  ads: 'Plays the videos in Your ads',
   adsOverLive: 'Only on channels that mark their breaks',
   adsEvery: 'Films and episodes only',
   spoilerFree: 'Reveal them on each game',
@@ -105,7 +108,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor'] },
   { title: 'Downloads', keys: ['downloadKeepDays', 'downloadAfterPlayHours'] },
   { title: 'Sports', keys: ['spoilerFree', 'sportsOdds', 'sportsWinProb'] },
-  { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery'] },
+  { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery', 'adsPerBreak'] },
 ];
 /** the options in titled groups; anything not named above lands in a last group so a new setting is never hidden */
 function groupedOpts(mock: boolean, kids: boolean, st: Settings) {
@@ -116,7 +119,7 @@ function groupedOpts(mock: boolean, kids: boolean, st: Settings) {
     ...(st.autoplayPreviews === false ? ['previewSound', 'previewVolumeMode', 'previewVolume'] : []),
     ...(st.previewSound === false ? ['previewVolumeMode', 'previewVolume'] : []),
     ...(st.previewVolumeMode !== 'custom' ? ['previewVolume'] : []),
-    ...(!st.ads ? ['adsOverLive', 'adsPre', 'adsEvery'] : []),
+    ...(!st.ads ? ['adsOverLive', 'adsPre', 'adsEvery', 'adsPerBreak'] : []),
     // the rule decides subtitles while it is on
     ...(st.originalLanguage !== false ? ['defaultSubtitleLang'] : []),
   ]);
@@ -381,6 +384,13 @@ export default function SettingsPage() {
   const caps = source.caps();
   useEffect(() => () => source.markNotificationsRead(), [source]);
   const groups = groupedOpts(source.mode === 'mock', !!profile?.isKids, settings);
+  // Settings > Ads > Your ads (the server's ads folder): one api object for the page's life
+  const [adLib, setAdLib] = useState<import('../../../shared/types').AdLibraryApi | null>(null);
+  useEffect(() => {
+    if (!settings.ads || !profile?.isAdmin || adLib) return;
+    const get = source.adLibrary ? source.adLibrary() : source.mode === 'live' ? import('../data/live/adLibraryApi').then((m) => m.adLibraryFor(source)) : Promise.resolve(null);
+    void get.then((a) => a && setAdLib(a)).catch(() => undefined);
+  }, [settings.ads, profile?.isAdmin, source]); // eslint-disable-line react-hooks/exhaustive-deps
   const update = useAppUpdate();
   const tv = !!nativeSound() || !!update;
   const extra = [
@@ -436,7 +446,7 @@ export default function SettingsPage() {
           <FocusSection focusKey={`SETTINGS-${g.title}`} className="settings-list">
             {g.items.map((s) => {
               // (an older profile may hold 2 or 3 "ads before playback": that is one ad now, shown as On)
-              const stored = s.key === 'adsPre' ? Math.min(1, Math.max(0, Number(settings.adsPre) || 0)) : settings[s.key];
+              const stored = s.key === 'adsPre' ? Math.min(1, Math.max(0, Number(settings.adsPre) || 0)) : s.key === 'adsPerBreak' ? adsPerBreak(settings) : settings[s.key];
               const i = s.opts.findIndex((o) => o.v === stored);
               const cur = s.opts[Math.max(0, i)];
               return (
@@ -468,6 +478,7 @@ export default function SettingsPage() {
           </FocusSection>
         </section>
         {g.title === 'Playback' && <ThisTvSection update={update} />}
+        {g.title === 'Ads' && settings.ads && profile?.isAdmin && adLib && <AdLibrary api={adLib} />}
         </Fragment>
       ))}
       <StatsSection source={source} />

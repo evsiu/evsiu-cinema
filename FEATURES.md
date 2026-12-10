@@ -68,6 +68,7 @@ Coverage is counted at the bottom.
 | 3.12 | Enhance Dialogue / Reduce Loud Sounds (disabled on passthrough with an explanation) | u quality › "audio effects are disabled on passthrough…"; e2e round2 › audio effects | ✔ |
 | 3.13 | PiP, AirPlay / Remote Playback | — buttons render (e2e round2 player test); the OS features themselves need a real device | ◐ |
 | 3.14 | Progress reporting (start / every 10 s / pause / stop) | c bff › "progress reporting… ticks"; u resume › "progress reports every 10 s"; e2e live › Sessions/Playing | ✔ |
+| 3.15 | Your ads: before a film and at planned seams (Settings > Ads per break: 1-3, each skippable, a broken file swapped for a good one), over a live channel's own marked breaks (each ad picked to FIT the time left, so the channel's return cuts nothing; a gap no ad fits holds the last frame with "Back to live in 0:0x"; a break shorter than every ad is left alone) (sports get broadcast-style parts); Settings > Ads > Your ads imports any common video (chunked upload, converted to H.264 + AAC MP4 at -16 LUFS so every screen plays it), previews, renames, removes | u ad-library › burst of WebM / phone MOV / HDR HEVC / fake imports, flaky-network uploads, ranges, renames; e2e ads-stress › broken files, three quick breaks, fit + hold + too-short break, 2 ads per break, the library flow; u ads › fit over every break 5 s-6 min; e2e ads-library.live › real-server import | ✔ |
 
 ## 4. Picture and sound quality (rounds 2, 3, 6)
 

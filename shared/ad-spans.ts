@@ -12,8 +12,12 @@ export interface CueSeg { start: number; dur: number; tags: readonly (readonly s
  * `frag` = made of tagged segments (ends at the first untagged one); false = CUE-OUT ... CUE-IN.
  */
 export interface AdSpan { start: number; end: number; hardEnd: number; announcedEnd?: number; frag: boolean }
-/** a bare-CUE-OUT break that began before the first segment of the playlist now loaded (it slid out of the window) */
-export interface AdCarry { hardEnd: number }
+/**
+ * A bare-CUE-OUT break in progress (the cover is up), handed back in on the next look at the playlist, for when its CUE-OUT slid out of the
+ * window. `start` / `announcedEnd`: where it began and its announced end; the carry is only used when `start` lies BEFORE the window (a
+ * CUE-OUT still in the window is read again, with its length: carrying it over that lost the length and with it the "Back to live in" time).
+ */
+export interface AdCarry { hardEnd: number; start?: number; announcedEnd?: number }
 
 const DEFAULT_SEC = 300;
 const SLACK_SEC = 4;
@@ -27,7 +31,12 @@ export function adSpans(segs: readonly CueSeg[], carry?: AdCarry | null): AdSpan
   let hardEnd = 0;
   let announcedEnd: number | undefined;
   let announcedKnown = false;
-  if (carry && segs.length) { open = true; start = segs[0]!.start; hardEnd = carry.hardEnd; }
+  if (carry && segs.length && (carry.start === undefined || carry.start < segs[0]!.start - 0.5)) {
+    open = true;
+    start = segs[0]!.start;
+    hardEnd = carry.hardEnd;
+    if (carry.announcedEnd !== undefined) { announcedEnd = carry.announcedEnd; announcedKnown = true; }
+  }
   const close = (at: number) => {
     out.push({ start, end: Math.max(start, Math.min(at, hardEnd)), hardEnd, ...(announcedEnd !== undefined ? { announcedEnd } : {}), frag });
     open = false;

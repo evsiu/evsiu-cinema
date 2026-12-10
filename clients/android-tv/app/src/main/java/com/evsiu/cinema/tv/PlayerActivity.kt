@@ -1669,7 +1669,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (playlist === adPlaylist) return
         adPlaylist = playlist
         // a bare-CUE-OUT break whose first segment slid out of the window carries no tag any more: it still runs until its bound
-        val carry = if (adRun != null && !adTagFrag) AdCarry(adTagHardEndAbs - livePeriodOffsetMs(p)) else null
+        val carry = if (adRun != null && !adTagFrag) livePeriodOffsetMs(p).let { off -> AdCarry(adTagHardEndAbs - off, adTagStartAbs - off) } else null
         adSpans = AdCues.spans(playlist.tags, carry)
     }
 
@@ -1728,7 +1728,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     /** the next mid-roll's ad is chosen now and loaded (paused) into the ad player, so it starts the moment the picture reaches the seam */
     private fun prefetchVodAd(cfg: AdsSpec) {
-        val run = AdRun(cfg.list, PlayerHub.adMemory.lastShown, AdKind.MID)
+        val run = AdRun(cfg.list, PlayerHub.adMemory.lastShown, AdKind.MID, count = cfg.perBreak)
         vodPrefetch = run
         val a = run.current ?: return
         val base = prefs.server
@@ -1747,7 +1747,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (adRun != null || closing) return false
         val ahead = vodPrefetch
         vodPrefetch = null
-        val run = if (ahead != null && ahead.kind == kind) ahead else AdRun(cfg.list, PlayerHub.adMemory.lastShown, kind)
+        val run = if (ahead != null && ahead.kind == kind) ahead else AdRun(cfg.list, PlayerHub.adMemory.lastShown, kind, count = cfg.perBreak)
         if (run.empty()) return false
         adRun = run
         adSpan = null
@@ -1765,8 +1765,14 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val cfg = adsCfg ?: return
         val p = player ?: return
         if (adRun != null || closing || tuning) return
-        val run = AdRun(cfg.list, PlayerHub.adMemory.lastShown)
-        if (run.empty()) return
+        // the time left in the channel's break, when it says how long it runs: only ads that fit are played
+        val left = span?.announcedEndMs?.let { (it - p.currentPosition) / 1000.0 }
+        val run = AdRun(cfg.list, PlayerHub.adMemory.lastShown, leftSec = left)
+        if (run.empty()) {
+            // no ad fits a break this short (or the folder is empty): the channel's own break plays as it is, and is not tried again
+            if (span != null) adIgnoreAbsStart = span.startMs + livePeriodOffsetMs(p)
+            return
+        }
         adRun = run
         adSpan = span
         if (span != null) {
@@ -1789,6 +1795,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     /** show the ad layer and start the first ad; [announcedSec] = how long the channel says its break lasts (picks the sports formats) */
     private fun openAdLayer(run: AdRun, announcedSec: Double?) {
         adBarShown = -1
+        showAdHold(false)
         adKind = run.kind
         // the channel's own ad window and marks: start where they were last time (only a window two measurements agreed on is remembered)
         val geo = if (run.kind == AdKind.LIVE) AdGeo.parse(prefs.adGeo(spec.itemId)) else null
@@ -1907,7 +1914,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun onAdAdvanced() {
         val run = adRun ?: return
         val ap = adPlayer ?: return
-        if (run.next() != AdRun.Step.PLAY) return endAdBreak()
+        // (the player already plays the queued ad: it is the current one whatever is left)
+        if (run.next(liveLeftSec(), keepAhead = true) != AdRun.Step.PLAY) return endAdBreak()
         run.current?.let { PlayerHub.adMemory.lastShown = it.id }
         val base = prefs.server
         val up = AdPrefetch.missing(ap.mediaItemCount - ap.currentMediaItemIndex - 1, run.upcoming)
@@ -1918,12 +1926,37 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     private fun onAdEnded() {
         val run = adRun ?: return
-        if (run.next() == AdRun.Step.PLAY) playAd(run) else endAdBreak()
+        when (run.next(liveLeftSec())) {
+            AdRun.Step.PLAY -> playAd(run)
+            AdRun.Step.HOLD -> showAdHold(true)
+            AdRun.Step.DONE -> endAdBreak()
+        }
     }
 
     private fun onAdFailed() {
         val run = adRun ?: return
-        if (run.failed() == AdRun.Step.PLAY) playAd(run) else endAdBreak()
+        when (run.failed(liveLeftSec())) {
+            AdRun.Step.PLAY -> playAd(run)
+            AdRun.Step.HOLD -> showAdHold(true)
+            AdRun.Step.DONE -> endAdBreak()
+        }
+    }
+
+    /** the time left (s) in the channel's break, when it says how long it runs (null: a film's break, or no length) */
+    private fun liveLeftSec(): Double? {
+        val p = player ?: return null
+        return adSpan?.announcedEndMs?.let { (it - p.currentPosition) / 1000.0 }
+    }
+
+    /**
+     * The last seconds of a live break that no ad fits: the ad's last frame stays up, dimmed, the tag goes and "Back to live in 0:0x" shows
+     * (never the channel's own ad, and nothing is cut); the channel is back the moment its break ends ([endAdBreak]).
+     */
+    private fun showAdHold(on: Boolean) {
+        adView.alpha = if (on) 0.55f else 1f
+        adTag.visibility = if (on) View.GONE else View.VISIBLE
+        adBar.visibility = if (on) View.INVISIBLE else View.VISIBLE
+        if (on) adFoot.visibility = View.VISIBLE
     }
 
     /** a film's or episode's ad is skipped (OK / Enter / Play after 5 s, or the button) */
@@ -2074,6 +2107,17 @@ class PlayerActivity : TvActivity(), Player.Listener {
     /** the tag ("Ad · 0:06"), the line at the bottom (not in a window), the progress hairline, Skip ad (films), and the sports parts */
     private fun updateAdHud(p: ExoPlayer) {
         val run = adRun ?: return
+        if (run.holding) {
+            // the channel moved its end later: an ad fits again
+            if (run.resume(liveLeftSec()) == AdRun.Step.PLAY) {
+                showAdHold(false)
+                playAd(run)
+            } else {
+                val foot = run.footer(adSpan?.announcedEndMs?.let { it - p.currentPosition })
+                if (adFoot.text.toString() != foot) adFoot.text = foot
+                return
+            }
+        }
         val ap = adPlayer
         val d = ap?.duration ?: C.TIME_UNSET
         val dur = if (d == C.TIME_UNSET || d <= 0L) 0L else d

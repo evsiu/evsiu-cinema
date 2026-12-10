@@ -2838,29 +2838,9 @@ html.kbd .remote-btn.is-focused {
   .tabbar-wrap .icon-btn, .tabbar-wrap .avatar-btn { width: 2.3rem; height: 2.3rem; }
 }
 
-/* your own ads over the player */
-.ad-break { position: absolute; inset: 0; z-index: 60; background: transparent; }
-/* the stage holds the ad: the whole picture, or (boxed) only the window the channel's own ad runs in */
-.ad-break.fading { opacity: 0; transition: opacity 250ms linear; pointer-events: none; } /* the end of a live break: not on a TV (see below) */
-.ad-stage { position: absolute; inset: 0; background: #000; } /* no opacity/overflow/transition here: on a TV they drop the video plane (sound, no picture) */
-.ad-break.boxed .ad-stage { inset: auto; }
-.ad-video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
-.ad-break.boxed .ad-video { object-fit: cover; } /* cropped to fit the window, never letterboxed inside it */
-.ad-bug { position: absolute; z-index: 2; pointer-events: none; }
-.ad-break.boxed .ad-hud { top: 8px; right: 8px; gap: 6px; }
-.ad-break.boxed .ad-tag, .ad-break.boxed .ad-btn { font-size: 11px; padding: 4px 9px; }
-.ad-hud { position: absolute; top: max(18px, env(safe-area-inset-top)); right: max(18px, env(safe-area-inset-right)); display: flex; gap: 10px; align-items: center; }
-.ad-tag { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; letter-spacing: .02em; padding: 8px 14px; border-radius: 999px; color: #fff; font-variant-numeric: tabular-nums; }
-.ad-dot { width: 7px; height: 7px; border-radius: 50%; background: #ffd27a; box-shadow: 0 0 10px #ffd27a; }
-.ad-btn { font: inherit; font-weight: 500; font-size: 14px; padding: 8px 16px; border-radius: 999px; border: 0; color: #fff; cursor: pointer; }
-.ad-skip { background: rgba(255,255,255,.22); }
-.ad-btn:focus-visible { outline: 3px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; }
-.ad-foot { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 8px); padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 400; color: rgba(255,255,255,.92); font-variant-numeric: tabular-nums; }
-.ad-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.18); }
-.ad-bar span { display: block; height: 100%; background: linear-gradient(90deg, #ffd27a, #ff9a5a); transition: width .25s linear; }
-@media (prefers-reduced-motion: reduce) { .ad-bar span { transition: none; } }
 
-.vp-adtick { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1px; border-radius: 2px; background: #f5c542; pointer-events: none; z-index: 2; }
+
+.vp-adtick { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1px; border-radius: 2px; background: rgba(255,255,255,.72); pointer-events: none; z-index: 2; }
 
 /* next-episode card: compact controls so the picture stays the subject */
 .vp-next-actions .btn {
@@ -2897,26 +2877,7 @@ input[type='search']::-ms-clear { display: none; }
 .boot-slow { position: fixed; left: 50%; bottom: 3rem; transform: translateX(-50%); z-index: 50; display: flex; gap: 0.8rem; align-items: center; padding: 0.8rem 1.2rem; border-radius: 999px; background: rgba(20, 20, 24, 0.92); border: 1px solid var(--line2); color: var(--ink); }
 .boot-slow p { margin: 0 0.4rem 0 0; }
 
-/* sports ads (docs/sports-ads.md): broadcast-style parts over a sports ad. Transform + opacity only (Fire TV, Chromium 85). */
-.sa-layer { position: absolute; inset: 0; z-index: 61; pointer-events: none; overflow: hidden; }
-.sa-bug { position: absolute; display: grid; place-items: center; border-radius: 22%; background: rgba(8,10,16,.62); color: #ffd27a; border: 1px solid rgba(255,210,122,.6); font: 500 11px/1 system-ui, sans-serif; letter-spacing: .08em; }
-.sa-lt { position: absolute; display: flex; flex-direction: column; justify-content: center; padding: 0 18px; color: #fff; background: linear-gradient(90deg, rgba(10,12,18,.9), rgba(10,12,18,.62)); border-left: 4px solid #ffd27a; transform: translateX(-110%); opacity: 0; transition: transform .35s cubic-bezier(.2,.8,.2,1), opacity .25s linear; }
-.sa-lt.on { transform: none; opacity: 1; }
-.sa-lt small { font-size: .62em; letter-spacing: .12em; text-transform: uppercase; color: #ffd27a; font-weight: 400; }
-.sa-lt b { font-size: 1.1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sa-banner { position: absolute; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 22px; color: #fff; background: linear-gradient(90deg, #1b2338, #0d1220); border-top: 2px solid #ffd27a; opacity: 0; transition: transform .4s cubic-bezier(.2,.8,.2,1), opacity .3s linear; }
-.sa-banner b { font-size: 1.15em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sa-banner span { font-size: .8em; opacity: .8; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sa-banner.sa-v-slide { transform: translateX(-100%); }
-.sa-banner.sa-v-sweep { transform: translateX(100%); }
-.sa-banner.sa-v-rise { transform: translateY(100%); }
-.sa-banner.on { transform: none; opacity: 1; }
-.sa-banner.row { transition: none; border-top: 0; }
-.sa-stinger { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(105deg, #10131c 0 70%, #ffd27a 70% 76%, #10131c 76% 100%); transform: translateX(-110%); animation: sa-wipe 700ms cubic-bezier(.5,0,.2,1) forwards; }
-.sa-stinger span { color: #fff; font: 500 clamp(18px, 3vw, 44px)/1 system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
-@keyframes sa-wipe { 0% { transform: translateX(-110%); } 40% { transform: translateX(0); } 62% { transform: translateX(0); } 100% { transform: translateX(110%); } }
-.ad-break.lbar .ad-foot { display: none; }
-@media (prefers-reduced-motion: reduce) { .sa-lt, .sa-banner { transition: none; } .sa-stinger { display: none; } }
+
 
 /* The loader (fx/SwarmLoader.tsx): the tightening swarm. No frosted square: a static soft dark scrim keeps it readable on any art (no blur, no
    backdrop-filter). The canvas is NEVER scaled or masked by CSS: its drawing buffer is exactly size x DPR device pixels and the component sets its

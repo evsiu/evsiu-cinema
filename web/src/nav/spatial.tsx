@@ -627,6 +627,11 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
     focusable: focusable && !disabled,
     onEnterPress: () => {
       if (realKey) notePressed(realKey, 'enter');
+      // OK can open or close rows right here (Settings: turning ads on shows its options under it), so "back the way you came" no longer
+      // holds: without this, Down after Off, Down, Up, On went back to the row it came from, straight past the options that had opened
+      lastMove = null;
+      trail = [];
+      runX = null;
       activation(unavailable, onEnter, onBlocked)?.();
     },
     onFocus: () => {
