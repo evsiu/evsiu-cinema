@@ -279,7 +279,7 @@ export const COLLECTION_PAGE_MAX = 1000;
 /** what the route needs from the catalog (LiveCatalog.collectionRow) */
 export interface CollectionRowSource<S> {
   seasonalFilled?(s: S, date?: Date): Promise<string[]>;
-  collectionRow(s: S, id: string, o: { kind?: MediaKind; date?: Date; limit?: number }): Promise<{ row: Row | null; partial: boolean }>;
+  collectionRow(s: S, id: string, o: { kind?: MediaKind; date?: Date; limit?: number; budgetMs?: number }): Promise<{ row: Row | null; partial: boolean }>;
 }
 
 /** GET /api/collections/:id?kind=movie|show&limit=&date=YYYY-MM-DD → { id, row, partial } */
@@ -292,7 +292,8 @@ export function registerCollectionRoutes<S>(app: FastifyInstance, catalog: Colle
     const kind: MediaKind | undefined = k === 'movie' ? 'movie' : k === 'show' || k === 'tv' ? 'tv' : undefined;
     const limit = req.query.limit ? Number(req.query.limit) || undefined : undefined;
     const date = parseDateOverride(req.query.date, new Date());
-    const r = await catalog.collectionRow(s, id, { kind, date, limit });
+    // the page waits for the real list on a cold cache rather than answering "0 titles" (12 s at most)
+    const r = await catalog.collectionRow(s, id, { kind, date, limit, budgetMs: 12_000 });
     if (r.partial) reply.header('x-evsiu-partial', '1');
     // a full answer may have more behind it: the page offers "Show more" (a bigger limit) until a read comes back short
     const n = r.row?.items.length ?? 0;
