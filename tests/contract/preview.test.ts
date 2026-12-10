@@ -118,7 +118,7 @@ describe('GET /api/preview (server-direct trailer clips)', () => {
     }
     expect(st).toMatchObject({ ready: true, kind: 'youtube', height: 1080, startSec: 6, durationSec: 60 });
     expect(st.url).toMatch(/^\/api\/preview\/movie\/tmdb-movie-900001\?t=[\w-]{20,}$/);
-    expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['web_embedded Official001']);
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['tv_embedded Official001']);
     // no session, no token: 401; a token for another title: 401
     expect((await app.inject({ method: 'GET', url: T })).statusCode).toBe(401);
     expect((await app.inject({ method: 'GET', url: `/api/preview/movie/tmdb-movie-900777?t=${st.url!.split('t=')[1]}` })).statusCode).toBe(401);
