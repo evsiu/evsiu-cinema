@@ -213,3 +213,13 @@ html body .settings-page.settings-calm .settings-update-ready .settings-list > .
   background: var(--atv-plate, var(--surface)) !important;
   box-shadow: var(--atv-top-light, none) !important;
 }
+
+/* Settings › Setup row: a small red dot when something needs the admin (SetupRow in pages/Settings.tsx) */
+.setup-attn-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: #ff453a;
+  flex: 0 0 auto;
+}

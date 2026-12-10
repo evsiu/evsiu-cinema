@@ -105,9 +105,17 @@ export async function runSetupTest(group: string, get: Get, fetchImpl: typeof fe
       const r = await call(fetchImpl, get('PROWLARR_URL')!, '/api/v1/indexer', { 'X-Api-Key': get('PROWLARR_API_KEY')! });
       if (!(r instanceof Response)) return r;
       if (!r.ok) return words(r.status);
-      const list = (await r.json().catch(() => [])) as Array<{ enable?: boolean }>;
-      const on = Array.isArray(list) ? list.filter((x) => x?.enable !== false).length : 0;
-      return on ? { ok: true, detail: `${on} indexer${on === 1 ? '' : 's'} on` } : { ok: false, detail: 'Connected, but no indexers yet: add one in Prowlarr' };
+      const list = (await r.json().catch(() => [])) as Array<{ id?: number; name?: string; enable?: boolean }>;
+      const enabled = Array.isArray(list) ? list.filter((x) => x?.enable !== false) : [];
+      if (!enabled.length) return { ok: false, detail: 'No Usenet indexer yet: add yours in Prowlarr (Indexers › Add Indexer)' };
+      // an indexer Prowlarr has paused (wrong API key, the daily limit of a free plan, the site down) finds nothing until it is back
+      const st = await call(fetchImpl, get('PROWLARR_URL')!, '/api/v1/indexerstatus', { 'X-Api-Key': get('PROWLARR_API_KEY')! });
+      const status = st instanceof Response && st.ok ? ((await st.json().catch(() => [])) as Array<{ indexerId?: number; disabledTill?: string }>) : [];
+      const now = Date.now();
+      const paused = enabled.filter((x) => Array.isArray(status) && status.some((s) => s?.indexerId === x.id && s.disabledTill && Date.parse(s.disabledTill) > now));
+      if (paused.length === enabled.length) return { ok: false, detail: `${paused.map((x) => x.name ?? 'Indexer').join(', ')} paused by Prowlarr: check its API key and daily limit` };
+      const on = enabled.length - paused.length;
+      return { ok: true, detail: `${on} indexer${on === 1 ? '' : 's'} on${paused.length ? ` (${paused.length} paused)` : ''}` };
     }
     case 'altmount': {
       const missing = need('ALTMOUNT_URL', 'ALTMOUNT_API_KEY');

@@ -12,7 +12,7 @@ import '../styles/setup.css';
 type Field = { env: string; label: string; kind: 'url' | 'secret' | 'text'; placeholder?: string; set: boolean; source: 'saved' | 'server' | null; hint?: string };
 type Group = { id: string; label: string; about: string; help?: string; required: boolean; testable: boolean; fields: Field[] };
 type Updates = { auto: boolean; present: boolean; current?: string; latest?: string; checkedAt?: number; last?: { at: number; ok: boolean; to?: string; detail?: string } };
-type View = { groups: Group[]; restartPending: boolean; canRestart: boolean; updates: Updates };
+type View = { groups: Group[]; restartPending: boolean; canRestart: boolean; bootProblem?: string; updates: Updates };
 type Api = {
   setupView: () => Promise<View>;
   setupSave: (v: Record<string, string | null>) => Promise<View>;
@@ -70,6 +70,12 @@ export function SetupPage() {
     <div className="page settings-page settings-calm setup-page" data-testid="setup-page">
       <h1 className="page-title">Setup</h1>
       {err && <p className="warn" role="alert">{err}</p>}
+      {v?.bootProblem && (
+        <p className="warn setup-boot" role="alert" data-testid="setup-boot-problem">
+          A saved value stopped the server starting, so it is using its own settings for now. Fix the red row below, Save, then Restart.
+          <small>{v.bootProblem}</small>
+        </p>
+      )}
       {v && (
         <>
           <section className="settings-section">
@@ -150,7 +156,7 @@ function versionLine(u?: Updates): string {
   if (!u?.present) return 'Updater not running';
   const cur = u.current ? `Version ${u.current.replace(/^v/, '')}` : 'Version unknown';
   if (u.latest && u.current && u.latest !== u.current) return `${cur} · ${u.latest.replace(/^v/, '')} available`;
-  if (u.last && !u.last.ok) return `${cur} · last update rolled back`;
+  if (u.last && !u.last.ok) return `${cur} · ${u.last.detail || 'last update rolled back'}`;
   return `${cur} · up to date`;
 }
 
