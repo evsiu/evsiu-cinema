@@ -93,8 +93,7 @@ export function Spinner({ label = 'Loading', overlay = false }: { label?: string
 
 /**
  * The picture on an empty / error scene: one thin line glyph, nothing around it (no disc, no badge), like Apple's
- * "content unavailable" views. Drawn as a CSS mask so the stroke takes a soft top-lit gradient from the theme's ink
- * (styles/fx.css .state-scene); still on every device, so it costs nothing on Fire TV.
+ * "content unavailable" views (styles/fx.css .state-scene). Still on every device, so it costs nothing on Fire TV.
  */
 const SCENES: Record<string, string> = {
   // arrow coming down onto a shelf
@@ -110,16 +109,8 @@ const SCENES: Record<string, string> = {
   // an empty tray
   empty: '<path d="M9 37l8-21a4 4 0 0 1 3.7-2.6h22.6A4 4 0 0 1 47 16l8 21v12a4 4 0 0 1-4 4H13a4 4 0 0 1-4-4z"/><path d="M9 37h13a10 10 0 0 0 20 0h13"/>',
 };
-const SCENE_MASKS: Record<string, string> = {};
-function sceneMask(kind: string): string {
-  const k = SCENES[kind] ? kind : 'empty';
-  return (SCENE_MASKS[k] ??= `url("data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${SCENES[k]}</svg>`,
-  )}")`);
-}
 export function StateScene({ kind = 'empty' }: { kind?: keyof typeof SCENES | string }) {
-  const mask = sceneMask(kind);
-  return <span className="state-scene" aria-hidden="true" data-scene={kind} style={{ WebkitMaskImage: mask, maskImage: mask }} />;
+  return <svg className="state-scene" aria-hidden="true" data-scene={kind} viewBox="0 0 64 64" dangerouslySetInnerHTML={{ __html: SCENES[kind] ?? SCENES.empty! }} />;
 }
 
 /** Back (history) and Home actions every dead-end state offers; the first action takes focus on arrival (TV). */

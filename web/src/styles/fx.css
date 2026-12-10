@@ -110,11 +110,9 @@ html[data-fx="lite"] .fx-d-in { animation-duration: var(--fx-d-fast); }
 .fx-wash.on { opacity: 1; }
 html.glass-lite .fx-wash, html[data-fx="lite"] .fx-wash { transition: none; }
 
-/* ---- shared empty / error / loading scenes (components/ui.tsx). One thin glyph, no disc or badge behind it: the
-   stroke is a mask over a top-lit ink gradient (light catching a glass edge), so it follows the day/night theme ---- */
-.state-scene { display: block; flex: none; width: 5.25rem; height: 5.25rem; margin: 0 auto .5rem;
-  background: linear-gradient(180deg, var(--ink1), var(--ink3)); opacity: .78;
-  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; }
+/* ---- shared empty / error / loading scenes (components/ui.tsx): one thin glyph, no disc or badge behind it ---- */
+.state-scene { display: block; flex: none; width: 5.25rem; height: 5.25rem; margin: 0 auto .5rem; color: var(--ink2);
+  fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 html.layout-tv .state-scene { width: 7rem; height: 7rem; }
 .state-loading { display: flex; flex-direction: column; align-items: center; gap: .9rem; padding: 4rem 0; }
 .search-none { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .6rem; padding: 2.5rem var(--gutter) 3rem; }
