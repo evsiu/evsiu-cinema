@@ -2,6 +2,7 @@
 // fails like the real one: bot-check, unavailable, crash), strict key validation, URL expiry, the token bucket, the
 // concurrency cap, in-flight dedupe, the mweb fallback, the negative cache, the ffmpeg arguments, the RAM clip LRU and
 // the verified yt-dlp self-update.
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import {
-  ClipCache, clipKey, CLIENTS, classifyFailure, expireOf, parseWant, pickPreviewVariant, ffmpegArgs, isYouTubeKey, newerVersion, parseResolution, parseYtdlpVersion, PreviewResolver, previewStart, shaFromSums,
+  ClipCache, clipKey, CLIENTS, classifyFailure, expireOf, parseWant, pickPreviewVariant, ffmpegArgs, probeKeyframe, isYouTubeKey, newerVersion, parseResolution, parseYtdlpVersion, PreviewResolver, previewStart, shaFromSums,
   TokenBucket, updateYtdlp, YtdlpBinary, ytdlpArgs,
 } from '../../server/src/playback/previews';
 
@@ -29,6 +30,16 @@ afterEach(() => {
   delete process.env.FAKE_YTDLP_DELAY_MS;
   delete process.env.FAKE_YTDLP_EXPIRE_S;
 });
+
+function hasFfmpeg(): boolean {
+  try {
+    execFileSync('ffprobe', ['-version']);
+    execFileSync('ffmpeg', ['-version']);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 describe('key validation and yt-dlp arguments', () => {
   it('only 11-character YouTube ids pass', () => {
@@ -65,6 +76,36 @@ describe('key validation and yt-dlp arguments', () => {
     // any other audio (the Opus test reel) is copied as it is: the filter would refuse it
     expect(ffmpegArgs({ height: 360, videoUrl: 'https://p', aac: false }, {}, 6, 60)).not.toContain('-bsf:a');
     expect(ffmpegArgs({ height: 360, videoUrl: 'https://p' }, {}, 6, 60)).toContain('-bsf:a'); // cached before the field: YouTube is AAC
+  });
+  it('two inputs with a probed keyframe: the audio starts just before it, shifted back onto the video clock', () => {
+    const a = ffmpegArgs({ height: 2160, videoUrl: 'https://v', audioUrl: 'https://a', aac: true }, {}, 17, 12, false, 16.049367);
+    const ss = a.flatMap((x, i) => (x === '-ss' ? [a[i + 1]] : []));
+    expect(ss).toEqual(['17', '15.9494']);
+    expect(a[a.indexOf('-itsoffset') + 1]).toBe('-1.0506');
+    expect(a.indexOf('-itsoffset')).toBeGreaterThan(a.indexOf('-i'));
+    expect(a).toContain('copy');
+    // one input: the keyframe is irrelevant
+    expect(ffmpegArgs({ height: 360, videoUrl: 'https://p' }, {}, 6, 60, false, 4.2)[ffmpegArgs({ height: 360, videoUrl: 'https://p' }, {}, 6, 60, false, 4.2).indexOf('-ss') + 1]).toBe('6');
+  });
+  it.skipIf(!hasFfmpeg())('real ffmpeg: separate video + audio cut mid-GOP start on the same instant (10 Dec: sound ~1 s early)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'avsync-'));
+    const v = join(dir, 'v.mp4'), au = join(dir, 'a.m4a'), out = join(dir, 'o.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=24', '-t', '30', '-c:v', 'libx264', '-bf', '0', '-g', '77', '-keyint_min', '77', '-sc_threshold', '0', v]);
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=440:sample_rate=44100', '-t', '30', '-c:a', 'aac', au]);
+    const kf = await probeKeyframe('ffprobe', v, {}, 17, false);
+    expect(kf).toBeCloseTo(16.041667, 3);
+    const args = ffmpegArgs({ height: 90, videoUrl: v, audioUrl: au, aac: true }, {}, 17, 6, false, kf!).filter((x) => x !== '-rw_timeout' && x !== '10000000');
+    args[args.length - 1] = out;
+    execFileSync('ffmpeg', ['-y', ...args]);
+    const pk = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'packet=stream_index,pts_time', '-of', 'csv=p=0', out]).toString().trim().split('\n').map((l) => l.split(',').map(Number));
+    const first = (i: number) => pk.filter((p) => p[0] === i).slice(0, 2).map((p) => p[1]);
+    // the audio starts first and runs without a gap (a gap stretches its first sample: Chrome then plays the sound early)
+    expect(first(1)[0]).toBeCloseTo(0, 3);
+    expect(first(1)[1]).toBeLessThan(0.05);
+    // the picture keeps its place on that clock: the keyframe is due ~0.1 s in (the muxer pulls that one sample to 0), so
+    // the 2nd frame lands one frame later (24 fps)
+    expect(first(0)[1]).toBeGreaterThan(0.1 + 1 / 24);
+    expect(first(0)[1]).toBeLessThan(0.13 + 1 / 24 + 0.01);
   });
 });
 
@@ -276,9 +317,10 @@ describe('the quality ladder (10 Dec: 1080p H.264 at ~1.6 Mbit/s everywhere was 
     expect(r.variants.map((v) => `${v.codec}${v.height}:${id(v)}`)).toEqual(['vp092160:625', 'vp091440:620', 'avc11080:270', 'vp091080:614', 'avc1720:232', 'vp09720:609']);
     expect(r.variants.every((v) => v.audioUrl?.includes('itag=140') && v.aac === true)).toBe(true);
   });
-  it('a 1080p desktop with VP9 in hardware gets 1440p VP9 (scaled down beats a soft 1080p); without VP9 the 1080p H.264 HLS', () => {
-    expect(id(pickPreviewVariant(r.variants, 2160, { need: 1080, vp9: 2160 }))).toBe('620');
-    expect(id(pickPreviewVariant(r.variants, 2160, { need: 1080, vp9: 0 }))).toBe('270');
+  it('a 1080p desktop (the app asks 1350: 1.25x for the letterbox zoom) with VP9 in hardware gets 1440p VP9; without VP9 the 1080p H.264 HLS; a TV (asks 1080 flat) 1080p', () => {
+    expect(id(pickPreviewVariant(r.variants, 2160, { need: 1350, vp9: 2160 }))).toBe('620');
+    expect(id(pickPreviewVariant(r.variants, 2160, { need: 1350, vp9: 0 }))).toBe('270');
+    expect(pickPreviewVariant(r.variants, 2160, { need: 1080, vp9: 2160 }).height).toBe(1080);
   });
   it('a 4K screen gets 2160p VP9; a device that decodes VP9 only to 1440 gets 1440', () => {
     expect(id(pickPreviewVariant(r.variants, 2160, { need: 2160, vp9: 2160 }))).toBe('625');

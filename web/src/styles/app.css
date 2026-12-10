@@ -160,14 +160,16 @@ p {
 .tabbar-wrap.scrolled::before {
   opacity: 1;
 }
-/* glass-lite (TVs, Fire TV, reduced transparency): no backdrop blur anywhere, so a longer, eased tint carries it; still no solid band or edge */
+/* glass-lite (TVs, Fire TV, reduced transparency, and any computer whose first frames measured slow: app/glass.ts can switch a desktop to
+   lite a few seconds after load, mid-scroll): no backdrop blur, so a light eased tint only. It must stay as light as the blurred edge:
+   a 94 % tint here read as the same black bar coming back after scrolling up and down again (Edison, 10 Dec). */
 html.glass-lite .tabbar-wrap::before {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   -webkit-mask-image: none;
   mask-image: none;
-  height: calc(100% + 3rem);
-  background: linear-gradient(rgba(var(--scrim), 0.94) 0%, rgba(var(--scrim), 0.9) 42%, rgba(var(--scrim), 0.55) 62%, rgba(var(--scrim), 0.22) 80%, rgba(var(--scrim), 0.05) 93%, rgba(var(--scrim), 0) 100%);
+  height: calc(100% + 2rem);
+  background: linear-gradient(rgba(var(--scrim), 0.5) 0%, rgba(var(--scrim), 0.38) 40%, rgba(var(--scrim), 0.18) 68%, rgba(var(--scrim), 0.05) 88%, rgba(var(--scrim), 0) 100%);
 }
 .brand {
   display: flex;

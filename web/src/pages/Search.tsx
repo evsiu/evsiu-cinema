@@ -14,6 +14,7 @@ import { FilterBar, NO_FILTERS, ResultsList, ThemeChips, ThemeShelves, toQuery, 
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { GridKeyboard } from '../components/GridKeyboard';
 import { isTvLayout } from '../app/layout';
+import { noteTyping } from '../art/loader';
 import '../styles/search.css';
 import { labelOfDepartment, matchesSearchRole, personKicker, SEARCH_ROLES, type RoleLabel, type SearchRole } from '../../../shared/people';
 import '../styles/people.css';
@@ -53,6 +54,7 @@ const SearchField = memo(function SearchField({ q, onQ, onEnter, placeholder, bu
       if (n === cur.current) return;
       cur.current = n;
       sent.current.add(n);
+      noteTyping();
       setText(n);
       startTransition(() => onQ(n));
     },

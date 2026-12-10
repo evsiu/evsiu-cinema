@@ -74,14 +74,37 @@ body .sx2::before, body .sx2 .f1h::before, body .sx2.sports-page::before, body .
 :root:not([data-theme='day']) :is(.tabbar, .phonebar) .tab:not(.active):not(.is-focused):not(:focus-visible) { color: rgba(255, 255, 255, 0.84); }
 :root:not([data-theme='day']) :is(.tabbar, .phonebar) .tab:not(.active):not(.is-focused):not(:focus-visible):hover { color: #fff; }
 
-/* Play / Resume: the brightest piece of glass on the page */
-:root:not(.glass-lite):not([data-theme='day']):not(.kbd) .metal-pill :is(.btn-capsule, .btn-primary),
-:root:not(.glass-lite):not([data-theme='day']) .metal-pill :is(.btn-capsule, .btn-primary):not(.is-focused):not(:focus-visible) {
-  background-color: rgba(18, 24, 34, 0.55) !important;
-  background-image: var(--gl-spec, none), linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02) 55%) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 14px 30px -16px rgba(0, 0, 0, 0.8) !important;
+/* Play / Resume / Watch: the same CLEAR Liquid Glass as the round buttons beside it (Edison, 10 Dec: "give the play button the liquid glass effects
+   everywhere"). It used to be a dark smoked pill (55 % navy) on the web and an opaque grey plate on TVs, the one button on the page that was not glass.
+   Now: the shared tokens only (thin tint, sheen, chromatic rim, lens or hair blur), and the metal ring below is what marks it as the main action.
+   Mouse mode keeps the glass while hovered/focused (the D-pad focus plate belongs to html.kbd). */
+:root:not(.glass-lite):not([data-theme='day']):not(.kbd) .metal-pill .btn,
+:root:not(.glass-lite):not([data-theme='day']) .metal-pill .btn:not(.is-focused):not(:focus-visible) {
+  background-color: rgba(var(--lg-rgb), var(--gl-def, var(--lg-a-bar))) !important;
+  background-image: var(--gl-spec, none), var(--lg-sheen) !important;
+  box-shadow: var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-lens) !important;
+  color: #fff !important;
+  text-shadow: var(--lg-text-shadow);
 }
-html.glass-lite .metal-pill :is(.btn-capsule, .btn-primary):not(.is-focused) { background: rgba(70, 74, 86, 0.9) !important; color: #fff; }
+/* where the lens is not live (Safari, Firefox, iPad, the lens budget is spent): the hair blur + tone of every clear control; nested (a sheet, the Up Next card) = tint only */
+:root:not(.glass-lite):not([data-theme='day']):not(.kbd) .metal-pill .btn:not([data-gl='lens']):not([data-gl-nested]),
+:root:not(.glass-lite):not([data-theme='day']) .metal-pill .btn:not([data-gl='lens']):not([data-gl-nested]):not(.is-focused):not(:focus-visible) {
+  -webkit-backdrop-filter: blur(var(--gl-blur, 1.5px)) saturate(var(--lg-sat, 160%)) brightness(var(--lg-bri, 0.82)) !important;
+  backdrop-filter: blur(var(--gl-blur, 1.5px)) saturate(var(--lg-sat, 160%)) brightness(var(--lg-bri, 0.82)) !important;
+}
+:root:not(.glass-lite):not([data-theme='day']) .metal-pill .btn[data-gl-nested]:not(.is-focused):not(:focus-visible) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+/* TVs / Fire TV (glass-lite): the lite glass of the round buttons (thin tint, sheen, rim; no blur, no filter: alpha only), not the old opaque grey plate */
+html.glass-lite:not([data-theme='day']):not(.kbd) .metal-pill .btn,
+html.glass-lite:not([data-theme='day']) .metal-pill .btn:not(.is-focused) {
+  background: var(--lg-sheen), var(--lg-flat-fill) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.1), var(--lg-chroma), 0 6px 16px -8px rgba(0, 0, 0, 0.5) !important;
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  color: #fff !important;
+  text-shadow: var(--lg-text-shadow);
+}
+/* a Play that fills its row (Up Next card on phones, Downloads rows) keeps its ring the button's size */
+.metal-pill.mp-block { display: flex; width: 100%; }
+.metal-pill.mp-block > .btn { flex: 1 1 auto; }
 
 /* ---------- 4. liquid-metal ring around the Play glass. Always the same wrapper (it used to appear only after a lazy library loaded,
    which re-mounted the button and is why Play sometimes was not there); the ring is pure CSS ---------- */
