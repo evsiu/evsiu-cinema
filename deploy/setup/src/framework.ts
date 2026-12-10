@@ -41,6 +41,8 @@ export interface Ctx {
   desired: Desired;
   mode: 'plan' | 'apply';
   forceSecrets: boolean;
+  /** services left out with --skip (the home stack has no qBittorrent or Sportarr): others don't wire to them */
+  skipped?: readonly string[];
   state: SharedState;
   notes: Note[];
   /** directory where the services' appdata is visible (read-only) for API keys that only live in config files */

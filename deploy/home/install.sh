@@ -246,7 +246,7 @@ ok "Answers saved in deploy/home/.env (private, not part of git)"
 # ---------------------------------------------------------------- 3. folders and the stream mount
 say "3/6 Folders"
 mkdir -p "$DATA"/{config/{altmount,jellyfin,seerr,radarr,radarr-4k,sonarr,sonarr-4k,prowlarr,recyclarr,evsiu/updater},cache/{rclone,jellyfin,evsiu,heads},apk,remote}
-mkdir -p "$DATA"/media/{movies,tv,movies-4k,tv-4k,keep/movies,keep/tv,recordings,.altmount/completed}
+mkdir -p "$DATA"/media/{movies,tv,movies-4k,tv-4k,sports,keep/movies,keep/tv,recordings,.altmount/completed}
 chown -R "$PUID:$PGID" "$DATA"/config "$DATA"/cache "$DATA"/apk "$DATA"/media
 # rclone mounts inside remote/: the folder must be a shared mount so every container sees the stream files
 if [ "$(findmnt -no PROPAGATION "$DATA/remote" 2>/dev/null)" != shared ]; then
@@ -305,8 +305,12 @@ say "6/6 Connecting the services (2–5 min)"
 for s in radarr radarr-4k sonarr sonarr-4k jellyfin; do
   for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$s" 2>/dev/null)" = healthy ] && break; sleep 5; done
 done
-dc run --rm recyclarr sync >/dev/null 2>&1 && ok "Quality profiles" || echo "  Quality profiles: will retry tonight"
-dc --profile setup run --rm setup apply --skip "$SKIP_SETUP" 2>&1 | grep -E '^(✓|✗|!|  [!✗])|blocked|failed|manual' | sed 's/^/  /' || true
+dc run --rm -T recyclarr sync </dev/null >/dev/null 2>&1 && ok "Quality profiles" || echo "  Quality profiles: will retry tonight"
+wired=0
+apply_out=$(dc --profile setup run --rm -T setup apply --skip "$SKIP_SETUP" </dev/null 2>&1) || wired=$?
+printf '%s\n' "$apply_out" | grep -E '✗ failed|\[blocked\]' | sed 's/^ */  /' || true
+if [ "$wired" = 0 ]; then ok "Services connected"
+else warn "Some connections didn't finish (listed above). Run this again in a few minutes; it picks up where it stopped."; fi
 dc restart jellyfin >/dev/null
 dc up -d app >/dev/null
 for _ in $(seq 1 36); do [ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema 2>/dev/null)" = healthy ] && break; sleep 5; done
