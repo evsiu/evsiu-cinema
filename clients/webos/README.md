@@ -1,59 +1,77 @@
 # evsiu Media for LG webOS
 
-The packaged LG app is the web app's **classic bundle**, the same approach as the Samsung build:
-
-- one IIFE `app.js` loaded from `file://`;
-- hash router;
-- `LiveSource`;
-- the first-run server screen. It asks for the home-network address and refuses the Cloudflare tunnel.
+The LG app is a **launcher** (about 100 KB): on first start it asks for the home server, then shows the server's own web app full
+screen (`app/index.html`, `app/launcher.js`). The TV therefore always runs the build the NAS serves: **an update is a NAS deploy,
+never a reinstall**. The web app knows it is inside the LG app (`?shell=webos`, `web/src/native/webos.ts`): TV layout with the lighter
+glass, LG remote keys, Back to leave, and Settings → Server address to go back to the launcher.
 
 ```bash
-npm ci && npm ci --prefix clients/webos      # root deps + @webos-tools/cli 3.2.6 (ares-*)
-node clients/webos/build-webos.mjs           # → dist/webos/ and dist/webos-ipk/com.evsiu.cinema_<version>_all.ipk
+npm ci --prefix clients/webos                 # @webos-tools/cli 3.2.6 (ares-*)
+node clients/webos/build-webos.mjs            # → dist/webos/ and dist/webos-ipk/com.evsiu.cinema_<version>_all.ipk
 ```
 
-CI builds the same thing (`.github/workflows/tizen-webos.yml`, artifact `webos-ipk`): every push to `main` refreshes the
-`tv-latest` prerelease (`.ipk` + Samsung `.wgt` + `SHA256SUMS-tv`), `v*` tags attach them to the versioned release. The
-NAS's `apk-fetch` keeps a verified copy in `/srv/appdata/evsiu-cinema/apk` too.
+CI builds the same thing (`.github/workflows/tizen-webos.yml`, artifact `webos-ipk`): every push to `integration` refreshes the
+`tv-latest` prerelease, `v*` tags attach it to the versioned release.
 
-Away from home: webOS has no Tailscale app. Use a Fire TV/Shield with Tailscale on that TV, or the site-to-site subnet
-router in deploy/RUNBOOK.md §8.6.
+## Install on the TV (Developer Mode, once)
 
-## Install on the TV (Developer Mode)
+LG only installs store apps on its own, so a personal app goes in through Developer Mode. You need a computer on the same network.
 
-1. On the TV: open the LG Content Store, install **Developer Mode**, and sign in with an LG developer account
-   (free at webostv.developer.lge.com). Turn **Dev Mode Status** and **Key Server** on, then restart the TV. Dev Mode
-   sessions last 1000 hours. Extend them in the Developer Mode app.
-2. On your computer:
+1. **LG developer account** (free): sign up at webostv.developer.lge.com.
+2. On the TV: **LG Content Store → search "Developer Mode" → install**, open it, sign in with that account, turn **Dev Mode Status**
+   on (the TV restarts), open it again and turn **Key Server** on. Note the TV's IP and the passphrase it shows.
+3. On the computer (in this repo):
    ```bash
-   npx --prefix clients/webos ares-setup-device      # add: name tv, IP of the TV, port 9922, user prisoner
-   npx --prefix clients/webos ares-novacom --device tv --getkey   # passphrase shown in the Developer Mode app
-   npx --prefix clients/webos ares-install --device tv dist/webos-ipk/com.evsiu.cinema_0.1.0_all.ipk
+   npm ci --prefix clients/webos
+   npx --prefix clients/webos ares-setup-device -a tv -i "host=<TV-IP>" -i "port=9922" -i "username=prisoner"
+   npx --prefix clients/webos ares-novacom --device tv --getkey        # type the passphrase from the Developer Mode app
+   npx --prefix clients/webos ares-install --device tv com.evsiu.cinema_<version>_all.ipk   # from the tv-latest release, or dist/webos-ipk
    npx --prefix clients/webos ares-launch --device tv com.evsiu.cinema
    ```
-3. On the BFF, set `CORS_ORIGINS=null`. As with the Tizen package, the app's origin is `file://`.
+4. On the TV the app asks for the server: type `http://<NAS-IP>:8473` and press OK. It checks the server and refuses the Cloudflare
+   tunnel address (video only streams at home).
+
+Nothing to set on the BFF: the launcher's address check is allowed from `file://` (CORS `null`), and the app shell's
+`Content-Security-Policy: frame-ancestors file:` lets only a page on the TV itself (never a website) show it in a frame.
+
+### Keep Developer Mode alive
+
+LG ends a Developer Mode session after 1000 hours (about 41 days) and then **removes the app**. Extend it before then, either in the
+Developer Mode app (**Extend**) or from the computer:
+
+```bash
+npx --prefix clients/webos ares-launch --device tv com.palmdts.devmode -p '{"extend":true}'
+```
+
+Once a month is plenty. If it lapses, turn Dev Mode on again and repeat step 3 (the server address is asked again).
 
 ## Remote
 
-- **Magic Remote Back** (keyCode 461) is already a back key in the web app (`web/src/nav/spatial.tsx`).
-  `appinfo.json` sets `disableBackHistoryAPI: true`, so the app gets the key instead of webOS. On the profile picker
-  or the server screen, Back closes the app (`window.close()`, LG's documented way to exit).
-- The arrows and OK drive the spatial navigation. The pointer works as a mouse.
+- **Back** (461) goes back; on the profile picker, on the launcher's own screens, or pressed twice quickly on a top-level page, it
+  closes the app (LG's `window.close()`). `appinfo.json` sets `disableBackHistoryAPI` so the app gets the key.
+- **Play 415 / Pause 19 / Stop 413 / Rewind 412 / Fast-forward 417** work in the player. Pause is keyCode 19 on LG, which other
+  platforms use for D-pad Up: on webOS that code is never read as a direction (`web/src/nav/keys.ts`, `web/src/player/playerKeys.ts`).
+- The arrows and OK drive the D-pad navigation; the Magic Remote pointer works as a mouse.
 
-## Engines and limits
+## Picture and sound
 
-- Syntax is lowered to ES2019 and CSS to Chromium 79 (webOS 6.0, 2021 sets). `npm run lint:compat` keeps Web APIs at
-  Chromium 85, so **webOS 22 (Chromium 87) and newer** is the tested floor. webOS 6 may work.
-- The TV classifies as `chromium` in `shared/quality/caps.ts` and plays what its web engine's `MediaCapabilities`
-  reports, usually HEVC Main10 and HDR10 through MSE. **Dolby Vision, Atmos passthrough and frame-rate matching are
-  not available to web apps on webOS.** For those, use the TV's own Jellyfin app (LG Content Store) or an Android TV
-  box.
-- `requiredACG: []` because the app calls no Luna APIs.
+The page is LG's Chromium, so the shared caps class is `chromium`, with LG's facts added in `shared/quality/caps.ts` `webOsCaps`:
 
-## Verified here
+- **4K** when the TV's engine says it can decode 4K HEVC / AV1 / VP9 (LG's engine reports a 1920-px screen and often "not smooth" for
+  4K, so the desktop rule would have kept every LG TV at 1080p).
+- **HDR10 and HLG** on UHD models with HEVC Main 10; the TV switches to HDR from the stream itself.
+- **Dolby Digital / Dolby Digital Plus (Atmos)** go to the TV, which plays them or hands them to the soundbar untouched (set the TV's
+  **Digital Sound Out** to **Passthrough** for Atmos on an eARC soundbar).
+- **Dolby Vision is not available to web apps on webOS**: DV 8.x titles play their HDR10 base layer, DV 5 is converted on the NAS.
+  No DTS / TrueHD passthrough either. For those, a Google TV or Fire TV box on the LG plays them natively.
+- Away from home: webOS has no Tailscale app, so the LG app is for the home network (like video on every TV app).
 
-- `ares-package` 3.2.6 built `com.evsiu.cinema_0.1.0_all.ipk` (4.6 MB) offline.
-- The bundle loaded from `file://` in headless Chromium and showed the server screen with no page errors.
-- Back (461) on that screen called `window.close()`.
+## Verified
 
-Not verified: installing on a real LG TV.
+- `ares-package` 3.2.6 builds the launcher package offline.
+- `e2e/webos.spec.ts` (CI job "LG webOS launcher" in `tv-emulators.yml`): the launcher from `file://` in Chromium with the LG TV user
+  agent connects to the live-fake BFF, frames its web app in the TV layout, Back on the profile picker and a double Back on Home close
+  the app, LG's Pause key does not move the focus, Settings → Server address returns to the launcher, a relaunch goes straight in.
+
+Not verified: a real LG TV (its Chromium is older than the test browser; `npm run lint:compat` keeps the web app inside Chromium 85,
+and the launcher is plain ES5).

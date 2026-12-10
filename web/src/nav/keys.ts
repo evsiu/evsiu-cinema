@@ -10,13 +10,16 @@ const NAME_DIR: Record<string, Dir> = { ArrowLeft: 'left', ArrowUp: 'up', ArrowR
  * 19 is Pause, 20 CapsLock and 21 / 22 IME keys, all of which have a name. */
 const ANDROID_DIR: Record<number, Dir> = { 19: 'up', 20: 'down', 21: 'left', 22: 'right' };
 
+/** an LG webOS TV: its remote's Pause key is keyCode 19 (Android's DPAD_UP), so raw Android codes are never trusted there */
+export const WEBOS_KEYS = typeof navigator !== 'undefined' && /\b(Web0S|webOS)\b/i.test(navigator.userAgent);
+
 /** the direction a keydown means, or undefined */
-export function dirOfKey(e: { keyCode?: number; key?: string }): Dir | undefined {
+export function dirOfKey(e: { keyCode?: number; key?: string }, webos = WEBOS_KEYS): Dir | undefined {
   const byCode = e.keyCode !== undefined ? KEY_DIR[e.keyCode] : undefined;
   if (byCode) return byCode;
   const byName = e.key ? NAME_DIR[e.key] : undefined;
   if (byName) return byName;
-  if ((!e.key || e.key === 'Unidentified') && e.keyCode !== undefined) return ANDROID_DIR[e.keyCode];
+  if (!webos && (!e.key || e.key === 'Unidentified') && e.keyCode !== undefined) return ANDROID_DIR[e.keyCode];
   return undefined;
 }
 

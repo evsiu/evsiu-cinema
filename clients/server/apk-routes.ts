@@ -2,6 +2,7 @@
 //
 //   GET /get/firetv   → 302 → /get/<newest>.apk     (type this into Downloader on the Fire TV)
 //   GET /get/android  → 302 → /get/<newest>.apk     (Google TV / Shield: any browser or "Send Files to TV")
+//   GET /get/googletv → the same (clients/android-tv/INSTALL-GOOGLETV.md)
 //   GET /get/<newest>.apk → the APK (application/vnd.android.package-archive)
 //   GET /api/app/android/latest → {versionCode, versionName, sha256, size, url, minSdk, package} of that APK, for the app's
 //                                 self-updater (docs/app-updates.md); 404 when there is no APK file to describe
@@ -113,6 +114,7 @@ export function registerApkRoutes(app: FastifyInstance, opts: ApkRoutesOptions =
   });
   app.get('/get/firetv', latest);
   app.get('/get/android', latest);
+  app.get('/get/googletv', latest);
   app.get<{ Params: { file: string } }>('/get/:file', async (req, reply) => {
     if (!guard(req, reply)) return reply;
     const apk = currentApk(opts);

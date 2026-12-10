@@ -4,7 +4,7 @@
 # and a Samsung distributor certificate that lists the TV's DUID. With the secrets below the job installs the Tizen
 # Studio CLI and signs; without them it uploads an UNSIGNED .wgt (sign it in VS Code with the Tizen extension).
 #   TIZEN_AUTHOR_P12_BASE64, TIZEN_AUTHOR_PASSWORD, TIZEN_DISTRIBUTOR_P12_BASE64, TIZEN_DISTRIBUTOR_PASSWORD
-# webOS: clients/webos/build-webos.mjs (Vite classic bundle + ares-package from @webos-tools/cli).
+# webOS: clients/webos/build-webos.mjs (the launcher that frames the NAS web app + ares-package from @webos-tools/cli).
 # Publishing (job "publish", consumed by the NAS's apk-fetch, which verifies SHA256SUMS*): every push to main or integration → the
 # rolling prerelease "tv-latest" (.wgt + .ipk + SHA256SUMS-tv, uploaded last); tags v* → the versioned release.
 name: Tizen + webOS packages

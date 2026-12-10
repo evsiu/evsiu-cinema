@@ -141,6 +141,37 @@ export function capsFromProbe(cls: ClientClass, p: ProbeResults): MediaCaps {
   }
 }
 
+/** an LG webOS TV's web engine (the packaged LG app, or the TV's own browser) */
+export const isWebOsUa = (ua: string | undefined): boolean => /\b(Web0S|webOS)\b/i.test(ua ?? '');
+
+/**
+ * LG webOS: facts the browser probes don't see. The page classifies as `chromium` (it is Chromium), but the TV's media
+ * pipeline is the TV's own (LG AV format spec, webOS 6+ / 22+):
+ * - every webOS TV decodes AC-3 and E-AC-3 and hands them to the TV speakers or, over (e)ARC, to the soundbar untouched (DD+ Atmos
+ *   included when the TV's Digital Sound Out is Passthrough). Desktop Chrome's "Dolby only when MediaCapabilities proves it" rule
+ *   would otherwise turn every Dolby track into AAC on a TV that plays Dolby natively;
+ * - 4K follows the decoder: LG's MediaCapabilities often answers `smooth: false` for 4K (its web engine reports a 1920-px screen),
+ *   so a supported 4K HEVC/AV1/VP9 decode is enough (a Full HD LG set says unsupported and stays at 1080p);
+ * - HDR10 / HLG on any UHD model that decodes HEVC Main 10 (the TV switches into HDR itself from the stream's metadata);
+ * - Dolby Vision is not available to web apps: DV 8.x plays its HDR10 base layer, DV 5 (no base layer) must be converted.
+ * DTS / TrueHD are never passed by webOS web apps.
+ */
+export function webOsCaps(c: MediaCaps, p: { supported4k: boolean; hevcMain10: boolean; eac3?: boolean; ac3?: boolean }): MediaCaps {
+  const uhd = p.supported4k;
+  const hdrOk = uhd && p.hevcMain10;
+  // the engine saying yes to ec-3 / ac-3 is enough here (the TV, not a desktop GPU, decodes it); a TV that says no keeps AAC
+  const ac3 = c.audio.ac3 || !!p.ac3;
+  const eac3 = c.audio.eac3 || !!p.eac3;
+  return {
+    ...c,
+    video: { ...c.video, maxWidth: Math.max(c.video.maxWidth, uhd ? WIDTH_4K : 1920) },
+    hdr: { ...c.hdr, hdr10: c.hdr.hdr10 || hdrOk, hlg: c.hdr.hlg || hdrOk, dv: false, hdr10plus: false, dvRequiresFallback: true },
+    audio: { ...c.audio, ac3, eac3, eac3Atmos: eac3, maxChannels: 6, truehd: false, dts: false, dtsHd: false },
+    // Dolby goes to the soundbar untouched: no Web Audio effects on it (audioEffectsAvailable)
+    passthrough: ac3 || eac3,
+  };
+}
+
 /**
  * The Shield-class player we hand off to for lossless audio (Jellyfin for Android TV / Kodi on an NVIDIA Shield, HDMI
  * to an AVR or eARC soundbar): bitstreams TrueHD (Atmos) and DTS-HD MA / DTS:X untouched, plus everything lossy.

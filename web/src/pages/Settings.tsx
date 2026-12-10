@@ -34,6 +34,7 @@ import { buildDiffers, fetchServerBuild, loadedBuild } from '../app/updateCheck'
 import type { BuildReport } from '../../../shared/api';
 import { SOUND_CHOICES, fetchAppUpdate, hasNativeUpdates, inNativeShell, nativeCheckUpdates, nativeSound, nativeVersion, setNativeSound, type AppUpdateStatus, type SoundChoice } from '../native/bridge';
 import { adsPerBreak } from '../player/ads';
+import { inWebOsShell, webOsChangeServer } from '../native/webos';
 // the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
 const Round5Sections = lazy(() =>
   import('./profiles5').then((m) => ({
@@ -561,6 +562,12 @@ export default function SettingsPage() {
           >
             <span>Server address</span>
             <span className="setting-val">{savedServer() ?? '—'}</span>
+          </Focusable>
+        )}
+        {inWebOsShell() && (
+          <Focusable className="setting" onEnter={webOsChangeServer} testId="change-server">
+            <span>Server address</span>
+            <span className="setting-val">{location.origin}</span>
           </Focusable>
         )}
         <Focusable className="setting" onEnter={() => nav('/remote')} testId="open-remote">
