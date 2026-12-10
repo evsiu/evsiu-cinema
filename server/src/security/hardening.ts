@@ -15,7 +15,9 @@ export function redactUrl(url: string): string {
     .replace(/(\/api\/(?:stream|livehls)\/)[^/?#]+/g, '$1[token]')
     .replace(/(\/api\/invite\/)[^/?#]+/g, '$1[code]')
     .replace(/(^|\/)invite\/[A-Za-z0-9-]{8,}/g, '$1invite/[code]')
-    .replace(/([?&](?:t|token|sig|api_key|ApiKey)=)[^&#]*/gi, '$1[redacted]');
+    .replace(/([?&](?:t|token|sig|api_key|ApiKey)=)[^&#]*/gi, '$1[redacted]')
+    // watch-party GIF searches and picks: what people search for / send in a party is never logged
+    .replace(/(\/api\/party\/gifs?\?)[^#]*/g, '$1[redacted]');
 }
 
 /** Fastify logger options: request serializer without bearer material, and no auth / session headers */

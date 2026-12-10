@@ -63,6 +63,8 @@ export interface PageInput {
   isNatural?: boolean;
   /** titles named exactly what was typed: first, ahead of the library's looser matches ("war dogs" is War Dogs before a war film on the NAS) */
   frontIds?: Set<string>;
+  /** a second tier right after them: titles that carry the words in their name */
+  front2?: Set<string>;
 }
 
 export function buildSearchPage(i: PageInput): SearchPage {
@@ -93,9 +95,12 @@ export function buildSearchPage(i: PageInput): SearchPage {
   const part1 = want === 'ondemand' ? [] : sorted(libF.filter(kindOk));
   const part2 = want === 'nas' ? [] : sorted(remF.filter(kindOk));
   let all = [...part1, ...part2];
-  if (i.frontIds?.size && (q.sort ?? 'relevance') === 'relevance') {
-    const front = all.filter((h) => i.frontIds!.has(h.doc.id)).sort((a, b) => Number(b.doc.library) - Number(a.doc.library) || (b.doc.popularity ?? 0) - (a.doc.popularity ?? 0));
-    if (front.length) all = [...front, ...all.filter((h) => !i.frontIds!.has(h.doc.id))];
+  if ((q.sort ?? 'relevance') === 'relevance') {
+    for (const ids of [i.front2, i.frontIds]) {
+      if (!ids?.size) continue;
+      const front = all.filter((h) => ids.has(h.doc.id)).sort((a, b) => Number(b.doc.library) - Number(a.doc.library) || (b.doc.popularity ?? 0) - (a.doc.popularity ?? 0));
+      if (front.length) all = [...front, ...all.filter((h) => !ids.has(h.doc.id))];
+    }
   }
   const slice = all.slice((page - 1) * pageSize, page * pageSize);
   const more = i.upstreamMore && want !== 'nas';

@@ -133,6 +133,8 @@ export interface TitleSummary {
   /** 0..10 */
   score?: number;
   popularity?: number;
+  /** how many TMDB votes the score rests on (how widely seen: a category search lists the best-known first) */
+  votes?: number;
   overview: string;
   poster: ImageRef;
   backdrop: ImageRef;
@@ -349,6 +351,8 @@ export interface Person {
   /** round zk: role labels (search cards, the People filter) and the titles they are known for */
   roles?: string[];
   knownForTitles?: string[];
+  /** TMDB's popularity of the person (search: a famous name beats an unknown namesake) */
+  popularity?: number;
 }
 
 export interface Profile {

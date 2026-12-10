@@ -38,6 +38,8 @@ const SYN: Record<string, string> = {
   // sequel numbers however they are written: "Frozen II" = "frozen 2", "Ocean's Eleven" = "oceans 11", "Rocky IV" = "rocky 4"
   ii: '2', iii: '3', iv: '4', vi: '6', vii: '7', viii: '8', ix: '9', xi: '11', xii: '12',
   two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', eleven: '11', twelve: '12',
+  // abbreviations a title is spelt both ways with ("Dr. Strange" / "Doctor Strange", "Mr. Robot" / "Mister Robot")
+  dr: 'doctor', mr: 'mister',
   hanukah: 'hanukkah', chanukah: 'hanukkah', hannukah: 'hanukkah', ww2: 'wwii', ww1: 'wwi', valentines: 'valentine', cop: 'police', cops: 'police', copper: 'police', mom: 'mother', mum: 'mother', dad: 'father', thanksgiving: 'thanksgiving',
 };
 const PHRASE_SYN: [RegExp, string][] = [
@@ -55,6 +57,7 @@ export function fold(s: string): string {
 }
 
 const NUMERALS = new Set(['ii', 'iii', 'iv', 'vi', 'vii', 'viii', 'ix', 'xi', 'xii', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']);
+const ABBR = new Set(['dr', 'mr']);
 const KEY_DROP = new Set(['part', 'chapter', 'vol', 'volume']);
 /**
  * A title reduced to what tells it apart, for "is this exactly the title that was typed": no article in front, sequel numbers as digits,
@@ -62,7 +65,7 @@ const KEY_DROP = new Set(['part', 'chapter', 'vol', 'volume']);
  * "quiet place" = "A Quiet Place", "oceans 11" = "Ocean's Eleven".
  */
 export function titleKey(s: string): string {
-  const ws = fold(s).split(' ').filter(Boolean).map((w) => (NUMERALS.has(w) ? SYN[w]! : w));
+  const ws = fold(s).split(' ').filter(Boolean).map((w) => (NUMERALS.has(w) || ABBR.has(w) ? SYN[w]! : w));
   if (ws.length > 1 && ['the', 'a', 'an'].includes(ws[0]!)) ws.shift();
   return ws.filter((w, i) => i === 0 || !KEY_DROP.has(w)).join('');
 }
@@ -83,3 +86,24 @@ export function queryTerms(q: string): string[] {
   return kept.length ? kept : all;
 }
 
+
+/** "dr strange" -> "doctor strange": the abbreviations a title is also spelt out with (the words as typed otherwise) */
+export function expandAbbreviations(q: string): string {
+  return q.replace(/\b(dr|mr)\b\.?/gi, (_m, w: string) => (w.toLowerCase() === 'dr' ? 'doctor' : 'mister')).replace(/\s+/g, ' ').trim();
+}
+
+// little words that only one language uses at the start of a title: "el padrino", "les intouchables", "der untergang", "il postino"
+const LANG_WORDS: [RegExp, string][] = [
+  [/^(el|los|las|un|una|del)\b|\b(del|los|las|y)\b/, 'es-MX'],
+  [/^(le|les|une|des|du)\b|\b(les|des|du|aux)\b/, 'fr-FR'],
+  [/^(der|die|das|ein|eine)\b|\b(und|der|des|dem)\b/, 'de-DE'],
+  [/^(il|lo|gli|uno)\b|\b(della|delle|degli)\b/, 'it-IT'],
+  [/^(o|os|as|um|uma)\s|\b(dos|das|nao)\b/, 'pt-BR'],
+];
+/** the language a query is written in, when its little words say so (null: English or unknown) */
+export function queryLanguage(q: string): string | null {
+  const f = fold(q);
+  if (f.split(' ').length < 2) return null;
+  for (const [re, lang] of LANG_WORDS) if (re.test(f)) return lang;
+  return null;
+}

@@ -51,6 +51,16 @@ export class TmdbClient {
   async discover(media: 'movie' | 'tv', params: Record<string, string | number | undefined>, page = 1): Promise<SeerrPage<SeerrResult>> {
     return this.page(await this.get<Raw>(`/discover/${media}`, { include_adult: 'false', language: 'en-US', ...params, page }), media);
   }
+  /** TMDB's text search ("multi", or one media type: a series TMDB finds by an alternative title, "Cobra Kai" for "karate kid", sits low in
+   *  the mixed list). `language` reads translated titles too ("el padrino" in Spanish is The Godfather) and names results in that language. */
+  async search(media: 'multi' | 'movie' | 'tv', query: string, page = 1, language = 'en-US'): Promise<SeerrPage<SeerrResult>> {
+    return this.page(await this.get<Raw>(`/search/${media}`, { query, include_adult: 'false', language, page }), media === 'multi' ? undefined : media);
+  }
+  /** one title's English record (a translated search found it by its foreign name) */
+  async title(media: 'movie' | 'tv', id: number): Promise<SeerrResult | null> {
+    const r = await this.get<Raw>(`/${media}/${id}`, { language: 'en-US' });
+    return tmdbToSeerr({ ...r, genre_ids: ((r.genres as { id: number }[] | undefined) ?? []).map((g) => g.id), origin_country: r.origin_country }, media);
+  }
   /** TMDB keyword / company ids by name (what Seerr's /search/keyword and /search/company answer, without the hop through Seerr) */
   async searchKeyword(query: string): Promise<SeerrPage<{ id: number; name: string }>> {
     return this.names(await this.get<Raw>('/search/keyword', { query, page: 1 }));

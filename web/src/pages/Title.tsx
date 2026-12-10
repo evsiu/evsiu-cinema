@@ -27,6 +27,8 @@ import type { Credit, Rating, TitleDetail, TitleKind, TitleSummary } from '../..
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { FxArt, PosterCard, playPath } from '../components/cards';
+/** the same play page, opening with a watch party across homes (Player: wp=1) */
+const withParty = (p: string) => `${p}${p.includes('?') ? '&' : '?'}wp=1`;
 import { supportsDownloads } from '../downloads';
 import { canDownloadProfile } from '../downloads/plan';
 import { DlEpisodeButton, DlMovieButton, DlProvider, DlShowMenu } from '../downloads/TitleDownloads';
@@ -42,6 +44,7 @@ import { prefetchPreview, previewPosition, previewsAllowed, TITLE_DELAY_MS, Trai
 import { VolumeControl } from '../components/Volume';
 import { pageKeys, peekTitle } from '../data/pages';
 import { usePageState } from '../nav/restore';
+import { useArtShade } from '../components/useArtShade';
 
 
 const LANG_CODE: Record<string, string> = { english: 'EN', spanish: 'ES', french: 'FR', german: 'DE', italian: 'IT', japanese: 'JA', korean: 'KO', mandarin: 'ZH', chinese: 'ZH', cantonese: 'ZH', portuguese: 'PT', russian: 'RU', hindi: 'HI', arabic: 'AR', dutch: 'NL', swedish: 'SV', danish: 'DA', norwegian: 'NO', finnish: 'FI', polish: 'PL', turkish: 'TR', thai: 'TH', hebrew: 'HE', greek: 'EL', czech: 'CS', ukrainian: 'UK' };
@@ -187,6 +190,9 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   // round 11: the trailer crossfades into the backdrop after 1 s with focus (or the pointer) in the hero — at once,
   // continuing from the same moment, when the page was opened from a playing preview (Netflix); leaves with focus
   const heroRef = useRef<HTMLElement>(null);
+  // the text shade follows the backdrop picture (components/useArtShade.ts)
+  const backdropRef = useRef<HTMLDivElement>(null);
+  useArtShade(backdropRef, 'img.art', () => heroRef.current, artRaw(t.backdrop) ?? t.id);
   const handoff = useRef<{ id: string; on: boolean }>({ id: '', on: false });
   if (handoff.current.id !== t.id) handoff.current = { id: t.id, on: previewPosition(t.id, 5000) !== undefined };
   const pvAllowed = previewsAllowed(settings.autoplayPreviews);
@@ -314,7 +320,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   return (
     <DlProvider t={t} enabled={canDownload} season={seasonShown}>
     <div className={`page title-page${enter ? '' : ' no-enter'}`} data-testid="title-page" data-title-id={t.id}>
-      <div className="title-backdrop" aria-hidden="true">
+      <div className="title-backdrop" aria-hidden="true" ref={backdropRef}>
         <Art image={t.backdrop} eager fb="backdrop" under={peekedBackdrop.get(t.id) ? shownArt.get(peekedBackdrop.get(t.id)!) : undefined} />
         {pvStarted && <TrailerPreview key={t.id} t={t} active={pvOn} sound={pvSound.sound} volume={pvSound.volume} onSoundBlocked={pvSound.onBlocked} onPlaying={setPvPlaying} className="title-preview" testId="title-preview" />}
         <ArtWash image={t.backdrop} />
@@ -401,6 +407,12 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             {!(resumable && cta.left) && !playable && !gate.label && t.availability.state === 'preparing' && <span className="btn-sub">Getting ready</span>}
           </Focusable></MetalPill>
           <UnreleasedNote label={gate.label} testId="title-unreleased" />
+          {!gate.label && (
+            // a watch party on this title (a show: the episode Play would start); the player opens with the party screen
+            <Focusable className="btn btn-circle" label="Watch party" focusKey="TITLE-party" onEnter={() => nav(withParty(playPath(t, nextEp?.id)))} testId="title-party">
+              <Icon name="people" size={22} />
+            </Focusable>
+          )}
           <Focusable className="btn btn-circle" label={listed ? 'Remove from My List' : 'Add to My List'} onEnter={toggleList} testId="title-mylist" selected={listed}>
             <Icon name={listed ? 'check' : 'plus'} size={24} />
           </Focusable>
