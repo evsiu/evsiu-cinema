@@ -20,6 +20,7 @@ import { arrCall } from '../arr/arrhttp';
 import type { ArrEndpoint } from '../arr/arrstatus';
 import { envNumber, envOff } from '../envparse';
 import { pickQualityProfile } from './episodeget';
+import type { ArrRelease } from './release-prefilter';
 
 export interface RankConfig {
   mode: 'on' | 'off';
@@ -368,4 +369,33 @@ export class ReleaseRanker {
   summary(): Record<string, unknown> {
     return { mode: this.cfg.mode, counters: this.counters, cachedTitles: this.parsed.size };
   }
+}
+
+// ---------------------------------------------------------------- takedown fallback: Dolby Vision without HDR fallback
+
+/** the TRaSH format "DV (w/o HDR fallback)" and look-alikes: Dolby Vision profile 5 style copies with no HDR10 base layer */
+const DV_NO_FALLBACK = /\bDV\b.*(w\/o|without|no)\s*HDR|\bDoVi\b.*only/i;
+/** formats that are a real quality problem: a release carrying one is never rescued */
+const BAD_FORMAT = /\bLQ\b|BR-?DISK|\b3D\b|upscal|hardcoded|\bbad\b|retag|obfuscat|extras|sing-?along|language|x265 \(HD\)|no-?rlsgroup/i;
+const CF_REJECT = /custom format.*(score|below)|score.*below.*minimum/i;
+/** a release's vertical resolution (2160, 1080 …) from the arr's parse, else its title; 0 when unknown */
+export const releaseRes = (r: Pick<ArrRelease, 'quality' | 'title'>): number => {
+  const m = /(\d{3,4})p/i.exec(r.quality?.quality?.name ?? '') ?? /\b(2160|1080|720|576|480)p\b/i.exec(r.title ?? '');
+  return m ? Number(m[1]) : 0;
+};
+
+/**
+ * May this rejected release be grabbed as the takedown fallback? Only when the arr turned it down for its custom-format score alone, the one
+ * thing pulling it down is the "DV without HDR fallback" format, and its resolution is at least the best one any copy in the list has.
+ */
+export function dvOnlyRescue(r: ArrRelease, list: ArrRelease[]): boolean {
+  if (r.rejected !== true || r.downloadAllowed === false) return false;
+  if (String(r.protocol ?? 'usenet').toLowerCase() !== 'usenet' || r.fullSeason) return false;
+  const rej = r.rejections ?? [];
+  if (!rej.length || !rej.every((x) => CF_REJECT.test(x))) return false;
+  const names = (r.customFormats ?? []).map((f) => f.name ?? '');
+  if (!names.some((n) => DV_NO_FALLBACK.test(n))) return false;
+  if (names.some((n) => !DV_NO_FALLBACK.test(n) && BAD_FORMAT.test(n))) return false;
+  const best = Math.max(0, ...list.map(releaseRes));
+  return releaseRes(r) > 0 && releaseRes(r) >= best;
 }

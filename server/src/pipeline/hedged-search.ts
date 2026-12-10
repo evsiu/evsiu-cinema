@@ -12,6 +12,7 @@ import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget'
 import type { ProwlarrEndpoint } from '../usenet/nzb-source';
 import type { ArrRelease, PrefilterRequest } from './release-prefilter';
 import { envNumber, envOff } from '../envparse';
+import { releaseRes } from './release-rank';
 import type { AuditSink } from '../state';
 
 export interface HedgeConfig {
@@ -23,6 +24,10 @@ export interface HedgeConfig {
   indexerCacheMs: number;
   /** preferred resolution when ranking Prowlarr results (the arr's profile still decides on push) */
   prefer: string;
+  /** the best resolution the profile wants (HEDGE_TOP_RES, 2160): hedge hits without one wait for the arr's fuller list */
+  topRes?: number;
+  /** how long they wait (HEDGE_TOP_WAIT_SEC, 20; 0 = never) */
+  topWaitMs?: number;
 }
 
 
@@ -36,6 +41,8 @@ export function hedgeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): HedgeC
     penaltyMs: envNumber(env.HEDGE_PENALTY_SEC, 60) * 1000,
     indexerCacheMs: envNumber(env.HEDGE_INDEXER_CACHE_SEC, 600) * 1000,
     prefer: env.HEDGE_PREFER ?? '1080p',
+    topRes: envNumber(env.HEDGE_TOP_RES, 2160),
+    topWaitMs: envNumber(env.HEDGE_TOP_WAIT_SEC, 20) * 1000,
   };
 }
 
@@ -396,6 +403,20 @@ export class HedgedSearch {
         const x = await h.late;
         if (x.length) { this.counters.usedHedge++; return { list: x }; }
         throw first.e;
+      }
+      // the hedge is one ID query; the arr's own search asks more ways and pages (Coco, 10 Dec 2026: 15 hedge hits, all 1080p, vs 102 in
+      // Radarr with an approved 2160p). Without a hit at the profile's top resolution, the arr's fuller list is waited for (a few seconds)
+      // so speed never costs picture quality
+      const topWait = this.cfg.topWaitMs ?? 0;
+      const best = Math.max(0, ...h.hits.map((x) => releaseRes(x as ArrRelease)));
+      if (topWait > 0 && best < (this.cfg.topRes ?? 2160)) {
+        const w0 = this.now();
+        const full = await Promise.race([
+          arrP.then((l) => l, () => null),
+          new Promise<null>((r) => { const t = setTimeout(() => r(null), Math.max(0, topWait - (this.now() - t0))); t.unref?.(); }),
+        ]);
+        this.d.audit?.add({ actor: 'hedged-search', actorName: 'Hedged search', action: 'search.hedge.wait-arr', target: req.label, ok: !!full?.length, detail: { bestHedgeRes: best, waitedMs: this.now() - w0, arrHits: full?.length ?? null } });
+        if (full?.length) return full;
       }
       this.counters.usedHedge++;
       const late = arrP.then((l) => l, () => [] as ArrRelease[]);

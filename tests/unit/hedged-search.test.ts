@@ -117,7 +117,7 @@ describe('the prefilter hook', () => {
 
   it('arr search slow (5 s) + one slow indexer: the search phase ends near the deadline, the hedged hit is triaged and pushed', async () => {
     w.addIndexer(1, 'NZBgeek'); w.addIndexer(2, 'Crawler', { delayMs: 4000 });
-    const hit = w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-A', indexerId: 1 });
+    const hit = w.add(103, { title: 'Avatar.S01E03.2160p.WEB-DL-A', indexerId: 1 });
     w.searchDelayMs = 3000;
     const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
     const t0 = Date.now();
@@ -128,6 +128,30 @@ describe('the prefilter hook', () => {
     expect(out.searchMs).toBeLessThan(1000); // vs 3000+ for the arr's own list
     expect(total).toBeLessThan(2000);
     expect(h.counters.usedHedge).toBe(1);
+  });
+
+  it('hedge hits without the top resolution wait for the arr\'s fuller list: its 2160p is grabbed, not the hedge\'s 1080p (Coco, 10 Dec 2026)', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    // the arr's list is in its own (profile) order: 2160p first; the hedge's one indexer only has the 1080p
+    const uhd = w.add(103, { title: 'Avatar.S01E03.2160p.WEB-DL-B', indexerId: 7 });
+    w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-A', indexerId: 1 });
+    w.searchDelayMs = 1500;
+    const h = new HedgedSearch(cfg({ topWaitMs: 5000 }), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const out = await mk(h).searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed' });
+    expect(w.grabbed).toEqual([expect.objectContaining({ guid: uhd.guid })]);
+    expect(h.counters.usedHedge).toBe(0);
+  });
+
+  it('the wait is capped: an arr that never answers in time leaves the hedge\'s pick', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    const hd = w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-A', indexerId: 1 });
+    w.searchDelayMs = 3000;
+    const h = new HedgedSearch(cfg({ topWaitMs: 900 }), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const t0 = Date.now();
+    await mk(h).searchAndGrab(REQ);
+    expect(Date.now() - t0).toBeLessThan(2500);
+    expect(w.grabbed).toEqual([expect.objectContaining({ guid: hd.guid })]);
   });
 
   it('arr search fast: no hedge query is made at all (no extra indexer cost)', async () => {

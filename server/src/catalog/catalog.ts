@@ -68,10 +68,12 @@ import { ArrTruth, type TruthIndex } from '../arr/arrtruth';
 import { isUnreleased, tmdbUnreleased, unreleasedFrom } from '../../../shared/release-gate';
 import { Researcher, researchConfigFromEnv } from '../pipeline/research';
 import { Coalescer } from '../pipeline/prepare-gate';
-import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../pipeline/release-prefilter';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv, type PrefilterRequest } from '../pipeline/release-prefilter';
+import { GrabFollower, followConfigFromEnv } from '../pipeline/grab-follow';
 import { NotFoundBook, ladderConfigFromEnv } from '../pipeline/search-ladder';
 import { AltMountQueue } from '../pipeline/altmount-queue';
-import { AltMountWatcher, StageMachine, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from '../arr/arr-events';
+import { AltMountWatcher, StageMachine, prewarmHead, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from '../arr/arr-events';
+import { envNumber } from '../envparse';
 import { ReleaseLedger, ledgerConfigFromEnv } from '../pipeline/release-ledger';
 import { arrCall } from '../arr/arrhttp';
 import { RESOLVE_REASONS, type ResolveOutcome, type ResolveAhead, type ResolveReason } from '../pipeline/resolve-ahead';
@@ -250,6 +252,11 @@ const isMediaResult = (r: SeerrResult): r is SeerrMovieResult | SeerrTvResult =>
 /** TMDB pages (20 titles each) behind one Browse page */
 export const BROWSE_UPSTREAM_PAGES = 3;
 
+/** MOVIE_SEARCH_OWNER=app: Seerr's automatic search for Radarr is off and this app starts every film search (its checked, language-aware pick first) */
+export function appOwnsMovieSearch(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.MOVIE_SEARCH_OWNER ?? 'seerr').toLowerCase() === 'app';
+}
+
 export class LiveCatalog {
   /** sign-in sessions, durable in the state DB (sessions.ts): a restart or an update signs nobody out */
   readonly sessions: SessionStore<Session>;
@@ -373,10 +380,12 @@ export class LiveCatalog {
       this.episodes.prefilter = this.prefilter;
       this.notFound = new NotFoundBook(ladderConfigFromEnv(), { load: () => (st.kvPrune('not-found', Date.now() - 86_400_000), st.kvAll('not-found')), save: (k, v, at) => st.kvPut('not-found', k, v, at), remove: (k) => void st.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('not-found', k) });
       this.prefilter.attach({ notFound: this.notFound });
+      // a copy that fails while someone waits: the next live copy is grabbed at once (grab-follow.ts), not after the 10 min re-search
+      this.follower = new GrabFollower(followConfigFromEnv(), { fetchImpl, audit: st.audit, retry: (t) => this.prefilter.failover(t.key), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})) });
     }
     {
       const wc = altMountWatchConfigFromEnv();
-      if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
+      if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), prewarm: (dir) => prewarmHead(dir, envNumber(process.env.ALTMOUNT_PREWARM_MB, 48)), onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
     }
     this.altQueue = AltMountQueue.fromEnv(process.env, fetchImpl);
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
@@ -425,6 +434,8 @@ export class LiveCatalog {
   readonly episodes: EpisodeGetter;
   /** dead release-group memory + interactive-search pre-filter (release-prefilter.ts); RELEASE_PREFILTER=off|dry|on */
   readonly prefilter: ReleasePrefilter;
+  /** next-copy failover while a person waits (grab-follow.ts); GRAB_FOLLOW=off */
+  readonly follower: GrabFollower;
   /** known-good / known-bad releases per item and series (release-ledger.ts); RELEASE_LEDGER=off */
   readonly releaseLedger: ReleaseLedger;
   /** phase 2 item 5: search + triage ahead of Play (resolve-ahead.ts), set by app.ts */
@@ -2149,6 +2160,9 @@ export class LiveCatalog {
     if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
     await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
     const actor = await this.seerrActor(s);
+    // the source search starts now, while Seerr adds the film to Radarr (2-5 s, 10 Dec 2026): the pre-filter then waits for this verified
+    // pick instead of searching after the add. Not when another audio language was asked for (the full search ranks by language)
+    if (pid.kind === 'movie' && !audioLang && (process.env.RESOLVE_ON_REQUEST ?? 'on').toLowerCase() !== 'off') void this.resolveAhead(s, titleId, 'play-focus', undefined, 'user').catch(() => undefined);
     try {
       await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, is4k: false }, actor);
       this.cache.invalidate(`seerr:${pid.kind === 'movie' ? 'movie' : 'tv'}:`);
@@ -2159,7 +2173,7 @@ export class LiveCatalog {
       this.watcher?.activate(`${pid.kind}:${pid.tmdbId}`);
       this.seerrMemo.clear();
       this.notFound.forget(`${titleId}|now|`);
-      if (pid.kind === 'movie' && (process.env.RELEASE_PREFILTER_MOVIES ?? 'on').toLowerCase() !== 'off') void this.prefilterMovie(pid.tmdbId, `${titleId}|now|`, false, audioLang).catch(() => undefined);
+      if (pid.kind === 'movie' && ((process.env.RELEASE_PREFILTER_MOVIES ?? 'on').toLowerCase() !== 'off' || appOwnsMovieSearch())) void this.prefilterMovie(pid.tmdbId, `${titleId}|now|`, false, audioLang).catch(() => undefined);
       this.touchHome(s.userId);
     } catch (e) {
       const st = e instanceof Error && 'status' in e ? (e as { status: number }).status : 0;
@@ -2231,8 +2245,10 @@ export class LiveCatalog {
       const gap = this.libraryGap.get(`movie:${pid.tmdbId}`)!;
       if (Date.now() - gap.since > 10 * 60_000) this.libraryGap.delete(`movie:${pid.tmdbId}`);
       // the library was told to rescan several times and still cannot see the file: say what is wrong instead of looping (the mount, not a slow scan)
-      else if (gap.tries >= this.libraryGapTries) return { titleId, availability: { state: 'preparing', progress: 0.95, note: 'The library cannot see the NAS mount' }, event: { step: 'library', progress: 0.95, message: 'It is on the NAS, but the library cannot see it yet (the mount may be reconnecting)' }, jellyfinId: undefined };
-      else return { titleId, availability: { state: 'preparing', progress: 0.95, note: 'Reconnecting the library' }, event: { step: 'library', progress: 0.95, message: 'Re-adding it to your library' }, jellyfinId: undefined };
+      // the mount is only blamed after LIBRARY_GAP_MOUNT_SEC (90 s): Jellyfin sometimes takes ~50 s to list a fresh film although the file reads
+      // fine (Frankenweenie, 10 Dec 2026, 6 scans in ~20 s said "the mount may be reconnecting" while it was not)
+      else if (gap.tries >= this.libraryGapTries && Date.now() - gap.since >= this.libraryGapMountMs) return { titleId, availability: { state: 'preparing', progress: 0.95, note: 'The library cannot see the NAS mount' }, event: { step: 'library', progress: 0.95, message: 'It is on the NAS, but the library cannot see it yet (the mount may be reconnecting)' }, jellyfinId: undefined };
+      else return { titleId, availability: { state: 'preparing', progress: 0.95, note: 'Adding it to your library' }, event: { step: 'library', progress: 0.95, message: 'Adding it to your library' }, jellyfinId: undefined };
     }
     // remember fallback matches so play/detail/person pages see the title as Ready immediately
     const wasIndexed = !!this.index?.idx.has(`${pid.kind}:${pid.tmdbId}`);
@@ -2349,14 +2365,17 @@ export class LiveCatalog {
    */
   private async prefilterMovie(tmdbId: number, noteKey: string, repeat = false, audioLang?: string): Promise<void> {
     const e = this.cfg.keepTag.radarr;
-    if (!e || !this.prefilter.enabled) return;
+    const owns = appOwnsMovieSearch();
+    if (!e || (!this.prefilter.enabled && !owns)) return;
     // Seerr adds the film to Radarr within a second or two: look early (600 ms), then every 1.2 s, so the choice is made before Radarr's own search grabs.
     // A film that played here before (its release stored, release-ledger + local-nzb) looks sooner and more often: the known-good release must
     // reach Radarr before Radarr's own search-on-add grabs some other one (each look is one cheap GET /movie)
     // a cancel (or a newer request, which runs its own pre-filter) after this one started ends it: never monitor a cancelled film again
     const gen = this.cancelGen.get(`movie:${tmdbId}`);
     const known = await this.prefilter.knownLocal('radarr', `tmdb:${tmdbId}`).catch(() => null);
-    const [first, gap, tries] = known ? [250, 400, 30] : [600, 1_200, 12];
+    // every request looks quickly now: Seerr adds the film to Radarr in ~1-2 s and the search can only start once it is there (10 Dec: the
+    // 1.2 s gap cost Wonka ~2.5 s before its search began); a look is one cheap local GET
+    const [first, gap, tries] = known ? [250, 400, 30] : [300, 400, 36];
     for (let i = 0; i < tries; i++) {
       await new Promise((r) => setTimeout(r, i === 0 ? first : gap));
       const m = (await arrCall<{ id: number; tmdbId?: number; imdbId?: string; year?: number; title?: string; alternateTitles?: { title?: string }[]; monitored?: boolean; hasFile?: boolean; originalLanguage?: { name?: string } }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
@@ -2372,12 +2391,19 @@ export class LiveCatalog {
       }
       const q = await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id });
       if (q.records?.length) return;
-      const out = await this.prefilter.searchAndGrab({
+      const searchFrom = Date.now();
+      const req: PrefilterRequest = {
         kind: 'radarr', app: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ledgerScope: `tmdb:${tmdbId}`, noteKey, background: true, resolveKey: `movie:${tmdbId}`, ids: { tmdbId, imdbId: m.imdbId, title: m.title, year: m.year, alt: (m.alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean) },
         ...(audioLang ? { lang: { want: audioLang, original: m.originalLanguage?.name } } : {}),
         stillWanted: async () => !(await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id })).records?.length,
-      });
+      };
+      const out = this.prefilter.enabled ? await this.prefilter.searchAndGrab(req) : { handled: false, action: 'skipped' as const, reason: 'RELEASE_PREFILTER=off' };
+      // Seerr no longer makes Radarr search on add (MOVIE_SEARCH_OWNER=app): when our pick did not grab or hand off, Radarr's own search runs now,
+      // so a film is never left unsearched (10 Dec 2026: Radarr's search-on-add kept beating the language-aware, checked pick: Frankenweenie in Spanish)
+      if (owns && !out.handled && this.cancelGen.get(`movie:${tmdbId}`) === gen) void this.prefilter.autoSearch(req).catch(() => undefined);
       if (out.action !== 'skipped') this.onPrepareNote?.(noteKey, { action: out.action, reason: out.reason, picked: out.picked, droppedGroups: out.dropped?.groups, droppedCount: out.dropped?.count, considered: out.considered, searchMs: out.searchMs, grabMs: out.grabMs });
+      // whoever grabbed (we, or Radarr's own search racing us), a copy that fails is replaced by the next live one at once
+      if (this.cancelGen.get(`movie:${tmdbId}`) === gen) void this.follower.follow({ key: noteKey, kind: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}` }, searchFrom - 15_000);
       return;
     }
   }
@@ -2555,7 +2581,7 @@ export class LiveCatalog {
    * verify a release on the provider, remember it in memory, grab NOTHING and write nothing to Seerr / Sonarr / Radarr. Play then grabs the
    * verified release at once. A title already on the NAS, an unreleased one, or one a kids profile may not request is skipped.
    */
-  async resolveAhead(s: Session, titleId: string, reason: ResolveReason, episodeId?: string): Promise<ResolveOutcome> {
+  async resolveAhead(s: Session, titleId: string, reason: ResolveReason, episodeId?: string, consumer?: 'user'): Promise<ResolveOutcome> {
     const skip = (why: string): ResolveOutcome => ({ action: 'skipped', why });
     if (!this.resolver?.enabled) return skip('resolve-ahead is off');
     if (!RESOLVE_REASONS.includes(reason)) throw new HttpError(400, 'Unknown resolve reason');
@@ -2571,7 +2597,7 @@ export class LiveCatalog {
       // played here before and its NZB is still stored: Play hands that exact release back without any search (no indexer query spent now)
       if (await this.prefilter.knownLocal('radarr', `tmdb:${pid.tmdbId}`)) return skip('the release that played before is stored here');
       const imdb = (d as { externalIds?: { imdbId?: string } }).externalIds?.imdbId ?? (d as { imdbId?: string }).imdbId;
-      return this.resolver.resolve({ key: `movie:${pid.tmdbId}`, profile: s.userId, reason, label: `${d.title} (${String(d.releaseDate ?? '').slice(0, 4)})`, query: { kind: 'movie', tmdbId: pid.tmdbId, imdbId: imdb } });
+      return this.resolver.resolve({ key: `movie:${pid.tmdbId}`, profile: s.userId, reason, label: `${d.title} (${String(d.releaseDate ?? '').slice(0, 4)})`, query: { kind: 'movie', tmdbId: pid.tmdbId, imdbId: imdb }, ...(consumer ? { consumer } : {}) });
     }
     const ep = parseTmdbEpisode(episodeId);
     if (!ep || ep.tmdb !== pid.tmdbId) return skip('a show is resolved one episode at a time');
@@ -2599,6 +2625,7 @@ export class LiveCatalog {
   private libraryGap = new Map<string, { since: number; tries: number }>();
   /** library scans tried for one item the arr holds and Jellyfin cannot list; after this many the mount is the suspect, not a slow scan (LIBRARY_GAP_TRIES, 6) */
   private readonly libraryGapTries = Number(process.env.LIBRARY_GAP_TRIES ?? 6);
+  private readonly libraryGapMountMs = Number(process.env.LIBRARY_GAP_MOUNT_SEC ?? 90) * 1000;
   /** episodes Sonarr already held a file for when they were asked for (`tmdb:s:e` -> when) */
   private alreadyHad = new Map<string, number>();
   /** ms between targeted Jellyfin lookups / library scans for one film that is imported but not listed yet (MOVIE_READY_GAP_MS, default 3000) */
@@ -2783,6 +2810,9 @@ export class LiveCatalog {
    * cancel is not enough: repeat it every 4 s for about 48 s, until the item is requested again.
    */
   private sweepCancel(key: string, run: () => Promise<unknown>): void {
+    // a cancelled item is not failed over to another copy (movie:603 / ep:1396:1:2 / series:1396)
+    const [kind, tmdb] = key.split(':');
+    if (tmdb) this.follower.stopMatching((k) => k.startsWith(kind === 'movie' ? `tmdb-movie-${tmdb}|` : `tmdb-tv-${tmdb}|`));
     const gen = (this.cancelGen.get(key) ?? 0) + 1;
     this.cancelGen.set(key, gen);
     let n = 0;
@@ -4063,6 +4093,8 @@ export class LiveCatalog {
     // the search is under way: the status polls that follow must not start a second one (research.ts noteSearched)
     if (r.alreadyHad) { if (this.alreadyHad.size > 500) this.alreadyHad.delete(this.alreadyHad.keys().next().value as string); this.alreadyHad.set(`${ep.tmdb}:${ep.season}:${ep.episode}`, Date.now()); }
     if (!r.alreadyHad && !r.unreleased) this.researcher.noteSearched('episodes', { seriesId: r.seriesId, episodeIds: [r.episodeId] });
+    // a copy that fails while this person waits: the next live one is grabbed at once (grab-follow.ts)
+    if (!r.alreadyHad && !r.unreleased && this.cfg.keepTag.sonarr) void this.follower.follow({ key: `${titleId}|now|${episodeId}`, kind: 'sonarr', e: this.cfg.keepTag.sonarr, itemId: r.episodeId, label: `${titleId} ${episodeId}` }, Date.now() - 60_000);
     if (r.prefilter && r.prefilter.action !== 'skipped') this.onPrepareNote?.(`${titleId}|now|${episodeId}`, { action: r.prefilter.action, reason: r.prefilter.reason, picked: r.prefilter.picked, droppedGroups: r.prefilter.dropped?.groups, droppedCount: r.prefilter.dropped?.count, considered: r.prefilter.considered, searchMs: r.prefilter.searchMs, grabMs: r.prefilter.grabMs });
     this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'get.episode', target: episodeId, ok: true, detail: { reason, tvdb, seriesId: r.seriesId, episodeId: r.episodeId, addedSeries: r.added, ...(r.prefilter ? { prefilter: r.prefilter.action } : {}), ...(r.inFlight ? { inFlight: true } : {}) } });
     this.touchHome(s.userId);
@@ -4089,7 +4121,7 @@ export class LiveCatalog {
     if (st === 'searching' && got) void this.researcher.episodes(got.ep.seriesId, [got.ep.id]).catch(() => undefined);
     // a file Sonarr imported that Jellyfin hasn't scanned yet: scan now
     // a brand-new show: Sonarr has the file and Jellyfin may already list the new series, which the index learns only on its next rebuild
-    if (st === 'importing' && !seriesId && lane === 'now') {
+    if (st === 'importing' && !seriesId) {
       const sid = await this.fastSeriesLookup(s, ep.tmdb);
       const it = sid ? await this.jf.episodeBySE(s.token, s.userId, sid, ep.season, ep.episode).catch(() => undefined) : undefined;
       if (sid && it?.Id) return { titleId, availability: { state: 'ready' }, event: { step: 'ready', progress: 1, message: 'Ready' }, jellyfinId: sid };

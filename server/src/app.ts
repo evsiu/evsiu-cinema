@@ -1275,6 +1275,15 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
           cat.state.audit.add({ actor: 'local-nzb', actorName: 'Local NZB', action: 'local-nzb.serve', target: release.slice(0, 140), ok: true });
           return reply.header('content-type', 'application/x-nzb; charset=utf-8').header('content-disposition', `attachment; filename="${release.replace(/[^\w.\-+()[\] ]/g, '_')}.nzb"`).send(xml);
         });
+        // the NZB the triage downloaded moments ago (release-triage.ts freshNzb): the grab hands it over instead of the arr fetching it again
+        app.get<{ Params: { file: string }; Querystring: { token?: string } }>('/api/hooks/nzb-fresh/:file', async (req, reply) => {
+          if (!hookTokenOk(req.headers['x-evsiu-hook'] ?? req.query.token, local.cfg.token)) return reply.code(401).send({ error: 'bad token' });
+          const m = /^([0-9a-f]{8,64})\.nzb$/.exec(req.params.file);
+          const xml = m ? cat.prefilter.triage?.freshNzb(m[1]!) : undefined;
+          if (!xml) return reply.code(404).send({ error: 'not found' });
+          cat.state.audit.add({ actor: 'local-nzb', actorName: 'Local NZB', action: 'local-nzb.serve-fresh', target: m![1]!, ok: true });
+          return reply.header('content-type', 'application/x-nzb; charset=utf-8').header('content-disposition', `attachment; filename="${m![1]}.nzb"`).send(xml);
+        });
       }
     }
     // fallback ladder (search-ladder.ts, SEARCH_LADDER=off): alternate titles, year +/-1, soft-rejected, season pack, anime; honest not-found at ~30 s

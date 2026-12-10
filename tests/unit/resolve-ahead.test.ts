@@ -152,3 +152,53 @@ describe('guard rails', () => {
     expect((await r.resolve(REQ)).action).toBe('skipped');
   });
 });
+
+describe('resolve: quality first and Play waiting for a running resolve (10 Dec 2026)', () => {
+  const MOVIE: ResolveRequest = { key: 'movie:929590', profile: 'edison', reason: 'play-focus', label: 'Civil War (2024)', query: { kind: 'movie', tmdbId: 929590 } };
+
+  it('a film whose fast indexers have no 4K waits for the slow indexer that has it', async () => {
+    w.addIndexer(1, 'Fast');
+    w.addIndexer(2, 'Slow', { delayMs: 900 });
+    w.add(500, { title: 'Civil.War.2024.1080p.WEB-DL.DDP5.1-FAST', indexerId: 1 });
+    w.add(500, { title: 'Civil.War.2024.2160p.WEB-DL.DDP5.1.DV.HDR-SLOW', indexerId: 2 });
+    const { r } = mk();
+    const out = await r.resolve(MOVIE);
+    expect(out.action).toBe('resolved');
+    expect(out.pick?.title).toContain('2160p');
+  });
+
+  it('a film with no 4K in the ID search remembers nothing: Play runs the full search rather than grab a lesser copy', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(500, { title: 'Civil.War.2024.1080p.WEB-DL.DDP5.1-ONLY', indexerId: 1 });
+    const { r } = mk();
+    const out = await r.resolve(MOVIE);
+    expect(out.action).toBe('none');
+    expect(out.why).toContain('2160p');
+    expect(r.peek(MOVIE.key)).toBe(false);
+  });
+
+  it('pressed Play: the early resolve is paid from the person\'s share, so a spent resolve share does not stop it', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-GOOD', indexerId: 1 });
+    const { r } = mk({}, 0);
+    expect((await r.resolve({ ...REQ, key: 'tv:5:1:9' })).action).toBe('skipped');
+    expect((await r.resolve({ ...REQ, consumer: 'user' })).action).toBe('resolved');
+  });
+
+  it('Play while the resolve is still searching waits for it: one indexer search, no arr search, the verified copy is grabbed', async () => {
+    w.addIndexer(1, 'NZBgeek', { delayMs: 300 });
+    const good = w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-GOOD', indexerId: 1 });
+    const { r, triage } = mk();
+    const running = r.resolve(REQ);
+    expect(r.pending(REQ.key)).toBeDefined();
+    const pcfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const pf = new ReleasePrefilter(pcfg, { fetchImpl: w.fetchImpl, memory: new DeadReleaseMemory(pcfg), triage, resolved: r });
+    const searchesBefore = w.callsTo('GET', '/api/v3/release').length;
+    const out = await pf.searchAndGrab({ kind: 'sonarr', app: 'sonarr', e: SONARR, seriesId: 7, itemId: 103, label: REQ.label, season: 1, episode: 3, resolveKey: REQ.key, ids: { tvdbId: 99 } });
+    await running;
+    expect(out).toMatchObject({ handled: true, action: 'grabbed', resolved: true });
+    expect(w.callsTo('GET', '/api/v3/release')).toHaveLength(searchesBefore);
+    expect(w.prowlarrSearches).toHaveLength(1);
+    expect(w.grabbed).toEqual([expect.objectContaining({ guid: good.guid })]);
+  });
+});
