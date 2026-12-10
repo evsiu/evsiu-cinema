@@ -139,13 +139,13 @@ describe('GET /api/preview (server-direct trailer clips)', () => {
     expect(b.slice(0, 2)).toEqual(['ftyp', 'moov']);
     expect(b).toContain('moof');
     expect(b).toContain('mdat');
-    // ffprobe reads it: H.264 + AAC, ≈ the reel minus the start offset (60 s − 6 s)
+    // ffprobe reads it: H.264 + AAC, ≈ the reel minus the start offset (60 s − 6 s; the sound leads the keyframe by ~0.1 s)
     const f = join(mkdtempSync(join(tmpdir(), 'evsiu-clip-')), 'clip.mp4');
     writeFileSync(f, body);
     const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name:format=duration', '-of', 'json', f]).toString());
     expect(probe.streams.map((s: { codec_name: string }) => s.codec_name).sort()).toEqual(['aac', 'h264']);
     expect(Number(probe.format.duration)).toBeGreaterThan(50);
-    expect(Number(probe.format.duration)).toBeLessThan(56);
+    expect(Number(probe.format.duration)).toBeLessThan(56.5);
     console.log(`[r11] cold mux of the test reel: ${ms} ms, ${body.length} bytes`);
     // again: from RAM, with a length and byte ranges
     const t1 = Date.now();
@@ -176,6 +176,22 @@ describe('GET /api/preview (server-direct trailer clips)', () => {
     expect((await app.inject({ method: 'GET', url: st.url! })).headers['x-evsiu-preview-height']).toBe('1080');
   });
 
+  it('whole videos (Clips shelf, Trailer button): /api/yt/:key/status hands a token URL, the video starts at 0 and is the full length', async () => {
+    const st = (await app.inject({ method: 'GET', url: '/api/yt/Official001/status', headers: H(sid) })).json();
+    expect(st).toMatchObject({ ready: true, height: 1080, codec: 'avc1' });
+    expect(st.url).toMatch(/^\/api\/yt\/Official001\?t=[\w-]{20,}$/);
+    const a = await app.inject({ method: 'GET', url: st.url });
+    expect(a.statusCode).toBe(200);
+    expect(a.headers['content-type']).toBe('video/mp4');
+    expect(boxes(a.rawPayload)).toContain('moof');
+    // no session: 401; a token for another video: 401; a clip token can't open a whole video
+    expect((await app.inject({ method: 'GET', url: '/api/yt/Official001/status' })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: `/api/yt/Official002?t=${st.url.split('t=')[1]}` })).statusCode).toBe(401);
+    const clip: PreviewStatus = (await app.inject({ method: 'GET', url: `${T}/status`, headers: H(sid) })).json();
+    expect((await app.inject({ method: 'GET', url: `/api/yt/Official001?t=${clip.url!.split('t=')[1]}` })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: '/api/yt/not-a-key!/status', headers: H(sid) })).json()).toMatchObject({ ready: false });
+  });
+
   it('a client that goes away kills ffmpeg (nothing cached, nothing left running)', async () => {
     process.env.FAKE_YTDLP_MEDIA = media.slowUrl;
     svc.resolver.invalidate('Official001');
@@ -186,6 +202,8 @@ describe('GET /api/preview (server-direct trailer clips)', () => {
     req.on('error', () => undefined);
     for (let i = 0; i < 50 && svc.muxer.active === 0; i++) await wait(50);
     expect(svc.muxer.active).toBe(1);
+    // ffmpeg starts once the keyframe probe answers
+    for (let i = 0; i < 50 && !(svc.muxer.pids()[0] > 0); i++) await wait(50);
     const [pid] = svc.muxer.pids();
     expect(pid).toBeGreaterThan(0);
     await wait(300);

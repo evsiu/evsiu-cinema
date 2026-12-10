@@ -4,8 +4,6 @@
 // TVs show no chat at all: the phones in the party are their chat and remote.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { API } from '../../../shared/api';
-import { useApp } from '../app/context';
 import { load, save } from '../data/store';
 import { ChatLineView, Composer } from './ChatBits';
 import { usePartyView } from './PartyChat';
@@ -181,14 +179,11 @@ function usePopout(on: boolean, onClosed: () => void): Window | null {
 
 /** the invite: a QR code and the link for a friend, and Add a TV (this home's TVs showing a code, or the code typed) */
 function InviteSheet({ code }: { code: string | null }) {
-  const { source } = useApp();
-  const tg = source.watchTogether();
   const [qr, setQr] = useState('');
   const [copied, setCopied] = useState(false);
-  const [tvs, setTvs] = useState<{ code: string; name: string }[]>([]);
-  const [tvCode, setTvCode] = useState('');
-  const [msg, setMsg] = useState('');
   const link = code ? partyLink(code) : '';
+  // a phone shares through its own share sheet (Messages, WhatsApp...); a computer copies the link
+  const canShare = typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches;
   useEffect(() => {
     if (!link) return;
     let alive = true;
@@ -198,80 +193,24 @@ function InviteSheet({ code }: { code: string | null }) {
       .catch(() => undefined);
     return () => void (alive = false);
   }, [link]);
-  useEffect(() => {
-    if (!tg.tv) return;
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      try {
-        const l = (await tg.tv!<{ tvs: { code: string; name: string }[] }>(API.partyTvs)).tvs;
-        if (alive) setTvs(l);
-      } catch {
-        /* keep the last list */
-      }
-      if (alive) timer = setTimeout(() => void poll(), 3000);
-    };
-    void poll();
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const copy = async () => {
     try {
+      if (canShare) return void (await navigator.share({ title: 'Watch party', url: link }));
       if (!navigator.clipboard) throw new Error('no clipboard');
       await navigator.clipboard.writeText(link);
       setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
     } catch {
       setCopied(false);
     }
   };
-  const sendTo = async (to: string) => {
-    if (!code || !tg.tv) return;
-    setMsg('');
-    try {
-      await tg.tv(`${API.partyTv}/${encodeURIComponent(to)}`, { invite: code });
-      setMsg('Sent. The TV is joining.');
-      setTvCode('');
-    } catch (e) {
-      setMsg((e as Error).message);
-    }
-  };
   return (
-    <div className="party-invite" data-testid="party-invite-sheet">
+    <div className="party-invite" data-testid="party-invite-sheet" data-link={link}>
       {qr ? <img className="party-invite-qr" src={qr} alt="QR code for the party link" width={180} height={180} /> : <div className="party-invite-qr" />}
-      <p className="party-invite-link" data-testid="party-panel-link">
-        {link}
-      </p>
-      <button type="button" className="party-pill" onClick={() => void copy()} data-testid="party-copy">
-        {copied ? 'Copied' : 'Copy link'}
+      <p className="party-note">Scan to join, or send the link</p>
+      <button type="button" className="party-pill" onClick={() => void copy()} disabled={!link} data-testid="party-copy">
+        {copied ? 'Copied' : canShare ? 'Share invite' : 'Copy invite link'}
       </button>
-      {tg.tv && (
-        <div className="party-invite-tv">
-          <h4>Add a TV</h4>
-          {tvs.map((t) => (
-            <button key={t.code} type="button" className="party-pill" onClick={() => void sendTo(t.code)} data-testid="party-panel-tv">
-              {t.name}
-            </button>
-          ))}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sendTo(tvCode);
-            }}
-          >
-            <input value={tvCode} onChange={(e) => setTvCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6))} aria-label="TV code" placeholder="Code on the TV" autoCapitalize="characters" data-testid="party-panel-tvcode" />
-            <button type="submit" className="party-pill" disabled={tvCode.length !== 6} data-testid="party-panel-tvsend">
-              Send
-            </button>
-          </form>
-          {msg && (
-            <p className="party-note" data-testid="party-panel-tvmsg">
-              {msg}
-            </p>
-          )}
-        </div>
-      )}
     </div>
   );
 }

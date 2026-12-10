@@ -509,6 +509,8 @@ export default function PlayerPage() {
   // its own player opens the stream)
   const loaderPal = usePlayerLoaderPalette(title, null);
   const reconnectPal = usePlayerLoaderPalette(title, carryStill.current?.behind ?? null);
+  /** a party that will show its panel: the page's own loaders sit where the picture will be, so Loading and Starting stay one bubble in one place */
+  const partyAhead = !dock && !isTvClient() && (qs.get('wp') === '1' || (partyHub.current.status !== 'off' && !partyHub.current.remote));
   const prebufferEarly = fastLoad() && !hasNativePlayer() && session?.protocol === 'direct';
   // a playback error is a small notice, not a screen: say it, and go back to where Play was pressed (the title page keeps Play)
   useEffect(() => {
@@ -529,7 +531,7 @@ export default function PlayerPage() {
   };
 
   return (
-    <div className="player-page" data-testid="player" data-phase={phase}>
+    <div className="player-page" data-testid="player" data-phase={phase} data-party-ahead={partyAhead ? '' : undefined} style={partyAhead ? ({ '--party-w': `${savedPanelW()}px` } as CSSProperties) : undefined}>
       {phase === 'loading' && title?.backdrop && <Art image={title.backdrop} className="player-loading-bg" w={1280} />}
       {phase === 'loading' && (
         <div className="player-center">
@@ -928,6 +930,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const partyPanel = party.status !== 'off' && !party.remote && !isTvClient() && !mini && !partyPanelHidden;
   /** the picture makes room for the panel (not when it has popped out into its own window) */
   const partySide = partyPanel && !partyPopped;
+  useEffect(() => {
+    const page = rootEl.current?.closest<HTMLElement>('.player-page');
+    if (!page) return;
+    page.setAttribute('data-party-side', partySide ? '1' : '0');
+    if (partySide) page.style.setProperty('--party-w', `${partyW}px`);
+    return () => page.removeAttribute('data-party-side');
+  }, [partySide, partyW]);
   const partyTitle = (): PartyTitle => {
     const epId = new URLSearchParams(playPath.split('?')[1] ?? '').get('episode');
     const ep = epId ? title?.seasons?.flatMap((x) => x.episodes).find((e) => e.id === epId || e.jellyfinId === epId) : undefined;
