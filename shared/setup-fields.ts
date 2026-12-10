@@ -11,6 +11,8 @@ export interface SetupField {
   kind: FieldKind;
   /** shown greyed in the empty box */
   placeholder?: string;
+  /** an address that must use these schemes instead of http(s) (the watch-party relay is a WebSocket) */
+  schemes?: readonly ('ws:' | 'wss:')[];
 }
 
 export interface SetupGroup {
@@ -41,6 +43,8 @@ export const SETUP_GROUPS: SetupGroup[] = [
   { id: 'altmount', label: 'AltMount', about: 'Streams from Usenet', fields: [url('ALTMOUNT_URL', 'http://altmount:8080'), key('ALTMOUNT_API_KEY')], testable: true },
   { id: 'sportarr', label: 'Sportarr', about: 'Sports replays', fields: [url('SPORTARR_URL', 'http://sportarr:1867'), key('SPORTARR_API_KEY')], testable: true },
   { id: 'remote', label: 'Web address', about: 'Used in invite links', fields: [{ env: 'PUBLIC_URL', label: 'Address', kind: 'url', placeholder: 'https://media.example.com' }], testable: false },
+  // a watch party with another home works when both servers use the same relay: copy the address from the friend you watch with
+  { id: 'party', label: 'Watch party', about: 'Watch with other homes. Use the same relay as the people you watch with.', help: 'https://klipy.com/developers', fields: [{ env: 'PARTY_RELAY_URL', label: 'Relay address', kind: 'url', placeholder: 'wss://party-relay.example.workers.dev', schemes: ['wss:', 'ws:'] }, key('KLIPY_API_KEY', 'KLIPY key for GIFs (free)')], testable: false },
   { id: 'alerts', label: 'Alerts', about: 'Phone alerts through ntfy', help: 'https://docs.ntfy.sh', fields: [{ env: 'NTFY_TOPIC', label: 'Topic', kind: 'text' }, key('NTFY_TOKEN', 'Token')], testable: false },
 ];
 
@@ -67,7 +71,10 @@ export function cleanValue(f: SetupField, raw: unknown): string {
     } catch {
       throw new Error(`${f.label}: not a web address`);
     }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error(`${f.label}: must start with http:// or https://`);
+    if (f.schemes) {
+      if (!(f.schemes as readonly string[]).includes(u.protocol)) throw new Error(`${f.label}: must start with wss://`);
+      if (u.search || u.hash) throw new Error(`${f.label}: just the address, nothing after ? or #`);
+    } else if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error(`${f.label}: must start with http:// or https://`);
     if (u.username || u.password) throw new Error(`${f.label}: put the key in its own box, not in the address`);
     return v.replace(/\/+$/, '');
   }
