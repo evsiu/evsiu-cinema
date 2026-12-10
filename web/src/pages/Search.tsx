@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { LiveChannel, TitleSummary } from '../../../shared/types';
 import { proc } from '../art/procedural';
 import { useApp } from '../app/context';
@@ -59,6 +59,16 @@ export default function SearchPage() {
   const [recent, setRecent] = useState(source.recentSearches());
   const [listening, setListening] = useState(false);
   const topRef = useRef<HTMLDivElement>(null);
+  // arriving from a page's own search field mid-word (Browse, Sports, a page with nothing that matched): the field here takes
+  // the next key, caret after the words already typed, so typing just carries on (web / phone; TV uses the grid keyboard)
+  const inputRef = useRef<HTMLInputElement>(null);
+  const loc = useLocation();
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el || isTvLayout() || !(loc.state as { typing?: boolean } | null)?.typing) return;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [indexReady, setIndexReady] = useState(() => typeaheadNow('a') !== null);
   // live channels are searchable too: the guide is read once (cached by the data layer) and matched by name / number / category
   const [guide, setGuide] = useState<LiveChannel[] | null>(null);
@@ -166,6 +176,7 @@ export default function SearchPage() {
         <LineBeam><label className="search-box">
           <Icon name="search" size={26} />
           <input
+            ref={inputRef}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && remember()}

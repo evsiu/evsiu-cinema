@@ -153,7 +153,7 @@ export function BrowsePage() {
     <div className="page browse-page" data-testid="browse-page">
       <div className="browse-head">
         <h1 className="page-title">Browse</h1>
-        <PageFind value={q} onChange={setQ} placeholder="Search everything" focusKey="BROWSE-find" testId="browse-find" global />
+        <PageFind value={q} onChange={setQ} placeholder="Search everything" focusKey="BROWSE-find" testId="browse-find" global jumpAfterMs={0} tvOpens="all" />
       </div>
       <FocusSection focusKey="CATS" className="row" row>
         <div className="row-head">

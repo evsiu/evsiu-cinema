@@ -137,7 +137,7 @@ export function SportsPage() {
           ))}
         </FocusSection>
         <FocusSection focusKey="SPORTS-tools" className="sp-tools" row>
-          <PageFind value={find} onChange={setFind} placeholder="Search games & channels" focusKey="SPORTS-find" testId="sports-find" scope="live" />
+          <PageFind value={find} onChange={setFind} placeholder="Search games & channels" focusKey="SPORTS-find" testId="sports-find" scope="live" jumpAfterMs={0} tvOpens="live" />
           <Focusable className="chip icon" onEnter={() => setSettings({ ...settings, spoilerFree: !settings.spoilerFree })} testId="spoiler-toggle" selected={!settings.spoilerFree} label={settings.spoilerFree ? 'Scores hidden. Show scores' : 'Scores shown. Hide scores'} title={settings.spoilerFree ? 'Scores hidden' : 'Scores shown'}>
             <Icon name="eye" size={18} />
             <span className="sp-tool-label">{settings.spoilerFree ? 'Scores hidden' : 'Scores shown'}</span>
