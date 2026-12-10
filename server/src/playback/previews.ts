@@ -15,7 +15,7 @@
 //   • Muxer — GET /api/preview/:kind/:id copy-muxes (ffmpeg -c copy, no transcode) a 60 s fragmented MP4 from the
 //     resolved URLs, starting min(10 s, 10 % of the trailer) in (past the studio logos), streamed as it is muxed. ≤ 3
 //     muxes at once (503 when busy), ffmpeg is killed when the client goes away, complete clips are kept in a RAM LRU
-//     (PREVIEW_RAM_MB, default 160) so repeats — and Range requests — are answered from memory. Never written to disk.
+//     (PREVIEW_RAM_MB, default 640: a 4K clip is ~85 MB) so repeats — and Range requests — are answered from memory. Never written to disk.
 //   • Updater — yt-dlp breaks when YouTube changes: the image ships a pinned, SHA-256-verified release; once a day the
 //     newest release is fetched from GitHub, verified against its SHA2-256SUMS and used when its --version is newer
 //     (PREVIEW_YTDLP_AUTOUPDATE=0 disables). Failures are logged and ignored.
@@ -47,29 +47,38 @@ export interface PreviewVariant {
   /** false = the audio is not AAC (yt-dlp's acodec): copied as it is. true / unknown (a resolution cached before this field) = AAC,
    *  which every YouTube format the clients ask for is: the mux repacks it for MP4 (an HLS format carries ADTS) */
   aac?: boolean;
+  /** the video codec family: absent = H.264 (avc1); vp09 = VP9, copied into MP4 as it is (only for devices that decode it well) */
+  codec?: 'avc1' | 'vp09';
+  /** the format's bitrate as yt-dlp lists it (kbit/s; an HLS rung lists its peak): ranks two codecs at one height */
+  tbr?: number;
 }
 export interface ResolvedPreview {
   key: string;
   client: string;
   durationSec: number;
-  /** best first; every variant ≤ 1080 */
+  /** tallest first: H.264 up to 1080p, VP9 up to 2160p (see previewLadder) */
   variants: PreviewVariant[];
   /** the HTTP headers yt-dlp says the media URLs want (User-Agent, …) */
   headers: Record<string, string>;
   expiresAt: number;
   resolvedAt: number;
   ms: number;
+  /** some of the video's formats are encrypted (yt-dlp has_drm): tv_embedded's URLs for such a video answered 403 on the NAS
+   *  (Raw, 10 Dec) where web_embedded's played — the resolver then asks the next client and keeps this one only as a last resort */
+  drm?: boolean;
 }
 /** previews below this are never played from the muxer (blurry when scaled up) */
 const MIN_PREVIEW_HEIGHT = Math.max(0, Number(process.env.PREVIEW_MIN_HEIGHT ?? 480));
 export type FailKind = 'bot' | 'unavailable' | 'error' | 'timeout' | 'limited';
 
-/** the player clients tried in order: web_embedded gives 1080p avc + AAC from this NAS's CGNAT IP; mweb only 360p */
+/** the player clients tried in order. tv_embedded first: it lists the whole ladder (HLS H.264 to 1080p, VP9 to 2160p, plus
+ *  the DASH copies), where web_embedded lists only the muxed H.264 HLS rungs (itag 91-96, ≤ 1080p) — measured 10 Dec 2026 on
+ *  the NAS: Clayface's trailer has VP9 2160p at ~11 Mbit/s via tv_embedded, 1080p H.264 at ~1.6 Mbit/s is all web_embedded
+ *  has. web_embedded still answers for a trailer tv_embedded refuses; mweb only 360p. The -f string picks the primary
+ *  (H.264 ≤ 1080 + AAC); the ladder is read from the same JSON's `formats`. */
 export const CLIENTS: { name: string; format: string }[] = [
-  { name: 'web_embedded', format: 'bv*[height<=1080][vcodec^=avc1]+ba[acodec^=mp4a]/b[height<=1080]' },
-  // a trailer whose owner disabled embedding ("Playback on other websites has been disabled") fails web_embedded but plays
-  // here at full height (measured 2026-10-29: Runner 1080p via tv_embedded, unavailable via web_embedded)
   { name: 'tv_embedded', format: 'bv*[height<=1080][vcodec^=avc1]+ba[acodec^=mp4a]/b[height<=1080]' },
+  { name: 'web_embedded', format: 'bv*[height<=1080][vcodec^=avc1]+ba[acodec^=mp4a]/b[height<=1080]' },
   { name: 'mweb', format: '18/b[height<=360]' },
 ];
 
@@ -109,7 +118,7 @@ export function expireOf(url: string): number | undefined {
 }
 
 const httpUrl = (u: unknown): u is string => typeof u === 'string' && /^https?:\/\/[^\s]+$/.test(u);
-type YtFormat = { format_id?: string; url?: string; height?: number | null; vcodec?: string; acodec?: string; protocol?: string; tbr?: number | null };
+type YtFormat = { format_id?: string; url?: string; height?: number | null; vcodec?: string; acodec?: string; protocol?: string; tbr?: number | null; fps?: number | null; has_drm?: boolean | string };
 
 /** yt-dlp -j output → what the muxer needs; null when it carries nothing playable */
 export function parseResolution(key: string, client: string, stdout: string, now = Date.now(), ms = 0): ResolvedPreview | null {
@@ -132,19 +141,91 @@ export function parseResolution(key: string, client: string, stdout: string, now
     if (v && a && httpUrl(v.url) && httpUrl(a.url)) primary = { height: Number(v.height) || 0, videoUrl: v.url, audioUrl: a.url, aac: isAac(a) };
   } else if (httpUrl(j.url)) primary = { height: Number(j.height) || 0, videoUrl: j.url, aac: isAac(j) };
   if (!primary || primary.height > 1080) return null;
-  const variants = [primary];
-  // remote clients get ≤ 720: the best avc1 DASH video ≤ 720 with the same audio
-  if (primary.audioUrl && primary.height > 720) {
-    const alt = (j.formats ?? [])
-      .filter((f) => hasV(f) && !hasA(f) && /^avc1/.test(f.vcodec ?? '') && httpUrl(f.url) && !/m3u8/.test(f.protocol ?? '') && (f.height ?? 0) <= 720 && (f.height ?? 0) >= 360)
-      .sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || (b.tbr ?? 0) - (a.tbr ?? 0))[0];
-    if (alt) variants.push({ height: alt.height ?? 720, videoUrl: alt.url!, audioUrl: primary.audioUrl, aac: primary.aac });
-  }
+  const variants = primary.audioUrl ? previewLadder(j.formats ?? [], primary) : [primary];
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(j.http_headers ?? {})) if (typeof v === 'string' && /^[A-Za-z-]{1,40}$/.test(k) && !/[\r\n]/.test(v)) headers[k] = v;
   const exp = variants.flatMap((v) => [v.videoUrl, v.audioUrl]).map((u) => (u ? expireOf(u) : undefined)).filter((x): x is number => !!x);
-  return { key, client, durationSec: Number(j.duration) || 0, variants, headers, expiresAt: exp.length ? Math.min(...exp) : now + 5 * 3600_000, resolvedAt: now, ms };
+  const drm = (j.formats ?? []).some((f) => f.has_drm !== undefined && f.has_drm !== false);
+  return { key, client, durationSec: Number(j.duration) || 0, variants, headers, expiresAt: exp.length ? Math.min(...exp) : now + 5 * 3600_000, resolvedAt: now, ms, ...(drm ? { drm } : {}) };
 }
+
+/**
+ * Every rung a device may be given, built from yt-dlp's format list, with the primary's audio (DASH AAC):
+ *   • H.264 (avc1) 720 / 1080, VP9 (vp09) 720 – 2160 — video-only formats (the audio is the primary's);
+ *   • per codec and height the HLS copy (m3u8) first: googlevideo serves a DASH (https) format at about real time to a guest
+ *     (a 60 s clip took 38 s to mux on the NAS, the HLS copy of the same encode 4 s), so a first play stalled; then the
+ *     higher bitrate;
+ *   • VP9 only from HLS (its DASH copy is WebM, 2-3x fewer bits at one height), AV1 never (YouTube's AV1 rungs carry a
+ *     third of VP9's bits and decode in software on most of the devices here);
+ *   • never a format yt-dlp flags has_drm (true or "maybe"): some trailers' HLS rungs are FairPlay-encrypted (skd:// keys,
+ *     seen on the NAS for Raw's trailer, 10 Dec) and ffmpeg can't open them — those fall back to the DASH copy.
+ * The primary (the -f pick) is kept when no H.264 rung of its height was found. Tallest first.
+ */
+export function previewLadder(formats: YtFormat[], primary: PreviewVariant): PreviewVariant[] {
+  const best = new Map<string, YtFormat>();
+  const famOf = (f: YtFormat): 'avc1' | 'vp09' | null => {
+    const v = f.vcodec ?? '';
+    const hls = /m3u8/.test(f.protocol ?? '');
+    if (/^avc1/.test(v) && (hls || /^https?$/.test(f.protocol ?? 'https'))) return 'avc1';
+    if (/^vp0?9/.test(v) && hls) return 'vp09';
+    return null;
+  };
+  for (const f of formats) {
+    const h = Number(f.height) || 0;
+    if (!f.vcodec || f.vcodec === 'none' || (f.acodec && f.acodec !== 'none') || !httpUrl(f.url) || h < 720 || (f.has_drm !== undefined && f.has_drm !== false)) continue;
+    const fam = famOf(f);
+    if (!fam || h > (fam === 'avc1' ? 1080 : 2160) || (Number(f.fps) || 0) > 60) continue;
+    const k = `${fam}${h}`;
+    const cur = best.get(k);
+    const rank = (x: YtFormat) => [/m3u8/.test(x.protocol ?? '') ? 1 : 0, Number(x.tbr) || 0];
+    if (!cur) best.set(k, f);
+    else {
+      const [a1, a2] = rank(f);
+      const [b1, b2] = rank(cur);
+      if (a1 > b1 || (a1 === b1 && a2 > b2)) best.set(k, f);
+    }
+  }
+  const out: PreviewVariant[] = [...best.entries()].map(([k, f]) => ({
+    height: Number(f.height),
+    videoUrl: f.url!,
+    audioUrl: primary.audioUrl,
+    aac: primary.aac,
+    codec: k.startsWith('vp09') ? 'vp09' : 'avc1',
+    tbr: Math.round(Number(f.tbr) || 0),
+  }));
+  if (!out.some((v) => v.codec === 'avc1' && v.height === primary.height)) out.push({ ...primary, codec: 'avc1' });
+  return out.sort((a, b) => b.height - a.height || (a.codec === 'avc1' ? -1 : 1));
+}
+
+/** what a device asked for: the picture height it shows (device pixels) and the tallest VP9 it decodes smoothly (0 = none) */
+export interface PreviewWant {
+  need: number;
+  vp9: number;
+}
+export const DEFAULT_WANT: PreviewWant = { need: 1080, vp9: 0 };
+/** ?h=<px>&v=<px> → a want (bounded; absent = an older app: 1080p H.264, as before) */
+export function parseWant(q: { h?: unknown; v?: unknown }): PreviewWant {
+  const n = (x: unknown, d: number) => {
+    const v = Math.round(Number(x));
+    return Number.isFinite(v) && v >= 0 ? Math.min(4320, v) : d;
+  };
+  return { need: Math.max(144, n(q.h, DEFAULT_WANT.need)), vp9: n(q.v, 0) };
+}
+/**
+ * The variant for a device: the shortest rung at least 1.25x the shown height (a letterboxed trailer is zoomed to fill, and
+ * a sharper source scaled down beats a soft one at size), else the tallest; at that height VP9 when it carries more picture
+ * (VP9 ≈ 1.4x H.264 per bit), else H.264. Never above `maxHeight` (remote links), never a VP9 the device can't decode well.
+ */
+export function pickPreviewVariant(variants: PreviewVariant[], maxHeight: number, want: PreviewWant = DEFAULT_WANT): PreviewVariant {
+  const ok = variants.filter((v) => v.height <= maxHeight && (v.codec !== 'vp09' || v.height <= want.vp9));
+  if (!ok.length) return variants.slice().sort((a, b) => a.height - b.height)[0]!;
+  const heights = [...new Set(ok.map((v) => v.height))].sort((a, b) => a - b);
+  const h = heights.find((x) => x >= want.need * 1.25) ?? heights[heights.length - 1]!;
+  const score = (v: PreviewVariant) => (v.tbr ?? 0) * (v.codec === 'vp09' ? 1.4 : 1);
+  return ok.filter((v) => v.height === h).sort((a, b) => score(b) - score(a) || (a.codec === 'vp09' ? 1 : -1))[0]!;
+}
+/** the RAM-cache key of one variant (H.264 keeps the old `key:height` form) */
+export const clipKey = (key: string, v: PreviewVariant): string => `${key}:${v.codec === 'vp09' ? 'vp09-' : ''}${v.height}`;
 
 export function classifyFailure(stderr: string): FailKind {
   if (/not a bot/i.test(stderr)) return 'bot';
@@ -327,16 +408,24 @@ export class PreviewResolver {
     const kinds: FailKind[] = [];
     let lastErr = '';
     let lowRes: ResolvedPreview | null = null;
+    let drmRes: ResolvedPreview | null = null;
     for (const client of CLIENTS) {
       const r = await this.o.run(this.o.bin(), ytdlpArgs(key, client, this.o.cacheDir), this.o.timeoutMs).catch((e: Error) => ({ code: 1, stdout: '', stderr: String(e?.message ?? e) }) as ExecResult);
       if (r.code === 0) {
         const res = parseResolution(key, client.name, r.stdout, this.o.now(), this.o.now() - t0);
-        // a result below the minimum height is kept only if no later client does better (a blurry clip is never played)
+        // a result below the minimum height is kept only if no later client does better (a blurry clip is never played);
+        // so is one of a DRM video (its URLs may refuse ffmpeg): the next client is asked first
+        if (res && res.drm && client !== CLIENTS[CLIENTS.length - 1]) {
+          drmRes ??= res;
+          continue;
+        }
         if (res && (res.variants[0]?.height ?? 0) < MIN_PREVIEW_HEIGHT && client !== CLIENTS[CLIENTS.length - 1]) {
           if (!lowRes || (res.variants[0]?.height ?? 0) > (lowRes.variants[0]?.height ?? 0)) lowRes = res;
           continue;
         }
-        const best = res && lowRes && (lowRes.variants[0]?.height ?? 0) > (res.variants[0]?.height ?? 0) ? lowRes : res;
+        // the last client's answer (mweb 360p) loses to a taller one kept on the way (a low-res or a DRM video's result)
+        const h = (x: ResolvedPreview | null) => x?.variants[0]?.height ?? 0;
+        const best = !res || h(res) >= MIN_PREVIEW_HEIGHT ? res : [res, lowRes, drmRes].reduce<ResolvedPreview | null>((a, b) => (h(b) > h(a) ? b : a), null);
         if (best) {
           const res = best;
           this.cache.set(key, res);
@@ -354,11 +443,12 @@ export class PreviewResolver {
         lastErr = (r.stderr.split('\n').find((l) => /ERROR/.test(l)) ?? r.stderr).slice(0, 300);
       }
     }
-    if (lowRes) {
-      this.cache.set(key, lowRes);
+    const kept = [lowRes, drmRes].reduce<ResolvedPreview | null>((a, b) => ((b?.variants[0]?.height ?? 0) > (a?.variants[0]?.height ?? 0) ? b : a), null);
+    if (kept) {
+      this.cache.set(key, kept);
       this.negative.delete(key);
       this.stats.ok++;
-      return lowRes;
+      return kept;
     }
     const kind: FailKind = kinds.includes('bot') ? 'bot' : kinds.includes('unavailable') ? 'unavailable' : kinds.includes('timeout') ? 'timeout' : 'error';
     this.stats.failures[kind]++;
@@ -543,7 +633,7 @@ export class PreviewMuxer {
     this.ffmpeg = o.ffmpeg ?? 'ffmpeg';
     this.maxMuxes = o.maxMuxes ?? 3;
     this.clipSec = o.clipSec ?? 60;
-    this.clips = new ClipCache(o.ramBytes ?? 160 * 1024 * 1024);
+    this.clips = new ClipCache(o.ramBytes ?? 640 * 1024 * 1024);
     if (o.relayFetch) {
       this.relay = new MediaRelay(o.relayFetch);
       void this.relay.start().catch(() => (this.relay = null));
@@ -577,7 +667,7 @@ export class PreviewMuxer {
     const la = v.audioUrl ? this.relay?.local(v.audioUrl, r.headers) : undefined;
     const relayed = !!lv && (!v.audioUrl || !!la);
     const args = relayed ? ffmpegArgs({ ...v, videoUrl: lv!, audioUrl: la }, {}, startSec, this.clipSec, false) : ffmpegArgs(v, r.headers, startSec, this.clipSec);
-    const m = new Mux(this.ffmpeg, args, keep, Math.min(64 * 1024 * 1024, this.clips.maxBytes), (done) => {
+    const m = new Mux(this.ffmpeg, args, keep, Math.min(192 * 1024 * 1024, this.clips.maxBytes), (done) => {
       this.running.delete(cacheKey);
       this.stats.lastFirstByteMs = done.firstByteMs;
       this.stats.lastMuxMs = Date.now() - done.startedAt;
@@ -734,7 +824,7 @@ function previewConfigFromEnv(cacheDir: string, env: NodeJS.ProcessEnv = process
     bin: env.YTDLP_BIN || '/usr/local/bin/yt-dlp',
     cachedBin: join(cacheDir, 'bin', 'yt-dlp'),
     ffmpeg: env.FFMPEG || 'ffmpeg',
-    ramBytes: envNumber(env.PREVIEW_RAM_MB, 160) * 1024 * 1024,
+    ramBytes: envNumber(env.PREVIEW_RAM_MB, 640) * 1024 * 1024,
     maxMuxes: Math.max(1, envNumber(env.PREVIEW_MAX_MUXES, 3)),
     maxResolves: Math.max(1, envNumber(env.PREVIEW_MAX_RESOLVES, 3)),
     perHour: Math.max(1, envNumber(env.PREVIEW_RESOLVE_PER_HOUR, 300)),
@@ -844,10 +934,10 @@ export class PreviewService {
     this.tokenFor.set(k, n);
     return n;
   }
-  pickVariant(r: ResolvedPreview, maxHeight: number): PreviewVariant {
-    return r.variants.filter((v) => v.height <= maxHeight).sort((a, b) => b.height - a.height)[0] ?? r.variants.slice().sort((a, b) => a.height - b.height)[0];
+  pickVariant(r: ResolvedPreview, maxHeight: number, want: PreviewWant = DEFAULT_WANT): PreviewVariant {
+    return pickPreviewVariant(r.variants, maxHeight, want);
   }
-  async status(s: Session, kind: string, id: string, maxHeight: number, prebuffer = false): Promise<PreviewStatus> {
+  async status(s: Session, kind: string, id: string, maxHeight: number, prebuffer = false, want: PreviewWant = DEFAULT_WANT): Promise<PreviewStatus> {
     const t = await this.keyCached(s, kind, id);
     if (t.kind !== 'youtube') return { ready: false, kind: t.kind };
     let r = this.resolver.get(t.key!);
@@ -858,15 +948,17 @@ export class PreviewService {
       r = (await Promise.race([p, new Promise<null>((res) => { const h = setTimeout(() => res(null), 7000); h.unref?.(); })])) ?? undefined;
       if (!r) return { ready: false, kind: 'youtube', state: this.resolver.state(t.key!) };
     }
-    const v = this.pickVariant(r, maxHeight);
+    const v = this.pickVariant(r, maxHeight, want);
     // a 360p fallback (mweb) is a blurry preview on a big screen: say "not ready" and the app shows the still / embed instead
     if (v.height < MIN_PREVIEW_HEIGHT) return { ready: false, kind: 'youtube', state: 'failed' };
-    const ck = `${t.key}:${v.height}`;
+    const ck = clipKey(t.key!, v);
     if (prebuffer) this.muxer.prebuffer(ck, r, v);
+    // the clip route picks the same variant from the same want (a <video> can't send headers: it rides in the URL)
+    const wq = want.need !== DEFAULT_WANT.need || want.vp9 !== DEFAULT_WANT.vp9 ? `&h=${want.need}&v=${want.vp9}` : '';
     return {
-      ready: true, kind: 'youtube', state: 'ready', height: v.height, startSec: previewStart(r.durationSec), durationSec: r.durationSec,
+      ready: true, kind: 'youtube', state: 'ready', height: v.height, codec: v.codec ?? 'avc1', startSec: previewStart(r.durationSec), durationSec: r.durationSec,
       clipSec: r.durationSec > 0 ? Math.max(1, Math.min(this.cfg.clipSec, Math.floor(r.durationSec - previewStart(r.durationSec)))) : this.cfg.clipSec,
-      url: `/api/preview/${encodeURIComponent(kind)}/${encodeURIComponent(id)}?t=${this.token(s, kind, id)}`,
+      url: `/api/preview/${encodeURIComponent(kind)}/${encodeURIComponent(id)}?t=${this.token(s, kind, id)}${wq}`,
       cached: !!this.muxer.clips.get(ck),
     };
   }
@@ -938,7 +1030,7 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
   const blocked = (req: FastifyRequest) => deps.tunnel(req) && cfg.tunnelStreaming === 'block';
   const KIND = /^(movie|show|tv)$/;
 
-  app.get<{ Params: { kind: string; id: string }; Querystring: { prebuffer?: string } }>('/api/preview/:kind/:id/status', async (req): Promise<PreviewStatus> => {
+  app.get<{ Params: { kind: string; id: string }; Querystring: { prebuffer?: string; h?: string; v?: string } }>('/api/preview/:kind/:id/status', async (req): Promise<PreviewStatus> => {
     const s = deps.session(req);
     if (!KIND.test(req.params.kind)) return { ready: false, kind: 'none' };
     await svc.start();
@@ -946,10 +1038,10 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
       const t = await svc.trailerOf(s, req.params.kind, req.params.id);
       return { ready: false, kind: t.kind };
     }
-    return svc.status(s, req.params.kind, req.params.id, maxHeight(req), req.query.prebuffer === '1');
+    return svc.status(s, req.params.kind, req.params.id, maxHeight(req), req.query.prebuffer === '1', parseWant(req.query));
   });
 
-  app.get<{ Params: { kind: string; id: string }; Querystring: { t?: string } }>('/api/preview/:kind/:id', async (req, reply) => {
+  app.get<{ Params: { kind: string; id: string }; Querystring: { t?: string; h?: string; v?: string } }>('/api/preview/:kind/:id', async (req, reply) => {
     const { kind, id } = req.params;
     if (!KIND.test(kind)) return reply.code(404).send({ error: 'Unknown kind' });
     let s: Session | undefined;
@@ -969,9 +1061,9 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
       void svc.resolver.resolve(t.key!, 'high').catch(() => null);
       return reply.code(202).header('Cache-Control', 'no-store').header('Retry-After', '2').send({ ready: false, state: svc.resolver.state(t.key!) });
     }
-    const v = svc.pickVariant(r, maxHeight(req));
-    const ck = `${t.key}:${v.height}`;
-    reply.header('x-evsiu-preview-height', String(v.height)).header('x-evsiu-preview-start', String(previewStart(r.durationSec)));
+    const v = svc.pickVariant(r, maxHeight(req), parseWant(req.query));
+    const ck = clipKey(t.key!, v);
+    reply.header('x-evsiu-preview-height', String(v.height)).header('x-evsiu-preview-codec', v.codec ?? 'avc1').header('x-evsiu-preview-start', String(previewStart(r.durationSec)));
     const clip = svc.muxer.clips.get(ck);
     if (clip) return sendClip(req, reply, clip.body);
     if (svc.failedRecently(ck)) return reply.code(502).header('Cache-Control', 'no-store').send({ error: 'The trailer could not be opened', code: 'preview_failed' });
