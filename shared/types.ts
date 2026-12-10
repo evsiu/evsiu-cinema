@@ -1197,6 +1197,7 @@ export interface Settings {
   downloadAfterPlayHours?: number;
   /** MockSource only: simulated connection */
   mockLine: LineProfile;
+  /** retired 9 Dec 2026 (no Settings row, the player ignores it): the main lane already fetches the best version */
   defaultLane: Lane;
   /** seasonal row ornaments, accents and the faint ambient backdrop (Halloween, Christmas …); default on */
   seasonalDecor?: boolean;

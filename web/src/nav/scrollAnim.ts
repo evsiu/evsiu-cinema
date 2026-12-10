@@ -30,10 +30,13 @@ function frame(now: number): void {
   const dt = Math.min(100, Math.max(1, now - last));
   last = now;
   const k = 1 - Math.exp(-dt / TAU);
+  // every read first, then every write: a read straight after a write forces a synchronous style + layout, and with a row (x) and the page (y)
+  // both moving that was several forced layouts per frame (on a Fire TV stick each one costs milliseconds of the 16 ms frame)
+  const now0 = jobs.map(read);
   for (let i = jobs.length - 1; i >= 0; i--) {
     const j = jobs[i];
     // someone else moved it since our last write (a position restore, a finger, a jump): that wins, this animation stops
-    if (Math.abs(read(j) - j.seen) > 2) {
+    if (Math.abs(now0[i] - j.seen) > 2) {
       jobs.splice(i, 1);
       continue;
     }
@@ -44,8 +47,11 @@ function frame(now: number): void {
       continue;
     }
     j.pos += left * k;
-    write(j, Math.round(j.pos * 2) / 2);
-    j.seen = read(j);
+    const v = Math.round(j.pos * 2) / 2;
+    write(j, v);
+    // what the browser will report next frame: the value written (`to` is already clamped to the scroll range, and device-pixel snapping
+    // moves it by well under the 2 px tolerance above), so no read-back here
+    j.seen = v;
   }
   if (jobs.length) raf = requestAnimationFrame(frame);
 }
