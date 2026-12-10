@@ -63,6 +63,7 @@ import { candidateFromSeerr, CERT_BUDGET_MS, MergedCatalog, type PlanBounds, typ
 import { CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
 import { SearchService } from './search-service';
 import { pageFromLegacy } from '../../../shared/search/page';
+import { Wikidata } from '../upstream/wikidata';
 import { TmdbClient } from '../upstream/tmdb';
 import { THEMES, themesInSeason } from '../../../shared/search/themes';
 import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../../shared/types';
@@ -264,6 +265,9 @@ const QUALITY = /\b(?:4k|uhd|hdr10\+?|hdr|dolby\s+vision|dv|2160p|1080p|720p|blu
  * off. Edition words always go; quality words only when what is left reads as a title (no genre, person or sort): "4k action" stays a filter.
  */
 export function cleanTitleQuery(raw: string): string | null {
+  // letters spelt out with marks between them ("m*a*s*h", "m.a.s.h."): one word, the way TMDB and the title key read it
+  const spelt = raw.trim();
+  if (/^\p{L}(?:\s*[*.·]\s*\p{L}){3,}[*.]?$/u.test(spelt)) return spelt.replace(/[^\p{L}]/gu, '');
   let t = raw.replace(EDITION, ' ').replace(/\s+/g, ' ').trim().replace(/\s+(?:the|a|an)$/i, '');
   const noQ = t.replace(QUALITY, ' ').replace(/\s+/g, ' ').trim();
   if (noQ !== t && noQ) {
@@ -366,9 +370,12 @@ export class LiveCatalog {
       setInterval(tick, 6 * 3600_000).unref();
     }
     let tmdbClient: TmdbClient | undefined;
+    let wikidata: Wikidata | undefined;
     this.searchSvc = new SearchService({
       spelling: this.spelling,
       tmdb: () => (cfg.tmdbReadToken ? (tmdbClient ??= new TmdbClient(cfg.tmdbReadToken, cfg.tmdbApiBase, fetchImpl === globalThis.fetch ? undefined : fetchImpl)) : null),
+      // a studio's released films too (TMDB credits makers only): with TMDB reads to name them, never in tests (no network there)
+      wikidata: () => (cfg.tmdbReadToken && fetchImpl === globalThis.fetch && !process.env.VITEST && process.env.SEARCH_WIKIDATA !== 'off' ? (wikidata ??= new Wikidata()) : null),
       jf, cs: () => this.cs, tmdbIndex: () => this.tmdbIndex(), cacheDir: cfg.cacheDir,
       notAvailable: (ts) => (onlyAvailable() ? this.findable.knownMissing(ts) : new Set<string>()), warm: (ts) => { if (onlyAvailable()) this.findable.warm(ts); }, confirmed: (ts) => this.findable.confirmed(ts),
       providers: () => (this.merged ? (this.merged.providers() as Promise<Record<string, number[]>>) : Promise.resolve({})), region: cfg.catalog.region,

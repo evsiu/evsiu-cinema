@@ -353,6 +353,7 @@ describe('a title named exactly what was typed leads', () => {
       cacheDir: '/tmp/evsiu-search-spelling-test',
     };
     const pg = await new SearchService(ports).search(sess, { q: 'severance' });
-    expect(pg.items.map((t) => t.id).slice(0, 3)).toEqual(['tmdb-tv-95396', 'tmdb-movie-5072', 'tmdb-movie-1149246']);
+    // and the keyword list's film that holds none of the words (Nine to Forever) is not listed beside a well-known exact title at all
+    expect(pg.items.map((t) => t.id)).toEqual(['tmdb-tv-95396', 'tmdb-movie-5072']);
   });
 });
