@@ -7,6 +7,7 @@ import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import '../styles/settings-calm.css';
+import '../styles/settings-glass.css';
 import '../styles/setup.css';
 
 type Field = { env: string; label: string; kind: 'url' | 'secret' | 'text'; placeholder?: string; set: boolean; source: 'saved' | 'server' | null; hint?: string };
