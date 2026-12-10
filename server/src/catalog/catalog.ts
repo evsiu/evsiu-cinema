@@ -1458,7 +1458,13 @@ export class LiveCatalog {
     const src = jfItem?.MediaSources?.[0];
     const streams = jfItem?.MediaStreams ?? src?.MediaStreams ?? [];
     const video = streams.find((x) => x.Type === 'Video');
-    const audio = streams.filter((x) => x.Type === 'Audio');
+    // the title menu's languages: a show has no tracks of its own, so the episode Play would start speaks for it (one cached item read)
+    let langStreams = streams;
+    if (base.kind === 'show' && !streams.length && nextEpisodeId?.startsWith('jfep-')) {
+      const ep = await withTimeout(this.jf.itemCached(s.token, s.userId, nextEpisodeId.slice(5)).catch(() => undefined), 1500, undefined);
+      langStreams = ep?.MediaStreams ?? ep?.MediaSources?.[0]?.MediaStreams ?? [];
+    }
+    const audio = langStreams.filter((x) => x.Type === 'Audio');
     const trailer: TrailerRef | undefined = (jfItem?.LocalTrailerCount ?? 0) > 0 ? { kind: 'local', name: 'Trailer' } : trailerFromDetail;
     if (jfItem?.Id && (jfItem.LocalTrailerCount ?? 0) > 0) this.localTrailers.add(jfItem.Id);
     return {
@@ -1473,8 +1479,8 @@ export class LiveCatalog {
       seasons,
       nextEpisodeId,
       audioLanguages: audio.map((a) => a.DisplayTitle ?? a.Language ?? '').filter(Boolean),
-      subtitleLanguages: streams.filter((x) => x.Type === 'Subtitle').map((a) => a.DisplayTitle ?? a.Language ?? '').filter(Boolean),
-      ...(streams.length ? { audioLangCodes: [...new Set(audio.map((a) => lang2(a.Language ?? undefined)).filter((c) => c && c !== 'und'))], subtitleLangCodes: [...new Set(streams.filter((x) => x.Type === 'Subtitle').map((a) => lang2(a.Language ?? undefined)).filter((c) => c && c !== 'und'))] } : {}),
+      subtitleLanguages: langStreams.filter((x) => x.Type === 'Subtitle').map((a) => a.DisplayTitle ?? a.Language ?? '').filter(Boolean),
+      ...(langStreams.length ? { audioLangCodes: [...new Set(audio.map((a) => lang2(a.Language ?? undefined)).filter((c) => c && c !== 'und'))], subtitleLangCodes: [...new Set(langStreams.filter((x) => x.Type === 'Subtitle').map((a) => lang2(a.Language ?? undefined)).filter((c) => c && c !== 'und'))] } : {}),
       source: src ? { container: (src.Container ?? '').toUpperCase(), video: video?.DisplayTitle ?? '', audio: audio[0]?.DisplayTitle ?? '', sizeGb: src.Size ? Math.round(src.Size / 1e8) / 10 : undefined, bitrateMbps: src.Bitrate ? Math.round(src.Bitrate / 1e5) / 10 : undefined, path: src.Path ?? undefined } : undefined,
       extras: (jfItem?.LocalTrailerCount ?? 0) > 0 ? [{ id: `${base.id}-trailer`, title: 'Trailer', kind: 'Trailer', runtimeMin: 2 }] : [],
       collectionId: collection ? `col-${collectionTmdb ?? collection}` : undefined,

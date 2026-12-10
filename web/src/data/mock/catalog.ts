@@ -210,6 +210,8 @@ export function buildCatalog(): Map<string, TitleDetail> {
       seasons: s.kind === 'show' ? buildSeasons(s, availability) : undefined,
       audioLanguages: s.lang === 'ja' ? ['Japanese (Atmos)', 'English'] : (s.badges ?? []).includes('Atmos') ? ['English (Dolby Atmos)', 'Spanish (5.1)'] : ['English (5.1)', 'Spanish (Stereo)'],
       subtitleLanguages: ['English', 'English (SDH)', 'Spanish'],
+      // like the BFF: the file's own track languages, only for a title on the NAS
+      ...(availability.state === 'ready' || availability.state === 'partial' ? { audioLangCodes: s.lang === 'ja' ? ['ja', 'en'] : ['en', 'es'], subtitleLangCodes: ['en', 'es'] } : {}),
       source: {
         container: 'MKV',
         video: (s.badges ?? []).includes('4K') ? `HEVC Main 10 · 3840×2160 · ${(s.badges ?? []).includes('Dolby Vision') ? 'Dolby Vision P8' : (s.badges ?? []).includes('HDR10+') ? 'HDR10+' : 'HDR10'}` : 'H.264 High · 1920×1080 · SDR',
