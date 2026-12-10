@@ -47,6 +47,7 @@ html.layout-tv .list-head .page-find { width: 30rem; font-size: 22px; padding: 0
 .list-head .hub-top { display: flex; align-items: center; gap: 0.8rem; padding: 0; margin: 0; }
 .list-head .hub-search { margin: 0; }
 .list-head .hub-search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: inherit; font: inherit; padding: 0; }
+html.layout-tv .list-head .lh-sub { font-size: var(--tv-lab, 22px); }
 @media (max-width: 760px) {
   html:not(.layout-tv) .list-head { margin-top: calc(env(safe-area-inset-top, 0px) + 7rem); margin-bottom: 1.4rem; }
   html:not(.layout-tv) .list-head .lh-tools, html:not(.layout-tv) .list-head .page-find, html:not(.layout-tv) .list-head .hub-top { flex: 1 1 100%; width: 100%; }
@@ -68,7 +69,7 @@ html.layout-tv .list-head .page-find { width: 30rem; font-size: 22px; padding: 0
   flex: 0 0 auto;
   width: 7.5rem;
   color: var(--ink3, rgba(255, 255, 255, 0.55));
-  font-size: 0.95rem;
+  font-size: max(0.95rem, 14px); /* the 14px text floor (e2e b5-app-layout) */
   font-weight: 400;
   letter-spacing: 0.02em;
 }
@@ -87,8 +88,8 @@ html.layout-tv .list-head .page-find { width: 30rem; font-size: 22px; padding: 0
 }
 .pill-lane .pl-track::-webkit-scrollbar { display: none; }
 .pill-lane .lane-pill { flex: 0 0 auto; font-weight: 400; white-space: nowrap; padding: 0.55rem 1.25rem; }
-html.layout-tv .pill-lane .pl-label { font-size: 1.2rem; width: 10rem; }
-html.layout-tv .pill-lane .lane-pill { font-size: 1.35rem; padding: 0.6rem 1.5rem; }
+html.layout-tv .pill-lane .pl-label { font-size: var(--tv-lab, 22px); width: 10rem; }
+html.layout-tv .pill-lane .lane-pill { font-size: max(1.35rem, var(--tv-lab, 22px)); padding: 0.6rem 1.5rem; }
 @media (max-width: 760px) {
   html:not(.layout-tv) .pill-lane { flex-direction: column; align-items: stretch; gap: 0.2rem; }
   html:not(.layout-tv) .pill-lane .pl-label { width: auto; }
@@ -105,8 +106,7 @@ html.layout-tv .pill-lane .lane-pill { font-size: 1.35rem; padding: 0.6rem 1.5re
 
 /* ---- the poster grid of every listing page: titles only, a quiet caption ---- */
 .list-page .title-grid { gap: 2rem 1.1rem; grid-template-columns: repeat(auto-fill, minmax(calc(var(--poster-w) * 0.8), 1fr)); }
-.list-page .title-grid .card-caption { color: rgba(235, 235, 245, 0.42); font-size: 0.85rem; font-weight: 300; }
-html.layout-tv .list-page .title-grid .card-caption { font-size: 1rem; }
+html:not(.layout-tv) .list-page .title-grid .card-caption { color: rgba(235, 235, 245, 0.42); font-size: max(0.85rem, 14px); font-weight: 300; }
 
 /* ---- Genre: no painted banner, the rows start under the header ---- */
 .genre-page.list-page .rows { margin-top: 0; }
