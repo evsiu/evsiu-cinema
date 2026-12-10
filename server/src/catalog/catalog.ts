@@ -440,7 +440,7 @@ export class LiveCatalog {
     }
     {
       const wc = altMountWatchConfigFromEnv();
-      if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), prewarm: (dir) => prewarmHead(dir, envNumber(process.env.ALTMOUNT_PREWARM_MB, 48)), onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
+      if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), prewarm: (dir) => prewarmHead(dir, envNumber(process.env.ALTMOUNT_PREWARM_MB, 48), envNumber(process.env.ALTMOUNT_PREWARM_TAIL_MB, 16)).then(() => undefined), onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
     }
     this.altQueue = AltMountQueue.fromEnv(process.env, fetchImpl);
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
