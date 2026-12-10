@@ -1,6 +1,7 @@
 // Your ads under stress: a folder with broken files, a channel that opens and closes breaks in quick succession, and the Settings
 // library (add a video, preview it as it plays, rename, remove). Mock source: the demo ad is a 12 s VP9 WebM.
 import { expect, test, type Page } from '@playwright/test';
+import { focusedId, press } from './support/dpad';
 
 async function signIn(page: Page) {
   await page.goto('/profiles?mockSpeed=6');
@@ -198,4 +199,31 @@ test('films: Ads per break = 2 plays two ads back to back, each skippable, then 
   await page.getByTestId('ad-skip').click();
   await expect(page.getByTestId('ad-break')).toHaveCount(0, { timeout: 5_000 });
   await expect.poll(() => page.getByTestId('video').evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0), { timeout: 20_000 }).toBe(true);
+});
+
+test('TV: turn ads off, step down and back up, turn them on again: Down goes into the options that opened, not past them', async ({ page }) => {
+  test.setTimeout(120_000);
+  // (the Fire TV report: "back the way you came" still pointed at the row below from before the options opened)
+  await page.goto('/profiles?mockSpeed=6&layout=tv');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/profiles?mockSpeed=6&layout=tv');
+  await page.getByTestId('profile-edison').click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  await page.evaluate(() => { history.pushState(null, '', '/settings'); dispatchEvent(new PopStateEvent('popstate')); });
+  await expect(page.getByTestId('setting-quality')).toBeVisible();
+  for (let k = 0; k < 60 && (await focusedId(page)) !== 'setting-ads'; k++) await press(page, 'ArrowDown');
+  expect(await focusedId(page)).toBe('setting-ads');
+  await press(page, 'Enter'); // on
+  await expect(page.getByTestId('setting-ads')).toContainText('On');
+  await press(page, 'Enter'); // off: the options close
+  await expect(page.getByTestId('setting-adsPre')).toHaveCount(0);
+  const below = await press(page, 'ArrowDown');
+  expect(below).not.toBe('setting-ads');
+  expect(await press(page, 'ArrowUp')).toBe('setting-ads');
+  await press(page, 'Enter'); // on again: the options open under it
+  await expect(page.getByTestId('setting-adsOverLive')).toBeVisible();
+  expect(await press(page, 'ArrowDown')).toBe('setting-adsOverLive');
+  expect(await press(page, 'ArrowDown')).toBe('setting-adsPre');
+  await press(page, 'Enter');
+  await expect(page.getByTestId('setting-adsPre')).toContainText('Off');
 });

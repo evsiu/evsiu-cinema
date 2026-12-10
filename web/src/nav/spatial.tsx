@@ -612,7 +612,14 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
   const { ref, focused, focusKey: realKey } = useFocusable({
     focusKey: ownKey,
     focusable: focusable && !disabled,
-    onEnterPress: () => activation(unavailable, onEnter, onBlocked)?.(),
+    onEnterPress: () => {
+      // OK can open or close rows right here (Settings: turning ads on shows its options under it), so "back the way you came" no longer
+      // holds: without this, Down after Off, Down, Up, On went back to the row it came from, straight past the options that had opened
+      lastMove = null;
+      trail = [];
+      runX = null;
+      activation(unavailable, onEnter, onBlocked)?.();
+    },
     onFocus: () => {
       if (lastMove && lastMove.to !== realKey) lastMove = null; // focus moved by something other than an arrow press
       if (currentKey !== realKey) {
