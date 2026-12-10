@@ -366,7 +366,9 @@ export class AltMountWatcher {
 }
 
 /** ~65 s of follow-up in all: dense first (the folder usually shows up within seconds), then the arr's own minute takes over */
-const DEFAULT_REKICK_MS = [1_500, 2_000, 2_500, 3_000, 4_000, 5_000, 6_000, 8_000, 10_000, 12_000, 12_000];
+// every second for the first 12 s: the rclone mount lists a new folder only when its 10 s directory cache runs out (Wonka, 10 Dec: Radarr's
+// tries at +0.0/+0.3/+1.9/+3.9/+6.4 s all failed "No such file", +10.5 s worked), so the kick right after that is the one that imports
+const DEFAULT_REKICK_MS = [1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2_000, 4_000, 8_000, 12_000, 12_000];
 
 export function altMountWatchConfigFromEnv(env: NodeJS.ProcessEnv = process.env): (AltMountWatchConfig & { pollMs: number; pathWaitMs: number }) | null {
   const c = arrEventsConfigFromEnv(env);

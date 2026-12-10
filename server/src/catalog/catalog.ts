@@ -2355,7 +2355,9 @@ export class LiveCatalog {
     // a cancel (or a newer request, which runs its own pre-filter) after this one started ends it: never monitor a cancelled film again
     const gen = this.cancelGen.get(`movie:${tmdbId}`);
     const known = await this.prefilter.knownLocal('radarr', `tmdb:${tmdbId}`).catch(() => null);
-    const [first, gap, tries] = known ? [250, 400, 30] : [600, 1_200, 12];
+    // every request looks quickly now: Seerr adds the film to Radarr in ~1-2 s and the search can only start once it is there (10 Dec: the
+    // 1.2 s gap cost Wonka ~2.5 s before its search began); a look is one cheap local GET
+    const [first, gap, tries] = known ? [250, 400, 30] : [300, 400, 36];
     for (let i = 0; i < tries; i++) {
       await new Promise((r) => setTimeout(r, i === 0 ? first : gap));
       const m = (await arrCall<{ id: number; tmdbId?: number; imdbId?: string; year?: number; title?: string; alternateTitles?: { title?: string }[]; monitored?: boolean; hasFile?: boolean; originalLanguage?: { name?: string } }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);

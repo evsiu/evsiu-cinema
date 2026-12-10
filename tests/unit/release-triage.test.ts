@@ -141,6 +141,33 @@ describe('ReleaseTriage.select against the fake provider', () => {
     expect(triage.cache.get(triageSig({ guid: good.guid }))?.verdict).toBe('healthy');
   });
 
+  it('a taken-down copy is called dead at its first missing article, not "unknown" at the time cap (10 Dec: Wonka LEGi0N grabbed blind)', async () => {
+    w.nntp.missingDelayMs = 200; // the provider is slow to say "no": 64 ids one after another would blow the cap
+    const gone = w.add(103, { title: 'Avatar.S01E03.gone-LEGi0N', allDead: true, files: [{ name: 'Avatar.S01E03.gone.mkv', segments: 64 }] });
+    const { pf, triage } = build();
+    const t0 = Date.now();
+    const out = await pf.searchAndGrab(REQ);
+    w.nntp.missingDelayMs = 0;
+    expect(Date.now() - t0).toBeLessThan(1_500);
+    expect(triage.cache.get(triageSig({ guid: gone.guid }))?.verdict).toBe('dead');
+    expect(out).toMatchObject({ handled: false });
+    expect(w.grabbed).toHaveLength(0);
+  });
+
+  it('a slow NZB download does not hold up the next candidates: a freed slot starts the next one at once (sliding window)', async () => {
+    // ranks 0-2: two quick dead copies and one whose NZB takes 1.5 s; rank 3 healthy. With batch barriers rank 3 waited for rank 2.
+    w.add(103, { title: 'Avatar.S01E03.d1-A', allDead: true });
+    w.add(103, { title: 'Avatar.S01E03.d2-B', allDead: true });
+    w.add(103, { title: 'Avatar.S01E03.slow-C', nzbDelayMs: 1_500, allDead: true });
+    const good = w.add(103, { title: 'Avatar.S01E03.good-NTb' });
+    const { pf } = build({ topN: 3, batches: 3 });
+    const t0 = Date.now();
+    const out = await pf.searchAndGrab(REQ);
+    expect(Date.now() - t0).toBeLessThan(1_200);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed', picked: { rank: 3 } });
+    expect(w.grabbed.map((g) => g.guid)).toEqual([good.guid]);
+  });
+
   it('all releases dead: nothing is grabbed, the caller falls back (no ladder here)', async () => {
     for (const n of [1, 2]) w.add(103, { title: `Avatar.S01E03.gone${n}-G${n}`, allDead: true });
     const { pf } = build();

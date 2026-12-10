@@ -54,7 +54,7 @@ export function triageConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Triag
     mode: envOff(m) ? 'off' : m === 'dry' ? 'dry' : 'on',
     topN: Math.max(1, Math.min(8, Math.floor(envNumber(env.TRIAGE_TOP_N, 3)))),
     batches: Math.max(1, Math.min(5, Math.floor(envNumber(env.TRIAGE_BATCHES, 3)))),
-    perCandidateMs: Math.max(500, envNumber(env.TRIAGE_CANDIDATE_MS, 4500)),
+    perCandidateMs: Math.max(500, envNumber(env.TRIAGE_CANDIDATE_MS, 8000)),
     graceMs: Math.max(0, envNumber(env.TRIAGE_GRACE_MS, 400)),
     ttlHealthyMs: envNumber(env.TRIAGE_TTL_HEALTHY_H, 6) * 3_600_000,
     ttlDeadMs: envNumber(env.TRIAGE_TTL_DEAD_H, 24) * 3_600_000,
@@ -424,7 +424,7 @@ export class ReleaseTriage {
       timer.unref?.();
     });
     try {
-      return await Promise.race([this.inner(c, consumer, out), cap]);
+      return await Promise.race([this.inner(c, consumer, out, t0 + this.cfg.perCandidateMs - 250), cap]);
     } catch (e) {
       return out('unknown', `triage error: ${String((e as Error).message).slice(0, 100)}`);
     } finally {
@@ -432,7 +432,7 @@ export class ReleaseTriage {
     }
   }
 
-  private async inner(c: TriageCandidate, consumer: 'user' | 'resolve' | 'canary' | 'heal', out: (v: TriageVerdict, r: string, x?: Partial<TriageResult>) => TriageResult): Promise<TriageResult> {
+  private async inner(c: TriageCandidate, consumer: 'user' | 'resolve' | 'canary' | 'heal', out: (v: TriageVerdict, r: string, x?: Partial<TriageResult>) => TriageResult, capAt: number): Promise<TriageResult> {
     if (!c.downloadUrl) return out('unknown', 'no NZB download URL on this candidate');
     if (!(await this.providerUp())) return out('unknown', 'usenet provider unreachable: not triaged');
     const b = this.d.budget ?? sharedIndexerBudget();
@@ -452,11 +452,16 @@ export class ReleaseTriage {
     if (sample.preVerdict) return out('dead', sample.preVerdict.reason);
     if (!sample.ids.length) return out('unknown', 'NZB has no main-file articles');
     this.counters.stats += sample.ids.length;
-    const res = await this.d.src.statMany(sample.ids, { deadline: this.now() + Math.max(500, this.cfg.perCandidateMs - 500) });
+    // one missing article of the main video settles it: stop there instead of waiting on ~0.7 s "missing" answers for the rest
+    // the STAT deadline ends just before the candidate's cap, counted from the start (the NZB download already used part of it): what was
+    // answered by then still decides, a missing article = dead, instead of the cap turning everything into "unknown" (10 Dec: 4-6 of 9 Wonka
+    // copies came back "timed out after 4500 ms" and a dead one was grabbed blind)
+    const res = await this.d.src.statMany(sample.ids, { deadline: Math.max(this.now() + 300, capAt), stopWhen: (r) => r.state === 'missing' && sample.primaryIds.has(r.id) });
     let missing = 0;
     let errors = 0;
     let primaryMissing = 0;
     for (const r of res) {
+      if (r.state === 'error' && r.detail === 'stopped') continue; // not asked: the answer was already in
       if (r.state === 'missing') {
         missing++;
         if (sample.primaryIds.has(r.id)) primaryMissing++;
@@ -482,44 +487,53 @@ export class ReleaseTriage {
     const batches = o.deep ? Math.ceil(this.cfg.deepMax / topN) : Math.min(o.maxBatches ?? this.cfg.batches, this.cfg.batches);
     let pick: TriageCandidate | undefined;
     let fallback: TriageCandidate | undefined;
+    // a sliding window, not batches: topN checks are in flight at once and a finished dead / unknown one frees its slot for the next
+    // candidate at once. An NZB download alone takes 2-8 s (NZBgeek, 10 Dec), so waiting for a whole batch before starting the next one
+    // cost Wonka three full 4.5 s caps (13.5 s). Same number of NZB downloads; the best-ranked healthy one still wins.
+    const limit = batches * topN;
+    const started: { c: TriageCandidate; r?: TriageResult }[] = [];
     let idx = 0;
-    for (let b = 0; b < batches && !pick && idx < cands.length; b++) {
-      const batch: TriageCandidate[] = [];
-      while (batch.length < topN && idx < cands.length) {
-        const c = cands[idx++]!;
-        const hit = this.cache.get(c.sig);
-        if (hit?.verdict === 'dead') {
-          this.counters.cacheHits++;
-          results.set(c.sig, { sig: c.sig, verdict: 'dead', reason: hit.reason, ms: 0, cached: true, sampled: 0, missing: 0, errors: 0 });
-          continue;
-        }
-        batch.push(c);
-      }
-      if (!batch.length) continue;
-      this.counters.candidates += batch.length;
-      const settled: (TriageResult | undefined)[] = batch.map(() => undefined);
-      const ps = batch.map((c, i) => this.triageOne(c, consumer).then((r) => { settled[i] = r; results.set(c.sig, r); }));
-      // progressive: finish when the best-ranked healthy one is known, or everything has answered
-      await new Promise<void>((resolve) => {
-        let graceTimer: NodeJS.Timeout | undefined;
-        let done = false;
-        const finish = () => { if (done) return; done = true; if (graceTimer) clearTimeout(graceTimer); resolve(); };
-        const check = () => {
-          const firstHealthy = settled.findIndex((r) => r?.verdict === 'healthy');
-          if (firstHealthy < 0) return settled.every((r) => r) ? finish() : undefined;
-          const outstandingAhead = settled.slice(0, firstHealthy).some((r) => !r);
+    let checked = 0;
+    await new Promise<void>((resolve) => {
+      let graceTimer: NodeJS.Timeout | undefined;
+      let done = false;
+      let inFlight = 0;
+      const finish = () => { if (done) return; done = true; if (graceTimer) clearTimeout(graceTimer); resolve(); };
+      const check = () => {
+        if (done) return;
+        const firstHealthy = started.findIndex((x) => x.r?.verdict === 'healthy');
+        if (firstHealthy >= 0) {
+          const outstandingAhead = started.slice(0, firstHealthy).some((x) => !x.r);
           if (!outstandingAhead) return finish();
           if (!graceTimer) { graceTimer = setTimeout(finish, this.cfg.graceMs); graceTimer.unref?.(); }
-        };
-        for (const p of ps) p.then(check, check);
-        check();
-      });
-      const hi = settled.findIndex((r) => r?.verdict === 'healthy');
-      if (hi >= 0) pick = batch[hi];
-      if (!fallback) {
-        const ui = settled.findIndex((r) => r?.verdict === 'unknown' || !r);
-        if (ui >= 0) fallback = batch[ui];
-      }
+          return; // a healthy one is in hand: start nothing new
+        }
+        // fill the free slots
+        while (inFlight < topN && checked < limit && idx < cands.length) {
+          const c = cands[idx++]!;
+          const hit = this.cache.get(c.sig);
+          if (hit?.verdict === 'dead') {
+            this.counters.cacheHits++;
+            results.set(c.sig, { sig: c.sig, verdict: 'dead', reason: hit.reason, ms: 0, cached: true, sampled: 0, missing: 0, errors: 0 });
+            continue;
+          }
+          const slot: { c: TriageCandidate; r?: TriageResult } = { c };
+          started.push(slot);
+          inFlight++;
+          checked++;
+          this.counters.candidates++;
+          this.triageOne(c, consumer).then((r) => { slot.r = r; results.set(c.sig, r); }, (e) => { slot.r = { sig: c.sig, verdict: 'unknown', reason: String((e as Error)?.message ?? e).slice(0, 100), ms: 0, cached: false, sampled: 0, missing: 0, errors: 1 }; })
+            .finally(() => { inFlight--; check(); });
+        }
+        if (inFlight === 0) finish();
+      };
+      check();
+    });
+    const hi = started.findIndex((x) => x.r?.verdict === 'healthy');
+    if (hi >= 0) pick = started[hi]!.c;
+    else {
+      const ui = started.findIndex((x) => x.r?.verdict === 'unknown' || !x.r);
+      if (ui >= 0) fallback = started[ui]!.c;
     }
     const all = [...results.values()];
     const deadCount = all.filter((r) => r.verdict === 'dead').length;

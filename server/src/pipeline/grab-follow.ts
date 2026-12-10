@@ -21,6 +21,9 @@ import type { AuditSink } from '../state';
 export interface FollowConfig {
   enabled: boolean;
   pollMs: number;
+  /** poll this often for the first fastForMs after a grab: a failed copy is replaced within about a second, not 3-4 s */
+  fastPollMs?: number;
+  fastForMs?: number;
   maxRetries: number;
   windowMs: number;
 }
@@ -29,6 +32,8 @@ export function followConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Follo
   return {
     enabled: !envOff((env.GRAB_FOLLOW ?? 'on').toLowerCase()),
     pollMs: Math.max(250, envNumber(env.GRAB_FOLLOW_POLL_MS, 2000)),
+    fastPollMs: Math.max(200, envNumber(env.GRAB_FOLLOW_FAST_POLL_MS, 500)),
+    fastForMs: Math.max(0, envNumber(env.GRAB_FOLLOW_FAST_SEC, 120) * 1000),
     maxRetries: Math.max(0, Math.floor(envNumber(env.GRAB_FOLLOW_MAX, 6))),
     windowMs: Math.max(60_000, envNumber(env.GRAB_FOLLOW_WINDOW_MIN, 15) * 60_000),
   };
@@ -160,13 +165,17 @@ export class GrabFollower {
   }
 
   private async loop(run: Run): Promise<void> {
-    const settleMs = Math.min(1_500, this.cfg.pollMs);
+    // a failure is final once Radarr logged it: nothing re-grabs on its own (autoRedownloadFailed off, the app owns film searches), so wait
+    // only long enough for a same-second newer grab to show in the history
+    const fastPoll = Math.min(this.cfg.fastPollMs ?? this.cfg.pollMs, this.cfg.pollMs);
+    const settleMs = Math.min(500, fastPoll);
+    let fastFrom = this.now();
     while (!run.stopped) {
       if (this.now() - run.startedAt > this.cfg.windowMs) {
         this.counters.expired++;
         return;
       }
-      await this.sleep(this.cfg.pollMs);
+      await this.sleep(this.now() - fastFrom < (this.cfg.fastForMs ?? 0) ? fastPoll : this.cfg.pollMs);
       if (run.stopped) return;
       let rows: HistoryRow[];
       try {
@@ -208,6 +217,7 @@ export class GrabFollower {
         this.counters.exhausted++;
         return; // nothing usable left: the arr's own state ("no release") is now the truth
       }
+      fastFrom = this.now(); // the new copy gets the same quick watch
     }
   }
 }

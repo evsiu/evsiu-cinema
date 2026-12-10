@@ -137,7 +137,7 @@ describe('GrabFollower', () => {
   });
 
   it('GRAB_FOLLOW=off / GRAB_FOLLOW_MAX=0 disable it; defaults are on, 2 s, 6 tries, 15 min', () => {
-    expect(followConfigFromEnv({})).toEqual({ enabled: true, pollMs: 2000, maxRetries: 6, windowMs: 15 * 60_000 });
+    expect(followConfigFromEnv({})).toEqual({ enabled: true, pollMs: 2000, fastPollMs: 500, fastForMs: 120_000, maxRetries: 6, windowMs: 15 * 60_000 });
     const off = new GrabFollower(followConfigFromEnv({ GRAB_FOLLOW: 'off' }), { retry: async () => ({ grabbed: true, reason: '' }) });
     expect(off.enabled).toBe(false);
     expect(new GrabFollower(followConfigFromEnv({ GRAB_FOLLOW_MAX: '0' }), { retry: async () => ({ grabbed: true, reason: '' }) }).enabled).toBe(false);
