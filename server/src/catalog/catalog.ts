@@ -9,6 +9,7 @@ import { relayPath } from '../live/livehls';
 import { randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../../shared/facts';
 import { langCode, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
+import { trackVariant } from '../../../shared/langvariant';
 import { SwrCache, TTL } from '../../../shared/swr';
 import { resolveNext } from '../../../shared/next-episode';
 import { decideNext, epRef } from '../../../shared/up-next-rules';
@@ -1407,7 +1408,8 @@ export class LiveCatalog {
       nextEpisodeId,
       audioLanguages: audio.map((a) => a.DisplayTitle ?? a.Language ?? '').filter(Boolean),
       subtitleLanguages: langStreams.filter((x) => x.Type === 'Subtitle').map((a) => a.DisplayTitle ?? a.Language ?? '').filter(Boolean),
-      ...(langStreams.length ? { audioLangCodes: [...new Set(audio.map((a) => lang2(a.Language ?? undefined)).filter((c) => c && c !== 'und'))], subtitleLangCodes: [...new Set(langStreams.filter((x) => x.Type === 'Subtitle').map((a) => lang2(a.Language ?? undefined)).filter((c) => c && c !== 'und'))] } : {}),
+      // a dialect / variant the track names stays itself (Mandarin and Cantonese are two choices, never one "Chinese")
+      ...(langStreams.length ? { audioLangCodes: [...new Set(audio.map((a) => streamLang(a, 'audio')).filter((c) => c && c !== 'und'))], subtitleLangCodes: [...new Set(langStreams.filter((x) => x.Type === 'Subtitle').map((a) => streamLang(a, 'sub')).filter((c) => c && c !== 'und'))] } : {}),
       source: src ? { container: (src.Container ?? '').toUpperCase(), video: video?.DisplayTitle ?? '', audio: audio[0]?.DisplayTitle ?? '', sizeGb: src.Size ? Math.round(src.Size / 1e8) / 10 : undefined, bitrateMbps: src.Bitrate ? Math.round(src.Bitrate / 1e5) / 10 : undefined, path: src.Path ?? undefined } : undefined,
       extras: (jfItem?.LocalTrailerCount ?? 0) > 0 ? [{ id: `${base.id}-trailer`, title: 'Trailer', kind: 'Trailer', runtimeMin: 2 }] : [],
       lanes: base.kind === 'movie' ? await this.lanesFor(s, base, jfItem, mediaInfo, pid.src === 'tmdb' ? TmdbIndex.key(pid.kind, pid.tmdbId) : undefined) : undefined,
@@ -4530,4 +4532,9 @@ export function withParam(url: string, key: string, value: string | number): str
   const [path, qs = ''] = url.split('?');
   const rest = qs.split('&').filter((kv) => kv && kv.split('=')[0].toLowerCase() !== key.toLowerCase());
   return `${path}?${[...rest, `${key}=${value}`].join('&')}`;
+}
+
+/** a track's language for the title menu: its dialect / variant code when the tag or title names one ('zh-yue'), else the plain 2-letter code */
+function streamLang(x: { Language?: string | null; Title?: string | null; DisplayTitle?: string | null }, kind: 'audio' | 'sub'): string {
+  return trackVariant(x.Language, [x.Title, x.DisplayTitle].filter(Boolean).join(' '), kind) ?? lang2(x.Language ?? undefined);
 }

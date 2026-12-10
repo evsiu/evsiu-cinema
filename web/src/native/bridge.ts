@@ -302,7 +302,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   } else if (s.ephemeral) return decline();
   const eff = effectivePrefs(source.getSettings(), s.titleId);
   const startAudio = s.audioTracks.find((a) => a.index === s.audioChoice?.index) ?? s.audioTracks.find((a) => a.isDefault) ?? s.audioTracks[0];
-  const lang = subtitleLangFor(eff, source.getSettings(), startAudio?.language, s.originalLanguage);
+  const lang = subtitleLangFor(eff, source.getSettings(), startAudio?.variant ?? startAudio?.language, s.originalLanguage);
   const ads = s.live ? nativeAds(source.getSettings(), opts?.ads) : nativeVodAds(source.getSettings(), opts?.ads);
   const spec = {
     v: 1,
@@ -323,7 +323,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     subtitleTracks: s.subtitleTracks.map(absTrack),
     audioIndex: s.audioChoice?.index,
     // the web player's default: a full track in the subtitle language (the original-language rule: only when the audio isn't in your language), else off
-    subtitleIndex: startSubtitleTrack(s.subtitleTracks, lang, startAudio?.language),
+    subtitleIndex: startSubtitleTrack(s.subtitleTracks, lang, startAudio?.variant ?? startAudio?.language),
     segments: s.segments,
     next: s.next ? { titleId: s.next.titleId, episodeId: s.next.episodeId, label: s.next.label } : undefined,
     // the web player asks only when Settings say so and not when arriving by Next / autoplay / Start over

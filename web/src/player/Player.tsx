@@ -845,7 +845,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // the track the BFF chose (best this device plays, in the profile's language) — Jellyfin's default track otherwise
   const [audio, setAudio] = useState<number>(session.audioChoice?.index ?? session.audioTracks.find((a) => lang3(a.language) === lang3(prefs.audioLang))?.index ?? session.audioTracks.find((a) => a.isDefault)?.index ?? session.audioTracks[0]?.index ?? 0);
   // subtitles follow the audio that actually plays: in your language only when that audio isn't (a release without the original track: none)
-  const [sub, setSub] = useState<number>(() => startSubtitleTrack(session.subtitleTracks, subtitleLangFor(prefs, settings, session.audioTracks.find((a) => a.index === audio)?.language, session.originalLanguage), session.audioTracks.find((a) => a.index === audio)?.language));
+  const [sub, setSub] = useState<number>(() => {
+    const heard = session.audioTracks.find((a) => a.index === audio);
+    return startSubtitleTrack(session.subtitleTracks, subtitleLangFor(prefs, settings, heard?.variant ?? heard?.language, session.originalLanguage), heard?.variant ?? heard?.language);
+  });
   const [rate, setRate] = useState(1);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [stillWatching, setStillWatching] = useState(false);
