@@ -183,3 +183,37 @@ html.layout-tv .search-page .search-recent .chips {
     margin: -1rem auto 1.8rem;
   }
 }
+
+/* ---------- TV keyboard languages: the language key and the candidate row (Chinese / Japanese) ---------- */
+.osk-grid .osk-row { order: 2; }
+.osk-grid .osk-acts { order: 0; }
+.osk-grid .osk-cands { order: 1; }
+.osk-grid .osk-cands {
+  display: flex;
+  gap: 0.3rem;
+  min-height: 2.7rem;
+  margin-bottom: 0.3rem;
+}
+.osk-cands .osk-key {
+  flex: 1 1 auto;
+  min-width: 2.7rem;
+  padding: 0 0.5rem;
+  font-family: var(--font-ui);
+  font-weight: 400;
+  font-size: 1.3rem;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.06);
+}
+.osk-cands .osk-key:first-child {
+  color: var(--ink);
+}
+.osk-key.osk-lang {
+  font-family: var(--font-ui);
+  font-size: 1.1rem;
+  font-weight: 500;
+  color: var(--ink1);
+}
+.osk-ko .osk-key {
+  font-family: var(--font-ui);
+  font-size: 1.3rem;
+}

@@ -59,7 +59,7 @@ test('TV: the search grid keyboard: ←/→ walk a row, ↑/↓ keep the column,
   expect(col).toEqual(['kb-l', 'kb-r', 'kb-x', 'kb-4', 'kb-0']);
   // up through the letters to the action row and back down to the same column
   for (let i = 0; i < 6; i++) await press(page, 'ArrowUp');
-  expect(await focused(page)).toMatch(/^kb-(clear|mic)$/);
+  expect(await focused(page)).toMatch(/^kb-(clear|lang|mic)$/);
   expect(await press(page, 'ArrowDown')).toBe('kb-f');
   await press(page, 'ArrowLeft');
   expect(await press(page, 'ArrowDown')).toBe('kb-k');

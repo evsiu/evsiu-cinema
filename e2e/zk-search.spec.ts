@@ -115,3 +115,31 @@ test('TV: the Movies search field opens the grid keyboard on the Search page, li
   await expect(page.getByTestId('search-keyboard')).toBeVisible();
   await expect(page).toHaveURL(/\/search\?in=movie/);
 });
+
+// 10 Dec (Edison: switch the TV keyboard to other languages, Chinese included): the language key cycles EN / 简 / 繁 / あ / 한
+test('TV keyboard languages: pinyin picks a character, Hangul builds syllables, the choice is remembered', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/search?layout=tv');
+  await expect(page.getByTestId('kb-lang')).toHaveText('EN');
+  const tap = async (k: string) => {
+    await page.evaluate((key) => (window as unknown as { __evsiuNav: { setFocus: (k: string) => void } }).__evsiuNav.setFocus(key), `KEY-${k}`);
+    await page.waitForTimeout(60);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(60);
+  };
+  await tap('lang');
+  await expect(page.getByTestId('kb-lang')).toHaveText('简');
+  for (const k of 'ai') await tap(k);
+  await expect(page.getByTestId('search-input')).toHaveValue('ai'); // still composing
+  await expect(page.getByTestId('kb-cand-0')).toHaveText('爱');
+  await tap('cand-0');
+  await expect(page.getByTestId('search-input')).toHaveValue('爱');
+  await expect(page.getByTestId('kb-cand-0')).toHaveCount(0);
+  await tap('clear');
+  for (let i = 0; i < 3; i++) await tap('lang'); // 繁, あ, 한
+  await expect(page.getByTestId('kb-lang')).toHaveText('한');
+  for (const k of 'ㅎㅏㄴㄱㅜㄱ') await tap(k);
+  await expect(page.getByTestId('search-input')).toHaveValue('한국');
+  await page.reload();
+  await expect(page.getByTestId('kb-lang')).toHaveText('한');
+});

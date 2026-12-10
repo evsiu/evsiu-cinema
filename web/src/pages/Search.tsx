@@ -58,6 +58,8 @@ export default function SearchPage() {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [recent, setRecent] = useState(source.recentSearches());
   const [listening, setListening] = useState(false);
+  // TV keyboard: pinyin / romaji still being composed (not searched yet), shown after the query in the field
+  const [composing, setComposing] = useState('');
   const topRef = useRef<HTMLDivElement>(null);
   // arriving from a page's own search field mid-word (Browse, Sports, a page with nothing that matched): the field here takes
   // the next key, caret after the words already typed, so typing just carries on (web / phone; TV uses the grid keyboard)
@@ -177,7 +179,8 @@ export default function SearchPage() {
           <Icon name="search" size={26} />
           <input
             ref={inputRef}
-            value={q}
+            value={q + composing}
+            readOnly={!!composing}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && remember()}
             placeholder={scope === 'movie' ? 'Search movies' : scope === 'show' ? 'Search TV shows' : scope === 'live' ? 'Search live channels' : scope === 'people' ? 'Search actors, directors, writers, composers' : isTvLayout() ? 'Search' : 'Shows, Movies, People, “90s sci-fi”'}
@@ -193,7 +196,7 @@ export default function SearchPage() {
             </button>
           )}
         </label></LineBeam>
-        <GridKeyboard setQ={setQ} voice={SR ? voice : undefined} listening={listening} />
+        <GridKeyboard setQ={setQ} voice={SR ? voice : undefined} listening={listening} onCompose={setComposing} />
       </div>
       <div className="search-layout" data-nav-lane="">
         {!q && (
