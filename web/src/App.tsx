@@ -16,12 +16,11 @@ import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBac
 import { commitRoute, installPositionMemory, prepareRoute, resetPositions } from './nav/restore';
 import { PartyPage, ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
-import { KindPage } from './pages/Kind';
 import { registerChunk } from './data/pages';
 import { recoverFromStaleChunk, UPDATE_EVENT } from './app/updateCheck';
 
-// Code-split everything that isn't on the first-paint path (Home / Movies / TV / service pages and the profile
-// picker stay in the entry chunk). Round 9: every split route is a `route()` — once its chunk has loaded (idle prefetch
+// Code-split everything that isn't on the first-paint path (Home and the profile picker stay in the entry chunk; Movies / TV
+// split off to keep the 250 KB first-load budget and are prefetched right after Home settles). Round 9: every split route is a `route()` — once its chunk has loaded (idle prefetch
 // after Home settles, or a focus / hover dwell on the card, sidebar item or tab that leads there) it renders in the same
 // frame, without a Suspense fallback; and navigations run as transitions (router future flag below), so a route whose
 // chunk is still on the way keeps the previous page on screen instead of flashing a spinner.
@@ -73,6 +72,7 @@ const BrowsePage = route(loadBrowse, 'BrowsePage');
 const PersonPage = route(loadPerson, 'PersonPage');
 const ServicePageView = route(loadService, 'ServicePageView');
 const BrandPageView = route(loadBrand, 'BrandPageView');
+const KindPage = route<{ kind: 'movie' | 'show' }>(() => import('./pages/Kind'), 'KindPage');
 const GenrePage = route(loadMisc, 'GenrePage');
 const loadCollections = () => import('./components/SeasonalHub');
 const CollectionsHubPage = route(loadCollections, 'CollectionsHubPage');
@@ -100,6 +100,8 @@ const SetupPage = route(() => import('./pages/SetupPage'), 'SetupPage');
 
 // focus / hover dwell on a sidebar item or tab (data/pages.ts prefetchPage) also warms the route's chunk
 registerChunk('/search', SearchPage.preload);
+registerChunk('/movies', KindPage.preload);
+registerChunk('/shows', KindPage.preload);
 registerChunk('/theme', ThemePage.preload);
 registerChunk('/settings', SettingsPage.preload);
 registerChunk('/live', LivePage.preload);
@@ -116,7 +118,8 @@ registerChunk('/profiles/', ProfileEditorPage.preload);
 registerChunk('/multiview', MultiviewPage.preload);
 
 export function prefetchChunks(): void {
-  // the screens most often opened next: a title, the player, the misc pages (My List / Sports), search, settings
+  // the screens most often opened next: Movies / TV, a title, the player, the misc pages (My List / Sports), search, settings
+  void KindPage.preload().catch(() => {});
   void TitlePage.preload().catch(() => {});
   void PlayerPage.preload().catch(() => {});
   void MyListPage.preload().catch(() => {});

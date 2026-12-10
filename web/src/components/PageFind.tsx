@@ -28,7 +28,7 @@ export interface PageFindProps {
   tvOpens?: 'movie' | 'show' | 'live' | 'all';
 }
 
-const searchUrl = (q: string, scope?: string) => `/search?${new URLSearchParams({ ...(q ? { q } : {}), ...(scope && scope !== 'all' ? { in: scope } : {}) })}`;
+const searchUrl = (q: string, scope?: string) => `/search?q=${encodeURIComponent(q)}${scope && scope !== 'all' ? `&in=${scope}` : ''}`;
 
 export function PageFind({ value, onChange, placeholder, focusKey = 'PAGE-FIND', testId = 'page-find', scope, global, jumpAfterMs = 600, tvOpens }: PageFindProps) {
   const input = useRef<HTMLInputElement>(null);
@@ -37,12 +37,13 @@ export function PageFind({ value, onChange, placeholder, focusKey = 'PAGE-FIND',
   // only words typed here, on this visit, jump: coming Back to the page with its old words must not bounce to Search again
   const typed = useRef(false);
   const jumped = useRef(false);
-  const jump = typed.current && !!q && (!!scope || !!global);
+  const go = (replace?: boolean) => nav(searchUrl(q, scope), { replace, state: { typing: true } });
+  const jump = typed.current && q && (scope || global);
   useEffect(() => {
     if (!jump) return;
     // letters typed while the Search page is still loading update that same history entry (one Back returns here)
     const t = setTimeout(() => {
-      nav(searchUrl(q, scope), { replace: jumped.current, state: { typing: document.activeElement === input.current } });
+      go(jumped.current);
       jumped.current = true;
     }, jumpAfterMs);
     return () => clearTimeout(t);
@@ -62,7 +63,7 @@ export function PageFind({ value, onChange, placeholder, focusKey = 'PAGE-FIND',
         enterKeyHint="search"
         onChange={(e) => ((typed.current = true), onChange(e.target.value))}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (scope || global) && q) nav(searchUrl(q, scope), { state: { typing: true } });
+          if (e.key === 'Enter' && (scope || global) && q) go();
           else if (e.key === 'Escape') (onChange(''), input.current?.blur());
           e.stopPropagation(); // typing: the D-pad engine must not move focus
         }}
