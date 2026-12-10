@@ -419,6 +419,58 @@ test('Watch party on a TV: its lobby shows the QR, a phone scans it to be the re
   await expect.poll(async () => (await tvCommands(tv)).some((c) => c.cmd === 'pause'), { timeout: 10_000 }).toBe(true);
 });
 
+test('two homes, both on TVs, two phones each: one party of six, any phone controls both TVs, chat reaches every phone', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const tvA = await tvHome(browser, HOMES[0]);
+  const tvB = await tvHome(browser, HOMES[1]);
+  const phonesA = [await home(browser, HOMES[0]), await home(browser, HOMES[0])];
+  const phonesB = [await home(browser, HOMES[1]), await home(browser, HOMES[1])];
+  const specOf = async (tv: Page) => {
+    await expect.poll(() => tv.evaluate(() => (window as unknown as { __specs: string[] }).__specs.length), { timeout: 20_000 }).toBeGreaterThan(0);
+    return JSON.parse(await tv.evaluate(() => (window as unknown as { __specs: string[] }).__specs.at(-1)!)) as { party?: boolean; titleId: string; startSec: number };
+  };
+  // home A's TV starts the party from the title page lobby
+  await tvA.goto('/title/movie/m-meridian?layout=tv');
+  await tvA.getByTestId('title-party').click();
+  await expect(tvA.getByTestId('party-host-qr')).toBeVisible({ timeout: 15_000 });
+  const code = await tvA.evaluate(() => (window as unknown as { __evsiuParty: { current: { code: string } } }).__evsiuParty.current.code);
+  // both of home A's phones scan its QR (A's server); both of home B's phones open the link on B's server, as remotes
+  for (const [ph, i] of [...phonesA, ...phonesB].map((p, n) => [p, n] as const)) {
+    await ph.goto(`/together/join?remote=1#${code}`);
+    await ph.getByTestId('party-join-go').click();
+    await expect(ph, `phone ${i}`).toHaveURL(/\/together\/remote/, { timeout: 15_000 });
+  }
+  await tvA.getByTestId('party-host-start').click();
+  const sA = await specOf(tvA);
+  expect(sA).toMatchObject({ party: true, titleId: 'm-meridian' });
+  await tvEvent(tvA, { type: 'start', positionSec: sA.startSec });
+  await tvEvent(tvA, { type: 'party', act: 'pos', positionSec: sA.startSec + 2, playing: true });
+  // home B's TV joins with the same link and plays it on its own player
+  await tvB.goto(`/together/join#${code}`);
+  await tvB.getByTestId('party-join-go').click();
+  const sB = await specOf(tvB);
+  expect(sB).toMatchObject({ party: true, titleId: 'm-meridian' });
+  await tvEvent(tvB, { type: 'start', positionSec: sB.startSec });
+  for (const ph of [...phonesA, ...phonesB]) await expect(ph.getByTestId('party-remote-status')).toContainText('Party · 6', { timeout: 30_000 });
+  await expect.poll(async () => (await tvCommands(tvB)).some((c) => c.cmd === 'status' && c.text === 'Party · 6'), { timeout: 20_000 }).toBe(true);
+
+  // a phone in home B pauses: both TVs are told to pause, every phone shows Play
+  await expect(phonesB[1].getByTestId('party-remote-play')).toHaveText('Pause', { timeout: 10_000 });
+  await phonesB[1].getByTestId('party-remote-play').click();
+  for (const tv of [tvA, tvB]) await expect.poll(async () => (await tvCommands(tv)).some((c) => c.cmd === 'pause'), { timeout: 10_000 }).toBe(true);
+  await tvEvent(tvA, { type: 'party', act: 'pos', positionSec: sA.startSec + 3, playing: false });
+  for (const ph of [...phonesA, ...phonesB]) await expect(ph.getByTestId('party-remote-play')).toHaveText('Play', { timeout: 10_000 });
+  // a phone in home A plays again: both TVs are told to play
+  const playsBefore = await Promise.all([tvA, tvB].map(async (tv) => (await tvCommands(tv)).filter((c) => c.cmd === 'play').length));
+  await phonesA[0].getByTestId('party-remote-play').click();
+  for (const [n, tv] of [tvA, tvB].entries()) await expect.poll(async () => (await tvCommands(tv)).filter((c) => c.cmd === 'play').length, { timeout: 10_000 }).toBeGreaterThan(playsBefore[n]);
+  // chat typed on a phone in home A shows on every other phone (and never over either TV's picture)
+  await phonesA[1].getByTestId('party-input').fill('six of us');
+  await phonesA[1].getByTestId('party-input').press('Enter');
+  for (const ph of [phonesA[0], ...phonesB]) await expect(ph.getByTestId('party-chat')).toContainText('six of us', { timeout: 10_000 });
+  for (const tv of [tvA, tvB]) expect((await tvCommands(tv)).some((c) => c.cmd === 'line' && c.text === 'six of us')).toBe(false);
+});
+
 test('a party on another relay: the join page says so, and the admin can switch this server to it', async ({ browser }) => {
   const b = await home(browser, HOMES[1]);
   const inv = { v: 1, r: 'wss://relay.friend.example', i: 'a'.repeat(22), k: 'b'.repeat(43), t: { kind: 'movie', id: 'm-meridian', name: 'The Long Meridian' }, h: 'Sam', x: Date.now() + 3_600_000 };
