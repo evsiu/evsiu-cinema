@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_DOWNLOAD_POLICY as P, estimateBytes, expiryAfterPlay, formatRemaining, isExpired, issueExpiry, policyFromEnv, renewedExpiry, toView, type DownloadRecord } from '../../shared/downloads';
+import { DEFAULT_DOWNLOAD_POLICY as P, defaultQualityFor, estimateBytes, expiryLine, pickAfterPlayHours, pickKeepDays, policyFor, wantsRenew, expiryAfterPlay, formatRemaining, isExpired, issueExpiry, policyFromEnv, renewedExpiry, toView, type DownloadRecord } from '../../shared/downloads';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -16,7 +16,30 @@ describe('download expiry', () => {
   it('renewing an unwatched copy resets the window but never passes the hard cap', () => {
     expect(renewedExpiry(rec(), 10 * DAY)).toBe(24 * DAY);
     expect(renewedExpiry(rec(), 20 * DAY)).toBeNull(); // already expired
-    expect(renewedExpiry(rec({ expiresAt: 25 * DAY }), 20 * DAY)).toBe(30 * DAY); // capped at issue + 30 d
+    expect(renewedExpiry(rec({ expiresAt: 75 * DAY }), 70 * DAY)).toBe(84 * DAY);
+    expect(renewedExpiry(rec({ expiresAt: 85 * DAY }), 84 * DAY)).toBe(90 * DAY); // capped at issue + 90 d
+  });
+  it('each copy lives by the window the profile chose', () => {
+    expect(policyFor({ keepDays: 30, afterPlayHours: 168 }).unstartedDays).toBe(30);
+    expect(policyFor({ keepDays: 30, afterPlayHours: 168 }).afterPlayHours).toBe(168);
+    expect(policyFor({}).unstartedDays).toBe(14);
+    expect(expiryAfterPlay({ expiresAt: 30 * DAY, firstPlayedAt: DAY }, DAY, policyFor({ afterPlayHours: 168 }))).toBe(8 * DAY);
+    expect(pickKeepDays(30)).toBe(30);
+    expect(pickKeepDays(999)).toBeUndefined();
+    expect(pickAfterPlayHours('168')).toBe(168);
+    expect(pickAfterPlayHours(5)).toBeUndefined();
+  });
+  it('renews an unwatched copy only after a day of its window is used', () => {
+    expect(wantsRenew(rec(), 12 * HOUR)).toBe(false);
+    expect(wantsRenew(rec(), 2 * DAY)).toBe(true);
+    expect(wantsRenew(rec({ firstPlayedAt: DAY }), 2 * DAY)).toBe(false);
+    expect(wantsRenew(rec(), 15 * DAY)).toBe(false);
+  });
+  it('device default quality and the expiry line', () => {
+    expect(defaultQualityFor({ phone: true })).toBe('standard');
+    expect(defaultQualityFor({})).toBe('high');
+    expect(defaultQualityFor({ saveData: true })).toBe('small');
+    expect(expiryLine(14, 48)).toMatch(/^Expires 14 days after you save it, or 2 days after you start watching\./);
   });
   it('a watched copy cannot be renewed', () => expect(renewedExpiry(rec({ firstPlayedAt: 1 }), 2)).toBeNull());
   it('expired / revoked', () => {

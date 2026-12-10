@@ -7,6 +7,7 @@ import { Icon } from '../components/Icon';
 import { Focusable, useBackHandler } from '../nav/spatial';
 import { attachStream } from '../player/hls';
 import { fmtBytes, getEngine, supportsDownloads } from './index';
+import { nativeDownloads } from '../native/bridge';
 import { dlUrl, type LocalDownload } from './store';
 
 /** the local list, live (re-renders on engine events; expiry is swept on mount and every minute) */
@@ -37,6 +38,38 @@ export { fmtBytes };
 /** Plays a local copy: hls.js on the service worker's /_dl/ files, a local resume point, the first Play starts the short clock. */
 export function OfflinePlayer({ d, onClose, engine }: { d: LocalDownload; onClose: () => void; engine?: DownloadEngine }) {
   const app = useOptionalApp();
+  if (d.entry === 'native') return <NativeOfflinePlay d={d} onClose={onClose} engine={engine ?? getEngine(app!.source)} />;
+  return <WebOfflinePlayer d={d} onClose={onClose} engine={engine} app={app} />;
+}
+
+/** a copy the TV app saved: its native player plays it from the app's own storage; the resume spot comes back with its events */
+function NativeOfflinePlay({ d, onClose, engine }: { d: LocalDownload; onClose: () => void; engine: DownloadEngine }) {
+  useEffect(() => {
+    void (async () => {
+      const l = (await engine.markPlayed(d.rec.id)) ?? d;
+      const w = window as unknown as { __evsiuNativeEvent?: (json: string) => void };
+      const sid = `offline-${d.rec.id}`;
+      const ok = nativeDownloads()?.play(d.rec.id);
+      if (ok) {
+        w.__evsiuNativeEvent = (json: string) => {
+          try {
+            const e = JSON.parse(json) as { type: string; playSessionId: string; positionSec: number };
+            if (e.playSessionId !== sid) return;
+            if (e.type === 'progress' || e.type === 'pause' || e.type === 'stop') void engine.savePosition(l.rec.id, e.positionSec > l.durationSec - 90 ? 0 : e.positionSec);
+            if (e.type === 'ended') void engine.savePosition(l.rec.id, 0);
+            if (e.type === 'closed') delete w.__evsiuNativeEvent;
+          } catch {
+            /* not ours */
+          }
+        };
+      }
+      onClose();
+    })();
+  }, [d.rec.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
+function WebOfflinePlayer({ d, onClose, engine, app }: { d: LocalDownload; onClose: () => void; engine?: DownloadEngine; app: ReturnType<typeof useApp> | null }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [err, setErr] = useState<string | null>(null);
   const [subIdx, setSubIdx] = useState(-1);

@@ -164,6 +164,8 @@ export interface TitleSummary {
   leavingOn?: string;
   addedOn?: string;
   language?: string;
+  /** the title in its own language when it differs ("La casa de papel" for Money Heist): search finds it by either */
+  originalTitle?: string;
   collection?: string;
   studio?: string;
   /** title logo art (TMDB logos); the UI falls back to the title in Jost Light */
@@ -317,6 +319,10 @@ export interface PersonCredit {
   /** TMDB department of a crew credit (Sound, Camera ...) */
   tmdbDepartment?: string;
   cls?: import('./people').CreditClass;
+  /** the year of this person's credit (TV: their first episode, not the year the show began); absent on older servers */
+  year?: number;
+  /** not out yet: a future date, or announced with no date */
+  upcoming?: boolean;
 }
 
 /** someone who keeps turning up next to this person in titles on the NAS */
@@ -1190,6 +1196,10 @@ export interface Settings {
    * and odds. `perSport` overrides `liveOverlay` for one league ("nba" → "events"). Hide-by-exclusion: a stat group added later shows by default.
    */
   sportsView?: SportsViewPrefs;
+  /** Settings › Downloads: a saved copy expires this many days after it is saved (7 / 14 / 30; unwatched ones renew when online) */
+  downloadKeepDays?: number;
+  /** … or this many hours after you first press Play (48 / 168), whichever comes first */
+  downloadAfterPlayHours?: number;
   /** MockSource only: simulated connection */
   mockLine: LineProfile;
   defaultLane: Lane;
@@ -1461,6 +1471,8 @@ export const DEFAULT_SETTINGS: Settings = {
   mockLine: 'median',
   defaultLane: 'now',
   seasonalDecor: true,
+  downloadKeepDays: 14,
+  downloadAfterPlayHours: 48,
   ads: false,
   adsOverLive: true,
   adsPre: 1,

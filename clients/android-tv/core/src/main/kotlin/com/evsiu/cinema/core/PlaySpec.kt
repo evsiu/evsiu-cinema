@@ -140,6 +140,8 @@ data class PlaySpec(
     val ads: AdsSpec? = null,
     /** a watch party is on ("party:1"): report the viewer's play/pause/seek, apply the party's, show its chat (core/Party.kt) */
     val party: Boolean = false,
+    /** a saved copy played with no network (OfflineDownloads): its id; the player reads only the download cache and keeps the resume spot itself */
+    val offlineId: String? = null,
 ) {
     val isLive: Boolean get() = live != null
     val isHls: Boolean get() = protocol == "hls" || url.contains(".m3u8")
@@ -208,6 +210,7 @@ data class PlaySpec(
                 live = LiveSpec.parse(o["live"].obj()),
                 ads = AdsSpec.parse(o["ads"].obj()),
                 party = o.bool("party") ?: false,
+                offlineId = o.str("offline")?.takeIf { OfflineCopy.SAFE_ID.matches(it) },
                 prefs = if (pp == null) PlayPrefs() else PlayPrefs(
                     flow = pp.bool("flow") ?: false,
                     autoplayNext = pp.bool("autoplayNext") ?: true,

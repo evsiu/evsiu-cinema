@@ -45,12 +45,12 @@ test('movie page: Download -> confirm panel (size, free space) -> downloading ->
   await expect(page.getByTestId('dl-ring')).toBeVisible();
   await expect(btn).toContainText('Downloaded', { timeout: 20_000 });
   await btn.click();
-  await expect(page.getByTestId('dl-manage-note')).toContainText('Nothing is kept on the NAS');
+  await expect(page.getByTestId('dl-manage-note')).toContainText('Expires 14 days after you save it');
   await page.getByTestId('dl-remove').click();
   await expect(btn).toContainText(/^\s*Download\s*$/);
 });
 
-test('show page: per-episode icon, Download menu with season / all, confirm shows count + size + free', async ({ page }) => {
+test('show page: per-episode icon, Download menu with every season / all, confirm shows count + size + free', async ({ page }) => {
   await disk(page, 5e9, 500e9);
   await signIn(page);
   await page.goto('/title/show/s-lowtide');
@@ -58,11 +58,11 @@ test('show page: per-episode icon, Download menu with season / all, confirm show
   const icon = page.getByTestId('ep-download-1-1');
   await expect(icon).toBeVisible();
   await page.getByTestId('dl-menu').click();
-  await expect(page.getByTestId('dl-menu-season')).toBeVisible();
+  await expect(page.getByTestId('dl-menu-season-1')).toBeVisible();
   await expect(page.getByTestId('dl-menu-all')).toBeVisible();
   await page.evaluate(() => document.querySelector('[data-testid="section-episodes"]')?.scrollIntoView({ block: 'start' }));
   await shot(page, 'show-menu');
-  await page.getByTestId('dl-menu-season').click();
+  await page.getByTestId('dl-menu-season-1').click();
   await expect(page.getByTestId('dl-count')).toContainText(/\d+ episodes?/);
   await expect(page.getByTestId('dl-size')).toContainText(/GB|MB/);
   await expect(page.getByTestId('dl-free')).not.toHaveText('…');
@@ -100,9 +100,37 @@ test('the storage guard refuses a download that would not leave the reserve free
   await signIn(page);
   await page.goto('/title/movie/m-glasshouse');
   await page.getByTestId('title-download').click();
-  await expect(page.getByTestId('dl-refuse')).toContainText(/only .* free on this device/);
+  await expect(page.getByTestId('dl-refuse')).toContainText(/Not enough space\. This needs about .* is available/);
   await expect(page.getByTestId('dl-start')).toHaveClass(/disabled/);
   await page.getByTestId('dl-start').click({ force: true });
   await expect(page.getByTestId('dl-ring')).toHaveCount(0);
+  // even the smallest size would not fit: no smaller size is offered
+  await expect(page.getByTestId('dl-smaller')).toHaveCount(0);
   await shot(page, 'refuse');
+});
+
+test('out of space: a smaller size that fits is offered, and only used when chosen', async ({ page }) => {
+  await disk(page, 1e9, 5e9); // 4 GB free, 1 GB reserve: High (about 5 GB) does not fit, Standard does
+  await signIn(page);
+  await page.goto('/title/movie/m-glasshouse');
+  await page.getByTestId('title-download').click();
+  await page.getByTestId('dl-q-high').click();
+  await expect(page.getByTestId('dl-refuse')).toBeVisible();
+  await expect(page.getByTestId('dl-smaller')).toContainText(/Use Standard/);
+  await expect(page.getByTestId('dl-ring')).toHaveCount(0); // nothing started by itself
+  await shot(page, 'smaller-offer');
+  await page.getByTestId('dl-smaller').click();
+  await expect(page.getByTestId('title-download')).toContainText('Downloaded', { timeout: 20_000 });
+});
+
+test('Settings › Downloads sets the expiry the Download panel shows', async ({ page }) => {
+  await disk(page, 5e9, 500e9);
+  await signIn(page);
+  await page.goto('/settings');
+  const row = page.getByTestId('setting-downloadKeepDays');
+  await expect(row).toBeVisible();
+  await row.click();
+  await page.goto('/title/movie/m-glasshouse');
+  await page.getByTestId('title-download').click();
+  await expect(page.getByTestId('dl-expiry')).toContainText(/Expires 30 days after you save it/);
 });

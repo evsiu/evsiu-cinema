@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // Watch party across homes: the one party this browser is in, outliving players (the next episode stays in it) and
 // pages. The player attaches itself as the party's player; the chat panel and the Watch together panel read from here.
 import { API, type ConfigResponse } from '../../../shared/api';

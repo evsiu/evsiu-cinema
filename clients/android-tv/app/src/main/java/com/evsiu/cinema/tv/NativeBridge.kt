@@ -4,6 +4,8 @@ import android.content.Intent
 import android.webkit.JavascriptInterface
 import com.evsiu.cinema.core.PlaySpec
 import com.evsiu.cinema.core.SoundOutput
+import com.evsiu.cinema.core.obj
+import com.evsiu.cinema.core.str
 
 /**
  * `window.evsiuNative` — the JavaScript bridge the web app (web/src/native/bridge.ts) talks to.
@@ -21,6 +23,12 @@ import com.evsiu.cinema.core.SoundOutput
  *   soundOutput(): string       Soundbar audio as JSON {"choice":"auto|best|dd|pcm","fallback":bool} ("sound:1"; web Settings > This TV)
  *   setSoundOutput(choice)      pick it; clears the automatic step-down, applies from the next play
  *   checkForUpdates(): void     open the update check ("update:1"; web Settings > This TV)
+ *   dlStart(json): string       offline downloads ("dl:1", OfflineDownloads.kt): save a copy into the app's own storage; "" or "space" / "bad"
+ *   dlState(id): string         {"state":"queued|downloading|done|failed|space|missing","progress","bytes"}
+ *   dlPause(id) / dlRemove(id)  stop a running copy (its saved part is kept) / delete a copy and its files
+ *   dlUpdate(json)              the web app's newer view of a copy (renewed online, first played elsewhere)
+ *   dlStorage(): string         {"free","used","total","reserve"} in bytes: the disk's real free space
+ *   dlPlay(json): boolean       play a saved copy in the native player with no network ({"id","startSec"}); false = not playable
  *
  * Events flow back as `window.__evsiuNativeEvent(json)` (see PlayerHub / MainActivity). Only pages from the chosen
  * server are ever loaded into the WebView (MainActivity refuses other origins), so only that app sees this object.
@@ -37,7 +45,7 @@ class NativeBridge(private val activity: MainActivity) {
          * sound / update: Soundbar audio and Check for updates rows in the web Settings page (hidden when absent).
          * party: watch parties in the native player (the web app hands a party title over only when this flag is present).
          */
-        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1,sound:1,update:1,party:1"
+        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1,sound:1,update:1,dl:1,party:1"
         private val SOUND_CHOICES = setOf("auto", "best", "dd", "pcm")
     }
 
@@ -124,6 +132,33 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun checkForUpdates() {
         activity.runOnUiThread { activity.openUpdates(forceCheck = true) }
+    }
+
+    @JavascriptInterface
+    fun dlStart(json: String): String = OfflineDownloads.start(activity, json)
+
+    @JavascriptInterface
+    fun dlState(id: String): String = OfflineDownloads.state(activity, id)
+
+    @JavascriptInterface
+    fun dlPause(id: String) = OfflineDownloads.pause(activity, id)
+
+    @JavascriptInterface
+    fun dlRemove(id: String) = OfflineDownloads.remove(activity, id)
+
+    @JavascriptInterface
+    fun dlUpdate(json: String) = OfflineDownloads.update(activity, json)
+
+    @JavascriptInterface
+    fun dlStorage(): String = OfflineDownloads.storage(activity)
+
+    @JavascriptInterface
+    fun dlPlay(json: String): Boolean {
+        val o = try { com.evsiu.cinema.core.Json.parse(json).obj() } catch (_: IllegalArgumentException) { null } ?: return false
+        val id = o.str("id") ?: return false
+        if (OfflineDownloads.beginPlay(activity, id) == null) return false
+        activity.runOnUiThread { activity.playOffline(id) }
+        return true
     }
 
     @JavascriptInterface

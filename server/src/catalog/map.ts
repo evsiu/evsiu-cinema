@@ -115,6 +115,10 @@ export function fromSeerr(r: SeerrMovieResult | SeerrTvResult | SeerrCredit, inL
     backdrop: tmdbImg('w1280', r.backdropPath) ?? fallback(id, name, 'backdrop'),
     availability,
     language: 'originalLanguage' in r ? r.originalLanguage : undefined,
+    ...((): { originalTitle?: string } => {
+      const o = ('originalTitle' in r && r.originalTitle) || ('originalName' in r && r.originalName) || undefined;
+      return o && o !== name ? { originalTitle: o } : {};
+    })(),
   };
 }
 

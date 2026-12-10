@@ -59,3 +59,29 @@ describe('POST /api/downloads guards', () => {
     expect((await app.inject({ method: 'GET', url: '/api/downloads' })).json().downloads[0].state).toBe('revoked');
   });
 });
+
+describe('expiry setting and carrying on a stopped download', () => {
+  it('a copy keeps the window the profile chose; anything else falls back to the server policy', async () => {
+    const { app } = await make({ id: 'u-edison', isKids: false });
+    const a = (await app.inject({ method: 'POST', url: '/api/downloads', payload: body({ keepDays: 7, afterPlayHours: 168 }) })).json().download;
+    expect(a.keepDays).toBe(7);
+    expect(a.afterPlayHours).toBe(168);
+    expect(a.expiresAt - a.issuedAt).toBe(7 * 86_400_000);
+    const b = (await app.inject({ method: 'POST', url: '/api/downloads', payload: body({ titleId: 'movie-2', keepDays: 365 }) })).json().download;
+    expect(b.keepDays).toBeUndefined();
+    expect(b.expiresAt - b.issuedAt).toBe(14 * 86_400_000);
+    const played = (await app.inject({ method: 'POST', url: `/api/downloads/${a.id}/played` })).json().download;
+    expect(played.expiresAt).toBe(Math.min(a.expiresAt, played.firstPlayedAt + 168 * 3_600_000));
+  });
+  it('a stopped copy gets a fresh stream; a finished or someone else’s copy does not', async () => {
+    const { app, as } = await make({ id: 'u-edison', isKids: false });
+    const a = (await app.inject({ method: 'POST', url: '/api/downloads', payload: body() })).json().download;
+    const r = await app.inject({ method: 'POST', url: `/api/downloads/${a.id}/session`, payload: {} });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().session.url).toBe('/x');
+    await app.inject({ method: 'POST', url: `/api/downloads/${a.id}/complete`, payload: { bytes: 10 } });
+    expect((await app.inject({ method: 'POST', url: `/api/downloads/${a.id}/session`, payload: {} })).statusCode).toBe(409);
+    as({ id: 'u-other', isKids: false });
+    expect((await app.inject({ method: 'POST', url: `/api/downloads/${a.id}/session`, payload: {} })).statusCode).toBe(404);
+  });
+});

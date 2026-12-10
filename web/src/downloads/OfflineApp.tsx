@@ -9,7 +9,7 @@ import { OfflinePlayer, remainingLabel } from './ui';
 const offline = (): Promise<never> => Promise.reject(new Error('offline'));
 export const offlineEngine = (): DownloadEngine =>
   new DownloadEngine({
-    api: { create: offline, complete: offline, failed: offline, played: offline, renew: offline, revoke: offline, list: offline },
+    api: { create: offline, session: offline, complete: offline, failed: offline, played: offline, renew: offline, revoke: offline, list: offline },
     meta: new IdbMeta(),
     files: new CacheFiles(),
     fetchText: offline,
