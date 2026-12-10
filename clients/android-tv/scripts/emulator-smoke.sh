@@ -16,6 +16,8 @@ mkdir -p "$OUT"
 fail=0
 shot() { adb exec-out screencap -p > "$OUT/$1.png" || true; }
 note() { echo "$*" | tee -a "$OUT/summary.txt"; }
+# the emulator itself can die (seen on the Google TV image): stop at once instead of every adb call failing or hanging
+alive() { [ "$(timeout 10 adb get-state 2>/dev/null)" = device ] || { note "FAIL: the emulator went away (its process died, not the app)"; adb logcat -d > "$OUT/logcat.txt" 2>/dev/null; exit 1; }; }
 crashed() { adb logcat -d -b crash 2>/dev/null | grep -q "$PKG"; }
 # what the screen says (the WebView's accessibility text), for the run's annotations: screenshots are artifacts only
 screen_text() {
@@ -40,9 +42,11 @@ fi
 # first run: the server screen, pre-filled with http://10.0.2.2:4319 (EVSIU_DEFAULT_SERVER)
 adb shell am start -W -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null
 sleep 6
+alive
 shot 1-setup
 adb shell input keyevent 66   # Enter in the address field = Connect
 sleep 12
+alive
 shot 2-after-connect
 top=$(adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | tr -d '\r')
 note "top after connect: $top"

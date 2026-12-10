@@ -35,8 +35,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "Google TV, Android 14", api: 34, tag: google-tv }
-          - { name: "Android TV 11 (Fire OS 8 level)", api: 30, tag: android-tv }
+          # the Google TV image's emulator process died with swiftshader_indirect as soon as the WebView drew (10 Dec): guest-side rendering
+          - { name: "Google TV, Android 14", api: 34, tag: google-tv, gpu: guest }
+          - { name: "Android TV 11 (Fire OS 8 level)", api: 30, tag: android-tv, gpu: swiftshader_indirect }
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -86,8 +87,8 @@ jobs:
           arch: ${{ steps.img.outputs.arch }}
           profile: tv_1080p
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash clients/android-tv/scripts/emulator-smoke.sh clients/android-tv/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/smoke"
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -memory 4096 -noaudio -no-boot-anim -camera-back none
+          script: timeout 900 bash clients/android-tv/scripts/emulator-smoke.sh clients/android-tv/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/smoke"
       - name: Summary
         if: always()
         run: |
