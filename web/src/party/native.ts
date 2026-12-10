@@ -6,7 +6,7 @@
 import type { NavigateFunction } from 'react-router-dom';
 import type { PartyTitle } from '../../../shared/party';
 import type { CinemaSource, PlaybackSession } from '../../../shared/types';
-import type { ChatLine, PartyPlayer } from './engine';
+import type { PartyPlayer } from './engine';
 import { partyHub, type PartyView } from './session';
 
 export interface NativePartyEvent {
@@ -24,11 +24,6 @@ export function statusText(v: PartyView): string {
   const n = Math.max(1, v.members.length);
   const extra = v.status === 'reconnecting' || v.status === 'connecting' ? ' · reconnecting' : v.waiting.length ? ` · waiting for ${v.waiting.join(', ')}` : '';
   return `Party · ${n}${extra}`;
-}
-
-/** what the TV shows of a chat line (it is drawn as plain text natively, never as markup) */
-export function lineCommand(l: ChatLine): { cmd: 'line'; name: string; text: string; sys: boolean; mine: boolean } {
-  return { cmd: 'line', name: l.name, text: l.text, sys: !!l.system, mine: !!l.mine };
 }
 
 /** the party's title for this session: the episode comes from the play route (`?episode=`) */
@@ -67,10 +62,14 @@ export function attachNative(o: {
 }): NativeParty {
   const now = o.now ?? Date.now;
   const mirror = { pos: o.session.startSec, playing: false, at: now() };
-  const set = (pos: number, playing: boolean) => {
+  const set = (pos: number, playing: boolean, reported = false) => {
+    const flip = playing !== mirror.playing;
     mirror.pos = pos;
     mirror.playing = playing;
     mirror.at = now();
+    // the TV's player started (or stopped) on its own, e.g. once its first picture is up: if it keeps the party's time,
+    // the others (a phone remote) hear it now, not at the next press
+    if (flip && reported) partyHub.engineRef?.restate();
   };
   const send = (c: object) => {
     try {
@@ -106,8 +105,8 @@ export function attachNative(o: {
     partyHub.attach(player);
   });
 
-  // party → TV: new chat lines and the status pill
-  let shown = new Set(partyHub.current.lines.map((l) => l.id));
+  // party → TV: the status pill, and a short note when someone else pauses / plays / skips. Chat never goes over the TV
+  // picture (Edison, 10 Dec): the phones in the party are its chat
   let pill = '';
   const paint = (v: PartyView) => {
     const text = statusText(v);
@@ -122,10 +121,6 @@ export function attachNative(o: {
       return;
     }
     paint(v);
-    if (e?.type === 'chat') {
-      for (const l of e.lines) if (!shown.has(l.id)) send(lineCommand(l));
-      shown = new Set(e.lines.map((l) => l.id));
-    }
     if (e?.type === 'applied') send({ cmd: 'line', name: '', text: `${e.by} ${e.what === 'pause' ? 'paused' : e.what === 'seek' ? 'skipped' : 'pressed play'}`, sys: true, mine: false });
     if (e?.type === 'navigate') {
       // another home went on to the next (or previous) episode: this TV follows
@@ -144,7 +139,7 @@ export function attachNative(o: {
     event(e) {
       if (closed) return;
       const playing = e.playing ?? mirror.playing;
-      set(e.positionSec, playing);
+      set(e.positionSec, playing, e.act === 'pos' || e.act === 'ready');
       const engine = partyHub.engineRef;
       switch (e.act) {
         case 'play':
@@ -173,7 +168,7 @@ export function attachNative(o: {
       }
     },
     progress(positionSec, playing) {
-      if (!closed) set(positionSec, playing);
+      if (!closed) set(positionSec, playing, true);
     },
     close() {
       if (closed) return;

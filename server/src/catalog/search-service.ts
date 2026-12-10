@@ -304,6 +304,27 @@ interface Source {
   early?: Map<number, Promise<SeerrPage<SeerrResult> | null>>;
 }
 
+/**
+ * Seerr's discover parameters in TMDB's own names, for the lists search reads straight from TMDB (Seerr adds a hop that answered in 0.3 to
+ * 3 s on the NAS, 10 Dec, against TMDB's 0.1 to 0.3 s). null: a parameter without a known TMDB twin, so that list stays on Seerr.
+ */
+export function tmdbDiscoverParams(media: 'movie' | 'tv', p: Record<string, string | number>): Record<string, string | number> | null {
+  const names: Record<string, string> = {
+    keywords: 'with_keywords', sortBy: 'sort_by', genre: 'with_genres', language: 'with_original_language', watchProviders: 'with_watch_providers',
+    watchRegion: 'watch_region', voteCountGte: 'vote_count.gte', withRuntimeGte: 'with_runtime.gte', withRuntimeLte: 'with_runtime.lte', page: 'page',
+    ...(media === 'movie'
+      ? { studio: 'with_companies', primaryReleaseDateGte: 'primary_release_date.gte', primaryReleaseDateLte: 'primary_release_date.lte' }
+      : { network: 'with_networks', firstAirDateGte: 'first_air_date.gte', firstAirDateLte: 'first_air_date.lte' }),
+  };
+  const out: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(p)) {
+    const t = names[k];
+    if (!t) return null;
+    out[t] = v;
+  }
+  return out;
+}
+
 /** the most upstream pages one read step asks a source for at once (a step that needs many reads them together, not 3 at a time) */
 const MAX_STEP_PAGES = 12;
 /** starts reading a page now; the read step that wants it takes the same answer */
@@ -474,13 +495,38 @@ export class SearchService {
 
   // ---------- obtainable titles ----------
   private async lookupKeyword(name: string, s: SearchSession): Promise<{ id: number; name: string }[] | undefined> {
+    const up = this.upstream();
+    if (!up) return undefined;
+    return (await up.searchKeyword(name, s.seerrUserId)).results;
+  }
+
+  /**
+   * Where search reads: Seerr's text search (its answers carry each title's request / fetch state), and TMDB itself for the keyword / studio
+   * lookups and the catalogue lists when the TMDB token is set (the same lists, a hop shorter: the lookups took ~1.1 s through Seerr, gating
+   * every list behind them). A list with a parameter TMDB's discover doesn't name the same way stays on Seerr.
+   */
+  private upstream(): Pick<NonNullable<ReturnType<SearchPorts['cs']>>, 'search' | 'searchKeyword' | 'searchCompany' | 'discoverMovies' | 'discoverTv'> | null {
     const cs = this.p.cs();
-    if (!cs) return undefined;
-    return (await cs.searchKeyword(name, s.seerrUserId)).results;
+    if (!cs) return null;
+    const tm = this.p.tmdb?.() ?? null;
+    if (!tm) return cs;
+    const disc = <M extends 'movie' | 'tv'>(media: M, p: Record<string, string | number>, u?: number) => {
+      const tp = tmdbDiscoverParams(media, p);
+      if (!tp) return media === 'movie' ? cs.discoverMovies(p, u) : cs.discoverTv(p, u);
+      const { page, ...rest } = tp;
+      return tm.discover(media, rest, Number(page ?? 1));
+    };
+    return {
+      search: (q, u, page) => cs.search(q, u, page),
+      searchKeyword: (q, u) => tm.searchKeyword(q).catch(() => cs.searchKeyword(q, u)),
+      searchCompany: (q, u) => tm.searchCompany(q).catch(() => cs.searchCompany(q, u)),
+      discoverMovies: (p, u) => disc('movie', p, u) as ReturnType<typeof cs.discoverMovies>,
+      discoverTv: (p, u) => disc('tv', p, u) as ReturnType<typeof cs.discoverTv>,
+    };
   }
 
   private async buildSources(s: SearchSession, cq: CompiledQuery, themes: ThemeDef[], rawQuery: string, genre?: GenreDef, entity?: SearchEntity): Promise<{ sources: Source[]; unresolved: string[] }> {
-    const cs = this.p.cs();
+    const cs = this.upstream();
     if (!cs) return { sources: [], unresolved: [] };
     const sources: Source[] = [];
     const unresolved: string[] = [];
@@ -604,10 +650,10 @@ export class SearchService {
       ({ key, kind: 'search', query, qualifies: false, typed: true, fetch, next: 1, total: 0, done: false, perStep, ...(media ? { media } : {}) });
     const q = raw.trim();
     if (tm) {
-      for (const media of ['movie', 'tv'] as const) out.push(one(`search-${media}:${q}`, q, (page) => tm.search(media, q, page).catch(() => null), media));
+      for (const media of ['movie', 'tv'] as const) out.push(one(`search-${media}:${q}`, q, (page) => Promise.resolve().then(() => tm.search(media, q, page)).catch(() => null), media));
     }
     const cs = this.p.cs();
-    const ask = (x: string) => (page: number) => (tm ? tm.search('multi', x, page) : cs ? cs.search(x, undefined, page) : Promise.resolve(null)).catch(() => null);
+    const ask = (x: string) => (page: number) => Promise.resolve().then(() => (tm ? tm.search('multi', x, page) : cs ? cs.search(x, undefined, page) : null)).catch(() => null);
     const spelt = expandAbbreviations(q);
     if (spelt !== q) out.push(one(`search:${spelt}`, spelt, ask(spelt)));
     if (/^[a-z]{2,3}$/i.test(q) && !STOP_WORDS.has(q.toLowerCase())) {
@@ -824,7 +870,7 @@ export class SearchService {
       const one = !res.includes(' ');
       const [person, company, keyword] = await Promise.all([
         this.resolvePerson(s, res, intent.strong || intent.weak, tm),
-        cs ? withTimeout(cs.searchCompany(res, s.seerrUserId).then((r) => pickNamed(r.results?.filter((c) => isHouseName(c.name, res)), res, true) ?? null, () => null), 2500, null) : null,
+        cs ? withTimeout(this.upstream()!.searchCompany(res, s.seerrUserId).then((r) => pickNamed(r.results?.filter((c) => isHouseName(c.name, res)), res, true) ?? null, () => null), 2500, null) : null,
         cs ? withTimeout(this.keywords.resolve(res, (x) => this.lookupKeyword(x, s)), 2500, null as number | null) : null,
       ]);
       // "tom hanks" is a person first; one word ("zombie", "nolan", "blumhouse") is a studio or a TMDB keyword before it is a person,

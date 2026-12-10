@@ -19,7 +19,6 @@ html:not(.layout-tv) .details-col h3,
 html:not(.layout-tv) .details-col p,
 html:not(.layout-tv) .ep-num,
 html:not(.layout-tv) .ep-overview,
-html:not(.layout-tv) .gd-ov,
 html:not(.layout-tv) .gp-sub,
 html:not(.layout-tv) .gp-title,
 html:not(.layout-tv) .guide2-corner,
@@ -205,15 +204,12 @@ html.layout-tv { --gutter: max(5rem, 5vw); }
 /* ---- a Settings row's help line and the guide's programme text on a TV; the seasonal tile title may take a third line instead of clipping ---- */
 html.layout-tv .setting-label small { font-size: max(var(--tv-lab), 1em) !important; }
 html.layout-tv .gp-title,
-html.layout-tv .gd-ov,
-html.layout-tv .gd-title,
 html.layout-tv .gd-sub { font-size: max(var(--tv-lab), 1em) !important; }
 html.layout-tv .bt-title { -webkit-line-clamp: 2; }
 
-/* ---- Live guide (approved punch list): the programme details are a strip under the guide, not an overlay on its last row; the NOW pill sits on the edge under the time ruler, not over the slot labels; channel names ellipsize before the star ---- */
-.guide2-detail,
-.live-page .guide2-detail { position: static; right: auto; bottom: auto; max-width: none; min-height: 5.6rem; margin: 0; border-radius: 0; background: rgba(255, 255, 255, 0.04); color: inherit; box-shadow: inset 0 1px 0 var(--line); -webkit-backdrop-filter: none; backdrop-filter: none; }
-@media (min-width: 761px) { .guide2 .guide2-scroll { height: calc(100vh - 25.5rem - 5.6rem); } }
+/* ---- Live guide (approved punch list): the NOW pill sits on the edge under the time ruler, not over the slot labels; channel names ellipsize before the star.
+   The programme details are a card beside the focused programme (live-peek.css), not a strip under the guide: the guide keeps that height (10 Dec 2026) ---- */
+@media (min-width: 761px) { .guide2 .guide2-scroll { height: calc(100vh - 25.5rem); } }
 /* batch 20: the time ruler keeps the top --slot-h of the header; the NOW pill has the row under it (never over a slot label); the channel number is a fixed tabular column so it can not touch the name */
 .guide2-slot { height: calc(var(--slot-h, 40px) - 6px); }
 .guide2-nowchip, .live-page .guide2-nowchip { top: calc(var(--slot-h, 40px) + 2px); bottom: auto; margin: 0 0 0 -2.2rem; line-height: 1.25; z-index: 3; }

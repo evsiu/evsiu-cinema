@@ -1,6 +1,7 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
 import { ensureStereoDownmix } from './playback/downmix';
 import { registerPairing, TvPairing } from './party/pairing';
+import { PartyGifs, registerGifs } from './party/gifs';
 import { CHANNEL_DOWN_MESSAGE } from '../../shared/channel-health';
 import { statusSig } from '../../shared/prepare-stage';
 import { configureResume } from '../../shared/ledger';
@@ -230,7 +231,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'], customTypes: /^(application\/json|text\/|application\/javascript)/ });
   app.get(API.config, async (req): Promise<ConfigResponse> => {
     const viaT = viaTunnel(req.headers, cfg.tunnelHosts);
-    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay } : {}) };
+    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay } : {}), ...(cfg.partyRelay && cfg.klipyKey ? { partyGifs: true } : {}) };
   });
   // round 8: memory status (warm/pinned bytes, controller budget, PSI) when the head store runs
   // round 9: the image pipeline (sharp on the alpine image) is checked once at startup and reported here
@@ -384,6 +385,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   } else {
     // the TV pairing needs no media server: it works in mock mode too (one shared caller: there are no sessions)
     registerPairing(app, new TvPairing(), () => ({ owner: 'mock', guest: false }));
+    // (KLIPY_BASE: a stand-in KLIPY for the e2e tests; mock mode only)
+    if (cfg.klipyKey) registerGifs(app, new PartyGifs({ key: cfg.klipyKey, fetch: fetchImpl, base: process.env.KLIPY_BASE, customerId: 'mock' }), () => undefined);
     app.setErrorHandler((err: Error, _req, reply) => reply.code(err instanceof HttpError ? err.status : 500).send({ error: err instanceof HttpError ? err.message : 'Something went wrong' }));
     app.all('/api/*', async (_req, reply) => reply.code(404).send({ error: 'MODE=mock: the browser runs MockSource; no live API' }));
   }
@@ -979,6 +982,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return { url: `${base}/party/${parties.issue(groupId, path)}` };
   });
   registerPairing(app, new TvPairing(), (req) => ({ owner: session(req).id, guest: guestReq(req) }));
+  // party chat GIFs: KLIPY sees one steady id for this server (not a person), derived from its secret
+  if (cfg.klipyKey) registerGifs(app, new PartyGifs({ key: cfg.klipyKey, fetch: fetchImpl, customerId: createHash('sha256').update(loadSecret(cfg.cacheDir)).update('klipy').digest('hex').slice(0, 24) }), (req) => session(req));
   app.post<{ Body: { ticket?: string } }>(API.togetherParty, async (req) => {
     const s = session(req);
     const t = parties.open(req.body?.ticket);
@@ -1485,6 +1490,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     });
     app.addHook('onClose', async () => integrity.stop());
     app.decorate('integrity', integrity);
+    // a file's integrity check waits for its first real play (INTEGRITY_WHEN, integrity.ts)
+    cat.onWatched = (jfPath) => void cat.warmer.localPath(jfPath).then((real) => real && integrity.watched(real)).catch(() => undefined);
     // the healer's sweep asks the provider about sampled articles (article-probe.ts) instead of reading through rclone, whose 32 MB+
     // chunk downloads per probed spot starved a play on 9 Dec 2026. Its own 2-connection pool; HEAL_ARTICLES=off = mount reads as before.
     const healNzbDir = (process.env.INTEGRITY_NZB_DIR ?? '/altmount-nzbs').trim();
@@ -1620,6 +1627,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // only a track found inside the file can be made here: Jellyfin's own number would name another stream (external files shift it)
     if (!rend?.map) return reply.code(404).send({ error: 'No such audio track' });
     audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2, { srcChannels: rend?.channels, codec: m.codec, timeMap: rend?.timeMap });
+    // ?warm=1: start this language at the playhead ahead of a possible switch (the Fire TV's Audio panel); answers at once
+    if (seg !== 'init' && (req.query as Record<string, string> | undefined)?.warm === '1') {
+      const started = await audioSidecar.warm(`${tok}-${idx}`, rend.file ?? m.file, rend.map, seg).catch(() => false);
+      return reply.code(204).header('x-evsiu-warm', started ? 'started' : 'skipped').send();
+    }
     // the file's own stream ('a:N'), never Jellyfin's Index (external subtitle files shift it)
     // the player dropped this request (a seek, a track switch): stop waiting for it, so it never holds or restarts the new position's job
     const gone = new AbortController();

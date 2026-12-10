@@ -16,7 +16,7 @@ import { detectTier, dispUrl, specUrl, toneTable, type GlassTier } from './lens'
 const GROUPS: string[] = [
   // 0 overlays: sheets, menus, modals, toasts
   // (.about-sheet is the CONTENT of the About modal, not a surface: listing it drew a second panel inside the sheet whose rim cut across the tagline)
-  '.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .toast, .tmenu',
+  '.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek, .toast, .tmenu',
   // 1 player chrome
   '.vp-panel, .vp-bottom, .vp-strip, .vp-back, .mv-audio, .vol-track-wrap',
   // 2 bars and floating buttons

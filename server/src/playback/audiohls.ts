@@ -140,6 +140,8 @@ interface Job {
   lastUse: number;
   /** the request that started it (a sequence number: higher = asked later) */
   by: number;
+  /** started ahead of a possible switch (warm): read at playback speed, and stopped soon unless a real request comes */
+  warm?: boolean;
 }
 
 /** one segment request's limits: an absolute deadline (a wait in the lock or a followed restart never extends it), its place
@@ -272,7 +274,7 @@ export class AudioSidecar {
     return join(this.o.cacheDir, 'audio-hls', key.replace(/[^A-Za-z0-9_-]/g, '_'));
   }
 
-  private async start(key: string, file: string, index: StreamRef, seg: number, by = 0): Promise<Job> {
+  private async start(key: string, file: string, index: StreamRef, seg: number, by = 0, warm = false): Promise<Job> {
     await this.kill(key);
     while (this.jobs.size >= this.maxJobs) {
       const oldest = [...this.jobs.values()].sort((a, b) => a.lastUse - b.lastUse)[0];
@@ -282,8 +284,8 @@ export class AudioSidecar {
     const dir = this.dirFor(key);
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
-    const proc = spawn(this.ffmpeg, ffmpegArgs(file, index, seg, dir, this.readRate, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key), this.maps.get(key)), { stdio: ['ignore', 'ignore', 'pipe'] });
-    const job: Job = { key, dir, start: seg, proc, done: false, lastUse: this.now(), by };
+    const proc = spawn(this.ffmpeg, ffmpegArgs(file, index, seg, dir, warm ? 1 : this.readRate, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key), this.maps.get(key)), { stdio: ['ignore', 'ignore', 'pipe'] });
+    const job: Job = { key, dir, start: seg, proc, done: false, lastUse: this.now(), by, warm };
     let err = '';
     proc.stderr?.on('data', (c: Buffer) => {
       if (err.length < 2000) err += c.toString();
@@ -368,6 +370,27 @@ export class AudioSidecar {
    * The segment's bytes on the picture's timeline (an init segment is segment "init"), or null when it cannot be made.
    * `videoShiftSec` is the presentation delay of the video this audio goes with (its edit list: fmp4.ts trackEdits).
    */
+  /**
+   * Start a language at the playhead before it is picked (the Fire TV's Audio panel opening; 10 Dec, a first switch on Spider-Man
+   * waited ~4 s for this). Never replaces or evicts a job: one already running for the track, or no free slot, and nothing
+   * happens. Reads at playback speed (the region the picture just loaded, so mostly cached) and is stopped after warmMs unless a
+   * real request takes it over.
+   */
+  async warm(key: string, file: string, index: StreamRef, seg: number, warmMs = 20_000): Promise<boolean> {
+    if (this.jobs.has(key) || this.jobs.size >= this.maxJobs) return false;
+    if (!(await this.init(key, file, index))) return false;
+    this.initAt.set(key, this.now());
+    return this.serial(key, async () => {
+      if (this.jobs.has(key) || this.jobs.size >= this.maxJobs) return false;
+      const j = await this.start(key, file, index, seg, ++this.asked, true);
+      const t = setTimeout(() => {
+        if (this.jobs.get(key) === j && j.warm) void this.kill(key);
+      }, warmMs);
+      t.unref?.();
+      return true;
+    });
+  }
+
   async read(key: string, file: string, index: StreamRef, seg: number | 'init', videoShiftSec = 0, signal?: AbortSignal): Promise<Buffer | null> {
     const ask: SegAsk = { until: this.now() + 25_000, by: ++this.asked, signal };
     const initFile = await this.init(key, file, index);
@@ -407,6 +430,7 @@ export class AudioSidecar {
         j = await this.start(key, file, index, seg, ask.by);
       }
       j.lastUse = this.now();
+      j.warm = false;
       return j;
     });
     if (!job) return null;

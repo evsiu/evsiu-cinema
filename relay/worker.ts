@@ -1,6 +1,7 @@
 // Cloudflare Worker + Durable Object for the watch-party relay (free plan: SQLite-backed Durable Objects, WebSocket
 // hibernation). One Durable Object per room id; it keeps no storage beyond each socket's small attachment and a frame
-// counter. Deploy: relay/README.md.
+// counter, and that counter is deleted when the last member leaves: an ended party leaves nothing behind. Chat and
+// controls pass through end-to-end encrypted and are never stored. Deploy: relay/README.md.
 import { ROOM_ID, type RelayFrame } from '../shared/party';
 import { admit, farewell, receive, welcome, type Peer, type PeerState, type RoomHost } from './room';
 
@@ -14,7 +15,7 @@ interface CfWebSocket {
 interface DoState {
   acceptWebSocket(ws: CfWebSocket): void;
   getWebSockets(): CfWebSocket[];
-  storage: { get<T>(k: string): Promise<T | undefined>; put(k: string, v: unknown): Promise<void> };
+  storage: { get<T>(k: string): Promise<T | undefined>; put(k: string, v: unknown): Promise<void>; deleteAll(): Promise<void> };
   blockConcurrencyWhile<T>(fn: () => Promise<T>): Promise<T>;
 }
 interface DoNamespace {
@@ -99,8 +100,17 @@ export class PartyRoom {
   }
   async webSocketClose(ws: CfWebSocket): Promise<void> {
     farewell(this.host(), this.peer(ws));
+    await this.emptied(ws);
   }
   async webSocketError(ws: CfWebSocket): Promise<void> {
     farewell(this.host(), this.peer(ws));
+    await this.emptied(ws);
+  }
+  /** the last member left: the room's counter goes too (a member who comes back starts a fresh count, which the
+   *  engine accepts: a relay hello resets its frame order) */
+  private async emptied(gone: CfWebSocket) {
+    if (this.state.getWebSockets().some((w) => w !== gone)) return;
+    this.seq = 0;
+    await this.state.storage.deleteAll();
   }
 }
