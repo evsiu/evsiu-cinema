@@ -1572,7 +1572,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!rend?.map) return reply.code(404).send({ error: 'No such audio track' });
     audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2, { srcChannels: rend?.channels, codec: m.codec });
     // the file's own stream ('a:N'), never Jellyfin's Index (external subtitle files shift it)
-    const buf = await audioSidecar.read(`${tok}-${idx}`, m.file, rend.map, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s));
+    // the player dropped this request (a seek, a track switch): stop waiting for it, so it never holds or restarts the new position's job
+    const gone = new AbortController();
+    reply.raw.once('close', () => {
+      if (!reply.raw.writableEnded) gone.abort();
+    });
+    const buf = await audioSidecar.read(`${tok}-${idx}`, m.file, rend.map, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s), gone.signal);
+    if (gone.signal.aborted) return reply;
     if (!buf) return reply.code(504).send({ error: 'The audio track isn’t ready', code: 'audio_timeout' });
     return reply.header('content-type', 'audio/mp4').header('cache-control', 'private, max-age=300').header('content-length', String(buf.length)).send(buf);
   };

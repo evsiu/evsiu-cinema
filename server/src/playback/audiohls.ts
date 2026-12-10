@@ -128,6 +128,16 @@ interface Job {
   proc: ChildProcess;
   done: boolean;
   lastUse: number;
+  /** the request that started it (a sequence number: higher = asked later) */
+  by: number;
+}
+
+/** one segment request's limits: an absolute deadline (a wait in the lock or a followed restart never extends it), its place
+ *  in the order requests arrived, and the player's connection (a request the player dropped stops waiting at once) */
+interface SegAsk {
+  until: number;
+  by: number;
+  signal?: AbortSignal;
 }
 
 export interface SidecarOpts {
@@ -243,7 +253,7 @@ export class AudioSidecar {
     return join(this.o.cacheDir, 'audio-hls', key.replace(/[^A-Za-z0-9_-]/g, '_'));
   }
 
-  private async start(key: string, file: string, index: StreamRef, seg: number): Promise<Job> {
+  private async start(key: string, file: string, index: StreamRef, seg: number, by = 0): Promise<Job> {
     await this.kill(key);
     while (this.jobs.size >= this.maxJobs) {
       const oldest = [...this.jobs.values()].sort((a, b) => a.lastUse - b.lastUse)[0];
@@ -254,7 +264,7 @@ export class AudioSidecar {
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
     const proc = spawn(this.ffmpeg, ffmpegArgs(file, index, seg, dir, this.readRate, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key)), { stdio: ['ignore', 'ignore', 'pipe'] });
-    const job: Job = { key, dir, start: seg, proc, done: false, lastUse: this.now() };
+    const job: Job = { key, dir, start: seg, proc, done: false, lastUse: this.now(), by };
     let err = '';
     proc.stderr?.on('data', (c: Buffer) => {
       if (err.length < 2000) err += c.toString();
@@ -337,7 +347,8 @@ export class AudioSidecar {
    * The segment's bytes on the picture's timeline (an init segment is segment "init"), or null when it cannot be made.
    * `videoShiftSec` is the presentation delay of the video this audio goes with (its edit list: fmp4.ts trackEdits).
    */
-  async read(key: string, file: string, index: StreamRef, seg: number | 'init', videoShiftSec = 0): Promise<Buffer | null> {
+  async read(key: string, file: string, index: StreamRef, seg: number | 'init', videoShiftSec = 0, signal?: AbortSignal): Promise<Buffer | null> {
+    const ask: SegAsk = { until: this.now() + 25_000, by: ++this.asked, signal };
     const initFile = await this.init(key, file, index);
     if (!initFile) return null;
     // in use: the sweep keeps it (it used to delete it 30 min after it was made, mid-film, so a segment read in flight could fail)
@@ -347,7 +358,7 @@ export class AudioSidecar {
     // sidecar path sat +21 ms late): take them from the edit list when there is one, else from the encoder
     if (!this.priming.has(key)) this.priming.set(key, trackEdits(init)?.find((e) => e.handler === 'soun')?.mediaSec || PRIMING_SEC[this.codecOf(key)]);
     if (seg === 'init') return dropEdits(init) ?? init;
-    const r = await this.segment(key, file, index, seg);
+    const r = await this.segment(key, file, index, seg, ask);
     if (!r) return null;
     const buf = await readFile(r.path);
     // every job's fragments start at 0 (the MP4 muxer re-bases them): move a job that began at segment N to N × 3.84 s, the
@@ -355,24 +366,36 @@ export class AudioSidecar {
     return shiftTfdt(buf, audioShiftTicks(r.startSeg, this.priming.get(key) ?? 0, videoShiftSec));
   }
 
-  private async segment(key: string, file: string, index: StreamRef, seg: number, timeoutMs = 25_000): Promise<{ path: string; startSeg: number } | null> {
+  /** requests seen so far (orders them: a request may only replace a job that an earlier request started) */
+  private asked = 0;
+
+  // Two requests on different sides of a seek used to restart each other's job forever: the player jumps from segment 1081 back
+  // to 980 while 1081 is still being made; 980 replaces the job, the abandoned 1081 request follows the new job, finds 1081 out
+  // of its reach and restarts it at 1081, which kills 980's ffmpeg, and so on: ~1,200 ffmpeg starts and no sound for 25 s (and
+  // every followed restart got a fresh timeout). Frankenweenie froze 45 s on one jump (10 Dec). Now only a newer request may
+  // replace a job, a dropped request stops waiting, and the deadline is fixed when the request arrives.
+  private async segment(key: string, file: string, index: StreamRef, seg: number, ask: SegAsk): Promise<{ path: string; startSeg: number } | null> {
     const job = await this.serial(key, async () => {
+      if (ask.signal?.aborted || this.now() > ask.until) return null;
       let j = this.jobs.get(key);
       // a seek (behind the job's start, or far past what it has made so far) starts a new job at that segment
-      if (!j || (j.done && !(await this.has(j, seg))) || seg < j.start || seg > j.start + (await this.produced(j)) + 8) j = await this.start(key, file, index, seg);
+      if (!j || (j.done && !(await this.has(j, seg))) || seg < j.start || seg > j.start + (await this.produced(j)) + 8) {
+        // a later request moved the job somewhere else (a seek): the player has moved on, so this older one gives way instead of
+        // taking it back. Neighbours asked together (segments 2 and 3, decided in either order) still share one job.
+        if (j && j.by > ask.by && Math.abs(seg - j.start) > 8) return null;
+        j = await this.start(key, file, index, seg, ask.by);
+      }
       j.lastUse = this.now();
       return j;
     });
+    if (!job) return null;
     const name = `${seg}.m4s`;
-    const until = this.now() + timeoutMs;
     for (;;) {
+      if (ask.signal?.aborted) return null;
       // a request for an earlier segment replaced this job while we waited (requests that arrive together can be decided in
       // any order: the one for segment 3 starts a job at 3, the one for segment 2 then restarts it at 2): follow the new job
       // instead of reporting the killed one's missing file as "cannot be made"
-      if (this.jobs.get(key) !== job) {
-        const left = until - this.now();
-        return left > 0 ? this.segment(key, file, index, seg, left) : null;
-      }
+      if (this.jobs.get(key) !== job) return this.now() < ask.until ? this.segment(key, file, index, seg, ask) : null;
       if (await this.ready(job, name)) {
         job.lastUse = this.now();
         return { path: join(job.dir, name), startSeg: job.start };
@@ -382,7 +405,7 @@ export class AudioSidecar {
         if (this.jobs.get(key) !== job) continue;
         return (await this.ready(job, name)) ? { path: join(job.dir, name), startSeg: job.start } : null;
       }
-      if (this.now() > until) return null;
+      if (this.now() > ask.until) return null;
       await new Promise((r) => setTimeout(r, 40));
     }
   }
