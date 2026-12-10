@@ -263,6 +263,14 @@ describe('SpellDict: one or two letters off', () => {
   it('the words of a real title stay as typed', () => {
     for (const q of ['breaking bad', 'the dark knight', 'game of thrones', 'avatar', 'titans', 'fight club']) expect(fix(q)).toBeNull();
   });
+  it('dotted and starred titles with a typo ("la confiential" is L.A. Confidential)', () => {
+    d.add('L.A. Confidential', 40);
+    d.add('S.W.A.T.', 60);
+    d.add('Confidential Assignment', 5);
+    expect(fix('la confiential')).toBe('L.A. Confidential');
+    expect(fix('la confidential')).toBe('L.A. Confidential');
+    expect(fix('swat')).toBe('S.W.A.T.');
+  });
   it('the start of a title while its last word is typed', () => {
     expect(fix('game of thr')).toBe('Game of Thrones');
   });
