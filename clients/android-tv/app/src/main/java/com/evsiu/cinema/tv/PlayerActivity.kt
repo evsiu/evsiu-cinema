@@ -2467,15 +2467,55 @@ class PlayerActivity : TvActivity(), Player.Listener {
         showPanel(getString(R.string.subtitles), items, 1 + tracks.indexOfFirst { it.index == subtitleIndex }.coerceAtLeast(-1))
     }
 
+    /**
+     * Another audio track of the playing file, in place. The new track's samples start where the extractor has read to (up to the
+     * whole forward buffer ahead), so on its own the switch left seconds of silence, and with tunneling or passthrough (a new sink
+     * format) the sound could come back out of step with the picture (9 Dec, Spider-Verse on the Fire TV). Seeking to the current
+     * position right after the reselection flushes both renderers and restarts them together on the new track: a short rebuffer
+     * from the cache, then picture and sound in sync.
+     */
+    private fun switchAudioTrack(p: ExoPlayer, g: Tracks.Group) {
+        val at = p.currentPosition
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
+        p.seekTo(at)
+    }
+
+    /**
+     * A transcode / remux carries only the audio track the server was asked for, so the other languages of the file are not in the
+     * stream: picking one asks the web app for a new session with that track at this position (handed straight back here). Same as
+     * the web player's audio switch on a single-audio stream. Null when the stream itself carries every language.
+     */
+    private fun sessionAudioItems(streamGroups: Int): List<Pair<String, () -> Unit>>? {
+        if (!spec.isHls || isLive) return null
+        val offer = spec.audioTracks.filter { !it.dup }
+        if (offer.size < 2 || streamGroups >= offer.size) return null
+        val playing = spec.audioIndex
+        return offer.map { t ->
+            val label = if (t.index == playing) "✓ ${t.label}" else t.label
+            label to {
+                hidePanel()
+                if (t.index != playing && !closing) {
+                    // not a fault: the web app starts the new session at this spot with this track and hands it back
+                    emit(PlayerEvents.ERROR, linkedMapOf("message" to "audio switch", "code" to "AUDIO_SWITCH", "recover" to "resession", "audioIndex" to t.index))
+                    close()
+                }
+            }
+        }
+    }
+
     private fun showAudioPanel() {
         val p = player ?: return
         // only tracks this device can play (decode or pass through to the soundbar): a DTS / TrueHD track the sink can't take is left out
         val groups = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
+        sessionAudioItems(groups.size)?.let { items ->
+            showPanel(getString(R.string.audio), items, spec.audioTracks.filter { !it.dup }.indexOfFirst { it.index == spec.audioIndex }.coerceAtLeast(0))
+            return
+        }
         val items = groups.map { g ->
             val f = g.getTrackFormat(0)
             val label = listOfNotNull(f.label, f.language?.uppercase(), AudioPick.codecName(f.sampleMimeType), AudioPick.channelLabel(f.channelCount)).distinct().joinToString(" · ")
             label to {
-                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
+                if (!g.isSelected) switchAudioTrack(p, g)
                 hidePanel()
             }
         }

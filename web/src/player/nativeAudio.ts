@@ -48,5 +48,21 @@ export function nativeHlsAudioOrdinal(native: ArrayLike<Pick<NativeAudioTrack, '
     }
     if (hit >= 0) return hit;
   }
+  // no name to go by: the one rendition in the wanted language (two of the same language: not safe)
+  const wl = lang3(want.language);
+  if (wl && wl !== 'und') {
+    let hit = -1;
+    for (let i = 0; i < native.length; i++) {
+      if (lang3(native[i]!.language) !== wl) continue;
+      if (hit >= 0) return nativeAudioOrdinal(native, tracks, wantedIndex);
+      hit = i;
+    }
+    if (hit >= 0) return hit;
+  }
   return nativeAudioOrdinal(native, tracks, wantedIndex);
+}
+
+/** hls.js lists the master's renditions as {name, lang}: the same matching as native HLS (name = the session track's label) */
+export function hlsJsAudioOrdinal(hlsTracks: readonly { name?: string; lang?: string }[], tracks: readonly (SessionAudioTrack & { label?: string })[], wantedIndex: number): number {
+  return nativeHlsAudioOrdinal(hlsTracks.map((t) => ({ label: t.name, language: t.lang })), tracks, wantedIndex);
 }
