@@ -1,0 +1,152 @@
+// One coherent reveal per page (9 Dec 2026, "pages load in chunks: the logo pops up a bit after").
+//
+// A page used to come in as pieces: its text with the page's entry fade, the backdrop a moment later, the title logo last
+// with its own 280 ms fade (on a title page the logo landed ~200-280 ms after everything else; the Home hero came in three steps).
+//
+// Now a NEW page whose eager art (backdrop, hero picture, title logo) is not decoded yet holds its entry animation at its first
+// frame (invisible) until that art has decoded, for at most HOLD_MS, then the whole page fades in as one. Art that is already
+// decoded (a peek's backdrop and logo, a dwell-prefetched title, a hero slide warmed ahead) needs no hold and paints at once.
+// Art that misses the budget fades in on its own afterwards (art.tsx), as before.
+//
+// Cost: one class on the page element (no styles on html/body, no per-image animations added); a page whose art is warm is never held.
+
+/** the longest a page waits for its pictures before it shows anyway (first paint is never pushed past this) */
+export const HOLD_MS = 380;
+
+type Group = { page: HTMLElement; pending: Set<object>; timer: ReturnType<typeof setTimeout>; open: boolean; at: number };
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+const groupOf = new WeakMap<object, Group>();
+const seen = new WeakSet<HTMLElement>();
+let batch: { token: object; el: HTMLElement }[] = [];
+/** a page has been on screen since the last navigation: nothing may be hidden again until the next one (a page element that is replaced
+ *  while its route is showing, e.g. cached data then fresh data, must not blink out) */
+let shownSinceNav = false;
+
+/** the app navigated (App's layout effect for each location): the next new page may hold its reveal */
+export function navigated(): void {
+  shownSinceNav = false;
+  if (typeof requestAnimationFrame === 'undefined' || typeof document === 'undefined') return;
+  // a page that showed without holding (no art to wait for) counts as shown once it has painted
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (document.querySelector('.page:not(.rv-hold)')) shownSinceNav = true;
+  }));
+}
+let flushQueued = false;
+
+/** decoded picture URLs (as asked for: sized, WebP on TV): an Art mounting with one of these paints it in its first frame */
+const decoded = new Set<string>();
+export function noteDecoded(url: string | undefined): void {
+  if (!url) return;
+  if (decoded.has(url)) decoded.delete(url);
+  decoded.add(url);
+  if (decoded.size > 300) decoded.delete(decoded.values().next().value as string);
+}
+export const isDecoded = (url: string | undefined): boolean => !!url && decoded.has(url);
+
+/** keep a few warmed pictures referenced so their decoded bitmaps stay in the memory cache until the page that needs them mounts */
+const kept: HTMLImageElement[] = [];
+/** fetch and decode a picture ahead of the page that will show it (a title's logo on a dwell, the Home hero's next slide) */
+export function warmPicture(url: string | undefined): void {
+  if (!url || decoded.has(url) || typeof Image === 'undefined') return;
+  if (kept.some((k) => k.src.endsWith(url))) return;
+  const im = new Image();
+  im.decoding = 'async';
+  const ok = () => noteDecoded(url);
+  im.onload = () => (typeof im.decode === 'function' ? im.decode().then(ok, ok) : ok());
+  im.src = url;
+  kept.push(im);
+  if (kept.length > 4) kept.shift();
+}
+
+/** the page and the parts of it with an entry animation of their own (the hero text rises) */
+const parts = (page: HTMLElement): HTMLElement[] => [page, ...Array.from(page.querySelectorAll<HTMLElement>('.hero-content'))];
+
+function release(g: Group): void {
+  if (g.open) return;
+  g.open = true;
+  shownSinceNav = true;
+  clearTimeout(g.timer);
+  // a page that waited a while makes up for it with a shorter entry fade: the wait is not added to the time it takes to appear
+  const quick = now() - g.at > 120;
+  g.page.classList.remove('rv-hold');
+  for (const el of parts(g.page)) {
+    el.style.opacity = '';
+    el.style.animationPlayState = '';
+    if (quick) el.style.animationDuration = '180ms';
+  }
+  if (quick) g.page.classList.add('rv-quick');
+}
+
+/** a page counts as new while its entry animation has not started moving (it was mounted in this commit) */
+function freshPage(page: HTMLElement): boolean {
+  if (page.classList.contains('no-enter') || page.classList.contains('after-skeleton')) return false;
+  const ga = (page as HTMLElement & { getAnimations?: () => { currentTime: number | null; playState: string }[] }).getAnimations;
+  if (typeof ga !== 'function') return false;
+  const own = ga.call(page);
+  return own.length > 0 && own.every((a) => a.playState !== 'finished' && (a.currentTime ?? 0) < 34);
+}
+
+function flush(): void {
+  flushQueued = false;
+  const items = batch;
+  batch = [];
+  const groups = new Map<HTMLElement, Group>();
+  for (const { token, el } of items) {
+    if (!el.isConnected) continue;
+    const page = el.closest<HTMLElement>('.page');
+    if (!page) continue;
+    let g = groups.get(page);
+    if (!g) {
+      if (seen.has(page)) continue;
+      seen.add(page);
+      if (shownSinceNav || !freshPage(page)) {
+        shownSinceNav = true;
+        continue;
+      }
+      page.classList.add('rv-hold');
+      // inline on the page element itself (never html/body), so the hold costs no initial CSS: invisible, entry animation paused at its first frame
+      for (const el of parts(page)) {
+        el.style.opacity = '0';
+        el.style.animationPlayState = 'paused';
+      }
+      g = { page, pending: new Set(), timer: setTimeout(() => release(g!), HOLD_MS), open: false, at: now() };
+      groups.set(page, g);
+    }
+    g.pending.add(token);
+    groupOf.set(token, g);
+  }
+  // every picture may have finished (or failed) between registering and this flush
+  for (const g of groups.values()) if (!g.pending.size) release(g);
+}
+
+/**
+ * An eager picture that is about to download: its page may hold its reveal for it. Call from a layout effect (the batch is
+ * flushed in a microtask, after the commit's layout effects and before the frame is painted).
+ */
+export function holdReveal(token: object, el: HTMLElement | null): void {
+  if (!el || typeof document === 'undefined') return;
+  batch.push({ token, el });
+  if (!flushQueued) {
+    flushQueued = true;
+    queueMicrotask(flush);
+  }
+}
+
+/** the picture has decoded (or failed / unmounted). Returns true when its page was still held: it shows with the page, no fade of its own */
+export function revealDone(token: object): boolean {
+  const i = batch.findIndex((b) => b.token === token);
+  if (i >= 0) {
+    batch.splice(i, 1);
+    return true;
+  }
+  const g = groupOf.get(token);
+  if (!g) return false;
+  groupOf.delete(token);
+  const held = !g.open;
+  g.pending.delete(token);
+  if (!g.pending.size) release(g);
+  return held;
+}
+
+/** measured logo widths, so a logo can be warmed at exactly the size its page will ask for */
+export const logoWidth: { title: number; hero: number } = { title: 0, hero: 0 };

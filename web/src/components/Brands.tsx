@@ -16,7 +16,7 @@ import { useSubtiles } from './useSubtiles';
 import { Art, sizedUrl } from './art';
 import { SeasonOrnament, useCollectionsDate, useSeasonalFilledWait, useSeasonalOn } from './SeasonalDecor';
 import { SeasonScene } from './SeasonSceneLazy';
-import { BrandScene } from './BrandScene';
+import { BrandScene } from './BrandSceneLazy';
 import { fitLabel } from './seasonFit';
 import { seasonFixtures } from './seasonFixtures';
 

@@ -1552,13 +1552,6 @@ html.kbd .top-hit-card.is-focused {
 .guide {
   padding: 0 var(--gutter);
 }
-.guide-ch {
-  width: 12rem;
-  flex: none;
-  display: flex;
-  gap: 0.8rem;
-  align-items: center;
-}
 .ch-num {
   font-family: var(--font-mono);
   color: var(--ink2);
@@ -2309,9 +2302,6 @@ html.kbd .setting.is-focused .setting-val {
   .filter-bar {
     flex-wrap: nowrap;
     overflow-x: auto;
-  }
-  .guide-ch {
-    width: 6rem;
   }
   .prepare-card {
     flex-direction: column;

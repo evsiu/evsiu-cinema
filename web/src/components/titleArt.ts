@@ -7,6 +7,7 @@ import type { TitleSummary } from '../../../shared/types';
 import { constrainedNetwork } from '../app/netinfo';
 import { imageQueue, scrollGate } from '../art/loader';
 import { artRaw, measureWidth, sizedUrl } from './art';
+import { logoWidth, warmPicture } from '../art/reveal';
 
 const seen = new Set<string>();
 let queued: (() => void) | undefined;
@@ -36,4 +37,12 @@ export function prefetchTitleArt(t: TitleSummary | undefined): string | undefine
   );
   queued = free;
   return url;
+}
+
+/** a title's logo, fetched and decoded at the width the title page measured for logos (art/reveal.ts): the page then shows its backdrop and
+ *  logo in one frame. Card summaries mostly have no logo, so the dwell calls this with the title's details. Not while flung past. */
+export function prefetchTitleLogo(t: { logo?: TitleSummary['logo'] } | undefined): void {
+  if (!t || typeof document === 'undefined' || scrollGate.fast || constrainedNetwork()) return;
+  const logo = artRaw(t.logo);
+  if (logo && logo.includes('/api/img?')) warmPicture(sizedUrl(logo, logoWidth.title || measureWidth(null, 600)));
 }

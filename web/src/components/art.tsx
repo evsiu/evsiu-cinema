@@ -10,6 +10,7 @@ import { watch } from '../art/observe';
 import { blurhashColor } from '../art/placeholder';
 import { artPriority } from '../art/priority';
 import { focalPos, stampFit } from '../art/fit';
+import { holdReveal, isDecoded, logoWidth, noteDecoded, revealDone } from '../art/reveal';
 
 startScrollWatch();
 // the row below / above a D-pad focus move is warmed in the cache (priority 3): sized as its own cards will ask, from the placeholder cards' final size
@@ -162,6 +163,15 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
   const heal = useRef<ReturnType<typeof setTimeout>>();
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const el = useRef<HTMLImageElement>(null);
+  /** this eager picture holds its page's reveal (art/reveal.ts) until it has decoded */
+  const holding = useRef(false);
+  const holdTok = useRef({});
+  const warm = useRef(false);
+  const letGo = (): boolean => {
+    if (!holding.current) return false;
+    holding.current = false;
+    return revealDone(holdTok.current);
+  };
 
   const upgraded = useRef(false);
   const firstAt = useRef(0);
@@ -196,6 +206,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     clearTimeout(timer.current);
     if (!raw) return;
     if (attempt.current === 0) {
+      letGo();
       attempt.current = 1;
       // once more, past any cached failure (proxy / CDN / browser), inside what is left of the budget
       const u = sizedUrl(raw, measureWidth(el.current, w));
@@ -222,15 +233,27 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     if (failed !== told.current) { told.current = failed; onFallback(failed); }
   }, [failed]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // eager art (heroes, backdrops, logos) is measured and requested before the first paint
+  // eager art (heroes, backdrops, logos) is measured and requested before the first paint. Already decoded (a peek's backdrop and
+  // logo, a prefetched title, a warmed hero slide): it paints in this first frame. Otherwise its page holds its reveal for it (art/reveal.ts).
   useLayoutEffect(() => {
     if (!raw || !remote || !eager) return;
     attempt.current = 0;
     setFailed(false);
-    setLoaded(false);
-    const first = sizedUrl(raw, measureWidth(el.current, w));
+    const mw = measureWidth(el.current, w);
+    const first = sizedUrl(raw, mw);
+    if (fb === 'text' && el.current) {
+      if (el.current.closest('.title-logo')) logoWidth.title = mw;
+      else if (el.current.closest('.hero-logo')) logoWidth.hero = mw;
+    }
     rememberHero(el.current, first);
+    warm.current = isDecoded(first);
+    setLoaded(warm.current);
+    if (!warm.current && !holding.current) {
+      holding.current = true;
+      holdReveal(holdTok.current, el.current);
+    }
     start(first);
+    return () => void letGo();
   }, [raw, epoch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const token = useRef({ near: false });
@@ -336,7 +359,12 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
           probe.src = up;
         }
       }
+      // eager art that decoded while its page was held shows with the page; one that missed the hold (or had none) eases in on its own
+      const withPage = letGo();
       if (!eager && performance.now() - startedAt.current > 60) fade.current = true;
+      else if (eager) fade.current = !withPage && !warm.current;
+      warm.current = false;
+      noteDecoded(im?.getAttribute('src') || undefined);
       setLoaded(true);
       if (!eager && decodedLru.max !== Infinity) touchLru();
       if (raw && src) { shownArt.set(raw, src); if (shownArt.size > 80) shownArt.delete(shownArt.keys().next().value as string); }
@@ -351,7 +379,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
   return (
     <img
       ref={el}
-      className={`art ${className}${logo ? ' art-logo' : ''}${loaded ? (fade.current || logo ? ' art-fade' : '') : ' art-loading'}`}
+      className={`art ${className}${logo ? ' art-logo' : ''}${loaded ? (fade.current ? ' art-fade' : '') : ' art-loading'}`}
       src={src || undefined}
       alt={alt}
       decoding="async"

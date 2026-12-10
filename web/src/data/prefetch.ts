@@ -1,7 +1,7 @@
 // Title-detail prefetch on focus dwell (300 ms): by the time Enter is pressed the page data is usually in hand.
 import type { CinemaSource, TitleDetail, TitleKind } from '../../../shared/types';
 import { pageKeys, peekTitle, rememberPage, warmChunk } from './pages';
-import { prefetchTitleArt } from '../components/titleArt';
+import { prefetchTitleArt, prefetchTitleLogo } from '../components/titleArt';
 
 const TTL = 60_000;
 const cache = new Map<string, { p: Promise<TitleDetail>; at: number; v: number }>();
@@ -41,7 +41,7 @@ export function dwellPrefetch(source: CinemaSource, kind: TitleKind, id: string,
     // batch 9: its backdrop too, at the width the title page will ask for (from the card's summary at once; an episode card has none: from the detail)
     const peek = peekTitle(kind, id);
     prefetchTitleArt(peek);
-    getTitleCached(source, kind, id).then((d) => (peek ? undefined : prefetchTitleArt(d)), () => {});
+    getTitleCached(source, kind, id).then((d) => { if (!peek) prefetchTitleArt(d); prefetchTitleLogo(d); }, () => {});
     source.hintPlay?.(id, episodeId);
   }, ms);
 }
