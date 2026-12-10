@@ -1,6 +1,25 @@
 /* Person pages (round zk). Thin type (weights <= 500), no white borders: focus is a tinted/glass fill, never an outline ring.
    TV: text floors from the --tv-lab / --tv-dat tokens; only transform / opacity animate. */
-.psn-head { display: flex; gap: 3rem; align-items: flex-start; padding: calc(var(--tab-h) + 3rem) var(--gutter) 1.5rem; max-width: 92rem; }
+/* the page sits on the art of what they are best known for (a title page's hero, quieter): faded to the page black, text side darkened */
+.person-page { position: relative; }
+.psn-backdrop { height: 78vh; z-index: 0; }
+.psn-backdrop .art { width: 100%; height: 100%; object-fit: cover; opacity: 0.62; }
+.psn-backdrop .scrim-left { background: linear-gradient(90deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.55) 40%, rgba(0, 0, 0, 0.15) 75%); }
+:root:not([data-theme='day']) .psn-backdrop {
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 45%, rgba(0, 0, 0, 0.6) 68%, rgba(0, 0, 0, 0.2) 86%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 45%, rgba(0, 0, 0, 0.6) 68%, rgba(0, 0, 0, 0.2) 86%, transparent 100%);
+}
+:root:not([data-theme='day']) .psn-backdrop .scrim-bottom { background: linear-gradient(0deg, #000 0%, rgba(0, 0, 0, 0.7) 22%, rgba(0, 0, 0, 0) 60%); }
+.person-page > :not(.psn-backdrop) { position: relative; z-index: 1; }
+
+.psn-head { display: flex; gap: 3rem; align-items: flex-start; padding: calc(var(--tab-h) + 4.5rem) var(--gutter) 1.5rem; max-width: 92rem; }
+.psn-head .person-photo.xl { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 18px 48px -12px rgba(0, 0, 0, 0.7); }
+/* facts, roles and the timeline in one clear glass card (the shared card material: glass.css) */
+.psn-card { margin-top: 1rem; padding: 1rem 1.3rem 1.1rem; border-radius: 1.4rem; width: fit-content; max-width: 100%; }
+.psn-card .psn-timeline { width: 44rem; max-width: 100%; }
+.psn-card .psn-stats { margin-top: 0; }
+.psn-card .psn-timeline { margin-bottom: 0; }
+.psn-more-sentinel { grid-column: 1 / -1; display: block; height: 1px; }
 .psn-head-text { min-width: 0; flex: 1; }
 .psn-kicker { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
 .psn-mixed { padding: 0.1rem 0.7rem; border-radius: 999px; background: rgba(90, 160, 255, 0.22);
@@ -46,6 +65,7 @@ html.kbd .psn .chip.is-focused { background: var(--ink); color: var(--on-ink); }
 
 /* TV: 22 / 28 px floors (15 / 19 at 720p), safe zone 96 px */
 html.layout-tv .psn-head { padding-left: max(var(--gutter), 96px); padding-right: max(var(--gutter), 96px); gap: 2.4rem; }
+html.layout-tv .psn-card .psn-timeline { width: 58rem; }
 html.layout-tv .psn-tag, html.layout-tv .psn-tl-row, html.layout-tv .psn-find, html.layout-tv .psn-decade .count, html.layout-tv .psn-mixed { font-size: var(--tv-lab); }
 html.layout-tv .psn-decade { font-size: var(--tv-dat); }
 html.layout-tv .psn-tl-row { grid-template-columns: 14rem 1fr; }
@@ -56,6 +76,13 @@ html.layout-tv .psn .chip { font-size: var(--tv-lab); height: auto; min-height: 
 
 @media (max-width: 760px) {
   .psn-head { flex-direction: column; align-items: center; text-align: center; gap: 1.2rem; padding-top: 5rem; }
+  .psn-backdrop { height: 62vh; }
+  .psn-backdrop .scrim-left { background: rgba(0, 0, 0, 0.35); }
+  .psn-card { text-align: left; width: 100%; padding: 0.9rem 1rem; box-sizing: border-box; }
+  .psn-card .psn-tags { justify-content: flex-start; }
+  .psn-head-text { width: 100%; }
+  .psn-head .person-links { justify-content: center; text-align: center; }
+  .psn-card .psn-timeline { width: 100%; }
   .psn-kicker { justify-content: center; }
   .psn-tags { justify-content: center; }
   .psn-timeline { width: 100%; }
