@@ -661,7 +661,10 @@ export class ReleasePrefilter {
       // the DMCA notices), before calling it not found (Dune: Part Two, 10 Dec 2026: the live copy was the 41st of 61)
       if (sel && tri.cfg.mode === 'on' && sel.allDead && tri.cfg.deepMax > 0) {
         const seen = sel.results;
-        const rest = cands.filter((c) => !seen.has(c.sig)).sort((a, b) => pubMs(b) - pubMs(a)).slice(0, tri.cfg.deepMax);
+        const rest = cands.filter((c) => !seen.has(c.sig)).sort((a, b) => pubMs(b) - pubMs(a)).slice(0, tri.cfg.deepMax)
+          // within the scanned set, higher resolution first (newest first within one resolution): the window then waits for a live 2160p
+          // instead of racing it against a live 1080p, so the result never depends on which NZB download answered first
+          .map((c, i) => ({ c, i, res: releaseRes({ title: c.title }) })).sort((a, b) => b.res - a.res || a.i - b.i).map((x) => x.c);
         if (rest.length) {
           const deep = await tri.select(rest, { itemKey: req.label, consumer: req.consumer ?? 'user', deep: true }).catch(() => undefined);
           if (deep) {
@@ -686,6 +689,14 @@ export class ReleasePrefilter {
     if (req.stillWanted && !(await req.stillWanted().catch(() => true))) return { ...(sel ? { sel } : {}), lastErr: 'superseded' };
     if (await this.arrGrabbedSince(req)) return { ...(sel ? { sel } : {}), lastErr: 'superseded' };
     for (const c of order.slice(0, 3)) {
+      // a copy the check never looked at is checked before it is grabbed, never grabbed blind (10 Dec 2026, Gladiator II: the takedown scan
+      // verified a 1080p, its grab was refused, and an unchecked 2160p that turned out empty went next, costing a 38 s failover)
+      if (tri && tri.cfg.mode === 'on' && sel && !sel.results.has(c.sig)) {
+        const one = await tri.select([c], { itemKey: req.label, consumer: req.consumer ?? 'user' }).catch(() => undefined);
+        const v = one?.results.get(c.sig);
+        if (v) sel.results.set(c.sig, v);
+        if (v?.verdict === 'dead') { lastErr = 'gone from the provider'; continue; }
+      }
       const g0 = this.now();
       const r = await this.grabCandidate(req, c);
       if (r !== 'ok') {
