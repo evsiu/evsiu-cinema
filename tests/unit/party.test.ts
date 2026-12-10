@@ -312,6 +312,25 @@ describe('party engine', () => {
     expect(Math.abs(a.player.pos() - b.player.pos())).toBeLessThan(PARTY.driftSec);
   });
 
+  it('the one who started the party keeps the time: a newcomer whose id sorts first does not take over', async () => {
+    const { clock, people } = await party(2, {
+      ids: ['zzzzzzzzzzzzzzzz', 'AAAAAAAAAAAAAAAA'],
+      before: async (i, so) => {
+        if (i !== 1) return;
+        // the host is playing at 10:00 (nobody pressed anything in the party yet) when the TV arrives at 0:00
+        so[0]!.player.seek(600);
+        so[0]!.player.play();
+        await settle();
+      },
+    });
+    const [a, b] = people;
+    await clock.advance(10);
+    expect(a.engine.controller).toBe('zzzzzzzzzzzzzzzz');
+    expect(a.player.playing()).toBe(true);
+    expect(a.player.pos()).toBeGreaterThan(599);
+    expect(b.player.pos()).toBeGreaterThan(599);
+  });
+
   it('several people seeking at once all end on the same spot', async () => {
     const { clock, people } = await party(3);
     const [a, b, c] = people;
