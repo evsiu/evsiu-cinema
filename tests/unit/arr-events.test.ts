@@ -248,6 +248,9 @@ describe('prewarmHead', () => {
       await expect(prewarmHead(root, 1, 2)).resolves.toBe(3 * MB);
       await expect(prewarmHead(root, 5, 4)).resolves.toBe(6 * MB);
       await expect(prewarmHead(`${root}/Movie (2024)/movie.mkv`, 48)).resolves.toBe(6 * MB);
+      // parallel pieces read the same bytes once
+      await expect(prewarmHead(root, 5, 0, 4)).resolves.toBe(5 * MB);
+      await expect(prewarmHead(root, 48, 0, 6)).resolves.toBe(6 * MB);
       await expect(prewarmHead(`${root}/missing`, 48)).resolves.toBe(0);
       await expect(prewarmHead(root, 0)).resolves.toBe(0);
     } finally {
