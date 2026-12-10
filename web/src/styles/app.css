@@ -1551,23 +1551,6 @@ html.kbd .top-hit-card.is-focused {
 .guide {
   padding: 0 var(--gutter);
 }
-.guide-times {
-  position: relative;
-  height: 2rem;
-  margin-left: 12rem;
-  color: var(--ink2);
-  font-size: 0.85rem;
-  border-bottom: 1px solid var(--line);
-}
-.guide-times > span {
-  position: absolute;
-  top: 0.3rem;
-}
-.guide-row {
-  display: flex;
-  border-bottom: 1px solid var(--line);
-  height: 5rem;
-}
 .guide-ch {
   width: 12rem;
   flex: none;
@@ -1583,11 +1566,6 @@ html.kbd .top-hit-card.is-focused {
   font-family: var(--font-display);
   font-weight: 400;
   color: var(--ink);
-}
-.guide-progs {
-  position: relative;
-  flex: 1;
-  overflow: hidden;
 }
 .prog {
   position: absolute;
@@ -1608,17 +1586,6 @@ html.kbd .top-hit-card.is-focused {
 }
 .prog .progress {
   margin-top: auto;
-}
-.prog-title {
-  color: var(--ink);
-  font-size: 0.95rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.prog-time {
-  color: var(--ink2);
-  font-size: 0.8rem;
 }
 html.kbd .prog.is-focused,
 .prog:hover {
@@ -2344,9 +2311,6 @@ html.kbd .setting.is-focused .setting-val {
   }
   .guide-ch {
     width: 6rem;
-  }
-  .guide-times {
-    margin-left: 6rem;
   }
   .prepare-card {
     flex-direction: column;

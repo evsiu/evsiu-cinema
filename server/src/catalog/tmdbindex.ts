@@ -39,6 +39,11 @@ export class TmdbIndex {
     return (xs.find((x) => !this.isBest(x)) ?? xs[0])?.id;
   }
 
+  /** for fromSeerr: the Play-now item, or `null` = checked, not on the NAS (the index is the truth, not Seerr's record) */
+  lib(key: string): string | null {
+    return this.get(key) ?? null;
+  }
+
   add(key: string, id: string, path?: string): void {
     const xs = this.all(key);
     if (!xs.some((x) => x.id === id)) this.map.set(key, [...xs, { id, path }]);
