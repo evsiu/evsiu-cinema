@@ -19,6 +19,8 @@ export interface SearchEntity {
   service?: ServiceId;
   /** the names that select it (folded) */
   names: string[];
+  /** a studio brand: what it released counts too (Wikidata), not only what TMDB credits it with making */
+  studio?: boolean;
 }
 
 /** names people type for an entity beyond its own label (keys: brand id, else collection id) */
@@ -83,7 +85,7 @@ function build(): Map<string, SearchEntity> {
     const names = [...(EXTRA[b.id] ?? []), ...(LABEL_ONLY_BY_EXTRA.has(b.id) ? [] : [b.label, b.id])].map(entityKey).filter(Boolean);
     const collections = b.service ? [] : (ONLY[b.id] ?? b.collections).filter((c) => !!collectionById(c));
     if (!b.service && !collections.length) continue;
-    put({ id: b.id, label: b.label, collections, ...(b.service ? { service: b.service } : {}), names: [...new Set(names)] });
+    put({ id: b.id, label: b.label, collections, ...(b.service ? { service: b.service } : {}), ...(b.kind === 'studio' ? { studio: true } : {}), names: [...new Set(names)] });
   }
   for (const c of COLLECTIONS) {
     if (c.group !== 'franchises' && c.group !== 'studios') continue;

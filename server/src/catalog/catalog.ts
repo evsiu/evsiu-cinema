@@ -317,6 +317,9 @@ export function appOwnsMovieSearch(env: NodeJS.ProcessEnv = process.env): boolea
   return (env.MOVIE_SEARCH_OWNER ?? 'seerr').toLowerCase() === 'app';
 }
 
+/** how long a collection's own page may wait for a cold read (TMDB lists + availability) before it answers with what it has */
+export const COLLECTION_PAGE_BUDGET_MS = 12_000;
+
 export class LiveCatalog {
   /** sign-in sessions, durable in the state DB (sessions.ts): a restart or an update signs nobody out */
   readonly sessions: SessionStore<Session>;
@@ -386,7 +389,7 @@ export class LiveCatalog {
       mapSeerr: (r) => this.mapSeerr(r, undefined as unknown as Session), kidsSafe: (sess, ts) => this.kidsSafe(sess as unknown as Session, ts),
       // a studio / franchise named in a search: exactly the titles its brand page lists (same collections, same availability rules)
       collectionTitles: async (sess, ids) => {
-        const rows = await Promise.all(ids.map((id) => this.collectionRow(sess as unknown as Session, id, { limit: 100 }).then((r) => r.row?.items ?? [], () => [])));
+        const rows = await Promise.all(ids.map((id) => this.collectionRow(sess as unknown as Session, id, { limit: 100, budgetMs: 7000 }).then((r) => r.row?.items ?? [], () => [])));
         const seen = new Set<string>();
         return rows.flat().map((it) => it.title).filter((t): t is TitleSummary => !!t && !seen.has(t.id) && !!seen.add(t.id));
       },
@@ -1187,10 +1190,12 @@ export class LiveCatalog {
   }
 
   /** one collection's row for this profile (kids: certifications checked like every catalog row); null = hidden */
-  async collectionRow(s: Session, id: string, o: { kind?: 'movie' | 'tv'; date?: Date; limit?: number } = {}): Promise<{ row: Row | null; partial: boolean }> {
+  async collectionRow(s: Session, id: string, o: { kind?: 'movie' | 'tv'; date?: Date; limit?: number; budgetMs?: number } = {}): Promise<{ row: Row | null; partial: boolean }> {
     const svc = this.collections;
     if (!svc) return { row: null, partial: false };
-    const deadline = Date.now() + this.speed.homeBudgetMs;
+    // a collection's own page (and the seasonal list built from them) waits for the real answer on a cold cache (right after a restart a
+    // Home-sized budget answered "0 titles" and the Christmas page and seasonal list came back empty); Home lanes keep the short budget
+    const deadline = Date.now() + Math.max(this.speed.homeBudgetMs, o.budgetMs ?? 0);
     const r = await this.mergedRows(s, (b) => svc.row(id, { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, kind: o.kind, date: o.date, limit: o.limit, ...b }).then((x) => (x ? [x] : [])), deadline);
     const row = r.rows[0];
     return { row: row ? { ...row, seeAll: `/collections/${id}` } : null, partial: r.partial };
@@ -1199,7 +1204,7 @@ export class LiveCatalog {
   /** the collections in season for this profile that have at least a row's worth of titles (cached rows: cheap after the first call) */
   async seasonalFilled(s: Session, date?: Date): Promise<string[]> {
     const defs = seasonalNow(date ?? new Date(), { kids: s.profile.isKids });
-    const counts = await Promise.all(defs.map((d) => this.collectionRow(s, d.id, { limit: 20, date }).then((r) => r.row?.items.length ?? 0, () => 0)));
+    const counts = await Promise.all(defs.map((d) => this.collectionRow(s, d.id, { limit: 20, date, budgetMs: COLLECTION_PAGE_BUDGET_MS }).then((r) => r.row?.items.length ?? 0, () => 0)));
     return defs.filter((_, i) => counts[i]! >= 4).map((d) => d.id);
   }
 
