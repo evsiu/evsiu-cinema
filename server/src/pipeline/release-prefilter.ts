@@ -511,6 +511,12 @@ export class ReleasePrefilter {
     if (cancelled || dropped) this.audit('release.ledger.one-grab', req.label, true, { app: req.app, cancelledSearches: cancelled, droppedGrabs: dropped });
   }
 
+  /** the arr's own automatic search for one item, unless it already grabbed something since the request (public: the app owns film searches) */
+  async autoSearch(req: PrefilterRequest): Promise<void> {
+    if (await this.arrGrabbedSince({ ...req, startedAt: req.startedAt ?? this.now() })) return;
+    await this.arrAutoSearch(req);
+  }
+
   /** the arr's own automatic search for this one item (it grabs by its profile when anything turns up) */
   private async arrAutoSearch(req: PrefilterRequest): Promise<void> {
     if (req.stillWanted && !(await req.stillWanted())) return;

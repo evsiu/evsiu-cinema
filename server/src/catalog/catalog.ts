@@ -70,7 +70,7 @@ import { ArrTruth, type TruthIndex } from '../arr/arrtruth';
 import { isUnreleased, tmdbUnreleased, unreleasedFrom } from '../../../shared/release-gate';
 import { Researcher, researchConfigFromEnv } from '../pipeline/research';
 import { Coalescer } from '../pipeline/prepare-gate';
-import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../pipeline/release-prefilter';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv, type PrefilterRequest } from '../pipeline/release-prefilter';
 import { GrabFollower, followConfigFromEnv } from '../pipeline/grab-follow';
 import { NotFoundBook, ladderConfigFromEnv } from '../pipeline/search-ladder';
 import { AltMountQueue } from '../pipeline/altmount-queue';
@@ -237,6 +237,11 @@ const isMediaResult = (r: SeerrResult): r is SeerrMovieResult | SeerrTvResult =>
 
 /** TMDB pages (20 titles each) behind one Browse page */
 export const BROWSE_UPSTREAM_PAGES = 3;
+
+/** MOVIE_SEARCH_OWNER=app: Seerr's automatic search for Radarr is off and this app starts every film search (its checked, language-aware pick first) */
+export function appOwnsMovieSearch(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.MOVIE_SEARCH_OWNER ?? 'seerr').toLowerCase() === 'app';
+}
 
 export class LiveCatalog {
   /** sign-in sessions, durable in the state DB (sessions.ts): a restart or an update signs nobody out */
@@ -2144,7 +2149,7 @@ export class LiveCatalog {
       this.watcher?.activate(`${pid.kind}:${pid.tmdbId}`);
       this.seerrMemo.clear();
       this.notFound.forget(`${titleId}|${lane}|`);
-      if (pid.kind === 'movie' && lane === 'now' && (process.env.RELEASE_PREFILTER_MOVIES ?? 'on').toLowerCase() !== 'off') void this.prefilterMovie(pid.tmdbId, `${titleId}|${lane}|`, false, audioLang).catch(() => undefined);
+      if (pid.kind === 'movie' && lane === 'now' && ((process.env.RELEASE_PREFILTER_MOVIES ?? 'on').toLowerCase() !== 'off' || appOwnsMovieSearch())) void this.prefilterMovie(pid.tmdbId, `${titleId}|${lane}|`, false, audioLang).catch(() => undefined);
       this.touchHome(s.userId);
     } catch (e) {
       const st = e instanceof Error && 'status' in e ? (e as { status: number }).status : 0;
@@ -2216,8 +2221,10 @@ export class LiveCatalog {
       const gap = this.libraryGap.get(`movie:${pid.tmdbId}`)!;
       if (Date.now() - gap.since > 10 * 60_000) this.libraryGap.delete(`movie:${pid.tmdbId}`);
       // the library was told to rescan several times and still cannot see the file: say what is wrong instead of looping (the mount, not a slow scan)
-      else if (gap.tries >= this.libraryGapTries) return { titleId, availability: { state: 'preparing', progress: 0.95, note: 'The library cannot see the NAS mount' }, event: { step: 'library', progress: 0.95, message: 'It is on the NAS, but the library cannot see it yet (the mount may be reconnecting)' }, jellyfinId: undefined };
-      else return { titleId, availability: { state: 'preparing', progress: 0.95, note: 'Reconnecting the library' }, event: { step: 'library', progress: 0.95, message: 'Re-adding it to your library' }, jellyfinId: undefined };
+      // the mount is only blamed after LIBRARY_GAP_MOUNT_SEC (90 s): Jellyfin sometimes takes ~50 s to list a fresh film although the file reads
+      // fine (Frankenweenie, 10 Dec 2026, 6 scans in ~20 s said "the mount may be reconnecting" while it was not)
+      else if (gap.tries >= this.libraryGapTries && Date.now() - gap.since >= this.libraryGapMountMs) return { titleId, availability: { state: 'preparing', progress: 0.95, note: 'The library cannot see the NAS mount' }, event: { step: 'library', progress: 0.95, message: 'It is on the NAS, but the library cannot see it yet (the mount may be reconnecting)' }, jellyfinId: undefined };
+      else return { titleId, availability: { state: 'preparing', progress: 0.95, note: 'Adding it to your library' }, event: { step: 'library', progress: 0.95, message: 'Adding it to your library' }, jellyfinId: undefined };
     }
     // remember fallback matches so play/detail/person pages see the title as Ready immediately
     const wasIndexed = !!this.index?.idx.has(`${pid.kind}:${pid.tmdbId}`);
@@ -2340,7 +2347,8 @@ export class LiveCatalog {
    */
   private async prefilterMovie(tmdbId: number, noteKey: string, repeat = false, audioLang?: string): Promise<void> {
     const e = this.cfg.keepTag.radarr;
-    if (!e || !this.prefilter.enabled) return;
+    const owns = appOwnsMovieSearch();
+    if (!e || (!this.prefilter.enabled && !owns)) return;
     // Seerr adds the film to Radarr within a second or two: look early (600 ms), then every 1.2 s, so the choice is made before Radarr's own search grabs.
     // A film that played here before (its release stored, release-ledger + local-nzb) looks sooner and more often: the known-good release must
     // reach Radarr before Radarr's own search-on-add grabs some other one (each look is one cheap GET /movie)
@@ -2364,11 +2372,15 @@ export class LiveCatalog {
       const q = await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id });
       if (q.records?.length) return;
       const searchFrom = Date.now();
-      const out = await this.prefilter.searchAndGrab({
+      const req: PrefilterRequest = {
         kind: 'radarr', app: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ledgerScope: `tmdb:${tmdbId}`, noteKey, background: true, resolveKey: `movie:${tmdbId}`, ids: { tmdbId, imdbId: m.imdbId, title: m.title, year: m.year, alt: (m.alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean) },
         ...(audioLang ? { lang: { want: audioLang, original: m.originalLanguage?.name } } : {}),
         stillWanted: async () => !(await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id })).records?.length,
-      });
+      };
+      const out = this.prefilter.enabled ? await this.prefilter.searchAndGrab(req) : { handled: false, action: 'skipped' as const, reason: 'RELEASE_PREFILTER=off' };
+      // Seerr no longer makes Radarr search on add (MOVIE_SEARCH_OWNER=app): when our pick did not grab or hand off, Radarr's own search runs now,
+      // so a film is never left unsearched (10 Dec 2026: Radarr's search-on-add kept beating the language-aware, checked pick: Frankenweenie in Spanish)
+      if (owns && !out.handled && this.cancelGen.get(`movie:${tmdbId}`) === gen) void this.prefilter.autoSearch(req).catch(() => undefined);
       if (out.action !== 'skipped') this.onPrepareNote?.(noteKey, { action: out.action, reason: out.reason, picked: out.picked, droppedGroups: out.dropped?.groups, droppedCount: out.dropped?.count, considered: out.considered, searchMs: out.searchMs, grabMs: out.grabMs });
       // whoever grabbed (we, or Radarr's own search racing us), a copy that fails is replaced by the next live one at once
       if (this.cancelGen.get(`movie:${tmdbId}`) === gen) void this.follower.follow({ key: noteKey, kind: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}` }, searchFrom - 15_000);
@@ -2588,6 +2600,7 @@ export class LiveCatalog {
   private libraryGap = new Map<string, { since: number; tries: number }>();
   /** library scans tried for one item the arr holds and Jellyfin cannot list; after this many the mount is the suspect, not a slow scan (LIBRARY_GAP_TRIES, 6) */
   private readonly libraryGapTries = Number(process.env.LIBRARY_GAP_TRIES ?? 6);
+  private readonly libraryGapMountMs = Number(process.env.LIBRARY_GAP_MOUNT_SEC ?? 90) * 1000;
   /** episodes Sonarr already held a file for when they were asked for (`tmdb:s:e` -> when) */
   private alreadyHad = new Map<string, number>();
   /** ms between targeted Jellyfin lookups / library scans for one film that is imported but not listed yet (MOVIE_READY_GAP_MS, default 3000) */

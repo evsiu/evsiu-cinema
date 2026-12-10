@@ -171,3 +171,23 @@ describe('"taken down" answer and the re-post watch', () => {
     expect(triage.cache.get(triageSig({ guid: dead.guid }))?.verdict).toBe('dead');
   });
 });
+
+describe('the app owns film searches (MOVIE_SEARCH_OWNER=app, 10 Dec 2026: Frankenweenie in Spanish)', () => {
+  it('off by default (Seerr searches); "app" turns it on', async () => {
+    const { appOwnsMovieSearch } = await import('../../server/src/catalog/catalog');
+    expect(appOwnsMovieSearch({})).toBe(false);
+    expect(appOwnsMovieSearch({ MOVIE_SEARCH_OWNER: 'app' })).toBe(true);
+  });
+
+  it('autoSearch starts the arr search only when the arr has grabbed nothing since the request', async () => {
+    const { pf } = build();
+    const commands = () => w.calls.filter((c) => c.method === 'POST' && c.path === '/api/v3/command').length;
+    // (the fake arr has no /command endpoint: the call is recorded, its answer is an error)
+    await pf.autoSearch({ ...REQ, startedAt: Date.now() }).catch(() => undefined);
+    expect(commands()).toBe(1);
+    // the arr grabbed something itself since the request (its history says so): no second search
+    pf.arrGrabbedSince = async () => true;
+    await pf.autoSearch({ ...REQ, startedAt: Date.now() }).catch(() => undefined);
+    expect(commands()).toBe(1);
+  });
+});
