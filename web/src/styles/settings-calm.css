@@ -282,3 +282,16 @@ html body .settings-page.settings-calm .stat-tile:focus-visible {
 html body .settings-page.settings-calm .stat-tile {
   transition: transform 0.18s ease, background-color 0.18s ease;
 }
+/* text floors (e2e appLayout): 14 px on web / phones, 22 px labels on a 1080p TV (15 px at 720p) */
+html body .settings-page.settings-calm .stat-sub,
+html body .settings-page.settings-calm .stat-note {
+  font-size: max(14px, 0.875rem);
+}
+html.layout-tv body .settings-page.settings-calm .stat-label,
+html.layout-tv body .settings-page.settings-calm .stat-sub,
+html.layout-tv body .settings-page.settings-calm .stat-note {
+  font-size: max(var(--tv-lab, 22px), 1rem);
+}
+html.layout-tv body .settings-page.settings-calm .stat-big {
+  font-size: max(var(--tv-dat, 28px), 2.8rem);
+}
