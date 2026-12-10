@@ -130,8 +130,6 @@ html.glass-lite .seasonal-backdrop { display: none; }
 .tile-text { display: flex; flex-direction: column; min-width: 0; gap: 0.2rem; }
 .tile-title { font-family: var(--font-display); font-weight: 500; font-size: 1.05rem; }
 .tile-sub { font-size: 0.8rem; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.collections-strip .row-track { gap: 0.9rem; }
-.group-tile { width: 17rem; flex: none; }
 .hub-empty { padding: 0 var(--gutter); }
 
 /* ---------- one collection ---------- */
@@ -144,7 +142,6 @@ html.glass-lite .seasonal-backdrop { display: none; }
 
 @media (max-width: 760px) {
   .hub-grid { grid-template-columns: 1fr; }
-  .group-tile { width: 14rem; }
   .seasonal-row.decorated .row-ornament { width: 1.5rem; height: 1.5rem; }
   .seasonal-row.decorated .row-head { padding-left: calc(var(--gutter) + 2rem); }
 }
@@ -153,7 +150,6 @@ html.glass-lite .seasonal-backdrop { display: none; }
 /* hub */
 .hub-head { padding: 0 var(--gutter); margin-bottom: 1.2rem; }
 .hub-head .page-title { margin-bottom: 0.3rem; }
-.hub-lede { margin: 0; color: var(--ink2); max-width: 46rem; font-size: 0.95rem; }
 .hub-grid { grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); grid-auto-flow: dense; }
 .collection-tile {
   position: relative; overflow: hidden; isolation: isolate; min-height: 5.6rem;
@@ -169,7 +165,6 @@ html.glass-lite .seasonal-backdrop { display: none; }
 .collection-tile.feature .tile-title { font-size: 1.5rem; }
 .collection-tile.feature .collection-glyph { width: 4rem; height: 4rem; }
 .collection-tile.is-focused { border-color: hsl(var(--ch, 200) 80% 70%); box-shadow: 0 0 0 2px hsl(var(--ch, 200) 80% 70% / 0.55); }
-.group-tile { background: linear-gradient(135deg, hsl(var(--ch, 200) 45% 22% / 0.9), hsl(calc(var(--ch, 200) + 30) 40% 12% / 0.95)); }
 
 /* one collection: a poster-wash header, a fan of covers, a toolbar, the grid, sibling collections */
 .curated-head {
@@ -187,8 +182,6 @@ html.layout-tv .curated-head { padding-top: calc(var(--tab-h) + 3rem); }
 .cp-titlerow { display: flex; align-items: center; gap: 1rem; min-width: 0; }
 .cp-titlerow .page-title { margin: 0; font-size: clamp(2rem, 4.4vw, 3.6rem); line-height: 1.05; text-wrap: balance; min-width: 0; }
 .cp-sub { margin: 0; color: var(--ink2); font-size: 1.05rem; max-width: 40rem; }
-.cp-stats { margin: 0.2rem 0 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.cp-stats span { font-size: 0.8rem; padding: 0.25rem 0.7rem; border-radius: 999px; background: hsl(var(--ch, 200) 40% 50% / 0.2); border: 1px solid hsl(var(--ch, 200) 50% 60% / 0.35); color: var(--ink); }
 .cp-fan { position: relative; width: 15rem; height: 11rem; flex: none; }
 .cp-fan-card { position: absolute; bottom: 0; width: 6.6rem; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55); border: 1px solid rgba(255, 255, 255, 0.14); }
 .cp-fan-card.f0 { left: 0; transform: rotate(-9deg) translateY(6px); }
@@ -235,7 +228,6 @@ html.layout-tv .hub-head .page-title { margin-top: calc(var(--tab-h) + 3rem); }
 .hub-grid .collection-tile.feature { width: auto; }
 .hub-grid { grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 1.1rem; }
 .hub-chapter { display: flex; align-items: flex-end; gap: 1rem; padding: 0 var(--gutter); margin-top: 0.6rem; }
-.hub-num { font-family: var(--font-display); font-weight: 500; font-size: 3.4rem; line-height: 0.85; color: transparent; -webkit-text-stroke: 1.5px var(--ink2); opacity: 0.55; letter-spacing: -0.03em; }
 .hub-chapter .row-title { margin: 0; }
 .hub-chapter .row-note { display: block; margin-top: 0.15rem; }
 .hub-group { margin-bottom: 1.4rem; }
@@ -249,10 +241,8 @@ html.layout-tv .hub-head .page-title { margin-top: calc(var(--tab-h) + 3rem); }
 .cp-fan-card.f1 { left: 8rem; transform: rotate(-4deg); z-index: 2; bottom: 0.4rem; }
 .cp-fan-card.f2 { left: 11rem; transform: rotate(3deg); z-index: 1; bottom: 0.2rem; }
 .cp-fan-card.f3 { left: 13.6rem; transform: rotate(9deg); z-index: 0; bottom: 0; width: 5rem; }
-.cp-tag { display: inline-block; padding: 0.1rem 0.55rem; margin-right: 0.4rem; border-radius: 999px; background: hsl(var(--ch, 200) 70% 55% / 0.85); color: #fff; letter-spacing: 0.1em; }
 .cp-section { margin-bottom: 1.8rem; }
 .cp-sec-head { display: flex; align-items: baseline; gap: 0.9rem; padding: 0 var(--gutter); margin: 0.4rem 0 0.2rem; border-top: 1px solid var(--line); padding-top: 1rem; }
-.cp-sec-no { font-family: var(--font-display); font-weight: 400; font-size: 1.8rem; color: transparent; -webkit-text-stroke: 1px hsl(var(--ch, 200) 70% 65%); }
 .cp-sec-head .row-title { margin: 0; }
 
 /* each kind of collection has its own personality */
@@ -260,11 +250,8 @@ html.layout-tv .hub-head .page-title { margin-top: calc(var(--tab-h) + 3rem); }
 .curated-page[data-group='eras'] .cp-copy .page-title { font-style: italic; letter-spacing: -0.02em; }
 .curated-page[data-group='franchises'] .cp-copy .page-title { text-transform: uppercase; letter-spacing: 0.04em; font-size: clamp(1.8rem, 3.8vw, 3rem); }
 .curated-page[data-group='studios'] .curated-head::after { content: ''; position: absolute; left: 50%; top: -20%; width: 60%; height: 140%; z-index: -1; transform: translateX(-50%) skewX(-18deg); background: linear-gradient(90deg, transparent, hsl(var(--ch) 90% 80% / 0.14), transparent); } /* a spotlight beam */
-.curated-page[data-group='acclaim'] .cp-tag { background: linear-gradient(135deg, #f3d27a, #b8862b); color: #231a05; }
 .curated-page[data-group='acclaim'] .cp-copy .page-title { background: linear-gradient(180deg, #fff, #f0cf7b); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .curated-page[data-group='moods'] .curated-head::before { background: radial-gradient(90% 120% at 15% 100%, hsl(var(--ch) 80% 55% / 0.45), transparent 70%), linear-gradient(180deg, transparent, var(--bg, #000) 98%); }
-.curated-page[data-group='moods'] .cp-stats span { border-radius: 14px; }
-.curated-page[data-group='occasions'] .cp-stats span { border-style: dashed; } /* ticket stub */
 .curated-page[data-group='occasions'] .cp-fan .ccover.banner { border-radius: 6px 6px 6px 6px; clip-path: polygon(0 0, 100% 0, 100% 46%, 96% 50%, 100% 54%, 100% 100%, 0 100%, 0 54%, 4% 50%, 0 46%); }
 .curated-page[data-group='genres'] .cp-copy .page-title { letter-spacing: -0.015em; }
 @media (max-width: 760px) { .cp-fan { display: block; width: 100%; height: 9rem; } .cp-fan .ccover.banner { width: 6rem; height: 9rem; } .cp-fan-card { display: none; } .collection-tile.feature { width: 17rem; } }
@@ -279,15 +266,3 @@ html.layout-tv .hub-head .page-title { margin-top: calc(var(--tab-h) + 3rem); }
 .cp-bar .find-band { background: none; border: 0; box-shadow: none; }
 .cp-bar > :first-child { max-width: 34rem; }
 @media (max-width: 760px) { .cp-fan { width: 100%; height: auto; } .cp-fan .ccover.banner { width: 6rem; height: 9rem; } }
-
-/* the Collections strip on Browse: compact group tiles. The poster-cover rules above (2:3 aspect, no background) are for the
-   cover cards; without this override the strip's tiles were 277px-tall transparent boxes and the focused one showed a tall black ring. */
-.collections-strip .row-track { align-items: flex-start; }
-.collection-tile.group-tile {
-  display: flex; align-items: center; gap: 0.9rem; flex: none; width: 17rem; height: auto; aspect-ratio: auto; min-height: 5.6rem;
-  padding: 0.8rem 0.9rem; border-radius: var(--radius, 14px); overflow: hidden; border: 1px solid hsl(var(--ch, 200) 40% 40% / 0.45);
-  background: linear-gradient(135deg, hsl(var(--ch, 200) 45% 22% / 0.9), hsl(calc(var(--ch, 200) + 30) 40% 12% / 0.95));
-}
-.collection-tile.group-tile .tile-sub { -webkit-line-clamp: 2; }
-.collection-tile.group-tile.is-focused, .collection-tile.group-tile:hover { transform: scale(1.03); border-radius: var(--radius, 14px); }
-@media (max-width: 760px) { .collection-tile.group-tile { width: 14rem; } }

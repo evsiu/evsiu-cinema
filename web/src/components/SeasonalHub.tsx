@@ -12,8 +12,9 @@ import { useSubtiles } from './useSubtiles';
 import { TitleGrid } from './cards';
 import { Art } from './art';
 import { CollectionCover, hueOf } from './CollectionCover';
-import { FindBand } from './FindBand';
-import { matchesAll } from './PageFind';
+import { ListHead, PillLane } from './ListHead';
+import { Icon } from './Icon';
+import { matchesAll, PageFind } from './PageFind';
 import { EmptyState, Spinner } from './ui';
 import { CollectionGlyph, SeasonalBackdrop, SeasonOrnament, useCollectionsDate, useSeasonalOn } from './SeasonalDecor';
 
@@ -34,21 +35,6 @@ function CollectionTile({ def, focusKey, feature }: { def: CollectionDef; focusK
   );
 }
 
-/** the "Collections" shelf's group tile */
-function GroupTile({ group, def, n, focusKey }: { group: { id: string; title: string }; def: CollectionDef; n: number; focusKey: string }) {
-  const nav = useNavigate();
-  const hold = useSubtiles('collectionGroup', { id: group.id, title: group.title }, group.title);
-  return (
-    <Focusable as="div" focusKey={focusKey} extraProps={hold} className="collection-tile group-tile" onEnter={() => nav(`/collections?group=${group.id}`)} label={`${group.title}: ${n} collections`} testId={`collections-group-${group.id}`}>
-      <CollectionGlyph def={def} />
-      <span className="tile-text">
-        <span className="tile-title">{group.title}</span>
-        <span className="tile-sub">{n} collections</span>
-      </span>
-    </Focusable>
-  );
-}
-
 export function CollectionsHubPage() {
   const { profile } = useApp();
   const { at } = useCollectionsDate();
@@ -60,41 +46,36 @@ export function CollectionsHubPage() {
   const total = groups.reduce((n, g) => n + g.items.length, 0);
   useInitialFocus(groups[0]?.items[0] ? `HUB-${groups[0].group.id}-0` : 'HUB-search', [only]);
   return (
-    <div className="page collections-hub" data-testid="collections-hub">
-      <header className="hub-head">
-        <h1 className="page-title">Collections</h1>
-        <p className="hub-lede">Hand-built shelves — moods, eras, franchises and studios — every one filled from the full catalog.</p>
-      </header>
-      <FocusSection focusKey="HUB-top" className="hub-top" row>
-        <Focusable as="div" focusKey="HUB-search" className="search-box hub-search" label="Search collections" onEnter={() => inputRef.current?.focus()}>
-          <input
-            ref={inputRef}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Find a collection — “heist”, “80s”, “Pixar”"
-            aria-label="Search collections"
-            data-testid="collections-search"
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </Focusable>
-        {only && (
-          <Focusable className="chip" focusKey="HUB-all" onEnter={() => setParams({}, { replace: true })} testId="collections-show-all">
-            Show every group
+    <div className="page collections-hub list-page" data-testid="collections-hub">
+      <ListHead title="Collections">
+        <FocusSection focusKey="HUB-top" className="hub-top" row>
+          {only && (
+            <Focusable className="chip" focusKey="HUB-all" onEnter={() => setParams({}, { replace: true })} testId="collections-show-all">
+              All groups
+            </Focusable>
+          )}
+          <Focusable as="div" focusKey="HUB-search" className="search-box hub-search page-find" label="Search collections" onEnter={() => inputRef.current?.focus()}>
+            <Icon name="search" size={18} />
+            <input
+              ref={inputRef}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Find a collection"
+              aria-label="Search collections"
+              data-testid="collections-search"
+              autoComplete="off"
+              spellCheck={false}
+            />
           </Focusable>
-        )}
-      </FocusSection>
-      <p className="result-count" data-testid="collections-count">
+        </FocusSection>
+      </ListHead>
+      <p className="result-count sr-only" data-testid="collections-count" aria-live="polite">
         {total} collection{total === 1 ? '' : 's'}
       </p>
-      {groups.map(({ group, items }, gi) => (
+      {groups.map(({ group, items }) => (
         <FocusSection key={group.id} focusKey={`HUB-${group.id}`} className="hub-group" testId={`hub-group-${group.id}`} row={!only && !q}>
           <div className="hub-chapter">
-            <span className="hub-num" aria-hidden="true">{String(gi + 1).padStart(2, '0')}</span>
-            <div>
-              <h2 className="row-title">{group.title}</h2>
-              <span className="row-note">{group.blurb} · {items.length}</span>
-            </div>
+            <h2 className="row-title">{group.title}</h2>
           </div>
           <div className={only || q ? 'hub-grid' : 'hub-shelf'}>
             {items.map((c, i) => (
@@ -150,7 +131,6 @@ export function CuratedCollectionPage() {
   const all = useMemo(() => state.row?.items.map((i) => i.title) ?? [], [state.row]);
   const nMovies = all.filter((t) => t.kind === 'movie').length;
   const nShows = all.length - nMovies;
-  const years = all.map((t) => t.year).filter((y) => y > 1900);
   const flat = useMemo(() => {
     let xs = all.filter((t) => (kindF === 'all' || t.kind === kindF) && matchesAll(find, `${t.title} ${t.year || ''}`));
     if (cur === 'new') xs = xs.slice().sort((a, b) => (b.year || 0) - (a.year || 0));
@@ -189,25 +169,17 @@ export function CuratedCollectionPage() {
   const siblings = COLLECTIONS.filter((c) => c.group === def.group && c.id !== def.id && (!c.window || inWindow(c.window, at)) && (!profile?.isKids || c.kids)).slice(0, 8);
   const mosaic = all.filter((t) => t.poster).slice(0, 5);
   return (
-    <div className={`page curated-page${def.theme ? ` season-${def.theme}` : ''}`} data-testid="curated-page" data-group={def.group} style={{ '--ch': hueOf(def) } as React.CSSProperties}>
+    <div className={`page curated-page list-page${def.theme ? ` season-${def.theme}` : ''}`} data-testid="curated-page" data-group={def.group} style={{ '--ch': hueOf(def) } as React.CSSProperties}>
       {def.theme && decor && <SeasonalBackdrop theme={def.theme} />}
       <header className="curated-head">
         <div className="cp-wash" aria-hidden="true">
           {mosaic.map((t) => <Art key={t.id} image={t.backdrop?.kind === 'url' ? t.backdrop : t.poster} className="cp-wash-img" w={400} />)}
         </div>
         <div className="cp-copy">
-          <p className="kicker"><span className="cp-tag">{persona.tag}</span></p>
           <div className="cp-titlerow">
             <h1 className="page-title">{def.title}</h1>
           </div>
           <p className="cp-sub">{def.subtitle}</p>
-          {state.row && (
-            <p className="cp-stats" data-testid="curated-stats">
-              <span>{all.length}{state.hasMore ? '+' : ''} titles</span>
-              {nMovies > 0 && nShows > 0 && <span>{nMovies} movies · {nShows} shows</span>}
-              {years.length > 1 && <span>{Math.min(...years)}–{Math.max(...years)}</span>}
-            </p>
-          )}
         </div>
         <div className="cp-fan" aria-hidden="true">
           <CollectionCover def={def} size="banner">
@@ -223,24 +195,24 @@ export function CuratedCollectionPage() {
       ) : state.row ? (
         <>
           <FocusSection focusKey="CURATED-bar" className="cp-bar" row>
-            <FindBand value={find} onChange={setFind} placeholder={`Search ${def.title}`} focusKey="CURATED-find" testId="curated-find" />
+            <PageFind value={find} onChange={setFind} placeholder={`Search ${def.title}`} focusKey="CURATED-find" testId="curated-find" />
             {nMovies > 0 && nShows > 0 && (
-              <span className="cp-seg" role="group" aria-label="Show">
+              <span className="cp-seg sg-seg glass-seg" role="group" aria-label="Show">
                 {([['all', 'All'], ['movie', 'Movies'], ['show', 'Shows']] as const).map(([id, label]) => (
-                  <Focusable key={id} focusKey={`CURATED-kind-${id}`} className={`chip sm${kindF === id ? ' on' : ''}`} selected={kindF === id} onEnter={() => setKindF(id)} testId={`curated-kind-${id}`}>{label}</Focusable>
+                  <Focusable key={id} focusKey={`CURATED-kind-${id}`} className={`seg${kindF === id ? ' on' : ''}`} selected={kindF === id} onEnter={() => setKindF(id)} testId={`curated-kind-${id}`}>{label}</Focusable>
                 ))}
               </span>
             )}
-            <span className="cp-seg" role="group" aria-label="View">
+            <span className="cp-seg sg-seg glass-seg" role="group" aria-label="View">
               {([['curated', 'Curated'], ['series', 'Series'], ['decades', 'Decades'], ['new', 'Newest'], ['top', 'Top rated']] as const).map(([id, label]) => (
-                <Focusable key={id} focusKey={`CURATED-sort-${id}`} className={`chip sm${cur === id ? ' on' : ''}`} selected={cur === id} onEnter={() => setView(id)} testId={`curated-sort-${id}`}>{label}</Focusable>
+                <Focusable key={id} focusKey={`CURATED-sort-${id}`} className={`seg${cur === id ? ' on' : ''}`} selected={cur === id} onEnter={() => setView(id)} testId={`curated-sort-${id}`}>{label}</Focusable>
               ))}
             </span>
           </FocusSection>
           {sections ? (
             sections.length ? sections.map(([label, note, ts], i) => (
               <section key={label} className="cp-section" data-testid="curated-section">
-                <div className="cp-sec-head"><span className="cp-sec-no" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span><h2 className="row-title">{label}</h2><span className="row-note">{note}</span></div>
+                <div className="cp-sec-head"><h2 className="row-title">{label}</h2><span className="row-note">{note}</span></div>
                 <TitleGrid items={ts} focusPrefix={`CURATED-s${i}`} />
               </section>
             )) : <TitleGrid items={[]} focusPrefix="CURATED" empty="Nothing in this collection matches." />
@@ -270,27 +242,31 @@ export function CuratedCollectionPage() {
   );
 }
 
-/** Browse: one tile per group, into the hub */
-export function CollectionsStrip() {
+/** a group as a glass capsule (Browse's Collections lane): the name only, long-press still opens its sub-tiles */
+function GroupPill({ group, focusKey }: { group: { id: string; title: string }; focusKey: string }) {
+  const nav = useNavigate();
+  const hold = useSubtiles('collectionGroup', { id: group.id, title: group.title }, group.title);
+  return (
+    <Focusable focusKey={focusKey} extraProps={hold} className="chip lane-pill" onEnter={() => nav(`/collections?group=${group.id}`)} label={`${group.title} collections`} testId={`collections-group-${group.id}`}>
+      {group.title}
+    </Focusable>
+  );
+}
+
+/** Browse: every collection group as one lane of capsules, led by the whole hub */
+export function CollectionsLane() {
   const nav = useNavigate();
   const { profile } = useApp();
   const { at } = useCollectionsDate();
   const groups = hubGroups(at, { kids: !!profile?.isKids });
   return (
-    <FocusSection focusKey="COLLS" className="row collections-strip" row testId="collections-strip">
-      <div className="row-head">
-        <h2 className="row-title">
-          <button className="row-title-link" onClick={() => nav('/collections')}>
-            Collections<span className="row-chev" aria-hidden="true">›</span>
-          </button>
-        </h2>
-        <span className="row-note">{groups.reduce((n, g) => n + g.items.length, 0)} curated rows — moods, eras, franchises, studios</span>
-      </div>
-      <div className="row-track">
-        {groups.map(({ group, items }, i) => (
-          <GroupTile key={group.id} group={group} def={items[0]} n={items.length} focusKey={`COLLS-${i}`} />
-        ))}
-      </div>
-    </FocusSection>
+    <PillLane label="Collections" focusKey="COLLS" testId="collections-strip">
+      <Focusable focusKey="COLLS-all" className="chip lane-pill" onEnter={() => nav('/collections')} label="All collections" testId="collections-all">
+        All collections
+      </Focusable>
+      {groups.map(({ group }, i) => (
+        <GroupPill key={group.id} group={group} focusKey={`COLLS-${i}`} />
+      ))}
+    </PillLane>
   );
 }

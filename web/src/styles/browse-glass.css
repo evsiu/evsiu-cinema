@@ -1,0 +1,162 @@
+/* Listing pages in the clear Liquid Glass look (Browse, a genre, Collections, a collection, a theme, My List, a TMDB
+ * collection). One header (thin title + the page's search capsule on the same line), genres and collection groups as
+ * one lane of glass capsules each, controls as glass segmented bars, and a quiet poster grid: no counts, numbers,
+ * badges or blurbs in the way. Loaded after zl-black-glass.css; only reads the glass tokens, never sets a material.
+ * Nothing here animates layout or adds a backdrop-filter, so the TV / Fire TV path (html.glass-lite) stays as cheap. */
+
+.sr-only {
+  position: absolute !important;
+  width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ---- the header ---- */
+.list-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem 2rem;
+  flex-wrap: wrap;
+  padding: 0 var(--gutter);
+  margin: calc(var(--tab-h) + 5.4rem) 0 2.2rem;
+}
+html.layout-tv .list-head { margin-top: calc(var(--tab-h) + 3rem); }
+.list-head .lh-text { min-width: 0; flex: 1 1 auto; }
+.list-head .page-title {
+  margin: 0;
+  padding: 0;
+  font-weight: 300;
+  letter-spacing: -0.01em;
+  line-height: 1.05;
+  text-transform: none;
+}
+.list-head .lh-sub {
+  margin: 0.55rem 0 0;
+  max-width: 46rem;
+  color: var(--ink3, rgba(255, 255, 255, 0.55));
+  font-size: 1.05rem;
+  font-weight: 300;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-head .lh-tools { display: flex; align-items: center; gap: 0.8rem; flex: 0 1 auto; min-width: 0; }
+.list-head .page-find { width: 22rem; max-width: 100%; min-width: 0; }
+html.layout-tv .list-head .page-find { width: 30rem; font-size: 22px; padding: 0.7rem 1.4rem; }
+.list-head .hub-top { display: flex; align-items: center; gap: 0.8rem; padding: 0; margin: 0; }
+.list-head .hub-search { margin: 0; }
+.list-head .hub-search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: inherit; font: inherit; padding: 0; }
+@media (max-width: 760px) {
+  html:not(.layout-tv) .list-head { margin-top: calc(env(safe-area-inset-top, 0px) + 7rem); margin-bottom: 1.4rem; }
+  html:not(.layout-tv) .list-head .lh-tools, html:not(.layout-tv) .list-head .page-find, html:not(.layout-tv) .list-head .hub-top { flex: 1 1 100%; width: 100%; }
+  html:not(.layout-tv) .list-head .hub-search { flex: 1 1 auto; }
+  html:not(.layout-tv) .collections-hub .list-head .page-title { padding-left: 0; }
+  .list-head .lh-sub { white-space: normal; }
+}
+
+/* ---- lanes of capsules (Genres, Collections) ---- */
+.pill-lane {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  padding: 0 0 0 var(--gutter);
+  margin: 0 0 1.1rem;
+  min-width: 0;
+}
+.pill-lane .pl-label {
+  flex: 0 0 auto;
+  width: 7.5rem;
+  color: var(--ink3, rgba(255, 255, 255, 0.55));
+  font-size: 0.95rem;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+.pill-lane .pl-track {
+  display: flex;
+  gap: 0.6rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: visible;
+  padding: 0.5rem var(--gutter) 0.5rem 0.2rem;
+  scrollbar-width: none;
+  /* the lane fades out under the right edge instead of cutting a capsule in half */
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - var(--gutter)), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - var(--gutter)), transparent);
+}
+.pill-lane .pl-track::-webkit-scrollbar { display: none; }
+.pill-lane .lane-pill { flex: 0 0 auto; font-weight: 400; white-space: nowrap; padding: 0.55rem 1.25rem; }
+html.layout-tv .pill-lane .pl-label { font-size: 1.2rem; width: 10rem; }
+html.layout-tv .pill-lane .lane-pill { font-size: 1.35rem; padding: 0.6rem 1.5rem; }
+@media (max-width: 760px) {
+  html:not(.layout-tv) .pill-lane { flex-direction: column; align-items: stretch; gap: 0.2rem; }
+  html:not(.layout-tv) .pill-lane .pl-label { width: auto; }
+  html:not(.layout-tv) .pill-lane .pl-track { padding-left: 0; }
+}
+
+/* ---- Browse: the filter bar sits a breath below the lanes, the grid right under it ---- */
+.browse-page.list-page .filter-bar { margin-top: 1.6rem; }
+.browse-page.list-page .filter-bar + .result-count,
+.browse-page.list-page .filter-more + .result-count,
+.browse-page.list-page .lang-pick + .result-count { margin: 0; }
+.browse-page.list-page .vgrid-wrap { margin-top: 1.8rem; }
+.browse-page.list-page .filter-chip .muted { color: var(--ink3, rgba(255, 255, 255, 0.55)); font-weight: 300; }
+
+/* ---- the poster grid of every listing page: titles only, a quiet caption ---- */
+.list-page .title-grid { gap: 2rem 1.1rem; grid-template-columns: repeat(auto-fill, minmax(calc(var(--poster-w) * 0.8), 1fr)); }
+.list-page .title-grid .card-caption { color: rgba(235, 235, 245, 0.42); font-size: 0.85rem; font-weight: 300; }
+html.layout-tv .list-page .title-grid .card-caption { font-size: 1rem; }
+
+/* ---- Genre: no painted banner, the rows start under the header ---- */
+.genre-page.list-page .rows { margin-top: 0; }
+
+/* ---- Collections hub: a group is its name and its shelf ---- */
+.collections-hub.list-page .hub-group { margin: 0.4rem 0 1.6rem; }
+.collections-hub.list-page .hub-chapter,
+.collections-hub.list-page .hub-group:not(:first-of-type) .hub-chapter { display: block; margin: 0 0 0.5rem; padding: 0 var(--gutter); border-top: 0; }
+.collections-hub.list-page .hub-chapter .row-title { margin: 0; }
+.list-page .collection-tile .cc-glyph { display: none; }
+/* a cover is its art and its name, set at the foot like a poster title; no hue ring on focus (it lifts, like every card) */
+.list-page .collection-tile .tile-text { margin-top: auto; }
+.list-page .collection-tile:not(.feature) .tile-sub { display: none; }
+.list-page .collection-tile.is-focused, .list-page .collection-tile:hover {
+  border-color: transparent;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55), 0 0 28px hsl(var(--ch, 200) 70% 50% / 0.25);
+}
+
+/* ---- a collection: the copy is the title and one line; its controls are two glass segmented bars beside the search ---- */
+.curated-page.list-page .cp-copy .kicker { display: none; }
+.curated-page.list-page .cp-sub { color: var(--ink3, rgba(255, 255, 255, 0.6)); font-weight: 300; }
+.curated-page.list-page .cp-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.8rem 1rem; }
+.curated-page.list-page .cp-bar > .page-find { flex: 0 1 22rem; width: 22rem; max-width: 100%; }
+.curated-page.list-page .cp-seg { display: inline-flex; gap: 0.2rem; padding: 0.3rem; }
+.curated-page.list-page .cp-seg .seg { font-weight: 400; }
+
+/* ---- a theme: the counts live in the segments, not in a sentence and two headings ---- */
+.theme-page.list-page .sm-summary, .theme-page.list-page .sm-note {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.theme-page.list-page .sm-split .row-title .count { display: none; }
+
+/* ---- a TMDB collection page: the overview is one quiet line ---- */
+.collection-page.list-page .collection-meta .muted { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 46rem; font-weight: 300; }
+.curated-page.list-page .cp-fan .cc-glyph { display: none; }
+
+/* ---- TV: a focused search capsule lights up like a focused chip (brighter glass, a lift), never a white outline ---- */
+html.layout-tv .page-find.is-focused {
+  outline: none;
+  background: rgba(255, 255, 255, 0.17);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  transform: scale(1.03);
+}
+
+@media (max-width: 760px) {
+  /* clear of the floating Back arrow now the kicker no longer pushes the title down */
+  html:not(.layout-tv) .curated-page.list-page .cp-copy { padding-top: 3.4rem; }
+  /* the view bar stays one line and slides sideways */
+  html:not(.layout-tv) .curated-page.list-page .cp-seg { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  html:not(.layout-tv) .curated-page.list-page .cp-seg .seg { flex: 0 0 auto; white-space: nowrap; }
+  html:not(.layout-tv) .curated-page.list-page .cp-bar > .page-find { flex: 1 1 100%; width: 100%; }
+}
+

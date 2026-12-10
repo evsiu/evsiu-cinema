@@ -21,7 +21,6 @@ html.layout-tv {
 .title-preview,
 .tile-still,
 .tile-trailer,
-.genre-bg,
 .card-art .art {
   object-position: var(--focal-x) var(--focal-y);
 }
