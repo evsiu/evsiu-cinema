@@ -470,16 +470,20 @@ export class LiveCatalog {
             }).filter((x) => x.title),
           };
         },
-        check: (kind, t) => this.findable.check({ kind, tmdbId: t.id, title: t.title, year: t.year ?? 0 }, 'stats'),
+        check: (kind, t, cap) => this.findable.check({ kind, tmdbId: t.id, title: t.title, year: t.year ?? 0 }, 'stats', cap),
         onNas: async (kind, id) => (await this.tmdbIndex()).has(`${kind === 'movie' ? 'movie' : 'tv'}:${id}`),
         store: { load: () => this.state.kvAll('reach'), save: (k, v, at) => this.state.kvPut('reach', k, v, at) },
         dailySamples: envNum(process.env, 'INDEXER_CAP_STATS', 30),
         log: (m, d) => console.info(`[${m}]`, JSON.stringify(d ?? {})),
       });
       if (process.env.NODE_ENV !== 'test' && !process.env.VITEST && process.env.STATS_REACH !== 'off') {
-        const tick = () => void this.reach?.step().catch(() => undefined);
-        setTimeout(tick, 3 * 60_000).unref();
-        setInterval(tick, 20 * 60_000).unref();
+        // a check a minute until the first figure (about an hour), then one every 20 minutes
+        const tick = (): void => {
+          void (this.reach?.step() ?? Promise.resolve())
+            .catch(() => undefined)
+            .finally(() => setTimeout(tick, this.reach?.warm() ? 20 * 60_000 : 60_000).unref());
+        };
+        setTimeout(tick, 60_000).unref();
       }
     }
     this.wanted.onNote = markWanted;

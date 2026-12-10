@@ -1,7 +1,7 @@
 // Settings > Stats reach estimate (server/src/catalog/reach.ts): the census splits big strata into pageable leaves, sampling is
 // uniform within a stratum, unanswered checks are not recorded, answers survive a restart, and the estimate lands near the truth.
 import { describe, expect, it } from 'vitest';
-import { MIN_PER_TIER, Reach, TIERS, type ReachDeps, type ReachKind } from '../../server/src/catalog/reach';
+import { MIN_PER_TIER, Reach, TIERS, WARMUP_DAILY, type ReachDeps, type ReachKind } from '../../server/src/catalog/reach';
 
 const DAY = 86_400_000;
 /** a synthetic TMDB: `perTier[kind][tier]` titles spread evenly over 1950..2025; ids encode kind / tier; available = id % 10 < rate*10 */
@@ -86,16 +86,20 @@ describe('reach estimate', () => {
     expect(again.estimate('movie')).toEqual(r.estimate('movie'));
   });
 
-  it('keeps to the daily allowance, never records an unanswered check, and never estimates below the NAS', async () => {
+  it('warms up with one burst (8 answers per tier), then keeps to the daily allowance; never records an unanswered check or estimates below the NAS', async () => {
     const w = world(sizes, rates);
     const store = memStore();
     const t = Date.UTC(2026, 11, 10);
     let asked = 0;
     const r = new Reach({ discover: w.discover, check: async () => (asked++ % 2 ? undefined : false), onNas: async () => false, store, now: () => t, dailySamples: 5 });
-    for (let i = 0; i < 40; i++) await r.step();
+    expect(r.allowance()).toBe(WARMUP_DAILY);
+    for (let i = 0; i < 400; i++) await r.step();
     const samples = [...store.m.keys()].filter((k) => k.startsWith('s|'));
-    expect(samples.length).toBe(5);
-    expect([...store.m.values()].filter((v) => v.value === '0').length).toBe(5);
+    expect(samples.length).toBe(TIERS.length * 2 * MIN_PER_TIER);
+    expect([...store.m.values()].filter((v) => v.value === '0').length).toBe(samples.length);
+    expect(r.warm()).toBe(true);
+    expect(r.allowance()).toBe(5);
+    expect(await r.step()).toBe('idle');
     expect(r.estimate('movie', 12)!.estimate).toBe(12);
   });
 
