@@ -86,6 +86,7 @@ import com.evsiu.cinema.core.AudioFx
 import com.evsiu.cinema.core.AudioHealth
 import com.evsiu.cinema.core.SoundOutput
 import com.evsiu.cinema.core.AudioPick
+import com.evsiu.cinema.core.AudioSwitch
 import com.evsiu.cinema.core.AudioWarm
 import com.evsiu.cinema.core.CaptionLabel
 import com.evsiu.cinema.core.ChannelZap
@@ -2671,12 +2672,13 @@ class PlayerActivity : TvActivity(), Player.Listener {
      * whole forward buffer ahead), so on its own the switch left seconds of silence, and with tunneling or passthrough (a new sink
      * format) the sound could come back out of step with the picture (9 Dec, Spider-Verse on the Fire TV). Seeking to the current
      * position right after the reselection flushes both renderers and restarts them together on the new track: a short rebuffer
-     * from the cache, then picture and sound in sync.
+     * from the cache, then picture and sound in sync. An HLS session's languages are separate renditions: there the picture keeps
+     * playing and only the sound changes (core AudioSwitch; 10 Dec, the seek cost Spider-Man ~1 s of stopped picture per switch).
      */
     private fun switchAudioTrack(p: ExoPlayer, g: Tracks.Group) {
         val at = p.currentPosition
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
-        p.seekTo(at)
+        if (AudioSwitch.seekAfter(spec.isHls, prefs.tunneling && !isLive)) p.seekTo(at)
     }
 
     /**
