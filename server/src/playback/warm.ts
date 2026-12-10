@@ -138,6 +138,8 @@ interface Job {
   startByte: number;
   offset: number;
   playedByte: number;
+  /** the same playhead in seconds. Kept, not worked back from playedByte: with the keyframe index that byte doesn't follow the average bitrate */
+  playedSec: number;
   est: ThroughputEstimator;
   bins: number[];
   probedToSec: number;
@@ -287,7 +289,7 @@ export class Warmer {
     // bytes already local (RAM head store) are not read again: warming starts where they end
     const localEnd = startByte + Math.max(0, input.localBytes ?? 0);
     const job: Job = {
-      id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, est: new ThroughputEstimator(0.35, 256 * 1024),
+      id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, playedSec: (startByte / Math.max(1, input.sizeBytes)) * input.durationSec, est: new ThroughputEstimator(0.35, 256 * 1024),
       bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(), fillInflight: [], filled: 0, reportedAt: 0, jumpedAt: 0,
       ranges: localEnd > startByte ? [[startByte, Math.min(input.sizeBytes, localEnd)]] : [],
     };
@@ -559,8 +561,7 @@ export class Warmer {
   requestAt(id: string, sec: number): void {
     const j = this.jobs.get(id);
     if (!j || !Number.isFinite(sec) || sec < 0) return;
-    const playedSec = (j.playedByte / Math.max(1, j.input.sizeBytes)) * j.input.durationSec;
-    const ahead = sec - playedSec;
+    const ahead = sec - j.playedSec;
     if (ahead >= -5 && ahead <= JUMP_AHEAD_SEC) return;
     this.position(id, sec);
   }
@@ -573,6 +574,7 @@ export class Warmer {
     // forward progress never moves the playhead behind the start, but a real seek BACK before it must (the read-ahead follows it there)
     const before = j.playedByte;
     j.playedByte = Math.max(0, played);
+    j.playedSec = Math.max(0, positionSec);
     j.reportedAt = this.now();
     j.wake?.();
     const jumped = Math.abs(j.playedByte - before) > Math.max(48 * 1024 * 1024, ((j.input.avgMbps * 1e6) / 8) * 45);
