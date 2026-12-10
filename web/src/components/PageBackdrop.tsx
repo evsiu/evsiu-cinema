@@ -104,6 +104,26 @@ function softBackdrop(src: string): Promise<string | null> {
   return p;
 }
 
+/** The overlays that paint --pb-soft (glass.css, "glass-lite overlays"). Keep in step with that rule. */
+const SOFT_SCOPE = ['.modal', '.tmenu', '.actions-menu', '.season-menu', '.top-search-sheet', '.reauth-sheet', '.program-sheet'].map((c) => `html.glass-lite ${c}`).join(',');
+let softSheet: HTMLStyleElement | null = null;
+/** Publish the baked backdrop to the glass-lite overlays. It goes in its own tiny style rule scoped to those overlays, never as an inline
+ *  custom property on <html>: custom properties inherit, so a change on the root restyled every element of the page (~1,600 on Home, 15-35 ms
+ *  on a Fire TV stick) on every D-pad move that changed the backdrop. A rule scoped to the overlay classes only restyles open overlays. */
+function publishSoft(s: string | null): void {
+  try {
+    if (!document.documentElement.classList.contains('glass-lite')) return;
+    if (!softSheet) {
+      softSheet = document.createElement('style');
+      softSheet.id = 'pb-soft';
+      document.head.appendChild(softSheet);
+    }
+    softSheet.textContent = `${SOFT_SCOPE}{--pb-soft:${s ? `url(${s})` : 'none'}}`;
+  } catch {
+    /* old engine */
+  }
+}
+
 type Layer = { img?: ImageRef; soft?: string | null };
 
 export function PageBackdrop() {
@@ -125,7 +145,7 @@ export function PageBackdrop() {
       void softBackdrop(img.kind === 'url' ? sizedUrl(url, 240) : url).then((s) => {
         if (n !== seq) return;
         // glass-lite overlays (glass.css) paint this same tiny pre-blurred image behind their panel (--pb-soft): a static, pre-baked "backdrop blur" with no live filter
-        try { if (document.documentElement.classList.contains('glass-lite')) document.documentElement.style.setProperty('--pb-soft', s ? `url(${s})` : 'none'); } catch { /* old engine */ }
+        publishSoft(s);
         show({ img, soft: s });
       });
     };
