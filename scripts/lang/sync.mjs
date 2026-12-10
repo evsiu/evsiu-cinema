@@ -2,7 +2,7 @@
 // speed ratio (PAL 25 fps copies run 4.27 % fast; some 24.000 vs 23.976). The music and effects are the same in every dub, the
 // dialogue is not; waveform cross-correlation still peaks where the shared sound lines up.
 // usage: node sync.mjs <fileA> <audioIdxA> <fileB> <audioIdxB> [durationSec]
-// prints JSON: { ratio, offsetSec (tB = tA * ratio + offset), probes: [...], confidence, ms }
+// prints JSON: { ok, k, offsetSec (tB = tA * k + offset), maxResidualMs, agree, probes: [...], ms }; ok=false means don't use it
 import { spawn } from 'node:child_process';
 
 const [fileA, idxA, fileB, idxB, durArg] = process.argv.slice(2);
@@ -100,36 +100,47 @@ function xcorr(a, b) {
 
 const t0 = Date.now();
 const durA = Number(durArg) || (await probeDur(fileA));
-const points = [0.12, 0.3, 0.5, 0.7, 0.88].map((f) => Math.round(durA * f));
+const points = [0.08, 0.2, 0.32, 0.44, 0.56, 0.68, 0.8, 0.92].map((f) => Math.round(durA * f));
+// decoded B runs r times faster than the file (asetrate), so B-second s sits at decoded second s / r; matching A's speed means tB = tA * r
+async function probe(tA, r) {
+  const A = await decode(fileA, idxA, tA, WIN);
+  const startB = tA * r - SEARCH;
+  const B = await decode(fileB, idxB, startB, 2 * SEARCH + WIN, r);
+  const { lag, score } = xcorr(prewhiten(A.x), prewhiten(B.x));
+  // decode starts at max(0, startB): the lag is counted from there, in decoded seconds (= B-seconds / r)
+  return { tA, tB: Math.max(0, startB) + (lag / FS) * r, score };
+}
+// the speed: the ratio whose probes agree best (three spread probes, scores summed), so one unlucky window can't decide it
 let bestR = null;
 for (const r of RATIOS) {
-  // one probe decides the ratio; the rest confirm it
-  const tA = points[2];
-  const A = await decode(fileA, idxA, tA, WIN);
-  const centre = tA / r;
-  const B = await decode(fileB, idxB, centre - SEARCH, 2 * SEARCH + WIN, r);
-  const { lag, score } = xcorr(prewhiten(A.x), prewhiten(B.x));
-  if (!bestR || score > bestR.score) bestR = { r, score, lag };
+  const ps = await Promise.all([points[1], points[3], points[5]].map((tA) => probe(tA, r)));
+  const score = ps.reduce((s, p) => s + Math.min(p.score, 40), 0);
+  if (!bestR || score > bestR.score) bestR = { r, score };
 }
 const r = bestR.r;
 const probes = [];
-for (const tA of points) {
-  const A = await decode(fileA, idxA, tA, WIN);
-  const startB = tA / r - SEARCH;
-  const B = await decode(fileB, idxB, startB, 2 * SEARCH + WIN, r);
-  const { lag, score } = xcorr(prewhiten(A.x), prewhiten(B.x));
-  // position in B's own timeline: the decoded B ran r times faster, so its samples are B-seconds / r
-  const tB = Math.max(0, startB) + ((lag / FS) - B.lead) * r;
-  probes.push({ tA, tB: Number(tB.toFixed(3)), score: Number(score.toFixed(1)) });
-}
-// least squares tB = k * tA + c over the confident probes
-const good = probes.filter((p) => p.score >= 8);
+for (const tA of points) probes.push(await probe(tA, r));
 const fit = (ps) => {
   const n = ps.length, sx = ps.reduce((s, p) => s + p.tA, 0), sy = ps.reduce((s, p) => s + p.tB, 0);
   const sxx = ps.reduce((s, p) => s + p.tA * p.tA, 0), sxy = ps.reduce((s, p) => s + p.tA * p.tB, 0);
-  const k = n > 1 ? (n * sxy - sx * sy) / (n * sxx - sx * sx) : 1 / r;
+  const k = n > 1 ? (n * sxy - sx * sy) / (n * sxx - sx * sx) : r;
   return { k, c: (sy - k * sx) / n };
 };
-const f = good.length >= 2 ? fit(good) : { k: NaN, c: NaN };
-const resid = good.map((p) => Math.abs(p.tB - (f.k * p.tA + f.c)));
-console.log(JSON.stringify({ ratioSearched: Number(r.toFixed(5)), ratioScore: Number(bestR.score.toFixed(1)), k: Number(f.k.toFixed(6)), offsetSec: Number(f.c.toFixed(3)), maxResidualMs: resid.length ? Math.round(Math.max(...resid) * 1000) : null, probes, confident: good.length, ms: Date.now() - t0 }));
+// keep only probes that agree: the line through the pair of confident probes that the most others sit on (within 80 ms)
+const TOL = 0.08;
+const conf = probes.filter((p) => p.score >= 6);
+let inl = [];
+for (let i = 0; i < conf.length; i++)
+  for (let j = i + 1; j < conf.length; j++) {
+    const k = (conf[j].tB - conf[i].tB) / (conf[j].tA - conf[i].tA);
+    if (Math.abs(k / r - 1) > 0.002) continue; // the slope must be the speed found
+    const c = conf[i].tB - k * conf[i].tA;
+    const on = conf.filter((p) => Math.abs(p.tB - (k * p.tA + c)) <= TOL);
+    if (on.length > inl.length) inl = on;
+  }
+const f = inl.length >= 2 ? fit(inl) : { k: NaN, c: NaN };
+const resid = inl.map((p) => Math.abs(p.tB - (f.k * p.tA + f.c)));
+const maxResidualMs = resid.length ? Math.round(Math.max(...resid) * 1000) : null;
+// a result is only used when most of the film agrees: at least 5 of 8 probes on one line, within 40 ms of it
+const ok = inl.length >= 5 && maxResidualMs !== null && maxResidualMs <= 40;
+console.log(JSON.stringify({ ok, ratioSearched: Number(r.toFixed(5)), ratioScore: Number(bestR.score.toFixed(1)), k: Number(f.k.toFixed(6)), offsetSec: Number(f.c.toFixed(3)), maxResidualMs, agree: inl.length, probes: probes.map((p) => ({ tA: p.tA, tB: Number(p.tB.toFixed(3)), score: Number(p.score.toFixed(1)), used: inl.includes(p) })), ms: Date.now() - t0 }));
