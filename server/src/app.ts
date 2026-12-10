@@ -1,6 +1,7 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
 import { ensureStereoDownmix } from './playback/downmix';
 import { registerPairing, TvPairing } from './party/pairing';
+import { PartyGifs, registerGifs } from './party/gifs';
 import { CHANNEL_DOWN_MESSAGE } from '../../shared/channel-health';
 import { statusSig } from '../../shared/prepare-stage';
 import { configureResume } from '../../shared/ledger';
@@ -230,7 +231,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'], customTypes: /^(application\/json|text\/|application\/javascript)/ });
   app.get(API.config, async (req): Promise<ConfigResponse> => {
     const viaT = viaTunnel(req.headers, cfg.tunnelHosts);
-    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay } : {}) };
+    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay } : {}), ...(cfg.partyRelay && cfg.klipyKey ? { partyGifs: true } : {}) };
   });
   // round 8: memory status (warm/pinned bytes, controller budget, PSI) when the head store runs
   // round 9: the image pipeline (sharp on the alpine image) is checked once at startup and reported here
@@ -384,6 +385,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   } else {
     // the TV pairing needs no media server: it works in mock mode too (one shared caller: there are no sessions)
     registerPairing(app, new TvPairing(), () => ({ owner: 'mock', guest: false }));
+    // (KLIPY_BASE: a stand-in KLIPY for the e2e tests; mock mode only)
+    if (cfg.klipyKey) registerGifs(app, new PartyGifs({ key: cfg.klipyKey, fetch: fetchImpl, base: process.env.KLIPY_BASE, customerId: 'mock' }), () => undefined);
     app.setErrorHandler((err: Error, _req, reply) => reply.code(err instanceof HttpError ? err.status : 500).send({ error: err instanceof HttpError ? err.message : 'Something went wrong' }));
     app.all('/api/*', async (_req, reply) => reply.code(404).send({ error: 'MODE=mock: the browser runs MockSource; no live API' }));
   }
@@ -979,6 +982,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return { url: `${base}/party/${parties.issue(groupId, path)}` };
   });
   registerPairing(app, new TvPairing(), (req) => ({ owner: session(req).id, guest: guestReq(req) }));
+  // party chat GIFs: KLIPY sees one steady id for this server (not a person), derived from its secret
+  if (cfg.klipyKey) registerGifs(app, new PartyGifs({ key: cfg.klipyKey, fetch: fetchImpl, customerId: createHash('sha256').update(loadSecret(cfg.cacheDir)).update('klipy').digest('hex').slice(0, 24) }), (req) => session(req));
   app.post<{ Body: { ticket?: string } }>(API.togetherParty, async (req) => {
     const s = session(req);
     const t = parties.open(req.body?.ticket);

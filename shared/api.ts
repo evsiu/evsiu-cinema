@@ -101,6 +101,10 @@ export const API = {
   partyTv: '/api/party/tv',
   /** TVs waiting for a party link (GET) */
   partyTvs: '/api/party/tvs',
+  /** watch-party GIF search (KLIPY through this server): ?q=&page= → { gifs, more }; no q = trending */
+  partyGifs: '/api/party/gifs',
+  /** one watch-party GIF file through this server: ?u=<KLIPY file URL> */
+  partyGif: '/api/party/gif',
   warm: (id: string) => `/api/warm/${encodeURIComponent(id)}`,
   // ---------- round 5 ----------
   hint: '/api/hint',
@@ -187,6 +191,8 @@ export interface ConfigResponse {
   streaming?: boolean;
   /** the watch-party relay for parties across homes (shared/party.ts), e.g. wss://party.evsiu.com; absent = off */
   partyRelay?: string;
+  /** GIF search in the party chat is set up (KLIPY_API_KEY) */
+  partyGifs?: boolean;
 }
 
 export interface LoginRequest {

@@ -3,6 +3,7 @@
 // pause, seek and chat cross between the homes through the relay. The relay is then killed and restarted: both homes
 // reconnect by themselves and stay in step.
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer, type Server } from 'node:http';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +11,12 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 
 const RELAY_PORT = 4341;
 const HOMES = [4342, 4343];
+// a stand-in KLIPY (GIF search) for both homes: its files are on a KLIPY host name, which the browsers' requests for
+// /api/party/gif are answered for by the test (nothing reaches the real KLIPY)
+const KLIPY_PORT = 4344;
+const KLIPY_FILE = 'https://static.klipy.com/e2e/dancing-cat.webp';
+let klipy: Server | null = null;
+const klipyHits: string[] = [];
 const procs: ChildProcess[] = [];
 let relay: ChildProcess | null = null;
 
@@ -41,15 +48,21 @@ test.beforeAll(async () => {
   await free(`http://127.0.0.1:${RELAY_PORT}/`);
   for (const port of HOMES) await free(`http://127.0.0.1:${port}/healthz`);
   startRelay();
+  klipy = createServer((req, res) => {
+    klipyHits.push(req.url ?? '');
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ result: true, data: { data: [{ id: 7, slug: 'dancing-cat', title: 'Dancing cat', file: { md: { webp: { url: KLIPY_FILE, width: 240, height: 180 } }, sm: { webp: { url: KLIPY_FILE, width: 120, height: 90 } } } }], has_next: false } }));
+  }).listen(KLIPY_PORT, '127.0.0.1');
   for (const port of HOMES) {
     const cache = mkdtempSync(join(tmpdir(), `evsiu-home-${port}-`));
-    procs.push(spawn('node', ['server/dist/index.js'], { env: { ...process.env, MODE: 'mock', PORT: String(port), HOST: '127.0.0.1', WEB_DIR: 'dist/web', CACHE_DIR: cache, STATE_DIR: cache, PARTY_RELAY_URL: `ws://127.0.0.1:${RELAY_PORT}` }, stdio: 'ignore' }));
+    procs.push(spawn('node', ['server/dist/index.js'], { env: { ...process.env, MODE: 'mock', PORT: String(port), HOST: '127.0.0.1', WEB_DIR: 'dist/web', CACHE_DIR: cache, STATE_DIR: cache, PARTY_RELAY_URL: `ws://127.0.0.1:${RELAY_PORT}`, KLIPY_API_KEY: 'e2e-test-key', KLIPY_BASE: `http://127.0.0.1:${KLIPY_PORT}` }, stdio: 'ignore' }));
   }
   await up(`http://127.0.0.1:${RELAY_PORT}/`);
   for (const port of HOMES) await up(`http://127.0.0.1:${port}/healthz`);
 });
 test.afterAll(() => {
   relay?.kill();
+  klipy?.close();
   for (const p of procs) p.kill();
 });
 
@@ -222,15 +235,16 @@ test('a TV joins the party: its own player follows, it controls the others, sees
   await expect.poll(async () => (await video(a))?.paused, { timeout: 10_000 }).toBe(false);
   await expect.poll(async () => (await video(a))?.t ?? 0, { timeout: 10_000 }).toBeGreaterThan(28);
 
-  // chat from A shows over the TV picture; a reaction from the TV remote shows in A's chat
+  // chat from A never goes over the TV picture (phones are the TV's chat); a reaction from the TV remote shows in A's chat
   await showBar(a);
   await openMore(a);
   await a.getByTestId('vp-party-chat').click();
   await a.getByTestId('party-input').fill('hello couch');
   await a.getByTestId('party-input').press('Enter');
-  await expect.poll(async () => (await tvCommands(tv)).some((c) => c.cmd === 'line' && c.text === 'hello couch'), { timeout: 10_000 }).toBe(true);
+  await expect(a.getByTestId('party-chat')).toContainText('hello couch', { timeout: 10_000 });
   await tvEvent(tv, { type: 'party', act: 'react', positionSec: 34, playing: true, emoji: '😂' });
   await expect(a.getByTestId('party-chat')).toContainText('😂', { timeout: 10_000 });
+  expect((await tvCommands(tv)).some((c) => c.cmd === 'line' && c.text === 'hello couch')).toBe(false);
 
   // the TV's player closes: the TV leaves the player but the party stays (A still sees it until it times out)
   await tvEvent(tv, { type: 'closed', positionSec: 40 });
@@ -280,14 +294,11 @@ test('a TV joins without typing: it shows a code, a phone sends the party, and t
   await phone.getByTestId('party-remote-play').click();
   await expect.poll(async () => (await video(a))?.paused, { timeout: 10_000 }).toBe(true);
   await expect.poll(async () => (await tvCommands(tv)).some((c) => c.cmd === 'pause'), { timeout: 10_000 }).toBe(true);
-  // chat typed on the phone shows over the TV picture and in A's chat
+  // chat typed on the phone shows in A's chat, not over the TV picture
   await phone.getByTestId('party-input').fill('typed on the phone');
   await phone.getByTestId('party-input').press('Enter');
-  await expect.poll(async () => (await tvCommands(tv)).some((c) => c.cmd === 'line' && c.text === 'typed on the phone'), { timeout: 10_000 }).toBe(true);
-  await showBar(a);
-  await openMore(a);
-  await a.getByTestId('vp-party-chat').click();
   await expect(a.getByTestId('party-chat')).toContainText('typed on the phone', { timeout: 10_000 });
+  expect((await tvCommands(tv)).some((c) => c.cmd === 'line' && c.text === 'typed on the phone')).toBe(false);
   // the phone's Play brings everyone back
   await phone.getByTestId('party-remote-play').click();
   await expect.poll(async () => (await video(a))?.paused, { timeout: 10_000 }).toBe(false);
@@ -298,4 +309,100 @@ test('a party link that has been tampered with, or has expired, is refused', asy
   await b.goto('/together/join#evsiu-party-1.eyJ2IjoxfQ');
   await expect(b.getByTestId('party-join-code')).toBeVisible();
   await expect(b.getByTestId('party-join-go')).toHaveCount(0);
+});
+
+test('Watch party on a title page: the party screen with the chat beside the picture, stickers, GIFs, invite, resize', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const a = await home(browser, HOMES[0]);
+  const b = await home(browser, HOMES[1]);
+  // each browser shows GIFs through its own server's /api/party/gif: answered here with a tiny picture
+  for (const p of [a, b]) await p.route('**/api/party/gif?**', (r) => r.fulfill({ contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64') }));
+
+  await a.goto('/title/movie/m-meridian');
+  await a.getByTestId('title-party').click();
+  await expect(a).toHaveURL(/\/play\/m-meridian\?wp=1/);
+  // the panel opens on its invite: QR code + link
+  const panel = a.getByTestId('party-panel');
+  await expect(panel).toBeVisible({ timeout: 30_000 });
+  await expect(a.getByTestId('party-invite-sheet').locator('img.party-invite-qr')).toBeVisible({ timeout: 10_000 });
+  const link = ((await a.getByTestId('party-panel-link').textContent()) ?? '').trim();
+  expect(link).toMatch(/\/together\/join#evsiu-party-1\./);
+  // the picture makes room: nothing covers it
+  const vp = await a.getByTestId('video-player').boundingBox();
+  const pb = await panel.boundingBox();
+  expect(vp!.x + vp!.width).toBeLessThanOrEqual(pb!.x + 1);
+  // drag the panel's edge: it gets wider, the picture narrower, and it is kept for next time
+  const grip = await a.getByTestId('party-grip').boundingBox();
+  await a.mouse.move(grip!.x + 5, grip!.y + 300);
+  await a.mouse.down();
+  await a.mouse.move(grip!.x - 140, grip!.y + 300, { steps: 6 });
+  await a.mouse.up();
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(480);
+  expect((await a.getByTestId('video-player').boundingBox())!.width).toBeLessThan(vp!.width - 100);
+  expect(await a.evaluate(() => Object.keys(localStorage).some((k) => k.includes('party.panelW')))).toBe(true);
+  // a desktop can pop it out into its own window
+  await expect(a.getByTestId('party-popout')).toBeVisible();
+
+  // home B: the join card, then the same party screen
+  await b.goto(`/together/join#${link.split('#')[1]}`);
+  await expect(b.getByTestId('party-join-remote')).toBeVisible();
+  await b.getByTestId('party-join-go').click();
+  await expect(b.getByTestId('party-panel')).toBeVisible({ timeout: 30_000 });
+  await expect(b.getByTestId('party-panel-members')).toContainText('Edison', { timeout: 20_000 });
+  await expect(a.getByTestId('party-status')).toContainText('Party · 2', { timeout: 20_000 });
+
+  // B: a sticker and a GIF; A sees both
+  await b.getByTestId('party-stickers').click();
+  await b.getByTestId('party-sticker-popcorn').click();
+  await expect(a.getByTestId('party-chat').getByTestId('party-sticker-line')).toContainText('POPCORN', { timeout: 10_000 });
+  await b.getByTestId('party-gifs').click();
+  await b.getByTestId('party-gif-search').fill('cat');
+  await b.getByTestId('party-gif-hit').first().click();
+  const gif = a.getByTestId('party-chat').getByTestId('party-gif-line');
+  await expect(gif).toBeVisible({ timeout: 10_000 });
+  expect(await gif.getAttribute('src')).toBe(`/api/party/gif?u=${encodeURIComponent(KLIPY_FILE)}`);
+  // the search went through B's server with its key; the browser never talked to KLIPY
+  expect(klipyHits.some((u) => u.startsWith('/api/v1/e2e-test-key/gifs/search?q=cat'))).toBe(true);
+  // a reaction
+  await b.getByTestId('party-react').first().click();
+  await expect(a.getByTestId('party-chat').locator('.party-line.react')).toHaveCount(1, { timeout: 10_000 });
+
+  // hide the panel: the picture takes the whole screen; the Chat button brings it back
+  await a.getByTestId('party-panel-hide').click();
+  await expect(panel).toHaveCount(0);
+  await showBar(a);
+  await openMore(a);
+  await a.getByTestId('vp-party-chat').click();
+  await expect(a.getByTestId('party-panel')).toBeVisible();
+  await expect(a.getByTestId('party-input')).toBeFocused();
+});
+
+test('a phone with no party scans a TV code: it picks a title, the TV plays it, the phone is its remote and chat', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const tv = await tvHome(browser, HOMES[1]);
+  const phone = await home(browser, HOMES[1]);
+  await tv.goto('/together/tv');
+  await expect(tv.getByTestId('party-tv-code')).toHaveText(/^[A-HJ-NP-Z]{6}$/, { timeout: 15_000 });
+  const code = ((await tv.getByTestId('party-tv-code').textContent()) ?? '').trim();
+
+  await phone.goto(`/together/pair?c=${code}`);
+  await phone.getByTestId('party-pick-search').fill('meridian');
+  await phone.getByTestId('party-pick-title').filter({ hasText: 'The Long Meridian' }).first().click();
+  // straight to the remote: no picture on the phone
+  await expect(phone).toHaveURL(/\/together\/remote/, { timeout: 15_000 });
+  await expect(phone.locator('video')).toHaveCount(0);
+  await expect.poll(() => tv.evaluate(() => (window as unknown as { __specs: string[] }).__specs.length), { timeout: 20_000 }).toBeGreaterThan(0);
+  const spec = JSON.parse(await tv.evaluate(() => (window as unknown as { __specs: string[] }).__specs.at(-1)!)) as { party?: boolean; titleId: string; startSec: number };
+  expect(spec).toMatchObject({ party: true, titleId: 'm-meridian' });
+  await tvEvent(tv, { type: 'start', positionSec: spec.startSec });
+  // the TV's player is playing (it reports so): the TV keeps the party's time, the phone follows it
+  await tvEvent(tv, { type: 'party', act: 'pos', positionSec: spec.startSec + 2, playing: true });
+  await expect(phone.getByTestId('party-remote-status')).toContainText('Party · 2', { timeout: 20_000 });
+  // the phone pauses the TV
+  await expect(phone.getByTestId('party-remote-play')).toHaveText('Pause', { timeout: 10_000 });
+  await phone.getByTestId('party-remote-play').click();
+  await expect.poll(async () => (await tvCommands(tv)).some((c) => c.cmd === 'pause'), { timeout: 10_000 }).toBe(true);
+  // the phone has the chat with stickers
+  await phone.getByTestId('party-stickers').click();
+  await expect(phone.getByTestId('party-sticker-tray')).toBeVisible();
 });

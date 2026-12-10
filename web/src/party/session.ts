@@ -22,14 +22,18 @@ export interface PartyView {
 
 type Listener = (v: PartyView, e?: PartyEvent) => void;
 
-let relayPromise: Promise<string | null> | null = null;
+let configPromise: Promise<ConfigResponse | null> | null = null;
+const partyConfig = () =>
+  (configPromise ??= fetch(`${import.meta.env.BASE_URL}${API.config.slice(1)}`, { headers: { accept: 'application/json' } })
+    .then((r) => (r.ok ? (r.json() as Promise<ConfigResponse>) : null))
+    .catch(() => null));
 /** the relay this server allows (its CSP lets the page reach only that one); null = parties across homes are off */
 export function partyRelay(): Promise<string | null> {
-  relayPromise ??= fetch(`${import.meta.env.BASE_URL}${API.config.slice(1)}`, { headers: { accept: 'application/json' } })
-    .then((r) => (r.ok ? (r.json() as Promise<ConfigResponse>) : null))
-    .then((c) => c?.partyRelay ?? null)
-    .catch(() => null);
-  return relayPromise;
+  return partyConfig().then((c) => c?.partyRelay ?? null);
+}
+/** GIF search in the party chat is set up on this server */
+export function partyGifsOn(): Promise<boolean> {
+  return partyConfig().then((c) => !!c?.partyGifs);
 }
 
 /** a remote's stand-in player: it follows the party's position on paper, so its presses carry the right time */
@@ -74,13 +78,13 @@ class PartyHub {
     for (const l of [...this.listeners]) l(this.view, e);
   }
 
-  /** a new party for the title playing here: returns the code to share */
-  async host(title: PartyTitle, name: string): Promise<string> {
+  /** a new party for the title playing here (or, `remote`, for a TV this phone is about to send it to): returns the code */
+  async host(title: PartyTitle, name: string, o: { remote?: boolean } = {}): Promise<string> {
     const relay = await partyRelay();
     if (!relay) throw new Error('Parties across homes aren’t set up on this server');
     if (!partyCryptoAvailable()) throw new Error('This screen cannot make secure random numbers, so it cannot start a party');
     const invite: PartyInvite = { v: 1, r: relay, i: newRoomId(), k: newRoomKey(), t: title, h: name.slice(0, PARTY.nameMax), x: Date.now() + PARTY.inviteMs };
-    await this.join(invite, name);
+    await this.join(invite, name, o);
     return this.view.code!;
   }
 

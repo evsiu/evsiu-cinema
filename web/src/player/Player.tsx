@@ -47,7 +47,8 @@ import { linkSampler } from '../data/link';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { partyHub } from '../party/session';
 import { isTvClient } from '../art/loader';
-import { PartyChat, usePartyView } from '../party/PartyChat';
+import { usePartyView } from '../party/PartyChat';
+import { PartyPanel, PartyQr, savedPanelW } from '../party/PartyPanel';
 import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
@@ -630,6 +631,7 @@ export default function PlayerPage() {
             startPaused={carryPaused.current}
             playPath={partyPath(id ?? '', qs)}
             partyId={qs.get('party')}
+            hostParty={qs.get('wp') === '1'}
             adMem={adMem.current}
             session={session}
             title={title}
@@ -806,9 +808,11 @@ interface VPProps {
   playPath: string;
   /** arrived from a watch-party link: the group to join */
   partyId?: string | null;
+  /** opened from a title's Watch party button: start a party across homes for this title */
+  hostParty?: boolean;
 }
 
-function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered, initialStill, playPath, partyId, startPaused }: VPProps) {
+function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered, initialStill, playPath, partyId, hostParty, startPaused }: VPProps) {
   const { source, settings, setSettings, toast, profile } = useApp();
   const profileName = () => profile?.name ?? 'Guest';
   const dockCtx = usePlayRoute();
@@ -912,8 +916,16 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   }, [partyId]); // eslint-disable-line react-hooks/exhaustive-deps
   // ---- watch party across homes (party/*): this player is the party's player while it is open ----
   const party = usePartyView();
-  const [chatOpen, setChatOpen] = useState(false);
   const [partyCode, setPartyCode] = useState<string | null>(null);
+  // the party screen: a side panel (computers, tablets) or the lower half (phones); TVs keep the overlay chat
+  const [partyPanelHidden, setPartyPanelHidden] = useState(false);
+  const [partyFocus, setPartyFocus] = useState(0);
+  const [partyInviteFirst, setPartyInviteFirst] = useState(false);
+  const [partyW, setPartyW] = useState(savedPanelW);
+  const [partyPopped, setPartyPopped] = useState(false);
+  const partyPanel = party.status !== 'off' && !party.remote && !isTvClient() && !mini && !partyPanelHidden;
+  /** the picture makes room for the panel (not when it has popped out into its own window) */
+  const partySide = partyPanel && !partyPopped;
   const partyTitle = (): PartyTitle => {
     const epId = new URLSearchParams(playPath.split('?')[1] ?? '').get('episode');
     const ep = epId ? title?.seasons?.flatMap((x) => x.episodes).find((e) => e.id === epId || e.jellyfinId === epId) : undefined;
@@ -969,9 +981,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (partyStalled.current) partyHub.engineRef?.localReady();
       partyStalled.current = false;
     };
+    // the picture started (or stopped) by itself: a controller tells the party now, not at the next press
+    const flipped = () => partyHub.engineRef?.restate();
     v?.addEventListener('waiting', waiting);
     v?.addEventListener('playing', resumed);
     v?.addEventListener('canplay', resumed);
+    v?.addEventListener('play', flipped);
+    v?.addEventListener('pause', flipped);
     const unsub = partyHub.subscribe((_pv, e) => {
       if (e?.type === 'applied') toast(`${e.by} ${e.what === 'pause' ? 'paused' : 'pressed play'}`);
       if (e?.type === 'navigate') {
@@ -984,14 +1000,29 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       v?.removeEventListener('waiting', waiting);
       v?.removeEventListener('playing', resumed);
       v?.removeEventListener('canplay', resumed);
+      v?.removeEventListener('play', flipped);
+      v?.removeEventListener('pause', flipped);
       unsub();
       partyHub.attach(null);
     };
   }, [session.playSessionId, title?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const startHomeParty = async () => {
+  const hostedOnce = useRef(false);
+  useEffect(() => {
+    if (!hostParty || hostedOnce.current || session.live || session.ephemeral) return;
+    hostedOnce.current = true;
+    // a reload of this page rejoins the party it started (the attach effect above) instead of starting another
+    const saved = partyHub.saved();
+    if (partyHub.current.status !== 'off' || (saved && saved.t.id === session.titleId)) return;
+    setPartyInviteFirst(true);
+    void startHomeParty(true);
+  }, [hostParty, session.playSessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const startHomeParty = async (quiet = false) => {
     try {
       const code = await partyHub.host(partyTitle(), profileName());
       setPartyCode(code);
+      setPartyPanelHidden(false);
+      if (quiet && !isTvClient()) return; // the panel opens on its invite sheet
+      if (isTvClient()) return void setPanel('together'); // the TV shows its QR code there
       const link = `${location.origin}/together/join#${code}`;
       try {
         if (!navigator.clipboard) throw new Error('no clipboard');
@@ -2852,7 +2883,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
   if (dockCtx) dockCtx.ctl.current = { toggle: () => togglePlay(), seekBy: (d: number) => seekTo((video.current?.currentTime ?? 0) + d), pip: () => void togglePip() };   // the corner player's button goes through the same path as the real one
   return (
-    <div ref={rootEl} data-boundary="" className={`vp${controls || (!playing && !pauseQuiet) || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onPointerDown={(e) => { lastPointer.current = e.pointerType; }} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); const how = miniRef.current ? 'controls' : pictureClick({ pointer: lastPointer.current, detail: e.detail, hoverNone: hoverNone(), menuOpen: !!(panel || strip) }); closeMenus(); if (how === 'toggle') { togglePlay(); showControls(); return; } if (how === 'close-menus') return showControls(); /* a tap on the picture itself (touch), like any phone player: the controls go away while it plays, and come back on the next tap */ if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} onDoubleClick={(e) => { if (miniRef.current || pictureClick({ pointer: lastPointer.current, detail: 1, hoverNone: hoverNone(), menuOpen: false }) !== 'toggle' || (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom')) return; toggleFullscreen(); }} data-testid="video-player">
+    <div ref={rootEl} data-boundary="" className={`vp${controls || (!playing && !pauseQuiet) || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}${partySide ? ' vp-partied' : ''}`} style={partySide ? ({ '--party-w': `${partyW}px` } as CSSProperties) : undefined} onPointerDown={(e) => { lastPointer.current = e.pointerType; }} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); const how = miniRef.current ? 'controls' : pictureClick({ pointer: lastPointer.current, detail: e.detail, hoverNone: hoverNone(), menuOpen: !!(panel || strip) }); closeMenus(); if (how === 'toggle') { togglePlay(); showControls(); return; } if (how === 'close-menus') return showControls(); /* a tap on the picture itself (touch), like any phone player: the controls go away while it plays, and come back on the next tap */ if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} onDoubleClick={(e) => { if (miniRef.current || pictureClick({ pointer: lastPointer.current, detail: 1, hoverNone: hoverNone(), menuOpen: false }) !== 'toggle' || (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom')) return; toggleFullscreen(); }} data-testid="video-player">
       {useAvPlay ? (
         // Samsung AVPlay renders on the TV's video plane under the page; this element marks where (hole-punched)
         <object ref={avObject} type="application/avplayer" className="vp-video vp-avplay" data-testid="avplayer" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
@@ -2908,7 +2939,6 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             </span>
           )}
         </div>
-        <PartyChat open={chatOpen} onClose={() => setChatOpen(false)} canType={!isTvClient()} />
         <div className="vp-status">
           {party.status !== 'off' && (
             <span className="pill" data-testid="party-status">
@@ -3251,9 +3281,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
               <Icon name="share" size={22} />
             </Focusable>
           )}
-          {party.status !== 'off' && (
-            <Focusable className={`vp-btn${chatOpen ? ' on' : ''}`} label={party.unread ? `Party chat, ${party.unread} new` : 'Party chat'} onEnter={() => setChatOpen((o) => !o)} testId="vp-party-chat" title="Chat">
-              <Icon name="info" size={22} />
+          {party.status !== 'off' && !party.remote && !isTvClient() && (
+            <Focusable className={`vp-btn${partyPanel ? ' on' : ''}`} label={party.unread ? `Party chat, ${party.unread} new` : 'Party chat'} onEnter={() => (setPartyPanelHidden(false), setPartyInviteFirst(false), setPartyFocus((n) => n + 1))} testId="vp-party-chat" title="Chat">
+              <Icon name="people" size={22} />
               {party.unread > 0 && <span className="vp-badge">{party.unread}</span>}
             </Focusable>
           )}
@@ -3522,6 +3552,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                     {`${location.origin}/together/join#${partyCode ?? party.code}`}
                   </p>
                 )}
+                {isTvClient() && (partyCode ?? party.code) && (
+                  <>
+                    <PartyQr code={(partyCode ?? party.code)!} />
+                    <p className="vp-note">Scan with a phone: it becomes the remote and the chat.</p>
+                  </>
+                )}
                 <Focusable className="vp-opt" onEnter={() => nav('/together/pair')} testId="party-to-tv">
                   <Icon name="airplay" size={16} /> Watch on TV
                 </Focusable>
@@ -3658,6 +3694,16 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         <ResumeFocus open={stillWatching} k="STILL-yes" />
       </Modal>
       <PlayerFocus hidden={!!resumePrompt || !!panel || countdown !== null || holdPaused} live={!!session.live} />
+      {partyPanel && (
+        <PartyPanel
+          onHide={() => setPartyPanelHidden(true)}
+          focusTick={partyFocus}
+          inviteFirst={partyInviteFirst}
+          onWidth={setPartyW}
+          popped={partyPopped}
+          onPopped={setPartyPopped}
+        />
+      )}
     </div>
   );
 }
