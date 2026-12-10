@@ -2,6 +2,7 @@
 // it too). Lists what the media app keeps on the NAS (films, and shows with their downloaded episodes) with size, age and last watched; sort and
 // filter; select one or many; Delete asks the server for a PREVIEW first (exactly which titles, how much space, what is skipped, whether the arrs'
 // Recycle Bin keeps the files) and only then, with its one-time token, deletes. This chunk is loaded when the panel opens (React.lazy).
+import '../styles/manage-storage.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
