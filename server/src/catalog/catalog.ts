@@ -3345,7 +3345,10 @@ export class LiveCatalog {
     // pinged for 10 min) while it read the same slow Usenet file, so each attempt made the next one slower
     if (protocol === 'hls' && !liveUp && !preview && !o.download && src.TranscodingUrl) this.endPreviousTranscode(s, info.PlaySessionId);
     // a transcode: ffmpeg starts now (init segment + segment 0, same PlaySessionId) while the client loads the playlists
-    if (protocol === 'hls' && !liveUp && !isLive && !direct && !o.download && src.TranscodingUrl && process.env.PRESTART !== 'off') prestartState = this.prestart.start(info.PlaySessionId, src.TranscodingUrl, s.token, startSec ?? 0).outcome;
+    if (protocol === 'hls' && !liveUp && !isLive && !direct && !o.download && src.TranscodingUrl && process.env.PRESTART !== 'off') prestartState = this.prestart.start(info.PlaySessionId, src.TranscodingUrl, s.token, startSec ?? 0, (initUrl) => {
+        const pt = this.playTokens.get(token);
+        if (pt) (pt.av ??= {}).initUrl ??= initUrl;
+      }).outcome;
     let segs: Awaited<ReturnType<JellyfinAdapter['segments']>>;
     try {
       segs = await (segsP ?? this.jf.segments(s.token, itemId));

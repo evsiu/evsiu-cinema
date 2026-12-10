@@ -132,7 +132,7 @@ export function segmentAt(playlist: string, atSec = 0): { uri: string; index: nu
 /** the fMP4 init segment of Jellyfin's dynamic HLS (hls1/<name>/-1.mp4) */
 export const isInitRequest = (path: string): boolean => /\/-1\.mp4(\?|$)/i.test(path);
 
-type Entry = { clientAt?: number; outcome?: PrestartOutcome; resume?: boolean; issued?: Promise<void>; markIssued?: () => void };
+type Entry = { clientAt?: number; outcome?: PrestartOutcome; resume?: boolean; issued?: Promise<void>; markIssued?: () => void; onInit?: (initUrl: string) => void };
 
 export class TranscodePrestarter {
   private seen = new Map<string, Entry>();
@@ -172,14 +172,19 @@ export class TranscodePrestarter {
    * Start the init segment + segment 0 of this transcode in the background (a resume: only the segment that holds `startSec`, see run). Returns at once (the work is not awaited by the Play);
    * the promise it hands back settles when the prestart is done and is for tests only. At most one per PlaySessionId.
    */
-  start(playSessionId: string, transcodingUrl: string, token: string, startSec = 0): { outcome: PrestartOutcome; done: Promise<PrestartOutcome> } {
+  /**
+   * `onInit`: the init segment's Jellyfin URL, handed over once asking for it can no longer start ffmpeg at 0:00 (the resume segment has
+   * been asked for). The BFF's audio sidecar reads the picture's timing from it, so its sound is not held until the player gets round to
+   * the picture (Fire TV asks for the sound first: 10 Dec, 4 s waits on the first two sound pieces of a resume).
+   */
+  start(playSessionId: string, transcodingUrl: string, token: string, startSec = 0, onInit?: (initUrl: string) => void): { outcome: PrestartOutcome; done: Promise<PrestartOutcome> } {
     const prior = this.seen.get(playSessionId);
     if (prior) {
       const outcome = prior.clientAt !== undefined ? 'client-first' : 'duplicate';
       this.stats[outcome === 'client-first' ? 'clientFirst' : 'duplicate']++;
       return { outcome, done: Promise.resolve(outcome) };
     }
-    const entry: Entry = { resume: startSec > 0 };
+    const entry: Entry = { resume: startSec > 0, onInit };
     entry.issued = new Promise<void>((r) => { entry.markIssued = r; });
     this.remember(playSessionId, entry);
     const done = this.run(entry, transcodingUrl, token, startSec).catch((): PrestartOutcome => 'failed').then((r) => {
@@ -224,7 +229,10 @@ export class TranscodePrestarter {
     // the segment answers once ffmpeg has written it: headers are enough, the body is not needed
     jobs.push(this.get(resolve(seg.uri, variantUrl), token, signal).then((r) => r.body?.cancel().catch(() => undefined)));
     // Jellyfin starts ffmpeg as soon as it has the segment request; let a held init request through a moment later
-    setTimeout(() => entry.markIssued?.(), 300).unref?.();
+    setTimeout(() => {
+      entry.markIssued?.();
+      if (map) entry.onInit?.(resolve(map, variantUrl));
+    }, 300).unref?.();
     await Promise.all(jobs);
     return 'started';
   }
