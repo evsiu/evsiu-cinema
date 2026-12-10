@@ -273,12 +273,6 @@ html.glass-lite .hero-img.kenburns {
     opacity: 0;
   }
 }
-.hero .scrim-left {
-  background: linear-gradient(90deg, rgba(var(--scrim), 0.85) 0%, rgba(var(--scrim), 0.45) 30%, rgba(var(--scrim), 0) 58%);
-}
-.hero .scrim-bottom {
-  background: linear-gradient(0deg, rgba(var(--scrim), 1) 0%, rgba(var(--scrim), 0.55) 16%, rgba(var(--scrim), 0) 42%);
-}
 .hero-content {
   max-width: 40rem;
 }
