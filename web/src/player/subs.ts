@@ -228,7 +228,8 @@ export function attachCueWindows(video: HTMLVideoElement, base: string, o: CueWi
       });
   };
   const tick = () => {
-    if (stop) return;
+    // mid-jump: onSeek asks for the target window once the jump settles
+    if (stop || video.seeking) return;
     const t = video.currentTime;
     const w = windowOf(t);
     load(w);
@@ -237,17 +238,29 @@ export function attachCueWindows(video: HTMLVideoElement, base: string, o: CueWi
   };
   tick();
   const slow = setTimeout(() => !stop && !done.has(windowOf(video.currentTime)) && setWaiting(true), 1500);
+  // A jump: every window read is the server reading that stretch of the file, at the same moment the player needs the picture
+  // there (Frankenweenie, 10 Dec: each jump also read two subtitle windows, 4-9 s each, from a cold file). So a drag that passes
+  // through many positions asks for nothing until it settles, then only the window at the target; the next one follows on 'seeked'.
+  let settle: ReturnType<typeof setTimeout> | undefined;
   const onSeek = () => {
     if (!done.has(windowOf(video.currentTime))) setTimeout(() => !stop && !done.has(windowOf(video.currentTime)) && setWaiting(true), 1500);
+    clearTimeout(settle);
+    settle = setTimeout(() => !stop && load(windowOf(video.currentTime)), 250);
+  };
+  const onSeeked = () => {
+    clearTimeout(settle);
     tick();
   };
   video.addEventListener('timeupdate', tick);
   video.addEventListener('seeking', onSeek);
+  video.addEventListener('seeked', onSeeked);
   return () => {
     stop = true;
     clearTimeout(slow);
+    clearTimeout(settle);
     video.removeEventListener('timeupdate', tick);
     video.removeEventListener('seeking', onSeek);
+    video.removeEventListener('seeked', onSeeked);
     tt.mode = 'disabled';
     setWaiting(false);
   };

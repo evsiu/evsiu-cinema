@@ -239,6 +239,50 @@ describe.skipIf(!hasFfmpeg)('AudioSidecar with real ffmpeg', () => {
   }, 60_000);
 });
 
+describe.skipIf(!hasFfmpeg)('a seek while the old position is still being made (Frankenweenie froze 45 s, 10 Dec)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'audioseek-'));
+  const file = join(dir, 'long.mkv');
+  // 150 s of audio: ~39 segments, so the old and new positions are out of each other's reach (more than 8 segments apart)
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=150', '-c:a', 'aac', file]);
+  // an ffmpeg that takes 1.5 s to start, like one opening a file over the Usenet mount
+  const slow = join(dir, 'slow-ffmpeg.sh');
+  writeFileSync(slow, '#!/bin/sh\nsleep 1.5\nexec ffmpeg "$@"\n', { mode: 0o755 });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('the newer request gets its sound at once; the abandoned older one gives way instead of restarting the job', async () => {
+    const side = new AudioSidecar({ cacheDir: dir, readRate: 0, ffmpeg: slow });
+    try {
+      expect(await side.read('j-1', file, 0, 'init')).toBeTruthy();
+      const old = side.read('j-1', file, 0, 30); // the player was here...
+      await new Promise((r) => setTimeout(r, 300));
+      const t0 = Date.now();
+      const now = side.read('j-1', file, 0, 3); // ...and jumped back before segment 30 was ready
+      const [o, n] = await Promise.all([old, now]);
+      expect(n).toBeTruthy();
+      expect(Date.now() - t0).toBeLessThan(8_000);
+      expect(o).toBeNull();
+      expect(side.active).toBe(1);
+    } finally {
+      side.close();
+    }
+  }, 60_000);
+
+  it('a request the player dropped stops waiting at once', async () => {
+    const side = new AudioSidecar({ cacheDir: join(dir, 'b'), readRate: 0, ffmpeg: slow });
+    try {
+      expect(await side.read('j-2', file, 0, 'init')).toBeTruthy();
+      const gone = new AbortController();
+      const t0 = Date.now();
+      const r = side.read('j-2', file, 0, 20, 0, gone.signal);
+      setTimeout(() => gone.abort(), 200);
+      expect(await r).toBeNull();
+      expect(Date.now() - t0).toBeLessThan(1_000);
+    } finally {
+      side.close();
+    }
+  }, 60_000);
+});
+
 describe.skipIf(!hasFfmpeg)('7.1 fold-down with real ffmpeg', () => {
   const peaks = (af: string) => {
     // a 0.9 full-scale tone in every one of the 8 channels, folded to 5.1: float samples, so nothing hides a value over 1
