@@ -17,3 +17,12 @@ class AudioWarmTests {
         assertEquals(emptyList(), AudioWarm.urls("http://nas/api/stream/t/evsiu/master.m3u8", listOf(1, 2), null, 1000))
     }
 }
+
+class AudioSwitchTests {
+    @Test
+    fun onlyAnHlsRenditionSwitchKeepsThePictureGoing() {
+        assertEquals(false, AudioSwitch.seekAfter(isHls = true, tunneling = false))
+        assertEquals(true, AudioSwitch.seekAfter(isHls = false, tunneling = false))
+        assertEquals(true, AudioSwitch.seekAfter(isHls = true, tunneling = true))
+    }
+}

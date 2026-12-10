@@ -22,3 +22,14 @@ object AudioWarm {
         return offered.distinct().filter { it != playing && it >= 0 }.take(MAX).map { "${base}a/$it/$seg.m4s?warm=1" }
     }
 }
+
+/**
+ * How an in-place audio switch restarts (10 Dec 2026, Spider-Man BND on the Fire TV: still ~1 s of stopped picture after the
+ * back-buffer fix). An HLS session carries each language as its own rendition with absolute timestamps: switching it re-enables
+ * only the audio renderer, which picks the new sound up at the playhead while the picture keeps playing, so no seek. A direct
+ * file (one container, the new track's samples start where the extractor has read to) and tunneled playback (picture and sound
+ * share one audio session) still seek to the playhead so both restart together in step.
+ */
+object AudioSwitch {
+    fun seekAfter(isHls: Boolean, tunneling: Boolean): Boolean = !isHls || tunneling
+}
