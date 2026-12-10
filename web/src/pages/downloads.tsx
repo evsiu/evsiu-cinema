@@ -9,6 +9,7 @@ import { OfflinePlayer, remainingLabel, useDownloads } from '../downloads/ui';
 import { resumeDownload } from '../downloads/TitleDownloads';
 import type { LocalDownload } from '../downloads/store';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { MetalPill } from '../fx/Libs';
 
 const stateLine = (d: LocalDownload): string => {
   if (d.status === 'downloading' || d.status === 'queued') return `Downloading ${Math.round(d.progress * 100)}%`;
@@ -93,9 +94,9 @@ export function DownloadsPage() {
                   </div>
                   <div className="dl-actions">
                     {ready && (
-                      <Focusable focusKey={`DL-${i}`} className="btn btn-pill btn-primary" onEnter={() => setPlay(d)} testId={`download-play-${d.rec.id}`} label={`Play ${d.rec.title}`}>
+                      <MetalPill><Focusable focusKey={`DL-${i}`} className="btn btn-pill btn-primary" onEnter={() => setPlay(d)} testId={`download-play-${d.rec.id}`} label={`Play ${d.rec.title}`}>
                         <Icon name="play" size={16} /> Play
-                      </Focusable>
+                      </Focusable></MetalPill>
                     )}
                     {d.status === 'downloading' && (
                       <Focusable focusKey={`DL-${i}`} className="btn btn-pill" onEnter={() => getEngine(source).pause(d.rec.id)} label="Pause">

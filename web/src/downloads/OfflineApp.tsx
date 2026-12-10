@@ -52,9 +52,12 @@ export function OfflineApp() {
               <span className="dl-state">{d.rec.firstPlayedAt ? 'Leaves in ' : 'Watch within '}{remainingLabel(d).replace(/ left$/, '')}</span>
             </div>
             <div className="dl-actions">
-              <button className="btn btn-pill btn-primary" autoFocus={items[0] === d} onClick={() => setPlay(d)} data-testid={`download-play-${d.rec.id}`}>
-                Play
-              </button>
+              {/* the Play glass + metal ring of the main app (plain span: this offline bundle stays free of the fx chunk) */}
+              <span className="metal-pill">
+                <button className="btn btn-pill btn-primary" autoFocus={items[0] === d} onClick={() => setPlay(d)} data-testid={`download-play-${d.rec.id}`}>
+                  Play
+                </button>
+              </span>
             </div>
           </div>
         ))}
