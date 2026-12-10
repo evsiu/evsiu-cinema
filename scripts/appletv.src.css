@@ -126,7 +126,7 @@ html.kbd .page:not(.sx2) .poster-card.is-focused .card-art, html.kbd .page:not(.
 .page:not(.sx2) .poster-chip, .page:not(.sx2) .card-stamp { padding-left: 0.7em; padding-right: 0.7em; }
 
 /* ---------- 4. glass plates (settings rows, shelves, panels, tiles): translucent fill + top light, no stroke ---------- */
-.page:not(.sx2) :is(.setting, .setr, .setting-row, .dl-row, .dl-item, .live-chan, .guide2-detail, .prepare-detail, .profile-tag, .info-pair, .lps-tile, .ep, .ep-row, .season-btn, .brand-pill) {
+.page:not(.sx2) :is(.setting, .setr, .setting-row, .dl-row, .dl-item, .live-chan, .prepare-detail, .profile-tag, .info-pair, .lps-tile, .ep, .ep-row, .season-btn, .brand-pill) {
   border: 0;
   border-radius: var(--atv-r-row);
   background: var(--atv-plate);
