@@ -1,6 +1,10 @@
 // Hedged per-indexer search (server/src/pipeline/hedged-search.ts) with a fake Prowlarr and Sonarr.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+<<<<<<< HEAD
 import { HedgedSearch, hedgeConfigFromEnv, looksLikePack, looksLikeTv, queryOf, roughRank, seriesNameMatches, titleMatchesAbsolute, titleMatchesEpisode } from '../../server/src/pipeline/hedged-search';
+=======
+import { HedgedSearch, hedgeConfigFromEnv, looksLikePack, looksLikeTv, movieTitleMatches, queryOf, roughRank, titleMatchesAbsolute, titleMatchesEpisode } from '../../server/src/pipeline/hedged-search';
+>>>>>>> origin/claude/project-thread-hekf8e
 import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/pipeline/release-prefilter';
 import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { PROWLARR, SONARR, World } from '../pipeline/world';
@@ -229,5 +233,41 @@ describe('indexersDown (9 Dec, Wildwood: NZBgeek unreachable + Usenet-Crawler ov
     const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: fake([{ indexerId: 24, disabledTill: soon }]) });
     h.park(25);
     expect(await h.indexersDown()).toEqual(['NZBgeek', 'Usenet-Crawler']);
+  });
+});
+
+describe('a film is found by name too, and only its own releases count (10 Dec 2026)', () => {
+  it('movieTitleMatches: the words before the year are one of the film\'s names, the year within one', () => {
+    const dp = ['Deadpool & Wolverine'];
+    expect(movieTitleMatches('Deadpool.and.Wolverine.2024.2160p.UHD.BluRay.TrueHD.7.1.DoVi.HDR10.x265-W4NK3R', dp, 2024)).toBe(true);
+    expect(movieTitleMatches('Deadpool &amp; Wolverine.2024.2160p.UHD.BluRay.HDR.DoVi', dp, 2024)).toBe(true);
+    expect(movieTitleMatches('Deadpool.&.Wolverine.2024.iTA-ENG.WEB-DL.2160p', dp, 2024)).toBe(true);
+    expect(movieTitleMatches('Deadpool.2016.2160p.UHD.BluRay', dp, 2024)).toBe(false);
+    expect(movieTitleMatches('Ant-Man.and.the.Wasp.Quantumania.2023.IMAX.2160p.DSNP.WEB-DL', dp, 2024)).toBe(false);
+    expect(movieTitleMatches('Furiosa.A.Mad.Max.Saga.2024.REPACK2.2160p.WEB-DL', ['Furiosa: A Mad Max Saga'], 2024)).toBe(true);
+    expect(movieTitleMatches('2001.A.Space.Odyssey.1968.2160p.UHD', ['2001: A Space Odyssey'], 1968)).toBe(true);
+    expect(movieTitleMatches('Blade.Runner.2049.2017.2160p.BluRay', ['Blade Runner 2049'], 2017)).toBe(true);
+    expect(movieTitleMatches('The.Fall.Guy.2024.UHD.BluRay.2160p', ['The Fall Guy'], 2024)).toBe(true);
+    expect(movieTitleMatches('Amelie.2001.1080p.BluRay', ['Amélie', 'Le Fabuleux Destin d\'Amélie Poulain'], 2001)).toBe(true);
+    expect(movieTitleMatches('Le.Fabuleux.Destin.d.Amelie.Poulain.2001.2160p', ['Amélie', 'Le Fabuleux Destin d\'Amélie Poulain'], 2001)).toBe(false); // "d amelie" vs "damelie": strict, falls to the arr's list
+    expect(movieTitleMatches('Civil.War.2024.PROPER.UHD.BluRay.2160p', ['Civil War'], 2025)).toBe(true);
+    expect(movieTitleMatches('Civil.War.2024.PROPER.UHD.BluRay.2160p', ['Civil War'], 2019)).toBe(false);
+  });
+
+  it('an ID answer that is the recent feed is dropped; the name query brings the 4K copies', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(500, { title: 'Ant-Man.and.the.Wasp.Quantumania.2023.IMAX.2160p.DSNP.WEB-DL', indexerId: 1 });
+    w.add(500, { title: 'A.Lenda.das.Nuvens.Rosadas.S01E03.2160p.IQ.WEB-DL', indexerId: 1 });
+    w.add(500, { title: 'Deadpool.and.Wolverine.2024.2160p.UHD.BluRay.TrueHD.7.1.DoVi.HDR10.x265-W4NK3R', indexerId: 1, nameOnly: 'Deadpool' });
+    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const q = queryOf({ kind: 'radarr', ids: { tmdbId: 533535, imdbId: 'tt6263850', title: 'Deadpool & Wolverine', year: 2024 } })!;
+    expect(q).toMatchObject({ title: 'Deadpool & Wolverine', year: 2024 });
+    const r = await h.search(q);
+    expect(r.hits.map((x) => x.title)).toEqual(['Deadpool.and.Wolverine.2024.2160p.UHD.BluRay.TrueHD.7.1.DoVi.HDR10.x265-W4NK3R']);
+    expect(w.prowlarrSearches).toHaveLength(2);
+    expect(r.perIndexer.map((p) => p.name).sort()).toEqual(['NZBgeek', 'NZBgeek (name)']);
+    // HEDGE_MOVIE_TEXT=off: the ID query only (still filtered to the film's names)
+    const off = new HedgedSearch(cfg({ movieText: false }), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    expect((await off.search(q)).hits).toHaveLength(0);
   });
 });
