@@ -355,6 +355,8 @@ describe('row removal offloads (Continue Watching / Recently played / Ready to p
       expect((await app.inject({ method: 'DELETE', url: `/api/continue/tmdb-movie-${HARBOR}`, headers: H() })).statusCode).toBe(204);
       for (let i = 0; i < 40 && arrs.state.movies.some((m) => m.id === 63); i++) await new Promise((r) => setTimeout(r, 100));
       expect(writes(n).filter((w) => w.includes('/movie/63'))).toEqual(['radarr DELETE /api/v3/movie/63?deleteFiles=true&addImportExclusion=false']);
+      // the audit line is written after the arr's DELETE answers: wait for it too (a slow CI runner checked it a tick too early)
+      for (let i = 0; i < 40 && !audit('row.offload').some((a) => a.target === `tmdb-movie-${HARBOR}`); i++) await new Promise((r) => setTimeout(r, 50));
       expect(audit('row.offload').find((a) => a.target === `tmdb-movie-${HARBOR}`)).toMatchObject({ ok: true, detail: { removed: 1 } });
     } finally {
       if (was === undefined) delete process.env.OFFLOAD_GRACE_SEC;
