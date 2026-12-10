@@ -22,6 +22,13 @@ const norm = (s: string) => s.toLowerCase().replace(/['’`]/g, '').replace(/&/g
 /** what an indexer's search is given: no commas / periods / colons ("Monsters, Inc." finds nothing on a usenet index, "Monsters Inc" finds 90 releases) */
 export const searchName = (title: string): string => title.replace(/['’`]/g, '').replace(/[^\p{L}\p{N}&\s-]+/gu, ' ').replace(/\s+/g, ' ').trim() || title;
 
+/**
+ * can an indexer's text search find this title at all? Newznab drops words under 2-3 characters, so "9-1-1" or "24" reaches
+ * NZBgeek as an empty query and comes back as the newest uploads: "nothing matched" would then hide a show every indexer has
+ * (9-1-1 was hidden from its own search, 10 Dec). Such a title is never judged by a text search: unknown, so shown.
+ */
+export const textSearchable = (title: string): boolean => norm(title).split(' ').some((w) => w.length >= 3 || /[a-z]{2}/.test(w));
+
 /** does a release name belong to this title (and year, for films)? */
 export function releaseMatches(release: string, title: string, year: number | undefined, kind: 'movie' | 'show'): boolean {
   const r = ` ${norm(release)} `;
@@ -178,6 +185,7 @@ export class Findable {
     if (!this.cfg) return undefined;
     const key = `${t.kind}:${t.tmdbId ?? t.title}`;
     if (this.isUnreleased(key)) return undefined; // not out yet: nothing to ask, nothing to cache
+    if (!textSearchable(t.title)) return undefined; // the indexer would get an empty query: no answer, no spend
     const hit = this.cache.get(key);
     if (hit && this.now() - hit.at < (hit.ok ? FOUND_MS : MISSING_MS)) return hit.ok;
     const running = this.inflight.get(key);
@@ -229,7 +237,7 @@ export class Findable {
     if (!this.cfg) return out;
     for (const t of list) {
       if (t.availability.state === 'ready' || t.availability.state === 'partial') continue;
-      if (this.isUnreleased(`${t.kind}:${t.tmdbId ?? t.title}`) || t.releaseDate || (t.released && this.now() - Date.parse(t.released) < RECENT_MS)) continue;
+      if (!textSearchable(t.title) || this.isUnreleased(`${t.kind}:${t.tmdbId ?? t.title}`) || t.releaseDate || (t.released && this.now() - Date.parse(t.released) < RECENT_MS)) continue;
       const hit = this.cache.get(`${t.kind}:${t.tmdbId ?? t.title}`);
       if (hit && !hit.ok && this.now() - hit.at < MISSING_MS) out.add(t.id);
     }
