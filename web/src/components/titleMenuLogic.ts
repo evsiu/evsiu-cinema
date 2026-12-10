@@ -43,3 +43,16 @@ export function audioRows(audioCodes: string[] | undefined, cur: string, origina
 export function subtitleRows(subtitleCodes: string[] | undefined, cur: string): LangRow[] {
   return [{ v: 'off', label: 'Off' }, ...langOpts(subtitleCodes, cur)].map((o) => ({ ...o, on: o.v === cur }));
 }
+
+/**
+ * Which languages the menu may offer (Edison, 10 Dec: only what we can actually get). On the NAS the file's own tracks decide (the BFF sends
+ * them; for a show, the episode Play would start). Not on the NAS yet: nobody knows which dubs a release will carry until one is found, so
+ * only the languages the fetch aims for are offered: the original language and your language (subtitles: your language). The chosen one
+ * is always kept (langOpts).
+ */
+export function menuLangs(t: { audioLangCodes?: string[]; subtitleLangCodes?: string[]; facts?: { originalLang?: string }; language?: string }, original: string | undefined, mine: { audio: string; subtitle: string }): { audio: string[]; subtitle: string[] } {
+  if (t.audioLangCodes || t.subtitleLangCodes) return { audio: t.audioLangCodes ?? [], subtitle: t.subtitleLangCodes ?? [] };
+  const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x && x !== 'off' && x !== ORIGINAL_AUDIO))];
+  const orig = original ?? t.facts?.originalLang ?? (t.language && t.language !== 'xx' ? t.language : undefined);
+  return { audio: uniq([orig, mine.audio]), subtitle: uniq([mine.subtitle === 'off' ? mine.audio : mine.subtitle]) };
+}

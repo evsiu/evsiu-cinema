@@ -11,6 +11,8 @@ import { fastLoad, preloadHls, warmPlay } from '../player/warmup';
 import { resolvePlayFocus, resolveTitleAhead } from '../data/resolve';
 import { Modal } from '../components/ui';
 import { TitleMenu } from '../components/TitleMenu';
+import { menuLangs } from '../components/titleMenuLogic';
+import { originalOf } from '../../../shared/title-prefs';
 import { isOut, outLabel } from '../../../shared/release';
 import { comingBadge, isUnreleased } from '../../../shared/release-gate';
 import { gateProps, UnreleasedNote, useGate } from '../components/UnreleasedNote';
@@ -153,6 +155,8 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const [sheet, setSheet] = useState(false);
   const listed = useListed(t);
   const [rating, setRating] = useState<Rating | undefined>(t.user?.rating);
+  // the menu's languages: the file's real tracks, or (not on the NAS yet) only the original and yours
+  const langs = menuLangs(t, originalOf(t.id), { audio: settings.defaultAudioLang, subtitle: settings.defaultSubtitleLang });
   // the selected season is remembered with the page (Back from an episode returns to the season that was open)
   const [season, setSeason] = usePageState('season', 0, true);
   const seasonShown = t.seasons?.some((s) => s.number === season) ? season : (t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId)?.season ?? 1);
@@ -439,7 +443,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
               onChange={pvSound.setVolume}
             />
           )}
-          <TitleMenu open={actionsOpen} onClose={() => setActionsOpen(false)} titleId={t.id} audioCodes={t.audioLangCodes} subtitleCodes={t.subtitleLangCodes}>
+          <TitleMenu open={actionsOpen} onClose={() => setActionsOpen(false)} titleId={t.id} audioCodes={langs.audio} subtitleCodes={langs.subtitle} original={t.facts?.originalLang ?? (t.language !== 'xx' ? t.language : undefined)}>
             {resumable && (
               <Focusable className="tmenu-row" onEnter={() => (setActionsOpen(false), nav(playPath(t, nextEp?.id, { restart: true })))} testId="title-restart">
                 <span>Play from beginning</span>
