@@ -27,6 +27,8 @@ import type { Credit, Rating, TitleDetail, TitleKind, TitleSummary } from '../..
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { FxArt, PosterCard, playPath } from '../components/cards';
+/** the same play page, opening with a watch party across homes (Player: wp=1) */
+const withParty = (p: string) => `${p}${p.includes('?') ? '&' : '?'}wp=1`;
 import { supportsDownloads } from '../downloads';
 import { canDownloadProfile } from '../downloads/plan';
 import { DlEpisodeButton, DlMovieButton, DlProvider, DlShowMenu } from '../downloads/TitleDownloads';
@@ -401,6 +403,12 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             {!(resumable && cta.left) && !playable && !gate.label && t.availability.state === 'preparing' && <span className="btn-sub">Getting ready</span>}
           </Focusable></MetalPill>
           <UnreleasedNote label={gate.label} testId="title-unreleased" />
+          {!gate.label && (
+            // a watch party on this title (a show: the episode Play would start); the player opens with the party screen
+            <Focusable className="btn btn-circle" label="Watch party" focusKey="TITLE-party" onEnter={() => nav(withParty(playPath(t, nextEp?.id)))} testId="title-party">
+              <Icon name="people" size={22} />
+            </Focusable>
+          )}
           <Focusable className="btn btn-circle" label={listed ? 'Remove from My List' : 'Add to My List'} onEnter={toggleList} testId="title-mylist" selected={listed}>
             <Icon name={listed ? 'check' : 'plus'} size={24} />
           </Focusable>

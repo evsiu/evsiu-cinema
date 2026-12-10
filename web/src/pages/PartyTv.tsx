@@ -6,10 +6,12 @@ import { API } from '../../../shared/api';
 import QRCode from 'qrcode';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { decodeInvite } from '../../../shared/party';
+import { decodeInvite, type PartyTitle } from '../../../shared/party';
+import type { TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
-import { PartyChat, usePartyView } from '../party/PartyChat';
+import { usePartyView } from '../party/PartyChat';
+import { ChatLineView, Composer } from '../party/ChatBits';
 import { partyHub } from '../party/session';
 import '../styles/party.css';
 
@@ -137,7 +139,7 @@ export function PartyPairPage() {
     };
   }, [profile?.id, sent]); // eslint-disable-line react-hooks/exhaustive-deps
   // the party this phone is in (as a viewer) goes by default; otherwise a pasted link
-  const invite = view.code && !view.remote ? view.code : link.trim().replace(/^.*#/, '');
+  const invite = view.code ? view.code : link.trim().replace(/^.*#/, '');
   const inv = invite ? decodeInvite(invite) : null;
   const send = async (to: string) => {
     setErr('');
@@ -177,10 +179,45 @@ export function PartyPairPage() {
         </div>
       </div>
     );
+  const inParty = !!view.code && !view.remote;
+  // no party on this phone: start one here for the TV (the phone is its remote and chat), then pick the TV
+  const startFor = async (pt: PartyTitle) => {
+    if (!profile) return;
+    setErr('');
+    try {
+      await partyHub.host(pt, profile.name, { remote: true });
+      const c = partyHub.current.code;
+      if (code.length === 6 && c) {
+        await tg.tv!(`${API.partyTv}/${encodeURIComponent(code)}`, { invite: c });
+        nav('/together/remote', { replace: true });
+      }
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  const remoteParty = view.code && view.remote ? view.code : null;
+  if (!inParty && !remoteParty && !link)
+    return (
+      <div className="profiles-page party-start-here" data-testid="party-pair">
+        <h1 className="profiles-title">Start a party on the TV</h1>
+        <p className="profiles-empty">Pick what to watch. The TV plays it; this phone is the remote and chat.</p>
+        <PickTitle onPick={(pt) => void startFor(pt)} />
+        {err && (
+          <p className="pin-error" data-testid="party-pair-error">
+            {err}
+          </p>
+        )}
+        <form className="party-join-form" onSubmit={(e) => e.preventDefault()}>
+          <input value={link} onChange={(e) => setLink(e.target.value)} aria-label="Party link" placeholder="Or paste a party link" data-testid="party-pair-link" />
+        </form>
+      </div>
+    );
   return (
     <div className="profiles-page" data-testid="party-pair">
       <h1 className="profiles-title">Watch on TV</h1>
-      {view.code && !view.remote ? (
+      {remoteParty ? (
+        <p className="profiles-empty">Sends your party: {view.invite?.t.name}.</p>
+      ) : inParty ? (
         <p className="profiles-empty">Sends the party you’re in: {view.invite?.t.name}.</p>
       ) : (
         <form className="party-join-form" onSubmit={(e) => e.preventDefault()}>
@@ -271,7 +308,16 @@ export function PartyRemotePage() {
           Leave
         </button>
       </div>
-      <PartyChat open={chat} onClose={() => setChat(false)} canType />
+      {chat && (
+        <div className="party-remote-chat" data-testid="party-chat" onKeyDown={(e) => e.stopPropagation()}>
+          <div className="party-panel-list">
+            {view.lines.map((l) => (
+              <ChatLineView key={l.id} l={l} />
+            ))}
+          </div>
+          <Composer />
+        </div>
+      )}
     </div>
   );
 }
@@ -280,4 +326,72 @@ export function PartyRemotePage() {
 export function PartyTvPages() {
   const p = useLocation().pathname;
   return p === '/together/tv' ? <TvPartyPage /> : p === '/together/remote' ? <PartyRemotePage /> : <PartyPairPage />;
+}
+
+/** the phone's title picker for a TV party: Continue Watching, or search (only titles this server can play) */
+function PickTitle({ onPick }: { onPick: (t: PartyTitle) => void }) {
+  const { source } = useApp();
+  const [q, setQ] = useState('');
+  const [cw, setCw] = useState<{ t: TitleSummary; ep?: { id: string; season: number; number: number } }[]>([]);
+  const [hits, setHits] = useState<TitleSummary[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void source
+      .getHome()
+      .then((h) => {
+        const row = h.rows.find((r) => r.removable) ?? null;
+        if (alive && row) setCw(row.items.slice(0, 8).map((i) => ({ t: i.title, ...(i.episode ? { ep: { id: i.episode.id, season: i.episode.season, number: i.episode.number } } : {}) })));
+      })
+      .catch(() => undefined);
+    return () => void (alive = false);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) return setHits([]);
+    let alive = true;
+    const t = setTimeout(() => {
+      void source
+        .search(term)
+        .then((r) => {
+          const all = [...(r.top?.type === 'title' ? [r.top.title] : []), ...r.movies, ...r.shows];
+          if (alive) setHits(all.filter((x, i) => !x.unreleased && all.findIndex((y) => y.id === x.id) === i).slice(0, 10));
+        })
+        .catch(() => undefined);
+    }, 300);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = async (t: TitleSummary, ep?: { season: number; number: number }) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (t.kind === 'show' && !ep) {
+        const d = await source.getTitle('show', t.id);
+        const all = d.seasons?.flatMap((s) => s.episodes) ?? [];
+        const e = all.find((x) => x.id === d.nextEpisodeId) ?? all.find((x) => x.season > 0) ?? all[0];
+        if (e) ep = { season: e.season, number: e.number };
+      }
+      onPick({ kind: t.kind === 'show' ? 'show' : 'movie', id: t.id, name: t.title, ...(ep ? { season: ep.season, episode: ep.number } : {}) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const list = q.trim().length >= 2 ? hits.map((t) => ({ t, ep: undefined as undefined | { season: number; number: number } })) : cw;
+  return (
+    <div className="party-pick">
+      <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" placeholder="Search movies and shows" data-testid="party-pick-search" autoComplete="off" />
+      {!q.trim() && cw.length > 0 && <h4>Continue watching</h4>}
+      <div className="party-pick-list">
+        {list.map(({ t, ep }) => (
+          <button key={`${t.id}-${ep ? `${ep.season}x${ep.number}` : ''}`} type="button" className="party-pick-row" onClick={() => void pick(t, ep)} disabled={busy} data-testid="party-pick-title">
+            <span>{t.title}</span>
+            {ep && <em>{`S${ep.season} E${ep.number}`}</em>}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }

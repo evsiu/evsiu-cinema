@@ -455,6 +455,12 @@ export class PartyEngine {
     return this.send({ k: 'state', playing, pos: this.d.player.pos(), title: this.d.player.title(), ctl });
   }
 
+  /** this device's player started or stopped by itself: the controller states it at once (and keeps ticking) */
+  restate(): void {
+    if (this.stopped || this.controller !== this.d.me) return;
+    void this.stateNow(false).then(() => this.scheduleTick());
+  }
+
   // ---------------------------------------------------------------- local actions (the user pressed something)
   localPlay(): void {
     void this.stateNow(true, true);

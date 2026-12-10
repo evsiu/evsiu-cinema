@@ -51,3 +51,102 @@
 .party-remote-pad { display: flex; gap: 0.8rem; justify-content: center; margin-bottom: 1rem; }
 .party-remote-play { min-width: 8rem; }
 .party-remote .party-chat { position: static; width: min(30rem, 92vw); max-height: 40vh; margin-top: 1rem; }
+
+/* ---- the party screen (party/PartyPanel.tsx): the picture makes room for the panel, nothing covers it ---- */
+.vp.vp-partied { right: var(--party-w, 360px); }
+.party-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 70;
+  width: var(--party-w, 360px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 1rem 1rem 0.9rem;
+  box-sizing: border-box;
+  color: #fff;
+  background: rgba(14, 16, 22, 0.92);
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
+  font-weight: 300;
+  cursor: default;
+}
+.vp-partied .party-panel { width: var(--party-w, 360px); }
+.party-grip { position: absolute; left: -5px; top: 0; bottom: 0; width: 10px; cursor: col-resize; touch-action: none; z-index: 1; }
+.party-grip::after { content: ''; position: absolute; left: 4px; top: 50%; width: 2px; height: 44px; margin-top: -22px; border-radius: 1px; background: rgba(255, 255, 255, 0.16); transition: background 0.15s; }
+.party-grip:hover::after, .party-grip:focus-visible::after { background: rgba(255, 255, 255, 0.5); }
+.party-panel-head { display: flex; align-items: center; gap: 0.5rem; }
+.party-panel-title { flex: 1; font-size: 1.05rem; font-weight: 400; }
+.party-panel-sub { opacity: 0.6; font-size: 0.85rem; }
+.party-pill {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.4rem 0.95rem;
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.party-pill:hover { background: rgba(255, 255, 255, 0.2); }
+.party-pill:disabled { opacity: 0.4; cursor: default; }
+.party-x { border: 0; background: none; color: inherit; opacity: 0.7; font-size: 1.2rem; line-height: 1; padding: 0.25rem 0.35rem; cursor: pointer; border-radius: 8px; }
+.party-x:hover { opacity: 1; background: rgba(255, 255, 255, 0.08); }
+.party-members { display: flex; gap: 0.6rem; overflow-x: auto; padding-bottom: 0.2rem; scrollbar-width: none; }
+.party-member { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; min-width: 3.2rem; font-size: 0.75rem; opacity: 0.92; }
+.party-member > span { max-width: 4.2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.party-member i { width: 2.3rem; height: 2.3rem; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 500; font-size: 0.85rem; }
+.party-member.waiting i { animation: party-wait 1.2s ease-in-out infinite; }
+@keyframes party-wait { 50% { opacity: 0.45; } }
+.party-panel-list, .party-remote-chat .party-panel-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.45rem; }
+.party-panel .party-line, .party-remote-chat .party-line { text-shadow: none; }
+.party-line.react span { font-size: 2rem; line-height: 1.1; }
+.party-line.media { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; }
+.party-gif { max-width: min(100%, 260px); height: auto; border-radius: 12px; background: rgba(255, 255, 255, 0.06); }
+.party-sticker { display: inline-flex; flex-direction: column; align-items: center; gap: 0.1rem; padding: 0.45rem 0.7rem 0.35rem; border-radius: 18px; background: linear-gradient(160deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04)); border: 0; color: inherit; font: inherit; }
+.party-sticker i { font-style: normal; font-size: 2.3rem; line-height: 1; }
+.party-sticker em { font-style: normal; font-weight: 600; font-size: 0.66rem; letter-spacing: 0.08em; }
+.party-line .party-sticker { animation: party-pop 0.35s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes party-pop { from { transform: scale(0.6); opacity: 0; } }
+.party-composer { display: flex; flex-direction: column; gap: 0.5rem; }
+.party-reacts { display: flex; gap: 0.2rem; align-items: center; }
+.party-reacts button { border: 0; background: none; font-size: 1.35rem; line-height: 1; padding: 0.3rem; border-radius: 10px; cursor: pointer; color: inherit; }
+.party-reacts button:hover, .party-reacts button.on { background: rgba(255, 255, 255, 0.1); }
+.party-reacts .party-tray-btn { margin-left: auto; font-size: 1.05rem; }
+.party-reacts .party-tray-btn + .party-tray-btn { margin-left: 0; }
+.party-reacts .gif { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; border: 1px solid rgba(255, 255, 255, 0.35); padding: 0.25rem 0.4rem; }
+.party-tray { max-height: 42vh; overflow-y: auto; border-radius: 14px; background: rgba(255, 255, 255, 0.05); padding: 0.5rem; }
+.party-stickers { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); gap: 0.4rem; }
+.party-stickers .party-sticker { cursor: pointer; }
+.party-gifpick input, .party-invite-tv input, .party-pick input { width: 100%; box-sizing: border-box; padding: 0.5rem 0.75rem; border-radius: 10px; border: 0; background: rgba(255, 255, 255, 0.1); color: inherit; font: inherit; }
+.party-gifgrid { columns: 2; column-gap: 0.4rem; margin-top: 0.5rem; }
+.party-gifgrid button { display: block; width: 100%; margin: 0 0 0.4rem; padding: 0; border: 0; background: rgba(255, 255, 255, 0.06); border-radius: 10px; overflow: hidden; cursor: pointer; break-inside: avoid; }
+.party-gifgrid img { display: block; width: 100%; height: auto; }
+.party-klipy { margin: 0.3rem 0 0; font-size: 0.68rem; opacity: 0.5; text-align: right; }
+.party-invite { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 0.7rem; text-align: center; }
+.party-invite-qr { width: 180px; height: 180px; border-radius: 16px; background: #fff; padding: 8px; box-sizing: border-box; }
+.party-invite-link { margin: 0; font-size: 0.72rem; opacity: 0.6; word-break: break-all; user-select: all; max-height: 3.2em; overflow: hidden; }
+.party-invite-tv { width: 100%; display: flex; flex-direction: column; gap: 0.45rem; align-items: stretch; }
+.party-invite-tv h4 { margin: 0.6rem 0 0; font-weight: 400; font-size: 0.9rem; opacity: 0.8; }
+.party-invite-tv form { display: flex; gap: 0.4rem; }
+.party-leave { border: 0; background: none; color: inherit; opacity: 0.55; font: inherit; font-size: 0.82rem; cursor: pointer; padding: 0.2rem; }
+.party-leave:hover { opacity: 0.9; }
+.party-tv-qr.small { width: 200px; height: 200px; padding: 8px; margin: 0.6rem 0; }
+/* popped out into its own window */
+body.party-popout { margin: 0; background: #0e1016; color: #fff; overflow: hidden; }
+.party-panel.popped { position: fixed; inset: 0; width: auto; border-left: 0; }
+/* phone held upright: picture on top, the party below it */
+@media (orientation: portrait) and (max-width: 760px) {
+  .vp.vp-partied { right: 0; bottom: auto; height: 56.25vw; }
+  .vp-partied .party-panel, .party-panel:not(.popped) { top: 56.25vw; left: 0; width: auto; border-left: 0; padding-top: 0.7rem; }
+  .party-grip { display: none; }
+}
+/* the phone remote's chat (pages/PartyTv.tsx) */
+.party-remote-chat { width: min(30rem, 92vw); height: 46vh; display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1rem; text-align: left; }
+/* a phone with no party picks a title for the TV */
+.party-pick { width: min(30rem, 92vw); display: flex; flex-direction: column; gap: 0.5rem; text-align: left; }
+.party-pick h4 { margin: 0.4rem 0 0; font-weight: 400; opacity: 0.75; }
+.party-pick-list { display: flex; flex-direction: column; gap: 0.35rem; }
+.party-pick-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border: 0; border-radius: 14px; background: rgba(255, 255, 255, 0.08); color: inherit; font: inherit; font-weight: 300; text-align: left; cursor: pointer; }
+.party-pick-row em { font-style: normal; opacity: 0.6; font-size: 0.85rem; }

@@ -22,6 +22,10 @@ dashboard's Workers & Pages page). It answers at `https://evsiu-party-relay.<acc
 domain works too, but not one behind Cloudflare Access or a LAN DNS rewrite: guests in other homes must reach it directly.
 The server only lets pages reach the relay named there (Content-Security-Policy `connect-src`).
 
+GIFs in the party chat (optional): set `KLIPY_API_KEY=<key>` in `app.env` too (a free key from klipy.com/developers).
+Searches and the GIF files go through the home's own server (`/api/party/gif` only fetches KLIPY files, into RAM), so
+members' devices never contact KLIPY and the CSP stays as it is. Without a key the chat keeps text, reactions and stickers.
+
 ## Node (self-hosting, tests)
 
 `node --import tsx relay/node.ts` starts the same relay on `PARTY_RELAY_PORT` (default 8790). The browser tests in
