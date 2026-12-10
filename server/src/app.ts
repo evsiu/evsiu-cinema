@@ -1598,6 +1598,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!(pl ?? sg) || !m.renditions.some((r) => r.index === idx)) return reply.code(404).send({ error: 'No such audio track' });
     if (pl) return reply.header('content-type', HLS_TYPE).header('cache-control', 'no-store').send(audioPlaylist(m.durationSec, `${base}/evsiu/a/${idx}`));
     const seg = sg![2] === 'init.mp4' ? 'init' : Number(sg![3]);
+    if (seg !== 'init') catalog.warmer.requestAt(pt.playSessionId, seg * SEG_SEC);
     if (seg !== 'init' && seg >= Math.ceil(m.durationSec / SEG_SEC)) return reply.code(404).send({ error: 'Past the end' });
     const rend = m.renditions.find((r) => r.index === idx);
     // only a track found inside the file can be made here: Jellyfin's own number would name another stream (external files shift it)
@@ -1742,6 +1743,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // HLS playlists / segments: Jellyfin answers within seconds or its transcode is dead (a removed file, FFmpeg 254).
     // Give up after 45 s with a 504 instead of holding the player's request for undici's 5-minute header timeout.
     const isHls = /\/(hls1?|master|main)[/.]|\.m3u8|\.(mp4|ts|m4s)$/.test(rest) && !/\/stream(\.\w+)?$/.test(rest);
+    // a far-away video piece is a jump: the warmer hears it before Jellyfin starts on it, not when the player reports later
+    // (Jellyfin puts the piece's start time in runtimeTicks)
+    if (req.method === 'GET' && /\/hls1\/main\/\d+\.mp4$/.test(rest)) {
+      const ticks = Number(/[?&]runtimeTicks=(\d+)/i.exec(qs)?.[1]);
+      if (Number.isFinite(ticks) && ticks > 0) catalog.warmer.requestAt(pt.playSessionId, ticks / 1e7);
+    }
     const started0 = Date.now();
     let upstream: Response;
     try {
