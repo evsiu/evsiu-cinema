@@ -58,7 +58,7 @@ git tag; **`./check-tags.sh` confirms them against the registries on the NAS**.
 | Sonarr | `lscr.io/linuxserver/sonarr` | `4.0.20.3014-ls329` | v4 line (linuxserver `main`) |
 | Prowlarr | `lscr.io/linuxserver/prowlarr` | `2.6.5.5623-ls163` | v2.6.5.5623 |
 | Bazarr | `lscr.io/linuxserver/bazarr` | `v1.6.2-ls368` | v1.6.2 |
-| Sportarr | `sportarr/sportarr` | `4.1.10` | v4.1.10 |
+| Sportarr | `sportarr/sportarr` | `4.1.10.1120` | v4.1.10 |
 | FlareSolverr | `ghcr.io/flaresolverr/flaresolverr` | `v3.5.2` | v3.5.2 |
 | Recyclarr | `ghcr.io/recyclarr/recyclarr` | `8.8.0` | v8.8.0 |
 | Cleanuparr | `ghcr.io/cleanuparr/cleanuparr` | `2.10.11` | v2.10.11 |
