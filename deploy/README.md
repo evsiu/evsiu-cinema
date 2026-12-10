@@ -52,7 +52,7 @@ git tag; **`./check-tags.sh` confirms them against the registries on the NAS**.
 | NzbDav | `nzbdav/nzbdav` (`NZBDAV_IMAGE`) | `0.6.4` | v0.6.4 (version.txt); nzbdav-dev/nzbdav's release job pushes the same tags to Docker Hub `nzbdav/nzbdav` and `ghcr.io/nzbdav-dev/nzbdav` — both names are right |
 | AltMount | `ghcr.io/javi11/altmount` (`ALTMOUNT_IMAGE`) | `v0.3.2` | v0.3.2 (2026-07-18), newest tag; repo now `kipsilabs/altmount` (README image `ghcr.io/kipsilabs/altmount`); release job also pushes `laris11/altmount` |
 | rclone | `rclone/rclone` | `1.75.2` | v1.75.2 |
-| Jellyfin | `jellyfin/jellyfin` | `12.2.0` | v12.2 (OpenAPI x-jellyfin-version 12.2.0; @jellyfin/sdk 1.0.x targets 12.x, the app uses sdk 1.0.0) |
+| Jellyfin | `jellyfin/jellyfin` | `12.4` | v12.4 (Docker Hub tags are `12.4`, never `12.4.0`; API matches the setup engine's x-jellyfin-version 12.2.0; @jellyfin/sdk 1.0.x targets 12.x, the app uses sdk 1.0.0) |
 | Seerr | `ghcr.io/seerr-team/seerr` | `v3.5.0` | v3.5.0 |
 | Radarr | `lscr.io/linuxserver/radarr` | `6.4.4.10685-ls321` | v6.4.4.10685 |
 | Sonarr | `lscr.io/linuxserver/sonarr` | `4.0.20.3014-ls329` | v4 line (linuxserver `main`) |

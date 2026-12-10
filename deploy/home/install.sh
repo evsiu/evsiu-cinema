@@ -74,7 +74,7 @@ if [ ! -f "$HERE/compose.yml" ]; then
   if [ -d "$DIR/.git" ]; then
     gh_git -C "$DIR" fetch -q --tags origin
   else
-    gh_git clone -q ${TAG:+--branch "$TAG"} --depth 1 "https://github.com/$REPO.git" "$DIR"
+    gh_git -c advice.detachedHead=false clone -q ${TAG:+--branch "$TAG"} --depth 1 "https://github.com/$REPO.git" "$DIR"
   fi
   [ -n "$TAG" ] && git -C "$DIR" -c advice.detachedHead=false checkout -q "$TAG"
   EVSIU_GITHUB_TOKEN=$GH_TOKEN exec bash "$DIR/deploy/home/install.sh" "$@"
@@ -234,7 +234,7 @@ if [ -z "$(envget PUID)" ]; then
   else envset PUID "${SUDO_UID:-1000}"; envset PGID "${SUDO_GID:-1000}"; fi
 fi
 PUID=$(envget PUID); PGID=$(envget PGID)
-lan=$(ip -o -4 route show scope link 2>/dev/null | awk '$1 !~ /^(172\.(1[6-9]|2[0-9]|3[01])|169\.254)\./ {print $1}' | paste -sd, -)
+lan=$( (ip -o -4 route show scope link 2>/dev/null || true) | awk '$1 !~ /^(172\.(1[6-9]|2[0-9]|3[01])|169\.254)\./ {print $1}' | paste -sd, -)
 envset LAN_CIDRS "${lan:-192.168.0.0/16,10.0.0.0/8}"
 envset ALLOWED_HOSTS "$(hostname),$(hostname).local"
 envset EVSIU_BUNDLE "$BUNDLE"
@@ -253,7 +253,7 @@ if [ "$(findmnt -no PROPAGATION "$DATA/remote" 2>/dev/null)" != shared ]; then
   mountpoint -q "$DATA/remote" || mount --bind "$DATA/remote" "$DATA/remote"
   mount --make-rshared "$DATA/remote"
 fi
-if command -v systemctl >/dev/null && [ -d /etc/systemd/system ]; then
+if command -v systemctl >/dev/null && [ -d /run/systemd/system ]; then
   cat > /etc/systemd/system/evsiu-remote.service <<EOF
 [Unit]
 Description=evsiu Media: shared mount for the stream folder
