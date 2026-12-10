@@ -76,6 +76,8 @@ const NS = 'integrity';
 const MAX_INDEX_ARTICLES = 12;
 /** bad slices whose articles are fetched to tell source from cache damage */
 const MAX_CLASSIFY_SLICES = 3;
+/** how often a running check looks whether its file is still in the library */
+const GONE_CHECK_MS = 5_000;
 
 export class IntegrityVerifier {
   readonly counters = { ok: 0, bad: 0, skip: 0, source: 0, cache: 0, unknown: 0 };
@@ -196,9 +198,16 @@ export class IntegrityVerifier {
     const bytesPerMs = (this.cfg.mbps * 1e6) / 8 / 1000;
     let readBytes = 0;
     let tRead = this.now();
+    let tGone = this.now();
     try {
       for (let k = 0; k < n; k++) {
         if (this.stopped) return { verdict: 'skip', reason: 'stopped' };
+        // 10 Dec: a title removed mid-check (row remove / janitor) was read to the end through the still-open handle, pulling the whole
+        // 11.7 GB release into rclone's cache after it had left the library. Look again every few seconds and stop once it is gone.
+        if (this.now() - tGone >= GONE_CHECK_MS) {
+          tGone = this.now();
+          if (!(await this.d.resolve(f.path).catch(() => null))) return { verdict: 'skip', reason: 'removed during the check' };
+        }
         while (this.d.busy?.() || this.d.streaming?.()) {
           await this.sleep(2_000);
           tRead = this.now();
