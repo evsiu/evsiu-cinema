@@ -32,6 +32,7 @@ export type { PreviewStatus };
 import type { LiveCatalog, Session } from '../catalog/catalog';
 import type { Config } from '../config';
 import { parseRange } from './headstore';
+import { detectBars, type Bars } from '../../../shared/letterbox';
 import { networkOf } from '../security/ratelimit';
 import { TokenStore } from '../security/security';
 import { envNumber } from '../envparse';
@@ -198,6 +199,14 @@ export function previewLadder(formats: YtFormat[], primary: PreviewVariant): Pre
 }
 
 /** what a device asked for: the picture height it shows (device pixels) and the tallest VP9 it decodes smoothly (0 = none) */
+export interface FullVideoStatus {
+  ready: boolean;
+  state?: 'ready' | 'pending' | 'failed' | 'idle';
+  height?: number;
+  codec?: 'avc1' | 'vp09';
+  durationSec?: number;
+  url?: string;
+}
 export interface PreviewWant {
   need: number;
   vp9: number;
@@ -212,15 +221,15 @@ export function parseWant(q: { h?: unknown; v?: unknown }): PreviewWant {
   return { need: Math.max(144, n(q.h, DEFAULT_WANT.need)), vp9: n(q.v, 0) };
 }
 /**
- * The variant for a device: the shortest rung at least 1.25x the shown height (a letterboxed trailer is zoomed to fill, and
- * a sharper source scaled down beats a soft one at size), else the tallest; at that height VP9 when it carries more picture
+ * The variant for a device: the shortest rung at least as tall as the picture it shows (the app adds its own headroom where
+ * a letterboxed trailer is zoomed), else the tallest; at that height VP9 when it carries more picture
  * (VP9 ≈ 1.4x H.264 per bit), else H.264. Never above `maxHeight` (remote links), never a VP9 the device can't decode well.
  */
 export function pickPreviewVariant(variants: PreviewVariant[], maxHeight: number, want: PreviewWant = DEFAULT_WANT): PreviewVariant {
   const ok = variants.filter((v) => v.height <= maxHeight && (v.codec !== 'vp09' || v.height <= want.vp9));
   if (!ok.length) return variants.slice().sort((a, b) => a.height - b.height)[0]!;
   const heights = [...new Set(ok.map((v) => v.height))].sort((a, b) => a - b);
-  const h = heights.find((x) => x >= want.need * 1.25) ?? heights[heights.length - 1]!;
+  const h = heights.find((x) => x >= want.need) ?? heights[heights.length - 1]!;
   const score = (v: PreviewVariant) => (v.tbr ?? 0) * (v.codec === 'vp09' ? 1.4 : 1);
   return ok.filter((v) => v.height === h).sort((a, b) => score(b) - score(a) || (a.codec === 'vp09' ? 1 : -1))[0]!;
 }
@@ -474,6 +483,46 @@ export class PreviewResolver {
   }
 }
 
+// ---------- letterbox bars, measured once on the server ----------
+/**
+ * The trailer's black bars, from a complete clip in RAM: ffmpeg decodes only its keyframes (one every few seconds: cheap),
+ * scaled to 64x36 grey, and shared/letterbox's detectBars reads each; the smallest bars any picture frame shows win (a
+ * title card on black must not zoom the whole clip). The app used to sample a frame onto a canvas itself — on the Fire TV
+ * web view that read fails (logcat 10 Dec: "ProduceSkia … incompatible backing: AndroidVideoImage", a GL error per try,
+ * retried every 120 ms for ~1 s) and stalled the picture. Undefined: no picture frame was readable.
+ */
+export async function clipBars(ffmpeg: string, body: Buffer, timeoutMs = 15_000): Promise<Bars | undefined> {
+  const W = 64;
+  const H = 36;
+  const out = await new Promise<Buffer>((resolve) => {
+    const chunks: Buffer[] = [];
+    let p: ChildProcess;
+    try {
+      p = spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-skip_frame', 'nokey', '-i', 'pipe:0', '-vf', `scale=${W}:${H},format=gray`, '-frames:v', '24', '-f', 'rawvideo', 'pipe:1'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    } catch {
+      return resolve(Buffer.alloc(0));
+    }
+    const k = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
+    k.unref?.();
+    p.stdout!.on('data', (c: Buffer) => chunks.push(c));
+    p.on('error', () => resolve(Buffer.alloc(0)));
+    p.on('close', () => {
+      clearTimeout(k);
+      resolve(Buffer.concat(chunks));
+    });
+    p.stdin!.on('error', () => undefined);
+    p.stdin!.end(body);
+  });
+  const found: Bars[] = [];
+  for (let o = 0; o + W * H <= out.length; o += W * H) {
+    const b = detectBars(out.subarray(o, o + W * H), W, H);
+    if (b) found.push(b);
+  }
+  if (!found.length) return undefined;
+  const min = (k: keyof Bars) => Math.min(...found.map((b) => b[k]));
+  return { top: min('top'), bottom: min('bottom'), left: min('left'), right: min('right') };
+}
+
 // ---------- RAM clip cache ----------
 export interface Clip {
   body: Buffer;
@@ -620,6 +669,8 @@ export interface MuxerOptions {
   clipSec?: number;
   /** the fetch that reaches third-party hosts (through the VPN proxy): ffmpeg then reads them through a loopback relay */
   relayFetch?: typeof fetch;
+  /** a complete clip landed in RAM (the letterbox check reads it) */
+  onComplete?: (cacheKey: string, body: Buffer) => void;
 }
 export class PreviewMuxer {
   private relay: MediaRelay | null = null;
@@ -629,7 +680,9 @@ export class PreviewMuxer {
   readonly maxMuxes: number;
   readonly clipSec: number;
   readonly stats = { muxes: 0, failed: 0, killed: 0, busy: 0, ramHits: 0, lastFirstByteMs: -1, lastMuxMs: -1 };
+  private onComplete?: (cacheKey: string, body: Buffer) => void;
   constructor(o: MuxerOptions = {}, private onFail?: (cacheKey: string, err: Error, bytes: number) => void) {
+    this.onComplete = o.onComplete;
     this.ffmpeg = o.ffmpeg ?? 'ffmpeg';
     this.maxMuxes = o.maxMuxes ?? 3;
     this.clipSec = o.clipSec ?? 60;
@@ -650,8 +703,10 @@ export class PreviewMuxer {
     return this.running.has(cacheKey);
   }
   /** join a running mux or start one; null = too many muxes running */
-  open(cacheKey: string, r: ResolvedPreview, v: PreviewVariant, keep = false): { mux: Mux; startSec: number } | null {
-    const startSec = previewStart(r.durationSec);
+  /** `full`: the whole video from 0 (a trailer / clip opened from the title page), not the 60 s preview cut */
+  open(cacheKey: string, r: ResolvedPreview, v: PreviewVariant, keep = false, full = false): { mux: Mux; startSec: number } | null {
+    const startSec = full ? 0 : previewStart(r.durationSec);
+    const durSec = full ? Math.max(this.clipSec, Math.ceil(r.durationSec || 0) + 5) : this.clipSec;
     const cur = this.running.get(cacheKey);
     if (cur) {
       if (keep) cur.keep = true;
@@ -666,14 +721,18 @@ export class PreviewMuxer {
     const lv = this.relay?.local(v.videoUrl, r.headers);
     const la = v.audioUrl ? this.relay?.local(v.audioUrl, r.headers) : undefined;
     const relayed = !!lv && (!v.audioUrl || !!la);
-    const args = relayed ? ffmpegArgs({ ...v, videoUrl: lv!, audioUrl: la }, {}, startSec, this.clipSec, false) : ffmpegArgs(v, r.headers, startSec, this.clipSec);
-    const m = new Mux(this.ffmpeg, args, keep, Math.min(192 * 1024 * 1024, this.clips.maxBytes), (done) => {
+    const args = relayed ? ffmpegArgs({ ...v, videoUrl: lv!, audioUrl: la }, {}, startSec, durSec, false) : ffmpegArgs(v, r.headers, startSec, durSec);
+    // a whole 4K VP9 trailer runs ~200-250 MB (11 Mbit/s for 2.5 min): keep up to half the RAM cache so seeking it stays in RAM
+    const cap = full ? Math.max(192 * 1024 * 1024, Math.floor(this.clips.maxBytes / 2)) : 192 * 1024 * 1024;
+    const m = new Mux(this.ffmpeg, args, keep, Math.min(cap, this.clips.maxBytes), (done) => {
       this.running.delete(cacheKey);
       this.stats.lastFirstByteMs = done.firstByteMs;
       this.stats.lastMuxMs = Date.now() - done.startedAt;
       const body = done.complete();
-      if (body) this.clips.set(cacheKey, { body, height: v.height, startSec, at: Date.now() });
-      else if (done.killed) this.stats.killed++;
+      if (body) {
+        this.clips.set(cacheKey, { body, height: v.height, startSec, at: Date.now() });
+        this.onComplete?.(cacheKey, body);
+      } else if (done.killed) this.stats.killed++;
       else if (done.error) {
         this.stats.failed++;
         this.onFail?.(cacheKey, done.error, done.bytes);
@@ -854,6 +913,8 @@ export class PreviewService {
    *  route answers 502 at once and the client takes the YouTube fallback, instead of a new ffmpeg + googlevideo fetch per ask
    *  (live 7 Dec: one hero trailer re-muxed every ~1.5 s while a page was open) */
   private failedMid = new Map<string, number>();
+  /** each trailer's letterbox bars, measured on the server once a clip of it is complete (null: measuring / none found) */
+  readonly bars = new Map<string, Bars | null>();
   failedRecently(ck: string, now = Date.now()): boolean {
     const at = this.failedMid.get(ck);
     if (at === undefined) return false;
@@ -864,7 +925,16 @@ export class PreviewService {
   constructor(readonly cfg: PreviewConfig, private catalog: Pick<LiveCatalog, 'trailer'>, private log: (msg: string, detail?: Record<string, unknown>) => void = () => undefined, run?: Runner) {
     this.binary = new YtdlpBinary(cfg.bin, cfg.cachedBin, run);
     this.resolver = new PreviewResolver({ bin: () => this.binary.current, run, maxConcurrent: cfg.maxResolves, perHour: cfg.perHour, cacheDir: join(cfg.cachedBin, '..', '..', 'yt-dlp-cache'), log });
-    this.muxer = new PreviewMuxer({ ffmpeg: cfg.ffmpeg, maxMuxes: cfg.maxMuxes, ramBytes: cfg.ramBytes, clipSec: cfg.clipSec, relayFetch: previewProxyUrl() ? egressFetch(previewProxyUrl()) : undefined }, (ck, err, bytes) => {
+    const onComplete = (ck: string, body: Buffer) => {
+      const key = ck.split(':')[0]!;
+      if (this.bars.has(key) || ck.includes(':full:')) return;
+      this.bars.set(key, null); // measuring (once per trailer, whichever variant completes first)
+      void clipBars(cfg.ffmpeg, body)
+        .then((b) => this.bars.set(key, b ?? null))
+        .catch(() => this.bars.delete(key));
+      if (this.bars.size > 3000) this.bars.delete(this.bars.keys().next().value as string);
+    };
+    this.muxer = new PreviewMuxer({ ffmpeg: cfg.ffmpeg, maxMuxes: cfg.maxMuxes, ramBytes: cfg.ramBytes, clipSec: cfg.clipSec, relayFetch: previewProxyUrl() ? egressFetch(previewProxyUrl()) : undefined, onComplete }, (ck, err, bytes) => {
       // nothing came out: the URLs are probably dead (expired / 403) → resolve again next time
       if (bytes === 0) {
         const key = ck.split(':')[0];
@@ -925,7 +995,7 @@ export class PreviewService {
       return r;
     });
   }
-  private token(s: Session, kind: string, id: string): string {
+  token(s: Session, kind: string, id: string): string {
     const k = `${s.id}:${kind}:${id}`;
     const t = this.tokenFor.get(k);
     if (t && this.tokens.get(t, true)) return t;
@@ -959,8 +1029,25 @@ export class PreviewService {
       ready: true, kind: 'youtube', state: 'ready', height: v.height, codec: v.codec ?? 'avc1', startSec: previewStart(r.durationSec), durationSec: r.durationSec,
       clipSec: r.durationSec > 0 ? Math.max(1, Math.min(this.cfg.clipSec, Math.floor(r.durationSec - previewStart(r.durationSec)))) : this.cfg.clipSec,
       url: `/api/preview/${encodeURIComponent(kind)}/${encodeURIComponent(id)}?t=${this.token(s, kind, id)}${wq}`,
+      ...(this.bars.get(t.key!) ? { bars: this.bars.get(t.key!)! } : {}),
       cached: !!this.muxer.clips.get(ck),
     };
+  }
+  /**
+   * A whole YouTube video (the title page's Trailer button, its Teasers, Clips & More) for the app's own <video>: the
+   * embed showed no picture in the Fire TV web view and a soft, small player elsewhere. Any valid key (the page shows
+   * only its title's TMDB videos; the token bucket and session guard the rest); waits up to 12 s for the resolution.
+   */
+  async fullStatus(s: Session, key: string, maxHeight: number, want: PreviewWant = DEFAULT_WANT): Promise<FullVideoStatus> {
+    let r = this.resolver.get(key);
+    if (!r) {
+      const p = this.resolver.resolve(key, 'high').catch(() => null);
+      r = (await Promise.race([p, new Promise<null>((res) => { const h = setTimeout(() => res(null), 12_000); h.unref?.(); })])) ?? undefined;
+      if (!r) return { ready: false, state: this.resolver.state(key) };
+    }
+    const v = this.pickVariant(r, maxHeight, want);
+    const wq = want.need !== DEFAULT_WANT.need || want.vp9 !== DEFAULT_WANT.vp9 ? `&h=${want.need}&v=${want.vp9}` : '';
+    return { ready: true, state: 'ready', height: v.height, codec: v.codec ?? 'avc1', durationSec: r.durationSec, url: `/api/yt/${key}?t=${this.token(s, 'yt', key)}${wq}` };
   }
   /** background URL resolution for what a page shows first (hero, first ~8 of the first 2 rows, Up Next) */
   warmPage(s: Session, page: Pick<HomeData, 'hero' | 'rows'> | null | undefined): void {
@@ -1024,11 +1111,53 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
   app.decorate('previews', svc);
   app.addHook('onClose', async () => svc.stop());
   const lanOf = (req: FastifyRequest) => !deps.tunnel(req) && networkOf(deps.ip(req), cfg.lanCidrs) === 'lan';
-  // round 20: 1080p copy-mux everywhere by default (the best H.264 YouTube serves a guest); a remote device may be capped lower
-  const REMOTE_MAX = Math.min(1080, Math.max(360, Number(process.env.PREVIEW_REMOTE_MAX_HEIGHT) || 1080));
-  const maxHeight = (req: FastifyRequest) => (lanOf(req) ? 1080 : REMOTE_MAX);
+  // the home network: up to 2160p (VP9, for a screen that shows it); a remote device stays at 1080p (PREVIEW_REMOTE_MAX_HEIGHT)
+  const REMOTE_MAX = Math.min(2160, Math.max(360, Number(process.env.PREVIEW_REMOTE_MAX_HEIGHT) || 1080));
+  const maxHeight = (req: FastifyRequest) => (lanOf(req) ? 2160 : REMOTE_MAX);
   const blocked = (req: FastifyRequest) => deps.tunnel(req) && cfg.tunnelStreaming === 'block';
   const KIND = /^(movie|show|tv)$/;
+
+  /** a clip from RAM (ranges), or the running / a new mux streamed as it is made */
+  const serve = async (req: FastifyRequest, reply: FastifyReply, key: string, ck: string, r: ResolvedPreview, v: PreviewVariant, full: boolean) => {
+    const clip = svc.muxer.clips.get(ck);
+    if (clip) return sendClip(req, reply, clip.body);
+    if (svc.failedRecently(ck)) return reply.code(502).header('Cache-Control', 'no-store').send({ error: 'The trailer could not be opened', code: 'preview_failed' });
+    const opened = svc.muxer.open(ck, r, v, false, full);
+    if (!opened) return reply.code(503).header('Retry-After', '2').header('Cache-Control', 'no-store').send({ error: 'Previews are busy' });
+    const body = new PassThrough();
+    let unsub: () => void = () => undefined;
+    const label = opened.mux.chunks.length ? 'joined' : 'mux';
+    let first: (ok: boolean) => void = () => undefined;
+    const started = new Promise<boolean>((res) => (first = res));
+    // the viewer moved on (or closed the page): stop ffmpeg (unless a pre-buffer keeps it for the RAM cache)
+    reply.raw.on('close', () => {
+      unsub();
+      first(false);
+      if (!body.destroyed) body.destroy();
+    });
+    // wait for ffmpeg's first bytes before answering: if it fails at once (an expired / refused googlevideo URL) the
+    // viewer gets a clean 502 (the client falls back to the YouTube player) instead of a 200 that dies, and the stale
+    // resolution is dropped so the next ask resolves the trailer again
+    unsub = opened.mux.subscribe({
+      chunk: (c) => {
+        first(true);
+        if (!body.destroyed) body.write(c);
+      },
+      end: (err) => {
+        first(!err);
+        if (body.destroyed) return;
+        if (err) body.destroy();
+        else body.end();
+      },
+    });
+    if (!(await started)) {
+      unsub();
+      if (reply.raw.destroyed || reply.raw.writableEnded) return reply;
+      svc.resolver.invalidate(key);
+      return reply.code(502).header('Cache-Control', 'no-store').send({ error: 'The trailer could not be opened', code: 'preview_failed' });
+    }
+    return reply.code(200).header('content-type', 'video/mp4').header('cache-control', 'private, max-age=300').header('x-evsiu-preview', label).header('content-encoding', 'identity').send(body);
+  };
 
   app.get<{ Params: { kind: string; id: string }; Querystring: { prebuffer?: string; h?: string; v?: string } }>('/api/preview/:kind/:id/status', async (req): Promise<PreviewStatus> => {
     const s = deps.session(req);
@@ -1064,44 +1193,33 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
     const v = svc.pickVariant(r, maxHeight(req), parseWant(req.query));
     const ck = clipKey(t.key!, v);
     reply.header('x-evsiu-preview-height', String(v.height)).header('x-evsiu-preview-codec', v.codec ?? 'avc1').header('x-evsiu-preview-start', String(previewStart(r.durationSec)));
-    const clip = svc.muxer.clips.get(ck);
-    if (clip) return sendClip(req, reply, clip.body);
-    if (svc.failedRecently(ck)) return reply.code(502).header('Cache-Control', 'no-store').send({ error: 'The trailer could not be opened', code: 'preview_failed' });
-    const opened = svc.muxer.open(ck, r, v);
-    if (!opened) return reply.code(503).header('Retry-After', '2').header('Cache-Control', 'no-store').send({ error: 'Previews are busy' });
-    const body = new PassThrough();
-    let unsub: () => void = () => undefined;
-    const label = opened.mux.chunks.length ? 'joined' : 'mux';
-    let first: (ok: boolean) => void = () => undefined;
-    const started = new Promise<boolean>((res) => (first = res));
-    // the viewer moved on (or closed the page): stop ffmpeg (unless a pre-buffer keeps it for the RAM cache)
-    reply.raw.on('close', () => {
-      unsub();
-      first(false);
-      if (!body.destroyed) body.destroy();
-    });
-    // wait for ffmpeg's first bytes before answering: if it fails at once (an expired / refused googlevideo URL) the
-    // viewer gets a clean 502 (the client falls back to the YouTube player) instead of a 200 that dies, and the stale
-    // resolution is dropped so the next ask resolves the trailer again
-    unsub = opened.mux.subscribe({
-      chunk: (c) => {
-        first(true);
-        if (!body.destroyed) body.write(c);
-      },
-      end: (err) => {
-        first(!err);
-        if (body.destroyed) return;
-        if (err) body.destroy();
-        else body.end();
-      },
-    });
-    if (!(await started)) {
-      unsub();
-      if (reply.raw.destroyed || reply.raw.writableEnded) return reply;
-      svc.resolver.invalidate(t.key!);
-      return reply.code(502).header('Cache-Control', 'no-store').send({ error: 'The trailer could not be opened', code: 'preview_failed' });
+    return serve(req, reply, t.key!, ck, r, v, false);
+  });
+
+  // the whole video, for the title page's trailer / clips player (see PreviewService.fullStatus)
+  app.get<{ Params: { key: string }; Querystring: { h?: string; v?: string } }>('/api/yt/:key/status', async (req): Promise<FullVideoStatus> => {
+    const s = deps.session(req);
+    if (!isYouTubeKey(req.params.key)) return { ready: false, state: 'failed' };
+    await svc.start();
+    if (!pc.enabled || blocked(req) || !svc.binary.version) return { ready: false, state: 'failed' };
+    return svc.fullStatus(s, req.params.key, maxHeight(req), parseWant(req.query));
+  });
+  app.get<{ Params: { key: string }; Querystring: { t?: string; h?: string; v?: string } }>('/api/yt/:key', async (req, reply) => {
+    const { key } = req.params;
+    if (!isYouTubeKey(key)) return reply.code(404).send({ error: 'Unknown video' });
+    const tok = req.query.t ? svc.tokens.get(req.query.t, true) : undefined;
+    if (!tok || tok.kind !== 'yt' || tok.id !== key || !catalog.sessions.get(tok.sid)) return reply.code(401).send({ error: 'Video link expired' });
+    if (blocked(req)) return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
+    if (!pc.enabled) return reply.code(404).send({ error: 'Videos are off' });
+    await svc.start();
+    const r = svc.resolver.get(key);
+    if (!r) {
+      void svc.resolver.resolve(key, 'high').catch(() => null);
+      return reply.code(202).header('Cache-Control', 'no-store').header('Retry-After', '2').send({ ready: false, state: svc.resolver.state(key) });
     }
-    return reply.code(200).header('content-type', 'video/mp4').header('cache-control', 'private, max-age=300').header('x-evsiu-preview', label).header('content-encoding', 'identity').send(body);
+    const v = svc.pickVariant(r, maxHeight(req), parseWant(req.query));
+    reply.header('x-evsiu-preview-height', String(v.height)).header('x-evsiu-preview-codec', v.codec ?? 'avc1');
+    return serve(req, reply, key, `${key}:full:${clipKey(key, v).split(':')[1]}`, r, v, true);
   });
   return svc;
 }

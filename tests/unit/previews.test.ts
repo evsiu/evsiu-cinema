@@ -276,9 +276,10 @@ describe('the quality ladder (10 Dec: 1080p H.264 at ~1.6 Mbit/s everywhere was 
     expect(r.variants.map((v) => `${v.codec}${v.height}:${id(v)}`)).toEqual(['vp092160:625', 'vp091440:620', 'avc11080:270', 'vp091080:614', 'avc1720:232', 'vp09720:609']);
     expect(r.variants.every((v) => v.audioUrl?.includes('itag=140') && v.aac === true)).toBe(true);
   });
-  it('a 1080p desktop with VP9 in hardware gets 1440p VP9 (scaled down beats a soft 1080p); without VP9 the 1080p H.264 HLS', () => {
-    expect(id(pickPreviewVariant(r.variants, 2160, { need: 1080, vp9: 2160 }))).toBe('620');
-    expect(id(pickPreviewVariant(r.variants, 2160, { need: 1080, vp9: 0 }))).toBe('270');
+  it('a 1080p desktop (the app asks 1350: 1.25x for the letterbox zoom) with VP9 in hardware gets 1440p VP9; without VP9 the 1080p H.264 HLS; a TV (asks 1080 flat) 1080p', () => {
+    expect(id(pickPreviewVariant(r.variants, 2160, { need: 1350, vp9: 2160 }))).toBe('620');
+    expect(id(pickPreviewVariant(r.variants, 2160, { need: 1350, vp9: 0 }))).toBe('270');
+    expect(pickPreviewVariant(r.variants, 2160, { need: 1080, vp9: 2160 }).height).toBe(1080);
   });
   it('a 4K screen gets 2160p VP9; a device that decodes VP9 only to 1440 gets 1440', () => {
     expect(id(pickPreviewVariant(r.variants, 2160, { need: 2160, vp9: 2160 }))).toBe('625');

@@ -176,6 +176,22 @@ describe('GET /api/preview (server-direct trailer clips)', () => {
     expect((await app.inject({ method: 'GET', url: st.url! })).headers['x-evsiu-preview-height']).toBe('1080');
   });
 
+  it('whole videos (Clips shelf, Trailer button): /api/yt/:key/status hands a token URL, the video starts at 0 and is the full length', async () => {
+    const st = (await app.inject({ method: 'GET', url: '/api/yt/Official001/status', headers: H(sid) })).json();
+    expect(st).toMatchObject({ ready: true, height: 1080, codec: 'avc1' });
+    expect(st.url).toMatch(/^\/api\/yt\/Official001\?t=[\w-]{20,}$/);
+    const a = await app.inject({ method: 'GET', url: st.url });
+    expect(a.statusCode).toBe(200);
+    expect(a.headers['content-type']).toBe('video/mp4');
+    expect(boxes(a.rawPayload)).toContain('moof');
+    // no session: 401; a token for another video: 401; a clip token can't open a whole video
+    expect((await app.inject({ method: 'GET', url: '/api/yt/Official001/status' })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: `/api/yt/Official002?t=${st.url.split('t=')[1]}` })).statusCode).toBe(401);
+    const clip: PreviewStatus = (await app.inject({ method: 'GET', url: `${T}/status`, headers: H(sid) })).json();
+    expect((await app.inject({ method: 'GET', url: `/api/yt/Official001?t=${clip.url!.split('t=')[1]}` })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: '/api/yt/not-a-key!/status', headers: H(sid) })).json()).toMatchObject({ ready: false });
+  });
+
   it('a client that goes away kills ffmpeg (nothing cached, nothing left running)', async () => {
     process.env.FAKE_YTDLP_MEDIA = media.slowUrl;
     svc.resolver.invalidate('Official001');

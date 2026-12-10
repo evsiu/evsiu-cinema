@@ -22,6 +22,16 @@ export function noteVp9Failed(): void {
     /* private mode: this session only */
   }
 }
+/**
+ * Did this <video> fail because it can't decode the VP9 it was given (not because the server or YouTube refused the
+ * request)? A decode error, or "not supported" after the file had already opened. A 502/403 fails before any metadata
+ * (readyState 0): that one says nothing about the codec and must not turn VP9 off for good (10 Dec: a YouTube 403 on a
+ * VP9 1080 clip would otherwise have).
+ */
+export function vp9DecodeFailed(v: HTMLVideoElement | null | undefined): boolean {
+  const code = v?.error?.code;
+  return code === 3 || (code === 4 && (v?.readyState ?? 0) >= 1);
+}
 /** the tallest VP9 (MP4) rung this device plays smoothly in hardware: 2160, 1440, 1080 or 0 */
 export function deviceVp9Max(): Promise<number> {
   return (vp9 ??= (async () => {
@@ -47,14 +57,23 @@ export function deviceVp9Max(): Promise<number> {
   })());
 }
 
-/** the device-pixel height the preview picture covers on this surface (10 px steps, 144-4320) */
+/** a TV web view (Fire TV / Android TV app, Tizen, webOS): it composites at 1920x1080 whatever devicePixelRatio says */
+const tvView = (): boolean =>
+  typeof document !== 'undefined' && (document.documentElement.classList.contains('native-tv') || document.documentElement.classList.contains('layout-tv') || /AFT\w|evsiuCinemaTV|Tizen|Web0S|SMART-TV/i.test(navigator.userAgent));
+
+/**
+ * The device-pixel height the preview picture covers on this surface (10 px steps, 144-2160), with 1.25x headroom for the
+ * letterbox zoom (a 2.39:1 trailer is scaled ~1.33x to fill). A TV asks for 1080 flat: the Fire TV web view says
+ * 1920x1080 at devicePixelRatio 4 (it asked for 4320, 10 Dec) yet draws its page — and the video — at 1920x1080.
+ */
 export function previewNeed(surface: PreviewSurface): number {
   if (typeof window === 'undefined') return 1080;
-  const dpr = window.devicePixelRatio || 1;
-  const vw = window.innerWidth || 1280;
+  if (tvView()) return surface === 'tile' ? 720 : 1080;
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  const vw = Math.min(window.innerWidth || 1280, window.screen?.width || Infinity);
   const width = surface === 'tile' ? Math.min(vw - 32, Math.max(560, vw * 0.3)) : vw;
-  const px = ((width * 9) / 16) * dpr;
-  return Math.max(144, Math.min(4320, Math.round(px / 10) * 10));
+  const px = ((width * 9) / 16) * dpr * 1.25;
+  return Math.max(144, Math.min(2160, Math.round(px / 10) * 10));
 }
 
 /** the status query: { h, v } for this surface */
