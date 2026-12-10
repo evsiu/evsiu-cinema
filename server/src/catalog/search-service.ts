@@ -887,6 +887,9 @@ export class SearchService {
     if (q.exact || q.theme || (q.page ?? 1) > 1) return pg;
     // nothing, or nothing that reads like the words ("bajo la misma luna" found only Coco): a shorter phrase may be the title
     if (pg.total && SearchService.strength(pg, pg.corrected ?? (q.q ?? '').trim()) > 0) return pg;
+    // a title TMDB matched by a name the page does not show (a translation, "la chica del tren"; "agents of shield" for S.H.I.E.L.D.) is a
+    // real answer: only a page with no title match near the top (Coco only by its cast and plot) tries fewer words
+    if (pg.items.slice(0, 5).some((t) => pg.why?.[t.id]?.includes('title'))) return pg;
     const sub = await this.shorter(s, q);
     if (!sub) return pg;
     // the shorter words found what the full ones already lead with ("the man from uncle"): keep the typed words
