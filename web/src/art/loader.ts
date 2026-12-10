@@ -15,7 +15,9 @@ export const isLowEnd = (): boolean => {
 };
 
 /** parallel image downloads: a TV's decoder/network is easily flooded (6); phones, tablets and browsers take 12 (HTTP/2 multiplexes them) */
-export const imageQueue = new LoadQueue({ max: isTvClient() ? 6 : 12, urgentExtra: 4 });
+// heldSlots: while a page is flung past, a few pictures that are on screen at that moment still load (re-checked when their turn comes),
+// so what you are looking at mid-scroll is not blank until the page stops; a TV keeps it to 2 (its decoder is the bottleneck)
+export const imageQueue = new LoadQueue({ max: isTvClient() ? 6 : 12, urgentExtra: 4, heldSlots: isTvClient() ? 2 : 4 });
 export const scrollGate = new ScrollGate();
 /** decoded pictures kept on low-RAM clients (a Fire Stick's renderer is killed when decoded bitmaps pile up) */
 export const decodedLru = new DecodedLru<object>(isLowEnd() ? 160 : Infinity);
@@ -27,6 +29,7 @@ export function startScrollWatch(): void {
   if (started || !doc) return;
   started = true;
   let raf = 0;
+  let lastNudge = 0;
   let target: EventTarget | null = null;
   const apply = (changed: boolean) => {
     if (changed) imageQueue.hold(scrollGate.fast);
@@ -46,8 +49,10 @@ export function startScrollWatch(): void {
     const id = (el as { __sid?: number }).__sid ?? ((el as { __sid?: number }).__sid = ++sid);
     apply(scrollGate.sample('y', sy, vh, t, String(id)));
     apply(scrollGate.sample('x', sx, vw, t, String(id)));
+    // held: pictures the page has scrolled onto may take one of the few held slots (a handful of layout reads, every 80 ms at most)
+    if (imageQueue.isHeld && t - lastNudge > 80) { lastNudge = t; imageQueue.nudge(); }
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => apply(scrollGate.idle(performance.now())), 140);
+    idleTimer = setTimeout(() => apply(scrollGate.idle(performance.now())), 100);
   };
   let sid = 0;
   doc.addEventListener(
