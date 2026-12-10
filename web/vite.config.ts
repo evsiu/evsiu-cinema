@@ -89,6 +89,8 @@ export function preloadHints(): Plugin {
         }
         // the Home hero picture of the last visit, asked for before the bundle parses (public/boot-hints.js)
         tags.push({ tag: 'script', attrs: { src: base + 'boot-hints.js', async: true }, injectTo: 'head' as const });
+        // the start-screen watchdog (public/boot-watch.js): reloads a start that never draws; base-absolute so deep links (/brand/x) find it
+        tags.push({ tag: 'script', attrs: { src: base + 'boot-watch.js' }, injectTo: 'body' as const });
         return tags;
       },
     },
