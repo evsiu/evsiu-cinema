@@ -1,5 +1,5 @@
 // zk-manage (mock project): Up Next / Recently played Manage mode, Clear all with an in-app confirm, Undo, and Manage storage (admin only).
-// Nothing is deleted by the list controls; the storage panel previews before it deletes. Screenshots go to $ZK_SHOTS when set.
+// The list controls take a title off the row and (server side, after the Undo window) off the NAS; the storage panel previews before it deletes. Screenshots go to $ZK_SHOTS when set.
 import { expect, test, type Page } from '@playwright/test';
 
 const SHOTS = process.env.ZK_SHOTS;
@@ -29,7 +29,7 @@ test('Up Next: tiles use the episode frame (landscape), Manage removes one title
   await shot(page, 'upnext-manage');
   await row.locator('.land-card').first().click();
   await expect(row.locator(`[data-testid="${firstId}"]`)).toHaveCount(0);
-  await expect(page.getByText(/Removed .* from Continue Watching/)).toBeVisible();
+  await expect(page.getByText(/^Removed /)).toBeVisible();
   await page.getByTestId('toast-action').click();
   await expect(row.locator(`[data-testid="${firstId}"]`)).toHaveCount(1);
 });
@@ -40,7 +40,7 @@ test('Up Next: Clear all asks first, then empties the list and Undo restores it;
   const firstId = (await row.locator('.land-card').first().getAttribute('data-testid'))!;
   await page.getByTestId('manage-upnext').click();
   await page.getByTestId('manage-clear-upnext').click();
-  await expect(page.getByTestId('clear-text-upnext')).toContainText('Nothing is deleted');
+  await expect(page.getByTestId('clear-text-upnext')).toContainText('your place is kept');
   await shot(page, 'upnext-confirm');
   await page.getByTestId('clear-keep-upnext').click();
   await expect(row.locator(`[data-testid="${firstId}"]`)).toHaveCount(1); // Keep changed nothing

@@ -2164,6 +2164,7 @@ export class LiveCatalog {
       this.state.ledger.dismiss('upnext', s.userId, key);
       this.state.ledger.dismiss('recent', s.userId, key);
       void this.reapWarmed(s, id).catch(() => undefined);
+      this.scheduleOffload(s, key);
       n++;
     }
     this.touchHome(s.userId, true);
@@ -2232,9 +2233,45 @@ export class LiveCatalog {
     return out;
   }
 
+  /**
+   * Edison (10 Dec): taking a title off Continue Watching / Recently played / Ready to play also takes it off the NAS (load / offload: Play
+   * loads it again). Wired to Janitor.removeTitle by app.ts. It waits OFFLOAD_GRACE_SEC (20 s) so the Undo on the toast (6 s) can stop it, and
+   * the janitor keeps the title when another profile is part-way through it or watching it now. ROW_REMOVE_OFFLOAD=off: rows only hide.
+   */
+  offloader?: (kind: 'movie' | 'tv', tmdbId: number, actor: { id: string; name: string }, forProfile: string) => Promise<{ title: string; removed: number; freedBytes: number; errors: string[]; kept?: string }>;
+  private offloadTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  scheduleOffload(s: Session, dismissKey: string): void {
+    if (!this.offloader || flagOffSwitch('ROW_REMOVE_OFFLOAD')) return;
+    const m = /^tmdb:(movie|show):(\d+)$/.exec(dismissKey);
+    if (!m) return;
+    const k = `${s.userId}|${dismissKey}`;
+    clearTimeout(this.offloadTimers.get(k));
+    const run = async (): Promise<void> => {
+      this.offloadTimers.delete(k);
+      const kind = m[1] === 'movie' ? 'movie' : 'tv';
+      const target = tmdbTitleId(kind, Number(m[2]));
+      try {
+        const r = await this.offloader!(kind, Number(m[2]), { id: s.userId, name: s.profile.name }, s.userId);
+        this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'row.offload', target, ok: !r.errors.length, detail: { removed: r.removed, freedBytes: r.freedBytes, ...(r.kept ? { kept: r.kept } : {}), ...(r.errors.length ? { errors: r.errors.slice(0, 3) } : {}) } });
+      } catch (e) {
+        this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'row.offload', target, ok: false, detail: { error: (e as Error).message.slice(0, 200) } });
+      }
+      this.touchHome(s.userId, true);
+    };
+    const t = setTimeout(() => void run(), Math.max(0, Number(process.env.OFFLOAD_GRACE_SEC ?? 20)) * 1000);
+    t.unref?.();
+    this.offloadTimers.set(k, t);
+  }
+  cancelOffload(userId: string, dismissKey: string): void {
+    const k = `${userId}|${dismissKey}`;
+    clearTimeout(this.offloadTimers.get(k));
+    this.offloadTimers.delete(k);
+  }
+
   async restoreTo(s: Session, _scope: 'upnext' | 'recent', titleIds: string[]): Promise<void> {
     for (const id of titleIds.slice(0, 200)) {
       const key = await this.dismissKeyOf(id);
+      this.cancelOffload(s.userId, key);
       this.state.ledger.undismiss('upnext', s.userId, key);
       this.state.ledger.undismiss('recent', s.userId, key);
       const pid = parseTitleId(id);
@@ -2251,6 +2288,7 @@ export class LiveCatalog {
     this.state.ledger.dismiss('upnext', s.userId, dkey);
     this.state.ledger.dismiss('recent', s.userId, dkey);
     void this.reapWarmed(s, titleId).catch(() => undefined);
+    this.scheduleOffload(s, dkey);
     if (pid.src === 'tmdb') this.state.ledger.hide(s.userId, pid.kind === 'movie' ? movieKey(pid.tmdbId) : `ep:tmdb:${pid.tmdbId}`);
     this.touchHome(s.userId);
     const jfId = pid.src === 'jf' ? pid.itemId : (await this.tmdbIndex()).get(`${pid.kind}:${pid.tmdbId}`);
@@ -4146,6 +4184,8 @@ export class LiveCatalog {
    */
   afterLibraryRemoval(keys: string[]): void {
     this.index = null;
+    // the head store's bytes of what left go now (a few seconds later: the arr's delete reaches the library folder first)
+    setTimeout(() => void this.heads?.dropGone().catch(() => 0), 5000).unref?.();
     this.onTruthChange(keys);
     void this.truth.index(true).catch(() => null);
   }

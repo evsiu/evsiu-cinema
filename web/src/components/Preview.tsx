@@ -898,6 +898,8 @@ const emitTile = (x: Tile | null) => {
  */
 export function tileDwell(el: HTMLElement | null, t: TitleSummary, byFocus = false): void {
   if (!el) return;
+  // a row in remove mode (Manage): the card is a remove target, not something to preview
+  if (el.classList.contains('is-managing') || el.closest('.is-managing')) return;
   // a finger has no hover and no resting focus: a tap focuses the card, and an expanded panel (video decode, a growing overlay over the
   // rail the finger is about to drag) 1.2 s later is never wanted - D-pad / keyboard focus (which clears touch input) still dwells
   if (byFocus && inputIsTouch()) return;

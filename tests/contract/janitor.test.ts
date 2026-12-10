@@ -309,11 +309,57 @@ describe('manual "Remove from NAS"', () => {
     const res = await app.inject({ method: 'POST', url: '/api/admin/janitor/remove', headers: H(), payload: { titleId: `tmdb-movie-${HARBOR}` } });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ title: 'Quiet Harbor', removed: 1, freedBytes: 6e9, errors: [] });
-    expect(writes(n)).toEqual(['radarr DELETE /api/v3/movie/61?deleteFiles=true&addImportExclusion=true']);
+    expect(writes(n)).toEqual(['radarr DELETE /api/v3/movie/61?deleteFiles=true&addImportExclusion=false']);
     expect(arrs.state.movies).toEqual([]);
     expect(audit('janitor.manual.delete-movie')[0]).toMatchObject({ target: `tmdb-movie-${HARBOR}`, ok: true });
     // a title that isn't on the NAS is a 404, not a silent success
     await expect(jan.removeTitle('movie', HARBOR, { id: J.IDS.edison, name: 'Edison' })).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('row removal offloads (Continue Watching / Recently played / Ready to play)', () => {
+  const rec = (profile: string, pos: number) =>
+    catalog.state.ledger.record(profile, { key: `movie:tmdb:${HARBOR}`, kind: 'movie', tmdb: HARBOR, title: 'Quiet Harbor', durationSec: 6000, positionSec: pos, at: Date.now(), source: 'report' });
+  const me = { id: J.IDS.edison, name: 'Edison' };
+  it('keeps the title while ANOTHER profile is part-way through it', async () => {
+    arrs.state.movies.push(fakeArrMovie(62, HARBOR, 'Quiet Harbor', Date.now() - HOUR, 5e9));
+    rec(MIA, 1200);
+    const n = arrs.calls.length;
+    const r = await jan.removeTitle('movie', HARBOR, me, { forProfile: J.IDS.edison, action: 'row.offload' });
+    expect(r).toMatchObject({ removed: 0, kept: expect.stringContaining('another profile') });
+    expect(writes(n)).toEqual([]);
+    expect(audit('row.offload.kept')[0]).toMatchObject({ target: `tmdb-movie-${HARBOR}` });
+  });
+  it('the profile removing it does not hold it: offloaded with no import exclusion', async () => {
+    const n = arrs.calls.length;
+    const r = await jan.removeTitle('movie', HARBOR, { id: MIA, name: 'Mia' }, { forProfile: MIA, action: 'row.offload' });
+    expect(r).toMatchObject({ removed: 1, freedBytes: 5e9, errors: [] });
+    expect(writes(n)).toEqual(['radarr DELETE /api/v3/movie/62?deleteFiles=true&addImportExclusion=false']);
+    expect(audit('row.offload.delete-movie')[0]).toMatchObject({ ok: true });
+    // nothing on the NAS any more: a row removal is a quiet no-op, not a 404
+    await expect(jan.removeTitle('movie', HARBOR, me, { forProfile: J.IDS.edison })).resolves.toMatchObject({ removed: 0 });
+    // the ledger keeps everyone's place
+    expect(catalog.state.ledger.get(MIA, `movie:tmdb:${HARBOR}`)).toMatchObject({ positionSec: 1200 });
+  });
+  it('DELETE /api/continue offloads after the undo window; Undo inside it keeps the file', async () => {
+    const was = process.env.OFFLOAD_GRACE_SEC;
+    try {
+      process.env.OFFLOAD_GRACE_SEC = '0.3';
+      catalog.state.ledger.record(MIA, { key: `movie:tmdb:${HARBOR}`, kind: 'movie', tmdb: HARBOR, title: 'Quiet Harbor', durationSec: 6000, positionSec: 6000, played: true, at: Date.now(), source: 'report' });
+      arrs.state.movies.push(fakeArrMovie(63, HARBOR, 'Quiet Harbor', Date.now() - HOUR, 4e9));
+      const n = arrs.calls.length;
+      expect((await app.inject({ method: 'DELETE', url: `/api/continue/tmdb-movie-${HARBOR}`, headers: H() })).statusCode).toBe(204);
+      expect((await app.inject({ method: 'POST', url: '/api/continue/restore', headers: H(), payload: { titleIds: [`tmdb-movie-${HARBOR}`] } })).statusCode).toBe(200);
+      await new Promise((r) => setTimeout(r, 700));
+      expect(writes(n).filter((w) => w.includes('/movie/63'))).toEqual([]);
+      expect((await app.inject({ method: 'DELETE', url: `/api/continue/tmdb-movie-${HARBOR}`, headers: H() })).statusCode).toBe(204);
+      for (let i = 0; i < 40 && arrs.state.movies.some((m) => m.id === 63); i++) await new Promise((r) => setTimeout(r, 100));
+      expect(writes(n).filter((w) => w.includes('/movie/63'))).toEqual(['radarr DELETE /api/v3/movie/63?deleteFiles=true&addImportExclusion=false']);
+      expect(audit('row.offload').find((a) => a.target === `tmdb-movie-${HARBOR}`)).toMatchObject({ ok: true, detail: { removed: 1 } });
+    } finally {
+      if (was === undefined) delete process.env.OFFLOAD_GRACE_SEC;
+      else process.env.OFFLOAD_GRACE_SEC = was;
+    }
   });
 });
 

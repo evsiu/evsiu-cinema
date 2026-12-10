@@ -1176,6 +1176,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });
     registerJanitorRoutes(app, jan, { adminSession: r5.adminSession, ip, limit: r5.limit });
+    { const jj = jan; cat.offloader = (kind, tmdbId, actor, forProfile) => jj.removeTitle(kind, tmdbId, actor, { forProfile, action: 'row.offload' }); }
     app.decorate('janitor', jan);
     const j = jan;
     // watched state / resume points are copied from Jellyfin into the ledger every 20 min for every profile (not only at login):

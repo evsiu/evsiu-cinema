@@ -179,13 +179,14 @@ export class HeadStore {
   private ready: Promise<void>;
   /** complete files found on disk at start (id → sizes), adopted when the same file becomes a candidate again */
   private onDisk = new Map<string, { head?: number; tail?: number; mtime: number }>();
+  private startedAt = 0;
   private advisor: Promise<CacheAdvisor>;
   private warmQueue: HeadEntry[] = [];
   private warming = false;
   private reconciling: Promise<void> | null = null;
   private again = false;
   private delayed: NodeJS.Timeout | null = null;
-  readonly stats = { hits: 0, misses: 0, bytesServed: 0, fills: 0, evictions: 0, adopted: 0, warmReads: 0, warmReadBytes: 0, dropped: 0, droppedBytes: 0, pinned: 0, pinnedHits: 0 };
+  readonly stats = { hits: 0, misses: 0, bytesServed: 0, fills: 0, evictions: 0, adopted: 0, warmReads: 0, warmReadBytes: 0, dropped: 0, droppedBytes: 0, pinned: 0, pinnedHits: 0, gone: 0, goneBytes: 0 };
 
   constructor(
     readonly cfg: HeadStoreConfig,
@@ -198,6 +199,7 @@ export class HeadStore {
 
   /** the NVMe files survive restarts: drop partial fills, remember complete ones; the pinned tmpfs starts empty */
   private async init(): Promise<void> {
+    this.startedAt = this.now();
     await mkdir(this.cfg.dir, { recursive: true });
     for (const f of await readdir(this.cfg.dir)) {
       const m = f.match(/^([0-9a-f]{24})\.(head|tail)(\.part)?$/);
@@ -375,6 +377,37 @@ export class HeadStore {
     this.entries.set(id, e);
     this.queue.push(e);
     return e;
+  }
+
+  /**
+   * A title left the NAS (Continue Watching remove, the janitor, Manage storage): its head / tail files go now instead of waiting for the
+   * disk budget (HEADSTORE_GB) to run out, which in practice was never. An entry is gone when its library file no longer resolves while
+   * others still do (all failing at once is a mount outage, not a removal: nothing is dropped then). Leftovers from before a restart that
+   * no title asked for again within HEAD_ORPHAN_H (24 h) of the start go too. Returns the bytes freed.
+   */
+  async dropGone(): Promise<number> {
+    await this.ready;
+    let freed = 0;
+    const list = [...this.entries.values()].filter((e) => !(e.reasons.includes('playing') && this.now() - (e.playingAt ?? 0) < PLAYING_HOLD_MS));
+    const alive = await Promise.all(list.map((e) => this.deps.localPath(e.path).then((x) => !!x, () => false)));
+    if (alive.some(Boolean)) {
+      for (const [i, e] of list.entries()) {
+        if (alive[i]) continue;
+        freed += e.headBytes + e.tailBytes;
+        await this.drop(e);
+        this.stats.gone++;
+      }
+    }
+    const orphanMs = (Number(process.env.HEAD_ORPHAN_H) > 0 ? Number(process.env.HEAD_ORPHAN_H) : 24) * 3600_000;
+    for (const [id, d] of this.now() - this.startedAt >= orphanMs ? [...this.onDisk] : []) {
+      freed += (d.head ?? 0) + (d.tail ?? 0);
+      this.onDisk.delete(id);
+      await Promise.all(PARTS.map((p) => rm(join(this.cfg.dir, `${id}.${p}`), { force: true })));
+      this.stats.gone++;
+    }
+    this.stats.goneBytes += freed;
+    if (freed) void this.reconcile();
+    return freed;
   }
 
   private async evict(): Promise<void> {
@@ -743,5 +776,7 @@ export function createHeadStore(cfg: Config, localPath: (path: string) => Promis
     { localPath, mem },
   );
   if (h.rewarmMin > 0) setInterval(() => void heads.rewarm().catch(() => undefined), h.rewarmMin * 60_000).unref?.();
+  // titles the janitor removed while nothing told the store, and restart leftovers: checked hourly
+  setInterval(() => void heads.dropGone().catch(() => 0), 3600_000).unref?.();
   return { heads, mem };
 }
