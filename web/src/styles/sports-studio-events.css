@@ -101,11 +101,6 @@ html.layout-tv body .sx2.ev .ev-fo-name b { font-size: 2.8rem; }
   body .sx2.ev .ev-fo-side .st-cut.face { width: 8rem !important; height: 10rem !important; }
   body .sx2.ev .ev-fo-side .ap-cutout { height: 10rem; }
 }
-@media (max-width: 860px) {
-  /* phone: two player columns, the set table below (the 14rem middle column above would squeeze the left player's name into the right one) */
-  body .sx2.ev .ev-fo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  body .sx2.ev .ev-fo-name b { min-width: 0; overflow-wrap: anywhere; }
-}
 
 /* ---------- Olympics: the Games hero is two plates (countdown left, calendar right), digits in Barlow, medal table a lit plate ---------- */
 body .sx2.olympics::before { background: radial-gradient(800px 480px at 15% 4%, rgba(59, 111, 224, 0.4), transparent 70%), radial-gradient(800px 480px at 50% 4%, rgba(224, 168, 46, 0.28), transparent 70%), radial-gradient(800px 480px at 88% 4%, rgba(216, 52, 74, 0.4), transparent 70%); }
