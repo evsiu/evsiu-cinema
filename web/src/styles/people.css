@@ -2,15 +2,19 @@
    TV: text floors from the --tv-lab / --tv-dat tokens; only transform / opacity animate. */
 /* the page sits on the art of what they are best known for (a title page's hero, quieter): faded to the page black, text side darkened */
 .person-page { position: relative; }
-.psn-backdrop { height: 78vh; z-index: 0; }
-.psn-backdrop .art { width: 100%; height: 100%; object-fit: cover; opacity: 0.62; }
-.psn-backdrop .scrim-left { background: linear-gradient(90deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.55) 40%, rgba(0, 0, 0, 0.15) 75%); }
-:root:not([data-theme='day']) .psn-backdrop {
-  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 45%, rgba(0, 0, 0, 0.6) 68%, rgba(0, 0, 0, 0.2) 86%, transparent 100%);
-  mask-image: linear-gradient(180deg, #000 0%, #000 45%, rgba(0, 0, 0, 0.6) 68%, rgba(0, 0, 0, 0.2) 86%, transparent 100%);
-}
-:root:not([data-theme='day']) .psn-backdrop .scrim-bottom { background: linear-gradient(0deg, #000 0%, rgba(0, 0, 0, 0.7) 22%, rgba(0, 0, 0, 0) 60%); }
-.person-page > :not(.psn-backdrop) { position: relative; z-index: 1; }
+/* the background: a static glow in the person's own photo colours (components/PersonAura.tsx), not one title's art */
+.psn-aura { position: absolute; left: 0; top: 0; width: 100%; height: 100vh; z-index: 0; pointer-events: none; opacity: 0;
+  transition: opacity var(--fx-d-hero, .6s) var(--fx-ease-out, ease-out);
+  background:
+    radial-gradient(42% 55% at 12% 18%, rgba(var(--au-a), .75), transparent 72%),
+    radial-gradient(48% 50% at 58% 6%, rgba(var(--au-b), .5), transparent 72%),
+    radial-gradient(46% 60% at 94% 42%, rgba(var(--au-c), .58), transparent 74%);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 40%, rgba(0, 0, 0, 0.45) 70%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 40%, rgba(0, 0, 0, 0.45) 70%, transparent 100%); }
+.psn-aura.on { opacity: 1; }
+:root[data-theme='day'] .psn-aura.on { opacity: 0.55; }
+html.glass-lite .psn-aura, html[data-fx='lite'] .psn-aura { transition: none; }
+.person-page > :not(.psn-aura) { position: relative; z-index: 1; }
 
 .psn-head { display: flex; gap: 3rem; align-items: flex-start; padding: calc(var(--tab-h) + 4.5rem) var(--gutter) 1.5rem; max-width: 92rem; }
 .psn-head .person-photo.xl { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 18px 48px -12px rgba(0, 0, 0, 0.7); }
@@ -75,8 +79,7 @@ html.layout-tv .psn .chip { font-size: var(--tv-lab); height: auto; min-height: 
 
 @media (max-width: 760px) {
   .psn-head { flex-direction: column; align-items: center; text-align: center; gap: 1.2rem; padding-top: 5rem; }
-  .psn-backdrop { height: 62vh; }
-  .psn-backdrop .scrim-left { background: rgba(0, 0, 0, 0.35); }
+  .psn-aura { height: 80vh; }
   .psn-card { text-align: left; width: 100%; padding: 0.9rem 1rem; box-sizing: border-box; }
   .psn-card .psn-tags { justify-content: flex-start; }
   .psn-head-text { width: 100%; }
