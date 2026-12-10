@@ -29,5 +29,6 @@ describe('hero text shade follows the picture', () => {
   it('only the night hero uses the measured shade; the day theme keeps its sand scrim', () => {
     const css = readFileSync('web/src/styles/zl-black-glass.css', 'utf8');
     expect(css).toMatch(/:root:not\(\[data-theme='day'\]\) \.hero \.scrim-left \{[^}]*opacity: var\(--hero-shade/);
+    expect(css).toMatch(/:root:not\(\[data-theme='day'\]\) \.title-page \.title-backdrop \.scrim-left \{[^}]*opacity: var\(--hero-shade/);
   });
 });

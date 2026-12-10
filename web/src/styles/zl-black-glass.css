@@ -14,17 +14,10 @@ body .sx2::before, body .sx2 .f1h::before, body .sx2.sports-page::before, body .
 :root:not([data-theme='day']) .curated-page .curated-head::before { background: linear-gradient(180deg, transparent, #000 98%) !important; }
 
 /* ---------- 2. no hard line where a hero or carousel ends: the art fades out with a long, eased gradient ---------- */
-:root:not([data-theme='day']) .title-page .title-backdrop {
-  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 52%, rgba(0, 0, 0, 0.86) 62%, rgba(0, 0, 0, 0.6) 72%, rgba(0, 0, 0, 0.32) 82%, rgba(0, 0, 0, 0.1) 91%, transparent 100%);
-  mask-image: linear-gradient(180deg, #000 0%, #000 52%, rgba(0, 0, 0, 0.86) 62%, rgba(0, 0, 0, 0.6) 72%, rgba(0, 0, 0, 0.32) 82%, rgba(0, 0, 0, 0.1) 91%, transparent 100%);
-}
-:root:not([data-theme='day']) .title-page .title-backdrop .scrim-bottom {
-  background: linear-gradient(0deg, #000 0%, rgba(0, 0, 0, 0.9) 16%, rgba(0, 0, 0, 0.6) 34%, rgba(0, 0, 0, 0.28) 52%, rgba(0, 0, 0, 0) 74%);
-}
 /* the Home / Movies / Shows / service hero shows its picture at full brightness (Edison, 10 Dec: "feels a little dark"). It used to sit under a
    full-height left band (90 % black at the edge), a bottom band over 74 % of its height and this fade from halfway down, all stacked.
    Now: the fade only over the bottom third (where the rows rise over it), a short floor, no warm tint, and ONE shade that sits behind the
-   title, meta and buttons only. Its strength (--hero-shade, 0.35..1) is measured per picture by Hero.tsx (art/heroShade.ts): a dark
+   title, meta and buttons only. Its strength (--hero-shade, 0.4..1) is measured per picture by Hero.tsx (art/heroShade.ts): a dark
    picture gets almost none, a white sky the full shade, so copy keeps its contrast without dimming art that does not need it. */
 :root:not([data-theme='day']) .hero-art {
   -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 68%, rgba(0, 0, 0, 0.78) 77%, rgba(0, 0, 0, 0.45) 86%, rgba(0, 0, 0, 0.14) 94%, transparent 100%);
@@ -32,13 +25,27 @@ body .sx2::before, body .sx2 .f1h::before, body .sx2.sports-page::before, body .
 }
 :root:not([data-theme='day']) .hero .scrim-bottom { background: linear-gradient(0deg, #000 0%, rgba(0, 0, 0, 0.45) 9%, rgba(0, 0, 0, 0) 26%); }
 :root:not([data-theme='day']) .hero .scrim-left {
-  background: radial-gradient(ellipse 78% 88% at 0% 100%, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.7) 38%, rgba(0, 0, 0, 0.34) 68%, rgba(0, 0, 0, 0) 100%);
+  background: radial-gradient(ellipse var(--shade-rx, 78%) var(--shade-ry, 88%) at 0% 100%, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.72) 42%, rgba(0, 0, 0, 0.5) 72%, rgba(0, 0, 0, 0) 100%);
   opacity: var(--hero-shade, 0.75);
   transition: opacity 0.6s var(--ease);
 }
+/* the show / movie page backdrop: the same treatment (Edison, 10 Dec). Its copy block is taller and wider (badges, actions, overview, cast),
+   so its shade reaches further; --hero-shade is measured the same way by pages/Title.tsx. No warm tint and no colour wash over the art. */
+:root:not([data-theme='day']) .title-page .title-backdrop {
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 68%, rgba(0, 0, 0, 0.78) 77%, rgba(0, 0, 0, 0.45) 86%, rgba(0, 0, 0, 0.14) 94%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 68%, rgba(0, 0, 0, 0.78) 77%, rgba(0, 0, 0, 0.45) 86%, rgba(0, 0, 0, 0.14) 94%, transparent 100%);
+}
+:root:not([data-theme='day']) .title-page .title-backdrop .scrim-bottom { background: linear-gradient(0deg, #000 0%, rgba(0, 0, 0, 0.45) 9%, rgba(0, 0, 0, 0) 26%); }
+:root:not([data-theme='day']) .title-page .title-backdrop .scrim-left {
+  background: radial-gradient(ellipse var(--shade-rx, 86%) var(--shade-ry, 96%) at 0% 100%, rgba(0, 0, 0, 0.84) 0%, rgba(0, 0, 0, 0.74) 42%, rgba(0, 0, 0, 0.52) 72%, rgba(0, 0, 0, 0) 100%);
+  opacity: var(--hero-shade, 0.75);
+  transition: opacity 0.6s var(--ease);
+}
+:root:not([data-theme='day']) .title-page .title-backdrop::after,
+:root:not([data-theme='day']) .title-page .title-backdrop .fx-wash { background: none; }
 /* phones: the copy spans the whole width at the bottom, so the shade rises from the bottom edge */
 @media (max-width: 760px) {
-  :root:not([data-theme='day']) .hero .scrim-left { background: linear-gradient(0deg, rgba(0, 0, 0, 0.86) 0%, rgba(0, 0, 0, 0.62) 34%, rgba(0, 0, 0, 0.22) 58%, rgba(0, 0, 0, 0) 76%); }
+  :root:not([data-theme='day']) :is(.hero, .title-page .title-backdrop) .scrim-left { background: linear-gradient(0deg, rgba(0, 0, 0, 0.86) 0%, rgba(0, 0, 0, 0.62) 34%, rgba(0, 0, 0, 0.22) 58%, rgba(0, 0, 0, 0) 76%); }
 }
 :root:not([data-theme='day']) .hero .hero-art::after { background: none; }
 
