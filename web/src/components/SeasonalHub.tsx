@@ -219,7 +219,7 @@ export function CuratedCollectionPage() {
       {state.loading ? (
         <Spinner />
       ) : state.error ? (
-        <EmptyState title="This collection didn’t load" body={`Your server didn’t answer (${state.error}).`} primary={{ label: 'Try again', onEnter: () => setAttempt((x) => x + 1), testId: 'curated-retry' }} />
+        <EmptyState title="This collection didn’t load" body={`Your server didn’t answer (${state.error}).`} primary={{ label: 'Try again', onEnter: () => setAttempt((x) => x + 1), testId: 'curated-retry' }} scene="error" />
       ) : state.row ? (
         <>
           <FocusSection focusKey="CURATED-bar" className="cp-bar" row>
