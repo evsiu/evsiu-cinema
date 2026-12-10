@@ -2,6 +2,7 @@
 //   /together/tv       the TV shows a 6-letter code and a QR code; when a phone sends a party to it, it joins
 //   /together/pair     the phone: pick the TV (or type / scan its code) and send the party it's in, or a pasted link
 //   /together/remote   the phone as the TV's remote and chat keyboard (a party member that plays nothing)
+//   /together/host     a TV's Watch party button (title page): the party starts here, phones scan to join, then Start watching
 import { API } from '../../../shared/api';
 import QRCode from 'qrcode';
 import { useEffect, useRef, useState } from 'react';
@@ -9,7 +10,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { decodeInvite, type PartyTitle } from '../../../shared/party';
 import type { TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
-import { Focusable, FocusSection } from '../nav/spatial';
+import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { usePartyView } from '../party/PartyChat';
 import { ChatLineView, Composer } from '../party/ChatBits';
 import { partyHub } from '../party/session';
@@ -260,6 +261,20 @@ export function PartyRemotePage() {
   const view = usePartyView();
   const [, tick] = useState(0);
   const [chat, setChat] = useState(true);
+  const [copied, setCopied] = useState(false);
+  // friends in other homes: the phone's share sheet (or the clipboard) carries the party link
+  const invite = async () => {
+    if (!view.code) return;
+    const url = `${location.origin}/together/join#${view.code}`;
+    try {
+      if (typeof navigator.share === 'function') return void (await navigator.share({ title: 'Watch party', url }));
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      /* dismissed */
+    }
+  };
   const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   useEffect(() => {
     timer.current = setInterval(() => tick((n) => n + 1), 500);
@@ -304,6 +319,9 @@ export function PartyRemotePage() {
         <button type="button" className="btn btn-pill" onClick={() => setChat((c) => !c)}>
           {chat ? 'Hide chat' : 'Chat'}
         </button>
+        <button type="button" className="btn btn-pill" onClick={() => void invite()} data-testid="party-remote-invite">
+          {copied ? 'Copied' : 'Invite'}
+        </button>
         <button type="button" className="btn btn-pill" onClick={() => (partyHub.leave(), nav('/'))} data-testid="party-remote-leave">
           Leave
         </button>
@@ -322,10 +340,89 @@ export function PartyRemotePage() {
   );
 }
 
-/** the three pages are one route chunk (App.tsx): which one, from the path */
+/**
+ * A TV's watch party lobby: the TV hosts, shows one QR code (phones in the room scan it to be the remote and chat; anyone
+ * can share the link from there), lists who's in, and Start watching opens the player. The QR shows here, not over the
+ * picture: on Fire TV the picture is the native player, and nothing covers it.
+ */
+export function PartyHostPage() {
+  const { profile } = useApp();
+  const nav = useNavigate();
+  const loc = useLocation();
+  const view = usePartyView();
+  const [qr, setQr] = useState('');
+  const [err, setErr] = useState('');
+  const q = new URLSearchParams(loc.search);
+  const play = q.get('play') ?? '';
+  const title: PartyTitle | null = (() => {
+    const id = q.get('id');
+    const kind = q.get('k');
+    const name = q.get('n');
+    if (!id || !name || (kind !== 'movie' && kind !== 'show') || !play.startsWith('/play/')) return null;
+    const s = Number(q.get('s'));
+    const e = Number(q.get('e'));
+    return { kind, id, name, ...(q.get('s') && q.get('e') && s >= 0 && e > 0 ? { season: s, episode: e } : {}) };
+  })();
+  useInitialFocus('PARTY-host', [!!view.code]);
+  useEffect(() => {
+    if (!profile) return void nav('/profiles', { replace: true });
+    if (!title) return setErr('That title can’t start a party.');
+    const cur = partyHub.current;
+    const same = cur.status !== 'off' && !cur.remote && cur.invite?.t.id === title.id && cur.invite.t.season === title.season && cur.invite.t.episode === title.episode;
+    if (same) return;
+    if (cur.status !== 'off') partyHub.leave();
+    partyHub.host(title, profile.name).catch((e: Error) => setErr(e.message));
+  }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!view.code) return;
+    let alive = true;
+    QRCode.toDataURL(`${location.origin}/together/join?remote=1#${view.code}`, { margin: 1, width: 360, errorCorrectionLevel: 'L' }).then((u) => alive && setQr(u), () => undefined);
+    return () => void (alive = false);
+  }, [view.code]);
+  const cancel = () => {
+    partyHub.leave();
+    nav(-1);
+  };
+  // everyone but this TV (its own entry is the first one with its name)
+  const others = view.members.map((m) => m.name);
+  const self = others.indexOf(profile?.name ?? '');
+  if (self >= 0) others.splice(self, 1);
+  return (
+    <div className="profiles-page party-tv party-host" data-testid="party-host">
+      <h1 className="profiles-title">Watch party</h1>
+      {title && <p className="profiles-empty party-host-what">{title.kind === 'show' && title.season !== undefined ? `${title.name} · S${title.season} E${title.episode}` : title.name}</p>}
+      {view.code ? (
+        <div className="party-tv-pair">
+          {qr ? <img className="party-tv-qr" src={qr} alt="" width={240} height={240} data-testid="party-host-qr" /> : <div className="party-tv-qr" />}
+          <div>
+            <p className="profiles-empty">Scan with your phone to join. It becomes the remote and chat.</p>
+            <p className="party-host-members" data-testid="party-host-members">
+              {others.length ? `With ${others.join(', ')}` : 'Just you so far'}
+            </p>
+          </div>
+        </div>
+      ) : (
+        !err && <p className="profiles-empty">Starting the party…</p>
+      )}
+      {err && <p className="pin-error" data-testid="party-host-error">{err}</p>}
+      <FocusSection focusKey="PARTY-host" className="profiles-foot" row>
+        {view.code && (
+          <Focusable className="btn btn-pill" focusKey="PARTY-host-start" onEnter={() => nav(play, { replace: true })} testId="party-host-start">
+            Start watching
+          </Focusable>
+        )}
+        <Focusable className="btn btn-pill" onEnter={cancel} testId="party-host-cancel">
+          Cancel
+        </Focusable>
+      </FocusSection>
+    </div>
+  );
+}
+
+/** the party pages are one route chunk (App.tsx): which one, from the path */
 export function PartyTvPages() {
   const p = useLocation().pathname;
-  return p === '/together/tv' ? <TvPartyPage /> : p === '/together/remote' ? <PartyRemotePage /> : <PartyPairPage />;
+  return p === '/together/tv' ? <TvPartyPage /> : p === '/together/remote' ? <PartyRemotePage /> : p === '/together/host' ? <PartyHostPage /> : <PartyPairPage />;
 }
 
 /** the phone's title picker for a TV party: Continue Watching, or search (only titles this server can play) */
