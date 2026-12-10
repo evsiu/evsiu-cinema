@@ -34,9 +34,14 @@ curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/depl
      (e.g. NZBgeek) and a free TMDB token. Invited to a private copy? Also a free GitHub key.
    - **Optional:** Intel/AMD graphics (found automatically), Tailscale for away from home, a web address, phone alerts.
    - **Not needed:** a VPN, torrents, or setting up Jellyfin or the \*arr apps yourself.
-   - [What each one is, where to get it, and where it goes](SELF-HOSTING.md#1-what-you-need).
-2. **After:** add your Usenet indexer's API key in Prowlarr ([how](SELF-HOSTING.md#3-add-your-usenet-indexer-once)), then check **Settings › Setup** in the app (all green).
+   - [What each one is, where to get it, and where it goes](SELF-HOSTING.md#1-what-you-need), plus
+     [options, what we use and what it costs](SELF-HOSTING.md#where-to-get-them-and-what-they-cost): about $30–55 for
+     the first year with holiday deals, $60–125 at regular prices.
+2. **After:** add your Usenet indexer's API key in Prowlarr ([how](SELF-HOSTING.md#3-add-your-usenet-indexer-once)), then check **Settings › Setup** in the app (all green; a red dot says what's wrong, and [If something goes wrong](SELF-HOSTING.md#if-something-goes-wrong) says what to do).
+   Invited to a private copy? [Install with your GitHub key](SELF-HOSTING.md#invited-to-a-private-copy).
 3. **Your devices:** [Fire TV, Android TV, Apple TV, iPhone, iPad, Mac, Windows, browsers](docs/setup/README.md).
+
+Updates install by themselves from signed releases ([latest](https://github.com/evsiu/evsiu-cinema/releases/latest)); turn them off in Settings › Setup.
 
 Full guide: [SELF-HOSTING.md](SELF-HOSTING.md) · releases and updates: [docs/RELEASING.md](docs/RELEASING.md)
 
