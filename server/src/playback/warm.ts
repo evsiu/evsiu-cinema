@@ -43,6 +43,17 @@ export interface WarmConfig {
    * (shared/sim/startpath.ts usenetIngestMbps for LINE_MBPS and USENET_CONNECTIONS); used when the head is local
    */
   priorMbps?: number;
+  /**
+   * Whole-title fill: extra readers that, once the read-ahead is `fillAfterSec` of content ahead of the playhead, read the rest
+   * of the file (everything not read yet, nearest the playhead first, ahead before behind) so a jump anywhere lands on bytes
+   * that are already in rclone's cache instead of a cold Usenet read. A file larger than `fillMaxBytes` gets a window of that
+   * size around the playhead (a quarter behind, three quarters ahead). 0 streams = off.
+   */
+  fillStreams?: number;
+  fillMaxBytes?: number;
+  fillAfterSec?: number;
+  /** a jump pauses the fill this long, so the new position's own reads have the line to themselves */
+  fillPauseMs?: number;
 }
 
 export function warmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WarmConfig {
@@ -56,6 +67,10 @@ export function warmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WarmCon
     binSec: 2,
     tailBytes: Number(env.WARM_TAIL_MB ?? 2) * 1024 * 1024,
     pressureAheadSec: Number(env.WARM_PRESSURE_AHEAD_SEC ?? 120),
+    fillStreams: Number(env.WARM_FILL_STREAMS ?? 2),
+    fillMaxBytes: Number(env.WARM_FILL_MAX_GB ?? 24) * 1e9,
+    fillAfterSec: Number(env.WARM_FILL_AFTER_SEC ?? 90),
+    fillPauseMs: Number(env.WARM_FILL_PAUSE_SEC ?? 10) * 1000,
     // the model says ~170 Mbps; the NAS measured 48-67 Mbps for one cold stream and no gain from more (2026-10-31), so the
     // starting estimate (used until the first real measurement) is capped: a too-hopeful prior starts playback early and stalls
     priorMbps: Math.min(usenetIngestMbps(Number(env.LINE_MBPS ?? 223) * 0.8, { conns: Number(env.USENET_CONNECTIONS ?? 20) }), Number(env.WARM_PRIOR_CAP_MBPS ?? 60)),
@@ -131,6 +146,11 @@ interface Job {
   ranges: [number, number][];
   /** wakes the job out of its "far enough ahead" sleep (a position report / a seek) */
   wake?: () => void;
+  /** whole-title fill: running, reads in flight (so two readers never take the same stretch), bytes read, last jump */
+  filling?: boolean;
+  fillInflight: [number, number][];
+  filled: number;
+  jumpedAt: number;
 }
 
 type Reader = (path: string, offset: number, length: number, signal: AbortSignal) => Promise<number>;
@@ -245,7 +265,7 @@ export class Warmer {
     const localEnd = startByte + Math.max(0, input.localBytes ?? 0);
     const job: Job = {
       id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, est: new ThroughputEstimator(0.35, 256 * 1024),
-      bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(),
+      bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(), fillInflight: [], filled: 0, jumpedAt: 0,
       ranges: localEnd > startByte ? [[startByte, Math.min(input.sizeBytes, localEnd)]] : [],
     };
     this.jobs.set(id, job);
@@ -312,6 +332,7 @@ export class Warmer {
 
   private async run(job: Job): Promise<void> {
     const read: Reader = this.deps.read ?? defaultRead;
+    void this.fill(job);
     try {
       while (job.offset < job.input.sizeBytes && !job.abort.signal.aborted) {
         // don't run further ahead of playback than the cache can hold
@@ -376,6 +397,104 @@ export class Warmer {
     }
   }
 
+  /** the stretch the whole-title fill covers: the whole file, or a window of `fillMaxBytes` around the playhead */
+  private fillRegion(job: Job): [number, number] {
+    const size = job.input.sizeBytes;
+    const budget = this.cfg.fillMaxBytes ?? Infinity;
+    if (size <= budget) return [0, size];
+    const lo = Math.max(0, Math.min(size - budget, job.playedByte - Math.floor(budget / 4)));
+    return [lo, lo + budget];
+  }
+
+  /** the next stretch for a fill reader: the uncovered byte nearest the playhead (ahead first), never what the read-ahead is about to read */
+  nextFill(job: Job): [number, number] | null {
+    const [lo, hi] = this.fillRegion(job);
+    const chunk = this.cfg.chunkBytes * 4;
+    let taken = job.ranges;
+    for (const x of job.fillInflight) taken = addRange(taken, x[0], x[1]);
+    // the read-ahead's own next stretch
+    if (job.state === 'warming' && job.offset < job.input.sizeBytes) taken = addRange(taken, job.offset, Math.min(job.input.sizeBytes, job.offset + chunk * 2));
+    const gaps: [number, number][] = [];
+    let at = lo;
+    for (const x of taken) {
+      if (x[1] <= at) continue;
+      if (x[0] >= hi) break;
+      if (x[0] > at) gaps.push([at, Math.min(x[0], hi)]);
+      at = Math.max(at, x[1]);
+    }
+    if (at < hi) gaps.push([at, hi]);
+    if (!gaps.length) return null;
+    const p = job.playedByte;
+    const ahead = gaps.filter((g) => g[1] > p).sort((a, b) => Math.max(a[0], p) - Math.max(b[0], p));
+    if (ahead.length) {
+      const g = ahead[0];
+      const a = Math.max(g[0], Math.min(p, g[1] - 1));
+      return [a, Math.min(g[1], a + chunk)];
+    }
+    // only behind the playhead is left: the stretch just before it first
+    const g = gaps.sort((a, b) => b[1] - a[1])[0];
+    return [Math.max(g[0], g[1] - chunk), g[1]];
+  }
+
+  /** how long a fill reader waits before its next read; 0 = go, null = the fill is finished */
+  private fillWait(job: Job): number | null {
+    if (job.abort.signal.aborted) return null;
+    // memory pressure: no fill at all, the read-ahead alone keeps playback going
+    if (this.mem && !this.mem.prefetch) return 2000;
+    const pause = (this.cfg.fillPauseMs ?? 10_000) - (this.now() - job.jumpedAt);
+    if (job.jumpedAt && pause > 0) return pause;
+    if (job.state === 'warming') {
+      const bytesPerSec = Math.max(1, (job.input.avgMbps * 1e6) / 8);
+      if ((job.offset - job.playedByte) / bytesPerSec < (this.cfg.fillAfterSec ?? 90)) return 1000;
+    }
+    return 0;
+  }
+
+  /** Whole-title fill (see WarmConfig.fillStreams): `fillStreams` readers until every byte of the region has been read once. */
+  private async fill(job: Job): Promise<void> {
+    if (job.filling || !(this.cfg.fillStreams && this.cfg.fillStreams > 0) || !job.local) return;
+    job.filling = true;
+    const read: Reader = this.deps.read ?? defaultRead;
+    const worker = async () => {
+      for (;;) {
+        const wait = this.fillWait(job);
+        if (wait === null) return;
+        if (wait > 0) {
+          await new Promise<void>((res) => {
+            const t = setTimeout(res, Math.min(wait, 2000));
+            job.abort.signal.addEventListener('abort', () => (clearTimeout(t), res()), { once: true });
+          });
+          continue;
+        }
+        const next = this.nextFill(job);
+        if (!next) return;
+        const claim: [number, number] = next;
+        job.fillInflight.push(claim);
+        let n = 0;
+        try {
+          n = await read(job.local!, claim[0], claim[1] - claim[0], job.abort.signal);
+        } catch {
+          n = 0;
+        } finally {
+          job.fillInflight = job.fillInflight.filter((x) => x !== claim);
+        }
+        if (n <= 0) return;
+        job.ranges = addRange(job.ranges, claim[0], claim[0] + n);
+        job.filled += n;
+      }
+    };
+    try {
+      await Promise.all(Array.from({ length: this.cfg.fillStreams }, () => worker()));
+    } finally {
+      job.filling = false;
+    }
+  }
+
+  /** bytes the whole-title fill has read for a play (diagnostics, tests) */
+  filledBytes(id: string): number {
+    return this.jobs.get(id)?.filled ?? 0;
+  }
+
   /** Progress reports move the play position (warming may then run further ahead). */
   position(id: string, positionSec: number): void {
     const j = this.jobs.get(id);
@@ -386,6 +505,11 @@ export class Warmer {
     j.playedByte = Math.max(0, played);
     j.wake?.();
     const jumped = Math.abs(j.playedByte - before) > Math.max(48 * 1024 * 1024, ((j.input.avgMbps * 1e6) / 8) * 45);
+    if (jumped) {
+      j.jumpedAt = this.now();
+      // a big file's fill window follows the playhead: start the fill again if it had finished its old window
+      void this.fill(j);
+    }
     if (!jumped && j.playedByte >= j.startByte) return;
     // a jump (either way): keep reading just beyond the playhead's covered stretch instead of where the old position left off
     const next = resumeFrom(j.ranges, j.playedByte, this.cfg.chunkBytes);
