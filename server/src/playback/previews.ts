@@ -577,17 +577,33 @@ export class ClipCache {
 export function previewStart(durationSec: number): number {
   return Math.round(Math.min(10, durationSec > 0 ? durationSec * 0.1 : 10) * 10) / 10;
 }
-export function ffmpegArgs(v: PreviewVariant, headers: Record<string, string>, startSec: number, durSec: number, viaProxy = true): string[] {
+/**
+ * Separate video and audio inputs (the ladder's HLS video + the primary's audio) must start on the SAME instant: ffmpeg's
+ * copy seek lands the video on the keyframe before the start (here 16.05 s for 17 s) and the audio elsewhere, and a
+ * fragmented MP4 (no edit list) then stretches the later track's first sample over the gap — browsers play the sound ~1 s
+ * early (Edison, 10 Dec: "the audio doesn't line up with the trailer previews"). With `kf` (that keyframe, probed first)
+ * the video keeps its own seek and the audio starts 0.1 s before that keyframe, with -itsoffset putting it back on the
+ * video's clock (both read as "source time - startSec"). Seeking the HLS video to the keyframe itself is no good: the
+ * playlist's rounded segment lengths put the target in the previous segment (16.0499 landed on 10.68 s, 5.4 s early).
+ * Measured on the NAS (FVO6mUQMon8, 17 s): audio from -1.071 s, contiguous; video keyframe -1.017 s; copy only.
+ */
+export function ffmpegArgs(v: PreviewVariant, headers: Record<string, string>, startSec: number, durSec: number, viaProxy = true, kf?: number): string[] {
   const ua = Object.entries(headers).find(([k]) => k.toLowerCase() === 'user-agent')?.[1];
   const extra = Object.entries(headers)
     .filter(([k]) => k.toLowerCase() !== 'user-agent')
     .map(([k, x]) => `${k}: ${x}\r\n`)
     .join('');
-  const input = (url: string) => [...(viaProxy ? vpnProxy('-http_proxy') : []), ...(ua ? ['-user_agent', ua] : []), ...(extra ? ['-headers', extra] : []), '-rw_timeout', '10000000', '-ss', String(startSec), '-i', url];
+  const input = (url: string, ss = startSec, off?: number) => [
+    ...(viaProxy ? vpnProxy('-http_proxy') : []), ...(ua ? ['-user_agent', ua] : []), ...(extra ? ['-headers', extra] : []), '-rw_timeout', '10000000',
+    ...(off !== undefined ? ['-itsoffset', String(off)] : []), '-ss', String(ss), '-i', url,
+  ];
+  const r4 = (x: number) => Math.round(x * 10000) / 10000;
+  const aSs = kf !== undefined ? Math.max(0, r4(kf - 0.1)) : startSec;
+  const audio = (url: string) => (kf !== undefined ? input(url, aSs, r4(aSs - startSec)) : input(url));
   return [
     '-hide_banner', '-loglevel', 'error', '-nostdin',
     ...input(v.videoUrl),
-    ...(v.audioUrl ? input(v.audioUrl) : []),
+    ...(v.audioUrl ? audio(v.audioUrl) : []),
     '-map', '0:v:0', '-map', v.audioUrl ? '1:a:0' : '0:a:0?',
     // HLS sources (web_embedded answers with an m3u8 since Dec 2026) carry ADTS AAC, which MP4 refuses: ffmpeg died after ~55 KB with
     // "Malformed AAC bitstream" and every trailer failed. The filter repacks ADTS and passes MP4-style AAC (DASH) through untouched.
@@ -596,6 +612,22 @@ export function ffmpegArgs(v: PreviewVariant, headers: Record<string, string>, s
     '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
     '-f', 'mp4', 'pipe:1',
   ];
+}
+
+/** where ffmpeg's copy seek to `startSec` lands the video: the keyframe at or before it (s); null when the probe fails */
+export function probeKeyframe(ffprobe: string, url: string, headers: Record<string, string>, startSec: number, viaProxy: boolean, timeoutMs = 6000): Promise<number | null> {
+  const ua = Object.entries(headers).find(([k]) => k.toLowerCase() === 'user-agent')?.[1];
+  const extra = Object.entries(headers).filter(([k]) => k.toLowerCase() !== 'user-agent').map(([k, x]) => `${k}: ${x}\r\n`).join('');
+  const args = [
+    '-v', 'error', ...(viaProxy ? vpnProxy('-http_proxy') : []), ...(ua ? ['-user_agent', ua] : []), ...(extra ? ['-headers', extra] : []), '-rw_timeout', '10000000',
+    '-read_intervals', `${startSec}%+#1`, '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', url,
+  ];
+  return new Promise((resolve) => {
+    execFile(ffprobe, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 }, (err, out) => {
+      const k = Number(String(out ?? '').trim().split('\n')[0]);
+      resolve(!err && Number.isFinite(k) && k >= 0 && k <= startSec + 0.5 ? k : null);
+    });
+  });
 }
 
 type Sub = { chunk: (b: Buffer) => void; end: (err?: Error) => void };
@@ -608,22 +640,14 @@ class Mux {
   subs = new Set<Sub>();
   /** a pre-buffer (no client yet): finishes into the RAM cache even with nobody watching */
   keep: boolean;
-  proc: ChildProcess;
+  proc: ChildProcess | null = null;
   killed = false;
   readonly startedAt = Date.now();
   firstByteMs = -1;
-  constructor(bin: string, args: string[], keep: boolean, private maxBytes: number, onDone: (m: Mux) => void) {
+  /** `args` may still be on the way (a keyframe probe first): ffmpeg starts when they arrive, unless killed meanwhile */
+  constructor(bin: string, args: string[] | Promise<string[]>, keep: boolean, private maxBytes: number, onDone: (m: Mux) => void) {
     this.keep = keep;
-    this.proc = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let err = '';
-    this.proc.stderr!.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-2000)));
-    this.proc.stdout!.on('data', (c: Buffer) => {
-      if (this.firstByteMs < 0) this.firstByteMs = Date.now() - this.startedAt;
-      this.bytes += c.length;
-      if (this.bytes <= this.maxBytes) this.chunks.push(c);
-      else this.chunks = [];
-      for (const s of this.subs) s.chunk(c);
-    });
     const finish = (code: number | null, e?: Error) => {
       if (this.done) return;
       this.done = true;
@@ -633,8 +657,26 @@ class Mux {
       for (const s of this.subs) s.end(this.error ?? undefined);
       this.subs.clear();
     };
-    this.proc.on('error', (e) => finish(null, e));
-    this.proc.on('close', (code) => finish(code));
+    const go = (a: string[]) => {
+      if (this.killed) return finish(null, new Error('ffmpeg exited null (killed)'));
+      const proc = spawn(bin, a, { stdio: ['ignore', 'pipe', 'pipe'] });
+      this.proc = proc;
+      this.wire(proc, (e) => (err = (err + e).slice(-2000)), finish);
+    };
+    if (Array.isArray(args)) go(args);
+    else args.then(go, (e: Error) => finish(null, e));
+  }
+  private wire(proc: ChildProcess, stderr: (s: string) => void, finish: (code: number | null, e?: Error) => void) {
+    proc.stderr!.on('data', (d: Buffer) => stderr(d.toString()));
+    proc.stdout!.on('data', (c: Buffer) => {
+      if (this.firstByteMs < 0) this.firstByteMs = Date.now() - this.startedAt;
+      this.bytes += c.length;
+      if (this.bytes <= this.maxBytes) this.chunks.push(c);
+      else this.chunks = [];
+      for (const s of this.subs) s.chunk(c);
+    });
+    proc.on('error', (e) => finish(null, e));
+    proc.on('close', (code) => finish(code));
   }
   subscribe(s: Sub): () => void {
     for (const c of this.chunks) s.chunk(c);
@@ -652,7 +694,7 @@ class Mux {
     if (this.done || this.killed) return;
     this.killed = true;
     try {
-      this.proc.kill('SIGKILL');
+      this.proc?.kill('SIGKILL');
     } catch {
       /* gone */
     }
@@ -664,6 +706,7 @@ class Mux {
 
 export interface MuxerOptions {
   ffmpeg?: string;
+  ffprobe?: string;
   maxMuxes?: number;
   ramBytes?: number;
   clipSec?: number;
@@ -677,6 +720,7 @@ export class PreviewMuxer {
   readonly clips: ClipCache;
   private running = new Map<string, Mux>();
   readonly ffmpeg: string;
+  readonly ffprobe: string;
   readonly maxMuxes: number;
   readonly clipSec: number;
   readonly stats = { muxes: 0, failed: 0, killed: 0, busy: 0, ramHits: 0, lastFirstByteMs: -1, lastMuxMs: -1 };
@@ -684,6 +728,7 @@ export class PreviewMuxer {
   constructor(o: MuxerOptions = {}, private onFail?: (cacheKey: string, err: Error, bytes: number) => void) {
     this.onComplete = o.onComplete;
     this.ffmpeg = o.ffmpeg ?? 'ffmpeg';
+    this.ffprobe = o.ffprobe ?? this.ffmpeg.replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1');
     this.maxMuxes = o.maxMuxes ?? 3;
     this.clipSec = o.clipSec ?? 60;
     this.clips = new ClipCache(o.ramBytes ?? 640 * 1024 * 1024);
@@ -697,7 +742,7 @@ export class PreviewMuxer {
   }
   /** pids of running muxes (tests: abort kills ffmpeg) */
   pids(): number[] {
-    return [...this.running.values()].map((m) => m.proc.pid ?? -1);
+    return [...this.running.values()].map((m) => m.proc?.pid ?? -1);
   }
   inFlight(cacheKey: string): boolean {
     return this.running.has(cacheKey);
@@ -721,7 +766,13 @@ export class PreviewMuxer {
     const lv = this.relay?.local(v.videoUrl, r.headers);
     const la = v.audioUrl ? this.relay?.local(v.audioUrl, r.headers) : undefined;
     const relayed = !!lv && (!v.audioUrl || !!la);
-    const args = relayed ? ffmpegArgs({ ...v, videoUrl: lv!, audioUrl: la }, {}, startSec, durSec, false) : ffmpegArgs(v, r.headers, startSec, durSec);
+    const vv: PreviewVariant = relayed ? { ...v, videoUrl: lv!, audioUrl: la } : v;
+    const hh = relayed ? {} : r.headers;
+    // two inputs cut past 0: find the video keyframe first, so the sound starts on the same instant (ffmpegArgs)
+    const args =
+      vv.audioUrl && startSec > 0
+        ? probeKeyframe(this.ffprobe, vv.videoUrl, hh, startSec, !relayed).then((kf) => ffmpegArgs(vv, hh, startSec, durSec, !relayed, kf ?? undefined))
+        : ffmpegArgs(vv, hh, startSec, durSec, !relayed);
     // a whole 4K VP9 trailer runs ~200-250 MB (11 Mbit/s for 2.5 min): keep up to half the RAM cache so seeking it stays in RAM
     const cap = full ? Math.max(192 * 1024 * 1024, Math.floor(this.clips.maxBytes / 2)) : 192 * 1024 * 1024;
     const m = new Mux(this.ffmpeg, args, keep, Math.min(cap, this.clips.maxBytes), (done) => {

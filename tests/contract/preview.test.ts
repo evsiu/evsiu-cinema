@@ -139,13 +139,13 @@ describe('GET /api/preview (server-direct trailer clips)', () => {
     expect(b.slice(0, 2)).toEqual(['ftyp', 'moov']);
     expect(b).toContain('moof');
     expect(b).toContain('mdat');
-    // ffprobe reads it: H.264 + AAC, ≈ the reel minus the start offset (60 s − 6 s)
+    // ffprobe reads it: H.264 + AAC, ≈ the reel minus the start offset (60 s − 6 s; the sound leads the keyframe by ~0.1 s)
     const f = join(mkdtempSync(join(tmpdir(), 'evsiu-clip-')), 'clip.mp4');
     writeFileSync(f, body);
     const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name:format=duration', '-of', 'json', f]).toString());
     expect(probe.streams.map((s: { codec_name: string }) => s.codec_name).sort()).toEqual(['aac', 'h264']);
     expect(Number(probe.format.duration)).toBeGreaterThan(50);
-    expect(Number(probe.format.duration)).toBeLessThan(56);
+    expect(Number(probe.format.duration)).toBeLessThan(56.5);
     console.log(`[r11] cold mux of the test reel: ${ms} ms, ${body.length} bytes`);
     // again: from RAM, with a length and byte ranges
     const t1 = Date.now();
@@ -202,6 +202,8 @@ describe('GET /api/preview (server-direct trailer clips)', () => {
     req.on('error', () => undefined);
     for (let i = 0; i < 50 && svc.muxer.active === 0; i++) await wait(50);
     expect(svc.muxer.active).toBe(1);
+    // ffmpeg starts once the keyframe probe answers
+    for (let i = 0; i < 50 && !(svc.muxer.pids()[0] > 0); i++) await wait(50);
     const [pid] = svc.muxer.pids();
     expect(pid).toBeGreaterThan(0);
     await wait(300);
