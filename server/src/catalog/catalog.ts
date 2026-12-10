@@ -335,7 +335,7 @@ export class LiveCatalog {
     let tmdbClient: TmdbClient | undefined;
     this.searchSvc = new SearchService({
       spelling: this.spelling,
-      tmdb: () => (cfg.tmdbReadToken ? (tmdbClient ??= new TmdbClient(cfg.tmdbReadToken, cfg.tmdbApiBase, fetchImpl)) : null),
+      tmdb: () => (cfg.tmdbReadToken ? (tmdbClient ??= new TmdbClient(cfg.tmdbReadToken, cfg.tmdbApiBase, fetchImpl === globalThis.fetch ? undefined : fetchImpl)) : null),
       jf, cs: () => this.cs, tmdbIndex: () => this.tmdbIndex(), cacheDir: cfg.cacheDir,
       notAvailable: (ts) => (onlyAvailable() ? this.findable.knownMissing(ts) : new Set<string>()), warm: (ts) => { if (onlyAvailable()) this.findable.warm(ts); }, confirmed: (ts) => this.findable.confirmed(ts),
       providers: () => (this.merged ? (this.merged.providers() as Promise<Record<string, number[]>>) : Promise.resolve({})), region: cfg.catalog.region,
@@ -1646,18 +1646,20 @@ export class LiveCatalog {
         // a release description ("extended edition", "4k") is not part of what to look for
         const clean = q.exact ? null : cleanTitleQuery(text);
         if (clean) return { ...(await this.searchPage(s, { ...q, q: clean })), query: text };
-        // facets first ("kdrama", "90s action", "tom hanks comedies"): one TMDB list under all of them, paged like any search
+        // facets first ("kdrama", "90s action", "tom hanks comedies"): one TMDB list under all of them, paged like any search. Words that may
+        // be either ("the dark knight", "heat 1995") start the title search beside the check, so a title costs one round of lookups, not two
         if (!q.exact) {
-          const spec = await this.searchSvc.facetSpec(s, text).catch(() => null);
+          const specP = this.searchSvc.facetSpec(s, text).catch(() => null);
+          const titleP = SearchService.facetMaybe(text) ? this.titleSearch(s, q, text).then((v) => ({ v }), (e: unknown) => ({ e })) : null;
+          const spec = await specP;
           if (spec) return await this.searchSvc.facetSearch(s, q, spec);
+          if (titleP) {
+            const r = await titleP;
+            if ('e' in r) throw r.e;
+            return r.v;
+          }
         }
-        const parsed = parseQuery(text);
-        const ty = titleYear(parsed);
-        if (ty) {
-          const pg = await this.searchSvc.search(s, { ...q, q: ty.text });
-          return ty.year ? yearFirst(pg, ty.year) : pg;
-        }
-        if (isStructured(parsed)) return pageFromLegacy(await this.searchStructured(s, text), q);
+        return await this.titleSearch(s, q, text);
       }
       return await this.searchSvc.search(s, q);
     } catch (e) {
@@ -1665,6 +1667,18 @@ export class LiveCatalog {
       if (sc) throw new HttpError(sc, (e as Error).message);
       throw e;
     }
+  }
+
+  /** words that are not facets: a title and its year, a structured phrase ("movies with tom hanks"), or the word search with spelling */
+  private async titleSearch(s: Session, q: SearchQuery, text: string): Promise<SearchPage> {
+    const parsed = parseQuery(text);
+    const ty = titleYear(parsed);
+    if (ty) {
+      const pg = await this.searchSvc.search(s, { ...q, q: ty.text }, { facets: false });
+      return ty.year ? yearFirst(pg, ty.year) : pg;
+    }
+    if (isStructured(parsed)) return pageFromLegacy(await this.searchStructured(s, text), q);
+    return await this.searchSvc.search(s, q, { facets: false });
   }
 
   /** person / decade / year / runtime / 4K / sort phrases: the discover-filter path (people's filmographies, "90s sci-fi") */

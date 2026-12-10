@@ -113,6 +113,8 @@ const SEARCH: Record<string, unknown[]> = {
   'frozen 2': [mr(22, 'A Frozen Christmas 2', 1), mr(23, 'Frozen Stupid 2', 0.5), mr(8, 'Frozen II', 80)],
   'e.t.': [mr(24, 'E.T.', 0.3), mr(25, 'E.T. the Extra-Terrestrial', 18)],
   '기생충': [mr(26, 'Parasite', 38)],
+  // TMDB does not know Spain's title "Bajo la misma luna", only "La misma luna" (Under the Same Moon)
+  'la misma luna': [{ ...mr(29, 'Under the Same Moon', 2.4), originalTitle: 'La misma luna' }],
   // "Dark" the series (and an obscure film) for a word that is also a mood
   dark: [mr(27, 'Dark', 50), mr(28, 'Dark', 0.8)],
 };
@@ -132,7 +134,7 @@ function service(spell = true, extra: Record<string, unknown> = {}) {
     jf: { libraryAll: async () => ({ items: [], total: 0, pages: 1, nonCatalog: 0 }) } as unknown as SearchPorts['jf'],
     cs: () => cs as unknown as ReturnType<SearchPorts['cs']>,
     tmdbIndex: async () => ({ has: () => true, get: () => undefined }) as unknown as Awaited<ReturnType<SearchPorts['tmdbIndex']>>,
-    mapSeerr: async (rs: (SeerrMovieResult | SeerrTvResult)[]) => rs.map((r) => ts(`tmdb-${r.mediaType}-${r.id}`, ('title' in r && r.title) || '', { popularity: r.popularity })),
+    mapSeerr: async (rs: (SeerrMovieResult | SeerrTvResult)[]) => rs.map((r) => ts(`tmdb-${r.mediaType}-${r.id}`, ('title' in r && r.title) || '', { popularity: r.popularity, ...((r as { originalTitle?: string }).originalTitle ? { originalTitle: (r as { originalTitle?: string }).originalTitle } : {}) })),
     kidsSafe: async (_s, x) => x,
     cacheDir: '/tmp/evsiu-search-spelling-test',
     ...(spell ? { spelling: { dict: d, ready: async () => undefined, learn: (t?: string, p?: number) => t && d.add(t, p) } } : {}),
@@ -193,6 +195,12 @@ describe('search with spelling: what was meant comes first', () => {
     expect(await svc.facetSpec(sess, 'dark')).toBeNull();
     const dk = await svc.search(sess, { q: 'dark' });
     expect(dk.items[0]?.title).toBe('Dark');
+  });
+  it('nothing for the whole title: the words less an extra first or last word are tried ("bajo la misma luna")', async () => {
+    const { svc } = service();
+    const pg = await svc.search(sess, { q: 'bajo la misma luna' });
+    expect(pg.items[0]?.title).toBe('Under the Same Moon');
+    expect(pg.corrected).toBe('la misma luna');
   });
   it('"Search instead" (exact) answers the words as typed', async () => {
     const { svc } = service();

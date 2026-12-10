@@ -278,6 +278,14 @@ export class SearchService {
   private inflight = new Map<string, Promise<unknown>>();
   /** what a query meant (facets + the residual's TMDB resolution), kept ten minutes */
   private specs = new Map<string, { at: number; spec: FacetSpec | null }>();
+  /** facet checks under way: a query asked twice at once (the page and its spelling twin, the legacy route) shares one */
+  private specRuns = new Map<string, Promise<FacetSpec | null>>();
+
+  /** "maybe": the words might name facets or a title ("the dark knight", "dark", "heat 1995"), so a title search may start beside the check */
+  static facetMaybe(text: string): boolean {
+    const i = parseIntent(text);
+    return i.weak && !i.strong;
+  }
 
   constructor(private p: SearchPorts) {
     this.now = p.now ?? Date.now;
@@ -596,6 +604,14 @@ export class SearchService {
     const key = `${s.profile.isKids ? 'k' : 'a'}|${fold(text)}`;
     const memo = this.specs.get(key);
     if (memo && this.now() - memo.at < 10 * 60_000) return memo.spec;
+    const run = this.specRuns.get(key);
+    if (run) return run;
+    const p = this.facetSpecNow(s, text, intent, words, key).finally(() => this.specRuns.delete(key));
+    this.specRuns.set(key, p);
+    return p;
+  }
+
+  private async facetSpecNow(s: SearchSession, text: string, intent: Intent, words: string[], key: string): Promise<FacetSpec | null> {
     const cs = this.p.cs();
     const tm = this.p.tmdb?.() ?? null;
     // a title named exactly what was typed and widely watched ("The French Connection", "American Pie", "War Dogs", and one word too: "Dark",
@@ -854,10 +870,31 @@ export class SearchService {
    * results are shown ("Showing results for ...") only when they are clearly better title matches than the typed words found; otherwise
    * the typed words' results stay and the correction is offered as "Did you mean". `exact` searches the words as typed.
    */
-  async search(s: SearchSession, q: SearchQuery): Promise<SearchPage> {
+  async search(s: SearchSession, q: SearchQuery, opts: { facets?: boolean } = {}): Promise<SearchPage> {
+    const pg = await this.searchSpelled(s, q, opts);
+    return pg.total || q.exact || q.theme || (q.page ?? 1) > 1 ? pg : ((await this.shorter(s, q)) ?? pg);
+  }
+
+  /**
+   * Nothing at all for three words or more: a regional or extra word TMDB does not index ("bajo la misma luna" is Spain's title for
+   * "La misma luna"). The words less the first, then less the last, are tried; one is kept only when a title closely reads like it.
+   */
+  private async shorter(s: SearchSession, q: SearchQuery): Promise<SearchPage | null> {
+    const ws = (q.q ?? '').trim().split(/\s+/);
+    if (ws.length < 3 || ws.length > 8) return null;
+    for (const sub of [ws.slice(1), ws.slice(0, -1)]) {
+      const t = sub.join(' ');
+      const pg = await this.searchSpelled(s, { ...q, q: t }, { facets: false }).catch(() => null);
+      if (pg?.total && SearchService.strength(pg, t) > 0) return { ...pg, query: q.q ?? '', corrected: pg.corrected ?? t, didYouMean: undefined };
+    }
+    return null;
+  }
+
+  private async searchSpelled(s: SearchSession, q: SearchQuery, opts: { facets?: boolean } = {}): Promise<SearchPage> {
     const text = (q.q ?? '').trim().slice(0, 200);
     // a query that means facets ("kdrama", "korean thrillers", "90s action", "a24 horror"): TMDB's list under all of them, never a spelling guess
-    if (!q.theme && !q.exact && text.length >= 2) {
+    // (facets: false when the caller checks them itself, beside this search)
+    if (!q.theme && !q.exact && text.length >= 2 && opts.facets !== false) {
       const spec = await this.facetSpec(s, text).catch(() => null);
       if (spec) return this.facetSearch(s, q, spec);
     }
@@ -884,7 +921,7 @@ export class SearchService {
     let best = 0;
     const t = fold(text);
     for (const it of [...(pg.top?.type === 'title' ? [pg.top.title] : []), ...pg.items]) {
-      if (fuzzyScore(text, it.title) < 0.85) continue;
+      if (fuzzyScore(text, it.title) < 0.85 && !(it.originalTitle && fuzzyScore(text, it.originalTitle) >= 0.85)) continue;
       const lib = it.availability?.state === 'ready' || it.availability?.state === 'partial';
       best = Math.max(best, lib ? Math.max(10, it.popularity ?? 0) : Math.max(0.1, it.popularity ?? 0));
     }
