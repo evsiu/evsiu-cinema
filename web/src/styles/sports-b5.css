@@ -83,6 +83,8 @@ html.layout-tv .b5-mv-row { grid-template-columns: minmax(8rem, .9fr) 5rem minma
 .ev-fo-side.l { grid-column: 1; grid-row: 1; } .ev-fo-side.r { grid-column: 3; grid-row: 1; }
 .ev-fo-side.win .ev-fo-name b { color: var(--b4-pos, #7be0a4); }
 .ev-fo-name { display: inline-flex; align-items: center; gap: .5rem; font-size: max(14px, 1.1rem); max-width: 100%; }
+/* a long generated name ("F. Oyelaran") on a phone: the name may shrink and wrap inside its column instead of running into the other corner's */
+.ev-fo-name b { min-width: 0; overflow-wrap: anywhere; }
 .ev-fo-side small { color: var(--sx-mute, #a3afc0); font-size: max(14px, .9rem); }
 .ev-fo-mid { grid-column: 2; grid-row: 1; align-self: center; text-align: center; font-size: 1.4rem; }
 .ev-fo-sets { display: grid; gap: .3rem; font-variant-numeric: tabular-nums; font-size: 1.8rem; font-weight: 300 !important; font-family: var(--font-display, 'Jost', sans-serif); }
