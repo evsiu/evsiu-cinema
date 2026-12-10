@@ -10,6 +10,12 @@
 // Progress reports and requests are answered in the page (page.route) so the shared fake server's state — used by
 // e2e/live.spec.ts afterwards — is not changed.
 import { expect, test, type Page } from '@playwright/test';
+import { resetMeridian } from './support/fixture-state';
+
+// most of these start The Long Meridian from its fixture resume point (the prompt's Restart); an earlier play on the
+// shared server (this file's or another spec's) may have moved it
+test.beforeEach(async ({ request }) => resetMeridian(request));
+test.afterAll(async ({ request }) => resetMeridian(request));
 
 /** Play on the title page (an On-demand title goes straight to the Preparing screen) */
 async function playTitle(page: Page) {
