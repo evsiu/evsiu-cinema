@@ -65,6 +65,15 @@ describe('deep scan after a takedown', () => {
     expect(w.grabbed.map((g) => g.guid)).toEqual([uhd.guid]);
   });
 
+  it('the deep scan keeps the quality order even when the live 2160p answers last (slow NZB, past the grace wait)', async () => {
+    for (let n = 0; n < 9; n++) w.add(103, { title: `Show.S01E03.2160p.dead${n}-G${n}`, allDead: true });
+    const uhd = w.add(103, { title: 'Show.S01E03.2160p.old-A', ageHours: 300, nzbDelayMs: 700 });
+    w.add(103, { title: 'Show.S01E03.1080p.new-B', ageHours: 1 });
+    const { pf } = build({ deepTopN: 4 });
+    await pf.searchAndGrab(REQ);
+    expect(w.grabbed.map((g) => g.guid)).toEqual([uhd.guid]);
+  });
+
   it('TRIAGE_DEEP_MAX=0 turns it off (the old 9-candidate stop)', async () => {
     expect(triageConfigFromEnv({ TRIAGE_DEEP_MAX: '0' }).deepMax).toBe(0);
     expect(triageConfigFromEnv({}).deepMax).toBe(30);

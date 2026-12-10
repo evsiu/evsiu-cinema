@@ -661,7 +661,10 @@ export class ReleasePrefilter {
       // the DMCA notices), before calling it not found (Dune: Part Two, 10 Dec 2026: the live copy was the 41st of 61)
       if (sel && tri.cfg.mode === 'on' && sel.allDead && tri.cfg.deepMax > 0) {
         const seen = sel.results;
-        const rest = cands.filter((c) => !seen.has(c.sig)).sort((a, b) => pubMs(b) - pubMs(a)).slice(0, tri.cfg.deepMax);
+        const rest = cands.filter((c) => !seen.has(c.sig)).sort((a, b) => pubMs(b) - pubMs(a)).slice(0, tri.cfg.deepMax)
+          // within the scanned set, higher resolution first (newest first within one resolution): the window then waits for a live 2160p
+          // instead of racing it against a live 1080p, so the result never depends on which NZB download answered first
+          .map((c, i) => ({ c, i, res: releaseRes({ title: c.title }) })).sort((a, b) => b.res - a.res || a.i - b.i).map((x) => x.c);
         if (rest.length) {
           const deep = await tri.select(rest, { itemKey: req.label, consumer: req.consumer ?? 'user', deep: true }).catch(() => undefined);
           if (deep) {
