@@ -14,3 +14,31 @@ describe('search round 6: a studio typed a letter off', () => {
     expect(nearEntity('bat')).toBeUndefined();
   });
 });
+
+import { seasonless } from '../../server/src/catalog/search-service';
+import { SpellDict } from '../../shared/search/spell';
+
+describe('a series with its season or country', () => {
+  it('reads the series name', () => {
+    expect(seasonless('stranger things 4')).toBe('stranger things');
+    expect(seasonless('Stranger Things season 4')).toBe('Stranger Things');
+    expect(seasonless('the office us')).toBe('the office');
+    expect(seasonless('the office')).toBeNull();
+    expect(seasonless('1917')).toBeNull();
+  });
+});
+
+describe('initials of a well-known title', () => {
+  it('got is Game of Thrones, twd The Walking Dead; obscure ones are not used', () => {
+    const d = new SpellDict();
+    d.add('Game of Thrones', 300);
+    d.add('The Walking Dead', 150);
+    d.add('Grand Old Tales', 2);
+    d.add('Tiny Wee Ducks', 1);
+    expect(d.acronym('got')).toBe('Game of Thrones');
+    expect(d.acronym('twd')).toBe('The Walking Dead');
+    expect(d.acronym('xyz')).toBeNull();
+    d.add('Tiny Wee Dogs', 400);
+    expect(d.acronym('twd')).toBe('Tiny Wee Dogs');
+  });
+});

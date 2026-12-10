@@ -1248,6 +1248,22 @@ export class SearchService {
     const fix = sp.dict.correct(text);
     // a studio, franchise or service typed a letter off ("studio gibli", "dremworks"): its catalogue, when the typed words find no title of
     // their own ("the marvels" is a film, not Marvel)
+    // a series and its season ("stranger things 4", "the office season 2") or its country ("the office us"): the series, when the words
+    // alone name no well-known title
+    const sl = seasonless(text);
+    if (sl) {
+      const [orig, alt] = await Promise.all([this.searchOnce(s, q), span('spell.alt', () => this.searchOnce(s, { ...q, q: sl })).catch(() => null)]);
+      const tb = alt ? (alt.top?.type === 'title' ? alt.top.title : alt.items[0]) : undefined;
+      if (alt && tb && tb.kind === 'show' && titleKey(tb.title) === titleKey(sl) && (tb.popularity ?? 0) >= 5 && SearchService.best(orig, text).pop < 5) return { ...alt, query: orig.query };
+    }
+    // initials of a well-known title ("got", "twd"): that title, when the letters name no well-known title of their own
+    const acr = !fix && !/\s/.test(text.trim()) ? sp.dict.acronym(fold(text)) : null;
+    if (acr) {
+      const [orig, alt] = await Promise.all([this.searchOnce(s, q), span('spell.alt', () => this.searchOnce(s, { ...q, q: acr })).catch(() => null)]);
+      const bo = SearchService.best(orig, text).pop;
+      if (alt?.total && bo < 5 && SearchService.best(alt, acr).pop >= Math.max(5, bo * SearchService.BETTER)) return { ...alt, query: orig.query, corrected: acr, didYouMean: undefined };
+      return quiet(orig);
+    }
     const nearE = fix && matchEntity(fix.text) ? undefined : nearEntity(text);
     if (nearE) {
       const name = nearE.label;
@@ -1352,7 +1368,8 @@ export class SearchService {
     const fp = pool?.firstPerson ? pool.people.find((p) => p.tmdbId === pool.firstPerson) : undefined;
     // (someone called exactly that counts first only when they are known themselves: "denzel" is Denzel Washington, not an extra called Denzel)
     const exactP = pool?.people.find((p) => fold(p.name) === fold(text));
-    const leadPerson = pool && !theme && !entity && !themes.length && !(exactP && (exactP.popularity ?? 10) >= 5) && fp && fp !== exactP && (fp.popularity ?? 0) >= 5 && namesPerson(text, fp.name) ? fp : undefined;
+    // (a director rates lower on TMDB's popularity than an actor of the same fame: Martin Scorsese 3, Christopher Nolan 8)
+    const leadPerson = pool && !theme && !entity && !themes.length && !(exactP && (exactP.popularity ?? 10) >= 5) && fp && fp !== exactP && (fp.popularity ?? 0) >= (/direct/i.test(fp.knownFor ?? '') ? 2 : 5) && namesPerson(text, fp.name) ? fp : undefined;
     if (pool && !theme && !entity && !themes.length && this.p.personTitles) {
       const who = leadPerson ?? exactP;
       const pk = `person:${who?.tmdbId}`;
@@ -1563,4 +1580,11 @@ export class SearchService {
   themeList(opts: { kids?: boolean; now?: Date } = {}): ThemeList {
     return buildThemeList(opts.now ?? new Date(this.now()), { kids: opts.kids });
   }
+}
+
+/** "stranger things 4", "stranger things season 4", "the office us": the series' own name, or null */
+export function seasonless(text: string): string | null {
+  const t = text.trim().replace(/\s+/g, ' ');
+  const m = /^(.+?) (?:(?:season|series|s) ?)?(\d{1,2})$/i.exec(t) ?? /^(.+?) (?:us|uk|usa|american|british)$/i.exec(t);
+  return m && m[1]!.trim().length >= 3 ? m[1]!.trim() : null;
 }

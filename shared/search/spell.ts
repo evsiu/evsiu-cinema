@@ -82,6 +82,7 @@ export class SpellDict {
       const had = this.ph.get(k);
       if (!had || had[1] < p) {
         this.ph.set(k, [title.trim().slice(0, 80), p]);
+        this.ini = null;
         if (this.phBy) this.phIndex([phraseKey(n.split(' ')), title.trim().slice(0, 80), p]);
       }
     }
@@ -156,6 +157,26 @@ export class SpellDict {
     return top ? top[1] : null;
   }
 
+  /** initials of the well-known three- and four-word titles ("got" Game of Thrones, "twd" The Walking Dead), built from the same titles */
+  private ini: Map<string, [string, number]> | null = null;
+
+  /** the best-known title whose words start with these letters, in order ("got" -> Game of Thrones); null below `min` popularity */
+  acronym(q: string, min = 20): string | null {
+    if (!/^[a-z]{3,5}$/.test(q)) return null;
+    if (!this.ini) {
+      this.ini = new Map();
+      for (const [t, p] of this.ph.values()) {
+        const ws = words(t);
+        if (ws.length < 3 || ws.length > 4 || ws.some((w) => !/^[a-z]/.test(w))) continue;
+        const k = ws.map((w) => w[0]).join('');
+        const had = this.ini.get(k);
+        if (!had || had[1] < p) this.ini.set(k, [t, p]);
+      }
+    }
+    const e = this.ini.get(q);
+    return e && e[1] >= min ? e[0] : null;
+  }
+
   /** short titles by squashed key, for saving */
   phrases(): [string, string, number][] {
     return [...this.ph].map(([k, [n, p]]) => [k, n, p]);
@@ -168,6 +189,7 @@ export class SpellDict {
       if (!had || had[1] < e[2]) this.ph.set(e[0], [e[1], e[2]]);
     }
     this.phBy = this.phSorted = null;
+    this.ini = null;
     this.memo.clear();
   }
 
