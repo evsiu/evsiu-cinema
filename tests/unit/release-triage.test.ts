@@ -1,7 +1,7 @@
 // Pre-grab NNTP triage (server/src/pipeline/release-triage.ts) against a real TCP NNTP fake and fake indexer/arr servers.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ReleasePrefilter, DeadReleaseMemory, prefilterConfigFromEnv } from '../../server/src/pipeline/release-prefilter';
-import { CandidateBook, VerdictCache, declaredParts, sampleNzb, triageConfigFromEnv, triageSig } from '../../server/src/pipeline/release-triage';
+import { CandidateBook, VerdictCache, declaredParts, sampleNzb, subjectBytes, triageConfigFromEnv, triageSig } from '../../server/src/pipeline/release-triage';
 import { parseNzb } from '../../server/src/usenet/nzb';
 import { buildNzb } from './nntp-fakes';
 import { checkArrRequest } from '../contract/arr-spec';
@@ -45,6 +45,25 @@ describe('sampleNzb (pure)', () => {
     const gap = buildNzb('f', [{ name: 'a.mkv', segments: 9 }]).xml.replace('(1/9)', '(1/12)');
     expect(sampleNzb(parseNzb(gap)).preVerdict?.reason).toMatch(/gap: 12 parts declared, 9 listed/);
     expect(declaredParts('[1/1] - "a.mkv" yEnc (1/470)')).toBe(470);
+  });
+  it('a random "(1/N)" on re-posted RAR volumes is not a gap when the volumes agree with each other (live Wonka TRiToN, 10 Dec)', () => {
+    // every volume lists 9 articles of equal bytes; the subjects claim 14, 11 and 7 (the last, short volume is whole)
+    const xml = buildNzb('rp', [{ name: 'x.part01.rar', segments: 9 }, { name: 'x.part02.rar', segments: 9 }, { name: 'x.part03.rar', segments: 5 }]).xml
+      .replace('x.part01.rar&quot; yEnc (1/9)', 'x.part01.rar&quot; yEnc (1/14)')
+      .replace('x.part02.rar&quot; yEnc (1/9)', 'x.part02.rar&quot; yEnc (1/11)')
+      .replace('x.part03.rar&quot; yEnc (1/5)', 'x.part03.rar&quot; yEnc (1/7)');
+    const s = sampleNzb(parseNzb(xml));
+    expect(s.preVerdict).toBeUndefined();
+    expect(s.ids.length).toBeGreaterThan(0);
+    // a lone file with no sibling to vouch for it still fails on its declared count
+    const lone = buildNzb('rl', [{ name: 'x.part01.rar', segments: 9 }, { name: 'x.part02.rar', segments: 4 }]).xml.replace('x.part01.rar&quot; yEnc (1/9)', 'x.part01.rar&quot; yEnc (1/14)');
+    expect(sampleNzb(parseNzb(lone)).preVerdict?.reason).toMatch(/gap: 14 parts declared, 9 listed/);
+  });
+  it('a subject that announces the file size settles a declared-count mismatch', () => {
+    const base = buildNzb('sz', [{ name: 'a.mkv', segments: 9 }]).xml.replace(/bytes="100"/g, 'bytes="10000"');
+    expect(subjectBytes('[1/8] - "a.mkv" yEnc  26008953967 (1/36285)')).toBe(26008953967);
+    expect(sampleNzb(parseNzb(base.replace('yEnc (1/9)', 'yEnc  88000 (1/12)'))).preVerdict).toBeUndefined();
+    expect(sampleNzb(parseNzb(base.replace('yEnc (1/9)', 'yEnc  120000 (1/12)'))).preVerdict?.reason).toMatch(/gap: 12 parts declared, 9 listed/);
   });
   it('a RAR set is sampled across EVERY volume and every sampled article decides (one hole in any volume dooms the set)', () => {
     const files = Array.from({ length: 120 }, (_, i) => ({ name: `x.part${String(i + 1).padStart(3, '0')}.rar`, segments: 30 }));

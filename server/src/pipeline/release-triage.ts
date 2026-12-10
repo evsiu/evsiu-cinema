@@ -116,6 +116,26 @@ export function declaredParts(subject: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
+/** byte size a subject announces ("yEnc  805596548 (1/225)"), the decoded file size */
+export function subjectBytes(subject: string): number | undefined {
+  const m = /yEnc\s+(\d{5,})\s*\(\s*\d+\s*\/\s*\d+\s*\)/i.exec(subject);
+  return m ? Number(m[1]) : undefined;
+}
+
+/**
+ * The "(1/N)" count in a subject is only a claim. Some re-posters write a random N on every volume
+ * (live 10 Dec: Wonka TRiToN remux, every RAR volume 137 x 768,000 bytes but declared 141-166, all
+ * 60 STAT-sampled articles present). The listing counts as whole when its bytes reach the size the
+ * subject announces, or when another volume of the same set lists exactly the same count and bytes
+ * (a RAR set's volumes are cut to one size, so a matching sibling is a complete volume, not a hole).
+ * A real truncation still fails: STAT sampling of the listed articles and the importer decide then.
+ */
+export function listedLooksWhole(f: NzbFile, siblings: NzbFile[]): boolean {
+  const announced = subjectBytes(f.subject);
+  if (announced !== undefined && f.bytes >= announced) return true;
+  return siblings.some((o) => o !== f && !o.par2 && o.segments.length === f.segments.length && o.bytes === f.bytes && o.bytes > 0);
+}
+
 export interface Sample {
   ids: string[];
   /** the main video file the verdict is about (largest main file) */
@@ -146,7 +166,7 @@ export function sampleNzb(nzb: Nzb, o: { maxIds?: number; rand?: () => number; r
   const declared = declaredParts(primary.subject);
   const nums = primary.segments.map((s) => s.number);
   const contiguous = nums.every((n, i) => n === (nums[0] ?? 1) + i);
-  if ((declared !== undefined && declared > primary.segments.length) || !contiguous) {
+  if ((declared !== undefined && declared > primary.segments.length && !listedLooksWhole(primary, main)) || !contiguous) {
     return { ...none({ verdict: 'dead', reason: `gap: ${declared ?? '?'} parts declared, ${primary.segments.length} listed${contiguous ? '' : ' (numbering has a hole)'}` }), primary };
   }
   const pick = (f: NzbFile, per: number): string[] => {
