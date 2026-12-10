@@ -170,7 +170,7 @@ body .sx2.f1p .f1h-title p { margin-top: 0.7rem; }
 
 /* phones: the two athletes side by side, the middle (sets / start time) on its own row under them. Three columns left each name
    about 60 px on a 360 px screen (the tennis middle keeps 14rem), so "F. Oyelaran" ran into "M. Halvorsen". */
-@media (max-width: 600px) {
+@media (max-width: 860px) {
   body .sx2.ev .ev-fo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 0.75rem; }
   body .sx2.ev .ev-fo-side.l { grid-column: 1; grid-row: 1; }
   body .sx2.ev .ev-fo-side.r { grid-column: 2; grid-row: 1; }
