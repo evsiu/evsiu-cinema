@@ -2,6 +2,7 @@
 // Proves the live wiring end to end: profiles from Jellyfin, PIN login, home rows, search, My List → Seerr
 // watchlist, request → poll → hls.js playback through the stream proxy, and progress reporting.
 import { expect, test, type Page } from '@playwright/test';
+import { resetMeridian } from './support/fixture-state';
 import { leavePlayer } from './support/player';
 
 /** Play on the title page (an On-demand title goes straight to the Preparing screen) */
@@ -41,12 +42,19 @@ test('live: Jellyfin profiles → PIN login → home rows from Jellyfin + Seerr'
   await page.screenshot({ path: 'test-results/screens/50-live-home-1080.png' });
 });
 
-test('live: play a Ready title through the stream proxy and report progress', async ({ page }) => {
+test('live: play a Ready title through the stream proxy and report progress', async ({ page, request }) => {
+  await resetMeridian(request); // another spec on this shared server may have played it
   await page.addInitScript(() => { (window as unknown as { __evsiuAskResume?: boolean }).__evsiuAskResume = true; });
   await page.goto('/profiles');
   await page.getByTestId('profile-edison').click();
   await enterPin(page);
   await expect(page.getByTestId('home')).toBeVisible();
+  // the BFF answers a direct play from its head store once an earlier play (another spec on this shared server) warmed
+  // the file; only a cold file reaches Jellyfin's /stream. Either way the bytes come through the stream proxy.
+  let headServed = false;
+  page.on('response', (r) => {
+    if (/\/api\/stream\/.+\/stream\?/.test(r.url()) && r.headers()['x-evsiu-head']) headServed = true;
+  });
   await page.goto('/title/movie/tmdb-movie-900001');
   await expect(page.getByTestId('title-page')).toBeVisible();
   await playTitle(page);
@@ -61,7 +69,7 @@ test('live: play a Ready title through the stream proxy and report progress', as
   const all = await calls(page);
   expect(all.some((c) => c.path === '/Sessions/Playing')).toBe(true);
   expect(all.some((c) => c.path.endsWith('/PlaybackInfo') && c.method === 'POST')).toBe(true);
-  expect(all.some((c) => c.path.startsWith('/Videos/') && c.path.endsWith('/stream'))).toBe(true);
+  expect(headServed || all.some((c) => c.path.startsWith('/Videos/') && c.path.endsWith('/stream'))).toBe(true);
 });
 
 test('live: search a person, add an on-demand title to My List (Seerr watchlist), request → poll → HLS playback', async ({ page }) => {

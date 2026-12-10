@@ -250,10 +250,15 @@ export class Warmer {
       const timer = setTimeout(() => ac.abort(), opts.timeoutMs ?? 25_000);
       timer.unref?.();
       let done = 0;
+      // the window's reads are real Usenet reads too: their rate is the line's rate a Play right after this focus will see
+      const est = new ThroughputEstimator(0.35, 256 * 1024);
       try {
         while (done < len && !ac.signal.aborted) {
+          const t0 = this.now();
           const n = await read(local, start + done, Math.min(this.cfg.chunkBytes, len - done), ac.signal);
           if (n <= 0) break;
+          est.add(n, Math.max(1, this.now() - t0));
+          if (est.count >= 2 && est.mbps) this.recent = { mbps: est.mbps, at: this.now() };
           done += n;
         }
       } finally {
@@ -625,11 +630,24 @@ export class Warmer {
     for (const id of [...this.jobs.keys()]) this.stop(id);
   }
 
+  /**
+   * The line's last measured rate as a start plan's prior: as measured for 30 minutes, then half of it for up to 6 hours (the line rarely
+   * changes in an evening; a play that finds it slower just buffers, as it did when no plan came within 3 s). Without one, a heavy film's
+   * Play waited for two timed Usenet reads (1.3-3 s cold each), and usually played on the 3 s timeout anyway (10 Dec, a 4K resume).
+   */
+  private priorMbps(): number | undefined {
+    if (!this.recent) return undefined;
+    const age = this.now() - this.recent.at;
+    if (age < 30 * 60_000) return this.recent.mbps;
+    if (age < 6 * 3600_000) return this.recent.mbps * 0.5;
+    return undefined;
+  }
+
   status(id: string): WarmStatus | undefined {
     const j = this.jobs.get(id);
     if (!j) return undefined;
     const warmed = Math.max(0, (j.ranges.find((x) => x[0] <= j.startByte && j.startByte < x[1])?.[1] ?? j.startByte) - j.startByte);
-    const prior = this.recent && this.now() - this.recent.at < 30 * 60_000 ? this.recent.mbps : undefined;
+    const prior = this.priorMbps();
     // with the head already local there is time to measure while playing: plan at once from the model's prior
     const modelPrior = j.input.localBytes ? this.cfg.priorMbps : undefined;
     const ingest = j.state === 'local' ? undefined : j.est.count >= 2 || j.state === 'done' ? j.est.mbps ?? undefined : prior ?? modelPrior;

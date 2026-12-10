@@ -125,7 +125,7 @@
 :root:not(.glass-lite) :is(.chip, .btn):hover { --gl-def: 0.16; }
 /* READING surfaces (modals, sheets, menus, player panels, toasts): still clear glass (Edison prefers Apple's clear look to the frosted regular one), with a light
    7 px blur so the art behind turns soft rather than busy, a thin tint and the stronger tone curve, so text holds 4.5:1 over any artwork */
-:root:not(.glass-lite) :is(.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .toast, .vp-panel, .tmenu) {
+:root:not(.glass-lite) :is(.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek, .toast, .vp-panel, .tmenu) {
   --gl-def: var(--lg-a-read);
   --gl-blur: 7px;
   --gl-dim: var(--lg-dim-read);
@@ -141,7 +141,7 @@
 /* the title "..." menu keeps its own layout (title-menu.css); in full glass its violet body and decor are replaced by the shared material above */
 :root:not(.glass-lite) .tmenu::before { display: none; }
 /* CARDS: list rows and score cards (many on a page): regular tint, a lighter blur, a CSS-only corner-lit hairline, never a filter */
-:root:not(.glass-lite) :is(.sg-card, .sn-card, .gp-panel, .gp-recap, .st-row) {
+:root:not(.glass-lite) :is(.sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .psn-card) {
   background-color: rgba(var(--lg-rgb), var(--lg-a-read));
   background-image: var(--lg-sheen);
   -webkit-backdrop-filter: blur(14px) saturate(var(--lg-sat)) brightness(var(--lg-bri));
@@ -149,7 +149,7 @@
   box-shadow: inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.4), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.14), var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm);
   border: 0;
 }
-:root[data-theme='day']:not(.glass-lite) :is(.sg-card, .sn-card, .gp-panel, .gp-recap, .st-row) {
+:root[data-theme='day']:not(.glass-lite) :is(.sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .psn-card) {
   box-shadow: inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.95), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.5), var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm);
 }
 /* the unmanaged rim (before the first measure, or if the manager is absent): the old ring, now a hairline lit top left */
@@ -184,7 +184,7 @@ html.glass-lite .chip:active, html.glass-lite .btn:active, html.glass-lite .seg:
 
 /* ---------- flat (html.glass-lite: TVs and low-end): the same fills as before, no blur, no filter, nothing from the manager ---------- */
 html.glass-lite .chip:not(.on), html.glass-lite .btn:not(.btn-primary):not(.btn-capsule), html.glass-lite .sg-rail, html.glass-lite .sg-seg, html.glass-lite .gp-seg,
-html.glass-lite .sg-card, html.glass-lite .sn-card, html.glass-lite .gp-panel, html.glass-lite .gp-recap, html.glass-lite .st-row, html.glass-lite .modal, html.glass-lite .toast, html.glass-lite .tabbar,
+html.glass-lite .sg-card, html.glass-lite .sn-card, html.glass-lite .gp-panel, html.glass-lite .gp-recap, html.glass-lite .st-row, html.glass-lite .psn-card, html.glass-lite .modal, html.glass-lite .toast, html.glass-lite .tabbar,
 html.glass-lite .actions-menu, html.glass-lite .season-menu, html.glass-lite .top-search-sheet, html.glass-lite .reauth-sheet, html.glass-lite .program-sheet {
   /* glass-lite = opaque tinted glass: no blur, no filter; the same sheen, rim and chromatic edge as the full tiers, drawn with plain gradients and inset shadows (cheap) */
   border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--lg-sheen), var(--lg-flat-fill);
@@ -206,7 +206,7 @@ html.glass-lite .reauth-sheet, html.glass-lite .program-sheet {
 /* (these two were never in the flat list: they keep their round-21 look in lite) */
 html.glass-lite .sg-day:not(.on), html.glass-lite .vol-track-wrap { background: var(--lg-body); box-shadow: var(--lg-spec); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); border: 0; }
 @media (prefers-reduced-transparency: reduce) {
-  :root :is(.glass, .tabbar, .phonebar, .route-back, .page-find, .vp-back, .vp-bottom, .vp-strip, .vp-panel, .mv-audio, .vol-track-wrap, .modal, .toast, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet),
+  :root :is(.glass, .tabbar, .phonebar, .route-back, .page-find, .vp-back, .vp-bottom, .vp-strip, .vp-panel, .mv-audio, .vol-track-wrap, .modal, .toast, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek),
   :root :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-rail, .sg-seg, .gp-seg, .glass-seg, .sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .sg-day:not(.on)) {
     -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: var(--lg-solid) !important;
   }

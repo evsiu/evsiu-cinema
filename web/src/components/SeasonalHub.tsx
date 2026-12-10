@@ -10,6 +10,7 @@ import { useApp } from '../app/context';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { useSubtiles } from './useSubtiles';
 import { TitleGrid } from './cards';
+import { MoreOnScroll } from './MoreOnScroll';
 import { Art } from './art';
 import { CollectionCover, hueOf } from './CollectionCover';
 import { ListHead, PillLane } from './ListHead';
@@ -99,7 +100,7 @@ export function CuratedCollectionPage() {
   const [state, setState] = useState<{ row: Row | null; loading: boolean; error?: string; hasMore?: boolean; more?: boolean }>({ row: null, loading: true });
   const [attempt, setAttempt] = useState(0);
   const [find, setFind] = useState('');
-  // the whole collection, not a sample: the first read is PAGE titles; "Show more" asks for PAGE more until the list runs out (the server says hasMore)
+  // the whole collection, not a sample: the first read is PAGE titles; nearing the end asks for PAGE more until the list runs out (the server says hasMore)
   const PAGE = 120;
   const [limit, setLimit] = useState(PAGE);
   useEffect(() => setLimit(PAGE), [def?.id, override, profile?.id]);
@@ -219,13 +220,7 @@ export function CuratedCollectionPage() {
           ) : (
             <TitleGrid items={shown} focusPrefix="CURATED" empty="Nothing in this collection matches." />
           )}
-          {state.hasMore && !find && (
-            <FocusSection focusKey="CURATED-showmore" className="cp-showmore" row>
-              <Focusable className="btn btn-pill" focusKey="CURATED-showmore-btn" onEnter={() => !state.more && setLimit((l) => l + PAGE)} testId="curated-show-more">
-                {state.more ? 'Loading more…' : 'Show more'}
-              </Focusable>
-            </FocusSection>
-          )}
+          {state.hasMore && !find && !state.more && <MoreOnScroll key={limit} testId="curated-more-sentinel" onNear={() => setLimit((l) => l + PAGE)} />}
           {siblings.length > 0 && !find && (
             <FocusSection focusKey="CURATED-more" className="cp-more" testId="curated-more">
               <div className="row-head"><h2 className="row-title">More in {GROUPS.find((g) => g.id === def.group)?.title}</h2></div>

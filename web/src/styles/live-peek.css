@@ -1,0 +1,85 @@
+/* Live guide: the programme card (GuidePeek in pages/live.tsx). It floats beside the programme it is about, after the D-pad cursor (or the
+   mouse) has rested on it, and replaced the strip that ran under the whole guide (10 Dec 2026). The material is the app's READING glass
+   (glass.css lists .guide-peek with the sheets: clear tint, 7 px blur, tone curve, rim; glass/manager.ts gives it a lens in Chromium);
+   on TVs (html.glass-lite) a flat tinted plate with the same sheen and rim, no blur. Only opacity and transform animate. */
+.guide-peek {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.85rem 1.1rem 0.95rem;
+  border-radius: 1.15rem;
+  color: var(--ink);
+  pointer-events: none;
+  width: max-content;
+  /* it sits on the guide's own text, not on art: a denser tint and a softer blur than a sheet, so the cells behind turn to quiet shapes */
+  --gl-def: 0.62;
+  --gl-blur: 14px;
+  animation: gpk-in 0.2s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+.guide-peek.above {
+  animation-name: gpk-in-up;
+}
+@keyframes gpk-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes gpk-in-up {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.gpk-title {
+  font-family: var(--font-display);
+  font-weight: 300;
+  font-size: 1.25rem;
+  line-height: 1.2;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.gpk-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  font-weight: 400;
+  color: var(--ink1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gpk-ov {
+  margin-top: 0.15rem;
+  font-size: 0.92rem;
+  font-weight: 400;
+  line-height: 1.42;
+  color: var(--ink1);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+html.layout-tv .guide-peek {
+  padding: 1rem 1.3rem 1.1rem;
+  border-radius: 1.4rem;
+}
+html.layout-tv .gpk-title { font-size: max(var(--tv-dat), 1.25rem) !important; }
+html.layout-tv .gpk-meta { font-size: max(var(--tv-lab), 0.9rem) !important; }
+html.layout-tv .gpk-ov { font-size: max(var(--tv-lab), 0.92rem) !important; }
+/* TVs and low-end devices: no backdrop blur, so the tint carries legibility over the cells behind (the card sits on busy text, not art) */
+html.glass-lite .guide-peek {
+  background: var(--lg-sheen), rgba(24, 26, 34, 0.96);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 0 0 1px rgba(255, 255, 255, 0.08), var(--lg-chroma), 0 18px 40px -12px rgba(0, 0, 0, 0.75);
+  text-shadow: none;
+}
+:root[data-theme='day'].glass-lite .guide-peek {
+  background: var(--lg-sheen), rgba(248, 245, 239, 0.96);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(30, 30, 40, 0.08), 0 18px 40px -14px rgba(30, 30, 40, 0.3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-peek { animation: none; }
+}

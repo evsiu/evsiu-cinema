@@ -11,6 +11,7 @@ import { isSportsLive } from '../../../shared/sports-ads';
 import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref, yourLanguage } from '../../../shared/title-prefs';
 import { startSubtitleTrack, subtitleLangFor } from '../../../shared/subtitle-pick';
 import { lang2, lang3 } from '../../../shared/quality/audio';
+import { audioWarmUrls } from '../../../shared/audio-warm';
 import { enableNativeAudio, hlsJsAudioOrdinal, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
 import { readVolume } from './watchControls';
 import type Hls from 'hls.js';
@@ -2477,6 +2478,14 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (!eff.autoSubs || !language) return;
     setSub(startSubtitleTrack(session.subtitleTracks, subtitleLangFor(eff, settingsRef.current, language, session.originalLanguage), language));
   };
+  // the audio menu opened: the server starts the other languages at the playhead, so a pick plays at once (shared/audio-warm.ts)
+  useEffect(() => {
+    if ((panel !== 'audio' && panel !== 'tracks') || session.protocol !== 'hls' || session.live) return;
+    const urls = audioWarmUrls(new URL(session.url, location.href).href, session.audioTracks.filter((a) => !a.dup).map((a) => a.index), audio, video.current?.currentTime ?? 0);
+    for (const u of urls) void fetch(u, { credentials: 'same-origin' }).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panel]);
+
   const switchAudio = async (index: number) => {
     closeSoon();
     // the track that is already playing: nothing to reload

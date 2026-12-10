@@ -15,7 +15,7 @@ const desktop = VPS[2]!;
 
 test.describe.configure({ mode: 'serial' });
 
-test('actor-director: roles in the header, chips with counts, directing chip filters, library vs everything', async ({ page }) => {
+test('actor-director: roles in the header, chips with counts, directing chip filters, everything by default vs library', async ({ page }) => {
   await signIn(page, desktop);
   await page.goto('/person/p-idris');
   await expect(page.getByTestId('person-page')).toBeVisible();
@@ -27,6 +27,11 @@ test('actor-director: roles in the header, chips with counts, directing chip fil
   await expect(page.getByTestId('role-chip-writing')).toBeVisible();
   await expect(page.getByTestId('role-chip-voice')).toHaveCount(0); // only roles the person has
   await expect(page.getByTestId('person-known-for')).toBeVisible();
+  // everything they've done is the default: Nadia (directed by him, not on the NAS) is there; In your library narrows it
+  await expect(page.getByTestId('person-scope-all')).toHaveClass(/active/);
+  await expect(page.getByTestId('card-m-nadia')).toBeVisible();
+  await page.getByTestId('person-scope-lib').click();
+  await expect(page).toHaveURL(/lib=1/);
   const libCount = await page.getByTestId('person-grid').locator('[data-testid^="card-"]').count();
   await page.getByTestId('role-chip-directing').click();
   const dir = page.getByTestId('person-grid').locator('[data-testid^="card-"]');
@@ -36,11 +41,14 @@ test('actor-director: roles in the header, chips with counts, directing chip fil
   await expect(page.getByTestId('person-grid')).not.toContainText('Cedar & Salt');
   await expect(page).toHaveURL(/role=directing/);
   await shot(page, 'actor-director-directing');
-  // Nadia is directed by him but is not on the NAS: only under "Everything"
+  // Nadia is directed by him but is not on the NAS: not in the library view, back under "Everything"
   await expect(page.getByTestId('card-m-nadia')).toHaveCount(0);
   await page.getByTestId('person-scope-all').click();
   await expect(page.getByTestId('card-m-nadia')).toBeVisible();
-  await expect(page).toHaveURL(/all=1/);
+  await expect(page).not.toHaveURL(/lib=1/);
+  // a fresh open is everything again
+  await page.goto('/person/p-idris');
+  await expect(page.getByTestId('person-scope-all')).toHaveClass(/active/);
 });
 
 test('deep link from a title page: tapping the director opens the person on Directing', async ({ page }) => {
@@ -86,7 +94,7 @@ test('a person with nothing in the library opens on everything, and says so; sor
   await expect(page.getByTestId('person-grid').locator('[data-testid^="card-"]').first()).toBeVisible();
   const first = () => page.getByTestId('person-grid').locator('[data-testid^="card-"]').first().getAttribute('data-testid');
   const newest = await first();
-  await page.getByTestId('person-sort').click(); // Library first -> Newest
+  await expect(page.getByTestId('person-sort')).toContainText('Newest');
   await page.getByTestId('person-sort').click(); // Oldest
   await expect(page.getByTestId('person-sort')).toContainText('Oldest');
   await expect.poll(first).not.toBe(newest);
@@ -150,9 +158,9 @@ test('D-pad: every chip and the first tile are reachable from the first focus, o
   const press = async (k: string) => (await page.keyboard.press(k), await page.waitForTimeout(120), focusId());
   // from wherever the page puts focus, walk Down until the scope chips; then Down to the role chips and sweep them with Right
   let at = await focusId();
-  for (let i = 0; i < 12 && at !== 'person-scope-lib'; i++) at = await press('ArrowDown');
-  expect(at).toBe('person-scope-lib');
-  expect(await press('ArrowRight')).toBe('person-scope-all');
+  for (let i = 0; i < 12 && at !== 'person-scope-all'; i++) at = await press('ArrowDown');
+  expect(at).toBe('person-scope-all');
+  expect(await press('ArrowRight')).toBe('person-scope-lib');
   at = await press('ArrowDown');
   expect(at.startsWith('role-chip-')).toBe(true);
   const wanted = await page.locator('[data-testid^="role-chip-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!));

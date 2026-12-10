@@ -25,6 +25,7 @@ import { VolumeControl } from './Volume';
 import { focalOf } from '../art/fit';
 import { artRaw, measureWidth, sizedUrl } from './art';
 import { logoWidth, warmPicture } from '../art/reveal';
+import { measureShade } from '../art/heroShade';
 
 /** the title's own focal point (when its picture has one) as CSS variables, so the still, the Ken Burns layer and the trailer all crop around it */
 const focalVars = (img: TitleSummary['backdrop'] | undefined) => {
@@ -231,6 +232,38 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       cancelAnimationFrame(raf);
     };
   }, []);
+
+  // the text shade follows the picture (art/heroShade.ts): once this slide's picture has decoded, the part under the copy is read once, when
+  // the page is idle, and --hero-shade set on the hero (one style write per slide; the CSS fades the shade to it)
+  const shadeFor = items[i]?.id;
+  useEffect(() => {
+    const host = root.current;
+    const img = art.current?.querySelector<HTMLImageElement>('.hero-img.in');
+    if (!host || !img) return;
+    let off = false;
+    let tm: ReturnType<typeof setTimeout> | undefined;
+    const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    const measure = () => {
+      if (off) return;
+      const copy = host.querySelector('.hero-content');
+      const v = copy ? measureShade(img, copy) : undefined;
+      if (v !== undefined) host.style.setProperty('--hero-shade', String(v));
+      else host.style.removeProperty('--hero-shade');
+    };
+    const later = () => {
+      if (off) return;
+      // after the crossfade has started, and off the frame that shows the new slide
+      tm = setTimeout(() => (ric ? ric(measure, { timeout: 1500 }) : measure()), 120);
+    };
+    const ready = () => img.complete && img.naturalWidth > 0;
+    if (ready()) later();
+    img.addEventListener('load', later);
+    return () => {
+      off = true;
+      clearTimeout(tm);
+      img.removeEventListener('load', later);
+    };
+  }, [shadeFor, pp]);
 
   // round 11: the preview starts on its own 1.8 s after the hero shows (no focus dwell needed), unless focus is down in
   // the rows; hover / focus coming back restarts it after 1.2 s

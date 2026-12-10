@@ -3,6 +3,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isOnNas } from '../../../shared/filters';
 import { useApp, useData } from '../app/context';
 import { FxArt, PosterCard, titlePath } from '../components/cards';
+import { ArtWash } from '../components/ArtWash';
+import { MoreOnScroll } from '../components/MoreOnScroll';
 import { Art, AvailabilityMark, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import { lifeLine } from '../../../shared/facts';
@@ -48,11 +50,8 @@ function PersonView({ p }: { p: Person }) {
   const inLib = (t: TitleSummary) => libTitles.has(t.id);
 
   const roleParam = parseRoleParam(params.get('role'));
-  // scope: the NAS by default; everything when asked (?all=1), when the person has nothing on the NAS, or when the deep-linked role only exists off the NAS
-  const [everything, setEverything] = useState(() => {
-    if (params.get('all') === '1' || !lib.length) return true;
-    return !!roleParam && !lib.some((c) => c.cls.chip === roleParam) && all.some((c) => c.cls.chip === roleParam);
-  });
+  // scope: everything they've done by default; only the NAS when asked (?lib=1) and they have something there
+  const [everything, setEverything] = useState(() => params.get('lib') !== '1' || !lib.length);
   const scope = everything ? all : lib;
   const life: PersonLife = useMemo(() => ({ birthday: p.birthday, deathday: p.deathday }), [p.birthday, p.deathday]);
   const header = useMemo(() => summarizePerson(all, p.knownFor, life), [all, p.knownFor, life]);
@@ -61,7 +60,7 @@ function PersonView({ p }: { p: Person }) {
   const chips = useMemo(() => (headChip ? [headChip, ...scoped.chips.filter((c) => c.key !== headChip.key)] : scoped.chips), [scoped, headChip]);
 
   const [chip, setChip] = useState<RoleChip | 'all'>(() => (roleParam && (everything ? all : lib).some((c) => c.cls.chip === roleParam) ? roleParam : 'all'));
-  const [sort, setSort] = useState<CreditSort>(() => (everything ? 'library' : 'newest'));
+  const [sort, setSort] = useState<CreditSort>('newest');
   const [kind, setKind] = useState<'movie' | 'show' | undefined>();
   const [decade, setDecade] = useState<number | undefined>();
   const [genre, setGenre] = useState<string | undefined>();
@@ -75,8 +74,9 @@ function PersonView({ p }: { p: Person }) {
     const q = new URLSearchParams(params);
     if (nextChip === 'all') q.delete('role');
     else q.set('role', nextChip);
-    if (nextAll) q.set('all', '1');
-    else q.delete('all');
+    q.delete('all');
+    if (nextAll) q.delete('lib');
+    else q.set('lib', '1');
     setParams(q, { replace: true });
   };
   const pickChip = (k: RoleChip | 'all') => {
@@ -87,7 +87,6 @@ function PersonView({ p }: { p: Person }) {
   const pickScope = (all_: boolean) => {
     setEverything(all_);
     setLimit(PAGE);
-    setSort(all_ ? 'library' : 'newest');
     const have = (all_ ? all : lib).some((c) => chip === 'all' || c.cls.chip === chip);
     const nextChip = have ? chip : 'all';
     setChip(nextChip);
@@ -108,6 +107,8 @@ function PersonView({ p }: { p: Person }) {
   }, [scope]);
 
   const kf = useMemo(() => knownFor(scope.filter((c) => c.cls.label !== 'Thanks' && c.cls.label !== 'Archive footage'), 8), [scope]);
+  // the page's backdrop: the art of what they are best known for (released work, any scope), like a title page's hero
+  const backdrop = useMemo(() => (knownFor(all.filter((c) => c.cls.label !== 'Thanks' && c.cls.label !== 'Archive footage'), 6).find((c) => c.title.backdrop?.kind === 'url') ?? knownFor(all, 1)[0])?.title.backdrop, [all]);
   const mine = useMemo(() => {
     const seen = new Set<string>();
     return all.filter((c) => (c.title.user?.inMyList || c.title.user?.played || (c.title.user?.progress ?? 0) > 0) && !seen.has(c.title.id) && (seen.add(c.title.id), true)).slice(0, 12);
@@ -123,7 +124,7 @@ function PersonView({ p }: { p: Person }) {
     };
   }, [p.id, source]);
 
-  useInitialFocus(roleParam && chip === roleParam ? `PS-ROLE-${chip}` : kf.length ? 'PS-KF-0' : 'PS-SCOPE-lib', [p.id]);
+  useInitialFocus(roleParam && chip === roleParam ? `PS-ROLE-${chip}` : kf.length ? 'PS-KF-0' : 'PS-SCOPE-all', [p.id]);
 
   const sortName = SORTS.find((s) => s.key === sort)!.name;
   const nextOf = <T,>(list: T[], cur: T | undefined): T | undefined => (cur === undefined ? list[0] : list[list.indexOf(cur) + 1]);
@@ -147,6 +148,14 @@ function PersonView({ p }: { p: Person }) {
   let flat = 0;
   return (
     <div className="page person-page psn" data-testid="person-page">
+      {backdrop && (
+        <div className="title-backdrop psn-backdrop" aria-hidden="true" data-testid="person-backdrop">
+          <Art image={backdrop} eager fb="backdrop" />
+          <ArtWash image={backdrop} />
+          <div className="scrim-left" />
+          <div className="scrim-bottom" />
+        </div>
+      )}
       <header className="psn-head">
         <span className="person-photo xl">
           <Art image={p.photo} alt={p.name} eager fb="person" />
@@ -175,17 +184,19 @@ function PersonView({ p }: { p: Person }) {
               {p.homepage && <a href={p.homepage} target="_blank" rel="noopener noreferrer">Website</a>}
             </p>
           )}
-          <p className="muted psn-stats" data-testid="person-stats">
-            {new Set(all.map((c) => c.title.id)).size} titles · {new Set(lib.map((c) => c.title.id)).size} in your library{header.years ? ` · active ${header.years[0]}${header.years[1] !== header.years[0] ? `–${header.years[1]}` : ''}` : ''}{header.upcoming ? ` · ${header.upcoming} upcoming` : ''}
-          </p>
-          {header.roles.length > 1 && (
-            <p className="psn-tags" data-testid="person-role-tags">
-              {header.roles.map((r) => (
-                <span key={r.label} className="psn-tag">{r.label} <b>{r.count}</b></span>
-              ))}
+          <div className="psn-card" data-testid="person-card">
+            <p className="muted psn-stats" data-testid="person-stats">
+              {new Set(all.map((c) => c.title.id)).size} titles · {new Set(lib.map((c) => c.title.id)).size} in your library{header.years ? ` · active ${header.years[0]}${header.years[1] !== header.years[0] ? `–${header.years[1]}` : ''}` : ''}{header.upcoming ? ` · ${header.upcoming} upcoming` : ''}
             </p>
-          )}
-          {header.years && header.years[1] > header.years[0] && <Timeline credits={all.filter((c) => countsAsActive(c, life))} years={header.years} roles={header.roles.filter((r) => r.label !== 'Thanks' && r.label !== 'Archive footage').slice(0, 4).map((r) => r.label)} />}
+            {header.roles.length > 1 && (
+              <p className="psn-tags" data-testid="person-role-tags">
+                {header.roles.map((r) => (
+                  <span key={r.label} className="psn-tag">{r.label} <b>{r.count}</b></span>
+                ))}
+              </p>
+            )}
+            {header.years && header.years[1] > header.years[0] && <Timeline credits={all.filter((c) => countsAsActive(c, life))} years={header.years} roles={header.roles.filter((r) => r.label !== 'Thanks' && r.label !== 'Archive footage').slice(0, 4).map((r) => r.label)} />}
+          </div>
         </div>
       </header>
 
@@ -231,11 +242,11 @@ function PersonView({ p }: { p: Person }) {
         <div className="row-head"><h2 className="row-title">Filmography <span className="count">{shown.length}</span></h2></div>
         {!lib.length && <p className="muted psn-note" data-testid="person-nolib">None of {p.name}’s work is in your library yet. Open a title to get it.</p>}
         <FocusSection focusKey="PS-SCOPE" className="psn-bar" row testId="person-scope">
-          <Focusable className={`chip${!everything ? ' active' : ''}`} focusKey="PS-SCOPE-lib" onEnter={() => pickScope(false)} disabled={!lib.length} selected={!everything} testId="person-scope-lib">
-            In your library <span className="muted psn-n">{new Set(lib.map((c) => c.title.id)).size}</span>
-          </Focusable>
           <Focusable className={`chip${everything ? ' active' : ''}`} focusKey="PS-SCOPE-all" onEnter={() => pickScope(true)} selected={everything} testId="person-scope-all">
             Everything they’ve done <span className="muted psn-n">{new Set(all.map((c) => c.title.id)).size}</span>
+          </Focusable>
+          <Focusable className={`chip${!everything ? ' active' : ''}`} focusKey="PS-SCOPE-lib" onEnter={() => pickScope(false)} disabled={!lib.length} selected={!everything} testId="person-scope-lib">
+            In your library <span className="muted psn-n">{new Set(lib.map((c) => c.title.id)).size}</span>
           </Focusable>
         </FocusSection>
         <FocusSection focusKey="PS-ROLES" className="psn-bar" row testId="person-role-chips" ariaLabel="Roles">
@@ -309,11 +320,7 @@ function PersonView({ p }: { p: Person }) {
                 })}
               </GroupBlock>
             ))}
-            {shown.length > limit && (
-              <Focusable className="btn btn-pill psn-showmore" focusKey="PS-MORE-CREDITS" onEnter={() => setLimit((n) => n + PAGE)} testId="person-show-more">
-                Show more <span className="muted psn-n">{shown.length - limit} left</span>
-              </Focusable>
-            )}
+            {shown.length > limit && <MoreOnScroll key={limit} testId="person-more-sentinel" onNear={() => setLimit((n) => n + PAGE)} />}
           </FocusSection>
         )}
       </section>

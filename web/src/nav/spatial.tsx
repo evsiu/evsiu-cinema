@@ -113,6 +113,14 @@ export function setFocus(key: string, details?: Parameters<typeof engineSetFocus
 const arrowFns = new Map<string, ((dir: Dir) => boolean | void) & { own?: () => boolean }>();
 /** the last move, for "back the way you came" (the remembered column is only a tiebreak) */
 let lastArrowAt = -1e9;
+/** A press that waited this long for a busy screen before it was made is "queued": the person pressed while the screen lagged behind. */
+const QUEUED_MS = 250;
+/** Whether the arrow press being handled is a fresh one: a distinct press made at once (or after a short wait), not an auto-repeat of a held key
+ *  and not a press that sat in the queue while a slow screen caught up. Held and queued presses never leave a region by its edge (the guide's
+ *  edges, the page's first row up to the top bar): on the Fire TV (10 Dec 2026, 0.6-0.9 s per key on Live) presses queued while the guide
+ *  lagged ran out of the guide's top and on through the header to the top bar. One more press, once the screen has caught up, leaves. */
+let pressFresh = true;
+export const arrowPressFresh = (): boolean => pressFresh;
 let lastMove: { from: string; to: string; dir: Dir } | null = null;
 
 function elementOf(key: string): HTMLElement | null {
@@ -247,7 +255,7 @@ function release(token: number): void {
   // a press that has waited far too long is stale (the person has moved on): it is not replayed late
   let p = pending.shift();
   while (p && performance.now() - p.timeStamp > PENDING_MAX_MS) p = pending.shift();
-  if (p) onArrowKey(p);
+  if (p) onArrowKey(p, performance.now() - p.timeStamp > QUEUED_MS);
 }
 /** OK: make every waiting move now, in order, so OK presses the control those moves end on */
 function flushPending(): void {
@@ -318,12 +326,13 @@ function noteHold(): void {
   }, 250);
 }
 
-function onArrowKey(e: KeyboardEvent): void {
+function onArrowKey(e: KeyboardEvent, queued = false): void {
   const dir = dirOfKey(e);
   if (!dir) return;
   e.preventDefault();
   e.stopPropagation();
   if (e.repeat) noteHold();
+  if (!busy) pressFresh = !e.repeat && !queued;
   if (busy) {
     // a repeat is simply dropped (the next one will find the screen caught up); a distinct press waits its turn
     if (!e.repeat && pending.length < PENDING_MAX) pending.push(e);
@@ -354,7 +363,8 @@ function onArrowKey(e: KeyboardEvent): void {
     }
   }
   const to = nextFocusKey(cur, dir, true);
-  if (!to) {
+  // a held or queued press stops at the page's edge: only a fresh press goes on into the top bar
+  if (!to || (!pressFresh && isChrome(to) && !isChrome(cur))) {
     lock(lastArrowAt);
     return;
   }

@@ -3,7 +3,7 @@
 // Source-agnostic: whatever Jellyfin's Live TV has — antenna channels through an HDHomeRun, free streaming channels
 // from an M3U playlist — with its XMLTV / Schedules Direct guide and DVR timers.
 import '../styles/sports.css';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { createWarmScheduler, type WarmScheduler } from '../../../shared/live/warm';
 import { guideWindow, moveFocus, programBox, programIndexAt, programsBetween, SLOT_MS, visibleRows, type GuideFocus } from '../../../shared/live/guide';
@@ -19,9 +19,10 @@ import { LivePreviewStrip } from '../components/LivePreviewStrip';
 import { matchesAll, PageFind } from '../components/PageFind';
 import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
 import { Art, EmptyState, ErrorNote, Modal, ProgressBar, Spinner } from '../components/ui';
-import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
+import { arrowPressFresh, Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import { useSubtiles } from '../components/useSubtiles';
 import '../styles/round5.css';
+import '../styles/live-peek.css';
 import { hasRemembered, rememberedUi, usePageState, useUiEcho } from '../nav/restore';
 import { isPhone, isTvLayout } from '../app/layout';
 
@@ -220,7 +221,21 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
   }, [channels.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const focused = channels[focus.row] ? channels[focus.row].programs[programIndexAt(channels[focus.row].programs, focus.t)] : undefined;
-  const focusedOv = useOverview(active ? focused : undefined);
+  // the programme card: the D-pad / keyboard cursor's programme once it has rested a moment, or (mouse) the cell the pointer rests on.
+  // Never while the cursor moves: a held key sweeping the rows shows no card and fetches no synopsis.
+  const restKey = active && focused ? `${focus.row}:${focused.id}` : null;
+  const [rested, setRested] = useState<string | null>(null);
+  useEffect(() => {
+    if (!restKey) return;
+    const t = setTimeout(() => setRested(restKey), PEEK_REST_MS);
+    return () => clearTimeout(t);
+  }, [restKey]);
+  const [hover, setHover] = useState<{ row: number; p: LiveProgram } | null>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
+  const kbd = typeof document !== 'undefined' && document.documentElement.classList.contains('kbd');
+  const peek = kbd && restKey && rested === restKey && focused ? { row: focus.row, p: focused } : !kbd ? hover : null;
+  const peekOv = useOverview(peek?.p, 0);
   // Hold-Select on the guide: the layer is about the focused programme cell (the host is the whole grid; `.gp.focused` is the anchor)
   const focusedCh = channels[focus.row];
   const hold = useSubtiles('guideCell', { ch: focusedCh as LiveChannel, p: focused as LiveProgram, openSheet: () => focused && focusedCh && (onSheet ?? onOpen)(focusedCh, focused), now }, focused ? `${focused.title}, ${focusedCh?.name ?? ''}` : 'Programme', { anchor: '.gp.focused' });
@@ -270,6 +285,9 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
       onArrow={(dir) => {
         const next = moveFocus(focus, dir as 'left' | 'right' | 'up' | 'down', channels, win);
         if (!next) {
+          // a held or queued press stops at the guide's edge (Fire TV, 10 Dec 2026: presses queued while the guide lagged ran on out of
+          // its top row to the top bar); a fresh press leaves it
+          if (!arrowPressFresh()) return false;
           setActive(false);
           return true; // edge: the sidebar (left) or the tabs (up) take focus
         }
@@ -320,6 +338,15 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
                         // a programme that began left of the view keeps its title readable next to the channel column
                         style={{ transform: `translateX(${x}px)`, width: Math.max(0, w - 4), paddingLeft: x < view.left ? `calc(0.75rem + ${Math.min(view.left - x, Math.max(0, w - 44))}px)` : undefined }}
                         data-testid={`prog-${p.id}`}
+                        onPointerEnter={(e) => {
+                          if (e.pointerType !== 'mouse') return;
+                          clearTimeout(hoverTimer.current);
+                          hoverTimer.current = setTimeout(() => setHover({ row: r, p }), PEEK_HOVER_MS);
+                        }}
+                        onPointerLeave={() => {
+                          clearTimeout(hoverTimer.current);
+                          setHover((h) => (h && h.p.id === p.id ? null : h));
+                        }}
                         onPointerDown={() => {
                           // a press-and-hold on a cell is about that cell
                           if (!on) {
@@ -353,24 +380,45 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
           </div>
         </div>
       </div>
-      {/* the programme details sit in their own strip under the guide (always there, so nothing shifts): never over a row, never clipped */}
-      <div className="guide2-detail" aria-live="polite" data-testid="guide-detail">
-        {focused && active ? (
-          <>
-            <span className="gd-title">{focused.title}</span>
-            <span className="muted mono">
-              {channels[focus.row].number} {channels[focus.row].name} · {hhmm(focused.start)} – {hhmm(focused.end)}
-              {focused.episode ? ` · ${focused.episode}` : ''}
-            </span>
-            {focusedOv && <span className="gd-ov">{focusedOv}</span>}
-          </>
-        ) : (
-          <span className="muted">Select a programme for its details</span>
-        )}
-      </div>
+      {peek && <GuidePeek p={peek.p} row={peek.row} ov={peekOv} g={g} view={view} win={win} />}
     </Focusable>
   );
 });
+
+/** how long the D-pad cursor rests on a programme before its card shows (a run of presses shows none) */
+const PEEK_REST_MS = 450;
+/** how long the mouse rests on a cell before its card shows */
+const PEEK_HOVER_MS = 500;
+
+/** The programme card: a small Liquid Glass card that floats beside the programme it is about (below its row, or above it near the
+ *  bottom of the guide), with the full title, the time, the episode and the synopsis. It replaced the strip that ran under the whole
+ *  guide (10 Dec 2026): the details now sit where the eye already is, and the guide keeps every row. Shown only when there is
+ *  something the cell itself cannot say (a synopsis or an episode name). */
+function GuidePeek({ p, row, ov, g, view, win }: { p: LiveProgram; row: number; ov: string | undefined; g: Geo; view: { top: number; left: number; w: number; h: number }; win: { start: number; end: number } }) {
+  if (!ov && !p.episode) return null;
+  const { x } = programBox(p, win.start, win.end, g.slotPx);
+  const cellL = g.chW + Math.max(x, view.left) - view.left;
+  const cellT = g.headH + row * g.rowH - view.top;
+  const tv = isTvLayout();
+  const width = Math.min(tv ? 560 : 440, view.w - g.chW - 24);
+  if (width < 200) return null;
+  // aligned with the programme's left edge; a programme near the right edge takes the card's right edge to the guide's instead
+  const x0 = Math.max(g.chW + 12, cellL);
+  const h: CSSProperties = x0 + width <= view.w - 12 ? { left: x0 } : { right: 12 };
+  // on the side of the row with more of the guide showing (below when equal)
+  const below = view.h - (cellT + g.rowH) >= cellT - g.headH;
+  const style: CSSProperties = below ? { ...h, maxWidth: width, top: cellT + g.rowH + 6 } : { ...h, maxWidth: width, bottom: view.h - cellT + 6 };
+  return (
+    <div className={`guide-peek ${below ? 'below' : 'above'}`} style={style} data-testid="guide-peek" aria-live="polite">
+      <span className="gpk-title">{p.title}</span>
+      <span className="gpk-meta">
+        {hhmm(p.start)} – {hhmm(p.end)}
+        {p.episode ? ` · ${p.episode}` : ''}
+      </span>
+      {ov && <span className="gpk-ov">{ov}</span>}
+    </div>
+  );
+}
 
 // ---------- programme sheet ----------
 function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: LiveProgram } | null; onClose: () => void; onChanged: () => void }) {
