@@ -168,7 +168,7 @@ describe('studio name matching', () => {
 describe('holiday tiles only hold the holiday', () => {
   const th = (id: string) => THEMES.find((t) => t.id === id)!;
   it('Hanukkah is the TMDB "hanukkah" keyword, never every title tagged "jewish" (The Delta Force, Licorice Pizza)', () => {
-    expect(th('hanukkah').keywords).toEqual(['hanukkah']);
+    expect(th('hanukkah').keywords).toEqual(['hanukkah', 'chanukah']); // one holiday, two TMDB spellings
     expect(th('hanukkah').weak).not.toContain('jewish');
   });
   it('no holiday reads a broad culture or season word as the holiday', () => {

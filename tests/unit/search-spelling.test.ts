@@ -353,6 +353,40 @@ describe('a title named exactly what was typed leads', () => {
       cacheDir: '/tmp/evsiu-search-spelling-test',
     };
     const pg = await new SearchService(ports).search(sess, { q: 'severance' });
-    expect(pg.items.map((t) => t.id).slice(0, 3)).toEqual(['tmdb-tv-95396', 'tmdb-movie-5072', 'tmdb-movie-1149246']);
+    // and the keyword list's film that holds none of the words (Nine to Forever) is not listed beside a well-known exact title at all
+    expect(pg.items.map((t) => t.id)).toEqual(['tmdb-tv-95396', 'tmdb-movie-5072']);
+  });
+});
+
+describe('a title stays on top while its last word is being typed', () => {
+  const tv = (id: number, name: string, popularity: number) => ({ id, mediaType: 'tv', name, overview: '', posterPath: '/p.jpg', voteCount: 500, popularity });
+  const run = async (q: string, results: unknown[]) => {
+    const cs = {
+      search: async () => page(results),
+      searchKeyword: async () => page([]),
+      searchCompany: async () => page([]),
+      discoverMovies: async () => page([]),
+      discoverTv: async () => page([]),
+    };
+    const ports: SearchPorts = {
+      jf: { libraryAll: async () => ({ items: [], total: 0, pages: 1, nonCatalog: 0 }) } as unknown as SearchPorts['jf'],
+      cs: () => cs as unknown as ReturnType<SearchPorts['cs']>,
+      tmdbIndex: async () => ({ has: () => true, get: () => undefined }) as unknown as Awaited<ReturnType<SearchPorts['tmdbIndex']>>,
+      mapSeerr: async (rs: (SeerrMovieResult | SeerrTvResult)[]) => rs.map((r) => ts(`tmdb-${r.mediaType}-${r.id}`, ('title' in r && r.title) || ('name' in r && (r as { name?: string }).name) || '', { kind: r.mediaType === 'tv' ? 'show' : 'movie', popularity: r.popularity })),
+      kidsSafe: async (_s, x) => x,
+      cacheDir: '/tmp/evsiu-search-typing-test',
+    };
+    return new SearchService(ports).search(sess, { q });
+  };
+  it('"the offic" and "the off" keep The Office first, with its card', async () => {
+    for (const q of ['the off', 'the offi', 'the offic', 'the office']) {
+      const pg = await run(q, [tv(1, 'The Off Season', 1.7), tv(2316, 'The Office', 437), mr(9, 'The Office Party', 2)]);
+      expect(pg.items[0]?.id, q).toBe('tmdb-tv-2316');
+      expect(pg.top?.type === 'title' && pg.top.title.id, q).toBe('tmdb-tv-2316');
+    }
+  });
+  it('never over a far better-known title that holds the words as typed ("star" is not Stargate)', async () => {
+    const pg = await run('star', [mr(11, 'Star Wars', 90), mr(2164, 'Stargate', 20)]);
+    expect(pg.items[0]?.id).toBe('tmdb-movie-11');
   });
 });

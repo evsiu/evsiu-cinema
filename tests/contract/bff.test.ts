@@ -179,8 +179,9 @@ describe('search: facets', () => {
     const n = fakes.calls.length;
     const r = (await app.inject({ method: 'GET', url: `/api/search/page?q=kdrama`, headers: H() })).json() as SearchPage;
     const qs = find(since(n), 'seerr', 'GET', /^\/api\/v1\/discover\/(movies|tv)$/).map((c) => c.query);
-    expect(qs).toContainEqual(expect.objectContaining({ genre: '18', language: 'ko', page: '1' }));
-    expect(qs.every((q) => q.language === 'ko' && q.genre === '18')).toBe(true);
+    // any scripted genre (Reply 1988 is filed as a comedy only), never reality or talk
+    expect(qs).toContainEqual(expect.objectContaining({ language: 'ko', page: '1' }));
+    expect(qs.every((q) => q.language === 'ko' && String(q.genre).split('|').includes('18') && !String(q.genre).split('|').includes('10764'))).toBe(true);
     expect(r.corrected).toBeUndefined();
     expect(r.interpretation).toBe('K-drama');
   });

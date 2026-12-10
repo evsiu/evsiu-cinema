@@ -9,12 +9,15 @@ const facets = (q: string) => {
 
 describe('parseIntent: regional shorthand', () => {
   it.each(['kdrama', 'k-drama', 'k drama', 'kdramas', 'K-Dramas', 'korean drama', 'korean dramas', 'korien drama', 'korean dramma'])('%s = Korean drama, series first', (q) => {
-    expect(facets(q)).toMatchObject({ strong: true, genres: ['drama'], origins: ['kr'], prefer: 'show', residual: '' });
+    // a K-drama is a Korean scripted series of any genre (Reply 1988 is filed as a comedy), never a reality or talk show
+    expect(facets(q)).toMatchObject({ strong: true, genres: [], origins: ['kr'], prefer: 'show', residual: '' });
+    expect(parseIntent(q).anyGenres).toEqual(expect.arrayContaining(['drama', 'comedy', 'crime']));
   });
   it.each([
     ['jdrama', 'jp'], ['j-drama', 'jp'], ['cdrama', 'cn'], ['c-drama', 'cn'], ['thai drama', 'th'], ['lakorn', 'th'], ['turkish drama', 'tr'], ['dizi', 'tr'], ['turkish dizi', 'tr'],
   ])('%s = drama series from %s', (q, o) => {
-    expect(facets(q)).toMatchObject({ strong: true, genres: ['drama'], origins: [o], prefer: 'show' });
+    expect(facets(q)).toMatchObject({ strong: true, genres: [], origins: [o], prefer: 'show' });
+    expect(parseIntent(q).anyGenres).toContain('drama');
   });
   it.each([
     ['bollywood', 'bollywood'], ['bolywood', 'bollywood'], ['tollywood', 'tollywood'], ['kollywood', 'kollywood'], ['nollywood', 'ng'], ['korean movies', 'kr'], ['kmovies', 'kr'], ['japanese films', 'jp'],
@@ -99,7 +102,8 @@ describe('satisfies', () => {
   const kd = parseIntent('kdrama');
   it('checks language, genre and kind by the title\'s own data', () => {
     expect(satisfies({ kind: 'show', year: 2019, genres: ['Drama', 'Comedy'], language: 'ko' }, kd)).toBe(true);
-    expect(satisfies({ kind: 'show', year: 2019, genres: ['Comedy'], language: 'ko' }, kd)).toBe(false);
+    expect(satisfies({ kind: 'show', year: 2019, genres: ['Comedy'], language: 'ko' }, kd)).toBe(true); // Reply 1988
+    expect(satisfies({ kind: 'show', year: 2019, genres: ['Reality'], language: 'ko' }, kd)).toBe(false);
     expect(satisfies({ kind: 'show', year: 2019, genres: ['Drama'], language: 'en' }, kd)).toBe(false);
     expect(satisfies({ kind: 'show', year: 2019, genres: ['Drama'], countries: ['KR'] }, kd)).toBe(true);
     expect(satisfies({ kind: 'show', year: 2019, genres: ['Drama'] }, kd)).toBe('unknown');

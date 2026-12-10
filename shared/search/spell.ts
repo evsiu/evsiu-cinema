@@ -27,6 +27,12 @@ const slip = (a: string, b: string): boolean => {
   const diff = [...a].map((c, i) => (c !== b[i] ? i : -1)).filter((i) => i >= 0);
   return diff.length === 2 && diff[1] === diff[0]! + 1 && a[diff[0]!] === b[diff[1]!] && a[diff[1]!] === b[diff[0]!];
 };
+/** spellings that sound alike: a word typed by ear ("incepshun" = inception, "fone" = phone) */
+const SOUNDS: [string, string][] = [
+  ['shun', 'tion'], ['shon', 'tion'], ['tion', 'sion'], ['sion', 'tion'], ['f', 'ph'], ['ph', 'f'], ['k', 'c'], ['c', 'k'], ['k', 'ck'], ['ck', 'k'],
+  ['kw', 'qu'], ['ks', 'x'], ['x', 'ks'], ['z', 's'], ['s', 'z'], ['ee', 'ea'], ['ea', 'ee'], ['oo', 'ou'], ['er', 'or'], ['or', 'er'], ['ar', 'er'],
+  ['i', 'y'], ['y', 'i'], ['j', 'g'], ['g', 'j'], ['ai', 'ay'], ['ay', 'ai'], ['u', 'oo'], ['nite', 'night'], ['lite', 'light'], ['thru', 'through'],
+];
 /** words a last word of one or two letters is far more often than the start of a longer one */
 const SHORT_WORDS = new Set(['a', 'i', 'of', 'to', 'in', 'on', 'at', 'an', 'me', 'my', 'up', 'it', 'us', 'be', 'do', 'go', 'no', 'so', 'or', 'by', 'we', 'he', 'is', 'as', 'ii', 'iv', 'vs']);
 /** the words of a title with a leading article off, joined: the key a whole query is compared to ("the dark night" -> "darknight") */
@@ -115,7 +121,9 @@ export class SpellDict {
     if (ws.length < 2 || !this.ph.size) return null;
     this.phBuild();
     const q = phraseKey(ws);
-    if (q.length < 5 || !/^[a-z0-9]+$/.test(q)) return null;
+    // four letters after an article are a title too ("the boyz" is a slip of The Boys)
+    const article = ws.length > 1 && ['the', 'a', 'an'].includes(ws[0]!);
+    if (q.length < (article ? 4 : 5) || !/^[a-z0-9]+$/.test(q)) return null;
     const self = (this.phBy!.get(`${q[0]}${q.length}`) ?? []).filter((e) => e[0] === q).reduce((m, e) => Math.max(m, e[2]), 0);
     const need = Math.max(REAL_WORD, self * RARE_RATIO);
     const k = q.length <= 7 ? 1 : 2;
@@ -244,13 +252,28 @@ export class SpellDict {
       const r = this.best(wd, have, KNOWN_RATIO);
       return r && !r.to.includes(' ') && slip(wd, r.to) ? r : null;
     }
-    const r = this.best(wd, have);
-    // a word still being typed ("interste", "oppenh"): the best-known word it begins, when that beats the typo fix
+    const r = this.best(wd, have) ?? this.sounds(wd);
+    // a word still being typed ("interste", "oppenh"): the best-known word it begins, when that beats the typo fix (a fix two letters
+    // away is a weaker guess than a word that starts with every letter typed: "interste" is "interstellar", not "interest")
     if (typing && wd.length >= 4) {
       const [pw, pn] = this.prefixBest(wd);
-      if (pn >= REAL_WORD && (!r || pn >= this.weight(r.to.split(' ')[0]!))) return { to: pw, known: true };
+      if (pn >= REAL_WORD && (!r || pn >= this.weight(r.to.split(' ')[0]!) || (wd.length >= 6 && editDistance(wd, r.to, 2) >= 2))) return { to: pw, known: true };
     }
     return r;
+  }
+
+  /** a word spelt the way it sounds ("incepshun", "fotograf", "kwest"): the real word one sound-alike spelling away */
+  private sounds(wd: string): { to: string; known: boolean } | null {
+    if (wd.length < 5) return null;
+    let best: [string, number] | null = null;
+    for (const [a, b] of SOUNDS) {
+      for (let i = wd.indexOf(a); i >= 0; i = wd.indexOf(a, i + 1)) {
+        const c = wd.slice(0, i) + b + wd.slice(i + a.length);
+        const w = this.weight(c);
+        if (w >= REAL_WORD && (!best || w > best[1])) best = [c, w];
+      }
+    }
+    return best ? { to: best[0], known: false } : null;
   }
 
   private best(wd: string, have: number, ratio = RARE_RATIO): { to: string; known: boolean } | null {
