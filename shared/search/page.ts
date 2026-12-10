@@ -65,6 +65,8 @@ export interface PageInput {
   frontIds?: Set<string>;
   /** a second tier right after them: titles that carry the words in their name */
   front2?: Set<string>;
+  /** keep the hits' own order (best known first) inside the front sets, not this week's popularity */
+  frontByScore?: boolean;
 }
 
 export function buildSearchPage(i: PageInput): SearchPage {
@@ -98,7 +100,7 @@ export function buildSearchPage(i: PageInput): SearchPage {
   if ((q.sort ?? 'relevance') === 'relevance') {
     for (const ids of [i.front2, i.frontIds]) {
       if (!ids?.size) continue;
-      const front = all.filter((h) => ids.has(h.doc.id)).sort((a, b) => Number(b.doc.library) - Number(a.doc.library) || (b.doc.popularity ?? 0) - (a.doc.popularity ?? 0));
+      const front = all.filter((h) => ids.has(h.doc.id)).sort((a, b) => Number(b.doc.library) - Number(a.doc.library) || (i.frontByScore ? 0 : (b.doc.popularity ?? 0) - (a.doc.popularity ?? 0)));
       if (front.length) all = [...front, ...all.filter((h) => !ids.has(h.doc.id))];
     }
   }
