@@ -16,6 +16,7 @@
 // Round 8, cold start: when a play starts and the end of the file is not local, the last `tailBytes` (MKV Cues + Tags)
 // are read at once, in parallel with the sequential read from the start. The player asks for the Cues right after the
 // header; without this the Cues fetch only begins then (one more Usenet round trip in series). See SIMULATION.md.
+import { byteAtSec, readCueIndex, type CueIndex } from './mkvcues';
 import { execFile } from 'node:child_process';
 import { open, realpath } from 'node:fs/promises';
 import { binPackets, planStart, ThroughputEstimator, type PlanDecision } from '../../../shared/quality/smartstart';
@@ -137,6 +138,8 @@ interface Job {
   startByte: number;
   offset: number;
   playedByte: number;
+  /** the same playhead in seconds. Kept, not worked back from playedByte: with the keyframe index that byte doesn't follow the average bitrate */
+  playedSec: number;
   est: ThroughputEstimator;
   bins: number[];
   probedToSec: number;
@@ -155,7 +158,21 @@ interface Job {
   filled: number;
   /** when the last progress report came (0 = none yet: the play's start counts) */
   reportedAt: number;
+  /** the file's keyframe index (MKV Cues): where a moment sits on disk; until it is read (or for other files) the average bitrate places it */
+  cues?: CueIndex;
   jumpedAt: number;
+}
+
+/** read `length` bytes at `offset` (short at the end of the file) */
+async function defaultReadBytes(path: string, offset: number, length: number): Promise<Buffer> {
+  const fh = await open(path, 'r');
+  try {
+    const buf = Buffer.alloc(length);
+    const { bytesRead } = await fh.read(buf, 0, length, offset);
+    return buf.subarray(0, bytesRead);
+  } finally {
+    await fh.close();
+  }
 }
 
 type Reader = (path: string, offset: number, length: number, signal: AbortSignal) => Promise<number>;
@@ -196,7 +213,7 @@ export class Warmer {
   private queue: Job[] = [];
   private mem: { readonly prefetch: boolean } | null = null;
 
-  constructor(private cfg: WarmConfig, private deps: { read?: Reader; probe?: Prober; now?: () => number } = {}) {}
+  constructor(private cfg: WarmConfig, private deps: { read?: Reader; probe?: Prober; now?: () => number; readBytes?: (path: string, offset: number, length: number) => Promise<Buffer> } = {}) {}
 
   /** resume windows already read (or being read) recently: "path@32MiB-bucket" → ms epoch, so a title that is focused again isn't re-read */
   private windows = new Map<string, number>();
@@ -272,7 +289,7 @@ export class Warmer {
     // bytes already local (RAM head store) are not read again: warming starts where they end
     const localEnd = startByte + Math.max(0, input.localBytes ?? 0);
     const job: Job = {
-      id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, est: new ThroughputEstimator(0.35, 256 * 1024),
+      id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, playedSec: input.startSec, est: new ThroughputEstimator(0.35, 256 * 1024),
       bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(), fillInflight: [], filled: 0, reportedAt: 0, jumpedAt: 0,
       ranges: localEnd > startByte ? [[startByte, Math.min(input.sizeBytes, localEnd)]] : [],
     };
@@ -284,10 +301,27 @@ export class Warmer {
       // the Cues: not subject to the job queue — the player blocks on them right after the header
       const tail = Math.min(this.cfg.tailBytes ?? 0, Math.max(0, input.sizeBytes - localEnd));
       if (tail > 0 && !input.tailLocal) void this.readTail(job, tail);
+      if (/\.(mkv|mka|webm)$/i.test(local)) void this.loadCues(job);
       this.queue.push(job);
       this.pump();
     }
     return this.status(id)!;
+  }
+
+  private async loadCues(job: Job): Promise<void> {
+    const readBytes = this.deps.readBytes ?? defaultReadBytes;
+    try {
+      const idx = await readCueIndex((off, len) => readBytes(job.local!, off, len), job.input.sizeBytes);
+      if (idx && !job.abort.signal.aborted) job.cues = idx;
+    } catch {
+      /* no index: the average bitrate keeps placing jumps */
+    }
+  }
+
+  /** the byte playback of `sec` reads first: the keyframe before it (Cues), else the average-bitrate estimate */
+  private byteOf(job: Job, sec: number): number {
+    if (job.cues) return byteAtSec(job.cues, sec);
+    return Math.floor(job.input.sizeBytes * (sec / Math.max(1, job.input.durationSec)));
   }
 
   private now(): number {
@@ -508,6 +542,11 @@ export class Warmer {
     }
   }
 
+  /** where the warmer places the playhead in the file (diagnostics, tests) */
+  playheadByte(id: string): number | undefined {
+    return this.jobs.get(id)?.playedByte;
+  }
+
   /** bytes the whole-title fill has read for a play (diagnostics, tests) */
   filledBytes(id: string): number {
     return this.jobs.get(id)?.filled ?? 0;
@@ -522,8 +561,7 @@ export class Warmer {
   requestAt(id: string, sec: number): void {
     const j = this.jobs.get(id);
     if (!j || !Number.isFinite(sec) || sec < 0) return;
-    const playedSec = (j.playedByte / Math.max(1, j.input.sizeBytes)) * j.input.durationSec;
-    const ahead = sec - playedSec;
+    const ahead = sec - j.playedSec;
     if (ahead >= -5 && ahead <= JUMP_AHEAD_SEC) return;
     this.position(id, sec);
   }
@@ -532,10 +570,11 @@ export class Warmer {
   position(id: string, positionSec: number): void {
     const j = this.jobs.get(id);
     if (!j) return;
-    const played = Math.floor(j.input.sizeBytes * (positionSec / Math.max(1, j.input.durationSec)));
+    const played = this.byteOf(j, positionSec);
     // forward progress never moves the playhead behind the start, but a real seek BACK before it must (the read-ahead follows it there)
     const before = j.playedByte;
     j.playedByte = Math.max(0, played);
+    j.playedSec = Math.max(0, positionSec);
     j.reportedAt = this.now();
     j.wake?.();
     const jumped = Math.abs(j.playedByte - before) > Math.max(48 * 1024 * 1024, ((j.input.avgMbps * 1e6) / 8) * 45);
