@@ -121,14 +121,13 @@ registerChunk('/profiles/', ProfileEditorPage.preload);
 registerChunk('/multiview', MultiviewPage.preload);
 
 export function prefetchChunks(): void {
-  // the screens most often opened next: Movies / TV, a title, the player, the misc pages (My List / Sports), search, settings
+  // the screens opened straight from Home's content: Movies / TV, a title, the player, search
   void KindPage.preload().catch(() => {});
   void TitlePage.preload().catch(() => {});
   void PlayerPage.preload().catch(() => {});
-  void MyListPage.preload().catch(() => {});
   void SearchPage.preload().catch(() => {});
-  void SettingsPage.preload().catch(() => {});
-  // Live TV, Browse, Person and the profile/invite screens load on a focus dwell or on demand (small chunks)
+  // My List / Sports (one chunk that brings the sports, live dock and guide code with ~10 stylesheets), Settings, Live TV, Browse, Person
+  // and the profile screens load on the 140 ms focus / hover dwell of their tab or link (data/pages.ts prefetchPage), not at every launch
 }
 
 // remembers where each page was left and restores it on Back / a tab return (nav/restore.ts); before the router makes its first navigation
