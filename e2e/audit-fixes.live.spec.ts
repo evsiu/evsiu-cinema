@@ -31,6 +31,9 @@ test('PIN pad: a password of unknown length submits with OK', async ({ page }) =
 test('an On-demand title page is not polled (it used to refetch every 3 s forever)', async ({ page }) => {
   await signIn(page);
   await patchTitle(page, 'tmdb-movie-900996', { id: 'tmdb-movie-900996', availability: { state: 'ondemand' }, lanes: undefined });
+  // the page open 5 s asks for the film (dwell fetch): answered here, so the shared live-fake BFF starts no real fetch that
+  // later tests see (live.spec's Ashfall then never showed "On demand" when it ran after this one in the same shard)
+  await page.route('**/api/request', (r) => r.fulfill({ json: { titleId: 'tmdb-movie-900996', availability: { state: 'ondemand' } } }));
   const hits: string[] = [];
   page.on('request', (r) => new URL(r.url()).pathname === '/api/title/movie/tmdb-movie-900996' && hits.push(r.url()));
   await page.goto('/title/movie/tmdb-movie-900996');
