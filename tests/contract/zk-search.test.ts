@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { BrowseResult, CatalogCoverage, SearchPage, SearchResults, ThemeList } from '../../shared/types';
+import type { AppStats, BrowseResult, CatalogCoverage, SearchPage, SearchResults, ThemeList } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
 import { IDS } from '../fixtures/jellyfin';
@@ -206,6 +206,17 @@ describe('admin catalog coverage', () => {
   it('is admin only', async () => {
     const r = await app.inject({ method: 'GET', url: '/api/diag/catalog-coverage', headers: H(kidsSid) });
     expect(r.statusCode).toBe(403);
+  });
+});
+describe('Settings > Stats', () => {
+  it('counts the library index (films, series) for every profile; no reach figure without TMDB + Prowlarr', async () => {
+    const st = await get<AppStats>('/api/stats');
+    expect(st.library.movies).toBeGreaterThanOrEqual(LIB_FILMS.length);
+    expect(st.library.shows).toBeGreaterThanOrEqual(LIB_SHOWS.length);
+    expect(st.reach).toBeNull();
+    expect(st.you.hours).toBeGreaterThanOrEqual(0);
+    const kids = await get<AppStats>('/api/stats', kidsSid);
+    expect(kids.library).toEqual(st.library);
   });
 });
 void CHRISTMAS_KEYWORD_ID;
