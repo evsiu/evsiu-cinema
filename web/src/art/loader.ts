@@ -33,7 +33,8 @@ export const TYPING_HOLD_MS = 450;
  * start as soon as typing pauses, so the final results look the same.
  */
 export function noteTyping(): void {
-  if (!isLowEnd()) return;
+  // TVs only: a phone's results are tapped, and pictures landing late under the finger shift the tile being tapped
+  if (!isTvClient()) return;
   typing = true;
   imageQueue.hold(true);
   clearTimeout(typingTimer);

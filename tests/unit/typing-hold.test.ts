@@ -5,7 +5,7 @@ async function loaderAs(tv: boolean) {
   vi.resetModules();
   const cls = tv ? 'layout-tv' : '';
   vi.stubGlobal('document', { documentElement: { className: cls, classList: { contains: (c: string) => c === cls } } });
-  vi.stubGlobal('navigator', { userAgent: 'test', deviceMemory: 8, hardwareConcurrency: 8 });
+  vi.stubGlobal('navigator', { userAgent: 'test', deviceMemory: 2, hardwareConcurrency: 4 });
   return import('../../web/src/art/loader');
 }
 
@@ -39,7 +39,7 @@ describe('noteTyping', () => {
     expect(started).toBeGreaterThan(0);
   });
 
-  it('a computer is not held (its decoder keeps up)', async () => {
+  it('a computer or phone is not held (its results are tapped / its decoder keeps up)', async () => {
     const l = await loaderAs(false);
     l.noteTyping();
     expect(l.imageQueue.isHeld).toBe(false);
