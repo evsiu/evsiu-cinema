@@ -181,7 +181,7 @@ export class Findable {
    * true: an indexer has it · false: none does · undefined: could not ask. `stats`: Settings > Stats' random sample (reach.ts) pays from
    * its own small allowance, so the rails' availability checks (often at their daily cap) never starve it and it never starves them.
    */
-  async check(t: Pick<TitleSummary, 'kind' | 'title' | 'year' | 'tmdbId'>, payer: 'findable' | 'stats' = 'findable'): Promise<boolean | undefined> {
+  async check(t: Pick<TitleSummary, 'kind' | 'title' | 'year' | 'tmdbId'>, payer: 'findable' | 'stats' = 'findable', statsCap?: number): Promise<boolean | undefined> {
     if (!this.cfg) return undefined;
     const key = `${t.kind}:${t.tmdbId ?? t.title}`;
     if (this.isUnreleased(key)) return undefined; // not out yet: nothing to ask, nothing to cache
@@ -193,7 +193,7 @@ export class Findable {
     const p = this.slot(async () => {
       // no enabled indexer = nobody to ask, which is not the same as "nobody has it": show the title
       if ((await this.enabledIndexers()) === 0) return undefined;
-      if (payer === 'findable' ? !this.budgetLeft() : !this.budget.peek('stats', 1, { at: this.now() }).ok) return undefined;
+      if (payer === 'findable' ? !this.budgetLeft() : !this.budget.peek('stats', 1, { cap: statsCap, at: this.now() }).ok) return undefined;
       // a real search is in flight: unanswered (shown, not cached), asked again later
       if (this.now() < this.holdUntil) return undefined;
       // Usenet indexers: one query at a time, at least 4 s apart — Prowlarr queues per indexer, and a burst of 8 delayed
@@ -213,7 +213,7 @@ export class Findable {
       // every indexer that was asked is backed off or disabled: asking Prowlarr with no indexer ids would search ALL of them
       if (this.indexers && this.indexers.enabled > 0 && this.indexers.ask.length === 0 && this.indexers.known) return undefined;
       // the real spend: refused (and the title shown) when the shared budget is short, below its 30 % reserve, or a person is waiting
-      if (!(payer === 'findable' ? this.budget.take('findable', 1, { cap: this.cap(), at: this.now() }) : this.budget.take('stats', 1, { at: this.now() })).ok) return undefined;
+      if (!(payer === 'findable' ? this.budget.take('findable', 1, { cap: this.cap(), at: this.now() }) : this.budget.take('stats', 1, { cap: statsCap, at: this.now() })).ok) return undefined;
       const qs = new URLSearchParams({ query: t.kind === 'movie' && t.year ? `${searchName(t.title)} ${t.year}` : searchName(t.title), type: t.kind === 'movie' ? 'movie' : 'tvsearch', categories: t.kind === 'movie' ? '2000' : '5000', limit: '60' });
       for (const id of this.indexers?.ask ?? []) qs.append('indexerIds', String(id));
       const r = await this.fetchImpl(`${this.cfg!.url}/api/v1/search?${qs}`, { headers: { 'X-Api-Key': this.cfg!.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });

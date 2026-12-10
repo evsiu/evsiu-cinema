@@ -264,10 +264,20 @@ html body .settings-page.settings-calm .stat-note {
 html.layout-tv body .settings-page.settings-calm .stat-big {
   font-size: 2.8rem;
 }
+/* phones: the rows stay rows, the figures get smaller */
 @media (max-width: 640px) {
   html body .settings-page.settings-calm .stat-tiles {
-    flex-direction: column;
     gap: 0.5rem;
+  }
+  html body .settings-page.settings-calm .stat-tile {
+    padding: 0.8rem 0.85rem 0.75rem;
+  }
+  html body .settings-page.settings-calm .stat-big {
+    font-size: 1.6rem;
+  }
+  html body .settings-page.settings-calm .stat-label {
+    white-space: normal;
+    line-height: 1.2;
   }
 }
 /* focus: the tile lifts like a Settings row (brighter plate, soft glow), no ring */
@@ -355,4 +365,17 @@ html.layout-tv .ad-preview-close { display: none; } /* Back closes it on a TV */
   border-radius: 50%;
   background: #ff453a;
   flex: 0 0 auto;
+}
+/* the three rows (on the NAS / you can get / you) sit apart by spacing alone */
+html body .settings-page.settings-calm .stat-tiles + .stat-tiles {
+  margin-top: 0.75rem;
+}
+/* one tile on its own row keeps a tile's width, not the whole row */
+html body .settings-page.settings-calm .stat-tiles > .stat-tile:only-child {
+  flex: 0 1 calc((100% - 1.5rem) / 3);
+}
+@media (max-width: 640px) {
+  html body .settings-page.settings-calm .stat-tiles > .stat-tile:only-child {
+    flex: 1 1 auto;
+  }
 }

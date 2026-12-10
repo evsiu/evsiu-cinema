@@ -1,5 +1,5 @@
-// Settings > Stats: three quiet glass tiles. Movies and shows that can be watched (on the NAS now, plus everything an indexer can
-// supply on demand, measured by the server's random sample: server/src/catalog/reach.ts) and this profile's own watching.
+// Settings > Stats: quiet glass tiles in three short rows. What is on the NAS now, everything that can be got on demand (an estimate
+// from the server's random sample, server/src/catalog/reach.ts; "Counting" until it can say something) and this profile's watching.
 // One cheap GET when Settings opens; the server answers from memory.
 import { useEffect, useState } from 'react';
 import type { AppStats, CinemaSource, ReachEstimate } from '../../../shared/types';
@@ -12,17 +12,24 @@ export function roundEstimate(n: number): number {
 }
 const plural = (n: number, one: string) => `${fmt(n)} ${one}${n === 1 ? '' : 's'}`;
 
-function Tile({ k, big, label, sub }: { k: string; big: string; label: string; sub: string }) {
+function Tile({ k, big, label, sub }: { k: string; big: string; label: string; sub?: string }) {
   return (
-    <Focusable focusKey={`STATS-${k}`} className="stat-tile" testId={`stat-${k}`} label={`${label}: ${big}. ${sub}`}>
+    <Focusable focusKey={`STATS-${k}`} className="stat-tile" testId={`stat-${k}`} label={`${label}: ${big}${sub ? `. ${sub}` : ''}`}>
       <span className="stat-big">{big}</span>
       <span className="stat-label">{label}</span>
-      <span className="stat-sub">{sub}</span>
+      {sub && <span className="stat-sub">{sub}</span>}
     </Focusable>
   );
 }
 
-const reachBig = (r: ReachEstimate | undefined, onNas: number) => (r?.ready ? `≈ ${fmt(roundEstimate(r.estimate))}` : fmt(onNas));
+/** the on-demand figure: an estimate once the sample can say something, "Counting" until then (never the NAS count in its place) */
+function reachTile(k: string, label: string, r: ReachEstimate | undefined) {
+  return r?.ready ? (
+    <Tile k={k} big={`≈ ${fmt(roundEstimate(r.estimate))}`} label={label} sub="Estimate" />
+  ) : (
+    <Tile k={k} big="Counting" label={label} sub={r ? `${fmt(r.checked)} titles checked so far` : undefined} />
+  );
+}
 
 export function StatsSection({ source }: { source: CinemaSource }) {
   const [s, setS] = useState<AppStats | null | undefined>(undefined);
@@ -35,22 +42,26 @@ export function StatsSection({ source }: { source: CinemaSource }) {
   }, [source]);
   if (s === null) return null;
   const lib = s?.library;
-  const mv = s?.reach?.movie;
-  const sh = s?.reach?.show;
-  const ready = !!(mv?.ready && sh?.ready);
+  const dash = '–';
   return (
     <section className="settings-section stats-section" id="stats" data-testid="stats">
       <h2 className="row-title">Stats</h2>
-      <FocusSection focusKey="SETTINGS-stats" className="stat-tiles" row>
-        <Tile k="movies" big={s ? reachBig(mv, lib!.movies) : '–'} label="Movies" sub={s ? `${fmt(lib!.movies)} on the NAS` : ' '} />
-        <Tile k="shows" big={s ? reachBig(sh, lib!.shows) : '–'} label="Shows" sub={s ? `${fmt(lib!.shows)} on the NAS · ${plural(lib!.episodes, 'episode')}` : ' '} />
-        <Tile k="you" big={s ? `${fmt(s.you.hours)} h` : '–'} label="You’ve watched" sub={s ? `${plural(s.you.movies, 'movie')} · ${plural(s.you.episodes, 'episode')}` : ' '} />
+      <FocusSection focusKey="SETTINGS-stats-nas" className="stat-tiles" row>
+        <Tile k="nas-movies" big={lib ? fmt(lib.movies) : dash} label="Movies on the NAS" />
+        <Tile k="nas-shows" big={lib ? fmt(lib.shows) : dash} label="Shows on the NAS" />
+        <Tile k="nas-episodes" big={lib ? fmt(lib.episodes) : dash} label="Episodes on the NAS" />
       </FocusSection>
       {s?.reach && (
-        <p className="stat-note" data-testid="stats-note">
-          {ready ? `Ready to play now or on demand. Estimated from ${fmt(mv!.checked + sh!.checked)} titles checked at random.` : 'Counting what can be played on demand.'}
-        </p>
+        <>
+          <FocusSection focusKey="SETTINGS-stats-get" className="stat-tiles" row>
+            {reachTile('get-movies', 'Movies you can get', s.reach.movie)}
+            {reachTile('get-shows', 'Shows you can get', s.reach.show)}
+          </FocusSection>
+        </>
       )}
+      <FocusSection focusKey="SETTINGS-stats-you" className="stat-tiles" row>
+        <Tile k="you" big={s ? `${fmt(s.you.hours)} h` : dash} label="You’ve watched" sub={s ? `${plural(s.you.movies, 'movie')} · ${plural(s.you.episodes, 'episode')}` : ' '} />
+      </FocusSection>
     </section>
   );
 }
