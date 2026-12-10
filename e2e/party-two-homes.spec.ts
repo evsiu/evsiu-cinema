@@ -203,10 +203,11 @@ test('a TV joins the party: its own player follows, it controls the others, sees
   await tv.getByTestId('party-join-go').click();
   // the title goes to the TV's own player, marked as a party
   await expect.poll(() => tv.evaluate(() => (window as unknown as { __specs: string[] }).__specs.length), { timeout: 20_000 }).toBeGreaterThan(0);
-  const spec = JSON.parse(await tv.evaluate(() => (window as unknown as { __specs: string[] }).__specs.at(-1)!)) as { party?: boolean; titleId: string };
+  const spec = JSON.parse(await tv.evaluate(() => (window as unknown as { __specs: string[] }).__specs.at(-1)!)) as { party?: boolean; titleId: string; startSec: number };
   expect(spec.party).toBe(true);
   expect(spec.titleId).toBe('m-meridian');
-  await tvEvent(tv, { type: 'start', positionSec: 0 });
+  // a real TV starts where the spec says (the party's spot) and reports that
+  await tvEvent(tv, { type: 'start', positionSec: spec.startSec });
   await expect(a.getByTestId('party-status')).toContainText('Party · 2', { timeout: 20_000 });
   await expect.poll(async () => (await tvCommands(tv)).some((c) => c.cmd === 'status' && c.text === 'Party · 2'), { timeout: 20_000 }).toBe(true);
 

@@ -305,7 +305,10 @@ export class PartyEngine {
         this.compareTitle(e.from, msg.title);
         if (isMe) return;
         // everyone answers a newcomer once, so it knows who is here (and the same "who takes over" choice as the rest)
-        if (msg.want) void this.send({ k: 'hello', title: this.d.player.title(), want: false, ...(this.d.remote ? { remote: true } : {}) });
+        if (msg.want) void this.send({ k: 'hello', title: this.d.player.title(), want: false, ...(this.d.remote ? { remote: true } : {}), ...(this.controller === this.d.me ? { ctl: true } : {}) });
+        // an answer from the member in charge: it is the controller (its state follows), so this newcomer must not claim the
+        // party for itself in between and pull everyone to where its own player happens to be (a TV not started yet: 0:00)
+        if (msg.ctl && !msg.remote && !msg.want) this.controller = e.from;
         // the controller (or, with none yet / after a reconnect, the member with the smallest id: possibly the newcomer
         // itself, which learns it from these answers) states where we are, and from then on keeps the party in step
         if (!this.d.remote && ((msg.want && this.controller === this.d.me) || (this.controller === null && this.successor() === this.d.me))) {

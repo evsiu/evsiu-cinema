@@ -1,5 +1,4 @@
 // Mock "Watch Together": SyncPlay semantics over BroadcastChannel, so two tabs of the demo really stay in sync.
-import { API } from '../../../../shared/api';
 import type { WatchGroup, WatchTogether } from '../../../../shared/types';
 import { load, save } from '../store';
 
@@ -57,23 +56,11 @@ export class MockTogether implements WatchTogether {
     return `${location.origin}/party/${encodeURIComponent(btoa(JSON.stringify({ g: groupId, p: path })))}`;
   }
   // TV pairing: the mock server keeps the codes (two browsers have to meet somewhere), server/src/party/pairing.ts
-  private async tv<T>(path: string, body?: object): Promise<T> {
+  async tv<T>(path: string, body?: object): Promise<T> {
     const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
     const j = (await r.json().catch(() => ({}))) as T & { error?: string };
     if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
     return j;
-  }
-  tvOpen(name: string) {
-    return this.tv<{ code: string; expiresAt: number }>(API.partyTv, { name });
-  }
-  tvPoll(code: string) {
-    return this.tv<{ invite: string | null }>(`${API.partyTv}/${encodeURIComponent(code)}`);
-  }
-  async tvList() {
-    return (await this.tv<{ tvs: { code: string; name: string; ageSec: number }[] }>(API.partyTvs)).tvs;
-  }
-  async tvSend(code: string, invite: string) {
-    await this.tv(`${API.partyTv}/${encodeURIComponent(code)}`, { invite });
   }
   async openParty(ticket: string): Promise<{ groupId: string; path: string }> {
     try {

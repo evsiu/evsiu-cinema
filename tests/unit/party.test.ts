@@ -141,18 +141,19 @@ class FakePlayer implements PartyPlayer {
 
 const MOVIE: PartyTitle = { kind: 'movie', id: 'tmdb-movie-603', name: 'The Matrix', durationSec: 8160 };
 
-async function party(n: number, o: { titles?: PartyTitle[]; keys?: string[]; remotes?: number[] } = {}) {
+async function party(n: number, o: { titles?: PartyTitle[]; keys?: string[]; remotes?: number[]; ids?: string[]; before?: (i: number, so: { player: FakePlayer; engine: PartyEngine }[]) => Promise<void> } = {}) {
   const clock = new Clock();
   const net = new Net(clock);
   const room = newRoomId();
   const key = newRoomKey();
   const invite: PartyInvite = { v: 1, r: 'wss://relay.test', i: room, k: key, t: MOVIE, h: 'Edison', x: clock.t + PARTY.inviteMs };
-  const people = [];
+  const people: { player: FakePlayer; engine: PartyEngine; events: PartyEvent[] }[] = [];
   for (let i = 0; i < n; i++) {
+    await o.before?.(i, people);
     const player = new FakePlayer(clock, o.titles?.[i] ?? MOVIE);
     const events: PartyEvent[] = [];
     const sealer = await Sealer.create(o.keys?.[i] ?? key, room);
-    const engine = new PartyEngine({ invite, name: ['Edison', 'Sam', 'Ana', 'Lee'][i] ?? `P${i}`, me: newSenderId(), sealer, player, remote: o.remotes?.includes(i), connect: net.connect, now: clock.now, setTimer: clock.set, clearTimer: clock.clear, onEvent: (e) => events.push(e) });
+    const engine = new PartyEngine({ invite, name: ['Edison', 'Sam', 'Ana', 'Lee'][i] ?? `P${i}`, me: o.ids?.[i] ?? newSenderId(), sealer, player, remote: o.remotes?.includes(i), connect: net.connect, now: clock.now, setTimer: clock.set, clearTimer: clock.clear, onEvent: (e) => events.push(e) });
     engine.start();
     people.push({ player, engine, events });
     await settle();
@@ -284,6 +285,31 @@ describe('party engine', () => {
     await clock.advance(10);
     expect(a.player.pos()).toBeCloseTo(1200, 0);
     expect(a.events.some((e) => e.type === 'applied' && e.by === 'Sam')).toBe(true);
+  });
+
+  it('a newcomer (a TV whose player has not started) never takes over and pulls the party back to its own spot', async () => {
+    // the newcomer's id sorts first, so with no controller known it would be the successor: it must learn of the
+    // controller from the answers to its hello, not claim the party between that answer and the controller's state
+    const { clock, people } = await party(2, {
+      ids: ['zzzzzzzzzzzzzzzz', 'AAAAAAAAAAAAAAAA'],
+      before: async (i, so) => {
+        if (i !== 1) return;
+        // the first home is well into the film, playing and in charge, before the TV arrives
+        so[0]!.player.seek(600);
+        so[0]!.player.play();
+        so[0]!.engine.localPlay();
+        await settle();
+      },
+    });
+    const [a, b] = people;
+    await clock.advance(10);
+    expect(a.player.playing()).toBe(true);
+    expect(a.player.pos()).toBeGreaterThan(599);
+    expect(b.player.playing()).toBe(true);
+    expect(b.player.pos()).toBeGreaterThan(599);
+    await clock.advance(10_000);
+    expect(a.player.pos()).toBeGreaterThan(605);
+    expect(Math.abs(a.player.pos() - b.player.pos())).toBeLessThan(PARTY.driftSec);
   });
 
   it('several people seeking at once all end on the same spot', async () => {

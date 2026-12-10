@@ -2,6 +2,7 @@
 //   /together/tv       the TV shows a 6-letter code and a QR code; when a phone sends a party to it, it joins
 //   /together/pair     the phone: pick the TV (or type / scan its code) and send the party it's in, or a pasted link
 //   /together/remote   the phone as the TV's remote and chat keyboard (a party member that plays nothing)
+import { API } from '../../../shared/api';
 import QRCode from 'qrcode';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -33,13 +34,13 @@ export function TvPartyPage() {
       nav('/profiles?next=/together/tv', { replace: true });
       return;
     }
-    if (!tg.tvOpen || !tg.tvPoll) return setErr('This server can’t pair TVs yet.');
+    if (!tg.tv) return setErr('This server can’t pair TVs yet.');
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let expires = 0;
     const open = async () => {
       try {
-        const r = await tg.tvOpen!(`${profile.name} · TV`);
+        const r = await tg.tv!<{ code: string; expiresAt: number }>(API.partyTv, { name: `${profile.name} · TV` });
         if (!alive) return;
         expires = r.expiresAt;
         setCode(r.code);
@@ -57,7 +58,7 @@ export function TvPartyPage() {
         if (!alive) return;
         if (Date.now() > expires - 5000) return void open();
         try {
-          const r = await tg.tvPoll!(c);
+          const r = await tg.tv!<{ invite: string | null }>(`${API.partyTv}/${encodeURIComponent(c)}`);
           if (!alive) return;
           if (r.invite) {
             sessionStorage.setItem('party.pending', r.invite);
@@ -117,12 +118,12 @@ export function PartyPairPage() {
     if (!profile) nav(`/profiles?next=${encodeURIComponent(`/together/pair${/^[A-Z]{6}$/.test(code) ? `?c=${code}` : ''}`)}`, { replace: true });
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!profile || !tg.tvList || sent) return;
+    if (!profile || !tg.tv || sent) return;
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       try {
-        const l = await tg.tvList!();
+        const l = (await tg.tv!<{ tvs: { code: string; name: string; ageSec: number }[] }>(API.partyTvs)).tvs;
         if (alive) setTvs(l);
       } catch {
         /* keep the last list */
@@ -142,7 +143,7 @@ export function PartyPairPage() {
     setErr('');
     if (!inv) return setErr('Paste a party link first, or start a party on another screen.');
     try {
-      await tg.tvSend!(to, invite);
+      await tg.tv!(`${API.partyTv}/${encodeURIComponent(to)}`, { invite });
       setSent(invite);
     } catch (e) {
       setErr((e as Error).message);
@@ -273,4 +274,10 @@ export function PartyRemotePage() {
       <PartyChat open={chat} onClose={() => setChat(false)} canType />
     </div>
   );
+}
+
+/** the three pages are one route chunk (App.tsx): which one, from the path */
+export function PartyTvPages() {
+  const p = useLocation().pathname;
+  return p === '/together/tv' ? <TvPartyPage /> : p === '/together/remote' ? <PartyRemotePage /> : <PartyPairPage />;
 }
