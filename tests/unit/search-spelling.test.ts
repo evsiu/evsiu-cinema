@@ -106,6 +106,7 @@ const SEARCH: Record<string, unknown[]> = {
   batman: [mr(10, 'The Batman', 150), mr(11, 'Batman', 60)],
   'casa blanca': [mr(12, 'Casa Blanca', 0.8)],
   casablanca: [mr(13, 'Casablanca', 25)],
+  'karate kid': [mr(30, 'The Karate Kid', 40), mr(31, 'Karate Kid', 25)],
   // TMDB's lookup: nothing for the squashed spelling, the film for its own; alternative titles; sequel numbers written two ways
   walle: [],
   'wall·e': [mr(20, 'WALL·E', 60)],
@@ -119,7 +120,7 @@ const SEARCH: Record<string, unknown[]> = {
   dark: [mr(27, 'Dark', 50), mr(28, 'Dark', 0.8)],
 };
 
-function service(spell = true, extra: Record<string, unknown> = {}) {
+function service(spell = true, extra: Record<string, unknown> = {}, library: unknown[] = []) {
   const asked = new Set<string>();
   const cs = {
     search: async (q: string) => (asked.add(q.toLowerCase()), page(SEARCH[q.toLowerCase()] ?? [])),
@@ -131,7 +132,7 @@ function service(spell = true, extra: Record<string, unknown> = {}) {
   };
   const d = dict();
   const ports: SearchPorts = {
-    jf: { libraryAll: async () => ({ items: [], total: 0, pages: 1, nonCatalog: 0 }) } as unknown as SearchPorts['jf'],
+    jf: { libraryAll: async () => ({ items: library, total: library.length, pages: 1, nonCatalog: 0 }) } as unknown as SearchPorts['jf'],
     cs: () => cs as unknown as ReturnType<SearchPorts['cs']>,
     tmdbIndex: async () => ({ has: () => true, get: () => undefined }) as unknown as Awaited<ReturnType<SearchPorts['tmdbIndex']>>,
     mapSeerr: async (rs: (SeerrMovieResult | SeerrTvResult)[]) => rs.map((r) => ts(`tmdb-${r.mediaType}-${r.id}`, ('title' in r && r.title) || '', { popularity: r.popularity, ...((r as { originalTitle?: string }).originalTitle ? { originalTitle: (r as { originalTitle?: string }).originalTitle } : {}) })),
@@ -201,6 +202,15 @@ describe('search with spelling: what was meant comes first', () => {
     const pg = await svc.search(sess, { q: 'bajo la misma luna' });
     expect(pg.items[0]?.title).toBe('Under the Same Moon');
     expect(pg.corrected).toBe('la misma luna');
+  });
+  it('"In your library" lists only titles that hold the words: "karate kid" is not Inside Out 2 (a kid in its tags)', async () => {
+    const lib = (id: string, name: string, tags: string[], overview = '') => ({ Id: id, Name: name, Type: 'Movie', Tags: tags, Overview: overview, ProductionYear: 2024 });
+    const { svc } = service(true, {}, [lib('jf1', 'Inside Out 2', ['kid', 'emotions']), lib('jf2', 'Percy Jackson and the Olympians', ['kid', 'greek mythology']), lib('jf3', 'Cobra Kai', ['karate'])]);
+    const pg = await svc.search(sess, { q: 'karate kid' });
+    const titles = pg.items.map((t) => t.title);
+    expect(titles).toContain('The Karate Kid');
+    expect(titles).not.toContain('Inside Out 2');
+    expect(titles).not.toContain('Percy Jackson and the Olympians');
   });
   it('"Search instead" (exact) answers the words as typed', async () => {
     const { svc } = service();

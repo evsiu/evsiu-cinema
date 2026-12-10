@@ -12,7 +12,7 @@ import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/inde
 import { allowedForProfile } from '../../../shared/filters';
 import { GENRES, genreById, type GenreDef } from '../../../shared/genres';
 import { SearchIndex, compileQuery, compileTheme, type CompiledQuery, type Hit, type SearchDoc } from '../../../shared/search/engine';
-import { fold, titleKey } from '../../../shared/search/text';
+import { fold, titleKey, words } from '../../../shared/search/text';
 import { buildSearchPage, buildThemeList, docFromSummary } from '../../../shared/search/page';
 import { parseQuery } from '../../../shared/search/parse';
 import { placesMatching } from '../../../shared/search/places';
@@ -26,7 +26,7 @@ import { fromJellyfin, tmdbImg, tmdbPersonId } from './map';
 import { withTimeout } from '../speed';
 import type { TmdbIndex } from './tmdbindex';
 import type { Spelling } from './spelling';
-import { fuzzyScore } from '../../../shared/search/fuzzy';
+import { allowedTypos, editDistance, fuzzyScore } from '../../../shared/search/fuzzy';
 import { countryCode, describeIntent, parseIntent, satisfies, type Checkable, type Intent } from '../../../shared/search/intent';
 import { matchThemes } from '../../../shared/search/themes';
 import type { TmdbClient } from '../upstream/tmdb';
@@ -212,6 +212,18 @@ export function docFromJellyfin(it: BaseItemDto, t: TitleSummary): SearchDoc {
 }
 
 export { docFromSummary };
+
+/** words around a theme that still mean the theme itself ("christmas movies", "the best zombie films") */
+const THEME_FILL = new Set(words(['the', 'a', 'an', 'movie', 'movies', 'film', 'films', 'show', 'shows', 'series', 'tv', 'best', 'good', 'great', 'top', 'some', 'about', 'with', 'for', 'of', 'and', 'on', 'in', 'to', 'watch', 'new', 'old', 'classic', 'classics', 'all', 'time', 'family'].join(' ')));
+/** every word of the query is the theme's label or an alias (a typo of one counts), or filler */
+export function themeCovers(t: { label: string; aliases?: string[] }, text: string): boolean {
+  const qs = words(text);
+  const names = [t.label, ...(t.aliases ?? [])].map((a) => words(a));
+  return names.some((aw) => {
+    const near = (w: string) => aw.some((a) => a === w || (w.length >= 4 && editDistance(w, a, 2) <= allowedTypos(Math.min(w.length, a.length))));
+    return qs.some(near) && qs.every((w) => near(w) || THEME_FILL.has(w));
+  });
+}
 
 // ---------- the obtainable side ----------
 interface Source {
@@ -944,7 +956,9 @@ export class SearchService {
     const bareWords = fold(text).split(' ').filter((w) => w && !['the', 'a', 'an', 'movie', 'movies', 'film', 'films', 'show', 'shows', 'series', 'tv'].includes(w)).join(' ');
     const genre = !entity && parsed.genres.length === 1 && GENRES.some((g) => g.id === parsed.genres[0] && [g.name, ...g.synonyms].some((x) => fold(x) === bareWords)) ? genreById(parsed.genres[0]!) : undefined;
     const cq: CompiledQuery = theme ? compileTheme(theme) : compileQuery(text, entity ? { themes: false } : {});
-    const themes = theme ? [theme] : cq.themes.filter((h) => h.score >= 0.8 || cq.themes.length === 1).map((h) => h.theme).filter((t) => !(s.profile.isKids && t.kids === false));
+    // a theme's whole list only when the theme is what was asked for ("christmas movies", "time travel"), never for one word of a title:
+    // "karate kid" is not the Kids theme (it put Inside Out 2 and Percy Jackson under "In your library")
+    const themes = theme ? [theme] : cq.themes.filter((h) => h.score >= 0.8 || cq.themes.length === 1).map((h) => h.theme).filter((t) => !(s.profile.isKids && t.kids === false) && themeCovers(t, text));
     const lib = await this.library(s);
     // 1) library hits (the whole library, every field)
     let libHits = lib.index.search(cq, { prefix: !theme && !entity });
@@ -1017,7 +1031,9 @@ export class SearchService {
       const strict = remoteIndex.search(cq, { prefix: !theme && !entity, relax: false });
       if (strict.length) {
         remoteHits = strict;
-        libHits = libHits.filter((h) => !relaxedLib.has(h.doc.id) || h.fields.includes('keywords') || h.fields.includes('collection'));
+        // a library title that holds only some of the words ("kid" in Inside Out 2's tags for "karate kid") goes once any title holds them
+        // all; one a TMDB list for these words returned stays
+        libHits = libHits.filter((h) => !relaxedLib.has(h.doc.id) || !!pool?.titles.get(h.doc.id)?.q);
       }
     }
     // a person named exactly ("tom hanks"): library titles they are credited on (or on their TMDB credits), not every near-spelled name
