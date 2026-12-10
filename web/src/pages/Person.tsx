@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isOnNas } from '../../../shared/filters';
 import { useApp, useData } from '../app/context';
 import { FxArt, PosterCard, titlePath } from '../components/cards';
-import { ArtWash } from '../components/ArtWash';
+import { PersonAura } from '../components/PersonAura';
 import { MoreOnScroll } from '../components/MoreOnScroll';
 import { Art, AvailabilityMark, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
@@ -107,8 +107,6 @@ function PersonView({ p }: { p: Person }) {
   }, [scope]);
 
   const kf = useMemo(() => knownFor(scope.filter((c) => c.cls.label !== 'Thanks' && c.cls.label !== 'Archive footage'), 8), [scope]);
-  // the page's backdrop: the art of what they are best known for (released work, any scope), like a title page's hero
-  const backdrop = useMemo(() => (knownFor(all.filter((c) => c.cls.label !== 'Thanks' && c.cls.label !== 'Archive footage'), 6).find((c) => c.title.backdrop?.kind === 'url') ?? knownFor(all, 1)[0])?.title.backdrop, [all]);
   const mine = useMemo(() => {
     const seen = new Set<string>();
     return all.filter((c) => (c.title.user?.inMyList || c.title.user?.played || (c.title.user?.progress ?? 0) > 0) && !seen.has(c.title.id) && (seen.add(c.title.id), true)).slice(0, 12);
@@ -148,14 +146,7 @@ function PersonView({ p }: { p: Person }) {
   let flat = 0;
   return (
     <div className="page person-page psn" data-testid="person-page">
-      {backdrop && (
-        <div className="title-backdrop psn-backdrop" aria-hidden="true" data-testid="person-backdrop">
-          <Art image={backdrop} eager fb="backdrop" />
-          <ArtWash image={backdrop} />
-          <div className="scrim-left" />
-          <div className="scrim-bottom" />
-        </div>
-      )}
+      <PersonAura photo={p.photo} />
       <header className="psn-head">
         <span className="person-photo xl">
           <Art image={p.photo} alt={p.name} eager fb="person" />

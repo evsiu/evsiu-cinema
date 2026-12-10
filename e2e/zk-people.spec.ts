@@ -27,6 +27,9 @@ test('actor-director: roles in the header, chips with counts, directing chip fil
   await expect(page.getByTestId('role-chip-writing')).toBeVisible();
   await expect(page.getByTestId('role-chip-voice')).toHaveCount(0); // only roles the person has
   await expect(page.getByTestId('person-known-for')).toBeVisible();
+  // the background is a glow of the person's own colours (default glow with no readable photo), never one title's art
+  await expect(page.getByTestId('person-aura')).toHaveClass(/\bon\b/);
+  await expect(page.locator('.person-page .title-backdrop')).toHaveCount(0);
   // everything they've done is the default: Nadia (directed by him, not on the NAS) is there; In your library narrows it
   await expect(page.getByTestId('person-scope-all')).toHaveClass(/active/);
   await expect(page.getByTestId('card-m-nadia')).toBeVisible();
