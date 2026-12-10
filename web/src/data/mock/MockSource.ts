@@ -27,7 +27,7 @@ import { rankAndGroup } from '../../../../shared/search/rank';
 import {
   DEFAULT_SETTINGS, type AppNotification, type Availability, type BrowseFilters, type CinemaSource, type Episode, type Genre,
   type BrowseResult, type CatalogCoverage, type SearchPage, type SearchQuery, type ThemeList, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
-  type ServicePage, type Settings, type SportsEvent, type Season, type TitleDetail, type TitleKind, type TitleSummary, type Lane, type QualityLane, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
+  type ServicePage, type Settings, type SportsEvent, type Season, type TitleDetail, type TitleKind, type TitleSummary, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
   type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
   type ClearMediaView, type JanitorRunView, type JanitorStatus, type ManageDeleteView, type ManageView,
   type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo,
@@ -43,7 +43,7 @@ import { delay, load, save } from '../store';
 import { HOLD_DEFAULT_MS, normalizeHoldMs } from '../../../../shared/hold';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
 import type { IndexEntry } from '../../../../shared/search/local-index';
-import { describeQualityPath, planPlayback, audioLabel, codecLabel, rangeLabel, resLabel, type SourceInfo } from '../../../../shared/quality/path';
+import { describeQualityPath, planPlayback, type SourceInfo } from '../../../../shared/quality/path';
 import { LINE_PROFILES, planStart, syntheticTrace, type LineProfile } from '../../../../shared/quality/smartstart';
 import { applyStreamingQuality, type MediaCaps } from '../../../../shared/quality/caps';
 import { effectivePrefs, rememberOriginal } from '../../../../shared/title-prefs';
@@ -599,7 +599,7 @@ export class MockSource implements CinemaSource {
       const eps = seasons.flatMap((s) => s.episodes);
       nextEpisodeId = (eps.find((e) => e.user?.progress) ?? eps.find((e) => !e.user?.played && e.availability.state === 'ready') ?? eps[0])?.id;
     }
-    const out: TitleDetail = { ...t, ...withUser, seasons, nextEpisodeId, ...mockFacts(t, seasons), ...(t.id === 'm-meridian' ? { audioLangCodes: ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'pl', 'sv'], subtitleLangCodes: ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'pl', 'sv', 'nl', 'da', 'fi', 'no', 'tr', 'ar'] } : {}), lanes: t.kind === 'movie' ? this.lanes(t) : undefined, collectionId: t.collection ? `col-${t.collection}` : undefined };
+    const out: TitleDetail = { ...t, ...withUser, seasons, nextEpisodeId, ...mockFacts(t, seasons), ...(t.id === 'm-meridian' ? { audioLangCodes: ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'pl', 'sv'], subtitleLangCodes: ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'pl', 'sv', 'nl', 'da', 'fi', 'no', 'tr', 'ar'] } : {}), collectionId: t.collection ? `col-${t.collection}` : undefined };
     rememberOriginal(out.id, out.facts?.originalLang ?? out.facts?.originalLanguage);
     const nasLeaves = this.nasLeavesFor(out);
     return nasLeaves ? { ...out, nasLeaves } : out;
@@ -933,7 +933,7 @@ export class MockSource implements CinemaSource {
 
   // ---------- the simulated acquisition pipeline ----------
   private bgSent = new Set<string>();
-  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts: { lane?: Lane; episodeId?: string; background?: boolean } = {}): () => void {
+  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts: { episodeId?: string; background?: boolean } = {}): () => void {
     const t = this.get(title.id);
     if (opts.background && opts.episodeId) {
       // the player preparing the next episode: one episode, follows "Prepare the next episode"
@@ -951,16 +951,6 @@ export class MockSource implements CinemaSource {
       const id = setTimeout(() => onEvent({ step: 'ready', progress: 1, message: 'Ready' }), 1500);
       return () => clearTimeout(id);
     }
-    if (opts.lane === 'best') {
-      if (this.bestReady(t)) {
-        onEvent({ step: 'ready', progress: 1, message: 'Ready' });
-        return () => {};
-      }
-      const job = this.jobs.get(`${t.id}#best`) ?? this.startJob(t, 0, 'best');
-      job.events.forEach(onEvent);
-      job.listeners.add(onEvent);
-      return () => job.listeners.delete(onEvent);
-    }
     if (t.availability.state === 'ready' || (t.availability.state === 'partial' && t.kind === 'show' && !t.seasons?.some((s) => s.availability.state !== 'ready'))) {
       onEvent({ step: 'ready', progress: 1, message: 'Ready' });
       return () => {};
@@ -971,12 +961,11 @@ export class MockSource implements CinemaSource {
     return () => job.listeners.delete(onEvent);
   }
 
-  private startJob(t: TitleDetail, from: number, lane: Lane = 'now'): Job {
+  private startJob(t: TitleDetail, from: number): Job {
     const job: Job = { titleId: t.id, events: [], listeners: new Set(), done: false, timers: [], prev: t.availability };
-    const key = lane === 'best' ? `${t.id}#best` : t.id;
+    const key = t.id;
     this.jobs.set(key, job);
-    // the Best-quality lane is the 4K server: bigger releases, same Usenet path
-    const quality = lane === 'best' ? '2160p Remux · TrueHD Atmos (4K server)' : (t.badges ?? []).includes('4K') ? '2160p WEB-DL HDR' : '1080p WEB-DL';
+    const quality = (t.badges ?? []).includes('4K') ? '2160p WEB-DL HDR' : '1080p WEB-DL';
     type Stage = [number, PrepareEvent];
     // what the BFF reports about the search and the chosen release (Usenet: no seeders or peers; the size is the bar's own "x of y GB")
     const src = { indexers: 6, source: { indexer: 'Usenet indexer', protocol: 'usenet' } };
@@ -1002,16 +991,13 @@ export class MockSource implements CinemaSource {
         job.done = true;
         if (this.jobs.get(key) === job) this.jobs.delete(key);
       }
-      if (e.step !== 'ready' && lane === 'now') this.applyAvailability(t.id, { state: 'preparing', progress: e.progress, etaSec: e.etaSec }, false);
+      if (e.step !== 'ready') this.applyAvailability(t.id, { state: 'preparing', progress: e.progress, etaSec: e.etaSec }, false);
       for (const l of job.listeners) l(e);
     };
     for (const [ms, e] of stages.slice(Math.max(0, startAt))) {
       job.timers.push(setTimeout(() => {
         if (e.step === 'ready') {
-          if (lane === 'best') {
-            this.bestReadyIds.add(t.id);
-            save('best.ready', [...this.bestReadyIds]);
-          } else this.applyAvailability(t.id, { state: 'ready' });
+          this.applyAvailability(t.id, { state: 'ready' });
           job.done = true;
           this.jobs.delete(key);
           if (this.st) {
@@ -1061,18 +1047,18 @@ export class MockSource implements CinemaSource {
    * "Cancel" on the Preparing screen, as the BFF does it (server/src/catalog/catalog.ts cancelPrepare): stop the fetch and keep nothing. A title (or
    * episode) the library already holds is kept; for a show, the episodes already in the library stay and are counted.
    */
-  async cancelPrepare(title: TitleSummary, opts: { lane?: Lane; episodeId?: string; season?: number } = {}): Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }> {
+  async cancelPrepare(title: TitleSummary, opts: { episodeId?: string; season?: number } = {}): Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }> {
     await this.lat(40, 100);
     const t = this.get(title.id);
     const ready = t.availability.state === 'ready';
     const epReady = opts.episodeId ? t.seasons?.flatMap((x) => x.episodes).find((e) => e.id === opts.episodeId)?.availability.state === 'ready' : false;
-    const key = opts.lane === 'best' ? `${t.id}#best` : t.id;
+    const key = t.id;
     const job = this.jobs.get(key);
     if (job) {
       for (const id of job.timers) clearTimeout(id);
       job.listeners.clear();
       this.jobs.delete(key);
-      if (opts.lane !== 'best' && job.prev) this.applyAvailability(t.id, job.prev, false);
+      if (job.prev) this.applyAvailability(t.id, job.prev, false);
     }
     if (t.kind === 'show' && !opts.episodeId) {
       const have = (t.seasons ?? []).flatMap((x) => x.episodes).filter((e) => e.availability.state === 'ready').length;
@@ -1082,7 +1068,7 @@ export class MockSource implements CinemaSource {
   }
 
   // ---------- playback ----------
-  async startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; extra?: string; lane?: Lane; maxBitrateMbps?: number; subtitleIndex?: number; burnInSubtitles?: boolean; rClientMbps?: number; avc?: boolean; noDirect?: boolean; webEngine?: boolean } = {}): Promise<PlaybackSession> {
+  async startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; extra?: string; maxBitrateMbps?: number; subtitleIndex?: number; burnInSubtitles?: boolean; rClientMbps?: number; avc?: boolean; noDirect?: boolean; webEngine?: boolean } = {}): Promise<PlaybackSession> {
     // BFF + Jellyfin PlaybackInfo; a RAM-warm title's PlaybackInfo is already cached in the BFF
     const cache = this.cacheState(titleId);
     // e2e hook (mock only): hold one title's start this many ms, to stand for a slow NAS (e2e/click-target.spec.ts)
@@ -1098,7 +1084,6 @@ export class MockSource implements CinemaSource {
     let next: PlaybackSession['next'];
     let prev: PlaybackSession['prev'];
     let key = t.id;
-    if (opts.lane === 'best' && this.bestReady(t) === false) throw new Error('The Best-quality version is not on the NAS yet');
     if (t.kind === 'show' && !t.seasons?.length) {
       // a chart show without episode data (Netflix publishes the season, not episodes): play it as one item
       if (t.availability.state !== 'ready') throw new Error('Title not ready');
@@ -1137,10 +1122,10 @@ export class MockSource implements CinemaSource {
     const playSessionId = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     // the mock NAS keeps everything on the NzbDav/rclone mount (as in this homelab), so every play warms the cache
     const capMbps = applyStreamingQuality(currentCaps(), opts.extra === 'trailer' ? 'auto' : effectivePrefs(this.getSettings(), titleId).quality, opts.maxBitrateMbps).maxBitrateMbps;
-    const q = this.qualityFor(t, opts.lane ?? 'now', capMbps, opts.burnInSubtitles);
+    const q = this.qualityFor(t, capMbps, opts.burnInSubtitles);
     const runtime = (t.runtimeMin ?? 100) * 60;
     const avg = q.bitrateMbps ?? 8;
-    this.warmJobs.set(playSessionId, { at: Date.now(), avg, durationSec: runtime, trace: syntheticTrace(avg, runtime, hashSeed(t.id), opts.lane === 'best' ? 0.4 : 1) /* remuxes swing less than WEB-DLs */, sizeBytes: Math.round((avg * 1e6 * runtime) / 8), local: !!capMbps || !!opts.burnInSubtitles, headLocal: cache === 'ram' || (cache === 'nvme' && this.nvmeMetaKnown()), measureSec: cache === 'cold' ? 1.2 : 0.6 });
+    this.warmJobs.set(playSessionId, { at: Date.now(), avg, durationSec: runtime, trace: syntheticTrace(avg, runtime, hashSeed(t.id), 1), sizeBytes: Math.round((avg * 1e6 * runtime) / 8), local: !!capMbps || !!opts.burnInSubtitles, headLocal: cache === 'ram' || (cache === 'nvme' && this.nvmeMetaKnown()), measureSec: cache === 'cold' ? 1.2 : 0.6 });
     if (this.warmJobs.size > 20) this.warmJobs.delete(this.warmJobs.keys().next().value as string);
     return {
       itemId: key,
@@ -1241,43 +1226,19 @@ export class MockSource implements CinemaSource {
 
 
   // ---------- round 2: quality, smart start, pre-warming, parity features ----------
-  private bestReadyIds = new Set(load<string[]>('best.ready', ['m-meridian', 'm-temple']));
-
-  private bestReady(t: TitleDetail): boolean {
-    return this.bestReadyIds.has(t.id);
-  }
-
-  /** Mock source files per lane: Play now = 4K WEB-DL (E-AC-3 Atmos), Best = 4K remux (TrueHD Atmos / DTS-HD MA). */
-  sourceFor(t: TitleDetail, lane: Lane): SourceInfo {
+  /** Mock source file: an 8K remux for 8K titles (the quality path warns on smaller screens), 4K WEB-DL (E-AC-3 Atmos) for 4K titles, else 1080p. */
+  sourceFor(t: TitleDetail): SourceInfo {
     const b = t.badges ?? [];
     const uhd = b.includes('4K');
     const range = b.includes('Dolby Vision') ? 'DOVIWithHDR10' : b.includes('HDR10+') ? 'HDR10Plus' : uhd ? 'HDR10' : 'SDR';
     const atmos = b.includes('Atmos');
-    // a title whose Best version on the NAS is an 8K remux only (round 6: a 4K TV is told, and offered the 4K version)
-    if (lane === 'best' && b.includes('8K')) return { container: 'mkv', video: { codec: 'hevc', width: 7680, height: 4320, range: range === 'SDR' ? 'HDR10' : range, bitDepth: 10 }, audio: { codec: 'truehd', channels: 8, atmos: true }, bitrateMbps: 130 };
-    if (lane === 'best') return { container: 'mkv', video: { codec: 'hevc', width: 3840, height: 2160, range: range === 'SDR' ? 'HDR10' : range, bitDepth: 10 }, audio: atmos ? { codec: 'truehd', channels: 8, atmos: true } : { codec: 'dts', channels: 6 }, bitrateMbps: 58 };
+    if (b.includes('8K')) return { container: 'mkv', video: { codec: 'hevc', width: 7680, height: 4320, range: range === 'SDR' ? 'HDR10' : range, bitDepth: 10 }, audio: { codec: 'truehd', channels: 8, atmos: true }, bitrateMbps: 130 };
     if (uhd) return { container: 'mkv', video: { codec: 'hevc', width: 3840, height: 2160, range, bitDepth: 10 }, audio: { codec: 'eac3', channels: 6, atmos }, bitrateMbps: 18 };
     return { container: 'mp4', video: { codec: 'h264', width: 1920, height: 1080, range: 'SDR', bitDepth: 8 }, audio: { codec: 'eac3', channels: 6 }, bitrateMbps: 8 };
   }
 
-  private lanes(t: TitleDetail): QualityLane[] {
-    const mk = (lane: Lane, label: string, av: QualityLane['availability']): QualityLane => {
-      const src = this.sourceFor(t, lane);
-      return {
-        lane, label, availability: av, source: src, container: src.container.toUpperCase(),
-        video: `${resLabel(src.video.width)} ${codecLabel(src.video.codec)} ${rangeLabel(src.video.range)}`.trim(),
-        audio: audioLabel(src.audio.codec, src.audio.channels, src.audio.atmos),
-        bitrateMbps: src.bitrateMbps,
-        sizeGb: Math.round(((src.bitrateMbps ?? 0) * (t.runtimeMin ?? 100) * 60) / 8 / 1000),
-        lossless: ['truehd', 'dts'].includes(src.audio.codec),
-      };
-    };
-    const bestAv: QualityLane['availability'] = this.bestReady(t) ? { state: 'ready' } : this.jobs.has(`${t.id}#best`) ? { state: 'preparing', progress: 0.3 } : { state: 'ondemand', etaSec: 1800, note: '4K server' };
-    return [mk('now', 'Play now', t.availability), mk('best', 'Best quality', bestAv)];
-  }
-
-  private qualityFor(t: TitleDetail, lane: Lane, maxBitrateMbps?: number, burnIn?: boolean): Partial<PlaybackSession> {
-    const src = this.sourceFor(t, lane);
+  private qualityFor(t: TitleDetail, maxBitrateMbps?: number, burnIn?: boolean): Partial<PlaybackSession> {
+    const src = this.sourceFor(t);
     const caps = this.caps();
     const plan = planPlayback(src, caps, maxBitrateMbps ?? Infinity);
     if (burnIn) {
@@ -1286,7 +1247,7 @@ export class MockSource implements CinemaSource {
       plan.reasons = [...plan.reasons, 'SubtitleCodecNotSupported'];
       plan.videoOut = { codec: caps.video.hevc ? 'hevc' : 'h264', width: Math.min(src.video.width, caps.video.maxWidth), range: 'SDR' };
     }
-    return { lane, source: src, audioOut: plan.audioOut, bitrateMbps: maxBitrateMbps ? Math.min(maxBitrateMbps, src.bitrateMbps ?? Infinity) : src.bitrateMbps, qualityPath: describeQualityPath(src, plan, caps) };
+    return { source: src, audioOut: plan.audioOut, bitrateMbps: maxBitrateMbps ? Math.min(maxBitrateMbps, src.bitrateMbps ?? Infinity) : src.bitrateMbps, qualityPath: describeQualityPath(src, plan, caps) };
   }
 
   caps(): MediaCaps {
@@ -1412,12 +1373,12 @@ export class MockSource implements CinemaSource {
     (globalThis as { __evsiuRemote?: unknown }).__evsiuRemote = this.remoteLog;
   }
 
-  async handoff(deviceId: string, titleId: string, opts: { episodeId?: string; startSec?: number; lane?: Lane } = {}): Promise<void> {
+  async handoff(deviceId: string, titleId: string, opts: { episodeId?: string; startSec?: number } = {}): Promise<void> {
     await this.lat(80, 160);
     const d = this.devices.find((x) => x.id === deviceId);
     const t = this.catalog.get(titleId);
-    if (d && t) d.nowPlaying = `${t.title}${opts.lane === 'best' ? ' (Best quality)' : ''}`;
-    this.remoteLog.push({ deviceId, action: `handoff:${titleId}@${Math.round(opts.startSec ?? 0)}:${opts.lane ?? 'now'}` });
+    if (d && t) d.nowPlaying = t.title;
+    this.remoteLog.push({ deviceId, action: `handoff:${titleId}@${Math.round(opts.startSec ?? 0)}` });
     (globalThis as { __evsiuRemote?: unknown }).__evsiuRemote = this.remoteLog;
   }
 

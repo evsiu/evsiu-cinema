@@ -20,7 +20,7 @@ import { audioEffectsAvailable } from '../../../shared/quality/caps';
 
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
 import { positionTrusted } from '../../../shared/resume-guard';
-import type { AdInfo, Lane, LiveChannel, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
+import type { AdInfo, LiveChannel, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
 import { attachAss, attachCueWindows, attachPgs, attachVttOverlay, cueTrackFor, setCueLift, type Dispose } from './subs';
 import { guardTextTracks } from './trackGuard';
 import { useApp } from '../app/context';
@@ -43,7 +43,6 @@ import { currentLinkMbps, liveHlsConfig } from './liveStart';
 import { linkSampler } from '../data/link';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { diagnoseStream } from './diagnose';
-import { fourKOffer } from '../../../shared/quality/path';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
 import { handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, vodAdsActive, type NativeHandoffOpts } from '../native/bridge';
 import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
@@ -102,9 +101,6 @@ export default function PlayerPage() {
   }, [id, episodeId, flow]);
   const extra = qs.get('extra') ?? (qs.get('event') ? 'event' : qs.get('channel') ? 'live' : undefined);
   const { source, settings, toast } = useApp();
-  // the main lane already fetches the best version there is (4K first, no quality traded for speed), so a play
-  // uses it unless a link names a lane; the old "Default version" setting is gone and a stored 'best' is ignored
-  const lane: Lane = qs.get('lane') === 'best' ? 'best' : 'now';
   const nav = dock ? dock.nav : rnav;
   const [phase, setPhase] = useState<Phase>('loading');
   const [title, setTitle] = useState<TitleDetail | null>(null);
@@ -166,7 +162,6 @@ export default function PlayerPage() {
     const opts: NativeHandoffOpts = {
       askResume: !restart && !flow && (settings.askResume || !!w.__evsiuAskResume),
       flow,
-      lane,
       settings,
       audioLang: effectivePrefs(settings, s.titleId).audioLang,
       onFault: (f) => nativeFault.current?.(f),
@@ -209,7 +204,7 @@ export default function PlayerPage() {
     setSession(s);
     // a started title just carries on from where you were (Start over is in the player's More row); the question is opt-in
     setPhase(s.startSec > 5 && !restart && !flow && !s.ephemeral && (settings.askResume || !!w.__evsiuAskResume) ? 'resume' : 'playing');
-  }, [restart, flow, lane, source, nav, settings]);
+  }, [restart, flow, source, nav, settings]);
 
   /**
    * A new session at `pos`: POST /api/play again (fresh play token, fresh Jellyfin PlaybackInfo/transcode). Used when
@@ -246,7 +241,7 @@ export default function PlayerPage() {
             // inside the TV app, a session this page will play itself must fit the web view's own engine (no DD+, no MKV, stereo AAC),
             // not the native player's abilities; a damaged spot in a direct-played file goes back to the native player as a remux
             const webEngine = !toNative && hasNativePlayer();
-            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, avc: avcOnly.current || undefined, noDirect: noDirect || undefined, webEngine: webEngine || undefined });
+            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, avc: avcOnly.current || undefined, noDirect: noDirect || undefined, webEngine: webEngine || undefined });
             if (!alive.current) return;
             recoveryLog({ step: 'new-session', reason, pos });
             // the native player asked for it: hand the fresh session back to it (no Resume? question, it carries on at `pos`)
@@ -292,7 +287,7 @@ export default function PlayerPage() {
         resessioning.current = false;
       }
     },
-    [source, id, episodeId, extra, lane],
+    [source, id, episodeId, extra],
   );
   nativeFault.current = (f) => void resession(f.pos, `native: ${f.reason}`, false, true, f.recover !== 'web', f.recover === 'remux');
 
@@ -301,7 +296,7 @@ export default function PlayerPage() {
    * NAS cache) instead of guessing; a visible "Checking…" step covers it. Then: play now, offer a head start (the
    * countdown follows bytes actually cached on the NAS), or offer the choice between waiting and lower quality.
    */
-  /** the playhead of the title that was on screen when this effect re-ran for the SAME title (lane change, route refresh): the new play carries on from it instead of the last progress report */
+  /** the playhead of the title that was on screen when this effect re-ran for the SAME title (route refresh): the new play carries on from it instead of the last progress report */
   const carry = useRef<{ key: string; pos: number } | null>(null);
   const takeCarry = () => {
     const c = carry.current;
@@ -315,7 +310,7 @@ export default function PlayerPage() {
         // hls.js (Chrome/Edge only) loads while /api/play runs, not after it
         if (fast) preloadHls();
         const rClient = await source.clientLinkMbps().catch(() => null);
-        const s = await source.startPlayback(id!, { episodeId, startSec: restart ? 0 : takeCarry(), extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, maxBitrateMbps: opts.maxBitrateMbps, rClientMbps: rClient ?? undefined, avc: avcOnly.current || undefined });
+        const s = await source.startPlayback(id!, { episodeId, startSec: restart ? 0 : takeCarry(), extra: extra === 'event' || extra === 'live' ? undefined : extra, maxBitrateMbps: opts.maxBitrateMbps, rClientMbps: rClient ?? undefined, avc: avcOnly.current || undefined });
         // a file that is local to the NAS (or a play already capped below the line) has nothing to plan
         if (s.ephemeral || !s.warm || opts.skipSmart || (fast && s.warm.local)) return afterStart(s);
         unclaimed.current = s;
@@ -365,7 +360,7 @@ export default function PlayerPage() {
         setPhase('error');
       }
     },
-    [source, id, episodeId, restart, extra, lane, afterStart],
+    [source, id, episodeId, restart, extra, afterStart],
   );
 
   useEffect(() => {
@@ -381,8 +376,7 @@ export default function PlayerPage() {
         const kind = id!.startsWith('s-') || id!.includes('-tv-') ? 'show' : 'movie';
         const readyIn = (t: TitleDetail) => {
           const ep = episodeId ? t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === episodeId) : t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
-          const laneInfo = t.lanes?.find((l) => l.lane === lane);
-          return { ep, ready: (lane === 'best' && laneInfo ? isPlayable(laneInfo.availability) : isPlayable(t.availability)) && (!ep || ep.availability.state === 'ready') };
+          return { ep, ready: isPlayable(t.availability) && (!ep || ep.availability.state === 'ready') };
         };
         // the prefetched copy is good enough to start a Ready title instantly; anything else is re-read, because a
         // background pre-warm may have finished since the title page was opened
@@ -428,7 +422,7 @@ export default function PlayerPage() {
           // the arr gave up: the Preparing screen says so ("Could not finish") and offers Retry / Leave; it is not a toast and a jump back
           // (that was the rule before the screen had its own failed state, and it made Retry unreachable)
           if (e.step === 'failed') setError(e.message);
-        }, { episodeId: fetchId, season: ep?.season, lane });
+        }, { episodeId: fetchId, season: ep?.season });
       } catch (e) {
         setError((e as Error).message);
         setPhase('error');
@@ -445,7 +439,7 @@ export default function PlayerPage() {
       // progress / availability changed while we were here: the title page must not show its prefetched copy
       invalidateTitles();
     };
-  }, [id, episodeId, extra, lane, retryN]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, episodeId, extra, retryN]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // full-quality head start: follow the bytes the NAS has cached (ingest-limited), or wait it out on this device's own
   // buffer (client-limited) — re-planned on every poll as the measured rate and the probed VBR change
@@ -509,7 +503,7 @@ export default function PlayerPage() {
   };
 
   return (
-    <div className="player-page" data-testid="player" data-phase={phase} data-lane={lane}>
+    <div className="player-page" data-testid="player" data-phase={phase}>
       {phase === 'loading' && title?.backdrop && <Art image={title.backdrop} className="player-loading-bg" w={1280} />}
       {phase === 'loading' && (
         <div className="player-center">
@@ -519,7 +513,6 @@ export default function PlayerPage() {
       {phase === 'preparing' && title && (
         <PrepareView
           title={title}
-          lane={lane}
           episodeLabel={(() => {
             const ep = episodeId ? title.seasons?.flatMap((x) => x.episodes).find((e) => e.id === episodeId) : undefined;
             return ep ? `S${ep.season} · E${ep.number}${ep.title ? `  ${ep.title}` : ''}` : undefined;
@@ -533,7 +526,7 @@ export default function PlayerPage() {
             'cancelPrepare' in source
               ? async () => {
                   try {
-                    const r = await (source as unknown as { cancelPrepare: (t: TitleDetail, o: { lane?: Lane; episodeId?: string }) => Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }> }).cancelPrepare(title, { lane, episodeId });
+                    const r = await (source as unknown as { cancelPrepare: (t: TitleDetail, o: { episodeId?: string }) => Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }> }).cancelPrepare(title, { episodeId });
                     toast(r.kept ? `${title.title} is already in your library, so it was kept` : r.keptInLibrary ? `Cancelled. The ${r.keptInLibrary} episode${r.keptInLibrary === 1 ? '' : 's'} already in your library stayed.` : 'Cancelled. Nothing was kept.', 'ok');
                     back();
                   } catch (e) {
@@ -546,8 +539,8 @@ export default function PlayerPage() {
             'notifyWhenReady' in source
               ? () => {
                   const ep = episodeId ? title.seasons?.flatMap((x) => x.episodes).find((e) => e.id === episodeId) : undefined;
-                  void (source as unknown as { notifyWhenReady: (t: TitleDetail, o: { lane?: Lane; season?: number; episodeId?: string }) => Promise<'push' | 'in-app'> })
-                    .notifyWhenReady(title, { lane, season: ep?.season, episodeId })
+                  void (source as unknown as { notifyWhenReady: (t: TitleDetail, o: { season?: number; episodeId?: string }) => Promise<'push' | 'in-app'> })
+                    .notifyWhenReady(title, { season: ep?.season, episodeId })
                     .then((how) => toast(how === 'push' ? `We’ll notify this device when ${title.title} is ready` : `We’ll let you know in the app when ${title.title} is ready`, 'ok'))
                     .catch((e: Error) => toast(`Couldn’t set the reminder: ${e.message}`));
                   back();
@@ -567,7 +560,7 @@ export default function PlayerPage() {
           {title?.backdrop && <Art image={title.backdrop} className="smart-bg" w={960} />}
           <div className="smart-card glass glass-dark">
             <span className="kicker">
-              {lane === 'best' ? 'Best quality' : 'Play now'} · {session.bitrateMbps} Mbps average
+              {session.bitrateMbps} Mbps average
               {warm.plan.probedShare > 0 ? ` · bitrate of the next ${Math.round(warm.plan.probedShare * 100)} % measured` : ''}
             </span>
             <h2>{phase === 'buffering' ? 'Starting at full quality' : warm.plan.bottleneck === 'client' ? 'This device’s connection is slower than the film’s busiest scenes' : 'The film is still arriving at your NAS'}</h2>
@@ -655,7 +648,7 @@ export default function PlayerPage() {
   );
 }
 
-/** the play page a watch-party link opens: the same title / episode / channel, never this device's resume or lane choices */
+/** the play page a watch-party link opens: the same title / episode / channel, never this device's resume choice */
 function partyPath(id: string, qs: URLSearchParams): string {
   const keep = new URLSearchParams();
   for (const k of ['episode', 'channel', 'event', 'extra']) {
@@ -1794,7 +1787,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (!nextReady && ep?.availability.state !== 'ready') return;
     warmedStream.current = nx.episodeId;
     void source
-      .startPlayback(session.titleId, { episodeId: ep?.id ?? nx.episodeId, startSec: 0, lane: session.lane })
+      .startPlayback(session.titleId, { episodeId: ep?.id ?? nx.episodeId, startSec: 0 })
       .then((s2) => fetch(s2.url, { headers: { Range: 'bytes=0-65535' }, cache: 'no-store' }).then((r) => r.body?.cancel?.()))
       .catch(() => {
         // the warm-up couldn't open it: let the next check run again (and the server heal a dead file)
@@ -1802,7 +1795,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         warmedStream.current = '';
         setNextReady(false);
       });
-  }, [t, dur, session.next, session.titleId, session.lane, title, source, nextReady]);
+  }, [t, dur, session.next, session.titleId, title, source, nextReady]);
 
   // ---- sleep timer ----
   useEffect(() => {
@@ -1946,7 +1939,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (auto) autoplayStreak++;
     else autoplayStreak = 0;
     report('stop');
-    nav(`/play/${encodeURIComponent(session.next.titleId)}?episode=${encodeURIComponent(session.next.episodeId)}&flow=1${session.lane ? `&lane=${session.lane}` : ''}`, { replace: true });
+    nav(`/play/${encodeURIComponent(session.next.titleId)}?episode=${encodeURIComponent(session.next.episodeId)}&flow=1`, { replace: true });
     return true;
   };
 
@@ -1954,7 +1947,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (!session.prev) return;
     autoplayStreak = 0;
     report('stop');
-    nav(`/play/${encodeURIComponent(session.prev.titleId)}?episode=${encodeURIComponent(session.prev.episodeId)}&restart=1${session.lane ? `&lane=${session.lane}` : ''}`, { replace: true });
+    nav(`/play/${encodeURIComponent(session.prev.titleId)}?episode=${encodeURIComponent(session.prev.episodeId)}&restart=1`, { replace: true });
   };
 
   // where this play began (a started title offers Start over)
@@ -2336,7 +2329,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       const pos = video.current?.currentTime ?? 0;
       const still = grabFrame();
       try {
-        const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: index, lane: session.lane });
+        const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: index });
         onSession({ ...s, startSec: pos }, still);
         resumeWhenReady(wasPlaying);
       } catch (e) {
@@ -2358,7 +2351,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const wasPlaying = wantPlay.current;
     const still = grabFrame();
     try {
-      const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: audio, lane: session.lane });
+      const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: audio });
       onSession({ ...s, startSec: pos }, still);
       resumeWhenReady(wasPlaying);
       toast(`Quality: ${QUALITY_LABEL[q ?? 'auto']}`);
@@ -2460,7 +2453,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const handoff = async (d: RemoteDevice) => {
     const pos = video.current?.currentTime ?? 0;
     try {
-      await source.handoff(d.id, session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, lane: session.lane });
+      await source.handoff(d.id, session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos });
       pauseNow();
       setPanel(null);
       toast(`Playing on ${d.name} from ${formatClock(pos)}`);
@@ -2498,7 +2491,6 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     }
   };
 
-  const fourK = fourKOffer(session);
   const tp = session.trickplay;
   const scrubPos = scrub ?? t;
   /** something on screen shows or follows the clock: the controls, a paused frame, a panel, the strip, the corner player, the Up Next card (its countdown) */
@@ -2698,16 +2690,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           {session.subtitle && <span className="vp-sub">{session.subtitle}</span>}
           {session.qualityPath && (
             <span className="vp-qpath mono" data-testid="quality-path-top">
-              {session.lane === 'best' ? 'Best quality · ' : ''}
               {session.qualityPath.line}
             </span>
           )}
         </div>
-        {fourK && (
-          <button className="vp-offer glass glass-dark" data-testid="request-4k" onClick={() => nav(fourK.path, { replace: true })}>
-            {session.qualityPath?.warning} · <b>Play the 4K version</b>
-          </button>
-        )}
         <div className="vp-status">
           {group && (
             <span className="pill" data-testid="together-status">
@@ -3310,11 +3296,6 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                 <Focusable focusKey="PANEL-first" className="vp-opt" onEnter={() => setWhy(!why)} selected={why} testId="quality-why">
                   <Icon name="info" size={16} /> Why?
                 </Focusable>
-                {fourK && (
-                  <Focusable className="vp-opt" onEnter={() => nav(fourK.path, { replace: true })} testId="request-4k-panel">
-                    <Icon name="play" size={16} /> Play the 4K version instead (requests it if it isn’t on the NAS)
-                  </Focusable>
-                )}
                 {why && (
                   <ul className="vp-why" data-testid="quality-why-list">
                     {session.qualityPath.why.map((x) => (
@@ -3343,7 +3324,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
               </>
             )}
             <p className="mono vp-meta">
-              {session.lane === 'best' ? 'Best quality lane' : 'Play now lane'} · {session.bitrateMbps ? `${session.bitrateMbps} Mbps` : session.quality}
+              {session.bitrateMbps ? `${session.bitrateMbps} Mbps` : session.quality}
               <br />
               {session.protocol === 'hls' ? 'HLS (hls.js / native)' : 'Direct file'}{useAvPlay ? ' · Samsung AVPlay' : ''} · source {session.mediaSourceId}
               <br />
@@ -3368,7 +3349,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                 const pos = video.current?.currentTime ?? 0;
                 const still = grabFrame();
                 try {
-                  const s2 = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, subtitleIndex: idx, burnInSubtitles: true, lane: session.lane });
+                  const s2 = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, subtitleIndex: idx, burnInSubtitles: true });
                   onSession({ ...s2, startSec: pos }, still);
                 } catch (e) {
                   setFreeze(null);

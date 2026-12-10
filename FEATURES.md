@@ -73,8 +73,8 @@ Coverage is counted at the bottom.
 |---|---|---|---|
 | 4.1 | Per-device capabilities → Jellyfin DeviceProfile (Tizen, Apple, Chromium, generic) | u quality › class tests + snapshots; c profile-sdk › SDK enums; c round2 › "DeviceProfile per client class reaches PlaybackInfo" | ✔ |
 | 4.2 | Samsung: no DV (DV only with a base layer; profile 5 rejected), HDR10/HDR10+, no TrueHD/DTS, E-AC-3 Atmos passthrough | u quality › Tizen tests; c round2 › Tizen | ✔ |
-| 4.3 | Two lanes: Play now (4K WEB-DL) and Best quality (Seerr 4K server, remux) | c round2 › lanes; c round3 › "Play now plays jellyfinMediaId, Best quality plays jellyfinMediaId4k"; e2e round2 › lanes | ✔ |
-| 4.4 | Best quality on a non-lossless device explains and offers Send to Shield | e2e round2 › "title page: Play now / Best quality lanes…hands off to the Shield"; c round2 › handoff | ✔ |
+| 4.3 | One version per title (the best release the profile finds, 4K first); the old Best quality / 4K-server lane and the Default version setting are removed (Dec 2026) | c round2 › "one version per title"; c round3 › H1 | ✔ |
+| 4.4 | Send to Shield hands the current position to a Jellyfin session | c round2 › handoff | ✔ |
 | 4.5 | **8K: allowed only when the device decodes 8K; capped at the panel otherwise** | u audio › "caps: 8K only when the device reports it…", "DeviceProfile caps Width/Height…" | ✔ |
 | 4.6 | **4K version preferred over 8K for a 4K device; an 8K-only title warns and offers the 4K version** | c round6 › "a 4K TV gets the 4K version of the Best lane…"; u audio › "an 8K file on a 4K TV…"; e2e features › "8K-only Best version on a 4K screen…" | ✔ |
 | 4.7 | **Best-available audio per device (object > lossless > lossy, language first, never commentary), sent as AudioStreamIndex** | u audio › 14-format × 5-class matrix + selection tests; c round6 › "Samsung TV: …sent explicitly"; e2e features › "the player shows the audio track it chose and why" | ✔ |

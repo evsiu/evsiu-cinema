@@ -98,14 +98,12 @@ test('a background request that finishes shows a Ready toast (notification)', as
   await expect(page.locator('.toast').filter({ hasText: 'ready to watch' })).toBeVisible({ timeout: 45_000 });
 });
 
-test('8K-only Best version on a smaller screen: the quality path says so and offers the 4K version', async ({ page }) => {
+test('an 8K-only file on a smaller screen: the quality path says so, and offers no other version (there is none)', async ({ page }) => {
   await signIn(page);
-  await page.goto('/play/m-temple?lane=best&restart=1');
+  await page.goto('/play/m-temple?restart=1');
   await expect(page.getByTestId('quality-path-top')).toContainText(/8K file on a (4K|HD) screen/, { timeout: 20_000 });
-  await page.mouse.move(500, 300); // the transport (and the offer) shows on pointer movement
-  await page.getByTestId('request-4k').click();
-  await expect(page).toHaveURL(/lane=now/);
-  await expect(page.getByTestId('quality-path-top')).not.toContainText('8K', { timeout: 20_000 });
+  await page.mouse.move(500, 300);
+  await expect(page.getByTestId('request-4k')).toHaveCount(0);
 });
 
 test('the player shows the audio track it chose and why (object audio first, converted on Chrome)', async ({ page }) => {

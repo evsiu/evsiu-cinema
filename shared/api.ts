@@ -202,7 +202,6 @@ export interface RequestBody {
   seasons?: number[];
   /** round 9: "Get" one episode (tmdbep-<tmdb>-<season>-<episode>): Sonarr monitors and searches that episode only */
   episodeId?: string;
-  lane?: 'now' | 'best';
   /**
    * the audio language picked for this title (ISO 639-1/2), when it is not the title's own: releases that carry it go first. Unset = the
    * original language, which the arrs already require ("Language: Not Original"); subtitles in the profile's language come from Bazarr.
@@ -256,7 +255,6 @@ export interface PrepareCancelBody {
   episodeId?: string;
   /** a show: only this season (default: every season) */
   season?: number;
-  lane?: 'now' | 'best';
 }
 export interface PrepareCancelResult {
   ok: boolean;

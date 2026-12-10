@@ -68,8 +68,8 @@ export class ReadyProbe {
     return this.cfg.mode !== 'off' && this.d.instances.length > 0;
   }
 
-  private inst(kind: 'radarr' | 'sonarr', lane: 'now' | 'best'): ReadyProbeArr | undefined {
-    return this.d.instances.find((i) => i.kind === kind && i.name === `${kind}${lane === 'best' ? '4k' : ''}`) ?? (lane === 'now' ? this.d.instances.find((i) => i.kind === kind) : undefined);
+  private inst(kind: 'radarr' | 'sonarr'): ReadyProbeArr | undefined {
+    return this.d.instances.find((i) => i.kind === kind && i.name === kind) ?? this.d.instances.find((i) => i.kind === kind);
   }
 
   private audit(action: string, target: string, ok: boolean, detail: Record<string, unknown>): void {
@@ -85,16 +85,16 @@ export class ReadyProbe {
   }
 
   /** the imported file of this item, as the library healer sees files, or why there is none */
-  private async fileOf(q: { kind: 'tv' | 'movie'; tmdbId: number; season?: number; episode?: number; lane: 'now' | 'best' }): Promise<{ f: LibFile } | { skip: string }> {
+  private async fileOf(q: { kind: 'tv' | 'movie'; tmdbId: number; season?: number; episode?: number }): Promise<{ f: LibFile } | { skip: string }> {
     if (q.kind === 'movie') {
-      const a = this.inst('radarr', q.lane);
+      const a = this.inst('radarr');
       if (!a) return { skip: 'no Radarr' };
       const m = (await arrCall<{ id: number; tmdbId?: number; title?: string; year?: number; runtime?: number; movieFile?: { id: number; path?: string; dateAdded?: string } }[]>(this.fetchImpl, a.e, 'GET', '/api/v3/movie', { tmdbId: q.tmdbId })).find((x) => x.tmdbId === q.tmdbId);
       const mf = m?.movieFile;
       if (!m || !mf?.path) return { skip: 'no file yet' };
       return { f: { app: a.name, kind: 'radarr', parentId: m.id, tmdbId: m.tmdbId, title: m.title ?? `Movie ${m.id}`, fileId: mf.id, path: mf.path, importedAt: Date.parse(mf.dateAdded ?? '') || 0, episodeIds: [], label: `${m.title ?? m.id}${m.year ? ` (${m.year})` : ''}` } };
     }
-    const a = this.inst('sonarr', q.lane);
+    const a = this.inst('sonarr');
     if (!a || q.season === undefined || q.episode === undefined) return { skip: 'no Sonarr' };
     const s = (await this.seriesList(a)).find((x) => x.tmdbId === q.tmdbId);
     if (!s) return { skip: 'series unknown' };
@@ -108,7 +108,7 @@ export class ReadyProbe {
   }
 
   /** check the file behind a Ready that is about to be reported */
-  async check(q: { kind: 'tv' | 'movie'; tmdbId: number; season?: number; episode?: number; lane: 'now' | 'best' }): Promise<ReadyVerdict> {
+  async check(q: { kind: 'tv' | 'movie'; tmdbId: number; season?: number; episode?: number }): Promise<ReadyVerdict> {
     if (!this.enabled) return { verdict: 'skip', reason: 'READY_PROBE=off' };
     const t0 = this.now();
     try {

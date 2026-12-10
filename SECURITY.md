@@ -179,7 +179,7 @@ Findings, fixes, the remote-access recommendation and what to configure on the N
 [docs/notes/SECURITY-REVIEW-2026-10.md](docs/notes/SECURITY-REVIEW-2026-10.md). New settings: `CF_ACCESS_TEAM_DOMAIN` +
 `CF_ACCESS_AUD` (the tunnel gate verifies Cloudflare Access's signed JWT), `ALLOWED_HOSTS` (DNS-rebinding guard; IPs,
 `PUBLIC_URL` and `*.ts.net` are always allowed), `EPISODE_GET_DAILY` (single-episode Gets per profile per day, default
-20), `EPISODE_GET_4K=all`, `WATCH_TOGETHER_SCOPE=all`, `CSP` (`off` or a custom policy). Simulation:
+20), `WATCH_TOGETHER_SCOPE=all`, `CSP` (`off` or a custom policy). Simulation:
 `npx tsx scripts/securitysim.ts`.
 
 ## Outside this app (open items from the audit)

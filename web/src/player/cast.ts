@@ -105,7 +105,7 @@ export async function castSession(source: CinemaSource, current: PlaybackSession
   await ctx.requestSession();
   const cs = ctx.getCurrentSession();
   if (!cs) throw new Error('No Cast device selected');
-  const s = await start.call(source, current.titleId, { episodeId: current.itemId !== current.titleId ? current.itemId : undefined, startSec: atSec, lane: current.lane });
+  const s = await start.call(source, current.titleId, { episodeId: current.itemId !== current.titleId ? current.itemId : undefined, startSec: atSec });
   const info = new chrome.media.MediaInfo(new URL(s.url, location.href).href, castContentType(s));
   info.streamType = chrome.media.StreamType.BUFFERED;
   const md = new chrome.media.MovieMediaMetadata();

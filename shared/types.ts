@@ -8,24 +8,6 @@ import type { PrewarmReason, PrewarmResult } from './prewarm';
 import type { IndexEntry } from './search/local-index';
 
 export type TitleKind = 'movie' | 'show';
-export type Lane = 'now' | 'best';
-
-/** One of the two quality lanes: "Play now" (4K WEB-DL, E-AC-3 Atmos) or "Best quality" (4K remux, lossless audio via the 4K server). */
-export interface QualityLane {
-  lane: Lane;
-  label: string;
-  availability: Availability;
-  video: string;
-  audio: string;
-  container?: string;
-  sizeGb?: number;
-  bitrateMbps?: number;
-  peakMbps?: number;
-  /** lossless object audio (TrueHD Atmos / DTS-HD MA) */
-  lossless: boolean;
-  source?: SourceInfo;
-}
-
 export interface RemoteDevice {
   id: string;
   name: string;
@@ -298,7 +280,6 @@ export interface TitleDetail extends TitleSummary {
   nextEpisodeId?: string;
   /** ephemeral library: when this title's files leave the NAS (ISO) and why — "Leaves the NAS in 3 days" */
   nasLeaves?: { at: string; why: string; episode?: string };
-  lanes?: QualityLane[];
   collectionId?: string;
 }
 
@@ -1018,7 +999,6 @@ export interface PlaybackSession {
   ephemeral?: boolean;
   /** a trailer / preview play: never counted against the profile's screen limit; reports only its stop */
   preview?: boolean;
-  lane?: Lane;
   /** what reaches the screen and speakers, in words, plus why */
   qualityPath?: QualityPath;
   /** the audio track the BFF chose (sent to Jellyfin as AudioStreamIndex) and why */
@@ -1197,8 +1177,6 @@ export interface Settings {
   downloadAfterPlayHours?: number;
   /** MockSource only: simulated connection */
   mockLine: LineProfile;
-  /** retired 9 Dec 2026 (no Settings row, the player ignores it): the main lane already fetches the best version */
-  defaultLane: Lane;
   /** seasonal row ornaments, accents and the faint ambient backdrop (Halloween, Christmas …); default on */
   seasonalDecor?: boolean;
   /** your own ads (mp4s in the server's ads folder): off by default */
@@ -1362,9 +1340,9 @@ export interface CinemaSource {
 
   /** Request (if needed) and resolve when playable. Emits pipeline steps. Returns a cancel function. */
   /** `background`: the player preparing the next episode — one episode only, never a season or a whole show */
-  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts?: { episodeId?: string; season?: number; lane?: Lane; background?: boolean }): () => void;
+  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts?: { episodeId?: string; season?: number; background?: boolean }): () => void;
 
-  startPlayback(titleId: string, opts?: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean; noDirect?: boolean; webEngine?: boolean }): Promise<PlaybackSession>;
+  startPlayback(titleId: string, opts?: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean; noDirect?: boolean; webEngine?: boolean }): Promise<PlaybackSession>;
   reportPlayback(session: PlaybackSession, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop'): Promise<void>;
   /** what the server holds as the resume point of an item (Settings > About diagnostics); absent in sources without a server */
   savedPosition?(itemId: string): Promise<import('./api').PositionInfo | undefined>;
@@ -1402,14 +1380,14 @@ export interface CinemaSource {
   remoteDevices(): Promise<RemoteDevice[]>;
   remoteCommand(deviceId: string, command: RemoteCommand, seekSec?: number): Promise<void>;
   /** hand playback over to another device (phone → TV, TV → Shield) */
-  handoff(deviceId: string, titleId: string, opts?: { episodeId?: string; startSec?: number; lane?: Lane }): Promise<void>;
+  handoff(deviceId: string, titleId: string, opts?: { episodeId?: string; startSec?: number }): Promise<void>;
   watchTogether(): WatchTogether;
 
 
   /** live: "Notify me when it's ready" (a BFF watch; in-app and Web Push) and its cancel (DELETE /api/notify/:id) */
   /** stop a pending fetch and keep nothing (Preparing screen "Cancel"); resolves with what was undone */
-  cancelPrepare?(title: TitleSummary, opts?: { lane?: Lane; episodeId?: string; season?: number }): Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }>;
-  notifyWhenReady?(title: TitleSummary, opts?: { lane?: Lane; season?: number; episodeId?: string }): Promise<'push' | 'in-app'>;
+  cancelPrepare?(title: TitleSummary, opts?: { episodeId?: string; season?: number }): Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }>;
+  notifyWhenReady?(title: TitleSummary, opts?: { season?: number; episodeId?: string }): Promise<'push' | 'in-app'>;
   cancelNotify?(titleId: string): Promise<void>;
 
   notifications(): AppNotification[];
@@ -1465,7 +1443,6 @@ export const DEFAULT_SETTINGS: Settings = {
   sportsWinProb: false,
   sportsView: DEFAULT_SPORTS_VIEW,
   mockLine: 'median',
-  defaultLane: 'now',
   seasonalDecor: true,
   downloadKeepDays: 14,
   downloadAfterPlayHours: 48,

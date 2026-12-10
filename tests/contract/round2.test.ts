@@ -1,4 +1,4 @@
-// Round 2 BFF contracts: DeviceProfile per class in PlaybackInfo, quality lanes (Seerr 4K), pre-warming, remote control +
+// Round 2 BFF contracts: DeviceProfile per class in PlaybackInfo, one version per title, pre-warming, remote control +
 // handoff, SyncPlay (Watch Together), watched state, ETag/compression, image variants + BlurHash, throughput probe.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,21 +69,18 @@ describe('DeviceProfile per client class reaches PlaybackInfo', () => {
   });
 });
 
-describe('quality lanes', () => {
-  it('"Best quality" requests go to Seerr’s 4K server (is4k: true) and poll status4k', async () => {
+describe('one version per title (the old "Best quality" 4K lane is gone)', () => {
+  it('a request goes to Seerr’s only server (is4k: false), even when an old client still sends lane=best', async () => {
     const n = fakes.calls.length;
     const r = await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: { titleId: 'tmdb-movie-900003', lane: 'best' } });
     expect(r.statusCode).toBe(200);
     const [req] = find(since(n), 'seerr', 'POST', '/api/v1/request');
-    expect(req.body).toEqual({ mediaType: 'movie', mediaId: 900003, is4k: true });
+    expect(req.body).toEqual({ mediaType: 'movie', mediaId: 900003, is4k: false });
     expect(validateRequestBody('POST', '/request', req.body)).toEqual([]);
   });
-  it('movie detail exposes both lanes', async () => {
+  it('movie detail has no lanes', async () => {
     const t = (await app.inject({ method: 'GET', url: '/api/title/movie/tmdb-movie-900001', headers: H() })).json();
-    expect(t.lanes.map((l: { lane: string; label: string }) => [l.lane, l.label])).toEqual([['now', 'Play now'], ['best', 'Best quality']]);
-    expect(t.lanes[0]).toMatchObject({ video: '2160p HEVC Dolby Vision (HDR10 base)', sizeGb: 52 });
-    // Best quality = the separate item Seerr's 4K server imported (jellyfinMediaId4k), not "the bigger source"
-    expect(t.lanes[1]).toMatchObject({ availability: { state: 'ready' }, audio: 'TrueHD Atmos', bitrateMbps: 65, sizeGb: 66, lossless: true });
+    expect(t.lanes).toBeUndefined();
   });
 });
 
@@ -137,10 +134,10 @@ describe('remote control + handoff (Jellyfin sessions)', () => {
   });
   it('handoff ("Send to Shield") starts the item there at the same position', async () => {
     const n = fakes.calls.length;
-    await app.inject({ method: 'POST', url: '/api/remote/sess-shield/handoff', headers: H(), payload: { titleId: 'tmdb-movie-900001', startSec: 1800, lane: 'best' } });
+    await app.inject({ method: 'POST', url: '/api/remote/sess-shield/handoff', headers: H(), payload: { titleId: 'tmdb-movie-900001', startSec: 1800 } });
     const [c] = find(since(n), 'jellyfin', 'POST', '/Sessions/sess-shield/Playing');
-    // the Best-quality copy is its own Jellyfin item (Seerr's jellyfinMediaId4k)
-    expect(c.query).toMatchObject({ playCommand: 'PlayNow', itemIds: IDS.meridian4k, startPositionTicks: '18000000000' });
+    // the item Seerr points at (jellyfinMediaId)
+    expect(c.query).toMatchObject({ playCommand: 'PlayNow', itemIds: IDS.meridian, startPositionTicks: '18000000000' });
   });
 });
 

@@ -76,7 +76,7 @@ describe('ArrStatus episode snapshot', () => {
       history: [{ id: 5, eventType: 'downloadFailed', date: iso(70_000), episodeId: 711 }, { id: 4, eventType: 'grabbed', date: iso(2000), episodeId: 710 }],
       queue: [{ episodeId: 710, status: 'downloading' }],
     });
-    const snap = await s.arr.snapshot('tv', 246, 'now', { season: 1, episode: 11 });
+    const snap = await s.arr.snapshot('tv', 246, { season: 1, episode: 11 });
     expect(snap).toMatchObject({ episodeScoped: true, queue: [], search: { id: 1 } });
     expect(snap!.history.map((h) => h.eventType)).toEqual(['downloadFailed']);
     expect(stageFromArr(snap!)!.stage).toBe('no-release');

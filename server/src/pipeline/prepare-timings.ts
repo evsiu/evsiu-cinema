@@ -32,7 +32,6 @@ export type TimingStage = 'request' | 'search' | 'sourceChosen' | 'grab' | 'impo
 export interface TimingRecord {
   key: string;
   titleId: string;
-  lane: string;
   episodeId?: string;
   kind: 'movie' | 'episode';
   startedAt: number;
@@ -96,7 +95,7 @@ export class PrepareTimings {
   }
 
   /** a request went out (the tracker's start) */
-  start(key: string, meta: { titleId: string; lane: string; episodeId?: string; kind: 'movie' | 'episode' }): void {
+  start(key: string, meta: { titleId: string; episodeId?: string; kind: 'movie' | 'episode' }): void {
     const cur = this.open.get(key);
     if (cur && cur.outcome === 'open' && this.now() - cur.startedAt < 45 * 60_000) return;
     const r: TimingRecord = { key, ...meta, startedAt: this.now(), outcome: 'open', stages: { request: 0 }, steps: { requested: 0 }, decisions: [], attempts: [], flags: [] };

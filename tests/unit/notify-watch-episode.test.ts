@@ -9,11 +9,11 @@ describe('"Notify me" on an episode', () => {
   const cat = { status: async () => res('ready'), episodeStatus: async () => res('searching') };
   const s = {} as never;
   it('waits for that episode, not for the show to have any episode', async () => {
-    expect((await watchStatus(cat, s, { titleId: 'tmdb-tv-1', lane: 'now', episodeId: 'tmdbep-1-1-5' })).event.step).toBe('searching');
+    expect((await watchStatus(cat, s, { titleId: 'tmdb-tv-1', episodeId: 'tmdbep-1-1-5' })).event.step).toBe('searching');
   });
   it('a title (or season) watch still asks about the title', async () => {
-    expect((await watchStatus(cat, s, { titleId: 'tmdb-tv-1', lane: 'now' })).event.step).toBe('ready');
-    expect((await watchStatus(cat, s, { titleId: 'tmdb-tv-1', lane: 'now', episodeId: 'jfep-abc' })).event.step).toBe('ready');
+    expect((await watchStatus(cat, s, { titleId: 'tmdb-tv-1' })).event.step).toBe('ready');
+    expect((await watchStatus(cat, s, { titleId: 'tmdb-tv-1', episodeId: 'jfep-abc' })).event.step).toBe('ready');
   });
 });
 

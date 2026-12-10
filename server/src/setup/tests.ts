@@ -96,8 +96,6 @@ export async function runSetupTest(group: string, get: Get, fetchImpl: typeof fe
     }
     case 'radarr': return keyed('RADARR_URL', 'RADARR_API_KEY');
     case 'sonarr': return keyed('SONARR_URL', 'SONARR_API_KEY');
-    case 'radarr4k': return keyed('RADARR_4K_URL', 'RADARR_4K_API_KEY');
-    case 'sonarr4k': return keyed('SONARR_4K_URL', 'SONARR_4K_API_KEY');
     case 'sportarr': return keyed('SPORTARR_URL', 'SPORTARR_API_KEY');
     case 'prowlarr': {
       const missing = need('PROWLARR_URL', 'PROWLARR_API_KEY');
