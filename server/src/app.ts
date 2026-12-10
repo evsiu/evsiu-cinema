@@ -47,7 +47,8 @@ import { AdTracker } from './ads/adtrack';
 import { BreakDetector, enabledProfiles } from './ads/breakdetect';
 import { BreakLog, breakLogEnabled, logConfigFromEnv } from './ads/breaklog';
 import { registerBreakRoutes } from './ads/breakroutes';
-import { adPath, listAds, openAd, parseRange as parseAdRange } from './ads/ads';
+import { AdLibrary } from './ads/library';
+import { registerAdRoutes } from './ads/adroutes';
 import { leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
 import { KeepTagSync } from './catalog/keeptag';
@@ -724,18 +725,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     }
     return d;
   });
-  // your own ads: mp4s dropped in the ads folder (default <cache>/ads), served to signed-in sessions with Range support
-  const adsDir = process.env.ADS_DIR || join(cfg.cacheDir, 'ads');
-  app.get(API.ads, async () => listAds(adsDir).map((a) => ({ id: a.id, name: a.name, url: `/api/ads/file/${a.id}` })));
-  app.get<{ Params: { id: string } }>(API.adFile, async (req, reply) => {
-    const ad = adPath(adsDir, req.params.id);
-    if (!ad) throw new HttpError(404, 'No such ad');
-    const r = parseAdRange(typeof req.headers.range === 'string' ? req.headers.range : undefined, ad.bytes);
-    reply.header('content-type', ad.type).header('accept-ranges', 'bytes').header('cache-control', 'private, max-age=300');
-    if (r === null) return reply.code(416).header('content-range', `bytes */${ad.bytes}`).send();
-    if (r) return reply.code(206).header('content-range', `bytes ${r.start}-${r.end}/${ad.bytes}`).header('content-length', r.end - r.start + 1).send(openAd(ad.path, { start: r.start, end: r.end }));
-    return reply.header('content-length', ad.bytes).send(openAd(ad.path));
-  });
+  // your own ads: the ads folder (default <cache>/ads): files dropped in by hand and the videos imported from Settings > Ads (server/src/ads/library.ts)
+  const adLib = new AdLibrary(process.env.ADS_DIR || join(cfg.cacheDir, 'ads'), { ffmpeg: process.env.FFMPEG || 'ffmpeg', ffprobe: process.env.FFPROBE === 'off' ? null : process.env.FFPROBE || 'ffprobe', log: app.log });
+  registerAdRoutes(app, adLib, { admin: (req) => { if (!session(req).profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden'); } });
   // free open-data modules (MLB / Savant, NHL / MoneyPuck, F1, Cricsheet, StatsBomb) and the nflverse table synced nightly into SQLite
   const openCtx = new OpenCtx({ f: sportsFetch, disk: sportsDisk, health: sportsHealth, limiter: sportsLimiter });
   const nflStore = new NflverseStore(join(cfg.cacheDir, 'open', 'nflverse.sqlite'));

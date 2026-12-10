@@ -2,6 +2,7 @@ import { disablePlatformAudio } from '../quality/detect';
 import { clockMarks, clockRenders } from './clockTick';
 import { useMediaSession } from './mediaSession';
 import { AdBreak } from './AdBreak';
+import { playableAds } from './ads';
 import { bestAudio, type AudioRendition } from './audioPick';
 import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
 import { AdMemory, breakTick, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
@@ -2019,7 +2020,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const [adGeo, setAdGeo] = useState<AdGeo | null>(null);
   const adsOn = !!settings.ads && !session.preview;
   // fetch the ad list ahead of the first break, so a break (a live CUE-OUT above all) never waits on a cold /api/ads
-  useEffect(() => { if (adsOn && !adList.current) void source.getAds().then((l) => { if (!adList.current) adList.current = l; }).catch(() => undefined); }, [adsOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (adsOn && !adList.current) void source.getAds().then((l) => { if (!adList.current) adList.current = playableAds(l); }).catch(() => undefined); }, [adsOn]); // eslint-disable-line react-hooks/exhaustive-deps
   setAdsNeedHlsJs(adsOn && !!settings.adsOverLive && !!session.live);
   const starting = useRef(false);
   /** `wanted`: still true when the (possibly slow, cold) ad list arrives; a channel break that ended meanwhile must not start late */
@@ -2027,7 +2028,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (adBreakRef.current || starting.current) return;
     starting.current = true;
     try {
-      if (!adList.current) adList.current = await source.getAds().catch(() => []);
+      if (!adList.current) adList.current = playableAds(await source.getAds().catch(() => [] as AdInfo[]));
       if (!adList.current.length || !mounted.current || adBreakRef.current) return;
       if (wanted && !wanted()) return;
       const v = video.current;

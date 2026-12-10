@@ -6,8 +6,9 @@ import { createReadStream, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 export interface AdFile { id: string; name: string; bytes: number }
-const EXT = /\.(mp4|m4v|webm|mov)$/i;
-const idOf = (name: string): string => createHash('sha1').update(name).digest('hex').slice(0, 12);
+export const AD_EXT = /\.(mp4|m4v|webm|mov)$/i;
+const EXT = AD_EXT;
+export const idOf = (name: string): string => createHash('sha1').update(name).digest('hex').slice(0, 12);
 
 export function listAds(dir: string): AdFile[] {
   try {

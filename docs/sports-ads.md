@@ -65,7 +65,7 @@ What is done: the pure logic is ported to `clients/android-tv/core/SportsAds.kt`
 
 ## 6. Honesty
 
-* Creatives are the house placeholders of the ads folder (the mock serves one `demo-ad.webm`). Sponsor names shown on the banner / lower-third are those files' names. No ad server, no tracking, no impression reporting, no real sponsors.
+* Creatives are the videos of the ads folder (the house placeholders, or what you import in Settings > Ads > Your ads; the mock serves one `demo-ad.webm`). Sponsor names shown on the banner / lower-third are those files' names. No ad server, no tracking, no impression reporting, no real sponsors.
 * Alignment is only as good as the channel's marks (segment-accurate, splice-accurate with PTS offsets). A channel without marks gets nothing. The game feed is deliberately not a trigger (section 1).
 * Not measured on a device: the look and frame rate of the wipe and the L-bar transition on a Fire TV Stick, `clip-path` cost in Chromium 85, and the native views (their frame rate on a Stick, and `PixelCopy` of the marks).
 
@@ -74,4 +74,4 @@ What is done: the pure logic is ported to `clients/android-tv/core/SportsAds.kt`
 `shared/sports-ads.ts` (classes, layout choice, chrome script, planner, rotation), `shared/sports-ad-layout.ts` (geometry),
 `web/src/player/SportsAdChrome.tsx` + `app.css` (`.sa-*`), `web/src/player/AdBreak.tsx` (`sports`, `announcedSec`; squeeze, hole, parts),
 `web/src/player/Player.tsx` (passes `sports = isSportsLive(session.live)` and the announced length); tests `tests/unit/sports-ads.test.ts`,
-`e2e/sports-ads.spec.ts`, `clients/android-tv/core/.../SportsAdsTests.kt`, `NativeAdsTests.kt`; native views `app/.../SportsAdView.kt`, `AdMarks.kt`, `PlayerActivity.kt` (ads section). Settings: unchanged (`ads` + `adsOverLive`); no new setting and no count.
+`e2e/sports-ads.spec.ts`, `clients/android-tv/core/.../SportsAdsTests.kt`, `NativeAdsTests.kt`; native views `app/.../SportsAdView.kt`, `AdMarks.kt`, `PlayerActivity.kt` (ads section). Settings: `ads` + `adsOverLive`; no count. The creatives are managed in Settings > Ads > Your ads (server/src/ads/library.ts): an imported video's name is the sponsor shown here.

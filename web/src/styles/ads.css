@@ -1,0 +1,53 @@
+/* Your ads over the player (player/AdBreak.tsx) and the sports parts over them (player/SportsAdChrome.tsx). Loaded with the ad player,
+   not on first paint. Chromium 85 safe: transform / opacity animations only, no backdrop-filter over video. */
+/* your own ads over the player */
+.ad-break { position: absolute; inset: 0; z-index: 60; background: transparent; }
+/* the stage holds the ad: the whole picture, or (boxed) only the window the channel's own ad runs in */
+.ad-break.fading { opacity: 0; transition: opacity 250ms linear; pointer-events: none; } /* the end of a live break: not on a TV (see below) */
+.ad-stage { position: absolute; inset: 0; background: #000; } /* no opacity/overflow/transition here: on a TV they drop the video plane (sound, no picture) */
+.ad-break.boxed .ad-stage { inset: auto; }
+.ad-video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+.ad-break.boxed .ad-video { object-fit: cover; } /* cropped to fit the window, never letterboxed inside it */
+.ad-bug { position: absolute; z-index: 2; pointer-events: none; }
+.ad-break.boxed .ad-hud { top: 8px; right: 8px; gap: 6px; }
+.ad-break.boxed .ad-tag, .ad-break.boxed .ad-btn { font-size: 11px; padding: 4px 10px; }
+/* the ad's own HUD in the player's Liquid Glass language: thin type, clear glass capsules, no coloured dot, no ring on focus (the lit capsule is the focus) */
+.ad-hud { position: absolute; top: max(18px, env(safe-area-inset-top)); right: max(18px, env(safe-area-inset-right)); display: flex; gap: 10px; align-items: center; }
+.ad-tag { display: inline-flex; align-items: center; font-family: var(--font-ui); font-size: 14px; font-weight: 400; letter-spacing: .03em; padding: 7px 14px; border-radius: 999px; color: rgba(255,255,255,.94); font-variant-numeric: tabular-nums; }
+.ad-btn { font-family: var(--font-ui); font-weight: 400; font-size: 14px; letter-spacing: .02em; padding: 7px 16px; border-radius: 999px; border: 0; color: #fff; cursor: pointer; transition: transform .16s ease-out; }
+.ad-btn:focus { outline: none; }
+.ad-btn:focus-visible, html.kbd .ad-btn:focus, .ad-skip:hover { background: var(--pg-focus-fill-lite); box-shadow: var(--pg-edge), var(--pg-lift); transform: scale(1.06); }
+html:not(.glass-lite) .ad-btn:focus-visible { background: var(--pg-focus-fill); }
+.ad-foot { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 10px); padding: 7px 16px; border-radius: 999px; font-family: var(--font-ui); font-size: 13px; font-weight: 300; letter-spacing: .02em; color: rgba(255,255,255,.9); font-variant-numeric: tabular-nums; }
+/* how far through the ad: a hairline, white on a faint track, drawn with scaleX (no layout per update) */
+.ad-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.14); overflow: hidden; }
+.ad-bar span { display: block; height: 100%; background: rgba(255,255,255,.86); transform-origin: 0 50%; transform: scaleX(0); transition: transform .25s linear; }
+html.layout-tv .ad-tag, html.layout-tv .ad-btn { font-size: 20px; padding: 10px 22px; }
+html.layout-tv .ad-foot { font-size: 18px; padding: 10px 22px; }
+html.layout-tv .ad-hud { top: 5vh; right: 5vw; }
+html.layout-tv .ad-foot { left: 5vw; bottom: 6vh; }
+@media (prefers-reduced-motion: reduce) { .ad-bar span, .ad-btn { transition: none; } }
+
+/* sports ads (docs/sports-ads.md): broadcast-style parts over a sports ad. Transform + opacity only (Fire TV, Chromium 85). */
+.sa-layer { position: absolute; inset: 0; z-index: 61; pointer-events: none; overflow: hidden; }
+/* the parts are clear dark glass (no backdrop-filter: a TV has no budget for it over video), thin type, a hairline of light on the top edge;
+   no gold borders. Sponsor names in the display face. */
+.sa-bug { position: absolute; display: grid; place-items: center; border-radius: 24%; background: rgba(12,14,20,.46); box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 4px 14px rgba(0,0,0,.28); color: rgba(255,255,255,.9); font: 400 13px/1 var(--font-ui); letter-spacing: .06em; }
+.sa-lt { position: absolute; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 22px; border-radius: 18px; color: #fff; background: linear-gradient(180deg, rgba(24,26,34,.62), rgba(10,12,18,.72)); box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 10px 30px rgba(0,0,0,.3); transform: translateX(-24px); opacity: 0; transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .3s linear; }
+.sa-lt.on { transform: none; opacity: 1; }
+.sa-lt small { font: 300 .62em/1.2 var(--font-ui); letter-spacing: .08em; color: rgba(255,255,255,.72); }
+.sa-lt b { font: 400 1.15em/1.2 var(--font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sa-banner { position: absolute; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 26px; border-radius: 20px; color: #fff; background: linear-gradient(180deg, rgba(24,26,34,.6), rgba(10,12,18,.74)); box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 10px 30px rgba(0,0,0,.3); opacity: 0; transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .3s linear; }
+.sa-banner b { font: 400 1.2em/1.2 var(--font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sa-banner span { font: 300 .8em/1.2 var(--font-ui); letter-spacing: .02em; color: rgba(255,255,255,.78); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sa-banner.sa-v-slide { transform: translateX(-32px); }
+.sa-banner.sa-v-sweep { transform: translateX(32px); }
+.sa-banner.sa-v-rise { transform: translateY(24px); }
+.sa-banner.on { transform: none; opacity: 1; }
+.sa-banner.row { transition: none; }
+/* the wipe over a cut: dark glass with a soft line of light on its leading edge, the sponsor's name in thin display type */
+.sa-stinger { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(105deg, rgba(8,9,13,.97) 0 72%, rgba(255,255,255,.5) 72.6%, rgba(255,255,255,0) 74%); transform: translateX(-110%); animation: sa-wipe 700ms cubic-bezier(.5,0,.2,1) forwards; }
+.sa-stinger span { color: #fff; font: 300 clamp(20px, 3.2vw, 48px)/1 var(--font-display); letter-spacing: .04em; }
+@keyframes sa-wipe { 0% { transform: translateX(-110%); } 40% { transform: translateX(0); } 62% { transform: translateX(0); } 100% { transform: translateX(110%); } }
+.ad-break.lbar .ad-foot { display: none; }
+@media (prefers-reduced-motion: reduce) { .sa-lt, .sa-banner { transition: none; } .sa-stinger { display: none; } }

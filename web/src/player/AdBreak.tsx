@@ -9,6 +9,7 @@ import { SportsAdChrome } from './SportsAdChrome';
 import { chromeScript, classifyBreak, layoutFor, pickVariant, type BannerVariant, type Layout } from '../../../shared/sports-ads';
 import { LBAR_MIN_ASPECT, layoutSportsAd } from '../../../shared/sports-ad-layout';
 import { isTvLayout } from '../app/layout';
+import '../styles/ads.css';
 
 /** the ad that played last, across breaks: the next break never opens with it (a folder with one ad repeats it) */
 let lastShown: string | undefined;
@@ -18,6 +19,8 @@ let lastVariant: BannerVariant | undefined;
 const FADE_MS = 250;
 /** ads are mastered far louder than a film or a channel (about -9 LUFS against -23): they play at under half level */
 const AD_VOLUME = 0.4;
+/** how much of the next ad is fetched ahead while one plays */
+const PREFETCH_BYTES = 4 * 1024 * 1024;
 
 export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onDone, geo, main, sports, announcedSec, level = 1 }: {
   ads: AdInfo[]; /** keep playing ads until `stop` (a live channel's break) */ endless: boolean; skippable: boolean; stop?: boolean;
@@ -37,7 +40,7 @@ export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onD
     return a ? (b ? [a, b] : [a]) : [];
   });
   const [i, setI] = useState(0);
-  const [left, setLeft] = useState(0);
+  const [left, setLeft] = useState(Number.NaN); // NaN = length not known yet: the tag shows "Ad" alone, never a 0:00 countdown
   const [ms, setMs] = useState(0);
   const [muted, setMuted] = useState(false);
   const v = useRef<HTMLVideoElement>(null);
@@ -76,7 +79,8 @@ export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onD
   const nextAd = queue[i + 1];
   // the next ad is fetched into the HTTP cache while this one plays (NOT a second <video>: a TV has few hardware decoders, and a
   // second element left the playing ad with sound and no picture)
-  useEffect(() => { if (nextAd) void fetch(nextAd.url, { credentials: 'same-origin' }).then((r) => r.arrayBuffer()).catch(() => undefined); }, [nextAd?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (only its first few MB: an imported ad can be tens of MB, and a TV has little memory to hold a whole one in a JS buffer)
+  useEffect(() => { if (nextAd) void fetch(nextAd.url, { credentials: 'same-origin', headers: { range: `bytes=0-${PREFETCH_BYTES - 1}` } }).then((r) => r.arrayBuffer()).catch(() => undefined); }, [nextAd?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!cur) finish(); }, [cur]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (stop) finish(); }, [stop]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -85,6 +89,7 @@ export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onD
     lastShown = cur.id;
     failedFor.current = undefined; // a new ad (the same one may come round again later)
     setMs(0);
+    setLeft(cur.durSec ?? Number.NaN);
     el.currentTime = 0;
     el.volume = Math.max(0, Math.min(1, AD_VOLUME * level));
     if (level <= 0) { el.muted = true; setMuted(true); }
@@ -116,7 +121,10 @@ export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onD
   // the remote: OK / Enter / Space / play skips an ad that may be skipped. The player's own keys wait while an ad is up and the
   // spatial navigation would take the press for a button behind the ad, so this listens first and keeps the press to itself.
   const skipRef = useRef(() => {});
-  skipRef.current = () => { if (canSkip) next(); };
+  skipRef.current = () => {
+    if (canSkip) next();
+    else if (muted) { const el = v.current; if (el) { el.muted = false; setMuted(false); } }
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ' || e.key === 'MediaPlayPause' || e.key === 'MediaPlay' || e.key === 'Select') {
@@ -185,7 +193,7 @@ export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onD
   }, [sq?.scale, sq?.x, sq?.y, main]); // eslint-disable-line react-hooks/exhaustive-deps
   const hole = lbar && sp?.main ? sp.main : null;
   const stageStyle = boxed ? rect : hole ? { clipPath: `polygon(evenodd, 0 0, ${dim.w}px 0, ${dim.w}px ${dim.h}px, 0 ${dim.h}px, 0 0, ${hole.x}px ${hole.y}px, ${hole.x}px ${hole.y + hole.h}px, ${hole.x + hole.w}px ${hole.y + hole.h}px, ${hole.x + hole.w}px ${hole.y}px, ${hole.x}px ${hole.y}px)` } : undefined;
-  const script = sp && sl ? chromeScript(sp.layout, v.current?.duration && Number.isFinite(v.current.duration) ? v.current.duration : undefined, { first: i === 0, cls }) : null;
+  const script = sp && sl ? chromeScript(sp.layout, v.current?.duration && Number.isFinite(v.current.duration) ? v.current.duration : cur?.durSec, { first: i === 0, cls }) : null;
   // a window close to the ad's own 16:9 crops it a little to fill it; a very different one (a letterboxed 2.4:1 band, a tall column) shows the whole ad inside it
   const fit: 'cover' | 'contain' = rect.height > 0 && Math.abs(rect.width / rect.height / (16 / 9) - 1) < 0.25 ? 'cover' : 'contain';
   return (
@@ -201,14 +209,14 @@ export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onD
             playsInline
             autoPlay
             muted={muted}
-            onTimeUpdate={(e) => { const t = e.currentTarget; if (t.currentTime > 0) errs.current = 0; setLeft(Math.max(0, (t.duration || 0) - t.currentTime)); setMs(t.currentTime * 1000); }}
+            onTimeUpdate={(e) => { const t = e.currentTarget; if (t.currentTime > 0) errs.current = 0; const d = Number.isFinite(t.duration) && t.duration > 0 ? t.duration : cur.durSec; if (d) setLeft(Math.max(0, d - t.currentTime)); setMs(t.currentTime * 1000); }}
             onEnded={next}
             onError={failed}
             data-testid="ad-video"
           />
         )}
         <div className="ad-hud">
-          <span className="ad-tag glass glass-dark" data-testid="ad-counter"><i className="ad-dot" />Ad · {adClock(left)}</span>
+          <span className="ad-tag glass glass-dark" data-testid="ad-counter">{Number.isFinite(left) ? `Ad · ${adClock(left)}` : 'Ad'}</span>
           {muted && <button className="ad-btn glass glass-dark" onClick={() => { const el = v.current; if (el) { el.muted = false; setMuted(false); } }}>Sound on</button>}
           {canSkip && <button className="ad-btn ad-skip glass glass-dark" autoFocus onClick={next} data-testid="ad-skip">Skip ad</button>}
         </div>
@@ -217,7 +225,7 @@ export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onD
             {kind === 'live' ? (until ? `Back to live in ${adClock(Math.max(0, (until - now) / 1000))}` : 'Back to live when the break ends') : kind === 'pre' ? 'Your show starts right after' : 'Back to your show right after'}
           </div>
         )}
-        <div className="ad-bar"><span style={{ width: `${v.current?.duration ? Math.min(100, (ms / 1000 / v.current.duration) * 100) : 0}%` }} /></div>
+        <div className="ad-bar"><span style={{ transform: `scaleX(${barFrac(ms, v.current?.duration, cur?.durSec)})` }} /></div>
       </div>
       {sp && sl && script && cur && (
         <SportsAdChrome out={sp} script={script} ms={ms} sponsor={cur.name || 'Sponsor'} variant={sl.variant} slotKey={`${cur.id}:${i}`} foot={kind === 'live' ? (until ? `Back to live in ${adClock(Math.max(0, (until - now) / 1000))}` : 'Back to live when the break ends') : undefined} />
@@ -225,6 +233,12 @@ export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onD
       {boxed && main && (geo?.bugs ?? []).map((g, k) => <Bug key={k} g={g} fr={fr} main={main} />)}
     </div>
   );
+}
+
+/** how far through the ad (0..1) the thin bar is: drawn with a transform (no layout per frame) */
+function barFrac(ms: number, dur: number | undefined, listed: number | undefined): number {
+  const d = dur && Number.isFinite(dur) && dur > 0 ? dur : listed;
+  return d ? Math.max(0, Math.min(1, ms / 1000 / d)) : 0;
 }
 
 /** a mark of the channel's (logo, tag) drawn live from its own picture on top of our ad, exactly where it is on air */

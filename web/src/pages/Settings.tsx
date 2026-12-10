@@ -24,6 +24,7 @@ import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { ProfileAvatar } from '../components/Avatar';
 import { notificationPath } from '../../../shared/links';
 import { VoiceSettings } from '../voice/VoiceSettings';
+import { AdLibrary } from './AdLibrary';
 import { perfLine, perfReset } from '../nav/perfProbe';
 import { swarmBudgetLine } from '../fx/tvBudget';
 import { buildDiffers, fetchServerBuild, loadedBuild } from '../app/updateCheck';
@@ -87,7 +88,7 @@ const HINTS: Record<string, string> = {
   prepareNext: 'Loads one episode ahead',
   prewarm: 'Loads Continue Watching titles early',
   originalLanguage: 'Subtitles in your language when it isn’t',
-  ads: 'Plays clips from the server’s ads folder',
+  ads: 'Plays the videos in Your ads',
   adsOverLive: 'Only on channels that mark their breaks',
   adsEvery: 'Films and episodes only',
   spoilerFree: 'Reveal them on each game',
@@ -378,6 +379,13 @@ export default function SettingsPage() {
   const caps = source.caps();
   useEffect(() => () => source.markNotificationsRead(), [source]);
   const groups = groupedOpts(source.mode === 'mock', !!profile?.isKids, settings);
+  // Settings > Ads > Your ads (the server's ads folder): one api object for the page's life
+  const [adLib, setAdLib] = useState<import('../../../shared/types').AdLibraryApi | null>(null);
+  useEffect(() => {
+    if (!settings.ads || !profile?.isAdmin || adLib) return;
+    const get = source.adLibrary ? source.adLibrary() : source.mode === 'live' ? import('../data/live/adLibraryApi').then((m) => m.adLibraryFor(source)) : Promise.resolve(null);
+    void get.then((a) => a && setAdLib(a)).catch(() => undefined);
+  }, [settings.ads, profile?.isAdmin, source]); // eslint-disable-line react-hooks/exhaustive-deps
   const update = useAppUpdate();
   const tv = !!nativeSound() || !!update;
   const extra = [
@@ -464,6 +472,7 @@ export default function SettingsPage() {
           </FocusSection>
         </section>
         {g.title === 'Playback' && <ThisTvSection update={update} />}
+        {g.title === 'Ads' && settings.ads && profile?.isAdmin && adLib && <AdLibrary api={adLib} />}
         </Fragment>
       ))}
       <VoiceSettings />

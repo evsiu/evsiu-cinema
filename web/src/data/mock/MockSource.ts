@@ -14,7 +14,7 @@ import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/fil
 import { classifyJob, personKicker } from '../../../../shared/people';
 import { mockCricket, mockLeagueTeamStats, mockPlayerCareer, mockPlayerGameLog, mockPlayerSplits, mockRatings, mockTeamDepth, mockTeamInjuries } from './sportsB4';
 import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings, mockFollowedTeams } from './sportsHub';
-import type { AdInfo } from '../../../../shared/types';
+import type { AdInfo, AdItem, AdJob, AdLibraryApi } from '../../../../shared/types';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from '../../../../shared/sports';
 import { leagueById } from '../../../../shared/sports';
@@ -771,7 +771,45 @@ export class MockSource implements CinemaSource {
     return r as SportsExtra[K];
   }
   async getAds(): Promise<AdInfo[]> {
-    return [{ id: 'demo', name: 'Demo ad', url: '/media/demo-ad.webm' }];
+    // (tests: `evsiu.mockAds` replaces the folder, e.g. with a broken file next to a good one)
+    try { const o = JSON.parse(localStorage.getItem('evsiu.mockAds') ?? 'null') as AdInfo[] | null; if (Array.isArray(o)) return o; } catch { /* default */ }
+    return this.mockAds.map(({ id, name, url, type, durSec }) => ({ id, name, url, type, ...(durSec ? { durSec } : {}) }));
+  }
+  /** the demo's ads folder: the demo ad plus what was imported in this tab (kept as object URLs, nothing leaves the browser) */
+  private mockAds: AdItem[] = [{ id: 'demo', name: 'Demo ad', url: '/media/demo-ad.webm', type: 'video/webm', durSec: 12, bytes: 0, thumb: '', at: 0 }];
+  private mockJobs: AdJob[] = [];
+  async adLibrary(): Promise<AdLibraryApi> {
+    const free = (n: string, except?: string) => {
+      const taken = new Set(this.mockAds.filter((a) => a.id !== except).map((a) => a.name.toLowerCase()));
+      if (!taken.has(n.toLowerCase())) return n;
+      for (let k = 2; ; k++) if (!taken.has(`${n} ${k}`.toLowerCase())) return `${n} ${k}`;
+    };
+    const clean = (n: string) => n.replace(/\.(mp4|m4v|webm|mov)$/i, '').replace(/[\u0000-\u001f/\\:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Ad';
+    return {
+      state: async () => { await this.lat(); return { ads: this.mockAds.slice(), jobs: this.mockJobs.slice(), canImport: true }; },
+      importFile: async (file, name, onProgress, signal) => {
+        const job: AdJob = { id: `j${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: clean(name), state: 'uploading', received: 0, total: file.size, at: Date.now() };
+        this.mockJobs.push(job);
+        for (let k = 1; k <= 4; k++) {
+          await new Promise((r) => setTimeout(r, 120));
+          if (signal?.aborted) { this.mockJobs = this.mockJobs.filter((j) => j !== job); throw new DOMException('Aborted', 'AbortError'); }
+          job.received = Math.round((file.size * k) / 4);
+          onProgress?.(k / 4);
+        }
+        job.state = 'preparing';
+        setTimeout(() => {
+          this.mockJobs = this.mockJobs.filter((j) => j !== job);
+          if (!/^video\//.test(file.type)) { this.mockJobs.push({ ...job, state: 'failed', error: 'That file isn’t a video this server can read' }); return; }
+          const url = URL.createObjectURL(file);
+          this.mockAds.push({ id: job.id, name: free(job.name), url, type: file.type, bytes: file.size, thumb: '', at: Date.now() });
+          this.mockAds.sort((a, b) => a.name.localeCompare(b.name));
+        }, 900);
+        return { ...job };
+      },
+      rename: async (id, name) => { const a = this.mockAds.find((x) => x.id === id); if (a) a.name = free(clean(name), id); },
+      remove: async (id) => { const a = this.mockAds.find((x) => x.id === id); if (a?.url.startsWith('blob:')) URL.revokeObjectURL(a.url); this.mockAds = this.mockAds.filter((x) => x.id !== id); },
+      dismiss: async (jobId) => { this.mockJobs = this.mockJobs.filter((j) => j.id !== jobId); },
+    };
   }
   async getF1Season(): Promise<F1Season> {
     await this.lat();

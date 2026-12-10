@@ -985,7 +985,26 @@ export interface Trickplay {
   count: number;
 }
 
-export interface AdInfo { id: string; name: string; url: string }
+export interface AdInfo {
+  id: string; name: string; url: string;
+  /** length in seconds, when the server could read it (the countdown and the sports chrome use it before the video's own metadata) */ durSec?: number;
+  /** MIME type and RFC 6381 codecs: a player leaves out an ad its browser says it cannot play */ type?: string; codecs?: string;
+}
+/** an ad as Settings > Ads lists it (server/src/ads/library.ts) */
+export interface AdItem extends AdInfo { bytes: number; /** a small still */ thumb: string; /** when the file was added or last changed (ms) */ at: number; width?: number; height?: number }
+/** an import on its way: uploading (bytes so far), converting, or failed (with the reason) */
+export interface AdJob { id: string; name: string; state: 'uploading' | 'preparing' | 'failed'; received: number; total: number; at: number; error?: string }
+export interface AdLibraryState { ads: AdItem[]; jobs: AdJob[]; /** the server can convert imports (ffmpeg present) */ canImport: boolean }
+/** Settings > Ads > Your ads: managing the ads folder (admin profiles) */
+export interface AdLibraryApi {
+  state(): Promise<AdLibraryState>;
+  /** upload one video in parts; `onProgress` gets 0..1; resolves once the server has every byte (it converts afterwards) */
+  importFile(file: Blob, name: string, onProgress?: (frac: number) => void, signal?: AbortSignal): Promise<AdJob>;
+  rename(id: string, name: string): Promise<void>;
+  remove(id: string): Promise<void>;
+  /** cancel an upload or dismiss a failed one */
+  dismiss(jobId: string): Promise<void>;
+}
 
 export interface PlaybackSession {
   /** the title's original language (TMDB original_language, ISO 639-1), when the BFF knows it: the client remembers it so the
@@ -1282,6 +1301,8 @@ export interface CinemaSource {
   getF1Season(): Promise<F1Season>;
   /** your own ad videos (the server's ads folder); empty when there are none */
   getAds(): Promise<AdInfo[]>;
+  /** managing the ads folder from Settings (MockSource; the live source's comes from web/src/data/live/adLibraryApi.ts adLibraryFor) */
+  adLibrary?(): Promise<AdLibraryApi>;
   /** channels with their guide (default: from 30 min ago, 24 h) */
   /** `sports`: only the channels and airings that look like sport (the sports pages, game page and recorder), a fraction of the full guide */
   getLiveGuide(opts?: { hours?: number; sports?: boolean }): Promise<LiveChannel[]>;
