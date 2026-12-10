@@ -864,6 +864,8 @@ export class SearchService {
       query: { ...q, page, pageSize }, text, themes: [], libHits: libOrdered, remoteHits: remote, people: [], upstreamMore: !!pool?.sources.some((x) => !x.done),
       ...(c ? { upstreamTotal: c.total, upstreamMovies: c.movies, upstreamShows: c.shows, upstreamCapped: c.capped, confirmed: this.p.confirmed?.(remote.map((h) => h.doc.ref)) } : {}),
       kids: s.profile.isKids, isNatural: true,
+      // a word that names series ("kdrama", "dizi"): every series first, the library's ones leading, films after them
+      ...(i.preferKind ? { frontIds: new Set([...libOrdered, ...remote].filter((h) => h.doc.kind === i.preferKind).map((h) => h.doc.id)) } : {}),
     });
     if (pg.page === 1) {
       pg.interpretation = describeIntent(i, by?.type === 'person' ? `${i.personRole === 'director' ? 'Directed by' : 'With'} ${by.label}` : by?.label);
@@ -932,7 +934,9 @@ export class SearchService {
     const so = SearchService.strength(orig, text);
     const sa = SearchService.strength(alt, fix.text);
     if (sa > 0 && sa >= Math.max(so, 0.01) * SearchService.BETTER) return { ...alt, query: orig.query, corrected: fix.text, didYouMean: undefined };
-    return sa > so ? { ...orig, didYouMean: fix.text } : quiet(orig);
+    // a title the typed words already found by name ("la chica del tren" = The Girl on the Train) is not second-guessed by a weaker guess
+    const named = Math.max(0, ...orig.items.slice(0, 5).filter((t) => orig.why?.[t.id]?.includes('title')).map((t) => t.popularity ?? 0));
+    return sa > so && sa > named ? { ...orig, didYouMean: fix.text } : quiet(orig);
   }
 
   /** how much better the corrected words' titles must be (popularity of the best close title match) before they replace the typed ones */

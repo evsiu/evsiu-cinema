@@ -75,3 +75,19 @@ describe('Home rails', () => {
     expect(rows.find((r) => r.id === 'season-christmas')?.items).toHaveLength(6);
   });
 });
+
+describe('the top card: title or person', () => {
+  const et = titles[0]!;
+  const film = { ...et, id: 'tmdb-movie-601', title: 'E.T. the Extra-Terrestrial' };
+  const hit = { doc: docFromSummary(film), score: 1004, fields: ['title'] };
+  const person = (name: string, known: string[]) => ({ id: 'p1', name, knownFor: 'Acting', bio: '', photo: { kind: 'proc', seed: 'p', label: name, variant: 'person' }, credits: [], knownForTitles: known }) as never;
+  const page = (p: unknown) => buildSearchPage({ query: { q: 'e.t.' }, text: 'e.t.', themes: [], libHits: [], remoteHits: [hit as never], people: [p as never], upstreamMore: false, frontIds: new Set([film.id]) });
+  it('an exact-title film keeps the top card over a little-known person of that name ("e.t.")', () => {
+    const p = page(person('E.T', []));
+    expect(p.top?.type).toBe('title');
+  });
+  it('a person known for their own titles still takes it when their name is typed', () => {
+    const p = page(person('E.T', ['A', 'B', 'C']));
+    expect(p.top?.type).toBe('person');
+  });
+});

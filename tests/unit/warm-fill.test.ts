@@ -77,26 +77,30 @@ describe('whole-title fill', () => {
     w.stop('p');
   });
 
-  it('pauses when the player goes quiet (closed without a stop) and goes on once it reports again', async () => {
-    const { w } = mk({ fillIdleMs: 300, fillPauseMs: 0 });
-    await w.start('p', { ...input, sizeBytes: 40_000 * MB }); // too big to finish during the test
-    await sleep(500); // nobody reported since the start: the fill has paused
-    const at = w.filledBytes('p');
-    await sleep(300);
-    expect(w.filledBytes('p')).toBeLessThanOrEqual(at + 8 * MB); // at most reads already in flight
-    // the player reports again (every 100 ms here): the paused readers look again within 2 s and go on
-    const tick = setInterval(() => w.position('p', 2000), 100);
-    await sleep(2_500);
-    clearInterval(tick);
-    expect(w.filledBytes('p')).toBeGreaterThan(at + 8 * MB);
-    w.stop('p');
-  });
-
   it('off with 0 streams; stop ends it', async () => {
     const { w } = mk({ fillStreams: 0 });
     await w.start('p', input);
     await sleep(200);
     expect(w.filledBytes('p')).toBe(0);
+    w.stop('p');
+  });
+
+  it('stops filling when nobody reports the play (no stop came), and goes on at the next report', async () => {
+    const slowRead = { read: async (_p: string, off: number, len: number) => (reads.push([off, len]), await sleep(20), len) };
+    const root = mkdtempSync(join(tmpdir(), 'fill-'));
+    writeFileSync(join(root, 'a.mkv'), 'x');
+    const reads: [number, number][] = [];
+    const w = new Warmer({ roots: [root], pathMap: [['/media', root]], maxJobs: 1, chunkBytes: MB, cacheMaxBytes: 10 * MB, ffprobe: null, binSec: 2, fillStreams: 2, fillAfterSec: 0, fillPauseMs: 0, fillIdleMs: 300 }, slowRead);
+    await w.start('p', input);
+    await sleep(900);
+    const atIdle = w.filledBytes('p');
+    expect(atIdle).toBeGreaterThan(0);
+    expect(atIdle).toBeLessThan(input.sizeBytes);
+    await sleep(400);
+    expect(w.filledBytes('p')).toBeLessThanOrEqual(atIdle + 8 * MB); // stopped (reads in flight may finish)
+    w.position('p', 2000);
+    await sleep(250);
+    expect(w.filledBytes('p')).toBeGreaterThan(atIdle + 8 * MB);
     w.stop('p');
   });
 });
