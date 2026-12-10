@@ -63,7 +63,7 @@ describe('off by default', () => {
     expect((await app.inject({ method: 'GET', url: '/api/voice/pending' })).statusCode).toBe(401);
     const h = await signIn(app);
     expect((await app.inject({ method: 'GET', url: '/api/alexa/status', headers: h })).json()).toMatchObject({ enabled: false, requested: false, missing: [], linked: false });
-    expect((await app.inject({ method: 'GET', url: '/api/voice/pending', headers: h })).json()).toEqual({ commands: [] });
+    expect((await app.inject({ method: 'GET', url: '/api/voice/pending', headers: h })).json()).toEqual({ commands: [], enabled: false }) // off: the TV polls every 5 minutes, not every 4 s;
   });
   it('asked for but not configured: still off, says what is missing, never leaks the values', async () => {
     const app = await build({ ALEXA_ENABLED: '1', ALEXA_CLIENT_SECRET: 'short' });
@@ -194,13 +194,13 @@ describe('enabled: account linking and the skill', () => {
     const first = (await app.inject({ method: 'GET', url: '/api/voice/pending', headers: h })).json();
     expect(first.commands).toHaveLength(1);
     expect(first.commands[0]).toMatchObject({ mode: 'play', titleId: 'tmdb-tv-900101', kind: 'show', season: 1, episode: 1, heard: 'low tide season 1 episode 1' });
-    expect((await app.inject({ method: 'GET', url: '/api/voice/pending', headers: h })).json()).toEqual({ commands: [] });
+    expect((await app.inject({ method: 'GET', url: '/api/voice/pending', headers: h })).json()).toEqual({ commands: [], enabled: true });
     // and the TV has just polled, so the next answer does not tell the speaker to open the app
     const r2 = (await skill(env({ ...intent('PlayTitleIntent', { query: 'low tide' }) }))).json();
     expect(r2.response.outputSpeech.text).not.toMatch(/open evsiu Media there/);
     // another profile never sees Edison's commands
     const kids = await signIn(app);
-    expect((await app.inject({ method: 'GET', url: '/api/voice/pending', headers: kids })).json()).toEqual({ commands: [] });
+    expect((await app.inject({ method: 'GET', url: '/api/voice/pending', headers: kids })).json()).toEqual({ commands: [], enabled: true });
     // status: linked, TV listening
     expect((await app.inject({ method: 'GET', url: '/api/alexa/status', headers: h })).json()).toMatchObject({ enabled: true, linked: true, tvListening: true, endpoint: 'https://media.example.test/alexa/skill', publicHttps: true, linkedProfiles: 1, last: { result: 'ok' } });
   });
@@ -215,7 +215,7 @@ describe('enabled: account linking and the skill', () => {
     expect((await app.inject({ method: 'GET', url: '/api/voice/pending', headers: h })).json().commands.map((x: { mode: string }) => x.mode)).toEqual(['resume', 'next']);
     const none = (await skill(env({ ...intent('PlayTitleIntent', { query: 'zzzqqq nothing here' }) }))).json();
     expect(none.response.outputSpeech.text).toMatch(/could not find/);
-    expect((await app.inject({ method: 'GET', url: '/api/voice/pending', headers: h })).json()).toEqual({ commands: [] });
+    expect((await app.inject({ method: 'GET', url: '/api/voice/pending', headers: h })).json()).toEqual({ commands: [], enabled: true });
     const odd = (await skill(env({ ...intent('SomethingElseIntent') }))).json();
     expect(odd.response.shouldEndSession).toBe(false);
   });
@@ -225,7 +225,7 @@ describe('enabled: account linking and the skill', () => {
     await app.inject({ method: 'GET', url: '/api/voice/pending', headers: h });
     const r = (await skill(env({ ...intent('PlayTitleIntent', { query: 'low tide season 99' }) }))).json();
     expect(r.response.outputSpeech.text).toMatch(/season/i);
-    expect((await app.inject({ method: 'GET', url: '/api/voice/pending', headers: h })).json()).toEqual({ commands: [] });
+    expect((await app.inject({ method: 'GET', url: '/api/voice/pending', headers: h })).json()).toEqual({ commands: [], enabled: true });
   });
 
   it('unlinking removes the tokens: the skill asks to link again', async () => {
