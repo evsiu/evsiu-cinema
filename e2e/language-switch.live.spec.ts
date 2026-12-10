@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { resetMeridian } from './support/fixture-state';
 
 /** the fake Jellyfin's file is placeholder bytes: this test plays a real (generated) picture so there is a frame to keep */
 function realClip(): string {
@@ -14,6 +15,10 @@ function realClip(): string {
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '60', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '600k', '-c:a', 'libopus', f]);
   return f;
 }
+
+// these plays report positions upstream (the BFF's own stop on an audio switch): put the fixture's resume point back,
+// because the live-fake server is shared with the specs that run after this one (live.spec expects the 30:00 resume)
+test.afterAll(async ({ request }) => resetMeridian(request));
 
 type W = Record<string, unknown>;
 const t = (page: Page) => page.evaluate(() => ((window as unknown as W).__evsiuPlayer as { video?: HTMLVideoElement } | undefined)?.video?.currentTime ?? 0);

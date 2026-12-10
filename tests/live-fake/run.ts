@@ -83,6 +83,14 @@ async function start(): Promise<void> {
     return { ok: true, state: fakes.state.harbor };
   });
   app.get('/__fake/harbor', async () => fakes.state.harbor);
+  // test-only: put one fixture film's play state back (Jellyfin UserData + the BFF's progress ledger) after a spec played
+  // it, so the next spec on this shared server sees the fixture's own resume point again (e.g. Meridian at 30:00)
+  app.post<{ Querystring: { item: string; tmdb: string } }>('/__fake/progress/reset', async (req) => {
+    for (const m of fakes.state.userData.values()) m.delete(req.query.item);
+    const n = catalog.state.db.prepare('DELETE FROM progress WHERE key = ?').run(`movie:tmdb:${Number(req.query.tmdb)}`).changes;
+    catalog.invalidateIndex();
+    return { ok: true, ledgerRows: n };
+  });
   // round 11: the "googlevideo" CDN for the fake yt-dlp (H.264 + AAC test reel, Range-capable)
   app.get('/__fake/yt/reel', async (req, reply) => {
     const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
