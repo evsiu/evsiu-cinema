@@ -29,7 +29,12 @@ Prowlarr, Seerr, AltMount and the app), connects it all, and keeps it updated fr
 curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo bash
 ```
 
-1. **Before:** a Usenet provider (e.g. Newshosting), a Usenet indexer (e.g. NZBgeek) and a free TMDB token ([what you need, where to find each](SELF-HOSTING.md#1-what-you-need)).
+1. **Before:**
+   - **Required:** a Linux computer or NAS with Docker, a Usenet provider (e.g. Newshosting), a Usenet indexer
+     (e.g. NZBgeek) and a free TMDB token. Invited to a private copy? Also a free GitHub key.
+   - **Optional:** Intel/AMD graphics (found automatically), Tailscale for away from home, a web address, phone alerts.
+   - **Not needed:** a VPN, torrents, or setting up Jellyfin or the \*arr apps yourself.
+   - [What each one is, where to get it, and where it goes](SELF-HOSTING.md#1-what-you-need).
 2. **After:** add your Usenet indexer's API key in Prowlarr ([how](SELF-HOSTING.md#3-add-your-usenet-indexer-once)), then check **Settings › Setup** in the app (all green).
 3. **Your devices:** [Fire TV, Android TV, Apple TV, iPhone, iPad, Mac, Windows, browsers](docs/setup/README.md).
 
