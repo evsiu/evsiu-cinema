@@ -111,41 +111,37 @@ export function ProfilesPage() {
           {data.some((p) => p.isAdmin) && (
             <Focusable focusKey="PROFILE-add" className="profile add" onEnter={() => asAdmin('/profiles/new')} label="Add profile" testId="profile-add">
               <span className="profile-avatar add-tile">
-                <Icon name="plus" size={44} />
+                <Icon name="plus" size={40} />
               </span>
               <span className="profile-name">Add profile</span>
             </Focusable>
           )}
         </FocusSection>
       )}
-      {data && (
+      {data?.some((p) => p.isAdmin) && (
+        // one quiet way into profile settings; invites are made in Settings and opened from their link, so no code entry here
         <FocusSection focusKey="PROFILES-foot" className="profiles-foot" row>
-          {data.some((p) => p.isAdmin) && (
-            <Focusable className="btn btn-pill" onEnter={() => asAdmin('/profiles/manage')} testId="profiles-manage">
-              Manage profiles
-            </Focusable>
-          )}
-          <Focusable className="btn btn-pill" onEnter={() => nav('/invite')} testId="profiles-have-invite">
-            Invite code
+          <Focusable className="btn btn-pill" onEnter={() => asAdmin('/profiles/manage')} testId="profiles-manage">
+            Manage profiles
           </Focusable>
         </FocusSection>
       )}
-      <Modal open={!!pinFor} onClose={() => (setPinFor(null), setNext(null))} title={`Password for ${pinFor?.name ?? ''}`} focusKey="PINPAD">
+      <Modal open={!!pinFor} onClose={() => (setPinFor(null), setNext(null))} title={pinFor?.name ?? ''} focusKey="PINPAD" className="pin-modal">
         {pinError && <p className="pin-error">{pinError}</p>}
         <form className="pin-password" onSubmit={(e) => { e.preventDefault(); if (pinFor && pw) void enter(pinFor, pw); }}>
           <input
             type="password"
+            className="pin-field"
             autoFocus
             autoComplete="current-password"
             aria-label={`Password for ${pinFor?.name ?? ''}`}
-            placeholder="Jellyfin password"
+            placeholder="Password"
             value={pw}
             onChange={(e) => setPw(e.target.value)}
             onKeyDown={(e) => e.stopPropagation()}
             data-testid="pin-password"
-            style={{ width: '100%', padding: '0.8rem 1rem', borderRadius: 12, border: '1px solid rgba(255,255,255,.25)', background: 'rgba(0,0,0,.35)', color: 'inherit', fontSize: '1.1rem' }}
           />
-          <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', marginTop: '1rem' }}>
+          <div className="pin-actions">
             <Focusable focusKey="PINPAD-first" className="btn btn-pill" onEnter={() => pinFor && pw && void enter(pinFor, pw)} testId="pin-password-go">
               Sign in
             </Focusable>
