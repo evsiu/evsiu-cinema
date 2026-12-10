@@ -212,6 +212,9 @@ export interface PlayOptions {
   preview?: boolean;
   /** a download for offline use (server/src/catalog/downloads.ts): starts at 0, writes no progress, takes no screen, no pre-buffer */
   download?: boolean;
+  /** a measurement script, not a person watching: the play gets its read-ahead but no whole-title fill and does not count as
+   *  "watched" for the integrity check, so test plays don't pull whole films over the home internet line (T-Mobile, 10 Dec) */
+  probe?: boolean;
 }
 
 export { HttpError };
@@ -3278,7 +3281,7 @@ export class LiveCatalog {
     // The file's path is known from the library item already: the server-side pre-read starts now, in parallel with PlaybackInfo
     // (under a provisional id, renamed to the real PlaySessionId below), and the tail (Cues) is kicked at the same time.
     const earlySrc = chosenSource;
-    const earlyWarm = earlySrc?.Path && earlySrc.Size && o.extra !== 'trailer' && !o.download && !isLive ? this.startWarm(`pre-${randomBytes(8).toString('hex')}`, earlySrc, item, startSec, caps, o.rClientMbps, !!directHit) : undefined;
+    const earlyWarm = earlySrc?.Path && earlySrc.Size && o.extra !== 'trailer' && !o.download && !isLive ? this.startWarm(`pre-${randomBytes(8).toString('hex')}`, earlySrc, item, startSec, caps, o.rClientMbps, !!directHit, !!o.probe) : undefined;
     const dropEarly = () => {
       if (earlyWarm) void earlyWarm.p.then(() => this.warmer.stop(earlyWarm.id), () => undefined);
     };
@@ -3518,7 +3521,7 @@ export class LiveCatalog {
       if (ew) {
         await ew.p.catch(() => undefined);
         this.warmer.rename(ew.id, info.PlaySessionId);
-      } else ew = this.startWarm(info.PlaySessionId, src, item, startSec, caps, o.rClientMbps, !!direct);
+      } else ew = this.startWarm(info.PlaySessionId, src, item, startSec, caps, o.rClientMbps, !!direct, !!o.probe);
       const st = await ew.p.catch(() => undefined);
       // keep this file's head/tail for the next time (resume, rewatch, another profile)
       if (this.heads && direct) {
@@ -3686,7 +3689,7 @@ export class LiveCatalog {
    * Start the server-side pre-read of a file (Warmer). Returns at once with the promise of the job's status; the job's id can be
    * renamed to the real PlaySessionId once PlaybackInfo has answered (Warmer.rename), after `p` has settled.
    */
-  private startWarm(id: string, ms: { Path?: string | null; Size?: number | null; RunTimeTicks?: number | null; Bitrate?: number | null; Container?: string | null; MediaStreams?: BaseItemDto['MediaStreams'] }, item: BaseItemDto, startSec: number, caps: MediaCaps, rClientMbps: number | undefined, useHead: boolean): { id: string; startSec: number; p: Promise<ReturnType<Warmer['status']>> } {
+  private startWarm(id: string, ms: { Path?: string | null; Size?: number | null; RunTimeTicks?: number | null; Bitrate?: number | null; Container?: string | null; MediaStreams?: BaseItemDto['MediaStreams'] }, item: BaseItemDto, startSec: number, caps: MediaCaps, rClientMbps: number | undefined, useHead: boolean, probe = false): { id: string; startSec: number; p: Promise<ReturnType<Warmer['status']>> } {
     const path = ms.Path!;
     const size = ms.Size!;
     const durationSec = (ms.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000;
@@ -3694,6 +3697,7 @@ export class LiveCatalog {
     const avgMbps = bitrateMbps ?? (size * 8) / 1e6 / Math.max(1, (ms.RunTimeTicks ?? 1) / 1e7);
     const startByte = Math.max(0, Math.floor(size * (startSec / Math.max(1, durationSec)) - size * 0.005));
     const head = useHead ? this.heads?.lookup(path, size) : undefined;
+    if (!probe) this.onWatched?.(path);
     const p = (async () =>
       this.warmer.start(id, {
         path, sizeBytes: size, durationSec, startSec, avgMbps,
@@ -3701,6 +3705,7 @@ export class LiveCatalog {
         rClient: rClientMbps, capMbps: caps.networkCapMbps, localBytes: head ? Math.max(0, head.headBytes - startByte) : await vfsCachedBytes(this.vfsCfg, path, startByte),
         // round 8: a cold play's Cues (end of the file) are read at once, in parallel with the header — unless the head store has the tail
         tailLocal: !!head && head.tailBytes > 0,
+        noFill: probe,
       }))();
     return { id, startSec, p };
   }
@@ -4700,6 +4705,10 @@ export class LiveCatalog {
     const cls = await this.proven.fault(b.playSessionId, s.userId, { kind: b.kind.slice(0, 32), status: typeof b.status === 'number' ? b.status : undefined, detail: typeof b.detail === 'string' ? b.detail.slice(0, 200) : undefined }).catch(() => undefined);
     return { ok: true, class: cls };
   }
+
+  /** a person started playing this file (Jellyfin MediaSource.Path); test plays (PlayOptions.probe) don't call it. app.ts uses it
+   *  to start the integrity check of titles someone actually watches */
+  onWatched?: (jellyfinPath: string) => void;
 
   /** is anybody streaming right now (a play that reported or pulled bytes in the last 90 s) */
   anyStreaming(): boolean {

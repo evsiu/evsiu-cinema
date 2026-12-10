@@ -51,6 +51,17 @@ export class TmdbClient {
   async discover(media: 'movie' | 'tv', params: Record<string, string | number | undefined>, page = 1): Promise<SeerrPage<SeerrResult>> {
     return this.page(await this.get<Raw>(`/discover/${media}`, { include_adult: 'false', language: 'en-US', ...params, page }), media);
   }
+  /** TMDB keyword / company ids by name (what Seerr's /search/keyword and /search/company answer, without the hop through Seerr) */
+  async searchKeyword(query: string): Promise<SeerrPage<{ id: number; name: string }>> {
+    return this.names(await this.get<Raw>('/search/keyword', { query, page: 1 }));
+  }
+  async searchCompany(query: string): Promise<SeerrPage<{ id: number; name: string }>> {
+    return this.names(await this.get<Raw>('/search/company', { query, page: 1 }));
+  }
+  private names(j: Raw): SeerrPage<{ id: number; name: string }> {
+    const results = ((j.results as Raw[]) ?? []).map((r) => ({ id: Number(r.id), name: String(r.name ?? '') }));
+    return { page: Number(j.page ?? 1), totalPages: Number(j.total_pages ?? 0), totalResults: Number(j.total_results ?? 0), results };
+  }
   async searchPerson(query: string): Promise<{ id: number; name: string; popularity: number; knownFor: string; profilePath?: string | null }[]> {
     const j = await this.get<Raw>('/search/person', { query, include_adult: 'false', language: 'en-US' });
     return ((j.results as Raw[]) ?? []).map((r) => ({ id: Number(r.id), name: String(r.name ?? ''), popularity: Number(r.popularity ?? 0), knownFor: String(r.known_for_department ?? ''), profilePath: r.profile_path as string | null }));
