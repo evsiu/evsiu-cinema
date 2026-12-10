@@ -276,7 +276,8 @@ export function registerAlexa(app: FastifyInstance, cfg: Config, catalog: LiveCa
   app.get('/api/voice/pending', async (req, reply) => {
     const s = deps.session(req);
     reply.header('cache-control', 'no-store');
-    return { commands: queue.take(s.userId) };
+    // `enabled`: while Alexa is off nothing can be queued, so the TV polls every 5 minutes instead of every 4 s (VoiceBridge)
+    return { commands: queue.take(s.userId), enabled: ac.enabled };
   });
   app.get('/api/alexa/status', async (req): Promise<AlexaStatus> => {
     const s = deps.session(req);

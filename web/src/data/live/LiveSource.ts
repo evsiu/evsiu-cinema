@@ -944,6 +944,7 @@ export class LiveSource implements CinemaSource {
     const J = (m: string, body?: unknown) => ({ method: m, ...(body ? { body: JSON.stringify(body) } : {}) });
     return {
       create: (b) => this.call(API.downloads, { ...J('POST', b), interactive: true }),
+      session: async (id) => (await this.call<{ session: import('../../../../shared/types').PlaybackSession }>(`${API.download(id)}/session`, { ...J('POST', {}), interactive: true })).session,
       complete: async (id, bytes) => (await this.call<{ download: DownloadView }>(`${API.download(id)}/complete`, J('POST', { bytes }))).download,
       failed: async (id) => void (await this.call(`${API.download(id)}/failed`, J('POST', {}))),
       played: async (id) => (await this.call<{ download: DownloadView }>(`${API.download(id)}/played`, J('POST', {}))).download,
@@ -1037,8 +1038,14 @@ export class LiveSource implements CinemaSource {
   }
   /** Alexa / voice: commands queued for this profile (server/src/voice/alexa.ts), consumed once. Empty unless Alexa is enabled and linked. */
   async voicePending(): Promise<import('../../voice/voice').VoiceCommand[]> {
-    const r = await this.call<{ commands: import('../../voice/voice').VoiceCommand[] }>('/api/voice/pending', { background: true });
+    const r = await this.call<{ commands: import('../../voice/voice').VoiceCommand[]; enabled?: boolean }>('/api/voice/pending', { background: true });
+    this.voiceOn = r.enabled;
     return r.commands || [];
+  }
+  private voiceOn: boolean | undefined;
+  /** what the last poll said about Alexa on the server (VoiceBridge slows down while it is off) */
+  voiceEnabled(): boolean | undefined {
+    return this.voiceOn;
   }
 
   /** Alexa set-up state for Settings (server/src/voice/alexa.ts AlexaStatus) */

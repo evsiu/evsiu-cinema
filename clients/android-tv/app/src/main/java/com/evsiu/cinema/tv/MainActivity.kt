@@ -21,10 +21,12 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import com.evsiu.cinema.core.Json
 import com.evsiu.cinema.core.ServerCheck
 import com.evsiu.cinema.core.VoiceLink
+import com.evsiu.cinema.core.playSpecJson
 
 /**
  * Hosts the evsiu Media web UI (served by the BFF on the LAN) in a WebView — the same React app the browser and the
@@ -88,6 +90,8 @@ class MainActivity : TvActivity() {
         setUpWebView()
         PlayerHub.attach(events)
         registerHdmiReceiver()
+        // saved copies whose time is up are deleted on start (and any download the app was closed in the middle of carries on)
+        Thread { try { OfflineDownloads.sweep(this) } catch (_: RuntimeException) { /* next start */ } }.start()
         pendingPath = voicePath(intent)
         // restoreState answers null when it had nothing usable (a big back stack is dropped): load fresh instead of a blank screen
         if (savedInstanceState == null || pendingPath != null || web.restoreState(savedInstanceState) == null) load()
@@ -182,7 +186,34 @@ class MainActivity : TvActivity() {
         findViewById<TextView>(R.id.offline_detail).text = detail
         offline.visibility = View.VISIBLE
         web.visibility = View.INVISIBLE
-        findViewById<Button>(R.id.retry).requestFocus()
+        val first = showOfflineCopies()
+        (first ?: findViewById<Button>(R.id.retry)).requestFocus()
+    }
+
+    /** the server can't be reached: the copies saved on this TV still play (OfflineDownloads). Returns the first Play button. */
+    private fun showOfflineCopies(): View? {
+        val box = findViewById<LinearLayout>(R.id.offline_copies)
+        box.removeAllViews()
+        val copies = try { OfflineDownloads.playable(this) } catch (_: RuntimeException) { emptyList() }
+        box.visibility = if (copies.isEmpty()) View.GONE else View.VISIBLE
+        val now = System.currentTimeMillis()
+        var first: View? = null
+        for (c in copies) {
+            val b = Button(this, null, 0, R.style.Evsiu_Capsule)
+            b.text = listOfNotNull(c.title, c.subtitle, c.remainingLine(now)).joinToString("  ·  ")
+            b.isAllCaps = false
+            b.setOnClickListener { if (OfflineDownloads.beginPlay(this, c.id) != null) playOffline(c.id) else showOfflineCopies() }
+            box.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = (8 * resources.displayMetrics.density).toInt() })
+            if (first == null) first = b
+        }
+        return first
+    }
+
+    /** play a saved copy in the native player (no network needed) */
+    fun playOffline(id: String) {
+        val c = OfflineDownloads.get(this, id) ?: return
+        PlayerHub.playing = true
+        startActivity(Intent(this, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_SPEC, c.playSpecJson()))
     }
 
     fun openUpdates(forceCheck: Boolean = false) {
