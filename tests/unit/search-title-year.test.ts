@@ -24,6 +24,10 @@ describe('a title and its year', () => {
     // one year off still counts (premiere vs wide release)
     expect(yearFirst(page([t('x', 'Other', 1990), t('c', 'Casablanca', 1943)]), 1942).items[0]!.id).toBe('c');
   });
+  it('the top card moves to the typed title of that year even when it showed another film ("dune 2021" vs Dune: Part Three)', () => {
+    const pg = yearFirst({ ...page([t('a', 'Dune', 1984), t('c', 'Dune', 2021)]), top: { type: 'title', title: t('p3', 'Dune: Part Three', 2026) } } as never, 2021, 'dune');
+    expect(pg.top?.type === 'title' && pg.top.title.id).toBe('c');
+  });
 });
 
 describe('numbers that are part of the title, and release descriptions', () => {

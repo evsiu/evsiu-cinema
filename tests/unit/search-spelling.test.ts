@@ -117,7 +117,10 @@ const SEARCH: Record<string, unknown[]> = {
   // TMDB does not know Spain's title "Bajo la misma luna", only "La misma luna" (Under the Same Moon)
   'la misma luna': [{ ...mr(29, 'Under the Same Moon', 2.4), originalTitle: 'La misma luna' }],
   // "Dark" the series (and an obscure film) for a word that is also a mood
-  dark: [mr(27, 'Dark', 50), mr(28, 'Dark', 0.8)],
+  // as TMDB answers live: a far more popular title that holds the word first, then the exact ones (one well known, one obscure)
+  dark: [mr(32, 'Dark Shadows', 180), mr(27, 'Dark', 50), mr(28, 'Dark', 0.8)],
+  heat: [mr(33, 'WWE Heat', 79), mr(34, 'Heat', 22.7), mr(35, 'The Heat', 7.3), mr(37, 'Heat', 0.5)],
+  'bajo la misma luna': [mr(36, 'Coco', 30)],
 };
 
 function service(spell = true, extra: Record<string, unknown> = {}, library: unknown[] = []) {
@@ -196,8 +199,13 @@ describe('search with spelling: what was meant comes first', () => {
     expect(await svc.facetSpec(sess, 'dark')).toBeNull();
     const dk = await svc.search(sess, { q: 'dark' });
     expect(dk.items[0]?.title).toBe('Dark');
+    expect(dk.items[0]?.popularity).toBe(50);
   });
-  it('nothing for the whole title: the words less an extra first or last word are tried ("bajo la misma luna")', async () => {
+  it('a well-known exact title leads a more popular one that only holds the word ("heat": Heat, not WWE Heat)', async () => {
+    const { svc } = service();
+    expect((await svc.search(sess, { q: 'heat' })).items[0]?.title).toBe('Heat');
+  });
+  it('nothing that reads like the whole title: the words less an extra first or last word are tried ("bajo la misma luna" found only Coco)', async () => {
     const { svc } = service();
     const pg = await svc.search(sess, { q: 'bajo la misma luna' });
     expect(pg.items[0]?.title).toBe('Under the Same Moon');
