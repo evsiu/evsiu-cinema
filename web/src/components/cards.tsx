@@ -93,7 +93,7 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused, managing, 
     <Focusable
       as="div"
       focusKey={focusKey}
-      extraProps={hold}
+      extraProps={managing ? undefined : hold}
       className={`card poster-card fx${posterCta.kind === 'resume' ? ' poster-resuming' : ''}${managing ? ' is-managing' : ''}`}
       onEnter={
         managing && onManageRemove ? () => onManageRemove(t) : onOpen ??
@@ -112,11 +112,11 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused, managing, 
       }}
       onPointerMove={(e) => (pointerTilt(e), tileDwell(ref.current?.parentElement ?? null, t))}
       onPointerLeave={(e) => (pointerLeave(e), tilePointerLeave())}
-      label={managing ? `Remove ${t.title} from Recently played` : `${t.title}${t.year ? `, ${t.year}` : ''}`}
+      label={managing ? `Remove ${t.title}` : `${t.title}${t.year ? `, ${t.year}` : ''}`}
       testId={`card-${t.id}`}
     >
       <FxArt image={t.poster} title={t.title} variant="poster" w={220}>
-        {managing && <span className="card-x" aria-hidden="true" data-testid="card-x">{'\u2715'} Remove</span>}
+        {managing && <span className="card-x" aria-hidden="true" data-testid="card-x"><svg viewBox="0 0 24 24" width="1em" height="1em"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" fill="none" /></svg></span>}
         {chip && <span className="poster-chip">{chip}</span>}
         <span className="poster-avail">
           <AvailabilityMark a={t.availability} compact unreleased={t.unreleased} />
@@ -202,11 +202,11 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
     <Focusable
       as="div"
       focusKey={focusKey}
-      extraProps={hold}
+      extraProps={managing ? undefined : hold}
       className={`card land-card fx${resuming ? ' is-resuming' : ''}${managing ? ' is-managing' : ''}`}
       onEnter={managing && onManageRemove ? () => onManageRemove(t) : play}
       {...(managing ? {} : gate)}
-      label={managing ? `Remove ${t.title} from Continue Watching` : `${t.title}${ep ? `, ${item.caption}` : ''}${resuming ? `, ${Math.round(progress * 100)}% watched` : ''}`}
+      label={managing ? `Remove ${t.title}` : `${t.title}${ep ? `, ${item.caption}` : ''}${resuming ? `, ${Math.round(progress * 100)}% watched` : ''}`}
       testId={`${testPrefix}-${t.id}`}
       onFocused={() => (focusBackdrop(t.backdrop), dwellPrefetch(source, t.kind, t.id, 300, ep?.id), tileDwell(metaRef.current?.parentElement ?? null, t, true), onFocused?.())}
       onPointerMove={(e) => (pointerTilt(e), tileDwell(metaRef.current?.parentElement ?? null, t))}
@@ -226,7 +226,7 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
         <span className="card-title">{ep ? `S${ep.season}, E${ep.number} · ${ep.title}` : t.title}</span>
         <span className="card-caption">{gatedBy ? gatedBy.unreleased!.label : caption}</span>
       </div>
-      {managing && <span className="card-x" aria-hidden="true" data-testid="card-x">{'\u2715'} Remove</span>}
+      {managing && <span className="card-x" aria-hidden="true" data-testid="card-x"><svg viewBox="0 0 24 24" width="1em" height="1em"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" fill="none" /></svg></span>}
       {removable && !managing && (
         <button
           className="card-more"

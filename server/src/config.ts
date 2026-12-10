@@ -30,8 +30,6 @@ export interface Config {
   serverName: string;
   /** origins allowed to call the API cross-origin (packaged Tizen app = "null" / file://) */
   corsOrigins: string[];
-  /** path prefixes (as Jellyfin sees them) of the libraries Seerr's 4K server imports into, e.g. /media/movies-4k */
-  library4kPaths: string[];
   /** video through a Cloudflare Tunnel: blocked by default (Cloudflare ToS, and it would ride the home upload) */
   tunnelStreaming: 'block' | 'allow';
   /** profile list + login through the tunnel only behind Cloudflare Access (Cf-Access-Authenticated-User-Email) */
@@ -64,6 +62,8 @@ export interface Config {
   guestPort: number;
   /** base URL guests open (invite and watch-party links), e.g. https://nas.tailnet.ts.net:8443; empty = the host the link was made on */
   guestUrl: string;
+  /** watch-party relay (wss://…) for parties across homes; also added to the CSP's connect-src. Empty = off. */
+  partyRelay: string;
   /** default limits for new profiles */
   profileDefaults: { maxStreams: number; remoteMbps: number; movieQuota?: number; tvQuota?: number; quotaDays: number };
   /** admin 2FA: required for admin actions once enrolled; REQUIRE_ADMIN_2FA=true makes enrolment mandatory */
@@ -114,7 +114,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     version: env.APP_VERSION ?? '0.1.0',
     serverName: env.SERVER_NAME ?? 'evsiu',
     corsOrigins: (env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
-    library4kPaths: (env.LIBRARY_4K_PATHS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     tunnelStreaming: env.TUNNEL_STREAMING === 'allow' ? 'allow' : 'block',
     requireAccessOnTunnel: env.REQUIRE_ACCESS_ON_TUNNEL !== 'false',
     tunnelHosts: (env.TUNNEL_HOSTS ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
@@ -130,6 +129,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     publicUrl: (env.PUBLIC_URL ?? '').replace(/\/$/, ''),
     guestPort: Number(env.GUEST_PORT ?? 0) || 0,
     guestUrl: (env.GUEST_URL ?? '').replace(/\/$/, ''),
+    partyRelay: /^wss?:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._~/-]*)?$/.test(env.PARTY_RELAY_URL ?? '') ? env.PARTY_RELAY_URL!.replace(/\/$/, '') : '',
     profileDefaults: { maxStreams: Number(env.DEFAULT_MAX_STREAMS ?? 2), remoteMbps: Number(env.DEFAULT_REMOTE_MBPS ?? 8), movieQuota: env.DEFAULT_MOVIE_QUOTA ? Number(env.DEFAULT_MOVIE_QUOTA) : undefined, tvQuota: env.DEFAULT_TV_QUOTA ? Number(env.DEFAULT_TV_QUOTA) : undefined, quotaDays: Number(env.DEFAULT_QUOTA_DAYS ?? 7) },
     requireAdmin2fa: env.REQUIRE_ADMIN_2FA === 'true',
     keepTag: {

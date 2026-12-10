@@ -14,7 +14,7 @@ import type { ReleaseTriage, TriageCandidate } from './release-triage';
 import { triageSig } from './release-triage';
 import { envNumber, envOff } from '../envparse';
 import type { AuditSink } from '../state';
-import { hardcodedSubs, type ReleaseRanker } from './release-rank';
+import { hardcodedSubs, releaseRes, type ReleaseRanker } from './release-rank';
 
 export type ResolveReason = 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list';
 export const RESOLVE_REASONS: readonly ResolveReason[] = ['title-open', 'play-focus', 'next-episode', 'continue-watching', 'my-list'];
@@ -59,6 +59,8 @@ export interface ResolveRequest {
   label: string;
   /** the viewer's audio language (release-rank.ts preferLanguage) */
   lang?: { want?: string; original?: string };
+  /** who pays the indexer queries: 'user' when a person already pressed Play and waits (the search would run anyway), else the resolve share */
+  consumer?: 'user' | 'resolve';
 }
 
 export interface ResolveOutcome {
@@ -134,7 +136,7 @@ export class ResolveAhead {
     const running = this.inflight.get(req.key);
     if (running) return running;
     if (this.inflight.size >= this.cfg.maxInflight) return skip('busy');
-    if (this.limited(req.profile)) { this.counters.rateLimited++; return skip('rate limited'); }
+    if (req.consumer !== 'user' && this.limited(req.profile)) { this.counters.rateLimited++; return skip('rate limited'); }
     if (this.cfg.mode === 'dry') {
       this.d.audit?.add({ actor: req.profile, actorName: 'Resolve-ahead', action: 'resolve.ahead.dry', target: req.label, ok: true, detail: { reason: req.reason, key: req.key } });
       return { action: 'dry', why: 'dry run: nothing searched' };
@@ -147,9 +149,23 @@ export class ResolveAhead {
   private async run(req: ResolveRequest): Promise<ResolveOutcome> {
     const t0 = this.now();
     try {
-      const res = await this.d.hedge!.search(req.query, 'resolve');
+      const res = await this.d.hedge!.search(req.query, req.consumer ?? 'resolve');
       // never subtitles burned into the picture
       let hits = res.hits.filter((h) => !hardcodedSubs(h.title));
+      // quality first (Edison: speed never costs picture quality). The fast indexers' answer can lack the profile's top resolution while a
+      // slow indexer has it (10 Dec: NZBgeek still "pending" at the 2.5 s deadline): wait for the late ones before choosing
+      const top = this.d.hedge!.cfg?.topRes ?? 2160;
+      const bestRes = (xs: Hit[]): number => Math.max(0, ...xs.map((x) => releaseRes(x as Parameters<typeof releaseRes>[0])));
+      if (bestRes(hits) < top && !res.complete) {
+        const wait = this.d.hedge!.cfg?.topWaitMs ?? 20_000;
+        const extra = await Promise.race([res.late.catch(() => [] as Hit[]), new Promise<Hit[]>((r) => { const t = setTimeout(() => r([]), wait); t.unref?.(); })]);
+        const add = extra.filter((h) => !hardcodedSubs(h.title) && !hits.some((x) => x.guid === h.guid));
+        // without the arr's ranking below, the late copies still go in resolution order (a late 4K before an early 1080p)
+        if (add.length) hits = [...hits, ...add].map((h, i) => ({ h, i, r: releaseRes(h as Parameters<typeof releaseRes>[0]) })).sort((a, b) => b.r - a.r || a.i - b.i).map((x) => x.h);
+      }
+      // a film: one ID query can miss the 4K copies the arr's own fuller search finds (Coco, 10 Dec 2026: 15 hits all 1080p vs an approved
+      // 2160p in Radarr). Without a top-resolution hit nothing is remembered, so Play runs the full search instead of grabbing a lesser copy
+      if (req.query.kind === 'movie' && hits.length && bestRes(hits) < top) return this.none(req, `no ${top}p copy in the ID search: Play runs the full search`, t0);
       // ranked like the arr ranks (quality first: 4K before 1080p; HDR / audio / tiers by the profile's scores); a picked audio language first
       if (this.d.ranker?.enabled && hits.length > 1) {
         const rr = await this.d.ranker.rank(req.query.kind === 'tv' ? 'sonarr' : 'radarr', hits, { lang: req.lang }).catch(() => undefined);
@@ -158,7 +174,7 @@ export class ResolveAhead {
       if (!hits.length && res.perIndexer.length && res.perIndexer.every((x) => x.status === 'budget')) { this.counters.budgetDenied++; return { action: 'skipped', why: 'indexer budget', ms: this.now() - t0 }; }
       const cands = hits.slice(0, 12).map((h, rank) => toCand(h, rank));
       if (!cands.length) return this.none(req, 'nothing found by ID', t0);
-      const sel = await this.d.triage!.select(cands, { itemKey: req.label, consumer: 'resolve' });
+      const sel = await this.d.triage!.select(cands, { itemKey: req.label, consumer: req.consumer ?? 'resolve' });
       const dead = (c: TriageCandidate) => sel.results.get(c.sig)?.verdict === 'dead';
       const first = sel.pick;
       if (!first) return this.none(req, sel.allDead ? 'every candidate is gone from the provider' : 'nothing verified', t0);
@@ -180,6 +196,11 @@ export class ResolveAhead {
     this.counters.none++;
     this.d.audit?.add({ actor: req.profile, actorName: 'Resolve-ahead', action: 'resolve.ahead', target: req.label, ok: false, detail: { reason: req.reason, why } });
     return { action: 'none', why, ms: this.now() - t0 };
+  }
+
+  /** a resolve still running for this item (Play waits for it rather than searching the same indexers a second time) */
+  pending(key: string): Promise<ResolveOutcome> | undefined {
+    return this.inflight.get(key);
   }
 
   /** the verified release(s) for an item, once: Play uses them and the entry is gone (a failed grab goes on to the normal search) */

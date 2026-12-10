@@ -31,8 +31,12 @@ data class AdCue(
  */
 data class AdSpan(val startMs: Long, val endMs: Long, val hardEndMs: Long, val announcedEndMs: Long?, val frag: Boolean)
 
-/** A tag-mode break (CUE-OUT ... CUE-IN, no tag on the segments between) that began before the first segment of the playlist now loaded. */
-data class AdCarry(val hardEndMs: Long)
+/**
+ * A tag-mode break (CUE-OUT ... CUE-IN, no tag on the segments between) in progress, for when its CUE-OUT slid out of the window. Only used
+ * when [startMs] lies BEFORE the playlist's first segment (or is unknown): a CUE-OUT still in the window is read again, with its length
+ * (web shared/ad-spans.ts AdCarry; carrying it over that lost the announced length and with it the "Back to live in" time).
+ */
+data class AdCarry(val hardEndMs: Long, val startMs: Long? = null, val announcedEndMs: Long? = null)
 
 object AdCues {
     private const val DEFAULT_SEC = 300.0
@@ -183,10 +187,14 @@ object AdCues {
         var hardEnd = 0L
         var announcedEnd: Long? = null
         var announcedKnown = false
-        if (carry != null && segs.isNotEmpty()) {
+        if (carry != null && segs.isNotEmpty() && (carry.startMs == null || carry.startMs < segs[0].startMs - 500)) {
             open = true
             start = segs[0].startMs
             hardEnd = carry.hardEndMs
+            if (carry.announcedEndMs != null) {
+                announcedEnd = carry.announcedEndMs
+                announcedKnown = true
+            }
         }
         fun close(at: Long) {
             out.add(AdSpan(start, max(start, min(at, hardEnd)), hardEnd, announcedEnd, frag))

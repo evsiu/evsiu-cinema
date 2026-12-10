@@ -12,6 +12,7 @@ import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget'
 import type { ProwlarrEndpoint } from '../usenet/nzb-source';
 import type { ArrRelease, PrefilterRequest } from './release-prefilter';
 import { envNumber, envOff } from '../envparse';
+import { releaseRes } from './release-rank';
 import type { AuditSink } from '../state';
 
 export interface HedgeConfig {
@@ -23,6 +24,12 @@ export interface HedgeConfig {
   indexerCacheMs: number;
   /** preferred resolution when ranking Prowlarr results (the arr's profile still decides on push) */
   prefer: string;
+  /** the best resolution the profile wants (HEDGE_TOP_RES, 2160): hedge hits without one wait for the arr's fuller list */
+  topRes?: number;
+  /** how long they wait (HEDGE_TOP_WAIT_SEC, 20; 0 = never) */
+  topWaitMs?: number;
+  /** a film is also asked for by name + year next to the ID query (HEDGE_MOVIE_TEXT, on): NZBgeek's ID answer can be the plain recent feed */
+  movieText?: boolean;
 }
 
 
@@ -36,6 +43,9 @@ export function hedgeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): HedgeC
     penaltyMs: envNumber(env.HEDGE_PENALTY_SEC, 60) * 1000,
     indexerCacheMs: envNumber(env.HEDGE_INDEXER_CACHE_SEC, 600) * 1000,
     prefer: env.HEDGE_PREFER ?? '1080p',
+    topRes: envNumber(env.HEDGE_TOP_RES, 2160),
+    topWaitMs: envNumber(env.HEDGE_TOP_WAIT_SEC, 20) * 1000,
+    movieText: (env.HEDGE_MOVIE_TEXT ?? 'on').toLowerCase() !== 'off',
   };
 }
 
@@ -54,11 +64,18 @@ export interface HedgeQuery {
   episode?: number;
   /** anime: the absolute episode number (titles numbered only that way match too) */
   absolute?: number;
-  /** only for the ladder rungs that search by name */
+  /** the name to search by (ladder "no ID" rungs, a film's name query) and, for a film, the names its releases must carry */
   title?: string;
   year?: number;
+  /** a film's other names (original title, Radarr's alternative titles): a release named any of them is this film */
+  alt?: string[];
   /** the ladder's "no ID" rungs set this */
   byName?: boolean;
+  /**
+   * the show's names (title, original title, the arr's alternate titles): an ID search for an episode must come back as a release of
+   * this show. Some indexers ignore the ID and answer with any show's SxxEyy (9 Dec: Severance S01E01 resolved to "Zapheap.S01E01").
+   */
+  names?: string[];
 }
 
 export interface Hit extends ArrRelease {
@@ -109,9 +126,64 @@ export function titleMatchesAbsolute(title: string, absolute: number): boolean {
   if (SE_RX.test(title)) return false;
   return new RegExp(`(?:\\s-\\s|[ ._\\[(]E|[ ._\\[(]EP|#)0*${Math.floor(absolute)}(?:v\\d)?(?=$|[ ._\\])\\[(-])`, 'i').test(title);
 }
+const fold = (x: string): string => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
+const dropThe = (x: string): string => (x.startsWith('the') && x.length > 6 ? x.slice(3) : x);
+const COUNTRY_RX = /^(us|uk|au|nz|ca)$/i;
+
+/**
+ * Is this episode release (one with an SxxEyy / 1x02 tag) a release of the show with one of these names? The name is what comes before
+ * the tag, minus a leading [group], a trailing year or country (Shogun.2024, The.Office.US) and either side of an AKA. Titles without an
+ * episode tag (anime numbered only by absolute episode) and an empty name list are not judged here.
+ */
+export function seriesNameMatches(title: string, names: readonly string[]): boolean {
+  const want = new Set(names.map((n) => dropThe(fold(n.replace(/\([^)]*\)/g, ' ')))).filter((n) => n.length > 0));
+  if (!want.size) return true;
+  const m = SE_RX.exec(title);
+  if (!m) return true;
+  const lead = title.slice(0, m.index).replace(/^\s*\[[^\]]*\]\s*/, '');
+  const parts = lead.split(/[ ._-]+aka[ ._-]+/i);
+  for (const part of parts) {
+    const toks = part.split(/[ ._-]+/).filter(Boolean);
+    for (let k = 0; k < 2 && toks.length > 1; k++) {
+      const last = toks[toks.length - 1];
+      if (/^\(?(19|20)\d\d\)?$/.test(last) || COUNTRY_RX.test(last)) toks.pop();
+      else break;
+    }
+    const got = dropThe(fold(toks.join(' ')));
+    if (!got) return true; // a bare "S01E01..." title: nothing to compare
+    if (want.has(got)) return true;
+  }
+  return false;
+}
+
 export const looksLikePack = (title: string): boolean => PACK_RX.test(title) && !SE_RX.test(title);
 /** a TV release (episode or season pack): never the answer to a movie query (9 Dec live: an indexer returned "Reactions.2022.S08E08" for Wicked's ID) */
 export const looksLikeTv = (title: string): boolean => SE_RX.test(title) || PACK_RX.test(title);
+
+const normName = (x: string): string =>
+  x.replace(/&amp;/gi, '&').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/['\u2019`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^the /, '');
+/**
+ * does this release name belong to that film? The words before the release's year must be one of the film's names, and that year within one of
+ * the film's. 10 Dec 2026: NZBgeek answered Deadpool & Wolverine's ID query with the plain feed of recent posts (other films, Brazilian TV), so an
+ * ID answer is no proof. Without a year the name must be followed by a resolution / source tag.
+ */
+export function movieTitleMatches(release: string, names: string[], year?: number): boolean {
+  const t = ` ${normName(release)} `;
+  const want = [...new Set(names.map(normName).filter(Boolean))];
+  if (!want.length) return true;
+  const years = [...t.matchAll(/ ((?:19|20)\d{2})(?= )/g)];
+  for (const m of years) {
+    const y = Number(m[1]);
+    if (year && Math.abs(y - year) > 1) continue;
+    const head = t.slice(0, m.index).trim().replace(/^the /, '');
+    if (want.includes(head)) return true;
+  }
+  if (!years.length || !year) {
+    const tag = / (2160p|1080p|720p|480p|4k|uhd|web ?dl|webrip|bluray|bdrip|remux|hdtv|dvdrip)\b/.exec(t);
+    if (tag && want.includes(t.slice(0, tag.index).trim().replace(/^the /, ''))) return true;
+  }
+  return false;
+}
 
 /** a rough preference order for results that never saw the arr's profile: wanted resolution first, web/bluray over the rest, then size; very fresh (< 1 h) posts last (not yet propagated) */
 export function roughRank(h: { title?: string | null; size?: number; ageHours?: number }, prefer = '1080p'): number {
@@ -132,8 +204,11 @@ export function roughRank(h: { title?: string | null; size?: number; ageHours?: 
 export function queryOf(req: Pick<PrefilterRequest, 'kind' | 'ids' | 'season' | 'episode'>): HedgeQuery | undefined {
   const i = req.ids;
   if (!i) return undefined;
-  if (req.kind === 'sonarr') return i.tvdbId || i.imdbId ? { kind: 'tv', tvdbId: i.tvdbId, imdbId: i.imdbId, season: req.season, episode: req.episode, ...(i.anime && i.absolute ? { absolute: i.absolute } : {}) } : undefined;
-  return i.tmdbId || i.imdbId ? { kind: 'movie', tmdbId: i.tmdbId, imdbId: i.imdbId } : undefined;
+  if (req.kind === 'sonarr') {
+    const names = [i.title, ...(i.alt ?? [])].filter((x): x is string => !!x);
+    return i.tvdbId || i.imdbId ? { kind: 'tv', tvdbId: i.tvdbId, imdbId: i.imdbId, season: req.season, episode: req.episode, ...(i.anime && i.absolute ? { absolute: i.absolute } : {}), ...(names.length ? { names } : {}) } : undefined;
+  }
+  return i.tmdbId || i.imdbId ? { kind: 'movie', tmdbId: i.tmdbId, imdbId: i.imdbId, ...(i.title ? { title: i.title } : {}), ...(i.year ? { year: i.year } : {}), ...(i.alt?.length ? { alt: i.alt } : {}) } : undefined;
 }
 
 export class HedgedSearch {
@@ -229,7 +304,8 @@ export class HedgedSearch {
 
   /** the results, filtered to the item asked for and ranked roughly; an ID query that returns nothing is a legitimate empty answer */
   private shape(q: HedgeQuery, hits: Hit[]): Hit[] {
-    const keep = hits.filter((h) => (q.kind === 'tv' && q.season !== undefined && q.episode !== undefined ? titleMatchesEpisode(h.title ?? '', q.season, q.episode) || (q.absolute !== undefined && titleMatchesAbsolute(h.title ?? '', q.absolute)) : q.kind === 'movie' ? !looksLikeTv(h.title ?? '') : true));
+    const names = q.kind === 'movie' && q.title ? [q.title, ...(q.alt ?? [])] : [];
+    const keep = hits.filter((h) => (q.kind === 'tv' && q.season !== undefined && q.episode !== undefined ? (titleMatchesEpisode(h.title ?? '', q.season, q.episode) || (q.absolute !== undefined && titleMatchesAbsolute(h.title ?? '', q.absolute))) && (q.byName || !q.names?.length || seriesNameMatches(h.title ?? '', q.names)) : q.kind === 'movie' ? !looksLikeTv(h.title ?? '') && (!names.length || movieTitleMatches(h.title ?? '', names, q.year)) : true));
     const seen = new Set<string>();
     const out: Hit[] = [];
     for (const h of keep.sort((a, b) => roughRank(b, this.cfg.prefer) - roughRank(a, this.cfg.prefer))) {
@@ -250,18 +326,20 @@ export class HedgedSearch {
     const per: HedgeResult['perIndexer'] = [];
     const hitsBy: Hit[][] = [];
     const jobs: Promise<void>[] = [];
-    const pendingIdx = new Set<number>();
-    for (const ix of all) {
-      const rec: HedgeResult['perIndexer'][number] = { id: ix.id, name: ix.name, ms: 0, status: 'pending', count: 0 };
+    // a film is asked for by ID and, in parallel, by name + year: NZBgeek's ID answer was the plain recent feed for Deadpool & Wolverine (10 Dec
+    // 2026: 9 unrelated films, none 4K) while its name query had 20 copies in 2160p. Both answers are kept to the film's own names (shape)
+    const variants: { q: HedgeQuery; tag: string }[] = [{ q, tag: '' }];
+    if (q.kind === 'movie' && q.title && !q.byName && this.cfg.movieText !== false) variants.push({ q: { ...q, byName: true }, tag: ' (name)' });
+    for (const ix of all) for (const v of variants) {
+      const rec: HedgeResult['perIndexer'][number] = { id: ix.id, name: ix.name + v.tag, ms: 0, status: 'pending', count: 0 };
       per.push(rec);
       if ((this.parked.get(ix.id) ?? 0) > this.now()) { rec.status = 'parked'; continue; }
       if (!budget.take(consumer).ok) { rec.status = 'budget'; this.counters.budgetDenied++; continue; }
       this.counters.queries++;
-      pendingIdx.add(ix.id);
       jobs.push((async () => {
         const s = this.now();
         try {
-          const r = await this.f(`${this.d.prowlarr.url}/api/v1/search?${this.params(q, ix.id)}`, { headers: this.headers(), signal: AbortSignal.timeout(this.cfg.perIndexerMs) });
+          const r = await this.f(`${this.d.prowlarr.url}/api/v1/search?${this.params(v.q, ix.id)}`, { headers: this.headers(), signal: AbortSignal.timeout(this.cfg.perIndexerMs) });
           rec.ms = this.now() - s;
           if (r.status === 429 || r.status === 503) { rec.status = 'rate-limited'; this.park(ix.id); return; }
           if (!r.ok) { rec.status = 'error'; this.park(ix.id); return; }
@@ -274,8 +352,6 @@ export class HedgedSearch {
           rec.ms = this.now() - s;
           rec.status = /timeout|abort/i.test(String((e as Error)?.name) + String((e as Error)?.message)) ? 'timeout' : 'error';
           this.park(ix.id);
-        } finally {
-          pendingIdx.delete(ix.id);
         }
       })());
     }
@@ -358,6 +434,20 @@ export class HedgedSearch {
         const x = await h.late;
         if (x.length) { this.counters.usedHedge++; return { list: x }; }
         throw first.e;
+      }
+      // the hedge is one ID query; the arr's own search asks more ways and pages (Coco, 10 Dec 2026: 15 hedge hits, all 1080p, vs 102 in
+      // Radarr with an approved 2160p). Without a hit at the profile's top resolution, the arr's fuller list is waited for (a few seconds)
+      // so speed never costs picture quality
+      const topWait = this.cfg.topWaitMs ?? 0;
+      const best = Math.max(0, ...h.hits.map((x) => releaseRes(x as ArrRelease)));
+      if (topWait > 0 && best < (this.cfg.topRes ?? 2160)) {
+        const w0 = this.now();
+        const full = await Promise.race([
+          arrP.then((l) => l, () => null),
+          new Promise<null>((r) => { const t = setTimeout(() => r(null), Math.max(0, topWait - (this.now() - t0))); t.unref?.(); }),
+        ]);
+        this.d.audit?.add({ actor: 'hedged-search', actorName: 'Hedged search', action: 'search.hedge.wait-arr', target: req.label, ok: !!full?.length, detail: { bestHedgeRes: best, waitedMs: this.now() - w0, arrHits: full?.length ?? null } });
+        if (full?.length) return full;
       }
       this.counters.usedHedge++;
       const late = arrP.then((l) => l, () => [] as ArrRelease[]);

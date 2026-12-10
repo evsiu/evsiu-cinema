@@ -126,7 +126,7 @@ html.kbd .page:not(.sx2) .poster-card.is-focused .card-art, html.kbd .page:not(.
 .page:not(.sx2) .poster-chip, .page:not(.sx2) .card-stamp { padding-left: 0.7em; padding-right: 0.7em; }
 
 /* ---------- 4. glass plates (settings rows, shelves, panels, tiles): translucent fill + top light, no stroke ---------- */
-.page:not(.sx2) :is(.setting, .setr, .setting-row, .dl-row, .dl-item, .live-chan, .guide2-detail, .prepare-detail, .profile-tag, .share-profile, .info-pair, .lps-tile, .ep, .ep-row, .season-btn, .brand-pill) {
+.page:not(.sx2) :is(.setting, .setr, .setting-row, .dl-row, .dl-item, .live-chan, .guide2-detail, .prepare-detail, .profile-tag, .info-pair, .lps-tile, .ep, .ep-row, .season-btn, .brand-pill) {
   border: 0;
   border-radius: var(--atv-r-row);
   background: var(--atv-plate);
@@ -251,8 +251,6 @@ html:not(.layout-tv):not(.glass-lite):not([data-lite]) .page:not(.sx2) .hero-con
 .page:not(.sx2) .hero-dots button { box-shadow: none; }
 
 /* ---------- 8. search ---------- */
-.lk-key { text-transform: none; font-family: var(--atv-ui); font-weight: 400; letter-spacing: 0; }
-html.kbd .lk-key.is-focused { background: var(--atv-plate-hi); color: var(--ink); box-shadow: var(--atv-top-light), var(--atv-glow); outline: 0; transform: scale(1.12); }
 .search-page .side-h { font-size: 1.1rem; }
 
 /* ---------- 9. Live: guide plates, no solid white focus ---------- */

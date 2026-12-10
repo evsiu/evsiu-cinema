@@ -23,6 +23,8 @@ import { gateLabel, gateProps } from './UnreleasedNote';
 import { HERO_DELAY_MS, HERO_RETURN_MS, prefetchPreview, previewsAllowed, TrailerPreview, usePreviewSound } from './Preview';
 import { VolumeControl } from './Volume';
 import { focalOf } from '../art/fit';
+import { artRaw, measureWidth, sizedUrl } from './art';
+import { logoWidth, warmPicture } from '../art/reveal';
 
 /** the title's own focal point (when its picture has one) as CSS variables, so the still, the Ken Burns layer and the trailer all crop around it */
 const focalVars = (img: TitleSummary['backdrop'] | undefined) => {
@@ -165,6 +167,21 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     }, 9000);
     return () => clearInterval(t);
   });
+
+  // the next slide's picture and logo are fetched and decoded while this one shows, so a rotation brings both in the same frame
+  // (the logo used to pop in after the backdrop). Only once this slide has settled; one backdrop and one logo, kept by art/reveal.ts
+  useEffect(() => {
+    if (n < 2) return;
+    const tm = setTimeout(() => {
+      const nx = items[(i + 1) % n];
+      const cur = art.current?.querySelector<HTMLImageElement>('.hero-img.in');
+      const bd = artRaw(heroArt(nx, pp));
+      if (bd && cur && bd.includes('/api/img?')) warmPicture(sizedUrl(bd, measureWidth(cur)));
+      const lg = artRaw(nx?.logo);
+      if (lg && lg.includes('/api/img?')) warmPicture(sizedUrl(lg, logoWidth.hero || measureWidth(null, 560)));
+    }, 3000);
+    return () => clearTimeout(tm);
+  }, [i, n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // visibility + parallax: the backdrop moves at half the scroll speed (one transform write per frame)
   useEffect(() => {
@@ -338,7 +355,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       <div className="hero-art" aria-hidden="true" ref={art} data-testid="hero-art" style={focalVars(heroArt(t, pp))}>
         {prev !== null && prev !== i && <Art key={`p${items[prev]?.id}`} image={heroArt(items[prev], pp)} className="hero-img out" eager />}
         {peek !== null && peek !== i && <Art key={`k${items[peek]?.id}`} image={heroArt(items[peek], pp)} className="hero-img peek" eager />}
-        <Art key={t.id} image={heroArt(t, pp)} className="hero-img in kenburns" eager fb={pp ? 'poster' : 'backdrop'} />
+        <Art key={t.id} image={heroArt(t, pp)} className={`hero-img in kenburns${prev === null && !slide ? ' h1st' : ''}`} eager fb={pp ? 'poster' : 'backdrop'} />
         {pvFor === t.id && <TrailerPreview key={`v${t.id}`} t={t} active={preview} sound={sound} volume={pvVolume} onSoundBlocked={soundBlocked} onPlaying={setPlaying} onActivate={() => (noteTitle(t), nav(titlePath(t)))} className="hero-preview" testId="hero-preview" />}
         <div className="scrim-left" />
         <div className="scrim-bottom" />

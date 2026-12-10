@@ -1,5 +1,6 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
 import { ensureStereoDownmix } from './playback/downmix';
+import { registerPairing, TvPairing } from './party/pairing';
 import { CHANNEL_DOWN_MESSAGE } from '../../shared/channel-health';
 import { statusSig } from '../../shared/prepare-stage';
 import { configureResume } from '../../shared/ledger';
@@ -13,6 +14,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
 import type { BrowseFilters, Rating, SearchQuery, TitleKind } from '../../shared/types';
+import { Companions, companionConfigFromEnv } from './pipeline/companions';
 import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalog/catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security/security';
 import type { Config } from './config';
@@ -33,7 +35,7 @@ import { resolveClientClass, type ClientClass } from '../../shared/quality/caps'
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
 import type { PrepareCancelBody, PrewarmBody, ResolveBody, StatusResponse } from '../../shared/api';
 import { parseTitleId } from './catalog/map';
-import type { Lane, RemoteCommand } from '../../shared/types';
+import type { RemoteCommand } from '../../shared/types';
 import { JellyfinAdapter } from './upstream/jellyfin';
 import { Warmer, warmConfigFromEnv } from './playback/warm';
 import { SeerrClient, seerrOptionsFromEnv } from './upstream/seerr';
@@ -48,7 +50,8 @@ import { AdTracker } from './ads/adtrack';
 import { BreakDetector, enabledProfiles } from './ads/breakdetect';
 import { BreakLog, breakLogEnabled, logConfigFromEnv } from './ads/breaklog';
 import { registerBreakRoutes } from './ads/breakroutes';
-import { adPath, listAds, openAd, parseRange as parseAdRange } from './ads/ads';
+import { AdLibrary } from './ads/library';
+import { registerAdRoutes } from './ads/adroutes';
 import { leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
 import { KeepTagSync } from './catalog/keeptag';
@@ -86,7 +89,6 @@ import { itemKeyOf } from './pipeline/release-ledger';
 import { ReadyProbe, readyProbeConfigFromEnv } from './pipeline/ready-probe';
 import { IntegrityVerifier, integrityConfigFromEnv } from './pipeline/integrity';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './pipeline/janitor';
-import { arrStatusConfigFromEnv } from './arr/arrstatus';
 import { parseRange } from './playback/headstore';
 import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
@@ -102,8 +104,10 @@ import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
+import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, withAudioRenditions } from './playback/audiohls';
 import { SubWindows } from './playback/subwindow';
+import { TranslatedSubs, translatorFromEnv, type CueSource } from './playback/subtranslate';
 import { envNum } from './speed';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './security/hardening';
 import { buildReport, serverBuild } from './buildinfo';
@@ -199,7 +203,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   // security headers: CSP / frame-ancestors on the app shell, nosniff + referrer policy everywhere, HSTS behind HTTPS
   app.addHook('onSend', async (req, reply, payload) => {
     const type = String(reply.getHeader('content-type') ?? '');
-    const h = securityHeaders({ https: req.protocol === 'https', html: /^text\/html/.test(type), api: req.url.startsWith('/api/') && !req.url.startsWith('/api/img') && !req.url.startsWith('/api/stream/') && !req.url.startsWith('/api/livehls/'), csp: process.env.CSP });
+    const h = securityHeaders({ https: req.protocol === 'https', html: /^text\/html/.test(type), api: req.url.startsWith('/api/') && !req.url.startsWith('/api/img') && !req.url.startsWith('/api/stream/') && !req.url.startsWith('/api/livehls/'), csp: process.env.CSP, connect: cfg.partyRelay ? [new URL(cfg.partyRelay).origin.replace(/^http/, 'ws')] : undefined });
     for (const [k, v] of Object.entries(h)) if (!reply.hasHeader(k)) reply.header(k, v);
     return payload;
   });
@@ -222,7 +226,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'], customTypes: /^(application\/json|text\/|application\/javascript)/ });
   app.get(API.config, async (req): Promise<ConfigResponse> => {
     const viaT = viaTunnel(req.headers, cfg.tunnelHosts);
-    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow' };
+    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay } : {}) };
   });
   // round 8: memory status (warm/pinned bytes, controller budget, PSI) when the head store runs
   // round 9: the image pipeline (sharp on the alpine image) is checked once at startup and reported here
@@ -264,6 +268,19 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     // the RAM head store's candidates (Up Next of every active profile, …) every 5 minutes
     const headTick = setInterval(() => void cat.refreshHeads().catch(() => 0), 5 * 60_000);
     headTick.unref();
+    // extra audio languages set ahead in Settings: a second copy's audio is fetched and lined up in the background (pipeline/companions.ts)
+    const compCfg = companionConfigFromEnv();
+    if (compCfg.enabled && process.env.NODE_ENV !== 'test') {
+      cat.companions = new Companions(compCfg, {
+        fetchImpl,
+        kvAll: () => cat.state.kvAll('companion'),
+        kvPut: (k, v) => cat.state.kvPut('companion', k, v),
+        log: (msg, d) => app.log.info({ ...d }, `[companion] ${msg}`),
+      });
+      const compTick = setInterval(() => void cat.companionSweep().catch(() => 0), 15 * 60_000);
+      compTick.unref();
+      app.addHook('onReady', async () => { setTimeout(() => void cat.companionSweep().catch(() => 0), 120_000).unref(); });
+    }
     // round 9: warm the shared catalog caches as soon as the server listens, then every CATALOG_WARM_MIN
     app.addHook('onReady', async () => {
       cat.startWarming();
@@ -361,6 +378,9 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     imageCache = new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line), new RecStills({ dir: join(cfg.cacheDir, 'recstills'), jellyfinUrl: cfg.jellyfinUrl, auth: () => jf.authHeader(cfg.jellyfinApiKey), log: (line) => app.log.warn(line) }));
     previews = registerLive(app, cfg, catalog, imageCache, fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs, egress, deps.alexaVerify);
   } else {
+    // the TV pairing needs no media server: it works in mock mode too (one shared caller: there are no sessions)
+    registerPairing(app, new TvPairing(), () => ({ owner: 'mock', guest: false }));
+    app.setErrorHandler((err: Error, _req, reply) => reply.code(err instanceof HttpError ? err.status : 500).send({ error: err instanceof HttpError ? err.message : 'Something went wrong' }));
     app.all('/api/*', async (_req, reply) => reply.code(404).send({ error: 'MODE=mock: the browser runs MockSource; no live API' }));
   }
 
@@ -642,6 +662,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Params: { id: string }; Querystring: Record<string, string> }>('/api/themes/:id', async (req) => catalog.searchPage(session(req), searchQuery(req.query, req.params.id)));
   // admin: per-rail coverage (returned / eligible / dropped and why) and the library counts vs what Jellyfin reports
   app.get(API.coverage, async (req) => catalog.coverage(session(req)));
+  // Settings > Stats (every profile): cached counts, never waits on an indexer
+  app.get(API.stats, async (req) => catalog.stats(session(req)));
   app.get(API.sports, async (req) => {
     const s = session(req);
     const ev = await catalog.sports(s);
@@ -735,18 +757,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     }
     return d;
   });
-  // your own ads: mp4s dropped in the ads folder (default <cache>/ads), served to signed-in sessions with Range support
-  const adsDir = process.env.ADS_DIR || join(cfg.cacheDir, 'ads');
-  app.get(API.ads, async () => listAds(adsDir).map((a) => ({ id: a.id, name: a.name, url: `/api/ads/file/${a.id}` })));
-  app.get<{ Params: { id: string } }>(API.adFile, async (req, reply) => {
-    const ad = adPath(adsDir, req.params.id);
-    if (!ad) throw new HttpError(404, 'No such ad');
-    const r = parseAdRange(typeof req.headers.range === 'string' ? req.headers.range : undefined, ad.bytes);
-    reply.header('content-type', ad.type).header('accept-ranges', 'bytes').header('cache-control', 'private, max-age=300');
-    if (r === null) return reply.code(416).header('content-range', `bytes */${ad.bytes}`).send();
-    if (r) return reply.code(206).header('content-range', `bytes ${r.start}-${r.end}/${ad.bytes}`).header('content-length', r.end - r.start + 1).send(openAd(ad.path, { start: r.start, end: r.end }));
-    return reply.header('content-length', ad.bytes).send(openAd(ad.path));
-  });
+  // your own ads: the ads folder (default <cache>/ads): files dropped in by hand and the videos imported from Settings > Ads (server/src/ads/library.ts)
+  const adLib = new AdLibrary(process.env.ADS_DIR || join(cfg.cacheDir, 'ads'), { ffmpeg: process.env.FFMPEG || 'ffmpeg', ffprobe: process.env.FFPROBE === 'off' ? null : process.env.FFPROBE || 'ffprobe', log: app.log });
+  registerAdRoutes(app, adLib, { admin: (req) => { if (!session(req).profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden'); } });
   // free open-data modules (MLB / Savant, NHL / MoneyPuck, F1, Cricsheet, StatsBomb) and the nflverse table synced nightly into SQLite
   const openCtx = new OpenCtx({ f: sportsFetch, disk: sportsDisk, health: sportsHealth, limiter: sportsLimiter });
   const nflStore = new NflverseStore(join(cfg.cacheDir, 'open', 'nflverse.sqlite'));
@@ -883,19 +896,18 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return { ok: true };
   });
   app.post<{ Body: RequestBody }>(API.request, async (req) => {
-    r8?.trackStart(req.body.titleId, req.body.lane === 'best' ? 'best' : 'now', req.body.episodeId);
-    return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane, req.body.episodeId, typeof req.body.audioLang === 'string' && /^[a-z]{2,3}$/i.test(req.body.audioLang) ? req.body.audioLang.toLowerCase() : undefined);
+    r8?.trackStart(req.body.titleId, req.body.episodeId);
+    return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.episodeId, typeof req.body.audioLang === 'string' && /^[a-z]{2,3}$/i.test(req.body.audioLang) ? req.body.audioLang.toLowerCase() : undefined);
   });
-  app.get<{ Params: { id: string }; Querystring: { lane?: Lane; episode?: string; heal?: string; wait?: string; sig?: string } }>('/api/status/:id', async (req) => {
+  app.get<{ Params: { id: string }; Querystring: { episode?: string; heal?: string; wait?: string; sig?: string } }>('/api/status/:id', async (req) => {
     const s = session(req);
-    const lane = req.query.lane === 'best' ? 'best' : 'now';
     const read = (): Promise<StatusResponse> => {
       // round 9: one episode's state (Get → Searching → Adding to library → Ready)
       const heal = req.query.heal === '1';
       // a show asked for without an episode became one episode (no whole-show fetch): the Preparing screen's poll follows that episode
-      const episode = req.query.episode ?? (heal ? catalog.showStartFor(s.userId, req.params.id, lane) : undefined);
-      if (episode) return r8 ? r8.episodeStatus(s, req.params.id, episode, lane) : catalog.episodeStatus(s, req.params.id, episode, lane);
-      return r8 ? r8.status(s, req.params.id, lane, heal) : catalog.status(s, req.params.id, lane, heal);
+      const episode = req.query.episode ?? (heal ? catalog.showStartFor(s.userId, req.params.id) : undefined);
+      if (episode) return r8 ? r8.episodeStatus(s, req.params.id, episode) : catalog.episodeStatus(s, req.params.id, episode);
+      return r8 ? r8.status(s, req.params.id, heal) : catalog.status(s, req.params.id, heal);
     };
     // Long-poll (phase 2 item 4): ?wait=<seconds, ≤ 3>&sig=<what the client last saw>. When nothing changed since `sig`, the reply is held until
     // an arr event / AltMount completion / import wakes this item (or `wait` passes), so the client sees the change in milliseconds instead
@@ -915,10 +927,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const s = session(req);
     const b = req.body ?? ({} as PrepareCancelBody);
     if (typeof b.titleId !== 'string') throw new HttpError(400, 'Bad title id');
-    const lane: Lane = b.lane === 'best' ? 'best' : 'now';
-    const r = await catalog.cancelPrepare(s, b.titleId, typeof b.episodeId === 'string' ? b.episodeId : undefined, lane, { season: Number.isInteger(b.season) && (b.season as number) >= 0 ? b.season : undefined });
-    r8?.trackForget(s.userId, b.titleId, lane, typeof b.episodeId === 'string' ? b.episodeId : undefined);
-    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'prepare.cancel', target: `${b.titleId} ${b.episodeId ?? ''}`.trim(), ip: req.ip, ok: true, detail: { lane, ...(typeof b.season === 'number' ? { season: b.season } : {}), queueRemoved: r.queueRemoved, clientRemoved: r.clientRemoved ?? 0, filesDeleted: r.filesDeleted ?? (r.fileDeleted ? 1 : 0), kept: !!r.kept } });
+    const r = await catalog.cancelPrepare(s, b.titleId, typeof b.episodeId === 'string' ? b.episodeId : undefined, { season: Number.isInteger(b.season) && (b.season as number) >= 0 ? b.season : undefined });
+    r8?.trackForget(s.userId, b.titleId, typeof b.episodeId === 'string' ? b.episodeId : undefined);
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'prepare.cancel', target: `${b.titleId} ${b.episodeId ?? ''}`.trim(), ip: req.ip, ok: true, detail: { ...(typeof b.season === 'number' ? { season: b.season } : {}), queueRemoved: r.queueRemoved, clientRemoved: r.clientRemoved ?? 0, filesDeleted: r.filesDeleted ?? (r.fileDeleted ? 1 : 0), kept: !!r.kept } });
     return r;
   });
   // resolve-ahead: search + verify, never a download (the per-profile rate limit lives in resolve-ahead.ts)
@@ -933,7 +944,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get(API.index, async (req) => catalog.typeaheadIndex(session(req)));
   app.get(API.remoteDevices, async (req) => catalog.remoteDevices(session(req)));
   app.post<{ Params: { id: string }; Body: { command: RemoteCommand; seekSec?: number } }>('/api/remote/:id/command', async (req) => (await catalog.remoteCommand(session(req), req.params.id, req.body.command, req.body.seekSec), { ok: true }));
-  app.post<{ Params: { id: string }; Body: { titleId: string; episodeId?: string; startSec?: number; lane?: Lane } }>('/api/remote/:id/handoff', async (req) => (await catalog.handoff(session(req), req.params.id, req.body.titleId, req.body), { ok: true }));
+  app.post<{ Params: { id: string }; Body: { titleId: string; episodeId?: string; startSec?: number } }>('/api/remote/:id/handoff', async (req) => (await catalog.handoff(session(req), req.params.id, req.body.titleId, req.body), { ok: true }));
   app.get(API.together, async (req) => catalog.syncList(session(req)));
   app.post<{ Body: { name: string } }>(API.together, async (req) => catalog.syncCreate(session(req), req.body.name || 'Watch together'));
   app.post<{ Params: { id: string } }>('/api/together/:id/join', async (req) => {
@@ -951,6 +962,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const base = cfg.guestUrl || `${req.protocol}://${req.headers['x-forwarded-host'] ?? req.headers.host}`;
     return { url: `${base}/party/${parties.issue(groupId, path)}` };
   });
+  registerPairing(app, new TvPairing(), (req) => ({ owner: session(req).id, guest: guestReq(req) }));
   app.post<{ Body: { ticket?: string } }>(API.togetherParty, async (req) => {
     const s = session(req);
     const t = parties.open(req.body?.ticket);
@@ -1104,12 +1116,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   // ephemeral library: streamed titles leave the NAS once they've done their job (JANITOR=on|dry|off)
   {
-    const x = arrStatusConfigFromEnv();
     const arrs: ArrInstance[] = janitorArrs ?? [
       ...(cfg.keepTag.radarr ? [{ name: 'radarr', kind: 'radarr' as const, e: cfg.keepTag.radarr }] : []),
-      ...(x.radarr4k ? [{ name: 'radarr4k', kind: 'radarr' as const, e: x.radarr4k }] : []),
       ...(cfg.keepTag.sonarr ? [{ name: 'sonarr', kind: 'sonarr' as const, e: cfg.keepTag.sonarr }] : []),
-      ...(x.sonarr4k ? [{ name: 'sonarr4k', kind: 'sonarr' as const, e: x.sonarr4k }] : []),
     ];
     const cat = catalog;
     jan = new Janitor(janitorConfigFromEnv(), {
@@ -1172,6 +1181,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });
     registerJanitorRoutes(app, jan, { adminSession: r5.adminSession, ip, limit: r5.limit });
+    { const jj = jan; cat.offloader = (kind, tmdbId, actor, forProfile) => jj.removeTitle(kind, tmdbId, actor, { forProfile, action: 'row.offload' }); }
     app.decorate('janitor', jan);
     const j = jan;
     // watched state / resume points are copied from Jellyfin into the ledger every 20 min for every profile (not only at login):
@@ -1279,6 +1289,15 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
           if (!xml) return reply.code(404).send({ error: 'not found' });
           cat.state.audit.add({ actor: 'local-nzb', actorName: 'Local NZB', action: 'local-nzb.serve', target: release.slice(0, 140), ok: true });
           return reply.header('content-type', 'application/x-nzb; charset=utf-8').header('content-disposition', `attachment; filename="${release.replace(/[^\w.\-+()[\] ]/g, '_')}.nzb"`).send(xml);
+        });
+        // the NZB the triage downloaded moments ago (release-triage.ts freshNzb): the grab hands it over instead of the arr fetching it again
+        app.get<{ Params: { file: string }; Querystring: { token?: string } }>('/api/hooks/nzb-fresh/:file', async (req, reply) => {
+          if (!hookTokenOk(req.headers['x-evsiu-hook'] ?? req.query.token, local.cfg.token)) return reply.code(401).send({ error: 'bad token' });
+          const m = /^([0-9a-f]{8,64})\.nzb$/.exec(req.params.file);
+          const xml = m ? cat.prefilter.triage?.freshNzb(m[1]!) : undefined;
+          if (!xml) return reply.code(404).send({ error: 'not found' });
+          cat.state.audit.add({ actor: 'local-nzb', actorName: 'Local NZB', action: 'local-nzb.serve-fresh', target: m![1]!, ok: true });
+          return reply.header('content-type', 'application/x-nzb; charset=utf-8').header('content-disposition', `attachment; filename="${m![1]}.nzb"`).send(xml);
         });
       }
     }
@@ -1535,6 +1554,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     flowing.delete(sid);
   };
   const subWindows = new SubWindows({ maxJobs: envNum(process.env, 'SUB_WINDOW_JOBS', 4) });
+  const translator = translatorFromEnv(process.env, fetchImpl);
+  const translated = translator ? new TranslatedSubs({ translator, maxJobs: envNum(process.env, 'SUB_TRANSLATE_JOBS', 3) }) : null;
   const audioSidecar = new AudioSidecar({ cacheDir: cfg.cacheDir, maxJobs: envNum(process.env, 'AUDIO_SIDECAR_JOBS', 4), readRate: envNum(process.env, 'AUDIO_SIDECAR_READRATE', 4) });
   app.addHook('onClose', async () => audioSidecar.close());
   const HLS_TYPE = 'application/vnd.apple.mpegurl';
@@ -1581,9 +1602,15 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const rend = m.renditions.find((r) => r.index === idx);
     // only a track found inside the file can be made here: Jellyfin's own number would name another stream (external files shift it)
     if (!rend?.map) return reply.code(404).send({ error: 'No such audio track' });
-    audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2, { srcChannels: rend?.channels, codec: m.codec });
+    audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2, { srcChannels: rend?.channels, codec: m.codec, timeMap: rend?.timeMap });
     // the file's own stream ('a:N'), never Jellyfin's Index (external subtitle files shift it)
-    const buf = await audioSidecar.read(`${tok}-${idx}`, m.file, rend.map, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s));
+    // the player dropped this request (a seek, a track switch): stop waiting for it, so it never holds or restarts the new position's job
+    const gone = new AbortController();
+    reply.raw.once('close', () => {
+      if (!reply.raw.writableEnded) gone.abort();
+    });
+    const buf = await audioSidecar.read(`${tok}-${idx}`, rend.file ?? m.file, rend.map, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s), gone.signal);
+    if (gone.signal.aborted) return reply;
     if (!buf) return reply.code(504).send({ error: 'The audio track isn’t ready', code: 'audio_timeout' });
     return reply.header('content-type', 'audio/mp4').header('cache-control', 'private, max-age=300').header('content-length', String(buf.length)).send(buf);
   };
@@ -1601,6 +1628,41 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (!pt.subs || !spec) return reply.code(404).send({ error: 'No such subtitle track' });
       catalog.streamActive(s, pt.playSessionId);
       const vtt = await subWindows.read(pt.subs.file, spec, Number(sw[2]));
+      if (vtt === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
+      return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vtt);
+    }
+    // translated subtitles (server/src/playback/subtranslate.ts): a window at the playback position, or the whole track (native players)
+    const tw = /^evsiu\/t\/(\d+)(?:\/(\d+))?\.vtt$/.exec(rest);
+    if (tw) {
+      const tr = pt.trans;
+      const to = tr?.lang[Number(tw[1])];
+      if (!tr || !to || !translated) return reply.code(404).send({ error: 'No such subtitle track' });
+      catalog.streamActive(s, pt.playSessionId);
+      const key = `${pt.itemId}|${tr.from}`;
+      const subs = pt.subs;
+      // the track's own URL is the BFF's stream proxy path: the whole track is read from Jellyfin directly
+      const urlSrc: CueSource | null = tr.url
+        ? {
+            kind: 'url',
+            fetchText: async () => {
+              const path = tr.url!.slice(tr.url!.indexOf(req.params.tok) + req.params.tok.length + 1);
+              const q = path.indexOf('?');
+              // the same guard as the proxy: only this play's item, no smuggled segments
+              const up = streamUpstreamUrl(cfg.jellyfinUrl, q < 0 ? path : path.slice(0, q), q < 0 ? '' : path.slice(q), pt.itemId);
+              if (!up) return null;
+              const r = await fetchImpl(up, { headers: { Authorization: catalog.jf.authHeader(s.token) }, signal: AbortSignal.timeout(300_000) }).catch(() => null);
+              return r?.ok ? r.text() : null;
+            },
+          }
+        : null;
+      const fileSrc: CueSource | null = tr.path ? { kind: 'file', path: tr.path } : null;
+      // windows: read at the playback position (an embedded track) or cut from the whole file; a whole track (native players): the file or Jellyfin's track
+      const src: CueSource | null = tr.spec && subs ? { kind: 'window', read: (w) => subWindows.read(subs.file, tr.spec!, w) } : (fileSrc ?? urlSrc);
+      const wholeSrc = fileSrc ?? urlSrc;
+      if (!src) return reply.code(404).send({ error: 'No such subtitle track' });
+      const win = tw[2] === undefined ? null : Number(tw[2]);
+      const vtt = win === null ? (wholeSrc ? await translated.track(key, wholeSrc, to, tr.fromLang) : null) : await translated.window(key, src, to, win, tr.fromLang);
+      if (win !== null && vtt !== null) translated.ahead(key, src, to, win, 2, tr.fromLang);
       if (vtt === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
       return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vtt);
     }
@@ -1728,6 +1790,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (!out) return reply.code(502).send({ error: 'Unexpected video segment layout', code: 'segment_layout' });
       pt.est.add(out.length, Math.max(1, Date.now() - started0));
       return reply.code(200).header('content-type', 'video/mp4').header('cache-control', upstream.headers.get('cache-control') ?? 'private, max-age=300').header('content-length', String(out.length)).send(out);
+    }
+    // Jellyfin's own master (a single-audio title): never offer a re-encode next to the copied picture (playback/copyvariant.ts)
+    if (upstream.ok && req.method === 'GET' && /(^|\/)master\.m3u8$/i.test(rest)) {
+      const text = keepCopyVariants(await upstream.text());
+      return reply.code(200).header('content-type', upstream.headers.get('content-type') ?? HLS_TYPE).header('cache-control', 'no-store').send(text);
     }
     const total = split && upstream.status === 206 ? Number((upstream.headers.get('content-range') ?? '').split('/')[1]) : NaN;
     // (a file no larger than the first range, or an unknown size: the first answer is the whole answer)

@@ -82,8 +82,8 @@ test.describe('launch speed', () => {
   });
 
   test('a focus dwell on a card fetches the title backdrop at exactly the URL the title page then uses', async ({ page }) => {
-    await signIn(page);
-    await page.waitForTimeout(3000);
+    // listening from the start: the Home hero warms its next slide's backdrop ahead of a rotation (art/reveal.ts), and when that
+    // title is the one opened here its backdrop was fetched before the dwell (the dwell is then a memory-cache hit: still one load)
     const wide: string[] = [];
     page.on('request', (r) => {
       const m = r.url().match(/\/api\/img\?.*[?&]w=(\d+)/);
@@ -100,6 +100,8 @@ test.describe('launch speed', () => {
       if (!/\/api\/img\?/.test(e.response.url) || cached.has(e.requestId) || e.response.fromDiskCache || e.response.fromServiceWorker) return;
       net.push(e.response.url);
     });
+    await signIn(page);
+    await page.waitForTimeout(3000);
     // a poster in the first rows takes focus (the keyboard class is set by the first arrow key, as on a TV remote)
     for (let i = 0; i < 16; i++) {
       await page.keyboard.press('ArrowDown');

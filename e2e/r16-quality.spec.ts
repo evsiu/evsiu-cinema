@@ -104,3 +104,20 @@ test('original language: a Japanese title gets its own audio + subtitles in your
   await expect(page.getByTestId('title-audioLang-orig')).toHaveClass(/on/);
   await expect(page.getByTestId('title-subtitleLang-off')).toHaveClass(/on/);
 });
+
+test('title menu offers only languages we can get: the file\'s tracks on the NAS, else the original and yours', async ({ page }) => {
+  await signIn(page);
+  // on the NAS: the file's own languages, nothing more
+  await page.goto('/title/movie/m-glasshouse');
+  await page.getByTestId('title-actions-more').click();
+  await expect(page.getByTestId('pref-audioLang').locator('.tmenu-chip')).toHaveCount(3); // English, Spanish, Original
+  await expect(page.getByTestId('title-audioLang-fr')).toHaveCount(0);
+  await expect(page.getByTestId('pref-subtitleLang').locator('.tmenu-chip')).toHaveCount(3); // Off, English, Spanish
+  // not on the NAS yet: no release has been picked, so only what the fetch aims for (an English original: just English + Original)
+  await page.goto('/title/movie/m-ashfall');
+  await page.getByTestId('title-actions-more').click();
+  await expect(page.getByTestId('pref-audioLang').locator('.tmenu-chip')).toHaveCount(2);
+  await expect(page.getByTestId('title-audioLang-en')).toBeVisible();
+  await expect(page.getByTestId('title-audioLang-es')).toHaveCount(0);
+  await expect(page.getByTestId('pref-subtitleLang').locator('.tmenu-chip')).toHaveCount(2); // Off, English
+});

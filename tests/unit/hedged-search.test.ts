@@ -1,6 +1,6 @@
 // Hedged per-indexer search (server/src/pipeline/hedged-search.ts) with a fake Prowlarr and Sonarr.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { HedgedSearch, hedgeConfigFromEnv, looksLikePack, looksLikeTv, queryOf, roughRank, titleMatchesAbsolute, titleMatchesEpisode } from '../../server/src/pipeline/hedged-search';
+import { HedgedSearch, hedgeConfigFromEnv, looksLikePack, looksLikeTv, movieTitleMatches, queryOf, roughRank, seriesNameMatches, titleMatchesAbsolute, titleMatchesEpisode } from '../../server/src/pipeline/hedged-search';
 import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/pipeline/release-prefilter';
 import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { PROWLARR, SONARR, World } from '../pipeline/world';
@@ -32,6 +32,23 @@ describe('title helpers', () => {
     for (const t of ['Frieren - 10 [1080p]', 'Frieren - 1080p', 'Frieren.S01E01.1080p', 'Frieren - 11']) expect(titleMatchesAbsolute(t, 1)).toBe(false);
     expect(queryOf({ kind: 'sonarr', ids: { tvdbId: 9, anime: true, absolute: 1 }, season: 1, episode: 1 })).toMatchObject({ absolute: 1 });
     expect(queryOf({ kind: 'sonarr', ids: { tvdbId: 9, absolute: 1 }, season: 1, episode: 1 })).not.toHaveProperty('absolute');
+  });
+  it('an episode release must be of the show asked for (9 Dec: Severance S01E01 resolved to "Zapheap.S01E01")', () => {
+    expect(seriesNameMatches('Zapheap.S01E01.1080p.WEB.H264-7VFr33104D', ['Severance'])).toBe(false);
+    expect(seriesNameMatches('Severance.S01E01.Good.News.About.Hell.REPACK.2160p.ATVP.WEB-DL.DDP5.1.Atmos.HDR.HEVC-TEPES', ['Severance'])).toBe(true);
+    expect(seriesNameMatches('Shogun.2024.S01E01.Anjin.REPACK.2160p.DSNP.WEB-DL', ['Shōgun'])).toBe(true);
+    expect(seriesNameMatches('The.Office.US.S02E01.1080p', ['The Office'])).toBe(true);
+    expect(seriesNameMatches('Office.S02E01.1080p', ['The Office'])).toBe(true);
+    expect(seriesNameMatches('[Kitsune] DAN.DA.DAN.S01E01.REPACK2.1080p.CR.WEB-DL', ['DAN DA DAN'])).toBe(true);
+    expect(seriesNameMatches("Marvels.Agents.of.S.H.I.E.L.D.S01E01.720p", ["Marvel's Agents of S.H.I.E.L.D."])).toBe(true);
+    expect(seriesNameMatches('Law.and.Order.SVU.S25E01.1080p', ['Law & Order: Special Victims Unit', 'Law & Order: SVU'])).toBe(true);
+    expect(seriesNameMatches('Shingeki.no.Kyojin.AKA.Attack.on.Titan.S01E01', ['Attack on Titan'])).toBe(true);
+    expect(seriesNameMatches('Doctor.Who.2005.S01E01', ['Doctor Who (2005)'])).toBe(true);
+    // not judged: no names, no episode tag (absolute-numbered anime), a bare tag
+    expect(seriesNameMatches('Zapheap.S01E01', [])).toBe(true);
+    expect(seriesNameMatches('[SubsPlease] Frieren - 01 (1080p)', ['Sousou no Frieren'])).toBe(true);
+    expect(seriesNameMatches('S01E01.1080p.WEB', ['Severance'])).toBe(true);
+    expect(queryOf({ kind: 'sonarr', ids: { tvdbId: 9, title: 'Severance', alt: ['Separación'] }, season: 1, episode: 1 })).toMatchObject({ names: ['Severance', 'Separación'] });
   });
   it('rough rank: preferred resolution first, cams last, brand-new posts a little lower', () => {
     expect(roughRank({ title: 'x 1080p WEB-DL' })).toBeGreaterThan(roughRank({ title: 'x 720p WEB-DL' }));
@@ -100,7 +117,7 @@ describe('the prefilter hook', () => {
 
   it('arr search slow (5 s) + one slow indexer: the search phase ends near the deadline, the hedged hit is triaged and pushed', async () => {
     w.addIndexer(1, 'NZBgeek'); w.addIndexer(2, 'Crawler', { delayMs: 4000 });
-    const hit = w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-A', indexerId: 1 });
+    const hit = w.add(103, { title: 'Avatar.S01E03.2160p.WEB-DL-A', indexerId: 1 });
     w.searchDelayMs = 3000;
     const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
     const t0 = Date.now();
@@ -111,6 +128,30 @@ describe('the prefilter hook', () => {
     expect(out.searchMs).toBeLessThan(1000); // vs 3000+ for the arr's own list
     expect(total).toBeLessThan(2000);
     expect(h.counters.usedHedge).toBe(1);
+  });
+
+  it('hedge hits without the top resolution wait for the arr\'s fuller list: its 2160p is grabbed, not the hedge\'s 1080p (Coco, 10 Dec 2026)', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    // the arr's list is in its own (profile) order: 2160p first; the hedge's one indexer only has the 1080p
+    const uhd = w.add(103, { title: 'Avatar.S01E03.2160p.WEB-DL-B', indexerId: 7 });
+    w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-A', indexerId: 1 });
+    w.searchDelayMs = 1500;
+    const h = new HedgedSearch(cfg({ topWaitMs: 5000 }), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const out = await mk(h).searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed' });
+    expect(w.grabbed).toEqual([expect.objectContaining({ guid: uhd.guid })]);
+    expect(h.counters.usedHedge).toBe(0);
+  });
+
+  it('the wait is capped: an arr that never answers in time leaves the hedge\'s pick', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    const hd = w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-A', indexerId: 1 });
+    w.searchDelayMs = 3000;
+    const h = new HedgedSearch(cfg({ topWaitMs: 900 }), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const t0 = Date.now();
+    await mk(h).searchAndGrab(REQ);
+    expect(Date.now() - t0).toBeLessThan(2500);
+    expect(w.grabbed).toEqual([expect.objectContaining({ guid: hd.guid })]);
   });
 
   it('arr search fast: no hedge query is made at all (no extra indexer cost)', async () => {
@@ -188,5 +229,41 @@ describe('indexersDown (9 Dec, Wildwood: NZBgeek unreachable + Usenet-Crawler ov
     const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: fake([{ indexerId: 24, disabledTill: soon }]) });
     h.park(25);
     expect(await h.indexersDown()).toEqual(['NZBgeek', 'Usenet-Crawler']);
+  });
+});
+
+describe('a film is found by name too, and only its own releases count (10 Dec 2026)', () => {
+  it('movieTitleMatches: the words before the year are one of the film\'s names, the year within one', () => {
+    const dp = ['Deadpool & Wolverine'];
+    expect(movieTitleMatches('Deadpool.and.Wolverine.2024.2160p.UHD.BluRay.TrueHD.7.1.DoVi.HDR10.x265-W4NK3R', dp, 2024)).toBe(true);
+    expect(movieTitleMatches('Deadpool &amp; Wolverine.2024.2160p.UHD.BluRay.HDR.DoVi', dp, 2024)).toBe(true);
+    expect(movieTitleMatches('Deadpool.&.Wolverine.2024.iTA-ENG.WEB-DL.2160p', dp, 2024)).toBe(true);
+    expect(movieTitleMatches('Deadpool.2016.2160p.UHD.BluRay', dp, 2024)).toBe(false);
+    expect(movieTitleMatches('Ant-Man.and.the.Wasp.Quantumania.2023.IMAX.2160p.DSNP.WEB-DL', dp, 2024)).toBe(false);
+    expect(movieTitleMatches('Furiosa.A.Mad.Max.Saga.2024.REPACK2.2160p.WEB-DL', ['Furiosa: A Mad Max Saga'], 2024)).toBe(true);
+    expect(movieTitleMatches('2001.A.Space.Odyssey.1968.2160p.UHD', ['2001: A Space Odyssey'], 1968)).toBe(true);
+    expect(movieTitleMatches('Blade.Runner.2049.2017.2160p.BluRay', ['Blade Runner 2049'], 2017)).toBe(true);
+    expect(movieTitleMatches('The.Fall.Guy.2024.UHD.BluRay.2160p', ['The Fall Guy'], 2024)).toBe(true);
+    expect(movieTitleMatches('Amelie.2001.1080p.BluRay', ['Amélie', 'Le Fabuleux Destin d\'Amélie Poulain'], 2001)).toBe(true);
+    expect(movieTitleMatches('Le.Fabuleux.Destin.d.Amelie.Poulain.2001.2160p', ['Amélie', 'Le Fabuleux Destin d\'Amélie Poulain'], 2001)).toBe(false); // "d amelie" vs "damelie": strict, falls to the arr's list
+    expect(movieTitleMatches('Civil.War.2024.PROPER.UHD.BluRay.2160p', ['Civil War'], 2025)).toBe(true);
+    expect(movieTitleMatches('Civil.War.2024.PROPER.UHD.BluRay.2160p', ['Civil War'], 2019)).toBe(false);
+  });
+
+  it('an ID answer that is the recent feed is dropped; the name query brings the 4K copies', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(500, { title: 'Ant-Man.and.the.Wasp.Quantumania.2023.IMAX.2160p.DSNP.WEB-DL', indexerId: 1 });
+    w.add(500, { title: 'A.Lenda.das.Nuvens.Rosadas.S01E03.2160p.IQ.WEB-DL', indexerId: 1 });
+    w.add(500, { title: 'Deadpool.and.Wolverine.2024.2160p.UHD.BluRay.TrueHD.7.1.DoVi.HDR10.x265-W4NK3R', indexerId: 1, nameOnly: 'Deadpool' });
+    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const q = queryOf({ kind: 'radarr', ids: { tmdbId: 533535, imdbId: 'tt6263850', title: 'Deadpool & Wolverine', year: 2024 } })!;
+    expect(q).toMatchObject({ title: 'Deadpool & Wolverine', year: 2024 });
+    const r = await h.search(q);
+    expect(r.hits.map((x) => x.title)).toEqual(['Deadpool.and.Wolverine.2024.2160p.UHD.BluRay.TrueHD.7.1.DoVi.HDR10.x265-W4NK3R']);
+    expect(w.prowlarrSearches).toHaveLength(2);
+    expect(r.perIndexer.map((p) => p.name).sort()).toEqual(['NZBgeek', 'NZBgeek (name)']);
+    // HEDGE_MOVIE_TEXT=off: the ID query only (still filtered to the film's names)
+    const off = new HedgedSearch(cfg({ movieText: false }), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    expect((await off.search(q)).hits).toHaveLength(0);
   });
 });

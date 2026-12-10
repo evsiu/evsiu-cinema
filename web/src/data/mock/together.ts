@@ -55,6 +55,13 @@ export class MockTogether implements WatchTogether {
   async partyLink(groupId: string, path: string): Promise<string> {
     return `${location.origin}/party/${encodeURIComponent(btoa(JSON.stringify({ g: groupId, p: path })))}`;
   }
+  // TV pairing: the mock server keeps the codes (two browsers have to meet somewhere), server/src/party/pairing.ts
+  async tv<T>(path: string, body?: object): Promise<T> {
+    const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+    const j = (await r.json().catch(() => ({}))) as T & { error?: string };
+    if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+    return j;
+  }
   async openParty(ticket: string): Promise<{ groupId: string; path: string }> {
     try {
       const t = JSON.parse(atob(decodeURIComponent(ticket))) as { g: string; p: string };

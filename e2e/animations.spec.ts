@@ -199,8 +199,8 @@ test('glass-lite (TVs): scale + shadow + sheen only — no tilt, no parallax, no
   expect((await styleOf(page, '.is-focused .fx-art', ['transform']))!.transform).toBe('none');
   expect(await page.evaluate(() => (document.querySelector('.is-focused .fx-breathe') as HTMLElement).getAnimations().length)).toBe(0);
   expect((await styleOf(page, '.is-focused .fx-shadow', ['opacity']))!.opacity).toBe('1');
-  // no Ken Burns drift on glass-lite (the hero keeps its crossfade)
-  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.hero-img.kenburns')!).animationName)).toBe('hero-in');
+  // no Ken Burns drift on glass-lite (the first slide comes in with its page, later slides keep their crossfade)
+  expect(['none', 'hero-in', 'art-in']).toContain(await page.evaluate(() => getComputedStyle(document.querySelector('.hero-img.kenburns')!).animationName));
 });
 
 test('page backdrop: crossfade 600 ms, debounced 250 ms (fast moves don’t thrash it)', async ({ page }) => {

@@ -1,6 +1,6 @@
 // Settings (code-split: not needed for first paint).
 import { perfLine as launchPerfLine } from '../app/perfmetrics';
-import { LANGUAGES } from '../../../shared/title-prefs';
+import { LANGUAGES, SUB_LANGUAGES } from '../../../shared/lang-options';
 import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ATTRIBUTION } from '../../../shared/catalog/services';
 import type { MockSource } from '../data/mock/MockSource';
@@ -18,17 +18,22 @@ import { setHoldMs } from '../nav/holdKeys';
 import { normalizeHoldMs } from '../../../shared/hold';
 import { forgetServer, savedServer } from '../app/ServerSetup';
 import { Icon } from '../components/Icon';
+import { isTvClient } from '../art/loader';
 import '../styles/sports.css';
 import '../styles/settings-calm.css';
+import '../styles/settings-glass.css';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { ProfileAvatar } from '../components/Avatar';
 import { notificationPath } from '../../../shared/links';
 import { VoiceSettings } from '../voice/VoiceSettings';
+import { StatsSection } from './StatsSection';
+import { AdLibrary } from './AdLibrary';
 import { perfLine, perfReset } from '../nav/perfProbe';
 import { swarmBudgetLine } from '../fx/tvBudget';
 import { buildDiffers, fetchServerBuild, loadedBuild } from '../app/updateCheck';
 import type { BuildReport } from '../../../shared/api';
 import { SOUND_CHOICES, fetchAppUpdate, hasNativeUpdates, inNativeShell, nativeCheckUpdates, nativeSound, nativeVersion, setNativeSound, type AppUpdateStatus, type SoundChoice } from '../native/bridge';
+import { adsPerBreak } from '../player/ads';
 // the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
 const Round5Sections = lazy(() =>
   import('./profiles5').then((m) => ({
@@ -59,7 +64,8 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'defaultAudioLang', label: 'Your language', opts: LANGUAGES.map((l) => ({ v: l.code, label: l.label })) },
   // the original-language rule (shared/title-prefs.ts): any title's page can still change audio / subtitles for that title
   { key: 'originalLanguage', label: 'Play in original language', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
-  { key: 'defaultSubtitleLang', label: 'Subtitles', opts: [{ v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
+  { key: 'extraAudioLang', label: 'Extra audio language', opts: [{ v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
+  { key: 'defaultSubtitleLang', label: 'Subtitles', opts: [{ v: 'off', label: 'Off' }, ...SUB_LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
   { key: 'subtitleSize', label: 'Subtitle size', opts: [{ v: 'small', label: 'Small' }, { v: 'medium', label: 'Medium' }, { v: 'large', label: 'Large' }] },
   { key: 'subtitleStyle', label: 'Subtitle style', opts: [{ v: 'plain', label: 'Plain' }, { v: 'shadow', label: 'Shadow' }, { v: 'box', label: 'Boxed' }] },
   { key: 'prepareNext', label: 'Prepare the next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
@@ -70,6 +76,7 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'adsOverLive', label: 'Cover live TV breaks', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'adsPre', label: 'Ad before playing', opts: [{ v: 0, label: 'Off' }, { v: 1, label: 'On' }] },
   { key: 'adsEvery', label: 'Ad breaks', opts: [{ v: 0, label: 'Never' }, { v: -1, label: 'Automatic' }, ...[10, 20, 30, 45].map((v) => ({ v, label: `${v} min` }))] },
+  { key: 'adsPerBreak', label: 'Ads per break', opts: [1, 2, 3].map((v) => ({ v, label: String(v) })) },
   { key: 'seasonalDecor', label: 'Seasonal decorations', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'glass', label: 'Glass effects', opts: [{ v: 'auto', label: 'Automatic' }, { v: 'full', label: 'Full' }, { v: 'lite', label: 'Lite' }] },
   { key: 'spoilerFree', label: 'Scores', opts: [{ v: true, label: 'Hidden' }, { v: false, label: 'Shown' }] },
@@ -87,7 +94,8 @@ const HINTS: Record<string, string> = {
   prepareNext: 'Loads one episode ahead',
   prewarm: 'Loads Continue Watching titles early',
   originalLanguage: 'Subtitles in your language when it isn’t',
-  ads: 'Plays clips from the server’s ads folder',
+  extraAudioLang: 'Ready on new titles before you press play',
+  ads: 'Plays the videos in Your ads',
   adsOverLive: 'Only on channels that mark their breaks',
   adsEvery: 'Films and episodes only',
   spoilerFree: 'Reveal them on each game',
@@ -97,12 +105,12 @@ const HINTS: Record<string, string> = {
 };
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Playback', keys: ['quality', 'autoplayNext', 'askResume', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
-  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'originalLanguage', 'defaultSubtitleLang', 'subtitleSize', 'subtitleStyle'] },
+  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'originalLanguage', 'defaultSubtitleLang', 'extraAudioLang', 'subtitleSize', 'subtitleStyle'] },
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolumeMode', 'previewVolume'] },
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor'] },
   { title: 'Downloads', keys: ['downloadKeepDays', 'downloadAfterPlayHours'] },
   { title: 'Sports', keys: ['spoilerFree', 'sportsOdds', 'sportsWinProb'] },
-  { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery'] },
+  { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery', 'adsPerBreak'] },
 ];
 /** the options in titled groups; anything not named above lands in a last group so a new setting is never hidden */
 function groupedOpts(mock: boolean, kids: boolean, st: Settings) {
@@ -113,7 +121,7 @@ function groupedOpts(mock: boolean, kids: boolean, st: Settings) {
     ...(st.autoplayPreviews === false ? ['previewSound', 'previewVolumeMode', 'previewVolume'] : []),
     ...(st.previewSound === false ? ['previewVolumeMode', 'previewVolume'] : []),
     ...(st.previewVolumeMode !== 'custom' ? ['previewVolume'] : []),
-    ...(!st.ads ? ['adsOverLive', 'adsPre', 'adsEvery'] : []),
+    ...(!st.ads ? ['adsOverLive', 'adsPre', 'adsEvery', 'adsPerBreak'] : []),
     // the rule decides subtitles while it is on
     ...(st.originalLanguage !== false ? ['defaultSubtitleLang'] : []),
   ]);
@@ -282,6 +290,28 @@ function ThisTvSection({ update }: { update: AppUpdateStatus | null }) {
   );
 }
 
+/** Watch party across homes: a TV shows a code to join with; a phone or computer sends a party to a TV (pages/PartyTv.tsx) */
+function WatchPartySection() {
+  const nav = useNavigate();
+  const tv = isTvClient() || inNativeShell();
+  return (
+    <section className="settings-section" id="watch-party" data-testid="settings-watch-party">
+      <h2 className="row-title">Watch party</h2>
+      <FocusSection focusKey="SETTINGS-watch-party" className="settings-list">
+        <Focusable focusKey="SET-party" className="setting" testId={tv ? 'setting-party-tv' : 'setting-party-send'} onEnter={() => nav(tv ? '/together/tv' : '/together/pair')}>
+          <span className="setting-label">
+            {tv ? 'Join a party on this TV' : 'Watch on TV'}
+            <small>{tv ? 'Shows a code; send the party from your phone' : 'Send a party to a TV that shows a code'}</small>
+          </span>
+          <span className="setting-val">
+            <Icon name="chevronRight" size={16} />
+          </span>
+        </Focusable>
+      </FocusSection>
+    </section>
+  );
+}
+
 /** the open weather backdrops' renderer, tier and frame rate (set by components/weather/WeatherBackdrop while one is on screen) */
 function weatherDiag(): string {
   const f = (window as unknown as { __evsiuWeather?: () => { renderer: string; tier: string; fps: number; size: string; degraded: boolean }[] }).__evsiuWeather;
@@ -344,6 +374,27 @@ function HoldSpeedSetting() {
   );
 }
 
+/** Settings › Setup row: says which service needs attention (a missing key, a paused indexer, an update that rolled back) */
+function SetupRow({ source, onOpen }: { source: CinemaSource; onOpen: () => void }) {
+  const [need, setNeed] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    const api = source as unknown as { setupHealth?: () => Promise<{ problem?: string; attention: Array<{ label: string }> }> };
+    api.setupHealth?.().then((h) => { if (live) setNeed([...(h.problem ? ['Server settings'] : []), ...h.attention.map((a) => a.label)]); }, () => undefined);
+    return () => { live = false; };
+  }, [source]);
+  return (
+    <Focusable className="setting" focusKey="SET-setup" onEnter={onOpen} testId="open-setup">
+      <span className="setting-label">
+        Setup
+        <small data-testid="setup-attention">{need.length ? `Needs attention: ${need.slice(0, 3).join(', ')}${need.length > 3 ? ` +${need.length - 3}` : ''}` : 'Keys and updates'}</small>
+      </span>
+      {need.length > 0 && <span className="setup-attn-dot" aria-hidden />}
+      <Icon name="chevronRight" size={16} />
+    </Focusable>
+  );
+}
+
 /** "Resume: Low Tide S1E3 · this app sent 21:04 (progress) 12 s ago · server 21:04 from report, 12 s ago · queued 0": what the app thinks, so a wrong resume point can be told from a wrong server one */
 function ResumeDiag({ source }: { source: CinemaSource }) {
   const [line, setLine] = useState('looking…');
@@ -378,10 +429,18 @@ export default function SettingsPage() {
   const caps = source.caps();
   useEffect(() => () => source.markNotificationsRead(), [source]);
   const groups = groupedOpts(source.mode === 'mock', !!profile?.isKids, settings);
+  // Settings > Ads > Your ads (the server's ads folder): one api object for the page's life
+  const [adLib, setAdLib] = useState<import('../../../shared/types').AdLibraryApi | null>(null);
+  useEffect(() => {
+    if (!settings.ads || !profile?.isAdmin || adLib) return;
+    const get = source.adLibrary ? source.adLibrary() : source.mode === 'live' ? import('../data/live/adLibraryApi').then((m) => m.adLibraryFor(source)) : Promise.resolve(null);
+    void get.then((a) => a && setAdLib(a)).catch(() => undefined);
+  }, [settings.ads, profile?.isAdmin, source]); // eslint-disable-line react-hooks/exhaustive-deps
   const update = useAppUpdate();
   const tv = !!nativeSound() || !!update;
   const extra = [
     ...(tv ? [{ id: 'this-tv', label: 'This TV', after: 'Playback' }] : []),
+    { id: 'stats', label: 'Stats', after: '' },
   ];
   return (
     <div className="page settings-page settings-calm" data-testid="settings-page">
@@ -432,7 +491,7 @@ export default function SettingsPage() {
           <FocusSection focusKey={`SETTINGS-${g.title}`} className="settings-list">
             {g.items.map((s) => {
               // (an older profile may hold 2 or 3 "ads before playback": that is one ad now, shown as On)
-              const stored = s.key === 'adsPre' ? Math.min(1, Math.max(0, Number(settings.adsPre) || 0)) : settings[s.key];
+              const stored = s.key === 'adsPre' ? Math.min(1, Math.max(0, Number(settings.adsPre) || 0)) : s.key === 'adsPerBreak' ? adsPerBreak(settings) : settings[s.key];
               const i = s.opts.findIndex((o) => o.v === stored);
               const cur = s.opts[Math.max(0, i)];
               return (
@@ -464,8 +523,11 @@ export default function SettingsPage() {
           </FocusSection>
         </section>
         {g.title === 'Playback' && <ThisTvSection update={update} />}
+        {g.title === 'Ads' && settings.ads && profile?.isAdmin && adLib && <AdLibrary api={adLib} />}
+        {g.title === 'Playback' && <WatchPartySection />}
         </Fragment>
       ))}
+      <StatsSection source={source} />
       <VoiceSettings />
       <Suspense fallback={null}>
         <Round5Sections />
@@ -474,10 +536,7 @@ export default function SettingsPage() {
         <section className="settings-section" id="admin-tools">
           <h2 className="row-title">Server</h2>
           <FocusSection focusKey="SETTINGS-setup" className="settings-list">
-              <Focusable className="setting" focusKey="SET-setup" onEnter={() => nav('/settings/setup')} testId="open-setup">
-                <span className="setting-label">Setup<small>Keys and updates</small></span>
-                <Icon name="chevronRight" size={16} />
-              </Focusable>
+              <SetupRow source={source} onOpen={() => nav('/settings/setup')} />
             </FocusSection>
           <Disclosure id="server-tools" label="Health, catalog and ad-break tools">
             <StackHealth source={source} />

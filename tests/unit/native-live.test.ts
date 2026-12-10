@@ -121,7 +121,9 @@ describe('live hand-off', () => {
     const folder = [{ id: 'a1', name: 'Spot', url: '/api/ads/file/a1' }];
     expect(bridge.handOffToNative(live(), source, vi.fn() as never, opts({ ads: folder }))).toBe(true);
     expect(sent!.ads).toEqual({ list: [{ id: 'a1', name: 'Spot', url: 'http://nas:8095/api/ads/file/a1' }], overLive: true });
-    expect(sent!.url).toBe('http://nas:8095/api/live/hls/tok/ch1.m3u8?ads=1');
+    expect(sent!.url).toBe('http://nas:8095/api/live/hls/tok/ch1.m3u8?ads=1');    // each ad's length goes along, so the native player can pick ads that fit the time left in a break
+    bridge.handOffToNative(live(), source, vi.fn() as never, opts({ ads: [{ ...folder[0]!, durSec: 15 }] }));
+    expect(sent!.ads).toEqual({ list: [{ id: 'a1', name: 'Spot', url: 'http://nas:8095/api/ads/file/a1', durSec: 15 }], overLive: true });
   });
 
   it('ads:1 app: with only the film/episode ad settings on, a live channel gets no ads and no ads= tag request', () => {
@@ -168,11 +170,17 @@ describe('live hand-off', () => {
     const film = { ...live(), ephemeral: false, live: undefined, url: '/api/stream/x', protocol: 'direct', startSec: 0, durationSec: 3000 } as PlaybackSession;
     settings = { ads: true, adsPre: 1, adsEvery: -1 };
     expect(bridge.handOffToNative(film, source, vi.fn() as never, opts({ ads: folder }))).toBe(true);
-    expect(sent!.ads).toEqual({ list: [{ id: 'a1', name: 'Spot', url: 'http://nas:8095/api/ads/file/a1' }], overLive: false, pre: 1, everyMin: -1 });
+    expect(sent!.ads).toEqual({ list: [{ id: 'a1', name: 'Spot', url: 'http://nas:8095/api/ads/file/a1' }], overLive: false, pre: 1, everyMin: -1 }); // (no perBreak set: left out, the app reads 1)
     expect(sent!.url).toBe('http://nas:8095/api/stream/x');
     settings = { ads: true, adsPre: 0, adsEvery: 20 };
     bridge.handOffToNative(film, source, vi.fn() as never, opts({ ads: folder }));
     expect(sent!.ads).toMatchObject({ pre: 0, everyMin: 20 });
+    // Ads per break goes as stored (the app clamps it to 1-3: core AdsSpec.parse)
+    for (const [n, want] of [[2, 2], [3, 3]] as const) {
+      settings = { ads: true, adsPre: 1, adsEvery: 20, adsPerBreak: n };
+      bridge.handOffToNative(film, source, vi.fn() as never, opts({ ads: folder }));
+      expect(sent!.ads).toMatchObject({ perBreak: want });
+    }
     // ads off, or both film settings off, or an empty folder: nothing is sent
     for (const st of [{ ads: false, adsPre: 1, adsEvery: 20 }, { ads: true, adsPre: 0, adsEvery: 0 }] as Partial<Settings>[]) {
       settings = st;

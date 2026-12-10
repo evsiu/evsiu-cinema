@@ -58,6 +58,10 @@ describe('parseIntent: genres, moods, years', () => {
   ])('%s → years %j', (q, y, g) => {
     expect(facets(q)).toMatchObject({ strong: true, years: y, genres: g });
   });
+  it('"from 2010" is that year, "since 2010" a range', () => {
+    expect(facets('movies from 2010')).toMatchObject({ strong: true, years: [2010, 2010], kind: 'movie' });
+    expect(facets('movies since 2010').years).toEqual([2010, undefined]);
+  });
   it('a year needs a kind ("2023 movies"); alone it is a title ("1917", "2012")', () => {
     expect(facets('2023 movies')).toMatchObject({ strong: true, years: [2023, 2023], kind: 'movie' });
     expect(facets('1917').strong).toBe(false);

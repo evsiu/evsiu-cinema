@@ -16,10 +16,12 @@
 //    releases that carry it go first, each group still in the arr's quality order; with none that carries it, the order stays as it is.
 //    No extra-languages preference any more: a bigger multi-language file is not preferred.
 // RELEASE_RANK=off disables both (the order is then exactly as before).
+import { variantFit, VARIANTS } from '../../../shared/langvariant';
 import { arrCall } from '../arr/arrhttp';
 import type { ArrEndpoint } from '../arr/arrstatus';
 import { envNumber, envOff } from '../envparse';
 import { pickQualityProfile } from './episodeget';
+import type { ArrRelease } from './release-prefilter';
 
 export interface RankConfig {
   mode: 'on' | 'off';
@@ -80,8 +82,10 @@ const DUAL = /(?<![a-z0-9])dual(?:[ ._-]?audio)?(?![a-z0-9])|(?<![a-z0-9])(?:ger
 
 /** a language as an ISO 639-1 code: "es", "spa", "Spanish", "Castellano" -> "es"; unknown -> undefined (pure) */
 export function langCode(x: string | null | undefined): string | undefined {
-  const w = (x ?? '').trim().toLowerCase();
-  if (!w) return undefined;
+  const w0 = (x ?? '').trim().toLowerCase();
+  if (!w0) return undefined;
+  // a dialect / variant wish ('es-419', 'zh-yue') carries its language; releaseVariant tells the variants apart
+  const w = VARIANTS[w0] ? VARIANTS[w0]!.base : w0 === 'cn' || w0 === 'yue' || w0 === 'cmn' ? 'zh' : w0;
   for (const [code, rx] of LANGS) if (w === code || rx.test(w)) return code;
   return /^[a-z]{2}$/.test(w) ? w : undefined;
 }
@@ -99,6 +103,25 @@ export function audioLanguages(title: string | null | undefined): { named: Set<s
     for (const [code, rx] of LANGS) if (rx.test(w)) named.add(code);
   }
   return { named, multi: MULTI.test(tail), dual: DUAL.test(tail) };
+}
+
+/** release-name words that name an audio variant (after the year / SxxEyy marker): LATINO / CASTELLANO, VFQ / VFF, PT-BR, CANTONESE (pure) */
+const RELEASE_VARIANTS: [string, RegExp][] = [
+  ['es-419', /(?<![a-z0-9])(?:latino|latam|lat|spanish[ ._-]?latin(?:o|[ ._-]?american?)?)(?![a-z0-9])/i],
+  ['es-es', /(?<![a-z0-9])(?:castellano|castilian|cast|spain)(?![a-z0-9])/i],
+  ['fr-ca', /(?<![a-z0-9])(?:vfq|quebec(?:ois)?|french[ ._-]?canadian)(?![a-z0-9])/i],
+  ['fr-fr', /(?<![a-z0-9])(?:vff|truefrench)(?![a-z0-9])/i],
+  ['pt-br', /(?<![a-z0-9])(?:pt[ ._-]?br|ptbr|dublado|nacional|brazilian)(?![a-z0-9])/i],
+  ['pt-pt', /(?<![a-z0-9])(?:pt[ ._-]?pt|european[ ._-]?portuguese)(?![a-z0-9])/i],
+  ['zh-yue', /(?<![a-z0-9])(?:cantonese|yue)(?![a-z0-9])/i],
+  ['zh-cmn', /(?<![a-z0-9])(?:mandarin|cmn)(?![a-z0-9])/i],
+];
+/** the audio variants a release name names ('es-419' for LATINO) (pure) */
+export function releaseVariants(title: string | null | undefined): Set<string> {
+  const t = (title ?? '').replace(/\.(?:mkv|mp4|nzb)$/i, '');
+  const m = MARKER.exec(t);
+  const tail = m ? t.slice(m.index + m[0].length) : t;
+  return new Set(RELEASE_VARIANTS.filter(([, rx]) => rx.test(tail)).map(([v]) => v));
 }
 
 /**
@@ -230,9 +253,22 @@ export function preferLanguage<T extends { title?: string | null }>(rows: RankRo
   const original = langCode(wish?.original);
   // the original must be known: otherwise an English viewer of an English film would see every "ENG"-tagged name jump ahead
   if (!want || !original || !rows.length || want === original) return { rows };
-  const has = rows.map((r) => carriesLanguage(r.item.title, r.langNames ?? [], want, original) === true);
-  if (!has.some(Boolean) || has[0]) return { rows };
-  const out = [...rows.filter((_, i) => has[i]), ...rows.filter((_, i) => !has[i])];
+  // a variant wish (LATINO for 'es-419'): a release naming that variant first, then one that doesn't say; never Mandarin for Cantonese
+  const wantV = VARIANTS[(wish?.want ?? '').toLowerCase()] ? wish!.want!.toLowerCase() : undefined;
+  const origV = VARIANTS[langVariantCode(wish?.original) ?? ''] ? langVariantCode(wish?.original) : undefined;
+  const fit = (r: RankRow<T>): number => {
+    if (carriesLanguage(r.item.title, r.langNames ?? [], want, original) !== true) return 0;
+    if (!wantV) return 2;
+    const named = [...releaseVariants(r.item.title)].filter((v) => VARIANTS[v]!.base === want);
+    // an untagged name carries the original language, in the original's own variant
+    const vs = named.length ? named : want === original && origV ? [origV] : [];
+    if (!vs.length) return 1;
+    return Math.max(...vs.map((v) => variantFit(wantV, v)));
+  };
+  const score = rows.map(fit);
+  const top = Math.max(0, ...score);
+  if (top === 0 || score[0] === top) return { rows };
+  const out = [2, 1, 0].flatMap((k) => rows.filter((_, i) => score[i] === k));
   return { rows: out, promoted: out[0] };
 }
 
@@ -368,4 +404,39 @@ export class ReleaseRanker {
   summary(): Record<string, unknown> {
     return { mode: this.cfg.mode, counters: this.counters, cachedTitles: this.parsed.size };
   }
+}
+
+// ---------------------------------------------------------------- takedown fallback: Dolby Vision without HDR fallback
+
+/** the TRaSH format "DV (w/o HDR fallback)" and look-alikes: Dolby Vision profile 5 style copies with no HDR10 base layer */
+const DV_NO_FALLBACK = /\bDV\b.*(w\/o|without|no)\s*HDR|\bDoVi\b.*only/i;
+/** formats that are a real quality problem: a release carrying one is never rescued */
+const BAD_FORMAT = /\bLQ\b|BR-?DISK|\b3D\b|upscal|hardcoded|\bbad\b|retag|obfuscat|extras|sing-?along|language|x265 \(HD\)|no-?rlsgroup/i;
+const CF_REJECT = /custom format.*(score|below)|score.*below.*minimum/i;
+/** a release's vertical resolution (2160, 1080 …) from the arr's parse, else its title; 0 when unknown */
+export const releaseRes = (r: Pick<ArrRelease, 'quality' | 'title'>): number => {
+  const m = /(\d{3,4})p/i.exec(r.quality?.quality?.name ?? '') ?? /\b(2160|1080|720|576|480)p\b/i.exec(r.title ?? '');
+  return m ? Number(m[1]) : 0;
+};
+
+/**
+ * May this rejected release be grabbed as the takedown fallback? Only when the arr turned it down for its custom-format score alone, the one
+ * thing pulling it down is the "DV without HDR fallback" format, and its resolution is at least the best one any copy in the list has.
+ */
+export function dvOnlyRescue(r: ArrRelease, list: ArrRelease[]): boolean {
+  if (r.rejected !== true || r.downloadAllowed === false) return false;
+  if (String(r.protocol ?? 'usenet').toLowerCase() !== 'usenet' || r.fullSeason) return false;
+  const rej = r.rejections ?? [];
+  if (!rej.length || !rej.every((x) => CF_REJECT.test(x))) return false;
+  const names = (r.customFormats ?? []).map((f) => f.name ?? '');
+  if (!names.some((n) => DV_NO_FALLBACK.test(n))) return false;
+  if (names.some((n) => !DV_NO_FALLBACK.test(n) && BAD_FORMAT.test(n))) return false;
+  const best = Math.max(0, ...list.map(releaseRes));
+  return releaseRes(r) > 0 && releaseRes(r) >= best;
+}
+
+/** a wish / original as a variant code when it names one ('cn' is TMDB's Cantonese) */
+function langVariantCode(x: string | null | undefined): string | undefined {
+  const w = (x ?? '').trim().toLowerCase();
+  return VARIANTS[w] ? w : w === 'cn' || w === 'yue' ? 'zh-yue' : w === 'cmn' ? 'zh-cmn' : undefined;
 }

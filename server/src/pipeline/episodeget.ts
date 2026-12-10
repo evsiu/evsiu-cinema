@@ -44,7 +44,6 @@ interface SonarrSeries {
 
 export interface EpisodeGetConfig {
   now?: ArrEndpoint;
-  best?: ArrEndpoint;
   /** SONARR_QUALITY_PROFILE_ID / SONARR_ROOT_FOLDER (else Sonarr's first profile / root folder) */
   qualityProfileId?: number;
   rootFolderPath?: string;
@@ -91,8 +90,8 @@ export class EpisodeGetter {
     return !!this.cfg.now;
   }
 
-  private ep(lane: 'now' | 'best'): ArrEndpoint | undefined {
-    return (lane === 'best' ? this.cfg.best : undefined) ?? this.cfg.now;
+  private ep(): ArrEndpoint | undefined {
+    return this.cfg.now;
   }
 
   private call<T>(e: ArrEndpoint, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, query: ArrQuery = {}, body?: unknown): Promise<T> {
@@ -100,17 +99,17 @@ export class EpisodeGetter {
   }
 
   /** the series in Sonarr, or undefined */
-  async series(tvdbId: number, lane: 'now' | 'best' = 'now'): Promise<SonarrSeries | undefined> {
-    const e = this.ep(lane);
+  async series(tvdbId: number): Promise<SonarrSeries | undefined> {
+    const e = this.ep();
     if (!e) return undefined;
     return (await this.call<SonarrSeries[]>(e, 'GET', '/api/v3/series', { tvdbId })).find((s) => s.tvdbId === tvdbId);
   }
 
   /** episodes of a season with monitored / hasFile, keyed "s:e" ({} when Sonarr doesn't know the series) */
-  async episodeStates(tvdbId: number, lane: 'now' | 'best' = 'now'): Promise<Map<string, { state: EpisodeState; ep: SonarrEpisode }>> {
+  async episodeStates(tvdbId: number): Promise<Map<string, { state: EpisodeState; ep: SonarrEpisode }>> {
     const out = new Map<string, { state: EpisodeState; ep: SonarrEpisode }>();
-    const e = this.ep(lane);
-    const s = e ? await this.series(tvdbId, lane) : undefined;
+    const e = this.ep();
+    const s = e ? await this.series(tvdbId) : undefined;
     if (!e || !s?.id) return out;
     for (const ep of await this.call<SonarrEpisode[]>(e, 'GET', '/api/v3/episode', { seriesId: s.id })) {
       const v = { ep, state: ep.hasFile ? 'importing' : ep.monitored ? 'searching' : ('get' as EpisodeState) };
@@ -182,10 +181,10 @@ export class EpisodeGetter {
    * Monitor and search exactly one episode. Returns what happened; throws when Sonarr isn't reachable or doesn't know
    * the show / episode.
    */
-  async getEpisode(tvdbId: number, season: number, episode: number, lane: 'now' | 'best' = 'now', absolute?: number, opts: { noteKey?: string; audioLang?: string } = {}): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; prefilter?: PrefilterOutcome; inFlight?: boolean }> {
-    const e = this.ep(lane);
+  async getEpisode(tvdbId: number, season: number, episode: number, absolute?: number, opts: { noteKey?: string; audioLang?: string } = {}): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; prefilter?: PrefilterOutcome; inFlight?: boolean }> {
+    const e = this.ep();
     if (!e) throw Object.assign(new Error('Sonarr is not configured (SONARR_URL / SONARR_API_KEY)'), { status: 503 });
-    let s = await this.series(tvdbId, lane);
+    let s = await this.series(tvdbId);
     let added = false;
     if (!s?.id) {
       s = await this.addSeries(e, tvdbId);
@@ -219,7 +218,7 @@ export class EpisodeGetter {
     let pre: PrefilterOutcome | undefined;
     if (this.prefilter?.enabled) {
       const tag = `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
-      pre = await this.prefilter.searchAndGrab({ kind: 'sonarr', app: lane === 'best' && this.cfg.best ? 'sonarr4k' : 'sonarr', e, seriesId, itemId: ep.id, label: `${s.title ?? `series ${seriesId}`} ${tag}`, ledgerScope: s.tmdbId ? `tmdb:${s.tmdbId}` : `tvdb:${tvdbId}`, season, episode, noteKey: opts.noteKey, background: !!opts.noteKey, resolveKey: s.tmdbId ? `tv:${s.tmdbId}:${season}:${episode}` : undefined, ids: { tvdbId, tmdbId: s.tmdbId, imdbId: (s as { imdbId?: string }).imdbId, title: s.title ?? undefined, year: (s as { year?: number }).year, alt: ((s as { alternateTitles?: { title?: string }[] }).alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean), anime: s.seriesType === 'anime', absolute: ep.absoluteEpisodeNumber ?? undefined }, ...(opts.audioLang ? { lang: { want: opts.audioLang, original: (s as { originalLanguage?: { name?: string } }).originalLanguage?.name } } : {}) });
+      pre = await this.prefilter.searchAndGrab({ kind: 'sonarr', app: 'sonarr', e, seriesId, itemId: ep.id, label: `${s.title ?? `series ${seriesId}`} ${tag}`, ledgerScope: s.tmdbId ? `tmdb:${s.tmdbId}` : `tvdb:${tvdbId}`, season, episode, noteKey: opts.noteKey, background: !!opts.noteKey, resolveKey: s.tmdbId ? `tv:${s.tmdbId}:${season}:${episode}` : undefined, ids: { tvdbId, tmdbId: s.tmdbId, imdbId: (s as { imdbId?: string }).imdbId, title: s.title ?? undefined, year: (s as { year?: number }).year, alt: ((s as { alternateTitles?: { title?: string }[] }).alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean), anime: s.seriesType === 'anime', absolute: ep.absoluteEpisodeNumber ?? undefined }, ...(opts.audioLang ? { lang: { want: opts.audioLang, original: (s as { originalLanguage?: { name?: string } }).originalLanguage?.name } } : {}) });
     }
     if (!pre?.handled) await this.call<unknown>(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: [ep.id] });
     return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, ...(pre ? { prefilter: pre } : {}) };
@@ -231,12 +230,11 @@ export class EpisodeGetter {
    * or the arr's own search brings it back, and — only when the caller says it is safe (the library does not hold it yet) —
    * delete the file Sonarr already imported. Nothing else of the show is touched.
    */
-  async cancelEpisode(tvdbId: number, season: number, episode: number, opts: { lane?: 'now' | 'best'; absolute?: number; deleteFile: boolean }): Promise<{ found: boolean; unmonitored: boolean; queueRemoved: number; commandsCancelled: number; fileDeleted: boolean; downloadIds: string[] }> {
-    const lane = opts.lane ?? 'now';
-    const e = this.ep(lane);
+  async cancelEpisode(tvdbId: number, season: number, episode: number, opts: { absolute?: number; deleteFile: boolean }): Promise<{ found: boolean; unmonitored: boolean; queueRemoved: number; commandsCancelled: number; fileDeleted: boolean; downloadIds: string[] }> {
+    const e = this.ep();
     const none = { found: false, unmonitored: false, queueRemoved: 0, commandsCancelled: 0, fileDeleted: false, downloadIds: [] as string[] };
     if (!e) return none;
-    const s = await this.series(tvdbId, lane);
+    const s = await this.series(tvdbId);
     if (!s?.id) return none;
     const all = await this.call<(SonarrEpisode & { episodeFileId?: number })[]>(e, 'GET', '/api/v3/episode', { seriesId: s.id });
     const ep = resolveEpisode(all, season, episode, s.seriesType === 'anime', opts.absolute) as (SonarrEpisode & { episodeFileId?: number }) | undefined;
@@ -283,12 +281,11 @@ export class EpisodeGetter {
     return (Array.isArray(rows) ? rows : []).filter((h) => h.eventType === 'grabbed' && !!h.downloadId && want.has(h.episodeId ?? -1) && (Date.parse(h.date ?? '') || 0) >= cut).map((h) => h.downloadId!);
   }
 
-  async cancelSeries(tvdbId: number, opts: { lane?: 'now' | 'best'; season?: number; keep: (season: number, episode: number) => boolean; deleteFiles: boolean; importedWithinMs?: number; now?: number }): Promise<SeriesCancelResult> {
-    const lane = opts.lane ?? 'now';
+  async cancelSeries(tvdbId: number, opts: { season?: number; keep: (season: number, episode: number) => boolean; deleteFiles: boolean; importedWithinMs?: number; now?: number }): Promise<SeriesCancelResult> {
     const out: SeriesCancelResult = { found: false, episodes: 0, unmonitored: false, queueRemoved: 0, commandsCancelled: 0, filesDeleted: 0, keptInLibrary: 0, downloadIds: [] };
-    const e = this.ep(lane);
+    const e = this.ep();
     if (!e) return out;
-    const s = await this.series(tvdbId, lane);
+    const s = await this.series(tvdbId);
     if (!s?.id) return out;
     out.found = true;
     const all = await this.call<(SonarrEpisode & { episodeFileId?: number })[]>(e, 'GET', '/api/v3/episode', { seriesId: s.id });
@@ -350,10 +347,9 @@ export class EpisodeGetter {
   }
 }
 
-export function episodeGetConfigFromEnv(env: NodeJS.ProcessEnv, now?: ArrEndpoint, best?: ArrEndpoint, tags?: number[]): EpisodeGetConfig {
+export function episodeGetConfigFromEnv(env: NodeJS.ProcessEnv, now?: ArrEndpoint, tags?: number[]): EpisodeGetConfig {
   return {
     now,
-    best,
     qualityProfileId: env.SONARR_QUALITY_PROFILE_ID ? Number(env.SONARR_QUALITY_PROFILE_ID) : undefined,
     rootFolderPath: env.SONARR_ROOT_FOLDER || undefined,
     tags,

@@ -20,7 +20,6 @@
     <string name="subtitles">Subtitles</string>
     <string name="audio">Audio</string>
     <string name="info">Info</string>
-    <string name="options">Options</string>
     <string name="subtitles_off">Off</string>
     <string name="resume_from">Resume from %1$s</string>
     <string name="start_over">Start from the beginning</string>
@@ -35,13 +34,10 @@
     <string name="sound_pcm">PCM (decoded on this device)</string>
     <string name="sound_fallback">The sound kept stuttering, so the next play uses Dolby Digital 5.1. Change it under Info → Soundbar audio.</string>
     <string name="afr">Match frame rate</string>
-    <string name="afr_body">Switch the TV to the film’s rate (23.976 Hz for most films).</string>
     <string name="on">On</string>
     <string name="off">Off</string>
     <string name="playback_error">Couldn’t play this: %1$s</string>
-    <string name="press_back_again">Press Back again to exit</string>
     <string name="next_episode">Next episode</string>
-    <string name="speed">Playback speed</string>
     <string name="previous_episode">Previous episode</string>
     <string name="next_episode_in">Next episode in %1$d s</string>
     <string name="play_now">Play now</string>
@@ -54,9 +50,9 @@
     <string name="size_small">Small</string>
     <string name="size_medium">Medium</string>
     <string name="size_large">Large</string>
-    <string name="reconnecting">Reconnecting…</string>
     <string name="lower_quality">Lowered the quality to keep playing</string>
     <string name="chapters">Chapters</string>
+    <string name="party_react">React</string>
     <string name="live_pill">LIVE</string>
     <string name="live_pill_dot">\u25CF LIVE</string>
     <string name="go_live">Go live</string>
@@ -117,10 +113,8 @@
     <string name="sleep_end_episode">End of episode</string>
     <string name="sleep_end_movie">End of movie</string>
     <string name="sleep_paused">Sleep timer: paused</string>
-    <string name="pip">Picture in picture</string>
     <string name="brightness_pct">Brightness %1$d%%</string>
     <string name="volume_pct">Volume %1$d%%</string>
-    <string name="sound">Sound</string>
     <string name="fx_dialogue">Enhance dialogue</string>
     <string name="fx_night">Reduce loud sounds</string>
     <string name="language">Language</string>

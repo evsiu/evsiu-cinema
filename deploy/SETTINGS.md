@@ -63,7 +63,6 @@ audio needs the Shield (Best quality, "Send to Shield").
 | Library | Path | Profile |
 |---|---|---|
 | Movies / Shows | `/mnt/media/movies`, `/mnt/media/tv` | on demand |
-| Movies · Best quality / Shows · Best quality | `/mnt/media/movies-4k`, `/mnt/media/tv-4k` (= `LIBRARY_4K_PATHS`) | on demand |
 | Sports | `/mnt/media/sports` | on demand |
 | Kept movies / Kept shows / Recordings | `/mnt/media/keep/{movies,tv}`, `/mnt/media/recordings` | keep |
 

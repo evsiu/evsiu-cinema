@@ -106,6 +106,20 @@ let bootTaken = false;
 export const serverValue = (name: string, env: NodeJS.ProcessEnv = process.env): string | undefined => ((bootTaken ? bootEnv[name] : env[name]) || undefined);
 
 /** run once at start, before loadConfig() */
+let bootProblem: string | undefined;
+/** a saved value kept the server from starting, so it started with the server's own values instead (shown on Settings › Setup) */
+export const setupBootProblem = (): string | undefined => bootProblem;
+
+/** undo applySavedKeys: the boot environment comes back exactly as it was (values that were not set are removed) */
+export function restoreBootEnv(problem: string, env: NodeJS.ProcessEnv = process.env): void {
+  for (const name of SETUP_FIELDS.keys()) {
+    const v = bootEnv[name];
+    if (v === undefined) delete env[name];
+    else env[name] = v;
+  }
+  bootProblem = problem.slice(0, 200);
+}
+
 export function applySavedKeys(env: NodeJS.ProcessEnv = process.env): string[] {
   for (const name of SETUP_FIELDS.keys()) bootEnv[name] = env[name];
   bootTaken = true;

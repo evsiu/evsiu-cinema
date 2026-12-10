@@ -25,13 +25,14 @@ export interface ProbePolicy {
   maxMs: number;
   /** BODY samples (first, middle, last) */
   bodySamples: boolean;
-  /** alive only if a main file is a plain video file. RAR-packed / obfuscated-name releases are not importable by AltMount v0.3.2
-   *  ("Skipping RAR archive group", "no files with allowed extensions"), so un-blocklisting them only buys another failed grab */
+  /** BLOCKLIST_REQUIRE_DIRECT_MEDIA=on: alive only if a main file is a plain video file (the AltMount v0.3.2 rule). Default off since
+   *  AltMount 0.4 imports RAR / 7z sets; such a set is judged strictly instead (any missing article = dead, see judge) */
   requireDirectMedia: boolean;
 }
 
-export const DEFAULT_POLICY: ProbePolicy = { deadFrac: 0.01, deadRun: 4, needPar2ForGaps: true, maxMs: 180_000, bodySamples: true, requireDirectMedia: true };
+export const DEFAULT_POLICY: ProbePolicy = { deadFrac: 0.01, deadRun: 4, needPar2ForGaps: true, maxMs: 180_000, bodySamples: true, requireDirectMedia: false };
 export const VIDEO_RX = /\.(mkv|mp4|avi|ts|m4v|mov|wmv|mpe?g)$/i;
+export const ARCHIVE_RX = /\.(rar|r\d{2,3}|7z(\.\d+)?|\d{3})$/i;
 
 export function probePolicyFromEnv(env: NodeJS.ProcessEnv = process.env): ProbePolicy {
   return {
@@ -40,7 +41,7 @@ export function probePolicyFromEnv(env: NodeJS.ProcessEnv = process.env): ProbeP
     needPar2ForGaps: (env.BLOCKLIST_GAP_NEEDS_PAR2 ?? 'on').toLowerCase() !== 'off',
     maxMs: envNumber(env.NNTP_PROBE_MAX_SEC, 180) * 1000,
     bodySamples: (env.NNTP_PROBE_BODY ?? 'on').toLowerCase() !== 'off',
-    requireDirectMedia: (env.BLOCKLIST_REQUIRE_DIRECT_MEDIA ?? 'on').toLowerCase() !== 'off',
+    requireDirectMedia: (env.BLOCKLIST_REQUIRE_DIRECT_MEDIA ?? 'off').toLowerCase() === 'on',
   };
 }
 
@@ -62,6 +63,8 @@ export interface Tally {
   bodyErrors: number;
   /** segments the BODY check proved bad that STAT had called present (counted once) */
   extraBad: number;
+  /** the main files are a RAR / 7z set (no plain video) */
+  archiveSet?: boolean;
 }
 
 /** pure verdict from counts; every threshold lives here and is unit-tested */
@@ -77,6 +80,8 @@ export function judge(t: Tally, policy: ProbePolicy = DEFAULT_POLICY): Omit<Prob
   const frac = missing / total;
   const pct = `${(frac * 100).toFixed(2)}%`;
   if (missing > 0) {
+    // AltMount streams a RAR / 7z set without par2 repair: one missing article in any volume dooms the whole set there
+    if (t.archiveSet) return { ...base, verdict: 'dead', reason: `${missing}/${total} segments missing in a RAR/7z set (not streamable with any gap)` };
     if (frac >= policy.deadFrac) return { ...base, verdict: 'dead', reason: `${missing}/${total} segments missing (${pct} ≥ ${(policy.deadFrac * 100).toFixed(2)}%)` };
     if (longestRun >= policy.deadRun) return { ...base, verdict: 'dead', reason: `${longestRun} consecutive segments missing` };
     if (policy.needPar2ForGaps && t.par2Files === 0) return { ...base, verdict: 'dead', reason: `${missing}/${total} segments missing and no par2 to repair them` };
@@ -102,7 +107,8 @@ export async function verifyNzb(nzb: Nzb, src: ArticleSource, policy: ProbePolic
   if (!main.length) main = nzb.files.filter((f) => !f.par2);
   const par2Files = nzb.files.filter((f) => f.par2).length;
   const exe = main.find((f) => EXEC_RX.test(f.name));
-  const tally: Tally = { files: [], par2Files, bodyChecked: 0, bodyBad: 0, bodyErrors: 0, extraBad: 0, ...(exe ? { executable: exe.name } : {}) };
+  const archiveSet = !main.some((f) => VIDEO_RX.test(f.name)) && main.some((f) => ARCHIVE_RX.test(f.name));
+  const tally: Tally = { files: [], par2Files, bodyChecked: 0, bodyBad: 0, bodyErrors: 0, extraBad: 0, ...(exe ? { executable: exe.name } : {}), ...(archiveSet ? { archiveSet } : {}) };
   if (exe) return judge(tally, policy);
   if (policy.requireDirectMedia && !main.some((f) => VIDEO_RX.test(f.name))) {
     return { segments: 0, missing: 0, errors: 0, par2: par2Files, longestRun: 0, bodyChecked: 0, bodyBad: 0, verdict: 'unknown', reason: 'no plain video file in the NZB (RAR-packed or obfuscated): AltMount cannot import it, left as is' };

@@ -9,10 +9,10 @@
 //   play(spec)      native Media3 playback of a session the BFF already started (Atmos/TrueHD/DTS passthrough,
 //                   HDR10/HDR10+/DV, frame-rate matching), with progress coming back as events that are reported
 //                   to the BFF here, exactly like the web player's own reports (start, every 10 s, pause, stop).
-import { effectivePrefs, startSubtitleTrack, subtitleLangFor } from '../../../shared/title-prefs';
 import type { NavigateFunction } from 'react-router-dom';
+import type { NativeParty, NativePartyEvent } from '../party/native';
 import type { MediaCaps } from '../../../shared/quality/caps';
-import type { AdInfo, CinemaSource, Lane, LiveChannel, PlaybackSession, Settings, Track } from '../../../shared/types';
+import type { AdInfo, CinemaSource, LiveChannel, PlaybackSession, Settings, Track } from '../../../shared/types';
 import { liveAdsActive, liveNativeBlock } from './liveGate';
 import { guideSnapshot, logoUrl, nativeProgram, recordToggle } from './liveCtl';
 import { isSportsLive } from '../../../shared/sports-ads';
@@ -36,6 +36,8 @@ interface EvsiuNative {
   setSoundOutput?(choice: string): void;
   /** open the app's update check ("update:1") */
   checkForUpdates?(): void;
+  /** watch party ("party:1"): a command for the open native player (party/native.ts) */
+  party?(json: string): void;
   /** offline downloads into the app's own storage ("dl:1"; clients/android-tv OfflineDownloads.kt) */
   dlStart?(json: string): string;
   dlState?(id: string): string;
@@ -47,7 +49,11 @@ interface EvsiuNative {
 }
 
 interface NativeEvent {
-  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap' | 'startover' | 'record' | 'guide';
+  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap' | 'startover' | 'record' | 'guide' | 'party';
+  /** on `party` ("party:1"): what the viewer did or how playback goes (party/native.ts) */
+  act?: NativePartyEvent['act'];
+  playing?: boolean;
+  emoji?: string;
   playSessionId: string;
   positionSec: number;
   next?: { titleId: string; episodeId: string };
@@ -71,6 +77,9 @@ interface NativeEvent {
   /** on `error`: what the native player wants next. 'resession' = start a new session and hand it back; 'web' = play it in the web player */
   /** remux: a damaged spot in a direct-played file; a new session without direct play goes back to the native player */
   recover?: 'resession' | 'remux' | 'web';
+  /** on `error` with recover 'resession': not a fault but an audio-language pick on a single-audio stream (a transcode carries one
+   *  track): the new session carries this track, at this position */
+  audioIndex?: number;
 }
 
 /** What the web app tells the native player about this play (every field is optional on the native side: older apps ignore them). */
@@ -79,16 +88,21 @@ export interface NativeHandoffOpts {
   askResume: boolean;
   /** arrived by Next episode / autoplay */
   flow: boolean;
-  lane?: Lane;
   settings: Pick<Settings, 'autoplayNext' | 'stillWatchingAfter' | 'subtitleSize' | 'subtitleStyle' | 'prepareNext'>;
   /** the audio language to start on (shared/title-prefs effectivePrefs) */
   audioLang?: string;
+  /** the subtitle track to start with (the web player's own rule, shared/title-prefs startSubtitleTrack); -1 = off. The player passes it,
+   *  so the subtitle rules stay off the first-load path */
+  subtitleIndex?: (s: PlaybackSession) => number;
+  /** your language (shared/title-prefs yourLanguage): the one translated subtitle track the native player is given besides the start
+   *  track (Media3 loads every side-loaded track up front, and each translated one is a whole translation) */
+  yourLang?: string;
   /** live: the zapping lineup in guide order (channel up / down in the native player); absent = no channel keys natively */
   lineup?: LiveChannel[];
   /** your ads folder (`source.getAds()`): live, the native player plays them over the channel's own breaks when the app advertises `ads:1` and Settings turn ads on; films and episodes, before the picture and at planned seams when it advertises `adsvod:1` */
   ads?: AdInfo[];
   /** native playback failed past its own retries: carry on at `pos` with a fresh session (handed back to the native player) or in the web player */
-  onFault?: (f: { pos: number; reason: string; recover: 'resession' | 'remux' | 'web' }) => void;
+  onFault?: (f: { pos: number; reason: string; recover: 'resession' | 'remux' | 'web'; audioIndex?: number }) => void;
 }
 
 /** consecutive autoplayed episodes, for "Still watching?" (the web player keeps its own count for its own plays) */
@@ -101,6 +115,12 @@ const MAX_NATIVE_FAULTS = 2;
 let zapPending = false;
 
 const w = window as unknown as { evsiuNative?: EvsiuNative; __evsiuNativeEvent?: (json: string) => void; __evsiuNativeLast?: NativeEvent };
+
+/** a watch party is on in this tab (party/session.ts sets the global; it isn't loaded at all without a party) */
+function partyOn(): boolean {
+  const hub = (window as unknown as { __evsiuParty?: { current: { status: string } } }).__evsiuParty;
+  return !!hub && hub.current.status !== 'off';
+}
 
 function native(): EvsiuNative | null {
   try {
@@ -252,7 +272,8 @@ const withAdsParam = (u: string): string => `${u}${u.includes('?') ? '&' : '?'}a
  */
 export function nativeAds(st: Partial<Settings>, list: AdInfo[] | undefined): { list: AdInfo[]; overLive: true } | undefined {
   if (!hasNativeAds() || !liveAdsActive(st) || !list?.length) return undefined;
-  return { list: list.map((a) => ({ id: a.id, name: a.name, url: abs(a.url) })), overLive: true };
+  // (durSec: the native player picks ads that fit the time left in a break with a known length; an older app ignores it)
+  return { list: list.map(absAd), overLive: true };
 }
 /**
  * Would the web player run ads before or inside this film or episode? Mirrors Player.tsx: `adsOn = settings.ads`, then one ad before it
@@ -267,10 +288,15 @@ export function vodAdsActive(st: Partial<Settings>): boolean {
  * (0 never, -1 automatic by running time, else minutes between mid-roll ads; the app plans the seams with the same rules as
  * shared/ad-breaks.ts from the chapters and segments it already gets). Only for an app that advertises `adsvod:1`.
  */
-export function nativeVodAds(st: Partial<Settings>, list: AdInfo[] | undefined): { list: AdInfo[]; overLive: false; pre: 0 | 1; everyMin: number } | undefined {
+export function nativeVodAds(st: Partial<Settings>, list: AdInfo[] | undefined): { list: AdInfo[]; overLive: false; pre: 0 | 1; everyMin: number; perBreak?: number } | undefined {
   if (!hasNativeVodAds() || !vodAdsActive(st) || !list?.length) return undefined;
-  return { list: list.map((a) => ({ id: a.id, name: a.name, url: abs(a.url) })), overLive: false, pre: (st.adsPre ?? 0) >= 1 ? 1 : 0, everyMin: st.adsEvery ?? 0 };
+  // perBreak: Settings > Ads per break, as stored (unset is left out of the JSON; the app reads that as 1 and clamps the rest to 1-3)
+  return { list: list.map(absAd), overLive: false, pre: (st.adsPre ?? 0) >= 1 ? 1 : 0, everyMin: st.adsEvery ?? 0, perBreak: st.adsPerBreak };
 }
+/** same language, ignoring the variant ('pt-br' ~ 'pt') */
+const sameBase = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && a.toLowerCase().split('-')[0] === b.toLowerCase().split('-')[0];
+/** an ad for the app: its URL made absolute; the rest as the server sent it (durSec for the fit rule; the app ignores what it does not read) */
+const absAd = (a: AdInfo): AdInfo => ({ ...a, url: abs(a.url) });
 const absTrack = (t: Track): Track => (t.url ? { ...t, url: abs(t.url) } : t);
 /** URL() percent-encodes the braces of a `{index}` template: keep the placeholder literal */
 const programme = nativeProgram;
@@ -300,9 +326,9 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   if (s.live) {
     if (liveNativeBlock(s, source.getSettings(), hasNativeLive(), Date.now(), hasNativeAds())) return decline();
   } else if (s.ephemeral) return decline();
-  const eff = effectivePrefs(source.getSettings(), s.titleId);
-  const startAudio = s.audioTracks.find((a) => a.index === s.audioChoice?.index) ?? s.audioTracks.find((a) => a.isDefault) ?? s.audioTracks[0];
-  const lang = subtitleLangFor(eff, source.getSettings(), startAudio?.language, s.originalLanguage);
+  const subIdx = opts?.subtitleIndex?.(s) ?? -1;
+  const withParty = !s.live && partyOn();
+  if (withParty && !(nativeFeatures().has('party:1') && n.party)) return decline();
   const ads = s.live ? nativeAds(source.getSettings(), opts?.ads) : nativeVodAds(source.getSettings(), opts?.ads);
   const spec = {
     v: 1,
@@ -320,10 +346,10 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     quality: s.quality,
     qualityPath: s.qualityPath,
     audioTracks: s.audioTracks,
-    subtitleTracks: s.subtitleTracks.map(absTrack),
+    subtitleTracks: s.subtitleTracks.filter((t) => !t.translated || t.index === subIdx || sameBase(t.language, opts?.yourLang)).map(absTrack),
     audioIndex: s.audioChoice?.index,
     // the web player's default: a full track in the subtitle language (the original-language rule: only when the audio isn't in your language), else off
-    subtitleIndex: startSubtitleTrack(s.subtitleTracks, lang, startAudio?.language),
+    subtitleIndex: subIdx,
     segments: s.segments,
     next: s.next ? { titleId: s.next.titleId, episodeId: s.next.episodeId, label: s.next.label } : undefined,
     // the web player asks only when Settings say so and not when arriving by Next / autoplay / Start over
@@ -349,6 +375,8 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         }
       : undefined,
     ads,
+    // a party plays films and episodes natively only on apps that carry it through (party:1); others keep the web player
+    ...(withParty ? { party: true } : {}),
     prefs: opts
       ? {
           flow: opts.flow,
@@ -369,15 +397,23 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   }
   if (!accepted) return decline();
 
+  let party: NativeParty | null = null;
+  if (withParty) {
+    const episodeId = new URLSearchParams(location.search).get('episode');
+    void import('../party/native').then((m) => {
+      if (w.__evsiuNativeEvent !== onEvent) return; // the player closed before the module arrived
+      party = m.attachNative({ session: s, source, episodeId, send: (j) => n.party?.(j), closePlayer: () => n.closePlayer?.(), nav });
+    });
+  }
+
   let next: NativeEvent['next'];
   let prev: NativeEvent['prev'];
   let auto = false;
   let reset = false;
-  let fault: { pos: number; reason: string; recover: 'resession' | 'remux' | 'web' } | null = null;
+  let fault: { pos: number; reason: string; recover: 'resession' | 'remux' | 'web'; audioIndex?: number } | null = null;
   // "Prepare the next episode" (default On): the native player's clock drives it, as the web player's does in Player.tsx
   const ahead = s.live ? null : nativeNextAhead(source, s, opts?.settings.prepareNext !== false);
   const report = (pos: number, ev: 'start' | 'progress' | 'pause' | 'stop') => void source.reportPlayback(s, pos, ev).catch(() => {});
-  const lane = opts?.lane ? `&lane=${opts.lane}` : '';
   const answer = (o: object) => {
     try {
       n.liveUpdate?.(JSON.stringify(o));
@@ -385,7 +421,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
       /* the player closed meanwhile */
     }
   };
-  w.__evsiuNativeEvent = (json: string) => {
+  const onEvent = (json: string) => {
     let e: NativeEvent;
     try {
       e = JSON.parse(json) as NativeEvent;
@@ -396,8 +432,12 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     w.__evsiuNativeLast = e;
     if (e.type !== 'progress') crumb(`n:${e.type}`, e.type === 'error' ? `${e.code ?? ''} ${e.recover ?? ''}` : Math.round(e.positionSec));
     // the native player's faults reach the BFF log (the Fire TV has no devtools): what failed, where, live or not, and what happens next
-    if (e.type === 'error') sendClientLog('native-error', { code: e.code, message: (e.message ?? '').slice(0, 200), pos: Math.round(e.positionSec), live: !!s.live, recover: e.recover ?? null, protocol: s.protocol, quality: s.quality });
+    if (e.type === 'error' && e.audioIndex === undefined) sendClientLog('native-error', { code: e.code, message: (e.message ?? '').slice(0, 200), pos: Math.round(e.positionSec), live: !!s.live, recover: e.recover ?? null, protocol: s.protocol, quality: s.quality });
+    if (party && (e.type === 'start' || e.type === 'progress' || e.type === 'pause')) party.progress(e.positionSec, e.type !== 'pause');
     switch (e.type) {
+      case 'party':
+        if (e.act) party?.event({ act: e.act, positionSec: e.positionSec, playing: e.playing, emoji: e.emoji });
+        break;
       case 'start':
       case 'pause':
       case 'stop':
@@ -416,7 +456,10 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         break;
       case 'error':
         if (e.next) next = e.next;
-        if (e.recover && opts?.onFault) {
+        if (e.recover === 'resession' && typeof e.audioIndex === 'number' && opts?.onFault) {
+          // an audio-language pick, not a failure: no fault count, no fallback to the web player
+          fault = { pos: e.positionSec, reason: 'audio switch', recover: 'resession', audioIndex: e.audioIndex };
+        } else if (e.recover && opts?.onFault) {
           nativeFaults++;
           // the native player keeps failing: the web player (H.264-only when it was a decode fault) takes it from here
           fault = { pos: e.positionSec, reason: e.message ?? e.code ?? 'native playback error', recover: e.recover === 'web' || nativeFaults > MAX_NATIVE_FAULTS ? 'web' : e.recover === 'remux' ? 'remux' : 'resession' };
@@ -468,16 +511,17 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         if (e.reset) reset = true;
         delete w.__evsiuNativeEvent;
         ahead?.stop();
+        party?.close();
         if (fault && opts?.onFault) {
           opts.onFault(fault);
         } else if (next) {
           if (reset) nativeStreak = 0;
           else if (auto) nativeStreak++;
           else nativeStreak = 0;
-          nav(`/play/${encodeURIComponent(next.titleId)}?episode=${encodeURIComponent(next.episodeId)}&flow=1${lane}`, { replace: true });
+          nav(`/play/${encodeURIComponent(next.titleId)}?episode=${encodeURIComponent(next.episodeId)}&flow=1`, { replace: true });
         } else if (prev) {
           nativeStreak = 0;
-          nav(`/play/${encodeURIComponent(prev.titleId)}?episode=${encodeURIComponent(prev.episodeId)}&restart=1${lane}`, { replace: true });
+          nav(`/play/${encodeURIComponent(prev.titleId)}?episode=${encodeURIComponent(prev.episodeId)}&restart=1`, { replace: true });
         } else {
           nativeStreak = 0;
           nav(-1);
@@ -485,6 +529,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         break;
     }
   };
+  w.__evsiuNativeEvent = onEvent;
   return true;
 }
 

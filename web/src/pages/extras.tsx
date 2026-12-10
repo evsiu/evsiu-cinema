@@ -413,7 +413,7 @@ export function CollectionPage() {
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <Spinner />;
   return (
-    <div className="page collection-page" data-testid="collection-page">
+    <div className="page collection-page list-page" data-testid="collection-page">
       <div className="collection-hero">
         <Art image={data.backdrop} className="collection-bg" w={1280} />
         <div className="collection-meta">

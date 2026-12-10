@@ -63,13 +63,13 @@ describe('native bridge', () => {
   it('reports progress and goes to the next episode with flow=1 after an autoplayed end', () => {
     install();
     const nav = vi.fn();
-    bridge.handOffToNative(session(), source, nav as never, opts({ lane: 'now' }));
+    bridge.handOffToNative(session(), source, nav as never, opts());
     emit({ type: 'start' });
     emit({ type: 'progress', positionSec: 20 });
     expect(source.reportPlayback).toHaveBeenCalledWith(expect.anything(), 20, 'progress');
     emit({ type: 'ended', next: { titleId: 'show', episodeId: 'e2' }, auto: true });
     emit({ type: 'closed' });
-    expect(nav).toHaveBeenCalledWith('/play/show?episode=e2&flow=1&lane=now', { replace: true });
+    expect(nav).toHaveBeenCalledWith('/play/show?episode=e2&flow=1', { replace: true });
   });
 
   it('counts autoplayed episodes toward Still watching and a Yes starts the count again', () => {
@@ -126,6 +126,20 @@ describe('native bridge', () => {
     expect(onFault).toHaveBeenLastCalledWith({ pos: 10, reason: 'gone', recover: 'web' });
     run('web');
     expect(onFault).toHaveBeenLastCalledWith({ pos: 10, reason: 'gone', recover: 'web' });
+  });
+
+  it('an audio-language pick on a single-audio stream is a new session at the same place, never counted as a fault', () => {
+    install();
+    const onFault = vi.fn();
+    for (let i = 0; i < 5; i++) {
+      const nav = vi.fn();
+      bridge.handOffToNative(session(), source, nav as never, opts({ onFault }));
+      emit({ type: 'error', message: 'audio switch', code: 'AUDIO_SWITCH', recover: 'resession', audioIndex: 3 });
+      emit({ type: 'closed' });
+      expect(nav).not.toHaveBeenCalled();
+      // five picks in a row (rapid switching) never fall back to the web player
+      expect(onFault).toHaveBeenLastCalledWith({ pos: 10, reason: 'audio switch', recover: 'resession', audioIndex: 3 });
+    }
   });
 
   it('an older app (error without recover) still just goes back', () => {

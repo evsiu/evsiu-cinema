@@ -92,6 +92,32 @@ describe('head store v2', () => {
     expect(maxInFlight).toBe(2);
   });
 
+  it('a title that left the NAS: its head and tail go at once; a mount outage (nothing resolves) drops nothing; restart leftovers go after HEAD_ORPHAN_H', async () => {
+    const a1 = mkFile(2 * MiB), b1 = mkFile(2 * MiB);
+    const dir = mkdtempSync(join(tmpdir(), 'evsiu-heads-'));
+    const gone = new Set<string>();
+    let now = Date.now();
+    const h = new HeadStore({ dir, maxBytes: 1e9, headSec: 45, tailBytes: 512 * 1024 }, { localPath: async (p) => (gone.has(p) || gone.has('*') ? null : p), advisor: fakeAdvisor().a, now: () => now });
+    await h.consider([cand(a1.f, 2 * MiB, 'continue'), cand(b1.f, 2 * MiB, 'continue')]);
+    await until(() => h.list().length === 2 && h.list().every((e) => e.state === 'ready'));
+    const idA = h.list().find((e) => e.path === a1.f)!.id;
+    gone.add('*');
+    expect(await h.dropGone()).toBe(0);
+    expect(h.list().length).toBe(2);
+    gone.clear();
+    gone.add(a1.f);
+    expect(await h.dropGone()).toBeGreaterThan(0);
+    expect(h.list().map((e) => e.path)).toEqual([b1.f]);
+    expect(readdirSync(dir).some((x) => x.startsWith(idA))).toBe(false);
+    // a restart: b1's files are leftovers until a candidate asks for them again; after HEAD_ORPHAN_H nobody did, so they go
+    const h2 = new HeadStore({ dir, maxBytes: 1e9, headSec: 45, tailBytes: 512 * 1024 }, { localPath: async (p) => p, advisor: fakeAdvisor().a, now: () => now });
+    await h2.dropGone();
+    expect(readdirSync(dir).length).toBe(2);
+    now += 25 * 3600_000;
+    expect(await h2.dropGone()).toBeGreaterThan(0);
+    expect(readdirSync(dir).length).toBe(0);
+  });
+
   it('files survive a restart: partial fills are removed, complete ones re-adopted without reading again', async () => {
     const { f, buf } = mkFile(3 * MiB);
     const dir = mkdtempSync(join(tmpdir(), 'evsiu-heads-'));

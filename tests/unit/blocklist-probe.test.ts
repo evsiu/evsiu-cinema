@@ -118,21 +118,26 @@ describe('verifyNzb against the fake provider', () => {
     expect(r.verdict).toBe('dead');
     expect(srv.commands.some((c) => c.startsWith('STAT'))).toBe(false);
   });
-  it('a RAR-packed or obfuscated release is never alive (AltMount cannot import it) and costs no STATs', async () => {
-    for (const files of [[{ name: 'Movie.part01.rar', segments: 20 }, { name: 'Movie.part02.rar', segments: 20 }], [{ name: '2810b419c3fb65c9837f5c81741467d6.31', segments: 20 }]]) {
-      const nz = buildNzb('r', files);
-      srv.publish(nz);
-      const r = await verifyNzb(parseNzb(nz.xml), client, DEFAULT_POLICY);
-      expect(r.verdict).toBe('unknown');
-      expect(r.reason).toMatch(/RAR-packed or obfuscated/);
-    }
-    expect(srv.commands.some((c) => c.startsWith('STAT'))).toBe(false);
+  it('a RAR set is checked like any release (AltMount 0.4 imports RAR): complete = alive, ONE missing article in any volume = dead', async () => {
+    const nz = buildNzb('r', [{ name: 'Movie.part01.rar', segments: 20 }, { name: 'Movie.part02.rar', segments: 20 }, { name: 'Movie.par2', segments: 1, par2: true }]);
+    srv.publish(nz);
+    const ok = await verifyNzb(parseNzb(nz.xml), client, DEFAULT_POLICY);
+    expect(ok.verdict).toBe('alive');
+    expect(srv.commands.some((c) => c.startsWith('STAT'))).toBe(true);
+    // 1 of 40 missing (2.5% is over deadFrac anyway) and also far below it: a set with one hole cannot be streamed by AltMount
+    const big = buildNzb('r3', [{ name: 'Big.part01.rar', segments: 300 }, { name: 'Big.part02.rar', segments: 300 }, { name: 'Big.par2', segments: 1, par2: true }]);
+    srv.publish(big, (name, i) => name === 'Big.part02.rar' && i === 7);
+    const one = await verifyNzb(parseNzb(big.xml), client, DEFAULT_POLICY);
+    expect(one.verdict).toBe('dead');
+    expect(one.reason).toMatch(/RAR\/7z set/);
   });
-  it('BLOCKLIST_REQUIRE_DIRECT_MEDIA=off restores the segment-only verdict', async () => {
+  it('BLOCKLIST_REQUIRE_DIRECT_MEDIA=on restores the old "no plain video = unknown" rule without STATs', async () => {
     const nz = buildNzb('r2', [{ name: 'Movie.part01.rar', segments: 20 }]);
     srv.publish(nz);
-    const r = await verifyNzb(parseNzb(nz.xml), client, { ...DEFAULT_POLICY, requireDirectMedia: false });
-    expect(r.verdict).toBe('alive');
+    const before = srv.commands.length;
+    const r = await verifyNzb(parseNzb(nz.xml), client, { ...DEFAULT_POLICY, requireDirectMedia: true });
+    expect(r.verdict).toBe('unknown');
+    expect(srv.commands.slice(before).some((c) => c.startsWith('STAT'))).toBe(false);
   });
 });
 

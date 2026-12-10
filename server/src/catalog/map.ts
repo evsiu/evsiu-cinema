@@ -4,6 +4,8 @@ import { availabilityFromSeerr } from '../../../shared/availability';
 import { canonicalGenreNames, genresFromTmdb } from '../../../shared/genres';
 import { ticksToSec } from '../../../shared/resume';
 import { soundName } from '../../../shared/quality/audio';
+import { variantLabel } from '../../../shared/langvariant';
+import { trackVariant } from '../../../shared/langdetect';
 import type { Credit, Episode, ImageRef, MediaSegment, Profile, TitleKind, TitleSummary, Track } from '../../../shared/types';
 import type { SeerrCredit, SeerrMediaInfo, SeerrMovieResult, SeerrTvResult } from '../upstream/seerr';
 import { recSource } from '../live/recstills';
@@ -87,14 +89,21 @@ const fallback = (seed: string, label: string, variant: 'poster' | 'backdrop' | 
 // ---------- Seerr → TitleSummary ----------
 const year = (d?: string | null) => (d ? Number(d.slice(0, 4)) || 0 : 0);
 
-export function fromSeerr(r: SeerrMovieResult | SeerrTvResult | SeerrCredit, inLibrary: string | undefined): TitleSummary {
+/**
+ * @param inLibrary the title's Jellyfin item from the library index. `null`: the index was read and the title is NOT on the
+ * NAS — the index is the truth (it already drops Jellyfin ghosts and files missing on disk), so Seerr's own "available" record
+ * (which lags removals) is not believed. `undefined`: nobody checked the index, Seerr's record is the best guess.
+ */
+export function fromSeerr(r: SeerrMovieResult | SeerrTvResult | SeerrCredit, inLibrary: string | null | undefined): TitleSummary {
   const kind: TitleKind = r.mediaType === 'tv' ? 'show' : 'movie';
   const name = ('title' in r && r.title) || ('name' in r && r.name) || 'Untitled';
   const date = ('releaseDate' in r && r.releaseDate) || ('firstAirDate' in r && r.firstAirDate) || undefined;
   const mi: SeerrMediaInfo | undefined = r.mediaInfo;
-  const jfId = inLibrary ?? (mi?.jellyfinMediaId && (mi.status === 4 || mi.status === 5) ? mi.jellyfinMediaId : undefined);
+  const jfId = inLibrary === null ? undefined : (inLibrary ?? (mi?.jellyfinMediaId && (mi.status === 4 || mi.status === 5) ? mi.jellyfinMediaId : undefined));
+  // the index says it is not on the NAS while Seerr still says available: Seerr is stale (a removal it hasn't synced yet)
+  const seerrStale = inLibrary === null && (mi?.status === 4 || mi?.status === 5);
   const id = tmdbTitleId(r.mediaType === 'tv' ? 'tv' : 'movie', r.id);
-  const availability = availabilityFromSeerr(mi, !!jfId, kind);
+  const availability = seerrStale ? ({ state: 'ondemand' } as const) : availabilityFromSeerr(mi, !!jfId, kind);
   // not out yet (a future TMDB date) and not on the NAS: Play / Get are disabled in the UI (Radarr's own verdict refines it: catalog.releaseGate)
   const unreleased = tmdbUnreleased(date, availability.state === 'ready' || availability.state === 'partial', Date.now());
   return {
@@ -240,7 +249,7 @@ const QUALIFIER = (title?: string | null): string => (/forced/i.test(title ?? ''
 
 /** Audio and subtitle choices read as the language name only ("English", "Español" → "Spanish"); a qualifier (Forced, SDH, Commentary) or a number only where two tracks would otherwise read the same */
 function plainLabels(list: Track[], titles: (string | null | undefined)[], fallback: string, sound?: (i: number) => string): void {
-  const base = list.map((t, i) => languageName(t.language) ?? (titles[i] ? String(titles[i]).split(' - ')[0]!.trim() : '') ?? fallback);
+  const base = list.map((t, i) => variantLabel(t.variant) ?? languageName(t.language) ?? (titles[i] ? String(titles[i]).split(' - ')[0]!.trim() : '') ?? fallback);
   const count = new Map<string, number>();
   for (const b of base) count.set(b, (count.get(b) ?? 0) + 1);
   const n = new Map<string, number>();
@@ -270,7 +279,8 @@ export function tracksFrom(it: BaseItemDto | undefined, streams: NonNullable<Bas
   const audio: Track[] = [];
   const subs: Track[] = [];
   for (const s of streams) {
-    if (s.Type === 'Audio' && (!keepAudio || keepAudio.has(s.Index ?? 0))) audio.push({ index: s.Index ?? 0, label: s.DisplayTitle ?? s.Language ?? 'Audio', language: s.Language ?? 'und', codec: s.Codec ?? undefined, isDefault: s.IsDefault ?? false });
+    const variant = s.Type === 'Audio' || s.Type === 'Subtitle' ? trackVariant(s.Language, [s.Title, s.DisplayTitle].filter(Boolean).join(' '), s.Type === 'Audio' ? 'audio' : 'sub') : undefined;
+    if (s.Type === 'Audio' && (!keepAudio || keepAudio.has(s.Index ?? 0))) audio.push({ index: s.Index ?? 0, label: s.DisplayTitle ?? s.Language ?? 'Audio', language: s.Language ?? 'und', codec: s.Codec ?? undefined, isDefault: s.IsDefault ?? false, ...(variant ? { variant } : {}) });
     if (s.Type === 'Subtitle') {
       const codec = (s.Codec ?? '').toLowerCase();
       const format: Track['format'] = codec === 'pgssub' || codec === 'pgs' ? 'pgs' : codec === 'ass' || codec === 'ssa' ? 'ass' : s.IsTextSubtitleStream === false ? 'burn-in' : 'vtt';
@@ -278,7 +288,7 @@ export function tracksFrom(it: BaseItemDto | undefined, streams: NonNullable<Bas
       // pattern so the player can switch tracks without a new PlaybackInfo
       const ext = format === 'pgs' ? 'pgssub' : format === 'ass' ? codec : 'vtt'; // StreamInfo.cs: Stream.{profile Format}
       const url = s.DeliveryUrl ? streamUrl(s.DeliveryUrl) : format !== 'burn-in' && it?.Id && msId ? streamUrl(`/Videos/${it.Id}/${msId}/Subtitles/${s.Index ?? 0}/0/Stream.${ext}`) : undefined;
-      subs.push({ index: s.Index ?? 0, label: subtitleLabel(s.DisplayTitle, s.Language), language: s.Language ?? 'und', codec: s.Codec ?? undefined, isDefault: s.IsDefault ?? false, url, format });
+      subs.push({ index: s.Index ?? 0, label: subtitleLabel(s.DisplayTitle, s.Language), language: s.Language ?? 'und', codec: s.Codec ?? undefined, isDefault: s.IsDefault ?? false, url, format, ...(variant ? { variant } : {}) });
     }
   }
   const streamsOf = (type: string) => streams.filter((x) => x.Type === type && (type !== 'Audio' || !keepAudio || keepAudio.has(x.Index ?? 0))).map((x) => x.DisplayTitle);
@@ -322,7 +332,7 @@ function subtitleVariant(t: Track, s: SubStream | undefined): string {
 }
 function subtitleGroup(t: Track, streams: SubStream[]): string {
   const s = streamOf(t, streams);
-  return `${subLang(t.language)}|${subtitleKind(s)}|${subtitleVariant(t, s).toLowerCase()}`;
+  return `${subLang(t.language)}|${subtitleKind(s)}|${t.variant ?? subtitleVariant(t, s).toLowerCase()}`;
 }
 /** text renders on every player without a re-encode; bitmaps (PGS) need a canvas or an embedded read; burn-in needs a transcode */
 const SUB_RANK: Record<string, number> = { vtt: 0, ass: 1, pgs: 2, 'burn-in': 3 };
@@ -339,14 +349,14 @@ export function distinctSubtitles(subs: Track[], streams: SubStream[]): Set<numb
 }
 /** "English", then "English (SDH)" / "Chinese (Simplified)" only where two would read the same, a number only as a last resort */
 function subtitleLabels(list: Track[], streams: SubStream[]): void {
-  const base = list.map((t) => languageName(t.language) ?? subtitleLabel(streamOf(t, streams)?.DisplayTitle, t.language).split(' - ')[0]!.trim() ?? 'Subtitles');
+  const base = list.map((t) => variantLabel(t.variant, 'sub') ?? languageName(t.language) ?? subtitleLabel(streamOf(t, streams)?.DisplayTitle, t.language).split(' - ')[0]!.trim() ?? 'Subtitles');
   const count = (xs: string[]) => xs.reduce((m, x) => m.set(x, (m.get(x) ?? 0) + 1), new Map<string, number>());
   let labels = base.slice();
   const c1 = count(labels);
   labels = labels.map((l, i) => {
     if ((c1.get(l) ?? 0) < 2) return l;
     const s = streamOf(list[i]!, streams);
-    const extra = [subtitleVariant(list[i]!, s), subtitleKind(s)].filter(Boolean).join(', ');
+    const extra = [list[i]!.variant ? '' : subtitleVariant(list[i]!, s), subtitleKind(s)].filter(Boolean).join(', ');
     return extra ? `${l} (${extra})` : l;
   });
   const c2 = count(labels);

@@ -5,7 +5,7 @@
 export type FlagName = 'SEERR_WITHDRAW_ON_CANCEL';
 
 /** default ON; set to off / 0 / false / no to turn it off */
-export function flagOffSwitch(name: 'UPNEXT_REMOVE_DELETES_WARM', env: NodeJS.ProcessEnv = process.env): boolean {
+export function flagOffSwitch(name: 'UPNEXT_REMOVE_DELETES_WARM' | 'ROW_REMOVE_OFFLOAD', env: NodeJS.ProcessEnv = process.env): boolean {
   return /^(off|0|false|no)$/i.test((env[name] ?? '').trim());
 }
 

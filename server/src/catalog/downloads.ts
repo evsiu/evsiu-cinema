@@ -132,7 +132,7 @@ export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d:
   // the stream a copy is cut from: the normal Play path, capped to the copy's bitrate (H.264/AAC unless the device says more)
   const cut = (s: Session, titleId: string, episodeId: string | undefined, quality: DownloadQuality, b: Pick<CreateBody, 'caps' | 'clientClass' | 'audioLang'>): Promise<PlaybackSession> =>
     catalog.play(s, titleId, {
-      episodeId, download: true, maxBitrateMbps: DOWNLOAD_QUALITY[quality].mbps, caps: (b.caps as never) ?? ({ h264: true, aac: true } as never), clientClass: (b.clientClass as never) ?? 'chromium', audioLang: b.audioLang, lane: 'now',
+      episodeId, download: true, maxBitrateMbps: DOWNLOAD_QUALITY[quality].mbps, caps: (b.caps as never) ?? ({ h264: true, aac: true } as never), clientClass: (b.clientClass as never) ?? 'chromium', audioLang: b.audioLang,
     });
   const own = (req: FastifyRequest, id: string): { s: Session; r: DownloadRecord } => {
     const s = d.session(req);

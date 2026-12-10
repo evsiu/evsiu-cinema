@@ -127,7 +127,7 @@ describe('requests act as the profile’s own Seerr user (F2)', () => {
     expect(lr.statusCode, lr.body).toBe(200);
     const sid = lr.json().session;
     const n = fakes.calls.length;
-    const r = await app.inject({ method: 'POST', url: '/api/request', headers: H(sid), payload: { titleId: 'tmdb-movie-900002', lane: 'best' } });
+    const r = await app.inject({ method: 'POST', url: '/api/request', headers: H(sid), payload: { titleId: 'tmdb-movie-900002' } });
     expect(r.statusCode).toBe(403);
     expect(r.json().code).toBe('seerr_user_missing');
     expect(fakes.calls.slice(n).filter((c) => c.server === 'seerr' && c.method === 'POST' && c.path === '/api/v1/request')).toEqual([]);
@@ -149,15 +149,13 @@ describe('requests act as the profile’s own Seerr user (F2)', () => {
 });
 
 describe('single-episode Get (Sonarr, server key) has the BFF’s own limits (F3)', () => {
-  it('daily budget per profile, no 4K lane for guests, kids only within their ceiling', async () => {
-    const get = (sid: string, ep: string, lane?: string) => app.inject({ method: 'POST', url: '/api/request', headers: H(sid), payload: { titleId: 'tmdb-tv-900101', episodeId: `tmdbep-900101-2-${ep}`, ...(lane ? { lane } : {}) } });
+  it('daily budget per profile, kids only within their ceiling', async () => {
+    const get = (sid: string, ep: string) => app.inject({ method: 'POST', url: '/api/request', headers: H(sid), payload: { titleId: 'tmdb-tv-900101', episodeId: `tmdbep-900101-2-${ep}` } });
     expect((await get(guest, '1')).statusCode).toBe(200);
     expect((await get(guest, '2')).statusCode).toBe(200);
     const third = await get(guest, '3');
     expect(third.statusCode).toBe(429);
     expect(third.json().code).toBe('request_budget');
-    const best = await get(guest, '4', 'best');
-    expect(best.statusCode).toBe(403);
     const kid = await get(kids, '5');
     expect(kid.statusCode).toBe(403);
     // the admin is not limited

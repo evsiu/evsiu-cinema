@@ -213,7 +213,7 @@ test.describe('Toast actions on a remote', () => {
 });
 
 test.describe('Search keyboard', () => {
-  test('OK types, Left / Right step key by key, Down leaves the keyboard, Up comes back to it', async ({ page }) => {
+  test('OK types, arrows move key by key in the grid, Right off the grid leaves the keyboard, Left comes back to it', async ({ page }) => {
     await openRoute(page, '/search');
     await expect.poll(() => key(page)).toBe('KEY-a');
     await sendKey(page, KEYS.right);
@@ -225,10 +225,17 @@ test.describe('Search keyboard', () => {
     await sendKey(page, KEYS.left);
     await expect.poll(() => key(page)).toBe('KEY-b');
     await sendKey(page, KEYS.down);
+    await expect.poll(() => key(page)).toBe('KEY-h');
+    for (const k of [KEYS.right, KEYS.right, KEYS.right, KEYS.right]) {
+      await sendKey(page, k);
+      await page.waitForTimeout(120);
+    }
+    await expect.poll(() => key(page)).toBe('KEY-l');
+    await sendKey(page, KEYS.right);
     await page.waitForTimeout(300);
-    const below = await key(page);
-    expect(below).not.toMatch(/^KEY-/);
-    await sendKey(page, KEYS.up);
+    const beside = await key(page);
+    expect(beside).not.toMatch(/^KEY-/);
+    await sendKey(page, KEYS.left);
     await expect.poll(() => key(page)).toMatch(/^KEY-/);
   });
 });

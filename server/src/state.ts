@@ -188,6 +188,10 @@ export class StateDb {
     const r = this.db.prepare('SELECT json, at FROM profile_settings WHERE profile = ?').get(profile) as Rec | undefined;
     return r ? { json: String(r.json), at: Number(r.at) } : null;
   }
+  /** every profile's synced settings JSON */
+  allSettingsJson(): string[] {
+    return (this.db.prepare('SELECT json FROM profile_settings').all() as Rec[]).map((r) => String(r.json));
+  }
   putSettings(profile: string, json: string, at = Date.now()): void {
     this.db.prepare('INSERT INTO profile_settings (profile, json, at) VALUES (?, ?, ?) ON CONFLICT(profile) DO UPDATE SET json = excluded.json, at = excluded.at').run(profile, json, at);
   }
@@ -198,6 +202,15 @@ export class StateDb {
 
   kvPut(ns: string, key: string, value: string, at = Date.now()): void {
     this.db.prepare('INSERT INTO kv_cache (ns, key, value, at) VALUES (?, ?, ?, ?) ON CONFLICT(ns, key) DO UPDATE SET value = excluded.value, at = excluded.at').run(ns, key, value, at);
+  }
+
+  /** key + stamp of every row of a namespace, without the values */
+  kvStamps(ns: string): { key: string; at: number }[] {
+    return (this.db.prepare('SELECT key, at FROM kv_cache WHERE ns = ?').all(ns) as Rec[]).map((r) => ({ key: String(r.key), at: Number(r.at) }));
+  }
+
+  kvDelete(ns: string, key: string): void {
+    this.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run(ns, key);
   }
 
   kvPrune(ns: string, before: number): number {

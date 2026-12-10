@@ -15,7 +15,7 @@ describe('PrepareTimings', () => {
     let t = 1_000_000;
     const { store, rows } = memStore();
     const tm = new PrepareTimings(store, () => t);
-    tm.start('tmdb-tv-1|now|tmdbep-1-1-3', { titleId: 'tmdb-tv-1', lane: 'now', episodeId: 'tmdbep-1-1-3', kind: 'episode' });
+    tm.start('tmdb-tv-1|now|tmdbep-1-1-3', { titleId: 'tmdb-tv-1', episodeId: 'tmdbep-1-1-3', kind: 'episode' });
     t += 2_000; tm.step('tmdb-tv-1|now|tmdbep-1-1-3', 'searching', 2_000);
     t += 5_000; tm.decision('tmdb-tv-1|now|tmdbep-1-1-3', { action: 'grabbed', reason: 'x', searchMs: 4_000, grabMs: 800 });
     t += 15_000; tm.step('tmdb-tv-1|now|tmdbep-1-1-3', 'mounted', 22_000); tm.step('tmdb-tv-1|now|tmdbep-1-1-3', 'library', 23_000); tm.step('tmdb-tv-1|now|tmdbep-1-1-3', 'ready', 24_000);
@@ -29,14 +29,14 @@ describe('PrepareTimings', () => {
     const later = new PrepareTimings(store, () => t);
     expect(later.list({ days: 60 })).toHaveLength(0);
     expect(rows.size).toBe(1); // (pruned on the next write)
-    later.start('k', { titleId: 't', lane: 'now', kind: 'movie' });
+    later.start('k', { titleId: 't', kind: 'movie' });
     expect(rows.size).toBeLessThanOrEqual(2);
   });
 
   it('a record still open when the process died is closed as restarted', () => {
     const { store } = memStore();
     const a = new PrepareTimings(store);
-    a.start('k', { titleId: 't', lane: 'now', kind: 'movie' });
+    a.start('k', { titleId: 't', kind: 'movie' });
     expect(new PrepareTimings(store).list()[0]).toMatchObject({ outcome: 'cancelled', flags: ['process-restarted'] });
   });
 
@@ -87,7 +87,7 @@ describe('ReadyProbe', () => {
     if (u.pathname === '/api/v3/episodefile/900') return ok({ id: 900, path: '/mnt/remote/Avatar/S01E03.mkv', dateAdded });
     return new Response('?', { status: 404 });
   }) as unknown as typeof fetch;
-  const q = { kind: 'tv' as const, tmdbId: 55, season: 1, episode: 3, lane: 'now' as const };
+  const q = { kind: 'tv' as const, tmdbId: 55, season: 1, episode: 3 as const };
   const mk = (probe: (p: string, n: number, t: number) => Promise<{ ok: boolean; reason?: string; soft?: boolean }>, heal?: () => Promise<unknown>, f = arrFetch()) => {
     const healed: string[] = [];
     const rp = new ReadyProbe(readyProbeConfigFromEnv({ READY_PROBE_CAP_SEC: '1' }), { instances: [{ name: 'sonarr', kind: 'sonarr', e: { url: 'http://s', apiKey: 'k' } }], fetchImpl: f, probe, heal: async (_f, r) => { healed.push(r); await heal?.(); } });

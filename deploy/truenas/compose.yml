@@ -47,7 +47,6 @@ services:
       MEM_CGROUP_DIR: /sys/fs/cgroup
       MEM_PSI: /proc/pressure/memory
       ANDROID_APK_DIR: /apk
-      LIBRARY_4K_PATHS: /media/movies-4k,/media/tv-4k
       # on-demand layer (ondemand-install.sh): library entries are symlinks into the rclone mount of AltMount's WebDAV,
       # visible here at the same absolute path; warming follows the symlink (realpath) into the mount
       WARM_ROOTS: /mnt/apps/appdata/evsiu-ondemand/mount,/media

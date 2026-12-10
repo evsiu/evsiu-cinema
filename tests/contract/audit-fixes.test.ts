@@ -120,7 +120,7 @@ describe('Notify me: cancel, and the kind travels with it', () => {
       CREATE TABLE c8_notifications (id TEXT PRIMARY KEY, profile TEXT NOT NULL, title_id TEXT NOT NULL, message TEXT NOT NULL, at INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0);
       INSERT INTO c8_notifications (id, profile, title_id, message, at) VALUES ('old', 'p', 'jf-x', 'Old one', 1)`);
     const store = new Live8Store(db);
-    store.addWatch({ profile: 'p', titleId: 'jf-abc', lane: 'now', kind: 'show', createdAt: 5 });
+    store.addWatch({ profile: 'p', titleId: 'jf-abc', kind: 'show', createdAt: 5 });
     expect(store.pendingWatches()[0]).toMatchObject({ titleId: 'jf-abc', kind: 'show' });
     const n = store.addNotification('p', 'jf-abc', 'Low Tide is ready', 10, 'show');
     expect(n.kind).toBe('show');

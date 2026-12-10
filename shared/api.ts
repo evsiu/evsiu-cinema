@@ -23,6 +23,8 @@ export const API = {
   theme: (id: string) => `/api/themes/${encodeURIComponent(id)}`,
   /** admin: per-rail coverage and library counts vs what Jellyfin reports */
   coverage: '/api/diag/catalog-coverage',
+  /** Settings > Stats: library counts, on-demand reach estimate, this profile's watching */
+  stats: '/api/stats',
   sports: '/api/sports',
   sportsScoreboard: '/api/sports/scoreboard',
   sportsStandings: '/api/sports/standings',
@@ -95,6 +97,10 @@ export const API = {
   togetherLink: '/api/together/link',
   /** open a watch-party link: the session may join that group; answers { groupId, path } */
   togetherParty: '/api/together/party',
+  /** watch party → TV: a TV's 6-letter code (POST: new code; GET /:code: poll; POST /:code: a phone sends the party link) */
+  partyTv: '/api/party/tv',
+  /** TVs waiting for a party link (GET) */
+  partyTvs: '/api/party/tvs',
   warm: (id: string) => `/api/warm/${encodeURIComponent(id)}`,
   // ---------- round 5 ----------
   hint: '/api/hint',
@@ -179,6 +185,8 @@ export interface ConfigResponse {
   via?: 'lan' | 'tunnel';
   /** false when video may not stream over this path (tunnel) */
   streaming?: boolean;
+  /** the watch-party relay for parties across homes (shared/party.ts), e.g. wss://party.evsiu.com; absent = off */
+  partyRelay?: string;
 }
 
 export interface LoginRequest {
@@ -202,7 +210,6 @@ export interface RequestBody {
   seasons?: number[];
   /** round 9: "Get" one episode (tmdbep-<tmdb>-<season>-<episode>): Sonarr monitors and searches that episode only */
   episodeId?: string;
-  lane?: 'now' | 'best';
   /**
    * the audio language picked for this title (ISO 639-1/2), when it is not the title's own: releases that carry it go first. Unset = the
    * original language, which the arrs already require ("Language: Not Original"); subtitles in the profile's language come from Bazarr.
@@ -256,7 +263,6 @@ export interface PrepareCancelBody {
   episodeId?: string;
   /** a show: only this season (default: every season) */
   season?: number;
-  lane?: 'now' | 'best';
 }
 export interface PrepareCancelResult {
   ok: boolean;

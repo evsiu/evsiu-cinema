@@ -8,24 +8,6 @@ import type { PrewarmReason, PrewarmResult } from './prewarm';
 import type { IndexEntry } from './search/local-index';
 
 export type TitleKind = 'movie' | 'show';
-export type Lane = 'now' | 'best';
-
-/** One of the two quality lanes: "Play now" (4K WEB-DL, E-AC-3 Atmos) or "Best quality" (4K remux, lossless audio via the 4K server). */
-export interface QualityLane {
-  lane: Lane;
-  label: string;
-  availability: Availability;
-  video: string;
-  audio: string;
-  container?: string;
-  sizeGb?: number;
-  bitrateMbps?: number;
-  peakMbps?: number;
-  /** lossless object audio (TrueHD Atmos / DTS-HD MA) */
-  lossless: boolean;
-  source?: SourceInfo;
-}
-
 export interface RemoteDevice {
   id: string;
   name: string;
@@ -66,6 +48,9 @@ export interface WatchTogether {
   partyLink?(groupId: string, path: string): Promise<string>;
   /** open a watch-party link (its ticket): the group to join and the play page to open */
   openParty?(ticket: string): Promise<{ groupId: string; path: string }>;
+  /** watch party → TV (server/src/party/pairing.ts): the TV's 6-letter code, its poll, the TVs waiting, and a phone sending a party to one */
+  /** one call for all four (pages/PartyTv.tsx builds the paths): GET when body is absent, else POST with that JSON body */
+  tv?<T>(path: string, body?: object): Promise<T>;
   /** group state changes + commands from other members */
   subscribe(cb: (e: TogetherEvent) => void): () => void;
 }
@@ -298,7 +283,6 @@ export interface TitleDetail extends TitleSummary {
   nextEpisodeId?: string;
   /** ephemeral library: when this title's files leave the NAS (ISO) and why — "Leaves the NAS in 3 days" */
   nasLeaves?: { at: string; why: string; episode?: string };
-  lanes?: QualityLane[];
   collectionId?: string;
 }
 
@@ -792,6 +776,30 @@ export interface ThemeList {
   inSeason: ThemeChip[];
 }
 
+/** one "how many can be watched" figure: titles with a copy an indexer can supply, estimated from a random sample of TMDB's released titles */
+export interface ReachEstimate {
+  /** best estimate (never below what is on the NAS) */
+  estimate: number;
+  /** 95 % range */
+  low: number;
+  high: number;
+  /** random titles asked about so far (the sample) */
+  checked: number;
+  /** false until every popularity tier has enough answers to say anything */
+  ready: boolean;
+}
+
+/** GET /api/stats: the Settings > Stats numbers (cached on the server; the page never waits on an indexer) */
+export interface AppStats {
+  at: string;
+  /** on the NAS right now (the library index: Jellyfin minus ghosts and missing files) */
+  library: { movies: number; shows: number; episodes: number };
+  /** what can be played on demand; null when the server has no TMDB token or no indexer to ask */
+  reach: { movie: ReachEstimate; show: ReachEstimate } | null;
+  /** this profile's watching (the progress ledger) */
+  you: { movies: number; episodes: number; hours: number };
+}
+
 /** GET /api/diag/catalog-coverage (admin): what each rail returned, what was eligible and why items were dropped */
 export interface CatalogCoverage {
   at: string;
@@ -968,6 +976,12 @@ export interface Track {
   cues?: string;
   /** how the player renders it: WebVTT track, libass (ASS/SSA), canvas (PGS); 'burn-in' = only by re-encoding video */
   format?: 'vtt' | 'ass' | 'pgs' | 'burn-in';
+  /** the dialect / regional variant the track's tag or title names ('zh-yue' Cantonese, 'zh-hant', 'es-419', 'pt-br'...; shared/langvariant.ts).
+   *  Absent when the file doesn't say: the label then stays the plain language */
+  variant?: string;
+  /** subtitles only: made by translating real track `from` into this language (server/src/playback/subtranslate.ts). Labelled
+   *  "Translated"; chosen automatically only when no real track in the language exists */
+  translated?: { from: number };
   /** subtitles only: another track of the same language and kind (plain / Forced / SDH / Commentary) is the one to offer.
    *  Kept in the list so native players can still map indexes to the file's embedded tracks; menus leave it out. */
   dup?: boolean;
@@ -985,7 +999,26 @@ export interface Trickplay {
   count: number;
 }
 
-export interface AdInfo { id: string; name: string; url: string }
+export interface AdInfo {
+  id: string; name: string; url: string;
+  /** length in seconds, when the server could read it (the countdown and the sports chrome use it before the video's own metadata) */ durSec?: number;
+  /** MIME type and RFC 6381 codecs: a player leaves out an ad its browser says it cannot play */ type?: string; codecs?: string;
+}
+/** an ad as Settings > Ads lists it (server/src/ads/library.ts) */
+export interface AdItem extends AdInfo { bytes: number; /** a small still */ thumb: string; /** when the file was added or last changed (ms) */ at: number; width?: number; height?: number }
+/** an import on its way: uploading (bytes so far), converting, or failed (with the reason) */
+export interface AdJob { id: string; name: string; state: 'uploading' | 'preparing' | 'failed'; received: number; total: number; at: number; error?: string }
+export interface AdLibraryState { ads: AdItem[]; jobs: AdJob[]; /** the server can convert imports (ffmpeg present) */ canImport: boolean }
+/** Settings > Ads > Your ads: managing the ads folder (admin profiles) */
+export interface AdLibraryApi {
+  state(): Promise<AdLibraryState>;
+  /** upload one video in parts; `onProgress` gets 0..1; resolves once the server has every byte (it converts afterwards) */
+  importFile(file: Blob, name: string, onProgress?: (frac: number) => void, signal?: AbortSignal): Promise<AdJob>;
+  rename(id: string, name: string): Promise<void>;
+  remove(id: string): Promise<void>;
+  /** cancel an upload or dismiss a failed one */
+  dismiss(jobId: string): Promise<void>;
+}
 
 export interface PlaybackSession {
   /** the title's original language (TMDB original_language, ISO 639-1), when the BFF knows it: the client remembers it so the
@@ -1018,7 +1051,6 @@ export interface PlaybackSession {
   ephemeral?: boolean;
   /** a trailer / preview play: never counted against the profile's screen limit; reports only its stop */
   preview?: boolean;
-  lane?: Lane;
   /** what reaches the screen and speakers, in words, plus why */
   qualityPath?: QualityPath;
   /** the audio track the BFF chose (sent to Jellyfin as AudioStreamIndex) and why */
@@ -1166,6 +1198,9 @@ export interface Settings {
   /** retired 9 Dec 2026 (the original-language rule covers anime and foreign titles); old saved settings may still carry them */
   animeAudioLang?: string;
   animeSubtitleLang?: string;
+  /** Settings › Extra audio language: 'off' or a language code. New titles whose file lacks it get that language's audio from a second
+   *  copy, fetched and lined up in the background (server/src/pipeline/companions.ts) so it is in the audio menu before you press play */
+  extraAudioLang?: string;
   /** foreign-language films and shows: 'original' = the file's own audio with subtitles in your language */
   foreignFilms?: 'original' | 'default';
   /** per-title overrides of audio / subtitle language and quality, keyed by title id (shared/title-prefs.ts) */
@@ -1197,8 +1232,6 @@ export interface Settings {
   downloadAfterPlayHours?: number;
   /** MockSource only: simulated connection */
   mockLine: LineProfile;
-  /** retired 9 Dec 2026 (no Settings row, the player ignores it): the main lane already fetches the best version */
-  defaultLane: Lane;
   /** seasonal row ornaments, accents and the faint ambient backdrop (Halloween, Christmas …); default on */
   seasonalDecor?: boolean;
   /** your own ads (mp4s in the server's ads folder): off by default */
@@ -1209,6 +1242,8 @@ export interface Settings {
   adsPre?: number;
   /** a film or episode: one ad at a planned seam every N minutes (0 = never, -1 = automatic by running time). Not used on live TV */
   adsEvery?: number;
+  /** a film or episode: how many of your ads each break (before playing, at a seam) plays back to back, 1-3. Not used on live TV */
+  adsPerBreak?: number;
   /** Sports hub: followed teams ("nba:30"), shown first; and the league last viewed */
   favoriteTeams?: string[];
   lastLeague?: string;
@@ -1267,6 +1302,8 @@ export interface CinemaSource {
   getTheme(q: SearchQuery, signal?: AbortSignal): Promise<SearchPage>;
   /** admin only: the catalog coverage readout (Settings > About) */
   getCoverage(): Promise<CatalogCoverage>;
+  /** Settings > Stats: library counts, what can be watched on demand, this profile's watching */
+  getStats(): Promise<AppStats>;
   getSports(): Promise<SportsEvent[]>;
   /** Sports hub (round 21): a league's games / race / card on a day (YYYY-MM-DD, default today), its table, its headlines */
   getScoreboard(league: string, date?: string): Promise<Scoreboard>;
@@ -1282,6 +1319,8 @@ export interface CinemaSource {
   getF1Season(): Promise<F1Season>;
   /** your own ad videos (the server's ads folder); empty when there are none */
   getAds(): Promise<AdInfo[]>;
+  /** managing the ads folder from Settings (MockSource; the live source's comes from web/src/data/live/adLibraryApi.ts adLibraryFor) */
+  adLibrary?(): Promise<AdLibraryApi>;
   /** channels with their guide (default: from 30 min ago, 24 h) */
   /** `sports`: only the channels and airings that look like sport (the sports pages, game page and recorder), a fraction of the full guide */
   getLiveGuide(opts?: { hours?: number; sports?: boolean }): Promise<LiveChannel[]>;
@@ -1362,9 +1401,9 @@ export interface CinemaSource {
 
   /** Request (if needed) and resolve when playable. Emits pipeline steps. Returns a cancel function. */
   /** `background`: the player preparing the next episode — one episode only, never a season or a whole show */
-  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts?: { episodeId?: string; season?: number; lane?: Lane; background?: boolean }): () => void;
+  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts?: { episodeId?: string; season?: number; background?: boolean }): () => void;
 
-  startPlayback(titleId: string, opts?: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean; noDirect?: boolean; webEngine?: boolean }): Promise<PlaybackSession>;
+  startPlayback(titleId: string, opts?: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean; noDirect?: boolean; webEngine?: boolean }): Promise<PlaybackSession>;
   reportPlayback(session: PlaybackSession, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop'): Promise<void>;
   /** what the server holds as the resume point of an item (Settings > About diagnostics); absent in sources without a server */
   savedPosition?(itemId: string): Promise<import('./api').PositionInfo | undefined>;
@@ -1402,14 +1441,14 @@ export interface CinemaSource {
   remoteDevices(): Promise<RemoteDevice[]>;
   remoteCommand(deviceId: string, command: RemoteCommand, seekSec?: number): Promise<void>;
   /** hand playback over to another device (phone → TV, TV → Shield) */
-  handoff(deviceId: string, titleId: string, opts?: { episodeId?: string; startSec?: number; lane?: Lane }): Promise<void>;
+  handoff(deviceId: string, titleId: string, opts?: { episodeId?: string; startSec?: number }): Promise<void>;
   watchTogether(): WatchTogether;
 
 
   /** live: "Notify me when it's ready" (a BFF watch; in-app and Web Push) and its cancel (DELETE /api/notify/:id) */
   /** stop a pending fetch and keep nothing (Preparing screen "Cancel"); resolves with what was undone */
-  cancelPrepare?(title: TitleSummary, opts?: { lane?: Lane; episodeId?: string; season?: number }): Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }>;
-  notifyWhenReady?(title: TitleSummary, opts?: { lane?: Lane; season?: number; episodeId?: string }): Promise<'push' | 'in-app'>;
+  cancelPrepare?(title: TitleSummary, opts?: { episodeId?: string; season?: number }): Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }>;
+  notifyWhenReady?(title: TitleSummary, opts?: { season?: number; episodeId?: string }): Promise<'push' | 'in-app'>;
   cancelNotify?(titleId: string): Promise<void>;
 
   notifications(): AppNotification[];
@@ -1456,6 +1495,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultSubtitleLang: 'off',
   defaultAudioLang: 'en',
   originalLanguage: true,
+  extraAudioLang: 'off',
   prewarm: false,
   prepareNext: true,
   glass: 'auto',
@@ -1465,7 +1505,6 @@ export const DEFAULT_SETTINGS: Settings = {
   sportsWinProb: false,
   sportsView: DEFAULT_SPORTS_VIEW,
   mockLine: 'median',
-  defaultLane: 'now',
   seasonalDecor: true,
   downloadKeepDays: 14,
   downloadAfterPlayHours: 48,
@@ -1473,6 +1512,7 @@ export const DEFAULT_SETTINGS: Settings = {
   adsOverLive: true,
   adsPre: 1,
   adsEvery: 0,
+  // (adsPerBreak: unset = 1, see player/ads.ts adsPerBreak; left out here to keep the first-load bundle in budget)
 };
 
 /** server/src/ads/breaklog.ts: one declared ad-break span of the picture-based detector */

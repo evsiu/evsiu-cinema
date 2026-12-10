@@ -165,8 +165,6 @@ export interface QualityPath {
   decision: Decision;
   line: string;
   why: string[];
-  /** the UI offers "Request 4K version" (an 8K file on a 4K device: never transcoded without saying so) */
-  offer?: 'request-4k';
   /** a short warning shown on the quality-path line itself */
   warning?: string;
 }
@@ -219,27 +217,14 @@ export function describeQualityPath(src: SourceInfo, plan: PlaybackPlan, caps: M
       for (const r of plan.reasons) if (!['VideoRangeTypeNotSupported', 'VideoCodecNotSupported', 'VideoResolutionNotSupported'].includes(r)) why.push(REASON_TEXT[r]);
       why.push('Re-encoding video costs NAS CPU/GPU time and some picture quality; direct play is always tried first.');
   }
-  let offer: QualityPath['offer'];
   let warning: string | undefined;
   if (is8kOn4k(src.video.width, caps)) {
-    offer = 'request-4k';
     const screen = caps.video.maxWidth >= 3800 ? '4K' : 'HD';
     warning = `8K file on a ${screen} screen — the NAS is scaling it down`;
-    why.unshift(`This is an 8K file and this screen decodes at most ${screen}, so the NAS has to scale 8K down in real time. That is heavy work for the NAS (heavier still with HDR tone mapping) and shows nothing more on a ${screen} panel. Play the 4K version to play it directly.`);
+    why.unshift(`This is an 8K file and this screen decodes at most ${screen}, so the NAS has to scale 8K down in real time. That is heavy work for the NAS (heavier still with HDR tone mapping) and shows nothing more on a ${screen} panel.`);
   }
   if (caps.networkCapMbps && (src.bitrateMbps ?? 0) * 1.6 > caps.networkCapMbps * 0.8) why.push(`This TV's Ethernet port tops out around ${caps.networkCapMbps} Mbps; this file's peaks can exceed it, so use Wi-Fi 6 or an external player with gigabit for remuxes.`);
-  return { decision: plan.decision, line: warning ? `${line} · ⚠ ${warning}` : line, why, ...(offer ? { offer, warning } : {}) };
-}
-
-/**
- * "Play the 4K version instead" for an 8K file on a smaller screen (audit fix: it always navigated to lane=now, which
- * replays the same 8K file when that IS the Play-now version). Only a Best-quality (8K) play has a different
- * version to switch to — the Play-now lane, which plays or requests the regular 4K copy. On the Play-now lane the
- * server already picked the largest version this screen decodes, so there is no other version to offer.
- */
-export function fourKOffer(s: { titleId: string; lane?: 'now' | 'best'; qualityPath?: { offer?: string } }): { path: string } | null {
-  if (s.qualityPath?.offer !== 'request-4k' || s.lane !== 'best') return null;
-  return { path: `/play/${encodeURIComponent(s.titleId)}?lane=now` };
+  return { decision: plan.decision, line: warning ? `${line} · ⚠ ${warning}` : line, why, ...(warning ? { warning } : {}) };
 }
 
 /** transcode reasons that say nothing about the video stream itself (the video can still be copied) */

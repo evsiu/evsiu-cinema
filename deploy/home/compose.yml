@@ -269,10 +269,6 @@ services:
       RADARR_API_KEY: ${RADARR_API_KEY}
       SONARR_URL: http://sonarr:8989
       SONARR_API_KEY: ${SONARR_API_KEY}
-      RADARR_4K_URL: http://radarr-4k:7878
-      RADARR_4K_API_KEY: ${RADARR_4K_API_KEY}
-      SONARR_4K_URL: http://sonarr-4k:8989
-      SONARR_4K_API_KEY: ${SONARR_4K_API_KEY}
       PROWLARR_URL: http://prowlarr:9696
       PROWLARR_API_KEY: ${PROWLARR_API_KEY}
       ALTMOUNT_URL: http://altmount:8080
@@ -284,7 +280,6 @@ services:
       TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
       PREWARM_TAG_RADARR: ${PREWARM_TAG_RADARR:-}
       PREWARM_TAG_SONARR: ${PREWARM_TAG_SONARR:-}
-      LIBRARY_4K_PATHS: /mnt/media/movies-4k,/mnt/media/tv-4k
       JANITOR_ROOTS: /mnt/media/movies,/mnt/media/tv,/mnt/media/movies-4k,/mnt/media/tv-4k
       WARM_ROOTS: /mnt/remote
       RCLONE_MOUNT_ROOT: /mnt/remote/altmount

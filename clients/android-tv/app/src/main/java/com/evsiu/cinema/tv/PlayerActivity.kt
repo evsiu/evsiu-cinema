@@ -70,6 +70,7 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.evsiu.cinema.core.AdBox
 import com.evsiu.cinema.core.PlayIntent
+import com.evsiu.cinema.core.FrozenPicture
 import com.evsiu.cinema.core.AdCarry
 import com.evsiu.cinema.core.AdCues
 import com.evsiu.cinema.core.AdDecision
@@ -131,6 +132,10 @@ import com.evsiu.cinema.core.StallWatch
 import com.evsiu.cinema.core.SubtitleLook
 import com.evsiu.cinema.core.SubtitlePick
 import com.evsiu.cinema.core.SwipeAdjust
+import com.evsiu.cinema.core.PartyCommand
+import com.evsiu.cinema.core.PartyEcho
+import com.evsiu.cinema.core.PartyEvents
+import com.evsiu.cinema.core.PartyFeed
 import com.evsiu.cinema.core.TapTracker
 import com.evsiu.cinema.core.TransportRules
 import com.evsiu.cinema.core.UpNext
@@ -216,6 +221,15 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private lateinit var btnChUp: ImageButton
     private lateinit var btnChDown: ImageButton
     private lateinit var btnChapters: View
+    private lateinit var btnParty: View
+
+    // watch party (spec.party, core/Party.kt): the party runs in the web app behind this player; here it is applied and shown
+    private val partyEcho = PartyEcho()
+    private val partyFeed = PartyFeed()
+    private var partyStalled = false
+    private var partyPosAt = 0L
+    private var partyLines: LinearLayout? = null
+    private var partyPill: TextView? = null
     /** the Language button (audio + subtitles in one place, as the web bar) */
     private lateinit var btnSubs: View
     private lateinit var btnSpeed: View
@@ -381,6 +395,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     // recovery (core/Recovery.kt): decisions are pure, this activity carries them out
     private lateinit var recovery: RecoveryPolicy
     private var stallWatch = StallWatch()
+    private val frozenPicture = FrozenPicture()
     private var governor = QualityGovernor()
     private var goodSince = 0L
     private var lastSeekAt = 0L
@@ -437,6 +452,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             closing = true
             finish()
         }
+        if (spec.party && !isLive) startParty()
         initAds()
         if (isLive) startLive() else if (spec.resumePrompt && spec.startSec > 5) showResumePanel() else start(spec.startSec)
         ui.post(tick)
@@ -455,6 +471,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             trickLoader = TrickplayLoader({ tp.sheetUrl(it) }, { u -> base != null && ServerCheck.sameOrigin(base, u) }, { onTrickSheet() })
         }
         stallWatch = StallWatch()
+        frozenPicture.reset()
         governor = QualityGovernor()
         started = false
         stopSent = false
@@ -514,6 +531,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         btnChUp = findViewById(R.id.btn_chup)
         btnChDown = findViewById(R.id.btn_chdown)
         btnChapters = findViewById(R.id.btn_chapters)
+        btnParty = findViewById(R.id.btn_party)
         btnSubs = findViewById(R.id.btn_lang)
         moreRow = findViewById(R.id.more_row)
         btnSpeed = findViewById(R.id.btn_speed)
@@ -571,6 +589,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         btnChUp.setOnClickListener { zapPress(-1) }
         btnChDown.setOnClickListener { zapPress(1) }
         btnChapters.setOnClickListener { showChaptersPanel() }
+        btnParty.setOnClickListener { showReactions() }
         goLive.setOnClickListener { rejoinLive() }
         scrub.onTouchScrub = { ms, done -> touchScrub(ms, done) }
         if (touchUi) {
@@ -829,6 +848,15 @@ class PlayerActivity : TvActivity(), Player.Listener {
         buffering.visibility = if (playbackState == Player.STATE_BUFFERING || retryPending || tuning) View.VISIBLE else View.GONE
         updateSession()
         if (closing) return
+        if (spec.party && started && adRun == null) {
+            if (playbackState == Player.STATE_BUFFERING && !partyStalled) {
+                partyStalled = true
+                emitParty(PartyEvents.STALL)
+            } else if (playbackState == Player.STATE_READY && partyStalled) {
+                partyStalled = false
+                emitParty(PartyEvents.READY)
+            }
+        }
         // (a film's pre-roll holds the start: the picture only starts when the ad is over, see resumeAfterFilmAd)
         if (playbackState == Player.STATE_READY && !started && !preHold) markStarted()
         // a rebuffer the viewer felt (not the first load, not a seek they asked for): the quality governor's input
@@ -892,6 +920,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (closing) return
         // only a real pause (the viewer, the remote, the OS) shows the bar; a rebuffer leaves it as it is
         if (playWhenReady) scheduleHide() else setControls(true)
+        partyPlayIntent(playWhenReady)
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -906,10 +935,18 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (isPlaying) scheduleHide()
     }
 
+    /** the viewer pressed play or pause (or the party asked for it: then it is an echo and stays quiet) */
+    private fun partyPlayIntent(playWhenReady: Boolean) {
+        if (!spec.party || !started || closing || adRun != null || isLive) return
+        val act = if (playWhenReady) PartyEvents.PLAY else PartyEvents.PAUSE
+        if (!partyEcho.isEcho(act, positionSec(), SystemClock.elapsedRealtime())) emitParty(act)
+    }
+
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
             lastSeekAt = SystemClock.elapsedRealtime()
             audioHealth.restart()
+            if (spec.party && started && adRun == null && !isLive && !partyEcho.isEcho(PartyEvents.SEEK, newPosition.positionMs / 1000.0, lastSeekAt)) emitParty(PartyEvents.SEEK)
         }
         updateSession()
     }
@@ -1225,6 +1262,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun onTick() {
         val p = player ?: return
         val now = SystemClock.elapsedRealtime()
+        if (spec.party && partyLines != null) partyTick(now)
         val pos = p.currentPosition
         val dur = if (isLive) liveWindowMs(p) else if (p.duration > 0) p.duration else (spec.durationSec * 1000).roundToLong()
         if (isLive && dur > 0L) {
@@ -1304,6 +1342,18 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val watched = if (isLive) pos + livePeriodOffsetMs(p) else pos
         if (!retryPending && stallWatch.update(now, p.playWhenReady && (p.playbackState == Player.STATE_BUFFERING || p.playbackState == Player.STATE_READY), watched)) {
             handleFault(Fault(FaultKind.STALL))
+        }
+        // a frozen picture over running sound (core/FrozenPicture.kt): the position moves, so the watchdog above never sees it.
+        // Tunneled frames skip the decoder counters, so it stays off there.
+        val frames = if (prefs.tunneling && !isLive) null else p.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount.toLong() }
+        val framesDue = p.isPlaying && p.playbackState == Player.STATE_READY && adRun == null && now - lastSeekAt > 4000
+        when (frozenPicture.update(now, frames, pos, framesDue)) {
+            FrozenPicture.Step.RESEEK -> {
+                lastSeekAt = now
+                p.seekTo(pos)
+            }
+            FrozenPicture.Step.STALL -> if (!retryPending) handleFault(Fault(FaultKind.STALL))
+            FrozenPicture.Step.NONE -> Unit
         }
         if (p.isPlaying) {
             if (goodSince == 0L) goodSince = now else if (now - goodSince >= RecoveryOptions().healthyMs) {
@@ -1654,7 +1704,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (playlist === adPlaylist) return
         adPlaylist = playlist
         // a bare-CUE-OUT break whose first segment slid out of the window carries no tag any more: it still runs until its bound
-        val carry = if (adRun != null && !adTagFrag) AdCarry(adTagHardEndAbs - livePeriodOffsetMs(p)) else null
+        val carry = if (adRun != null && !adTagFrag) livePeriodOffsetMs(p).let { off -> AdCarry(adTagHardEndAbs - off, adTagStartAbs - off) } else null
         adSpans = AdCues.spans(playlist.tags, carry)
     }
 
@@ -1713,7 +1763,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     /** the next mid-roll's ad is chosen now and loaded (paused) into the ad player, so it starts the moment the picture reaches the seam */
     private fun prefetchVodAd(cfg: AdsSpec) {
-        val run = AdRun(cfg.list, PlayerHub.adMemory.lastShown, AdKind.MID)
+        val run = AdRun(cfg.list, PlayerHub.adMemory.lastShown, AdKind.MID, count = cfg.perBreak)
         vodPrefetch = run
         val a = run.current ?: return
         val base = prefs.server
@@ -1732,7 +1782,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (adRun != null || closing) return false
         val ahead = vodPrefetch
         vodPrefetch = null
-        val run = if (ahead != null && ahead.kind == kind) ahead else AdRun(cfg.list, PlayerHub.adMemory.lastShown, kind)
+        val run = if (ahead != null && ahead.kind == kind) ahead else AdRun(cfg.list, PlayerHub.adMemory.lastShown, kind, count = cfg.perBreak)
         if (run.empty()) return false
         adRun = run
         adSpan = null
@@ -1750,8 +1800,14 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val cfg = adsCfg ?: return
         val p = player ?: return
         if (adRun != null || closing || tuning) return
-        val run = AdRun(cfg.list, PlayerHub.adMemory.lastShown)
-        if (run.empty()) return
+        // the time left in the channel's break, when it says how long it runs: only ads that fit are played
+        val left = span?.announcedEndMs?.let { (it - p.currentPosition) / 1000.0 }
+        val run = AdRun(cfg.list, PlayerHub.adMemory.lastShown, leftSec = left)
+        if (run.empty()) {
+            // no ad fits a break this short (or the folder is empty): the channel's own break plays as it is, and is not tried again
+            if (span != null) adIgnoreAbsStart = span.startMs + livePeriodOffsetMs(p)
+            return
+        }
         adRun = run
         adSpan = span
         if (span != null) {
@@ -1774,6 +1830,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     /** show the ad layer and start the first ad; [announcedSec] = how long the channel says its break lasts (picks the sports formats) */
     private fun openAdLayer(run: AdRun, announcedSec: Double?) {
         adBarShown = -1
+        showAdHold(false)
         adKind = run.kind
         // the channel's own ad window and marks: start where they were last time (only a window two measurements agreed on is remembered)
         val geo = if (run.kind == AdKind.LIVE) AdGeo.parse(prefs.adGeo(spec.itemId)) else null
@@ -1892,7 +1949,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun onAdAdvanced() {
         val run = adRun ?: return
         val ap = adPlayer ?: return
-        if (run.next() != AdRun.Step.PLAY) return endAdBreak()
+        // (the player already plays the queued ad: it is the current one whatever is left)
+        if (run.next(liveLeftSec(), keepAhead = true) != AdRun.Step.PLAY) return endAdBreak()
         run.current?.let { PlayerHub.adMemory.lastShown = it.id }
         val base = prefs.server
         val up = AdPrefetch.missing(ap.mediaItemCount - ap.currentMediaItemIndex - 1, run.upcoming)
@@ -1903,12 +1961,37 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     private fun onAdEnded() {
         val run = adRun ?: return
-        if (run.next() == AdRun.Step.PLAY) playAd(run) else endAdBreak()
+        when (run.next(liveLeftSec())) {
+            AdRun.Step.PLAY -> playAd(run)
+            AdRun.Step.HOLD -> showAdHold(true)
+            AdRun.Step.DONE -> endAdBreak()
+        }
     }
 
     private fun onAdFailed() {
         val run = adRun ?: return
-        if (run.failed() == AdRun.Step.PLAY) playAd(run) else endAdBreak()
+        when (run.failed(liveLeftSec())) {
+            AdRun.Step.PLAY -> playAd(run)
+            AdRun.Step.HOLD -> showAdHold(true)
+            AdRun.Step.DONE -> endAdBreak()
+        }
+    }
+
+    /** the time left (s) in the channel's break, when it says how long it runs (null: a film's break, or no length) */
+    private fun liveLeftSec(): Double? {
+        val p = player ?: return null
+        return adSpan?.announcedEndMs?.let { (it - p.currentPosition) / 1000.0 }
+    }
+
+    /**
+     * The last seconds of a live break that no ad fits: the ad's last frame stays up, dimmed, the tag goes and "Back to live in 0:0x" shows
+     * (never the channel's own ad, and nothing is cut); the channel is back the moment its break ends ([endAdBreak]).
+     */
+    private fun showAdHold(on: Boolean) {
+        adView.alpha = if (on) 0.55f else 1f
+        adTag.visibility = if (on) View.GONE else View.VISIBLE
+        adBar.visibility = if (on) View.INVISIBLE else View.VISIBLE
+        if (on) adFoot.visibility = View.VISIBLE
     }
 
     /** a film's or episode's ad is skipped (OK / Enter / Play after 5 s, or the button) */
@@ -2059,6 +2142,17 @@ class PlayerActivity : TvActivity(), Player.Listener {
     /** the tag ("Ad · 0:06"), the line at the bottom (not in a window), the progress hairline, Skip ad (films), and the sports parts */
     private fun updateAdHud(p: ExoPlayer) {
         val run = adRun ?: return
+        if (run.holding) {
+            // the channel moved its end later: an ad fits again
+            if (run.resume(liveLeftSec()) == AdRun.Step.PLAY) {
+                showAdHold(false)
+                playAd(run)
+            } else {
+                val foot = run.footer(adSpan?.announcedEndMs?.let { it - p.currentPosition })
+                if (adFoot.text.toString() != foot) adFoot.text = foot
+                return
+            }
+        }
         val ap = adPlayer
         val d = ap?.duration ?: C.TIME_UNSET
         val dur = if (d == C.TIME_UNSET || d <= 0L) 0L else d
@@ -2359,6 +2453,121 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     // ---------------------------------------------------------------- panels (resume, subtitles, audio, info)
 
+    // ---------------------------------------------------------------- watch party (core/Party.kt)
+
+    private fun startParty() {
+        val d = resources.displayMetrics.density
+        val ink = getColor(R.color.ink)
+        val lines = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).also {
+                it.marginStart = (40 * d).toInt()
+                it.bottomMargin = (190 * d).toInt()
+            }
+        }
+        val pill = TextView(this).apply {
+            setTextColor(ink)
+            textSize = 15f
+            setBackgroundResource(R.drawable.glass_panel)
+            setPadding((14 * d).toInt(), (6 * d).toInt(), (14 * d).toInt(), (6 * d).toInt())
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).also {
+                it.topMargin = (28 * d).toInt()
+                it.marginEnd = (40 * d).toInt()
+            }
+            visibility = View.GONE
+        }
+        root.addView(lines)
+        root.addView(pill)
+        partyLines = lines
+        partyPill = pill
+        btnParty.visibility = View.VISIBLE
+        PlayerHub.party = { onPartyCommand(it) }
+    }
+
+    private fun emitParty(act: String, emoji: String? = null) {
+        partyPosAt = SystemClock.elapsedRealtime()
+        PlayerHub.emit(PartyEvents.json(spec.playSessionId, act, positionSec(), player?.playWhenReady == true, emoji))
+    }
+
+    private fun partyTick(now: Long) {
+        if (started && now - partyPosAt >= PartyEvents.POS_EVERY_MS) emitParty(PartyEvents.POS)
+        // lines fade out after a while: redraw only when the visible set changed
+        if ((partyLines?.childCount ?: 0) != partyFeed.visible(now).size) renderPartyLines(now)
+    }
+
+    /** the party's commands; each change it causes is noted so that it is not reported back as the viewer's own */
+    private fun onPartyCommand(json: String) {
+        val p = player ?: return
+        if (closing || adRun != null) return
+        val now = SystemClock.elapsedRealtime()
+        when (val c = PartyCommand.parse(json) ?: return) {
+            is PartyCommand.Play -> {
+                partySeek(c.sec, now)
+                if (!p.playWhenReady) {
+                    partyEcho.applied(PartyEvents.PLAY, null, now)
+                    resumePlayback()
+                }
+            }
+            is PartyCommand.Pause -> {
+                if (p.playWhenReady) {
+                    partyEcho.applied(PartyEvents.PAUSE, null, now)
+                    p.pause()
+                }
+                partySeek(c.sec, now)
+            }
+            is PartyCommand.Seek -> partySeek(c.sec, now)
+            is PartyCommand.Line -> {
+                partyFeed.add(c, now)
+                renderPartyLines(now)
+            }
+            is PartyCommand.Status -> {
+                partyPill?.text = c.text
+                partyPill?.visibility = if (c.text.isEmpty()) View.GONE else View.VISIBLE
+            }
+            PartyCommand.End -> {
+                partyFeed.clear()
+                renderPartyLines(now)
+                partyPill?.visibility = View.GONE
+                btnParty.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun partySeek(sec: Double?, now: Long) {
+        if (sec == null || Math.abs(positionSec() - sec) <= 1.0) return
+        partyEcho.applied(PartyEvents.SEEK, sec, now)
+        seekTo((sec * 1000).roundToLong())
+    }
+
+    /** plain TextViews: chat text is never read as markup */
+    private fun renderPartyLines(now: Long) {
+        val box = partyLines ?: return
+        box.removeAllViews()
+        val d = resources.displayMetrics.density
+        val ink = getColor(R.color.ink)
+        for (l in partyFeed.visible(now)) {
+            box.addView(TextView(this).apply {
+                text = if (l.sys) l.text else "${l.name}   ${l.text}"
+                setTextColor(ink)
+                textSize = 17f
+                alpha = if (l.sys) 0.72f else 1f
+                if (l.sys) setTypeface(typeface, Typeface.ITALIC)
+                maxWidth = (520 * d).toInt()
+                setShadowLayer(6 * d, 0f, 1 * d, 0x8C000000.toInt())
+                setPadding(0, (3 * d).toInt(), 0, (3 * d).toInt())
+            })
+        }
+    }
+
+    private fun showReactions() {
+        showPanel(getString(R.string.party_react), PartyEvents.REACTIONS.map { e ->
+            e to {
+                hidePanel()
+                emitParty(PartyEvents.REACT, e)
+            }
+        })
+    }
+
     private fun showPanel(title: String, items: List<Pair<String, () -> Unit>>, selected: Int = 0) {
         panelTitle.text = title
         panelItems.removeAllViews()
@@ -2452,15 +2661,55 @@ class PlayerActivity : TvActivity(), Player.Listener {
         showPanel(getString(R.string.subtitles), items, 1 + tracks.indexOfFirst { it.index == subtitleIndex }.coerceAtLeast(-1))
     }
 
+    /**
+     * Another audio track of the playing file, in place. The new track's samples start where the extractor has read to (up to the
+     * whole forward buffer ahead), so on its own the switch left seconds of silence, and with tunneling or passthrough (a new sink
+     * format) the sound could come back out of step with the picture (9 Dec, Spider-Verse on the Fire TV). Seeking to the current
+     * position right after the reselection flushes both renderers and restarts them together on the new track: a short rebuffer
+     * from the cache, then picture and sound in sync.
+     */
+    private fun switchAudioTrack(p: ExoPlayer, g: Tracks.Group) {
+        val at = p.currentPosition
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
+        p.seekTo(at)
+    }
+
+    /**
+     * A transcode / remux carries only the audio track the server was asked for, so the other languages of the file are not in the
+     * stream: picking one asks the web app for a new session with that track at this position (handed straight back here). Same as
+     * the web player's audio switch on a single-audio stream. Null when the stream itself carries every language.
+     */
+    private fun sessionAudioItems(streamGroups: Int): List<Pair<String, () -> Unit>>? {
+        if (!spec.isHls || isLive) return null
+        val offer = spec.audioTracks.filter { !it.dup }
+        if (offer.size < 2 || streamGroups >= offer.size) return null
+        val playing = spec.audioIndex
+        return offer.map { t ->
+            val label = if (t.index == playing) "✓ ${t.label}" else t.label
+            label to {
+                hidePanel()
+                if (t.index != playing && !closing) {
+                    // not a fault: the web app starts the new session at this spot with this track and hands it back
+                    emit(PlayerEvents.ERROR, linkedMapOf("message" to "audio switch", "code" to "AUDIO_SWITCH", "recover" to "resession", "audioIndex" to t.index))
+                    close()
+                }
+            }
+        }
+    }
+
     private fun showAudioPanel() {
         val p = player ?: return
         // only tracks this device can play (decode or pass through to the soundbar): a DTS / TrueHD track the sink can't take is left out
         val groups = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
+        sessionAudioItems(groups.size)?.let { items ->
+            showPanel(getString(R.string.audio), items, spec.audioTracks.filter { !it.dup }.indexOfFirst { it.index == spec.audioIndex }.coerceAtLeast(0))
+            return
+        }
         val items = groups.map { g ->
             val f = g.getTrackFormat(0)
             val label = listOfNotNull(f.label, f.language?.uppercase(), AudioPick.codecName(f.sampleMimeType), AudioPick.channelLabel(f.channelCount)).distinct().joinToString(" · ")
             label to {
-                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
+                if (!g.isSelected) switchAudioTrack(p, g)
                 hidePanel()
             }
         }
@@ -3006,7 +3255,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 scrub.scrubMs = null
                 updateTrick(null)
             }
-            controls.visibility == View.VISIBLE && player?.isPlaying == true -> setControls(false)
+            // a visible bar always goes first (paused or rebuffering too): Back hides it, the next Back leaves
+            controls.visibility == View.VISIBLE -> {
+                ui.removeCallbacks(hide)
+                setControls(false)
+            }
             else -> close()
         }
     }
@@ -3033,6 +3286,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (mine) {
             PlayerHub.closeQuietly = null
             PlayerHub.liveUpdate = null
+            PlayerHub.party = null
         }
         releaseAds()
         trickLoader?.close()

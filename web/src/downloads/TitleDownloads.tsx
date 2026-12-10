@@ -59,7 +59,7 @@ function fetchToNas(source: CinemaSource, t: TitleDetail, episodeId?: string): P
       if (settled) return;
       if (ev.step === 'ready') (settled = true), cancel?.(), res();
       else if (ev.step === 'failed') (settled = true), cancel?.(), rej(new Error(ev.message || 'Couldn’t find a copy to download'));
-    }, { episodeId, lane: 'now' });
+    }, { episodeId });
     if (settled) cancel();
   });
 }

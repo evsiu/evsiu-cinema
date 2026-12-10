@@ -77,7 +77,8 @@ body .sx2.ev .ev-bout > em { font-family: var(--font-ui); font-size: 1rem; }
 body .sx2.ev .ev-bout.k-in > em { background: var(--st-live); color: #fff; padding: 0.2rem 0.8rem; border-radius: 999px; }
 
 /* ---------- tennis: the set table is the scoreboard (Barlow numerals), cutouts flank it ---------- */
-body .sx2.ev .ev-fo { grid-template-columns: minmax(0, 1fr) minmax(14rem, auto) minmax(0, 1fr); }
+/* wide screens only: on phones sports-b5's two-column face-off (scores on their own row) applies; this rule used to override it, squeezing one name to 0 px */
+@media (min-width: 861px) { body .sx2.ev .ev-fo { grid-template-columns: minmax(0, 1fr) minmax(14rem, auto) minmax(0, 1fr); } }
 body .sx2.ev .ev-fo-sets { font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 5rem; line-height: 1; letter-spacing: 0.08em; gap: 0.4rem; }
 body .sx2.ev .ev-fo-sets small { font-family: var(--font-ui); font-size: max(14px, 1.1rem); letter-spacing: 0.1em; }
 body .sx2.ev .ev-fo-name b { font-family: var(--font-display); font-weight: 300; font-size: 2.6rem; }
@@ -86,6 +87,8 @@ body .sx2.ev .ev-fo-side .st-cut.face { width: 17rem !important; height: 21rem !
 body .sx2.ev .ev-fo-side .ap-cutout { height: 22rem; }
 html.layout-tv body .sx2.ev .ev-fo-name b { font-size: 2.8rem; }
 
+/* the 3-column face-off (14rem middle) kept its columns under sports-b5's 2-column phone layout: long names ran into each other */
+@media (max-width: 860px) { body .sx2.ev .ev-fo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 @media (max-width: 960px) {
   body .sx2.ev .lm-title h1 { font-size: 3rem; }
   body .sx2.ev .ev-corner b { font-size: 1.5rem; }
@@ -94,7 +97,7 @@ html.layout-tv body .sx2.ev .ev-fo-name b { font-size: 2.8rem; }
   body .sx2.ev .ev-corner .ap-cutout { height: 10rem; }
   body .sx2.ev .ev-vsmark { font-size: 2.4rem; }
   body .sx2.ev .ev-fo-sets { font-size: 2.6rem; }
-  body .sx2.ev .ev-fo-name b { font-size: 1.4rem; }
+  body .sx2.ev .ev-fo-name b { font-size: 1.4rem; min-width: 0; overflow-wrap: anywhere; }
   body .sx2.ev .ev-fo-side .st-cut.face { width: 8rem !important; height: 10rem !important; }
   body .sx2.ev .ev-fo-side .ap-cutout { height: 10rem; }
 }
@@ -164,3 +167,14 @@ body .sx2.f1p .f1h-title p { margin-top: 0.7rem; }
 
 @media (max-width: 760px) { body .sx2 .ck-live-inn b.ck-live-score, body .sx2 .ck-inn b { font-size: 1.8rem; } body .sx2 .ck-live-inn { grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; } } /* a 3rem score ran into the team name at 390px */
 @media (max-width: 420px) { body .sx2 .ck-live-inn { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; } body .sx2 .ck-live-inn b.ck-live-score { text-align: left; } } /* 360px: a long innings score ("288 & 143/4 (38)") still ran into the name: the score goes under it */
+
+/* phones: the two athletes side by side, the middle (sets / start time) on its own row under them. Three columns left each name
+   about 60 px on a 360 px screen (the tennis middle keeps 14rem), so "F. Oyelaran" ran into "M. Halvorsen". */
+@media (max-width: 860px) {
+  body .sx2.ev .ev-fo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 0.75rem; }
+  body .sx2.ev .ev-fo-side.l { grid-column: 1; grid-row: 1; }
+  body .sx2.ev .ev-fo-side.r { grid-column: 2; grid-row: 1; }
+  body .sx2.ev .ev-fo-mid { grid-column: 1 / -1; grid-row: 2; }
+  body .sx2.ev .ev-fo-name { flex-wrap: wrap; justify-content: center; }
+  body .sx2.ev .ev-fo-name b { min-width: 0; overflow-wrap: anywhere; }
+}

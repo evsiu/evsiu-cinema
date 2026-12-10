@@ -597,7 +597,6 @@ services:
       JANITOR_UNSTARTED_H: "24"
       JANITOR_IDLE_H: "12"
       JANITOR_ROOTS: /media/movies,/media/tv
-      LIBRARY_4K_PATHS: /mnt/media/movies-4k,/mnt/media/tv-4k
       WARM_ROOTS: /mnt/remote
       WARM_MAX_JOBS: "2"
       VFS_CACHE_MAX_GB: ${VFS_CACHE_MAX_GB:-200}

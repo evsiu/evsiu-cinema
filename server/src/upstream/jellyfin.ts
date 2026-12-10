@@ -192,12 +192,6 @@ export class JellyfinAdapter {
     });
   }
 
-  async latest(token: string, userId: string, limit = 24): Promise<BaseItemDto[]> {
-    // a few extra: recordings / sports items are dropped afterwards and must not shorten the row
-    const r = await getLibraryApi(this.api(token)).getLatestMedia({ userId, limit: limit + 12, fields: LIST_FIELDS, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], enableUserData: true, groupItems: true });
-    return (await this.catalogOnly(r.data)).slice(0, limit);
-  }
-
   favorites(token: string, userId: string): Promise<BaseItemDto[]> {
     return this.inflight.run(`favs:${token}:${userId}`, async () => {
       const r = await getLibraryApi(this.api(token)).getItems({ userId, isFavorite: true, recursive: true, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], fields: LIST_FIELDS, enableUserData: true, sortBy: [ItemSortBy.DateCreated], sortOrder: [SortOrder.Descending] });
@@ -493,6 +487,32 @@ export class JellyfinAdapter {
   /** POST /UserItems/{itemId}/UserData — write the ledger's state into Jellyfin (every client then sees it) */
   async writeUserData(token: string, userId: string, itemId: string, d: UpdateUserItemDataDto): Promise<UserItemDataDto> {
     return (await getUserDataApi(this.api(token)).updateItemUserData({ itemId, userId, updateUserItemDataDto: d })).data;
+  }
+
+  /**
+   * Who stopped each item since `sinceMs`, from Jellyfin's activity log ("<user> has finished playing <item> on <client>"): per item id,
+   * how many stops came through this app ("evsiu Media") and how many through any other client. Server API key; undefined when the log
+   * can't be read (the caller then keeps its old rule).
+   */
+  async playbackStops(sinceMs: number, limit = 2000): Promise<Map<string, { app: number; other: number }> | undefined> {
+    if (!this.cfg.jellyfinApiKey) return undefined;
+    try {
+      const r = await this.http.get<{ Items?: { ItemId?: string | null; Type?: string; Name?: string }[] }>(`${this.cfg.jellyfinUrl.replace(/\/$/, '')}/System/ActivityLog/Entries`, {
+        params: { minDate: new Date(sinceMs).toISOString(), hasUserId: true, limit }, headers: { Authorization: this.authHeader(this.cfg.jellyfinApiKey) }, timeout: 8000,
+      });
+      const out = new Map<string, { app: number; other: number }>();
+      for (const e of r.data.Items ?? []) {
+        if (!e.ItemId || !/PlaybackStopped$/.test(e.Type ?? '')) continue;
+        const id = e.ItemId.replace(/-/g, '').toLowerCase();
+        const c = out.get(id) ?? { app: 0, other: 0 };
+        if (/ on evsiu Media$/.test(e.Name ?? '')) c.app++;
+        else c.other++;
+        out.set(id, c);
+      }
+      return out;
+    } catch {
+      return undefined;
+    }
   }
 
   /** a user's resumable or played movies/episodes (ledger import on login) */

@@ -78,6 +78,8 @@ export class FakeNntp {
   peak = 0;
   connections = 0;
   statCount = 0;
+  /** answer each "430 missing" STAT this many ms late (a real provider is slow to say no), answers stay in order per socket */
+  missingDelayMs = 0;
   commands: string[] = [];
   private server!: net.Server;
   port = 0;
@@ -109,6 +111,7 @@ export class FakeNntp {
       let buf = '';
       let authed = !this.user;
       let userSeen = '';
+      let chain: Promise<unknown> = Promise.resolve();
       sock.on('data', (d) => {
         buf += d.toString('latin1');
         let i: number;
@@ -141,8 +144,9 @@ export class FakeNntp {
               sock.destroy();
               return;
             }
-            if (this.statTrouble.has(id)) sock.write('400 service temporarily unavailable\r\n');
-            else sock.write(this.articles.has(id) ? `223 0 <${id}>\r\n` : `430 no such article\r\n`);
+            const reply = this.statTrouble.has(id) ? '400 service temporarily unavailable\r\n' : this.articles.has(id) ? `223 0 <${id}>\r\n` : `430 no such article\r\n`;
+            const late = this.missingDelayMs > 0 && reply.startsWith('430') ? this.missingDelayMs : 0;
+            chain = chain.then(() => (late ? new Promise((r) => setTimeout(r, late)) : undefined)).then(() => { if (!sock.destroyed) sock.write(reply); });
           } else if (cmd === 'BODY' || cmd === 'HEAD') {
             const a = this.articles.get(id);
             if (!a) sock.write('430 no such article\r\n');

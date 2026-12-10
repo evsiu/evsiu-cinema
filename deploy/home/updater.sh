@@ -145,7 +145,19 @@ rollback() {
 check() { # check [force]
   cur=$(envget EVSIU_VERSION)
   tag=$(latest_tag)
-  [ -n "$tag" ] || { log "no release found (offline?)"; return 0; }
+  if [ -z "$tag" ]; then
+    # say why on Settings > Setup when it is something the owner can fix (a private copy's key expired or was removed)
+    if [ -n "$TOKEN" ] && ! wget -q -O /dev/null --header "Authorization: token $TOKEN" "https://api.github.com/repos/$REPO" 2>/dev/null \
+      && wget -q -O /dev/null https://api.github.com 2>/dev/null; then
+      log "GitHub refused the key (expired, or no longer invited)"
+      status "${cur:-}" "" false "${cur:-}" "" "GitHub key refused: make a new one (SELF-HOSTING.md)"
+    else
+      log "no release found (offline, or none published yet)"
+    fi
+    return 0
+  fi
+  # the key works again: forget the old "key refused"
+  grep -q 'GitHub key refused' "$STATUS_DIR/last.json" 2>/dev/null && rm -f "$STATUS_DIR/last.json"
   status "${cur:-}" "$tag"
   if [ -n "$cur" ] && ! newer "$tag" "$cur"; then return 0; fi
   auto_on || { log "$tag available; automatic updates are off"; return 0; }

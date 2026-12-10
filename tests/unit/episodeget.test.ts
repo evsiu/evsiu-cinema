@@ -49,7 +49,7 @@ describe('episode resolution: anime and foreign titles', () => {
   it('anime: TMDB S1E13 is TVDB S2E1 in Sonarr, found by absolute number and only that episode is monitored', async () => {
     const w: World = { series: [{ id: 1, tvdbId: 100, seriesType: 'anime', title: 'Shingeki' }], lookup: [], episodes: [ep(10, 1, 12, 12), ep(11, 2, 1, 13), ep(12, 2, 2, 14)] };
     const { g, calls } = fake(w);
-    const r = await g.getEpisode(100, 1, 13, 'now', 13);
+    const r = await g.getEpisode(100, 1, 13, 13);
     expect(r.episodeId).toBe(11);
     expect(calls).toContain('PUT /api/v3/episode/monitor');
   });
@@ -57,14 +57,14 @@ describe('episode resolution: anime and foreign titles', () => {
   it('without an absolute number (or a non-anime series) a miss is still a 404', async () => {
     const w: World = { series: [{ id: 1, tvdbId: 100, seriesType: 'anime' }, { id: 2, tvdbId: 200, seriesType: 'standard' }], lookup: [], episodes: [ep(11, 2, 1, 13)] };
     const { g } = fake(w);
-    await expect(g.getEpisode(100, 1, 13, 'now')).rejects.toMatchObject({ status: 404 });
-    await expect(g.getEpisode(200, 1, 13, 'now', 13)).rejects.toMatchObject({ status: 404 });
+    await expect(g.getEpisode(100, 1, 13)).rejects.toMatchObject({ status: 404 });
+    await expect(g.getEpisode(200, 1, 13, 13)).rejects.toMatchObject({ status: 404 });
   });
 
   it('a series Sonarr left unmonitored is switched on before the push / search (9 Dec, Frieren: "Series is not monitored" refused the known-good release)', async () => {
     const w: World = { series: [{ id: 1, tvdbId: 100, seriesType: 'anime', monitored: false, monitorNewItems: 'none', seasons: [{ seasonNumber: 1, monitored: false }] }], lookup: [], episodes: [ep(10, 1, 1, 1)] };
     const { g, calls } = fake(w);
-    await g.getEpisode(100, 1, 1, 'now', 1);
+    await g.getEpisode(100, 1, 1, 1);
     expect(calls).toContain('PUT /api/v3/series/1');
     expect(w.series[0]).toMatchObject({ monitored: true, monitorNewItems: 'none', seasons: [{ seasonNumber: 1, monitored: false }] });
     // the PUT comes before the search
@@ -72,14 +72,14 @@ describe('episode resolution: anime and foreign titles', () => {
     // already monitored: no write
     const w2: World = { series: [{ id: 1, tvdbId: 100, monitored: true }], lookup: [], episodes: [ep(10, 1, 1)] };
     const f2 = fake(w2);
-    await f2.g.getEpisode(100, 1, 1, 'now');
+    await f2.g.getEpisode(100, 1, 1);
     expect(f2.calls).not.toContain('PUT /api/v3/series/1');
   });
 
   it('a standard series is unchanged: exact season/episode, one episode query', async () => {
     const w: World = { series: [{ id: 1, tvdbId: 100, seriesType: 'standard' }], lookup: [], episodes: [ep(10, 1, 2)] };
     const { g, calls } = fake(w);
-    expect((await g.getEpisode(100, 1, 2, 'now', 2)).episodeId).toBe(10);
+    expect((await g.getEpisode(100, 1, 2, 2)).episodeId).toBe(10);
     expect(calls.filter((c) => c.startsWith('GET /api/v3/episode'))).toHaveLength(1);
   });
 

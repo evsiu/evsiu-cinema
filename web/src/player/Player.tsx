@@ -2,17 +2,19 @@ import { disablePlatformAudio } from '../quality/detect';
 import { clockMarks, clockRenders } from './clockTick';
 import { useMediaSession } from './mediaSession';
 import { AdBreak } from './AdBreak';
+import { adsPerBreak, pickFit, playableAds } from './ads';
 import { bestAudio, type AudioRendition } from './audioPick';
 import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
 import { AdMemory, breakTick, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
 import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
 import { isSportsLive } from '../../../shared/sports-ads';
-import { effectivePrefs, ORIGINAL_AUDIO, startSubtitleTrack, subtitleLangFor, withTitlePref } from '../../../shared/title-prefs';
+import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref, yourLanguage } from '../../../shared/title-prefs';
+import { startSubtitleTrack, subtitleLangFor } from '../../../shared/subtitle-pick';
 import { lang2, lang3 } from '../../../shared/quality/audio';
-import { enableNativeAudio, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
+import { enableNativeAudio, hlsJsAudioOrdinal, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
 import { readVolume } from './watchControls';
 import type Hls from 'hls.js';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { usePlayRoute } from './PlayDock';
 import { isPlayable } from '../../../shared/availability';
@@ -20,12 +22,13 @@ import { audioEffectsAvailable } from '../../../shared/quality/caps';
 
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
 import { positionTrusted } from '../../../shared/resume-guard';
-import type { AdInfo, Lane, LiveChannel, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
+import type { AdInfo, LiveChannel, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
 import { attachAss, attachCueWindows, attachPgs, attachVttOverlay, cueTrackFor, setCueLift, type Dispose } from './subs';
 import { guardTextTracks } from './trackGuard';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
 import { Art, CoonleyRing, GlassLoader, Modal } from '../components/ui';
+import '../styles/player-stage.css';
 import { getTitleCached, invalidateTitles } from '../data/prefetch';
 import { classifyKey, decideKey } from './playerKeys';
 import { readKeyEnv } from './playerFocus';
@@ -42,8 +45,11 @@ import { resolveEpisodeAhead, resolveItemAhead } from '../data/resolve';
 import { currentLinkMbps, liveHlsConfig } from './liveStart';
 import { linkSampler } from '../data/link';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
+import { partyHub } from '../party/session';
+import { isTvClient } from '../art/loader';
+import { PartyChat, usePartyView } from '../party/PartyChat';
+import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';
-import { fourKOffer } from '../../../shared/quality/path';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
 import { handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, vodAdsActive, type NativeHandoffOpts } from '../native/bridge';
 import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
@@ -61,7 +67,9 @@ import { QualityGovernor, levelLabel } from './qualityGovernor';
 import { fetchEpisodeId, nextPrewarmDue } from '../../../shared/prewarm';
 import { PlayerVenue } from './PlayerVenue';
 import { hoverNone, pictureClick, toggleFullscreen } from './pictureClick';
+import '../styles/player-freeze.css';
 import '../styles/player-browser.css';
+import '../styles/party.css';
 import { useTitleLoaderPalette } from '../fx/useTitleLoaderPalette';
 import { behindOf, type Behind } from '../fx/loaderPalette';
 import type { FxInput } from '../fx/swarmFx';
@@ -69,7 +77,7 @@ import type { FxInput } from '../fx/swarmFx';
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;
 
-type Phase = 'loading' | 'preparing' | 'measuring' | 'smart' | 'buffering' | 'resume' | 'playing' | 'error';
+type Phase = 'loading' | 'preparing' | 'smart' | 'buffering' | 'resume' | 'playing' | 'error';
 
 const w = window as unknown as Record<string, unknown>;
 
@@ -101,10 +109,9 @@ export default function PlayerPage() {
     if (!flow) autoplayStreak = 0;
   }, [id, episodeId, flow]);
   const extra = qs.get('extra') ?? (qs.get('event') ? 'event' : qs.get('channel') ? 'live' : undefined);
-  const { source, settings, toast } = useApp();
-  // the main lane already fetches the best version there is (4K first, no quality traded for speed), so a play
-  // uses it unless a link names a lane; the old "Default version" setting is gone and a stored 'best' is ignored
-  const lane: Lane = qs.get('lane') === 'best' ? 'best' : 'now';
+  const { source, settings, setSettings, toast } = useApp();
+  const outerSettings = useRef(settings);
+  outerSettings.current = settings;
   const nav = dock ? dock.nav : rnav;
   const [phase, setPhase] = useState<Phase>('loading');
   const [title, setTitle] = useState<TitleDetail | null>(null);
@@ -142,8 +149,10 @@ export default function PlayerPage() {
   const resessioning = useRef(false);
   /** the last picture of a session being replaced by a recovery restart; read once by the next VideoPlayer as it mounts */
   const carryStill = useRef<Still | null>(null);
+  /** the replaced session was paused (an audio switch while paused): the next VideoPlayer opens paused on that frame */
+  const carryPaused = useRef(false);
   // the new VideoPlayer has read it while rendering: the next session (an audio or quality switch) starts without it
-  useEffect(() => void (carryStill.current = null), [session?.playSessionId]);
+  useEffect(() => void ((carryStill.current = null), (carryPaused.current = false)), [session?.playSessionId]);
   const avcOnly = useRef(false);
   const policyFor = (protocol: 'hls' | 'direct'): RecoveryPolicy => {
     const opts: RecoveryOptions = { ...DEFAULT_RECOVERY, ...((w.__evsiuRecoveryOpts as Partial<RecoveryOptions> | undefined) ?? {}) };
@@ -166,9 +175,15 @@ export default function PlayerPage() {
     const opts: NativeHandoffOpts = {
       askResume: !restart && !flow && (settings.askResume || !!w.__evsiuAskResume),
       flow,
-      lane,
       settings,
       audioLang: effectivePrefs(settings, s.titleId).audioLang,
+      yourLang: yourLanguage(settings),
+      subtitleIndex: (x) => {
+        const heard = x.audioTracks.find((a) => a.index === x.audioChoice?.index) ?? x.audioTracks.find((a) => a.isDefault) ?? x.audioTracks[0];
+        const spoken = heard?.variant ?? heard?.language;
+        const st = source.getSettings();
+        return startSubtitleTrack(x.subtitleTracks, subtitleLangFor(effectivePrefs(st, x.titleId), st, spoken, x.originalLanguage), spoken);
+      },
       onFault: (f) => nativeFault.current?.(f),
     };
     nativeOpts.current = opts;
@@ -209,14 +224,14 @@ export default function PlayerPage() {
     setSession(s);
     // a started title just carries on from where you were (Start over is in the player's More row); the question is opt-in
     setPhase(s.startSec > 5 && !restart && !flow && !s.ephemeral && (settings.askResume || !!w.__evsiuAskResume) ? 'resume' : 'playing');
-  }, [restart, flow, lane, source, nav, settings]);
+  }, [restart, flow, source, nav, settings]);
 
   /**
    * A new session at `pos`: POST /api/play again (fresh play token, fresh Jellyfin PlaybackInfo/transcode). Used when
    * the stream link expired (401), Jellyfin restarted (404), the proxy dropped, or after a long pause.
    */
   const resession = useCallback(
-    async (pos: number, reason: string, giveUp = false, played = true, toNative = false, noDirect = false) => {
+    async (pos: number, reason: string, giveUp = false, played = true, toNative = false, noDirect = false, audioIndex?: number) => {
       // (the VideoPlayer already logged the decision; this logs the outcome: new-session / error)
       if (giveUp) {
         setReconnecting(null);
@@ -246,7 +261,7 @@ export default function PlayerPage() {
             // inside the TV app, a session this page will play itself must fit the web view's own engine (no DD+, no MKV, stereo AAC),
             // not the native player's abilities; a damaged spot in a direct-played file goes back to the native player as a remux
             const webEngine = !toNative && hasNativePlayer();
-            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, avc: avcOnly.current || undefined, noDirect: noDirect || undefined, webEngine: webEngine || undefined });
+            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, avc: avcOnly.current || undefined, noDirect: noDirect || undefined, webEngine: webEngine || undefined, audioIndex });
             if (!alive.current) return;
             recoveryLog({ step: 'new-session', reason, pos });
             // the native player asked for it: hand the fresh session back to it (no Resume? question, it carries on at `pos`)
@@ -292,16 +307,23 @@ export default function PlayerPage() {
         resessioning.current = false;
       }
     },
-    [source, id, episodeId, extra, lane],
+    [source, id, episodeId, extra],
   );
-  nativeFault.current = (f) => void resession(f.pos, `native: ${f.reason}`, false, true, f.recover !== 'web', f.recover === 'remux');
+  nativeFault.current = (f) => {
+    // a language picked in the native player on a single-audio stream: remembered for this title like a pick in the web player
+    if (f.audioIndex !== undefined) {
+      const t = sessionRef.current?.audioTracks.find((a) => a.index === f.audioIndex);
+      if (t?.language && lang3(t.language) !== 'und' && sessionRef.current) setSettings(withTitlePref(outerSettings.current, sessionRef.current.titleId, { audioLang: lang2(t.language) }));
+    }
+    void resession(f.pos, `native: ${f.reason}`, false, true, f.recover !== 'web', f.recover === 'remux', f.audioIndex);
+  };
 
   /**
    * Start a play. Big files wait for the server's measurement of how fast the file is arriving (warming through the
-   * NAS cache) instead of guessing; a visible "Checking…" step covers it. Then: play now, offer a head start (the
+   * NAS cache, answered in milliseconds) under the player's normal loader, at most 3 s. Then: play now, offer a head start (the
    * countdown follows bytes actually cached on the NAS), or offer the choice between waiting and lower quality.
    */
-  /** the playhead of the title that was on screen when this effect re-ran for the SAME title (lane change, route refresh): the new play carries on from it instead of the last progress report */
+  /** the playhead of the title that was on screen when this effect re-ran for the SAME title (route refresh): the new play carries on from it instead of the last progress report */
   const carry = useRef<{ key: string; pos: number } | null>(null);
   const takeCarry = () => {
     const c = carry.current;
@@ -315,7 +337,7 @@ export default function PlayerPage() {
         // hls.js (Chrome/Edge only) loads while /api/play runs, not after it
         if (fast) preloadHls();
         const rClient = await source.clientLinkMbps().catch(() => null);
-        const s = await source.startPlayback(id!, { episodeId, startSec: restart ? 0 : takeCarry(), extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, maxBitrateMbps: opts.maxBitrateMbps, rClientMbps: rClient ?? undefined, avc: avcOnly.current || undefined });
+        const s = await source.startPlayback(id!, { episodeId, startSec: restart ? 0 : takeCarry(), extra: extra === 'event' || extra === 'live' ? undefined : extra, maxBitrateMbps: opts.maxBitrateMbps, rClientMbps: rClient ?? undefined, avc: avcOnly.current || undefined });
         // a file that is local to the NAS (or a play already capped below the line) has nothing to plan
         if (s.ephemeral || !s.warm || opts.skipSmart || (fast && s.warm.local)) return afterStart(s);
         unclaimed.current = s;
@@ -324,7 +346,6 @@ export default function PlayerPage() {
         // a big file and no idea of this device's link: one small probe (≤ 1 s), in parallel with the server measuring
         if (rc === null && (s.bitrateMbps ?? 0) > 25) void source.clientLinkMbps({ probe: true }).then((v) => (rc = v)).catch(() => null);
         const t0 = Date.now();
-        let shown = false;
         let verified = false;
         for (;;) {
           if (!alive.current) return;
@@ -351,12 +372,9 @@ export default function PlayerPage() {
             } else setPhase('smart');
             return;
           }
-          if (!shown && Date.now() - t0 > 250) {
-            shown = true;
-            setPhase('measuring');
-          }
-          // no measurement after 8 s (e.g. NzbDav slow to respond): play; the NAS keeps warming in the background
-          if (Date.now() - t0 > 8000) return afterStart(s);
+          // the player's own loader stays up while this runs (the NAS answers in milliseconds: no separate "Checking" screen);
+          // no plan after 3 s (an upstream slow to respond): play; the NAS keeps warming in the background
+          if (Date.now() - t0 > 3000) return afterStart(s);
           // 4 polls a second is plenty for a measurement that takes 1-3 s (it was 10: ~70 requests per start)
           await sleep(250);
         }
@@ -365,7 +383,7 @@ export default function PlayerPage() {
         setPhase('error');
       }
     },
-    [source, id, episodeId, restart, extra, lane, afterStart],
+    [source, id, episodeId, restart, extra, afterStart],
   );
 
   useEffect(() => {
@@ -381,8 +399,7 @@ export default function PlayerPage() {
         const kind = id!.startsWith('s-') || id!.includes('-tv-') ? 'show' : 'movie';
         const readyIn = (t: TitleDetail) => {
           const ep = episodeId ? t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === episodeId) : t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
-          const laneInfo = t.lanes?.find((l) => l.lane === lane);
-          return { ep, ready: (lane === 'best' && laneInfo ? isPlayable(laneInfo.availability) : isPlayable(t.availability)) && (!ep || ep.availability.state === 'ready') };
+          return { ep, ready: isPlayable(t.availability) && (!ep || ep.availability.state === 'ready') };
         };
         // the prefetched copy is good enough to start a Ready title instantly; anything else is re-read, because a
         // background pre-warm may have finished since the title page was opened
@@ -428,7 +445,7 @@ export default function PlayerPage() {
           // the arr gave up: the Preparing screen says so ("Could not finish") and offers Retry / Leave; it is not a toast and a jump back
           // (that was the rule before the screen had its own failed state, and it made Retry unreachable)
           if (e.step === 'failed') setError(e.message);
-        }, { episodeId: fetchId, season: ep?.season, lane });
+        }, { episodeId: fetchId, season: ep?.season });
       } catch (e) {
         setError((e as Error).message);
         setPhase('error');
@@ -445,7 +462,7 @@ export default function PlayerPage() {
       // progress / availability changed while we were here: the title page must not show its prefetched copy
       invalidateTitles();
     };
-  }, [id, episodeId, extra, lane, retryN]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, episodeId, extra, retryN]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // full-quality head start: follow the bytes the NAS has cached (ingest-limited), or wait it out on this device's own
   // buffer (client-limited) — re-planned on every poll as the measured rate and the probed VBR change
@@ -509,17 +526,16 @@ export default function PlayerPage() {
   };
 
   return (
-    <div className="player-page" data-testid="player" data-phase={phase} data-lane={lane}>
+    <div className="player-page" data-testid="player" data-phase={phase}>
       {phase === 'loading' && title?.backdrop && <Art image={title.backdrop} className="player-loading-bg" w={1280} />}
       {phase === 'loading' && (
         <div className="player-center">
-          <GlassLoader size={72} label="Loading" palette={loaderPal} fx={PLAYER_FX} />
+          <LoaderStage label="Loading" palette={loaderPal} />
         </div>
       )}
       {phase === 'preparing' && title && (
         <PrepareView
           title={title}
-          lane={lane}
           episodeLabel={(() => {
             const ep = episodeId ? title.seasons?.flatMap((x) => x.episodes).find((e) => e.id === episodeId) : undefined;
             return ep ? `S${ep.season} · E${ep.number}${ep.title ? `  ${ep.title}` : ''}` : undefined;
@@ -533,7 +549,7 @@ export default function PlayerPage() {
             'cancelPrepare' in source
               ? async () => {
                   try {
-                    const r = await (source as unknown as { cancelPrepare: (t: TitleDetail, o: { lane?: Lane; episodeId?: string }) => Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }> }).cancelPrepare(title, { lane, episodeId });
+                    const r = await (source as unknown as { cancelPrepare: (t: TitleDetail, o: { episodeId?: string }) => Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }> }).cancelPrepare(title, { episodeId });
                     toast(r.kept ? `${title.title} is already in your library, so it was kept` : r.keptInLibrary ? `Cancelled. The ${r.keptInLibrary} episode${r.keptInLibrary === 1 ? '' : 's'} already in your library stayed.` : 'Cancelled. Nothing was kept.', 'ok');
                     back();
                   } catch (e) {
@@ -546,8 +562,8 @@ export default function PlayerPage() {
             'notifyWhenReady' in source
               ? () => {
                   const ep = episodeId ? title.seasons?.flatMap((x) => x.episodes).find((e) => e.id === episodeId) : undefined;
-                  void (source as unknown as { notifyWhenReady: (t: TitleDetail, o: { lane?: Lane; season?: number; episodeId?: string }) => Promise<'push' | 'in-app'> })
-                    .notifyWhenReady(title, { lane, season: ep?.season, episodeId })
+                  void (source as unknown as { notifyWhenReady: (t: TitleDetail, o: { season?: number; episodeId?: string }) => Promise<'push' | 'in-app'> })
+                    .notifyWhenReady(title, { season: ep?.season, episodeId })
                     .then((how) => toast(how === 'push' ? `We’ll notify this device when ${title.title} is ready` : `We’ll let you know in the app when ${title.title} is ready`, 'ok'))
                     .catch((e: Error) => toast(`Couldn’t set the reminder: ${e.message}`));
                   back();
@@ -556,18 +572,12 @@ export default function PlayerPage() {
           }
         />
       )}
-      {phase === 'measuring' && (
-        <div className="player-center" data-testid="smart-measuring">
-          <GlassLoader size={72} label="Checking" />
-          <p className="smart-sub">Checking how fast this file is arriving at the NAS…</p>
-        </div>
-      )}
       {(phase === 'smart' || phase === 'buffering') && warm?.plan && session && (
         <div className="player-center smart-start" data-testid="smart-start" data-mode={warm.plan.mode} data-bottleneck={warm.plan.bottleneck}>
           {title?.backdrop && <Art image={title.backdrop} className="smart-bg" w={960} />}
           <div className="smart-card glass glass-dark">
             <span className="kicker">
-              {lane === 'best' ? 'Best quality' : 'Play now'} · {session.bitrateMbps} Mbps average
+              {session.bitrateMbps} Mbps average
               {warm.plan.probedShare > 0 ? ` · bitrate of the next ${Math.round(warm.plan.probedShare * 100)} % measured` : ''}
             </span>
             <h2>{phase === 'buffering' ? 'Starting at full quality' : warm.plan.bottleneck === 'client' ? 'This device’s connection is slower than the film’s busiest scenes' : 'The film is still arriving at your NAS'}</h2>
@@ -612,11 +622,12 @@ export default function PlayerPage() {
           </div>
         </div>
       )}
-      {(phase === 'resume' || phase === 'playing' || phase === 'buffering' || (prebufferEarly && (phase === 'loading' || phase === 'measuring'))) && session && (
+      {(phase === 'resume' || phase === 'playing' || phase === 'buffering' || (prebufferEarly && phase === 'loading')) && session && (
         <div className={phase === 'resume' || phase === 'playing' ? 'vp-wrap' : 'vp-prebuffer'}>
           <VideoPlayer
             key={session.playSessionId}
             initialStill={carryStill.current}
+            startPaused={carryPaused.current}
             playPath={partyPath(id ?? '', qs)}
             partyId={qs.get('party')}
             adMem={adMem.current}
@@ -624,9 +635,10 @@ export default function PlayerPage() {
             title={title}
             paused={phase !== 'playing'}
             onExit={back}
-            onSession={(s, still) => {
+            onSession={(s, still, paused) => {
               // an audio / quality / subtitle switch: the new player opens on the paused picture of this one (never black)
               carryStill.current = still ?? null;
+              carryPaused.current = !!paused;
               setSession(s);
             }}
             policy={policyFor(session.protocol === 'hls' ? 'hls' : 'direct')}
@@ -649,13 +661,13 @@ export default function PlayerPage() {
         </div>
       )}
       {reconnecting && (phase === 'playing' || phase === 'resume') && (
-        <div className="vp-loading" data-testid="reconnecting" title={reconnecting}><GlassLoader size={72} label="Loading" palette={reconnectPal} fx={PLAYER_FX} /></div>
+        <div className="vp-loading" data-testid="reconnecting" title={reconnecting}><LoaderStage label="Loading" palette={reconnectPal} /></div>
       )}
     </div>
   );
 }
 
-/** the play page a watch-party link opens: the same title / episode / channel, never this device's resume or lane choices */
+/** the play page a watch-party link opens: the same title / episode / channel, never this device's resume choice */
 function partyPath(id: string, qs: URLSearchParams): string {
   const keep = new URLSearchParams();
   for (const k of ['episode', 'channel', 'event', 'extra']) {
@@ -676,6 +688,26 @@ interface Still {
 const FREEZE_DIM = (1 - 0.28) * (1 - 0.3);
 /** the player's loaders: the swarm's livelier look, coloured by the content (no Preparing-stage colours: there are no stages here) */
 const PLAYER_FX: FxInput = { ...BASE_FX, stageColor: undefined };
+
+/** #rrggbb -> rgba() (the glow and the bar fade the title colour without color-mix, which Chromium 85 lacks) */
+function rgba(hex: string | undefined, a: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? '');
+  const n = m ? parseInt(m[1]!, 16) : 0xb478ff;
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+/** The player's loader, staged like the start screen (design A): a breathing glow and a running light bar in the title's colour.
+ *  One component for loading, starting and reconnecting, so the stage never jumps between them. */
+function LoaderStage({ palette, label }: { palette: string[]; label: string }) {
+  const c = palette[0];
+  const style = { '--ls-c': rgba(c, 1), '--ls-hi': rgba(palette[2] ?? c, 1), '--ls-g1': rgba(c, 0.3), '--ls-g2': rgba(c, 0.1) } as CSSProperties;
+  return (
+    <div className="ls" style={style}>
+      <span className="ls-glow" aria-hidden="true" />
+      <GlassLoader size={72} label={label} palette={palette} fx={PLAYER_FX} />
+      <span className="ls-bar" aria-hidden="true"><i /></span>
+    </div>
+  );
+}
 
 /** a still of the picture on screen (JPEG data URL + the patch under the loader), or null when there is none or the frame is cross-origin (tainted) */
 function stillOf(v: HTMLVideoElement | null | undefined): Still | null {
@@ -758,7 +790,9 @@ interface VPProps {
   paused: boolean;
   onExit: () => void;
   /** a new session at the same spot (an audio / quality / subtitle switch); `still` = this player's last picture, shown by the next one until it plays */
-  onSession: (s: PlaybackSession, still?: Still | null) => void;
+  /** paused: the switch happened while paused, so the new session must stay paused at the same frame */
+  onSession: (s: PlaybackSession, still?: Still | null, paused?: boolean) => void;
+  startPaused?: boolean;
   resumePrompt?: { at: number; resume: () => void; restart: () => void };
   /** recovery policy for this play (owned by the page so it survives re-created sessions) */
   policy: RecoveryPolicy;
@@ -774,8 +808,9 @@ interface VPProps {
   partyId?: string | null;
 }
 
-function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered, initialStill, playPath, partyId }: VPProps) {
-  const { source, settings, setSettings, toast } = useApp();
+function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered, initialStill, playPath, partyId, startPaused }: VPProps) {
+  const { source, settings, setSettings, toast, profile } = useApp();
+  const profileName = () => profile?.name ?? 'Guest';
   const dockCtx = usePlayRoute();
   const rnav = useNavigate();
   const nav = dockCtx ? dockCtx.nav : rnav;
@@ -790,7 +825,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const [t, setT] = useState(session.startSec);
   const [dur, setDur] = useState(session.durationSec);
   // a title (or a fresh session after a reconnect) that starts by itself shows Pause from the first frame: no Play flash between sessions
-  const [playing, setPlaying] = useState(() => !holdPaused);
+  const [playing, setPlaying] = useState(() => !holdPaused && !startPaused);
+  /** opened paused by an audio switch made while paused: the first play effect must not start it */
+  const openPaused = useRef(!!startPaused);
   const playingRef = useRef(false);
   playingRef.current = playing;
   const adBreakRef = useRef(false);
@@ -814,6 +851,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // the loading orbs stay up until a picture is actually moving (not just until the session exists), and return on a stall
   const [shown, setShown] = useState(false);
   const [controls, setControls] = useState(true);
+  // Back put the bar away while paused: the paused picture stays clean until a key, a tap or play brings the bar back
+  const [pauseQuiet, setPauseQuiet] = useState(false);
+  useEffect(() => { if (playing) setPauseQuiet(false); }, [playing]);
   const [panel, setPanel] = useState<null | Panel>(null);
   const [strip, setStrip] = useState(false);
   const [more, setMore] = useState(false);
@@ -833,7 +873,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // the track the BFF chose (best this device plays, in the profile's language) — Jellyfin's default track otherwise
   const [audio, setAudio] = useState<number>(session.audioChoice?.index ?? session.audioTracks.find((a) => lang3(a.language) === lang3(prefs.audioLang))?.index ?? session.audioTracks.find((a) => a.isDefault)?.index ?? session.audioTracks[0]?.index ?? 0);
   // subtitles follow the audio that actually plays: in your language only when that audio isn't (a release without the original track: none)
-  const [sub, setSub] = useState<number>(() => startSubtitleTrack(session.subtitleTracks, subtitleLangFor(prefs, settings, session.audioTracks.find((a) => a.index === audio)?.language, session.originalLanguage), session.audioTracks.find((a) => a.index === audio)?.language));
+  const [sub, setSub] = useState<number>(() => {
+    const heard = session.audioTracks.find((a) => a.index === audio);
+    return startSubtitleTrack(session.subtitleTracks, subtitleLangFor(prefs, settings, heard?.variant ?? heard?.language, session.originalLanguage), heard?.variant ?? heard?.language);
+  });
   const [rate, setRate] = useState(1);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [stillWatching, setStillWatching] = useState(false);
@@ -867,6 +910,100 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       .then((g) => (setGroup(g), toast(`Joined ${g.name}`)))
       .catch((e: Error) => toast(`Couldn’t join the watch party — ${e.message || 'ask for a new link'}`, 'err'));
   }, [partyId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ---- watch party across homes (party/*): this player is the party's player while it is open ----
+  const party = usePartyView();
+  const [chatOpen, setChatOpen] = useState(false);
+  const [partyCode, setPartyCode] = useState<string | null>(null);
+  const partyTitle = (): PartyTitle => {
+    const epId = new URLSearchParams(playPath.split('?')[1] ?? '').get('episode');
+    const ep = epId ? title?.seasons?.flatMap((x) => x.episodes).find((e) => e.id === epId || e.jellyfinId === epId) : undefined;
+    return {
+      kind: title?.kind === 'show' || ep ? 'show' : 'movie',
+      id: session.titleId,
+      name: title?.title ?? session.title,
+      ...(ep ? { season: ep.season, episode: ep.number } : {}),
+      ...(session.durationSec ? { durationSec: Math.round(session.durationSec) } : {}),
+    };
+  };
+  const partyStall = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** the play / pause the party applied here: its media event must not be sent back as this home's own press */
+  const partyApplied = useRef<{ kind: 'pause' | 'unpause'; at: number } | null>(null);
+  const partyStalled = useRef(false);
+  useEffect(() => {
+    if (session.live || session.ephemeral) return;
+    // back after a reload: rejoin the party this browser was in, when it is about this title
+    const saved = partyHub.current.status === 'off' ? partyHub.saved() : null;
+    if (saved && saved.t.id === session.titleId) void partyHub.join(saved, profileName()).catch(() => undefined);
+    partyHub.attach({
+      pos: () => video.current?.currentTime ?? 0,
+      playing: () => !!video.current && !video.current.paused,
+      play: () => {
+        if (video.current && !video.current.paused) return;
+        partyApplied.current = { kind: 'unpause', at: Date.now() };
+        playNow();
+      },
+      pause: () => {
+        if (video.current?.paused) return;
+        partyApplied.current = { kind: 'pause', at: Date.now() };
+        pauseNow();
+      },
+      seek: (sec) => {
+        const v = video.current;
+        if (!v) return;
+        v.currentTime = sec;
+        setT(sec);
+      },
+      title: partyTitle,
+    });
+    const v = video.current;
+    // a stall longer than a moment makes the other homes wait for this one
+    const waiting = () => {
+      clearTimeout(partyStall.current);
+      partyStall.current = setTimeout(() => {
+        partyStalled.current = true;
+        partyHub.engineRef?.localStall();
+      }, 1200);
+    };
+    const resumed = () => {
+      clearTimeout(partyStall.current);
+      if (partyStalled.current) partyHub.engineRef?.localReady();
+      partyStalled.current = false;
+    };
+    v?.addEventListener('waiting', waiting);
+    v?.addEventListener('playing', resumed);
+    v?.addEventListener('canplay', resumed);
+    const unsub = partyHub.subscribe((_pv, e) => {
+      if (e?.type === 'applied') toast(`${e.by} ${e.what === 'pause' ? 'paused' : 'pressed play'}`);
+      if (e?.type === 'navigate') {
+        const ep = title?.seasons?.find((x) => x.number === e.title.season)?.episodes.find((x) => x.number === e.title.episode);
+        if (ep) nav(`/play/${encodeURIComponent(session.titleId)}?episode=${encodeURIComponent(ep.id)}&flow=1`, { replace: true });
+      }
+    });
+    return () => {
+      clearTimeout(partyStall.current);
+      v?.removeEventListener('waiting', waiting);
+      v?.removeEventListener('playing', resumed);
+      v?.removeEventListener('canplay', resumed);
+      unsub();
+      partyHub.attach(null);
+    };
+  }, [session.playSessionId, title?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const startHomeParty = async () => {
+    try {
+      const code = await partyHub.host(partyTitle(), profileName());
+      setPartyCode(code);
+      const link = `${location.origin}/together/join#${code}`;
+      try {
+        if (!navigator.clipboard) throw new Error('no clipboard');
+        await navigator.clipboard.writeText(link);
+        toast('Party link copied: send it to the other home');
+      } catch {
+        toast('The party link is shown in the panel', 'info');
+      }
+    } catch (e) {
+      toast((e as Error).message || 'Couldn’t start the party', 'err');
+    }
+  };
   const [wdts, setWdts] = useState(false);
   const [burnAsk, setBurnAsk] = useState<number | null>(null);
   // ---- volume (web / desktop slider; phones and TVs keep the hardware / remote volume and only get Mute) ----
@@ -1444,7 +1581,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   useEffect(() => {
     const v = video.current!;
     if (holdPaused) v.pause();
-    else {
+    else if (openPaused.current) {
+      // an audio switch made while paused: the new stream waits on the same frame until the viewer presses play
+      openPaused.current = false;
+      wantPlay.current = false;
+      v.pause();
+      setPlaying(false);
+    } else {
       wantPlay.current = true; // a title (or a resumed one) starts by itself
       v.play().catch((err: unknown) => {
         // the browser refused to start with sound (autoplay policy, e.g. after a navigation without a fresh tap): start muted and
@@ -1578,6 +1721,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
   const showControls = useCallback(() => {
     setControls(true);
+    setPauseQuiet(false);
     clearTimeout(hideTimer.current);
     hideTimer.current = setTimeout(() => {
       if (!video.current || video.current.paused) return;
@@ -1682,7 +1826,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
   }, [showControls, dur, session.live, zap]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Back: menus first (More row, a panel, the tab strip), then a visible bar (while playing), then the player
+  // Back: menus first (More row, a panel, the tab strip), then a visible bar, then the player
   useBackHandler(() => {
     if (strip) {
       setStrip(false);
@@ -1707,9 +1851,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       setTimeout(() => setFocus('VP-play'), 30);
       return;
     }
-    if (rootEl.current?.classList.contains('show') && video.current && !video.current.paused && controls) {
+    // a visible bar always goes first (paused, buffering or playing): Back with the bar up hides it, the next Back leaves
+    if (rootEl.current?.classList.contains('show') && (controls || !playing)) {
       clearTimeout(hideTimer.current);
       setControls(false);
+      if (!playing) setPauseQuiet(true);
       return;
     }
     report('stop');
@@ -1794,7 +1940,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (!nextReady && ep?.availability.state !== 'ready') return;
     warmedStream.current = nx.episodeId;
     void source
-      .startPlayback(session.titleId, { episodeId: ep?.id ?? nx.episodeId, startSec: 0, lane: session.lane })
+      .startPlayback(session.titleId, { episodeId: ep?.id ?? nx.episodeId, startSec: 0 })
       .then((s2) => fetch(s2.url, { headers: { Range: 'bytes=0-65535' }, cache: 'no-store' }).then((r) => r.body?.cancel?.()))
       .catch(() => {
         // the warm-up couldn't open it: let the next check run again (and the server heal a dead file)
@@ -1802,7 +1948,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         warmedStream.current = '';
         setNextReady(false);
       });
-  }, [t, dur, session.next, session.titleId, session.lane, title, source, nextReady]);
+  }, [t, dur, session.next, session.titleId, title, source, nextReady]);
 
   // ---- sleep timer ----
   useEffect(() => {
@@ -1907,6 +2053,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
   }, [group?.id, session]); // eslint-disable-line react-hooks/exhaustive-deps
   const groupSend = (kind: 'pause' | 'unpause' | 'seek', pos?: number) => {
+    // a party across homes hears every press too (party/engine.ts), except the play / pause the party itself just applied
+    const pe = partyHub.engineRef;
+    const echo = partyApplied.current;
+    if (echo && echo.kind === kind && Date.now() - echo.at < 2000) partyApplied.current = null;
+    else if (pe) kind === 'pause' ? pe.localPause() : kind === 'unpause' ? pe.localPlay() : pe.localSeek();
     if (!group || Date.now() - remoteEcho.current < 400) return;
     const wt = source.watchTogether();
     void (kind === 'pause' ? wt.pause() : kind === 'unpause' ? wt.unpause() : wt.seek(pos ?? 0)).catch((e: Error) => toast(`The watch party didn’t get that — ${e.message || 'try again'}`, 'err'));
@@ -1946,7 +2097,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (auto) autoplayStreak++;
     else autoplayStreak = 0;
     report('stop');
-    nav(`/play/${encodeURIComponent(session.next.titleId)}?episode=${encodeURIComponent(session.next.episodeId)}&flow=1${session.lane ? `&lane=${session.lane}` : ''}`, { replace: true });
+    nav(`/play/${encodeURIComponent(session.next.titleId)}?episode=${encodeURIComponent(session.next.episodeId)}&flow=1`, { replace: true });
     return true;
   };
 
@@ -1954,7 +2105,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (!session.prev) return;
     autoplayStreak = 0;
     report('stop');
-    nav(`/play/${encodeURIComponent(session.prev.titleId)}?episode=${encodeURIComponent(session.prev.episodeId)}&restart=1${session.lane ? `&lane=${session.lane}` : ''}`, { replace: true });
+    nav(`/play/${encodeURIComponent(session.prev.titleId)}?episode=${encodeURIComponent(session.prev.episodeId)}&restart=1`, { replace: true });
   };
 
   // where this play began (a started title offers Start over)
@@ -2000,7 +2151,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const [adGeo, setAdGeo] = useState<AdGeo | null>(null);
   const adsOn = !!settings.ads && !session.preview;
   // fetch the ad list ahead of the first break, so a break (a live CUE-OUT above all) never waits on a cold /api/ads
-  useEffect(() => { if (adsOn && !adList.current) void source.getAds().then((l) => { if (!adList.current) adList.current = l; }).catch(() => undefined); }, [adsOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (adsOn && !adList.current) void source.getAds().then((l) => { if (!adList.current) adList.current = playableAds(l); }).catch(() => undefined); }, [adsOn]); // eslint-disable-line react-hooks/exhaustive-deps
   setAdsNeedHlsJs(adsOn && !!settings.adsOverLive && !!session.live);
   const starting = useRef(false);
   /** `wanted`: still true when the (possibly slow, cold) ad list arrives; a channel break that ended meanwhile must not start late */
@@ -2008,10 +2159,14 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (adBreakRef.current || starting.current) return;
     starting.current = true;
     try {
-      if (!adList.current) adList.current = await source.getAds().catch(() => []);
+      if (!adList.current) adList.current = playableAds(await source.getAds().catch(() => [] as AdInfo[]));
       if (!adList.current.length || !mounted.current || adBreakRef.current) return;
       if (wanted && !wanted()) return;
       const v = video.current;
+      // a channel's break with less time left than any of your ads: no cover at all (it would only show a hold card); the channel's own
+      // break plays as it is, and this break is not tried again
+      const left0 = span?.announcedEnd !== undefined && v ? span.announcedEnd - v.currentTime : undefined;
+      if (kind === 'live' && left0 !== undefined && !pickFit(adList.current, left0)) { cueIgnore.current = span!.start; return; }
       adBreakRef.current = true;
       liveSpan.current = kind === 'live' ? span : undefined;
       setAdStop(false);
@@ -2149,7 +2304,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const segs = fr.map((f) => ({ start: f.start, dur: f.duration, tags: f.tagList ?? [] }));
     // a bare CUE-OUT whose tag slid out of the window carries on to its bound
     const open = liveSpan.current;
-    return adSpans(segs, open && !open.frag ? { hardEnd: open.hardEnd } : null);
+    return adSpans(segs, open && !open.frag ? { hardEnd: open.hardEnd, start: open.start, ...(open.announcedEnd !== undefined ? { announcedEnd: open.announcedEnd } : {}) } : null);
   };
   useEffect(() => {
     if (!adsOn || !settings.adsOverLive || !session.live || useAvPlay) return;
@@ -2278,10 +2433,18 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       requestAnimationFrame(check);
     };
     v?.addEventListener('playing', onPlaying, { once: true });
+    // paused at the switch point: the new stream's first frame at that point is the picture (nothing will move to end the still)
+    const onPausedFrame = () => {
+      if (v && v.paused && !wantPlay.current && v.readyState >= 2) done();
+    };
+    v?.addEventListener('seeked', onPausedFrame);
+    v?.addEventListener('loadeddata', onPausedFrame);
     return () => {
       clearTimeout(t);
       clearTimeout(gone);
       v?.removeEventListener('playing', onPlaying);
+      v?.removeEventListener('seeked', onPausedFrame);
+      v?.removeEventListener('loadeddata', onPausedFrame);
     };
   }, [freeze, session]); // eslint-disable-line react-hooks/exhaustive-deps
   const loaderPalette = usePlayerLoaderPalette(title, freeze?.behind ?? null);
@@ -2300,6 +2463,14 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
     setTimeout(tick, 150);
   };
+  const audioSeq = useRef(0);
+  const switchFrom = useRef<number | null>(null);
+  /** an in-place switch: subtitles follow the language now heard, as a new session would start them (original-language rule) */
+  const followSubs = (language: string | undefined) => {
+    const eff = effectivePrefs(settingsRef.current, session.titleId);
+    if (!eff.autoSubs || !language) return;
+    setSub(startSubtitleTrack(session.subtitleTracks, subtitleLangFor(eff, settingsRef.current, language, session.originalLanguage), language));
+  };
   const switchAudio = async (index: number) => {
     closeSoon();
     // the track that is already playing: nothing to reload
@@ -2310,36 +2481,60 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const picked = session.audioTracks.find((a) => a.index === index);
     if (picked?.language && lang3(picked.language) !== 'und') rememberLang({ audioLang: lang2(picked.language) });
     // Samsung AVPlay: the file's own audio tracks switch in place (no new stream, no re-buffer); a stream that cannot falls through to the restart below
-    if (useAvPlay && (video.current as unknown) instanceof AvPlayElement && (video.current as unknown as AvPlayElement).selectAudio({ lang: picked?.language, ordinal: picked ? session.audioTracks.indexOf(picked) : undefined })) return;
+    if (useAvPlay && (video.current as unknown) instanceof AvPlayElement && (video.current as unknown as AvPlayElement).selectAudio({ lang: picked?.language, ordinal: picked ? session.audioTracks.indexOf(picked) : undefined })) {
+      followSubs(picked?.language);
+      return;
+    }
     // Direct play in an engine that lists the file's audio tracks (WebKit): enable the other one in place, no new stream (player/nativeAudio.ts)
     if (session.protocol === 'direct' && !hls.current) {
       const native = (video.current as unknown as { audioTracks?: ArrayLike<NativeAudioTrack> } | null)?.audioTracks;
       const at = nativeAudioOrdinal(native, session.audioTracks, index);
-      if (native && at >= 0 && enableNativeAudio(native, at)) return;
+      if (native && at >= 0 && enableNativeAudio(native, at)) {
+        // a progressive file reads ahead: restart both at the playhead so the new language starts here, in step with the picture
+        const v = video.current;
+        if (v && !v.seeking) v.currentTime = v.currentTime;
+        followSubs(picked?.language);
+        return;
+      }
     }
     // Native HLS (Safari on iPad / iPhone / Mac): every language is a rendition of the one master playlist, so the element's own
     // audioTracks switch in place, like hls.js's nextAudioTrack (no new stream, no reload)
     if (session.protocol === 'hls' && !hls.current) {
       const native = (video.current as unknown as { audioTracks?: ArrayLike<NativeAudioTrack> } | null)?.audioTracks;
       const at = nativeHlsAudioOrdinal(native, session.audioTracks, index);
-      if (native && at >= 0 && enableNativeAudio(native, at)) return;
+      if (native && at >= 0 && enableNativeAudio(native, at)) {
+        followSubs(picked?.language);
+        return;
+      }
     }
     const h = hls.current;
     if (h && h.audioTracks.length > 1) {
       // nextAudioTrack = the smooth switch: the new language is fetched at the playback position and the old audio is only
-      // dropped once the new one is buffered, so neither sound nor picture stops (audioTrack = would flush the audio first)
-      h.nextAudioTrack = session.audioTracks.length ? Math.max(0, session.audioTracks.findIndex((a) => a.index === index)) : index;
-      return;
+      // dropped once the new one is buffered, so neither sound nor picture stops (audioTrack = would flush the audio first).
+      // The rendition is found by name / language, never by a guessed position (a wrong guess played the wrong language)
+      const at = session.audioTracks.length ? hlsJsAudioOrdinal(h.audioTracks, session.audioTracks, index) : index;
+      if (at >= 0 && at < h.audioTracks.length) {
+        h.nextAudioTrack = at;
+        followSubs(picked?.language);
+        return;
+      }
     }
     // Jellyfin: different audio stream = new PlaybackInfo/stream URL at the current position
     if (source.mode === 'live') {
-      const pos = video.current?.currentTime ?? 0;
-      const still = grabFrame();
+      // several picks in a row: only the last one's session is used (an earlier one answering late must not win)
+      const seq = ++audioSeq.current;
+      // the playhead the switch started from: a later pick keeps it (the picture is frozen there meanwhile)
+      const pos = switchFrom.current ?? video.current?.currentTime ?? 0;
+      switchFrom.current = pos;
+      const still = freeze ?? grabFrame();
       try {
-        const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: index, lane: session.lane });
-        onSession({ ...s, startSec: pos }, still);
-        resumeWhenReady(wasPlaying);
+        const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: index });
+        if (seq !== audioSeq.current || !mounted.current) return;
+        switchFrom.current = null;
+        onSession({ ...s, startSec: pos }, still, !wasPlaying);
       } catch (e) {
+        if (seq !== audioSeq.current || !mounted.current) return;
+        switchFrom.current = null;
         // the current stream (and its audio) keeps playing: the picker shows that track again
         setAudio(was);
         setFreeze(null);
@@ -2358,7 +2553,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const wasPlaying = wantPlay.current;
     const still = grabFrame();
     try {
-      const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: audio, lane: session.lane });
+      const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: audio });
       onSession({ ...s, startSec: pos }, still);
       resumeWhenReady(wasPlaying);
       toast(`Quality: ${QUALITY_LABEL[q ?? 'auto']}`);
@@ -2460,7 +2655,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const handoff = async (d: RemoteDevice) => {
     const pos = video.current?.currentTime ?? 0;
     try {
-      await source.handoff(d.id, session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, lane: session.lane });
+      await source.handoff(d.id, session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos });
       pauseNow();
       setPanel(null);
       toast(`Playing on ${d.name} from ${formatClock(pos)}`);
@@ -2498,7 +2693,6 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     }
   };
 
-  const fourK = fourKOffer(session);
   const tp = session.trickplay;
   const scrubPos = scrub ?? t;
   /** something on screen shows or follows the clock: the controls, a paused frame, a panel, the strip, the corner player, the Up Next card (its countdown) */
@@ -2652,7 +2846,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
   if (dockCtx) dockCtx.ctl.current = { toggle: () => togglePlay(), seekBy: (d: number) => seekTo((video.current?.currentTime ?? 0) + d), pip: () => void togglePip() };   // the corner player's button goes through the same path as the real one
   return (
-    <div ref={rootEl} data-boundary="" className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onPointerDown={(e) => { lastPointer.current = e.pointerType; }} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); const how = miniRef.current ? 'controls' : pictureClick({ pointer: lastPointer.current, detail: e.detail, hoverNone: hoverNone(), menuOpen: !!(panel || strip) }); closeMenus(); if (how === 'toggle') { togglePlay(); showControls(); return; } if (how === 'close-menus') return showControls(); /* a tap on the picture itself (touch), like any phone player: the controls go away while it plays, and come back on the next tap */ if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} onDoubleClick={(e) => { if (miniRef.current || pictureClick({ pointer: lastPointer.current, detail: 1, hoverNone: hoverNone(), menuOpen: false }) !== 'toggle' || (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom')) return; toggleFullscreen(); }} data-testid="video-player">
+    <div ref={rootEl} data-boundary="" className={`vp${controls || (!playing && !pauseQuiet) || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onPointerDown={(e) => { lastPointer.current = e.pointerType; }} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); const how = miniRef.current ? 'controls' : pictureClick({ pointer: lastPointer.current, detail: e.detail, hoverNone: hoverNone(), menuOpen: !!(panel || strip) }); closeMenus(); if (how === 'toggle') { togglePlay(); showControls(); return; } if (how === 'close-menus') return showControls(); /* a tap on the picture itself (touch), like any phone player: the controls go away while it plays, and come back on the next tap */ if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} onDoubleClick={(e) => { if (miniRef.current || pictureClick({ pointer: lastPointer.current, detail: 1, hoverNone: hoverNone(), menuOpen: false }) !== 'toggle' || (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom')) return; toggleFullscreen(); }} data-testid="video-player">
       {useAvPlay ? (
         // Samsung AVPlay renders on the TV's video plane under the page; this element marks where (hole-punched)
         <object ref={avObject} type="application/avplayer" className="vp-video vp-avplay" data-testid="avplayer" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
@@ -2675,14 +2869,20 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       )}
 
       {session.live?.game && !adBreak && !useAvPlay && <PlayerVenue game={session.live.game} />}
-      {adBreak && <AdBreak key={adBreak.id} ads={adList.current ?? []} endless={adBreak.kind === 'live'} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onEnd={endBreak} onDone={() => dropBreak(adBreak.id)} geo={adGeo} main={video.current} sports={adBreak.kind === 'live' && isSportsLive(session.live)} announcedSec={adBreak.announcedSec} level={vol.muted ? 0 : playerGain(vol.v)} />}
+      {adBreak && <AdBreak key={adBreak.id} ads={adList.current ?? []} endless={adBreak.kind === 'live'} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onEnd={endBreak} onDone={() => dropBreak(adBreak.id)} geo={adGeo} main={video.current} sports={adBreak.kind === 'live' && isSportsLive(session.live)} announcedSec={adBreak.announcedSec} level={vol.muted ? 0 : playerGain(vol.v)} count={adBreak.kind === 'live' ? 1 : adsPerBreak(settings)} />}
       {freeze && (
         <div className={`vp-freeze${freeze === initialStill ? ' carried' : ''}${freezeOut ? ' out' : ''}`} aria-hidden="true" data-testid="vp-freeze">
           <img src={freeze.url} alt="" />
         </div>
       )}
+      {/* the same dimmed backdrop as the Loading phase, under the bar (like the paused frame), so Loading -> Starting is one screen */}
+      {!freeze && !shown && !useAvPlay && !adBreak && title?.backdrop && (
+        <div className="vp-stage-bg" aria-hidden="true"><Art image={title.backdrop} className="player-loading-bg" w={1280} /></div>
+      )}
       {((freeze && !freezeOut) || !shown) && !useAvPlay && !resumePrompt && !holdPaused && !adBreak && (
-        <div className={`vp-loading${freeze ? ' over-frame' : ''}`} aria-hidden="true" data-testid="vp-loading"><GlassLoader size={72} label="Starting" palette={loaderPalette} fx={PLAYER_FX} /></div>
+        <div className={`vp-loading${freeze ? ' over-frame' : ''}`} aria-hidden="true" data-testid="vp-loading">
+          <LoaderStage label="Starting" palette={loaderPalette} />
+        </div>
       )}
       <div className="vp-top">
         {soundPrompt && (
@@ -2698,17 +2898,18 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           {session.subtitle && <span className="vp-sub">{session.subtitle}</span>}
           {session.qualityPath && (
             <span className="vp-qpath mono" data-testid="quality-path-top">
-              {session.lane === 'best' ? 'Best quality · ' : ''}
               {session.qualityPath.line}
             </span>
           )}
         </div>
-        {fourK && (
-          <button className="vp-offer glass glass-dark" data-testid="request-4k" onClick={() => nav(fourK.path, { replace: true })}>
-            {session.qualityPath?.warning} · <b>Play the 4K version</b>
-          </button>
-        )}
+        <PartyChat open={chatOpen} onClose={() => setChatOpen(false)} canType={!isTvClient()} />
         <div className="vp-status">
+          {party.status !== 'off' && (
+            <span className="pill" data-testid="party-status">
+              <Icon name="share" size={14} /> Party · {party.members.length}
+              {party.status !== 'live' ? ' · reconnecting' : party.waiting.length ? ` · waiting for ${party.waiting.join(', ')}` : ''}
+            </span>
+          )}
           {group && (
             <span className="pill" data-testid="together-status">
               <Icon name="share" size={14} /> {group.name} · {group.participants.length}
@@ -3044,6 +3245,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
               <Icon name="share" size={22} />
             </Focusable>
           )}
+          {party.status !== 'off' && (
+            <Focusable className={`vp-btn${chatOpen ? ' on' : ''}`} label={party.unread ? `Party chat, ${party.unread} new` : 'Party chat'} onEnter={() => setChatOpen((o) => !o)} testId="vp-party-chat" title="Chat">
+              <Icon name="info" size={22} />
+              {party.unread > 0 && <span className="vp-badge">{party.unread}</span>}
+            </Focusable>
+          )}
           <Focusable className="vp-btn" label="Stream info" onEnter={() => openPanel('info')} testId="vp-info" title="Info">
             <Icon name="info" size={24} />
           </Focusable>
@@ -3294,6 +3501,29 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                 ))}
               </>
             )}
+            <h3 className="vp-sub">With another home</h3>
+            {party.status === 'off' ? (
+              <Focusable className="vp-opt" onEnter={() => void startHomeParty()} testId="party-start">
+                <Icon name="plus" size={16} /> Start a party across homes
+              </Focusable>
+            ) : (
+              <>
+                <p className="vp-note" data-testid="party-members">
+                  {party.members.map((m) => m.name).join(', ')}. Everyone can play, pause and seek.
+                </p>
+                {(partyCode ?? party.code) && (
+                  <p className="vp-note mono small" data-testid="party-link" style={{ wordBreak: 'break-all', userSelect: 'all' }}>
+                    {`${location.origin}/together/join#${partyCode ?? party.code}`}
+                  </p>
+                )}
+                <Focusable className="vp-opt" onEnter={() => nav('/together/pair')} testId="party-to-tv">
+                  <Icon name="airplay" size={16} /> Watch on TV
+                </Focusable>
+                <Focusable className="vp-opt" onEnter={() => (partyHub.leave(), setPartyCode(null))} testId="party-leave">
+                  <Icon name="close" size={16} /> Leave the party
+                </Focusable>
+              </>
+            )}
           </div>
           <PanelFocus />
         </FocusSection>
@@ -3310,11 +3540,6 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                 <Focusable focusKey="PANEL-first" className="vp-opt" onEnter={() => setWhy(!why)} selected={why} testId="quality-why">
                   <Icon name="info" size={16} /> Why?
                 </Focusable>
-                {fourK && (
-                  <Focusable className="vp-opt" onEnter={() => nav(fourK.path, { replace: true })} testId="request-4k-panel">
-                    <Icon name="play" size={16} /> Play the 4K version instead (requests it if it isn’t on the NAS)
-                  </Focusable>
-                )}
                 {why && (
                   <ul className="vp-why" data-testid="quality-why-list">
                     {session.qualityPath.why.map((x) => (
@@ -3343,7 +3568,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
               </>
             )}
             <p className="mono vp-meta">
-              {session.lane === 'best' ? 'Best quality lane' : 'Play now lane'} · {session.bitrateMbps ? `${session.bitrateMbps} Mbps` : session.quality}
+              {session.bitrateMbps ? `${session.bitrateMbps} Mbps` : session.quality}
               <br />
               {session.protocol === 'hls' ? 'HLS (hls.js / native)' : 'Direct file'}{useAvPlay ? ' · Samsung AVPlay' : ''} · source {session.mediaSourceId}
               <br />
@@ -3368,7 +3593,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                 const pos = video.current?.currentTime ?? 0;
                 const still = grabFrame();
                 try {
-                  const s2 = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, subtitleIndex: idx, burnInSubtitles: true, lane: session.lane });
+                  const s2 = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, subtitleIndex: idx, burnInSubtitles: true });
                   onSession({ ...s2, startSec: pos }, still);
                 } catch (e) {
                   setFreeze(null);

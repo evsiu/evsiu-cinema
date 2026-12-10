@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigationType, useSearchParams } from 'react-router-dom';
+import { useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { GENRES } from '../../../shared/genres';
-import type { BrowseFilters, TitleSummary } from '../../../shared/types';
+import type { BrowseFilters, Genre, TitleSummary } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
-import { GenreTile } from '../components/cards';
 import { VirtualGrid } from '../components/VirtualGrid';
 import { Icon } from '../components/Icon';
 import { PageFind } from '../components/PageFind';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
-import { CollectionsStrip } from '../components/SeasonalHub';
+import { CollectionsLane } from '../components/SeasonalHub';
+import { ListHead, PillLane } from '../components/ListHead';
+import { useSubtiles } from '../components/useSubtiles';
+
 import '../styles/sports.css';
 
 const primaryKeys = ['where', 'sort'];
@@ -44,6 +46,17 @@ type ListState = { items: TitleSummary[]; page: number; hasMore: boolean };
 /** the pages already loaded for a filter set: Back from a title returns to the same long list, at the same card */
 const listCache = new Map<string, ListState>();
 const LANG = FILTERS.find((x) => x.key === 'language')!;
+
+/** a genre as a glass capsule: the name only (long-press still opens its sub-tiles) */
+function GenrePill({ g, focusKey }: { g: Genre; focusKey: string }) {
+  const nav = useNavigate();
+  const hold = useSubtiles('genre', { g }, g.name);
+  return (
+    <Focusable focusKey={focusKey} extraProps={hold} className="chip lane-pill" onEnter={() => nav(`/genre/${g.id}`)} label={g.name} testId={`genre-${g.id}`}>
+      {g.name}
+    </Focusable>
+  );
+}
 
 export function BrowsePage() {
   const { source, profile } = useApp();
@@ -150,22 +163,16 @@ export function BrowsePage() {
     );
   };
   return (
-    <div className="page browse-page" data-testid="browse-page">
-      <div className="browse-head">
-        <h1 className="page-title">Browse</h1>
-        <PageFind value={q} onChange={setQ} placeholder="Search everything" focusKey="BROWSE-find" testId="browse-find" global />
-      </div>
-      <FocusSection focusKey="CATS" className="row" row>
-        <div className="row-head">
-          <h2 className="row-title">Categories</h2>
-        </div>
-        <div className="row-track">
-          {GENRES.filter((g) => g.id !== 'sports').map((g, i) => (
-            <GenreTile key={g.id} g={g} focusKey={`CAT-${i}`} />
-          ))}
-        </div>
-      </FocusSection>
-      <CollectionsStrip />
+    <div className="page browse-page list-page" data-testid="browse-page">
+      <ListHead title="Browse">
+        <PageFind value={q} onChange={setQ} placeholder="Search everything" focusKey="BROWSE-find" testId="browse-find" global jumpAfterMs={0} tvOpens="all" />
+      </ListHead>
+      <PillLane label="Genres" focusKey="CATS">
+        {GENRES.filter((g) => g.id !== 'sports').map((g, i) => (
+          <GenrePill key={g.id} g={g} focusKey={`CAT-${i}`} />
+        ))}
+      </PillLane>
+      <CollectionsLane />
       <FocusSection focusKey="FILTERS" className="filter-bar" row testId="filter-bar">
         <div className="sg-seg glass-seg" role="group" aria-label="Type">
           {(FILTERS[0].opts).map((o) => (
@@ -206,7 +213,7 @@ export function BrowsePage() {
           ))}
         </FocusSection>
       )}
-      <p className="result-count" data-testid="result-count">
+      <p className="result-count sr-only" data-testid="result-count" aria-live="polite">
         {list ? `${Math.max(data?.total ?? 0, list.items.length)} titles` : ' '}
       </p>
       {list ? <VirtualGrid items={list.items} focusPrefix="BROWSE" empty="No titles match these filters." storeKey={`browse:${key}`} restore={back} onNearEnd={() => void loadMore()} /> : error ? <ErrorNote error={error} retry={reload} /> : <Spinner />}

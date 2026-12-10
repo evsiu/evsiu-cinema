@@ -140,7 +140,6 @@ html.kbd .page:not(.sx2) .poster-card.is-focused .card-art, html.kbd .page:not(.
 .page:not(.sx2) .guide2-detail,
 .page:not(.sx2) .prepare-detail,
 .page:not(.sx2) .profile-tag,
-.page:not(.sx2) .share-profile,
 .page:not(.sx2) .info-pair,
 .page:not(.sx2) .lps-tile,
 .page:not(.sx2) .ep,
@@ -426,8 +425,6 @@ html.kbd .tmenu .chip.is-focused .muted { color: var(--ink1); }
 .page:not(.sx2) .hero-dots button { box-shadow: none; }
 
 /* ---------- 8. search ---------- */
-.lk-key { text-transform: none; font-family: var(--atv-ui); font-weight: 400; letter-spacing: 0; }
-html.kbd .lk-key.is-focused { background: var(--atv-plate-hi); color: var(--ink); box-shadow: var(--atv-top-light), var(--atv-glow); outline: 0; transform: scale(1.12); }
 .search-page .side-h { font-size: 1.1rem; }
 
 /* ---------- 9. Live: guide plates, no solid white focus ---------- */

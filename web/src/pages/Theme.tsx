@@ -6,6 +6,7 @@ import { Spinner, StateScene } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { FilterBar, NO_FILTERS, ResultsList, ThemeChips, toQuery, usePagedSearch, type Filters } from './SearchMore';
 import '../styles/search-more.css';
+import { ListHead } from '../components/ListHead';
 
 export default function ThemePage() {
   const { id = '' } = useParams();
@@ -16,11 +17,8 @@ export default function ThemePage() {
   useInitialFocus('THF-kind-all', []);
   const th = st.pg?.theme;
   return (
-    <div className="page theme-page" data-testid="theme-page">
-      <div className="sm-head">
-        <h1 className="page-title" data-testid="theme-title">{th?.label ?? id.replace(/-/g, ' ')}</h1>
-        {th?.blurb && <p className="sm-blurb">{th.blurb}</p>}
-      </div>
+    <div className="page theme-page list-page" data-testid="theme-page">
+      <ListHead title={<span data-testid="theme-title">{th?.label ?? id.replace(/-/g, ' ')}</span>} sub={th?.blurb} />
       <FilterBar f={f} set={setF} page={st.pg} prefix="THF" />
       {st.failed && (
         <FocusSection focusKey="THEME-ERR" className="search-error" row testId="theme-error">

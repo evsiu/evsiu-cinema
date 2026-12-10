@@ -83,6 +83,10 @@ export interface RowStore {
   load(): { key: string; value: string; at: number }[];
   save(key: string, value: string, at: number): void;
   prune(before: number): number;
+  /** key + stamp of every saved row (no values): lets a persist skip rows that did not change */
+  stamps?(): { key: string; at: number }[];
+  /** drop one saved row (a row that left the snapshot: another day's, or pushed out by the bounds) */
+  remove?(key: string): void;
 }
 
 /** bump when the row shape or the planner changes: the old snapshot then lives in another namespace and is never read */
@@ -105,21 +109,28 @@ export class CollectionsService {
 
   /**
    * Save the last good row snapshot (newest first, bounded by row count and bytes). Returns how many rows were written.
-   * Only rows built today (the key carries the Phoenix day) are worth keeping.
+   * Only rows built today (the key carries the Phoenix day) are worth keeping. It runs every 10 min, so a row whose
+   * stamp is already saved is not written again, and saved rows that left the snapshot are dropped: the namespace holds
+   * one snapshot (≤ 300 rows, ≤ 6 MB), not two days of them (it had grown to 51 MB on the NAS).
    */
   persistRows(store: RowStore): number {
     const today = `|${dayKey(localDay(this.now()))}|`;
     const entries = this.rows.entries(['row:']).filter((e) => e.key.includes(today) && e.value).sort((a, b) => b.at - a.at);
+    const saved = new Map((store.stamps?.() ?? []).map((r) => [r.key, r.at]));
+    const kept = new Set<string>();
     let bytes = 0;
     let n = 0;
     for (const e of entries) {
-      if (n >= ROW_SNAPSHOT_MAX_ROWS) break;
+      if (kept.size >= ROW_SNAPSHOT_MAX_ROWS) break;
       const json = JSON.stringify(e.value);
       if (bytes + json.length > ROW_SNAPSHOT_MAX_BYTES) continue;
       bytes += json.length;
+      kept.add(e.key);
+      if (saved.get(e.key) === e.at) continue;
       store.save(e.key, json, e.at);
       n++;
     }
+    if (store.remove) for (const k of saved.keys()) if (!kept.has(k)) store.remove(k);
     store.prune(this.now().getTime() - ROW_SNAPSHOT_MAX_AGE);
     return n;
   }

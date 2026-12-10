@@ -352,7 +352,23 @@
   padding: calc(var(--tab-h) + 5rem) var(--gutter) 4rem;
 }
 .empty-state {
-  padding: 1.4rem 0 2rem;
+  align-items: center;
+  text-align: center;
+  max-width: none;
+  padding: 3rem 0 3.5rem;
+}
+.empty-state .state-body {
+  max-width: 34rem;
+}
+.empty-state .state-actions {
+  justify-content: center;
+  padding-inline: 0;
+}
+/* an empty state that is the whole page sits in the middle of the screen, clear of the top bar */
+.page > .empty-state:only-child {
+  min-height: 78vh;
+  justify-content: center;
+  padding-top: calc(var(--tab-h) + 2rem);
 }
 .page > .empty-state,
 .mylist-page .empty-state {
@@ -361,16 +377,6 @@
 }
 .service-page.empty .empty-state {
   padding-left: 0;
-}
-.state-mark {
-  width: 2.6rem;
-  height: 2.6rem;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 2px var(--line2);
-  background: radial-gradient(circle, var(--seal) 0 22%, transparent 23%);
-}
-.state-blocked .state-mark {
-  background: radial-gradient(circle, var(--wait) 0 22%, transparent 23%);
 }
 .state-title {
   font-family: var(--font-display);
@@ -409,9 +415,6 @@ html.layout-tv .guide2-slot,
 html.layout-tv .guide2-corner,
 html.layout-tv .guide2-nowchip,
 html.layout-tv .gp-sub,
-html.layout-tv .lane-meta,
-html.layout-tv .lane-note,
-html.layout-tv .lane-spec,
 html.layout-tv .muted,
 html.layout-tv .page-sub,
 html.layout-tv .profile-tag,
@@ -470,9 +473,6 @@ html.layout-tv .gd-title {
 }
 html.layout-tv .gd-ov {
   font-size: 1.25rem;
-}
-html.layout-tv .lk-key {
-  font-size: 1.6rem;
 }
 /* captions only show under the focused poster: keep them to one line inside the poster width */
 html.layout-tv .poster-card .card-meta,
@@ -780,15 +780,6 @@ html.glass-lite .pb-layer.soft.on {
   }
 }
 
-/* Browse: the page's own search sits on the title line (TV: a full-size capsule, same height as the filter chips) */
-.browse-head { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap; padding-right: var(--gutter); } /* the title carries its own left gutter; the search takes the right one */
-@media (max-width: 760px) {
-  .browse-head .page-find { flex: 1 1 100%; width: auto; margin-left: var(--gutter); }
-  /* clear of the floating Back control (top 3.6rem + 3rem tall) */
-  .browse-head .page-title { margin-top: 7rem; }
-}
-.browse-head .page-find { flex: 0 1 460px; }
-.layout-tv .browse-head .page-find { flex-basis: 640px; }
 /* TV: the Movies / Shows action band reads as one control — same type size and height for every item, search fills the rest */
 .layout-tv .catalog .kind-actions { padding: 0.5rem; gap: 0.6rem; margin-bottom: 2.6rem; }
 .layout-tv .catalog .kind-actions .seg { font-size: 22px; padding: 0.7rem 1.4rem; }

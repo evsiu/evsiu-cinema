@@ -57,6 +57,8 @@ Coverage is counted at the bottom.
 | 3.3 | Skip intro / credits (media segments) | e2e cinema › "…skip intro…"; u resume › "skip button segment detection" | ✔ |
 | 3.4 | Chapters, speed, sleep timer, What did they say?, Who's on screen | e2e round2 › "player: quality-path line + Why?, What did they say?, chapters, speed, audio effects, sleep timer, who's on screen" | ✔ |
 | 3.5 | Subtitles: WebVTT, PGS on canvas, ASS via libass; image formats burned in only after a warning | e2e round2 › subtitles test; u round3 › PGS decoder tests; c round3 › "no subtitle unless picked…" | ✔ |
+| 3.5b | Subtitles in any app language: a "Translated" track per missing language, made window by window from the title's best real text track (Google Translate, or an OpenAI-compatible model via SUB_TRANSLATE_URL/KEY/MODEL; SUB_TRANSLATE=off); real tracks always win | u translated-subs; c translated-subs | ✔ |
+| 3.5c | Extra audio language (Settings › Language): new titles whose file lacks it get that language from a second copy (Prowlarr → AltMount "Default", never imported by Radarr/Sonarr), lined up by audio cross-correlation (speed + offset, refused unless 5 of 8 probes agree within 40 ms) and played through the HLS audio sidecar; COMPANIONS=off, COMPANION_PER_DAY (20) | u audiosync, companions; c companions | ✔ |
 | 3.6 | Audio track picker | e2e round2 › player test; c round6 › "an explicit choice from the player wins" | ✔ |
 | 3.7 | Next-episode card with countdown; autoplay | e2e cinema › "episodes: next-episode card with countdown at the credits" | ✔ |
 | 3.8 | "Still watching?" | e2e features › "Still watching? after N autoplayed episodes" | ✔ |
@@ -66,6 +68,7 @@ Coverage is counted at the bottom.
 | 3.12 | Enhance Dialogue / Reduce Loud Sounds (disabled on passthrough with an explanation) | u quality › "audio effects are disabled on passthrough…"; e2e round2 › audio effects | ✔ |
 | 3.13 | PiP, AirPlay / Remote Playback | — buttons render (e2e round2 player test); the OS features themselves need a real device | ◐ |
 | 3.14 | Progress reporting (start / every 10 s / pause / stop) | c bff › "progress reporting… ticks"; u resume › "progress reports every 10 s"; e2e live › Sessions/Playing | ✔ |
+| 3.15 | Your ads: before a film and at planned seams (Settings > Ads per break: 1-3, each skippable, a broken file swapped for a good one), over a live channel's own marked breaks (each ad picked to FIT the time left, so the channel's return cuts nothing; a gap no ad fits holds the last frame with "Back to live in 0:0x"; a break shorter than every ad is left alone) (sports get broadcast-style parts); Settings > Ads > Your ads imports any common video (chunked upload, converted to H.264 + AAC MP4 at -16 LUFS so every screen plays it), previews, renames, removes | u ad-library › burst of WebM / phone MOV / HDR HEVC / fake imports, flaky-network uploads, ranges, renames; e2e ads-stress › broken files, three quick breaks, fit + hold + too-short break, 2 ads per break, the library flow; u ads › fit over every break 5 s-6 min; e2e ads-library.live › real-server import | ✔ |
 
 ## 4. Picture and sound quality (rounds 2, 3, 6)
 
@@ -73,8 +76,8 @@ Coverage is counted at the bottom.
 |---|---|---|---|
 | 4.1 | Per-device capabilities → Jellyfin DeviceProfile (Tizen, Apple, Chromium, generic) | u quality › class tests + snapshots; c profile-sdk › SDK enums; c round2 › "DeviceProfile per client class reaches PlaybackInfo" | ✔ |
 | 4.2 | Samsung: no DV (DV only with a base layer; profile 5 rejected), HDR10/HDR10+, no TrueHD/DTS, E-AC-3 Atmos passthrough | u quality › Tizen tests; c round2 › Tizen | ✔ |
-| 4.3 | Two lanes: Play now (4K WEB-DL) and Best quality (Seerr 4K server, remux) | c round2 › lanes; c round3 › "Play now plays jellyfinMediaId, Best quality plays jellyfinMediaId4k"; e2e round2 › lanes | ✔ |
-| 4.4 | Best quality on a non-lossless device explains and offers Send to Shield | e2e round2 › "title page: Play now / Best quality lanes…hands off to the Shield"; c round2 › handoff | ✔ |
+| 4.3 | One version per title (the best release the profile finds, 4K first); the old Best quality / 4K-server lane and the Default version setting are removed (Dec 2026) | c round2 › "one version per title"; c round3 › H1 | ✔ |
+| 4.4 | Send to Shield hands the current position to a Jellyfin session | c round2 › handoff | ✔ |
 | 4.5 | **8K: allowed only when the device decodes 8K; capped at the panel otherwise** | u audio › "caps: 8K only when the device reports it…", "DeviceProfile caps Width/Height…" | ✔ |
 | 4.6 | **4K version preferred over 8K for a 4K device; an 8K-only title warns and offers the 4K version** | c round6 › "a 4K TV gets the 4K version of the Best lane…"; u audio › "an 8K file on a 4K TV…"; e2e features › "8K-only Best version on a 4K screen…" | ✔ |
 | 4.7 | **Best-available audio per device (object > lossless > lossy, language first, never commentary), sent as AudioStreamIndex** | u audio › 14-format × 5-class matrix + selection tests; c round6 › "Samsung TV: …sent explicitly"; e2e features › "the player shows the audio track it chose and why" | ✔ |
@@ -172,6 +175,7 @@ Coverage is counted at the bottom.
 | 11.8 | Rows and collection lanes never show a bare header: skeleton cards until a row mounts / a lane loads; an empty lane renders nothing (no ornament) | e2e r10-lanes (2, real scrolling on a Halloween date) | ✔ |
 | 11.9 | Expanded-tile preview survives the scroll that D-pad focus causes, and a resting mouse's synthetic pointermove no longer cancels it | e2e r10-preview › tile test; flow audit | ✔ |
 | 11.10 | People without a photo get a procedural portrait (search, person page, cast) | flow audit screenshots | ◐ visual only |
+| 11.11 | Settings > Stats: movies and shows that can be watched (on the NAS now + on demand, estimated from a stratified random sample of TMDB titles checked against the indexers, 30 a day from its own budget slice), library episodes, and this profile's hours / titles watched; cached, never waits on an indexer | u reach (4); c zk-search › Settings > Stats; visual check web / TV D-pad / phone | ◐ live estimate fills in over the first days |
 
 ## Coverage
 

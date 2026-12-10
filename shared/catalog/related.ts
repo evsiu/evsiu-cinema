@@ -114,7 +114,8 @@ export function rankRelated<D>(inp: RelatedInput<D>): Candidate<D>[] {
   const weak: { c: Candidate<D>; s: number }[] = [];
   for (const a of acc.values()) {
     const { c } = a;
-    if (c.adult || !c.hasPoster) continue;
+    // no date means not out (TMDB lists announced sequels like "Frozen IV" undated): nothing to watch yet
+    if (c.adult || !c.hasPoster || !c.date) continue;
     if (a.franchise) {
       franchise.push(c);
       continue;

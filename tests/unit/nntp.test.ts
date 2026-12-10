@@ -149,4 +149,26 @@ describe('yEnc inspection', () => {
     expect(inspectYenc(yencEncode(data, { name: 'a.mkv', badCrc: true })).reason).toMatch(/crc32/);
     expect(inspectYenc(yencEncode(data, { name: 'a.mkv', truncate: true })).reason).toMatch(/yend/);
   });
+  it('stopWhen ends a check at the first answer that settles it, and spreads a small check over every socket (10 Dec: slow "missing" answers)', async () => {
+    const nz = buildNzb('sw', [{ name: 'x.mkv', segments: 64 }]);
+    srv.publish(nz, () => true); // every article taken down
+    srv.missingDelayMs = 150;
+    const t0 = Date.now();
+    const r = await mk().statMany(nz.ids['x.mkv'], { stopWhen: (x) => x.state === 'missing' });
+    const ms = Date.now() - t0;
+    expect(r.some((x) => x.state === 'missing')).toBe(true);
+    expect(r.filter((x) => x.state === 'error').every((x) => x.detail === 'stopped')).toBe(true);
+    expect(ms).toBeLessThan(1_500); // 64 x 150 ms one after another on 3 sockets would be ~3.2 s
+    srv.missingDelayMs = 0;
+    // the client still works after sockets with answers in flight were dropped
+    const again = await mk().statMany(nz.ids['x.mkv'].slice(0, 5));
+    expect(again.every((x) => x.state === 'missing')).toBe(true);
+  });
+  it('a small check uses every allowed socket', async () => {
+    const nz = buildNzb('sp', [{ name: 'x.mkv', segments: 64 }]);
+    srv.publish(nz);
+    const r = await mk().statMany(nz.ids['x.mkv']);
+    expect(r.every((x) => x.state === 'present')).toBe(true);
+    expect(srv.peak).toBe(6);
+  });
 });

@@ -1,4 +1,4 @@
-// Round 3 BFF contracts (review fixes): lanes resolved per item (4K server = its own Jellyfin item), server-side
+// Round 3 BFF contracts (review fixes): one TMDB id with several Jellyfin items, server-side
 // warming through the rclone cache with measured ingest, subtitles never burned in by default, pre-warm scope /
 // budget / persistence / tags, library scan after import, session + login hardening, tunnel rules, image proxy
 // signing / SVG / LRU, client-link samples from aborted ranges.
@@ -67,43 +67,9 @@ afterAll(async () => {
   await fakes?.close();
 });
 
-describe('H1 · one TMDB id, two Jellyfin items (Seerr 4K server)', () => {
-  it('Play now plays jellyfinMediaId, Best quality plays jellyfinMediaId4k — chosen by lane, not by size', async () => {
-    let n = fakes.calls.length;
-    const now = (await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload: { lane: 'now' } })).json() as PlaybackSession;
-    expect(find(since(n), 'jellyfin', 'POST', `/Items/${IDS.meridian}/PlaybackInfo`)).toHaveLength(1);
-    expect(now.itemId).toBe(IDS.meridian);
-    n = fakes.calls.length;
-    const best = (await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload: { lane: 'best' } })).json() as PlaybackSession;
-    expect(find(since(n), 'jellyfin', 'POST', `/Items/${IDS.meridian4k}/PlaybackInfo`)).toHaveLength(1);
-    expect(find(since(n), 'jellyfin', 'POST', `/Items/${IDS.meridian}/PlaybackInfo`)).toHaveLength(0);
-    expect(best).toMatchObject({ itemId: IDS.meridian4k, lane: 'best', mediaSourceId: 'ms4k' });
-    expect(best.url).toContain(`/Videos/${IDS.meridian4k}/stream`);
-  });
-  it('the 4K item’s PGS track is rendered by the player (pgssub External), not burned in', async () => {
-    const best = (await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload: { lane: 'best' } })).json() as PlaybackSession;
-    const pgs = best.subtitleTracks.find((t) => t.format === 'pgs')!;
-    expect(pgs.url).toMatch(new RegExp(`/Videos/${IDS.meridian4k}/ms4k/Subtitles/2/0/Stream\\.pgssub$`));
-  });
-});
-
-describe('H1 · without Seerr’s 4K pointer: library roots decide; no 4K item = no Best lane', () => {
-  it('LIBRARY_4K_PATHS picks the 4K-library item; a missing 4K copy is a 409, never the Play-now file', async () => {
-    const f2 = await startFakes({ no4kItem: true });
-    const c2 = mkdtempSync(join(tmpdir(), 'evsiu-r3b-'));
-    const { app: a2 } = await buildApp(loadConfig({ MODE: 'live', JELLYFIN_URL: f2.jfUrl, JELLYFIN_API_KEY: 'k', SEERR_URL: f2.seerrUrl, SEERR_API_KEY: 'seerr-key', CACHE_DIR: c2, WEB_DIR: '/x', LIBRARY_4K_PATHS: '/mnt/media/movies-4k' }), { warmer });
-    const s2 = (await a2.inject({ method: 'POST', url: '/api/login', payload: { profileId: IDS.edison, pin: '1234' } })).json().session;
-    const r = await a2.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: { 'x-evsiu-session': s2 }, payload: { lane: 'best' } });
-    expect(r.statusCode).toBe(409);
-    expect(r.json().error).toMatch(/Best-quality version is not on the NAS/);
-    await a2.close();
-    await f2.close();
-  });
-});
-
 describe('H2/H3 · server-side warming drives smart start', () => {
   it('play starts warming the remote file; status reports bytes cached, the measured ingest rate and a plan', async () => {
-    const play = (await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload: { lane: 'now', startSec: 0, rClientMbps: 400 } })).json() as PlaybackSession;
+    const play = (await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload: { startSec: 0, rClientMbps: 400 } })).json() as PlaybackSession;
     expect(play.warm).toEqual({ id: play.playSessionId, local: false });
     const first = (await app.inject({ method: 'GET', url: `/api/warm/${play.playSessionId}`, headers: H() })).json() as WarmInfo;
     expect(first.state).toBe('warming');
@@ -126,7 +92,7 @@ describe('H2/H3 · server-side warming drives smart start', () => {
     expect((await app.inject({ method: 'GET', url: `/api/warm/${play.playSessionId}`, headers: H() })).statusCode).toBe(404);
   });
   it('a slower client link becomes the bottleneck (R = min(ingest, client))', async () => {
-    const play = (await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload: { lane: 'now', rClientMbps: 12 } })).json() as PlaybackSession;
+    const play = (await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload: { rClientMbps: 12 } })).json() as PlaybackSession;
     await sleep(700);
     const st = (await app.inject({ method: 'GET', url: `/api/warm/${play.playSessionId}?rClient=12`, headers: H() })).json() as WarmInfo;
     expect(st.plan).toMatchObject({ bottleneck: 'client', R: 12 });
@@ -134,10 +100,29 @@ describe('H2/H3 · server-side warming drives smart start', () => {
     await app.inject({ method: 'POST', url: '/api/playback/report', headers: H(), payload: { itemId: play.itemId, mediaSourceId: play.mediaSourceId, playSessionId: play.playSessionId, positionSec: 0, event: 'stop' } });
   });
   it('files outside the warm roots are local: no reads, plan from the client link only', async () => {
-    const play = (await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload: { lane: 'best' } })).json() as PlaybackSession;
+    const play = (await app.inject({ method: 'POST', url: `/api/play/jf-${IDS.meridian4k}`, headers: H(), payload: {} })).json() as PlaybackSession;
     expect(play.warm).toEqual({ id: play.playSessionId, local: true });
     const st = (await app.inject({ method: 'GET', url: `/api/warm/${play.playSessionId}`, headers: H() })).json() as WarmInfo;
     expect(st).toMatchObject({ state: 'local', ingestMbps: null, ready: true });
+  });
+});
+
+// (after the warming tests: these plays would otherwise sit in the warm queue ahead of theirs)
+describe('H1 · one TMDB id, two Jellyfin items', () => {
+  it('the item Seerr points at (jellyfinMediaId) plays, never "the bigger one"; an old client\'s lane=best changes nothing', async () => {
+    for (const payload of [{}, { lane: 'best' }]) {
+      const n = fakes.calls.length;
+      const p = (await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload })).json() as PlaybackSession;
+      expect(find(since(n), 'jellyfin', 'POST', `/Items/${IDS.meridian4k}/PlaybackInfo`)).toHaveLength(0);
+      expect(p.itemId).toBe(IDS.meridian);
+      await app.inject({ method: 'POST', url: '/api/playback/report', headers: H(), payload: { itemId: p.itemId, mediaSourceId: p.mediaSourceId, playSessionId: p.playSessionId, positionSec: 0, event: 'stop' } });
+    }
+  });
+  it('a PGS track is rendered by the player (pgssub External), not burned in', async () => {
+    const p = (await app.inject({ method: 'POST', url: `/api/play/jf-${IDS.meridian4k}`, headers: H(), payload: {} })).json() as PlaybackSession;
+    const pgs = p.subtitleTracks.find((t) => t.format === 'pgs')!;
+    expect(pgs.url).toMatch(new RegExp(`/Videos/${IDS.meridian4k}/ms4k/Subtitles/2/0/Stream\\.pgssub$`));
+    await app.inject({ method: 'POST', url: '/api/playback/report', headers: H(), payload: { itemId: p.itemId, mediaSourceId: p.mediaSourceId, playSessionId: p.playSessionId, positionSec: 0, event: 'stop' } });
   });
 });
 

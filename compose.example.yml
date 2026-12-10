@@ -25,7 +25,6 @@ services:
       WARM_ROOTS: /mnt/remote
       WARM_MAX_JOBS: "2"                          # files warmed at once (each is one sequential reader)
       VFS_CACHE_MAX_GB: "200"                     # = rclone --vfs-cache-max-size; warming stays ≤ 80 % of it ahead of playback
-      LIBRARY_4K_PATHS: /mnt/media/movies-4k,/mnt/media/tv-4k   # where Seerr's 4K server (Radarr-4K/Sonarr-4K) imports
       # --- pre-warming (round 3) ---
       PREWARM_DAILY_BUDGET: "20"                  # background requests per day, all users together
       PREWARM_TAG_RADARR: ""                      # Radarr tag id for "prewarm" (Settings → Tags), so Maintainerr can evict

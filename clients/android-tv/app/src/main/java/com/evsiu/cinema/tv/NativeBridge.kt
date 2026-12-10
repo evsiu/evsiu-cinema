@@ -16,6 +16,7 @@ import com.evsiu.cinema.core.str
  *   features(): string          comma-separated flags this build supports ("live:1,touch:1,chapters:1"); the web app hands live
  *                               channels over only when "live:1" is present, so an older app keeps playing them in the web player
  *   liveUpdate(json): void      guide refresh / record result for the open live channel (answer to the `guide` / `record` events)
+ *   party(json): void           watch party ("party:1"): the party's play/pause/seek, chat lines and status for the open player (core/Party.kt)
  *   closePlayer(): void         close the native player without events (web took over after a channel zap)
  *   changeServer(): void        forget the server and show the first-run screen
  *   exitApp(): void             leave the app (Back on the profile screen / home root)
@@ -42,8 +43,9 @@ class NativeBridge(private val activity: MainActivity) {
          * ads: the owner's own ads on a live channel (cover the channel's own breaks, back to back until they end; no pre-roll, no clock break; the web app sends `ads` in the
          * spec and keeps ad channels in the web player when this flag is absent).
          * sound / update: Soundbar audio and Check for updates rows in the web Settings page (hidden when absent).
+         * party: watch parties in the native player (the web app hands a party title over only when this flag is present).
          */
-        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1,sound:1,update:1,dl:1"
+        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1,sound:1,update:1,dl:1,party:1"
         private val SOUND_CHOICES = setOf("auto", "best", "dd", "pcm")
     }
 
@@ -95,6 +97,12 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     /** the web app's answer to a live request (guide refresh, record result): JSON, see core/Live.kt `LiveUpdate` */
+    @JavascriptInterface
+    fun party(json: String) {
+        if (json.length > 4096) return
+        activity.runOnUiThread { PlayerHub.party?.invoke(json) }
+    }
+
     @JavascriptInterface
     fun liveUpdate(json: String) {
         activity.runOnUiThread { PlayerHub.liveUpdate?.invoke(json) }

@@ -230,3 +230,24 @@ describe('AltMountWatcher', () => {
     }
   });
 });
+
+describe('prewarmHead', () => {
+  it('reads the head of the largest video one level deep and tolerates missing paths', async () => {
+    const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { prewarmHead } = await import('../../server/src/arr/arr-events');
+    const root = await mkdtemp(`${tmpdir()}/prewarm-`);
+    try {
+      await mkdir(`${root}/Movie (2024)`);
+      await writeFile(`${root}/Movie (2024)/sample.mkv`, Buffer.alloc(1024));
+      await writeFile(`${root}/Movie (2024)/movie.mkv`, Buffer.alloc(6 * 1024 * 1024));
+      await writeFile(`${root}/notes.txt`, 'x');
+      await expect(prewarmHead(root, 1)).resolves.toBeUndefined();
+      await expect(prewarmHead(`${root}/Movie (2024)/movie.mkv`, 48)).resolves.toBeUndefined();
+      await expect(prewarmHead(`${root}/missing`, 48)).resolves.toBeUndefined();
+      await expect(prewarmHead(root, 0)).resolves.toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

@@ -8,7 +8,7 @@ import type { StatusResponse } from '../../../shared/api';
 import { VERIFYING_MESSAGE } from '../../../shared/prepare-progress';
 import type { ReadyVerdict } from './ready-probe';
 
-export type ProbeQuery = { kind: 'tv' | 'movie'; tmdbId: number; season?: number; episode?: number; lane: 'now' | 'best' };
+export type ProbeQuery = { kind: 'tv' | 'movie'; tmdbId: number; season?: number; episode?: number };
 export interface Checker {
   check(q: ProbeQuery): Promise<ReadyVerdict>;
 }

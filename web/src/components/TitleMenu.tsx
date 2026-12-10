@@ -14,7 +14,7 @@ import { audioRows, nextScale, subtitleRows, type LangRow } from './titleMenuLog
 
 export const MORE_KEY = 'TITLE-more-actions';
 
-export function TitleMenu({ open, onClose, titleId, audioCodes, subtitleCodes, children }: { open: boolean; onClose: () => void; titleId: string; audioCodes?: string[]; subtitleCodes?: string[]; children: ReactNode }) {
+export function TitleMenu({ open, onClose, titleId, audioCodes, subtitleCodes, original, children }: { open: boolean; onClose: () => void; titleId: string; audioCodes?: string[]; subtitleCodes?: string[]; original?: string; children: ReactNode }) {
   const { settings, setSettings } = useApp();
   const panel = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -60,7 +60,7 @@ export function TitleMenu({ open, onClose, titleId, audioCodes, subtitleCodes, c
   const eff = effectivePrefs(settings, titleId);
   const changed = !!settings.titlePrefs?.[titleId];
   const set = (patch: TitlePrefs) => setSettings(withTitlePref(settings, titleId, patch));
-  const aud = audioRows(audioCodes, eff.audioLang, originalOf(titleId));
+  const aud = audioRows(audioCodes, eff.audioLang, originalOf(titleId) ?? original);
   const sub = subtitleRows(subtitleCodes, eff.subtitleLang);
   const firstAud = Math.max(0, aud.findIndex((o) => o.on));
   const why =

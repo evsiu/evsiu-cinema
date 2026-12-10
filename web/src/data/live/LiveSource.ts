@@ -4,7 +4,7 @@ import type { DownloadView } from '../../../../shared/downloads';
 import { API, GUEST_HEADER, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
-  type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type SearchPage, type SearchQuery, type ThemeList, type CatalogCoverage, type Settings, type SportsEvent,
+  type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type SearchPage, type SearchQuery, type ThemeList, type CatalogCoverage, type AppStats, type Settings, type SportsEvent,
   type TitleDetail, type TitleKind, type TitleSummary,
 } from '../../../../shared/types';
 import { load, remove, save } from '../store';
@@ -22,7 +22,7 @@ import type { AdInfo } from '../../../../shared/types';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from '../../../../shared/sports';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type {
-  AdminProfile, TrailerRef, PreviewStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, ClearMediaView, ManageView, ManageDeleteView, BreakSpanView, BreakSummaryView, RecordingsData, RedeemInput, RemoteCommand,
+  AdminProfile, TrailerRef, PreviewStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, ClearMediaView, ManageView, ManageDeleteView, BreakSpanView, BreakSummaryView, RecordingsData, RedeemInput, RemoteCommand,
   RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether,
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
@@ -399,6 +399,9 @@ export class LiveSource implements CinemaSource {
   getCoverage(): Promise<CatalogCoverage> {
     return this.call(API.coverage);
   }
+  getStats(): Promise<AppStats> {
+    return this.call(API.stats);
+  }
   getSports(): Promise<SportsEvent[]> {
     return this.call(API.sports);
   }
@@ -576,6 +579,10 @@ export class LiveSource implements CinemaSource {
   setupTest(group: string, values: Record<string, string>): Promise<{ ok: boolean; detail: string }> {
     return this.call('/api/admin/setup/test', { method: 'POST', body: JSON.stringify({ group, values }) });
   }
+  /** what needs the admin's attention (the Settings row): cached on the server for 10 min */
+  setupHealth(): Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }> }> {
+    return this.call('/api/admin/setup/health', { background: true });
+  }
   setupRestart(): Promise<{ ok: boolean }> {
     return this.call('/api/admin/setup/restart', { method: 'POST', body: '{}' });
   }
@@ -637,7 +644,7 @@ export class LiveSource implements CinemaSource {
    * with backoff and never end the wait on their own; `maxPollErrors` in a row (≈ 2 min) does, as does a real answer
    * (400/401/403/404). The page applies the time budget (shared/prepare-budget.ts) to what arrives here.
    */
-  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts: { season?: number; episodeId?: string; lane?: Lane; background?: boolean } = {}): () => void {
+  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts: { season?: number; episodeId?: string; background?: boolean } = {}): () => void {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let interval = 2000;
@@ -653,7 +660,7 @@ export class LiveSource implements CinemaSource {
         // round 9: an episode Get is polled per episode (searching → library → ready)
         // long-poll: the server holds the answer up to 3 s until an arr event / import wakes it (an old server just answers at once)
         const t0 = Date.now();
-        const s = await this.call<StatusResponse>(API.status(title.id), { query: { lane: opts.lane, heal: 1, episode: opts.episodeId?.startsWith('tmdbep-') ? opts.episodeId : undefined, wait: 3, sig: last ? statusSig(last) : undefined } });
+        const s = await this.call<StatusResponse>(API.status(title.id), { query: { heal: 1, episode: opts.episodeId?.startsWith('tmdbep-') ? opts.episodeId : undefined, wait: 3, sig: last ? statusSig(last) : undefined } });
         if (stopped) return;
         errors = 0;
         emit(s.event);
@@ -678,12 +685,12 @@ export class LiveSource implements CinemaSource {
     (async () => {
       try {
         const epGet = !!opts.episodeId?.startsWith('tmdbep-');
-        if (opts.lane === 'best' || epGet || (!opts.background && (title.availability.state === 'ondemand' || title.availability.state === 'partial'))) {
-          emit({ step: 'requested', progress: 0.03, message: opts.lane === 'best' ? 'Requesting the Best-quality version (4K server)…' : 'Sending request…' });
+        if (epGet || (!opts.background && (title.availability.state === 'ondemand' || title.availability.state === 'partial'))) {
+          emit({ step: 'requested', progress: 0.03, message: 'Sending request…' });
           // the audio language to fetch: only a title's own choice, or your language when "Play in original language" is off
           // (otherwise the arr's own order already wants the original-language audio)
           const fetchLang = requestAudioLang(this.getSettings(), title.id);
-          await this.call(API.request, { method: 'POST', body: JSON.stringify(epGet ? { titleId: title.id, episodeId: opts.episodeId, lane: opts.lane, audioLang: fetchLang } : { titleId: title.id, seasons: opts.season ? [opts.season] : undefined, lane: opts.lane, audioLang: fetchLang }) });
+          await this.call(API.request, { method: 'POST', body: JSON.stringify(epGet ? { titleId: title.id, episodeId: opts.episodeId, audioLang: fetchLang } : { titleId: title.id, seasons: opts.season ? [opts.season] : undefined, audioLang: fetchLang }) });
         }
         await poll();
       } catch (e) {
@@ -700,15 +707,15 @@ export class LiveSource implements CinemaSource {
    * "Notify me when it's ready": the BFF keeps watching (every minute) and posts an in-app notification; on a secure
    * origin with notifications allowed it also sends a Web Push to this browser. Returns how the user will hear.
    */
-  async notifyWhenReady(title: TitleSummary, opts: { lane?: Lane; season?: number; episodeId?: string } = {}): Promise<'push' | 'in-app'> {
-    const r = await this.call<{ ok: boolean; push: boolean }>(API8.notify, { method: 'POST', body: JSON.stringify({ titleId: title.id, title: title.title, kind: title.kind, lane: opts.lane, season: opts.season, episodeId: opts.episodeId }) });
+  async notifyWhenReady(title: TitleSummary, opts: { season?: number; episodeId?: string } = {}): Promise<'push' | 'in-app'> {
+    const r = await this.call<{ ok: boolean; push: boolean }>(API8.notify, { method: 'POST', body: JSON.stringify({ titleId: title.id, title: title.title, kind: title.kind, season: opts.season, episodeId: opts.episodeId }) });
     if (!r.push) return 'in-app';
     return (await this.subscribePush().catch(() => false)) ? 'push' : 'in-app';
   }
 
   /** "Cancel" on the Preparing screen: POST /api/prepare/cancel */
-  async cancelPrepare(title: TitleSummary, opts: { lane?: Lane; episodeId?: string; season?: number } = {}): Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }> {
-    const r = await this.call<PrepareCancelResult>(API.prepareCancel, { method: 'POST', body: JSON.stringify({ titleId: title.id, lane: opts.lane, episodeId: opts.episodeId, season: opts.season }) });
+  async cancelPrepare(title: TitleSummary, opts: { episodeId?: string; season?: number } = {}): Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }> {
+    const r = await this.call<PrepareCancelResult>(API.prepareCancel, { method: 'POST', body: JSON.stringify({ titleId: title.id, episodeId: opts.episodeId, season: opts.season }) });
     return { kept: !!r.kept, fileDeleted: r.fileDeleted, keptInLibrary: r.keptInLibrary };
   }
 
@@ -787,7 +794,7 @@ export class LiveSource implements CinemaSource {
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void this.syncNotifications());
   }
 
-  startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean; noDirect?: boolean; webEngine?: boolean } = {}): Promise<PlaybackSession> {
+  startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean; noDirect?: boolean; webEngine?: boolean } = {}): Promise<PlaybackSession> {
     // full capability profile (codecs, HDR, passthrough, network cap) → the BFF builds the Jellyfin DeviceProfile from it;
     // Settings → Streaming quality (1080p / 720p) caps its picture size and the max bitrate (trailer previews keep theirs)
     // the profile's defaults, or what this title was set to on its page (shared/title-prefs.ts)
@@ -814,7 +821,7 @@ export class LiveSource implements CinemaSource {
   }
 
   /** a session for a Google Cast receiver (H.264 + AAC, MP4/HLS): the BFF transcodes whatever it can't decode */
-  startCastPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; lane?: Lane } = {}): Promise<PlaybackSession> {
+  startCastPlayback(titleId: string, opts: { episodeId?: string; startSec?: number } = {}): Promise<PlaybackSession> {
     return this.call(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, caps: CAST_CAPS }) });
   }
 
@@ -923,7 +930,7 @@ export class LiveSource implements CinemaSource {
   async remoteCommand(deviceId: string, command: RemoteCommand, seekSec?: number): Promise<void> {
     await this.call(API.remoteCommand(deviceId), { method: 'POST', body: JSON.stringify({ command, seekSec }) });
   }
-  async handoff(deviceId: string, titleId: string, opts: { episodeId?: string; startSec?: number; lane?: Lane } = {}): Promise<void> {
+  async handoff(deviceId: string, titleId: string, opts: { episodeId?: string; startSec?: number } = {}): Promise<void> {
     await this.call(API.handoff(deviceId), { method: 'POST', body: JSON.stringify({ titleId, ...opts }) });
   }
   /** one Watch Together session per source: the group, its playlist item and one SSE stream (data/live/together.ts) */

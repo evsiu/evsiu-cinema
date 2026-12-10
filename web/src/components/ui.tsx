@@ -91,21 +91,26 @@ export function Spinner({ label = 'Loading', overlay = false }: { label?: string
   );
 }
 
-/** The picture on an empty / error scene: own line art on a soft disc (styles/fx.css .state-scene). One slow float on Full, still otherwise. */
+/**
+ * The picture on an empty / error scene: one thin line glyph, nothing around it (no disc, no badge), like Apple's
+ * "content unavailable" views (styles/fx.css .state-scene). Still on every device, so it costs nothing on Fire TV.
+ */
 const SCENES: Record<string, string> = {
-  downloads: '<path d="M32 12v32m0 0-12-12m12 12 12-12"/><path d="M16 52h32"/>',
-  search: '<circle cx="26" cy="26" r="15"/><path d="M37 37l16 16"/><path d="M20 26h12"/>',
-  multiview: '<rect x="6" y="10" width="23" height="18" rx="4"/><rect x="35" y="10" width="23" height="18" rx="4"/><rect x="6" y="36" width="23" height="18" rx="4"/><rect x="35" y="36" width="23" height="18" rx="4" stroke-dasharray="3 5"/>',
-  list: '<path d="M18 8h28a4 4 0 0 1 4 4v44l-18-12-18 12V12a4 4 0 0 1 4-4z"/><path d="M32 20v14M25 27h14"/>',
-  error: '<path d="M10 40a14 14 0 0 1 4-27 18 18 0 0 1 34 6 11 11 0 0 1 2 21z"/><path d="M32 26v10M32 43v1"/>',
-  empty: '<circle cx="32" cy="32" r="22"/><path d="M22 28h.1M42 28h.1M24 43c5-5 11-5 16 0"/>',
+  // arrow coming down onto a shelf
+  downloads: '<path d="M32 9v31M19 28l13 13 13-13M13 53h38"/>',
+  // plain magnifier
+  search: '<circle cx="27" cy="27" r="16"/><path d="M39 39l14 14"/>',
+  // four screens, the last one still free
+  multiview: '<rect x="7" y="12" width="22" height="17" rx="4"/><rect x="35" y="12" width="22" height="17" rx="4"/><rect x="7" y="35" width="22" height="17" rx="4"/><rect x="35" y="35" width="22" height="17" rx="4" stroke-dasharray="3 4.5"/>',
+  // a stack of titles (My List, grids)
+  list: '<rect x="7" y="21" width="50" height="35" rx="6"/><path d="M13 14h38M19 7h26"/>',
+  // cloud with a slash: the server did not answer
+  error: '<path d="M21 49h25a10 10 0 0 0 2-19.8A15 15 0 0 0 21 24a12.5 12.5 0 0 0 0 25z"/><path d="M12 12l40 40"/>',
+  // an empty tray
+  empty: '<path d="M9 37l8-21a4 4 0 0 1 3.7-2.6h22.6A4 4 0 0 1 47 16l8 21v12a4 4 0 0 1-4 4H13a4 4 0 0 1-4-4z"/><path d="M9 37h13a10 10 0 0 0 20 0h13"/>',
 };
 export function StateScene({ kind = 'empty' }: { kind?: keyof typeof SCENES | string }) {
-  return (
-    <span className="state-scene" aria-hidden="true" data-scene={kind}>
-      <svg viewBox="0 0 64 64" dangerouslySetInnerHTML={{ __html: SCENES[kind] ?? SCENES.empty! }} />
-    </span>
-  );
+  return <svg className="state-scene" aria-hidden="true" data-scene={kind} viewBox="0 0 64 64" dangerouslySetInnerHTML={{ __html: SCENES[kind] ?? SCENES.empty! }} />;
 }
 
 /** Back (history) and Home actions every dead-end state offers; the first action takes focus on arrival (TV). */
@@ -144,7 +149,6 @@ export function ErrorNote({ error, retry }: { error: Error; retry?: () => void }
   }, [f.title]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className={`page state-page error-note compact state-${f.kind}`} role="alert" data-testid="error-note" data-error-kind={f.kind}>
-      <span className="state-mark" aria-hidden="true" />
       <h1 className="state-title">{f.title}</h1>
       <p className="state-body">{f.body}</p>
       <StateActions prefix="ERR" primary={session ?? (canRetry ? { label: 'Try again', onEnter: retry, testId: 'error-retry' } : undefined)} />

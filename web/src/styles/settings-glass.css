@@ -1,0 +1,212 @@
+/* Settings in the clear Liquid Glass look (10 Dec 2026). Loaded after settings-calm.css by pages/Settings.tsx and pages/SetupPage.tsx.
+   Chromium 85 safe (Fire TV / Tizen 6.5): no :is/:where/:has/color-mix/inset/aspect-ratio.
+   - every group of rows sits on one plate of CLEAR glass: a faint fill, the shared sheen, a corner-lit hairline rim (the same CSS-only rim as
+     glass.css "CARDS"), no grey slab; html.glass-lite (TV / Fire TV) draws the same look with no backdrop-filter at all
+   - thin type: labels regular, values light and the same size as their label, section headings quiet
+   - less text: a row's hint shows only on the row in focus (D-pad) or under the pointer; section intro lines are gone
+   - the profile, Family & sharing, notifications and About blocks use the same plate, so the page reads as one list */
+
+.settings-page.settings-calm {
+  --sg-fill: rgba(255, 255, 255, 0.035);
+  --sg-rim: inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.26), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.08);
+  --sg-r: 22px;
+}
+html[data-theme='day'] .settings-page.settings-calm {
+  --sg-fill: rgba(255, 255, 255, 0.5);
+  --sg-rim: inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.95), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.5);
+}
+
+/* ---------- the plates ---------- */
+html body .settings-page.settings-calm .settings-list,
+html body .settings-page.settings-calm .settings-profile,
+html body .settings-page.settings-calm .share-profiles,
+html body .settings-page.settings-calm .notes,
+html body .settings-page.settings-calm .build-about,
+html body .settings-page.settings-calm .settings-detail {
+  border-radius: var(--sg-r);
+  /* the fill over the page colour, so the plate is opaque: a lens button on a see-through plate samples an empty backdrop and turns grey */
+  background-color: var(--bg, #000);
+  background-image: var(--lg-sheen), linear-gradient(var(--sg-fill), var(--sg-fill));
+  box-shadow: var(--sg-rim), var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* no backdrop blur on any plate: the page behind is plain (nothing to soften), the buttons inside keep their own glass (a blurred parent
+   would turn them into grey ghosts), and nothing is re-rasterised while the D-pad scrolls. TV / low end also drop the corner chroma. */
+html.glass-lite body .settings-page.settings-calm .settings-list,
+html.glass-lite body .settings-page.settings-calm .settings-profile,
+html.glass-lite body .settings-page.settings-calm .share-profiles,
+html.glass-lite body .settings-page.settings-calm .notes,
+html.glass-lite body .settings-page.settings-calm .build-about,
+html.glass-lite body .settings-page.settings-calm .settings-detail {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--sg-rim), var(--lg-chroma), 0 0 0 0.5px var(--lg-hair);
+}
+/* a list inside an open detail is a plate on a plate: only the outer one draws */
+html body .settings-page.settings-calm .settings-detail .settings-list,
+html body .settings-page.settings-calm .settings-detail .build-about {
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* ---------- type ---------- */
+html body .settings-page.settings-calm .page-title {
+  font-weight: 200;
+  letter-spacing: -0.01em;
+}
+html body .settings-page.settings-calm .settings-section .row-title {
+  font-size: 1rem;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  color: var(--ink2);
+  opacity: 0.85;
+  margin-left: 1.4rem;
+}
+html.layout-tv body .settings-page.settings-calm .settings-section .row-title {
+  font-size: max(var(--tv-lab, 22px), 1.3rem); /* the 22 px TV label floor (e2e appLayout) */
+}
+html body .settings-page.settings-calm .setting,
+html body .settings-page.settings-calm .setting-label {
+  font-weight: 400;
+}
+html body .settings-page.settings-calm .setting .setting-val {
+  font-weight: 300;
+  color: var(--ink2);
+}
+/* the value is as big as its label (the TV floor made it a size larger, so every row read as two sizes) */
+html.layout-tv body .settings-page.settings-calm .setting .setting-val {
+  font-size: 1em !important;
+}
+html body .settings-page.settings-calm .setting .setting-val svg,
+html body .settings-page.settings-calm .setting > svg {
+  opacity: 0.45;
+}
+html.kbd body .settings-page.settings-calm .setting.is-focused .setting-val,
+html body .settings-page.settings-calm .setting[data-focused="true"] .setting-val {
+  color: var(--ink);
+}
+
+/* ---------- less text: hints only on the row in focus / under the pointer ---------- */
+html body .settings-page.settings-calm .setting-label small {
+  display: none;
+  font-weight: 300;
+}
+html.kbd body .settings-page.settings-calm .setting.is-focused .setting-label small,
+html body .settings-page.settings-calm .setting[data-focused="true"] .setting-label small {
+  display: block;
+}
+@media (hover: hover) {
+  html body .settings-page.settings-calm .setting:hover .setting-label small {
+    display: block;
+  }
+}
+/* the "Update available" row keeps its line: it is the news */
+html body .settings-page.settings-calm .setting-update-ready .setting-label small {
+  display: block;
+}
+/* section intro lines (Family & sharing, Watch history, Storage): the rows say it */
+html body .settings-page.settings-calm .settings-section > .settings-intro {
+  display: none;
+}
+html body .settings-page.settings-calm .tmdb-connect > .settings-intro {
+  display: block;
+}
+
+/* ---------- profile ---------- */
+html body .settings-page.settings-calm .settings-profile-name {
+  font-weight: 300;
+}
+
+/* ---------- Family & sharing: the people on one plate ---------- */
+html body .settings-page.settings-calm .share-profiles {
+  padding: 1rem 1.4rem;
+  gap: 1.25rem;
+  align-items: center;
+}
+/* a person is the picture and the name, no tile behind them (appletv.css gave each one a plate: boxes inside the plate) */
+html body .settings-page.settings-calm .share-profile {
+  background: none !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  padding: 0.25rem;
+}
+/* focus: the picture lifts and glows; no white ring (round5.css drew a 3 px ring around it) */
+html.kbd body .settings-page.settings-calm .share-profile.is-focused .avatar-tile,
+html body .settings-page.settings-calm .share-profile[data-focused="true"] .avatar-tile {
+  transform: scale(1.12);
+  box-shadow: 0 10px 26px -8px rgba(0, 0, 0, 0.7), 0 0 22px rgba(170, 200, 255, 0.28);
+}
+html.kbd body .settings-page.settings-calm .share-profile.is-focused > span:last-child,
+html body .settings-page.settings-calm .share-profile[data-focused="true"] > span:last-child {
+  color: var(--ink);
+}
+html body .settings-page.settings-calm .share-profile > span:last-child {
+  font-weight: 300;
+  color: var(--ink2);
+}
+html body .settings-page.settings-calm .share-profiles .btn-pill {
+  margin-left: auto;
+}
+html body .settings-page.settings-calm .invite-list {
+  margin: 0.75rem 0 0 1.4rem;
+}
+
+/* ---------- notifications ---------- */
+html body .settings-page.settings-calm .notes {
+  margin: 0;
+  padding: 0.6rem 1.4rem;
+  list-style: none;
+}
+html body .settings-page.settings-calm .notes li {
+  padding: 0.45rem 0;
+  font-weight: 300;
+}
+
+/* ---------- About ---------- */
+html body .settings-page.settings-calm .build-about {
+  padding: 0.9rem 1.4rem 1rem;
+}
+html body .settings-page.settings-calm .build-about > h3.row-title {
+  display: none;
+}
+html body .settings-page.settings-calm .build-grid {
+  margin: 0;
+}
+html body .settings-page.settings-calm .build-grid dt {
+  font-weight: 300;
+}
+html body .settings-page.settings-calm .build-grid dd {
+  font-weight: 300;
+  color: var(--ink2);
+}
+html body .settings-page.settings-calm .about-credits > p.small {
+  margin: 0.75rem 1.4rem 0;
+  font-size: 0.8rem;
+  opacity: 0.6;
+}
+html body .settings-page.settings-calm .settings-detail {
+  margin-top: var(--sc-gap);
+  padding: 0.9rem 1.4rem 1rem;
+}
+
+@media (max-width: 600px) {
+  html body .settings-page.settings-calm .settings-section .row-title {
+    margin-left: 1rem;
+  }
+  html body .settings-page.settings-calm .share-profiles {
+    padding: 0.9rem 1rem;
+    flex-wrap: wrap;
+  }
+  html body .settings-page.settings-calm .share-profiles .btn-pill {
+    margin-left: 0;
+  }
+  html body .settings-page.settings-calm .about-credits > p.small,
+  html body .settings-page.settings-calm .invite-list {
+    margin-left: 1rem;
+    margin-right: 1rem;
+  }
+}

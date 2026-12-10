@@ -12,7 +12,7 @@
 // Kill switches: ARR_EVENTS=off (the extra events; Download/Upgrade stay as in batch 6), ALTMOUNT_WATCH=off, STATUS_WAIT=off,
 // JF_DIRECT_REFRESH=off (see catalog.ts).
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { stat } from 'node:fs/promises';
+import { open, readdir, stat } from 'node:fs/promises';
 import type { ArrEndpoint } from './arrstatus';
 import { arrCall } from './arrhttp';
 import { envPathMap } from '../envparse';
@@ -218,6 +218,49 @@ export interface WatchDeps {
   /** an item finished and the arr was kicked */
   onKicked?: (info: { nzoId: string; category: string; kicked: ('sonarr' | 'radarr')[]; pathMs: number; visible: boolean }) => void;
   log?: (msg: string, d?: Record<string, unknown>) => void;
+  /**
+   * read the head of the finished video once, right away (default: the largest video file in the folder, ALTMOUNT_PREWARM_MB, 48 MB).
+   * Jellyfin's first look at a new film (ffprobe) then reads warm cache instead of cold Usenet articles: Killers of the Flower Moon took
+   * 8.5 s from Radarr's import to Jellyfin listing it (10 Dec), most of it the probe of a cold 4K file.
+   */
+  prewarm?: (dir: string) => Promise<void>;
+}
+
+const VIDEO_EXT = /\.(mkv|mp4|m4v|ts|m2ts|avi|mov|webm)$/i;
+
+/** read the first `mb` MB of the largest video file under `dir` (one level deep), sequentially, then close it; errors are ignored */
+export async function prewarmHead(dir: string, mb: number): Promise<void> {
+  if (mb <= 0) return;
+  let best: { path: string; size: number } | undefined;
+  const look = async (d: string, depth: number): Promise<void> => {
+    const ents = await readdir(d, { withFileTypes: true }).catch(() => []);
+    for (const e of ents) {
+      const p = `${d}/${e.name}`;
+      if (e.isDirectory() && depth < 1) await look(p, depth + 1);
+      else if (VIDEO_EXT.test(e.name)) {
+        const st = await stat(p).catch(() => null);
+        if (st && (!best || st.size > best.size)) best = { path: p, size: st.size };
+      }
+    }
+  };
+  const st = await stat(dir).catch(() => null);
+  if (!st) return;
+  if (st.isFile()) best = { path: dir, size: st.size };
+  else await look(dir, 0);
+  if (!best) return;
+  const fh = await open(best.path, 'r').catch(() => null);
+  if (!fh) return;
+  try {
+    const buf = Buffer.allocUnsafe(4 * 1024 * 1024);
+    const want = Math.min(best.size, mb * 1024 * 1024);
+    for (let pos = 0; pos < want; ) {
+      const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, want - pos), pos);
+      if (!bytesRead) break;
+      pos += bytesRead;
+    }
+  } catch { /* best effort */ } finally {
+    await fh.close().catch(() => undefined);
+  }
 }
 
 interface SabSlot { nzo_id?: string; status?: string; storage?: string; path?: string; category?: string; name?: string; completed?: number | string }
@@ -312,6 +355,8 @@ export class AltMountWatcher {
         await new Promise((res) => setTimeout(res, 200));
       }
     }
+    // warm the head of the new file while the arr imports it: Jellyfin probes it moments later
+    if (raw && visible && this.deps.prewarm) void this.deps.prewarm(this.mapPath(raw)).catch(() => undefined);
     const cat = String(sl.category ?? '').toLowerCase();
     const arrs = this.deps.arrs();
     const targets: ('sonarr' | 'radarr')[] = /tv|sonarr|series|show/.test(cat) ? ['sonarr'] : /movie|radarr|film/.test(cat) ? ['radarr'] : ['sonarr', 'radarr'];
@@ -366,7 +411,9 @@ export class AltMountWatcher {
 }
 
 /** ~65 s of follow-up in all: dense first (the folder usually shows up within seconds), then the arr's own minute takes over */
-const DEFAULT_REKICK_MS = [1_500, 2_000, 2_500, 3_000, 4_000, 5_000, 6_000, 8_000, 10_000, 12_000, 12_000];
+// every second for the first 12 s: the rclone mount lists a new folder only when its 10 s directory cache runs out (Wonka, 10 Dec: Radarr's
+// tries at +0.0/+0.3/+1.9/+3.9/+6.4 s all failed "No such file", +10.5 s worked), so the kick right after that is the one that imports
+const DEFAULT_REKICK_MS = [1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2_000, 4_000, 8_000, 12_000, 12_000];
 
 export function altMountWatchConfigFromEnv(env: NodeJS.ProcessEnv = process.env): (AltMountWatchConfig & { pollMs: number; pathWaitMs: number }) | null {
   const c = arrEventsConfigFromEnv(env);

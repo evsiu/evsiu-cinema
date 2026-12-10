@@ -1,5 +1,6 @@
 package com.evsiu.cinema.core
 
+import kotlin.math.max
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -96,12 +97,12 @@ class NativeAdsVodSpecTest {
 
     @Test
     fun aFilmAdIsOneAdSkippableAfterFiveSeconds() {
-        val run = AdRun(folder(4), "a1", AdKind.PRE, seededRnd(3))
+        val run = AdRun(folder(4), "a1", AdKind.PRE, rnd = seededRnd(3))
         assertNotNull(run.current)
         assertTrue(run.current?.id != "a1", "never the ad before")
         assertNull(run.upcoming, "one ad, nothing to prefetch")
         assertEquals("Your show starts right after", run.footer(null))
-        assertEquals("Back to your show right after", AdRun(folder(2), null, AdKind.MID, seededRnd(1)).footer(null))
+        assertEquals("Back to your show right after", AdRun(folder(2), null, AdKind.MID, rnd = seededRnd(1)).footer(null))
         assertEquals(AdRun.Step.DONE, run.next())
         assertTrue(run.finished)
         assertFalse(AdSkip.canSkip(AdKind.PRE, 4999))
@@ -306,5 +307,113 @@ class NativeMarkPlacementTest {
         assertTrue(p[0].srcLeft + p[0].w <= 1280 && p[0].srcTop + p[0].h <= 720)
         assertTrue(p[1].w >= 2 && p[1].h >= 2)
         assertTrue(MarkPlacement.place(listOf(Frac(0.1, 0.1, 0.1, 0.1)), frame, 0, 0).isEmpty(), "no surface size yet")
+    }
+}
+
+/** set-length ads in live breaks of any length (web tests/unit/ads.test.ts "fitting set-length ads"), and Settings "Ads per break" */
+class AdFitTest {
+    private val lib = listOf(
+        AdSpec("a", "A", "https://x/a.mp4", 12.0), AdSpec("b", "B", "https://x/b.mp4", 15.0),
+        AdSpec("c", "C", "https://x/c.mp4", 30.0), AdSpec("d", "D", "https://x/d.mp4", 60.0),
+    )
+
+    /** a whole break played the way the activity does: an ad ends, next(time left); the gap = what is left when it holds */
+    private fun run(breakSec: Double, seed: Int): Pair<Double, Double> {
+        val r = AdRun(lib, null, leftSec = breakSec, rnd = seededRnd(seed.toLong()))
+        if (r.empty()) return breakSec to 0.0
+        var left = breakSec
+        var overrun = 0.0
+        while (true) {
+            left -= r.current!!.durSec
+            if (left < 0) overrun = max(overrun, -left)
+            if (left <= 0 || r.next(left) != AdRun.Step.PLAY) break
+        }
+        return max(0.0, left) to overrun
+    }
+
+    @Test
+    fun neverStartsAnAdThatWouldBeCut() {
+        var b = 5.0
+        while (b <= 360.0) {
+            for (seed in listOf(1, 7, 42)) assertTrue(run(b, seed).second <= AdPick.FIT_SLACK_SEC + 1e-9, "break $b seed $seed")
+            b += 0.5
+        }
+    }
+
+    @Test
+    fun usualBreaksAreFilledToUnderASecond() {
+        for (b in listOf(30.0, 60.0, 90.0, 120.0, 150.0, 180.0)) for (seed in listOf(1, 7, 42, 99)) assertTrue(run(b, seed).first < 1.0, "break $b seed $seed")
+    }
+
+    @Test
+    fun tooShortABreakGetsNoAdAndAShortGapHolds() {
+        assertTrue(AdRun(lib, null, leftSec = 8.0).empty(), "no ad fits 8 s")
+        val r = AdRun(lib, null, leftSec = 20.0, rnd = seededRnd(2L))
+        assertNotNull(r.current)
+        assertEquals(AdRun.Step.HOLD, r.next(5.0))
+        assertTrue(r.holding)
+        assertEquals(AdRun.Step.HOLD, r.resume(6.0), "still too short")
+        assertEquals(AdRun.Step.PLAY, r.resume(40.0), "the channel moved its end later")
+        assertFalse(r.holding)
+        assertTrue(r.current!!.durSec <= 40.3)
+    }
+
+    @Test
+    fun theQueuedAdIsReplacedWhenItNoLongerFitsUnlessThePlayerAlreadyPlaysIt() {
+        val r = AdRun(lib, null, leftSec = 200.0, rnd = seededRnd(5L))
+        val up = assertNotNull(r.upcoming)
+        // the end moved earlier: only a 12 s ad still fits
+        assertEquals(AdRun.Step.PLAY, r.next(13.0))
+        assertEquals("a", r.current!!.id)
+        val r2 = AdRun(lib, null, leftSec = 200.0, rnd = seededRnd(5L))
+        val up2 = assertNotNull(r2.upcoming)
+        assertEquals(up.id, up2.id)
+        assertEquals(AdRun.Step.PLAY, r2.next(13.0, keepAhead = true))
+        assertEquals(up2.id, r2.current!!.id)
+    }
+
+    @Test
+    fun noLengthsKnownOrNoTimeLeftKnownPlaysAnyAdAsBefore() {
+        val bare = listOf(AdSpec("x", "X", "https://x/x.mp4"), AdSpec("y", "Y", "https://x/y.mp4"))
+        assertNotNull(AdRun(bare, null, leftSec = 3.0).current)
+        assertNotNull(AdRun(lib, null).current)
+        assertNotNull(AdPick.fit(lib, null, null) { 0.5 })
+    }
+
+    @Test
+    fun aFilmBreakPlaysTheChosenNumberOfAds() {
+        val r = AdRun(lib, null, AdKind.MID, count = 3, rnd = seededRnd(4L))
+        assertEquals(3, r.total)
+        r.onTime(0, 6_000)
+        assertEquals("Ad 1 of 3 · 0:06", r.counter())
+        assertNotNull(r.upcoming, "the second ad is loaded ahead")
+        assertEquals(AdRun.Step.PLAY, r.next())
+        assertEquals(AdRun.Step.PLAY, r.next())
+        assertEquals(AdRun.Step.DONE, r.next())
+        assertEquals("Ad · 0:00", AdRun(lib, null, AdKind.MID, count = 1).counter())
+        assertEquals(3, AdRun(lib, null, AdKind.PRE, count = 9).total, "clamped")
+    }
+
+    @Test
+    fun aBrokenFilmAdIsSwappedForAGoodOneAndThreeFailuresGiveUp() {
+        val r = AdRun(lib, null, AdKind.PRE, rnd = seededRnd(6L))
+        val first = r.current!!.id
+        assertEquals(AdRun.Step.PLAY, r.failed())
+        assertTrue(r.current!!.id != first, "another ad takes its place")
+        assertEquals(0, r.index, "still the break's first (and only) ad")
+        assertEquals(AdRun.Step.PLAY, r.failed())
+        assertEquals(AdRun.Step.DONE, r.failed())
+    }
+
+    @Test
+    fun specCarriesPerBreakAndAdLengths() {
+        val j = """{"list":[{"id":"a","url":"https://x/a.mp4","durSec":15.5}],"overLive":false,"pre":1,"everyMin":20,"perBreak":2}"""
+        val s = assertNotNull(AdsSpec.parse(Json.parse(j).obj()))
+        assertEquals(2, s.perBreak)
+        assertEquals(15.5, s.list[0].durSec)
+        val old = assertNotNull(AdsSpec.parse(Json.parse("""{"list":[{"id":"a","url":"https://x/a.mp4"}],"pre":1}""").obj()))
+        assertEquals(1, old.perBreak, "an older web: one ad a break")
+        assertEquals(0.0, old.list[0].durSec)
+        assertEquals(3, AdsSpec.parse(Json.parse("""{"list":[],"perBreak":8}""").obj())?.perBreak)
     }
 }

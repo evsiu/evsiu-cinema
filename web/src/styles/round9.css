@@ -426,6 +426,11 @@ html.glass-lite .page {
 .page.title-peek.no-enter {
   animation: none;
 }
+/* the first hero slide (.h1st) comes in with its page (art/reveal.ts): its hero-in fade takes no time (Ken Burns, where it runs, is the 2nd animation); a late picture still fades */
+.hero-img.h1st { animation-duration: 0s, 12s; }
+.hero-img.h1st.art-fade { animation-duration: .22s, 12s; }
+html.layout-tv .hero-img.h1st.in, html.glass-lite .hero-img.h1st.in { animation-duration: 0s !important; }
+html.layout-tv .hero-img.h1st.in.art-fade, html.glass-lite .hero-img.h1st.in.art-fade { animation-duration: .22s !important; }
 
 /* sidebar = a sheet from the left: 400 ms spring-like decel; the content dims and shifts with it */
 .sidebar {
@@ -525,9 +530,6 @@ html.glass-lite .page {
 }
 .hero-search {
   gap: 0.6rem;
-}
-.profiles-page .profile.add .add-tile {
-  border-radius: 50%;
 }
 @media (max-width: 760px) {
   .avatar-grid {

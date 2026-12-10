@@ -1,0 +1,53 @@
+/* ---- watch party across homes: chat (party/PartyChat.tsx) ---- */
+.party-chat {
+  position: absolute;
+  left: 2.2vw;
+  bottom: 18vh;
+  z-index: 6;
+  width: min(26rem, 80vw);
+  max-height: 46vh;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 18px;
+  pointer-events: none;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.party-chat.open {
+  pointer-events: auto;
+  background: rgba(10, 12, 16, 0.38);
+  backdrop-filter: blur(18px) saturate(1.4);
+}
+.party-chat-head { display: flex; justify-content: space-between; align-items: center; font-weight: 300; opacity: 0.8; font-size: 0.9rem; }
+.party-chat-x { background: none; border: 0; color: inherit; font-size: 1.3rem; cursor: pointer; line-height: 1; }
+.party-chat-list { overflow-y: auto; display: flex; flex-direction: column; gap: 0.3rem; }
+.party-line { margin: 0; font-weight: 300; font-size: 0.98rem; line-height: 1.35; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55); overflow-wrap: anywhere; }
+.party-line b { font-weight: 500; margin-right: 0.45rem; }
+.party-line.sys { opacity: 0.7; font-style: italic; font-size: 0.9rem; }
+.party-line.mine b { opacity: 0.75; }
+.party-chat-form input {
+  width: 100%;
+  padding: 0.55rem 0.8rem;
+  border-radius: 12px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.1);
+  color: inherit;
+  font: inherit;
+  font-weight: 300;
+}
+.party-note { font-size: 0.8rem; opacity: 0.7; }
+.vp-badge { position: absolute; top: 2px; right: 2px; min-width: 1.1rem; height: 1.1rem; border-radius: 0.55rem; background: rgba(255, 255, 255, 0.85); color: #111; font-size: 0.7rem; display: grid; place-items: center; }
+.party-join-form input { width: min(36rem, 86vw); padding: 0.8rem 1rem; border-radius: 12px; border: 0; background: rgba(0, 0, 0, 0.35); color: inherit; font: inherit; }
+
+/* ---- watch party on a TV: code screen, phone pairing, phone remote (pages/PartyTv.tsx) ---- */
+.party-tv-pair { display: flex; align-items: center; gap: 3rem; }
+.party-tv-qr { border-radius: 18px; background: #fff; padding: 10px; }
+.party-tv-code { margin: 0 0 1rem; font-size: 4.2rem; font-weight: 300; letter-spacing: 0.35em; }
+.party-pair-tvs { flex-wrap: wrap; }
+.party-remote-time { font-size: 2.6rem; font-weight: 200; margin: 0.6rem 0 1.2rem; font-variant-numeric: tabular-nums; }
+.party-remote-pad { display: flex; gap: 0.8rem; justify-content: center; margin-bottom: 1rem; }
+.party-remote-play { min-width: 8rem; }
+.party-remote .party-chat { position: static; width: min(30rem, 92vw); max-height: 40vh; margin-top: 1rem; }

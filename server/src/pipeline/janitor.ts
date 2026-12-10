@@ -81,7 +81,7 @@ export function janitorConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Jani
 }
 
 export interface ArrInstance {
-  /** "radarr", "radarr4k", "sonarr", "sonarr4k" */
+  /** "radarr", "sonarr" */
   name: string;
   kind: 'radarr' | 'sonarr';
   e: ArrEndpoint;
@@ -511,33 +511,60 @@ export class Janitor {
   }
 
   /**
-   * Remove one title from the NAS now (an admin's choice, not the schedule): delete it in every Radarr / Sonarr that has it
-   * (files included, and an import exclusion so a list doesn't fetch it again), drop the Jellyfin items, make it requestable
-   * again in Seerr and refresh. Works in any janitor mode; it is always audited.
+   * Remove one title from the NAS now (an admin's choice on the title page or in Manage storage, or a profile taking it off Continue
+   * Watching / Recently played / Ready to play): delete it in every Radarr / Sonarr that has it (files included, no import exclusion: it
+   * must load again the next time someone plays it), drop the Jellyfin items, make it requestable again in Seerr, refresh, and let the BFF
+   * drop what it cached for it (index, pages, head-store bytes). Works in any janitor mode; it is always audited.
+   * `o.forProfile`: a row removal by that profile. Only OTHER profiles' progress (in progress, the queued-next episode, a play open right
+   * now) keeps the title; the person removing it has chosen to. Returns `kept` (and deletes nothing) when someone else holds it.
    */
-  async removeTitle(kind: 'movie' | 'tv', tmdbId: number, actor: { id: string; name: string; ip?: string }): Promise<{ title: string; removed: number; freedBytes: number; errors: string[] }> {
+  async removeTitle(kind: 'movie' | 'tv', tmdbId: number, actor: { id: string; name: string; ip?: string }, o: { forProfile?: string; action?: string } = {}): Promise<{ title: string; removed: number; freedBytes: number; errors: string[]; kept?: string }> {
     if (!this.enabled) throw new HttpError(409, 'Radarr / Sonarr are not configured');
     const who = { actor: actor.id, actorName: actor.name, ip: actor.ip };
     const target = tmdbTitleId(kind, tmdbId);
+    const prefix = o.action ?? 'janitor.manual';
     const { movies, series } = await this.inputs();
     const hits = kind === 'movie' ? movies.filter((m) => m.tmdbId === tmdbId) : series.filter((x) => x.tmdbId === tmdbId);
-    if (!hits.length) throw new HttpError(404, 'That title isn’t on the NAS');
+    if (!hits.length) {
+      if (o.forProfile) return { title: '', removed: 0, freedBytes: 0, errors: [] };
+      throw new HttpError(404, 'That title isn’t on the NAS');
+    }
+    const out: { title: string; removed: number; freedBytes: number; errors: string[]; kept?: string } = { title: hits[0]!.title, removed: 0, freedBytes: 0, errors: [] };
+    if (o.forProfile) {
+      const me = o.forProfile;
+      const t = kind === 'movie' ? { kind: 'movie' as const, tmdbId } : { kind: 'series' as const, tmdbId, tvdbId: (hits[0] as JanitorSeriesInput).tvdbId };
+      const others = this.d.ledgerRows().filter((r) => r.profile !== me);
+      let held: string | undefined;
+      try {
+        held = keptBy(keepSet(others, { now: this.clock(), activeDays: 0, abandonDays: this.cfg.idleDays, nextEpisodes: this.cfg.nextEpisodes }), t)
+          ? 'another profile is part-way through it'
+          : this.d.keepEntries && keepEntriesHold(this.d.keepEntries(this.cfg.idleDays, this.clock()).filter((e) => e.profile !== me), t)
+            ? 'another profile is watching it'
+            : undefined;
+      } catch {
+        held = 'the watch list could not be read';
+      }
+      if (held) {
+        this.d.audit.add({ ...who, action: `${prefix}.kept`, target, ok: true, detail: { why: held } });
+        return { ...out, kept: held };
+      }
+    }
     const inst = new Map(this.d.instances.map((i) => [i.name, i]));
-    const out = { title: hits[0]!.title, removed: 0, freedBytes: 0, errors: [] as string[] };
     const holders = await this.myListHolders({ kind, tmdbId }, out);
     for (const h of hits) {
       const i = inst.get(h.app);
       if (!i) continue;
       const size = 'sizeBytes' in h ? h.sizeBytes : (h as JanitorSeriesInput).files?.reduce((n, f) => n + f.sizeBytes, 0) ?? 0;
       try {
-        if (kind === 'movie') await this.call(i.e, 'DELETE', `/api/v3/movie/${h.arrId}`, { deleteFiles: true, addImportExclusion: true });
-        else await this.call(i.e, 'DELETE', `/api/v3/series/${h.arrId}`, { deleteFiles: true, addImportListExclusion: true });
+        // no import exclusion: an exclusion would outlive the title (a leftover) and this library is load / offload, the title comes back on Play
+        if (kind === 'movie') await this.call(i.e, 'DELETE', `/api/v3/movie/${h.arrId}`, { deleteFiles: true, addImportExclusion: false });
+        else await this.call(i.e, 'DELETE', `/api/v3/series/${h.arrId}`, { deleteFiles: true, addImportListExclusion: false });
         out.removed++;
         out.freedBytes += size;
-        this.d.audit.add({ ...who, action: `janitor.manual.${kind === 'movie' ? 'delete-movie' : 'delete-series'}`, target, ok: true, detail: { app: h.app, arrId: h.arrId, sizeBytes: size } });
+        this.d.audit.add({ ...who, action: `${prefix}.${kind === 'movie' ? 'delete-movie' : 'delete-series'}`, target, ok: true, detail: { app: h.app, arrId: h.arrId, sizeBytes: size } });
       } catch (e) {
         out.errors.push(`${h.app}: ${(e as Error).message}`);
-        this.d.audit.add({ ...who, action: `janitor.manual.${kind === 'movie' ? 'delete-movie' : 'delete-series'}`, target, ok: false, detail: { app: h.app, error: (e as Error).message } });
+        this.d.audit.add({ ...who, action: `${prefix}.${kind === 'movie' ? 'delete-movie' : 'delete-series'}`, target, ok: false, detail: { app: h.app, error: (e as Error).message } });
       }
     }
     if (!out.removed) return out;

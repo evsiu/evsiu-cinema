@@ -7,7 +7,8 @@ import { scrollTo as animateScroll } from './scrollAnim';
 import { focusKick } from './focusfx';
 import { OPPOSITE, pickFirst, pickNext, type Box, type Cand, type Dir } from './dpad';
 import { dirOfKey, isBackKey, isSelectKey } from './keys';
-import { noteOk, pressGuard } from './okPress';
+import { installStrayGuard, noteOk, noteOkUp, pressGuard } from './okPress';
+import { auditOk, installOkAudit, notePressed } from './okAudit';
 import { inputIsTouch, railRevealLeft } from './railReveal';
 import { noteFocus } from './restore';
 import './perfProbe';
@@ -40,7 +41,15 @@ export function initSpatialNav(): void {
     if (e.repeat || !isSelectKey(e)) return;
     flushPending();
     noteOk();
+    auditOk();
   }, true);
+  // ...and when it comes up: a web view that sends its click on release (a press held past the echo window) is still recognised, and a
+  // key-made click that lands anywhere but the ring's control after an OK is dropped (okPress installStrayGuard, 9 Dec 2026)
+  window.addEventListener('keyup', (e) => {
+    if (isSelectKey(e)) noteOkUp();
+  }, true);
+  installStrayGuard();
+  installOkAudit();
   // OK held down: Android repeats the key (~every 50 ms after ~0.5 s) and the engine presses the focused control on every keydown, so a held OK
   // toggled a setting back and forth, added a title to My List and removed it, pushed the player route twice. Only the first keydown of a press
   // counts. (The player owns its own keys and may use a held OK; it keeps every repeat. Text fields keep theirs too.)
@@ -186,13 +195,17 @@ export function nextFocusKey(cur: string, dir: Dir, commit = false): string | nu
   const prefer = rev ? rev.from : lastMove && lastMove.to === cur && OPPOSITE[lastMove.dir] === dir ? lastMove.from : back;
   const anchor = anchorFor(cur, dir);
   let to: string | null = null;
+  // a lane (data-nav-lane: the Search page's results column beside the keyboard) keeps Up / Down inside it while it has a row
+  // that way; only past its first / last row does the rest of the page (the top bar) take the press
+  let area: ParentNode = (vert(dir) && el.closest('[data-nav-lane]')) || scope;
   // an unmounted row in the way is built and the press is worked out again (at most a few rows of them)
   for (let round = 0; round < 8; round++) {
-    const c = collect(scope, el, vert(dir));
+    const c = collect(area, el, vert(dir));
     // the top bar is the row above the FIRST row only: while any row of the page lies above, Up takes that one
     const body = dir === 'up' && !inChrome ? c.cands.filter((x) => !c.chrome.has(x.key)) : c.cands;
     const opts = { viewportW: window.innerWidth, prefer, anchor };
     to = pickNext(from, dir, body, opts) ?? (body !== c.cands ? pickNext(from, dir, c.cands, opts) : null);
+    if (!to && area !== scope) { area = scope; skipPh.clear(); continue; }
     const ph = to ? c.ph.get(to) : undefined;
     if (!ph) break;
     if (!commit) return null; // a read-only question (audit): the row is not built; "there is a row there"
@@ -612,7 +625,15 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
   const { ref, focused, focusKey: realKey } = useFocusable({
     focusKey: ownKey,
     focusable: focusable && !disabled,
-    onEnterPress: () => activation(unavailable, onEnter, onBlocked)?.(),
+    onEnterPress: () => {
+      if (realKey) notePressed(realKey, 'enter');
+      // OK can open or close rows right here (Settings: turning ads on shows its options under it), so "back the way you came" no longer
+      // holds: without this, Down after Off, Down, Up, On went back to the row it came from, straight past the options that had opened
+      lastMove = null;
+      trail = [];
+      runX = null;
+      activation(unavailable, onEnter, onBlocked)?.();
+    },
     onFocus: () => {
       if (lastMove && lastMove.to !== realKey) lastMove = null; // focus moved by something other than an arrow press
       if (currentKey !== realKey) {
@@ -647,12 +668,13 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
       className: `focusable ${className}${focused ? ' is-focused' : ''}${unavailable ? ' is-unavailable' : ''}`,
       style,
       onClick: disabled ? undefined : (e: React.MouseEvent) => {
-        if (e.detail === 0 && pressGuard()) {
+        if (e.detail === 0 && pressGuard(performance.now(), e.nativeEvent.isTrusted)) {
           e.preventDefault();
           return;
         }
         // a real pointer press (detail >= 1): what was clicked is now what the ring is on
         if (e.detail > 0 && focusable) syncRingToPointer(realKey);
+        if (realKey) notePressed(realKey, e.detail > 0 ? 'click' : 'key-click');
         activation(unavailable, onEnter, onBlocked)?.();
       },
       'aria-label': unavailable && label ? `${label}, ${unavailable}` : label,
