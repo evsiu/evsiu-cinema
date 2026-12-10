@@ -66,7 +66,7 @@ html body .settings-page.settings-calm .settings-section .row-title {
   margin-left: 1.4rem;
 }
 html.layout-tv body .settings-page.settings-calm .settings-section .row-title {
-  font-size: 1.3rem;
+  font-size: max(1.3rem, var(--tv-lab, 22px)); /* never under the TV text floor (layout-floors.css) */
 }
 html body .settings-page.settings-calm .setting,
 html body .settings-page.settings-calm .setting-label {
