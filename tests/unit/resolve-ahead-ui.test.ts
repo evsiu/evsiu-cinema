@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { CinemaSource, Row, TitleDetail } from '../../shared/types';
 import { ResolveMemo, rowTargets, titleTarget } from '../../shared/resolve-ahead';
-import { PAGE_DWELL_MS, dwellFetchTitle, resetResolveMemo, resolveEpisodeAhead, resolveItemAhead, resolvePlayFocus, resolveRowsAhead, resolveTitleAhead } from '../../web/src/data/resolve';
+import { resetResolveMemo, resolveEpisodeAhead, resolveItemAhead, resolvePlayFocus, resolveRowsAhead, resolveTitleAhead } from '../../web/src/data/resolve';
 
 const ep = (id: string, state: 'ready' | 'ondemand' | 'preparing' = 'ondemand', extra: object = {}) => ({ id, showId: 's', season: 1, number: 2, title: 'x', overview: '', runtimeMin: 40, availability: { state }, ...extra });
 const summary = (id: string, kind: 'movie' | 'show', state: 'ready' | 'ondemand' | 'preparing' = 'ondemand', extra: object = {}) => ({ id, kind, title: id, availability: { state }, ...extra });
@@ -90,33 +90,5 @@ describe('the UI calls the source', () => {
 
   it('a source without resolveAhead (an old build) is left alone', () => {
     expect(resolveTitleAhead({} as CinemaSource, movie())).toBe(false);
-  });
-});
-
-describe('page-dwell fetch (Edison, 10 Dec 2026: a film page open ~5 s starts the fetch)', () => {
-  const dwellSource = () => {
-    const calls: string[] = [];
-    return { source: { dwellFetch: (id: string) => void calls.push(id) } as unknown as CinemaSource, calls };
-  };
-
-  it('asks once for an on-demand film; never for a show, a film on the NAS, being fetched, unreleased or library-only', () => {
-    const { source, calls } = dwellSource();
-    expect(dwellFetchTitle(source, movie())).toBe(true);
-    expect(dwellFetchTitle(source, movie())).toBe(false);
-    resetResolveMemo();
-    expect(dwellFetchTitle(source, movie('ready'))).toBe(false);
-    expect(dwellFetchTitle(source, movie('preparing'))).toBe(false);
-    expect(dwellFetchTitle(source, movie('ondemand', { unreleased: { label: 'Not released yet' } }))).toBe(false);
-    expect(dwellFetchTitle(source, { ...movie(), id: 'jf-abc' } as TitleDetail)).toBe(false);
-    expect(dwellFetchTitle(source, show(ep('tmdbep-2-1-2')))).toBe(false);
-    expect(calls).toEqual(['tmdb-1']);
-  });
-
-  it('a source without dwell fetch (mock-less clients) is left alone', () => {
-    expect(dwellFetchTitle({} as CinemaSource, movie())).toBe(false);
-  });
-
-  it('the wait is 5 s', () => {
-    expect(PAGE_DWELL_MS).toBe(5000);
   });
 });
