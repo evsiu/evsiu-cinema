@@ -1,6 +1,7 @@
 // Boot diagnostics for TVs (no devtools there): uncaught errors, unhandled rejections and long main-thread stalls are posted to the
 // BFF log, and a launch that never reached a painted Home is logged (it no longer hides tiles). Never throws, never blocks.
 import { crumb, installCrumbs, sendClientLog } from './crumbs';
+import { renderer } from './glass';
 
 declare const __BUILD_TIME__: string | undefined; // injected by vite (web/vite.config.ts); not defined under vitest
 const KEY_PENDING = 'evsiu-boot-pending';
@@ -88,5 +89,11 @@ export function markPainted(page: string): void {
   if (bootPainted) return;
   bootPainted = true;
   try { localStorage.removeItem(KEY_PENDING); } catch { /* ignore */ }
-  post(`boot:painted:${page}`, { lite: isLite() });
+  // the glass look in force and why (lite on a desktop is almost always a browser with hardware acceleration off): one line answers "why is it matte"
+  let glass: Record<string, unknown> = {};
+  try {
+    const h = document.documentElement;
+    glass = { glass: h.dataset.glass, glassWhy: h.dataset.glassWhy ?? null, gpu: renderer().slice(0, 80) };
+  } catch { /* no document */ }
+  post(`boot:painted:${page}`, { lite: isLite(), ...glass });
 }

@@ -2,33 +2,58 @@
 // translucent fill + specular border (and pre-blurred artwork where blur is part of the look). Auto-selected on Tizen,
 // or low-end devices and browsers drawing without a graphics card (decided once at start, never from frame timing); Settings can force
 // either mode.
-export function lowEndDevice(): boolean {
+export type LiteReason = 'tv' | 'software' | 'weak' | null;
+
+/**
+ * Why Auto picks lite on this device (null = full Liquid Glass). Decided once per load from the device, never from frame timing.
+ *  tv        a TV layout or TV browser (Fire TV, Tizen, webOS): one blurred layer at 4K costs more than the stick can spare
+ *  software  the browser draws without a graphics card (see softwareRendering): every blur is painted by the CPU
+ *  weak      <= 4 cores or <= 2 GB, unless it is a desktop browser drawing on a real graphics card: the glass is GPU work there, so a
+ *            4-core laptop with a GPU keeps the clear look (phones and tablets with few cores still get lite)
+ */
+export function liteReason(): LiteReason {
   const n = navigator as Navigator & { deviceMemory?: number };
-  // a TV layout (Fire TV stick at 4K, Tizen, webOS) never gets live backdrop blur in auto mode: one blurred layer at 3840x2160 costs more than the stick can spare
-  return document.documentElement.classList.contains('layout-tv') || /Tizen|Web0S|SMART-TV|AFT\w|evsiuCinemaTV/i.test(navigator.userAgent) || (n.hardwareConcurrency ?? 8) <= 4 || (n.deviceMemory ?? 8) <= 2 || softwareRendering();
+  const ua = navigator.userAgent;
+  if (document.documentElement.classList.contains('layout-tv') || /Tizen|Web0S|SMART-TV|AFT\w|evsiuCinemaTV/i.test(ua)) return 'tv';
+  const r = renderer();
+  if (r && SOFTWARE.test(r)) return 'software';
+  const few = (n.hardwareConcurrency ?? 8) <= 4 || (n.deviceMemory ?? 8) <= 2;
+  if (!few) return null;
+  const desktop = /Windows NT|Macintosh|X11|CrOS/.test(ua) && !/Android|Mobile|iPad|iPhone/.test(ua);
+  return desktop && r ? null : 'weak';
 }
 
-let software: boolean | undefined;
-/**
- * The browser draws without a graphics card (Chrome's SwiftShader, Mesa llvmpipe, Windows' basic display driver): GPU acceleration is
- * off, blocklisted or missing, often on a home server's own desktop. Every blurred glass layer is then painted by the CPU: a friend's
- * fresh install scrolled at 12-20 fps in full glass and 60 fps in lite on such a Chrome (11 Dec 2026). Asked once per load.
- */
-export function softwareRendering(): boolean {
-  if (software !== undefined) return software;
-  software = false;
+export function lowEndDevice(): boolean {
+  return liteReason() !== null;
+}
+
+const SOFTWARE = /SwiftShader|llvmpipe|softpipe|Software Rasterizer|Basic Render Driver|WARP/i;
+let rendererName: string | undefined;
+/** The WebGL renderer string, asked once per load ('' when WebGL is off or hidden: that says nothing certain either way). */
+export function renderer(): string {
+  if (rendererName !== undefined) return rendererName;
+  rendererName = '';
   try {
     const c = document.createElement('canvas');
     const gl = (c.getContext('webgl') ?? c.getContext('experimental-webgl')) as WebGLRenderingContext | null;
-    if (!gl) return software; // no WebGL says nothing certain (a privacy setting, an old browser)
+    if (!gl) return rendererName; // no WebGL says nothing certain (a privacy setting, an old browser)
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const renderer = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
-    software = /SwiftShader|llvmpipe|softpipe|Software Rasterizer|Basic Render Driver/i.test(renderer);
+    rendererName = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   } catch {
     /* no canvas */
   }
-  return software;
+  return rendererName;
+}
+
+/**
+ * The browser draws without a graphics card (Chrome's SwiftShader, Mesa llvmpipe, Windows' basic display driver / WARP): GPU acceleration
+ * is off, blocklisted or missing. Every blurred glass layer is then painted by the CPU: a friend's fresh install scrolled at 12-20 fps in
+ * full glass and 60 fps in lite on such a Chrome (11 Dec 2026). Edison's Vivaldi had "Use hardware acceleration" off (ANGLE d3d11-warp)
+ * and showed the lite look on an RTX 4090 PC (11 Dec): turning acceleration on in the browser brings the clear glass back.
+ */
+export function softwareRendering(): boolean {
+  return SOFTWARE.test(renderer());
 }
 
 export function applyGlassMode(mode: 'auto' | 'full' | 'lite'): void {
@@ -42,9 +67,15 @@ export function applyGlassMode(mode: 'auto' | 'full' | 'lite'): void {
       /* no window */
     }
   };
-  if (mode !== 'auto') return set(mode === 'lite');
+  if (mode !== 'auto') {
+    delete html.dataset.glassWhy;
+    return set(mode === 'lite');
+  }
   // decided once from the device, never from a frame-time sample: the old "frames slower than 20 ms 2.5 s after load -> lite" check flipped
   // capable desktops to the matte lite look on a busy first second or a browser capping a tab at 30 fps (Edge efficiency mode), and back to
   // Liquid Glass on the next load (Edison, 10 Dec: "keeps switching from the liquid glass effect to matte"). TVs and weak hardware stay lite.
-  set(lowEndDevice());
+  const why = liteReason();
+  if (why) html.dataset.glassWhy = why;
+  else delete html.dataset.glassWhy;
+  set(why !== null);
 }

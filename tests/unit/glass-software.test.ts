@@ -1,16 +1,25 @@
-// Auto glass picks lite when the browser draws without a graphics card (friend's install, 11 Dec 2026: 12-20 fps in full glass)
+// Auto glass: lite only for TVs, browsers drawing without a graphics card, and weak phones/tablets. A real GPU on a desktop always keeps
+// the clear Liquid Glass (Edison, 10 + 11 Dec 2026: "why do we keep having it switch back to matte").
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-function fakeDom(renderer: string | null) {
+const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+const PHONE = 'Mozilla/5.0 (Linux; Android 14; Pixel 6a) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36';
+
+function fakeDom(renderer: string | null, nav: { ua?: string; cores?: number; mem?: number; tv?: boolean } = {}) {
   const gl = renderer === null ? null : {
     RENDERER: 1,
     getExtension: (n: string) => (n === 'WEBGL_debug_renderer_info' ? { UNMASKED_RENDERER_WEBGL: 2 } : n === 'WEBGL_lose_context' ? { loseContext: () => undefined } : null),
     getParameter: (k: number) => (k === 2 ? renderer : 'WebKit WebGL'),
   };
-  vi.stubGlobal('document', { documentElement: { classList: { contains: () => false } }, createElement: () => ({ getContext: () => gl }) });
-  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/143.0', hardwareConcurrency: 16, deviceMemory: 8 });
+  vi.stubGlobal('document', { documentElement: { classList: { contains: (c: string) => c === 'layout-tv' && !!nav.tv } }, createElement: () => ({ getContext: () => gl }) });
+  vi.stubGlobal('navigator', { userAgent: nav.ua ?? 'Mozilla/5.0 (X11; Linux x86_64) Chrome/143.0', hardwareConcurrency: nav.cores ?? 16, deviceMemory: nav.mem ?? 8 });
 }
 
+async function why(renderer: string | null, nav?: Parameters<typeof fakeDom>[1]) {
+  vi.resetModules();
+  fakeDom(renderer, nav);
+  return (await import('../../web/src/app/glass')).liteReason();
+}
 async function lowEnd(renderer: string | null) {
   vi.resetModules();
   fakeDom(renderer);
@@ -21,13 +30,38 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('auto glass: software rendering', () => {
   it('Chrome on SwiftShader (GPU acceleration off) gets lite', async () => expect(await lowEnd('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)')).toBe(true));
-  it('Mesa llvmpipe and the Windows basic driver get lite', async () => {
+  it('Mesa llvmpipe and the Windows basic driver (WARP) get lite', async () => {
     expect(await lowEnd('llvmpipe (LLVM 17.0.6, 256 bits)')).toBe(true);
     expect(await lowEnd('ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe(true);
   });
-  it('a real graphics card keeps full glass', async () => {
-    expect(await lowEnd('ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe(false);
-    expect(await lowEnd('Apple M2')).toBe(false);
-  });
   it('no WebGL at all says nothing certain: full glass stays', async () => expect(await lowEnd(null)).toBe(false));
+});
+
+describe('auto glass: a real graphics card on a desktop always gets clear glass', () => {
+  const GPUS = [
+    'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+    'ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)',
+    'ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00005917) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+    'ANGLE (AMD, AMD Radeon RX 7900 XTX Direct3D11 vs_5_0 ps_5_0, D3D11)',
+    'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)',
+    'Apple M2',
+  ];
+  for (const g of GPUS) it(g, async () => expect(await why(g, { ua: WIN, cores: 24, mem: 8 })).toBeNull());
+  it('even a 4-core laptop with little memory keeps it on a real GPU', async () => {
+    expect(await why(GPUS[2]!, { ua: WIN, cores: 4, mem: 2 })).toBeNull();
+    expect(await why(GPUS[5]!, { ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Safari/605.1.15', cores: 4 })).toBeNull();
+  });
+  it('the reason is named, so the log and Settings can say why', async () => {
+    expect(await why('ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0, D3D11)', { ua: WIN, cores: 24 })).toBe('software');
+    expect(await why(GPUS[0]!, { ua: WIN, tv: true })).toBe('tv');
+    expect(await why('Mali-G52', { ua: PHONE, cores: 4 })).toBe('weak');
+    expect(await why(null, { ua: WIN, cores: 4 })).toBe('weak'); // nothing known about the GPU: few cores still decide
+  });
+});
+
+describe('auto glass is never decided from frame timing', () => {
+  it('glass.ts measures no frames', async () => {
+    const src = (await import('node:fs')).readFileSync(new URL('../../web/src/app/glass.ts', import.meta.url), 'utf8').replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, '');
+    expect(src).not.toMatch(/requestAnimationFrame|performance\.now|PerformanceObserver|setTimeout/);
+  });
 });

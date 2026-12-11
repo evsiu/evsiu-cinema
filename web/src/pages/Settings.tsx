@@ -530,6 +530,9 @@ export default function SettingsPage() {
               const stored = s.key === 'adsPre' ? Math.min(1, Math.max(0, Number(settings.adsPre) || 0)) : s.key === 'adsPerBreak' ? adsPerBreak(settings) : settings[s.key];
               const i = s.opts.findIndex((o) => o.v === stored);
               const cur = s.opts[Math.max(0, i)];
+              // Automatic glass that chose lite because the browser draws without a graphics card says so (and how to get the clear look back)
+              const softGlass = s.key === 'glass' && cur.v === 'auto' && document.documentElement.dataset.glassWhy === 'software';
+              const hint = softGlass ? 'Lite: turn on hardware acceleration in this browser for clear glass' : HINTS[s.key];
               return (
                 <Fragment key={s.key}>
                 <Focusable
@@ -545,7 +548,7 @@ export default function SettingsPage() {
                 >
                   <span className="setting-label">
                     {s.label}
-                    {HINTS[s.key] && <small>{HINTS[s.key]}</small>}
+                    {hint && <small>{hint}</small>}
                   </span>
                   <span className="setting-val">
                     {cur.label} <Icon name="chevronRight" size={16} />
