@@ -61,7 +61,7 @@ export const prowlarrService: Service = {
         apiKey: get(ctx.env, a.apiKeyEnv),
         categories: undefined as number[] | undefined,
       })),
-      { name: 'Sportarr', implementation: 'Sonarr', baseUrl: ctx.desired.sportarr.url, apiKey: resolveSportarrKey(ctx), categories: d.sportarrSyncCategories },
+      ...(ctx.skipped?.includes('sportarr') ? [] : [{ name: 'Sportarr', implementation: 'Sonarr', baseUrl: ctx.desired.sportarr.url, apiKey: resolveSportarrKey(ctx), categories: d.sportarrSyncCategories }]),
     ];
     for (const t of targets) {
       if (!t.apiKey) {

@@ -40,7 +40,9 @@ export function altmountConfig(d, env) {
     const s = altmountDesiredSections(d, env);
     return {
         webdav: { port: 8080, user: get(env, 'ALTMOUNT_WEBDAV_USER', 'rclone'), password: get(env, 'ALTMOUNT_WEBDAV_PASSWORD') },
-        api: { prefix: '/api', key_override: get(env, 'ALTMOUNT_API_KEY') },
+        // allowed_origins must be set: AltMount (v0.3.2 and v0.4.0) otherwise pairs CORS origin "*" with credentials and
+        // fiber panics at start, so the container never gets healthy. Its own web UI is same-origin and needs no entry.
+        api: { prefix: '/api', key_override: get(env, 'ALTMOUNT_API_KEY'), allowed_origins: ['http://localhost:3000'] },
         auth: { login_required: true },
         database: { path: '/config/altmount.db' },
         metadata: { root_path: '/config/metadata' },
