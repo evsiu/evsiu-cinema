@@ -44,7 +44,7 @@ import type {
 import type { Config } from '../config';
 import { JellyfinAdapter, resolveCaps, type ClientCaps } from '../upstream/jellyfin';
 import { TmdbIndex } from './tmdbindex';
-import { Findable } from './findable';
+import { Findable, textSearchable } from './findable';
 import { Warmer, warmConfigFromEnv, type WarmStatus } from '../playback/warm';
 import { loadSecret } from '../security/security';
 import { PlayTokenStore, SessionStore } from '../security/sessions';
@@ -69,7 +69,7 @@ import { Wikidata } from '../upstream/wikidata';
 import { TmdbClient } from '../upstream/tmdb';
 import { THEMES, themesInSeason } from '../../../shared/search/themes';
 import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../../shared/types';
-import { Reach } from './reach';
+import { Reach, STEADY_DAILY } from './reach';
 import { TmdbLogos } from '../images/logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from '../speed';
 import { span } from '../trace';
@@ -505,23 +505,39 @@ export class LiveCatalog {
           return {
             totalResults: r.totalResults,
             results: r.results.map((x) => {
-              const m = x as { id: number; title?: string; name?: string; releaseDate?: string; firstAirDate?: string };
-              return { id: m.id, title: m.title ?? m.name ?? '', year: yearOf(m.releaseDate ?? m.firstAirDate) };
+              const m = x as { id: number; title?: string; name?: string; originalTitle?: string; originalName?: string; releaseDate?: string; firstAirDate?: string };
+              const title = m.title ?? m.name ?? '';
+              const original = m.originalTitle ?? m.originalName;
+              return { id: m.id, title, ...(original && original !== title ? { originalTitle: original } : {}), year: yearOf(m.releaseDate ?? m.firstAirDate) };
             }).filter((x) => x.title),
           };
         },
-        check: (kind, t, cap) => this.findable.check({ kind, tmdbId: t.id, title: t.title, year: t.year ?? 0 }, 'stats', cap),
+        // a foreign film is often released under its original title or another romanisation ("Tricky Old Dogs" only as "Les Vieux
+        // Fourneaux", "Devil Lady" as "Devilman Lady", 11 Dec): asked by the English title, then up to 3 other names (only on a miss)
+        check: async (kind, t, cap) => {
+          const alts = await tmdb.alternativeTitles(kind === 'movie' ? 'movie' : 'tv', t.id).catch(() => [] as string[]);
+          const others = [...(t.originalTitle ? [t.originalTitle] : []), ...alts].filter((n) => textSearchable(n));
+          return this.findable.check({ kind, tmdbId: t.id, title: t.title, year: t.year ?? 0 }, 'stats', cap, [...new Set(others)].slice(0, 3));
+        },
+        lookup: async (kind, id) => {
+          const r = await tmdb.title(kind === 'movie' ? 'movie' : 'tv', id).catch(() => null);
+          const m = r as { title?: string; name?: string; originalTitle?: string; originalName?: string; releaseDate?: string; firstAirDate?: string } | null;
+          const title = m?.title ?? m?.name ?? '';
+          if (!m || !title) return null;
+          const original = m.originalTitle ?? m.originalName;
+          return { id, title, ...(original && original !== title ? { originalTitle: original } : {}), year: yearOf(m.releaseDate ?? m.firstAirDate) };
+        },
         onNas: async (kind, id) => (await this.tmdbIndex()).has(`${kind === 'movie' ? 'movie' : 'tv'}:${id}`),
         store: { load: () => this.state.kvAll('reach'), save: (k, v, at) => this.state.kvPut('reach', k, v, at) },
-        dailySamples: envNum(process.env, 'INDEXER_CAP_STATS', 30),
+        dailySamples: envNum(process.env, 'INDEXER_CAP_STATS', STEADY_DAILY),
         log: (m, d) => console.info(`[${m}]`, JSON.stringify(d ?? {})),
       });
       if (process.env.NODE_ENV !== 'test' && !process.env.VITEST && process.env.STATS_REACH !== 'off') {
-        // a check a minute until the first figure (about an hour), then one every 20 minutes
+        // a check a minute until the first figure (about an hour), then the day's allowance spread evenly (100 a day: one every ~15 min)
         const tick = (): void => {
           void (this.reach?.step() ?? Promise.resolve())
             .catch(() => undefined)
-            .finally(() => setTimeout(tick, this.reach?.warm() ? 20 * 60_000 : 60_000).unref());
+            .finally(() => setTimeout(tick, this.reach?.nextDelayMs() ?? 20 * 60_000).unref());
         };
         setTimeout(tick, 60_000).unref();
       }
