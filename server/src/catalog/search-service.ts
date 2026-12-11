@@ -752,7 +752,9 @@ export class SearchService {
     return {
       key: `wd:${fold(name)}`, kind: 'discover', lead: true, extra: true, qualifies: true, perStep: 2, next: 1, total: 0, done: false,
       fetch: async (page) => {
-        const all = await withTimeout(wd.studioTitles(name), 4500, []);
+        // Wikidata slow to answer (its list is still on the way and cached when it lands): asked again, never read as an empty studio
+        const all = await withTimeout(wd.studioTitles(name), 4500, null);
+        if (!all) return SLOW;
         const ids = all.slice((page - 1) * 20, page * 20);
         const got = await Promise.all(ids.map((x) => withTimeout(tm.title(x.media, x.tmdbId).catch(() => null), 3000, null)));
         return { page, totalPages: Math.ceil(all.length / 20), totalResults: all.length, results: got.filter((x): x is SeerrResult => !!x) };
@@ -1351,6 +1353,11 @@ export class SearchService {
     const votesOf = (pg: SearchPage, id?: string) => (id ? pg.items.find((t) => t.id === id)?.votes ?? 0 : 0);
     const answeredBy = orig.items.slice(0, 3).filter((t) => !isOnNas(t) && orig.why?.[t.id]?.includes('title')).sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0))[0];
     if (sa > 0 && bo.pop < answered && answeredBy && votesOf(alt, ba.id) >= 1000 && votesOf(alt, ba.id) >= 2 * (answeredBy.votes ?? 0)) return use;
+    // (the same when TMDB's first answer is a title of another name found by its foreign title: The West Wing is "El ala oeste de la Casa
+    // Blanca" in Spanish, never what "casa blanca" means beside Casablanca), as long as no well-known title is called exactly what was typed
+    const first = orig.top?.type === 'title' ? orig.top.title : orig.items[0];
+    if (sa > 0 && first && titleKey(first.title) !== titleKey(text) && SearchService.exactPop(orig, text) < 5
+      && votesOf(alt, ba.id) >= 1000 && votesOf(alt, ba.id) >= 2 * (first.votes ?? 0)) return use;
     // both spellings' best match is the same title ("interste" and "interstellar" both find Interstellar): the corrected words list it first
     if (sa > 0 && ba.id && ba.id === bo.id && sa >= so) return use;
     // the correction names a studio, franchise or service ("studio gibli" -> Studio Ghibli): its catalogue
