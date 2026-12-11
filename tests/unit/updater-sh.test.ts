@@ -1,0 +1,350 @@
+// deploy/home/updater.sh, run for real (POSIX sh, real git, real wget) against a fake Docker and a fake GitHub:
+// every way a friend's update can go — with and without a GitHub key, a refused key, a repository gone private,
+// GitHub busy or unreachable, a full disk, a dropped download, a failed build, a bad signature, an unhealthy start
+// (rolled back), the automatic run waiting for the install window and for nobody watching, "Update now" from
+// Settings › Setup, and the updater reloading itself after an update. The real-Docker run is the updates workflow.
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const SCRIPT = resolve(__dirname, '../../deploy/home/updater.sh');
+const REPO = 'friend/evsiu-cinema';
+const KEY = 'ghp_' + 'k'.repeat(36);
+const hasWget = (() => {
+  try {
+    execFileSync('wget', ['--version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+// the fake GitHub API: what /releases/latest and /repos/R answer, and whether the key is accepted
+let gh: { latest: string; repo: number; keyRefused?: boolean; down?: boolean } = { latest: 'v1.1.0', repo: 200 };
+let server: Server;
+let api = '';
+
+// docker, as the updater calls it: behaviour from files in $FAKE (pull, verify, build, bad image, logs), every call logged
+const FAKE_DOCKER = `#!/bin/sh
+F=$FAKE
+echo "$*" >> "$F/calls"
+case "$1" in
+  login) cat > "$F/login-secret"; exit 0 ;;
+  pull) out=$(cat "$F/pull" 2>/dev/null || echo ok); [ "$out" = ok ] && exit 0; echo "$out" >&2; exit 1 ;;
+  image) echo "ghcr.io/${REPO}@sha256:feedface"; exit 0 ;;
+  run) exit "$(cat "$F/verify" 2>/dev/null || echo 0)" ;;
+  tag) exit 0 ;;
+  logs) cat "$F/logs" 2>/dev/null; exit 0 ;;
+  inspect)
+    img=$(grep -E '^EVSIU_IMAGE=' .env | tail -1 | cut -d= -f2-)
+    if [ -n "$img" ] && [ "$img" = "$(cat "$F/bad-image" 2>/dev/null)" ]; then echo unhealthy; else echo healthy; fi; exit 0 ;;
+  compose)
+    shift
+    case "$*" in
+      *"config --services"*) printf 'app\\nupdater\\n'; exit 0 ;;
+      *"build"*) exit "$(cat "$F/build" 2>/dev/null || echo 0)" ;;
+      *) exit 0 ;;
+    esac ;;
+esac
+exit 0
+`;
+
+type Box = { root: string; bundle: string; home: string; status: string; fake: string; origin: string };
+let box: Box;
+
+const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', EVSIU_NO_BACKUP: '1' } }).toString().trim();
+
+/** a friend's install on v1.0.0 (built here, no key), with a newer v1.1.0 on "GitHub" */
+function makeBox(): Box {
+  const root = mkdtempSync(join(tmpdir(), 'evsiu-upd-'));
+  const origin = join(root, 'origin.git');
+  const work = join(root, 'work');
+  mkdirSync(join(work, 'deploy/home'), { recursive: true });
+  copyFileSync(SCRIPT, join(work, 'deploy/home/updater.sh'));
+  writeFileSync(join(work, 'deploy/.env.example'), 'JELLYFIN_TAG=1.0\n');
+  git(root, 'init', '-q', '--bare', origin);
+  git(work, 'init', '-q');
+  git(work, 'config', 'core.hooksPath', '/dev/null');
+  git(work, 'add', '-A');
+  git(work, 'commit', '-qm', 'v1.0.0');
+  git(work, 'tag', 'v1.0.0');
+  writeFileSync(join(work, 'deploy/.env.example'), 'JELLYFIN_TAG=1.1\n');
+  git(work, 'commit', '-qam', 'v1.1.0');
+  git(work, 'tag', 'v1.1.0');
+  git(work, 'push', '-q', origin, 'HEAD:refs/heads/main', '--tags');
+  const bundle = join(root, 'evsiu');
+  git(root, 'clone', '-q', '--branch', 'v1.0.0', origin, bundle);
+  const home = join(bundle, 'deploy/home');
+  writeFileSync(join(home, '.env'), 'EVSIU_IMAGE=evsiu-cinema:local\nEVSIU_VERSION=v1.0.0\nJELLYFIN_TAG=1.0\n');
+  const fake = join(root, 'fake');
+  mkdirSync(join(fake, 'bin'), { recursive: true });
+  writeFileSync(join(fake, 'bin/docker'), FAKE_DOCKER);
+  chmodSync(join(fake, 'bin/docker'), 0o755);
+  // GNU wget retries 20 times by default; the container's busybox wget tries once
+  writeFileSync(join(fake, 'wgetrc'), 'tries = 1\ntimeout = 5\n');
+  const status = join(root, 'status');
+  mkdirSync(status);
+  return { root, bundle, home, status, fake, origin };
+}
+
+const hourFromNow = (h: number) => String((new Date().getHours() + h) % 24);
+
+function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  return {
+    PATH: `${box.fake}/bin:${process.env.PATH}`,
+    HOME: box.root,
+    FAKE: box.fake,
+    WGETRC: join(box.fake, 'wgetrc'),
+    EVSIU_BUNDLE: box.bundle,
+    STATUS_DIR: box.status,
+    GITHUB_RELEASE_REPO: REPO,
+    GITHUB_API: api,
+    HEALTH_TIMEOUT: '10',
+    UPDATE_HOUR: hourFromNow(12), // outside the install window unless a test says otherwise
+    no_proxy: '127.0.0.1,localhost',
+    NO_PROXY: '127.0.0.1,localhost',
+    http_proxy: '',
+    https_proxy: '',
+    HTTP_PROXY: '',
+    HTTPS_PROXY: '',
+    GIT_CONFIG_NOSYSTEM: '1',
+    TZ: process.env.TZ ?? 'UTC',
+    ...extra,
+  };
+}
+
+// async: the fake GitHub answers from this same process
+function run(cmd: string, extra: Record<string, string> = {}): Promise<string> {
+  return new Promise((res) => {
+    execFile('sh', [join(box.home, 'updater.sh'), cmd], { cwd: box.home, env: env(extra), timeout: 60_000 }, (_e, out, err) => res(`${out}${err}`));
+  });
+}
+
+const envFile = () => readFileSync(join(box.home, '.env'), 'utf8');
+const envVal = (k: string) => envFile().match(new RegExp(`^${k}=(.*)$`, 'm'))?.[1];
+const statusJson = () => JSON.parse(readFileSync(join(box.status, 'status.json'), 'utf8')) as { current: string; latest: string; last: null | { ok: boolean; detail: string; to: string } };
+const calls = () => (existsSync(join(box.fake, 'calls')) ? readFileSync(join(box.fake, 'calls'), 'utf8') : '');
+const head = () => git(box.bundle, 'describe', '--tags', '--exact-match');
+const fake = (name: string, v: string) => writeFileSync(join(box.fake, name), v);
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    if (gh.down) return req.socket.destroy();
+    const auth = req.headers.authorization ?? '';
+    if (auth && gh.keyRefused) return res.writeHead(401).end('{"message":"Bad credentials"}');
+    if (req.url === `/repos/${REPO}/releases/latest`) {
+      if (gh.repo !== 200 && !(gh.repo === 404 && auth === `token ${KEY}`)) return res.writeHead(gh.repo).end('{}');
+      return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ tag_name: gh.latest }));
+    }
+    if (req.url === `/repos/${REPO}`) return res.writeHead(gh.repo === 404 && auth === `token ${KEY}` ? 200 : gh.repo).end('{}');
+    if (req.url === '/') return res.writeHead(200).end('{}');
+    res.writeHead(404).end('{}');
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  api = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+});
+afterAll(() => server?.close());
+beforeEach(() => {
+  gh = { latest: 'v1.1.0', repo: 200 };
+  box = makeBox();
+  return () => rmSync(box.root, { recursive: true, force: true });
+});
+
+describe.skipIf(!hasWget)('updater.sh: Update now', () => {
+  it('no key, public copy: builds the release here, keeps the old build to roll back to, moves the services along', async () => {
+    fake('pull', 'Error response from daemon: Head "https://ghcr.io/v2/x/manifests/1.1.0": unauthorized');
+    const out = await run('now');
+    expect(out).toMatch(/building v1\.1\.0 here/);
+    expect(out).toMatch(/now on v1\.1\.0/);
+    expect(head()).toBe('v1.1.0');
+    expect(envVal('EVSIU_VERSION')).toBe('v1.1.0');
+    expect(envVal('EVSIU_IMAGE')).toBe('evsiu-cinema:local');
+    expect(envVal('JELLYFIN_TAG')).toBe('1.1');
+    expect(calls()).toMatch(/tag evsiu-cinema:local evsiu-cinema:prev/);
+    expect(calls()).toMatch(/compose build -q app/);
+    expect(statusJson()).toMatchObject({ current: 'v1.1.0', latest: 'v1.1.0', last: { ok: true, to: 'v1.1.0' } });
+  });
+
+  it('with a key: downloads the signed image (no build), logs in with the key without putting it on a command line', async () => {
+    const out = await run('now', { GITHUB_TOKEN: KEY });
+    expect(out).toMatch(/now on v1\.1\.0/);
+    expect(envVal('EVSIU_IMAGE')).toBe(`ghcr.io/${REPO}@sha256:feedface`);
+    expect(calls()).not.toMatch(/compose build/);
+    expect(calls()).toMatch(/login ghcr\.io/);
+    expect(calls()).not.toContain(KEY);
+    expect(readFileSync(join(box.fake, 'login-secret'), 'utf8')).toBe(KEY);
+  });
+
+  it('the key typed on Settings › Setup is used without a restart, and wins over the installer one', async () => {
+    writeFileSync(join(box.status, 'github-key'), `${KEY}\n`);
+    gh.repo = 404; // private: only the key sees it
+    const out = await run('now', { GITHUB_TOKEN: 'ghp_old_one_that_is_not_used_anymore_xx' });
+    expect(out).toMatch(/now on v1\.1\.0/);
+    expect(readFileSync(join(box.fake, 'login-secret'), 'utf8')).toBe(KEY);
+  });
+
+  it('a key that is set but refused by the registry: says so, changes nothing', async () => {
+    fake('pull', 'Error response from daemon: denied: denied');
+    await run('now', { GITHUB_TOKEN: KEY });
+    expect(head()).toBe('v1.0.0');
+    expect(statusJson().last).toMatchObject({ ok: false, detail: 'GitHub key refused: make a new one (SELF-HOSTING.md)' });
+  });
+
+  it('a key GitHub refuses (expired, left the repo): Settings › Setup says to make a new one', async () => {
+    gh.keyRefused = true;
+    expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/GitHub refused the key/);
+    expect(statusJson().last).toMatchObject({ ok: false, detail: 'GitHub key refused: make a new one (SELF-HOSTING.md)' });
+  });
+
+  it('the copy went private and there is no key: "Updates need your GitHub key", and it clears once a key works', async () => {
+    gh.repo = 404;
+    expect(await run('now')).toMatch(/private now/);
+    expect(statusJson().last).toMatchObject({ ok: false, detail: 'Updates need your GitHub key (SELF-HOSTING.md)' });
+    writeFileSync(join(box.status, 'github-key'), KEY);
+    expect(await run('now')).toMatch(/now on v1\.1\.0/);
+    expect(statusJson().last).toMatchObject({ ok: true });
+  });
+
+  it('GitHub limiting requests, or unreachable: waits quietly, no false alarm on Settings', async () => {
+    gh.repo = 403;
+    expect(await run('now')).toMatch(/limiting requests/);
+    expect(existsSync(join(box.status, 'last.json'))).toBe(false);
+    gh = { latest: 'v1.1.0', repo: 200, down: true };
+    expect(await run('now')).toMatch(/can't be reached/);
+    expect(existsSync(join(box.status, 'last.json'))).toBe(false);
+    expect(head()).toBe('v1.0.0');
+  });
+
+  it('release published, image not built yet: tries again later, no failure', async () => {
+    fake('pull', 'Error response from daemon: manifest unknown');
+    expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/not published yet/);
+    expect(head()).toBe('v1.0.0');
+    expect(existsSync(join(box.status, 'last.json'))).toBe(false);
+  });
+
+  it('full disk: says to free space, nothing changed', async () => {
+    fake('pull', 'failed to register layer: write /var/lib/docker/x: no space left on device');
+    await run('now', { GITHUB_TOKEN: KEY });
+    expect(head()).toBe('v1.0.0');
+    expect(envVal('EVSIU_VERSION')).toBe('v1.0.0');
+    expect(statusJson().last?.detail).toMatch(/free disk/);
+  });
+
+  it('connection dropped during the download: nothing changed, the next look tries again', async () => {
+    fake('pull', 'error pulling image configuration: read tcp 10.0.0.2:443: connection reset by peer');
+    expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/trying again later/);
+    expect(head()).toBe('v1.0.0');
+    expect(existsSync(join(box.status, 'last.json'))).toBe(false);
+  });
+
+  it('GitHub unreachable while fetching the release files: nothing changed', async () => {
+    rmSync(box.origin, { recursive: true });
+    await run('now', { GITHUB_TOKEN: KEY });
+    expect(head()).toBe('v1.0.0');
+    expect(envVal('EVSIU_IMAGE')).toBe('evsiu-cinema:local');
+    expect(statusJson().last?.detail).toMatch(/couldn't download the update/);
+  });
+
+  it('a failed build (no key): back on the old files and build, with the reason on Settings', async () => {
+    fake('pull', 'unauthorized');
+    fake('build', '1');
+    await run('now');
+    expect(head()).toBe('v1.0.0');
+    expect(envVal('EVSIU_IMAGE')).toBe('evsiu-cinema:prev');
+    expect(envVal('EVSIU_VERSION')).toBe('v1.0.0');
+    expect(statusJson().last?.detail).toMatch(/couldn't build the update/);
+  });
+
+  it('a signature that does not check out: never installed', async () => {
+    fake('verify', '1');
+    expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/signature check FAILED/);
+    expect(head()).toBe('v1.0.0');
+    expect(statusJson().last?.detail).toBe('signature check failed');
+  });
+
+  it('the new version does not turn healthy: everything goes back by itself (files, image, version, service tags)', async () => {
+    fake('bad-image', `ghcr.io/${REPO}@sha256:feedface`);
+    const out = await run('now', { GITHUB_TOKEN: KEY });
+    expect(out).toMatch(/did not turn healthy: rolling back/);
+    expect(out).toMatch(/back on v1\.0\.0/);
+    expect(head()).toBe('v1.0.0');
+    expect(envVal('EVSIU_IMAGE')).toBe('evsiu-cinema:local');
+    expect(envVal('EVSIU_VERSION')).toBe('v1.0.0');
+    expect(envVal('JELLYFIN_TAG')).toBe('1.0');
+    expect(statusJson().last?.detail).toBe('rolled back: not healthy');
+  });
+
+  it('already on the newest: nothing to do', async () => {
+    gh.latest = 'v1.0.0';
+    await run('now');
+    expect(calls()).not.toMatch(/pull/);
+    expect(statusJson()).toMatchObject({ current: 'v1.0.0', latest: 'v1.0.0' });
+  });
+});
+
+describe.skipIf(!hasWget)('updater.sh: the automatic run', () => {
+  it('outside the install window: only notes the new release (Settings shows "available")', async () => {
+    await run('check', { GITHUB_TOKEN: KEY });
+    expect(head()).toBe('v1.0.0');
+    expect(statusJson()).toMatchObject({ current: 'v1.0.0', latest: 'v1.1.0' });
+  });
+
+  it('in the install window (4 AM by default) with nobody watching: installs', async () => {
+    expect(await run('check', { GITHUB_TOKEN: KEY, UPDATE_HOUR: hourFromNow(0) })).toMatch(/now on v1\.1\.0/);
+  });
+
+  it('still in the window a few hours later (a film ran past 4): installs then', async () => {
+    expect(await run('check', { GITHUB_TOKEN: KEY, UPDATE_HOUR: hourFromNow(21) })).toMatch(/now on v1\.1\.0/);
+  });
+
+  it('someone is watching: waits, and installs on a later look once they stop', async () => {
+    fake('logs', '{"req":{"method":"GET","url":"/api/stream/abc/master.m3u8"}}\n');
+    expect(await run('check', { GITHUB_TOKEN: KEY, UPDATE_HOUR: hourFromNow(0) })).toMatch(/someone is watching/);
+    expect(head()).toBe('v1.0.0');
+    fake('logs', '');
+    expect(await run('check', { GITHUB_TOKEN: KEY, UPDATE_HOUR: hourFromNow(0) })).toMatch(/now on v1\.1\.0/);
+  });
+
+  it('automatic updates off: never installs by itself', async () => {
+    writeFileSync(join(box.status, 'auto'), 'off\n');
+    expect(await run('check', { GITHUB_TOKEN: KEY, UPDATE_HOUR: hourFromNow(0) })).toMatch(/automatic updates are off/);
+    expect(head()).toBe('v1.0.0');
+  });
+
+  it('"Update now" installs even while the switch is off', async () => {
+    writeFileSync(join(box.status, 'auto'), 'off\n');
+    expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/now on v1\.1\.0/);
+  });
+});
+
+describe.skipIf(!hasWget)('updater.sh: the running loop', () => {
+  it('picks up "Update now" from Settings › Setup, then reloads itself from the updated script', async () => {
+    const p = spawn('sh', [join(box.home, 'updater.sh')], { cwd: box.home, env: env({ GITHUB_TOKEN: KEY, TICK_S: '0.2', UPDATE_EVERY_H: '1000' }) });
+    let out = '';
+    p.stdout.on('data', (b) => (out += String(b)));
+    p.stderr.on('data', (b) => (out += String(b)));
+    try {
+      await new Promise((r) => setTimeout(r, 1500));
+      // the loop's first look happens at start (last=0): nothing installed outside the window
+      expect(head()).toBe('v1.0.0');
+      writeFileSync(join(box.status, 'now'), `${Date.now()}\n`);
+      const until = async (re: RegExp, ms = 20_000) => {
+        const t0 = Date.now();
+        while (!re.test(out) && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 100));
+        return out;
+      };
+      expect(await until(/now on v1\.1\.0/)).toMatch(/update requested on Settings > Setup/);
+      expect(existsSync(join(box.status, 'now'))).toBe(false);
+      // a release changes updater.sh: the running loop restarts from the new copy
+      appendFileSync(join(box.home, 'updater.sh'), '\n# changed by a release\n');
+      expect(await until(/updater changed: restarting it/)).toMatch(/updater changed: restarting it/);
+    } finally {
+      p.kill('SIGKILL');
+    }
+  }, 40_000);
+});

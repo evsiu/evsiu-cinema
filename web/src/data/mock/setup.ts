@@ -15,6 +15,8 @@ const vals = new Map<string, string>([
 ]);
 let pending = false;
 let auto = true;
+let requested = false;
+let key = false;
 
 const view = () => ({
   groups: SETUP_GROUPS.map((g) => ({
@@ -23,7 +25,7 @@ const view = () => ({
   })),
   restartPending: pending,
   canRestart: true,
-  updates: { auto, present: true, current: 'v1.4.2', latest: 'v1.4.2', checkedAt: Date.now() },
+  updates: { auto, present: true, current: 'v1.4.2', latest: 'v1.4.2', checkedAt: Date.now(), requested: requested || undefined, key: key || undefined },
 });
 
 export const mockSetup = {
@@ -54,6 +56,15 @@ export const mockSetup = {
   restart: async () => {
     pending = false;
     return { ok: true };
+  },
+  githubKey: async (k: string) => {
+    if (k && !/^[A-Za-z0-9_]{20,255}$/.test(k)) return { ok: false, detail: "That doesn't look like a GitHub key: copy the whole key (it starts with ghp_)", updates: view().updates };
+    key = !!k;
+    return { ok: true, detail: k ? 'Key works: updates use it from the next check' : 'Key removed', updates: view().updates };
+  },
+  updateNow: async () => {
+    requested = true;
+    return view().updates;
   },
   updates: async (on: boolean) => {
     auto = on;
