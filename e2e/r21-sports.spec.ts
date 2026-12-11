@@ -133,9 +133,9 @@ test('Live: category rail filters the guide and channels; segmented tabs still s
   await expect(page.getByTestId('channel-tiles')).toBeVisible();
   const all = await page.locator('.channel-tile').count();
   await page.getByTestId('live-group-Kids').click();
-  const kids = await page.locator('.channel-tile').count();
-  expect(kids).toBeGreaterThan(0);
-  expect(kids).toBeLessThan(all);
+  // the filter applies inside the tab cross-fade (nav/pageFade.ts fadeSwap): a frame after the click, not in it
+  await expect.poll(() => page.locator('.channel-tile').count()).toBeLessThan(all);
+  expect(await page.locator('.channel-tile').count()).toBeGreaterThan(0);
   await page.getByTestId('live-group-all').click();
   await expect(page.locator('.channel-tile')).toHaveCount(all);
   await page.getByTestId('live-tab-recordings').click();
