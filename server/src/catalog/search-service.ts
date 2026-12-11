@@ -1418,7 +1418,7 @@ export class SearchService {
     // "karate kid" is not the Kids theme (it put Inside Out 2 and Percy Jackson under "In your library")
     const matchedThemes = theme ? [theme] : cq.themes.filter((h) => h.score >= 0.8 || cq.themes.length === 1).map((h) => h.theme).filter((t) => !(s.profile.isKids && t.kids === false) && themeCovers(t, text));
     // the words ARE one theme's name ("halloween movies"): that theme alone, not the others one of its words also reaches (Horror)
-    const named1 = matchedThemes.find((t) => [t.label, ...(t.aliases ?? [])].some((a) => fold(a) === fold(text)));
+    const named1 = matchedThemes.find((t) => namesTheme(t, text));
     const themes = named1 ? [named1] : matchedThemes;
     const lib = await span('library', () => this.library(s));
     // 1) library hits (the whole library, every field)
@@ -1531,7 +1531,7 @@ export class SearchService {
     // the whole query is a theme ("christmas", "xmas", or its own page): its tagged titles lead by popularity, so Elf and Home Alone come before a
     // little-known special that merely has the word in its title (a title match is no better evidence than TMDB's own tag)
     const ft = fold(text);
-    const wholeTheme = !entity && themes.length === 1 && (!!theme || fold(themes[0]!.label) === ft || (themes[0]!.aliases ?? []).some((a) => fold(a) === ft));
+    const wholeTheme = !entity && themes.length === 1 && (!!theme || namesTheme(themes[0]!, text));
     // by how widely seen (votes) with what is popular now mixed in: Train to Busan before an obscure cartoon called "Zombie ..."; a title that
     // only carries the word (not in the theme's TMDB lists) comes after the theme's own
     const kindWord = /\b(movies?|films?)\b/.test(ft) ? 'movie' : /\b(shows?|series|tv)\b/.test(ft) ? 'show' : undefined;
@@ -1680,6 +1680,13 @@ export class SearchService {
   themeList(opts: { kids?: boolean; now?: Date } = {}): ThemeList {
     return buildThemeList(opts.now ?? new Date(this.now()), { kids: opts.kids });
   }
+}
+
+/** the words are a theme's name or alias, with or without a kind after it ("xmas movies" is "xmas" + films, like "christmas movies") */
+function namesTheme(t: { label: string; aliases?: string[] }, text: string): boolean {
+  const ft = fold(text).trim();
+  const bare = ft.replace(/ (movies?|films?|shows?|series|tv shows?)$/, '');
+  return [t.label, ...(t.aliases ?? [])].some((a) => fold(a) === ft || fold(a) === bare);
 }
 
 /** "stranger things 4", "stranger things season 4", "the office us": the series' own name, or null */
