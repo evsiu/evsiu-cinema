@@ -53,8 +53,6 @@ body .sx2 .b3-team .pe-mine-logo .tb { display: block; }
 
 /* league tile on a league page and in the league list: the logo on plain dark glass (replaces the letters on a gradient) */
 html body .sx2 .lm-tile.pe-lt { min-width: 0; padding: 14px; border-radius: 22px; background: rgba(18, 20, 28, .72); border: 1px solid rgba(255, 255, 255, .0); box-shadow: 0 14px 30px rgba(0, 0, 0, .45); }
-html body .sx2 .ld-row .ld-short.ld-logo { height: auto; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; display: inline-flex; }
-html.layout-tv body .sx2 .ld-row .ld-short.ld-logo { height: auto; }
 
 /* hub hero ghost mark and the small league heads: logo instead of letters */
 .s4-hero-mark.pe-ghost { opacity: .08; line-height: 0; }

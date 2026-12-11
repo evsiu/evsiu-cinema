@@ -16,7 +16,7 @@ import { mockCricket, mockLeagueTeamStats, mockPlayerCareer, mockPlayerGameLog, 
 import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings, mockFollowedTeams } from './sportsHub';
 import type { AdInfo, AdItem, AdJob, AdLibraryApi } from '../../../../shared/types';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
-import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from '../../../../shared/sports';
+import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
 import { leagueById } from '../../../../shared/sports';
 import { GENRES, genreById } from '../../../../shared/genres';
 import { resumeDecision } from '../../../../shared/resume';
@@ -832,6 +832,13 @@ export class MockSource implements CinemaSource {
   async getSportsLeaders(league: string): Promise<LeagueLeaders> {
     await this.lat();
     return this.profile?.isKids ? { league, boards: [] } : mockLeaders(league);
+  }
+  async getSportsClips(league: string, settled: boolean): Promise<SportClip[]> {
+    await this.lat();
+    // the demo reel stands in for ESPN footage (same HLS path the app's own player uses); racing and rugby have none, like the real feed often
+    if (this.profile?.isKids || /^(f1|nascar|irl|267979|180659|164205|3)$/.test(league) || /nascar/.test(league)) return [];
+    const at = Date.now() - (settled ? 30 : 6) * 3600_000;
+    return [{ id: `mock-${league}`, league, hls: `/media/hls/h264/reel.m3u8?l=${encodeURIComponent(league)}`, published: new Date(at).toISOString(), duration: 30 }];
   }
   async getSportsNews(league: string): Promise<SportNewsItem[]> {
     await this.lat();

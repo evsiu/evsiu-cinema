@@ -849,7 +849,7 @@ export interface SearchPlace {
 
 export type SearchHit = { type: 'title'; title: TitleSummary } | { type: 'person'; person: Person } | { type: 'genre'; genre: Genre };
 
-import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from './sports';
+import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from './sports';
 import type { ExtraQuery, SportsExtra } from './sports-data';
 
 export interface SportsEvent {
@@ -1249,6 +1249,8 @@ export interface Settings {
    * and odds. `perSport` overrides `liveOverlay` for one league ("nba" → "events"). Hide-by-exclusion: a stat group added later shows by default.
    */
   sportsView?: SportsViewPrefs;
+  /** Sports › Leagues: the profile's own order of the league rows (league ids; a league missing from it goes after, in the default order) */
+  sportsLeagueOrder?: string[];
   /** Settings › Downloads: a saved copy expires this many days after it is saved (7 / 14 / 30; unwatched ones renew when online) */
   downloadKeepDays?: number;
   /** … or this many hours after you first press Play (48 / 168), whichever comes first */
@@ -1335,6 +1337,8 @@ export interface CinemaSource {
   getScoreboard(league: string, date?: string): Promise<Scoreboard>;
   getStandings(league: string): Promise<Standings>;
   getSportsNews(league: string): Promise<SportNewsItem[]>;
+  /** silent footage clips for the Leagues rows (newest first; `settled` = only clips at least a day old, for hidden scores) */
+  getSportsClips(league: string, settled: boolean): Promise<SportClip[]>;
   getSportsLeaders(league: string): Promise<LeagueLeaders>;
   /** `market`: what the profile turned on (Settings → Sports → Odds / Win probability). Nothing market-related is returned unless asked for, and never for a kids profile. */
   getGameDetail(league: string, id: string, market?: { odds?: boolean; prob?: boolean }): Promise<GameDetail>;

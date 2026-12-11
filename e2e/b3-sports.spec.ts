@@ -56,23 +56,23 @@ test('Watch: live, recordings and future games stay in ONE Timeline row, and the
   }
 });
 
-test('Leagues is a ledger: rows, no coloured sport tiles', async ({ page }) => {
+test('Leagues: one left-aligned row per league, no coloured tiles or cards', async ({ page }) => {
   const vp = VPS[0]!;
   await signIn(page, vp);
   await go(page, '/sports', vp);
   await page.getByTestId('sports-view-scores').click();
   await expect(page.getByTestId('sports-leagues')).toBeVisible();
   const r = await page.evaluate(() => {
-    const rows = [...document.querySelectorAll('[data-testid="sports-leagues"] .ld-row')] as HTMLElement[];
-    const bad = rows.filter((e) => { const c = getComputedStyle(e); return (c.backgroundImage !== 'none') || !/rgba?\(\d+, \d+, \d+, 0\)|transparent/.test(c.backgroundColor) && c.backgroundColor !== 'rgba(0, 0, 0, 0)'; }).length;
-    const xs = rows.map((e) => Math.round(e.querySelector('.ld-name')!.getBoundingClientRect().left));
-    return { n: rows.length, tiles: document.querySelectorAll('.ld-tile, .ld-grid').length, bad, xs: [...new Set(xs)] };
+    const rows = [...document.querySelectorAll('[data-testid="sports-leagues"] .lr-row')] as HTMLElement[];
+    const bad = rows.filter((e) => { const c = getComputedStyle(e); return c.backgroundImage !== 'none' || !/rgba?\(\d+, \d+, \d+, 0\)|transparent/.test(c.backgroundColor); }).length;
+    const xs = rows.map((e) => Math.round(e.querySelector('.lr-name')!.getBoundingClientRect().left));
+    return { n: rows.length, tiles: document.querySelectorAll('.ld-tile, .ld-grid, .sx-pulse').length, bad, xs: [...new Set(xs)] };
   });
-  expect(r.n).toBeGreaterThan(15);
+  expect(r.n).toBeGreaterThan(25);
   expect(r.tiles).toBe(0);
   expect(r.bad).toBe(0);
   expect(r.xs.length, 'every row shares one name column').toBe(1);
-  await expect(page.getByTestId('league-nba').first()).toBeVisible();
+  await expect(page.getByTestId('league-nba')).toBeVisible();
 });
 
 test('Home: a live band of games, My teams and tonight; hide-scores hides the numerals', async ({ page }) => {
