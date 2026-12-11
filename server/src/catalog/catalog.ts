@@ -382,7 +382,7 @@ export class LiveCatalog {
       spelling: this.spelling,
       tmdb: () => (cfg.tmdbReadToken ? (tmdbClient ??= new TmdbClient(cfg.tmdbReadToken, cfg.tmdbApiBase, fetchImpl === globalThis.fetch ? undefined : fetchImpl)) : null),
       // a studio's released films too (TMDB credits makers only): with TMDB reads to name them, never in tests (no network there)
-      wikidata: () => (cfg.tmdbReadToken && fetchImpl === globalThis.fetch && !process.env.VITEST && process.env.SEARCH_WIKIDATA !== 'off' ? (wikidata ??= new Wikidata()) : null),
+      wikidata: () => (cfg.tmdbReadToken && fetchImpl === globalThis.fetch && !process.env.VITEST && process.env.SEARCH_WIKIDATA !== 'off' ? (wikidata ??= new Wikidata(fetch, Date.now, join(cfg.cacheDir, 'wikidata-studios-v1.json'))) : null),
       jf, cs: () => this.cs, tmdbIndex: () => this.tmdbIndex(), cacheDir: cfg.cacheDir,
       notAvailable: (ts) => (onlyAvailable() ? this.findable.knownMissing(ts) : new Set<string>()), warm: (ts) => { if (onlyAvailable()) this.findable.warm(ts); }, confirmed: (ts) => this.findable.confirmed(ts),
       providers: () => (this.merged ? (this.merged.providers() as Promise<Record<string, number[]>>) : Promise.resolve({})), region: cfg.catalog.region,
