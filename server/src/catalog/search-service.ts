@@ -1278,12 +1278,11 @@ export class SearchService {
       if (alt && tb && tb.kind === 'show' && titleKey(tb.title) === titleKey(sl) && (tb.popularity ?? 0) >= 5 && SearchService.best(orig, text).pop < 5) return { ...alt, query: orig.query };
     }
     // initials of a well-known title ("got", "twd"): that title, when the letters name no well-known title of their own
-    const acr = !fix && !/\s/.test(text.trim()) ? sp.dict.acronym(fold(text)) : null;
+    const acr = !/\s/.test(text.trim()) && !STOP_WORDS.has(fold(text)) ? sp.dict.acronym(fold(text)) : null;
     if (acr) {
       const [orig, alt] = await Promise.all([this.searchOnce(s, q), span('spell.alt', () => this.searchOnce(s, { ...q, q: acr })).catch(() => null)]);
       const bo = SearchService.best(orig, text).pop;
       if (alt?.total && bo < 5 && SearchService.best(alt, acr).pop >= Math.max(5, bo * SearchService.BETTER)) return { ...alt, query: orig.query, corrected: acr, didYouMean: undefined };
-      return quiet(orig);
     }
     const nearE = fix && matchEntity(fix.text) ? undefined : nearEntity(text);
     if (nearE) {
@@ -1549,6 +1548,7 @@ export class SearchService {
     // name, never a library film tagged "space" with a James in the cast, nor a keyword list's titles that hold none of the words
     // (a title TMDB itself answers the words with, Cobra Kai for "karate kid", stays)
     const exactWell = !theme && !entity && !!ft && allHits.some((h) => exact(h.doc) && (h.doc.library || (h.doc.popularity ?? 0) >= 5));
+    const strongExact = allHits.some((h) => exact(h.doc) && (h.doc.library || (h.doc.ref.votes ?? 0) >= 5000));
     const qws = queryTerms(text);
     const titleHolds = (d: SearchDoc) => { const w = new Set(words(`${d.title} ${d.originalTitle ?? ''}`)); return qws.length > 0 && qws.every((x) => w.has(x)); };
     // a side list's answer stays only beside a well-known exact title (Cobra Kai for "karate kid")
@@ -1587,14 +1587,30 @@ export class SearchService {
       libHits = keepOrder(libHits, shown.lib);
       remoteOk = keepOrder(remoteOk, shown.remote);
     }
+    // a streaming service named ("netflix", "hbo max"): its list in TMDB's order (popular now, best known), library copies in their place
+    const svcMixed = !!entity?.service && !!pool;
+    if (svcMixed) {
+      const n = Math.max(1, pool!.titles.size);
+      for (const h of libHits) {
+        const e = pool!.titles.get(h.doc.id);
+        if (e?.lead) h.score = 100 + 1 - (e.rank ?? e.order) / n / 2 + 0.001;
+      }
+      for (const h of remoteOk) {
+        const e = pool!.titles.get(h.doc.id);
+        if (e?.lead && h.score < 1000) h.score = 100 + 1 - (e.rank ?? e.order) / n / 2;
+      }
+    }
     // 4) filters, facet counts, library-first order, sort and the page itself (shared with the demo)
     const built = buildSearchPage({
       query: q, text, theme, themes, libHits, remoteHits: remoteOk, people: entity ? [] : pool?.people, upstreamMore: !!pool?.sources.some((x) => !x.done), ...(() => { const c = catalogueSize(pool); return c ? { upstreamTotal: c.total, upstreamMovies: c.movies, upstreamShows: c.shows, upstreamCapped: c.capped, confirmed: this.p.confirmed?.(remoteOk.map((h) => h.doc.ref)) } : {}; })(),
       places: entity ? undefined : placesMatching(text, { kids: s.profile.isKids }), didYouMean: entity ? null : lib.index.didYouMean(text), kids: s.profile.isKids, isNatural: parsed.isNatural,
+      mixed: svcMixed,
       // a theme's own word ("dark", "christmas") still puts a well-known title of exactly that name first ("Dark"), never an obscure one
       frontIds: theme || entity ? undefined : new Set([...libHits, ...remoteOk].filter((h) => !!ft && exact(h.doc) && (!wholeTheme || h.doc.library || (h.doc.popularity ?? 0) >= 10)).map((h) => h.doc.id)),
       // then every title carrying the words in its name ("Aliens", "Alien: Romulus" before the Aliens theme's other films)
-      ...(exactWell ? { front2: new Set([...libHits, ...remoteOk].filter((h) => titleHolds(h.doc) && !exact(h.doc)).map((h) => h.doc.id)) } : {}),
+      // (and the film series of a widely seen title: "batman" brings The Dark Knight). A theme's word ("zombie") does this only when its exact
+      // title is itself widely seen (Alien, not a little-known film called Zombie): otherwise the theme's best-known titles lead
+      ...(exactWell && (!wholeTheme || strongExact) ? { front2: new Set([...libHits, ...remoteOk].filter((h) => (titleHolds(h.doc) || saga.has(h.doc.id)) && !exact(h.doc)).map((h) => h.doc.id)) } : {}),
     });
     // the person the words name leads the page with their card (their films are first already), never over a well-known exact title
     if (leadPerson && built.page === 1 && !exactWell) {

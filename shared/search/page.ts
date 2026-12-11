@@ -67,6 +67,8 @@ export interface PageInput {
   front2?: Set<string>;
   /** keep the hits' own order (best known first) inside the front sets, not this week's popularity */
   frontByScore?: boolean;
+  /** one order for library and obtainable titles alike (by score), not the library's first */
+  mixed?: boolean;
 }
 
 export function buildSearchPage(i: PageInput): SearchPage {
@@ -96,7 +98,8 @@ export function buildSearchPage(i: PageInput): SearchPage {
   const want = q.where ?? 'all';
   const part1 = want === 'ondemand' ? [] : sorted(libF.filter(kindOk));
   const part2 = want === 'nas' ? [] : sorted(remF.filter(kindOk));
-  let all = [...part1, ...part2];
+  // a service's catalogue ("netflix"): best first, wherever the title is (the library's copies are not ahead of Stranger Things)
+  let all = i.mixed ? sorted([...part1, ...part2]) : [...part1, ...part2];
   if ((q.sort ?? 'relevance') === 'relevance') {
     for (const ids of [i.front2, i.frontIds]) {
       if (!ids?.size) continue;

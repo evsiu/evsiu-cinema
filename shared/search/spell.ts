@@ -233,7 +233,12 @@ export class SpellDict {
   }
 
   load(entries: Iterable<[string, number]>): void {
-    for (const [k, v] of entries) if (typeof k === 'string' && Number.isFinite(v)) this.w.set(k, Math.max(this.w.get(k) ?? 0, v));
+    for (const [k, v] of entries) {
+      if (typeof k !== 'string' || !Number.isFinite(v)) continue;
+      this.w.set(k, Math.max(this.w.get(k) ?? 0, v));
+      // a saved word spelt with a digit ("se7en"): its reading too, so "seven" proposes it before the daily refresh relearns the title
+      if (v >= REAL_WORD && /[a-z]\d[a-z]/.test(k)) for (const d of leetReadings(k)) if (d !== k && !this.ph.has(d)) (this.ph.set(d, [k, v]), (this.ini = null));
+    }
     this.byLen = this.sorted = null;
     this.memo.clear();
   }
