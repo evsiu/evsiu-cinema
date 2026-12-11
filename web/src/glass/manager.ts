@@ -109,6 +109,25 @@ function radiusOf(el: HTMLElement, W: number, H: number): number {
 
 const themeGain = () => (document.documentElement.dataset.theme === 'day' ? 1 : 0.8);
 
+/** True when an ancestor makes a "backdrop root" (opacity below 1, filter, mask, clip-path, blend mode): the lens then only sees that ancestor's own layer,
+ *  which is empty, and the filter's alpha-to-1 step paints it solid black. Every page fades in with opacity and the Browse genre lane has a mask, so the
+ *  Play / + / chip buttons showed as black discs while a page opened (Edison, 11 Dec: "the + button is not liquid glass on some pages").
+ *  Such an element keeps the frost + rim (clear) until the ancestor settles. `seen` caches ancestors within one allocation pass. */
+function underBackdropRoot(el: HTMLElement, seen?: Map<Element, boolean>): boolean {
+  const path: Element[] = [];
+  let hit = false;
+  for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+    const known = seen?.get(a);
+    if (known !== undefined) { hit = known; break; }
+    path.push(a);
+    const s = getComputedStyle(a);
+    const mask = s.maskImage || (s as unknown as { webkitMaskImage?: string }).webkitMaskImage || 'none';
+    if (parseFloat(s.opacity) < 1 || s.filter !== 'none' || mask !== 'none' || s.clipPath !== 'none' || s.mixBlendMode !== 'normal') { hit = true; break; }
+  }
+  if (seen) for (const a of path) seen.set(a, hit);
+  return hit;
+}
+
 function inVideo(el: HTMLElement): boolean {
   return !!el.closest('.vp, .multiview');
 }
@@ -160,11 +179,12 @@ function queueAlloc() {
 function allocate() {
   if (tier === 'flat') return;
   const cand: Rec[] = [];
+  const roots = new Map<Element, boolean>();
   for (const r of recs.values()) {
     if (!r.key) continue;
     // every measured element carries the rim (clear); lens is a privilege
     if (r.mode === '') { r.el.dataset.gl = 'clear'; r.mode = 'clear'; }
-    if (tier === 'lens' && r.vis && !r.nested && r.W * r.H <= (inVideo(r.el) ? MAX_AREA_VIDEO : MAX_AREA)) cand.push(r);
+    if (tier === 'lens' && r.vis && !r.nested && r.W * r.H <= (inVideo(r.el) ? MAX_AREA_VIDEO : MAX_AREA) && !underBackdropRoot(r.el, roots)) cand.push(r);
   }
   cand.sort((a, b) => a.prio - b.prio);
   const win = new Set<Rec>();
@@ -201,6 +221,20 @@ function allocate() {
   const html = document.documentElement.dataset;
   html.glassTier = tier;
   html.glassLens = String(win.size);
+}
+
+/** Drop the lens on every lens element inside `root` right away (no frame of black); the end event re-allocates. No style check here: at transitionrun
+ *  the computed opacity is still the start value (1 for a fade-out), and an allocation mid-fade sees the real value anyway. */
+function demoteInside(root: Element) {
+  let any = false;
+  for (const r of recs.values()) {
+    if (r.mode !== 'lens' || r.el === root || !root.contains(r.el)) continue;
+    r.el.style.removeProperty('backdrop-filter');
+    r.el.dataset.gl = 'clear';
+    if (r.id) host?.querySelector('#' + r.id)?.remove();
+    r.id = ''; r.mode = 'clear'; any = true;
+  }
+  if (any) document.documentElement.dataset.glassLens = String([...recs.values()].filter((r) => r.mode === 'lens').length);
 }
 
 // ---- lifecycle ----
@@ -265,6 +299,22 @@ export function startGlass(): () => void {
     for (const e of es) { const r = recs.get(e.target as HTMLElement); if (r && tier !== 'flat') schedule(r, !r.key); }
   });
 
+  // an ancestor that starts fading (page enter, reveal hold, row dimming) or gets a mask turns the lens black for the whole fade: drop to clear as it
+  // starts, give the lens back when it ends. Only events whose target holds a lens element do any work.
+  const FADE = /^(opacity|filter|mask|-webkit-mask|clip-path|all)/;
+  const onStart = (e: Event) => {
+    if (tier !== 'lens' || !(e.target instanceof Element)) return;
+    if (e.type.startsWith('transition') && !FADE.test((e as TransitionEvent).propertyName)) return;
+    demoteInside(e.target);
+  };
+  const onEnd = (e: Event) => {
+    if (tier !== 'lens' || !(e.target instanceof Element)) return;
+    if (e.type.startsWith('transition') && !FADE.test((e as TransitionEvent).propertyName)) return;
+    queueAlloc();
+  };
+  const fadeEvents: [string, (e: Event) => void][] = [['transitionrun', onStart], ['animationstart', onStart], ['transitionend', onEnd], ['transitioncancel', onEnd], ['animationend', onEnd], ['animationcancel', onEnd]];
+  for (const [n, f] of fadeEvents) document.addEventListener(n, f, true);
+
   const added = new Set<HTMLElement>();
   let scanRaf = 0;
   const flush = () => {
@@ -306,6 +356,7 @@ export function startGlass(): () => void {
 
   return () => {
     mo.disconnect(); reread.disconnect(); io?.disconnect(); ro?.disconnect();
+    for (const [n, f] of fadeEvents) document.removeEventListener(n, f, true);
     mqs.forEach((m) => m.removeEventListener?.('change', onMq));
     if (scanRaf) cancelAnimationFrame(scanRaf);
     if (allocRaf) cancelAnimationFrame(allocRaf);

@@ -185,7 +185,9 @@ html.glass-lite .chip:active, html.glass-lite .btn:active, html.glass-lite .seg:
 /* ---------- flat (html.glass-lite: TVs and low-end): the same fills as before, no blur, no filter, nothing from the manager ---------- */
 html.glass-lite .chip:not(.on), html.glass-lite .btn:not(.btn-primary):not(.btn-capsule), html.glass-lite .sg-rail, html.glass-lite .sg-seg, html.glass-lite .gp-seg,
 html.glass-lite .sg-card, html.glass-lite .sn-card, html.glass-lite .gp-panel, html.glass-lite .gp-recap, html.glass-lite .st-row, html.glass-lite .psn-card, html.glass-lite .modal, html.glass-lite .toast, html.glass-lite .tabbar,
-html.glass-lite .actions-menu, html.glass-lite .season-menu, html.glass-lite .top-search-sheet, html.glass-lite .reauth-sheet, html.glass-lite .program-sheet {
+html.glass-lite .actions-menu, html.glass-lite .season-menu, html.glass-lite .top-search-sheet, html.glass-lite .reauth-sheet, html.glass-lite .program-sheet,
+/* the settings gear, page search pills and Back: they were a near-solid 92% plate on TV, now the same lite glass as every other button (11 Dec) */
+html.glass-lite .icon-btn.glass:not(.is-focused), html.glass-lite .page-find.glass:not(.is-focused), html.glass-lite .route-back:not(.is-focused) {
   /* glass-lite = opaque tinted glass: no blur, no filter; the same sheen, rim and chromatic edge as the full tiers, drawn with plain gradients and inset shadows (cheap) */
   border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--lg-sheen), var(--lg-flat-fill);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.1), var(--lg-chroma), 0 6px 16px -8px rgba(0, 0, 0, 0.5);
