@@ -591,6 +591,18 @@ export class SearchService {
             });
           }
         }
+        // the theme's own name as a tag ("halloween"), apart from its broader ones (witch, ghost): Hocus Pocus is a Halloween film, The Vampire
+        // Diaries only has a witch in it. Its best-known titles lead the theme's page.
+        const core = [...new Set(names.map((n, i) => ((th.strong ?? []).includes(n) ? got[i] : null)).filter((x): x is number => !!x))];
+        if (themes.length === 1 && core.length && core.length < ids.size) {
+          for (const media of ['movie', 'tv'] as const) {
+            const q: Record<string, string | number> = { keywords: core.join('|'), sortBy: 'vote_count.desc' };
+            sources.push({
+              key: `kw:${th.id}:${media}:core`, kind: 'discover', media, themeId: th.id, lead: true, qualifies: true, boost: true, perStep: 2, next: 1, total: 0, done: false,
+              fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }) : cs.discoverTv({ ...q, page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
+            });
+          }
+        }
       }
     }
     // a language theme ("International"): the most popular titles in each of its original languages (one page per step: 16 lists)
@@ -1520,13 +1532,15 @@ export class SearchService {
     const wholeTheme = !entity && themes.length === 1 && (!!theme || fold(themes[0]!.label) === ft || (themes[0]!.aliases ?? []).some((a) => fold(a) === ft));
     // by how widely seen (votes) with what is popular now mixed in: Train to Busan before an obscure cartoon called "Zombie ..."; a title that
     // only carries the word (not in the theme's TMDB lists) comes after the theme's own
+    const kindWord = /\b(movies?|films?)\b/.test(ft) ? 'movie' : /\b(shows?|series|tv)\b/.test(ft) ? 'show' : undefined;
     if (wholeTheme) {
       for (const h of [...remoteHits, ...rest]) {
         if (!lead.has(h.doc.id)) { h.score = Math.min(h.score, 99); continue; }
         const t = pool?.titles.get(h.doc.id)?.t;
         const pop = h.doc.popularity ?? t?.popularity ?? 0;
         const known = t?.votes !== undefined ? 3 + Math.log10(1 + t.votes) + 0.6 * Math.log10(1 + pop) : Math.log10(1 + pop);
-        h.score = 100 + Math.min(0.99, known / 12);
+        // tagged with the theme's own name first (Hocus Pocus before Harry Potter's witches), and "movies" / "shows" puts that kind first
+        h.score = 100 + Math.min(0.99, known / 12) + (pool?.titles.get(h.doc.id)?.b ? 1 : 0) + (kindWord && h.doc.kind === kindWord ? 2 : 0);
       }
     }
     // a title named exactly what was typed ("severance", "breaking bad", "batman") comes first, most popular first: TMDB also files the word as a

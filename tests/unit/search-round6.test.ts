@@ -54,3 +54,19 @@ describe('a title with a digit for a letter', () => {
     expect(d.correct('seven')?.text).toBe('Se7en');
   });
 });
+
+describe("a service's list keeps its own order across library and obtainable", async () => {
+  const { buildSearchPage, docFromSummary } = await import('../../shared/search/page');
+  const mk = (id: string, title: string, library: boolean) => ({
+    id, kind: 'show', title, year: 2016, genres: [], overview: '', popularity: 10,
+    poster: { kind: 'proc', seed: id, label: title, variant: 'poster' }, backdrop: { kind: 'proc', seed: id, label: title, variant: 'backdrop' },
+    availability: { state: library ? 'ready' : 'available' }, library,
+  });
+  it('Stranger Things (first of the list) leads a library copy further down it', () => {
+    const lib = { doc: docFromSummary(mk('a', 'Godzilla Minus One', true) as never), score: 100.9, fields: ['title'] };
+    const st = { doc: docFromSummary(mk('b', 'Stranger Things', false) as never), score: 101, fields: ['title'] };
+    const other = { doc: docFromSummary(mk('c', 'Raw', false) as never), score: 100.5, fields: ['title'] };
+    const pg = buildSearchPage({ query: { q: 'netflix' }, text: 'netflix', themes: [], libHits: [lib as never], remoteHits: [other as never, st as never], upstreamMore: false, mixed: true });
+    expect(pg.items.map((i) => i.title)).toEqual(['Stranger Things', 'Godzilla Minus One', 'Raw']);
+  });
+});
