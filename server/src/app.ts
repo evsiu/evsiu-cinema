@@ -1608,7 +1608,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       try {
         up = await fetchImpl(`${cfg.jellyfinUrl}${m.jfPath}?${m.jfQuery}`, { headers: { Authorization: catalog.jf.authHeader(s.token) }, signal: AbortSignal.timeout(45_000) });
       } catch {
-        return reply.code(504).send({ error: 'The NAS didn’t answer for this part of the video', code: 'upstream_timeout' });
+        return reply.code(504).send({ error: 'The server didn’t answer for this part of the video', code: 'upstream_timeout' });
       }
       if (!up.ok) return reply.code(up.status).send({ error: 'Jellyfin refused the stream' });
       const dir = m.jfPath.slice(0, m.jfPath.lastIndexOf('/') + 1);
@@ -1786,7 +1786,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       req.log.warn({ err: (e as Error).name }, 'stream upstream unreachable');
       // a stalled playlist/segment usually means a file whose Usenet copy has holes: have the healer look right away
       if (isHls) (app as unknown as { healer?: Healer }).healer?.kick();
-      return reply.code(504).send({ error: 'The NAS didn’t answer for this part of the video', code: 'upstream_timeout' });
+      return reply.code(504).send({ error: 'The server didn’t answer for this part of the video', code: 'upstream_timeout' });
     }
     if (req.method === 'GET' && /\/hls1\/main\/-?\d+\.ts$/.test(rest)) (pt.av ??= {}).kind = 'ts';
     // Jellyfin's fMP4 HLS pieces. A/V sync: every track's edit list (video B-frame delay, AAC priming) is baked into the

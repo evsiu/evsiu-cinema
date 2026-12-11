@@ -683,7 +683,7 @@ export class LiveSource implements CinemaSource {
         if (stopped) return;
         const status = (e as HttpError).status;
         if (!transientPollError(status) || ++errors >= DEFAULT_BUDGET.maxPollErrors) {
-          emit({ step: 'failed', progress: 0, message: errors >= DEFAULT_BUDGET.maxPollErrors ? 'Lost contact with the server while preparing. It keeps going on the NAS — try again in a minute.' : (e as Error).message });
+          emit({ step: 'failed', progress: 0, message: errors >= DEFAULT_BUDGET.maxPollErrors ? 'Lost contact with the server while preparing. It keeps going — try again in a minute.' : (e as Error).message });
           return;
         }
         // keep showing where it was, say that we're reconnecting (the NAS keeps working meanwhile)

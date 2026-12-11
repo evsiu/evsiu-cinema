@@ -47,9 +47,9 @@ export function StatsSection({ source }: { source: CinemaSource }) {
     <section className="settings-section stats-section" id="stats" data-testid="stats">
       <h2 className="row-title">Stats</h2>
       <FocusSection focusKey="SETTINGS-stats-nas" className="stat-tiles" row>
-        <Tile k="nas-movies" big={lib ? fmt(lib.movies) : dash} label="Movies on the NAS" />
-        <Tile k="nas-shows" big={lib ? fmt(lib.shows) : dash} label="Shows on the NAS" />
-        <Tile k="nas-episodes" big={lib ? fmt(lib.episodes) : dash} label="Episodes on the NAS" />
+        <Tile k="nas-movies" big={lib ? fmt(lib.movies) : dash} label="Movies in your library" />
+        <Tile k="nas-shows" big={lib ? fmt(lib.shows) : dash} label="Shows in your library" />
+        <Tile k="nas-episodes" big={lib ? fmt(lib.episodes) : dash} label="Episodes in your library" />
       </FocusSection>
       {s?.reach && (
         <>

@@ -241,7 +241,7 @@ export default function PlayerPage() {
         // nothing played yet: Try again starts over (with the resume prompt); else it carries on from `pos`
         setRetryAt(played ? pos : null);
         const off = /channel unavailable/i.test(reason);
-        const base = off ? 'This channel is unavailable right now. Its stream is down at the source. Try another channel, or try again in a few minutes.' : 'Lost the connection to the NAS. Check the network, then try again.';
+        const base = off ? 'This channel is unavailable right now. Its stream is down at the source. Try another channel, or try again in a few minutes.' : 'Lost the connection to the server. Check the network, then try again.';
         setError(base);
         setPhase('error');
         // the <video> element never says why; ask the stream URL once and show the real reason under the message
@@ -299,7 +299,7 @@ export default function PlayerPage() {
             if (attempt >= 5) {
               setReconnecting(null);
               setRetryAt(pos);
-              setError(`Couldn’t reach the NAS (${(e as Error).message}). Try again in a moment.`);
+              setError(`Couldn’t reach the server (${(e as Error).message}). Try again in a moment.`);
               setPhase('error');
               return;
             }
@@ -585,10 +585,10 @@ export default function PlayerPage() {
               {session.bitrateMbps} Mbps average
               {warm.plan.probedShare > 0 ? ` · bitrate of the next ${Math.round(warm.plan.probedShare * 100)} % measured` : ''}
             </span>
-            <h2>{phase === 'buffering' ? 'Starting at full quality' : warm.plan.bottleneck === 'client' ? 'This device’s connection is slower than the film’s busiest scenes' : 'The film is still arriving at your NAS'}</h2>
+            <h2>{phase === 'buffering' ? 'Starting at full quality' : warm.plan.bottleneck === 'client' ? 'This device’s connection is slower than the film’s busiest scenes' : 'The film is still arriving'}</h2>
             <p className="smart-sub" data-testid="smart-detail">
               {warm.plan.bottleneck === 'ingest'
-                ? `Arriving from Usenet at ${Math.round(warm.ingestMbps ?? warm.plan.R)} Mbps. ${phase === 'buffering' ? `${Math.round(warm.warmedBytes / 1e6)} of ${Math.round(warm.plan.headBytes / 1e6)} MB cached on the NAS.` : 'A head start keeps it from pausing later.'}`
+                ? `Arriving from Usenet at ${Math.round(warm.ingestMbps ?? warm.plan.R)} Mbps. ${phase === 'buffering' ? `${Math.round(warm.warmedBytes / 1e6)} of ${Math.round(warm.plan.headBytes / 1e6)} MB cached.` : 'A head start keeps it from pausing later.'}`
                 : `Measured ${Math.round(warm.plan.R)} Mbps to this device.`}
               {warm.plan.reason && warm.plan.bottleneck !== 'client' ? ` ${warm.plan.reason}` : ''}
             </p>
@@ -3642,7 +3642,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
       <Modal open={burnAsk !== null} onClose={() => setBurnAsk(null)} title="Burn these subtitles in?" focusKey="BURN">
         <div className="explainer" data-testid="burn-in-confirm">
-          <p>This is an image subtitle format the player can’t draw itself. Showing it means the NAS re-encodes the whole video with the subtitles painted in: more NAS load, lower picture quality, and HDR may be tone-mapped to SDR.</p>
+          <p>This is an image subtitle format the player can’t draw itself. Showing it means the server re-encodes the whole video with the subtitles painted in: more server load, lower picture quality, and HDR may be tone-mapped to SDR.</p>
           <div className="menu-list">
             <Focusable
               className="btn btn-primary btn-wide"

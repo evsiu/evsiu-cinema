@@ -131,7 +131,7 @@ export function planStart(i: PlanInput): PlanDecision {
   const cap = bottleneck === 'client' ? i.clientBufferBytes ?? DEFAULT_CLIENT_BUFFER_BYTES : i.serverCacheBytes ?? Infinity;
   const worstBytes = Math.max(headBytes, (maxDeficitMb(R, series, i.binSec) * 1e6) / 8);
   if (worstBytes * 1.03 > cap) // 3 % headroom: the client buffer also holds container overhead
-    return { ...base, mode: 'choice', label: `Full quality needs more buffer than ${bottleneck === 'client' ? 'this device' : 'the NAS cache'} has`, reason: bottleneck === 'client' ? `This device can only hold about ${Math.round(cap / 1e6)} MB ahead and its connection (${Math.round(R)} Mbps) is slower than the film's busiest scenes.` : `The NAS cache can only hold ${Math.round(cap / 1e9)} GB ahead of playback.` };
+    return { ...base, mode: 'choice', label: `Full quality needs more buffer than ${bottleneck === 'client' ? 'this device' : 'the server cache'} has`, reason: bottleneck === 'client' ? `This device can only hold about ${Math.round(cap / 1e6)} MB ahead and its connection (${Math.round(R)} Mbps) is slower than the film's busiest scenes.` : `The server cache can only hold ${Math.round(cap / 1e9)} GB ahead of playback.` };
   if (waitSec === 0) return { ...base, mode: 'now', label: 'Plays now at full quality' };
   if (waitSec > (i.maxWaitSec ?? 300)) return { ...base, mode: 'choice', label: `Full quality needs a ${mmss(waitSec)} head start`, reason: `The download from Usenet runs at ${Math.round(R)} Mbps right now.` };
   return { ...base, mode: 'prebuffer', label: `Start in ${mmss(waitSec)} at full quality` };

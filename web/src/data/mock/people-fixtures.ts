@@ -7,7 +7,7 @@ export const FIXTURE_PEOPLE: PersonSeed[] = [
   { id: 'p-lior', name: 'Lior Abramovitz', knownFor: 'Sound', born: '1974, Haifa', birthday: '1974-02-21', placeOfBirth: 'Haifa, Israel', imdbId: 'nm0000102', bio: 'Composer for film and television. Known for sparse piano and bowed-glass scores on slow dramas, and for the theme of Low Tide. Has never appeared on screen.' },
   { id: 'p-bram', name: 'Bram Ostrander', knownFor: 'Acting', born: '1981, Utrecht', birthday: '1981-06-30', placeOfBirth: 'Utrecht, Netherlands', alsoKnownAs: ['B. Ostrander'], imdbId: 'nm0000103', bio: 'Voice actor behind a long list of animated series and films, and the narrator of several nature documentaries. Rarely seen on camera.' },
   { id: 'p-vera', name: 'Vera Lindqvist', knownFor: 'Acting', born: '1949, Gothenburg', birthday: '1949-11-11', placeOfBirth: 'Gothenburg, Sweden', imdbId: 'nm0000104', bio: 'Veteran who has done a bit of everything: two leads, a long run on Prairie Signal, a drawer full of guest spots, cameos, interviews and archive footage.' },
-  { id: 'p-quill', name: 'Quill Arkwright', knownFor: 'Acting', born: '1991, Leeds', birthday: '1991-01-19', placeOfBirth: 'Leeds, England', imdbId: 'nm0000105', bio: 'Actor and occasional screenwriter. None of this work is on your NAS yet.' },
+  { id: 'p-quill', name: 'Quill Arkwright', knownFor: 'Acting', born: '1991, Leeds', birthday: '1991-01-19', placeOfBirth: 'Leeds, England', imdbId: 'nm0000105', bio: 'Actor and occasional screenwriter. None of this work is in your library yet.' },
 ];
 
 /** `eps` is the episode count for a TV credit. `job` makes it a crew credit (department is TMDB-style). */

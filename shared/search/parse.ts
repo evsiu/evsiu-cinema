@@ -216,7 +216,7 @@ export function describeQuery(p: ParsedQuery): string {
   if (p.runtime === 'short' || (p.maxRuntime && !p.runtime)) parts.push(`under ${p.maxRuntime} min`);
   if (p.runtime === 'long' || (p.minRuntime && !p.runtime)) parts.push(`over ${Math.round((p.minRuntime ?? 0) / 60 * 10) / 10} h`);
   if (p.is4k) parts.push('4K');
-  if (p.where === 'nas') parts.push('On your NAS');
+  if (p.where === 'nas') parts.push('In your library');
   if (p.where === 'ondemand') parts.push('Available');
   if (p.person) parts.push(p.personRole === 'director' ? `Directed by ${titleCase(p.person)}` : `With ${titleCase(p.person)}`);
   if (p.sort === 'newest') parts.push('Newest');

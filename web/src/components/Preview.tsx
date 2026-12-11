@@ -682,10 +682,10 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
         const v = video.current;
         // the player's own rule (hls.js on MSE, native HLS on Safari): a bare canPlayType() answers "maybe" on current Chrome, whose built-in HLS demuxer then rejects TS streams
         if (needsHlsJs(v, s.protocol)) {
-          detach = attachStream(v, s.url, s.protocol, { config: { maxBufferLength: 10, capLevelToPlayerSize: true }, onFatal: () => giveUp('NAS trailer failed'), onLoadError: () => giveUp('no HLS here') });
+          detach = attachStream(v, s.url, s.protocol, { config: { maxBufferLength: 10, capLevelToPlayerSize: true }, onFatal: () => giveUp('local trailer failed'), onLoadError: () => giveUp('no HLS here') });
         } else setVideoUrl(s.url);
       })
-      .catch(() => giveUp('NAS trailer did not start'));
+      .catch(() => giveUp('local trailer did not start'));
     return () => {
       alive = false;
       detach?.();

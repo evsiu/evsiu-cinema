@@ -207,7 +207,7 @@ describe('Manage storage (admin): list, preview, delete', () => {
     expect(v.items.find((i) => i.title === 'Old Film')).toMatchObject({ protectedWhy: 'still downloading' });
     const p = (await del({ ids: ['radarr:movie:11', 'radarr:movie:12', 'radarr:movie:13', 'radarr:movie:99'], dryRun: true })).json() as ManageDeleteView;
     expect(p.items).toEqual([]);
-    expect(p.skipped.map((s) => s.why).sort()).toEqual(['not on the NAS any more, or outside the NAS media folders', 'not on the NAS any more, or outside the NAS media folders', 'someone is watching it', 'still downloading']);
+    expect(p.skipped.map((s) => s.why).sort()).toEqual(['no longer in the library, or outside the media folders', 'no longer in the library, or outside the media folders', 'someone is watching it', 'still downloading']);
     const w = (await del({ ids: ['radarr:movie:11'], dryRun: true, includeWatching: true })).json() as ManageDeleteView;
     expect(w.items.map((i) => i.title)).toEqual(['Quiet Harbor']);
   });

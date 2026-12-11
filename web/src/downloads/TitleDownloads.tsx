@@ -379,7 +379,7 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
           </dl>
           {(fetchFirst > 0 || plan.notOut > 0) && (
             <p className="dl-note muted" data-testid="dl-skipped">
-              {[fetchFirst ? `${fetchFirst} ${fetchFirst === 1 ? 'loads' : 'load'} to the NAS first` : '', plan.notOut ? `${plan.notOut} not out yet` : ''].filter(Boolean).join(' · ')}
+              {[fetchFirst ? `${fetchFirst} ${fetchFirst === 1 ? 'loads' : 'load'} first` : '', plan.notOut ? `${plan.notOut} not out yet` : ''].filter(Boolean).join(' · ')}
             </p>
           )}
           {iosTabNotInstalled() && (

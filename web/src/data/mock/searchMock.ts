@@ -96,7 +96,7 @@ export class SearchMock {
       },
       rails: [],
       themes: { total: this.themes().groups.reduce((a, g) => a + g.themes.length, 0), inSeason: this.themes().inSeason.map((t) => t.id), keywordsResolved: 0, keywordsUnresolved: [] },
-      notes: ['Demo data: connect the NAS to see the real library counts.'],
+      notes: ['Demo data: connect your server to see the real library counts.'],
     };
   }
 }

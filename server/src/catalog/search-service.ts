@@ -495,7 +495,7 @@ export class SearchService {
       const tm = Number(it.ProviderIds?.Tmdb ?? 0);
       // the TMDB index drops "ghosts" (Radarr / Sonarr no longer have the file) and entries with no file on disk: they are not on the NAS
       if (tm && idx && !idx.has(`${isShow ? 'tv' : 'movie'}:${tm}`)) {
-        note(dropped, 'not on the NAS (ghost or file missing on disk)', it.Name);
+        note(dropped, 'not in the library (ghost or file missing on disk)', it.Name);
         continue;
       }
       if (titles.has(t.id)) {

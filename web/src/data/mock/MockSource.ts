@@ -478,7 +478,7 @@ export class MockSource implements CinemaSource {
     const rows: (Row | null)[] = [
       upShown && upShown.items.length ? upShown : null,
       ...disc.rows,
-      nas.length >= 4 ? { id: 'nas', title: 'On Your NAS', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: '/browse?where=nas', note: `Plays instantly · ${LIBRARY_NOTE}` } : null,
+      nas.length >= 4 ? { id: 'nas', title: 'In Your Library', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: '/browse?where=nas', note: `Plays instantly · ${LIBRARY_NOTE}` } : null,
       ...seasonal,
       becauseYouWatchedRow(lastWatched, library),
       myListRow(myList),
@@ -497,7 +497,7 @@ export class MockSource implements CinemaSource {
     const label = kind === 'movie' ? 'Movies' : 'Shows';
     const rows: (Row | null)[] = [
       ...disc.rows,
-      { id: `${kind}-nas`, title: `${label} on Your NAS`, layout: 'poster', items: library.filter(isOnNas).map((title) => ({ title })), seeAll: `/browse?kind=${kind}&where=nas`, note: LIBRARY_NOTE },
+      { id: `${kind}-nas`, title: `${label} in Your Library`, layout: 'poster', items: library.filter(isOnNas).map((title) => ({ title })), seeAll: `/browse?kind=${kind}&where=nas`, note: LIBRARY_NOTE },
       { id: `${kind}-od`, title: 'On Demand', layout: 'poster', items: library.filter((t) => !isOnNas(t)).map((title) => ({ title })), seeAll: `/browse?kind=${kind}&where=ondemand`, note: LIBRARY_NOTE },
     ];
     return { hero: withPreview([...disc.hero, ...pickHero(library.filter(isOnNas), 2)].slice(0, 5)), rows: filterRowsForProfile(rows.filter((r) => !!r && r.items.length > 0), this.profile), attribution: disc.attribution };
@@ -567,7 +567,7 @@ export class MockSource implements CinemaSource {
     const lib = this.library().filter(has);
     const real = this.summaries().filter((t) => isRealTitleId(t.id) && has(t) && t.year > 0);
     const rows: (Row | null)[] = [
-      { id: 'g-nas', title: 'On your NAS', layout: 'poster', items: lib.filter(isOnNas).map((title) => ({ title })), note: LIBRARY_NOTE, seeAll: `/browse?genre=${id}&where=nas` },
+      { id: 'g-nas', title: 'In your library', layout: 'poster', items: lib.filter(isOnNas).map((title) => ({ title })), note: LIBRARY_NOTE, seeAll: `/browse?genre=${id}&where=nas` },
       { id: 'g-movies', title: `${g.name} Movies`, layout: 'poster', items: real.filter((t) => t.kind === 'movie').map((title) => ({ title })), seeAll: `/browse?genre=${id}&kind=movie` },
       { id: 'g-shows', title: `${g.name} Shows`, layout: 'poster', items: real.filter((t) => t.kind === 'show').map((title) => ({ title })), seeAll: `/browse?genre=${id}&kind=show` },
       { id: 'g-od', title: 'On demand from your library', layout: 'poster', items: lib.filter((t) => !isOnNas(t)).map((title) => ({ title })), note: LIBRARY_NOTE },
@@ -1763,7 +1763,7 @@ export class MockSource implements CinemaSource {
       dryRun: true, movies: items.filter((i) => i.kind === 'movie').length, series: items.filter((i) => i.kind === 'series').length, episodeFiles: items.filter((i) => i.kind === 'series').length,
       totalBytes: items.reduce((n, i) => n + i.sizeBytes, 0), items: items.map(({ tmdbId: _t, ...i }) => i), skipped: [],
       gates: { janitor: 'on', fullClearDelete: true, canDelete: true, missing: [] },
-      kept: ['Watched marks, resume points and Continue Watching (the progress ledger)', 'Recently played', 'Pictures and the art cache', 'Anything outside the NAS media folders (personal files)'], ...extra,
+      kept: ['Watched marks, resume points and Continue Watching (the progress ledger)', 'Recently played', 'Pictures and the art cache', 'Anything outside the media folders (personal files)'], ...extra,
     });
     if (o.dryRun || !o.confirm) {
       this.clearToken = `mock-${Date.now()}`;
@@ -1850,7 +1850,7 @@ export class MockSource implements CinemaSource {
     const { plan, byTmdb } = this.janitorPlanNow();
     const m = titleId.match(/^tmdb-(movie|tv)-(\d+)$/);
     const t = (m ? byTmdb.get(`${m[1]}:${m[2]}`) : undefined) ?? this.catalog.get(titleId);
-    if (!t || (t.availability.state !== 'ready' && t.availability.state !== 'partial')) throw new Error('That title isn’t on the NAS');
+    if (!t || (t.availability.state !== 'ready' && t.availability.state !== 'partial')) throw new Error('That title isn’t in your library');
     const size = plan.onNas.filter((x) => x.tmdbId === t.tmdbId).reduce((n, x) => n + x.sizeBytes, 0);
     this.catalog.set(t.id, { ...t, availability: { state: 'ondemand' }, seasons: t.seasons?.map((q) => ({ ...q, availability: { state: 'ondemand' as const }, episodes: q.episodes.map((e) => ({ ...e, availability: { state: 'ondemand' as const } })) })) });
     this.admin.log(me, 'janitor.manual.remove', t.id, true, { sizeBytes: size });

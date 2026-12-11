@@ -23,7 +23,7 @@ export const FILTERS: { key: keyof BrowseFilters; label: string; opts: Opt[] }[]
   { key: 'minScore', label: 'Rating', opts: [{ v: '', label: 'Any' }, { v: '6', label: '6+' }, { v: '7', label: '7+' }, { v: '8', label: '8+' }] },
   { key: 'maxRuntime', label: 'Runtime', opts: [{ v: '', label: 'Any' }, { v: '90', label: 'Under 90 min' }, { v: '120', label: 'Under 2 h' }] },
   { key: 'language', label: 'Language', opts: [{ v: '', label: 'English' }, ...[['any', 'Any language'], ['ko', 'Korean'], ['ja', 'Japanese'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['hi', 'Hindi'], ['zh', 'Chinese'], ['tr', 'Turkish'], ['sv', 'Swedish'], ['da', 'Danish'], ['ru', 'Russian'], ['ar', 'Arabic'], ['th', 'Thai'], ['nl', 'Dutch'], ['pl', 'Polish']].map(([v, label]) => ({ v: v!, label: label! }))] },
-  { key: 'where', label: 'Where', opts: [{ v: 'all', label: 'Everywhere' }, { v: 'nas', label: 'On your NAS' }, { v: 'ondemand', label: 'On demand' }] },
+  { key: 'where', label: 'Where', opts: [{ v: 'all', label: 'Everywhere' }, { v: 'nas', label: 'In your library' }, { v: 'ondemand', label: 'On demand' }] },
   { key: 'sort', label: 'Sort', opts: [{ v: 'popular', label: 'Popular' }, { v: 'newest', label: 'Newest' }, { v: 'oldest', label: 'Oldest' }, { v: 'score', label: 'Top rated' }, { v: 'az', label: 'A–Z' }, { v: 'added', label: 'Recently added' }] },
 ];
 

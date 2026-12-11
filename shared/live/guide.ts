@@ -144,7 +144,7 @@ export function sportsEventAction(e: SportsEvent, now = Date.now()): SportsActio
   if (e.channel) return { kind: 'info', message: `${e.title} airs on ${e.channel.number} · ${e.channel.name}, ${when}. It plays here when it starts.` };
   const note = e.availability.note ? ` (${e.availability.note})` : '';
   if (Date.parse(e.startsAt) > now) return { kind: 'info', message: `${e.title} starts ${when}${note}. Sportarr records it after it airs.` };
-  return { kind: 'info', message: `${e.title} isn’t on your NAS yet${note}. Sportarr fetches it after it airs.` };
+  return { kind: 'info', message: `${e.title} isn’t in your library yet${note}. Sportarr fetches it after it airs.` };
 }
 
 /** the id Multiview plays for an event — the live channel, else the recording on the NAS; null = nothing to play */

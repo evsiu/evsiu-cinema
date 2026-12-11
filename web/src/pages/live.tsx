@@ -98,7 +98,7 @@ export function LivePage() {
       <header className="live-head">
         <h1 className="page-title">Live TV</h1>
         <p className="muted page-sub">
-          <span className="src-mark antenna" /> Antenna <span className="src-mark streaming" /> Free streaming channels · guide for the next 24 hours · recordings go to your NAS
+          <span className="src-mark antenna" /> Antenna <span className="src-mark streaming" /> Free streaming channels · guide for the next 24 hours · recordings go to your library
         </p>
         <div className="lv-bar">
           <FocusSection focusKey="LIVE-TABS" className="sg-seg" row>
@@ -672,7 +672,7 @@ function RecordingsView({ version, onChanged }: { version: number; onChanged: ()
         </section>
       )}
       <Modal open={!!ask} onClose={() => setAsk(null)} title={`Delete “${ask?.title ?? ''}”?`} focusKey="REC-DEL">
-        <p className="muted">The recording is removed from your NAS.</p>
+        <p className="muted">The recording is removed.</p>
         <FocusSection focusKey="REC-DEL-ACT" className="modal-actions" row>
           <Focusable className="btn btn-pill" onEnter={() => setAsk(null)} testId="rec-delete-keep">
             Keep

@@ -183,7 +183,7 @@ export function describeQualityPath(src: SourceInfo, plan: PlaybackPlan, caps: M
   switch (plan.decision) {
     case 'direct':
       line = `Direct play · ${v} · ${aOut}${pass}`;
-      why.push('The file is sent to this device exactly as it is on the NAS: no re-encoding, best possible picture and sound.');
+      why.push('The file is sent to this device exactly as it is stored: no re-encoding, best possible picture and sound.');
       if (plan.audioOut.passthrough) why.push(`${aOut} is bitstreamed to your TV/soundbar, which decodes it${aOutAtmos ? ' with Atmos height channels' : ''}.`);
       if (src.video.range.startsWith('DOVIWith') && !caps.hdr.dv) why.push(`This device has no Dolby Vision, so it shows the ${rangeLabel(src.video.range).replace(/.*\((.*) base\)/, '$1')} base layer — same mastering, no dynamic DV metadata.`);
       break;
@@ -198,7 +198,7 @@ export function describeQualityPath(src: SourceInfo, plan: PlaybackPlan, caps: M
       break;
     case 'audio-transcode':
       line = `Audio converted (${aIn} → ${aOut}) · ${plan.videoOut.range !== src.video.range ? `video copied (${src.video.range.startsWith('DOVI') ? 'Dolby Vision' : 'HDR10+'} layer dropped)` : 'video untouched'}`;
-      why.push(`The ${v} video is copied bit-for-bit; only the audio is converted, which is cheap for the NAS.`);
+      why.push(`The ${v} video is copied bit-for-bit; only the audio is converted, which is cheap for the server.`);
       if (norm(src.audio.codec) === 'truehd' || norm(src.audio.codec) === 'dts') {
         why.push(caps.cls === 'tizen'
           ? `Samsung TVs can't play ${norm(src.audio.codec) === 'dts' ? 'DTS of any kind' : 'TrueHD from apps'}, so Jellyfin converts it to ${aOut}.`
@@ -210,18 +210,18 @@ export function describeQualityPath(src: SourceInfo, plan: PlaybackPlan, caps: M
     default:
       line = `Transcoding · ${resLabel(plan.videoOut.width)} ${codecLabel(plan.videoOut.codec)}${rangeLabel(plan.videoOut.range) ? ` ${rangeLabel(plan.videoOut.range)}` : ''} · ${aOut}${plan.reasons.includes('SubtitleCodecNotSupported') ? ' · subtitles burned in' : ''}`;
       if (plan.reasons.includes('VideoRangeTypeNotSupported') && src.video.range === 'DOVI')
-        why.push('This is Dolby Vision without an HDR10 fallback (profile 5). Devices without Dolby Vision would show wrong (green/purple) colours, so Jellyfin tone-maps it to SDR on the NAS — heavy work. Prefer a release with HDR10.');
-      else if (plan.reasons.includes('VideoRangeTypeNotSupported')) why.push(`This display path can't show ${rangeLabel(src.video.range) || src.video.range}, so the NAS tone-maps it to SDR.`);
-      if (plan.reasons.includes('VideoCodecNotSupported')) why.push(`This device can't decode ${codecLabel(src.video.codec)}${caps.cls === 'chromium' ? ' (Chrome/Edge need hardware HEVC support)' : ''}, so the NAS re-encodes the video to H.264.`);
+        why.push('This is Dolby Vision without an HDR10 fallback (profile 5). Devices without Dolby Vision would show wrong (green/purple) colours, so Jellyfin tone-maps it to SDR on the server — heavy work. Prefer a release with HDR10.');
+      else if (plan.reasons.includes('VideoRangeTypeNotSupported')) why.push(`This display path can't show ${rangeLabel(src.video.range) || src.video.range}, so the server tone-maps it to SDR.`);
+      if (plan.reasons.includes('VideoCodecNotSupported')) why.push(`This device can't decode ${codecLabel(src.video.codec)}${caps.cls === 'chromium' ? ' (Chrome/Edge need hardware HEVC support)' : ''}, so the server re-encodes the video to H.264.`);
       if (plan.reasons.includes('VideoResolutionNotSupported')) why.push('The video is larger than this screen can decode, so it is scaled down.');
       for (const r of plan.reasons) if (!['VideoRangeTypeNotSupported', 'VideoCodecNotSupported', 'VideoResolutionNotSupported'].includes(r)) why.push(REASON_TEXT[r]);
-      why.push('Re-encoding video costs NAS CPU/GPU time and some picture quality; direct play is always tried first.');
+      why.push('Re-encoding video costs server CPU/GPU time and some picture quality; direct play is always tried first.');
   }
   let warning: string | undefined;
   if (is8kOn4k(src.video.width, caps)) {
     const screen = caps.video.maxWidth >= 3800 ? '4K' : 'HD';
-    warning = `8K file on a ${screen} screen — the NAS is scaling it down`;
-    why.unshift(`This is an 8K file and this screen decodes at most ${screen}, so the NAS has to scale 8K down in real time. That is heavy work for the NAS (heavier still with HDR tone mapping) and shows nothing more on a ${screen} panel.`);
+    warning = `8K file on a ${screen} screen — the server is scaling it down`;
+    why.unshift(`This is an 8K file and this screen decodes at most ${screen}, so the server has to scale 8K down in real time. That is heavy work for the server (heavier still with HDR tone mapping) and shows nothing more on a ${screen} panel.`);
   }
   if (caps.networkCapMbps && (src.bitrateMbps ?? 0) * 1.6 > caps.networkCapMbps * 0.8) why.push(`This TV's Ethernet port tops out around ${caps.networkCapMbps} Mbps; this file's peaks can exceed it, so use Wi-Fi 6 or an external player with gigabit for remuxes.`);
   return { decision: plan.decision, line: warning ? `${line} · ⚠ ${warning}` : line, why, ...(warning ? { warning } : {}) };

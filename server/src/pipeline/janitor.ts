@@ -527,7 +527,7 @@ export class Janitor {
     const hits = kind === 'movie' ? movies.filter((m) => m.tmdbId === tmdbId) : series.filter((x) => x.tmdbId === tmdbId);
     if (!hits.length) {
       if (o.forProfile) return { title: '', removed: 0, freedBytes: 0, errors: [] };
-      throw new HttpError(404, 'That title isn’t on the NAS');
+      throw new HttpError(404, 'That title isn’t in your library');
     }
     const out: { title: string; removed: number; freedBytes: number; errors: string[]; kept?: string } = { title: hits[0]!.title, removed: 0, freedBytes: 0, errors: [] };
     if (o.forProfile) {
@@ -615,7 +615,7 @@ export class Janitor {
     if (mode !== 'on') missing.push(mode === 'dry' ? 'JANITOR=on (it is dry: deletes nothing)' : 'JANITOR=on (it is off)');
     if (!this.cfg.fullClearDelete) missing.push('FULL_CLEAR_DELETE=on');
     const gates: ClearMediaView['gates'] = { janitor: mode, fullClearDelete: this.cfg.fullClearDelete, canDelete: missing.length === 0, missing };
-    const kept = ['Watched marks, resume points and Continue Watching (the progress ledger)', 'Recently played', 'Pictures and the art cache', 'Anything outside the NAS media folders (personal files)'];
+    const kept = ['Watched marks, resume points and Continue Watching (the progress ledger)', 'Recently played', 'Pictures and the art cache', 'Anything outside the media folders (personal files)'];
     const { movies, series } = await this.inputs();
     const allowed = (path: string | undefined, arrRoots?: string[]) => insideRoots(path, this.cfg.roots) && (!arrRoots || insideRoots(path, arrRoots));
     const items: PlanItem[] = [];
@@ -623,14 +623,14 @@ export class Janitor {
     const now = this.clock();
     for (const m of movies) {
       if (m.downloading) skipped.push({ title: m.title, why: 'still downloading' });
-      else if (!allowed(m.path, m.arrRoots) || (m.filePath && !allowed(m.filePath, m.arrRoots))) skipped.push({ title: m.title, why: 'outside the NAS media folders' });
+      else if (!allowed(m.path, m.arrRoots) || (m.filePath && !allowed(m.filePath, m.arrRoots))) skipped.push({ title: m.title, why: 'outside the media folders' });
       else items.push({ key: `movie:tmdb:${m.tmdbId}`, kind: 'movie', action: 'delete-movie', reason: 'finished', why: 'Full clear', at: now, app: m.app, arrId: m.arrId, tmdbId: m.tmdbId, title: m.title, sizeBytes: m.sizeBytes });
     }
     const fileCount = new Map<string, number>();
     for (const x of series) {
       if (!x.files.length) continue; // nothing downloaded: not media on the NAS (a request that has not arrived yet is left alone)
       if (x.downloading) skipped.push({ title: x.title, why: 'still downloading' });
-      else if (!allowed(x.path, x.arrRoots) || x.files.some((f) => !allowed(f.path, x.arrRoots))) skipped.push({ title: x.title, why: 'outside the NAS media folders' });
+      else if (!allowed(x.path, x.arrRoots) || x.files.some((f) => !allowed(f.path, x.arrRoots))) skipped.push({ title: x.title, why: 'outside the media folders' });
       else {
         items.push({ key: x.tmdbId ? `ep:tmdb:${x.tmdbId}` : `ep:tvdb:${x.tvdbId}`, kind: 'series', action: 'delete-series', reason: 'series-done', why: 'Full clear', at: now, app: x.app, arrId: x.arrId, tmdbId: x.tmdbId, tvdbId: x.tvdbId, title: x.title, sizeBytes: x.files.reduce((n, f) => n + f.sizeBytes, 0) });
         fileCount.set(`${x.app}:${x.arrId}`, x.files.reduce((n, f) => n + f.episodes.length, 0));
@@ -817,7 +817,7 @@ export class Janitor {
     const skipped: { title: string; why: string }[] = [];
     for (const id of ids) {
       const c = byId.get(id);
-      if (!c) skipped.push({ title: id, why: 'not on the NAS any more, or outside the NAS media folders' });
+      if (!c) skipped.push({ title: id, why: 'no longer in the library, or outside the media folders' });
       else if (c.item.protectedWhy === 'still downloading') skipped.push({ title: c.item.title, why: 'still downloading' });
       else if (c.kept && !o.includeWatching) skipped.push({ title: c.item.title, why: 'someone is watching it' });
       else go.push(c);
