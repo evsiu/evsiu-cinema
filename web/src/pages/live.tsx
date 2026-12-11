@@ -4,7 +4,7 @@
 // from an M3U playlist — with its XMLTV / Schedules Direct guide and DVR timers.
 import '../styles/sports.css';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { keepHop } from '../nav/tabs';
 import { createWarmScheduler, type WarmScheduler } from '../../../shared/live/warm';
 import { guideWindow, moveFocus, programBox, programIndexAt, programsBetween, SLOT_MS, visibleRows, type GuideFocus } from '../../../shared/live/guide';
@@ -63,11 +63,28 @@ const TABS = [
   { id: 'recordings', label: 'Recordings' },
 ] as const;
 
+/** an old /live/<tab> address: the Live page with that view picked (the address bar shows /live) */
+export function LiveTabRedirect() {
+  const { tab } = useParams();
+  const loc = useLocation();
+  return <Navigate to="/live" replace state={{ ...keepHop(loc.state), liveTab: tab }} />;
+}
+
 export function LivePage() {
-  const { tab = 'guide' } = useParams();
   const { source, version, bump } = useApp();
   const nav = useNavigate();
   const loc = useLocation();
+  // Guide / Channels / Recordings are views of the one Live page (one address, /live): page state, remembered on Back and on a return
+  // to the Live tab, never a history entry. An old /live/<tab> link (a recording notification) lands here with the view in the state.
+  const asked = (loc.state as { liveTab?: string } | null)?.liveTab;
+  const [tabRaw, setTab] = usePageState('tab', 'guide', true);
+  useEffect(() => {
+    if (!asked) return;
+    setTab(asked);
+    nav('/live', { replace: true, state: keepHop(loc.state) }); // used once: a later Back to this entry restores what was picked since
+  }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
+  const want = asked ?? tabRaw;
+  const tab = TABS.some((t) => t.id === want) ? want : 'guide';
   const [favOnly, setFavOnly] = usePageState('favOnly', false, true);
   const [group, setGroup] = usePageState('group', '', true);
   const [find, setFind] = usePageState('find', '', true);
@@ -105,7 +122,7 @@ export function LivePage() {
         <div className="lv-bar">
           <FocusSection focusKey="LIVE-TABS" className="sg-seg" row>
             {TABS.map((t) => (
-              <Focusable key={t.id} focusKey={`LIVE-TAB-${t.id}`} className={`seg${tab === t.id ? ' on' : ''}`} selected={tab === t.id} onEnter={() => nav(t.id === 'guide' ? '/live' : `/live/${t.id}`, { replace: true, state: keepHop(loc.state) })} testId={`live-tab-${t.id}`}>
+              <Focusable key={t.id} focusKey={`LIVE-TAB-${t.id}`} className={`seg${tab === t.id ? ' on' : ''}`} selected={tab === t.id} onEnter={() => setTab(t.id)} testId={`live-tab-${t.id}`}>
                 {t.label}
               </Focusable>
             ))}

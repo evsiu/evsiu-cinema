@@ -1,16 +1,18 @@
 // Which presses make a new history entry (a new "page" for Back) and which only switch what is on screen. The rule (11 Dec 2026, Edison:
 // "not everything should be a new url for tabs or subtabs"):
 //
-//  - Every top-level tab keeps its own address (/movies, /live/channels...): a reload, a shared link or a bookmark opens the same tab.
+//  - Every top-level tab keeps its own address (/movies, /live...): a reload, a shared link or a bookmark opens the same tab.
 //  - Switching between top-level tabs does NOT stack history (Apple TV app, iOS / Android tab bars): the first hop off a page pushes one
 //    entry, every further hop replaces it, and going back to the tab you started from steps back instead of pushing. So browser / phone
 //    Back from any tab returns to where tab hopping began (usually Home), never through every tab you passed.
 //  - Pressing the tab you are already on makes no entry: it scrolls the page back to the top.
-//  - Sub-tabs, filters, sort and view toggles inside a page (Live guide / channels / recordings, team / game / league tabs, a season,
-//    Browse filters, Search text, My List / Map) never push: they are page state (nav/restore.ts usePageState) or a replaced query.
+//  - Views inside a page have NO address of their own (Live guide / channels / recordings, My List / Map, team / game / league / player
+//    tabs, a season, the Sports hub view): they are page state (nav/restore.ts usePageState), kept on Back and on a return to the tab.
+//  - Filters and typed text that describe a listing (Search text, Browse / Person filters) stay in the query so a reload keeps them,
+//    always replaced in place, never a history entry.
 //  - Opening something (a title, a person, a game, a collection, Settings, the player) pushes: Back returns to the page it was opened from.
 import type { NavigateFunction } from 'react-router-dom';
-import { captureNow, tabTarget } from './restore';
+import { captureNow } from './restore';
 import { tabMove } from './posStore';
 
 /** stored on a tab entry that was pushed by a tab hop: the page the hop started from (the entry right behind it) */
@@ -20,8 +22,7 @@ export interface TabHopState {
 
 /** go to a top-level tab (TabBar, phone bar, TV Back to Home) */
 export function goTab(nav: NavigateFunction, loc: { pathname: string; state: unknown }, root: string): void {
-  // the tab that is lit already (Live on any Live sub-page) is the tab you are on
-  const to = root !== '/' && loc.pathname.startsWith(`${root}/`) ? loc.pathname : tabTarget(root);
+  const to = root;
   const st = (loc.state ?? null) as TabHopState | null;
   const m = tabMove(loc.pathname, st?.tabBase, to);
   if (m.kind === 'same') {

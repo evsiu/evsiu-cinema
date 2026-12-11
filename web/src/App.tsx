@@ -101,6 +101,7 @@ const ManageProfilesPage = route(loadProfiles5, 'ManageProfilesPage');
 const InvitePage = route(loadProfiles5, 'InvitePage');
 const ChangePicturePage = route(loadProfiles5, 'ChangePicturePage');
 const LivePage = route(loadLive, 'LivePage');
+const LiveTabRedirect = route(loadLive, 'LiveTabRedirect');
 const SetupPage = route(() => import('./pages/SetupPage'), 'SetupPage');
 
 // focus / hover dwell on a sidebar item or tab (data/pages.ts prefetchPage) also warms the route's chunk
@@ -276,7 +277,7 @@ function Shell() {
             <Route path="/sports/player/:league/:id" element={<AthletePage />} />
             <Route path="/sports/f1" element={<F1AnalyticsPage />} />
             <Route path="/live" element={<LivePage />} />
-            <Route path="/live/:tab" element={<LivePage />} />
+            <Route path="/live/:tab" element={<LiveTabRedirect />} />
             <Route path="/mylist" element={<MyListPage />} />
             <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/search" element={<SearchPage />} />

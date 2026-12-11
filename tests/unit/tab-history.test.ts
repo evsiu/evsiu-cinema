@@ -5,15 +5,15 @@ import { tabMove } from '../../web/src/nav/posStore';
 describe('tab presses and history', () => {
   it('the tab you are on makes no entry', () => {
     expect(tabMove('/movies', undefined, '/movies')).toEqual({ kind: 'same' });
-    expect(tabMove('/live/channels', '/', '/live/channels')).toEqual({ kind: 'same' });
+    expect(tabMove('/live', '/', '/live')).toEqual({ kind: 'same' });
   });
   it('the first hop off Home pushes and remembers Home', () => {
     expect(tabMove('/', undefined, '/movies')).toEqual({ kind: 'push', base: '/' });
   });
   it('further hops replace, so Back never walks through every tab', () => {
     expect(tabMove('/movies', '/', '/shows')).toEqual({ kind: 'replace', base: '/' });
-    expect(tabMove('/shows', '/', '/live/recordings')).toEqual({ kind: 'replace', base: '/' });
-    expect(tabMove('/live/recordings', '/', '/search')).toEqual({ kind: 'replace', base: '/' });
+    expect(tabMove('/shows', '/', '/live')).toEqual({ kind: 'replace', base: '/' });
+    expect(tabMove('/live', '/', '/search')).toEqual({ kind: 'replace', base: '/' });
   });
   it('going back to where hopping began steps back instead of pushing', () => {
     expect(tabMove('/sports', '/', '/')).toEqual({ kind: 'back' });

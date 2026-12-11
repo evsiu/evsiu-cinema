@@ -100,7 +100,7 @@ export const emptySnapshot = (path: string, at: number): PosSnapshot => ({ at, p
 export const TAB_ROOTS = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/downloads', '/search'];
 
 export function isTabRoot(path: string): boolean {
-  return TAB_ROOTS.includes(path) || /^\/live\/[^/]+$/.test(path);
+  return TAB_ROOTS.includes(path);
 }
 
 /** the pathname of a target such as '/live/channels' or '/search?q=x' */

@@ -134,15 +134,12 @@ function flush(): void {
   }
   if (isTabRoot(cur.path)) {
     store.put(tabKey(cur.path), snap);
-    if (cur.path.startsWith('/live')) lastLive = cur.path;
   }
   dirtyPersist = true;
 }
 
 let timer = 0;
 let dirtyPersist = false;
-/** the Live sub-page (guide / channels / recordings) the Live tab was last left on */
-let lastLive = '';
 const idle = (fn: () => void) => {
   const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
   if (ric) ric(fn, { timeout: 800 });
@@ -361,10 +358,6 @@ export function captureNow(): void {
   }
 }
 
-/** where a tab press goes: the Live tab returns to the Live sub-page it was left on (like switching apps), every other tab to its root */
-export function tabTarget(root: string): string {
-  return root === '/live' && lastLive && store.get(tabKey(lastLive)) ? lastLive : root;
-}
 
 // ---------------------------------------------------------------------------------------------- page state hook
 

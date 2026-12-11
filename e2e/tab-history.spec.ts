@@ -20,13 +20,15 @@ test('tab hops leave one Back step to Home, not one per tab', async ({ page }) =
   await expect(page).toHaveURL(/\/shows$/);
   await page.getByTestId('tab-live').click();
   await expect(page).toHaveURL(/\/live$/);
-  // sub-tabs inside Live keep their own address but replace it
+  // Live's Guide / Channels / Recordings are views of one page: no address, no history entry
   await page.getByTestId('live-tab-channels').click();
-  await expect(page).toHaveURL(/\/live\/channels$/);
+  await expect(page.getByTestId('live-tab-channels')).toHaveClass(/\bon\b/);
+  await expect(page).toHaveURL(/\/live$/);
   expect(await depth(page)).toBe(home + 1);
-  // the tab you are on: no new entry
+  // the tab you are on: no new entry, the view stays
   await page.getByTestId('tab-live').click();
-  await expect(page).toHaveURL(/\/live\/channels$/);
+  await expect(page).toHaveURL(/\/live$/);
+  await expect(page.getByTestId('live-tab-channels')).toHaveClass(/\bon\b/);
   expect(await depth(page)).toBe(home + 1);
   // browser Back from any tab returns Home
   await page.goBack();
@@ -56,4 +58,17 @@ test('opening a page from a tab still pushes, and Back returns to that tab', asy
   await expect(page).toHaveURL(/\/shows$/);
   await page.goBack();
   await expect(page).toHaveURL(/\/$/);
+});
+
+test('an old /live/<view> link opens that view at /live, and My List Map has no address of its own', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/live/recordings');
+  await expect(page).toHaveURL(/\/live$/);
+  await expect(page.getByTestId('live-tab-recordings')).toHaveClass(/\bon\b/);
+  await page.getByTestId('tab-mylist').click();
+  const d = await depth(page);
+  await page.getByTestId('mylist-view-map').click();
+  await expect(page.getByTestId('mylist-view-map')).toHaveClass(/\bon\b/);
+  await expect(page).toHaveURL(/\/mylist$/);
+  expect(await depth(page)).toBe(d);
 });
