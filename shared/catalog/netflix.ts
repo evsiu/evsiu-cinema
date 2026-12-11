@@ -115,6 +115,17 @@ export function nextNetflixRefresh(from: Date): Date {
   return d;
 }
 
+/**
+ * The chart week that should be out at `now`: Netflix's weeks end on a Sunday and are published on the Tuesday after (read from 18:00 UTC).
+ * A server that read the files before Netflix had published them holds last week's chart: it must ask again (hourly), not keep it until next
+ * Tuesday while every other server shows the new week.
+ */
+export function expectedNetflixWeek(now: Date): string {
+  const last = nextNetflixRefresh(new Date(now.getTime() - 7 * 86_400_000));
+  const tue = last.getTime() + 7 * 86_400_000 <= now.getTime() ? new Date(last.getTime() + 7 * 86_400_000) : last;
+  return new Date(tue.getTime() - 2 * 86_400_000).toISOString().slice(0, 10);
+}
+
 // ---------- title matching ----------
 
 /** Normalize a title for matching: case, diacritics, punctuation, "&"/"and", curly quotes, a leading article. */

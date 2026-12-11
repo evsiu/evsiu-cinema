@@ -66,7 +66,8 @@ describe('the lookups and catalogue lists come from TMDB itself when the token i
     expect(tmdbDiscoverParams('movie', { keywords: '9715', sortBy: 'popularity.desc', studio: 2, page: 3 })).toEqual({ with_keywords: '9715', sort_by: 'popularity.desc', with_companies: 2, page: 3 });
     expect(tmdbDiscoverParams('tv', { network: 49, firstAirDateLte: '2026-12-10', watchProviders: '8|9', watchRegion: 'US', page: 1 })).toEqual({ with_networks: 49, 'first_air_date.lte': '2026-12-10', with_watch_providers: '8|9', watch_region: 'US', page: 1 });
     expect(tmdbDiscoverParams('tv', { studio: 2 })).toBeNull();
-    expect(tmdbDiscoverParams('movie', { certificationLte: 'PG' })).toBeNull();
+    expect(tmdbDiscoverParams('movie', { certificationLte: 'PG', certificationCountry: 'US', certificationMode: 'range' })).toEqual({ 'certification.lte': 'PG', certification_country: 'US' });
+    expect(tmdbDiscoverParams('movie', { voteCountLte: 3 })).toBeNull();
   });
   it('a keyword word reads its keyword and lists from TMDB, the words themselves from Seerr', async () => {
     const seen: string[] = [];

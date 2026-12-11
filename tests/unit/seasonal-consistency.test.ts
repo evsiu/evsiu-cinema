@@ -149,10 +149,15 @@ describe('shared upstream lists refresh on the clock, not on when each install f
     expect(await c.getAligned('k', 6 * H, load)).toBe(1);
     t += 5 * 60_000; // 05:55: same window, fresh
     expect(await c.getAligned('k', 6 * H, load)).toBe(1);
-    t = Date.UTC(2026, 11, 10, 6, 1); // 06:01: a new window — the stale copy is served once while the new one loads
-    expect(await c.getAligned('k', 6 * H, load)).toBe(1);
-    await vi.waitFor(() => expect(n).toBe(2));
+    t = Date.UTC(2026, 11, 10, 6, 1); // 06:01: a new window — the last window's copy is never served: the read waits for the new one
     expect(await c.getAligned('k', 6 * H, load)).toBe(2);
+    expect(n).toBe(2);
+    expect(await c.getAligned('k', 6 * H, load)).toBe(2);
+    // ...unless the new read fails: then the old copy is still the answer (and the next read tries again)
+    t = Date.UTC(2026, 11, 10, 12, 0);
+    expect(await c.getAligned('k', 6 * H, async () => { throw new Error('TMDB down'); })).toBe(2);
+    expect(await c.getAligned('k', 6 * H, load)).toBe(3);
+    n = 2;
     // a plain get keeps its own 6 h from the read (the old behaviour) — two servers reading at 05:50 and 06:01 held different copies all morning
     const p = new SwrCache(() => t);
     await p.get('k', 6 * H, load);

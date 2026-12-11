@@ -312,8 +312,11 @@ describe('page plans', () => {
     b.trending = async () => {
       throw new Error('down');
     };
-    const rows = await planHome(b, PROVIDERS, { now: NOW });
+    let partial = 0;
+    const rows = await planHome(b, PROVIDERS, { now: NOW, onPartial: () => partial++ });
     expect(rows.find((r) => r.id === 'trending')).toBeUndefined();
     expect(rows.length).toBeGreaterThan(5);
+    // ...but the page says it is not whole: it is built again (a failed list is not an empty one, shared rows 11 Dec)
+    expect(partial).toBe(1);
   });
 });

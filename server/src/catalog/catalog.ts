@@ -63,7 +63,7 @@ import {
 } from './map';
 import { candidateFromSeerr, CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
 import { classifySeasonal, CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
-import { SearchService } from './search-service';
+import { SearchService, tmdbDiscoverParams } from './search-service';
 import { pageFromLegacy } from '../../../shared/search/page';
 import { Wikidata } from '../upstream/wikidata';
 import { TmdbClient } from '../upstream/tmdb';
@@ -250,6 +250,13 @@ export function phoenixNow(): Date {
 
 /** how many of Jellyfin's latest additions the Ready to play rail carries before "See all" (Browse > On your NAS, newest first) */
 export const READY_ROW_MAX = 60;
+
+/**
+ * Shared rows (everything but the personal and library rows, shared/rows.ts isSharedRow) are the same for every profile and every install
+ * at the same moment (Edison, 11 Dec 2026). Their lists are read in clock-aligned windows of this length (TMDB trending hourly, the
+ * provider / discover lists in 6-hour windows that this divides) and a page built in an earlier window is rebuilt before it is served.
+ */
+export const SHARED_WINDOW_MS = 3600_000;
 /** the legacy GET /api/search answers up to this many titles (it used to cut at 40); the paged /api/search/page has no ceiling */
 export const LEGACY_SEARCH_MAX = 120;
 
@@ -371,6 +378,8 @@ export class LiveCatalog {
   private railStats = new Map<string, { at: number; rails: RailStat[] }>();
 
   private readonly fetchImpl: typeof fetch;
+  /** TMDB for the shared rows (null without TMDB_READ_TOKEN: Seerr then) */
+  private readonly sharedTmdb: TmdbClient | null;
   constructor(private cfg: Config, readonly jf: JellyfinAdapter, readonly seerr: SeerrClient | null, warmer?: Warmer, fetchImpl: typeof fetch = fetch, state?: StateDb) {
     this.fetchImpl = fetchImpl;
     this.cs = seerr ? cachedSeerr(seerr, this.cache) : null;
@@ -408,6 +417,9 @@ export class LiveCatalog {
       },
     });
     this.merged = seerr ? new MergedCatalog(seerr, this.cache, cfg.catalog, fetchImpl) : null;
+    // the shared rows' lists straight from TMDB (no cache of its own: the catalog's clock-aligned caches decide when a list is read again)
+    this.sharedTmdb = cfg.tmdbReadToken ? new TmdbClient(cfg.tmdbReadToken, cfg.tmdbApiBase, fetchImpl === globalThis.fetch ? undefined : fetchImpl, 0) : null;
+    this.merged?.useTmdb(this.sharedTmdb);
     this.warmer = warmer ?? new Warmer(warmConfigFromEnv());
     this.prestart = new TranscodePrestarter({ fetchImpl, baseUrl: cfg.jellyfinUrl, authHeader: (t) => this.jf.authHeader(t), log: (m, d) => console.warn(m, JSON.stringify(d ?? {})) });
     this.state = state ?? new StateDb(cfg.stateFile);
@@ -528,8 +540,8 @@ export class LiveCatalog {
     }
     this.wanted.onNote = markWanted;
     for (const r of this.state.kvAll('seerrUser')) this.seerrUsers.set(r.key, r.value === '' ? undefined : Number(r.value));
-    this.homeSnaps = new Snapshots<HomeData>((key) => this.buildHome(key), { freshMs: this.speed.homeFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });
-    this.pageSnaps = new Snapshots<HomeData | ServicePage>((key) => this.buildPage(key), { freshMs: this.speed.pageFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });
+    this.homeSnaps = new Snapshots<HomeData>((key) => this.buildHome(key), { freshMs: this.speed.homeFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8, windowMs: SHARED_WINDOW_MS });
+    this.pageSnaps = new Snapshots<HomeData | ServicePage>((key) => this.buildPage(key), { freshMs: this.speed.pageFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8, windowMs: SHARED_WINDOW_MS });
   }
 
   // ---------- round 9: speed (snapshots, deadlines, warming) ----------
@@ -858,10 +870,14 @@ export class LiveCatalog {
   }
 
   private async mapSeerr(results: (SeerrResult | SeerrCredit)[], _s: Session): Promise<TitleSummary[]> {
-    const idx = await this.tmdbIndex();
+    const [idx, asked] = await Promise.all([this.tmdbIndex(), this.requestStates()]);
     return results
       .filter((r): r is SeerrMovieResult | SeerrTvResult | SeerrCredit => r.mediaType === 'movie' || r.mediaType === 'tv')
-      .map((r) => this.truthify(fromSeerr(r, idx.lib(`${r.mediaType}:${r.id}`))));
+      .map((r) => {
+        // a list read from TMDB itself carries no Seerr state: this server's requests add the badge
+        const mi = r.mediaInfo ?? asked.get(`${r.mediaType}:${r.id}`);
+        return this.truthify(fromSeerr(mi && !r.mediaInfo ? { ...r, mediaInfo: mi } : r, idx.lib(`${r.mediaType}:${r.id}`)));
+      });
   }
 
   /**
@@ -975,7 +991,12 @@ export class LiveCatalog {
         }),
       ),
     );
-    const mergedP = this.mergedRows(s, (b) => this.merged!.home({ kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, ...b }), deadline, 'home');
+    // Home's shared rows and hero: ONE build per page and kids ceiling, the same snapshot for every profile (a per-profile build could miss
+    // its deadline for one person and not another); only the personal rows around it are this profile's own
+    const mergedP = this.pageWithMeta(s, 'home').then(
+      (r) => ({ rows: r.value.rows, hero: r.value.hero, attribution: (r.value as HomeData).attribution ?? [], partial: !!r.partial }),
+      () => ({ rows: [] as Row[], hero: [] as TitleSummary[], attribution: [] as string[], partial: true }),
+    );
     // the season rows build alongside the rest (cached per profile and day); not ready by the deadline = a partial Home that fills in on the retry
     const seasonalP = this.seasonalRows(s).catch(() => [] as Row[]);
     const ledgerP = resumeEntriesP.then((re) => bounded(this.ledgerUpNext(s, re.map((e) => e.title.id), deadline, late), { inProgress: [], next: [] }));
@@ -1085,6 +1106,10 @@ export class LiveCatalog {
     const page = key.split('|')[0];
     const deadline = Date.now() + this.speed.homeBudgetMs;
     const kids = { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert };
+    if (page === 'home') {
+      const merged = await this.mergedRows(s, (b) => this.merged!.home({ ...kids, ...b }), deadline, 'home');
+      return { value: { hero: merged.hero, rows: filterRowsForProfile(merged.rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution }, partial: merged.partial };
+    }
     if (page.startsWith('kind:')) {
       const kind = page.slice(5) as TitleKind;
       const [merged, ready] = await Promise.all([
@@ -1113,15 +1138,17 @@ export class LiveCatalog {
       partial = true;
       return [] as PageRow<SeerrMedia>[];
     });
-    const [pageRows, idx] = await Promise.all([deadline === undefined ? planned : withTimeout(planned, Math.max(1, deadline - Date.now()) + 250, [] as PageRow<SeerrMedia>[], late), this.tmdbIndex()]);
+    const [pageRows, idx, asked] = await Promise.all([deadline === undefined ? planned : withTimeout(planned, Math.max(1, deadline - Date.now()) + 250, [] as PageRow<SeerrMedia>[], late), this.tmdbIndex(), this.requestStates()]);
     const map = (m: PageRow<SeerrMedia>['items'][number]): TitleSummary | null => {
       if (!m.data) return null;
-      const t = fromSeerr(m.data, idx.lib(`${m.data.mediaType}:${m.data.id}`));
+      // lists read from TMDB carry no Seerr state: this server's requests add it ("Requested", "Preparing"): a badge, never what is listed
+      const mi = m.data.mediaInfo ?? asked.get(`${m.data.mediaType}:${m.data.id}`);
+      const t = fromSeerr(mi ? { ...m.data, mediaInfo: mi } : m.data, idx.lib(`${m.data.mediaType}:${m.data.id}`));
       const trailer = this.knownTrailer(m.data.mediaType === 'tv' ? 'tv' : 'movie', m.data.id, t.jellyfinId);
       return this.truthify({ ...t, providers: m.providers.length ? m.providers : undefined, official: Object.keys(m.official).length ? m.official : undefined, ...(trailer ? { trailer } : {}) });
     };
     const rows: Row[] = [];
-    const okIds = onlyAvailable() ? await this.findable.filter([...new Map(pageRows.flatMap((r) => r.items.map(map).filter((t): t is TitleSummary => !!t)).map((t) => [t.id, t])).values()], Math.max(1500, this.speed.homeBudgetMs)) : null;
+    // (no indexer filter here: a shared row lists the same titles on every install, a title this server can't get shows as such, Edison 11 Dec)
     for (const r of pageRows) for (const m of r.items) if (m.data && (m.providers.length || Object.keys(m.official).length)) this.providerHints.set(tmdbTitleId(m.data.mediaType === 'tv' ? 'tv' : 'movie', m.data.id), { providers: m.providers, official: m.official });
     if (this.providerHints.size > 5000) this.providerHints.clear();
     // kids: certifications for every title on the page in one batch (shared cache, one time budget)
@@ -1149,15 +1176,12 @@ export class LiveCatalog {
         const title = { ...kept, providers: t.providers, official: t.official };
         // "show only titles that are actually available": a film or series that is not out yet belongs in Coming Soon (and on a studio's or
         // collection's own page, greyed with its date), never in Trending, a genre row or a service row
-        if (r.id !== 'coming-soon' && !r.id.startsWith('col-') && isUnreleased(title)) {
+        // (decided from TMDB's own date, never from this server: a title one library already holds, or one this server's Radarr dates
+        // differently, would otherwise sit in Trending on one install and in Coming Soon on another)
+        if (r.id !== 'coming-soon' && !r.id.startsWith('col-') && isUnreleased(fromSeerr({ ...m.data!, mediaInfo: undefined }, null))) {
           drop('not released yet (listed in Coming Soon)');
           if (!notOutYet.has(title.id)) notOutYet.set(title.id, title);
           continue;
-        }
-        // a Top 10 always shows all ten places (a title not on the NAS yet just reads "Available" / request): no skipped numbers
-        if (okIds && r.id !== 'coming-soon' && r.layout !== 'top10' && !okIds.has(title.id)) {
-          drop('not findable on any indexer (STREAM_AVAILABLE_ONLY)');
-          continue; // streaming surfaces list only what can be had (on the NAS or on an indexer); search shows everything
         }
         // an official chart keeps its published numbers even when an entry couldn't be matched or shown
         const rank = official ? m.official[r.service!] : undefined;
@@ -1168,7 +1192,8 @@ export class LiveCatalog {
       if (r.layout === 'top10' && !official) items.forEach((it, n) => { if (it.rank) it.rank = n + 1; });
       // a rail that cannot fill a row is left out, not shown as a few stray posters: 8 titles for rails (the Top 10s and Coming soon keep the old floor, a kids profile's smaller pool 4)
       // a curated collection (col-…) is as long as its list (Laika has six films, Toy Story five): it only needs the 4 a brand page asks for
-      const floor = r.id.startsWith('col-') ? 4 : r.layout === 'top10' || r.id === 'coming-soon' || s.profile.isKids ? (onlyAvailable() ? 1 : 4) : 8;
+      // (the same floors on every install: never an install setting)
+      const floor = r.id.startsWith('col-') ? 4 : r.layout === 'top10' || r.id === 'coming-soon' || s.profile.isKids ? 1 : 8;
       const hidden = items.length < floor;
       stats.push({ id: r.id, title: r.title, returned: hidden ? 0 : items.length, planned: r.items.length, eligible: r.eligible ?? r.items.length, cap: r.cap ?? null, dropped: [...why].map(([reason, count]) => ({ reason, count })), hidden, seeAll: null, sample: items.slice(0, 3).map((i) => i.title.title) });
       if (hidden) continue;
@@ -1192,7 +1217,8 @@ export class LiveCatalog {
     // a wide pool (popularity percentile, freshness, ready-to-play, rating, chart position) with variety, not just row one's order
     const chartRows = rows.filter((r) => r.layout === 'top10' || /^(trending|top|new|popular)/.test(r.id));
     const heroSrc = (chartRows.length ? chartRows : rows.slice(0, 1)).slice(0, 4).flatMap((r) => r.items.slice(0, 12).map((i) => i.title));
-    const heroPick = pickHero(heroSrc.filter((t) => t.backdrop.kind === 'url'), 5);
+    // shared: what this server holds and which logos it has cached don't pick the hero
+    const heroPick = pickHero(heroSrc.filter((t) => t.backdrop.kind === 'url'), 5, Date.now(), { shared: true });
     // the lettering of the title instead of its typed name: the hero waits a moment for a first answer, the 16:9 cards never do
     // the big title logo wherever a title is shown large: the hero, landscape / episode rows, and — because brand, service and
     // collection pages build their hero from the first titles of their poster rows — the first six titles of every row
@@ -1211,10 +1237,44 @@ export class LiveCatalog {
     return { rows, hero, attribution: [ATTRIBUTION.tmdb, ATTRIBUTION.justwatch, ...(nf ? [ATTRIBUTION.netflix] : [])], partial };
   }
 
+  /**
+   * A discover list behind a shared page (genre rows, Browse / See all): TMDB itself in a clock-aligned window when the token is set (the same
+   * list on every install), Seerr otherwise or for a filter TMDB names differently.
+   */
+  private sharedDiscover(kind: 'movie' | 'tv', p: Record<string, string | number>): Promise<SeerrPage<SeerrResult>> {
+    const tm = this.sharedTmdb;
+    const tp = tm ? tmdbDiscoverParams(kind, p) : null;
+    if (tm && tp) {
+      const { page, ...rest } = tp;
+      return this.cache.getAligned(`shared:discover:${kind}:${JSON.stringify(tp)}`, SHARED_WINDOW_MS, () => tm.discover(kind, rest, Number(page ?? 1)));
+    }
+    return (kind === 'movie' ? this.cs!.discoverMovies(p) : this.cs!.discoverTv(p)) as Promise<SeerrPage<SeerrResult>>;
+  }
+
+  /**
+   * This server's Seerr requests (title → its Seerr media record: requested / processing / available), read once a minute: the badge a title
+   * read straight from TMDB would otherwise lack. Waits at most 800 ms (no badges then; the list itself never waits on it).
+   */
+  private requestStates(): Promise<Map<string, SeerrMediaInfo>> {
+    const empty = new Map<string, SeerrMediaInfo>();
+    if (!this.seerr || !this.sharedTmdb) return Promise.resolve(empty);
+    const seerr = this.seerr;
+    const load = this.cache.get('reqstates:all', 60_000, async () => {
+      const r = await seerr.requests({ take: 200, filter: 'all', sort: 'modified' });
+      const m = new Map<string, SeerrMediaInfo>();
+      for (const q of r.results ?? []) if (q.media?.tmdbId && q.media.mediaType) m.set(`${q.media.mediaType}:${q.media.tmdbId}`, q.media);
+      return m;
+    });
+    return withTimeout(load.catch(() => empty), 800, empty);
+  }
+
   /** curated collections (shared/catalog/collections.ts): Home / Movies / Shows load their rows lazily, on scroll */
   private collectionsSvc: CollectionsService | null = null;
   get collections(): CollectionsService | null {
-    if (!this.collectionsSvc && this.seerr) this.collectionsSvc = new CollectionsService(this.seerr, this.merged, this.cfg.catalog.region);
+    if (!this.collectionsSvc && this.seerr) {
+      this.collectionsSvc = new CollectionsService(this.seerr, this.merged, this.cfg.catalog.region);
+      this.collectionsSvc.useTmdb(this.sharedTmdb);
+    }
     return this.collectionsSvc;
   }
 
@@ -1304,19 +1364,16 @@ export class LiveCatalog {
     const g = genreById(id);
     if (!g) throw new HttpError(404, 'Unknown genre');
     const [movies, tv, local] = await Promise.all([
-      this.cs && g.tmdbMovieId ? this.cs.discoverMovies({ ...discoverParams('movie', { genre: id }), ...this.kidsParams(s, 'movie') }).catch(() => null) : null,
-      this.cs && g.tmdbTvId ? this.cs.discoverTv({ ...discoverParams('show', { genre: id }), ...this.kidsParams(s, 'show') }).catch(() => null) : null,
+      this.cs && g.tmdbMovieId ? this.sharedDiscover('movie', { ...discoverParams('movie', { genre: id }), ...this.kidsParams(s, 'movie') }).catch(() => null) : null,
+      this.cs && g.tmdbTvId ? this.sharedDiscover('tv', { ...discoverParams('show', { genre: id }), ...this.kidsParams(s, 'show') }).catch(() => null) : null,
       this.jf.items(s.token, s.userId, { genres: jellyfinGenreNames(g), limit: 40 }).catch(() => []),
     ]);
     const [nas, ms, ts] = await Promise.all([
       this.kidsSafe(s, this.nasTruth(local.map(fromJellyfin), 'drop')),
       movies ? this.kidsSafe(s, await this.mapSeerr(movies.results, s)) : [],
       tv ? this.kidsSafe(s, await this.mapSeerr(tv.results, s)) : [],
-    ]).then(async ([a, m, t]) => {
-      if (!onlyAvailable()) return [a, m, t] as [TitleSummary[], TitleSummary[], TitleSummary[]];
-      const ok = await this.findable.filter([...m, ...t]);
-      return [a, m.filter((x) => ok.has(x.id)), t.filter((x) => ok.has(x.id))] as [TitleSummary[], TitleSummary[], TitleSummary[]];
-    });
+    ]);
+    // (the genre's film and series rows are shared rows: no indexer filter, the same on every install; "In your library" is this server's own)
     // the genre rows are the first page of TMDB's discover; "See all" pages through the rest in Browse
     const rows: Row[] = [
       { id: 'g-nas', title: 'In your library', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: `/browse?genre=${id}&where=nas` },
@@ -1369,7 +1426,7 @@ export class LiveCatalog {
       const first = (page - 1) * BROWSE_UPSTREAM_PAGES + 1;
       const sizes = new Map<TitleKind, number>();
       const perKind = await Promise.all(kinds.map(async (k) => {
-        const one = (n: number) => (k === 'movie' ? this.cs!.discoverMovies({ ...discoverParams('movie', { ...f, page: n }), ...this.kidsParams(s, 'movie'), ...scope, page: n }) : this.cs!.discoverTv({ ...discoverParams('show', { ...f, page: n }), ...this.kidsParams(s, 'show'), ...scope, page: n })).catch(() => null);
+        const one = (n: number) => (k === 'movie' ? this.sharedDiscover('movie', { ...discoverParams('movie', { ...f, page: n }), ...this.kidsParams(s, 'movie'), ...scope, page: n }) : this.sharedDiscover('tv', { ...discoverParams('show', { ...f, page: n }), ...this.kidsParams(s, 'show'), ...scope, page: n })).catch(() => null);
         const got = await Promise.all(Array.from({ length: BROWSE_UPSTREAM_PAGES }, (_, i) => one(first + i)));
         // the size of this list, remembered: a page past the end of ONE media type (a service has more films than shows) says nothing, and the total must not shrink as you scroll
         const tk = `${k}|${JSON.stringify({ ...f, page: 0 })}|${JSON.stringify(scope)}`;
@@ -1404,12 +1461,7 @@ export class LiveCatalog {
       if (kinds.length > 1 && (f.sort ?? 'popular') === 'popular') items.sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
     }
     items = await this.kidsSafe(s, applyFilters(items, { ...f, sort: kinds.length > 1 ? f.sort : undefined }));
-    // the same rule as every row: a title an indexer was asked about and does not have stays out (cache only, no new queries); the unasked ones are asked in the background
-    if (onlyAvailable() && f0.where !== 'nas' && this.seerr) {
-      const missing = this.findable.knownMissing(items);
-      if (missing.size) items = items.filter((t) => !missing.has(t.id));
-      this.findable.warm(items);
-    }
+    // (no indexer filter: Browse and every "See all" behind a shared row list the same titles on every install, Edison 11 Dec 2026)
     return { items, total: Math.max(total, items.length), page, hasMore };
   }
 
@@ -2054,8 +2106,9 @@ export class LiveCatalog {
    * households saw different holidays). An answer with a theme that could not be read is not kept, so the next Home asks again.
    */
   async seasonalRows(s: Session): Promise<Row[]> {
-    const key = `seasonrows:${s.userId}:${s.profile.isKids ? `kids:${s.profile.maxCert ?? ''}` : 'all'}:${dayKey(localDay(new Date()))}`;
-    return this.seasonRowsCache.get(key, 15 * 60_000, async () => {
+    // one answer per kids ceiling and window, never per profile or per server's library (shared rows, Edison 11 Dec)
+    const key = `seasonrows:${s.profile.isKids ? `kids:${s.profile.maxCert ?? ''}` : 'all'}:${dayKey(localDay(new Date()))}`;
+    return this.seasonRowsCache.getAligned(key, SHARED_WINDOW_MS, async () => {
       const r = await this.buildSeasonalRows(s);
       if (!r.complete) setTimeout(() => this.seasonRowsCache.invalidate(key), 0); // after the cache has stored it: served once, rebuilt next time
       return r.rows;
@@ -2069,16 +2122,15 @@ export class LiveCatalog {
     // lists; all five at once on a cold server slowed Home's own lists behind them)
     for (const th of live) {
       if (rows.length >= 2) break;
-      const q: SearchQuery = { q: '', theme: th.id, pageSize: 40, sort: 'relevance' };
-      // a search that FAILS (the catalogue is down) answers from the library alone, as before; one that is only SLOW is waited for (6 s)
-      // and, if still not back, the answer is incomplete (not kept) rather than letting a later theme take its place
-      const res = await withTimeout(this.searchSvc.search(s, q).catch(() => this.searchSvc.search(s, { ...q, where: 'nas' }).catch(() => null)), 6000, undefined as SearchPage | null | undefined);
-      if (res === undefined) return { rows, complete: false };
-      if (!res || res.items.length < 4) continue;
-      rows.push({
-        id: `season-${th.id}`, title: th.label, layout: 'poster', items: res.items.map((title) => ({ title })), seeAll: `/theme/${th.id}`,
-        note: `${res.counts.library ? `${res.counts.library} in your library` : 'In season'}${res.counts.available ? ` · ${res.counts.available}${res.sources.complete ? '' : '+'} more available` : ''}`,
-      });
+      // shared: the theme's TMDB lists alone, in their own order (no library-first order, no indexer filter, no library-only answer when the
+      // catalogue fails: that would be this server's list, not the shared one)
+      const q: SearchQuery = { q: '', theme: th.id, pageSize: 40, sort: 'relevance', shared: true };
+      // a search that fails or is still not back after 6 s leaves the answer incomplete (not kept, asked again) rather than letting a later
+      // theme take its place or showing a shorter row
+      const res = await withTimeout(this.searchSvc.search(s, q).catch(() => undefined), 6000, undefined as SearchPage | undefined);
+      if (res === undefined || res.incomplete) return { rows, complete: false };
+      if (res.items.length < 4) continue;
+      rows.push({ id: `season-${th.id}`, title: th.label, layout: 'poster', items: res.items.map((title) => ({ title })), seeAll: `/theme/${th.id}`, note: 'In season' });
     }
     return { rows, complete: true };
   }
@@ -4732,6 +4784,7 @@ export class LiveCatalog {
 
   // ---------- round 9: warming ----------
   private warmTimer: ReturnType<typeof setInterval> | null = null;
+  private warmLead: ReturnType<typeof setTimeout> | null = null;
   private persistTimer: ReturnType<typeof setInterval> | null = null;
   /** last catalog warm: when, how long, what it covered (healthz / tests) */
   lastWarm: { at: number; ms: number; pages: number; certs: number; error?: string } | null = null;
@@ -4818,8 +4871,18 @@ export class LiveCatalog {
       .then(() => this.warmCatalog())
       .then(() => this.warmBrands())
       .catch(() => undefined);
-    this.warmTimer = setInterval(() => void this.warmCatalog().then(() => this.warmBrands()).catch(() => undefined), this.speed.warmEveryMin * 60_000);
-    this.warmTimer.unref?.();
+    // on the clock (every CATALOG_WARM_MIN from midnight UTC, a few seconds past): the new window's shared lists are read as the window
+    // opens, the same moment on every install, so nobody's first page of the hour waits on TMDB
+    const every = this.speed.warmEveryMin * 60_000;
+    const first = every - (Date.now() % every) + 5_000;
+    const tick = () => void this.warmCatalog().then(() => this.warmBrands()).catch(() => undefined);
+    const lead = setTimeout(() => {
+      tick();
+      this.warmTimer = setInterval(tick, every);
+      this.warmTimer.unref?.();
+    }, first);
+    lead.unref?.();
+    this.warmLead = lead;
     this.persistTimer = setInterval(() => void this.persistCaches().catch(() => undefined), 10 * 60_000);
     this.persistTimer.unref?.();
   }
@@ -4827,6 +4890,8 @@ export class LiveCatalog {
   async stopWarming(): Promise<void> {
     if (this.truthTimer) clearInterval(this.truthTimer);
     this.truthTimer = null;
+    if (this.warmLead) clearTimeout(this.warmLead);
+    this.warmLead = null;
     if (this.warmTimer) clearInterval(this.warmTimer);
     if (this.persistTimer) clearInterval(this.persistTimer);
     this.warmTimer = this.persistTimer = null;

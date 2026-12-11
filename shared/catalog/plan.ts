@@ -42,6 +42,8 @@ export interface OfficialLists<D = unknown> {
   tv: Candidate<D>[];
   /** global non-English lists (International row) */
   nonEnglish?: Candidate<D>[];
+  /** some entries could not be looked up (a failed search, not "no match"): the chart has holes another server may not have */
+  incomplete?: boolean;
 }
 
 export interface CatalogBackend<D = unknown> {
@@ -95,14 +97,6 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 const kindsFor = (o: PlanOptions): MediaKind[] => (o.kind ? [o.kind] : ['movie', 'tv']);
 const KIDS_CATS = new Set(['animation', 'family']);
 
-/** Calls to the backend never fail a page: a failed list is an empty list. */
-async function safe<D>(p: Promise<Candidate<D>[]>): Promise<Candidate<D>[]> {
-  try {
-    return (await p) ?? [];
-  } catch {
-    return [];
-  }
-}
 
 /** Small concurrency limiter so a cold page doesn't open 40 upstream requests at once. */
 export function limiter(n: number) {
@@ -154,6 +148,19 @@ class Planner<D> {
       });
     });
   }
+  /**
+   * A list that FAILED is not an empty list: the page is built without it but marked partial, so it is built again (and the app asks again)
+   * instead of a shorter Trending or a missing Top 10 passing as the answer on this install while another install shows the whole page.
+   */
+  private failed<T>(p: Promise<T>, empty: T): Promise<T> {
+    return p.catch(() => {
+      if (!this.partial) {
+        this.partial = true;
+        this.o.onPartial?.();
+      }
+      return empty;
+    });
+  }
   private deadlineLeft(): number {
     return (this.o.deadline ?? Infinity) - Date.now();
   }
@@ -162,7 +169,7 @@ class Planner<D> {
     const full: DiscoverQuery = { sortBy: 'popularity.desc', region: this.o.region ?? 'US', ...q, ...(this.o.kids ? { certLte: q.kind === 'movie' ? 'PG' : 'TV-PG' } : {}) };
     const key = JSON.stringify(full);
     let p = this.memo.get(key);
-    if (!p) this.memo.set(key, (p = this.bounded(safe(this.lim(() => this.b.discover(full))), [])));
+    if (!p) this.memo.set(key, (p = this.bounded(this.failed(this.lim(() => this.b.discover(full)).then((x) => x ?? []), []), [])));
     return p;
   }
   private pages(q: Omit<DiscoverQuery, 'region' | 'sortBy' | 'page'>, atLeast = 1): Promise<Candidate<D>[]> {
@@ -202,12 +209,15 @@ class Planner<D> {
   trending = (): Promise<Candidate<D>[]> => {
     const k = 'trending';
     let p = this.memo.get(k);
-    if (!p) this.memo.set(k, (p = this.bounded(safe(this.lim(() => this.b.trending())), [])));
+    if (!p) this.memo.set(k, (p = this.bounded(this.failed(this.lim(() => this.b.trending()).then((x) => x ?? []), []), [])));
     return p;
   };
   private nf: Promise<OfficialLists<D> | null> | null = null;
   netflix(): Promise<OfficialLists<D> | null> {
-    return (this.nf ??= this.bounded(this.b.netflix().catch(() => null), null));
+    return (this.nf ??= this.bounded(this.failed(this.b.netflix().then((x) => {
+      if (x?.incomplete) void this.failed(Promise.reject(new Error('chart incomplete')), null);
+      return x;
+    }), null), null));
   }
 
   /**
