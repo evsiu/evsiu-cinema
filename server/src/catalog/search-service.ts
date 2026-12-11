@@ -703,6 +703,9 @@ export class SearchService {
     const cs = this.p.cs();
     const ask = (x: string) => (page: number) => Promise.resolve().then(() => (tm ? tm.search('multi', x, page) : cs ? cs.search(x, undefined, page) : null)).catch(() => null);
     const spelt = expandAbbreviations(q);
+    // numbers written as words ("thirteen going on thirty" is 13 Going on 30, "seven samurai" stays a title search of its own too)
+    const digits = numberWordsToDigits(q);
+    if (digits !== q) out.push(one(`search:${digits}`, digits, ask(digits)));
     if (spelt !== q) out.push(one(`search:${spelt}`, spelt, ask(spelt)));
     if (/^[a-z]{2,3}$/i.test(q) && !STOP_WORDS.has(q.toLowerCase())) {
       const dotted = `${q.split('').join('.')}.`;
@@ -1597,7 +1600,8 @@ export class SearchService {
     const closePop = Math.max(0, ...allHits.filter((h) => !exactName(h.doc) && close(h.doc)).map((h) => h.doc.popularity ?? 0));
     // a title that only TMDB's answers list (not holding the words) shadows an obscure twin, never a known one ("Us" stays over The Office)
     const holdsPop = Math.max(0, ...allHits.filter((h) => !exactName(h.doc) && holds(h.doc)).map((h) => h.doc.popularity ?? 0));
-    const twinOk = (d: SearchDoc) => !!d.library || (d.popularity ?? 0) * 20 >= ((d.popularity ?? 0) >= 5 ? holdsPop : closePop);
+    // (a widely seen exact title is never a twin to step aside, however little it streams this week: "moon" is Moon, 6,700 votes, before Sailor Moon)
+    const twinOk = (d: SearchDoc) => !!d.library || (d.ref.votes ?? 0) >= 2000 || (d.popularity ?? 0) * 20 >= ((d.popularity ?? 0) >= 5 ? holdsPop : closePop);
     // the obscure twin steps aside for the best-known title that holds the words
     // every exact twin obscure ("E.T." uploads beside E.T. the Extra-Terrestrial); one well-known exact title ("Dark") keeps the lift itself
     const shadowed = allHits.some((h) => exactName(h.doc)) && !allHits.some((h) => exactName(h.doc) && twinOk(h.doc));
@@ -1642,7 +1646,7 @@ export class SearchService {
     // a well-known title named exactly what was typed ("space jam", "karate kid", "alien"): what else lists is what carries the words in its
     // name, never a library film tagged "space" with a James in the cast, nor a keyword list's titles that hold none of the words
     // (a title TMDB itself answers the words with, Cobra Kai for "karate kid", stays)
-    const exactWell = !theme && !entity && !!ft && allHits.some((h) => exact(h.doc) && (h.doc.library || (h.doc.popularity ?? 0) >= 5));
+    const exactWell = !theme && !entity && !!ft && allHits.some((h) => exact(h.doc) && (h.doc.library || (h.doc.popularity ?? 0) >= 5 || (h.doc.ref.votes ?? 0) >= 2000));
     void span(`hits.side${side.size}.trusted${trusted.size}.rest${rest.length}.ew${exactWell ? 1 : 0}`, async () => undefined);
     const strongExact = allHits.some((h) => exact(h.doc) && (h.doc.library || (h.doc.ref.votes ?? 0) >= 5000));
     const qws = queryTerms(text);
@@ -1723,6 +1727,27 @@ export class SearchService {
   themeList(opts: { kids?: boolean; now?: Date } = {}): ThemeList {
     return buildThemeList(opts.now ?? new Date(this.now()), { kids: opts.kids });
   }
+}
+
+const UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+/** "thirteen going on thirty" → "13 going on 30", "twenty one" → "21" (only whole number words; "someone" stays) */
+export function numberWordsToDigits(q: string): string {
+  const w = q.trim().split(/\s+/);
+  const out: string[] = [];
+  for (let k = 0; k < w.length; k++) {
+    const a = w[k]!.toLowerCase();
+    const t = TENS.indexOf(a);
+    const u = UNITS.indexOf(a);
+    if (t >= 2) {
+      const n = UNITS.indexOf((w[k + 1] ?? '').toLowerCase());
+      if (n >= 1 && n <= 9) (out.push(String(t * 10 + n)), k++);
+      else out.push(String(t * 10));
+    } else if (a === 'hundred') out.push('100');
+    else if (u >= 0) out.push(String(u));
+    else out.push(w[k]!);
+  }
+  return out.join(' ');
 }
 
 /** the words are a theme's name or alias, with or without a kind after it ("xmas movies" is "xmas" + films, like "christmas movies") */

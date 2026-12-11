@@ -165,6 +165,8 @@ interface GenreWord { names: string[]; genres?: string[]; anyGenres?: string[]; 
 const GENRE_WORDS: GenreWord[] = [
   { names: ['romcom', 'romcoms', 'rom com', 'rom coms', 'romantic comedy', 'romantic comedies'], genres: ['romance', 'comedy'], notGenres: ROMCOM_NOT, preferKind: 'movie' },
   { names: ['dramedy', 'dramedies'], genres: ['drama', 'comedy'] },
+  // a musical is a story told in song (La La Land is Comedy / Drama / Romance on TMDB), not a film about music (Whiplash): TMDB's own tag leads
+  { names: ['musical', 'musicals', 'musical movies', 'musical films'], anyGenres: ['music', 'comedy', 'drama', 'romance', 'family', 'animation', 'fantasy'], leadKeyword: 'musical', label: 'Musicals' },
   { names: ['sitcom', 'sitcoms'], genres: ['comedy'], kind: 'show' },
   { names: ['reality', 'reality tv', 'reality show', 'reality shows', 'reality series'], tvGenres: [10764], kind: 'show', label: 'Reality' },
   { names: ['soap', 'soaps', 'soap opera', 'soap operas'], tvGenres: [10766], kind: 'show', label: 'Soap' },

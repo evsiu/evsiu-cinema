@@ -70,3 +70,18 @@ describe("a service's list keeps its own order across library and obtainable", a
     expect(pg.items.map((i) => i.title)).toEqual(['Stranger Things', 'Godzilla Minus One', 'Raw']);
   });
 });
+
+describe('round 7: numbers as words, musicals', async () => {
+  const { numberWordsToDigits } = await import('../../server/src/catalog/search-service');
+  const { parseIntent } = await import('../../shared/search/intent');
+  it('number words become digits, other words stay', () => {
+    expect(numberWordsToDigits('thirteen going on thirty')).toBe('13 going on 30');
+    expect(numberWordsToDigits('twenty one pilots')).toBe('21 pilots');
+    expect(numberWordsToDigits('someone like you')).toBe('someone like you');
+  });
+  it('musicals lead with TMDB\'s musical tag, not the Music genre alone', () => {
+    const i = parseIntent('musicals');
+    expect(i.leadKeyword).toBe('musical');
+    expect(i.genres).not.toContain('music');
+  });
+});
