@@ -24,6 +24,18 @@ screen_text() {
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
   adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE '(text|content-desc)="[^"]+"' | sed -E 's/^[a-z-]+="//; s/"$//' | awk 'length > 1' | head -40 | tr '\n' '|' | cut -c1-600
 }
+# The Google TV image's own launcher (launcherx) can raise "Choose an account" a few minutes after boot (no Google account on an
+# emulator), over whatever is in front. That is the emulator, not the app: press Back until it is gone, then bring the app back.
+# (11 Dec 2026: four runs in a row failed on it while the app itself was fine.)
+dismiss_account_screen() {
+  local n=0
+  while [ $n -lt 4 ] && screen_text | grep -qE "Choose an account|Add account|Sign in to your Google"; do
+    [ $n -eq 0 ] && note "note: the Google TV launcher's account screen was up (emulator, not the app): dismissing it"
+    adb shell input keyevent 4; sleep 2; n=$((n + 1))
+  done
+  [ $n -gt 0 ] && { adb shell am start -W -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null; sleep 3; }
+  return 0
+}
 top_activity() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -oE '[a-zA-Z.]+/[a-zA-Z.]+' | head -1; }
 
 note "device: $(adb shell getprop ro.product.model | tr -d '\r') / Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $(adb shell getprop ro.build.version.sdk | tr -d '\r'))"
@@ -40,13 +52,16 @@ else
 fi
 
 # first run: the server screen, pre-filled with http://10.0.2.2:4319 (EVSIU_DEFAULT_SERVER)
+adb shell input keyevent 3; sleep 4; dismiss_account_screen   # let the launcher raise its account screen now, not over the app
 adb shell am start -W -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null
 sleep 6
 alive
+dismiss_account_screen
 shot 1-setup
 adb shell input keyevent 66   # Enter in the address field = Connect
 sleep 12
 alive
+dismiss_account_screen
 shot 2-after-connect
 top=$(adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | tr -d '\r')
 note "top after connect: $top"
@@ -54,6 +69,7 @@ case "$top" in *MainActivity*) note "ok: connected, the web app is showing";; *)
 
 # the web app in the WebView: wait for the profile picker (the WebView's console reaches logcat as chromium lines)
 for i in $(seq 1 20); do
+  dismiss_account_screen
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
   adb shell cat /sdcard/ui.xml > "$OUT/ui.xml" 2>/dev/null
   grep -qiE "who.s watching|profile" "$OUT/ui.xml" && break
@@ -63,6 +79,7 @@ shot 3-profiles
 if grep -qiE "who.s watching|profile" "$OUT/ui.xml"; then note "ok: profile picker on screen"; else note "FAIL: no profile picker in the WebView"; fail=1; fi
 
 # D-pad: pick the first profile, move around Home
+dismiss_account_screen
 adb shell input keyevent 23; sleep 4
 # the fixture's Edison profile has the test password 1234 (tests/live-fake): the sign-in sheet takes it from the remote keyboard
 if screen_text | grep -q "Sign in"; then adb shell input text 1234; adb shell input keyevent 66; sleep 6; fi
