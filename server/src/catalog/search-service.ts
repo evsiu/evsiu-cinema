@@ -1301,7 +1301,7 @@ export class SearchService {
     if (nearE) {
       const name = nearE.label;
       const [orig, alt] = await Promise.all([this.searchOnce(s, q), span('spell.alt', () => this.searchOnce(s, { ...q, q: name })).catch(() => null)]);
-      if (alt?.total && SearchService.best(orig, text).pop < 5) return { ...alt, query: orig.query, corrected: name, didYouMean: undefined };
+      if (alt?.total && SearchService.exactPop(orig, text) < 5) return { ...alt, query: orig.query, corrected: name, didYouMean: undefined };
       return quiet(orig);
     }
     if (!fix || fold(fix.text) === fold(text)) return quiet(await this.searchOnce(s, q));
@@ -1388,7 +1388,10 @@ export class SearchService {
     const cq: CompiledQuery = theme ? compileTheme(theme) : compileQuery(text, entity ? { themes: false } : {});
     // a theme's whole list only when the theme is what was asked for ("christmas movies", "time travel"), never for one word of a title:
     // "karate kid" is not the Kids theme (it put Inside Out 2 and Percy Jackson under "In your library")
-    const themes = theme ? [theme] : cq.themes.filter((h) => h.score >= 0.8 || cq.themes.length === 1).map((h) => h.theme).filter((t) => !(s.profile.isKids && t.kids === false) && themeCovers(t, text));
+    const matchedThemes = theme ? [theme] : cq.themes.filter((h) => h.score >= 0.8 || cq.themes.length === 1).map((h) => h.theme).filter((t) => !(s.profile.isKids && t.kids === false) && themeCovers(t, text));
+    // the words ARE one theme's name ("halloween movies"): that theme alone, not the others one of its words also reaches (Horror)
+    const named1 = matchedThemes.find((t) => [t.label, ...(t.aliases ?? [])].some((a) => fold(a) === fold(text)));
+    const themes = named1 ? [named1] : matchedThemes;
     const lib = await span('library', () => this.library(s));
     // 1) library hits (the whole library, every field)
     let libHits = lib.index.search(cq, { prefix: !theme && !entity });
@@ -1412,7 +1415,7 @@ export class SearchService {
     // (someone called exactly that counts first only when they are known themselves: "denzel" is Denzel Washington, not an extra called Denzel)
     const exactP = pool?.people.find((p) => fold(p.name) === fold(text));
     // (a director rates lower on TMDB's popularity than an actor of the same fame: Martin Scorsese 3, Christopher Nolan 8)
-    const leadPerson = pool && !theme && !entity && !themes.length && !(exactP && (exactP.popularity ?? 10) >= 5) && fp && fp !== exactP && (fp.popularity ?? 0) >= (/direct/i.test(fp.knownFor ?? '') ? 2 : 5) && namesPerson(text, fp.name) ? fp : undefined;
+    const leadPerson = pool && !theme && !entity && !themes.length && !(exactP && (exactP.popularity ?? 10) >= 5) && fp && fp !== exactP && (fp.popularity ?? 0) >= (/direct/i.test(fp.knownFor ?? '') || fold(fp.name).split(' ').pop() === fold(text) ? 2 : 5) && namesPerson(text, fp.name) ? fp : undefined;
     if (pool && !theme && !entity && !themes.length && this.p.personTitles) {
       const who = leadPerson ?? exactP;
       const pk = `person:${who?.tmdbId}`;
