@@ -358,6 +358,19 @@ services:
       - ${EVSIU_DATA}/config/evsiu/updater:/status
     mem_limit: 256m
 
+  # keeps the updater alive: if it ever stops (an older updater stopped itself while bringing its own container up to
+  # date, a crash, a reboot that left it "Created"), it is started again within a minute. Tiny: a shell loop.
+  updater-watch:
+    <<: *base
+    image: docker:${DOCKER_CLI_TAG:?run ./install.sh}
+    container_name: evsiu-updater-watch
+    working_dir: ${EVSIU_BUNDLE}/deploy/home
+    entrypoint: ["/bin/sh", "-c", "while sleep 60; do [ \"$$(docker inspect -f '{{.State.Running}}' evsiu-updater 2>/dev/null)\" = true ] || { echo \"$$(date '+%F %H:%M') updater not running: starting it\"; docker compose up -d updater; }; done"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${EVSIU_BUNDLE}:${EVSIU_BUNDLE}
+    mem_limit: 32m
+
   # wires everything together (deploy/setup): install.sh runs it; profile keeps it from starting on its own
   setup:
     profiles: [setup]

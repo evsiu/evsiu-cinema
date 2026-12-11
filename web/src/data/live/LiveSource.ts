@@ -599,14 +599,15 @@ export class LiveSource implements CinemaSource {
     return this.call('/api/admin/setup/test', { method: 'POST', body: JSON.stringify({ group, values }) });
   }
   /** what needs the admin's attention (the Settings row): cached on the server for 10 min */
-  setupHealth(): Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }> }> {
+  setupHealth(): Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }>; update?: string }> {
     return this.call('/api/admin/setup/health', { background: true });
   }
   setupRestart(): Promise<{ ok: boolean }> {
     return this.call('/api/admin/setup/restart', { method: 'POST', body: '{}' });
   }
-  setupUpdates<T = unknown>(auto: boolean): Promise<T> {
-    return this.call('/api/admin/setup/updates', { method: 'PUT', body: JSON.stringify({ auto }) });
+  /** Setup › updates: the switch ('updates'), "Update now" ('update-now', POST), the GitHub key ('github-key') */
+  setupSend<T = unknown>(what: string, body: unknown, method = 'PUT'): Promise<T> {
+    return this.call(`/api/admin/setup/${what}`, { method, body: JSON.stringify(body) });
   }
   stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> }> {
     return this.call('/api/admin/stack');

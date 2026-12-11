@@ -1,0 +1,45 @@
+# Automatic updates for friends' installs, for real: real Docker, the real updater container, a stand-in app and
+# GitHub (tests/updates-e2e/run.sh). Every release tag, every change to the home installer/updater, and by hand.
+# The cases that need a fake Docker (refused key, full disk, dropped download, rate limits...) are
+# tests/unit/updater-sh.test.ts, in the normal test run.
+name: Updates
+on:
+  push:
+    tags: ['v*']
+    branches: [integration]
+    paths: ['deploy/home/**', 'deploy/.env.example', 'tests/updates-e2e/**', '.github/workflows/updates.yml']
+  pull_request:
+    paths: ['deploy/home/**', 'deploy/.env.example', 'tests/updates-e2e/**', '.github/workflows/updates.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: updates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  real-docker:
+    name: Updater end to end (${{ matrix.os }}, Docker ${{ matrix.docker }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # what a friend runs today (Ubuntu with Docker 29.1.3 from Docker's own packages)
+          - { os: ubuntu-24.04, docker: '29.1.3' }
+          # whatever the runner ships
+          - { os: ubuntu-24.04, docker: runner }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Docker ${{ matrix.docker }}
+        if: matrix.docker != 'runner'
+        run: |
+          curl -fsSL https://get.docker.com -o get-docker.sh
+          sudo sh get-docker.sh --version ${{ matrix.docker }}
+          sudo systemctl restart docker
+      - run: docker version && docker compose version
+      - name: Install, notice, Update now, self-reload, wait for a viewer, automatic run, rollback, private copy
+        run: tests/updates-e2e/run.sh "$RUNNER_TEMP/upd"
