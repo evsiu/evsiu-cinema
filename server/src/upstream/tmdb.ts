@@ -61,6 +61,18 @@ export class TmdbClient {
     const r = await this.get<Raw>(`/${media}/${id}`, { language: 'en-US' });
     return tmdbToSeerr({ ...r, genre_ids: ((r.genres as { id: number }[] | undefined) ?? []).map((g) => g.id), origin_country: r.origin_country }, media);
   }
+  /** the TMDB collection (film series) a film belongs to, if any (the same record title() reads, so one cached call serves both) */
+  async collectionOf(id: number): Promise<number | null> {
+    const r = await this.get<Raw>(`/movie/${id}`, { language: 'en-US' });
+    const c = r.belongs_to_collection as { id?: number } | null | undefined;
+    return c?.id ? Number(c.id) : null;
+  }
+  /** a film series' films (The Dark Knight Collection: Batman Begins, The Dark Knight, The Dark Knight Rises) */
+  async collection(id: number): Promise<SeerrPage<SeerrResult>> {
+    const r = await this.get<Raw>(`/collection/${id}`, { language: 'en-US' });
+    const parts = ((r.parts as Raw[]) ?? []).map((x) => tmdbToSeerr(x, 'movie')).filter((x): x is SeerrResult => !!x);
+    return { page: 1, totalPages: 1, totalResults: parts.length, results: parts };
+  }
   /** TMDB keyword / company ids by name (what Seerr's /search/keyword and /search/company answer, without the hop through Seerr) */
   async searchKeyword(query: string): Promise<SeerrPage<{ id: number; name: string }>> {
     return this.names(await this.get<Raw>('/search/keyword', { query, page: 1 }));
