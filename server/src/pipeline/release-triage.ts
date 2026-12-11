@@ -210,7 +210,8 @@ export function sampleNzb(nzb: Nzb, o: { maxIds?: number; rand?: () => number; r
   // sample decides. The id cap is spread over the volumes (the first article of each, then random ones), the big ones first. Several main
   // files and no video among them is treated the same way: a set with obfuscated names, which AltMount unpacks like any other
   if (!videos.length && (main.some((f) => ARCHIVE_RX.test(f.name)) || main.length > 1)) {
-    const vols = main.filter((f) => ARCHIVE_RX.test(f.name) || !/\.(nfo|sfv|txt|jpe?g|png|srt|sub|idx)$/i.test(f.name));    const ids: string[] = [];
+    const vols = main.filter((f) => ARCHIVE_RX.test(f.name) || !/\.(nfo|sfv|txt|jpe?g|png|srt|sub|idx)$/i.test(f.name));
+    const ids: string[] = [];
     const seen = new Set<string>();
     const add = (id: string | undefined) => { if (id && !seen.has(id) && ids.length < maxIds) { seen.add(id); ids.push(id); } };
     const step = Math.max(1, Math.ceil(vols.length / maxIds));
