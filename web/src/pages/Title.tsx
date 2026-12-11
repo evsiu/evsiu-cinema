@@ -8,7 +8,7 @@ import { TrailerOverlay } from '../components/TrailerOverlay';
 import { titleTrailer } from '../../../shared/links';
 import { PLAY_FOCUS_DWELL_MS } from '../../../shared/prewarm';
 import { fastLoad, preloadHls, warmPlay } from '../player/warmup';
-import { PAGE_DWELL_MS, dwellFetchTitle, resolvePlayFocus, resolveTitleAhead } from '../data/resolve';
+import { resolvePlayFocus, resolveTitleAhead } from '../data/resolve';
 import { Modal } from '../components/ui';
 import { TitleMenu } from '../components/TitleMenu';
 import { menuLangs } from '../components/titleMenuLogic';
@@ -176,12 +176,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const nextEp = t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
   // resolve-ahead: opening a title that is not on the NAS finds and verifies its release now (nothing is fetched); Play then grabs it at once
   useEffect(() => { resolveTitleAhead(source, t); }, [t.id, t.nextEpisodeId, t.availability.state]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Edison (10 Dec 2026): a film page still open after 5 s starts the film's fetch (leaving sooner asks nothing), so Play finds it on its way
-  useEffect(() => {
-    if (t.kind !== 'movie' || t.availability.state !== 'ondemand') return;
-    const timer = setTimeout(() => dwellFetchTitle(source, t), PAGE_DWELL_MS);
-    return () => clearTimeout(timer);
-  }, [t.id, t.availability.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Edison (11 Dec 2026): visiting a page never fetches a film (no clutter on the NAS); only Play / Get does
   const progress = nextEp?.user?.progress ?? (t.kind === 'movie' ? t.user?.progress : undefined);
   const playable = isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready');
   // not out yet (the title, or the episode Play would start): Play / Get / Download / versions are greyed with the reason, never a silent no-op

@@ -222,8 +222,8 @@ export interface RequestBody {
    */
   audioLang?: string;
   /**
-   * Edison (10 Dec 2026): a film page open for a few seconds starts its fetch before Play. The server only takes it for a film that is
-   * not on the NAS and already out, at most a few per profile per hour (PAGE_DWELL_FETCH / DWELL_FETCH_PER_HOUR).
+   * Sent by clients from 10 Dec 2026 (a film page open 5 s asked for the film). Edison (11 Dec 2026): visiting a page never fetches
+   * anything, so the server answers such a call with { action: 'skipped' } and starts nothing. Only Play / Get fetches.
    */
   dwell?: boolean;
 }
