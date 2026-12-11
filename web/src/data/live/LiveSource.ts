@@ -23,7 +23,7 @@ import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsI
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type {
   AdminProfile, TrailerRef, PreviewStatus, YouTubeVideoStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, ClearMediaView, ManageView, ManageDeleteView, BreakSpanView, BreakSummaryView, RecordingsData, RedeemInput, RemoteCommand,
-  RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether,
+  RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether, TasteMapData,
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
 import { PARTIAL } from '../pages';
@@ -632,6 +632,9 @@ export class LiveSource implements CinemaSource {
   }
   getMyList(): Promise<TitleSummary[]> {
     return this.call(API.myList);
+  }
+  getTasteMap(): Promise<TasteMapData> {
+    return this.call(API.tasteMap);
   }
   async setMyList(title: TitleSummary, on: boolean): Promise<void> {
     await this.call(API.myList, { method: 'POST', body: JSON.stringify({ titleId: title.id, on }) });

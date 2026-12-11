@@ -1,0 +1,26 @@
+/* My List > Map (components/TasteMap.tsx): a full-bleed canvas, one glass card for the bubble you're on, a two-item key. */
+.mylist-map .list-head { position: relative; z-index: 2; }
+.taste-map { position: relative; margin: 0 var(--gutter, 48px); height: calc(100vh - 262px); min-height: 360px; }
+.taste-map .tm-stage { position: absolute; inset: 0; display: block; padding: 0; border: 0; background: none; outline: none; box-shadow: none; }
+/* the selected bubble IS the focus: no ring or plate around the whole canvas, in any state */
+.taste-map .tm-stage:focus, .taste-map .tm-stage:focus-visible, .taste-map .tm-stage.is-focused, html.kbd .taste-map .tm-stage.is-focused { outline: none; box-shadow: none; background: none; transform: none; }
+.tm-canvas-box { position: absolute; inset: 0; }
+.tm-canvas-box canvas { display: block; cursor: grab; touch-action: none; }
+.page .taste-map .tm-card { position: absolute; left: 0; top: auto; bottom: 8px; display: flex; flex-direction: row; width: auto; height: auto; min-height: 0; gap: 14px; align-items: center; padding: 10px 18px 10px 10px; border-radius: 22px; max-width: min(460px, 86%); cursor: pointer; z-index: 2; }
+.taste-map .tm-poster { width: 54px; height: 81px; position: relative; border-radius: 10px; overflow: hidden; flex: 0 0 auto; object-fit: cover; }
+.tm-text { min-width: 0; }
+.tm-title { font-size: 1.12rem; font-weight: 400; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-sub { font-size: .82rem; opacity: .62; margin-top: 2px; }
+.tm-why { font-size: .88rem; opacity: .86; margin-top: 6px; line-height: 1.3; }
+.tm-key { position: absolute; right: 0; top: 4px; display: flex; gap: 16px; font-size: .78rem; opacity: .6; pointer-events: none; z-index: 2; }
+.tm-key span { display: inline-flex; align-items: center; gap: 6px; }
+.tm-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.tm-dot.solid { background: radial-gradient(circle at 35% 30%, #d9e6ff, #7aa7ff 50%, #2c4a86); }
+.tm-dot.clear { background: radial-gradient(circle, rgba(122,167,255,.12) 55%, rgba(122,167,255,.8) 100%); }
+html.layout-tv .taste-map { height: calc(100vh - 248px); min-height: 240px; }
+html.layout-tv .tm-card { bottom: 18px; }
+@media (max-width: 640px) {
+  .taste-map { margin: 0 12px; height: calc(100vh - 300px); }
+  .page .taste-map .tm-card { left: 0; right: 0; max-width: none; }
+  .tm-key { top: -2px; }
+}

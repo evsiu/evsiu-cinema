@@ -1421,6 +1421,8 @@ export interface CinemaSource {
   readonly streamOrigin?: string;
 
   getMyList(): Promise<TitleSummary[]>;
+  /** My List > Map: your titles as a graph and the picks it points at */
+  getTasteMap(): Promise<TasteMapData>;
   setMyList(title: TitleSummary, on: boolean): Promise<void>;
   rate(title: TitleSummary, rating: Rating | null): Promise<void>;
   removeFromContinue(titleId: string): Promise<void>;
@@ -1570,4 +1572,30 @@ export interface BreakSummaryView {
   total: BreakFeedSummaryView;
   feeds: BreakFeedSummaryView[];
   autoDisable: { n: number; windowH: number };
+}
+
+/** My List > Map (shared/catalog/taste-map.ts): your titles and the picks they point at, laid out in 3D by the server */
+export interface TasteMapNode {
+  title: TitleSummary;
+  /** seed = one of yours (watched, favourite, My List); pick = recommended */
+  role: 'seed' | 'pick';
+  signal?: 'favourite' | 'finished' | 'watching' | 'list' | 'started';
+  /** 0..1 */
+  score: number;
+  /** position inside the unit sphere */
+  pos: [number, number, number];
+}
+export interface TasteMapEdge {
+  a: number;
+  b: number;
+  /** 0..1 */
+  w: number;
+  /** the real shared fact behind the line ("Same director", "Heist", "Fans also loved") */
+  why: string;
+}
+export interface TasteMapData {
+  nodes: TasteMapNode[];
+  edges: TasteMapEdge[];
+  /** false while the first map of this profile is still being worked out (the client asks again shortly) */
+  ready: boolean;
 }

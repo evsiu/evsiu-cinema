@@ -58,6 +58,8 @@ export const API = {
   liveThumb: '/api/live/thumb',
   liveProgram: (id: string) => `/api/live/program/${encodeURIComponent(id)}`,
   myList: '/api/mylist',
+  /** My List > Map: the profile's titles as a graph and the picks it points at */
+  tasteMap: '/api/mylist/map',
   rate: '/api/rate',
   continueItem: (titleId: string) => `/api/continue/${encodeURIComponent(titleId)}`,
   request: '/api/request',
