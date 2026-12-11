@@ -19,9 +19,7 @@ type Api = {
   setupSave: (v: Record<string, string | null>) => Promise<View>;
   setupTest: (g: string, v: Record<string, string>) => Promise<{ ok: boolean; detail: string }>;
   setupRestart: () => Promise<{ ok: boolean }>;
-  setupUpdates: (auto: boolean) => Promise<Updates>;
-  setupUpdateNow: () => Promise<Updates>;
-  setupGithubKey: (key: string) => Promise<{ ok: boolean; detail: string; updates?: Updates }>;
+  setupSend: <T>(what: string, body: unknown, method?: string) => Promise<T>;
 };
 
 const complete = (g: Group) => g.fields.every((f) => f.set || f.env === 'NNTP_PORT' || f.env === 'NTFY_TOKEN' || f.env === 'KLIPY_API_KEY');
@@ -97,7 +95,7 @@ export function SetupPage() {
                 label={`Automatic updates: ${u?.auto ? 'On' : 'Off'}`}
                 onEnter={async () => {
                   try {
-                    const next = await api.setupUpdates!(!u?.auto);
+                    const next = await api.setupSend!<Updates>('updates', { auto: !u?.auto });
                     setV({ ...v, updates: next });
                   } catch (e) {
                     toast((e as Error).message, 'err');
@@ -110,7 +108,7 @@ export function SetupPage() {
                 </span>
                 <span className="setting-val">{u?.auto ? 'On' : 'Off'} <Icon name="chevronRight" size={16} /></span>
               </Focusable>
-              {u?.present && api.setupUpdateNow && (
+              {u?.present && api.setupSend && (
                 <Focusable
                   focusKey="SETUP-update-now"
                   className="setting"
@@ -118,7 +116,7 @@ export function SetupPage() {
                   disabled={!!u.requested}
                   onEnter={async () => {
                     try {
-                      const next = await api.setupUpdateNow!();
+                      const next = await api.setupSend!<Updates>('update-now', {}, 'POST');
                       setV({ ...v, updates: next });
                       toast(newer(u) ? 'Updating: the app restarts by itself in a few minutes' : 'Checking for a new version', 'ok');
                     } catch (e) {
@@ -133,7 +131,7 @@ export function SetupPage() {
                   <span className="setting-val">{u.requested ? '' : newer(u) ? 'Update' : 'Check'} <Icon name="chevronRight" size={16} /></span>
                 </Focusable>
               )}
-              {u?.present && api.setupGithubKey && (
+              {u?.present && api.setupSend && (
                 <Focusable focusKey="SETUP-github-key" className="setting" testId="setup-open-github-key" onEnter={() => setOpen(open === 'github-key' ? null : 'github-key')}>
                   <i className={`setup-dot ${u.key ? 'set' : 'part'}`} aria-hidden="true" />
                   <span className="setting-label">
@@ -143,10 +141,10 @@ export function SetupPage() {
                   <span className="setting-val"><Icon name={open === 'github-key' ? 'chevronDown' : 'chevronRight'} size={16} /></span>
                 </Focusable>
               )}
-              {open === 'github-key' && api.setupGithubKey && (
+              {open === 'github-key' && api.setupSend && (
                 <KeyForm
                   saved={!!u?.key}
-                  save={api.setupGithubKey}
+                  save={(key) => api.setupSend!<{ ok: boolean; detail: string; updates?: Updates }>('github-key', { key })}
                   onDone={(r) => {
                     setTests({ ...tests, 'github-key': r });
                     if (r.updates) setV({ ...v, updates: r.updates });
