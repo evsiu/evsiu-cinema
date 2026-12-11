@@ -105,27 +105,52 @@ install() { # install TAG
   # 1. the image, checked before anything changes
   # a release is published a few minutes before CI finishes its image: not there yet = try again later, not a failure
   registry_login
+  build=0
   if ! out=$(docker pull -q "$IMAGE:${tag#v}" 2>&1); then
     case $out in
-      # a private image refuses a pull without a working key: say so on Settings > Setup instead of "not published yet" forever
+      # a private image refuses a pull without a working key. With no key at all (a public copy), build the release here
+      # instead, like install.sh does; a key that is set but refused is something the owner must fix: say so on Settings > Setup
       *nauthorized*|*denied*|*DENIED*)
-        if [ -n "$TOKEN" ]; then d="GitHub key refused: make a new one (SELF-HOSTING.md)"; else d="Updates need your GitHub key: put it in GITHUB_TOKEN (SELF-HOSTING.md)"; fi
-        log "$tag: $d"
-        status "$cur" "$tag" false "$cur" "$tag" "$d"
-        return 1 ;;
+        if [ -n "$TOKEN" ]; then
+          d="GitHub key refused: make a new one (SELF-HOSTING.md)"
+          log "$tag: $d"
+          status "$cur" "$tag" false "$cur" "$tag" "$d"
+          return 1
+        fi
+        log "$tag: the image can't be downloaded without a GitHub key: building $tag here instead"
+        build=1 ;;
       *) log "$tag: image not published yet"; return 0 ;;
     esac
   fi
-  ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:${tag#v}" | grep "^$IMAGE@sha256:" | head -1)
-  if ! verify "$ref"; then
-    log "signature check FAILED for $ref: not installing"
-    status "$cur" "$tag" false "$cur" "$tag" "signature check failed"
-    return 1
+  if [ "$build" = 0 ]; then
+    ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:${tag#v}" | grep "^$IMAGE@sha256:" | head -1)
+    if ! verify "$ref"; then
+      log "signature check FAILED for $ref: not installing"
+      status "$cur" "$tag" false "$cur" "$tag" "signature check failed"
+      return 1
+    fi
   fi
   # 2. the bundle (compose files, setup CLI) at the release tag
   prev_ref=$(git -C "$EVSIU_BUNDLE" rev-parse HEAD)
-  gh_git -C "$EVSIU_BUNDLE" fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
+  if ! gh_git -C "$EVSIU_BUNDLE" fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"; then
+    log "$tag: couldn't download the release from GitHub"
+    status "$cur" "$tag" false "$cur" "$tag" "couldn't download the update from GitHub"
+    return 1
+  fi
   git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$tag"
+  if [ "$build" = 1 ]; then
+    # keep the running build for a rollback: the new one takes the evsiu-cinema:local name
+    case $prev_img in evsiu-cinema:local|'') docker tag evsiu-cinema:local evsiu-cinema:prev 2>/dev/null && prev_img=evsiu-cinema:prev ;; esac
+    envset EVSIU_IMAGE evsiu-cinema:local
+    if ! docker compose build -q app > "$STATUS_DIR/build.log" 2>&1; then
+      log "$tag: the build failed (see $STATUS_DIR/build.log): staying on ${cur:-this version}"
+      git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$prev_ref"
+      envset EVSIU_IMAGE "$prev_img"
+      status "$cur" "$tag" false "$cur" "$tag" "couldn't build the update here: see updater/build.log"
+      return 1
+    fi
+    ref=evsiu-cinema:local
+  fi
   echo "$prev_ref $prev_img $cur" > "$STATUS_DIR/previous"
   # 3. switch, then make sure it came up
   envset EVSIU_IMAGE "$ref"; envset EVSIU_VERSION "$tag"

@@ -13,7 +13,9 @@ Every item here is needed, or the install doesn't work (or the app looks bare).
   Intel or AMD (x86-64). 8 GB memory (16 GB is comfortable), 4 cores, about 100 GB free disk, a wired connection and
   100 Mbps or faster internet.
 - Get it ready: install **Docker** with Compose ([get Docker](https://docs.docker.com/engine/install/); on a NAS, from
-  its app screen) and **git** (`sudo apt install git`). On a VM or LXC, turn on **FUSE** for it. The installer checks
+  its app screen) and **git** (`sudo apt install git`). Ubuntu/Debian in one line:
+  `sudo apt install docker.io docker-compose-v2 docker-buildx git` (without buildx the app can't be built on your
+  computer). On a VM or LXC, turn on **FUSE** for it. The installer checks
   all of this first and tells you what's missing.
 
 **2. A Usenet provider** (paid, monthly)
@@ -197,9 +199,10 @@ The installer checks most of this before it starts, and **Settings › Setup** s
 | Search finds a title but it never starts | the indexer has no copy, or the provider lacks it | try again later; a second indexer helps |
 | Setup: "A saved value stopped the server starting" | a value saved on the page is incomplete | the app started with its own values; fix the red row, Save, Restart |
 | Setup › Updates: "GitHub key refused" | a private copy's key expired, or you're no longer invited | [make a new key](#invited-to-a-private-copy), put it in `GITHUB_TOKEN=` in `deploy/home/.env`, run `sudo ./deploy/home/install.sh --yes` |
-| Setup › Updates: "Updates need your GitHub key" | the app image is private and this copy has no key | [make a key](#invited-to-a-private-copy), put it in `GITHUB_TOKEN=` in `deploy/home/.env`, run `sudo ./deploy/home/install.sh --yes` |
+| Setup › Updates: "couldn't build the update here" | without a GitHub key the updater builds each release on your computer, and that build failed | read `<data>/config/evsiu/updater/build.log` (often: not enough free disk), then `sudo docker exec evsiu-updater sh updater.sh now` |
 | Setup › Updates: "last update rolled back" | the new version didn't start properly | nothing: you're back on the version that worked, and the next release tries again |
 | Video stutters or won't play on one TV | that TV can't play the file as it is and the server converts it | works best with Intel/AMD graphics (found automatically); without them fewer people can watch at once |
 | The TV app can't find the server | wrong address on the TV's first screen | type `http://<your server's address>:8095` (the installer prints it); both must be on the same network or Tailscale |
-| A service shows "Not healthy" at the end of the install | a slow first start, usually | wait a few minutes; `sudo docker compose logs --tail 50 <name>` in `deploy/home` shows why |
+| A service shows "Not healthy" at the end of the install | a slow first start, usually | wait a few minutes; `sudo docker logs --tail 50 <name>` shows why (a crash often shows only there) |
+| The installer says a network is "not counted as home" | it's shared (a building's or ISP's network, 100.64.x.x) or very wide | nothing, usually. Profiles open with one tap at home, so a shared network shouldn't count. Your own? Add `LAN_TRUST=<network>` to `deploy/home/.env` and run the installer again |
 

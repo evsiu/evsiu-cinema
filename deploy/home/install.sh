@@ -107,10 +107,13 @@ check_ports() {
   command -v ss >/dev/null || return 0
   local app_port busy="" p
   app_port=$(envget APP_PORT); app_port=${app_port:-8095}
+  local ours
+  ours=$(docker ps --filter "label=com.docker.compose.project=evsiu" --format '{{.Ports}}' 2>/dev/null | tr ',' '\n' || true)
   for p in "$app_port" 8096 5055 7878 7879 8989 8990 9696 3000; do
     ss -Hltn "sport = :$p" 2>/dev/null | grep -q . || continue
     # ours from an earlier run (compose.yml `name: evsiu`): fine
-    [ -n "$(docker ps -q --filter "publish=$p" --filter "label=com.docker.compose.project=evsiu" 2>/dev/null)" ] && continue
+    # (read from the containers' own port lists: the `publish=` filter finds nothing on some Docker versions, e.g. 29)
+    printf '%s\n' "$ours" | grep -qE ":$p->" && continue
     busy="$busy $p"
   done
   [ -z "$busy" ] && return 0
@@ -168,7 +171,7 @@ report_health() {
   done
   if [ -n "$bad" ]; then
     warn "Not healthy yet:$bad"
-    echo "    See why: cd $HERE && sudo docker compose logs --tail 50 <name>   (a slow first start often fixes itself in a few minutes)"
+    echo "    See why: sudo docker logs --tail 50 <name>   (a slow first start often fixes itself in a few minutes)"
   else
     ok "All services healthy"
   fi
@@ -234,8 +237,24 @@ if [ -z "$(envget PUID)" ]; then
   else envset PUID "${SUDO_UID:-1000}"; envset PGID "${SUDO_GID:-1000}"; fi
 fi
 PUID=$(envget PUID); PGID=$(envget PGID)
-lan=$( (ip -o -4 route show scope link 2>/dev/null || true) | awk '$1 !~ /^(172\.(1[6-9]|2[0-9]|3[01])|169\.254)\./ {print $1}' | paste -sd, -)
-envset LAN_CIDRS "${lan:-192.168.0.0/16,10.0.0.0/8}"
+# "home" = the networks this computer sits on, minus ones that aren't one household: Docker/LXD/VM bridges and VPN links,
+# carrier-grade NAT (100.64.0.0/10: a building's or ISP's shared network) and anything wider than a /16. Profiles open with
+# one tap at home, so a shared network must not count as home.
+lan="" wide=""
+while read -r net dev; do
+  case $dev in docker*|br-*|veth*|lxdbr*|lxcbr*|virbr*|vmnet*|tailscale*|wg*|tun*|tap*|zt*|cni*|flannel*|podman*) continue ;; esac
+  case $net in 172.1[6-9].*|172.2[0-9].*|172.3[01].*|169.254.*) continue ;; esac
+  o2=$(printf '%s' "$net" | cut -d. -f2); bits=${net##*/}; [ "$bits" = "$net" ] && bits=32
+  if [ "${net%%.*}" = 100 ] && [ "$o2" -ge 64 ] && [ "$o2" -le 127 ]; then wide="$wide $net"; continue; fi
+  [ "$bits" -lt 16 ] && { wide="$wide $net"; continue; }
+  lan="${lan:+$lan,}$net"
+done <<EOF
+$( (ip -o -4 route show scope link 2>/dev/null || true) | awk '{for (i = 2; i < NF; i++) if ($i == "dev") {print $1, $(i + 1); break}}')
+EOF
+[ -n "$wide" ] && warn "Not counted as home (shared or very wide networks):$wide. To trust one anyway: LAN_TRUST=<network> in $ENVF, then run this again."
+# worked out again on every run (a moved computer gets its new network); LAN_TRUST adds the owner's own extra networks
+extra=$(envget LAN_TRUST)
+envset LAN_CIDRS "${lan:-192.168.0.0/16,10.0.0.0/8}${extra:+,$extra}"
 envset ALLOWED_HOSTS "$(hostname),$(hostname).local"
 envset EVSIU_BUNDLE "$BUNDLE"
 files=compose.yml
@@ -297,7 +316,16 @@ fi
 dc pull -q --ignore-buildable 2>/dev/null || dc pull -q --ignore-pull-failures 2>/dev/null || true
 # AltMount reads its config once: restart it (before `up` waits on its health) when seed just fixed an existing one
 if [ "${AM_CONF_CHANGED:-0}" = 1 ] && [ -n "$(docker ps -q --filter name=^altmount$)" ]; then docker restart altmount >/dev/null; fi
-dc up -d --remove-orphans
+if ! dc up -d --remove-orphans; then
+  # name the service that didn't start and where its own words are (a crash often shows only in `docker logs`, not its log file)
+  failed=$(docker ps -a --filter "label=com.docker.compose.project=evsiu" --format '{{.Names}} {{.Status}}' 2>/dev/null \
+    | awk '/unhealthy|Restarting|Exited|Created/ {print $1}' | paste -sd' ' -)
+  echo
+  warn "Some services didn't start${failed:+: $failed}"
+  for f in $failed; do echo "    See why: sudo docker logs --tail 50 $f"; done
+  [ -n "$failed" ] || echo "    See why: sudo docker ps -a   then   sudo docker logs --tail 50 <name>"
+  die "Fix what the log says (or send it to whoever helps you), then run this again: it keeps your answers."
+fi
 ok "Started"
 
 # ---------------------------------------------------------------- 6. wire it together
