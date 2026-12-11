@@ -1,10 +1,34 @@
 // "Glass lite": live backdrop-filter blur is one of the most expensive things a TV GPU can do. Lite mode swaps it for a
 // translucent fill + specular border (and pre-blurred artwork where blur is part of the look). Auto-selected on Tizen,
-// or low-end devices (decided once at start, never from frame timing); Settings can force either mode.
+// or low-end devices and browsers drawing without a graphics card (decided once at start, never from frame timing); Settings can force
+// either mode.
 export function lowEndDevice(): boolean {
   const n = navigator as Navigator & { deviceMemory?: number };
   // a TV layout (Fire TV stick at 4K, Tizen, webOS) never gets live backdrop blur in auto mode: one blurred layer at 3840x2160 costs more than the stick can spare
-  return document.documentElement.classList.contains('layout-tv') || /Tizen|Web0S|SMART-TV|AFT\w|evsiuCinemaTV/i.test(navigator.userAgent) || (n.hardwareConcurrency ?? 8) <= 4 || (n.deviceMemory ?? 8) <= 2;
+  return document.documentElement.classList.contains('layout-tv') || /Tizen|Web0S|SMART-TV|AFT\w|evsiuCinemaTV/i.test(navigator.userAgent) || (n.hardwareConcurrency ?? 8) <= 4 || (n.deviceMemory ?? 8) <= 2 || softwareRendering();
+}
+
+let software: boolean | undefined;
+/**
+ * The browser draws without a graphics card (Chrome's SwiftShader, Mesa llvmpipe, Windows' basic display driver): GPU acceleration is
+ * off, blocklisted or missing, often on a home server's own desktop. Every blurred glass layer is then painted by the CPU: a friend's
+ * fresh install scrolled at 12-20 fps in full glass and 60 fps in lite on such a Chrome (11 Dec 2026). Asked once per load.
+ */
+export function softwareRendering(): boolean {
+  if (software !== undefined) return software;
+  software = false;
+  try {
+    const c = document.createElement('canvas');
+    const gl = (c.getContext('webgl') ?? c.getContext('experimental-webgl')) as WebGLRenderingContext | null;
+    if (!gl) return software; // no WebGL says nothing certain (a privacy setting, an old browser)
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+    software = /SwiftShader|llvmpipe|softpipe|Software Rasterizer|Basic Render Driver/i.test(renderer);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch {
+    /* no canvas */
+  }
+  return software;
 }
 
 export function applyGlassMode(mode: 'auto' | 'full' | 'lite'): void {
