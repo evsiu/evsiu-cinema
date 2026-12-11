@@ -295,6 +295,26 @@ describe.skipIf(!hasFfmpeg)('a seek while the old position is still being made (
     }
   }, 60_000);
 
+  it('ahead: the next pieces of a warmed language come from its running job, and nothing else ever starts or keeps a job', async () => {
+    const side = new AudioSidecar({ cacheDir: join(dir, 'ah'), readRate: 0, ffmpeg: slow, maxJobs: 2 });
+    try {
+      // no job for the language: nothing is started (it could take the playing language's slot)
+      expect(await side.read('a-1', file, 0, 10, 0, undefined, true)).toBeNull();
+      expect(side.active).toBe(0);
+      expect(await side.warm('a-1', file, 0, 10, 2_500)).toBe(true);
+      const got = await Promise.all([10, 11, 12].map((n) => side.read('a-1', file, 0, n, 0, undefined, true)));
+      expect(got.every((b) => b && b.length > 0)).toBe(true);
+      // far from the running job: not served, and the job is not moved
+      expect(await side.read('a-1', file, 0, 35, 0, undefined, true)).toBeNull();
+      expect(side.active).toBe(1);
+      // read ahead only: the warm job still stops on its own when the language is not picked
+      await new Promise((r) => setTimeout(r, 2_000));
+      expect(side.active).toBe(0);
+    } finally {
+      side.close();
+    }
+  }, 60_000);
+
   it('a request the player dropped stops waiting at once', async () => {
     const side = new AudioSidecar({ cacheDir: join(dir, 'b'), readRate: 0, ffmpeg: slow });
     try {
