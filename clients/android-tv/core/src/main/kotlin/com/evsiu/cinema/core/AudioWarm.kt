@@ -32,20 +32,4 @@ object AudioWarm {
  */
 object AudioSwitch {
     fun seekAfter(isHls: Boolean, tunneling: Boolean): Boolean = !isHls || tunneling
-
-    /** how long after a switch the player's wait for the new sound still counts as that switch, not as a slow network */
-    const val WINDOW_MS = 5_000L
-    /** the new sound needed before playback goes on after a switch: one piece of it, not the 6 s a real rebuffer waits for */
-    const val RESUME_US = 1_000_000L
-
-    /**
-     * Whether playback may go on right after an in-place switch (11 Dec 2026): the reselection re-enables the audio renderer, Media3
-     * counts the wait for the new sound as a rebuffer and holds the picture until 6 s of it are loaded (two of the server's 3.84 s
-     * pieces, fetched one after the other on the stick). The server already has the new language made (warm), so one piece is
-     * enough: the picture stops only for that. Null = not a switch: the player's own rule decides.
-     */
-    fun resumeNow(rebuffering: Boolean, bufferedUs: Long, sinceSwitchMs: Long): Boolean? {
-        if (!rebuffering || sinceSwitchMs < 0 || sinceSwitchMs > WINDOW_MS) return null
-        return bufferedUs >= RESUME_US
-    }
 }

@@ -57,7 +57,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioCapabilities
@@ -197,8 +196,6 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private lateinit var spec: PlaySpec
     private lateinit var prefs: Prefs
     private var player: ExoPlayer? = null
-    /** when the last in-place audio switch was made (elapsedRealtime; 0 = none): read on the player's thread by SwitchAwareLoadControl */
-    @Volatile private var audioSwitchAt = 0L
     private lateinit var trackSelector: DefaultTrackSelector
 
     private lateinit var playerView: PlayerView
@@ -681,9 +678,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         // Blu-ray (Spider-Man, 8 Dec: 3 s pieces that took 4-11 s to arrive over the Fire Stick's ~46 Mbit/s Wi-Fi emptied
         // it, and the picture froze while the separate audio track kept going). Up to 150 s and up to half the app's heap
         // (largeHeap; at most 400 MB) are loaded ahead in easy scenes to ride through busy ones; start and restart stay quick.
-        // (wrapped: right after an in-place audio switch the picture goes on with one piece of the new sound, core AudioSwitch.resumeNow)
         else builder.setLoadControl(
-            SwitchAwareLoadControl(DefaultLoadControl.Builder()
+            DefaultLoadControl.Builder()
                 .setBufferDurationsMs(VOD_MIN_BUFFER_MS, VOD_MAX_BUFFER_MS, VOD_START_MS, VOD_AFTER_REBUFFER_MS)
                 .setTargetBufferBytes(vodBufferBytes(Runtime.getRuntime().maxMemory()))
                 .setPrioritizeTimeOverSizeThresholds(false)
@@ -691,7 +687,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 // (switchAudioTrack), and without it that seek threw away the loaded picture and fetched it again (10 Dec,
                 // Spider-Man BND 4K over HLS: ~4 s frozen on every language change, even with the new sound ready in 4 ms)
                 .setBackBuffer(VOD_BACK_BUFFER_MS, true)
-                .build()) { audioSwitchAt },
+                .build(),
         )
         // a saved copy: read from the app's download cache only, never the network (OfflineDownloads)
         if (spec.offlineId != null) builder.setMediaSourceFactory(DefaultMediaSourceFactory(OfflineDownloads.playbackFactory(this)))
@@ -2681,7 +2677,6 @@ class PlayerActivity : TvActivity(), Player.Listener {
      */
     private fun switchAudioTrack(p: ExoPlayer, g: Tracks.Group) {
         val at = p.currentPosition
-        audioSwitchAt = SystemClock.elapsedRealtime()
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
         if (AudioSwitch.seekAfter(spec.isHls, prefs.tunneling && !isLive)) p.seekTo(at)
     }
@@ -3354,17 +3349,6 @@ internal const val VOD_MAX_BUFFER_MS = 150_000
 
 /** played video kept for an in-memory seek to the playhead (audio switch, short skip back); from the keyframe before it */
 internal const val VOD_BACK_BUFFER_MS = 8_000
-
-/** Media3's own buffering rule, except right after an in-place audio switch (core AudioSwitch.resumeNow: one piece of the new sound, not 6 s) */
-@OptIn(UnstableApi::class)
-internal class SwitchAwareLoadControl(private val inner: LoadControl, private val switchedAt: () -> Long) : LoadControl by inner {
-    override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
-        val at = switchedAt()
-        val since = if (at > 0L) SystemClock.elapsedRealtime() - at else -1L
-        return AudioSwitch.resumeNow(parameters.rebuffering, parameters.bufferedDurationUs, since) ?: inner.shouldStartPlayback(parameters)
-    }
-}
-
 internal const val VOD_START_MS = 2_500
 internal const val VOD_AFTER_REBUFFER_MS = 6_000
 internal fun vodBufferBytes(maxHeap: Long): Int = (maxHeap / 2).coerceIn(64L shl 20, 400L shl 20).toInt()
