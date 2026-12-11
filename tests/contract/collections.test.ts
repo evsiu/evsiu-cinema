@@ -229,3 +229,59 @@ describe('GET /api/collections/:id (BFF)', () => {
     expect((await app.inject({ method: 'GET', url: '/api/collections/superhero' })).statusCode).toBe(401);
   });
 });
+
+// 11 Dec: Edison's Home showed Winter, Christmas and Hanukkah; a friend's fresh install showed Winter and Hanukkah only. Every Christmas
+// collection is built from a TMDB keyword; on a cold install those reads were slow or failed and "couldn't read it" was answered as
+// "no titles", so the Christmas tile vanished while the title-list ones (Hanukkah, Winter) stayed. Two installs must agree.
+describe('GET /api/seasonal-filled: the same answer on every install, cold or warm', () => {
+  const apps: FastifyInstance[] = [];
+  afterAll(async () => {
+    for (const a of apps) await a.close();
+  });
+  /** a household install; `keywordDown` = Seerr's keyword search answers 500 (a cold / rate-limited upstream) until switched back */
+  async function install(flags: { keywordDown: boolean }) {
+    const base = collectionFetch([], []);
+    const f = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      if (flags.keywordDown && url.pathname === '/api/v1/search/keyword') return new Response('{"message":"TMDB unavailable"}', { status: 500, headers: { 'content-type': 'application/json' } });
+      return base(input, init);
+    }) as typeof fetch;
+    const cfg = loadConfig({
+      MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key',
+      TMDB_IMAGE_BASE: `${fakes.seerrUrl}/t/p`, CACHE_DIR: mkdtempSync(join(tmpdir(), 'evsiu-sf-')), WEB_DIR: '/nonexistent', NETFLIX_TOP10: 'off',
+    });
+    const { app } = await buildApp(cfg, { fetchImpl: f });
+    await app.ready();
+    apps.push(app);
+    const sid = (await app.inject({ method: 'POST', url: '/api/login', payload: { profileId: IDS.edison, pin: '1234' } })).json().session as string;
+    const filled = async (date: string) => (await app.inject({ method: 'GET', url: `/api/seasonal-filled?date=${date}`, headers: { 'x-evsiu-session': sid } })).json() as { ids: string[]; pending: string[] };
+    return { filled };
+  }
+  const XMAS = ['christmas', 'christmas-all', 'christmas-family', 'christmas-romance'];
+
+  it('10 Dec 2026 (Hanukkah week): Winter, Christmas and Hanukkah collections are all there', async () => {
+    const a = await install({ keywordDown: false });
+    const r = await a.filled('2026-12-10');
+    for (const id of [...XMAS, 'hanukkah', 'winter-romance']) expect(r.ids, id).toContain(id);
+    expect(r.pending).toEqual([]);
+  });
+  it('a fresh install whose keyword reads fail keeps the Christmas collections (pending, asked again), then agrees with a warm one', async () => {
+    const warm = await (await install({ keywordDown: false })).filled('2026-12-10');
+    const flags = { keywordDown: true };
+    const fresh = await install(flags);
+    const cold = await fresh.filled('2026-12-10');
+    for (const id of XMAS) {
+      expect(cold.ids, id).toContain(id);
+      expect(cold.pending, id).toContain(id);
+    }
+    flags.keywordDown = false;
+    const later = await fresh.filled('2026-12-10');
+    expect(later.pending).toEqual([]);
+    expect([...later.ids].sort()).toEqual([...warm.ids].sort());
+  });
+  it('out of season the holiday is gone on every install (a real "no", not a pending one)', async () => {
+    const a = await install({ keywordDown: false });
+    const r = await a.filled('2026-07-04');
+    for (const id of [...XMAS, 'hanukkah']) expect(r.ids, id).not.toContain(id);
+  });
+});

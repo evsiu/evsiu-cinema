@@ -4,7 +4,7 @@ import { LandingScan } from '../pipeline/landing-scan';
 import type { TrackEdit } from '../playback/fmp4';
 import { rankRelated, RELATED_VOTE_FLOOR } from '../../../shared/catalog/related';
 import { BRANDS } from '../../../shared/catalog/brands';
-import { seasonalNow } from '../../../shared/catalog/collections';
+import { dayKey, localDay, seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
 import { createHash, randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../../shared/facts';
@@ -60,7 +60,7 @@ import {
   tmdbTitleId, tracksFrom, sourceInfoFrom,
 } from './map';
 import { candidateFromSeerr, CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
-import { CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
+import { classifySeasonal, CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
 import { SearchService } from './search-service';
 import { pageFromLegacy } from '../../../shared/search/page';
 import { Wikidata } from '../upstream/wikidata';
@@ -236,10 +236,14 @@ export function seeAllFor(id: string, tag: string, service?: string): string | u
   return undefined; // a Top 10 is ten places by definition
 }
 
-/** today in the household's time zone (the same calendar day the seasonal collections use) */
-function phoenixNow(): Date {
-  const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Phoenix', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).split('-').map(Number);
-  return new Date(p[0]!, p[1]! - 1, p[2]!);
+/**
+ * "Now" for the season themes. The theme calendar (shared/search/themes.ts inWindow) reads the America/Phoenix day from the instant
+ * itself, so this is simply the current instant. It used to be midnight of the Phoenix date in the SERVER's zone: right on a server
+ * running in Phoenix, but a friend's install (TZ=UTC by default) read 17:00 the evening before, a day behind Edison's — Hanukkah
+ * started and Christmas ended a day late there (11 Dec).
+ */
+export function phoenixNow(): Date {
+  return new Date();
 }
 
 /** how many of Jellyfin's latest additions the Ready to play rail carries before "See all" (Browse > On your NAS, newest first) */
@@ -970,6 +974,8 @@ export class LiveCatalog {
       ),
     );
     const mergedP = this.mergedRows(s, (b) => this.merged!.home({ kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, ...b }), deadline, 'home');
+    // the season rows build alongside the rest (cached per profile and day); not ready by the deadline = a partial Home that fills in on the retry
+    const seasonalP = this.seasonalRows(s).catch(() => [] as Row[]);
     const ledgerP = resumeEntriesP.then((re) => bounded(this.ledgerUpNext(s, re.map((e) => e.title.id), deadline, late), { inProgress: [], next: [] }));
     // the latest film or show in progress (a show through its series item, which carries the TMDB id)
     const bywP = resumeP.then(async (resume) => {
@@ -986,7 +992,7 @@ export class LiveCatalog {
     });
     const myList = favs;
     // in season (Christmas from mid-November, Halloween in October ...): a rail of the theme's library titles first, with a landing page behind "See all"
-    const seasonal = await withTimeout(this.seasonalRows(s).catch(() => [] as Row[]), 3500, [] as Row[]);
+    const seasonal = await withTimeout(seasonalP, Math.max(150, deadline - Date.now() + 250), [] as Row[], late);
     // the ledger decides every show it knows (the most recently played episode: resumed if unfinished, else the one after it); Jellyfin's own
     // Next Up (it can pick another episode, e.g. after the highest one played) only fills in shows the ledger has never seen
     const known = new Set(fromLedger.knownShows ?? []);
@@ -1221,11 +1227,31 @@ export class LiveCatalog {
     return { row: row ? { ...row, seeAll: `/collections/${id}` } : null, partial: r.partial };
   }
 
-  /** the collections in season for this profile that have at least a row's worth of titles (cached rows: cheap after the first call) */
-  async seasonalFilled(s: Session, date?: Date): Promise<string[]> {
+  /**
+   * The collections in season for this profile that have at least a row's worth of titles (cached rows: cheap after the first call).
+   * A row that could not be read in time or whose upstream failed is UNKNOWN, not empty: it stays in `ids` (a holiday tile is never
+   * dropped because Seerr was slow on a cold install: a friend's fresh install showed Winter and Hanukkah but no Christmas, 11 Dec) and is
+   * listed in `pending`, so the app asks again once the row has finished building in the background. Only a row that really came back
+   * with fewer than four titles is left out.
+   */
+  async seasonalFilled(s: Session, date?: Date): Promise<{ ids: string[]; pending: string[] }> {
     const defs = seasonalNow(date ?? new Date(), { kids: s.profile.isKids });
-    const counts = await Promise.all(defs.map((d) => this.collectionRow(s, d.id, { limit: 20, date, budgetMs: COLLECTION_PAGE_BUDGET_MS }).then((r) => r.row?.items.length ?? 0, () => 0)));
-    return defs.filter((_, i) => counts[i]! >= 4).map((d) => d.id);
+    const res = await Promise.all(defs.map((d) => this.collectionRow(s, d.id, { limit: 20, date, budgetMs: COLLECTION_PAGE_BUDGET_MS }).then((r) => ({ n: r.row?.items.length ?? 0, partial: r.partial }), () => ({ n: 0, partial: true }))));
+    return classifySeasonal(defs.map((d) => d.id), res);
+  }
+
+  /** build today's in-season collection rows (adults and each kids ceiling) ahead of the first visit: the season tiles and lanes are then a cache hit */
+  async warmSeasonal(ceilings: string[] = []): Promise<number> {
+    const svc = this.collections;
+    if (!svc) return 0;
+    const now = new Date();
+    const jobs = [
+      ...seasonalNow(now).map((d) => () => svc.row(d.id, { limit: 20 })),
+      ...ceilings.flatMap((c) => seasonalNow(now, { kids: true }).map((d) => () => svc.row(d.id, { kids: true, kidsMaxCert: c, limit: 20 }))),
+    ];
+    let n = 0;
+    for (let i = 0; i < jobs.length; i += 3) n += (await Promise.all(jobs.slice(i, i + 3).map((j) => j().then((r) => (r ? 1 : 0), () => 0)))).reduce<number>((a, b) => a + b, 0);
+    return n;
   }
 
   /** "Requested by You": the user's open requests (pending/processing), resolved to titles. */
@@ -1908,22 +1934,42 @@ export class LiveCatalog {
     return this.searchSvc.themeList({ kids: s.profile.isKids, now: phoenixNow() });
   }
 
-  /** the Home rail for whatever is in season today, from the theme taxonomy (null off-season or when nothing in the library/services matches) */
-  /** Home's in-season shelves (up to two: the live themes with at least four titles, shortest window first), each with See all to the theme page */
+  /** Home's in-season shelves, per profile and Phoenix day: the last complete answer (see buildSeasonalRows) */
+  private seasonRowsCache = new SwrCache(Date.now, 200);
+  /**
+   * Home's in-season shelves (up to two: the live themes with at least four titles, shortest window first), each with See all to the theme
+   * page. The answer is the same whichever search happened to be quick: every live theme is searched at once and waited for (a slow one is
+   * never replaced by a library-only search, which on a small or new library found nothing and let a later theme take its place — so two
+   * households saw different holidays). An answer with a theme that could not be read is not kept, so the next Home asks again.
+   */
   async seasonalRows(s: Session): Promise<Row[]> {
+    const key = `seasonrows:${s.userId}:${s.profile.isKids ? `kids:${s.profile.maxCert ?? ''}` : 'all'}:${dayKey(localDay(new Date()))}`;
+    return this.seasonRowsCache.get(key, 15 * 60_000, async () => {
+      const r = await this.buildSeasonalRows(s);
+      if (!r.complete) setTimeout(() => this.seasonRowsCache.invalidate(key), 0); // after the cache has stored it: served once, rebuilt next time
+      return r.rows;
+    });
+  }
+
+  private async buildSeasonalRows(s: Session): Promise<{ rows: Row[]; complete: boolean }> {
     const live = themesInSeason(phoenixNow(), { kids: s.profile.isKids }).slice(0, 5);
     const rows: Row[] = [];
+    // one theme at a time, in order, until two rows are found: the same themes win on every install (a theme search reads many TMDB
+    // lists; all five at once on a cold server slowed Home's own lists behind them)
     for (const th of live) {
       if (rows.length >= 2) break;
       const q: SearchQuery = { q: '', theme: th.id, pageSize: 40, sort: 'relevance' };
-      const res = (await withTimeout(this.searchSvc.search(s, q), 1800, null as SearchPage | null).catch(() => null)) ?? (await this.searchSvc.search(s, { ...q, where: 'nas' }).catch(() => null));
+      // a search that FAILS (the catalogue is down) answers from the library alone, as before; one that is only SLOW is waited for (6 s)
+      // and, if still not back, the answer is incomplete (not kept) rather than letting a later theme take its place
+      const res = await withTimeout(this.searchSvc.search(s, q).catch(() => this.searchSvc.search(s, { ...q, where: 'nas' }).catch(() => null)), 6000, undefined as SearchPage | null | undefined);
+      if (res === undefined) return { rows, complete: false };
       if (!res || res.items.length < 4) continue;
       rows.push({
         id: `season-${th.id}`, title: th.label, layout: 'poster', items: res.items.map((title) => ({ title })), seeAll: `/theme/${th.id}`,
         note: `${res.counts.library ? `${res.counts.library} in your library` : 'In season'}${res.counts.available ? ` · ${res.counts.available}${res.sources.complete ? '' : '+'} more available` : ''}`,
       });
     }
-    return rows;
+    return { rows, complete: true };
   }
 
   /**
@@ -2364,45 +2410,6 @@ export class LiveCatalog {
     const first = await once.p;
     // the shared answer is a few seconds old: report the state as it is now
     return episodeId ? this.episodeStatus(s, titleId, episodeId).catch(() => first) : first;
-  }
-
-  /** per profile: when its page-dwell fetches started (the last hour) */
-  private dwellAt = new Map<string, number[]>();
-  /**
-   * Edison (10 Dec 2026, card): a film page open for about 5 s starts the film's fetch, so Play finds it on its way (search, check and
-   * grab are done by then). Films only, never a show; only one that is out and not on the NAS; at most DWELL_FETCH_PER_HOUR (6) per
-   * profile, so browsing does not fill the library. What is fetched and never started is removed by the janitor as before. Off with
-   * PAGE_DWELL_FETCH=off. Never throws for a refusal: the page fired and forgot it.
-   */
-  async dwellFetch(s: Session, titleId: string, audioLang?: string): Promise<{ action: 'started' | 'skipped'; why?: string }> {
-    const skip = (why: string) => ({ action: 'skipped' as const, why });
-    if ((process.env.PAGE_DWELL_FETCH ?? 'on').toLowerCase() === 'off') return skip('off');
-    const pid = parseTitleId(titleId);
-    if (!pid || pid.src !== 'tmdb' || pid.kind !== 'movie') return skip('films only');
-    if (!this.seerr) return skip('no Seerr');
-    if ((await this.tmdbIndex()).has(TmdbIndex.key('movie', pid.tmdbId))) return skip('already on the NAS');
-    if (this.recentAsks.has(`movie:${pid.tmdbId}`) && Date.now() - (this.recentAsks.get(`movie:${pid.tmdbId}`) ?? 0) < 3 * 3600_000) return skip('already asked for');
-    const d = (await this.seerrDetails('movie', pid.tmdbId, s.seerrUserId).catch(() => undefined)) as SeerrMovieDetails | undefined;
-    if (!d) return skip('no details');
-    if (!d.releaseDate || Date.parse(d.releaseDate) > Date.now()) return skip('not released yet');
-    const cap = envNumber(process.env.DWELL_FETCH_PER_HOUR, 6);
-    const t = Date.now();
-    const recent = (this.dwellAt.get(s.userId) ?? []).filter((x) => t - x < 3600_000);
-    if (recent.length >= cap) {
-      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.dwell', target: titleId, ok: false, detail: { why: 'hourly cap', cap } });
-      return skip('hourly cap');
-    }
-    recent.push(t);
-    this.dwellAt.set(s.userId, recent);
-    if (this.dwellAt.size > 200) this.dwellAt.delete(this.dwellAt.keys().next().value as string);
-    try {
-      await this.request(s, titleId, undefined, undefined, audioLang);
-    } catch (e) {
-      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.dwell', target: titleId, ok: false, detail: { error: (e as Error).message.slice(0, 120) } });
-      return skip('request refused');
-    }
-    this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.dwell', target: titleId, ok: true, detail: { title: d.title, ...(audioLang ? { audioLang } : {}), thisHour: recent.length } });
-    return { action: 'started' };
   }
 
   /** the item reached Ready / failed: a later request for it is a new one, not a duplicate of the earlier click */
@@ -4652,14 +4659,15 @@ export class LiveCatalog {
         // each service page also for every kids ceiling: a children's service page shows only titles whose certification is known, so those titles' certifications are fetched below too
         for (let i = 0; i < ids.length; i += 2) await Promise.all(ids.slice(i, i + 2).flatMap((id) => [merged.service(id).then(plain), ...ceilings.map((c) => merged.service(id, { kids: true, kidsMaxCert: c }).then(collect))].map((p) => p.catch(() => undefined))));
         if (kidsKeys.size) certs = (await merged.certifications([...kidsKeys.values()], this.speed.warmCertBudgetMs)).size;
+        // phase 4a: today's seasonal collections (the Home season tiles and lanes): a cold or just-rolled-over day built them on the first
+        // visit, and a slow build hid a holiday tile from whoever came first
+        pages += await this.warmSeasonal(ceilings).catch(() => 0);
         // phase 4: the seasonal rows a kids Home shows (December's holiday films...) come from theme searches whose
         // titles need certifications too; without this the first kids Home of the season looked up ~25 of them
+        // every profile's Home season rows are kept per profile and day: build them now, so nobody's first Home of the day shows none
         if (this.cfg.jellyfinApiKey) {
           const kidsUsers = new Map<string, UserDto>();
-          for (const u of users) {
-            const p = profileFrom(u, this.cfg.kidsMaxCert);
-            if (p.isKids && !kidsUsers.has(p.maxCert ?? 'PG')) kidsUsers.set(p.maxCert ?? 'PG', u);
-          }
+          for (const u of users.slice(0, 30)) kidsUsers.set(u.Id ?? '', u);
           await Promise.all([...kidsUsers.values()].map((u) => this.seasonalRows({ id: `warm-${u.Id}`, token: this.cfg.jellyfinApiKey!, userId: u.Id ?? '', username: u.Name ?? '', profile: profileFrom(u, this.cfg.kidsMaxCert) }).then(() => void pages++).catch(() => undefined)));
         }
       } catch (e) {

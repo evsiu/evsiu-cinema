@@ -3,9 +3,11 @@
 #
 # Only tagged releases (GitHub "latest release", never a branch or a commit) are installed, and only when the app
 # image carries a valid Sigstore signature made by this repo's docker.yml workflow for a v* tag. Then:
-#   bundle → the release tag (git), app → the image digest (pinned in .env), stack recreated, app must turn healthy
-#   in 3 min, else everything goes back to the previous tag + digest by itself. Your .env and data folder are never
-#   touched except EVSIU_IMAGE / EVSIU_VERSION.
+#   bundle → the release tag (git), app → the image digest (pinned in .env), every other service → the versions that
+#   release lists (deploy/.env.example *_TAG / *_IMAGE), stack recreated, app and services must turn healthy in 3 min,
+#   else everything goes back to the previous tag, digest and service versions by itself. Your .env and data folder
+#   are never touched except EVSIU_IMAGE / EVSIU_VERSION and the *_TAG / *_IMAGE lines (KEEP_TAGS=KEY,KEY in .env
+#   keeps your own value for those keys).
 #   updater.sh             loop: check every UPDATE_EVERY_H hours, install at UPDATE_HOUR (local time)
 #   updater.sh now         check and install right away
 #   updater.sh rollback    back to the version before the last update
@@ -91,6 +93,29 @@ healthy() {
   return 1
 }
 
+# the service versions a release lists (deploy/.env.example), written into .env; KEEP_TAGS keeps the owner's own values
+tag_lines() { grep -E '^[A-Z0-9_]+_(TAG|IMAGE)=' "$1" | grep -v '^EVSIU_IMAGE=' | sed -E 's/[[:space:]]+#.*$//'; }
+sync_tags() { # sync_tags FILE
+  [ -f "$1" ] || return 0
+  tag_lines "$1" | while IFS= read -r line; do
+    k=${line%%=*}
+    case ",${KEEP_TAGS:-}," in *",$k,"*) continue ;; esac
+    [ "$(envget "$k")" = "${line#*=}" ] || { envset "$k" "${line#*=}"; log "  $k ${line#*=}"; }
+  done
+}
+
+# every container of the stack that is meant to run must be running, and healthy where it has a check
+stack_ok() {
+  i=0
+  while [ "$i" -lt "$HEALTH_TIMEOUT" ]; do
+    bad=$(docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null | awk '$1 != "setup" && $1 != "apk-fetch" && ($2 != "running" || $3 == "unhealthy" || $3 == "starting") {print $1}')
+    [ -z "$bad" ] && return 0
+    sleep 5; i=$((i + 5))
+  done
+  log "not running or not healthy: $(echo $bad)"
+  return 1
+}
+
 # every service but this one (recreating the updater mid-update would cut it off; it is recreated last)
 up_stack() {
   svcs=$(docker compose config --services 2>/dev/null | grep -vx updater | tr '\n' ' ')
@@ -105,32 +130,59 @@ install() { # install TAG
   # 1. the image, checked before anything changes
   # a release is published a few minutes before CI finishes its image: not there yet = try again later, not a failure
   registry_login
+  build=0
   if ! out=$(docker pull -q "$IMAGE:${tag#v}" 2>&1); then
     case $out in
-      # a private image refuses a pull without a working key: say so on Settings > Setup instead of "not published yet" forever
+      # a private image refuses a pull without a working key. With no key at all (a public copy), build the release here
+      # instead, like install.sh does; a key that is set but refused is something the owner must fix: say so on Settings > Setup
       *nauthorized*|*denied*|*DENIED*)
-        if [ -n "$TOKEN" ]; then d="GitHub key refused: make a new one (SELF-HOSTING.md)"; else d="Updates need your GitHub key: put it in GITHUB_TOKEN (SELF-HOSTING.md)"; fi
-        log "$tag: $d"
-        status "$cur" "$tag" false "$cur" "$tag" "$d"
-        return 1 ;;
+        if [ -n "$TOKEN" ]; then
+          d="GitHub key refused: make a new one (SELF-HOSTING.md)"
+          log "$tag: $d"
+          status "$cur" "$tag" false "$cur" "$tag" "$d"
+          return 1
+        fi
+        log "$tag: the image can't be downloaded without a GitHub key: building $tag here instead"
+        build=1 ;;
       *) log "$tag: image not published yet"; return 0 ;;
     esac
   fi
-  ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:${tag#v}" | grep "^$IMAGE@sha256:" | head -1)
-  if ! verify "$ref"; then
-    log "signature check FAILED for $ref: not installing"
-    status "$cur" "$tag" false "$cur" "$tag" "signature check failed"
-    return 1
+  if [ "$build" = 0 ]; then
+    ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:${tag#v}" | grep "^$IMAGE@sha256:" | head -1)
+    if ! verify "$ref"; then
+      log "signature check FAILED for $ref: not installing"
+      status "$cur" "$tag" false "$cur" "$tag" "signature check failed"
+      return 1
+    fi
   fi
   # 2. the bundle (compose files, setup CLI) at the release tag
   prev_ref=$(git -C "$EVSIU_BUNDLE" rev-parse HEAD)
-  gh_git -C "$EVSIU_BUNDLE" fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
+  if ! gh_git -C "$EVSIU_BUNDLE" fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"; then
+    log "$tag: couldn't download the release from GitHub"
+    status "$cur" "$tag" false "$cur" "$tag" "couldn't download the update from GitHub"
+    return 1
+  fi
   git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$tag"
+  if [ "$build" = 1 ]; then
+    # keep the running build for a rollback: the new one takes the evsiu-cinema:local name
+    case $prev_img in evsiu-cinema:local|'') docker tag evsiu-cinema:local evsiu-cinema:prev 2>/dev/null && prev_img=evsiu-cinema:prev ;; esac
+    envset EVSIU_IMAGE evsiu-cinema:local
+    if ! docker compose build -q app > "$STATUS_DIR/build.log" 2>&1; then
+      log "$tag: the build failed (see $STATUS_DIR/build.log): staying on ${cur:-this version}"
+      git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$prev_ref"
+      envset EVSIU_IMAGE "$prev_img"
+      status "$cur" "$tag" false "$cur" "$tag" "couldn't build the update here: see updater/build.log"
+      return 1
+    fi
+    ref=evsiu-cinema:local
+  fi
   echo "$prev_ref $prev_img $cur" > "$STATUS_DIR/previous"
-  # 3. switch, then make sure it came up
+  tag_lines "$ENVF" > "$STATUS_DIR/previous-tags"
+  # 3. switch (app + every service to the versions this release lists), then make sure it all came up
   envset EVSIU_IMAGE "$ref"; envset EVSIU_VERSION "$tag"
+  sync_tags "$EVSIU_BUNDLE/deploy/.env.example"
   up_stack
-  if healthy; then
+  if healthy && stack_ok; then
     docker compose --profile setup run --rm setup apply --skip "$SKIP_SETUP" > /dev/null 2>&1 || true
     log "now on $tag"
     status "$tag" "$tag" true "$cur" "$tag" ""
@@ -148,6 +200,7 @@ rollback() {
   read -r prev_ref prev_img prev_ver < "$STATUS_DIR/previous"
   git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$prev_ref"
   envset EVSIU_IMAGE "$prev_img"; envset EVSIU_VERSION "${prev_ver:-}"
+  sync_tags "$STATUS_DIR/previous-tags"
   up_stack
   healthy && log "back on ${prev_ver:-the previous version}" || log "previous version is not healthy either: check 'docker compose logs app'"
 }

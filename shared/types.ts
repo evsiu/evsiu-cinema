@@ -1417,8 +1417,6 @@ export interface CinemaSource {
   hintPlay?(titleId: string, episodeId?: string): void;
   /** resolve-ahead: the BFF searches and verifies a release for what is about to be played; nothing is fetched (live mode; the demo records it) */
   resolveAhead?(titleId: string, reason: 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list', episodeId?: string): void;
-  /** a film page has been open a few seconds: start its fetch now, so Play finds it on its way (fire and forget; the server decides) */
-  dwellFetch?(titleId: string): void;
   /** the BFF's origin when it differs from the page's (packaged TV app): the player preconnects to it on the Play dwell */
   readonly streamOrigin?: string;
 
@@ -1464,7 +1462,8 @@ export interface CinemaSource {
   /** the brand shelf's artwork (logos, season film frames); absent in sources that have none → wordmarks / procedural art */
   getBrandArt?(): Promise<BrandArt>;
   /** the in-season collections that actually have titles for this profile right now (absent: the client cannot tell and shows them all) */
-  getSeasonalFilled?(o?: { date?: string }): Promise<string[]>;
+  /** `pending`: in-season collections the server could not read yet (kept in ids; ask again shortly) */
+  getSeasonalFilled?(o?: { date?: string }): Promise<{ ids: string[]; pending: string[] }>;
   getCuratedCollection?(id: string, o?: { kind?: TitleKind; date?: string; limit?: number }): Promise<{ id: string; row: Row | null; partial?: boolean; hasMore?: boolean }>;
   remoteDevices(): Promise<RemoteDevice[]>;
   remoteCommand(deviceId: string, command: RemoteCommand, seekSec?: number): Promise<void>;

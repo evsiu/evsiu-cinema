@@ -339,8 +339,10 @@ export class LiveSource implements CinemaSource {
   getBrandArt(): Promise<BrandArt> {
     return this.call<BrandArt>('/api/brands');
   }
-  async getSeasonalFilled(o: { date?: string } = {}): Promise<string[]> {
-    return (await this.call<{ ids: string[] }>('/api/seasonal-filled', { query: { date: o.date } })).ids;
+  async getSeasonalFilled(o: { date?: string } = {}): Promise<{ ids: string[]; pending: string[] }> {
+    const r = await this.call<{ ids: string[] | null; pending?: string[] }>('/api/seasonal-filled', { query: { date: o.date } });
+    if (!Array.isArray(r.ids)) throw new Error('seasonal-filled: no answer');
+    return { ids: r.ids, pending: Array.isArray(r.pending) ? r.pending : [] };
   }
   getCuratedCollection(id: string, o: { kind?: TitleKind; date?: string; limit?: number } = {}): Promise<{ id: string; row: Row | null; partial?: boolean; hasMore?: boolean }> {
     return this.call(`/api/collections/${encodeURIComponent(id)}`, { query: { ...(o.kind ? { kind: o.kind } : {}), ...(o.date ? { date: o.date } : {}), ...(o.limit ? { limit: o.limit } : {}) } });
@@ -644,11 +646,6 @@ export class LiveSource implements CinemaSource {
   /** resolve-ahead: the server finds and verifies a release for what is about to be played; nothing is fetched. Fire and forget. */
   resolveAhead(titleId: string, reason: 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list', episodeId?: string): void {
     this.call(API.resolve, { method: 'POST', body: JSON.stringify({ titleId, reason, episodeId }), background: true }).catch(() => undefined);
-  }
-
-  /** a film page open a few seconds: start its fetch (the server decides: films only, out, not on the NAS, a few per hour). Fire and forget. */
-  dwellFetch(titleId: string): void {
-    this.call(API.request, { method: 'POST', body: JSON.stringify({ titleId, dwell: true, audioLang: requestAudioLang(this.getSettings(), titleId) }), background: true }).catch(() => undefined);
   }
 
   /**

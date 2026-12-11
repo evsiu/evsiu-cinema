@@ -53,6 +53,8 @@ export function ghostPlayer(t: PartyTitle, now: () => number = Date.now): PartyP
 // The party this tab is in, for a reload of the same tab only: kept in sessionStorage, so it is gone when the tab closes
 // or the party is left. Nothing about a party (chat, members, keys) outlives it on this device.
 const TAB_KEY = 'evsiu.party';
+/** how long after its player closes a party waits for the next one (the next episode, a TV's own player) before it ends here */
+const LEFT_AFTER_MS = 1500;
 const tab = {
   get(): PartyInvite | null {
     try {
@@ -73,6 +75,14 @@ const tab = {
 };
 // (older builds kept it in localStorage: cleared)
 remove('party.invite');
+// the saved invite only brings back a party when the player page itself was reloaded mid-party: any other start of this
+// page (a new visit, a reload while browsing) drops it, so a later Play of that title is an ordinary play
+try {
+  const nav = globalThis.performance?.getEntriesByType?.('navigation')[0] as (PerformanceEntry & { type?: string }) | undefined;
+  if (!(nav?.type === 'reload' && /^\/(play|together)\//.test(new URL(nav.name).pathname))) tab.set(null);
+} catch {
+  /* no navigation timing: keep it (the old behaviour) */
+}
 
 const idle: PartyPlayer = {
   pos: () => 0,
@@ -171,7 +181,16 @@ class PartyHub {
     // only a real move to another title is announced: the same title in another player (a TV handing the web player's
     // title to its own player, whose details fill in later) must not state its not-yet-started 0:00 as the party's spot
     if (p && this.engine && before && !sameTitle(before, p.title())) this.engine.localTitle();
+    clearTimeout(this.leftTimer);
+    // the player closed and this device went back to browsing (not on to the next episode, not into a party page): the party
+    // ends here. A later Play of the same title (Continue Watching) is an ordinary play; only Watch party starts one (Edison, 11 Dec)
+    if (!p && this.view.status !== 'off')
+      this.leftTimer = setTimeout(() => {
+        const path = globalThis.location?.pathname ?? '';
+        if (!this.player && this.view.status !== 'off' && !this.view.remote && !/^\/(play|together)\//.test(path)) this.leave();
+      }, LEFT_AFTER_MS);
   }
+  private leftTimer: ReturnType<typeof setTimeout> | undefined;
   /** where the party is, as this device sees it (a remote: its stand-in's paper clock) */
   position(): { pos: number; playing: boolean } {
     const p = this.player ?? idle;

@@ -403,8 +403,12 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     void import('../party/native').then((m) => {
       if (w.__evsiuNativeEvent !== onEvent) return; // the player closed before the module arrived
       party = m.attachNative({ session: s, source, episodeId, send: (j) => n.party?.(j), closePlayer: () => n.closePlayer?.(), nav });
+      // the player may have started (or paused) while the party module was still loading: hand that over now
+      if (early) party.progress(early.pos, early.playing);
+      early = null;
     });
   }
+  let early: { pos: number; playing: boolean } | null = null;
 
   let next: NativeEvent['next'];
   let prev: NativeEvent['prev'];
@@ -433,7 +437,12 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     if (e.type !== 'progress') crumb(`n:${e.type}`, e.type === 'error' ? `${e.code ?? ''} ${e.recover ?? ''}` : Math.round(e.positionSec));
     // the native player's faults reach the BFF log (the Fire TV has no devtools): what failed, where, live or not, and what happens next
     if (e.type === 'error' && e.audioIndex === undefined) sendClientLog('native-error', { code: e.code, message: (e.message ?? '').slice(0, 200), pos: Math.round(e.positionSec), live: !!s.live, recover: e.recover ?? null, protocol: s.protocol, quality: s.quality });
-    if (party && (e.type === 'start' || e.type === 'progress' || e.type === 'pause')) party.progress(e.positionSec, e.type !== 'pause');
+    if (withParty && (e.type === 'start' || e.type === 'progress' || e.type === 'pause' || (e.type === 'party' && e.act === 'pos' && e.playing !== undefined))) {
+      const playing = e.type === 'party' ? !!e.playing : e.type !== 'pause';
+      if (party) {
+        if (e.type !== 'party') party.progress(e.positionSec, playing);
+      } else early = { pos: e.positionSec, playing };
+    }
     switch (e.type) {
       case 'party':
         if (e.act) party?.event({ act: e.act, positionSec: e.positionSec, playing: e.playing, emoji: e.emoji });

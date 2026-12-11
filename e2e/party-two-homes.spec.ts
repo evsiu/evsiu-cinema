@@ -406,7 +406,12 @@ test('Watch party on a TV: its lobby shows the QR, a phone scans it to be the re
   await phone.getByTestId('party-join-go').click();
   await expect(phone).toHaveURL(/\/together\/remote/, { timeout: 15_000 });
   await expect(tv.getByTestId('party-host-members')).toContainText('With', { timeout: 20_000 });
-  // Start watching: the TV's own player plays it as the party
+  // Start watching: the TV's own player plays it as the party. Its party code loads late here (a slow TV), so the player's
+  // first "playing" report lands before the TV has joined the party with it: it must still reach the phone
+  await tv.route(/\/assets\/native-[\w-]+\.js/, async (r) => {
+    await new Promise((ok) => setTimeout(ok, 2500));
+    await r.continue().catch(() => undefined);
+  });
   await tv.getByTestId('party-host-start').click();
   await expect.poll(() => tv.evaluate(() => (window as unknown as { __specs: string[] }).__specs.length), { timeout: 20_000 }).toBeGreaterThan(0);
   const spec = JSON.parse(await tv.evaluate(() => (window as unknown as { __specs: string[] }).__specs.at(-1)!)) as { party?: boolean; titleId: string; startSec: number };
@@ -469,6 +474,25 @@ test('two homes, both on TVs, two phones each: one party of six, any phone contr
   await phonesA[1].getByTestId('party-input').press('Enter');
   for (const ph of [phonesA[0], ...phonesB]) await expect(ph.getByTestId('party-chat')).toContainText('six of us', { timeout: 10_000 });
   for (const tv of [tvA, tvB]) expect((await tvCommands(tv)).some((c) => c.cmd === 'line' && c.text === 'six of us')).toBe(false);
+});
+
+test('a party ends when its player is left: playing that title again later (Continue Watching) is an ordinary play', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const a = await home(browser, HOMES[0]);
+  await a.goto('/title/movie/m-meridian');
+  await a.getByTestId('title-party').click();
+  await expect(a.getByTestId('party-panel')).toBeVisible({ timeout: 30_000 });
+  // back to the title page (in the app, no reload) without pressing Leave: the party ends on this device
+  await a.goBack();
+  await expect(a).toHaveURL(/\/title\/movie\/m-meridian/);
+  await expect.poll(() => a.evaluate(() => (window as unknown as { __evsiuParty: { current: { status: string } } }).__evsiuParty.current.status), { timeout: 10_000 }).toBe('off');
+  expect(await a.evaluate(() => sessionStorage.getItem('evsiu.party'))).toBeNull();
+  // Play (or Resume) on the same title: no party, no panel
+  await a.getByTestId('title-play').click();
+  await expect(a).toHaveURL(/\/play\/m-meridian(?!.*wp=1)/);
+  await expect.poll(async () => (await video(a))?.t ?? 0, { timeout: 30_000 }).toBeGreaterThan(0.5);
+  await expect(a.getByTestId('party-panel')).toHaveCount(0);
+  expect(await a.evaluate(() => (window as unknown as { __evsiuParty: { current: { status: string } } }).__evsiuParty.current.status)).toBe('off');
 });
 
 test('a party on another relay: the join page says so, and the admin can switch this server to it', async ({ browser }) => {

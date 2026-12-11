@@ -204,7 +204,7 @@ export class CollectionsService {
 
   readonly backend: CollectionBackend<SeerrMedia> = {
     discover: (q) =>
-      this.cache.get(`col:discover:${JSON.stringify(q)}`, COLLECTION_TTL.discover, async () => {
+      this.cache.getAligned(`col:discover:${JSON.stringify(q)}`, COLLECTION_TTL.discover, async () => {
         this.lookups++;
         // two pages (40 titles): a collection or brand shelf that filters by language / votes still has a full row afterwards
         const get = (page: number) => {
@@ -273,12 +273,30 @@ export class CollectionsService {
   }
 }
 
+/**
+ * Which in-season collections the season tiles / lanes show, from each one's read: four titles or more → shown; a read that did not finish
+ * (deadline, Seerr / TMDB failing) → UNKNOWN: shown and listed as pending (asked again); a finished read under four titles → left out.
+ */
+export function classifySeasonal(ids: readonly string[], reads: readonly { n: number; partial: boolean }[]): { ids: string[]; pending: string[] } {
+  const out: string[] = [];
+  const pending: string[] = [];
+  ids.forEach((id, i) => {
+    const r = reads[i] ?? { n: 0, partial: true };
+    if (r.n >= 4) out.push(id);
+    else if (r.partial) {
+      out.push(id);
+      pending.push(id);
+    }
+  });
+  return { ids: out, pending };
+}
+
 /** the most titles one collection page lists (each planner page is 40 TMDB titles per list, so 1000 = 26 pages) */
 export const COLLECTION_PAGE_MAX = 1000;
 
 /** what the route needs from the catalog (LiveCatalog.collectionRow) */
 export interface CollectionRowSource<S> {
-  seasonalFilled?(s: S, date?: Date): Promise<string[]>;
+  seasonalFilled?(s: S, date?: Date): Promise<{ ids: string[]; pending: string[] }>;
   collectionRow(s: S, id: string, o: { kind?: MediaKind; date?: Date; limit?: number; budgetMs?: number }): Promise<{ row: Row | null; partial: boolean }>;
 }
 
@@ -299,11 +317,12 @@ export function registerCollectionRoutes<S>(app: FastifyInstance, catalog: Colle
     const n = r.row?.items.length ?? 0;
     return { id, row: r.row, partial: r.partial, hasMore: !!limit && n >= limit - 10 && limit < COLLECTION_PAGE_MAX };
   });
-  /** GET /api/seasonal-filled?date= → { ids }: the in-season collections that really have titles for this profile (the Seasonal tile, page and lanes show only these) */
+  /** GET /api/seasonal-filled?date= → { ids, pending }: the in-season collections that have titles for this profile (the Seasonal tile, page and lanes show only these); `pending` ones could not be read yet (kept in ids, ask again) */
   app.get<{ Querystring: Record<string, string> }>('/api/seasonal-filled', async (req) => {
     const s = session(req);
     const date = parseDateOverride(req.query.date, new Date());
-    return { ids: catalog.seasonalFilled ? await catalog.seasonalFilled(s, date) : null };
+    if (!catalog.seasonalFilled) return { ids: null, pending: [] };
+    return await catalog.seasonalFilled(s, date);
   });
 }
 
