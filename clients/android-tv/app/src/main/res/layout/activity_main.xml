@@ -4,6 +4,13 @@
     android:layout_height="match_parent"
     android:background="@color/bg">
 
+    <!-- native trailer previews (PreviewLayer): a SurfaceView behind the WebView, seen through the page's transparent box -->
+    <FrameLayout
+        android:id="@+id/preview_layer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
     <WebView
         android:id="@+id/web"
         android:layout_width="match_parent"

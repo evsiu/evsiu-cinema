@@ -35,6 +35,7 @@ import { Art } from './art';
 import { attachStream, needsHlsJs } from '../player/hls';
 import { inputIsTouch } from '../nav/railReveal';
 import { noteVp9Failed, previewWant, vp9DecodeFailed, type PreviewSurface } from './previewQuality';
+import { nativePreviewOn, pvHole, pvPlay, pvStop, pvVolume, type PvEvent } from '../native/nativePreview';
 
 /** the zoom the last trailer needed: a new clip starts with it already applied, so no zoom is ever seen happening */
 
@@ -133,7 +134,7 @@ function previewStatusFor(source: CinemaSource, t: TitleSummary, prebuffer = fal
   const age = hit ? Date.now() - hit.at : Infinity;
   if (hit && (hit.ready === undefined || (hit.ready ? age < 60_000 : age < 3000)) && (!prebuffer || hit.prebuffer || hit.ready === false)) return hit.p;
   const e: { p: Promise<PreviewStatus | null>; at: number; ready?: boolean; prebuffer: boolean } = { p: Promise.resolve(null), at: Date.now(), prebuffer };
-  e.p = previewWant(surface).then((w) => ask(t.kind, t.id, { prebuffer, need: w.need, vp9: w.vp9 })).then(
+  e.p = previewWant(surface).then((w) => ask(t.kind, t.id, { prebuffer, need: w.need, vp9: w.vp9, native: w.native })).then(
     (st) => ((e.ready = !!st?.ready), st),
     (err) => {
       e.ready = false;
@@ -172,7 +173,8 @@ async function resolvePreview(source: CinemaSource, t: TitleSummary, prebuffer =
 /** hover intent / settled focus: warm the caches so the decision is ready when the player is created */
 export function prefetchPreview(source: CinemaSource | null, t: TitleSummary, prebuffer = false, surface: PreviewSurface = 'full'): void {
   if (!source) return;
-  void resolvePreview(source, t, prebuffer, surface).catch(() => null);
+  // the Fire TV app plays the hero / title backdrop in its own player: warm that clip, not the page's
+  void resolvePreview(source, t, prebuffer, surface === 'full' && nativePreviewOn() ? 'native' : surface).catch(() => null);
 }
 
 // ---------- where a preview was (the title page continues from the same moment) ----------
@@ -321,7 +323,120 @@ export function TrailerPreview(props: PreviewProps) {
   cb.current = props.onPlaying;
   useEffect(() => () => cb.current?.(false), []);
   if (!mounted || !run) return null;
+  // the Fire TV / Android TV app plays the banner / backdrop trailer itself, at the screen's full resolution
+  if (!/\btile-trailer\b/.test(props.className ?? '') && nativePreviewOn()) return <NativePreviewRun key={run} {...props} active={on} />;
   return <PreviewRun key={run} {...props} active={on} />;
+}
+
+/**
+ * The app's own player behind the page (native/nativePreview.ts): the box here is empty and see-through once the app's first
+ * picture is out. Anything the app can't take (no server clip yet, a NAS trailer, a refused or failed play) falls back to the
+ * in-page preview, unchanged.
+ */
+function NativePreviewRun(props: PreviewProps) {
+  const { t, active, sound = false, volume = 60, onPlaying, onActivate, className = '', testId } = props;
+  const { source } = useApp();
+  const box = useRef<HTMLDivElement>(null);
+  const [mode, setMode] = useState<'native' | 'web'>('native');
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [gone, setGone] = useState(false);
+  const cb = useRef(onPlaying);
+  cb.current = onPlaying;
+  const handler = useRef<((e: PvEvent) => void) | null>(null);
+  const clipStart = useRef(0);
+  const phaseRef = useRef<Phase>('loading');
+  phaseRef.current = phase;
+  const level = sound ? previewLevel(volume, true) : 0;
+  const levelRef = useRef(level);
+  levelRef.current = level;
+
+  useEffect(() => {
+    let alive = true;
+    const resumeAt = previewPosition(t.id);
+    void resolvePreview(source, t, false, 'native').then(
+      (s) => {
+        if (!alive || phaseRef.current === 'out') return;
+        if (!s) return setGone(true);
+        const el = box.current;
+        if (s.kind !== 'direct' || !el) return setMode('web');
+        clipStart.current = s.startSec;
+        const on = (e: PvEvent) => {
+          if (!alive || handler.current !== on) return;
+          if (e.type === 'frame') {
+            pvHole(box.current);
+            box.current?.parentElement?.classList.add('npv-host', 'npv-shown');
+            setPhase('on');
+            debug('native preview on screen', { title: t.title, height: s.height, codec: s.codec });
+            return;
+          }
+          if (typeof e.pos === 'number') notePosition(t.id, clipStart.current + e.pos);
+          if (e.type === 'error') {
+            debug('native preview failed — the page plays it', { title: t.title, code: e.code });
+            pvHole(null);
+            box.current?.parentElement?.classList.remove('npv-shown');
+            setMode('web');
+          } else if (e.type === 'ended') setPhase('out');
+        };
+        handler.current = on;
+        box.current?.parentElement?.classList.add('npv-host');
+        const from = resumeAt !== undefined && resumeAt > s.startSec ? resumeAt - s.startSec : 0;
+        if (!pvPlay(s.url, el, { bars: s.bars, volume: levelRef.current, startSec: from < s.clipSec - 5 ? from : 0 }, on)) setMode('web');
+      },
+      () => alive && setGone(true),
+    );
+    return () => {
+      alive = false;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!active) setPhase('out');
+  }, [active]);
+  // the page scrolled: the picture behind it can't follow the box, so the preview leaves
+  useEffect(() => {
+    if (phase !== 'on') return;
+    const y0 = window.scrollY;
+    const onScroll = () => Math.abs(window.scrollY - y0) > 8 && setPhase('out');
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [phase]);
+  useEffect(() => {
+    if (mode === 'native') pvVolume(level);
+  }, [level, mode]);
+  useEffect(() => {
+    if (mode !== 'native') return;
+    cb.current?.(phase === 'on');
+    if (phase !== 'out') return;
+    // the artwork fades back over the picture first, then the app stops the clip
+    box.current?.parentElement?.classList.remove('npv-shown');
+    pvVolume(0);
+    const k = setTimeout(() => {
+      pvHole(null);
+      if (handler.current) pvStop(handler.current);
+      setGone(true);
+    }, 500);
+    return () => clearTimeout(k);
+  }, [phase, mode]);
+  // leaving at once (route change, a new title): nothing may keep playing or keep the page see-through
+  useLayoutEffect(() => {
+    const host = box.current?.parentElement;
+    return () => {
+      const h = handler.current;
+      handler.current = null;
+      host?.classList.remove('npv-host', 'npv-shown');
+      pvHole(null);
+      if (h) pvStop(h);
+      cb.current?.(false);
+    };
+  }, []);
+
+  if (mode === 'web') return <PreviewRun {...props} />;
+  if (gone) return null;
+  return (
+    <div ref={box} className={`trailer-preview ${className} tp-native tp-${phase}`} aria-hidden="true" data-testid={testId} data-phase={phase} data-kind="native">
+      <div className="tp-shield" onClick={onActivate} data-testid={testId ? `${testId}-shield` : undefined} />
+    </div>
+  );
 }
 
 function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundBlocked, onActivate, className = '', testId }: PreviewProps) {
