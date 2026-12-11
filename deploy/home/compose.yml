@@ -258,6 +258,9 @@ services:
       TZ: ${TZ:-UTC}
       SERVER_NAME: ${SERVER_NAME:-evsiu}
       PUBLIC_URL: ${PUBLIC_URL:-}
+      # watch party with other homes: every home in a party uses the same relay (relay/README.md); KLIPY key = GIF search in party chat
+      PARTY_RELAY_URL: ${PARTY_RELAY_URL:-}
+      KLIPY_API_KEY: ${KLIPY_API_KEY:-}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
       LAN_CIDRS: ${LAN_CIDRS:-192.168.0.0/16,10.0.0.0/8,172.16.0.0/12}
       TRUSTED_PROXIES: 127.0.0.0/8,172.16.0.0/12

@@ -154,4 +154,12 @@ describe('fields', () => {
     expect(hint(SETUP_FIELDS.get('RADARR_API_KEY')!, SECRET)).toBe('6789');
     expect(cleanValue(SETUP_FIELDS.get('SEERR_URL')!, ' http://seerr:5055/ ')).toBe('http://seerr:5055');
   });
+  it('watch-party relay: a wss address only (the same relay as the homes you watch with), KLIPY key is a secret', () => {
+    const relay = SETUP_FIELDS.get('PARTY_RELAY_URL')!;
+    expect(cleanValue(relay, 'wss://party-relay.example.workers.dev/')).toBe('wss://party-relay.example.workers.dev');
+    expect(() => cleanValue(relay, 'https://party-relay.example.workers.dev')).toThrow(/wss:\/\//);
+    expect(() => cleanValue(relay, 'wss://relay.example/?room=x')).toThrow(/nothing after/);
+    expect(SETUP_FIELDS.get('KLIPY_API_KEY')!.kind).toBe('secret');
+    expect(() => cleanValue(SETUP_FIELDS.get('SEERR_URL')!, 'wss://seerr')).toThrow(/http/);
+  });
 });

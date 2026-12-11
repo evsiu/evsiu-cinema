@@ -13,6 +13,7 @@ import { reauth } from './app/reauth';
 import { SubtileHost } from './components/SubtileHost';
 import { FocusBeam } from './fx/Libs';
 import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
+import { webOsDoubleBackExit, webOsExit } from './native/webos';
 import { commitRoute, installPositionMemory, prepareRoute, resetPositions } from './nav/restore';
 import { PartyPage, ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
@@ -171,7 +172,8 @@ function Shell() {
       if (e.repeat) return;
       if (runBackStack()) return;
       if (sidebar.isOpen()) return sidebar.close();
-      if (loc.pathname === '/profiles') return;
+      // the LG app: Back on the profile picker leaves the app (the Android TV app does the same natively)
+      if (loc.pathname === '/profiles') return void webOsExit();
       if (loc.pathname.startsWith('/profiles/') || loc.pathname.startsWith('/invite')) {
         if (window.history.length > 1) nav(-1);
         else nav('/profiles');
@@ -186,6 +188,7 @@ function Shell() {
       const top = TOP_LEVEL.includes(loc.pathname) || brandPage;
       const phone = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
       if (top) {
+        if (webOsDoubleBackExit()) return;
         // TV: the top bar is the navigation; Back on a top-level page returns to Home (Home itself lets the app handle Back)
         if (!phone && document.documentElement.classList.contains('layout-tv') && loc.pathname !== '/') nav('/');
         return;

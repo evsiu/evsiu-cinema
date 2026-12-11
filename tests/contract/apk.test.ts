@@ -30,12 +30,14 @@ afterAll(async () => {
 });
 
 describe('/get/* through buildApp', () => {
-  it('/get/firetv and /get/android → 302 → the newest APK, served as an Android package', async () => {
+  it('/get/firetv, /get/android and /get/googletv → 302 → the newest APK, served as an Android package', async () => {
     let r = await app.inject({ url: '/get/firetv' });
     expect(r.statusCode).toBe(302);
     expect(r.headers.location).toBe('/get/evsiu-cinema-0.2.0.apk');
     expect(r.headers['cache-control']).toBe('no-store');
     r = await app.inject({ url: '/get/android' });
+    expect(r.headers.location).toBe('/get/evsiu-cinema-0.2.0.apk');
+    r = await app.inject({ url: '/get/googletv' });
     expect(r.headers.location).toBe('/get/evsiu-cinema-0.2.0.apk');
     r = await app.inject({ url: '/get/evsiu-cinema-0.2.0.apk' });
     expect(r.statusCode).toBe(200);

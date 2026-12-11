@@ -25,7 +25,7 @@
 import { DWELL_POLL_MS } from './focusDwell';
 import { constrainedNetwork } from '../app/netinfo';
 import { pageVolumeControl, previewLevel, soundTogglePatch, TV_VOLUME_SCALE } from './previewGain';
-import { detectBars, fillTransform } from '../../../shared/letterbox';
+import { detectBars, fillTransform, type Bars } from '../../../shared/letterbox';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../../../shared/types';
 import { useApp } from '../app/context';
@@ -34,11 +34,11 @@ import { PLAYER_VOLUME_KEY, playbackVolume, resolvePreviewVolume } from '../../.
 import { Art } from './art';
 import { attachStream, needsHlsJs } from '../player/hls';
 import { inputIsTouch } from '../nav/railReveal';
-import { noteVp9Failed, previewWant, type PreviewSurface } from './previewQuality';
+import { noteVp9Failed, previewWant, vp9DecodeFailed, type PreviewSurface } from './previewQuality';
 
 /** the zoom the last trailer needed: a new clip starts with it already applied, so no zoom is ever seen happening */
 
-export type PreviewSrc = { kind: 'file'; url: string } | { kind: 'local' } | { kind: 'direct'; url: string; startSec: number; height: number; clipSec: number; codec?: 'avc1' | 'vp09' } | { kind: 'youtube'; key: string };
+export type PreviewSrc = { kind: 'file'; url: string } | { kind: 'local' } | { kind: 'direct'; url: string; startSec: number; height: number; clipSec: number; codec?: 'avc1' | 'vp09'; bars?: Bars } | { kind: 'youtube'; key: string };
 
 // ---------- timing (ms unless noted) ----------
 /** a pointer resting this long on a card starts fetching its preview status */
@@ -96,6 +96,8 @@ function youtubeAllowed(): boolean {
   if (nativeTv()) return false;
   return !lite() || androidWebView();
 }
+/** an engine whose <video> frames can't be drawn onto a canvas (Android web views: the frame lives in a GPU-only image) */
+const noFrameRead = (): boolean => nativeTv() || (typeof navigator !== 'undefined' && /; wv\)/.test(navigator.userAgent));
 /** the Fire TV / Android TV app's WebView (the app adds `native-tv` to <html>; the UA names Fire TV models "AFT…") */
 const nativeTv = (): boolean => typeof document !== 'undefined' && (document.documentElement.classList.contains('native-tv') || /AFT\w|evsiuCinemaTV/.test(navigator.userAgent));
 export { TV_VOLUME_SCALE, previewLevel };
@@ -158,7 +160,7 @@ async function resolvePreview(source: CinemaSource, t: TitleSummary, prebuffer =
   if (st) {
     if (st.kind === 'local') return { kind: 'local' };
     if (st.kind === 'none') return null;
-    if (st.ready && st.url) return { kind: 'direct', url: st.url, startSec: st.startSec ?? 0, height: st.height ?? 0, clipSec: st.clipSec ?? 60, codec: st.codec };
+    if (st.ready && st.url) return { kind: 'direct', url: st.url, startSec: st.startSec ?? 0, height: st.height ?? 0, clipSec: st.clipSec ?? 60, codec: st.codec, bars: st.bars };
   }
   // not ready on the server (or an older server / the mock): the trailer itself
   const tr = await trailerFor(source, t);
@@ -187,9 +189,25 @@ const notePosition = (id: string, pos: number) => {
 };
 
 // ---------- YouTube IFrame API (fallback only; loaded on first use) ----------
-type YTPlayer = { mute(): void; unMute(): void; isMuted?(): boolean; setVolume?(v: number): void; playVideo(): void; getCurrentTime(): number; getDuration(): number; destroy(): void; getIframe?(): HTMLIFrameElement };
+type YTPlayer = { unloadModule?(m: string): void; setOption?(m: string, k: string, v: unknown): void; mute(): void; unMute(): void; isMuted?(): boolean; setVolume?(v: number): void; playVideo(): void; getCurrentTime(): number; getDuration(): number; destroy(): void; getIframe?(): HTMLIFrameElement };
 type YTNs = { Player: new (el: HTMLElement, o: unknown) => YTPlayer; PlayerState: { PLAYING: number; PAUSED: number; ENDED: number; BUFFERING: number } };
 let ytLoad: Promise<YTNs> | null = null;
+/** previews never show subtitles (Edison, 10 Dec): a muted YouTube embed turns captions on by itself, cc_load_policy=0 or not */
+function noCaptions(p: YTPlayer): void {
+  try {
+    p.setOption?.('captions', 'track', {});
+    p.unloadModule?.('captions');
+    p.unloadModule?.('cc');
+  } catch {
+    /* an older player: nothing to turn off */
+  }
+}
+/** and none from the clip either: a caption track carried in the stream (Safari shows in-band captions by itself) is switched off */
+export function noTextTracks(v: HTMLVideoElement | null): void {
+  const tt = v?.textTracks;
+  if (!tt) return;
+  for (let i = 0; i < tt.length; i++) if (tt[i]!.mode !== 'disabled') tt[i]!.mode = 'disabled';
+}
 function loadYouTubeApi(): Promise<YTNs> {
   const w = window as unknown as { YT?: YTNs & { loaded?: number }; onYouTubeIframeAPIReady?: () => void };
   if (w.YT?.Player) return Promise.resolve(w.YT);
@@ -558,6 +576,15 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     v.setAttribute('webkit-playsinline', '');
     v.setAttribute('x-webkit-airplay', 'deny');
     (v as HTMLVideoElement & { disableRemotePlayback?: boolean }).disableRemotePlayback = true;
+    // in-band captions can appear after the metadata (HLS, Safari): off as each one arrives
+    const tt = v.textTracks as TextTrackList | undefined;
+    const off = () => noTextTracks(v);
+    tt?.addEventListener?.('addtrack', off);
+    tt?.addEventListener?.('change', off);
+    return () => {
+      tt?.removeEventListener?.('addtrack', off);
+      tt?.removeEventListener?.('change', off);
+    };
   }, [src]);
   /** reveal on the first decoded frame: `playing`, then a painted frame (rVFC) or the clock moving */
   // ...but not before the letterbox check has had its say (a picture shown first and zoomed a moment later is a visible jump);
@@ -571,9 +598,10 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
       if (Date.now() - fitWait.current < 900) { setTimeout(() => video.current && !video.current.paused && fitFrame() === undefined && reveal(), 120); return; }
     }
     if (!fitOk.current && video.current) video.current.style.transform = ''; // unchecked after the wait: plain, never guessed
-    // the check took a moment while the clip ran unseen: start the shown preview from its first second, not mid-clip
+    // the check took a moment while the clip ran unseen: start the shown preview from its first second, not mid-clip (only
+    // then: a seek flushes the decoder, a visible hitch on the Fire TV)
     const vv = video.current;
-    if (vv && !startedOver.current && resumeAt.current === undefined && vv.currentTime > 0.15 && vv.currentTime < 4) { try { vv.currentTime = 0; } catch { /* not seekable */ } }
+    if (vv && fitWait.current && !startedOver.current && resumeAt.current === undefined && vv.currentTime > 0.15 && vv.currentTime < 4) { try { vv.currentTime = 0; } catch { /* not seekable */ } }
     startedOver.current = true;
     setPhase((p) => (p === 'loading' || p === 'hidden' ? 'on' : p));
   };
@@ -582,6 +610,19 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
   const fitFrame = (): void => {
     const v = video.current;
     if (!v || !v.videoWidth || fitOk.current) return;
+    const aspect = v.clientWidth && v.clientHeight ? v.clientWidth / v.clientHeight : undefined;
+    // the server measured this trailer's bars: no frame read at all
+    if (src?.kind === 'direct' && src.bars) {
+      v.style.transform = fillTransform(src.bars, aspect, v.videoWidth / v.videoHeight) ?? '';
+      fitOk.current = true;
+      return;
+    }
+    // the Fire TV / Android TV web view can't read a video frame onto a canvas (each try is a failed GPU copy and a stall,
+    // logcat 10 Dec): shown plain until the server has measured the bars (its next answer carries them)
+    if (noFrameRead()) {
+      fitOk.current = true;
+      return;
+    }
     try {
       const c = (fitCanvas ??= document.createElement('canvas'));
       c.width = 64;
@@ -617,6 +658,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     if (len && isFinite(len) && len > END_FADE_S * 2 && len - v.currentTime < END_FADE_S) out();
   };
   const onMeta = () => {
+    noTextTracks(video.current);
     fitDone.current = 0; // a new clip: look for its bars again
     fitOk.current = false;
     fitWait.current = 0;
@@ -635,9 +677,9 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
   };
   const buffering = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(buffering.current), []);
-  const onVideoError = () => {
+  const onVideoError = (e?: { currentTarget: HTMLVideoElement }) => {
     // a VP9 clip this engine said it plays but can't: H.264 from now on (this device), and this run asks again at once
-    if (src?.kind === 'direct' && src.codec === 'vp09') {
+    if (src?.kind === 'direct' && src.codec === 'vp09' && vp9DecodeFailed(e?.currentTarget)) {
       debug('VP9 clip failed — H.264 from now on', { title: t.title });
       noteVp9Failed();
       statusCache.clear();
@@ -691,6 +733,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
                 f.setAttribute('allow', 'autoplay; encrypted-media');
                 if (box.current) cover(box.current, f);
               }
+              noCaptions(e.target);
               e.target.mute();
               e.target.playVideo();
             },
@@ -698,6 +741,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
               if (e.data === YT.PlayerState.PLAYING) {
                 if (!playing) {
                   playing = true;
+                  noCaptions(p); // the captions module loads with the video: off again once it plays
                   let cur = startS;
                   try {
                     cur = p.getCurrentTime();

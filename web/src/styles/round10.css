@@ -178,6 +178,57 @@ html.kbd .vol-track-wrap.is-focused {
   top: max(1rem, env(safe-area-inset-top));
   right: 1rem;
 }
+.trailer-video {
+  min-height: 0;
+  object-fit: contain;
+  background: #000;
+}
+.trailer-none {
+  margin: auto;
+  color: rgba(255, 255, 255, 0.7);
+  font-weight: 300;
+}
+/* TV: a quiet bar over the bottom of the picture (time, back 10, play/pause, forward 10, Close); fades while playing */
+.trailer-tvbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 3rem 4rem 2.5rem;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.6));
+  transition: opacity 0.35s ease;
+}
+.trailer-overlay.quiet .trailer-tvbar {
+  opacity: 0;
+}
+.trailer-time {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  color: rgba(255, 255, 255, 0.85);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.95rem;
+}
+.trailer-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+}
+.trailer-track > span {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transform-origin: left;
+}
+.trailer-keys {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1rem;
+}
 
 /* the player's second row (speed, sleep, cast, PiP, stream info …): hidden until "More" */
 .vp-more-row {
@@ -276,4 +327,8 @@ html.kbd .vp-more-row .vp-btn.is-focused::after {
 }
 .episode-tile:has(.ep-soon) .card-art {
   filter: saturate(0.55) brightness(0.8);
+}
+.trailer-keys .btn[data-focused='true'] {
+  background: rgba(255, 255, 255, 0.92);
+  color: #000;
 }

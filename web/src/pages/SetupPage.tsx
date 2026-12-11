@@ -22,7 +22,7 @@ type Api = {
   setupUpdates: (auto: boolean) => Promise<Updates>;
 };
 
-const complete = (g: Group) => g.fields.every((f) => f.set || f.env === 'NNTP_PORT' || f.env === 'NTFY_TOKEN');
+const complete = (g: Group) => g.fields.every((f) => f.set || f.env === 'NNTP_PORT' || f.env === 'NTFY_TOKEN' || f.env === 'KLIPY_API_KEY');
 const anySet = (g: Group) => g.fields.some((f) => f.set);
 
 export function SetupPage() {

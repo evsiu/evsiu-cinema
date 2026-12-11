@@ -1,8 +1,9 @@
 // Capability detection: MediaCapabilities.decodingInfo (codec + HDR transfer/gamut) with canPlayType fallbacks and
 // Tizen hints. Produces ProbeResults → capsFromProbe (pure, unit-tested in tests/unit/quality.test.ts).
-import { capsFromProbe, classifyClient, type MediaCaps, type ProbeResults } from '../../../shared/quality/caps';
+import { capsFromProbe, classifyClient, isWebOsUa, webOsCaps, type MediaCaps, type ProbeResults } from '../../../shared/quality/caps';
 import { nativeCaps } from '../native/bridge';
 import { hdrDirect, uhdCapable } from './display';
+import { applyTvSound } from './tvSound';
 
 let detected: MediaCaps | null = null;
 
@@ -44,10 +45,10 @@ export async function detectCaps(): Promise<MediaCaps> {
   // every play (the shell caches them and measures again after an HDMI change or a Soundbar audio change)
   const nc = nativeCaps();
   if (nc) return (detected = nc);
-  if (detected) return detected;
+  if (detected) return applyTvSound(detected);
   detected = await probeBrowser();
   (window as unknown as { __evsiuCaps: MediaCaps }).__evsiuCaps = detected;
-  return detected;
+  return applyTvSound(detected);
 }
 
 let webEngine: Promise<MediaCaps> | null = null;
@@ -146,6 +147,8 @@ async function probeBrowser(): Promise<MediaCaps> {
     ethernet: tizenNet === 3 || conn?.type === 'ethernet' ? true : undefined,
   };
   detected = capsFromProbe(cls, probe);
+  // LG webOS: the TV decodes / passes Dolby itself and reports a 1920-px screen (shared/quality/caps.ts webOsCaps)
+  if (isWebOsUa(navigator.userAgent)) detected = webOsCaps(detected, { supported4k: u.some((x) => x.supported), hevcMain10: hevc10, ac3, eac3 });
   // iPhone / iPad (iPadOS reports a Mac with a touch screen)
   if (cls === 'apple' && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))) detected = { ...detected, handheld: true };
   // iPhone: HEVC (a remux or a transcode) ended in MEDIA_ERR_SRC_NOT_SUPPORTED; the NAS transcodes to H.264 (QSV) instead, 1080p at most
@@ -187,5 +190,6 @@ export function currentCaps(): MediaCaps {
   const nc = nativeCaps();
   if (nc) return nc;
   const c = detected ?? capsFromProbe('generic', { h264: true, aac: true });
-  return memAudioOff || platformAudioOff() ? withoutPlatformAudio(c) : c;
+  // LG / Samsung: the Soundbar audio choice in Settings > This TV (quality/tvSound.ts)
+  return applyTvSound(memAudioOff || platformAudioOff() ? withoutPlatformAudio(c) : c);
 }

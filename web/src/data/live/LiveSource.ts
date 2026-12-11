@@ -22,7 +22,7 @@ import type { AdInfo } from '../../../../shared/types';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from '../../../../shared/sports';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type {
-  AdminProfile, TrailerRef, PreviewStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, ClearMediaView, ManageView, ManageDeleteView, BreakSpanView, BreakSummaryView, RecordingsData, RedeemInput, RemoteCommand,
+  AdminProfile, TrailerRef, PreviewStatus, YouTubeVideoStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, ClearMediaView, ManageView, ManageDeleteView, BreakSpanView, BreakSummaryView, RecordingsData, RedeemInput, RemoteCommand,
   RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether,
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
@@ -372,9 +372,15 @@ export class LiveSource implements CinemaSource {
     return r?.trailer ?? null;
   }
   /** round 11: the server-direct preview clip (ready → a plain <video> on its URL; asking kicks its resolution) */
-  async getPreviewStatus(kind: TitleKind, id: string, opts: { prebuffer?: boolean; need?: number; vp9?: number } = {}): Promise<PreviewStatus | null> {
-    const query = { prebuffer: opts.prebuffer ? '1' : undefined, h: opts.need ? String(opts.need) : undefined, v: opts.need ? String(opts.vp9 ?? 0) : undefined };
+  async getPreviewStatus(kind: TitleKind, id: string, opts: { prebuffer?: boolean; need?: number; vp9?: number; native?: boolean } = {}): Promise<PreviewStatus | null> {
+    const query = { prebuffer: opts.prebuffer ? '1' : undefined, h: opts.need ? String(opts.need) : undefined, v: opts.need ? String(opts.vp9 ?? 0) : undefined, n: opts.native ? '1' : undefined };
     const r = await this.call<PreviewStatus>(`/api/preview/${kind}/${encodeURIComponent(id)}/status`, { query, background: true });
+    if (!r || typeof r.ready !== 'boolean') return null;
+    return r.url ? { ...r, url: this.base + r.url } : r;
+  }
+  async getVideoStatus(ytKey: string, opts: { need?: number; vp9?: number } = {}): Promise<YouTubeVideoStatus | null> {
+    const query = { h: opts.need ? String(opts.need) : undefined, v: opts.need ? String(opts.vp9 ?? 0) : undefined };
+    const r = await this.call<YouTubeVideoStatus>(`/api/yt/${encodeURIComponent(ytKey)}/status`, { query, background: true }).catch(() => null);
     if (!r || typeof r.ready !== 'boolean') return null;
     return r.url ? { ...r, url: this.base + r.url } : r;
   }

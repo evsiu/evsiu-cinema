@@ -16,6 +16,8 @@
 //                Channel up / down 427 428 PageUp PageDown     zap (Live)
 //   BACK         closes menus first (More, panel, strip), then hides a visible bar while playing, then leaves (Player.tsx back handler)
 
+import { WEBOS_KEYS } from '../nav/keys';
+
 export type PKey = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'playpause' | 'play' | 'pause' | 'ff' | 'rew' | 'menu' | 'chup' | 'chdown' | null;
 export type Zone = 'scrub' | 'btns' | 'more' | 'vol' | 'strip' | 'panel' | 'card' | 'live' | 'modal' | 'other' | 'none';
 export type Menu = 'none' | 'more' | 'strip' | 'panel';
@@ -43,11 +45,16 @@ const ANDROID: Record<number, PKey> = {
 /** the arrow keyCodes of every desktop / WebView (the arrows are 37..40 whatever the `key` says) */
 const ARROW_CODE: Record<number, PKey> = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
 
-export function classifyKey(e: { key?: string; keyCode?: number }): PKey {
+/** LG webOS remote (Magic Remote / the basic remote's media keys): Play 415, Pause 19, Stop 413, Rewind 412, Fast-forward 417, Back 461 */
+const WEBOS: Record<number, PKey> = { 19: 'pause', 413: 'pause', 415: 'play', 412: 'rew', 417: 'ff', 461: 'back' };
+
+export function classifyKey(e: { key?: string; keyCode?: number }, webos = WEBOS_KEYS): PKey {
   const code = e.keyCode ?? 0;
   const arrow = ARROW_CODE[code];
   if (arrow) return arrow;
   const k = e.key ?? '';
+  // webOS first: its Pause key is keyCode 19 (Android's DPAD_UP) and Stop is 413, whatever name the engine gives them
+  if (webos && WEBOS[code]) return WEBOS[code];
   if (k && k !== 'Unidentified') {
     // Tizen sends keyCode 19 with key 'MediaPause'; 'Pause' is the same key on a keyboard
     if (k === 'Pause') return 'pause';
