@@ -159,8 +159,17 @@ def client():
 
 
 def sh(*args, timeout=60):
-    r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
-    return r.returncode, (r.stdout + r.stderr).strip()
+    # TrueNAS can refuse to start a program for a moment (OSError ENOSYS seen right after an app upgrade): retry
+    for attempt in range(6):
+        try:
+            r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+            return r.returncode, (r.stdout + r.stderr).strip()
+        except OSError as e:
+            err = e
+            time.sleep(10)
+        except subprocess.TimeoutExpired:
+            return 124, 'timed out'
+    return 127, f'could not run {args[0]}: {err}'
 
 
 def container_of(app, svc):
@@ -207,7 +216,9 @@ def playing():
                         who.append(f"{s.get('UserName', '?')} on {s.get('DeviceName', '?')}")
         except Exception as e:  # Jellyfin down = nobody can be watching through it, but say so
             log(f'  (Jellyfin sessions unreadable: {e})')
-    _, out = sh('docker', 'logs', '--since', '3m', 'evsiu-cinema', timeout=30)
+    code, out = sh('docker', 'logs', '--since', '3m', 'evsiu-cinema', timeout=30)
+    if code == 127:
+        who.append('unknown (docker did not run)')
     n = len(re.findall(r'/api/(stream|livehls|audiohls|hls)/', out))
     if n:
         who.append(f'{n} app stream requests in the last 3 min')
