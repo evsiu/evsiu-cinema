@@ -379,9 +379,21 @@ interface Pool {
   unresolved: string[];
   /** the order titles were first answered in (library and obtainable apart): a later page never re-ranks what an earlier page showed */
   shown?: { lib: Map<string, number>; remote: Map<string, number> };
+  /** per filter set: the order its pages were shown in */
+  pageOrder?: Map<string, Map<string, number>>;
 }
 
 /** what was answered before keeps its place, in that order; titles read since come after, in their own (score) order */
+/** the shown-order map of one filter set of a pool's query (kind, where, sort, genre, decade, score) */
+function pagesShown(pool: Pool, q: SearchQuery): Map<string, number> {
+  const k = JSON.stringify([q.kind ?? 'all', q.where ?? 'all', q.sort ?? 'relevance', q.genre ?? '', q.decade ?? '', q.minScore ?? '', q.pageSize ?? '']);
+  const all = (pool.pageOrder ??= new Map());
+  if ((q.page ?? 1) <= 1) all.delete(k);
+  let m = all.get(k);
+  if (!m) all.set(k, (m = new Map()));
+  return m;
+}
+
 function keepOrder<T extends { doc: { id: string } }>(hits: T[], seen: Map<string, number>): T[] {
   const out = [...hits].sort((a, b) => (seen.get(a.doc.id) ?? Infinity) - (seen.get(b.doc.id) ?? Infinity));
   for (const h of out) if (!seen.has(h.doc.id)) seen.set(h.doc.id, seen.size);
@@ -1182,7 +1194,7 @@ export class SearchService {
         // only for a country's titles: across all of TMDB it lifted every high-rated series over the films ("action comedy": Rick and Morty over Rush Hour)
         const liked = i.origins.length && t.votes !== undefined && t.votes >= 50 && t.score ? 0.7 * Math.max(-1.5, Math.min(1.5, t.score - 7)) : 0;
         const known = t.votes !== undefined ? 3 + Math.log10(1 + t.votes) + 0.6 * Math.log10(1 + pop) + liked : 10 - pos / 50;
-        const sc = i.sort === 'score' ? (t.score ?? 0) : i.sort === 'newest' ? t.year + Math.min(0.9, pop / 1000) : svc ? 10 - (e.rank ?? e.order) / 1000 : by?.type === 'person' || by?.type === 'entity' ? 10 - e.order / 1000 : known;
+        const sc = i.sort === 'score' ? (t.score ?? 0) : i.sort === 'newest' ? t.year + Math.min(0.9, pop / 1000) : svc ? 10 - (e.rank ?? e.order) / 1000 : by?.type === 'person' || (by?.type === 'entity' && by.entity.ordered) ? 10 - e.order / 1000 : known;
         remote.push({ doc: docFromSummary(t), score: 100 + sc + (i.preferKind === t.kind ? 50 : 0) + (e.b && !i.sort ? 20 : 0) - n * 1e-6, fields: ['genres'], themes: [] });
       }
       remote.sort((a, b) => b.score - a.score);
@@ -1199,13 +1211,15 @@ export class SearchService {
     libHits.sort((a, b) => b.score - a.score);
     let libOrdered = libHits;
     if (pool) {
+      // page 1 is a fresh look (what later reads added may lead now); later pages keep what it showed
+      if (page === 1) pool.shown = undefined;
       const shown = (pool.shown ??= { lib: new Map(), remote: new Map() });
       libOrdered = keepOrder(libHits, shown.lib);
       remote = keepOrder(remote, shown.remote);
     }
     const c = catalogueSize(pool);
     const pg = buildSearchPage({
-      query: { ...q, page, pageSize }, text, themes: [], libHits: libOrdered, remoteHits: remote, people: [], upstreamMore: !!pool?.sources.some((x) => !x.done),
+      query: { ...q, page, pageSize }, text, themes: [], libHits: libOrdered, remoteHits: remote, people: [], upstreamMore: !!pool?.sources.some((x) => !x.done), ...(pool ? { shown: pagesShown(pool, { ...q, page, pageSize }) } : {}),
       ...(c ? { upstreamTotal: c.total, upstreamMovies: c.movies, upstreamShows: c.shows, upstreamCapped: c.capped, confirmed: this.p.confirmed?.(remote.map((h) => h.doc.ref)) } : {}),
       kids: s.profile.isKids, isNatural: true, mixed: svc,
       // a word that names series ("kdrama", "dizi"): every series first, the library's ones leading, films after them
@@ -1313,7 +1327,8 @@ export class SearchService {
     const sp = this.p.spelling;
     // the library's own "did you mean" (a word no library title has) only when the words found next to nothing
     const quiet = (pg: SearchPage): SearchPage => (pg.didYouMean && pg.total >= 3 ? { ...pg, didYouMean: undefined } : pg);
-    if (!sp || q.theme || q.exact || text.length < 3 || matchEntity(text)) return quiet(await this.searchOnce(s, q));
+    // (a theme named by its own name or alias is no typo: "time travel" is the time-travel theme, never a film called "Time travels")
+    if (!sp || q.theme || q.exact || text.length < 3 || matchEntity(text) || THEMES.some((t) => namesTheme(t, text))) return quiet(await this.searchOnce(s, q));
     await span('spell.ready', () => sp.ready());
     const fix = sp.dict.correct(text);
     // (the guess shows in Server-Timing: the PC probes read why a spelling was or was not used)
@@ -1561,6 +1576,18 @@ export class SearchService {
     // titles no word matched: only those a data-backed list returned (a fuzzy text lookup alone is not a match)
     const rest: Hit[] = remoteDocs.filter((d) => !matched.has(d.id) && (qual.has(d.id) || ((trusted.has(d.id) || side.has(d.id)) && !entity))).map((d) => ({ doc: d, score: 1 - (order.get(d.id) ?? 0) / Math.max(1, remoteDocs.length) / 2, fields: ['title'], themes: [...(pool?.titles.get(d.id)?.themes ?? [])] }));
     for (const h of [...remoteHits, ...rest]) if (lead.has(h.doc.id)) h.score += 100; // a studio's / keyword's / person's catalogue the person typed leads
+    // a network or studio by name ("bbc", "pixar"): its best-known titles first (Sherlock, Doctor Who), not the order its page interleaves its
+    // channels in, nor a little-known special that has the name in its title ("How the BBC Began"); a franchise keeps its release order
+    if (entity && !entity.service && !entity.ordered) {
+      for (const h of [...remoteHits, ...rest]) {
+        if (!lead.has(h.doc.id)) continue;
+        const t = pool?.titles.get(h.doc.id)?.t;
+        const votes = h.doc.ref.votes ?? t?.votes;
+        const pop = h.doc.popularity ?? t?.popularity ?? 0;
+        const known = votes !== undefined ? 3 + Math.log10(1 + votes) + 0.6 * Math.log10(1 + pop) : Math.log10(1 + pop);
+        h.score = 100 + Math.min(0.99, known / 12);
+      }
+    }
     // a named studio ("studio ghibli"): a little-known title only Wikidata lists (a new short) after the brand's own catalogue
     if (entity) {
       for (const h of [...remoteHits, ...rest]) {
@@ -1648,7 +1675,10 @@ export class SearchService {
     // (a title TMDB itself answers the words with, Cobra Kai for "karate kid", stays)
     const exactWell = !theme && !entity && !!ft && allHits.some((h) => exact(h.doc) && (h.doc.library || (h.doc.popularity ?? 0) >= 5 || (h.doc.ref.votes ?? 0) >= 2000));
     void span(`hits.side${side.size}.trusted${trusted.size}.rest${rest.length}.ew${exactWell ? 1 : 0}`, async () => undefined);
-    const strongExact = allHits.some((h) => exact(h.doc) && (h.doc.library || (h.doc.ref.votes ?? 0) >= 5000));
+    // (a theme's word counts only a title of exactly that name: The Vampire Diaries, the best-known title holding "vampire", stands in for an
+    // obscure film called Vampire in a word search, but must not pull every "... Vampire ..." title ahead of the theme's Twilight)
+    const exactNamed = (d: SearchDoc) => wholeTheme ? exactName(d) && twinOk(d) : exact(d);
+    const strongExact = allHits.some((h) => exactNamed(h.doc) && (h.doc.library || (h.doc.ref.votes ?? 0) >= 5000));
     const qws = queryTerms(text);
     const titleHolds = (d: SearchDoc) => { const w = new Set(words(`${d.title} ${d.originalTitle ?? ''}`)); return qws.length > 0 && qws.every((x) => w.has(x)); };
     // a side list's answer stays only beside a well-known exact title (Cobra Kai for "karate kid")
@@ -1686,6 +1716,8 @@ export class SearchService {
     // 3c) Load more reads further down TMDB's lists while the person pages: a title found later must not push one in ahead of what
     // earlier pages already showed (page 3 repeated page 2 and skipped as many). Order is kept per query for the pool's life.
     if (pool) {
+      // page 1 is a fresh look (what later reads added may lead now); later pages keep what it showed
+      if (page === 1) pool.shown = undefined;
       const shown = (pool.shown ??= { lib: new Map(), remote: new Map() });
       libHits = keepOrder(libHits, shown.lib);
       remoteOk = keepOrder(remoteOk, shown.remote);
@@ -1708,8 +1740,11 @@ export class SearchService {
       query: q, text, theme, themes, libHits, remoteHits: remoteOk, people: entity ? [] : pool?.people, upstreamMore: !!pool?.sources.some((x) => !x.done), ...(() => { const c = catalogueSize(pool); return c ? { upstreamTotal: c.total, upstreamMovies: c.movies, upstreamShows: c.shows, upstreamCapped: c.capped, confirmed: this.p.confirmed?.(remoteOk.map((h) => h.doc.ref)) } : {}; })(),
       places: entity ? undefined : placesMatching(text, { kids: s.profile.isKids }), didYouMean: entity ? null : lib.index.didYouMean(text), kids: s.profile.isKids, isNatural: parsed.isNatural,
       mixed: svcMixed,
-      // a theme's own word ("dark", "christmas") still puts a well-known title of exactly that name first ("Dark"), never an obscure one
-      frontIds: theme || entity ? undefined : new Set([...libHits, ...remoteOk].filter((h) => !!ft && exact(h.doc) && (!wholeTheme || h.doc.library || (h.doc.popularity ?? 0) >= 10)).map((h) => h.doc.id)),
+      // the whole page's order as earlier pages showed it, per filter set (front lists and library hits move with what later reads add)
+      ...(pool ? { shown: pagesShown(pool, { ...q, page, pageSize }) } : {}),
+      // a theme's own word ("dark", "christmas", "moon") still puts a well-known title of exactly that name first ("Dark"; Moon, 6,700 votes,
+      // before the space theme), never an obscure one
+      frontIds: theme || entity ? undefined : new Set([...libHits, ...remoteOk].filter((h) => !!ft && exactNamed(h.doc) && (!wholeTheme || h.doc.library || (h.doc.popularity ?? 0) >= 10 || (h.doc.ref.votes ?? 0) >= 2000)).map((h) => h.doc.id)),
       // then every title carrying the words in its name ("Aliens", "Alien: Romulus" before the Aliens theme's other films)
       // (and the film series of a widely seen title: "batman" brings The Dark Knight). A theme's word ("zombie") does this only when its exact
       // title is itself widely seen (Alien, not a little-known film called Zombie): otherwise the theme's best-known titles lead

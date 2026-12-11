@@ -21,6 +21,8 @@ export interface SearchEntity {
   names: string[];
   /** a studio brand: what it released counts too (Wikidata), not only what TMDB credits it with making */
   studio?: boolean;
+  /** a franchise: its catalogue reads in release order. Any other entity (a studio, a network, a company) lists its best-known titles first */
+  ordered?: boolean;
 }
 
 /** names people type for an entity beyond its own label (keys: brand id, else collection id) */
@@ -85,12 +87,12 @@ function build(): Map<string, SearchEntity> {
     const names = [...(EXTRA[b.id] ?? []), ...(LABEL_ONLY_BY_EXTRA.has(b.id) ? [] : [b.label, b.id])].map(entityKey).filter(Boolean);
     const collections = b.service ? [] : (ONLY[b.id] ?? b.collections).filter((c) => !!collectionById(c));
     if (!b.service && !collections.length) continue;
-    put({ id: b.id, label: b.label, collections, ...(b.service ? { service: b.service } : {}), ...(b.kind === 'studio' ? { studio: true } : {}), names: [...new Set(names)] });
+    put({ id: b.id, label: b.label, collections, ...(b.service ? { service: b.service } : {}), ...(b.kind === 'studio' ? { studio: true } : {}), ...(b.kind === 'franchise' ? { ordered: true } : {}), names: [...new Set(names)] });
   }
   for (const c of COLLECTIONS) {
     if (c.group !== 'franchises' && c.group !== 'studios') continue;
     const names = [...(EXTRA[c.id] ?? []), ...(GENERIC_TITLES.has(c.id) ? [] : [c.title])].map(entityKey).filter(Boolean);
-    put({ id: c.id, label: c.title, collections: [c.id], names: [...new Set(names)] });
+    put({ id: c.id, label: c.title, collections: [c.id], ...(c.group === 'franchises' ? { ordered: true } : {}), names: [...new Set(names)] });
   }
   return by;
 }

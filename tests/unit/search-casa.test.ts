@@ -9,6 +9,7 @@ const r = (id: number, mediaType: 'movie' | 'tv', title: string, popularity: num
 const page = (results: unknown[]) => ({ page: 1, totalPages: 1, totalResults: results.length, results });
 const SEARCH: Record<string, unknown[]> = {
   'casa blanca': [r(1, 'movie', 'Casa Blanca', 0.3, 3), r(2, 'movie', 'Operativo Casa Blanca', 0.5, 0), r(3, 'movie', 'Una nit a Casa Blanca', 0.6, 1), r(4, 'movie', 'Los enredos en la casa blanca', 0.3, 1), r(1920, 'tv', 'The West Wing', 403, 647), r(6, 'tv', 'Cory in the House', 14, 98), r(7, 'movie', 'Olympus Has Fallen', 9.9, 7341)],
+  moon: [r(17431, 'movie', 'Moon', 7.6, 6704), r(3570, 'tv', 'Sailor Moon', 79.6, 1065), r(11, 'tv', "Marvel's Moon Girl and Devil Dinosaur", 35.6, 45), r(12, 'tv', 'Moon Knight', 34.9, 3839), r(13, 'tv', 'TONIKAWA: Over the Moon for You', 29.3, 1578), r(14, 'movie', 'Killers of the Flower Moon', 22.7, 4547), r(15, 'movie', 'Moon', 0.4, 0)],
   casablanca: [r(289, 'movie', 'Casablanca', 13.3, 6397), r(9, 'tv', 'Los Casablanca', 7.8, 9), r(10, 'tv', 'Casablanca', 2.7, 7)],
 };
 describe('casa blanca', () => {
@@ -34,6 +35,9 @@ describe('casa blanca', () => {
     };
     const sess: SearchSession = { token: 't', userId: 'u', profile: { isKids: false } };
     const pg = await new SearchService(ports).search(sess, { q: 'casa blanca', pageSize: 60 });
+    const mo = await new SearchService(ports).search(sess, { q: 'moon', pageSize: 60 });
+    // "moon" also reads as the space theme: the widely seen film named exactly that still leads (live 11 Dec: Sailor Moon led)
+    expect(mo.top?.type === 'title' ? mo.top.title.title : mo.items[0]?.title).toBe('Moon');
     const top = pg.top?.type === 'title' ? pg.top.title.title : pg.items[0]?.title;
     expect({ top, corrected: pg.corrected }).toEqual({ top: 'Casablanca', corrected: 'casablanca' });
   });

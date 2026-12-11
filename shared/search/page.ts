@@ -62,6 +62,9 @@ export interface PageInput {
   kids?: boolean;
   isNatural?: boolean;
   /** titles named exactly what was typed: first, ahead of the library's looser matches ("war dogs" is War Dogs before a war film on the NAS) */
+  /** the order earlier pages of this query showed (id -> position): a later page keeps it, so a title found later never pushes one ahead of
+   *  what was already shown (it repeated on the next page and another was never shown) */
+  shown?: Map<string, number>;
   frontIds?: Set<string>;
   /** a second tier right after them: titles that carry the words in their name */
   front2?: Set<string>;
@@ -108,6 +111,11 @@ export function buildSearchPage(i: PageInput): SearchPage {
       const front = all.filter((h) => ids.has(h.doc.id)).sort((a, b) => Number(b.doc.library) - Number(a.doc.library) || (i.frontByScore ? 0 : (b.doc.popularity ?? 0) - (a.doc.popularity ?? 0)));
       if (front.length) all = [...front, ...all.filter((h) => !ids.has(h.doc.id))];
     }
+  }
+  if (i.shown) {
+    const seen = i.shown;
+    all = all.map((h, k) => ({ h, k })).sort((a, b) => (seen.get(a.h.doc.id) ?? Infinity) - (seen.get(b.h.doc.id) ?? Infinity) || a.k - b.k).map((x) => x.h);
+    for (const h of all) if (!seen.has(h.doc.id)) seen.set(h.doc.id, seen.size);
   }
   const slice = all.slice((page - 1) * pageSize, page * pageSize);
   const more = i.upstreamMore && want !== 'nas';
