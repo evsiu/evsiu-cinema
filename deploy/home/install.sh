@@ -56,24 +56,42 @@ gh_git() { # git with the key as an HTTP header (nothing written to .git/config)
   if [ -n "$GH_TOKEN" ]; then git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')" "$@"
   else git "$@"; fi
 }
-need_key() { # the repository is private and no key was given: ask once
-  gh_api "" >/dev/null 2>&1 && return 0
+key_steps() {
+  echo "    1. Accept the GitHub invite (email from GitHub)."
+  echo "    2. github.com › Settings › Developer settings › Personal access tokens › Tokens (classic) › Generate new token (classic)."
+  echo "    3. Tick 'repo' and 'read:packages', choose 'No expiration', Generate, and copy the key."
+}
+need_key() { # ask for the GitHub key: required while the repository is private, asked for anyway while it is public
+  if gh_api "" >/dev/null 2>&1; then
+    # public today, private later: a key now means updates keep working after that, and the signed app downloads
+    # ready-made instead of being built here. Enter skips.
+    [ "${YES:-0}" = 1 ] || [ "${1:-}" = first ] || [ ! -r /dev/tty ] && return 0
+    echo "  Your GitHub key (this copy goes private soon: without a key, updates stop then). To make one:"
+    key_steps
+    read -r -s -p "  GitHub key (Enter to skip for now): " GH_TOKEN < /dev/tty; echo
+    [ -z "$GH_TOKEN" ] && { warn "No GitHub key: updates are built on this computer, and stop once the copy is private (Settings › Setup will say so)"; return 0; }
+    gh_api "" >/dev/null 2>&1 || die "GitHub refused that key. Make a new one (steps above) and run this again."
+    return 0
+  fi
   [ -r /dev/tty ] || die "This copy is private: run it again with EVSIU_GITHUB_TOKEN set to your GitHub key (see SELF-HOSTING.md)."
-  echo "  This copy of evsiu Media is private, so it needs a GitHub key once (read-only; it isn't shown)."
-  echo "  No key yet? 1. Accept the GitHub invite (email or github.com/notifications)."
-  echo "  2. github.com/settings/tokens > Generate new token > Generate new token (classic)."
-  echo "  3. Tick 'repo' and 'read:packages', Expiration: No expiration > Generate > copy it (starts with ghp_)."
+  echo "  This copy of evsiu Media is private, so it needs your GitHub key (read-only; it isn't shown). To make one:"
+  key_steps
   read -r -s -p "  GitHub key: " GH_TOKEN < /dev/tty; echo
   gh_api "" >/dev/null 2>&1 || die "That key can't see $REPO. Check you accepted the invite and the key has the 'repo' and 'read:packages' boxes ticked."
 }
 
 # ---------------------------------------------------------------- 0. get the bundle (when piped from curl)
-HERE=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /)
+# piped from curl there is no script file (BASH_SOURCE is empty): never take the current folder for the checkout,
+# or a re-run from /opt/evsiu/deploy/home would skip moving the files to the newest release
+HERE=/nonexistent
+[ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ] && HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [ ! -f "$HERE/compose.yml" ]; then
   DIR=${EVSIU_DIR:-/opt/evsiu}
   command -v git >/dev/null || die "Install git first (apt install git), then run this again."
-  need_key
+  [ -n "$GH_TOKEN" ] || need_key first
   TAG=$(gh_api releases/latest 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1 || true)
+  [ -n "$TAG" ] || [ -z "$GH_TOKEN" ] || gh_api "" >/dev/null 2>&1 || die "GitHub refused that key: make a new one (repo + read:packages) and run this again."
+  [ -n "$TAG" ] || printf "  ! Couldn't read the newest release from GitHub: using the newest files instead\n"
   say "Getting evsiu Media ${TAG:-(newest)} into $DIR"
   if [ -d "$DIR/.git" ]; then
     gh_git -C "$DIR" fetch -q --tags origin
@@ -351,6 +369,10 @@ fi
 if [ -z "$(envget EVSIU_IMAGE)" ]; then
   if [ -n "$img" ]; then envset EVSIU_IMAGE "$img"
   else envset EVSIU_IMAGE evsiu-cinema:local; echo "  Building the app here (3–6 min)…"; dc build -q app; ok "App built from this checkout"; fi
+elif [ "$(envget EVSIU_IMAGE)" = evsiu-cinema:local ] && { [ "$ver" != "$(envget EVSIU_VERSION)" ] || ! docker image inspect evsiu-cinema:local >/dev/null 2>&1; }; then
+  # a re-run on a newer release (or a lost image): rebuild, keeping the old image to roll back to
+  docker image inspect evsiu-cinema:local >/dev/null 2>&1 && docker tag evsiu-cinema:local evsiu-cinema:prev
+  echo "  Building the app here${ver:+ ($ver)} (3–6 min)…"; dc build -q app; ok "App built from this checkout"
 fi
 [ -n "$ver" ] && envset EVSIU_VERSION "$ver"
 dc pull -q --ignore-buildable 2>/dev/null || dc pull -q --ignore-pull-failures 2>/dev/null || true
@@ -366,6 +388,8 @@ if ! dc up -d --remove-orphans; then
   [ -n "$failed" ] || echo "    See why: sudo docker ps -a   then   sudo docker logs --tail 50 <name>"
   die "Fix what the log says (or send it to whoever helps you), then run this again: it keeps your answers."
 fi
+# the updater keeps running the script it started with: restart it so it runs this version's
+docker restart evsiu-updater >/dev/null 2>&1 || true
 ok "Started"
 
 # ---------------------------------------------------------------- 6. wire it together

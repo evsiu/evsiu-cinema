@@ -84,8 +84,9 @@ Get it (about 5 minutes):
 What the installer asks ("Account 3 of 3"): paste that token. It checks it with TMDB. You can change it later in
 **Settings › Setup › TMDB**.
 
-#### 5. A GitHub key (free; only if you were invited to a private copy)
-- What: lets your server read the private repository to install and update.
+#### 5. A GitHub key (free; the installer asks for it)
+- What: lets your server read the repository to install and update once it is private (it will be), and download the
+  ready-made, signed app instead of building each update on your computer.
 - Get it and where it goes: see [Invited to a private copy](#invited-to-a-private-copy) below.
 
 ### Optional
@@ -188,8 +189,8 @@ read -rs -p "GitHub key: " KEY; echo
 curl -fsSL -H "Authorization: token $KEY" https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo EVSIU_GITHUB_TOKEN="$KEY" bash
 ```
 
-If the key stops working (expired, or you left the repo), updates pause until you put a new one in
-`deploy/home/.env` (`GITHUB_TOKEN=`) and run `sudo ./deploy/home/install.sh --yes`.
+Installed without a key, or the key stopped working (expired, or you left the repo)? Paste a new one in
+**Settings › Setup › GitHub key**: it is tested right there, and the next update uses it (no restart, no files to edit).
 
 **TrueNAS SCALE:** run it from **System › Shell** (or SSH); it suggests a folder on your pool. **Synology / QNAP:**
 use SSH with Container Manager installed. Docker must be installed first everywhere else
@@ -224,12 +225,14 @@ server, never in the browser, and take effect after **Restart**.
 
 ## Updates
 
-New versions install by themselves, at 4 AM, only from published releases. Each one is checked first: the app
-image must carry a valid signature from this repository's release build. If the new version doesn't start properly,
-it goes back to the previous one by itself. Your keys, profiles and watch history are never touched.
+New versions install by themselves between 4 and 8 AM (your server's time zone), only from published releases, and
+never while someone is watching. **Settings › Setup** (and its row in Settings) shows "Update available" as soon as a
+release is out. With a GitHub key, the app image must carry a valid signature from this repository's release build;
+without one, the release is built on your computer. If the new version doesn't start properly, it goes back to the
+previous one by itself. Your keys, profiles and watch history are never touched.
 
 - Turn it off: **Settings › Setup › Automatic updates**.
-- Update now: `sudo docker exec evsiu-updater sh updater.sh now`
+- Update now: **Settings › Setup › Update now** (or `sudo docker exec evsiu-updater sh updater.sh now`)
 - Go back: `sudo /opt/evsiu/deploy/home/install.sh --rollback`
 
 ## Good to know
@@ -261,6 +264,8 @@ The installer checks most of this before it starts, and **Settings › Setup** s
 | Setup › Prowlarr: "NZBgeek paused by Prowlarr" | wrong indexer API key, or the daily limit of your plan | check the key on the indexer's site; a limit clears by itself the next day |
 | Search finds a title but it never starts | the indexer has no copy, or the provider lacks it | try again later; a second indexer helps |
 | Setup: "A saved value stopped the server starting" | a value saved on the page is incomplete | the app started with its own values; fix the red row, Save, Restart |
+| Setup › Updates: "Updates need your GitHub key" | the copy went private and this install has no key | [make a key](#invited-to-a-private-copy) and paste it in **Settings › Setup › GitHub key** |
+| Setup › Update now: "Not started yet" | an updater from v0.18.2 or older keeps running its old script | run once: `sudo docker restart evsiu-updater` |
 | Setup › Updates: "GitHub key refused" | a private copy's key expired, or you're no longer invited | [make a new key](#invited-to-a-private-copy), put it in `GITHUB_TOKEN=` in `deploy/home/.env`, run `sudo ./deploy/home/install.sh --yes` |
 | Setup › Updates: "couldn't build the update here" | without a GitHub key the updater builds each release on your computer, and that build failed | read `<data>/config/evsiu/updater/build.log` (often: not enough free disk), then `sudo docker exec evsiu-updater sh updater.sh now` |
 | Setup › Updates: "last update rolled back" | the new version didn't start properly | nothing: you're back on the version that worked, and the next release tries again |

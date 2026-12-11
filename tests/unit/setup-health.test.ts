@@ -1,11 +1,11 @@
 // What a friend's own copy can run into, and what it then says: the Settings › Setup "needs attention" row, a paused
 // Usenet indexer, and a saved value that would stop the server starting (it starts with its own values instead).
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { registerSetupRoutes, SETUP_API } from '../../server/src/routes/setup';
+import { registerSetupRoutes, SETUP_API, testGithubKey } from '../../server/src/routes/setup';
 import { loadConfigWithSetup } from '../../server/src/setup/boot';
 import { SetupStore, setupBootProblem } from '../../server/src/setup/store';
 import { runSetupTest } from '../../server/src/setup/tests';
@@ -111,5 +111,42 @@ describe('setup tests talk to fresh Jellyfin / upstream AltMount', () => {
     const get = (key: string) => (n: string) => ({ ALTMOUNT_URL: 'http://10.0.0.2:8080', ALTMOUNT_API_KEY: key })[n as 'ALTMOUNT_URL'];
     expect(await runSetupTest('altmount', get('good'), f)).toEqual({ ok: true, detail: 'Connected' });
     expect(await runSetupTest('altmount', get('bad'), f)).toEqual({ ok: false, detail: 'Wrong key' });
+  });
+});
+
+describe('Settings › Setup: GitHub key for updates', () => {
+  const KEY = 'ghp_' + 'a'.repeat(36);
+  const gh = (status: number, scopes: string | null = 'repo, read:packages') => (async () => new Response('{}', { status, headers: scopes === null ? {} : { 'x-oauth-scopes': scopes } })) as typeof fetch;
+  it('says what is wrong with a key in plain words', async () => {
+    expect((await testGithubKey('nope', gh(200))).ok).toBe(false);
+    expect(await testGithubKey(KEY, gh(401))).toEqual({ ok: false, detail: 'GitHub refused this key: make a new one' });
+    expect((await testGithubKey(KEY, gh(404))).detail).toMatch(/accept the GitHub invite/);
+    expect((await testGithubKey(KEY, gh(200, 'repo'))).detail).toMatch(/read:packages/);
+    expect((await testGithubKey(KEY, gh(403))).detail).toMatch(/limiting/);
+    expect((await testGithubKey(KEY, (async () => { throw new Error('offline'); }) as typeof fetch)).detail).toMatch(/can't be reached/);
+    expect((await testGithubKey(KEY, gh(200))).ok).toBe(true);
+    // fine-grained keys list no scopes: accepted here, checked when the image downloads
+    expect((await testGithubKey('github_pat_' + 'b'.repeat(40), gh(200, null))).ok).toBe(true);
+  });
+  it('a working key is kept for the updater (owner-only file), a refused one is not, an empty one removes it', async () => {
+    const mk = async (f: typeof fetch) => {
+      const dir = mkdtempSync(join(tmpdir(), 'evsiu-key-'));
+      const app = Fastify();
+      registerSetupRoutes(app, {} as never, { state: { audit: { add: () => undefined } } } as never, { adminSession: () => ({ userId: 'a', profile: { name: 'A' } }) as never, ip: () => '', limit: () => undefined, store: new SetupStore(dir, Buffer.alloc(32, 7)), updaterDir: join(dir, 'updater'), fetchImpl: f });
+      await app.ready();
+      return { app, file: join(dir, 'updater', 'github-key') };
+    };
+    const bad = await mk(gh(401));
+    const r1 = await bad.app.inject({ method: 'PUT', url: SETUP_API.githubKey, payload: { key: KEY } });
+    expect(r1.json()).toMatchObject({ ok: false });
+    expect(existsSync(bad.file)).toBe(false);
+    const good = await mk(gh(200));
+    const r2 = await good.app.inject({ method: 'PUT', url: SETUP_API.githubKey, payload: { key: ` ${KEY} ` } });
+    expect(r2.json()).toMatchObject({ ok: true, updates: { key: true } });
+    expect(r2.body).not.toContain(KEY);
+    expect(readFileSync(good.file, 'utf8').trim()).toBe(KEY);
+    expect(statSync(good.file).mode & 0o077).toBe(0);
+    await good.app.inject({ method: 'PUT', url: SETUP_API.githubKey, payload: { key: '' } });
+    expect(existsSync(good.file)).toBe(false);
   });
 });

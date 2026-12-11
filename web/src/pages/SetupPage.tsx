@@ -12,14 +12,14 @@ import '../styles/setup.css';
 
 type Field = { env: string; label: string; kind: 'url' | 'secret' | 'text'; placeholder?: string; set: boolean; source: 'saved' | 'server' | null; hint?: string };
 type Group = { id: string; label: string; about: string; help?: string; required: boolean; testable: boolean; fields: Field[] };
-type Updates = { auto: boolean; present: boolean; current?: string; latest?: string; checkedAt?: number; last?: { at: number; ok: boolean; to?: string; detail?: string } };
+type Updates = { auto: boolean; present: boolean; current?: string; latest?: string; checkedAt?: number; last?: { at: number; ok: boolean; to?: string; detail?: string }; requested?: boolean; stuck?: boolean; key?: boolean };
 type View = { groups: Group[]; restartPending: boolean; canRestart: boolean; bootProblem?: string; updates: Updates };
 type Api = {
   setupView: () => Promise<View>;
   setupSave: (v: Record<string, string | null>) => Promise<View>;
   setupTest: (g: string, v: Record<string, string>) => Promise<{ ok: boolean; detail: string }>;
   setupRestart: () => Promise<{ ok: boolean }>;
-  setupUpdates: (auto: boolean) => Promise<Updates>;
+  setupSend: <T>(what: string, body: unknown, method?: string) => Promise<T>;
 };
 
 const complete = (g: Group) => g.fields.every((f) => f.set || f.env === 'NNTP_PORT' || f.env === 'NTFY_TOKEN' || f.env === 'KLIPY_API_KEY');
@@ -40,6 +40,13 @@ export function SetupPage() {
     if (!api.setupView) return;
     api.setupView().then(setV, (e: Error) => setErr(e.message));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // after "Update now": follow it until the updater has picked it up (the app may restart under us: errors just wait)
+  const waiting = !!v?.updates?.requested;
+  useEffect(() => {
+    if (!waiting || !api.setupView) return;
+    const t = setInterval(() => api.setupView!().then(setV, () => undefined), 20_000);
+    return () => clearInterval(t);
+  }, [waiting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!profile?.isAdmin || !api.setupView) {
     return (
@@ -88,7 +95,7 @@ export function SetupPage() {
                 label={`Automatic updates: ${u?.auto ? 'On' : 'Off'}`}
                 onEnter={async () => {
                   try {
-                    const next = await api.setupUpdates!(!u?.auto);
+                    const next = await api.setupSend!<Updates>('updates', { auto: !u?.auto });
                     setV({ ...v, updates: next });
                   } catch (e) {
                     toast((e as Error).message, 'err');
@@ -101,6 +108,50 @@ export function SetupPage() {
                 </span>
                 <span className="setting-val">{u?.auto ? 'On' : 'Off'} <Icon name="chevronRight" size={16} /></span>
               </Focusable>
+              {u?.present && api.setupSend && (
+                <Focusable
+                  focusKey="SETUP-update-now"
+                  className="setting"
+                  testId="setup-update-now"
+                  disabled={!!u.requested}
+                  onEnter={async () => {
+                    try {
+                      const next = await api.setupSend!<Updates>('update-now', {}, 'POST');
+                      setV({ ...v, updates: next });
+                      toast(newer(u) ? 'Updating: the app restarts by itself in a few minutes' : 'Checking for a new version', 'ok');
+                    } catch (e) {
+                      toast((e as Error).message, 'err');
+                    }
+                  }}
+                >
+                  <span className="setting-label">
+                    {newer(u) ? `Update now to ${u.latest!.replace(/^v/, '')}` : 'Check for updates'}
+                    <small>{u.stuck ? 'Not started yet: on the server, run once: sudo docker restart evsiu-updater' : u.requested ? 'Starting within a minute…' : newer(u) ? 'Keeps your keys, profiles and data' : u.checkedAt ? `Last checked ${new Date(u.checkedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : ''}</small>
+                  </span>
+                  <span className="setting-val">{u.requested ? '' : newer(u) ? 'Update' : 'Check'} <Icon name="chevronRight" size={16} /></span>
+                </Focusable>
+              )}
+              {u?.present && api.setupSend && (
+                <Focusable focusKey="SETUP-github-key" className="setting" testId="setup-open-github-key" onEnter={() => setOpen(open === 'github-key' ? null : 'github-key')}>
+                  <i className={`setup-dot ${u.key ? 'set' : 'part'}`} aria-hidden="true" />
+                  <span className="setting-label">
+                    GitHub key
+                    <small>{tests['github-key']?.detail ?? (u.key ? 'Saved: updates download the signed app' : 'Needed once this copy is private (it will be soon)')}</small>
+                  </span>
+                  <span className="setting-val"><Icon name={open === 'github-key' ? 'chevronDown' : 'chevronRight'} size={16} /></span>
+                </Focusable>
+              )}
+              {open === 'github-key' && api.setupSend && (
+                <KeyForm
+                  saved={!!u?.key}
+                  save={(key) => api.setupSend!<{ ok: boolean; detail: string; updates?: Updates }>('github-key', { key })}
+                  onDone={(r) => {
+                    setTests({ ...tests, 'github-key': r });
+                    if (r.updates) setV({ ...v, updates: r.updates });
+                    toast(r.detail, r.ok ? 'ok' : 'err');
+                  }}
+                />
+              )}
               {v.restartPending && (
                 <Focusable className="setting setup-restart" testId="setup-restart" disabled={restarting || !v.canRestart} onEnter={restart}>
                   <span className="setting-label">{v.canRestart ? 'Restart to use the new settings' : 'Restart the server to use the new settings'}</span>
@@ -153,6 +204,15 @@ export function SetupPage() {
   );
 }
 
+/** a newer release than the one running */
+function newer(u?: Updates): boolean {
+  if (!u?.latest || !u.current) return false;
+  const n = (x: string) => x.replace(/^v/, '').split('.').map(Number);
+  const [a, b] = [n(u.latest), n(u.current)];
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
+  return false;
+}
+
 function versionLine(u?: Updates): string {
   if (!u?.present) return 'Updater not running';
   const cur = u.current ? `Version ${u.current.replace(/^v/, '')}` : 'Version unknown';
@@ -160,6 +220,47 @@ function versionLine(u?: Updates): string {
   if (u.latest && u.current && u.latest !== u.current) return u.last && !u.last.ok && u.last.to === u.latest ? `${cur} · ${u.last.detail || 'last update rolled back'}` : `${cur} · ${u.latest.replace(/^v/, '')} available`;
   if (u.last && !u.last.ok) return `${cur} · ${u.last.detail || 'last update rolled back'}`;
   return `${cur} · up to date`;
+}
+
+/** the GitHub key for updates: steps to make one, a password box, Save (tested by the server first) */
+function KeyForm({ saved, save, onDone }: { saved: boolean; save: (key: string) => Promise<{ ok: boolean; detail: string; updates?: Updates }>; onDone: (r: { ok: boolean; detail: string; updates?: Updates }) => void }) {
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const go = async (k: string) => {
+    setBusy(true);
+    try {
+      const r = await save(k);
+      onDone(r);
+      if (r.ok) setKey('');
+    } catch (e) {
+      onDone({ ok: false, detail: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="setup-form" data-testid="setup-form-github-key">
+      <p className="muted setup-help">
+        Accept the GitHub invite, then on github.com: Settings › Developer settings › Personal access tokens › Tokens (classic) › Generate new token (classic). Tick <b>repo</b> and <b>read:packages</b>, choose No expiration, and paste the key here.
+      </p>
+      <FocusSection focusKey="SETUP-form-github-key" className="setup-fields">
+        <label className="setup-field">
+          <span>Key</span>
+          <input className="setup-input mono" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={saved ? 'Saved ••••' : 'ghp_…'} autoComplete="new-password" spellCheck={false} data-testid="setup-input-github-key" aria-label="GitHub key" />
+        </label>
+      </FocusSection>
+      <FocusSection focusKey="SETUP-actions-github-key" className="setup-actions" row>
+        <Focusable className="btn btn-pill btn-primary" testId="setup-save-github-key" disabled={busy || !key.trim()} onEnter={() => go(key.trim())}>
+          {busy ? 'Testing…' : 'Test and save'}
+        </Focusable>
+        {saved && (
+          <Focusable className="btn btn-pill" testId="setup-remove-github-key" disabled={busy} onEnter={() => go('')}>
+            Remove
+          </Focusable>
+        )}
+      </FocusSection>
+    </div>
+  );
 }
 
 const statusWord = (state: string, t?: { detail: string }) => t?.detail ?? (state === 'set' ? 'set' : state === 'bad' ? 'needed' : state === 'part' ? 'incomplete' : 'optional');
