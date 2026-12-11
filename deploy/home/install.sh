@@ -311,6 +311,15 @@ apply_out=$(dc --profile setup run --rm -T setup apply --skip "$SKIP_SETUP" </de
 printf '%s\n' "$apply_out" | grep -E '✗ failed|\[blocked\]' | sed 's/^ */  /' || true
 if [ "$wired" = 0 ]; then ok "Services connected"
 else warn "Some connections didn't finish (listed above). Run this again in a few minutes; it picks up where it stopped."; fi
+# AltMount starts before rclone mounts the stream folder and only sees it if the mount carries over between containers. Without it every
+# fetched title stays "on the NAS, but the library cannot see it" (seen on a test install, 10 Dec 2026). Re-share and restart once.
+am_sees() { docker exec altmount sh -c "grep -q ' /mnt/remote/altmount fuse' /proc/mounts" 2>/dev/null; }
+if ! am_sees; then
+  mount --make-rshared "$DATA/remote" 2>/dev/null || true
+  dc restart altmount rclone >/dev/null 2>&1; sleep 20
+  dc restart radarr radarr-4k sonarr sonarr-4k >/dev/null 2>&1
+  am_sees && ok "Stream folder shared" || warn "AltMount can't see the stream folder. Restart the computer, then run this again."
+fi
 dc restart jellyfin >/dev/null
 dc up -d app >/dev/null
 for _ in $(seq 1 36); do [ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema 2>/dev/null)" = healthy ] && break; sleep 5; done

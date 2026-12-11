@@ -437,6 +437,15 @@ export class JellyfinAdapter {
     return ids.length;
   }
 
+  /**
+   * The whole-server scan (POST /Library/Refresh). Jellyfin only makes an item for a library folder that had something in it at a full
+   * scan, so on a fresh install the per-library refresh above cannot list the first film or show that lands in an empty library (seen on
+   * a friend install, 10 Dec 2026: Radarr's own "Media/Updated" and refreshItem both did nothing until a full scan, which took 17 s).
+   */
+  async scanAllLibraries(): Promise<void> {
+    await getLibraryApi(this.serverApi()).refreshLibrary();
+  }
+
   /** one item's folder only (a new episode of a show already in the library shows up in seconds; a whole-library scan can take minutes) */
   async refreshSeries(itemId: string): Promise<void> {
     await getLibraryApi(this.serverApi()).refreshItem({ itemId, metadataRefreshMode: MetadataRefreshMode.Default, imageRefreshMode: MetadataRefreshMode.Default, replaceAllMetadata: false, replaceAllImages: false });
