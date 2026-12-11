@@ -1,6 +1,7 @@
 // Settings > Setup (admin only, under /api/admin so the guest entrance refuses it too): enter and test the keys the
 // server needs, and switch automatic updates on or off. Values are write-only: the page gets "set", where the value
 // comes from, and for a secret at most its last 4 characters. Values never go to the log or the audit detail.
+import { serverBuild } from '../buildinfo';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -91,7 +92,17 @@ function request(dir: string): Pick<UpdateStatus, 'requested' | 'stuck' | 'key'>
   }
 }
 
+/** the version actually running (this server's own build), when it is a release number */
+const runningVersion = (): string | undefined => (/^\d+\.\d+\.\d+$/.test(serverBuild.version) ? `v${serverBuild.version}` : undefined);
+
 export function readUpdateStatus(dir: string): UpdateStatus {
+  const u = readUpdateFile(dir);
+  // the updater's note of "current" is only as fresh as its last look at GitHub: what runs is what this server is
+  const running = runningVersion();
+  return running ? { ...u, current: running } : u;
+}
+
+function readUpdateFile(dir: string): UpdateStatus {
   const auto = (() => {
     try {
       return readFileSync(join(dir, 'auto'), 'utf8').trim() !== 'off';
