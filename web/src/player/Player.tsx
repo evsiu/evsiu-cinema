@@ -927,7 +927,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const [partyInviteFirst, setPartyInviteFirst] = useState(false);
   const [partyW, setPartyW] = useState(savedPanelW);
   const [partyPopped, setPartyPopped] = useState(false);
-  const partyPanel = party.status !== 'off' && !party.remote && !isTvClient() && !mini && !partyPanelHidden;
+  /** a watch party is about a film or an episode: Live TV, sports and trailers never show any of it (Edison, 11 Dec) */
+  const partyOk = !session.live && !session.ephemeral;
+  const partyOn = partyOk && party.status !== 'off';
+  const partyPanel = partyOn && !party.remote && !isTvClient() && !mini && !partyPanelHidden;
   /** the picture makes room for the panel (not when it has popped out into its own window) */
   const partySide = partyPanel && !partyPopped;
   useEffect(() => {
@@ -953,7 +956,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const partyApplied = useRef<{ kind: 'pause' | 'unpause'; at: number } | null>(null);
   const partyStalled = useRef(false);
   useEffect(() => {
-    if (session.live || session.ephemeral) return;
+    if (session.live || session.ephemeral) {
+      // Live TV / a trailer is not part of a party: going there ends the one this device was in (a trailer is a short detour)
+      if (session.live && partyHub.current.status !== 'off' && !partyHub.current.remote) partyHub.leave();
+      return;
+    }
     // back after a reload: rejoin the party this browser was in, when it is about this title
     const saved = partyHub.current.status === 'off' ? partyHub.saved() : null;
     if (saved && saved.t.id === session.titleId) void partyHub.join(saved, profileName()).catch(() => undefined);
@@ -2959,7 +2966,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           )}
         </div>
         <div className="vp-status">
-          {party.status !== 'off' && (
+          {partyOn && (
             <span className="pill" data-testid="party-status">
               <Icon name="share" size={14} /> Party · {party.members.length}
               {party.status !== 'live' ? ' · reconnecting' : party.waiting.length ? ` · waiting for ${party.waiting.join(', ')}` : ''}
@@ -3295,12 +3302,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
               <Icon name="remote" size={24} />
             </Focusable>
           )}
-          {!session.ephemeral && (
+          {partyOk && (
             <Focusable className={`vp-btn${group ? ' on' : ''}`} label="Watch together" onEnter={() => openPanel('together')} testId="vp-together" title="Together">
               <Icon name="share" size={22} />
             </Focusable>
           )}
-          {party.status !== 'off' && !party.remote && !isTvClient() && (
+          {partyOn && !party.remote && !isTvClient() && (
             <Focusable className={`vp-btn${partyPanel ? ' on' : ''}`} label={party.unread ? `Party chat, ${party.unread} new` : 'Party chat'} onEnter={() => (setPartyPanelHidden(false), setPartyInviteFirst(false), setPartyFocus((n) => n + 1))} testId="vp-party-chat" title="Chat">
               <Icon name="people" size={22} />
               {party.unread > 0 && <span className="vp-badge">{party.unread}</span>}
