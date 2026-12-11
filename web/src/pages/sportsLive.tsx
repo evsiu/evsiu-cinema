@@ -90,7 +90,7 @@ function HeroSlide({ item, hide }: { item: AroundGame; hide: boolean }) {
           ) : (
             <div className="s4-nums vs"><span>{g.state === 'pre' ? new Date(g.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : 'VS'}</span></div>
           )}
-          {hide && g.state !== 'pre' ? <small><Icon name="eye" size={14} /> Scores hidden</small> : g.note ? <small>{g.note}</small> : null}
+          {hide && g.state !== 'pre' ? <small><Icon name="eyeOff" size={14} /> Scores hidden</small> : g.note ? <small>{g.note}</small> : null}
         </div>
         <HeroSide s={y} />
       </div>

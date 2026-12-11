@@ -430,13 +430,8 @@ html.kbd .chip.is-focused .muted {
   background: linear-gradient(90deg, var(--ok) 50%, transparent 50%);
   box-shadow: inset 0 0 0 1.5px var(--ok);
 }
-.avail-ondemand .avail-mark {
-  box-shadow: inset 0 0 0 1.5px var(--wait);
-}
+/* On demand: no mark and no yellow, just the word in the meta colour (the default state of most titles, friend's notes 11 Dec 2026) */
 .avail-ondemand .avail-word {
-  color: var(--wait);
-}
-.avail.compact.avail-ondemand .avail-word {
   color: var(--ink2);
 }
 .avail-requested .avail-mark {
@@ -2891,3 +2886,30 @@ input[type='search']::-ms-clear { display: none; }
 .meta-loader canvas { display: block; }
 .prepare-loader { position: relative; z-index: 1; flex: none; display: flex; flex-direction: column; align-items: center; gap: .7rem; }
 .status-orb { display: inline-flex; width: 20px; height: 20px; margin-right: 0.4rem; flex: none; }
+
+/* ---------- data rows: only the name opens the next level (components/RowLink.tsx, friend's notes 11 Dec 2026) ----------
+   A dotted underline says "this goes deeper"; the row itself is plain data (no hover fill, no pointer, no D-pad stop) */
+.row-link {
+  cursor: pointer;
+  color: inherit;
+  text-decoration: underline dotted;
+  text-decoration-color: rgba(255, 255, 255, 0.6);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.24em;
+  border-radius: 6px;
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: bottom;
+  white-space: nowrap;
+  /* room for the underline inside the ellipsis clip, without moving the row's text */
+  padding-bottom: 0.34em;
+  margin-bottom: -0.34em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color var(--t-focus) var(--ease), text-decoration-color var(--t-focus) var(--ease);
+}
+:root[data-theme='day'] .row-link { text-decoration-color: rgba(20, 22, 28, 0.5); }
+.row-link:hover { color: var(--ink); text-decoration-color: currentColor; text-decoration-style: solid; }
+.row-link[data-focused='true'] { color: var(--ink); text-decoration-color: currentColor; text-decoration-style: solid; outline: 2px solid rgba(142, 193, 255, 0.6); outline-offset: 3px; }
+html.layout-tv .row-link[data-focused='true'] { outline-width: 3px; }

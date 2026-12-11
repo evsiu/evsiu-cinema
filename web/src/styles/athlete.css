@@ -135,7 +135,7 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
 .pp-tr em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; } .pp-tr b { text-align: right; font-weight: 400; }
 .pp-tr b.hot, .pp-tr em.hot { color: var(--amber); font-weight: 400; }
 .pp-tr:not(.head):nth-child(even) { background: rgba(255, 255, 255, .04); }
-.pp-lg { cursor: pointer; transition: background .15s; } .pp-lg:hover, .pp-lg[data-focused="true"] { background: rgba(255, 255, 255, .13) !important; } .pp-lg[data-focused="true"] { outline: 3px solid rgba(142, 193, 255, 0.55); outline-offset: -3px; }
+/* game log rows are data: only the date / opponent (RowLink) opens the game */
 .pp-lg small { margin-left: 10px; opacity: .65; white-space: nowrap; }
 .pp-lg > span:first-child { white-space: nowrap; }
 .pp-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: currentColor; margin-right: 10px; }

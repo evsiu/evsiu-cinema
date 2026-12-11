@@ -720,3 +720,18 @@ html .brand-stage.season-stage .bs-tag { max-width: 30rem; }
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
+
+/* the hero never runs up under the page's badge (friend's notes, 11 Dec 2026: the Hanukkah badge sat over Eight Crazy Nights' logo).
+   Brand.tsx measures the badge into --stage-clear (its bottom + a gap, from the hero's top); the hero keeps its usual height and only
+   grows when the logo, meta, synopsis and buttons need more room than is left under the badge */
+.brand-page .catalog .hero,
+.brand-page .hero {
+  height: auto;
+  min-height: max(36rem, 92.6vh);
+  padding-top: var(--stage-clear, 0px);
+  box-sizing: border-box;
+}
+@media (max-width: 760px) {
+  .brand-page .catalog .hero,
+  .brand-page .hero { min-height: max(26rem, 72vh); }
+}

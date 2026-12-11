@@ -1,8 +1,7 @@
 // Playoff picture (batch 4): the seeds ESPN lists in the standings, drawn per conference with the cut line and, for the teams just below it, how many games
 // they are behind the last seed. The gap is plain arithmetic on wins and losses; nothing here predicts who gets in. NFL: seven seeds a side and a bye for the
 // top seed. NBA: six seeds, then the four play-in places. A conference without seeds in the feed is left out, and so is the whole panel.
-import { useNavigate } from 'react-router-dom';
-import { Focusable } from '../nav/spatial';
+import { RowLink } from './RowLink';
 import { PLAYOFF_FORMAT, playoffPicture, type PicRow } from '../../../shared/playoff-picture';
 import { teamKey, type League, type Standings } from '../../../shared/sports';
 import { Badge } from '../pages/sportsHub';
@@ -16,7 +15,6 @@ const record = (r: PicRow['row']): string => {
 };
 
 export default function PlayoffPicture({ data, league, favs }: { data: Standings; league: League; favs: Set<string> }) {
-  const nav = useNavigate();
   const f = PLAYOFF_FORMAT[league.id];
   const groups = playoffPicture(data.groups, league.id);
   if (!f || !groups.length) return null;
@@ -32,12 +30,12 @@ export default function PlayoffPicture({ data, league, favs }: { data: Standings
                 <li key={p.row.teamId ?? p.row.team.name} className={`b4-pp-li z-${p.zone}`}>
                   {i === g.cutAfter && <div className="b4-pp-cut" data-testid="pp-cut"><span>{f.extra ? `${f.extraLabel ?? 'Next in line'} · seeds ${g.cutAfter + 1} to ${g.cutAfter + f.extra}` : 'Out of the playoffs, so far'}</span></div>}
                   {f.extra > 0 && i === g.cutAfter + f.extra && <div className="b4-pp-cut out" data-testid="pp-cut-out"><span>Out of the playoffs, so far</span></div>}
-                  <Focusable as="div" className={`b4-pp-row${favs.has(teamKey(league.id, p.row.teamId) ?? '-') ? ' fav' : ''}`} onEnter={() => p.row.teamId && nav(`/sports/team/${encodeURIComponent(league.id)}/${encodeURIComponent(p.row.teamId)}`)} testId={`pp-row-${p.row.teamId}`} label={`Seed ${p.seed}, ${p.row.team.name}, ${record(p.row)}${p.gb ? `, ${fmtGb(p.gb)} behind the last seed` : ''}${p.zone === 'bye' ? ', first-round bye' : ''}`}>
+                  <div className={`b4-pp-row${favs.has(teamKey(league.id, p.row.teamId) ?? '-') ? ' fav' : ''}`} data-testid={`pp-row-${p.row.teamId}`}>
                     <b className="b4-pp-seed">{p.seed}</b>
-                    <span className="b4-pp-team"><Badge s={p.row.team} size={30} /><span className="b4-pp-name">{p.row.team.name}</span>{p.zone === 'bye' && <em className="b4-pp-bye">BYE</em>}</span>
+                    <span className="b4-pp-team"><Badge s={p.row.team} size={30} /><RowLink className="b4-pp-name" to={p.row.teamId ? `/sports/team/${encodeURIComponent(league.id)}/${encodeURIComponent(p.row.teamId)}` : undefined} testId={`pp-team-${p.row.teamId}`} label={`Seed ${p.seed}, ${p.row.team.name}, ${record(p.row)}${p.gb ? `, ${fmtGb(p.gb)} behind the last seed` : ''}${p.zone === 'bye' ? ', first-round bye' : ''}`}>{p.row.team.name}</RowLink>{p.zone === 'bye' && <em className="b4-pp-bye">BYE</em>}</span>
                     <span className="b4-pp-rec">{record(p.row)}</span>
                     <span className="b4-pp-gb">{fmtGb(p.gb)}</span>
-                  </Focusable>
+                  </div>
                 </li>
               ))}
             </ol>
