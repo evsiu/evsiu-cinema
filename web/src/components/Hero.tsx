@@ -59,6 +59,12 @@ const heroArt = (x: TitleSummary | undefined, p: boolean) => (p ? x?.poster : x?
 
 let heroVisible = true;
 let lastKeyAt = 0;
+/** a playing banner preview keeps its slide this long, then the next title comes */
+const HERO_PREVIEW_HOLD_MS = 24_000;
+/** with focus on the banner's own buttons, the remote must have been idle this long before the banner moves on */
+const HERO_FOCUS_IDLE_MS = 12_000;
+/** a slide stays at least this long */
+const HERO_SLIDE_MS = 9000;
 if (typeof window !== 'undefined') window.addEventListener('keydown', () => (lastKeyAt = performance.now()), { capture: true, passive: true });
 
 
@@ -156,18 +162,34 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     },
   };
 
-  // rotate only when visible and the remote has been idle: a full-screen crossfade mid-navigation costs a big repaint
+  // rotate only when visible and the remote has been idle: a full-screen crossfade mid-navigation costs a big repaint.
+  // Edison (11 Dec 2026): "the top banners ... dont look like they [auto scroll] anymore". Two holds had grown into a stop:
+  //  - a playing preview held the slide for its whole clip (~60 s, now that previews really play), so the banner sat on one title;
+  //    a preview now keeps its slide for HERO_PREVIEW_HOLD_MS, then the next title comes;
+  //  - focus resting on the hero's own buttons (where a TV starts) blocked rotation for good; now only recent use of the remote does
+  //    (HERO_FOCUS_IDLE_MS), and OK right after a change is ignored so it can't start the title that just slid away (9 Dec, Fire TV).
+  const rotatedAt = useRef(-1e9);
+  const shownAt = useRef(0);
+  useEffect(() => void (shownAt.current = performance.now()), [i]);
   useEffect(() => {
     if (n < 2 || !settings.autoplayPreviews) return;
     const t = setInterval(() => {
-      // (not while its preview plays, or is about to)
-      const previewing = playing || (preview && performance.now() - pvStartedAt.current < 8000);
-      // the D-pad ring (engine focus) counts, not only DOM focus: a TV web view's DOM focus can lag or be lost, and a slide that changed
-      // under a ring resting on Play made OK start a different title (9 Dec, Fire TV)
-      if (!previewing && !document.activeElement?.closest?.('.hero') && !root.current?.querySelector('[data-focused="true"]') && !document.hidden && heroVisible && performance.now() - lastKeyAt > 4000) go(1);
-    }, 9000);
+      const now = performance.now();
+      if (now - shownAt.current < HERO_SLIDE_MS) return;
+      const pvAge = now - pvStartedAt.current;
+      const previewing = (playing || preview) && pvAge < HERO_PREVIEW_HOLD_MS;
+      // the D-pad ring (engine focus) counts, not only DOM focus: a TV web view's DOM focus can lag or be lost
+      const focusOnHero = !!document.activeElement?.closest?.('.hero') || !!root.current?.querySelector('[data-focused="true"]');
+      const idle = now - lastKeyAt > (focusOnHero ? HERO_FOCUS_IDLE_MS : 4000);
+      if (!previewing && !document.hidden && heroVisible && idle) {
+        rotatedAt.current = now;
+        go(1);
+      }
+    }, 3000);
     return () => clearInterval(t);
   });
+  /** OK / click on a hero button within a moment of a rotation: ignored (the person meant the title that just slid away) */
+  const justRotated = () => performance.now() - rotatedAt.current < 900;
 
   // the next slide's picture and logo are fetched and decoded while this one shows, so a rotation brings both in the same frame
   // (the logo used to pop in after the backdrop). Only once this slide has settled; one backdrop and one logo, kept by art/reveal.ts
@@ -378,7 +400,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         </div>
         {t.overview && <p className="hero-overview">{t.overview}</p>}
         <div className="hero-actions">
-          <MetalPill><Focusable className="btn btn-capsule" focusKey={`${focusKey}-play`} onEnter={() => nav(playPath(t))} {...gate.props} onFocused={startPreviewTimer} onArrow={upToTabs} testId="hero-play">
+          <MetalPill><Focusable className="btn btn-capsule" focusKey={`${focusKey}-play`} onEnter={() => !justRotated() && nav(playPath(t))} {...gate.props} onFocused={startPreviewTimer} onArrow={upToTabs} testId="hero-play">
             {gate.label ? comingBadge(t) || 'Coming soon' : (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
           </Focusable></MetalPill>
           <Focusable
@@ -400,7 +422,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
           >
             <Icon name={listed ? 'check' : 'plus'} size={24} />
           </Focusable>
-          <Focusable className="btn btn-circle" focusKey={`${focusKey}-info`} label="More info" onEnter={() => (noteTitle(t), nav(titlePath(t)))} onFocused={startPreviewTimer} onArrow={(d) => upToTabs(d) && (playing || nextOnRight(d))} testId="hero-info">
+          <Focusable className="btn btn-circle" focusKey={`${focusKey}-info`} label="More info" onEnter={() => !justRotated() && (noteTitle(t), nav(titlePath(t)))} onFocused={startPreviewTimer} onArrow={(d) => upToTabs(d) && (playing || nextOnRight(d))} testId="hero-info">
             <Icon name="info" size={22} />
           </Focusable>
           {playing && (
