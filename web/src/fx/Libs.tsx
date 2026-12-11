@@ -29,7 +29,7 @@ export function LineBeam({ children, active = true }: { children: ReactNode; act
   if (!ok || !active) return <>{children}</>;
   return (
     <Suspense fallback={children}>
-      <BorderBeam size="line">{children}</BorderBeam>
+      <BorderBeam size="line" className="line-beam">{children}</BorderBeam>
     </Suspense>
   );
 }
