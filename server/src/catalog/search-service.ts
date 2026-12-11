@@ -1009,7 +1009,12 @@ export class SearchService {
     const i = f.intent;
     const sources: Source[] = [];
     if (!cs && !tm) return { sources, unresolved: [] };
-    if (f.by?.type === 'person' || (f.by?.type === 'entity' && !f.by.entity.service)) return { sources, unresolved: [] }; // their own titles (after())
+    if (f.by?.type === 'person' || (f.by?.type === 'entity' && !f.by.entity.service)) {
+      // their own titles (after()), and a studio brand's released films too: its brand page lists what it made, not what it put out
+      // ("a24 horror": Hereditary and Midsommar were released by A24 and made by others)
+      const st = f.by.type === 'entity' && f.by.entity.studio ? this.studioSource(f.by.entity.label) : null;
+      return { sources: st ? [st] : [], unresolved: [] };
+    }
     const today = new Date(this.now()).toISOString().slice(0, 10);
     const medias: ('movie' | 'tv')[] = i.kind === 'movie' ? ['movie'] : i.kind === 'show' || i.tvGenres.length ? ['tv'] : ['movie', 'tv'];
     let providers: number[] | undefined;
@@ -1355,7 +1360,13 @@ export class SearchService {
     if (sa > 0 && sa >= Math.max(so, 0.01) * SearchService.BETTER) return use;
     // a title far more widely seen than the one TMDB answered the typed words with ("casa blanca": Casablanca's 5,600 votes, not a series
     // with "Casa Blanca" somewhere in its alternative titles); popularity only says what is streamed this week
-    const votesOf = (pg: SearchPage, id?: string) => (id ? pg.items.find((t) => t.id === id)?.votes ?? 0 : 0);
+    // (a library copy carries no vote count: the best-known listing of the same name counts)
+    const votesOf = (pg: SearchPage, id?: string) => {
+      const t = id ? [...(pg.top?.type === 'title' ? [pg.top.title] : []), ...pg.items].find((x) => x.id === id) : undefined;
+      if (!t) return 0;
+      const k = titleKey(t.title);
+      return Math.max(t.votes ?? 0, ...pg.items.filter((x) => titleKey(x.title) === k).map((x) => x.votes ?? 0));
+    };
     const answeredBy = orig.items.slice(0, 3).filter((t) => !isOnNas(t) && orig.why?.[t.id]?.includes('title')).sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0))[0];
     if (sa > 0 && bo.pop < answered && answeredBy && votesOf(alt, ba.id) >= 1000 && votesOf(alt, ba.id) >= 2 * (answeredBy.votes ?? 0)) return use;
     // (the same when TMDB's first answer is a title of another name found by its foreign title: The West Wing is "El ala oeste de la Casa
@@ -1491,6 +1502,7 @@ export class SearchService {
     const trusted = new Set<string>();
     const side = new Set<string>();
     const saga = new Set<string>();
+    const libAnswer = new Set<string>();
     const sagaWords = fold(text).split(' ').filter((w) => w.length >= 3);
     if (pool) {
       let i = 0;
@@ -1499,8 +1511,12 @@ export class SearchService {
         const own = lib.index.get(id);
         if (own) {
           // a library title a TMDB list puts under this keyword / studio but whose own text has no match (a keyword-only Christmas film): still a library hit
-          if (!e.q) continue;
-          libHits.push({ doc: { ...own, themes: [...(own.themes ?? []), ...e.themes] }, score: e.lead ? 104 : e.themes.size ? 8 : 4, fields: e.themes.size ? ['keywords'] : ['collection'], themes: [...e.themes] });
+          // and so is one TMDB answers the typed words with (Cobra Kai in the library for "karate kid"), like the same title not in the library
+          const pop = e.t.popularity ?? 0;
+          const answers = (e.tq !== undefined && ((e.tq < 3 && pop >= 5) || (e.tq < 6 && pop >= 15))) || (e.ts !== undefined && e.ts < 2 && pop >= 15);
+          if (!e.q && !answers) continue;
+          libHits.push({ doc: { ...own, themes: [...(own.themes ?? []), ...e.themes] }, score: e.lead ? 104 : e.q ? (e.themes.size ? 8 : 4) : 4, fields: e.q ? (e.themes.size ? ['keywords'] : ['collection']) : ['title'], themes: [...e.themes] });
+          if (!e.q && answers) (e.tq !== undefined && e.tq < 6 ? trusted : side).add(id), libAnswer.add(id);
           have.add(id);
           continue;
         }
@@ -1628,6 +1644,7 @@ export class SearchService {
     const titleHolds = (d: SearchDoc) => { const w = new Set(words(`${d.title} ${d.originalTitle ?? ''}`)); return qws.length > 0 && qws.every((x) => w.has(x)); };
     // a side list's answer stays only beside a well-known exact title (Cobra Kai for "karate kid")
     if (!exactWell || wholeTheme) for (let k = rest.length - 1; k >= 0; k--) if (side.has(rest[k]!.doc.id) && !trusted.has(rest[k]!.doc.id) && !qual.has(rest[k]!.doc.id)) rest.splice(k, 1);
+    if (!exactWell || wholeTheme) libHits = libHits.filter((h) => !(libAnswer.has(h.doc.id) && side.has(h.doc.id)));
     if (exactWell && !wholeTheme) {
       const nameField = (h: Hit) => h.fields.some((f) => f === 'title' || f === 'orig' || f === 'collection');
       libHits = libHits.filter((h) => exact(h.doc) || nameField(h) || titleHolds(h.doc));
