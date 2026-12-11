@@ -203,6 +203,9 @@ export interface PreviewStatus {
   durationSec?: number;
   /** the clip's own length (s): ≤ 60, shorter for a short trailer (a streamed fMP4 doesn't say until it ends) */
   clipSec?: number;
+  /** where the clip's picture ends (s from its start): before the trailer's closing black / title card, measured on the server once a
+   *  clip is complete. The app leaves the preview (back to the artwork) before it. */
+  endSec?: number;
   /** the clip URL (carries a short-lived preview token: a <video> can't send the session header) */
   url?: string;
   /** a complete clip is in the server's RAM (instant, seekable) */

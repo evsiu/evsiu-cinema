@@ -23,8 +23,9 @@ import { egressFetch } from '../live/egress';
 import { MediaRelay } from '../live/mediarelay';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { PassThrough } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { HomeData, PreviewStatus, TitleKind, TitleSummary } from '../../../shared/types';
@@ -532,6 +533,176 @@ export async function clipBars(ffmpeg: string, body: Buffer, timeoutMs = 15_000)
   return { top: min('top'), bottom: min('bottom'), left: min('left'), right: min('right') };
 }
 
+// ---------- where the picture ends, measured once on the server ----------
+/** tail frames are sampled at this rate (per second) and size (grey) */
+const TAIL_FPS = 10;
+const TAIL_W = 32;
+const TAIL_H = 18;
+/** how much of the clip's end is looked at (s) */
+const TAIL_WINDOW_S = 15;
+/** a black / title-card / end-screen frame: almost every pixel near black (a logo, a date, a dark-grey YouTube end slate still count) */
+export function darkFrame(px: Uint8Array): boolean {
+  let sum = 0;
+  let dark = 0;
+  for (let i = 0; i < px.length; i++) {
+    sum += px[i]!;
+    if (px[i]! < 32) dark++;
+  }
+  return sum / px.length < 28 && dark / px.length >= 0.85;
+}
+/**
+ * Where the closing black / title card starts, in seconds before the end of the sampled frames (`fps` per second): the earliest
+ * dark frame from which at least 80 % of what follows is dark. A short cut to black mid-trailer (followed by picture) never
+ * counts. Undefined: the clip ends on picture, or the dark tail is under half a second.
+ */
+export function darkTailSec(dark: boolean[], fps = TAIL_FPS): number | undefined {
+  const n = dark.length;
+  let cut = -1;
+  let darkAfter = 0;
+  for (let i = n - 1; i >= 0; i--) {
+    if (dark[i]) darkAfter++;
+    if (dark[i] && darkAfter / (n - i) >= 0.8) cut = i;
+  }
+  if (cut < 0) return undefined;
+  const tail = (n - cut) / fps;
+  return tail >= 0.5 ? tail : undefined;
+}
+/** subtitle frames are sampled at this rate (per second) and size (grey) */
+const SUB_FPS = 2;
+const SUB_W = 320;
+const SUB_H = 180;
+/**
+ * Subtitles burned into the trailer's picture (Prime Video uploads its trailers with them: Edison, 11 Dec, "the man in the bag banner,
+ * i see subtitles" — no caption track to turn off, the words are pixels). In each frame (320x180 grey), inside the picture (letterbox bars
+ * found from the frames' median row brightness), the band 70-96 % down the picture: bright pixels (≥ 190) with a dark one (≤ 60) within
+ * 2 px left or right — the sharp edge of outlined / shadowed white text. A frame counts when those form one short centred block (a
+ * subtitle line or two), not lights or signs scattered across the band. Measured on the five 11 Dec heroes: subtitled trailers 12 % and
+ * 46 % of frames, clean ones 0-1 %; a trailer is subtitled from 6 % (and at least 4 frames).
+ */
+export function burnedSubtitles(frames: Uint8Array[], W = SUB_W, H = SUB_H): boolean {
+  if (frames.length < 8) return false;
+  // the picture's rows: brighter than the bars in the median frame
+  const rowMed: number[] = [];
+  for (let y = 0; y < H; y++) {
+    const m = frames.map((f) => {
+      let sum = 0;
+      for (let x = 0; x < W; x++) sum += f[y * W + x]!;
+      return sum / W;
+    });
+    m.sort((p, q) => p - q);
+    rowMed.push(m[m.length >> 1]!);
+  }
+  let top = rowMed.findIndex((v) => v > 12);
+  let bot = H - 1 - [...rowMed].reverse().findIndex((v) => v > 12);
+  if (top < 0 || bot <= top) (top = 0), (bot = H - 1);
+  const ph = bot - top + 1;
+  const y0 = top + Math.floor(ph * 0.7);
+  const y1 = top + Math.floor(ph * 0.96);
+  const x0 = Math.floor(W * 0.12);
+  const x1 = Math.floor(W * 0.88);
+  let flagged = 0;
+  for (const f of frames) {
+    let n = 0, ys = Infinity, ye = -1, xs = Infinity, xe = -1, xsum = 0;
+    for (let y = y0; y < y1; y++) {
+      const r = y * W;
+      for (let x = x0; x < x1; x++) {
+        if (f[r + x]! < 190) continue;
+        let edge = false;
+        for (let d = -2; d <= 2 && !edge; d++) if (d && f[r + x + d]! <= 60) edge = true;
+        if (!edge) continue;
+        n++;
+        xsum += x;
+        if (y < ys) ys = y;
+        if (y > ye) ye = y;
+        if (x < xs) xs = x;
+        if (x > xe) xe = x;
+      }
+    }
+    if (n < 10) continue;
+    if (ye - ys + 1 <= ph * 0.2 && Math.abs((xs + xe) / 2 - W / 2) < W * 0.07 && Math.abs(xsum / n - W / 2) < W * 0.1 && xe - xs > W * 0.06) flagged++;
+  }
+  return flagged >= 4 && flagged / frames.length >= 0.06;
+}
+
+export interface ClipLook {
+  /** the clip's real length (s) */
+  lengthSec: number;
+  /** where its picture ends (s from its start): before a closing black / title card / end screen */
+  endSec: number;
+  /** the trailer has subtitles burned into its picture */
+  subtitles: boolean;
+}
+/**
+ * One look at a complete clip (once per trailer): its real length, where its picture ends — a trailer that runs to its end closes on
+ * black, a title card or the uploader's end screen, and the banner showed that for a second or two before going back to the artwork
+ * (Edison, 11 Dec: "the banner still turns blank"; live probe: luma 0 from 56.6 s of a 58 s clip) — and whether it has burned-in
+ * subtitles. One ffmpeg decode of the clip (written to a temp file for it), two tiny grey outputs: 10 fps 32x18 for the end, 2 fps
+ * 320x180 for subtitles. Undefined: not measurable.
+ */
+export async function clipLook(ffmpeg: string, body: Buffer, timeoutMs = 60_000): Promise<ClipLook | undefined> {
+  const dir = join(tmpdir(), 'evsiu-preview-look');
+  const stem = join(dir, `${process.pid}-${createHash('sha1').update(body.subarray(0, 4096)).digest('hex').slice(0, 12)}-${Date.now()}`);
+  const file = `${stem}.mp4`;
+  const tailFile = `${stem}.tail`;
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file, body);
+  } catch {
+    return undefined;
+  }
+  try {
+    const { out, err } = await new Promise<{ out: Buffer; err: string }>((resolve) => {
+      const chunks: Buffer[] = [];
+      let errText = '';
+      let p: ChildProcess;
+      try {
+        p = spawn(ffmpeg, [
+          '-hide_banner', '-nostdin', '-threads', '2', '-skip_loop_filter', 'all', '-i', file,
+          '-filter_complex', `[0:v]split=2[a][b];[a]fps=${SUB_FPS},scale=${SUB_W}:${SUB_H},format=gray[s];[b]fps=${TAIL_FPS},scale=${TAIL_W}:${TAIL_H},format=gray[t]`,
+          '-map', '[s]', '-f', 'rawvideo', 'pipe:1', '-map', '[t]', '-f', 'rawvideo', '-y', tailFile,
+        ], { stdio: ['ignore', 'pipe', 'pipe'] });
+      } catch {
+        return resolve({ out: Buffer.alloc(0), err: '' });
+      }
+      const k = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
+      k.unref?.();
+      p.stdout!.on('data', (c: Buffer) => chunks.push(c));
+      p.stderr!.on('data', (c: Buffer) => (errText.length < 20_000 ? (errText += c.toString()) : undefined));
+      p.on('error', () => resolve({ out: Buffer.alloc(0), err: '' }));
+      p.on('close', () => {
+        clearTimeout(k);
+        resolve({ out: Buffer.concat(chunks), err: errText });
+      });
+    });
+    const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(err);
+    const lengthSec = m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : NaN;
+    let tail: Buffer;
+    try {
+      tail = readFileSync(tailFile);
+    } catch {
+      return undefined;
+    }
+    const tsz = TAIL_W * TAIL_H;
+    if (!Number.isFinite(lengthSec) || lengthSec <= 0 || tail.length < tsz) return undefined;
+    const dark: boolean[] = [];
+    for (let o = Math.max(0, tail.length - TAIL_WINDOW_S * TAIL_FPS * tsz); o + tsz <= tail.length; o += tsz) dark.push(darkFrame(tail.subarray(o, o + tsz)));
+    const t = darkTailSec(dark);
+    const ssz = SUB_W * SUB_H;
+    const frames: Uint8Array[] = [];
+    for (let o = 0; o + ssz <= out.length; o += ssz) frames.push(out.subarray(o, o + ssz));
+    return { lengthSec: r1(lengthSec), endSec: r1(t === undefined ? lengthSec : Math.max(0, lengthSec - t)), subtitles: burnedSubtitles(frames) };
+  } finally {
+    for (const f of [file, tailFile]) {
+      try {
+        rmSync(f, { force: true });
+      } catch {
+        /* gone already */
+      }
+    }
+  }
+}
+const r1 = (x: number) => Math.floor(x * 10) / 10;
+
 // ---------- RAM clip cache ----------
 export interface Clip {
   body: Buffer;
@@ -950,6 +1121,8 @@ export interface PreviewConfig {
   autoUpdate: boolean;
   clipSec: number;
   enabled: boolean;
+  /** measure each trailer once (where its picture ends, burned-in subtitles); PREVIEW_LOOK=0 turns it off (the contract test's reel is all text) */
+  look?: boolean;
 }
 function previewConfigFromEnv(cacheDir: string, env: NodeJS.ProcessEnv = process.env): PreviewConfig {
   return {
@@ -963,6 +1136,7 @@ function previewConfigFromEnv(cacheDir: string, env: NodeJS.ProcessEnv = process
     autoUpdate: env.PREVIEW_YTDLP_AUTOUPDATE !== '0' && env.NODE_ENV !== 'test',
     clipSec: Math.max(5, Math.min(120, envNumber(env.PREVIEW_CLIP_SEC, 60))),
     enabled: env.PREVIEWS !== 'off',
+    look: env.PREVIEW_LOOK !== '0',
   };
 }
 
@@ -988,6 +1162,34 @@ export class PreviewService {
   private failedMid = new Map<string, number>();
   /** each trailer's letterbox bars, measured on the server once a clip of it is complete (null: measuring / none found) */
   readonly bars = new Map<string, Bars | null>();
+  /** each trailer's clip look (real length, where its picture ends, burned-in subtitles), measured once a clip of it is complete; kept on
+   *  disk so a restart doesn't show a subtitled trailer once more */
+  readonly looks = new Map<string, ClipLook>();
+  /** the title's other YouTube videos, per main trailer key (the trailer lookup's alts) */
+  private altsOf = new Map<string, string[]>();
+  private looksFile = '';
+  private saveLooks() {
+    if (!this.looksFile) return;
+    try {
+      writeFileSync(`${this.looksFile}.tmp`, JSON.stringify([...this.looks]));
+      renameSync(`${this.looksFile}.tmp`, this.looksFile);
+    } catch {
+      /* a read-only / full disk: kept in memory */
+    }
+  }
+  /** a subtitled trailer: cut a clip of its title's other videos in the background, so they are measured before the next visit */
+  private warmAlts(key: string) {
+    for (const alt of (this.altsOf.get(key) ?? []).filter((k) => isYouTubeKey(k) && !this.looks.has(k)).slice(0, 2)) {
+      void this.resolver
+        .resolve(alt, 'low')
+        .then((r) => {
+          if (!r) return;
+          const v = this.pickVariant(r, 1080, DEFAULT_WANT);
+          if (v.height >= MIN_PREVIEW_HEIGHT) this.muxer.prebuffer(clipKey(alt, v), r, v);
+        })
+        .catch(() => undefined);
+    }
+  }
   failedRecently(ck: string, now = Date.now()): boolean {
     const at = this.failedMid.get(ck);
     if (at === undefined) return false;
@@ -998,6 +1200,12 @@ export class PreviewService {
   constructor(readonly cfg: PreviewConfig, private catalog: Pick<LiveCatalog, 'trailer'>, private log: (msg: string, detail?: Record<string, unknown>) => void = () => undefined, run?: Runner) {
     this.binary = new YtdlpBinary(cfg.bin, cfg.cachedBin, run);
     this.resolver = new PreviewResolver({ bin: () => this.binary.current, run, maxConcurrent: cfg.maxResolves, perHour: cfg.perHour, cacheDir: join(cfg.cachedBin, '..', '..', 'yt-dlp-cache'), log });
+    this.looksFile = join(cfg.cachedBin, '..', '..', 'preview-looks.json');
+    try {
+      if (existsSync(this.looksFile)) for (const [k, l] of JSON.parse(readFileSync(this.looksFile, 'utf8')) as [string, ClipLook][]) if (isYouTubeKey(k) && l && typeof l.endSec === 'number') this.looks.set(k, l);
+    } catch {
+      /* unreadable: measured again */
+    }
     const onComplete = (ck: string, body: Buffer) => {
       const key = ck.split(':')[0]!;
       if (this.bars.has(key) || ck.includes(':full:')) return;
@@ -1006,6 +1214,20 @@ export class PreviewService {
         .then((b) => this.bars.set(key, b ?? null))
         .catch(() => this.bars.delete(key));
       if (this.bars.size > 3000) this.bars.delete(this.bars.keys().next().value as string);
+      // where the picture ends (closing black / title card / end screen) and burned-in subtitles: all variants of a trailer share both
+      if (cfg.look !== false && !this.looks.has(key))
+        void clipLook(cfg.ffmpeg, body)
+          .then((l) => {
+            if (!l) return;
+            this.looks.set(key, l);
+            if (this.looks.size > 5000) this.looks.delete(this.looks.keys().next().value as string);
+            this.saveLooks();
+            if (l.subtitles) {
+              log('preview trailer has burned-in subtitles: its other videos are tried', { key, alts: this.altsOf.get(key) });
+              this.warmAlts(key);
+            }
+          })
+          .catch(() => undefined);
     };
     this.muxer = new PreviewMuxer({ ffmpeg: cfg.ffmpeg, maxMuxes: cfg.maxMuxes, ramBytes: cfg.ramBytes, clipSec: cfg.clipSec, relayFetch: previewProxyUrl() ? egressFetch(previewProxyUrl()) : undefined, onComplete }, (ck, err, bytes) => {
       // nothing came out: the URLs are probably dead (expired / 403) → resolve again next time
@@ -1052,16 +1274,29 @@ export class PreviewService {
     if (!isYouTubeKey(t.key)) return { kind: 'none' };
     // the main clip can't be opened (private / blocked / removed): the next one TMDB lists for the title
     let key = t.key;
+    if (t.alts?.length) {
+      this.altsOf.set(key, t.alts);
+      if (this.altsOf.size > 5000) this.altsOf.delete(this.altsOf.keys().next().value as string);
+    }
     // unusable = can't be opened, or only a blurry (< MIN_PREVIEW_HEIGHT) copy exists: try the next clip TMDB lists
     const bad = (k: string) => this.resolver.state(k) === 'failed' || (this.resolver.get(k)?.variants[0]?.height ?? Infinity) < MIN_PREVIEW_HEIGHT;
-    if (bad(key)) key = (t.alts ?? []).find((k) => isYouTubeKey(k) && !bad(k)) ?? key;
+    // subtitles burned into the picture (Prime Video's trailers): the title's next video without them. When every one has them,
+    // no preview: the artwork stays (Edison, 11 Dec: the banner previews must not show subtitles)
+    const subbed = (k: string) => this.looks.get(k)?.subtitles === true;
+    if (bad(key) || subbed(key)) {
+      const ok = (t.alts ?? []).filter((k) => isYouTubeKey(k) && !bad(k));
+      const clean = ok.find((k) => !subbed(k));
+      if (clean) key = clean;
+      else if (subbed(key)) return { kind: 'none' };
+      else if (ok[0]) key = ok[0];
+    }
     return { kind: 'youtube', key };
   }
   private keyCached(s: Session, kind: string, id: string): Promise<{ kind: 'youtube' | 'local' | 'none'; key?: string }> {
     // per profile kind (kids rules differ); the trailer lookup itself is cached 7 days in the catalog
     const k = `${s.profile.isKids ? `k${s.profile.maxCert ?? ''}` : 'a'}:${kind}:${id}`;
     const hit = this.keys.get(k);
-    if (hit && Date.now() - hit.at < 10 * 60_000 && !(hit.key && this.resolver.state(hit.key) === 'failed')) return Promise.resolve(hit.key === null ? { kind: 'none' } : hit.key === '' ? { kind: 'local' } : { kind: 'youtube', key: hit.key });
+    if (hit && Date.now() - hit.at < 10 * 60_000 && !(hit.key && (this.resolver.state(hit.key) === 'failed' || this.looks.get(hit.key)?.subtitles))) return Promise.resolve(hit.key === null ? { kind: 'none' } : hit.key === '' ? { kind: 'local' } : { kind: 'youtube', key: hit.key });
     return this.trailerOf(s, kind, id).then((r) => {
       if (this.keys.size > 5000) this.keys.delete(this.keys.keys().next().value as string);
       this.keys.set(k, { key: r.kind === 'youtube' ? r.key! : r.kind === 'local' ? '' : null, at: Date.now() });
@@ -1103,6 +1338,7 @@ export class PreviewService {
       clipSec: r.durationSec > 0 ? Math.max(1, Math.min(this.cfg.clipSec, Math.floor(r.durationSec - previewStart(r.durationSec)))) : this.cfg.clipSec,
       url: `/api/preview/${encodeURIComponent(kind)}/${encodeURIComponent(id)}?t=${this.token(s, kind, id)}${wq}`,
       ...(this.bars.get(t.key!) ? { bars: this.bars.get(t.key!)! } : {}),
+      ...(this.looks.get(t.key!) ? { endSec: this.looks.get(t.key!)!.endSec } : {}),
       cached: !!this.muxer.clips.get(ck),
     };
   }

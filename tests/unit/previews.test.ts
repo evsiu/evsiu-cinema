@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import {
-  ClipCache, clipKey, CLIENTS, classifyFailure, expireOf, parseWant, pickPreviewVariant, ffmpegArgs, probeKeyframe, isYouTubeKey, newerVersion, parseResolution, parseYtdlpVersion, PreviewResolver, previewStart, shaFromSums,
+  burnedSubtitles, ClipCache, clipKey, clipLook, darkFrame, darkTailSec, CLIENTS, classifyFailure, expireOf, parseWant, pickPreviewVariant, ffmpegArgs, probeKeyframe, isYouTubeKey, newerVersion, parseResolution, parseYtdlpVersion, PreviewResolver, previewStart, shaFromSums,
   TokenBucket, updateYtdlp, YtdlpBinary, ytdlpArgs,
 } from '../../server/src/playback/previews';
 
@@ -483,5 +483,77 @@ describe('a mux that dies part-way', () => {
     expect(svc.failedRecently('oMeVvhr7GZw:1080', t0 + 10 * 60_000 + 1)).toBe(false);
     fail('Dr060OLTodE:1080', new Error('403'), 0); // nothing came out: expired URLs, the next ask resolves again
     expect(svc.failedRecently('Dr060OLTodE:1080')).toBe(false);
+  });
+});
+
+describe('where the picture ends (the trailer\'s closing black / title card)', () => {
+  const frame = (luma: number, lit = 0) => {
+    const px = new Uint8Array(32 * 18).fill(luma);
+    for (let i = 0; i < lit; i++) px[i * 7] = 220; // a logo / date on black: a few bright pixels
+    return px;
+  };
+  it('black and a title card on black are dark; a night scene is not', () => {
+    expect(darkFrame(frame(0))).toBe(true);
+    expect(darkFrame(frame(4, 30))).toBe(true);
+    expect(darkFrame(frame(30))).toBe(false);
+    expect(darkFrame(frame(12, 120))).toBe(false);
+  });
+  it('the dark tail starts at its first dark frame; a short cut to black mid-clip never counts', () => {
+    const D = true, P = false;
+    // 3 s of picture, a 0.3 s cut to black, 3 s of picture, then 1.5 s of black with a 0.2 s flash inside
+    const seq = [...Array(30).fill(P), ...Array(3).fill(D), ...Array(30).fill(P), ...Array(7).fill(D), P, P, ...Array(6).fill(D)];
+    expect(darkTailSec(seq)).toBeCloseTo(1.5, 5);
+    expect(darkTailSec([...Array(30).fill(P), D, D, D, P, P, P, P, P, P, P])).toBeUndefined(); // ends on picture
+    expect(darkTailSec([...Array(30).fill(P), D, D, D])).toBeUndefined(); // under half a second
+  });
+  it.skipIf(!hasFfmpeg())('real ffmpeg: a 20 s clip ending in 2 s of black ends its picture at 20 s; burned-in text is found', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'evsiu-tail-'));
+    const f = join(dir, 'c.mp4');
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=20', '-f', 'lavfi', '-i', 'color=black:size=320x180:rate=24:duration=2',
+      '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v]', '-map', '[v]', '-c:v', 'libx264', '-g', '48', '-preset', 'ultrafast', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', f]);
+    const e = await clipLook('ffmpeg', readFileSync(f));
+    expect(e?.lengthSec).toBeGreaterThan(21.8);
+    expect(e?.endSec).toBeGreaterThan(19.8);
+    expect(e?.endSec).toBeLessThan(20.2);
+    expect(e?.subtitles).toBe(false);
+    const plain = join(dir, 'p.mp4');
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=8', '-c:v', 'libx264', '-preset', 'ultrafast', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', plain]);
+    const q = await clipLook('ffmpeg', readFileSync(plain));
+    expect(q?.endSec).toBe(q?.lengthSec);
+  });
+});
+
+describe('burned-in subtitles', () => {
+  const W = 320, H = 180;
+  /** a letterboxed frame (bars 23 px), mid-grey picture with a little texture; `sub`: a white line with a black outline, centred near the bottom */
+  const frame = (sub: boolean, lights = false) => {
+    const f = new Uint8Array(W * H);
+    for (let y = 23; y < H - 23; y++) for (let x = 0; x < W; x++) f[y * W + x] = 90 + ((x * 7 + y * 3) % 20);
+    if (sub) for (let y = 128; y < 133; y++) for (let x = 120; x < 200; x++) f[y * W + x] = x % 4 === 0 ? 240 : x % 4 === 2 ? 20 : 120;
+    // fairy lights scattered across the whole band (not a centred block)
+    if (lights) for (const [x, y] of [[40, 120], [60, 140], [260, 125], [280, 145], [150, 150], [100, 118], [220, 150]] as const) for (let d = 0; d < 3; d++) (f[y * W + x + d] = 250), (f[y * W + x + d + 2] = 30);
+    return f;
+  };
+  it('a centred outlined line in many frames is subtitles; scattered lights or a rare caption are not', () => {
+    expect(burnedSubtitles(Array.from({ length: 60 }, (_, i) => frame(i % 3 === 0)))).toBe(true);
+    expect(burnedSubtitles(Array.from({ length: 60 }, () => frame(false, true)))).toBe(false);
+    expect(burnedSubtitles(Array.from({ length: 60 }, (_, i) => frame(i === 10 || i === 30)))).toBe(false);
+  });
+});
+
+describe('a trailer with burned-in subtitles', () => {
+  it('the title\'s next video without them plays; when every one has them, none does (the artwork stays)', async () => {
+    const { PreviewService } = await import('../../server/src/playback/previews');
+    const main = 'PEVkJHLq4rQ', teaser = 'Lyztl-xEeFM', clip = 'IptNi9dbf14';
+    const svc = new PreviewService({ bin: 'yt-dlp', cachedBin: join(mkdtempSync(join(tmpdir(), 'evsiu-looks-')), 'bin', 'yt-dlp'), ffmpeg: 'ffmpeg', ramBytes: 1 << 20, maxMuxes: 1, maxResolves: 1, perHour: 1, autoUpdate: false, clipSec: 60, enabled: true },
+      { trailer: async () => ({ trailer: { kind: 'youtube', key: main, alts: [teaser, clip] } }) } as never);
+    const s = { profile: { isKids: false } } as never;
+    expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'youtube', key: main });
+    svc.looks.set(main, { lengthSec: 60, endSec: 60, subtitles: true });
+    expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'youtube', key: teaser });
+    svc.looks.set(teaser, { lengthSec: 45, endSec: 33, subtitles: true });
+    expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'youtube', key: clip });
+    svc.looks.set(clip, { lengthSec: 60, endSec: 60, subtitles: true });
+    expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'none' });
   });
 });

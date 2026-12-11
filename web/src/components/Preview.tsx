@@ -38,7 +38,7 @@ import { noteVp9Failed, previewWant, vp9DecodeFailed, type PreviewSurface } from
 
 /** the zoom the last trailer needed: a new clip starts with it already applied, so no zoom is ever seen happening */
 
-export type PreviewSrc = { kind: 'file'; url: string } | { kind: 'local' } | { kind: 'direct'; url: string; startSec: number; height: number; clipSec: number; codec?: 'avc1' | 'vp09'; bars?: Bars } | { kind: 'youtube'; key: string };
+export type PreviewSrc = { kind: 'file'; url: string } | { kind: 'local' } | { kind: 'direct'; url: string; startSec: number; height: number; clipSec: number; codec?: 'avc1' | 'vp09'; bars?: Bars; endSec?: number } | { kind: 'youtube'; key: string };
 
 // ---------- timing (ms unless noted) ----------
 /** a pointer resting this long on a card starts fetching its preview status */
@@ -146,6 +146,13 @@ function previewStatusFor(source: CinemaSource, t: TitleSummary, prebuffer = fal
   return e.p;
 }
 
+/** the clip's picture end (s), asked again past the status cache: the server measures it once a clip is complete */
+async function freshEnd(source: CinemaSource, t: TitleSummary, surface: PreviewSurface): Promise<number | undefined> {
+  statusCache.delete(`${t.kind}:${t.id}:${surface}`);
+  const st = await previewStatusFor(source, t, false, surface).catch(() => null);
+  return st?.ready && typeof st.endSec === 'number' ? st.endSec : undefined;
+}
+
 /** what plays for this title, in the source order above (null: nothing — the artwork stays) */
 async function resolvePreview(source: CinemaSource, t: TitleSummary, prebuffer = false, surface: PreviewSurface = 'full'): Promise<PreviewSrc | null> {
   if (t.preview) return { kind: 'file', url: t.preview };
@@ -160,7 +167,7 @@ async function resolvePreview(source: CinemaSource, t: TitleSummary, prebuffer =
   if (st) {
     if (st.kind === 'local') return { kind: 'local' };
     if (st.kind === 'none') return null;
-    if (st.ready && st.url) return { kind: 'direct', url: st.url, startSec: st.startSec ?? 0, height: st.height ?? 0, clipSec: st.clipSec ?? 60, codec: st.codec, bars: st.bars };
+    if (st.ready && st.url) return { kind: 'direct', url: st.url, startSec: st.startSec ?? 0, height: st.height ?? 0, clipSec: st.clipSec ?? 60, codec: st.codec, bars: st.bars, endSec: st.endSec };
   }
   // not ready on the server (or an older server / the mock): the trailer itself
   const tr = await trailerFor(source, t);
@@ -648,14 +655,23 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     const v = video.current as (HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }) | null;
     if (v?.requestVideoFrameCallback) v.requestVideoFrameCallback(() => !v.paused && reveal());
   };
+  const endAt = useRef<number | undefined>(undefined);
+  const endAsked = useRef(false);
   const onVideoTime = () => {
     const v = video.current;
     if (!v) return;
     if (!v.paused && v.currentTime > 0.05) reveal();
     if (!v.paused && fitDone.current < 2 && v.currentTime > (fitDone.current === 0 ? 1.5 : 4)) (fitDone.current++, fitFrame());
-    // the end: a streamed server clip only knows its length when it is complete — use the length the server gave
-    const len = src?.kind === 'direct' ? src.clipSec : v.duration;
+    // the end: a streamed server clip only knows its length when it is complete — use the length the server gave, and stop before
+    // the trailer's closing black / title card where the server measured one (the banner used to sit black for a second or two)
+    const end = src?.kind === 'direct' ? endAt.current ?? src.endSec : undefined;
+    const len = src?.kind === 'direct' ? (end !== undefined ? Math.min(src.clipSec, end) : src.clipSec) : v.duration;
     if (len && isFinite(len) && len > END_FADE_S * 2 && len - v.currentTime < END_FADE_S) out();
+    // a clip cut moments ago was measured after its status came: ask once more, a while before its end
+    if (src?.kind === 'direct' && end === undefined && !endAsked.current && src.clipSec - v.currentTime < 20) {
+      endAsked.current = true;
+      void freshEnd(source, t, surface).then((e) => e !== undefined && (endAt.current = e));
+    }
   };
   const onMeta = () => {
     noTextTracks(video.current);
