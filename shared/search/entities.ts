@@ -106,3 +106,42 @@ export function matchEntity(q: string): SearchEntity | undefined {
 export function allEntities(): SearchEntity[] {
   return [...new Set((MAP ??= build()).values())];
 }
+
+/**
+ * The entity a query names with a slip in one word ("studio gibli", "pixr", "dremworks"): the same number of words, every word as typed
+ * but one, and that one word (5+ letters) one letter off. Never an entity named exactly (matchEntity), never a word of fewer letters.
+ * The caller keeps it only when the typed words find no title of their own.
+ */
+export function nearEntity(q: string): SearchEntity | undefined {
+  const k = entityKey(q);
+  if (!k || (MAP ??= build()).has(k)) return undefined;
+  const ws = k.split(' ');
+  for (const [name, e] of MAP) {
+    const ns = name.split(' ');
+    if (ns.length !== ws.length) continue;
+    let off = -1;
+    let ok = true;
+    for (let i = 0; i < ws.length && ok; i++) {
+      if (ws[i] === ns[i]) continue;
+      if (off >= 0) ok = false;
+      else off = i;
+    }
+    if (!ok || off < 0) continue;
+    const a = ws[off]!;
+    const b = ns[off]!;
+    if (Math.min(a.length, b.length) >= 4 && Math.max(a.length, b.length) >= 5 && slipOne(a, b)) return e;
+  }
+  return undefined;
+}
+
+/** one letter added, dropped, changed, or two neighbours swapped */
+function slipOne(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1 || a[0] !== b[0]) return false;
+  if (a.length === b.length) {
+    const d = [...a].map((c, i) => (c === b[i] ? -1 : i)).filter((i) => i >= 0);
+    return d.length === 1 || (d.length === 2 && d[1] === d[0]! + 1 && a[d[0]!] === b[d[1]!] && a[d[1]!] === b[d[0]!]);
+  }
+  const [s, l] = a.length < b.length ? [a, b] : [b, a];
+  for (let i = 0; i < l.length; i++) if (l.slice(0, i) + l.slice(i + 1) === s) return true;
+  return false;
+}
