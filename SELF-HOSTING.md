@@ -1,6 +1,17 @@
 # Host your own evsiu Media
 
-Your own copy, on your own computer or NAS, in five steps. About 20 minutes, most of it waiting.
+Your own copy, on your own computer or NAS. About 30 minutes from nothing, most of it waiting.
+
+**Start to finish, in short:**
+
+1. Get the computer ready: Docker and git ([1](#1-a-computer-that-stays-on)).
+2. Make three accounts: a **Usenet provider** (Newshosting), a **Usenet indexer** (NZBgeek) and **TMDB** (free).
+   Each one below says exactly where to click and which value you'll need ([2–4](#2-a-usenet-provider-paid-monthly)).
+3. Run **one command**. It asks for each value in turn, says where to find it, checks it, and sets everything up
+   ([Install](#2-install)).
+4. Open the app. Every row in **Settings › Setup** is green. Done.
+
+Keep this page open while the installer runs: it asks for things in the same order as below.
 
 ## 1. What you need
 
@@ -8,7 +19,7 @@ Your own copy, on your own computer or NAS, in five steps. About 20 minutes, mos
 
 Every item here is needed, or the install doesn't work (or the app looks bare).
 
-**1. A computer that stays on**
+#### 1. A computer that stays on
 - What: the server that runs everything. Linux with Docker: Ubuntu or Debian, TrueNAS SCALE, Unraid, or a mini PC.
   Intel or AMD (x86-64). 8 GB memory (16 GB is comfortable), 4 cores, about 100 GB free disk, a wired connection and
   100 Mbps or faster internet.
@@ -18,24 +29,62 @@ Every item here is needed, or the install doesn't work (or the app looks bare).
   computer). On a VM or LXC, turn on **FUSE** for it. The installer checks
   all of this first and tells you what's missing.
 
-**2. A Usenet provider** (paid, monthly)
-- What: the server the films and shows actually stream from. Examples: Newshosting, Frugal Usenet, Eweka.
-- Get it: sign up on the provider's website. The welcome email has your **server address**, **port** (usually 563),
-  **user name**, **password**, and how many **connections** your plan allows.
-- Where it goes: the installer asks for each of these (it says "Usenet PROVIDER").
+#### 2. A Usenet provider (paid, monthly)
+What: the server the films and shows actually stream from. We use **Newshosting**; Frugal Usenet, Eweka and Easynews
+work the same way.
 
-**3. A Usenet indexer** (small yearly fee, some have a free tier)
-- What: the search engine that finds films and shows on your provider. Examples: NZBgeek, DrunkenSlug, NZBFinder.
-- Get it: sign up on the indexer's website, then open your **profile** or **API** page and copy the **API key**.
-- Where it goes: in Prowlarr, after the install ([step 3](#3-add-your-usenet-indexer-once)).
+Sign up (Newshosting, about 5 minutes):
+1. Go to [newshosting.com](https://www.newshosting.com) and pick a plan. **Unlimited** is what we use (look for a
+   deal, see [prices](#where-to-get-them-and-what-they-cost)).
+2. Choose a **user name** and **password** on the checkout page and pay. Write the user name down: it's not your email.
+3. The welcome email confirms it. You're ready.
 
-**4. A TMDB token** (free)
-- What: artwork, logos, trailers and title details. Without it the app has no pictures.
-- Get it: sign up at [themoviedb.org](https://www.themoviedb.org/signup) › [Settings › API](https://www.themoviedb.org/settings/api)
-  › request a developer key (personal use) › copy the long **API Read Access Token**, not the short "API Key".
-- Where it goes: the installer asks for it. You can change it later in **Settings › Setup › TMDB**.
+What the installer asks ("Account 1 of 3"), and where it is:
 
-**5. A GitHub key** (free; only if you were invited to a private copy)
+| It asks | Newshosting | Another provider |
+|---|---|---|
+| Which provider? | press Enter (`newshosting`) | type `other` |
+| Server address | filled in for you: `news.newshosting.com` | in its welcome email or help pages |
+| SSL port | `563` (filled in) | almost always `563` |
+| User name / password | the ones you chose at checkout | from its welcome email |
+| Connections | press Enter (20 is plenty; plans allow 30 or 100) | 20, or fewer if your plan allows fewer |
+
+The installer signs in to check them before it goes on.
+
+#### 3. A Usenet indexer (small yearly fee)
+What: the search engine that finds films and shows on your provider. We use **NZBgeek**; DrunkenSlug, NZBFinder,
+NzbPlanet and most others work too.
+
+Sign up (NZBgeek, about 5 minutes):
+1. Go to [nzbgeek.info](https://nzbgeek.info), **Register**, and confirm the email it sends.
+2. Buy a membership (the yearly one is enough). A free account **can't** be used by apps, so this step matters.
+3. Open your account page (your user name, top right) and copy the **API key** (a long string of letters and numbers).
+
+What the installer asks ("Account 2 of 3"):
+
+| It asks | What to type |
+|---|---|
+| Indexer name | press Enter for `NZBgeek`, or type another one's name (e.g. `DrunkenSlug`), or its web address |
+| API key | paste the key from step 3 (it isn't shown as you type) |
+| Second indexer (optional) | press Enter to skip, or another indexer's name, then its key |
+
+The installer adds it to Prowlarr for you and Prowlarr tests the key. If it's refused (a typo, or no membership yet)
+the installer says so and asks again.
+
+#### 4. A TMDB token (free)
+What: artwork, logos, trailers and title details. Without it the app has no pictures.
+
+Get it (about 5 minutes):
+1. Sign up at [themoviedb.org/signup](https://www.themoviedb.org/signup) and confirm the email.
+2. Open [Settings › API](https://www.themoviedb.org/settings/api) and create (request) an API key: choose
+   **Developer**, accept the terms, and fill in the short form (personal use; any app name; a web address such as
+   `http://localhost` is fine).
+3. On the same page, copy the **long API Read Access Token** (it starts with `eyJ`), not the short "API Key".
+
+What the installer asks ("Account 3 of 3"): paste that token. It checks it with TMDB. You can change it later in
+**Settings › Setup › TMDB**.
+
+#### 5. A GitHub key (free; only if you were invited to a private copy)
 - What: lets your server read the private repository to install and update.
 - Get it and where it goes: see [Invited to a private copy](#invited-to-a-private-copy) below.
 
@@ -111,8 +160,19 @@ On the computer, in a terminal:
 curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo bash
 ```
 
-It asks where to keep the files, your Usenet provider's details, your TMDB token and an admin name, then does everything else: generates every
-password and key, starts the services, connects them, and prints the address to open.
+It asks, in this order, and says where to find each one as it goes:
+
+1. Where to keep the files (press Enter for the folder it suggests; it needs about 100 GB free).
+2. Your Usenet provider ([what to type](#2-a-usenet-provider-paid-monthly)).
+3. Your Usenet indexer and its API key ([what to type](#3-a-usenet-indexer-small-yearly-fee)).
+4. Your TMDB token ([what to type](#4-a-tmdb-token-free)).
+5. An admin name (press Enter for `admin`).
+
+Then it does everything else by itself: generates every other password and key, starts the services, adds your
+indexer, connects it all, and prints the address to open. When it ends with "Everything is set up", it is.
+
+Don't have an account yet? Press Enter to skip it: the installer finishes and tells you what's left. Run the same
+command again later and it asks only for what's missing (Enter keeps everything you already typed).
 
 ### Invited to a private copy
 
@@ -135,9 +195,10 @@ If the key stops working (expired, or you left the repo), updates pause until yo
 use SSH with Container Manager installed. Docker must be installed first everywhere else
 ([get Docker](https://docs.docker.com/engine/install/)).
 
-## 3. Add your Usenet indexer (once)
+## 3. Add your Usenet indexer (only if you skipped it)
 
-The installer can't sign in to your indexer for you, so this one step is by hand. It takes a minute:
+The installer adds it for you when you paste its API key. If you skipped that question, either run the install command
+again and paste it, or add it by hand:
 
 1. In a browser, open Prowlarr: `http://<your server>:9696` (the installer prints the address).
 2. **Indexers › Add Indexer**. Type your indexer's name (for example NZBgeek) in the search box and click it.
@@ -194,7 +255,9 @@ The installer checks most of this before it starts, and **Settings › Setup** s
 | Installer or Setup: "Can't reach your Usenet provider" | wrong server address or port | check both in the welcome email (port is usually 563) |
 | Setup › Usenet provider: "Too many connections in use" | another Usenet app is using the account | close it; set "connections" to what your plan allows |
 | Installer or Setup › TMDB: "Wrong token" | the short API Key was used | use the long **API Read Access Token** |
-| Setup › Prowlarr: "No Usenet indexer yet" | the indexer step was skipped | [add it in Prowlarr](#3-add-your-usenet-indexer-once) |
+| Installer: "Your indexer didn't accept the API key" | a typo, or the indexer account has no paid membership yet | copy the key again from the indexer's account page; buy the membership first |
+| Installer: "Prowlarr has no Usenet indexer called …" | a name Prowlarr doesn't know | run it again and type one of the names it lists, or the indexer's web address |
+| Setup › Prowlarr: "No Usenet indexer yet" | the indexer question was skipped | run the install command again and paste its API key, or [add it in Prowlarr](#3-add-your-usenet-indexer-only-if-you-skipped-it) |
 | Setup › Prowlarr: "NZBgeek paused by Prowlarr" | wrong indexer API key, or the daily limit of your plan | check the key on the indexer's site; a limit clears by itself the next day |
 | Search finds a title but it never starts | the indexer has no copy, or the provider lacks it | try again later; a second indexer helps |
 | Setup: "A saved value stopped the server starting" | a value saved on the page is incomplete | the app started with its own values; fix the red row, Save, Restart |

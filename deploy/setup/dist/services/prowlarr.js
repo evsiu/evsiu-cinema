@@ -3,6 +3,7 @@
 import { change, note, envOrThrow } from '../framework.js';
 import { subsetDiff, fieldsDiff, applyFields } from '../diff.js';
 import { get } from '../env.js';
+import { HttpError } from '../http.js';
 import { resolveSportarrKey } from './sportarr.js';
 export const prowlarrService = {
     name: 'prowlarr',
@@ -98,9 +99,104 @@ export const prowlarrService = {
                 await c.put(`/api/v1/indexer/${ix.id}`, { json: { ...ix, fields: applyFields(ix.fields ?? [], { 'torrentBaseSettings.appMinimumSeeders': d.minSeeders }) }, query: { forceSave: true } });
             }));
         }
-        if (!indexers.length) {
+        // the owner's Usenet indexer(s), typed into the installer: added from Prowlarr's own definition (schema), never
+        // from copied fields. Prowlarr tests the key when it saves, so a wrong key fails here with its reason, not later.
+        const wanted = configuredIndexers(ctx);
+        if (wanted.length) {
+            const schema = (await c.get('/api/v1/indexer/schema')).body;
+            for (const w of wanted) {
+                const tpl = pickDefinition(schema, w);
+                const have = indexers.find((ix) => sameIndexer(ix, w, tpl));
+                if (have) {
+                    const diffs = fieldsDiff(have.fields, { apiKey: w.apiKey }, { forceSecrets: ctx.forceSecrets });
+                    if (have.enable === false)
+                        diffs.push({ path: 'enable', from: false, to: true, secret: false });
+                    if (diffs.length)
+                        changes.push(change('prowlarr', `indexer ${have.name}`, 'update', diffs, async () => {
+                            await saveIndexer(() => c.put(`/api/v1/indexer/${have.id}`, { json: { ...have, enable: true, fields: applyFields(have.fields ?? [], { apiKey: w.apiKey }) } }), String(have.name));
+                        }));
+                    continue;
+                }
+                if (!tpl) {
+                    const known = schema.filter((s) => s.protocol === 'usenet' && s.name !== 'Generic Newznab').map((s) => s.name).sort().join(', ');
+                    note(ctx, 'prowlarr', 'manual', `Prowlarr has no Usenet indexer called "${w.name}". Use one of: ${known}, or its web address (https://…). Or add it in Prowlarr → Indexers.`);
+                    continue;
+                }
+                const label = w.url ? new URL(w.url).hostname : String(tpl.name);
+                changes.push(change('prowlarr', `indexer ${label}`, 'create', [`definition: ${tpl.name}`, 'apiKey: ‹secret›'], async () => {
+                    const profiles = (await c.get('/api/v1/appprofile')).body;
+                    const body = {
+                        ...tpl, name: label, enable: true, appProfileId: profiles[0]?.id ?? 1, tags: [],
+                        fields: applyFields(tpl.fields ?? [], { apiKey: w.apiKey, ...(w.url ? { baseUrl: w.url } : {}) }),
+                    };
+                    delete body.id;
+                    delete body.presets;
+                    await saveIndexer(() => c.post('/api/v1/indexer', { json: body }), label);
+                }));
+            }
+        }
+        if (!indexers.length && !wanted.length) {
             note(ctx, 'prowlarr', 'manual', 'no indexers yet: add your Usenet indexer(s) (and optional trackers) in Prowlarr → Indexers; give Cloudflare-protected ones the "flaresolverr" tag. Prowlarr then syncs them to all five apps.');
         }
         return changes;
     },
 };
+/** USENET_INDEXER_NAME/_API_KEY, USENET_INDEXER2_…, USENET_INDEXER3_…: the installer asks for these. A name is one of
+ *  Prowlarr's Usenet indexers (NZBgeek, DrunkenSlug, NZBFinder…) or a web address for any other Newznab indexer. */
+export function configuredIndexers(ctx) {
+    const out = [];
+    for (const n of ['', '2', '3']) {
+        const name = get(ctx.env, `USENET_INDEXER${n}_NAME`).trim();
+        const apiKey = get(ctx.env, `USENET_INDEXER${n}_API_KEY`).trim();
+        if (!name || !apiKey)
+            continue;
+        out.push(/^https?:\/\//i.test(name) ? { name, apiKey, url: name.replace(/\/+$/, '') } : { name, apiKey });
+    }
+    return out;
+}
+const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const fieldValue = (r, name) => (r.fields ?? []).find((f) => f.name === name)?.value;
+const host = (u) => {
+    try {
+        return new URL(String(u)).hostname.replace(/^(www|api)\./, '');
+    }
+    catch {
+        return '';
+    }
+};
+export function pickDefinition(schema, w) {
+    const usenet = schema.filter((s) => s.protocol === 'usenet');
+    if (w.url) {
+        // a known indexer at that address keeps its own definition; anything else is a plain Newznab indexer
+        return usenet.find((s) => host(fieldValue(s, 'baseUrl')) === host(w.url)) ?? usenet.find((s) => s.name === 'Generic Newznab' || (s.implementation === 'Newznab' && !fieldValue(s, 'baseUrl')));
+    }
+    return usenet.find((s) => norm(s.name) === norm(w.name));
+}
+function sameIndexer(ix, w, tpl) {
+    if (ix.protocol !== undefined && ix.protocol !== 'usenet')
+        return false;
+    const at = host(fieldValue(ix, 'baseUrl'));
+    if (w.url)
+        return at === host(w.url);
+    // added by hand under another name still counts when it points at the same site
+    return norm(ix.name) === norm(w.name) || (!!at && at === host(tpl ? fieldValue(tpl, 'baseUrl') : ''));
+}
+/** Prowlarr tests the indexer as it saves (HTTP 400 + its reason when the key or site is wrong): say it plainly */
+async function saveIndexer(send, label) {
+    try {
+        await send();
+    }
+    catch (e) {
+        if (!(e instanceof HttpError) || e.status !== 400)
+            throw e;
+        let why = '';
+        try {
+            const j = JSON.parse(e.bodyText);
+            why = Array.isArray(j) ? j.map((x) => x.errorMessage).filter(Boolean).join('; ') : (j.message ?? '');
+        }
+        catch {
+            /* not JSON */
+        }
+        throw new Error(`indexer ${label}: the indexer refused the API key (a typo, or the account has no paid membership yet)${why ? `. Prowlarr: ${why.slice(0, 200)}` : ''}`);
+    }
+}
