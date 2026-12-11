@@ -21,7 +21,8 @@ import { bubbleSprite as sprite, glowSprite as glow, hexToRgb, loadBubbleFx } fr
 type Dir = 'up' | 'down' | 'left' | 'right';
 
 // the 3D engine (three.js) is its own chunk, fetched only when the Map opens on a device with WebGL2; others keep the 2D canvas
-const Graph3D = lazy(() => import('./TasteGraph3D'));
+// the single-file demo and the Tizen package inline every chunk: they leave the 3D engine out (constant, so the bundler drops it)
+const Graph3D = import.meta.env.VITE_DEMO === '1' || import.meta.env.VITE_TIZEN === '1' ? null : lazy(() => import('./TasteGraph3D'));
 let gl2: boolean | null = null;
 function hasWebGl2(): boolean {
   if (gl2 !== null) return gl2;
@@ -89,7 +90,7 @@ export function TasteMap({ data }: { data: TasteMapData }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const colors = useNodeColors(data.nodes);
   // TVs keep the light 2D canvas (Fire TV: 16.8 ms p95 at 6x CPU vs 67 ms for three.js); ?map=3d forces the 3D engine
-  const three = useMemo(() => hasWebGl2() && (!isTvLayout() || new URLSearchParams(location.search).get('map') === '3d'), []);
+  const three = useMemo(() => !!Graph3D && hasWebGl2() && (!isTvLayout() || new URLSearchParams(location.search).get('map') === '3d'), []);
   const still = useMemo(() => isTvLayout() || matchMedia('(prefers-reduced-motion: reduce)').matches, []);
   const g3 = useRef<Graph3DHandle | null>(null);
   const labelBox = useRef<HTMLDivElement>(null);
@@ -295,7 +296,7 @@ export function TasteMap({ data }: { data: TasteMapData }) {
         onArrow={(dir) => !pick(dir as Dir)}
       >
         <div ref={wrap} className="tm-canvas-box">
-          {three ? (
+          {three && Graph3D ? (
             <Suspense fallback={null}>
               <Graph3D data={data} colors={colors} sel={sel} still={still} handle={g3} onLabels={setLabels}
                 onSelect={(i) => { cam.current.lastInput = performance.now(); setSel(i); }} onOpen={open} />
