@@ -1631,10 +1631,11 @@ export class SearchService {
     }
     let remoteAll = [...remoteHits, ...rest].sort((a, b) => b.score - a.score || (order.get(a.doc.id) ?? 0) - (order.get(b.doc.id) ?? 0));
     // relevance cut for word matches: a title that only resembles the query far less than the best match (a word in a plot summary, one of
-    // two words) is dropped, so "the dark knight" lists the Batman films, not every knight. Lists the query names by data (lead) always stay.
+    // two words) is dropped, so "the dark knight" lists the Batman films, not every knight. Lists the query names by data (lead) always stay,
+    // and so does a series TMDB answers the words with beside a well-known exact title (Cobra Kai for "karate kid")
     if (!theme && !entity && !wholeTheme) {
       const top = Math.max(0, ...remoteAll.filter((h) => !lead.has(h.doc.id) && h.score < 1000).map((h) => h.score)); // the exact-title lift (1000+) is not a measure of the rest
-      if (top > 0) remoteAll = remoteAll.filter((h) => lead.has(h.doc.id) || trusted.has(h.doc.id) || h.score >= top * 0.25);
+      if (top > 0) remoteAll = remoteAll.filter((h) => lead.has(h.doc.id) || trusted.has(h.doc.id) || side.has(h.doc.id) || h.score >= top * 0.25);
     }
 
     // 3) a kids profile: only obtainable titles with a known certification inside the ceiling (the library index was filtered when it was built)
