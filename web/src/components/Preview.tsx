@@ -134,7 +134,7 @@ function previewStatusFor(source: CinemaSource, t: TitleSummary, prebuffer = fal
   const age = hit ? Date.now() - hit.at : Infinity;
   if (hit && (hit.ready === undefined || (hit.ready ? age < 60_000 : age < 3000)) && (!prebuffer || hit.prebuffer || hit.ready === false)) return hit.p;
   const e: { p: Promise<PreviewStatus | null>; at: number; ready?: boolean; prebuffer: boolean } = { p: Promise.resolve(null), at: Date.now(), prebuffer };
-  e.p = previewWant(surface).then((w) => ask(t.kind, t.id, { prebuffer, need: w.need, vp9: w.vp9 })).then(
+  e.p = previewWant(surface).then((w) => ask(t.kind, t.id, { prebuffer, need: w.need, vp9: w.vp9, native: w.native })).then(
     (st) => ((e.ready = !!st?.ready), st),
     (err) => {
       e.ready = false;
@@ -173,7 +173,8 @@ async function resolvePreview(source: CinemaSource, t: TitleSummary, prebuffer =
 /** hover intent / settled focus: warm the caches so the decision is ready when the player is created */
 export function prefetchPreview(source: CinemaSource | null, t: TitleSummary, prebuffer = false, surface: PreviewSurface = 'full'): void {
   if (!source) return;
-  void resolvePreview(source, t, prebuffer, surface).catch(() => null);
+  // the Fire TV app plays the hero / title backdrop in its own player: warm that clip, not the page's
+  void resolvePreview(source, t, prebuffer, surface === 'full' && nativePreviewOn() ? 'native' : surface).catch(() => null);
 }
 
 // ---------- where a preview was (the title page continues from the same moment) ----------
@@ -352,7 +353,7 @@ function NativePreviewRun(props: PreviewProps) {
   useEffect(() => {
     let alive = true;
     const resumeAt = previewPosition(t.id);
-    void resolvePreview(source, t, false, 'full').then(
+    void resolvePreview(source, t, false, 'native').then(
       (s) => {
         if (!alive || phaseRef.current === 'out') return;
         if (!s) return setGone(true);

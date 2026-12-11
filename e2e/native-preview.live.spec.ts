@@ -53,7 +53,7 @@ test('TV app: the banner trailer plays in the app behind a see-through box, artw
   await expect(hero.and(page.locator('[data-phase="on"]'))).toHaveCount(1, { timeout: 15_000 });
   await expect(hero).toHaveAttribute('data-kind', 'native');
   const play = (await calls(page)).find((c) => c.m === 'play')!.a!;
-  expect(play.url).toMatch(/^http:\/\/[^/]+\/api\/preview\/movie\/[^?]+\?t=[\w-]+&h=2160&v=2160$/);
+  expect(play.url).toMatch(/^http:\/\/[^/]+\/api\/preview\/movie\/[^?]+\?t=[\w-]+&h=2160&v=2160(&n=1)?$/);
   expect(play.rect).toEqual([0, 0, 1, expect.any(Number)]);
   // no <video> in the page; the page is see-through only inside the box; the artwork under the box is hidden
   await expect(page.locator('.hero video')).toHaveCount(0);
