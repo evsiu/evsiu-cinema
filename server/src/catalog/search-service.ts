@@ -754,6 +754,7 @@ export class SearchService {
       fetch: async (page) => {
         // Wikidata slow to answer (its list is still on the way and cached when it lands): asked again, never read as an empty studio
         const all = await withTimeout(wd.studioTitles(name), 4500, null);
+        void span(`wd.${all ? all.length : 'slow'}`, async () => undefined);
         if (!all) return SLOW;
         const ids = all.slice((page - 1) * 20, page * 20);
         const got = await Promise.all(ids.map((x) => withTimeout(tm.title(x.media, x.tmdbId).catch(() => null), 3000, null)));
@@ -1129,6 +1130,7 @@ export class SearchService {
       if (by?.type === 'entity' && by.entity.collections.length && this.p.collectionTitles) SearchService.lead(p, await withTimeout(this.p.collectionTitles(s, by.entity.collections), 8000, [] as TitleSummary[]));
     };
     const pool = q.where === 'nas' ? this.peekPool(s, key) : await this.pool(s, key, () => this.facetSources(s, f), Math.max(0, page * pageSize) + pageSize, after);
+    void span(`facet.pool${pool?.titles.size ?? 0}.x${[...(pool?.titles.values() ?? [])].filter((e) => e.x).length}.src${pool?.sources.map((x) => x.key.split(':')[0]).join('-') ?? ''}`, async () => undefined);
     const check = (c: Checkable): boolean | 'unknown' => satisfies(c, i);
     const fromDiscover = !!pool?.sources.length;
     // library: every library title that satisfies the facets by its own data, plus those a TMDB list vouched for
@@ -1306,6 +1308,8 @@ export class SearchService {
     if (!sp || q.theme || q.exact || text.length < 3 || matchEntity(text)) return quiet(await this.searchOnce(s, q));
     await span('spell.ready', () => sp.ready());
     const fix = sp.dict.correct(text);
+    // (the guess shows in Server-Timing: the PC probes read why a spelling was or was not used)
+    void span(`spell.fix.${fix?.text ?? 'none'}`, async () => undefined);
     // a studio, franchise or service typed a letter off ("studio gibli", "dremworks"): its catalogue, when the typed words find no title of
     // their own ("the marvels" is a film, not Marvel)
     // a series and its season ("stranger things 4", "the office season 2") or its country ("the office us"): the series, when the words
@@ -1347,6 +1351,7 @@ export class SearchService {
     const so = Math.max(bo.pop, answered);
     const sa = ba.pop;
     const use = { ...alt, query: orig.query, corrected: fix.text, didYouMean: undefined };
+    void span(`spell.cmp.sa${sa.toFixed(1)}.so${so.toFixed(1)}.bo${bo.pop.toFixed(1)}`, async () => undefined);
     if (sa > 0 && sa >= Math.max(so, 0.01) * SearchService.BETTER) return use;
     // a title far more widely seen than the one TMDB answered the typed words with ("casa blanca": Casablanca's 5,600 votes, not a series
     // with "Casa Blanca" somewhere in its alternative titles); popularity only says what is streamed this week
@@ -1617,6 +1622,7 @@ export class SearchService {
     // name, never a library film tagged "space" with a James in the cast, nor a keyword list's titles that hold none of the words
     // (a title TMDB itself answers the words with, Cobra Kai for "karate kid", stays)
     const exactWell = !theme && !entity && !!ft && allHits.some((h) => exact(h.doc) && (h.doc.library || (h.doc.popularity ?? 0) >= 5));
+    void span(`hits.side${side.size}.trusted${trusted.size}.rest${rest.length}.ew${exactWell ? 1 : 0}`, async () => undefined);
     const strongExact = allHits.some((h) => exact(h.doc) && (h.doc.library || (h.doc.ref.votes ?? 0) >= 5000));
     const qws = queryTerms(text);
     const titleHolds = (d: SearchDoc) => { const w = new Set(words(`${d.title} ${d.originalTitle ?? ''}`)); return qws.length > 0 && qws.every((x) => w.has(x)); };
