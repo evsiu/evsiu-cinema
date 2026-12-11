@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react';
 import ForceGraph3D from '3d-force-graph';
 import { CanvasTexture, SRGBColorSpace, Sprite, SpriteMaterial } from 'three';
 import type { TasteMapData } from '../../../shared/types';
-import { bubbleSprite, glowSprite, loadBubbleFx } from './tasteBubbles';
+import { bubbleSprite, glowSprite, loadBubbleFx, posterSprite } from './tasteBubbles';
 
 /** world units: the server's unit sphere scaled up so three.js's default camera distances fit */
 const R = 120;
@@ -19,9 +19,11 @@ export interface Graph3DHandle {
 interface GNode { id: number; fx: number; fy: number; fz: number; x?: number; y?: number; z?: number; __threeObj?: Sprite }
 interface GLink { source: number | GNode; target: number | GNode; w: number; why: string }
 
-export default function TasteGraph3D({ data, colors, sel, onSelect, onOpen, still, handle, onLabels }: {
+export default function TasteGraph3D({ data, colors, posters, sel, onSelect, onOpen, still, handle, onLabels }: {
   data: TasteMapData;
   colors: string[];
+  /** each node's poster (sized for the focused node, which turns into its poster) */
+  posters: (string | undefined)[];
   sel: number;
   onSelect: (i: number) => void;
   onOpen: (i: number) => void;
@@ -43,7 +45,7 @@ export default function TasteGraph3D({ data, colors, sel, onSelect, onOpen, stil
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const G = makeGraph(el, data, still, (i) => (i === selRef.current ? cb.current.onOpen(i) : cb.current.onSelect(i)));
+    const G = makeGraph(el, data, posters, still, (i) => (i === selRef.current ? cb.current.onOpen(i) : cb.current.onSelect(i)));
     graph.current = G;
     G.paint(colorsRef.current, -1);
     handle.current = {
@@ -105,7 +107,7 @@ export default function TasteGraph3D({ data, colors, sel, onSelect, onOpen, stil
   return <div ref={box} className="tm-3d" />;
 }
 
-function makeGraph(el: HTMLElement, data: TasteMapData, still: boolean, click: (i: number) => void) {
+function makeGraph(el: HTMLElement, data: TasteMapData, posters: (string | undefined)[], still: boolean, click: (i: number) => void) {
   const tex = new Map<string, CanvasTexture>();
   const texOf = (c: HTMLCanvasElement, key: string) => {
     let t = tex.get(key);
@@ -171,6 +173,7 @@ function makeGraph(el: HTMLElement, data: TasteMapData, still: boolean, click: (
   };
   controls.addEventListener?.('change', () => wake(400));
   const objOf = (i: number) => nodes[i]?.__threeObj;
+  const posterTex = new Map<string, CanvasTexture>();
   const glowObj = new Sprite(new SpriteMaterial({ transparent: true, depthWrite: false }));
   const paint = (colors: string[], s: number) => {
     cur = colors;
@@ -190,6 +193,26 @@ function makeGraph(el: HTMLElement, data: TasteMapData, still: boolean, click: (
       (glowObj.material as SpriteMaterial).needsUpdate = true;
       glowObj.scale.set(2.6, 2.6, 1);
       so.add(glowObj);
+      // the focused node turns into its poster (2:3, a little larger), with its glow behind it
+      const url = posters[s];
+      const pk = `${url}|${c}`;
+      const poster = url ? posterTex.get(pk) : undefined;
+      if (poster) {
+        const m = so.material as SpriteMaterial;
+        m.map = poster;
+        m.needsUpdate = true;
+        const h = size(s) * 2.1;
+        so.scale.set(h * (2 / 3), h, 1);
+        glowObj.scale.set(2.6 * 1.5 * 0.85, 2.6 * 0.85, 1);
+      } else if (url) {
+        void posterSprite(url, c).then((cv) => {
+          if (!cv || posterTex.has(pk)) return;
+          const t = new CanvasTexture(cv);
+          t.colorSpace = SRGBColorSpace;
+          posterTex.set(pk, t);
+          if (sel === s) paint(cur, s);
+        });
+      }
     }
     wake();
   };
@@ -213,6 +236,7 @@ function makeGraph(el: HTMLElement, data: TasteMapData, still: boolean, click: (
       fg.pauseAnimation();
       fg._destructor();
       for (const t of tex.values()) t.dispose();
+      for (const t of posterTex.values()) t.dispose();
       el.innerHTML = '';
     },
   };

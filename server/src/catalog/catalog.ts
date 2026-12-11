@@ -1709,7 +1709,7 @@ export class LiveCatalog {
       if (!hit) return null;
     }
     const picks = hit.value.nodes.filter((n) => n.role === 'pick').slice(0, 20);
-    return picks.length >= 4 ? { id: 'picked-for-you', title: 'Picked for you', layout: 'poster', items: picks.map((n) => ({ title: n.title })), seeAll: '/mylist?view=map' } : null;
+    return picks.length >= 4 ? { id: 'picked-for-you', title: 'Picked for you', layout: 'poster', items: picks.map((n) => ({ title: n.title })), seeAll: '/map' } : null;
   }
 
   /** what the profile has played (the ledger, two years) and kept (My List), as map seeds; everything played is never picked */

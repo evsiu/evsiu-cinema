@@ -16,7 +16,7 @@ import { analysisFor, cachedAnalysis } from '../fx/artPalette';
 import { contentPalette } from '../fx/loaderPalette';
 import { blurhashColor } from '../art/placeholder';
 import { isTvLayout } from '../app/layout';
-import { bubbleSprite as sprite, glowSprite as glow, hexToRgb, loadBubbleFx } from './tasteBubbles';
+import { bubbleSprite as sprite, glowSprite as glow, hexToRgb, loadBubbleFx, posterSprite } from './tasteBubbles';
 
 type Dir = 'up' | 'down' | 'left' | 'right';
 
@@ -89,6 +89,10 @@ export function TasteMap({ data }: { data: TasteMapData }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const colors = useNodeColors(data.nodes);
+  const posters = useMemo(() => data.nodes.map((n) => { const raw = artRaw(n.title.poster); return raw ? sizedUrl(raw, 185) : undefined; }), [data]);
+  // a click / tap on the map selects what it hit (TasteGraph3D / the canvas handlers); the stage's own activation (it is a Focusable,
+  // whose click runs onEnter) must not also open the selected title: every click used to open the top pick (Edison, 11 Dec: "only opens Guardians")
+  const lastPointer = useRef(0);
   // TVs keep the light 2D canvas (Fire TV: 16.8 ms p95 at 6x CPU vs 67 ms for three.js); ?map=3d forces the 3D engine
   const three = useMemo(() => !!Graph3D && hasWebGl2() && (!isTvLayout() || new URLSearchParams(location.search).get('map') === '3d'), []);
   const still = useMemo(() => isTvLayout() || matchMedia('(prefers-reduced-motion: reduce)').matches, []);
@@ -119,6 +123,26 @@ export function TasteMap({ data }: { data: TasteMapData }) {
   colorsRef.current = colors;
   useEffect(() => void (dirty.current = true), [colors, sel]);
   useEffect(() => void loadBubbleFx().then(() => void (dirty.current = true)), []);
+  // the focused title's poster for the 2D view (3D loads its own)
+  const posterCv = useRef<{ i: number; cv: HTMLCanvasElement } | null>(null);
+  useEffect(() => {
+    const url = posters[sel];
+    if (three || !url) return;
+    let live = true;
+    // wait until the selection rests, so moving across many bubbles doesn't fetch and decode a poster for each
+    const t = window.setTimeout(() => {
+      void posterSprite(url, colors[sel] ?? FALLBACK).then((cv) => {
+        if (live && cv) {
+          posterCv.current = { i: sel, cv };
+          dirty.current = true;
+        }
+      });
+    }, 180);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [sel, posters, colors, three]);
 
   // turn the selected bubble towards you
   useEffect(() => {
@@ -204,7 +228,10 @@ export function TasteMap({ data }: { data: TasteMapData }) {
           // the bubble you're on glows in its own colour (no white ring: selections never get a white border)
           ctx.drawImage(glow(cols[p.i] ?? FALLBACK), p.x - p.r * 1.9, p.y - p.r * 1.9, p.r * 3.8, p.r * 3.8);
         }
-        ctx.drawImage(sprite(cols[p.i] ?? FALLBACK, n.role === 'seed'), p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
+        const pc = p.i === s && posterCv.current?.i === s ? posterCv.current.cv : null;
+        // the bubble you're on turns into its poster (2:3, a little larger)
+        if (pc) ctx.drawImage(pc, p.x - p.r * 0.87, p.y - p.r * 1.3, p.r * 1.73, p.r * 2.6);
+        else ctx.drawImage(sprite(cols[p.i] ?? FALLBACK, n.role === 'seed'), p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
       }
       ctx.globalAlpha = 1;
       // lines only for the bubble you're on, over the bubbles so a crowded corner never hides them
@@ -292,13 +319,13 @@ export function TasteMap({ data }: { data: TasteMapData }) {
         className="tm-stage"
         label={node ? `${node.title.title}. ${roleLine(node, data, sel)}. Arrows move between titles, OK opens it.` : 'Map'}
         testId="taste-map-stage"
-        onEnter={() => open(sel)}
+        onEnter={() => { if (performance.now() - lastPointer.current > 700) open(sel); }}
         onArrow={(dir) => !pick(dir as Dir)}
       >
-        <div ref={wrap} className="tm-canvas-box">
+        <div ref={wrap} className="tm-canvas-box" onPointerDownCapture={() => void (lastPointer.current = performance.now())} onClickCapture={() => void (lastPointer.current = performance.now())}>
           {three && Graph3D ? (
             <Suspense fallback={null}>
-              <Graph3D data={data} colors={colors} sel={sel} still={still} handle={g3} onLabels={setLabels}
+              <Graph3D data={data} colors={colors} posters={posters} sel={sel} still={still} handle={g3} onLabels={setLabels}
                 onSelect={(i) => { cam.current.lastInput = performance.now(); setSel(i); }} onOpen={open} />
               <div ref={labelBox} className="tm-labels" aria-hidden="true" />
             </Suspense>
