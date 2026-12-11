@@ -165,6 +165,10 @@ grep -q '^JELLYFIN_TAG=1.1' "$H/.env" && ok "service versions moved to the relea
 upd_running() { [ "$(docker inspect -f '{{.State.Running}}' evsiu-updater 2>/dev/null)" = true ]; }
 upd_new() { [ "$(docker inspect -f '{{.Id}}' evsiu-updater 2>/dev/null)" != "$upd_id" ]; }
 reloaded() { upd_running && { upd_new || docker logs evsiu-updater 2>&1 | grep -q 'updater changed: restarting it'; }; }
+# the helper that brings the updater's container up to date runs a few seconds after the install: let it finish
+helper_done() { [ -z "$(docker ps -aq --filter name=^evsiu-updater-recreate$)" ]; }
+sleep 5
+wait_for 90 "the updater's helper finishes" helper_done
 wait_for 60 "updater runs the new script" reloaded
 if upd_new; then ok "updater running the v1.1.0 script (container brought up to date)"; else ok "updater running the v1.1.0 script (reloaded itself)"; fi
 if docker ps -a --format '{{.Names}}' | grep -q '_evsiu-updater$'; then fail "a half-made updater container was left behind"; fi
