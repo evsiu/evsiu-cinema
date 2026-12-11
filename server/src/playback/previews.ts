@@ -210,15 +210,24 @@ export interface FullVideoStatus {
 export interface PreviewWant {
   need: number;
   vp9: number;
+  /** asked by the Fire TV app's native preview player (n=1): carried on the clip URL so the clip matches the status */
+  native?: boolean;
 }
 export const DEFAULT_WANT: PreviewWant = { need: 1080, vp9: 0 };
 /** ?h=<px>&v=<px> → a want (bounded; absent = an older app: 1080p H.264, as before) */
-export function parseWant(q: { h?: unknown; v?: unknown }): PreviewWant {
+/** an Android web view (the Fire TV / Android TV app): it plays a VP9 clip's sound with NO picture and draws at 1080 */
+const ANDROID_WEBVIEW_UA = /; wv\)|AFT\w|evsiuCinemaTV/;
+export function parseWant(q: { h?: unknown; v?: unknown; n?: unknown }, userAgent?: string): PreviewWant {
   const n = (x: unknown, d: number) => {
     const v = Math.round(Number(x));
     return Number.isFinite(v) && v >= 0 ? Math.min(4320, v) : d;
   };
-  return { need: Math.max(144, n(q.h, DEFAULT_WANT.need)), vp9: n(q.v, 0) };
+  const want = { need: Math.max(144, n(q.h, DEFAULT_WANT.need)), vp9: n(q.v, 0) };
+  // the app's own rule says so too (previewQuality.ts), but a stick still running a page loaded before that rule (its
+  // cached shell, 10 Dec 23:40Z: h=4320&v=2160 an hour after the fix went live) got the 4K VP9 clip: a black banner
+  // (n=1: the app's own native player asks, behind the web view: that one decodes VP9 4K in hardware)
+  if (userAgent && ANDROID_WEBVIEW_UA.test(userAgent)) return q.n === '1' ? { ...want, native: true } : { need: Math.min(want.need, 1080), vp9: 0 };
+  return want;
 }
 /**
  * The variant for a device: the shortest rung at least as tall as the picture it shows (the app adds its own headroom where
@@ -608,14 +617,18 @@ export function ffmpegArgs(v: PreviewVariant, headers: Record<string, string>, s
     // HLS sources (web_embedded answers with an m3u8 since Dec 2026) carry ADTS AAC, which MP4 refuses: ffmpeg died after ~55 KB with
     // "Malformed AAC bitstream" and every trailer failed. The filter repacks ADTS and passes MP4-style AAC (DASH) through untouched.
     // (AAC only: the filter refuses any other codec, e.g. the Opus test reel)
-    '-c', 'copy', ...(v.aac !== false ? ['-bsf:a', 'aac_adtstoasc'] : []), '-t', String(durSec),
+    '-c', 'copy', ...(v.aac !== false ? ['-bsf:a', 'aac_adtstoasc'] : []),
+    // H.264 can carry closed captions inside the picture stream (CEA-608 in SEI units, as YouTube's HLS does) and Safari shows
+    // them by itself: previews never have subtitles (Edison, 10 Dec), so the SEI units are dropped (nothing else lives there)
+    ...(v.codec !== 'vp09' ? ['-bsf:v', 'filter_units=remove_types=6'] : []),
+    '-t', String(durSec),
     '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
     '-f', 'mp4', 'pipe:1',
   ];
 }
 
 /** where ffmpeg's copy seek to `startSec` lands the video: the keyframe at or before it (s); null when the probe fails */
-export function probeKeyframe(ffprobe: string, url: string, headers: Record<string, string>, startSec: number, viaProxy: boolean, timeoutMs = 6000): Promise<number | null> {
+export function probeKeyframe(ffprobe: string, url: string, headers: Record<string, string>, startSec: number, viaProxy: boolean, timeoutMs = 6000, signal?: AbortSignal): Promise<number | null> {
   const ua = Object.entries(headers).find(([k]) => k.toLowerCase() === 'user-agent')?.[1];
   const extra = Object.entries(headers).filter(([k]) => k.toLowerCase() !== 'user-agent').map(([k, x]) => `${k}: ${x}\r\n`).join('');
   const args = [
@@ -623,7 +636,7 @@ export function probeKeyframe(ffprobe: string, url: string, headers: Record<stri
     '-read_intervals', `${startSec}%+#1`, '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', url,
   ];
   return new Promise((resolve) => {
-    execFile(ffprobe, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 }, (err, out) => {
+    execFile(ffprobe, args, { timeout: timeoutMs, maxBuffer: 64 * 1024, signal }, (err, out) => {
       const k = Number(String(out ?? '').trim().split('\n')[0]);
       resolve(!err && Number.isFinite(k) && k >= 0 && k <= startSec + 0.5 ? k : null);
     });
@@ -657,6 +670,7 @@ class Mux {
       for (const s of this.subs) s.end(this.error ?? undefined);
       this.subs.clear();
     };
+    this.finishNow = finish;
     const go = (a: string[]) => {
       if (this.killed) return finish(null, new Error('ffmpeg exited null (killed)'));
       const proc = spawn(bin, a, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -693,12 +707,18 @@ class Mux {
   kill() {
     if (this.done || this.killed) return;
     this.killed = true;
+    // still waiting for the keyframe probe: no ffmpeg yet, so it ends here (its slot frees at once)
+    this.onKill?.();
+    if (!this.proc) return this.finishNow?.(null, new Error('ffmpeg exited null (killed)'));
     try {
-      this.proc?.kill('SIGKILL');
+      this.proc.kill('SIGKILL');
     } catch {
       /* gone */
     }
   }
+  private finishNow?: (code: number | null, e?: Error) => void;
+  /** stops what runs before ffmpeg (the keyframe probe) */
+  onKill?: () => void;
   complete(): Buffer | null {
     return this.done && !this.error && this.bytes > 0 && this.bytes <= this.maxBytes ? Buffer.concat(this.chunks) : null;
   }
@@ -769,9 +789,10 @@ export class PreviewMuxer {
     const vv: PreviewVariant = relayed ? { ...v, videoUrl: lv!, audioUrl: la } : v;
     const hh = relayed ? {} : r.headers;
     // two inputs cut past 0: find the video keyframe first, so the sound starts on the same instant (ffmpegArgs)
+    const probe = new AbortController();
     const args =
       vv.audioUrl && startSec > 0
-        ? probeKeyframe(this.ffprobe, vv.videoUrl, hh, startSec, !relayed).then((kf) => ffmpegArgs(vv, hh, startSec, durSec, !relayed, kf ?? undefined))
+        ? probeKeyframe(this.ffprobe, vv.videoUrl, hh, startSec, !relayed, 6000, probe.signal).then((kf) => ffmpegArgs(vv, hh, startSec, durSec, !relayed, kf ?? undefined))
         : ffmpegArgs(vv, hh, startSec, durSec, !relayed);
     // a whole 4K VP9 trailer runs ~200-250 MB (11 Mbit/s for 2.5 min): keep up to half the RAM cache so seeking it stays in RAM
     const cap = full ? Math.max(192 * 1024 * 1024, Math.floor(this.clips.maxBytes / 2)) : 192 * 1024 * 1024;
@@ -789,6 +810,7 @@ export class PreviewMuxer {
         this.onFail?.(cacheKey, done.error, done.bytes);
       }
     });
+    m.onKill = () => probe.abort();
     this.running.set(cacheKey, m);
     return { mux: m, startSec };
   }
@@ -1075,7 +1097,7 @@ export class PreviewService {
     const ck = clipKey(t.key!, v);
     if (prebuffer) this.muxer.prebuffer(ck, r, v);
     // the clip route picks the same variant from the same want (a <video> can't send headers: it rides in the URL)
-    const wq = want.need !== DEFAULT_WANT.need || want.vp9 !== DEFAULT_WANT.vp9 ? `&h=${want.need}&v=${want.vp9}` : '';
+    const wq = want.need !== DEFAULT_WANT.need || want.vp9 !== DEFAULT_WANT.vp9 ? `&h=${want.need}&v=${want.vp9}${want.native ? '&n=1' : ''}` : '';
     return {
       ready: true, kind: 'youtube', state: 'ready', height: v.height, codec: v.codec ?? 'avc1', startSec: previewStart(r.durationSec), durationSec: r.durationSec,
       clipSec: r.durationSec > 0 ? Math.max(1, Math.min(this.cfg.clipSec, Math.floor(r.durationSec - previewStart(r.durationSec)))) : this.cfg.clipSec,
@@ -1097,7 +1119,7 @@ export class PreviewService {
       if (!r) return { ready: false, state: this.resolver.state(key) };
     }
     const v = this.pickVariant(r, maxHeight, want);
-    const wq = want.need !== DEFAULT_WANT.need || want.vp9 !== DEFAULT_WANT.vp9 ? `&h=${want.need}&v=${want.vp9}` : '';
+    const wq = want.need !== DEFAULT_WANT.need || want.vp9 !== DEFAULT_WANT.vp9 ? `&h=${want.need}&v=${want.vp9}${want.native ? '&n=1' : ''}` : '';
     return { ready: true, state: 'ready', height: v.height, codec: v.codec ?? 'avc1', durationSec: r.durationSec, url: `/api/yt/${key}?t=${this.token(s, 'yt', key)}${wq}` };
   }
   /** background URL resolution for what a page shows first (hero, first ~8 of the first 2 rows, Up Next) */
@@ -1210,7 +1232,7 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
     return reply.code(200).header('content-type', 'video/mp4').header('cache-control', 'private, max-age=300').header('x-evsiu-preview', label).header('content-encoding', 'identity').send(body);
   };
 
-  app.get<{ Params: { kind: string; id: string }; Querystring: { prebuffer?: string; h?: string; v?: string } }>('/api/preview/:kind/:id/status', async (req): Promise<PreviewStatus> => {
+  app.get<{ Params: { kind: string; id: string }; Querystring: { prebuffer?: string; h?: string; v?: string; n?: string } }>('/api/preview/:kind/:id/status', async (req): Promise<PreviewStatus> => {
     const s = deps.session(req);
     if (!KIND.test(req.params.kind)) return { ready: false, kind: 'none' };
     await svc.start();
@@ -1218,10 +1240,10 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
       const t = await svc.trailerOf(s, req.params.kind, req.params.id);
       return { ready: false, kind: t.kind };
     }
-    return svc.status(s, req.params.kind, req.params.id, maxHeight(req), req.query.prebuffer === '1', parseWant(req.query));
+    return svc.status(s, req.params.kind, req.params.id, maxHeight(req), req.query.prebuffer === '1', parseWant(req.query, req.headers['user-agent']));
   });
 
-  app.get<{ Params: { kind: string; id: string }; Querystring: { t?: string; h?: string; v?: string } }>('/api/preview/:kind/:id', async (req, reply) => {
+  app.get<{ Params: { kind: string; id: string }; Querystring: { t?: string; h?: string; v?: string; n?: string } }>('/api/preview/:kind/:id', async (req, reply) => {
     const { kind, id } = req.params;
     if (!KIND.test(kind)) return reply.code(404).send({ error: 'Unknown kind' });
     let s: Session | undefined;
@@ -1241,21 +1263,21 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
       void svc.resolver.resolve(t.key!, 'high').catch(() => null);
       return reply.code(202).header('Cache-Control', 'no-store').header('Retry-After', '2').send({ ready: false, state: svc.resolver.state(t.key!) });
     }
-    const v = svc.pickVariant(r, maxHeight(req), parseWant(req.query));
+    const v = svc.pickVariant(r, maxHeight(req), parseWant(req.query, req.headers['user-agent']));
     const ck = clipKey(t.key!, v);
     reply.header('x-evsiu-preview-height', String(v.height)).header('x-evsiu-preview-codec', v.codec ?? 'avc1').header('x-evsiu-preview-start', String(previewStart(r.durationSec)));
     return serve(req, reply, t.key!, ck, r, v, false);
   });
 
   // the whole video, for the title page's trailer / clips player (see PreviewService.fullStatus)
-  app.get<{ Params: { key: string }; Querystring: { h?: string; v?: string } }>('/api/yt/:key/status', async (req): Promise<FullVideoStatus> => {
+  app.get<{ Params: { key: string }; Querystring: { h?: string; v?: string; n?: string } }>('/api/yt/:key/status', async (req): Promise<FullVideoStatus> => {
     const s = deps.session(req);
     if (!isYouTubeKey(req.params.key)) return { ready: false, state: 'failed' };
     await svc.start();
     if (!pc.enabled || blocked(req) || !svc.binary.version) return { ready: false, state: 'failed' };
-    return svc.fullStatus(s, req.params.key, maxHeight(req), parseWant(req.query));
+    return svc.fullStatus(s, req.params.key, maxHeight(req), parseWant(req.query, req.headers['user-agent']));
   });
-  app.get<{ Params: { key: string }; Querystring: { t?: string; h?: string; v?: string } }>('/api/yt/:key', async (req, reply) => {
+  app.get<{ Params: { key: string }; Querystring: { t?: string; h?: string; v?: string; n?: string } }>('/api/yt/:key', async (req, reply) => {
     const { key } = req.params;
     if (!isYouTubeKey(key)) return reply.code(404).send({ error: 'Unknown video' });
     const tok = req.query.t ? svc.tokens.get(req.query.t, true) : undefined;
@@ -1268,7 +1290,7 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
       void svc.resolver.resolve(key, 'high').catch(() => null);
       return reply.code(202).header('Cache-Control', 'no-store').header('Retry-After', '2').send({ ready: false, state: svc.resolver.state(key) });
     }
-    const v = svc.pickVariant(r, maxHeight(req), parseWant(req.query));
+    const v = svc.pickVariant(r, maxHeight(req), parseWant(req.query, req.headers['user-agent']));
     reply.header('x-evsiu-preview-height', String(v.height)).header('x-evsiu-preview-codec', v.codec ?? 'avc1');
     return serve(req, reply, key, `${key}:full:${clipKey(key, v).split(':')[1]}`, r, v, true);
   });

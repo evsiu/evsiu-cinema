@@ -189,9 +189,25 @@ const notePosition = (id: string, pos: number) => {
 };
 
 // ---------- YouTube IFrame API (fallback only; loaded on first use) ----------
-type YTPlayer = { mute(): void; unMute(): void; isMuted?(): boolean; setVolume?(v: number): void; playVideo(): void; getCurrentTime(): number; getDuration(): number; destroy(): void; getIframe?(): HTMLIFrameElement };
+type YTPlayer = { unloadModule?(m: string): void; setOption?(m: string, k: string, v: unknown): void; mute(): void; unMute(): void; isMuted?(): boolean; setVolume?(v: number): void; playVideo(): void; getCurrentTime(): number; getDuration(): number; destroy(): void; getIframe?(): HTMLIFrameElement };
 type YTNs = { Player: new (el: HTMLElement, o: unknown) => YTPlayer; PlayerState: { PLAYING: number; PAUSED: number; ENDED: number; BUFFERING: number } };
 let ytLoad: Promise<YTNs> | null = null;
+/** previews never show subtitles (Edison, 10 Dec): a muted YouTube embed turns captions on by itself, cc_load_policy=0 or not */
+function noCaptions(p: YTPlayer): void {
+  try {
+    p.setOption?.('captions', 'track', {});
+    p.unloadModule?.('captions');
+    p.unloadModule?.('cc');
+  } catch {
+    /* an older player: nothing to turn off */
+  }
+}
+/** and none from the clip either: a caption track carried in the stream (Safari shows in-band captions by itself) is switched off */
+export function noTextTracks(v: HTMLVideoElement | null): void {
+  const tt = v?.textTracks;
+  if (!tt) return;
+  for (let i = 0; i < tt.length; i++) if (tt[i]!.mode !== 'disabled') tt[i]!.mode = 'disabled';
+}
 function loadYouTubeApi(): Promise<YTNs> {
   const w = window as unknown as { YT?: YTNs & { loaded?: number }; onYouTubeIframeAPIReady?: () => void };
   if (w.YT?.Player) return Promise.resolve(w.YT);
@@ -560,6 +576,15 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     v.setAttribute('webkit-playsinline', '');
     v.setAttribute('x-webkit-airplay', 'deny');
     (v as HTMLVideoElement & { disableRemotePlayback?: boolean }).disableRemotePlayback = true;
+    // in-band captions can appear after the metadata (HLS, Safari): off as each one arrives
+    const tt = v.textTracks as TextTrackList | undefined;
+    const off = () => noTextTracks(v);
+    tt?.addEventListener?.('addtrack', off);
+    tt?.addEventListener?.('change', off);
+    return () => {
+      tt?.removeEventListener?.('addtrack', off);
+      tt?.removeEventListener?.('change', off);
+    };
   }, [src]);
   /** reveal on the first decoded frame: `playing`, then a painted frame (rVFC) or the clock moving */
   // ...but not before the letterbox check has had its say (a picture shown first and zoomed a moment later is a visible jump);
@@ -633,6 +658,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     if (len && isFinite(len) && len > END_FADE_S * 2 && len - v.currentTime < END_FADE_S) out();
   };
   const onMeta = () => {
+    noTextTracks(video.current);
     fitDone.current = 0; // a new clip: look for its bars again
     fitOk.current = false;
     fitWait.current = 0;
@@ -707,6 +733,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
                 f.setAttribute('allow', 'autoplay; encrypted-media');
                 if (box.current) cover(box.current, f);
               }
+              noCaptions(e.target);
               e.target.mute();
               e.target.playVideo();
             },
@@ -714,6 +741,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
               if (e.data === YT.PlayerState.PLAYING) {
                 if (!playing) {
                   playing = true;
+                  noCaptions(p); // the captions module loads with the video: off again once it plays
                   let cur = startS;
                   try {
                     cur = p.getCurrentTime();
