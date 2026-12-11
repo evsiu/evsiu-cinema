@@ -5,6 +5,7 @@ import android.media.MediaCodecList
 import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
@@ -35,9 +36,11 @@ import com.evsiu.cinema.core.str
  */
 @OptIn(UnstableApi::class)
 class PreviewLayer(private val activity: Activity, private val host: FrameLayout, private val emit: (String) -> Unit) {
+    /** draw on a TextureView (inside the view tree, under the WebView) instead of a SurfaceView (its own layer under the window) */
+    var texture = false
     private val ui = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
-    private var surface: SurfaceView? = null
+    private var surface: View? = null
     private var rect = floatArrayOf(0f, 0f, 1f, 1f)
     private var bars = floatArrayOf(0f, 0f, 0f, 0f) // top, bottom, left, right
     private var video = VideoSize.UNKNOWN
@@ -56,8 +59,9 @@ class PreviewLayer(private val activity: Activity, private val host: FrameLayout
         var dropped = 0
         var underruns = 0
         var firstFrameMs = -1L
+        var view = ""
         val t0 = System.currentTimeMillis()
-        fun json(): String = "{\"video\":${Json.stringify(video)},\"audio\":${Json.stringify(audio)},\"size\":${Json.stringify(size)},\"dropped\":$dropped,\"underruns\":$underruns,\"firstFrameMs\":$firstFrameMs}"
+        fun json(): String = "{\"video\":${Json.stringify(video)},\"audio\":${Json.stringify(audio)},\"size\":${Json.stringify(size)},\"dropped\":$dropped,\"underruns\":$underruns,\"firstFrameMs\":$firstFrameMs,\"view\":\"$view\"}"
     }
 
     companion object {
@@ -122,7 +126,8 @@ class PreviewLayer(private val activity: Activity, private val host: FrameLayout
 
     private fun start(url: String, startMs: Long) {
         stats = Stats()
-        val sv = SurfaceView(activity)
+        stats.view = if (texture) "texture" else "surface"
+        val sv: View = if (texture) TextureView(activity) else SurfaceView(activity)
         sv.isFocusable = false
         host.addView(sv, FrameLayout.LayoutParams(1, 1))
         surface = sv
@@ -132,7 +137,7 @@ class PreviewLayer(private val activity: Activity, private val host: FrameLayout
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 15_000, 700, 1_500).build())
             .build()
         player = p
-        p.setVideoSurfaceView(sv)
+        if (sv is TextureView) p.setVideoTextureView(sv) else p.setVideoSurfaceView(sv as SurfaceView)
         p.volume = 0f
         shownVolume = 0f
         p.repeatMode = Player.REPEAT_MODE_OFF

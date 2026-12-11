@@ -91,6 +91,7 @@ class MainActivity : TvActivity() {
         updatePill.setOnClickListener { openUpdates() }
         Updater.addListener(updateState)
         preview = PreviewLayer(this, findViewById(R.id.preview_layer)) { json -> previewEvent(json) }
+        intent?.getStringExtra(EXTRA_PV_VIEW)?.let { v -> preview?.texture = v == "texture" }
         setUpWebView()
         PlayerHub.attach(events)
         registerHdmiReceiver()
@@ -180,6 +181,12 @@ class MainActivity : TvActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // tests (emulator-smoke.sh): which view the native previews draw on; the page reloads so the banner starts a new one
+        intent.getStringExtra(EXTRA_PV_VIEW)?.let { v ->
+            preview?.texture = v == "texture"
+            if (::web.isInitialized) web.reload()
+            return
+        }
         val path = voicePath(intent) ?: return
         if (!::web.isInitialized || base.isEmpty()) return
         pendingPath = path
@@ -337,6 +344,7 @@ class MainActivity : TvActivity() {
     }
 
     private companion object {
+        const val EXTRA_PV_VIEW = "pv_view"
         val TOP_LEVEL = setOf("/", "/movies", "/shows", "/sports", "/live", "/mylist", "/search")
         const val VIEWPORT_JS = "(function(){var m=document.querySelector('meta[name=viewport]');" +
             "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}" +

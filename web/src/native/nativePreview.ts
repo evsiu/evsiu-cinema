@@ -18,7 +18,7 @@ type PvNative = {
   pvStop?(): void;
 };
 /** what the app's player did with a clip (sent with its last event): decoders, picture size, dropped frames, audio underruns */
-export type PvStats = { video?: string; audio?: string; size?: string; dropped?: number; underruns?: number; firstFrameMs?: number };
+export type PvStats = { video?: string; audio?: string; size?: string; dropped?: number; underruns?: number; firstFrameMs?: number; view?: string };
 export type PvEvent = { type: 'frame' | 'ended' | 'error' | 'stopped'; pos?: number; code?: string; stats?: PvStats };
 
 const win = (): (Window & { evsiuNative?: PvNative; __evsiuPreviewEvent?: (json: string) => void }) | null => (typeof window === 'undefined' ? null : (window as never));
