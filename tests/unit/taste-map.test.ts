@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { isMoodTag, rankRelatedScored, type RelatedHit, type RelatedInput } from '../../shared/catalog/related';
+import { rankRelatedScored, type RelatedHit, type RelatedInput } from '../../shared/catalog/related';
 import { buildTasteMap, MAX_PICKS_PER_SEED, pickSeeds, seedWeight, whyLabel, type TasteSeed } from '../../shared/catalog/taste-map';
+import { isMoodTag } from '../../shared/catalog/mood';
 import type { Candidate } from '../../shared/catalog/merge';
 
 const NOW = Date.UTC(2026, 11, 11);

@@ -9,7 +9,8 @@
 //
 // Pure and deterministic: the same inputs give the same picks and the same 3D layout (tests/unit/taste-map.test.ts).
 import type { Candidate } from './merge';
-import { isMoodTag, type RelatedHit, type RelatedWhy } from './related';
+import type { RelatedHit, RelatedWhy } from './related';
+import { isMoodTag } from './mood';
 
 /** how a seed title entered the map, strongest first */
 export type SeedSignal = 'favourite' | 'finished' | 'watching' | 'list' | 'started';
