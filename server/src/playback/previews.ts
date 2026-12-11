@@ -540,15 +540,27 @@ const TAIL_W = 32;
 const TAIL_H = 18;
 /** how much of the clip's end is looked at (s) */
 const TAIL_WINDOW_S = 15;
-/** a black / title-card / end-screen frame: almost every pixel near black (a logo, a date, a dark-grey YouTube end slate still count) */
-export function darkFrame(px: Uint8Array): boolean {
+/**
+ * A closing frame: black (a title card's white logo on black still counts), or a dim frame that is frozen against the one before it
+ * (a dark title slate or a YouTube end screen holds still for seconds). Dim footage that moves is never one: a dark-graded trailer
+ * (The Body, 11 Dec: mean luma 15-20 for its last 15 s of real scenes) was being cut 15 s early by a "mostly dark" rule alone.
+ */
+export function darkFrame(px: Uint8Array, prev?: Uint8Array): boolean {
   let sum = 0;
-  let dark = 0;
+  let black = 0;
+  let dim = 0;
+  let diff = 0;
+  const still = prev !== undefined && prev.length === px.length;
   for (let i = 0; i < px.length; i++) {
-    sum += px[i]!;
-    if (px[i]! < 32) dark++;
+    const v = px[i]!;
+    sum += v;
+    if (v < 24) black++;
+    if (v < 32) dim++;
+    if (still) diff += Math.abs(v - prev[i]!);
   }
-  return sum / px.length < 28 && dark / px.length >= 0.85;
+  const n = px.length || 1;
+  if (sum / n < 16 && black / n >= 0.9) return true;
+  return still && sum / n < 28 && dim / n >= 0.85 && diff / n < 0.25;
 }
 /**
  * Where the closing black / title card starts, in seconds before the end of the sampled frames (`fps` per second): the earliest
@@ -624,6 +636,8 @@ export function burnedSubtitles(frames: Uint8Array[], W = SUB_W, H = SUB_H): boo
   return flagged >= 4 && flagged / frames.length >= 0.06;
 }
 
+/** bumped when clipLook's measure changes (2: dim footage that moves is no longer a closing frame) */
+export const LOOK_V = 2;
 export interface ClipLook {
   /** the clip's real length (s) */
   lengthSec: number;
@@ -631,6 +645,8 @@ export interface ClipLook {
   endSec: number;
   /** the trailer has subtitles burned into its picture */
   subtitles: boolean;
+  /** how it was measured: looks saved by an older measure are measured again */
+  v?: number;
 }
 /**
  * One look at a complete clip (once per trailer): its real length, where its picture ends — a trailer that runs to its end closes on
@@ -685,12 +701,14 @@ export async function clipLook(ffmpeg: string, body: Buffer, timeoutMs = 60_000)
     const tsz = TAIL_W * TAIL_H;
     if (!Number.isFinite(lengthSec) || lengthSec <= 0 || tail.length < tsz) return undefined;
     const dark: boolean[] = [];
-    for (let o = Math.max(0, tail.length - TAIL_WINDOW_S * TAIL_FPS * tsz); o + tsz <= tail.length; o += tsz) dark.push(darkFrame(tail.subarray(o, o + tsz)));
+    for (let o = Math.max(0, tail.length - TAIL_WINDOW_S * TAIL_FPS * tsz); o + tsz <= tail.length; o += tsz) {
+      dark.push(darkFrame(tail.subarray(o, o + tsz), o >= tsz ? tail.subarray(o - tsz, o) : undefined));
+    }
     const t = darkTailSec(dark);
     const ssz = SUB_W * SUB_H;
     const frames: Uint8Array[] = [];
     for (let o = 0; o + ssz <= out.length; o += ssz) frames.push(out.subarray(o, o + ssz));
-    return { lengthSec: r1(lengthSec), endSec: r1(t === undefined ? lengthSec : Math.max(0, lengthSec - t)), subtitles: burnedSubtitles(frames) };
+    return { lengthSec: r1(lengthSec), endSec: r1(t === undefined ? lengthSec : Math.max(0, lengthSec - t)), subtitles: burnedSubtitles(frames), v: LOOK_V };
   } finally {
     for (const f of [file, tailFile]) {
       try {
@@ -1202,7 +1220,7 @@ export class PreviewService {
     this.resolver = new PreviewResolver({ bin: () => this.binary.current, run, maxConcurrent: cfg.maxResolves, perHour: cfg.perHour, cacheDir: join(cfg.cachedBin, '..', '..', 'yt-dlp-cache'), log });
     this.looksFile = join(cfg.cachedBin, '..', '..', 'preview-looks.json');
     try {
-      if (existsSync(this.looksFile)) for (const [k, l] of JSON.parse(readFileSync(this.looksFile, 'utf8')) as [string, ClipLook][]) if (isYouTubeKey(k) && l && typeof l.endSec === 'number') this.looks.set(k, l);
+      if (existsSync(this.looksFile)) for (const [k, l] of JSON.parse(readFileSync(this.looksFile, 'utf8')) as [string, ClipLook][]) if (isYouTubeKey(k) && l && typeof l.endSec === 'number' && l.v === LOOK_V) this.looks.set(k, l);
     } catch {
       /* unreadable: measured again */
     }

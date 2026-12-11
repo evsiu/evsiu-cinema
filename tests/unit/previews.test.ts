@@ -498,6 +498,23 @@ describe('where the picture ends (the trailer\'s closing black / title card)', (
     expect(darkFrame(frame(30))).toBe(false);
     expect(darkFrame(frame(12, 120))).toBe(false);
   });
+  it('a dim frame is a closing slate only while it holds still; dark-graded footage that moves never is', () => {
+    // dim, like The Body's last 15 s (mean ~18, most pixels under 32) or a Prime title slate (mean 17.6)
+    const dim = (seed: number) => {
+      const px = new Uint8Array(32 * 18);
+      let x = seed;
+      for (let i = 0; i < px.length; i++) {
+        x = (x * 1103515245 + 12345) >>> 0;
+        px[i] = i % 9 === 0 ? 60 + (x % 40) : 8 + (x % 16);
+      }
+      return px;
+    };
+    const a = dim(1);
+    expect(darkFrame(a)).toBe(false); // no frame before it: not known to be still
+    expect(darkFrame(a, a.slice())).toBe(true); // a frozen slate
+    expect(darkFrame(dim(2), a)).toBe(false); // a moving dark scene
+    expect(darkFrame(frame(0), dim(3))).toBe(true); // black is black, moving or not
+  });
   it('the dark tail starts at its first dark frame; a short cut to black mid-clip never counts', () => {
     const D = true, P = false;
     // 3 s of picture, a 0.3 s cut to black, 3 s of picture, then 1.5 s of black with a 0.2 s flash inside
