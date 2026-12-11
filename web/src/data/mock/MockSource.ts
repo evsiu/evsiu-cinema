@@ -835,10 +835,10 @@ export class MockSource implements CinemaSource {
   }
   async getSportsClips(league: string, settled: boolean): Promise<SportClip[]> {
     await this.lat();
-    // the demo reel stands in for ESPN footage (same HLS path the app's own player uses); racing and rugby have none, like the real feed often
+    // the demo reel stands in for ESPN footage (the same HLS reel and codec pick as the mock player: a codec-less test browser gets VP9); racing and rugby have none, like the real feed often
     if (this.profile?.isKids || /^(f1|nascar|irl|267979|180659|164205|3)$/.test(league) || /nascar/.test(league)) return [];
     const at = Date.now() - (settled ? 30 : 6) * 3600_000;
-    return [{ id: `mock-${league}`, league, hls: `/media/hls/h264/reel.m3u8?l=${encodeURIComponent(league)}`, published: new Date(at).toISOString(), duration: 30 }];
+    return [{ id: `mock-${league}`, league, hls: `${HLS_URL}?l=${encodeURIComponent(league)}`, published: new Date(at).toISOString(), duration: 30 }];
   }
   async getSportsNews(league: string): Promise<SportNewsItem[]> {
     await this.lat();
