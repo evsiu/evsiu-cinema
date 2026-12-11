@@ -39,7 +39,10 @@ curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/depl
      the first year with holiday deals, $60–125 at regular prices.
 2. **After:** add your Usenet indexer's API key in Prowlarr ([how](SELF-HOSTING.md#3-add-your-usenet-indexer-once)), then check **Settings › Setup** in the app (all green; a red dot says what's wrong, and [If something goes wrong](SELF-HOSTING.md#if-something-goes-wrong) says what to do).
    Invited to a private copy? [Install with your GitHub key](SELF-HOSTING.md#invited-to-a-private-copy).
-3. **Your devices:** [Fire TV, Android TV, Apple TV, iPhone, iPad, Mac, Windows, browsers](docs/setup/README.md).
+3. **Your devices:** step-by-step guides for [Fire TV](docs/setup/fire-tv.md), [Google TV and Android TV](docs/setup/android-tv.md),
+   [LG](docs/setup/lg.md) and [Samsung](docs/setup/samsung.md) TVs, [Apple TV](docs/setup/apple-tv.md),
+   [iPhone and iPad](docs/setup/iphone-ipad.md), [Mac](docs/setup/mac.md), [Windows](docs/setup/windows.md) and
+   [any browser](docs/setup/browsers.md), plus [soundbar settings](docs/setup/README.md#soundbar).
 
 Updates install by themselves from signed releases ([latest](https://github.com/evsiu/evsiu-cinema/releases/latest)); turn them off in Settings › Setup.
 
