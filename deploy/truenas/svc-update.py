@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Keep the NAS's services on the versions in deploy/.env.example (the one list Renovate keeps current).
 
-Run as root on the TrueNAS host:
+Run as root on the TrueNAS host (by cron, or `systemd-run python3 svc-update.py apply` from an SSH session: a process left
+behind by `sudo` loses the right to start programs once the SSH session ends, every docker call then fails with ENOSYS):
   python3 svc-update.py plan                 what would change (default; changes nothing)
   python3 svc-update.py apply                change it: one service at a time, only while nothing plays
   python3 svc-update.py rollback APP         put APP's compose back as it was before the last change
@@ -12,7 +13,7 @@ TrueNAS *catalog* apps (Jellyfin, Sportarr from the TrueNAS catalog) are upgrade
 a newer version. Never touched: images built here (evsiu/*, e.g. the fixed AltMount), anything in HOLD (default:
 Gluetun, whose :latest follows its main branch), and services not in the list.
 
-Each change: wait until nothing plays (Jellyfin /Sessions + the app's stream requests in the last 3 minutes), back up
+Each app (all its changes in one update, since TrueNAS redeploys the whole app): wait until nothing plays (Jellyfin /Sessions + the app's stream requests in the last 3 minutes), back up
 the app's compose, switch the tag, wait up to 3 minutes for the container to run (and be healthy if it has a check),
 else put the backup back. After rclone or AltMount changes, every container that uses the rclone mount and lost it
 ("Transport endpoint is not connected") is restarted. The log is in STATE/log.
@@ -270,6 +271,21 @@ def heal_mounts():
             sh('docker', 'restart', name, timeout=180)
 
 
+def run_job(c, method, *args, timeout=1200):
+    """Start a TrueNAS job and poll it (waiting through the client with job=True hung once after the job finished)."""
+    jid = c.call(method, *args)
+    end = time.time() + timeout
+    while time.time() < end:
+        j = c.call('core.get_jobs', [['id', '=', jid]])
+        state = j[0]['state'] if j else 'GONE'
+        if state == 'SUCCESS':
+            return
+        if state in ('FAILED', 'ABORTED', 'GONE'):
+            raise RuntimeError(f"{method} {args[0]}: {state} {(j[0].get('error') or '')[:300] if j else ''}")
+        time.sleep(3)
+    raise RuntimeError(f'{method} {args[0]}: still running after {timeout} s')
+
+
 def custom_configs(c):
     out = {}
     for a in c.call('app.query', [['custom_app', '=', True]], {'select': ['name', 'state']}):
@@ -291,26 +307,32 @@ def catalog_upgrades(c, hold):
     return ups
 
 
-def apply_one(c, app, svc, old, new):
+def apply_app(c, app, changes):
+    """All of one app's changes in one app.update (TrueNAS redeploys the whole app on every update)."""
     os.makedirs(f'{STATE}/backups', exist_ok=True)
     cfg = c.call('app.config', app)
     backup = f"{STATE}/backups/{app}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     json.dump(cfg, open(backup, 'w'), indent=1)
     shutil.copy(backup, f'{STATE}/backups/{app}-last.json')
-    code, out = sh('docker', 'pull', '-q', new, timeout=900)
-    if code != 0:
-        log(f'  {new}: pull failed ({out[-200:]}), skipped')
-        return False
-    cfg['services'][svc]['image'] = new
-    log(f'  {app}/{svc}: {old} -> {new}')
-    c.call('app.update', app, {'custom_compose_config': cfg}, job=True)
-    name = container_of(app, svc)
-    if name and wait_ok(name):
-        log(f'  {app}/{svc} is up on {new}')
-        return True
-    log(f'  {app}/{svc} did not come up on {new}: putting {backup} back')
-    c.call('app.update', app, {'custom_compose_config': json.load(open(backup))}, job=True)
-    return False
+    todo = []
+    for svc, old, new in changes:
+        code, out = sh('docker', 'pull', '-q', new, timeout=900)
+        if code != 0:
+            log(f'  {new}: pull failed ({out[-200:]}), skipped')
+            continue
+        cfg['services'][svc]['image'] = new
+        todo.append((svc, old, new))
+        log(f'  {app}/{svc}: {old} -> {new}')
+    if not todo:
+        return 0, len(changes)
+    run_job(c, 'app.update', app, {'custom_compose_config': cfg})
+    bad = [svc for svc, _, _ in todo if not (container_of(app, svc) and wait_ok(container_of(app, svc)))]
+    if not bad:
+        log(f'  {app}: {", ".join(s for s, _, _ in todo)} up on the new versions')
+        return len(todo), len(changes) - len(todo)
+    log(f'  {app}: {", ".join(bad)} did not come up: putting {backup} back')
+    run_job(c, 'app.update', app, {'custom_compose_config': json.load(open(backup))})
+    return 0, len(changes)
 
 
 def cmd_plan(apply=False):
@@ -329,25 +351,27 @@ def cmd_plan(apply=False):
         if not apply:
             return 0
         failed = 0
-        remount = False
         for app, key in ups:
             if not wait_idle():
                 return 1
             log(f'  catalog app {app}: upgrading')
             try:
-                c.call('app.upgrade', app, {}, job=True)
+                run_job(c, 'app.upgrade', app, {})
                 log(f'  {app} upgraded')
             except Exception as e:
                 failed += 1
                 log(f'  {app} upgrade failed: {e}')
+        by_app = {}
         for app, svc, old, new, key in changes:
+            by_app.setdefault(app, []).append((svc, old, new))
+        # the app holding the rclone mount last (plan order), so a remount happens once, after everything else
+        for app in sorted(by_app, key=lambda a: any(split_image(n)[0] in MOUNT_USERS for _, _, n in by_app[a])):
             if not wait_idle():
                 return 1
-            ok = apply_one(c, app, svc, old, new)
-            failed += not ok
-            remount |= ok and split_image(new)[0] in MOUNT_USERS
-        if remount:
-            heal_mounts()
+            ok, bad = apply_app(c, app, by_app[app])
+            failed += bad
+            if ok:  # a redeployed app may have restarted rclone/AltMount: give every mount user its mount back
+                heal_mounts()
         log(f'done: {len(changes) + len(ups) - failed} changed, {failed} failed')
         return 1 if failed else 0
 
@@ -357,7 +381,7 @@ def cmd_rollback(app):
     with client() as c:
         if not wait_idle():
             return 1
-        c.call('app.update', app, {'custom_compose_config': json.load(open(path))}, job=True)
+        run_job(c, 'app.update', app, {'custom_compose_config': json.load(open(path))})
     log(f'{app}: back to {path}')
     return 0
 
