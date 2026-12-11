@@ -34,7 +34,8 @@ import { PLAYER_VOLUME_KEY, playbackVolume, resolvePreviewVolume } from '../../.
 import { Art } from './art';
 import { attachStream, needsHlsJs } from '../player/hls';
 import { inputIsTouch } from '../nav/railReveal';
-import { noteVp9Failed, previewWant, vp9DecodeFailed, type PreviewSurface } from './previewQuality';
+import { noteVp9Failed, previewWant, vp9DecodeFailed, vp9Reason, type PreviewSurface } from './previewQuality';
+import { sendClientLog } from '../app/crumbs';
 import { nativePreviewOn, pvHole, pvPlay, pvStop, pvVolume, type PvEvent } from '../native/nativePreview';
 
 /** the zoom the last trailer needed: a new clip starts with it already applied, so no zoom is ever seen happening */
@@ -147,6 +148,7 @@ function previewStatusFor(source: CinemaSource, t: TitleSummary, prebuffer = fal
   return e.p;
 }
 
+let previewReports = 0;
 /** the clip's picture end (s), asked again past the status cache: the server measures it once a clip is complete */
 async function freshEnd(source: CinemaSource, t: TitleSummary, surface: PreviewSurface): Promise<number | undefined> {
   statusCache.delete(`${t.kind}:${t.id}:${surface}`);
@@ -764,7 +766,25 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
       /* a frame that can't be read (cross-origin) stays as it is */
     }
   };
+  // ---- what this preview was like to watch, posted once when it ends (11 Dec: "super laggy" on Edison's desktop, which the BFF log
+  // could not show: it sees only requests). One small log line per preview, capped by sendClientLog.
+  const stalls = useRef({ n: 0, ms: 0, at: 0 });
+  const reportRef = useRef<() => void>(() => undefined);
+  reportRef.current = () => {
+    const v = video.current;
+    if (!v || src?.kind !== 'direct' || ttff === null || previewReports >= 6) return; // (the shared client-log budget is 20 posts a page)
+    previewReports++;
+    const q = v.getVideoPlaybackQuality?.();
+    const st = stalls.current;
+    sendClientLog('preview', {
+      title: t.title, surface, codec: src.codec ?? 'avc1', height: v.videoHeight, need: src.height, ttff, played: Math.round(v.currentTime * 10) / 10,
+      frames: q?.totalVideoFrames, dropped: q?.droppedVideoFrames, stalls: st.n, stalledMs: Math.round(st.ms + (st.at ? performance.now() - st.at : 0)),
+      vp9: vp9Reason(), vw: window.innerWidth, dpr: window.devicePixelRatio, retry: attempt,
+    });
+  };
+  useEffect(() => () => reportRef.current(), []);
   const onVideoPlaying = () => {
+    if (stalls.current.at) (stalls.current.ms += performance.now() - stalls.current.at), (stalls.current.at = 0);
     fitFrame();
     clearTimeout(buffering.current);
     const v = video.current as (HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }) | null;
@@ -950,6 +970,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
             onTimeUpdate={onVideoTime}
             onPlaying={onVideoPlaying}
             onWaiting={() => {
+              if (phase === 'on' && !stalls.current.at) (stalls.current.n++, (stalls.current.at = performance.now()));
               clearTimeout(buffering.current);
               buffering.current = setTimeout(() => (phase === 'on' ? giveUp('buffering') : undefined), BUFFER_GIVEUP_MS);
             }}

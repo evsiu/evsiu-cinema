@@ -172,6 +172,8 @@ export interface TrailerRef {
   name?: string;
   /** other YouTube clips of the title, best first: tried when the key can't be opened */
   alts?: string[];
+  /** the title's other videos of the key's own type (other Trailers): the preview may use the sharpest of them (a 4K upload) */
+  peers?: string[];
 }
 
 /** GET /api/yt/:key/status — a whole YouTube video (a Clips/Teasers shelf item or the Trailer button) served by the BFF as one MP4 */
