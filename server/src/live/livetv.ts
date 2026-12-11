@@ -16,7 +16,7 @@
 import type { BaseItemDto, SeriesTimerInfoDto, TimerInfoDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import { ItemFields, ItemSortBy, SortOrder } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import type { LiveChannel, LiveInfo, LiveProgram, Recording, RecordingsData, SeriesTimer, SportsEvent, Timer } from '../../../shared/types';
-import { linkSportsToGuide } from '../../../shared/live/guide';
+import { linkSportsToGuide, tidyPrograms } from '../../../shared/live/guide';
 import type { SwrCache } from '../../../shared/swr';
 import type { JellyfinAdapter } from '../upstream/jellyfin';
 import { jfChannelLogo, jfImg, recStillImg } from '../catalog/map';
@@ -153,6 +153,8 @@ export class LiveTvService {
       if (list) list.push(programFrom(p));
       else byChannel.set(p.ChannelId, [programFrom(p)]);
     }
+    // overlapping guide feeds (two schedules on one channel) would draw cells on top of each other: one clean timeline per channel
+    for (const [id, list] of byChannel) byChannel.set(id, tidyPrograms(list));
     // favourites survive a rebuilt channel list: ours (by stable name) OR Jellyfin's; Jellyfin-only ones are copied here, ours missing on Jellyfin are re-applied there
     this.chNames.set(s.userId, new Map(channels.filter((c) => c.Id).map((c) => [c.Id!, c.Name ?? ''])));
     const mine = this.favs?.get(s.userId);
