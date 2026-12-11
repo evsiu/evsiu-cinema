@@ -592,7 +592,7 @@ export class LiveSource implements CinemaSource {
     return this.call('/api/admin/setup/test', { method: 'POST', body: JSON.stringify({ group, values }) });
   }
   /** what needs the admin's attention (the Settings row): cached on the server for 10 min */
-  setupHealth(): Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }> }> {
+  setupHealth(): Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }>; update?: string }> {
     return this.call('/api/admin/setup/health', { background: true });
   }
   setupRestart(): Promise<{ ok: boolean }> {
@@ -600,6 +600,14 @@ export class LiveSource implements CinemaSource {
   }
   setupUpdates<T = unknown>(auto: boolean): Promise<T> {
     return this.call('/api/admin/setup/updates', { method: 'PUT', body: JSON.stringify({ auto }) });
+  }
+  /** "Update now": the updater installs the newest release within a minute */
+  setupUpdateNow<T = unknown>(): Promise<T> {
+    return this.call('/api/admin/setup/update-now', { method: 'POST', body: '{}' });
+  }
+  /** the GitHub key for updates: the server tests it with GitHub before keeping it ('' removes it) */
+  setupGithubKey<T = unknown>(key: string): Promise<T> {
+    return this.call('/api/admin/setup/github-key', { method: 'PUT', body: JSON.stringify({ key }) });
   }
   stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> }> {
     return this.call('/api/admin/stack');

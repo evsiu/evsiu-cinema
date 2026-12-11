@@ -188,6 +188,8 @@ export class MockSource implements CinemaSource {
   setupRestart = mockSetup.restart;
   setupHealth = mockSetup.health;
   setupUpdates = mockSetup.updates;
+  setupUpdateNow = mockSetup.updateNow;
+  setupGithubKey = mockSetup.githubKey;
   /** the sports art switches to synthetic logos / portraits (components/artMode.ts): nothing may leave the machine in the demo */
   readonly artOn = (artMode.mock = true);
   private catalog = buildCatalog();

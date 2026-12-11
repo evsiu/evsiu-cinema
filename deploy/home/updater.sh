@@ -8,35 +8,44 @@
 #   else everything goes back to the previous tag, digest and service versions by itself. Your .env and data folder
 #   are never touched except EVSIU_IMAGE / EVSIU_VERSION and the *_TAG / *_IMAGE lines (KEEP_TAGS=KEY,KEY in .env
 #   keeps your own value for those keys).
-#   updater.sh             loop: check every UPDATE_EVERY_H hours, install at UPDATE_HOUR (local time)
+#   updater.sh             loop: check every UPDATE_EVERY_H hours, install from UPDATE_HOUR (local time) for
+#                          UPDATE_WINDOW_H hours, once nobody is watching
 #   updater.sh now         check and install right away
+#   updater.sh check       one automatic check (install only in the install window, nobody watching, updates on)
 #   updater.sh rollback    back to the version before the last update
 #   updater.sh verify REF  exit 0 if REF (repo@sha256:…) is signed by the release workflow
 # Off: Settings > Setup > Automatic updates (writes $STATUS_DIR/auto), or AUTO_UPDATE=off in .env.
 set -eu
 
 REPO=${GITHUB_RELEASE_REPO:-evsiu/evsiu-cinema}
+API=${GITHUB_API:-https://api.github.com}
 IMAGE=ghcr.io/$REPO
 STATUS_DIR=${STATUS_DIR:-/status}
 COSIGN=${COSIGN_TAG:-v2.4.1}
 EVERY_H=${UPDATE_EVERY_H:-6}
 HOUR=${UPDATE_HOUR:-4}
+WINDOW_H=${UPDATE_WINDOW_H:-4}
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-180}
 SKIP_SETUP=qbittorrent,sportarr,bazarr,cleanuparr,maintainerr
 ENVF=.env
 
-# a private repository: the GitHub key from .env (GITHUB_TOKEN) signs the release check, git and the registry; a public one needs none
-TOKEN=${GITHUB_TOKEN:-}
+# a private repository: the GitHub key signs the release check, git and the registry; a public one needs none.
+# The key typed on Settings > Setup ($STATUS_DIR/github-key, read before every check) wins over GITHUB_TOKEN in .env.
+load_token() {
+  TOKEN=${GITHUB_TOKEN:-}
+  if [ -s "$STATUS_DIR/github-key" ]; then TOKEN=$(tr -d ' \r\n' < "$STATUS_DIR/github-key"); fi
+  # the login lives in the checkout (same path on the host and in this container), so cosign, started through the
+  # host's Docker, can read it too. Ignored by git, mode 700.
+  if [ -n "$TOKEN" ]; then
+    export DOCKER_CONFIG="${EVSIU_BUNDLE:-$(cd ../.. && pwd)}/deploy/home/.docker"
+    mkdir -p "$DOCKER_CONFIG" && chmod 700 "$DOCKER_CONFIG"
+  fi
+}
+load_token
 gh_git() {
   if [ -n "$TOKEN" ]; then git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')" "$@"
   else git "$@"; fi
 }
-# the login lives in the checkout (same path on the host and in this container), so cosign, started through the host's
-# Docker, can read it too. Ignored by git, mode 700.
-if [ -n "$TOKEN" ]; then
-  export DOCKER_CONFIG="${EVSIU_BUNDLE:-$(cd ../.. && pwd)}/deploy/home/.docker"
-  mkdir -p "$DOCKER_CONFIG" && chmod 700 "$DOCKER_CONFIG"
-fi
 registry_login() { [ -z "$TOKEN" ] || printf '%s' "$TOKEN" | docker login ghcr.io -u token --password-stdin > /dev/null 2>&1 || true; }
 
 log() { echo "$(date '+%Y-%m-%d %H:%M') $*"; }
@@ -55,8 +64,13 @@ verify() { # keyless Sigstore: the certificate must name this repo's docker.yml 
 }
 
 latest_tag() {
-  wget -qO- --header 'Accept: application/vnd.github+json' ${TOKEN:+--header "Authorization: token $TOKEN"} "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
+  wget -qO- --header 'Accept: application/vnd.github+json' ${TOKEN:+--header "Authorization: token $TOKEN"} "$API/repos/$REPO/releases/latest" 2>/dev/null \
     | sed -n 's/.*"tag_name": *"\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | head -1
+}
+
+# the HTTP status GitHub answers for URL (empty: no answer at all)
+http_code() {
+  wget -S -q -O /dev/null ${TOKEN:+--header "Authorization: token $TOKEN"} "$1" 2>&1 | sed -n 's/.*HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' | tail -1
 }
 
 # newer A B: true when version A > B
@@ -75,6 +89,16 @@ status() { # status current latest [ok from to detail]
   fi
   printf '{"current":"%s","latest":"%s","checkedAt":%s,"last":%s}\n' "$1" "$2" "$now" "$last" > "$STATUS_DIR/status.json.tmp"
   mv "$STATUS_DIR/status.json.tmp" "$STATUS_DIR/status.json"
+}
+
+# the install window: UPDATE_HOUR and the WINDOW_H-1 hours after it (local time), so a film running at 4 AM only delays it
+in_window() {
+  h=$(date +%H | sed 's/^0//')
+  [ $(( (h - HOUR + 24) % 24 )) -lt "$WINDOW_H" ]
+}
+# someone is watching through the app: video, audio or live TV requests in the app's log over the last 2 minutes
+playing() {
+  [ "$(docker logs --since 120s evsiu-cinema 2>&1 | grep -cE '/api/(stream|livehls|audiohls|hls)/' || true)" -gt 0 ]
 }
 
 auto_on() {
@@ -144,7 +168,15 @@ install() { # install TAG
         fi
         log "$tag: the image can't be downloaded without a GitHub key: building $tag here instead"
         build=1 ;;
-      *) log "$tag: image not published yet"; return 0 ;;
+      *"manifest unknown"*|*"not found"*|*"NotFound"*) log "$tag: image not published yet"; return 0 ;;
+      *"no space left"*)
+        log "$tag: not enough free disk for the update"
+        status "$cur" "$tag" false "$cur" "$tag" "not enough free disk for the update: free some space"
+        return 1 ;;
+      *)
+        # offline, GitHub busy, a dropped connection: nothing changed yet, the next look tries again
+        log "$tag: couldn't download the update ($(printf '%s' "$out" | tail -1 | cut -c1-120)): trying again later"
+        return 0 ;;
     esac
   fi
   if [ "$build" = 0 ]; then
@@ -206,25 +238,36 @@ rollback() {
 }
 
 check() { # check [force]
+  load_token
   cur=$(envget EVSIU_VERSION)
   tag=$(latest_tag)
   if [ -z "$tag" ]; then
-    # say why on Settings > Setup when it is something the owner can fix (a private copy's key expired or was removed)
-    if [ -n "$TOKEN" ] && ! wget -q -O /dev/null --header "Authorization: token $TOKEN" "https://api.github.com/repos/$REPO" 2>/dev/null \
-      && wget -q -O /dev/null https://api.github.com 2>/dev/null; then
-      log "GitHub refused the key (expired, or no longer invited)"
-      status "${cur:-}" "" false "${cur:-}" "" "GitHub key refused: make a new one (SELF-HOSTING.md)"
-    else
-      log "no release found (offline, or none published yet)"
-    fi
+    # say why on Settings > Setup when it is something the owner can fix; a busy or unreachable GitHub just waits
+    code=$(http_code "$API/repos/$REPO")
+    case $code in
+      401) log "GitHub refused the key (expired, or no longer invited)"
+           status "${cur:-}" "" false "${cur:-}" "" "GitHub key refused: make a new one (SELF-HOSTING.md)" ;;
+      404) if [ -n "$TOKEN" ]; then
+             log "the key can't see $REPO (invite not accepted, or 'repo' box not ticked)"
+             status "${cur:-}" "" false "${cur:-}" "" "GitHub key refused: make a new one (SELF-HOSTING.md)"
+           else
+             # the copy went private: GitHub answers, but not for this repository without a key
+             log "the repository is private now: updates need a GitHub key"
+             status "${cur:-}" "" false "${cur:-}" "" "Updates need your GitHub key (SELF-HOSTING.md)"
+           fi ;;
+      403|429) log "GitHub is limiting requests right now: trying again later" ;;
+      '') log "GitHub can't be reached (offline?): trying again later" ;;
+      *) log "no release found (GitHub said $code)" ;;
+    esac
     return 0
   fi
   # the key works again: forget the old "key refused"
-  grep -q 'GitHub key refused' "$STATUS_DIR/last.json" 2>/dev/null && rm -f "$STATUS_DIR/last.json"
+  grep -qE 'GitHub key (refused|need)|need your GitHub key' "$STATUS_DIR/last.json" 2>/dev/null && rm -f "$STATUS_DIR/last.json"
   status "${cur:-}" "$tag"
   if [ -n "$cur" ] && ! newer "$tag" "$cur"; then return 0; fi
-  auto_on || { log "$tag available; automatic updates are off"; return 0; }
-  [ "${1:-}" = force ] || [ "$(date +%H | sed 's/^0//')" = "$HOUR" ] || return 0
+  [ "${1:-}" = force ] || auto_on || { log "$tag available; automatic updates are off"; return 0; }
+  [ "${1:-}" = force ] || in_window || return 0
+  if [ "${1:-}" != force ] && playing; then log "$tag waits: someone is watching (looks again in 30 min)"; return 0; fi
   install "$tag" || true
 }
 
@@ -232,18 +275,33 @@ case ${1:-loop} in
   verify) verify "$2" ;;
   rollback) rollback ;;
   now) command -v git > /dev/null || apk add -q --no-cache git; check force ;;
+  check) command -v git > /dev/null || apk add -q --no-cache git; check ;;
   loop)
     command -v git > /dev/null || apk add -q --no-cache git > /dev/null
     last=0
+    # an update checks out a new copy of this script, but a running shell keeps the copy it started with:
+    # start again from the new one once it changes (the same process, so the container keeps running)
+    self=$(cksum < "$0")
     while true; do
       now=$(date +%s)
-      # look every EVERY_H hours, and every half hour while a found release waits for the install hour
-      if [ $((now - last)) -ge $((EVERY_H * 3600)) ] || [ "$(date +%H | sed 's/^0//')" = "$HOUR" ]; then
+      # look every EVERY_H hours, and every half hour in the install window (a found release waits there for no one watching)
+      if [ $((now - last)) -ge $((EVERY_H * 3600)) ] || in_window; then
         check || true
         last=$now
       fi
-      sleep 1800
+      # "Update now" on Settings > Setup leaves a request file: looked for every minute
+      i=0
+      while [ "$i" -lt 30 ]; do
+        if [ -f "$STATUS_DIR/now" ]; then
+          rm -f "$STATUS_DIR/now"
+          log "update requested on Settings > Setup"
+          check force || true
+          last=$(date +%s)
+        fi
+        sleep "${TICK_S:-60}"; i=$((i + 1))
+        if [ "$(cksum < "$0" 2>/dev/null)" != "$self" ]; then log "updater changed: restarting it"; exec /bin/sh "$0" loop; fi
+      done
     done
     ;;
-  *) echo "usage: updater.sh [loop|now|rollback|verify REF]" >&2; exit 2 ;;
+  *) echo "usage: updater.sh [loop|now|check|rollback|verify REF]" >&2; exit 2 ;;
 esac

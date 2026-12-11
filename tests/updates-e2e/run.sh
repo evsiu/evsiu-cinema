@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# The automatic updater for real: real Docker, the real updater container (docker:<cli> image, busybox sh + wget),
+# real compose builds and health checks, against a small stand-in app and a stand-in GitHub (a local release API and
+# a local git origin), so it runs anywhere Docker runs (CI on every release and PR touching deploy/home, or a test box).
+#   tests/updates-e2e/run.sh [workdir]     (needs: docker with compose, git, python3, curl)
+# Checks, in order: a fresh install sees "update available"; "Update now" (the Settings button's request file) installs
+# it by building locally (no key), keeps the old build, and the updater reloads its own new script; the automatic run
+# waits while someone is watching, then installs in the window; an update that won't turn healthy rolls back by itself;
+# a copy gone private with no key says "Updates need your GitHub key".
+set -euo pipefail
+SRC=$(cd "$(dirname "$0")/../.." && pwd)
+W=${1:-$(mktemp -d /tmp/evsiu-upd-e2e.XXXXXX)}
+W=$(cd "$W" && pwd)
+REPO=evsiu-updates-e2e/nonexistent-$RANDOM   # nobody's image on ghcr: the pull is refused like a private image without a key
+PORT=${API_PORT:-18765}
+CLI=${DOCKER_CLI_TAG:-$(grep -E '^DOCKER_CLI_TAG=' "$SRC/deploy/.env.example" | cut -d= -f2 | sed 's/[[:space:]].*//')}
+pass=0
+ok() { pass=$((pass + 1)); echo "  ✓ $*"; }
+fail() { echo "  ✗ $*"; echo "---- updater log"; docker logs --tail 80 evsiu-updater 2>&1 || true; echo "---- status"; cat "$W/status/status.json" 2>/dev/null; exit 1; }
+st() { python3 -c "import json,sys; d=json.load(open('$W/status/status.json')); v=d; [v:=(v or {}).get(k) for k in sys.argv[1].split('.')]; print(v if v is not None else '')" "$1" 2>/dev/null || true; }
+is() { [ "$(st "$1")" = "$2" ]; }
+wait_for() { # wait_for SECONDS DESCRIPTION CMD...
+  local t=$1 d=$2; shift 2
+  for _ in $(seq 1 "$t"); do if "$@" >/dev/null 2>&1; then return 0; fi; sleep 1; done
+  fail "timed out after ${t}s: $d"
+}
+cleanup() {
+  (cd "$W/evsiu/deploy/home" 2>/dev/null && docker compose down -v --remove-orphans >/dev/null 2>&1) || true
+  docker rm -f evsiu-cinema evsiu-updater >/dev/null 2>&1 || true
+  docker rmi evsiu-cinema:local evsiu-cinema:prev >/dev/null 2>&1 || true
+  [ -n "${API_PID:-}" ] && kill "$API_PID" 2>/dev/null || true
+}
+trap cleanup EXIT
+cleanup
+echo "Docker $(docker version --format '{{.Server.Version}}'), compose $(docker compose version --short), updater image docker:$CLI"
+
+# ---- the stand-in releases: v1.0.0 (installed), v1.1.0 (good, and a changed updater.sh), v1.2.0 (never turns healthy)
+rm -rf "$W/work" "$W/origin.git" "$W/evsiu" "$W/status" "$W/api" "$W/appdata"
+mkdir -p "$W/work/deploy/home" "$W/work/app" "$W/status" "$W/appdata" "$W/api/repos/$REPO/releases"
+cp "$SRC/deploy/home/updater.sh" "$W/work/deploy/home/updater.sh"
+echo "JELLYFIN_TAG=1.0" > "$W/work/deploy/.env.example"
+cat > "$W/work/app/Dockerfile" <<'D'
+FROM busybox:1.37
+COPY version bad /
+# prints a play request (like the real app's log) while someone "watches"; never healthy in a bad release
+CMD ["sh", "-c", "[ -s /bad ] || touch /tmp/ok; while true; do [ -f /data/playing ] && echo 'GET /api/stream/e2e/master.m3u8'; sleep 1; done"]
+HEALTHCHECK --interval=2s --timeout=2s --retries=3 CMD test -f /tmp/ok
+D
+cat > "$W/work/deploy/home/compose.yml" <<'C'
+name: evsiu
+services:
+  app:
+    build: { context: ../../app }
+    image: ${EVSIU_IMAGE}
+    container_name: evsiu-cinema
+    volumes: ["${E2E_DIR}/appdata:/data"]
+  updater:
+    image: docker:${DOCKER_CLI_TAG}
+    container_name: evsiu-updater
+    network_mode: host
+    working_dir: ${EVSIU_BUNDLE}/deploy/home
+    entrypoint: ["/bin/sh", "${EVSIU_BUNDLE}/deploy/home/updater.sh"]
+    environment:
+      GITHUB_RELEASE_REPO: ${GITHUB_RELEASE_REPO}
+      GITHUB_API: ${GITHUB_API}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      UPDATE_HOUR: ${UPDATE_HOUR}
+      UPDATE_EVERY_H: "1000"
+      TICK_S: "2"
+      HEALTH_TIMEOUT: "40"
+      EVSIU_BUNDLE: ${EVSIU_BUNDLE}
+      STATUS_DIR: /status
+      TZ: UTC
+      # the checkout belongs to the CI user, the updater is root: let git use it (a real install is root's own)
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: "*"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${EVSIU_BUNDLE}:${EVSIU_BUNDLE}
+      - ${E2E_DIR}/origin.git:${E2E_DIR}/origin.git
+      - ${E2E_DIR}/status:/status
+C
+g() { git -C "$W/work" -c user.name=e2e -c user.email=e2e@e2e -c core.hooksPath=/dev/null "$@"; }
+g init -q
+rel() { echo "$1" > "$W/work/app/version"; : > "$W/work/app/bad"; [ "${2:-}" = bad ] && echo bad > "$W/work/app/bad"; g add -A; g commit -qm "$1"; g tag "$1"; }
+rel v1.0.0
+echo "# v1.1.0 changed the updater" >> "$W/work/deploy/home/updater.sh"; echo "JELLYFIN_TAG=1.1" > "$W/work/deploy/.env.example"; rel v1.1.0
+rel v1.2.0 bad
+git init -q --bare "$W/origin.git"
+g push -q "$W/origin.git" HEAD:refs/heads/main --tags
+git clone -q -c advice.detachedHead=false --branch v1.0.0 "$W/origin.git" "$W/evsiu"
+# the updater runs as root in its container and git refuses a checkout another user owns
+git config --global --get-all safe.directory | grep -qx '\*' || git config --global --add safe.directory '*'
+
+# ---- the stand-in GitHub API (a folder of answers: a missing file = 404, like a private repo without a key)
+latest() { if [ -n "$1" ]; then echo "{\"tag_name\": \"$1\"}" > "$W/api/repos/$REPO/releases/latest"; echo '{}' > "$W/api/repos/$REPO/index.html"; else rm -f "$W/api/repos/$REPO/releases/latest" "$W/api/repos/$REPO/index.html"; fi; }
+latest v1.1.0
+# /repos/R (no slash) must answer like GitHub: python's server redirects folders, so serve it as a file too
+(cd "$W/api" && exec python3 -c "
+import http.server, os
+class H(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        p = self.translate_path(self.path)
+        if os.path.isdir(p): p = os.path.join(p, 'index.html')
+        if not os.path.isfile(p): self.send_response(404); self.end_headers(); self.wfile.write(b'{}'); return
+        b = open(p, 'rb').read(); self.send_response(200); self.send_header('content-type', 'application/json'); self.end_headers(); self.wfile.write(b)
+http.server.ThreadingHTTPServer(('127.0.0.1', $PORT), H).serve_forever()
+") & API_PID=$!
+wait_for 10 "stand-in GitHub API" curl -fsS "http://127.0.0.1:$PORT/repos/$REPO/releases/latest"
+
+H=$W/evsiu/deploy/home
+far=$(( ($(date -u +%H | sed 's/^0//') + 12) % 24 ))
+cat > "$H/.env" <<E
+EVSIU_IMAGE=evsiu-cinema:local
+EVSIU_VERSION=v1.0.0
+JELLYFIN_TAG=1.0
+EVSIU_BUNDLE=$W/evsiu
+E2E_DIR=$W
+DOCKER_CLI_TAG=$CLI
+GITHUB_RELEASE_REPO=$REPO
+GITHUB_API=http://127.0.0.1:$PORT
+UPDATE_HOUR=$far
+E
+envset() { sed -i "s|^$1=.*|$1=$2|" "$H/.env"; }
+dc() { (cd "$H" && docker compose "$@"); }
+app_version() { docker exec evsiu-cinema cat /version; }
+healthy() { [ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema)" = healthy ]; }
+
+echo "1. Fresh install of v1.0.0 (built here, no GitHub key)"
+dc build -q app
+dc up -d
+wait_for 60 "v1.0.0 healthy" healthy
+[ "$(app_version)" = v1.0.0 ] && ok "v1.0.0 running" || fail "wrong version $(app_version)"
+wait_for 60 "the updater's first look" is latest v1.1.0
+[ "$(st current)" = v1.0.0 ] && ok "update available: v1.1.0 (Settings shows it)" || fail "current=$(st current)"
+[ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema)" = healthy ] && [ "$(app_version)" = v1.0.0 ] && ok "outside the install window: nothing installed by itself"
+
+echo "2. Update now (Settings › Setup)"
+date +%s > "$W/status/now"
+wait_for 300 "v1.1.0 installed" is current v1.1.0
+wait_for 60 "v1.1.0 healthy" healthy
+[ "$(app_version)" = v1.1.0 ] && ok "Update now installed v1.1.0 (built here, no key)" || fail "app is $(app_version)"
+[ ! -e "$W/status/now" ] && ok "request picked up" || fail "request file left behind"
+docker image inspect evsiu-cinema:prev >/dev/null && ok "old build kept as evsiu-cinema:prev"
+grep -q '^JELLYFIN_TAG=1.1' "$H/.env" && ok "service versions moved to the release's" || fail "JELLYFIN_TAG not moved"
+[ "$(git -C "$W/evsiu" describe --tags --exact-match)" = v1.1.0 ] && ok "files on v1.1.0"
+wait_for 30 "updater reloads itself" sh -c "docker logs evsiu-updater 2>&1 | grep -q 'updater changed: restarting it'"
+ok "updater reloaded its new script by itself"
+[ "$(docker inspect -f '{{.State.Running}}' evsiu-updater)" = true ] && ok "updater still running"
+
+echo "3. Automatic run while someone is watching, then after"
+latest v1.2.0
+touch "$W/appdata/playing"
+envset UPDATE_HOUR "$(date -u +%H | sed 's/^0//')"
+dc up -d updater
+wait_for 120 "updater waits for the viewer" sh -c "docker logs evsiu-updater 2>&1 | grep -q 'someone is watching'"
+[ "$(app_version)" = v1.1.0 ] && ok "in the install window but someone is watching: waits" || fail "installed during a play"
+rm -f "$W/appdata/playing"
+echo "  (waiting for 2 quiet minutes, then the install, then the health check)"
+wait_for 420 "automatic run tries v1.2.0" sh -c "docker logs evsiu-updater 2>&1 | grep -q 'installing v1.2.0'"
+ok "nobody watching: the automatic run installs v1.2.0"
+
+echo "4. v1.2.0 never turns healthy: rolls back by itself"
+wait_for 180 "rolled back" is last.detail "rolled back: not healthy"
+wait_for 60 "v1.1.0 healthy again" healthy
+[ "$(app_version)" = v1.1.0 ] && ok "back on v1.1.0, healthy" || fail "app is $(app_version)"
+[ "$(st current)" = v1.1.0 ] && ok "Settings says why: $(st last.detail)"
+grep -q '^EVSIU_VERSION=v1.1.0' "$H/.env" && grep -q '^JELLYFIN_TAG=1.1' "$H/.env" && ok ".env back on v1.1.0"
+[ "$(git -C "$W/evsiu" describe --tags --exact-match)" = v1.1.0 ] && ok "files back on v1.1.0"
+
+echo "5. The copy goes private, no key"
+latest ""
+date +%s > "$W/status/now"
+wait_for 60 "says a key is needed" is last.detail "Updates need your GitHub key (SELF-HOSTING.md)"
+ok "Settings says: Updates need your GitHub key"
+[ "$(app_version)" = v1.1.0 ] && healthy && ok "still running v1.1.0"
+
+echo "All $pass checks passed."
