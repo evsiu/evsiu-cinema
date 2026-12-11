@@ -51,7 +51,10 @@ body .sx2::before, body .sx2 .f1h::before, body .sx2.sports-page::before, body .
 
 /* ---------- 3. one liquid-glass material (the search bar's): top bar, buttons, chips, round controls. Tint and blur come from glass.css's tokens (rev 6 "clear"):
    this block only widens the set to the buttons glass.css does not list and wins over the older rounds; it never sets its own numbers ---------- */
-:root:not(.glass-lite):not([data-theme='day']) :is(.tabbar, .route-back, .icon-btn, .btn, .btn-capsule, .btn-primary, .chip:not(.on), .tab-chip, .btn-pill):not(.is-focused):not(:focus-visible):not(.on) {
+:root:not(.glass-lite):not([data-theme='day']) :is(.tabbar, .route-back, .icon-btn, .btn, .btn-capsule, .btn-primary, .chip:not(.on), .tab-chip, .btn-pill):not(.is-focused):not(:focus-visible):not(.on),
+/* mouse / touch (no html.kbd): a focused button keeps the glass. Only the D-pad / keyboard focus is the solid plate. The Movies and Shows banner + was
+   focused on open and showed a grey disc (Edison, 11 Dec: "the + on the movies and shows banner is not liquid glass") */
+:root:not(.glass-lite):not([data-theme='day']):not(.kbd) :is(.tabbar, .route-back, .icon-btn, .btn, .btn-capsule, .btn-primary, .chip:not(.on), .tab-chip, .btn-pill).is-focused:not(:focus-visible):not(.on):not(.btn-primary) {
   background-color: rgba(var(--lg-rgb, 14, 15, 20), var(--gl-def, var(--lg-a-bar, 0.1))) !important;
   background-image: var(--gl-spec, none), var(--lg-sheen, linear-gradient(152deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 44%)) !important;
   box-shadow: var(--lg-edge, inset 0 1px 0 rgba(255, 255, 255, 0.38)), 0 0 0 0.5px var(--lg-hair, rgba(255, 255, 255, 0.14)), 0 8px 24px -10px rgba(0, 0, 0, 0.6) !important;
@@ -62,7 +65,8 @@ body .sx2::before, body .sx2 .f1h::before, body .sx2.sports-page::before, body .
    so its rounded corner cut a curved line across every pill and round button (Edison, 8 Dec). Every layer is sized to the element, never tiled */
 :root:not(.glass-lite) [style*='--gl-spec'] { background-size: 100% 100% !important; background-repeat: no-repeat !important; }
 /* the frost where the lens (the bubble refraction, glass/manager.ts) is not live; where it is, its own inline filter stays in charge */
-:root:not(.glass-lite):not([data-theme='day']) :is(.tabbar, .route-back, .icon-btn, .btn, .btn-capsule, .btn-primary, .chip:not(.on), .tab-chip, .btn-pill):not([data-gl='lens']):not([data-gl-nested]):not(.is-focused):not(:focus-visible):not(.on) {
+:root:not(.glass-lite):not([data-theme='day']) :is(.tabbar, .route-back, .icon-btn, .btn, .btn-capsule, .btn-primary, .chip:not(.on), .tab-chip, .btn-pill):not([data-gl='lens']):not([data-gl-nested]):not(.is-focused):not(:focus-visible):not(.on),
+:root:not(.glass-lite):not([data-theme='day']):not(.kbd) :is(.tabbar, .route-back, .icon-btn, .btn, .btn-capsule, .btn-primary, .chip:not(.on), .tab-chip, .btn-pill).is-focused:not([data-gl='lens']):not([data-gl-nested]):not(:focus-visible):not(.on):not(.btn-primary) {
   -webkit-backdrop-filter: blur(var(--gl-blur, 1.5px)) saturate(var(--lg-sat, 160%)) brightness(var(--lg-bri, 0.82)) !important;
   backdrop-filter: blur(var(--gl-blur, 1.5px)) saturate(var(--lg-sat, 160%)) brightness(var(--lg-bri, 0.82)) !important;
 }
