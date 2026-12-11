@@ -1,0 +1,26 @@
+// Watch replay: a finished game fetched on demand through Sportarr (server/src/sports/replay.ts) and played from Jellyfin's Sports library.
+
+/** what the game page sends: enough to find the game in Sportarr (the ESPN ids stay the key) */
+export interface ReplayRequest {
+  league: string;
+  id: string;
+  /** ISO start time of the game */
+  start: string;
+  /** the game's name ("Abu Dhabi Grand Prix", "Timbers at FC Dallas") */
+  name: string;
+  /** away / home team names; left out for races, fight cards and tournaments */
+  sides?: [string, string];
+}
+
+/**
+ * - `unavailable`: replays are not set up here (no Sportarr) or the league is not one Sportarr covers: the page shows nothing
+ * - `idle`: nobody asked yet; `finding`: looking for a copy; `fetching`: a copy was found and is being made ready
+ * - `ready`: play `titleId`; `none`: no full replay of this game is out there (yet)
+ */
+export type ReplayState =
+  | { state: 'unavailable' }
+  | { state: 'idle' }
+  | { state: 'finding' }
+  | { state: 'fetching' }
+  | { state: 'ready'; titleId: string }
+  | { state: 'none' };

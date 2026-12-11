@@ -89,7 +89,9 @@ pick_port() { # pick_port CONTAINER CONTAINER_PORT CANDIDATES…
 cname() { docker ps --format '{{.Names}}' --filter "label=com.docker.compose.service=$1" | head -1; }
 project_of() { docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$1" 2>/dev/null || true; }
 media_dest() { docker inspect -f "{{range .Mounts}}{{if eq .Source \"$MEDIA\"}}{{.Destination}}{{end}}{{end}}" "$1" 2>/dev/null | head -1; }
-xml_key() { sed -n 's:.*<ApiKey>\(.*\)</ApiKey>.*:\1:p' "$APPDATA/$1/config.xml" 2>/dev/null | head -1 || true; }
+# an app's config.xml: appdata/<app> (our custom apps) or, for a TrueNAS catalog app (Sportarr), its ix volume
+app_xml() { local f; for f in "$APPDATA/$1/config.xml" "/mnt/.ix-apps/app_mounts/$1/storage_entry/config.xml" "/mnt/.ix-apps/app_mounts/$1/config/config.xml"; do [ -r "$f" ] && { echo "$f"; return; }; done; echo "$APPDATA/$1/config.xml"; }
+xml_key() { sed -n 's:.*<ApiKey>\(.*\)</ApiKey>.*:\1:p' "$(app_xml "$1")" 2>/dev/null | head -1 || true; }
 listable() { timeout 20 docker exec "$1" ls "$MOUNT" > /dev/null 2>&1; }
 
 [ "$(id -u)" = 0 ] || die "run as root (sudo -i first)"
@@ -1065,7 +1067,7 @@ export OD_RADARR_MEDIA_DEST OD_SONARR_MEDIA_DEST
 OD_RADARR_MEDIA_DEST=$(media_dest "$C_RADARR"); OD_SONARR_MEDIA_DEST=$(media_dest "$C_SONARR")
 note "containers: $C_RADARR ($OD_RADARR_MEDIA_DEST), $C_SONARR ($OD_SONARR_MEDIA_DEST), ${C_JELLYFIN:-no jellyfin}"
 [ -n "$OD_RADARR_MEDIA_DEST" ] && [ -n "$OD_SONARR_MEDIA_DEST" ] || die "Radarr/Sonarr do not mount $MEDIA"
-SPORTARR_PORT=$(sed -n 's:.*<Port>\(.*\)</Port>.*:\1:p' "$APPDATA/sportarr/config.xml" 2>/dev/null | head -1 || true)
+SPORTARR_PORT=$(sed -n 's:.*<Port>\(.*\)</Port>.*:\1:p' "$(app_xml sportarr)" 2>/dev/null | head -1 || true)
 SPORTARR_PORT=${SPORTARR_PORT:-1867}
 
 # ------------------------------------------------------------------------------------------------------------------

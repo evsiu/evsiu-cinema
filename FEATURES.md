@@ -140,6 +140,7 @@ Coverage is counted at the bottom.
 | 8.1 | Guide grid (24 h, half-hour columns, now line, virtualised), favourites | u round5 › guide maths; c round5 › guide; e2e round5 › Live TV test | ✔ |
 | 8.2 | Tune, channel up/down, Start over, record / series record, recordings | c round5 › Live TV test; e2e round5 › Live TV test | ✔ |
 | 8.3 | Live Multiview; Sportarr event → channel | u round5 › Sportarr linking; e2e round2 › Multiview | ✔ |
+| 8.3b | Watch replay on a finished game (Sportarr finds and fetches that one game, Jellyfin plays it) | u sports-replay | ✔ |
 | 8.4 | Real HDHomeRun / M3U tuners, DVR on disk | — | ✖ real tuner |
 
 ## 9. Security (rounds 3, 5)

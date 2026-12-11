@@ -451,6 +451,24 @@ export class JellyfinAdapter {
     await getLibraryApi(this.serverApi()).refreshItem({ itemId, metadataRefreshMode: MetadataRefreshMode.Default, imageRefreshMode: MetadataRefreshMode.Default, replaceAllMetadata: false, replaceAllImages: false });
   }
 
+  /** scan the Sports libraries now (a replay Sportarr just imported); real-time monitoring misses links onto the streamer's mount */
+  async refreshSportsLibraries(): Promise<number> {
+    const ids = await this.sportsLibraries();
+    for (const itemId of ids) await getLibraryApi(this.serverApi()).refreshItem({ itemId, metadataRefreshMode: MetadataRefreshMode.Default, imageRefreshMode: MetadataRefreshMode.Default });
+    return ids.length;
+  }
+
+  /** the item of a Sports library whose file is at `path` (Sportarr's path and Jellyfin's are the same mount), or null */
+  async sportsItemByPath(token: string, userId: string, path: string): Promise<string | null> {
+    const libs = await this.sportsLibraries();
+    for (const parentId of libs) {
+      const items = await this.items(token, userId, { parentId, kinds: [BaseItemKind.Episode, BaseItemKind.Movie, BaseItemKind.Video], limit: 5000, sortBy: [ItemSortBy.DateCreated] });
+      const hit = items.find((i) => i.Path === path);
+      if (hit?.Id) return hit.Id;
+    }
+    return null;
+  }
+
   private sportsLibCache: { at: number; ids: string[] } | null = null;
   /**
    * Libraries that hold real sports (Sportarr's imports): a library named like "Sports" or whose folder path contains

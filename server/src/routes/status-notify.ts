@@ -13,7 +13,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { statfsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import type { StatusResponse } from '../../../shared/api';
+import { API, type StatusResponse } from '../../../shared/api';
 import { keepOptionsFromEnv, keepSet } from '../../../shared/protect';
 import { linkSportsToGuide } from '../../../shared/live/guide';
 import { arrHasRelease, stageFromArr, topQueueItem, withStage } from '../../../shared/prepare-stage';
@@ -36,6 +36,9 @@ import type { ReadyProbe } from '../pipeline/ready-probe';
 import { ReadyGate, verifyingStatus } from '../pipeline/ready-gate';
 import { ArrDegraded, degradedOptionsFromEnv } from '../arr/arr-degraded';
 import { SportarrClient, mergeSports, sportsFromSportarr } from '../sports/sportarr';
+import { SportsReplay } from '../sports/replay';
+import type { ReplayRequest } from '../../../shared/replay';
+import { leagueById } from '../../../shared/sports';
 import { allowedPushEndpoint, loadVapid, sendPush, type PushSubscriptionJson, type VapidKeys } from '../webpush';
 
 const API8 = {
@@ -467,6 +470,32 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return 'up';
   };
+  // ---------- Watch replay: a finished game fetched through Sportarr on request (server/src/sports/replay.ts) ----------
+  const replay = SportsReplay.fromEnv(env, { fetchImpl: d.fetchImpl, scan: (deep) => (deep ? catalog.jf.scanAllLibraries() : catalog.jf.refreshSportsLibraries().then(() => undefined)), log: (m) => app.log.info(m) });
+  const replayId = (league: unknown, id: unknown): { league: string; id: string } => {
+    const l = String(league ?? '');
+    const g = String(id ?? '');
+    if (!leagueById(l) || !/^[a-z0-9-]{1,40}$/i.test(g)) throw new HttpError(400, 'Unknown game');
+    return { league: l, id: g };
+  };
+  app.get<{ Querystring: { league?: string; id?: string } }>(API.sportsReplay, async (req) => {
+    const s = d.session(req);
+    const { league, id } = replayId(req.query.league, req.query.id);
+    if (!replay || s.profile.isKids) return { state: 'unavailable' };
+    return replay.status(league, id);
+  });
+  app.post<{ Body: Partial<ReplayRequest> }>(API.sportsReplay, async (req) => {
+    const s = d.session(req);
+    const b = req.body ?? {};
+    const { league, id } = replayId(b.league, b.id);
+    if (!replay || s.profile.isKids) return { state: 'unavailable' };
+    const start = String(b.start ?? '');
+    if (!Number.isFinite(Date.parse(start)) || Date.parse(start) > Date.now()) throw new HttpError(400, 'Only a game that has been played has a replay');
+    const name = String(b.name ?? '').slice(0, 160);
+    const sides = Array.isArray(b.sides) && b.sides.length === 2 ? ([String(b.sides[0]).slice(0, 80), String(b.sides[1]).slice(0, 80)] as [string, string]) : undefined;
+    return replay.request({ league, id, start, name, sides }, (path) => catalog.jf.sportsItemByPath(s.token, s.userId, path));
+  });
+
   app.get('/api/admin/pipeline', async (req) => {
     const s = d.session(req);
     if (!s.profile.isAdmin) throw new HttpError(403, 'Admins only');

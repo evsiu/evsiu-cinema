@@ -1,4 +1,5 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { clearPersistedPages } from '../pages';
 import type { DownloadView } from '../../../../shared/downloads';
 import { API, GUEST_HEADER, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
@@ -422,6 +423,12 @@ export class LiveSource implements CinemaSource {
   }
   getGameDetail(league: string, id: string, market?: { odds?: boolean; prob?: boolean }): Promise<GameDetail> {
     return this.call(API.sportsGame, { query: { league, id, odds: market?.odds ? '1' : undefined, prob: market?.prob ? '1' : undefined } });
+  }
+  getReplay(league: string, id: string): Promise<ReplayState> {
+    return this.call(API.sportsReplay, { query: { league, id } });
+  }
+  requestReplay(r: ReplayRequest): Promise<ReplayState> {
+    return this.call(API.sportsReplay, { method: 'POST', body: JSON.stringify(r) });
   }
   getPlayerPage(league: string, id: string): Promise<PlayerPage> {
     return this.call(API.sportsPlayer, { query: { league, id } });

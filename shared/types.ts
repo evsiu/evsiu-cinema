@@ -1342,6 +1342,9 @@ export interface CinemaSource {
   getSportsLeaders(league: string): Promise<LeagueLeaders>;
   /** `market`: what the profile turned on (Settings → Sports → Odds / Win probability). Nothing market-related is returned unless asked for, and never for a kids profile. */
   getGameDetail(league: string, id: string, market?: { odds?: boolean; prob?: boolean }): Promise<GameDetail>;
+  /** Watch replay of a finished game (shared/replay.ts): the current state, and the ask that starts fetching it */
+  getReplay(league: string, id: string): Promise<import('./replay').ReplayState>;
+  requestReplay(r: import('./replay').ReplayRequest): Promise<import('./replay').ReplayState>;
   getTeamPage(league: string, id: string): Promise<TeamPage>;
   getPlayerPage(league: string, id: string): Promise<PlayerPage>;
   /** batch 4: ESPN career-by-year, splits and a whole season's game log of one player; depth chart, injuries and the league's team statistics of a team. Each can fail (the page then simply leaves the panel out). */
