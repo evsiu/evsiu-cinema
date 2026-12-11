@@ -26,6 +26,7 @@ import { startDiagnostics } from './app/diag';
 import { detectCaps } from './quality/detect';
 import { applyGlassMode } from './app/glass';
 import { applyFx, loadFxPref } from './app/fx';
+import { startMotionRest } from './app/motionRest';
 import { applyLayout, glassOverride } from './app/layout';
 import './styles/apple.css';
 import './styles/round8.css';
@@ -68,6 +69,7 @@ initSpatialNav();
 initHold();
 applyLayout();
 applyFx(loadFxPref());
+startMotionRest();
 
 // Samsung Tizen: media/colour keys are only delivered to the app after registration (Back/arrows/Enter are always on).
 type TizenInput = { tvinputdevice?: { registerKey: (k: string) => void } };

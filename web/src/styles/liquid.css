@@ -21,6 +21,9 @@
 .chip.on {
   background: rgba(255, 255, 255, 0.92);
   color: #0b0b0f;
+  /* a selected chip is near-opaque white: a blur under it changes no pixel (measured 11 Dec) but still costs a backdrop pass per frame */
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .chip,
