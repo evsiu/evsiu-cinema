@@ -6,7 +6,7 @@ import { TabBar } from './components/TabBar';
 import { RouteBack } from './components/RouteBack';
 
 import { PageBackdrop } from './components/PageBackdrop';
-import { TilePreviewLayer } from './components/Preview';
+import { TilePreviewLayer, warmPreviewPlayer } from './components/Preview';
 import { sidebar } from './nav/sidebar';
 import { Spinner, Toasts } from './components/ui';
 import { reauth } from './app/reauth';
@@ -127,6 +127,8 @@ export function prefetchChunks(): void {
   void TitlePage.preload().catch(() => {});
   void PlayerPage.preload().catch(() => {});
   void SearchPage.preload().catch(() => {});
+  // the trailer preview player (its own chunk): a banner preview starts 1.8 s after Home shows
+  warmPreviewPlayer();
   // My List / Sports (one chunk that brings the sports, live dock and guide code with ~10 stylesheets), Settings, Live TV, Browse, Person
   // and the profile screens load on the 140 ms focus / hover dwell of their tab or link (data/pages.ts prefetchPage), not at every launch
 }
