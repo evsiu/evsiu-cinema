@@ -150,6 +150,9 @@ interface SegAsk {
   until: number;
   by: number;
   signal?: AbortSignal;
+  /** fetched ahead of a possible switch (the Audio panel is open): served only from a job already running, never starts,
+   *  moves or keeps one (a warm job still stops after warmMs unless the language is really picked) */
+  ahead?: boolean;
 }
 
 export interface SidecarOpts {
@@ -407,8 +410,8 @@ export class AudioSidecar {
    * `videoShift` is the presentation delay of the video this audio goes with (its edit list: fmp4.ts trackEdits); it may still be
    * on its way (a promise): it is only needed for the finished segment.
    */
-  async read(key: string, file: string, index: StreamRef, seg: number | 'init', videoShift: number | Promise<number> = 0, signal?: AbortSignal): Promise<Buffer | null> {
-    const ask: SegAsk = { until: this.now() + 25_000, by: ++this.asked, signal };
+  async read(key: string, file: string, index: StreamRef, seg: number | 'init', videoShift: number | Promise<number> = 0, signal?: AbortSignal, ahead = false): Promise<Buffer | null> {
+    const ask: SegAsk = { until: this.now() + 25_000, by: ++this.asked, signal, ahead };
     const initP = this.init(key, file, index);
     // a segment's job starts now, beside the init run and the picture's delay (each used to wait for the one before: 11 Dec, a
     // Fire TV resume waited 1.7 s for the init run, then for the picture's init, then 2 s for the job)
@@ -443,6 +446,11 @@ export class AudioSidecar {
     const job = await this.serial(key, async () => {
       if (ask.signal?.aborted || this.now() > ask.until) return null;
       let j = this.jobs.get(key);
+      if (ask.ahead) {
+        // only what the running job makes next: never a job of its own (it could take the playing language's slot)
+        if (!j || seg < j.start || seg > j.start + (await this.produced(j)) + 12 || (j.done && !(await this.has(j, seg)))) return null;
+        return j;
+      }
       // a seek (behind the job's start, or far past what it has made so far) starts a new job at that segment
       if (!j || (j.done && !(await this.has(j, seg))) || seg < j.start || seg > j.start + (await this.produced(j)) + 8) {
         // a later request moved the job somewhere else (a seek): the player has moved on, so this older one gives way instead of
@@ -461,7 +469,7 @@ export class AudioSidecar {
       // a request for an earlier segment replaced this job while we waited (requests that arrive together can be decided in
       // any order: the one for segment 3 starts a job at 3, the one for segment 2 then restarts it at 2): follow the new job
       // instead of reporting the killed one's missing file as "cannot be made"
-      if (this.jobs.get(key) !== job) return this.now() < ask.until ? this.segment(key, file, index, seg, ask) : null;
+      if (this.jobs.get(key) !== job) return this.now() < ask.until && !ask.ahead ? this.segment(key, file, index, seg, ask) : null;
       if (await this.ready(job, name)) {
         job.lastUse = this.now();
         return { path: join(job.dir, name), startSeg: job.start };

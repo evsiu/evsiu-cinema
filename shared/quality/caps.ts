@@ -124,7 +124,8 @@ export function capsFromProbe(cls: ClientClass, p: ProbeResults): MediaCaps {
         // Safari decodes E-AC-3 / AC-3 to PCM itself (Atmos only as spatial audio on AirPods/Apple TV), so Web Audio
         // effects work on it; it does not bitstream to an AVR
         passthrough: false,
-        nativeHls: true,
+        // false on the iPhone, which plays HLS through hls.js (web/src/player/hls.ts preferHlsJs)
+        nativeHls: p.nativeHls ?? true,
         containers: ['mp4', 'm4v', 'mov'],
       };
     case 'chromium':

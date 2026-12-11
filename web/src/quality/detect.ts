@@ -2,6 +2,7 @@
 // Tizen hints. Produces ProbeResults → capsFromProbe (pure, unit-tested in tests/unit/quality.test.ts).
 import { capsFromProbe, classifyClient, isWebOsUa, webOsCaps, type MediaCaps, type ProbeResults } from '../../../shared/quality/caps';
 import { nativeCaps } from '../native/bridge';
+import { preferHlsJs } from '../player/hls';
 import { hdrDirect, uhdCapable } from './display';
 import { applyTvSound } from './tvSound';
 
@@ -136,7 +137,8 @@ async function probeBrowser(): Promise<MediaCaps> {
   }
   const probe: ProbeResults = {
     h264, hevcMain8: hevcOk, hevc: hevcOk || hevc10, hevcMain10: hevc10, av1, vp9, hdr10: hdrOk.hdr10, hdr10plus: false, hlg: hdrOk.hlg, dv, aac, opus, flac, ac3, eac3, eac3Atmos, dolbyMc, hevcL183, h264L51, h264L52,
-    nativeHls: !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl'),
+    // the player that will actually play HLS: an iPhone can play it natively but goes through hls.js (player/hls.ts preferHlsJs)
+    nativeHls: !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl') && !(cls === 'apple' && preferHlsJs()),
     // round 9: 4K follows the decoder (smooth 4K decode), not the screen size — a 1440p monitor downscales locally
     uhd,
     // 8K needs both an 8K-capable decoder and a screen that shows it (else scaling 8K→4K on the client wastes bandwidth)
