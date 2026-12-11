@@ -73,7 +73,8 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
   let restartPending = false;
   let health: { at: number; run: Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }> }> } | undefined;
   const view = () => ({
-    groups: SETUP_GROUPS.map((g) => ({
+    // Sportarr is part of the main stack only: a home install (no SPORTARR_URL anywhere) doesn't list a service it lacks
+    groups: SETUP_GROUPS.filter((g) => g.id !== 'sportarr' || g.fields.some((f) => d.store.get(f.env) ?? serverValue(f.env))).map((g) => ({
       id: g.id,
       label: g.label,
       about: g.about,

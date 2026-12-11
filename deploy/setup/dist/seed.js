@@ -160,6 +160,15 @@ export function seed(env, appdataDir, opts) {
             chownTo(env, [dirname(file), file]);
             res.wrote.push(file);
         }
+        else {
+            // configs written before allowed_origins was seeded make AltMount panic at start (CORS "*" + credentials): add it
+            const text = readFileSync(file, 'utf8');
+            const fixed = addAltmountOrigins(text);
+            if (fixed !== text) {
+                writeFileSync(file, fixed, { mode: 0o600 });
+                res.wrote.push(file);
+            }
+        }
     }
     const conf = `${root}/qbittorrent/qBittorrent/qBittorrent.conf`;
     const user = get(env, 'QBIT_USER', 'evsiu');
@@ -187,4 +196,15 @@ export function seed(env, appdataDir, opts) {
     if (!res.generated.length && !res.wrote.length)
         out('  = nothing to seed: every secret is set and qBittorrent.conf matches');
     return res;
+}
+/** Adds api.allowed_origins to an AltMount config.yaml that has an `api:` block without it (else returns it unchanged). */
+export function addAltmountOrigins(text) {
+    if (/^\s+allowed_origins:/m.test(text))
+        return text;
+    const m = /^api:[ \t]*\r?\n([ \t]+)\S/m.exec(text);
+    if (!m)
+        return text;
+    const pad = m[1];
+    const at = m.index + m[0].length - 1 - pad.length;
+    return `${text.slice(0, at)}${pad}allowed_origins:\n${pad}  - "http://localhost:3000"\n${text.slice(at)}`;
 }

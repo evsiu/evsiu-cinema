@@ -175,6 +175,8 @@ it goes back to the previous one by itself. Your keys, profiles and watch histor
 - Re-run the install command any time: it keeps your keys and data.
 - Passwords for the tools behind the app (Jellyfin, AltMount…): `sudo grep PASSWORD /opt/evsiu/deploy/home/.env`.
 - Remove: `sudo /opt/evsiu/deploy/home/install.sh --uninstall` (your files stay).
+  To also delete everything it made: `sudo systemctl disable --now evsiu-remote 2>/dev/null; sudo umount <data folder>/remote`, then delete
+  `/opt/evsiu` and the data folder.
 - Stuck? `cd /opt/evsiu/deploy/home && sudo docker compose ps` shows what's not healthy.
 
 ## If something goes wrong
@@ -195,6 +197,7 @@ The installer checks most of this before it starts, and **Settings › Setup** s
 | Search finds a title but it never starts | the indexer has no copy, or the provider lacks it | try again later; a second indexer helps |
 | Setup: "A saved value stopped the server starting" | a value saved on the page is incomplete | the app started with its own values; fix the red row, Save, Restart |
 | Setup › Updates: "GitHub key refused" | a private copy's key expired, or you're no longer invited | [make a new key](#invited-to-a-private-copy), put it in `GITHUB_TOKEN=` in `deploy/home/.env`, run `sudo ./deploy/home/install.sh --yes` |
+| Setup › Updates: "Updates need your GitHub key" | the app image is private and this copy has no key | [make a key](#invited-to-a-private-copy), put it in `GITHUB_TOKEN=` in `deploy/home/.env`, run `sudo ./deploy/home/install.sh --yes` |
 | Setup › Updates: "last update rolled back" | the new version didn't start properly | nothing: you're back on the version that worked, and the next release tries again |
 | Video stutters or won't play on one TV | that TV can't play the file as it is and the server converts it | works best with Intel/AMD graphics (found automatically); without them fewer people can watch at once |
 | The TV app can't find the server | wrong address on the TV's first screen | type `http://<your server's address>:8095` (the installer prints it); both must be on the same network or Tailscale |

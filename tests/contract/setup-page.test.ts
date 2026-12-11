@@ -36,7 +36,7 @@ beforeAll(async () => {
   dir = mkdtempSync(join(base, 'evsiu-setup-'));
   // a tiny Jellyfin: /System/Info answers 200 only for the right token
   jf = createServer((req, res) => {
-    if (req.url === '/System/Info') res.writeHead(req.headers['x-emby-token'] === SECRET ? 200 : 401).end('{"Version":"12.2.0"}');
+    if (req.url === '/System/Info') res.writeHead(req.headers.authorization === `MediaBrowser Token="${SECRET}"` ? 200 : 401).end('{"Version":"12.2.0"}');
     else res.writeHead(404).end();
   });
   await new Promise<void>((r) => jf.listen(0, '127.0.0.1', r));
@@ -82,6 +82,8 @@ describe('Setup page: values are write-only', () => {
     const tmdb = v.groups.find((g) => g.id === 'tmdb')!.fields[0]!;
     expect(tmdb).toMatchObject({ set: true, source: 'saved', hint: SECRET.slice(-4) });
     expect(v.groups.find((g) => g.id === 'prowlarr')!.fields[0]).toMatchObject({ set: true, hint: 'http://prowlarr:9696' });
+    // a home install has no Sportarr: its row is left out (the main stack sets SPORTARR_URL and keeps it)
+    if (!process.env.SPORTARR_URL) expect(v.groups.some((g) => g.id === 'sportarr')).toBe(false);
     expect(v.restartPending).toBe(true);
   });
   it('is sealed on disk and readable back with the install secret', () => {

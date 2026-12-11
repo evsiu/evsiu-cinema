@@ -115,6 +115,7 @@ export async function main(argv: string[]): Promise<number> {
     desired,
     mode: args.cmd,
     forceSecrets: args.forceSecrets,
+    skipped: args.skip,
     state: newState(),
     notes: [],
     appdataDir: args.appdata,

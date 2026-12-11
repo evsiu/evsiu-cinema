@@ -111,6 +111,7 @@ export async function main(argv) {
         desired,
         mode: args.cmd,
         forceSecrets: args.forceSecrets,
+        skipped: args.skip,
         state: newState(),
         notes: [],
         appdataDir: args.appdata,

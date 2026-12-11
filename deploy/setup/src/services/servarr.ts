@@ -92,6 +92,8 @@ export function servarrService(inst: ArrInstance): Service {
           },
         },
       ];
+      // no qBittorrent in this stack (home install: Usenet only): don't add a client that can't connect
+      if (ctx.skipped?.includes('qbittorrent')) wanted.splice(1, 1);
       for (const w of wanted) {
         const top = { enable: true, priority: w.priority, removeCompletedDownloads: true, removeFailedDownloads: true };
         const existing = clients.find((x) => x.name === w.name);

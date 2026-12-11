@@ -143,7 +143,7 @@ describe('matrix: written out', () => {
     const self = {
       recentAsks: new Map([['movie:603', t0]]), movieProbeAt: new Map<number, number>(), libraryGap: new Map<string, { since: number; tries: number }>(), libraryGapTries: 6, seerrMemo: new Map(),
       movieReadyGapMs: 0, truth: { index: async () => ({ movieFiles: new Map([[603, true]]), movies: new Map([[603, 'active']]) }), verdict: () => 'active' },
-      triggerScan: async () => (calls.scan++, true), jf: { findByNameYear: async () => undefined }, index: { idx: { add: () => undefined } }, tmdbIndex: async () => undefined, state: { audit: { add: () => undefined } },
+      triggerScan: async () => (calls.scan++, true), fullScanFallback: () => undefined, jf: { findByNameYear: async () => undefined }, index: { idx: { add: () => undefined } }, tmdbIndex: async () => undefined, state: { audit: { add: () => undefined } },
     };
     const lookup = (LiveCatalog.prototype as unknown as { fastMovieLookup(this: unknown, s: unknown, id: number, d: unknown): Promise<string | undefined> }).fastMovieLookup;
     for (let i = 0; i < 15; i++) await lookup.call(self, { token: 't', userId: 'u', profile: { name: 'x' } }, 603, { title: 'The Matrix', releaseDate: '1999-03-31' });

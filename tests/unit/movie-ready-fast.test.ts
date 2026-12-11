@@ -7,7 +7,7 @@ afterEach(() => vi.useRealTimers());
 
 function world(appearsAfterSec: number) {
   const t0 = Date.now();
-  const calls = { search: 0, scan: 0, index: 0, truth: 0 };
+  const calls = { search: 0, scan: 0, index: 0, truth: 0, full: 0 };
   let added: string | undefined;
   const self = {
     recentAsks: new Map([['movie:603', t0]]),
@@ -21,6 +21,7 @@ function world(appearsAfterSec: number) {
     movieReadyGapMs: 3000,
     truth: { index: async () => (calls.truth++, { movieFiles: new Map([[603, true]]), movies: new Map([[603, 'active']]) }), verdict: () => 'active' },
     triggerScan: async () => (calls.scan++, true),
+    fullScanFallback: () => void calls.full++,
     jf: { findByNameYear: async () => (calls.search++, Date.now() - t0 >= appearsAfterSec * 1000 ? { Id: 'jf-603' } : undefined) },
     index: { idx: { add: (_k: string, id: string) => void (added = id) } },
     tmdbIndex: async () => (calls.index++, undefined),
@@ -76,5 +77,25 @@ describe('arr import webhook (event-driven readiness)', () => {
     expect(w.calls.scan).toBe(1);
     expect(w.calls.truth).toBeGreaterThanOrEqual(1);
     expect(await w.poll()).toBe('jf-603'); // the very next poll looks, no waiting for the throttle slot
+  });
+
+  it('falls back to one whole-server scan once the targeted scans could not list it (a fresh install\'s empty library)', async () => {
+    vi.useFakeTimers();
+    const w = world(9999);
+    for (let i = 0; i < 12; i++) { await w.poll(); await vi.advanceTimersByTimeAsync(3000); }
+    expect(w.calls.scan).toBe(6);
+    expect(w.calls.full).toBeGreaterThanOrEqual(1);
+  });
+
+  it('the whole-server scan runs at most once every 5 minutes', async () => {
+    vi.useFakeTimers();
+    let scans = 0;
+    const self = { lastFullScan: 0, jf: { scanAllLibraries: async () => void scans++ } };
+    const full = (LiveCatalog.prototype as unknown as { fullScanFallback(this: unknown): void }).fullScanFallback;
+    full.call(self); full.call(self);
+    await vi.advanceTimersByTimeAsync(4 * 60_000); full.call(self);
+    expect(scans).toBe(1);
+    await vi.advanceTimersByTimeAsync(61_000); full.call(self);
+    expect(scans).toBe(2);
   });
 });
