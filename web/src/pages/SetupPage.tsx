@@ -156,7 +156,8 @@ export function SetupPage() {
 function versionLine(u?: Updates): string {
   if (!u?.present) return 'Updater not running';
   const cur = u.current ? `Version ${u.current.replace(/^v/, '')}` : 'Version unknown';
-  if (u.latest && u.current && u.latest !== u.current) return `${cur} · ${u.latest.replace(/^v/, '')} available`;
+  // a newer release that could not be installed: say why (a missing GitHub key, a rollback), not only that it exists
+  if (u.latest && u.current && u.latest !== u.current) return u.last && !u.last.ok && u.last.to === u.latest ? `${cur} · ${u.last.detail || 'last update rolled back'}` : `${cur} · ${u.latest.replace(/^v/, '')} available`;
   if (u.last && !u.last.ok) return `${cur} · ${u.last.detail || 'last update rolled back'}`;
   return `${cur} · up to date`;
 }

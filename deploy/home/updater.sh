@@ -105,7 +105,17 @@ install() { # install TAG
   # 1. the image, checked before anything changes
   # a release is published a few minutes before CI finishes its image: not there yet = try again later, not a failure
   registry_login
-  docker pull -q "$IMAGE:${tag#v}" > /dev/null 2>&1 || { log "$tag: image not published yet"; return 0; }
+  if ! out=$(docker pull -q "$IMAGE:${tag#v}" 2>&1); then
+    case $out in
+      # a private image refuses a pull without a working key: say so on Settings > Setup instead of "not published yet" forever
+      *nauthorized*|*denied*|*DENIED*)
+        if [ -n "$TOKEN" ]; then d="GitHub key refused: make a new one (SELF-HOSTING.md)"; else d="Updates need your GitHub key: put it in GITHUB_TOKEN (SELF-HOSTING.md)"; fi
+        log "$tag: $d"
+        status "$cur" "$tag" false "$cur" "$tag" "$d"
+        return 1 ;;
+      *) log "$tag: image not published yet"; return 0 ;;
+    esac
+  fi
   ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:${tag#v}" | grep "^$IMAGE@sha256:" | head -1)
   if ! verify "$ref"; then
     log "signature check FAILED for $ref: not installing"
