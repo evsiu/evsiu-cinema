@@ -1361,6 +1361,8 @@ export class SearchService {
     // a title far more widely seen than the one TMDB answered the typed words with ("casa blanca": Casablanca's 5,600 votes, not a series
     // with "Casa Blanca" somewhere in its alternative titles); popularity only says what is streamed this week
     // (a library copy carries no vote count: the best-known listing of the same name counts)
+    // (or the person's own library holds the corrected title: Casablanca on the NAS, The West Wing not)
+    const onNas = (pg: SearchPage, id?: string) => !!id && [...(pg.top?.type === 'title' ? [pg.top.title] : []), ...pg.items].some((x) => x.id === id && isOnNas(x));
     const votesOf = (pg: SearchPage, id?: string) => {
       const t = id ? [...(pg.top?.type === 'title' ? [pg.top.title] : []), ...pg.items].find((x) => x.id === id) : undefined;
       if (!t) return 0;
@@ -1373,7 +1375,7 @@ export class SearchService {
     // Blanca" in Spanish, never what "casa blanca" means beside Casablanca), as long as no well-known title is called exactly what was typed
     const first = orig.top?.type === 'title' ? orig.top.title : orig.items[0];
     if (sa > 0 && first && titleKey(first.title) !== titleKey(text) && SearchService.exactPop(orig, text) < 5
-      && votesOf(alt, ba.id) >= 1000 && votesOf(alt, ba.id) >= 2 * (first.votes ?? 0)) return use;
+      && ((votesOf(alt, ba.id) >= 1000 && votesOf(alt, ba.id) >= 2 * (first.votes ?? 0)) || (onNas(alt, ba.id) && !isOnNas(first)))) return use;
     // both spellings' best match is the same title ("interste" and "interstellar" both find Interstellar): the corrected words list it first
     if (sa > 0 && ba.id && ba.id === bo.id && sa >= so) return use;
     // the correction names a studio, franchise or service ("studio gibli" -> Studio Ghibli): its catalogue
@@ -1503,6 +1505,7 @@ export class SearchService {
     const side = new Set<string>();
     const saga = new Set<string>();
     const libAnswer = new Set<string>();
+    const sideOnly = new Set<string>();
     const sagaWords = fold(text).split(' ').filter((w) => w.length >= 3);
     if (pool) {
       let i = 0;
@@ -1631,7 +1634,9 @@ export class SearchService {
     // studio, tags, TMDB keywords), never only somewhere in a plot summary: "the dark knight" is not every film whose synopsis says "dark"
     if (!theme && !entity && !themes.length) {
       const named = (h: Hit) => h.fields.some((f) => f !== 'overview' && f !== 'tagline' && f !== 'genres');
-      remoteHits = remoteHits.filter((h) => lead.has(h.doc.id) || trusted.has(h.doc.id) || saga.has(h.doc.id) || named(h));
+      // (a series TMDB answers the words with, found here only through its plot, waits for the exact-title check below: Cobra Kai)
+      for (const h of remoteHits) if (side.has(h.doc.id) && !named(h) && !lead.has(h.doc.id) && !trusted.has(h.doc.id) && !saga.has(h.doc.id)) sideOnly.add(h.doc.id);
+      remoteHits = remoteHits.filter((h) => lead.has(h.doc.id) || trusted.has(h.doc.id) || saga.has(h.doc.id) || sideOnly.has(h.doc.id) || named(h));
       libHits = libHits.filter((h) => named(h) || !!pool?.titles.get(h.doc.id)?.q);
     }
     // a well-known title named exactly what was typed ("space jam", "karate kid", "alien"): what else lists is what carries the words in its
@@ -1645,6 +1650,7 @@ export class SearchService {
     // a side list's answer stays only beside a well-known exact title (Cobra Kai for "karate kid")
     if (!exactWell || wholeTheme) for (let k = rest.length - 1; k >= 0; k--) if (side.has(rest[k]!.doc.id) && !trusted.has(rest[k]!.doc.id) && !qual.has(rest[k]!.doc.id)) rest.splice(k, 1);
     if (!exactWell || wholeTheme) libHits = libHits.filter((h) => !(libAnswer.has(h.doc.id) && side.has(h.doc.id)));
+    if (!exactWell || wholeTheme) remoteHits = remoteHits.filter((h) => !sideOnly.has(h.doc.id));
     if (exactWell && !wholeTheme) {
       const nameField = (h: Hit) => h.fields.some((f) => f === 'title' || f === 'orig' || f === 'collection');
       libHits = libHits.filter((h) => exact(h.doc) || nameField(h) || titleHolds(h.doc));
