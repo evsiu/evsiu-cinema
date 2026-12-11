@@ -64,7 +64,7 @@ describe('key validation and yt-dlp arguments', () => {
   it('ffmpeg: copy-mux of both inputs (DASH) or one (progressive) into fragmented MP4 on stdout', () => {
     const dash = ffmpegArgs({ height: 1080, videoUrl: 'https://v', audioUrl: 'https://a', aac: true }, { 'User-Agent': 'UA', Accept: '*/*' }, 8, 60);
     expect(dash.filter((x) => x === '-i')).toHaveLength(2);
-    expect(dash.join(' ')).toContain('-map 0:v:0 -map 1:a:0 -c copy -bsf:a aac_adtstoasc -t 60 -movflags frag_keyframe+empty_moov+default_base_moof -f mp4 pipe:1');
+    expect(dash.join(' ')).toContain('-map 0:v:0 -map 1:a:0 -c copy -bsf:a aac_adtstoasc -bsf:v filter_units=remove_types=6 -t 60 -movflags frag_keyframe+empty_moov+default_base_moof -f mp4 pipe:1');
     expect(dash[dash.indexOf('-ss') + 1]).toBe('8');
     expect(dash[dash.indexOf('-user_agent') + 1]).toBe('UA');
     expect(dash[dash.indexOf('-headers') + 1]).toBe('Accept: */*\r\n');
@@ -76,6 +76,8 @@ describe('key validation and yt-dlp arguments', () => {
     // any other audio (the Opus test reel) is copied as it is: the filter would refuse it
     expect(ffmpegArgs({ height: 360, videoUrl: 'https://p', aac: false }, {}, 6, 60)).not.toContain('-bsf:a');
     expect(ffmpegArgs({ height: 360, videoUrl: 'https://p' }, {}, 6, 60)).toContain('-bsf:a'); // cached before the field: YouTube is AAC
+    // no closed captions ride along in an H.264 clip (SEI dropped); VP9 has none to drop
+    expect(ffmpegArgs({ height: 2160, videoUrl: 'https://v', audioUrl: 'https://a', codec: 'vp09' }, {}, 6, 60)).not.toContain('filter_units=remove_types=6');
   });
   it('two inputs with a probed keyframe: the audio starts just before it, shifted back onto the video clock', () => {
     const a = ffmpegArgs({ height: 2160, videoUrl: 'https://v', audioUrl: 'https://a', aac: true }, {}, 17, 12, false, 16.049367);
@@ -341,6 +343,11 @@ describe('the quality ladder (10 Dec: 1080p H.264 at ~1.6 Mbit/s everywhere was 
   it('an older app (no h / v) keeps 1080p H.264; the asks are bounded', () => {
     expect(parseWant({})).toEqual({ need: 1080, vp9: 0 });
     expect(parseWant({ h: '1220', v: '2160' })).toEqual({ need: 1220, vp9: 2160 });
+    // a Fire TV page loaded before the app's own rule still asks 4320 + VP9 2160: the server answers 1080 H.264 anyway
+    const ft = 'Mozilla/5.0 (Linux; Android 11; AFTKRT Build/RS8186.3977N; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/152.0';
+    expect(parseWant({ h: '4320', v: '2160' }, ft)).toEqual({ need: 1080, vp9: 0 });
+    expect(parseWant({ h: '2160', v: '2160', n: '1' }, ft)).toEqual({ need: 2160, vp9: 2160, native: true }); // the app's native preview player
+    expect(parseWant({ h: '1220', v: '2160' }, 'Mozilla/5.0 (Windows NT 10.0) Chrome/158.0 Safari/537.36')).toEqual({ need: 1220, vp9: 2160 });
     expect(parseWant({ h: '99999', v: '-5' })).toEqual({ need: 4320, vp9: 0 });
     expect(parseWant({ h: 'x', v: 'y' })).toEqual({ need: 1080, vp9: 0 });
     expect(id(pickPreviewVariant(r.variants, 1080, parseWant({})))).toBe('270');
