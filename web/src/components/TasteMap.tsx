@@ -4,7 +4,8 @@
 // points and blits one cached sprite per bubble on a 2D canvas (works the same on Fire TV's WebView, Safari and desktop; no WebGL).
 // Look: the loader's glossy bubbles in each title's own colour. Your titles are solid and vivid; picks are clear glass in their
 // colour. Lines appear only for the bubble you're on, each labelled with the real reason ("Same director", "Heist").
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import type { Graph3DHandle } from './TasteGraph3D';
 import { useNavigate } from 'react-router-dom';
 import type { TasteMapData, TasteMapNode } from '../../../shared/types';
 import { Focusable } from '../nav/spatial';
@@ -15,77 +16,27 @@ import { analysisFor, cachedAnalysis } from '../fx/artPalette';
 import { contentPalette } from '../fx/loaderPalette';
 import { blurhashColor } from '../art/placeholder';
 import { isTvLayout } from '../app/layout';
+import { bubbleSprite as sprite, glowSprite as glow, hexToRgb, loadBubbleFx } from './tasteBubbles';
 
 type Dir = 'up' | 'down' | 'left' | 'right';
-interface Proj { x: number; y: number; z: number; r: number; i: number }
 
-const SPRITE = 96;
-const sprites = new Map<string, HTMLCanvasElement>();
-
-function hexToRgb(c: string): [number, number, number] {
-  const m = c.match(/^rgb\((\d+),(\d+),(\d+)\)$/);
-  if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
-  const h = c.replace('#', '');
-  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
-}
-const rgba = (c: [number, number, number], a: number) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-const mix = (c: [number, number, number], t: [number, number, number], k: number): [number, number, number] => [0, 1, 2].map((i) => Math.round(c[i]! + (t[i]! - c[i]!) * k)) as [number, number, number];
-
-/** one bubble, drawn once per colour + kind and reused every frame (the loader's gel ball: lit top-left, deeper rim, a specular glint) */
-function sprite(color: string, solid: boolean): HTMLCanvasElement {
-  const key = `${color}|${solid ? 1 : 0}`;
-  const hit = sprites.get(key);
-  if (hit) return hit;
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = SPRITE;
-  const x = cv.getContext('2d')!;
-  const c = hexToRgb(color);
-  const R = SPRITE / 2 - 2;
-  const cx = SPRITE / 2, cy = SPRITE / 2;
-  const body = x.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.05, cx, cy, R);
-  if (solid) {
-    body.addColorStop(0, rgba(mix(c, [255, 255, 255], 0.55), 1));
-    body.addColorStop(0.45, rgba(c, 1));
-    body.addColorStop(1, rgba(mix(c, [0, 0, 0], 0.55), 1));
-  } else {
-    // clear glass: almost see-through in the middle, its colour gathering at the rim (Fresnel)
-    body.addColorStop(0, rgba(mix(c, [255, 255, 255], 0.6), 0.16));
-    body.addColorStop(0.62, rgba(c, 0.14));
-    body.addColorStop(0.92, rgba(c, 0.55));
-    body.addColorStop(1, rgba(mix(c, [255, 255, 255], 0.25), 0.85));
+// the 3D engine (three.js) is its own chunk, fetched only when the Map opens on a device with WebGL2; others keep the 2D canvas
+const Graph3D = lazy(() => import('./TasteGraph3D'));
+let gl2: boolean | null = null;
+function hasWebGl2(): boolean {
+  if (gl2 !== null) return gl2;
+  try {
+    if (new URLSearchParams(location.search).get('map') === '2d') return (gl2 = false);
+    const c = document.createElement('canvas');
+    const g = c.getContext('webgl2');
+    gl2 = !!g;
+    (g?.getExtension('WEBGL_lose_context') as { loseContext?: () => void } | null)?.loseContext?.();
+  } catch {
+    gl2 = false;
   }
-  x.fillStyle = body;
-  x.beginPath();
-  x.arc(cx, cy, R, 0, Math.PI * 2);
-  x.fill();
-  const glint = x.createRadialGradient(cx - R * 0.38, cy - R * 0.45, 0, cx - R * 0.38, cy - R * 0.45, R * 0.42);
-  glint.addColorStop(0, `rgba(255,255,255,${solid ? 0.75 : 0.9})`);
-  glint.addColorStop(1, 'rgba(255,255,255,0)');
-  x.fillStyle = glint;
-  x.beginPath();
-  x.arc(cx, cy, R, 0, Math.PI * 2);
-  x.fill();
-  if (sprites.size > 400) sprites.delete(sprites.keys().next().value as string);
-  sprites.set(key, cv);
-  return cv;
+  return gl2;
 }
-
-function glow(color: string): HTMLCanvasElement {
-  const key = `${color}|glow`;
-  const hit = sprites.get(key);
-  if (hit) return hit;
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = SPRITE;
-  const x = cv.getContext('2d')!;
-  const g = x.createRadialGradient(SPRITE / 2, SPRITE / 2, 0, SPRITE / 2, SPRITE / 2, SPRITE / 2);
-  const c = hexToRgb(color);
-  g.addColorStop(0.3, rgba(c, 0.55));
-  g.addColorStop(1, rgba(c, 0));
-  x.fillStyle = g;
-  x.fillRect(0, 0, SPRITE, SPRITE);
-  sprites.set(key, cv);
-  return cv;
-}
+interface Proj { x: number; y: number; z: number; r: number; i: number }
 
 const FALLBACK = '#7aa7ff';
 /** the title's own colour: the vivid loader colour of its poster's hue (blurhash average first, the sampled poster when it arrives) */
@@ -137,6 +88,25 @@ export function TasteMap({ data }: { data: TasteMapData }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const colors = useNodeColors(data.nodes);
+  // TVs keep the light 2D canvas (Fire TV: 16.8 ms p95 at 6x CPU vs 67 ms for three.js); ?map=3d forces the 3D engine
+  const three = useMemo(() => hasWebGl2() && (!isTvLayout() || new URLSearchParams(location.search).get('map') === '3d'), []);
+  const still = useMemo(() => isTvLayout() || matchMedia('(prefers-reduced-motion: reduce)').matches, []);
+  const g3 = useRef<Graph3DHandle | null>(null);
+  const labelBox = useRef<HTMLDivElement>(null);
+  // the reasons on the selected title's lines (3D): a handful of labels moved directly, never a React render per frame
+  const setLabels = (ls: { x: number; y: number; text: string }[]) => {
+    const el = labelBox.current;
+    if (!el) return;
+    while (el.children.length < ls.length) el.appendChild(document.createElement('span'));
+    [...el.children].forEach((c, i) => {
+      const l = ls[i];
+      const h = c as HTMLElement;
+      if (!l) { h.style.display = 'none'; return; }
+      h.style.display = '';
+      if (h.textContent !== l.text) h.textContent = l.text;
+      h.style.transform = `translate(${Math.round(l.x)}px, ${Math.round(l.y)}px) translate(-50%, -50%)`;
+    });
+  };
   const first = useMemo(() => Math.max(0, data.nodes.findIndex((n) => n.role === 'pick')), [data]);
   const [sel, setSel] = useState(first);
   const selRef = useRef(sel);
@@ -147,6 +117,7 @@ export function TasteMap({ data }: { data: TasteMapData }) {
   const colorsRef = useRef(colors);
   colorsRef.current = colors;
   useEffect(() => void (dirty.current = true), [colors, sel]);
+  useEffect(() => void loadBubbleFx().then(() => void (dirty.current = true)), []);
 
   // turn the selected bubble towards you
   useEffect(() => {
@@ -277,7 +248,7 @@ export function TasteMap({ data }: { data: TasteMapData }) {
   }, [data]);
 
   const pick = (dir: Dir): boolean => {
-    const ps = proj.current;
+    const ps = three ? (g3.current?.screen() ?? []) : proj.current;
     const me = ps[selRef.current];
     if (!me) return false;
     const v = dir === 'left' ? [-1, 0] : dir === 'right' ? [1, 0] : dir === 'up' ? [0, -1] : [0, 1];
@@ -313,7 +284,7 @@ export function TasteMap({ data }: { data: TasteMapData }) {
   const open = (i: number) => { const n = data.nodes[i]; if (n) nav(titlePath(n.title)); };
 
   return (
-    <div className="taste-map" data-testid="taste-map">
+    <div className="taste-map" data-testid="taste-map" data-engine={three ? '3d' : '2d'}>
       <Focusable
         as="div"
         focusKey="MAP-canvas"
@@ -324,6 +295,13 @@ export function TasteMap({ data }: { data: TasteMapData }) {
         onArrow={(dir) => !pick(dir as Dir)}
       >
         <div ref={wrap} className="tm-canvas-box">
+          {three ? (
+            <Suspense fallback={null}>
+              <Graph3D data={data} colors={colors} sel={sel} still={still} handle={g3} onLabels={setLabels}
+                onSelect={(i) => { cam.current.lastInput = performance.now(); setSel(i); }} onOpen={open} />
+              <div ref={labelBox} className="tm-labels" aria-hidden="true" />
+            </Suspense>
+          ) : (
           <canvas
             ref={canvas}
             onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, moved: false }; cam.current.drag = true; (e.target as Element).setPointerCapture?.(e.pointerId); }}
@@ -368,6 +346,7 @@ export function TasteMap({ data }: { data: TasteMapData }) {
               dirty.current = true;
             }}
           />
+          )}
         </div>
       </Focusable>
       {node && (

@@ -19,15 +19,21 @@ const cardTitle = (page: Page) => page.locator('[data-testid="taste-map-card"] .
 
 test('My List switches to the Map: bubbles, a card for the selected title, arrows move, OK opens it', async ({ page }) => {
   await openMap(page);
-  const canvas = page.locator('[data-testid="taste-map"] canvas');
+  const map = page.getByTestId('taste-map');
+  const canvas = map.locator('canvas').first();
   await expect(canvas).toBeVisible();
-  // something is drawn (not a blank canvas)
-  await expect.poll(() => canvas.evaluate((c: HTMLCanvasElement) => {
-    const x = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-    let lit = 0;
-    for (let i = 3; i < x.length; i += 4 * 7) if (x[i]! > 40) lit++;
-    return lit;
-  })).toBeGreaterThan(200);
+  if ((await map.getAttribute('data-engine')) === '3d') {
+    // 3d-force-graph (WebGL): the scene is up when the selected title's reasons are placed on its lines
+    await expect(map.locator('.tm-labels span').first()).toBeVisible();
+  } else {
+    // something is drawn (not a blank canvas)
+    await expect.poll(() => canvas.evaluate((c: HTMLCanvasElement) => {
+      const x = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+      let lit = 0;
+      for (let i = 3; i < x.length; i += 4 * 7) if (x[i]! > 40) lit++;
+      return lit;
+    })).toBeGreaterThan(200);
+  }
   const first = await cardTitle(page);
   expect(first).toBeTruthy();
   await expect(page.getByTestId('taste-map-card')).toContainText(/Because you liked|You watched|A favourite|On My List|You started/);
@@ -54,6 +60,7 @@ test('Map on a TV-class device: moving between bubbles keeps frames smooth (Fire
   const ctx = await browser.newContext({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 2, userAgent: 'Mozilla/5.0 (Linux; Android 11; AFTKRT Build/RS8101.1849N; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130.0.6723.103 Mobile Safari/537.36' });
   const page = await ctx.newPage();
   await openMap(page, 'tv');
+  await expect(page.getByTestId('taste-map')).toHaveAttribute('data-engine', '2d');
   await page.getByTestId('taste-map-stage').focus();
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
