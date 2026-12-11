@@ -73,7 +73,7 @@ export function MyListPage() {
   return (
     <div className={`page mylist-page list-page${view === 'map' ? ' mylist-map' : ''}`} data-testid="mylist-page">
       <ListHead title="My List">
-        <FocusSection focusKey="MYLIST-view" className="sg-seg glass-seg" row>
+        <FocusSection focusKey="MYLIST-view" className="sg-seg glass-seg tm-views" row>
           {(['list', 'map'] as const).map((v) => (
             <Focusable key={v} focusKey={`MYLIST-view-${v}`} className={`seg${view === v ? ' on' : ''}`} selected={view === v} onEnter={() => choose(v)} testId={`mylist-view-${v}`}>
               {v === 'list' ? 'List' : 'Map'}

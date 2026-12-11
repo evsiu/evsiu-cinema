@@ -30,3 +30,6 @@ html.layout-tv .tm-card { bottom: 18px; }
 .tm-3d .scene-tooltip { display: none; }
 .tm-labels { position: absolute; inset: 0; pointer-events: none; }
 .tm-labels span { position: absolute; left: 0; top: 0; padding: 2px 9px; border-radius: 999px; background: rgba(0, 0, 0, .55); color: rgba(255, 255, 255, .92); font-size: .8rem; font-weight: 300; white-space: nowrap; will-change: transform; }
+
+/* List / Map switch: the app's button-spacing rule (e2e/r16-spacing) wants 6 px between neighbouring buttons */
+.sg-seg.tm-views { gap: 6px; }
