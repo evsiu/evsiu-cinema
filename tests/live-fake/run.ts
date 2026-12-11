@@ -25,6 +25,9 @@ process.env.FFPROBE = process.env.FFPROBE ?? 'ffprobe';
 process.env.YTDLP_BIN = join(root, 'tests/fixtures/fake-yt-dlp.mjs');
 process.env.FAKE_YTDLP_MEDIA = `http://127.0.0.1:${port}/__fake/yt/reel`;
 process.env.PREVIEW_YTDLP_AUTOUPDATE = '0';
+// the fake trailers are the test reel, a big centred timecode: the server's look would read it as burned-in subtitles and drop every
+// preview (unit tests cover the look)
+process.env.PREVIEW_LOOK = '0';
 // a title page open for 5 s asks the BFF to fetch the film (PR 156, dwell fetch): on this shared server that requested
 // fixture films behind later specs' backs (audit-fixes' 8 s page wait -> Ashfall showed "Requested" in live.spec)
 process.env.PAGE_DWELL_FETCH = process.env.PAGE_DWELL_FETCH ?? 'off';
