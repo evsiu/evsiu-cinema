@@ -227,6 +227,8 @@ function certDetail(c: (typeof CERT_FIXTURES)[number]) {
     : { ...base, name: c.title, firstAirDate: '2021-03-01', episodeRunTime: [22], numberOfSeasons: 1, seasons: [], status: 'Returning Series', contentRatings: { results: [{ iso_3166_1: 'DE', rating: '12' }, ...(c.cert ? [{ iso_3166_1: 'US', rating: c.cert }] : [])] }, credits: { cast: [], crew: [] } };
 }
 
+/** the discover pool's series ids: released 970000–970119, not out yet 970200–970319 (see fakeDiscover) */
+const isFixtureSeries = (id: number) => (id >= 970000 && id < 970120) || (id >= 970200 && id < 970320);
 /** a discover-pool series (not on the NAS): two seasons of four episodes */
 function fixtureSeries(id: number) {
   const n = id - 970000;
@@ -244,10 +246,15 @@ export function fakeDiscover(kind: 'movie' | 'tv', q: Record<string, string>) {
   // a service's plain popularity list draws from a wider pool (120) than the genre lists (60), like real catalogs where
   // a service's most popular titles aren't all in the category rows — so "Popular on" rows have fresh titles
   const size = q.genre || q.keywords || q.primaryReleaseDateGte || q.firstAirDateGte ? 60 : 120;
+  const since = q.primaryReleaseDateGte ?? q.firstAirDateGte;
+  const future = !!since && since > new Date().toISOString().slice(0, 10);
   const offset = h32(`${q.watchProviders ?? ''}|${q.genre ?? ''}|${q.keywords ?? ''}|${q.primaryReleaseDateGte ?? q.firstAirDateGte ?? ''}`) % size;
   const results = Array.from({ length: 20 }, (_, i) => {
     const n = (offset + i * 7 + (page - 1) * 3) % size;
-    const id = (kind === 'movie' ? 960000 : 970000) + n;
+    // a dated query for titles not out yet (Coming Soon: from tomorrow on) draws from its own id block (+200): one TMDB id has one
+    // release date, so a released fixture never reads as unreleased because Coming Soon listed the same id with tomorrow's date
+    // (the offset hashes the date, so which ids collided changed every day: Home's Top 10 vanished on 11 Dec 2026)
+    const id = (kind === 'movie' ? 960000 : 970000) + n + (future ? 200 : 0);
     const genre = Number((q.genre ?? '18').split('|')[0]);
     const common = { id, overview: 'Placeholder fixture title.', posterPath: `/fx${id}.jpg`, backdropPath: `/fxb${id}.jpg`, genreIds: [genre], popularity: 500 - i * 10 - n, voteAverage: 7.1, voteCount: 400 + n * 10, originalLanguage: n % 9 === 0 ? 'ko' : n % 11 === 0 ? 'ja' : 'en', mediaInfo: undefined };
     return kind === 'movie'
@@ -707,7 +714,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   // a season's episodes (Low Tide 900101: 6 per season, all aired) — the title page lists the ones not on the NAS
   se.get<{ Params: { id: string; n: string } }>('/api/v1/tv/:id/season/:n', async (req, reply) => {
     const sid = Number(req.params.id);
-    if (sid >= 970000 && sid < 970120) {
+    if (isFixtureSeries(sid)) {
       const sn = Number(req.params.n);
       return { id: 8000 + sn, seasonNumber: sn, name: `Season ${sn}`, airDate: '2024-01-01', episodes: Array.from({ length: 4 }, (_, i) => ({ id: sid * 10 + sn * 100 + i + 1, seasonNumber: sn, episodeNumber: i + 1, name: `Chapter ${sn}.${i + 1}`, overview: 'Fixture episode.', airDate: '2024-01-0' + (i + 1), stillPath: `/s${sid}e${sn}x${i + 1}.jpg` })) };
     }
@@ -745,9 +752,9 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     const cf = certFixture('tv', Number(req.params.id));
     if (cf) return certDetail(cf);
     if (req.params.id === '900101') return { ...(f('tv-lowtide') as object), relatedVideos: [{ url: 'https://www.youtube.com/watch?v=LowTide_T1', key: 'LowTide_T1', name: 'Season 1 Teaser', size: 1080, type: 'Teaser', site: 'YouTube' }] };
-    // round 10: the discover pool's "Fixture Series N" (970000–970119) open as real, not-on-the-NAS shows (2 seasons)
+    // round 10: the discover pool's "Fixture Series N" (see isFixtureSeries) open as real, not-on-the-NAS shows (2 seasons)
     const id = Number(req.params.id);
-    if (id >= 970000 && id < 970120) return fixtureSeries(id);
+    if (isFixtureSeries(id)) return fixtureSeries(id);
     return reply.code(404).send({ message: 'Unable to retrieve series.' });
   });
   se.get('/api/v1/movie/:id/recommendations', async () => f('recommendations'));
