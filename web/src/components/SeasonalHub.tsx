@@ -55,7 +55,7 @@ export function CollectionsHubPage() {
               All groups
             </Focusable>
           )}
-          <Focusable as="div" focusKey="HUB-search" className="search-box hub-search page-find" label="Search collections" onEnter={() => inputRef.current?.focus()}>
+          <Focusable as="div" focusKey="HUB-search" className="search-box hub-search page-find glass" label="Search collections" onEnter={() => inputRef.current?.focus()}>
             <Icon name="search" size={18} />
             <input
               ref={inputRef}
