@@ -52,6 +52,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -196,6 +197,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private lateinit var spec: PlaySpec
     private lateinit var prefs: Prefs
     private var player: ExoPlayer? = null
+    /** the VOD load control: told when an in-place audio switch happens (AudioResume) */
+    private var switchLoad: SwitchAwareLoadControl? = null
     private lateinit var trackSelector: DefaultTrackSelector
 
     private lateinit var playerView: PlayerView
@@ -652,6 +655,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
     }
 
     private fun buildPlayer() {
+        // pieces fetched ahead for an earlier session's audio switch are never read again
+        AudioPreload.clear()
         trackSelector = DefaultTrackSelector(this)
         trackSelector.setParameters(
             trackSelector.buildUponParameters()
@@ -679,18 +684,22 @@ class PlayerActivity : TvActivity(), Player.Listener {
         // it, and the picture froze while the separate audio track kept going). Up to 150 s and up to half the app's heap
         // (largeHeap; at most 400 MB) are loaded ahead in easy scenes to ride through busy ones; start and restart stay quick.
         else builder.setLoadControl(
-            DefaultLoadControl.Builder()
-                .setBufferDurationsMs(VOD_MIN_BUFFER_MS, VOD_MAX_BUFFER_MS, VOD_START_MS, VOD_AFTER_REBUFFER_MS)
-                .setTargetBufferBytes(vodBufferBytes(Runtime.getRuntime().maxMemory()))
-                .setPrioritizeTimeOverSizeThresholds(false)
-                // a little of what was just played stays in memory, from its keyframe: an audio switch seeks to the playhead
-                // (switchAudioTrack), and without it that seek threw away the loaded picture and fetched it again (10 Dec,
-                // Spider-Man BND 4K over HLS: ~4 s frozen on every language change, even with the new sound ready in 4 ms)
-                .setBackBuffer(VOD_BACK_BUFFER_MS, true)
-                .build(),
+            SwitchAwareLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(VOD_MIN_BUFFER_MS, VOD_MAX_BUFFER_MS, VOD_START_MS, VOD_AFTER_REBUFFER_MS)
+                    .setTargetBufferBytes(vodBufferBytes(Runtime.getRuntime().maxMemory()))
+                    .setPrioritizeTimeOverSizeThresholds(false)
+                    // a little of what was just played stays in memory, from its keyframe: an audio switch seeks to the playhead
+                    // (switchAudioTrack), and without it that seek threw away the loaded picture and fetched it again (10 Dec,
+                    // Spider-Man BND 4K over HLS: ~4 s frozen on every language change, even with the new sound ready in 4 ms)
+                    .setBackBuffer(VOD_BACK_BUFFER_MS, true)
+                    .build(),
+            ).also { switchLoad = it },
         )
         // a saved copy: read from the app's download cache only, never the network (OfflineDownloads)
         if (spec.offlineId != null) builder.setMediaSourceFactory(DefaultMediaSourceFactory(OfflineDownloads.playbackFactory(this)))
+        // a film or episode: the other languages' pieces fetched while the Audio panel is open are read from memory (AudioPreload)
+        else if (!isLive) builder.setMediaSourceFactory(DefaultMediaSourceFactory(PreloadDataSource.Factory(DefaultDataSource.Factory(this))))
         val p = builder
             .setTrackSelector(trackSelector)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -2677,6 +2686,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
      */
     private fun switchAudioTrack(p: ExoPlayer, g: Tracks.Group) {
         val at = p.currentPosition
+        switchLoad?.switchedAtMs = SystemClock.elapsedRealtime()
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
         if (AudioSwitch.seekAfter(spec.isHls, prefs.tunneling && !isLive)) p.seekTo(at)
     }
@@ -2715,17 +2725,31 @@ class PlayerActivity : TvActivity(), Player.Listener {
         }
         val urls = AudioWarm.urls(spec.url, offer.map { it.index }, playing, p.currentPosition)
         if (urls.isEmpty()) return
-        Thread {
-            for (u in urls) {
-                try {
-                    val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
-                    c.connectTimeout = 3000
-                    c.readTimeout = 15000
-                    c.inputStream.use { it.skip(Long.MAX_VALUE) }
-                    c.disconnect()
-                } catch (_: Exception) {
-                    // a warm-up only: the switch itself still works without it
+        // one thread per language: start it on the server, then keep its playlist, init and next pieces in memory (AudioPreload),
+        // so a pick reads them here instead of asking the network one after another
+        for (u in urls) Thread {
+            try {
+                val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 3000
+                c.readTimeout = 15000
+                c.inputStream.use { it.skip(Long.MAX_VALUE) }
+                c.disconnect()
+                for (a in AudioWarm.aheadUrls(u)) {
+                    if (closing) break
+                    if (AudioPreload.has(a)) continue
+                    val r = java.net.URL(a).openConnection() as java.net.HttpURLConnection
+                    r.connectTimeout = 3000
+                    r.readTimeout = 15000
+                    try {
+                        // 204: the server has no warm job for it (no free slot): Media3 fetches it as before
+                        if (r.responseCode != 200) break
+                        AudioPreload.put(a, r.inputStream.use { it.readBytes() })
+                    } finally {
+                        r.disconnect()
+                    }
                 }
+            } catch (_: Exception) {
+                // a warm-up only: the switch itself still works without it
             }
         }.apply { isDaemon = true }.start()
     }

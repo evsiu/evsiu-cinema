@@ -1622,7 +1622,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!(pl ?? sg) || !m.renditions.some((r) => r.index === idx)) return reply.code(404).send({ error: 'No such audio track' });
     if (pl) return reply.header('content-type', HLS_TYPE).header('cache-control', 'no-store').send(audioPlaylist(m.durationSec, `${base}/evsiu/a/${idx}`));
     const seg = sg![2] === 'init.mp4' ? 'init' : Number(sg![3]);
-    if (seg !== 'init') catalog.warmer.requestAt(pt.playSessionId, seg * SEG_SEC);
+    // ?ahead=1: the Audio panel is open and the player fetches the next pieces of a warmed language into its memory, so a pick
+    // plays from there with no network wait (shared/audio-warm.ts). Not the playhead, and never a job of its own.
+    const ahead = seg !== 'init' && (req.query as Record<string, string> | undefined)?.ahead === '1';
+    if (seg !== 'init' && !ahead) catalog.warmer.requestAt(pt.playSessionId, seg * SEG_SEC);
     if (seg !== 'init' && seg >= Math.ceil(m.durationSec / SEG_SEC)) return reply.code(404).send({ error: 'Past the end' });
     const rend = m.renditions.find((r) => r.index === idx);
     // only a track found inside the file can be made here: Jellyfin's own number would name another stream (external files shift it)
@@ -1639,8 +1642,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     reply.raw.once('close', () => {
       if (!reply.raw.writableEnded) gone.abort();
     });
-    const buf = await audioSidecar.read(`${tok}-${idx}`, rend.file ?? m.file, rend.map, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s), gone.signal);
+    const buf = await audioSidecar.read(`${tok}-${idx}`, rend.file ?? m.file, rend.map, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s), gone.signal, ahead);
     if (gone.signal.aborted) return reply;
+    if (!buf && ahead) return reply.code(204).send();
     if (!buf) return reply.code(504).send({ error: 'The audio track isn’t ready', code: 'audio_timeout' });
     return reply.header('content-type', 'audio/mp4').header('cache-control', 'private, max-age=300').header('content-length', String(buf.length)).send(buf);
   };

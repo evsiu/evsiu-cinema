@@ -72,6 +72,12 @@ describe('DeviceProfile per client class', () => {
     expect(c.passthrough).toBe(false);
     expect(audioEffectsAvailable(c, 'eac3', 'direct')).toEqual({ ok: true });
   });
+  it('Safari: H.264 HLS is MPEG-TS for its own player, fMP4 for hls.js on the iPhone (so languages switch in place)', () => {
+    expect(buildDeviceProfile(caps('apple', { nativeHls: true })).TranscodingProfiles[0]).toMatchObject({ Container: 'ts', VideoCodec: 'h264' });
+    const iphone = buildDeviceProfile(caps('apple', { nativeHls: false }));
+    expect(iphone.TranscodingProfiles[0]).toMatchObject({ Container: 'mp4', VideoCodec: 'h264', BreakOnNonKeyFrames: true });
+    expect(iphone.TranscodingProfiles[1]).toMatchObject({ Container: 'mp4', VideoCodec: 'hevc,h264' });
+  });
   it('Chrome/Edge: AAC/Opus, E-AC-3 only when the browser says so, never DV/TrueHD/DTS', () => {
     const c = caps('chromium');
     const p = buildDeviceProfile(c);
