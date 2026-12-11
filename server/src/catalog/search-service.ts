@@ -1166,8 +1166,9 @@ export class SearchService {
         const pos = e.rank ?? n;
         // the default order: how widely seen (votes) with what is popular now mixed in, read as values, not list positions: "romcom" lists
         // When Harry Met Sally and Crazy Rich Asians among the first, not after every list's twentieth title
-        // and how well liked, once enough people rated it (Reply 1988 is a K-drama classic at 8.9 with fewer votes than this year's hits)
-        const liked = t.votes !== undefined && t.votes >= 50 && t.score ? 0.7 * Math.max(-1.5, Math.min(1.5, t.score - 7)) : 0;
+        // and how well liked, once enough people rated it (Reply 1988 is a K-drama classic at 8.9 with fewer votes than this year's hits);
+        // only for a country's titles: across all of TMDB it lifted every high-rated series over the films ("action comedy": Rick and Morty over Rush Hour)
+        const liked = i.origins.length && t.votes !== undefined && t.votes >= 50 && t.score ? 0.7 * Math.max(-1.5, Math.min(1.5, t.score - 7)) : 0;
         const known = t.votes !== undefined ? 3 + Math.log10(1 + t.votes) + 0.6 * Math.log10(1 + pop) + liked : 10 - pos / 50;
         const sc = i.sort === 'score' ? (t.score ?? 0) : i.sort === 'newest' ? t.year + Math.min(0.9, pop / 1000) : svc ? 10 - (e.rank ?? e.order) / 1000 : by?.type === 'person' || by?.type === 'entity' ? 10 - e.order / 1000 : known;
         remote.push({ doc: docFromSummary(t), score: 100 + sc + (i.preferKind === t.kind ? 50 : 0) + (e.b && !i.sort ? 20 : 0) - n * 1e-6, fields: ['genres'], themes: [] });
@@ -1200,7 +1201,9 @@ export class SearchService {
       ...(i.preferKind ? (() => {
         const kindIds = [...libOrdered, ...remote].filter((h) => h.doc.kind === i.preferKind);
         const lead = i.leadGenre ? (genreById(i.leadGenre)?.name ?? i.leadGenre).toLowerCase() : '';
-        const leads = lead ? kindIds.filter((h) => (h.doc.genres ?? []).some((g) => g.toLowerCase() === lead)) : [];
+        // (a widely rated classic of another scripted genre leads too: Reply 1988 is a comedy at 8.7 from 239 votes; Sweet Home at 8.2 is not)
+        const classic = (h: Hit) => (h.doc.ref.score ?? 0) >= 8.5 && (h.doc.ref.votes ?? 0) >= 100;
+        const leads = lead ? kindIds.filter((h) => (h.doc.genres ?? []).some((g) => g.toLowerCase() === lead) || classic(h)) : [];
         return { frontByScore: true, ...(leads.length ? { frontIds: new Set(leads.map((h) => h.doc.id)), front2: new Set(kindIds.map((h) => h.doc.id)) } : { frontIds: new Set(kindIds.map((h) => h.doc.id)) }) };
       })() : {}),
     });
@@ -1476,6 +1479,7 @@ export class SearchService {
     const trusted = new Set<string>();
     const side = new Set<string>();
     const saga = new Set<string>();
+    const sagaWords = fold(text).split(' ').filter((w) => w.length >= 3);
     if (pool) {
       let i = 0;
       for (const [id, e] of pool.titles) {
@@ -1492,7 +1496,9 @@ export class SearchService {
         order.set(id, i++);
         if (e.lead) lead.add(id);
         if (e.q) qual.add(id);
-        if (e.sg) saga.add(id);
+        // a film of the series counts when its name or story names the words (The Dark Knight: "Batman raises the stakes"), not every
+        // film of the collection (Prometheus is not "alien", Lady Vengeance not "oldboy")
+        if (e.sg && sagaWords.length && sagaWords.every((w) => ` ${fold(`${e.t.title} ${e.t.overview ?? ''}`)} `.includes(` ${w} `))) saga.add(id);
         // (or a far better-known one a little lower: "intocable" lists The Intouchables fifth, after uploads named exactly that)
         if (e.tq !== undefined && ((e.tq < 3 && (e.t.popularity ?? 0) >= 5) || (e.tq < 6 && (e.t.popularity ?? 0) >= 15))) trusted.add(id);
         else if (e.ts !== undefined && e.ts < 2 && (e.t.popularity ?? 0) >= 15) side.add(id);

@@ -16,7 +16,7 @@ describe('a film series comes with its widely seen film', () => {
     const tm = {
       search: async (media: string, _q: string, p = 1) => page(p > 1 ? [] : media === 'tv' ? [] : multi),
       collectionOf: async (id: number) => (id === 272 ? 263 : null),
-      collection: async (id: number) => page(id === 263 ? [m(272, 'Batman Begins', 12, 23000), { ...m(155, 'The Dark Knight', 30, 34000), overview: 'Batman raises the stakes in his war on crime.' }, m(49026, 'The Dark Knight Rises', 20, 23000)] : []),
+      collection: async (id: number) => page(id === 263 ? [m(272, 'Batman Begins', 12, 23000), { ...m(155, 'The Dark Knight', 30, 34000), overview: 'Batman raises the stakes in his war on crime.' }, { ...m(49026, 'The Dark Knight Rises', 20, 23000), overview: 'Batman returns to Gotham.' }, m(1, 'Unrelated Part', 5, 6000)] : []),
       searchKeyword: async () => page([{ id: 9, name: 'batman' }]), searchCompany: async () => page([]), discover: async () => page([m(268, 'Batman', 15, 9000), m(7001, 'Batman Kw Film', 2, 40)]), title: async () => null, searchPerson: async () => [],
     };
     const cs = { search: async (_q: string, _u: unknown, p = 1) => page(p > 1 ? [] : multi), searchKeyword: async () => page([]), searchCompany: async () => page([]), discoverMovies: async () => page([]), discoverTv: async () => page([]) };
@@ -34,6 +34,7 @@ describe('a film series comes with its widely seen film', () => {
     const names = pg.items.map((i) => i.title);
     expect(names).toContain('The Dark Knight');
     expect(names).toContain('The Dark Knight Rises');
+    expect(names).not.toContain('Unrelated Part');
     expect(names.indexOf('The Dark Knight')).toBeLessThan(names.indexOf('Batman: Obscure Short') < 0 ? 99 : names.indexOf('Batman: Obscure Short'));
   });
 });

@@ -6,7 +6,7 @@ import { matchEntity } from '../../shared/search/entities';
 describe('a regional drama is scripted, dramas first', () => {
   it('kdrama never lists Running Man (Comedy + Reality) or an anime; Reply 1988 (Comedy) stays', () => {
     const kd = parseIntent('kdrama');
-    expect(kd.leadGenre).toBeUndefined();
+    expect(kd.leadGenre).toBe('drama');
     expect(kd.preferKind).toBe('show');
     expect(satisfies({ kind: 'show', year: 2010, genres: ['Comedy', 'Reality'], language: 'ko' }, kd)).toBe(false);
     expect(satisfies({ kind: 'show', year: 2010, genres: ['Comedy', 'Talk'], language: 'ko' }, kd)).toBe(false);

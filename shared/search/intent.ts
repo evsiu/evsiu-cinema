@@ -131,7 +131,7 @@ interface Combo { names: string[]; origin?: string; genres?: string[]; anyGenres
 const SCRIPTED = ['drama', 'comedy', 'crime', 'mystery', 'action', 'fantasy', 'scifi', 'history', 'war', 'family'];
 /** a regional drama: scripted, dramas first, never reality / talk / news (Running Man is filed Comedy + Reality) nor animation */
 // every scripted series, best known first: a K-drama is Reply 1988 (a comedy on TMDB) as much as Itaewon Class
-const SERIES_DRAMA = { anyGenres: SCRIPTED, notGenres: ['animation'], notTvGenres: [10764, 10767, 10763], preferKind: 'show' as TitleKind };
+const SERIES_DRAMA = { anyGenres: SCRIPTED, notGenres: ['animation'], notTvGenres: [10764, 10767, 10763], leadGenre: 'drama', preferKind: 'show' as TitleKind };
 /** a romantic comedy is neither a cartoon nor an action, fantasy, sci-fi, war, crime, horror, thriller or family film (Shrek 2, The Mask) */
 const ROMCOM_NOT = ['animation', 'fantasy', 'scifi', 'war', 'action', 'thriller', 'crime', 'horror', 'family'];
 const DRAMA = (prefix: string[], origin: string, label: string): Combo => ({
