@@ -64,7 +64,7 @@ import {
 import { candidateFromSeerr, CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
 import { classifySeasonal, CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
 import { SearchService } from './search-service';
-import { pageFromLegacy } from '../../../shared/search/page';
+import { libraryView, pageFromLegacy } from '../../../shared/search/page';
 import { Wikidata } from '../upstream/wikidata';
 import { TmdbClient } from '../upstream/tmdb';
 import { THEMES, themesInSeason } from '../../../shared/search/themes';
@@ -1896,6 +1896,10 @@ export class LiveCatalog {
   // ---------- search v2 (paged, library + obtainable, themes) ----------
   /** every match for a word / theme, a page at a time (see search-service.ts); `where=nas` is the library alone */
   async searchPage(s: Session, q: SearchQuery): Promise<SearchPage> {
+    // "In your library" is the same search with the other titles hidden: the words are read and judged exactly as for Everywhere (a page of
+    // library titles alone looked empty to the spelling, facet and "fewer words" fallbacks, which then pulled in loose matches: "k-drama"
+    // listed Casablanca for "drama", "bat man" Spider-Man)
+    if (q.where === 'nas' && ((q.q ?? '').trim() || q.theme)) return libraryView(await this.searchPage(s, { ...q, where: 'all' }));
     try {
       const text = (q.q ?? '').trim();
       if (!q.theme && text) {
