@@ -106,7 +106,7 @@ import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-mo
 import { allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { keepCopyVariants } from './playback/copyvariant';
-import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, withAudioRenditions } from './playback/audiohls';
+import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
 import { SubWindows } from './playback/subwindow';
 import { TranslatedSubs, translatorFromEnv, type CueSource } from './playback/subtranslate';
 import { envNum } from './speed';
@@ -1582,6 +1582,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const translated = translator ? new TranslatedSubs({ translator, maxJobs: envNum(process.env, 'SUB_TRANSLATE_JOBS', 3) }) : null;
   const audioSidecar = new AudioSidecar({ cacheDir: cfg.cacheDir, maxJobs: envNum(process.env, 'AUDIO_SIDECAR_JOBS', 4), readRate: envNum(process.env, 'AUDIO_SIDECAR_READRATE', 4) });
   app.addHook('onClose', async () => audioSidecar.close());
+  // a Play's picked language starts at its position with the Play (audiohls.ts prestart); the player's own requests then join that job
+  catalog.audioPrestart = (tok, rend, m, startSec) => {
+    if (!rend.map) return;
+    const key = `${tok}-${rend.index}`;
+    audioSidecar.layout(key, m.channels ?? 2, { srcChannels: rend.channels, codec: m.codec, timeMap: rend.timeMap });
+    audioSidecar.prestart(key, rend.file ?? m.file, rend.map, segmentOf(startSec));
+  };
   const HLS_TYPE = 'application/vnd.apple.mpegurl';
   // the picture's presentation delay (its init's edit list), which the sidecar's sound is placed on. Players load the video's
   // init first; if an audio segment is asked for before it, it is fetched here (or waited for, up to 4 s). MPEG-TS video
@@ -1642,7 +1649,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     reply.raw.once('close', () => {
       if (!reply.raw.writableEnded) gone.abort();
     });
-    const buf = await audioSidecar.read(`${tok}-${idx}`, rend.file ?? m.file, rend.map, seg, seg === 'init' ? 0 : await videoShiftOf(pt, s), gone.signal, ahead);
+    // the picture's delay is looked up beside the segment's job, never before it starts (it waits for the picture's first piece)
+    const buf = await audioSidecar.read(`${tok}-${idx}`, rend.file ?? m.file, rend.map, seg, seg === 'init' ? 0 : videoShiftOf(pt, s).catch(() => 0), gone.signal, ahead);
     if (gone.signal.aborted) return reply;
     if (!buf && ahead) return reply.code(204).send();
     if (!buf) return reply.code(504).send({ error: 'The audio track isn’t ready', code: 'audio_timeout' });

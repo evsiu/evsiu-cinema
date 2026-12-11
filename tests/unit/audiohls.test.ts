@@ -295,6 +295,40 @@ describe.skipIf(!hasFfmpeg)('a seek while the old position is still being made (
     }
   }, 60_000);
 
+  it("a segment's job starts at once, beside the init run and the picture's delay (11 Dec: they used to run one after another)", async () => {
+    const side = new AudioSidecar({ cacheDir: join(dir, 'p'), readRate: 0, ffmpeg: slow });
+    try {
+      // the picture's first piece (its delay) arrives 2 s later; the init run and the job each take the 1.5 s slow start
+      const shift = new Promise<number>((r) => setTimeout(() => r(0), 2_000));
+      const t0 = Date.now();
+      expect(await side.read('p-1', file, 0, 12, shift)).toBeTruthy();
+      // one after another: 1.5 (init) + 2 (shift) + 1.5 (job) = 5 s; side by side: ~2 s
+      expect(Date.now() - t0).toBeLessThan(3_300);
+    } finally {
+      side.close();
+    }
+  }, 60_000);
+
+  it("prestart: the Play starts the picked language's init and job, and the player's first requests join them", async () => {
+    const side = new AudioSidecar({ cacheDir: join(dir, 'ps'), readRate: 0, ffmpeg: slow });
+    try {
+      side.prestart('q-1', file, 0, 20);
+      side.prestart('q-1', file, 0, 20); // a second call changes nothing
+      await new Promise((r) => setTimeout(r, 2_200)); // the player is still loading its playlists
+      expect(side.active).toBe(1);
+      const t0 = Date.now();
+      const [init, seg] = await Promise.all([side.read('q-1', file, 0, 'init'), side.read('q-1', file, 0, 20)]);
+      expect(init && seg).toBeTruthy();
+      expect(Date.now() - t0).toBeLessThan(1_200); // no slow start left to pay
+      expect(side.active).toBe(1);
+      // a pick of the beginning instead ("Start over") just moves the job
+      expect(await side.read('q-1', file, 0, 0)).toBeTruthy();
+      expect(side.active).toBe(1);
+    } finally {
+      side.close();
+    }
+  }, 60_000);
+
   it('ahead: the next pieces of a warmed language come from its running job, and nothing else ever starts or keeps a job', async () => {
     const side = new AudioSidecar({ cacheDir: join(dir, 'ah'), readRate: 0, ffmpeg: slow, maxJobs: 2 });
     try {

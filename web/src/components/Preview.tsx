@@ -62,6 +62,14 @@ export const TITLE_DELAY_MS = 1000;
 /** nothing on screen within this (from the player's creation): give up, the artwork stays */
 const GIVEUP_MS = 4000;
 const GIVEUP_TV_MS = 4000;
+/**
+ * … unless the server clip is still arriving: a 4K / 1440p clip that isn't cached yet is cut while it plays (first bytes
+ * ~2.5 s), so its first frame can come after 4 s. Waiting on (while bytes keep coming, up to this long) beats the old
+ * retry, which asked for the same clip again from the start and often gave up (11 Dec, Spider-Man 1440p on the desktop).
+ */
+const GIVEUP_ARRIVING_MS = 12_000;
+/** bytes count as still arriving when the last came this recently */
+const ARRIVING_GAP_MS = 1500;
 /** YouTube fallback: start (s) past the studio logos, and ≥ 1.5 s of continuous PLAYING before it shows */
 const YT_START_S = 8;
 const YT_LEAD_S = 1.5;
@@ -489,6 +497,8 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
   // one quiet second try for a server clip that was slow to its first frame (a mux still starting, a busy NAS, a dropped
   // connection) — previously the artwork stayed after the first miss, which is what made previews look hit-and-miss
   const [attempt, setAttempt] = useState(0);
+  /** when the clip's bytes last arrived (progress / metadata / data events) */
+  const lastData = useRef(0);
   const giveUp = (why: string) => {
     if (src?.kind === 'direct' && attempt === 0 && phase !== 'out') {
       debug('retrying the clip once', { title: t.title, why });
@@ -523,7 +533,17 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     if (!src || phase !== 'loading') return;
     const base = tvLike() ? GIVEUP_TV_MS : GIVEUP_MS;
     const ms = src.kind === 'youtube' ? base + YT_LEAD_S * 1000 + 2000 : src.kind === 'local' ? base + 3500 : base;
-    const k = setTimeout(() => giveUp(`nothing on screen within ${ms} ms`), Math.max(0, ms - (performance.now() - srcAt.current)));
+    let k: ReturnType<typeof setTimeout>;
+    const check = () => {
+      const waited = performance.now() - srcAt.current;
+      // a server clip whose bytes are still coming in (a cold 4K mux): wait on instead of asking for it again
+      if (src.kind === 'direct' && waited < GIVEUP_ARRIVING_MS && performance.now() - lastData.current < ARRIVING_GAP_MS) {
+        k = setTimeout(check, 500);
+        return;
+      }
+      giveUp(`nothing on screen within ${Math.round(waited)} ms`);
+    };
+    k = setTimeout(check, Math.max(0, ms - (performance.now() - srcAt.current)));
     return () => clearTimeout(k);
   }, [src, phase, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   // hidden after a stall / pause and not back within 4 s: give up
@@ -964,7 +984,12 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
             tabIndex={-1}
             disablePictureInPicture
             controls={false}
-            onLoadedMetadata={onMeta}
+            onLoadedMetadata={() => {
+              lastData.current = performance.now();
+              onMeta();
+            }}
+            onProgress={() => (lastData.current = performance.now())}
+            onLoadedData={() => (lastData.current = performance.now())}
             // autoplay can be skipped when the src arrives after mount (or a power-saving mode): ask for it, muted
             onCanPlay={() => video.current?.paused && void video.current.play().catch(() => undefined)}
             onTimeUpdate={onVideoTime}

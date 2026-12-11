@@ -1183,6 +1183,8 @@ export class PreviewService {
   /** each trailer's clip look (real length, where its picture ends, burned-in subtitles), measured once a clip of it is complete; kept on
    *  disk so a restart doesn't show a subtitled trailer once more */
   readonly looks = new Map<string, ClipLook>();
+  /** each video's tallest rung, kept past its resolution (sharpest) */
+  private readonly topOf = new Map<string, number>();
   /** the title's other YouTube videos, per main trailer key (the trailer lookup's alts) */
   private altsOf = new Map<string, string[]>();
   private looksFile = '';
@@ -1318,20 +1320,25 @@ export class PreviewService {
   private sharpest(key: string, peers: string[] | undefined, bad: (k: string) => boolean, subbed: (k: string) => boolean): string {
     const ps = (peers ?? []).filter((k) => isYouTubeKey(k) && k !== key);
     if (!ps.length) return key;
-    const top = (k: string) => this.resolver.get(k)?.variants[0]?.height ?? 0;
-    if (top(key) >= 2160 || !this.resolver.get(key)) return key;
+    // tallest rung per video, remembered past its resolution (YouTube links expire; the pick must not flip back meanwhile)
+    const top = (k: string) => {
+      const h = this.resolver.get(k)?.variants[0]?.height;
+      if (h) {
+        if (this.topOf.size > 5000) this.topOf.delete(this.topOf.keys().next().value as string);
+        this.topOf.set(k, h);
+      }
+      return h ?? this.topOf.get(k) ?? 0;
+    };
+    if (top(key) >= 2160 || !top(key)) return key;
     let best = key;
     for (const k of ps) {
       if (bad(k) || subbed(k)) continue;
-      if (!this.resolver.get(k)) {
-        if (this.resolver.state(k) !== 'failed') void this.resolver.resolve(k, 'low').catch(() => null);
-        continue;
-      }
+      if (!this.resolver.get(k) && this.resolver.state(k) !== 'failed') void this.resolver.resolve(k, 'low').catch(() => null);
       if (top(k) > top(best)) best = k;
     }
     return best;
   }
-  private keyCached(s: Session, kind: string, id: string): Promise<{ kind: 'youtube' | 'local' | 'none'; key?: string }> {
+  keyOf(s: Session, kind: string, id: string): Promise<{ kind: 'youtube' | 'local' | 'none'; key?: string }> {
     // per profile kind (kids rules differ); the trailer lookup itself is cached 7 days in the catalog
     const k = `${s.profile.isKids ? `k${s.profile.maxCert ?? ''}` : 'a'}:${kind}:${id}`;
     const hit = this.keys.get(k);
@@ -1355,7 +1362,7 @@ export class PreviewService {
     return pickPreviewVariant(r.variants, maxHeight, want);
   }
   async status(s: Session, kind: string, id: string, maxHeight: number, prebuffer = false, want: PreviewWant = DEFAULT_WANT): Promise<PreviewStatus> {
-    const t = await this.keyCached(s, kind, id);
+    const t = await this.keyOf(s, kind, id);
     if (t.kind !== 'youtube') return { ready: false, kind: t.kind };
     let r = this.resolver.get(t.key!);
     if (!r) {
@@ -1433,7 +1440,7 @@ export class PreviewService {
       while (this.warmQueue.length) {
         const j = this.warmQueue.shift()!;
         // the trailer lookup applies this profile's kids rules: a disallowed title has no trailer → skipped
-        const t = await this.keyCached(j.s, j.kind, j.id).catch(() => ({ kind: 'none' as const, key: undefined }));
+        const t = await this.keyOf(j.s, j.kind, j.id).catch(() => ({ kind: 'none' as const, key: undefined }));
         if (t.kind !== 'youtube' || !t.key) {
           this.warmStats.skipped++;
           continue;
@@ -1531,7 +1538,9 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
     if (blocked(req)) return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
     if (!pc.enabled) return reply.code(404).send({ error: 'Previews are off' });
     await svc.start();
-    const t = await svc.trailerOf(s, kind, id);
+    // the same pick as the status that handed out this URL (its cache): trailerOf alone could answer another of the title's
+    // videos once a peer's resolution had expired — status said VP9 2160, the clip came as another video's H.264 1080 (11 Dec)
+    const t = await svc.keyOf(s, kind, id);
     if (t.kind !== 'youtube') return reply.code(404).send({ error: 'No YouTube trailer for this title', kind: t.kind });
     const r = svc.resolver.get(t.key!);
     if (!r) {
