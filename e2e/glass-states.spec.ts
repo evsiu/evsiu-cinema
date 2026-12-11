@@ -8,14 +8,15 @@
 //  - a fading page or a masked row: a lens under an ancestor with opacity < 1 / filter / mask is painted solid black (glass/manager.ts underBackdropRoot).
 // Scope: web layout, mouse mode (no html.kbd). The TV / D-pad focus plate is the deliberate Apple TV focus look and is not checked here.
 import { expect, test, type Page } from '@playwright/test';
+import { pretendDesktop } from './support/desktop';
 
 /** the buttons the app means to be glass (glass/manager.ts GLASS_SEL, the button groups); selected chips (.on) and the solid primary button are not glass on purpose */
 const GLASS_BUTTONS = '.btn:not(.btn-primary):not(.btn-solid), .chip:not(.on), .icon-btn.glass, .route-back, .page-find.glass';
 const PAGES = ['/', '/movies', '/shows', '/title/movie/m-meridian', '/title/show/s-lowtide', '/browse', '/search', '/live', '/settings', '/collections'];
 
 async function signIn(page: Page) {
-  // a desktop with plenty of cores: Auto glass picks the full (lens) tier, as on Edison's PC
-  await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 16 }));
+  // a desktop with plenty of cores and a graphics card: Auto glass picks the full (lens) tier, as on Edison's PC
+  await pretendDesktop(page, 16);
   await page.goto('/profiles?mockSpeed=6&layout=web&glass=full');
   await page.evaluate(() => localStorage.clear());
   await page.goto('/profiles?mockSpeed=6&layout=web&glass=full');
