@@ -218,13 +218,24 @@ install() { # install TAG
     docker compose --profile setup run --rm setup apply --skip "$SKIP_SETUP" > /dev/null 2>&1 || true
     log "now on $tag"
     status "$tag" "$tag" true "$cur" "$tag" ""
-    docker compose up -d updater > /dev/null 2>&1 || true
+    recreate_self
     return 0
   fi
   log "$tag did not turn healthy: rolling back"
   rollback
   status "$cur" "$tag" false "$cur" "$tag" "rolled back: not healthy"
   return 1
+}
+
+# bring the updater itself in line with the release's compose file. It can't do that itself: compose stops the old
+# container first, which kills this script (and the compose call) before the new one is started, leaving no updater.
+# A one-off helper container does it a few seconds later; when nothing changed compose leaves us running, and the
+# loop reloads its own script.
+recreate_self() {
+  img=$(docker inspect -f '{{.Config.Image}}' evsiu-updater 2>/dev/null) || return 0
+  docker rm -f evsiu-updater-recreate > /dev/null 2>&1 || true
+  docker run -d --rm --name evsiu-updater-recreate -v /var/run/docker.sock:/var/run/docker.sock \
+    -v "$EVSIU_BUNDLE:$EVSIU_BUNDLE" -w "$(pwd)" --entrypoint sh "$img" -c 'sleep 3; docker compose up -d updater' > /dev/null 2>&1 || true
 }
 
 rollback() {

@@ -29,7 +29,7 @@ wait_for() { # wait_for SECONDS DESCRIPTION CMD...
 }
 cleanup() {
   (cd "$W/evsiu/deploy/home" 2>/dev/null && docker compose down -v --remove-orphans >/dev/null 2>&1) || true
-  docker rm -f evsiu-cinema evsiu-updater >/dev/null 2>&1 || true
+  docker rm -f evsiu-cinema evsiu-updater evsiu-updater-watch evsiu-updater-recreate >/dev/null 2>&1 || true
   docker rmi evsiu-cinema:local evsiu-cinema:prev >/dev/null 2>&1 || true
   [ -n "${API_PID:-}" ] && kill "$API_PID" 2>/dev/null || true
 }
@@ -83,6 +83,16 @@ services:
       - ${EVSIU_BUNDLE}:${EVSIU_BUNDLE}
       - ${E2E_DIR}/origin.git:${E2E_DIR}/origin.git
       - ${E2E_DIR}/status:/status
+  updater-watch:
+    image: docker:${DOCKER_CLI_TAG}
+    container_name: evsiu-updater-watch
+    working_dir: ${EVSIU_BUNDLE}/deploy/home
+    # the home stack's watch, at a 5 s beat
+    entrypoint: ["/bin/sh", "-c", "while sleep 5; do [ \"$$(docker inspect -f '{{.State.Running}}' evsiu-updater 2>/dev/null)\" = true ] || { echo \"$$(date '+%F %H:%M') updater not running: starting it\"; docker compose up -d updater; }; done"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${EVSIU_BUNDLE}:${EVSIU_BUNDLE}
+      - ${E2E_DIR}/origin.git:${E2E_DIR}/origin.git
 C
 g() { git -C "$W/work" -c user.name=e2e -c user.email=e2e@e2e -c core.hooksPath=/dev/null "$@"; }
 g init -q
@@ -141,6 +151,7 @@ wait_for 60 "the updater's first look" is latest v1.1.0
 [ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema)" = healthy ] && [ "$(app_version)" = v1.0.0 ] && ok "outside the install window: nothing installed by itself"
 
 echo "2. Update now (Settings › Setup)"
+upd_id=$(docker inspect -f '{{.Id}}' evsiu-updater)
 date +%s > "$W/status/now"
 wait_for 300 "v1.1.0 installed" is current v1.1.0
 wait_for 60 "v1.1.0 healthy" healthy
@@ -149,9 +160,15 @@ wait_for 60 "v1.1.0 healthy" healthy
 docker image inspect evsiu-cinema:prev >/dev/null && ok "old build kept as evsiu-cinema:prev"
 grep -q '^JELLYFIN_TAG=1.1' "$H/.env" && ok "service versions moved to the release's" || fail "JELLYFIN_TAG not moved"
 [ "$(git -C "$W/evsiu" describe --tags --exact-match)" = v1.1.0 ] && ok "files on v1.1.0"
-wait_for 30 "updater reloads itself" sh -c "docker logs evsiu-updater 2>&1 | grep -q 'updater changed: restarting it'"
-ok "updater reloaded its new script by itself"
-[ "$(docker inspect -f '{{.State.Running}}' evsiu-updater)" = true ] && ok "updater still running"
+# either compose brought the updater's container up to date (a new container, via the helper) or the running loop
+# reloaded its new script: both end with the v1.1.0 updater running
+upd_running() { [ "$(docker inspect -f '{{.State.Running}}' evsiu-updater 2>/dev/null)" = true ]; }
+upd_new() { [ "$(docker inspect -f '{{.Id}}' evsiu-updater 2>/dev/null)" != "$upd_id" ]; }
+reloaded() { upd_running && { upd_new || docker logs evsiu-updater 2>&1 | grep -q 'updater changed: restarting it'; }; }
+wait_for 60 "updater runs the new script" reloaded
+if upd_new; then ok "updater running the v1.1.0 script (container brought up to date)"; else ok "updater running the v1.1.0 script (reloaded itself)"; fi
+if docker ps -a --format '{{.Names}}' | grep -q '_evsiu-updater$'; then fail "a half-made updater container was left behind"; fi
+ok "no half-made updater container left"
 
 echo "3. Automatic run while someone is watching, then after"
 latest v1.2.0
@@ -179,5 +196,10 @@ date +%s > "$W/status/now"
 wait_for 60 "says a key is needed" is last.detail "Updates need your GitHub key (SELF-HOSTING.md)"
 ok "Settings says: Updates need your GitHub key"
 [ "$(app_version)" = v1.1.0 ] && healthy && ok "still running v1.1.0"
+
+echo "6. The updater stops (a crash, or an older updater that stopped itself): the watch starts it again"
+docker stop evsiu-updater >/dev/null
+wait_for 60 "watch restarts the updater" upd_running
+ok "updater running again"
 
 echo "All $pass checks passed."
