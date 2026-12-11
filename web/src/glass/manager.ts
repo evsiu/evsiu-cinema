@@ -14,16 +14,19 @@
 import { detectTier, dispUrl, specUrl, toneTable, type GlassTier } from './lens';
 
 const GROUPS: string[] = [
-  // 0 overlays: sheets, menus, modals, toasts
+  // the app's top / phone bar first: it is on screen all the time, so it must never lose its lens slot to whatever scrolls by or pops up
+  // (it flipped between the clear lens and the frosted look when it did)
+  '.tabbar, .phonebar',
+  // overlays: sheets, menus, modals, toasts
   // (.about-sheet is the CONTENT of the About modal, not a surface: listing it drew a second panel inside the sheet whose rim cut across the tagline)
   '.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek, .toast, .tmenu',
-  // 1 player chrome
+  // player chrome
   '.vp-panel, .vp-bottom, .vp-strip, .vp-back, .mv-audio, .vol-track-wrap',
-  // 2 bars and floating buttons
-  '.tabbar, .phonebar, .route-back, .icon-btn.glass, .page-find.glass, .metal-pill .btn',
-  // 3 segmented controls
+  // floating buttons
+  '.route-back, .icon-btn.glass, .page-find.glass, .metal-pill .btn',
+  // segmented controls
   '.sg-rail, .sg-seg, .gp-seg, .glass-seg',
-  // 4 chips and buttons on cards
+  // chips and buttons on cards
   '.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-day:not(.on)',
 ];
 const GLASS_SEL = GROUPS.join(', ');

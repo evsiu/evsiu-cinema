@@ -1308,7 +1308,7 @@ export interface CinemaSource {
   getTrailer?(kind: TitleKind, id: string): Promise<TrailerRef | null>;
   /** round 11 (UI): is the server-direct preview clip ready? (GET /api/preview/:kind/:id/status; asking kicks its resolution) */
   /** need / vp9: the device-pixel height the picture covers and the tallest VP9 the device decodes well (the server picks the rung) */
-  getPreviewStatus?(kind: TitleKind, id: string, opts?: { prebuffer?: boolean; need?: number; vp9?: number }): Promise<PreviewStatus | null>;
+  getPreviewStatus?(kind: TitleKind, id: string, opts?: { prebuffer?: boolean; need?: number; vp9?: number; native?: boolean }): Promise<PreviewStatus | null>;
   /** a whole YouTube video played by the app's own <video> (null: not served, use the embed) */
   getVideoStatus?(ytKey: string, opts?: { need?: number; vp9?: number }): Promise<YouTubeVideoStatus | null>;
   getPerson(id: string): Promise<Person>;
