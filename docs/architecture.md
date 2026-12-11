@@ -18,7 +18,7 @@ How the web app, the BFF and the upstream services fit together; how the app pic
                                           │      │                    │
                                           │  @jellyfin/sdk         SeerrClient
                                           │      ▼                    ▼
-                                          │   Jellyfin 10.11       Seerr API v1 ──► Radarr/Sonarr/Sportarr
+                                          │   Jellyfin             Seerr API v1 ──► Radarr/Sonarr/Sportarr
                                           │   (library, users,     (TMDB search,        └► Prowlarr → AltMount (Usenet, tier 0)
                                           │    resume, playback)    discovery, requests)    └► qBittorrent (tier 1)
 ```

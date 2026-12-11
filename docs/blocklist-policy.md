@@ -4,7 +4,7 @@ Code: `server/src/pipeline/blocklist-audit.ts` (policy), `nntp.ts` (client), `nn
 
 ## Why
 
-AltMount v0.3.2 fails an import on any STAT error or timeout ("fast-fail segment check failed: no regular files were successfully processed"). Sonarr/Radarr then blocklist the release for good, even when every article is still on the provider (Avatar S1E11: 0 of 40 sampled articles missing; the same release imported fine 28 minutes later). A blocklist entry is therefore only a claim. This policy turns the claim into a fact by asking the provider.
+Upstream AltMount fails an import on any STAT error or timeout ("fast-fail segment check failed: no regular files were successfully processed"). Sonarr/Radarr then blocklist the release for good, even when every article is still on the provider (Avatar S1E11: 0 of 40 sampled articles missing; the same release imported fine 28 minutes later). A blocklist entry is therefore only a claim. This policy turns the claim into a fact by asking the provider.
 
 ## What gets blocklisted, and what is verified
 
@@ -81,7 +81,7 @@ Keys: `SONARR_API_KEY`/`RADARR_API_KEY`/`PROWLARR_API_KEY` (+ `*_URL`, defaults 
 
 ## Importable, not just present (added after the Ocean Waves re-grab, 2026-11-02)
 
-"All segments present" is necessary, not sufficient. AltMount v0.3.2 only imports plain video files: a RAR-packed release logs
+"All segments present" is necessary, not sufficient. Upstream AltMount only imports plain video files: a RAR-packed release logs
 `Skipping RAR archive group with missing volume(s)` and an obfuscated-name release `no files with allowed extensions found`, and the
 grab fails in seconds even though every article is on the server. Seen live: EIDER 1080p and SHiNiGAMi (RAR) and Anonymoose (obfuscated)
 were probed alive, un-blocklisted, grabbed and failed at once; the Emmid single-file mkv imported. The prober therefore returns

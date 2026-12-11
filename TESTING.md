@@ -1,5 +1,8 @@
 # Testing evsiu Media
 
+> Version numbers on this page say which release a test's fake or recorded data was built from. They are not the
+> versions to run: every service runs its newest stable release (deploy/README.md, "Service versions").
+
 All of these run offline. No real Jellyfin, Seerr, TMDB or Netflix server is contacted: Seerr and Netflix's TSV endpoint
 are fakes (Fastify) and the demo's direct-TMDB mode is tested against a fake TMDB (in-process for unit tests,
 `page.route` interception in the browser for e2e). The last full run on 2026-10-17 (round 6) passed: **395 vitest**
@@ -392,7 +395,7 @@ shorthand does.
 
 ## Go-live checklist (only verifiable against the real servers)
 
-- [ ] Jellyfin reports **10.11.x** (`/System/Info/Public`); SDK 1.0.0 requires ≥ 10.10.
+- [ ] Jellyfin reports the version pinned as `JELLYFIN_TAG` in deploy/.env.example (`/System/Info/Public`).
 - [ ] Jellyfin API key created; `GET /Users` with the key lists Edison / Guest / Kids; the Kids user has a parental limit.
 - [ ] Every profile can sign in (PIN/password; passwordless Guest/Kids with an empty `Pw`).
 - [ ] Movies and series carry **TMDB provider ids** (metadata fetchers on). The index size ≈ library size, and spot-check that

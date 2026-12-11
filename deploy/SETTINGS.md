@@ -23,7 +23,7 @@ and **no Dolby Vision**; it does HDR10, **HDR10+** and HLG. The Vizio is a **5.1
 Shield is the lossless player. So: HDR10+ + DD+ Atmos is the best the TV can do by itself (Play now), lossless object
 audio needs the Shield (Best quality, "Send to Shield").
 
-## 1. Jellyfin server (Jellyfin 12.2, set by CLI)
+## 1. Jellyfin server (set by CLI)
 
 ### Transcoding (`/System/Configuration/encoding`)
 
@@ -202,7 +202,7 @@ Sportarr, *full sync*. Every torrent indexer gets **Minimum Seeders 3** (raised 
 | Encryption / DHT / PeX / LSD | prefer / on / on / **off** | J | LSD is LAN multicast — pointless on tun0 |
 | WebUI | password set by `seed` (PBKDF2), CSRF on, no localhost bypass | F | qBittorrent password.cpp |
 
-### Seerr (v3.5.0)
+### Seerr
 Jellyfin via API key; library sync with **all** libraries enabled (regular + Best-quality → `status4k`); servers
 *Radarr* / *Sonarr* (regular, default) and *Radarr 4K* / *Sonarr 4K* (4K server, default for 4K) with the Recyclarr
 profiles; Sonarr: season folders, anime type for anime, **monitor new items: none** (J: pre-warm requests one season at

@@ -1,4 +1,4 @@
-// Jellyfin 12.2 fake: startup wizard state machine, MediaBrowser Authorization header with Token, API keys,
+// Jellyfin 12.x fake (from the 12.2.0-labelled API document): startup wizard state machine, MediaBrowser Authorization header with Token, API keys,
 // configuration sections, virtual folders, Live TV, repositories/packages (install → pending restart), users.
 import { randomUUID, randomBytes } from 'node:crypto';
 import { FakeServer, HttpStatus, type FakeReq } from './server.js';

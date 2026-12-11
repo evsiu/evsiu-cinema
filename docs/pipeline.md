@@ -9,7 +9,7 @@ UI (Play / Get)
   -> BFF (server/src/catalog/catalog.ts)       title not on the NAS: Seerr request (movies, whole seasons) or Sonarr direct (one episode, episodeget.ts)
   -> Sonarr / Radarr                   monitor + search; they own the blocklist and the import
   -> Prowlarr                          fans the search out to the indexers: NZBgeek (+ Usenet-Crawler)
-  -> AltMount v0.3.2                   the download client, speaks the SABnzbd API; "downloads" nothing: it STATs the articles and
+  -> AltMount                          the download client, speaks the SABnzbd API; "downloads" nothing: it STATs the articles and
                                        publishes the release as virtual files; the arr imports with import strategy SYMLINK
   -> rclone FUSE mount                 WebDAV remote `usenet:` mounted at /mnt/remote/<backend>; symlinks in the library point into it
   -> Jellyfin                          scans the symlinks; the BFF streams from Jellyfin and warms the mount (warm.ts)
@@ -17,7 +17,7 @@ UI (Play / Get)
 
 NzbDav (the earlier backend) is still selectable in `deploy/` (`USENET_BACKEND`), but it is unmaintained and the live system runs AltMount.
 
-What AltMount v0.3.2 does that shapes everything else: any STAT error or timeout during import fails the release ("fast-fail segment check failed"); the arr then blocklists it for good, although the articles are usually fine. It only imports plain video files (RAR-packed and obfuscated releases fail at once). `damage_policy: tolerant` imports a release with missing articles zero-filled. These three facts are why the blocklist verifier, the healer and the degraded-file guard exist.
+What AltMount does that shapes everything else (upstream releases; Edison's NAS runs evsiu's own AltMount build, which fixes the corruption bugs in docs/notes/fetch-pipeline-2026-12.md): any STAT error or timeout during import fails the release ("fast-fail segment check failed"); the arr then blocklists it for good, although the articles are usually fine. It only imports plain video files (RAR-packed and obfuscated releases fail at once). `damage_policy: tolerant` imports a release with missing articles zero-filled. These three facts are why the blocklist verifier, the healer and the degraded-file guard exist.
 
 Safety nets around the flow (each in its own file header):
 

@@ -33,15 +33,16 @@ EVSIU_ENV=$APPDATA/evsiu-cinema/app.env
 LAN=${OD_LAN_HOST:-$(sed -n 's/^NAS_IP=//p' "$EVSIU_ENV" 2>/dev/null | tail -1 || true)}
 [ -n "$LAN" ] || LAN=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' || true)
 [ -n "$LAN" ] || { echo "set NAS_IP=<this NAS's LAN address> in $EVSIU_ENV (or OD_LAN_HOST)" >&2; exit 1; }
-# pinned images (deploy/README.md "Image tags", looked up 2026-10-17). AltMount v0.3.2 is the newest tag of
-# kipsilabs/altmount (formerly javi11/altmount); its release job pushes ghcr.io/<repo> and laris11/altmount, so the
-# namespace depends on when the repo moved — the installer pulls the first that exists and pins that.
-ALTMOUNT_TAG=v0.3.2
-ALTMOUNT_CANDIDATES="ghcr.io/kipsilabs/altmount ghcr.io/javi11/altmount docker.io/laris11/altmount"
-RCLONE_IMAGE=rclone/rclone:1.75.2
-FLARESOLVERR_IMAGE=ghcr.io/flaresolverr/flaresolverr:v3.5.2
-MAINTAINERR_IMAGE=ghcr.io/maintainerr/maintainerr:3.30.1
-CLEANUPARR_IMAGE=ghcr.io/cleanuparr/cleanuparr:2.10.11
+# image versions: the one list in deploy/.env.example (deploy/README.md "Service versions"), read from the checkout
+# this script sits in; the values below are only the fallback when the script is piped in on its own (bash -s).
+# AltMount: an ALTMOUNT_IMAGE already in this app's env file (evsiu's own build on Edison's NAS) is kept as is.
+pin() { sed -n "s/^$1=\([^[:space:]#]*\).*/\1/p" "$(dirname "$0")/../.env.example" 2>/dev/null | head -1 | grep . || echo "$2"; }
+ALTMOUNT_TAG=$(pin ALTMOUNT_TAG v0.3.2)
+ALTMOUNT_CANDIDATES="$(pin ALTMOUNT_IMAGE ghcr.io/javi11/altmount) ghcr.io/kipsilabs/altmount ghcr.io/javi11/altmount docker.io/laris11/altmount"
+RCLONE_IMAGE=rclone/rclone:$(pin RCLONE_TAG 1.76.1)
+FLARESOLVERR_IMAGE=ghcr.io/flaresolverr/flaresolverr:$(pin FLARESOLVERR_TAG v3.5.2)
+MAINTAINERR_IMAGE=ghcr.io/maintainerr/maintainerr:$(pin MAINTAINERR_TAG 3.34.0)
+CLEANUPARR_IMAGE=ghcr.io/cleanuparr/cleanuparr:$(pin CLEANUPARR_TAG 2.11.3)
 
 REENTER_USENET=0; REENTER_QBIT=0; ARM=0
 for a in "$@"; do
@@ -1068,7 +1069,7 @@ SPORTARR_PORT=$(sed -n 's:.*<Port>\(.*\)</Port>.*:\1:p' "$APPDATA/sportarr/confi
 SPORTARR_PORT=${SPORTARR_PORT:-1867}
 
 # ------------------------------------------------------------------------------------------------------------------
-say "4/12 Images (pinned)"
+say "4/12 Images (deploy/.env.example versions)"
 pull() { docker pull -q "$1" > /dev/null 2>&1; }
 ALTMOUNT_IMAGE=$(getkey ALTMOUNT_IMAGE "$ENVF")
 if [ -z "$ALTMOUNT_IMAGE" ] || ! pull "$ALTMOUNT_IMAGE"; then
