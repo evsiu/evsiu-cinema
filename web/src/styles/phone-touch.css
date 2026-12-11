@@ -64,5 +64,5 @@
 /* data-row names (components/RowLink.tsx): a finger-wide hit box around the underlined name; the padding and the same negative margin keep
    the row's text exactly where it was */
 @media (pointer: coarse) {
-  html:not(.layout-tv) .row-link { box-sizing: border-box; min-height: 44px; padding-block: 11px; margin-block: -11px; vertical-align: middle; }
+  html:not(.layout-tv) .row-link { box-sizing: border-box; min-height: 44px; min-width: 44px; padding-block: 11px; margin-block: -11px; vertical-align: middle; }
 }
