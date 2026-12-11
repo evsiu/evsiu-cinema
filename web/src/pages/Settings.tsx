@@ -413,19 +413,24 @@ function HoldSpeedSetting() {
 /** Settings › Setup row: says which service needs attention (a missing key, a paused indexer, an update that rolled back) */
 function SetupRow({ source, onOpen }: { source: CinemaSource; onOpen: () => void }) {
   const [need, setNeed] = useState<string[]>([]);
+  const [update, setUpdate] = useState('');
   useEffect(() => {
     let live = true;
-    const api = source as unknown as { setupHealth?: () => Promise<{ problem?: string; attention: Array<{ label: string }> }> };
-    api.setupHealth?.().then((h) => { if (live) setNeed([...(h.problem ? ['Server settings'] : []), ...h.attention.map((a) => a.label)]); }, () => undefined);
+    const api = source as unknown as { setupHealth?: () => Promise<{ problem?: string; attention: Array<{ label: string }>; update?: string }> };
+    api.setupHealth?.().then((h) => {
+      if (!live) return;
+      setNeed([...(h.problem ? ['Server settings'] : []), ...h.attention.map((a) => a.label)]);
+      setUpdate(h.update?.replace(/^v/, '') ?? '');
+    }, () => undefined);
     return () => { live = false; };
   }, [source]);
   return (
     <Focusable className="setting" focusKey="SET-setup" onEnter={onOpen} testId="open-setup">
       <span className="setting-label">
         Setup
-        <small data-testid="setup-attention">{need.length ? `Needs attention: ${need.slice(0, 3).join(', ')}${need.length > 3 ? ` +${need.length - 3}` : ''}` : 'Keys and updates'}</small>
+        <small data-testid="setup-attention">{need.length ? `Needs attention: ${need.slice(0, 3).join(', ')}${need.length > 3 ? ` +${need.length - 3}` : ''}` : update ? `Update available: ${update}` : 'Keys and updates'}</small>
       </span>
-      {need.length > 0 && <span className="setup-attn-dot" aria-hidden />}
+      {(need.length > 0 || !!update) && <span className="setup-attn-dot" aria-hidden />}
       <Icon name="chevronRight" size={16} />
     </Focusable>
   );
