@@ -18,7 +18,7 @@ describe.skipIf(!built)('first-load budget (dist/web)', () => {
   it('initial JS is at most 250 KB gzip', () => {
     const js = refs.filter((r) => r.endsWith('.js')).reduce((n, r) => n + gzipSync(readFileSync(join(dist, r)), { level: 9 }).length, 0);
     expect(js).toBeGreaterThan(50 * 1024);
-    expect(js).toBeLessThanOrEqual(252 * 1024); // 252 KB (11 Dec 2026): 250 KB was passed by real features, measured per merge: 255.0 KB at #202, +0.6 sports rows/clips (#208), +0.3 performance pass (#210), +0.2 glass auto (#213), +0.15 friend's UI notes (#209) = 256.4 KB. A trim back under 250 is a follow-up. Before that: back to 250 KB (zzg: Service and Brand pages are their own chunks, 248.1 KB now). Was 252: 250 KB + 2 KB (+1 KB in zy: exact holiday calendar for search themes, audit progress UI): the error glyph set (block, clock, drive) and the TV-only genre mapping
+    expect(js).toBeLessThanOrEqual(250 * 1024); // 250 KB. 11 Dec 2026: the trailer preview player is its own chunk (components/PreviewPlayer.tsx, -6 KB; 244.4 KB with #209), after #202-#213 had pushed it to ~250.4 KB. Before that: back to 250 KB (zzg: Service and Brand pages are their own chunks, 248.1 KB now). Was 252: 250 KB + 2 KB (+1 KB in zy: exact holiday calendar for search themes, audit progress UI): the error glyph set (block, clock, drive) and the TV-only genre mapping
   });
   it('initial CSS is at most 64 KB gzip', () => {
     const css = refs.filter((r) => r.endsWith('.css')).reduce((n, r) => n + gzipSync(readFileSync(join(dist, r)), { level: 9 }).length, 0);
