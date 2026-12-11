@@ -138,20 +138,31 @@ const COUNTRY_RX = /^(us|uk|au|nz|ca)$/i;
 export function seriesNameMatches(title: string, names: readonly string[]): boolean {
   const want = new Set(names.map((n) => dropThe(fold(n.replace(/\([^)]*\)/g, ' ')))).filter((n) => n.length > 0));
   if (!want.size) return true;
+  // the show's own country tags ("The Office (US)"): a release tagged with ANOTHER country is another show (The.Office.UK)
+  const ours = new Set(names.flatMap((n) => [...n.matchAll(/\((us|uk|au|nz|ca)\)/gi)].map((x) => x[1].toLowerCase())));
   const m = SE_RX.exec(title);
   if (!m) return true;
   const lead = title.slice(0, m.index).replace(/^\s*\[[^\]]*\]\s*/, '');
   const parts = lead.split(/[ ._-]+aka[ ._-]+/i);
   for (const part of parts) {
     const toks = part.split(/[ ._-]+/).filter(Boolean);
+    // every reading of the name: as posted, then without a trailing year / country tag (a "Us" that ends "The Last of Us" is a word, not a tag)
+    const reads: { toks: string[]; country?: string }[] = [{ toks: [...toks] }];
+    let country: string | undefined;
     for (let k = 0; k < 2 && toks.length > 1; k++) {
       const last = toks[toks.length - 1];
-      if (/^\(?(19|20)\d\d\)?$/.test(last) || COUNTRY_RX.test(last)) toks.pop();
+      if (/^\(?(19|20)\d\d\)?$/.test(last)) toks.pop();
+      else if (COUNTRY_RX.test(last)) country = toks.pop()!.toLowerCase();
       else break;
+      reads.push({ toks: [...toks], country });
     }
-    const got = dropThe(fold(toks.join(' ')));
-    if (!got) return true; // a bare "S01E01..." title: nothing to compare
-    if (want.has(got)) return true;
+    for (const r of reads) {
+      const got = dropThe(fold(r.toks.join(' ')));
+      if (!got) return true; // a bare "S01E01..." title: nothing to compare
+      if (!want.has(got)) continue;
+      if (r.country && ours.size && !ours.has(r.country)) continue;
+      return true;
+    }
   }
   return false;
 }
@@ -160,8 +171,17 @@ export const looksLikePack = (title: string): boolean => PACK_RX.test(title) && 
 /** a TV release (episode or season pack): never the answer to a movie query (9 Dec live: an indexer returned "Reactions.2022.S08E08" for Wicked's ID) */
 export const looksLikeTv = (title: string): boolean => SE_RX.test(title) || PACK_RX.test(title);
 
+const NUM_WORDS: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', eleven: '11', twelve: '12', thirteen: '13' };
+const ROMAN: Record<string, string> = { ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10', xi: '11', xii: '12' };
 const normName = (x: string): string =>
   x.replace(/&amp;/gi, '&').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/['\u2019`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^the /, '');
+/**
+ * the comparison form of a name (both sides): sequel numbers as digits whatever the spelling (Part Two / Part 2 / Part II, Gladiator II /
+ * Gladiator 2, Ocean's Eleven / Oceans 11; "part i" = part 1, a bare "i" stays a word), and no "and" (Deadpool & Wolverine is posted as
+ * Deadpool.Wolverine too). Applied to both sides, so a title is never confused with one that differs in more than these spellings.
+ */
+const canon = (x: string): string =>
+  ` ${x} `.replace(/ part i(?= )/g, ' part 1').replace(/ ([a-z]+)(?= )/g, (m, w: string) => (NUM_WORDS[w] ? ` ${NUM_WORDS[w]}` : ROMAN[w] ? ` ${ROMAN[w]}` : m)).replace(/ and(?= )/g, '').replace(/\s+/g, ' ').trim();
 /**
  * does this release name belong to that film? The words before the release's year must be one of the film's names, and that year within one of
  * the film's. 10 Dec 2026: NZBgeek answered Deadpool & Wolverine's ID query with the plain feed of recent posts (other films, Brazilian TV), so an
@@ -169,18 +189,25 @@ const normName = (x: string): string =>
  */
 export function movieTitleMatches(release: string, names: string[], year?: number): boolean {
   const t = ` ${normName(release)} `;
-  const want = [...new Set(names.map(normName).filter(Boolean))];
+  const full = names.map(normName).filter(Boolean);
+  const want = [...new Set(full.map(canon))];
   if (!want.length) return true;
+  // the part before a colon ("Furiosa: A Mad Max Saga" is posted as Furiosa.2024): only with the film's exact year, and never a bare
+  // franchise word that names an earlier film of another year (Dune: Part Two's "Dune" needs 2024; Dune 2021 is dropped by the year)
+  const short = [...new Set(names.map((n) => (/[:\u2013\u2014]| - /.test(n) ? canon(normName(n.split(/[:\u2013\u2014]| - /)[0])) : '')).filter((n) => n.length >= 3))];
   const years = [...t.matchAll(/ ((?:19|20)\d{2})(?= )/g)];
   for (const m of years) {
     const y = Number(m[1]);
     if (year && Math.abs(y - year) > 1) continue;
-    const head = t.slice(0, m.index).trim().replace(/^the /, '');
+    const head = canon(t.slice(0, m.index).trim().replace(/^the /, ''));
     if (want.includes(head)) return true;
+    if (year && y === year && short.includes(head)) return true;
+    // the first film of a two-part story posted with its part number (Wicked.Part.I.2024): only with its exact year
+    if (year && y === year && / part 1$/.test(head) && want.includes(head.replace(/ part 1$/, ''))) return true;
   }
   if (!years.length || !year) {
     const tag = / (2160p|1080p|720p|480p|4k|uhd|web ?dl|webrip|bluray|bdrip|remux|hdtv|dvdrip)\b/.exec(t);
-    if (tag && want.includes(t.slice(0, tag.index).trim().replace(/^the /, ''))) return true;
+    if (tag && want.includes(canon(t.slice(0, tag.index).trim().replace(/^the /, '')))) return true;
   }
   return false;
 }
