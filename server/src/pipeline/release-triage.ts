@@ -3,8 +3,9 @@
 // Before a release is handed to the arr (and from there to AltMount, which learns about a dead one only by failing for 3-8 s, after which
 // Sonarr waits out a 5 s debounce and starts a complete new search), the BFF asks the usenet provider itself whether the release is there:
 //   1. take the top N candidates of the interactive search that are not known dead (verdict cache first),
-//   2. per candidate: fetch the NZB once, read the message-ids of the MAIN files, sample 3-7 articles per file (first 3, last 2, random
-//      middle ones; at most 64 ids in all, the same shape as AltMount's own fast-fail), STAT them pipelined on a persistent pool,
+//   2. per candidate: fetch the NZB once, read the message-ids of the MAIN files, sample the main video along its whole length (first 3,
+//      last 2, one per stretch between: 24 in all), 3 per other file, a RAR / split / obfuscated set across every volume; at most 64 ids in
+//      all. STAT them pipelined on a persistent pool,
 //   3. verdict: dead   a sampled article of the main video is missing (430 / 423), the NZB declares a gap (subject "1/470", 469 segments listed),
 //                      or an executable payload (archive-only releases are sampled across every volume: AltMount 0.4 imports RAR sets)
 //               healthy every sampled article answered
@@ -119,7 +120,11 @@ export interface TriageResult {
 
 // ---------------------------------------------------------------- sampling (pure)
 
-const ARCHIVE_RX = /\.(rar|r\d{2,3}|part\d+\.rar|7z(\.\d+)?|zip|z\d{2})$/i;
+// '.001'-style split volumes count too: the blocklist prober (nntp-prober.ts) already calls such a set an archive, triage did not, so the
+// set was judged on 7 articles of its biggest volume (11 Dec 2026: a Clayface set passed triage while 2160 of its 27677 segments were gone)
+const ARCHIVE_RX = /\.(rar|r\d{2,3}|part\d+\.rar|7z(\.\d+)?|zip|z\d{2}|\d{3})$/i;
+/** articles sampled from a plain video's main file: first 3, last 2, the rest one per stretch of the middle */
+export const PRIMARY_SAMPLE = 24;
 const VIDEO_RX = /\.(mkv|mp4|avi|ts|m4v|mov|wmv|mpe?g|m2ts)$/i;
 
 /** segments the NZB subject says the file has ("(1/470)") */
@@ -160,7 +165,7 @@ export interface Sample {
   archiveSet?: boolean;
 }
 
-/** first 3, last 2, random middle ones: 3-7 per file, 64 ids at most over all files (the primary file keeps its full sample) */
+/** the main video: first 3, last 2 and one per stretch between (PRIMARY_SAMPLE in all); other main files 3 each; 64 ids at most over all files */
 export function sampleNzb(nzb: Nzb, o: { maxIds?: number; rand?: () => number; rejectArchives?: boolean } = {}): Sample {
   const rand = o.rand ?? Math.random;
   const maxIds = o.maxIds ?? 64;
@@ -187,17 +192,24 @@ export function sampleNzb(nzb: Nzb, o: { maxIds?: number; rand?: () => number; r
     const idx = new Set<number>();
     for (let i = 0; i < Math.min(3, per - 1); i++) idx.add(i);
     for (let i = 1; i <= 2 && idx.size < per; i++) idx.add(n - i);
-    // random middle ones; a collision steps on to the next free slot so the sample always reaches `per`
-    for (let guard = 0; idx.size < per && guard < 200; guard++) {
-      let i = 1 + Math.floor(rand() * (n - 2));
-      for (let k = 0; k < n && idx.has(i); k++) i = i + 1 >= n - 1 ? 1 : i + 1;
+    // the middle is cut into equal stretches and one article is taken at random inside each: a missing block longer than one stretch is
+    // always hit (purely random picks could all land beside it). A collision steps on to the next free slot so the sample reaches `per`
+    const lo = Math.min(3, n - 1);
+    const hi = Math.max(lo + 1, n - 2);
+    const left = per - idx.size;
+    for (let k = 0; k < left; k++) {
+      const a = lo + Math.floor(((hi - lo) * k) / left);
+      const b = Math.max(a + 1, lo + Math.floor(((hi - lo) * (k + 1)) / left));
+      let i = Math.min(n - 1, a + Math.floor(rand() * (b - a)));
+      for (let g = 0; g < n && idx.has(i); g++) i = i + 1 >= n ? 0 : i + 1;
       idx.add(i);
     }
     return [...idx].sort((a, b) => a - b).map((i) => f.segments[i]!.id);
   };
-  // a RAR / 7z set (AltMount 0.4 imports these): one missing article in ANY volume dooms the whole set there, so every volume's sample
-  // decides. The id cap is spread over the volumes (the first article of each, then random ones), the big ones first
-  if (!videos.length && main.some((f) => ARCHIVE_RX.test(f.name))) {
+  // a RAR / 7z / split set (AltMount 0.4 imports these): one missing article in ANY volume dooms the whole set there, so every volume's
+  // sample decides. The id cap is spread over the volumes (the first article of each, then random ones), the big ones first. Several main
+  // files and no video among them is treated the same way: a set with obfuscated names, which AltMount unpacks like any other
+  if (!videos.length && (main.some((f) => ARCHIVE_RX.test(f.name)) || main.length > 1)) {
     const vols = main.filter((f) => ARCHIVE_RX.test(f.name) || !/\.(nfo|sfv|txt|jpe?g|png|srt|sub|idx)$/i.test(f.name));
     const ids: string[] = [];
     const seen = new Set<string>();
@@ -211,7 +223,7 @@ export function sampleNzb(nzb: Nzb, o: { maxIds?: number; rand?: () => number; r
     return { ids, primary, primaryIds: new Set(ids), archiveSet: true };
   }
   const others = main.filter((f) => f !== primary);
-  const primaryIds = pick(primary, 7);
+  const primaryIds = pick(primary, Math.min(PRIMARY_SAMPLE, maxIds));
   const ids = [...primaryIds];
   // other main files (a sample clip, a second part) only get a small look and never decide the verdict; the id cap bounds a season pack
   for (const f of others) {

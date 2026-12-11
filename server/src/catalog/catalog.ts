@@ -74,9 +74,9 @@ import { span } from '../trace';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from '../pipeline/episodeget';
 import { ArrTruth, type TruthIndex } from '../arr/arrtruth';
 import { isUnreleased, tmdbUnreleased, unreleasedFrom } from '../../../shared/release-gate';
-import { Researcher, researchConfigFromEnv } from '../pipeline/research';
+import { Researcher, queueRowFailed, researchConfigFromEnv } from '../pipeline/research';
 import { Coalescer } from '../pipeline/prepare-gate';
-import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv, type PrefilterRequest } from '../pipeline/release-prefilter';
+import { DeadReleaseMemory, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFromEnv, type PrefilterRequest } from '../pipeline/release-prefilter';
 import { GrabFollower, followConfigFromEnv } from '../pipeline/grab-follow';
 import { NotFoundBook, ladderConfigFromEnv } from '../pipeline/search-ladder';
 import { AltMountQueue } from '../pipeline/altmount-queue';
@@ -450,7 +450,12 @@ export class LiveCatalog {
       this.notFound = new NotFoundBook(ladderConfigFromEnv(), { load: () => (st.kvPrune('not-found', Date.now() - 86_400_000), st.kvAll('not-found')), save: (k, v, at) => st.kvPut('not-found', k, v, at), remove: (k) => void st.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('not-found', k) });
       this.prefilter.attach({ notFound: this.notFound });
       // a copy that fails while someone waits: the next live copy is grabbed at once (grab-follow.ts), not after the 10 min re-search
-      this.follower = new GrabFollower(followConfigFromEnv(), { fetchImpl, audit: st.audit, retry: (t) => this.prefilter.failover(t.key), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})) });
+      this.follower = new GrabFollower(followConfigFromEnv(), { fetchImpl, audit: st.audit, retry: (t) => this.prefilter.failover(t.key),
+        // the follow ran out with nothing on its way: say so instead of "Searching" for good, and let the not-found schedule (2 min, 10 min, 1 h,
+        // then the takedown watch) keep looking. A record the retry's own search made (indexers down, taken down) is kept; every allowed copy
+        // failing in a row is a takedown (11 Dec 2026, Clayface: four copies failed and the title sat in "Searching indexers")
+        onGiveUp: (t, why) => { if (!this.notFound.get(t.key)) this.notFound.note(t.key, why === 'exhausted' ? [TAKEN_DOWN_RUNG] : []); },
+        log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})) });
     }
     {
       const wc = altMountWatchConfigFromEnv();
@@ -463,6 +468,21 @@ export class LiveCatalog {
     this.truth.onChange = (keys) => this.onTruthChange(keys);
     this.wanted = new WantedList({ load: () => (this.state.kvPrune('wanted', Date.now() - 200 * 86_400_000), this.state.kvAll('wanted')), save: (k, v, at) => this.state.kvPut('wanted', k, v, at) });
     this.researcher = new Researcher(researchConfigFromEnv(process.env, cfg.keepTag.radarr, cfg.keepTag.sonarr), fetchImpl, Date.now, { load: () => (this.state.kvPrune('research', Date.now() - 2 * 86_400_000), this.state.kvAll('research')), save: (k, v, at) => this.state.kvPut('research', k, v, at) }, undefined, this.wanted);
+    // a re-search of a film goes through the app's checked pick + failover, not Radarr's unchecked MoviesSearch (when the app owns film search)
+    if (appOwnsMovieSearch()) this.researcher.movieSearch = (tmdbId) => this.prefilterMovie(tmdbId, `tmdb-movie-${tmdbId}|now|`, false);
+    // episodes the same way, one at a time: the checked pick for each (Sonarr's own search only where it did not handle it), then the
+    // follower, so a copy that fails is replaced by the next live one with nobody watching the page
+    this.researcher.episodeSearch = async (seriesId, episodeIds) => {
+      const e = cfg.keepTag.sonarr;
+      if (!e) return;
+      // a few at a time: each checked pick costs indexer queries and a health check; the rest come on the next round
+      for (const id of episodeIds.slice(0, 3)) {
+        const r = await this.episodes.researchEpisode(seriesId, id, (tmdb, season, episode) => (tmdb ? `tmdb-tv-${tmdb}|now|tmdbep-${tmdb}-${season}-${episode}` : undefined)).catch(() => undefined);
+        if (!r?.searched) continue;
+        this.state.audit.add({ actor: 'system', action: 'research.episode', target: r.noteKey ?? `sonarr:${seriesId}:${id}`, ok: !!r.prefilter?.handled, detail: { via: r.prefilter?.handled ? 'checked-pick' : 'sonarr-search', ...(r.prefilter ? { action: r.prefilter.action, reason: r.prefilter.reason } : {}) } });
+        if (r.noteKey) void this.follower.follow({ key: r.noteKey, kind: 'sonarr', e, itemId: id, label: r.noteKey }, Date.now() - 60_000);
+      }
+    };
     this.researcher.start();
     this.findable = new Findable(process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, fetchImpl, 8, Date.now, { load: () => (this.state.kvPrune('findable', Date.now() - 3 * 86_400_000), this.state.kvAll('findable')), save: (k, v, at) => this.state.kvPut('findable', k, v, at) });
     // a movie pressed Play on before it is out: the availability filter must not cache "unavailable" for it (findable.ts markUnreleased)
@@ -2444,8 +2464,12 @@ export class LiveCatalog {
         const arr = await this.radarrMovieState(pid.tmdbId).catch(() => 'unknown' as const);
         // not in Radarr at all: the Preparing poll's heal resets Seerr's stale record and asks again right away
         if (arr === 'missing') return this.status(s, titleId, true);
-        // un-monitored: monitored again and fetched (known-good release first) by the pre-filter, which starts no search for a monitored film here
+        // un-monitored: monitored again and fetched (known-good release first) by the pre-filter
         if (arr === 'unmonitored') void this.prefilterMovie(pid.tmdbId, `${titleId}|now|`, true, audioLang).catch(() => undefined);
+        // monitored, no file: since the app owns movie search (MOVIE_SEARCH_OWNER=app) and Radarr re-grabs nothing after a failure, nobody is
+        // searching it. Run the checked pick again (it returns at once if a download is already queued); its follower fails over to the next
+        // live copy (11 Dec 2026, Clayface: Play on a film asked for the day before started nothing after its copy failed)
+        else if (arr === 'wanted' && appOwnsMovieSearch()) void this.prefilterMovie(pid.tmdbId, `${titleId}|now|`, false, audioLang).catch(() => undefined);
       }
       this.recentAsks.set(`${pid.kind}:${pid.tmdbId}`, Date.now());
     }
@@ -2646,14 +2670,23 @@ export class LiveCatalog {
         this.state.audit.add({ actor: 'system', action: 'request.movie-remonitor', target: `movie:${tmdbId}`, ok: true, detail: { radarrId: m.id, repeat } });
         void this.truth.index(true).catch(() => null);
       }
-      const q = await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id });
-      if (q.records?.length) return;
       const searchFrom = Date.now();
       const req: PrefilterRequest = {
         kind: 'radarr', app: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ledgerScope: `tmdb:${tmdbId}`, noteKey, background: true, resolveKey: `movie:${tmdbId}`, ids: { tmdbId, imdbId: m.imdbId, title: m.title, year: m.year, alt: (m.alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean) },
         ...(audioLang ? { lang: { want: audioLang, original: m.originalLanguage?.name } } : {}),
         stillWanted: async () => !(await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id })).records?.length,
       };
+      const q = await arrCall<{ records?: Parameters<typeof queueRowFailed>[0][] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id });
+      // a row AltMount already failed is not "on its way": it would otherwise stop this search and leave the title in "Searching" for good
+      if (q.records?.some((r) => !queueRowFailed(r))) {
+        // a copy is already on its way (an earlier press, a re-search): nothing new is searched, but if that copy fails the next live one is
+        // grabbed at once instead of the title sitting in "Searching" until someone opens it again (11 Dec 2026, Clayface)
+        if (this.cancelGen.get(`movie:${tmdbId}`) === gen) {
+          this.prefilter.remember(req);
+          void this.follower.follow({ key: noteKey, kind: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}` }, searchFrom - 15_000);
+        }
+        return;
+      }
       const out = this.prefilter.enabled ? await this.prefilter.searchAndGrab(req) : { handled: false, action: 'skipped' as const, reason: 'RELEASE_PREFILTER=off' };
       // Seerr no longer makes Radarr search on add (MOVIE_SEARCH_OWNER=app): when our pick did not grab or hand off, Radarr's own search runs now,
       // so a film is never left unsearched (10 Dec 2026: Radarr's search-on-add kept beating the language-aware, checked pick: Frankenweenie in Spanish)

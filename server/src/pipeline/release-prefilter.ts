@@ -567,6 +567,13 @@ export class ReleasePrefilter {
     return this.reqs.get(noteKey);
   }
 
+  /** know a request without searching for it (a copy is already on its way): a failure of that copy can then fail over (failover / retry) */
+  remember(req: PrefilterRequest): void {
+    if (!req.noteKey) return;
+    this.reqs.set(req.noteKey, req);
+    if (this.reqs.size > 200) this.reqs.delete(this.reqs.keys().next().value as string);
+  }
+
   retry(noteKey: string): boolean {
     const req = this.reqs.get(noteKey);
     if (!req || this.retrying.has(noteKey)) return false;

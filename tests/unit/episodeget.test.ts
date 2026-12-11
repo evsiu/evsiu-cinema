@@ -4,7 +4,7 @@ import { EpisodeGetter, resolveEpisode, type SonarrEpisode } from '../../server/
 const E = { url: 'http://sonarr', apiKey: 'k' };
 const ep = (id: number, s: number, n: number, abs?: number, extra: Partial<SonarrEpisode> = {}): SonarrEpisode => ({ id, seriesId: 1, seasonNumber: s, episodeNumber: n, monitored: false, hasFile: false, absoluteEpisodeNumber: abs ?? null, ...extra });
 
-interface World { series: Record<string, unknown>[]; lookup: Record<string, unknown>[]; episodes: SonarrEpisode[] }
+interface World { series: Record<string, unknown>[]; lookup: Record<string, unknown>[]; episodes: SonarrEpisode[]; queue?: Record<string, unknown>[] }
 function fake(w: World) {
   const calls: string[] = [];
   const fetchImpl = (async (url: string, init?: RequestInit) => {
@@ -25,6 +25,9 @@ function fake(w: World) {
       w.series.push({ ...b, id: 1 });
       return j({ ...b, id: 1 });
     }
+    const oneEp = /^\/api\/v3\/episode\/(\d+)$/.exec(u.pathname);
+    if (oneEp && m === 'GET') return j(w.episodes.find((x) => x.id === Number(oneEp[1])) ?? {});
+    if (u.pathname === '/api/v3/queue') return j({ records: w.queue ?? [] });
     if (u.pathname === '/api/v3/qualityprofile') return j([{ id: 4, name: 'WEB-1080p' }]);
     if (u.pathname === '/api/v3/rootfolder') return j([{ path: '/tv' }]);
     if (u.pathname === '/api/v3/episode') {
@@ -114,5 +117,43 @@ describe('episode resolution: anime and foreign titles', () => {
     expect(a.get('abs:13')?.state).toBe('searching');
     const b = await fake({ series: [{ id: 1, tvdbId: 100, seriesType: 'standard' }], lookup: [], episodes: eps }).g.episodeStates(100);
     expect([...b.keys()].some((k) => k.startsWith('abs:'))).toBe(false);
+  });
+});
+
+describe('researchEpisode: the re-search of an episode stuck in Searching uses the checked pick (11 Dec 2026)', () => {
+  const PAST = '2026-01-01T00:00:00Z';
+  const world = (over: Partial<SonarrEpisode> = {}, queue: Record<string, unknown>[] = []): World => ({ series: [{ id: 1, tvdbId: 100, tmdbId: 1396, title: 'Breaking Bad', seriesType: 'standard' }], lookup: [], episodes: [ep(11, 1, 2, undefined, { monitored: true, airDateUtc: PAST, ...over })], queue });
+  const stub = (handled: boolean) => {
+    const seen: Record<string, unknown>[] = [];
+    return { seen, pf: { enabled: true, searchAndGrab: async (req: Record<string, unknown>) => (seen.push(req), { handled, action: handled ? 'grabbed' : 'fallback', reason: handled ? 'verified' : 'nothing usable' }) } };
+  };
+  const key = (tmdb: number | undefined, s: number, e: number) => `tmdb-tv-${tmdb}|now|tmdbep-${tmdb}-${s}-${e}`;
+
+  it('our pick grabs: no EpisodeSearch, the request carries the Preparing key so a failed copy can fail over', async () => {
+    const { g, calls } = fake(world());
+    const { pf, seen } = stub(true);
+    g.prefilter = pf as never;
+    const r = await g.researchEpisode(1, 11, key);
+    expect(r).toMatchObject({ searched: true, tmdbId: 1396, season: 1, episode: 2, noteKey: 'tmdb-tv-1396|now|tmdbep-1396-1-2' });
+    expect(seen[0]).toMatchObject({ kind: 'sonarr', itemId: 11, seriesId: 1, season: 1, episode: 2, noteKey: 'tmdb-tv-1396|now|tmdbep-1396-1-2' });
+    expect(calls.filter((c) => c.startsWith('POST /api/v3/command'))).toEqual([]);
+  });
+
+  it('our pick does not handle it: Sonarr\'s own search runs for that one episode', async () => {
+    const { g, calls } = fake(world());
+    g.prefilter = stub(false).pf as never;
+    expect((await g.researchEpisode(1, 11, key)).searched).toBe(true);
+    expect(calls.filter((c) => c.startsWith('POST /api/v3/command'))).toHaveLength(1);
+  });
+
+  it('nothing is searched for an episode that has its file, is not wanted, has not aired, or has a copy on its way', async () => {
+    for (const [w, why] of [[world({ hasFile: true }), 'has its file'], [world({ monitored: false }), 'not wanted'], [world({ airDateUtc: '2099-01-01T00:00:00Z' }), 'not aired yet'], [world({}, [{ episodeId: 11, seriesId: 1, status: 'downloading' }]), 'a copy is on its way']] as const) {
+      const { g, calls } = fake(w as World);
+      const { pf, seen } = stub(true);
+      g.prefilter = pf as never;
+      expect(await g.researchEpisode(1, 11, key)).toMatchObject({ searched: false, reason: why });
+      expect(seen).toHaveLength(0);
+      expect(calls.filter((c) => c.startsWith('POST'))).toEqual([]);
+    }
   });
 });

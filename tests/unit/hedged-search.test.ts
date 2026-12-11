@@ -264,7 +264,7 @@ describe('a film is found by name too, and only its own releases count (10 Dec 2
     expect(movieTitleMatches('Civil.War.2024.PROPER.UHD.BluRay.2160p', ['Civil War'], 2019)).toBe(false);
   });
 
-  it('a film without an IMDb id is also asked for by name; junk in any answer is dropped; with an IMDb id the ID query alone is asked', async () => {
+  it('a film is asked for by ID and by name; junk in any answer is dropped', async () => {
     w.addIndexer(1, 'NZBgeek');
     w.add(500, { title: 'Ant-Man.and.the.Wasp.Quantumania.2023.IMAX.2160p.DSNP.WEB-DL', indexerId: 1 });
     w.add(500, { title: 'A.Lenda.das.Nuvens.Rosadas.S01E03.2160p.IQ.WEB-DL', indexerId: 1 });
@@ -279,9 +279,17 @@ describe('a film is found by name too, and only its own releases count (10 Dec 2
     // HEDGE_MOVIE_TEXT=off: the ID query only (still filtered to the film's names)
     const off = new HedgedSearch(cfg({ movieText: false }), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
     expect((await off.search(q)).hits).toHaveLength(0);
-    // with an IMDb id: one query, the {ImdbId:} token
+    // with an IMDb id: the {ImdbId:} token AND the name, side by side
     w.prowlarrSearches.length = 0;
     await h.search(queryOf({ kind: 'radarr', ids: { tmdbId: 533535, imdbId: 'tt6263850', title: 'Deadpool & Wolverine', year: 2024 } })!);
-    expect(w.prowlarrSearches.map((x) => new URLSearchParams(x.query).get('query'))).toEqual(['{ImdbId:tt6263850}']);
+    expect(w.prowlarrSearches.map((x) => new URLSearchParams(x.query).get('query')).sort()).toEqual(['Deadpool & Wolverine 2024', '{ImdbId:tt6263850}']);
+  });
+
+  it('a brand-new film the indexer has not tagged with its IMDb id yet is still found by name (Clayface, 11 Dec 2026)', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(500, { title: 'Clayface.2026.2160p.AMZN.WEB-DL.DDP5.1.H.265-BiOMA', indexerId: 1, nameOnly: 'Clayface' });
+    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const r = await h.search(queryOf({ kind: 'radarr', ids: { tmdbId: 1400940, imdbId: 'tt34890576', title: 'Clayface', year: 2026 } })!);
+    expect(r.hits.map((x) => x.title)).toEqual(['Clayface.2026.2160p.AMZN.WEB-DL.DDP5.1.H.265-BiOMA']);
   });
 });

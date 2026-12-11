@@ -34,6 +34,15 @@ describe('Researcher', () => {
     expect(await r.movie(5)).toBe('searched');
     expect(searches(f.calls)).toEqual(['POST /api/v3/command {"name":"MoviesSearch","movieIds":[7]}', 'POST /api/v3/command {"name":"MoviesSearch","movieIds":[7]}']);
   });
+  it('with the app owning film search, a re-search runs the checked pick, never Radarr\'s unchecked MoviesSearch (Clayface, 11 Dec 2026)', async () => {
+    const f = fake();
+    const r = new Researcher(cfg, f.fetchImpl, () => 1_000_000);
+    const asked: [number, number][] = [];
+    r.movieSearch = async (tmdbId, arrId) => void asked.push([tmdbId, arrId]);
+    expect(await r.movie(5)).toBe('searched');
+    expect(asked).toEqual([[5, 7]]);
+    expect(searches(f.calls)).toEqual([]);
+  });
   it('stops after maxTries within the window and starts again after it', async () => {
     let t = 0;
     const f = fake();
@@ -81,6 +90,15 @@ describe('Researcher', () => {
     expect(await r.episodes(3, [1, 2, 3, 4, 5, 6, 7])).toBe('searched');
     expect(searches(f.calls)).toEqual(['POST /api/v3/command {"name":"EpisodeSearch","episodeIds":[1,2,3,4,5]}']);
     expect(await r.episodes(3, [])).toBe('not-wanted');
+  });
+  it('episodes with the checked-pick hook set: the hook gets the series and ids, Sonarr gets no unchecked EpisodeSearch (11 Dec 2026)', async () => {
+    const f = fake();
+    const r = new Researcher(cfg, f.fetchImpl);
+    const asked: [number, number[]][] = [];
+    r.episodeSearch = async (sid, ids) => void asked.push([sid, ids]);
+    expect(await r.episodes(3, [4, 2, 9])).toBe('searched');
+    expect(asked).toEqual([[3, [4, 2, 9]]]);
+    expect(searches(f.calls)).toEqual([]);
   });
   it('is off without an arr', async () => {
     expect(await new Researcher({ ...cfg, radarr: undefined }, fake().fetchImpl).movie(1)).toBe('off');

@@ -1,7 +1,7 @@
 // Pre-grab NNTP triage (server/src/pipeline/release-triage.ts) against a real TCP NNTP fake and fake indexer/arr servers.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ReleasePrefilter, DeadReleaseMemory, prefilterConfigFromEnv } from '../../server/src/pipeline/release-prefilter';
-import { CandidateBook, VerdictCache, declaredParts, sampleNzb, subjectBytes, triageConfigFromEnv, titleRes, triageSig } from '../../server/src/pipeline/release-triage';
+import { CandidateBook, PRIMARY_SAMPLE, VerdictCache, declaredParts, sampleNzb, subjectBytes, triageConfigFromEnv, titleRes, triageSig } from '../../server/src/pipeline/release-triage';
 import { parseNzb } from '../../server/src/usenet/nzb';
 import { buildNzb } from './nntp-fakes';
 import { checkArrRequest } from '../contract/arr-spec';
@@ -21,15 +21,32 @@ const build = (over: Parameters<World['triage']>[0] = {}) => {
 };
 
 describe('sampleNzb (pure)', () => {
-  it('samples first 3, last 2 and random middle ones: 3-7 per file, none for par2', () => {
-    const b = buildNzb('a', [{ name: 'Show.S01E01.mkv', segments: 100 }, { name: 'x.par2', segments: 3, par2: true }]);
+  it('samples the main video along its whole length: first 3, last 2, one per stretch between; none for par2', () => {
+    const b = buildNzb('a', [{ name: 'Show.S01E01.mkv', segments: 1000 }, { name: 'x.par2', segments: 3, par2: true }]);
     const s = sampleNzb(parseNzb(b.xml), { rand: () => 0.5 });
-    expect(s.ids.length).toBe(7);
+    expect(s.ids.length).toBe(PRIMARY_SAMPLE);
     const ids = b.ids['Show.S01E01.mkv']!;
     expect(s.ids.slice(0, 3)).toEqual(ids.slice(0, 3));
-    expect(s.ids).toContain(ids[99]);
-    expect(s.ids).toContain(ids[98]);
+    expect(s.ids).toContain(ids[999]);
+    expect(s.ids).toContain(ids[998]);
     expect(s.ids.every((i) => !i.includes('par2'))).toBe(true);
+    // a missing block of 11 % of the file, anywhere, is always hit whatever the random draw (two picks are never more than two stretches
+    // apart); 7 random picks missed such holes (11 Dec 2026, Clayface: a copy with 7.8 % of its segments gone passed)
+    for (const r of [0, 0.3, 0.999]) {
+      const pos = new Set(sampleNzb(parseNzb(b.xml), { rand: () => r }).ids.map((id) => ids.indexOf(id)));
+      for (let start = 0; start + 110 <= 1000; start += 5) expect([...pos].some((p) => p >= start && p < start + 110), `block at ${start}, rand ${r}`).toBe(true);
+    }
+  });
+  it('.001 split volumes and several obfuscated files without a video are a set: every volume sampled, every article decides', () => {
+    const split = sampleNzb(parseNzb(buildNzb('sp', Array.from({ length: 40 }, (_, i) => ({ name: `Clayface.2026.2160p.mkv.${String(i + 1).padStart(3, '0')}`, segments: 60 }))).xml), { maxIds: 64 });
+    expect(split.archiveSet).toBe(true);
+    expect(split.ids.length).toBe(64);
+    const obf = sampleNzb(parseNzb(buildNzb('ob', Array.from({ length: 12 }, (_, i) => ({ name: `a8f3c${i}9e1d`, segments: 60 }))).xml), { maxIds: 64 });
+    expect(obf.archiveSet).toBe(true);
+    // one file with no extension is still a single video-like file, sampled along its length
+    const one = sampleNzb(parseNzb(buildNzb('o1', [{ name: 'a8f3c9e1d', segments: 500 }]).xml));
+    expect(one.archiveSet).toBeUndefined();
+    expect(one.ids.length).toBe(PRIMARY_SAMPLE);
   });
   it('small files are fully sampled; the id cap holds over a pack', () => {
     const small = sampleNzb(parseNzb(buildNzb('b', [{ name: 'a.mkv', segments: 4 }]).xml));

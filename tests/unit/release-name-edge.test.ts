@@ -1,0 +1,142 @@
+// Release-name edge cases (11 Dec 2026, Edison: "search always correct every time"): a film's own copies are kept, other films are not.
+import { describe, expect, it } from 'vitest';
+import { movieTitleMatches, seriesNameMatches, titleMatchesEpisode } from '../../server/src/pipeline/hedged-search';
+
+const keep: [string, string[], number, string][] = [
+  ['Spider-Man: Across the Spider-Verse', [], 2023, 'Spider-Man.Across.the.Spider-Verse.2023.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX'],
+  ['Mission: Impossible - Dead Reckoning Part One', [], 2023, 'Mission.Impossible.Dead.Reckoning.Part.One.2023.2160p.AMZN.WEB-DL'],
+  ['Mission: Impossible – Dead Reckoning Part One', [], 2023, 'Mission.Impossible.-.Dead.Reckoning.Part.One.2023.1080p.BluRay'],
+  ['Deadpool & Wolverine', [], 2024, 'Deadpool.and.Wolverine.2024.2160p.WEB-DL'],
+  ['Deadpool & Wolverine', [], 2024, 'Deadpool.&.Wolverine.2024.2160p.WEB-DL'],
+  ['Deadpool & Wolverine', [], 2024, 'Deadpool.Wolverine.2024.2160p.WEB-DL'],
+  ['WALL·E', [], 2008, 'WALL-E.2008.2160p.UHD.BluRay.x265'],
+  ['WALL·E', [], 2008, 'WALL.E.2008.1080p.BluRay'],
+  ['Amélie', ['Le Fabuleux Destin d\'Amélie Poulain'], 2001, 'Amelie.2001.1080p.BluRay'],
+  ['Se7en', ['Seven'], 1995, 'Se7en.1995.REMASTERED.2160p.UHD.BluRay'],
+  ['Se7en', ['Seven'], 1995, 'Seven.1995.1080p.BluRay'],
+  ['Alien³', ['Alien 3'], 1992, 'Alien.3.1992.Special.Edition.2160p.UHD.BluRay'],
+  ['Mr. & Mrs. Smith', [], 2005, 'Mr.and.Mrs.Smith.2005.1080p.BluRay'],
+  ['Mr. & Mrs. Smith', [], 2005, 'Mr.&.Mrs.Smith.2005.1080p.BluRay'],
+  ['The Lord of the Rings: The Fellowship of the Ring', [], 2001, 'The.Lord.of.the.Rings.The.Fellowship.of.the.Ring.2001.EXTENDED.2160p.UHD.BluRay'],
+  ['2001: A Space Odyssey', [], 1968, '2001.A.Space.Odyssey.1968.2160p.UHD.BluRay'],
+  ['1917', [], 2019, '1917.2019.2160p.UHD.BluRay.x265'],
+  ['Blade Runner 2049', [], 2017, 'Blade.Runner.2049.2017.2160p.UHD.BluRay'],
+  ['The Matrix', [], 1999, 'The.Matrix.1999.2160p.UHD.BluRay'],
+  ['The Matrix', [], 1999, 'Matrix.1999.1080p.BluRay'],
+  ['Schindler\'s List', [], 1993, 'Schindlers.List.1993.2160p.UHD.BluRay'],
+  ['Don\'t Look Up', [], 2021, 'Dont.Look.Up.2021.2160p.NF.WEB-DL'],
+  ['Star Wars', ['Star Wars: Episode IV - A New Hope'], 1977, 'Star.Wars.Episode.IV.A.New.Hope.1977.2160p.UHD.BluRay'],
+  ['Star Wars', ['Star Wars: Episode IV - A New Hope'], 1977, 'Star.Wars.1977.Despecialized.1080p'],
+  ['Clayface', [], 2026, 'Clayface.2026.2160p.MA.WEB-DL.DDP5.1.Atmos.H.265-Kitsune'],
+  ['Clayface', [], 2026, 'Clayface (2026) 2160p WEB-DL HDR'],
+  ['Oppenheimer', [], 2023, 'Oppenheimer.2023.IMAX.2160p.UHD.BluRay'],
+  ['Dune: Part Two', [], 2024, 'Dune.Part.Two.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.H.265-FLUX'],
+  ['Dune: Part Two', [], 2024, 'Dune.Part.2.2024.2160p.WEB-DL'],
+  ['Dune: Part Two', [], 2024, 'Dune.Part.II.2024.2160p.WEB-DL'],
+  ['Wicked', [], 2024, 'Wicked.Part.I.2024.2160p.WEB-DL'],
+  ['Gladiator II', [], 2024, 'Gladiator.II.2024.2160p.WEB-DL'],
+  ['Gladiator II', [], 2024, 'Gladiator.2.2024.2160p.WEB-DL'],
+  ['Inside Out 2', [], 2024, 'Inside.Out.2.2024.2160p.WEB-DL'],
+  ['Inside Out 2', [], 2024, 'Inside.Out.II.2024.2160p.WEB-DL'],
+  ['Pokémon: Detective Pikachu', [], 2019, 'Pokemon.Detective.Pikachu.2019.2160p.UHD.BluRay'],
+  ['Crouching Tiger, Hidden Dragon', ['Wo hu cang long'], 2000, 'Crouching.Tiger.Hidden.Dragon.2000.1080p.BluRay'],
+  ['Parasite', ['Gisaengchung'], 2019, 'Parasite.2019.KOREAN.2160p.UHD.BluRay'],
+  ['Spirited Away', ['Sen to Chihiro no Kamikakushi'], 2001, 'Spirited.Away.2001.JAPANESE.1080p.BluRay'],
+  ['Everything Everywhere All at Once', [], 2022, 'Everything.Everywhere.All.At.Once.2022.2160p.UHD.BluRay'],
+  ['Avatar: The Way of Water', [], 2022, 'Avatar.The.Way.of.Water.2022.2160p.WEB-DL'],
+  ['Joker: Folie à Deux', [], 2024, 'Joker.Folie.a.Deux.2024.2160p.WEB-DL'],
+  ['Kingdom of the Planet of the Apes', [], 2024, 'Kingdom.of.the.Planet.of.the.Apes.2024.2160p.WEB-DL'],
+  ['Venom: The Last Dance', [], 2024, 'Venom.The.Last.Dance.2024.2160p.WEB-DL'],
+  ['A Quiet Place: Day One', [], 2024, 'A.Quiet.Place.Day.One.2024.2160p.WEB-DL'],
+  ['Furiosa: A Mad Max Saga', [], 2024, 'Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL'],
+  ['Furiosa: A Mad Max Saga', [], 2024, 'Furiosa.2024.2160p.WEB-DL'],
+  ['The Fall Guy', [], 2024, 'The.Fall.Guy.2024.EXTENDED.2160p.WEB-DL'],
+  ['Thunderbolts*', [], 2025, 'Thunderbolts.2025.2160p.WEB-DL'],
+  ['M3GAN 2.0', [], 2025, 'M3GAN.2.0.2025.2160p.WEB-DL'],
+  ['F1', ['F1 The Movie'], 2025, 'F1.The.Movie.2025.2160p.WEB-DL'],
+  ['F1', ['F1 The Movie'], 2025, 'F1.2025.2160p.WEB-DL'],
+  ['Mission: Impossible - The Final Reckoning', [], 2025, 'Mission.Impossible.The.Final.Reckoning.2025.2160p.WEB-DL'],
+  ['Superman', [], 2025, 'Superman.2025.2160p.WEB-DL'],
+  ['Night of the Living Dead', [], 1968, 'Night.of.the.Living.Dead.1968.1080p.BluRay'],
+  ['It', [], 2017, 'It.2017.2160p.UHD.BluRay'],
+  ['Up', [], 2009, 'Up.2009.2160p.UHD.BluRay'],
+  ['Nosferatu', [], 2024, 'Nosferatu.2024.Extended.2160p.UHD.BluRay'],
+  ['Conclave', [], 2024, 'Conclave.2024.2160p.UHD.BluRay.x265-SURCODE'],
+  ['Anora', [], 2024, 'Anora.2024.2160p.WEB-DL'],
+  ['The Substance', [], 2024, 'The.Substance.2024.iTA-ENG.Bluray.2160p.HEVC.HDR.x265-CYBER'],
+  ['Wallace & Gromit: Vengeance Most Fowl', [], 2024, 'Wallace.and.Gromit.Vengeance.Most.Fowl.2024.2160p.WEB-DL'],
+  ['Beetlejuice Beetlejuice', [], 2024, 'Beetlejuice.Beetlejuice.2024.2160p.WEB-DL'],
+  ['Alien: Romulus', [], 2024, 'Alien.Romulus.2024.2160p.WEB-DL'],
+  ['Kraven the Hunter', [], 2024, 'Kraven.The.Hunter.2024.2160p.WEB-DL'],
+  ['Mufasa: The Lion King', [], 2024, 'Mufasa.The.Lion.King.2024.2160p.WEB-DL'],
+  ['Moana 2', [], 2024, 'Moana.2.2024.2160p.WEB-DL'],
+  ['Spider-Man: Into the Spider-Verse', [], 2018, 'Spider-Man.Into.The.Spider-Verse.2018.2160p.UHD.BluRay'],
+  ['Spider-Man: Into the Spider-Verse', [], 2018, 'Spider.Man.Into.the.Spider.Verse.2018.1080p'],
+  ['The Lord of the Rings: The Return of the King', [], 2003, 'The.Lord.of.the.Rings.The.Return.of.the.King.2003.EXTENDED.REMASTERED.2160p'],
+  ['Harry Potter and the Philosopher\'s Stone', ['Harry Potter and the Sorcerer\'s Stone'], 2001, 'Harry.Potter.and.the.Sorcerers.Stone.2001.2160p.UHD.BluRay'],
+  ['Fantastic Mr. Fox', [], 2009, 'Fantastic.Mr.Fox.2009.1080p.BluRay'],
+  ['Monsters, Inc.', [], 2001, 'Monsters.Inc.2001.2160p.UHD.BluRay'],
+  ['Ocean\'s Eleven', [], 2001, 'Oceans.Eleven.2001.2160p.UHD.BluRay'],
+  ['Ocean\'s Eleven', [], 2001, 'Oceans.11.2001.1080p.BluRay'],
+  ['Terrifier 3', [], 2024, 'Terrifier.3.2024.2160p.WEB-DL'],
+  ['Shōgun', [], 1980, 'Shogun.1980.1080p.BluRay'],
+  ['Léon: The Professional', ['Leon', 'Léon'], 1994, 'Leon.The.Professional.1994.Extended.2160p.UHD.BluRay'],
+  ['Léon: The Professional', ['Leon', 'Léon'], 1994, 'Leon.1994.2160p.UHD.BluRay'],
+];
+const drop: [string, string[], number, string][] = [
+  ['Superman', [], 2025, 'Superman.Returns.2006.1080p.BluRay'],
+  ['Superman', [], 2025, 'Superman.1978.2160p.UHD.BluRay'],
+  ['Dune: Part Two', [], 2024, 'Dune.2021.2160p.WEB-DL'],
+  ['Nosferatu', [], 2024, 'Nosferatu.1922.1080p.BluRay'],
+  ['Alien', [], 1979, 'Alien.Romulus.2024.2160p.WEB-DL'],
+  ['It', [], 2017, 'It.Chapter.Two.2019.2160p'],
+  ['Up', [], 2009, 'Upgrade.2018.2160p'],
+  ['The Matrix', [], 1999, 'The.Matrix.Resurrections.2021.2160p'],
+  ['Wicked', [], 2024, 'Wicked.For.Good.2025.2160p'],
+  ['Clayface', [], 2026, 'Batman.Clayface.2026.2160p'],
+  ['Inside Out 2', [], 2024, 'Inside.Out.2015.2160p.UHD.BluRay'],
+  ['Joker', [], 2019, 'Joker.Folie.a.Deux.2024.2160p'],
+];
+
+describe('movieTitleMatches: a film\'s own copies', () => {
+  for (const [title, alt, year, rel] of keep) it(`${title} (${year}) keeps ${rel}`, () => expect(movieTitleMatches(rel, [title, ...alt], year)).toBe(true));
+});
+describe('movieTitleMatches: other films are dropped', () => {
+  for (const [title, alt, year, rel] of drop) it(`${title} (${year}) drops ${rel}`, () => expect(movieTitleMatches(rel, [title, ...alt], year)).toBe(false));
+});
+
+const showKeep: [string[], number, number, string][] = [
+  [['The Office', 'The Office (US)'], 2, 1, 'The.Office.US.S02E01.1080p.WEB-DL'],
+  [['Doctor Who', 'Doctor Who (2005)'], 1, 1, 'Doctor.Who.2005.S01E01.1080p.BluRay'],
+  [['Shōgun'], 1, 1, 'Shogun.2024.S01E01.2160p.DSNP.WEB-DL'],
+  [["Marvel's Daredevil", 'Daredevil'], 1, 1, 'Marvels.Daredevil.S01E01.2160p.NF.WEB-DL'],
+  [['Daredevil: Born Again'], 1, 1, 'Daredevil.Born.Again.S01E01.2160p.DSNP.WEB-DL'],
+  [["Grey's Anatomy"], 21, 1, 'Greys.Anatomy.S21E01.1080p.WEB'],
+  [['S.W.A.T.'], 8, 1, 'S.W.A.T.2017.S08E01.1080p.WEB'],
+  [['9-1-1'], 8, 1, '9-1-1.S08E01.1080p.WEB'],
+  [['Mr. Robot'], 1, 1, 'Mr.Robot.S01E01.2160p.AMZN.WEB-DL'],
+  [['House of the Dragon'], 2, 1, 'House.of.the.Dragon.S02E01.2160p.MAX.WEB-DL'],
+  [['The Last of Us'], 2, 1, 'The.Last.of.Us.S02E01.2160p.MAX.WEB-DL'],
+  [['Slow Horses'], 1, 1, 'Slow.Horses.S01E01.2160p.ATVP.WEB-DL'],
+  [['Law & Order: Special Victims Unit', 'Law & Order: SVU'], 26, 1, 'Law.and.Order.SVU.S26E01.1080p.WEB'],
+  [['Stranger Things'], 4, 1, 'Stranger.Things.S04E01E02.2160p.NF.WEB-DL'],
+  [['The Bear'], 1, 2, 'The.Bear.S01E02.2160p.DSNP.WEB-DL'],
+  [['Only Murders in the Building'], 4, 1, 'Only.Murders.in.the.Building.S04E01.2160p.DSNP.WEB-DL'],
+  [['Percy Jackson and the Olympians'], 1, 1, 'Percy.Jackson.and.the.Olympians.S01E01.2160p.DSNP.WEB-DL'],
+  [['Percy Jackson and the Olympians'], 1, 1, 'Percy.Jackson.And.The.Olympians.S01E01.2160p.DSNP.WEB-DL'],
+  [['Avatar: The Last Airbender'], 1, 1, 'Avatar.The.Last.Airbender.2024.S01E01.2160p.NF.WEB-DL'],
+  [['Avatar: The Last Airbender'], 1, 1, 'Avatar.The.Last.Airbender.S01E01.1080p.BluRay'],
+];
+const showDrop: [string[], number, number, string][] = [
+  [['Daredevil'], 1, 1, 'Daredevil.Born.Again.S01E01.2160p.DSNP.WEB-DL'],
+  [['The Office', 'The Office (US)'], 2, 1, 'The.Office.UK.S02E01.1080p'],
+  [['Severance'], 1, 1, 'Zapheap.S01E01.1080p.WEB'],
+  [['House of the Dragon'], 2, 1, 'House.of.Cards.S02E01.1080p'],
+];
+describe('episodes: the show\'s own copies', () => {
+  for (const [names, se, ep, rel] of showKeep) it(`${names[0]} S${se}E${ep} keeps ${rel}`, () => {
+    expect(titleMatchesEpisode(rel, se, ep)).toBe(true);
+    expect(seriesNameMatches(rel, names)).toBe(true);
+  });
+  for (const [names, , , rel] of showDrop) it(`${names[0]} drops ${rel}`, () => expect(seriesNameMatches(rel, names)).toBe(false));
+});

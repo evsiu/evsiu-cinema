@@ -84,6 +84,17 @@ export class Researcher {
   private unreleased = new Map<string, { at: number; date?: string }>();
   private timer?: NodeJS.Timeout;
   searches = 0;
+  /**
+   * When set, a film's re-search runs through the app's own checked pick (search, health check of each copy, grab, then failover to the next
+   * live copy) instead of Radarr's MoviesSearch, which grabs Radarr's top-scored copy unchecked. 11 Dec 2026, Clayface: every re-search
+   * grabbed a taken-down copy within seconds, and nothing tried the next one. Set by the catalog when the app owns movie search.
+   */
+  movieSearch?: (tmdbId: number, arrId: number) => Promise<void>;
+  /**
+   * The same for episodes: the re-search of episodes stuck in "Searching" runs the app's checked pick per episode (search, health check,
+   * grab, failover) instead of Sonarr's EpisodeSearch, which grabs its top-scored copy unchecked. Set by the catalog when the pre-filter is on.
+   */
+  episodeSearch?: (seriesId: number, episodeIds: number[]) => Promise<void>;
 
   constructor(private cfg: ResearchConfig, private fetchImpl: typeof fetch = fetch, private now: () => number = Date.now, private store?: ResearchStore, private budget?: SharedIndexerBudget, private wanted?: WantedList) {
     try {
@@ -355,7 +366,8 @@ export class Researcher {
       if (!this.takeBudget(key)) return 'budget-deferred';
       const gate = this.reserve(key);
       if (gate !== 'ok') return gate;
-      await this.call(e, 'POST', '/api/v3/command', {}, { name: 'MoviesSearch', movieIds: [m.id] });
+      if (this.movieSearch) void this.movieSearch(tmdbId, m.id).catch(() => undefined);
+      else await this.call(e, 'POST', '/api/v3/command', {}, { name: 'MoviesSearch', movieIds: [m.id] });
       this.searches++;
       return 'searched';
     } catch {
@@ -396,7 +408,8 @@ export class Researcher {
       if (!this.takeBudget(key)) return 'budget-deferred';
       const gate = this.reserve(key);
       if (gate !== 'ok') return gate;
-      await this.call(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: ids });
+      if (this.episodeSearch) void this.episodeSearch(seriesId, [...ids]).catch(() => undefined);
+      else await this.call(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: ids });
       this.searches++;
       return 'searched';
     } catch {
