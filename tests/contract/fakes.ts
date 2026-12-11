@@ -244,7 +244,11 @@ export function fakeDiscover(kind: 'movie' | 'tv', q: Record<string, string>) {
   // a service's plain popularity list draws from a wider pool (120) than the genre lists (60), like real catalogs where
   // a service's most popular titles aren't all in the category rows — so "Popular on" rows have fresh titles
   const size = q.genre || q.keywords || q.primaryReleaseDateGte || q.firstAirDateGte ? 60 : 120;
-  const offset = h32(`${q.watchProviders ?? ''}|${q.genre ?? ''}|${q.keywords ?? ''}|${q.primaryReleaseDateGte ?? q.firstAirDateGte ?? ''}`) % size;
+  // the window, not its date, picks the slice: a date in the key moved the slice every day, and one day (11 Dec 2026) Coming Soon's
+  // not-yet-released copies landed on the Top 10's titles and hid the row (a test that passed or failed by the calendar)
+  const gte = q.primaryReleaseDateGte ?? q.firstAirDateGte ?? '';
+  const window = gte ? (gte > new Date().toISOString().slice(0, 10) ? 'upcoming' : 'since') : '';
+  const offset = h32(`${q.watchProviders ?? ''}|${q.genre ?? ''}|${q.keywords ?? ''}|${window}`) % size;
   const results = Array.from({ length: 20 }, (_, i) => {
     const n = (offset + i * 7 + (page - 1) * 3) % size;
     const id = (kind === 'movie' ? 960000 : 970000) + n;
