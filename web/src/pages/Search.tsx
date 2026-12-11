@@ -180,7 +180,12 @@ export default function SearchPage() {
   const syncRef = useRef(syncUrl);
   syncRef.current = syncUrl;
   useEffect(() => {
-    const t = setTimeout(() => syncRef.current(), 700);
+    const t = setTimeout(() => {
+      // a result opened in the same moment the pause ended: the page has already left Search, and this render's (stale) params would
+      // replace the title page with /search?q=... (a tap on a result was undone, 11 Dec 2026: phone e2e top-hit tap)
+      const here = location.hash.startsWith('#/') ? location.hash.slice(1) : location.pathname;
+      if (here.startsWith('/search')) syncRef.current();
+    }, 700);
     return () => clearTimeout(t);
   }, [query]);
   // one paged call: titles (library first, then what can be got), people, top hit, categories and theme chips; a new query aborts the old one

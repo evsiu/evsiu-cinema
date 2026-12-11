@@ -12,6 +12,7 @@
 //   4. gates that are never crossed: animation ↔ live action, documentary ↔ fiction, kids/family ↔ grown-up, talk /
 //      news / reality / soap ↔ scripted, no shared genre, too few votes to be anything but filler.
 // Pure and deterministic (tests/unit/related.test.ts); the BFF (catalog.similar) fetches the inputs.
+import { isMoodTag } from './mood';
 import type { Candidate } from './merge';
 
 export interface RelatedSource {
@@ -123,8 +124,9 @@ export function rankRelatedScored<D>(inp: RelatedInput<D>): RelatedHit<D>[] {
     if (a) {
       a.kw += k.idf / norm;
       a.kwn++;
-      // kws is rarest first: the first named keyword a candidate meets is the most telling one
-      if (!a.kwName && k.name) a.kwName = k.name;
+      // kws is rarest first: the first named keyword a candidate meets is the most telling one, but a subject ("time travel")
+      // beats a mood tag ("awestruck"), which only names the shared keyword when nothing else does
+      if (k.name && (!a.kwName || (isMoodTag(a.kwName) && !isMoodTag(k.name)))) a.kwName = k.name;
     }
   }
 
@@ -208,3 +210,4 @@ export function rankRelatedScored<D>(inp: RelatedInput<D>): RelatedHit<D>[] {
   }
   return out.slice(0, limit);
 }
+
