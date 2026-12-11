@@ -77,24 +77,46 @@ export function dedupeSameTitle<T extends Candidate>(items: T[]): T[] {
   return out;
 }
 
-/** resolve `a|b` alias entries: the first alias that resolves, per entry */
+/**
+ * The upstream could not be asked (Seerr / TMDB down, timing out, rate-limiting): the row's answer is UNKNOWN, not empty. It is thrown
+ * instead of answered as `null`, so callers can tell "this collection has no titles" (hide it) from "we couldn't find out right now"
+ * (keep what was shown, ask again). A fresh install's first minutes hid every keyword-built Christmas collection this way (11 Dec).
+ */
+export class CollectionLookupError extends Error {
+  constructor(what: string) {
+    super(`collection lookup failed: ${what}`);
+    this.name = 'CollectionLookupError';
+  }
+}
+
+/** resolve `a|b` alias entries: the first alias that resolves, per entry. An entry none of whose aliases could even be asked throws. */
 async function resolveAll(entries: string[] | undefined, fn: ((n: string) => Promise<number | null>) | undefined): Promise<number[] | null> {
   if (!entries?.length) return [];
   if (!fn) return null;
   const ids: number[] = [];
   for (const e of entries) {
-    for (const alias of e.split('|')) {
+    let failed = 0;
+    let found = false;
+    const aliases = e.split('|');
+    for (const alias of aliases) {
       // "#90333": a TMDB company id, for houses whose name search is ambiguous (never needs a lookup)
       if (/^#\d+$/.test(alias.trim())) {
         ids.push(Number(alias.trim().slice(1)));
+        found = true;
         break;
       }
-      const id = await fn(alias.trim()).catch(() => null);
+      const id = await fn(alias.trim()).catch(() => {
+        failed++;
+        return null;
+      });
       if (typeof id === 'number') {
         ids.push(id);
+        found = true;
         break;
       }
     }
+    // "no such keyword" (every alias answered, none matched) is a real answer; an alias that could not be asked leaves the entry unknown
+    if (!found && failed) throw new CollectionLookupError(`"${aliases[0]!.trim()}"`);
   }
   return [...new Set(ids)];
 }
@@ -211,7 +233,10 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
         for (const v of variants) queries.push({ ...v, voteCountGte: 0, dateGte: tomorrow, dateLte: horizon, sortBy: 'popularity.desc', page: 1 });
       }
     }
-    const got = await Promise.all(queries.map((q) => lim(() => b.discover(q)).catch(() => [] as Candidate<D>[])));
+    let discoverFailed = 0;
+    const got = await Promise.all(queries.map((q) => lim(() => b.discover(q)).catch(() => (discoverFailed++, [] as Candidate<D>[]))));
+    // every list failed to load: the row is unknown (Seerr down), not empty
+    if (queries.length && discoverFailed === queries.length && !lists.some((l) => l.items.length)) throw new CollectionLookupError('discover');
     got.forEach((items, i) => {
       const q = queries[i];
       if (items.length) lists.push({ source: `d:${q.kind}:${q.company ?? q.network ?? ''}:${q.language ?? ''}:${q.page}`, weight: WEIGHTS.category, items });
