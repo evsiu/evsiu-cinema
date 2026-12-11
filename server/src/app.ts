@@ -858,7 +858,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   /** one programme's synopsis, on demand (the guide omits them) */
   app.get<{ Params: { id: string } }>('/api/live/program/:id', async (req) => ({ overview: await catalog.liveOverview(session(req), req.params.id) }));
-  app.get(API.myList, async (req) => catalog.myList(session(req)));
+  app.get(API.myList, async (req) => {
+    const s = session(req);
+    catalog.primeTasteMap(s);
+    return catalog.myList(s);
+  });
   app.get(API.tasteMap, async (req) => catalog.tasteMap(session(req)));
   app.post<{ Body: MyListRequest }>(API.myList, async (req) => ({ ok: true, via: await catalog.setMyList(session(req), req.body.titleId, !!req.body.on) }));
   app.post<{ Body: { titleId: string; rating: Rating | null } }>(API.rate, async (req) => {

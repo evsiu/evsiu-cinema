@@ -1027,12 +1027,13 @@ export class LiveCatalog {
     const act = dUp.size || dRecent.size ? this.state.ledger.activityByTitle(s.userId) : new Map<string, number>();
     // Ready to play follows the same removal markers: one list for removal (a marker is written for both scopes at once)
     const readyShown = dropDismissed(ready, mergeDismissed(dUp, dRecent), act);
+    const picked = this.pickedForYou(s);
     const rows: (Row | null)[] = [
       dropDismissed(upNext, dUp, act),
       // no "Recently played" row on Home (Edison, 7 Dec 2026): Up Next already holds what is in progress
-      ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, readyShown, ...seasonal] : [r])),
+      // Picked for you sits high, right after Trending and Ready to play (live, 11 Dec: 32nd of 33 rows, below every catalog row)
+      ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, readyShown, picked, ...seasonal] : [r])),
       byw,
-      this.pickedForYou(s),
       myListRow(myList),
       requested,
     ];
@@ -1729,7 +1730,8 @@ export class LiveCatalog {
   // ---------- My List > Map ----------
   /**
    * The profile's taste map (shared/catalog/taste-map.ts): what it watched, finished and kept, and the titles those point at.
-   * Built in the background and cached 30 min per profile (served stale while a rebuild runs); a first build that takes longer
+   * Built in the background and cached 30 min per profile (served stale while a rebuild runs, and kept across restarts, so only a
+   * profile's very first map is ever waited for; Home starts that one in the background); a first build that takes longer
    * than `waitMs` answers ready: false and the client asks again. Every pick is available to play and allowed for the profile.
    */
   async tasteMap(s: Session, waitMs = 8000): Promise<TasteMapData> {
@@ -1739,17 +1741,24 @@ export class LiveCatalog {
   }
 
   private tasteKicks = new Map<string, number>();
+  /** My List was opened: have the profile's map ready (or current) by the time its Map switch is pressed */
+  primeTasteMap(s: Session): void {
+    const hit = this.cache.peek<TasteMapData>(`tastemap:v1:${s.userId}`);
+    if (hit && Date.now() - hit.at < 30 * 60_000) return;
+    setTimeout(() => void this.tasteMap(this.sessions.get(s.id) ?? s, 0).catch(() => undefined), 1500).unref?.();
+  }
   /** Home's "Picked for you": the map's best picks, only when a map is already built (Home never waits for one) */
   private pickedForYou(s: Session): Row | null {
     const hit = this.cache.peek<TasteMapData>(`tastemap:v1:${s.userId}`);
-    if (!hit) {
-      // build it in the background a little later (never competing with the Home answer itself), at most once per 30 min per profile
+    if (!hit || Date.now() - hit.at > 30 * 60_000) {
+      // build (or refresh) it in the background a little later, never competing with the Home answer itself, at most once per 30 min
+      // per profile: so the map is ready before My List › Map is opened, and the copy kept across restarts stays current
       const last = this.tasteKicks.get(s.userId) ?? 0;
       if (Date.now() - last > 30 * 60_000) {
         this.tasteKicks.set(s.userId, Date.now());
         setTimeout(() => void this.tasteMap(this.sessions.get(s.id) ?? s, 0).catch(() => undefined), 20_000).unref?.();
       }
-      return null;
+      if (!hit) return null;
     }
     const picks = hit.value.nodes.filter((n) => n.role === 'pick').slice(0, 20);
     return picks.length >= 4 ? { id: 'picked-for-you', title: 'Picked for you', layout: 'poster', items: picks.map((n) => ({ title: n.title })), seeAll: '/mylist?view=map' } : null;
@@ -4903,7 +4912,7 @@ export class LiveCatalog {
   }
 
   /** the shared catalog caches (discover lists, trending, Netflix title matches, people) as of now, for a restart */
-  private static PERSIST = ['cat:', 'seerr:discover', 'seerr:trending', 'seerr:recommendations', 'seerr:person', 'seerr:combinedCredits', 'seerr:upcomingMovies', 'seerr:collection'];
+  private static PERSIST = ['cat:', 'seerr:discover', 'seerr:trending', 'seerr:recommendations', 'seerr:person', 'seerr:combinedCredits', 'seerr:upcomingMovies', 'seerr:collection', 'tastemap:'];
   private get persistFile(): string {
     return join(this.cfg.cacheDir, 'catalog-cache.json');
   }
