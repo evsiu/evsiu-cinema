@@ -591,6 +591,14 @@ describe('the sharpest Trailer of a title', () => {
     expect(asked).toEqual([fin, neu]);
     put(neu, 2160);
     expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'youtube', key: neu });
+    // its resolution expires (YouTube links do): the pick stays, and it is resolved again in the background
+    cache.delete(neu);
+    cache.delete(main);
+    asked.length = 0;
+    expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'youtube', key: neu });
+    expect(asked).toContain(neu);
+    put(main, 1080);
+    put(neu, 2160);
     svc.looks.set(neu, { lengthSec: 60, endSec: 60, subtitles: true }); // a subtitled 4K one is skipped
     expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'youtube', key: main });
   });
