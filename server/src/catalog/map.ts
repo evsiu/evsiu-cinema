@@ -42,7 +42,7 @@ export function parsePersonId(id: string): { src: 'tmdb'; tmdbId: number } | { s
  * the user's language (falling back to English), so "official, English, newest" can only be approximated by name and
  * TMDB's own order (which lists newest first within a type).
  */
-export function pickTrailer(videos: { key?: string; name?: string; type?: string; site?: string; size?: number }[] | undefined): { kind: 'youtube'; key: string; name?: string; alts?: string[] } | undefined {
+export function pickTrailer(videos: { key?: string; name?: string; type?: string; site?: string; size?: number }[] | undefined): { kind: 'youtube'; key: string; name?: string; alts?: string[]; peers?: string[] } | undefined {
   const yt = (videos ?? []).filter((v) => v.site === 'YouTube' && !!v.key && /^[A-Za-z0-9_-]{6,20}$/.test(v.key));
   // a Trailer, else a Teaser, else whatever TMDB has (Clip, Featurette, Behind the Scenes, Opening Credits, Bloopers, untyped)
   const TYPE: Record<string, number> = { Trailer: 0, Teaser: 1, Clip: 2, Featurette: 3, 'Behind the Scenes': 4, 'Opening Credits': 5, Bloopers: 6 };
@@ -56,7 +56,10 @@ export function pickTrailer(videos: { key?: string; name?: string; type?: string
   const best = sorted[0];
   if (!best) return undefined;
   const alts = sorted.slice(1, 4).map((v) => v.key!);
-  return { kind: 'youtube', key: best.key!, name: best.name || undefined, ...(alts.length ? { alts } : {}) };
+  // the other videos of the same type (other Trailers): a title often has a 4K "Final Trailer" next to a 1080p "Official Trailer"
+  // (Spider-Man: Brand New Day, 11 Dec), and the banner preview takes the sharpest
+  const peers = sorted.slice(1).filter((v) => (v.type ?? '') === (best.type ?? '')).slice(0, 3).map((v) => v.key!);
+  return { kind: 'youtube', key: best.key!, name: best.name || undefined, ...(alts.length ? { alts } : {}), ...(peers.length ? { peers } : {}) };
 }
 
 /** a TMDB image path ("/abc.jpg"); Seerr sometimes hands over a full URL (".../t/p/original//abc.jpg") — keep only the file */

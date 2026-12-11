@@ -24,22 +24,22 @@ describe('deviceVp9Max', () => {
     expect(await deviceVp9Max()).toBe(2160);
   });
   const desk = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/152.0 Safari/537.36 Edg/152.0';
-  it("the old for-good flag (set by any failed clip before 10 Dec) is dropped: VP9 again", async () => {
-    const store: Record<string, string> = { 'evsiu.preview.vp9off': '1' };
+  it('the old stored flags (for good before 10 Dec, a day since PR 184) are dropped: VP9 again', async () => {
+    const store: Record<string, string> = { 'evsiu.preview.vp9off': '1', 'evsiu.preview.vp9off2': String(Date.now()) };
     stub(desk, store);
-    const { deviceVp9Max } = await import('../../web/src/components/previewQuality');
-    expect(await deviceVp9Max()).toBe(2160);
-    expect(store['evsiu.preview.vp9off']).toBeUndefined();
+    const q = await import('../../web/src/components/previewQuality');
+    expect(await q.deviceVp9Max()).toBe(2160);
+    expect(store).toEqual({});
+    expect(q.vp9Reason()).toBe('mc 2160:SmP');
   });
-  it('a real decode failure keeps VP9 off for a day, then tries again', async () => {
+  it('a real decode failure turns VP9 off for this page only: the next load tries again', async () => {
     const store: Record<string, string> = {};
     stub(desk, store);
     const q = await import('../../web/src/components/previewQuality');
     q.noteVp9Failed();
     expect(await q.deviceVp9Max()).toBe(0);
-    vi.resetModules();
-    expect(await (await import('../../web/src/components/previewQuality')).deviceVp9Max()).toBe(0);
-    store['evsiu.preview.vp9off2'] = String(Date.now() - 25 * 3600_000);
+    expect(q.vp9Reason()).toBe('failed-here');
+    expect(store).toEqual({});
     vi.resetModules();
     expect(await (await import('../../web/src/components/previewQuality')).deviceVp9Max()).toBe(2160);
   });

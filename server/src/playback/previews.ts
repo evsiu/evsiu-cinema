@@ -1290,13 +1290,34 @@ export class PreviewService {
       else if (subbed(key)) return { kind: 'none' };
       else if (ok[0]) key = ok[0];
     }
-    return { kind: 'youtube', key };
+    return { kind: 'youtube', key: this.sharpest(key, t.peers, bad, subbed) };
+  }
+  /**
+   * The sharpest usable video among the key and its peers (the title's other Trailers): Edison, 11 Dec, "they don't seem 4k" — the
+   * Spider-Man banner played its 1080p "Official Trailer" while TMDB also lists two 4K Trailers of it. Only resolved videos are
+   * compared (no wait here); a key under 2160 sends its unresolved peers to the background resolver so the next ask can pick them.
+   */
+  private sharpest(key: string, peers: string[] | undefined, bad: (k: string) => boolean, subbed: (k: string) => boolean): string {
+    const ps = (peers ?? []).filter((k) => isYouTubeKey(k) && k !== key);
+    if (!ps.length) return key;
+    const top = (k: string) => this.resolver.get(k)?.variants[0]?.height ?? 0;
+    if (top(key) >= 2160 || !this.resolver.get(key)) return key;
+    let best = key;
+    for (const k of ps) {
+      if (bad(k) || subbed(k)) continue;
+      if (!this.resolver.get(k)) {
+        if (this.resolver.state(k) !== 'failed') void this.resolver.resolve(k, 'low').catch(() => null);
+        continue;
+      }
+      if (top(k) > top(best)) best = k;
+    }
+    return best;
   }
   private keyCached(s: Session, kind: string, id: string): Promise<{ kind: 'youtube' | 'local' | 'none'; key?: string }> {
     // per profile kind (kids rules differ); the trailer lookup itself is cached 7 days in the catalog
     const k = `${s.profile.isKids ? `k${s.profile.maxCert ?? ''}` : 'a'}:${kind}:${id}`;
     const hit = this.keys.get(k);
-    if (hit && Date.now() - hit.at < 10 * 60_000 && !(hit.key && (this.resolver.state(hit.key) === 'failed' || this.looks.get(hit.key)?.subtitles))) return Promise.resolve(hit.key === null ? { kind: 'none' } : hit.key === '' ? { kind: 'local' } : { kind: 'youtube', key: hit.key });
+    if (hit && Date.now() - hit.at < (hit.key && (this.resolver.get(hit.key)?.variants[0]?.height ?? 0) < 2160 ? 60_000 : 10 * 60_000) && !(hit.key && (this.resolver.state(hit.key) === 'failed' || this.looks.get(hit.key)?.subtitles))) return Promise.resolve(hit.key === null ? { kind: 'none' } : hit.key === '' ? { kind: 'local' } : { kind: 'youtube', key: hit.key });
     return this.trailerOf(s, kind, id).then((r) => {
       if (this.keys.size > 5000) this.keys.delete(this.keys.keys().next().value as string);
       this.keys.set(k, { key: r.kind === 'youtube' ? r.key! : r.kind === 'local' ? '' : null, at: Date.now() });

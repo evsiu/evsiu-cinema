@@ -557,3 +557,35 @@ describe('a trailer with burned-in subtitles', () => {
     expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'none' });
   });
 });
+
+describe('the sharpest Trailer of a title', () => {
+  it('a 4K peer Trailer replaces a 1080p one once resolved; unresolved peers are resolved in the background', async () => {
+    const { PreviewService } = await import('../../server/src/playback/previews');
+    const main = '8TZMtslA3UY', fin = 'P3uI5sLosKU', neu = '62bIsvRcPv0';
+    const svc = new PreviewService({ bin: 'yt-dlp', cachedBin: join(mkdtempSync(join(tmpdir(), 'evsiu-peers-')), 'bin', 'yt-dlp'), ffmpeg: 'ffmpeg', ramBytes: 1 << 20, maxMuxes: 1, maxResolves: 1, perHour: 1, autoUpdate: false, clipSec: 60, enabled: true },
+      { trailer: async () => ({ trailer: { kind: 'youtube', key: main, alts: [fin, neu], peers: [fin, neu] } }) } as never);
+    const asked: string[] = [];
+    const cache = (svc.resolver as unknown as { cache: Map<string, unknown> }).cache;
+    (svc.resolver as unknown as { resolve: (k: string) => Promise<null> }).resolve = async (k: string) => (asked.push(k), null);
+    const put = (key: string, h: number) => cache.set(key, { key, client: 'tv_embedded', durationSec: 150, expiresAt: Date.now() + 3600_000, variants: [{ height: h, videoUrl: 'http://x/v' }] });
+    const s = { profile: { isKids: false } } as never;
+    put(main, 1080);
+    expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'youtube', key: main });
+    expect(asked).toEqual([fin, neu]);
+    put(neu, 2160);
+    expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'youtube', key: neu });
+    svc.looks.set(neu, { lengthSec: 60, endSec: 60, subtitles: true }); // a subtitled 4K one is skipped
+    expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'youtube', key: main });
+  });
+});
+
+describe('pickTrailer peers', () => {
+  it('lists the other videos of the chosen type only', async () => {
+    const { pickTrailer } = await import('../../server/src/catalog/map');
+    const v = (key: string, type: string, name = '') => ({ key, type, name, site: 'YouTube', size: 1080 });
+    const r = pickTrailer([v('Clip0000001', 'Clip'), v('Trailer0001', 'Trailer', 'Official Trailer'), v('Teaser00001', 'Teaser'), v('Trailer0002', 'Trailer', 'Final Trailer'), v('Trailer0003', 'Trailer')]);
+    expect(r?.key).toBe('Trailer0001');
+    expect(r?.peers).toEqual(['Trailer0002', 'Trailer0003']);
+    expect(pickTrailer([v('Teaser00001', 'Teaser')])?.peers).toBeUndefined();
+  });
+});

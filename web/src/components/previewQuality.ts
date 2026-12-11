@@ -17,28 +17,26 @@ type MC = { decodingInfo(c: unknown): Promise<{ supported: boolean; smooth?: boo
 
 // v2 + a time: before 10 Dec any failed clip (a YouTube 403 too) set the old '1' for good, and Edison's desktop asked v=0
 // (H.264 only) ever since. A real decode failure now keeps VP9 off for a day, then it is tried again.
-const VP9_OFF_KEY = 'evsiu.preview.vp9off2';
-const VP9_OFF_MS = 24 * 3600_000;
 let vp9: Promise<number> | null = null;
-/** a VP9 clip failed to play here (an engine that said yes and could not): H.264 for a day, on this device */
+/** why deviceVp9Max answered what it did (the preview report sends it: 11 Dec Edison's desktop Chrome asked H.264 only and nobody could tell why) */
+let vp9Why = 'unknown';
+export const vp9Reason = (): string => vp9Why;
+/**
+ * A VP9 clip failed to play here (an engine that said yes and could not): H.264 for the rest of this page's life. Not remembered across
+ * loads any more: a day-long flag in localStorage (PR 184) kept Edison's desktop on 1080 H.264 after one bad clip (a mux cut short reads
+ * as a decode error too), and the next page load costs at most one quick fallback if VP9 really fails.
+ */
 export function noteVp9Failed(): void {
   vp9 = Promise.resolve(0);
-  try {
-    localStorage.setItem(VP9_OFF_KEY, String(Date.now()));
-  } catch {
-    /* private mode: this session only */
-  }
+  vp9Why = 'failed-here';
 }
-function vp9OffNow(): boolean {
+function dropOldFlags(): void {
   try {
     localStorage.removeItem('evsiu.preview.vp9off');
-    const at = Number(localStorage.getItem(VP9_OFF_KEY));
-    if (at && Date.now() - at < VP9_OFF_MS) return true;
-    if (at) localStorage.removeItem(VP9_OFF_KEY);
+    localStorage.removeItem('evsiu.preview.vp9off2');
   } catch {
     /* no storage */
   }
-  return false;
 }
 /**
  * Did this <video> fail because it can't decode the VP9 it was given (not because the server or YouTube refused the
@@ -54,14 +52,15 @@ export function vp9DecodeFailed(v: HTMLVideoElement | null | undefined): boolean
 export function deviceVp9Max(): Promise<number> {
   return (vp9 ??= (async () => {
     try {
-      if (vp9OffNow()) return 0;
+      dropOldFlags();
       // Android web views (the Fire TV / Android TV app): H.264 only. 10 Dec 19:27Z the Fire TV Stick 4K Max (Amazon WebView 152)
       // said VP9 2160 decodes smoothly and power-efficiently, got the 4K VP9 hero clip and played its sound with NO picture —
       // and no error event, so nothing could fall back. Its native player is what shows 4K; the web view gets 1080 H.264.
-      if (typeof navigator !== 'undefined' && /; wv\)|AFT\w|evsiuCinemaTV/.test(navigator.userAgent)) return 0;
-      if (typeof document === 'undefined' || !document.createElement('video').canPlayType('video/mp4; codecs="vp09.00.50.08"')) return 0;
+      if (typeof navigator !== 'undefined' && /; wv\)|AFT\w|evsiuCinemaTV/.test(navigator.userAgent)) return ((vp9Why = 'tv-web-view'), 0);
+      if (typeof document === 'undefined' || !document.createElement('video').canPlayType('video/mp4; codecs="vp09.00.50.08"')) return ((vp9Why = 'no-canplay'), 0);
       const mc = (navigator as Navigator & { mediaCapabilities?: MC }).mediaCapabilities;
-      if (!mc?.decodingInfo) return 0;
+      if (!mc?.decodingInfo) return ((vp9Why = 'no-mediacapabilities'), 0);
+      const said: string[] = [];
       for (const [h, w, bitrate] of [
         [2160, 3840, 14_000_000],
         [1440, 2560, 6_000_000],
@@ -70,10 +69,12 @@ export function deviceVp9Max(): Promise<number> {
         const r = await mc
           .decodingInfo({ type: 'file', video: { contentType: 'video/mp4; codecs="vp09.00.50.08"', width: w, height: h, bitrate, framerate: 24 } })
           .catch(() => null);
-        if (r?.supported && r.smooth && r.powerEfficient) return h;
+        said.push(`${h}:${r ? `${r.supported ? 'S' : '-'}${r.smooth ? 'm' : '-'}${r.powerEfficient ? 'P' : '-'}` : 'err'}`);
+        if (r?.supported && r.smooth && r.powerEfficient) return ((vp9Why = `mc ${said.join(' ')}`), h);
       }
+      vp9Why = `mc ${said.join(' ')}`;
     } catch {
-      /* no media element / capabilities: H.264 */
+      vp9Why = 'mc-threw'; // no media element / capabilities: H.264
     }
     return 0;
   })());
