@@ -120,14 +120,20 @@ note "preview log: $(adb logcat -d -s EvsiuPv:I 2>/dev/null | tr -d '\r' | grep 
 note "server previews: $(curl -fs http://127.0.0.1:4319/__fake/previews 2>/dev/null | cut -c1-500)"
 adb shell dumpsys SurfaceFlinger > "$OUT/surfaceflinger.txt" 2>/dev/null || true
 note "composition: $(grep -E 'SurfaceView|MainActivity' "$OUT/surfaceflinger.txt" | grep -iE 'CLIENT|DEVICE|composition|z=' | head -8 | tr -d '\r' | tr '\n' '|' | cut -c1-700)"
-# the same banner drawn on a TextureView (inside the view tree): the page reloads to Home and starts a new preview
-adb logcat -c || true
-adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity --es pv_view texture > /dev/null
-sleep 16
-for n in 1 2 3; do adb exec-out screencap > "$OUT/heroT-$n.raw" 2>/dev/null; sleep 1.2; done
-shot 4c-home-preview-texture
-note "home banner, TextureView preview: $(python3 "$(dirname "$0")/hero-look.py" "$OUT"/heroT-1.raw "$OUT"/heroT-2.raw "$OUT"/heroT-3.raw 2>&1)"
-note "preview log (texture): $(adb logcat -d -s EvsiuPv:I 2>/dev/null | tr -d '\r' | grep EvsiuPv | tail -6 | sed -E 's/^.*EvsiuPv *: //' | tr '\n' '|' | cut -c1-900)"
+# the same banner on a TextureView (inside the view tree, under the WebView), then both views with the see-through page's
+# dark colour-scheme dropped (pv_css=normal): which of these shows the picture says where it is hidden
+probe() { # <name> <am extras...>
+  local name=$1; shift
+  adb logcat -c || true
+  adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity "$@" > /dev/null
+  sleep 16
+  for n in 1 2 3; do adb exec-out screencap > "$OUT/$name-$n.raw" 2>/dev/null; sleep 1.2; done
+  shot "4-$name"
+  note "banner [$name]: $(python3 "$(dirname "$0")/hero-look.py" "$OUT/$name-1.raw" "$OUT/$name-2.raw" "$OUT/$name-3.raw" 2>&1) | $(adb logcat -d -s EvsiuPv:I 2>/dev/null | tr -d '\r' | grep EvsiuPv | grep -E 'start|frame|error' | tail -3 | sed -E 's/^.*EvsiuPv *: //' | cut -c1-60 | tr '\n' ' ')"
+}
+probe texture --es pv_view texture
+probe texture-cs --es pv_view texture --es pv_css normal
+probe surface-cs --es pv_view surface --es pv_css normal
 adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity --es pv_view surface > /dev/null
 sleep 6
 for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k 0; done

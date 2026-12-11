@@ -46,6 +46,8 @@ class MainActivity : TvActivity() {
     private var bridge: NativeBridge? = null
     /** native trailer previews behind the page ("pv:1") */
     var preview: PreviewLayer? = null
+    /** tests: the see-through page also drops its dark colour-scheme (emulator-smoke.sh A/B) */
+    private var pvCss = false
         private set
     private var base: String = ""
     private var lastBack = 0L
@@ -146,6 +148,7 @@ class MainActivity : TvActivity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 view.evaluateJavascript(VIEWPORT_JS, null)
+                if (pvCss) view.evaluateJavascript(PV_CSS_JS, null)
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -184,6 +187,7 @@ class MainActivity : TvActivity() {
         // tests (emulator-smoke.sh): which view the native previews draw on; the page reloads so the banner starts a new one
         intent.getStringExtra(EXTRA_PV_VIEW)?.let { v ->
             preview?.texture = v == "texture"
+            pvCss = intent.getStringExtra("pv_css") == "normal"
             if (::web.isInitialized) web.reload()
             return
         }
@@ -346,6 +350,7 @@ class MainActivity : TvActivity() {
 
     private companion object {
         const val EXTRA_PV_VIEW = "pv_view"
+        const val PV_CSS_JS = "(function(){var s=document.createElement('style');s.textContent='html.npv{color-scheme:normal!important}';document.head.appendChild(s);})()"
         val TOP_LEVEL = setOf("/", "/movies", "/shows", "/sports", "/live", "/mylist", "/search")
         const val VIEWPORT_JS = "(function(){var m=document.querySelector('meta[name=viewport]');" +
             "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}" +
