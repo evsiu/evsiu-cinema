@@ -192,7 +192,8 @@ export function positionRemembered(): boolean {
   return !!cur.snap;
 }
 
-export function prepareRoute(locKey: string, path: string, navType: 'POP' | 'PUSH' | 'REPLACE'): void {
+/** `fresh`: this visit asked for a particular view (an old /live/<view> link), so nothing remembered is put back over it */
+export function prepareRoute(locKey: string, path: string, navType: 'POP' | 'PUSH' | 'REPLACE', fresh = false): void {
   if (target.key === locKey && target.path === path) return;
   // (a history entry that is visited again gets a new visit record: it restores from the store, not from the earlier visit's leftovers)
   const rec = newRec(locKey, path);
@@ -204,7 +205,7 @@ export function prepareRoute(locKey: string, path: string, navType: 'POP' | 'PUS
       rec.focus = cur.focus;
       rec.snap = cur.snap;
       rec.pendingY = cur.pendingY;
-    } else {
+    } else if (!fresh) {
       const k = restoreKeyFor(navType, locKey, path, cur.key ? cur.path : null);
       const snap = k ? store.get(k) : undefined;
       if (snap && snap.path === path) {

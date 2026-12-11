@@ -205,7 +205,7 @@ function Shell() {
   // Back from a title page: the poster zooms back into its card (nav/flip.ts)
   const navType = useNavigationType();
   // what this visit restores (render phase, before its components render) and, once on screen, the restore itself (nav/restore.ts)
-  prepareRoute(loc.key, loc.pathname, navType);
+  prepareRoute(loc.key, loc.pathname, navType, !!(loc.state as { liveTab?: string } | null)?.liveTab);
   const restoring = useRef(false);
   useLayoutEffect(() => {
     restoring.current = commitRoute(loc.key);
