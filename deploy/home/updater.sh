@@ -281,7 +281,7 @@ case ${1:-loop} in
     last=0
     # an update checks out a new copy of this script, but a running shell keeps the copy it started with:
     # start again from the new one once it changes (the same process, so the container keeps running)
-    self=$(cksum < "$0")
+    self=$(md5sum < "$0")   # busybox in the docker:cli image has md5sum, not cksum
     while true; do
       now=$(date +%s)
       # look every EVERY_H hours, and every half hour in the install window (a found release waits there for no one watching)
@@ -299,7 +299,7 @@ case ${1:-loop} in
           last=$(date +%s)
         fi
         sleep "${TICK_S:-60}"; i=$((i + 1))
-        if [ "$(cksum < "$0" 2>/dev/null)" != "$self" ]; then log "updater changed: restarting it"; exec /bin/sh "$0" loop; fi
+        if [ "$(md5sum < "$0" 2>/dev/null)" != "$self" ]; then log "updater changed: restarting it"; exec /bin/sh "$0" loop; fi
       done
     done
     ;;
