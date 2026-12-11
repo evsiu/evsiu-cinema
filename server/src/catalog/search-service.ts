@@ -295,6 +295,8 @@ interface Source {
   extra?: boolean;
   next: number;
   total: number;
+  /** read steps in a row where a page timed out (a cold TMDB moment): the page is asked again, the list ends after three */
+  fails?: number;
   /** TMDB's own result count for this list (a catalogue the person typed) */
   results?: number;
   /** a complete list whose TMDB size is the size of the catalogue (a service, a studio or keyword, a theme's keywords, a genre): read to its end, counted as "about N" */
@@ -341,12 +343,14 @@ export function tmdbDiscoverParams(media: 'movie' | 'tv', p: Record<string, stri
 
 /** the most upstream pages one read step asks a source for at once (a step that needs many reads them together, not 3 at a time) */
 const MAX_STEP_PAGES = 12;
+/** a page that took longer than 5 s: asked again by the next read step (a fetch that answered null is a failure, not a slow moment) */
+const SLOW = { results: [], page: 0, totalPages: 0, totalResults: 0, slow: true } as unknown as SeerrPage<SeerrResult>;
 /** starts reading a page now; the read step that wants it takes the same answer */
 const warmPage = (src: Source, page: number): Promise<SeerrPage<SeerrResult> | null> => {
   src.early ??= new Map();
   let p = src.early.get(page);
   if (!p) {
-    p = withTimeout(span(`up.${src.kind}`, () => src.fetch(page)), 5000, null as SeerrPage<SeerrResult> | null);
+    p = withTimeout(span(`up.${src.kind}`, () => src.fetch(page)), 5000, SLOW as SeerrPage<SeerrResult> | null);
     src.early.set(page, p);
   }
   return p;
@@ -357,7 +361,7 @@ const takePage = (src: Source, page: number): Promise<SeerrPage<SeerrResult> | n
     src.early!.delete(page);
     return p;
   }
-  return withTimeout(span(`up.${src.kind}`, () => src.fetch(page)), 5000, null as SeerrPage<SeerrResult> | null);
+  return withTimeout(span(`up.${src.kind}`, () => src.fetch(page)), 5000, SLOW as SeerrPage<SeerrResult> | null);
 };
 interface Pool {
   at: number;
@@ -755,11 +759,11 @@ export class SearchService {
   }
 
   /** reads the next `n` upstream pages of every source that has more; true when anything was added */
-  private async readPages(pool: Pool, n: number): Promise<boolean> {
+  private async readPages(pool: Pool, n: number, only?: Set<Source>): Promise<boolean> {
     let added = false;
     const jobs: Promise<void>[] = [];
     for (const src of pool.sources) {
-      if (src.done) continue;
+      if (src.done || (only && !only.has(src))) continue;
       jobs.push(
         (async () => {
           const want = Math.min(n, src.perStep ?? n);
@@ -776,7 +780,9 @@ export class SearchService {
             if ((src.total && pg > src.total) || pg > cap) break;
             pages.push(pg);
           }
-          const got = await Promise.all(pages.map((pg) => takePage(src, pg)));
+          const read = await Promise.all(pages.map((pg) => takePage(src, pg)));
+          const miss = read.indexOf(SLOW);
+          const got = miss < 0 ? read : read.slice(0, miss);
           let ok = 0;
           let empty = false;
           for (const g of got) {
@@ -814,8 +820,11 @@ export class SearchService {
             }
             added = true;
           }
-          src.next += pages.length;
-          if (!ok || empty || (src.total && src.next > src.total)) src.done = true;
+          // a page that timed out is asked again by the next step, never skipped: one slow answer must not lose a list's
+          // first page for the pool's ten minutes (a cold moment after a deploy lost Netflix's series list, and Stranger Things with it)
+          src.next += got.length;
+          src.fails = miss < 0 ? 0 : (src.fails ?? 0) + 1;
+          if ((!ok && miss !== 0) || (src.fails ?? 0) >= 3 || empty || (src.total && src.next > src.total)) src.done = true;
           if (src.next > (src.sizes ? 500 : this.maxRemotePages)) src.done = true;
         })(),
       );
@@ -835,6 +844,11 @@ export class SearchService {
         const { sources, unresolved } = await span('pool.sources', make);
         const p: Pool = { at: this.now(), sources, titles: new Map(), people: [], pagesRead: 0, unresolved };
         await Promise.all([span('pool.read', () => this.readPages(p, this.stepPages(p, need))), after ? span('pool.after', () => after(p)).catch(() => undefined) : undefined]);
+        // a list whose first page failed is asked once more now: its best titles lead, so the page must not be built without them
+        const lost = () => p.sources.filter((x) => !x.done && x.next === 1 && x.fails);
+        if (lost().length) await span('pool.retry', () => this.readPages(p, 1, new Set(lost())));
+        // still missing: answer with what there is, kept one minute only (the next ask reads that list again)
+        if (lost().length) p.at = this.now() - 9 * 60_000;
         // every upstream read timed out or failed: a slow moment, not an empty theme. Answer with what there is but never keep it for ten minutes (the next ask reads again).
         if (!p.pagesRead && !p.titles.size && sources.length) return p;
         this.pools.set(ck, p);

@@ -68,3 +68,38 @@ describe('a theme reads its best-known titles', () => {
     expect(names.slice(0, 3)).toContain('Train to Busan');
   });
 });
+
+describe('a list page that times out is asked again', () => {
+  it('zombie still lists Train to Busan when its best-known list answered late the first time', async () => {
+    const pop = [m(1, 'ZOMBIE LAND SAGA', 24, 400), m(2, 'Zombie Brother', 8, 20)];
+    const voted = [m(396535, 'Train to Busan', 10, 8000), m(72190, 'World War Z', 30, 17000)];
+    let slowOnce = true;
+    const tm = {
+      search: async (_m: string, _q: string, p = 1) => page(p > 1 ? [] : pop),
+      collectionOf: async () => null, collection: async () => page([]),
+      searchKeyword: async (q: string) => page([{ id: q === 'zombie' ? 12377 : 9999, name: q }]), searchCompany: async () => page([]),
+      discover: async (media: string, p: Record<string, unknown>, pg = 1) => {
+        if (p.sort_by === 'vote_count.desc' && media === 'movie' && pg === 1 && slowOnce) {
+          slowOnce = false;
+          await new Promise((r) => setTimeout(r, 5600));
+        }
+        return page(pg > 1 ? [] : p.sort_by === 'vote_count.desc' ? (media === 'movie' ? voted : []) : pop);
+      },
+      title: async () => null, searchPerson: async () => [],
+    };
+    const cs = { search: async (_q: string, _u: unknown, p = 1) => page(p > 1 ? [] : pop), searchKeyword: async (q: string) => page([{ id: 12377, name: q }]), searchCompany: async () => page([]), discoverMovies: async () => page([]), discoverTv: async () => page([]) };
+    const ports: SearchPorts = {
+      jf: { libraryAll: async () => ({ items: [], total: 0, pages: 1, nonCatalog: 0 }) } as unknown as SearchPorts['jf'],
+      cs: () => cs as unknown as ReturnType<SearchPorts['cs']>,
+      tmdb: () => tm as unknown as ReturnType<NonNullable<SearchPorts['tmdb']>>,
+      tmdbIndex: async () => ({ has: () => true, get: () => undefined }) as unknown as Awaited<ReturnType<SearchPorts['tmdbIndex']>>,
+      mapSeerr: async (rs) => rs.map((r) => ts(`tmdb-${r.mediaType}-${r.id}`, ('title' in r && r.title) || '', r.popularity ?? 0, (r as { voteCount?: number }).voteCount ?? 0, (r as { overview?: string }).overview ?? '')),
+      kidsSafe: async (_s, x) => x,
+      cacheDir: '/tmp/evsiu-search-saga-test3',
+    };
+    const sess: SearchSession = { token: 't', userId: 'u', profile: { isKids: false } };
+    const pg = await new SearchService(ports).search(sess, { q: 'zombie', pageSize: 60, exact: true });
+    expect(slowOnce).toBe(false);
+    expect(pg.items.map((i) => i.title)).toContain('Train to Busan');
+  }, 20000);
+});
