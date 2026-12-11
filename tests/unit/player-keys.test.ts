@@ -32,6 +32,16 @@ describe('classifyKey', () => {
     expect(classifyKey(ev('Pause', 19))).toBe('pause');
     expect(classifyKey(ev('MediaStop', 413))).toBe(null);
   });
+  it('LG webOS: Pause (19) and Stop (413) pause, never move up, whatever name the engine gives them', () => {
+    for (const k of ['', 'Unidentified', 'Pause', 'MediaPause']) expect(classifyKey(ev(k, 19), true)).toBe('pause');
+    expect(classifyKey(ev('Unidentified', 413), true)).toBe('pause');
+    expect(classifyKey(ev('Unidentified', 415), true)).toBe('play');
+    expect(classifyKey(ev('Unidentified', 412), true)).toBe('rew');
+    expect(classifyKey(ev('Unidentified', 417), true)).toBe('ff');
+    expect(classifyKey(ev('Unidentified', 461), true)).toBe('back');
+    // the arrows stay arrows on the TV
+    expect(classifyKey(ev('ArrowUp', 38), true)).toBe('up');
+  });
   it('ordinary keys are not player keys', () => {
     expect(classifyKey(ev('a', 65))).toBe(null);
     expect(classifyKey(ev('b', 66))).toBe(null); // raw Android 66 is Enter only without a name

@@ -256,9 +256,10 @@ describe('browser-level defences (F7–F9)', () => {
   it('the app shell carries CSP + frame-ancestors; API answers nosniff and no referrer', async () => {
     const page = await app.inject({ method: 'GET', url: '/' });
     expect(page.statusCode).toBe(200);
-    expect(page.headers['content-security-policy']).toMatch(/frame-ancestors 'none'/);
+    // only a file:// page (the packaged LG app) may frame the shell: no website can
+    expect(page.headers['content-security-policy']).toMatch(/frame-ancestors file:(;|$)/);
     expect(page.headers['content-security-policy']).toMatch(/object-src 'none'/);
-    expect(page.headers['x-frame-options']).toBe('DENY');
+    expect(page.headers['x-frame-options']).toBeUndefined();
     const api = await app.inject({ method: 'GET', url: '/api/profiles' });
     expect(api.headers['x-content-type-options']).toBe('nosniff');
     expect(api.headers['referrer-policy']).toBe('no-referrer');

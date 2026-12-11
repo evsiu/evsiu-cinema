@@ -1,0 +1,116 @@
+// LG webOS app (clients/webos): the launcher from file:// asks for the server, then frames the server's own web app (so the TV always
+// runs what the NAS serves). Checks: the server screen refuses a dead address; the app shell may be framed by the file:// launcher (CSP
+// frame-ancestors file:); the web app knows it runs in the LG app (TV layout, glass-lite); Back on the profile picker and a quick double
+// Back on Home close the app; Settings > Server address returns to the launcher; LG's Pause key (19) never moves the focus up; a relaunch
+// goes straight to the app. Run: npm run build && node clients/webos/build-webos.mjs && npx playwright test -c playwright.webos.config.ts
+import { expect, test, type Frame, type Page } from '@playwright/test';
+import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+
+const SERVER = `http://127.0.0.1:${Number(process.env.E2E_WEBOS_PORT ?? 4329)}`;
+const LAUNCHER = pathToFileURL(join(process.cwd(), 'dist/webos/index.html')).href;
+
+/** an LG remote key as the TV's engine sends it (no key name, only the code) */
+const lgKey = (f: Frame, keyCode: number) =>
+  f.evaluate((kc) => {
+    const e = new KeyboardEvent('keydown', { key: 'Unidentified', bubbles: true, cancelable: true });
+    Object.defineProperty(e, 'keyCode', { get: () => kc });
+    (document.activeElement || document.body).dispatchEvent(e);
+  }, keyCode);
+
+const closes = (page: Page) => page.evaluate(() => (window as unknown as { __closed: number }).__closed);
+
+async function appFrame(page: Page): Promise<Frame> {
+  await expect(page.locator('#app')).toBeVisible();
+  let f: Frame | undefined;
+  await expect.poll(() => (f = page.frames().find((x) => x.url().startsWith(SERVER))) !== undefined).toBe(true);
+  return f!;
+}
+
+test('LG launcher: connect, framed web app, Back exits, change server, Pause key, relaunch', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  // LG's way out is window.close(): count the calls instead
+  await page.addInitScript(() => {
+    (window as unknown as { __closed: number }).__closed = 0;
+    window.close = () => void (window as unknown as { __closed: number }).__closed++;
+  });
+  await page.goto(LAUNCHER);
+  await expect(page.locator('#screen')).toBeVisible();
+  await expect(page.locator('#url')).toBeFocused();
+  await page.screenshot({ path: 'test-results/webos/1-server-screen.png' });
+
+  // a dead address: a message, the screen stays
+  await page.fill('#url', '127.0.0.1:9');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#msg')).toContainText('No evsiu Media server answered');
+
+  // the real one, typed the way people do (no http://)
+  await page.fill('#url', SERVER.replace('http://', ''));
+  await page.keyboard.press('Enter');
+  const f = await appFrame(page);
+  await expect.poll(() => f.url(), { timeout: 30_000 }).toContain('/profiles');
+  await expect.poll(() => f.evaluate(() => document.documentElement.className)).toMatch(/layout-tv/);
+  await expect.poll(() => f.evaluate(() => document.documentElement.className)).toMatch(/glass-lite/);
+  await page.screenshot({ path: 'test-results/webos/2-profiles-in-frame.png' });
+
+  // Back (461) on the profile picker closes the LG app
+  await lgKey(f, 461);
+  await expect.poll(() => closes(page)).toBe(1);
+
+  // into Home
+  await f.getByTestId('profile-edison').click();
+  if (await f.getByTestId('pin-password').count()) {
+    await f.getByTestId('pin-password').fill('1234');
+    await f.getByTestId('pin-password-go').click();
+  }
+  await expect.poll(() => new URL(f.url()).pathname).toBe('/');
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: 'test-results/webos/3-home.png' });
+
+  // LG's Pause key is keyCode 19 (Android's DPAD_UP): on Home it must not move the focus
+  const focusKey = () => f.evaluate(() => (window as unknown as { __evsiuNav?: { getCurrentFocusKey(): string } }).__evsiuNav?.getCurrentFocusKey() ?? document.activeElement?.outerHTML.slice(0, 80));
+  await lgKey(f, 40); // Down: a row
+  await page.waitForTimeout(400);
+  const before = await focusKey();
+  await lgKey(f, 19);
+  await page.waitForTimeout(400);
+  expect(await focusKey()).toBe(before);
+
+  // a single Back on Home stays; a quick double Back leaves the app (the Android TV app's rule)
+  await lgKey(f, 461);
+  await page.waitForTimeout(600);
+  expect(await closes(page)).toBe(1);
+  await lgKey(f, 461);
+  await lgKey(f, 461);
+  await expect.poll(() => closes(page)).toBe(2);
+
+  // Settings > Server address: back to the launcher's server screen, filled in
+  await f.evaluate(() => (location.href = '/settings'));
+  await expect(f.getByTestId('change-server')).toBeVisible();
+  await expect(f.getByTestId('change-server')).toContainText(SERVER);
+  // Soundbar audio (the Fire TV's crackle fix, for LG): Best → Dolby Digital 5.1, kept on the TV
+  await expect(f.getByTestId('setting-sound')).toContainText('Best');
+  await f.getByTestId('setting-sound').click();
+  await expect(f.getByTestId('setting-sound')).toContainText('Dolby Digital 5.1');
+  expect(await f.evaluate(() => localStorage.getItem('evsiu.tvSound'))).toBe('dd');
+  await f.getByTestId('setting-sound').click();
+  await f.getByTestId('setting-sound').click();
+  await expect(f.getByTestId('setting-sound')).toContainText('Best');
+  await f.getByTestId('change-server').click();
+  await expect(page.locator('#screen')).toBeVisible();
+  await expect(page.locator('#url')).toHaveValue(SERVER);
+  await expect(page.locator('#app')).toBeHidden();
+
+  // relaunch: straight to the app, no server screen
+  await page.reload();
+  await appFrame(page);
+  await expect(page.locator('#screen')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('the app shell may be framed only by a file:// page', async ({ request }) => {
+  const r = await request.get(`${SERVER}/`);
+  expect(r.headers()['content-security-policy']).toMatch(/frame-ancestors file:(;|$)/);
+  expect(r.headers()['x-frame-options']).toBeUndefined();
+});

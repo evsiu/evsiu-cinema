@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1920, height=1080">
+  <title>evsiu Media</title>
+  <link rel="stylesheet" href="launcher.css">
+</head>
+<body>
+  <!-- evsiu Media for LG webOS: a launcher. It asks for the home server once, then shows the server's own web app full screen
+       (the frame below), so the TV always runs what the NAS serves. See clients/webos/README.md. -->
+  <iframe id="app" title="evsiu Media" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" hidden></iframe>
+
+  <main id="screen" class="screen" hidden>
+    <div class="card">
+      <h1 id="title">Connect to your evsiu Media server</h1>
+      <p id="sub" class="sub">Use the address on your home network, for example <b>http://192.168.1.20:8473</b>.</p>
+      <form id="form" autocomplete="off" novalidate>
+        <input id="url" class="field" type="text" inputmode="url" autocapitalize="off" spellcheck="false" aria-label="Server address" placeholder="http://192.168.1.20:8473">
+        <div class="row">
+          <button id="go" class="btn primary" type="submit">Connect</button>
+          <button id="retry" class="btn" type="button" hidden>Try again</button>
+        </div>
+      </form>
+      <p id="msg" class="msg" role="alert"></p>
+    </div>
+  </main>
+
+  <div id="busy" class="busy" hidden><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+
+  <script src="launcher.js"></script>
+</body>
+</html>

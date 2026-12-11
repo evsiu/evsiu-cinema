@@ -19,6 +19,11 @@ describe('dirOfKey', () => {
     expect(dirOfKey({ keyCode: 19, key: 'Pause' })).toBeUndefined();
     expect(dirOfKey({ keyCode: 20, key: 'CapsLock' })).toBeUndefined();
   });
+  it('LG webOS: keyCode 19 is the remote\'s Pause, so raw Android codes never navigate there', () => {
+    expect(dirOfKey({ keyCode: 19, key: 'Unidentified' }, true)).toBeUndefined();
+    expect(dirOfKey({ keyCode: 20 }, true)).toBeUndefined();
+    expect(dirOfKey({ keyCode: 38, key: 'ArrowUp' }, true)).toBe('up');
+  });
   it('ignores everything else', () => {
     expect(dirOfKey({ keyCode: 13, key: 'Enter' })).toBeUndefined();
     expect(dirOfKey({ keyCode: 65, key: 'a' })).toBeUndefined();
