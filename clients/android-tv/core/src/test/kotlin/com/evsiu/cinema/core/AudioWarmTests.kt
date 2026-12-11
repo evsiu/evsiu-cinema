@@ -25,4 +25,14 @@ class AudioSwitchTests {
         assertEquals(true, AudioSwitch.seekAfter(isHls = false, tunneling = false))
         assertEquals(true, AudioSwitch.seekAfter(isHls = true, tunneling = true))
     }
+
+    @Test
+    fun aSwitchResumesOnOnePieceOfTheNewSoundNotSixSeconds() {
+        assertEquals(false, AudioSwitch.resumeNow(rebuffering = true, bufferedUs = 400_000, sinceSwitchMs = 300))
+        assertEquals(true, AudioSwitch.resumeNow(rebuffering = true, bufferedUs = 3_840_000, sinceSwitchMs = 600))
+        // a slow network long after the switch, a first start, or no switch at all: the player's own rule
+        assertEquals(null, AudioSwitch.resumeNow(rebuffering = true, bufferedUs = 3_840_000, sinceSwitchMs = 9_000))
+        assertEquals(null, AudioSwitch.resumeNow(rebuffering = false, bufferedUs = 3_840_000, sinceSwitchMs = 300))
+        assertEquals(null, AudioSwitch.resumeNow(rebuffering = true, bufferedUs = 3_840_000, sinceSwitchMs = -1))
+    }
 }

@@ -367,10 +367,6 @@ export class AudioSidecar {
   }
 
   /**
-   * The segment's bytes on the picture's timeline (an init segment is segment "init"), or null when it cannot be made.
-   * `videoShiftSec` is the presentation delay of the video this audio goes with (its edit list: fmp4.ts trackEdits).
-   */
-  /**
    * Start a language at the playhead before it is picked (the Fire TV's Audio panel opening; 10 Dec, a first switch on Spider-Man
    * waited ~4 s for this). Never replaces or evicts a job: one already running for the track, or no free slot, and nothing
    * happens. Reads at playback speed (the region the picture just loaded, so mostly cached) and is stopped after warmMs unless a
@@ -391,9 +387,33 @@ export class AudioSidecar {
     });
   }
 
-  async read(key: string, file: string, index: StreamRef, seg: number | 'init', videoShiftSec = 0, signal?: AbortSignal): Promise<Buffer | null> {
+  /**
+   * Start the rendition a Play just picked at its start segment (11 Dec): the init run and the segment's job begin with the Play
+   * itself, beside Jellyfin's picture, instead of when the player gets round to asking for the sound (Fire TV asks for the sound's
+   * init, then its first segment: 1.7 s + 2.1 s on top of the picture's own start). Not a guess: it is the position just asked for.
+   * A job already running for the track is left alone.
+   */
+  prestart(key: string, file: string, index: StreamRef, seg: number): void {
+    if (this.jobs.has(key)) return;
+    void this.init(key, file, index);
+    this.initAt.set(key, this.now());
+    void this.serial(key, async () => {
+      if (!this.jobs.has(key)) await this.start(key, file, index, seg, ++this.asked);
+    }).catch(() => undefined);
+  }
+
+  /**
+   * The segment's bytes on the picture's timeline (an init segment is segment "init"), or null when it cannot be made.
+   * `videoShift` is the presentation delay of the video this audio goes with (its edit list: fmp4.ts trackEdits); it may still be
+   * on its way (a promise): it is only needed for the finished segment.
+   */
+  async read(key: string, file: string, index: StreamRef, seg: number | 'init', videoShift: number | Promise<number> = 0, signal?: AbortSignal): Promise<Buffer | null> {
     const ask: SegAsk = { until: this.now() + 25_000, by: ++this.asked, signal };
-    const initFile = await this.init(key, file, index);
+    const initP = this.init(key, file, index);
+    // a segment's job starts now, beside the init run and the picture's delay (each used to wait for the one before: 11 Dec, a
+    // Fire TV resume waited 1.7 s for the init run, then for the picture's init, then 2 s for the job)
+    const segP = seg === 'init' ? Promise.resolve(null) : this.segment(key, file, index, seg, ask);
+    const initFile = await initP;
     if (!initFile) return null;
     // in use: the sweep keeps it (it used to delete it 30 min after it was made, mid-film, so a segment read in flight could fail)
     this.initAt.set(key, this.now());
@@ -402,12 +422,13 @@ export class AudioSidecar {
     // sidecar path sat +21 ms late): take them from the edit list when there is one, else from the encoder
     if (!this.priming.has(key)) this.priming.set(key, trackEdits(init)?.find((e) => e.handler === 'soun')?.mediaSec || PRIMING_SEC[this.codecOf(key)]);
     if (seg === 'init') return dropEdits(init) ?? init;
-    const r = await this.segment(key, file, index, seg, ask);
+    const r = await segP;
     if (!r) return null;
     const buf = await readFile(r.path);
+    const shiftSec = await videoShift;
     // every job's fragments start at 0 (the MP4 muxer re-bases them): move a job that began at segment N to N × 3.84 s, the
     // priming out of the way and onto the picture's presentation delay
-    return shiftTfdt(buf, audioShiftTicks(r.startSeg, this.priming.get(key) ?? 0, videoShiftSec));
+    return shiftTfdt(buf, audioShiftTicks(r.startSeg, this.priming.get(key) ?? 0, shiftSec));
   }
 
   /** requests seen so far (orders them: a request may only replace a job that an earlier request started) */
