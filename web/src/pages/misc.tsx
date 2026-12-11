@@ -27,6 +27,7 @@ import { SportsTimeline } from '../components/SportsTimeline';
 import { multiviewIdFor } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { usePageState } from '../nav/restore';
+import { fadeSwap } from '../nav/pageFade';
 import LiveDock from '../components/LiveDock';
 
 export function GenrePage() {
@@ -67,7 +68,7 @@ export function MyListPage() {
   const [find, setFind] = usePageState('find', '', true);
   const [params, setParams] = useSearchParams();
   const view: 'list' | 'map' = params.get('view') === 'map' ? 'map' : 'list';
-  const choose = (v: 'list' | 'map') => setParams(v === 'map' ? { view: 'map' } : {}, { replace: true });
+  const choose = (v: 'list' | 'map') => fadeSwap(() => setParams(v === 'map' ? { view: 'map' } : {}, { replace: true }));
   const shown = data ? data.filter((t) => matchesAll(find, `${t.title} ${t.genres.join(' ')} ${t.year || ''}`)) : data;
   useInitialFocus(view === 'map' ? 'MAP-canvas' : data?.length ? (data.length > 6 ? 'MYLIST-FIND' : 'MYLIST-0') : null, [!!data, view]);
   return (
@@ -141,15 +142,16 @@ export function SportsPage() {
   });
   const loaded = !!data && !!guide.data && !!rec.data;
   const view: View = picked ?? 'home';
-  const choose = (v: View) => {
-    setPicked(v);
-    setReorder(false);
-    try {
-      sessionStorage.setItem('evsiu.sports.view', v);
-    } catch {
-      /* private mode */
-    }
-  };
+  const choose = (v: View) =>
+    fadeSwap(() => {
+      setPicked(v);
+      setReorder(false);
+      try {
+        sessionStorage.setItem('evsiu.sports.view', v);
+      } catch {
+        /* private mode */
+      }
+    });
   useInitialFocus(loaded ? `SPORTS-view-${view}` : null, [loaded]);
   if (error && !data) return <ErrorNote error={error} retry={reload} />;
   if (!data)

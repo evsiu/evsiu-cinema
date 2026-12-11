@@ -52,6 +52,7 @@ import { prefetchPreview, previewPosition, previewsAllowed, TITLE_DELAY_MS, Trai
 import { VolumeControl } from '../components/Volume';
 import { pageKeys, peekTitle } from '../data/pages';
 import { usePageState } from '../nav/restore';
+import { fadeSwap } from '../nav/pageFade';
 import { useArtShade } from '../components/useArtShade';
 
 
@@ -732,7 +733,7 @@ function CastRow({ cast, crew, kind }: { cast: Credit[]; crew: Credit[]; kind: '
       {groups.length > 1 && (
         <FocusSection focusKey="CAST_TABS" className="cast-tabs" row testId="cast-tabs">
           {groups.map((x) => (
-            <Focusable key={x.key} focusKey={`CAST_TAB_${x.key}`} className={`rail-chip${x.key === g.key ? ' is-selected' : ''}`} selected={x.key === g.key} onEnter={() => setPick(x.key)} testId={`cast-tab-${x.key}`}>
+            <Focusable key={x.key} focusKey={`CAST_TAB_${x.key}`} className={`rail-chip${x.key === g.key ? ' is-selected' : ''}`} selected={x.key === g.key} onEnter={() => fadeSwap(() => setPick(x.key))} testId={`cast-tab-${x.key}`}>
               {x.heading} <span className="count">{x.items.length}</span>
             </Focusable>
           ))}

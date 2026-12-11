@@ -24,6 +24,7 @@ import { useSubtiles } from '../components/useSubtiles';
 import '../styles/round5.css';
 import '../styles/live-peek.css';
 import { hasRemembered, rememberedUi, usePageState, useUiEcho } from '../nav/restore';
+import { fadeSwap } from '../nav/pageFade';
 import { isPhone, isTvLayout } from '../app/layout';
 import { MetalPill } from '../fx/Libs';
 
@@ -130,7 +131,7 @@ export function LivePage() {
         {groups.length > 1 && tab !== 'recordings' && (
           <FocusSection focusKey="LIVE-GROUPS" className="sg-rail live-groups" row>
             {['', ...groups].map((g) => (
-              <Focusable key={g || 'all'} className="rail-chip" selected={group === g} onEnter={() => setGroup(g)} testId={`live-group-${g || 'all'}`}>
+              <Focusable key={g || 'all'} className="rail-chip" selected={group === g} onEnter={() => fadeSwap(() => setGroup(g))} testId={`live-group-${g || 'all'}`}>
                 {g || 'All'}
               </Focusable>
             ))}

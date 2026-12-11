@@ -29,6 +29,7 @@ import '../styles/sports-v2.css';
 import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
+import { fadeSwap } from '../nav/pageFade';
 import LiveDock from '../components/LiveDock';
 import { useLiveRefresh } from './useLiveRefresh';
 
@@ -158,7 +159,7 @@ function LeagueBody({ league }: { league: League }) {
   const tabs: Tab[] = ['scores', ...((hasTable(league) && !(st.data && !st.data.groups.length) && !(st.error && !st.data && !league.standings)) || bracketOn ? (['standings'] as Tab[]) : []), ...(boards.length ? (['leaders'] as Tab[]) : []), 'news'];
   const label: Record<Tab, string> = { scores: league.kind === 'field' ? 'Results' : 'Scores', standings: rankingKind(league) ? 'Rankings' : 'Standings', leaders: 'Leaders', news: 'News' };
   const noun = league.kind === 'field' ? 'events' : 'games';
-  const pick = (t: Tab) => { setTab(t); setCap(CARD_CAP); };
+  const pick = (t: Tab) => fadeSwap(() => { setTab(t); setCap(CARD_CAP); });
 
   let n = 0;
   const grid = (list: SportGame[]) => (
