@@ -80,12 +80,17 @@ need_key() { # ask for the GitHub key: required while the repository is private,
 }
 
 # ---------------------------------------------------------------- 0. get the bundle (when piped from curl)
-HERE=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /)
+# piped from curl there is no script file (BASH_SOURCE is empty): never take the current folder for the checkout,
+# or a re-run from /opt/evsiu/deploy/home would skip moving the files to the newest release
+HERE=/nonexistent
+[ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ] && HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [ ! -f "$HERE/compose.yml" ]; then
   DIR=${EVSIU_DIR:-/opt/evsiu}
   command -v git >/dev/null || die "Install git first (apt install git), then run this again."
   [ -n "$GH_TOKEN" ] || need_key first
   TAG=$(gh_api releases/latest 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1 || true)
+  [ -n "$TAG" ] || [ -z "$GH_TOKEN" ] || gh_api "" >/dev/null 2>&1 || die "GitHub refused that key: make a new one (repo + read:packages) and run this again."
+  [ -n "$TAG" ] || printf "  ! Couldn't read the newest release from GitHub: using the newest files instead\n"
   say "Getting evsiu Media ${TAG:-(newest)} into $DIR"
   if [ -d "$DIR/.git" ]; then
     gh_git -C "$DIR" fetch -q --tags origin

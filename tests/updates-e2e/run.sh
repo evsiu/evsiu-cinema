@@ -17,7 +17,9 @@ PORT=${API_PORT:-18765}
 CLI=${DOCKER_CLI_TAG:-$(grep -E '^DOCKER_CLI_TAG=' "$SRC/deploy/.env.example" | cut -d= -f2 | sed 's/[[:space:]].*//')}
 pass=0
 ok() { pass=$((pass + 1)); echo "  ✓ $*"; }
-fail() { echo "  ✗ $*"; echo "---- updater log"; docker logs --tail 80 evsiu-updater 2>&1 || true; echo "---- status"; cat "$W/status/status.json" 2>/dev/null; exit 1; }
+fail() { echo "  ✗ $*"; echo "---- containers"; docker ps -a --format '{{.Names}} {{.Status}} {{.CreatedAt}}' || true
+  echo "---- updater processes"; docker top evsiu-updater 2>&1 || true
+  echo "---- updater log"; docker logs --tail 80 evsiu-updater 2>&1 || true; echo "---- status"; cat "$W/status/status.json" 2>/dev/null; exit 1; }
 st() { python3 -c "import json,sys; d=json.load(open('$W/status/status.json')); v=d; [v:=(v or {}).get(k) for k in sys.argv[1].split('.')]; print(v if v is not None else '')" "$1" 2>/dev/null || true; }
 is() { [ "$(st "$1")" = "$2" ]; }
 wait_for() { # wait_for SECONDS DESCRIPTION CMD...
