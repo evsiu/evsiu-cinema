@@ -1909,11 +1909,6 @@ export class MockSource implements CinemaSource {
     ((globalThis as { __evsiuResolves?: unknown[] }).__evsiuResolves ??= []).push({ titleId, reason, episodeId });
   }
 
-  /** the demo fetches nothing; e2e tests read which film pages asked for a dwell fetch */
-  dwellFetch(titleId: string): void {
-    ((globalThis as { __evsiuDwellFetches?: unknown[] }).__evsiuDwellFetches ??= []).push({ titleId });
-  }
-
   /** titles whose head is "in the NAS's RAM head store": hinted (dwell), or in Up Next / Continue Watching */
   private ramWarm = new Set<string>();
   /**

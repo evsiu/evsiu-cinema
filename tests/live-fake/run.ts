@@ -28,9 +28,6 @@ process.env.PREVIEW_YTDLP_AUTOUPDATE = '0';
 // the fake trailers are the test reel, a big centred timecode: the server's look would read it as burned-in subtitles and drop every
 // preview (unit tests cover the look)
 process.env.PREVIEW_LOOK = '0';
-// a title page open for 5 s asks the BFF to fetch the film (PR 156, dwell fetch): on this shared server that requested
-// fixture films behind later specs' backs (audit-fixes' 8 s page wait -> Ashfall showed "Requested" in live.spec)
-process.env.PAGE_DWELL_FETCH = process.env.PAGE_DWELL_FETCH ?? 'off';
 process.env.FAKE_YTDLP_ACODEC = process.env.FAKE_YT_H264 === '1' ? 'mp4a.40.2' : 'opus';
 const reelMp4 = readFileSync(join(root, process.env.FAKE_YT_H264 === '1' ? 'web/src/assets/media/reel.mp4' : 'web/src/assets/media/reel.webm'));
 const fakes = await startFakes({

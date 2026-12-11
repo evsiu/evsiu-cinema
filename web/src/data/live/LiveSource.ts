@@ -646,11 +646,6 @@ export class LiveSource implements CinemaSource {
     this.call(API.resolve, { method: 'POST', body: JSON.stringify({ titleId, reason, episodeId }), background: true }).catch(() => undefined);
   }
 
-  /** a film page open a few seconds: start its fetch (the server decides: films only, out, not on the NAS, a few per hour). Fire and forget. */
-  dwellFetch(titleId: string): void {
-    this.call(API.request, { method: 'POST', body: JSON.stringify({ titleId, dwell: true, audioLang: requestAudioLang(this.getSettings(), titleId) }), background: true }).catch(() => undefined);
-  }
-
   /**
    * Request (if needed) and poll /api/status until ready. Transient poll errors (network, 408/429/5xx) are retried
    * with backoff and never end the wait on their own; `maxPollErrors` in a row (≈ 2 min) does, as does a real answer

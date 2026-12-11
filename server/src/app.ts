@@ -914,8 +914,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   app.post<{ Body: RequestBody }>(API.request, async (req) => {
     const lang = typeof req.body.audioLang === 'string' && /^[a-z]{2,3}$/i.test(req.body.audioLang) ? req.body.audioLang.toLowerCase() : undefined;
-    // a film page open for a few seconds: the server decides whether it may start (films only, out, not on the NAS, per-profile cap)
-    if (req.body.dwell === true) return catalog.dwellFetch(session(req), req.body.titleId, lang);
+    // an older page asking for a film because it was open 5 s: Edison (11 Dec 2026) wants nothing fetched until Play, so nothing starts
+    if (req.body.dwell === true) return { action: 'skipped', why: 'off' };
     r8?.trackStart(req.body.titleId, req.body.episodeId);
     return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.episodeId, lang);
   });
