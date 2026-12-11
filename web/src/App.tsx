@@ -14,6 +14,7 @@ import { SubtileHost } from './components/SubtileHost';
 import { FocusBeam } from './fx/Libs';
 import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
 import { webOsDoubleBackExit, webOsExit } from './native/webos';
+import { goTab } from './nav/tabs';
 import { commitRoute, installPositionMemory, prepareRoute, resetPositions } from './nav/restore';
 import { PartyPage, ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
@@ -190,7 +191,7 @@ function Shell() {
       if (top) {
         if (webOsDoubleBackExit()) return;
         // TV: the top bar is the navigation; Back on a top-level page returns to Home (Home itself lets the app handle Back)
-        if (!phone && document.documentElement.classList.contains('layout-tv') && loc.pathname !== '/') nav('/');
+        if (!phone && document.documentElement.classList.contains('layout-tv') && loc.pathname !== '/') goTab(nav, loc, '/');
         return;
       }
       if (window.history.length > 1) nav(-1);
@@ -198,7 +199,7 @@ function Shell() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [loc.pathname, nav]);
+  }, [loc, nav]);
 
   // Back from a title page: the poster zooms back into its card (nav/flip.ts)
   const navType = useNavigationType();

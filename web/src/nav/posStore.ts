@@ -103,6 +103,22 @@ export function isTabRoot(path: string): boolean {
   return TAB_ROOTS.includes(path) || /^\/live\/[^/]+$/.test(path);
 }
 
+/** the pathname of a target such as '/live/channels' or '/search?q=x' */
+const pathOf = (to: string): string => to.split(/[?#]/)[0] || '/';
+
+/** a tab press: decides push / replace / step back (pure, unit-tested); the rule is written out in nav/tabs.ts */
+export function tabMove(from: string, base: string | undefined, to: string): { kind: 'same' } | { kind: 'back' } | { kind: 'replace'; base: string } | { kind: 'push'; base: string | undefined } {
+  const toPath = pathOf(to);
+  if (toPath === from) return { kind: 'same' };
+  if (isTabRoot(from) && base !== undefined) {
+    // already tab hopping: back to where it started is one step back, anywhere else replaces this entry
+    if (toPath === base) return { kind: 'back' };
+    return { kind: 'replace', base };
+  }
+  // the first hop: from a tab it remembers where it started; from any other page (a title, Settings) it is a normal forward step
+  return { kind: 'push', base: isTabRoot(from) ? from : undefined };
+}
+
 /**
  * Which stored snapshot a navigation restores (null: none, the page starts fresh).
  *  - history Back / Forward (POP) → the entry's own snapshot

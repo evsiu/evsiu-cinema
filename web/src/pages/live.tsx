@@ -4,7 +4,8 @@
 // from an M3U playlist — with its XMLTV / Schedules Direct guide and DVR timers.
 import '../styles/sports.css';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { keepHop } from '../nav/tabs';
 import { createWarmScheduler, type WarmScheduler } from '../../../shared/live/warm';
 import { guideWindow, moveFocus, programBox, programIndexAt, programsBetween, SLOT_MS, visibleRows, type GuideFocus } from '../../../shared/live/guide';
 import { multiviewMax } from '../../../shared/quality/caps';
@@ -66,6 +67,7 @@ export function LivePage() {
   const { tab = 'guide' } = useParams();
   const { source, version, bump } = useApp();
   const nav = useNavigate();
+  const loc = useLocation();
   const [favOnly, setFavOnly] = usePageState('favOnly', false, true);
   const [group, setGroup] = usePageState('group', '', true);
   const [find, setFind] = usePageState('find', '', true);
@@ -103,7 +105,7 @@ export function LivePage() {
         <div className="lv-bar">
           <FocusSection focusKey="LIVE-TABS" className="sg-seg" row>
             {TABS.map((t) => (
-              <Focusable key={t.id} focusKey={`LIVE-TAB-${t.id}`} className={`seg${tab === t.id ? ' on' : ''}`} selected={tab === t.id} onEnter={() => nav(t.id === 'guide' ? '/live' : `/live/${t.id}`, { replace: true })} testId={`live-tab-${t.id}`}>
+              <Focusable key={t.id} focusKey={`LIVE-TAB-${t.id}`} className={`seg${tab === t.id ? ' on' : ''}`} selected={tab === t.id} onEnter={() => nav(t.id === 'guide' ? '/live' : `/live/${t.id}`, { replace: true, state: keepHop(loc.state) })} testId={`live-tab-${t.id}`}>
                 {t.label}
               </Focusable>
             ))}

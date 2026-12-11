@@ -176,7 +176,7 @@ export default function SearchPage() {
   // the address follows the words once typing pauses (or at once when a result is opened): every address change re-renders
   // the whole app under the router, which on the Fire TV stick cost a long task per letter
   const syncUrl = () =>
-    params.get('q') !== (query || null) && setParams({ ...(query ? { q: query } : {}), ...(scope ? { in: scope } : {}), ...(scope === 'people' && roleF ? { role: roleF } : {}) }, { replace: true });
+    params.get('q') !== (query || null) && setParams({ ...(query ? { q: query } : {}), ...(scope ? { in: scope } : {}), ...(scope === 'people' && roleF ? { role: roleF } : {}) }, { replace: true, state: loc.state });
   const syncRef = useRef(syncUrl);
   syncRef.current = syncUrl;
   useEffect(() => {
@@ -232,7 +232,7 @@ export default function SearchPage() {
   const empty = chanHits.length === 0 && scope !== 'people' && res && !res.top && !res.people.length && !st.items.length && !res.genres.length && !res.places?.length;
   const labelsOf = (pe: { roles?: string[]; knownFor?: string }): RoleLabel[] => (pe.roles?.length ? (pe.roles as RoleLabel[]) : [labelOfDepartment(pe.knownFor)]);
   const peopleShown = (res?.people ?? []).filter((pe) => !roleF || matchesSearchRole(labelsOf(pe), roleF));
-  const setScopeTo = (next: 'people' | null, role?: SearchRole) => setParams({ ...(q.trim() ? { q: q.trim() } : {}), ...(next ? { in: next } : {}), ...(next && role ? { role } : {}) }, { replace: true });
+  const setScopeTo = (next: 'people' | null, role?: SearchRole) => setParams({ ...(q.trim() ? { q: q.trim() } : {}), ...(next ? { in: next } : {}), ...(next && role ? { role } : {}) }, { replace: true, state: loc.state });
   const typeBlock = suggestions.length > 0 && (
     <FocusSection focusKey="S-TYPE" className="typeahead" testId="typeahead">
       {suggestions.map((e, i) => (

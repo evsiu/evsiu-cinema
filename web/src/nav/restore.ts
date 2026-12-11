@@ -350,6 +350,17 @@ function step(): void {
   r.timer = window.setTimeout(step, 50);
 }
 
+/** an exact capture of the page on screen, for a navigation that replaces its history entry (a tab switch): pushState captures by itself */
+export function captureNow(): void {
+  try {
+    clearTimeout(timer);
+    timer = 0;
+    flush();
+  } catch {
+    /* never block a navigation */
+  }
+}
+
 /** where a tab press goes: the Live tab returns to the Live sub-page it was left on (like switching apps), every other tab to its root */
 export function tabTarget(root: string): string {
   return root === '/live' && lastLive && store.get(tabKey(lastLive)) ? lastLive : root;
