@@ -90,6 +90,11 @@ export class Researcher {
    * grabbed a taken-down copy within seconds, and nothing tried the next one. Set by the catalog when the app owns movie search.
    */
   movieSearch?: (tmdbId: number, arrId: number) => Promise<void>;
+  /**
+   * The same for episodes: the re-search of episodes stuck in "Searching" runs the app's checked pick per episode (search, health check,
+   * grab, failover) instead of Sonarr's EpisodeSearch, which grabs its top-scored copy unchecked. Set by the catalog when the pre-filter is on.
+   */
+  episodeSearch?: (seriesId: number, episodeIds: number[]) => Promise<void>;
 
   constructor(private cfg: ResearchConfig, private fetchImpl: typeof fetch = fetch, private now: () => number = Date.now, private store?: ResearchStore, private budget?: SharedIndexerBudget, private wanted?: WantedList) {
     try {
@@ -403,7 +408,8 @@ export class Researcher {
       if (!this.takeBudget(key)) return 'budget-deferred';
       const gate = this.reserve(key);
       if (gate !== 'ok') return gate;
-      await this.call(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: ids });
+      if (this.episodeSearch) void this.episodeSearch(seriesId, [...ids]).catch(() => undefined);
+      else await this.call(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: ids });
       this.searches++;
       return 'searched';
     } catch {

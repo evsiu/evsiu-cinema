@@ -91,6 +91,15 @@ describe('Researcher', () => {
     expect(searches(f.calls)).toEqual(['POST /api/v3/command {"name":"EpisodeSearch","episodeIds":[1,2,3,4,5]}']);
     expect(await r.episodes(3, [])).toBe('not-wanted');
   });
+  it('episodes with the checked-pick hook set: the hook gets the series and ids, Sonarr gets no unchecked EpisodeSearch (11 Dec 2026)', async () => {
+    const f = fake();
+    const r = new Researcher(cfg, f.fetchImpl);
+    const asked: [number, number[]][] = [];
+    r.episodeSearch = async (sid, ids) => void asked.push([sid, ids]);
+    expect(await r.episodes(3, [4, 2, 9])).toBe('searched');
+    expect(asked).toEqual([[3, [4, 2, 9]]]);
+    expect(searches(f.calls)).toEqual([]);
+  });
   it('is off without an arr', async () => {
     expect(await new Researcher({ ...cfg, radarr: undefined }, fake().fetchImpl).movie(1)).toBe('off');
   });

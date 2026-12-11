@@ -214,14 +214,43 @@ export class EpisodeGetter {
     // when every result is the release already grabbed, end in a false "not found". The queue row is the arr's own truth; any read error
     // falls through to the normal search.
     if (!added && (await this.inFlight(e, seriesId, ep.id).catch(() => false))) return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, inFlight: true };
-    // dead release groups known for this series → pick the best live release ourselves; otherwise (and on any hiccup) the arr's own search
+    const pre = await this.checkedSearch(e, s, ep, tvdbId, season, episode, opts);
+    return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, ...(pre ? { prefilter: pre } : {}) };
+  }
+
+  /**
+   * The checked pick for one episode: our search, the health check of each copy, a grab of the best live one (release-prefilter.ts);
+   * Sonarr's own EpisodeSearch only when that did not handle it (off, nothing usable in its window, any hiccup)
+   */
+  private async checkedSearch(e: ArrEndpoint, s: SonarrSeries, ep: SonarrEpisode, tvdbId: number, season: number, episode: number, opts: { noteKey?: string; audioLang?: string }): Promise<PrefilterOutcome | undefined> {
+    const seriesId = s.id!;
     let pre: PrefilterOutcome | undefined;
     if (this.prefilter?.enabled) {
       const tag = `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
       pre = await this.prefilter.searchAndGrab({ kind: 'sonarr', app: 'sonarr', e, seriesId, itemId: ep.id, label: `${s.title ?? `series ${seriesId}`} ${tag}`, ledgerScope: s.tmdbId ? `tmdb:${s.tmdbId}` : `tvdb:${tvdbId}`, season, episode, noteKey: opts.noteKey, background: !!opts.noteKey, resolveKey: s.tmdbId ? `tv:${s.tmdbId}:${season}:${episode}` : undefined, ids: { tvdbId, tmdbId: s.tmdbId, imdbId: (s as { imdbId?: string }).imdbId, title: s.title ?? undefined, year: (s as { year?: number }).year, alt: ((s as { alternateTitles?: { title?: string }[] }).alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean), anime: s.seriesType === 'anime', absolute: ep.absoluteEpisodeNumber ?? undefined }, ...(opts.audioLang ? { lang: { want: opts.audioLang, original: (s as { originalLanguage?: { name?: string } }).originalLanguage?.name } } : {}) });
     }
     if (!pre?.handled) await this.call<unknown>(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: [ep.id] });
-    return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, ...(pre ? { prefilter: pre } : {}) };
+    return pre;
+  }
+
+  /**
+   * The Researcher's re-search of one episode stuck in "Searching" (research.ts episodeSearch): the same checked pick as a Get, never
+   * Sonarr's unchecked EpisodeSearch first (11 Dec 2026: the film re-search grabbed taken-down copies that way; episodes did the same).
+   * Nothing happens for an episode that has its file, is not wanted, has not aired, or already has a copy on its way.
+   */
+  async researchEpisode(seriesId: number, episodeId: number, keyFor?: (tmdbId: number | undefined, season: number, episode: number) => string | undefined): Promise<{ searched: boolean; tmdbId?: number; season?: number; episode?: number; noteKey?: string; prefilter?: PrefilterOutcome; reason?: string }> {
+    const e = this.ep();
+    if (!e) return { searched: false, reason: 'Sonarr is not configured' };
+    const s = await this.call<SonarrSeries>(e, 'GET', `/api/v3/series/${seriesId}`);
+    const ep = await this.call<SonarrEpisode>(e, 'GET', `/api/v3/episode/${episodeId}`);
+    if (!s?.id || !ep?.id) return { searched: false, reason: 'unknown to Sonarr' };
+    const noteKey = keyFor?.(s.tmdbId, ep.seasonNumber, ep.episodeNumber);
+    const at = { tmdbId: s.tmdbId, season: ep.seasonNumber, episode: ep.episodeNumber, ...(noteKey ? { noteKey } : {}) };
+    if (ep.hasFile || ep.monitored === false) return { searched: false, ...at, reason: ep.hasFile ? 'has its file' : 'not wanted' };
+    if (episodeGate(ep, Date.now()).unreleased) return { searched: false, ...at, reason: 'not aired yet' };
+    if (await this.inFlight(e, seriesId, ep.id).catch(() => false)) return { searched: false, ...at, reason: 'a copy is on its way' };
+    const pre = await this.checkedSearch(e, s, ep, s.tvdbId ?? 0, ep.seasonNumber, ep.episodeNumber, { noteKey });
+    return { searched: true, ...at, ...(pre ? { prefilter: pre } : {}) };
   }
 
   /**

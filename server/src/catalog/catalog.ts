@@ -470,6 +470,18 @@ export class LiveCatalog {
     this.researcher = new Researcher(researchConfigFromEnv(process.env, cfg.keepTag.radarr, cfg.keepTag.sonarr), fetchImpl, Date.now, { load: () => (this.state.kvPrune('research', Date.now() - 2 * 86_400_000), this.state.kvAll('research')), save: (k, v, at) => this.state.kvPut('research', k, v, at) }, undefined, this.wanted);
     // a re-search of a film goes through the app's checked pick + failover, not Radarr's unchecked MoviesSearch (when the app owns film search)
     if (appOwnsMovieSearch()) this.researcher.movieSearch = (tmdbId) => this.prefilterMovie(tmdbId, `tmdb-movie-${tmdbId}|now|`, false);
+    // episodes the same way, one at a time: the checked pick for each (Sonarr's own search only where it did not handle it), then the
+    // follower, so a copy that fails is replaced by the next live one with nobody watching the page
+    this.researcher.episodeSearch = async (seriesId, episodeIds) => {
+      const e = cfg.keepTag.sonarr;
+      if (!e) return;
+      for (const id of episodeIds) {
+        const r = await this.episodes.researchEpisode(seriesId, id, (tmdb, season, episode) => (tmdb ? `tmdb-tv-${tmdb}|now|tmdbep-${tmdb}-${season}-${episode}` : undefined)).catch(() => undefined);
+        if (!r?.searched) continue;
+        this.state.audit.add({ actor: 'system', action: 'research.episode', target: r.noteKey ?? `sonarr:${seriesId}:${id}`, ok: !!r.prefilter?.handled, detail: { via: r.prefilter?.handled ? 'checked-pick' : 'sonarr-search', ...(r.prefilter ? { action: r.prefilter.action, reason: r.prefilter.reason } : {}) } });
+        if (r.noteKey) void this.follower.follow({ key: r.noteKey, kind: 'sonarr', e, itemId: id, label: r.noteKey }, Date.now() - 60_000);
+      }
+    };
     this.researcher.start();
     this.findable = new Findable(process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, fetchImpl, 8, Date.now, { load: () => (this.state.kvPrune('findable', Date.now() - 3 * 86_400_000), this.state.kvAll('findable')), save: (k, v, at) => this.state.kvPut('findable', k, v, at) });
     // a movie pressed Play on before it is out: the availability filter must not cache "unavailable" for it (findable.ts markUnreleased)
