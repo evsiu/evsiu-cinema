@@ -18,7 +18,7 @@ export const GENRES: GenreDef[] = [
   { id: 'fantasy', name: 'Fantasy', tmdbMovieId: 14, tmdbTvId: 10765, seed: 'g-fantasy', synonyms: ['fantasy'] },
   { id: 'history', name: 'History', tmdbMovieId: 36, tmdbTvId: 10768, seed: 'g-history', synonyms: ['history', 'historical', 'period', 'period piece'] },
   { id: 'horror', name: 'Horror', tmdbMovieId: 27, seed: 'g-horror', synonyms: ['horror', 'scary', 'spooky', 'creepy', 'slasher', 'haunted'] },
-  { id: 'music', name: 'Music', tmdbMovieId: 10402, seed: 'g-music', synonyms: ['music', 'musical', 'musicals'] },
+  { id: 'music', name: 'Music', tmdbMovieId: 10402, seed: 'g-music', synonyms: ['music'] },
   { id: 'mystery', name: 'Mystery', tmdbMovieId: 9648, tmdbTvId: 9648, seed: 'g-mystery', synonyms: ['mystery', 'mysteries', 'whodunit', 'whodunnit'] },
   { id: 'romance', name: 'Romance', tmdbMovieId: 10749, seed: 'g-romance', synonyms: ['romance', 'romantic', 'love story'] },
   { id: 'scifi', name: 'Sci-Fi', tmdbMovieId: 878, tmdbTvId: 10765, seed: 'g-scifi', synonyms: ['sci-fi', 'scifi', 'sci fi', 'science fiction'] },
