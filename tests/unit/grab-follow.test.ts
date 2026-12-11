@@ -97,6 +97,44 @@ describe('GrabFollower', () => {
     expect(w.audits.filter((a) => a === 'grab.follow.exhausted')).toHaveLength(1);
   });
 
+  it('a follow that runs out tells the catalog once, so the status stops saying "Searching" while nothing searches (11 Dec 2026, Clayface)', async () => {
+    const gave: string[] = [];
+    // every allowed copy failed: a takedown
+    let t = T0 + 2000;
+    const w = world({ max: 2 });
+    w.arr.rows = [{ eventType: 'downloadFailed', date: iso(t) }];
+    const f2 = new GrabFollower({ enabled: true, pollMs: 1000, maxRetries: 2, windowMs: 15 * 60_000 }, {
+      fetchImpl: w.arr.fetch, now: w.at, sleep: async (ms) => { w.set(w.at() + ms); },
+      retry: async () => { t = w.at() + 3000; w.arr.rows = [{ eventType: 'downloadFailed', date: iso(t) }, ...w.arr.rows]; return { grabbed: true, reason: 'x' }; },
+      onGiveUp: (tg, why) => void gave.push(`${tg.key}:${why}`),
+    });
+    await f2.follow(w.target, T0);
+    expect(gave).toEqual(['tmdb-movie-693134|now|:exhausted']);
+    // the retry found nothing to grab
+    const gave2: string[] = [];
+    const w2 = world();
+    const f3 = new GrabFollower({ enabled: true, pollMs: 1000, maxRetries: 6, windowMs: 15 * 60_000 }, {
+      fetchImpl: w2.arr.fetch, now: w2.at, sleep: async (ms) => { w2.set(w2.at() + ms); },
+      retry: async () => ({ grabbed: false, reason: 'every candidate is gone from the provider' }),
+      onGiveUp: (_tg, why, reason) => void gave2.push(`${why}:${reason}`),
+    });
+    w2.arr.rows = [{ eventType: 'downloadFailed', date: iso(T0 + 2000) }];
+    await f3.follow(w2.target, T0);
+    expect(gave2).toEqual(['nothing-left:every candidate is gone from the provider']);
+    // a cancel before the end says nothing: nobody waits for it
+    const gave3: string[] = [];
+    const w3 = world();
+    let f4!: GrabFollower;
+    f4 = new GrabFollower({ enabled: true, pollMs: 1000, maxRetries: 6, windowMs: 15 * 60_000 }, {
+      fetchImpl: w3.arr.fetch, now: w3.at, sleep: async (ms) => { w3.set(w3.at() + ms); },
+      retry: async () => { f4.stop(w3.target.key); return { grabbed: false, reason: 'x' }; },
+      onGiveUp: (_tg, why) => void gave3.push(why),
+    });
+    w3.arr.rows = [{ eventType: 'downloadFailed', date: iso(T0 + 2000) }];
+    await f4.follow(w3.target, T0);
+    expect(gave3).toEqual([]);
+  });
+
   it('nothing usable left to grab: one retry, then the arr\'s own state speaks ("no copy") and the follow ends', async () => {
     const w = world({ retry: () => ({ grabbed: false, reason: 'every release checked is gone from the provider' }) });
     w.arr.rows = [{ eventType: 'downloadFailed', date: iso(T0 + 2000) }];
@@ -203,6 +241,16 @@ describe('ReleasePrefilter.failover', () => {
     expect(posts).toEqual([{ name: 'MoviesSearch', movieIds: [72] }]);
     expect(r.grabbed).toBe(true);
     expect(ticks).toBeGreaterThan(0);
+  });
+
+  it('a request only remembered (its copy was already on its way, no search) can still fail over', async () => {
+    const { pf, seen } = mk(() => [], () => ({ handled: true, action: 'grabbed', reason: 'next' }));
+    pf.remember(REQ);
+    expect(pf.requestOf(REQ.noteKey!)).toMatchObject({ itemId: 72 });
+    expect((await pf.failover(REQ.noteKey!)).grabbed).toBe(true);
+    expect(seen).toHaveLength(1);
+    pf.remember({ ...REQ, noteKey: undefined, itemId: 9 }); // no key: nothing to remember it by
+    expect(pf.requestOf('')).toBeUndefined();
   });
 
   it('a restarted BFF that no longer knows the request does nothing', async () => {
