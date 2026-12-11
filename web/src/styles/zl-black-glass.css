@@ -192,3 +192,16 @@ html:not(.kbd) .tabbar .tab:hover { background: var(--atv-plate-hi); color: var(
 html.kbd:not([data-theme='day']) .tabbar .tab.is-focused { background: #f2f4f8; color: #0b0d12; box-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.7); }
 html.kbd:not([data-theme='day']) .top-right .icon-btn.is-focused { background: #f2f4f8; color: #0b0d12; transform: scale(1.14); box-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.7); }
 html.kbd:not([data-theme='day']) .top-right .avatar-btn.is-focused { transform: scale(1.2); box-shadow: 0 0 0 0 transparent, 0 0 26px 4px rgba(242, 244, 248, 0.55); }
+
+/* ---------- Decorative loops rest while nobody is using the app (app/motionRest.ts): paused, not removed, so they resume from the same
+   frame on the next key / mouse move. The look while in use is unchanged. ---------- */
+html.motion-rest .metal-pill::before,
+html.motion-rest .hero-img.kenburns,
+html.motion-rest .title-page .title-backdrop .art,
+html.motion-rest .line-beam,
+html.motion-rest .seasonal-backdrop .mote,
+html.motion-rest .line-beam::before,
+html.motion-rest .line-beam::after,
+html.motion-rest .line-beam *,
+html.motion-rest .line-beam *::before,
+html.motion-rest .line-beam *::after { animation-play-state: paused !important; }

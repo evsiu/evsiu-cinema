@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { StatusResponse } from '../../shared/api';
-import type { HomeData, PlaybackSession, Profile, SearchPage, SearchResults, TitleDetail, TitleSummary } from '../../shared/types';
+import type { HomeData, PlaybackSession, Profile, SearchPage, SearchResults, TasteMapData, TitleDetail, TitleSummary } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
 import { loadSecret, Signer } from '../../server/src/security/security';
@@ -367,6 +367,26 @@ describe('My List', () => {
   it('GET /api/mylist merges favourites + watchlist', async () => {
     const list = (await app.inject({ method: 'GET', url: '/api/mylist', headers: H() })).json() as { id: string }[];
     expect(list.map((t) => t.id)).toEqual(['tmdb-movie-900001', 'tmdb-movie-900002']);
+  });
+  it('GET /api/mylist/map: your titles as seeds, picks you have not got, every line a real reason between two drawn titles', async () => {
+    let map = (await app.inject({ method: 'GET', url: '/api/mylist/map', headers: H() })).json() as TasteMapData;
+    for (let i = 0; i < 20 && !map.ready; i++) map = (await app.inject({ method: 'GET', url: '/api/mylist/map', headers: H() })).json() as TasteMapData;
+    expect(map.ready).toBe(true);
+    const seeds = map.nodes.filter((n) => n.role === 'seed').map((n) => n.title.id);
+    expect(seeds).toEqual(expect.arrayContaining(['tmdb-movie-900001', 'tmdb-movie-900002']));
+    const picks = map.nodes.filter((n) => n.role === 'pick');
+    expect(picks.length).toBeGreaterThan(0);
+    expect(picks.some((p) => seeds.includes(p.title.id))).toBe(false);
+    for (const n of map.nodes) expect(Math.hypot(...n.pos)).toBeLessThanOrEqual(1.002);
+    for (const e of map.edges) {
+      expect(map.nodes[e.a]).toBeDefined();
+      expect(map.nodes[e.b]).toBeDefined();
+      expect(e.why.length).toBeGreaterThan(0);
+    }
+    // a second ask is the cached map (no new upstream reads)
+    const n = fakes.calls.length;
+    expect((await app.inject({ method: 'GET', url: '/api/mylist/map', headers: H() })).json()).toEqual(map);
+    expect(since(n)).toEqual([]);
   });
   it('a watchlist row Seerr kept without a title is drawn from the title’s own detail (no blank tile)', async () => {
     const keep = fakes.state.watchlist;
