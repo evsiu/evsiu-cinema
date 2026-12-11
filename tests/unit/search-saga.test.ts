@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { TitleSummary } from '../../shared/types';
 import { SearchService, type SearchPorts, type SearchSession } from '../../server/src/catalog/search-service';
 
-const ts = (id: string, title: string, popularity: number, votes: number): TitleSummary => ({
-  id, kind: 'movie', title, year: 2008, genres: [], overview: '', popularity, votes,
+const ts = (id: string, title: string, popularity: number, votes: number, overview = ''): TitleSummary => ({
+  id, kind: 'movie', title, year: 2008, genres: [], overview, popularity, votes,
   poster: { kind: 'proc', seed: id, label: title, variant: 'poster' }, backdrop: { kind: 'proc', seed: id, label: title, variant: 'backdrop' }, availability: { state: 'available' } as unknown as TitleSummary['availability'],
 });
 const m = (id: number, title: string, popularity: number, voteCount: number) => ({ id, mediaType: 'movie', title, overview: '', posterPath: '/p.jpg', popularity, voteCount });
@@ -16,7 +16,7 @@ describe('a film series comes with its widely seen film', () => {
     const tm = {
       search: async (media: string, _q: string, p = 1) => page(p > 1 ? [] : media === 'tv' ? [] : multi),
       collectionOf: async (id: number) => (id === 272 ? 263 : null),
-      collection: async (id: number) => page(id === 263 ? [m(272, 'Batman Begins', 12, 23000), m(155, 'The Dark Knight', 30, 34000), m(49026, 'The Dark Knight Rises', 20, 23000)] : []),
+      collection: async (id: number) => page(id === 263 ? [m(272, 'Batman Begins', 12, 23000), { ...m(155, 'The Dark Knight', 30, 34000), overview: 'Batman raises the stakes in his war on crime.' }, m(49026, 'The Dark Knight Rises', 20, 23000)] : []),
       searchKeyword: async () => page([{ id: 9, name: 'batman' }]), searchCompany: async () => page([]), discover: async () => page([m(268, 'Batman', 15, 9000), m(7001, 'Batman Kw Film', 2, 40)]), title: async () => null, searchPerson: async () => [],
     };
     const cs = { search: async (_q: string, _u: unknown, p = 1) => page(p > 1 ? [] : multi), searchKeyword: async () => page([]), searchCompany: async () => page([]), discoverMovies: async () => page([]), discoverTv: async () => page([]) };
@@ -25,7 +25,7 @@ describe('a film series comes with its widely seen film', () => {
       cs: () => cs as unknown as ReturnType<SearchPorts['cs']>,
       tmdb: () => tm as unknown as ReturnType<NonNullable<SearchPorts['tmdb']>>,
       tmdbIndex: async () => ({ has: () => true, get: () => undefined }) as unknown as Awaited<ReturnType<SearchPorts['tmdbIndex']>>,
-      mapSeerr: async (rs) => rs.map((r) => ts(`tmdb-${r.mediaType}-${r.id}`, ('title' in r && r.title) || '', r.popularity ?? 0, (r as { voteCount?: number }).voteCount ?? 0)),
+      mapSeerr: async (rs) => rs.map((r) => ts(`tmdb-${r.mediaType}-${r.id}`, ('title' in r && r.title) || '', r.popularity ?? 0, (r as { voteCount?: number }).voteCount ?? 0, (r as { overview?: string }).overview ?? '')),
       kidsSafe: async (_s, x) => x,
       cacheDir: '/tmp/evsiu-search-saga-test',
     };
@@ -57,7 +57,7 @@ describe('a theme reads its best-known titles', () => {
       cs: () => cs as unknown as ReturnType<SearchPorts['cs']>,
       tmdb: () => tm as unknown as ReturnType<NonNullable<SearchPorts['tmdb']>>,
       tmdbIndex: async () => ({ has: () => true, get: () => undefined }) as unknown as Awaited<ReturnType<SearchPorts['tmdbIndex']>>,
-      mapSeerr: async (rs) => rs.map((r) => ts(`tmdb-${r.mediaType}-${r.id}`, ('title' in r && r.title) || '', r.popularity ?? 0, (r as { voteCount?: number }).voteCount ?? 0)),
+      mapSeerr: async (rs) => rs.map((r) => ts(`tmdb-${r.mediaType}-${r.id}`, ('title' in r && r.title) || '', r.popularity ?? 0, (r as { voteCount?: number }).voteCount ?? 0, (r as { overview?: string }).overview ?? '')),
       kidsSafe: async (_s, x) => x,
       cacheDir: '/tmp/evsiu-search-saga-test2',
     };
