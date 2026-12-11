@@ -1096,6 +1096,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
 
   app.post<{ Body: FaultBody }>(API.fault, { bodyLimit: 4 * 1024 }, async (req) => {
     const body = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body as string) as FaultBody; } catch { return {} as FaultBody; } })() : req.body;
+    // what the player gave up on, in the log (a play/pause restart loop was invisible here: only the request line showed)
+    req.log.info({ fault: String(body?.kind ?? '').slice(0, 32), status: body?.status, detail: typeof body?.detail === 'string' ? body.detail.slice(0, 160) : undefined, pos: typeof (body as { positionSec?: unknown })?.positionSec === 'number' ? Math.round((body as { positionSec: number }).positionSec) : undefined }, 'playback fault');
     return catalog.playFault(session(req), body ?? ({} as FaultBody));
   });
 
