@@ -2,7 +2,7 @@ import { Icon } from './Icon';
 import { SwarmLoader, type SwarmLoaderProps } from '../fx/SwarmLoader';
 import { BASE_FX, FX_MIN_PX } from '../fx/prepareFx';
 import { createPortal } from 'react-dom';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { availabilityLabel } from '../../../shared/availability';
 import type { Availability } from '../../../shared/types';
@@ -91,10 +91,40 @@ export function GlassLoader({ size = 48, fx, ...rest }: Omit<SwarmLoaderProps, '
   return <SwarmLoader size={px} fx={fx ?? (px >= FX_MIN_PX ? BASE_FX : undefined)} {...rest} />;
 }
 
+/** A page wait shorter than this shows no loader at all (most in-app moves on a LAN finish in 150-450 ms: the swarm used to flash up for
+ *  them and cost its canvas + renderer set-up on the busiest frames of the move). Longer waits show it, fading in. */
+export const SPINNER_DELAY_MS = 260;
+/** one wait often passes through several loaders (route Suspense -> the page's own data wait): they count as ONE wait, so the delay is
+ *  not paid twice and a loader that was already showing carries on at once (never loader / nothing / loader) */
+let waitStart = -Infinity;
+let lastAlive = -Infinity;
+let lastShown = false;
+const HANDOFF_MS = 400;
+
 export function Spinner({ label = 'Loading', overlay = false }: { label?: string; /** batch 9: drawn over the page instead of in its flow, so the page that replaces it does not push anything (route-level Suspense) */ overlay?: boolean }) {
+  const [shown, setShown] = useState(() => {
+    const now = performance.now();
+    const chained = now - lastAlive < HANDOFF_MS;
+    if (!chained) waitStart = now;
+    return chained && (lastShown || now - waitStart >= SPINNER_DELAY_MS);
+  });
+  useEffect(() => {
+    const alive = window.setInterval(() => (lastAlive = performance.now()), 100);
+    lastAlive = performance.now();
+    return () => {
+      window.clearInterval(alive);
+      lastAlive = performance.now();
+    };
+  }, []);
+  useEffect(() => {
+    lastShown = shown;
+    if (shown) return;
+    const t = window.setTimeout(() => setShown(true), Math.max(0, SPINNER_DELAY_MS - (performance.now() - waitStart)));
+    return () => window.clearTimeout(t);
+  }, [shown]);
   return (
-    <div className={overlay ? 'spinner spinner-overlay' : 'spinner'} role="status" aria-label={label}>
-      <GlassLoader size={48} label={label} />
+    <div className={`${overlay ? 'spinner spinner-overlay' : 'spinner'}${shown ? ' spinner-shown' : ''}`} role="status" aria-label={label} aria-busy="true" data-testid="spinner">
+      {shown && <GlassLoader size={48} label={label} />}
     </div>
   );
 }

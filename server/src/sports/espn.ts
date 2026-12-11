@@ -17,7 +17,7 @@ import { DiskCache, politeFetch, RateLimiter, TTL_CLASS, UpstreamError } from '.
 import type { HealthBook } from './source-health';
 import type { GameModels, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth } from '../../../shared/sports-data';
 import { arr, str, espnCdn, type J } from './json-read';
-import { clipFromRecord, footageCandidates, settledClips } from './clips';
+import { clipFromRecord, footageCandidates, SETTLED_MS, settledClips } from './clips';
 import { espnDir } from './portraits';
 import { percentileRank, rankOf } from '../../../shared/percentile';
 import { RUGBY_ELO, RUGBY_ELO_LEAGUES, rugbyResultsFrom, SOCCER_ELO, SOCCER_ELO_LEAGUES, soccerResultsFrom, type RugbyResult, type SoccerResult } from './models/elo';
@@ -836,20 +836,32 @@ export class EspnSports {
     if (!l) return [];
     return this.cache.get(`sports:news:${l.id}`, 600_000, async () => normalizeNews(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/news?limit=12`)));
   }
-  /** a league's own game-footage clips (newest first, at most 4), from its news feed's Media items; 30 min cache, nothing stored */
+  /**
+   * a league's own game-footage clips, from its news feed's Media items; 30 min cache, nothing stored. Keeps the 4 newest AND up to 4 that are at
+   * least a day old, so a row still has footage with scores hidden (the newest are usually last night's games).
+   */
   async ownClips(leagueId: string): Promise<SportClip[]> {
     const l = leagueById(leagueId);
     if (!l) return [];
     return this.cache.get(`sports:clips:${l.id}`, 1_800_000, async () => {
-      const cands = footageCandidates(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/news?limit=100`), 6);
-      const out: SportClip[] = [];
+      const cands = footageCandidates(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/news?limit=100`), 16);
+      const now = this.now();
+      const old = (p: string) => now - Date.parse(p) >= SETTLED_MS;
+      const fresh: SportClip[] = [];
+      const settled: SportClip[] = [];
       for (const c of cands) {
-        if (out.length >= 4) break;
+        if (fresh.length >= 4 && settled.length >= 4) break;
+        const isOld = old(c.published);
+        if (!isOld && fresh.length >= 4) continue;
+        if (isOld && settled.length >= 4 && fresh.length >= 4) continue;
         const rec = await this.json(`https://content.core.api.espn.com/v1/video/clips/${c.id}`).catch(() => null);
         const clip = rec && clipFromRecord(rec, l.id, c.published);
-        if (clip) out.push(clip);
+        if (!clip) continue;
+        if (fresh.length < 4) fresh.push(clip);
+        if (old(clip.published) && settled.length < 4 && !fresh.includes(clip)) settled.push(clip);
       }
-      return out.sort((x, y) => Date.parse(y.published) - Date.parse(x.published));
+      const all = [...fresh, ...settled];
+      return all.sort((x, y) => Date.parse(y.published) - Date.parse(x.published));
     });
   }
   /**
@@ -859,7 +871,7 @@ export class EspnSports {
   async clips(leagueId: string, settled: boolean): Promise<SportClip[]> {
     const l = leagueById(leagueId);
     if (!l) return [];
-    const pick = (c: SportClip[]) => (settled ? settledClips(c, this.now()) : c);
+    const pick = (c: SportClip[]) => (settled ? settledClips(c, this.now()) : c).slice(0, 4);
     const own = pick(await this.ownClips(l.id).catch(() => []));
     if (own.length) return own;
     for (const s of LEAGUES.filter((x) => x.sport === l.sport && x.id !== l.id)) {

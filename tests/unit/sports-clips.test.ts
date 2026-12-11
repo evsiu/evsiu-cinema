@@ -99,6 +99,29 @@ describe('EspnSports.clips (stub fetch)', () => {
   });
 });
 
+describe('EspnSports.clips keeps day-old footage for hidden scores', () => {
+  const now = Date.parse('2026-12-11T16:00:00Z');
+  const ages = [2, 4, 6, 8, 10, 12, 30, 40, 50, 60, 70];
+  const at = (h: number) => new Date(now - h * 3600_000).toISOString();
+  const articles = ages.map((h, i) => ({ id: 9000 + i, type: 'Media', headline: `Game ${i}: Game Highlights`, published: at(h), premium: false }));
+  const rec = (id: number) => ({ videos: [{ id, premium: false, videoRatio: '16:9,9:16', duration: 60, originalPublishDate: at(ages[id - 9000]!), links: { source: { HLS: { href: `https://cmp-espn.media.dssott.com/x/${id}.m3u8` } } } }] });
+  const stub = (async (url: string) => {
+    const u = String(url);
+    const m = /video\/clips\/(\d+)/.exec(u);
+    const body = u.includes('/basketball/nba/news') ? { articles } : u.includes('/news') ? { articles: [] } : m ? rec(Number(m[1])) : {};
+    return { ok: true, status: 200, headers: new Headers(), json: async () => body } as unknown as Response;
+  }) as unknown as typeof fetch;
+  const e = new EspnSports(new SwrCache(() => now), stub, () => now);
+  it('scores shown: the 4 newest', async () => {
+    expect((await e.clips('nba', false)).map((c) => c.id)).toEqual(['9000', '9001', '9002', '9003']);
+  });
+  it('scores hidden: up to 4 clips a day old or more, even when the 4 newest are all from last night', async () => {
+    const c = await e.clips('nba', true);
+    expect(c.map((x) => x.id)).toEqual(['9006', '9007', '9008', '9009']);
+    expect(c.every((x) => now - Date.parse(x.published) >= SETTLED_MS)).toBe(true);
+  });
+});
+
 describe('row order', () => {
   it('default: followed leagues first, then the standard order, then Olympics and Cricket', () => {
     const o = orderRows(undefined, new Set(['nhl']));

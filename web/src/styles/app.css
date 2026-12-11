@@ -474,6 +474,9 @@ html.kbd .chip.is-focused .muted {
   place-items: center;
   min-height: 50vh;
 }
+/* the loader only appears for a wait longer than SPINNER_DELAY_MS (components/ui.tsx), and then eases in rather than popping */
+.spinner-shown > .meta-loader { animation: spinner-in 220ms ease-out both; }
+@keyframes spinner-in { from { opacity: 0; } to { opacity: 1; } }
 /* route-level fallback (a lazy page's first load): over the page, taking no space, so the page replacing it shifts nothing (CLS) */
 .spinner.spinner-overlay {
   position: fixed;
