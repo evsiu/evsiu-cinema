@@ -3,8 +3,8 @@
 // What this checks is the page's half: the 4K ask, the see-through box (and only the box), the artwork fade, the clean stop.
 import { expect, test, type Page } from '@playwright/test';
 
-async function fakeApp(page: Page, opts: { fail?: boolean } = {}) {
-  await page.addInitScript((fail) => {
+async function fakeApp(page: Page, opts: { fail?: boolean; screen?: number } = {}) {
+  await page.addInitScript(([fail, screen]) => {
     const calls: { m: string; a?: unknown }[] = [];
     const w = window as unknown as { __pv: typeof calls; evsiuNative: Record<string, unknown>; __evsiuPreviewEvent?: (j: string) => void };
     w.__pv = calls;
@@ -14,10 +14,10 @@ async function fakeApp(page: Page, opts: { fail?: boolean } = {}) {
       play: () => false,
       version: () => 'test (1)',
       features: () => 'pv:1',
-      pvMax: () => '{"vp9":2160}',
+      pvMax: () => (screen ? `{"vp9":2160,"screen":${screen}}` : '{"vp9":2160}'),
       pvPlay: (json: string) => {
         calls.push({ m: 'play', a: JSON.parse(json) });
-        emit(fail ? { type: 'error', code: 'ERROR_CODE_DECODING_FAILED' } : { type: 'frame' });
+        emit(fail ? { type: 'error', code: 'ERROR_CODE_DECODING_FAILED', stats: { video: 'OMX.MTK.VIDEO.DECODER.VP9', dropped: 0, underruns: 3, firstFrameMs: -1 } } : { type: 'frame' });
         return true;
       },
       pvVolume: (v: number) => calls.push({ m: 'volume', a: v }),
@@ -26,7 +26,7 @@ async function fakeApp(page: Page, opts: { fail?: boolean } = {}) {
         emit({ type: 'stopped', pos: 3.2 });
       },
     };
-  }, !!opts.fail);
+  }, [!!opts.fail, opts.screen ?? 0] as const);
 }
 
 async function signIn(page: Page) {
@@ -91,4 +91,15 @@ test('TV app: a clip the app can not play falls back to the in-page preview', as
   await expect(hero).toHaveAttribute('data-kind', 'direct', { timeout: 15_000 });
   await expect(page.locator('html')).not.toHaveClass(/\bnpv\b/);
   await expect(page.locator('.hero video')).toHaveCount(1);
+});
+
+test('TV app: a TV that outputs 1080p gets a 1080p clip, not 4K; a failed clip reports what the app saw', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await fakeApp(page, { screen: 1080, fail: true });
+  const logs: string[] = [];
+  page.on('request', (r) => r.url().includes('/api/client-log') && r.method() === 'POST' && logs.push(r.postData() ?? ''));
+  await signIn(page);
+  await page.goto('/?layout=tv');
+  await expect.poll(async () => (await calls(page)).find((c) => c.m === 'play')?.a?.url as string | undefined, { timeout: 15_000 }).toMatch(/&h=1080&v=1080(&n=1)?$/);
+  await expect.poll(() => logs.some((l) => /"surface":"native"/.test(l) && /"underruns":3/.test(l)), { timeout: 10_000 }).toBe(true);
 });

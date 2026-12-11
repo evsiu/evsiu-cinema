@@ -36,7 +36,7 @@ import { attachStream, needsHlsJs } from '../player/hls';
 import { inputIsTouch } from '../nav/railReveal';
 import { noteVp9Failed, previewWant, vp9DecodeFailed, vp9Reason, type PreviewSurface } from './previewQuality';
 import { sendClientLog } from '../app/crumbs';
-import { nativePreviewOn, pvHole, pvPlay, pvStop, pvVolume, type PvEvent } from '../native/nativePreview';
+import { nativePreviewOn, pvHole, pvPlay, pvStop, pvVolume, type PvEvent, type PvStats } from '../native/nativePreview';
 
 /** the zoom the last trailer needed: a new clip starts with it already applied, so no zoom is ever seen happening */
 
@@ -62,6 +62,14 @@ export const TITLE_DELAY_MS = 1000;
 /** nothing on screen within this (from the player's creation): give up, the artwork stays */
 const GIVEUP_MS = 4000;
 const GIVEUP_TV_MS = 4000;
+/**
+ * … unless the server clip is still arriving: a 4K / 1440p clip that isn't cached yet is cut while it plays (first bytes
+ * ~2.5 s), so its first frame can come after 4 s. Waiting on (while bytes keep coming, up to this long) beats the old
+ * retry, which asked for the same clip again from the start and often gave up (11 Dec, Spider-Man 1440p on the desktop).
+ */
+const GIVEUP_ARRIVING_MS = 12_000;
+/** bytes count as still arriving when the last came this recently */
+const ARRIVING_GAP_MS = 1500;
 /** YouTube fallback: start (s) past the studio logos, and ≥ 1.5 s of continuous PLAYING before it shows */
 const YT_START_S = 8;
 const YT_LEAD_S = 1.5;
@@ -358,6 +366,20 @@ function NativePreviewRun(props: PreviewProps) {
   const level = sound ? previewLevel(volume, true) : 0;
   const levelRef = useRef(level);
   levelRef.current = level;
+  const endTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(endTimer.current), []);
+  /** one line in the server's log per clip (what the app's player decoded, dropped and underran: Fire TV picture / crackle reports) */
+  const reported = useRef(false);
+  const report = (e: PvEvent, s: { codec?: string; height?: number }, ms: number) => {
+    if (reported.current || previewReports >= 6) return;
+    reported.current = true;
+    previewReports++;
+    const st: PvStats = e.stats ?? {};
+    sendClientLog('preview', {
+      title: t.title, surface: 'native', end: e.type, code: e.code, codec: s.codec ?? 'avc1', need: s.height, played: typeof e.pos === 'number' ? Math.round(e.pos * 10) / 10 : undefined,
+      decoder: st.video, audioDecoder: st.audio, size: st.size, dropped: st.dropped, underruns: st.underruns, firstFrameMs: st.firstFrameMs, ms,
+    });
+  };
 
   useEffect(() => {
     let alive = true;
@@ -369,6 +391,9 @@ function NativePreviewRun(props: PreviewProps) {
         const el = box.current;
         if (s.kind !== 'direct' || !el) return setMode('web');
         clipStart.current = s.startSec;
+        const from = resumeAt !== undefined && resumeAt > s.startSec ? resumeAt - s.startSec : 0;
+        const startAt = from < s.clipSec - 5 ? from : 0;
+        const asked = performance.now();
         const on = (e: PvEvent) => {
           if (!alive || handler.current !== on) return;
           if (e.type === 'frame') {
@@ -376,9 +401,17 @@ function NativePreviewRun(props: PreviewProps) {
             box.current?.parentElement?.classList.add('npv-host', 'npv-shown');
             setPhase('on');
             debug('native preview on screen', { title: t.title, height: s.height, codec: s.codec });
+            // leave before the clip's end, and before the trailer's own closing black / title card where the server measured one
+            // (the in-page player does the same from its timeupdate; the app's player sends no time, so a timer here)
+            const len = Math.min(s.clipSec, s.endSec ?? Infinity);
+            if (len > END_FADE_S * 2) {
+              clearTimeout(endTimer.current);
+              endTimer.current = setTimeout(() => setPhase('out'), Math.max(0, (len - startAt - END_FADE_S) * 1000));
+            }
             return;
           }
           if (typeof e.pos === 'number') notePosition(t.id, clipStart.current + e.pos);
+          if (e.stats) report(e, s, Math.round(performance.now() - asked));
           if (e.type === 'error') {
             debug('native preview failed — the page plays it', { title: t.title, code: e.code });
             pvHole(null);
@@ -388,8 +421,7 @@ function NativePreviewRun(props: PreviewProps) {
         };
         handler.current = on;
         box.current?.parentElement?.classList.add('npv-host');
-        const from = resumeAt !== undefined && resumeAt > s.startSec ? resumeAt - s.startSec : 0;
-        if (!pvPlay(s.url, el, { bars: s.bars, volume: levelRef.current, startSec: from < s.clipSec - 5 ? from : 0 }, on)) setMode('web');
+        if (!pvPlay(s.url, el, { bars: s.bars, volume: levelRef.current, startSec: startAt }, on)) setMode('web');
       },
       () => alive && setGone(true),
     );
@@ -489,6 +521,8 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
   // one quiet second try for a server clip that was slow to its first frame (a mux still starting, a busy NAS, a dropped
   // connection) — previously the artwork stayed after the first miss, which is what made previews look hit-and-miss
   const [attempt, setAttempt] = useState(0);
+  /** when the clip's bytes last arrived (progress / metadata / data events) */
+  const lastData = useRef(0);
   const giveUp = (why: string) => {
     if (src?.kind === 'direct' && attempt === 0 && phase !== 'out') {
       debug('retrying the clip once', { title: t.title, why });
@@ -523,7 +557,17 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     if (!src || phase !== 'loading') return;
     const base = tvLike() ? GIVEUP_TV_MS : GIVEUP_MS;
     const ms = src.kind === 'youtube' ? base + YT_LEAD_S * 1000 + 2000 : src.kind === 'local' ? base + 3500 : base;
-    const k = setTimeout(() => giveUp(`nothing on screen within ${ms} ms`), Math.max(0, ms - (performance.now() - srcAt.current)));
+    let k: ReturnType<typeof setTimeout>;
+    const check = () => {
+      const waited = performance.now() - srcAt.current;
+      // a server clip whose bytes are still coming in (a cold 4K mux): wait on instead of asking for it again
+      if (src.kind === 'direct' && waited < GIVEUP_ARRIVING_MS && performance.now() - lastData.current < ARRIVING_GAP_MS) {
+        k = setTimeout(check, 500);
+        return;
+      }
+      giveUp(`nothing on screen within ${Math.round(waited)} ms`);
+    };
+    k = setTimeout(check, Math.max(0, ms - (performance.now() - srcAt.current)));
     return () => clearTimeout(k);
   }, [src, phase, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   // hidden after a stall / pause and not back within 4 s: give up
@@ -964,7 +1008,12 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
             tabIndex={-1}
             disablePictureInPicture
             controls={false}
-            onLoadedMetadata={onMeta}
+            onLoadedMetadata={() => {
+              lastData.current = performance.now();
+              onMeta();
+            }}
+            onProgress={() => (lastData.current = performance.now())}
+            onLoadedData={() => (lastData.current = performance.now())}
             // autoplay can be skipped when the src arrives after mount (or a power-saving mode): ask for it, muted
             onCanPlay={() => video.current?.paused && void video.current.play().catch(() => undefined)}
             onTimeUpdate={onVideoTime}

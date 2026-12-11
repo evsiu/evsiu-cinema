@@ -159,6 +159,8 @@ export interface Standings {
 }
 
 export interface SportNewsItem { id: string; headline: string; summary?: string; published: string; image?: string; url?: string; byline?: string }
+/** a silent game-footage clip for the Leagues rows' video panel (server/src/sports/clips.ts): an HLS master on ESPN's clip CDN */
+export interface SportClip { id: string; league: string; hls: string; published: string; duration?: number }
 
 /** columns of a ranking table (the response carries them, so the table needs no per-sport knowledge) */
 export function rankingColumns(kind: RankingKind): StandingColumn[] {

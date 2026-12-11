@@ -17,7 +17,9 @@ type PvNative = {
   pvVolume?(v: number): void;
   pvStop?(): void;
 };
-export type PvEvent = { type: 'frame' | 'ended' | 'error' | 'stopped'; pos?: number; code?: string };
+/** what the app's player did with a clip (sent with its last event): decoders, picture size, dropped frames, audio underruns */
+export type PvStats = { video?: string; audio?: string; size?: string; dropped?: number; underruns?: number; firstFrameMs?: number };
+export type PvEvent = { type: 'frame' | 'ended' | 'error' | 'stopped'; pos?: number; code?: string; stats?: PvStats };
 
 const win = (): (Window & { evsiuNative?: PvNative; __evsiuPreviewEvent?: (json: string) => void }) | null => (typeof window === 'undefined' ? null : (window as never));
 
@@ -40,16 +42,28 @@ export function nativePreviewOn(): boolean {
   return !!app();
 }
 
-let vp9: number | null = null;
+let max: { vp9: number; screen: number } | null = null;
+function pvMax(): { vp9: number; screen: number } {
+  if (max) return max;
+  try {
+    const o = JSON.parse(app()?.pvMax?.() || '{}') as { vp9?: unknown; screen?: unknown };
+    max = { vp9: Math.max(0, Number(o.vp9) || 0), screen: Math.max(0, Number(o.screen) || 0) };
+  } catch {
+    max = { vp9: 0, screen: 0 };
+  }
+  return max;
+}
 /** the tallest VP9 the box decodes in hardware (MediaCodecList): what the server may send the native player */
 export function nativeVp9Max(): number {
-  if (vp9 !== null) return vp9;
-  try {
-    vp9 = Math.max(0, Number(JSON.parse(app()?.pvMax?.() || '{}').vp9) || 0);
-  } catch {
-    vp9 = 0;
-  }
-  return vp9;
+  return pvMax().vp9;
+}
+/**
+ * The picture height the app's player should get: the TV's current output mode (an app older than this answers no screen: 2160).
+ * A 4K clip on a stick that sends 1080p to the TV is only extra decoding and memory (11 Dec: no picture, crackling sound).
+ */
+export function nativeScreenHeight(): number {
+  const h = pvMax().screen;
+  return h >= 480 ? Math.min(2160, h) : 2160;
 }
 
 let listener: ((e: PvEvent) => void) | null = null;

@@ -7,16 +7,18 @@
 # reads in ~0.1 s, and every jump restarts ffmpeg and pays it again (measured 10 Dec 2026: Wicked 2.07 -> 0.28 s, Wonka 0.81 -> 0.11 s).
 # Only for HLS output from a local file, this wrapper:
 #   1. lets the first EVSIU_FF_BURST seconds (default 30) be read at full speed ("-readrate_initial_burst"); the 10x limit applies after that;
-#   2. probes a Matroska / MP4 file for EVSIU_FF_ANALYZE (default 20M = 20 s) instead of 200 s when subtitles are left out ("-map -0:s"):
-#      Blu-ray PGS subtitles often start 40-90 s in, and the 200 s probe read up to ~400 MB (Usenet, cold) before the first frame.
-#      Audio and video parameters come from the container header; a picked subtitle (burn-in) keeps the full probe.
+#   2. probes a Matroska / MP4 file for EVSIU_FF_ANALYZE (default 5M = 5 s, ffmpeg's own default) instead of 200 s when subtitles are
+#      left out ("-map -0:s"): Blu-ray PGS subtitles often start 40-90 s in, and the probe reads the whole window looking for them (they
+#      are dropped anyway). 200 s read up to ~400 MB (Usenet, cold); 20 s still cost 0.6-0.7 s of every start and jump (11 Dec, Spider-Man
+#      4K, cached: first piece 0.95-1.03 s at 20 s vs 0.33 s at 5 s; identical segments). Audio and video parameters come from the
+#      container header; a picked subtitle (burn-in) keeps the full probe.
 # Everything else (live TV, transcodes without -readrate, trickplay, subtitle extraction, -version checks) is passed through untouched.
 # EVSIU_FF_OFF=1 (or the file /config/evsiu-ffmpeg/off) turns it into a plain pass-through.
 REAL=${EVSIU_FF_REAL:-/usr/lib/jellyfin-ffmpeg/ffmpeg}
 [ "${EVSIU_FF_OFF:-0}" = 1 ] && exec "$REAL" "$@"
 [ -e "${EVSIU_FF_OFFFILE:-/config/evsiu-ffmpeg/off}" ] && exec "$REAL" "$@"
 BURST=${EVSIU_FF_BURST:-30}
-ANALYZE=${EVSIU_FF_ANALYZE:-20M}
+ANALYZE=${EVSIU_FF_ANALYZE:-5M}
 
 hls=0; filein=0; burst=0; nosubs=0; fmt=""; prev=""
 for a in "$@"; do

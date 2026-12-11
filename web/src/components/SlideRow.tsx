@@ -1,9 +1,9 @@
-// Slide buttons for a horizontally scrolling row. Wrap any row whose scroller is a descendant (`.tl-rail`, `.row-track`, `.sx-ticker`, `.ld-grid`):
+// Slide buttons for a horizontally scrolling row. Wrap any row whose scroller is a descendant (`.tl-rail`, `.row-track`, `.sx-ticker`):
 // the row keeps its own touch swipe, trackpad and sideways mouse-wheel scrolling (plain overflow-x), and this adds ‹ › buttons that page it
 // by most of a screen and disable themselves at either end. The buttons are out of the D-pad order (focus scrolling already moves the row).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
-const SCROLLER = '.tl-rail, .row-track, .sx-ticker, .ld-grid';
+const SCROLLER = '.tl-rail, .row-track, .sx-ticker';
 
 export function SlideRow({ children, className = '', testId }: { children: ReactNode; className?: string; testId?: string }) {
   const box = useRef<HTMLDivElement>(null);

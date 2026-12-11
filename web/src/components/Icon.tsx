@@ -7,7 +7,7 @@ import {
   Gauge, GraduationCap, Heart, House, Info, LayoutGrid, Leaf, ListPlus, Lock, Mic, Moon, Pause, PanelLeft, Pencil, PictureInPicture2, Play, Plus, Radio, Rainbow,
   RotateCcw, Search, Settings, Share, SkipForward, SlidersHorizontal, SlidersVertical, Snowflake, Sparkles, Sun, ThumbsDown, ThumbsUp, Trash2, Trophy, Tv,
   Users, Video, Volume2, VolumeX, Wifi, X,
-  AudioLines, ChevronUp, Disc3, ListMusic, Music2, MicVocal, Repeat, Repeat1, Shuffle, SkipBack, Timer,
+  ArrowUpDown, AudioLines, ChevronUp, Disc3, ListMusic, Music2, MicVocal, Repeat, Repeat1, Shuffle, SkipBack, Timer,
 } from 'lucide';
 
 type Node = [string, Record<string, string | number>][];
@@ -25,7 +25,7 @@ const L: Record<string, { n: Node; fill?: boolean }> = {
   lock: { n: Lock as Node }, backspace: { n: Delete as Node }, ring: { n: CircleDot as Node }, eye: { n: Eye as Node }, eyeOff: { n: EyeOff as Node }, moon: { n: Moon as Node },
   pip: { n: PictureInPicture2 as Node }, edit: { n: Pencil as Node }, airplay: { n: Airplay as Node }, people: { n: Users as Node }, leaf: { n: Leaf as Node }, snowflake: { n: Snowflake as Node },
   sparkle: { n: Sparkles as Node }, heart: { n: Heart as Node }, flag: { n: Flag as Node }, trophy: { n: Trophy as Node }, flower: { n: Flower2 as Node },
-  rainbow: { n: Rainbow as Node }, sun: { n: Sun as Node }, cap: { n: GraduationCap as Node }, wifi: { n: Wifi as Node },
+  rainbow: { n: Rainbow as Node }, sun: { n: Sun as Node }, cap: { n: GraduationCap as Node }, wifi: { n: Wifi as Node }, reorder: { n: ArrowUpDown as Node },
 };
 const attrs = (a: Record<string, string | number>) => Object.entries(a).map(([k, v]) => `${k}="${v}"`).join(' ');
 const html = (i: { n: Node; fill?: boolean }) => i.n.map(([tag, a]) => `<${tag} ${attrs(a)}${i.fill ? ' fill="currentColor"' : ''}/>`).join('');

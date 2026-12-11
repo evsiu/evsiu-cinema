@@ -13,8 +13,8 @@ import { narrowRows } from '../components/FindBand';
 import { ListHead } from '../components/ListHead';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
-import { LeagueDirectory } from './sportsDirectory';
-import { aroundLeagues, HubHeadlines, SkeletonHero, SkeletonRows, SportsPulse, useAround } from './sportsLive';
+import { LeagueRows } from './sportsRows';
+import { aroundLeagues, HubHeadlines, SkeletonHero, SkeletonRows, useAround } from './sportsLive';
 import { LiveStage } from './sportsStage';
 import { stageItems } from '../../../shared/sports-live';
 import { isAiringSport } from '../../../shared/sports-timeline';
@@ -92,6 +92,7 @@ export function SportsPage() {
   const liveNowCount = watch.onNow.filter((x) => isAiringSport(x.p)).length;
   const stage = useMemo(() => stageItems(watch.onNow, around.data ?? [], guide.data ?? [], favs), [watch.onNow, around.data, guide.data, favs]);
   // Watch opens first when there is something to watch (live now, recorded, scheduled); otherwise the scores
+  const [reorder, setReorder] = useState(false);
   const [picked, setPicked] = useState<View | null>(() => {
     try {
       const v = sessionStorage.getItem('evsiu.sports.view');
@@ -104,6 +105,7 @@ export function SportsPage() {
   const view: View = picked ?? 'home';
   const choose = (v: View) => {
     setPicked(v);
+    setReorder(false);
     try {
       sessionStorage.setItem('evsiu.sports.view', v);
     } catch {
@@ -139,6 +141,12 @@ export function SportsPage() {
             <Icon name={settings.spoilerFree ? 'eyeOff' : 'eye'} size={18} />
             <span className="sp-tool-label">{settings.spoilerFree ? 'Scores hidden' : 'Scores shown'}</span>
           </Focusable>
+          {view === 'scores' && (
+            <Focusable className={`chip icon lr-reorder-chip${reorder ? ' on' : ''}`} onEnter={() => setReorder(!reorder)} testId="lr-reorder" selected={reorder} label={reorder ? 'Done reordering' : 'Reorder leagues'} title={reorder ? 'Done' : 'Reorder leagues'}>
+              <Icon name={reorder ? 'check' : 'reorder'} size={18} />
+              <span className="sp-tool-label">{reorder ? 'Done' : 'Reorder'}</span>
+            </Focusable>
+          )}
           {mvIds.length > 1 && (
             <Focusable className="chip icon" onEnter={() => nav(`/multiview?ids=${mvIds.slice(0, 4).map(encodeURIComponent).join(',')}`)} testId="multiview-open" label="Multiview" title="Multiview">
               <Icon name="grid4" size={18} />
@@ -157,8 +165,7 @@ export function SportsPage() {
         </>
       ) : (
         <>
-          <SportsPulse channels={guide.data ?? []} around={around.data} />
-          <LeagueDirectory around={around.data} />
+          <LeagueRows around={around.data} hide={settings.spoilerFree} editing={reorder} setEditing={setReorder} />
           <div className="s4-hubnews-wrap"><HubHeadlines leagues={leagues} /></div>
         </>
       )}

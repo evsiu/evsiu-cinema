@@ -3554,6 +3554,9 @@ export class LiveCatalog {
         multiGate = 'ok';
         // a BFF restart (an update) mid-film used to drop these: the sound answered 410 and the player had to start over (10 Dec)
         this.playTokens.persist(token, playExtraOf(ptok));
+        // the picked language starts with the Play, beside Jellyfin's picture (prestart above), not when the player asks for it
+        const sel = ptok.multi.renditions.find((r) => r.index === ptok.multi!.selected);
+        if (sel?.map && !o.download && process.env.AUDIO_PRESTART !== 'off') this.audioPrestart?.(token, sel, ptok.multi, startSec ?? 0);
       } else multiGate = !ptok ? 'no-play-token' : !m ? 'master-url-unparsed' : dur <= 0 ? 'no-duration' : 'file-unreadable';
     }
     if (!isLive && item.Type !== BaseItemKind.TvChannel) {
@@ -3669,6 +3672,8 @@ export class LiveCatalog {
   liveStartSafe?: (name: string) => boolean;
   /** a live play was just issued: start resolving the channel now (server/src/app.ts), the player's first playlist request joins it */
   liveBegin?: (token: string, name: string, firstUrl: string, preview: boolean) => void;
+  /** the audio sidecar's start for a Play's picked language (app.ts wires it to AudioSidecar.prestart) */
+  audioPrestart?: (token: string, rendition: MultiAudio['renditions'][number], multi: MultiAudio, startSec: number) => void;
   liveHeaders?: (url: string) => Record<string, string> | undefined;
   /** the live game a channel airs right now (app.ts wires it to the sports feed); absent in tests that do not need it */
   liveGameLink?: (info: LiveInfo) => Promise<LiveInfo['game']>;

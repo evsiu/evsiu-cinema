@@ -108,9 +108,10 @@ const DEFAULT_CSP = [
   "script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com https://s.ytimg.com https://www.gstatic.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://image.tmdb.org https://i.ytimg.com https://a.espncdn.com https://img.mlbstatic.com https://assets.nhle.com",
-  "media-src 'self' blob: data:",
+  // ESPN's clip CDN: the silent footage behind Sports › Leagues (server/src/sports/clips.ts; hls.js fetches, Safari plays it natively)
+  "media-src 'self' blob: data: https://cmp-espn.media.dssott.com",
   "font-src 'self' data:",
-  "connect-src 'self' https://image.tmdb.org https://api.themoviedb.org",
+  "connect-src 'self' https://image.tmdb.org https://api.themoviedb.org https://cmp-espn.media.dssott.com",
   "worker-src 'self' blob:",
   'frame-src https://www.youtube-nocookie.com https://www.youtube.com',
   // only the packaged LG app (clients/webos, a file:// page on the TV) may frame the app shell: no web page can be served from file:, so
