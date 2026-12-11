@@ -475,7 +475,8 @@ export class LiveCatalog {
     this.researcher.episodeSearch = async (seriesId, episodeIds) => {
       const e = cfg.keepTag.sonarr;
       if (!e) return;
-      for (const id of episodeIds) {
+      // a few at a time: each checked pick costs indexer queries and a health check; the rest come on the next round
+      for (const id of episodeIds.slice(0, 3)) {
         const r = await this.episodes.researchEpisode(seriesId, id, (tmdb, season, episode) => (tmdb ? `tmdb-tv-${tmdb}|now|tmdbep-${tmdb}-${season}-${episode}` : undefined)).catch(() => undefined);
         if (!r?.searched) continue;
         this.state.audit.add({ actor: 'system', action: 'research.episode', target: r.noteKey ?? `sonarr:${seriesId}:${id}`, ok: !!r.prefilter?.handled, detail: { via: r.prefilter?.handled ? 'checked-pick' : 'sonarr-search', ...(r.prefilter ? { action: r.prefilter.action, reason: r.prefilter.reason } : {}) } });
