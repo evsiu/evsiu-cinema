@@ -734,20 +734,21 @@ function seededShuffle<T>(xs: T[], seed: string): T[] {
 }
 
 export interface RotationOptions extends AudienceOptions {
-  /** the profile the rotation is for (each profile gets its own daily order) */
+  /** the profile asking. Ignored for the order since 11 Dec: every profile, on every install, gets the same rows on the same day
+   *  (Edison: the shared rows should match between his Home and a friend's) */
   profileId?: string;
   /** how many to pick */
   count: number;
 }
 
 /**
- * A stable daily rotation of the non-seasonal collections: the same list all day (America/Phoenix) for a profile, a
- * different one tomorrow or for another profile. Groups are interleaved (genre, mood, occasion, acclaim, era, franchise,
+ * A stable daily rotation of the non-seasonal collections: the same list all day (America/Phoenix) for everyone (every profile, every
+ * install), a different one tomorrow. Groups are interleaved (genre, mood, occasion, acclaim, era, franchise,
  * studio …) so a day never shows six franchise hubs in a row.
  */
 export function rotation(at: Date, o: RotationOptions): CollectionDef[] {
   const pool = availableCollections(at, o).filter((c) => !c.window);
-  const seed = `${dayKey(localDay(at))}|${o.profileId ?? ''}|${o.kind ?? 'all'}`;
+  const seed = `${dayKey(localDay(at))}||${o.kind ?? 'all'}`;
   const byGroup = new Map<CollectionGroup, CollectionDef[]>();
   for (const c of seededShuffle(pool, seed)) byGroup.set(c.group, [...(byGroup.get(c.group) ?? []), c]);
   const groups = seededShuffle([...byGroup.keys()], `${seed}|groups`);

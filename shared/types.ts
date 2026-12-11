@@ -1464,7 +1464,8 @@ export interface CinemaSource {
   /** the brand shelf's artwork (logos, season film frames); absent in sources that have none → wordmarks / procedural art */
   getBrandArt?(): Promise<BrandArt>;
   /** the in-season collections that actually have titles for this profile right now (absent: the client cannot tell and shows them all) */
-  getSeasonalFilled?(o?: { date?: string }): Promise<string[]>;
+  /** `pending`: in-season collections the server could not read yet (kept in ids; ask again shortly) */
+  getSeasonalFilled?(o?: { date?: string }): Promise<{ ids: string[]; pending: string[] }>;
   getCuratedCollection?(id: string, o?: { kind?: TitleKind; date?: string; limit?: number }): Promise<{ id: string; row: Row | null; partial?: boolean; hasMore?: boolean }>;
   remoteDevices(): Promise<RemoteDevice[]>;
   remoteCommand(deviceId: string, command: RemoteCommand, seekSec?: number): Promise<void>;

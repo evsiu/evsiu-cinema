@@ -30,7 +30,7 @@ export class SwrCache {
     if (ttlMs <= 0) return load();
     const e = this.store.get(key) as Entry<T> | undefined;
     const age = e ? this.now() - e.at : Infinity;
-    if (e && age < ttlMs) {
+    if (e && age < ttlMs && (!this.aligned.has(key) || Math.floor(e.at / ttlMs) === Math.floor(this.now() / ttlMs))) {
       this.hits++;
       return e.value;
     }
@@ -45,6 +45,18 @@ export class SwrCache {
     }
     this.misses++;
     return this.refresh(key, load);
+  }
+
+  private aligned = new Set<string>();
+  /**
+   * Like get, but a copy is fresh only within the same clock window (every `ttlMs` since 1970, UTC): two servers that read the same
+   * upstream list therefore refresh at the same moments and serve the same answer, instead of each holding its own copy taken at a
+   * different hour (two installs' Top 10s came from TMDB popularity read hours apart, 11 Dec). Stale copies are still served while refreshing.
+   */
+  getAligned<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+    if (this.aligned.size > 10_000) this.aligned.clear();
+    this.aligned.add(key);
+    return this.get(key, ttlMs, load);
   }
 
   /** the stored copy and when it was loaded, without counting a hit or starting a refresh */

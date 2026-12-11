@@ -103,7 +103,7 @@ describe('seasonal windows (America/Phoenix, UTC−7 all year)', () => {
 
 describe('rotation and the hub', () => {
   const day = parseDateOverride('2026-10-20', new Date());
-  it('stable for a profile and day, different across days and profiles, never seasonal, groups interleaved', () => {
+  it('stable for a day, the same for every profile (and install), different across days, never seasonal, groups interleaved', () => {
     const a = rotation(day, { count: 6, profileId: 'p1' }).map((c) => c.id);
     expect(rotation(day, { count: 6, profileId: 'p1' }).map((c) => c.id)).toEqual(a);
     expect(a).toHaveLength(6);
@@ -112,7 +112,8 @@ describe('rotation and the hub', () => {
     const next = rotation(parseDateOverride('2026-10-21', new Date()), { count: 6, profileId: 'p1' }).map((c) => c.id);
     const other = rotation(day, { count: 6, profileId: 'p2' }).map((c) => c.id);
     expect(next).not.toEqual(a);
-    expect(other).not.toEqual(a);
+    expect(other).toEqual(a);
+    expect(rotation(day, { count: 6 }).map((c) => c.id)).toEqual(a);
     expect(new Set(a.map((id) => collectionById(id)!.group)).size).toBeGreaterThanOrEqual(5);
   });
   it('Movies / Shows: ~20 of their kind', () => {
