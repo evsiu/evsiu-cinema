@@ -29,7 +29,8 @@ import com.evsiu.cinema.core.str
  *   dlUpdate(json)              the web app's newer view of a copy (renewed online, first played elsewhere)
  *   dlStorage(): string         {"free","used","total","reserve"} in bytes: the disk's real free space
  *   dlPlay(json): boolean       play a saved copy in the native player with no network ({"id","startSec"}); false = not playable
- *   pvMax(): string             native trailer previews ("pv:1", PreviewLayer.kt): {"vp9":2160} = the tallest VP9 decoded in hardware
+ *   pvMax(): string             native trailer previews ("pv:1", PreviewLayer.kt): {"vp9":2160,"screen":2160} = the tallest VP9 decoded in
+ *                               hardware, and the height of the TV's current output mode
  *   pvPlay(json): boolean       play a preview clip behind the page: {"url","rect":[x,y,w,h] viewport fractions,"bars":[t,b,l,r],"volume"}
  *   pvVolume(v) / pvStop()      its sound level (0-1, ramped) / stop it (answers with a "stopped" event)
  *
@@ -165,7 +166,7 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
-    fun pvMax(): String = "{\"vp9\":${PreviewLayer.vp9Max()}}"
+    fun pvMax(): String = "{\"vp9\":${PreviewLayer.vp9Max()},\"screen\":${PreviewLayer.screenHeight(activity)}}"
 
     @JavascriptInterface
     fun pvPlay(json: String): Boolean {

@@ -15,6 +15,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import com.evsiu.cinema.core.Json
 import com.evsiu.cinema.core.obj
 import com.evsiu.cinema.core.str
@@ -43,9 +44,36 @@ class PreviewLayer(private val activity: Activity, private val host: FrameLayout
     private var volume = 0f
     private var shownVolume = 0f
     private var ramp: Runnable? = null
+    /** no first picture in time: the page plays the clip itself (Edison, 11 Dec: banners on the stick showed no trailer) */
+    private var watchdog: Runnable? = null
+    /** what this clip did, sent with its last event so the web app can report it (decoders, dropped frames, audio underruns) */
+    private var stats = Stats()
+
+    private class Stats {
+        var video = ""
+        var audio = ""
+        var size = ""
+        var dropped = 0
+        var underruns = 0
+        var firstFrameMs = -1L
+        val t0 = System.currentTimeMillis()
+        fun json(): String = "{\"video\":${Json.stringify(video)},\"audio\":${Json.stringify(audio)},\"size\":${Json.stringify(size)},\"dropped\":$dropped,\"underruns\":$underruns,\"firstFrameMs\":$firstFrameMs}"
+    }
 
     companion object {
         /** the tallest VP9 this box decodes in hardware at 30 fps (0 = none): what the web app may ask the server for */
+        /** how long the first picture may take before the page plays the clip instead (a cold 4K clip's first bytes: ~2.5-9 s) */
+        const val FIRST_FRAME_MS = 12_000L
+
+        /** the height of the TV's current output mode (its HDMI signal, not the UI's size): a sharper clip than this is only extra load */
+        fun screenHeight(activity: Activity): Int = try {
+            @Suppress("DEPRECATION")
+            val d = activity.windowManager.defaultDisplay
+            maxOf(0, minOf(d.mode.physicalHeight, d.mode.physicalWidth))
+        } catch (_: RuntimeException) {
+            0
+        }
+
         fun vp9Max(): Int = try {
             var best = 0
             for (info in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
@@ -93,6 +121,7 @@ class PreviewLayer(private val activity: Activity, private val host: FrameLayout
     fun pause() = stop()
 
     private fun start(url: String, startMs: Long) {
+        stats = Stats()
         val sv = SurfaceView(activity)
         sv.isFocusable = false
         host.addView(sv, FrameLayout.LayoutParams(1, 1))
@@ -113,19 +142,47 @@ class PreviewLayer(private val activity: Activity, private val host: FrameLayout
                 layout()
             }
             override fun onRenderedFirstFrame() {
+                if (stats.firstFrameMs < 0) stats.firstFrameMs = System.currentTimeMillis() - stats.t0
+                watchdog?.let { ui.removeCallbacks(it) }
+                watchdog = null
                 emit("{\"type\":\"frame\"}")
                 rampTo(volume, 600)
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) {
-                    emit("{\"type\":\"ended\",\"pos\":${pos()}}")
+                    emit("{\"type\":\"ended\",\"pos\":${pos()},\"stats\":${stats.json()}}")
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
-                emit("{\"type\":\"error\",\"code\":${Json.stringify(error.errorCodeName)}}")
+                emit("{\"type\":\"error\",\"code\":${Json.stringify(error.errorCodeName)},\"stats\":${stats.json()}}")
                 ui.post { if (player === p) stopNow(silent = true) }
             }
         })
+        p.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                stats.video = decoderName
+            }
+            override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                stats.audio = decoderName
+            }
+            override fun onVideoSizeChanged(eventTime: AnalyticsListener.EventTime, videoSize: VideoSize) {
+                stats.size = "${videoSize.width}x${videoSize.height}"
+            }
+            override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                stats.dropped += droppedFrames
+            }
+            override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
+                stats.underruns++
+            }
+        })
+        val dog = Runnable {
+            if (player === p && stats.firstFrameMs < 0) {
+                emit("{\"type\":\"error\",\"code\":\"NO_FIRST_FRAME\",\"stats\":${stats.json()}}")
+                stopNow(silent = true)
+            }
+        }
+        watchdog = dog
+        ui.postDelayed(dog, FIRST_FRAME_MS)
         // the title page opened from a playing banner continues from the same moment
         p.setMediaItem(MediaItem.fromUri(url), startMs)
         p.playWhenReady = true
@@ -179,6 +236,8 @@ class PreviewLayer(private val activity: Activity, private val host: FrameLayout
     private fun stopNow(silent: Boolean) {
         ramp?.let { ui.removeCallbacks(it) }
         ramp = null
+        watchdog?.let { ui.removeCallbacks(it) }
+        watchdog = null
         val p = player
         val at = pos()
         player = null
@@ -190,6 +249,6 @@ class PreviewLayer(private val activity: Activity, private val host: FrameLayout
         surface = null
         video = VideoSize.UNKNOWN
         host.visibility = View.GONE
-        if (p != null && !silent) emit("{\"type\":\"stopped\",\"pos\":$at}")
+        if (p != null && !silent) emit("{\"type\":\"stopped\",\"pos\":$at,\"stats\":${stats.json()}}")
     }
 }
