@@ -298,7 +298,7 @@ container turns unhealthy → the watchdog tells you.
 first-run config) → `docker compose up -d --remove-orphans` → `docker compose run --rm setup apply` (creates the
 AltMount admin, replaces the *NzbDav* download client with *AltMount* in Radarr ×2, Sonarr ×2 and Sportarr) →
 `docker compose run --rm setup plan --detailed-exitcode` exits 0. Titles imported through NzbDav are symlinks into
-`/mnt/remote/nzbdav`: AltMount v0.3.2 has an NzbDav importer (`POST /api/import/nzbdav` + `migrate-symlinks`, in its
+`/mnt/remote/nzbdav`: AltMount has an NzbDav importer (`POST /api/import/nzbdav` + `migrate-symlinks`, in its
 web UI's import section — **V**, not exercised here), or let Maintainerr rotate them out and re-request what you still
 want. Back: the same three edits in reverse.
 

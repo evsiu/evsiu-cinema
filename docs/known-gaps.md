@@ -39,7 +39,7 @@ What is not built yet, and what has only been tested against fakes rather than t
   real YouTube player's chrome timing is unverified here (the e2e uses a stubbed API).
 - **Needs real hardware/services to validate:** the warming rate against a real AltMount/rclone mount, ffprobe on a real
   remux head, AVPlay-free HEVC/HDR playback and the two-decoder check on the S95, PGS/ASS rendering cost on the TV, the
-  Maintainerr rule, and Cloudflare Access headers. The tests use fakes built from Jellyfin 10.11.11, jellyfin-web,
+  Maintainerr rule, and Cloudflare Access headers. The tests use fakes built from older Jellyfin source (10.11.11), jellyfin-web,
   Seerr and Maintainerr sources (TESTING.md lists what was checked against what).
 - **Lossless audio on the S95:** Samsung apps can't bitstream TrueHD and Samsung has no DTS, so Best quality on the TV
   gets E-AC-3 5.1 (no Atmos objects); the explainer offers Send to Shield. Verifying passthrough needs the real TV.

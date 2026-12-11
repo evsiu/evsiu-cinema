@@ -1,5 +1,8 @@
 # Where each API document came from (fetched 2026-10-17; AltMount added in round 8)
 
+> These are the API documents the contract tests use. Their version labels are where each file came from, not the
+> versions to run: every service runs its newest stable release (deploy/README.md, "Service versions").
+
 ## Published (validated against as-is)
 | File | Source | sha256 (first 16) |
 |---|---|---|
