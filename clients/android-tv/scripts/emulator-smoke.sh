@@ -106,7 +106,12 @@ note "home screen text: $(screen_text)"
 # the Home banner's native trailer preview (PreviewLayer, "pv:1"): a SurfaceView behind the see-through page. Edison's Fire TV
 # (11 Dec 2026) reported the banner going dark while the app's own report said frames were rendered: the picture must SHOW.
 # Raw frames of the banner's right side while it plays: dark + still = the picture is hidden behind the page.
-sleep 14
+# The runner switches animations off (disable-animations), which the WebView reports as prefers-reduced-motion, and previews
+# don't play then: animations back on for this part, and the page reloads (pv_view) so it sees that.
+for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k 1; done
+adb logcat -c || true
+adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity --es pv_view surface > /dev/null
+sleep 16
 for n in 1 2 3; do adb exec-out screencap > "$OUT/hero-$n.raw" 2>/dev/null; sleep 1.2; done
 shot 4b-home-preview
 note "home banner while the preview plays: $(python3 "$(dirname "$0")/hero-look.py" "$OUT"/hero-1.raw "$OUT"/hero-2.raw "$OUT"/hero-3.raw 2>&1)"
@@ -116,6 +121,7 @@ note "server previews: $(curl -fs http://127.0.0.1:4319/__fake/previews 2>/dev/n
 adb shell dumpsys SurfaceFlinger > "$OUT/surfaceflinger.txt" 2>/dev/null || true
 note "composition: $(grep -E 'SurfaceView|MainActivity' "$OUT/surfaceflinger.txt" | grep -iE 'CLIENT|DEVICE|composition|z=' | head -8 | tr -d '\r' | tr '\n' '|' | cut -c1-700)"
 # the same banner drawn on a TextureView (inside the view tree): the page reloads to Home and starts a new preview
+adb logcat -c || true
 adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity --es pv_view texture > /dev/null
 sleep 16
 for n in 1 2 3; do adb exec-out screencap > "$OUT/heroT-$n.raw" 2>/dev/null; sleep 1.2; done
@@ -124,6 +130,7 @@ note "home banner, TextureView preview: $(python3 "$(dirname "$0")/hero-look.py"
 note "preview log (texture): $(adb logcat -d -s EvsiuPv:I 2>/dev/null | tr -d '\r' | grep EvsiuPv | tail -6 | sed -E 's/^.*EvsiuPv *: //' | tr '\n' '|' | cut -c1-900)"
 adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity --es pv_view surface > /dev/null
 sleep 6
+for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k 0; done
 for k in 20 20 22 22 22 19; do adb shell input keyevent $k; sleep 0.7; done
 shot 5-home-dpad
 
