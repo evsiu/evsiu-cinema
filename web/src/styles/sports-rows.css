@@ -64,7 +64,10 @@ html.layout-tv .lr-sub, html.layout-tv .lr-hint { font-size: max(1.5rem, var(--t
   .lr-reorder-chip .sp-tool-label { display: none; }
   .lr-row { min-height: 5.2rem; max-width: none; column-gap: 1rem; padding: .7rem 1rem; margin-inline: -1rem; }
   .lr-logo .pe-lt { width: 3.2rem; height: 3.2rem; }
-  .lr-name { font-size: 1.5rem; }
+  .lr-name { font-size: 1.5rem; white-space: normal; }
+  /* a phone shows the whole line (the layout gate forbids cut text): it wraps instead of ending in an ellipsis */
+  .lr-sub { flex-wrap: wrap; row-gap: .15rem; }
+  .lr-next { white-space: normal; overflow: visible; }
   .lr-row:hover, .lr-row[data-focused='true'] { transform: scale(1.02); }
 }
 @media (prefers-reduced-motion: reduce) {
