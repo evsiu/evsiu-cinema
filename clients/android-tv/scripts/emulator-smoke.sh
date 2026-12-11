@@ -24,16 +24,34 @@ screen_text() {
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
   adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE '(text|content-desc)="[^"]+"' | sed -E 's/^[a-z-]+="//; s/"$//' | awk 'length > 1' | head -40 | tr '\n' '|' | cut -c1-600
 }
-# The Google TV image's own launcher (launcherx) can raise "Choose an account" a few minutes after boot (no Google account on an
-# emulator), over whatever is in front. That is the emulator, not the app: press Back until it is gone, then bring the app back.
-# (11 Dec 2026: four runs in a row failed on it while the app itself was fine.)
+# The Google TV image's own launcher (com.google.android.apps.tv.launcherx) has no Google account on an emulator, so its Home is a
+# "Choose an account" screen, and it comes back to the front by itself (seen 11 Dec 2026: before Connect, after Connect, on Home).
+# That is the emulator, not the app. So: mark setup as done, take that launcher out of the way (the LEANBACK_LAUNCHER check is a
+# package query and does not need it), and if anything still covers the app, press Back and bring the app to the front again.
+LAUNCHERX=com.google.android.apps.tv.launcherx
+quiet_google_tv_launcher() {
+  adb shell pm list packages | grep -q "$LAUNCHERX" || return 0
+  adb shell settings put secure user_setup_complete 1 > /dev/null 2>&1
+  adb shell settings put global device_provisioned 1 > /dev/null 2>&1
+  adb shell settings put secure tv_user_setup_complete 1 > /dev/null 2>&1
+  if adb shell pm disable-user --user 0 "$LAUNCHERX" 2>&1 | grep -q "new state: disabled"; then
+    note "note: Google TV's own launcher switched off for the test (its account screen covers apps on an emulator)"
+  else
+    note "note: could not switch off Google TV's launcher; dismissing its account screen instead"
+  fi
+  adb shell am force-stop "$LAUNCHERX" > /dev/null 2>&1
+  return 0
+}
+covered() { top_activity | grep -q "$LAUNCHERX" || screen_text | grep -qE "Choose an account|Add account|Sign in to your Google"; }
 dismiss_account_screen() {
   local n=0
-  while [ $n -lt 4 ] && screen_text | grep -qE "Choose an account|Add account|Sign in to your Google"; do
-    [ $n -eq 0 ] && note "note: the Google TV launcher's account screen was up (emulator, not the app): dismissing it"
-    adb shell input keyevent 4; sleep 2; n=$((n + 1))
+  while [ $n -lt 4 ] && covered; do
+    [ $n -eq 0 ] && note "note: Google TV's account screen was in front (emulator, not the app): dismissing it"
+    adb shell input keyevent 4; sleep 1
+    adb shell am force-stop "$LAUNCHERX" > /dev/null 2>&1
+    adb shell am start -W -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null; sleep 3
+    n=$((n + 1))
   done
-  [ $n -gt 0 ] && { adb shell am start -W -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null; sleep 3; }
   return 0
 }
 top_activity() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -oE '[a-zA-Z.]+/[a-zA-Z.]+' | head -1; }
@@ -52,7 +70,7 @@ else
 fi
 
 # first run: the server screen, pre-filled with http://10.0.2.2:4319 (EVSIU_DEFAULT_SERVER)
-adb shell input keyevent 3; sleep 4; dismiss_account_screen   # let the launcher raise its account screen now, not over the app
+quiet_google_tv_launcher
 adb shell am start -W -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null
 sleep 6
 alive
