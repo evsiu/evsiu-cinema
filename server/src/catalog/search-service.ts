@@ -56,7 +56,8 @@ export interface SearchPorts {
   providers?: () => Promise<Record<string, number[]>>;
   region?: string;
   /** a studio / franchise the person named: the titles of its collections (the same lists as its brand page), in page order */
-  collectionTitles?: (s: SearchSession, ids: string[]) => Promise<TitleSummary[]>;
+  /** `limit`: how deep each list is read (a network's page interleaves its channels: Sherlock is BBC's 166th) */
+  collectionTitles?: (s: SearchSession, ids: string[], limit?: number) => Promise<TitleSummary[]>;
   /** a person the person named exactly: their films and series (TMDB combined credits), best known first */
   personTitles?: (s: SearchSession, tmdbPersonId: number) => Promise<TitleSummary[]>;
   /** "did you mean": popular title / people words (spelling.ts) */
@@ -1147,7 +1148,7 @@ export class SearchService {
     const key = `facet:${JSON.stringify({ g: i.genres, a: i.anyGenres, t: i.tvGenres, n: [i.notGenres, i.notTvGenres], lk: i.leadKeyword, o: i.origins.map((o) => o.id), k: i.kind, y: [i.yearFrom, i.yearTo], r: [i.minRuntime, i.maxRuntime], s: i.sort, by: by && { t: by.type, id: by.type === 'entity' ? by.entity.id : by.type === 'keyword' ? by.ids : by.id } })}`;
     const after = async (p: Pool): Promise<void> => {
       if (by?.type === 'person' && this.p.personTitles) SearchService.lead(p, await withTimeout(this.p.personTitles(s, by.id), 6000, [] as TitleSummary[]));
-      if (by?.type === 'entity' && by.entity.collections.length && this.p.collectionTitles) SearchService.lead(p, await withTimeout(this.p.collectionTitles(s, by.entity.collections), 8000, [] as TitleSummary[]));
+      if (by?.type === 'entity' && by.entity.collections.length && this.p.collectionTitles) SearchService.lead(p, await withTimeout(this.p.collectionTitles(s, by.entity.collections, by.entity.ordered ? 100 : 400), 8000, [] as TitleSummary[]));
     };
     const pool = q.where === 'nas' ? this.peekPool(s, key) : await this.pool(s, key, () => this.facetSources(s, f), Math.max(0, page * pageSize) + pageSize, after);
     void span(`facet.pool${pool?.titles.size ?? 0}.x${[...(pool?.titles.values() ?? [])].filter((e) => e.x).length}.src${pool?.sources.map((x) => x.key.split(':')[0]).join('-') ?? ''}`, async () => undefined);
@@ -1476,7 +1477,7 @@ export class SearchService {
     const key = theme ? `theme:${theme.id}` : entity ? `ent:${entity.id}` : `q:${fold(text)}|${parsed.genres.join(',')}`;
     const after = async (p: Pool): Promise<void> => {
       if (entity?.collections.length && this.p.collectionTitles) {
-        const ts = await withTimeout(this.p.collectionTitles(s, entity.collections), 8000, [] as TitleSummary[]);
+        const ts = await withTimeout(this.p.collectionTitles(s, entity.collections, entity.ordered ? 100 : 400), 8000, [] as TitleSummary[]);
         SearchService.lead(p, ts);
       }
     };
@@ -1603,13 +1604,17 @@ export class SearchService {
     // only carries the word (not in the theme's TMDB lists) comes after the theme's own
     const kindWord = /\b(movies?|films?)\b/.test(ft) ? 'movie' : /\b(shows?|series|tv)\b/.test(ft) ? 'show' : undefined;
     if (wholeTheme) {
+      // a widely seen title named with the word typed counts as the theme's own name too ("monster": Monsters, Inc., 20,000 votes, untagged)
+      const typed = queryTerms(ft.replace(/\b(movies?|films?|shows?|series|tv)\b/g, ' ')).filter((w) => w.length >= 3);
+      const namedWell = (h: Hit) => typed.length > 0 && (h.doc.ref.votes ?? 0) >= 5000 && (() => { const w = new Set(words(h.doc.title)); return typed.every((x) => w.has(x)); })();
       for (const h of [...remoteHits, ...rest]) {
-        if (!lead.has(h.doc.id)) { h.score = Math.min(h.score, 99); continue; }
+        const nw = namedWell(h);
+        if (!lead.has(h.doc.id) && !nw) { h.score = Math.min(h.score, 99); continue; }
         const t = pool?.titles.get(h.doc.id)?.t;
         const pop = h.doc.popularity ?? t?.popularity ?? 0;
         const known = t?.votes !== undefined ? 3 + Math.log10(1 + t.votes) + 0.6 * Math.log10(1 + pop) : Math.log10(1 + pop);
         // tagged with the theme's own name first (Hocus Pocus before Harry Potter's witches), and "movies" / "shows" puts that kind first
-        h.score = 100 + Math.min(0.99, known / 12) + (pool?.titles.get(h.doc.id)?.b ? 1 : 0) + (kindWord && h.doc.kind === kindWord ? 2 : 0);
+        h.score = 100 + Math.min(0.99, known / 12) + (pool?.titles.get(h.doc.id)?.b || nw ? 1 : 0) + (kindWord && h.doc.kind === kindWord ? 2 : 0);
       }
     }
     // a title named exactly what was typed ("severance", "breaking bad", "batman") comes first, most popular first: TMDB also files the word as a

@@ -388,8 +388,8 @@ export class LiveCatalog {
       providers: () => (this.merged ? (this.merged.providers() as Promise<Record<string, number[]>>) : Promise.resolve({})), region: cfg.catalog.region,
       mapSeerr: (r) => this.mapSeerr(r, undefined as unknown as Session), kidsSafe: (sess, ts) => this.kidsSafe(sess as unknown as Session, ts),
       // a studio / franchise named in a search: exactly the titles its brand page lists (same collections, same availability rules)
-      collectionTitles: async (sess, ids) => {
-        const rows = await Promise.all(ids.map((id) => this.collectionRow(sess as unknown as Session, id, { limit: 100, budgetMs: 7000 }).then((r) => r.row?.items ?? [], () => [])));
+      collectionTitles: async (sess, ids, limit = 100) => {
+        const rows = await Promise.all(ids.map((id) => this.collectionRow(sess as unknown as Session, id, { limit, budgetMs: 7000 }).then((r) => r.row?.items ?? [], () => [])));
         const seen = new Set<string>();
         return rows.flat().map((it) => it.title).filter((t): t is TitleSummary => !!t && !seen.has(t.id) && !!seen.add(t.id));
       },

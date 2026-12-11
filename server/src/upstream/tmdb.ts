@@ -6,7 +6,8 @@ import type { SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvResult } from './
 
 // TMDB answers a warm connection in ~45 ms but a new one costs a TLS handshake (~150-300 ms from the NAS, measured 10 Dec). Node's default
 // drops an idle connection after 4 s, so most searches paid it: keep a few connections open for a minute between searches.
-const keepAlive = new Agent({ keepAliveTimeout: 60_000, keepAliveMaxTimeout: 120_000, connections: 8 });
+// (24, not 8: one search asks for up to ~16 lists at once; with 8 sockets the rest queued behind the slowest, a cold "fargo" waited 750 ms)
+const keepAlive = new Agent({ keepAliveTimeout: 60_000, keepAliveMaxTimeout: 120_000, connections: 24 });
 const tmdbFetch = ((url: string | URL, init?: RequestInit) => ufetch(url, { ...(init as object), dispatcher: keepAlive } as Parameters<typeof ufetch>[1])) as unknown as typeof fetch;
 
 type Raw = Record<string, unknown>;
