@@ -9,7 +9,7 @@
 //
 // Pure and deterministic: the same inputs give the same picks and the same 3D layout (tests/unit/taste-map.test.ts).
 import type { Candidate } from './merge';
-import type { RelatedHit, RelatedWhy } from './related';
+import { isMoodTag, type RelatedHit, type RelatedWhy } from './related';
 
 /** how a seed title entered the map, strongest first */
 export type SeedSignal = 'favourite' | 'finished' | 'watching' | 'list' | 'started';
@@ -143,6 +143,29 @@ export function buildTasteMap<D>(inp: TasteInput<D>): TasteMap<D> {
     perSeed.set(lead, n + 1);
     picks.push(a);
   }
+  // every one of your titles gets at least its own best match on the map (a film you only started is still yours: live data,
+  // 11 Dec, had 20 of 33 titles with no pick at all because a few strong seeds outvoted them); these sit on the map, ranked
+  // by their own score, so the top picks (Home's row) are unchanged
+  const inPicks = new Set(picks);
+  const linked = new Set(picks.flatMap((p) => p.from.slice(0, 3).map((f) => f.seed)));
+  const extra = Math.ceil((inp.maxPicks ?? MAX_PICKS) / 2);
+  for (let si = 0, added = 0; si < seeds.length && added < extra; si++) {
+    if (linked.has(si)) continue;
+    let top: Acc | undefined;
+    let topV = 0;
+    for (const a of acc.values()) {
+      if (inPicks.has(a)) continue;
+      const f = a.from.find((x) => x.seed === si);
+      if (f && f.v > topV) [top, topV] = [a, f.v];
+    }
+    if (!top) continue;
+    // this seed's own line comes first on that pick, whatever else votes for it
+    top.from.sort((x, y) => (y.seed === si ? 1 : 0) - (x.seed === si ? 1 : 0) || y.v - x.v || x.seed - y.seed);
+    picks.push(top);
+    inPicks.add(top);
+    added++;
+  }
+  picks.sort((x, y) => y.score - x.score || candKey(x.c).localeCompare(candKey(y.c)));
   const best = picks[0]?.score ?? 1;
 
   const nodes: MapNode<D>[] = [
@@ -246,7 +269,7 @@ export function whyLabel(why: RelatedWhy, kind: 'movie' | 'tv'): string {
   switch (why.kind) {
     case 'franchise': return 'Same series';
     case 'people': return kind === 'movie' ? 'Same director' : 'Same creator';
-    case 'keyword': return why.keyword.charAt(0).toUpperCase() + why.keyword.slice(1);
+    case 'keyword': return isMoodTag(why.keyword) ? 'Same feel' : why.keyword.charAt(0).toUpperCase() + why.keyword.slice(1);
     case 'fans': return 'Fans also loved';
     case 'language': return 'Same language';
     case 'genre': return 'Same genre';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rankRelatedScored, type RelatedHit, type RelatedInput } from '../../shared/catalog/related';
+import { isMoodTag, rankRelatedScored, type RelatedHit, type RelatedInput } from '../../shared/catalog/related';
 import { buildTasteMap, MAX_PICKS_PER_SEED, pickSeeds, seedWeight, whyLabel, type TasteSeed } from '../../shared/catalog/taste-map';
 import type { Candidate } from '../../shared/catalog/merge';
 
@@ -78,6 +78,35 @@ describe('buildTasteMap', () => {
     const picks = m.nodes.filter((n) => n.role === 'pick');
     expect(picks.filter((p) => p.via![0] === 0)).toHaveLength(MAX_PICKS_PER_SEED);
     expect(picks.map((p) => p.tmdbId)).toContain(900);
+  });
+
+  it('every one of your titles with a match gets at least one pick, even when strong seeds fill the top (live data, 11 Dec)', () => {
+    // seeds 1-8 share 40 strong picks; seeds 9-12 are films you only started, each with its own weaker matches
+    const strong = Array.from({ length: 40 }, (_, i) => [100 + i, 1 - i / 80] as [number, number]);
+    const related = new Map<string, RelatedHit[]>();
+    for (let k = 1; k <= 8; k++) related.set(`movie:${k}`, hits(...strong));
+    for (let k = 9; k <= 12; k++) related.set(`movie:${k}`, hits([k * 1000, 0.9], [k * 1000 + 1, 0.5]));
+    const seeds = Array.from({ length: 12 }, (_, i) => S(i + 1, { signal: i < 8 ? 'finished' : 'started' }));
+    const m = buildTasteMap({ seeds, related, exclude: new Set(), now: NOW });
+    const linked = new Set(m.edges.map((e) => e.a));
+    for (let si = 0; si < 12; si++) expect(linked.has(si)).toBe(true);
+    for (let k = 9; k <= 12; k++) expect(m.nodes.some((n) => n.tmdbId === k * 1000 && n.role === 'pick')).toBe(true);
+    const picks = m.nodes.filter((n) => n.role === 'pick');
+    expect(picks.map((p) => p.score)).toEqual([...picks.map((p) => p.score)].sort((a, b) => b - a));
+  });
+
+  it('a reason names a subject, not a mood tag', () => {
+    for (const w of ['awestruck', 'suspenseful', 'lighthearted', 'admiring', 'playful']) expect(isMoodTag(w)).toBe(true);
+    for (const w of ['hero', 'space', 'superhero team', 'time travel', 'heist', 'social satire', 'detective']) expect(isMoodTag(w)).toBe(false);
+    expect(whyLabel({ kind: 'keyword', keyword: 'awestruck' }, 'tv')).toBe('Same feel');
+    expect(whyLabel({ kind: 'keyword', keyword: 'space' }, 'movie')).toBe('Space');
+    const c = C(10);
+    const out = rankRelatedScored({
+      src: { tmdbId: 1, kind: 'movie', genreIds: [28], language: 'en', year: 2008 },
+      recs: [], similar: [], franchise: [], people: [], sameLanguage: [], catalogSize: 20000,
+      keywords: [{ total: 3, items: [c], name: 'awestruck' }, { total: 40, items: [c], name: 'greek mythology' }],
+    });
+    expect(out.find((h) => h.c.tmdbId === 10)!.why).toEqual({ kind: 'keyword', keyword: 'greek mythology' });
   });
 
   it('every line joins two nodes that exist and carries a reason; picks hang on the seeds that vote for them', () => {

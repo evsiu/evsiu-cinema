@@ -1006,12 +1006,13 @@ export class LiveCatalog {
     const act = dUp.size || dRecent.size ? this.state.ledger.activityByTitle(s.userId) : new Map<string, number>();
     // Ready to play follows the same removal markers: one list for removal (a marker is written for both scopes at once)
     const readyShown = dropDismissed(ready, mergeDismissed(dUp, dRecent), act);
+    const picked = this.pickedForYou(s);
     const rows: (Row | null)[] = [
       dropDismissed(upNext, dUp, act),
       // no "Recently played" row on Home (Edison, 7 Dec 2026): Up Next already holds what is in progress
-      ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, readyShown, ...seasonal] : [r])),
+      // Picked for you sits high, right after Trending and Ready to play (live, 11 Dec: 32nd of 33 rows, below every catalog row)
+      ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, readyShown, picked, ...seasonal] : [r])),
       byw,
-      this.pickedForYou(s),
       myListRow(myList),
       requested,
     ];

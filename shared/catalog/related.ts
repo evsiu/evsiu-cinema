@@ -123,8 +123,9 @@ export function rankRelatedScored<D>(inp: RelatedInput<D>): RelatedHit<D>[] {
     if (a) {
       a.kw += k.idf / norm;
       a.kwn++;
-      // kws is rarest first: the first named keyword a candidate meets is the most telling one
-      if (!a.kwName && k.name) a.kwName = k.name;
+      // kws is rarest first: the first named keyword a candidate meets is the most telling one, but a subject ("time travel")
+      // beats a mood tag ("awestruck"), which only names the shared keyword when nothing else does
+      if (k.name && (!a.kwName || (isMoodTag(a.kwName) && !isMoodTag(k.name)))) a.kwName = k.name;
     }
   }
 
@@ -208,3 +209,15 @@ export function rankRelatedScored<D>(inp: RelatedInput<D>): RelatedHit<D>[] {
   }
   return out.slice(0, limit);
 }
+
+/**
+ * TMDB's mood / tone tags (single adjectives: "awestruck", "suspenseful", "lighthearted", "admiring") as opposed to subjects
+ * ("time travel", "superhero team"). A reason line reads "Space" or "Superhero team", never "Awestruck".
+ */
+export function isMoodTag(name: string): boolean {
+  const w = name.trim().toLowerCase();
+  if (!w || w.includes(' ')) return false;
+  if (MOOD_WORDS.has(w)) return true;
+  return /(ful|ous|struck)$/.test(w);
+}
+const MOOD_WORDS = new Set(['admiring', 'amazed', 'appreciative', 'approving', 'assertive', 'audacious', 'bewildered', 'cautionary', 'celebratory', 'compassionate', 'defiant', 'empathetic', 'enchanted', 'excited', 'exhilarated', 'frustrated', 'humorous', 'informative', 'inspirational', 'inspiring', 'reflective', 'suspenseful', 'thoughtful', 'uplifting', 'vibrant', 'zealous', 'ambivalent', 'aggressive', 'arrogant', 'baffled', 'callous', 'comforting', 'confident', 'depressing', 'didactic', 'disheartening', 'dreary', 'enraged', 'harsh', 'horrified', 'hopeless', 'mischievous', 'pessimistic', 'powerful', 'sarcastic', 'tender', 'triumphant', 'amused', 'angry', 'anxious', 'awestruck', 'bold', 'calm', 'complex', 'cozy', 'cruel', 'dark', 'dramatic', 'earnest', 'familiar', 'hopeful', 'intense', 'joyful', 'lighthearted', 'melancholy', 'nostalgic', 'playful', 'romantic', 'sad', 'sincere', 'tense', 'whimsical', 'witty', 'zany', 'absurd', 'admiring', 'adoring', 'sentimental', 'tragic', 'sympathetic', 'provocative', 'mysterious', 'gloomy', 'bittersweet', 'quirky', 'cheerful', 'hilarious']);
