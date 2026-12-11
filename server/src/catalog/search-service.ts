@@ -306,6 +306,8 @@ interface Source {
   qualifies: boolean;
   /** upstream pages per read step (default: the service's pagesPerStep) */
   perStep?: number;
+  /** pages its first read step takes (a theme's own tag: its 100 best-known titles are the page, Hocus Pocus is about the 70th) */
+  firstStep?: number;
   /** TMDB's text search for the words exactly as typed (not a theme's label), or another spelling of them */
   typed?: boolean;
   /** a films-only / series-only search for the words: its top answers may stay beside a well-known exact title (Cobra Kai for "karate kid"),
@@ -598,7 +600,7 @@ export class SearchService {
           for (const media of ['movie', 'tv'] as const) {
             const q: Record<string, string | number> = { keywords: core.join('|'), sortBy: 'vote_count.desc' };
             sources.push({
-              key: `kw:${th.id}:${media}:core`, kind: 'discover', media, themeId: th.id, lead: true, qualifies: true, boost: true, perStep: 2, next: 1, total: 0, done: false,
+              key: `kw:${th.id}:${media}:core`, kind: 'discover', media, themeId: th.id, lead: true, qualifies: true, boost: true, perStep: 2, firstStep: 5, next: 1, total: 0, done: false,
               fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }) : cs.discoverTv({ ...q, page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
             });
           }
@@ -778,7 +780,7 @@ export class SearchService {
       if (src.done || (only && !only.has(src))) continue;
       jobs.push(
         (async () => {
-          const want = Math.min(n, src.perStep ?? n);
+          const want = src.next === 1 && src.firstStep ? src.firstStep : Math.min(n, src.perStep ?? n);
           // more pages than a usual step from a list of unknown length whose first page is already on its way (a text search, read beside
           // the lookups): that page tells how many there are, so a short list is never asked for pages past its end
           if (want > this.pagesPerStep && !src.total && src.next === 1 && src.early?.has(1)) {
