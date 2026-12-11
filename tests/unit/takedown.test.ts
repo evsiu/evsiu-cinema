@@ -74,6 +74,16 @@ describe('deep scan after a takedown', () => {
     expect(w.grabbed.map((g) => g.guid)).toEqual([uhd.guid]);
   });
 
+  it('every 2160p copy dead, more than the first window holds: the live 1080p is grabbed in the same search, no 2160p grab (11 Dec 2026, Clayface)', async () => {
+    for (let n = 0; n < 13; n++) w.add(103, { title: `Show.S01E03.2160p.dead${n}-G${n}`, allDead: true, ageHours: 50 + n });
+    const hd = w.add(103, { title: 'Show.S01E03.1080p.WEB-DL-OLD', ageHours: 400 });
+    w.add(103, { title: 'Show.S01E03.720p.WEB-DL-NEW', ageHours: 1 });
+    const { pf } = build({ deepTopN: 6 });
+    const out = await pf.searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed' });
+    expect(w.grabbed.map((g) => g.guid)).toEqual([hd.guid]);
+  });
+
   it('TRIAGE_DEEP_MAX=0 turns it off (the old 9-candidate stop)', async () => {
     expect(triageConfigFromEnv({ TRIAGE_DEEP_MAX: '0' }).deepMax).toBe(0);
     expect(triageConfigFromEnv({}).deepMax).toBe(30);

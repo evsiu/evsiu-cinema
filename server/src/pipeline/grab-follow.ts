@@ -67,6 +67,11 @@ export interface FollowDeps {
   retry: (t: FollowTarget, attempt: number) => Promise<RetryResult>;
   audit?: AuditSink;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
+  /**
+   * the follow ended with no copy on its way: every allowed copy failed ('exhausted') or the retry found nothing to grab ('nothing-left').
+   * The catalog records it as not found, so the status stops saying "Searching" while nothing searches, and the not-found schedule keeps trying
+   */
+  onGiveUp?: (t: FollowTarget, why: 'exhausted' | 'nothing-left', reason: string) => void;
 }
 
 const IMPORTED = /imported|downloadFolderImported|movieFileRenamed|episodeFileRenamed/i;
@@ -164,6 +169,11 @@ export class GrabFollower {
     this.d.audit?.add({ actor: 'grab-follow', actorName: 'Next-copy failover', action, target: run.target.label, ok, detail: { key: run.target.key, retries: run.retries, afterMs: this.now() - run.startedAt, ...detail } });
   }
 
+  private giveUp(run: Run, why: 'exhausted' | 'nothing-left', reason: string): void {
+    if (run.stopped) return; // cancelled meanwhile: nobody waits for it any more
+    try { this.d.onGiveUp?.(run.target, why, reason); } catch { /* best effort */ }
+  }
+
   private async loop(run: Run): Promise<void> {
     // a failure is final once Radarr logged it: nothing re-grabs on its own (autoRedownloadFailed off, the app owns film searches), so wait
     // only long enough for a same-second newer grab to show in the history
@@ -197,6 +207,7 @@ export class GrabFollower {
       if (run.retries >= this.cfg.maxRetries) {
         this.counters.exhausted++;
         this.audit('grab.follow.exhausted', run, false, { reason: `${run.retries} other copies tried` });
+        this.giveUp(run, 'exhausted', `${run.retries} other copies tried, each failed`);
         return;
       }
       const failed = rows.filter((r) => r.eventType === 'downloadFailed').sort((a, b) => t(b.date) - t(a.date))[0];
@@ -215,6 +226,7 @@ export class GrabFollower {
       this.audit('grab.follow.retry', run, res.grabbed, { failed: failed?.sourceTitle?.slice(0, 140), why: failed?.data?.message?.slice(0, 160), grabbed: res.grabbed, reason: res.reason });
       if (!res.grabbed) {
         this.counters.exhausted++;
+        this.giveUp(run, 'nothing-left', res.reason);
         return; // nothing usable left: the arr's own state ("no release") is now the truth
       }
       fastFrom = this.now(); // the new copy gets the same quick watch
