@@ -26,6 +26,8 @@ export interface RelatedSource {
 /** one keyword of the source: how many titles carry it (`total`) and the best-known of them */
 export interface KeywordList<D = unknown> {
   total: number;
+  /** the keyword itself ("heist"), shown as the reason a title is linked */
+  name?: string;
   items: Candidate<D>[];
 }
 
@@ -67,12 +69,35 @@ interface Acc<D> {
   people: number;
   lang: number;
   franchise: boolean;
+  /** the rarest keyword this candidate shares with the source */
+  kwName?: string;
+}
+
+/** why a related title is linked to its source: the single strongest real signal, never a guess */
+export type RelatedWhy =
+  | { kind: 'franchise' }
+  | { kind: 'people' }
+  | { kind: 'keyword'; keyword: string }
+  | { kind: 'fans' }
+  | { kind: 'language'; language: string }
+  | { kind: 'genre' };
+
+export interface RelatedHit<D = unknown> {
+  c: Candidate<D>;
+  /** the hybrid score (franchise parts sit above every other title) */
+  s: number;
+  why: RelatedWhy;
 }
 
 const yearOf = (c: Candidate) => Number((c.date ?? '').slice(0, 4)) || 0;
 
 /** the related titles for `inp.src`, best first */
 export function rankRelated<D>(inp: RelatedInput<D>): Candidate<D>[] {
+  return rankRelatedScored(inp).map((h) => h.c);
+}
+
+/** rankRelated with each title's score and the reason it is linked (the Map draws the reason on the line) */
+export function rankRelatedScored<D>(inp: RelatedInput<D>): RelatedHit<D>[] {
   const { src } = inp;
   const limit = inp.limit ?? 24;
   const acc = new Map<string, Acc<D>>();
@@ -91,13 +116,15 @@ export function rankRelated<D>(inp: RelatedInput<D>): Candidate<D>[] {
   inp.sameLanguage.forEach((c, i) => { const a = at(c); if (a) a.lang = Math.max(a.lang, decay(i, 10)); });
   // keywords: informative ones only (carried by more than the source itself), weighted by rarity, normalised by the source's five rarest
   const N = Math.max(inp.catalogSize, 1);
-  const kws = inp.keywords.filter((k) => k.total >= 2 && k.items.length).map((k) => ({ idf: Math.log(N / Math.min(k.total, N)), items: k.items })).filter((k) => k.idf > 0).sort((a, b) => b.idf - a.idf);
+  const kws = inp.keywords.filter((k) => k.total >= 2 && k.items.length).map((k) => ({ idf: Math.log(N / Math.min(k.total, N)), items: k.items, name: k.name })).filter((k) => k.idf > 0).sort((a, b) => b.idf - a.idf);
   const norm = kws.slice(0, 5).reduce((n, k) => n + k.idf, 0) || 1;
   for (const k of kws) for (const c of k.items) {
     const a = at(c);
     if (a) {
       a.kw += k.idf / norm;
       a.kwn++;
+      // kws is rarest first: the first named keyword a candidate meets is the most telling one
+      if (!a.kwName && k.name) a.kwName = k.name;
     }
   }
 
@@ -110,8 +137,8 @@ export function rankRelated<D>(inp: RelatedInput<D>): Candidate<D>[] {
   const floor = RELATED_VOTE_FLOOR[src.kind];
 
   const franchise: Candidate<D>[] = [];
-  const strong: { c: Candidate<D>; s: number }[] = [];
-  const weak: { c: Candidate<D>; s: number }[] = [];
+  const strong: RelatedHit<D>[] = [];
+  const weak: RelatedHit<D>[] = [];
   for (const a of acc.values()) {
     const { c } = a;
     // no date means not out (TMDB lists announced sequels like "Frozen IV" undated): nothing to watch yet
@@ -142,29 +169,42 @@ export function rankRelated<D>(inp: RelatedInput<D>): Candidate<D>[] {
     if (src.year && y) s -= 0.15 * Math.min(1, Math.abs(src.year - y) / 30);
     // strong: more than one weak hint agrees (a rare shared keyword, TMDB's top recommendations, both TMDB lists, the same people or language)
     const supported = a.kw >= 0.25 || a.rec >= 0.5 || (a.kw > 0 && (a.rec > 0 || a.sim > 0)) || (a.rec > 0 && a.sim > 0) || a.people >= 0.4 || (a.lang >= 0.5 && jaccard >= 0.5);
-    (supported ? strong : weak).push({ c, s });
+    // the reason shown is the largest single part of the score that is a real shared fact
+    const parts: [number, RelatedWhy][] = [
+      [0.8 * a.people, { kind: 'people' }],
+      [a.kwName ? 1.6 * Math.min(a.kw, 1.5) : 0, { kind: 'keyword', keyword: a.kwName ?? '' }],
+      [1.0 * a.rec, { kind: 'fans' }],
+      [lang && lang !== 'en' && sameLang ? 0.6 + 0.4 * a.lang : 0, { kind: 'language', language: lang ?? '' }],
+      [0.01, { kind: 'genre' }],
+    ];
+    const why = parts.reduce((b, p) => (p[0] > b[0] ? p : b))[1];
+    (supported ? strong : weak).push({ c, s, why });
   }
   // the franchise: the nearest parts in release order (the title page links the whole collection)
   const sy = src.year ?? 0;
   franchise.sort((a, b) => Math.abs(yearOf(a) - sy) - Math.abs(yearOf(b) - sy) || yearOf(a) - yearOf(b));
-  const fr = franchise.slice(0, MAX_FRANCHISE).sort((a, b) => (yearOf(a) || 9999) - (yearOf(b) || 9999));
   const byScore = (x: { s: number }, y: { s: number }) => y.s - x.s;
   strong.sort(byScore);
   weak.sort(byScore);
+  const top = (strong[0] ?? weak[0])?.s ?? 1;
+  const fr: RelatedHit<D>[] = franchise
+    .slice(0, MAX_FRANCHISE)
+    .sort((a, b) => (yearOf(a) || 9999) - (yearOf(b) || 9999))
+    .map((c) => ({ c, s: top + 0.5, why: { kind: 'franchise' } }));
   // weak picks only top up a thin row (an obscure source), never push a supported one out
-  const rest = [...strong, ...(strong.length < 12 ? weak.slice(0, 12 - strong.length) : [])].map((x) => x.c);
+  const rest = [...strong, ...(strong.length < 12 ? weak.slice(0, 12 - strong.length) : [])];
 
   // not a wall of one other franchise: at most 3 titles sharing a leading title word
   const lead = (t: string) => t.toLowerCase().replace(/^(the|a|an) /, '').split(/[\s:–-]/)[0] ?? '';
   const per = new Map<string, number>();
-  const out: Candidate<D>[] = [...fr];
-  for (const c of rest) {
+  const out: RelatedHit<D>[] = [...fr];
+  for (const h of rest) {
     if (out.length >= limit) break;
-    const k = lead(c.title);
+    const k = lead(h.c.title);
     const n = per.get(k) ?? 0;
     if (k.length > 2 && n >= 3) continue;
     per.set(k, n + 1);
-    out.push(c);
+    out.push(h);
   }
   return out.slice(0, limit);
 }
