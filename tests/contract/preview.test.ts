@@ -70,6 +70,7 @@ function boxes(b: Buffer): string[] {
 
 // the default is 1080p for everyone; this file exercises the remote cap
 process.env.PREVIEW_REMOTE_MAX_HEIGHT = '720';
+process.env.PREVIEW_LOOK = '0'; // the test reel is a big centred timecode: it would read as burned-in subtitles (unit tests cover the look)
 
 describe('GET /api/preview (server-direct trailer clips)', () => {
   let app: Awaited<ReturnType<typeof buildApp>>['app'];
