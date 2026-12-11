@@ -7,7 +7,7 @@
 //     the width), a tile panel is ~0.3 of it (≥ 560 CSS px, as TilePreview lays it out);
 //   • vp9 = the tallest VP9 this device decodes smoothly AND power-efficiently (hardware): MediaCapabilities, else none
 //     (a "maybe" from canPlayType says nothing about software decode on a Fire TV stick).
-import { nativePreviewOn, nativeVp9Max } from '../native/nativePreview';
+import { nativePreviewOn, nativeScreenHeight, nativeVp9Max } from '../native/nativePreview';
 
 /** native = the Fire TV app's own player behind the page (PR 172): 4K / VP9 as the box decodes it. Its own status entry:
  *  the page's fallback <video> ('full') must never get that clip (the web view plays VP9 as sound with no picture). */
@@ -102,6 +102,9 @@ export function previewNeed(surface: PreviewSurface): number {
 /** the status query: { h, v } for this surface */
 export async function previewWant(surface: PreviewSurface): Promise<{ need: number; vp9: number; native?: boolean }> {
   // the TV app's own player shows the banner / backdrop trailer at the screen's full resolution, VP9 in hardware
-  if (surface === 'native' && nativePreviewOn()) return { need: 2160, vp9: nativeVp9Max(), native: true };
+  if (surface === 'native' && nativePreviewOn()) {
+    const screen = nativeScreenHeight();
+    return { need: screen, vp9: Math.min(nativeVp9Max(), screen), native: true };
+  }
   return { need: previewNeed(surface), vp9: await deviceVp9Max() };
 }

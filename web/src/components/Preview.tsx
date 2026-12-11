@@ -36,7 +36,7 @@ import { attachStream, needsHlsJs } from '../player/hls';
 import { inputIsTouch } from '../nav/railReveal';
 import { noteVp9Failed, previewWant, vp9DecodeFailed, vp9Reason, type PreviewSurface } from './previewQuality';
 import { sendClientLog } from '../app/crumbs';
-import { nativePreviewOn, pvHole, pvPlay, pvStop, pvVolume, type PvEvent } from '../native/nativePreview';
+import { nativePreviewOn, pvHole, pvPlay, pvStop, pvVolume, type PvEvent, type PvStats } from '../native/nativePreview';
 
 /** the zoom the last trailer needed: a new clip starts with it already applied, so no zoom is ever seen happening */
 
@@ -366,6 +366,20 @@ function NativePreviewRun(props: PreviewProps) {
   const level = sound ? previewLevel(volume, true) : 0;
   const levelRef = useRef(level);
   levelRef.current = level;
+  const endTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(endTimer.current), []);
+  /** one line in the server's log per clip (what the app's player decoded, dropped and underran: Fire TV picture / crackle reports) */
+  const reported = useRef(false);
+  const report = (e: PvEvent, s: { codec?: string; height?: number }, ms: number) => {
+    if (reported.current || previewReports >= 6) return;
+    reported.current = true;
+    previewReports++;
+    const st: PvStats = e.stats ?? {};
+    sendClientLog('preview', {
+      title: t.title, surface: 'native', end: e.type, code: e.code, codec: s.codec ?? 'avc1', need: s.height, played: typeof e.pos === 'number' ? Math.round(e.pos * 10) / 10 : undefined,
+      decoder: st.video, audioDecoder: st.audio, size: st.size, dropped: st.dropped, underruns: st.underruns, firstFrameMs: st.firstFrameMs, ms,
+    });
+  };
 
   useEffect(() => {
     let alive = true;
@@ -377,6 +391,9 @@ function NativePreviewRun(props: PreviewProps) {
         const el = box.current;
         if (s.kind !== 'direct' || !el) return setMode('web');
         clipStart.current = s.startSec;
+        const from = resumeAt !== undefined && resumeAt > s.startSec ? resumeAt - s.startSec : 0;
+        const startAt = from < s.clipSec - 5 ? from : 0;
+        const asked = performance.now();
         const on = (e: PvEvent) => {
           if (!alive || handler.current !== on) return;
           if (e.type === 'frame') {
@@ -384,9 +401,17 @@ function NativePreviewRun(props: PreviewProps) {
             box.current?.parentElement?.classList.add('npv-host', 'npv-shown');
             setPhase('on');
             debug('native preview on screen', { title: t.title, height: s.height, codec: s.codec });
+            // leave before the clip's end, and before the trailer's own closing black / title card where the server measured one
+            // (the in-page player does the same from its timeupdate; the app's player sends no time, so a timer here)
+            const len = Math.min(s.clipSec, s.endSec ?? Infinity);
+            if (len > END_FADE_S * 2) {
+              clearTimeout(endTimer.current);
+              endTimer.current = setTimeout(() => setPhase('out'), Math.max(0, (len - startAt - END_FADE_S) * 1000));
+            }
             return;
           }
           if (typeof e.pos === 'number') notePosition(t.id, clipStart.current + e.pos);
+          if (e.stats) report(e, s, Math.round(performance.now() - asked));
           if (e.type === 'error') {
             debug('native preview failed — the page plays it', { title: t.title, code: e.code });
             pvHole(null);
@@ -396,8 +421,7 @@ function NativePreviewRun(props: PreviewProps) {
         };
         handler.current = on;
         box.current?.parentElement?.classList.add('npv-host');
-        const from = resumeAt !== undefined && resumeAt > s.startSec ? resumeAt - s.startSec : 0;
-        if (!pvPlay(s.url, el, { bars: s.bars, volume: levelRef.current, startSec: from < s.clipSec - 5 ? from : 0 }, on)) setMode('web');
+        if (!pvPlay(s.url, el, { bars: s.bars, volume: levelRef.current, startSec: startAt }, on)) setMode('web');
       },
       () => alive && setGone(true),
     );
