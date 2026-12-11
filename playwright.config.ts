@@ -25,7 +25,7 @@ export default defineConfig({
     launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] },
   },
   projects: [
-    { name: 'mock', testIgnore: /(live|tizen|xbrowser)\.spec/, use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 } },
+    { name: 'mock', testIgnore: /(live|tizen|xbrowser|webos)\.spec/, use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 } },
     { name: 'live-fake', testMatch: /(live|tizen)\.spec/, testIgnore: /r11-crawl\.live\.spec/, use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, baseURL: `http://127.0.0.1:${LIVE_PORT}` } },
     { name: 'live-crawl', testMatch: /r11-crawl\.live\.spec/, use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, baseURL: `http://127.0.0.1:${CRAWL_PORT}` } },
     { name: 'firefox', testMatch: /xbrowser\.spec/, use: { ...devices['Desktop Firefox'], launchOptions: {} } },

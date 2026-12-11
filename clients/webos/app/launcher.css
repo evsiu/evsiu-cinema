@@ -1,0 +1,33 @@
+/* evsiu Media LG launcher: only seen on first run or when the server can't be reached. Dark, thin type, one clear glass card
+   (no backdrop blur: the TV's compositor pays for it at 4K and nothing moves behind the card anyway). */
+html, body { margin: 0; width: 100%; height: 100%; background: #0e0f14; color: #f4f5f8; overflow: hidden;
+  font-family: "LG Smart UI", "Inter", "Helvetica Neue", Arial, sans-serif; font-weight: 300; }
+[hidden] { display: none !important; }
+
+#app { position: fixed; inset: 0; left: 0; top: 0; width: 100%; height: 100%; border: 0; background: #0e0f14; }
+
+.screen { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(120% 90% at 20% 10%, #1d2233 0%, #0e0f14 60%); }
+.card { width: 980px; padding: 64px 72px; border-radius: 40px; background: rgba(255, 255, 255, .06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 30px 80px rgba(0, 0, 0, .45); }
+h1 { margin: 0 0 16px; font-size: 48px; font-weight: 300; letter-spacing: -.01em; }
+.sub { margin: 0 0 40px; font-size: 26px; line-height: 1.45; color: rgba(244, 245, 248, .66); }
+.sub b { font-weight: 400; color: rgba(244, 245, 248, .9); }
+
+.field { box-sizing: border-box; width: 100%; height: 84px; padding: 0 32px; border: 0; border-radius: 22px; outline: none;
+  font: inherit; font-size: 32px; color: #fff; background: rgba(255, 255, 255, .08); transition: background .15s ease-out, transform .15s ease-out; }
+.row { display: flex; margin-top: 28px; }
+.btn { height: 76px; min-width: 240px; margin-right: 20px; padding: 0 40px; border: 0; border-radius: 38px; outline: none; font: inherit;
+  font-size: 30px; font-weight: 400; color: #fff; background: rgba(255, 255, 255, .1); transition: background .15s ease-out, transform .15s ease-out; }
+.btn.primary { background: rgba(255, 255, 255, .16); }
+/* focus: a brighter fill and a small lift, never a white border */
+.field:focus, .btn:focus, .focus { background: rgba(255, 255, 255, .26); transform: scale(1.03); }
+.btn.primary:focus { background: #f4f5f8; color: #0e0f14; }
+.msg { min-height: 36px; margin: 28px 0 0; font-size: 26px; color: #ffb4a8; }
+
+.busy { position: fixed; left: 50%; top: 50%; margin: -8px 0 0 -40px; }
+.dot { display: inline-block; width: 16px; height: 16px; margin: 0 6px; border-radius: 50%; background: rgba(255, 255, 255, .7);
+  animation: pulse 1.2s ease-in-out infinite; }
+.dot:nth-child(2) { animation-delay: .2s; }
+.dot:nth-child(3) { animation-delay: .4s; }
+@keyframes pulse { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }

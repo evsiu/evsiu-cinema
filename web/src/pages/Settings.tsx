@@ -34,6 +34,8 @@ import { buildDiffers, fetchServerBuild, loadedBuild } from '../app/updateCheck'
 import type { BuildReport } from '../../../shared/api';
 import { SOUND_CHOICES, fetchAppUpdate, hasNativeUpdates, inNativeShell, nativeCheckUpdates, nativeSound, nativeVersion, setNativeSound, type AppUpdateStatus, type SoundChoice } from '../native/bridge';
 import { adsPerBreak } from '../player/ads';
+import { inWebOsShell, webOsChangeServer } from '../native/webos';
+import { TV_SOUND_CHOICES, setTvSound, tvSound, tvWebSoundAvailable } from '../quality/tvSound';
 // the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
 const Round5Sections = lazy(() =>
   import('./profiles5').then((m) => ({
@@ -258,7 +260,9 @@ function UpdateRow({ st, focusKey, testId }: { st: AppUpdateStatus; focusKey: st
 /** This TV (the Android TV / Fire TV app only): Soundbar audio and app updates, the same choices as the player's Info panel and Menu on Who's watching */
 function ThisTvSection({ update }: { update: AppUpdateStatus | null }) {
   const [sound, setSound] = useState(nativeSound);
-  if (!sound && !update) return null;
+  // LG / Samsung (the TV's own engine): the manual choice, kept on this TV (quality/tvSound.ts)
+  const [webSound, setWebSound] = useState(() => (!sound && tvWebSoundAvailable() ? tvSound() : null));
+  if (!sound && !update && !webSound) return null;
   return (
     <section className="settings-section" id="this-tv" data-testid="this-tv">
       <h2 className="row-title">This TV</h2>
@@ -282,6 +286,27 @@ function ThisTvSection({ update }: { update: AppUpdateStatus | null }) {
             </span>
             <span className="setting-val">
               {SOUND_LABEL[sound.choice]} <Icon name="chevronRight" size={16} />
+            </span>
+          </Focusable>
+        )}
+        {webSound && (
+          <Focusable
+            focusKey="SET-sound"
+            className="setting"
+            testId="setting-sound"
+            label={`Soundbar audio: ${SOUND_LABEL[webSound]}`}
+            onEnter={() => {
+              const next = TV_SOUND_CHOICES[(TV_SOUND_CHOICES.indexOf(webSound) + 1) % TV_SOUND_CHOICES.length]!;
+              setTvSound(next);
+              setWebSound(next);
+            }}
+          >
+            <span className="setting-label">
+              Soundbar audio
+              <small>{webSound === 'best' ? 'Atmos and DD+ when the soundbar takes them' : SOUND_HINT[webSound]}</small>
+            </span>
+            <span className="setting-val">
+              {SOUND_LABEL[webSound]} <Icon name="chevronRight" size={16} />
             </span>
           </Focusable>
         )}
@@ -448,7 +473,7 @@ export default function SettingsPage() {
     void get.then((a) => a && setAdLib(a)).catch(() => undefined);
   }, [settings.ads, profile?.isAdmin, source]); // eslint-disable-line react-hooks/exhaustive-deps
   const update = useAppUpdate();
-  const tv = !!nativeSound() || !!update;
+  const tv = !!nativeSound() || !!update || tvWebSoundAvailable();
   const extra = [
     ...(tv ? [{ id: 'this-tv', label: 'This TV', after: 'Playback' }] : []),
     { id: 'stats', label: 'Stats', after: '' },
@@ -572,6 +597,12 @@ export default function SettingsPage() {
           >
             <span>Server address</span>
             <span className="setting-val">{savedServer() ?? '—'}</span>
+          </Focusable>
+        )}
+        {inWebOsShell() && (
+          <Focusable className="setting" onEnter={webOsChangeServer} testId="change-server">
+            <span>Server address</span>
+            <span className="setting-val">{location.origin}</span>
           </Focusable>
         )}
         <Focusable className="setting" onEnter={() => nav('/remote')} testId="open-remote">

@@ -113,7 +113,9 @@ const DEFAULT_CSP = [
   "connect-src 'self' https://image.tmdb.org https://api.themoviedb.org",
   "worker-src 'self' blob:",
   'frame-src https://www.youtube-nocookie.com https://www.youtube.com',
-  "frame-ancestors 'none'",
+  // only the packaged LG app (clients/webos, a file:// page on the TV) may frame the app shell: no web page can be served from file:, so
+  // this opens nothing to clickjacking from the internet
+  'frame-ancestors file:',
   "base-uri 'self'",
   "form-action 'self'",
   "object-src 'none'",
@@ -128,7 +130,7 @@ export function securityHeaders(o: { https: boolean; html: boolean; api: boolean
   };
   if (o.https) h['Strict-Transport-Security'] = 'max-age=15552000';
   if (o.html) {
-    h['X-Frame-Options'] = 'DENY';
+    // no X-Frame-Options on the app shell: CSP frame-ancestors (above) decides, and DENY would also refuse the LG app's frame
     let csp = o.csp === undefined ? DEFAULT_CSP : o.csp;
     if (o.csp === undefined && o.connect?.length) csp = csp.replace("connect-src 'self'", `connect-src 'self' ${o.connect.join(' ')}`);
     if (csp && csp !== 'off') h['Content-Security-Policy'] = csp;
