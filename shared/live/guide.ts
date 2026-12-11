@@ -13,6 +13,43 @@ export function guideWindow(now: number, hours = 24): { start: number; end: numb
 const t0 = (p: LiveProgram) => Date.parse(p.start);
 const t1 = (p: LiveProgram) => Date.parse(p.end);
 
+/** programme remnants shorter than this, left by clipping, are dropped (a sliver cell has no room for a title) */
+const MIN_REMNANT_MS = 5 * 60_000;
+
+/**
+ * One channel's programmes as a clean timeline: sorted by start, no zero-length entries, no two on air at once. Some
+ * guide feeds overlap (live NAS, 11 Dec 2026: Comedy Central carried two schedules, "Teleshopping 05:00-06:00" with "The
+ * Office 05:20-05:55" inside it; Z Nation listed the same episode at 04:07 and at 04:08), which drew guide cells on top
+ * of each other and broke every lookup here (the binary searches assume a timeline). When two overlap, the later start
+ * wins and the earlier one ends where it begins; a remnant under 5 minutes is dropped, as are exact repeats of an id.
+ * Returns the input array itself when it is already clean (the common case: no copy per channel per request).
+ */
+export function tidyPrograms(programs: LiveProgram[]): LiveProgram[] {
+  let clean = true;
+  for (let i = 0; i < programs.length && clean; i++) {
+    const a = t0(programs[i]!);
+    if (!(t1(programs[i]!) > a) || (i > 0 && t1(programs[i - 1]!) > a)) clean = false;
+  }
+  if (clean) return programs;
+  const sorted = programs
+    .filter((p) => t1(p) > t0(p))
+    // same start: the longer first, so the shorter (more specific) one wins the slot
+    .sort((a, b) => t0(a) - t0(b) || t1(b) - t1(a));
+  const out: LiveProgram[] = [];
+  const seen = new Set<string>();
+  for (const p of sorted) {
+    if (seen.has(p.id)) continue;
+    seen.add(p.id);
+    const prev = out[out.length - 1];
+    if (prev && t1(prev) > t0(p)) {
+      if (t0(p) - t0(prev) < MIN_REMNANT_MS) out.pop();
+      else out[out.length - 1] = { ...prev, end: p.start };
+    }
+    out.push(p);
+  }
+  return out;
+}
+
 /** index of the programme airing at `t` (programmes sorted by start), or -1 */
 export function programIndexAt(programs: LiveProgram[], t: number): number {
   let lo = 0;

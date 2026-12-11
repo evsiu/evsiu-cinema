@@ -7,7 +7,8 @@ import { starredStrip } from '../../web/src/components/starredStrip';
 import type { LiveChannel } from '../../shared/types';
 
 const NOW = Date.parse('2026-11-02T15:10:00Z');
-const prog = (id: string, ch: string) => ({ Id: id, ChannelId: ch, Name: 'Show', StartDate: '2026-11-02T15:00:00Z', EndDate: '2026-11-02T16:00:00Z' });
+// h: the hour it starts (two programmes on one channel follow each other; the guide clips overlapping ones)
+const prog = (id: string, ch: string, h = 15) => ({ Id: id, ChannelId: ch, Name: 'Show', StartDate: `2026-11-02T${h}:00:00Z`, EndDate: `2026-11-02T${h + 1}:00:00Z` });
 
 function service(items: unknown[], progs: unknown[] = [], stored: Array<[string, string]> = []) {
   const setFavorite = vi.fn(async () => undefined);
@@ -22,7 +23,7 @@ const bloomB = { Id: 'b2', Name: 'Bloomberg  TV', ChannelNumber: '43', ImageTags
 
 describe('duplicate channels', () => {
   it('lists Bloomberg once, leads with the copy that has a logo, keeps the other id and fills the guide from a twin', async () => {
-    const { svc } = service([bloomA, bloomB, { Id: 'e1', Name: 'ESPN', ChannelNumber: '1384' }], [prog('p1', 'a1'), prog('p2', 'a1')]);
+    const { svc } = service([bloomA, bloomB, { Id: 'e1', Name: 'ESPN', ChannelNumber: '1384' }], [prog('p1', 'a1'), prog('p2', 'a1', 16)]);
     const g = await svc.guide(s, 24);
     expect(g.map((c) => c.name)).toEqual(['Bloomberg  TV', 'ESPN']);
     expect(g[0]!.id).toBe('jf-b2');
