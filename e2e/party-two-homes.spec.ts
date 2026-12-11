@@ -476,6 +476,25 @@ test('two homes, both on TVs, two phones each: one party of six, any phone contr
   for (const tv of [tvA, tvB]) expect((await tvCommands(tv)).some((c) => c.cmd === 'line' && c.text === 'six of us')).toBe(false);
 });
 
+test('a party ends when its player is left: playing that title again later (Continue Watching) is an ordinary play', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const a = await home(browser, HOMES[0]);
+  await a.goto('/title/movie/m-meridian');
+  await a.getByTestId('title-party').click();
+  await expect(a.getByTestId('party-panel')).toBeVisible({ timeout: 30_000 });
+  // back to the title page (in the app, no reload) without pressing Leave: the party ends on this device
+  await a.goBack();
+  await expect(a).toHaveURL(/\/title\/movie\/m-meridian/);
+  await expect.poll(() => a.evaluate(() => (window as unknown as { __evsiuParty: { current: { status: string } } }).__evsiuParty.current.status), { timeout: 10_000 }).toBe('off');
+  expect(await a.evaluate(() => sessionStorage.getItem('evsiu.party'))).toBeNull();
+  // Play (or Resume) on the same title: no party, no panel
+  await a.getByTestId('title-play').click();
+  await expect(a).toHaveURL(/\/play\/m-meridian(?!.*wp=1)/);
+  await expect.poll(async () => (await video(a))?.t ?? 0, { timeout: 30_000 }).toBeGreaterThan(0.5);
+  await expect(a.getByTestId('party-panel')).toHaveCount(0);
+  expect(await a.evaluate(() => (window as unknown as { __evsiuParty: { current: { status: string } } }).__evsiuParty.current.status)).toBe('off');
+});
+
 test('a party on another relay: the join page says so, and the admin can switch this server to it', async ({ browser }) => {
   const b = await home(browser, HOMES[1]);
   const inv = { v: 1, r: 'wss://relay.friend.example', i: 'a'.repeat(22), k: 'b'.repeat(43), t: { kind: 'movie', id: 'm-meridian', name: 'The Long Meridian' }, h: 'Sam', x: Date.now() + 3_600_000 };
