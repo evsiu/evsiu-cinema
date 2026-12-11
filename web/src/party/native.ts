@@ -69,8 +69,15 @@ export function attachNative(o: {
     mirror.at = now();
     // the TV's player started (or stopped) on its own, e.g. once its first picture is up: if it keeps the party's time,
     // the others (a phone remote) hear it now, not at the next press
-    if (flip && reported) partyHub.engineRef?.restate();
+    if (flip && reported) {
+      if (attached) partyHub.engineRef?.restate();
+      else restateOnAttach = true;
+    }
   };
+  // the player can report its first picture before this TV's title details are in and it joins the party (attach below):
+  // that start is stated once it joins, or the others would see the party paused until someone pressed something
+  let attached = false;
+  let restateOnAttach = false;
   const send = (c: object) => {
     try {
       o.send(JSON.stringify(c));
@@ -103,6 +110,9 @@ export function attachNative(o: {
     if (closed) return;
     title = t;
     partyHub.attach(player);
+    attached = true;
+    if (restateOnAttach) partyHub.engineRef?.restate();
+    restateOnAttach = false;
   });
 
   // party → TV: the status pill, and a short note when someone else pauses / plays / skips. Chat never goes over the TV

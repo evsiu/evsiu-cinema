@@ -406,7 +406,12 @@ test('Watch party on a TV: its lobby shows the QR, a phone scans it to be the re
   await phone.getByTestId('party-join-go').click();
   await expect(phone).toHaveURL(/\/together\/remote/, { timeout: 15_000 });
   await expect(tv.getByTestId('party-host-members')).toContainText('With', { timeout: 20_000 });
-  // Start watching: the TV's own player plays it as the party
+  // Start watching: the TV's own player plays it as the party. Its party code loads late here (a slow TV), so the player's
+  // first "playing" report lands before the TV has joined the party with it: it must still reach the phone
+  await tv.route(/\/assets\/native-[\w-]+\.js/, async (r) => {
+    await new Promise((ok) => setTimeout(ok, 2500));
+    await r.continue().catch(() => undefined);
+  });
   await tv.getByTestId('party-host-start').click();
   await expect.poll(() => tv.evaluate(() => (window as unknown as { __specs: string[] }).__specs.length), { timeout: 20_000 }).toBeGreaterThan(0);
   const spec = JSON.parse(await tv.evaluate(() => (window as unknown as { __specs: string[] }).__specs.at(-1)!)) as { party?: boolean; titleId: string; startSec: number };
