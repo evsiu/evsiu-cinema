@@ -864,6 +864,31 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return catalog.myList(s);
   });
   app.get(API.tasteMap, async (req) => catalog.tasteMap(session(req)));
+  // the Map's galaxy: one weekly-built file for everyone (cached a day, revalidated by ETag), names when search opens, links per focused title
+  const galaxyBody = (req: { headers: Record<string, string | string[] | undefined> }, reply: FastifyReply, f: { body: Buffer | string; br: Buffer; etag: string } | undefined, type: string) => {
+    if (!f) return reply.code(503).header('cache-control', 'no-store').send({ error: 'The map is still being built', status: catalog.galaxy?.status() ?? { state: 'off', titles: 0 } });
+    reply.header('content-type', type).header('etag', f.etag).header('cache-control', 'private, max-age=86400').header('vary', 'Accept-Encoding');
+    if (req.headers['if-none-match'] === f.etag) return reply.code(304).send();
+    if (/\bbr\b/.test(String(req.headers['accept-encoding'] ?? ''))) return reply.header('content-encoding', 'br').send(f.br);
+    return reply.send(typeof f.body === 'string' ? Buffer.from(f.body) : f.body);
+  };
+  app.get(API.galaxy, async (req, reply) => {
+    session(req);
+    return galaxyBody(req, reply, catalog.galaxy?.file(), 'application/octet-stream');
+  });
+  app.get(API.galaxyNames, async (req, reply) => {
+    session(req);
+    return galaxyBody(req, reply, catalog.galaxy?.names(), 'application/octet-stream');
+  });
+  app.get<{ Params: { key: string } }>('/api/galaxy/node/:key', async (req, reply) => {
+    session(req);
+    const n = catalog.galaxy?.node(Number(req.params.key));
+    return n ?? reply.code(404).send({ error: 'Not in the map' });
+  });
+  app.get(API.galaxyStatus, async (req) => {
+    session(req);
+    return catalog.galaxy?.status() ?? { state: 'off', titles: 0 };
+  });
   app.post<{ Body: MyListRequest }>(API.myList, async (req) => ({ ok: true, via: await catalog.setMyList(session(req), req.body.titleId, !!req.body.on) }));
   app.post<{ Body: { titleId: string; rating: Rating | null } }>(API.rate, async (req) => {
     const s = session(req);

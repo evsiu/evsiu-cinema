@@ -70,6 +70,7 @@ import { TmdbClient } from '../upstream/tmdb';
 import { THEMES, themesInSeason } from '../../../shared/search/themes';
 import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../../shared/types';
 import { Reach } from './reach';
+import { GalaxyService } from './galaxy';
 import { TmdbLogos } from '../images/logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from '../speed';
 import { span } from '../trace';
@@ -332,6 +333,8 @@ export class LiveCatalog {
   private findable: Findable;
   /** Settings > Stats: the measured "how many can be watched" estimate (reach.ts); null without a TMDB token or Prowlarr */
   private reach: Reach | null = null;
+  /** the Map's galaxy (every title with 10+ TMDB votes); null without a TMDB token or with GALAXY=off */
+  galaxy: GalaxyService | null = null;
   private statsCache: { at: number; v: Omit<AppStats, 'you'> } | null = null;
   private index: { at: number; idx: TmdbIndex } | null = null;
   private indexMap: Map<string, IndexedItem[]> | null = null;
@@ -525,6 +528,26 @@ export class LiveCatalog {
         };
         setTimeout(tick, 60_000).unref();
       }
+    }
+    if (cfg.tmdbReadToken && process.env.GALAXY !== 'off' && process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+      const tm = new TmdbClient(cfg.tmdbReadToken, cfg.tmdbApiBase, fetchImpl, 0);
+      this.galaxy = new GalaxyService({
+        dir: join(cfg.cacheDir, 'galaxy'),
+        tmdb: {
+          discover: async (kind, params, page) => {
+            const r = await tm.raw(`/discover/${kind}`, { language: 'en-US', ...params, page });
+            return { total_results: Number(r?.total_results ?? 0), total_pages: Number(r?.total_pages ?? 0), results: (r?.results as Record<string, unknown>[] | undefined) ?? [] };
+          },
+          details: (kind, id) => tm.raw(`/${kind}/${id}`, { language: 'en-US', append_to_response: 'recommendations,keywords,credits' }),
+        },
+        minVotes: envNum(process.env, 'GALAXY_MIN_VOTES', 10),
+        rps: envNum(process.env, 'GALAXY_RPS', 20),
+        log: (m, d) => console.info(`[${m}]`, JSON.stringify(d ?? {})),
+      });
+      // first run 10 minutes after start (never in the busy first minutes), then a daily look: rebuild when a week old
+      const g = this.galaxy;
+      const tick = (): void => void g.ensure().finally(() => setTimeout(tick, 24 * 3600_000).unref());
+      setTimeout(tick, 10 * 60_000).unref();
     }
     this.wanted.onNote = markWanted;
     for (const r of this.state.kvAll('seerrUser')) this.seerrUsers.set(r.key, r.value === '' ? undefined : Number(r.value));
