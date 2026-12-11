@@ -463,6 +463,8 @@ export class LiveCatalog {
     this.truth.onChange = (keys) => this.onTruthChange(keys);
     this.wanted = new WantedList({ load: () => (this.state.kvPrune('wanted', Date.now() - 200 * 86_400_000), this.state.kvAll('wanted')), save: (k, v, at) => this.state.kvPut('wanted', k, v, at) });
     this.researcher = new Researcher(researchConfigFromEnv(process.env, cfg.keepTag.radarr, cfg.keepTag.sonarr), fetchImpl, Date.now, { load: () => (this.state.kvPrune('research', Date.now() - 2 * 86_400_000), this.state.kvAll('research')), save: (k, v, at) => this.state.kvPut('research', k, v, at) }, undefined, this.wanted);
+    // a re-search of a film goes through the app's checked pick + failover, not Radarr's unchecked MoviesSearch (when the app owns film search)
+    if (appOwnsMovieSearch()) this.researcher.movieSearch = (tmdbId) => this.prefilterMovie(tmdbId, `tmdb-movie-${tmdbId}|now|`, false);
     this.researcher.start();
     this.findable = new Findable(process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, fetchImpl, 8, Date.now, { load: () => (this.state.kvPrune('findable', Date.now() - 3 * 86_400_000), this.state.kvAll('findable')), save: (k, v, at) => this.state.kvPut('findable', k, v, at) });
     // a movie pressed Play on before it is out: the availability filter must not cache "unavailable" for it (findable.ts markUnreleased)
@@ -2444,8 +2446,12 @@ export class LiveCatalog {
         const arr = await this.radarrMovieState(pid.tmdbId).catch(() => 'unknown' as const);
         // not in Radarr at all: the Preparing poll's heal resets Seerr's stale record and asks again right away
         if (arr === 'missing') return this.status(s, titleId, true);
-        // un-monitored: monitored again and fetched (known-good release first) by the pre-filter, which starts no search for a monitored film here
+        // un-monitored: monitored again and fetched (known-good release first) by the pre-filter
         if (arr === 'unmonitored') void this.prefilterMovie(pid.tmdbId, `${titleId}|now|`, true, audioLang).catch(() => undefined);
+        // monitored, no file: since the app owns movie search (MOVIE_SEARCH_OWNER=app) and Radarr re-grabs nothing after a failure, nobody is
+        // searching it. Run the checked pick again (it returns at once if a download is already queued); its follower fails over to the next
+        // live copy (11 Dec 2026, Clayface: Play on a film asked for the day before started nothing after its copy failed)
+        else if (arr === 'wanted' && appOwnsMovieSearch()) void this.prefilterMovie(pid.tmdbId, `${titleId}|now|`, false, audioLang).catch(() => undefined);
       }
       this.recentAsks.set(`${pid.kind}:${pid.tmdbId}`, Date.now());
     }

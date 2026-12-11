@@ -327,11 +327,11 @@ export class HedgedSearch {
     const per: HedgeResult['perIndexer'] = [];
     const hitsBy: Hit[][] = [];
     const jobs: Promise<void>[] = [];
-    // a film without an IMDb id is also asked for by name + year (NZBgeek answers {TmdbId:} with nothing). With an IMDb id the ID query
-    // alone is complete (0.7 s, every 2160p copy) and the name query only cost a second indexer query and ~4 s; the "ID answer is the
-    // feed" seen on 10 Dec was our own ignored imdbId= parameter (see params). Both answers are kept to the film's own names (shape)
+    // a film is asked for by ID AND by name + year, side by side. The ID query is the fast one (0.7 s, every 2160p copy of an established
+    // film), but an indexer has not tagged a brand-new film yet: Clayface (digital 8 Dec 2026) had 0 hits for {ImdbId:} on 11 Dec and 61
+    // for "Clayface 2026". NZBgeek also answers {TmdbId:} with nothing. Both answers are kept to the film's own names (shape)
     const variants: { q: HedgeQuery; tag: string }[] = [{ q, tag: '' }];
-    if (q.kind === 'movie' && q.title && !q.byName && !q.imdbId && this.cfg.movieText !== false) variants.push({ q: { ...q, byName: true }, tag: ' (name)' });
+    if (q.kind === 'movie' && q.title && !q.byName && this.cfg.movieText !== false) variants.push({ q: { ...q, byName: true }, tag: ' (name)' });
     for (const ix of all) for (const v of variants) {
       const rec: HedgeResult['perIndexer'][number] = { id: ix.id, name: ix.name + v.tag, ms: 0, status: 'pending', count: 0 };
       per.push(rec);
