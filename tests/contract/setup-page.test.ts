@@ -1,14 +1,14 @@
 // Settings > Setup (server/src/routes/setup.ts): admin only, values are write-only (never echoed, never logged in the
 // audit detail, sealed on disk), tests answer in plain words, link-local addresses are refused, updates switch.
 import { createServer, type Server } from 'node:http';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
-import { SETUP_API } from '../../server/src/routes/setup';
+import { SETUP_API, updateAvailable } from '../../server/src/routes/setup';
 import { SetupStore } from '../../server/src/setup/store';
 import { cleanValue, hint, SETUP_FIELDS } from '../../shared/setup-fields';
 import { blockedAddress } from '../../server/src/setup/tests';
@@ -61,6 +61,8 @@ describe('Setup page: who may use it', () => {
       ['POST', SETUP_API.test, { group: 'jellyfin' }],
       ['POST', SETUP_API.restart, {}],
       ['PUT', SETUP_API.updates, { auto: false }],
+      ['POST', SETUP_API.updateNow, {}],
+      ['PUT', SETUP_API.githubKey, { key: '' }],
       ['GET', SETUP_API.health],
     ];
     for (const [method, url, payload] of routes) {
@@ -145,6 +147,24 @@ describe('Setup page: automatic updates switch', () => {
     expect(r.json()).toMatchObject({ auto: false, present: true, current: 'v1.2.3', latest: 'v1.3.0' });
     expect(r.body).not.toContain(SECRET);
     expect(readFileSync(join(upd, 'auto'), 'utf8').trim()).toBe('off');
+  });
+  it('Update now: leaves the request the updater picks up within a minute, even with automatic updates off', async () => {
+    const r = await app.inject({ method: 'POST', url: SETUP_API.updateNow, headers: H(admin), payload: {} });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ requested: true, latest: 'v1.3.0' });
+    expect(existsSync(join(dir, 'updater', 'now'))).toBe(true);
+    rmSync(join(dir, 'updater', 'now'));
+  });
+});
+
+describe('update available', () => {
+  it('only a newer release counts', () => {
+    expect(updateAvailable({ auto: true, present: true, current: 'v0.18.0', latest: 'v0.18.2' })).toBe('v0.18.2');
+    expect(updateAvailable({ auto: true, present: true, current: 'v0.18.2', latest: 'v0.18.2' })).toBeUndefined();
+    expect(updateAvailable({ auto: true, present: true, current: 'v0.18.10', latest: 'v0.18.9' })).toBeUndefined();
+    expect(updateAvailable({ auto: true, present: true, current: 'v0.9.0', latest: 'v0.10.0' })).toBe('v0.10.0');
+    expect(updateAvailable({ auto: true, present: false, current: 'v0.1.0', latest: 'v0.2.0' })).toBeUndefined();
+    expect(updateAvailable({ auto: true, present: true, current: undefined, latest: 'v0.2.0' })).toBeUndefined();
   });
 });
 
