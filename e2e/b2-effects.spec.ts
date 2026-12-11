@@ -1,10 +1,11 @@
 // Batch 2: the Effects setting (Auto / Full / Lite / Off) -> html[data-fx], what each tier does to real animations, the venue weather
 // card, and that the brand stamp is untouched by all of it.
 import { expect, test, type Page } from '@playwright/test';
+import { pretendDesktop } from './support/desktop';
 
 async function signIn(page: Page, qs = '') {
-  // the sandbox has 2 cores, which Auto reads as a low-end device; these tests are about the rules, so pretend to be a desktop
-  await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 }));
+  // the sandbox has 2 cores and software WebGL, which Auto reads as a low-end device; these tests are about the rules, so pretend to be a desktop
+  await pretendDesktop(page);
   await page.goto(`/profiles?mockSpeed=6${qs}`);
   await page.evaluate(() => localStorage.clear());
   await page.goto(`/profiles?mockSpeed=6${qs}`);
