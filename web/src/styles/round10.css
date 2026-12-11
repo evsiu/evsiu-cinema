@@ -338,17 +338,16 @@ html.npv,
 html.npv body {
   background: transparent !important;
 }
-/* the app-wide backdrop layer (PageBackdrop) is opaque too: #npv-bg carries the page colour meanwhile */
+/* the app-wide backdrop layer (PageBackdrop) is opaque too: #npv-bg (on the box, its spread shadow around it) carries the page colour meanwhile */
 html.npv .page-backdrop {
   visibility: hidden;
 }
 #npv-bg {
   display: none;
   position: fixed;
-  inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: var(--npv-bg, #000);
+  background: transparent;
 }
 html.npv #npv-bg {
   display: block;

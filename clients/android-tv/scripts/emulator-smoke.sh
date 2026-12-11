@@ -57,6 +57,7 @@ dismiss_account_screen() {
 top_activity() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -oE '[a-zA-Z.]+/[a-zA-Z.]+' | head -1; }
 
 note "device: $(adb shell getprop ro.product.model | tr -d '\r') / Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $(adb shell getprop ro.build.version.sdk | tr -d '\r'))"
+note "webview: $(adb shell dumpsys webviewupdate 2>/dev/null | tr -d '\r' | grep -m1 -iE 'Current WebView package' | sed -E 's/^ *//')"
 note "features: $(adb shell pm list features | tr -d '\r' | grep -E 'leanback|google.android.tv|software.live_tv' | tr '\n' ' ')"
 adb logcat -c || true
 
@@ -132,8 +133,7 @@ probe() { # <name> <am extras...>
   note "banner [$name]: $(python3 "$(dirname "$0")/hero-look.py" "$OUT/$name-1.raw" "$OUT/$name-2.raw" "$OUT/$name-3.raw" 2>&1) | $(adb logcat -d -s EvsiuPv:I 2>/dev/null | tr -d '\r' | grep EvsiuPv | grep -E 'start|frame|error' | tail -3 | sed -E 's/^.*EvsiuPv *: //' | cut -c1-60 | tr '\n' ' ')"
 }
 probe texture --es pv_view texture
-probe texture-cs --es pv_view texture --es pv_css normal
-probe surface-cs --es pv_view surface --es pv_css normal
+probe surface --es pv_view surface
 adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity --es pv_view surface > /dev/null
 sleep 6
 for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k 0; done

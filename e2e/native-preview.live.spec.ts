@@ -59,7 +59,7 @@ test('TV app: the banner trailer plays in the app behind a see-through box, artw
   await expect(page.locator('.hero video')).toHaveCount(0);
   await expect(page.locator('html')).toHaveClass(/\bnpv\b/);
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
-  expect(await page.evaluate(() => getComputedStyle(document.getElementById('npv-bg')!).clipPath)).toMatch(/^path\(evenodd/);
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById('npv-bg')!).boxShadow)).toMatch(/200vmax|[0-9]{4}px/);
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.hero-art > .art')!).opacity)).toBe('0');
   // leaving Home: the app is told to stop and the page is opaque again
   // see-through: the box's middle shows what is behind the page (alpha < 1), a row below the banner does not
@@ -75,7 +75,7 @@ test('TV app: the banner trailer plays in the app behind a see-through box, artw
     g.drawImage(img, 0, 0);
     return [g.getImageData(1400, 300, 1, 1).data[3], g.getImageData(1400, 1060, 1, 1).data[3]];
   }, shot.toString('base64'));
-  expect(alpha[0]).toBeLessThan(255);
+  expect(alpha[0]).toBeLessThan(16); // really see-through (an ignored hole left it the page colour: Fire TV, 11 Dec)
   expect(alpha[1]).toBe(255);
   await page.getByRole('button', { name: 'Search' }).first().click();
   await expect.poll(async () => (await calls(page)).some((c) => c.m === 'stop')).toBe(true);
