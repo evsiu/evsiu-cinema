@@ -128,7 +128,9 @@ export class Snapshots<T> {
     }
     if (e && age < this.o.maxStaleMs) {
       this.stale++;
-      if (!e.v.partial) void this.refresh(key).catch(() => undefined);
+      // a partial snapshot is rebuilt by its retry timer; once those retries are spent (a slow upstream on a cold install) a read still
+      // starts a rebuild (at most every retryMs), or the incomplete page — a Top 10 fused from half its lists — stayed for maxStale (30 min)
+      if (!e.v.partial || (!this.retryTimers.has(key) && age >= (this.o.retryMs ?? 1500))) void this.refresh(key).catch(() => undefined);
       return { ...e.v, from: 'stale' };
     }
     this.misses++;

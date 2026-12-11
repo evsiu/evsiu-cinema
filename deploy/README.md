@@ -12,7 +12,7 @@ the NAS**: the sandbox that built it cannot reach the home LAN, Docker Hub or GH
 | [SETTINGS.md](SETTINGS.md) | every setting for picture, audio, speed, efficiency — per service and device, fact vs judgment, sources |
 | [MEMORY.md](MEMORY.md) | the shared 96 GB: why an LXC, page cache vs tmpfs (measured), the RAM table with the AI VM on/off |
 | [proxmox/](proxmox/README.md) | `host-tuning.sh`, `create-lxc.sh`, hookscripts, `lxc-bootstrap.sh` (`--dry-run`, shellcheck-clean) |
-| [compose.yml](compose.yml) + [.env.example](.env.example) | the whole stack, 26 services, pinned tags |
+| [compose.yml](compose.yml) + [.env.example](.env.example) | the whole stack, 26 services; `.env.example` holds the one list of service versions |
 | [check-tags.sh](check-tags.sh) | verifies every pinned tag exists in its registry (run first on the NAS) |
 | [seed.sh](seed.sh) | runs `evsiu-setup seed` with plain `docker run` (compose refuses to start until the generated secrets exist) |
 | [app-update.sh](app-update.sh) | pull the app image CI publishes, pin its digest in `.env`, recreate, auto-rollback if unhealthy; `rollback` |
@@ -39,35 +39,47 @@ the GitHub Releases, SHA256SUMS-verified) · `watchdog` (→ ntfy) · `diun` (ne
 HDHomeRun note: Docker bridge networking can't receive the tuner's UDP discovery broadcast, so it is added by IP
 (`HDHOMERUN_URL`); give the tuner a DHCP reservation.
 
-## Image tags (pinned in `.env.example`, looked up 2026-10-17)
+## Service versions
 
-Looked up with `git ls-remote --tags` against each project's GitHub repository (the release tags; the GitHub release
-API was not reachable). Registry tag formats were taken from each project's release workflow where they differ from the
-git tag; **`./check-tags.sh` confirms them against the registries on the NAS**.
+Every service runs the **newest stable release**. The versions live in one place, the `*_TAG` lines of
+[.env.example](.env.example), and nowhere else (this README deliberately lists none, so it can't go stale):
 
-| Service | Image | Tag | Upstream version |
-|---|---|---|---|
-| Gluetun | `qmcgaw/gluetun` | `v3.41.3` | qdm12/gluetun v3.41.3 |
-| qBittorrent | `lscr.io/linuxserver/qbittorrent` | `5.2.4_v2.0.15-ls480` | qBittorrent 5.2.4 / libtorrent 2.0.15 |
-| NzbDav | `nzbdav/nzbdav` (`NZBDAV_IMAGE`) | `0.6.4` | v0.6.4 (version.txt); nzbdav-dev/nzbdav's release job pushes the same tags to Docker Hub `nzbdav/nzbdav` and `ghcr.io/nzbdav-dev/nzbdav` — both names are right |
-| AltMount | `ghcr.io/javi11/altmount` (`ALTMOUNT_IMAGE`) | `v0.3.2` | v0.3.2 (2026-07-18), newest tag; repo now `kipsilabs/altmount` (README image `ghcr.io/kipsilabs/altmount`); release job also pushes `laris11/altmount` |
-| rclone | `rclone/rclone` | `1.75.2` | v1.75.2 |
-| Jellyfin | `jellyfin/jellyfin` | `12.4` | v12.4 (Docker Hub tags are `12.4`, never `12.4.0`; API matches the setup engine's x-jellyfin-version 12.2.0; @jellyfin/sdk 1.0.x targets 12.x, the app uses sdk 1.0.0) |
-| Seerr | `ghcr.io/seerr-team/seerr` | `v3.5.0` | v3.5.0 |
-| Radarr | `lscr.io/linuxserver/radarr` | `6.4.4.10685-ls321` | v6.4.4.10685 |
-| Sonarr | `lscr.io/linuxserver/sonarr` | `4.0.20.3014-ls329` | v4 line (linuxserver `main`) |
-| Prowlarr | `lscr.io/linuxserver/prowlarr` | `2.6.5.5623-ls163` | v2.6.5.5623 |
-| Bazarr | `lscr.io/linuxserver/bazarr` | `v1.6.2-ls368` | v1.6.2 |
-| Sportarr | `sportarr/sportarr` | `4.1.10.1120` | v4.1.10 |
-| FlareSolverr | `ghcr.io/flaresolverr/flaresolverr` | `v3.5.2` | v3.5.2 |
-| Recyclarr | `ghcr.io/recyclarr/recyclarr` | `8.8.0` | v8.8.0 |
-| Cleanuparr | `ghcr.io/cleanuparr/cleanuparr` | `2.10.11` | v2.10.11 |
-| Maintainerr | `ghcr.io/maintainerr/maintainerr` | `3.30.1` | v3.30.1 |
-| FastChannels | `ghcr.io/kineticman/fastchannels` | `v5.6.0` | v5.6.0 |
-| Node (setup CLI, apk-fetch) | `node` | `22.22.0-alpine` | Node 22 LTS (see "node:sqlite" below) |
-| Docker CLI (watchdog) | `docker` | `29.9.1-cli` | docker-library `docker` 29.9.1 (Alpine 3.24) |
-| Diun | `crazymax/diun` | `4.33.0` | crazy-max/diun v4.33.0 |
-| evsiu-cinema | `ghcr.io/evsiu/evsiu-cinema` (`EVSIU_IMAGE`) | `main` → pinned digest | this repo's docker.yml (tags `main`, `latest`, `sha-<short>`, `<version>`) |
+- **Renovate** ([../renovate.json](../renovate.json)) opens a PR every Monday when a service has a new release
+  (one PR for all minor/patch updates, one per major version). CI's "Pinned image tags exist" job checks every tag
+  against its registry before the PR can merge.
+- **Edison's NAS** follows the merged list with [truenas/svc-update.sh](truenas/svc-update.sh): nightly, one service at
+  a time, only while nothing is playing, with a health check and automatic rollback.
+- **Friends' installs** ([home/](home/)) get the list with each signed release: `updater.sh` moves every service to the
+  release's versions together with the app, and rolls all of them back if the app doesn't come up healthy.
+
+Held back on purpose (each says why next to its line in `.env.example`): Sonarr stays on 4 until 5 leaves beta; new
+installs keep upstream AltMount v0.3.2 until evsiu's fixed AltMount build is published (upstream 0.4.0 corrupts
+data); NzbDav is unmaintained. Major versions (e.g. Recyclarr 9) arrive as their own PR to review.
+
+The setup CLI's contract tests check requests against each service's published API description (deploy/setup/specs).
+Those files are labelled with the version that published them; the APIs the app uses are the same in newer releases,
+and a breaking API change shows up as a failing contract test on the Renovate PR.
+
+| Image | `.env.example` key |
+|---|---|
+| `qmcgaw/gluetun` | `GLUETUN_TAG` |
+| `lscr.io/linuxserver/qbittorrent` | `QBITTORRENT_TAG` |
+| `nzbdav/nzbdav` (`NZBDAV_IMAGE`) | `NZBDAV_TAG` (also on `ghcr.io/nzbdav-dev/nzbdav`) |
+| `ghcr.io/javi11/altmount` (`ALTMOUNT_IMAGE`) | `ALTMOUNT_TAG` (newer releases: `ghcr.io/kipsilabs/altmount`) |
+| `rclone/rclone` | `RCLONE_TAG` |
+| `jellyfin/jellyfin` | `JELLYFIN_TAG` (Docker Hub tags are `12.4`, never `12.4.0`) |
+| `ghcr.io/seerr-team/seerr` | `SEERR_TAG` |
+| `lscr.io/linuxserver/radarr` / `sonarr` / `prowlarr` / `bazarr` | `RADARR_TAG` / `SONARR_TAG` / `PROWLARR_TAG` / `BAZARR_TAG` |
+| `sportarr/sportarr` | `SPORTARR_TAG` (Docker Hub tags carry the build number) |
+| `ghcr.io/flaresolverr/flaresolverr` | `FLARESOLVERR_TAG` |
+| `ghcr.io/recyclarr/recyclarr` | `RECYCLARR_TAG` |
+| `ghcr.io/cleanuparr/cleanuparr` | `CLEANUPARR_TAG` |
+| `ghcr.io/maintainerr/maintainerr` | `MAINTAINERR_TAG` |
+| `ghcr.io/kineticman/fastchannels` | `FASTCHANNELS_TAG` |
+| `node` (setup CLI, apk-fetch) | `NODE_TAG` (Node 22 LTS, see "node:sqlite" below) |
+| `docker` (watchdog) | `DOCKER_CLI_TAG` |
+| `crazymax/diun` | `DIUN_TAG` |
+| `ghcr.io/evsiu/evsiu-cinema` (`EVSIU_IMAGE`) | this repo's docker.yml (tags `main`, `latest`, `sha-<short>`, `<version>`), digest-pinned by `app-update.sh` |
 
 ### Usenet backend: NzbDav (unmaintained) or AltMount
 `nzbdav-dev/nzbdav`'s README says *"This project is no longer maintained"* (last commit 2026-09-03) and points to forks

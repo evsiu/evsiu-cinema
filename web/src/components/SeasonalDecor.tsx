@@ -4,7 +4,7 @@
 import { Icon } from './Icon';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { hash32, parseDateOverride, type CollectionDef, type CollectionGroup, type SeasonTheme } from '../../../shared/catalog/collections';
+import { dayKey, hash32, localDay, parseDateOverride, type CollectionDef, type CollectionGroup, type SeasonTheme } from '../../../shared/catalog/collections';
 import { useApp } from '../app/context';
 import '../styles/seasonal.css';
 
@@ -13,6 +13,7 @@ const DATE_KEY = 'evsiu.collections.date';
 /** `?date=YYYY-MM-DD` (testing seasons): remembered for the tab, so moving between pages keeps the same "today" */
 export function useCollectionsDate(): { at: Date; override?: string } {
   const loc = useLocation();
+  const day = useCollectionsDay();
   return useMemo(() => {
     const read = (s: string) => new URLSearchParams(s).get('date') ?? undefined;
     let v = read(loc.search) ?? (typeof window !== 'undefined' ? read(window.location.search) : undefined);
@@ -24,7 +25,54 @@ export function useCollectionsDate(): { at: Date; override?: string } {
     }
     const at = parseDateOverride(v, new Date());
     return { at, override: v };
-  }, [loc.search]);
+  }, [loc.search, day]); // eslint-disable-line react-hooks/exhaustive-deps -- `day` re-reads "now" when the calendar day rolls over
+}
+
+/** the Phoenix calendar day the collections run on (the same day the server uses), re-read when it changes while the app stays open */
+function useCollectionsDay(): string {
+  const [day, setDay] = useState(() => dayKey(localDay(new Date())));
+  useEffect(() => {
+    // a TV left on overnight: look again every minute (cheap) so the day rolls over without a reload
+    const t = setInterval(() => {
+      const d = dayKey(localDay(new Date()));
+      setDay((cur) => (cur === d ? cur : d));
+    }, 60_000);
+    return () => clearInterval(t);
+  }, []);
+  return day;
+}
+
+/**
+ * One answer per (profile, day) for the whole app: the season tiles, the Seasonal page and the Movies / Shows lanes all read the same set
+ * (each used to ask on its own, so one could show Christmas while another, asked a moment earlier, did not). While the server says some
+ * collections are still `pending` (it could not read them yet: a cold or just-installed server), it is asked again a few times.
+ */
+const filledAnswers = new Map<string, { ids?: ReadonlySet<string>; inflight?: Promise<void>; tries: number }>();
+const filledListeners = new Set<() => void>();
+const RECHECK_MS = [4000, 8000, 15_000, 30_000, 60_000];
+function askFilled(source: { getSeasonalFilled?: (o?: { date?: string }) => Promise<{ ids: string[]; pending: string[] }> }, key: string, override: string | undefined): void {
+  const get = source.getSeasonalFilled?.bind(source);
+  if (!get) return;
+  const e = filledAnswers.get(key) ?? { tries: 0 };
+  filledAnswers.set(key, e);
+  if (e.inflight) return;
+  e.inflight = get({ date: override })
+    .then((r) => {
+      if (!Array.isArray(r?.ids)) return;
+      e.ids = new Set(r.ids);
+      filledListeners.forEach((f) => f());
+      const wait = RECHECK_MS[e.tries];
+      if (r.pending?.length && wait !== undefined) {
+        e.tries++;
+        setTimeout(() => askFilled(source, key, override), wait);
+      }
+    })
+    .catch(() => undefined)
+    .finally(() => (e.inflight = undefined));
+}
+/** tests: forget every cached answer */
+export function resetSeasonalFilled(): void {
+  filledAnswers.clear();
 }
 
 /**
@@ -34,20 +82,16 @@ export function useCollectionsDate(): { at: Date; override?: string } {
 export function useSeasonalFilled(): ReadonlySet<string> | undefined {
   const { source, profile } = useApp();
   const { override } = useCollectionsDate();
-  const [ids, setIds] = useState<ReadonlySet<string> | undefined>();
+  const day = useCollectionsDay();
+  const key = `${profile?.id ?? ''}|${override ?? day}`;
+  const [, bump] = useState(0);
   useEffect(() => {
-    let live = true;
-    setIds(undefined);
-    if (!source.getSeasonalFilled) return;
-    source
-      .getSeasonalFilled({ date: override })
-      .then((r) => live && Array.isArray(r) && setIds(new Set(r)))
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [source, profile?.id, override]);
-  return ids;
+    const f = () => bump((n) => n + 1);
+    filledListeners.add(f);
+    askFilled(source, key, override);
+    return () => void filledListeners.delete(f);
+  }, [source, key, override]);
+  return source.getSeasonalFilled ? filledAnswers.get(key)?.ids : undefined;
 }
 
 /** the filled list plus whether it is still being waited for (4 s at most): a shelf or a lane list that places its seasonal items

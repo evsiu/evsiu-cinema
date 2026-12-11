@@ -1,0 +1,55 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Keeps the services the app connects to (deploy/.env.example image tags) on their newest stable release. Only that file: app dependencies are updated by hand.",
+  "extends": [":semanticCommitsDisabled"],
+  "baseBranches": ["integration"],
+  "enabledManagers": ["custom.regex"],
+  "dependencyDashboard": false,
+  "timezone": "America/Phoenix",
+  "schedule": ["before 6am on monday"],
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 3,
+  "labels": ["service-updates"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "deploy/.env.example: a '# renovate:' line above each *_TAG line",
+      "managerFilePatterns": ["/^deploy/\\.env\\.example$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)( versioning=(?<versioning>\\S+))?\\n[A-Z0-9_]+_TAG=(?<currentValue>\\S+)"
+      ],
+      "versioningTemplate": "{{#if versioning}}{{{versioning}}}{{else}}docker{{/if}}"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "One weekly PR for every minor and patch update: CI checks each tag exists before it can merge",
+      "matchManagers": ["custom.regex"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "connected services",
+      "commitMessageTopic": "connected services"
+    },
+    {
+      "description": "A new major version gets its own PR: read its upgrade notes (config or API changes) before merging",
+      "matchManagers": ["custom.regex"],
+      "matchUpdateTypes": ["major"],
+      "addLabels": ["major"],
+      "prBodyNotes": ["A major version: check its release notes for breaking changes, and the setup CLI contract (deploy/setup) before merging."]
+    },
+    {
+      "description": "Sonarr 5 is a beta until it ships as a stable release",
+      "matchDepNames": ["lscr.io/linuxserver/sonarr"],
+      "allowedVersions": "<5"
+    },
+    {
+      "description": "Jellyfin: only release tags (12.4, 12.5.1), never date-stamped nightly tags",
+      "matchDepNames": ["jellyfin/jellyfin"],
+      "allowedVersions": "/^\\d{1,2}\\.\\d+(\\.\\d+)?$/"
+    },
+    {
+      "description": "Node stays on the 22 LTS line for the setup CLI (deploy/README.md node:sqlite)",
+      "matchDepNames": ["node"],
+      "allowedVersions": "<23"
+    }
+  ]
+}

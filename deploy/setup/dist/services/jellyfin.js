@@ -1,4 +1,5 @@
-// Jellyfin 12.2 (validated against the OpenAPI document that ships with @jellyfin/sdk 1.0.1, x-jellyfin-version 12.2.0).
+// Jellyfin 12.x, the newest release (requests validated against the OpenAPI document that ships with @jellyfin/sdk 1.0.1;
+// that file is labelled 12.2.0, and the API the CLI uses is the same in later 12.x releases).
 import { change, note, envOrThrow } from '../framework.js';
 import { subsetDiff, deepEqual } from '../diff.js';
 import { get, setAndPersist } from '../env.js';
@@ -311,7 +312,7 @@ export const jellyfinService = {
             }
         }
         if (!deepEqual(info.Version?.split('.')[0], '12'))
-            note(ctx, 'jellyfin', 'warn', `server reports ${info.Version}; this bundle is validated against 12.2`);
+            note(ctx, 'jellyfin', 'warn', `server reports ${info.Version}; this bundle expects Jellyfin 12.x (deploy/.env.example JELLYFIN_TAG)`);
         return changes;
     },
 };
