@@ -133,6 +133,10 @@ probe() { # <name> <am extras...>
   note "banner [$name]: $(python3 "$(dirname "$0")/hero-look.py" "$OUT/$name-1.raw" "$OUT/$name-2.raw" "$OUT/$name-3.raw" 2>&1) | $(adb logcat -d -s EvsiuPv:I 2>/dev/null | tr -d '\r' | grep EvsiuPv | grep -E 'start|frame|error' | tail -3 | sed -E 's/^.*EvsiuPv *: //' | cut -c1-60 | tr '\n' ' ')"
 }
 probe texture --es pv_view texture
+adb logcat -c || true
+adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity --es pv_dump 1 > /dev/null
+sleep 3
+note "banner layers [texture]: $(adb logcat -d -s EvsiuPv:I 2>/dev/null | tr -d '\r' | grep "dump" | tail -1 | sed -E 's/^.*EvsiuPv *: //' | cut -c1-1500)"
 probe surface --es pv_view surface
 adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity --es pv_view surface > /dev/null
 sleep 6
