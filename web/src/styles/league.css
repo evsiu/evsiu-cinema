@@ -62,16 +62,7 @@
 .lg-face.ph { --tb-floor: 14px; display: inline-grid; place-items: center; font-weight: 500; font-size: max(var(--tb-floor), calc(var(--bs, 40) * .34px)); padding: 0 .3em; box-sizing: border-box; min-width: max-content; white-space: nowrap; overflow: visible; text-overflow: clip; }
 html.layout-tv .lg-face.ph { --tb-floor: var(--tv-lab, 22px); }
 
-/* directory tiles */
-.ld { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 2.4rem 2.2rem; align-items: start; padding: 2rem var(--gutter) 5rem; }
-.ld-group { display: grid; gap: .9rem; }
-.ld-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 1rem; }
-.ld-tile { position: relative; overflow: hidden; display: grid; align-content: end; gap: .25rem; min-height: 8.5rem; padding: 1.1rem 1.2rem; border-radius: 24px; color: #fff; text-align: left;
-  background: radial-gradient(120% 120% at 100% 0%, color-mix(in srgb, var(--lb) 55%, transparent), transparent 60%), linear-gradient(140deg, color-mix(in srgb, var(--la) 85%, #0b0b10), #0b0b10 120%); border: 1px solid rgba(255,255,255,.1); transition: transform .18s ease; }
-.ld-tile[data-focused="true"], .ld-tile:hover { transform: translateY(-2px) scale(1.01); outline: 2px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; }
-.ld-short { font-size: 1.55rem; letter-spacing: -.02em; line-height: 1.1; }
-.ld-name { font-size: .82rem; opacity: .75; }
-.ld-fav { position: absolute; top: .8rem; right: .9rem; font-style: normal; font-size: .7rem; font-weight: 400; padding: .15rem .6rem; border-radius: 999px; background: rgba(255,255,255,.2); }
+
 
 /* olympics */
 .oly-count { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.4rem; }
@@ -91,9 +82,8 @@ html.layout-tv .lg-face.ph { --tb-floor: var(--tv-lab, 22px); }
 @media (max-width: 960px) { .lg-cols { grid-template-columns: 1fr; } .lg-side { position: static; } }
 @media (max-width: 640px) {
   .lg-hero { min-height: 14rem; padding: calc(var(--tab-h) + 4.4rem) 16px 1.6rem; flex-direction: column; align-items: flex-start; justify-content: flex-end; }
-  .lg-back { left: 16px; } .lg-nav, .lg-body { padding-inline: 16px; } .ld { padding-inline: 16px; }
+  .lg-back { left: 16px; } .lg-nav, .lg-body { padding-inline: 16px; }
   .lg-games { grid-template-columns: 1fr; } .lg-leaders { grid-template-columns: 1fr; }
-  .ld-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; } .ld-tile { min-height: 7rem; padding: .9rem 1rem; } .ld-short { font-size: 1.2rem; }
   .oly-row { grid-template-columns: 5.5rem minmax(0, 1fr); } .oly-row em { grid-column: 2; }
   .lg-mark { font-size: 5rem; }
 }

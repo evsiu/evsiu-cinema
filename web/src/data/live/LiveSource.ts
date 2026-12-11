@@ -19,7 +19,7 @@ import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../s
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import type { MediaCaps } from '../../../../shared/quality/caps';
 import type { AdInfo } from '../../../../shared/types';
-import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from '../../../../shared/sports';
+import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type {
   AdminProfile, TrailerRef, PreviewStatus, YouTubeVideoStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, ClearMediaView, ManageView, ManageDeleteView, BreakSpanView, BreakSummaryView, RecordingsData, RedeemInput, RemoteCommand,
@@ -440,6 +440,9 @@ export class LiveSource implements CinemaSource {
   }
   getSportsLeaders(league: string): Promise<LeagueLeaders> {
     return this.call(API.sportsLeaders, { query: { league } });
+  }
+  getSportsClips(league: string, settled: boolean): Promise<SportClip[]> {
+    return this.call(API.sportsClips, { query: { league, settled: settled ? 1 : undefined } });
   }
   getSportsNews(league: string): Promise<SportNewsItem[]> {
     return this.call(API.sportsNews, { query: { league } });

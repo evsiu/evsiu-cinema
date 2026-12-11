@@ -60,15 +60,6 @@
 .lg-feature .lf-s { font-size: 2rem; font-weight: 400; font-variant-numeric: tabular-nums; line-height: 1; }
 
 /* directory: one column of full-width groups, bigger, livelier tiles; group headings with an accent rule */
-.ld-group > .lg-h { position: relative; padding-left: .9rem; }
-.ld-group > .lg-h::before { content: ''; position: absolute; left: 0; top: .2em; bottom: .2em; width: 4px; border-radius: 4px; background: linear-gradient(#4aa3ff, #ff5a5f); }
-.sports-page .ld { grid-template-columns: minmax(0, 1fr); padding-top: 0; }
-.ld-tile { min-height: 9.5rem; }
-.ld-tile::after { content: attr(data-mark); position: absolute; right: -.4rem; bottom: -1.1rem; font-size: 4.8rem; font-weight: 400; letter-spacing: -.05em; line-height: 1; color: rgba(255,255,255,.08); pointer-events: none; white-space: nowrap; }
-.ld-tile .ld-short, .ld-tile .ld-name { position: relative; z-index: 1; }
-.ld-live { position: absolute; top: .8rem; left: 1rem; z-index: 1; display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .6rem; border-radius: 999px; background: #ff3b30; color: #fff; font-size: .68rem; font-weight: 400; letter-spacing: .06em; font-style: normal; }
-.ld-tile.is-live { border-color: rgba(255,59,48,.55); }
-.ld-sk .sk { height: 9.5rem; border-radius: 24px; }
 
 /* watch hub: shelves breathe, the live card pops */
 .sw .row { margin-bottom: 2.2rem; }
@@ -83,7 +74,6 @@
   .sx-skel-grid { grid-template-columns: 1fr; }
   .league-page .lg-back { top: calc(var(--tab-h) + 3.6rem); }
   .league-page .lg-hero { padding-top: calc(var(--tab-h) + 7.4rem); }
-  .ld-tile { min-height: 8rem; } .ld-tile::after { font-size: 3.6rem; }
 }
 html.layout-tv .sx-pulse { padding-top: 1.8rem; gap: 2.4rem; }
 html.layout-tv .sx-t { width: 17rem; }
@@ -96,11 +86,6 @@ html.layout-tv .sk, html.glass-lite .sk { animation: none; background: rgba(255,
 .sports-page .sw .lps { margin: 0 0 2.2rem; padding: 0 var(--gutter); }
 
 /* Leagues directory: sport chips + larger tiles that use the 1920px width */
-.ld-chips { display: flex; flex-wrap: wrap; gap: .5rem; padding-bottom: .4rem; }
-.ld-chip-dot { display: inline-block; width: .5rem; height: .5rem; margin-left: .45rem; border-radius: 50%; background: #ff3b30; vertical-align: middle; }
-.sports-page .ld-grid { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
-.sports-page .ld-tile { min-height: 10.5rem; }
-html.layout-tv .sports-page .ld-grid { grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }
 /* live score changed: the card pulses */
 .sg-card.flash { animation: sg-flash 1.1s ease-out 3; }
 @media (prefers-reduced-motion: reduce) { .sg-card.flash { animation: none; outline: 2px solid rgba(255, 69, 58, .8); } }

@@ -73,21 +73,6 @@ test('a live tile plays the channel; league pages scope the rail to the league',
   await expect(tl.locator('.tl-h')).toContainText('NBA');
 });
 
-test('Leagues: sport chips narrow the directory and All sports restores it', async ({ page }) => {
-  await signIn(page);
-  await page.goto('/sports');
-  await page.getByTestId('sports-view-scores').click();
-  await expect(page.getByTestId('sports-leagues')).toBeVisible();
-  const all = await page.locator('.ld-row').count();
-  await page.getByTestId('ld-chip-Basketball').click();
-  await expect(page.locator('.ld-group')).toHaveCount(1);
-  const some = await page.locator('.ld-row').count();
-  expect(some).toBeGreaterThan(0);
-  expect(some).toBeLessThan(all);
-  await page.getByTestId('ld-chip-all').click();
-  await expect.poll(() => page.locator('.ld-row').count()).toBe(all);
-});
-
 test('slide buttons page the Timeline rail and disable at the ends; the Leagues ledger never slides sideways', async ({ page }) => {
   await signIn(page);
   await page.goto('/sports');
@@ -110,7 +95,7 @@ test('slide buttons page the Timeline rail and disable at the ends; the Leagues 
   await rail.hover();
   await page.mouse.wheel(300, 0);
   await expect.poll(() => rail.evaluate((e) => e.scrollLeft)).toBeGreaterThan(before);
-  // Leagues is a ledger: a column, no sliding rows
+  // Leagues is one column of league rows, no sliding rows
   await page.getByTestId('sports-view-scores').click();
   await expect(page.getByTestId('sports-leagues')).toBeVisible();
   expect(await page.locator('[data-testid="sports-leagues"] .slide-row').count()).toBe(0);

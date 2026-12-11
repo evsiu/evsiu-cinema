@@ -1,0 +1,76 @@
+/* Sports → Leagues rows (pages/sportsRows.tsx). Thick, left-aligned rows that fade toward the right, where one silent clip plays
+   (pages/sportsReel.tsx). No cards, no borders on the focused row: the lit row gets a soft clear-glass wash that fades right, and grows.
+   Motion is transform / opacity only (Fire TV); no backdrop-filter and no mask-image (a masked ancestor turns a glass lens black). */
+
+.sx2 .lr { display: grid; gap: .6rem; padding-inline: var(--gutter); }
+
+/* ---------- the clip: fixed to the right half of the screen, behind everything on the page ---------- */
+.lr-reel { position: fixed; top: 0; right: 0; bottom: 0; width: min(60vw, 1200px); z-index: -1; pointer-events: none; overflow: hidden; }
+.lr-vid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .7s ease; transform: scale(1.12); }
+.lr-vid.on { opacity: .62; }
+/* fades: into the page on the left (where the rows' text is), and at the top and bottom; a gradient overlay, not a mask */
+.lr-reel-shade { position: absolute; inset: 0; background:
+  linear-gradient(90deg, #000 0%, rgba(0, 0, 0, .86) 18%, rgba(0, 0, 0, .35) 52%, rgba(0, 0, 0, .1) 100%),
+  linear-gradient(180deg, #000 0%, #000 14%, rgba(0, 0, 0, 0) 36%, rgba(0, 0, 0, 0) 74%, #000 100%); }
+
+/* ---------- head: the Reorder switch ---------- */
+.lr-head { display: flex; align-items: center; gap: .7rem; min-height: 2.6rem; }
+.lr-hint { font-size: max(14px, .85rem); opacity: .7; }
+
+/* ---------- the rows ---------- */
+.lr-rows { display: grid; }
+.lr-row {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 1.4rem;
+  min-height: 6.6rem; padding: .9rem 1.2rem; margin-inline: -1.2rem; border-radius: 22px; color: inherit; cursor: pointer;
+  transform-origin: 0 50%; transition: transform .28s cubic-bezier(.2, .8, .2, 1);
+  max-width: min(64rem, 62vw);
+}
+/* a hairline between rows that fades out to the right, like the rows themselves */
+.lr-row::after { content: ''; position: absolute; left: 1.2rem; right: 0; bottom: 0; height: 1px; background: linear-gradient(90deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, 0) 85%); pointer-events: none; }
+/* the wash: clear glass, strongest at the logo, gone by the right edge; it fades in on hover / focus */
+.lr-row::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, rgba(255, 255, 255, .13) 0%, rgba(255, 255, 255, .07) 45%, rgba(255, 255, 255, 0) 100%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, .10); opacity: 0; transition: opacity .25s ease; pointer-events: none; }
+.lr-row:hover, .lr-row[data-focused='true'], .lr-row.is-focused { transform: scale(1.045); z-index: 2; }
+.lr-row:hover::before, .lr-row[data-focused='true']::before, .lr-row.is-focused::before, .lr-row.held::before { opacity: 1; }
+.lr-row:hover::after, .lr-row[data-focused='true']::after, .lr-row.is-focused::after { opacity: 0; }
+.lr-row[data-focused='true'], .lr-row.is-focused { outline: none; box-shadow: none; }
+
+.lr-logo .pe-lt { width: 4rem; height: 4rem; }
+.lr-text { display: grid; gap: .3rem; min-width: 0; }
+.lr-name { font-size: 2rem; font-weight: 300; letter-spacing: -.01em; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lr-sub { display: flex; align-items: center; gap: .7rem; min-width: 0; font-size: max(14px, .95rem); }
+.lr-next { opacity: .66; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.lr-live { display: inline-flex; align-items: center; gap: .4rem; font-style: normal; color: var(--sx-live, #ff5b5b); white-space: nowrap; }
+.lr-dot { width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; animation: lr-pulse 2s ease-in-out infinite; }
+@keyframes lr-pulse { 50% { opacity: .35; } }
+.lr-fav { opacity: .55; white-space: nowrap; }
+.lr-fav::before { content: '·'; margin-right: .7rem; }
+
+/* ---------- reordering ---------- */
+.lr.editing .lr-row { cursor: grab; touch-action: none; user-select: none; }
+.lr-grip { display: grid; gap: 4px; padding: .5rem; opacity: .6; }
+.lr-grip i { display: block; width: 22px; height: 2px; border-radius: 2px; background: currentColor; }
+.lr-row.held { transform: scale(1.06) translateX(.6rem); z-index: 3; cursor: grabbing; }
+.lr-row.held::before { background: linear-gradient(90deg, rgba(255, 255, 255, .22) 0%, rgba(255, 255, 255, .1) 55%, rgba(255, 255, 255, 0) 100%); }
+.lr-row.held .lr-grip { opacity: 1; }
+
+/* ---------- TV (10-foot): bigger, same shape ---------- */
+html.layout-tv .lr-row { min-height: 9rem; column-gap: 2rem; max-width: 62vw; }
+html.layout-tv .lr-logo .pe-lt { width: 5.5rem; height: 5.5rem; }
+html.layout-tv .lr-name { font-size: 3rem; }
+html.layout-tv .lr-sub, html.layout-tv .lr-hint { font-size: max(1.5rem, var(--tv-lab, 1.5rem)); }
+
+/* ---------- phone / narrow: no clip (data, battery), the rows take the width ---------- */
+@media (max-width: 700px) {
+  .lr-reorder-chip .sp-tool-label { display: none; }
+  .lr-row { min-height: 5.2rem; max-width: none; column-gap: 1rem; padding: .7rem 1rem; margin-inline: -1rem; }
+  .lr-logo .pe-lt { width: 3.2rem; height: 3.2rem; }
+  .lr-name { font-size: 1.5rem; white-space: normal; }
+  /* a phone shows the whole line (the layout gate forbids cut text): it wraps instead of ending in an ellipsis */
+  .lr-sub { flex-wrap: wrap; row-gap: .15rem; }
+  .lr-next { white-space: normal; overflow: visible; }
+  .lr-row:hover, .lr-row[data-focused='true'] { transform: scale(1.02); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lr-row, .lr-vid { transition: none; }
+  .lr-dot { animation: none; }
+}

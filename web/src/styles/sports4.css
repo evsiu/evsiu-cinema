@@ -298,9 +298,6 @@
 .s4-stage-actions .btn[data-focused="true"] { outline: 3px solid rgba(142, 193, 255, 0.55); outline-offset: 3px; }
 
 /* ---------- hub: league directory ---------- */
-.sports-page .ld-tile { border-radius: 26px; }
-.sports-page .ld-tile[data-focused="true"] { outline: 3px solid rgba(142, 193, 255, 0.55); }
-.ld-quick .lg-h small { font-size: .95rem; opacity: .6; font-weight: 400; }
 
 /* ---------- 10-foot ---------- */
 html.layout-tv .s4-kick { font-size: 1.05rem; }

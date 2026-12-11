@@ -90,13 +90,7 @@ html.layout-tv .tl-dot::after { animation: none; }
 @media (hover: none) { .slide-btn { display: none; } }
 html.layout-tv .slide-btn { display: none; }
 /* a row that slides never wraps: every sport group on the Leagues page is one row */
-.sports-page .ld-grid { display: flex; grid-template-columns: none; overflow-x: auto; gap: 1rem; padding: 0.3rem 0.3rem 0.9rem; scrollbar-width: none; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
-.sports-page .ld-grid::-webkit-scrollbar { display: none; }
-.sports-page .ld-grid > .ld-tile { flex: none; width: 15.5rem; scroll-snap-align: start; }
-html.layout-tv .sports-page .ld-grid > .ld-tile { width: 19rem; }
-.sports-page .ld-group { min-width: 0; }
 .slide-row { min-width: 0; max-width: 100%; }
-.sports-page .ld-group { grid-template-columns: minmax(0, 1fr); }
 
 .tl-stop { position: absolute; right: 8px; top: 8px; z-index: 4; display: inline-flex; align-items: center; gap: .35rem; font: inherit; font-size: .72rem; font-weight: 400; padding: 4px 10px; border-radius: 999px; border: 0; background: rgba(229, 72, 59, .92); color: #fff; cursor: pointer; }
 .tl-stop:hover { background: #ff5a4d; }

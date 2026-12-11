@@ -806,6 +806,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!leagueById(l)) throw new HttpError(400, 'Unknown league');
     return sportsOk(req) ? espn.news(l).catch(() => []) : [];
   });
+  app.get<{ Querystring: { league?: string; settled?: string } }>(API.sportsClips, async (req) => {
+    const l = String(req.query.league ?? '');
+    if (!leagueById(l)) throw new HttpError(400, 'Unknown league');
+    return sportsOk(req) ? espn.clips(l, req.query.settled === '1').catch(() => []) : [];
+  });
   // The guide is the heaviest payload (hundreds of channels x a day of programmes). Serialised once per assembled guide
   // (the livetv service hands back the same array while its caches are warm) and re-sent as the SAME string, so the
   // sign / BlurHash / ETag / brotli hooks below find it in their memo and a revalidation is a 304 that costs ~nothing.
