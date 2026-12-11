@@ -75,7 +75,7 @@ test('Manage storage: admin sees the list, sorts, previews exactly what goes, de
     await page.getByTestId('storage-open').click().catch(() => undefined);
   }
   await open.click();
-  await expect(page.getByTestId('manage-summary')).toContainText('on the NAS');
+  await expect(page.getByTestId('manage-summary')).toContainText(' stored');
   const items = page.getByTestId('mg-item');
   expect(await items.count()).toBeGreaterThan(1);
   await shot(page, 'manage');

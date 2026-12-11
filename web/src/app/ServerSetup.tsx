@@ -60,7 +60,7 @@ export function ServerSetup({ suggested, onDone }: { suggested: string; onDone: 
   return (
     <div className="page server-setup" data-testid="server-setup">
       <h1 className="page-title">Connect to your evsiu Media server</h1>
-      <p className="muted page-sub">Use the address on your home network, e.g. <code>http://192.168.1.20:8473</code>, or <code>https://media.evsiu.com</code> if your router’s DNS points it at the NAS (split-horizon). The Cloudflare tunnel address won’t stream video.</p>
+      <p className="muted page-sub">Use the address on your home network, e.g. <code>http://192.168.1.20:8473</code>, or <code>https://media.evsiu.com</code> if your router’s DNS points it at your server (split-horizon). The Cloudflare tunnel address won’t stream video.</p>
       <form
         className="server-form"
         onSubmit={(e) => {

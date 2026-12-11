@@ -262,7 +262,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
       const r = await source.removeFromNas(t.id);
       setDropAsk(false);
       if (r.errors.length) return void toast(r.errors[0]!, 'err');
-      toast(`Removed ${r.title} from the NAS`, 'ok');
+      toast(`Offloaded ${r.title}`, 'ok');
       invalidateTitles();
       nav(-1);
     } catch (e) {
@@ -362,7 +362,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           <div className="leaving-line">
             {t.nasLeaves && (
               <span className="leaving" data-testid="title-nas-leaves" title={t.nasLeaves.why}>
-                {t.nasLeaves.episode ? `${t.nasLeaves.episode} leaves` : 'Leaves'} the NAS {leavesPhrase(Date.parse(t.nasLeaves.at), Date.now())}
+                {t.nasLeaves.episode ? `${t.nasLeaves.episode} leaves` : 'Leaves'} {leavesPhrase(Date.parse(t.nasLeaves.at), Date.now())}
               </span>
             )}
             {t.leavingOn && <span className="leaving">Leaving {new Date(t.leavingOn).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>}
@@ -507,8 +507,8 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
               <Icon name="share" size={20} />
             </Focusable>
             {canDrop && (
-              <Focusable className="tmenu-row danger" onEnter={() => (setActionsOpen(false), setDropAsk(true))} testId="title-remove-nas" label="Remove from the NAS">
-                <span>Remove from the NAS</span>
+              <Focusable className="tmenu-row danger" onEnter={() => (setActionsOpen(false), setDropAsk(true))} testId="title-remove-nas" label="Offload">
+                <span>Offload</span>
                 <Icon name="close" size={20} />
               </Focusable>
             )}
@@ -522,14 +522,14 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             </FocusSection>
           </TitleMenu>
         </FocusSection>
-        <Modal open={dropAsk} onClose={() => setDropAsk(false)} title={`Remove ${t.title} from the NAS?`} focusKey="TITLE-REMOVE" className="manage-confirm list-confirm">
-          <p className="muted">It leaves the NAS now. Play it to load it again; everyone’s place is kept.</p>
+        <Modal open={dropAsk} onClose={() => setDropAsk(false)} title={`Offload ${t.title}?`} focusKey="TITLE-REMOVE" className="manage-confirm list-confirm">
+          <p className="muted">Play it to load it again; everyone’s place is kept.</p>
           <FocusSection focusKey="TITLE-REMOVE-ACT" className="modal-actions" row>
             <Focusable className="btn btn-pill" onEnter={() => setDropAsk(false)} testId="title-remove-keep">
               Cancel
             </Focusable>
             <Focusable className="btn btn-pill btn-danger" onEnter={() => void dropFromNas()} testId="title-remove-confirm">
-              {dropBusy ? 'Removing…' : 'Remove'}
+              {dropBusy ? 'Offloading…' : 'Offload'}
             </Focusable>
           </FocusSection>
         </Modal>
@@ -800,7 +800,7 @@ function Details({ t, profileKids }: { t: TitleDetail; profileKids: boolean }) {
       ) : null))}
       {t.facts && <Facts t={t} />}
       <Focusable as="div" className="details-col mono source-col" focusKey="DETAILS-3">
-        <h3>On your NAS</h3>
+        <h3>File</h3>
         {t.source ? (
           <>
             <p>{t.source.container}</p>
@@ -810,7 +810,7 @@ function Details({ t, profileKids }: { t: TitleDetail; profileKids: boolean }) {
             {t.source.path && <p className="path">{t.source.path}</p>}
           </>
         ) : (
-          <p>{isUnreleased(t) ? `${t.unreleased!.label}. It can’t be downloaded or played until it’s out.` : 'Not on the NAS yet. Pressing Play requests it and streams as soon as it lands.'}</p>
+          <p>{isUnreleased(t) ? `${t.unreleased!.label}. It can’t be downloaded or played until it’s out.` : 'Not in your library yet. Pressing Play requests it and streams as soon as it lands.'}</p>
         )}
         <p>
           <AvailabilityMark a={t.availability} long unreleased={t.unreleased} />

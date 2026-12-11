@@ -44,7 +44,7 @@ describe('diagnoseStream', () => {
     const why = await diagnoseStream('/x', 'direct', async () => {
       throw new TypeError('Failed to fetch');
     });
-    expect(why).toMatch(/could not reach the NAS/);
+    expect(why).toMatch(/could not reach the server/);
   });
 });
 

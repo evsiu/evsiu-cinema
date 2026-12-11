@@ -240,7 +240,7 @@ export default function SearchPage() {
           <Icon name={e.kind === 'person' ? 'people' : e.kind === 'show' ? 'shows' : 'movies'} size={18} />
           <span className="ta-label">{e.label}</span>
           {e.sub && <span className="ta-sub">{e.sub}</span>}
-          {e.ready && <span className="ta-ready">On your NAS</span>}
+          {e.ready && <span className="ta-ready">In your library</span>}
         </Focusable>
       ))}
     </FocusSection>

@@ -97,7 +97,7 @@ export function availabilityFromSeerr(media: SeerrMediaInfoLike | undefined | nu
 export function availabilityLabel(a: Availability, long = false): string {
   switch (a.state) {
     case 'ready':
-      return long ? 'On your NAS' : 'Ready';
+      return long ? 'In your library' : 'Ready';
     case 'partial':
       return 'Partly ready';
     case 'ondemand': {

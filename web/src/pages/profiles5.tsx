@@ -1575,7 +1575,7 @@ export function HistorySection() {
       data-testid="history-section"
     >
       <h2 className="row-title">Watch history</h2>
-      <p className="muted settings-intro">Kept even when a title leaves the NAS.</p>
+      <p className="muted settings-intro">Kept even when a title is offloaded.</p>
       <FocusSection focusKey="HIST" className="settings-list">
         <Focusable
           className="setting"
@@ -1845,7 +1845,7 @@ export function StorageSection() {
         setSt(x);
         setErr("");
       })
-      .catch((e: Error) => setErr(`Couldn’t read the NAS storage — ${e.message || "try again"}`));
+      .catch((e: Error) => setErr(`Couldn’t read storage — ${e.message || "try again"}`));
   const cleanUp = async () => {
     setBusy(true);
     try {
@@ -1870,7 +1870,7 @@ export function StorageSection() {
       <p className="muted settings-intro">Titles leave by themselves when nobody is watching them. Resume points stay.</p>
       <FocusSection focusKey="STORE" className="settings-list">
         <Focusable className="setting" testId="storage-open" onEnter={load}>
-          <span>What’s on the NAS</span>
+          <span>Storage</span>
           <span className="setting-val">
             {st ? fmtBytes(st.totalBytes) : "Show"} <Icon name="chevronRight" size={16} />
           </span>
@@ -1909,7 +1909,7 @@ export function StorageSection() {
             {!st.enabled ? " · Radarr / Sonarr not configured" : ""}
           </p>
           <ul className="protected-list" data-testid="storage-list">
-            {st.onNas.length === 0 && <li className="muted">No streamed media on the NAS right now.</li>}
+            {st.onNas.length === 0 && <li className="muted">No streamed media stored right now.</li>}
             {st.onNas.map((x) => (
               <li key={`${x.kind}:${x.titleId ?? x.title}`} data-testid="storage-item">
                 <span className="pt-title">{x.title}</span>
@@ -1918,7 +1918,7 @@ export function StorageSection() {
                 </span>
                 <span className="mono small muted">{fmtBytes(x.sizeBytes)}</span>
                 {x.titleId && source.removeFromNas && (
-                  <Focusable className="btn btn-pill btn-sm" label={`Remove ${x.title} from the NAS`} onEnter={() => setDrop({ titleId: x.titleId!, title: x.title, sizeBytes: x.sizeBytes })} testId="storage-remove">
+                  <Focusable className="btn btn-pill btn-sm" label={`Remove ${x.title}`} onEnter={() => setDrop({ titleId: x.titleId!, title: x.title, sizeBytes: x.sizeBytes })} testId="storage-remove">
                     Remove
                   </Focusable>
                 )}
@@ -1938,9 +1938,9 @@ export function StorageSection() {
           />
         </Suspense>
       )}
-      <Modal open={!!drop} onClose={() => setDrop(null)} title={`Remove ${drop?.title ?? ""} from the NAS?`} focusKey="REMOVE-ONE">
+      <Modal open={!!drop} onClose={() => setDrop(null)} title={`Remove ${drop?.title ?? ""}?`} focusKey="REMOVE-ONE">
         <p className="muted">
-          This deletes its files ({drop ? fmtBytes(drop.sizeBytes) : ""}) from the NAS and from Radarr / Sonarr, and it won’t be fetched again until someone requests it. Everyone’s place in it is kept.
+          This deletes its files ({drop ? fmtBytes(drop.sizeBytes) : ""}) and its Radarr / Sonarr entry, and it won’t be fetched again until someone requests it. Everyone’s place in it is kept.
         </p>
         <FocusSection focusKey="REMOVE-ONE-ACT" className="modal-actions" row>
           <Focusable className="btn btn-pill" onEnter={() => setDrop(null)}>
@@ -1956,8 +1956,8 @@ export function StorageSection() {
           <>
             <p className="muted" data-testid="clearall-summary">
               {clr.movies + clr.series === 0
-                ? "Nothing downloaded is on the NAS right now."
-                : `${clr.movies} ${clr.movies === 1 ? "film" : "films"} and ${clr.series} ${clr.series === 1 ? "show" : "shows"} (${clr.episodeFiles} episode ${clr.episodeFiles === 1 ? "file" : "files"}) · ${fmtBytes(clr.totalBytes)} will be deleted from the NAS and from Radarr / Sonarr. They stay requestable.`}
+                ? "Nothing downloaded is stored right now."
+                : `${clr.movies} ${clr.movies === 1 ? "film" : "films"} and ${clr.series} ${clr.series === 1 ? "show" : "shows"} (${clr.episodeFiles} episode ${clr.episodeFiles === 1 ? "file" : "files"}) · ${fmtBytes(clr.totalBytes)} will be deleted, along with their Radarr / Sonarr entries. They stay requestable.`}
             </p>
             <p className="muted small" data-testid="clearall-kept">
               Not touched: {clr.kept.join(" · ")}.
@@ -1984,10 +1984,10 @@ export function StorageSection() {
           </Focusable>
         </FocusSection>
       </Modal>
-      <Modal open={confirm} onClose={() => setConfirm(false)} title="Clean up the NAS now?" focusKey="JANITOR">
+      <Modal open={confirm} onClose={() => setConfirm(false)} title="Clean up storage now?" focusKey="JANITOR">
         <p className="muted">
           {st?.plan.length
-            ? `${st.plan.length} ${st.plan.length === 1 ? "item" : "items"} (${fmtBytes(st.plan.reduce((n, p) => n + p.sizeBytes, 0))}) will be deleted from the NAS: ${st.plan.slice(0, 4).map((p) => p.title).join(", ")}${st.plan.length > 4 ? " …" : ""}. They stay requestable, and everyone’s place is kept.`
+            ? `${st.plan.length} ${st.plan.length === 1 ? "item" : "items"} (${fmtBytes(st.plan.reduce((n, p) => n + p.sizeBytes, 0))}) will be deleted: ${st.plan.slice(0, 4).map((p) => p.title).join(", ")}${st.plan.length > 4 ? " …" : ""}. They stay requestable, and everyone’s place is kept.`
             : "Nothing is due right now; this only checks again."}
         </p>
         <FocusSection focusKey="JANITOR-ACT" className="modal-actions" row>

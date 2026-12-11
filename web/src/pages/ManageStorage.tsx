@@ -37,7 +37,7 @@ export default function ManageStorage({ onClose, onClearAll }: { onClose: () => 
   const load = useCallback(() => {
     source.manageList!().then(
       (v) => (setView(v), setErr('')),
-      (e: Error) => setErr(`Couldn’t read the NAS — ${e.message || 'try again'}`),
+      (e: Error) => setErr(`Couldn’t read storage — ${e.message || 'try again'}`),
     );
   }, [source]);
   useEffect(load, [load]);
@@ -101,11 +101,11 @@ export default function ManageStorage({ onClose, onClearAll }: { onClose: () => 
   return (
     <Modal open onClose={onClose} title="Manage storage" className="manage-modal" focusKey="MANAGE">
       {err && <p className="muted" data-testid="manage-error">{err}</p>}
-      {!view && !err && <p className="muted">Reading the NAS…</p>}
+      {!view && !err && <p className="muted">Reading storage…</p>}
       {view && (
         <>
           <p className="muted" data-testid="manage-summary">
-            {view.items.length} {view.items.length === 1 ? 'title' : 'titles'} · {fmtBytes(view.totalBytes)} on the NAS
+            {view.items.length} {view.items.length === 1 ? 'title' : 'titles'} · {fmtBytes(view.totalBytes)} stored
             {view.outsideRoots ? ` · ${view.outsideRoots} personal ${view.outsideRoots === 1 ? 'item' : 'items'} are never listed` : ''}. {view.retentionNote}
           </p>
           <FocusSection focusKey="MANAGE-TOOLS" className="mg-tools" row>
@@ -201,7 +201,7 @@ export default function ManageStorage({ onClose, onClearAll }: { onClose: () => 
           )}
         </>
       )}
-      <Modal open={!!plan} onClose={() => setPlan(null)} title={plan ? `Delete ${plan.items.length} ${plan.items.length === 1 ? 'title' : 'titles'} from the NAS?` : ''} focusKey="MANAGE-CONFIRM" className="manage-confirm">
+      <Modal open={!!plan} onClose={() => setPlan(null)} title={plan ? `Delete ${plan.items.length} ${plan.items.length === 1 ? 'title' : 'titles'}?` : ''} focusKey="MANAGE-CONFIRM" className="manage-confirm">
         {plan && (
           <>
             {plan.items.length === 0 ? (
@@ -209,7 +209,7 @@ export default function ManageStorage({ onClose, onClearAll }: { onClose: () => 
             ) : (
               <>
                 <p className="muted" data-testid="manage-confirm-text">
-                  {fmtBytes(plan.totalBytes)} will be deleted from the NAS and from Radarr / Sonarr. {plan.recycle.recoverable ? `Recoverable: the files go to the Recycle Bin${plan.recycle.days ? ` for ${plan.recycle.days} days` : ''}.` : 'This cannot be undone from here (no Recycle Bin is set). The titles can be requested again; everyone’s place in them is kept.'}
+                  {fmtBytes(plan.totalBytes)} will be deleted, along with their Radarr / Sonarr entries. {plan.recycle.recoverable ? `Recoverable: the files go to the Recycle Bin${plan.recycle.days ? ` for ${plan.recycle.days} days` : ''}.` : 'This cannot be undone from here (no Recycle Bin is set). The titles can be requested again; everyone’s place in them is kept.'}
                 </p>
                 <ul className="mg-plan" data-testid="manage-plan">
                   {plan.items.slice(0, 8).map((i) => (

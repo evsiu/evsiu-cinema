@@ -30,7 +30,7 @@ describe('Seerr status → availability', () => {
   it('matched in Jellyfin → Ready (Jellyfin is the source of truth)', () => {
     expect(availabilityFromSeerr({ status: MediaStatus.PROCESSING }, true)).toEqual({ state: 'ready' });
     expect(availabilityFromSeerr(undefined, true)).toEqual({ state: 'ready' });
-    expect(availabilityLabel({ state: 'ready' }, true)).toBe('On your NAS');
+    expect(availabilityLabel({ state: 'ready' }, true)).toBe('In your library');
   });
   it('BLOCKLISTED(6) → Unavailable', () => {
     expect(availabilityFromSeerr({ status: MediaStatus.BLOCKLISTED })).toMatchObject({ state: 'unavailable', note: 'Blocklisted' });

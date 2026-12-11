@@ -16,7 +16,7 @@ import '../styles/sports-b3.css';
 import { usePageStateOf } from '../nav/restore';
 
 /** the ledger's mark column is fixed-width: a long short name is abbreviated here (the row's label still carries the full name) */
-const ledgerMark = (short: string) => ({ NASCAR: 'NAS', IndyCar: 'INDY', Olympics: 'OLY', Cricket: 'CRK' } as Record<string, string>)[short] ?? leagueMark(short).slice(0, 4);
+const ledgerMark = (short: string) => ({ NASCAR: 'NAS', IndyCar: 'INDY', Olympics: 'OLY', Cricket: 'CRK' } as Record<string, string>)[short] ?? leagueMark(short).slice(0, 4); // nas-ok: NASCAR's short mark
 
 const ORDER: SportGroup[] = ['Football', 'Basketball', 'Baseball', 'Hockey', 'Soccer', 'College', 'Racing', 'Combat', 'Golf & Tennis', 'Rugby'];
 

@@ -692,7 +692,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     const list = [...out.values()].sort((a, b) => a.at.localeCompare(b.at));
     if (!list.length) return null;
     const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    return { id: 'leaving', title: 'Leaving Soon', layout: 'poster', note: 'Removed from your NAS by Maintainerr on the date shown', items: list.map((x) => ({ title: x.t, caption: `${x.part ? 'Part leaving' : 'Leaving'} ${day(x.at)}` })) };
+    return { id: 'leaving', title: 'Leaving Soon', layout: 'poster', note: 'Removed by Maintainerr on the date shown', items: list.map((x) => ({ title: x.t, caption: `${x.part ? 'Part leaving' : 'Leaving'} ${day(x.at)}` })) };
   };
 
   // Leaving Soon is built alongside the rest of Home (inside the Home snapshot), not after it

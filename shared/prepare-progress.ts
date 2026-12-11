@@ -54,7 +54,7 @@ export interface StageWeights {
  * Seed seconds per stage: the per-stage medians of the finished preparations on the NAS (SEED_BASIS). They only shape the bar before this
  * server has its own history; no time left is ever derived from them.
  */
-export const SEED_BASIS = 'median of 18 finished preparations on the NAS (7 Nov to 6 Dec 2026: movie p50 17 s, episode p50 13 s); request is a guess';
+export const SEED_BASIS = 'median of 18 finished preparations on the NAS (7 Nov to 6 Dec 2026: movie p50 17 s, episode p50 13 s); request is a guess'; // nas-ok: dev note on where the seed weights came from (admin JSON only)
 const SEED: Record<'movie' | 'episode', StageSeconds> = {
   episode: { request: 1, adding: 3.8, searching: 0.5, chosen: 1.1, fetching: 4.6, importing: 0.7, library: 3.3, verifying: 1.1 },
   movie: { request: 1, adding: 0.5, searching: 6.1, chosen: 3.3, fetching: 4.4, importing: 0.5, library: 1.9, verifying: 1 },

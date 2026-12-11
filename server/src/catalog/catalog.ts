@@ -1316,7 +1316,7 @@ export class LiveCatalog {
     });
     // the genre rows are the first page of TMDB's discover; "See all" pages through the rest in Browse
     const rows: Row[] = [
-      { id: 'g-nas', title: 'On your NAS', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: `/browse?genre=${id}&where=nas` },
+      { id: 'g-nas', title: 'In your library', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: `/browse?genre=${id}&where=nas` },
       { id: 'g-movies', title: `${g.name} Movies`, layout: 'poster', items: ms.map((title) => ({ title })), seeAll: `/browse?genre=${id}&kind=movie` },
       { id: 'g-shows', title: `${g.name} Shows`, layout: 'poster', items: ts.map((title) => ({ title })), seeAll: `/browse?genre=${id}&kind=show` },
     ];
@@ -2535,7 +2535,7 @@ export class LiveCatalog {
       // the library was told to rescan several times and still cannot see the file: say what is wrong instead of looping (the mount, not a slow scan)
       // the mount is only blamed after LIBRARY_GAP_MOUNT_SEC (90 s): Jellyfin sometimes takes ~50 s to list a fresh film although the file reads
       // fine (Frankenweenie, 10 Dec 2026, 6 scans in ~20 s said "the mount may be reconnecting" while it was not)
-      else if (gap.tries >= this.libraryGapTries && Date.now() - gap.since >= this.libraryGapMountMs) return { titleId, availability: { state: 'preparing', progress: 0.95, note: 'The library cannot see the NAS mount' }, event: { step: 'library', progress: 0.95, message: 'It is on the NAS, but the library cannot see it yet (the mount may be reconnecting)' }, jellyfinId: undefined };
+      else if (gap.tries >= this.libraryGapTries && Date.now() - gap.since >= this.libraryGapMountMs) return { titleId, availability: { state: 'preparing', progress: 0.95, note: 'The library cannot see the media mount' }, event: { step: 'library', progress: 0.95, message: 'It has arrived, but the library cannot see it yet (the mount may be reconnecting)' }, jellyfinId: undefined };
       else return { titleId, availability: { state: 'preparing', progress: 0.95, note: 'Adding it to your library' }, event: { step: 'library', progress: 0.95, message: 'Adding it to your library' }, jellyfinId: undefined };
     }
     // remember fallback matches so play/detail/person pages see the title as Ready immediately
@@ -2918,7 +2918,7 @@ export class LiveCatalog {
     if (s.profile.isKids && (await this.assertKidsRequestable(s, pid.kind, pid.tmdbId).then(() => false, () => true))) return skip('not for this profile');
     const idx = await this.tmdbIndex();
     if (pid.kind === 'movie') {
-      if (idx.has(TmdbIndex.key('movie', pid.tmdbId))) return skip('already on the NAS');
+      if (idx.has(TmdbIndex.key('movie', pid.tmdbId))) return skip('already in the library');
       const d = (await this.seerrDetails('movie', pid.tmdbId, s.seerrUserId).catch(() => undefined)) as SeerrMovieDetails | undefined;
       if (!d) return skip('no details');
       if (d.releaseDate && Date.parse(d.releaseDate) > Date.now()) return skip('not released yet');
@@ -2930,7 +2930,7 @@ export class LiveCatalog {
     const ep = parseTmdbEpisode(episodeId);
     if (!ep || ep.tmdb !== pid.tmdbId) return skip('a show is resolved one episode at a time');
     const seriesId = idx.get(`tv:${ep.tmdb}`);
-    if (seriesId && (await this.jf.episodeBySE(s.token, s.userId, seriesId, ep.season, ep.episode).catch(() => undefined))?.Id) return skip('already on the NAS');
+    if (seriesId && (await this.jf.episodeBySE(s.token, s.userId, seriesId, ep.season, ep.episode).catch(() => undefined))?.Id) return skip('already in the library');
     if (await this.prefilter.knownLocal('sonarr', `tmdb:${ep.tmdb}`, ep.season, ep.episode)) return skip('the release that played before is stored here');
     const tvdb = await this.tvdbFor(s, ep.tmdb);
     if (!tvdb) return skip('no TheTVDB id');
@@ -3237,7 +3237,7 @@ export class LiveCatalog {
     const pid = parseTitleId(titleId);
     if (!pid) throw new HttpError(400, 'Bad title id');
     let { itemId } = await this.itemFor(s, titleId);
-    if (!itemId) throw new HttpError(409, 'Not on the NAS yet');
+    if (!itemId) throw new HttpError(409, 'Not in your library yet');
     // the title page / dwell hint usually fetched this item seconds ago (30 s per-user cache; reports invalidate it)
     const top = await this.jf.itemCached(s.token, s.userId, itemId);
     // (kids: before anything else — the trailer of a title a kid may not see is not played either)
@@ -3249,7 +3249,7 @@ export class LiveCatalog {
     let nextCtx: { topId: string; tmdb: number; cur: { season: number; episode: number } | null; jfNext?: { id: string; season: number; episode: number } } | undefined;
     if (o.extra === 'trailer') {
       const trailers = await import('@jellyfin/sdk/lib/utils/api/library-api.js').then(({ getLibraryApi }) => getLibraryApi(this.jf.api(s.token)).getLocalTrailers({ itemId: itemId!, userId: s.userId })).then((r) => r.data).catch(() => []);
-      if (!trailers[0]?.Id) throw new HttpError(404, 'No trailer on the NAS for this title');
+      if (!trailers[0]?.Id) throw new HttpError(404, 'No local trailer for this title');
       itemId = trailers[0].Id;
       subtitle = 'Trailer';
     } else if (top.Type === BaseItemKind.Series) {
@@ -3259,7 +3259,7 @@ export class LiveCatalog {
         : tmdbEp
           ? (await this.jf.episodeBySE(s.token, s.userId, top.Id!, Number(tmdbEp[1]), Number(tmdbEp[2])))?.Id
           : (await this.jf.nextUp(s.token, s.userId, 1).catch(() => [])).find((e) => e.SeriesId === top.Id)?.Id ?? (await this.jf.episodes(s.token, s.userId, top.Id!, { limit: 1 }))[0]?.Id;
-      if (!epJf) throw new HttpError(404, 'No episodes on the NAS');
+      if (!epJf) throw new HttpError(404, 'No episodes in your library');
       itemId = epJf;
       const [ep, after, around] = await Promise.all([
         this.jf.itemCached(s.token, s.userId, epJf),
@@ -3409,7 +3409,7 @@ export class LiveCatalog {
       this.cache.invalidate('seerr:');
       void this.tmdbIndex(true).catch(() => undefined);
       this.touchHome(s.userId);
-      throw new HttpError(410, 'This one is no longer on the NAS. It was removed from your library — press Get to fetch it again.', undefined, 'file_missing');
+      throw new HttpError(410, 'This one was removed from your library. Press Play to load it again.', undefined, 'file_missing');
     }
     // A remux / transcode (HLS) carries only the codecs in its URL: a track picked for bitstreaming from the file (TrueHD, DTS)
     // would be converted there (7.1 folded to 5.1, re-encoded). When a track in the same language is carried as is, it plays
@@ -3991,7 +3991,7 @@ export class LiveCatalog {
         this.progress.mark(s.userId, { key: movieKey(pid.tmdbId), keys: [movieKey(pid.tmdbId)], kind: 'movie', tmdb: pid.tmdbId }, watched);
         return void this.touchHome(s.userId);
       }
-      throw new HttpError(409, 'Only titles on the NAS can be marked watched');
+      throw new HttpError(409, 'Only titles in your library can be marked watched');
     }
     await this.jf.setPlayed(s.token, s.userId, jfId, watched);
     this.touchHome(s.userId);
@@ -4061,7 +4061,7 @@ export class LiveCatalog {
 
   async handoff(s: Session, deviceId: string, titleId: string, o: { episodeId?: string; startSec?: number } = {}): Promise<void> {
     const itemId = o.episodeId?.startsWith('jfep-') ? o.episodeId.slice(5) : (await this.itemFor(s, titleId)).itemId;
-    if (!itemId) throw new HttpError(409, 'Not on the NAS yet');
+    if (!itemId) throw new HttpError(409, 'Not in your library yet');
     await this.assertControllable(s, deviceId);
     const it = await this.jf.item(s.token, s.userId, itemId);
     if (s.profile.isKids) await this.assertKidsPlayable(s, it);

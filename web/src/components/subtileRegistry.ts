@@ -217,7 +217,7 @@ registerSubtiles('genre', ({ g }, env) => [
   { id: 'movies', label: 'Movies only', icon: 'movies', run: () => env.go(`/browse?kind=movie&genre=${encodeURIComponent(g.id)}`) },
   { id: 'shows', label: 'Shows only', icon: 'shows', run: () => env.go(`/browse?kind=show&genre=${encodeURIComponent(g.id)}`) },
   { id: 'top', label: 'Top rated', icon: 'thumbUp', run: () => env.go(`/browse?genre=${encodeURIComponent(g.id)}&sort=score`) },
-  { id: 'nas', label: 'On your NAS', icon: 'download', run: () => env.go(`/browse?genre=${encodeURIComponent(g.id)}&where=nas`) },
+  { id: 'nas', label: 'In your library', icon: 'download', run: () => env.go(`/browse?genre=${encodeURIComponent(g.id)}&where=nas`) },
 ]);
 
 registerSubtiles('brand', ({ brand }, env) => {

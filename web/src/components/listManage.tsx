@@ -122,7 +122,7 @@ export function useListManage(row: Row, onChanged?: () => void): ListManage {
       )}
       <Modal open={confirm} onClose={() => setConfirm(false)} title={`Clear ${NAME[kind]}?`} focusKey={`CLEAR-${kind.toUpperCase()}`} className="manage-confirm list-confirm">
         <p className="muted" data-testid={`clear-text-${kind}`}>
-          {`${row.items.length} ${row.items.length === 1 ? 'title leaves' : 'titles leave'} this row and the NAS. Play one to load it again; your place is kept.`}
+          {`${row.items.length} ${row.items.length === 1 ? 'title leaves' : 'titles leave'} this row. Play one to load it again; your place is kept.`}
         </p>
         <FocusSection focusKey={`CLEAR-${kind.toUpperCase()}-ACT`} className="modal-actions" row>
           <Focusable className="btn btn-pill" onEnter={() => setConfirm(false)} testId={`clear-keep-${kind}`}>

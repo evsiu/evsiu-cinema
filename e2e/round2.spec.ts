@@ -137,7 +137,7 @@ test('smart start: VBR-aware plans — WEB-DL plays at once on 22 Mbps, remux ge
   await shot(page, '24-smart-start-1080');
   await page.getByTestId('smart-full').click();
   await expect(page.getByTestId('player')).toHaveAttribute('data-phase', 'buffering');
-  await expect(page.getByTestId('smart-detail')).toContainText(/\d+ of \d+ MB cached on the NAS/);
+  await expect(page.getByTestId('smart-detail')).toContainText(/\d+ of \d+ MB cached\./);
   const w1 = await page.evaluate(() => (window as unknown as { __evsiuWarm: { warmedBytes: number } }).__evsiuWarm.warmedBytes);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuWarm: { warmedBytes: number } }).__evsiuWarm.warmedBytes)).toBeGreaterThan(w1);
   await page.getByTestId('smart-now-anyway').click();

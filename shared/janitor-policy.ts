@@ -399,7 +399,7 @@ export function janitorPlan(rows: LedgerRow[], movies: JanitorMovieInput[], seri
     const removable = !keptAny && !s.wanted && !midSeries && settled;
     if (removable) {
       const at = items.length ? Math.max(...items.map((i) => i.at)) : o.now;
-      scheduled.push({ key, kind: 'series', action: 'delete-series', reason: 'series-done', why: items.length ? `Everything watched or unstarted — the series leaves Sonarr` : 'No episodes left on the NAS', at, app: s.app, arrId: s.arrId, tmdbId: s.tmdbId, tvdbId: s.tvdbId, title: s.title, sizeBytes: total });
+      scheduled.push({ key, kind: 'series', action: 'delete-series', reason: 'series-done', why: items.length ? `Everything watched or unstarted — the series leaves Sonarr` : 'No episodes left', at, app: s.app, arrId: s.arrId, tmdbId: s.tmdbId, tvdbId: s.tvdbId, title: s.title, sizeBytes: total });
       // episodes due before the series as a whole still leave on their own date (once the series is due, its removal
       // covers them)
       if (at > o.now) for (const i of items) if (i.at < at) scheduled.push(i);

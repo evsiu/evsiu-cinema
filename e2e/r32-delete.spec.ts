@@ -29,7 +29,7 @@ test('a recording: Delete asks in-app, Keep leaves it, Delete removes it', async
   await expect(page.locator('.rec-card')).toHaveCount(before - 1);
 });
 
-test('admin: Remove from the NAS on a title page asks, then the title is on demand', async ({ page }) => {
+test('admin: Remove on a title page asks, then the title is on demand', async ({ page }) => {
   await signIn(page);
   await page.goto('/title/movie/m-glasshouse');
   await page.getByTestId('title-actions-more').click();

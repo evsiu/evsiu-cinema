@@ -6,17 +6,17 @@ type FetchLike = (url: string, init?: RequestInit) => Promise<Pick<Response, 'st
 
 /** One sentence for an HTTP status on the stream URL (null = the NAS answered fine, so the device is the problem). */
 export function hintForStatus(status: number): string | null {
-  if (status === 403) return 'The NAS refused the video: this device reached it through Cloudflare, and video is blocked there. Use home Wi-Fi with this phone’s DNS set to your NAS, or turn Tailscale on.';
+  if (status === 403) return 'The server refused the video: this device reached it through Cloudflare, and video is blocked there. Use home Wi-Fi with this phone’s DNS set to your server, or turn Tailscale on.';
   if (status === 401) return 'The stream link expired. Press Try again.';
-  if (status === 404 || status === 410) return 'The NAS no longer has this file ready (Jellyfin restarted or the title was offloaded). Press Try again.';
+  if (status === 404 || status === 410) return 'The server no longer has this file ready (Jellyfin restarted or the title was offloaded). Press Try again.';
   if (status === 429) return 'The profile’s stream limit is reached. Stop another screen first.';
-  if (status >= 500) return 'The NAS answered, but Jellyfin could not produce the video (transcoder or file read failed). Its log has the reason.';
-  if (status >= 400) return `The NAS refused the video (HTTP ${status}).`;
+  if (status >= 500) return 'The server answered, but Jellyfin could not produce the video (transcoder or file read failed). Its log has the reason.';
+  if (status >= 400) return `The server refused the video (HTTP ${status}).`;
   return null;
 }
 
-const DEVICE_HINT = 'The NAS is sending the video fine, but this device could not play it (format not supported here). Try a different version or lower quality.';
-const UNREACHABLE_HINT = 'This device could not reach the NAS at that address at all. Check Wi-Fi, DNS or Tailscale.';
+const DEVICE_HINT = 'The server is sending the video fine, but this device could not play it (format not supported here). Try a different version or lower quality.';
+const UNREACHABLE_HINT = 'This device could not reach the server at that address at all. Check Wi-Fi, DNS or Tailscale.';
 
 /** Ask the stream URL (and, for HLS, the first media segment) and say what went wrong. Never throws. */
 export async function diagnoseStream(url: string, protocol: 'hls' | 'direct', f: FetchLike = fetch as unknown as FetchLike, timeoutMs = 6000): Promise<string | null> {
@@ -39,7 +39,7 @@ export async function diagnoseStream(url: string, protocol: 'hls' | 'direct', f:
         if (bad) return bad;
         const lines = (await r.text()).split(/\r?\n/).map((l) => l.trim());
         const next = lines.find((l) => l && !l.startsWith('#'));
-        if (!next) return 'The NAS sent an empty playlist: Jellyfin’s transcoder produced nothing. Its log has the reason.';
+        if (!next) return 'The server sent an empty playlist: Jellyfin’s transcoder produced nothing. Its log has the reason.';
         const origin = typeof location !== 'undefined' ? location.href : 'http://localhost/';
         target = new URL(next, new URL(target, origin)).href;
         if (!/\.m3u8(\?|$)/i.test(next)) break;

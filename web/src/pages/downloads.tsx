@@ -49,7 +49,7 @@ export function DownloadsPage() {
   return (
     <div className="page downloads-page" data-testid="downloads-page">
       <h1 className="page-title">Downloads</h1>
-      <p className="muted page-sub">Saved on this device so you can watch without Wi-Fi. Each copy stops working on its own — 14 days after you save it, or 48 hours after you start watching — and nothing stays on the NAS.</p>
+      <p className="muted page-sub">Saved on this device so you can watch without Wi-Fi. Each copy stops working on its own — 14 days after you save it, or 48 hours after you start watching — and nothing stays on the server.</p>
       {!online && <div className="dl-offline-banner" data-testid="offline-banner">You’re offline. Your downloads still play.</div>}
       {!supported ? (
         <>

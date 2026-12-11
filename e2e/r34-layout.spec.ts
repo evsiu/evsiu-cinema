@@ -33,7 +33,7 @@ for (const sz of SIZES) {
   });
 }
 
-test('phone: the shows action bar is ONE line (search, then icon tools) and has no "On your NAS" chip', async ({ page }) => {
+test('phone: the shows action bar is ONE line (search, then icon tools) and has no "In your library" chip', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
@@ -43,7 +43,7 @@ test('phone: the shows action bar is ONE line (search, then icon tools) and has 
   await page.goto('/shows');
   const bar = page.locator('.kind-actions');
   await expect(bar).toBeVisible();
-  await expect(bar).not.toContainText('On your NAS');
+  await expect(bar).not.toContainText('In your library');
   const boxes = await Promise.all([page.getByTestId('kind-show-find').boundingBox(), page.getByTestId('browse-all').boundingBox(), page.getByTestId('kind-show-language').boundingBox()]);
   const tops = boxes.map((b) => Math.round(b!.y + b!.height / 2));
   expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(6); // all on one line

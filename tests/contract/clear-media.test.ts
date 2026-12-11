@@ -93,7 +93,7 @@ describe('Clear all downloaded media: preview, gates, confirm', () => {
     const v = r.json() as ClearMediaView;
     expect(v).toMatchObject({ dryRun: true, movies: 2, series: 1, episodeFiles: 6, totalBytes: 6e9 + 4e9 + 6e9 });
     expect(v.items.map((i) => i.title).sort()).toEqual(['Low Tide', 'Old Film', 'Quiet Harbor']);
-    expect(v.skipped).toEqual([{ title: 'Holiday Videos', why: 'outside the NAS media folders' }]);
+    expect(v.skipped).toEqual([{ title: 'Holiday Videos', why: 'outside the media folders' }]);
     expect(v.gates).toMatchObject({ janitor: 'on', fullClearDelete: false, canDelete: false, missing: ['FULL_CLEAR_DELETE=on'] });
     expect(v.kept.join(' ')).toMatch(/ledger/i);
     expect(v.confirm).toMatch(/^[0-9a-f]{32}$/);

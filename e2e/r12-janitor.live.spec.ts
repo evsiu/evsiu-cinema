@@ -38,15 +38,15 @@ test('Storage on the NAS: what is there, how big, when it leaves and why; then "
 
   // the title page of something on the NAS says when it leaves
   await page.goto('/title/movie/tmdb-movie-900001');
-  await expect(page.getByTestId('title-nas-leaves')).toContainText(/Leaves the NAS (in|at|[A-Z])/);
+  await expect(page.getByTestId('title-nas-leaves')).toContainText(/Leaves (in|at|[A-Z])/);
 
   await page.goto('/settings');
   await page.getByTestId('storage-open').click();
   await expect(page.getByTestId('storage-cleanup')).toContainText('1 ready to go');
   await page.getByTestId('storage-cleanup').click();
   // confirmation first: nothing has happened yet
-  await expect(page.getByText('Clean up the NAS now?')).toBeVisible();
-  await expect(page.getByText(/1 item \(3\.2 GB\) will be deleted from the NAS: Family Animated Feature/)).toBeVisible();
+  await expect(page.getByText('Clean up storage now?')).toBeVisible();
+  await expect(page.getByText(/1 item \(3\.2 GB\) will be deleted: Family Animated Feature/)).toBeVisible();
   expect(((await (await page.request.get('/__fake/janitor/calls')).json()) as { calls: unknown[] }).calls).toEqual([]);
   await page.getByTestId('storage-cleanup-confirm').click();
   await expect(page.getByText('Removed 1 · freed 3.2 GB')).toBeVisible();

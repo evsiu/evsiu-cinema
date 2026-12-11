@@ -162,7 +162,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const failed = last?.step === 'failed' && !noRelease;
   // the file is here and being added to the library, or the source found did not work (another is being tried; the person may ask for one now)
   const notice = noRelease || failed || cancelling ? null : prepareNotice((live ?? last)?.stage);
-  const kicker = cancelling ? 'Cancelling…' : failed ? 'Could not finish' : notOut ? 'Not released yet' : noRelease ? 'Not available right now' : notice === 'importing' ? 'Importing' : notice === 'try-another' ? 'That source didn’t work' : verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
+  const kicker = cancelling ? 'Cancelling…' : failed ? 'Could not finish' : notOut ? 'Not released yet' : noRelease ? 'Not available right now' : notice === 'importing' ? 'Importing' : notice === 'try-another' ? 'That source didn’t work' : verdict.state === 'stuck' ? 'Waiting on the server' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
   // the swarm is the ONE progress indicator: real step (+ measured bytes while a source loads, + this step's time against what it usually takes)
   // the swarm is the ONE progress indicator, driven by the honest model (shared/prepare-progress.ts): monotonic, a retry is droplets (not a
   // step back), a stall is a slower dimmer swarm, nothing known = an idle swarm. The model's fraction is mapped onto the swarm's four stage
@@ -178,7 +178,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const modelStage = view.stageId ? STAGES[stageGroup[view.stageId] ?? 0] : undefined;
   const stageName = offline && last?.step !== 'ready' ? 'You’re offline' : cancelling ? 'Cancelling' : failed ? 'Could not finish' : notOut ? 'Not out yet' : noRelease ? 'No copy found' : last?.step === 'ready' ? 'Ready' : view.stageId === 'verifying' ? STAGE_CAPTION.verifying : view.retrying ? 'Trying another source' : modelStage ?? steps[activeIdx]!.stage;
   const stalledNow = view.stalled || waiting || noRelease || cancelling;
-  const hint = cancelling || failed || noRelease ? null : pe?.degraded ? 'Reconnecting to your NAS services' : view.stalled || verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' || view.slow ? 'Taking longer than usual' : null;
+  const hint = cancelling || failed || noRelease ? null : pe?.degraded ? 'Reconnecting to your services' : view.stalled || verdict.state === 'stuck' ? 'Waiting on the server' : verdict.state === 'slow' || view.slow ? 'Taking longer than usual' : null;
   // source line: only what the server sent; each part is shown only when present
   const src = pe?.source;
   const bits: string[] = [];
@@ -297,7 +297,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
           )}
           {notice === 'importing' && (
             <p className="prepare-msg muted" data-testid="prepare-importing">
-              It is on the NAS and is being added to your library. This takes a few seconds, then it plays.
+              It has arrived and is being added to your library. This takes a few seconds, then it plays.
             </p>
           )}
           {notice === 'try-another' && (
@@ -312,7 +312,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
           )}
           {verdict.state === 'stuck' && !noRelease && (
             <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="stuck">
-              This won’t start on its own soon. Leave it with us: the NAS keeps trying and we’ll tell you the moment it’s ready.
+              This won’t start on its own soon. Leave it with us: it keeps trying and we’ll tell you the moment it’s ready.
             </p>
           )}
 
@@ -369,7 +369,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
               </Focusable>
             )}
           </FocusSection>
-          <p className="muted small">{notOut ? 'You can leave; it is fetched automatically once it is out.' : noRelease ? 'You can leave; the NAS keeps checking for new uploads.' : waiting ? 'You can leave; it keeps preparing on the NAS.' : 'Playback starts automatically. You can leave; it keeps preparing.'}</p>
+          <p className="muted small">{notOut ? 'You can leave; it is fetched automatically once it is out.' : noRelease ? 'You can leave; it keeps checking for new uploads.' : waiting ? 'You can leave; it keeps preparing.' : 'Playback starts automatically. You can leave; it keeps preparing.'}</p>
         </div>
       </div>
     </div>
