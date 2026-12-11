@@ -44,6 +44,9 @@ class MainActivity : TvActivity() {
     private var updateDialog: UpdateDialog? = null
     private lateinit var prefs: Prefs
     private var bridge: NativeBridge? = null
+    /** native trailer previews behind the page ("pv:1") */
+    var preview: PreviewLayer? = null
+        private set
     private var base: String = ""
     private var lastBack = 0L
 
@@ -87,6 +90,7 @@ class MainActivity : TvActivity() {
         updatePill = findViewById(R.id.update_pill)
         updatePill.setOnClickListener { openUpdates() }
         Updater.addListener(updateState)
+        preview = PreviewLayer(this, findViewById(R.id.preview_layer)) { json -> previewEvent(json) }
         setUpWebView()
         PlayerHub.attach(events)
         registerHdmiReceiver()
@@ -228,6 +232,15 @@ class MainActivity : TvActivity() {
         finish()
     }
 
+    /** native preview event → web app (`window.__evsiuPreviewEvent`); the page is see-through only while a preview plays */
+    private fun previewEvent(json: String) {
+        if (!::web.isInitialized) return
+        if (json.contains("\"frame\"")) web.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        else web.setBackgroundColor(getColor(R.color.bg))
+        val lit = Json.stringify(json)
+        web.evaluateJavascript("window.__evsiuPreviewEvent&&window.__evsiuPreviewEvent($lit)", null)
+    }
+
     /** native player event → web app (`window.__evsiuNativeEvent`), which reports to the BFF */
     private fun deliver(json: String) {
         if (!::web.isInitialized) return
@@ -288,6 +301,7 @@ class MainActivity : TvActivity() {
     }
 
     override fun onPause() {
+        preview?.pause()
         // keep JavaScript alive while the native player runs (it reports progress through the page)
         if (::web.isInitialized && !PlayerHub.playing) {
             // the in-page player (HLS in the WebView): pause the <video> itself before the WebView is frozen, so the position the page last
@@ -307,6 +321,7 @@ class MainActivity : TvActivity() {
     }
 
     override fun onDestroy() {
+        preview?.stop()
         PlayerHub.detach(events)
         Updater.removeListener(updateState)
         updateDialog?.dismiss()
