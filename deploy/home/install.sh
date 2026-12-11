@@ -74,7 +74,7 @@ if [ ! -f "$HERE/compose.yml" ]; then
   if [ -d "$DIR/.git" ]; then
     gh_git -C "$DIR" fetch -q --tags origin
   else
-    gh_git clone -q ${TAG:+--branch "$TAG"} --depth 1 "https://github.com/$REPO.git" "$DIR"
+    gh_git -c advice.detachedHead=false clone -q ${TAG:+--branch "$TAG"} --depth 1 "https://github.com/$REPO.git" "$DIR"
   fi
   [ -n "$TAG" ] && git -C "$DIR" -c advice.detachedHead=false checkout -q "$TAG"
   EVSIU_GITHUB_TOKEN=$GH_TOKEN exec bash "$DIR/deploy/home/install.sh" "$@"
@@ -109,8 +109,8 @@ check_ports() {
   app_port=$(envget APP_PORT); app_port=${app_port:-8095}
   for p in "$app_port" 8096 5055 7878 7879 8989 8990 9696 3000; do
     ss -Hltn "sport = :$p" 2>/dev/null | grep -q . || continue
-    # ours from an earlier run: fine
-    [ -n "$(docker ps -q --filter "publish=$p" --filter "label=com.docker.compose.project=$(basename "$HERE")" 2>/dev/null)" ] && continue
+    # ours from an earlier run (compose.yml `name: evsiu`): fine
+    [ -n "$(docker ps -q --filter "publish=$p" --filter "label=com.docker.compose.project=evsiu" 2>/dev/null)" ] && continue
     busy="$busy $p"
   done
   [ -z "$busy" ] && return 0
@@ -234,7 +234,7 @@ if [ -z "$(envget PUID)" ]; then
   else envset PUID "${SUDO_UID:-1000}"; envset PGID "${SUDO_GID:-1000}"; fi
 fi
 PUID=$(envget PUID); PGID=$(envget PGID)
-lan=$(ip -o -4 route show scope link 2>/dev/null | awk '$1 !~ /^(172\.(1[6-9]|2[0-9]|3[01])|169\.254)\./ {print $1}' | paste -sd, -)
+lan=$( (ip -o -4 route show scope link 2>/dev/null || true) | awk '$1 !~ /^(172\.(1[6-9]|2[0-9]|3[01])|169\.254)\./ {print $1}' | paste -sd, -)
 envset LAN_CIDRS "${lan:-192.168.0.0/16,10.0.0.0/8}"
 envset ALLOWED_HOSTS "$(hostname),$(hostname).local"
 envset EVSIU_BUNDLE "$BUNDLE"
@@ -246,14 +246,14 @@ ok "Answers saved in deploy/home/.env (private, not part of git)"
 # ---------------------------------------------------------------- 3. folders and the stream mount
 say "3/6 Folders"
 mkdir -p "$DATA"/{config/{altmount,jellyfin,seerr,radarr,radarr-4k,sonarr,sonarr-4k,prowlarr,recyclarr,evsiu/updater},cache/{rclone,jellyfin,evsiu,heads},apk,remote}
-mkdir -p "$DATA"/media/{movies,tv,movies-4k,tv-4k,keep/movies,keep/tv,recordings,.altmount/completed}
+mkdir -p "$DATA"/media/{movies,tv,movies-4k,tv-4k,sports,keep/movies,keep/tv,recordings,.altmount/completed}
 chown -R "$PUID:$PGID" "$DATA"/config "$DATA"/cache "$DATA"/apk "$DATA"/media
 # rclone mounts inside remote/: the folder must be a shared mount so every container sees the stream files
 if [ "$(findmnt -no PROPAGATION "$DATA/remote" 2>/dev/null)" != shared ]; then
   mountpoint -q "$DATA/remote" || mount --bind "$DATA/remote" "$DATA/remote"
   mount --make-rshared "$DATA/remote"
 fi
-if command -v systemctl >/dev/null && [ -d /etc/systemd/system ]; then
+if command -v systemctl >/dev/null && [ -d /run/systemd/system ]; then
   cat > /etc/systemd/system/evsiu-remote.service <<EOF
 [Unit]
 Description=evsiu Media: shared mount for the stream folder
@@ -272,8 +272,10 @@ ok "$DATA"
 
 # ---------------------------------------------------------------- 4. keys and passwords
 say "4/6 Generating passwords and keys"
-docker run --rm -v "$(cd .. && pwd):/work" -v "$DATA/config:/appdata" -e EVSIU_ENV=/work/home/.env -e EVSIU_APPDATA=/appdata \
-  "node:$(envget NODE_TAG)" node /work/setup/dist/cli.js seed | sed 's/^/  /'
+seed_out=$(docker run --rm -v "$(cd .. && pwd):/work" -v "$DATA/config:/appdata" -e EVSIU_ENV=/work/home/.env -e EVSIU_APPDATA=/appdata \
+  "node:$(envget NODE_TAG)" node /work/setup/dist/cli.js seed)
+printf '%s\n' "$seed_out" | sed 's/^/  /'
+case $seed_out in *"wrote /appdata/altmount/config.yaml"*) AM_CONF_CHANGED=1 ;; esac
 chmod 600 "$ENVF"
 
 # ---------------------------------------------------------------- 5. start
@@ -293,6 +295,8 @@ if [ -z "$(envget EVSIU_IMAGE)" ]; then
 fi
 [ -n "$ver" ] && envset EVSIU_VERSION "$ver"
 dc pull -q --ignore-buildable 2>/dev/null || dc pull -q --ignore-pull-failures 2>/dev/null || true
+# AltMount reads its config once: restart it (before `up` waits on its health) when seed just fixed an existing one
+if [ "${AM_CONF_CHANGED:-0}" = 1 ] && [ -n "$(docker ps -q --filter name=^altmount$)" ]; then docker restart altmount >/dev/null; fi
 dc up -d --remove-orphans
 ok "Started"
 
@@ -301,8 +305,21 @@ say "6/6 Connecting the services (2–5 min)"
 for s in radarr radarr-4k sonarr sonarr-4k jellyfin; do
   for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$s" 2>/dev/null)" = healthy ] && break; sleep 5; done
 done
-dc run --rm recyclarr sync >/dev/null 2>&1 && ok "Quality profiles" || echo "  Quality profiles: will retry tonight"
-dc --profile setup run --rm setup apply --skip "$SKIP_SETUP" 2>&1 | grep -E '^(✓|✗|!|  [!✗])|blocked|failed|manual' | sed 's/^/  /' || true
+dc run --rm -T recyclarr sync </dev/null >/dev/null 2>&1 && ok "Quality profiles" || echo "  Quality profiles: will retry tonight"
+wired=0
+apply_out=$(dc --profile setup run --rm -T setup apply --skip "$SKIP_SETUP" </dev/null 2>&1) || wired=$?
+printf '%s\n' "$apply_out" | grep -E '✗ failed|\[blocked\]' | sed 's/^ */  /' || true
+if [ "$wired" = 0 ]; then ok "Services connected"
+else warn "Some connections didn't finish (listed above). Run this again in a few minutes; it picks up where it stopped."; fi
+# AltMount starts before rclone mounts the stream folder and only sees it if the mount carries over between containers. Without it every
+# fetched title stays "on the NAS, but the library cannot see it" (seen on a test install, 10 Dec 2026). Re-share and restart once.
+am_sees() { docker exec altmount sh -c "grep -q ' /mnt/remote/altmount fuse' /proc/mounts" 2>/dev/null; }
+if ! am_sees; then
+  mount --make-rshared "$DATA/remote" 2>/dev/null || true
+  dc restart altmount rclone >/dev/null 2>&1; sleep 20
+  dc restart radarr radarr-4k sonarr sonarr-4k >/dev/null 2>&1
+  am_sees && ok "Stream folder shared" || warn "AltMount can't see the stream folder. Restart the computer, then run this again."
+fi
 dc restart jellyfin >/dev/null
 dc up -d app >/dev/null
 for _ in $(seq 1 36); do [ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema 2>/dev/null)" = healthy ] && break; sleep 5; done

@@ -382,14 +382,14 @@ export class LiveCatalog {
       spelling: this.spelling,
       tmdb: () => (cfg.tmdbReadToken ? (tmdbClient ??= new TmdbClient(cfg.tmdbReadToken, cfg.tmdbApiBase, fetchImpl === globalThis.fetch ? undefined : fetchImpl)) : null),
       // a studio's released films too (TMDB credits makers only): with TMDB reads to name them, never in tests (no network there)
-      wikidata: () => (cfg.tmdbReadToken && fetchImpl === globalThis.fetch && !process.env.VITEST && process.env.SEARCH_WIKIDATA !== 'off' ? (wikidata ??= new Wikidata()) : null),
+      wikidata: () => (cfg.tmdbReadToken && fetchImpl === globalThis.fetch && !process.env.VITEST && process.env.SEARCH_WIKIDATA !== 'off' ? (wikidata ??= new Wikidata(fetch, Date.now, join(cfg.cacheDir, 'wikidata-studios-v1.json'))) : null),
       jf, cs: () => this.cs, tmdbIndex: () => this.tmdbIndex(), cacheDir: cfg.cacheDir,
       notAvailable: (ts) => (onlyAvailable() ? this.findable.knownMissing(ts) : new Set<string>()), warm: (ts) => { if (onlyAvailable()) this.findable.warm(ts); }, confirmed: (ts) => this.findable.confirmed(ts),
       providers: () => (this.merged ? (this.merged.providers() as Promise<Record<string, number[]>>) : Promise.resolve({})), region: cfg.catalog.region,
       mapSeerr: (r) => this.mapSeerr(r, undefined as unknown as Session), kidsSafe: (sess, ts) => this.kidsSafe(sess as unknown as Session, ts),
       // a studio / franchise named in a search: exactly the titles its brand page lists (same collections, same availability rules)
-      collectionTitles: async (sess, ids) => {
-        const rows = await Promise.all(ids.map((id) => this.collectionRow(sess as unknown as Session, id, { limit: 100, budgetMs: 7000 }).then((r) => r.row?.items ?? [], () => [])));
+      collectionTitles: async (sess, ids, limit = 100) => {
+        const rows = await Promise.all(ids.map((id) => this.collectionRow(sess as unknown as Session, id, { limit, budgetMs: 7000 }).then((r) => r.row?.items ?? [], () => [])));
         const seen = new Set<string>();
         return rows.flat().map((it) => it.title).filter((t): t is TitleSummary => !!t && !seen.has(t.id) && !!seen.add(t.id));
       },
@@ -2784,7 +2784,7 @@ export class LiveCatalog {
     const key = this.cfg.jellyfinApiKey;
     if (!langs.length || !key) return 0;
     const qs = new URLSearchParams({ Recursive: 'true', IncludeItemTypes: 'Movie,Episode', Fields: 'Path,MediaStreams,ProductionYear,RunTimeTicks', SortBy: 'DateCreated', SortOrder: 'Descending', Limit: String(limit), IsMissing: 'false' });
-    const r = await this.fetchImpl(`${this.cfg.jellyfinUrl}/Items?${qs}`, { headers: { 'X-Emby-Token': key }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    const r = await this.fetchImpl(`${this.cfg.jellyfinUrl}/Items?${qs}`, { headers: { Authorization: `MediaBrowser Token="${key}"` }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
     if (!r?.ok) return 0;
     const items = ((await r.json()) as { Items?: BaseItemDto[] }).Items ?? [];
     let n = 0;
@@ -2942,7 +2942,7 @@ export class LiveCatalog {
     if (!gap || gap.tries < this.libraryGapTries) {
       void this.triggerScan('movie', Math.min(this.movieReadyGapMs * 2, 1_500), false).catch(() => undefined);
       if (gap) gap.tries++;
-    }
+    } else this.fullScanFallback();
     const name = 'title' in d ? d.title : d.name;
     const y = Number(('releaseDate' in d ? d.releaseDate : (d as SeerrTvDetails).firstAirDate)?.slice(0, 4)) || undefined;
     const it = await this.jf.findByNameYear(s.token, s.userId, name, y, 'movie', tmdbId).catch(() => undefined);
@@ -2955,7 +2955,22 @@ export class LiveCatalog {
     return it.Id;
   }
 
+  private lastFullScan = 0;
+  /**
+   * Targeted library scans did not list a title the arr already imported: scan the whole server once (at most every 5 minutes). Jellyfin
+   * never makes an item for a library folder that was empty at its last full scan, so a fresh install's first film or show in a library
+   * stays invisible to per-library scans and Radarr/Sonarr's own refresh (scanAllLibraries). An established library never gets here.
+   */
+  private fullScanFallback(): void {
+    const t = Date.now();
+    if (t - this.lastFullScan < 5 * 60_000) return;
+    this.lastFullScan = t;
+    void this.jf.scanAllLibraries?.().catch(() => undefined);
+  }
+
   private seriesProbeAt = new Map<number, number>();
+  /** shows the arr imported that the Jellyfin lookup could not find yet (tmdbId -> first miss) */
+  private seriesMissSince = new Map<number, number>();
   /**
    * A brand-new show: Sonarr imported its first episode and Jellyfin creates the series a few seconds after the scan, but the TMDB index
    * (rebuilt at most once a minute for page reads) still lacks it, so the episode status and the targeted import look could not see the
@@ -2978,8 +2993,15 @@ export class LiveCatalog {
       this.index?.idx.add(key, it.Id);
       void this.tmdbIndex(true).catch(() => undefined);
       this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'series.ready-fast', target: key, ok: true });
+      this.seriesMissSince.delete(tmdbId);
       return it.Id;
     }
+    // still not listed 45 s after the first look: the show's library may never have been scanned with something in it
+    const since = this.seriesMissSince.get(tmdbId);
+    if (since === undefined) {
+      this.seriesMissSince.set(tmdbId, t);
+      if (this.seriesMissSince.size > 200) this.seriesMissSince.delete(this.seriesMissSince.keys().next().value as number);
+    } else if (t - since > 45_000 && t - since < 10 * 60_000) this.fullScanFallback();
     return undefined;
   }
 

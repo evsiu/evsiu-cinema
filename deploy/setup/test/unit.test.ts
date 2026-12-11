@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { parseEnv, loadEnv, setAndPersist, isSecretKey } from '../src/env.js';
 import { subsetDiff, fieldsDiff, applyFields, isMasked, describeDiffs } from '../src/diff.js';
 import { redact, registerSecret, clearSecretsForTest } from '../src/log.js';
-import { rcloneObscure, rcloneReveal, qbitPasswordHash, qbitVerify, qbitConf, GENERATED } from '../src/seed.js';
+import { rcloneObscure, rcloneReveal, qbitPasswordHash, qbitVerify, qbitConf, GENERATED, addAltmountOrigins } from '../src/seed.js';
+import { altmountConfig, toYaml } from '../src/services/altmount.js';
 import { deepMerge, DEFAULTS, loadDesired } from '../src/desired.js';
 import { prewarmRules, onDemandRules, APP, ACT } from '../src/services/maintainerr.js';
 import { ROLE_PERMISSIONS, P } from '../src/services/seerr.js';
@@ -88,6 +89,20 @@ describe('seed helpers', () => {
   it('generates every secret the stack needs', () => {
     expect(Object.keys(GENERATED).sort()).toEqual(['ALTMOUNT_ADMIN_PASSWORD', 'ALTMOUNT_API_KEY', 'ALTMOUNT_JWT_SECRET', 'ALTMOUNT_WEBDAV_PASSWORD', 'CLEANUPARR_PASSWORD', 'JELLYFIN_ADMIN_PASSWORD', 'NZBDAV_ADMIN_PASSWORD', 'NZBDAV_API_KEY', 'NZBDAV_BACKEND_API_KEY', 'NZBDAV_WEBDAV_PASSWORD', 'PROWLARR_API_KEY', 'QBIT_PASSWORD', 'RADARR_4K_API_KEY', 'RADARR_API_KEY', 'SONARR_4K_API_KEY', 'SONARR_API_KEY']);
     for (const g of Object.values(GENERATED)) expect(g().length).toBeGreaterThanOrEqual(24);
+  });
+});
+
+describe('altmount config: CORS origins (AltMount panics at start without them)', () => {
+  it('first-run config sets api.allowed_origins', () => {
+    const yaml = toYaml(altmountConfig(DEFAULTS, { path: null, values: parseEnv('ALTMOUNT_API_KEY=k\n'), lines: [] }));
+    expect(yaml).toMatch(/^api:\n(  .*\n)*  allowed_origins:\n    - "http:\/\/localhost:3000"/m);
+  });
+  it('adds them to an older config, keeping its indentation, once', () => {
+    const old = 'webdav:\n    port: 8080\napi:\n    prefix: /api\n    key_override: x\nauth:\n    login_required: true\n';
+    const fixed = addAltmountOrigins(old);
+    expect(fixed).toBe('webdav:\n    port: 8080\napi:\n    allowed_origins:\n      - "http://localhost:3000"\n    prefix: /api\n    key_override: x\nauth:\n    login_required: true\n');
+    expect(addAltmountOrigins(fixed)).toBe(fixed);
+    expect(addAltmountOrigins('log:\n  level: info\n')).toBe('log:\n  level: info\n');
   });
 });
 

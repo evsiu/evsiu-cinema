@@ -11,8 +11,8 @@ Android TV sets and the NVIDIA Shield. It's the same app as the Fire TV one.
 3. **Settings › Apps › Security & restrictions › Unknown sources › Downloader › On.**
 4. Open Downloader, type your server's address followed by `/get/googletv` (for example
    `http://192.168.1.50:8095/get/googletv`) and choose **Go**, then **Install**.
-5. Open **evsiu Media** (in **Apps › Your apps**; hold **OK** › **Add to favourites** to pin it), enter your server's address
-   once, pick your profile.
+5. Open **evsiu Media** (in **Apps › Your apps**; hold **OK** › **Add to favourites** to pin it) and type the address the
+   installer printed, with its port, e.g. `192.168.1.50:8095` (without the port it can't find the server). Pick your profile.
 
 No Downloader? Install **Send Files to TV** on the TV and on your phone and send the APK from the phone.
 

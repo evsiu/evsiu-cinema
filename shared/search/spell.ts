@@ -82,7 +82,16 @@ export class SpellDict {
       const had = this.ph.get(k);
       if (!had || had[1] < p) {
         this.ph.set(k, [title.trim().slice(0, 80), p]);
+        this.ini = null;
         if (this.phBy) this.phIndex([phraseKey(n.split(' ')), title.trim().slice(0, 80), p]);
+      }
+    }
+    // a title spelt with a digit for a letter ("Se7en", "M3GAN"): typed as the word it reads ("seven", "megan")
+    const one = words(title);
+    if (one.length === 1 && /[a-z]\d[a-z]/.test(one[0]!)) {
+      for (const d of leetReadings(one[0]!)) {
+        const had = this.ph.get(d);
+        if (d !== one[0] && (!had || had[1] < p)) (this.ph.set(d, [title.trim().slice(0, 80), p]), (this.ini = null), (this.phBy = this.phSorted = null));
       }
     }
     if (this.memo.size) this.memo.clear();
@@ -156,6 +165,26 @@ export class SpellDict {
     return top ? top[1] : null;
   }
 
+  /** initials of the well-known three- and four-word titles ("got" Game of Thrones, "twd" The Walking Dead), built from the same titles */
+  private ini: Map<string, [string, number]> | null = null;
+
+  /** the best-known title whose words start with these letters, in order ("got" -> Game of Thrones); null below `min` popularity */
+  acronym(q: string, min = 20): string | null {
+    if (!/^[a-z]{3,5}$/.test(q)) return null;
+    if (!this.ini) {
+      this.ini = new Map();
+      for (const [t, p] of this.ph.values()) {
+        const ws = words(t);
+        if (ws.length < 3 || ws.length > 4 || ws.some((w) => !/^[a-z]/.test(w))) continue;
+        const k = ws.map((w) => w[0]).join('');
+        const had = this.ini.get(k);
+        if (!had || had[1] < p) this.ini.set(k, [t, p]);
+      }
+    }
+    const e = this.ini.get(q);
+    return e && e[1] >= min ? e[0] : null;
+  }
+
   /** short titles by squashed key, for saving */
   phrases(): [string, string, number][] {
     return [...this.ph].map(([k, [n, p]]) => [k, n, p]);
@@ -168,6 +197,7 @@ export class SpellDict {
       if (!had || had[1] < e[2]) this.ph.set(e[0], [e[1], e[2]]);
     }
     this.phBy = this.phSorted = null;
+    this.ini = null;
     this.memo.clear();
   }
 
@@ -203,7 +233,12 @@ export class SpellDict {
   }
 
   load(entries: Iterable<[string, number]>): void {
-    for (const [k, v] of entries) if (typeof k === 'string' && Number.isFinite(v)) this.w.set(k, Math.max(this.w.get(k) ?? 0, v));
+    for (const [k, v] of entries) {
+      if (typeof k !== 'string' || !Number.isFinite(v)) continue;
+      this.w.set(k, Math.max(this.w.get(k) ?? 0, v));
+      // a saved word spelt with a digit ("se7en"): its reading too, so "seven" proposes it before the daily refresh relearns the title
+      if (v >= REAL_WORD && /[a-z]\d[a-z]/.test(k)) for (const d of leetReadings(k)) if (d !== k && !this.ph.has(d)) (this.ph.set(d, [k, v]), (this.ini = null));
+    }
     this.byLen = this.sorted = null;
     this.memo.clear();
   }
@@ -376,4 +411,15 @@ export class SpellDict {
     this.memo.set(key, res);
     return res;
   }
+}
+
+const LEET: Record<string, string[]> = { '0': ['o'], '1': ['i', 'l'], '3': ['e'], '4': ['a'], '5': ['s'], '7': ['v', 't'], '8': ['b'], '9': ['g'] };
+/** the words a digit-for-letter spelling reads as ("se7en": seven, seten), four at most */
+export function leetReadings(w: string): string[] {
+  let out = [''];
+  for (const c of w) {
+    const opts = /\d/.test(c) ? LEET[c] ?? [c] : [c];
+    out = out.flatMap((o) => opts.map((x) => o + x)).slice(0, 4);
+  }
+  return out.filter((x) => /^[a-z]+$/.test(x));
 }

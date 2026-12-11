@@ -2,14 +2,16 @@
 # evsiu — verify every pinned image tag in .env exists in its registry (docker manifest inspect: no pull, no disk).
 # The tags were taken from upstream git tags on 2026-10-17 in a sandbox that could not reach Docker Hub / GHCR;
 # a few registry tag formats (v-prefix or not) were inferred from the projects' release workflows. Run this first.
-#   ./check-tags.sh [--dry-run] [--env .env]
+#   ./check-tags.sh [--dry-run] [--env .env] [--skip-app]   (CI runs it with --skip-app: the app image is private)
 set -euo pipefail
 DRY_RUN=0
+SKIP_APP=0
 ENV_FILE=$(dirname "$0")/.env
 while [ $# -gt 0 ]; do
   case $1 in
     --dry-run) DRY_RUN=1 ;;
     --env) ENV_FILE=$2; shift ;;
+    --skip-app) SKIP_APP=1 ;;
     -h|--help) echo "usage: $0 [--dry-run] [--env FILE]   (--dry-run lists the image references only)"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 1 ;;
   esac
@@ -42,9 +44,10 @@ images=(
   "node:$(val NODE_TAG)"
   "docker:$(val DOCKER_CLI_TAG)"
   "crazymax/diun:$(val DIUN_TAG)"
+  "ghcr.io/sigstore/cosign/cosign:v2.4.1"   # the home updater's signature check (deploy/home COSIGN_TAG default)
 )
 # the app image CI publishes (private: needs `docker login ghcr.io` first, RUNBOOK §5)
-images+=("$(vald EVSIU_IMAGE ghcr.io/evsiu/evsiu-cinema:main)")
+[ "$SKIP_APP" = 1 ] || images+=("$(vald EVSIU_IMAGE ghcr.io/evsiu/evsiu-cinema:main)")
 missing=0
 for img in "${images[@]}"; do
   if [ "$DRY_RUN" = 1 ]; then echo "    $img"; continue; fi

@@ -21,7 +21,8 @@ itself: the app shows your server's own pages, so every server update reaches th
    npx --prefix clients/webos ares-install --device tv com.evsiu.cinema_<version>_all.ipk
    npx --prefix clients/webos ares-launch --device tv com.evsiu.cinema
    ```
-4. On the TV, type your server's address and press **OK**, then pick your profile.
+4. On the TV, type the address the installer printed, with its port (e.g. `http://192.168.1.50:8095`), press **OK** and pick
+   your profile.
 
 To change server later: **Settings › Server address**.
 

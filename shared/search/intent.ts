@@ -130,7 +130,10 @@ interface Combo { names: string[]; origin?: string; genres?: string[]; anyGenres
 /** scripted series of every kind: a K-drama is a Korean series (Reply 1988 is filed as a comedy), never a reality, talk or news show */
 const SCRIPTED = ['drama', 'comedy', 'crime', 'mystery', 'action', 'fantasy', 'scifi', 'history', 'war', 'family'];
 /** a regional drama: scripted, dramas first, never reality / talk / news (Running Man is filed Comedy + Reality) nor animation */
+// every scripted series, best known first: a K-drama is Reply 1988 (a comedy on TMDB) as much as Itaewon Class
 const SERIES_DRAMA = { anyGenres: SCRIPTED, notGenres: ['animation'], notTvGenres: [10764, 10767, 10763], leadGenre: 'drama', preferKind: 'show' as TitleKind };
+/** a romantic comedy is neither a cartoon nor an action, fantasy, sci-fi, war, crime, horror, thriller or family film (Shrek 2, The Mask) */
+const ROMCOM_NOT = ['animation', 'fantasy', 'scifi', 'war', 'action', 'thriller', 'crime', 'horror', 'family'];
 const DRAMA = (prefix: string[], origin: string, label: string): Combo => ({
   names: prefix.flatMap((p) => [`${p}drama`, `${p}dramas`, `${p} drama`, `${p} dramas`]), origin, ...SERIES_DRAMA, label,
 });
@@ -158,10 +161,12 @@ const COMBOS: Combo[] = [
 ];
 
 /** genres and TV-only genres under the names people type (beyond GENRES' own synonyms) */
-interface GenreWord { names: string[]; genres?: string[]; anyGenres?: string[]; tvGenres?: number[]; kind?: TitleKind; label?: string; leadKeyword?: string }
+interface GenreWord { names: string[]; genres?: string[]; anyGenres?: string[]; tvGenres?: number[]; notGenres?: string[]; kind?: TitleKind; preferKind?: TitleKind; label?: string; leadKeyword?: string }
 const GENRE_WORDS: GenreWord[] = [
-  { names: ['romcom', 'romcoms', 'rom com', 'rom coms', 'romantic comedy', 'romantic comedies'], genres: ['romance', 'comedy'], leadKeyword: 'romantic comedy' },
+  { names: ['romcom', 'romcoms', 'rom com', 'rom coms', 'romantic comedy', 'romantic comedies'], genres: ['romance', 'comedy'], notGenres: ROMCOM_NOT, preferKind: 'movie' },
   { names: ['dramedy', 'dramedies'], genres: ['drama', 'comedy'] },
+  // a musical is a story told in song (La La Land is Comedy / Drama / Romance on TMDB), not a film about music (Whiplash): TMDB's own tag leads
+  { names: ['musical', 'musicals', 'musical movies', 'musical films'], anyGenres: ['music', 'comedy', 'drama', 'romance', 'family', 'animation', 'fantasy'], leadKeyword: 'musical', label: 'Musicals' },
   { names: ['sitcom', 'sitcoms'], genres: ['comedy'], kind: 'show' },
   { names: ['reality', 'reality tv', 'reality show', 'reality shows', 'reality series'], tvGenres: [10764], kind: 'show', label: 'Reality' },
   { names: ['soap', 'soaps', 'soap opera', 'soap operas'], tvGenres: [10766], kind: 'show', label: 'Soap' },
@@ -220,6 +225,8 @@ function phrases(): Phrase[] {
           for (const x of g.tvGenres ?? []) if (!i.tvGenres.includes(x)) i.tvGenres.push(x);
           if (g.kind && !i.kind) i.kind = g.kind;
           if (g.leadKeyword) i.leadKeyword = g.leadKeyword;
+          if (g.notGenres) i.notGenres = [...new Set([...(i.notGenres ?? []), ...g.notGenres])];
+          if (g.preferKind && !i.preferKind) i.preferKind = g.preferKind;
           i.labels.push(g.label ?? (g.genres ?? []).map((x) => genreById(x)?.name ?? x).join(' '));
         },
       });

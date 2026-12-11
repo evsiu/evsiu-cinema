@@ -170,6 +170,14 @@ export function seed(env: EnvFile, appdataDir: string, opts: { savePath: string;
       writeFileSync(file, `# written once by evsiu-setup seed (deploy/setup/src/services/altmount.ts); AltMount owns it from now on\n${toYaml(altmountConfig(desired, env))}\n`, { mode: 0o600 });
       chownTo(env, [dirname(file), file]);
       res.wrote.push(file);
+    } else {
+      // configs written before allowed_origins was seeded make AltMount panic at start (CORS "*" + credentials): add it
+      const text = readFileSync(file, 'utf8');
+      const fixed = addAltmountOrigins(text);
+      if (fixed !== text) {
+        writeFileSync(file, fixed, { mode: 0o600 });
+        res.wrote.push(file);
+      }
     }
   }
 
@@ -193,4 +201,14 @@ export function seed(env: EnvFile, appdataDir: string, opts: { savePath: string;
   for (const n of res.notes) out(`  ! ${n}`);
   if (!res.generated.length && !res.wrote.length) out('  = nothing to seed: every secret is set and qBittorrent.conf matches');
   return res;
+}
+
+/** Adds api.allowed_origins to an AltMount config.yaml that has an `api:` block without it (else returns it unchanged). */
+export function addAltmountOrigins(text: string): string {
+  if (/^\s+allowed_origins:/m.test(text)) return text;
+  const m = /^api:[ \t]*\r?\n([ \t]+)\S/m.exec(text);
+  if (!m) return text;
+  const pad = m[1]!;
+  const at = m.index + m[0].length - 1 - pad.length;
+  return `${text.slice(0, at)}${pad}allowed_origins:\n${pad}  - "http://localhost:3000"\n${text.slice(at)}`;
 }

@@ -75,7 +75,8 @@ export async function runSetupTest(group: string, get: Get, fetchImpl: typeof fe
     case 'jellyfin': {
       if (!get('JELLYFIN_URL')) return { ok: false, detail: 'Add the address' };
       if (!get('JELLYFIN_API_KEY')) return { ok: false, detail: 'Add the key' };
-      return simple(fetchImpl, get('JELLYFIN_URL'), '/System/Info', { 'X-Emby-Token': get('JELLYFIN_API_KEY')! }, 'Connected');
+      // the Authorization header, not X-Emby-Token: a new Jellyfin (EnableLegacyAuthorization false) refuses the old headers
+      return simple(fetchImpl, get('JELLYFIN_URL'), '/System/Info', { Authorization: `MediaBrowser Token="${get('JELLYFIN_API_KEY')!}"` }, 'Connected');
     }
     case 'seerr': {
       if (!get('SEERR_URL')) return { ok: false, detail: 'Add the address' };
@@ -118,7 +119,13 @@ export async function runSetupTest(group: string, get: Get, fetchImpl: typeof fe
     case 'altmount': {
       const missing = need('ALTMOUNT_URL', 'ALTMOUNT_API_KEY');
       if (missing) return { ok: false, detail: missing === 'ALTMOUNT_URL' ? 'Add the address' : 'Add the key' };
-      return simple(fetchImpl, get('ALTMOUNT_URL'), '/api/health?limit=1', { 'X-API-Key': get('ALTMOUNT_API_KEY')!, Authorization: `Bearer ${get('ALTMOUNT_API_KEY')!}` }, 'Connected');
+      // its SABnzbd API: the one route where upstream AltMount takes the API key (/api/* wants a signed-in user)
+      const r = await call(fetchImpl, get('ALTMOUNT_URL')!, `/sabnzbd/api?mode=queue&output=json&apikey=${encodeURIComponent(get('ALTMOUNT_API_KEY')!)}`, {});
+      if (!(r instanceof Response)) return r;
+      if (!r.ok) return words(r.status);
+      const j = (await r.json().catch(() => null)) as { status?: boolean; error?: string } | null;
+      if (!j) return { ok: false, detail: 'Not this service at that address' };
+      return j.status === false ? { ok: false, detail: /key/i.test(j.error ?? '') ? 'Wrong key' : (j.error ?? 'Refused').slice(0, 80) } : { ok: true, detail: 'Connected' };
     }
     case 'usenet': {
       const env: NodeJS.ProcessEnv = { NNTP_HOST: get('NNTP_HOST'), NNTP_PORT: get('NNTP_PORT'), NNTP_USER: get('NNTP_USER'), NNTP_PASS: get('NNTP_PASS'), NNTP_TLS: get('NNTP_TLS') ?? 'on', NNTP_RETRIES: '0', NNTP_PROBE_CONNS: '1' };

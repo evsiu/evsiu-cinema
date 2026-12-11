@@ -18,6 +18,14 @@ env:
   NODE_VERSION: "22"
 
 jobs:
+  image-pins:
+    # every pinned image tag must exist: a friend's first install pulls all of them (v0.18.0 shipped a Jellyfin tag that didn't)
+    name: Pinned image tags exist
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - run: bash deploy/check-tags.sh --env deploy/.env.example --skip-app
   test:
     name: Typecheck · unit/contract · compat lint
     runs-on: ubuntu-24.04

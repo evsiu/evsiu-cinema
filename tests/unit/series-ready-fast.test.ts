@@ -1,13 +1,17 @@
 // A brand-new show's first episode: Jellyfin creates the series seconds after the scan, but the TMDB index (rebuilt about once a minute)
 // does not know it yet. fastSeriesLookup finds the series by name (throttled), and episodeStatus / the targeted import look use it.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+afterEach(() => vi.useRealTimers());
 import { LiveCatalog } from '../../server/src/catalog/catalog';
 
 function world(seriesListed: boolean) {
-  const calls = { search: 0, index: 0, names: [] as string[] };
+  const calls = { search: 0, index: 0, full: 0, names: [] as string[] };
   let added: [string, string] | undefined;
   const self = {
     seriesProbeAt: new Map<number, number>(),
+    seriesMissSince: new Map<number, number>(),
+    fullScanFallback: () => void calls.full++,
     movieReadyGapMs: 3000,
     seerrDetails: async () => ({ id: 95396, name: 'Severance', originalName: 'Severance', firstAirDate: '2022-02-17' }),
     jf: { findByNameYear: async (_t: string, _u: string, name: string, y: number | undefined, kind: string, id: number) => (calls.search++, calls.names.push(`${name}|${y}|${kind}|${id}`), seriesListed ? { Id: 'jf-sev' } : undefined) },
@@ -33,5 +37,17 @@ describe('new show Ready fast path', () => {
     const w = world(false);
     for (let i = 0; i < 10; i++) expect(await w.look()).toBeUndefined();
     expect(w.calls.search).toBe(1); // name and originalName are the same: one search
+  });
+
+  it('a show still not listed 45 s after the first look asks for one whole-server scan (fresh install, empty library)', async () => {
+    vi.useFakeTimers();
+    const w = world(false);
+    await w.look();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await w.look();
+    expect(w.calls.full).toBe(0);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await w.look();
+    expect(w.calls.full).toBe(1);
   });
 });

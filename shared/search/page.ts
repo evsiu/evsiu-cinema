@@ -62,9 +62,16 @@ export interface PageInput {
   kids?: boolean;
   isNatural?: boolean;
   /** titles named exactly what was typed: first, ahead of the library's looser matches ("war dogs" is War Dogs before a war film on the NAS) */
+  /** the order earlier pages of this query showed (id -> position): a later page keeps it, so a title found later never pushes one ahead of
+   *  what was already shown (it repeated on the next page and another was never shown) */
+  shown?: Map<string, number>;
   frontIds?: Set<string>;
   /** a second tier right after them: titles that carry the words in their name */
   front2?: Set<string>;
+  /** keep the hits' own order (best known first) inside the front sets, not this week's popularity */
+  frontByScore?: boolean;
+  /** one order for library and obtainable titles alike (by score), not the library's first */
+  mixed?: boolean;
 }
 
 export function buildSearchPage(i: PageInput): SearchPage {
@@ -94,13 +101,21 @@ export function buildSearchPage(i: PageInput): SearchPage {
   const want = q.where ?? 'all';
   const part1 = want === 'ondemand' ? [] : sorted(libF.filter(kindOk));
   const part2 = want === 'nas' ? [] : sorted(remF.filter(kindOk));
-  let all = [...part1, ...part2];
+  // a service's catalogue ("netflix"): best first, wherever the title is (the library's copies are not ahead of Stranger Things)
+  // (sortHits keeps a relevance list as given, so the merged list is put in score order here: it was library-first before)
+  const byScore = (xs: Hit[]) => xs.map((h, k) => ({ h, k })).sort((a, b) => b.h.score - a.h.score || a.k - b.k).map((x) => x.h);
+  let all = i.mixed ? ((q.sort ?? 'relevance') === 'relevance' ? byScore([...part1, ...part2]) : sorted([...part1, ...part2])) : [...part1, ...part2];
   if ((q.sort ?? 'relevance') === 'relevance') {
     for (const ids of [i.front2, i.frontIds]) {
       if (!ids?.size) continue;
-      const front = all.filter((h) => ids.has(h.doc.id)).sort((a, b) => Number(b.doc.library) - Number(a.doc.library) || (b.doc.popularity ?? 0) - (a.doc.popularity ?? 0));
+      const front = all.filter((h) => ids.has(h.doc.id)).sort((a, b) => Number(b.doc.library) - Number(a.doc.library) || (i.frontByScore ? 0 : (b.doc.popularity ?? 0) - (a.doc.popularity ?? 0)));
       if (front.length) all = [...front, ...all.filter((h) => !ids.has(h.doc.id))];
     }
+  }
+  if (i.shown) {
+    const seen = i.shown;
+    all = all.map((h, k) => ({ h, k })).sort((a, b) => (seen.get(a.h.doc.id) ?? Infinity) - (seen.get(b.h.doc.id) ?? Infinity) || a.k - b.k).map((x) => x.h);
+    for (const h of all) if (!seen.has(h.doc.id)) seen.set(h.doc.id, seen.size);
   }
   const slice = all.slice((page - 1) * pageSize, page * pageSize);
   const more = i.upstreamMore && want !== 'nas';
