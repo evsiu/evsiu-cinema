@@ -10,6 +10,7 @@
 set -euo pipefail
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
 W=${1:-$(mktemp -d /tmp/evsiu-upd-e2e.XXXXXX)}
+mkdir -p "$W"
 W=$(cd "$W" && pwd)
 REPO=evsiu-updates-e2e/nonexistent-$RANDOM   # nobody's image on ghcr: the pull is refused like a private image without a key
 PORT=${API_PORT:-18765}
