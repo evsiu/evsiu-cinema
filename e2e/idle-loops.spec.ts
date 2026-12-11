@@ -1,8 +1,9 @@
 // 11 Dec 2026 performance pass: decorative loops rest while nobody uses the app, and a short page wait shows no loader.
 import { expect, test, type Page } from '@playwright/test';
+import { pretendDesktop } from './support/desktop';
 
 async function signIn(page: Page) {
-  await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 16 }));
+  await pretendDesktop(page, 16); // the loops run only on the full tier (CI Chromium draws in software and reads as low-end)
   await page.goto('/profiles?mockSpeed=6&layout=web&glass=full&fx=full');
   await page.evaluate(() => localStorage.clear());
   await page.goto('/profiles?mockSpeed=6&layout=web&glass=full&fx=full');
