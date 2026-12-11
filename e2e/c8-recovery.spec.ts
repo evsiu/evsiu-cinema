@@ -96,3 +96,21 @@ test('picture frozen while the sound plays on (decoded frames stand still) → r
   expect(Math.abs((await t(page)) - at)).toBeLessThan(6);
   expect((await sessionId(page)).playSessionId).toBe(first);
 });
+
+test('resume far into a film: a slow first frame is not "no picture" (no restart loop)', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/play/m-glasshouse?restart=1');
+  await expect.poll(() => t(page), { timeout: 30_000 }).toBeGreaterThan(1);
+  const first = (await sessionId(page)).playSessionId;
+  // the decoder has not shown a frame yet (a 4K stream's first frame takes a moment) while the clock already runs, far from 0:00
+  await page.evaluate(() => {
+    const v = ((window as unknown as W).__evsiuPlayer as { video: HTMLVideoElement }).video;
+    v.getVideoPlaybackQuality = () => ({ totalVideoFrames: 0, droppedVideoFrames: 0, corruptedVideoFrames: 0, creationTime: performance.now() }) as VideoPlaybackQuality;
+    v.currentTime = Math.min(20, Math.max(8, v.duration - 8));
+  });
+  await page.waitForTimeout(3500);
+  expect((await log(page)).filter((x) => x.startsWith('resession'))).toEqual([]);
+  expect((await sessionId(page)).playSessionId).toBe(first);
+  // a picture that really never comes is still caught, 6 s of this session's clock after the jump
+  await expect.poll(async () => (await log(page)).filter((x) => x.startsWith('resession')), { timeout: 15_000 }).toEqual(['resession:unsupported']);
+});

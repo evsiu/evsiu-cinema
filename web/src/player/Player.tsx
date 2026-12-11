@@ -1177,6 +1177,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const v = video.current!;
     let destroyed = false;
     noPicture.current = false;
+    picClockFrom.current = null;
+    picClockLast.current = null;
     reachedStart.current = false;
     knownPos.current = session.startSec;
     let detachHls: (() => void) | undefined;
@@ -1357,6 +1359,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const silentSamples = useRef(0);
   const silentSampleT = useRef(0);
   const healthySince = useRef<number | null>(null);
+  /** where this session's clock stood when it first had data: the no-picture check counts its 6 s from here */
+  const picClockFrom = useRef<number | null>(null);
+  const picClockLast = useRef<number | null>(null);
   const frozen = useRef({ frames: -1, t: 0 });
   const frozenFixAt = useRef(0);
   const frozenFixes = useRef(0);
@@ -1376,7 +1381,15 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       }
       // sound but no picture (a black screen): the clock runs, yet the decoder has produced no frame / no video size.
       // Logged once per session with what hls.js knows, so the cause is in the server log; then one fresh session.
-      if (!noPicture.current && v.currentTime > 6 && !v.paused && (v.videoWidth === 0 || (v.getVideoPlaybackQuality?.().totalVideoFrames ?? 1) === 0)) {
+      // 6 s of THIS session's clock, not 6 s into the film: a resume at 43:35 used to fire on the first tick, before the first 4K frame
+      // was decoded, so every new session restarted itself (play, pause, play... six times, then gave up)
+      // a jump (seek, resume, recovery re-seek) starts the count again: the first frame after it may take a moment too
+      const jumped = picClockLast.current !== null && Math.abs(v.currentTime - picClockLast.current) > 3;
+      picClockLast.current = v.currentTime;
+      if (v.seeking || jumped) picClockFrom.current = null;
+      else if (picClockFrom.current === null && v.readyState >= 2) picClockFrom.current = v.currentTime;
+      const ranSec = picClockFrom.current === null ? 0 : v.currentTime - picClockFrom.current;
+      if (!noPicture.current && ranSec > 6 && !v.paused && (v.videoWidth === 0 || (v.getVideoPlaybackQuality?.().totalVideoFrames ?? 1) === 0)) {
         noPicture.current = true;
         const hh = hls.current as unknown as { levels?: { width?: number; height?: number; videoCodec?: string; audioCodec?: string }[]; currentLevel?: number } | null;
         breadcrumb('no-picture', { t: v.currentTime, w: v.videoWidth, h: v.videoHeight, frames: v.getVideoPlaybackQuality?.().totalVideoFrames, level: hh?.levels?.[hh.currentLevel ?? 0], engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
@@ -1409,7 +1422,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (v.muted || v.volume === 0) silentSamples.current = 0;
       // picture and clock run but the decoder has produced no audio at all (a device that claims Dolby support and plays silence):
       // once per session, remember it for this device and start a new session that carries AAC instead
-      if (!noAudio.current && !silentRetried.has(session.itemId) && v.currentTime > 8 && !v.paused && v.readyState >= 3 && !v.muted && v.volume > 0) {
+      if (!noAudio.current && !silentRetried.has(session.itemId) && ranSec > 8 && !v.paused && v.readyState >= 3 && !v.muted && v.volume > 0) {
         const decoded = (v as HTMLVideoElement & { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount;
         // one 8 s sample is not proof (a seek, a slow start, an audio-track switch): need two silent checks in a row, ≥ 8 s of playback apart
         if (decoded !== 0) silentSamples.current = 0;

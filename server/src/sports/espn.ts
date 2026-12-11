@@ -5,7 +5,7 @@
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
 import { drawPrice, parseEspnOdds, parseEspnWinProb } from './odds';
-import { leagueById, LIVE_MAX_STALE_MS, LIVE_TTL_MS, hasTable, rankingColumns, rankingKind, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type ScoreTrack, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../../shared/sports';
+import { LEAGUES, leagueById, LIVE_MAX_STALE_MS, LIVE_TTL_MS, hasTable, rankingColumns, rankingKind, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type ScoreTrack, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportClip, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../../shared/sports';
 import type { StandingRow } from '../../../shared/sports';
 import { SwrCache as SwrCacheCtor, type SwrCache } from '../../../shared/swr';
 import { gameModels } from './models/game';
@@ -17,6 +17,7 @@ import { DiskCache, politeFetch, RateLimiter, TTL_CLASS, UpstreamError } from '.
 import type { HealthBook } from './source-health';
 import type { GameModels, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth } from '../../../shared/sports-data';
 import { arr, str, espnCdn, type J } from './json-read';
+import { clipFromRecord, footageCandidates, settledClips } from './clips';
 import { espnDir } from './portraits';
 import { percentileRank, rankOf } from '../../../shared/percentile';
 import { RUGBY_ELO, RUGBY_ELO_LEAGUES, rugbyResultsFrom, SOCCER_ELO, SOCCER_ELO_LEAGUES, soccerResultsFrom, type RugbyResult, type SoccerResult } from './models/elo';
@@ -834,6 +835,38 @@ export class EspnSports {
     const l = leagueById(leagueId);
     if (!l) return [];
     return this.cache.get(`sports:news:${l.id}`, 600_000, async () => normalizeNews(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/news?limit=12`)));
+  }
+  /** a league's own game-footage clips (newest first, at most 4), from its news feed's Media items; 30 min cache, nothing stored */
+  async ownClips(leagueId: string): Promise<SportClip[]> {
+    const l = leagueById(leagueId);
+    if (!l) return [];
+    return this.cache.get(`sports:clips:${l.id}`, 1_800_000, async () => {
+      const cands = footageCandidates(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/news?limit=100`), 6);
+      const out: SportClip[] = [];
+      for (const c of cands) {
+        if (out.length >= 4) break;
+        const rec = await this.json(`https://content.core.api.espn.com/v1/video/clips/${c.id}`).catch(() => null);
+        const clip = rec && clipFromRecord(rec, l.id, c.published);
+        if (clip) out.push(clip);
+      }
+      return out.sort((x, y) => Date.parse(y.published) - Date.parse(x.published));
+    });
+  }
+  /**
+   * The clips for a league row. A league with no footage of its own borrows its sport's (WNBA in the off-season → NBA, college hoops, …): the panel
+   * shows the sport, not a particular game. `settled` (scores hidden) keeps only clips at least a day old.
+   */
+  async clips(leagueId: string, settled: boolean): Promise<SportClip[]> {
+    const l = leagueById(leagueId);
+    if (!l) return [];
+    const pick = (c: SportClip[]) => (settled ? settledClips(c, this.now()) : c);
+    const own = pick(await this.ownClips(l.id).catch(() => []));
+    if (own.length) return own;
+    for (const s of LEAGUES.filter((x) => x.sport === l.sport && x.id !== l.id)) {
+      const c = pick(await this.ownClips(s.id).catch(() => []));
+      if (c.length) return c;
+    }
+    return [];
   }
 }
 
