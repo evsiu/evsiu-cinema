@@ -110,7 +110,9 @@ sleep 14
 for n in 1 2 3; do adb exec-out screencap > "$OUT/hero-$n.raw" 2>/dev/null; sleep 1.2; done
 shot 4b-home-preview
 note "home banner while the preview plays: $(python3 "$(dirname "$0")/hero-look.py" "$OUT"/hero-1.raw "$OUT"/hero-2.raw "$OUT"/hero-3.raw 2>&1)"
-note "surface layers: $(adb shell dumpsys SurfaceFlinger --list 2>/dev/null | tr -d '\r' | grep -iE 'SurfaceView|evsiu' | tr '\n' '|' | cut -c1-500)"
+note "surface layers: $(adb shell dumpsys SurfaceFlinger --list 2>/dev/null | tr -d '\r' | grep -iE 'SurfaceView|TextureView' | tr '\n' '|' | cut -c1-400)"
+note "preview log: $(adb logcat -d -s EvsiuPv:I 2>/dev/null | tr -d '\r' | grep EvsiuPv | tail -6 | sed -E 's/^.*EvsiuPv *: //' | tr '\n' '|' | cut -c1-900)"
+note "server previews: $(curl -fs http://127.0.0.1:4319/__fake/previews 2>/dev/null | cut -c1-500)"
 adb shell dumpsys SurfaceFlinger > "$OUT/surfaceflinger.txt" 2>/dev/null || true
 note "composition: $(grep -E 'SurfaceView|MainActivity' "$OUT/surfaceflinger.txt" | grep -iE 'CLIENT|DEVICE|composition|z=' | head -8 | tr -d '\r' | tr '\n' '|' | cut -c1-700)"
 # the same banner drawn on a TextureView (inside the view tree): the page reloads to Home and starts a new preview
@@ -119,6 +121,7 @@ sleep 16
 for n in 1 2 3; do adb exec-out screencap > "$OUT/heroT-$n.raw" 2>/dev/null; sleep 1.2; done
 shot 4c-home-preview-texture
 note "home banner, TextureView preview: $(python3 "$(dirname "$0")/hero-look.py" "$OUT"/heroT-1.raw "$OUT"/heroT-2.raw "$OUT"/heroT-3.raw 2>&1)"
+note "preview log (texture): $(adb logcat -d -s EvsiuPv:I 2>/dev/null | tr -d '\r' | grep EvsiuPv | tail -6 | sed -E 's/^.*EvsiuPv *: //' | tr '\n' '|' | cut -c1-900)"
 adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity --es pv_view surface > /dev/null
 sleep 6
 for k in 20 20 22 22 22 19; do adb shell input keyevent $k; sleep 0.7; done

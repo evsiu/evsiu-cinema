@@ -127,6 +127,7 @@ class PreviewLayer(private val activity: Activity, private val host: FrameLayout
     private fun start(url: String, startMs: Long) {
         stats = Stats()
         stats.view = if (texture) "texture" else "surface"
+        android.util.Log.i("EvsiuPv", "start ${stats.view} $url")
         val sv: View = if (texture) TextureView(activity) else SurfaceView(activity)
         sv.isFocusable = false
         host.addView(sv, FrameLayout.LayoutParams(1, 1))
@@ -219,6 +220,7 @@ class PreviewLayer(private val activity: Activity, private val host: FrameLayout
         lp.leftMargin = (bx + bw / 2f - cx).toInt()
         lp.topMargin = (by + bh / 2f - cy).toInt()
         sv.layoutParams = lp
+        android.util.Log.i("EvsiuPv", "layout host=${W.toInt()}x${H.toInt()} box=${rect.joinToString()} video=${video.width}x${video.height} view=${lp.width}x${lp.height}@${lp.leftMargin},${lp.topMargin}")
     }
 
     private fun rampTo(target: Float, ms: Long) {

@@ -1,5 +1,5 @@
 // The text shade follows the picture (art/heroShade.ts): once the backdrop picture has decoded, the part of it under the copy is read once,
-// when the page is idle, and --hero-shade is set on the host (one style write per picture; the CSS fades the shade to it). Used by the Home /
+// as soon as it has decoded (before it fades in), and --hero-shade is set on the host (one style write per picture; the CSS fades the shade to it). Used by the Home /
 // Movies / Shows hero (per slide) and the show / movie page backdrop.
 import { useEffect, type RefObject } from 'react';
 import { measureShade } from '../art/heroShade';
@@ -10,8 +10,6 @@ export function useArtShade(host: RefObject<HTMLElement | null>, imgSel: string,
     const img = el?.querySelector<HTMLImageElement>(imgSel);
     if (!el || !img) return;
     let off = false;
-    let tm: ReturnType<typeof setTimeout> | undefined;
-    const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     const measure = () => {
       if (off) return;
       const c = copy();
@@ -30,17 +28,19 @@ export function useArtShade(host: RefObject<HTMLElement | null>, imgSel: string,
       if (v !== undefined) el.style.setProperty('--hero-shade', String(v));
       else el.style.removeProperty('--hero-shade');
     };
-    const later = () => {
+    // measured the moment the picture has decoded, before it fades in: a shade that changed a second after the picture showed read as a
+    // dark filter coming back over the banner (Edison, 11 Dec 2026, every device). The 32x20 read costs a few ms, once per picture (cached).
+    const now = () => {
       if (off) return;
-      // after the crossfade has started, and off the frame that shows the new picture
-      tm = setTimeout(() => (ric ? ric(measure, { timeout: 1500 }) : measure()), 120);
+      const d = (img as HTMLImageElement & { decode?: () => Promise<void> }).decode;
+      if (d) void d.call(img).then(measure, measure);
+      else measure();
     };
-    if (img.complete && img.naturalWidth > 0) later();
-    img.addEventListener('load', later);
+    if (img.complete && img.naturalWidth > 0) measure();
+    img.addEventListener('load', now);
     return () => {
       off = true;
-      clearTimeout(tm);
-      img.removeEventListener('load', later);
+      img.removeEventListener('load', now);
     };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 }

@@ -242,6 +242,7 @@ class MainActivity : TvActivity() {
     /** native preview event → web app (`window.__evsiuPreviewEvent`); the page is see-through only while a preview plays */
     private fun previewEvent(json: String) {
         if (!::web.isInitialized) return
+        android.util.Log.i("EvsiuPv", json.take(400))
         if (json.contains("\"frame\"")) web.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         else web.setBackgroundColor(getColor(R.color.bg))
         val lit = Json.stringify(json)
