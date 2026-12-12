@@ -475,10 +475,15 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
   const replay = SportsReplay.fromEnv(env, {
     fetchImpl: d.fetchImpl,
     scan: (deep, path) => (deep ? catalog.jf.scanAllLibraries() : path ? catalog.jf.refreshSportsFolder(path) : catalog.jf.refreshSportsLibraries().then(() => undefined)),
-    // an early search (the game page is open) is paid like resolve-ahead: it yields to people pressing Play and stops near the daily cap
+    // an early search (the game page is open) is paid like resolve-ahead and stops near the daily cap. Someone is looking at this
+    // game right now, so it does not yield to other activity (the healer marks every search as activity, which turned off every
+    // early search in the 12 Dec live test): a yield is paid from the person's own share instead. The hourly cap still holds.
     spendAhead: (n) => {
-      for (let i = 0; i < n; i++) if (!sharedIndexerBudget().take('resolve').ok) return false;
-      return true;
+      const b = sharedIndexerBudget();
+      const r = b.take('resolve', n);
+      if (r.ok) return true;
+      if (r.reason === 'yield') return b.take('user', n).ok;
+      return false;
     },
     aheadPerHour: Number(env.SPORTS_REPLAY_AHEAD_PER_HOUR ?? 12) || 0,
     log: (m) => app.log.info(m),
