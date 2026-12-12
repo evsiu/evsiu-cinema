@@ -11,6 +11,7 @@
 #   --yes            take the defaults / the values already in .env, ask nothing
 #   --rollback       go back to the version that ran before the last update
 #   --uninstall      stop and remove the containers (your files stay)
+#   --tailscale      set up watching away from home (Tailscale) on an existing install
 # Never prints a secret. Everything private stays in deploy/home/.env (mode 600) and the data folder.
 #
 # Private repository (you were invited): your read-only GitHub key goes in GITHUB_TOKEN, e.g.
@@ -27,13 +28,15 @@ for a in "$@"; do
     --yes|-y) YES=1 ;;
     --rollback) ACTION=rollback ;;
     --uninstall) ACTION=uninstall ;;
-    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --tailscale) ACTION=tailscale ;;
+    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option $a (try --help)" >&2; exit 2 ;;
   esac
 done
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 die() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 ask() { # ask VAR "Question" default [secret]
   local var=$1 q=$2 def=${3:-} secret=${4:-} cur
@@ -116,12 +119,57 @@ envset() { # replace or append KEY=value without printing it
 }
 dc() { docker compose --env-file "$ENVF" "$@"; }
 
+# ---------------------------------------------------------------- away from home (Tailscale, optional)
+# Tailscale on this computer (not in a container: it covers the whole server and survives app updates), signed in to the
+# owner's own account with a link (no keys to paste), and `tailscale serve`: a private https address that only the owner's
+# own signed-in devices reach. Never Funnel (that would put it on the internet). Status for Settings > Setup goes in
+# $DATA/config/evsiu/updater/away.json. Run on its own: install.sh --tailscale
+away_from_home() { # away_from_home [force]
+  local want=${AWAY_FROM_HOME:-$(envget AWAY_FROM_HOME)} port dns ip url st
+  if [ "${1:-}" = force ]; then want=yes
+  elif [ -z "$want" ] && [ "$YES" = 0 ] && [ -r /dev/tty ]; then
+    printf '\n  \033[1m%s\033[0m\n' "Away from home (optional): watch on your phone over 5G, a laptop, a hotel TV"
+    echo "    Uses Tailscale (free): a private network of your own devices. Nothing is opened to the internet."
+    read -r -p "  Set it up now? [y/N]: " ans < /dev/tty
+    case $ans in [yY]*) want=yes ;; *) want=no ;; esac
+  fi
+  envset AWAY_FROM_HOME "${want:-no}"
+  [ "$want" = yes ] || return 0
+  port=$(envget APP_PORT); port=${port:-8095}
+  st=$(envget EVSIU_DATA)/config/evsiu/updater
+  if ! command -v tailscale >/dev/null; then
+    if [ -e /usr/bin/midclt ] || [ -e /etc/synoinfo.conf ] || [ -e /etc/os-release.qnap ]; then
+      warn "On this NAS, Tailscale comes from its app store:"
+      echo "    1. Install Tailscale from the NAS's apps (TrueNAS: Apps > Discover; Synology: Package Center)"
+      echo "    2. Sign in to your Tailscale account there"
+      echo "    3. Run: sudo $HERE/install.sh --tailscale"
+      return 0
+    fi
+    echo "  Installing Tailscale…"
+    curl -fsSL https://tailscale.com/install.sh | sh >/dev/null 2>&1 || { warn "Couldn't install Tailscale: see https://tailscale.com/download/linux, then run: sudo $HERE/install.sh --tailscale"; return 0; }
+  fi
+  if ! tailscale status >/dev/null 2>&1; then
+    echo "  Sign in to Tailscale: open the link below (on your phone is fine) and log in to your own account."
+    tailscale up || { warn "Tailscale sign-in didn't finish. Run: sudo $HERE/install.sh --tailscale"; return 0; }
+  fi
+  ip=$(tailscale ip -4 2>/dev/null | head -1)
+  dns=$(tailscale status --json 2>/dev/null | sed -n 's/.*"DNSName": *"\([^"]*\)\.".*/\1/p' | head -1)
+  url=http://$ip:$port
+  # the https address needs "HTTPS certificates" on in the tailnet; when it is off, tailscale prints the link to turn it on
+  if [ -n "$dns" ] && timeout 60 tailscale serve --bg --https=443 "http://127.0.0.1:$port" >/dev/null 2>&1; then url=https://$dns
+  else warn "Private https address not set up (turn on HTTPS certificates at https://login.tailscale.com/admin/dns, then run: sudo $HERE/install.sh --tailscale). The plain address works meanwhile."; fi
+  mkdir -p "$st"
+  printf '{"url":"%s","ip":"%s","at":%s}\n' "$url" "$ip" "$(date +%s)000" > "$st/away.json"
+  ok "Away from home: $url"
+  echo "    On your phone or laptop: install the Tailscale app, sign in to the same account, then open that address."
+}
+
 case $ACTION in
+  tailscale) away_from_home force; exit 0 ;;
   rollback) dc exec -T updater sh "$HERE/updater.sh" rollback; exit $? ;;
   uninstall) dc --profile setup down; echo "Stopped. Your files are still in $(envget EVSIU_DATA)."; exit 0 ;;
 esac
 
-warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 
 # ports the stack publishes (Jellyfin, Seerr, Radarr ×2, Sonarr ×2, Prowlarr, AltMount, the app). A port already used by
 # something else on this computer would stop that service starting, so say which one now, not as a container error later.
@@ -432,6 +480,8 @@ dc restart jellyfin >/dev/null
 dc up -d app >/dev/null
 for _ in $(seq 1 36); do [ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema 2>/dev/null)" = healthy ] && break; sleep 5; done
 report_health
+
+away_from_home
 
 ip=$(hostname -I 2>/dev/null | awk '{print $1}')
 port=$(envget APP_PORT)

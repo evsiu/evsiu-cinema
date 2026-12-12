@@ -157,6 +157,27 @@ describe('Setup page: automatic updates switch', () => {
   });
 });
 
+describe('Setup page: away from home and steps', () => {
+  it('shows the away address install.sh --tailscale left, and refuses anything else in that file', async () => {
+    const upd = join(dir, 'updater');
+    mkdirSync(upd, { recursive: true });
+    const get = async () => (await app.inject({ method: 'GET', url: SETUP_API.setup, headers: H(admin) })).json() as { away?: { url?: string; ip?: string }; groups: Array<{ id: string; steps?: string[] }> };
+    expect((await get()).away).toBeUndefined();
+    writeFileSync(join(upd, 'away.json'), JSON.stringify({ url: 'https://box.tail1234.ts.net', ip: '100.101.102.103', at: 1 }));
+    expect((await get()).away).toEqual({ url: 'https://box.tail1234.ts.net', ip: '100.101.102.103' });
+    writeFileSync(join(upd, 'away.json'), JSON.stringify({ url: 'javascript:alert(1)', ip: '10.0.0.1' }));
+    expect((await get()).away).toBeUndefined();
+    rmSync(join(upd, 'away.json'));
+  });
+  it('every service row carries short numbered steps', async () => {
+    const v = (await app.inject({ method: 'GET', url: SETUP_API.setup, headers: H(admin) })).json() as { groups: Array<{ id: string; steps?: string[] }> };
+    for (const g of v.groups) {
+      expect(g.steps?.length, g.id).toBeGreaterThan(0);
+      for (const st of g.steps!) expect(st.length, g.id).toBeLessThan(200);
+    }
+  });
+});
+
 describe('update available', () => {
   it('only a newer release counts', () => {
     expect(updateAvailable({ auto: true, present: true, current: 'v0.18.0', latest: 'v0.18.2' })).toBe('v0.18.2');
