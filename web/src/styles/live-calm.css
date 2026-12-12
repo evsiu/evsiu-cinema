@@ -144,3 +144,6 @@ html.layout-tv .lv2 .lv-lane, html.layout-tv .gpk-ch { font-size: max(var(--tv-l
   html:not(.layout-tv) .lv2 .lps-row { margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); scroll-padding-right: var(--gutter); }
   html:not(.layout-tv) .lv2 .lps-row > .lps-tile { flex: 0 0 15.25rem; }
 }
+/* re-streams that play only through a VPN (LiveChannel.vpn): a quiet tag, amber when no VPN is on */
+.guide2-ch .ch-vpn { flex: none; margin-left: 0.15rem; padding: 0.05rem 0.3rem; border-radius: 0.3rem; font-size: 0.6rem; font-weight: 500; letter-spacing: 0.04em; line-height: 1.3; background: rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.78); }
+.guide2-ch .ch-vpn.off { background: rgba(255, 170, 60, 0.2); color: #ffcf8a; }

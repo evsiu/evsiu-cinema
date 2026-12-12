@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { measureStream, parseMaster, rankStreams, streamScore } from '../../server/src/live/streamrank';
+import { dominatedRungs, measureStream, parseMaster, pruneDominated, rankStreams, streamScore, usableVariants } from '../../server/src/live/streamrank';
+import { pickStartVariant } from '../../server/src/live/livestart';
 
 const seg = (n: number) => new Uint8Array(n);
 function fakeFetch(map: Record<string, { body: string | Uint8Array; delay?: number }>): typeof fetch {
@@ -15,7 +16,7 @@ const media = (n: number, dur = 6) => `#EXTM3U\n#EXT-X-TARGETDURATION:${dur}\n${
 describe('stream ranking', () => {
   it('parses a master playlist', () => {
     const v = parseMaster('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=1280x720,CODECS="hvc1.2.2.L120,mp4a.40.2"\nv/a.m3u8\n', 'https://x.test/m/index.m3u8');
-    expect(v).toEqual([{ url: 'https://x.test/m/v/a.m3u8', bw: 1500000, hevc: true, height: 720 }]);
+    expect(v).toEqual([{ url: 'https://x.test/m/v/a.m3u8', bw: 1500000, hevc: true, height: 720, fps: 0 }]);
   });
   it('measures the real bitrate of a segment, not the advertised one', async () => {
     const f = fakeFetch({
@@ -147,5 +148,46 @@ describe('transient failures do not pin a worse source', () => {
     await rankStreams([['https://z.test/a', 'https://z.test/b']], spy, { cache, now: () => t0 });
     expect(seen.some((u) => u === 'https://z.test/a')).toBe(true);
     expect(seen.some((u) => u === 'https://z.test/b')).toBe(false);
+  });
+});
+
+describe('dominated rungs (a smaller picture claiming more bandwidth than a taller one)', () => {
+  // Love Pets, 12 Dec 2026: the 480p rung claims 11.5 Mbit/s beside 1080p at 4.7, so every bandwidth-ranked pick played 480p
+  const lovePets = [
+    '#EXTM3U',
+    '#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2",FRAME-RATE=25',
+    '360.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=11500000,RESOLUTION=854x480,CODECS="avc1.4d401f,mp4a.40.2",FRAME-RATE=25',
+    '480.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=2700000,RESOLUTION=1280x720,CODECS="avc1.4d401f,mp4a.40.2",FRAME-RATE=25',
+    '720.m3u8',
+    '#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=4500000,BANDWIDTH=4700000,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2",FRAME-RATE=25',
+    '1080.m3u8',
+  ].join('\n');
+  const base = 'https://cdn.example/ch/master.m3u8';
+  it('drops the 480p rung that out-claims 1080p, keeps the honest ladder', () => {
+    const out = pruneDominated(lovePets, base);
+    expect(out).not.toContain('480.m3u8');
+    expect(out).not.toContain('BANDWIDTH=11500000');
+    for (const r of ['360.m3u8', '720.m3u8', '1080.m3u8']) expect(out).toContain(r);
+    expect(usableVariants(lovePets, base).map((v) => v.height)).toEqual([360, 720, 1080]);
+  });
+  it('full screen starts on 1080p, not the 480p rung', () => {
+    expect(pickStartVariant(lovePets, base)?.url).toBe('https://cdn.example/ch/1080.m3u8');
+  });
+  it('a higher frame rate keeps a smaller rung (720p60 beside 1080p30 is a real choice), and codecs are compared only with their own kind', () => {
+    const vs = [
+      { bw: 6_900_000, height: 720, fps: 59.94, hevc: false },
+      { bw: 4_700_000, height: 1080, fps: 29.97, hevc: false },
+      { bw: 9_000_000, height: 1080, fps: 29.97, hevc: true },
+      { bw: 5_000_000, height: 2160, fps: 29.97, hevc: true },
+    ];
+    expect([...dominatedRungs(vs)]).toEqual([2]);
+  });
+  it('a media playlist and an honest master come back untouched', () => {
+    const media = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\na.ts\n';
+    expect(pruneDominated(media, base)).toBe(media);
+    const honest = lovePets.replace('BANDWIDTH=11500000', 'BANDWIDTH=1700000');
+    expect(pruneDominated(honest, base)).toBe(honest);
   });
 });

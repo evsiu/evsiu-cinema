@@ -925,6 +925,8 @@ export interface LiveChannel {
   hd?: boolean;
   /** a category (News, Sports, Movies …): from the iptv-org playlist's group, when the channel comes from it */
   group?: string;
+  /** a re-stream of a paid channel that plays only through a VPN: 'on' = the VPN is up, 'off' = none, so it won't play (Settings › Setup) */
+  vpn?: 'on' | 'off';
   programs: LiveProgram[];
 }
 

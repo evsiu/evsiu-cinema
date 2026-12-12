@@ -44,7 +44,7 @@ import { clientIp, inAny, networkOf, RateLimiter } from './security/ratelimit';
 import { ProfileAdmin, renderAvatarPng } from './catalog/profiles';
 import { GUEST_HEADER, GuestKeys, isGuest, listenGuestPort, PartyTickets, safePlayPath } from './security/guest';
 import { ChannelCheck } from './live/channelcheck';
-import { IptvOrg, iptvConfigFromEnv } from './live/iptvorg';
+import { IptvOrg, iptvConfigFromEnv, isRestream } from './live/iptvorg';
 import { EspnSports } from './sports/espn';
 import { F1Source } from './sports/f1';
 import { AdTracker } from './ads/adtrack';
@@ -96,15 +96,17 @@ import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
 import { registerPreviews, type PreviewService } from './playback/previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
-import { directHosts, egressFetch, splitFetch } from './live/egress';
+import { directHosts, egressFetch, restreamGuard, splitFetch, VpnCheck } from './live/egress';
+import { PlutoSession, plutoFetch, plutoIdOf } from './live/pluto';
 import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, trimMasterToTile, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './live/livestart';
+import { pruneDominated } from './live/streamrank';
 import { sportsOnlyGuide } from '../../shared/sports-timeline';
 import { linkLiveGame } from './live/livegame';
 import { DiskCache, RateLimiter as SportsRateLimiter } from './sports/sports-infra';
 import { HealthBook } from './sports/source-health';
 import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
-import { allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
+import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
@@ -193,7 +195,13 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : loggerOptions(process.env.LOG_LEVEL ?? 'info'), trustProxy: (addr: string) => inAny(addr, cfg.trustedProxies), forceCloseConnections: true, maxParamLength: 1024 });
   const fetchImpl = deps.fetchImpl ?? fetch;
   // third-party streaming hosts are reached only through the VPN proxy (EGRESS_PROXY); unset = direct (dev / tests)
-  const egress = egressFetch(deps.fetchImpl ? undefined : process.env.EGRESS_PROXY, fetchImpl);
+  const rawEgress = egressFetch(deps.fetchImpl ? undefined : process.env.EGRESS_PROXY, fetchImpl);
+  // Pluto TV channels sit in the lineup under our own address (server/src/live/pluto.ts); this fetch swaps it for Pluto's stitcher
+  let pluto: { session: PlutoSession; selfHost: string } | undefined;
+  // re-streams of paid channels (ESPN, the live CNN) are fetched only while a VPN is really up (server/src/live/egress.ts VpnCheck)
+  const vpnCheck = new VpnCheck({ configured: !deps.fetchImpl && !!(process.env.EGRESS_PROXY ?? '').trim() && process.env.EGRESS_PROXY !== 'off', viaVpn: rawEgress, direct: fetchImpl, log: (m) => app.log.info(m) });
+  // (tests inject their own fetch: no gate there)
+  const egress = plutoFetch(deps.fetchImpl ? rawEgress : restreamGuard(rawEgress, isRestream, () => vpnCheck.up()), () => pluto);
 
   // ---------- security review 2026-10 (server/src/security/hardening.ts) ----------
   // DNS rebinding: the API answers only for host names we know (IP literals, PUBLIC_URL, TUNNEL_HOSTS, *.ts.net,
@@ -350,6 +358,10 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       const org = new IptvOrg(iptvCfg, join(cfg.cacheDir, 'iptv'), loadSecret(cfg.cacheDir), egress, undefined, (m) => app.log.info(m), fetchImpl);
       iptv = org;
       catalog.liveDirect = (name) => org.urlFor(name);
+      org.vpnUp = () => vpnCheck.up();
+      catalog.liveVpn = { only: (name) => org.vpnOnly(name), up: () => vpnCheck.up(), ensure: (ms) => vpnCheck.ensure(ms), get version() { return vpnCheck.version; } };
+      app.addHook('onReady', async () => vpnCheck.start());
+      app.addHook('onClose', async () => vpnCheck.stop());
       catalog.liveBad = (name) => org.markBad(name);
       catalog.liveAvc = (name, budgetMs) => org.avcUrlFor(name, budgetMs);
       catalog.liveAlts = (name) => org.altsFor(name);
@@ -364,6 +376,17 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
         if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');
         return reply.header('content-type', 'application/xml; charset=utf-8').header('cache-control', 'no-store').send(org.guide() || '<tv/>');
       });
+      if (iptvCfg.pluto) {
+        // minted through the VPN like every stream request, so Pluto sees one address for the token and the streams
+        pluto = { session: new PlutoSession(rawEgress, join(cfg.cacheDir, 'iptv', 'pluto-client.json')), selfHost: new URL(iptvCfg.selfUrl).host.toLowerCase() };
+        allowPlutoSelf(pluto.selfHost);
+        // Jellyfin (recordings, its own players) follows the lineup address here: a redirect to the stitcher with the current token
+        app.get('/iptv/pluto/:file', async (req, reply) => {
+          const id = plutoIdOf(`/iptv/pluto/${(req.params as { file: string }).file}`);
+          if (!org.allows((req.query as { k?: string }).k) || !id || !pluto) return reply.code(404).send('not found');
+          try { return reply.header('cache-control', 'no-store').redirect(await pluto.session.stitchUrl(id), 302); } catch { return reply.code(502).send('Pluto TV unavailable'); }
+        });
+      }
       app.get('/iptv/logo/:id', async (req, reply) => {
         if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');
         const l = await org.logo((req.params as { id: string }).id);
@@ -377,6 +400,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
         const check = new ChannelCheck({ channels: () => org.channelStreams(), fetch: org.streamFetch(), file: join(cfg.cacheDir, 'iptv', 'channel-check.json'), log: (m) => app.log.info(m) });
         catalog.liveHidden = check;
         org.preferUrl = (name) => check.workingUrl(name);
+        org.retired = (name) => check.retired(name);
         org.checkSummary = () => check.summary();
         app.addHook('onReady', async () => check.start());
         app.addHook('onClose', async () => check.stop());
@@ -2204,7 +2228,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       }
       const finalUrl = upUrl || up.url || target.toString();
       // a tile preview's master is cut to the one tile rendition: a native-HLS player (Safari, Tizen, webOS) cannot cap its own level
-      const text = dropIncompleteTail(pt.livePreview ? trimMasterToTile(raw, finalUrl) : raw);
+      // a rung that is smaller than another yet claims more bandwidth goes first: every player ranks by bandwidth and would take it as the best
+      const clean = pruneDominated(raw, finalUrl);
+      const text = dropIncompleteTail(pt.livePreview ? trimMasterToTile(clean, finalUrl) : clean);
       let tagged = markAdSegments(text, finalUrl);
       if (tagged === text && adsWanted.has(req.params.tok)) tagged = await adTrack.mark(finalUrl.replace(/[?#].*$/, ''), text, finalUrl).catch(() => text);
       if (tagged === text && adsWanted.has(req.params.tok)) tagged = breakDetect.mark(finalUrl.replace(/[?#].*$/, ''), text, finalUrl);
