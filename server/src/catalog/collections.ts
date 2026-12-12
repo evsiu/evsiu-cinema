@@ -236,6 +236,8 @@ export class CollectionsService {
     netflix: async () => null,
     keyword: (name) => this.searchByName('keyword', name),
     company: (name) => this.searchByName('company', name),
+    // TMDB's own discover ORs companies and filters series by company; Seerr's takes one studio, films only
+    orCompanies: () => !!this.tmdb,
     seed: (s: Seed) =>
       this.cache.get(`col:seed:${s.kind}:${normTitle(s.title)}:${s.year}:${s.take}:${s.match ?? ''}`, COLLECTION_TTL.resolve, async (): Promise<SeedResult<SeerrMedia> | null> => {
         const hit = pickTitle(await this.search(s.title), s.kind, s.title, s.year);
@@ -349,7 +351,7 @@ export function registerCollectionRoutes<S>(app: FastifyInstance, catalog: Colle
  * happens in the global onSend hook like any other image URL. Which tiles a profile sees is decided by the client from
  * the same registry (Kids: family houses only) and every title behind a tile still goes through the BFF's rating check.
  */
-export function registerBrandRoutes(app: FastifyInstance, resolver?: { brandLogo(kind: 'company' | 'network', id: number, match: string): string | undefined; brandVerdict?(kind: 'company' | 'network', id: number): 'logo' | 'none' | 'unknown'; resolveBrands(list: { kind: 'company' | 'network'; id: number; match: string }[], ms?: number): Promise<void> }, artDir?: string): void {
+export function registerBrandRoutes(app: FastifyInstance, resolver?: { brandLogo(kind: 'company' | 'network', id: number, match: string): string | undefined; brandVerdict?(kind: 'company' | 'network', id: number): 'logo' | 'none' | 'unknown'; resolveBrands(list: { kind: 'company' | 'network'; id: number; match: string }[], ms?: number): Promise<void> }, artDir?: string, live?: () => Promise<{ retired: string[]; pending: string[] }>): void {
   app.get('/api/brands', async (_req, reply) => {
     const logos: Record<string, ImageRef> = {};
     // brands with no fixed logo file: their TMDB company / network mark (first call waits ≤1.5 s, then it is remembered)
@@ -366,8 +368,11 @@ export function registerBrandRoutes(app: FastifyInstance, resolver?: { brandLogo
     const backgrounds: Record<string, string> = {};
     if (artDir) for (const b of BRANDS) { const f = brandArtFile(artDir, b.id); if (f) backgrounds[b.id] = `/api/brandart/${b.id}`; }
     // an incomplete answer must not be cached for an hour (the browser would keep the lettering all that time)
+    // tiles that retired on their own (a service TMDB no longer lists, a studio with nothing left to show); unknown ones are pending
+    const tiles = live ? await live().catch(() => ({ retired: [] as string[], pending: BRANDS.map((b) => b.id) })) : { retired: [] as string[], pending: [] as string[] };
+    unresolved.push(...tiles.pending.filter((id) => !unresolved.includes(id)));
     reply.header('cache-control', unresolved.length ? 'private, no-store' : 'private, max-age=3600');
-    return { logos, backgrounds, ...(unresolved.length ? { pending: unresolved } : {}) };
+    return { logos, backgrounds, ...(tiles.retired.length ? { retired: tiles.retired } : {}), ...(unresolved.length ? { pending: unresolved } : {}) };
   });
   app.get<{ Params: { id: string } }>('/api/brandart/:id', async (req, reply) => {
     const f = artDir && BRANDS.some((b) => b.id === req.params.id) ? brandArtFile(artDir, req.params.id) : undefined;

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { imgUrl } from './imgUrl';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { readSceneTone, toneVars } from './seasonTone';
-import { brandById, seasonTiles, shelfBrands, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
+import { familyOf, seasonTiles, shelfBrands, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
 import type { BrandArt, ImageRef } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -187,7 +187,10 @@ export function BrandFamily({ brand }: { brand: BrandDef }) {
   const { profile } = useApp();
   const art = useBrandArt();
   const kids = !!profile?.isKids;
-  const members = (brand.family ?? []).map((id) => brandById(id)).filter((b): b is BrandDef => !!b && (!kids || !!b.kids));
+  const { at } = useCollectionsDate();
+  // worked out from who owns what on that day (shared/catalog/owners.ts), never a typed list
+  const retired = art?.retired;
+  const members = useMemo(() => familyOf(brand.id, at, { kids, hidden: new Set(retired) }), [brand.id, at, kids, retired]);
   if (!members.length) return null;
   return (
     <FocusSection as="section" focusKey={`FAMILY-${brand.id}`} className="row row-brands row-family" row testId="brand-family" ariaLabel={`Inside ${brand.label}`}>
@@ -230,7 +233,9 @@ export function BrandShelf() {
   const { profile } = useApp();
   const art = useBrandArt();
   const kids = !!profile?.isKids;
-  const brands = useMemo(() => shelfBrands({ kids }), [kids]);
+  const { at } = useCollectionsDate();
+  const retired = art?.retired;
+  const brands = useMemo(() => shelfBrands({ kids, at, hidden: new Set(retired) }), [kids, at, retired]);
   return (
     <>
       <SeasonShelf />

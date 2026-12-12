@@ -12,6 +12,7 @@
 // Pure and dependency-free (shared by the BFF, the demo and tests).
 import type { MediaKind } from './merge';
 import { dayNum, eventSpans, fromDayNum, type EventId } from './season-calendar';
+import { companiesOf, entityById } from './owners';
 
 export type CollectionGroup = 'seasonal' | 'genres' | 'moods' | 'occasions' | 'acclaim' | 'eras' | 'franchises' | 'studios';
 
@@ -64,6 +65,12 @@ export interface CollectionSource {
   excludeKeywords?: string[];
   /** company NAMES (films only — Seerr's TV discover has no studio filter); one discover list per company, fused */
   companies?: string[];
+  /**
+   * a studio from the ownership catalog (shared/catalog/owners.ts): its TMDB companies AND those of everything it owns on
+   * the day the row is built (Warner Bros. = Warner + New Line + Castle Rock …), films and series. Studio rows use this,
+   * never a hand-typed company list, so a merger or sale is one dated line in owners.ts.
+   */
+  owner?: string;
   seeds?: Seed[];
   /** a curated list (Best Picture winners …), resolved by exact title + year through search */
   titles?: readonly TitleRef[];
@@ -511,39 +518,39 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'indiana-jones', title: 'Indiana Jones', subtitle: 'It belongs in a museum', group: 'franchises', source: { movie: M(), seeds: [{ kind: 'movie', title: 'Raiders of the Lost Ark', year: 1981, take: 'collection' }], order: 'release' } },
 
   // ---------- studios ----------
-  { id: 'a24', title: 'A24', subtitle: 'Distinctive, daring, much-discussed', group: 'studios', source: { movie: M(), companies: ['#41077', 'A24'], votes: { movie: 300 } } },
-  { id: 'ghibli', title: 'Studio Ghibli', subtitle: 'Hand-drawn wonder from Japan', group: 'studios', kids: true, source: { movie: M(), companies: ['#10342', 'Studio Ghibli'], votes: { movie: 300 } } },
-  { id: 'pixar', title: 'Pixar', subtitle: 'Every one a lamp-hop of joy', group: 'studios', kids: true, source: { movie: M(), companies: ['#3', 'Pixar|Pixar Animation Studios'], votes: { movie: 500 } } },
-  { id: 'marvel-studios', title: 'Marvel Studios', subtitle: 'From Iron Man on', group: 'studios', source: { movie: M(), companies: ['#420', 'Marvel Studios'], votes: { movie: 1000 } } },
-  { id: 'lucasfilm', title: 'Lucasfilm', subtitle: 'Galaxies and adventurers', group: 'studios', source: { movie: M(), companies: ['Lucasfilm Ltd.|Lucasfilm'], votes: { movie: 500 } } },
-  { id: 'blumhouse', title: 'Blumhouse', subtitle: 'Small budgets, big screams', group: 'studios', source: { movie: M('27|53'), companies: ['Blumhouse Productions|Blumhouse'], votes: { movie: 300 } } },
-  { id: 'disney-animation', title: 'Walt Disney Animation', subtitle: 'The classics and the new classics', group: 'studios', kids: true, source: { movie: M('16'), companies: ['#6125', 'Walt Disney Animation Studios'], votes: { movie: 500 } } },
-  { id: 'dreamworks', title: 'DreamWorks Animation', subtitle: 'Ogres, dragons and pandas', group: 'studios', kids: true, source: { movie: M('16'), companies: ['#521', 'DreamWorks Animation'], votes: { movie: 500 } } },
+  { id: 'a24', title: 'A24', subtitle: 'Distinctive, daring, much-discussed', group: 'studios', source: { movie: M(), tv: M(), owner: 'a24' } },
+  { id: 'ghibli', title: 'Studio Ghibli', subtitle: 'Hand-drawn wonder from Japan', group: 'studios', kids: true, source: { movie: M(), tv: M(), owner: 'ghibli' } },
+  { id: 'pixar', title: 'Pixar', subtitle: 'Every one a lamp-hop of joy', group: 'studios', kids: true, source: { movie: M(), tv: M(), owner: 'pixar' } },
+  { id: 'marvel-studios', title: 'Marvel Studios', subtitle: 'From Iron Man on', group: 'studios', source: { movie: M(), tv: M(), owner: 'marvel' } },
+  { id: 'lucasfilm', title: 'Lucasfilm', subtitle: 'Galaxies and adventurers', group: 'studios', source: { movie: M(), tv: M(), owner: 'lucasfilm' } },
+  { id: 'blumhouse', title: 'Blumhouse', subtitle: 'Small budgets, big screams', group: 'studios', source: { movie: M('27|53'), owner: 'blumhouse' } },
+  { id: 'disney-animation', title: 'Walt Disney Animation', subtitle: 'The classics and the new classics', group: 'studios', kids: true, source: { movie: M('16'), tv: M('16'), owner: 'disneyanim' } },
+  { id: 'dreamworks', title: 'DreamWorks Animation', subtitle: 'Ogres, dragons and pandas', group: 'studios', kids: true, source: { movie: M('16'), tv: M('16'), owner: 'dreamworks' } },
   { id: 'hbo-prestige', title: 'Prestige Drama', subtitle: 'The HBO school of television', group: 'studios', source: { tv: M('18|80|10765'), seeds: [{ kind: 'tv', title: 'The Sopranos', year: 1999, take: 'network', match: '^hbo' }, { kind: 'tv', title: 'Game of Thrones', year: 2011, take: 'network', match: '^hbo' }, { kind: 'tv', title: 'Succession', year: 2018, take: 'network', match: '^hbo' }, { kind: 'tv', title: 'The Wire', year: 2002, take: 'network', match: '^hbo' }], voteAverageGte: 8, votes: { tv: 500 } } },
-  { id: 'natgeo', title: 'National Geographic', subtitle: 'See the planet as it is', group: 'studios', kids: true, source: { movie: M(), tv: M(), companies: ['National Geographic|National Geographic Documentary Films|National Geographic Studios|National Geographic Channel'], seeds: [{ kind: 'tv', title: 'Life Below Zero', year: 2013, take: 'network', match: '^(national geographic|nat geo)' }, { kind: 'tv', title: 'Genius', year: 2017, take: 'network', match: '^(national geographic|nat geo)' }, { kind: 'tv', title: 'Wicked Tuna', year: 2012, take: 'network', match: '^(national geographic|nat geo)' }], votes: { movie: 30, tv: 15 } } },
+  { id: 'natgeo', title: 'National Geographic', subtitle: 'See the planet as it is', group: 'studios', kids: true, source: { movie: M(), tv: M(), owner: 'natgeo', seeds: [{ kind: 'tv', title: 'Life Below Zero', year: 2013, take: 'network', match: '^(national geographic|nat geo)' }, { kind: 'tv', title: 'Genius', year: 2017, take: 'network', match: '^(national geographic|nat geo)' }, { kind: 'tv', title: 'Wicked Tuna', year: 2012, take: 'network', match: '^(national geographic|nat geo)' }], votes: { movie: 30, tv: 15 } } },
   { id: 'neon-hits', title: 'NEON Essentials', subtitle: 'Parasite, Anora, Longlegs and the rest', group: 'studios', source: { movie: M(), titles: NEON_HITS } },
-  { id: 'neon', title: 'More from NEON', subtitle: 'Festival darlings and bold debuts', group: 'studios', source: { movie: M(), companies: ['#90733|NEON|Neon'], votes: { movie: 20 } } },
-  { id: 'warner', title: 'Warner Bros.', subtitle: 'A century of the movies', group: 'studios', source: { movie: M(), companies: ['#174', 'Warner Bros. Pictures', 'Warner Bros.', 'New Line Cinema', 'Warner Bros. Animation'], votes: { movie: 1000 } } },
-  { id: 'universal', title: 'Universal Pictures', subtitle: 'The world’s oldest studio, still turning', group: 'studios', source: { movie: M(), companies: ['#33', 'Universal Pictures', 'Universal Animation Studios'], votes: { movie: 1000 } } },
-  { id: 'paramount-pictures', title: 'Paramount Pictures', subtitle: 'Over a hundred years under one mountain', group: 'studios', source: { movie: M(), companies: ['#4', 'Paramount Pictures', 'Paramount'], votes: { movie: 1000 } } },
-  { id: 'sony', title: 'Sony Pictures', subtitle: 'Columbia, TriStar, Screen Gems and Animation', group: 'studios', source: { movie: M(), companies: ['#5', 'Columbia Pictures', 'Sony Pictures Animation', 'TriStar Pictures', 'Screen Gems'], votes: { movie: 1000 } } },
-  { id: 'fox', title: '20th Century', subtitle: 'Fanfare, searchlights, then the film', group: 'studios', source: { movie: M(), companies: ['#127928', '20th Century Studios', '20th Century Fox', 'Twentieth Century Fox Film Corporation'], votes: { movie: 1000 } } },
-  { id: 'searchlight', title: 'Searchlight Pictures', subtitle: 'Character-driven, award-hungry', group: 'studios', source: { movie: M(), companies: ['#43', 'Searchlight Pictures', 'Fox Searchlight Pictures'], votes: { movie: 300 } } },
-  { id: 'lionsgate', title: 'Lionsgate', subtitle: 'Bold, mid-budget, franchise-making', group: 'studios', source: { movie: M(), companies: ['#1632', 'Lionsgate', 'Summit Entertainment'], votes: { movie: 500 } } },
-  { id: 'mgm', title: 'MGM', subtitle: 'Ars gratia artis', group: 'studios', source: { movie: M(), companies: ['#21', 'Metro-Goldwyn-Mayer', 'Metro-Goldwyn-Mayer Pictures', 'United Artists'], votes: { movie: 500 } } },
-  { id: 'illumination', title: 'Illumination', subtitle: 'Big laughs, little yellow helpers', group: 'studios', kids: true, source: { movie: M(), companies: ['#6704', 'Illumination', 'Illumination Entertainment'], votes: { movie: 500 } } },
-  { id: 'amblin', title: 'Amblin Entertainment', subtitle: 'Wonder, with a bike silhouette', group: 'studios', kids: true, source: { movie: M(), companies: ['#56', 'Amblin Entertainment', 'Amblin Pictures'], votes: { movie: 500 } } },
-  { id: 'disney-animation-studios', title: 'Walt Disney Animation Studios', subtitle: 'Hand-drawn classics to Frozen', group: 'studios', kids: true, source: { movie: M(), companies: ['#6125', 'Walt Disney Animation Studios', 'Walt Disney Feature Animation'], votes: { movie: 300 } } },
-  { id: 'new-line', title: 'New Line Cinema', subtitle: 'Middle-earth, horror and big comedies', group: 'studios', source: { movie: M(), companies: ['#12', 'New Line Cinema'], votes: { movie: 500 } } },
-  { id: 'miramax', title: 'Miramax', subtitle: 'The indie that took over the Oscars', group: 'studios', source: { movie: M(), companies: ['#14', 'Miramax', 'Miramax Films'], votes: { movie: 500 } } },
-  { id: 'castle-rock', title: 'Castle Rock Entertainment', subtitle: 'Stephen King country and modern classics', group: 'studios', source: { movie: M(), companies: ['#97', 'Castle Rock Entertainment'], votes: { movie: 500 } } },
-  { id: 'blue-sky', title: 'Blue Sky Studios', subtitle: 'Ice Age, Rio and Robots', group: 'studios', kids: true, source: { movie: M(), companies: ['#9383', 'Blue Sky Studios'], votes: { movie: 200 } } },
-  { id: 'sony-animation', title: 'Sony Pictures Animation', subtitle: 'Spider-Verse, Hotel Transylvania, Mitchells', group: 'studios', kids: true, source: { movie: M(), companies: ['#2251', 'Sony Pictures Animation'], votes: { movie: 200 } } },
-  { id: 'aardman', title: 'Aardman', subtitle: 'Wallace, Gromit and Shaun', group: 'studios', kids: true, source: { movie: M(), companies: ['#297', 'Aardman Animations', 'Aardman'], votes: { movie: 100 } } },
-  { id: 'toho', title: 'Toho', subtitle: 'Godzilla, Kurosawa and a century of Japanese film', group: 'studios', source: { movie: M(), companies: ['#882', 'Toho', 'Toho Company', 'Toho Co., Ltd.'], votes: { movie: 100 } } },
+  { id: 'neon', title: 'More from NEON', subtitle: 'Festival darlings and bold debuts', group: 'studios', source: { movie: M(), tv: M(), owner: 'neon' } },
+  { id: 'warner', title: 'Warner Bros.', subtitle: 'A century of the movies', group: 'studios', source: { movie: M(), tv: M(), owner: 'warner' } },
+  { id: 'universal', title: 'Universal Pictures', subtitle: 'The world’s oldest studio, still turning', group: 'studios', source: { movie: M(), tv: M(), owner: 'universal' } },
+  { id: 'paramount-pictures', title: 'Paramount Pictures', subtitle: 'Over a hundred years under one mountain', group: 'studios', source: { movie: M(), tv: M(), owner: 'paramountpics' } },
+  { id: 'sony', title: 'Sony Pictures', subtitle: 'Columbia, TriStar, Screen Gems and Animation', group: 'studios', source: { movie: M(), tv: M(), owner: 'sony' } },
+  { id: 'fox', title: '20th Century', subtitle: 'Fanfare, searchlights, then the film', group: 'studios', source: { movie: M(), tv: M(), owner: 'fox' } },
+  { id: 'searchlight', title: 'Searchlight Pictures', subtitle: 'Character-driven, award-hungry', group: 'studios', source: { movie: M(), tv: M(), owner: 'searchlight' } },
+  { id: 'lionsgate', title: 'Lionsgate', subtitle: 'Bold, mid-budget, franchise-making', group: 'studios', source: { movie: M(), tv: M(), owner: 'lionsgate' } },
+  { id: 'mgm', title: 'MGM', subtitle: 'Ars gratia artis', group: 'studios', source: { movie: M(), tv: M(), owner: 'mgm' } },
+  { id: 'illumination', title: 'Illumination', subtitle: 'Big laughs, little yellow helpers', group: 'studios', kids: true, source: { movie: M(), tv: M(), owner: 'illumination' } },
+  { id: 'amblin', title: 'Amblin Entertainment', subtitle: 'Wonder, with a bike silhouette', group: 'studios', kids: true, source: { movie: M(), tv: M(), owner: 'amblin' } },
+  { id: 'disney-animation-studios', title: 'Walt Disney Animation Studios', subtitle: 'Hand-drawn classics to Frozen', group: 'studios', kids: true, source: { movie: M(), tv: M(), owner: 'disneyanim' } },
+  { id: 'new-line', title: 'New Line Cinema', subtitle: 'Middle-earth, horror and big comedies', group: 'studios', source: { movie: M(), tv: M(), owner: 'newline' } },
+  { id: 'miramax', title: 'Miramax', subtitle: 'The indie that took over the Oscars', group: 'studios', source: { movie: M(), tv: M(), owner: 'miramax' } },
+  { id: 'castle-rock', title: 'Castle Rock Entertainment', subtitle: 'Stephen King country and modern classics', group: 'studios', source: { movie: M(), tv: M(), owner: 'castlerock' } },
+  { id: 'blue-sky', title: 'Blue Sky Studios', subtitle: 'Ice Age, Rio and Robots', group: 'studios', kids: true, source: { movie: M(), tv: M(), owner: 'bluesky' } },
+  { id: 'sony-animation', title: 'Sony Pictures Animation', subtitle: 'Spider-Verse, Hotel Transylvania, Mitchells', group: 'studios', kids: true, source: { movie: M(), tv: M(), owner: 'sonyanimation' } },
+  { id: 'aardman', title: 'Aardman', subtitle: 'Wallace, Gromit and Shaun', group: 'studios', kids: true, source: { movie: M(), tv: M(), owner: 'aardman' } },
+  { id: 'toho', title: 'Toho', subtitle: 'Godzilla, Kurosawa and a century of Japanese film', group: 'studios', source: { movie: M(), tv: M(), owner: 'toho' } },
   { id: 'laika', title: 'Laika', subtitle: 'Stop-motion, stitched by hand', group: 'studios', kids: true, source: { movie: M(), titles: [['m', 'Coraline', 2009], ['m', 'ParaNorman', 2012], ['m', 'The Boxtrolls', 2014], ['m', 'Kubo and the Two Strings', 2016], ['m', 'Missing Link', 2019], ['m', 'Wildwood', 2026]] } },
-  { id: 'legendary', title: 'Legendary', subtitle: 'Epic scale, monsters included', group: 'studios', source: { movie: M(), companies: ['#923', 'Legendary Pictures', 'Legendary Entertainment'], votes: { movie: 500 } } },
-  { id: 'focus', title: 'Focus Features', subtitle: 'Cinema for the curious', group: 'studios', source: { movie: M(), companies: ['#10146', 'Focus Features'], votes: { movie: 300 } } },
+  { id: 'legendary', title: 'Legendary', subtitle: 'Epic scale, monsters included', group: 'studios', source: { movie: M(), tv: M(), owner: 'legendary' } },
+  { id: 'focus', title: 'Focus Features', subtitle: 'Cinema for the curious', group: 'studios', source: { movie: M(), tv: M(), owner: 'focus' } },
   { id: 'fx', title: 'FX', subtitle: 'Fearless television', group: 'studios', source: { tv: M(), seeds: [{ kind: 'tv', title: 'Fargo', year: 2014, take: 'network', match: '^fx' }, { kind: 'tv', title: "It's Always Sunny in Philadelphia", year: 2005, take: 'network', match: '^fx' }, { kind: 'tv', title: 'American Horror Story', year: 2011, take: 'network', match: '^fx' }, { kind: 'tv', title: 'Atlanta', year: 2016, take: 'network', match: '^fx' }], votes: { tv: 50 } } },
   { id: 'amc', title: 'AMC', subtitle: 'Prestige on cable', group: 'studios', source: { tv: M(), seeds: [{ kind: 'tv', title: 'Breaking Bad', year: 2008, take: 'network', match: '^amc' }, { kind: 'tv', title: 'The Walking Dead', year: 2010, take: 'network', match: '^amc' }, { kind: 'tv', title: 'Mad Men', year: 2007, take: 'network', match: '^amc' }], votes: { tv: 50 } } },
   { id: 'showtime', title: 'Showtime', subtitle: 'Dark, daring, serialized', group: 'studios', source: { tv: M(), seeds: [{ kind: 'tv', title: 'Dexter', year: 2006, take: 'network', match: '^showtime' }, { kind: 'tv', title: 'Homeland', year: 2011, take: 'network', match: '^showtime' }, { kind: 'tv', title: 'Billions', year: 2016, take: 'network', match: '^showtime' }], votes: { tv: 50 } } },
@@ -802,12 +809,17 @@ export function validateRegistry(list: readonly CollectionDef[] = COLLECTIONS): 
     if (!GROUPS.some((g) => g.id === c.group)) errs.push(`${c.id}: unknown group ${c.group}`);
     if (!kindsOf(c).length) errs.push(`${c.id}: offered for neither films nor series`);
     const s = c.source;
-    const drivers = [s.keywords?.length, s.companies?.length, s.seeds?.length, s.titles?.length, s.languages?.length, s.runtime, s.voteAverageGte, s.released, s.movie?.genres, s.tv?.genres].filter(Boolean).length;
+    const drivers = [s.owner, s.keywords?.length, s.companies?.length, s.seeds?.length, s.titles?.length, s.languages?.length, s.runtime, s.voteAverageGte, s.released, s.movie?.genres, s.tv?.genres].filter(Boolean).length;
     if (!drivers) errs.push(`${c.id}: no source (it would just be "popular")`);
     if ((c.group === 'seasonal') !== !!c.window) errs.push(`${c.id}: seasonal collections (and only they) have a window`);
     if (c.window && !isEventWindow(c.window) && (!MMDD.test(c.window.from) || !MMDD.test(c.window.to))) errs.push(`${c.id}: window must be MM-DD`);
     if (c.window && isEventWindow(c.window) && (!(c.window.before >= 0) || !(c.window.after >= 0) || c.window.before + c.window.after > 60)) errs.push(`${c.id}: event window needs 0-60 days around the event`);
     if (s.companies?.length && !s.movie) errs.push(`${c.id}: companies only filter films`);
+    if (s.owner !== undefined && !entityById(s.owner)) errs.push(`${c.id}: owner ${s.owner} is not in the ownership catalog`);
+    else if (s.owner !== undefined && !companiesOf(s.owner, new Date()).length) errs.push(`${c.id}: owner ${s.owner} has no TMDB companies`);
+    if (s.owner !== undefined && s.companies?.length) errs.push(`${c.id}: owner and a hand-typed company list (use one: the catalog)`);
+    // a studio's titles come from the ownership catalog, never a hand-typed company list (a merger would leave it stale)
+    if (c.group === 'studios' && s.companies?.length) errs.push(`${c.id}: studio rows take their companies from owners.ts (source.owner)`);
     if (s.titles?.some((t) => !t[1].trim() || t[2] < 1900)) errs.push(`${c.id}: curated title without a name / year`);
     if (s.votes?.lte !== undefined && (s.votes.lte <= (s.votes.movie ?? 0) || s.votes.lte <= (s.votes.tv ?? 0))) errs.push(`${c.id}: vote ceiling below its floor`);
     if (c.kids && (s.movie?.genres?.split(/[|,]/).includes('27') || s.tv?.genres?.split(/[|,]/).includes('27'))) errs.push(`${c.id}: horror can't be kid-safe`);

@@ -641,7 +641,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   app.get(API.genres, async (req) => (session(req), catalog.genres()));
   registerCollectionRoutes(app, catalog, session);
-  registerBrandRoutes(app, catalog.logos, join(cfg.cacheDir, 'brand-art'));
+  registerBrandRoutes(app, catalog.logos, join(cfg.cacheDir, 'brand-art'), () => catalog.tileLiveness());
   app.get<{ Params: { id: string } }>('/api/genre/:id', async (req) => catalog.genre(session(req), req.params.id));
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id', async (req) => {
     const s = session(req);

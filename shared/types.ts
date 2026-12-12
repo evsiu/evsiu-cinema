@@ -680,8 +680,10 @@ export interface BrandArt {
   logos: Record<string, ImageRef>;
   /** a tile's own studio art (a file dropped into the BFF's brand-art folder), by brand id: a same-origin URL; absent = the drawn placeholder scene */
   backgrounds?: Record<string, string>;
-  /** brand ids whose studio / network mark is still being looked up: the client asks again in a few seconds instead of keeping the lettering for the session */
+  /** brand ids whose studio / network mark is still being looked up, or whose page could not be checked yet: the client asks again in a few seconds instead of keeping the lettering for the session */
   pending?: string[];
+  /** tiles that retired on their own (a service TMDB no longer lists, a studio with nothing to show): left off the shelf and out of "Inside …"; their houses move up */
+  retired?: string[];
 }
 
 export interface ServicePage extends HomeData {
