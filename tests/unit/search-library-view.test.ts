@@ -83,3 +83,23 @@ describe('library titles found by the words hold them where a person would look'
     expect(await lib('war')).toEqual(['Casablanca']);
   });
 });
+
+describe('a country facet and a co-production in the library', async () => {
+  const { SearchService } = await import('../../server/src/catalog/search-service');
+  type Ports = ConstructorParameters<typeof SearchService>[0];
+  const jfItems = [
+    { Id: 'k1', Name: 'Avatar Aang: The Last Airbender', Type: 'Movie', ProductionYear: 2026, Genres: ['Animation'], ProductionLocations: ['United States of America', 'South Korea'], People: [] },
+    { Id: 'k2', Name: 'Parasite', Type: 'Movie', ProductionYear: 2019, Genres: ['Thriller'], ProductionLocations: ['South Korea'], People: [] },
+  ];
+  const svc = new SearchService({
+    jf: { libraryAll: async () => ({ items: jfItems, total: jfItems.length, pages: 1, nonCatalog: 0 }) } as unknown as Ports['jf'],
+    cs: () => null, tmdbIndex: async () => null, mapSeerr: async () => [], kidsSafe: async (_s: unknown, x: never) => x, cacheDir: '/tmp/evsiu-search-libview-test2',
+  } as unknown as Ports);
+  const sess = { token: 't', userId: 'u', profile: { isKids: false } };
+  it('"korean movies" is Parasite, not an American film animated in Korea', async () => {
+    const spec = await svc.facetSpec(sess, 'korean movies');
+    expect(spec).toBeTruthy();
+    const pg = await svc.facetSearch(sess, { q: 'korean movies', where: 'nas' }, spec!);
+    expect(pg.items.map((t) => t.title)).toEqual(['Parasite']);
+  });
+});
