@@ -10,7 +10,7 @@ import { watch } from '../art/observe';
 import { blurhashColor } from '../art/placeholder';
 import { artPriority } from '../art/priority';
 import { focalPos, stampFit } from '../art/fit';
-import { holdReveal, isDecoded, logoWidth, noteDecoded, revealDone } from '../art/reveal';
+import { holdReveal, isDecoded, isHeld, logoWidth, noteDecoded, revealDone } from '../art/reveal';
 
 startScrollWatch();
 // the row below / above a D-pad focus move is warmed in the cache (priority 3): sized as its own cards will ask, from the placeholder cards' final size
@@ -365,6 +365,10 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
         }
       }
       // eager art that decoded while its page was held shows with the page; one that missed the hold (or had none) eases in on its own
+      // its page unhides in this same call when this was the last picture it waited for (art/reveal.ts release), while React only
+      // re-renders this img (dropping art-loading) a moment later: under load that showed the page with its logo missing for ~0.1 s
+      // (12 Dec 2026, Fire TV app Home). Drop the loading look now so the picture shows in the same frame as its page.
+      if (im && eager && isHeld(im)) im.classList.remove('art-loading');
       const withPage = letGo();
       if (!eager && performance.now() - startedAt.current > 60) fade.current = true;
       else if (eager) fade.current = !withPage && !warm.current;
