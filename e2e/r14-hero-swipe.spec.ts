@@ -27,6 +27,8 @@ test('swiping the hero slides to the next / previous title; a short drag springs
   const dots = hero.locator('.hero-dots button');
   await expect(dots.nth(0)).toHaveClass(/on/);
   const first = await title();
+  // the switch to Home cross-fades (nav/pageFade.ts); a touch while the fade layer is up lands on it, not the hero
+  await page.waitForFunction(() => !document.getAnimations().some((a) => (a.effect as KeyframeEffect | null)?.pseudoElement?.includes('view-transition')));
 
   // mid-drag: the card has moved with the finger and the neighbour is behind it
   const cdp = await touchDrag(page, [300, 300], [140, 304], 8, true);
