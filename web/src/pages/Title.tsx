@@ -2,7 +2,8 @@ import { toggleMyList, useListed } from '../data/myList';
 import { hueVars, useArtHue, usePageHue } from '../fx/titleHue';
 import { leavesPhrase } from '../../../shared/janitor-policy';
 import { ArtWash } from '../components/ArtWash';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { handOver, holdReveal, isHeld } from '../art/reveal';
 import { getTitleCached, invalidateTitle, invalidateTitles } from '../data/prefetch';
 import { titlePollActive, titlePollDelayMs } from '../../../shared/prepare-budget';
 import { TrailerOverlay } from '../components/TrailerOverlay';
@@ -97,11 +98,13 @@ export function TitlePage() {
   // round 9: the hero is drawn at once from the card's summary while the details load (same layout, so nothing moves
   // when they arrive); without one (a deep link) the page waits on a plain spinner as before
   const k = `${kind}:${id}`;
-  const peek = useRef<{ k: string; t?: TitleSummary }>({ k: '' });
+  const peek = useRef<{ k: string; t?: TitleSummary; unseen?: boolean }>({ k: '' });
   if (peek.current.k !== k) peek.current = { k, t: data ? undefined : peekTitle(kind, id!) };
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return peek.current.t ? <TitlePeek t={peek.current.t} /> : <Spinner />;
-  return <TitleView t={data} key={data.id} enter={!peek.current.t} />;
+  // a peek nobody saw (TV: held for the full page) is not something to replace quietly: the full page comes in as a new page
+  if (peek.current.t && peek.current.unseen === undefined) peek.current.unseen = typeof document !== 'undefined' && isHeld(document.querySelector('.page.title-peek'));
+  return <TitleView t={data} key={data.id} enter={!peek.current.t || !!peek.current.unseen} />;
 }
 
 /** the backdrop the peek showed for a title (its raw art URL): the full page keeps that picture underneath until its own has loaded — no blank flash between the two */
@@ -114,8 +117,19 @@ function TitlePeek({ t }: { t: TitleSummary }) {
   const playable = isPlayable(t.availability);
   const rawBd = artRaw(t.backdrop);
   if (rawBd) { peekedBackdrop.set(t.id, rawBd); if (peekedBackdrop.size > 40) peekedBackdrop.delete(peekedBackdrop.keys().next().value as string); }
+  // On a TV the peek waits (unseen, within the page hold budget) for the full page: shown, it came in as a step of its own (backdrop and
+  // text, then the logo, badges and buttons a moment later), 12 Dec 2026 Fire Stick. The full page then appears in one piece.
+  const ref = useRef<HTMLDivElement>(null);
+  const tok = useRef({});
+  useLayoutEffect(() => {
+    const html = document.documentElement.classList;
+    if (!html.contains('native-tv') && !html.contains('layout-tv')) return;
+    holdReveal(tok.current, ref.current);
+    // the full page replaces this one: still unseen, the hold carries over to the full page (it holds for its own logo and backdrop)
+    return () => handOver(tok.current);
+  }, []);
   return (
-    <div className="page title-page title-peek" data-testid="title-page-peek" aria-busy="true">
+    <div ref={ref} className="page title-page title-peek" data-testid="title-page-peek" aria-busy="true">
       <div className="title-backdrop" aria-hidden="true">
         <Art image={t.backdrop} eager fb="backdrop" />
         <div className="scrim-left" />

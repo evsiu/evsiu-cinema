@@ -36,6 +36,7 @@ export function navigated(pathname?: string): void {
   if (pathname !== undefined && pathname === lastPath) return;
   lastPath = pathname;
   shownSinceNav = false;
+  deadline = 0;
   if (typeof requestAnimationFrame === 'undefined' || typeof document === 'undefined') return;
   // a page that showed without holding (no art to wait for) counts as shown once it has painted
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -43,6 +44,8 @@ export function navigated(pathname?: string): void {
   }));
 }
 let flushQueued = false;
+/** one hold budget per navigation: a page that takes over from a held page (a title page replacing its unseen peek) only gets what is left */
+let deadline = 0;
 
 /** decoded picture URLs (as asked for: sized, WebP on TV): an Art mounting with one of these paints it in its first frame */
 const decoded = new Set<string>();
@@ -114,13 +117,19 @@ function flush(): void {
         shownSinceNav = true;
         continue;
       }
+      const left = deadline ? deadline - now() : holdMs();
+      if (!deadline) deadline = now() + left;
+      if (left < 40) {
+        shownSinceNav = true;
+        continue;
+      }
       page.classList.add('rv-hold');
       // inline on the page element itself (never html/body), so the hold costs no initial CSS: invisible, entry animation paused at its first frame
       for (const el of parts(page)) {
         el.style.opacity = '0';
         el.style.animationPlayState = 'paused';
       }
-      g = { page, pending: new Set(), timer: setTimeout(() => release(g!), holdMs()), open: false, at: now() };
+      g = { page, pending: new Set(), timer: setTimeout(() => release(g!), left), open: false, at: now() };
       groups.set(page, g);
     }
     g.pending.add(token);
@@ -157,6 +166,25 @@ export function revealDone(token: object): boolean {
   g.pending.delete(token);
   if (!g.pending.size) release(g);
   return held;
+}
+
+/**
+ * A held page is being replaced before it was ever shown (a title page's peek by the full page): its hold ends without counting as
+ * shown, so the page that replaces it may hold for its own pictures, within what is left of the navigation's budget.
+ */
+export function handOver(token: object): void {
+  const g = groupOf.get(token);
+  if (!g) return;
+  groupOf.delete(token);
+  g.pending.delete(token);
+  if (g.open) return;
+  g.open = true;
+  clearTimeout(g.timer);
+}
+
+/** the page this element belongs to is held right now (not shown yet) */
+export function isHeld(el: Element | null): boolean {
+  return !!el?.closest?.('.page')?.classList.contains('rv-hold');
 }
 
 /** measured logo widths, so a logo can be warmed at exactly the size its page will ask for */

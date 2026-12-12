@@ -1,6 +1,6 @@
 // One coherent reveal per page (web/src/art/reveal.ts): a new page holds until its eager art has decoded (or HOLD_MS), then shows as one.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HOLD_MS, holdReveal, isDecoded, navigated, noteDecoded, revealDone } from '../../web/src/art/reveal';
+import { HOLD_MS, handOver, holdReveal, isDecoded, navigated, noteDecoded, revealDone } from '../../web/src/art/reveal';
 
 type Anim = { currentTime: number | null; playState: string };
 function page(classes: string[], anims: Anim[] = [{ currentTime: 0, playState: 'running' }]) {
@@ -130,5 +130,26 @@ describe('page reveal: same pathname', () => {
     await tick();
     expect(next.p.has('rv-hold')).toBe(true);
     revealDone(c);
+  });
+});
+
+describe('page reveal: an unseen page handed over', () => {
+  it('a held peek replaced before it showed lets the full page hold, within what is left of the budget', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    navigated('/title/movie/x');
+    const peek = page([]);
+    const pk = {};
+    holdReveal(pk, peek.img());
+    await tick();
+    expect(peek.p.has('rv-hold')).toBe(true);
+    vi.advanceTimersByTime(HOLD_MS - 100);
+    handOver(pk); // the full page arrived while the peek was still unseen
+    const full = page([]);
+    const logo = {};
+    holdReveal(logo, full.img());
+    await tick();
+    expect(full.p.has('rv-hold')).toBe(true); // holds for its own logo...
+    vi.advanceTimersByTime(100);
+    expect(full.p.has('rv-hold')).toBe(false); // ...but only for what was left of the one budget
   });
 });
