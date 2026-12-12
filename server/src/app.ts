@@ -98,6 +98,7 @@ import { registerPreviews, type PreviewService } from './playback/previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
 import { directHosts, egressFetch, splitFetch } from './live/egress';
 import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, trimMasterToTile, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './live/livestart';
+import { pruneDominated } from './live/streamrank';
 import { sportsOnlyGuide } from '../../shared/sports-timeline';
 import { linkLiveGame } from './live/livegame';
 import { DiskCache, RateLimiter as SportsRateLimiter } from './sports/sports-infra';
@@ -2223,7 +2224,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       }
       const finalUrl = upUrl || up.url || target.toString();
       // a tile preview's master is cut to the one tile rendition: a native-HLS player (Safari, Tizen, webOS) cannot cap its own level
-      const text = dropIncompleteTail(pt.livePreview ? trimMasterToTile(raw, finalUrl) : raw);
+      // a rung that is smaller than another yet claims more bandwidth goes first: every player ranks by bandwidth and would take it as the best
+      const clean = pruneDominated(raw, finalUrl);
+      const text = dropIncompleteTail(pt.livePreview ? trimMasterToTile(clean, finalUrl) : clean);
       let tagged = markAdSegments(text, finalUrl);
       if (tagged === text && adsWanted.has(req.params.tok)) tagged = await adTrack.mark(finalUrl.replace(/[?#].*$/, ''), text, finalUrl).catch(() => text);
       if (tagged === text && adsWanted.has(req.params.tok)) tagged = breakDetect.mark(finalUrl.replace(/[?#].*$/, ''), text, finalUrl);
