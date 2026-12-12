@@ -18,7 +18,7 @@ type PvNative = {
   pvStop?(): void;
 };
 /** what the app's player did with a clip (sent with its last event): decoders, picture size, dropped frames, audio underruns */
-export type PvStats = { video?: string; audio?: string; size?: string; dropped?: number; underruns?: number; firstFrameMs?: number };
+export type PvStats = { video?: string; audio?: string; size?: string; dropped?: number; underruns?: number; firstFrameMs?: number; view?: string };
 export type PvEvent = { type: 'frame' | 'ended' | 'error' | 'stopped'; pos?: number; code?: string; stats?: PvStats };
 
 const win = (): (Window & { evsiuNative?: PvNative; __evsiuPreviewEvent?: (json: string) => void }) | null => (typeof window === 'undefined' ? null : (window as never));
@@ -134,26 +134,24 @@ export function pvHole(box: HTMLElement | null): void {
   let bg = document.getElementById('npv-bg');
   if (!box) {
     html.classList.remove('npv');
-    if (bg) bg.style.clipPath = '';
     return;
   }
   if (!bg) {
     // the colour the page shows (body, else html), kept on the layer that now carries it
     const color = [document.body, html].map((e) => getComputedStyle(e).backgroundColor).find((c) => c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c)) ?? '#000';
     bg = document.createElement('div');
-    bg.style.background = color;
+    bg.style.boxShadow = `0 0 0 200vmax ${color}`;
     bg.id = 'npv-bg';
     bg.setAttribute('aria-hidden', 'true');
     document.body.appendChild(bg);
   }
   const r = box.getBoundingClientRect();
-  const W = Math.max(window.innerWidth, 1);
-  const H = Math.max(window.innerHeight, 1);
-  const x = Math.round(r.left);
-  const y = Math.round(r.top);
-  const w = Math.round(r.width);
-  const h = Math.round(r.height);
-  // the whole screen minus the box (even-odd), so only the box shows the picture behind the page
-  bg.style.clipPath = `path(evenodd, 'M0 0H${W}V${H}H0Z M${x} ${y}h${w}v${h}h${-w}Z')`;
+  // the layer sits exactly on the box and paints the page colour AROUND it with a spread shadow: every web view since
+  // Chromium 1x draws that (clip-path: path() needs 88+, and where it was ignored the layer covered the box too — the banner
+  // stayed the page colour while the trailer played behind it)
+  bg.style.left = `${Math.round(r.left)}px`;
+  bg.style.top = `${Math.round(r.top)}px`;
+  bg.style.width = `${Math.round(r.width)}px`;
+  bg.style.height = `${Math.round(r.height)}px`;
   html.classList.add('npv');
 }

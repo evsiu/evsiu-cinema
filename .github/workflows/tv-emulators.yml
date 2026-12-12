@@ -94,6 +94,8 @@ jobs:
         run: |
           cat "$RUNNER_TEMP/smoke/summary.txt" 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
           while read -r l; do echo "::notice title=${{ matrix.tag }}::$l"; done < "$RUNNER_TEMP/smoke/summary.txt" || true
+          # the app's own per-clip preview reports (decoder, first frame, dropped, underruns) as the server logged them
+          grep -E 'clientLog|preview' "$RUNNER_TEMP/live.log" 2>/dev/null | tail -10 | while read -r l; do echo "::notice title=${{ matrix.tag }} preview report::${l:0:600}"; done || true
           cp "$RUNNER_TEMP/live.log" "$RUNNER_TEMP/smoke/" 2>/dev/null || true
       - uses: actions/upload-artifact@v6
         if: always()
