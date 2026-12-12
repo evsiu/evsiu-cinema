@@ -162,7 +162,9 @@ function Shell() {
   const nav = useNavigate();
   // a page switch waits (screen live, new tab marked) for the new page's code and first answer before it cross-fades (nav/pageFade.ts)
   useEffect(() => {
-    setFadePrepare((to) => readyPage(source, to));
+    // not from the profile picker / invite / party screens: a profile is being set in the same moment, and the page cache is still on the
+    // previous one until it renders (readyPage fetched Home under the old profile, then Home fetched it again: a 304 the live e2e couldn't read)
+    setFadePrepare((to, from) => (/^\/(profiles|invite|party|together)(\/|$)/.test(from) ? null : readyPage(source, to)));
     return () => setFadePrepare(null);
   }, [source]);
   // any screen that has drawn two frames means this launch worked (the watchdog only wants launches that hang before painting)

@@ -158,7 +158,7 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
     setPending(null);
     return false;
   }
-  const ready = prepare?.(to) ?? null;
+  const ready = prepare?.(to, from) ?? null;
   if (!ready) {
     setPending(null);
     start(update, true);
@@ -183,9 +183,9 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
  *  (the page then shows its loading state inside the fade's own wait, WAIT_MS) */
 export const PREP_MS = 320;
 let prepToken = 0;
-let prepare: ((to: string) => Promise<unknown> | null) | null = null;
+let prepare: ((to: string, from: string) => Promise<unknown> | null) | null = null;
 /** set by the app: what a path still needs before its page can draw (data/pages.ts readyPage) */
-export function setFadePrepare(fn: ((to: string) => Promise<unknown> | null) | null): void {
+export function setFadePrepare(fn: ((to: string, from: string) => Promise<unknown> | null) | null): void {
   prepare = fn;
 }
 
