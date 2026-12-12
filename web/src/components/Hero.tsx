@@ -398,7 +398,6 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         {pvFor === t.id && <TrailerPreview key={`v${t.id}`} t={t} active={preview} sound={sound} volume={pvVolume} onSoundBlocked={soundBlocked} onPlaying={setPlaying} onActivate={() => (noteTitle(t), nav(titlePath(t)))} className="hero-preview" testId="hero-preview" />}
         <div className="scrim-left" />
         <div className="scrim-bottom" />
-        <div className={`hue-glow${hue != null ? ' on' : ''}`} />
       </div>
       <FocusSection focusKey={focusKey} className="hero-content" key={`c${t.id}`}>
         {t.logo ? (

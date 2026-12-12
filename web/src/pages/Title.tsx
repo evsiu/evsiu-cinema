@@ -348,7 +348,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
         <ArtWash hue={hue} />
         <div className="scrim-left" />
         <div className="scrim-bottom" />
-        <div className={`hue-glow${hue != null ? ' on' : ''}`} />
       </div>
       <section className="title-hero" data-row="" data-top="" ref={heroRef}>
         {t.logo ? (
