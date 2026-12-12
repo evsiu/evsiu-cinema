@@ -52,6 +52,12 @@ test('title page: no Versions / quality lanes anywhere (the app picks the best i
   expect(box.r).toBeLessThanOrEqual(box.w * 0.94 + 1);
   expect(box.t).toBeGreaterThanOrEqual(box.h * 0.05 - 1);
   expect(box.b).toBeLessThanOrEqual(box.h * 0.95 + 1);
+  // it opens right next to the "..." button (just above it here), not in the middle of the screen (Edison, 12 Dec)
+  const more = (await page.getByTestId('title-actions-more').boundingBox())!;
+  expect(more.y - box.b).toBeGreaterThanOrEqual(0);
+  expect(more.y - box.b).toBeLessThan(40);
+  expect(box.l).toBeLessThan(more.x + more.width / 2);
+  expect(box.r).toBeGreaterThan(more.x + more.width / 2);
   for (const id of ['title-audioLang-orig', 'title-subtitleLang-off', 'menu-mylist', 'title-watched', 'title-share', 'rate-down', 'rate-up', 'rate-love', 'actions-close']) await expect(page.getByTestId(id)).toBeInViewport();
   await shot(page, '20-title-menu-1080');
   await page.keyboard.press('Escape');

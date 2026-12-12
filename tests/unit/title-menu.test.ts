@@ -1,7 +1,7 @@
-// The title page "..." menu: one centered glass sheet (safe box, no-scroll type scale), language rows, no quality UI, and My List is never greyed.
+// The title page "..." menu: one glass sheet that opens next to its button (safe box, no-scroll type scale), language rows, no quality UI, and My List is never greyed.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { audioRows, langOpts, menuLangs, nextScale, subtitleRows } from '../../web/src/components/titleMenuLogic';
+import { audioRows, langOpts, menuLangs, nextScale, placeMenu, subtitleRows } from '../../web/src/components/titleMenuLogic';
 import { ORIGINAL_AUDIO } from '../../shared/title-prefs';
 
 describe('safeBox / nextScale (the sheet never scrolls and never leaves the safe area)', () => {
@@ -20,6 +20,42 @@ describe('safeBox / nextScale (the sheet never scrolls and never leaves the safe
     k = 1;
     for (let i = 0; i < 30; i++) k = nextScale(k, h * k, 700, 0.55);
     expect(k).toBe(0.55);
+  });
+});
+
+describe('placeMenu (the sheet opens next to the "..." button and never leaves the safe area)', () => {
+  const btn = (l: number, t: number, s = 80) => ({ left: l, top: t, right: l + s, bottom: t + s });
+  it('3440x1440 (Edison\'s ultrawide): just above the button, centred on it, inside the safe area', () => {
+    const p = placeMenu(3440, 1440, btn(1061, 1035), 1806, 772);
+    expect(p.side).toBe('above');
+    if (p.side === 'center') return;
+    expect(p.edge).toBeLessThan(1035);
+    expect(1035 - p.edge).toBeLessThan(30);
+    expect(p.left).toBeGreaterThanOrEqual(3440 * 0.06);
+    expect(p.left + 1806).toBeLessThanOrEqual(3440 * 0.94 + 1);
+    expect(p.originX).toBe(1101 - p.left); // the animation grows from the button's centre
+    expect(p.maxH).toBeUndefined();
+  });
+  it('5120x2160: above, and the sheet is not pushed into the middle of the screen', () => {
+    const p = placeMenu(5120, 2160, btn(1061, 1698), 1806, 772);
+    expect(p.side).toBe('above');
+    if (p.side === 'center') return;
+    expect(p.left).toBeLessThan(1101); // starts left of the button: the button sits under the sheet, not 1000 px away
+    expect(p.left + 1806).toBeGreaterThan(1101);
+  });
+  it('below when the button is high and there is no room above', () => {
+    const p = placeMenu(1920, 1080, btn(800, 100), 1600, 600);
+    expect(p).toMatchObject({ side: 'below' });
+    if (p.side !== 'center') expect(p.edge).toBeGreaterThan(180);
+  });
+  it('TV 1080p: not quite room above -> above with a height cap (the type scale shrinks a little)', () => {
+    const p = placeMenu(1920, 1080, btn(852, 733, 58), 1684, 708);
+    expect(p.side).toBe('above');
+    if (p.side !== 'center') expect(p.maxH).toBeLessThan(708);
+  });
+  it('phones, and a side under half the screen, fall back to the centred sheet', () => {
+    expect(placeMenu(390, 664, btn(204, 544, 44), 366, 604).side).toBe('center');
+    expect(placeMenu(1280, 600, btn(600, 280, 50), 1100, 560).side).toBe('center');
   });
 });
 
