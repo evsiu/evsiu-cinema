@@ -19,7 +19,7 @@ import { Icon } from '../components/Icon';
 import { LivePreviewStrip } from '../components/LivePreviewStrip';
 import { matchesAll, PageFind } from '../components/PageFind';
 import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
-import { Art, EmptyState, ErrorNote, Modal, ProgressBar, Spinner } from '../components/ui';
+import { Art, EmptyState, ErrorNote, Modal, Spinner } from '../components/ui';
 import { arrowPressFresh, Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { useSubtiles } from '../components/useSubtiles';
 import '../styles/round5.css';
@@ -615,12 +615,8 @@ function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now
           <span className={`src-mark ${c.source ?? 'streaming'}`} /> {c.name}
         </span>
         {c.dead && <span className="ct-off" data-testid={`ct-off-${c.id}`}>Unavailable right now</span>}
-        {p && !c.dead && (
-          <>
-            <span className="ct-now">{p.title}</span>
-            <ProgressBar value={(now - Date.parse(p.start)) / (Date.parse(p.end) - Date.parse(p.start))} />
-          </>
-        )}
+        {/* live: no progress bar (Edison 12 Dec); the guide's now line shows where a programme is */}
+        {p && !c.dead && <span className="ct-now">{p.title}</span>}
         {n && (
           <span className="ct-next muted">
             {hhmm(n.start)} {n.title}
