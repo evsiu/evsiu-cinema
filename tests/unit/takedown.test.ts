@@ -1,9 +1,9 @@
 // The takedown pipeline (10 Dec 2026, Dune: Part Two: 60 of 61 copies DMCA'd, the live one a Dolby Vision copy without HDR fallback):
 // deep scan past the top candidates, the Dolby Vision fallback (Edison's rule), the "taken down" status and the re-post watch.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DeadReleaseMemory, PROFILE_HELD_RUNG, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFromEnv, type ArrRelease } from '../../server/src/pipeline/release-prefilter';
-import { dvOnlyRescue, lqRescue, releaseRes } from '../../server/src/pipeline/release-rank';
-import { NotFoundBook, TAKEDOWN_WATCH_GAP, TAKEDOWN_WATCH_MS, ladderConfigFromEnv } from '../../server/src/pipeline/search-ladder';
+import { DeadReleaseMemory, LQ_SKIPPED_RUNG, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFromEnv, type ArrRelease } from '../../server/src/pipeline/release-prefilter';
+import { dvOnlyRescue, lqSkipped, releaseRes } from '../../server/src/pipeline/release-rank';
+import { NotFoundBook, TAKEDOWN_WATCH_GAP, TAKEDOWN_WATCH_MS } from '../../server/src/pipeline/search-ladder';
 import { triageConfigFromEnv, triageSig } from '../../server/src/pipeline/release-triage';
 import { SONARR, World } from '../pipeline/world';
 
@@ -139,89 +139,44 @@ describe('Dolby Vision fallback (Edison, 10 Dec 2026: use it automatically)', ()
 });
 
 // 12 Dec 2026, Clayface: every approved copy taken down; the one live 4K copy (AOC Hybrid WEB-DL DV) sat on Radarr's LQ list.
-// Edison (card): "Yes, as a last resort": its untouched WEB-DL / remux at full resolution, checked live first.
+// Edison: a known bad release group is never trusted, so it is not fetched; the answer says it was skipped.
 const LQ = { id: 40, name: 'LQ' };
 const LQ_REJ = 'Custom Formats DD+ ATMOS, DV Boost, HDR, LQ have score -5500 below Movie\'s profile minimum 0';
 const lqSpec = { title: 'Show.S01E03.2160p.WEB-DL.DV.HDR.H.265-AOC', rejected: true, rejections: [LQ_REJ], customFormats: [{ id: 41, name: 'DD+ ATMOS' }, { id: 42, name: 'HDR' }, LQ] };
 
-describe('lqRescue (pure)', () => {
-  const lq = (over: Partial<ArrRelease> = {}) => rel({ title: 'Clayface.2026.2160p.WEB-DL.DV.HDR.H.265-AOC', rejections: [LQ_REJ], customFormats: [{ id: 42, name: 'HDR' }, LQ], ...over });
-  const approved = rel({ title: 'Clayface.2026.2160p.WEB-DL.HDR-BiOMA', rejected: false, rejections: [], customFormats: [] });
-  it('a 2160p WEB-DL from an LQ group, rejected for its score alone, qualifies', () => {
-    expect(lqRescue(lq(), [approved, lq()])).toBe(true);
-    expect(lqRescue(lq({ title: 'x.2160p.WEB', quality: { quality: { name: 'WEBDL-2160p' } } } as Partial<ArrRelease>), [approved])).toBe(true);
-    expect(lqRescue(lq({ customFormats: [DV, LQ] }), [approved])).toBe(true);
+describe('known low-quality groups (Edison, 12 Dec 2026: never trust them)', () => {
+  it('lqSkipped marks a refused copy with the LQ format only', () => {
+    expect(lqSkipped(rel({ rejections: [LQ_REJ], customFormats: [LQ] }))).toBe(true);
+    expect(lqSkipped(rel({ rejected: false, rejections: [], customFormats: [LQ] }))).toBe(false);
+    expect(lqSkipped(rel({}))).toBe(false);
   });
-  it('never an encode, a lower resolution, another rejection or bad format, torrent, approved or not-LQ', () => {
-    expect(lqRescue(lq({ title: 'Clayface.2026.2160p.WEBRip.x265-AOC' }), [approved])).toBe(false);
-    expect(lqRescue(lq({ title: 'x.2160p.WEB-DL', quality: { quality: { name: 'WEBRip-2160p' } } } as Partial<ArrRelease>), [approved])).toBe(false);
-    expect(lqRescue(lq({ title: 'Clayface.2026.2160p.BluRay.x265-AOC' }), [approved])).toBe(false);
-    expect(lqRescue(lq({ title: 'Clayface.2026.1080p.WEB-DL-AOC' }), [approved])).toBe(false);
-    expect(lqRescue(lq({ rejections: [LQ_REJ, 'Quality not wanted in profile'] }), [approved])).toBe(false);
-    expect(lqRescue(lq({ customFormats: [LQ, { id: 3, name: 'Language: Not Original' }] }), [approved])).toBe(false);
-    expect(lqRescue(lq({ customFormats: [{ id: 42, name: 'HDR' }] }), [approved])).toBe(false);
-    expect(lqRescue(lq({ protocol: 'torrent' }), [approved])).toBe(false);
-    expect(lqRescue(lq({ rejected: false }), [approved])).toBe(false);
-  });
-});
 
-describe('low-rated group rescue (Edison, 12 Dec 2026: yes, as a last resort)', () => {
-  it('every approved copy dead: the live LQ 2160p WEB-DL is grabbed before a live 1080p', async () => {
+  it('every approved copy dead: the live LQ 4K WEB-DL is never grabbed, not even its NZB is fetched', async () => {
     w.add(103, { title: 'Show.S01E03.2160p.WEB-DL.HDR-BiOMA', allDead: true });
     w.add(103, { title: 'Show.S01E03.2160p.WEB-DL.DV-C76', allDead: true });
-    w.add(103, { title: 'Show.S01E03.1080p.WEB-DL-KyoGo' });
-    const lq = w.add(103, lqSpec);
-    const { pf } = build();
-    const out = await pf.searchAndGrab(REQ);
-    expect(out).toMatchObject({ handled: true, action: 'grabbed' });
-    expect(w.grabbed.map((g) => g.guid)).toEqual([lq.guid]);
-  });
-
-  it('a live approved 2160p copy always wins', async () => {
-    const ok = w.add(103, { title: 'Show.S01E03.2160p.WEB-DL.HDR-BiOMA' });
     w.add(103, lqSpec);
-    const { pf } = build();
-    await pf.searchAndGrab(REQ);
-    expect(w.grabbed.map((g) => g.guid)).toEqual([ok.guid]);
-  });
-
-  it('an LQ encode (WEBRip) is never grabbed', async () => {
-    w.add(103, { title: 'Show.S01E03.2160p.WEB-DL.HDR-BiOMA', allDead: true });
-    w.add(103, { ...lqSpec, title: 'Show.S01E03.2160p.WEBRip.x265-AOC' });
     const { pf } = build();
     const out = await pf.searchAndGrab(REQ);
     expect(w.grabbed).toHaveLength(0);
     expect(out.action).not.toBe('grabbed');
   });
 
-  it('a dead LQ copy is not grabbed either', async () => {
+  it('a live approved 1080p is grabbed instead of the LQ 4K copy', async () => {
     w.add(103, { title: 'Show.S01E03.2160p.WEB-DL.HDR-BiOMA', allDead: true });
-    w.add(103, { ...lqSpec, allDead: true });
-    const { pf } = build();
-    const out = await pf.searchAndGrab(REQ);
-    expect(w.grabbed).toHaveLength(0);
-    expect(out.action).not.toBe('grabbed');
-  });
-
-  it('LADDER_LQ_RESCUE=off: not grabbed', async () => {
-    expect(prefilterConfigFromEnv({ LADDER_LQ_RESCUE: 'off' }).lqRescue).toBe(false);
-    expect(prefilterConfigFromEnv({}).lqRescue).toBe(true);
-    expect(ladderConfigFromEnv({ LADDER_LQ_RESCUE: 'off' }).lqRescue).toBe(false);
-    expect(ladderConfigFromEnv({}).lqRescue).toBe(true);
-    w.add(103, { title: 'Show.S01E03.2160p.WEB-DL.HDR-BiOMA', allDead: true });
+    const hd = w.add(103, { title: 'Show.S01E03.1080p.WEB-DL-KyoGo' });
     w.add(103, lqSpec);
-    const { pf } = build({}, { lqRescue: false });
+    const { pf } = build();
     await pf.searchAndGrab(REQ);
-    expect(w.grabbed).toHaveLength(0);
+    expect(w.grabbed.map((g) => g.guid)).toEqual([hd.guid]);
   });
 
-  it('a profile-held ladder result is not reported as taken down', async () => {
+  it('a takedown with LQ copies left keeps the re-post watch and notes that they were skipped', async () => {
     for (let n = 0; n < 3; n++) w.add(103, { title: `Show.S01E03.dead${n}-G${n}`, allDead: true });
     const notes: string[][] = [];
     const { pf } = build();
     const done = new Promise<void>((resolve) => {
       pf.attach({
-        ladder: { enabled: true, run: async () => ({ found: false, rungs: ['alt-titles:empty', PROFILE_HELD_RUNG], ms: 1 }) },
+        ladder: { enabled: true, run: async () => ({ found: false, rungs: ['alt-titles:empty', LQ_SKIPPED_RUNG], ms: 1 }) },
         notFound: { note: (_k: string, r: string[]) => { notes.push(r); return { key: _k, since: 0, lastTry: 0, tries: 1, rungs: r }; } } as never,
         onLadderDone: () => resolve(),
       });
@@ -229,8 +184,7 @@ describe('low-rated group rescue (Edison, 12 Dec 2026: yes, as a last resort)', 
     await pf.searchAndGrab({ ...REQ, background: true, noteKey: 'k1' });
     await done;
     await new Promise((r) => setTimeout(r, 50));
-    expect(notes[0]).toContain(PROFILE_HELD_RUNG);
-    expect(notes[0]).not.toContain(TAKEN_DOWN_RUNG);
+    expect(notes[0]).toEqual(expect.arrayContaining([LQ_SKIPPED_RUNG, TAKEN_DOWN_RUNG]));
   });
 });
 

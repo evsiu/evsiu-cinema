@@ -12,7 +12,7 @@
 //      automatic search, exactly as before. RELEASE_PREFILTER=off disables all of it; =dry searches and audits the decision but grabs nothing.
 // The record is rebuilt from Sonarr's blocklist (the source of truth, GET /api/v3/blocklist) and kept in the state DB (kv 'dead-releases'),
 // bounded to 300 entries. Movies use the same code against Radarr (scope: all movies; PREFILTER_MIN_FAILS_MOVIES, default 3).
-import { dvOnlyRescue, hardcodedSubs, lqRescue, releaseRes } from './release-rank';
+import { dvOnlyRescue, hardcodedSubs, releaseRes } from './release-rank';
 import { arrCall } from '../arr/arrhttp';
 import { envNumber, envOff } from '../envparse';
 import type { ArrEndpoint } from '../arr/arrstatus';
@@ -39,8 +39,6 @@ export interface PrefilterConfig {
   failMatch: RegExp;
   /** the takedown fallback: a Dolby Vision copy without HDR fallback is tried after every copy of its resolution (LADDER_DV_ONLY=off: never) */
   dvOnly?: boolean;
-  /** a low-rated (LQ) group's untouched WEB-DL / remux at full resolution, only when every approved copy as good is gone (Edison, 12 Dec 2026) */
-  lqRescue?: boolean;
   /** how long Play waits for a resolve-ahead still running for the same item before searching itself (PREFILTER_RESOLVE_WAIT_SEC, 8) */
   resolveWaitMs?: number;
   /** how long a running resolve is waited for alone before the own search starts alongside it (PREFILTER_RESOLVE_HEADSTART_MS, 1500) */
@@ -70,7 +68,6 @@ export function prefilterConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Pr
     refreshMs: envNumber(env.PREFILTER_REFRESH_SEC, 60) * 1000,
     failMatch,
     dvOnly: (env.LADDER_DV_ONLY ?? 'on').toLowerCase() !== 'off',
-    lqRescue: (env.LADDER_LQ_RESCUE ?? 'on').toLowerCase() !== 'off',
     resolveWaitMs: envNumber(env.PREFILTER_RESOLVE_WAIT_SEC, 8, 0) * 1000,
     resolveHeadStartMs: envNumber(env.PREFILTER_RESOLVE_HEADSTART_MS, 1500, 0),
     knownMinRes: envNumber(env.PREFILTER_KNOWN_MIN_RES, 2160, 0),
@@ -346,8 +343,8 @@ const LEDGER_MS = 15 * 60_000;
 export const INDEXERS_DOWN_RUNG = 'indexers-down';
 /** every copy that was looked at (the normal pass and the deep scan) is gone from the provider: a takedown, not a missing title */
 export const TAKEN_DOWN_RUNG = 'taken-down';
-/** the rung a not-found carries when copies are up that only the quality profile refuses (search-ladder.ts, lq-rescue switched off) */
-export const PROFILE_HELD_RUNG = 'profile-held';
+/** noted by the ladder when the search also found copies from known low-quality groups (skipped on purpose, never fetched) */
+export const LQ_SKIPPED_RUNG = 'lq-skipped';
 function pubMs(c: { publishDate?: string }): number {
   const t = c.publishDate ? Date.parse(c.publishDate) : NaN;
   return Number.isFinite(t) ? t : 0;
@@ -944,12 +941,9 @@ export class ReleasePrefilter {
       // goes right after the last copy of its resolution. It is grabbed only when every copy as good or better is gone (triage), and before
       // a lower resolution; TVs without Dolby Vision get the picture converted
       const withDvRescue = (cands: { r: ArrRelease; rank: number }[], src: ArrRelease[]): void => {
-        if (!src.some((r) => r.rejected === true)) return;
-        // the low-rated-group rescue (Edison, 12 Dec 2026, Clayface: "yes, as a last resort"): placed the same way, after the DV-only copies
-        const rescue = (r: ArrRelease): boolean => (this.cfg.dvOnly !== false && dvOnlyRescue(r, src)) || (this.cfg.lqRescue !== false && lqRescue(r, src));
-        const order = [...src.entries()].sort((a, b) => Number(dvOnlyRescue(b[1], src)) - Number(dvOnlyRescue(a[1], src)));
-        for (const [rank, r] of order) {
-          if (!r.guid || typeof r.indexerId !== 'number' || !rescue(r)) continue;
+        if (this.cfg.dvOnly === false || !src.some((r) => r.rejected === true)) return;
+        for (const [rank, r] of src.entries()) {
+          if (!r.guid || typeof r.indexerId !== 'number' || !dvOnlyRescue(r, src)) continue;
           if (blocklisted.has((r.title ?? '').trim().toLowerCase()) || this.grabbedBefore(itemKey, r)) continue;
           const rx = releaseRes(r);
           const at = cands.findIndex((c) => releaseRes(c.r) < rx);
@@ -1020,14 +1014,12 @@ export class ReleasePrefilter {
       }
       let usedRung: string | undefined;
       const nfKey = req.noteKey ?? `${req.app}:${req.kind}:${req.itemId}`;
-      // never "taken down" while a copy is up that only the quality profile refuses (12 Dec 2026, Clayface: a live 4K WEB-DL from a low-rated
-      // group, with the lq-rescue rung off, would otherwise be reported as a takedown)
-      const isTakenDown = (lrRungs?: string[]): boolean => !!triInfo && triInfo.dead > 0 && triInfo.unknown === 0 && !lrRungs?.includes(PROFILE_HELD_RUNG);
+      const isTakenDown = (): boolean => !!triInfo && triInfo.dead > 0 && triInfo.unknown === 0;
       const notFoundOutcome = (lr: { rungs: string[]; ms: number }, down?: string[] | null): PrefilterOutcome => {
         this.counters.notFound++;
         // every indexer was down: nothing was really searched; the status tells the person that, not "not found" (9 Dec, Wildwood)
         // every copy triage looked at was gone (none unknown): a takedown. The status says so and the watch keeps looking for a re-post
-        const takenDown = !down?.length && isTakenDown(lr.rungs);
+        const takenDown = !down?.length && isTakenDown();
         const rungsNoted = down?.length ? [...lr.rungs, INDEXERS_DOWN_RUNG] : takenDown ? [...lr.rungs, TAKEN_DOWN_RUNG] : lr.rungs;
         this.d.notFound?.note(nfKey, rungsNoted);
         this.audit('release.prefilter.not-found', req.label, false, { app: req.app, considered: list.length, rungs: rungsNoted, ladderMs: lr.ms, searchMs, afterMs: this.now() - t0, ...(down?.length ? { indexersDown: down } : {}) });

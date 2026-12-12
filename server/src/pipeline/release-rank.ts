@@ -423,6 +423,14 @@ export const releaseRes = (r: Pick<ArrRelease, 'quality' | 'title'>): number => 
  * May this rejected release be grabbed as the takedown fallback? Only when the arr turned it down for its custom-format score alone, the one
  * thing pulling it down is the "DV without HDR fallback" format, and its resolution is at least the best one any copy in the list has.
  */
+/**
+ * A copy the profile refuses because its release group is on the LQ (known low-quality groups) list. Such copies are never fetched
+ * (Edison, 12 Dec 2026: "if it's a known bad release group we shouldn't trust it"); the not-found answer only says they were skipped.
+ */
+export function lqSkipped(r: ArrRelease): boolean {
+  return r.rejected === true && (r.customFormats ?? []).some((f) => /^\s*LQ\b/i.test(f.name ?? ''));
+}
+
 export function dvOnlyRescue(r: ArrRelease, list: ArrRelease[]): boolean {
   if (r.rejected !== true || r.downloadAllowed === false) return false;
   if (String(r.protocol ?? 'usenet').toLowerCase() !== 'usenet' || r.fullSeason) return false;
@@ -431,28 +439,6 @@ export function dvOnlyRescue(r: ArrRelease, list: ArrRelease[]): boolean {
   const names = (r.customFormats ?? []).map((f) => f.name ?? '');
   if (!names.some((n) => DV_NO_FALLBACK.test(n))) return false;
   if (names.some((n) => !DV_NO_FALLBACK.test(n) && BAD_FORMAT.test(n))) return false;
-  const best = Math.max(0, ...list.map(releaseRes));
-  return releaseRes(r) > 0 && releaseRes(r) >= best;
-}
-
-/**
- * The low-rated-group rescue (12 Dec 2026, Clayface): a takedown removed every copy the profile approves; the one live 4K copy was a WEB-DL from
- * a group on the LQ (low-quality groups) list, scored below the minimum, and the person was told "every copy was taken down". A copy is
- * rescued only when it is the streaming service's own file or a disc remux (never an encode, where the LQ list matters), its only rejection
- * is the custom-format score, LQ is its only bad format (a Dolby Vision without fallback may come with it), and it is at the best resolution
- * on offer. Triage still checks it is live before it is grabbed.
- */
-export function lqRescue(r: ArrRelease, list: ArrRelease[]): boolean {
-  if (r.rejected !== true || r.downloadAllowed === false) return false;
-  if (String(r.protocol ?? 'usenet').toLowerCase() !== 'usenet' || r.fullSeason) return false;
-  const rej = r.rejections ?? [];
-  if (!rej.length || !rej.every((x) => CF_REJECT.test(x))) return false;
-  const names = (r.customFormats ?? []).map((f) => f.name ?? '');
-  if (!names.some((n) => /^\s*LQ\b/i.test(n))) return false;
-  if (names.some((n) => !/^\s*LQ\b/i.test(n) && !DV_NO_FALLBACK.test(n) && BAD_FORMAT.test(n))) return false;
-  const q = r.quality?.quality?.name ?? '';
-  const untouched = /^(WEBDL|WEB-DL|Remux)\b/i.test(q) || (!q && /\bWEB-?DL\b|\bREMUX\b/i.test(r.title ?? '') && !/\bWEBRip\b/i.test(r.title ?? ''));
-  if (!untouched) return false;
   const best = Math.max(0, ...list.map(releaseRes));
   return releaseRes(r) > 0 && releaseRes(r) >= best;
 }

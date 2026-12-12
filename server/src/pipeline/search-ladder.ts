@@ -17,10 +17,10 @@
 // monitored and a retry schedule (2 min, 10 min, 1 h, then the Researcher's own 10 min gap) replaces the old single 10-minute wait.
 import { sharedIndexerBudget } from './indexer-budget';
 import { looksLikePack, type HedgedSearch, type Hit, titleMatchesEpisode } from './hedged-search';
-import { PROFILE_HELD_RUNG, type ArrRelease, type PrefilterRequest, type SearchLadderHook } from './release-prefilter';
+import { LQ_SKIPPED_RUNG, type ArrRelease, type PrefilterRequest, type SearchLadderHook } from './release-prefilter';
 import { triageSig, type TriageCandidate } from './release-triage';
 import { envNumber, envOff } from '../envparse';
-import { dvOnlyRescue, lqRescue } from './release-rank';
+import { dvOnlyRescue, lqSkipped } from './release-rank';
 
 export interface LadderConfig {
   enabled: boolean;
@@ -33,8 +33,6 @@ export interface LadderConfig {
   retryMs: number[];
   /** the dv-only rung (a Dolby Vision copy without HDR fallback, when nothing else is alive) */
   dvOnly: boolean;
-  /** the lq-rescue rung (a low-rated group's untouched WEB-DL / remux at full resolution, when nothing else is alive); LADDER_LQ_RESCUE */
-  lqRescue?: boolean;
 }
 
 
@@ -47,7 +45,6 @@ export function ladderConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Ladde
     packs: (env.LADDER_PACKS ?? 'on').toLowerCase() !== 'off',
     maxAltTitles: Math.max(0, Math.floor(envNumber(env.LADDER_ALT_TITLES, 3))),
     dvOnly: (env.LADDER_DV_ONLY ?? 'on').toLowerCase() !== 'off',
-    lqRescue: (env.LADDER_LQ_RESCUE ?? 'on').toLowerCase() !== 'off',
     retryMs: (env.LADDER_RETRY_SEC ?? '120,600,3600').split(',').map((x) => Number(x) * 1000).filter((x) => Number.isFinite(x) && x > 0),
   };
 }
@@ -167,14 +164,9 @@ export class SearchLadder implements SearchLadderHook {
       const dv = ctx.list.filter((r) => dvOnlyRescue(r, ctx.list));
       if (dv.length && (await rungAccept('dv-only', dv))) return finish(true);
     }
-    // 8. a takedown left only copies from a low-rated group: its untouched WEB-DL / remux at full resolution (never an encode), checked live
-    // first (12 Dec 2026, Clayface). Switched off, such a copy is only named, so the person is not told "taken down" while one is up
-    {
-      const lq = ctx.list.filter((r) => lqRescue(r, ctx.list));
-      if (lq.length && this.cfg.lqRescue !== false) {
-        if (await rungAccept('lq-rescue', lq)) return finish(true);
-      } else if (lq.length) rungs.push(PROFILE_HELD_RUNG);
-    }
+    // copies from known low-quality groups are never fetched; noted so the answer says they were skipped instead of claiming nothing is
+    // left at all (12 Dec 2026, Clayface: the one live 4K copy was from a group on the LQ list)
+    if (ctx.list.some(lqSkipped)) rungs.push(LQ_SKIPPED_RUNG);
     return finish(false);
   }
 }
