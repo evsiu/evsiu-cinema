@@ -297,6 +297,9 @@ services:
       NNTP_USER: ${USENET_USER:-}
       NNTP_PASS: ${USENET_PASS:-}
       USENET_CONNECTIONS: ${USENET_CONNECTIONS:-20}
+      # the indexer the installer added to Prowlarr: Settings › Setup shows it as set (and can change it)
+      USENET_INDEXER_NAME: ${USENET_INDEXER_NAME:-}
+      USENET_INDEXER_API_KEY: ${USENET_INDEXER_API_KEY:-}
       TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
       PREWARM_TAG_RADARR: ${PREWARM_TAG_RADARR:-}
       PREWARM_TAG_SONARR: ${PREWARM_TAG_SONARR:-}

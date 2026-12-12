@@ -313,6 +313,20 @@ describe.skipIf(!hasWget)('updater.sh: Update now', () => {
     expect(statusJson().last?.detail).toBe('rolled back: not healthy');
   });
 
+  it('installed from a commit after the newest release: that release (same or older) never replaces it', async () => {
+    writeFileSync(join(box.home, '.env'), envFile().replace(/^EVSIU_VERSION=.*\n/m, ''));
+    git(box.bundle, '-c', 'advice.detachedHead=false', 'checkout', '-q', 'v1.1.0');
+    writeFileSync(join(box.bundle, 'NEWER'), 'x');
+    git(box.bundle, 'add', 'NEWER');
+    git(box.bundle, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'after v1.1.0');
+    const at = git(box.bundle, 'rev-parse', 'HEAD');
+    gh.latest = 'v1.1.0';
+    await run('now');
+    expect(git(box.bundle, 'rev-parse', 'HEAD')).toBe(at);
+    expect(calls()).not.toMatch(/pull|build/);
+    expect(statusJson()).toMatchObject({ current: 'v1.1.0', latest: 'v1.1.0' });
+  });
+
   it('already on the newest: nothing to do', async () => {
     gh.latest = 'v1.0.0';
     await run('now');
