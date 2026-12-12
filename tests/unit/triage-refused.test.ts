@@ -85,19 +85,60 @@ describe('indexer that refuses NZB downloads', () => {
   });
 });
 
-describe('a RAR set renamed with mixed volume widths (12 Dec 2026, A Silent Voice VietHD-Obfuscated)', () => {
+describe('a RAR set renamed with mixed volume widths (12 Dec 2026: A Silent Voice failed in AltMount; every Shoplifters copy is numbered so)', () => {
   const vol = (n: string) => ({ name: `Koe.no.katachi.2016.1080p.BluRay.DD5.1.x264-VietHD-Obfuscated.part${n}.rar`, segments: 20 });
-  it('part01..part09 next to part010..part090 is dead from the listing alone; one width throughout is sampled as before', () => {
-    const mixed = [...Array.from({ length: 9 }, (_, i) => vol(String(i + 1).padStart(2, '0'))), ...Array.from({ length: 81 }, (_, i) => vol(String(i + 10).padStart(3, '0')))];
+  const mixed = [...Array.from({ length: 9 }, (_, i) => vol(String(i + 1).padStart(2, '0'))), ...Array.from({ length: 81 }, (_, i) => vol(String(i + 10).padStart(3, '0')))];
+  it('part01..part09 next to part010..part090 is flagged, never dead from the listing alone; one width throughout is not flagged', () => {
     const bad = sampleNzb(parseNzb(buildNzb('mx', mixed).xml));
-    expect(bad.preVerdict?.verdict).toBe('dead');
-    expect(bad.preVerdict?.reason).toMatch(/mixed widths/);
+    expect(bad.preVerdict).toBeUndefined();
+    expect(bad.archiveSet).toBe(true);
+    expect(bad.ids.length).toBeGreaterThan(0);
+    expect(bad.scrambledRar).toMatch(/mixed widths/);
     const fine = sampleNzb(parseNzb(buildNzb('ok', Array.from({ length: 90 }, (_, i) => vol(String(i + 1).padStart(2, '0')))).xml));
-    expect(fine.preVerdict).toBeUndefined();
+    expect(fine.scrambledRar).toBeUndefined();
     expect(fine.archiveSet).toBe(true);
-    // WinRAR pads every volume to one width (part01..part90), so a mix only comes from renaming; three widths are just as broken
-    const three = sampleNzb(parseNzb(buildNzb('3w', [vol('1'), vol('02'), vol('003')]).xml));
-    expect(three.preVerdict?.verdict).toBe('dead');
+    expect(sampleNzb(parseNzb(buildNzb('3w', [vol('1'), vol('02'), vol('003')]).xml)).scrambledRar).toMatch(/mixed widths/);
+  });
+
+  it('a complete one is unknown (a last-resort fallback, never counted as taken down); a clean healthy copy wins over it', async () => {
+    const MX = buildNzb('mx', mixed);
+    const mk = (clean: boolean) => {
+      let now = 0;
+      const fetchImpl = (async (url: string | URL) => new Response(String(url).includes('mx') ? MX.xml : GOOD.xml, { status: 200 })) as unknown as typeof fetch;
+      const src: ArticleSource = { statMany: async (ids) => ids.map((id) => ({ id, state: 'present' as const })), body: async () => ({ state: 'present' as const }) };
+      const tri = new ReleaseTriage({ ...triageConfigFromEnv({}), slowMs: 0 }, { src, fetchImpl, now: () => now++, rand: () => 0.5, budget: new SharedIndexerBudget({ now: () => now }) });
+      const c = (i: number, rank: number, url: string): TriageCandidate => ({ sig: `c${i}`, guid: `c${i}`, indexerId: 1, indexer: 'NZBgeek', title: `Shoplifters.2018.1080p.C${i}`, rank, downloadUrl: url });
+      return { tri, cands: clean ? [c(1, 0, 'http://p/mx1'), c(2, 1, 'http://p/good2')] : [c(1, 0, 'http://p/mx1')] };
+    };
+    const only = mk(false);
+    const s1 = await only.tri.select(only.cands);
+    expect(s1.pick).toBeUndefined();
+    expect(s1.fallback?.sig).toBe('c1');
+    expect(s1.allDead).toBe(false);
+    expect(s1.deadCount).toBe(0);
+    expect(s1.results.get('c1')?.verdict).toBe('unknown');
+    const both = mk(true);
+    const s2 = await both.tri.select(both.cands);
+    expect(s2.pick?.sig).toBe('c2');
   });
 });
 
+describe('verdicts of the old listing-only rule', () => {
+  it('a persisted "mixed widths" dead verdict is dropped on load; other dead verdicts stay', async () => {
+    const { VerdictCache } = await import('../../server/src/pipeline/release-triage');
+    const now = Date.now();
+    const removed: string[] = [];
+    const store = {
+      load: () => [
+        { key: 'a', value: JSON.stringify({ verdict: 'dead', reason: 'RAR volumes numbered with mixed widths (part00 + part000): the set cannot be chained in order', at: now }), at: now },
+        { key: 'b', value: JSON.stringify({ verdict: 'dead', reason: '4/24 sampled articles of the main video are missing', at: now }), at: now },
+      ],
+      save: () => undefined,
+      remove: (k: string) => void removed.push(k),
+    };
+    const c = new VerdictCache(triageConfigFromEnv({}), store, () => now);
+    expect(c.get('a')).toBeUndefined();
+    expect(c.get('b')?.verdict).toBe('dead');
+    expect(removed).toEqual(['a']);
+  });
+});
