@@ -35,11 +35,14 @@ test('actor-director: roles in the header, chips with counts, directing chip fil
   await expect(page.getByTestId('card-m-nadia')).toBeVisible();
   await page.getByTestId('person-scope-lib').click();
   await expect(page).toHaveURL(/lib=1/);
+  // a chip cross-fades its change in (nav/pageFade.ts fadeSwap): read the grid once it shows the new filter, not in the press frame
+  await expect(page.getByTestId('card-m-nadia')).toHaveCount(0);
   const libCount = await page.getByTestId('person-grid').locator('[data-testid^="card-"]').count();
   await page.getByTestId('role-chip-directing').click();
   const dir = page.getByTestId('person-grid').locator('[data-testid^="card-"]');
+  await expect(page).toHaveURL(/role=directing/);
   await expect(dir.first()).toBeVisible();
-  expect(await dir.count()).toBeLessThan(libCount);
+  await expect.poll(() => dir.count()).toBeLessThan(libCount);
   await expect(page.getByTestId('person-grid')).toContainText('Sundial Street');
   await expect(page.getByTestId('person-grid')).not.toContainText('Cedar & Salt');
   await expect(page).toHaveURL(/role=directing/);
