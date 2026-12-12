@@ -32,7 +32,8 @@ export function plutoGroup(category = ''): string {
   if (/history|science|nature|animal/.test(c)) return 'Documentary';
   if (/home|food/.test(c)) return 'Lifestyle';
   if (/music/.test(c)) return 'Music';
-  if (/reality|daytime|game|entertainment|season/.test(c)) return 'Entertainment';
+  if (/reality|daytime|game|entertainment|season|pop culture|lifestyle/.test(c)) return 'Entertainment';
+  if (/ambiance|relax/.test(c)) return 'Relax';
   return 'General';
 }
 
@@ -163,4 +164,37 @@ export async function fetchPluto(f: Fetch, hours = 0, now = Date.now()): Promise
   if (!r.ok) throw new Error(`pluto channels: HTTP ${r.status}`);
   const j = (await r.json()) as unknown;
   return Array.isArray(j) ? (j as PlutoChannel[]) : [];
+}
+
+// ---------- Samsung TV Plus ----------
+// Samsung's US lineup (590 channels on 12 Dec 2026, 364 of them not in ours) as listed by i.mjh.nz's public channel index. Each plays
+// through jmp2.uk/stvp-<id>, a redirect to the channel's own CDN (Google DAI, Amagi, Wurl...): the same kind of link ~420 lineup
+// channels already use. The schedule comes from i.mjh.nz/SamsungTVPlus/us.xml.gz (in the default guide list).
+export const SAMSUNG_INDEX = 'https://i.mjh.nz/SamsungTVPlus/.channels.json';
+export interface SamsungIndex { regions?: Record<string, { channels?: Record<string, { name?: string; logo?: string; group?: string; license_url?: string }> }> }
+/** the region's channels as lineup rows (DRM-licensed and shopping channels left out) */
+export function samsungRows(idx: SamsungIndex, region = 'us'): { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string }[] {
+  const out: { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string }[] = [];
+  for (const [id, c] of Object.entries(idx.regions?.[region]?.channels ?? {})) {
+    const name = c?.name?.trim();
+    if (!name || !/^[A-Za-z0-9]+$/.test(id) || c.license_url || plutoSkip({ name, category: c.group }) || /amazon live|deal zone/i.test(name)) continue;
+    out.push({ id: `stvp.${id}`, name, group: plutoGroup(c.group), country: region.toUpperCase(), url: `https://jmp2.uk/stvp-${id}`, quality: 720, logo: c.logo || undefined });
+  }
+  return out;
+}
+/** rows from another free service: a new channel joins, one we have (by name) gets the row's stream as one more candidate */
+export function mergeRows<E extends { name: string; url: string; alts?: string[] }>(pool: E[], rows: E[], norm: (s: string) => string): { pool: E[]; added: number; joined: number } {
+  const byName = new Map(pool.map((e, i) => [norm(e.name), i] as const));
+  const out = [...pool];
+  let added = 0;
+  let joined = 0;
+  for (const r of rows) {
+    const key = norm(r.name);
+    if (!key) continue;
+    const at = byName.get(key);
+    if (at === undefined) { byName.set(key, out.length); out.push(r); added++; continue; }
+    const e = out[at]!;
+    if (e.url !== r.url && !(e.alts ?? []).includes(r.url)) { out[at] = { ...e, alts: [...(e.alts ?? []), r.url] }; joined++; }
+  }
+  return { pool: out, added, joined };
 }

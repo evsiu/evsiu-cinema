@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPlutoSelf, mergePluto, plutoFetch, plutoGroup, plutoIdOf, PlutoSession, plutoSkip, plutoUrl, plutoXmltv, type PlutoChannel } from '../../server/src/live/pluto';
+import { isPlutoSelf, mergePluto, mergeRows, samsungRows, plutoFetch, plutoGroup, plutoIdOf, PlutoSession, plutoSkip, plutoUrl, plutoXmltv, type PlutoChannel } from '../../server/src/live/pluto';
 import { allowedUpstream, allowPlutoSelf } from '../../server/src/live/livehls';
 import { dropRestreams, isRestream, type IptvEntry } from '../../server/src/live/iptvorg';
 
@@ -133,5 +133,30 @@ describe('re-streams', () => {
     expect(r.pool[1]).toMatchObject({ url: 'https://official.example/h.m3u8', alts: undefined });
     expect(r.channels).toBe(1);
     expect(r.dropped).toBe(2);
+  });
+});
+
+describe('Samsung TV Plus source', () => {
+  it('lists the region through jmp2.uk, without DRM or shopping channels', () => {
+    const rows = samsungRows({ regions: { us: { channels: {
+      USBA370000104: { name: 'CBS News 24/7', group: 'News & Opinion', logo: 'https://l/cbs.png' },
+      USAJ3200004GM: { name: 'Locked One', group: 'Movies', license_url: 'https://lic' },
+      US3300016JS: { name: 'Amazon Live', group: 'Home & Food' },
+      USBD1100008LS: { name: 'Ocean Vibes', group: 'Ambiance' },
+    } } } });
+    expect(rows).toEqual([
+      { id: 'stvp.USBA370000104', name: 'CBS News 24/7', group: 'News', country: 'US', url: 'https://jmp2.uk/stvp-USBA370000104', quality: 720, logo: 'https://l/cbs.png' },
+      { id: 'stvp.USBD1100008LS', name: 'Ocean Vibes', group: 'Relax', country: 'US', url: 'https://jmp2.uk/stvp-USBD1100008LS', quality: 720, logo: undefined },
+    ]);
+    expect(samsungRows({})).toEqual([]);
+  });
+  it('merges by name: new joins, known gains a candidate stream once', () => {
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const pool: { name: string; url: string; alts?: string[] }[] = [{ name: 'CBS News 24/7', url: 'https://cbs/a.m3u8' }];
+    const rows: typeof pool = [{ name: 'CBS News 24-7', url: 'https://jmp2.uk/stvp-1' }, { name: 'Ocean Vibes', url: 'https://jmp2.uk/stvp-2' }];
+    const m = mergeRows(pool, rows, norm);
+    expect(m).toMatchObject({ added: 1, joined: 1 });
+    expect(m.pool[0]!.alts).toEqual(['https://jmp2.uk/stvp-1']);
+    expect(mergeRows(m.pool, rows, norm).joined).toBe(0);
   });
 });

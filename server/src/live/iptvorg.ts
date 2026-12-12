@@ -18,7 +18,7 @@ let logoSharp: Promise<LogoSharp | null> | undefined;
 /** sharp, loaded on first use (the BFF already depends on it for artwork); null if its native binary is missing */
 const loadLogoSharp = (): Promise<LogoSharp | null> => (logoSharp ??= import('sharp').then((m) => (m.default ?? m) as unknown as LogoSharp).catch(() => null));
 import { LiveHistory } from './livestart';
-import { fetchPluto, mergePluto, plutoUrl, plutoXmltv } from './pluto';
+import { fetchPluto, mergePluto, mergeRows, plutoUrl, plutoXmltv, SAMSUNG_INDEX, samsungRows, type SamsungIndex } from './pluto';
 import { isPrivateHost } from './livehls';
 
 export interface IptvConfig {
@@ -44,7 +44,7 @@ export interface IptvConfig {
 
 const FREE_TV = 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8';
 /** epgshare01 guides for the US: national networks + cable (US2), sports (US_SPORTS1). US_LOCALS1 is 55 MB: opt in via IPTV_EPG_URL. */
-const DEFAULT_EPG = ['https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_US_SPORTS1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_DISTROTV1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_PLEX1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_UK1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_AU1.xml.gz'];
+const DEFAULT_EPG = ['https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_US_SPORTS1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_DISTROTV1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_PLEX1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_UK1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_AU1.xml.gz', 'https://i.mjh.nz/SamsungTVPlus/us.xml.gz'];
 
 /** channels people expect to find: never cut by the channel limit, and listed first inside their group */
 const PRIORITY = /^(cnn|cnn international|hln|fox news|fox business|msnbc|msnow|ms now|cnbc|bloomberg|newsmax|nbc news now|abc news live|cbs news|cbsn|sky news|bbc news|bbc world|al jazeera|dw|france 24|euronews|reuters|nasdaq|the weather channel|weathernation|nasa|c-span|espn|espn2|espnews|espnu|espn deportes|sec network|acc network|fs1|fs2|fox sports|nfl network|nfl redzone|mlb network|nba tv|nhl network|golf channel|tennis channel|cbs sports|nbc sports|big ten network|beIN sports|bein sports|dazn|redbull tv|red bull tv|olympic channel|motortrend|speedvision|fight network|pbs|pluto|tubi|stirr|cbs|nbc|abc|fox|cw|univision|telemundo)\b/i;
@@ -784,6 +784,16 @@ export class IptvOrg {
           pool = m.pool;
           this.log(`iptv: Pluto TV: ${m.added} channels added, ${m.joined} joined as another stream of a channel we had`);
         } catch (e) { this.log(`iptv: Pluto TV list: ${(e as Error).message}`); }
+      }
+      if (this.cfg.pluto) {
+        // Samsung TV Plus (same switch: the big free services' own lineups)
+        try {
+          const r = await this.fetchImpl(SAMSUNG_INDEX, { signal: AbortSignal.timeout(60_000) });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          const m = mergeRows(pool, samsungRows((await r.json()) as SamsungIndex) as IptvEntry[], norm);
+          pool = m.pool;
+          this.log(`iptv: Samsung TV Plus: ${m.added} channels added, ${m.joined} joined as another stream of a channel we had`);
+        } catch (e) { this.log(`iptv: Samsung TV Plus list: ${(e as Error).message}`); }
       }
       pool = splitChannels(mergeSameId(applyPinned(pool, this.hostHdrs)));
       const rs = dropRestreams(pool);
