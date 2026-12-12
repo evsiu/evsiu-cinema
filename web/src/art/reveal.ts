@@ -148,7 +148,9 @@ function flush(): void {
         shownSinceNav = true;
         continue;
       }
-      const left = deadline ? deadline - now() : holdMs();
+      // a page coming in by the cross-fade (nav/pageFade.ts) keeps the old screen up meanwhile: the fade's own budget, not the
+      // longer Fire TV hold (that one is for a page that would otherwise show as a blank screen)
+      const left = deadline ? deadline - now() : fadeWaiting() ? HOLD_MS : holdMs();
       if (!deadline) deadline = now() + left;
       if (left < 40) {
         shownSinceNav = true;

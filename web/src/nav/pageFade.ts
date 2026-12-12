@@ -22,10 +22,6 @@ import { flushSync } from 'react-dom';
 
 /** the longest the old screen is held while the new page commits and decodes its pictures (reveal's HOLD_MS + a frame) */
 export const WAIT_MS = 420;
-/** the Fire TV app's reveal may hold longer (art/reveal.ts HOLD_TV_MS 650): the old screen is kept up for it, not faded to a blank page */
-const WAIT_TV_MS = 690;
-const waitMs = (): number =>
-  typeof document !== 'undefined' && document.documentElement.classList.contains('native-tv') ? WAIT_TV_MS : WAIT_MS;
 
 type VT = { finished: Promise<void>; updateCallbackDone: Promise<void>; skipTransition: () => void };
 type StartVT = (cb: () => Promise<void> | void) => VT;
@@ -127,7 +123,7 @@ function start(update: () => void, waitForPage: boolean): void {
             await loaded(d);
             await readyWaiter?.();
           }),
-          new Promise<void>((res) => setTimeout(res, waitMs())),
+          new Promise<void>((res) => setTimeout(res, WAIT_MS)),
         ]);
         waiting = false;
       }

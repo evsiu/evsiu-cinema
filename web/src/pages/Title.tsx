@@ -54,7 +54,7 @@ import { prefetchPreview, previewPosition, previewsAllowed, TITLE_DELAY_MS, Trai
 import { VolumeControl } from '../components/Volume';
 import { pageKeys, peekTitle } from '../data/pages';
 import { usePageState } from '../nav/restore';
-import { fadeSwap } from '../nav/pageFade';
+import { fadeSwap, fadeWaiting } from '../nav/pageFade';
 import { useArtShade } from '../components/useArtShade';
 
 
@@ -124,7 +124,8 @@ function TitlePeek({ t }: { t: TitleSummary }) {
   const tok = useRef({});
   useLayoutEffect(() => {
     const html = document.documentElement.classList;
-    if (!html.contains('native-tv') && !html.contains('layout-tv')) return;
+    // a cross-fade already keeps the old screen up until the full page is in (nav/pageFade.ts): holding the peek too only delays it
+    if ((!html.contains('native-tv') && !html.contains('layout-tv')) || fadeWaiting()) return;
     holdReveal(tok.current, ref.current);
     // the full page replaces this one: still unseen, the hold carries over to the full page (it holds for its own logo and backdrop)
     return () => handOver(tok.current);
