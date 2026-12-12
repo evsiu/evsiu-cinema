@@ -22,10 +22,19 @@ function Tile({ k, big, label, sub }: { k: string; big: string; label: string; s
   );
 }
 
+/** what the tile says under a sampled figure: "Estimate" once it is within ±10 %, its 95 % range until then (a thin sample can
+ * move by tens of thousands from one day to the next, so the range is part of the number, not a footnote) */
+export function reachSub(r: ReachEstimate): string {
+  if (r.precise) return 'Estimate';
+  const lo = roundEstimate(r.low);
+  const hi = roundEstimate(r.high);
+  return lo === hi ? 'Estimate' : `Between ${fmt(lo)} and ${fmt(hi)}`;
+}
+
 /** the on-demand figure: an estimate once the sample can say something, "Counting" until then (never the NAS count in its place) */
 function reachTile(k: string, label: string, r: ReachEstimate | undefined) {
   return r?.ready ? (
-    <Tile k={k} big={`≈ ${fmt(roundEstimate(r.estimate))}`} label={label} sub="Estimate" />
+    <Tile k={k} big={`≈ ${fmt(roundEstimate(r.estimate))}`} label={label} sub={reachSub(r)} />
   ) : (
     <Tile k={k} big="Counting" label={label} sub={r ? `${fmt(r.checked)} titles checked so far` : undefined} />
   );

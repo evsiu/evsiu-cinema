@@ -739,7 +739,7 @@ export class MockSource implements CinemaSource {
     const ts = this.summaries().filter((t) => t.availability.state === 'ready' || t.availability.state === 'partial');
     const movies = ts.filter((t) => t.kind === 'movie').length;
     const shows = ts.filter((t) => t.kind === 'show').length;
-    const est = (n: number, e: number) => ({ estimate: Math.max(n, e), low: Math.max(n, Math.round(e * 0.9)), high: Math.round(e * 1.1), checked: 64, ready: true });
+    const est = (n: number, e: number) => ({ estimate: Math.max(n, e), low: Math.max(n, Math.round(e * 0.9)), high: Math.round(e * 1.1), checked: 64, ready: true, precise: true });
     return { at: new Date().toISOString(), library: { movies, shows, episodes: shows * 8 }, reach: { movie: est(movies, 61_000), show: est(shows, 9_400) }, you: { movies: 4, episodes: 12, hours: 17 } };
   }
   async getCoverage(): Promise<CatalogCoverage> {

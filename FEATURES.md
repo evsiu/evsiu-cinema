@@ -176,7 +176,7 @@ Coverage is counted at the bottom.
 | 11.8 | Rows and collection lanes never show a bare header: skeleton cards until a row mounts / a lane loads; an empty lane renders nothing (no ornament) | e2e r10-lanes (2, real scrolling on a Halloween date) | ✔ |
 | 11.9 | Expanded-tile preview survives the scroll that D-pad focus causes, and a resting mouse's synthetic pointermove no longer cancels it | e2e r10-preview › tile test; flow audit | ✔ |
 | 11.10 | People without a photo get a procedural portrait (search, person page, cast) | flow audit screenshots | ◐ visual only |
-| 11.11 | Settings > Stats: movies and shows that can be watched (on the NAS now + on demand, estimated from a stratified random sample of TMDB titles checked against the indexers, 30 a day from its own budget slice), library episodes, and this profile's hours / titles watched; cached, never waits on an indexer | u reach (4); c zk-search › Settings > Stats; visual check web / TV D-pad / phone | ◐ live estimate fills in over the first days |
+| 11.11 | Settings > Stats: movies and shows that can be watched (on the NAS now + on demand, estimated from a stratified random sample of TMDB titles checked against the indexers by English and original title, 100 a day from its own budget slice; the 95 % range is shown until it is within ±10 %), library episodes, and this profile's hours / titles watched; cached, never waits on an indexer | u reach (4), stats-accuracy (7); c zk-search › Settings > Stats; visual check web / TV D-pad / phone | ◐ live estimate fills in over the first days |
 
 ## Coverage
 

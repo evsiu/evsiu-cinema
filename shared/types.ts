@@ -811,6 +811,8 @@ export interface ReachEstimate {
   checked: number;
   /** false until every popularity tier has enough answers to say anything */
   ready: boolean;
+  /** the 95 % range is within ±10 % of the estimate: shown alone; until then the range is shown with it (absent from older servers) */
+  precise?: boolean;
 }
 
 /** GET /api/stats: the Settings > Stats numbers (cached on the server; the page never waits on an indexer) */
