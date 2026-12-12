@@ -2788,7 +2788,11 @@ export class LiveCatalog {
         const start = await this.showStartEpisode(s, pid.tmdbId);
         this.showStarts.set(`${s.userId}|${titleId}|now`, { episodeId: start, at: Date.now() });
         await this.getEpisode(s, titleId, start, 'heal');
-      } else await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, is4k: false }, await this.seerrActor(s));
+      } else {
+        await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, is4k: false }, await this.seerrActor(s));
+        // nobody else searches a film the app asked for (MOVIE_SEARCH_OWNER=app), and the "just asked" mark below holds the re-search back
+        this.searchAfterAsk(pid.tmdbId, `tmdb-movie-${pid.tmdbId}|now|`);
+      }
       this.recentAsks.set(key, Date.now());
       this.noteSearchedAsk(key);
       console.warn(`[heal] ${key}: Seerr's record was stale (not on the NAS, not in the arr) — reset and requested again`);
@@ -2823,6 +2827,11 @@ export class LiveCatalog {
     if (!e) return 'unknown';
     const m = (await arrCall<{ tmdbId?: number; monitored?: boolean; hasFile?: boolean }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
     return !m ? 'missing' : m.hasFile ? 'has' : m.monitored === false ? 'unmonitored' : 'wanted';
+  }
+
+  /** after the app asked Seerr for a film outside a Play (a pre-warm, a stale-record heal): run the checked pick, as a Play's request does */
+  private searchAfterAsk(tmdbId: number, noteKey: string): void {
+    if ((process.env.RELEASE_PREFILTER_MOVIES ?? 'on').toLowerCase() !== 'off' || appOwnsMovieSearch()) void this.prefilterMovie(tmdbId, noteKey, false).catch(() => undefined);
   }
 
   /**
@@ -4161,6 +4170,7 @@ export class LiveCatalog {
         if (claim !== 'ok') throw Object.assign(new Error(claim), { prewarm: claim });
         // films only from here (shows returned above: never a season request from a pre-warm)
         const tags = this.cfg.prewarmTags.movie;
+        let asked = true;
         try {
           await this.seerr.createRequest({ mediaType: q.kind, mediaId: q.tmdbId, is4k: false, ...(tags.length ? { tags } : {}) }, await this.seerrActor(s));
         } catch (e) {
@@ -4168,7 +4178,12 @@ export class LiveCatalog {
             this.ledger.release(key);
             throw e;
           }
+          // Seerr already holds it: only a film Radarr wants and nobody is fetching gets the checked pick (never one a cancel un-monitored)
+          asked = (await this.radarrMovieState(q.tmdbId).catch(() => 'unknown' as const)) === 'wanted';
         }
+        // Seerr no longer makes Radarr search on add (MOVIE_SEARCH_OWNER=app): without the checked pick a pre-warmed film sat in Radarr as
+        // "wanted" and nothing fetched it (12 Dec 2026, Spider-Man: Brand New Day, asked for 21:14, still nothing when Play was pressed 23:42)
+        if (asked) this.searchAfterAsk(q.tmdbId, `${id}|now|`);
         this.cache.invalidate('seerr:movie:');
         this.cache.invalidate('seerr:tv:');
         this.cache.invalidate('seerrreq:');
