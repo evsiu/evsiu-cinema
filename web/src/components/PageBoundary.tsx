@@ -1,4 +1,4 @@
-// One page's crash must never blank the whole app (a bad Map node once left every page black, even after Back). This catches a
+// One page's crash must never blank the whole app (a page that read a missing field once left every page black, even after Back). This catches a
 // render error inside the page area only: the top bar stays, the page shows a calm note with Try again, and moving to any other
 // page starts clean (the boundary is keyed by the route, so Back or a tab press resets it).
 import { Component, type ReactNode } from 'react';

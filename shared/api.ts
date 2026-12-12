@@ -61,14 +61,6 @@ export const API = {
   liveThumb: '/api/live/thumb',
   liveProgram: (id: string) => `/api/live/program/${encodeURIComponent(id)}`,
   myList: '/api/mylist',
-  /** My List > Map: the profile's titles as a graph and the picks it points at */
-  tasteMap: '/api/mylist/map',
-  tasteMapFor: (basis: string) => `/api/mylist/map?basis=${encodeURIComponent(basis)}`,
-  /** the Map's galaxy: binary (shared/galaxy/pack.ts), names (one a line, galaxy order), one title with its links, build status */
-  galaxy: '/api/galaxy',
-  galaxyNames: '/api/galaxy/names',
-  galaxyNode: (key: number) => `/api/galaxy/node/${key}`,
-  galaxyStatus: '/api/galaxy/status',
   rate: '/api/rate',
   continueItem: (titleId: string) => `/api/continue/${encodeURIComponent(titleId)}`,
   request: '/api/request',

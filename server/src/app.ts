@@ -37,7 +37,6 @@ import { ThroughputEstimator } from '../../shared/quality/smartstart';
 import type { PrepareCancelBody, PrewarmBody, ResolveBody, StatusResponse } from '../../shared/api';
 import { parseTitleId } from './catalog/map';
 import type { RemoteCommand } from '../../shared/types';
-import { isMapBasis } from '../../shared/catalog/taste-map';
 import { JellyfinAdapter, knownPassword } from './upstream/jellyfin';
 import { Warmer, warmConfigFromEnv } from './playback/warm';
 import { SeerrClient, seerrOptionsFromEnv } from './upstream/seerr';
@@ -91,6 +90,7 @@ import { itemKeyOf } from './pipeline/release-ledger';
 import { ReadyProbe, readyProbeConfigFromEnv } from './pipeline/ready-probe';
 import { IntegrityVerifier, integrityConfigFromEnv } from './pipeline/integrity';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './pipeline/janitor';
+import { ReplayStore } from './sports/replay-store';
 import { parseRange } from './playback/headstore';
 import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
@@ -859,38 +859,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   /** one programme's synopsis, on demand (the guide omits them) */
   app.get<{ Params: { id: string } }>('/api/live/program/:id', async (req) => ({ overview: await catalog.liveOverview(session(req), req.params.id) }));
-  app.get(API.myList, async (req) => {
-    const s = session(req);
-    catalog.primeTasteMap(s);
-    return catalog.myList(s);
-  });
-  app.get<{ Querystring: { basis?: string } }>(API.tasteMap, async (req) => catalog.tasteMap(session(req), 8000, isMapBasis(req.query.basis) ? req.query.basis : 'all'));
-  // the Map's galaxy: one weekly-built file for everyone (cached a day, revalidated by ETag), names when search opens, links per focused title
-  const galaxyBody = (req: { headers: Record<string, string | string[] | undefined> }, reply: FastifyReply, f: { body: Buffer | string; br: Buffer; etag: string } | undefined, type: string) => {
-    // 202, not 503: the app retries a 503 as a restart
-    if (!f) return reply.code(202).header('cache-control', 'no-store').send({ building: true, status: catalog.galaxy?.status() ?? { state: 'off', titles: 0 } });
-    reply.header('content-type', type).header('etag', f.etag).header('cache-control', 'private, max-age=86400').header('vary', 'Accept-Encoding');
-    if (req.headers['if-none-match'] === f.etag) return reply.code(304).send();
-    if (/\bbr\b/.test(String(req.headers['accept-encoding'] ?? ''))) return reply.header('content-encoding', 'br').send(f.br);
-    return reply.send(typeof f.body === 'string' ? Buffer.from(f.body) : f.body);
-  };
-  app.get(API.galaxy, async (req, reply) => {
-    session(req);
-    return galaxyBody(req, reply, catalog.galaxy?.file(), 'application/octet-stream');
-  });
-  app.get(API.galaxyNames, async (req, reply) => {
-    session(req);
-    return galaxyBody(req, reply, catalog.galaxy?.names(), 'application/octet-stream');
-  });
-  app.get<{ Params: { key: string } }>('/api/galaxy/node/:key', async (req, reply) => {
-    session(req);
-    const n = catalog.galaxy?.node(Number(req.params.key));
-    return n ?? reply.code(404).send({ error: 'Not in the map' });
-  });
-  app.get(API.galaxyStatus, async (req) => {
-    session(req);
-    return catalog.galaxy?.status() ?? { state: 'off', titles: 0 };
-  });
+  app.get(API.myList, async (req) => catalog.myList(session(req)));
   app.post<{ Body: MyListRequest }>(API.myList, async (req) => ({ ok: true, via: await catalog.setMyList(session(req), req.body.titleId, !!req.body.on) }));
   app.post<{ Body: { titleId: string; rating: Rating | null } }>(API.rate, async (req) => {
     const s = session(req);
@@ -1238,6 +1207,18 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       refreshLibrary: (kind) => cat.jf.refreshLibraries(kind),
       afterRemoval: (keys) => cat.afterLibraryRemoval(keys),
       audit: cat.state.audit,
+      // sports replays (Watch replay) leave on the same rules and show in Manage storage; absent without SPORTARR_URL / SPORTARR_API_KEY
+      replays: ReplayStore.fromEnv(process.env, {
+        fetchImpl,
+        jf: {
+          sportsFiles: () => cat.jf.sportsReplayFiles(),
+          playingNow: () => cat.jf.playingItemIds(),
+          deleteItem: (id) => cat.jf.deleteItem(id),
+          refreshSportsFolder: (path) => cat.jf.refreshSportsFolder(path),
+        },
+        // the app's own reports count as plays too (a row keyed to the Jellyfin item)
+        lastPlayedInApp: (ids) => Math.max(0, ...cat.state.ledger.all().filter((r) => r.itemId && ids.includes(r.itemId) && (r.positionSec > 0 || r.played)).map((r) => r.updatedAt)) || null,
+      }) ?? undefined,
       fetchImpl,
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });

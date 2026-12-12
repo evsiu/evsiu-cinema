@@ -18,9 +18,9 @@ const ago = (iso: string | null, never = 'never'): string => {
 };
 
 type SortKey = 'size' | 'added' | 'watched' | 'name';
-type FilterKey = 'all' | 'movie' | 'series' | 'idle' | 'free';
+type FilterKey = 'all' | 'movie' | 'series' | 'replay' | 'idle' | 'free';
 const SORTS: { k: SortKey; label: string }[] = [{ k: 'size', label: 'Size' }, { k: 'added', label: 'Added' }, { k: 'watched', label: 'Last watched' }, { k: 'name', label: 'Name' }];
-const FILTERS: { k: FilterKey; label: string }[] = [{ k: 'all', label: 'All' }, { k: 'movie', label: 'Films' }, { k: 'series', label: 'Shows' }, { k: 'idle', label: 'Not watched in 30 days' }, { k: 'free', label: 'Free to delete' }];
+const FILTERS: { k: FilterKey; label: string }[] = [{ k: 'all', label: 'All' }, { k: 'movie', label: 'Films' }, { k: 'series', label: 'Shows' }, { k: 'replay', label: 'Sports' }, { k: 'idle', label: 'Not watched in 30 days' }, { k: 'free', label: 'Free to delete' }];
 const SHOWN = 200;
 
 const time = (iso: string | null) => (iso ? Date.parse(iso) : 0);
@@ -45,7 +45,7 @@ export default function ManageStorage({ onClose, onClearAll }: { onClose: () => 
 
   const shown = useMemo(() => {
     const now = Date.now();
-    const f = (view?.items ?? []).filter((i) => (filter === 'movie' ? i.kind === 'movie' : filter === 'series' ? i.kind === 'series' : filter === 'idle' ? !i.lastWatchedAt || now - time(i.lastWatchedAt) > 30 * 86_400_000 : filter === 'free' ? !i.protectedWhy : true));
+    const f = (view?.items ?? []).filter((i) => (filter === 'movie' ? i.kind === 'movie' : filter === 'series' ? i.kind === 'series' : filter === 'replay' ? i.kind === 'replay' : filter === 'idle' ? !i.lastWatchedAt || now - time(i.lastWatchedAt) > 30 * 86_400_000 : filter === 'free' ? !i.protectedWhy : true));
     const by: Record<SortKey, (a: ManageItem, b: ManageItem) => number> = {
       size: (a, b) => b.sizeBytes - a.sizeBytes,
       added: (a, b) => time(a.addedAt) - time(b.addedAt),
@@ -119,7 +119,7 @@ export default function ManageStorage({ onClose, onClearAll }: { onClose: () => 
           </FocusSection>
           <FocusSection focusKey="MANAGE-FILTERS" className="mg-tools" row>
             <span className="mg-lab muted">Show</span>
-            {FILTERS.map((s) => (
+            {FILTERS.filter((s) => s.k !== 'replay' || (view?.items ?? []).some((i) => i.kind === 'replay')).map((s) => (
               <Focusable key={s.k} className="btn btn-pill btn-sm" selected={filter === s.k} onEnter={() => fadeSwap(() => setFilter(s.k))} testId={`mg-filter-${s.k}`}>
                 {s.label}
               </Focusable>
@@ -144,7 +144,7 @@ export default function ManageStorage({ onClose, onClearAll }: { onClose: () => 
                   <span className="mg-main">
                     <span className="mg-name">{i.title}</span>
                     <span className="mg-meta">
-                      {i.kind === 'movie' ? 'Film' : `Show · ${i.files} ${i.files === 1 ? 'episode' : 'episodes'}`} · added {ago(i.addedAt, 'long ago')} · watched {ago(i.lastWatchedAt)}
+                      {i.kind === 'movie' ? 'Film' : i.kind === 'replay' ? `Sports replay${i.league ? ` · ${i.league}` : ''}` : `Show · ${i.files} ${i.files === 1 ? 'episode' : 'episodes'}`} · added {ago(i.addedAt, 'long ago')} · watched {ago(i.lastWatchedAt)}
                       {i.protectedWhy ? ` · kept: ${i.protectedWhy}` : ''}
                     </span>
                   </span>
