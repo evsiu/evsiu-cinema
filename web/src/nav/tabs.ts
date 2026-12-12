@@ -14,7 +14,7 @@
 import type { NavigateFunction } from 'react-router-dom';
 import { captureNow } from './restore';
 import { tabMove } from './posStore';
-import { fadePending } from './pageFade';
+import { fadePendingLocation } from './pageFade';
 
 /** stored on a tab entry that was pushed by a tab hop: the page the hop started from (the entry right behind it) */
 export interface TabHopState {
@@ -24,12 +24,12 @@ export interface TabHopState {
 /** go to a top-level tab (TabBar, phone bar, TV Back to Home) */
 export function goTab(nav: NavigateFunction, loc: { pathname: string; state: unknown }, root: string): void {
   const to = root;
-  const st = (loc.state ?? null) as TabHopState | null;
-  const m = tabMove(loc.pathname, st?.tabBase, to);
+  // a switch still getting its page ready (nav/pageFade.ts) is already in the history: the next press moves from there, not from the
+  // page still on screen (else Movies then Sports pushed twice, and Home stepped back to Movies)
+  const at = fadePendingLocation() ?? loc;
+  const st = (at.state ?? null) as TabHopState | null;
+  const m = tabMove(at.pathname, st?.tabBase, to);
   if (m.kind === 'same') {
-    // pressed again while a switch away from it is still getting its page ready: go back to it (the newer move wins)
-    const pend = fadePending();
-    if (pend && pend !== to) return void nav(to, { replace: true, state: loc.state });
     window.scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }

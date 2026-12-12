@@ -150,7 +150,7 @@ function start(update: () => void, waitForPage: boolean): void {
  * Router hook: a location change about to be applied. Cross-fades it when it should and returns true (the change is applied
  * by the transition), else returns false and the caller applies it as before.
  */
-export function fadeLocation(from: string, to: string, update: () => void, zoomBack = false): boolean {
+export function fadeLocation(from: string, to: string, update: () => void, zoomBack = false, state: unknown = null): boolean {
   if (inUpdate) navInUpdate = true;
   // a newer location replaces one still getting ready (only the latest is applied: the router jumps to it)
   const token = ++prepToken;
@@ -166,6 +166,7 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
   }
   // the new page's code / first answer is still coming: the screen stays live meanwhile (the top bar marks the new tab at once,
   // its underline slides), and the transition starts once it is in, so the frozen part of the switch is only drawing the page
+  pendingState = state;
   setPending(to);
   void Promise.race([ready, new Promise<void>((res) => setTimeout(res, PREP_MS))]).then(() => {
     if (token !== prepToken) return;
@@ -196,7 +197,10 @@ function setPending(p: string | null): void {
   pending = p;
   pendingSubs.forEach((f) => f());
 }
+let pendingState: unknown = null;
 export const fadePending = (): string | null => pending;
+/** where the history already is while a switch waits (its path and router state); null when none */
+export const fadePendingLocation = (): { pathname: string; state: unknown } | null => (pending === null ? null : { pathname: pending, state: pendingState });
 export function subscribePending(f: () => void): () => void {
   pendingSubs.add(f);
   return () => void pendingSubs.delete(f);

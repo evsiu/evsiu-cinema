@@ -376,7 +376,7 @@ function fadingHistory(base: History, basename: string | undefined): History {
         const from = shown;
         shown = strip(update.location.pathname);
         const zoomBack = update.action === 'POP' && from.startsWith('/title/') && zoomBackPending();
-        if (fadeLocation(from, shown, () => fn(update), zoomBack)) positionsLeaving();
+        if (fadeLocation(from, shown, () => fn(update), zoomBack, update.location.state)) positionsLeaving();
         else fn(update);
       }),
   };
