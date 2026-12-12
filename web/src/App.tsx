@@ -9,6 +9,7 @@ import { PageBackdrop } from './components/PageBackdrop';
 import { TilePreviewLayer, warmPreviewPlayer } from './components/Preview';
 import { sidebar } from './nav/sidebar';
 import { Spinner, Toasts } from './components/ui';
+import { PageBoundary } from './components/PageBoundary';
 import { reauth } from './app/reauth';
 import { SubtileHost } from './components/SubtileHost';
 import { FocusBeam } from './fx/Libs';
@@ -255,6 +256,7 @@ function Shell() {
       {!bare && <TilePreviewLayer />}
       <div className="sidebar-scrim" aria-hidden="true" onClick={() => sidebar.close()} />
       <main className="main" id="main">
+        <PageBoundary route={loc.pathname}>
         <Suspense fallback={<Spinner overlay />}>
           <Routes>
             <Route path="/profiles" element={<ProfilesPage />} />
@@ -304,6 +306,7 @@ function Shell() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
+        </PageBoundary>
       </main>
       <PlayDockHost />
       <VoiceBridge />

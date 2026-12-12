@@ -1,17 +1,20 @@
 // The Map tab (/map): your titles and the titles they point at, drawn edge to edge behind the glass top bar (no box, nothing
 // clipped). The map itself is components/TasteMap.tsx; this page asks again while a profile's first map is still being built.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp, useData } from '../app/context';
 import { TasteMap } from '../components/TasteMap';
 import { EmptyState, ErrorNote, Spinner } from '../components/ui';
 import { useInitialFocus } from '../nav/spatial';
 import '../styles/taste-map.css';
 import type { Galaxy } from '../../../shared/galaxy/types';
+import { cleanTasteMap } from '../../../shared/catalog/taste-map';
 
 export function MapPage() {
   const { source, profile } = useApp();
   const [tries, setTries] = useState(0);
-  const { data, error, reload } = useData(() => source.getTasteMap(), [profile?.id, tries], `map:${tries}`);
+  const { data: raw, error, reload } = useData(() => source.getTasteMap(), [profile?.id, tries], `map:${tries}`);
+  // never trust the shape: a node without its title once blanked the whole app
+  const data = useMemo(() => (raw ? cleanTasteMap(raw) : raw), [raw]);
   useEffect(() => {
     if (!data || data.ready) return;
     const t = setTimeout(() => setTries((n) => n + 1), 3000);

@@ -1706,7 +1706,7 @@ export class LiveCatalog {
    * than `waitMs` answers ready: false and the client asks again. Every pick is available to play and allowed for the profile.
    */
   async tasteMap(s: Session, waitMs = 8000): Promise<TasteMapData> {
-    const p = this.cache.get(`tastemap:v1:${s.userId}`, 30 * 60_000, () => this.buildTasteMapFor(s));
+    const p = this.cache.get(`tastemap:v2:${s.userId}`, 30 * 60_000, () => this.buildTasteMapFor(s));
     const empty: TasteMapData = { nodes: [], edges: [], ready: false };
     return withTimeout(p.catch(() => ({ ...empty, ready: true })), waitMs, empty);
   }
@@ -1714,13 +1714,13 @@ export class LiveCatalog {
   private tasteKicks = new Map<string, number>();
   /** My List was opened: have the profile's map ready (or current) by the time its Map switch is pressed */
   primeTasteMap(s: Session): void {
-    const hit = this.cache.peek<TasteMapData>(`tastemap:v1:${s.userId}`);
+    const hit = this.cache.peek<TasteMapData>(`tastemap:v2:${s.userId}`);
     if (hit && Date.now() - hit.at < 30 * 60_000) return;
     setTimeout(() => void this.tasteMap(this.sessions.get(s.id) ?? s, 0).catch(() => undefined), 1500).unref?.();
   }
   /** Home's "Picked for you": the map's best picks, only when a map is already built (Home never waits for one) */
   private pickedForYou(s: Session): Row | null {
-    const hit = this.cache.peek<TasteMapData>(`tastemap:v1:${s.userId}`);
+    const hit = this.cache.peek<TasteMapData>(`tastemap:v2:${s.userId}`);
     if (!hit || Date.now() - hit.at > 30 * 60_000) {
       // build (or refresh) it in the background a little later, never competing with the Home answer itself, at most once per 30 min
       // per profile: so the map is ready before My List › Map is opened, and the copy kept across restarts stays current
@@ -1800,13 +1800,11 @@ export class LiveCatalog {
     const ok = await this.playableOnly(await this.kidsSafe(s, mapped));
     const pickTitle = new Map(ok.map((t) => [`${t.kind === 'show' ? 'tv' : 'movie'}:${t.tmdbId}`, t]));
     for (const n of pickNodes) if (!pickTitle.has(n.key)) exclude.add(n.key);
-    map = buildTasteMap({ seeds, related, exclude, now });
-    const title = (key: string) => seedTitle.get(key) ?? pickTitle.get(key)!;
-    return {
-      ready: true,
-      nodes: map.nodes.map((n) => ({ title: title(n.key), role: n.role, signal: n.signal, score: Math.round(n.score * 1000) / 1000, pos: n.pos })),
-      edges: map.edges.map((e) => ({ a: e.a, b: e.b, w: Math.round(e.w * 1000) / 1000, why: whyLabel(e.why, map.nodes[e.b]!.kind) })),
-    };
+    // the rebuild may only pick what the first cut checked: "every title gets a pick" (PR 214) reaches further down each
+    // title's list than the first cut did, and an unchecked pick had no title (12 Dec: the app crashed to a black screen on it)
+    const checked = new Map([...related].map(([k, hits]) => [k, hits.filter((h) => pickTitle.has(h.c.key) || seedTitle.has(h.c.key))]));
+    map = buildTasteMap({ seeds, related: checked, exclude, now });
+    return taggedMap(map, (key) => seedTitle.get(key) ?? pickTitle.get(key));
   }
 
   // ---------- people ----------
@@ -5145,4 +5143,23 @@ export function withParam(url: string, key: string, value: string | number): str
 /** a track's language for the title menu: its dialect / variant code when the tag or title names one ('zh-yue'), else the plain 2-letter code */
 function streamLang(x: { Language?: string | null; Title?: string | null; DisplayTitle?: string | null }, kind: 'audio' | 'sub'): string {
   return trackVariant(x.Language, [x.Title, x.DisplayTitle].filter(Boolean).join(' '), kind) ?? lang2(x.Language ?? undefined);
+}
+
+/** the map as the app gets it; a node without a title (never expected) is dropped with its lines, never sent half-empty */
+export function taggedMap<T extends { key: string; role: 'seed' | 'pick'; signal?: TasteMapData['nodes'][number]['signal']; score: number; pos: [number, number, number]; kind: 'movie' | 'tv' }>(
+  map: { nodes: T[]; edges: { a: number; b: number; w: number; why: Parameters<typeof whyLabel>[0] }[] },
+  title: (key: string) => TitleSummary | undefined,
+): TasteMapData {
+  const at = new Map<number, number>();
+  const nodes: TasteMapData['nodes'] = [];
+  map.nodes.forEach((n, i) => {
+    const t = title(n.key);
+    if (!t) return;
+    at.set(i, nodes.length);
+    nodes.push({ title: t, role: n.role, signal: n.signal, score: Math.round(n.score * 1000) / 1000, pos: n.pos });
+  });
+  const edges = map.edges
+    .filter((e) => at.has(e.a) && at.has(e.b))
+    .map((e) => ({ a: at.get(e.a)!, b: at.get(e.b)!, w: Math.round(e.w * 1000) / 1000, why: whyLabel(e.why, map.nodes[e.b]!.kind) }));
+  return { ready: true, nodes, edges };
 }
