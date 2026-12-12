@@ -16,6 +16,7 @@ import { IDS } from '../fixtures/jellyfin';
 import { startFakes, type Call } from './fakes';
 import { matchOperation, validateQuery, validateRequestBody } from './seerr-spec';
 import { fileURLToPath } from 'node:url';
+import { isUnreleased } from '../../shared/release-gate';
 
 process.env.NODE_ENV = 'test';
 
@@ -500,6 +501,22 @@ describe('details, people, images, kids', () => {
     const ks = k.json().session as string;
     const r = await app.inject({ method: 'GET', url: '/api/title/movie/tmdb-movie-900001', headers: { 'x-evsiu-session': ks } });
     expect(r.statusCode).toBe(403);
+  });
+  it('Picked for you on a kids profile: a pick over its ceiling is dropped (the adult gets it), every kept pick opens, none is unreleased', async () => {
+    const c = catalog!;
+    const open = async (sess: string, id: string) => (await app.inject({ method: 'GET', url: `/api/title/movie/${id}`, headers: { 'x-evsiu-session': sess } })).statusCode;
+    const ks = (await app.inject({ method: 'POST', url: '/api/login', payload: { profileId: IDS.kids } })).json().session as string;
+    const s = c.sessions.get(ks)!;
+    // the kids profile finished Ashfall, as the adult did: its related list points at 900003, a title over the kids ceiling
+    c.state.ledger.record(s.userId, { key: 'movie:tmdb:900002', kind: 'movie', tmdb: 900002, title: 'Ashfall', durationSec: 6000, positionSec: 0, played: true, at: Date.now() - 86_400_000, source: 'report' });
+    expect((await c.buildPicksNow(c.sessions.get(sid)!)).map((t) => t.id)).toContain('tmdb-movie-900003');
+    expect(await open(ks, 'tmdb-movie-900003')).toBe(403);
+    const picks = await c.buildPicksNow(s);
+    expect(picks.map((t) => t.id)).not.toContain('tmdb-movie-900003');
+    for (const t of picks) {
+      expect(isUnreleased(t), t.id).toBe(false);
+      expect(await open(ks, t.id), t.id).not.toBe(403);
+    }
   });
 });
 

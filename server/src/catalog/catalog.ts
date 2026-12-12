@@ -3,8 +3,7 @@
 import { LandingScan } from '../pipeline/landing-scan';
 import type { TrackEdit } from '../playback/fmp4';
 import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit } from '../../../shared/catalog/related';
-import { candKey, pickSeeds, rankPicks, type TasteSeed } from '../../../shared/catalog/picks';
-import { parseKey, watchedEnough } from '../../../shared/ledger';
+import { candKey, ledgerSeeds, pickSeeds, rankPicks, type TasteSeed } from '../../../shared/catalog/picks';
 import { BRANDS } from '../../../shared/catalog/brands';
 import { dayKey, localDay, seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
@@ -1774,46 +1773,10 @@ export class LiveCatalog {
   }
 
   /** what the profile has played (the ledger, two years) and kept (My List), as pick seeds; everything played or kept is never picked */
-  private async tasteSeeds(s: Session, now: number): Promise<{ seeds: TasteSeed[]; exclude: Set<string>; known: Map<string, TitleSummary> }> {
-    const seeds: TasteSeed[] = [];
-    const exclude = new Set<string>();
-    const shows = new Map<number, { played: number; at: number; title?: string }>();
-    for (const r of this.progress.ledger.list(s.userId, { since: now - 730 * 86_400_000, limit: 5000 })) {
-      // a title opened for a few seconds (a look, a test play) is still never picked back, but says nothing about taste
-      // (live, 12 Dec: 6 s plays of Wonka, Coco, Wicked and a 5 s look at The Simpsons were seeds)
-      if (!(r.played || r.positionSec > 0)) continue;
-      if (!watchedEnough(r)) {
-        exclude.add(`${r.kind === 'movie' ? 'movie' : 'tv'}:${r.tmdb ?? parseKey(r.key)?.id}`);
-        continue;
-      }
-      const at = r.playedAt ?? r.updatedAt;
-      if (r.kind === 'movie' && r.tmdb) {
-        exclude.add(`movie:${r.tmdb}`);
-        seeds.push({ key: `movie:${r.tmdb}`, kind: 'movie', tmdbId: r.tmdb, title: r.title ?? '', signal: r.played ? 'finished' : 'started', at });
-        continue;
-      }
-      const k = parseKey(r.key);
-      if (r.kind !== 'episode' || k?.db !== 'tmdb') continue;
-      const sh = shows.get(k.id) ?? { played: 0, at: 0, title: r.title };
-      if (r.played) sh.played++;
-      sh.at = Math.max(sh.at, at);
-      shows.set(k.id, sh);
-    }
-    for (const [id, sh] of shows) {
-      exclude.add(`tv:${id}`);
-      // three finished episodes = a show you watch, not one you sampled
-      seeds.push({ key: `tv:${id}`, kind: 'tv', tmdbId: id, title: sh.title ?? '', signal: sh.played >= 3 ? 'finished' : 'watching', at: sh.at });
-    }
-    const known = new Map<string, TitleSummary>();
-    for (const t of await this.myList(s).catch(() => [] as TitleSummary[])) {
-      if (!t.tmdbId) continue;
-      const key = `${t.kind === 'show' ? 'tv' : 'movie'}:${t.tmdbId}`;
-      known.set(key, t);
-      // kept AND watched = a favourite; kept but not watched yet = a wish
-      seeds.push({ key, kind: t.kind === 'show' ? 'tv' : 'movie', tmdbId: t.tmdbId, title: t.title, signal: exclude.has(key) ? 'favourite' : 'list' });
-      exclude.add(key);
-    }
-    return { seeds, exclude, known };
+  private async tasteSeeds(s: Session, now: number): Promise<{ seeds: TasteSeed[]; exclude: Set<string> }> {
+    const rows = this.progress.ledger.list(s.userId, { since: now - 730 * 86_400_000, limit: 5000 });
+    const kept = await this.myList(s).catch(() => [] as TitleSummary[]);
+    return ledgerSeeds(rows, kept.map((t) => ({ kind: t.kind === 'show' ? 'show' : 'movie', tmdbId: t.tmdbId, title: t.title })));
   }
 
   private async buildPicks(s: Session): Promise<TitleSummary[]> {

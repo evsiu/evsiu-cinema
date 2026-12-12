@@ -7,6 +7,7 @@
 // at rises. Pure and deterministic (tests/unit/picks.test.ts).
 import type { Candidate } from './merge';
 import type { RelatedHit } from './related';
+import { parseKey, watchedEnough, type LedgerRow } from '../ledger';
 
 /** how a title of yours counts, strongest first */
 export type SeedSignal = 'favourite' | 'finished' | 'watching' | 'list' | 'started';
@@ -96,4 +97,52 @@ export function rankPicks<D>(inp: PicksInput<D>): { c: Candidate<D>; score: numb
   }
   const best = out[0]?.score || 1;
   return out.map((p) => ({ c: p.c, score: p.score / best }));
+}
+
+/** a My List title, as seeds see it */
+export interface KeptTitle { kind: 'movie' | 'show'; tmdbId?: number; title: string }
+
+/**
+ * The profile's seeds from its ledger (two years of plays) and My List, and the titles never to pick (all of them).
+ * - a film or episode opened for a moment (a look, a test play: not watchedEnough) is never picked back, but says nothing about taste
+ *   (live, 12 Dec 2026: 6 s plays of Wonka, Coco, Wicked and a 5 s look at The Simpsons were seeds)
+ * - a film: finished or started; a show: three finished episodes = finished, any finished or two watched = watching, one episode
+ *   part-way = started (a sample is a hint, not a habit)
+ * - My List: kept AND watched = a favourite; kept but not watched yet = a wish
+ */
+export function ledgerSeeds(rows: Iterable<Pick<LedgerRow, 'key' | 'kind' | 'tmdb' | 'title' | 'played' | 'positionSec' | 'durationSec' | 'playedAt' | 'updatedAt'>>, kept: KeptTitle[]): { seeds: TasteSeed[]; exclude: Set<string> } {
+  const seeds: TasteSeed[] = [];
+  const exclude = new Set<string>();
+  const shows = new Map<number, { played: number; seen: number; at: number; title?: string }>();
+  for (const r of rows) {
+    if (!(r.played || r.positionSec > 0)) continue;
+    const k = parseKey(r.key);
+    const id = r.kind === 'movie' ? (r.tmdb ?? (k?.db === 'tmdb' ? k.id : undefined)) : k?.db === 'tmdb' ? k.id : undefined;
+    if (!id) continue;
+    const key = `${r.kind === 'movie' ? 'movie' : 'tv'}:${id}`;
+    exclude.add(key);
+    if (!watchedEnough(r)) continue;
+    const at = r.playedAt ?? r.updatedAt;
+    if (r.kind === 'movie') {
+      seeds.push({ key, kind: 'movie', tmdbId: id, title: r.title ?? '', signal: r.played ? 'finished' : 'started', at });
+      continue;
+    }
+    const sh = shows.get(id) ?? { played: 0, seen: 0, at: 0, title: r.title };
+    if (r.played) sh.played++;
+    sh.seen++;
+    sh.at = Math.max(sh.at, at);
+    shows.set(id, sh);
+  }
+  for (const [id, sh] of shows) {
+    const signal: SeedSignal = sh.played >= 3 ? 'finished' : sh.played >= 1 || sh.seen >= 2 ? 'watching' : 'started';
+    seeds.push({ key: `tv:${id}`, kind: 'tv', tmdbId: id, title: sh.title ?? '', signal, at: sh.at });
+  }
+  for (const t of kept) {
+    if (!t.tmdbId) continue;
+    const key = `${t.kind === 'show' ? 'tv' : 'movie'}:${t.tmdbId}`;
+    const watched = seeds.some((x) => x.key === key);
+    seeds.push({ key, kind: t.kind === 'show' ? 'tv' : 'movie', tmdbId: t.tmdbId, title: t.title, signal: watched ? 'favourite' : 'list' });
+    exclude.add(key);
+  }
+  return { seeds, exclude };
 }
