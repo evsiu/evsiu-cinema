@@ -288,11 +288,12 @@ test('live: channels tab, a lower channel focused, leave to Home and come back t
   await page.getByTestId('tab-home').click();
   await page.waitForTimeout(1000);
   await page.getByTestId('tab-live').click();
-  await expect(page).toHaveURL(/\/live\/channels/);
+  await expect(page).toHaveURL(/\/live$/);
   await page.waitForTimeout(2300);
   const after = await st(page);
   report('live-channels-tab-roundtrip', before, after);
   expect(after.path).toBe(before.path);
+  await expect(page.getByTestId('live-tab-channels')).toHaveClass(/\bon\b/);
   sameState(before, after);
 });
 
