@@ -134,7 +134,7 @@ export function iptvConfigFromEnv(env: NodeJS.ProcessEnv, port: number): IptvCon
     countries: list(env.IPTV_COUNTRIES || 'US,GB,CA,AU,NZ,IE,INT', true),
     languages: list(env.IPTV_LANGUAGES),
     excludeCategories: list(env.IPTV_EXCLUDE || 'religious,shop,legislative'),
-    maxChannels: Math.max(10, Number(env.IPTV_MAX || 2000)),
+    maxChannels: Math.max(10, Number(env.IPTV_MAX || 4000)),
     selfUrl: (env.IPTV_SELF_URL ?? `http://evsiu-cinema:${port}`).replace(/\/$/, ''),
     epgUrls: /^(off|0|none|no)$/i.test(env.IPTV_EPG ?? '') ? [] : (env.IPTV_EPG_URL ?? '').split(',').map((u) => u.trim()).filter(Boolean).concat((env.IPTV_EPG_URL ?? '').trim() ? [] : DEFAULT_EPG),
     extraPlaylists: [...(/^(off|0|none|no)$/i.test(env.IPTV_FREETV ?? '') ? [] : [FREE_TV]), ...(env.IPTV_EXTRA ?? '').split(',').map((u) => u.trim()).filter(Boolean)],
