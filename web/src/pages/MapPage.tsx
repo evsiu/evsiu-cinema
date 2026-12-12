@@ -10,6 +10,7 @@ import '../styles/taste-map.css';
 import type { Galaxy } from '../../../shared/galaxy/types';
 import { cleanTasteMap, isMapBasis, kindOnly } from '../../../shared/catalog/taste-map';
 import type { MapBasis } from '../../../shared/types';
+import { fadeSwap } from '../nav/pageFade';
 
 const BASES: { id: MapBasis; label: string }[] = [{ id: 'all', label: 'Everything' }, { id: 'watched', label: 'Watched' }, { id: 'list', label: 'My List' }];
 const KINDS: { id: 'all' | 'movie' | 'show'; label: string }[] = [{ id: 'all', label: 'Films & Shows' }, { id: 'movie', label: 'Films' }, { id: 'show', label: 'Shows' }];
@@ -70,7 +71,7 @@ export function MapPage() {
           </FocusSection>
           <FocusSection focusKey="MAP-KIND" className="sg-seg" row>
             {KINDS.map((k) => (
-              <Focusable key={k.id} focusKey={`MAP-KIND-${k.id}`} className={`seg${kind === k.id ? ' on' : ''}`} selected={kind === k.id} onEnter={() => setKind(k.id)} testId={`map-kind-${k.id}`}>
+              <Focusable key={k.id} focusKey={`MAP-KIND-${k.id}`} className={`seg${kind === k.id ? ' on' : ''}`} selected={kind === k.id} onEnter={() => fadeSwap(() => setKind(k.id))} testId={`map-kind-${k.id}`}>
                 {k.label}
               </Focusable>
             ))}

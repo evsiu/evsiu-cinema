@@ -187,9 +187,16 @@ export function registerChunk(prefix: string, load: () => Promise<unknown>): voi
   chunkFor[prefix] = load;
 }
 
+const chunkMatches = (prefix: string, path: string): boolean => path === prefix || (prefix !== '/' && prefix.endsWith('/') && path.startsWith(prefix)) || path.startsWith(prefix + '?');
+/** route chunks known to be loaded (their import resolved once) */
+const chunkLoaded = new Set<string>();
+function loadChunk(prefix: string): Promise<unknown> {
+  return chunkFor[prefix]().then(() => void chunkLoaded.add(prefix));
+}
+
 /** start loading the code for a path (no data) */
 export function warmChunk(path: string): void {
-  for (const [prefix, load] of Object.entries(chunkFor)) if (path === prefix || (prefix !== '/' && prefix.endsWith('/') && path.startsWith(prefix)) || path.startsWith(prefix + '?')) void load().catch(() => {});
+  for (const prefix of Object.keys(chunkFor)) if (chunkMatches(prefix, path)) void loadChunk(prefix).catch(() => {});
 }
 
 /** title summaries seen on cards: the title page draws its hero from one at once while the details load */
@@ -206,24 +213,48 @@ export function peekTitle(kind: TitleKind, id: string): TitleSummary | undefined
 }
 
 let dwell: ReturnType<typeof setTimeout> | undefined;
+/** the cached page answer a top-level path draws from, and how to fetch it (null: the path has none) */
+function pageData(source: CinemaSource, path: string): [string, () => Promise<unknown>] | null {
+  if (path === '/') return [pageKeys.home(), () => source.getHome()];
+  if (path === '/movies') return [pageKeys.kind('movie'), () => source.getKindHome('movie')];
+  if (path === '/shows') return [pageKeys.kind('show'), () => source.getKindHome('show')];
+  if (path === '/mylist') return [pageKeys.mylist(), () => source.getMyList()];
+  if (path === '/sports') return [pageKeys.sports(), () => source.getSports()];
+  // Live draws from the 24 h guide once it has it, else the quick 6 h one (pages/live.tsx)
+  if (path === '/live') return peekPage('live:guide') ? ['live:guide', () => source.getLiveGuide({ hours: 24 })] : ['live:guide:6', () => source.getLiveGuide({ hours: 6 })];
+  if (path.startsWith('/service/')) {
+    const id = path.slice('/service/'.length);
+    return [pageKeys.service(id), () => source.getService(id)];
+  }
+  return null;
+}
+
 export function prefetchPage(source: CinemaSource, path: string, ms = 140): void {
   clearTimeout(dwell);
   dwell = setTimeout(() => {
     warmChunk(path);
-    const hit = (key: string, fn: () => Promise<unknown>) => {
-      const p = peekPage(key);
-      if (!p || !p.fresh) void loadPage(key, fn).catch(() => {});
-    };
-    if (path === '/') hit(pageKeys.home(), () => source.getHome());
-    else if (path === '/movies') hit(pageKeys.kind('movie'), () => source.getKindHome('movie'));
-    else if (path === '/shows') hit(pageKeys.kind('show'), () => source.getKindHome('show'));
-    else if (path === '/mylist') hit(pageKeys.mylist(), () => source.getMyList());
-    else if (path === '/sports') hit(pageKeys.sports(), () => source.getSports());
-    else if (path.startsWith('/service/')) {
-      const id = path.slice('/service/'.length);
-      hit(pageKeys.service(id), () => source.getService(id));
-    }
+    const d = pageData(source, path);
+    if (!d) return;
+    const p = peekPage(d[0]);
+    if (!p || !p.fresh) void loadPage(d[0], d[1]).catch(() => {});
   }, ms);
+}
+
+/**
+ * A page switch is about to happen (nav/pageFade.ts): what the new page still needs before it can draw its real content at once, its
+ * route code and, for a top-level page, its first answer. Resolves when both are in (errors count as done: the page shows its own
+ * error); null when nothing is missing. An answer already cached, even stale, draws at once; the page refreshes it itself once on screen
+ * (refreshing it here as well brought the new answer in mid-fade: Home re-drew under the fade and showed one blank frame on a TV).
+ */
+export function readyPage(source: CinemaSource, path: string): Promise<unknown> | null {
+  const waits: Promise<unknown>[] = [];
+  for (const prefix of Object.keys(chunkFor)) if (chunkMatches(prefix, path) && !chunkLoaded.has(prefix)) waits.push(loadChunk(prefix).catch(() => {}));
+  const d = pageData(source, path);
+  if (d) {
+    const p = peekPage(d[0]);
+    if (!p) waits.push(loadPage(d[0], d[1]).catch(() => {}));
+  }
+  return waits.length ? Promise.all(waits) : null;
 }
 
 /** an answer fetched elsewhere (the title dwell prefetch) becomes a cache entry, so the page renders it at once */

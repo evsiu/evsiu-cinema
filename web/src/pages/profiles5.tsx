@@ -47,6 +47,7 @@ import {
 } from "../nav/spatial";
 import "../styles/round5.css";
 import { isTvLayout } from '../app/layout';
+import { fadeSwap } from '../nav/pageFade';
 
 export const KIDS_LIMITS = ["G", "PG", "PG-13", "TV-Y7", "TV-PG", "TV-14"];
 
@@ -359,7 +360,7 @@ export function AvatarPicker({
             key={t}
             focusKey={`${focusPrefix}-tab-${tabKey(t)}`}
             className={`chip avatar-tab${tab === t ? " on" : ""}`}
-            onEnter={() => setTab(t)}
+            onEnter={() => fadeSwap(() => setTab(t))}
             selected={tab === t}
             testId={`avatar-tab-${tabKey(t)}`}
           >

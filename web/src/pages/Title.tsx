@@ -906,8 +906,10 @@ function SeasonSelect({ seasons, season, setSeason }: { seasons: NonNullable<Tit
     return () => document.removeEventListener('pointerdown', away);
   }, [open]);
   const pick = (n: number) => {
-    setSeason(n);
-    setOpen(false);
+    fadeSwap(() => {
+      setSeason(n);
+      setOpen(false);
+    });
     setTimeout(() => setFocus('SEASONS-btn'), 0);
   };
   if (seasons.length < 2) return <div className="season-picker"><span className="season-single" data-testid="season-single">{cur.name}</span><DlShowMenu /></div>;
