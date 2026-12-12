@@ -148,6 +148,24 @@ describe('AltMount backend: seed → plan → apply → plan', () => {
     outputs.push(plan.out, fix.out, clean.out, re.out);
   }, 60_000);
 
+  it('a provider changed on Settings > Setup: the new one is added, the replaced one (only that host) turned off', async () => {
+    const st = stack.others.altmount.state;
+    st.config.providers.push({ id: 99, host: 'backup.example', port: 563, username: 'b', password: 'b-pass', tls: true, max_connections: 5, enabled: true });
+    const before = readFileSync(stack.envPath, 'utf8');
+    writeFileSync(stack.envPath, `${before.replace(/^USENET_HOST=.*$/m, 'USENET_HOST=news.other.example')}\nUSENET_REPLACED_HOST=${SECRETS.USENET_HOST}\n`);
+    try {
+      const r = await cli(stack, 'apply', '--only', 'altmount');
+      expect(r.code, r.out).toBe(0);
+      const by = (h: string) => st.config.providers.find((p: any) => p.host === h);
+      expect(by('news.other.example')).toMatchObject({ enabled: true, password: SECRETS.USENET_PASS });
+      expect(by(SECRETS.USENET_HOST)).toMatchObject({ enabled: false, password: SECRETS.USENET_PASS });
+      expect(by('backup.example')).toMatchObject({ enabled: true });
+      outputs.push(r.out);
+    } finally {
+      writeFileSync(stack.envPath, before);
+    }
+  }, 60_000);
+
   it('never prints a secret', () => {
     const all = outputs.join('\n');
     for (const s of secrets(stack)) expect(all.includes(s), `secret leaked: ${s.slice(0, 3)}…`).toBe(false);

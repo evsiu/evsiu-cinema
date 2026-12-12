@@ -1,7 +1,7 @@
 // Settings > Setup (server/src/routes/setup.ts): admin only, values are write-only (never echoed, never logged in the
 // audit detail, sealed on disk), tests answer in plain words, link-local addresses are refused, updates switch.
 import { createServer, type Server } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -209,6 +209,35 @@ describe('Setup page: Usenet indexer goes into Prowlarr', () => {
       await app.inject({ method: 'PUT', url: SETUP_API.setup, headers: H(admin), payload: { values: { PROWLARR_URL: null, PROWLARR_API_KEY: null, USENET_INDEXER_NAME: null, USENET_INDEXER_API_KEY: null } } });
       pr.close();
     }
+  });
+});
+
+describe('Setup page: Usenet provider reaches AltMount through the updater', () => {
+  it('queues the change (mode 600, newest value wins, replaced host named), and shows where it stands', async () => {
+    const upd = join(dir, 'updater');
+    mkdirSync(upd, { recursive: true });
+    writeFileSync(join(upd, 'status.json'), JSON.stringify({ current: 'v1.2.3', latest: 'v1.2.3', checkedAt: 5 }));
+    const save = (values: Record<string, unknown>) => app.inject({ method: 'PUT', url: SETUP_API.setup, headers: H(admin), payload: { values } });
+    await save({ NNTP_HOST: 'news.one.example', NNTP_PASS: 'first-pass' });
+    rmSync(join(upd, 'provider.env'));
+    expect((await save({ USENET_CONNECTIONS: '500' })).statusCode).toBe(400);
+    await save({ NNTP_HOST: 'news.two.example', NNTP_PASS: 'second-pass', USENET_CONNECTIONS: '30' });
+    await save({ NNTP_PASS: 'third-pass' });
+    const f = join(upd, 'provider.env');
+    expect(readFileSync(f, 'utf8').trim().split('\n').sort()).toEqual(['USENET_CONNECTIONS=30', 'USENET_HOST=news.two.example', 'USENET_PASS=third-pass', 'USENET_REPLACED_HOST=news.one.example']);
+    expect(statSync(f).mode & 0o777).toBe(0o600);
+    const view = async () => (await app.inject({ method: 'GET', url: SETUP_API.setup, headers: H(admin) })).json() as { provider?: { pending: boolean; ok?: boolean; detail?: string } };
+    expect((await view()).provider).toMatchObject({ pending: true });
+    expect(JSON.stringify(await view())).not.toContain('third-pass');
+    rmSync(f);
+    writeFileSync(join(upd, 'provider-result.json'), JSON.stringify({ at: 1, ok: true, detail: 'AltMount uses it now' }));
+    expect((await view()).provider).toEqual({ pending: false, ok: true, detail: 'AltMount uses it now' });
+    // something other than the provider: nothing for the updater
+    rmSync(join(upd, 'provider-result.json'));
+    await save({ TMDB_READ_TOKEN: 'x'.repeat(40) });
+    expect(existsSync(f)).toBe(false);
+    await save({ NNTP_HOST: null, NNTP_PASS: null, USENET_CONNECTIONS: null, TMDB_READ_TOKEN: null });
+    rmSync(join(upd, 'status.json'));
   });
 });
 
