@@ -26,11 +26,15 @@ describe('hints of colour keep the Liquid Glass material', () => {
     const bad: string[] = [];
     for (const d of decls) {
       for (const c of d.value.match(/hsla?\([^)]*\)|#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi) ?? []) {
-        const ok = /^hsl\(var\(--(th|page-th)\b/.test(c) || /^rgba?\(255, ?255, ?255/.test(c) || /^#0b0d12$/i.test(c);
+        const ok = /^hsl\(var\(--th\b/.test(c) || /^rgba?\(255, ?255, ?255/.test(c) || /^#0b0d12$/i.test(c);
         if (!ok) bad.push(`${(d.parent as postcss.Rule).selector}: ${c}`);
       }
     }
     expect(bad).toEqual([]);
+  });
+  it('the top bar underline is never coloured: it stays white on every page (Edison, 12 Dec 2026)', () => {
+    expect(decls.filter((d) => /tab-underline|tabbar/.test((d.parent as postcss.Rule).selector ?? ''))).toEqual([]);
+    expect(readFileSync('web/src/fx/titleHue.ts', 'utf8')).not.toMatch(/--page-th|page-hue/);
   });
 });
 

@@ -1,8 +1,8 @@
 // Hints of colour (Edison, 11 Dec 2026: "do all that's recommended ... we really want liquid glass"). The rule is hybrid: the
 // Liquid Glass material never changes (same tint, blur, lens, sheen). Colour arrives only as LIGHT taken from what is on screen:
 //   1. a glow of the title's hue behind a banner / title page (styles/hue.css .hue-glow)
-//   2. the glass rim (the --lg-chroma / --lg-glow tokens) and the Play ring take that hue inside a .hue-on block; the top bar's page
-//      underline takes the hue of the page's title (html.page-hue)
+//   2. the glass rim (the --lg-chroma / --lg-glow tokens) and the Play ring take that hue inside a .hue-on block (the top bar's page
+//      underline stays white on every page: Edison 12 Dec 2026, a colour that changed per page was not consistent)
 //   3. progress fills in each title's own hue (ProgressBar hue)
 //   5. Live: favourite tiles and guide rows in their channel logo's hue
 // The hue is the one the bubble loader already uses (fx/artPalette: a 24x24 sample, cached by URL), so nothing new is fetched and the
@@ -50,23 +50,6 @@ export function useArtHue(image: ImageRef | undefined, enabled = true): number |
 
 /** style for a block that carries a hue (`--th`), or nothing */
 export const hueVars = (hue: number | null): CSSProperties | undefined => (hue == null ? undefined : ({ ['--th' as string]: String(hue) } as CSSProperties));
-
-// ---- the page's hue for the top bar underline: the latest page that claims it owns it until it lets go ----
-let token = 0;
-export function usePageHue(hue: number | null): void {
-  useEffect(() => {
-    if (hue == null || typeof document === 'undefined') return;
-    const mine = ++token;
-    const root = document.documentElement;
-    root.style.setProperty('--page-th', String(hue));
-    root.classList.add('page-hue');
-    return () => {
-      if (token !== mine) return;
-      root.classList.remove('page-hue');
-      root.style.removeProperty('--page-th');
-    };
-  }, [hue]);
-}
 
 /** hues for a list of images (Live guide rows, whose rows are not components): id -> hue, filled at idle as they are read */
 export function useHueMap(items: { id: string; image: ImageRef | undefined }[]): ReadonlyMap<string, number> {

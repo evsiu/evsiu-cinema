@@ -182,10 +182,20 @@ interface Geo {
 }
 // headH = the time ruler (slotH) + a row of its own under it for the NOW pill, so the pill can never sit on a slot label
 // the channel column is a logo + its number (the name is the logo's own, the row's title and the programme card's), so it is narrow (11 Dec 2026)
-const geo = (): Geo => (isPhone() ? { rowH: 64, slotPx: 168, chW: 96, headH: 44, slotH: 34 } : isTvLayout() ? { rowH: 62, slotPx: 300, chW: 140, headH: 40, slotH: 36 } : { rowH: 70, slotPx: 260, chW: 150, headH: 48, slotH: 40 });
+// desktop / tablet: the app's rem grows with the window (14 px at 1280, ~16 at 1920, ~19 at 2560), so the guide grows with it: rows, columns
+// and text keep the same proportions as the rest of the page instead of staying 14 px boxes on a big screen (12 Dec 2026, Edison: "sizing and spacing seem off")
+const remScale = () => Math.max(1, Math.round((parseFloat(getComputedStyle(document.documentElement).fontSize) || 14) / 14 * 20) / 20);
+const geo = (k = remScale()): Geo => (isPhone() ? { rowH: 64, slotPx: 168, chW: 96, headH: 44, slotH: 34 } : isTvLayout() ? { rowH: 62, slotPx: 300, chW: 140, headH: 40, slotH: 36 } : { rowH: Math.round(70 * k), slotPx: Math.round(260 * k), chW: Math.round(150 * k), headH: Math.round(48 * k), slotH: Math.round(40 * k) });
 
 export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: { channels: LiveChannel[]; onOpen: (ch: LiveChannel, p: LiveProgram) => void; /** the programme details sheet itself (a press on a programme that is on now plays it instead) */ onSheet?: (ch: LiveChannel, p: LiveProgram) => void }) {
-  const g = useMemo(geo, []);
+  const [k, setK] = useState(remScale);
+  useEffect(() => {
+    if (isPhone() || isTvLayout()) return;
+    const on = () => setK(remScale());
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
+  const g = useMemo(() => geo(k), [k]);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);

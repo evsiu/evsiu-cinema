@@ -1,5 +1,5 @@
 import { toggleMyList, useListed } from '../data/myList';
-import { hueVars, useArtHue, usePageHue } from '../fx/titleHue';
+import { hueVars, useArtHue } from '../fx/titleHue';
 import { leavesPhrase } from '../../../shared/janitor-policy';
 import { ArtWash } from '../components/ArtWash';
 import { useEffect, useRef, useState } from 'react';
@@ -164,7 +164,6 @@ function TitlePeek({ t }: { t: TitleSummary }) {
 function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   // hints of colour: the title's hue lights the glow behind it, the glass rims and the top bar underline (fx/titleHue)
   const hue = useArtHue(t.backdrop);
-  usePageHue(hue);
   const nav = useNavigate();
   const { source, toast, profile, settings, bump } = useApp();
   const [sheet, setSheet] = useState(false);
