@@ -181,19 +181,23 @@ export class Findable {
    * true: an indexer has it · false: none does · undefined: could not ask. `stats`: Settings > Stats' random sample (reach.ts) pays from
    * its own small allowance, so the rails' availability checks (often at their daily cap) never starve it and it never starves them.
    */
-  async check(t: Pick<TitleSummary, 'kind' | 'title' | 'year' | 'tmdbId'>, payer: 'findable' | 'stats' = 'findable', statsCap?: number): Promise<boolean | undefined> {
+  async check(t: Pick<TitleSummary, 'kind' | 'title' | 'year' | 'tmdbId'>, payer: 'findable' | 'stats' = 'findable', statsCap?: number, alts: string[] = []): Promise<boolean | undefined> {
     if (!this.cfg) return undefined;
     const key = `${t.kind}:${t.tmdbId ?? t.title}`;
     if (this.isUnreleased(key)) return undefined; // not out yet: nothing to ask, nothing to cache
-    if (!textSearchable(t.title)) return undefined; // the indexer would get an empty query: no answer, no spend
+    // the names to ask by: the title, then any other name it may be released under (Settings > Stats passes the original title).
+    // A name the indexer's text search cannot take is skipped (the indexer would get an empty query: no answer, no spend)
+    const names: string[] = [];
+    for (const n of [t.title, ...alts]) if (textSearchable(n) && !names.some((x) => norm(x) === norm(n))) names.push(n);
+    if (!names.length) return undefined;
     const hit = this.cache.get(key);
-    if (hit && this.now() - hit.at < (hit.ok ? FOUND_MS : MISSING_MS)) return hit.ok;
+    // a cached "not found" was asked by the title alone: with other names to try it is not the whole answer
+    if (hit && this.now() - hit.at < (hit.ok ? FOUND_MS : MISSING_MS) && (hit.ok || names.length === 1)) return hit.ok;
     const running = this.inflight.get(key);
-    if (running) return running;
-    const p = this.slot(async () => {
-      // no enabled indexer = nobody to ask, which is not the same as "nobody has it": show the title
-      if ((await this.enabledIndexers()) === 0) return undefined;
-      if (payer === 'findable' ? !this.budgetLeft() : !this.budget.peek('stats', 1, { cap: statsCap, at: this.now() }).ok) return undefined;
+    if (running && names.length === 1) return running;
+    const take = () => (payer === 'findable' ? this.budget.take('findable', 1, { cap: this.cap(), at: this.now() }) : this.budget.take('stats', 1, { cap: statsCap, at: this.now() })).ok;
+    /** one search by `name`: true / false, or undefined when it could not be asked now */
+    const ask = async (name: string): Promise<boolean | undefined> => {
       // a real search is in flight: unanswered (shown, not cached), asked again later
       if (this.now() < this.holdUntil) return undefined;
       // Usenet indexers: one query at a time, at least 4 s apart — Prowlarr queues per indexer, and a burst of 8 delayed
@@ -213,13 +217,25 @@ export class Findable {
       // every indexer that was asked is backed off or disabled: asking Prowlarr with no indexer ids would search ALL of them
       if (this.indexers && this.indexers.enabled > 0 && this.indexers.ask.length === 0 && this.indexers.known) return undefined;
       // the real spend: refused (and the title shown) when the shared budget is short, below its 30 % reserve, or a person is waiting
-      if (!(payer === 'findable' ? this.budget.take('findable', 1, { cap: this.cap(), at: this.now() }) : this.budget.take('stats', 1, { cap: statsCap, at: this.now() })).ok) return undefined;
-      const qs = new URLSearchParams({ query: t.kind === 'movie' && t.year ? `${searchName(t.title)} ${t.year}` : searchName(t.title), type: t.kind === 'movie' ? 'movie' : 'tvsearch', categories: t.kind === 'movie' ? '2000' : '5000', limit: '60' });
+      if (!take()) return undefined;
+      const qs = new URLSearchParams({ query: t.kind === 'movie' && t.year ? `${searchName(name)} ${t.year}` : searchName(name), type: t.kind === 'movie' ? 'movie' : 'tvsearch', categories: t.kind === 'movie' ? '2000' : '5000', limit: '60' });
       for (const id of this.indexers?.ask ?? []) qs.append('indexerIds', String(id));
       const r = await this.fetchImpl(`${this.cfg!.url}/api/v1/search?${qs}`, { headers: { 'X-Api-Key': this.cfg!.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
       if (!r.ok) throw new Error(`prowlarr ${r.status}`);
       const hits = (await r.json()) as Hit[];
-      const ok = Array.isArray(hits) && hits.some((h) => !!h.title && releaseMatches(h.title, t.title, t.year, t.kind));
+      return Array.isArray(hits) && hits.some((h) => !!h.title && releaseMatches(h.title, name, t.year, t.kind));
+    };
+    const p = this.slot(async () => {
+      // no enabled indexer = nobody to ask, which is not the same as "nobody has it": show the title
+      if ((await this.enabledIndexers()) === 0) return undefined;
+      if (payer === 'findable' ? !this.budgetLeft() : !this.budget.peek('stats', 1, { cap: statsCap, at: this.now() }).ok) return undefined;
+      let ok = false;
+      for (const name of names) {
+        const a = await ask(name);
+        // a name that could not be asked leaves the answer open: nothing cached, asked again later
+        if (a === undefined) return undefined;
+        if ((ok = a)) break;
+      }
       this.cache.set(key, { at: this.now(), ok });
       this.store?.save(key, ok ? '1' : '0', this.now());
       if (this.cache.size > 5000) this.cache.delete(this.cache.keys().next().value as string);

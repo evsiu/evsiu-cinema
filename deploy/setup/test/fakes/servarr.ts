@@ -40,6 +40,23 @@ const proxySchema = () => [
   { implementation: 'FlareSolverr', implementationName: 'FlareSolverr', configContract: 'FlareSolverrSettings', tags: [], presets: [], fields: [f(0, 'host', 'http://localhost:8191/'), f(2, 'requestTimeout', 60)] },
 ];
 
+/** the one API key the fake indexers accept */
+export const GOOD_INDEXER_KEY = 'goodindexerkey00000000000000000000';
+
+const newznab = (name: string, baseUrl: string) => ({
+  indexerUrls: [baseUrl], legacyUrls: [], definitionName: 'Newznab', description: 'Newznab is an API search specification for Usenet', language: 'en-US', enable: true, redirect: true,
+  supportsRss: true, supportsSearch: true, supportsRedirect: true, supportsPagination: true, appProfileId: 0, protocol: 'usenet', privacy: 'private', priority: 25, downloadClientId: 0, sortName: name.toLowerCase(), name,
+  fields: [f(0, 'baseUrl', baseUrl), f(1, 'apiPath', '/api'), f(2, 'apiKey', undefined, 'apiKey'), f(3, 'additionalParameters', undefined), f(4, 'vipExpiration', '')],
+  implementationName: 'Newznab', implementation: 'Newznab', configContract: 'NewznabSettings', infoLink: 'https://wiki.servarr.com/prowlarr/supported-indexers#newznab', tags: [], presets: [],
+});
+const indexerSchema = () => [
+  newznab('Generic Newznab', ''),
+  newznab('NZBgeek', 'https://api.nzbgeek.info'),
+  newznab('DrunkenSlug', 'https://drunkenslug.com'),
+  newznab('NZBFinder', 'https://nzbfinder.ws'),
+  { ...newznab('The Geeks', 'https://thegeeks.click/'), protocol: 'torrent', implementation: 'Cardigann', definitionName: 'thegeeks' },
+];
+
 type Res = Record<string, any> & { id: number; fields?: Field[] };
 
 function mask(r: Res): Res {
@@ -116,6 +133,16 @@ export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKe
     collection('applications', state.applications, { maskFields: true, schema: appSchema });
     collection('indexerproxy', state.indexerproxies, { maskFields: true, schema: proxySchema });
     collection('indexer', state.indexers);
+    // indexer definitions as Prowlarr 3.1 lists them (live schema read 11 Dec 2026); saving tests the key like Prowlarr does
+    s.on('GET', `${v}/indexer/schema`, () => ({ json: indexerSchema() }));
+    s.on('GET', `${v}/appprofile`, () => ({ json: [{ id: 1, name: 'Standard', enableRss: true, enableAutomaticSearch: true, enableInteractiveSearch: true, minimumSeeders: 1 }] }));
+    s.on('POST', `${v}/indexer`, (r) => {
+      const key = (r.json.fields ?? []).find((x: Field) => x.name === 'apiKey')?.value;
+      if (r.query.get('forceSave') !== 'true' && key !== GOOD_INDEXER_KEY) throw new HttpStatus(400, [{ isWarning: false, propertyName: '', errorMessage: 'Unable to connect to indexer. Unexpected response status NotFound code from indexer request', severity: 'error' }]);
+      const item = { ...r.json, id: id() } as Res;
+      state.indexers.push(item);
+      return { json: item };
+    });
     return { server: s, state };
   }
   s.on('GET', `${v}/system/status`, () => ({ json: { appName: kind === 'radarr' ? 'Radarr' : 'Sonarr', version: kind === 'radarr' ? '6.4.4.10685' : '4.0.20.3014' } }));

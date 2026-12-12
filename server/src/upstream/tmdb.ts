@@ -67,6 +67,11 @@ export class TmdbClient {
     const j = await this.get<Raw>(`/watch/providers/${kind}`, { watch_region: region, language: 'en-US' });
     return ((j.results as Raw[]) ?? []).map((r) => ({ id: Number(r.provider_id), name: String(r.provider_name ?? ''), logoPath: (r.logo_path as string | undefined) ?? undefined, displayPriority: Number(((r.display_priorities as Record<string, number> | undefined) ?? {})[region] ?? r.display_priority ?? 0) }));
   }
+  /** other names a title is known by (romanisations, regional titles): movies answer `titles`, shows `results` */
+  async alternativeTitles(media: 'movie' | 'tv', id: number): Promise<string[]> {
+    const r = await this.get<Raw>(`/${media}/${id}/alternative_titles`, {});
+    return (((r.titles ?? r.results) as { title?: string }[] | undefined) ?? []).map((x) => String(x.title ?? '')).filter(Boolean);
+  }
   /** one title's English record (a translated search found it by its foreign name) */
   async title(media: 'movie' | 'tv', id: number): Promise<SeerrResult | null> {
     const r = await this.get<Raw>(`/${media}/${id}`, { language: 'en-US' });
