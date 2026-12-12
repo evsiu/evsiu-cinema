@@ -106,7 +106,7 @@ export async function runSetupTest(group: string, get: Get, fetchImpl: typeof fe
       if (!r.ok) return words(r.status);
       const list = (await r.json().catch(() => [])) as Array<{ id?: number; name?: string; enable?: boolean }>;
       const enabled = Array.isArray(list) ? list.filter((x) => x?.enable !== false) : [];
-      if (!enabled.length) return { ok: false, detail: 'No Usenet indexer yet: add yours in Prowlarr (Indexers › Add Indexer)' };
+      if (!enabled.length) return { ok: false, detail: 'No Usenet indexer yet: run the installer again and paste its API key, or add it in Prowlarr (Indexers › Add Indexer)' };
       // an indexer Prowlarr has paused (wrong API key, the daily limit of a free plan, the site down) finds nothing until it is back
       const st = await call(fetchImpl, get('PROWLARR_URL')!, '/api/v1/indexerstatus', { 'X-Api-Key': get('PROWLARR_API_KEY')! });
       const status = st instanceof Response && st.ok ? ((await st.json().catch(() => [])) as Array<{ indexerId?: number; disabledTill?: string }>) : [];
