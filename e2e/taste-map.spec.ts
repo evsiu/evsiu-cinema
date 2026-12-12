@@ -54,6 +54,16 @@ test('My List switches to the Map: bubbles, a card for the selected title, arrow
   await page.goBack();
   await expect(page).toHaveURL(/\/mylist$/);
   await expect(page.getByTestId('mylist-view-map')).toHaveAttribute('aria-pressed', 'true');
+  // (PR 221 diagnostics, CI only failure: frames per second, running view transitions, held reveals, engine)
+  const diag = await page.evaluate(() => new Promise((res) => {
+    const t0 = performance.now();
+    let n = 0;
+    const snap = (extra: object) => ({ fps: n, vt: document.getAnimations().filter((a) => ((a.effect as KeyframeEffect | null)?.pseudoElement ?? '').includes('view-transition')).length, engine: document.querySelector('[data-testid="taste-map"]')?.getAttribute('data-engine'), pages: document.querySelectorAll('#main .page').length, hold: document.querySelectorAll('.rv-hold').length, ...extra });
+    const f = () => { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(f); else res(snap({})); };
+    requestAnimationFrame(f);
+    setTimeout(() => res(snap({ timeout: true })), 4000);
+  }));
+  console.log('MAPDIAG', JSON.stringify(diag));
   await page.getByTestId('mylist-view-list').click();
   await expect(page.getByTestId('mylist-view-list')).toHaveAttribute('aria-pressed', 'true');
   expect(await page.locator('body').innerText()).not.toMatch(/\bNAS\b/);
