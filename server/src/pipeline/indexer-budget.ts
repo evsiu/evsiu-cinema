@@ -9,7 +9,7 @@
 //   findable  "is this title findable" availability checks (lowest: the first to be starved)
 //   resolve   resolve-ahead (search + NNTP triage for next episode / My list / hovered titles; nothing is grabbed): capped at 15 % of the day, yields to users
 //   canary    the nightly pipeline canary: 20 queries a day, keeps 20 % of the day for everyone else
-//   stats     Settings > Stats' random availability sample (catalog/reach.ts): 30 a day, same reserve and yield as findable
+//   stats     Settings > Stats' random availability sample (catalog/reach.ts): 100 a day, same reserve and yield as findable
 // A consumer may only spend while the budget left AFTER its spend is still above its reserve (findable keeps 30 %, so it stops
 // first), and never more than its own per-day cap. The total is INDEXER_DAILY_TOTAL (default 1500; NZBgeek-class Usenet indexers
 // tolerate roughly 1-2 thousand a day, and 2044 in 8 hours got the key disabled). Per-consumer caps: INDEXER_CAP_<NAME> (absolute).
@@ -52,7 +52,7 @@ export function budgetConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Budge
       findable: spec(3, 0.3, 0.27, 'findable'),
       resolve: spec(3, 0.25, 0.15, 'resolve'),
       canary: { priority: 3, reserve: 0.2, cap: envInt(env, 'INDEXER_CAP_CANARY', 20) },
-      stats: { priority: 3, reserve: 0.3, cap: envInt(env, 'INDEXER_CAP_STATS', 30) },
+      stats: { priority: 3, reserve: 0.3, cap: envInt(env, 'INDEXER_CAP_STATS', 100) },
     },
   };
 }

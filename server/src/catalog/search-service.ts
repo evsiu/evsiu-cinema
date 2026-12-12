@@ -115,6 +115,12 @@ export function namesPerson(q: string, name: string): boolean {
 
 /** "Studio Ghibli", "Pixar Animation Studios", "A24" for "ghibli" / "pixar" / "a24": the typed name plus only a house word around it */
 const HOUSE_WORDS = new Set(['studio', 'studios', 'pictures', 'films', 'film', 'entertainment', 'animation', 'productions', 'production', 'company', 'the', 'inc', 'ltd', 'llc', 'co']);
+/** the title carries this TMDB tag (or the genre of that name) as whole words in its own tags / keywords / genres */
+export function hasTag(d: SearchDoc, tag: string): boolean {
+  const k = ` ${fold(tag)} `;
+  return [...(d.tags ?? []), ...(d.keywords ?? []), ...d.genres].some((x) => { const f = ` ${fold(x)} `; return f.includes(k) || f.includes(k.replace(/ $/, 's ')); });
+}
+
 export function isHouseName(name: string, q: string): boolean {
   const n = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
   const want = n(q);
@@ -1170,6 +1176,9 @@ export class SearchService {
         if (!inPool && !named) continue;
         if (ok === 'unknown' && !inPool) continue;
       } else if (ok === 'unknown' && !inPool) continue;
+      // a facet whose own TMDB tag decides it ("musicals": a story told in song, its genres are only Comedy / Drama / Family ...): a library
+      // title needs that tag (its own tags, or TMDB's tag list holding it), not merely one of the genres (it listed Casablanca and The Simpsons)
+      if (i.leadKeyword && !inPool?.b && !hasTag(d, i.leadKeyword)) continue;
       seen.add(d.id);
       // a streaming service ("netflix"): its list's own order, the library's copies in their place (not ahead of Stranger Things)
       const svcRank = svc && inPool ? 110 - (inPool.rank ?? inPool.order) / 1000 + 0.0001 : undefined;
@@ -1674,6 +1683,21 @@ export class SearchService {
       for (const h of remoteHits) if (side.has(h.doc.id) && !named(h) && !lead.has(h.doc.id) && !trusted.has(h.doc.id) && !saga.has(h.doc.id)) sideOnly.add(h.doc.id);
       remoteHits = remoteHits.filter((h) => lead.has(h.doc.id) || trusted.has(h.doc.id) || saga.has(h.doc.id) || sideOnly.has(h.doc.id) || named(h));
       libHits = libHits.filter((h) => named(h) || !!pool?.titles.get(h.doc.id)?.q);
+    }
+    // a library title found by the words must hold them where a person would look (title, tags, keywords, franchise, studio), or by TMDB's own
+    // list for the words; never only in its plot or tagline (a theme's word too: "war" in Percy Jackson's synopsis), nor through someone in
+    // its cast who merely shares a word with the query ("moon": an actor called Moon), unless the query is that person's name
+    if (!theme && !entity) {
+      const nameOf = (d: SearchDoc) => !!ft && (d.people ?? []).some((p) => { const n = fold(p); return n === ft || (n.includes(' ') && ` ${ft} `.includes(` ${n} `)); });
+      const keepLib = (h: Hit) => {
+        const e = pool?.titles.get(h.doc.id);
+        if (e?.q || e?.lead || libAnswer.has(h.doc.id)) return true;
+        if (h.fields.some((f) => f === 'title' || f === 'orig' || f === 'tags' || f === 'keywords' || f === 'collection' || f === 'studios')) return true;
+        // a genre-only theme ("cartoons") or TMDB's own theme tag on the title
+        if (themes.length && h.fields.includes('genres') && h.themes.length) return true;
+        return h.fields.includes('people') && nameOf(h.doc);
+      };
+      libHits = libHits.filter(keepLib);
     }
     // a well-known title named exactly what was typed ("space jam", "karate kid", "alien"): what else lists is what carries the words in its
     // name, never a library film tagged "space" with a James in the cast, nor a keyword list's titles that hold none of the words

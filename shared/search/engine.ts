@@ -199,7 +199,7 @@ export class SearchIndex {
   }
 
   /** vocabulary words a query word can mean, with the match quality: exact 1, prefix 0.75, one/two typos 0.55 */
-  private expand(term: string, prefix: boolean): [string, number][] {
+  private expand(term: string, prefix: boolean, typos = true): [string, number][] {
     const out: [string, number][] = [];
     if (this.post.has(term)) out.push([term, 1]);
     if (prefix && term.length >= 3) {
@@ -213,7 +213,7 @@ export class SearchIndex {
       }
       for (let i = lo, n = 0; i < v.length && v[i]!.startsWith(term) && n < 150; i++, n++) if (v[i] !== term) out.push([v[i]!, 0.75 - Math.min(0.15, (v[i]!.length - term.length) * 0.02)]);
     }
-    if (term.length >= 5 && !out.some(([, q]) => q === 1)) {
+    if (typos && term.length >= 5 && !out.some(([, q]) => q === 1)) {
       const max = allowedTypos(term.length);
       for (const w of this.firstBuckets().get(term[0]!) ?? []) {
         if (Math.abs(w.length - term.length) > max) continue;
@@ -225,9 +225,9 @@ export class SearchIndex {
   }
 
   /** doc index → { best weighted score, fields } for one query word */
-  private term(term: string, fieldMask: number, prefix: boolean): Map<number, { s: number; mask: number }> {
+  private term(term: string, fieldMask: number, prefix: boolean, typos = true): Map<number, { s: number; mask: number }> {
     const m = new Map<number, { s: number; mask: number }>();
-    for (const [w, q] of this.expand(term, prefix)) {
+    for (const [w, q] of this.expand(term, prefix, typos)) {
       const fm = q < 1 ? fieldMask & LOOSE_MASK : fieldMask;
       for (const p of this.post.get(w) ?? []) {
         const mask = p.mask & fm;
@@ -246,16 +246,19 @@ export class SearchIndex {
     return m;
   }
 
-  private alt(a: Alt, prefix: boolean): Map<number, { s: number; mask: number }> {
+  private alt(a: Alt, prefix0: boolean): Map<number, { s: number; mask: number }> {
+    // a theme's own words match as written: "christmas" is not every title with "Eve..." in its name or a Caroline in the cast
+    // (only the words typed may be half-typed)
+    const prefix = prefix0 && !a.theme;
     if (a.terms.length === 1) {
-      const m = this.term(a.terms[0]!, a.fieldMask, prefix);
+      const m = this.term(a.terms[0]!, a.fieldMask, prefix, !a.theme);
       for (const v of m.values()) v.s *= a.boost;
       return m;
     }
     // several words: every one must be there (any fields), the weakest one sets the strength; a phrase in the title ranks higher in score()
     let acc: Map<number, { s: number; mask: number }> | null = null;
     for (const t of a.terms) {
-      const m = this.term(t, a.fieldMask, prefix);
+      const m = this.term(t, a.fieldMask, prefix, !a.theme);
       if (!acc) acc = m;
       else {
         const next = new Map<number, { s: number; mask: number }>();
