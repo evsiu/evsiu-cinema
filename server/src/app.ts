@@ -91,6 +91,7 @@ import { itemKeyOf } from './pipeline/release-ledger';
 import { ReadyProbe, readyProbeConfigFromEnv } from './pipeline/ready-probe';
 import { IntegrityVerifier, integrityConfigFromEnv } from './pipeline/integrity';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './pipeline/janitor';
+import { ReplayStore } from './sports/replay-store';
 import { parseRange } from './playback/headstore';
 import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
@@ -1238,6 +1239,18 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       refreshLibrary: (kind) => cat.jf.refreshLibraries(kind),
       afterRemoval: (keys) => cat.afterLibraryRemoval(keys),
       audit: cat.state.audit,
+      // sports replays (Watch replay) leave on the same rules and show in Manage storage; absent without SPORTARR_URL / SPORTARR_API_KEY
+      replays: ReplayStore.fromEnv(process.env, {
+        fetchImpl,
+        jf: {
+          sportsFiles: () => cat.jf.sportsReplayFiles(),
+          playingNow: () => cat.jf.playingItemIds(),
+          deleteItem: (id) => cat.jf.deleteItem(id),
+          refreshSportsFolder: (path) => cat.jf.refreshSportsFolder(path),
+        },
+        // the app's own reports count as plays too (a row keyed to the Jellyfin item)
+        lastPlayedInApp: (ids) => Math.max(0, ...cat.state.ledger.all().filter((r) => r.itemId && ids.includes(r.itemId) && (r.positionSec > 0 || r.played)).map((r) => r.updatedAt)) || null,
+      }) ?? undefined,
       fetchImpl,
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });

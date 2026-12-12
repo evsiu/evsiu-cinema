@@ -387,7 +387,7 @@ export class SeerrClient {
   createRequest(body: { mediaType: 'movie' | 'tv'; mediaId: number; seasons?: number[] | 'all'; is4k?: boolean; tvdbId?: number; tags?: number[] }, userId?: number) {
     return this.call<SeerrRequest>({ method: 'POST', path: '/request', body, userId });
   }
-  requests(query: { take?: number; filter?: string; requestedBy?: number; sort?: string }, userId?: number) {
+  requests(query: { take?: number; skip?: number; filter?: string; requestedBy?: number; sort?: string }, userId?: number) {
     return this.call<{ pageInfo?: unknown; results: SeerrRequest[] }>({ method: 'GET', path: '/request', query, userId });
   }
   users(q: string) {

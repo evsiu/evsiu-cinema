@@ -21,8 +21,11 @@
 // The progress ledger is never touched: a re-request brings the title back under a new Jellyfin item id and the
 // ledger writes every profile's position back (server/src/catalog/progress.ts onIndexChange / reconcileTitle).
 //
-// Sports (Sportarr, /media/sports) are not handled: Sportarr has its own API, and /media/sports isn't in the default
-// JANITOR_ROOTS, so a Sonarr series pointing there is skipped too.
+// Sports replays (Watch replay → Sportarr, /media/sports) follow the same time rules through their own path (deps.replays,
+// shared/replay-retention.ts): Sportarr forgets the event file and Jellyfin deletes the item and the file (JANITOR_REPLAYS=off
+// leaves them alone). /media/sports isn't in the default JANITOR_ROOTS, so a Sonarr series pointing there is still skipped.
+// Requests that never reached Radarr / Sonarr (Seerr says "processing" but no arr has the title) are cleared after
+// JANITOR_STALE_WANTED_DAYS too, so "Requested by You" never holds a request that can't arrive.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { API } from '../../../shared/api';
 import { keepSet, keptBy } from '../../../shared/protect';
@@ -33,9 +36,10 @@ import type { ArrEndpoint } from '../arr/arrstatus';
 import { arrCall, type ArrQuery } from '../arr/arrhttp';
 import { HttpError } from '../errors';
 import { parseTitleId, tmdbTitleId } from '../catalog/map';
-import type { SeerrClient, SeerrMediaInfo } from '../upstream/seerr';
+import type { SeerrClient, SeerrMediaInfo, SeerrRequest } from '../upstream/seerr';
 import { createHash, randomBytes } from 'node:crypto';
 import { envOff } from '../envparse';
+import { replayLeavesAt, replaysDue, type ReplayCopy } from '../../../shared/replay-retention';
 
 export interface JanitorConfig {
   mode: JanitorMode;
@@ -51,6 +55,8 @@ export interface JanitorConfig {
   roots: string[];
   /** FULL_CLEAR_DELETE=on: the second key the "clear all downloaded media" action needs (the first is JANITOR=on); default off */
   fullClearDelete: boolean;
+  /** JANITOR_REPLAYS (default on): sports replays leave on the same idle / unstarted windows */
+  replays: boolean;
 }
 
 const num = (v: string | undefined, d: number, min = 0) => {
@@ -76,6 +82,7 @@ export function janitorConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Jani
     nextEpisodes: Math.floor(num(env.KEEP_NEXT_EPISODES, 1)),
     staleWantedDays: num(env.JANITOR_STALE_WANTED_DAYS, 3),
     fullClearDelete: (env.FULL_CLEAR_DELETE ?? 'off').toLowerCase() === 'on',
+    replays: !envOff((env.JANITOR_REPLAYS ?? 'on').toLowerCase()),
     roots: (env.JANITOR_ROOTS ?? '/media/movies,/media/tv').split(',').map((x) => x.trim().replace(/\/+$/, '')).filter((x) => x.startsWith('/') && x.length > 1),
   };
 }
@@ -119,6 +126,8 @@ export interface JanitorDeps {
   audit: AuditLike;
   /** zk-manage: read-only sizes of the caches the app keeps (shown in Manage storage; never deleted from there) */
   cacheSizes?: () => Promise<{ label: string; bytes: number; note: string }[]>;
+  /** sports replays on the NAS (server/src/sports/replay-store.ts); absent when Sportarr isn't set up */
+  replays?: { list(): Promise<ReplayCopy[]>; remove(c: ReplayCopy): Promise<{ sportarr: boolean; jellyfinItems: string[] }> };
   fetchImpl?: typeof fetch;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
 }
@@ -339,8 +348,108 @@ export class Janitor {
     }
     const dry = mode === 'dry' || !!out.held;
     await this.execute(plan.due, dry, out, who, trigger, { prefix: 'janitor', guard: true });
+    await this.cleanReplays(dry, out, who, trigger);
+    await this.cleanDeadRequests(dry, out, who, trigger);
     this.finish(out, who, trigger);
     return out;
+  }
+
+  /** sports replays whose time is up (shared/replay-retention.ts), removed through Sportarr + Jellyfin; a list that can't be read removes nothing */
+  private async cleanReplays(dry: boolean, out: JanitorRunView, who: Record<string, unknown>, trigger: 'schedule' | 'manual'): Promise<void> {
+    if (!this.d.replays || !this.cfg.replays) return;
+    let copies: ReplayCopy[];
+    try {
+      copies = await this.d.replays.list();
+    } catch (e) {
+      out.errors.push(`Sports replays couldn't be read: ${(e as Error).message.slice(0, 200)}`);
+      return;
+    }
+    for (const { copy, at, why } of replaysDue(copies, this.clock(), { idleDays: this.cfg.idleDays, unstartedDays: this.cfg.unstartedDays })) {
+      const detail = { why, path: copy.path, sizeBytes: copy.sizeBytes, eventId: copy.eventId, fileId: copy.fileId, items: copy.itemIds, dueAt: new Date(at).toISOString(), mode: this.cfg.mode, trigger };
+      if (dry) {
+        const k = `replay:${copy.id}`;
+        if (trigger === 'manual' || !this.dryAudited.has(k)) this.d.audit.add({ ...who, action: 'janitor.delete-replay', target: copy.id, ok: true, detail: { ...detail, dryRun: true, ...(out.held ? { held: out.held } : {}) } });
+        this.dryAudited.add(k);
+        out.actions.push({ title: copy.title, action: 'delete-replay', reason: why, ok: true, dry: true });
+        continue;
+      }
+      await this.removeReplay(copy, 'janitor', who, out, detail);
+    }
+  }
+
+  private async removeReplay(copy: ReplayCopy, prefix: string, who: Record<string, unknown>, out: { errors: string[]; done?: number; freedBytes: number; actions?: JanitorRunView['actions'] }, detail: Record<string, unknown> = {}): Promise<boolean> {
+    try {
+      const r = await this.d.replays!.remove(copy);
+      this.d.audit.add({ ...who, action: `${prefix}.delete-replay`, target: copy.id, ok: true, detail: { ...detail, title: copy.title, path: copy.path, sizeBytes: copy.sizeBytes, ...r } });
+      out.actions?.push({ title: copy.title, action: 'delete-replay', reason: String(detail.why ?? 'removed'), ok: true, dry: false });
+      if (out.done !== undefined) out.done++;
+      out.freedBytes += copy.sizeBytes;
+      return true;
+    } catch (e) {
+      out.errors.push(`${copy.title}: ${(e as Error).message.slice(0, 200)}`);
+      this.d.audit.add({ ...who, action: `${prefix}.delete-replay`, target: copy.id, ok: false, detail: { ...detail, title: copy.title, error: (e as Error).message.slice(0, 200) } });
+      out.actions?.push({ title: copy.title, action: 'delete-replay', reason: String(detail.why ?? 'removed'), ok: false, dry: false });
+      return false;
+    }
+  }
+
+  /**
+   * Requests Seerr still calls pending / processing that no Radarr / Sonarr has at all (Seerr never handed them over, or the arr entry was
+   * removed by hand), older than JANITOR_STALE_WANTED_DAYS: the request and Seerr's media row are cleared, so the title shows as On demand
+   * again and "Requested by You" doesn't hold a request that can never arrive. Anything an arr still has is the stale-wanted rule's business.
+   */
+  private async cleanDeadRequests(dry: boolean, out: JanitorRunView, who: Record<string, unknown>, trigger: 'schedule' | 'manual'): Promise<void> {
+    const seerr = this.d.seerr;
+    if (!seerr) return;
+    const radarr = this.d.instances.filter((i) => i.kind === 'radarr');
+    const sonarr = this.d.instances.filter((i) => i.kind === 'sonarr');
+    let movies: Set<number>;
+    let shows: Set<number>;
+    let reqs: SeerrRequest[];
+    try {
+      movies = new Set((await Promise.all(radarr.map((i) => this.call<RadarrMovie[]>(i.e, 'GET', '/api/v3/movie')))).flat().map((m) => m.tmdbId).filter((x): x is number => !!x));
+      const ss = (await Promise.all(sonarr.map((i) => this.call<SonarrSeries[]>(i.e, 'GET', '/api/v3/series')))).flat();
+      shows = new Set([...ss.map((x) => x.tmdbId), ...ss.map((x) => (x.tvdbId ? -x.tvdbId : 0))].filter((x): x is number => !!x));
+      reqs = [];
+      for (let skip = 0; skip < 1000; skip += 100) {
+        const page = await seerr.requests({ take: 100, skip, filter: 'all', sort: 'added' });
+        reqs.push(...(page?.results ?? []));
+        if ((page?.results ?? []).length < 100) break;
+      }
+    } catch (e) {
+      out.errors.push(`Old requests couldn't be checked: ${(e as Error).message.slice(0, 200)}`);
+      return;
+    }
+    const now = this.clock();
+    const stale = this.cfg.staleWantedDays * 86_400_000;
+    const seen = new Set<string>();
+    for (const q of reqs) {
+      const m = q.media;
+      if (!m?.tmdbId || (m.status !== 2 && m.status !== 3)) continue; // pending / processing only
+      if (q.status !== 1 && q.status !== 2) continue; // pending approval / approved
+      const created = q.createdAt ? Date.parse(q.createdAt) : NaN;
+      if (!Number.isFinite(created) || now - created < stale) continue;
+      const kind: 'movie' | 'tv' = m.mediaType === 'tv' ? 'tv' : 'movie';
+      // only when the arr for that kind is set up: a missing Sonarr says nothing about a show
+      if (kind === 'movie' ? !radarr.length || movies.has(m.tmdbId) : !sonarr.length || shows.has(m.tmdbId) || (!!m.tvdbId && shows.has(-m.tvdbId))) continue;
+      const k = `${kind}:${m.tmdbId}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const target = tmdbTitleId(kind, m.tmdbId);
+      const title = `TMDB ${m.tmdbId}`;
+      if (dry) {
+        if (trigger === 'manual' || !this.dryAudited.has(`dead:${k}`)) this.d.audit.add({ ...who, action: 'janitor.dead-request', target, ok: true, detail: { requestId: q.id, createdAt: q.createdAt, dryRun: true } });
+        this.dryAudited.add(`dead:${k}`);
+        out.actions.push({ title, action: 'clear-request', reason: 'never reached Radarr / Sonarr', ok: true, dry: true });
+        continue;
+      }
+      const before = out.errors.length;
+      await this.resetSeerr({ kind, tmdbId: m.tmdbId, title }, who, out);
+      const ok = out.errors.length === before;
+      this.d.audit.add({ ...who, action: 'janitor.dead-request', target, ok, detail: { requestId: q.id, createdAt: q.createdAt } });
+      out.actions.push({ title, action: 'clear-request', reason: 'never reached Radarr / Sonarr', ok, dry: false });
+      if (ok) this.d.afterRemoval([k]);
+    }
   }
 
   /**
@@ -785,13 +894,27 @@ export class Janitor {
     return { cands, outside };
   }
 
+  /** sports replays as Manage storage rows ("sports:..." ids); [] when Sportarr isn't set up */
+  private async replayCandidates(): Promise<{ item: ManageItem; copy: ReplayCopy }[]> {
+    if (!this.d.replays) return [];
+    const iso = (t: number | null | undefined) => (t ? new Date(t).toISOString() : null);
+    return (await this.d.replays.list()).map((copy) => {
+      const leaves = this.cfg.replays && this.cfg.mode !== 'off' ? replayLeavesAt(copy, { idleDays: this.cfg.idleDays, unstartedDays: this.cfg.unstartedDays }) : null;
+      return {
+        copy,
+        item: { id: copy.id, kind: 'replay' as const, title: copy.title, league: copy.league, app: 'sportarr', sizeBytes: copy.sizeBytes, files: 1, addedAt: iso(copy.addedAt), lastWatchedAt: iso(copy.lastPlayedAt), watching: copy.playingNow ? 1 : 0, leavesAt: iso(leaves), ...(copy.playingNow ? { protectedWhy: 'someone is watching it' } : {}) },
+      };
+    });
+  }
+
   /** GET /api/admin/manage: what is on the NAS that the app manages, with size / age / last watched and what is kept */
   async manageList(): Promise<ManageView> {
     const base = { enabled: this.enabled, mode: this.cfg.mode, gates: this.gates(), deleteMax: this.deleteMax };
     const retention = (r: ManageView['recycle']) => (r.recoverable ? `Deleted files go to the arr Recycle Bin (${r.where.join('; ')})${r.days ? `, emptied after ${r.days} days` : ', until it is emptied by hand'}.` : 'No Recycle Bin is set in Radarr / Sonarr: a delete is permanent (the title can be requested again).');
     if (!this.enabled) return { ...base, items: [], totalBytes: 0, outsideRoots: 0, recycle: { known: false, recoverable: false, where: [] }, caches: [], retentionNote: retention({ known: false, recoverable: false, where: [] }) };
     const [{ cands, outside }, recycle, caches] = await Promise.all([this.manageCandidates(), this.recycleInfo(), this.d.cacheSizes?.().catch(() => []) ?? Promise.resolve([])]);
-    const items = cands.map((c) => c.item).sort((a, b) => b.sizeBytes - a.sizeBytes);
+    const replays = await this.replayCandidates().catch(() => [] as { item: ManageItem; copy: ReplayCopy }[]);
+    const items = [...cands.map((c) => c.item), ...replays.map((r) => r.item)].sort((a, b) => b.sizeBytes - a.sizeBytes);
     return { ...base, items, totalBytes: items.reduce((n, i) => n + i.sizeBytes, 0), outsideRoots: outside, recycle, caches, retentionNote: retention(recycle) };
   }
 
@@ -812,8 +935,9 @@ export class Janitor {
     const who = { actor: o.actor.id, actorName: o.actor.name, ip: o.actor.ip };
     const now = this.clock();
     const { cands } = await this.manageCandidates();
-    const byId = new Map(cands.map((c) => [c.item.id, c]));
-    const go: { item: ManageItem; plan: PlanItem }[] = [];
+    const replays = ids.some((id) => id.startsWith('sports:')) ? await this.replayCandidates() : [];
+    const byId = new Map<string, { item: ManageItem; plan?: PlanItem; copy?: ReplayCopy; kept: boolean }>([...cands.map((c) => [c.item.id, c] as const), ...replays.map((r) => [r.item.id, { ...r, kept: !!r.item.protectedWhy }] as const)]);
+    const go: { item: ManageItem; plan?: PlanItem; copy?: ReplayCopy }[] = [];
     const skipped: { title: string; why: string }[] = [];
     for (const id of ids) {
       const c = byId.get(id);
@@ -852,7 +976,8 @@ export class Janitor {
       this.d.audit.add({ ...who, action: 'janitor.manage.delete', ok: false, detail: { held: out.held } });
       return view({ held: out.held, done: 0, freedBytes: 0, errors: [] });
     }
-    await this.execute(go.map((g) => g.plan), false, out, who, 'manual', { prefix: 'janitor.manage', guard: !o.includeWatching });
+    await this.execute(go.flatMap((g) => (g.plan ? [g.plan] : [])), false, out, who, 'manual', { prefix: 'janitor.manage', guard: !o.includeWatching });
+    for (const g of go) if (g.copy) await this.removeReplay(g.copy, 'janitor.manage', who, out, { why: 'Manage storage' });
     this.lastRun = out;
     this.d.audit.add({ ...who, action: 'janitor.manage.delete', ok: !out.errors.length, detail: { titles: go.length, done: out.done, freedBytes: out.freedBytes, errors: out.errors.length, includeWatching: !!o.includeWatching, recoverable: recycle.recoverable } });
     this.cached = null;

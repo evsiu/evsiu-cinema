@@ -244,10 +244,16 @@ export class LiveTvService {
     try {
       await this.jf.deleteItem(id);
     } catch (e) {
-      // nothing to remove through the library (already gone): fall back to the Live TV call
-      await this.jf.liveTv(s.token).deleteRecording({ recordingId: id });
+      // only "not in the library" (404) falls back to the Live TV call; any other failure is reported, never a silent success that
+      // leaves the file on the NAS (12 Dec 2026: recordings "deleted" on 9 Dec were still there)
+      const st = (e as { response?: { status?: number } }).response?.status;
+      if (st !== 404) throw new HttpError(502, `The recording couldn’t be deleted (${(e as Error).message.slice(0, 120)})`);
+      await this.jf.liveTv(s.token).deleteRecording({ recordingId: id }).catch((x: { response?: { status?: number } }) => (x.response?.status === 404 ? undefined : Promise.reject(x)));
     }
     this.invalidate(s);
+    // read it back: a recording that is still listed was not deleted
+    const still = await this.jf.item(s.token, s.userId, id).catch(() => null);
+    if (still?.Id) throw new HttpError(502, 'The recording is still there. Try again.');
   }
 
   private invalidate(s: LiveSession) {
