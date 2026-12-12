@@ -6,6 +6,8 @@ import { get, setAndPersist } from '../env.js';
 import { backend } from '../backend.js';
 // Sportarr.Data/Models/Download.cs: enum DownloadClientType (serialised as a number)
 const TYPE_QBITTORRENT = 0;
+/** how often Sportarr reads the download client's queue (its default 30 s; measured 12 Dec 2026: the import waits on this) */
+const DOWNLOAD_POLL_SECONDS = 5; // Sportarr's floor: a PUT of 3 reads back as 5 (4.1.13, 12 Dec 2026)
 const TYPE_NAMES = { 0: 'QBittorrent', 5: 'Sabnzbd', 9: 'NZBdav' };
 export function resolveSportarrKey(ctx) {
     const fromEnv = get(ctx.env, 'SPORTARR_API_KEY');
@@ -45,10 +47,12 @@ export const sportarrService = {
                 await c.delete(`/api/downloadclient/${stale.id}`);
             }));
         }
+        // the home stack has no qBittorrent (install.sh --skip qbittorrent): usenet only there
+        const withQbit = !ctx.skipped?.includes('qbittorrent');
         const wanted = [
             { name: be.label, type: be.sportarrType, host: be.host, port: be.port, apiKey: get(ctx.env, be.apiKeyEnv), urlBase: be.urlBase, category: d.category, useSsl: false, enabled: true, priority: 1, removeCompletedDownloads: true, removeFailedDownloads: true },
             { name: 'qBittorrent (Mullvad)', type: TYPE_QBITTORRENT, host: qbUrl.hostname, port: Number(qbUrl.port), username: get(ctx.env, 'QBIT_USER'), password: get(ctx.env, 'QBIT_PASSWORD'), urlBase: '', category: d.category, useSsl: false, enabled: true, priority: 2, removeCompletedDownloads: true, removeFailedDownloads: true },
-        ];
+        ].filter((w) => withQbit || w.type !== TYPE_QBITTORRENT);
         for (const w of wanted) {
             const existing = clients.find((x) => x.name === w.name);
             if (!existing) {
@@ -91,7 +95,39 @@ export const sportarrService = {
                     await c.put(`/api/notification/${existingJf.id}`, { json: { ...existingJf, enabled: true, configJson: JSON.stringify({ ...cur, ...wantCfg }) } });
                 }));
         }
-        note(ctx, 'sportarr', 'manual', 'pick leagues/teams to follow in Sportarr (Leagues → Add); quality profiles are Sportarr-native (TRaSH sync under Settings → TRaSH Guides)');
+        // names the app and Jellyfin can read: Sportarr renames imports to "<League> - S<season>E<n> - <event>" and writes Kodi NFOs
+        // (the Sports library reads names from those files only; see jellyfin.ts localOnly)
+        const settings = (await c.get('/api/settings')).body;
+        const mmRaw = settings.mediaManagementSettings;
+        let mm = {};
+        try {
+            mm = typeof mmRaw === 'string' ? JSON.parse(mmRaw || '{}') : (mmRaw ?? {});
+        }
+        catch {
+            mm = {};
+        }
+        // 30 s by default: a replay someone is waiting for imports within this many seconds of AltMount finishing (one queue read each)
+        const poll = settings.downloadMonitorPollSeconds;
+        const settingDiffs = [
+            ...(mm.renameEvents !== true ? [{ path: 'mediaManagementSettings.renameEvents', from: mm.renameEvents ?? false, to: true, secret: false }] : []),
+            ...(typeof poll === 'number' && poll > DOWNLOAD_POLL_SECONDS ? [{ path: 'downloadMonitorPollSeconds', from: poll, to: DOWNLOAD_POLL_SECONDS, secret: false }] : []),
+        ];
+        if (settingDiffs.length) {
+            changes.push(change('sportarr', 'imports (names, how soon)', 'update', settingDiffs, async () => {
+                const next = { ...mm, renameEvents: true };
+                await c.put('/api/settings', {
+                    json: { ...settings, mediaManagementSettings: typeof mmRaw === 'string' ? JSON.stringify(next) : next, ...(typeof poll === 'number' && poll > DOWNLOAD_POLL_SECONDS ? { downloadMonitorPollSeconds: DOWNLOAD_POLL_SECONDS } : {}) },
+                });
+            }));
+        }
+        const providers = (await c.get('/api/metadata')).body;
+        for (const m of providers.filter((x) => /^kodi/i.test(x.name) && !x.enabled)) {
+            changes.push(change('sportarr', `metadata ${m.name}`, 'update', [{ path: 'enabled', from: false, to: true, secret: false }], async () => {
+                await c.put(`/api/metadata/${m.id}`, { json: { ...m, enabled: true } });
+            }));
+        }
+        // no leagues to follow: the app's Watch replay adds a league (unmonitored) and fetches one game when someone asks for it
+        note(ctx, 'sportarr', 'manual', 'nothing to follow by hand: finished games get Watch replay in the app; quality profiles are Sportarr-native (TRaSH sync under Settings → TRaSH Guides)');
         return changes;
     },
 };

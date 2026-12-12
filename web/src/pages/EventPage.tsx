@@ -26,6 +26,7 @@ import '../styles/sports-b5.css';
 import '../styles/sports-b17.css';
 import LiveDock from '../components/LiveDock';
 import { useLiveRefresh } from './useLiveRefresh';
+import { WatchReplay } from './WatchReplay';
 
 /** "KO/TKO (Elbows) · R3 1:28" for a finished bout, from the core status; "" when the feed gave no method */
 const resultLine = (b: MmaBoutState | undefined): string => {
@@ -91,6 +92,7 @@ export function EventPage() {
           <Focusable focusKey="EV-back" className="chip sm lg-back" onEnter={() => nav(`/sports/league/${encodeURIComponent(league.id)}`)} testId="event-back" label={`${league.short}`}>
             <Icon name="back" size={16} /> {league.short}
           </Focusable>
+          {g.state === 'post' && <WatchReplay req={{ league: league.id, id: g.id, start: g.start, name: g.name }} />}
           <div className="lm-title">
             <small className="lg-kicker">{[g.detail && g.state !== 'pre' ? g.detail : when(g), g.venue].filter(Boolean).join(' · ')}</small>
             <h1>{g.name}</h1>

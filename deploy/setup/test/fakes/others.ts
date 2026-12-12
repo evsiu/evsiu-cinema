@@ -10,8 +10,27 @@ import YAML from 'yaml';
 
 export function sportarrFake(spec: SpecValidator, apiKey: string) {
   const s = new FakeServer('sportarr', spec);
-  const state = { roots: [] as any[], clients: [] as any[], notifications: [] as any[] };
+  const state = {
+    roots: [] as any[],
+    clients: [] as any[],
+    notifications: [] as any[],
+    // 4.1.x sends mediaManagementSettings as JSON text
+    settings: { mediaManagementSettings: JSON.stringify({ renameEvents: false, standardFileFormat: '{Series} - {Season}{Episode}{Part} - {Event Title} - {Quality Full}' }), downloadMonitorPollSeconds: 30 } as Record<string, unknown>,
+    metadata: [{ id: 1, name: 'Kodi (XBMC) / Emby', enabled: false }] as any[],
+  };
   s.auth = (r) => r.headers['x-api-key'] === apiKey;
+  s.on('GET', '/api/settings', () => ({ json: state.settings }));
+  s.on('PUT', '/api/settings', (r) => {
+    state.settings = r.json as Record<string, unknown>;
+    return { json: state.settings };
+  });
+  s.on('GET', '/api/metadata', () => ({ json: state.metadata }));
+  s.on('PUT', '/api/metadata/{id}', (r) => {
+    const i = state.metadata.findIndex((x) => String(x.id) === r.params.id);
+    if (i < 0) throw new HttpStatus(404);
+    state.metadata[i] = { ...r.json, id: state.metadata[i].id };
+    return { json: state.metadata[i] };
+  });
   s.on('GET', '/api/system/status', () => ({ json: { appName: 'Sportarr', version: '4.1.10.1120', isDocker: true } }));
   s.on('GET', '/api/rootfolder', () => ({ json: state.roots }));
   s.on('POST', '/api/rootfolder', (r) => {

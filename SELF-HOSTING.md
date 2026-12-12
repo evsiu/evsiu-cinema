@@ -175,6 +175,9 @@ indexer, connects it all, and prints the address to open. When it ends with "Eve
 Don't have an account yet? Press Enter to skip it: the installer finishes and tells you what's left. Run the same
 command again later and it asks only for what's missing (Enter keeps everything you already typed).
 
+Sports replays come with it: Sportarr is set up too, so finished games on the Sports tab show **Watch replay**
+(it fetches that one game when you press it; nothing to follow or record by hand).
+
 ### Invited to a private copy
 
 The repository is private, so the installer needs a GitHub key once:

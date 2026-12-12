@@ -1,5 +1,6 @@
 // MockSource: the whole product running in the browser with no server.
 // Simulates latency, the request → index → NzbDav mount → library pipeline, playback reporting and persistence.
+import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { mockSetup } from './setup';
 import { artMode } from '../../components/artMode';
 import { gateMarket } from '../../../../shared/odds';
@@ -767,6 +768,21 @@ export class MockSource implements CinemaSource {
       d.models = { winProb: { est: true, informational: true, label: 'Win chances (est.)', method: 'Demo estimate from past results', n: 'Demo data', home: soccer ? h - 0.1 : h, away: soccer ? 0.9 - h : 1 - h, ...(soccer ? { draw: 0.2 } : {}), variant: 'elo' } };
     }
     return d;
+  }
+  // Watch replay: finding → fetching → ready (a demo replay) over a few seconds; a kids profile gets none (the BFF answers "unavailable")
+  private replays = new Map<string, number>();
+  async getReplay(league: string, id: string): Promise<ReplayState> {
+    await this.lat();
+    if (this.profile?.isKids) return { state: 'unavailable' };
+    const at = this.replays.get(`${league}:${id}`);
+    if (at === undefined) return { state: 'idle' };
+    const age = Date.now() - at;
+    return age < 1500 ? { state: 'finding' } : age < 3500 ? { state: 'fetching' } : { state: 'ready', titleId: 'e-cup' };
+  }
+  async requestReplay(r: ReplayRequest): Promise<ReplayState> {
+    // an early search (the page opened) fetches nothing: the chip stays "Watch replay"
+    if (!r.ahead && !this.replays.has(`${r.league}:${r.id}`)) this.replays.set(`${r.league}:${r.id}`, Date.now());
+    return this.getReplay(r.league, r.id);
   }
   async getPlayerPage(league: string, id: string): Promise<PlayerPage> {
     await this.lat();

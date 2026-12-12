@@ -50,6 +50,8 @@ export const API = {
   sportsSourceHealth: '/api/sports/source-health',
   /** open-data modules (free sources, nightly sync): MLB Statcast, NHL xG, NFL plays, F1 sessions, cricket, StatsBomb */
   sportsOpen: '/api/sports/open',
+  /** Watch replay: GET ?league=&id= → ReplayState; POST ReplayRequest starts fetching a finished game (shared/replay.ts) */
+  sportsReplay: '/api/sports/replay',
   ads: '/api/ads',
   adFile: '/api/ads/file/:id',
   live: '/api/live',
