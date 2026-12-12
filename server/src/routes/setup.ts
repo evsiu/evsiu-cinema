@@ -1,7 +1,8 @@
 // Settings > Setup (admin only, under /api/admin so the guest entrance refuses it too): enter and test the keys the
 // server needs, and switch automatic updates on or off. Values are write-only: the page gets "set", where the value
 // comes from, and for a secret at most its last 4 characters. Values never go to the log or the audit detail.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { serverBuild } from '../buildinfo';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { LiveCatalog, Session } from '../catalog/catalog';
@@ -17,7 +18,30 @@ export const SETUP_API = {
   restart: '/api/admin/setup/restart',
   updates: '/api/admin/setup/updates',
   health: '/api/admin/setup/health',
+  updateNow: '/api/admin/setup/update-now',
+  githubKey: '/api/admin/setup/github-key',
 } as const;
+
+const RELEASE_REPO = /^[\w.-]+\/[\w.-]+$/.test(process.env.GITHUB_RELEASE_REPO ?? '') ? process.env.GITHUB_RELEASE_REPO! : 'evsiu/evsiu-cinema';
+
+/** what GitHub says about a key for updates: it must see the repository and (classic keys) read its app image */
+export async function testGithubKey(key: string, f: typeof fetch = fetch, repo = RELEASE_REPO): Promise<{ ok: boolean; detail: string }> {
+  if (!/^[A-Za-z0-9_]{20,255}$/.test(key)) return { ok: false, detail: "That doesn't look like a GitHub key: copy the whole key (it starts with ghp_)" };
+  let r: Response;
+  try {
+    r = await f(`https://api.github.com/repos/${repo}`, { headers: { authorization: `token ${key}`, accept: 'application/vnd.github+json', 'user-agent': 'evsiu-setup' }, signal: AbortSignal.timeout(10_000) });
+  } catch {
+    return { ok: false, detail: "GitHub can't be reached from the server right now: try again in a minute" };
+  }
+  if (r.status === 401) return { ok: false, detail: 'GitHub refused this key: make a new one' };
+  if (r.status === 404) return { ok: false, detail: "This key can't see the repository: accept the GitHub invite, and tick 'repo' when you make the key" };
+  if (r.status === 403 || r.status === 429) return { ok: false, detail: 'GitHub is limiting requests right now: try again in a few minutes' };
+  if (!r.ok) return { ok: false, detail: `GitHub answered ${r.status}: try again in a minute` };
+  // classic keys list their boxes; fine-grained ones (github_pat_) don't, and are checked when the image downloads
+  const scopes = r.headers.get('x-oauth-scopes');
+  if (scopes !== null && !/(^|[ ,])(read|write):packages\b/.test(scopes)) return { ok: false, detail: "Tick 'read:packages' too when you make the key" };
+  return { ok: true, detail: 'Key works: updates use it from the next check' };
+}
 
 export interface SetupDeps {
   adminSession: (req: FastifyRequest) => Session;
@@ -39,11 +63,46 @@ export interface UpdateStatus {
   latest?: string;
   checkedAt?: number;
   last?: { at: number; ok: boolean; from?: string; to?: string; detail?: string };
+  /** "Update now" was pressed and the updater hasn't picked it up yet (it looks every minute) */
+  requested?: boolean;
+  /** a GitHub key is saved (typed here, or GITHUB_TOKEN from the installer) */
+  key?: boolean;
+  /** the request has waited over 3 minutes: the updater isn't looking (an older updater that needs one restart) */
+  stuck?: boolean;
+}
+
+/** a newer release than the one running (v-prefixed or not) */
+export function updateAvailable(u: UpdateStatus): string | undefined {
+  if (!u.present || !u.latest || !u.current) return undefined;
+  const n = (x: string) => x.replace(/^v/, '').split('.').map(Number);
+  const [a, b] = [n(u.latest), n(u.current)];
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! > b[i]! ? u.latest : undefined;
+  return undefined;
 }
 
 const VERSION = /^v?\d+\.\d+\.\d+$/;
 
+function request(dir: string): Pick<UpdateStatus, 'requested' | 'stuck' | 'key'> {
+  const key = existsSync(join(dir, 'github-key')) || !!process.env.GITHUB_RELEASE_TOKEN || undefined;
+  try {
+    const age = Date.now() - statSync(join(dir, 'now')).mtimeMs;
+    return { key, requested: true, stuck: age > 180_000 || undefined };
+  } catch {
+    return { key };
+  }
+}
+
+/** the version actually running (this server's own build), when it is a release number */
+const runningVersion = (): string | undefined => (/^\d+\.\d+\.\d+$/.test(serverBuild.version) ? `v${serverBuild.version}` : undefined);
+
 export function readUpdateStatus(dir: string): UpdateStatus {
+  const u = readUpdateFile(dir);
+  // the updater's note of "current" is only as fresh as its last look at GitHub: what runs is what this server is
+  const running = runningVersion();
+  return running ? { ...u, current: running } : u;
+}
+
+function readUpdateFile(dir: string): UpdateStatus {
   const auto = (() => {
     try {
       return readFileSync(join(dir, 'auto'), 'utf8').trim() !== 'off';
@@ -63,15 +122,16 @@ export function readUpdateStatus(dir: string): UpdateStatus {
       latest: v(raw.latest),
       checkedAt: n(raw.checkedAt),
       last: l && n(l.at) ? { at: n(l.at)!, ok: l.ok === true, from: v(l.from), to: v(l.to), detail: typeof l.detail === 'string' ? l.detail.slice(0, 120) : undefined } : undefined,
+      ...request(dir),
     };
   } catch {
-    return { auto, present: false };
+    return { auto, present: false, ...request(dir) };
   }
 }
 
 export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog: LiveCatalog, d: SetupDeps): void {
   let restartPending = false;
-  let health: { at: number; run: Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }> }> } | undefined;
+  let health: { at: number; run: Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }>; update?: string }> } | undefined;
   const view = () => ({
     // Sportarr is part of the main stack only: a home install (no SPORTARR_URL anywhere) doesn't list a service it lacks
     groups: SETUP_GROUPS.filter((g) => g.id !== 'sportarr' || g.fields.some((f) => d.store.get(f.env) ?? serverValue(f.env))).map((g) => ({
@@ -167,7 +227,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
         // an update that failed (rolled back, signature, GitHub key refused) is shown until the next one works
         const u = readUpdateStatus(d.updaterDir);
         if (u.auto && u.last && !u.last.ok) attention.push({ id: 'updates', label: 'Updates', detail: u.last.detail || 'The last update was rolled back' });
-        return { problem: setupBootProblem() ? 'A saved value stopped the server starting' : undefined, attention };
+        return { problem: setupBootProblem() ? 'A saved value stopped the server starting' : undefined, attention, update: updateAvailable(u) };
       })();
       health = { at, run };
       run.catch(() => { if (health?.run === run) health = undefined; });
@@ -190,6 +250,41 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     writeFileSync(join(d.updaterDir, 'auto'), req.body.auto ? 'on\n' : 'off\n', { mode: 0o644 });
     catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.updates', target: 'server', ip: d.ip(req), ok: true, detail: { auto: req.body.auto } });
     return readUpdateStatus(d.updaterDir);
+  });
+
+  // "Update now": a request file the updater picks up within a minute (it installs the newest release whatever the hour,
+  // even with automatic updates off: the owner asked). The updater writes status.json as it goes.
+  app.post(SETUP_API.updateNow, async (req) => {
+    const s = d.adminSession(req);
+    d.limit('admin', s.userId);
+    const u = readUpdateStatus(d.updaterDir);
+    if (!u.present) throw new HttpError(409, 'The updater is not running: run the installer again (SELF-HOSTING.md)');
+    mkdirSync(d.updaterDir, { recursive: true });
+    writeFileSync(join(d.updaterDir, 'now'), `${Date.now()}\n`, { mode: 0o644 });
+    health = undefined;
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.update-now', target: 'server', ip: d.ip(req), ok: true });
+    return readUpdateStatus(d.updaterDir);
+  });
+
+  // the GitHub key for updates, typed here instead of editing files: tested first, then left for the updater, which
+  // reads it before every check (no restart). Only the admin; never sent back.
+  app.put<{ Body: { key?: unknown } }>(SETUP_API.githubKey, async (req) => {
+    const s = d.adminSession(req);
+    d.limit('admin', s.userId);
+    const key = typeof req.body?.key === 'string' ? req.body.key.trim() : '';
+    if (!key) {
+      rmSync(join(d.updaterDir, 'github-key'), { force: true });
+      catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.github-key', target: 'server', ip: d.ip(req), ok: true, detail: { removed: true } });
+      return { ok: true, detail: 'Key removed', updates: readUpdateStatus(d.updaterDir) };
+    }
+    const t = await testGithubKey(key, d.fetchImpl ?? fetch);
+    if (t.ok) {
+      mkdirSync(d.updaterDir, { recursive: true });
+      writeFileSync(join(d.updaterDir, 'github-key'), `${key}\n`, { mode: 0o600 });
+      health = undefined;
+    }
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.github-key', target: 'server', ip: d.ip(req), ok: t.ok });
+    return { ...t, updates: readUpdateStatus(d.updaterDir) };
   });
 }
 
