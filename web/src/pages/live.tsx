@@ -2,6 +2,7 @@
 // TV only renders what is on screen), the channels list with now / next, recordings, favourites, and Multiview.
 // Source-agnostic: whatever Jellyfin's Live TV has — antenna channels through an HDHomeRun, free streaming channels
 // from an M3U playlist — with its XMLTV / Schedules Direct guide and DVR timers.
+import { useHueMap } from '../fx/titleHue';
 import '../styles/sports.css';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -260,6 +261,8 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
   );
 
   const rows = visibleRows(view.top, view.h, g.rowH, channels.length, 2);
+  // hints of colour (idea 5): each visible row's channel colour, from its real logo (a procedural placeholder logo has none)
+  const hues = useHueMap(channels.slice(rows.first, rows.last + 1).map((c) => ({ id: c.id, image: c.logo })));
   const tFrom = win.start + ((view.left - g.slotPx) / g.slotPx) * SLOT_MS;
   const tTo = win.start + ((view.left + view.w + g.slotPx) / g.slotPx) * SLOT_MS;
   const slots: number[] = [];
@@ -321,7 +324,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
             {channels.slice(rows.first, rows.last + 1).map((c, i) => {
               const r = rows.first + i;
               return (
-                <div key={c.id} className={`guide2-row${c.dead ? ' dead' : ''}`} style={{ transform: `translateY(${r * g.rowH}px)` }}>
+                <div key={c.id} className={`guide2-row${c.dead ? ' dead' : ''}${hues.has(c.id) ? ' hued' : ''}`} style={{ transform: `translateY(${r * g.rowH}px)`, ['--th' as string]: hues.get(c.id) }}>
                   {programsBetween(c.programs, Math.max(win.start, tFrom), Math.min(win.end, tTo)).map((p) => {
                     const { x, w } = programBox(p, win.start, win.end, g.slotPx);
                     const on = active && r === focus.row && focused?.id === p.id;

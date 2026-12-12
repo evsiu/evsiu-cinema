@@ -1,0 +1,48 @@
+/* ---------- Hints of colour (Edison, 11 Dec 2026: "do all that's recommended ... we really want liquid glass") ----------
+   Hybrid rule: the Liquid Glass material is untouched (tint, blur, lens, sheen, flat-fill on TVs). Colour arrives only as LIGHT taken from
+   the title / channel on screen (--th, a hue in degrees, set by fx/titleHue.ts). Status colours (LIVE red, Ready green, star gold) never
+   change. Everything here is static paint: no blur, no filter, no animation, so it costs the same on Fire TV (glass-lite) as on a desktop.
+   Loaded after zl-black-glass.css. */
+
+/* 1. a glow of the title's hue behind the banner / title page text, rising from the bottom left (over the art, under the text) */
+.hue-glow {
+  position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0;
+  background: radial-gradient(55% 48% at 16% 74%, hsl(var(--th, 230) 72% 46% / 0.3), transparent 75%),
+    radial-gradient(42% 36% at 90% 98%, hsl(var(--th, 230) 72% 46% / 0.14), transparent 72%);
+  transition: opacity 0.7s ease;
+}
+.hue-glow.on { opacity: 1; }
+html.glass-lite .hue-glow, html[data-fx='lite'] .hue-glow { transition: none; }
+/* the day theme keeps its own art wash (ArtWash) instead */
+:root[data-theme='day'] .hue-glow { display: none; }
+
+/* 2. the glass rim catches the hue: the same token slots the material already reads (a 1 px lit edge top left, a deeper one bottom right,
+   a faint inner glow, the 0.5 px hair). The Apple TV look sets these per .page (appletv.css), so :root raises this above it. */
+:root:not([data-theme='day']) .hue-on {
+  --lg-chroma: inset 1.5px 1.5px 0 -1px hsl(var(--th) 95% 80% / 0.5), inset -1.5px -1.5px 0 -1px hsl(var(--th) 92% 62% / 0.55);
+  --lg-glow: inset 0 1px 0 hsl(var(--th) 80% 90% / 0.18), inset 0 -10px 20px -12px hsl(var(--th) 90% 60% / 0.18);
+  --lg-edge: var(--lg-chroma), var(--lg-glow);
+  --lg-hair: hsl(var(--th) 85% 66% / 0.2);
+}
+/* the Play ring: the white highlights stay, the cool grey mid tones take the hue */
+:root:not([data-theme='day']) .hue-on .metal-pill::before {
+  background: conic-gradient(from var(--mp-a), rgba(255,255,255,.9), hsl(var(--th) 90% 70% / .2) 14%, hsl(var(--th) 85% 68% / .62) 28%, hsl(var(--th) 90% 70% / .16) 42%, rgba(255,255,255,.85) 54%, hsl(var(--th) 90% 70% / .18) 68%, hsl(var(--th) 85% 66% / .58) 82%, rgba(255,255,255,.9));
+}
+/* the top bar's page underline takes the hue of the title the page is about (D-pad plate under it keeps its dark underline) */
+html.page-hue:not([data-theme='day']) .tabbar .tab-underline { background: hsl(var(--page-th) 88% 68%); }
+html.page-hue.kbd:not([data-theme='day']) .tabbar .tab.active.is-focused ~ .tab-underline { background: #0b0d12; }
+
+/* 3. progress in the title's own hue (tiles, episodes) */
+.progress.hued > span { background: hsl(var(--th) 85% 62%); }
+.progress.hued { background: hsl(var(--th) 30% 80% / 0.22); }
+
+/* 5. Live: a live favourite tile glows underneath in its channel's colour; the guide row's airing bar and the focused programme take it */
+.lps-tile.hued .lps-pic { box-shadow: 0 16px 34px -18px hsl(var(--th) 80% 52% / 0.95), inset 0 0 0 1px hsl(var(--th) 85% 70% / 0.22); }
+.lv2 .lps-tile.hued[data-focused='true'] .lps-pic, .lv2 .lps-tile.hued:hover .lps-pic { box-shadow: 0 0 0 1px hsl(var(--th) 85% 78% / 0.55), 0 18px 38px -14px hsl(var(--th) 80% 52% / 0.95); }
+.page.lv2 .guide2-row.hued .gp.airing .gp-bar { background: linear-gradient(90deg, hsl(var(--th) 70% 50% / 0.2), hsl(var(--th) 70% 50% / 0.07)); box-shadow: inset -1px 0 0 hsl(var(--th) 80% 70% / 0.35); }
+/* the cursor stays the same clear glass plate; the channel colour sits under it as light and its rim takes the hue */
+.page.lv2.live-page .guide2-row.hued .gp.focused {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.08) 45%, rgba(255, 255, 255, 0.12)), linear-gradient(100deg, hsl(var(--th) 80% 55% / 0.22), hsl(var(--th) 80% 55% / 0.04) 70%);
+  box-shadow: inset 1.5px 1.5px 0 -1px hsl(var(--th) 95% 80% / 0.5), inset -1.5px -1.5px 0 -1px hsl(var(--th) 92% 62% / 0.55), inset 0 0 18px -8px rgba(255, 255, 255, 0.2);
+}
+html.glass-lite .page.lv2.live-page .guide2-row.hued .gp.focused { background: linear-gradient(100deg, hsl(var(--th) 80% 55% / 0.2), hsl(var(--th) 80% 55% / 0.05) 70%), rgba(255, 255, 255, 0.15); }
