@@ -7,16 +7,20 @@
 //   census   each stratum's size from TMDB discover's total_results. TMDB pages stop at 500 (10,000 results), so a stratum is
 //            split by release date into leaves of at most 10,000; a random title is then a leaf picked by its size, a random
 //            page of it and a random result on that page (uniform over the stratum). Re-counted weekly.
-//   sample   a few titles a day (INDEXER_CAP_STATS, default 30; a one-off burst of up to WARMUP_DAILY until the first figure), paid from its own slice of the shared indexer budget (lowest
+//   sample   a few titles a day (INDEXER_CAP_STATS, default 100; a one-off burst of up to WARMUP_DAILY until the first figure), paid from its own slice of the shared indexer budget (lowest
 //            priority, keeps the 30 % reserve, yields while a person is fetching; the rails' checks have their own cap). A title on the NAS counts as available without asking.
 //            Answers are kept 120 days in the state DB, so a restart keeps the sample.
 //   estimate Σ stratum size × share found; the 95 % range from the binomial variance of each stratum. "ready" once every tier
-//            of a kind has MIN_PER_TIER answers.
+//            of a kind has MIN_PER_TIER answers; "precise" once the range is within ±PRECISE_MARGIN of the figure. Until then the
+//            page shows the range with the figure: one obscure-tier answer can move a thin sample by tens of thousands
+//            (11 Dec: 11 misses in the 384,445-film 1-9 vote tier took the movie figure from 111,839 to 84,017, range 25k-143k).
 export type ReachKind = 'movie' | 'show';
 
 export interface ReachTitle {
   id: number;
   title: string;
+  /** TMDB's original title when it differs (a foreign film is often released under it, not under its English name) */
+  originalTitle?: string;
   year?: number;
 }
 
@@ -25,6 +29,8 @@ export interface ReachDeps {
   discover(kind: ReachKind, params: Record<string, string | number>, page: number): Promise<{ totalResults: number; results: ReachTitle[] }>;
   /** true: an indexer has it · false: none does · undefined: could not ask now (not recorded). `cap`: today's allowance */
   check(kind: ReachKind, t: ReachTitle, cap: number): Promise<boolean | undefined>;
+  /** one title by id (re-asking an answer recorded before a search improvement); optional */
+  lookup?(kind: ReachKind, tmdbId: number): Promise<ReachTitle | null>;
   /** already on the NAS (counts as available, costs nothing) */
   onNas(kind: ReachKind, tmdbId: number): Promise<boolean>;
   store: { load(): { key: string; value: string; at: number }[]; save(key: string, value: string, at: number): void };
@@ -43,6 +49,11 @@ const DAY = 86_400_000;
 const CENSUS_MS = 7 * DAY;
 const SAMPLE_MS = 120 * DAY;
 export const MIN_PER_TIER = 8;
+/** the figure is "precise" once its 95 % range is within ±10 % of it */
+export const PRECISE_MARGIN = 0.1;
+/** steady checks a day once warm (INDEXER_CAP_STATS): about 7 % of the shared indexer budget; brings the movie figure within
+ * ±10 % in about two weeks (the 1-9 vote tier, ~5 % found, needs a few hundred answers) */
+export const STEADY_DAILY = 100;
 /** until every tier has MIN_PER_TIER answers the first figure is the goal: one short burst (8 tiers x 8 = 64 checks, about an hour at
  * one check a minute), then the steady daily allowance */
 export const WARMUP_DAILY = 72;
@@ -87,9 +98,15 @@ export class Reach {
       // s|kind|tier|tmdbId
       const [p, kind, tier, id] = r.key.split('|');
       if (p !== 's' || !kind || tier === undefined || !id || this.now() - r.at > SAMPLE_MS) continue;
-      this.record(`${kind}|${tier}`, Number(id), r.value === '1', r.at);
+      const ok = r.value === '1';
+      this.record(`${kind}|${tier}`, Number(id), ok, r.at);
+      // a "not found" from before the search asked by original / alternative titles (value '0'; now 'n') is asked once more
+      if (r.value === '0') this.recheck.push({ kind: kind as ReachKind, tier: Number(tier), id: Number(id) });
     }
   }
+
+  /** legacy misses to ask again (they keep counting as found / not found as recorded until then) */
+  private recheck: { kind: ReachKind; tier: number; id: number }[] = [];
 
   private record(sk: string, id: number, ok: boolean, at: number): void {
     let m = this.samples.get(sk);
@@ -190,6 +207,18 @@ export class Reach {
       if (!c) return 'idle';
       const cap = this.allowance();
       if (this.sampledToday() >= cap) return 'idle';
+      if (this.recheck.length && this.d.lookup) {
+        const o = this.recheck[0]!;
+        const sk = stratumKey(o.kind, o.tier);
+        const t = await this.d.lookup(o.kind, o.id);
+        const ok = t ? await this.d.check(o.kind, t, cap) : false;
+        if (ok === undefined) return 'skipped';
+        this.recheck.shift();
+        const at = this.now();
+        this.record(sk, o.id, ok, at);
+        this.d.store.save(`s|${sk}|${o.id}`, ok ? '1' : 'n', at);
+        return 'sampled';
+      }
       const s = this.nextStratum(c);
       if (!s) return 'idle';
       const sk = stratumKey(s.kind, s.tier);
@@ -199,7 +228,7 @@ export class Reach {
       if (ok === undefined) return 'skipped';
       const at = this.now();
       this.record(sk, t.id, ok, at);
-      this.d.store.save(`s|${sk}|${t.id}`, ok ? '1' : '0', at);
+      this.d.store.save(`s|${sk}|${t.id}`, ok ? '1' : 'n', at);
       return 'sampled';
     } catch (err) {
       this.d.log?.('reach sample failed', String(err));
@@ -221,12 +250,17 @@ export class Reach {
 
   /** checks allowed in a rolling day: the warm-up burst until the first figure, then the steady allowance */
   allowance(): number {
-    const steady = this.d.dailySamples ?? 30;
+    const steady = this.d.dailySamples ?? STEADY_DAILY;
     return this.warm() ? steady : Math.max(steady, WARMUP_DAILY);
   }
 
+  /** how long to wait before the next check: the day's allowance spread evenly (a check a minute during the warm-up burst) */
+  nextDelayMs(): number {
+    return this.warm() ? Math.max(60_000, Math.floor(DAY / this.allowance())) : 60_000;
+  }
+
   /** how many titles of `kind` can be watched (`floor`: what the NAS holds, the estimate never goes below it); null before the first census */
-  estimate(kind: ReachKind, floor = 0): { estimate: number; low: number; high: number; checked: number; ready: boolean } | null {
+  estimate(kind: ReachKind, floor = 0): { estimate: number; low: number; high: number; checked: number; ready: boolean; precise: boolean } | null {
     const c = this.census?.c;
     if (!c) return null;
     let est = 0;
@@ -248,7 +282,10 @@ export class Reach {
     }
     const sd = Math.sqrt(variance);
     const e = Math.max(floor, Math.round(est));
-    return { estimate: e, low: Math.max(floor, Math.round(est - 1.96 * sd)), high: Math.max(e, Math.round(est + 1.96 * sd)), checked, ready };
+    const low = Math.max(floor, Math.round(est - 1.96 * sd));
+    const high = Math.max(e, Math.round(est + 1.96 * sd));
+    const precise = ready && e > 0 && (high - low) / 2 <= PRECISE_MARGIN * e;
+    return { estimate: e, low, high, checked, ready, precise };
   }
 
   /** for the logs / tests */

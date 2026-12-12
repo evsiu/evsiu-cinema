@@ -1,6 +1,7 @@
 // The pieces of a league page (pages/leaguePage.tsx): featured scoreboard, day strip, standings panel, leader cutouts, headlines,
 // channel chips. All of them take plain data and callbacks; none of them fetch. Styles: styles/sports4.css.
 import { NewsPic } from '../components/NewsPic';
+import { RowLink } from '../components/RowLink';
 import { imgUrl } from '../components/imgUrl';
 import { memo, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -62,7 +63,7 @@ export function FeaturedGame({ league, g, hide, channels }: { league: League; g:
       <FocusSection focusKey="LG-feature-sec" className="s4-feat-body" row>
         <Focusable as="div" focusKey="LG-feature" className="s4-feat-board st-card" style={studioVars(g)} onEnter={open} testId="league-feature" label={`${g.sides[0].name} versus ${g.sides[1].name}`}>
           <BoardInner g={g} league={league.id} hide={hide} />
-          {hide && g.state !== 'pre' && <small className="s4-feat-hidden st-hidden"><Icon name="eye" size={14} /> Scores hidden</small>}
+          {hide && g.state !== 'pre' && <small className="s4-feat-hidden st-hidden"><Icon name="eyeOff" size={14} /> Scores hidden</small>}
         </Focusable>
         {carrier && (
           <Focusable className="btn btn-primary s4-feat-watch" onEnter={() => nav(`/play/${encodeURIComponent(carrier.id)}?channel=1`)} testId="league-feature-watch" label={`Watch on ${carrier.name}`}>
@@ -77,7 +78,6 @@ export function FeaturedGame({ league, g, hide, channels }: { league: League; g:
 
 /** a compact table: rank, team, one stat and a bar showing it against the rest of the group */
 export function MiniTable({ data, league, limit = 8 }: { data: Standings; league: League; limit?: number }) {
-  const nav = useNavigate();
   const g = data.groups[0];
   if (!g) return null;
   const key = barKey(data.columns);
@@ -88,13 +88,13 @@ export function MiniTable({ data, league, limit = 8 }: { data: Standings; league
     <div className="lg-mini" data-testid="mini-table">
       <div className="lg-mini-head"><b>{g.name}</b><span>{col?.label}</span></div>
       {rows.map((r, i) => (
-        <Focusable key={r.team.name} as="div" focusKey={`LG-MT-${i}`} className="lg-mini-row" onEnter={() => (league.kind === 'match' && r.teamId ? nav(`/sports/team/${encodeURIComponent(league.id)}/${encodeURIComponent(r.teamId)}`) : undefined)} style={{ ['--edge' as string]: r.note?.color ? `#${r.note.color}` : 'transparent' }}>
+        <div key={r.team.name} className="lg-mini-row" style={{ ['--edge' as string]: r.note?.color ? `#${r.note.color}` : 'transparent' }}>
           <i>{r.rank}{!!r.move && <b className={`lg-mini-mv ${r.move > 0 ? 'up' : 'down'}`} aria-label={`${r.move > 0 ? 'up' : 'down'} ${Math.abs(r.move)}`}>{r.move > 0 ? '▲' : '▼'}</b>}</i>
           <Badge s={r.team} size={30} />
-          <span>{r.team.name}</span>
+          <RowLink focusKey={`LG-MT-${i}`} to={league.kind === 'match' && r.teamId ? `/sports/team/${encodeURIComponent(league.id)}/${encodeURIComponent(r.teamId)}` : undefined} label={`${r.team.name} team page`}>{r.team.name}</RowLink>
           <em>{col ? r.values[col.key] : ''}</em>
           {fills && <u className="lg-mini-bar" style={{ transform: `scaleX(${fills[i]!.toFixed(3)})` }} />}
-        </Focusable>
+        </div>
       ))}
     </div>
   );
@@ -146,12 +146,12 @@ export const LeaderBoardPanel = memo(function LeaderBoardPanel({ b, lid, prefix 
       </Focusable>
       <ol className="lg-leader-rest s4-ld-rest">
         {rest.slice(0, 9).map((r) => (
-          <Focusable key={r.rank} as="li" focusKey={`${prefix}-${r.rank}`} onEnter={() => open(r.athleteId)} testId={`leader-row-${b.key}-${r.rank}`} label={`${r.name} player page`}>
+          <li key={r.rank}>
             <i>{r.rank}</i>
             <Face src={r.headshot} name={r.name} size={44} />
-            <span>{r.name}{r.team ? <small>{r.team}</small> : null}</span>
+            <span><RowLink focusKey={`${prefix}-${r.rank}`} onOpen={r.athleteId ? () => open(r.athleteId) : undefined} testId={`leader-row-${b.key}-${r.rank}`} label={`${r.name} player page`}>{r.name}</RowLink>{r.team ? <small>{r.team}</small> : null}</span>
             <em>{r.value}</em>
-          </Focusable>
+          </li>
         ))}
       </ol>
     </div>

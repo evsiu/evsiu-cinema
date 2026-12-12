@@ -3,6 +3,7 @@
 // leak the result while scores are hidden); nothing here decides what to hide.
 // TV WebView (Chromium 85) rules: no aspect-ratio / :has / color-mix / container queries; colours are computed here as rgba().
 import { useEffect, useState } from 'react';
+import { RowLink } from '../components/RowLink';
 import { imgUrl } from '../components/imgUrl';
 import { usePortrait } from '../components/portrait';
 import { ago, fmtLine, fmtMoney, isStale, pct as pctText } from '../../../shared/odds';
@@ -435,7 +436,6 @@ export function KeyPlays({ d, kind, n = 5, onAll }: { d: GameDetail; kind: strin
 
 // ---------- box score: sticky first column ----------
 export function BoxScore({ d }: { d: GameDetail }) {
-  const nav = useNavigate();
   const [t, setT] = useState(0);
   const team = d.boxscore![Math.min(t, d.boxscore!.length - 1)]!;
   const [away, home] = d.game.sides!;
@@ -458,10 +458,10 @@ export function BoxScore({ d }: { d: GameDetail }) {
             <div className="gm-bx" style={{ ['--c' as string]: keep.length }}>
               <div className="gm-bx-row head"><span>{g.label}</span>{pick(g.columns).map((c) => <b key={c}>{c}</b>)}</div>
               {g.rows.map((r) => (
-                <Focusable key={r.name} as="div" className={`gm-bx-row${r.athleteId ? ' link' : ''}`} onEnter={() => r.athleteId && nav(playerPath(d.league, r.athleteId))} testId={`box-player-${r.athleteId ?? r.name}`} label={`${r.name} player page`}>
-                  <span>{r.name}{r.pos && <small>{r.pos}</small>}</span>
+                <div key={r.name} className="gm-bx-row">
+                  <span><RowLink to={r.athleteId && playerPath(d.league, r.athleteId)} testId={`box-player-${r.athleteId ?? r.name}`} label={`${r.name} player page`}>{r.name}</RowLink>{r.pos && <small>{r.pos}</small>}</span>
                   {pick(r.values).map((v, i) => <em key={i}>{v}</em>)}
-                </Focusable>
+                </div>
               ))}
               {g.totals && <div className="gm-bx-row tot"><span>Totals</span>{pick(g.totals).map((v, i) => <em key={i}>{v}</em>)}</div>}
             </div>
