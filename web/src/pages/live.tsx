@@ -14,7 +14,6 @@ import { useApp, useData } from '../app/context';
 import { peekPage } from '../data/pages';
 import { proc } from '../art/procedural';
 import { Icon } from '../components/Icon';
-import { DockCounts } from '../components/LiveDock';
 import { LivePreviewStrip } from '../components/LivePreviewStrip';
 import { matchesAll, PageFind } from '../components/PageFind';
 import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
@@ -23,6 +22,7 @@ import { arrowPressFresh, Focusable, FocusSection, setFocus, useInitialFocus } f
 import { useSubtiles } from '../components/useSubtiles';
 import '../styles/round5.css';
 import '../styles/live-peek.css';
+import '../styles/live-calm.css';
 import { hasRemembered, rememberedUi, usePageState, useUiEcho } from '../nav/restore';
 import { isPhone, isTvLayout } from '../app/layout';
 import { MetalPill } from '../fx/Libs';
@@ -93,50 +93,44 @@ export function LivePage() {
   const max = multiviewMax(source.caps().cls);
   const mvIds = (data ?? []).filter((c) => c.favorite).slice(0, max);
   const mvList = (mvIds.length >= 2 ? mvIds : (data ?? []).filter((c) => c.programs.some((p) => p.isSports && Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now())).concat(data ?? []).filter((c, i, a) => a.indexOf(c) === i).slice(0, max)).map((c) => c.id);
+  // one lane of filters: All, Favorites, then the channel groups (Favorites and a group are each a view of their own, never both)
+  const lanes = ['', '★', ...(groups.length > 1 ? groups : [])];
+  const laneOn = (g: string) => (g === '★' ? favOnly : !favOnly && group === g);
+  const pickLane = (g: string) => {
+    setFavOnly(g === '★');
+    setGroup(g === '★' ? '' : g);
+  };
   return (
-    <div className="page live-page" data-testid="live-page">
-      <header className="live-head">
-        <h1 className="page-title">Live TV</h1>
-        <p className="muted page-sub">
-          <span className="src-mark antenna" /> Antenna <span className="src-mark streaming" /> Free streaming channels · guide for the next 24 hours · recordings go to your library
-        </p>
-        <div className="lv-bar">
-          <FocusSection focusKey="LIVE-TABS" className="sg-seg" row>
-            {TABS.map((t) => (
-              <Focusable key={t.id} focusKey={`LIVE-TAB-${t.id}`} className={`seg${tab === t.id ? ' on' : ''}`} selected={tab === t.id} onEnter={() => nav(t.id === 'guide' ? '/live' : `/live/${t.id}`, { replace: true })} testId={`live-tab-${t.id}`}>
-                {t.label}
-              </Focusable>
-            ))}
-          </FocusSection>
-          <FocusSection focusKey="LIVE-TOOLS" className="sp-tools" row>
-            <Focusable className={`chip icon${favOnly ? ' on' : ''}`} selected={favOnly} onEnter={() => setFavOnly((x) => !x)} testId="live-fav-only" label="Favorites only" title="Favorites only">
-              ★ <span className="sp-tool-label">Favorites</span>
+    <div className="page live-page lv2" data-testid="live-page">
+      {/* the page's name is the top bar's Live tab: no big title, no legend line, no counts (11 Dec 2026 redesign, Edison: "too cluttered") */}
+      <h1 className="sr-only">Live TV</h1>
+      <div className="lv-ctl">
+        <FocusSection focusKey="LIVE-TABS" className="sg-seg" row>
+          {TABS.map((t) => (
+            <Focusable key={t.id} focusKey={`LIVE-TAB-${t.id}`} className={`seg${tab === t.id ? ' on' : ''}`} selected={tab === t.id} onEnter={() => nav(t.id === 'guide' ? '/live' : `/live/${t.id}`, { replace: true })} testId={`live-tab-${t.id}`}>
+              {t.label}
             </Focusable>
-            {/* holds Multiview's place until the channels arrive, so the bar does not jump when it appears */}
-            {!data && (
-              <span className="chip icon" aria-hidden="true" style={{ visibility: 'hidden' }}>
-                <Icon name="grid4" size={18} /> <span className="sp-tool-label">Multiview</span>
-              </span>
-            )}
-            {mvList.length >= 2 && (
-              <Focusable className="chip icon" onEnter={() => nav(`/multiview?ids=${mvList.map(encodeURIComponent).join(',')}`)} testId="live-multiview" label="Multiview" title="Multiview">
-                <Icon name="grid4" size={18} /> <span className="sp-tool-label">Multiview</span>
-              </Focusable>
-            )}
-          </FocusSection>
-          <DockCounts lead="Sports" />
-          {tab !== 'recordings' && <PageFind value={find} onChange={setFind} placeholder="Find a channel" focusKey="LIVE-FIND" testId="live-find" />}
-        </div>
-        {groups.length > 1 && tab !== 'recordings' && (
-          <FocusSection focusKey="LIVE-GROUPS" className="sg-rail live-groups" row>
-            {['', ...groups].map((g) => (
-              <Focusable key={g || 'all'} className="rail-chip" selected={group === g} onEnter={() => setGroup(g)} testId={`live-group-${g || 'all'}`}>
-                {g || 'All'}
+          ))}
+        </FocusSection>
+        <span className="lv-sp" />
+        {tab !== 'recordings' && (
+          <FocusSection focusKey="LIVE-GROUPS" className="lv-lanes" row>
+            {lanes.map((g) => (
+              <Focusable key={g || 'all'} className={`lv-lane${laneOn(g) ? ' on' : ''}`} selected={laneOn(g)} onEnter={() => pickLane(g)} testId={g === '★' ? 'live-fav-only' : `live-group-${g || 'all'}`} label={g === '★' ? 'Favorites only' : g || 'All channels'}>
+                {g === '★' ? '★ Favorites' : g || 'All'}
               </Focusable>
             ))}
           </FocusSection>
         )}
-      </header>
+        {tab !== 'recordings' && <PageFind value={find} onChange={setFind} placeholder="Find a channel" focusKey="LIVE-FIND" testId="live-find" />}
+        {/* holds Multiview's place until the channels arrive, so the row does not jump when it appears */}
+        {!data && <span className="icon-btn glass lv-mv" aria-hidden="true" style={{ visibility: 'hidden' }} />}
+        {mvList.length >= 2 && (
+          <Focusable className="icon-btn glass lv-mv" onEnter={() => nav(`/multiview?ids=${mvList.map(encodeURIComponent).join(',')}`)} testId="live-multiview" label="Multiview" title="Multiview">
+            <Icon name="grid4" size={20} />
+          </Focusable>
+        )}
+      </div>
       {/* the guide failing (Jellyfin's Live TV unreachable / erroring) is not "no channels" */}
       {error && !data && <EmptyState title="Live TV unavailable" body={`The guide couldn’t be loaded from your server (${error.message || 'no answer'}). Recordings and everything else still work.`} primary={{ label: 'Try again', onEnter: reload, testId: 'live-retry' }} testId="live-unavailable" scene="error" />}
       {!data && !error && <Spinner />}
@@ -167,7 +161,8 @@ interface Geo {
   slotH: number;
 }
 // headH = the time ruler (slotH) + a row of its own under it for the NOW pill, so the pill can never sit on a slot label
-const geo = (): Geo => (isPhone() ? { rowH: 64, slotPx: 168, chW: 112, headH: 62, slotH: 34 } : isTvLayout() ? { rowH: 86, slotPx: 300, chW: 300, headH: 84, slotH: 48 } : { rowH: 76, slotPx: 260, chW: 230, headH: 74, slotH: 42 });
+// the channel column is a logo + its number (the name is the logo's own, the row's title and the programme card's), so it is narrow (11 Dec 2026)
+const geo = (): Geo => (isPhone() ? { rowH: 64, slotPx: 168, chW: 96, headH: 44, slotH: 34 } : isTvLayout() ? { rowH: 62, slotPx: 300, chW: 140, headH: 40, slotH: 36 } : { rowH: 70, slotPx: 260, chW: 150, headH: 48, slotH: 40 });
 
 export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: { channels: LiveChannel[]; onOpen: (ch: LiveChannel, p: LiveProgram) => void; /** the programme details sheet itself (a press on a programme that is on now plays it instead) */ onSheet?: (ch: LiveChannel, p: LiveProgram) => void }) {
   const g = useMemo(geo, []);
@@ -314,11 +309,10 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
             {channels.slice(rows.first, rows.last + 1).map((c, i) => {
               const r = rows.first + i;
               return (
-                <div key={c.id} className={`guide2-ch${r === focus.row && active ? ' row-on' : ''}${c.dead ? ' dead' : ''}`} title={c.dead ? 'Unavailable right now' : undefined} style={{ transform: `translateY(${r * g.rowH}px)` }} data-testid={`guide-ch-${c.id}`}>
-                  <span className={`src-mark ${c.source ?? 'streaming'}`} title={c.source === 'antenna' ? 'Antenna (HDHomeRun)' : 'Free streaming (M3U)'} />
+                <div key={c.id} className={`guide2-ch${r === focus.row && active ? ' row-on' : ''}${c.dead ? ' dead' : ''}`} title={c.dead ? `${c.name}: unavailable right now` : c.name} style={{ transform: `translateY(${r * g.rowH}px)` }} data-testid={`guide-ch-${c.id}`}>
+                  <GuideLogo c={c} />
                   <span className="ch-num mono">{c.number}</span>
-                  <span className="ch-name">{c.name}</span>
-                  <FavStar c={c} />
+                  {c.favorite && <span className="ch-fav" aria-label="Favorite">★</span>}
                 </div>
               );
             })}
@@ -381,7 +375,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
           </div>
         </div>
       </div>
-      {peek && <GuidePeek p={peek.p} row={peek.row} ov={peekOv} g={g} view={view} win={win} />}
+      {peek && <GuidePeek p={peek.p} ch={channels[peek.row] ? `${channels[peek.row]!.number} · ${channels[peek.row]!.name}` : undefined} row={peek.row} ov={peekOv} g={g} view={view} win={win} />}
     </Focusable>
   );
 });
@@ -395,8 +389,7 @@ const PEEK_HOVER_MS = 500;
  *  bottom of the guide), with the full title, the time, the episode and the synopsis. It replaced the strip that ran under the whole
  *  guide (10 Dec 2026): the details now sit where the eye already is, and the guide keeps every row. Shown only when there is
  *  something the cell itself cannot say (a synopsis or an episode name). */
-function GuidePeek({ p, row, ov, g, view, win }: { p: LiveProgram; row: number; ov: string | undefined; g: Geo; view: { top: number; left: number; w: number; h: number }; win: { start: number; end: number } }) {
-  if (!ov && !p.episode) return null;
+function GuidePeek({ p, ch, row, ov, g, view, win }: { p: LiveProgram; ch?: string; row: number; ov: string | undefined; g: Geo; view: { top: number; left: number; w: number; h: number }; win: { start: number; end: number } }) {
   const { x } = programBox(p, win.start, win.end, g.slotPx);
   const cellL = g.chW + Math.max(x, view.left) - view.left;
   const cellT = g.headH + row * g.rowH - view.top;
@@ -412,6 +405,7 @@ function GuidePeek({ p, row, ov, g, view, win }: { p: LiveProgram; row: number; 
   return (
     <div className={`guide-peek ${below ? 'below' : 'above'}`} style={style} data-testid="guide-peek" aria-live="polite">
       <span className="gpk-title">{p.title}</span>
+      {ch && <span className="gpk-ch">{ch}</span>}
       <span className="gpk-meta">
         {hhmm(p.start)} – {hhmm(p.end)}
         {p.episode ? ` · ${p.episode}` : ''}
@@ -420,6 +414,11 @@ function GuidePeek({ p, row, ov, g, view, win }: { p: LiveProgram; row: number; 
     </div>
   );
 }
+
+/** a channel's mark in the guide's column: memoised, a D-pad move re-renders the guide but never a logo */
+const GuideLogo = memo(function GuideLogo({ c }: { c: LiveChannel }) {
+  return <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} w={160} className="g-logo" />;
+}, (a, b) => a.c.id === b.c.id && a.c.logo === b.c.logo && a.c.logoBg === b.c.logoBg);
 
 // ---------- programme sheet ----------
 function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: LiveProgram } | null; onClose: () => void; onChanged: () => void }) {

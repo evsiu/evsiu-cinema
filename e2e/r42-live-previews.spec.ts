@@ -49,14 +49,16 @@ async function ready(browser: Browser, opts: BrowserContextOptions, init?: () =>
 }
 /** star four channels so the Live page shows its "Live now" strip */
 async function starChannels(page: Page, n = 4) {
+  // guide rows show only a small star mark now (calm guide); starring lives on the Channels tab tiles
   await page.goto('/live');
-  await page.waitForSelector('.ch-star');
+  await page.getByTestId('live-tab-channels').click();
+  await page.waitForSelector('.channel-tile .ch-star');
   for (let i = 0; i < n; i++) {
-    const s = page.locator('.ch-star:not(.on)').first();
+    const s = page.locator('.channel-tile .ch-star:not(.on)').first();
     // centred, not just "in view": on a phone the bottom tab bar covers the last rows, and a tap there would open Movies
     await s.evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await s.click();
-    await expect(page.locator('.ch-star.on')).toHaveCount(i + 1);
+    await expect(page.locator('.channel-tile .ch-star.on')).toHaveCount(i + 1);
   }
 }
 const strip = (page: Page) => page.getByTestId('live-preview-strip');
