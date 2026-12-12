@@ -26,7 +26,7 @@ EVERY_H=${UPDATE_EVERY_H:-6}
 HOUR=${UPDATE_HOUR:-4}
 WINDOW_H=${UPDATE_WINDOW_H:-4}
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-180}
-SKIP_SETUP=qbittorrent,sportarr,bazarr,cleanuparr,maintainerr
+SKIP_SETUP=qbittorrent,bazarr,cleanuparr,maintainerr
 ENVF=.env
 
 # a private repository: the GitHub key signs the release check, git and the registry; a public one needs none.
@@ -213,9 +213,13 @@ install() { # install TAG
   # 3. switch (app + every service to the versions this release lists), then make sure it all came up
   envset EVSIU_IMAGE "$ref"; envset EVSIU_VERSION "$tag"
   sync_tags "$EVSIU_BUNDLE/deploy/.env.example"
+  # a service a release adds (Sportarr, Dec 2026) needs its config folder owned by the stack's user before its first start
+  docker compose --profile setup run --rm -T --entrypoint sh setup -c 'for d in sportarr; do [ -d "/appdata/$d" ] || { mkdir -p "/appdata/$d" && chown "$PUID:$PGID" "/appdata/$d"; }; done' > /dev/null 2>&1 || true
   up_stack
   if healthy && stack_ok; then
     docker compose --profile setup run --rm setup apply --skip "$SKIP_SETUP" > /dev/null 2>&1 || true
+    # setup can write a key the app reads (SPORTARR_API_KEY on the first update with Sportarr): no-op when nothing changed
+    docker compose up -d app > /dev/null 2>&1 || true
     log "now on $tag"
     status "$tag" "$tag" true "$cur" "$tag" ""
     recreate_self

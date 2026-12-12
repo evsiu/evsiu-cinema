@@ -81,7 +81,21 @@ export function serverConfiguration(ctx: Ctx): Record<string, unknown> {
   };
 }
 
-export function libraryOptions(ctx: Ctx, profile: LibraryProfile): Record<string, unknown> {
+/** a local-only library: no metadata or image fetchers for the show/season/episode types (Jellyfin reads names and NFOs from the files) */
+export const LOCAL_TYPES = ['Series', 'Season', 'Episode'] as const;
+export function localTypeOptions(): Record<string, unknown>[] {
+  return LOCAL_TYPES.map((Type) => ({ Type, MetadataFetchers: [], MetadataFetcherOrder: [], ImageFetchers: [], ImageFetcherOrder: [] }));
+}
+/** which local-only types still have an internet fetcher switched on */
+export function localTypesWithFetchers(current: Record<string, unknown> | undefined): string[] {
+  const types = (current?.TypeOptions ?? []) as { Type?: string; MetadataFetchers?: string[]; ImageFetchers?: string[] }[];
+  return LOCAL_TYPES.filter((t) => {
+    const o = types.find((x) => x.Type === t);
+    return !o || (o.MetadataFetchers?.length ?? 0) > 0 || (o.ImageFetchers?.length ?? 0) > 0;
+  });
+}
+
+export function libraryOptions(ctx: Ctx, profile: LibraryProfile, localOnly = false): Record<string, unknown> {
   const j = ctx.desired.jellyfin;
   const keep = profile === 'keep';
   return {
@@ -97,7 +111,7 @@ export function libraryOptions(ctx: Ctx, profile: LibraryProfile): Record<string
     ExtractChapterImagesDuringLibraryScan: false,
     SaveTrickplayWithMedia: false,
     SaveLocalMetadata: false,
-    EnableInternetProviders: true,
+    EnableInternetProviders: !localOnly,
     EnableEmbeddedTitles: false,
     EnableEmbeddedExtrasTitles: false,
     EnableEmbeddedEpisodeInfos: false,
@@ -200,13 +214,13 @@ export const jellyfinService: Service = {
     const folders = (await c.get<VirtualFolder[]>('/Library/VirtualFolders')).body;
     ctx.state.jellyfin.libraries = [];
     for (const lib of j.libraries) {
-      const want = libraryOptions(ctx, lib.profile);
+      const want = libraryOptions(ctx, lib.profile, lib.localOnly);
       const f = folders.find((x) => x.Name === lib.name);
       if (!f) {
         changes.push(change('jellyfin', `library "${lib.name}"`, 'create', [`type: ${lib.type}`, `paths: ${lib.paths.join(', ')}`, `profile: ${lib.profile}`], async () => {
           await c.post('/Library/VirtualFolders', {
             query: { name: lib.name, collectionType: lib.type, paths: lib.paths, refreshLibrary: false },
-            json: { LibraryOptions: { ...want, PathInfos: lib.paths.map((p) => ({ Path: p })) } },
+            json: { LibraryOptions: { ...want, ...(lib.localOnly ? { TypeOptions: localTypeOptions() } : {}), PathInfos: lib.paths.map((p) => ({ Path: p })) } },
           });
         }));
         continue;
@@ -219,8 +233,12 @@ export const jellyfinService: Service = {
         }));
       }
       const optDiff = subsetDiff(f.LibraryOptions ?? {}, want, { unorderedArrays: true });
-      if (optDiff.length) changes.push(change('jellyfin', `library "${lib.name}" options`, 'update', optDiff, async () => {
-        await c.post('/Library/VirtualFolders/LibraryOptions', { json: { Id: dashedGuid(f.ItemId), LibraryOptions: { ...(f.LibraryOptions ?? {}), ...want } } });
+      const fetching = lib.localOnly ? localTypesWithFetchers(f.LibraryOptions) : [];
+      const typeNote = fetching.length ? [{ path: 'TypeOptions', from: `internet lookups on for ${fetching.join(', ')}`, to: 'off (names from the files)', secret: false }] : [];
+      if (optDiff.length || fetching.length) changes.push(change('jellyfin', `library "${lib.name}" options`, 'update', [...optDiff, ...typeNote], async () => {
+        const cur = (f.LibraryOptions ?? {}) as { TypeOptions?: { Type?: string }[] };
+        const typeOptions = fetching.length ? [...(cur.TypeOptions ?? []).filter((o) => !LOCAL_TYPES.includes(o.Type as (typeof LOCAL_TYPES)[number])), ...localTypeOptions()] : cur.TypeOptions;
+        await c.post('/Library/VirtualFolders/LibraryOptions', { json: { Id: dashedGuid(f.ItemId), LibraryOptions: { ...cur, ...want, ...(typeOptions ? { TypeOptions: typeOptions } : {}) } } });
       }));
     }
 

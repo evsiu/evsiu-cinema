@@ -18,7 +18,7 @@
 set -euo pipefail
 
 REPO=${GITHUB_RELEASE_REPO:-evsiu/evsiu-cinema}
-SKIP_SETUP=qbittorrent,sportarr,bazarr,cleanuparr,maintainerr
+SKIP_SETUP=qbittorrent,bazarr,cleanuparr,maintainerr
 YES=0
 ACTION=install
 for a in "$@"; do
@@ -122,7 +122,7 @@ esac
 
 warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 
-# ports the stack publishes (Jellyfin, Seerr, Radarr ×2, Sonarr ×2, Prowlarr, AltMount, the app). A port already used by
+# ports the stack publishes (Jellyfin, Seerr, Radarr ×2, Sonarr ×2, Sportarr, Prowlarr, AltMount, the app). A port already used by
 # something else on this computer would stop that service starting, so say which one now, not as a container error later.
 check_ports() {
   command -v ss >/dev/null || return 0
@@ -130,7 +130,7 @@ check_ports() {
   app_port=$(envget APP_PORT); app_port=${app_port:-8095}
   local ours
   ours=$(docker ps --filter "label=com.docker.compose.project=evsiu" --format '{{.Ports}}' 2>/dev/null | tr ',' '\n' || true)
-  for p in "$app_port" 8096 5055 7878 7879 8989 8990 9696 3000; do
+  for p in "$app_port" 8096 5055 7878 7879 8989 8990 1867 9696 3000; do
     ss -Hltn "sport = :$p" 2>/dev/null | grep -q . || continue
     # ours from an earlier run (compose.yml `name: evsiu`): fine
     # (read from the containers' own port lists: the `publish=` filter finds nothing on some Docker versions, e.g. 29)
@@ -285,7 +285,7 @@ ok "Answers saved in deploy/home/.env (private, not part of git)"
 
 # ---------------------------------------------------------------- 3. folders and the stream mount
 say "3/6 Folders"
-mkdir -p "$DATA"/{config/{altmount,jellyfin,seerr,radarr,radarr-4k,sonarr,sonarr-4k,prowlarr,recyclarr,evsiu/updater},cache/{rclone,jellyfin,evsiu,heads},apk,remote}
+mkdir -p "$DATA"/{config/{altmount,jellyfin,seerr,radarr,radarr-4k,sonarr,sonarr-4k,sportarr,prowlarr,recyclarr,evsiu/updater},cache/{rclone,jellyfin,evsiu,heads},apk,remote}
 mkdir -p "$DATA"/media/{movies,tv,movies-4k,tv-4k,sports,keep/movies,keep/tv,recordings,.altmount/completed}
 chown -R "$PUID:$PGID" "$DATA"/config "$DATA"/cache "$DATA"/apk "$DATA"/media
 # rclone mounts inside remote/: the folder must be a shared mount so every container sees the stream files
@@ -357,7 +357,7 @@ ok "Started"
 
 # ---------------------------------------------------------------- 6. wire it together
 say "6/6 Connecting the services (2–5 min)"
-for s in radarr radarr-4k sonarr sonarr-4k jellyfin; do
+for s in radarr radarr-4k sonarr sonarr-4k sportarr jellyfin; do
   for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$s" 2>/dev/null)" = healthy ] && break; sleep 5; done
 done
 dc run --rm -T recyclarr sync </dev/null >/dev/null 2>&1 && ok "Quality profiles" || echo "  Quality profiles: will retry tonight"

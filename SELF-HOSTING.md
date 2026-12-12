@@ -114,6 +114,8 @@ curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/depl
 
 It asks where to keep the files, your Usenet provider's details, your TMDB token and an admin name, then does everything else: generates every
 password and key, starts the services, connects them, and prints the address to open.
+Sports replays come with it: Sportarr is set up too, so finished games on the Sports tab show **Watch replay**
+(it fetches that one game when you press it; nothing to follow or record by hand).
 
 ### Invited to a private copy
 
