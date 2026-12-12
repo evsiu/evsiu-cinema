@@ -32,8 +32,9 @@ html.glass-lite .hue-glow, html[data-fx='lite'] .hue-glow { transition: none; }
 html.page-hue:not([data-theme='day']) .tabbar .tab-underline { background: hsl(var(--page-th) 88% 68%); }
 html.page-hue.kbd:not([data-theme='day']) .tabbar .tab.active.is-focused ~ .tab-underline { background: #0b0d12; }
 
-/* 3. progress in the title's own hue (tiles, episodes) */
-.progress.hued > span { background: hsl(var(--th) 85% 62%); }
+/* 3. progress in the title's own hue (tiles, episodes). --thc is fx/loaderPalette hueFill: the hue at least as bright as the default
+   fill, so a blue / violet title never gets a dimmer bar than the one it replaced (a fixed 62% lightness made blue 3x darker than yellow) */
+.progress.hued > span { background: var(--thc, hsl(var(--th) 85% 62%)); }
 .progress.hued { background: hsl(var(--th) 30% 80% / 0.22); }
 
 /* 5. Live: a live favourite tile glows underneath in its channel's colour; the guide row's airing bar and the focused programme take it */

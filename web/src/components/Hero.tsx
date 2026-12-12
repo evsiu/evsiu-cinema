@@ -4,7 +4,7 @@
 // both count; it stops when focus moves into the rows, the hero scrolls off-screen or the tab is hidden, and comes
 // back 1.2 s after you return); pressing Down slides the hero up with the backdrop at half scroll speed while the rows
 // rise over the gradient.
-import { hueVars, useArtHue, usePageHue } from '../fx/titleHue';
+import { hueVars, titleColourArt, useArtHue, usePageHue } from '../fx/titleHue';
 import { toggleMyList, useListed } from '../data/myList';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -348,7 +348,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   }, [playing, focusKey]);
 
   // hints of colour: the banner title's hue lights the glow, the glass rims and the top bar underline (fx/titleHue)
-  const hue = useArtHue(heroArt(t, pp));
+  const hue = useArtHue(titleColourArt(t)); // the title's one colour picture, also on a phone's poster hero
   usePageHue(hue);
   if (!n || !t) return null;
   const cta = playCta({ progress: t.user?.progress, played: t.user?.played, runtimeSec: (t.runtimeMin ?? 0) * 60 });

@@ -1,5 +1,5 @@
 import { toggleMyList, useListed } from '../data/myList';
-import { hueVars, useArtHue, usePageHue } from '../fx/titleHue';
+import { hueVars, titleColourArt, useArtHue, usePageHue } from '../fx/titleHue';
 import { leavesPhrase } from '../../../shared/janitor-policy';
 import { ArtWash } from '../components/ArtWash';
 import { useEffect, useRef, useState } from 'react';
@@ -164,7 +164,7 @@ function TitlePeek({ t }: { t: TitleSummary }) {
 
 function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   // hints of colour: the title's hue lights the glow behind it, the glass rims and the top bar underline (fx/titleHue)
-  const hue = useArtHue(t.backdrop);
+  const hue = useArtHue(titleColourArt(t));
   usePageHue(hue);
   const nav = useNavigate();
   const { source, toast, profile, settings, bump } = useApp();
@@ -331,7 +331,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
       <div className="title-backdrop" aria-hidden="true" ref={backdropRef}>
         <Art image={t.backdrop} eager fb="backdrop" under={peekedBackdrop.get(t.id) ? shownArt.get(peekedBackdrop.get(t.id)!) : undefined} />
         {pvStarted && <TrailerPreview key={t.id} t={t} active={pvOn} sound={pvSound.sound} volume={pvSound.volume} onSoundBlocked={pvSound.onBlocked} onPlaying={setPvPlaying} className="title-preview" testId="title-preview" />}
-        <ArtWash image={t.backdrop} />
+        <ArtWash hue={hue} />
         <div className="scrim-left" />
         <div className="scrim-bottom" />
         <div className={`hue-glow${hue != null ? ' on' : ''}`} />
@@ -668,7 +668,7 @@ function TitleSection({ title, id, children }: { title: string; id: string; chil
 }
 
 function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; setSeason: (n: number) => void }) {
-  const hue = useArtHue(t.backdrop); // episode progress in the show's own hue (cached: the page above already read it)
+  const hue = useArtHue(titleColourArt(t)); // episode progress in the show's own hue (cached: the page above already read it)
   const nav = useNavigate();
   const { toast } = useApp();
   const s = t.seasons!.find((x) => x.number === season) ?? t.seasons![0];
