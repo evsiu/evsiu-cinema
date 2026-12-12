@@ -38,6 +38,6 @@ describe('progress in the title hue', () => {
   it('takes the hue only when one is known (grey art keeps today\'s fill)', () => {
     const ui = readFileSync('web/src/components/ui.tsx', 'utf8');
     expect(ui).toMatch(/hue != null \? ' hued' : ''/);
-    expect(ui).toMatch(/hue != null \? \(\{ \['--th' as string\]: String\(hue\) \}/);
+    expect(ui).toMatch(/hue != null \? \(\{ \['--th' as string\]: String\(hue\), \['--thc' as string\]: hueFill\(hue\) \}/);
   });
 });

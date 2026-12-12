@@ -1,6 +1,7 @@
 import { Icon } from './Icon';
 import { SwarmLoader, type SwarmLoaderProps } from '../fx/SwarmLoader';
 import { BASE_FX, FX_MIN_PX } from '../fx/prepareFx';
+import { hueFill } from '../fx/loaderPalette';
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -78,7 +79,7 @@ export function Badge({ children, kind }: { children: ReactNode; kind?: 'outline
 /** `hue`: the title's own hue (fx/titleHue): the fill takes it (hints of colour, idea 3); without one the fill stays as it was */
 export function ProgressBar({ value, className = '', hue = null }: { value: number; className?: string; hue?: number | null }) {
   return (
-    <span className={`progress ${className}${hue != null ? ' hued' : ''}`} style={hue != null ? ({ ['--th' as string]: String(hue) } as CSSProperties) : undefined} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
+    <span className={`progress ${className}${hue != null ? ' hued' : ''}`} style={hue != null ? ({ ['--th' as string]: String(hue), ['--thc' as string]: hueFill(hue) } as CSSProperties) : undefined} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
       <span style={{ width: `${Math.max(2, Math.min(100, value * 100))}%` }} />
     </span>
   );

@@ -12,6 +12,8 @@ import type { ImageRef } from '../../../shared/types';
 import { artRaw, sizedUrl } from '../components/art';
 import { analysisFor, cachedAnalysis } from './artPalette';
 
+export { titleColourArt } from './loaderPalette';
+
 /** the URL the hue is read from: the same 96 px variant the loader palette reads */
 export const hueUrl = (image: ImageRef | undefined): string | undefined => {
   const raw = artRaw(image);

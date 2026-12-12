@@ -7,7 +7,6 @@ import { Icon } from '../components/Icon';
 import { Art, GlassLoader } from '../components/ui';
 import { STAGES, swarmProgressFrom } from '../fx/swarm';
 import { prepareFx, swarmStill } from '../fx/prepareFx';
-import { paletteFor } from '../fx/artPalette';
 import { useTitleLoaderPalette } from '../fx/useTitleLoaderPalette';
 import { STAGE_CAPTION, nextProgress, seedWeights, type PrepareKind, type ProgressState, type StageWeights } from '../../../shared/prepare-progress';
 import { artRaw, sizedUrl } from '../components/art';
@@ -206,18 +205,11 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const tvLayout = typeof document !== 'undefined' && (document.documentElement.classList.contains('layout-tv') || document.documentElement.classList.contains('native-tv'));
   // (on a TV under 900 px tall the 440 px swarm and a centred title would not fit: it keeps the side-by-side arrangement)
   const hero = (!tvLayout || window.innerHeight >= 900) && !failed && !noRelease && !cancelling && !ready && (events.length === 0 || (last?.step === 'requested' && !src && !pe?.queue && !m.measured));
-  const [tint, setTint] = useState<string | undefined>(undefined);
   const artUrl = artRaw(title.backdrop) ? sizedUrl(artRaw(title.backdrop)!, 96) : undefined;
-  useEffect(() => {
-    let live = true;
-    if (artUrl) void paletteFor(artUrl).then((p) => live && p && setTint(p[0]));
-    return () => {
-      live = false;
-    };
-  }, [artUrl]);
   const paused = !!(view.stalled && /paused/i.test(pe?.message ?? ''));
   // the bubbles take the title's own colour (the same vivid rule as the player's loaders), not the per-stage colours
   const loaderPal = useTitleLoaderPalette(title, null);
+  const tint = loaderPal[0]; // the step list's accent: the bubbles' own colour
   const fx0 = prepareFx({ size: Math.round(loaderSize * 1.25), ready: last?.step === 'ready', failed, noRelease: noRelease && !notOut, notOut, cancelling, paused, offline, retries: view.retries, still: swarmStill() });
   const fx = fx0 && { ...fx0, stageColor: undefined };
   const art = artUrl;

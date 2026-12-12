@@ -1,13 +1,7 @@
-// A soft wash of the artwork's own colour behind a hero (two blobs, painted once, static: allowed on TV). The colour comes from the same
-// 12x6 sample the ambient glow uses (components/ambient.ts), computed once per image and cached; until it is known (or if the image
-// cannot be read back) nothing is drawn, so there is never a wrong-coloured flash.
-import { useEffect, useState } from 'react';
-import type { ImageRef } from '../../../shared/types';
-import { imageUrl } from '../art/procedural';
-import { paletteOf } from './ambient';
-
-const cache = new Map<string, string | null>();
-
+// A soft wash of the title's own colour behind the title page in the day theme (two blobs, painted once, static: allowed on TV). The colour
+// is the title's hue (fx/titleHue: the same rule as the night theme's glow, the progress fills and the bubble loader), so a title keeps
+// one colour in both themes. Until the hue is known, or for a picture with no colour (black and white, snow), nothing is drawn: never a
+// wrong-coloured flash.
 /** "hsl(12 50% 30%)" -> "r, g, b" (a CSS rgba() triplet) */
 export function hslToRgbTriplet(hsl: string): string | null {
   const m = /hsl\(\s*([\d.]+)[ ,]+([\d.]+)%[ ,]+([\d.]+)%/.exec(hsl);
@@ -24,27 +18,8 @@ export function hslToRgbTriplet(hsl: string): string | null {
   return [f(h + 1 / 3), f(h), f(h - 1 / 3)].map((v) => Math.round(v * 255)).join(', ');
 }
 
-export function ArtWash({ image }: { image: ImageRef | undefined }) {
-  const src = imageUrl(image);
-  const [rgb, setRgb] = useState<string | null>(src ? (cache.get(src) ?? null) : null);
-  useEffect(() => {
-    if (!src) return setRgb(null);
-    if (cache.has(src)) return setRgb(cache.get(src) ?? null);
-    let live = true;
-    const run = () =>
-      void paletteOf(src).then((p) => {
-        const v = p ? hslToRgbTriplet(p[1]) : null;
-        cache.set(src, v);
-        if (live) setRgb(v);
-      });
-    // at idle: a weak TV paints the page first
-    const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
-    if (ric) ric(run, { timeout: 1500 });
-    else setTimeout(run, 200);
-    return () => {
-      live = false;
-    };
-  }, [src]);
-  if (!rgb) return null;
+export function ArtWash({ hue }: { hue: number | null }) {
+  if (hue == null) return null;
+  const rgb = hslToRgbTriplet(`hsl(${hue} 55% 36%)`);
   return <div className="fx-wash on" aria-hidden="true" style={{ ['--wash' as string]: rgb }} />;
 }

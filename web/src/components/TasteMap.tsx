@@ -13,6 +13,7 @@ import { artRaw, sizedUrl } from './art';
 import { Art } from './ui';
 import { titlePath } from './cards';
 import { analysisFor, cachedAnalysis } from '../fx/artPalette';
+import { titleColourArt } from '../fx/titleHue';
 import { contentPalette } from '../fx/loaderPalette';
 import { blurhashColor } from '../art/placeholder';
 import { isTvLayout } from '../app/layout';
@@ -56,9 +57,9 @@ function hasWebGl2(): boolean {
 interface Proj { x: number; y: number; z: number; r: number; i: number }
 
 const FALLBACK = '#7aa7ff';
-/** the title's own colour: the vivid loader colour of its poster's hue (blurhash average first, the sampled poster when it arrives) */
+/** the title's own colour: the vivid loader colour of its one colour picture (fx/titleHue titleColourArt; blurhash average first, the sampled picture when it arrives) */
 function useNodeColors(nodes: TasteMapNode[]): string[] {
-  const urls = useMemo(() => nodes.map((n) => { const raw = artRaw(n.title.poster); return raw ? sizedUrl(raw, 92) : undefined; }), [nodes]);
+  const urls = useMemo(() => nodes.map((n) => { const raw = artRaw(titleColourArt(n.title)); return raw ? sizedUrl(raw, 96) : undefined; }), [nodes]);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
@@ -76,7 +77,7 @@ function useNodeColors(nodes: TasteMapNode[]): string[] {
   return useMemo(() => nodes.map((n, i) => {
     const a = cachedAnalysis(urls[i]);
     if (a) return contentPalette(a, null)[0]!;
-    const img = n.title.poster;
+    const img = titleColourArt(n.title) ?? n.title.poster;
     const bh = img.kind === 'url' ? blurhashColor(img.blurhash) : undefined;
     return bh ? vividOf(hexToRgb(bh)) : FALLBACK;
   }), [nodes, urls, tick]); // eslint-disable-line react-hooks/exhaustive-deps
