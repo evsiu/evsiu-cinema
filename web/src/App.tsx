@@ -18,7 +18,7 @@ import { FocusBeam } from './fx/Libs';
 import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
 import { webOsDoubleBackExit, webOsExit } from './native/webos';
 import { goTab } from './nav/tabs';
-import { commitRoute, installPositionMemory, prepareRoute, resetPositions } from './nav/restore';
+import { commitRoute, installPositionMemory, positionsLeaving, prepareRoute, resetPositions } from './nav/restore';
 import { PartyPage, ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
 import { registerChunk } from './data/pages';
@@ -368,7 +368,8 @@ function fadingHistory(base: History, basename: string | undefined): History {
         const from = shown;
         shown = strip(update.location.pathname);
         const zoomBack = update.action === 'POP' && from.startsWith('/title/') && zoomBackPending();
-        if (!fadeLocation(from, shown, () => fn(update), zoomBack)) fn(update);
+        if (fadeLocation(from, shown, () => fn(update), zoomBack)) positionsLeaving();
+        else fn(update);
       }),
   };
 }
