@@ -256,10 +256,12 @@ export default function SearchPage() {
   // (they used to push the whole page down by six lines on every letter). A press inside the pop-over keeps the field focused.
   const [fieldOn, setFieldOn] = useState(false);
   const popOpen = !tv && fieldOn && !!typeBlock;
+  // (data-ta-q on the page root: the suggestions are inside the field's pop-over on desktop / phone and in the results on TV; the
+  // speed benches wait for `[data-ta-q="..."] .typeahead-item`, committed in the same render)
   // one quiet line of chips under the field: what you searched, or (nothing searched yet) a few things to try
   const explore = res && (res.places?.length || res.genres.length || (pg && !scope && !peopleOnly && pg.themes?.length));
   return (
-    <div className="page search-page" data-testid="search-page">
+    <div className="page search-page" data-testid="search-page" data-ta-q={suggestions.length ? q : undefined}>
       <div
         className={`search-top${popOpen ? ' ta-open' : ''}`}
         onFocus={(e) => (e.target as HTMLElement).tagName === 'INPUT' && setFieldOn(true)}
@@ -318,7 +320,7 @@ export default function SearchPage() {
             </div>
           </FocusSection>
         )}
-        <section className="search-results" aria-live="polite" onClickCapture={remember} data-ta-q={suggestions.length ? q : undefined}>
+        <section className="search-results" aria-live="polite" onClickCapture={remember}>
           {tv && typeBlock}
           {loading && !res && (!suggestions.length || !tv) && <Spinner />}
           {query && scope !== 'people' && (pg || filters !== NO_FILTERS) && <FilterBar f={filters} set={setFilters} page={pg} />}
