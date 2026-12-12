@@ -5,7 +5,7 @@ import { useApp, useData } from '../app/context';
 import { FxArt, PosterCard, titlePath } from '../components/cards';
 import { PersonAura } from '../components/PersonAura';
 import { MoreOnScroll } from '../components/MoreOnScroll';
-import { Art, AvailabilityMark, ErrorNote, Spinner } from '../components/ui';
+import { Art, AvailabilityMark, posterMarkShown, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import { lifeLine } from '../../../shared/facts';
 import {
@@ -340,9 +340,11 @@ function CreditTile({ c, focusKey, caption, lib }: { c: Cred; focusKey: string; 
   return (
     <Focusable as="div" focusKey={focusKey} className={`card poster-card psn-tile${lib ? ' in-lib' : ''}`} onEnter={() => nav(titlePath(t))} label={`${t.title}${yearLine(c) ? `, ${yearLine(c)}` : ''}, ${caption}`} testId={`card-${t.id}`}>
       <FxArt image={t.poster} title={t.title} variant="poster" w={220}>
-        <span className="poster-avail">
-          <AvailabilityMark a={t.availability} compact unreleased={t.unreleased} />
-        </span>
+        {posterMarkShown(t) && (
+          <span className="poster-avail">
+            <AvailabilityMark a={t.availability} compact unreleased={t.unreleased} />
+          </span>
+        )}
       </FxArt>
       <div className="card-meta">
         <span className="card-title">{t.title}</span>

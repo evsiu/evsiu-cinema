@@ -96,7 +96,7 @@ describe('reach estimate', () => {
     for (let i = 0; i < 400; i++) await r.step();
     const samples = [...store.m.keys()].filter((k) => k.startsWith('s|'));
     expect(samples.length).toBe(TIERS.length * 2 * MIN_PER_TIER);
-    expect([...store.m.values()].filter((v) => v.value === '0').length).toBe(samples.length);
+    expect([...store.m.values()].filter((v) => v.value === 'n').length).toBe(samples.length);
     expect(r.warm()).toBe(true);
     expect(r.allowance()).toBe(5);
     expect(await r.step()).toBe('idle');

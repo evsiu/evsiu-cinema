@@ -74,6 +74,26 @@ export interface PageInput {
   mixed?: boolean;
 }
 
+/** the same search's "In your library" view: built from the very hits the Everywhere page was built from (one reading of the words, one set of
+ *  rules), so the filter only hides what is not in the library. Not sent: a symbol key never reaches JSON. */
+const LIBRARY_VIEW = Symbol('libraryView');
+type WithView = SearchPage & { [LIBRARY_VIEW]?: () => SearchPage };
+
+/** a page of the search's library titles only, from an Everywhere page of the same query (`q` says which page and size) */
+export function libraryView(pg: SearchPage): SearchPage {
+  const v = (pg as WithView)[LIBRARY_VIEW]?.();
+  if (v) {
+    // what was added after the page was built stays (spelling notes, interpretation, a person card); a title card only when it is in the library
+    const top = pg.top?.type === 'person' ? pg.top : pg.top?.type === 'title' && isOnNas(pg.top.title) ? pg.top : v.top;
+    const out: SearchPage = { ...pg, total: v.total, page: v.page, pageSize: v.pageSize, hasMore: v.hasMore, items: v.items, why: v.why };
+    if (top) out.top = top;
+    else delete out.top;
+    return out;
+  }
+  const items = pg.items.filter(isOnNas);
+  return { ...pg, items, total: pg.counts.library, hasMore: false, why: Object.fromEntries(items.map((t) => [t.id, pg.why?.[t.id] ?? []])) };
+}
+
 export function buildSearchPage(i: PageInput): SearchPage {
   const q = i.query;
   const page = Math.max(1, Math.floor(q.page ?? 1));
@@ -150,6 +170,7 @@ export function buildSearchPage(i: PageInput): SearchPage {
       else if (top && top.score >= 12) out.top = { type: 'title', title: top.doc.ref as TitleSummary };
     }
   }
+  if (want !== 'nas') (out as WithView)[LIBRARY_VIEW] = () => buildSearchPage({ ...i, query: { ...q, where: 'nas' }, shown: undefined });
   return out;
 }
 

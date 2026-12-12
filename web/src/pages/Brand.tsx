@@ -1,7 +1,7 @@
 // A brand page (/brand/:id, and /brand/season for the seasonal tile): the Apple TV frame — hero, rows, glass capsules —
 // dressed per brand (wash, motif, lettering; web/src/styles/brands.css). A service's own page rows come first, then its
 // collections; the season page lists everything in season now (or says when the next one starts).
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { facetRows, poolOf } from '../../../shared/catalog/facets';
 import { brandById, seasonTileById, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
@@ -91,6 +91,35 @@ function useBrandPage(id: string, tile: SeasonTile | undefined, brand: BrandDef 
   return { ...state, reload: () => setAttempt((x) => x + 1) };
 }
 
+/**
+ * The page's badge (brand mark, or the holiday badge + "In season now") sits over the top of the hero. A tall title logo or a long
+ * synopsis used to push the hero's copy up under it, so the badge covered the logo (friend's notes, 11 Dec 2026). This measures where
+ * the badge ends into --stage-clear; styles/brands.css turns that into the hero's top padding, so the hero keeps its height and only
+ * grows when its copy needs the room. Re-measured when the badge or the window changes size.
+ */
+function useStageClearance(root: RefObject<HTMLDivElement | null>, key: unknown) {
+  useLayoutEffect(() => {
+    const el = root.current;
+    const stage = el?.querySelector<HTMLElement>('.brand-stage');
+    const hero = el?.querySelector<HTMLElement>('.hero');
+    if (!el || !stage || !hero) return;
+    const measure = () => {
+      const gap = parseFloat(getComputedStyle(document.documentElement).fontSize || '16') * 1.4;
+      const clear = Math.max(0, Math.ceil(stage.getBoundingClientRect().bottom - hero.getBoundingClientRect().top + gap));
+      el.style.setProperty('--stage-clear', `${clear}px`);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      addEventListener('resize', measure);
+      return () => removeEventListener('resize', measure);
+    }
+    const ro = new ResizeObserver(measure);
+    ro.observe(stage);
+    ro.observe(document.documentElement);
+    return () => ro.disconnect();
+  }, [root, key]);
+}
+
 function Stage({ brand, tile, art }: { brand?: BrandDef; tile?: SeasonTile; art: BrandArt | null }) {
   const decor = useSeasonalOn();
   if (!brand && tile) {
@@ -131,6 +160,8 @@ export function BrandPageView() {
   const blocked = !!brand && kids && !brand.kids;
   const { data, error, reload } = useBrandPage(known && !blocked ? id : '', tile, brand);
   const [find, setFind] = usePageState('find', '', true);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useStageClearance(rootRef, data);
   useEffect(() => focusBackdrop(undefined, true), []);
   useInitialFocus(data ? (data.home.hero.length ? 'HERO-brand-play' : data.home.rows.length ? 'BRAND-back' : 'BRAND-back') : null, [id, data === undefined]);
   if (!known || blocked) {
@@ -147,7 +178,7 @@ export function BrandPageView() {
   if (!data) return <CatalogSkeleton />;
   const rootClass = `brand-page${brand ? ` brand-${brand.id} bm-${brand.look.motif} lt-${brand.look.lettering}` : ` season-page season-${tile?.theme}`}`;
   return (
-    <div className={rootClass} style={brand ? styleOf(brand) : undefined} data-testid="brand-page" data-brand={id} data-motif={brand?.look.motif ?? 'season'}>
+    <div ref={rootRef} className={rootClass} style={brand ? styleOf(brand) : undefined} data-testid="brand-page" data-brand={id} data-motif={brand?.look.motif ?? 'season'}>
       {!brand && decor && tile && <SeasonalBackdrop theme={tile.theme} />}
       {data.home.rows.length ? (
         <CatalogView data={narrowRows(data.home, find)} shelf={brand?.family && !find.trim() ? <BrandFamily brand={brand} /> : undefined} kicker={brand ? `On ${brand.label}` : tile?.label} heroKey="HERO-brand" testId={`brand-${id}`} enter>
