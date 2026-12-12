@@ -62,7 +62,7 @@ const SearchField = memo(function SearchField({ q, onQ, onEnter, placeholder, bu
   );
   return (
     <>
-      <LineBeam><label className="search-box">
+      <LineBeam><label className="search-box glass">
         <Icon name="search" size={26} />
         <input
           ref={inputRef}
@@ -238,8 +238,9 @@ export default function SearchPage() {
   const labelsOf = (pe: { roles?: string[]; knownFor?: string }): RoleLabel[] => (pe.roles?.length ? (pe.roles as RoleLabel[]) : [labelOfDepartment(pe.knownFor)]);
   const peopleShown = (res?.people ?? []).filter((pe) => !roleF || matchesSearchRole(labelsOf(pe), roleF));
   const setScopeTo = (next: 'people' | null, role?: SearchRole) => setParams({ ...(q.trim() ? { q: q.trim() } : {}), ...(next ? { in: next } : {}), ...(next && role ? { role } : {}) }, { replace: true, state: loc.state });
+  const tv = isTvLayout();
   const typeBlock = suggestions.length > 0 && (
-    <FocusSection focusKey="S-TYPE" className="typeahead" testId="typeahead">
+    <FocusSection focusKey="S-TYPE" className={tv ? 'typeahead' : 'typeahead ta-pop'} testId="typeahead">
       {suggestions.map((e, i) => (
         <Focusable key={e.id} focusKey={`S-TYPE-${i}`} className="typeahead-item" onEnter={() => openEntry(e)} testId={`ta-${e.id}`}>
           <Icon name={e.kind === 'person' ? 'people' : e.kind === 'show' ? 'shows' : 'movies'} size={18} />
@@ -251,9 +252,20 @@ export default function SearchPage() {
     </FocusSection>
   );
   const topTitle = res?.top?.type === 'title' ? res.top.title : null;
+  // desktop / phone: the suggestions float over the page only while the field is in use, so the results under them never jump
+  // (they used to push the whole page down by six lines on every letter). A press inside the pop-over keeps the field focused.
+  const [fieldOn, setFieldOn] = useState(false);
+  const popOpen = !tv && fieldOn && !!typeBlock;
+  // one quiet line of chips under the field: what you searched, or (nothing searched yet) a few things to try
+  const explore = res && (res.places?.length || res.genres.length || (pg && !scope && !peopleOnly && pg.themes?.length));
   return (
     <div className="page search-page" data-testid="search-page">
-      <div className="search-top">
+      <div
+        className={`search-top${popOpen ? ' ta-open' : ''}`}
+        onFocus={(e) => (e.target as HTMLElement).tagName === 'INPUT' && setFieldOn(true)}
+        onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFieldOn(false)}
+        onKeyDown={(e) => e.key === 'Escape' && setFieldOn(false)}
+      >
         <SearchField
           q={q}
           onQ={setQ}
@@ -264,35 +276,33 @@ export default function SearchPage() {
           voice={SR ? voice : undefined}
           listening={listening}
         />
+        {popOpen && (
+          <div className="ta-pop-wrap" onMouseDown={(e) => e.preventDefault()} onClick={() => setFieldOn(false)}>
+            {typeBlock}
+          </div>
+        )}
       </div>
       <div className="search-layout" data-nav-lane="">
         {!q && (
-          <FocusSection focusKey="RECENT" className="search-recent" row>
-            {recent.length > 0 && (
-              <div className="search-chips-group">
-                <h3 className="side-h">
-                  Recent searches
-                  <Focusable as="button" className="link" focusKey="S-recent-clear" onEnter={() => (source.clearRecentSearches(), setRecent([]))} testId="recent-clear">
+          <FocusSection focusKey="RECENT" className="search-recent" row testId="search-recent">
+            <div className="search-chips-group">
+              <div className="chips">
+                {recent.length > 0
+                  ? recent.map((r, i) => (
+                      <Focusable key={r} className="chip" focusKey={`S-recent-${i}`} onEnter={() => setQ(r)} testId={`recent-${r}`} label={`Recent search: ${r}`}>
+                        <Icon name="clock" size={15} /> {r}
+                      </Focusable>
+                    ))
+                  : SUGGESTIONS.map((s, i) => (
+                      <Focusable key={s} className="chip" focusKey={`S-try-${i}`} onEnter={() => setQ(s)} label={`Try ${s}`}>
+                        {s}
+                      </Focusable>
+                    ))}
+                {recent.length > 0 && (
+                  <Focusable as="button" className="link sr-clear" focusKey="S-recent-clear" onEnter={() => (source.clearRecentSearches(), setRecent([]))} testId="recent-clear" label="Clear recent searches">
                     Clear
                   </Focusable>
-                </h3>
-                <div className="chips">
-                  {recent.map((r, i) => (
-                    <Focusable key={r} className="chip" focusKey={`S-recent-${i}`} onEnter={() => setQ(r)} testId={`recent-${r}`}>
-                      {r}
-                    </Focusable>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div className="search-chips-group">
-              <h3 className="side-h">Try</h3>
-              <div className="chips">
-                {SUGGESTIONS.map((s, i) => (
-                  <Focusable key={s} className="chip" focusKey={`S-try-${i}`} onEnter={() => setQ(s)}>
-                    {s}
-                  </Focusable>
-                ))}
+                )}
               </div>
             </div>
           </FocusSection>
@@ -309,8 +319,8 @@ export default function SearchPage() {
           </FocusSection>
         )}
         <section className="search-results" aria-live="polite" onClickCapture={remember} data-ta-q={suggestions.length ? q : undefined}>
-          {typeBlock}
-          {loading && !res && !suggestions.length && <Spinner />}
+          {tv && typeBlock}
+          {loading && !res && (!suggestions.length || !tv) && <Spinner />}
           {query && scope !== 'people' && (pg || filters !== NO_FILTERS) && <FilterBar f={filters} set={setFilters} page={pg} />}
           {res?.interpretation && (
             <p className="interpretation" data-testid="interpretation">
@@ -446,33 +456,30 @@ export default function SearchPage() {
               </div>
             </FocusSection>
           )}
-          {res && !!res.places?.length && (
-            <FocusSection focusKey="S-PLACES" className="result-group" row>
-              <h2 className="row-title">Collections &amp; studios</h2>
+          {res && explore ? (
+            <FocusSection focusKey="S-EXPLORE" className="result-group sr-explore" row testId="search-explore">
               <div className="chips">
-                {res.places.map((pl) => (
-                  <Focusable key={`${pl.kind}:${pl.id}`} className="chip" testId="search-place" onEnter={() => (remember(), nav(`/${pl.kind === 'collection' ? 'collections' : pl.kind}/${encodeURIComponent(pl.id)}`))}>
+                {(res.places ?? []).map((pl) => (
+                  <Focusable key={`${pl.kind}:${pl.id}`} focusKey={`S-PLACE-${pl.kind}-${pl.id}`} className="chip" testId="search-place" onEnter={() => (remember(), nav(`/${pl.kind === 'collection' ? 'collections' : pl.kind}/${encodeURIComponent(pl.id)}`))}>
                     {pl.title}
                   </Focusable>
                 ))}
-              </div>
-            </FocusSection>
-          )}
-          {pg && !scope && !peopleOnly && <ThemeChips title="Themes" themes={pg.themes} focusKey="S-THEMES" testId="search-themes" />}
-          {pg && !peopleOnly && <ResultsList st={st} prefix="SR" storeKey={`search:${query}:${JSON.stringify(filters)}`} />}
-          {pg && (empty || pg.total < 3) && !scope && <ThemeChips title="Related themes" themes={pg.related} focusKey="S-REL" testId="search-related" />}
-          {res && res.genres.length > 0 && (
-            <FocusSection focusKey="S-GENRES" className="result-group" row>
-              <h2 className="row-title">Categories</h2>
-              <div className="chips">
+                {pg && !scope && !peopleOnly &&
+                  (pg.themes ?? []).map((t) => (
+                    <Focusable key={t.id} focusKey={`S-THEMES-${t.id}`} className={`chip sm-theme${t.inSeason ? ' season' : ''}`} onEnter={() => (remember(), nav(`/theme/${t.id}`))} testId={`theme-chip-${t.id}`} label={`Theme: ${t.label}`}>
+                      {t.label}
+                    </Focusable>
+                  ))}
                 {res.genres.map((g) => (
-                  <Focusable key={g.id} className="chip" onEnter={() => nav(`/genre/${g.id}`)}>
+                  <Focusable key={g.id} focusKey={`S-GENRE-${g.id}`} className="chip" onEnter={() => nav(`/genre/${g.id}`)} label={`Category: ${g.name}`}>
                     {g.name}
                   </Focusable>
                 ))}
               </div>
             </FocusSection>
-          )}
+          ) : null}
+          {pg && !peopleOnly && <ResultsList st={st} prefix="SR" storeKey={`search:${query}:${JSON.stringify(filters)}`} />}
+          {pg && (empty || pg.total < 3) && !scope && <ThemeChips title="Related themes" themes={pg.related} focusKey="S-REL" testId="search-related" />}
         </section>
       </div>
     </div>
