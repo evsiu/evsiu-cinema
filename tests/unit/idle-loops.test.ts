@@ -31,7 +31,17 @@ describe('blurs that change no pixel stay off', () => {
 describe('decorative loops rest when idle', () => {
   const rest: string[] = [];
   sheets.find((s) => s.f === 'zl-black-glass.css')!.root.walkRules((r) => {
-    if (r.selector.includes('html.motion-rest') && r.toString().includes('animation-play-state: paused')) rest.push(...r.selectors.map((s) => s.trim()));
+    if (r.selector.includes('html.motion-rest') && /animation-play-state:[^;]*paused/.test(r.toString())) rest.push(...r.selectors.map((s) => s.trim()));
+  });
+  it("the banner's fade-in keeps running at rest: only the drift (2nd animation) pauses (a paused fade left the banner blank, 12 Dec)", () => {
+    const states: string[] = [];
+    for (const { root } of sheets)
+      root.walkRules((r) => {
+        if (!/\.hero-img\.kenburns/.test(r.selector)) return;
+        r.walkDecls('animation-play-state', (d) => void states.push(d.value.replace(/\s*!important/, '')));
+      });
+    expect(states.length).toBeGreaterThan(0);
+    for (const v of states) expect(v).toBe('running, paused');
   });
   it.each([
     ['Play ring spin', 'html.motion-rest .metal-pill::before'],

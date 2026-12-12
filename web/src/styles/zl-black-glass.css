@@ -196,7 +196,6 @@ html.kbd:not([data-theme='day']) .top-right .avatar-btn.is-focused { transform: 
 /* ---------- Decorative loops rest while nobody is using the app (app/motionRest.ts): paused, not removed, so they resume from the same
    frame on the next key / mouse move. The look while in use is unchanged. ---------- */
 html.motion-rest .metal-pill::before,
-html.motion-rest .hero-img.kenburns,
 html.motion-rest .title-page .title-backdrop .art,
 html.motion-rest .line-beam,
 html.motion-rest .seasonal-backdrop .mote,
@@ -205,3 +204,7 @@ html.motion-rest .line-beam::after,
 html.motion-rest .line-beam *,
 html.motion-rest .line-beam *::before,
 html.motion-rest .line-beam *::after { animation-play-state: paused !important; }
+/* the banner picture: only its Ken Burns drift (2nd animation) rests. Pausing both froze a slide's fade-in (hero-in, 1st) at
+   opacity 0 whenever the banner moved on by itself while nobody touched anything, which is exactly when it moves on: the banner
+   sat blank until the next key / mouse move (12 Dec 2026, "the banner sometimes glitches on what it shows") */
+html.motion-rest .hero-img.kenburns { animation-play-state: running, paused !important; }
