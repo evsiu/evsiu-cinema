@@ -56,6 +56,8 @@ const FAMILY = 10751;
 const KIDS = 10762;
 /** TV News, Reality, Soap, Talk: never mixed into scripted recommendations (and the other way round) */
 const UNSCRIPTED = new Set([10763, 10764, 10766, 10767]);
+/** Action (films), Thriller, Crime, Horror, War, War & Politics: a grown-up title with one of these is never suggested from a family title */
+const NOT_FOR_FAMILY = new Set([28, 53, 80, 27, 10752, 10768]);
 
 /** a title with fewer votes than this is filler (unknown even to TMDB's own users); same-language picks of a non-English title get 40 % of it */
 export const RELATED_VOTE_FLOOR = { movie: 100, tv: 40 } as const;
@@ -135,6 +137,7 @@ export function rankRelatedScored<D>(inp: RelatedInput<D>): RelatedHit<D>[] {
   const srcDoc = sg.has(DOCUMENTARY);
   const srcKids = sg.has(FAMILY) || sg.has(KIDS);
   const srcUnscripted = [...sg].some((g) => UNSCRIPTED.has(g));
+  const srcCore = new Set([...sg].filter((g) => g !== FAMILY && g !== KIDS));
   const lang = src.language;
   const floor = RELATED_VOTE_FLOOR[src.kind];
 
@@ -153,17 +156,27 @@ export function rankRelatedScored<D>(inp: RelatedInput<D>): RelatedHit<D>[] {
     if (srcAnim !== g.has(ANIMATION)) continue;
     if (srcDoc !== g.has(DOCUMENTARY)) continue;
     if (srcUnscripted !== [...g].some((x) => UNSCRIPTED.has(x))) continue;
-    // a grown-up title never suggests a kids' one, and a kids' title only suggests family / kids titles
+    // a grown-up title never suggests a kids' one; a kids' title suggests family / kids titles, and a grown-up one only when TMDB's
+    // own fans or a rare shared keyword point at it, it shares two real genres and it is nothing grown-up (an action film, a thriller, crime, horror, war): a family fantasy like Percy Jackson
+    // is followed by Willow and Goosebumps, not by whatever else happens to carry the Family tag (live, 12 Dec: The Rifleman, Ultraseven)
     const kids = g.has(FAMILY) || g.has(KIDS);
-    if (srcKids !== kids) continue;
+    if (!srcKids && kids) continue;
+    const grownForKids = srcKids && !kids;
+    // a children's show (Kids: Bluey, Peppa Pig) stays with kids' titles
+    if (grownForKids && sg.has(KIDS)) continue;
+    if (grownForKids && (!(a.rec > 0 || a.kw >= 0.25) || [...g].some((x) => NOT_FOR_FAMILY.has(x)) || [...g].filter((x) => srcCore.has(x)).length < Math.min(2, g.size))) continue;
     const shared = [...g].filter((x) => sg.has(x)).length;
     if (sg.size && !shared) continue;
+    // Family / Kids only says who a title is for (the gate above already matched it), not what it is: a family adventure shares a
+    // real genre with what it suggests (live, 12 Dec: Percy Jackson's row ended with The Rifleman, Full House and The Wonder Years,
+    // whose only common genre was Family)
+    if (srcCore.size && ![...g].some((x) => srcCore.has(x))) continue;
     const sameLang = !!lang && c.language === lang;
     const votes = c.voteCount ?? 0;
     if (votes < floor * (sameLang && lang !== 'en' ? 0.4 : 1) && !a.people) continue;
 
     const jaccard = shared / Math.max(1, new Set([...sg, ...g]).size);
-    let s = 1.6 * Math.min(a.kw, 1.5) + 1.0 * a.rec + 0.3 * a.sim + 0.8 * a.people + 1.2 * jaccard;
+    let s = (grownForKids ? -0.3 : 0) + 1.6 * Math.min(a.kw, 1.5) + 1.0 * a.rec + 0.3 * a.sim + 0.8 * a.people + 1.2 * jaccard;
     if (lang && lang !== 'en') s += (sameLang ? 0.6 : c.language === 'en' ? -0.35 : -0.5) + 0.4 * a.lang;
     else if (lang && !sameLang) s -= 0.6;
     s += 0.35 * Math.min(1, Math.log10(Math.max(votes, 1)) / 4) + 0.25 * Math.max(0, ((c.voteAverage ?? 6) - 6) / 3);

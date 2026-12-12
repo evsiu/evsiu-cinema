@@ -4,7 +4,7 @@ import { LandingScan } from '../pipeline/landing-scan';
 import type { TrackEdit } from '../playback/fmp4';
 import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit, type RelatedWhy } from '../../../shared/catalog/related';
 import { basisSeeds, buildTasteMap, pickSeeds, whyLabel, type TasteSeed } from '../../../shared/catalog/taste-map';
-import { parseKey } from '../../../shared/ledger';
+import { parseKey, watchedEnough } from '../../../shared/ledger';
 import { BRANDS } from '../../../shared/catalog/brands';
 import { dayKey, localDay, seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
@@ -1363,8 +1363,10 @@ export class LiveCatalog {
     // stale-while-revalidate (60 s): a slow Seerr can't hold up a Home rebuild; request() clears it
     const uid = s.seerrUserId;
     const r = await this.cache.get(`seerrreq:${uid}`, 60_000, () => this.seerr!.requests({ take: 10, requestedBy: uid, sort: 'added', filter: 'unavailable' }, uid)).catch(() => null);
-    const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5);
     const idx = await this.tmdbIndex().catch(() => null);
+    // a film the library holds is not "requested" any more, whatever Seerr still says (live, 12 Dec: Casablanca, Clayface and Shoplifters,
+    // in Ready to play and partly watched, were still in this row); a show stays while a season of it is still on its way
+    const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5 && !(q.media.mediaType !== 'tv' && idx?.lib(`movie:${q.media.tmdbId}`)));
     const titles = await Promise.all(
       open.map(async (q) => {
         const kind = q.media!.mediaType === 'tv' ? 'tv' : 'movie';
@@ -1828,7 +1830,13 @@ export class LiveCatalog {
     const exclude = new Set<string>();
     const shows = new Map<number, { played: number; at: number; title?: string }>();
     for (const r of this.progress.ledger.list(s.userId, { since: now - 730 * 86_400_000, limit: 5000 })) {
+      // a title opened for a few seconds (a look, a test play) is still never picked back, but says nothing about taste
+      // (live, 12 Dec: 6 s plays of Wonka, Coco, Wicked and a 5 s look at The Simpsons were seeds)
       if (!(r.played || r.positionSec > 0)) continue;
+      if (!watchedEnough(r)) {
+        exclude.add(`${r.kind === 'movie' ? 'movie' : 'tv'}:${r.tmdb ?? parseKey(r.key)?.id}`);
+        continue;
+      }
       const at = r.playedAt ?? r.updatedAt;
       if (r.kind === 'movie' && r.tmdb) {
         exclude.add(`movie:${r.tmdb}`);
