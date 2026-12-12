@@ -413,7 +413,8 @@ test('prefers-reduced-motion: focus, sidebar, Ken Burns, page push and FLIP don�
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('title-page')).toBeVisible();
   await expect(page.locator('.flip-ghost')).toHaveCount(0);
-  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.page')!).animationName)).toBe('page-in'); // opacity-only keyframes
+  // opacity only: the page's own entry is the opacity-only page-in, or (View Transitions) none, the page coming in by the screen's cross-fade
+  expect(['page-in', 'none']).toContain(await page.evaluate(() => getComputedStyle(document.querySelector('.page')!).animationName));
 });
 
 test.describe('TV mode (Tizen UA, glass-lite, 4× CPU) — frame pacing reported', () => {

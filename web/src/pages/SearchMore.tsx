@@ -11,6 +11,7 @@ import { Icon } from '../components/Icon';
 import { Spinner } from '../components/ui';
 import { VirtualGrid } from '../components/VirtualGrid';
 import { Focusable, FocusSection } from '../nav/spatial';
+import { fadeSwap } from '../nav/pageFade';
 import '../styles/search-more.css';
 
 export const PAGE_SIZE = 60;
@@ -175,14 +176,14 @@ export function FilterBar({ f, set, page, people, prefix = 'SRF' }: { f: Filters
       <FocusSection focusKey={`${prefix}-BAR`} className="filter-bar sm-filters" row testId="search-filters">
         <div className="sg-seg glass-seg" role="group" aria-label="Type">
           {kinds.map((o) => (
-            <Focusable key={o.v} focusKey={`${prefix}-kind-${o.v}`} className={`seg${f.kind === o.v ? ' on' : ''}`} selected={f.kind === o.v} onEnter={() => set({ ...f, kind: o.v })} testId={`sf-kind-${o.v}`}>
+            <Focusable key={o.v} focusKey={`${prefix}-kind-${o.v}`} className={`seg${f.kind === o.v ? ' on' : ''}`} selected={f.kind === o.v} onEnter={() => fadeSwap(() => set({ ...f, kind: o.v }))} testId={`sf-kind-${o.v}`}>
               {o.label}{n(o.count)}
             </Focusable>
           ))}
         </div>
         <div className="sg-seg glass-seg" role="group" aria-label="Where">
           {places.map((o) => (
-            <Focusable key={o.v} focusKey={`${prefix}-where-${o.v}`} className={`seg${f.where === o.v ? ' on' : ''}`} selected={f.where === o.v} onEnter={() => set({ ...f, where: o.v })} testId={`sf-where-${o.v}`}>
+            <Focusable key={o.v} focusKey={`${prefix}-where-${o.v}`} className={`seg${f.where === o.v ? ' on' : ''}`} selected={f.where === o.v} onEnter={() => fadeSwap(() => set({ ...f, where: o.v }))} testId={`sf-where-${o.v}`}>
               {o.label}{n(o.count)}
             </Focusable>
           ))}

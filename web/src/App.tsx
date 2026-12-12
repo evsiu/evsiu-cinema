@@ -1,6 +1,8 @@
 import { createElement, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
-import { BrowserRouter, HashRouter, MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
-import { flipBack } from './nav/flip';
+import { MemoryRouter, Navigate, Route, Routes, unstable_HistoryRouter as HistoryRouter, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { createBrowserHistory, createHashHistory, type History } from '@remix-run/router';
+import { flipBack, zoomBackPending } from './nav/flip';
+import { fadeCommitted, fadeLocation } from './nav/pageFade';
 import { useApp } from './app/context';
 import { TabBar } from './components/TabBar';
 import { RouteBack } from './components/RouteBack';
@@ -217,6 +219,7 @@ function Shell() {
   useLayoutEffect(() => {
     restoring.current = commitRoute(loc.key);
     navigated(loc.pathname); // a new page may hold its reveal for its pictures (art/reveal.ts)
+    fadeCommitted(); // a cross-fade waiting for this page captures it once its pictures are in (nav/pageFade.ts)
   }, [loc.key]);
   // another profile sees its own pages: nothing of the previous one's positions is restored
   const profileId = profile?.id;
@@ -343,6 +346,38 @@ function canUseUrlHistory(): boolean {
 // navigations as React transitions: a route still loading its chunk keeps the previous page up (no spinner flash)
 const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true };
 
+/**
+ * The router's history, with each location change handed to the page cross-fade first (nav/pageFade.ts): a change that
+ * fades is applied inside the transition, anything else at once, exactly as BrowserRouter / HashRouter would.
+ */
+function fadingHistory(base: History, basename: string | undefined): History {
+  const strip = (p: string) => (basename && p.startsWith(basename) ? p.slice(basename.length) || '/' : p);
+  let shown = strip(base.location.pathname);
+  return {
+    get action() {
+      return base.action;
+    },
+    get location() {
+      return base.location;
+    },
+    createHref: (to) => base.createHref(to),
+    createURL: (to) => base.createURL(to),
+    encodeLocation: (to) => base.encodeLocation(to),
+    push: (to, state) => base.push(to, state),
+    replace: (to, state) => base.replace(to, state),
+    go: (n) => base.go(n),
+    listen: (fn) =>
+      base.listen((update) => {
+        const from = shown;
+        shown = strip(update.location.pathname);
+        const zoomBack = update.action === 'POP' && from.startsWith('/title/') && zoomBackPending();
+        if (!fadeLocation(from, shown, () => fn(update), zoomBack)) fn(update);
+      }),
+  };
+}
+
+let appHistory: History | null = null;
+
 export function App() {
   if (!canUseUrlHistory()) {
     return (
@@ -351,11 +386,13 @@ export function App() {
       </MemoryRouter>
     );
   }
-  const Router = useHashRouter() ? HashRouter : BrowserRouter;
+  const hash = useHashRouter();
+  const basename = hash ? undefined : import.meta.env.BASE_URL.replace(/\/$/, '') || undefined;
+  appHistory ??= fadingHistory(hash ? createHashHistory({ v5Compat: true }) : createBrowserHistory({ v5Compat: true }), basename);
   return (
-    <Router basename={useHashRouter() ? undefined : import.meta.env.BASE_URL.replace(/\/$/, '') || undefined} future={ROUTER_FUTURE}>
+    <HistoryRouter history={appHistory} basename={basename} future={ROUTER_FUTURE}>
       <Shell />
-    </Router>
+    </HistoryRouter>
   );
 }
 

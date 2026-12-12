@@ -8,6 +8,7 @@ import { franchiseKey, groupFranchises } from '../../../shared/rows';
 import { collectionById, COLLECTIONS, GROUPS, hubGroups, inWindow, type CollectionDef } from '../../../shared/catalog/collections';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { fadeSwap } from '../nav/pageFade';
 import { useSubtiles } from './useSubtiles';
 import { TitleGrid } from './cards';
 import { MoreOnScroll } from './MoreOnScroll';
@@ -200,13 +201,13 @@ export function CuratedCollectionPage() {
             {nMovies > 0 && nShows > 0 && (
               <span className="cp-seg sg-seg glass-seg" role="group" aria-label="Show">
                 {([['all', 'All'], ['movie', 'Movies'], ['show', 'Shows']] as const).map(([id, label]) => (
-                  <Focusable key={id} focusKey={`CURATED-kind-${id}`} className={`seg${kindF === id ? ' on' : ''}`} selected={kindF === id} onEnter={() => setKindF(id)} testId={`curated-kind-${id}`}>{label}</Focusable>
+                  <Focusable key={id} focusKey={`CURATED-kind-${id}`} className={`seg${kindF === id ? ' on' : ''}`} selected={kindF === id} onEnter={() => fadeSwap(() => setKindF(id))} testId={`curated-kind-${id}`}>{label}</Focusable>
                 ))}
               </span>
             )}
             <span className="cp-seg sg-seg glass-seg" role="group" aria-label="View">
               {([['curated', 'Curated'], ['series', 'Series'], ['decades', 'Decades'], ['new', 'Newest'], ['top', 'Top rated']] as const).map(([id, label]) => (
-                <Focusable key={id} focusKey={`CURATED-sort-${id}`} className={`seg${cur === id ? ' on' : ''}`} selected={cur === id} onEnter={() => setView(id)} testId={`curated-sort-${id}`}>{label}</Focusable>
+                <Focusable key={id} focusKey={`CURATED-sort-${id}`} className={`seg${cur === id ? ' on' : ''}`} selected={cur === id} onEnter={() => fadeSwap(() => setView(id))} testId={`curated-sort-${id}`}>{label}</Focusable>
               ))}
             </span>
           </FocusSection>

@@ -26,6 +26,7 @@ import '../styles/round5.css';
 import '../styles/live-peek.css';
 import '../styles/live-calm.css';
 import { hasRemembered, rememberedUi, usePageState, useUiEcho } from '../nav/restore';
+import { fadeSwap } from '../nav/pageFade';
 import { isPhone, isTvLayout } from '../app/layout';
 import { MetalPill } from '../fx/Libs';
 
@@ -127,7 +128,7 @@ export function LivePage() {
       <div className="lv-ctl">
         <FocusSection focusKey="LIVE-TABS" className="sg-seg" row>
           {TABS.map((t) => (
-            <Focusable key={t.id} focusKey={`LIVE-TAB-${t.id}`} className={`seg${tab === t.id ? ' on' : ''}`} selected={tab === t.id} onEnter={() => setTab(t.id)} testId={`live-tab-${t.id}`}>
+            <Focusable key={t.id} focusKey={`LIVE-TAB-${t.id}`} className={`seg${tab === t.id ? ' on' : ''}`} selected={tab === t.id} onEnter={() => fadeSwap(() => setTab(t.id))} testId={`live-tab-${t.id}`}>
               {t.label}
             </Focusable>
           ))}
@@ -136,7 +137,7 @@ export function LivePage() {
         {tab !== 'recordings' && (
           <FocusSection focusKey="LIVE-GROUPS" className="lv-lanes" row>
             {lanes.map((g) => (
-              <Focusable key={g || 'all'} className={`lv-lane${laneOn(g) ? ' on' : ''}`} selected={laneOn(g)} onEnter={() => pickLane(g)} testId={g === '★' ? 'live-fav-only' : `live-group-${g || 'all'}`} label={g === '★' ? 'Favorites only' : g || 'All channels'}>
+              <Focusable key={g || 'all'} className={`lv-lane${laneOn(g) ? ' on' : ''}`} selected={laneOn(g)} onEnter={() => fadeSwap(() => pickLane(g))} testId={g === '★' ? 'live-fav-only' : `live-group-${g || 'all'}`} label={g === '★' ? 'Favorites only' : g || 'All channels'}>
                 {g === '★' ? '★ Favorites' : g || 'All'}
               </Focusable>
             ))}

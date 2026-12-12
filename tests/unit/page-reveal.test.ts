@@ -1,6 +1,6 @@
 // One coherent reveal per page (web/src/art/reveal.ts): a new page holds until its eager art has decoded (or HOLD_MS), then shows as one.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HOLD_MS, handOver, holdReveal, isDecoded, navigated, noteDecoded, revealDone } from '../../web/src/art/reveal';
+import { HOLD_MS, handOver, holdReveal, isDecoded, navigated, noteDecoded, revealDone, whenRevealed } from '../../web/src/art/reveal';
 
 type Anim = { currentTime: number | null; playState: string };
 function page(classes: string[], anims: Anim[] = [{ currentTime: 0, playState: 'running' }]) {
@@ -151,5 +151,27 @@ describe('page reveal: an unseen page handed over', () => {
     expect(full.p.has('rv-hold')).toBe(true); // holds for its own logo...
     vi.advanceTimersByTime(100);
     expect(full.p.has('rv-hold')).toBe(false); // ...but only for what was left of the one budget
+  });
+
+  it('a cross-fade waiting on the peek is not let go before the full page has registered its own hold', async () => {
+    await new Promise((r) => setTimeout(r, HOLD_MS + 20)); // holds left by earlier tests run out
+    navigated('/title/movie/y');
+    const peek = page([]);
+    const pk = {};
+    holdReveal(pk, peek.img());
+    await tick();
+    let ready = false;
+    void whenRevealed().then(() => (ready = true));
+    await tick();
+    handOver(pk);
+    const full = page([]);
+    const logo = {};
+    holdReveal(logo, full.img()); // same commit as the hand-over
+    for (let i = 0; i < 5; i++) await tick();
+    expect(full.p.has('rv-hold')).toBe(true);
+    expect(ready).toBe(false); // still waiting: the full page holds now
+    revealDone(logo);
+    for (let i = 0; i < 3; i++) await tick();
+    expect(ready).toBe(true);
   });
 });

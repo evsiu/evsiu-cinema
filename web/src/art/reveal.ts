@@ -10,6 +10,8 @@
 //
 // Cost: one class on the page element (no styles on html/body, no per-image animations added); a page whose art is warm is never held.
 
+import { fadeWaiting, setRevealWaiter } from '../nav/pageFade';
+
 /** the longest a page waits for its pictures before it shows anyway (first paint is never pushed past this) */
 export const HOLD_MS = 380;
 /** the Fire TV app (html.native-tv): pictures take longer to arrive and decode on a stick, and a page with no entry fade shows every late
@@ -89,11 +91,40 @@ function release(g: Group): void {
     if (quick) el.style.animationDuration = '180ms';
   }
   if (quick) g.page.classList.add('rv-quick');
+  held.delete(g);
+  if (!held.size) settle();
 }
+
+/** pages holding right now, and who waits for them all to show (nav/pageFade.ts captures the new screen then) */
+const held = new Set<Group>();
+let settlers: (() => void)[] = [];
+function settle(): void {
+  const s = settlers;
+  settlers = [];
+  for (const f of s) f();
+}
+/** resolves once no new page is holding its reveal (checked after this commit's pictures have registered) */
+export function whenRevealed(): Promise<void> {
+  return new Promise((res) => {
+    queueMicrotask(() => {
+      if (!held.size && !flushQueued) return res();
+      settlers.push(res);
+      if (flushQueued) queueMicrotask(() => !held.size && settle());
+    });
+  });
+}
+setRevealWaiter(whenRevealed);
 
 /** a page counts as new while its entry animation has not started moving (it was mounted in this commit) */
 function freshPage(page: HTMLElement): boolean {
-  if (page.classList.contains('no-enter') || page.classList.contains('after-skeleton')) return false;
+  if (page.classList.contains('no-enter')) return false;
+  // a page that comes in by the cross-fade (nav/pageFade.ts), also one replacing its skeleton while the fade waits: it has no
+  // entry animation of its own (the fade adopts it before the screen is captured) and is new for this one check
+  if (page.dataset?.pfFresh || (fadeWaiting() && !page.dataset?.pfSeen)) {
+    if (page.dataset?.pfFresh) delete page.dataset.pfFresh;
+    return true;
+  }
+  if (page.classList.contains('after-skeleton')) return false;
   const ga = (page as HTMLElement & { getAnimations?: () => { currentTime: number | null; playState: string }[] }).getAnimations;
   if (typeof ga !== 'function') return false;
   const own = ga.call(page);
@@ -131,6 +162,7 @@ function flush(): void {
       }
       g = { page, pending: new Set(), timer: setTimeout(() => release(g!), left), open: false, at: now() };
       groups.set(page, g);
+      held.add(g);
     }
     g.pending.add(token);
     groupOf.set(token, g);
@@ -162,10 +194,10 @@ export function revealDone(token: object): boolean {
   const g = groupOf.get(token);
   if (!g) return false;
   groupOf.delete(token);
-  const held = !g.open;
+  const wasHeld = !g.open;
   g.pending.delete(token);
   if (!g.pending.size) release(g);
-  return held;
+  return wasHeld;
 }
 
 /**
@@ -180,6 +212,9 @@ export function handOver(token: object): void {
   if (g.open) return;
   g.open = true;
   clearTimeout(g.timer);
+  held.delete(g);
+  // a cross-fade waiting for the new screen (nav/pageFade.ts) waits on: the page taking over registers its pictures in this same commit
+  if (!held.size) queueMicrotask(() => (flushQueued ? queueMicrotask(() => !held.size && settle()) : !held.size && settle()));
 }
 
 /** the page this element belongs to is held right now (not shown yet) */
