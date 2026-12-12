@@ -15,6 +15,10 @@ import { usePartyView } from '../party/PartyChat';
 import { ChatLineView, Composer } from '../party/ChatBits';
 import { panelKey } from '../party/keys';
 import { partyHub } from '../party/session';
+import { PartyScene, PartyTitleMark, usePartyArt } from '../party/PartyScene';
+import { Art } from '../components/art';
+import { Icon } from '../components/Icon';
+import { MetalPill } from '../fx/Libs';
 import '../styles/party.css';
 
 const POLL_MS = 2000;
@@ -82,28 +86,29 @@ export function TvPartyPage() {
     };
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="profiles-page party-tv" data-testid="party-tv">
-      <h1 className="profiles-title">Join a party on this TV</h1>
-      {code ? (
-        <div className="party-tv-pair">
-          {qr && <img className="party-tv-qr" src={qr} alt="" width={240} height={240} />}
-          <div>
+    <PartyScene className="party-tv" testId="party-tv">
+      <div className="party-split">
+        <div className="party-qr-box">{qr && <img className="party-tv-qr" src={qr} alt="" width={360} height={360} />}</div>
+        <div className="party-side">
+          <p className="party-eyebrow">Watch party</p>
+          <h1 className="party-h1">Join a party on this TV</h1>
+          {code ? (
             <p className="party-tv-code" data-testid="party-tv-code">
               {code}
             </p>
-            <p className="profiles-empty">Scan this with your phone, or open evsiu Media on it and choose Watch on TV. Your phone then works as the remote and chat.</p>
-          </div>
+          ) : (
+            !err && <p className="party-lead">Getting a code…</p>
+          )}
+          <p className="party-lead">Scan with your phone, or open evsiu Media on it and choose Watch on TV.</p>
         </div>
-      ) : (
-        !err && <p className="profiles-empty">Getting a code…</p>
-      )}
-      {err && <p className="pin-error">{err}</p>}
-      <FocusSection focusKey="PARTY-tv" className="profiles-foot" row>
+      </div>
+      {err && <p className="party-error">{err}</p>}
+      <FocusSection focusKey="PARTY-tv" className="party-actions" row>
         <Focusable className="btn btn-pill" onEnter={() => nav('/')} testId="party-tv-back">
           Not now
         </Focusable>
       </FocusSection>
-    </div>
+    </PartyScene>
   );
 }
 
@@ -143,6 +148,7 @@ export function PartyPairPage() {
   // the party this phone is in (as a viewer) goes by default; otherwise a pasted link
   const invite = view.code ? view.code : link.trim().replace(/^.*#/, '');
   const inv = invite ? decodeInvite(invite) : null;
+  const art = usePartyArt(inv?.t);
   const send = async (to: string) => {
     setErr('');
     if (!inv) return setErr('Paste a party link first, or start a party on another screen.');
@@ -165,13 +171,14 @@ export function PartyPairPage() {
   };
   if (sent)
     return (
-      <div className="profiles-page" data-testid="party-pair">
-        <h1 className="profiles-title">Sent to the TV</h1>
-        <p className="profiles-empty" data-testid="party-pair-sent">
+      <PartyScene art={art} className="party-phone" testId="party-pair">
+        <p className="party-eyebrow">Sent to the TV</p>
+        {inv && <PartyTitleMark t={inv.t} art={art} small />}
+        <p className="party-lead" data-testid="party-pair-sent">
           The TV is joining {inv?.t.name ?? 'the party'}. Use this phone as its remote and chat?
         </p>
-        {err && <p className="pin-error">{err}</p>}
-        <div className="profiles-foot">
+        {err && <p className="party-error">{err}</p>}
+        <div className="party-actions">
           <button type="button" className="btn btn-pill" onClick={() => void beRemote()} data-testid="party-pair-remote">
             Use as remote
           </button>
@@ -179,7 +186,7 @@ export function PartyPairPage() {
             Done
           </button>
         </div>
-      </div>
+      </PartyScene>
     );
   const inParty = !!view.code && !view.remote;
   // no party on this phone: start one here for the TV (the phone is its remote and chat), then pick the TV
@@ -200,34 +207,36 @@ export function PartyPairPage() {
   const remoteParty = view.code && view.remote ? view.code : null;
   if (!inParty && !remoteParty && !link)
     return (
-      <div className="profiles-page party-start-here" data-testid="party-pair">
-        <h1 className="profiles-title">Start a party on the TV</h1>
-        <p className="profiles-empty">Pick what to watch. The TV plays it; this phone is the remote and chat.</p>
+      <PartyScene className="party-phone party-start-here" testId="party-pair">
+        <p className="party-eyebrow">Watch party</p>
+        <h1 className="party-h1">Start a party on the TV</h1>
+        <p className="party-lead">Pick what to watch. The TV plays it; this phone is the remote and chat.</p>
         <PickTitle onPick={(pt) => void startFor(pt)} />
         {err && (
-          <p className="pin-error" data-testid="party-pair-error">
+          <p className="party-error" data-testid="party-pair-error">
             {err}
           </p>
         )}
         <form className="party-join-form" onSubmit={(e) => e.preventDefault()}>
           <input value={link} onChange={(e) => setLink(e.target.value)} aria-label="Party link" placeholder="Or paste a party link" data-testid="party-pair-link" />
         </form>
-      </div>
+      </PartyScene>
     );
   return (
-    <div className="profiles-page" data-testid="party-pair">
-      <h1 className="profiles-title">Watch on TV</h1>
+    <PartyScene art={art} className="party-phone" testId="party-pair">
+      <p className="party-eyebrow">Watch on TV</p>
+      {inv && <PartyTitleMark t={inv.t} art={art} small />}
       {remoteParty ? (
-        <p className="profiles-empty">Sends your party: {view.invite?.t.name}.</p>
+        <p className="party-lead">Sends your party to a TV.</p>
       ) : inParty ? (
-        <p className="profiles-empty">Sends the party you’re in: {view.invite?.t.name}.</p>
+        <p className="party-lead">Sends the party you’re in to a TV.</p>
       ) : (
         <form className="party-join-form" onSubmit={(e) => e.preventDefault()}>
           <input value={link} onChange={(e) => setLink(e.target.value)} aria-label="Party link" placeholder="Paste the party link" data-testid="party-pair-link" />
         </form>
       )}
       {tvs.length > 0 && (
-        <div className="profiles-foot party-pair-tvs">
+        <div className="party-actions party-pair-tvs">
           {tvs.map((t) => (
             <button key={t.code} type="button" className="btn btn-pill" onClick={() => void send(t.code)} data-testid="party-pair-tv">
               {t.name}
@@ -242,18 +251,18 @@ export function PartyPairPage() {
           void send(code);
         }}
       >
-        <p className="profiles-empty">{tvs.length ? 'Or enter the code the TV shows' : 'Enter the code the TV shows (Join a party on the TV)'}</p>
+        <p className="party-note">{tvs.length ? 'Or enter the code the TV shows' : 'Enter the code the TV shows (Join a party on the TV)'}</p>
         <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6))} aria-label="TV code" placeholder="ABCDEF" autoCapitalize="characters" data-testid="party-pair-code" />
         <button type="submit" className="btn btn-pill" disabled={code.length !== 6} data-testid="party-pair-send">
           Send to TV
         </button>
       </form>
       {err && (
-        <p className="pin-error" data-testid="party-pair-error">
+        <p className="party-error" data-testid="party-pair-error">
           {err}
         </p>
       )}
-    </div>
+    </PartyScene>
   );
 }
 
@@ -263,6 +272,7 @@ export function PartyRemotePage() {
   const [, tick] = useState(0);
   const [chat, setChat] = useState(true);
   const [copied, setCopied] = useState(false);
+  const art = usePartyArt(view.invite?.t);
   // friends in other homes: the phone's share sheet (or the clipboard) carries the party link
   const invite = async () => {
     if (!view.code) return;
@@ -289,51 +299,69 @@ export function PartyRemotePage() {
   }, [chat]);
   if (view.status === 'off' || !view.invite)
     return (
-      <div className="profiles-page" data-testid="party-remote">
-        <h1 className="profiles-title">Remote</h1>
-        <p className="profiles-empty">You’re not in a party. Send one to a TV first.</p>
-        <div className="profiles-foot">
+      <PartyScene className="party-phone" testId="party-remote">
+        <p className="party-eyebrow">Remote</p>
+        <p className="party-lead">You’re not in a party. Send one to a TV first.</p>
+        <div className="party-actions">
           <button type="button" className="btn btn-pill" onClick={() => nav('/together/pair')}>
             Watch on TV
           </button>
         </div>
-      </div>
+      </PartyScene>
     );
   const { pos, playing } = partyHub.position();
   const t = view.invite.t;
   // a remote with no screen left in the party (the TV closed its player or left) has nothing to drive: say so
   const screens = view.members.filter((m) => !m.remote).length;
+  const off = view.status !== 'live' || !screens;
   const status = view.status !== 'live' ? 'Reconnecting…' : !screens ? 'No screen is playing the party right now' : `Party · ${view.members.length}${view.waiting.length ? ` · waiting for ${view.waiting.join(', ')}` : ''}`;
+  const dur = t.durationSec ?? 0;
   return (
-    <div className="profiles-page party-remote" data-testid="party-remote">
-      <h1 className="profiles-title">{t.kind === 'show' && t.season !== undefined ? `${t.name} · S${t.season} E${t.episode}` : t.name}</h1>
-      <p className="profiles-empty" data-testid="party-remote-status">
-        {status}
-      </p>
-      <p className="party-remote-time" data-testid="party-remote-time">
-        {clock(pos)}
-      </p>
-      <div className="party-remote-pad">
-        <button type="button" className="btn btn-pill" onClick={() => partyHub.remoteControl('back')} aria-label="Back 10 seconds" data-testid="party-remote-back">
-          −10
-        </button>
-        <button type="button" className="btn btn-pill party-remote-play" onClick={() => partyHub.remoteControl(playing ? 'pause' : 'play')} data-testid="party-remote-play">
-          {playing ? 'Pause' : 'Play'}
-        </button>
-        <button type="button" className="btn btn-pill" onClick={() => partyHub.remoteControl('fwd')} aria-label="Forward 10 seconds" data-testid="party-remote-fwd">
-          +10
-        </button>
+    <div className="party-remote" data-testid="party-remote">
+      <div className="party-scene-art" aria-hidden="true">
+        {art.backdrop && <Art image={art.backdrop} eager fb="backdrop" />}
       </div>
-      <div className="profiles-foot">
-        <button type="button" className="btn btn-pill" onClick={() => setChat((c) => !c)} data-testid="party-remote-chat-toggle">
-          {chat ? 'Hide chat' : view.unread ? `Chat · ${view.unread} new` : 'Chat'}
+      <header className="party-remote-head">
+        <div className="party-remote-what">
+          <h1 className="party-remote-title">{t.kind === 'show' && t.season !== undefined ? `${t.name} · S${t.season} E${t.episode}` : t.name}</h1>
+          <p className={`party-remote-status${off ? ' off' : ''}`} data-testid="party-remote-status">
+            {status}
+          </p>
+        </div>
+        <button type="button" className={`party-icon-btn${chat ? ' on' : ''}`} onClick={() => setChat((c) => !c)} aria-label={chat ? 'Hide chat' : view.unread ? `Chat, ${view.unread} new` : 'Chat'} aria-pressed={chat} data-testid="party-remote-chat-toggle">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M20 12a7.5 7.5 0 0 1-11 6.6L4 20l1.4-4.4A7.5 7.5 0 1 1 20 12Z" />
+          </svg>
+          {!chat && view.unread > 0 && <span className="party-bubble-badge">{view.unread > 99 ? '99+' : view.unread}</span>}
         </button>
-        <button type="button" className="btn btn-pill" onClick={() => void invite()} data-testid="party-remote-invite">
-          {copied ? 'Copied' : 'Invite'}
+        <button type="button" className="party-icon-btn" onClick={() => void invite()} aria-label={copied ? 'Invite link copied' : 'Invite someone'} data-testid="party-remote-invite">
+          {copied ? <Icon name="check" size={22} /> : <Icon name="share" size={22} />}
         </button>
-        <button type="button" className="btn btn-pill" onClick={() => void partyHub.end().then(() => nav('/'))} data-testid="party-remote-leave">
-          {view.host ? 'End party' : 'Leave'}
-        </button>
+      </header>
+      <div className={`party-remote-pad${off ? ' off' : ''}`}>
+        <div className="party-remote-time" data-testid="party-remote-time">
+          <span>{clock(pos)}</span>
+          {dur > 0 && (
+            <>
+              <i className="party-remote-bar" aria-hidden="true">
+                <b style={{ width: `${Math.min(100, (pos / dur) * 100)}%` }} />
+              </i>
+              <span>{`−${clock(Math.max(0, dur - pos))}`}</span>
+            </>
+          )}
+        </div>
+        <div className="party-remote-keys">
+          <button type="button" className="party-key" onClick={() => partyHub.remoteControl('back')} disabled={off} aria-label="Back 10 seconds" data-testid="party-remote-back">
+            <Icon name="back10" size={30} />
+          </button>
+          <button type="button" className="party-key play" onClick={() => partyHub.remoteControl(playing ? 'pause' : 'play')} disabled={off} aria-label={playing ? 'Pause' : 'Play'} data-testid="party-remote-play">
+            <Icon name={playing ? 'pause' : 'play'} size={30} />
+            <span className="party-sr">{playing ? 'Pause' : 'Play'}</span>
+          </button>
+          <button type="button" className="party-key" onClick={() => partyHub.remoteControl('fwd')} disabled={off} aria-label="Forward 10 seconds" data-testid="party-remote-fwd">
+            <Icon name="fwd10" size={30} />
+          </button>
+        </div>
       </div>
       {chat && (
         <div className="party-remote-chat" data-testid="party-chat" onKeyDown={panelKey}>
@@ -345,6 +373,9 @@ export function PartyRemotePage() {
           <Composer />
         </div>
       )}
+      <button type="button" className="party-leave" onClick={() => void partyHub.end().then(() => nav('/'))} data-testid="party-remote-leave">
+        {view.host ? 'End the party' : 'Leave the party'}
+      </button>
     </div>
   );
 }
@@ -394,39 +425,52 @@ export function PartyHostPage() {
     if (typeof idx === 'number' && idx > 0) nav(-1);
     else nav('/', { replace: true });
   };
+  const art = usePartyArt(title);
   // everyone but this TV (its own entry is the first one with its name)
   const others = view.members.map((m) => m.name);
   const self = others.indexOf(profile?.name ?? '');
   if (self >= 0) others.splice(self, 1);
   return (
-    <div className="profiles-page party-tv party-host" data-testid="party-host">
-      <h1 className="profiles-title">Watch party</h1>
-      {title && <p className="profiles-empty party-host-what">{title.kind === 'show' && title.season !== undefined ? `${title.name} · S${title.season} E${title.episode}` : title.name}</p>}
-      {view.code ? (
-        <div className="party-tv-pair">
-          {qr ? <img className="party-tv-qr" src={qr} alt="" width={240} height={240} data-testid="party-host-qr" /> : <div className="party-tv-qr" />}
-          <div>
-            <p className="profiles-empty">Scan with your phone to join. It becomes the remote and chat.</p>
-            <p className="party-host-members" data-testid="party-host-members">
+    <PartyScene art={art} className="party-tv party-host" testId="party-host">
+      <div className="party-split">
+        <div className="party-qr-box">{qr ? <img className="party-tv-qr" src={qr} alt="" width={360} height={360} data-testid="party-host-qr" /> : <div className="party-tv-qr" />}</div>
+        <div className="party-side">
+          <p className="party-eyebrow">Watch party</p>
+          {title && <PartyTitleMark t={title} art={art} />}
+          {view.code ? <p className="party-lead">Scan with your phone to join. It becomes the remote and chat.</p> : !err && <p className="party-lead">Starting the party…</p>}
+          <div className="party-people">
+            {others.map((n, i) => (
+              <span key={`${n}-${i}`} className="party-person">
+                <i aria-hidden="true">{n.slice(0, 1).toUpperCase()}</i>
+                {n}
+              </span>
+            ))}
+            <span className="party-people-text" data-testid="party-host-members">
               {others.length ? `With ${others.join(', ')}` : 'Just you so far'}
-            </p>
+            </span>
           </div>
         </div>
-      ) : (
-        !err && <p className="profiles-empty">Starting the party…</p>
+      </div>
+      {err && (
+        <p className="party-error" data-testid="party-host-error">
+          {err}
+        </p>
       )}
-      {err && <p className="pin-error" data-testid="party-host-error">{err}</p>}
-      <FocusSection focusKey="PARTY-host" className="profiles-foot" row>
+      <FocusSection focusKey="PARTY-host" className="party-actions" row>
         {view.code && (
-          <Focusable className="btn btn-pill" focusKey="PARTY-host-start" onEnter={() => nav(play, { replace: true })} testId="party-host-start">
-            Start watching
-          </Focusable>
+          <MetalPill>
+            <Focusable className="btn btn-capsule btn-play-wide" focusKey="PARTY-host-start" onEnter={() => nav(play, { replace: true })} testId="party-host-start">
+              <span className="play-main">
+                <Icon name="play" size={24} /> Start watching
+              </span>
+            </Focusable>
+          </MetalPill>
         )}
         <Focusable className="btn btn-pill" onEnter={cancel} testId="party-host-cancel">
           Cancel
         </Focusable>
       </FocusSection>
-    </div>
+    </PartyScene>
   );
 }
 

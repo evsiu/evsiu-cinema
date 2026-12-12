@@ -10,6 +10,7 @@ import { decodeInvite, encodeInvite, envelopeOk, ownerTag, PARTY, type PartyEnve
 import { admit, farewell, receive, welcome, type Peer, type RoomHost } from '../../relay/room';
 import { newRoomId, newRoomKey, newSenderId, type Sealer } from '../../web/src/party/crypto';
 import { PartyEngine, type PartyEvent, type PartyPlayer, type SocketLike } from '../../web/src/party/engine';
+import { ghostPlayer } from '../../web/src/party/ghost';
 
 // ---------------------------------------------------------------- deterministic randomness
 const rng = (seed: number) => () => {
@@ -147,6 +148,8 @@ interface Quirks {
   canRate?: boolean;
   /** its media clock runs this much fast (+) or slow (−): 0.002 = 7 s an hour */
   clockError?: number;
+  /** play does nothing yet: a TV still on its lobby (no player open) or still loading its picture */
+  ignoresPlay?: boolean;
 }
 class SimPlayer implements PartyPlayer {
   private base = 0;
@@ -181,7 +184,7 @@ class SimPlayer implements PartyPlayer {
     return this.isPlaying;
   }
   play() {
-    if (this.isPlaying) return;
+    if (this.isPlaying || this.q.ignoresPlay) return;
     this.advanceBase();
     this.isPlaying = true;
   }
@@ -202,6 +205,12 @@ class SimPlayer implements PartyPlayer {
   title() {
     return this.t;
   }
+}
+
+/** the phone remote's real stand-in player (web/src/party/ghost.ts) on this world's clock, with the test's extras */
+function remoteGhost(w: World, dev: Device): SimPlayer {
+  const g = ghostPlayer(dev.title ?? MOVIE, () => w.t + (dev.skew ?? 0));
+  return Object.assign(g, { speed: 1, seeks: 0, userSeek: (s: number) => g.seek(s) }) as unknown as SimPlayer;
 }
 
 /** sealing that takes a varying time (WebCrypto is async): back-to-back messages finish in either order. (The real
@@ -254,7 +263,8 @@ async function world(devices: Device[], seed = 7) {
   const invite: PartyInvite = { v: 1, r: 'wss://relay.test', i: room, k: key, t: MOVIE, h: 'Edison', x: w.t + PARTY.inviteMs };
   const people: Member[] = [];
   const join = async (dev: Device) => {
-    const player = new SimPlayer(w, dev.title ?? MOVIE, dev.quirks);
+    // a remote plays nothing: the app's own stand-in, which shows what the screens say
+    const player = dev.remote ? remoteGhost(w, dev) : new SimPlayer(w, dev.title ?? MOVIE, dev.quirks);
     const events: PartyEvent[] = [];
     const link = { ...(dev.link ?? { ms: 40, jitter: 30 }) };
     const engine = new PartyEngine({
@@ -490,6 +500,60 @@ describe('watch party sync across devices', () => {
       expect(m.engine.members.size).toBe(1);
     }
     expect(remote.events.some((e) => e.type === 'ended' && e.by === 'Edison')).toBe(true);
+  }, 30_000);
+
+  it("a phone remote's buttons and clock show what the TV really does, not what was pressed", async () => {
+    const tvDev: Device = { ...FIRE_TV, host: true, quirks: { ...FIRE_TV.quirks, ignoresPlay: true } };
+    const { w, people } = await world([tvDev, PHONE_REMOTE]);
+    const [tv, remote] = people;
+    // the TV can't play yet (its lobby, or its picture still loading): Play on the phone shows for a moment, then goes back
+    await press(w, remote, 'play');
+    expect(remote.player.playing()).toBe(true);
+    await w.advance(PARTY.confirmMs + 1500);
+    expect(tv.player.playing()).toBe(false);
+    expect(remote.player.playing(), 'the phone shows Play again: the film never started').toBe(false);
+    await w.advance(20_000);
+    expect(remote.player.pos(), 'the clock did not run on').toBeLessThan(1);
+    // now it plays: Play on the phone plays it, and the phone's clock is the TV's
+    (tv.player as unknown as { q: Quirks }).q.ignoresPlay = false;
+    await press(w, remote, 'play');
+    await w.advance(PARTY.confirmMs + 1500);
+    expect(tv.player.playing()).toBe(true);
+    expect(remote.player.playing()).toBe(true);
+    await w.advance(30_000);
+    expect(Math.abs(remote.player.pos() - tv.player.pos())).toBeLessThan(0.6);
+    // +10 while playing: it keeps playing, on the TV and on the phone
+    const before = tv.player.pos();
+    await press(w, remote, 'seek', remote.player.pos() + 10);
+    await w.advance(5000);
+    expect(tv.player.playing()).toBe(true);
+    expect(remote.player.playing()).toBe(true);
+    expect(tv.player.pos() - before).toBeGreaterThan(12);
+    // the TV runs dry: the phone shows it held, not a clock running on
+    tv.engine.localStall();
+    await w.advance(1500);
+    expect(remote.player.playing()).toBe(false);
+    tv.engine.localReady();
+    await w.advance(1500);
+    expect(remote.player.playing()).toBe(true);
+    // the TV goes quiet altogether (its connection died): the phone's clock stops running on after a while
+    const frozen = remote.player.pos();
+    tv.link.ms = 10_000_000;
+    await w.advance(60_000);
+    expect(remote.player.pos() - frozen).toBeLessThan(PARTY.tickMs * 3 / 1000);
+  }, 30_000);
+
+  it('Play and Pause from a phone reach the TV every time, pressed fast and in any order', async () => {
+    const { w, people } = await world([{ ...FIRE_TV, host: true }, PHONE_REMOTE]);
+    const [tv, remote] = people;
+    for (let i = 0; i < 30; i++) {
+      const want = i % 2 === 0;
+      await press(w, remote, want ? 'play' : 'pause');
+      await w.advance(400 + (i % 5) * 300);
+      await w.advance(PARTY.confirmMs + 1000);
+      expect(tv.player.playing(), `press ${i}: ${want ? 'play' : 'pause'}`).toBe(want);
+      expect(remote.player.playing(), `press ${i}: the phone shows it`).toBe(want);
+    }
   }, 30_000);
 
   it('a twelve-device party (the relay limit) converges after a seek, and a thirteenth is refused', async () => {

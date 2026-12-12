@@ -2475,9 +2475,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val ink = getColor(R.color.ink)
         val lines = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).also {
+            // top left, across from the party pill (top right): small glass notes in the corner, never over the middle of the picture
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).also {
                 it.marginStart = (40 * d).toInt()
-                it.bottomMargin = (190 * d).toInt()
+                it.topMargin = (28 * d).toInt()
             }
         }
         val pill = TextView(this).apply {
@@ -2561,15 +2562,15 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val d = resources.displayMetrics.density
         val ink = getColor(R.color.ink)
         for (l in partyFeed.visible(now)) {
+            // each note is its own small glass box, the same material as the party pill
             box.addView(TextView(this).apply {
                 text = if (l.sys) l.text else "${l.name}   ${l.text}"
                 setTextColor(ink)
-                textSize = 17f
-                alpha = if (l.sys) 0.72f else 1f
-                if (l.sys) setTypeface(typeface, Typeface.ITALIC)
+                textSize = 16f
                 maxWidth = (520 * d).toInt()
-                setShadowLayer(6 * d, 0f, 1 * d, 0x8C000000.toInt())
-                setPadding(0, (3 * d).toInt(), 0, (3 * d).toInt())
+                setBackgroundResource(R.drawable.glass_panel)
+                setPadding((16 * d).toInt(), (8 * d).toInt(), (16 * d).toInt(), (8 * d).toInt())
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = (8 * d).toInt() }
             })
         }
     }

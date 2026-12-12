@@ -5,6 +5,7 @@ import { partyHub, partyRelay } from '../party/session';
 import { useApp } from '../app/context';
 import { isTvClient } from '../art/loader';
 import { Focusable, FocusSection } from '../nav/spatial';
+import { PartyScene, PartyTitleMark, usePartyArt } from '../party/PartyScene';
 import '../styles/party.css';
 
 /**
@@ -19,6 +20,7 @@ export default function PartyJoinPage() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const inv: PartyInvite | null = code ? decodeInvite(code) : null;
+  const art = usePartyArt(inv?.t);
   // handed over by a phone (TV pairing): join straight away
   const qs = new URLSearchParams(loc.search);
   const go = qs.get('go') === '1';
@@ -112,41 +114,45 @@ export default function PartyJoinPage() {
   };
   const what = inv ? (inv.t.kind === 'show' && inv.t.season !== undefined ? `${inv.t.name}, S${inv.t.season} E${inv.t.episode}` : inv.t.name) : '';
   return (
-    <div className="profiles-page" data-testid="party-join">
-      <h1 className="profiles-title">Join the party</h1>
+    <PartyScene art={art} className="party-join" testId="party-join">
       {inv ? (
-        <p className="profiles-empty" data-testid="party-join-what">
-          {`${inv.h}’s party: ${what}`}
-        </p>
+        <>
+          <p className="party-eyebrow" data-testid="party-join-what">
+            {`${inv.h}’s watch party`}
+            <span className="party-sr">{`: ${what}`}</span>
+          </p>
+          <PartyTitleMark t={inv.t} art={art} />
+        </>
       ) : (
         <form className="party-join-form" onSubmit={(e) => e.preventDefault()}>
-          <p className="profiles-empty">{code ? 'This party link has expired or isn’t complete. Ask for a new one.' : 'Paste the party link you were sent.'}</p>
+          <p className="party-eyebrow">Join a watch party</p>
+          <p className="party-lead">{code ? 'This party link has expired or isn’t complete. Ask for a new one.' : 'Paste the party link you were sent.'}</p>
           <input value={code} onChange={(e) => setCode(e.target.value.trim())} aria-label="Party link" placeholder="https://…/together/join#evsiu-party-1…" data-testid="party-join-code" />
         </form>
       )}
       {relayOff && (
-        <p className="profiles-empty" data-testid="party-join-relay">
+        <p className="party-lead" data-testid="party-join-relay">
           {relay ? `This party uses a different relay (${relayHost(inv!.r)}) than your server. ` : 'Your server isn’t set up for watch parties yet. '}
           {profile?.isAdmin && api.setupSave ? 'You can switch your server to it; it restarts in a few seconds.' : 'Ask whoever runs your server to switch it to this party’s relay.'}
         </p>
       )}
       {inv && mine === 'tab' && (
-        <p className="profiles-empty" data-testid="party-join-mine">
+        <p className="party-lead" data-testid="party-join-mine">
           You’re already in this party.
         </p>
       )}
       {inv && mine === 'other' && (
-        <p className="profiles-empty" data-testid="party-join-mine">
+        <p className="party-lead" data-testid="party-join-mine">
           This party is open in another tab. Move it here to carry on in this one.
         </p>
       )}
       {inv && mine === 'own' && (
-        <p className="profiles-empty" data-testid="party-join-mine">
+        <p className="party-lead" data-testid="party-join-mine">
           {asRemote ? 'Your party: this screen becomes its remote and chat.' : 'This is your own party, playing on another screen. This one can be its chat and remote.'}
         </p>
       )}
-      {err && <p className="pin-error" data-testid="party-join-error">{err}</p>}
-      <FocusSection focusKey="PARTY-join" className="profiles-foot" row>
+      {err && <p className="party-error" data-testid="party-join-error">{err}</p>}
+      <FocusSection focusKey="PARTY-join" className="party-actions" row>
         {inv && relayOff && profile?.isAdmin && api.setupSave && (
           <Focusable className="btn btn-pill" onEnter={() => void useTheirRelay()} testId="party-join-userelay">
             {switching ? 'Restarting…' : 'Use this relay'}
@@ -184,6 +190,6 @@ export default function PartyJoinPage() {
           Not now
         </Focusable>
       </FocusSection>
-    </div>
+    </PartyScene>
   );
 }

@@ -18,6 +18,8 @@ export interface NativePartyEvent {
 
 /** how long a stall must last before the other homes are asked to wait (the web player uses the same) */
 const STALL_AFTER_MS = 1200;
+/** the TV reports where it is every 2 s while playing (core/Party.kt POS_EVERY_MS): the clock here runs on no further than this */
+const RUN_ON_MS = 3500;
 
 export function statusText(v: PartyView): string {
   if (v.status === 'off') return '';
@@ -87,15 +89,17 @@ export function attachNative(o: {
   };
   let title: PartyTitle = { kind: o.episodeId ? 'show' : 'movie', id: o.session.titleId, name: o.session.title };
   const player: PartyPlayer = {
-    pos: () => (mirror.playing ? mirror.pos + (now() - mirror.at) / 1000 : mirror.pos),
+    // (the TV tells where it is every 2 s while it plays: past RUN_ON_MS without word, the picture isn't moving, so neither is
+    // this clock: a TV still loading or stuck is never stated as further on than it is)
+    pos: () => (mirror.playing ? mirror.pos + Math.min(now() - mirror.at, RUN_ON_MS) / 1000 : mirror.pos),
     playing: () => mirror.playing,
+    // (always sent, even when this side thinks the TV is already there: the TV only acts on a change, and a press must never
+    // be lost because the two sides briefly disagreed)
     play: () => {
-      if (mirror.playing) return;
       set(player.pos(), true);
       send({ cmd: 'play' });
     },
     pause: () => {
-      if (!mirror.playing) return;
       set(player.pos(), false);
       send({ cmd: 'pause' });
     },

@@ -106,6 +106,8 @@ export const PARTY = {
   pausedSec: 0.25,
   /** the controller re-states position this often while playing */
   tickMs: 4000,
+  /** the time-keeper's answer to someone else's press: where its picture really is, this long after */
+  confirmMs: 1200,
   /** a member that waits for a slow one gives up after this */
   waitMs: 12_000,
   /** chat: characters per message, messages kept, one message per this many ms per sender */

@@ -265,3 +265,36 @@ export function PartyBubble({ onOpen }: { onOpen: () => void }) {
     </button>
   );
 }
+
+/** who paused / played / skipped: a small glass note in the picture's top-left corner for a few seconds (never a toast over
+ *  the middle of the picture). The newest three show; each fades on its own */
+export function PartyNotes() {
+  const [notes, setNotes] = useState<{ id: number; text: string }[]>([]);
+  const next = useRef(0);
+  useEffect(() => {
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const unsub = partyHub.subscribe((_v, e) => {
+      if (e?.type !== 'applied') return;
+      const id = ++next.current;
+      const text = `${e.by} ${e.what === 'pause' ? 'paused' : e.what === 'seek' ? 'skipped' : 'pressed play'}`;
+      setNotes((n) => [...n.filter((x) => x.text !== text), { id, text }].slice(-3));
+      const t = setTimeout(() => (timers.delete(t), setNotes((n) => n.filter((x) => x.id !== id))), NOTE_MS);
+      timers.add(t);
+    });
+    return () => {
+      unsub();
+      for (const t of timers) clearTimeout(t);
+    };
+  }, []);
+  if (!notes.length) return null;
+  return (
+    <div className="party-notes" aria-live="polite" data-testid="party-notes">
+      {notes.map((n) => (
+        <div key={n.id} className="party-note-box">
+          {n.text}
+        </div>
+      ))}
+    </div>
+  );
+}
+const NOTE_MS = 3500;
