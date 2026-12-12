@@ -27,7 +27,7 @@ import { API, prepareEventFrom, type FaultBody, type PrepareCancelResult, type P
 import { availabilityFromSeerr } from '../../../shared/availability';
 import { allowedForProfile, applyFilters, certLevel, isOnNas } from '../../../shared/filters';
 import { GENRES, genreById, jellyfinGenreNames } from '../../../shared/genres';
-import { dropDismissed, filterRowsForProfile, mergeDismissed, myListRow, pickHero, readyRow } from '../../../shared/rows';
+import { dropDismissed, filterRowsForProfile, mergeDismissed, myListRow, organizeRows, pickHero, readyRow } from '../../../shared/rows';
 import { upNextRow, withoutKnownShows } from '../../../shared/upnext';
 import { correctQuery } from '../../../shared/search/fuzzy';
 import { titleKey } from '../../../shared/search/text';
@@ -1080,7 +1080,8 @@ export class LiveCatalog {
     // hero titles whose trailer isn't known yet: looked up in the background (the next snapshot carries them)
     const unknown = merged.hero.filter((t) => !t.trailer && t.tmdbId);
     if (unknown.length) void Promise.all(unknown.map((t) => this.trailer(s, t.kind, t.id).catch(() => null)));
-    let value: HomeData = { hero: merged.hero, rows: filterRowsForProfile(rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution };
+    // the one Home order (shared/rows.ts organizeRows): every client gets it from here, the web app applies the same order again
+    let value: HomeData = { hero: merged.hero, rows: organizeRows(filterRowsForProfile(rows, s.profile.isKids ? s.profile : null)), attribution: merged.attribution };
     // round 8: Leaving Soon (Maintainerr) goes last
     if (extra) value = { ...value, rows: [...value.rows.filter((r) => r.id !== extra.id), extra] };
     // trailers already known (title pages, detail reads) on every row, not only the catalog rows — no upstream call
