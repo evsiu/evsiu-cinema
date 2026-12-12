@@ -121,7 +121,7 @@ export function LivePage() {
     setGroup(g === '★' ? '' : g);
   };
   return (
-    <div className="page live-page lv2" data-testid="live-page">
+    <div className={`page live-page lv2${tab === 'guide' ? ' lv-guide' : ''}`} data-testid="live-page">
       {/* the page's name is the top bar's Live tab: no big title, no legend line, no counts (11 Dec 2026 redesign, Edison: "too cluttered") */}
       <h1 className="sr-only">Live TV</h1>
       <div className="lv-ctl">

@@ -67,10 +67,10 @@
 .page.lv2 .gp.focused .gp-sub { color: rgba(255, 255, 255, 0.75); }
 .page.lv2 .gp.focused::before, .page.lv2 .gp.focused + .gp::before { display: none; }
 .lv2 .guide2-row.dead, .lv2 .guide2-ch.dead { opacity: 0.4; }
-/* the guide fills the rest of the screen: the page never scrolls on a TV or a desktop (the D-pad never moves the banner off the top) */
+/* the guide fills the rest of the screen: the Guide view never scrolls the page on a TV or a desktop (Channels and Recordings scroll as usual) */
 @media (min-width: 761px) {
   /* exactly one screen tall: the main area's bottom padding is taken back, or a focus move would scroll the page by that much */
-  .page.live-page.lv2 { display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; margin-bottom: calc(-1 * var(--main-pad-b, 4rem)); }
+  .page.live-page.lv2.lv-guide { display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; margin-bottom: calc(-1 * var(--main-pad-b, 4rem)); }
   .lv2 > * { flex: none; }
   .lv2 > .guide2 { flex: 1 1 auto; min-height: 14rem; display: flex; flex-direction: column; }
   .lv2 .guide2 .guide2-scroll { flex: 1 1 auto; height: auto; min-height: 0; }
