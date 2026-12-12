@@ -6,6 +6,7 @@ import type { QualityPath, SourceInfo } from './quality/path';
 import type { LineProfile } from './quality/smartstart';
 import type { PrewarmReason, PrewarmResult } from './prewarm';
 import type { IndexEntry } from './search/local-index';
+import type { Galaxy, GalaxyNode } from './galaxy/types';
 
 export type TitleKind = 'movie' | 'show';
 export interface RemoteDevice {
@@ -1429,6 +1430,10 @@ export interface CinemaSource {
   getMyList(): Promise<TitleSummary[]>;
   /** My List > Map: your titles as a graph and the picks it points at */
   getTasteMap(): Promise<TasteMapData>;
+  /** the Map's galaxy (every title with 10+ TMDB votes, shared/galaxy); null while it is first being built */
+  getGalaxy(): Promise<Galaxy | null>;
+  /** one galaxy title with its links (the focused dot) */
+  getGalaxyNode(key: number): Promise<GalaxyNode | null>;
   setMyList(title: TitleSummary, on: boolean): Promise<void>;
   rate(title: TitleSummary, rating: Rating | null): Promise<void>;
   removeFromContinue(titleId: string): Promise<void>;

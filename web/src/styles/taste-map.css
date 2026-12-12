@@ -16,7 +16,12 @@
 .tm-key span { display: inline-flex; align-items: center; gap: 6px; }
 .tm-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .tm-dot.solid { background: radial-gradient(circle at 35% 30%, #d9e6ff, #7aa7ff 50%, #2c4a86); }
-.tm-dot.clear { background: radial-gradient(circle, rgba(122,167,255,.12) 55%, rgba(122,167,255,.8) 100%); }
+.tm-dot.dim { width: 6px; height: 6px; margin: 0 2px; background: rgba(190,170,255,.55); box-shadow: 0 0 6px rgba(160,140,255,.6); }
+.tm-dotcard { padding-right: 44px; }
+.tm-dotcard img.tm-poster { object-fit: cover; }
+.tm-close { position: absolute; top: 6px; right: 8px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: inherit; font: 300 20px/30px Jost, system-ui, sans-serif; cursor: pointer; }
+.tm-close:hover { background: rgba(255,255,255,.16); }
+.tm-dot.clear { background: rgba(122,167,255,.12); box-shadow: inset 0 0 0 1.5px rgba(170,198,255,.95); }
 html.layout-tv .taste-map { height: calc(100vh - 248px); min-height: 240px; }
 html.layout-tv .tm-card { bottom: 18px; }
 @media (max-width: 640px) {
@@ -33,3 +38,17 @@ html.layout-tv .tm-card { bottom: 18px; }
 
 /* List / Map switch: the app's button-spacing rule (e2e/r16-spacing) wants 6 px between neighbouring buttons */
 .sg-seg.tm-views { gap: 6px; }
+
+/* ---- the Map tab (pages/MapPage.tsx): edge to edge behind the glass top bar, no box (Edison, 11 Dec: it clipped through the bar) ---- */
+.map-page { padding: 0; min-height: 100vh; }
+.map-page .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.map-page .taste-map { position: fixed; inset: 0; margin: 0; height: auto; min-height: 0; z-index: 0; background: #000; }
+html.layout-tv .map-page .taste-map { height: auto; min-height: 0; }
+.page.map-page .taste-map .tm-card { left: var(--gutter, 48px); bottom: 28px; }
+.map-page .tm-key { right: var(--gutter, 48px); top: auto; bottom: 34px; }
+html.layout-tv .page.map-page .taste-map .tm-card { bottom: 28px; }
+@media (max-width: 700px) {
+  .map-page .taste-map { margin: 0; height: auto; }
+  .page.map-page .taste-map .tm-card { left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 92px); }
+  .map-page .tm-key { right: 16px; top: calc(env(safe-area-inset-top, 0px) + 84px); bottom: auto; }
+}

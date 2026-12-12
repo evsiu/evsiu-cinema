@@ -16,7 +16,23 @@ import { analysisFor, cachedAnalysis } from '../fx/artPalette';
 import { contentPalette } from '../fx/loaderPalette';
 import { blurhashColor } from '../art/placeholder';
 import { isTvLayout } from '../app/layout';
-import { bubbleSprite as sprite, glowSprite as glow, hexToRgb, loadBubbleFx } from './tasteBubbles';
+import { bubbleSprite as sprite, glowSprite as glow, hexToRgb, loadBubbleFx, posterSprite } from './tasteBubbles';
+import { hueColor, placeInGalaxy } from './galaxyOverlay';
+import type { Galaxy, GalaxyNode } from '../../../shared/galaxy/types';
+import { useApp } from '../app/context';
+
+/** how many other titles a TV draws around yours */
+const TV_DOTS = 1500;
+const NO_NODES: TasteMapNode[] = [];
+
+/** a TV's still region glow: the six largest regions near you as soft radial gradients behind the canvas */
+function tvGlow(bg: { regions: { x: number; y: number; z: number; color: string }[] }): string {
+  return bg.regions
+    .filter((r) => Math.hypot(r.x, r.y, r.z) < 2.2)
+    .slice(0, 6)
+    .map((r) => `radial-gradient(circle at ${Math.round(50 + r.x * 32)}% ${Math.round(50 + r.y * 34)}%, ${r.color}2e 0, transparent 28%)`)
+    .join(', ') || 'none';
+}
 
 type Dir = 'up' | 'down' | 'left' | 'right';
 
@@ -84,13 +100,26 @@ function roleLine(n: TasteMapNode, data: TasteMapData, i: number): string {
   return from.length ? `Because you liked ${from.join(' and ')}` : 'Picked for you';
 }
 
-export function TasteMap({ data }: { data: TasteMapData }) {
+export function TasteMap({ data: raw, galaxy }: { data: TasteMapData; galaxy?: Galaxy | null }) {
   const nav = useNavigate();
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const colors = useNodeColors(data.nodes);
   // TVs keep the light 2D canvas (Fire TV: 16.8 ms p95 at 6x CPU vs 67 ms for three.js); ?map=3d forces the 3D engine
   const three = useMemo(() => !!Graph3D && hasWebGl2() && (!isTvLayout() || new URLSearchParams(location.search).get('map') === '3d'), []);
+  // in the galaxy: your titles sit where they are among all titles, in their taste region's colour, with the rest around them
+  // (desktop / phone draw every title; a TV the nearest 1,500)
+  const placed = useMemo(() => (galaxy ? placeInGalaxy(raw, galaxy, three ? Infinity : TV_DOTS) : null), [raw, galaxy, three]);
+  const data = placed?.data ?? raw;
+  const bgRef = useRef(placed?.bg);
+  bgRef.current = placed?.bg;
+  const sampled = useNodeColors(placed ? NO_NODES : data.nodes);
+  const colors = placed?.colors ?? sampled;
+  const [dot, setDot] = useState<{ i: number; node?: GalaxyNode | null } | null>(null);
+  const { source } = useApp();
+  const posters = useMemo(() => data.nodes.map((n) => { const raw = artRaw(n.title.poster); return raw ? sizedUrl(raw, 185) : undefined; }), [data]);
+  // a click / tap on the map selects what it hit (TasteGraph3D / the canvas handlers); the stage's own activation (it is a Focusable,
+  // whose click runs onEnter) must not also open the selected title: every click used to open the top pick (Edison, 11 Dec: "only opens Guardians")
+  const lastPointer = useRef(0);
   const still = useMemo(() => isTvLayout() || matchMedia('(prefers-reduced-motion: reduce)').matches, []);
   const g3 = useRef<Graph3DHandle | null>(null);
   const labelBox = useRef<HTMLDivElement>(null);
@@ -119,6 +148,26 @@ export function TasteMap({ data }: { data: TasteMapData }) {
   colorsRef.current = colors;
   useEffect(() => void (dirty.current = true), [colors, sel]);
   useEffect(() => void loadBubbleFx().then(() => void (dirty.current = true)), []);
+  // the focused title's poster for the 2D view (3D loads its own)
+  const posterCv = useRef<{ i: number; cv: HTMLCanvasElement } | null>(null);
+  useEffect(() => {
+    const url = posters[sel];
+    if (three || !url) return;
+    let live = true;
+    // wait until the selection rests, so moving across many bubbles doesn't fetch and decode a poster for each
+    const t = window.setTimeout(() => {
+      void posterSprite(url, colors[sel] ?? FALLBACK).then((cv) => {
+        if (live && cv) {
+          posterCv.current = { i: sel, cv };
+          dirty.current = true;
+        }
+      });
+    }, 180);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [sel, posters, colors, three]);
 
   // turn the selected bubble towards you
   useEffect(() => {
@@ -192,6 +241,45 @@ export function TasteMap({ data }: { data: TasteMapData }) {
       proj.current = out;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
+      const bg = bgRef.current;
+      if (bg) {
+        // the taste regions' faint glow, then every other title as a dim dot (one fill per hue bucket: 1,500 dots in 12 fills)
+        const P3 = (x0: number, y0: number, z0: number) => {
+          const x1 = x0 * cy + z0 * sy, z1 = -x0 * sy + z0 * cy;
+          const y2 = y0 * cp - z1 * sp, z2 = y0 * sp + z1 * cp;
+          const persp = 4 / Math.max(0.5, 4 - z2);
+          return [W / 2 + x1 * kx * persp, H / 2 + y2 * ky * persp, persp] as const;
+        };
+        // the regions' glow (desktop / phone: it turns with the map; a TV gets it as a still CSS backdrop instead,
+        // a canvas glow per frame cost its frame budget)
+        if (!tv) {
+          ctx.globalAlpha = 0.16;
+          for (const r of bg.regions.slice(0, 40)) {
+            const [x, y, k] = P3(r.x, r.y, r.z);
+            const rad = Math.min(400, Math.max(40, r.r * kx * k));
+            if (x < -rad || y < -rad || x > W + rad || y > H + rad) continue;
+            ctx.drawImage(glow(r.color), x - rad, y - rad, rad * 2, rad * 2);
+          }
+        }
+        ctx.globalAlpha = 0.5;
+        const dotR = Math.max(1, base * 0.09);
+        for (let b = 0; b < 12; b++) {
+          ctx.beginPath();
+          let any = false;
+          for (let k = bg.bucketStart[b]!; k < bg.bucketStart[b + 1]!; k++) {
+            const [x, y, pk] = P3(bg.pos[3 * k]!, bg.pos[3 * k + 1]!, bg.pos[3 * k + 2]!);
+            if (x < 0 || y < 0 || x > W || y > H) continue;
+            const r = dotR * bg.size[k]! * pk;
+            ctx.rect(x - r, y - r, r * 2, r * 2);
+            any = true;
+          }
+          if (!any) continue;
+          const [rr, gg, bb] = hueColor((b + 0.5) * 30, 0.7, 0.62);
+          ctx.fillStyle = `rgb(${Math.round(rr * 255)},${Math.round(gg * 255)},${Math.round(bb * 255)})`;
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
       const s = selRef.current;
       const mine = data.edges.filter((e) => e.a === s || e.b === s);
       const order = [...out].sort((a, b) => a.z - b.z);
@@ -204,7 +292,10 @@ export function TasteMap({ data }: { data: TasteMapData }) {
           // the bubble you're on glows in its own colour (no white ring: selections never get a white border)
           ctx.drawImage(glow(cols[p.i] ?? FALLBACK), p.x - p.r * 1.9, p.y - p.r * 1.9, p.r * 3.8, p.r * 3.8);
         }
-        ctx.drawImage(sprite(cols[p.i] ?? FALLBACK, n.role === 'seed'), p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
+        const pc = p.i === s && posterCv.current?.i === s ? posterCv.current.cv : null;
+        // the bubble you're on turns into its poster (2:3, a little larger)
+        if (pc) ctx.drawImage(pc, p.x - p.r * 0.87, p.y - p.r * 1.3, p.r * 1.73, p.r * 2.6);
+        else ctx.drawImage(sprite(cols[p.i] ?? FALLBACK, n.role === 'seed'), p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
       }
       ctx.globalAlpha = 1;
       // lines only for the bubble you're on, over the bubbles so a crowded corner never hides them
@@ -266,6 +357,7 @@ export function TasteMap({ data }: { data: TasteMapData }) {
     }
     if (best < 0) return false;
     cam.current.lastInput = performance.now();
+    setDot(null);
     setSel(best);
     return true;
   };
@@ -285,21 +377,28 @@ export function TasteMap({ data }: { data: TasteMapData }) {
   const open = (i: number) => { const n = data.nodes[i]; if (n) nav(titlePath(n.title)); };
 
   return (
-    <div className="taste-map" data-testid="taste-map" data-engine={three ? '3d' : '2d'}>
+    <div className="taste-map" data-testid="taste-map" data-engine={three ? '3d' : '2d'} style={!three && placed ? { backgroundImage: tvGlow(placed.bg) } : undefined}>
       <Focusable
         as="div"
         focusKey="MAP-canvas"
         className="tm-stage"
         label={node ? `${node.title.title}. ${roleLine(node, data, sel)}. Arrows move between titles, OK opens it.` : 'Map'}
         testId="taste-map-stage"
-        onEnter={() => open(sel)}
+        onEnter={() => { if (performance.now() - lastPointer.current > 700) open(sel); }}
         onArrow={(dir) => !pick(dir as Dir)}
       >
-        <div ref={wrap} className="tm-canvas-box">
+        <div ref={wrap} className="tm-canvas-box" onPointerDownCapture={() => void (lastPointer.current = performance.now())} onClickCapture={() => void (lastPointer.current = performance.now())}>
           {three && Graph3D ? (
             <Suspense fallback={null}>
-              <Graph3D data={data} colors={colors} sel={sel} still={still} handle={g3} onLabels={setLabels}
-                onSelect={(i) => { cam.current.lastInput = performance.now(); setSel(i); }} onOpen={open} />
+              <Graph3D data={data} colors={colors} posters={posters} sel={sel} still={still} handle={g3} onLabels={setLabels} bg={placed?.bg}
+                onPickDot={(k) => {
+                  const bg = placed?.bg;
+                  if (!bg || !galaxy) return;
+                  const i = bg.idx[k]!;
+                  setDot({ i });
+                  void source.getGalaxyNode(galaxy.keys[i]!).then((node) => setDot((d) => (d?.i === i ? { i, node } : d)));
+                }}
+                onSelect={(i) => { cam.current.lastInput = performance.now(); setDot(null); setSel(i); }} onOpen={open} />
               <div ref={labelBox} className="tm-labels" aria-hidden="true" />
             </Suspense>
           ) : (
@@ -350,7 +449,18 @@ export function TasteMap({ data }: { data: TasteMapData }) {
           )}
         </div>
       </Focusable>
-      {node && (
+      {dot && (
+        <div className="tm-card tm-dotcard" data-testid="taste-map-dot" onClick={() => dot.node?.titleId && nav(`/title/${dot.node.kind === 'tv' ? 'show' : 'movie'}/${encodeURIComponent(dot.node.titleId)}`)}>
+          {dot.node?.poster ? <img className="tm-poster" src={dot.node.poster} alt="" /> : <div className="tm-poster" />}
+          <div className="tm-text">
+            <div className="tm-title">{dot.node?.title ?? '…'}</div>
+            <div className="tm-sub">{[dot.node?.year || null, dot.node ? (dot.node.kind === 'tv' ? 'Series' : 'Film') : null, galaxy?.regions[galaxy.region[dot.i]!]?.name].filter(Boolean).join(' · ')}</div>
+            {!!dot.node?.links.length && <div className="tm-why">Near {dot.node.links.slice(0, 2).map((l) => l.title).join(' and ')}</div>}
+          </div>
+          <button type="button" className="tm-close" aria-label="Close" onClick={(e) => { e.stopPropagation(); setDot(null); }}>×</button>
+        </div>
+      )}
+      {node && !dot && (
         <div className="tm-card" data-testid="taste-map-card" onClick={() => open(sel)}>
           <Art image={node.title.poster} className="tm-poster" w={92} />
           <div className="tm-text">
@@ -363,6 +473,7 @@ export function TasteMap({ data }: { data: TasteMapData }) {
       <div className="tm-key" aria-hidden="true">
         <span><i className="tm-dot solid" />Yours</span>
         <span><i className="tm-dot clear" />For you</span>
+        {placed && <span><i className="tm-dot dim" />Every other title</span>}
       </div>
     </div>
   );

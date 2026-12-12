@@ -9,16 +9,14 @@ async function openMap(page: Page, layout = 'web') {
   await page.goto(`/profiles?mockSpeed=6&layout=${layout}`);
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
-  await page.goto('/mylist');
-  await page.getByTestId('mylist-view-map').click();
-  // List / Map are views of one page: no address of their own
-  await expect(page).toHaveURL(/\/mylist$/);
+  await page.getByTestId('tab-map').first().click();
+  await expect(page).toHaveURL(/\/map$/);
   await expect(page.getByTestId('taste-map')).toBeVisible();
 }
 
 const cardTitle = (page: Page) => page.locator('[data-testid="taste-map-card"] .tm-title').textContent();
 
-test('My List switches to the Map: bubbles, a card for the selected title, arrows move, OK opens it', async ({ page }) => {
+test('the Map tab: full screen, bubbles, a card for the selected title, arrows move, OK opens it', async ({ page }) => {
   await openMap(page);
   const map = page.getByTestId('taste-map');
   const canvas = map.locator('canvas').first();
@@ -50,12 +48,17 @@ test('My List switches to the Map: bubbles, a card for the selected title, arrow
   await expect(page).toHaveURL(/\/title\//);
   await expect(page.locator('h1, .title-logo, [data-testid="title-page"]').first()).toBeVisible();
   expect(now).toBeTruthy();
-  // Back returns to the Map (the view is remembered with the page, not in the address), then back to the list view
   await page.goBack();
-  await expect(page).toHaveURL(/\/mylist$/);
-  await expect(page.getByTestId('mylist-view-map')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('mylist-view-list').click();
-  await expect(page.getByTestId('mylist-view-list')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('taste-map')).toBeVisible();
+  // edge to edge: the map covers the whole window (the glass top bar floats over it), nothing boxed or clipped
+  const box = await page.getByTestId('taste-map').boundingBox();
+  const vp = page.viewportSize()!;
+  expect(box).toMatchObject({ x: 0, y: 0, width: vp.width, height: vp.height });
+  // a click on the map is a selection, never "open the selected title" (every click used to open the top pick)
+  const before = page.url();
+  await page.mouse.click(vp.width * 0.08, vp.height * 0.6);
+  await page.waitForTimeout(400);
+  expect(page.url()).toBe(before);
   expect(await page.locator('body').innerText()).not.toMatch(/\bNAS\b/);
 });
 
@@ -64,6 +67,9 @@ test('Map on a TV-class device: moving between bubbles keeps frames smooth (Fire
   const page = await ctx.newPage();
   await openMap(page, 'tv');
   await expect(page.getByTestId('taste-map')).toHaveAttribute('data-engine', '2d');
+  // let the app's one-off start-up work finish first (chunk prefetch at 2.5 s, Home's saved copy written when idle):
+  // it is not the Map's cost, and a person doesn't reach the Map within a second of the profile picker
+  await page.waitForTimeout(3500);
   await page.getByTestId('taste-map-stage').focus();
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });

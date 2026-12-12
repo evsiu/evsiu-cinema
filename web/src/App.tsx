@@ -9,6 +9,7 @@ import { PageBackdrop } from './components/PageBackdrop';
 import { TilePreviewLayer, warmPreviewPlayer } from './components/Preview';
 import { sidebar } from './nav/sidebar';
 import { Spinner, Toasts } from './components/ui';
+import { PageBoundary } from './components/PageBoundary';
 import { reauth } from './app/reauth';
 import { SubtileHost } from './components/SubtileHost';
 import { FocusBeam } from './fx/Libs';
@@ -63,6 +64,7 @@ const loadPerson = () => import('./pages/Person');
 const loadMisc = () => import('./pages/misc');
 const loadService = () => import('./pages/Service');
 const loadBrand = () => import('./pages/Brand');
+const MapPage = route(() => import('./pages/MapPage'), 'MapPage');
 const PlayerPage = route(loadPlayer, 'default');
 const SearchPage = route(loadSearch, 'default');
 const PartyJoinPage = route(() => import('./pages/PartyJoin'), 'default');
@@ -112,6 +114,7 @@ registerChunk('/theme', ThemePage.preload);
 registerChunk('/settings', SettingsPage.preload);
 registerChunk('/live', LivePage.preload);
 registerChunk('/mylist', MyListPage.preload);
+registerChunk('/map', MapPage.preload);
 registerChunk('/sports', SportsPage.preload);
 registerChunk('/browse', BrowsePage.preload);
 registerChunk('/genre/', GenrePage.preload);
@@ -138,7 +141,7 @@ export function prefetchChunks(): void {
 // remembers where each page was left and restores it on Back / a tab return (nav/restore.ts); before the router makes its first navigation
 installPositionMemory({ exists: doesFocusableExist, focus: (k) => setFocus(k), current: getCurrentFocusKey, setRestoring });
 
-const TOP_LEVEL = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/downloads', '/search'];
+const TOP_LEVEL = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/map', '/downloads', '/search'];
 
 function useHashRouter(): boolean {
   return import.meta.env.VITE_DEMO === '1' || import.meta.env.VITE_ROUTER === 'hash' || (typeof location !== 'undefined' && location.protocol === 'file:');
@@ -257,6 +260,7 @@ function Shell() {
       {!bare && <TilePreviewLayer />}
       <div className="sidebar-scrim" aria-hidden="true" onClick={() => sidebar.close()} />
       <main className="main" id="main">
+        <PageBoundary route={loc.pathname}>
         <Suspense fallback={<Spinner overlay />}>
           <Routes>
             <Route path="/profiles" element={<ProfilesPage />} />
@@ -283,6 +287,7 @@ function Shell() {
             <Route path="/live" element={<LivePage />} />
             <Route path="/live/:tab" element={<LiveTabRedirect />} />
             <Route path="/mylist" element={<MyListPage />} />
+            <Route path="/map" element={<MapPage />} />
             <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/search" element={<SearchPage />} />
             <Route path="/theme/:id" element={<ThemePage />} />
@@ -305,6 +310,7 @@ function Shell() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
+        </PageBoundary>
       </main>
       <PlayDockHost />
       <VoiceBridge />

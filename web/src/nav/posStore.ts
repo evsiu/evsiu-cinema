@@ -97,7 +97,7 @@ export function validSnapshot(s: unknown): s is PosSnapshot {
 export const emptySnapshot = (path: string, at: number): PosSnapshot => ({ at, path, y: 0, scrollers: {}, focus: null, ui: {} });
 
 /** the routes that are tabs (top bar / phone bar): coming back to one with a tab press restores it like switching apps */
-export const TAB_ROOTS = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/downloads', '/search'];
+export const TAB_ROOTS = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/map', '/downloads', '/search'];
 
 export function isTabRoot(path: string): boolean {
   return TAB_ROOTS.includes(path);

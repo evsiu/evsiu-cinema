@@ -38,7 +38,9 @@ export function bubbleSprite(color: string, solid: boolean): HTMLCanvasElement {
   const cv = document.createElement('canvas');
   cv.width = cv.height = SPRITE;
   const x = cv.getContext('2d')!;
-  const alpha = solid ? 1 : 0.42;
+  // yours: the loader's bubble at full strength; a pick: the same bubble faint inside a crisp ring of its colour, so the two read
+  // apart by shape and not only by brightness (Edison, 11 Dec: the faded dots were too hard to tell from the solid ones)
+  const alpha = solid ? 1 : 0.2;
   if (bubbleRenderer === undefined) {
     bubbleCanvas = document.createElement('canvas');
     try {
@@ -58,6 +60,15 @@ export function bubbleSprite(color: string, solid: boolean): HTMLCanvasElement {
     x.beginPath();
     x.arc(SPRITE / 2, SPRITE / 2, SPRITE / 2 - 2, 0, Math.PI * 2);
     x.fill();
+  }
+  if (!solid) {
+    const c = hexToRgb(color);
+    x.globalAlpha = 1;
+    x.strokeStyle = rgba(mix(c, [255, 255, 255], 0.3), 0.95);
+    x.lineWidth = SPRITE * 0.055;
+    x.beginPath();
+    x.arc(SPRITE / 2, SPRITE / 2, SPRITE * 0.42, 0, Math.PI * 2);
+    x.stroke();
   }
   cv.dataset.look = fxMod ? 'fx' : 'flat';
   if (sprites.size > 400) sprites.delete(sprites.keys().next().value as string);
@@ -82,3 +93,50 @@ export function glowSprite(color: string): HTMLCanvasElement {
   return cv;
 }
 
+
+const posters = new Map<string, Promise<HTMLCanvasElement | null>>();
+/** the focused title's poster as a sprite: rounded corners and a thin rim in its colour (the node turns into its poster) */
+export function posterSprite(url: string, color: string): Promise<HTMLCanvasElement | null> {
+  const key = `${url}|${color}`;
+  let p = posters.get(key);
+  if (p) return p;
+  p = new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.decoding = 'async';
+    // decode off the main thread first: drawing an undecoded image decodes it synchronously (a dropped frame on a TV)
+    img.onload = () => void (img.decode ? img.decode().catch(() => undefined) : Promise.resolve()).then(() => {
+      const W = 160, H = 240, r = 14, b = 4;
+      const cv = document.createElement('canvas');
+      cv.width = W;
+      cv.height = H;
+      const x = cv.getContext('2d')!;
+      const round = (i: number) => {
+        x.beginPath();
+        x.moveTo(r + i, i);
+        x.arcTo(W - i, i, W - i, H - i, r);
+        x.arcTo(W - i, H - i, i, H - i, r);
+        x.arcTo(i, H - i, i, i, r);
+        x.arcTo(i, i, W - i, i, r);
+        x.closePath();
+      };
+      round(0);
+      x.fillStyle = rgba(mix(hexToRgb(color), [255, 255, 255], 0.25), 1);
+      x.fill();
+      x.save();
+      round(b);
+      x.clip();
+      // cover: fill the frame, crop the overflow
+      const k = Math.max((W - 2 * b) / img.naturalWidth, (H - 2 * b) / img.naturalHeight);
+      const w = img.naturalWidth * k, h = img.naturalHeight * k;
+      x.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+      x.restore();
+      resolve(cv);
+    });
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+  if (posters.size > 60) posters.delete(posters.keys().next().value as string);
+  posters.set(key, p);
+  return p;
+}

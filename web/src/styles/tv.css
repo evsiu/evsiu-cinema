@@ -5,7 +5,8 @@ html.layout-tv .phone-search { display: none !important; }
    moves down, so every page that offsets itself with calc(var(--tab-h) + ...) clears the bar exactly as before */
 html.layout-tv { --tab-h: 6.3rem; }
 html.layout-tv .tabbar-wrap { padding-top: 3.4rem; }
-html.layout-tv .tab { font-size: 1.4rem; padding: 0.6rem 1.3rem; }
+/* 9 tabs (Map, 11 Dec) fit the 960 px wide TV viewport at the 22 px label floor: tighter side padding, not a smaller font */
+html.layout-tv .tab { font-size: 1.4rem; padding: 0.6rem 0.5rem; }
 html.layout-tv .brand-word { font-size: 1.5rem; }
 html.layout-tv .brand-seal { width: 2.8rem; height: 2.8rem; }
 html.layout-tv .icon-btn { width: 3.2rem; height: 3.2rem; }
