@@ -391,3 +391,8 @@ html body .settings-page.settings-calm .cantget-row.is-available .setting-val { 
   html body .settings-page.settings-calm .cantget-section .stat-tiles { flex-wrap: wrap; }
   html body .settings-page.settings-calm .cantget-section .stat-tile { flex: 1 1 calc(50% - 0.5rem); }
 }
+/* a long reason ("Not listed · posted elsewhere") never runs into the title on a narrow phone: both may wrap, the reason keeps right */
+html body .settings-page.settings-calm .cantget-row .setting-label > span { overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  html body .settings-page.settings-calm .cantget-row .setting-val { white-space: normal; text-align: right; max-width: 46%; flex: 0 1 auto; }
+}
