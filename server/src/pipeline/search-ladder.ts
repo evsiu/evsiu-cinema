@@ -206,6 +206,9 @@ export class NotFoundBook {
 
   note(key: string, rungs: string[]): NotFoundRecord {
     const prev = this.m.get(key);
+    // a retry that only saw part of the list (no arr interactive search: 12 Dec 2026, Clayface's second run) does not forget that copies from
+    // known low-quality groups were skipped, while it is still a takedown
+    if (prev?.rungs.includes(LQ_SKIPPED_RUNG) && rungs.includes('taken-down') && !rungs.includes(LQ_SKIPPED_RUNG)) rungs = [...rungs, LQ_SKIPPED_RUNG];
     const rec: NotFoundRecord = { key, since: prev?.since ?? this.now(), lastTry: this.now(), tries: (prev?.tries ?? 0) + 1, rungs };
     this.m.set(key, rec);
     if (this.m.size > 300) this.m.delete(this.m.keys().next().value as string);

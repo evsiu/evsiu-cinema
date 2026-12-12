@@ -122,8 +122,24 @@ function capture(): PosSnapshot | null {
   return { at: Date.now(), path: rec.path, y, scrollers, focus: rec.focus, ui: { ...rec.ui } };
 }
 
+/** the page on screen is being left but the new visit has not committed yet: a cross-fade holds the location change until the new
+ *  page is ready (nav/pageFade.ts, up to ~0.4 s). A capture in that window recorded the old page again, after its exact capture at
+ *  pushState, and after a profile switch had just cleared the store (Profiles sets the profile, then replaces the URL: the reset ran
+ *  while the old page was still current, and a late capture of /profiles made the store 3 entries, r43 "another profile starts clean"). */
+let leaving = 0;
+const LEAVING_MAX_MS = 2000;
+
+/** App's history: a location change is deferred (cross-fade); nothing more is captured of the page being left */
+export function positionsLeaving(): void {
+  clearTimeout(timer);
+  timer = 0;
+  leaving = performance.now();
+}
+
 function flush(): void {
   timer = 0;
+  if (leaving && performance.now() - leaving < LEAVING_MAX_MS) return;
+  leaving = 0;
   const snap = capture();
   if (!snap) return;
   const prev = store.get(histKey(cur.key));
@@ -247,6 +263,7 @@ export function commitRoute(locKey: string): boolean {
   const prev = cur;
   cur = rec;
   target = rec;
+  leaving = 0;
   // the page replaced its own URL (search text, a filter) while it was being restored: the same visit goes on
   if (run && run.rec === prev && prev.path === rec.path && rec.snap === prev.snap) {
     run.rec = rec;
@@ -415,6 +432,8 @@ export function rememberedUi<T extends UiVal>(name: string, init: T): T {
 
 /** forget every stored position (another profile signed in); the visit on screen keeps working */
 export function resetPositions(): void {
+  clearTimeout(timer);
+  timer = 0;
   store.clear();
   for (const k of [...recs.keys()]) if (recs.get(k) !== cur && recs.get(k) !== target) recs.delete(k);
   dirtyPersist = true;

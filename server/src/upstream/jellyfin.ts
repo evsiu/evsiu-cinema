@@ -494,6 +494,41 @@ export class JellyfinAdapter {
     return null;
   }
 
+  /**
+   * Every file in the Sports libraries (replays Sportarr imported, or files put there by hand), with the latest play by ANY Jellyfin user
+   * (server key, read per user): what the janitor and Manage storage need. Sportarr's placeholders for future events (Virtual) are left out.
+   */
+  async sportsReplayFiles(): Promise<{ id: string; path: string; name: string; league: string; created: number | null; lastPlayed: number | null }[]> {
+    const libs = await this.sportsLibraries();
+    if (!libs.length) return [];
+    const users = await this.listUsers();
+    const by = new Map<string, { id: string; path: string; name: string; league: string; created: number | null; lastPlayed: number | null }>();
+    const t = (s?: string | null) => {
+      const v = s ? Date.parse(s) : NaN;
+      return Number.isFinite(v) && v > 0 ? v : null;
+    };
+    for (const u of users) {
+      if (!u.Id) continue;
+      for (const parentId of libs) {
+        const items = (await getLibraryApi(this.serverApi()).getItems({ userId: u.Id, parentId, recursive: true, includeItemTypes: [BaseItemKind.Episode, BaseItemKind.Movie, BaseItemKind.Video], fields: [ItemFields.Path, ItemFields.DateCreated], enableUserData: true, limit: 5000 })).data.Items ?? [];
+        for (const it of items) {
+          if (!it.Id || !it.Path || it.LocationType === 'Virtual') continue;
+          const played = t(it.UserData?.LastPlayedDate);
+          const prev = by.get(it.Id);
+          if (prev) prev.lastPlayed = Math.max(prev.lastPlayed ?? 0, played ?? 0) || null;
+          else by.set(it.Id, { id: it.Id, path: it.Path, name: it.Name ?? '', league: it.SeriesName ?? 'Sports', created: t(it.DateCreated), lastPlayed: played });
+        }
+      }
+    }
+    return [...by.values()];
+  }
+
+  /** item ids that any Jellyfin session is playing (or paused on) now, server key */
+  async playingItemIds(): Promise<Set<string>> {
+    const s = (await getSessionApi(this.serverApi()).getSessions({ activeWithinSeconds: 960 })).data;
+    return new Set(s.map((x) => x.NowPlayingItem?.Id).filter((x): x is string => !!x));
+  }
+
   private sportsLibCache: { at: number; ids: string[] } | null = null;
   /**
    * Libraries that hold real sports (Sportarr's imports): a library named like "Sports" or whose folder path contains
