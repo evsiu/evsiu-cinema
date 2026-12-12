@@ -218,12 +218,44 @@ export interface WatchDeps {
   /** an item finished and the arr was kicked */
   onKicked?: (info: { nzoId: string; category: string; kicked: ('sonarr' | 'radarr')[]; pathMs: number; visible: boolean }) => void;
   log?: (msg: string, d?: Record<string, unknown>) => void;
+  /** the arr no longer lists the download: imported. `ms` = from AltMount's completion to that moment (a slow import shows in the audit) */
+  onImported?: (info: { nzoId: string; arr: 'sonarr' | 'radarr'; ms: number }) => void;
   /**
-   * read the head of the finished video once, right away (default: the largest video file in the folder, ALTMOUNT_PREWARM_MB, 48 MB).
+   * read the finished video ahead of its readers, in two phases (see PrewarmPhase and prewarmPlan; the largest video file in the folder).
    * Jellyfin's first look at a new film (ffprobe) then reads warm cache instead of cold Usenet articles: Killers of the Flower Moon took
    * 8.5 s from Radarr's import to Jellyfin listing it (10 Dec), most of it the probe of a cold 4K file.
    */
-  prewarm?: (dir: string) => Promise<void>;
+  prewarm?: (dir: string, phase: PrewarmPhase) => Promise<void>;
+  /** the 'full' prewarm waits for the arr's import (or this long after the kick, default 20 s) */
+  fullPrewarmAfterMs?: number;
+}
+
+/**
+ * 'import': only the bytes the arr's own import reads (Radarr/Sonarr ffprobe every NEW file, whatever "Analyse video files" says: about
+ * the first 50 MB and the MKV's tail). 'full': the long head Jellyfin's probe reads, started once the arr has imported.
+ *
+ * Why two phases (Spirited Away, 11 Dec 2026): the file was complete on AltMount at 23:33:08 but Radarr only accepted it at 23:33:43. Its
+ * ffprobe read of bytes 32-96 MB waited on one Usenet article that got no answer for 10 s, twice, while our own 768 MB head warm (six
+ * readers at once) and AltMount's 907-article import health check ran on the same connections. Other films that day took 8-13 s for this
+ * step. Nothing waits on the long head until the arr has imported, so it now starts after the import instead of racing it.
+ */
+export type PrewarmPhase = 'import' | 'full';
+
+/**
+ * how much to read in each phase. 'import': ALTMOUNT_PREWARM_IMPORT_MB (64: Radarr's ffprobe probes 50 MB) two pieces at a time plus the
+ * tail; 'full': ALTMOUNT_PREWARM_MB (768) ALTMOUNT_PREWARM_PAR (6) at a time, no tail (phase 1 read it). While somebody streams, only a
+ * 48 MB import read and no full phase (their stream comes first). null = nothing to read.
+ */
+export function prewarmPlan(phase: PrewarmPhase, streaming: boolean, env: NodeJS.ProcessEnv = process.env): { mb: number; tailMb: number; par: number } | null {
+  const num = (v: string | undefined, d: number): number => {
+    const n = Number(v);
+    return v !== undefined && v.trim() !== '' && Number.isFinite(n) && n >= 0 ? n : d;
+  };
+  const tailMb = num(env.ALTMOUNT_PREWARM_TAIL_MB, 16);
+  if (phase === 'import') return streaming ? { mb: 48, tailMb, par: 1 } : { mb: num(env.ALTMOUNT_PREWARM_IMPORT_MB, 64), tailMb, par: 2 };
+  if (streaming) return null;
+  const mb = num(env.ALTMOUNT_PREWARM_MB, 768);
+  return mb > 0 ? { mb, tailMb: 0, par: num(env.ALTMOUNT_PREWARM_PAR, 6) } : null;
 }
 
 const VIDEO_EXT = /\.(mkv|mp4|m4v|ts|m2ts|avi|mov|webm)$/i;
@@ -391,8 +423,8 @@ export class AltMountWatcher {
         await new Promise((res) => setTimeout(res, 200));
       }
     }
-    // warm the head of the new file while the arr imports it: Jellyfin probes it moments later
-    if (raw && visible && this.deps.prewarm) void this.deps.prewarm(this.mapPath(raw)).catch(() => undefined);
+    // warm what the arr's import reads now; the long head for Jellyfin's probe only once the arr has imported (see PrewarmPhase)
+    if (raw && visible && this.deps.prewarm) this.prewarmPhased(this.mapPath(raw), sl.nzo_id);
     const cat = String(sl.category ?? '').toLowerCase();
     const arrs = this.deps.arrs();
     const targets: ('sonarr' | 'radarr')[] = /tv|sonarr|series|show/.test(cat) ? ['sonarr'] : /movie|radarr|film/.test(cat) ? ['radarr'] : ['sonarr', 'radarr'];
@@ -413,6 +445,31 @@ export class AltMountWatcher {
     if (sl.nzo_id) for (const k of kicked) void this.follow(k, sl.nzo_id);
   }
 
+  private imported = new Map<string, () => void>();
+  /** phase 'import' right away; phase 'full' after that AND the arr's import (or fullPrewarmAfterMs, when nothing reports the import) */
+  private prewarmPhased(dir: string, nzoId?: string): void {
+    const warm = this.deps.prewarm!;
+    const first = warm(dir, 'import').catch(() => undefined);
+    const key = (nzoId ?? '').toLowerCase();
+    const waitMs = this.deps.fullPrewarmAfterMs ?? 20_000;
+    const gate = new Promise<void>((res) => {
+      let t: ReturnType<typeof setTimeout> | undefined;
+      const done = (): void => {
+        if (t) clearTimeout(t);
+        if (key && this.imported.get(key) === done) this.imported.delete(key);
+        res();
+      };
+      t = setTimeout(done, waitMs);
+      (t as { unref?: () => void }).unref?.();
+      if (key) this.imported.set(key, done);
+    });
+    void Promise.all([first, gate]).then(() => warm(dir, 'full')).catch(() => undefined);
+  }
+  /** the arr has imported this download (or dropped it): the full prewarm may start */
+  private markImported(nzoId: string): void {
+    this.imported.get(nzoId.toLowerCase())?.();
+  }
+
   /**
    * Watch the arr's queue for this download until it is imported; while it still waits (importPending / importBlocked, i.e.
    * the first try failed), kick again on a short backoff instead of leaving it to the arr's once-a-minute monitor.
@@ -424,6 +481,7 @@ export class AltMountWatcher {
     if (!delays.length || this.following.has(key)) return;
     this.following.add(key);
     const id = nzoId.toLowerCase();
+    const t0 = (this.deps.now ?? Date.now)();
     try {
       for (const ms of delays) {
         await new Promise((res) => setTimeout(res, ms).unref?.());
@@ -434,7 +492,12 @@ export class AltMountWatcher {
         ).catch(() => undefined);
         if (!q) continue;
         const rows = (q.records ?? []).filter((r) => String(r.downloadId ?? '').toLowerCase() === id);
-        if (!rows.length) { this.counters.rekickImported++; return; } // imported (or removed): done
+        if (!rows.length) { // imported (or removed): done
+          this.counters.rekickImported++;
+          this.markImported(nzoId);
+          this.deps.onImported?.({ nzoId, arr: k, ms: (this.deps.now ?? Date.now)() - t0 });
+          return;
+        }
         const waiting = rows.some((r) => /^import(pending|blocked)$/i.test(String(r.trackedDownloadState ?? '')));
         if (!waiting) continue; // still downloading on AltMount's side, or importing right now
         await arrCall(this.deps.fetchImpl, e, 'POST', '/api/v3/command', {}, { name: 'RefreshMonitoredDownloads' }, 8_000)

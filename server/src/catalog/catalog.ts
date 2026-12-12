@@ -82,7 +82,7 @@ import { DeadReleaseMemory, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFr
 import { GrabFollower, followConfigFromEnv } from '../pipeline/grab-follow';
 import { NotFoundBook, ladderConfigFromEnv } from '../pipeline/search-ladder';
 import { AltMountQueue } from '../pipeline/altmount-queue';
-import { AltMountWatcher, StageMachine, prewarmHead, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from '../arr/arr-events';
+import { AltMountWatcher, StageMachine, prewarmHead, prewarmPlan, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from '../arr/arr-events';
 import { envNumber } from '../envparse';
 import { ReleaseLedger, ledgerConfigFromEnv } from '../pipeline/release-ledger';
 import { arrCall } from '../arr/arrhttp';
@@ -466,7 +466,7 @@ export class LiveCatalog {
     {
       const wc = altMountWatchConfigFromEnv();
       // the big parallel head read (Jellyfin's probe reads hundreds of MB) yields to a play in progress: then only the first 48 MB
-      if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), prewarm: (dir) => (this.anyStreaming() ? prewarmHead(dir, 48, envNumber(process.env.ALTMOUNT_PREWARM_TAIL_MB, 16)) : prewarmHead(dir, envNumber(process.env.ALTMOUNT_PREWARM_MB, 768), envNumber(process.env.ALTMOUNT_PREWARM_TAIL_MB, 16), envNumber(process.env.ALTMOUNT_PREWARM_PAR, 6))).then(() => undefined), onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
+      if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), prewarm: (dir, phase) => { const p = prewarmPlan(phase, this.anyStreaming(), process.env); return p ? prewarmHead(dir, p.mb, p.tailMb, p.par).then(() => undefined) : Promise.resolve(); }, fullPrewarmAfterMs: envNumber(process.env.ALTMOUNT_PREWARM_FULL_AFTER_SEC, 20) * 1000, onImported: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.imported', target: i.nzoId, ok: i.ms <= 20_000, detail: { arr: i.arr, ms: i.ms } }); }, onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
     }
     this.altQueue = AltMountQueue.fromEnv(process.env, fetchImpl);
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
@@ -3024,6 +3024,14 @@ export class LiveCatalog {
     return { handled: true };
   }
 
+  /** an episode's air date from Seerr's season page: the date, null = listed without one (not announced), undefined = unknown (fail open) */
+  private async episodeAirDate(s: Session, tmdb: number, season: number, episode: number): Promise<string | null | undefined> {
+    const sd = await this.cs?.season(tmdb, season, s.seerrUserId).catch(() => undefined);
+    const e = sd?.episodes?.find((x) => x.episodeNumber === episode);
+    if (!e) return undefined;
+    return e.airDate ? String(e.airDate) : null;
+  }
+
   /**
    * Resolve-ahead for what a person is about to play (title opened / Play focused / next episode / continue watching / My list): search and
    * verify a release on the provider, remember it in memory, grab NOTHING and write nothing to Seerr / Sonarr / Radarr. Play then grabs the
@@ -3052,6 +3060,11 @@ export class LiveCatalog {
     const seriesId = idx.get(`tv:${ep.tmdb}`);
     if (seriesId && (await this.jf.episodeBySE(s.token, s.userId, seriesId, ep.season, ep.episode).catch(() => undefined))?.Id) return skip('already in the library');
     if (await this.prefilter.knownLocal('sonarr', `tmdb:${ep.tmdb}`, ep.season, ep.episode)) return skip('the release that played before is stored here');
+    // an episode that has not aired has no copy anywhere: 11 Dec 2026 the next-episode resolve asked for Percy Jackson S03E07 every 10 min
+    // from 00:09 to 08:07 UTC (it aired 17:00), each time spending indexer queries the resolve share then lacked for real plays
+    const air = await this.episodeAirDate(s, ep.tmdb, ep.season, ep.episode);
+    if (air === null) return skip('no air date yet');
+    if (air !== undefined && Date.parse(air) > Date.now()) return skip('not aired yet');
     const tvdb = await this.tvdbFor(s, ep.tmdb);
     if (!tvdb) return skip('no TheTVDB id');
     // the show's names: an ID search must come back as this show's episode, not another show's SxxEyy

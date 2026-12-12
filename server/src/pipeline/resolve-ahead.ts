@@ -31,6 +31,11 @@ export interface ResolveConfig {
    */
   freshBgMs: number;
   failCooldownMs: number;
+  /**
+   * background reasons back off on repeated failures: failCooldownMs, then twice that, and so on up to this (RESOLVE_FAIL_BACKOFF_MAX_MIN,
+   * default 360). A person opening the title keeps the flat failCooldownMs
+   */
+  failBackoffMaxMs: number;
   maxInflight: number;
   /** candidates kept per item */
   keep: number;
@@ -45,6 +50,7 @@ export function resolveConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Reso
     freshMs: envNumber(env.RESOLVE_FRESH_MIN, 20, 0) * 60_000,
     freshBgMs: envNumber(env.RESOLVE_FRESH_BG_MIN, 120, 0) * 60_000,
     failCooldownMs: envNumber(env.RESOLVE_FAIL_COOLDOWN_MIN, 10, 0) * 60_000,
+    failBackoffMaxMs: envNumber(env.RESOLVE_FAIL_BACKOFF_MAX_MIN, 360, 0) * 60_000,
     maxInflight: envNumber(env.RESOLVE_MAX_INFLIGHT, 2, 0),
     keep: envNumber(env.RESOLVE_KEEP, 4, 0),
   };
@@ -81,6 +87,8 @@ interface Resolved {
 export class ResolveAhead {
   private done = new Map<string, Resolved>();
   private failed = new Map<string, number>();
+  /** failures in a row per item (reset by a success): the background backoff */
+  private failRun = new Map<string, number>();
   private inflight = new Map<string, Promise<ResolveOutcome>>();
   private perProfile = new Map<string, number[]>();
   counters = { requests: 0, resolved: 0, cached: 0, none: 0, rateLimited: 0, used: 0, skipped: 0, budgetDenied: 0 };
@@ -132,7 +140,7 @@ export class ResolveAhead {
     const have = this.done.get(req.key);
     // a background ask may lean on any answer up to freshBgMs old; a person opening the title wants one from the last freshMs
     if (have && t - have.at < (isBg(req.reason) ? this.ttl({ bg: true }) : this.cfg.freshMs)) { this.counters.cached++; return { action: 'cached', pick: pickOf(have.cands[0]!) }; }
-    if (t - (this.failed.get(req.key) ?? 0) < this.cfg.failCooldownMs) return skip('looked recently, nothing healthy');
+    if (t - (this.failed.get(req.key) ?? 0) < this.cooldown(req)) return skip('looked recently, nothing healthy');
     const running = this.inflight.get(req.key);
     if (running) return running;
     if (this.inflight.size >= this.cfg.maxInflight) return skip('busy');
@@ -180,6 +188,7 @@ export class ResolveAhead {
       if (!first) return this.none(req, sel.allDead ? 'every candidate is gone from the provider' : 'nothing verified', t0);
       const keep = [first, ...cands.filter((c) => c !== first && !dead(c))].slice(0, this.cfg.keep);
       this.done.set(req.key, { at: this.now(), cands: keep, bg: isBg(req.reason) });
+      this.failRun.delete(req.key);
       if (this.done.size > 200) this.done.delete(this.done.keys().next().value as string);
       this.counters.resolved++;
       const ms = this.now() - t0;
@@ -190,8 +199,18 @@ export class ResolveAhead {
     }
   }
 
+  /** how long after a failure the item is not looked up again: flat for a person's own ask, doubling per failure for background asks */
+  private cooldown(req: ResolveRequest): number {
+    const base = this.cfg.failCooldownMs;
+    if (!isBg(req.reason)) return base;
+    const n = Math.max(1, this.failRun.get(req.key) ?? 1);
+    return Math.max(base, Math.min(this.cfg.failBackoffMaxMs ?? base, base * 2 ** Math.min(20, n - 1)));
+  }
+
   private none(req: ResolveRequest, why: string, t0: number): ResolveOutcome {
     this.failed.set(req.key, this.now());
+    this.failRun.set(req.key, (this.failRun.get(req.key) ?? 0) + 1);
+    if (this.failRun.size > 500) this.failRun.delete(this.failRun.keys().next().value as string);
     if (this.failed.size > 500) this.failed.delete(this.failed.keys().next().value as string);
     this.counters.none++;
     this.d.audit?.add({ actor: req.profile, actorName: 'Resolve-ahead', action: 'resolve.ahead', target: req.label, ok: false, detail: { reason: req.reason, why } });
@@ -225,6 +244,7 @@ export class ResolveAhead {
   forget(key: string): void {
     this.done.delete(key);
     this.failed.delete(key);
+    this.failRun.delete(key);
   }
 
   summary(): Record<string, unknown> {
