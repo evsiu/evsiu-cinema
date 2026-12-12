@@ -21,7 +21,7 @@
 .tm-dotcard img.tm-poster { object-fit: cover; }
 .tm-close { position: absolute; top: 6px; right: 8px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: inherit; font: 300 20px/30px Jost, system-ui, sans-serif; cursor: pointer; }
 .tm-close:hover { background: rgba(255,255,255,.16); }
-.tm-dot.clear { background: rgba(122,167,255,.12); box-shadow: inset 0 0 0 1.5px rgba(170,198,255,.95); }
+.tm-dot.clear { background: radial-gradient(circle at 35% 30%, #d9e6ff, #7aa7ff 50%, #2c4a86); opacity: .42; }
 html.layout-tv .taste-map { height: calc(100vh - 248px); min-height: 240px; }
 html.layout-tv .tm-card { bottom: 18px; }
 @media (max-width: 640px) {
@@ -53,4 +53,19 @@ html.layout-tv .page.map-page .taste-map .tm-card { bottom: 28px; }
   .map-page .taste-map { margin: 0; height: auto; }
   .page.map-page .taste-map .tm-card { left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 92px); }
   .map-page .tm-key { right: 16px; top: calc(env(safe-area-inset-top, 0px) + 84px); bottom: auto; }
+}
+
+/* Based on (Everything / Watched / My List) and kind (Films & Shows / Films / Shows): two glass segment rows under the top bar,
+   over the map's top fade (above it, so the fade never dims them) */
+.map-page .tm-filters { position: fixed; left: var(--gutter, 48px); top: calc(var(--tab-h, 64px) + 1.6rem); z-index: 3; display: flex; flex-wrap: wrap; gap: 10px 14px; pointer-events: none; }
+.map-page .tm-filters > * { pointer-events: auto; }
+.map-page .tm-filters .sg-seg { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; }
+.map-page .tm-filters .seg { display: inline-flex; align-items: center; border: 0; background: transparent; color: inherit; font: inherit; font-size: .9rem; padding: .4rem 1rem; border-radius: 999px; white-space: nowrap; cursor: pointer; }
+.map-page .tm-filters .seg.on, html.kbd .map-page .tm-filters .seg.on[data-focused='true']:not(.is-focused) { background: rgba(255,255,255,.92); background-image: none; color: #0b0b0f; font-weight: 500; box-shadow: none; }
+@media (max-width: 720px) {
+  /* the phone's top row is the brand + buttons (tab-h 0, the tabs sit at the bottom): the filters go under it */
+  .map-page .tm-filters { left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 76px); gap: 8px; }
+  .map-page .tm-filters .sg-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .map-page .tm-filters .seg { padding: .35rem .8rem; font-size: .84rem; }
+  .map-page .tm-key { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 200px); }
 }

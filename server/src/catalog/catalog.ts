@@ -2,8 +2,8 @@
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
 import { LandingScan } from '../pipeline/landing-scan';
 import type { TrackEdit } from '../playback/fmp4';
-import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit } from '../../../shared/catalog/related';
-import { buildTasteMap, pickSeeds, whyLabel, type TasteSeed } from '../../../shared/catalog/taste-map';
+import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit, type RelatedWhy } from '../../../shared/catalog/related';
+import { basisSeeds, buildTasteMap, pickSeeds, whyLabel, type TasteSeed } from '../../../shared/catalog/taste-map';
 import { parseKey } from '../../../shared/ledger';
 import { BRANDS } from '../../../shared/catalog/brands';
 import { dayKey, localDay, seasonalNow } from '../../../shared/catalog/collections';
@@ -68,7 +68,7 @@ import { libraryView, pageFromLegacy } from '../../../shared/search/page';
 import { Wikidata } from '../upstream/wikidata';
 import { TmdbClient } from '../upstream/tmdb';
 import { THEMES, themesInSeason } from '../../../shared/search/themes';
-import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../../shared/types';
+import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList, MapBasis } from '../../../shared/types';
 import { Reach, STEADY_DAILY } from './reach';
 import { GalaxyService } from './galaxy';
 import { TmdbLogos } from '../images/logos';
@@ -1773,22 +1773,41 @@ export class LiveCatalog {
    * profile's very first map is ever waited for; Home starts that one in the background); a first build that takes longer
    * than `waitMs` answers ready: false and the client asks again. Every pick is available to play and allowed for the profile.
    */
-  async tasteMap(s: Session, waitMs = 8000): Promise<TasteMapData> {
-    const p = this.cache.get(`tastemap:v2:${s.userId}`, 30 * 60_000, () => this.buildTasteMapFor(s));
+  async tasteMap(s: Session, waitMs = 8000, basis: MapBasis = 'all'): Promise<TasteMapData> {
+    // 'all' keeps the plain key: Home's "Picked for you" reads that map
+    const key = basis === 'all' ? `tastemap:v3:${s.userId}` : `tastemap:v3:${s.userId}:${basis}`;
+    const p = this.cache.get(key, 30 * 60_000, () => this.buildTasteMapFor(s, basis));
     const empty: TasteMapData = { nodes: [], edges: [], ready: false };
     return withTimeout(p.catch(() => ({ ...empty, ready: true })), waitMs, empty);
+  }
+
+  /** the galaxy's real neighbours of a map title ('movie:<tmdb>' / 'tv:<tmdb>'), as map reasons; none until the galaxy is built */
+  private galaxyLinks(): ((key: string) => { key: string; w: number; why: RelatedWhy }[]) | undefined {
+    const g = this.galaxy;
+    if (!g || g.status().state === 'off') return undefined;
+    return (key) => {
+      const [kind, id] = key.split(':');
+      const node = g.node(Number(id) * 2 + (kind === 'tv' ? 1 : 0));
+      if (!node) return [];
+      const out: { key: string; w: number; why: RelatedWhy }[] = [];
+      for (const l of node.links) {
+        const why: RelatedWhy | null = l.why === 'franchise' ? { kind: 'franchise' } : l.why === 'fans' ? { kind: 'fans' } : l.why === 'people' ? { kind: 'people' } : l.why === 'keyword' ? (l.label ? { kind: 'keyword', keyword: l.label } : null) : { kind: 'genre' };
+        if (why) out.push({ key: `${l.key % 2 ? 'tv' : 'movie'}:${Math.floor(l.key / 2)}`, w: l.w, why });
+      }
+      return out;
+    };
   }
 
   private tasteKicks = new Map<string, number>();
   /** My List was opened: have the profile's map ready (or current) by the time its Map switch is pressed */
   primeTasteMap(s: Session): void {
-    const hit = this.cache.peek<TasteMapData>(`tastemap:v2:${s.userId}`);
+    const hit = this.cache.peek<TasteMapData>(`tastemap:v3:${s.userId}`);
     if (hit && Date.now() - hit.at < 30 * 60_000) return;
     setTimeout(() => void this.tasteMap(this.sessions.get(s.id) ?? s, 0).catch(() => undefined), 1500).unref?.();
   }
   /** Home's "Picked for you": the map's best picks, only when a map is already built (Home never waits for one) */
   private pickedForYou(s: Session): Row | null {
-    const hit = this.cache.peek<TasteMapData>(`tastemap:v2:${s.userId}`);
+    const hit = this.cache.peek<TasteMapData>(`tastemap:v3:${s.userId}`);
     if (!hit || Date.now() - hit.at > 30 * 60_000) {
       // build (or refresh) it in the background a little later, never competing with the Home answer itself, at most once per 30 min
       // per profile: so the map is ready before My List › Map is opened, and the copy kept across restarts stays current
@@ -1840,9 +1859,12 @@ export class LiveCatalog {
     return { seeds, exclude, known };
   }
 
-  private async buildTasteMapFor(s: Session): Promise<TasteMapData> {
+  private async buildTasteMapFor(s: Session, basis: MapBasis = 'all'): Promise<TasteMapData> {
     const now = Date.now();
-    const { seeds: all, exclude, known } = await this.tasteSeeds(s, now);
+    const got = await this.tasteSeeds(s, now);
+    // every title of yours stays excluded from picks whatever the basis (a watched film is never recommended back)
+    const { exclude, known } = got;
+    const all = basisSeeds(got.seeds, basis);
     if (!this.cs) return { nodes: [], edges: [], ready: true };
     const idx = await this.tmdbIndex().catch(() => null);
     // the seeds' own tiles: My List already has them; a played title is drawn from its (cached) detail
@@ -1862,6 +1884,7 @@ export class LiveCatalog {
       related.set(sd.key, await this.relatedHits(sd.kind, sd.tmdbId, s.seerrUserId).catch(() => []));
     });
     // a generous first cut, then only what can be played and what the profile may see; the map is rebuilt without the rest
+    const linksOf = this.galaxyLinks();
     let map = buildTasteMap({ seeds, related, exclude, now, maxPicks: 70 });
     const pickNodes = map.nodes.filter((n) => n.role === 'pick');
     const mapped = await this.mapSeerr(pickNodes.map((n) => n.data!), s);
@@ -1871,7 +1894,7 @@ export class LiveCatalog {
     // the rebuild may only pick what the first cut checked: "every title gets a pick" (PR 214) reaches further down each
     // title's list than the first cut did, and an unchecked pick had no title (12 Dec: the app crashed to a black screen on it)
     const checked = new Map([...related].map(([k, hits]) => [k, hits.filter((h) => pickTitle.has(h.c.key) || seedTitle.has(h.c.key))]));
-    map = buildTasteMap({ seeds, related: checked, exclude, now });
+    map = buildTasteMap({ seeds, related: checked, exclude, now, linksOf });
     return taggedMap(map, (key) => seedTitle.get(key) ?? pickTitle.get(key));
   }
 

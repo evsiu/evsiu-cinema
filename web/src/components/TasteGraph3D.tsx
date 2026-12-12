@@ -8,6 +8,7 @@ import { AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Point
 import type { Backdrop } from './galaxyOverlay';
 import type { TasteMapData } from '../../../shared/types';
 import { bubbleSprite, glowSprite, loadBubbleFx, posterSprite } from './tasteBubbles';
+import { bubblesOn, FLOW_MS, flowsFor, formationEnd, formationPlan, formed, involved, popScale } from './tasteFlow';
 
 /** world units: the server's unit sphere scaled up so three.js's default camera distances fit */
 const R = 120;
@@ -133,8 +134,13 @@ function makeGraph(el: HTMLElement, data: TasteMapData, posters: (string | undef
   };
   const nodes: GNode[] = data.nodes.map((n, i) => ({ id: i, fx: n.pos[0] * R, fy: -n.pos[1] * R, fz: n.pos[2] * R }));
   const links: GLink[] = data.edges.map((e) => ({ source: e.a, target: e.b, w: e.w, why: e.why }));
-  const size = (i: number) => 9 + 7 * (data.nodes[i]?.score ?? 0.5);
+  // every title is the same size (Edison, 12 Dec): yours and picks differ by how see-through they are, nothing else
+  const size = (_i: number) => 13;
   let sel = -1;
+  const touches = (L: GLink) => {
+    const a = typeof L.source === 'object' ? L.source.id : L.source, b = typeof L.target === 'object' ? L.target.id : L.target;
+    return a === sel || b === sel;
+  };
   // the latest colours: a sprite made later (3d-force-graph builds objects on its first tick) starts with its bubble, never blank
   let cur: string[] = [];
   const bubbleOf = (i: number) => {
@@ -158,13 +164,10 @@ function makeGraph(el: HTMLElement, data: TasteMapData, posters: (string | undef
       sp.scale.set(size(i), size(i), 1);
       return sp;
     })
-    .linkVisibility((l: object) => {
-      const L = l as GLink;
-      const a = typeof L.source === 'object' ? L.source.id : L.source, b = typeof L.target === 'object' ? L.target.id : L.target;
-      return a === sel || b === sel;
-    })
-    .linkColor(() => 'rgba(255,255,255,0.55)')
-    .linkWidth((l: object) => 0.25 + 0.6 * (l as GLink).w)
+    // every link is drawn (a real node graph, Edison 12 Dec); the selected title's own links stand out
+    .linkVisibility(true)
+    .linkColor((l: object) => (touches(l as GLink) ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.2)'))
+    .linkWidth((l: object) => (touches(l as GLink) ? 0.5 + 0.8 * (l as GLink).w : 0.25 + 0.35 * (l as GLink).w))
     .linkResolution(4)
     .onNodeClick((n: object) => click((n as GNode).id))
     .onNodeHover((n: object | null) => void (el.style.cursor = n ? 'pointer' : 'grab'))
@@ -190,11 +193,15 @@ function makeGraph(el: HTMLElement, data: TasteMapData, posters: (string | undef
   const glowObj = new Sprite(new SpriteMaterial({ transparent: true, depthWrite: false }));
   const paint = (colors: string[], s: number) => {
     cur = colors;
+    // while a title's story is told (its flows), the titles outside it step back
+    const story = involved(data, s);
+    const telling = !still && flowsFor(data, s).length > 0;
     nodes.forEach((_n, i) => {
       const o = objOf(i);
       if (!o) return;
       const m = o.material as SpriteMaterial;
       m.map = bubbleOf(i);
+      m.opacity = telling && !story.has(i) ? 0.45 : 1;
       m.needsUpdate = true;
       const k = size(i) * (i === s ? 1.45 : 1);
       o.scale.set(k, k, 1);
@@ -231,7 +238,9 @@ function makeGraph(el: HTMLElement, data: TasteMapData, posters: (string | undef
   };
   const select = (s: number, colors: string[], instant = false) => {
     sel = s;
-    fg.linkVisibility(fg.linkVisibility());
+    selAt = performance.now();
+    // re-read colour and width for the new selection
+    fg.linkColor(fg.linkColor()).linkWidth(fg.linkWidth());
     paint(colors, s);
     // fly so the selected title sits in front, a little way off, looking at it
     const n = nodes[s];
@@ -242,9 +251,73 @@ function makeGraph(el: HTMLElement, data: TasteMapData, posters: (string | undef
       wake(still ? 700 : 1000);
     }
   };
+  // how picks form: bubbles in a source title's colour travel each link into the title it formed (tasteFlow.ts); when the Map opens
+  // the picks pop into being one after another, each fed by its titles' bubbles. A pool of sprites, moved once a frame.
+  const plan = still ? new Map<number, number>() : formationPlan(data);
+  const openAt = performance.now();
+  const endForm = formationEnd(plan);
+  let selAt = performance.now();
+  const pool: Sprite[] = [];
+  const bubble = (k: number) => {
+    let sp = pool[k];
+    if (!sp) {
+      sp = new Sprite(new SpriteMaterial({ transparent: true, depthWrite: false, opacity: 0.95 }));
+      pool[k] = sp;
+      fg.scene().add(sp);
+    }
+    return sp;
+  };
+  const place = (k: number, from: number, to: number, p: number, r: number) => {
+    const a = nodes[from], b = nodes[to];
+    if (!a || !b) return k;
+    const sp = bubble(k);
+    const m = sp.material as SpriteMaterial;
+    const tx = texOf(bubbleSprite(cur[from] ?? '#7aa7ff', true), `${cur[from] ?? '#7aa7ff'}|true|${bubbleSprite(cur[from] ?? '#7aa7ff', true).dataset.look ?? ''}`);
+    if (m.map !== tx) {
+      m.map = tx;
+      m.needsUpdate = true;
+    }
+    sp.position.set(a.fx + (b.fx - a.fx) * p, a.fy + (b.fy - a.fy) * p, a.fz + (b.fz - a.fz) * p);
+    sp.scale.set(r, r, 1);
+    sp.visible = r > 0.2;
+    return k + 1;
+  };
+  let raf = 0;
+  const tick = () => {
+    raf = requestAnimationFrame(tick);
+    if (still) return;
+    const now = performance.now();
+    const t = now - openAt;
+    if (t < endForm + 100) {
+      nodes.forEach((_n, i) => {
+        const o = objOf(i);
+        if (!o || !plan.has(i)) return;
+        const k = size(i) * (i === sel ? 1.45 : 1) * popScale(formed(plan, i, t));
+        if (!(i === sel && o.scale.y !== o.scale.x)) o.scale.set(k, k, 1);
+      });
+    }
+    let used = 0;
+    flowsFor(data, sel).forEach((f, k) => {
+      for (const q of bubblesOn(now - selAt, k, 3)) used = place(used, f.from, f.to, q.p, (3.2 + 2.8 * f.w) * q.s);
+    });
+    if (t < endForm) {
+      const D = FLOW_MS * 0.6;
+      for (const [i, at] of plan) {
+        if (t < at - D || t > at + 60) continue;
+        const q = Math.max(0, Math.min(1, (t - (at - D)) / D));
+        const p = q < 0.5 ? 2 * q * q : 1 - (-2 * q + 2) ** 2 / 2;
+        const s = Math.sin(Math.PI * Math.min(1, q * 1.1)) ** 0.7;
+        for (const e of data.edges.filter((x) => x.b === i).sort((x, y) => y.w - x.w).slice(0, 3)) used = place(used, e.a, i, p, (2 + 2 * e.w) * s);
+      }
+    }
+    for (let k = used; k < pool.length; k++) pool[k]!.visible = false;
+  };
+  raf = requestAnimationFrame(tick);
   return {
     fg, nodes, paint, select,
     dispose: () => {
+      cancelAnimationFrame(raf);
+      for (const sp of pool) (sp.material as SpriteMaterial).dispose();
       clearTimeout(sleep);
       fg.pauseAnimation();
       fg._destructor();

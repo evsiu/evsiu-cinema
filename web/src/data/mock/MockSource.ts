@@ -31,14 +31,14 @@ import {
   type ServicePage, type Settings, type SportsEvent, type Season, type TitleDetail, type TitleKind, type TitleSummary, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
   type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
   type ClearMediaView, type JanitorRunView, type JanitorStatus, type ManageDeleteView, type ManageView,
-  type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo, type TasteMapData,
+  type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo, type TasteMapData, type MapBasis,
 } from '../../../../shared/types';
 import { MockAdmin, CodedError } from './admin';
 import { mockFollow, mockQuiet } from './quiet';
 import { buildGuide, KIDS_CHANNELS, MockDvr } from './livetv';
 import { linkSportsToGuide, programIndexAt } from '../../../../shared/live/guide';
 import { protectedTitles } from '../../../../shared/protect';
-import { buildTasteMap, whyLabel, type TasteSeed } from '../../../../shared/catalog/taste-map';
+import { basisSeeds, buildTasteMap, whyLabel, type TasteSeed } from '../../../../shared/catalog/taste-map';
 import type { Galaxy, GalaxyNode } from '../../../../shared/galaxy/types';
 import type { RelatedHit } from '../../../../shared/catalog/related';
 import { janitorPlan, type JanitorMovieInput, type JanitorPlan, type JanitorSeriesInput } from '../../../../shared/janitor-policy';
@@ -939,7 +939,7 @@ export class MockSource implements CinemaSource {
   }
 
   /** My List > Map in the demo: the same map builder as the server, fed by genre / franchise overlap of the demo catalogue */
-  async getTasteMap(): Promise<TasteMapData> {
+  async getTasteMap(basis: MapBasis = 'all'): Promise<TasteMapData> {
     await this.lat(120, 320);
     const all = [...this.catalog.values()].filter(this.allowed);
     const num = new Map(all.map((t, i) => [t.id, i + 1]));
@@ -958,8 +958,9 @@ export class MockSource implements CinemaSource {
     for (const id of this.st.played) add(get(id), 'finished');
     for (const r of Object.values(this.st.resume)) add(get(r.titleId), 'watching', Date.parse(r.lastPlayed) || undefined);
     for (const id of this.st.myList) add(get(id), exclude.has(key(get(id) ?? ({ id } as TitleSummary))) ? 'favourite' : 'list');
+    const used = basisSeeds(seeds, basis);
     const related = new Map<string, RelatedHit[]>();
-    for (const sd of seeds) {
+    for (const sd of used) {
       const t = byKey.get(sd.key)!;
       related.set(sd.key, similarTitles(t, all.filter((c) => mk(c) === sd.kind), 16).map((c, i) => ({
         c: { key: key(c), kind: mk(c), tmdbId: num.get(c.id)!, title: c.title, hasPoster: true },
@@ -967,7 +968,13 @@ export class MockSource implements CinemaSource {
         why: c.collection && c.collection === t.collection ? { kind: 'franchise' } : { kind: 'genre' },
       })));
     }
-    const map = buildTasteMap({ seeds, related, exclude, now });
+    // the demo's neighbours of any title (the live server reads the galaxy's links): its closest demo titles by genre / franchise
+    const linksOf = (k: string) => {
+      const t = byKey.get(k);
+      if (!t) return [];
+      return similarTitles(t, all, 6).map((c, i) => ({ key: key(c), w: 1 / (1 + i / 3), why: c.collection && c.collection === t.collection ? { kind: 'franchise' as const } : { kind: 'genre' as const } }));
+    };
+    const map = buildTasteMap({ seeds: used, related, exclude, now, linksOf });
     return {
       ready: true,
       nodes: map.nodes.map((n) => ({ title: this.withUser(byKey.get(n.key)!), role: n.role, signal: n.signal, score: n.score, pos: n.pos })),

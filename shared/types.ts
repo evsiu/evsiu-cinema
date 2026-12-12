@@ -1439,7 +1439,8 @@ export interface CinemaSource {
 
   getMyList(): Promise<TitleSummary[]>;
   /** My List > Map: your titles as a graph and the picks it points at */
-  getTasteMap(): Promise<TasteMapData>;
+  /** basis: which of yours the map grows from (default everything) */
+  getTasteMap(basis?: MapBasis): Promise<TasteMapData>;
   /** the Map's galaxy (every title with 10+ TMDB votes, shared/galaxy); null while it is first being built */
   getGalaxy(): Promise<Galaxy | null>;
   /** one galaxy title with its links (the focused dot) */
@@ -1614,6 +1615,8 @@ export interface TasteMapEdge {
   /** the real shared fact behind the line ("Same director", "Heist", "Fans also loved") */
   why: string;
 }
+/** what the Map grows from: everything of yours, only what you watched, or only My List (with favourites) */
+export type MapBasis = 'all' | 'watched' | 'list';
 export interface TasteMapData {
   nodes: TasteMapNode[];
   edges: TasteMapEdge[];

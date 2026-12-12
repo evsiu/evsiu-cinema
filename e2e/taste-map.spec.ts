@@ -90,3 +90,45 @@ test('Map on a TV-class device: moving between bubbles keeps frames smooth (Fire
   expect(p95).toBeLessThan(50);
   await ctx.close();
 });
+
+test('the Map is always a night sky: a day-theme profile still gets light top-bar labels there, and its theme back after', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/profiles?mockSpeed=6&layout=web');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/profiles?mockSpeed=6&layout=web');
+  await page.getByTestId('profile-edison').click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  await page.goto('/settings');
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  for (let i = 0; i < 3 && (await theme()) !== 'day'; i++) await page.getByTestId('setting-theme').click();
+  expect(await theme()).toBe('day');
+  await page.getByTestId('tab-map').first().click();
+  await expect(page.getByTestId('taste-map')).toBeVisible();
+  expect(await theme()).toBe('night');
+  const ink = await page.locator('.tabbar .tab:not(.active)').first().evaluate((e) => getComputedStyle(e).color);
+  expect(ink).toMatch(/^rgba?\(255, 255, 255/);
+  await page.getByTestId('tab-home').first().click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  expect(await theme()).toBe('day');
+});
+
+test('Map filters: based on Watched / My List rebuilds the map from those, Films / Shows keeps one kind, both remembered on Back', async ({ page }) => {
+  await openMap(page);
+  const card = page.locator('[data-testid="taste-map-card"] .tm-sub');
+  await page.getByTestId('map-kind-show').click();
+  await expect(page.getByTestId('map-kind-show')).toHaveAttribute('aria-pressed', 'true');
+  await expect(card).toContainText('Series');
+  await page.getByTestId('map-kind-movie').click();
+  await expect(card).toContainText('Film');
+  await page.getByTestId('map-basis-watched').click();
+  await expect(page.getByTestId('map-basis-watched')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('taste-map').or(page.getByTestId('taste-map-empty'))).toBeVisible();
+  await page.getByTestId('map-basis-list').click();
+  await expect(page.getByTestId('taste-map')).toBeVisible();
+  await page.getByTestId('taste-map-card').click();
+  await expect(page).toHaveURL(/\/title\//);
+  await page.goBack();
+  await expect(page.getByTestId('map-basis-list')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('map-kind-movie')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/\/map$/);
+});

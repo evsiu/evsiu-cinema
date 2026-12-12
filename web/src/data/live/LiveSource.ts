@@ -25,7 +25,7 @@ import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsI
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type {
   AdminProfile, TrailerRef, PreviewStatus, YouTubeVideoStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, ClearMediaView, ManageView, ManageDeleteView, BreakSpanView, BreakSummaryView, RecordingsData, RedeemInput, RemoteCommand,
-  RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether, TasteMapData,
+  RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether, TasteMapData, MapBasis,
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
 import { PARTIAL } from '../pages';
@@ -645,8 +645,8 @@ export class LiveSource implements CinemaSource {
   getMyList(): Promise<TitleSummary[]> {
     return this.call(API.myList);
   }
-  getTasteMap(): Promise<TasteMapData> {
-    return this.call(API.tasteMap);
+  getTasteMap(basis: MapBasis = 'all'): Promise<TasteMapData> {
+    return this.call(basis === 'all' ? API.tasteMap : API.tasteMapFor(basis));
   }
   async getGalaxy(): Promise<Galaxy | null> {
     // binary, cached a day by the browser and revalidated by ETag (one shared file, rebuilt weekly)

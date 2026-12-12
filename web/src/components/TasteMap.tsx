@@ -19,6 +19,7 @@ import { blurhashColor } from '../art/placeholder';
 import { isTvLayout } from '../app/layout';
 import { bubbleSprite as sprite, glowSprite as glow, hexToRgb, loadBubbleFx, posterSprite } from './tasteBubbles';
 import { hueColor, placeInGalaxy } from './galaxyOverlay';
+import { bubblesOn, FLOW_MS, flowsFor, formationEnd, formationPlan, formed, involved, popScale } from './tasteFlow';
 import type { Galaxy, GalaxyNode } from '../../../shared/galaxy/types';
 import { useApp } from '../app/context';
 
@@ -148,6 +149,9 @@ export function TasteMap({ data: raw, galaxy }: { data: TasteMapData; galaxy?: G
   const colorsRef = useRef(colors);
   colorsRef.current = colors;
   useEffect(() => void (dirty.current = true), [colors, sel]);
+  // when the selection last changed: its bubbles flow for a few rounds, then the map rests (nothing drawn while nothing moves)
+  const selAt = useRef(performance.now());
+  useEffect(() => void (selAt.current = performance.now()), [sel]);
   useEffect(() => void loadBubbleFx().then(() => void (dirty.current = true)), []);
   // the focused title's poster for the 2D view (3D loads its own)
   const posterCv = useRef<{ i: number; cv: HTMLCanvasElement } | null>(null);
@@ -206,6 +210,10 @@ export function TasteMap({ data: raw, galaxy }: { data: TasteMapData; galaxy?: G
     ro?.observe(box);
     let raf = 0;
     let last = performance.now();
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const openAt = performance.now();
+    const plan = reduce ? new Map<number, number>() : formationPlan(data);
+    const endForm = formationEnd(plan) + 200;
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       const dt = Math.min(64, now - last);
@@ -223,11 +231,15 @@ export function TasteMap({ data: raw, galaxy }: { data: TasteMapData; galaxy?: G
         c.targetYaw = c.yaw;
         dirty.current = true;
       }
-      if (!dirty.current) return;
+      const t = now - openAt;
+      // the opening formation, then the selected title's flows (a TV runs them 3 rounds and rests; elsewhere they keep flowing)
+      const flowing = (!reduce && t < endForm) || (!reduce && flowsFor(data, selRef.current).length > 0 && (!still || now - selAt.current < FLOW_MS * 3));
+      if (!dirty.current && !flowing) return;
       dirty.current = false;
-      draw();
+      draw(now);
     };
-    const draw = () => {
+    const draw = (now = performance.now()) => {
+      const t = now - openAt;
       const c = cam.current;
       const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
       const kx = Math.min(W * 0.42, H * 0.95) * c.zoom, ky = H * 0.42 * c.zoom;
@@ -237,7 +249,7 @@ export function TasteMap({ data: raw, galaxy }: { data: TasteMapData; galaxy?: G
         const x1 = x0 * cy + z0 * sy, z1 = -x0 * sy + z0 * cy;
         const y2 = y0 * cp - z1 * sp, z2 = y0 * sp + z1 * cp;
         const persp = 4 / (4 - z2);
-        return { x: W / 2 + x1 * kx * persp, y: H / 2 + y2 * ky * persp, z: z2, r: base * persp * (0.7 + 0.55 * n.score) * (i === selRef.current ? 1.4 : 1), i };
+        return { x: W / 2 + x1 * kx * persp, y: H / 2 + y2 * ky * persp, z: z2, r: base * persp * 0.95 * (i === selRef.current ? 1.4 : 1) * popScale(formed(plan, i, t)), i };
       });
       proj.current = out;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -283,11 +295,35 @@ export function TasteMap({ data: raw, galaxy }: { data: TasteMapData; galaxy?: G
       }
       const s = selRef.current;
       const mine = data.edges.filter((e) => e.a === s || e.b === s);
+      // every link, faint, under the bubbles (a real node graph); the selected title's own are drawn bright over them below
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (const e of data.edges) {
+        if (e.a === s || e.b === s) continue;
+        const a = out[e.a], b = out[e.b];
+        if (!a || !b || a.r <= 0.5 || b.r <= 0.5) continue;
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+      }
+      ctx.stroke();
       const order = [...out].sort((a, b) => a.z - b.z);
       const cols = colorsRef.current;
+      const story = involved(data, s);
+      const flows = reduce ? [] : flowsFor(data, s);
       for (const p of order) {
         const n = data.nodes[p.i]!;
-        ctx.globalAlpha = 0.42 + 0.58 * Math.max(0, Math.min(1, (p.z + 1) / 2));
+        if (p.r <= 0.5) continue;
+        // the titles in the selected one's story stay bright; the rest step back while it is told
+        ctx.globalAlpha = (0.42 + 0.58 * Math.max(0, Math.min(1, (p.z + 1) / 2))) * (flows.length && !story.has(p.i) ? 0.45 : 1);
+        if (flows.length && p.i !== s && story.has(p.i)) {
+          // a contributing title glows softly in its own colour
+          const a = ctx.globalAlpha;
+          ctx.globalAlpha = 0.55;
+          ctx.drawImage(glow(cols[p.i] ?? FALLBACK), p.x - p.r * 1.6, p.y - p.r * 1.6, p.r * 3.2, p.r * 3.2);
+          ctx.globalAlpha = a;
+        }
         if (p.i === s) {
           ctx.globalAlpha = 1;
           // the bubble you're on glows in its own colour (no white ring: selections never get a white border)
@@ -298,8 +334,35 @@ export function TasteMap({ data: raw, galaxy }: { data: TasteMapData; galaxy?: G
         if (pc) ctx.drawImage(pc, p.x - p.r * 0.87, p.y - p.r * 1.3, p.r * 1.73, p.r * 2.6);
         else ctx.drawImage(sprite(cols[p.i] ?? FALLBACK, n.role === 'seed'), p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
       }
+      // the bubbles: small loader bubbles in the source's colour travel each link and merge into the title they formed
+      const per = tv ? 2 : 3;
+      const travel = (f: { from: number; to: number; w: number }, k: number, tt: number, n = per, at?: { p: number; s: number }[]) => {
+        const a = out[f.from], b = out[f.to];
+        if (!a || !b) return;
+        const img = sprite(cols[f.from] ?? FALLBACK, true);
+        for (const q of at ?? bubblesOn(tt, k, n)) {
+          const r = Math.max(2.5, base * (0.32 + 0.26 * f.w)) * q.s;
+          if (r < 0.8) continue;
+          const x = a.x + (b.x - a.x) * q.p, y = a.y + (b.y - a.y) * q.p;
+          ctx.globalAlpha = 0.95;
+          ctx.drawImage(img, x - r, y - r, r * 2, r * 2);
+        }
+      };
+      flows.forEach((f, k) => travel(f, k, now - selAt.current));
+      // opening: each pick is fed by its titles' bubbles just before it pops into being
+      if (t < endForm) {
+        for (const [i, at] of plan) {
+          if (t < at - FLOW_MS * 0.6 || t > at + 120) continue;
+          const into = data.edges.filter((e) => e.b === i).sort((x, y) => y.w - x.w).slice(0, 3);
+          // one bubble per contributing title, leaving it and arriving exactly as the pick appears
+          const D = FLOW_MS * 0.6;
+          const q = Math.max(0, Math.min(1, (t - (at - D)) / D));
+          const one = [{ p: q < 0.5 ? 2 * q * q : 1 - (-2 * q + 2) ** 2 / 2, s: Math.sin(Math.PI * Math.min(1, q * 1.1)) ** 0.7 }];
+          into.forEach((e, k) => travel({ from: e.a, to: i, w: e.w }, k, 0, 1, one));
+        }
+      }
       ctx.globalAlpha = 1;
-      // lines only for the bubble you're on, over the bubbles so a crowded corner never hides them
+      // the bubble you're on: its lines bright, over the bubbles so a crowded corner never hides them
       ctx.lineCap = 'round';
       for (const e of mine) {
         const a = out[e.a]!, b = out[e.b]!;
