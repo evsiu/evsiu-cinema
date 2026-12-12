@@ -55,7 +55,8 @@ test.beforeAll(async () => {
   }).listen(KLIPY_PORT, '127.0.0.1');
   for (const port of HOMES) {
     const cache = mkdtempSync(join(tmpdir(), `evsiu-home-${port}-`));
-    procs.push(spawn('node', ['server/dist/index.js'], { env: { ...process.env, MODE: 'mock', PORT: String(port), HOST: '127.0.0.1', WEB_DIR: 'dist/web', CACHE_DIR: cache, STATE_DIR: cache, PARTY_RELAY_URL: `ws://127.0.0.1:${RELAY_PORT}`, KLIPY_API_KEY: 'e2e-test-key', KLIPY_BASE: `http://127.0.0.1:${KLIPY_PORT}` }, stdio: 'ignore' }));
+    // (the two mock homes have the same profiles: their own names keep "your own party" to the home that started it)
+    procs.push(spawn('node', ['server/dist/index.js'], { env: { ...process.env, SERVER_NAME: port === HOMES[0] ? 'Edison home' : 'Sam home', MODE: 'mock', PORT: String(port), HOST: '127.0.0.1', WEB_DIR: 'dist/web', CACHE_DIR: cache, STATE_DIR: cache, PARTY_RELAY_URL: `ws://127.0.0.1:${RELAY_PORT}`, KLIPY_API_KEY: 'e2e-test-key', KLIPY_BASE: `http://127.0.0.1:${KLIPY_PORT}` }, stdio: 'ignore' }));
   }
   await up(`http://127.0.0.1:${RELAY_PORT}/`);
   for (const port of HOMES) await up(`http://127.0.0.1:${port}/healthz`);
@@ -372,20 +373,140 @@ test('Watch party on a title page: the party screen with the chat beside the pic
   await b.getByTestId('party-react').first().click();
   await expect(a.getByTestId('party-chat').locator('.party-line.react')).toHaveCount(1, { timeout: 10_000 });
 
-  // hide the panel: the picture takes the whole screen; the Chat button brings it back
+  // minimize the chat: the picture takes the whole screen, a small bubble stays (even with the bar hidden) and counts
+  // what comes in meanwhile; it opens the chat again
   await a.getByTestId('party-panel-hide').click();
   await expect(panel).toHaveCount(0);
+  const bubble = a.getByTestId('party-bubble');
+  await expect(bubble).toBeVisible();
+  await expect(a.getByTestId('party-bubble-badge')).toHaveCount(0);
+  await b.getByTestId('party-input').fill('you there?');
+  await b.getByTestId('party-input').press('Enter');
+  await expect(a.getByTestId('party-bubble-badge')).toHaveText('1', { timeout: 10_000 });
+  await expect(bubble).toContainText('you there?');
+  await a.waitForTimeout(1000);
+  await b.getByTestId('party-input').fill('hello?');
+  await b.getByTestId('party-input').press('Enter');
+  await expect(a.getByTestId('party-bubble-badge')).toHaveText('2', { timeout: 10_000 });
+  // still there once the player bar has gone away
+  await a.mouse.move(5, 5);
+  await expect(a.locator('.vp.show')).toHaveCount(0, { timeout: 10_000 });
+  await expect(bubble).toBeVisible();
+  await bubble.click();
+  await expect(a.getByTestId('party-panel')).toBeVisible();
+  await expect(a.getByTestId('party-chat')).toContainText('hello?');
+  await expect(a.getByTestId('party-bubble')).toHaveCount(0);
+  await expect(a.getByTestId('vp-party-chat').locator('.vp-badge')).toHaveCount(0);
+  // and the player's Chat button does the same
+  await a.getByTestId('party-panel-hide').click();
   await showBar(a);
   await openMore(a);
   await a.getByTestId('vp-party-chat').click();
   await expect(a.getByTestId('party-panel')).toBeVisible();
   await expect(a.getByTestId('party-input')).toBeFocused();
 
-  // leaving keeps nothing on the device: no party, no chat, no saved invite
+  // the one who started it ends it for everyone: nothing stays on either device (no party, no chat, no saved invite)
   expect(await a.evaluate(() => sessionStorage.getItem('evsiu.party'))).not.toBeNull();
+  await expect(b.getByTestId('party-panel-leave')).toHaveText('Leave the party');
+  await expect(a.getByTestId('party-panel-leave')).toHaveText('End the party');
   await a.getByTestId('party-panel-leave').click();
   await expect(a.getByTestId('party-panel')).toHaveCount(0);
-  expect(await a.evaluate(() => [sessionStorage.getItem('evsiu.party'), Object.keys(localStorage).filter((k) => /party\.invite/.test(k))])).toEqual([null, []]);
+  await expect(b.getByTestId('party-panel')).toHaveCount(0, { timeout: 10_000 });
+  // (both are called Edison here: the party tells them apart with a short tag)
+  await expect(b.getByText(/^Edison( ·\S+)? ended the party$/)).toBeVisible();
+  for (const p of [a, b]) {
+    expect(await p.evaluate(() => [sessionStorage.getItem('evsiu.party'), Object.keys(localStorage).filter((k) => /party\.invite/.test(k))])).toEqual([null, []]);
+    const left = await p.evaluate(() => {
+      const h = (window as unknown as { __evsiuParty: { current: { status: string; lines: unknown[] }; engineRef: unknown } }).__evsiuParty;
+      return { status: h.current.status, lines: h.current.lines.length, engine: !!h.engineRef };
+    });
+    expect(left).toEqual({ status: 'off', lines: 0, engine: false });
+    await expect(p.getByTestId('party-chat')).toHaveCount(0);
+  }
+});
+
+test('your own party: another tab hands it over, another screen of yours is its chat and remote, never a second you', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const a = await home(browser, HOMES[0]);
+  await a.goto('/title/movie/m-meridian');
+  await a.getByTestId('title-party').click();
+  await expect(a.getByTestId('party-invite-sheet')).toHaveAttribute('data-link', /evsiu-party-1\./, { timeout: 30_000 });
+  const link = (await a.getByTestId('party-invite-sheet').getAttribute('data-link')) ?? '';
+  const frag = link.split('#')[1];
+
+  // (a second tab of the same browser: it says so, and Move it here takes the party over from the first tab)
+  const tab2 = await a.context().newPage();
+  await tab2.goto(`/together/join#${frag}`);
+  await expect(tab2.getByTestId('party-join-mine')).toContainText('open in another tab');
+  await expect(tab2.getByTestId('party-join-go')).toHaveCount(0);
+  await tab2.getByTestId('party-join-move').click();
+  await expect.poll(() => a.evaluate(() => (window as unknown as { __evsiuParty: { current: { status: string } } }).__evsiuParty.current.status), { timeout: 10_000 }).toBe('off');
+  await tab2.close();
+
+  // start again (the first tab ended it by handing it over)
+  await a.goto('/title/movie/m-meridian');
+  await a.getByTestId('title-party').click();
+  await expect(a.getByTestId('party-invite-sheet')).toHaveAttribute('data-link', /evsiu-party-1\./, { timeout: 30_000 });
+  const frag2 = ((await a.getByTestId('party-invite-sheet').getAttribute('data-link')) ?? '').split('#')[1];
+  expect(frag2).not.toBe(frag);
+
+  // another screen of the same profile on the same server (a phone): only the chat and remote, no "Watch here"
+  const phone = await home(browser, HOMES[0]);
+  await phone.goto(`/together/join#${frag2}`);
+  await expect(phone.getByTestId('party-join-mine')).toContainText('your own party');
+  await expect(phone.getByTestId('party-join-go')).toHaveText('Chat and remote');
+  await expect(phone.getByTestId('party-join-other')).toHaveCount(0);
+  await phone.getByTestId('party-join-go').click();
+  await expect(phone).toHaveURL(/\/together\/remote/);
+  await expect(a.getByTestId('party-status')).toContainText('Party · 2', { timeout: 20_000 });
+
+  // someone in another home (another server, same profile name) is a guest like any other: Watch here
+  const friend = await home(browser, HOMES[1]);
+  await friend.goto(`/together/join#${frag2}`);
+  await expect(friend.getByTestId('party-join-go')).toHaveText('Watch here');
+  await expect(friend.getByTestId('party-join-mine')).toHaveCount(0);
+});
+
+test('Back always leaves a party player: from the chat box, and when the party link opened the player in a new tab', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const a = await home(browser, HOMES[0]);
+  await a.goto('/title/movie/m-meridian');
+  await a.getByTestId('title-party').click();
+  await expect(a.getByTestId('party-invite-sheet')).toHaveAttribute('data-link', /evsiu-party-1\./, { timeout: 30_000 });
+  const frag = ((await a.getByTestId('party-invite-sheet').getAttribute('data-link')) ?? '').split('#')[1];
+
+  // a friend opens the link in a fresh tab: the player is the first page of the app in it
+  const ctx = await browser.newContext({ baseURL: `http://127.0.0.1:${HOMES[1]}`, viewport: { width: 1600, height: 900 } });
+  const first = await ctx.newPage();
+  await first.goto('/profiles?mockSpeed=6');
+  await first.getByTestId('profile-edison').click();
+  await expect(first.getByTestId('home')).toBeVisible();
+  const b = await ctx.newPage();
+  await b.goto(`/together/join#${frag}`);
+  await b.getByTestId('party-join-go').click();
+  await expect(b).toHaveURL(/\/play\/m-meridian/);
+  await expect(b.getByTestId('party-panel')).toBeVisible({ timeout: 30_000 });
+  // typing in the chat, then Back: the first Back leaves the chat box, the next ones leave the player (to the title)
+  await b.getByTestId('party-input').click();
+  await b.keyboard.press('Escape');
+  await expect(b.getByTestId('party-input')).not.toBeFocused();
+  for (let i = 0; i < 3 && /\/play\//.test(b.url()); i++) {
+    await b.keyboard.press('Escape');
+    await b.waitForTimeout(600);
+  }
+  await expect(b).toHaveURL(/\/title\/movie\/m-meridian/);
+  // and Back from there stays in the app (Home), never out of it
+  await b.keyboard.press('Escape');
+  await expect(b).toHaveURL(/127\.0\.0\.1:\d+\/$/);
+
+  // the host: the chat box focused, Back, Back… leaves the player too
+  if (!(await a.getByTestId('party-input').isVisible())) await a.getByTestId('party-invite').click();
+  await a.getByTestId('party-input').click();
+  for (let i = 0; i < 4 && /\/play\//.test(a.url()); i++) {
+    await a.keyboard.press('Escape');
+    await a.waitForTimeout(600);
+  }
+  await expect(a).toHaveURL(/\/title\/movie\/m-meridian/);
 });
 
 test('Watch party on a TV: its lobby shows the QR, a phone scans it to be the remote, Start watching plays it as a party', async ({ browser }) => {
@@ -402,7 +523,8 @@ test('Watch party on a TV: its lobby shows the QR, a phone scans it to be the re
   const code = await tv.evaluate(() => (window as unknown as { __evsiuParty: { current: { code: string } } }).__evsiuParty.current.code);
   await phone.goto(`/together/join?remote=1#${code}`);
   await expect(phone.getByTestId('party-join-go')).toHaveText('Chat and remote');
-  await expect(phone.getByTestId('party-join-other')).toHaveText('Watch here');
+  // (the TV's own party, scanned by a phone of the same profile: it is the TV's remote and chat, never a second screen of it)
+  await expect(phone.getByTestId('party-join-other')).toHaveCount(0);
   await phone.getByTestId('party-join-go').click();
   await expect(phone).toHaveURL(/\/together\/remote/, { timeout: 15_000 });
   await expect(tv.getByTestId('party-host-members')).toContainText('With', { timeout: 20_000 });

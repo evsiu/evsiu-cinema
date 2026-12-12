@@ -49,7 +49,7 @@ import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { partyHub } from '../party/session';
 import { isTvClient } from '../art/loader';
 import { usePartyView } from '../party/PartyChat';
-import { PartyPanel, PartyQr, savedPanelW } from '../party/PartyPanel';
+import { PartyBubble, PartyPanel, PartyQr, savedPanelW } from '../party/PartyPanel';
 import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
@@ -502,7 +502,14 @@ export default function PlayerPage() {
     return () => void (stop = true);
   }, [phase, session?.warm?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const back = () => nav(-1);
+  // Back leaves the player for the page it came from. Opened straight from a link (a watch-party invite in a new tab, a
+  // shared link) there is no page of this app behind it: going "back" would leave the app or do nothing, and the person
+  // is stuck in the player. Then it goes to the title's page instead (Home for live TV)
+  const back = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx;
+    if (typeof idx === 'number' && idx > 0) return nav(-1);
+    nav(title && !session?.live ? `/title/${title.kind}/${encodeURIComponent(title.id)}` : '/', { replace: true });
+  };
   useBackHandler(() => back(), phase !== 'playing' && !dock?.mini);
   // while the NAS measures how fast the file arrives, the <video> element already opens the stream (header, first
   // cluster, decoder init) behind the scenes; the same element then just starts playing (not under the native shell:
@@ -963,7 +970,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     }
     // back after a reload: rejoin the party this browser was in, when it is about this title
     const saved = partyHub.current.status === 'off' ? partyHub.saved() : null;
-    if (saved && saved.t.id === session.titleId) void partyHub.join(saved, profileName()).catch(() => undefined);
+    if (saved && saved.t.id === session.titleId) void partyHub.join(saved, profileName(), { host: partyHub.savedHost() }).catch(() => undefined);
     partyHub.attach({
       pos: () => video.current?.currentTime ?? 0,
       playing: () => !!video.current && !video.current.paused,
@@ -982,6 +989,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         if (!v) return;
         v.currentTime = sec;
         setT(sec);
+      },
+      // a small drift is closed by playing a touch faster / slower (the browser keeps the pitch), not by a jump
+      rate: (r) => {
+        const v = video.current;
+        if (v) v.playbackRate = r;
       },
       title: partyTitle,
     });
@@ -1007,7 +1019,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     v?.addEventListener('play', flipped);
     v?.addEventListener('pause', flipped);
     const unsub = partyHub.subscribe((_pv, e) => {
-      if (e?.type === 'applied') toast(`${e.by} ${e.what === 'pause' ? 'paused' : 'pressed play'}`);
+      if (e?.type === 'applied') toast(`${e.by} ${e.what === 'pause' ? 'paused' : e.what === 'seek' ? 'skipped' : 'pressed play'}`);
+      if (e?.type === 'ended') toast(`${e.by} ended the party`, 'info');
       if (e?.type === 'navigate') {
         const ep = title?.seasons?.find((x) => x.number === e.title.season)?.episodes.find((x) => x.number === e.title.episode);
         if (ep) nav(`/play/${encodeURIComponent(session.titleId)}?episode=${encodeURIComponent(ep.id)}&flow=1`, { replace: true });
@@ -1036,7 +1049,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   }, [hostParty, session.playSessionId]); // eslint-disable-line react-hooks/exhaustive-deps
   const startHomeParty = async (quiet = false) => {
     try {
-      const code = await partyHub.host(partyTitle(), profileName());
+      const code = await partyHub.host(partyTitle(), profileName(), { profileId: profile?.id });
       setPartyCode(code);
       setPartyPanelHidden(false);
       if (quiet && !isTvClient()) return; // the panel opens on its invite sheet
@@ -1716,9 +1729,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
   }, [barUp, sub, session]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    // a live channel is always at 1×: there is nothing ahead of the live edge to catch up to
-    if (video.current) video.current.playbackRate = session.live ? 1 : rate;
-  }, [rate, session.live]);
+    // a live channel is always at 1×: there is nothing ahead of the live edge to catch up to. A watch party too: everyone
+    // watches at the same speed (the party nudges this player a few % itself to stay in step)
+    if (video.current) video.current.playbackRate = session.live || partyOn ? 1 : rate;
+  }, [rate, session.live, partyOn]);
   useEffect(() => {
     const v = video.current;
     if (!v || !session.live) return;
@@ -3733,6 +3747,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         <ResumeFocus open={stillWatching} k="STILL-yes" />
       </Modal>
       <PlayerFocus hidden={!!resumePrompt || !!panel || countdown !== null || holdPaused} live={!!session.live} />
+      {/* the chat minimized: a bubble with the unread count stays up even while the bar is hidden */}
+      {partyOn && !party.remote && !isTvClient() && !mini && partyPanelHidden && <PartyBubble onOpen={() => (setPartyPanelHidden(false), setPartyInviteFirst(false), setPartyFocus((n) => n + 1))} />}
       {partyPanel && (
         <PartyPanel
           onHide={() => setPartyPanelHidden(true)}

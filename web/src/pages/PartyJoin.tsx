@@ -35,6 +35,22 @@ export default function PartyJoinPage() {
     }
   };
   const relayOff = !!inv && relay !== undefined && (!relay || relayHost(relay) !== relayHost(inv.r));
+  // is this party already yours? In it on this page already ('tab'), in it in another tab of this browser ('other'), or
+  // started by this same profile on another screen ('own': this screen can only be its chat and remote, never a second
+  // you in the party). A TV handed the party by its phone (go=1) is the screen it was meant for: never asked
+  const [mine, setMine] = useState<'tab' | 'other' | 'own' | null | undefined>(undefined);
+  const room = inv?.i ?? '';
+  useEffect(() => {
+    if (!room || !inv || !profile) return setMine(null);
+    let alive = true;
+    void (async () => {
+      if (partyHub.current.invite?.i === room && partyHub.current.status !== 'off') return alive && setMine('tab');
+      if (await partyHub.otherTabIn(room)) return alive && setMine('other');
+      if (!go && (await partyHub.isOwn(inv, profile.id))) return alive && setMine('own');
+      if (alive) setMine(null);
+    })();
+    return () => void (alive = false);
+  }, [room, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [switching, setSwitching] = useState(false);
   const api = source as unknown as { setupSave?: (v: Record<string, string | null>) => Promise<unknown>; setupRestart?: () => Promise<unknown>; setupView?: () => Promise<unknown> };
   const useTheirRelay = async () => {
@@ -55,8 +71,8 @@ export default function PartyJoinPage() {
     }
   };
   useEffect(() => {
-    if (go && inv && profile) void join();
-  }, [go, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (go && inv && profile && mine !== undefined) void join();
+  }, [go, profile?.id, mine === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (profile) return;
     if (code) sessionStorage.setItem('party.pending', code);
@@ -114,6 +130,21 @@ export default function PartyJoinPage() {
           {profile?.isAdmin && api.setupSave ? 'You can switch your server to it; it restarts in a few seconds.' : 'Ask whoever runs your server to switch it to this party’s relay.'}
         </p>
       )}
+      {inv && mine === 'tab' && (
+        <p className="profiles-empty" data-testid="party-join-mine">
+          You’re already in this party.
+        </p>
+      )}
+      {inv && mine === 'other' && (
+        <p className="profiles-empty" data-testid="party-join-mine">
+          This party is open in another tab. Move it here to carry on in this one.
+        </p>
+      )}
+      {inv && mine === 'own' && (
+        <p className="profiles-empty" data-testid="party-join-mine">
+          {asRemote ? 'Your party: this screen becomes its remote and chat.' : 'This is your own party, playing on another screen. This one can be its chat and remote.'}
+        </p>
+      )}
       {err && <p className="pin-error" data-testid="party-join-error">{err}</p>}
       <FocusSection focusKey="PARTY-join" className="profiles-foot" row>
         {inv && relayOff && profile?.isAdmin && api.setupSave && (
@@ -121,13 +152,30 @@ export default function PartyJoinPage() {
             {switching ? 'Restarting…' : 'Use this relay'}
           </Focusable>
         )}
+        {/* already in it here: back to it, as whatever this page was (screen or remote) */}
+        {inv && !relayOff && mine === 'tab' && (
+          <Focusable className="btn btn-pill" onEnter={() => void join(partyHub.current.remote)} testId="party-join-back">
+            Back to the party
+          </Focusable>
+        )}
+        {inv && !relayOff && mine === 'other' && (
+          <Focusable className="btn btn-pill" onEnter={() => (partyHub.takeFromOtherTab(inv.i), setMine(null))} testId="party-join-move">
+            Move it here
+          </Focusable>
+        )}
+        {/* your own party from another screen: chat and remote only */}
+        {inv && !relayOff && mine === 'own' && (
+          <Focusable className="btn btn-pill" onEnter={() => void join(true)} testId="party-join-go">
+            {busy ? 'Joining…' : 'Chat and remote'}
+          </Focusable>
+        )}
         {/* a TV plays it; a phone or computer either plays it too, or is the chat and remote for a TV in the room */}
-        {inv && !relayOff && (
+        {inv && !relayOff && mine === null && (
           <Focusable className="btn btn-pill" onEnter={() => void join(asRemote)} testId="party-join-go">
             {busy ? 'Joining…' : asRemote ? 'Chat and remote' : 'Watch here'}
           </Focusable>
         )}
-        {inv && !relayOff && !isTvClient() && (
+        {inv && !relayOff && mine === null && !isTvClient() && (
           <Focusable className="btn btn-pill" onEnter={() => void join(!asRemote)} testId="party-join-other">
             {asRemote ? 'Watch here' : 'Just chat'}
           </Focusable>
