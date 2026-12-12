@@ -286,6 +286,12 @@ rollback() {
 check() { # check [force]
   load_token
   cur=$(envget EVSIU_VERSION)
+  # installed from a commit, not a release (EVSIU_VERSION unset): it counts as the release it was built on
+  # (v1.2.3-4-gabc → v1.2.3), so only a newer release replaces it, never the same or an older one
+  if [ -z "$cur" ]; then
+    cur=$(git -C "${EVSIU_BUNDLE:-../..}" describe --tags --match 'v[0-9]*' 2>/dev/null || true)
+    cur=${cur%%-*}
+  fi
   tag=$(latest_tag)
   if [ -z "$tag" ]; then
     # say why on Settings > Setup when it is something the owner can fix; a busy or unreachable GitHub just waits

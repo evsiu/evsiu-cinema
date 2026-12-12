@@ -258,9 +258,7 @@ function KeyForm({ saved, save, onDone }: { saved: boolean; save: (key: string) 
   };
   return (
     <div className="setup-form" data-testid="setup-form-github-key">
-      <p className="muted setup-help">
-        Accept the GitHub invite, then on github.com: Settings › Developer settings › Personal access tokens › Tokens (classic) › Generate new token (classic). Tick <b>repo</b> and <b>read:packages</b>, choose No expiration, and paste the key here.
-      </p>
+      <Steps steps={GITHUB_KEY_STEPS} />
       <FocusSection focusKey="SETUP-form-github-key" className="setup-fields">
         <label className="setup-field">
           <span>Key</span>
@@ -281,6 +279,12 @@ function KeyForm({ saved, save, onDone }: { saved: boolean; save: (key: string) 
   );
 }
 
+const GITHUB_KEY_STEPS = [
+  'Accept the GitHub invite (email from GitHub) and sign in on github.com.',
+  'Settings › Developer settings › Personal access tokens › Tokens (classic) › Generate new token (classic).',
+  'Tick repo and read:packages, choose No expiration, then Generate token.',
+  'Copy the key (starts with ghp_), paste it here, then Test and save.',
+];
 const AWAY_SETUP = [
   'On the computer running evsiu Media, run: sudo /opt/evsiu/deploy/home/install.sh --tailscale',
   'Open the sign-in link it prints and log in to your own Tailscale account (free).',

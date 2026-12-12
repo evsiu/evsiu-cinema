@@ -148,6 +148,16 @@ away_from_home() { # away_from_home [force]
     echo "  Installing Tailscale…"
     curl -fsSL https://tailscale.com/install.sh | sh >/dev/null 2>&1 || { warn "Couldn't install Tailscale: see https://tailscale.com/download/linux, then run: sudo $HERE/install.sh --tailscale"; return 0; }
   fi
+  # tailscaled runs as a system service on most computers; without systemd (some NAS shells, containers) start it here
+  if ! tailscale status >/dev/null 2>&1 && tailscale status 2>&1 | grep -q 'failed to connect'; then
+    if command -v systemctl >/dev/null && [ -d /run/systemd/system ]; then systemctl enable --now tailscaled >/dev/null 2>&1 || true
+    else
+      mkdir -p /var/lib/tailscale
+      nohup tailscaled --state=/var/lib/tailscale/tailscaled.state >/var/log/tailscaled.log 2>&1 &
+      warn "Started Tailscale for now. This computer has no service manager: start it again after a restart with: sudo tailscaled --state=/var/lib/tailscale/tailscaled.state &"
+    fi
+    for _ in 1 2 3 4 5 6 7 8 9 10; do tailscale status 2>&1 | grep -q 'failed to connect' || break; sleep 1; done
+  fi
   if ! tailscale status >/dev/null 2>&1; then
     echo "  Sign in to Tailscale: open the link below (on your phone is fine) and log in to your own account."
     tailscale up || { warn "Tailscale sign-in didn't finish. Run: sudo $HERE/install.sh --tailscale"; return 0; }
