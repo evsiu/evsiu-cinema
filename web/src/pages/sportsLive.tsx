@@ -4,6 +4,8 @@
 import '../components/subtileSports';
 import { useEffect, useRef } from 'react';
 import { useApp, useData } from '../app/context';
+import { loadPage, peekPage, registerPagePrep } from '../data/pages';
+import type { CinemaSource } from '../../../shared/types';
 import { leagueById, type League, type SportNewsItem } from '../../../shared/sports';
 import type { AroundGame } from '../../../shared/sports-live';
 import { ymd } from './sportsHub';
@@ -25,18 +27,26 @@ export function aroundLeagues(favTeams: string[] | undefined, max = 6): League[]
 }
 
 /** today's games across a handful of leagues; refreshes every 30 s while something is live */
+const aroundKey = (leagues: League[], day: string) => `around:${leagues.map((l) => l.id).join(',')}:${day}`;
+async function fetchAround(source: CinemaSource, leagues: League[], day: string): Promise<AroundGame[]> {
+  const boards = await Promise.all(leagues.map((l) => source.getScoreboard(l.id, day).then((b) => b.games.map((game) => ({ league: l.id, game }))).catch(() => [] as AroundGame[])));
+  return boards.flat();
+}
+
+// a switch to Sports gets today's boards while the screen is still live (nav/pageFade.ts): the hub then draws its games at once instead of a
+// skeleton that the fade had to wait for (the first Sports visit froze ~0.35 s, 12 Dec live check)
+registerPagePrep('/sports', (source, ctx) => {
+  const day = ymd(new Date());
+  const leagues = aroundLeagues(ctx.favoriteTeams);
+  const key = aroundKey(leagues, day);
+  return peekPage(key) ? null : loadPage(key, () => fetchAround(source, leagues, day));
+});
+
 export function useAround(leagues: League[]) {
   const { source, profile } = useApp();
   const day = ymd(new Date());
   const key = leagues.map((l) => l.id).join(',');
-  const d = useData<AroundGame[]>(
-    async () => {
-      const boards = await Promise.all(leagues.map((l) => source.getScoreboard(l.id, day).then((b) => b.games.map((game) => ({ league: l.id, game }))).catch(() => [] as AroundGame[])));
-      return boards.flat();
-    },
-    [key, day, profile?.id],
-    `around:${key}:${day}`,
-  );
+  const d = useData<AroundGame[]>(() => fetchAround(source, leagues, day), [key, day, profile?.id], aroundKey(leagues, day));
   const live = (d.data ?? []).some((a) => a.game.state === 'in');
   useLiveRefresh(live, d.reload);
   return d;
