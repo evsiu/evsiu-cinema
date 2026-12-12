@@ -65,7 +65,7 @@ describe('whole-title fill', () => {
     expect(slow.w.filledBytes('p')).toBe(0);
     slow.w.stop('p');
 
-    const { w } = mk({ fillPauseMs: 400 });
+    const { w } = mk({ fillPauseMs: 400, fillHoldMaxMs: 400 });
     await w.start('p', { ...input, sizeBytes: 40_000 * MB }); // too big to finish during the test
     await sleep(100);
     w.position('p', 500);

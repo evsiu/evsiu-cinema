@@ -55,6 +55,8 @@ export interface WarmConfig {
   fillAfterSec?: number;
   /** a jump pauses the fill this long, so the new position's own reads have the line to themselves */
   fillPauseMs?: number;
+  /** a start or jump whose first piece is still not back after `fillPauseMs` keeps the fills held until it is, at most this long */
+  fillHoldMaxMs?: number;
   /** a play with no progress report for this long (an app killed without a stop, a script, a long pause) stops filling; the next report restarts it */
   fillIdleMs?: number;
 }
@@ -74,6 +76,7 @@ export function warmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WarmCon
     fillMaxBytes: Number(env.WARM_FILL_MAX_GB ?? 24) * 1e9,
     fillAfterSec: Number(env.WARM_FILL_AFTER_SEC ?? 90),
     fillPauseMs: Number(env.WARM_FILL_PAUSE_SEC ?? 10) * 1000,
+    fillHoldMaxMs: Number(env.WARM_FILL_HOLD_MAX_SEC ?? 30) * 1000,
     fillIdleMs: Number(env.WARM_FILL_IDLE_MIN ?? 10) * 60_000,
     // the model says ~170 Mbps; the NAS measured 48-67 Mbps for one cold stream and no gain from more (2026-10-31), so the
     // starting estimate (used until the first real measurement) is capped: a too-hopeful prior starts playback early and stalls
@@ -167,6 +170,12 @@ interface Job {
   /** the file's keyframe index (MKV Cues): where a moment sits on disk; until it is read (or for other files) the average bitrate places it */
   cues?: CueIndex;
   jumpedAt: number;
+  /** when this play last started or jumped and took the line (0 = never): the fills hold until its first piece is back */
+  holdAt: number;
+  /** when the first picture piece after `holdAt` came back (0 = not yet): its next picture request shows it */
+  servedAt: number;
+  /** the first picture piece asked for after `holdAt` (-1 = none yet) */
+  holdSec: number;
 }
 
 /** read `length` bytes at `offset` (short at the end of the file) */
@@ -305,7 +314,7 @@ export class Warmer {
     const localEnd = startByte + Math.max(0, input.localBytes ?? 0);
     const job: Job = {
       id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, playedSec: input.startSec, est: new ThroughputEstimator(0.35, 256 * 1024),
-      bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(), fillInflight: [], fillReads: new Set(), filled: 0, reportedAt: 0, jumpedAt: 0,
+      bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(), fillInflight: [], fillReads: new Set(), filled: 0, reportedAt: 0, jumpedAt: 0, holdAt: 0, servedAt: 0, holdSec: -1,
       ranges: localEnd > startByte ? [[startByte, Math.min(input.sizeBytes, localEnd)]] : [],
     };
     this.jobs.set(id, job);
@@ -523,9 +532,12 @@ export class Warmer {
     if (this.now() - (job.reportedAt || job.startedAt) > (this.cfg.fillIdleMs ?? 600_000)) return null;
     // memory pressure: no fill at all, the read-ahead alone keeps playback going
     if (this.mem && !this.mem.prefetch) return 2000;
-    const pause = (this.cfg.fillPauseMs ?? 10_000) - (this.now() - job.jumpedAt);
-    if (job.jumpedAt && pause > 0) return pause;
-    if (this.quietUntil > this.now() && job !== this.quietFor) return this.quietUntil - this.now();
+    const pause = job.jumpedAt && job.holdAt === job.jumpedAt ? this.holdLeft(job) : 0;
+    if (pause > 0) return pause;
+    if (job !== this.quietFor) {
+      const quiet = this.quietFor ? this.holdLeft(this.quietFor) : this.quietUntil - this.now();
+      if (quiet > 0) return Math.min(quiet, 1000);
+    }
     if (job.state === 'warming') {
       const bytesPerSec = Math.max(1, (job.input.avgMbps * 1e6) / 8);
       if ((job.offset - job.playedByte) / bytesPerSec < (this.cfg.fillAfterSec ?? 90)) return 1000;
@@ -601,12 +613,16 @@ export class Warmer {
    * read-ahead and fill kept pulling the old stretch while the new one waited. A request far from the playhead is the jump:
    * treat it as the report. Requests just ahead of the playhead are the player's normal buffering and change nothing.
    */
-  requestAt(id: string, sec: number): void {
+  requestAt(id: string, sec: number, picture = false): void {
     const j = this.jobs.get(id);
     if (!j || !Number.isFinite(sec) || sec < 0) return;
     const ahead = sec - j.playedSec;
-    if (ahead >= -5 && ahead <= JUMP_AHEAD_SEC) return;
-    this.position(id, sec);
+    if (ahead < -5 || ahead > JUMP_AHEAD_SEC) this.position(id, sec);
+    // the player asks for the next picture piece once the first one is in: the start or jump is served, the fills may go on
+    if (picture && j.holdAt && !j.servedAt) {
+      if (j.holdSec < 0) j.holdSec = sec;
+      else if (sec > j.holdSec + 0.5) j.servedAt = this.now();
+    }
   }
 
   /** Progress reports move the play position (warming may then run further ahead). */
@@ -649,7 +665,25 @@ export class Warmer {
   preempt(by?: Job): void {
     this.quietUntil = this.now() + (this.cfg.fillPauseMs ?? 10_000);
     this.quietFor = by ?? null;
+    if (by) {
+      by.holdAt = this.now();
+      by.servedAt = 0;
+      by.holdSec = -1;
+    }
     for (const j of this.jobs.values()) for (const ac of j.fillReads) ac.abort();
+  }
+
+  /**
+   * How much longer the fills hold for `j`'s start or jump: at least `fillPauseMs`; past that until its first picture piece is back
+   * (plus a short grace for the pieces right after it), at most `fillHoldMaxMs`. 12 Dec: a cold jump's first piece took 11-20 s
+   * while two fills read beside it, so a fixed 10 s hold let them back in before the picture moved.
+   */
+  private holdLeft(j: Job): number {
+    if (!j.holdAt || j.abort.signal.aborted) return 0;
+    const min = j.holdAt + (this.cfg.fillPauseMs ?? 10_000);
+    const max = j.holdAt + Math.max(this.cfg.fillHoldMaxMs ?? 30_000, this.cfg.fillPauseMs ?? 10_000);
+    const end = j.servedAt ? Math.max(min, j.servedAt + Math.min(3000, this.cfg.fillPauseMs ?? 10_000)) : max;
+    return Math.min(end, max) - this.now();
   }
 
   /** Update the client link estimate (the client measures passively and sends it with status polls). */

@@ -1827,7 +1827,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // (Jellyfin puts the piece's start time in runtimeTicks)
     if (req.method === 'GET' && /\/hls1\/main\/\d+\.mp4$/.test(rest)) {
       const ticks = Number(/[?&]runtimeTicks=(\d+)/i.exec(qs)?.[1]);
-      if (Number.isFinite(ticks) && ticks > 0) catalog.warmer.requestAt(pt.playSessionId, ticks / 1e7);
+      if (Number.isFinite(ticks) && ticks > 0) catalog.warmer.requestAt(pt.playSessionId, ticks / 1e7, true);
     }
     const started0 = Date.now();
     let upstream: Response;

@@ -25,7 +25,7 @@ const mk = (cfg: Partial<WarmConfig> = {}) => {
     reads.push({ path, off, n, cut: signal.aborted });
     return n;
   };
-  const w = new Warmer({ roots: [root], pathMap: [['/media', root]], maxJobs: 2, chunkBytes: 4 * MB, cacheMaxBytes: 10_000 * MB, ffprobe: null, binSec: 2, fillStreams: 2, fillAfterSec: 0, fillPauseMs: 400, ...cfg }, { read });
+  const w = new Warmer({ roots: [root], pathMap: [['/media', root]], maxJobs: 2, chunkBytes: 4 * MB, cacheMaxBytes: 10_000 * MB, ffprobe: null, binSec: 2, fillStreams: 2, fillAfterSec: 0, fillPauseMs: 400, fillHoldMaxMs: 400, ...cfg }, { read });
   return { w, reads };
 };
 const input = (p: string) => ({ path: `/media/${p}`, sizeBytes: 40_000 * MB, durationSec: 4000, startSec: 2000, avgMbps: 0.8 });
@@ -59,6 +59,42 @@ describe('plays come before whole-title fills', () => {
     await sleep(250);
     expect(w.filledBytes('p')).toBe(at);
     await sleep(500);
+    expect(w.filledBytes('p')).toBeGreaterThan(at);
+    w.stopAll();
+  });
+
+  it("a jump whose first picture piece is slow keeps the other plays' fills held until it is back", async () => {
+    const { w } = mk({ fillHoldMaxMs: 5000 });
+    await w.start('p', input('a.mkv'));
+    await sleep(900);
+    await w.start('q', input('b.mkv'));
+    await sleep(900); // q's start quiet is over: p fills again
+    w.requestAt('q', 3500, true); // q jumps: its first picture piece is a slow cold read
+    await sleep(30);
+    const at = w.filledBytes('p');
+    await sleep(700); // past fillPauseMs, the piece is still not back
+    expect(w.filledBytes('p')).toBe(at);
+    w.requestAt('q', 3500, true); // the player asks again for the same piece (a retry): still not served
+    await sleep(100);
+    expect(w.filledBytes('p')).toBe(at);
+    w.requestAt('q', 3503, true); // the next piece: the first one is in
+    await sleep(900); // the short grace, then p goes on
+    expect(w.filledBytes('p')).toBeGreaterThan(at);
+    w.stopAll();
+  });
+
+  it('the hold ends at fillHoldMaxMs even if no picture request comes (a direct play)', async () => {
+    const { w } = mk({ fillHoldMaxMs: 1000 });
+    await w.start('p', input('a.mkv'));
+    await sleep(1300);
+    const at0 = w.filledBytes('p');
+    expect(at0).toBeGreaterThan(0);
+    await w.start('q', input('b.mkv'));
+    await sleep(30);
+    const at = w.filledBytes('p');
+    await sleep(700);
+    expect(w.filledBytes('p')).toBe(at);
+    await sleep(900);
     expect(w.filledBytes('p')).toBeGreaterThan(at);
     w.stopAll();
   });
