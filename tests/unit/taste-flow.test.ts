@@ -12,7 +12,7 @@ const data: TasteMapData = {
     { title: T('p2'), role: 'pick', score: 0.9, pos: [0, 1, 0] },
     { title: T('p3'), role: 'pick', score: 0.5, pos: [0, 0, 1] },
   ],
-  edges: [{ a: 0, b: 2, w: 0.4, why: 'x' }, { a: 1, b: 2, w: 0.9, why: 'y' }, { a: 0, b: 3, w: 0.7, why: 'z' }],
+  edges: [{ a: 0, b: 2, w: 0.4, why: 'x' }, { a: 1, b: 2, w: 0.9, why: 'y' }, { a: 0, b: 3, w: 0.7, why: 'z' }, { a: 0, b: 1, w: 0.9, why: 'yours' }, { a: 3, b: 2, w: 0.9, why: 'picks' }],
 };
 
 describe('how a pick formed', () => {

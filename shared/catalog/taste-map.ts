@@ -85,7 +85,13 @@ export interface TasteInput<D = unknown> {
   exclude: Set<string>;
   now: number;
   maxPicks?: number;
+  /** the real neighbours of any title (the galaxy's links: co-likes, shared people / keywords / series), by node key: a line is
+   *  drawn between any two titles on the map that are each other's neighbours, so yours link to each other and picks to picks */
+  linksOf?: (key: string) => { key: string; w: number; why: RelatedWhy }[];
 }
+
+/** a pick is drawn to its 3 strongest seeds, and to up to 2 more when they vote for it nearly as strongly */
+export const PICK_LINKS = 3, PICK_LINKS_STRONG = 5;
 
 /** the strongest seeds, deduped by key (the strongest signal wins), ordered by weight then key so the result is stable */
 export function pickSeeds(seeds: TasteSeed[], now: number, max = MAX_SEEDS): TasteSeed[] {
@@ -180,8 +186,29 @@ export function buildTasteMap<D>(inp: TasteInput<D>): TasteMap<D> {
   const edges: MapEdge[] = [...seedEdges.values()];
   picks.forEach((p, pi) => {
     // a pick is drawn to the (up to) three seeds that vote for it most; each line carries that seed's reason
-    for (const f of p.from.slice(0, 3)) edges.push({ a: f.seed, b: seeds.length + pi, w: Math.min(1, f.v / (weights[f.seed]! || 1)), why: f.why });
+    const top = p.from[0]?.v ?? 0;
+    p.from.slice(0, PICK_LINKS_STRONG).forEach((f, k) => {
+      if (k >= PICK_LINKS && f.v < top * 0.6) return;
+      edges.push({ a: f.seed, b: seeds.length + pi, w: Math.min(1, f.v / (weights[f.seed]! || 1)), why: f.why });
+    });
   });
+  if (inp.linksOf) {
+    // every pair of titles on the map that are real neighbours of each other gets its line (one per pair, the stronger reason)
+    const at = new Map(nodes.map((nd, i) => [nd.key, i]));
+    const has = new Set(edges.map((e) => (e.a < e.b ? `${e.a}|${e.b}` : `${e.b}|${e.a}`)));
+    nodes.forEach((nd, i) => {
+      for (const l of inp.linksOf!(nd.key)) {
+        const j = at.get(l.key);
+        if (j === undefined || j === i) continue;
+        const pair = i < j ? `${i}|${j}` : `${j}|${i}`;
+        if (has.has(pair)) continue;
+        has.add(pair);
+        // the line runs from one of yours where it can (a seed's reason reads from it)
+        const [a, b] = nodes[j]!.role === 'seed' && nd.role !== 'seed' ? [j, i] : [i, j];
+        edges.push({ a, b, w: Math.max(0, Math.min(1, l.w)), why: l.why });
+      }
+    });
+  }
   layout3d(nodes, edges);
   return { nodes, edges };
 }
@@ -225,7 +252,7 @@ export function layout3d(nodes: MapNode[], edges: MapEdge[], steps = 260): void 
       for (let j = i + 1; j < n; j++) {
         const d = [P[i]![0]! - P[j]![0]!, P[i]![1]! - P[j]![1]!, P[i]![2]! - P[j]![2]!];
         const d2 = d[0]! * d[0]! + d[1]! * d[1]! + d[2]! * d[2]! + 1e-4;
-        const f = 0.03 / d2;
+        const f = 0.045 / d2;
         for (let k = 0; k < 3; k++) {
           F[i]![k]! += d[k]! * f;
           F[j]![k]! -= d[k]! * f;
@@ -252,17 +279,18 @@ export function layout3d(nodes: MapNode[], edges: MapEdge[], steps = 260): void 
       }
     }
   }
-  // centre and scale into the unit sphere: scaled by the 85th-percentile distance so one far island doesn't shrink the main
-  // cloud to a dot; the few beyond it are drawn in to the rim
+  // centre, then fill the sphere: each title keeps its direction and its order of distance from the middle, but the distances are
+  // spread evenly through the volume (radius = cube root of its rank). The force layout alone left a thin crowded shell around an
+  // empty middle (12 Dec: half the titles at radius 0.92+, "too clustered"); this keeps who is near whom and gives every title room.
   const c = [0, 1, 2].map((k) => P.reduce((s, p) => s + p[k]!, 0) / n);
-  const dist = P.map((p) => Math.hypot(p[0]! - c[0]!, p[1]! - c[1]!, p[2]! - c[2]!)).sort((a, b) => a - b);
-  const r = Math.max(1e-6, dist[Math.min(n - 1, Math.floor(n * 0.85))]!);
+  const V3 = P.map((p) => [p[0]! - c[0]!, p[1]! - c[1]!, p[2]! - c[2]!]);
+  const len = V3.map((v) => Math.hypot(v[0]!, v[1]!, v[2]!));
+  const rank = len.map((_l, i) => i).sort((a, b) => len[a]! - len[b]! || a - b);
+  const radius = new Array<number>(n);
+  rank.forEach((i, r) => void (radius[i] = 0.12 + 0.88 * Math.cbrt((r + 0.5) / n)));
   nodes.forEach((nd, i) => {
-    const p = P[i]!;
-    const v = [0, 1, 2].map((k) => (p[k]! - c[k]!) / r);
-    const len = Math.hypot(v[0]!, v[1]!, v[2]!);
-    const k = len > 1 ? (1 - 0.08 * Math.exp(-(len - 1))) / len : 1;
-    nd.pos = v.map((x) => Math.trunc(x * k * 1000) / 1000) as [number, number, number];
+    const k = len[i]! > 1e-9 ? radius[i]! / len[i]! : 0;
+    nd.pos = V3[i]!.map((x) => Math.trunc(x * k * 1000) / 1000) as [number, number, number];
   });
 }
 

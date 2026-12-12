@@ -20,8 +20,10 @@ export function flowsFor(data: TasteMapData, sel: number, max = 8): Flow[] {
   const n = data.nodes[sel];
   if (!n) return [];
   const pick = n.role === 'pick';
+  // only the links that formed a pick: one of yours -> a pick (links between two of yours, or two picks, show nearness, not cause)
+  const forming = (e: TasteMapData['edges'][number]) => data.nodes[e.a]?.role === 'seed' && data.nodes[e.b]?.role === 'pick';
   return data.edges
-    .filter((e) => (pick ? e.b === sel : e.a === sel))
+    .filter((e) => forming(e) && (pick ? e.b === sel : e.a === sel))
     .sort((x, y) => y.w - x.w)
     .slice(0, max)
     .map((e) => ({ from: e.a, to: e.b, w: e.w }));

@@ -968,7 +968,13 @@ export class MockSource implements CinemaSource {
         why: c.collection && c.collection === t.collection ? { kind: 'franchise' } : { kind: 'genre' },
       })));
     }
-    const map = buildTasteMap({ seeds: used, related, exclude, now });
+    // the demo's neighbours of any title (the live server reads the galaxy's links): its closest demo titles by genre / franchise
+    const linksOf = (k: string) => {
+      const t = byKey.get(k);
+      if (!t) return [];
+      return similarTitles(t, all, 6).map((c, i) => ({ key: key(c), w: 1 / (1 + i / 3), why: c.collection && c.collection === t.collection ? { kind: 'franchise' as const } : { kind: 'genre' as const } }));
+    };
+    const map = buildTasteMap({ seeds: used, related, exclude, now, linksOf });
     return {
       ready: true,
       nodes: map.nodes.map((n) => ({ title: this.withUser(byKey.get(n.key)!), role: n.role, signal: n.signal, score: n.score, pos: n.pos })),
