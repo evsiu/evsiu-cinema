@@ -193,6 +193,8 @@ export interface Sample {
   preVerdict?: { verdict: 'dead'; reason: string };
   /** a RAR / 7z set: the sample spans every volume and each sampled article decides */
   archiveSet?: boolean;
+  /** RAR volumes numbered with mixed widths: complete on the provider maybe, but AltMount may chain them out of order (why, when set) */
+  scrambledRar?: string;
 }
 
 /** the main video: first 3, last 2 and one per stretch between (PRIMARY_SAMPLE in all); other main files 3 each; 64 ids at most over all files */
@@ -209,9 +211,11 @@ export function sampleNzb(nzb: Nzb, o: { maxIds?: number; rand?: () => number; r
   if (!videos.length && (o.rejectArchives ?? false) && main.some((f) => ARCHIVE_RX.test(f.name))) return none({ verdict: 'dead', reason: 'archive-only release (rar/7z/zip): not importable as plain video' });
   // RAR volumes renamed with mixed number widths (part01..part09 next to part010..part090): sorted by name the chain is scrambled, and
   // AltMount's import saw only part of the set (12 Dec 2026, A Silent Voice VietHD-Obfuscated: "segments cover only 8337087009 of 9389245849
-  // bytes", every sampled article present). The listing alone shows it; another copy is taken instead
+  // bytes", every sampled article present). The same numbering is common on NZBgeek (12 Dec: every Shoplifters copy, part01..09 + part010..),
+  // and not every such set fails, so it is never called dead from the listing alone (that told the person "taken down" for a film with
+  // complete copies): its articles are still checked, and a complete one is only a last resort after every cleanly numbered copy
   const widths = new Set(main.map((f) => /\.part(\d+)\.rar$/i.exec(f.name)?.[1]?.length).filter((n): n is number => n !== undefined));
-  if (!videos.length && widths.size > 1) return none({ verdict: 'dead', reason: `RAR volumes numbered with mixed widths (${[...widths].sort().map((n) => `part${'0'.repeat(n)}`).join(' + ')}): the set cannot be chained in order` });
+  const scrambled = !videos.length && widths.size > 1 ? `RAR volumes numbered with mixed widths (${[...widths].sort().map((n) => `part${'0'.repeat(n)}`).join(' + ')}): may not import in order` : undefined;
   const pool = videos.length ? videos : main;
   const primary = [...pool].sort((a, b) => b.bytes - a.bytes)[0]!;
   // a declared gap: the subject says N parts, fewer are listed (or the numbering has a hole). par2 cannot repair what AltMount streams
@@ -255,7 +259,7 @@ export function sampleNzb(nzb: Nzb, o: { maxIds?: number; rand?: () => number; r
       const f = vols[Math.floor(rand() * vols.length)]!;
       add(f.segments[Math.floor(rand() * f.segments.length)]?.id);
     }
-    return { ids, primary, primaryIds: new Set(ids), archiveSet: true };
+    return { ids, primary, primaryIds: new Set(ids), archiveSet: true, ...(scrambled ? { scrambledRar: scrambled } : {}) };
   }
   const others = main.filter((f) => f !== primary);
   const primaryIds = pick(primary, Math.min(PRIMARY_SAMPLE, maxIds));
@@ -287,6 +291,8 @@ export class VerdictCache {
     try {
       for (const r of store?.load() ?? []) {
         const v = JSON.parse(r.value) as VerdictRow;
+        // 12 Dec 2026: the listing-only "mixed widths = dead" rule was wrong (every Shoplifters copy, reported "taken down"); its verdicts go
+        if (v?.verdict === 'dead' && /^RAR volumes numbered with mixed widths/.test(v.reason ?? '')) { store?.remove?.(r.key); continue; }
         if (v?.verdict && this.fresh(v)) this.rows.set(r.key, v);
       }
     } catch { /* a damaged row is forgotten */ }
@@ -591,6 +597,9 @@ export class ReleaseTriage {
     const extra = { sampled: res.length, missing, errors };
     if (primaryMissing > 0) return out('dead', `${primaryMissing}/${sample.primaryIds.size} sampled articles of the main video are missing`, extra);
     if (errors > 0) return out('unknown', `${errors}/${res.length} sampled articles could not be checked (provider trouble, not counted as missing)`, extra);
+    // complete but numbered so AltMount may chain it wrong: not a pick, only a fallback (grabbed when no clean copy is alive; grab-follow
+    // moves on if the import fails). Never "dead", so it never counts toward "taken down"
+    if (sample.scrambledRar) return out('unknown', `${sample.scrambledRar}; all ${res.length} sampled articles present`, extra);
     return out('healthy', `all ${res.length} sampled articles present${missing ? ` (${missing} missing in a side file, ignored)` : ''}`, extra);
   }
 
