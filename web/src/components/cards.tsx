@@ -20,7 +20,7 @@ import { Focusable, FocusSection, registerPlaceholder } from '../nav/spatial';
 import { useSubtiles } from './useSubtiles';
 import { openFor, shakeTile } from './subtileStore';
 import { applyRemembered, usePageState } from '../nav/restore';
-import { Art, AvailabilityMark, EmptyState, ProgressBar } from './ui';
+import { Art, AvailabilityMark, posterMarkShown, EmptyState, ProgressBar } from './ui';
 import { useApp } from '../app/context';
 import { comingBadge, isUnreleased } from '../../../shared/release-gate';
 import { ComingBadge, gateProps, UnreleasedNote } from './UnreleasedNote';
@@ -119,9 +119,11 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused, managing, 
       <FxArt image={t.poster} title={t.title} variant="poster" w={220}>
         {managing && <span className="card-x" aria-hidden="true" data-testid="card-x"><svg viewBox="0 0 24 24" width="1em" height="1em"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" fill="none" /></svg></span>}
         {chip && <span className="poster-chip">{chip}</span>}
-        <span className="poster-avail">
-          <AvailabilityMark a={t.availability} compact unreleased={t.unreleased} />
-        </span>
+        {posterMarkShown(t) && (
+          <span className="poster-avail">
+            <AvailabilityMark a={t.availability} compact unreleased={t.unreleased} />
+          </span>
+        )}
         <ComingBadge x={t} />
         {posterCta.kind === 'resume' && (
           <>

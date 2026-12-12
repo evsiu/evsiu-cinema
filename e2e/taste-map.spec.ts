@@ -11,7 +11,8 @@ async function openMap(page: Page, layout = 'web') {
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/mylist');
   await page.getByTestId('mylist-view-map').click();
-  await expect(page).toHaveURL(/view=map/);
+  // List / Map are views of one page: no address of their own
+  await expect(page).toHaveURL(/\/mylist$/);
   await expect(page.getByTestId('taste-map')).toBeVisible();
 }
 
@@ -49,9 +50,11 @@ test('My List switches to the Map: bubbles, a card for the selected title, arrow
   await expect(page).toHaveURL(/\/title\//);
   await expect(page.locator('h1, .title-logo, [data-testid="title-page"]').first()).toBeVisible();
   expect(now).toBeTruthy();
-  // back to the list view
+  // Back returns to the Map (the view is remembered with the page, not in the address), then back to the list view
   await page.goBack();
-  await page.goto('/mylist');
+  await expect(page).toHaveURL(/\/mylist$/);
+  await expect(page.getByTestId('mylist-view-map')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('mylist-view-list').click();
   await expect(page.getByTestId('mylist-view-list')).toHaveAttribute('aria-pressed', 'true');
   expect(await page.locator('body').innerText()).not.toMatch(/\bNAS\b/);
 });

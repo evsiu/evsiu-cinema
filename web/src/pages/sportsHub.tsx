@@ -2,6 +2,7 @@
 // pages/leaguePage.tsx (one full page per league), pages/sportsLive.tsx (the hub's hero + ticker) and pages/olympics.tsx.
 // Design (sports4.css): team-tinted cards with big tabular numerals; a card is a fixed-height block so grids stay even.
 import '../components/subtileSports';
+import { RowLink } from '../components/RowLink';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { imgUrl } from '../components/imgUrl';
 import { useNavigate } from 'react-router-dom';
@@ -324,20 +325,15 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
                 const i = n++;
                 const l10 = l10Parts(r.l10);
                 return (
-                  <Focusable
+                  <div
                     key={r.team.name}
-                    as="div"
-                    focusKey={`ST-${i}`}
                     className={`st-grid st-row${hasL10 ? ' l10' : ''}${fav ? ' fav' : ''}${r.rank <= 1 ? ' top' : ''}${r.note ? ' band' : ''}`}
                     style={{ ['--cols' as string]: cols, ['--colsm' as string]: data.columns.length, ['--edge' as string]: r.note?.color ? `#${r.note.color}` : accent(r.team, 'transparent') }}
-                    onEnter={() => (league.kind === 'match' && r.teamId ? nav(teamHref(league, r)) : rankingKind(league) && r.teamId ? nav(`/sports/player/${encodeURIComponent(league.id)}/${encodeURIComponent(r.teamId)}`) : toggle(r.team))}
-                    testId={`st-${r.teamId}`}
-                    label={`${r.rank}. ${r.team.name}${r.note ? `, ${r.note.label}` : ''}`}
                   >
                     <span className="st-rank">{r.rank}{!!r.move && <em className={`st-move ${r.move > 0 ? 'up' : 'down'}`} aria-label={`${r.move > 0 ? 'up' : 'down'} ${Math.abs(r.move)}`}>{r.move > 0 ? '▲' : '▼'}{Math.abs(r.move)}</em>}</span>
                     <span className={`st-team${r.team.short && r.team.short.length <= 4 ? ' ab' : ''}`}>
                       <Badge s={r.team} size={32} />
-                      <span className="st-name"><span className="st-full">{r.team.name}</span>{r.team.short && r.team.short.length <= 4 && <span className="st-abbr" aria-hidden="true">{r.team.short}</span>}</span>
+                      <RowLink className="st-name" focusKey={`ST-${i}`} onOpen={() => (league.kind === 'match' && r.teamId ? nav(teamHref(league, r)) : rankingKind(league) && r.teamId ? nav(`/sports/player/${encodeURIComponent(league.id)}/${encodeURIComponent(r.teamId)}`) : toggle(r.team))} testId={`st-${r.teamId}`} label={`${r.rank}. ${r.team.name}${r.note ? `, ${r.note.label}` : ''}`}><span className="st-full">{r.team.name}</span>{r.team.short && r.team.short.length <= 4 && <span className="st-abbr" aria-hidden="true">{r.team.short}</span>}</RowLink>
                       {fav && <Icon name="check" size={14} className="sg-follow" />}
                       {fills && <i className="st-bar" style={{ transform: `scaleX(${fills[ri]!.toFixed(3)})` }} />}
                     </span>
@@ -355,7 +351,7 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
                         {l10 ? Array.from({ length: l10.n }, (_, k) => <i key={k} className={k < l10.w ? 'w' : 'l'} />) : null}
                       </span>
                     )}
-                  </Focusable>
+                  </div>
                 );
               })}
             </section>

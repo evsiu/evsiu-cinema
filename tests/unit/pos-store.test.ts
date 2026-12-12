@@ -78,8 +78,8 @@ describe('which navigation restores what', () => {
   });
 
   it('knows the tab roots', () => {
-    for (const p of ['/', '/movies', '/shows', '/sports', '/live', '/live/channels', '/mylist', '/downloads', '/search']) expect(isTabRoot(p)).toBe(true);
-    for (const p of ['/title/movie/a', '/browse', '/settings', '/sports/league/nba', '/live/a/b']) expect(isTabRoot(p)).toBe(false);
+    for (const p of ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/downloads', '/search']) expect(isTabRoot(p)).toBe(true);
+    for (const p of ['/title/movie/a', '/browse', '/settings', '/sports/league/nba', '/live/channels', '/live/a/b']) expect(isTabRoot(p)).toBe(false);
   });
 });
 

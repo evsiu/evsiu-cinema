@@ -78,12 +78,14 @@ svg[data-ic] { transform-box: fill-box; transform-origin: 50% 50%; }
 @keyframes fx-ring { 0%, 100% { transform: rotate(0); } 15% { transform: rotate(16deg); } 30% { transform: rotate(-14deg); } 45% { transform: rotate(9deg); } 60% { transform: rotate(-6deg); } 75% { transform: rotate(3deg); } }
 @keyframes fx-nudge { 0% { transform: translateX(0); } 50% { transform: translateX(3px) scale(1.12); } 100% { transform: translateX(0); } }
 @keyframes fx-dl { 0% { transform: translateY(-3px); } 55% { transform: translateY(3px); } 100% { transform: translateY(0); } }
-@keyframes fx-scan { 50% { transform: translate(2px, 2px) scale(1.1); } }
+@keyframes fx-grow { 0% { transform: scale(1); } 40% { transform: scale(1.24); } 100% { transform: scale(1); } }
 @keyframes fx-wave { 40% { transform: scale(1.15); } 100% { transform: scale(1); } }
 @keyframes fx-draw-in { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 html:not([data-fx="off"]) :focus > svg[data-ic="play"], html:not([data-fx="off"]) :hover > svg[data-ic="play"] { animation: fx-nudge 420ms var(--fx-ease-out) 1; }
 html:not([data-fx="off"]) :focus > svg[data-ic="bell"], html:not([data-fx="off"]) :hover > svg[data-ic="bell"] { transform-origin: 50% 12%; animation: fx-ring 900ms ease-in-out 1; }
-html:not([data-fx="off"]) :focus > svg[data-ic="search"], html:not([data-fx="off"]) :hover > svg[data-ic="search"] { animation: fx-scan 700ms var(--fx-ease-io) 1; }
+/* the magnifier grows when pressed (click, tap, OK), never on hover or when the D-pad ring passes over it (friend's notes, 11 Dec 2026).
+   [data-pressed] is set for one animation by nav/spatial.tsx pressPop; :active covers the plain buttons (phone search, Search page field) */
+html:not([data-fx="off"]) [data-pressed] > svg[data-ic="search"], html:not([data-fx="off"]) :active > svg[data-ic="search"] { animation: fx-grow 440ms var(--fx-ease-out) 1; }
 html:not([data-fx="off"]) :focus > svg[data-ic="airplay"], html:not([data-fx="off"]) :hover > svg[data-ic="airplay"] { animation: fx-wave 600ms var(--fx-ease-out) 1; }
 html:not([data-fx="off"]) :focus > svg[data-ic="download"], html:not([data-fx="off"]) :hover > svg[data-ic="download"] { animation: fx-dl 600ms var(--fx-ease-out) 1; }
 html[data-fx="full"]:not(.layout-tv):not(.native-tv):not(.glass-lite) .fx-busy > svg[data-ic="download"] { animation: fx-dl 1.2s var(--fx-ease-io) infinite; }
