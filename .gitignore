@@ -21,3 +21,7 @@ local/
 !.env.example
 *.local.env
 deploy/home/.docker/
+
+# Python bytecode
+__pycache__/
+*.pyc
