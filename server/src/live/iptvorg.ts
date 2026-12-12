@@ -194,10 +194,31 @@ const MAX_ALTS = 8;
  */
 const PINNED_STREAMS: { id: string; url: string; referer?: string }[] = [
   { id: 'CNN.us', url: 'https://p13.usnlive.com/stream/cnn.m3u8', referer: 'https://usnewson.com' },
-  // CNN FAST: a 1080p ladder (4.5 Mbps top rung) on CloudFront; it has ad breaks, which Edison accepts for a sharper picture (2026-10-30).
-  // Measured from the NAS: master 200, 4 rungs 360p-1080p, segments answer in 0.3-0.6 s. The ranker picks it when it measures best.
-  { id: 'CNN.us', url: 'https://d2sybdl23b9psq.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-bocx3i7bjz0dg/CNNFAST_GB.m3u8' },
 ];
+
+/**
+ * Feeds filed under a channel that are really a different channel get one of their own. CNN FAST (CloudFront, 1080p ladder) mostly
+ * replays CNN shows hours later (12 Dec 2026: a Kyiv clock in its picture read 1:13 AM at 19:47 Kyiv time), while "CNN" carries CNN's
+ * live US guide. Edison (12 Dec) wants the real live CNN as CNN and the sharper replay feed kept beside it, so it is "CNN FAST".
+ */
+export const SPLIT_CHANNELS: { from: string; match: RegExp; id: string; name: string; url: string }[] = [
+  { from: 'CNN.us', match: /\/CNNFAST_[A-Z]+\.m3u8/i, id: 'CNNFAST.us', name: 'CNN FAST', url: 'https://d2sybdl23b9psq.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-bocx3i7bjz0dg/CNNFAST_GB.m3u8' },
+];
+/** move each split feed off its parent channel (url or alternates) into its own entry, placed right after the parent */
+export function splitChannels(pool: IptvEntry[], rules = SPLIT_CHANNELS): IptvEntry[] {
+  let out = pool;
+  for (const r of rules) {
+    const i = out.findIndex((e) => e.id === r.from);
+    if (i < 0 || out.some((e) => e.id === r.id)) continue;
+    const parent = out[i]!;
+    const all = [parent.url, ...(parent.alts ?? [])];
+    const keep = all.filter((u) => !r.match.test(u));
+    const own: IptvEntry = { id: r.id, name: r.name, group: parent.group, country: parent.country, url: all.find((u) => r.match.test(u)) ?? r.url, quality: 1080, ...(parent.logo ? { logo: parent.logo, logoWeak: parent.logoWeak } : {}), ...(parent.logoAlt ? { logoAlt: parent.logoAlt } : {}) };
+    const rest = keep.length ? [{ ...parent, url: keep[0]!, alts: keep.length > 1 ? keep.slice(1) : undefined }] : [];
+    out = [...out.slice(0, i), ...rest, own, ...out.slice(i + 1)];
+  }
+  return out;
+}
 export function applyPinned(pool: IptvEntry[], hdrs: HostHeaders, pinned = PINNED_STREAMS): IptvEntry[] {
   let out = pool;
   for (const p of pinned) {
@@ -707,7 +728,7 @@ export class IptvOrg {
           else this.log(`iptv: extra playlist ${u}: HTTP ${r.status}`);
         } catch (e) { this.log(`iptv: extra playlist ${u}: ${(e as Error).message}`); }
       }
-      pool = mergeSameId(applyPinned(pool, this.hostHdrs));
+      pool = splitChannels(mergeSameId(applyPinned(pool, this.hostHdrs)));
       // curated transparent logos (tv-logo/tv-logos, ~512 px PNG) replace the database's pick only where that pick is weak (none, JPEG, or a small raster):
       // they used to replace it unconditionally, which swapped CNN's 960-px logo for a 512-px one
       try {
