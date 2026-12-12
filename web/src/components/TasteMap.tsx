@@ -236,7 +236,7 @@ export function TasteMap({ data: raw, galaxy }: { data: TasteMapData; galaxy?: G
         const x1 = x0 * cy + z0 * sy, z1 = -x0 * sy + z0 * cy;
         const y2 = y0 * cp - z1 * sp, z2 = y0 * sp + z1 * cp;
         const persp = 4 / (4 - z2);
-        return { x: W / 2 + x1 * kx * persp, y: H / 2 + y2 * ky * persp, z: z2, r: base * persp * (0.7 + 0.55 * n.score) * (i === selRef.current ? 1.4 : 1), i };
+        return { x: W / 2 + x1 * kx * persp, y: H / 2 + y2 * ky * persp, z: z2, r: base * persp * 0.95 * (i === selRef.current ? 1.4 : 1), i };
       });
       proj.current = out;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -282,6 +282,19 @@ export function TasteMap({ data: raw, galaxy }: { data: TasteMapData; galaxy?: G
       }
       const s = selRef.current;
       const mine = data.edges.filter((e) => e.a === s || e.b === s);
+      // every link, faint, under the bubbles (a real node graph); the selected title's own are drawn bright over them below
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (const e of data.edges) {
+        if (e.a === s || e.b === s) continue;
+        const a = out[e.a], b = out[e.b];
+        if (!a || !b) continue;
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+      }
+      ctx.stroke();
       const order = [...out].sort((a, b) => a.z - b.z);
       const cols = colorsRef.current;
       for (const p of order) {
@@ -298,7 +311,7 @@ export function TasteMap({ data: raw, galaxy }: { data: TasteMapData; galaxy?: G
         else ctx.drawImage(sprite(cols[p.i] ?? FALLBACK, n.role === 'seed'), p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
       }
       ctx.globalAlpha = 1;
-      // lines only for the bubble you're on, over the bubbles so a crowded corner never hides them
+      // the bubble you're on: its lines bright, over the bubbles so a crowded corner never hides them
       ctx.lineCap = 'round';
       for (const e of mine) {
         const a = out[e.a]!, b = out[e.b]!;

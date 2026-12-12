@@ -111,3 +111,24 @@ test('the Map is always a night sky: a day-theme profile still gets light top-ba
   await expect(page.getByTestId('home')).toBeVisible();
   expect(await theme()).toBe('day');
 });
+
+test('Map filters: based on Watched / My List rebuilds the map from those, Films / Shows keeps one kind, both remembered on Back', async ({ page }) => {
+  await openMap(page);
+  const card = page.locator('[data-testid="taste-map-card"] .tm-sub');
+  await page.getByTestId('map-kind-show').click();
+  await expect(page.getByTestId('map-kind-show')).toHaveAttribute('aria-pressed', 'true');
+  await expect(card).toContainText('Series');
+  await page.getByTestId('map-kind-movie').click();
+  await expect(card).toContainText('Film');
+  await page.getByTestId('map-basis-watched').click();
+  await expect(page.getByTestId('map-basis-watched')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('taste-map').or(page.getByTestId('taste-map-empty'))).toBeVisible();
+  await page.getByTestId('map-basis-list').click();
+  await expect(page.getByTestId('taste-map')).toBeVisible();
+  await page.getByTestId('taste-map-card').click();
+  await expect(page).toHaveURL(/\/title\//);
+  await page.goBack();
+  await expect(page.getByTestId('map-basis-list')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('map-kind-movie')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/\/map$/);
+});

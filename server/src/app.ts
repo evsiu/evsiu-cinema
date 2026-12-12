@@ -37,6 +37,7 @@ import { ThroughputEstimator } from '../../shared/quality/smartstart';
 import type { PrepareCancelBody, PrewarmBody, ResolveBody, StatusResponse } from '../../shared/api';
 import { parseTitleId } from './catalog/map';
 import type { RemoteCommand } from '../../shared/types';
+import { isMapBasis } from '../../shared/catalog/taste-map';
 import { JellyfinAdapter, knownPassword } from './upstream/jellyfin';
 import { Warmer, warmConfigFromEnv } from './playback/warm';
 import { SeerrClient, seerrOptionsFromEnv } from './upstream/seerr';
@@ -863,7 +864,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     catalog.primeTasteMap(s);
     return catalog.myList(s);
   });
-  app.get(API.tasteMap, async (req) => catalog.tasteMap(session(req)));
+  app.get<{ Querystring: { basis?: string } }>(API.tasteMap, async (req) => catalog.tasteMap(session(req), 8000, isMapBasis(req.query.basis) ? req.query.basis : 'all'));
   // the Map's galaxy: one weekly-built file for everyone (cached a day, revalidated by ETag), names when search opens, links per focused title
   const galaxyBody = (req: { headers: Record<string, string | string[] | undefined> }, reply: FastifyReply, f: { body: Buffer | string; br: Buffer; etag: string } | undefined, type: string) => {
     // 202, not 503: the app retries a 503 as a restart

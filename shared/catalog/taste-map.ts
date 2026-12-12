@@ -11,7 +11,7 @@
 import type { Candidate } from './merge';
 import type { RelatedHit, RelatedWhy } from './related';
 import { isMoodTag } from './mood';
-import type { TasteMapData } from '../types';
+import type { MapBasis, TasteMapData } from '../types';
 
 /** how a seed title entered the map, strongest first */
 export type SeedSignal = 'favourite' | 'finished' | 'watching' | 'list' | 'started';
@@ -281,11 +281,31 @@ export function whyLabel(why: RelatedWhy, kind: 'movie' | 'tv'): string {
 /** Drops any node that came without its title (a map built by an older server could carry some, and one crashed the whole app)
  *  and renumbers the lines so every line still joins two real titles. */
 export function cleanTasteMap(data: TasteMapData): TasteMapData {
+  return keepNodes(data, (n) => !!n?.title && typeof n.title.title === 'string');
+}
+
+/** the map with only the nodes `keep` accepts, every line renumbered and still joining two kept nodes (the same object when all stay) */
+export function keepNodes(data: TasteMapData, keep: (n: TasteMapData['nodes'][number]) => boolean): TasteMapData {
   const nodes = Array.isArray(data?.nodes) ? data.nodes : [];
   const edges = Array.isArray(data?.edges) ? data.edges : [];
-  if (nodes.every((n) => n?.title && typeof n.title.title === 'string')) return { ...data, nodes, edges };
+  if (nodes.every(keep)) return nodes === data?.nodes && edges === data?.edges ? data : { ...data, nodes, edges };
   const at = new Map<number, number>();
   const kept: TasteMapData['nodes'] = [];
-  nodes.forEach((n, i) => { if (n?.title && typeof n.title.title === 'string') { at.set(i, kept.length); kept.push(n); } });
+  nodes.forEach((n, i) => { if (keep(n)) { at.set(i, kept.length); kept.push(n); } });
   return { ...data, nodes: kept, edges: edges.filter((e) => at.has(e.a) && at.has(e.b)).map((e) => ({ ...e, a: at.get(e.a)!, b: at.get(e.b)! })) };
 }
+
+/** Films / Shows on the Map: only that kind of title, yours and picks alike */
+export function kindOnly(data: TasteMapData, kind: 'all' | 'movie' | 'show'): TasteMapData {
+  return kind === 'all' ? data : keepNodes(data, (n) => n.title.kind === kind);
+}
+
+const WATCHED: ReadonlySet<SeedSignal> = new Set(['finished', 'watching', 'started', 'favourite']);
+const LISTED: ReadonlySet<SeedSignal> = new Set(['list', 'favourite']);
+/** the seeds a basis grows the map from: a favourite (on My List AND watched) counts for both */
+export function basisSeeds<T extends { signal: SeedSignal }>(seeds: T[], basis: MapBasis | undefined): T[] {
+  if (!basis || basis === 'all') return seeds;
+  const ok = basis === 'watched' ? WATCHED : LISTED;
+  return seeds.filter((s) => ok.has(s.signal));
+}
+export const isMapBasis = (x: unknown): x is MapBasis => x === 'all' || x === 'watched' || x === 'list';

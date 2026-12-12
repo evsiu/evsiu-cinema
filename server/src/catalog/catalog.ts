@@ -3,7 +3,7 @@
 import { LandingScan } from '../pipeline/landing-scan';
 import type { TrackEdit } from '../playback/fmp4';
 import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit } from '../../../shared/catalog/related';
-import { buildTasteMap, pickSeeds, whyLabel, type TasteSeed } from '../../../shared/catalog/taste-map';
+import { basisSeeds, buildTasteMap, pickSeeds, whyLabel, type TasteSeed } from '../../../shared/catalog/taste-map';
 import { parseKey } from '../../../shared/ledger';
 import { BRANDS } from '../../../shared/catalog/brands';
 import { dayKey, localDay, seasonalNow } from '../../../shared/catalog/collections';
@@ -68,7 +68,7 @@ import { libraryView, pageFromLegacy } from '../../../shared/search/page';
 import { Wikidata } from '../upstream/wikidata';
 import { TmdbClient } from '../upstream/tmdb';
 import { THEMES, themesInSeason } from '../../../shared/search/themes';
-import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../../shared/types';
+import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList, MapBasis } from '../../../shared/types';
 import { Reach, STEADY_DAILY } from './reach';
 import { GalaxyService } from './galaxy';
 import { TmdbLogos } from '../images/logos';
@@ -1773,8 +1773,10 @@ export class LiveCatalog {
    * profile's very first map is ever waited for; Home starts that one in the background); a first build that takes longer
    * than `waitMs` answers ready: false and the client asks again. Every pick is available to play and allowed for the profile.
    */
-  async tasteMap(s: Session, waitMs = 8000): Promise<TasteMapData> {
-    const p = this.cache.get(`tastemap:v2:${s.userId}`, 30 * 60_000, () => this.buildTasteMapFor(s));
+  async tasteMap(s: Session, waitMs = 8000, basis: MapBasis = 'all'): Promise<TasteMapData> {
+    // 'all' keeps the plain key: Home's "Picked for you" reads that map
+    const key = basis === 'all' ? `tastemap:v2:${s.userId}` : `tastemap:v2:${s.userId}:${basis}`;
+    const p = this.cache.get(key, 30 * 60_000, () => this.buildTasteMapFor(s, basis));
     const empty: TasteMapData = { nodes: [], edges: [], ready: false };
     return withTimeout(p.catch(() => ({ ...empty, ready: true })), waitMs, empty);
   }
@@ -1840,9 +1842,12 @@ export class LiveCatalog {
     return { seeds, exclude, known };
   }
 
-  private async buildTasteMapFor(s: Session): Promise<TasteMapData> {
+  private async buildTasteMapFor(s: Session, basis: MapBasis = 'all'): Promise<TasteMapData> {
     const now = Date.now();
-    const { seeds: all, exclude, known } = await this.tasteSeeds(s, now);
+    const got = await this.tasteSeeds(s, now);
+    // every title of yours stays excluded from picks whatever the basis (a watched film is never recommended back)
+    const { exclude, known } = got;
+    const all = basisSeeds(got.seeds, basis);
     if (!this.cs) return { nodes: [], edges: [], ready: true };
     const idx = await this.tmdbIndex().catch(() => null);
     // the seeds' own tiles: My List already has them; a played title is drawn from its (cached) detail

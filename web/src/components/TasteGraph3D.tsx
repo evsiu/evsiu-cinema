@@ -133,8 +133,13 @@ function makeGraph(el: HTMLElement, data: TasteMapData, posters: (string | undef
   };
   const nodes: GNode[] = data.nodes.map((n, i) => ({ id: i, fx: n.pos[0] * R, fy: -n.pos[1] * R, fz: n.pos[2] * R }));
   const links: GLink[] = data.edges.map((e) => ({ source: e.a, target: e.b, w: e.w, why: e.why }));
-  const size = (i: number) => 9 + 7 * (data.nodes[i]?.score ?? 0.5);
+  // every title is the same size (Edison, 12 Dec): yours and picks differ by how see-through they are, nothing else
+  const size = (_i: number) => 13;
   let sel = -1;
+  const touches = (L: GLink) => {
+    const a = typeof L.source === 'object' ? L.source.id : L.source, b = typeof L.target === 'object' ? L.target.id : L.target;
+    return a === sel || b === sel;
+  };
   // the latest colours: a sprite made later (3d-force-graph builds objects on its first tick) starts with its bubble, never blank
   let cur: string[] = [];
   const bubbleOf = (i: number) => {
@@ -158,13 +163,10 @@ function makeGraph(el: HTMLElement, data: TasteMapData, posters: (string | undef
       sp.scale.set(size(i), size(i), 1);
       return sp;
     })
-    .linkVisibility((l: object) => {
-      const L = l as GLink;
-      const a = typeof L.source === 'object' ? L.source.id : L.source, b = typeof L.target === 'object' ? L.target.id : L.target;
-      return a === sel || b === sel;
-    })
-    .linkColor(() => 'rgba(255,255,255,0.55)')
-    .linkWidth((l: object) => 0.25 + 0.6 * (l as GLink).w)
+    // every link is drawn (a real node graph, Edison 12 Dec); the selected title's own links stand out
+    .linkVisibility(true)
+    .linkColor((l: object) => (touches(l as GLink) ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.2)'))
+    .linkWidth((l: object) => (touches(l as GLink) ? 0.5 + 0.8 * (l as GLink).w : 0.25 + 0.35 * (l as GLink).w))
     .linkResolution(4)
     .onNodeClick((n: object) => click((n as GNode).id))
     .onNodeHover((n: object | null) => void (el.style.cursor = n ? 'pointer' : 'grab'))
@@ -231,7 +233,8 @@ function makeGraph(el: HTMLElement, data: TasteMapData, posters: (string | undef
   };
   const select = (s: number, colors: string[], instant = false) => {
     sel = s;
-    fg.linkVisibility(fg.linkVisibility());
+    // re-read colour and width for the new selection
+    fg.linkColor(fg.linkColor()).linkWidth(fg.linkWidth());
     paint(colors, s);
     // fly so the selected title sits in front, a little way off, looking at it
     const n = nodes[s];
