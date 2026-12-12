@@ -3544,7 +3544,9 @@ export class LiveCatalog {
     // of the profile's (kids) channels
     if (s.profile.isKids && item !== top) await this.assertKidsPlayable(s, top, item);
     // the ledger knows where this profile was even if the item is new (evicted, re-requested, re-imported)
-    const meta = o.extra === 'trailer' || o.download ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
+    // the ledger (Continue Watching, Picked for you, Because you watched) holds films and shows only: a sports replay or a recording keeps
+    // Jellyfin's own resume point on its own page (Edison, 12 Dec 2026)
+    const meta = o.extra === 'trailer' || o.download || !(await this.jf.inCatalog(item)) ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
     // the ledger check (and its write-back) runs in parallel with PlaybackInfo; Jellyfin only uses the start position
     // for transcodes, so a direct play never waits for it (a transcode whose start moved is re-asked below)
     const ledgerP = meta ? this.progress.beforePlay(s.userId, s.token, meta, item).catch(() => undefined) : Promise.resolve(undefined);
@@ -4398,6 +4400,7 @@ export class LiveCatalog {
 
   /** ledger meta for a Jellyfin item (episodes need their series' provider ids) */
   async metaForItem(s: Session, it: BaseItemDto): Promise<PlayMeta | null> {
+    if (!(await this.jf.inCatalog(it))) return null;
     if (it.Type === BaseItemKind.Episode && it.SeriesId) {
       const series = await this.jf.item(s.token, s.userId, it.SeriesId).catch(() => undefined);
       return this.progress.metaFor(it, series);
