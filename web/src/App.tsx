@@ -195,7 +195,9 @@ function Shell() {
         if (!phone && document.documentElement.classList.contains('layout-tv') && loc.pathname !== '/') nav('/');
         return;
       }
-      if (window.history.length > 1) nav(-1);
+      // nothing of this app behind this page (it was opened from a link, or replaced the page that was): Home, never out
+      // of the app (history.length counts the pages before the app too)
+      if (typeof inApp === 'number' ? inApp > 0 : window.history.length > 1) nav(-1);
       else nav('/');
     };
     window.addEventListener('keydown', onKey);

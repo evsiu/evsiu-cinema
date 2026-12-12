@@ -483,7 +483,7 @@ describe('party engine', () => {
     expect(a.player.pos()).toBe(0);
   });
 
-  it('follows another home to the next episode only, and not too often', async () => {
+  it('follows another home to another episode of the same show only, and not too often', async () => {
     const show = (s: number, e: number): PartyTitle => ({ kind: 'show', id: 'tmdb-tv-1399', name: 'Show', season: s, episode: e });
     expect(adjacentEpisode(show(1, 3), show(1, 4))).toBe(true);
     expect(adjacentEpisode(show(1, 9), show(2, 1))).toBe(true);
@@ -500,11 +500,15 @@ describe('party engine', () => {
     a.engine.localTitle();
     await clock.advance(10);
     expect(b.events.filter((e) => e.type === 'navigate')).toHaveLength(1); // too soon after the last move
-    a.player.t = show(3, 2);
+    a.player.t = { ...show(1, 6), id: 'tmdb-tv-2' };
     await clock.advance(PARTY.episodeEveryMs);
     a.engine.localTitle();
     await clock.advance(10);
-    expect(b.events.filter((e) => e.type === 'navigate')).toHaveLength(1); // not adjacent
+    expect(b.events.filter((e) => e.type === 'navigate')).toHaveLength(1); // another show: never
+    a.player.t = show(3, 2);
+    a.engine.localTitle();
+    await clock.advance(10);
+    expect(b.events.filter((e) => e.type === 'navigate')).toHaveLength(2); // the same show, further on: followed
   });
 
   it('a phone used as a remote drives the TVs but never keeps time; when the time-keeper leaves, a TV takes over', async () => {
