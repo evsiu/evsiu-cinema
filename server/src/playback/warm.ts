@@ -157,6 +157,10 @@ interface Job {
   /** whole-title fill: running, reads in flight (so two readers never take the same stretch), bytes read, last jump */
   filling?: boolean;
   fillInflight: [number, number][];
+  /** the fill reads in flight (each can be cut short when a play needs the line: Warmer.preempt) */
+  fillReads: Set<AbortController>;
+  /** the read-ahead's read in flight: a jump cuts it short (it is reading the old stretch) */
+  aheadRead?: AbortController;
   filled: number;
   /** when the last progress report came (0 = none yet: the play's start counts) */
   reportedAt: number;
@@ -214,6 +218,10 @@ export class Warmer {
   private running = 0;
   private queue: Job[] = [];
   private mem: { readonly prefetch: boolean } | null = null;
+  /** every fill (all plays) waits until then: a play is starting or jumping and needs the line to itself */
+  private quietUntil = 0;
+  /** the play the quiet is for (its own fill follows its own rules: fillAfterSec at the start, fillPauseMs after a jump) */
+  private quietFor: Job | null = null;
 
   constructor(private cfg: WarmConfig, private deps: { read?: Reader; probe?: Prober; now?: () => number; readBytes?: (path: string, offset: number, length: number) => Promise<Buffer> } = {}) {}
 
@@ -297,10 +305,12 @@ export class Warmer {
     const localEnd = startByte + Math.max(0, input.localBytes ?? 0);
     const job: Job = {
       id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, playedSec: input.startSec, est: new ThroughputEstimator(0.35, 256 * 1024),
-      bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(), fillInflight: [], filled: 0, reportedAt: 0, jumpedAt: 0,
+      bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(), fillInflight: [], fillReads: new Set(), filled: 0, reportedAt: 0, jumpedAt: 0,
       ranges: localEnd > startByte ? [[startByte, Math.min(input.sizeBytes, localEnd)]] : [],
     };
     this.jobs.set(id, job);
+    // a play starting: its first pieces are cold Usenet reads, so every other play's whole-title fill gets out of the way
+    this.preempt(job);
     const local = await this.localPath(input.path);
     if (!local) job.state = 'local';
     else {
@@ -405,7 +415,20 @@ export class Warmer {
         const room = Math.max(this.cfg.chunkBytes, this.aheadLimit(job) - (at - job.playedByte));
         const len = Math.min(this.chunkFor(job), room, job.input.sizeBytes - at, nextStart(job.ranges, at) - at);
         const t0 = this.now();
-        const n = await read(job.local!, at, len, job.abort.signal);
+        const ac = linked(job.abort.signal);
+        job.aheadRead = ac;
+        let n: number;
+        try {
+          n = await read(job.local!, at, len, ac.signal);
+        } finally {
+          ac.release();
+          if (job.aheadRead === ac) job.aheadRead = undefined;
+        }
+        // a jump cut this read short: keep what arrived, then carry on from the new frontier
+        if (ac.signal.aborted && !job.abort.signal.aborted) {
+          if (n > 0) job.ranges = addRange(job.ranges, at, at + n);
+          continue;
+        }
         job.est.add(n, Math.max(1, this.now() - t0));
         if (job.est.count >= 2 && job.est.mbps) this.recent = { mbps: job.est.mbps, at: this.now() };
         if (n <= 0) break;
@@ -502,6 +525,7 @@ export class Warmer {
     if (this.mem && !this.mem.prefetch) return 2000;
     const pause = (this.cfg.fillPauseMs ?? 10_000) - (this.now() - job.jumpedAt);
     if (job.jumpedAt && pause > 0) return pause;
+    if (this.quietUntil > this.now() && job !== this.quietFor) return this.quietUntil - this.now();
     if (job.state === 'warming') {
       const bytesPerSec = Math.max(1, (job.input.avgMbps * 1e6) / 8);
       if ((job.offset - job.playedByte) / bytesPerSec < (this.cfg.fillAfterSec ?? 90)) return 1000;
@@ -530,12 +554,24 @@ export class Warmer {
         const claim: [number, number] = next;
         job.fillInflight.push(claim);
         let n = 0;
+        const ac = linked(job.abort.signal);
+        job.fillReads.add(ac);
         try {
-          n = await read(job.local!, claim[0], claim[1] - claim[0], job.abort.signal);
+          n = await read(job.local!, claim[0], claim[1] - claim[0], ac.signal);
         } catch {
           n = 0;
         } finally {
+          ac.release();
+          job.fillReads.delete(ac);
           job.fillInflight = job.fillInflight.filter((x) => x !== claim);
+        }
+        // cut short for a play that needed the line (Warmer.preempt): keep what arrived and wait for the quiet to end
+        if (ac.signal.aborted && !job.abort.signal.aborted) {
+          if (n > 0) {
+            job.ranges = addRange(job.ranges, claim[0], claim[0] + n);
+            job.filled += n;
+          }
+          continue;
         }
         if (n <= 0) return;
         job.ranges = addRange(job.ranges, claim[0], claim[0] + n);
@@ -585,7 +621,13 @@ export class Warmer {
     j.reportedAt = this.now();
     j.wake?.();
     const jumped = Math.abs(j.playedByte - before) > Math.max(48 * 1024 * 1024, ((j.input.avgMbps * 1e6) / 8) * 45);
-    if (jumped) j.jumpedAt = this.now();
+    if (jumped) {
+      j.jumpedAt = this.now();
+      // the read in flight is the old stretch: stop it, and stop every fill (this play's and the others') so the new spot's
+      // cold reads have the line to themselves (12 Dec: a 16 MB cold read took 4-8 s beside two fills, jumps 4-7 s)
+      j.aheadRead?.abort();
+      this.preempt(j);
+    }
     // a big file's fill window follows the playhead, and a fill that stopped while nobody reported goes on: start it again (a running one is left alone)
     void this.fill(j);
     if (!jumped && j.playedByte >= j.startByte) return;
@@ -598,6 +640,16 @@ export class Warmer {
       this.queue.push(j);
       this.pump();
     }
+  }
+
+  /**
+   * A play is starting or jumping: its next pieces are cold Usenet reads that the picture waits for. Every whole-title fill (all
+   * plays) stops its reads in flight and waits `fillPauseMs`; the fills are background work and pick up where they left off.
+   */
+  preempt(by?: Job): void {
+    this.quietUntil = this.now() + (this.cfg.fillPauseMs ?? 10_000);
+    this.quietFor = by ?? null;
+    for (const j of this.jobs.values()) for (const ac of j.fillReads) ac.abort();
   }
 
   /** Update the client link estimate (the client measures passively and sends it with status polls). */
@@ -689,6 +741,16 @@ function nextStart(r: [number, number][], at: number): number {
 
 
 /** Sequential read of one chunk (data discarded: the point is that rclone caches it). */
+/** an AbortController that also aborts when `parent` does; `release()` drops the link once the read is over (no listener pile-up on a long play) */
+function linked(parent: AbortSignal): AbortController & { release: () => void } {
+  const ac = new AbortController() as AbortController & { release: () => void };
+  const on = () => ac.abort();
+  if (parent.aborted) ac.abort();
+  else parent.addEventListener('abort', on, { once: true });
+  ac.release = () => parent.removeEventListener('abort', on);
+  return ac;
+}
+
 const defaultRead: Reader = async (path, offset, length, signal) => {
   const fh = await open(path, 'r');
   try {

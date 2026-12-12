@@ -1,0 +1,78 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { Warmer, type WarmConfig } from '../../server/src/playback/warm';
+
+// 12 Dec: jumps took 4-7 s while whole-title fills kept pulling the line (a cold 16 MB read took 4-8 s beside them). A play
+// starting or jumping now stops every fill's reads in flight and holds the fills for fillPauseMs.
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const MB = 1_000_000;
+
+const mk = (cfg: Partial<WarmConfig> = {}) => {
+  const root = mkdtempSync(join(tmpdir(), 'pre-'));
+  writeFileSync(join(root, 'a.mkv'), 'x');
+  writeFileSync(join(root, 'b.mkv'), 'x');
+  /** every read: path, offset, bytes delivered, whether it was cut short */
+  const reads: { path: string; off: number; n: number; cut: boolean }[] = [];
+  // a slow reader that honours the signal: 1 MB per 5 ms
+  const read = async (path: string, off: number, len: number, signal: AbortSignal) => {
+    let n = 0;
+    while (n < len && !signal.aborted) {
+      await sleep(5);
+      n += Math.min(MB, len - n);
+    }
+    reads.push({ path, off, n, cut: signal.aborted });
+    return n;
+  };
+  const w = new Warmer({ roots: [root], pathMap: [['/media', root]], maxJobs: 2, chunkBytes: 4 * MB, cacheMaxBytes: 10_000 * MB, ffprobe: null, binSec: 2, fillStreams: 2, fillAfterSec: 0, fillPauseMs: 400, ...cfg }, { read });
+  return { w, reads };
+};
+const input = (p: string) => ({ path: `/media/${p}`, sizeBytes: 40_000 * MB, durationSec: 4000, startSec: 2000, avgMbps: 0.8 });
+
+describe('plays come before whole-title fills', () => {
+  it('a jump cuts the fill reads in flight short and holds the fill', async () => {
+    const { w, reads } = mk();
+    await w.start('p', input('a.mkv'));
+    await sleep(900); // past the start quiet: the fill is running
+    expect(w.filledBytes('p')).toBeGreaterThan(0);
+    const before = reads.length;
+    w.position('p', 500);
+    await sleep(30);
+    // the fill reads that were in flight ended at once, cut short
+    expect(reads.slice(before).filter((r) => r.cut).length).toBeGreaterThanOrEqual(2);
+    const at = w.filledBytes('p');
+    await sleep(250);
+    expect(w.filledBytes('p')).toBe(at); // held
+    await sleep(500);
+    expect(w.filledBytes('p')).toBeGreaterThan(at); // and back after the quiet
+    w.stop('p');
+  });
+
+  it("another play starting holds this play's fill", async () => {
+    const { w } = mk();
+    await w.start('p', input('a.mkv'));
+    await sleep(900);
+    await w.start('q', input('b.mkv'));
+    await sleep(30);
+    const at = w.filledBytes('p');
+    await sleep(250);
+    expect(w.filledBytes('p')).toBe(at);
+    await sleep(500);
+    expect(w.filledBytes('p')).toBeGreaterThan(at);
+    w.stopAll();
+  });
+
+  it('a jump stops the read-ahead reading the old stretch', async () => {
+    const { w, reads } = mk({ fillStreams: 0, chunkBytes: 400 * MB });
+    await w.start('p', input('a.mkv'));
+    await sleep(50);
+    w.position('p', 3500);
+    await sleep(60);
+    const old = reads.find((r) => r.off < 25_000 * MB);
+    expect(old?.cut).toBe(true);
+    await sleep(100);
+    expect(w.playheadByte('p')).toBeGreaterThan(30_000 * MB);
+    w.stop('p');
+  });
+});

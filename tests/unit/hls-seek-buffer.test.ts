@@ -1,0 +1,52 @@
+import { describe, expect, it, vi } from 'vitest';
+import { vodBufferFor, watchSeekLoads, type SeekWatchHls } from '../../web/src/player/hls';
+
+describe('VOD buffer fits the browser buffer (vodBufferFor)', () => {
+  it('keeps the 60 s ahead / 20 s behind defaults for ordinary bitrates', () => {
+    expect(vodBufferFor(8e6)).toEqual({ maxBufferLength: 60, backBufferLength: 20 });
+    expect(vodBufferFor(0)).toEqual({ maxBufferLength: 60, backBufferLength: 20 });
+  });
+  it('a 4K remux gets lengths that fit ~120 MB in total (Chrome holds ~150 MB of video)', () => {
+    for (const mbps of [20, 36, 60, 90]) {
+      const f = vodBufferFor(mbps * 1e6);
+      const bytes = ((f.maxBufferLength + f.backBufferLength) * mbps * 1e6) / 8;
+      if (f.maxBufferLength > 12) expect(bytes).toBeLessThanOrEqual(125e6);
+      expect(f.maxBufferLength).toBeGreaterThanOrEqual(12);
+      expect(f.backBufferLength).toBeGreaterThanOrEqual(4);
+    }
+    expect(vodBufferFor(36e6)).toEqual({ maxBufferLength: 22, backBufferLength: 5 });
+  });
+});
+
+describe('a jump always asks for the picture (watchSeekLoads)', () => {
+  const mk = () => {
+    const fns = new Map<string, (e: string, d: { frag?: { type?: string } }) => void>();
+    const startLoad = vi.fn();
+    const h: SeekWatchHls = { on: (e, f) => void fns.set(e, f), off: (e) => void fns.delete(e), streamController: { startLoad } };
+    const v = Object.assign(new EventTarget(), { readyState: 1, currentTime: 4433 }) as unknown as HTMLVideoElement;
+    return { h, v, startLoad, frag: (type: string) => fns.get('hlsFragLoading')?.('hlsFragLoading', { frag: { type } }) };
+  };
+  it('restarts only the picture loader when nothing was asked for', () => {
+    vi.useFakeTimers();
+    const { h, v, startLoad } = mk();
+    const stop = watchSeekLoads(h, { FRAG_LOADING: 'hlsFragLoading' }, v, 2500);
+    v.dispatchEvent(new Event('seeking'));
+    vi.advanceTimersByTime(2400);
+    expect(startLoad).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(200);
+    expect(startLoad).toHaveBeenCalledWith(4433);
+    stop();
+    vi.useRealTimers();
+  });
+  it('leaves hls.js alone when the picture piece was asked for (the sound alone does not count)', () => {
+    vi.useFakeTimers();
+    const { h, v, startLoad, frag } = mk();
+    watchSeekLoads(h, { FRAG_LOADING: 'hlsFragLoading' }, v, 2500);
+    v.dispatchEvent(new Event('seeking'));
+    frag('audio');
+    frag('main');
+    vi.advanceTimersByTime(5000);
+    expect(startLoad).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+});
