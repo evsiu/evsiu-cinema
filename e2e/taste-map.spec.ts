@@ -90,3 +90,24 @@ test('Map on a TV-class device: moving between bubbles keeps frames smooth (Fire
   expect(p95).toBeLessThan(50);
   await ctx.close();
 });
+
+test('the Map is always a night sky: a day-theme profile still gets light top-bar labels there, and its theme back after', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/profiles?mockSpeed=6&layout=web');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/profiles?mockSpeed=6&layout=web');
+  await page.getByTestId('profile-edison').click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  await page.goto('/settings');
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  for (let i = 0; i < 3 && (await theme()) !== 'day'; i++) await page.getByTestId('setting-theme').click();
+  expect(await theme()).toBe('day');
+  await page.getByTestId('tab-map').first().click();
+  await expect(page.getByTestId('taste-map')).toBeVisible();
+  expect(await theme()).toBe('night');
+  const ink = await page.locator('.tabbar .tab:not(.active)').first().evaluate((e) => getComputedStyle(e).color);
+  expect(ink).toMatch(/^rgba?\(255, 255, 255/);
+  await page.getByTestId('tab-home').first().click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  expect(await theme()).toBe('day');
+});

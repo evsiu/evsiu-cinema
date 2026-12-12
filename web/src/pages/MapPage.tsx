@@ -1,6 +1,6 @@
 // The Map tab (/map): your titles and the titles they point at, drawn edge to edge behind the glass top bar (no box, nothing
 // clipped). The map itself is components/TasteMap.tsx; this page asks again while a profile's first map is still being built.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useApp, useData } from '../app/context';
 import { TasteMap } from '../components/TasteMap';
 import { EmptyState, ErrorNote, Spinner } from '../components/ui';
@@ -10,7 +10,14 @@ import type { Galaxy } from '../../../shared/galaxy/types';
 import { cleanTasteMap } from '../../../shared/catalog/taste-map';
 
 export function MapPage() {
-  const { source, profile } = useApp();
+  const { source, profile, theme } = useApp();
+  // the Map is always a night sky: with the day theme (a 'system' profile on a light-mode device) the top bar kept its dark
+  // day labels over the black map and they all but vanished, so the page wears the night theme while it is open
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = 'night';
+    return () => void (root.dataset.theme = theme);
+  }, [theme]);
   const [tries, setTries] = useState(0);
   const { data: raw, error, reload } = useData(() => source.getTasteMap(), [profile?.id, tries], `map:${tries}`);
   // never trust the shape: a node without its title once blanked the whole app
