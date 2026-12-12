@@ -3,8 +3,7 @@
 import { LandingScan } from '../pipeline/landing-scan';
 import type { TrackEdit } from '../playback/fmp4';
 import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit } from '../../../shared/catalog/related';
-import { candKey, pickSeeds, rankPicks, type TasteSeed } from '../../../shared/catalog/picks';
-import { parseKey } from '../../../shared/ledger';
+import { candKey, ledgerSeeds, pickSeeds, rankPicks, type TasteSeed } from '../../../shared/catalog/picks';
 import { BRANDS } from '../../../shared/catalog/brands';
 import { dayKey, localDay, seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
@@ -27,7 +26,7 @@ import { API, prepareEventFrom, type FaultBody, type PrepareCancelResult, type P
 import { availabilityFromSeerr } from '../../../shared/availability';
 import { allowedForProfile, applyFilters, certLevel, isOnNas } from '../../../shared/filters';
 import { GENRES, genreById, jellyfinGenreNames } from '../../../shared/genres';
-import { dropDismissed, filterRowsForProfile, mergeDismissed, myListRow, pickHero, readyRow } from '../../../shared/rows';
+import { dropDismissed, filterRowsForProfile, mergeDismissed, myListRow, organizeRows, pickHero, readyRow } from '../../../shared/rows';
 import { upNextRow, withoutKnownShows } from '../../../shared/upnext';
 import { correctQuery } from '../../../shared/search/fuzzy';
 import { titleKey } from '../../../shared/search/text';
@@ -1096,7 +1095,8 @@ export class LiveCatalog {
     // hero titles whose trailer isn't known yet: looked up in the background (the next snapshot carries them)
     const unknown = merged.hero.filter((t) => !t.trailer && t.tmdbId);
     if (unknown.length) void Promise.all(unknown.map((t) => this.trailer(s, t.kind, t.id).catch(() => null)));
-    let value: HomeData = { hero: merged.hero, rows: filterRowsForProfile(rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution };
+    // the one Home order (shared/rows.ts organizeRows): every client gets it from here, the web app applies the same order again
+    let value: HomeData = { hero: merged.hero, rows: organizeRows(filterRowsForProfile(rows, s.profile.isKids ? s.profile : null)), attribution: merged.attribution };
     // round 8: Leaving Soon (Maintainerr) goes last
     if (extra) value = { ...value, rows: [...value.rows.filter((r) => r.id !== extra.id), extra] };
     // trailers already known (title pages, detail reads) on every row, not only the catalog rows — no upstream call
@@ -1380,8 +1380,10 @@ export class LiveCatalog {
     // must never be hidden behind newer ones (12 Dec 2026: the 11th, from 30 Oct, was invisible); the janitor clears ones that can't arrive.
     const uid = s.seerrUserId;
     const r = await this.cache.get(`seerrreq:${uid}`, 60_000, () => this.seerr!.requests({ take: 50, requestedBy: uid, sort: 'added', filter: 'unavailable' }, uid)).catch(() => null);
-    const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5);
     const idx = await this.tmdbIndex().catch(() => null);
+    // a film the library holds is not "requested" any more, whatever Seerr still says (live, 12 Dec: Casablanca, Clayface and Shoplifters,
+    // in Ready to play and partly watched, were still in this row); a show stays while a season of it is still on its way
+    const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5 && !(q.media.mediaType !== 'tv' && idx?.lib(`movie:${q.media.tmdbId}`)));
     const titles = await Promise.all(
       open.map(async (q) => {
         const kind = q.media!.mediaType === 'tv' ? 'tv' : 'movie';
@@ -1810,40 +1812,10 @@ export class LiveCatalog {
   }
 
   /** what the profile has played (the ledger, two years) and kept (My List), as pick seeds; everything played or kept is never picked */
-  private async tasteSeeds(s: Session, now: number): Promise<{ seeds: TasteSeed[]; exclude: Set<string>; known: Map<string, TitleSummary> }> {
-    const seeds: TasteSeed[] = [];
-    const exclude = new Set<string>();
-    const shows = new Map<number, { played: number; at: number; title?: string }>();
-    for (const r of this.progress.ledger.list(s.userId, { since: now - 730 * 86_400_000, limit: 5000 })) {
-      if (!(r.played || r.positionSec > 0)) continue;
-      const at = r.playedAt ?? r.updatedAt;
-      if (r.kind === 'movie' && r.tmdb) {
-        exclude.add(`movie:${r.tmdb}`);
-        seeds.push({ key: `movie:${r.tmdb}`, kind: 'movie', tmdbId: r.tmdb, title: r.title ?? '', signal: r.played ? 'finished' : 'started', at });
-        continue;
-      }
-      const k = parseKey(r.key);
-      if (r.kind !== 'episode' || k?.db !== 'tmdb') continue;
-      const sh = shows.get(k.id) ?? { played: 0, at: 0, title: r.title };
-      if (r.played) sh.played++;
-      sh.at = Math.max(sh.at, at);
-      shows.set(k.id, sh);
-    }
-    for (const [id, sh] of shows) {
-      exclude.add(`tv:${id}`);
-      // three finished episodes = a show you watch, not one you sampled
-      seeds.push({ key: `tv:${id}`, kind: 'tv', tmdbId: id, title: sh.title ?? '', signal: sh.played >= 3 ? 'finished' : 'watching', at: sh.at });
-    }
-    const known = new Map<string, TitleSummary>();
-    for (const t of await this.myList(s).catch(() => [] as TitleSummary[])) {
-      if (!t.tmdbId) continue;
-      const key = `${t.kind === 'show' ? 'tv' : 'movie'}:${t.tmdbId}`;
-      known.set(key, t);
-      // kept AND watched = a favourite; kept but not watched yet = a wish
-      seeds.push({ key, kind: t.kind === 'show' ? 'tv' : 'movie', tmdbId: t.tmdbId, title: t.title, signal: exclude.has(key) ? 'favourite' : 'list' });
-      exclude.add(key);
-    }
-    return { seeds, exclude, known };
+  private async tasteSeeds(s: Session, now: number): Promise<{ seeds: TasteSeed[]; exclude: Set<string> }> {
+    const rows = this.progress.ledger.list(s.userId, { since: now - 730 * 86_400_000, limit: 5000 });
+    const kept = await this.myList(s).catch(() => [] as TitleSummary[]);
+    return ledgerSeeds(rows, kept.map((t) => ({ kind: t.kind === 'show' ? 'show' : 'movie', tmdbId: t.tmdbId, title: t.title })));
   }
 
   private async buildPicks(s: Session): Promise<TitleSummary[]> {
@@ -3505,7 +3477,9 @@ export class LiveCatalog {
     // of the profile's (kids) channels
     if (s.profile.isKids && item !== top) await this.assertKidsPlayable(s, top, item);
     // the ledger knows where this profile was even if the item is new (evicted, re-requested, re-imported)
-    const meta = o.extra === 'trailer' || o.download ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
+    // the ledger (Continue Watching, Picked for you, Because you watched) holds films and shows only: a sports replay or a recording keeps
+    // Jellyfin's own resume point on its own page (Edison, 12 Dec 2026)
+    const meta = o.extra === 'trailer' || o.download || !(await this.jf.inCatalog(item)) ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
     // the ledger check (and its write-back) runs in parallel with PlaybackInfo; Jellyfin only uses the start position
     // for transcodes, so a direct play never waits for it (a transcode whose start moved is re-asked below)
     const ledgerP = meta ? this.progress.beforePlay(s.userId, s.token, meta, item).catch(() => undefined) : Promise.resolve(undefined);
@@ -4367,6 +4341,7 @@ export class LiveCatalog {
 
   /** ledger meta for a Jellyfin item (episodes need their series' provider ids) */
   async metaForItem(s: Session, it: BaseItemDto): Promise<PlayMeta | null> {
+    if (!(await this.jf.inCatalog(it))) return null;
     if (it.Type === BaseItemKind.Episode && it.SeriesId) {
       const series = await this.jf.item(s.token, s.userId, it.SeriesId).catch(() => undefined);
       return this.progress.metaFor(it, series);

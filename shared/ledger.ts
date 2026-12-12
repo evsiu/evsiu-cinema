@@ -196,13 +196,25 @@ export function resumable(r: LedgerRow, rules = LEDGER_RESUME): boolean {
   return p >= rules.minPct || (r.durationSec >= rules.minDurationSec && r.positionSec >= rules.minSec);
 }
 
+/**
+ * Whether a title was really started or watched, by the same rule Continue Watching uses (5 % or a minute in, or finished): a few seconds
+ * (a look at the opening, a test play) is not a taste signal. Picked for you reads only these.
+ */
+export function watchedEnough(r: Pick<LedgerRow, 'played' | 'positionSec' | 'durationSec'>, rules = LEDGER_RESUME): boolean {
+  if (r.played) return true;
+  const p = r.durationSec ? r.positionSec / r.durationSec : 0;
+  return p >= rules.minPct || ((r.durationSec ?? 0) >= rules.minDurationSec && r.positionSec >= rules.minSec);
+}
+
 /** when this row was last played (a position change or a finish), ms epoch */
 export const rowActivity = (r: Pick<LedgerRow, 'updatedAt' | 'playedAt'>): number => Math.max(r.updatedAt, r.playedAt ?? 0);
 
 /**
  * Where a profile is in ONE series, decided from the MOST RECENTLY played episode only (never the highest number played or downloaded):
  *   - that episode is part-way (5 %..90 %): `resume` it;
- *   - it was only just started (< 5 %, nothing to resume): `again`, the same episode from the start;
+ *   - it was only just started (< 5 % and under a minute, nothing to resume): `again`, the same episode from the start, when another
+ *     episode of the series was watched (a few seconds of a show never watched otherwise is nothing, like a film); a finished episode
+ *     opened again for a moment stays finished;
  *   - it is finished: `next`, the episode after it (the caller applies season rollover / finale / unaired, shared/next-episode.ts).
  * A rewatch of an earlier episode is the most recent play, so it wins over a later episode watched yesterday. Ties (events with the same
  * timestamp, e.g. a watched import without dates) go to the higher season / episode. A series the person removed from Continue (hidden)
@@ -224,7 +236,13 @@ export function showPlace(rows: LedgerRow[], rules = LEDGER_RESUME): ShowPlace |
   const at = rowActivity(last);
   if (resumable(last, rules)) return { kind: 'resume', row: last, at };
   const pct = last.durationSec ? last.positionSec / last.durationSec : 0;
-  if (last.positionSec > 0 && pct <= rules.maxPct) return { kind: 'again', row: last, at };
+  // a finished episode opened again for a few seconds is still finished: the one after it is next (live, 12 Dec: Avatar: Seven Havens
+  // offered "Next · S1 · E9" for the E9 just watched); a few seconds of a show nothing else of was watched is not "watching" it, the
+  // same rule a film follows (5 % or a minute in): The Simpsons sat in Continue Watching after a 5 s look at S1E1
+  if (!last.played && last.positionSec > 0 && pct <= rules.maxPct) {
+    const following = rows.some((r) => r !== last && r.kind === 'episode' && (r.played || resumable(r, rules)));
+    return following ? { kind: 'again', row: last, at } : null;
+  }
   return { kind: 'next', row: last, season: last.season!, episode: last.episode! + 1, at };
 }
 

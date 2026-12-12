@@ -10,7 +10,7 @@ import { capForPage, rotation, seasonalNow, seasonPriority, themeNow, type Colle
 import { useApp } from '../app/context';
 import { RowView, SkeletonTrack } from './cards';
 import { Focusable, FocusSection } from '../nav/spatial';
-import { SeasonalBackdrop, SeasonOrnament, useCollectionsDate, useSeasonalFilledWait, useSeasonalOn } from './SeasonalDecor';
+import { SeasonalBackdrop, useCollectionsDate, useSeasonalFilledWait, useSeasonalOn } from './SeasonalDecor';
 
 const HOME_ROTATION = 6;
 const KIND_ROTATION = 20;
@@ -86,7 +86,6 @@ function CollectionLane({ def, kind, index, shown, wait, onResult, eager = false
     <div ref={ref} className={`collection-lane${theme ? ` seasonal-row season-${theme}` : ''}${theme && decor ? ' decorated' : ''}`} data-collection={def.id} data-testid={`lane-${def.id}`}>
       {!wait && shown && shown.items.length > 0 && (
         <>
-          {theme && decor && <SeasonOrnament theme={theme} className="row-ornament" />}
           <RowView row={shown} index={index} />
         </>
       )}
