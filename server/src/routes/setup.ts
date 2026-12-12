@@ -129,6 +129,45 @@ function readUpdateFile(dir: string): UpdateStatus {
   }
 }
 
+// The Usenet provider lives in AltMount too (the streams use AltMount's copy). Settings > Setup hands a change to the
+// updater (provider.env in its status folder, mode 600, picked up within a minute): it writes the USENET_* lines into
+// deploy/home/.env, so updates and installer re-runs keep it, and runs the setup tool for AltMount, which signs in with
+// the admin account the installer made. The result comes back as provider-result.json.
+const PROVIDER_ENV: Record<string, string> = { NNTP_HOST: 'USENET_HOST', NNTP_PORT: 'USENET_PORT', NNTP_USER: 'USENET_USER', NNTP_PASS: 'USENET_PASS', USENET_CONNECTIONS: 'USENET_CONNECTIONS' };
+
+export function queueProviderChange(dir: string, changes: Record<string, string | null>, oldHost: string | undefined): boolean {
+  const lines = Object.entries(changes).filter(([k, v]) => PROVIDER_ENV[k] && v).map(([k, v]) => `${PROVIDER_ENV[k]}=${v}`);
+  if (!lines.length) return false;
+  if (changes.NNTP_HOST && oldHost && oldHost !== changes.NNTP_HOST) lines.push(`USENET_REPLACED_HOST=${oldHost}`);
+  const file = join(dir, 'provider.env');
+  // a change saved before the updater picked up the last one: the newest value of each line wins
+  let prev: string[] = [];
+  try {
+    prev = readFileSync(file, 'utf8').split('\n').filter((l) => l && !lines.some((n) => n.split('=')[0] === l.split('=')[0]));
+  } catch {
+    /* none pending */
+  }
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, `${[...prev, ...lines].join('\n')}\n`, { mode: 0o600 });
+  rmSync(join(dir, 'provider-result.json'), { force: true });
+  return true;
+}
+
+export function readProviderApply(dir: string): { pending: boolean; stuck?: boolean; ok?: boolean; detail?: string } | undefined {
+  try {
+    const age = Date.now() - statSync(join(dir, 'provider.env')).mtimeMs;
+    return { pending: true, stuck: age > 180_000 || undefined };
+  } catch {
+    /* nothing waiting */
+  }
+  try {
+    const r = JSON.parse(readFileSync(join(dir, 'provider-result.json'), 'utf8')) as { ok?: unknown; detail?: unknown };
+    return { pending: false, ok: r.ok === true, detail: typeof r.detail === 'string' ? r.detail.slice(0, 160) : undefined };
+  } catch {
+    return undefined;
+  }
+}
+
 /** away.json, written by `install.sh --tailscale`: the private address that works from anywhere (Tailscale) */
 export function readAway(dir: string): { url?: string; ip?: string } | undefined {
   try {
@@ -166,6 +205,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     bootProblem: setupBootProblem(),
     updates: readUpdateStatus(d.updaterDir),
     away: readAway(d.updaterDir),
+    provider: readProviderApply(d.updaterDir),
   });
 
   app.get(SETUP_API.setup, async (req, reply) => {
@@ -202,7 +242,10 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
       const r = await runSetupTest('indexer', get, d.fetchImpl, true);
       if (!r.ok) throw new HttpError(400, r.detail);
     }
+    const oldHost = d.store.get('NNTP_HOST') ?? serverValue('NNTP_HOST');
     d.store.update(changes);
+    // only where an updater runs (a home install): it carries the provider into AltMount
+    if (readUpdateStatus(d.updaterDir).present) queueProviderChange(d.updaterDir, changes, oldHost);
     restartPending = true;
     health = undefined;
     catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.save', target: 'server', ip: d.ip(req), ok: true, detail: { fields: Object.keys(changes) } });

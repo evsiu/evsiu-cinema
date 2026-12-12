@@ -13,7 +13,7 @@ import '../styles/setup.css';
 type Field = { env: string; label: string; kind: 'url' | 'secret' | 'text'; placeholder?: string; set: boolean; source: 'saved' | 'server' | null; hint?: string };
 type Group = { id: string; label: string; about: string; help?: string; required: boolean; testable: boolean; fields: Field[]; steps?: string[] };
 type Updates = { auto: boolean; present: boolean; current?: string; latest?: string; checkedAt?: number; last?: { at: number; ok: boolean; to?: string; detail?: string }; requested?: boolean; stuck?: boolean; key?: boolean };
-type View = { groups: Group[]; restartPending: boolean; canRestart: boolean; bootProblem?: string; updates: Updates; away?: { url?: string; ip?: string } };
+type View = { groups: Group[]; restartPending: boolean; canRestart: boolean; bootProblem?: string; updates: Updates; away?: { url?: string; ip?: string }; provider?: { pending: boolean; stuck?: boolean; ok?: boolean; detail?: string } };
 type Api = {
   setupView: () => Promise<View>;
   setupSave: (v: Record<string, string | null>) => Promise<View>;
@@ -41,7 +41,7 @@ export function SetupPage() {
     api.setupView().then(setV, (e: Error) => setErr(e.message));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // after "Update now": follow it until the updater has picked it up (the app may restart under us: errors just wait)
-  const waiting = !!v?.updates?.requested;
+  const waiting = !!v?.updates?.requested || !!v?.provider?.pending;
   useEffect(() => {
     if (!waiting || !api.setupView) return;
     const t = setInterval(() => api.setupView!().then(setV, () => undefined), 20_000);
@@ -178,6 +178,7 @@ export function SetupPage() {
                     {open === g.id && (
                       <GroupForm
                         g={g}
+                        note={g.id === 'usenet' ? providerNote(v.provider) : undefined}
                         api={api as Api}
                         onSaved={(nv) => {
                           setV(nv);
@@ -305,13 +306,25 @@ function Steps({ steps }: { steps: string[] }) {
 
 const statusWord = (state: string, t?: { detail: string }) => t?.detail ?? (state === 'set' ? 'set' : state === 'bad' ? 'needed' : state === 'part' ? 'incomplete' : 'optional');
 
-function GroupForm({ g, api, onSaved, onTested }: { g: Group; api: Api; onSaved: (v: View) => void; onTested: (r: { ok: boolean; detail: string }) => void }) {
+/** where a provider change stands on its way into AltMount */
+function providerNote(p: View['provider']): string | undefined {
+  if (!p) return undefined;
+  if (p.pending) return p.stuck ? 'Not sent to AltMount yet: on the server, run once: sudo docker restart evsiu-updater' : 'Sending to AltMount…';
+  return p.detail;
+}
+
+function GroupForm({ g, api, note, onSaved, onTested }: { g: Group; api: Api; note?: string; onSaved: (v: View) => void; onTested: (r: { ok: boolean; detail: string }) => void }) {
   const [vals, setVals] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<'' | 'test' | 'save'>('');
   const typed = Object.fromEntries(Object.entries(vals).filter(([, x]) => x.trim()));
   return (
     <div className="setup-form" data-testid={`setup-form-${g.id}`}>
       {g.steps && <Steps steps={g.steps} />}
+      {note && (
+        <p className="muted setup-help" data-testid={`setup-note-${g.id}`} role="status">
+          {note}
+        </p>
+      )}
       <FocusSection focusKey={`SETUP-form-${g.id}`} className="setup-fields">
         {g.fields.map((f) => (
           <label key={f.env} className="setup-field">

@@ -186,6 +186,17 @@ export const altmountService: Service = {
       }
     }
 
+    // Settings > Setup moved to another provider (USENET_REPLACED_HOST, set by the updater): the old one stops being used.
+    // Only that named host, so a second (backup) provider added by hand is never touched.
+    const replaced = get(ctx.env, 'USENET_REPLACED_HOST').trim();
+    const old = replaced && replaced !== host ? providers.find((p) => p.host === replaced && p.enabled !== false) : undefined;
+    if (old) {
+      changes.push(change('altmount', `provider ${replaced}`, 'update', [{ path: 'enabled', from: true, to: false, secret: false }], async () => {
+        const { password: _pw, password_set: _ps, ...rest } = old;
+        await c.put(`/api/providers/${old.id}`, { json: { ...rest, enabled: false } });
+      }));
+    }
+
     // the SABnzbd-compatible API the *arrs will call, with the key they will use
     if (!changes.length) {
       const sab = ctx.clientFactory('altmount', d.url);
