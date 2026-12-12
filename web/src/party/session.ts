@@ -5,6 +5,7 @@ import { API, type ConfigResponse } from '../../../shared/api';
 import { encodeInvite, ownerTag, PARTY, sameTitle, type PartyInvite, type PartyTitle } from '../../../shared/party';
 import { remove } from '../data/store';
 import { newRoomId, newRoomKey, newSenderId, partyCryptoAvailable, Sealer } from './crypto';
+import { ghostPlayer } from './ghost';
 import { PartyEngine, type ChatLine, type Member, type PartyEvent, type PartyPlayer, type PartyStatus } from './engine';
 
 export interface PartyView {
@@ -41,20 +42,6 @@ export async function myOwnerTag(room: string, profileId: string): Promise<strin
 /** GIF search in the party chat is set up on this server */
 export function partyGifsOn(): Promise<boolean> {
   return partyConfig().then((c) => !!c?.partyGifs);
-}
-
-/** a remote's stand-in player: it follows the party's position on paper, so its presses carry the right time */
-export function ghostPlayer(t: PartyTitle, now: () => number = Date.now): PartyPlayer {
-  let pos = 0;
-  let playing = false;
-  let at = now();
-  const cur = () => (playing ? pos + (now() - at) / 1000 : pos);
-  const set = (p: number, pl: boolean) => {
-    pos = p;
-    playing = pl;
-    at = now();
-  };
-  return { pos: cur, playing: () => playing, play: () => set(cur(), true), pause: () => set(cur(), false), seek: (s) => set(s, playing), title: () => t };
 }
 
 // The party this tab is in, for a reload of the same tab only: kept in sessionStorage, so it is gone when the tab closes
@@ -154,6 +141,12 @@ class PartyHub {
       seek: (s) => (this.player ?? idle).seek(s),
       title: () => (this.player ?? { title: () => invite.t }).title(),
     };
+    // what the player playing here can do besides (read when used: the player changes as players open and close)
+    const hub = this;
+    Object.defineProperties(proxy, {
+      rate: { get: () => (hub.player?.rate ? (r: number) => hub.player?.rate?.(r) : undefined) },
+      follow: { get: () => (hub.player?.follow ? (p: number, pl: boolean) => hub.player?.follow?.(p, pl) : undefined) },
+    });
     const engine = new PartyEngine({
       invite,
       name,

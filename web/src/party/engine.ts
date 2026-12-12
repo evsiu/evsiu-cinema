@@ -16,6 +16,8 @@ export interface PartyPlayer {
   title(): PartyTitle;
   /** play a touch faster / slower (1 = normal) to close a small drift without a jump; players without it are seeked */
   rate?(r: number): void;
+  /** a remote's stand-in (no picture of its own): it simply takes on what the screens say, exactly, every time */
+  follow?(pos: number, playing: boolean): void;
 }
 
 export interface SocketLike {
@@ -104,6 +106,8 @@ export class PartyEngine {
   private waiting = new Map<string, number>();
   private waitTimer: unknown = null;
   private tickTimer: unknown = null;
+  /** the one keeping time answers someone else's press with where its picture really is (a remote shows the truth) */
+  private confirmTimer: unknown = null;
   private pingTimer: unknown = null;
   private retryTimer: unknown = null;
   private failures = 0;
@@ -151,7 +155,7 @@ export class PartyEngine {
     // goodbye goes out after anything still being sealed (an "end"), then the connection closes
     const bye = this.send({ k: 'bye' }, this.status === 'live');
     this.stopped = true;
-    for (const t of [this.waitTimer, this.tickTimer, this.pingTimer, this.retryTimer, this.pongTimer]) if (t) this.clearTimer(t);
+    for (const t of [this.waitTimer, this.tickTimer, this.confirmTimer, this.pingTimer, this.retryTimer, this.pongTimer]) if (t) this.clearTimer(t);
     const ws = this.ws;
     if (ws) ws.onclose = null;
     void bye.finally(() => {
@@ -536,6 +540,12 @@ export class PartyEngine {
     const elapsed = s.playing ? Math.max(0, (this.relayNow() - ts) / 1000) : 0;
     const target = s.pos + elapsed;
     const p = this.d.player;
+    if (p.follow) {
+      // a remote: what a screen says is the truth (its own presses show at once, then are confirmed or put right by the screens)
+      if (!isMe) p.follow(target, s.playing);
+      if (s.ctl && !isMe) this.emit({ type: 'applied', what: s.act ?? (!s.playing ? 'pause' : 'play'), by: this.displayName(from) });
+      return;
+    }
     const drift = target - p.pos();
     if (s.ctl || !s.playing) {
       // a press (or a pause): everyone lands on the same frame now
@@ -560,7 +570,19 @@ export class PartyEngine {
     if (!s.playing && p.playing()) p.pause();
     if (!s.playing) this.heldForWait = false;
     if (s.ctl && !isMe) this.emit({ type: 'applied', what: s.act ?? (!s.playing ? 'pause' : 'play'), by: this.displayName(from) });
+    if (s.ctl && !isMe) this.confirm();
     this.scheduleTick();
+  }
+  /** someone else pressed: the one keeping time says, a moment later, what its picture really did (a remote's button and clock
+   *  follow that, so they never show "playing" while the film stands still: a TV still loading, a lobby with no player yet) */
+  private confirm() {
+    if (this.d.remote || this.controller !== this.d.me) return;
+    if (this.confirmTimer) this.clearTimer(this.confirmTimer);
+    this.confirmTimer = this.setTimer(() => {
+      this.confirmTimer = null;
+      if (this.stopped || this.controller !== this.d.me || this.selfStalled) return;
+      void this.stateNow(false).then(() => this.scheduleTick());
+    }, PARTY.confirmMs);
   }
   private jump(target: number, ahead = true) {
     // a player that is slow to land a jump (a TV) is sent as far ahead as it takes it, so it lands where the party is then

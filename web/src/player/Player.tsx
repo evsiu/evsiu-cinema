@@ -49,7 +49,7 @@ import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { partyHub } from '../party/session';
 import { isTvClient } from '../art/loader';
 import { usePartyView } from '../party/PartyChat';
-import { PartyBubble, PartyPanel, PartyQr, savedPanelW } from '../party/PartyPanel';
+import { PartyBubble, PartyNotes, PartyPanel, PartyQr, savedPanelW } from '../party/PartyPanel';
 import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
@@ -1019,7 +1019,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     v?.addEventListener('play', flipped);
     v?.addEventListener('pause', flipped);
     const unsub = partyHub.subscribe((_pv, e) => {
-      if (e?.type === 'applied') toast(`${e.by} ${e.what === 'pause' ? 'paused' : e.what === 'seek' ? 'skipped' : 'pressed play'}`);
+      // (who paused / played / skipped: PartyNotes, a glass note in the picture's corner)
       if (e?.type === 'ended') toast(`${e.by} ended the party`, 'info');
       if (e?.type === 'navigate') {
         const ep = title?.seasons?.find((x) => x.number === e.title.season)?.episodes.find((x) => x.number === e.title.episode);
@@ -3748,6 +3748,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       </Modal>
       <PlayerFocus hidden={!!resumePrompt || !!panel || countdown !== null || holdPaused} live={!!session.live} />
       {/* the chat minimized: a bubble with the unread count stays up even while the bar is hidden */}
+      {partyOn && !party.remote && !mini && <PartyNotes />}
       {partyOn && !party.remote && !isTvClient() && !mini && partyPanelHidden && <PartyBubble onOpen={() => (setPartyPanelHidden(false), setPartyInviteFirst(false), setPartyFocus((n) => n + 1))} />}
       {partyPanel && (
         <PartyPanel

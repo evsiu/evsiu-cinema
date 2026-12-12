@@ -118,6 +118,11 @@ test('two homes, one party: join by link, everyone controls, chat, and the relay
   await showBar(b);
   await b.getByTestId('vp-playpause').click();
   await expect.poll(async () => (await video(a))?.paused, { timeout: 10_000 }).toBe(true);
+  // who paused shows as a small glass note in the picture's top-left corner, not a toast in the middle
+  await expect(a.getByTestId('party-notes')).toContainText('paused');
+  const note = await a.getByTestId('party-notes').boundingBox();
+  expect(note!.x).toBeLessThan(400);
+  expect(note!.y).toBeLessThan(120);
   // A moves on by itself (B stays put), then A presses play: B comes to A's spot and plays
   await a.evaluate(() => {
     const v = (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer!.video;
@@ -528,6 +533,12 @@ test('Watch party on a TV: its lobby shows the QR, a phone scans it to be the re
   await phone.getByTestId('party-join-go').click();
   await expect(phone).toHaveURL(/\/together\/remote/, { timeout: 15_000 });
   await expect(tv.getByTestId('party-host-members')).toContainText('With', { timeout: 20_000 });
+  // nothing plays yet (the TV is on its lobby): Play on the phone shows a moment, then the phone shows what the TV says
+  await expect(phone.getByTestId('party-remote-play')).toHaveText('Play');
+  await phone.getByTestId('party-remote-play').click();
+  await expect(phone.getByTestId('party-remote-play')).toHaveText('Pause', { timeout: 1000 });
+  await expect(phone.getByTestId('party-remote-play')).toHaveText('Play', { timeout: 8000 });
+  await expect(phone.getByTestId('party-remote-time')).toContainText('0:00');
   // Start watching: the TV's own player plays it as the party. Its party code loads late here (a slow TV), so the player's
   // first "playing" report lands before the TV has joined the party with it: it must still reach the phone
   await tv.route(/\/assets\/native-[\w-]+\.js/, async (r) => {
