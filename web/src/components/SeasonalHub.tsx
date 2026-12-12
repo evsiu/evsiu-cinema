@@ -18,7 +18,7 @@ import { ListHead, PillLane } from './ListHead';
 import { Icon } from './Icon';
 import { matchesAll, PageFind } from './PageFind';
 import { EmptyState, Spinner } from './ui';
-import { CollectionGlyph, SeasonalBackdrop, SeasonOrnament, useCollectionsDate, useSeasonalOn } from './SeasonalDecor';
+import { CollectionGlyph, SeasonalBackdrop, useCollectionsDate, useSeasonalOn } from './SeasonalDecor';
 
 /** hub tile: the collection's generative cover, its glyph and title set on the cover; the first of a shelf is a wide spotlight */
 function CollectionTile({ def, focusKey, feature }: { def: CollectionDef; focusKey: string; feature?: boolean }) {
@@ -185,7 +185,7 @@ export function CuratedCollectionPage() {
         </div>
         <div className="cp-fan" aria-hidden="true">
           <CollectionCover def={def} size="banner">
-            <span className="cc-glyph">{def.theme && decor ? <SeasonOrnament theme={def.theme} size={44} /> : <CollectionGlyph def={def} />}</span>
+            <span className="cc-glyph"><CollectionGlyph def={def} /></span>
           </CollectionCover>
           {mosaic.slice(0, 3).map((t, i) => <Art key={t.id} image={t.poster} className={`cp-fan-card f${i + 1}`} w={240} />)}
         </div>
