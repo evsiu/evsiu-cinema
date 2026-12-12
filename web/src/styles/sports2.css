@@ -10,8 +10,7 @@
 .gp-perf.link, .gp-box-row.link { cursor: pointer; transition: background .15s, transform .15s; border-radius: 14px; }
 .gp-perf.link:hover, .gp-box-row.link:hover { background: rgba(255,255,255,.09); }
 .gp-perf.link[data-focused="true"], .gp-box-row.link[data-focused="true"], .lg-leader-rest li[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); outline-offset: -2px; background: rgba(255,255,255,.12); }
-.lg-leader-rest li { cursor: pointer; border-radius: 14px; transition: background .15s; }
-.lg-leader-rest li:hover { background: rgba(255,255,255,.08); }
+.lg-leader-rest li { border-radius: 14px; }
 
 /* Formula 1 analytics */
 .f1-title small { text-transform: uppercase; letter-spacing: .14em; opacity: .7; } .f1-title h1 { margin: 4px 0; }

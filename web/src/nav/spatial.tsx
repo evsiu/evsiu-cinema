@@ -533,7 +533,7 @@ export function activation(unavailable: string | undefined, onEnter?: () => void
 }
 
 type FocusableProps = {
-  as?: 'button' | 'div' | 'a' | 'li';
+  as?: 'button' | 'div' | 'a' | 'li' | 'span';
   focusKey?: string;
   className?: string;
   style?: CSSProperties;
@@ -631,12 +631,27 @@ export function Focusable(props: FocusableProps) {
   return createElement(FocusableInner, { ...props, key: ownKey ?? '', ownKey });
 }
 
+/** A press (click, tap, OK on the remote) plays the control's icon one-shot: the magnifier grows when you press it, not when the pointer
+ *  passes over it (friend's notes, 11 Dec 2026). data-pressed lives one animation long (styles/fx.css [data-pressed] > svg[data-ic]). */
+const pressTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
+export function pressPop(el: HTMLElement | null): void {
+  if (!el || !el.querySelector(':scope > svg[data-ic="search"]')) return;
+  clearTimeout(pressTimers.get(el));
+  el.removeAttribute('data-pressed');
+  // the next frame sets it again, so a second press restarts the one-shot instead of being swallowed by the running one
+  requestAnimationFrame(() => {
+    el.setAttribute('data-pressed', '');
+    pressTimers.set(el, setTimeout(() => el.removeAttribute('data-pressed'), 480));
+  });
+}
+
 function FocusableInner({ as = 'button', className = '', style, children, onEnter, onFocused, onArrow, label, disabled, unavailable, onBlocked, testId, focusable = true, title, role, selected, onKeyDown, onPointerMove, onPointerLeave, extraProps, ownKey }: FocusableProps & { ownKey: string | undefined }) {
   const { ref, focused, focusKey: realKey } = useFocusable({
     focusKey: ownKey,
     focusable: focusable && !disabled,
     onEnterPress: () => {
       if (realKey) notePressed(realKey, 'enter');
+      pressPop(ref.current as HTMLElement | null);
       // OK can open or close rows right here (Settings: turning ads on shows its options under it), so "back the way you came" no longer
       // holds: without this, Down after Off, Down, Up, On went back to the row it came from, straight past the options that had opened
       lastMove = null;
@@ -685,6 +700,7 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
         // a real pointer press (detail >= 1): what was clicked is now what the ring is on
         if (e.detail > 0 && focusable) syncRingToPointer(realKey);
         if (realKey) notePressed(realKey, e.detail > 0 ? 'click' : 'key-click');
+        pressPop(e.currentTarget as HTMLElement);
         activation(unavailable, onEnter, onBlocked)?.();
       },
       'aria-label': unavailable && label ? `${label}, ${unavailable}` : label,
