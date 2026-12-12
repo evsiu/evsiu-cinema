@@ -423,6 +423,14 @@ export const releaseRes = (r: Pick<ArrRelease, 'quality' | 'title'>): number => 
  * May this rejected release be grabbed as the takedown fallback? Only when the arr turned it down for its custom-format score alone, the one
  * thing pulling it down is the "DV without HDR fallback" format, and its resolution is at least the best one any copy in the list has.
  */
+/**
+ * A copy the profile refuses because its release group is on the LQ (known low-quality groups) list. Such copies are never fetched
+ * (Edison, 12 Dec 2026: "if it's a known bad release group we shouldn't trust it"); the not-found answer only says they were skipped.
+ */
+export function lqSkipped(r: ArrRelease): boolean {
+  return r.rejected === true && (r.customFormats ?? []).some((f) => /^\s*LQ\b/i.test(f.name ?? ''));
+}
+
 export function dvOnlyRescue(r: ArrRelease, list: ArrRelease[]): boolean {
   if (r.rejected !== true || r.downloadAllowed === false) return false;
   if (String(r.protocol ?? 'usenet').toLowerCase() !== 'usenet' || r.fullSeason) return false;

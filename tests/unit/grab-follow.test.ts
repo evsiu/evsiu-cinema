@@ -20,12 +20,12 @@ class FakeArr {
   }) as unknown as typeof fetch;
 }
 
-function world(opts: { retry?: (n: number) => { grabbed: boolean; reason: string } | Promise<{ grabbed: boolean; reason: string }>; max?: number } = {}) {
+function world(opts: { retry?: (n: number) => { grabbed: boolean; reason: string } | Promise<{ grabbed: boolean; reason: string }>; max?: number; landedMs?: number } = {}) {
   let now = T0;
   const arr = new FakeArr();
   const retries: number[] = [];
   const audits: string[] = [];
-  const f = new GrabFollower({ enabled: true, pollMs: 1000, maxRetries: opts.max ?? 6, windowMs: 15 * 60_000 }, {
+  const f = new GrabFollower({ enabled: true, pollMs: 1000, maxRetries: opts.max ?? 6, windowMs: 15 * 60_000, ...(opts.landedMs !== undefined ? { landedMs: opts.landedMs } : {}) }, {
     fetchImpl: arr.fetch,
     now: () => now,
     sleep: async (ms) => { now += ms; },
@@ -175,7 +175,7 @@ describe('GrabFollower', () => {
   });
 
   it('GRAB_FOLLOW=off / GRAB_FOLLOW_MAX=0 disable it; defaults are on, 2 s, 6 tries, 15 min', () => {
-    expect(followConfigFromEnv({})).toEqual({ enabled: true, pollMs: 2000, fastPollMs: 500, fastForMs: 120_000, maxRetries: 6, windowMs: 15 * 60_000 });
+    expect(followConfigFromEnv({})).toEqual({ enabled: true, pollMs: 2000, fastPollMs: 500, fastForMs: 120_000, maxRetries: 6, windowMs: 15 * 60_000, landedMs: 30_000 });
     const off = new GrabFollower(followConfigFromEnv({ GRAB_FOLLOW: 'off' }), { retry: async () => ({ grabbed: true, reason: '' }) });
     expect(off.enabled).toBe(false);
     expect(new GrabFollower(followConfigFromEnv({ GRAB_FOLLOW_MAX: '0' }), { retry: async () => ({ grabbed: true, reason: '' }) }).enabled).toBe(false);
@@ -256,5 +256,51 @@ describe('ReleasePrefilter.failover', () => {
   it('a restarted BFF that no longer knows the request does nothing', async () => {
     const { pf } = mk(() => [], () => ({ handled: true, action: 'grabbed', reason: '' }));
     expect(await pf.failover('tmdb-movie-1|now|')).toEqual({ grabbed: false, reason: 'request unknown (restarted?)' });
+  });
+
+  describe('a grab that never lands (12 Dec 2026, Weathering with You: the indexer refused the NZB with 429, Radarr logged nothing)', () => {
+    it('our grab with no history event after landedMs is treated as failed and the next copy is grabbed', async () => {
+      const w = world({ landedMs: 30_000, retry: () => {
+        w.arr.rows = [{ eventType: 'downloadFolderImported', date: iso(w.at() + 20_000) }, { eventType: 'grabbed', date: iso(w.at() + 1) }];
+        return { grabbed: true, reason: 'next copy grabbed' };
+      } });
+      await w.f.follow({ ...w.target, expectGrabAt: T0 }, T0 - 15_000);
+      expect(w.retries).toEqual([1]);
+      expect(w.audits.filter((a) => a === 'grab.follow.not-landed')).toHaveLength(1);
+      expect(w.audits).toContain('grab.follow.recovered');
+      // the retry is not called before landedMs has passed
+      expect(w.at() - T0).toBeGreaterThanOrEqual(30_000);
+    });
+
+    it('a grab that shows in the history is never second-guessed, however long the download takes', async () => {
+      const w = world({ landedMs: 30_000 });
+      w.arr.rows = [{ eventType: 'grabbed', date: iso(T0 + 500) }];
+      const p = w.f.follow({ ...w.target, expectGrabAt: T0 }, T0 - 15_000)!;
+      for (let i = 0; i < 200; i++) await new Promise((r) => setTimeout(r, 0));
+      w.f.stop(w.target.key);
+      await p;
+      expect(w.retries).toEqual([]);
+      expect(w.audits).not.toContain('grab.follow.not-landed');
+    });
+
+    it('without expectGrabAt (the arr searched, or nobody grabbed) silence is just waiting, as before', async () => {
+      const w = world({ landedMs: 30_000 });
+      const p = w.f.follow(w.target, T0)!;
+      for (let i = 0; i < 200; i++) await new Promise((r) => setTimeout(r, 0));
+      w.f.stop(w.target.key);
+      await p;
+      expect(w.retries).toEqual([]);
+    });
+
+    it('landedMs 0 turns the check off; the env default is 30 s', async () => {
+      expect(followConfigFromEnv({}).landedMs).toBe(30_000);
+      expect(followConfigFromEnv({ GRAB_FOLLOW_LANDED_SEC: '0' }).landedMs).toBe(0);
+      const w = world({ landedMs: 0 });
+      const p = w.f.follow({ ...w.target, expectGrabAt: T0 }, T0)!;
+      for (let i = 0; i < 200; i++) await new Promise((r) => setTimeout(r, 0));
+      w.f.stop(w.target.key);
+      await p;
+      expect(w.retries).toEqual([]);
+    });
   });
 });

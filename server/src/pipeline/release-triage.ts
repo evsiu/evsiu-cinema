@@ -48,6 +48,11 @@ export interface TriageConfig {
   deepMax: number;
   /** candidates checked in parallel per batch during that deep scan */
   deepTopN: number;
+  /**
+   * an indexer that refuses an NZB download (HTTP 429 / 403: its download cap) is parked this long (TRIAGE_REFUSED_PARK_MIN, 30): its copies
+   * are not fetched and never become the unchecked fallback, because the arr's own grab of them fails the same way (12 Dec 2026)
+   */
+  refusedParkMs?: number;
 }
 
 
@@ -70,6 +75,7 @@ export function triageConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Triag
     // Dune: Part Two (10 Dec 2026): 60 of 61 copies DMCA'd; the top 9 were all dead and the scan stopped there
     deepMax: Math.max(0, Math.min(60, Math.floor(envNumber(env.TRIAGE_DEEP_MAX, 30)))),
     deepTopN: Math.max(1, Math.min(10, Math.floor(envNumber(env.TRIAGE_DEEP_TOP_N, 6)))),
+    refusedParkMs: Math.max(0, envNumber(env.TRIAGE_REFUSED_PARK_MIN, 30)) * 60_000,
   };
 }
 
@@ -118,6 +124,28 @@ export interface TriageResult {
   sampled: number;
   missing: number;
   errors: number;
+  /** the indexer refused to hand out this NZB (429 / 403) or is parked for doing so: an arr grab of it would fail too */
+  refused?: boolean;
+}
+
+/** an NZB fetch error that means "this indexer will not give you NZBs right now", not a passing fault */
+export function isDownloadRefusal(message: string): boolean {
+  return /\bHTTP (429|403)\b|too many requests/i.test(message);
+}
+
+/** the keys an indexer is known by on a candidate: its name (the "(Prowlarr)" suffix dropped) and the host + Prowlarr indexer id of its link */
+export function indexerKeys(c: { indexer?: string; downloadUrl?: string }): string[] {
+  const keys: string[] = [];
+  const name = (c.indexer ?? '').replace(/\s*\(prowlarr\)\s*$/i, '').trim().toLowerCase();
+  if (name) keys.push(`n:${name}`);
+  if (c.downloadUrl) {
+    try {
+      const u = new URL(c.downloadUrl);
+      const px = /^\/(\d+)\/download/.exec(u.pathname);
+      keys.push(`u:${u.host.toLowerCase()}${px ? `/${px[1]}` : ''}`);
+    } catch { /* not a URL: the name alone */ }
+  }
+  return keys;
 }
 
 // ---------------------------------------------------------------- sampling (pure)
@@ -179,6 +207,11 @@ export function sampleNzb(nzb: Nzb, o: { maxIds?: number; rand?: () => number; r
   if (exe) return none({ verdict: 'dead', reason: `executable payload (${exe.name})` });
   const videos = main.filter((f) => VIDEO_RX.test(f.name));
   if (!videos.length && (o.rejectArchives ?? false) && main.some((f) => ARCHIVE_RX.test(f.name))) return none({ verdict: 'dead', reason: 'archive-only release (rar/7z/zip): not importable as plain video' });
+  // RAR volumes renamed with mixed number widths (part01..part09 next to part010..part090): sorted by name the chain is scrambled, and
+  // AltMount's import saw only part of the set (12 Dec 2026, A Silent Voice VietHD-Obfuscated: "segments cover only 8337087009 of 9389245849
+  // bytes", every sampled article present). The listing alone shows it; another copy is taken instead
+  const widths = new Set(main.map((f) => /\.part(\d+)\.rar$/i.exec(f.name)?.[1]?.length).filter((n): n is number => n !== undefined));
+  if (!videos.length && widths.size > 1) return none({ verdict: 'dead', reason: `RAR volumes numbered with mixed widths (${[...widths].sort().map((n) => `part${'0'.repeat(n)}`).join(' + ')}): the set cannot be chained in order` });
   const pool = videos.length ? videos : main;
   const primary = [...pool].sort((a, b) => b.bytes - a.bytes)[0]!;
   // a declared gap: the subject says N parts, fewer are listed (or the numbering has a hole). par2 cannot repair what AltMount streams
@@ -391,6 +424,24 @@ export class ReleaseTriage {
    * /api/hooks/nzb-fresh) instead of the arr downloading it from the indexer again: 3-10 s per grab (10 Dec: Godzilla Minus One 10.1 s).
    */
   private nzbs = new Map<string, { xml: string; at: number }>();
+  /** indexer key -> parked until (it refused an NZB download): see TriageConfig.refusedParkMs */
+  private refusedUntil = new Map<string, number>();
+
+  /** this candidate's indexer is parked for refusing NZB downloads */
+  refuses(c: { indexer?: string; downloadUrl?: string; xml?: string }): boolean {
+    if (c.xml) return false;
+    const t = this.now();
+    return indexerKeys(c).some((k) => (this.refusedUntil.get(k) ?? 0) > t);
+  }
+
+  private parkRefusing(c: TriageCandidate, why: string): void {
+    const ms = this.cfg.refusedParkMs ?? 30 * 60_000;
+    if (ms <= 0) return;
+    const keys = indexerKeys(c);
+    const fresh = keys.some((k) => (this.refusedUntil.get(k) ?? 0) <= this.now());
+    for (const k of keys) this.refusedUntil.set(k, this.now() + ms);
+    if (fresh) this.audit('release.triage.indexer-refuses', c.indexer ?? '', false, { why: why.slice(0, 80), parkedMin: Math.round(ms / 60_000) });
+  }
   private static readonly NZB_KEEP_MS = 15 * 60_000;
   private static readonly NZB_KEEP_BYTES = 96 * 1024 * 1024;
 
@@ -498,6 +549,7 @@ export class ReleaseTriage {
         return out('unknown', `stored NZB unreadable: ${String((e as Error).message).slice(0, 80)}`);
       }
     } else {
+      if (this.refuses(c)) return out('unknown', 'indexer refuses NZB downloads right now (parked)', { refused: true });
       const b = this.d.budget ?? sharedIndexerBudget();
       if (!b.take(consumer).ok) {
         this.counters.budgetDenied++;
@@ -509,7 +561,12 @@ export class ReleaseTriage {
         nzb = parseNzb(xml);
         this.keepNzb(c.sig, xml);
       } catch (e) {
-        return out('unknown', `NZB unobtainable: ${String((e as Error).message).slice(0, 80)}`);
+        const msg = String((e as Error).message);
+        if (isDownloadRefusal(msg)) {
+          this.parkRefusing(c, msg);
+          return out('unknown', `NZB unobtainable: ${msg.slice(0, 80)}`, { refused: true });
+        }
+        return out('unknown', `NZB unobtainable: ${msg.slice(0, 80)}`);
       }
     }
     const sample = sampleNzb(nzb, { maxIds: this.cfg.maxIdsPerRelease, rand: this.d.rand, rejectArchives: this.cfg.rejectArchives });
@@ -623,7 +680,9 @@ export class ReleaseTriage {
     const hi = bestHealthy();
     if (hi >= 0) pick = started[hi]!.c;
     else {
-      const ui = started.findIndex((x) => x.r?.verdict === 'unknown' || !x.r);
+      // an unchecked fallback is only a copy the arr can actually fetch: one whose indexer refuses NZB downloads would fail its grab the same
+      // way, with no failed-download event to move on from (12 Dec 2026, Weathering with You: 3 min on a Usenet-Crawler copy that answered 429)
+      const ui = started.findIndex((x) => (x.r ? x.r.verdict === 'unknown' && !x.r.refused : !this.refuses(x.c)));
       if (ui >= 0) fallback = started[ui]!.c;
     }
     const all = [...results.values()];

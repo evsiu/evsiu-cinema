@@ -146,3 +146,15 @@ describe('not found, honestly', () => {
     expect(out).toMatchObject({ handled: false, action: 'fallback' });
   });
 });
+
+describe('known low-quality groups (12 Dec 2026, Clayface)', () => {
+  it('the ladder notes lq-skipped when the arr list had a refused LQ copy, and never grabs it', async () => {
+    // Radarr refuses the push of a copy whose format score is below the minimum, as it refuses it in its own list
+    const lq = w.add(55, { title: 'Old.Film.2019.2160p.WEB-DL.DV-AOC', indexerId: 1, rejected: true, rejections: ['Custom Formats LQ have score -5500 below Movie\'s profile minimum 0'], customFormats: [{ id: 40, name: 'LQ' }] });
+    w.pushRejects.add(lq.guid);
+    const { pf } = build();
+    const out = await pf.searchAndGrab(MOVIE);
+    expect(w.grabbed).toHaveLength(0);
+    expect(out.rungs).toEqual(expect.arrayContaining(['lq-skipped']));
+  });
+});

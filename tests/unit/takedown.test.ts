@@ -1,8 +1,8 @@
 // The takedown pipeline (10 Dec 2026, Dune: Part Two: 60 of 61 copies DMCA'd, the live one a Dolby Vision copy without HDR fallback):
 // deep scan past the top candidates, the Dolby Vision fallback (Edison's rule), the "taken down" status and the re-post watch.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DeadReleaseMemory, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFromEnv, type ArrRelease } from '../../server/src/pipeline/release-prefilter';
-import { dvOnlyRescue, releaseRes } from '../../server/src/pipeline/release-rank';
+import { DeadReleaseMemory, LQ_SKIPPED_RUNG, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFromEnv, type ArrRelease } from '../../server/src/pipeline/release-prefilter';
+import { dvOnlyRescue, lqSkipped, releaseRes } from '../../server/src/pipeline/release-rank';
 import { NotFoundBook, TAKEDOWN_WATCH_GAP, TAKEDOWN_WATCH_MS } from '../../server/src/pipeline/search-ladder';
 import { triageConfigFromEnv, triageSig } from '../../server/src/pipeline/release-triage';
 import { SONARR, World } from '../pipeline/world';
@@ -135,6 +135,56 @@ describe('Dolby Vision fallback (Edison, 10 Dec 2026: use it automatically)', ()
     const out = await pf.searchAndGrab(REQ);
     expect(w.grabbed).toHaveLength(0);
     expect(out.action).not.toBe('grabbed');
+  });
+});
+
+// 12 Dec 2026, Clayface: every approved copy taken down; the one live 4K copy (AOC Hybrid WEB-DL DV) sat on Radarr's LQ list.
+// Edison: a known bad release group is never trusted, so it is not fetched; the answer says it was skipped.
+const LQ = { id: 40, name: 'LQ' };
+const LQ_REJ = 'Custom Formats DD+ ATMOS, DV Boost, HDR, LQ have score -5500 below Movie\'s profile minimum 0';
+const lqSpec = { title: 'Show.S01E03.2160p.WEB-DL.DV.HDR.H.265-AOC', rejected: true, rejections: [LQ_REJ], customFormats: [{ id: 41, name: 'DD+ ATMOS' }, { id: 42, name: 'HDR' }, LQ] };
+
+describe('known low-quality groups (Edison, 12 Dec 2026: never trust them)', () => {
+  it('lqSkipped marks a refused copy with the LQ format only', () => {
+    expect(lqSkipped(rel({ rejections: [LQ_REJ], customFormats: [LQ] }))).toBe(true);
+    expect(lqSkipped(rel({ rejected: false, rejections: [], customFormats: [LQ] }))).toBe(false);
+    expect(lqSkipped(rel({}))).toBe(false);
+  });
+
+  it('every approved copy dead: the live LQ 4K WEB-DL is never grabbed, not even its NZB is fetched', async () => {
+    w.add(103, { title: 'Show.S01E03.2160p.WEB-DL.HDR-BiOMA', allDead: true });
+    w.add(103, { title: 'Show.S01E03.2160p.WEB-DL.DV-C76', allDead: true });
+    w.add(103, lqSpec);
+    const { pf } = build();
+    const out = await pf.searchAndGrab(REQ);
+    expect(w.grabbed).toHaveLength(0);
+    expect(out.action).not.toBe('grabbed');
+  });
+
+  it('a live approved 1080p is grabbed instead of the LQ 4K copy', async () => {
+    w.add(103, { title: 'Show.S01E03.2160p.WEB-DL.HDR-BiOMA', allDead: true });
+    const hd = w.add(103, { title: 'Show.S01E03.1080p.WEB-DL-KyoGo' });
+    w.add(103, lqSpec);
+    const { pf } = build();
+    await pf.searchAndGrab(REQ);
+    expect(w.grabbed.map((g) => g.guid)).toEqual([hd.guid]);
+  });
+
+  it('a takedown with LQ copies left keeps the re-post watch and notes that they were skipped', async () => {
+    for (let n = 0; n < 3; n++) w.add(103, { title: `Show.S01E03.dead${n}-G${n}`, allDead: true });
+    const notes: string[][] = [];
+    const { pf } = build();
+    const done = new Promise<void>((resolve) => {
+      pf.attach({
+        ladder: { enabled: true, run: async () => ({ found: false, rungs: ['alt-titles:empty', LQ_SKIPPED_RUNG], ms: 1 }) },
+        notFound: { note: (_k: string, r: string[]) => { notes.push(r); return { key: _k, since: 0, lastTry: 0, tries: 1, rungs: r }; } } as never,
+        onLadderDone: () => resolve(),
+      });
+    });
+    await pf.searchAndGrab({ ...REQ, background: true, noteKey: 'k1' });
+    await done;
+    await new Promise((r) => setTimeout(r, 50));
+    expect(notes[0]).toEqual(expect.arrayContaining([LQ_SKIPPED_RUNG, TAKEN_DOWN_RUNG]));
   });
 });
 

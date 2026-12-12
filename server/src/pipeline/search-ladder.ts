@@ -17,10 +17,10 @@
 // monitored and a retry schedule (2 min, 10 min, 1 h, then the Researcher's own 10 min gap) replaces the old single 10-minute wait.
 import { sharedIndexerBudget } from './indexer-budget';
 import { looksLikePack, type HedgedSearch, type Hit, titleMatchesEpisode } from './hedged-search';
-import type { ArrRelease, PrefilterRequest, SearchLadderHook } from './release-prefilter';
+import { LQ_SKIPPED_RUNG, type ArrRelease, type PrefilterRequest, type SearchLadderHook } from './release-prefilter';
 import { triageSig, type TriageCandidate } from './release-triage';
 import { envNumber, envOff } from '../envparse';
-import { dvOnlyRescue } from './release-rank';
+import { dvOnlyRescue, lqSkipped } from './release-rank';
 
 export interface LadderConfig {
   enabled: boolean;
@@ -164,6 +164,9 @@ export class SearchLadder implements SearchLadderHook {
       const dv = ctx.list.filter((r) => dvOnlyRescue(r, ctx.list));
       if (dv.length && (await rungAccept('dv-only', dv))) return finish(true);
     }
+    // copies from known low-quality groups are never fetched; noted so the answer says they were skipped instead of claiming nothing is
+    // left at all (12 Dec 2026, Clayface: the one live 4K copy was from a group on the LQ list)
+    if (ctx.list.some(lqSkipped)) rungs.push(LQ_SKIPPED_RUNG);
     return finish(false);
   }
 }

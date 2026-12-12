@@ -343,6 +343,8 @@ const LEDGER_MS = 15 * 60_000;
 export const INDEXERS_DOWN_RUNG = 'indexers-down';
 /** every copy that was looked at (the normal pass and the deep scan) is gone from the provider: a takedown, not a missing title */
 export const TAKEN_DOWN_RUNG = 'taken-down';
+/** noted by the ladder when the search also found copies from known low-quality groups (skipped on purpose, never fetched) */
+export const LQ_SKIPPED_RUNG = 'lq-skipped';
 function pubMs(c: { publishDate?: string }): number {
   const t = c.publishDate ? Date.parse(c.publishDate) : NaN;
   return Number.isFinite(t) ? t : 0;
@@ -704,6 +706,9 @@ export class ReleasePrefilter {
     let order = cands;
     let sel: SelectResult | undefined;
     if (tri) {
+      // copies from an indexer that is refusing NZB downloads right now (its cap: Usenet-Crawler 429, 12 Dec 2026) go last: the window spends
+      // its slots on copies the arr can actually fetch, in the same rank order otherwise
+      if (cands.some((c) => tri.refuses(c))) cands = [...cands.filter((c) => !tri.refuses(c)), ...cands.filter((c) => tri.refuses(c))];
       tri.book.put(itemKey, cands.slice(0, 12));
       try { sel = await tri.select(cands, { itemKey: req.label, consumer: req.consumer ?? 'user' }); } catch { sel = undefined; }
       // a takedown: every candidate the normal pass looked at is gone. Look further down the list, newest upload first (re-posts come after
@@ -728,10 +733,12 @@ export class ReleasePrefilter {
         }
       }
       if (sel && tri.cfg.mode === 'on') {
-        const dead = (c: TriageCandidate) => sel!.results.get(c.sig)?.verdict === 'dead';
+        // dead, or from an indexer that refuses NZB downloads: the arr's grab of it would fail with no failed-download event to move on from
+        const dead = (c: TriageCandidate) => sel!.results.get(c.sig)?.verdict === 'dead' || sel!.results.get(c.sig)?.refused === true || tri.refuses(c);
         const first = sel.pick ?? sel.fallback;
         if (!first && sel.allDead) return { sel, lastErr: 'every candidate is gone from the provider' };
         order = first ? [first, ...cands.filter((c) => c !== first && !dead(c))] : cands.filter((c) => !dead(c));
+        if (!order.length) return { sel, lastErr: 'every copy left sits on an indexer that refuses NZB downloads right now' };
       }
     }
     let lastErr = '';
@@ -745,6 +752,7 @@ export class ReleasePrefilter {
         const v = one?.results.get(c.sig);
         if (v) sel.results.set(c.sig, v);
         if (v?.verdict === 'dead') { lastErr = 'gone from the provider'; continue; }
+        if (v?.refused) { lastErr = 'its indexer refuses NZB downloads right now'; continue; }
       }
       const g0 = this.now();
       const r = await this.grabCandidate(req, c);
