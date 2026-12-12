@@ -378,6 +378,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
         const check = new ChannelCheck({ channels: () => org.channelStreams(), fetch: org.streamFetch(), file: join(cfg.cacheDir, 'iptv', 'channel-check.json'), log: (m) => app.log.info(m) });
         catalog.liveHidden = check;
         org.preferUrl = (name) => check.workingUrl(name);
+        org.retired = (name) => check.retired(name);
         org.checkSummary = () => check.summary();
         app.addHook('onReady', async () => check.start());
         app.addHook('onClose', async () => check.stop());

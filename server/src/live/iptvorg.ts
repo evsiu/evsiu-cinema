@@ -464,6 +464,8 @@ export class IptvOrg {
   }
   /** set by the channel check (server/src/live/channelcheck.ts): the stream it last saw playing, when that is not the first one */
   preferUrl?: (name: string) => string | undefined;
+  /** the channel check retired this channel (dead for a week): leave it out of the lineup */
+  retired?: (name: string) => boolean;
   /** every published channel with its streams in play order, for the channel check */
   channelStreams(): { name: string; urls: string[] }[] {
     const out: { name: string; urls: string[] }[] = [];
@@ -765,7 +767,8 @@ export class IptvOrg {
         pool.flatMap((e, i) => {
           const c = cands[i]!;
           const url = c[0];
-          return url ? [{ ...e, url, alts: c.slice(1) }] : [];
+          // dead for a week on every check (channelcheck.ts retired): out of the lineup, so its place goes to a channel that plays
+          return url && !this.retired?.(e.name) ? [{ ...e, url, alts: c.slice(1) }] : [];
         }),
         this.cfg.maxChannels,
       );
