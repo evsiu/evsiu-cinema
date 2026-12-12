@@ -8,6 +8,7 @@ import { load, save } from '../data/store';
 import { ChatLineView, Composer } from './ChatBits';
 import { usePartyView } from './PartyChat';
 import { partyHub } from './session';
+import { panelKey } from './keys';
 
 export const partyLink = (code: string, origin = location.origin) => `${origin}/together/join#${code}`;
 const initials = (n: string) => (n.trim().split(/\s+/).slice(0, 2).map((w) => [...w][0] ?? '').join('') || '?').toUpperCase();
@@ -39,11 +40,12 @@ function PanelBody({ onHide, focusTick, inviteFirst, onWidth, popped, onPopped }
   const v = usePartyView();
   const [invite, setInvite] = useState(!!inviteFirst);
   const listRef = useRef<HTMLDivElement>(null);
+  // the chat counts as read only while it is on screen (not behind the invite sheet)
   useEffect(() => {
-    partyHub.chatOpen = true;
-    partyHub.markRead();
+    partyHub.chatOpen = !invite;
+    if (!invite) partyHub.markRead();
     return () => void (partyHub.chatOpen = false);
-  }, []);
+  }, [invite]);
   useEffect(() => {
     if (focusTick) setInvite(false);
   }, [focusTick]);
@@ -59,7 +61,7 @@ function PanelBody({ onHide, focusTick, inviteFirst, onWidth, popped, onPopped }
   const waiting = new Set(v.waiting);
   const canPop = !popped && typeof window !== 'undefined' && !matchMedia('(hover: none)').matches;
   return (
-    <aside className={`party-panel${popped ? ' popped' : ''}`} data-testid="party-panel" onKeyDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+    <aside className={`party-panel${popped ? ' popped' : ''}`} data-testid="party-panel" onKeyDown={panelKey} onClick={(e) => e.stopPropagation()}>
       {!popped && <Grip onWidth={onWidth} />}
       <header className="party-panel-head">
         <span className="party-panel-title">
@@ -78,14 +80,14 @@ function PanelBody({ onHide, focusTick, inviteFirst, onWidth, popped, onPopped }
             ⇤
           </button>
         ) : (
-          <button type="button" className="party-x" onClick={onHide} aria-label="Hide the party panel" title="Hide" data-testid="party-panel-hide">
-            ×
+          <button type="button" className="party-x" onClick={onHide} aria-label="Minimize the chat" title="Minimize" data-testid="party-panel-hide">
+            –
           </button>
         )}
       </header>
       <div className="party-members" data-testid="party-panel-members">
         {v.members.map((m) => (
-          <span key={m.from} className={`party-member${waiting.has(m.name) ? ' waiting' : ''}`} title={m.remote ? `${m.name} (remote)` : m.name}>
+          <span key={m.from} className={`party-member${waiting.has(m.name) ? ' waiting' : ''}`} title={`${m.name}${m.host ? ' (started the party)' : ''}${m.remote ? ' (remote)' : ''}`}>
             <i style={{ background: `hsl(${hueOf(m.name)} 45% 42%)` }}>{initials(m.name)}</i>
             <span>{m.name}</span>
           </span>
@@ -103,8 +105,9 @@ function PanelBody({ onHide, focusTick, inviteFirst, onWidth, popped, onPopped }
           <Composer focusTick={focusTick} />
         </>
       )}
-      <button type="button" className="party-leave" onClick={() => partyHub.leave()} data-testid="party-panel-leave">
-        Leave the party
+      {/* the one who started it ends it for everyone (every device drops the chat); anyone else just leaves */}
+      <button type="button" className="party-leave" onClick={() => void partyHub.end()} data-testid="party-panel-leave">
+        {v.host ? 'End the party' : 'Leave the party'}
       </button>
     </aside>
   );
@@ -228,4 +231,37 @@ export function PartyQr({ code }: { code: string }) {
     return () => void (alive = false);
   }, [link]);
   return qr ? <img className="party-tv-qr small" src={qr} alt="Scan with your phone to be the remote and chat" width={200} height={200} data-testid="party-tv-qr" /> : null;
+}
+
+/** the chat, minimized: a small glass bubble at the picture's edge that stays up while the player's controls are hidden,
+ *  with the unread count, and the newest line peeking out for a few seconds as it arrives. A tap opens the chat again */
+export function PartyBubble({ onOpen }: { onOpen: () => void }) {
+  const v = usePartyView();
+  const [peek, setPeek] = useState<string | null>(null);
+  const last = v.lines[v.lines.length - 1];
+  const seen = useRef(last?.id);
+  useEffect(() => {
+    if (!last || last.id === seen.current) return;
+    seen.current = last.id;
+    if (last.mine) return;
+    setPeek(last.system ? last.text : `${last.name}: ${last.text.startsWith('gif:') ? 'sent a GIF' : last.text.startsWith('stk:') ? 'sent a sticker' : last.text}`);
+    const t = setTimeout(() => setPeek(null), 5000);
+    return () => clearTimeout(t);
+  }, [last?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (v.status === 'off') return null;
+  return (
+    <button type="button" className={`party-bubble${v.unread ? ' unread' : ''}`} onClick={(e) => (e.stopPropagation(), onOpen())} aria-label={v.unread ? `Open the chat, ${v.unread} new` : 'Open the chat'} data-testid="party-bubble">
+      <span className="party-bubble-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M20 12a7.5 7.5 0 0 1-11 6.6L4 20l1.4-4.4A7.5 7.5 0 1 1 20 12Z" />
+        </svg>
+        {v.unread > 0 && (
+          <span className="party-bubble-badge" data-testid="party-bubble-badge">
+            {v.unread > 99 ? '99+' : v.unread}
+          </span>
+        )}
+      </span>
+      {peek && <span className="party-bubble-peek">{peek}</span>}
+    </button>
+  );
 }

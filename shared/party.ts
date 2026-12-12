@@ -62,18 +62,28 @@ export interface PartyInvite {
   h: string;
   /** expiry, ms since epoch */
   x: number;
+  /** who started it, as a tag only that same profile on that same server can recompute (ownerTag): opening your own
+   *  party's link is recognised, and nobody else learns who you are from it */
+  o?: string;
 }
 
 /** plaintext inside a sealed frame */
 export type PartyMsg =
   /** `remote`: a phone used as a TV's remote and chat: it plays nothing, so it never keeps time for the party */
   /** ctl: the answer of the member keeping the party in step, so a newcomer never takes over before it hears where the party is */
-  | { k: 'hello'; title: PartyTitle; want: boolean; remote?: boolean; ctl?: boolean }
-  | { k: 'state'; playing: boolean; pos: number; title: PartyTitle; ctl: boolean }
+  /** host: this member started the party (only the host can end it for everyone) */
+  /** b (hello answers and states): the relay number of the newest press the sender had seen when it sent this. A message
+   *  from someone who had not yet seen the newest press is out of date and is not followed (a tick sent just before a
+   *  pause must not start everyone again) */
+  | { k: 'hello'; title: PartyTitle; want: boolean; remote?: boolean; ctl?: boolean; host?: boolean; b?: number }
+  /** act: what a press did (ctl only), so the others say "Sam skipped" rather than "Sam pressed play" */
+  | { k: 'state'; playing: boolean; pos: number; title: PartyTitle; ctl: boolean; act?: 'play' | 'pause' | 'seek'; b?: number }
   | { k: 'wait' }
   | { k: 'ready' }
   | { k: 'chat'; text: string }
-  | { k: 'bye' };
+  | { k: 'bye' }
+  /** the host ended the party: everyone leaves, and every device drops the chat */
+  | { k: 'end' };
 
 export interface PartyEnvelope {
   v: 1;
@@ -92,6 +102,8 @@ export const PARTY = {
   maxAgeMs: 3 * 60_000,
   /** positions closer than this are left alone (no seek for small drift) */
   driftSec: 1.25,
+  /** paused, the spot is exact: closer than this is the same frame */
+  pausedSec: 0.25,
   /** the controller re-states position this often while playing */
   tickMs: 4000,
   /** a member that waits for a slow one gives up after this */
@@ -108,6 +120,25 @@ export const PARTY = {
   runtimeWarnSec: 45,
   /** invite lifetime */
   inviteMs: 12 * 3600_000,
+  /** small drift is closed by playing a touch faster or slower (no jump, no rebuffer) where the player can: from this
+   *  much, up to nudgeMaxSec; beyond that (or without that ability, or past driftSec on such players) it seeks */
+  nudgeSec: 0.35,
+  nudgeMaxSec: 2.5,
+  /** the most a nudge changes the speed (8 %: not heard; browsers keep the pitch) */
+  nudgeRate: 0.08,
+  /** after a jump the party made, this player is not corrected again until it has landed (its picture moves again), at
+   *  most this long; a player that is slow to land (a TV seeking a 4K file) is then sent that much further ahead */
+  settleMs: 3000,
+  landMaxMs: 15_000,
+  leadMaxSec: 6,
+  /** a member asking everyone to wait more than this many times within waitWindowMs is no longer waited for (a slow
+   *  connection must not pause the whole party every few seconds): it catches up by itself */
+  waitMax: 3,
+  waitWindowMs: 120_000,
+  /** no answer to a ping for this long: the connection is dead (a phone that slept, a network change), reconnect */
+  pongMs: 10_000,
+  /** a press made while reconnecting is sent once back, if it is still this fresh */
+  pendingMs: 15_000,
 } as const;
 
 const b64u = {
@@ -158,7 +189,7 @@ export function decodeInvite(code: string, now = Date.now()): PartyInvite | null
   if (typeof inv.i !== 'string' || !ROOM_ID.test(inv.i)) return null;
   if (typeof inv.k !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(inv.k)) return null;
   if (!titleOk(inv.t) || typeof inv.h !== 'string' || typeof inv.x !== 'number' || inv.x < now) return null;
-  return { v: 1, r: inv.r, i: inv.i, k: inv.k, t: inv.t, h: inv.h.slice(0, PARTY.nameMax), x: inv.x };
+  return { v: 1, r: inv.r, i: inv.i, k: inv.k, t: inv.t, h: inv.h.slice(0, PARTY.nameMax), x: inv.x, ...(typeof inv.o === 'string' && /^[A-Za-z0-9_-]{8,32}$/.test(inv.o) ? { o: inv.o } : {}) };
 }
 
 /** an incoming plaintext message is well-formed (anything else is dropped before the engine sees it) */
@@ -171,14 +202,15 @@ export function envelopeOk(e: unknown): e is PartyEnvelope {
   if (!m || typeof m !== 'object') return false;
   switch (m.k) {
     case 'hello':
-      return titleOk(m.title) && typeof m.want === 'boolean' && (m.remote === undefined || typeof m.remote === 'boolean') && (m.ctl === undefined || typeof m.ctl === 'boolean');
+      return titleOk(m.title) && typeof m.want === 'boolean' && (m.remote === undefined || typeof m.remote === 'boolean') && (m.ctl === undefined || typeof m.ctl === 'boolean') && (m.host === undefined || typeof m.host === 'boolean') && (m.b === undefined || Number.isSafeInteger(m.b));
     case 'state':
-      return typeof m.playing === 'boolean' && typeof m.pos === 'number' && Number.isFinite(m.pos) && m.pos >= 0 && m.pos < 100_000 && titleOk(m.title) && typeof m.ctl === 'boolean';
+      return typeof m.playing === 'boolean' && typeof m.pos === 'number' && Number.isFinite(m.pos) && m.pos >= 0 && m.pos < 100_000 && titleOk(m.title) && typeof m.ctl === 'boolean' && (m.act === undefined || m.act === 'play' || m.act === 'pause' || m.act === 'seek') && (m.b === undefined || Number.isSafeInteger(m.b));
     case 'chat':
       return typeof m.text === 'string' && m.text.length > 0 && m.text.length <= PARTY.chatMax;
     case 'wait':
     case 'ready':
     case 'bye':
+    case 'end':
       return true;
     default:
       return false;
@@ -188,4 +220,15 @@ export function envelopeOk(e: unknown): e is PartyEnvelope {
 /** same title (and the same episode of it) */
 export function sameTitle(a: PartyTitle, b: PartyTitle): boolean {
   return a.kind === b.kind && a.id === b.id && (a.season ?? -1) === (b.season ?? -1) && (a.episode ?? -1) === (b.episode ?? -1);
+}
+
+/** the invite's owner tag: the same room, server and profile give the same tag, anything else a different one. A plain
+ *  64-bit FNV-1a (no WebCrypto: TV web views on plain http have none, and every screen must compute the same tag). It
+ *  hides nothing secret (the profile id is a random 128-bit id only the server knows): it only says "this is yours". */
+export function ownerTag(room: string, server: string, profileId: string): string {
+  let h = 0xcbf29ce484222325n;
+  for (const c of new TextEncoder().encode(`evsiu-party-owner|${room}|${server}|${profileId}`)) h = BigInt.asUintN(64, (h ^ BigInt(c)) * 0x100000001b3n);
+  let out = '';
+  for (let i = 0; i < 8; i++) out += String.fromCharCode(Number((h >> BigInt(8 * i)) & 0xffn));
+  return btoa(out).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }

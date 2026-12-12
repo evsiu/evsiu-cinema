@@ -2,7 +2,7 @@
 // shot locations) and the box score split into starters, bench and did-not-play with +/-. Counts of what the feed reported: no model, no estimate.
 // A shot the feed did not locate is not in the zones, and the panel says so. Chromium 85 safe, HTML labels over plain SVG shapes.
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { RowLink } from './RowLink';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { bbColumns, plusMinus, shotDiet, splitBox, zoneSummary, ZONES, type ZoneKey } from '../../../shared/basketball-ui';
 import type { BoxRow, GameDetail, SportSide } from '../../../shared/sports';
@@ -101,7 +101,6 @@ export function BBZones({ d }: { d: GameDetail }) {
 
 // ---------- box score: starters, bench, did not play ----------
 export function BBBox({ d }: { d: GameDetail }) {
-  const nav = useNavigate();
   const [t, setT] = useState(0);
   const [away, home] = d.game.sides! as [SportSide, SportSide];
   const [ca, ch] = pairColors(away, home);
@@ -115,15 +114,15 @@ export function BBBox({ d }: { d: GameDetail }) {
   const topPts = Math.max(0, ...g.rows.map((r) => Number(r.values[g.columns.findIndex((c) => c.toUpperCase() === 'PTS')]) || 0));
   const ptsI = g.columns.findIndex((c) => c.toUpperCase() === 'PTS');
   const row = (r: BoxRow) => (
-    <Focusable key={r.name} as="div" className={`gm-bx-row b4-bx-row${r.athleteId ? ' plink' : ''}`} onEnter={() => r.athleteId && nav(playerPath(d.league, r.athleteId))} testId={`box-player-${r.athleteId ?? r.name}`} label={`${r.name}${r.pos ? `, ${r.pos}` : ''}: ${keep.map((i) => `${g.columns[i]} ${r.values[i] ?? '–'}`).join(', ')}. Player page`}>
-      <span className="b4-bx-name">{r.name}{r.pos && <small>{r.pos}</small>}</span>
+    <div key={r.name} className="gm-bx-row b4-bx-row">
+      <span className="b4-bx-name"><RowLink to={r.athleteId && playerPath(d.league, r.athleteId)} testId={`box-player-${r.athleteId ?? r.name}`} label={`${r.name}${r.pos ? `, ${r.pos}` : ''}: ${keep.map((i) => `${g.columns[i]} ${r.values[i] ?? '–'}`).join(', ')}. Player page`}>{r.name}</RowLink>{r.pos && <small>{r.pos}</small>}</span>
       {keep.map((i) => {
         const c = g.columns[i]!.toUpperCase();
         const pm = c === '+/-' ? plusMinus(r.values[i]) : undefined;
         const hot = c === 'PTS' && topPts > 0 && Number(r.values[ptsI]) === topPts;
         return <em key={i} className={`${must.has(c) ? '' : 'opt '}${c === 'PTS' ? 'pts ' : ''}${hot ? 'hot ' : ''}${pm !== undefined ? (pm > 0 ? 'pos' : pm < 0 ? 'neg' : '') : ''}`}>{r.values[i] ?? '–'}</em>;
       })}
-    </Focusable>
+    </div>
   );
   const head = (label: string) => (
     <div className="gm-bx-row b4-bx-row head"><span>{label}</span>{keep.map((i) => <b key={i} className={must.has(g.columns[i]!.toUpperCase()) ? '' : 'opt'}>{g.columns[i]}</b>)}</div>

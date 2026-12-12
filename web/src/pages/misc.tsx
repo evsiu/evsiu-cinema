@@ -3,7 +3,7 @@ import { setMyListItems } from '../data/myList';
 import '../styles/sports-studio-events.css';
 import '../styles/look-glass-sports.css';
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { RowView, TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
@@ -26,7 +26,7 @@ import '../styles/sports-b5.css';
 import { SportsTimeline } from '../components/SportsTimeline';
 import { multiviewIdFor } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
-import { usePageState } from '../nav/restore';
+import { usePageState, usePageStateOf } from '../nav/restore';
 import LiveDock from '../components/LiveDock';
 
 export function GenrePage() {
@@ -65,9 +65,9 @@ export function MyListPage() {
   // the page's answer is the freshest copy of the list: every + / ✓ follows it
   useEffect(() => void (data && profile && setMyListItems(profile.id, data)), [data, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [find, setFind] = usePageState('find', '', true);
-  const [params, setParams] = useSearchParams();
-  const view: 'list' | 'map' = params.get('view') === 'map' ? 'map' : 'list';
-  const choose = (v: 'list' | 'map') => setParams(v === 'map' ? { view: 'map' } : {}, { replace: true });
+  // List / Map are views of the one My List page: page state (remembered on Back and a tab return), not an address of their own
+  const [viewRaw, choose] = usePageStateOf<'list' | 'map'>('view', 'list', true);
+  const view: 'list' | 'map' = viewRaw === 'map' ? 'map' : 'list';
   const shown = data ? data.filter((t) => matchesAll(find, `${t.title} ${t.genres.join(' ')} ${t.year || ''}`)) : data;
   useInitialFocus(view === 'map' ? 'MAP-canvas' : data?.length ? (data.length > 6 ? 'MYLIST-FIND' : 'MYLIST-0') : null, [!!data, view]);
   return (
@@ -176,7 +176,7 @@ export function SportsPage() {
         <FocusSection focusKey="SPORTS-tools" className="sp-tools" row>
           <PageFind value={find} onChange={setFind} placeholder="Search games & channels" focusKey="SPORTS-find" testId="sports-find" scope="live" jumpAfterMs={0} tvOpens="live" />
           <Focusable className="chip icon" onEnter={() => setSettings({ ...settings, spoilerFree: !settings.spoilerFree })} testId="spoiler-toggle" selected={!settings.spoilerFree} label={settings.spoilerFree ? 'Scores hidden. Show scores' : 'Scores shown. Hide scores'} title={settings.spoilerFree ? 'Scores hidden' : 'Scores shown'}>
-            <Icon name="eye" size={18} />
+            <Icon name={settings.spoilerFree ? 'eyeOff' : 'eye'} size={18} />
             <span className="sp-tool-label">{settings.spoilerFree ? 'Scores hidden' : 'Scores shown'}</span>
           </Focusable>
           {view === 'scores' && (
