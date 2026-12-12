@@ -33,11 +33,12 @@ export class TmdbClient {
     const url = new URL(`${this.base}${path}`);
     for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
     const key = url.toString();
-    const hit = this.cache.get(key);
+    const hit = this.ttlMs > 0 ? this.cache.get(key) : undefined;
     if (hit && Date.now() - hit.at < this.ttlMs) return hit.v as T;
     const res = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
     if (!res.ok) throw new Error(`TMDB ${path} → ${res.status}`);
     const v = (await res.json()) as T;
+    if (this.ttlMs <= 0) return v; // the caller keeps its own (clock-aligned) cache
     this.cache.set(key, { at: Date.now(), v });
     if (this.cache.size > 800) this.cache.delete(this.cache.keys().next().value as string);
     return v;
@@ -66,6 +67,15 @@ export class TmdbClient {
    *  the mixed list). `language` reads translated titles too ("el padrino" in Spanish is The Godfather) and names results in that language. */
   async search(media: 'multi' | 'movie' | 'tv', query: string, page = 1, language = 'en-US'): Promise<SeerrPage<SeerrResult>> {
     return this.page(await this.get<Raw>(`/search/${media}`, { query, include_adult: 'false', language, page }), media === 'multi' ? undefined : media);
+  }
+  /** TMDB's trending list (films and series together, today's window), in English: the same list for every server that asks at the same moment */
+  async trending(page = 1): Promise<SeerrPage<SeerrResult>> {
+    return this.page(await this.get<Raw>('/trending/all/day', { language: 'en-US', page }));
+  }
+  /** the streaming services TMDB (JustWatch) lists for a region, in Seerr's /watchproviders shape */
+  async watchProviders(kind: 'movie' | 'tv', region: string): Promise<{ id: number; name: string; logoPath?: string; displayPriority?: number }[]> {
+    const j = await this.get<Raw>(`/watch/providers/${kind}`, { watch_region: region, language: 'en-US' });
+    return ((j.results as Raw[]) ?? []).map((r) => ({ id: Number(r.provider_id), name: String(r.provider_name ?? ''), logoPath: (r.logo_path as string | undefined) ?? undefined, displayPriority: Number(((r.display_priorities as Record<string, number> | undefined) ?? {})[region] ?? r.display_priority ?? 0) }));
   }
   /** other names a title is known by (romanisations, regional titles): movies answer `titles`, shows `results` */
   async alternativeTitles(media: 'movie' | 'tv', id: number): Promise<string[]> {

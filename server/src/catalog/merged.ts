@@ -5,10 +5,11 @@
 // title-match cache 30 days).
 import { SwrCache } from '../../../shared/swr';
 import type { Candidate } from '../../../shared/catalog/merge';
-import { matchTitle, netflixKey, nextNetflixRefresh, NETFLIX_TSV, parseCountriesTsv, parseGlobalTsv, splitSeason, type NetflixEntry } from '../../../shared/catalog/netflix';
+import { expectedNetflixWeek, matchTitle, netflixKey, nextNetflixRefresh, NETFLIX_TSV, parseCountriesTsv, parseGlobalTsv, splitSeason, type NetflixEntry } from '../../../shared/catalog/netflix';
 import { planHome, planService, type CatalogBackend, type DiscoverQuery, type OfficialLists, type PageRow, type ProviderMap } from '../../../shared/catalog/plan';
 import { FLOORS, resolveProviders, type ServiceId } from '../../../shared/catalog/services';
 import { limiter } from '../../../shared/catalog/plan';
+import type { TmdbClient } from '../upstream/tmdb';
 import { SeerrError, type SeerrClient, type SeerrMovieDetails, type SeerrMovieResult, type SeerrResult, type SeerrTvDetails, type SeerrTvResult } from '../upstream/seerr';
 
 export type SeerrMedia = SeerrMovieResult | SeerrTvResult;
@@ -21,6 +22,9 @@ const CATALOG_TTL = {
   /** US certifications (movie release_dates / TV content_ratings) change rarely */
   certification: 30 * 24 * 3600_000,
 } as const;
+
+/** a Netflix chart read that has failed for less than this is a blip (pages partial, asked again); longer is an outage (pages without the chart) */
+export const NETFLIX_BLIP_MS = 12_000;
 
 /** How long a kids page waits for certifications it doesn't know yet; the rest are hidden (fail closed) and keep loading. */
 export const CERT_BUDGET_MS = 3500;
@@ -85,6 +89,43 @@ export function seerrDiscoverParams(q: DiscoverQuery): Record<string, string | n
 
 const isMedia = (r: SeerrResult): r is SeerrMedia => r.mediaType === 'movie' || r.mediaType === 'tv';
 
+/**
+ * A planner / collection query in TMDB's own /discover parameter names, every filter spelled out. Read straight from TMDB (not through
+ * Seerr) the shared rows depend on nothing an install configures: Seerr adds its own Discover Region, Discover Language (original-language
+ * filter) and display locale to every list, and keeps each answer 6 hours from whenever that Seerr first asked (11 Dec 2026: two installs
+ * showed different rows).
+ */
+export function tmdbCatalogParams(q: DiscoverQuery): Record<string, string | number> {
+  const p: Record<string, string | number> = { sort_by: q.sortBy };
+  if (q.providers?.length) {
+    p.with_watch_providers = q.providers.join('|');
+    p.watch_region = q.region;
+  }
+  if (q.genres) p.with_genres = q.genres;
+  if (q.keywords) p.with_keywords = q.keywords;
+  if (q.excludeKeywords) p.without_keywords = q.excludeKeywords.split('|').join(',');
+  if (q.voteCountGte !== undefined) p['vote_count.gte'] = q.voteCountGte;
+  if (q.voteCountLte !== undefined) p['vote_count.lte'] = q.voteCountLte;
+  if (q.voteAverageGte !== undefined) p['vote_average.gte'] = q.voteAverageGte;
+  if (q.runtimeGte !== undefined) p['with_runtime.gte'] = q.runtimeGte;
+  if (q.runtimeLte !== undefined) p['with_runtime.lte'] = q.runtimeLte;
+  if (q.language) p.with_original_language = q.language;
+  if (q.kind === 'movie') {
+    if (q.company !== undefined) p.with_companies = q.company;
+    if (q.dateGte) p['primary_release_date.gte'] = q.dateGte;
+    if (q.dateLte) p['primary_release_date.lte'] = q.dateLte;
+  } else {
+    if (q.network !== undefined) p.with_networks = q.network;
+    if (q.dateGte) p['first_air_date.gte'] = q.dateGte;
+    if (q.dateLte) p['first_air_date.lte'] = q.dateLte;
+  }
+  if (q.certLte) {
+    p['certification.lte'] = q.certLte;
+    p.certification_country = q.region;
+  }
+  return p;
+}
+
 /** The US certification in a Seerr movie / TV detail ('' when the title has none for the US). */
 export function usCertification(kind: 'movie' | 'tv', d: Pick<SeerrMovieDetails, 'releases'> | Pick<SeerrTvDetails, 'contentRatings'>): string {
   if (kind === 'movie') {
@@ -116,6 +157,8 @@ export class MergedCatalog {
   netflixError?: string;
   private nfWanted = { films: 10, tv: 10 };
   private nfMissed: string[] = [];
+  /** when the Netflix files started failing (no chart yet): a blip is partial, an outage is not */
+  private nfFailingSince?: number;
   /** certifications have their own long-lived cache (thousands of titles; never evicts the page caches) */
   private certCache: SwrCache;
   private certLimit = limiter(8);
@@ -128,6 +171,12 @@ export class MergedCatalog {
     private now: () => Date = () => new Date(),
   ) {
     this.certCache = new SwrCache(() => this.now().getTime(), 20_000);
+  }
+
+  /** TMDB itself (TMDB_READ_TOKEN): the lists every shared row is built from are read here, the same for every install; Seerr when unset */
+  private tmdb: TmdbClient | null = null;
+  useTmdb(t: TmdbClient | null): void {
+    this.tmdb = t;
   }
 
   private certStore?: CertStore;
@@ -210,7 +259,9 @@ export class MergedCatalog {
     if (!this.providerMap || Date.now() - this.providersAt > CATALOG_TTL.providers) {
       this.providersAt = Date.now();
       const prev = this.providerMap;
-      this.providerMap = Promise.all([this.seerr.watchProviders('movie', this.cfg.region), this.seerr.watchProviders('tv', this.cfg.region)])
+      const tm = this.tmdb;
+      const lists = tm ? Promise.all([tm.watchProviders('movie', this.cfg.region), tm.watchProviders('tv', this.cfg.region)]) : Promise.all([this.seerr.watchProviders('movie', this.cfg.region), this.seerr.watchProviders('tv', this.cfg.region)]);
+      this.providerMap = lists
         .then((lists) => resolveProviders(lists))
         .catch(async (e) => {
           this.providersAt = 0; // retry next time
@@ -224,15 +275,18 @@ export class MergedCatalog {
   readonly backend: CatalogBackend<SeerrMedia> = {
     discover: (q) =>
       this.cache.getAligned(`cat:discover:${JSON.stringify(q)}`, CATALOG_TTL.servicePopularity, async () => {
-        const params = seerrDiscoverParams(q);
-        const page = q.kind === 'movie' ? await this.seerr.discoverMovies(params) : await this.seerr.discoverTv(params);
+        const tm = this.tmdb;
+        const page = tm ? await tm.discover(q.kind, tmdbCatalogParams(q), q.page ?? 1) : q.kind === 'movie' ? await this.seerr.discoverMovies(seerrDiscoverParams(q)) : await this.seerr.discoverTv(seerrDiscoverParams(q));
         return (page.results ?? []).map((r) => candidateFromSeerr({ ...r, mediaType: q.kind } as SeerrMedia));
       }),
     trending: () =>
       this.cache.getAligned('cat:trending:5p', CATALOG_TTL.trending, async () => {
         // TMDB's trending list mixes films and series: two pages left the Shows page about 7 series (under a row's 8, so no Trending at all);
         // five pages give each kind a full row (cached an hour)
-        const pages = await Promise.all([1, 2, 3, 4, 5].map((pg) => (pg === 1 ? this.seerr.trending(undefined, pg) : this.seerr.trending(undefined, pg).catch(() => ({ results: [] as SeerrResult[] })))));
+        // every page must answer: a list missing a page is not the list (it would be a shorter Trending on this server than on another), so a
+        // failure fails the read (the planner marks the page partial and it is read again) instead of being cached for the hour
+        const tm = this.tmdb;
+        const pages = await Promise.all([1, 2, 3, 4, 5].map((pg) => (tm ? tm.trending(pg) : this.seerr.trending(undefined, pg))));
         return pages.flatMap((x) => x.results ?? []).filter(isMedia).map(candidateFromSeerr);
       }),
     netflix: () => this.netflix(),
@@ -242,20 +296,34 @@ export class MergedCatalog {
   async netflix(): Promise<OfficialLists<SeerrMedia> | null> {
     if (!this.cfg.netflix.enabled) return null;
     const now = this.now().getTime();
-    if (this.nf && now < this.nf.refreshAt) return this.nf.data;
+    if (this.nf && now < this.nf.refreshAt) {
+      // no chart at all because the read just failed: a failure (the page is partial and asked again), never "Netflix has no Top 10".
+      // Still failing after NETFLIX_BLIP_MS it is an outage on this server (shown on /healthz): pages build without the chart, not
+      // partial forever
+      if (!this.nf.data && this.netflixError && this.nfFailingSince && now - this.nfFailingSince < NETFLIX_BLIP_MS) throw new Error(this.netflixError);
+      return this.nf.data;
+    }
     this.nfLoading ??= this.loadNetflix()
       .then((data) => {
         // a chart with holes (searches that failed or matched nothing) is retried in 15 minutes, not held until next Tuesday
         const full = data.films.length >= Math.min(8, this.nfWanted.films) && data.tv.length >= Math.min(8, this.nfWanted.tv);
-        this.nf = { data, refreshAt: full ? nextNetflixRefresh(this.now()).getTime() : now + 15 * 60_000 };
+        // last week's chart read before Netflix published this week's: asked again in an hour (every server moves to the new week together)
+        const behind = data.week < expectedNetflixWeek(this.now());
+        this.nf = { data, refreshAt: data.incomplete ? now + 60_000 : !full ? now + 15 * 60_000 : behind ? now + 3600_000 : nextNetflixRefresh(this.now()).getTime() };
         this.netflixError = undefined;
+        this.nfFailingSince = undefined;
         return data;
       })
       .catch((e: Error) => {
         this.netflixError = e.message;
-        // keep the last good week; try again in an hour
-        this.nf = { data: this.nf?.data ?? null, refreshAt: now + 3600_000 };
-        return this.nf.data;
+        // keep the last good week and try again in an hour; with none yet, try again in 5 minutes and say it failed
+        const last = this.nf?.data ?? null;
+        this.nfFailingSince ??= now;
+        const blip = now - this.nfFailingSince < NETFLIX_BLIP_MS;
+        // (a blip is read again in 3 s, so the page's own retries can still get the chart)
+        this.nf = { data: last, refreshAt: now + (last ? 3600_000 : blip ? 3000 : 5 * 60_000) };
+        if (!last && blip) throw e;
+        return last;
       })
       .finally(() => (this.nfLoading = null));
     return this.nfLoading;
@@ -289,20 +357,25 @@ export class MergedCatalog {
     if (!week.films.length && !week.tv.length) throw new Error(`Netflix Top 10: no ${this.cfg.region} rows`);
     const g = global ? parseGlobalTsv(global) : null;
     const onNetflix = await this.netflixPopularKeys().catch(() => new Set<string>());
+    // entries whose search failed (not "matched nothing"): the chart is served with the hole but marked incomplete
+    let errored = 0;
     // a few searches at a time, each retried once: ~40 at once got throttled and left holes in the chart
     const match = async (es: NetflixEntry[], ranked = true): Promise<(Candidate<SeerrMedia> | null)[]> => {
       const out: (Candidate<SeerrMedia> | null)[] = new Array(es.length).fill(null);
       let next = 0;
       const one = async (e: NetflixEntry) => {
         let c: Candidate<SeerrMedia> | null = null;
+        let ok = false;
         for (let attempt = 0; attempt < 3 && !c; attempt++) {
           try {
             c = await this.match(e, week.week, onNetflix);
+            ok = true;
             break;
           } catch {
             await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
           }
         }
+        if (!ok) errored++;
         return c && ranked ? { ...c, chartRank: e.rank } : c;
       };
       await Promise.all(Array.from({ length: Math.min(3, es.length) }, async () => {
@@ -319,7 +392,7 @@ export class MergedCatalog {
     this.nfWanted = { films: week.films.length, tv: week.tv.length };
     this.nfMissed = [...week.films.filter((_, i) => !films[i]), ...week.tv.filter((_, i) => !tv[i])].map((e) => e.title);
     const keep = (xs: (Candidate<SeerrMedia> | null)[]) => xs.filter((x): x is Candidate<SeerrMedia> => !!x);
-    return { week: week.week, films: keep(films), tv: keep(tv), nonEnglish: keep(nonEn) };
+    return { week: week.week, films: keep(films), tv: keep(tv), nonEnglish: keep(nonEn), ...(errored ? { incomplete: true } : {}) };
   }
 
   /** TMDB keys of what's popular on Netflix right now (its watch-provider discover pages): a match hint. */
@@ -340,7 +413,7 @@ export class MergedCatalog {
     return this.cache.get(`cat:match2:${netflixKey(e)}|${e.season ?? ''}`, CATALOG_TTL.titleMatch, async () => {
       const q = splitSeason(e.title).title;
       // a failed or empty search throws (and so is NOT cached for 30 days): a Seerr hiccup used to leave holes in the chart
-      const page = await this.seerr.search(q);
+      const page = this.tmdb ? await this.tmdb.search('multi', q) : await this.seerr.search(q);
       const results = (page?.results ?? []).filter(isMedia);
       if (!results.length) throw new Error(`no TMDB results for "${q}"`);
       const hit = matchTitle(

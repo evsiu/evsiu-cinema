@@ -100,7 +100,7 @@ export function filterRowsForProfile(rows: (Row | null)[], profile: Profile | nu
 }
 
 /** Hero picks: the most popular titles that have backdrops, Ready first. */
-export function pickHero(titles: TitleSummary[], n = 5, now: number = Date.now()): TitleSummary[] {
+export function pickHero(titles: TitleSummary[], n = 5, now: number = Date.now(), o: { shared?: boolean } = {}): TitleSummary[] {
   // de-duplicate, keep only titles with a usable picture
   const pool = [...new Map(titles.map((t) => [t.id, t])).values()];
   if (pool.length <= 1) return pool.slice(0, n);
@@ -118,10 +118,12 @@ export function pickHero(titles: TitleSummary[], n = 5, now: number = Date.now()
     // not out yet: the hero's button would read "Not available". The hero is the one slot that must be playable, so an unreleased title
     // only leads when nothing released is left (the "Coming ..." rows still show it, with its date)
     if (isUnreleased(t, now) || (rel && rel > now)) s -= 80;
-    if (isOnNas(t)) s += 20; // ready to press play beats "request it"
+    // ready to press play beats "request it" — except on a shared page (Home / Movies / Shows / services / collections), whose hero is the
+    // same for everyone (Edison, 11 Dec): what one server happens to hold must not pick it
+    if (!o.shared && isOnNas(t)) s += 20;
     if (t.score) s += Math.max(0, Math.min(10, (t.score - 5.5) * 2.5)); // quality, only above a middling 5.5
     if (t.official && Object.keys(t.official).length) s += 8; // sits on an official chart
-    if (t.logo) s += 3; // lettering art loads: the hero looks finished
+    if (!o.shared && t.logo) s += 3; // lettering art loads: the hero looks finished (a shared hero: a logo cache that is warm on one server and not another must not decide)
     if (t.overview.trim().length < 40) s -= 12; // a hero with no story reads empty
     return s;
   };
@@ -146,6 +148,14 @@ export function pickHero(titles: TitleSummary[], n = 5, now: number = Date.now()
   return out;
 }
 
+/**
+ * Rows that belong to one person or one server: Continue Watching, My List, Because you watched, Picked for you, Requested, the library's
+ * Ready to play and Leaving Soon. Every other row is SHARED: the same for every profile and every install at the same moment (Edison,
+ * 11 Dec 2026), so nothing personal may change it — not even on the device (balanceRows below).
+ */
+export const PERSONAL_ROW = /^(upnext|continue|recent|nextup|mylist|my-list|requested|preparing|because|byw-|picked|ready|leaving)/;
+export const isSharedRow = (id: string): boolean => !PERSONAL_ROW.test(id);
+
 /** rows that are personal or ranked lists: never thinned by the balance rule */
 const KEEP_WHOLE = /^(upnext|continue|recent|nextup|mylist|my-list|top10|top-10|toptv|trending|new|requested|leaving|because|hero|season-)/;
 
@@ -159,6 +169,18 @@ export function balanceRows(rows: Row[], max = 2, minLeft = 0.5): Row[] {
   const seen = new Map<string, number>();
   const out: Row[] = [];
   for (const r of rows) {
+    // a personal / library row neither loses titles nor takes them from a shared row: Continue Watching holding a comedy must not thin (or
+    // hide) the Comedy row, or two people would see different shared rows
+    if (!isSharedRow(r.id)) {
+      if (KEEP_WHOLE.test(r.id)) out.push(r);
+      else {
+        // (it may still skip what shared rows above it already showed twice, as before, without counting toward anything itself)
+        const kept = r.items.filter((it) => (seen.get(titleKeys(it.title)[0]!) ?? 0) < max);
+        if (kept.length === r.items.length) out.push(r);
+        else if (kept.length && !(r.items.length >= 4 && (kept.length < 4 || kept.length < r.items.length * minLeft))) out.push({ ...r, items: kept });
+      }
+      continue;
+    }
     if (KEEP_WHOLE.test(r.id)) {
       for (const it of r.items) for (const k of titleKeys(it.title).slice(0, 1)) seen.set(k, (seen.get(k) ?? 0) + 1);
       out.push(r);

@@ -763,6 +763,11 @@ export interface SearchQuery {
   pageSize?: number;
   /** search the words as typed (no spelling correction): "Search instead for ..." */
   exact?: boolean;
+  /**
+   * server-internal (the routes never set it): a SHARED row's search (Home's season rows), the same on every install: the TMDB lists alone in
+   * their own order, nothing from this server's library or indexers, TMDB itself for the text search when the token is set
+   */
+  shared?: boolean;
 }
 
 /**
@@ -778,6 +783,8 @@ export interface SearchPage {
   hasMore: boolean;
   counts: { all: number; movies: number; shows: number; library: number; available: number };
   items: TitleSummary[];
+  /** a shared search (SearchQuery.shared) whose lists did not all answer: not the full answer, ask again */
+  incomplete?: boolean;
   /** item id → the fields that matched ("title", "overview", "tags", "keywords", "cast" ...) */
   why?: Record<string, string[]>;
   top?: SearchHit;

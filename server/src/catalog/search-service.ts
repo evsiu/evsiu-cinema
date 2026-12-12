@@ -162,7 +162,7 @@ export class KeywordStore {
     this.saveTimer.unref?.();
   }
   /** id of the TMDB keyword called `name` (exact), looked up through Seerr's /search/keyword once; null = there is none */
-  async resolve(name: string, lookup: (n: string) => Promise<{ id: number; name: string }[] | undefined>): Promise<number | null> {
+  async resolve(name: string, lookup: (n: string) => Promise<{ id: number; name: string }[] | undefined>, failed?: () => void): Promise<number | null> {
     await this.load();
     const key = fold(name);
     const hit = this.map.get(key);
@@ -171,6 +171,7 @@ export class KeywordStore {
     try {
       list = await lookup(name);
     } catch {
+      if (!hit) failed?.(); // (not an answer: a shared row built without this tag is incomplete, not shorter)
       return hit?.id ?? null; // Seerr is down: don't remember a miss
     }
     const id = pickNamed(list, name) ?? null;
@@ -182,7 +183,7 @@ export class KeywordStore {
    * TMDB's other tags for the same occasion, named the word plus one occasion word ("diwali festival", "thanksgiving dinner",
    * "halloween party"): Monkey Man carries only "diwali festival". Looked up once with the word and kept like an id.
    */
-  async occasions(name: string, lookup: (n: string) => Promise<{ id: number; name: string }[] | undefined>): Promise<number[]> {
+  async occasions(name: string, lookup: (n: string) => Promise<{ id: number; name: string }[] | undefined>, failed?: () => void): Promise<number[]> {
     await this.load();
     const key = `~occasions:${fold(name)}`;
     const hit = this.map.get(key);
@@ -191,6 +192,7 @@ export class KeywordStore {
     try {
       list = await lookup(name);
     } catch {
+      if (!hit) failed?.();
       return hit?.ids ?? [];
     }
     const base = fold(name);
@@ -239,6 +241,12 @@ export interface LibrarySnapshot {
   /** every library title (for Home coverage checks): id → summary */
   titles: Map<string, TitleSummary>;
 }
+
+/** no library at all (a shared row's search) */
+const EMPTY_LIBRARY = (): LibrarySnapshot => ({
+  index: new SearchIndex([]), at: 0, ms: 0, fetched: { movies: 0, series: 0, total: 0, jellyfinTotal: 0 }, searchable: { movies: 0, series: 0 }, dropped: new Map(),
+  fieldCoverage: { overview: 0, tags: 0, genres: 0, people: 0, studios: 0, tagline: 0, originalTitle: 0, tmdbId: 0 }, titles: new Map(),
+});
 
 const note = (m: Map<string, { count: number; examples: string[] }>, reason: string, example: string) => {
   const e = m.get(reason) ?? { count: 0, examples: [] };
@@ -337,12 +345,14 @@ export function tmdbDiscoverParams(media: 'movie' | 'tv', p: Record<string, stri
   const names: Record<string, string> = {
     keywords: 'with_keywords', sortBy: 'sort_by', genre: 'with_genres', language: 'with_original_language', watchProviders: 'with_watch_providers',
     watchRegion: 'watch_region', voteCountGte: 'vote_count.gte', withRuntimeGte: 'with_runtime.gte', withRuntimeLte: 'with_runtime.lte', page: 'page',
+    voteAverageGte: 'vote_average.gte', certificationLte: 'certification.lte', certificationCountry: 'certification_country',
     ...(media === 'movie'
       ? { studio: 'with_companies', primaryReleaseDateGte: 'primary_release_date.gte', primaryReleaseDateLte: 'primary_release_date.lte' }
       : { network: 'with_networks', firstAirDateGte: 'first_air_date.gte', firstAirDateLte: 'first_air_date.lte' }),
   };
   const out: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(p)) {
+    if (k === 'certificationMode') continue; // Seerr's switch for certification.lte; TMDB needs none
     const t = names[k];
     if (!t) return null;
     out[t] = v;
@@ -384,6 +394,8 @@ interface Pool {
   firstPerson?: number;
   pagesRead: number;
   unresolved: string[];
+  /** a shared search's pool missing a keyword lookup or a list's first page: answered, never kept, and the answer says so */
+  incomplete?: boolean;
   /** the order titles were first answered in (library and obtainable apart): a later page never re-ranks what an earlier page showed */
   shown?: { lib: Map<string, number>; remote: Map<string, number> };
   /** per filter set: the order its pages were shown in */
@@ -534,8 +546,8 @@ export class SearchService {
   }
 
   // ---------- obtainable titles ----------
-  private async lookupKeyword(name: string, s: SearchSession): Promise<{ id: number; name: string }[] | undefined> {
-    const up = this.upstream();
+  private async lookupKeyword(name: string, s: SearchSession, shared = false): Promise<{ id: number; name: string }[] | undefined> {
+    const up = this.upstream(shared);
     if (!up) return undefined;
     return (await up.searchKeyword(name, s.seerrUserId)).results;
   }
@@ -545,7 +557,7 @@ export class SearchService {
    * lookups and the catalogue lists when the TMDB token is set (the same lists, a hop shorter: the lookups took ~1.1 s through Seerr, gating
    * every list behind them). A list with a parameter TMDB's discover doesn't name the same way stays on Seerr.
    */
-  private upstream(): Pick<NonNullable<ReturnType<SearchPorts['cs']>>, 'search' | 'searchKeyword' | 'searchCompany' | 'discoverMovies' | 'discoverTv'> | null {
+  private upstream(shared = false): Pick<NonNullable<ReturnType<SearchPorts['cs']>>, 'search' | 'searchKeyword' | 'searchCompany' | 'discoverMovies' | 'discoverTv'> | null {
     const cs = this.p.cs();
     if (!cs) return null;
     const tm = this.p.tmdb?.() ?? null;
@@ -557,7 +569,8 @@ export class SearchService {
       return tm.discover(media, rest, Number(page ?? 1));
     };
     return {
-      search: (q, u, page) => cs.search(q, u, page),
+      // a shared row's text search reads TMDB itself, in English (Seerr's adds its own display language and a 6-hour cache of its own)
+      search: shared ? ((q, _u, page) => tm.search('multi', q, page ?? 1) as ReturnType<typeof cs.search>) : (q, u, page) => cs.search(q, u, page),
       searchKeyword: (q, u) => tm.searchKeyword(q).catch(() => cs.searchKeyword(q, u)),
       searchCompany: (q, u) => tm.searchCompany(q).catch(() => cs.searchCompany(q, u)),
       discoverMovies: (p, u) => disc('movie', p, u) as ReturnType<typeof cs.discoverMovies>,
@@ -565,9 +578,13 @@ export class SearchService {
     };
   }
 
-  private async buildSources(s: SearchSession, cq: CompiledQuery, themes: ThemeDef[], rawQuery: string, genre?: GenreDef, entity?: SearchEntity): Promise<{ sources: Source[]; unresolved: string[] }> {
-    const cs = this.upstream();
+  private async buildSources(s: SearchSession, cq: CompiledQuery, themes: ThemeDef[], rawQuery: string, genre?: GenreDef, entity?: SearchEntity, shared = false): Promise<{ sources: Source[]; unresolved: string[]; incomplete?: boolean }> {
+    const cs = this.upstream(shared);
     if (!cs) return { sources: [], unresolved: [] };
+    // a shared row waits longer for a lookup, and one that times out or fails makes the answer incomplete (asked again), never a shorter list
+    let incomplete = false;
+    const failed = () => void (incomplete = true);
+    const lookupMs = shared ? 5000 : 2500;
     const sources: Source[] = [];
     const unresolved: string[] = [];
     const seenQ = new Set<string>();
@@ -590,11 +607,11 @@ export class SearchService {
       const ids = new Set<number>(th.keywordIds ?? []);
       // every keyword of the theme (the same set its collections use), resolved together: a cap here hid most of TMDB's Christmas tags
       const names = th.keywords ?? [];
-      const got = await Promise.all(names.map((n) => withTimeout(this.keywords.resolve(n, (x) => this.lookupKeyword(x, s)), 2500, null as number | null)));
+      const got = await Promise.all(names.map((n) => withTimeout(this.keywords.resolve(n, (x) => this.lookupKeyword(x, s, shared), failed), lookupMs, null as number | null, failed)));
       got.forEach((id, i) => (id ? ids.add(id) : unresolved.push(names[i]!)));
       // a holiday's sibling tags ("diwali festival" holds Monkey Man), from the same keyword lookups
       if (th.group === 'holidays') {
-        const more = await Promise.all(names.map((n) => withTimeout(this.keywords.occasions(n, (x) => this.lookupKeyword(x, s)), 2500, [] as number[])));
+        const more = await Promise.all(names.map((n) => withTimeout(this.keywords.occasions(n, (x) => this.lookupKeyword(x, s, shared), failed), lookupMs, [] as number[], failed)));
         for (const m of more) for (const id of m) ids.add(id);
       }
       if (ids.size) {
@@ -700,7 +717,7 @@ export class SearchService {
         });
       }
     }
-    return { sources, unresolved };
+    return { sources, unresolved, ...(incomplete ? { incomplete: true } : {}) };
   }
 
   /**
@@ -872,22 +889,29 @@ export class SearchService {
     return added;
   }
 
-  private async pool(s: SearchSession, key: string, make: () => Promise<{ sources: Source[]; unresolved: string[] }>, need: number, after?: (p: Pool) => Promise<void>): Promise<Pool> {
+  private async pool(s: SearchSession, key: string, make: () => Promise<{ sources: Source[]; unresolved: string[]; incomplete?: boolean }>, need: number, after?: (p: Pool) => Promise<void>): Promise<Pool> {
     const ck = `${s.profile.isKids ? `kids:${s.profile.maxCert ?? ''}` : 'all'}|${key}`;
+    // a shared row's pool (key "shared:…") lives in clock-aligned hours: every install reads the theme's lists in the same window
+    const shared = key.startsWith('shared:');
     let pool = this.pools.get(ck);
     if (pool && this.now() - pool.at > 10 * 60_000) pool = undefined;
+    if (pool && shared && Math.floor(pool.at / 3600_000) !== Math.floor(this.now() / 3600_000)) pool = undefined;
     if (!pool) {
       const inflight = this.inflight.get(ck);
       if (inflight) return (await inflight) as Pool;
       const mk = (async () => {
-        const { sources, unresolved } = await span('pool.sources', make);
-        const p: Pool = { at: this.now(), sources, titles: new Map(), people: [], pagesRead: 0, unresolved };
+        const started = this.now();
+        const { sources, unresolved, incomplete } = await span('pool.sources', make);
+        const p: Pool = { at: shared ? started : this.now(), sources, titles: new Map(), people: [], pagesRead: 0, unresolved, ...(incomplete ? { incomplete } : {}) };
         await Promise.all([span('pool.read', () => this.readPages(p, this.stepPages(p, need))), after ? span('pool.after', () => after(p)).catch(() => undefined) : undefined]);
         // a list whose first page failed is asked once more now: its best titles lead, so the page must not be built without them
         const lost = () => p.sources.filter((x) => !x.done && x.next === 1 && x.fails);
         if (lost().length) await span('pool.retry', () => this.readPages(p, 1, new Set(lost())));
         // still missing: answer with what there is, kept one minute only (the next ask reads that list again)
         if (lost().length) p.at = this.now() - 9 * 60_000;
+        if (lost().length) p.incomplete = true;
+        // a shared pool that is not whole is answered (marked incomplete) but never kept
+        if (shared && p.incomplete) return p;
         // every upstream read timed out or failed: a slow moment, not an empty theme. Answer with what there is but never keep it for ten minutes (the next ask reads again).
         if (!p.pagesRead && !p.titles.size && sources.length) return p;
         this.pools.set(ck, p);
@@ -1479,14 +1503,16 @@ export class SearchService {
     // the words ARE one theme's name ("halloween movies"): that theme alone, not the others one of its words also reaches (Horror)
     const named1 = matchedThemes.find((t) => namesTheme(t, text));
     const themes = named1 ? [named1] : matchedThemes;
-    const lib = await span('library', () => this.library(s));
+    // a shared row's search knows nothing of this server's library: every title comes from the TMDB lists, in their own order
+    const shared = !!q.shared;
+    const lib = shared ? EMPTY_LIBRARY() : await span('library', () => this.library(s));
     // 1) library hits (the whole library, every field)
     let libHits = lib.index.search(cq, { prefix: !theme && !entity });
     // "most of the words" (a relaxed match) only when no title anywhere has them all: "war dogs" is War Dogs, not every war film on the NAS
     const relaxedLib = libHits.length && cq.clauses.length > 1 && !lib.index.search(cq, { prefix: !theme && !entity, relax: false }).length ? new Set(libHits.map((h) => h.doc.id)) : null;
     const wantRemote = !!this.p.cs();
     const needRemote = Math.max(0, page * pageSize - libHits.length) + pageSize;
-    const key = theme ? `theme:${theme.id}` : entity ? `ent:${entity.id}` : `q:${fold(text)}|${parsed.genres.join(',')}`;
+    const key = `${shared ? 'shared:' : ''}${theme ? `theme:${theme.id}` : entity ? `ent:${entity.id}` : `q:${fold(text)}|${parsed.genres.join(',')}`}`;
     const after = async (p: Pool): Promise<void> => {
       if (entity?.collections.length && this.p.collectionTitles) {
         const ts = await withTimeout(this.p.collectionTitles(s, entity.collections, entity.ordered ? 100 : 400), 8000, [] as TitleSummary[]);
@@ -1495,7 +1521,7 @@ export class SearchService {
     };
     // "On the NAS" lists library titles only, but a library title that belongs by TMDB's data (a keyword-only Christmas film) still counts:
     // the lists already read for this query are used (never fetched just for this filter, so it stays instant)
-    const pool = !wantRemote || !(theme || cq.clauses.length) ? null : q.where === 'nas' ? this.peekPool(s, key) : await span('pool', () => this.pool(s, key, () => this.buildSources(s, cq, themes, theme ? '' : text, genre, entity), needRemote, after));
+    const pool = !wantRemote || !(theme || cq.clauses.length) ? null : q.where === 'nas' ? this.peekPool(s, key) : await span('pool', () => this.pool(s, key, () => this.buildSources(s, cq, themes, theme ? '' : text, genre, entity, shared), needRemote, after));
     // a person named exactly ("tom hanks"): their films and series lead (TMDB credits), then what else the words find
     // or the famous person TMDB itself answers the words with ("nolan", "denzel", "leo dicaprio", "tom han"): the same, with their card on top
     const fp = pool?.firstPerson ? pool.people.find((p) => p.tmdbId === pool.firstPerson) : undefined;
@@ -1554,7 +1580,8 @@ export class SearchService {
           have.add(id);
           continue;
         }
-        remoteDocs.push(docFromSummary(e.t, [...e.themes]));
+        // (a shared search: being on this server earns no lift)
+        remoteDocs.push(shared ? { ...docFromSummary(e.t, [...e.themes]), library: false } : docFromSummary(e.t, [...e.themes]));
         order.set(id, i++);
         if (e.lead) lead.add(id);
         if (e.q) qual.add(id);
@@ -1739,8 +1766,9 @@ export class SearchService {
       const ok = new Set((await this.p.kidsSafe(s, remoteAll.map((h) => h.doc.ref))).map((t) => t.id));
       remoteOk = remoteAll.filter((h) => ok.has(h.doc.id));
     }
-    // 3b) the availability rule every row follows: a title the indexers were asked about and do not have stays out of the results too
-    if (this.p.notAvailable && remoteOk.length) {
+    // 3b) the availability rule: a title the indexers were asked about and do not have stays out of the results too (never in a shared row's
+    // search: what this server's indexers find must not change a row everyone sees)
+    if (this.p.notAvailable && remoteOk.length && !shared) {
       const missing = this.p.notAvailable(remoteOk.map((h) => h.doc.ref));
       if (missing.size) remoteOk = remoteOk.filter((h) => !missing.has(h.doc.id));
       this.p.warm?.(remoteOk.slice(0, 12).map((h) => h.doc.ref));
@@ -1782,6 +1810,7 @@ export class SearchService {
       // title is itself widely seen (Alien, not a little-known film called Zombie): otherwise the theme's best-known titles lead
       ...(exactWell && (!wholeTheme || strongExact) ? { front2: new Set([...libHits, ...remoteOk].filter((h) => (titleHolds(h.doc) || saga.has(h.doc.id)) && !exact(h.doc)).map((h) => h.doc.id)) } : {}),
     });
+    if (shared && (pool?.incomplete || (wantRemote && !pool))) built.incomplete = true;
     // the person the words name leads the page with their card (their films are first already), never over a well-known exact title
     if (leadPerson && built.page === 1 && !exactWell) {
       built.top = { type: 'person', person: leadPerson };
