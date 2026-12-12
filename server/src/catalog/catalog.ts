@@ -3,6 +3,8 @@
 import { LandingScan } from '../pipeline/landing-scan';
 import type { TrackEdit } from '../playback/fmp4';
 import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit } from '../../../shared/catalog/related';
+import { candKey, pickSeeds, rankPicks, type TasteSeed } from '../../../shared/catalog/picks';
+import { parseKey } from '../../../shared/ledger';
 import { BRANDS } from '../../../shared/catalog/brands';
 import { dayKey, localDay, seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
@@ -1041,10 +1043,12 @@ export class LiveCatalog {
     const act = dUp.size || dRecent.size ? this.state.ledger.activityByTitle(s.userId) : new Map<string, number>();
     // Ready to play follows the same removal markers: one list for removal (a marker is written for both scopes at once)
     const readyShown = dropDismissed(ready, mergeDismissed(dUp, dRecent), act);
+    const picked = this.pickedForYou(s);
     const rows: (Row | null)[] = [
       dropDismissed(upNext, dUp, act),
       // no "Recently played" row on Home (Edison, 7 Dec 2026): Up Next already holds what is in progress
-      ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, readyShown, ...seasonal] : [r])),
+      // Picked for you sits high, right after Trending and Ready to play (live, 11 Dec: 32nd of 33 rows, below every catalog row)
+      ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, readyShown, picked, ...seasonal] : [r])),
       byw,
       myListRow(myList),
       requested,
@@ -1736,6 +1740,87 @@ export class LiveCatalog {
         sameLanguage: cands(lang?.results),
       }).filter((h) => !!h.c.data);
     });
+  }
+
+  // ---------- Home > Picked for you ----------
+  private pickKicks = new Map<string, number>();
+  /**
+   * Home's "Picked for you" (shared/catalog/picks.ts): the titles what the profile watched and kept point at, only what can be
+   * played and what the profile may see. Built in the background and cached 30 min per profile (kept across restarts); Home never
+   * waits for it: a profile with no built list gets the row on a later Home.
+   */
+  private pickedForYou(s: Session): Row | null {
+    const hit = this.cache.peek<TitleSummary[]>(`picks:v1:${s.userId}`);
+    if (!hit || Date.now() - hit.at > 30 * 60_000) {
+      // build (or refresh) it a little later, never competing with the Home answer itself, at most once per 30 min per profile
+      const last = this.pickKicks.get(s.userId) ?? 0;
+      if (Date.now() - last > 30 * 60_000) {
+        this.pickKicks.set(s.userId, Date.now());
+        setTimeout(() => void this.buildPicksNow(this.sessions.get(s.id) ?? s).catch(() => undefined), 20_000).unref?.();
+      }
+      if (!hit) return null;
+    }
+    const picks = hit.value.slice(0, 20);
+    return picks.length >= 4 ? { id: 'picked-for-you', title: 'Picked for you', layout: 'poster', items: picks.map((title) => ({ title })) } : null;
+  }
+
+  /** builds the profile's picks now (tests and the background kick) */
+  buildPicksNow(s: Session): Promise<TitleSummary[]> {
+    return this.cache.get(`picks:v1:${s.userId}`, 30 * 60_000, () => this.buildPicks(s));
+  }
+
+  /** what the profile has played (the ledger, two years) and kept (My List), as pick seeds; everything played or kept is never picked */
+  private async tasteSeeds(s: Session, now: number): Promise<{ seeds: TasteSeed[]; exclude: Set<string>; known: Map<string, TitleSummary> }> {
+    const seeds: TasteSeed[] = [];
+    const exclude = new Set<string>();
+    const shows = new Map<number, { played: number; at: number; title?: string }>();
+    for (const r of this.progress.ledger.list(s.userId, { since: now - 730 * 86_400_000, limit: 5000 })) {
+      if (!(r.played || r.positionSec > 0)) continue;
+      const at = r.playedAt ?? r.updatedAt;
+      if (r.kind === 'movie' && r.tmdb) {
+        exclude.add(`movie:${r.tmdb}`);
+        seeds.push({ key: `movie:${r.tmdb}`, kind: 'movie', tmdbId: r.tmdb, title: r.title ?? '', signal: r.played ? 'finished' : 'started', at });
+        continue;
+      }
+      const k = parseKey(r.key);
+      if (r.kind !== 'episode' || k?.db !== 'tmdb') continue;
+      const sh = shows.get(k.id) ?? { played: 0, at: 0, title: r.title };
+      if (r.played) sh.played++;
+      sh.at = Math.max(sh.at, at);
+      shows.set(k.id, sh);
+    }
+    for (const [id, sh] of shows) {
+      exclude.add(`tv:${id}`);
+      // three finished episodes = a show you watch, not one you sampled
+      seeds.push({ key: `tv:${id}`, kind: 'tv', tmdbId: id, title: sh.title ?? '', signal: sh.played >= 3 ? 'finished' : 'watching', at: sh.at });
+    }
+    const known = new Map<string, TitleSummary>();
+    for (const t of await this.myList(s).catch(() => [] as TitleSummary[])) {
+      if (!t.tmdbId) continue;
+      const key = `${t.kind === 'show' ? 'tv' : 'movie'}:${t.tmdbId}`;
+      known.set(key, t);
+      // kept AND watched = a favourite; kept but not watched yet = a wish
+      seeds.push({ key, kind: t.kind === 'show' ? 'tv' : 'movie', tmdbId: t.tmdbId, title: t.title, signal: exclude.has(key) ? 'favourite' : 'list' });
+      exclude.add(key);
+    }
+    return { seeds, exclude, known };
+  }
+
+  private async buildPicks(s: Session): Promise<TitleSummary[]> {
+    if (!this.cs) return [];
+    const now = Date.now();
+    const { seeds: all, exclude } = await this.tasteSeeds(s, now);
+    const seeds = pickSeeds(all, now);
+    const related = new Map<string, RelatedHit<SeerrMedia>[]>();
+    await mapLimit(seeds, 4, async (sd) => {
+      related.set(sd.key, await this.relatedHits(sd.kind, sd.tmdbId, s.seerrUserId).catch(() => []));
+    });
+    // a generous first cut, then only what can be played and what the profile may see, in the same order
+    const ranked = rankPicks({ seeds, related, exclude, now, max: 70 });
+    const mapped = await this.mapSeerr(ranked.map((p) => p.c.data!).filter(Boolean), s);
+    const ok = await this.playableOnly(await this.kidsSafe(s, mapped));
+    const byKey = new Map(ok.map((t) => [`${t.kind === 'show' ? 'tv' : 'movie'}:${t.tmdbId}`, t]));
+    return ranked.map((p) => byKey.get(candKey(p.c))).filter((t): t is TitleSummary => !!t).slice(0, 40);
   }
 
   // ---------- people ----------
@@ -4830,7 +4915,7 @@ export class LiveCatalog {
   }
 
   /** the shared catalog caches (discover lists, trending, Netflix title matches, people) as of now, for a restart */
-  private static PERSIST = ['cat:', 'seerr:discover', 'seerr:trending', 'seerr:recommendations', 'seerr:person', 'seerr:combinedCredits', 'seerr:upcomingMovies', 'seerr:collection'];
+  private static PERSIST = ['cat:', 'seerr:discover', 'seerr:trending', 'seerr:recommendations', 'seerr:person', 'seerr:combinedCredits', 'seerr:upcomingMovies', 'seerr:collection', 'picks:'];
   private get persistFile(): string {
     return join(this.cfg.cacheDir, 'catalog-cache.json');
   }

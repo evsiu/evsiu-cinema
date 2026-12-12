@@ -153,7 +153,7 @@ export function pickHero(titles: TitleSummary[], n = 5, now: number = Date.now()
  * Ready to play and Leaving Soon. Every other row is SHARED: the same for every profile and every install at the same moment (Edison,
  * 11 Dec 2026), so nothing personal may change it — not even on the device (balanceRows below).
  */
-export const PERSONAL_ROW = /^(upnext|continue|recent|nextup|mylist|my-list|requested|preparing|because|byw-|ready|leaving)/;
+export const PERSONAL_ROW = /^(upnext|continue|recent|nextup|mylist|my-list|requested|preparing|because|byw-|picked|ready|leaving)/;
 export const isSharedRow = (id: string): boolean => !PERSONAL_ROW.test(id);
 
 /** rows that are personal or ranked lists: never thinned by the balance rule */

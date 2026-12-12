@@ -21,6 +21,7 @@ process.env.NODE_ENV = 'test';
 
 let fakes: Awaited<ReturnType<typeof startFakes>>;
 let app: FastifyInstance;
+let catalog: Awaited<ReturnType<typeof buildApp>>['catalog'];
 let sid = '';
 const H = () => ({ 'x-evsiu-session': sid });
 const since = (n: number) => fakes.calls.slice(n);
@@ -38,7 +39,7 @@ beforeAll(async () => {
     TMDB_IMAGE_BASE: `${fakes.seerrUrl}/t/p`, CACHE_DIR: mkdtempSync(join(tmpdir(), 'evsiu-img-')), WEB_DIR: '/nonexistent', APP_VERSION: '9.9.9',
   });
   signer = new Signer(loadSecret(cfg.cacheDir));
-  ({ app } = await buildApp(cfg));
+  ({ app, catalog } = await buildApp(cfg));
   await app.ready();
 });
 
@@ -367,6 +368,17 @@ describe('My List', () => {
   it('GET /api/mylist merges favourites + watchlist', async () => {
     const list = (await app.inject({ method: 'GET', url: '/api/mylist', headers: H() })).json() as { id: string }[];
     expect(list.map((t) => t.id)).toEqual(['tmdb-movie-900001', 'tmdb-movie-900002']);
+  });
+  it('Picked for you: what your titles point at, nothing of yours, only playable titles; Home shows the built list without waiting', async () => {
+    const c = catalog!;
+    const s = c.sessions.get(sid)!;
+    const picks = await c.buildPicksNow(s);
+    expect(picks.length).toBeGreaterThan(0);
+    expect(picks.some((t) => ['tmdb-movie-900001', 'tmdb-movie-900002'].includes(t.id))).toBe(false);
+    // a second ask is the cached list (no new upstream reads)
+    const n = fakes.calls.length;
+    expect(await c.buildPicksNow(s)).toEqual(picks);
+    expect(since(n)).toEqual([]);
   });
   it('a watchlist row Seerr kept without a title is drawn from the title’s own detail (no blank tile)', async () => {
     const keep = fakes.state.watchlist;
