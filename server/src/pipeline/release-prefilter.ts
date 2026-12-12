@@ -1041,7 +1041,7 @@ export class ReleasePrefilter {
           searchMs,
           grabMs: won.grabMs,
           ...(triInfo ? { triage: triInfo } : {}),
-          ...(usedRung ? { rungs: [...(rungs ?? []), usedRung], lowerQuality: usedRung === 'soft-rejected' } : {}),
+          ...(usedRung ? { rungs: [...(rungs ?? []), usedRung], lowerQuality: usedRung === 'soft-rejected' || usedRung === 'best-available' } : {}),
         };
         this.audit('release.prefilter.grab', req.label, true, { app: req.app, via, picked, dropped: dropInfo, considered: list.length, searchMs, grabMs: o.grabMs, triage: triInfo, rungs: o.rungs, ...(langPromoted ? { langPromoted, langWon: langPromoted === won.c.title.slice(0, 140) } : {}) });
         return o;
