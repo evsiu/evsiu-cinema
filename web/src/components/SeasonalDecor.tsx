@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { dayKey, hash32, localDay, parseDateOverride, type CollectionDef, type CollectionGroup, type SeasonTheme } from '../../../shared/catalog/collections';
 import { useApp } from '../app/context';
+import { keepFilled, keptFilled } from '../data/seasonalKept';
 import '../styles/seasonal.css';
 
 const DATE_KEY = 'evsiu.collections.date';
@@ -48,19 +49,30 @@ function useCollectionsDay(): string {
  * collections are still `pending` (it could not read them yet: a cold or just-installed server), it is asked again a few times.
  */
 const filledAnswers = new Map<string, { ids?: ReadonlySet<string>; inflight?: Promise<void>; tries: number }>();
+/** the answer kept on the device for this key (data/seasonalKept.ts) stands in until the server answers */
+function filledEntry(key: string): { ids?: ReadonlySet<string>; inflight?: Promise<void>; tries: number } {
+  let e = filledAnswers.get(key);
+  if (!e) {
+    const kept = keptFilled(key);
+    e = { tries: 0, ...(kept ? { ids: kept } : null) };
+    filledAnswers.set(key, e);
+  }
+  return e;
+}
 const filledListeners = new Set<() => void>();
 const RECHECK_MS = [4000, 8000, 15_000, 30_000, 60_000];
 function askFilled(source: { getSeasonalFilled?: (o?: { date?: string }) => Promise<{ ids: string[]; pending: string[] }> }, key: string, override: string | undefined): void {
   const get = source.getSeasonalFilled?.bind(source);
   if (!get) return;
-  const e = filledAnswers.get(key) ?? { tries: 0 };
-  filledAnswers.set(key, e);
+  const e = filledEntry(key);
   if (e.inflight) return;
   e.inflight = get({ date: override })
     .then((r) => {
       if (!Array.isArray(r?.ids)) return;
+      const same = !!e.ids && e.ids.size === r.ids.length && r.ids.every((id) => e.ids!.has(id));
       e.ids = new Set(r.ids);
-      filledListeners.forEach((f) => f());
+      keepFilled(key, r.ids);
+      if (!same) filledListeners.forEach((f) => f());
       const wait = RECHECK_MS[e.tries];
       if (r.pending?.length && wait !== undefined) {
         e.tries++;
@@ -91,7 +103,7 @@ export function useSeasonalFilled(): ReadonlySet<string> | undefined {
     askFilled(source, key, override);
     return () => void filledListeners.delete(f);
   }, [source, key, override]);
-  return source.getSeasonalFilled ? filledAnswers.get(key)?.ids : undefined;
+  return source.getSeasonalFilled ? filledEntry(key).ids : undefined;
 }
 
 /** the filled list plus whether it is still being waited for (4 s at most): a shelf or a lane list that places its seasonal items

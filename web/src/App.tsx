@@ -218,7 +218,7 @@ function Shell() {
   const restoring = useRef(false);
   useLayoutEffect(() => {
     restoring.current = commitRoute(loc.key);
-    navigated(); // the new page may hold its reveal for its pictures (art/reveal.ts)
+    navigated(loc.pathname); // a new page may hold its reveal for its pictures (art/reveal.ts)
     fadeCommitted(); // a cross-fade waiting for this page captures it once its pictures are in (nav/pageFade.ts)
   }, [loc.key]);
   // another profile sees its own pages: nothing of the previous one's positions is restored

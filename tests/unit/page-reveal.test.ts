@@ -1,6 +1,6 @@
 // One coherent reveal per page (web/src/art/reveal.ts): a new page holds until its eager art has decoded (or HOLD_MS), then shows as one.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HOLD_MS, holdReveal, isDecoded, navigated, noteDecoded, revealDone } from '../../web/src/art/reveal';
+import { HOLD_MS, handOver, holdReveal, isDecoded, navigated, noteDecoded, revealDone, whenRevealed } from '../../web/src/art/reveal';
 
 type Anim = { currentTime: number | null; playState: string };
 function page(classes: string[], anims: Anim[] = [{ currentTime: 0, playState: 'running' }]) {
@@ -104,5 +104,74 @@ describe('page reveal', () => {
     expect(isDecoded('/api/img?u=x&w=800')).toBe(false);
     noteDecoded('/api/img?u=x&w=800');
     expect(isDecoded('/api/img?u=x&w=800')).toBe(true);
+  });
+});
+
+describe('page reveal: same pathname', () => {
+  it('a location change that keeps the pathname never hides the page that is showing', async () => {
+    navigated('/');
+    const first = page([]);
+    const a = {};
+    holdReveal(a, first.img());
+    await tick();
+    expect(first.p.has('rv-hold')).toBe(true);
+    revealDone(a);
+    expect(first.p.has('rv-hold')).toBe(false);
+    navigated('/'); // e.g. ?layout=tv replaced away: same page
+    const again = page([]);
+    const b = {};
+    holdReveal(b, again.img());
+    await tick();
+    expect(again.p.has('rv-hold')).toBe(false);
+    navigated('/movies'); // a real move may hold again
+    const next = page([]);
+    const c = {};
+    holdReveal(c, next.img());
+    await tick();
+    expect(next.p.has('rv-hold')).toBe(true);
+    revealDone(c);
+  });
+});
+
+describe('page reveal: an unseen page handed over', () => {
+  it('a held peek replaced before it showed lets the full page hold, within what is left of the budget', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    navigated('/title/movie/x');
+    const peek = page([]);
+    const pk = {};
+    holdReveal(pk, peek.img());
+    await tick();
+    expect(peek.p.has('rv-hold')).toBe(true);
+    vi.advanceTimersByTime(HOLD_MS - 100);
+    handOver(pk); // the full page arrived while the peek was still unseen
+    const full = page([]);
+    const logo = {};
+    holdReveal(logo, full.img());
+    await tick();
+    expect(full.p.has('rv-hold')).toBe(true); // holds for its own logo...
+    vi.advanceTimersByTime(100);
+    expect(full.p.has('rv-hold')).toBe(false); // ...but only for what was left of the one budget
+  });
+
+  it('a cross-fade waiting on the peek is not let go before the full page has registered its own hold', async () => {
+    await new Promise((r) => setTimeout(r, HOLD_MS + 20)); // holds left by earlier tests run out
+    navigated('/title/movie/y');
+    const peek = page([]);
+    const pk = {};
+    holdReveal(pk, peek.img());
+    await tick();
+    let ready = false;
+    void whenRevealed().then(() => (ready = true));
+    await tick();
+    handOver(pk);
+    const full = page([]);
+    const logo = {};
+    holdReveal(logo, full.img()); // same commit as the hand-over
+    for (let i = 0; i < 5; i++) await tick();
+    expect(full.p.has('rv-hold')).toBe(true);
+    expect(ready).toBe(false); // still waiting: the full page holds now
+    revealDone(logo);
+    for (let i = 0; i < 3; i++) await tick();
+    expect(ready).toBe(true);
   });
 });
