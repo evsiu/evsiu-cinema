@@ -64,6 +64,15 @@ for (let i = 0; i < n; i += 7) {
   for (const l of links[i]!.slice(0, 5)) (total++, near.has(l.to) && kept++);
 }
 console.log(`layout: ${((100 * kept) / total).toFixed(1)} % of top-5 links among the 30 nearest in 3D (random would be ${((100 * 30) / n).toFixed(1)} %)`);
+// link length vs similarity: rank correlation between a link's weight and its length in 3D (a truthful picture: strong = short)
+const pairs: [number, number][] = [];
+graph.forEach((mm, i) => mm.forEach((w, j) => { if (i < j) pairs.push([w, Math.hypot(P[3 * i]! - P[3 * j]!, P[3 * i + 1]! - P[3 * j + 1]!, P[3 * i + 2]! - P[3 * j + 2]!)]); }));
+const rank = (xs: number[]) => { const o = xs.map((x, i) => [x, i] as const).sort((a, b) => a[0] - b[0]); const r = new Array<number>(xs.length); o.forEach(([, i], k) => (r[i] = k)); return r; };
+const rw = rank(pairs.map((p) => p[0])), rd = rank(pairs.map((p) => p[1]));
+const mw = rw.reduce((a, b) => a + b, 0) / rw.length;
+let num = 0, dw = 0, dd = 0;
+rw.forEach((x, k) => { num += (x - mw) * (rd[k]! - mw); dw += (x - mw) ** 2; dd += (rd[k]! - mw) ** 2; });
+console.log(`link length vs similarity: Spearman ${(num / Math.sqrt(dw * dd)).toFixed(2)} (-1 = stronger links always shorter, 0 = unrelated)`);
 // spot checks
 const name = new Map(d.titles.map((t) => [gi.get(t.key)!, t.t]));
 for (const t of ['The Dark Knight', 'Toy Story', 'Spirited Away', 'Mad Max: Fury Road', 'The Notebook', 'Inception']) {

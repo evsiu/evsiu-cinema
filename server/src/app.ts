@@ -866,7 +866,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get(API.tasteMap, async (req) => catalog.tasteMap(session(req)));
   // the Map's galaxy: one weekly-built file for everyone (cached a day, revalidated by ETag), names when search opens, links per focused title
   const galaxyBody = (req: { headers: Record<string, string | string[] | undefined> }, reply: FastifyReply, f: { body: Buffer | string; br: Buffer; etag: string } | undefined, type: string) => {
-    if (!f) return reply.code(503).header('cache-control', 'no-store').send({ error: 'The map is still being built', status: catalog.galaxy?.status() ?? { state: 'off', titles: 0 } });
+    // 202, not 503: the app retries a 503 as a restart
+    if (!f) return reply.code(202).header('cache-control', 'no-store').send({ building: true, status: catalog.galaxy?.status() ?? { state: 'off', titles: 0 } });
     reply.header('content-type', type).header('etag', f.etag).header('cache-control', 'private, max-age=86400').header('vary', 'Accept-Encoding');
     if (req.headers['if-none-match'] === f.etag) return reply.code(304).send();
     if (/\bbr\b/.test(String(req.headers['accept-encoding'] ?? ''))) return reply.header('content-encoding', 'br').send(f.br);

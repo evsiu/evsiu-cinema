@@ -77,3 +77,30 @@ export interface Galaxy {
 }
 
 export const GALAXY_RADIUS = 1000;
+
+/** a link as the node endpoint answers it */
+export interface GalaxyNodeLink {
+  key: number;
+  title: string;
+  year: number;
+  why: LinkWhy;
+  /** the keyword or person behind the link */
+  label?: string;
+  w: number;
+}
+
+export interface GalaxyNode {
+  key: number;
+  kind: GalaxyKind;
+  tmdbId: number;
+  /** the app's title id ("tmdb-movie-603"): /title/{movie|show}/{titleId} */
+  titleId: string;
+  title: string;
+  year: number;
+  /** poster URL (through the app's image proxy) */
+  poster?: string;
+  votes: number;
+  rating: number;
+  region: number;
+  links: GalaxyNodeLink[];
+}

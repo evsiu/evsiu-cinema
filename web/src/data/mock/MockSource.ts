@@ -38,6 +38,7 @@ import { buildGuide, KIDS_CHANNELS, MockDvr } from './livetv';
 import { linkSportsToGuide, programIndexAt } from '../../../../shared/live/guide';
 import { protectedTitles } from '../../../../shared/protect';
 import { buildTasteMap, whyLabel, type TasteSeed } from '../../../../shared/catalog/taste-map';
+import type { Galaxy, GalaxyNode } from '../../../../shared/galaxy/types';
 import type { RelatedHit } from '../../../../shared/catalog/related';
 import { janitorPlan, type JanitorMovieInput, type JanitorPlan, type JanitorSeriesInput } from '../../../../shared/janitor-policy';
 import { episodeKey, exportRows, importEvents, movieKey, parseKey, type LedgerRow } from '../../../../shared/ledger';
@@ -956,6 +957,21 @@ export class MockSource implements CinemaSource {
       nodes: map.nodes.map((n) => ({ title: this.withUser(byKey.get(n.key)!), role: n.role, signal: n.signal, score: n.score, pos: n.pos })),
       edges: map.edges.map((e) => ({ a: e.a, b: e.b, w: e.w, why: whyLabel(e.why, map.nodes[e.b]!.kind) })),
     };
+  }
+
+  private galaxyP?: Promise<import('./mockGalaxy').MockGalaxy>;
+  private mockGalaxy() {
+    this.galaxyP ??= import('./mockGalaxy').then((m) => m.buildMockGalaxy([...this.catalog.values()]));
+    return this.galaxyP;
+  }
+  async getGalaxy(): Promise<Galaxy | null> {
+    await this.lat(80, 200);
+    return (await this.mockGalaxy()).galaxy;
+  }
+  async getGalaxyNode(key: number): Promise<GalaxyNode | null> {
+    await this.lat(40, 120);
+    const m = await this.mockGalaxy();
+    return (await import('./mockGalaxy')).mockGalaxyNode(m, key);
   }
 
   async setMyList(title: TitleSummary, on: boolean): Promise<void> {

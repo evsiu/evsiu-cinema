@@ -89,7 +89,8 @@ describe('GalaxyService', () => {
     expect(names[gal.keys.indexOf(galaxyKey('movie', 1004))]).toBe('movie 1004 (1994)');
     // one title: its links, with reasons and labels
     const node = g.node(galaxyKey('movie', 1004))!;
-    expect(node).toMatchObject({ kind: 'movie', tmdbId: 1004, title: 'movie 1004', poster: '/p1004.jpg' });
+    expect(node).toMatchObject({ kind: 'movie', tmdbId: 1004, titleId: 'tmdb-movie-1004', title: 'movie 1004' });
+    expect(node.poster).toContain(encodeURIComponent('/p1004.jpg'));
     expect(node.links.length).toBeGreaterThan(3);
     for (const l of node.links) expect(['fans', 'keyword', 'people', 'franchise', 'genre']).toContain(l.why);
     // the same group only (animation never links to live action)

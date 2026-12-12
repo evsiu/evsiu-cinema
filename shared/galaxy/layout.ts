@@ -83,7 +83,8 @@ export function layoutGalaxy(inp: LayoutInput, centres: readonly [number, number
     // a warm start only settles the new titles in: low energy, so the rest barely move
     .alpha(isWarm ? 0.15 : 1)
     .alphaDecay(1 - Math.pow(0.001 / (isWarm ? 0.15 : 1), 1 / ticks))
-    .force('link', forceLink(inp.links.map((l) => ({ source: l.s, target: l.t, w: l.w }))).strength((l: { w: number }) => 0.15 + 0.35 * Math.min(1, l.w)).distance(14).iterations(1))
+    // a link's length is its similarity: the more alike two titles are, the shorter the line between them
+    .force('link', forceLink(inp.links.map((l) => ({ source: l.s, target: l.t, w: l.w }))).strength((l: { w: number }) => 0.15 + 0.35 * Math.min(1, l.w)).distance((l: { w: number }) => linkLength(l.w)).iterations(1))
     .force('charge', forceManyBody().strength(-6).theta(1.2).distanceMax(220))
     .force('region', (alpha: number) => {
       for (let i = 0; i < nodes.length; i++) {
@@ -117,3 +118,6 @@ export function fit(pts: [number, number, number][], radius: number): [number, n
   const scale = radius / Math.max(1e-9, d[Math.min(d.length - 1, Math.floor(d.length * 0.99))]!);
   return pts.map((p) => [(p[0] - c[0]!) * scale, (p[1] - c[1]!) * scale, (p[2] - c[2]!) * scale]);
 }
+
+/** the resting length of a link of weight w (0..2, both directions added): 6 units for the closest pair, 34 for the faintest */
+export const linkLength = (w: number): number => 6 + 28 * (1 - Math.min(1, w / 1.5));

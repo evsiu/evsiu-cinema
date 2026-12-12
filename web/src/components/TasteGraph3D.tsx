@@ -4,7 +4,8 @@
 // bubble is the loader's own bubble drawn once into a texture (TasteMap.tsx bubbleSprite).
 import { useEffect, useRef } from 'react';
 import ForceGraph3D from '3d-force-graph';
-import { CanvasTexture, SRGBColorSpace, Sprite, SpriteMaterial } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Points, Raycaster, SRGBColorSpace, ShaderMaterial, Sprite, SpriteMaterial, Vector2 } from 'three';
+import type { Backdrop } from './galaxyOverlay';
 import type { TasteMapData } from '../../../shared/types';
 import { bubbleSprite, glowSprite, loadBubbleFx, posterSprite } from './tasteBubbles';
 
@@ -19,7 +20,7 @@ export interface Graph3DHandle {
 interface GNode { id: number; fx: number; fy: number; fz: number; x?: number; y?: number; z?: number; __threeObj?: Sprite }
 interface GLink { source: number | GNode; target: number | GNode; w: number; why: string }
 
-export default function TasteGraph3D({ data, colors, posters, sel, onSelect, onOpen, still, handle, onLabels }: {
+export default function TasteGraph3D({ data, colors, posters, sel, onSelect, onOpen, still, handle, onLabels, bg, onPickDot }: {
   data: TasteMapData;
   colors: string[];
   /** each node's poster (sized for the focused node, which turns into its poster) */
@@ -32,6 +33,10 @@ export default function TasteGraph3D({ data, colors, posters, sel, onSelect, onO
   handle: React.MutableRefObject<Graph3DHandle | null>;
   /** where the selected node's reasons go on screen, every frame they move */
   onLabels: (labels: { x: number; y: number; text: string }[]) => void;
+  /** every other title in the galaxy: dim dots and the regions' glow */
+  bg?: Backdrop;
+  /** a click on one of those dots (its index in bg) */
+  onPickDot?: (k: number) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const graph = useRef<ReturnType<typeof makeGraph> | null>(null);
@@ -39,13 +44,20 @@ export default function TasteGraph3D({ data, colors, posters, sel, onSelect, onO
   selRef.current = sel;
   const colorsRef = useRef(colors);
   colorsRef.current = colors;
-  const cb = useRef({ onSelect, onOpen, onLabels });
-  cb.current = { onSelect, onOpen, onLabels };
+  const cb = useRef({ onSelect, onOpen, onLabels, onPickDot });
+  cb.current = { onSelect, onOpen, onLabels, onPickDot };
 
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const G = makeGraph(el, data, posters, still, (i) => (i === selRef.current ? cb.current.onOpen(i) : cb.current.onSelect(i)));
+    let lastNodeClick = 0;
+    const G = makeGraph(el, data, posters, still, (i) => {
+      lastNodeClick = performance.now();
+      if (i === selRef.current) cb.current.onOpen(i);
+      else cb.current.onSelect(i);
+    });
+    // a click on one of your bubbles is never also a click on the dot behind it
+    const dots = bg ? addBackdrop(G.fg, el, bg, (k) => performance.now() - lastNodeClick > 150 && cb.current.onPickDot?.(k)) : null;
     graph.current = G;
     G.paint(colorsRef.current, -1);
     handle.current = {
@@ -92,11 +104,12 @@ export default function TasteGraph3D({ data, colors, posters, sel, onSelect, onO
     return () => {
       cancelAnimationFrame(raf);
       ro?.disconnect();
+      dots?.dispose();
       G.dispose();
       graph.current = null;
       handle.current = null;
     };
-  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, bg]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // colours arrive as the posters are sampled: swap the textures, nothing else
   useEffect(() => graph.current?.paint(colors, selRef.current), [colors]);
@@ -238,6 +251,107 @@ function makeGraph(el: HTMLElement, data: TasteMapData, posters: (string | undef
       for (const t of tex.values()) t.dispose();
       for (const t of posterTex.values()) t.dispose();
       el.innerHTML = '';
+    },
+  };
+}
+
+/**
+ * The galaxy around your titles: every other title as a dim, soft dot in its taste region's colour (one Points draw call for
+ * ~128k dots, sized by how well known it is), and each region's faint glow behind them. A click on a dot (not on one of your
+ * bubbles) picks it.
+ */
+function addBackdrop(fg: InstanceType<typeof ForceGraph3D>, el: HTMLElement, bg: Backdrop, pick: (k: number) => void) {
+  const n = bg.idx.length;
+  const geo = new BufferGeometry();
+  const pos = new Float32Array(3 * n);
+  for (let k = 0; k < n; k++) {
+    pos[3 * k] = bg.pos[3 * k]! * R;
+    pos[3 * k + 1] = -bg.pos[3 * k + 1]! * R;
+    pos[3 * k + 2] = bg.pos[3 * k + 2]! * R;
+  }
+  geo.setAttribute('position', new BufferAttribute(pos, 3));
+  geo.setAttribute('color', new BufferAttribute(bg.rgb, 3));
+  geo.setAttribute('size', new BufferAttribute(bg.size, 1));
+  const mat = new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    uniforms: { scale: { value: window.devicePixelRatio || 1 } },
+    vertexShader: `attribute float size; attribute vec3 color; varying vec3 vC; varying float vA; uniform float scale;
+      void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); float d = -mv.z;
+        gl_PointSize = clamp(size * scale * 420.0 / max(d, 1.0), 1.6 * scale, 10.0 * scale);
+        vA = clamp(1.5 - d / 1400.0, 0.3, 0.85); vC = color; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `varying vec3 vC; varying float vA;
+      void main() { vec2 p = gl_PointCoord - 0.5; float r = dot(p, p); if (r > 0.25) discard;
+        gl_FragColor = vec4(vC, vA * smoothstep(0.25, 0.0, r)); }`,
+  });
+  const pts = new Points(geo, mat);
+  pts.renderOrder = -2;
+  const scene = fg.scene();
+  scene.add(pts);
+  // region glows: a big soft sprite per region, far behind in draw order
+  const glows: Sprite[] = [];
+  const glowTex = new Map<string, CanvasTexture>();
+  for (const r of bg.regions) {
+    let t = glowTex.get(r.color);
+    if (!t) {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 64;
+      const x = cv.getContext('2d')!;
+      const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, r.color);
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      x.fillStyle = gr;
+      x.fillRect(0, 0, 64, 64);
+      t = new CanvasTexture(cv);
+      t.colorSpace = SRGBColorSpace;
+      glowTex.set(r.color, t);
+    }
+    const sp = new Sprite(new SpriteMaterial({ map: t, transparent: true, depthWrite: false, opacity: 0.06, blending: AdditiveBlending }));
+    sp.position.set(r.x * R, -r.y * R, r.z * R);
+    const k = Math.max(20, r.r * R * 2.4);
+    sp.scale.set(k, k, 1);
+    sp.renderOrder = -3;
+    scene.add(sp);
+    glows.push(sp);
+  }
+  // picking a dot: a click that didn't drag, on no bubble of yours
+  const ray = new Raycaster();
+  let down: { x: number; y: number } | null = null;
+  const onDown = (e: PointerEvent) => void (down = { x: e.clientX, y: e.clientY });
+  const onUp = (e: PointerEvent) => {
+    const d = down;
+    down = null;
+    if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return;
+    const rect = el.getBoundingClientRect();
+    const v = new Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    const cam = fg.camera();
+    ray.setFromCamera(v, cam);
+    // about 6 px at the dot's distance
+    ray.params.Points = { threshold: Math.max(0.6, cam.position.length() * 0.008) };
+    const hit = ray.intersectObject(pts)[0];
+    if (hit?.index === undefined) return;
+    const k = hit.index;
+    setTimeout(() => {
+      pick(k);
+      // fly to it, the same way a bubble is focused
+      const x = pos[3 * k]!, y = pos[3 * k + 1]!, z = pos[3 * k + 2]!;
+      const len = Math.hypot(x, y, z) || 1;
+      const f = (len + R * 1.2) / len;
+      fg.cameraPosition({ x: x * f, y: y * f + 6, z: z * f }, { x, y, z }, 800);
+    }, 40);
+  };
+  el.addEventListener('pointerdown', onDown);
+  el.addEventListener('pointerup', onUp);
+  return {
+    dispose: () => {
+      el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointerup', onUp);
+      scene.remove(pts);
+      for (const g of glows) (scene.remove(g), g.material.dispose());
+      geo.dispose();
+      mat.dispose();
+      for (const t of glowTex.values()) t.dispose();
     },
   };
 }

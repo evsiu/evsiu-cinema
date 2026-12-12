@@ -6,6 +6,7 @@ import { TasteMap } from '../components/TasteMap';
 import { EmptyState, ErrorNote, Spinner } from '../components/ui';
 import { useInitialFocus } from '../nav/spatial';
 import '../styles/taste-map.css';
+import type { Galaxy } from '../../../shared/galaxy/types';
 
 export function MapPage() {
   const { source, profile } = useApp();
@@ -16,19 +17,30 @@ export function MapPage() {
     const t = setTimeout(() => setTries((n) => n + 1), 3000);
     return () => clearTimeout(t);
   }, [data]);
-  const ready = !!data?.ready && data.nodes.length > 0;
+  // the galaxy (one shared file, cached by the browser for a day): wait for it a moment so the map opens in place, never jumps
+  const [galaxy, setGalaxy] = useState<Galaxy | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    const give = setTimeout(() => live && setGalaxy((g) => (g === undefined ? null : g)), 2500);
+    void source.getGalaxy().then((g) => live && setGalaxy(g), () => live && setGalaxy((g) => g ?? null));
+    return () => {
+      live = false;
+      clearTimeout(give);
+    };
+  }, [source]);
+  const ready = !!data?.ready && data.nodes.length > 0 && galaxy !== undefined;
   useInitialFocus(ready ? 'MAP-canvas' : null, [ready]);
   return (
     <div className="page map-page" data-testid="map-page">
       <h1 className="sr-only">Map</h1>
       {error && !data ? (
         <ErrorNote error={error} retry={reload} />
-      ) : !data || !data.ready ? (
+      ) : !data || !data.ready || (data.nodes.length > 0 && galaxy === undefined) ? (
         <Spinner />
       ) : !data.nodes.length ? (
         <EmptyState title="Watch or add a few titles and your map grows here." scene="list" testId="taste-map-empty" />
       ) : (
-        <TasteMap data={data} />
+        <TasteMap data={data} galaxy={galaxy} />
       )}
     </div>
   );

@@ -15,8 +15,9 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { brotliCompressSync, constants as zc } from 'node:zlib';
 import { buildGalaxy } from '../../../shared/galaxy/build';
+import { tmdbImg, tmdbTitleId } from './map';
 import { packGalaxy, unpackGalaxy } from '../../../shared/galaxy/pack';
-import { galaxyKey, keyKind, keyTmdbId, type GLink, type GTitle, type Galaxy, type GalaxyKind, type LinkWhy } from '../../../shared/galaxy/types';
+import { galaxyKey, keyKind, keyTmdbId, type GLink, type GTitle, type Galaxy, type GalaxyKind, type GalaxyNode, type GalaxyNodeLink, type LinkWhy } from '../../../shared/galaxy/types';
 
 type Raw = Record<string, unknown>;
 
@@ -54,30 +55,6 @@ export interface GalaxyStatus {
   done?: number;
   total?: number;
   lastError?: string;
-}
-
-/** a link as the node endpoint answers it */
-export interface GalaxyNodeLink {
-  key: number;
-  title: string;
-  year: number;
-  why: LinkWhy;
-  /** the keyword or person behind the link */
-  label?: string;
-  w: number;
-}
-
-export interface GalaxyNode {
-  key: number;
-  kind: GalaxyKind;
-  tmdbId: number;
-  title: string;
-  year: number;
-  poster?: string;
-  votes: number;
-  rating: number;
-  region: number;
-  links: GalaxyNodeLink[];
 }
 
 const MAX_DISCOVER = 10_000;
@@ -133,7 +110,8 @@ export class GalaxyService {
       const ref = g.links.ref[e]!;
       links.push({ key: ok, title: o.t, year: o.y, why, w: g.links.w[e]! / 255, ...(ref > 0 && (why === 'keyword' || why === 'people') ? { label: this.name(why === 'people' ? -ref : ref) } : {}) });
     }
-    return { key, kind: keyKind(key), tmdbId: keyTmdbId(key), title: t.t, year: t.y, poster: t.p, votes: t.v, rating: t.r, region: g.galaxy.region[i]!, links };
+    const kind = keyKind(key);
+    return { key, kind, tmdbId: keyTmdbId(key), titleId: tmdbTitleId(kind, keyTmdbId(key)), title: t.t, year: t.y, ...(t.p ? { poster: urlOf(tmdbImg('w342', t.p)) } : {}), votes: t.v, rating: t.r, region: g.galaxy.region[i]!, links };
   }
 
   /** the index of a key in the galaxy (-1 = not in it) */
@@ -447,3 +425,5 @@ function midDate(a: string, b: string): string {
 function nextDay(d: string): string {
   return new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 }
+
+const urlOf = (r: ReturnType<typeof tmdbImg>): string | undefined => (r && r.kind === 'url' ? r.url : undefined);

@@ -16,6 +16,11 @@
 .tm-key span { display: inline-flex; align-items: center; gap: 6px; }
 .tm-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .tm-dot.solid { background: radial-gradient(circle at 35% 30%, #d9e6ff, #7aa7ff 50%, #2c4a86); }
+.tm-dot.dim { width: 6px; height: 6px; margin: 0 2px; background: rgba(190,170,255,.55); box-shadow: 0 0 6px rgba(160,140,255,.6); }
+.tm-dotcard { padding-right: 44px; }
+.tm-dotcard img.tm-poster { object-fit: cover; }
+.tm-close { position: absolute; top: 6px; right: 8px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: inherit; font: 300 20px/30px Jost, system-ui, sans-serif; cursor: pointer; }
+.tm-close:hover { background: rgba(255,255,255,.16); }
 .tm-dot.clear { background: rgba(122,167,255,.12); box-shadow: inset 0 0 0 1.5px rgba(170,198,255,.95); }
 html.layout-tv .taste-map { height: calc(100vh - 248px); min-height: 240px; }
 html.layout-tv .tm-card { bottom: 18px; }
