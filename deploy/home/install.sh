@@ -5,8 +5,9 @@
 #
 # or, from a checkout:   sudo ./deploy/home/install.sh
 #
-# It asks for four things (where to keep the files, your Usenet provider, your TMDB token, an admin name), generates every other
-# password and key, starts the stack, and wires the services together. Re-run it any time: it keeps your keys and data.
+# It asks for everything as it goes and says where to get each one (a folder, your Usenet provider and indexer, a TMDB
+# token, an admin name), generates every other password and key, starts the stack, and wires the services together.
+# Re-run it any time: it keeps your keys and data.
 #   --yes            take the defaults / the values already in .env, ask nothing
 #   --rollback       go back to the version that ran before the last update
 #   --uninstall      stop and remove the containers (your files stay)
@@ -55,21 +56,42 @@ gh_git() { # git with the key as an HTTP header (nothing written to .git/config)
   if [ -n "$GH_TOKEN" ]; then git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')" "$@"
   else git "$@"; fi
 }
-need_key() { # the repository is private and no key was given: ask once
-  gh_api "" >/dev/null 2>&1 && return 0
+key_steps() {
+  echo "    1. Accept the GitHub invite (email from GitHub)."
+  echo "    2. github.com › Settings › Developer settings › Personal access tokens › Tokens (classic) › Generate new token (classic)."
+  echo "    3. Tick 'repo' and 'read:packages', choose 'No expiration', Generate, and copy the key."
+}
+need_key() { # ask for the GitHub key: required while the repository is private, asked for anyway while it is public
+  if gh_api "" >/dev/null 2>&1; then
+    # public today, private later: a key now means updates keep working after that, and the signed app downloads
+    # ready-made instead of being built here. Enter skips.
+    [ "${YES:-0}" = 1 ] || [ "${1:-}" = first ] || [ ! -r /dev/tty ] && return 0
+    echo "  Your GitHub key (this copy goes private soon: without a key, updates stop then). To make one:"
+    key_steps
+    read -r -s -p "  GitHub key (Enter to skip for now): " GH_TOKEN < /dev/tty; echo
+    [ -z "$GH_TOKEN" ] && { warn "No GitHub key: updates are built on this computer, and stop once the copy is private (Settings › Setup will say so)"; return 0; }
+    gh_api "" >/dev/null 2>&1 || die "GitHub refused that key. Make a new one (steps above) and run this again."
+    return 0
+  fi
   [ -r /dev/tty ] || die "This copy is private: run it again with EVSIU_GITHUB_TOKEN set to your GitHub key (see SELF-HOSTING.md)."
-  echo "  This copy of evsiu Media is private. Paste the GitHub key you made for it (read-only; it isn't shown):"
+  echo "  This copy of evsiu Media is private, so it needs your GitHub key (read-only; it isn't shown). To make one:"
+  key_steps
   read -r -s -p "  GitHub key: " GH_TOKEN < /dev/tty; echo
   gh_api "" >/dev/null 2>&1 || die "That key can't see $REPO. Check you accepted the invite and the key has the 'repo' and 'read:packages' boxes ticked."
 }
 
 # ---------------------------------------------------------------- 0. get the bundle (when piped from curl)
-HERE=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /)
+# piped from curl there is no script file (BASH_SOURCE is empty): never take the current folder for the checkout,
+# or a re-run from /opt/evsiu/deploy/home would skip moving the files to the newest release
+HERE=/nonexistent
+[ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ] && HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [ ! -f "$HERE/compose.yml" ]; then
   DIR=${EVSIU_DIR:-/opt/evsiu}
   command -v git >/dev/null || die "Install git first (apt install git), then run this again."
-  need_key
+  [ -n "$GH_TOKEN" ] || need_key first
   TAG=$(gh_api releases/latest 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1 || true)
+  [ -n "$TAG" ] || [ -z "$GH_TOKEN" ] || gh_api "" >/dev/null 2>&1 || die "GitHub refused that key: make a new one (repo + read:packages) and run this again."
+  [ -n "$TAG" ] || printf "  ! Couldn't read the newest release from GitHub: using the newest files instead\n"
   say "Getting evsiu Media ${TAG:-(newest)} into $DIR"
   if [ -d "$DIR/.git" ]; then
     gh_git -C "$DIR" fetch -q --tags origin
@@ -214,15 +236,51 @@ fi
 defdata=/opt/evsiu/data
 for pool in /mnt/*/; do [ -d "${pool}" ] && [ -w "${pool}" ] && [ "$pool" != /mnt/remote/ ] && { defdata=${pool%/}/evsiu; break; }; done
 ask EVSIU_DATA "Folder for everything (needs ~100 GB free)" "$defdata"
-echo
-echo "  Your Usenet PROVIDER (the paid account films stream from, e.g. Newshosting, Frugal, Eweka)."
-echo "  These are in its welcome email or on its account page:"
-ask USENET_HOST "Provider server address (e.g. news.newshosting.com)" "" ; ask USENET_PORT "Port (usually 563)" 563
-ask USENET_USER "Provider user name" ""; ask USENET_PASS "Provider password" "" secret
-ask USENET_CONNECTIONS "Connections your plan allows (20 if unsure)" 20
-echo
-echo "  Your TMDB token (free; gives the app its artwork). themoviedb.org > Settings > API > copy the long"
-echo "  'API Read Access Token' (not the short API Key):"
+
+interactive=0; [ "$YES" = 0 ] && [ -r /dev/tty ] && interactive=1
+# the how-to lines show only when someone is there to answer (not with --yes)
+step() { [ "$interactive" = 1 ] && printf '\n  \033[1m%s\033[0m\n' "$*"; return 0; }
+tip() { [ "$interactive" = 1 ] && printf '    %s\n' "$@"; return 0; }
+step "Account 1 of 3: your Usenet PROVIDER (paid; the films and shows stream from it)"
+if [ -z "$(envget USENET_HOST)" ]; then
+  tip "No account yet? Sign up now (any provider works; this is what we use):" \
+      "  https://www.newshosting.com  > pick a plan (Unlimited) > choose a user name and password > pay." \
+      "The welcome email (and your account page) has everything asked below."
+fi
+ask USENET_PROVIDER "Which provider? (newshosting, or type 'other')" newshosting
+case $(envget USENET_PROVIDER | tr 'A-Z' 'a-z') in
+  newshosting*) host_def=""; [ "$interactive" = 1 ] && host_def=news.newshosting.com
+    tip "Newshosting: the server and port are filled in. User name = the one you chose at sign-up," \
+        "password = your Newshosting password. Its plans allow 30 (Lite) or 100 connections: 20 is plenty." ;;
+  *) host_def=""
+    tip "Look in the provider's welcome email for: server address, SSL port, user name, password, connections." ;;
+esac
+ask USENET_HOST "Server address" "$host_def"; ask USENET_PORT "SSL port (usually 563)" 563
+ask USENET_USER "User name" ""; ask USENET_PASS "Password (not shown as you type)" "" secret
+ask USENET_CONNECTIONS "Connections to use (20 is plenty; no more than your plan allows)" 20
+
+step "Account 2 of 3: your Usenet INDEXER (the search engine that finds titles on your provider)"
+if [ -z "$(envget USENET_INDEXER_API_KEY)" ]; then
+  tip "No account yet? NZBgeek is what we use: https://nzbgeek.info > Register > confirm the email >" \
+      "buy a membership (the yearly one is enough; free accounts can't be used by apps)." \
+      "Then open your account (your user name, top right) and copy the API key."
+fi
+tip "Other indexers work too: DrunkenSlug, NZBFinder, NzbPlanet… (or paste an indexer's web address)."
+ask USENET_INDEXER_NAME "Indexer name" NZBgeek
+ask USENET_INDEXER_API_KEY "$(envget USENET_INDEXER_NAME) API key (Enter to skip and add it later)" "" secret
+if [ -n "$(envget USENET_INDEXER_API_KEY)" ]; then
+  tip "A second indexer helps when one is down or hits its daily limit (optional)."
+  ask USENET_INDEXER2_NAME "Second indexer name (Enter for none)" ""
+  if [ -n "$(envget USENET_INDEXER2_NAME)" ]; then ask USENET_INDEXER2_API_KEY "$(envget USENET_INDEXER2_NAME) API key" "" secret; fi
+fi
+
+step "Account 3 of 3: TMDB (free; every poster, logo and trailer comes from it)"
+if [ -z "$(envget TMDB_READ_TOKEN)" ]; then
+  tip "1. Sign up: https://www.themoviedb.org/signup (confirm the email)" \
+      "2. Open https://www.themoviedb.org/settings/api > create (request) an API key > Developer > accept >" \
+      "   fill in the short form (personal use; any app name, and e.g. http://localhost as the web address)." \
+      "3. Copy the LONG 'API Read Access Token' (starts with eyJ…), not the short 'API Key'."
+fi
 ask TMDB_READ_TOKEN "TMDB API Read Access Token" "" secret
 echo
 ask JELLYFIN_ADMIN_USER "Admin name" admin
@@ -311,6 +369,10 @@ fi
 if [ -z "$(envget EVSIU_IMAGE)" ]; then
   if [ -n "$img" ]; then envset EVSIU_IMAGE "$img"
   else envset EVSIU_IMAGE evsiu-cinema:local; echo "  Building the app here (3–6 min)…"; dc build -q app; ok "App built from this checkout"; fi
+elif [ "$(envget EVSIU_IMAGE)" = evsiu-cinema:local ] && { [ "$ver" != "$(envget EVSIU_VERSION)" ] || ! docker image inspect evsiu-cinema:local >/dev/null 2>&1; }; then
+  # a re-run on a newer release (or a lost image): rebuild, keeping the old image to roll back to
+  docker image inspect evsiu-cinema:local >/dev/null 2>&1 && docker tag evsiu-cinema:local evsiu-cinema:prev
+  echo "  Building the app here${ver:+ ($ver)} (3–6 min)…"; dc build -q app; ok "App built from this checkout"
 fi
 [ -n "$ver" ] && envset EVSIU_VERSION "$ver"
 dc pull -q --ignore-buildable 2>/dev/null || dc pull -q --ignore-pull-failures 2>/dev/null || true
@@ -326,6 +388,8 @@ if ! dc up -d --remove-orphans; then
   [ -n "$failed" ] || echo "    See why: sudo docker ps -a   then   sudo docker logs --tail 50 <name>"
   die "Fix what the log says (or send it to whoever helps you), then run this again: it keeps your answers."
 fi
+# the updater keeps running the script it started with: restart it so it runs this version's
+docker restart evsiu-updater >/dev/null 2>&1 || true
 ok "Started"
 
 # ---------------------------------------------------------------- 6. wire it together
@@ -336,7 +400,23 @@ done
 dc run --rm -T recyclarr sync </dev/null >/dev/null 2>&1 && ok "Quality profiles" || echo "  Quality profiles: will retry tonight"
 wired=0
 apply_out=$(dc --profile setup run --rm -T setup apply --skip "$SKIP_SETUP" </dev/null 2>&1) || wired=$?
-printf '%s\n' "$apply_out" | grep -E '✗ failed|\[blocked\]' | sed 's/^ */  /' || true
+printf '%s\n' "$apply_out" | grep -E '✗ failed|\[blocked\]|has no Usenet indexer called' | sed 's/^ */  /' || true
+# a wrong indexer key is the one answer only Prowlarr can check (it tests the key as it saves): say why and ask again
+for _ in 1 2; do
+  case $apply_out in *"indexer "*"refused the API key"*) ;; *) break ;; esac
+  [ "$YES" = 0 ] && [ -r /dev/tty ] || break
+  warn "Your indexer didn't accept the API key. Copy it again from the indexer's account page (it needs a paid membership)."
+  ask USENET_INDEXER_API_KEY "$(envget USENET_INDEXER_NAME) API key" "" secret
+  if [ -n "$(envget USENET_INDEXER2_NAME)" ]; then ask USENET_INDEXER2_API_KEY "$(envget USENET_INDEXER2_NAME) API key" "" secret; fi
+  wired=0
+  apply_out=$(dc --profile setup run --rm -T setup apply --only prowlarr </dev/null 2>&1) || wired=$?
+  printf '%s\n' "$apply_out" | grep -E '✗ failed|\[blocked\]|\[manual\]' | sed 's/^ */  /' || true
+done
+indexer_missing=0
+case $apply_out in
+  *"indexer "*"refused"*|*"has no Usenet indexer called"*|*"no indexers yet"*) indexer_missing=1 ;;
+  *) if [ -n "$(envget USENET_INDEXER_API_KEY)" ]; then ok "Usenet indexer $(envget USENET_INDEXER_NAME) is in Prowlarr"; fi ;;
+esac
 if [ "$wired" = 0 ]; then ok "Services connected"
 else warn "Some connections didn't finish (listed above). Run this again in a few minutes; it picks up where it stopped."; fi
 # AltMount starts before rclone mounts the stream folder and only sees it if the mount carries over between containers. Without it every
@@ -358,13 +438,21 @@ port=$(envget APP_PORT)
 cat <<EOF
 
   Open  http://${ip:-this-computer}:${port:-8095}  and pick your profile.
-
-  One thing left, by hand: add your Usenet INDEXER (e.g. NZBgeek) to Prowlarr.
+EOF
+if [ "$indexer_missing" = 0 ]; then
+  echo "  Everything is set up. Check Settings > Setup in the app: every row should be green."
+else
+  cat <<EOF
+  One thing left: your Usenet INDEXER (e.g. NZBgeek) isn't added yet. Either run this installer again and
+  paste its API key when asked, or add it by hand:
    1. Open http://${ip:-this-computer}:9696
    2. Indexers > Add Indexer > search your indexer's name > click it
-   3. Paste the API key from your indexer's website (its profile/API page) > Test > Save
+   3. Paste the API key from your indexer's account page > Test > Save
 
   Then in the app: Settings > Setup. Every row should be green.
+EOF
+fi
+cat <<EOF
 
   Updates install by themselves from new releases (Settings > Setup to turn off).
   Passwords for Jellyfin and the other tools: sudo grep PASSWORD $ENVF
