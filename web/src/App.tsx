@@ -2,7 +2,7 @@ import { createElement, lazy, Suspense, useEffect, useLayoutEffect, useRef, useS
 import { MemoryRouter, Navigate, Route, Routes, unstable_HistoryRouter as HistoryRouter, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { createBrowserHistory, createHashHistory, type History } from '@remix-run/router';
 import { flipBack, zoomBackPending } from './nav/flip';
-import { fadeCommitted, fadeLocation } from './nav/pageFade';
+import { fadeCommitted, fadeLocation, setFadePrepare } from './nav/pageFade';
 import { useApp } from './app/context';
 import { TabBar } from './components/TabBar';
 import { RouteBack } from './components/RouteBack';
@@ -21,7 +21,7 @@ import { goTab } from './nav/tabs';
 import { commitRoute, installPositionMemory, positionsLeaving, prepareRoute, resetPositions } from './nav/restore';
 import { PartyPage, ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
-import { registerChunk } from './data/pages';
+import { readyPage, registerChunk } from './data/pages';
 import { navigated } from './art/reveal';
 import { recoverFromStaleChunk, UPDATE_EVENT } from './app/updateCheck';
 
@@ -160,6 +160,13 @@ function Shell() {
     return () => window.removeEventListener(UPDATE_EVENT, on);
   }, [toast]);
   const nav = useNavigate();
+  // a page switch waits (screen live, new tab marked) for the new page's code and first answer before it cross-fades (nav/pageFade.ts)
+  useEffect(() => {
+    // not from the profile picker / invite / party screens: a profile is being set in the same moment, and the page cache is still on the
+    // previous one until it renders (readyPage fetched Home under the old profile, then Home fetched it again: a 304 the live e2e couldn't read)
+    setFadePrepare((to, from) => (/^\/(profiles|invite|party|together)(\/|$)/.test(from) ? null : readyPage(source, to)));
+    return () => setFadePrepare(null);
+  }, [source]);
   // any screen that has drawn two frames means this launch worked (the watchdog only wants launches that hang before painting)
   useEffect(() => {
     const a = requestAnimationFrame(() => requestAnimationFrame(() => { try { localStorage.removeItem('evsiu-boot-pending'); } catch { /* ignore */ } }));
@@ -368,7 +375,7 @@ function fadingHistory(base: History, basename: string | undefined): History {
         const from = shown;
         shown = strip(update.location.pathname);
         const zoomBack = update.action === 'POP' && from.startsWith('/title/') && zoomBackPending();
-        if (fadeLocation(from, shown, () => fn(update), zoomBack)) positionsLeaving();
+        if (fadeLocation(from, shown, () => fn(update), zoomBack, update.location.state)) positionsLeaving();
         else fn(update);
       }),
   };

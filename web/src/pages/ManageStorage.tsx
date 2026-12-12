@@ -8,6 +8,7 @@ import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Modal } from '../components/ui';
 import type { ManageDeleteView, ManageItem, ManageView } from '../../../shared/types';
+import { fadeSwap } from '../nav/pageFade';
 
 const fmtBytes = (n: number) => (n >= 1e12 ? `${(n / 1e12).toFixed(1)} TB` : n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(0, Math.round(n / 1e6))} MB`);
 const ago = (iso: string | null, never = 'never'): string => {
@@ -119,7 +120,7 @@ export default function ManageStorage({ onClose, onClearAll }: { onClose: () => 
           <FocusSection focusKey="MANAGE-FILTERS" className="mg-tools" row>
             <span className="mg-lab muted">Show</span>
             {FILTERS.filter((s) => s.k !== 'replay' || (view?.items ?? []).some((i) => i.kind === 'replay')).map((s) => (
-              <Focusable key={s.k} className="btn btn-pill btn-sm" selected={filter === s.k} onEnter={() => setFilter(s.k)} testId={`mg-filter-${s.k}`}>
+              <Focusable key={s.k} className="btn btn-pill btn-sm" selected={filter === s.k} onEnter={() => fadeSwap(() => setFilter(s.k))} testId={`mg-filter-${s.k}`}>
                 {s.label}
               </Focusable>
             ))}

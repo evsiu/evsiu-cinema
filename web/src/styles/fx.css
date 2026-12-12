@@ -72,6 +72,11 @@ html[data-fx="lite"] .page { animation-duration: var(--fx-d-fast); }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 260ms; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
 html[data-fx="lite"]::view-transition-old(root), html[data-fx="lite"]::view-transition-new(root) { animation-duration: 220ms; }
 html[data-fx="off"]::view-transition-old(root), html[data-fx="off"]::view-transition-new(root) { animation-duration: 160ms; }
+/* the top bar's underline is its own part, drawn live over the fade: it keeps sliding to the new tab (marked at the press, nav/pageFade.ts
+   pending) instead of being frozen in the old picture and ghosting in the new one. A plain bar, so nothing is lost by lifting it out. */
+.tabbar .tab-underline { view-transition-name: tabline; }
+::view-transition-group(tabline), ::view-transition-new(tabline) { animation: none; }
+::view-transition-old(tabline) { display: none; }
 
 /* ---- focus: ring + lift everywhere, and ONE sheen sweep per focus on desktop Full (never on TV, never a loop) ---- */
 html[data-fx="lite"] .fx-sheen, html[data-fx="off"] .fx-sheen, html.layout-tv .fx-sheen, html.native-tv .fx-sheen { display: none; }

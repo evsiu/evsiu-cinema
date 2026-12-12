@@ -141,7 +141,7 @@ for (const vp of [DESK, TV, PHONE]) {
       await expect(page.getByTestId('glog-bars')).toBeVisible();
       await shot(page, 'pp-gamelog', `player-log-${tag}`);
       await page.getByTestId('pp-tab-splits').click();
-      expect(await page.locator('[data-testid^="pp-split-"]').count()).toBeGreaterThan(0);
+      await expect(page.locator('[data-testid^="pp-split-"]').first()).toBeVisible(); // a view switch cross-fades: the new view lands a frame after the press
       await shot(page, '[data-testid^="pp-split-"]', `player-splits-${tag}`);
     });
   });

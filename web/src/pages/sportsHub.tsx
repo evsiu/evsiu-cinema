@@ -26,6 +26,7 @@ import { Roll } from '../components/Roll';
 import { useSubtiles } from '../components/useSubtiles';
 import { Later, PlayoffPicture } from '../components/b4Lazy';
 import { logoUrl, teamLogoFor } from '../components/sportsLogo';
+import { fadeSwap } from '../nav/pageFade';
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const addDays = (n: number) => {
@@ -286,8 +287,8 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
     <div className="st-wrap" data-testid="standings">
       {seeded && (
         <FocusSection focusKey="ST-view" className="st-groups" row>
-          <Focusable className={`chip sm${view === 'table' ? ' on' : ''}`} selected={view === 'table'} onEnter={() => setView('table')} testId="st-pic-table">Table</Focusable>
-          <Focusable className={`chip sm${view === 'picture' ? ' on' : ''}`} selected={view === 'picture'} onEnter={() => setView('picture')} testId="st-pic-picture">Playoff picture</Focusable>
+          <Focusable className={`chip sm${view === 'table' ? ' on' : ''}`} selected={view === 'table'} onEnter={() => fadeSwap(() => setView('table'))} testId="st-pic-table">Table</Focusable>
+          <Focusable className={`chip sm${view === 'picture' ? ' on' : ''}`} selected={view === 'picture'} onEnter={() => fadeSwap(() => setView('picture'))} testId="st-pic-picture">Playoff picture</Focusable>
         </FocusSection>
       )}
       {seeded && view === 'picture' && <Later h={24}><PlayoffPicture data={data} league={league} favs={favs} /></Later>}

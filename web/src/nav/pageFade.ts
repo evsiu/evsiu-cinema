@@ -97,6 +97,7 @@ function start(update: () => void, waitForPage: boolean): void {
   const apply = () => {
     if (applied) return;
     applied = true;
+    setPending(null);
     update();
   };
   // a transition the browser skips before calling back must still apply the change: a safety timer does it
@@ -149,11 +150,60 @@ function start(update: () => void, waitForPage: boolean): void {
  * Router hook: a location change about to be applied. Cross-fades it when it should and returns true (the change is applied
  * by the transition), else returns false and the caller applies it as before.
  */
-export function fadeLocation(from: string, to: string, update: () => void, zoomBack = false): boolean {
+export function fadeLocation(from: string, to: string, update: () => void, zoomBack = false, state: unknown = null): boolean {
   if (inUpdate) navInUpdate = true;
-  if (!allowed() || !fadesBetween(from, to, zoomBack)) return false;
-  start(update, true);
+  // a newer location replaces one still getting ready (only the latest is applied: the router jumps to it)
+  const token = ++prepToken;
+  if (!allowed() || !fadesBetween(from, to, zoomBack)) {
+    setPending(null);
+    return false;
+  }
+  const ready = prepare?.(to, from) ?? null;
+  if (!ready) {
+    setPending(null);
+    start(update, true);
+    return true;
+  }
+  // the new page's code / first answer is still coming: the screen stays live meanwhile (the top bar marks the new tab at once,
+  // its underline slides), and the transition starts once it is in, so the frozen part of the switch is only drawing the page
+  pendingState = state;
+  setPending(to);
+  void Promise.race([ready, new Promise<void>((res) => setTimeout(res, PREP_MS))]).then(() => {
+    if (token !== prepToken) return;
+    if (allowed()) start(update, true);
+    else {
+      setPending(null);
+      update();
+    }
+  });
   return true;
+}
+
+/** the longest a switch waits, with the screen live, for the new page's code and first answer before the cross-fade starts anyway
+ *  (the page then shows its loading state inside the fade's own wait, WAIT_MS) */
+export const PREP_MS = 320;
+let prepToken = 0;
+let prepare: ((to: string, from: string) => Promise<unknown> | null) | null = null;
+/** set by the app: what a path still needs before its page can draw (data/pages.ts readyPage) */
+export function setFadePrepare(fn: ((to: string, from: string) => Promise<unknown> | null) | null): void {
+  prepare = fn;
+}
+
+/** the path a switch is heading to while its page gets ready (the top bar marks that tab already); null when none */
+let pending: string | null = null;
+const pendingSubs = new Set<() => void>();
+function setPending(p: string | null): void {
+  if (pending === p) return;
+  pending = p;
+  pendingSubs.forEach((f) => f());
+}
+let pendingState: unknown = null;
+export const fadePending = (): string | null => pending;
+/** where the history already is while a switch waits (its path and router state); null when none */
+export const fadePendingLocation = (): { pathname: string; state: unknown } | null => (pending === null ? null : { pathname: pending, state: pendingState });
+export function subscribePending(f: () => void): () => void {
+  pendingSubs.add(f);
+  return () => void pendingSubs.delete(f);
 }
 
 /** App's layout effect for each location: the new route is on screen. Pages mounted in it come in by the cross-fade, not their own entry fade */

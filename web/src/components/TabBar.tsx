@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -6,6 +6,7 @@ import { Icon } from './Icon';
 import { ProfileAvatar } from './Avatar';
 import { prefetchPage } from '../data/pages';
 import { goTab } from '../nav/tabs';
+import { fadePending, subscribePending } from '../nav/pageFade';
 
 const TABS = [
   { path: '/search', label: 'Search', icon: 'search', iconOnly: true },
@@ -65,9 +66,12 @@ export function TabBar() {
     io.observe(s);
     return () => (io.disconnect(), s.remove());
   }, []);
-  const active = (p: string) => (p === '/' ? loc.pathname === '/' : loc.pathname.startsWith(p));
+  // a switch that waits for its page (nav/pageFade.ts) marks the new tab at once: the press answers in the same frame
+  const pending = useSyncExternalStore(subscribePending, fadePending, () => null);
+  const here = pending ?? loc.pathname;
+  const active = (p: string) => (p === '/' ? here === '/' : here.startsWith(p));
   const line = useRef<HTMLSpanElement>(null);
-  useTabUnderline(line, loc.pathname);
+  useTabUnderline(line, here);
   // round 10 (TV audit): the top bar is hidden in the 10-foot layout (sidebar only) — its controls must not be D-pad
   // targets there (Up from a title's buttons used to land on an invisible tab and focus was lost)
   return (
