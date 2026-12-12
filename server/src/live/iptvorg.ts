@@ -18,7 +18,7 @@ let logoSharp: Promise<LogoSharp | null> | undefined;
 /** sharp, loaded on first use (the BFF already depends on it for artwork); null if its native binary is missing */
 const loadLogoSharp = (): Promise<LogoSharp | null> => (logoSharp ??= import('sharp').then((m) => (m.default ?? m) as unknown as LogoSharp).catch(() => null));
 import { LiveHistory } from './livestart';
-import { fetchPluto, mergePluto, mergeRows, plutoUrl, plutoXmltv, SAMSUNG_INDEX, samsungRows, type SamsungIndex } from './pluto';
+import { fetchPluto, fetchXumo, mergePluto, mergeRows, plutoUrl, plutoXmltv, SAMSUNG_INDEX, samsungRows, type SamsungIndex } from './pluto';
 import { isPrivateHost } from './livehls';
 
 export interface IptvConfig {
@@ -794,6 +794,14 @@ export class IptvOrg {
           pool = m.pool;
           this.log(`iptv: Samsung TV Plus: ${m.added} channels added, ${m.joined} joined as another stream of a channel we had`);
         } catch (e) { this.log(`iptv: Samsung TV Plus list: ${(e as Error).message}`); }
+      }
+      if (this.cfg.pluto) {
+        // Xumo Play (same switch)
+        try {
+          const m = mergeRows(pool, (await fetchXumo(this.fetchImpl)) as IptvEntry[], norm);
+          pool = m.pool;
+          this.log(`iptv: Xumo: ${m.added} channels added, ${m.joined} joined as another stream of a channel we had`);
+        } catch (e) { this.log(`iptv: Xumo list: ${(e as Error).message}`); }
       }
       pool = splitChannels(mergeSameId(applyPinned(pool, this.hostHdrs)));
       const rs = dropRestreams(pool);

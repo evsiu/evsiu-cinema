@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPlutoSelf, mergePluto, mergeRows, samsungRows, plutoFetch, plutoGroup, plutoIdOf, PlutoSession, plutoSkip, plutoUrl, plutoXmltv, type PlutoChannel } from '../../server/src/live/pluto';
+import { fetchXumo, isPlutoSelf, mergePluto, mergeRows, samsungRows, plutoFetch, plutoGroup, plutoIdOf, PlutoSession, plutoSkip, plutoUrl, plutoXmltv, type PlutoChannel } from '../../server/src/live/pluto';
 import { allowedUpstream, allowPlutoSelf } from '../../server/src/live/livehls';
 import { dropRestreams, isRestream, type IptvEntry } from '../../server/src/live/iptvorg';
 
@@ -158,5 +158,27 @@ describe('Samsung TV Plus source', () => {
     expect(m).toMatchObject({ added: 1, joined: 1 });
     expect(m.pool[0]!.alts).toEqual(['https://jmp2.uk/stvp-1']);
     expect(mergeRows(m.pool, rows, norm).joined).toBe(0);
+  });
+});
+
+describe('Xumo source', () => {
+  it('reads each channel\'s stream from what it airs, skipping DRM, faith and shopping channels and failures', async () => {
+    const list = { channel: { item: [
+      { guid: { value: '99951158' }, title: 'ION', genre: [{ value: 'Action & Drama' }] },
+      { guid: { value: '1' }, title: 'Movies Page - DRM', genre: [{ value: 'Movies' }] },
+      { guid: { value: '2' }, title: 'Joel Osteen Network', genre: [{ value: 'Faith & Family' }] },
+      { guid: { value: '3' }, title: 'QVC', genre: [{ value: 'Travel & Lifestyle' }] },
+      { guid: { value: '4' }, title: 'Broken', genre: [{ value: 'News' }] },
+    ] } };
+    const f = (async (u: string) => {
+      const url = String(u);
+      if (url.includes('/channels/list/')) return new Response(JSON.stringify(list));
+      if (url.includes('/channel/99951158/broadcast')) return new Response(JSON.stringify({ assets: [{ id: 'XA' }] }));
+      if (url.includes('/channel/4/broadcast')) return new Response('nope', { status: 500 });
+      if (url.includes('/asset/XA.json')) return new Response(JSON.stringify({ providers: [{ sources: [{ uri: 'https://x.cloudfront.net/10001/99951158/hls/playlist.m3u8', produces: 'application/x-mpegURL' }] }] }));
+      throw new Error('unexpected ' + url);
+    }) as unknown as typeof fetch;
+    const rows = await fetchXumo(f, Date.UTC(2026, 11, 12, 18));
+    expect(rows).toEqual([{ id: 'xumo.99951158', name: 'ION', group: 'Series', country: 'US', url: 'https://x.cloudfront.net/10001/99951158/hls/playlist.m3u8', quality: 1080, logo: 'https://image.xumo.com/v1/channels/channel/99951158/248x140.png?type=color_onBlack' }]);
   });
 });

@@ -34,6 +34,7 @@ export function plutoGroup(category = ''): string {
   if (/music/.test(c)) return 'Music';
   if (/reality|daytime|game|entertainment|season|pop culture|lifestyle/.test(c)) return 'Entertainment';
   if (/ambiance|relax/.test(c)) return 'Relax';
+  if (/auto/.test(c)) return 'Auto';
   return 'General';
 }
 
@@ -197,4 +198,36 @@ export function mergeRows<E extends { name: string; url: string; alts?: string[]
     if (e.url !== r.url && !(e.alts ?? []).includes(r.url)) { out[at] = { ...e, alts: [...(e.alts ?? []), r.url] }; joined++; }
   }
   return { pool: out, added, joined };
+}
+
+// ---------- Xumo Play ----------
+// Xumo's public channel list (464 channels on 12 Dec 2026, ~310 not in ours, incl. 41 local news stations). Each channel's stream is
+// read from what it airs this hour (broadcast -> asset -> provider source): a CloudFront address on Xumo's own CDN, 1080p in the
+// samples measured through the VPN. Two small requests per channel, once per daily sweep, 8 at a time.
+const XUMO = 'https://valencia-app-mds.xumo.com/v2';
+interface XumoChannel { guid?: { value?: string }; title?: string; genre?: { value?: string }[]; properties?: { is_drm?: string } }
+export async function fetchXumo(f: Fetch, now = Date.now(), concurrency = 8): Promise<{ id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string }[]> {
+  const j = (async (u: string) => { const r = await f(u, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() as Promise<unknown>; });
+  const list = ((await j(`${XUMO}/channels/list/10006.json?f=genreId&sort=hybrid&geoId=unknown`)) as { channel?: { item?: XumoChannel[] } }).channel?.item ?? [];
+  const hour = new Date(now).getUTCHours();
+  const want = list.filter((c) => c.guid?.value && c.title && !/drm/i.test(c.title) && c.properties?.is_drm !== 'true' && !/faith|shop/i.test(c.genre?.[0]?.value ?? '') && !plutoSkip({ name: c.title }) && !/^(jtv|shoplc|qvc|hsn)/i.test(c.title));
+  const out: { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string }[] = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < want.length) {
+      const c = want[next++]!;
+      const id = c.guid!.value!;
+      try {
+        const b = (await j(`${XUMO}/channels/channel/${id}/broadcast.json?hour=${hour}`)) as { assets?: { id?: string }[] };
+        const asset = b.assets?.[0]?.id;
+        if (!asset) continue;
+        const a = (await j(`${XUMO}/assets/asset/${asset}.json?f=providers`)) as { providers?: { sources?: { uri?: string; produces?: string }[] }[] };
+        const src = a.providers?.flatMap((p) => p.sources ?? []).find((x) => x.uri && /m3u8|mpegurl/i.test(`${x.produces ?? ''} ${x.uri}`))?.uri;
+        if (!src || !/^https:\/\//.test(src)) continue;
+        out.push({ id: `xumo.${id}`, name: c.title!.trim(), group: plutoGroup(c.genre?.[0]?.value), country: 'US', url: src, quality: 1080, logo: `https://image.xumo.com/v1/channels/channel/${id}/248x140.png?type=color_onBlack` });
+      } catch { /* this channel is skipped this sweep */ }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, want.length) }, worker));
+  return out;
 }
