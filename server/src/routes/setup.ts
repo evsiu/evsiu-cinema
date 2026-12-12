@@ -196,6 +196,12 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
       }
     }
     if (!Object.keys(changes).length) throw new HttpError(400, 'Nothing to save');
+    // the indexer lives in Prowlarr: add it there first, and keep nothing here that Prowlarr refused
+    if (changes.USENET_INDEXER_NAME || changes.USENET_INDEXER_API_KEY) {
+      const get = (n: string) => (n in changes ? (changes[n] ?? undefined) : (d.store.get(n) ?? serverValue(n)));
+      const r = await runSetupTest('indexer', get, d.fetchImpl, true);
+      if (!r.ok) throw new HttpError(400, r.detail);
+    }
     d.store.update(changes);
     restartPending = true;
     health = undefined;
@@ -235,7 +241,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
       const at = now;
       const run = (async () => {
         const get = (n: string) => d.store.get(n) ?? serverValue(n);
-        const groups = SETUP_GROUPS.filter((g) => g.testable && g.id !== 'usenet' && (g.required || g.fields.some((f) => get(f.env))));
+        const groups = SETUP_GROUPS.filter((g) => g.testable && g.id !== 'usenet' && g.id !== 'indexer' && (g.required || g.fields.some((f) => get(f.env))));
         const results = await Promise.all(groups.map(async (g) => ({ g, r: await runSetupTest(g.id, get, d.fetchImpl).catch(() => ({ ok: false, detail: 'Not reachable' })) })));
         const attention = results.filter((x) => !x.r.ok).map((x) => ({ id: x.g.id, label: x.g.label, detail: x.r.detail }));
         // an update that failed (rolled back, signature, GitHub key refused) is shown until the next one works

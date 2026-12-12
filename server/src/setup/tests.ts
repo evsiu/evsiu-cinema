@@ -5,6 +5,7 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { NntpClient, nntpConfigFromEnv, redactor } from '../usenet/nntp';
+import { addIndexer, indexerWant, testIndexer } from './indexer';
 
 export interface TestResult {
   ok: boolean;
@@ -23,7 +24,7 @@ export function blockedAddress(ip: string): boolean {
   return false;
 }
 
-async function guardUrl(raw: string): Promise<URL> {
+export async function guardUrl(raw: string): Promise<URL> {
   const u = new URL(raw);
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('bad scheme');
   const host = u.hostname.replace(/^\[|\]$/g, '');
@@ -63,7 +64,8 @@ async function simple(fetchImpl: typeof fetch, base: string | undefined, path: s
 
 const arr = (url: string, apiKey: string, v: 'v1' | 'v3' = 'v3') => ({ url, path: `/api/${v}/system/status`, headers: { 'X-Api-Key': apiKey } });
 
-export async function runSetupTest(group: string, get: Get, fetchImpl: typeof fetch = fetch): Promise<TestResult> {
+/** save: for the indexer, add it to Prowlarr instead of only testing it */
+export async function runSetupTest(group: string, get: Get, fetchImpl: typeof fetch = fetch, save = false): Promise<TestResult> {
   const need = (...names: string[]) => names.find((n) => !get(n));
   const keyed = async (urlName: string, keyName: string, v: 'v1' | 'v3' = 'v3'): Promise<TestResult> => {
     const missing = need(urlName, keyName);
@@ -106,7 +108,7 @@ export async function runSetupTest(group: string, get: Get, fetchImpl: typeof fe
       if (!r.ok) return words(r.status);
       const list = (await r.json().catch(() => [])) as Array<{ id?: number; name?: string; enable?: boolean }>;
       const enabled = Array.isArray(list) ? list.filter((x) => x?.enable !== false) : [];
-      if (!enabled.length) return { ok: false, detail: 'No Usenet indexer yet: run the installer again and paste its API key, or add it in Prowlarr (Indexers › Add Indexer)' };
+      if (!enabled.length) return { ok: false, detail: 'No Usenet indexer yet: add it in Setup › Usenet indexer' };
       // an indexer Prowlarr has paused (wrong API key, the daily limit of a free plan, the site down) finds nothing until it is back
       const st = await call(fetchImpl, get('PROWLARR_URL')!, '/api/v1/indexerstatus', { 'X-Api-Key': get('PROWLARR_API_KEY')! });
       const status = st instanceof Response && st.ok ? ((await st.json().catch(() => [])) as Array<{ indexerId?: number; disabledTill?: string }>) : [];
@@ -115,6 +117,18 @@ export async function runSetupTest(group: string, get: Get, fetchImpl: typeof fe
       if (paused.length === enabled.length) return { ok: false, detail: `${paused.map((x) => x.name ?? 'Indexer').join(', ')} paused by Prowlarr: check its API key and daily limit` };
       const on = enabled.length - paused.length;
       return { ok: true, detail: `${on} indexer${on === 1 ? '' : 's'} on${paused.length ? ` (${paused.length} paused)` : ''}` };
+    }
+    case 'indexer': {
+      const missing = need('PROWLARR_URL', 'PROWLARR_API_KEY');
+      if (missing) return { ok: false, detail: 'Set up the Prowlarr row first' };
+      if (!get('USENET_INDEXER_NAME')) return { ok: false, detail: 'Add the indexer name' };
+      if (!get('USENET_INDEXER_API_KEY')) return { ok: false, detail: 'Add the key' };
+      try {
+        await guardUrl(get('PROWLARR_URL')!);
+      } catch {
+        return { ok: false, detail: 'Prowlarr address isn’t allowed' };
+      }
+      return (save ? addIndexer : testIndexer)(fetchImpl, { url: get('PROWLARR_URL')!, key: get('PROWLARR_API_KEY')! }, indexerWant(get('USENET_INDEXER_NAME')!, get('USENET_INDEXER_API_KEY')!));
     }
     case 'altmount': {
       const missing = need('ALTMOUNT_URL', 'ALTMOUNT_API_KEY');
