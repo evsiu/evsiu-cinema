@@ -281,3 +281,19 @@ describe('retiring tiles', () => {
     }
   });
 });
+
+describe('a broken reading retires nothing', () => {
+  const all = () => Object.fromEntries(BRANDS.flatMap((b) => b.collections).map((c) => [c, 40])) as Record<string, number | null>;
+  it('an empty provider list (or most services gone at once) is unknown, not eight shutdowns', () => {
+    const r = retiredTiles({ rows: all(), services: new Set() });
+    expect(r.retired).toEqual([]);
+    expect(r.pending).toEqual(expect.arrayContaining(['netflix', 'disney', 'max']));
+    expect(retiredTiles({ rows: all(), services: new Set(['netflix'] as const) }).retired).toEqual([]);
+  });
+  it('many studios empty in one reading is unknown, not a mass closure', () => {
+    const rows = Object.fromEntries(Object.keys(all()).map((k) => [k, 0]));
+    const r = retiredTiles({ rows, services: new Set(['netflix', 'max', 'disney', 'prime', 'appletv', 'hulu', 'paramount', 'peacock'] as const) });
+    expect(r.retired).toEqual([]);
+    expect(r.pending.length).toBeGreaterThan(20);
+  });
+});

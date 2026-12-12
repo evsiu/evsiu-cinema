@@ -684,6 +684,8 @@ export interface BrandArt {
   pending?: string[];
   /** tiles that retired on their own (a service TMDB no longer lists, a studio with nothing to show): left off the shelf and out of "Inside …"; their houses move up */
   retired?: string[];
+  /** tiles the server added on its own (new studios / networks / services, confirmed over several days): shown like any other tile */
+  added?: import('./catalog/tile-scout').AddedTile[];
 }
 
 export interface ServicePage extends HomeData {
@@ -1344,6 +1346,9 @@ export interface CinemaSource {
   getCoverage(): Promise<CatalogCoverage>;
   /** Settings > Stats: library counts, what can be watched on demand, this profile's watching */
   getStats(): Promise<AppStats>;
+  /** Settings › Tiles (admin): what the tile keeper changed on its own, and owner changes it only flags */
+  getTiles?(): Promise<import('./catalog/tile-scout').TileState>;
+  undoTile?(id: string): Promise<import('./catalog/tile-scout').TileState>;
   getSports(): Promise<SportsEvent[]>;
   /** Sports hub (round 21): a league's games / race / card on a day (YYYY-MM-DD, default today), its table, its headlines */
   getScoreboard(league: string, date?: string): Promise<Scoreboard>;

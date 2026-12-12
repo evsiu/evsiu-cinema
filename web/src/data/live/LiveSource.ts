@@ -413,6 +413,12 @@ export class LiveSource implements CinemaSource {
   getStats(): Promise<AppStats> {
     return this.call(API.stats);
   }
+  getTiles() {
+    return this.call<import('../../../../shared/catalog/tile-scout').TileState>('/api/admin/tiles');
+  }
+  undoTile(id: string) {
+    return this.call<import('../../../../shared/catalog/tile-scout').TileState>('/api/admin/tiles/undo', { method: 'POST', body: JSON.stringify({ id }) });
+  }
   getSports(): Promise<SportsEvent[]> {
     return this.call(API.sports);
   }

@@ -5,7 +5,8 @@ import type { TrackEdit } from '../playback/fmp4';
 import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit, type RelatedWhy } from '../../../shared/catalog/related';
 import { basisSeeds, buildTasteMap, pickSeeds, whyLabel, type TasteSeed } from '../../../shared/catalog/taste-map';
 import { parseKey } from '../../../shared/ledger';
-import { BRANDS, retiredTiles } from '../../../shared/catalog/brands';
+import { BRANDS } from '../../../shared/catalog/brands';
+import { rowCountVia, TileKeeper } from './tile-keeper';
 import { dayKey, localDay, seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
 import { createHash, randomBytes } from 'node:crypto';
@@ -1343,41 +1344,25 @@ export class LiveCatalog {
     return classifySeasonal(defs.map((d) => d.id), res);
   }
 
-  /**
-   * Which brand tiles retire on their own (shared/catalog/brands.ts retiredTiles): a service TMDB no longer lists in this region, or a
-   * studio whose every row is empty. Rows are the cached collection rows (warm after start-up); what is not answered within the budget
-   * is UNKNOWN (pending, asked again by the app), never empty, and keeps building in the background.
-   */
-  async tileLiveness(budgetMs = 1500): Promise<{ retired: string[]; pending: string[] }> {
-    const svc = this.collections;
-    const deadline = Date.now() + budgetMs;
-    const late = <T>(p: Promise<T>): Promise<T | 'late'> => {
-      let t: ReturnType<typeof setTimeout> | undefined;
-      const timer = new Promise<'late'>((r) => { t = setTimeout(() => r('late'), Math.max(0, deadline - Date.now())); (t as { unref?: () => void }).unref?.(); });
-      return Promise.race([p, timer]).finally(() => clearTimeout(t));
-    };
-    const ids = [...new Set(BRANDS.filter((b) => !b.service).flatMap((b) => b.collections))];
-    const rows: Record<string, number | null> = {};
-    // a few at a time (each is one cached row; a cold one is a handful of TMDB reads)
-    for (let i = 0; i < ids.length; i += 6) {
-      await Promise.all(ids.slice(i, i + 6).map(async (id) => {
-        if (!svc || Date.now() >= deadline) return void (rows[id] = null);
-        try {
-          const r = await late(svc.row(id, { limit: 20 }));
-          rows[id] = r === 'late' ? null : r?.items.length ?? 0;
-        } catch {
-          rows[id] = null;
-        }
-      }));
+  /** tiles change on their own, once a day, only on evidence that holds over several days (catalog/tile-keeper.ts) */
+  private keeper: TileKeeper | null = null;
+  tiles(): TileKeeper {
+    if (!this.keeper) {
+      this.keeper = new TileKeeper({
+        store: this.state,
+        audit: this.state.audit,
+        tmdb: () => this.sharedTmdb,
+        region: this.cfg.catalog.region,
+        rowCount: rowCountVia((id) => this.collections ? this.collections.row(id, { limit: 20 }) : Promise.reject(new Error('no collections'))),
+        services: async () => {
+          if (!this.merged) return null;
+          const m = await this.merged.providers();
+          return new Set((Object.entries(m) as [ServiceId, number[] | undefined][]).filter(([, v]) => v?.length).map(([k]) => k));
+        },
+        companyId: (name) => this.collections?.backend.company?.(name) ?? Promise.resolve(null),
+      });
     }
-    let services: Set<ServiceId> | null = null;
-    try {
-      const m = this.merged ? await late(this.merged.providers()) : 'late';
-      if (m !== 'late') services = new Set((Object.entries(m) as [ServiceId, number[] | undefined][]).filter(([, v]) => v?.length).map(([k]) => k));
-    } catch {
-      services = null;
-    }
-    return retiredTiles({ rows, services });
+    return this.keeper;
   }
 
   /** build today's in-season collection rows (adults and each kids ceiling) ahead of the first visit: the season tiles and lanes are then a cache hit */

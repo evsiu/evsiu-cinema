@@ -9,7 +9,8 @@
 //    is generated.
 //  • A brand page is built from collections (shared/catalog/collections.ts) and, for a streaming service, that service's
 //    own page rows (shared/catalog/services.ts). Nothing new is fetched per brand beyond those.
-import { COLLECTIONS, collectionById, daysUntilWindowOpens, leadTheme, seasonalNow, seasonPriority, type CollectionDef, type SeasonTheme } from './collections';
+import { addedCollection, parseTileId, type AddedTile } from './tile-scout';
+import { COLLECTIONS, setExtraCollections, collectionById, daysUntilWindowOpens, leadTheme, seasonalNow, seasonPriority, type CollectionDef, type SeasonTheme } from './collections';
 import type { ServiceId } from './services';
 import { entityById, homeTile, validateOwners } from './owners';
 
@@ -149,7 +150,33 @@ export const BRANDS: readonly BrandDef[] = [
     look: { accent: '#f47521', deep: '#1c0d04', motif: 'halftone', align: 'left', lettering: 'jost' } },
 ];
 
-export const brandById = (id: string): BrandDef | undefined => BRANDS.find((b) => b.id === id);
+// ---------- tiles the server added on its own (shared/catalog/tile-scout.ts) ----------
+
+let added: BrandDef[] = [];
+
+/** the house look for a tile nobody designed: neutral glass, the thin app font, the logo carries the brand */
+export const ADDED_LOOK: BrandLook = { accent: '#e8e8ed', deep: '#101012', motif: 'plain', align: 'left', lettering: 'jost' };
+
+/** an added tile as a brand: TMDB's logo (or its name in the house lettering), a page of everything TMDB lists for it */
+export function addedBrand(t: AddedTile): BrandDef {
+  return {
+    id: t.id, label: t.label, tagline: '', kind: t.kind === 'studio' ? 'studio' : 'service', collections: [t.id], look: ADDED_LOOK,
+    ...(t.logo ? { logo: t.logo } : {}),
+  };
+}
+
+/** the server's added tiles (BFF: from its store; app: from /api/brands). Their pages become collections too. */
+export function setAddedTiles(list: readonly AddedTile[]): void {
+  const ok = list.filter((t) => parseTileId(t.id) && !BRANDS.some((b) => b.id === t.id));
+  added = ok.map(addedBrand);
+  const defs = new Map(ok.map((t) => [t.id, addedCollection(t)]));
+  setExtraCollections((id) => defs.get(id));
+}
+
+/** every tile: the registry, then the ones the server added */
+export const allBrands = (): readonly BrandDef[] => (added.length ? [...BRANDS, ...added] : BRANDS);
+
+export const brandById = (id: string): BrandDef | undefined => allBrands().find((b) => b.id === id);
 
 // ---------- the seasonal tile (always first) ----------
 
@@ -257,7 +284,7 @@ export function seasonTileById(id: string, at: Date, o: { kids?: boolean; only?:
 }
 
 
-const isBrand = (id: string): boolean => BRANDS.some((b) => b.id === id);
+const isBrand = (id: string): boolean => allBrands().some((b) => b.id === id);
 /** a tile that exists on that day: in the registry and not retired (retired = its page has nothing: see retiredTiles) */
 const tileTest = (hidden?: ReadonlySet<string>) => (id: string): boolean => isBrand(id) && !hidden?.has(id);
 
@@ -278,9 +305,10 @@ export function familyOf(id: string, at: Date = new Date(), o: { kids?: boolean;
     }
     return 0;
   };
-  const order = (b: BrandDef) => BRANDS.indexOf(b);
+  const list = allBrands();
+  const order = (b: BrandDef) => list.indexOf(b);
   // tiles straight inside come first (HBO Max: Warner Bros., Adult Swim …), then what sits inside those (DC, New Line)
-  return BRANDS.map((b) => ({ b, d: b.id === id ? 0 : depthIn(b.id) }))
+  return list.map((b) => ({ b, d: b.id === id ? 0 : depthIn(b.id) }))
     .filter((x) => x.d > 0 && isTile(x.b.id) && (!o.kids || x.b.kids))
     .sort((x, y) => x.d - y.d || order(x.b) - order(y.b))
     .map((x) => x.b);
@@ -293,7 +321,7 @@ export function shelfBrands(o: { kids?: boolean; at?: Date; hidden?: ReadonlySet
   // a house that sits inside another tile ("Inside Disney+": Pixar, Marvel …) lives on that tile's page, not on the shelf twice.
   // On a Kids profile a house whose home tile is not for kids stands on its own, so a family studio is never lost.
   // a retired tile's houses climb to the next tile up (or onto the shelf): nothing it held is lost
-  return BRANDS.filter((b) => isTile(b.id) && (!o.kids || b.kids) && !shownInside(b.id, at, isTile, o.kids));
+  return allBrands().filter((b) => isTile(b.id) && (!o.kids || b.kids) && !shownInside(b.id, at, isTile, o.kids));
 }
 
 const shownInside = (id: string, at: Date, isTile: (id: string) => boolean, kids?: boolean): boolean => {
@@ -318,15 +346,22 @@ export interface TileEvidence {
 export function retiredTiles(e: TileEvidence): { retired: string[]; pending: string[] } {
   const retired: string[] = [];
   const pending: string[] = [];
-  for (const b of BRANDS) {
+  // a reading where many tiles look gone at once is a broken reading (an empty provider list, a TMDB outage that answers 200 with
+  // nothing), not many shutdowns on one day: then nothing in that group retires, it is all unknown
+  const svcTiles = allBrands().filter((b) => b.service);
+  const services = e.services && svcTiles.filter((b) => !e.services!.has(b.service!)).length > Math.max(1, svcTiles.length / 4) ? null : e.services;
+  const studioTiles = allBrands().filter((b) => !b.service);
+  const emptyStudios = studioTiles.filter((b) => b.collections.length && b.collections.every((c) => e.rows[c] === 0)).length;
+  const rowsTrusted = emptyStudios <= Math.max(2, studioTiles.length / 10);
+  for (const b of allBrands()) {
     if (b.service) {
-      if (!e.services) pending.push(b.id);
-      else if (!e.services.has(b.service)) retired.push(b.id);
+      if (!services) pending.push(b.id);
+      else if (!services.has(b.service)) retired.push(b.id);
       continue;
     }
     const counts = b.collections.map((c) => e.rows[c]);
     if (counts.some((n) => typeof n === 'number' && n >= 4)) continue;
-    if (counts.some((n) => n === null || n === undefined)) pending.push(b.id);
+    if (!rowsTrusted || counts.some((n) => n === null || n === undefined)) pending.push(b.id);
     else retired.push(b.id);
   }
   return { retired, pending };

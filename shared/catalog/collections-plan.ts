@@ -102,7 +102,8 @@ export class CollectionLookupError extends Error {
 /** resolve `a|b` alias entries: the first alias that resolves, per entry. An entry none of whose aliases could even be asked throws. */
 async function resolveAll(entries: string[] | undefined, fn: ((n: string) => Promise<number | null>) | undefined): Promise<number[] | null> {
   if (!entries?.length) return [];
-  if (!fn) return null;
+  // TMDB ids ("#4242") need no lookup; a name does
+  if (!fn && !entries.every((e) => /^#\d+$/.test(e.split('|')[0]!.trim()))) return null;
   const ids: number[] = [];
   for (const e of entries) {
     let failed = 0;
@@ -115,7 +116,7 @@ async function resolveAll(entries: string[] | undefined, fn: ((n: string) => Pro
         found = true;
         break;
       }
-      const id = await fn(alias.trim()).catch(() => {
+      const id = await fn!(alias.trim()).catch(() => {
         failed++;
         return null;
       });
@@ -185,12 +186,12 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
     const [kw, xkw, companies] = await Promise.all([resolveAll(s.keywords, b.keyword?.bind(b)), resolveAll(s.excludeKeywords, b.keyword?.bind(b)), resolveAll(companyRefs, b.company?.bind(b))]);
     // a recipe whose keywords / companies can't be resolved is hidden, never shown as a plain genre list
     if (kw === null || companies === null || (s.keywords?.length && !kw.length)) return null;
-    let networks: number[] = [];
+    let networks: number[] = [...(s.networks ?? [])];
     let partsFound = false;
     if (s.seeds?.length) {
       if (!b.seed) return null;
       const res = await Promise.all(s.seeds.map((x) => b.seed!(x).catch(() => null)));
-      networks = [...new Set(res.flatMap((r) => r?.networks ?? (typeof r?.network === 'number' ? [r.network] : [])))];
+      networks = [...new Set([...networks, ...res.flatMap((r) => r?.networks ?? (typeof r?.network === 'number' ? [r.network] : []))])];
       res.forEach((r, i) => {
         if (!r?.parts?.length || !kinds.includes('movie')) return;
         partsFound = true;
@@ -231,6 +232,7 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
         ...(s.votes?.lte ? { voteCountLte: s.votes.lte } : {}),
         ...(s.released?.gte ? { dateGte: s.released.gte } : {}),
         dateLte: lte,
+        ...(s.providers?.length ? { providers: s.providers } : {}),
         ...(o.kids ? { certLte: kidsCeiling(kind, o.kidsMaxCert) } : {}),
       };
       let variants: DiscoverQuery[] = [base];
