@@ -38,8 +38,8 @@ test('player volume: hover expands the slider; click, ↑/↓ and the wheel set 
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height / 2);
   await expect(slider).toHaveAttribute('aria-valuenow', '30');
   await expect.poll(async () => (await media(page))!.vol, { timeout: 2000 }).toBe(gain(30));
-  // the fill shows it
-  expect(await page.getByTestId('vp-volume-fill').evaluate((e) => getComputedStyle(e).transform)).toMatch(/matrix\(0\.3, 0, 0, 1/);
+  // the fill shows it (it eases over 150 ms: read once it has settled, a busy CI box can sample it still at 1)
+  await expect.poll(() => page.getByTestId('vp-volume-fill').evaluate((e) => getComputedStyle(e).transform), { timeout: 2000 }).toMatch(/matrix\(0\.3, 0, 0, 1/);
   // ↑ / ↓ while the slider has focus (5 % steps)
   await slider.focus();
   await page.keyboard.press('ArrowDown');
