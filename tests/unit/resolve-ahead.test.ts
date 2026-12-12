@@ -36,6 +36,37 @@ describe('resolve', () => {
     expect((await r.resolve(REQ)).action).toBe('resolved');
   });
 
+  it('a background ask that finds nothing backs off (10, 20, 40 min ... up to 6 h); a title opened by hand keeps the flat 10 min (Percy Jackson S03E07, 11 Dec)', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    let t = 1_000_000;
+    const hedge = new HedgedSearch({ ...hedgeConfigFromEnv({}), deadlineMs: 600, afterMs: 100 }, { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const r = new ResolveAhead(resolveConfigFromEnv({}), { hedge, triage: w.triage().triage, now: () => t });
+    const bg = { ...REQ, reason: 'next-episode' as const };
+    const min = 60_000;
+    expect((await r.resolve(bg)).action).toBe('none'); // nothing posted yet
+    t += 11 * min;
+    expect((await r.resolve(bg)).action).toBe('none'); // 2nd failure: next look in 20 min
+    t += 11 * min;
+    expect((await r.resolve(bg)).why).toBe('looked recently, nothing healthy');
+    t += 10 * min;
+    expect((await r.resolve(bg)).action).toBe('none'); // 3rd: 40 min
+    t += 30 * min;
+    expect((await r.resolve(bg)).action).toBe('skipped');
+    for (let i = 0; i < 12; i++) { t += 6 * 60 * min + 1; await r.resolve(bg); } // many failures: capped at 6 h, never longer
+    t += 6 * 60 * min + 1;
+    expect((await r.resolve(bg)).action).toBe('none');
+    const searchesBefore = w.prowlarrSearches.length;
+    // a person opening the title is never made to wait out the background backoff beyond the flat 10 min
+    t += 10 * min + 1;
+    expect((await r.resolve(REQ)).action).toBe('none');
+    expect(w.prowlarrSearches.length).toBeGreaterThan(searchesBefore);
+    // once a copy exists and is found, the run resets
+    w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-GOOD', indexerId: 1 });
+    t += 6 * 60 * min + 1;
+    expect((await r.resolve(bg)).action).toBe('resolved');
+    r.take(bg.key);
+  });
+
   it('finds and verifies a release by ID and writes nothing: no grab, no arr call at all', async () => {
     w.addIndexer(1, 'NZBgeek');
     w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-DEAD', indexerId: 1, allDead: true });
