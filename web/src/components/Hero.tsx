@@ -105,6 +105,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const setDrag = (px: number) => root.current?.style.setProperty('--hero-drag', `${px}px`);
   const swipeHandlers = {
     onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType !== 'mouse') lastKeyAt = performance.now(); // a finger on the banner: it doesn't move on by itself under it
       drag.current = e.pointerType === 'mouse' || n < 2 ? null : { x: e.clientX, y: e.clientY, t: performance.now(), locked: false, dir: 0 };
     },
     onPointerMove: (e: React.PointerEvent) => {

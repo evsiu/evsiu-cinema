@@ -46,7 +46,8 @@ test('swiping the hero slides to the next / previous title; a short drag springs
   await touchDrag(page, [220, 300], [190, 300]);
   await page.waitForTimeout(450);
   await expect(dots.nth(0)).toHaveClass(/on/);
-  expect(parseFloat(await hero.locator('.hero-img.in').evaluate((e) => getComputedStyle(e).translate || '0'))).toBeCloseTo(0, 0);
+  // (polled: the 240 ms settle can start late on a busy CI runner)
+  await expect.poll(async () => Math.round(parseFloat(await hero.locator('.hero-img.in').evaluate((e) => getComputedStyle(e).translate || '0')))).toBe(0);
 
   // a vertical drag scrolls the page and does not change the title
   await touchDrag(page, [200, 600], [200, 250], 10);
