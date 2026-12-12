@@ -833,6 +833,42 @@ export interface AppStats {
   you: { movies: number; episodes: number; hours: number };
 }
 
+/** why a title can't be got (Settings > Can't get, server/src/catalog/gaps.ts) */
+export type CantGetCause = 'indexer' | 'provider' | 'lq-only';
+
+export interface CantGetEntry {
+  key: string;
+  kind: 'movie' | 'show' | 'episode';
+  title: string;
+  year?: number;
+  tmdbId?: number;
+  /** a person tried it, or the Stats sample asked about it */
+  origin: 'tried' | 'sampled';
+  /** indexer: no indexer we use lists it · provider: listed, every good copy taken down · lq-only: only low-quality groups have it ·
+   * checking: not classified yet · available: a re-check found a usable copy */
+  status: CantGetCause | 'checking' | 'available';
+  detail?: string;
+  since: string;
+  checkedAt?: string;
+  availableAt?: string;
+  /** a public Usenet search engine's answer (indexer gaps): posts of this title and how many are complete there */
+  elsewhere?: { posts: number; complete: number; source: string; sample?: string };
+}
+
+/** GET /api/cant-get */
+export interface CantGet {
+  at: string;
+  counts: { indexer: number; provider: number; lqOnly: number; checking: number; availableNow: number };
+  /** indexer gaps with a complete post on a public Usenet search engine (an indexer would fill these) */
+  postedElsewhere: number;
+  recommendation: { pick: 'indexer' | 'provider' | 'none'; text: string };
+  /** what the list was checked against: enabled indexers and Usenet provider(s) */
+  sources: { indexers: string[]; providers: string[] } | null;
+  /** the last time an indexer or provider was added / changed (every entry was re-checked after it) */
+  sourcesChangedAt?: string;
+  entries: CantGetEntry[];
+}
+
 /** GET /api/diag/catalog-coverage (admin): what each rail returned, what was eligible and why items were dropped */
 export interface CatalogCoverage {
   at: string;
@@ -1342,6 +1378,8 @@ export interface CinemaSource {
   getCoverage(): Promise<CatalogCoverage>;
   /** Settings > Stats: library counts, what can be watched on demand, this profile's watching */
   getStats(): Promise<AppStats>;
+  /** Settings > Can't get (null = not available on this server) */
+  getCantGet?(): Promise<CantGet | null>;
   getSports(): Promise<SportsEvent[]>;
   /** Sports hub (round 21): a league's games / race / card on a day (YYYY-MM-DD, default today), its table, its headlines */
   getScoreboard(league: string, date?: string): Promise<Scoreboard>;

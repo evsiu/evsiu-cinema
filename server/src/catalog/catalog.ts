@@ -69,7 +69,8 @@ import { Wikidata } from '../upstream/wikidata';
 import { TmdbClient } from '../upstream/tmdb';
 import { THEMES, themesInSeason } from '../../../shared/search/themes';
 import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList, MapBasis } from '../../../shared/types';
-import { Reach, STEADY_DAILY } from './reach';
+import { Reach, STEADY_DAILY, type ReachKind, type ReachTitle } from './reach';
+import type { GapBook } from './gaps';
 import { GalaxyService } from './galaxy';
 import { TmdbLogos } from '../images/logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from '../speed';
@@ -340,6 +341,9 @@ export class LiveCatalog {
   private findable: Findable;
   /** Settings > Stats: the measured "how many can be watched" estimate (reach.ts); null without a TMDB token or Prowlarr */
   private reach: Reach | null = null;
+  /** Settings > Can't get (gaps.ts): attached by the app once search + triage exist */
+  gaps: GapBook | null = null;
+  private reachLookup: ((kind: ReachKind, id: number) => Promise<ReachTitle | null>) | null = null;
   /** the Map's galaxy (every title with 10+ TMDB votes); null without a TMDB token or with GALAXY=off */
   galaxy: GalaxyService | null = null;
   private statsCache: { at: number; v: Omit<AppStats, 'you'> } | null = null;
@@ -534,15 +538,16 @@ export class LiveCatalog {
           const others = [...(t.originalTitle ? [t.originalTitle] : []), ...alts].filter((n) => textSearchable(n));
           return this.findable.check({ kind, tmdbId: t.id, title: t.title, year: t.year ?? 0 }, 'stats', cap, [...new Set(others)].slice(0, 3));
         },
-        lookup: async (kind, id) => {
+        lookup: (this.reachLookup = async (kind, id) => {
           const r = await tmdb.title(kind === 'movie' ? 'movie' : 'tv', id).catch(() => null);
           const m = r as { title?: string; name?: string; originalTitle?: string; originalName?: string; releaseDate?: string; firstAirDate?: string } | null;
           const title = m?.title ?? m?.name ?? '';
           if (!m || !title) return null;
           const original = m.originalTitle ?? m.originalName;
           return { id, title, ...(original && original !== title ? { originalTitle: original } : {}), year: yearOf(m.releaseDate ?? m.firstAirDate) };
-        },
+        }),
         onNas: async (kind, id) => (await this.tmdbIndex()).has(`${kind === 'movie' ? 'movie' : 'tv'}:${id}`),
+        onAnswer: (kind, t, ok) => this.noteSample(kind, t, ok),
         store: { load: () => this.state.kvAll('reach'), save: (k, v, at) => this.state.kvPut('reach', k, v, at) },
         dailySamples: envNum(process.env, 'INDEXER_CAP_STATS', STEADY_DAILY),
         log: (m, d) => console.info(`[${m}]`, JSON.stringify(d ?? {})),
@@ -619,6 +624,40 @@ export class LiveCatalog {
   resolver?: ResolveAhead;
   /** pipeline canary (canary.ts), set by app.ts; CANARY=off by default */
   canary?: import('../pipeline/canary').Canary;
+  /** Settings > Can't get: the book, and the Stats sample's earlier misses added to it (titles from TMDB, a few a second, no indexer asked) */
+  attachGaps(g: GapBook): void {
+    this.gaps = g;
+    const misses = this.reach?.misses() ?? [];
+    const lookup = this.reachLookup;
+    if (!misses.length || !lookup) return;
+    void (async () => {
+      for (const m of misses) {
+        if (g.has(`${m.kind}:${m.id}`)) continue;
+        const t = await lookup(m.kind, m.id).catch(() => null);
+        if (t) this.noteSample(m.kind, t, false);
+        await new Promise((r) => setTimeout(r, 300).unref?.());
+      }
+    })().catch(() => undefined);
+  }
+
+  /** a Stats sample answer: a miss joins Can't get (checked properly soon), a find takes a sampled entry off it */
+  private noteSample(kind: ReachKind, t: ReachTitle, ok: boolean): void {
+    const g = this.gaps;
+    if (!g) return;
+    const key = `${kind}:${t.id}`;
+    if (ok) return g.found(key);
+    const alt = t.originalTitle ? [t.originalTitle] : undefined;
+    g.note({
+      key,
+      kind,
+      title: t.title,
+      year: t.year,
+      tmdbId: t.id,
+      origin: 'sampled',
+      q: kind === 'movie' ? { kind: 'movie', tmdbId: t.id, title: t.title, ...(t.year ? { year: t.year } : {}), ...(alt ? { alt } : {}) } : { kind: 'tv', byName: true, title: `${t.title} S01E01`, season: 1, episode: 1, names: [t.title, ...(alt ?? [])] },
+    });
+  }
+
   attachResolver(r: ResolveAhead): void {
     this.resolver = r;
     this.prefilter.attach({ resolved: r });

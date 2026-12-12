@@ -6,7 +6,7 @@ import type { Galaxy, GalaxyNode } from '../../../../shared/galaxy/types';
 import { API, GUEST_HEADER, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
-  type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type SearchPage, type SearchQuery, type ThemeList, type CatalogCoverage, type AppStats, type Settings, type SportsEvent,
+  type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type SearchPage, type SearchQuery, type ThemeList, type CatalogCoverage, type AppStats, type CantGet, type Settings, type SportsEvent,
   type TitleDetail, type TitleKind, type TitleSummary,
 } from '../../../../shared/types';
 import { load, remove, save } from '../store';
@@ -412,6 +412,9 @@ export class LiveSource implements CinemaSource {
   }
   getStats(): Promise<AppStats> {
     return this.call(API.stats);
+  }
+  getCantGet(): Promise<CantGet | null> {
+    return this.call(API.cantGet);
   }
   getSports(): Promise<SportsEvent[]> {
     return this.call(API.sports);

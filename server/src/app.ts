@@ -75,12 +75,14 @@ import { StuckImportWatchdog, stuckConfigFromEnv } from './pipeline/stuck-import
 import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvHealNotes, kvRetryStore } from './pipeline/blocklist-audit';
 import { NntpClient, nntpConfigFromEnv } from './usenet/nntp';
 import { NntpArticleProber, probePolicyFromEnv } from './usenet/nntp-prober';
-import { ReleaseTriage, triageConfigFromEnv } from './pipeline/release-triage';
-import { HedgedSearch, hedgeConfigFromEnv } from './pipeline/hedged-search';
+import { ReleaseTriage, triageConfigFromEnv, triageSig, type TriageCandidate } from './pipeline/release-triage';
+import { HedgedSearch, hedgeConfigFromEnv, type Hit } from './pipeline/hedged-search';
+import type { PrefilterRequest } from './pipeline/release-prefilter';
+import { GapBook, binsearchLookup, type GapRecord, type ProbeAnswer } from './catalog/gaps';
 import { hookTokenOk } from './arr/arr-events';
 import { LocalNzb, localNzbConfigFromEnv, safeReleaseName } from './pipeline/local-nzb';
 import { ResolveAhead, resolveConfigFromEnv } from './pipeline/resolve-ahead';
-import { ReleaseRanker, rankConfigFromEnv } from './pipeline/release-rank';
+import { ReleaseRanker, rankConfigFromEnv, hardcodedSubs } from './pipeline/release-rank';
 import { Canary, arrCanaryOps, canaryConfigFromEnv } from './pipeline/canary';
 import { SearchLadder, ladderConfigFromEnv } from './pipeline/search-ladder';
 import { Verifier, verifyConfigFromEnv } from './pipeline/verify';
@@ -682,6 +684,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get(API.coverage, async (req) => catalog.coverage(session(req)));
   // Settings > Stats (every profile): cached counts, never waits on an indexer
   app.get(API.stats, async (req) => catalog.stats(session(req)));
+  app.get(API.cantGet, async (req) => {
+    const s = session(req);
+    if (s.profile.isKids) throw new HttpError(403, 'Not available on a kids profile');
+    return catalog.gaps?.view() ?? null;
+  });
   app.get(API.sports, async (req) => {
     const s = session(req);
     const ev = await catalog.sports(s);
@@ -1375,6 +1382,95 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     {
       const resolver = new ResolveAhead(resolveConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, triage: cat.prefilter.triage, audit: cat.state.audit, ranker });
       cat.attachResolver(resolver);
+    }
+    // Settings > Can't get (catalog/gaps.ts, CANT_GET=off): titles nobody could supply, why, re-checked when an indexer / provider changes
+    if ((process.env.CANT_GET ?? 'on').toLowerCase() !== 'off') {
+      const hedge = (app as unknown as { hedge?: HedgedSearch }).hedge;
+      const triage = cat.prefilter.triage;
+      const prowlarr = process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined;
+      const probe = async (r: GapRecord): Promise<ProbeAnswer | undefined> => {
+        if (!hedge?.enabled || !triage?.enabled) return undefined;
+        const res = await hedge.search(r.q, 'gaps');
+        let hits: Hit[] = res.hits;
+        if (!res.complete) hits = [...hits, ...(await Promise.race([res.late.catch(() => [] as Hit[]), new Promise<Hit[]>((ok) => setTimeout(() => ok([]), 25_000).unref())]))];
+        if (!hits.length) {
+          // nothing listed is only an answer when the indexers were really asked
+          if (!res.perIndexer.some((x) => x.status === 'ok')) return undefined;
+          return { result: 'indexer', detail: 'No indexer lists a copy' };
+        }
+        hits = hits.filter((h) => !hardcodedSubs(h.title)).slice(0, 30);
+        const kind = r.q.kind === 'tv' ? 'sonarr' : 'radarr';
+        const lq = await Promise.all(hits.map((h) => ranker.lowQuality(kind, h.title ?? '').catch(() => undefined)));
+        const good = hits.filter((_, i) => lq[i] !== true);
+        const lqN = hits.length - good.length;
+        if (!good.length) return lqN ? { result: 'lq-only', detail: `Only low-quality copies are listed (${lqN})` } : { result: 'indexer', detail: 'No indexer lists a usable copy' };
+        const ranked = ranker.enabled && good.length > 1 ? (await ranker.rank(kind, good).catch(() => undefined))?.list ?? good : good;
+        const cands: TriageCandidate[] = ranked.slice(0, 12).map((h, rank) => ({ sig: triageSig(h), guid: h.guid, indexerId: h.indexerId, title: (h.title ?? '').trim(), size: h.size, downloadUrl: h.downloadUrl, rank, source: 'prowlarr', publishDate: h.publishDate, indexer: h.indexer ?? undefined }));
+        const sel = await triage.select(cands, { itemKey: `cant-get ${r.title}`, consumer: 'gaps', deep: true });
+        if (sel.pick) return { result: 'available', detail: sel.pick.title.slice(0, 120) };
+        if (sel.allDead) return lqN ? { result: 'lq-only', detail: 'Every good copy was taken down; only low-quality copies are left' } : { result: 'provider', detail: `${sel.deadCount} ${sel.deadCount === 1 ? 'copy' : 'copies'} listed, all taken down` };
+        return undefined; // provider trouble or budget: no verdict
+      };
+      const gaps = new GapBook({
+        probe,
+        elsewhere: (process.env.CANT_GET_ELSEWHERE ?? 'on').toLowerCase() === 'off' ? undefined : (r) => binsearchLookup(r, fetchImpl),
+        sources: async () => {
+          if (!prowlarr) return undefined;
+          const res = await fetchImpl(`${prowlarr.url}/api/v1/indexer`, { headers: { 'X-Api-Key': prowlarr.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+          if (!res.ok) return undefined;
+          const list = (await res.json()) as { name?: string; enable?: boolean; protocol?: string }[];
+          if (!Array.isArray(list)) return undefined;
+          // the fetch path is Usenet: torrent indexers (all off today) only count once one is turned on
+          const indexers = list.filter((i) => i.enable !== false && i.name).map((i) => i.name!);
+          const providers = [nntpCfg?.host, ...(process.env.NNTP_EXTRA_PROVIDERS ?? '').split(',')].map((x) => (x ?? '').trim()).filter(Boolean);
+          return { indexers, providers };
+        },
+        store: { load: () => st.kvAll('cant-get'), save: (k, v, at) => st.kvPut('cant-get', k, v, at), remove: (k) => void st.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('cant-get', k) },
+        log: (m, d) => app.log.info(d ?? {}, m),
+      });
+      cat.attachGaps(gaps);
+      const keyOf = (req: PrefilterRequest): { key: string; kind: 'movie' | 'episode'; title: string } | null => {
+        const i = req.ids ?? {};
+        const name = i.title ?? req.label.replace(/\s*\(\d{4}\)\s*$/, '').replace(/\s+S\d+E\d+.*$/i, '');
+        if (req.kind === 'radarr') return i.tmdbId ? { key: `movie:${i.tmdbId}`, kind: 'movie', title: name } : null;
+        if (req.season === undefined || req.episode === undefined) return null;
+        const tag = `S${String(req.season).padStart(2, '0')}E${String(req.episode).padStart(2, '0')}`;
+        return { key: `ep:${i.tvdbId ?? `s${req.seriesId}`}:${req.season}:${req.episode}`, kind: 'episode', title: `${name} ${tag}` };
+      };
+      cat.prefilter.attach({
+        gaps: {
+          notFound: (req, why) => {
+            const k = keyOf(req);
+            if (!k) return;
+            const i = req.ids ?? {};
+            gaps.note({
+              key: k.key,
+              kind: k.kind,
+              title: k.title,
+              year: i.year,
+              tmdbId: k.kind === 'movie' ? i.tmdbId : undefined,
+              origin: 'tried',
+              ...(why.cause ? { cause: why.cause, detail: why.detail } : {}),
+              q: k.kind === 'movie'
+                ? { kind: 'movie', tmdbId: i.tmdbId, imdbId: i.imdbId, title: i.title, year: i.year, alt: i.alt }
+                : { kind: 'tv', tvdbId: i.tvdbId, season: req.season, episode: req.episode, ...(i.title ? { names: [i.title, ...(i.alt ?? [])] } : {}) },
+            });
+          },
+          found: (req) => {
+            const k = keyOf(req);
+            if (k) gaps.found(k.key);
+          },
+        },
+      });
+      if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+        let timer: NodeJS.Timeout | undefined;
+        const tick = (): void => {
+          void gaps.step().catch(() => undefined).finally(() => { timer = setTimeout(tick, gaps.nextDelayMs()); timer.unref(); });
+        };
+        timer = setTimeout(tick, 3 * 60_000);
+        timer.unref();
+        app.addHook('onClose', async () => clearTimeout(timer));
+      }
     }
     // pipeline canary (canary.ts): CANARY=off by default; dry reports only; on needs CANARY_DELETE=on to remove what it added (its own tag + ledger)
     {
