@@ -20,7 +20,7 @@ import { LivePreviewStrip } from '../components/LivePreviewStrip';
 import { matchesAll, PageFind } from '../components/PageFind';
 import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
 import { Art, EmptyState, ErrorNote, Modal, ProgressBar, Spinner } from '../components/ui';
-import { arrowPressFresh, Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
+import { arrowPressFresh, Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { useSubtiles } from '../components/useSubtiles';
 import '../styles/round5.css';
 import '../styles/live-peek.css';
@@ -134,15 +134,7 @@ export function LivePage() {
           ))}
         </FocusSection>
         <span className="lv-sp" />
-        {tab !== 'recordings' && (
-          <FocusSection focusKey="LIVE-GROUPS" className="lv-lanes" row>
-            {lanes.map((g) => (
-              <Focusable key={g || 'all'} className={`lv-lane${laneOn(g) ? ' on' : ''}`} selected={laneOn(g)} onEnter={() => fadeSwap(() => pickLane(g))} testId={g === '★' ? 'live-fav-only' : `live-group-${g || 'all'}`} label={g === '★' ? 'Favorites only' : g || 'All channels'}>
-                {g === '★' ? '★ Favorites' : g || 'All'}
-              </Focusable>
-            ))}
-          </FocusSection>
-        )}
+        {tab !== 'recordings' && <LaneSelect lanes={lanes} on={laneOn} pick={(g) => fadeSwap(() => pickLane(g))} />}
         {tab !== 'recordings' && <PageFind value={find} onChange={setFind} placeholder="Find a channel" focusKey="LIVE-FIND" testId="live-find" />}
         {/* holds Multiview's place until the channels arrive, so the row does not jump when it appears */}
         {!data && <span className="icon-btn glass lv-mv" aria-hidden="true" style={{ visibility: 'hidden' }} />}
@@ -169,6 +161,65 @@ export function LivePage() {
           setSheet(null);
         }}
       />
+    </div>
+  );
+}
+
+/** "All channels ▾": one glass button that opens the filters (All, Favorites, the channel groups) in a menu, the same menu as a
+ *  show's seasons (12 Dec 2026, Edison: the row of filter pills "still looks too much") */
+function LaneSelect({ lanes, on, pick }: { lanes: string[]; on: (g: string) => boolean; pick: (g: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const cur = lanes.find(on) ?? '';
+  const name = (g: string) => (g === '★' ? 'Favorites' : g || 'All channels');
+  const key = (g: string) => (g === '★' ? 'fav' : g || 'all');
+  useBackHandler(() => (setOpen(false), setFocus('LIVE-GROUPS-btn'), true), open);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+  const choose = (g: string) => {
+    setOpen(false);
+    if (!on(g)) pick(g);
+    setTimeout(() => setFocus('LIVE-GROUPS-btn'), 0);
+  };
+  return (
+    <div className="season-picker lv-groups" ref={wrap}>
+      <FocusSection focusKey="LIVE-GROUPS" className="season-select" row>
+        <Focusable
+          className={`btn btn-pill season-btn lv-groups-btn${open ? ' open' : ''}${cur ? ' filtered' : ''}`}
+          focusKey="LIVE-GROUPS-btn"
+          onEnter={() => {
+            setOpen((o) => !o);
+            setTimeout(() => setFocus(`LIVE-GROUP-${key(cur)}`), 30);
+          }}
+          onArrow={(dir) => {
+            if (dir === 'down' && open) {
+              setFocus(`LIVE-GROUP-${key(cur)}`);
+              return false;
+            }
+            return true;
+          }}
+          testId="live-groups"
+          label={`Showing ${name(cur)}, choose channels`}
+        >
+          {cur === '★' && <span className="lv-groups-star">★</span>}
+          {name(cur)}
+          <Icon name="chevronDown" size={18} />
+        </Focusable>
+      </FocusSection>
+      {open && (
+        <FocusSection focusKey="LIVE-GROUPMENU" className="season-menu glass lv-groups-menu" testId="live-groups-menu" boundary>
+          {lanes.map((g) => (
+            <Focusable key={key(g)} focusKey={`LIVE-GROUP-${key(g)}`} className={`season-opt${on(g) ? ' on' : ''}`} onEnter={() => choose(g)} testId={g === '★' ? 'live-fav-only' : `live-group-${g || 'all'}`} selected={on(g)} label={g === '★' ? 'Favorites only' : name(g)}>
+              <span>{g === '★' ? '★ Favorites' : name(g)}</span>
+              {on(g) ? <Icon name="check" size={16} /> : null}
+            </Focusable>
+          ))}
+        </FocusSection>
+      )}
     </div>
   );
 }
