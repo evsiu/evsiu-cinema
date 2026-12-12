@@ -2705,6 +2705,9 @@ export class LiveCatalog {
       // earlier cancel (Radarr ignores it for good), or removed (nothing will ever pick it up). Neither may wait out the 3 min "just asked" window.
       if (pid.kind === 'movie') {
         const arr = await this.radarrMovieState(pid.tmdbId).catch(() => 'unknown' as const);
+        // the person pressed Play again: a fresh search runs below, so an old "not found" / "taken down" answer must not end the wait at once
+        // (12 Dec 2026, Shoplifters: the new search grabbed a copy while the screen already said "taken down")
+        if (arr === 'unmonitored' || (arr === 'wanted' && appOwnsMovieSearch())) this.notFound.forget(`${titleId}|now|`);
         // not in Radarr at all: the Preparing poll's heal resets Seerr's stale record and asks again right away
         if (arr === 'missing') return this.status(s, titleId, true);
         // un-monitored: monitored again and fetched (known-good release first) by the pre-filter
