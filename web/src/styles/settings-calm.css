@@ -382,7 +382,8 @@ html body .settings-page.settings-calm .stat-tiles > .stat-tile:only-child {
 /* Settings > Can't get (pages/CantGetSection.tsx): the Stats tiles, one quiet sentence, then plain Settings rows. The year and the
    reason are the quiet colour; an "Available now" row says so in the ink colour, nothing louder. */
 html body .settings-page.settings-calm .cantget-section .stat-note + .settings-list { margin-top: 0.75rem; }
-html body .settings-page.settings-calm .cantget-row .cantget-year { color: var(--ink2); font-weight: 300; }
+/* the year is a <small> (a label, not a figure, for the text-floor check), kept inline at the title's size on every layout */
+html body .settings-page.settings-calm .cantget-row .setting-label small.cantget-year { display: inline; font-size: inherit; color: var(--ink2); font-weight: 300; }
 html body .settings-page.settings-calm .cantget-row .setting-val { color: var(--ink2); white-space: nowrap; }
 html body .settings-page.settings-calm .cantget-row.is-available .setting-val { color: var(--ink); }
 /* phones: the four cause tiles sit two by two */

@@ -88,7 +88,7 @@ export function CantGetSection({ source }: { source: CinemaSource }) {
             <span className="setting-label">
               <span>
                 {e.title}
-                {e.year && e.kind !== 'episode' ? <span className="cantget-year"> {e.year}</span> : null}
+                {e.year && e.kind !== 'episode' ? <small className="cantget-year"> {e.year}</small> : null}
               </span>
             </span>
             <span className="setting-val">{statusText(e)}</span>
