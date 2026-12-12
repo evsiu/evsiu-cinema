@@ -18,7 +18,7 @@ import { FocusBeam } from './fx/Libs';
 import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
 import { webOsDoubleBackExit, webOsExit } from './native/webos';
 import { goTab } from './nav/tabs';
-import { commitRoute, installPositionMemory, prepareRoute, resetPositions } from './nav/restore';
+import { commitRoute, installPositionMemory, positionsLeaving, prepareRoute, resetPositions } from './nav/restore';
 import { PartyPage, ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
 import { registerChunk } from './data/pages';
@@ -66,7 +66,6 @@ const loadPerson = () => import('./pages/Person');
 const loadMisc = () => import('./pages/misc');
 const loadService = () => import('./pages/Service');
 const loadBrand = () => import('./pages/Brand');
-const MapPage = route(() => import('./pages/MapPage'), 'MapPage');
 const PlayerPage = route(loadPlayer, 'default');
 const SearchPage = route(loadSearch, 'default');
 const PartyJoinPage = route(() => import('./pages/PartyJoin'), 'default');
@@ -116,7 +115,6 @@ registerChunk('/theme', ThemePage.preload);
 registerChunk('/settings', SettingsPage.preload);
 registerChunk('/live', LivePage.preload);
 registerChunk('/mylist', MyListPage.preload);
-registerChunk('/map', MapPage.preload);
 registerChunk('/sports', SportsPage.preload);
 registerChunk('/browse', BrowsePage.preload);
 registerChunk('/genre/', GenrePage.preload);
@@ -143,7 +141,7 @@ export function prefetchChunks(): void {
 // remembers where each page was left and restores it on Back / a tab return (nav/restore.ts); before the router makes its first navigation
 installPositionMemory({ exists: doesFocusableExist, focus: (k) => setFocus(k), current: getCurrentFocusKey, setRestoring });
 
-const TOP_LEVEL = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/map', '/downloads', '/search'];
+const TOP_LEVEL = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/downloads', '/search'];
 
 function useHashRouter(): boolean {
   return import.meta.env.VITE_DEMO === '1' || import.meta.env.VITE_ROUTER === 'hash' || (typeof location !== 'undefined' && location.protocol === 'file:');
@@ -290,7 +288,6 @@ function Shell() {
             <Route path="/live" element={<LivePage />} />
             <Route path="/live/:tab" element={<LiveTabRedirect />} />
             <Route path="/mylist" element={<MyListPage />} />
-            <Route path="/map" element={<MapPage />} />
             <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/search" element={<SearchPage />} />
             <Route path="/theme/:id" element={<ThemePage />} />
@@ -371,7 +368,8 @@ function fadingHistory(base: History, basename: string | undefined): History {
         const from = shown;
         shown = strip(update.location.pathname);
         const zoomBack = update.action === 'POP' && from.startsWith('/title/') && zoomBackPending();
-        if (!fadeLocation(from, shown, () => fn(update), zoomBack)) fn(update);
+        if (fadeLocation(from, shown, () => fn(update), zoomBack)) positionsLeaving();
+        else fn(update);
       }),
   };
 }

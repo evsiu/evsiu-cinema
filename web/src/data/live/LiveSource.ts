@@ -2,7 +2,6 @@
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { clearPersistedPages } from '../pages';
 import type { DownloadView } from '../../../../shared/downloads';
-import type { Galaxy, GalaxyNode } from '../../../../shared/galaxy/types';
 import { API, GUEST_HEADER, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
@@ -25,7 +24,7 @@ import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsI
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type {
   AdminProfile, TrailerRef, PreviewStatus, YouTubeVideoStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, ClearMediaView, ManageView, ManageDeleteView, BreakSpanView, BreakSummaryView, RecordingsData, RedeemInput, RemoteCommand,
-  RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether, TasteMapData, MapBasis,
+  RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether,
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
 import { PARTIAL } from '../pages';
@@ -647,19 +646,6 @@ export class LiveSource implements CinemaSource {
   }
   getMyList(): Promise<TitleSummary[]> {
     return this.call(API.myList);
-  }
-  getTasteMap(basis: MapBasis = 'all'): Promise<TasteMapData> {
-    return this.call(basis === 'all' ? API.tasteMap : API.tasteMapFor(basis));
-  }
-  async getGalaxy(): Promise<Galaxy | null> {
-    // binary, cached a day by the browser and revalidated by ETag (one shared file, rebuilt weekly)
-    const res = await fetch(this.base + API.galaxy, { headers: this.session ? { [SESSION_HEADER]: this.session } : {} });
-    if (res.status !== 200) return null;
-    const { unpackGalaxy } = await import('../../../../shared/galaxy/pack');
-    return unpackGalaxy(new Uint8Array(await res.arrayBuffer()));
-  }
-  async getGalaxyNode(key: number): Promise<GalaxyNode | null> {
-    return this.call<GalaxyNode>(API.galaxyNode(key)).catch(() => null);
   }
   async setMyList(title: TitleSummary, on: boolean): Promise<void> {
     await this.call(API.myList, { method: 'POST', body: JSON.stringify({ titleId: title.id, on }) });

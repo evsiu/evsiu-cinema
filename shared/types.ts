@@ -6,7 +6,6 @@ import type { QualityPath, SourceInfo } from './quality/path';
 import type { LineProfile } from './quality/smartstart';
 import type { PrewarmReason, PrewarmResult } from './prewarm';
 import type { IndexEntry } from './search/local-index';
-import type { Galaxy, GalaxyNode } from './galaxy/types';
 
 export type TitleKind = 'movie' | 'show';
 export interface RemoteDevice {
@@ -573,8 +572,11 @@ export interface ManageItem {
   /** stable selection id: "<arr>:<kind>:<arrId>" */
   id: string;
   titleId?: string;
-  kind: 'movie' | 'series';
+  /** 'replay': a sports replay (Watch replay) stored on the NAS */
+  kind: 'movie' | 'series' | 'replay';
   title: string;
+  /** replays: the league it belongs to */
+  league?: string;
   app: string;
   sizeBytes: number;
   files: number;
@@ -613,7 +615,7 @@ export interface ManageView {
 /** POST /api/admin/manage/delete (preview first: dryRun or no confirm token) */
 export interface ManageDeleteView {
   dryRun: boolean;
-  items: { id: string; title: string; kind: 'movie' | 'series'; sizeBytes: number; files: number }[];
+  items: { id: string; title: string; kind: 'movie' | 'series' | 'replay'; sizeBytes: number; files: number }[];
   skipped: { title: string; why: string }[];
   totalBytes: number;
   recycle: ManageView['recycle'];
@@ -1476,13 +1478,6 @@ export interface CinemaSource {
   readonly streamOrigin?: string;
 
   getMyList(): Promise<TitleSummary[]>;
-  /** My List > Map: your titles as a graph and the picks it points at */
-  /** basis: which of yours the map grows from (default everything) */
-  getTasteMap(basis?: MapBasis): Promise<TasteMapData>;
-  /** the Map's galaxy (every title with 10+ TMDB votes, shared/galaxy); null while it is first being built */
-  getGalaxy(): Promise<Galaxy | null>;
-  /** one galaxy title with its links (the focused dot) */
-  getGalaxyNode(key: number): Promise<GalaxyNode | null>;
   setMyList(title: TitleSummary, on: boolean): Promise<void>;
   rate(title: TitleSummary, rating: Rating | null): Promise<void>;
   removeFromContinue(titleId: string): Promise<void>;
@@ -1634,30 +1629,3 @@ export interface BreakSummaryView {
   autoDisable: { n: number; windowH: number };
 }
 
-/** My List > Map (shared/catalog/taste-map.ts): your titles and the picks they point at, laid out in 3D by the server */
-export interface TasteMapNode {
-  title: TitleSummary;
-  /** seed = one of yours (watched, favourite, My List); pick = recommended */
-  role: 'seed' | 'pick';
-  signal?: 'favourite' | 'finished' | 'watching' | 'list' | 'started';
-  /** 0..1 */
-  score: number;
-  /** position inside the unit sphere */
-  pos: [number, number, number];
-}
-export interface TasteMapEdge {
-  a: number;
-  b: number;
-  /** 0..1 */
-  w: number;
-  /** the real shared fact behind the line ("Same director", "Heist", "Fans also loved") */
-  why: string;
-}
-/** what the Map grows from: everything of yours, only what you watched, or only My List (with favourites) */
-export type MapBasis = 'all' | 'watched' | 'list';
-export interface TasteMapData {
-  nodes: TasteMapNode[];
-  edges: TasteMapEdge[];
-  /** false while the first map of this profile is still being worked out (the client asks again shortly) */
-  ready: boolean;
-}
