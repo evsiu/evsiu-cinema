@@ -37,6 +37,7 @@ import { ReadyGate, verifyingStatus } from '../pipeline/ready-gate';
 import { ArrDegraded, degradedOptionsFromEnv } from '../arr/arr-degraded';
 import { SportarrClient, mergeSports, sportsFromSportarr } from '../sports/sportarr';
 import { SportsReplay } from '../sports/replay';
+import { sharedIndexerBudget } from '../pipeline/indexer-budget';
 import type { ReplayRequest } from '../../../shared/replay';
 import { leagueById } from '../../../shared/sports';
 import { allowedPushEndpoint, loadVapid, sendPush, type PushSubscriptionJson, type VapidKeys } from '../webpush';
@@ -471,7 +472,17 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     return 'up';
   };
   // ---------- Watch replay: a finished game fetched through Sportarr on request (server/src/sports/replay.ts) ----------
-  const replay = SportsReplay.fromEnv(env, { fetchImpl: d.fetchImpl, scan: (deep) => (deep ? catalog.jf.scanAllLibraries() : catalog.jf.refreshSportsLibraries().then(() => undefined)), log: (m) => app.log.info(m) });
+  const replay = SportsReplay.fromEnv(env, {
+    fetchImpl: d.fetchImpl,
+    scan: (deep, path) => (deep ? catalog.jf.scanAllLibraries() : path ? catalog.jf.refreshSportsFolder(path) : catalog.jf.refreshSportsLibraries().then(() => undefined)),
+    // an early search (the game page is open) is paid like resolve-ahead: it yields to people pressing Play and stops near the daily cap
+    spendAhead: (n) => {
+      for (let i = 0; i < n; i++) if (!sharedIndexerBudget().take('resolve').ok) return false;
+      return true;
+    },
+    aheadPerHour: Number(env.SPORTS_REPLAY_AHEAD_PER_HOUR ?? 12) || 0,
+    log: (m) => app.log.info(m),
+  });
   const replayId = (league: unknown, id: unknown): { league: string; id: string } => {
     const l = String(league ?? '');
     const g = String(id ?? '');
@@ -493,6 +504,11 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (!Number.isFinite(Date.parse(start)) || Date.parse(start) > Date.now()) throw new HttpError(400, 'Only a game that has been played has a replay');
     const name = String(b.name ?? '').slice(0, 160);
     const sides = Array.isArray(b.sides) && b.sides.length === 2 ? ([String(b.sides[0]).slice(0, 80), String(b.sides[1]).slice(0, 80)] as [string, string]) : undefined;
+    // ahead: the game page is open; search now (nothing is grabbed) so a tap goes straight to the fetch
+    if (b.ahead === true) {
+      replay.prepareAhead({ league, id, start, name, sides });
+      return replay.status(league, id);
+    }
     return replay.request({ league, id, start, name, sides }, (path) => catalog.jf.sportsItemByPath(s.token, s.userId, path));
   });
 

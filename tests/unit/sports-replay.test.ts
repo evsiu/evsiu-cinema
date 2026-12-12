@@ -76,7 +76,7 @@ describe('Watch replay: the fetch through Sportarr', () => {
       if (u.pathname === '/api/release/grab') return json({ success: true });
       if (u.pathname === '/api/events/169') {
         polls++;
-        return json(polls >= (o.importAfter ?? 1) ? { ...race, hasFile: true, filePath: '/media/sports/Formula 1/Season 2026/race.mkv' } : race);
+        return json(polls >= (o.importAfter ?? 2) ? { ...race, hasFile: true, filePath: '/media/sports/Formula 1/Season 2026/race.mkv' } : race);
       }
       return new Response('nope', { status: 404 });
     }) as typeof fetch;
@@ -104,6 +104,36 @@ describe('Watch replay: the fetch through Sportarr', () => {
     const grab = calls.find((c) => c.path === '/api/release/grab')!;
     expect(grab.body).toMatchObject({ title: 'best', eventId: 169 });
     expect(scans[0]).toBe(false);
+  });
+
+  it('an early search (page open) makes the press skip the search: one search, then grab; the league folder is scanned first', async () => {
+    const { f, calls } = fakeSportarr({ leagues: [{ id: 3, externalId: 'lg-000278' }], results: [{ title: 'best', approved: true, score: 2721 }] });
+    const scans: { deep: boolean; path?: string }[] = [];
+    const spent: number[] = [];
+    const r = new SportsReplay({ url: 'http://sportarr:1867', apiKey: 'k', fetchImpl: f, sleep: async () => undefined, scan: async (deep, path) => void scans.push({ deep, path }), spendAhead: (n) => (spent.push(n), true) });
+    r.prepareAhead(game);
+    r.prepareAhead(game); // a second page open within 30 min reuses it
+    for (let i = 0; i < 50; i++) await new Promise((res) => setTimeout(res, 0));
+    expect(calls.filter((c) => c.path === '/api/event/169/search')).toHaveLength(1);
+    expect(calls.some((c) => c.path === '/api/release/grab')).toBe(false);
+    expect(r.status('f1', '401')).toEqual({ state: 'idle' });
+    expect(spent).toEqual([6]);
+    r.request(game, async (p) => (p.endsWith('race.mkv') ? 'abc' : null));
+    expect(await settle(r, 'f1', '401')).toEqual({ state: 'ready', titleId: 'jf-abc' });
+    expect(calls.filter((c) => c.path === '/api/event/169/search')).toHaveLength(1);
+    expect(calls.find((c) => c.path === '/api/release/grab')!.body).toMatchObject({ title: 'best', eventId: 169 });
+    expect(scans[0]).toEqual({ deep: false, path: '/media/sports/Formula 1/Season 2026/race.mkv' });
+  });
+
+  it('early searches stop when the indexer budget says no or the hour\'s allowance is spent', async () => {
+    const { f, calls } = fakeSportarr({ leagues: [{ id: 3, externalId: 'lg-000278' }], results: [] });
+    const denied = new SportsReplay({ url: 'http://s', apiKey: 'k', fetchImpl: f, sleep: async () => undefined, scan: async () => undefined, spendAhead: () => false });
+    denied.prepareAhead(game);
+    const capped = new SportsReplay({ url: 'http://s', apiKey: 'k', fetchImpl: f, sleep: async () => undefined, scan: async () => undefined, aheadPerHour: 1 });
+    capped.prepareAhead(game);
+    capped.prepareAhead({ ...game, id: '402' });
+    for (let i = 0; i < 50; i++) await new Promise((res) => setTimeout(res, 0));
+    expect(calls.filter((c) => c.path === '/api/event/169/search')).toHaveLength(1);
   });
 
   it('no approved copy: "none", nothing grabbed; asking again tries again', async () => {

@@ -779,7 +779,8 @@ export class MockSource implements CinemaSource {
     return age < 1500 ? { state: 'finding' } : age < 3500 ? { state: 'fetching' } : { state: 'ready', titleId: 'e-cup' };
   }
   async requestReplay(r: ReplayRequest): Promise<ReplayState> {
-    if (!this.replays.has(`${r.league}:${r.id}`)) this.replays.set(`${r.league}:${r.id}`, Date.now());
+    // an early search (the page opened) fetches nothing: the chip stays "Watch replay"
+    if (!r.ahead && !this.replays.has(`${r.league}:${r.id}`)) this.replays.set(`${r.league}:${r.id}`, Date.now());
     return this.getReplay(r.league, r.id);
   }
   async getPlayerPage(league: string, id: string): Promise<PlayerPage> {

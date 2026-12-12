@@ -7,6 +7,8 @@ import { backend } from '../backend.js';
 
 // Sportarr.Data/Models/Download.cs: enum DownloadClientType (serialised as a number)
 const TYPE_QBITTORRENT = 0;
+/** how often Sportarr reads the download client's queue (its default 30 s; measured 12 Dec 2026: the import waits on this) */
+const DOWNLOAD_POLL_SECONDS = 5; // Sportarr's floor: a PUT of 3 reads back as 5 (4.1.13, 12 Dec 2026)
 const TYPE_NAMES: Record<number, string> = { 0: 'QBittorrent', 5: 'Sabnzbd', 9: 'NZBdav' };
 
 interface DownloadClient {
@@ -98,7 +100,7 @@ export const sportarrService: Service = {
     }
     // names the app and Jellyfin can read: Sportarr renames imports to "<League> - S<season>E<n> - <event>" and writes Kodi NFOs
     // (the Sports library reads names from those files only; see jellyfin.ts localOnly)
-    const settings = (await c.get<{ mediaManagementSettings?: string | Record<string, unknown> }>('/api/settings')).body;
+    const settings = (await c.get<{ mediaManagementSettings?: string | Record<string, unknown>; downloadMonitorPollSeconds?: number }>('/api/settings')).body;
     const mmRaw = settings.mediaManagementSettings;
     let mm: Record<string, unknown> = {};
     try {
@@ -106,10 +108,18 @@ export const sportarrService: Service = {
     } catch {
       mm = {};
     }
-    if (mm.renameEvents !== true) {
-      changes.push(change('sportarr', 'rename imported events', 'update', [{ path: 'mediaManagementSettings.renameEvents', from: mm.renameEvents ?? false, to: true, secret: false }], async () => {
+    // 30 s by default: a replay someone is waiting for imports within this many seconds of AltMount finishing (one queue read each)
+    const poll = settings.downloadMonitorPollSeconds;
+    const settingDiffs = [
+      ...(mm.renameEvents !== true ? [{ path: 'mediaManagementSettings.renameEvents', from: mm.renameEvents ?? false, to: true, secret: false }] : []),
+      ...(typeof poll === 'number' && poll > DOWNLOAD_POLL_SECONDS ? [{ path: 'downloadMonitorPollSeconds', from: poll, to: DOWNLOAD_POLL_SECONDS, secret: false }] : []),
+    ];
+    if (settingDiffs.length) {
+      changes.push(change('sportarr', 'imports (names, how soon)', 'update', settingDiffs, async () => {
         const next = { ...mm, renameEvents: true };
-        await c.put('/api/settings', { json: { ...settings, mediaManagementSettings: typeof mmRaw === 'string' ? JSON.stringify(next) : next } });
+        await c.put('/api/settings', {
+          json: { ...settings, mediaManagementSettings: typeof mmRaw === 'string' ? JSON.stringify(next) : next, ...(typeof poll === 'number' && poll > DOWNLOAD_POLL_SECONDS ? { downloadMonitorPollSeconds: DOWNLOAD_POLL_SECONDS } : {}) },
+        });
       }));
     }
     const providers = (await c.get<{ id: number; name: string; enabled?: boolean }[]>('/api/metadata')).body;

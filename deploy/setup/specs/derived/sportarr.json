@@ -517,6 +517,9 @@
         "properties": {
           "mediaManagementSettings": {
             "description": "JSON text in 4.1.x (or an object)"
+          },
+          "downloadMonitorPollSeconds": {
+            "type": "integer"
           }
         }
       },

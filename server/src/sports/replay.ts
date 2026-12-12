@@ -114,8 +114,15 @@ export interface ReplayDeps {
   url: string;
   apiKey: string;
   fetchImpl?: typeof fetch;
-  /** ask Jellyfin to scan the Sports library (deep = the whole-server scan, needed while the library is still empty) */
-  scan: (deep: boolean) => Promise<void>;
+  /**
+   * ask Jellyfin to list a new file: `path` given = just that league's folder (seconds once the league is in the library), else the
+   * Sports libraries; deep = the whole-server scan (needed while the library is still empty)
+   */
+  scan: (deep: boolean, path?: string) => Promise<void>;
+  /** pay for a search made ahead of a tap (shared indexer budget, 'resolve'); false = skip the early search */
+  spendAhead?: (requests: number) => boolean;
+  /** most early searches an hour (SPORTS_REPLAY_AHEAD_PER_HOUR, default 12) */
+  aheadPerHour?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   log?: (msg: string) => void;
@@ -123,11 +130,21 @@ export interface ReplayDeps {
 
 interface Job { state: ReplayState; at: number; run?: Promise<void> }
 
+/** what an early search found for one game: its Sportarr event and the approved copies, best first */
+interface Prepared { eventId: number; title: string; filePath: string | null; releases: SpRelease[] }
+interface Ahead { at: number; run: Promise<Prepared | null> }
+
 const KEEP_READY_MS = 10 * 60_000;
 const KEEP_NONE_MS = 30 * 60_000;
+/** an early search's copies stay good this long (Sportarr's own search cache is 5 min; download links last far longer) */
+const AHEAD_TTL_MS = 30 * 60_000;
+/** Sportarr asks the indexers up to six query forms per event search (EventQuery: "Formula 1 2026 Round23" … "Formula1 2026") */
+const SEARCH_COST = 6;
 
 export class SportsReplay {
   private jobs = new Map<string, Job>();
+  private ahead = new Map<string, Ahead>();
+  private aheadStamps: number[] = [];
   private fetchImpl: typeof fetch;
   private sleep: (ms: number) => Promise<void>;
   private now: () => number;
@@ -157,6 +174,30 @@ export class SportsReplay {
     return j.state;
   }
 
+  /**
+   * Search for one finished game before anyone asks (the game page is open): adds its league, finds its event and runs Sportarr's
+   * search, so a tap on Watch replay goes straight to the fetch. Nothing is grabbed. Measured 12 Dec 2026: Sportarr's event search
+   * took 30-36 s (six query forms, one after another), the same search again 0.3 s.
+   */
+  prepareAhead(g: ReplayRequest): void {
+    if (!SportsReplay.covers(g.league)) return;
+    const key = `${g.league}:${g.id}`;
+    const have = this.ahead.get(key);
+    if (have && this.now() - have.at < AHEAD_TTL_MS) return;
+    if (this.jobs.has(key)) return;
+    const hourAgo = this.now() - 3_600_000;
+    this.aheadStamps = this.aheadStamps.filter((t) => t > hourAgo);
+    if (this.aheadStamps.length >= (this.d.aheadPerHour ?? 12)) return;
+    if (this.d.spendAhead && !this.d.spendAhead(SEARCH_COST)) return;
+    this.aheadStamps.push(this.now());
+    const run = this.find(g).catch((e) => {
+      this.d.log?.(`replay ${key}: early search failed: ${e instanceof Error ? e.message : String(e)}`);
+      this.ahead.delete(key);
+      return null;
+    });
+    this.ahead.set(key, { at: this.now(), run });
+  }
+
   /** start (or join) the fetch of one game; answers at once with the current state. `findItem`: the Jellyfin item at a path (the asker's session) */
   request(g: ReplayRequest, findItem: (path: string) => Promise<string | null>): ReplayState {
     const cur = this.status(g.league, g.id);
@@ -168,7 +209,11 @@ export class SportsReplay {
       job.state = s;
       job.at = this.now();
     };
-    job.run = this.fetchGame(g, set, findItem).catch((e) => {
+    // a search made ahead (still running or under 30 min old) is used as it is; a retry after "none" searches afresh
+    const early = this.ahead.get(key);
+    this.ahead.delete(key);
+    const prepared = cur.state === 'idle' && early && this.now() - early.at < AHEAD_TTL_MS ? early.run : null;
+    job.run = this.fetchGame(g, set, findItem, prepared).catch((e) => {
       this.d.log?.(`replay ${key} failed: ${e instanceof Error ? e.message : String(e)}`);
       set({ state: 'none' });
     });
@@ -233,57 +278,82 @@ export class SportsReplay {
     return undefined;
   }
 
-  private async fetchGame(g: ReplayRequest, set: (s: ReplayState) => void, findItem: (path: string) => Promise<string | null>): Promise<void> {
+  /** the game's event and its approved copies (Sportarr's own matching and quality scoring; nothing is grabbed) */
+  private async find(g: ReplayRequest): Promise<Prepared | null> {
     const key = `${g.league}:${g.id}`;
     const lid = await this.league(g);
     const ev = await this.event(lid, g);
     if (!ev) {
       this.d.log?.(`replay ${key}: no Sportarr event for "${g.name}" ${g.start}`);
-      return set({ state: 'none' });
+      return null;
     }
-    let file = ev.hasFile ? ev.filePath : null;
+    if (ev.hasFile && ev.filePath) return { eventId: ev.id, title: ev.title ?? g.name, filePath: ev.filePath, releases: [] };
+    const t0 = this.now();
+    const found = await this.call<{ results?: SpRelease[] } | SpRelease[]>(`/api/event/${ev.id}/search`, { method: 'POST', body: {}, timeoutMs: 150_000 });
+    const releases = rankReleases(Array.isArray(found) ? found : (found.results ?? []));
+    this.d.log?.(`replay ${key}: search ${Math.round((this.now() - t0) / 100) / 10} s, ${releases.length} approved`);
+    return { eventId: ev.id, title: ev.title ?? g.name, filePath: null, releases };
+  }
+
+  private async fetchGame(g: ReplayRequest, set: (s: ReplayState) => void, findItem: (path: string) => Promise<string | null>, prepared: Promise<Prepared | null> | null): Promise<void> {
+    const key = `${g.league}:${g.id}`;
+    const t0 = this.now();
+    const lap = (what: string) => this.d.log?.(`replay ${key}: ${what} at +${Math.round((this.now() - t0) / 100) / 10} s`);
+    const p = (prepared ? await prepared : null) ?? (await this.find(g));
+    if (!p) return set({ state: 'none' });
+    let file = p.filePath;
     if (!file) {
-      const found = await this.call<{ results?: SpRelease[] } | SpRelease[]>(`/api/event/${ev.id}/search`, { method: 'POST', body: {}, timeoutMs: 150_000 });
-      const releases = rankReleases(Array.isArray(found) ? found : (found.results ?? []));
-      if (!releases.length) {
-        this.d.log?.(`replay ${key}: no copy of "${ev.title}" yet`);
+      // the file may have arrived since an early search (someone else asked)
+      const now = await this.call<SpEvent>(`/api/events/${p.eventId}`).catch(() => null);
+      if (now?.hasFile && now.filePath) file = now.filePath;
+    }
+    if (!file) {
+      if (!p.releases.length) {
+        this.d.log?.(`replay ${key}: no copy of "${p.title}" yet`);
         return set({ state: 'none' });
       }
       set({ state: 'fetching' });
       // the best copy first; a copy the download client refuses or that never imports gives way to the next one (three at most)
-      for (const rel of releases.slice(0, 3)) {
-        const ok = await this.call('/api/release/grab', { method: 'POST', body: { ...rel, eventId: ev.id }, timeoutMs: 60_000 }).then(() => true, () => false);
+      for (const rel of p.releases.slice(0, 3)) {
+        const ok = await this.call('/api/release/grab', { method: 'POST', body: { ...rel, eventId: p.eventId }, timeoutMs: 60_000 }).then(() => true, () => false);
         if (!ok) continue;
-        this.d.log?.(`replay ${key}: fetching "${rel.title}"`);
-        file = await this.waitFile(ev.id);
+        lap(`grabbed "${rel.title}"`);
+        file = await this.waitFile(p.eventId);
         if (file) break;
       }
       if (!file) return set({ state: 'none' });
+      lap('imported');
     }
     set({ state: 'fetching' });
     const item = await this.waitItem(file, findItem);
+    if (item) lap('listed');
     set(item ? { state: 'ready', titleId: `jf-${item}` } : { state: 'none' });
   }
 
-  /** the imported file's path, or null after 10 minutes */
+  /** the imported file's path, or null after 10 minutes (Sportarr's download monitor imports within downloadMonitorPollSeconds of the client finishing) */
   private async waitFile(eventId: number): Promise<string | null> {
     const until = this.now() + 10 * 60_000;
     while (this.now() < until) {
-      await this.sleep(3_000);
+      await this.sleep(1_000);
       const e = await this.call<SpEvent>(`/api/events/${eventId}`).catch(() => null);
       if (e?.hasFile && e.filePath) return e.filePath;
     }
     return null;
   }
 
-  /** the Jellyfin item for the file: a Sports-library scan, then the whole-server scan if the library is still empty (see scanAllLibraries) */
+  /**
+   * the Jellyfin item for the file: the league's own folder first (a known show lists a new episode in seconds), then the Sports
+   * libraries, then the whole-server scan if the library is still empty (see scanAllLibraries). Sportarr's own Jellyfin
+   * notification is not relied on (it failed on the first live import, 11 Dec 2026).
+   */
   private async waitItem(path: string, findItem: (path: string) => Promise<string | null>): Promise<string | null> {
-    await this.d.scan(false).catch(() => undefined);
-    for (let i = 0; i < 30; i++) {
+    await this.d.scan(false, path).catch(() => undefined);
+    for (let i = 0; i < 90; i++) {
       const id = await findItem(path).catch(() => null);
       if (id) return id;
-      if (i === 5) await this.d.scan(true).catch(() => undefined);
-      await this.sleep(3_000);
+      if (i === 6) await this.d.scan(false).catch(() => undefined);
+      if (i === 20) await this.d.scan(true).catch(() => undefined);
+      await this.sleep(1_000);
     }
     return null;
   }

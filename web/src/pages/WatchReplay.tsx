@@ -8,7 +8,8 @@ import { Focusable } from '../nav/spatial';
 import { Icon } from '../components/Icon';
 import type { ReplayRequest, ReplayState } from '../../../shared/replay';
 
-const POLL_MS = 3000;
+// short: the server notices each step within about a second, so the player opens as soon as the game can play
+const POLL_MS = 1500;
 
 export function WatchReplay({ req, className = '' }: { req: ReplayRequest; className?: string }) {
   const { source, toast } = useApp();
@@ -22,7 +23,12 @@ export function WatchReplay({ req, className = '' }: { req: ReplayRequest; class
     let live = true;
     asked.current = false;
     setSt(null);
-    void source.getReplay(req.league, req.id).then((s) => live && setSt(s), () => live && setSt({ state: 'unavailable' }));
+    void source.getReplay(req.league, req.id).then((s) => {
+      if (!live) return;
+      setSt(s);
+      // look for the game now (search only, nothing is fetched) so a press goes straight to getting it ready
+      if (s.state === 'idle') void source.requestReplay({ ...req, ahead: true }).catch(() => undefined);
+    }, () => live && setSt({ state: 'unavailable' }));
     return () => { live = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 

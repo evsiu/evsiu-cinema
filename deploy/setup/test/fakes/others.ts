@@ -15,7 +15,7 @@ export function sportarrFake(spec: SpecValidator, apiKey: string) {
     clients: [] as any[],
     notifications: [] as any[],
     // 4.1.x sends mediaManagementSettings as JSON text
-    settings: { mediaManagementSettings: JSON.stringify({ renameEvents: false, standardFileFormat: '{Series} - {Season}{Episode}{Part} - {Event Title} - {Quality Full}' }) } as Record<string, unknown>,
+    settings: { mediaManagementSettings: JSON.stringify({ renameEvents: false, standardFileFormat: '{Series} - {Season}{Episode}{Part} - {Event Title} - {Quality Full}' }), downloadMonitorPollSeconds: 30 } as Record<string, unknown>,
     metadata: [{ id: 1, name: 'Kodi (XBMC) / Emby', enabled: false }] as any[],
   };
   s.auth = (r) => r.headers['x-api-key'] === apiKey;

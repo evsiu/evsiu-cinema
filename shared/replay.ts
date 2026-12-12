@@ -10,6 +10,8 @@ export interface ReplayRequest {
   name: string;
   /** away / home team names; left out for races, fight cards and tournaments */
   sides?: [string, string];
+  /** search only, nothing is grabbed: the game page is open, so a later press goes straight to the fetch */
+  ahead?: boolean;
 }
 
 /**
