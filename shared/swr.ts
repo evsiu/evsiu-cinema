@@ -34,6 +34,12 @@ export class SwrCache {
       this.hits++;
       return e.value;
     }
+    // an aligned copy from an earlier clock window is not served while the new one loads: two servers asked in the same window must give
+    // the same answer, so the first read of a window waits for it (the old copy stays the answer only when the reload fails)
+    if (e && this.aligned.has(key) && Math.floor(e.at / ttlMs) !== Math.floor(this.now() / ttlMs)) {
+      this.stale++;
+      return this.refresh(key, load).catch(() => e.value);
+    }
     if (e && age > maxStaleMs) {
       this.stale++;
       return this.refresh(key, load).catch(() => e.value);
@@ -51,7 +57,8 @@ export class SwrCache {
   /**
    * Like get, but a copy is fresh only within the same clock window (every `ttlMs` since 1970, UTC): two servers that read the same
    * upstream list therefore refresh at the same moments and serve the same answer, instead of each holding its own copy taken at a
-   * different hour (two installs' Top 10s came from TMDB popularity read hours apart, 11 Dec). Stale copies are still served while refreshing.
+   * different hour (two installs' Top 10s came from TMDB popularity read hours apart, 11 Dec). A copy from an earlier window is never served
+   * while the new one loads (only when loading fails).
    */
   getAligned<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
     if (this.aligned.size > 10_000) this.aligned.clear();
@@ -67,10 +74,12 @@ export class SwrCache {
   private refresh<T>(key: string, load: () => Promise<T>): Promise<T> {
     const running = this.inflight.get(key) as Promise<T> | undefined;
     if (running) return running;
+    // stamped with when the load STARTED (an aligned list asked at 10:59:59 is 10:00's list even if it lands at 11:00:01)
+    const started = this.now();
     const p = load()
       .then((value) => {
         if (this.store.size >= this.maxEntries) this.store.delete(this.store.keys().next().value as string);
-        this.store.set(key, { value, at: this.now() });
+        this.store.set(key, { value, at: started });
         return value;
       })
       .finally(() => this.inflight.delete(key));

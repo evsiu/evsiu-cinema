@@ -37,6 +37,7 @@ import LiveDock from '../components/LiveDock';
 import { BBBox, BBZones, FBDrives, FBField, FBLeaders, FBScoring, Later, LeadTracker, LineMovement, MatchRail, QuarterBars } from '../components/b4Lazy';
 import { useLiveRefresh } from './useLiveRefresh';
 import { ModelsPanel } from './gameModels';
+import { WatchReplay } from './WatchReplay';
 
 /**
  * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose
@@ -200,6 +201,7 @@ export function GamePage() {
         <div className="gm-bar">
           <Focusable className="chip sm gm-back" focusKey="GP-back" onEnter={() => nav(`/sports/league/${encodeURIComponent(league.id)}`)} testId="game-back"><Icon name="back" size={16} /> {league.short}</Focusable>
           <RecordGame g={g} away={away} home={home} />
+          {g.state === 'post' && <WatchReplay req={{ league: league.id, id: g.id, start: g.start, name: g.name, sides: [away.name, home.name] }} />}
         </div>
         <div className="gm-board">
           {side(away, 'l', ca)}

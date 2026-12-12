@@ -451,6 +451,44 @@ export class JellyfinAdapter {
     await getLibraryApi(this.serverApi()).refreshItem({ itemId, metadataRefreshMode: MetadataRefreshMode.Default, imageRefreshMode: MetadataRefreshMode.Default, replaceAllMetadata: false, replaceAllImages: false });
   }
 
+  /** scan the Sports libraries now (a replay Sportarr just imported); real-time monitoring misses links onto the streamer's mount */
+  async refreshSportsLibraries(): Promise<number> {
+    const ids = await this.sportsLibraries();
+    for (const itemId of ids) await getLibraryApi(this.serverApi()).refreshItem({ itemId, metadataRefreshMode: MetadataRefreshMode.Default, imageRefreshMode: MetadataRefreshMode.Default });
+    return ids.length;
+  }
+
+  /**
+   * list a file Sportarr just imported: refresh only its league's show (`<root>/<League>/Season N/file`), which lists a new
+   * episode in seconds, where a whole Sports-library refresh walks every league. A league not in the library yet: the libraries.
+   */
+  async refreshSportsFolder(path: string): Promise<void> {
+    const parts = path.split('/');
+    const leagueDir = parts.length > 3 ? parts.slice(0, -2).join('/') : '';
+    const leagueName = leagueDir.split('/').pop() ?? '';
+    if (leagueDir) {
+      for (const parentId of await this.sportsLibraries()) {
+        const shows: BaseItemDto[] = (await getLibraryApi(this.serverApi()).getItems({ parentId, includeItemTypes: [BaseItemKind.Series], recursive: true, fields: [ItemFields.Path], limit: 500 }).catch(() => null))?.data.Items ?? [];
+        const hit = shows.find((x) => x.Path === leagueDir) ?? shows.find((x) => x.Path?.split('/').pop() === leagueName);
+        if (hit?.Id) return this.refreshSeries(hit.Id);
+      }
+    }
+    await this.refreshSportsLibraries();
+  }
+
+  /** the item of a Sports library whose file is at `path` (Sportarr's path and Jellyfin's are the same mount), or null */
+  async sportsItemByPath(token: string, userId: string, path: string): Promise<string | null> {
+    const libs = await this.sportsLibraries();
+    for (const parentId of libs) {
+      const items = await this.items(token, userId, { parentId, kinds: [BaseItemKind.Episode, BaseItemKind.Movie, BaseItemKind.Video], limit: 5000, sortBy: [ItemSortBy.DateCreated] });
+      // the same file name also counts: Sportarr and Jellyfin can see the media folder under different roots (/media vs /mnt/media)
+      const name = path.split('/').pop();
+      const hit = items.find((i) => i.Path === path) ?? items.find((i) => !!name && i.Path?.split('/').pop() === name);
+      if (hit?.Id) return hit.Id;
+    }
+    return null;
+  }
+
   private sportsLibCache: { at: number; ids: string[] } | null = null;
   /**
    * Libraries that hold real sports (Sportarr's imports): a library named like "Sports" or whose folder path contains

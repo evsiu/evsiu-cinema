@@ -1,5 +1,6 @@
 // MockSource: the whole product running in the browser with no server.
 // Simulates latency, the request → index → NzbDav mount → library pipeline, playback reporting and persistence.
+import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { mockSetup } from './setup';
 import { artMode } from '../../components/artMode';
 import { gateMarket } from '../../../../shared/odds';
@@ -38,6 +39,7 @@ import { buildGuide, KIDS_CHANNELS, MockDvr } from './livetv';
 import { linkSportsToGuide, programIndexAt } from '../../../../shared/live/guide';
 import { protectedTitles } from '../../../../shared/protect';
 import { buildTasteMap, whyLabel, type TasteSeed } from '../../../../shared/catalog/taste-map';
+import type { Galaxy, GalaxyNode } from '../../../../shared/galaxy/types';
 import type { RelatedHit } from '../../../../shared/catalog/related';
 import { janitorPlan, type JanitorMovieInput, type JanitorPlan, type JanitorSeriesInput } from '../../../../shared/janitor-policy';
 import { episodeKey, exportRows, importEvents, movieKey, parseKey, type LedgerRow } from '../../../../shared/ledger';
@@ -767,6 +769,21 @@ export class MockSource implements CinemaSource {
     }
     return d;
   }
+  // Watch replay: finding → fetching → ready (a demo replay) over a few seconds; a kids profile gets none (the BFF answers "unavailable")
+  private replays = new Map<string, number>();
+  async getReplay(league: string, id: string): Promise<ReplayState> {
+    await this.lat();
+    if (this.profile?.isKids) return { state: 'unavailable' };
+    const at = this.replays.get(`${league}:${id}`);
+    if (at === undefined) return { state: 'idle' };
+    const age = Date.now() - at;
+    return age < 1500 ? { state: 'finding' } : age < 3500 ? { state: 'fetching' } : { state: 'ready', titleId: 'e-cup' };
+  }
+  async requestReplay(r: ReplayRequest): Promise<ReplayState> {
+    // an early search (the page opened) fetches nothing: the chip stays "Watch replay"
+    if (!r.ahead && !this.replays.has(`${r.league}:${r.id}`)) this.replays.set(`${r.league}:${r.id}`, Date.now());
+    return this.getReplay(r.league, r.id);
+  }
   async getPlayerPage(league: string, id: string): Promise<PlayerPage> {
     await this.lat();
     return mockPlayerPage(league, id);
@@ -956,6 +973,21 @@ export class MockSource implements CinemaSource {
       nodes: map.nodes.map((n) => ({ title: this.withUser(byKey.get(n.key)!), role: n.role, signal: n.signal, score: n.score, pos: n.pos })),
       edges: map.edges.map((e) => ({ a: e.a, b: e.b, w: e.w, why: whyLabel(e.why, map.nodes[e.b]!.kind) })),
     };
+  }
+
+  private galaxyP?: Promise<import('./mockGalaxy').MockGalaxy>;
+  private mockGalaxy() {
+    this.galaxyP ??= import('./mockGalaxy').then((m) => m.buildMockGalaxy([...this.catalog.values()]));
+    return this.galaxyP;
+  }
+  async getGalaxy(): Promise<Galaxy | null> {
+    await this.lat(80, 200);
+    return (await this.mockGalaxy()).galaxy;
+  }
+  async getGalaxyNode(key: number): Promise<GalaxyNode | null> {
+    await this.lat(40, 120);
+    const m = await this.mockGalaxy();
+    return (await import('./mockGalaxy')).mockGalaxyNode(m, key);
   }
 
   async setMyList(title: TitleSummary, on: boolean): Promise<void> {

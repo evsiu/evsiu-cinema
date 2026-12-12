@@ -6,6 +6,7 @@ import type { QualityPath, SourceInfo } from './quality/path';
 import type { LineProfile } from './quality/smartstart';
 import type { PrewarmReason, PrewarmResult } from './prewarm';
 import type { IndexEntry } from './search/local-index';
+import type { Galaxy, GalaxyNode } from './galaxy/types';
 
 export type TitleKind = 'movie' | 'show';
 export interface RemoteDevice {
@@ -762,6 +763,11 @@ export interface SearchQuery {
   pageSize?: number;
   /** search the words as typed (no spelling correction): "Search instead for ..." */
   exact?: boolean;
+  /**
+   * server-internal (the routes never set it): a SHARED row's search (Home's season rows), the same on every install: the TMDB lists alone in
+   * their own order, nothing from this server's library or indexers, TMDB itself for the text search when the token is set
+   */
+  shared?: boolean;
 }
 
 /**
@@ -777,6 +783,8 @@ export interface SearchPage {
   hasMore: boolean;
   counts: { all: number; movies: number; shows: number; library: number; available: number };
   items: TitleSummary[];
+  /** a shared search (SearchQuery.shared) whose lists did not all answer: not the full answer, ask again */
+  incomplete?: boolean;
   /** item id → the fields that matched ("title", "overview", "tags", "keywords", "cast" ...) */
   why?: Record<string, string[]>;
   top?: SearchHit;
@@ -1344,6 +1352,9 @@ export interface CinemaSource {
   getSportsLeaders(league: string): Promise<LeagueLeaders>;
   /** `market`: what the profile turned on (Settings → Sports → Odds / Win probability). Nothing market-related is returned unless asked for, and never for a kids profile. */
   getGameDetail(league: string, id: string, market?: { odds?: boolean; prob?: boolean }): Promise<GameDetail>;
+  /** Watch replay of a finished game (shared/replay.ts): the current state, and the ask that starts fetching it */
+  getReplay(league: string, id: string): Promise<import('./replay').ReplayState>;
+  requestReplay(r: import('./replay').ReplayRequest): Promise<import('./replay').ReplayState>;
   getTeamPage(league: string, id: string): Promise<TeamPage>;
   getPlayerPage(league: string, id: string): Promise<PlayerPage>;
   /** batch 4: ESPN career-by-year, splits and a whole season's game log of one player; depth chart, injuries and the league's team statistics of a team. Each can fail (the page then simply leaves the panel out). */
@@ -1429,6 +1440,10 @@ export interface CinemaSource {
   getMyList(): Promise<TitleSummary[]>;
   /** My List > Map: your titles as a graph and the picks it points at */
   getTasteMap(): Promise<TasteMapData>;
+  /** the Map's galaxy (every title with 10+ TMDB votes, shared/galaxy); null while it is first being built */
+  getGalaxy(): Promise<Galaxy | null>;
+  /** one galaxy title with its links (the focused dot) */
+  getGalaxyNode(key: number): Promise<GalaxyNode | null>;
   setMyList(title: TitleSummary, on: boolean): Promise<void>;
   rate(title: TitleSummary, rating: Rating | null): Promise<void>;
   removeFromContinue(titleId: string): Promise<void>;

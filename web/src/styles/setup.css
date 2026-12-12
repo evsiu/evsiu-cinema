@@ -70,6 +70,16 @@ html[data-theme='day'] .setup-page .setup-input {
 .setup-page .setup-help {
   text-decoration: none;
 }
+.setup-page .setup-steps {
+  margin: 0 0 0.8rem;
+  padding-left: 1.3rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+.setup-page .setup-steps li {
+  margin-bottom: 0.25rem;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 640px) {
   .setup-page .setup-field {
     display: block;

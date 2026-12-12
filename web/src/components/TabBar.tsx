@@ -15,11 +15,12 @@ const TABS = [
   { path: '/sports', label: 'Sports', icon: 'sports' },
   { path: '/live', label: 'Live', icon: 'live' },
   { path: '/mylist', label: 'My List', icon: 'list' },
+  { path: '/map', label: 'Map', icon: 'map' },
   { path: '/downloads', label: 'Downloads', icon: 'download' },
 ];
 
 // the top bar's search pill is gone: Search is the magnifier tab at the left of the bar (a small icon button up top on a phone)
-const PHONE_TABS = ['/', '/movies', '/shows', '/sports', '/live', '/mylist'];
+const PHONE_TABS = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/map'];
 
 /** the newest notification already surfaced (shared across TabBar mounts) */
 let seenNote: { source: unknown; id: string | null } = { source: null, id: null };

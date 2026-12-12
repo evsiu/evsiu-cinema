@@ -17,7 +17,7 @@ describe('Prowlarr test: the Usenet indexer', () => {
   const get = (n: string) => ({ PROWLARR_URL: 'http://127.0.0.1:9696', PROWLARR_API_KEY: 'k' } as Record<string, string>)[n];
   it('no indexer: says to add one, in plain words', async () => {
     const r = await runSetupTest('prowlarr', get, (async () => json([])) as typeof fetch);
-    expect(r).toEqual({ ok: false, detail: 'No Usenet indexer yet: run the installer again and paste its API key, or add it in Prowlarr (Indexers › Add Indexer)' });
+    expect(r).toEqual({ ok: false, detail: 'No Usenet indexer yet: add it in Setup › Usenet indexer' });
   });
   it('every indexer paused by Prowlarr (wrong key, daily limit): says which', async () => {
     const until = new Date(Date.now() + 3_600_000).toISOString();

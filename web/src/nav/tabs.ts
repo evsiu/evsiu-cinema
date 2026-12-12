@@ -6,7 +6,7 @@
 //    entry, every further hop replaces it, and going back to the tab you started from steps back instead of pushing. So browser / phone
 //    Back from any tab returns to where tab hopping began (usually Home), never through every tab you passed.
 //  - Pressing the tab you are already on makes no entry: it scrolls the page back to the top.
-//  - Views inside a page have NO address of their own (Live guide / channels / recordings, My List / Map, team / game / league / player
+//  - Views inside a page have NO address of their own (Live guide / channels / recordings, team / game / league / player
 //    tabs, a season, the Sports hub view): they are page state (nav/restore.ts usePageState), kept on Back and on a return to the tab.
 //  - Filters and typed text that describe a listing (Search text, Browse / Person filters) stay in the query so a reload keeps them,
 //    always replaced in place, never a history entry.

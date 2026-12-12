@@ -13,6 +13,7 @@ import { useApp } from '../app/context';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { usePartyView } from '../party/PartyChat';
 import { ChatLineView, Composer } from '../party/ChatBits';
+import { panelKey } from '../party/keys';
 import { partyHub } from '../party/session';
 import '../styles/party.css';
 
@@ -186,7 +187,7 @@ export function PartyPairPage() {
     if (!profile) return;
     setErr('');
     try {
-      await partyHub.host(pt, profile.name, { remote: true });
+      await partyHub.host(pt, profile.name, { remote: true, profileId: profile.id });
       const c = partyHub.current.code;
       if (code.length === 6 && c) {
         await tg.tv!(`${API.partyTv}/${encodeURIComponent(code)}`, { invite: c });
@@ -280,6 +281,12 @@ export function PartyRemotePage() {
     timer.current = setInterval(() => tick((n) => n + 1), 500);
     return () => clearInterval(timer.current);
   }, []);
+  // lines that came in while the chat was hidden show as a count on its button
+  useEffect(() => {
+    partyHub.chatOpen = chat;
+    if (chat) partyHub.markRead();
+    return () => void (partyHub.chatOpen = false);
+  }, [chat]);
   if (view.status === 'off' || !view.invite)
     return (
       <div className="profiles-page" data-testid="party-remote">
@@ -294,7 +301,9 @@ export function PartyRemotePage() {
     );
   const { pos, playing } = partyHub.position();
   const t = view.invite.t;
-  const status = view.status === 'live' ? `Party · ${view.members.length}${view.waiting.length ? ` · waiting for ${view.waiting.join(', ')}` : ''}` : 'Reconnecting…';
+  // a remote with no screen left in the party (the TV closed its player or left) has nothing to drive: say so
+  const screens = view.members.filter((m) => !m.remote).length;
+  const status = view.status !== 'live' ? 'Reconnecting…' : !screens ? 'No screen is playing the party right now' : `Party · ${view.members.length}${view.waiting.length ? ` · waiting for ${view.waiting.join(', ')}` : ''}`;
   return (
     <div className="profiles-page party-remote" data-testid="party-remote">
       <h1 className="profiles-title">{t.kind === 'show' && t.season !== undefined ? `${t.name} · S${t.season} E${t.episode}` : t.name}</h1>
@@ -316,18 +325,18 @@ export function PartyRemotePage() {
         </button>
       </div>
       <div className="profiles-foot">
-        <button type="button" className="btn btn-pill" onClick={() => setChat((c) => !c)}>
-          {chat ? 'Hide chat' : 'Chat'}
+        <button type="button" className="btn btn-pill" onClick={() => setChat((c) => !c)} data-testid="party-remote-chat-toggle">
+          {chat ? 'Hide chat' : view.unread ? `Chat · ${view.unread} new` : 'Chat'}
         </button>
         <button type="button" className="btn btn-pill" onClick={() => void invite()} data-testid="party-remote-invite">
           {copied ? 'Copied' : 'Invite'}
         </button>
-        <button type="button" className="btn btn-pill" onClick={() => (partyHub.leave(), nav('/'))} data-testid="party-remote-leave">
-          Leave
+        <button type="button" className="btn btn-pill" onClick={() => void partyHub.end().then(() => nav('/'))} data-testid="party-remote-leave">
+          {view.host ? 'End party' : 'Leave'}
         </button>
       </div>
       {chat && (
-        <div className="party-remote-chat" data-testid="party-chat" onKeyDown={(e) => e.stopPropagation()}>
+        <div className="party-remote-chat" data-testid="party-chat" onKeyDown={panelKey}>
           <div className="party-panel-list">
             {view.lines.map((l) => (
               <ChatLineView key={l.id} l={l} />
@@ -371,7 +380,7 @@ export function PartyHostPage() {
     const same = cur.status !== 'off' && !cur.remote && cur.invite?.t.id === title.id && cur.invite.t.season === title.season && cur.invite.t.episode === title.episode;
     if (same) return;
     if (cur.status !== 'off') partyHub.leave();
-    partyHub.host(title, profile.name).catch((e: Error) => setErr(e.message));
+    partyHub.host(title, profile.name, { profileId: profile.id }).catch((e: Error) => setErr(e.message));
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!view.code) return;
@@ -380,8 +389,10 @@ export function PartyHostPage() {
     return () => void (alive = false);
   }, [view.code]);
   const cancel = () => {
-    partyHub.leave();
-    nav(-1);
+    void partyHub.end();
+    const idx = (window.history.state as { idx?: number } | null)?.idx;
+    if (typeof idx === 'number' && idx > 0) nav(-1);
+    else nav('/', { replace: true });
   };
   // everyone but this TV (its own entry is the first one with its name)
   const others = view.members.map((m) => m.name);

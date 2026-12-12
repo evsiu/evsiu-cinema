@@ -1,0 +1,116 @@
+/* Live page, calm guide (11 Dec 2026, Edison: the old page was "too cluttered" and off the app's vibe; he picked "live favourite tiles, no banner"):
+   one control row (views, one lane of filters, find, Multiview), your starred channels live, and a quieter guide (logo column, borderless
+   cells, a clear-glass cursor, a thin now line). Scoped by .lv2 so nothing else moves.
+   Speed: the guide cells keep their transform positioning; the cursor is a background swap on one cell (no scale, no shadow animation);
+   nothing here adds a backdrop-filter, so a TV (glass-lite) paints exactly what it painted before, minus the borders. */
+
+.page.live-page.lv2 { padding: calc(var(--tab-h, 6rem) + 1.4rem) var(--gutter) 0; }
+.lv2 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- your starred channels, live ---------- */
+.lv2 .lps { margin: 0.2rem 0 0.9rem; padding: 0; }
+.lv2 .lps-title { font-size: 0.92rem; font-weight: 450; color: rgba(235, 240, 255, 0.55); margin: 0 0 0.6rem; }
+.lv2 .lps-title .muted { display: none; }
+.lv2 .lps-row { gap: 1rem; padding: 0.35rem 0.3rem 0.4rem; margin: -0.35rem -0.3rem 0; }
+.lv2 .lps-row > .lps-tile { flex: 0 0 clamp(13rem, 15.5vw, 19rem); gap: 0.45rem; }
+.lv2 .lps-pic { border-radius: 1rem; box-shadow: 0 10px 28px -12px rgba(0, 0, 0, 0.8); transition: transform 0.18s ease, box-shadow 0.18s ease; }
+.lv2 .lps-badge { left: 0.6rem; top: 0.6rem; padding: 0.15rem 0.45rem 0.15rem 0.4rem; border-radius: 999px; background: rgba(0, 0, 0, 0.45); font-size: 0.62rem; display: inline-flex; align-items: center; gap: 0.3rem; }
+.lv2 .lps-badge::before { content: ''; width: 0.4rem; height: 0.4rem; border-radius: 50%; background: #ff3b30; }
+.lv2 .lps-name { font-size: 0.9rem; font-weight: 450; }
+.lv2 .lps-now { font-size: 0.8rem; color: rgba(235, 240, 255, 0.55); }
+/* no white rings (house rule): the focused / hovered tile lifts with a thin light edge instead */
+.lv2 .lps-tile[data-focused='true'] .lps-pic, .lv2 .lps-tile:hover .lps-pic { outline: none; transform: translateY(-3px); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4), 0 16px 34px -12px rgba(0, 0, 0, 0.9); }
+
+/* ---------- one control row ---------- */
+.lv2 .lv-ctl { display: flex; align-items: center; gap: 0.8rem; margin: 0 0 1.4rem; position: relative; z-index: 4; }
+.lv2 .lv-sp { flex: 1; }
+.lv2 .lv-lanes { display: flex; gap: 0.15rem; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.lv2 .lv-lanes::-webkit-scrollbar { display: none; }
+.lv2 .lv-lane { flex: none; padding: 0.5rem 1rem; border-radius: 999px; font-size: 0.92rem; color: rgba(255, 255, 255, 0.78); cursor: pointer; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
+.lv2 .lv-lane:hover { color: #fff; }
+.lv2 .lv-lane.on { color: #fff; background: rgba(255, 255, 255, 0.14); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22); }
+.lv2 .lv-lane.is-focused, .lv2 .lv-lane[data-focused='true'] { color: #fff; background: rgba(255, 255, 255, 0.24); outline: none; }
+.lv2 .lv-ctl .page-find { flex: 0 1 15rem; margin: 0; }
+.lv2 .lv-mv { flex: none; width: 2.75rem; height: 2.75rem; border-radius: 50%; display: grid; place-items: center; }
+
+/* ---------- the guide, quieter ---------- */
+.lv2 .guide2 { background: transparent; box-shadow: none; border-radius: 0; margin-left: 0; margin-right: calc(-1 * var(--gutter)); }
+.lv2 .guide2-times, .lv2 .guide2-corner { background: #000; border-bottom: 0; }
+.lv2 .guide2-corner { color: transparent; } /* the date sits in the ruler's corner only for the screen reader */
+.lv2 .guide2-slot { border-left: 0; color: rgba(235, 240, 255, 0.55); font-weight: 400; }
+/* the now marker: a dot on the ruler and a hairline down the rows (no red pill over the times) */
+.page.lv2 .guide2-nowchip, .lv2 .guide2-nowchip { width: 0.55rem; height: 0.55rem; padding: 0; margin: 0 0 0 -0.27rem; border-radius: 50%; font-size: 0 !important; line-height: 0; color: transparent; background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12); top: calc(var(--head-h) - 0.65rem); }
+.page.lv2 .guide2-now { width: 1px; background: linear-gradient(rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.1)); box-shadow: none; opacity: 1; }
+.lv2 .guide2-chans { background: #000; box-shadow: none; }
+.lv2 .guide2-ch { gap: 0.7rem; padding: 0 0.6rem 0 0; border-bottom: 0; border-top: 1px solid rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.6); }
+.lv2 .guide2-ch.row-on { background: transparent; color: #fff; }
+.lv2 .guide2-ch .g-logo { position: relative; inset: auto; flex: none; width: 4.4rem; height: calc(var(--row-h) - 1.4rem); border-radius: 0.55rem; }
+.lv2 .guide2-ch .ch-num { width: auto; min-width: 0; text-align: left; font-size: 0.78rem; color: inherit; }
+.lv2 .guide2-ch .ch-fav { margin: 0 0 0 -0.35rem; color: #ffd66b; font-size: 0.7rem; }
+.lv2 .guide2-row { border-bottom: 0; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.page.lv2 .gp { background: transparent; box-shadow: none; border-radius: 0.8rem; padding: 0 1rem; top: 0.3rem; bottom: 0.3rem; }
+.page.lv2 .gp + .gp::before { content: ''; position: absolute; left: -2px; top: 24%; bottom: 24%; width: 1px; background: rgba(255, 255, 255, 0.08); }
+.page.lv2 .gp.airing { background: rgba(255, 255, 255, 0.035); }
+.page.lv2 .gp.sports { box-shadow: none; }
+.page.lv2 .gp-title { font-weight: 450; }
+.page.lv2 .gp-sub { color: rgba(235, 240, 255, 0.55); }
+/* how far in: a soft fill behind the words with a hairline edge, instead of a bar under the cell */
+.page.lv2 .gp-bar { top: 0; bottom: 0; height: auto; border-radius: 0; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.06)); box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.16); z-index: 0; }
+.page.lv2 .gp-title, .page.lv2 .gp-sub { position: relative; z-index: 1; }
+/* the cursor: a clear glass plate (a flat background swap, no scale: nothing re-lays out or re-rasterises around it) */
+.page.lv2 .gp.focused, .page.lv2.live-page .gp.focused {
+  transform: none;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.08) 45%, rgba(255, 255, 255, 0.12));
+  box-shadow: inset 1.5px 1.5px 0 -1px rgba(255, 140, 190, 0.22), inset -1.5px -1.5px 0 -1px rgba(110, 190, 255, 0.3), inset 0 0 18px -8px rgba(255, 255, 255, 0.2);
+}
+.page.lv2 .gp.focused .gp-title, .page.lv2 .gp.focused .gp-sub { color: #fff; }
+.page.lv2 .gp.focused .gp-sub { color: rgba(255, 255, 255, 0.75); }
+.page.lv2 .gp.focused::before, .page.lv2 .gp.focused + .gp::before { display: none; }
+.lv2 .guide2-row.dead, .lv2 .guide2-ch.dead { opacity: 0.4; }
+/* the guide fills the rest of the screen: the Guide view never scrolls the page on a TV or a desktop (Channels and Recordings scroll as usual) */
+@media (min-width: 761px) {
+  /* exactly one screen tall: the main area's bottom padding is taken back, or a focus move would scroll the page by that much */
+  .page.live-page.lv2.lv-guide { display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; margin-bottom: calc(-1 * var(--main-pad-b, 4rem)); }
+  .lv2 > * { flex: none; }
+  .lv2 > .guide2 { flex: 1 1 auto; min-height: 14rem; display: flex; flex-direction: column; }
+  .lv2 .guide2 .guide2-scroll { flex: 1 1 auto; height: auto; min-height: 0; }
+}
+
+/* ---------- TV ---------- */
+html.layout-tv .lv2 .lv-ctl { margin: 0 0 0.6rem; }
+html.layout-tv .lv2 .lv-ctl .page-find { flex-basis: 12rem; }
+html.layout-tv .lv2 .lps { margin: 0 0 0.5rem; }
+html.layout-tv .lv2 .lps-title { display: none; }
+html.layout-tv .lv2 .lps-row > .lps-tile { flex-basis: 11rem; }
+html.layout-tv .lv2 .lps-meta { display: none; }
+html.layout-tv .lv2 .guide2-ch .g-logo { width: 4rem; }
+html.glass-lite .page.lv2 .gp.focused { background: rgba(255, 255, 255, 0.17); }
+
+/* ---------- phone ---------- */
+@media (max-width: 760px) {
+  .page.live-page.lv2 { padding-top: calc(env(safe-area-inset-top, 0px) + 6.4rem); }
+  .lv2 .lv-ctl { flex-wrap: wrap; gap: 0.6rem; }
+  .lv2 .lv-sp { display: none; }
+  .lv2 .lv-lanes { order: 3; flex-basis: 100%; }
+  .lv2 .lv-ctl .page-find { flex: 1 1 8rem; }
+  .lv2 .lps-row > .lps-tile { flex-basis: 10.5rem; }
+  .lv2 .guide2-ch { gap: 0.45rem; }
+  .lv2 .guide2-ch .g-logo { width: 3.4rem; }
+  .lv2 .guide2-ch .ch-num { display: none; }
+}
+
+/* TV: the guide sits inside the page's safe edges (layout-floors gave it a second gutter on both sides) */
+html.layout-tv .lv2 .guide2 { margin-left: 0; margin-right: 0; }
+/* TV: Find is a round glass button until it is focused (a TV types on its own keyboard; the field only needs room while in use) */
+html.layout-tv .lv2 .lv-ctl .page-find:not(.is-focused):not(:focus-within) { flex: 0 0 auto; width: 3.1rem; min-width: 0; max-width: 3.1rem; gap: 0; height: 3.1rem; padding: 0; justify-content: center; border-radius: 50%; }
+html.layout-tv .lv2 .lv-ctl .page-find:not(.is-focused):not(:focus-within) input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+/* touch: a finger needs 44 px (phone-touch.css rule, e2e/r45-phone-tablet.spec.ts measures it) */
+@media (pointer: coarse) {
+  html:not(.layout-tv) .lv2 .lv-lane { min-height: 44px; min-width: 44px; }
+  html:not(.layout-tv) .lv2 .lv-ctl .lv-mv { width: 44px; height: 44px; min-height: 44px; }
+}
+
+/* text floors: 14 px on phones/tablets/desktop, the TV label floor on TVs (b5 layout audit) */
+.lv2 .lv-lane { font-size: max(14px, 0.92rem); }
+html:not(.layout-tv) .gpk-meta, html:not(.layout-tv) .gpk-ov, html:not(.layout-tv) .gpk-ch { font-size: max(14px, 0.9rem); }
+html.layout-tv .lv2 .lv-lane, html.layout-tv .gpk-ch { font-size: max(var(--tv-lab), 0.92rem) !important; }

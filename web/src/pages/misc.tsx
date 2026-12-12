@@ -8,9 +8,7 @@ import { useApp, useData } from '../app/context';
 import { RowView, TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
 import { matchesAll, PageFind } from '../components/PageFind';
-import { EmptyState, ErrorNote, Spinner } from '../components/ui';
-import { TasteMap } from '../components/TasteMap';
-import '../styles/taste-map.css';
+import { ErrorNote, Spinner } from '../components/ui';
 import { narrowRows } from '../components/FindBand';
 import { ListHead } from '../components/ListHead';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
@@ -26,7 +24,7 @@ import '../styles/sports-b5.css';
 import { SportsTimeline } from '../components/SportsTimeline';
 import { multiviewIdFor } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
-import { usePageState, usePageStateOf } from '../nav/restore';
+import { usePageState } from '../nav/restore';
 import { fadeSwap } from '../nav/pageFade';
 import LiveDock from '../components/LiveDock';
 
@@ -66,27 +64,14 @@ export function MyListPage() {
   // the page's answer is the freshest copy of the list: every + / ✓ follows it
   useEffect(() => void (data && profile && setMyListItems(profile.id, data)), [data, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [find, setFind] = usePageState('find', '', true);
-  // List / Map are views of the one My List page: page state (remembered on Back and a tab return), not an address of their own
-  const [viewRaw, setView] = usePageStateOf<'list' | 'map'>('view', 'list', true);
-  const view: 'list' | 'map' = viewRaw === 'map' ? 'map' : 'list';
-  const choose = (v: 'list' | 'map') => fadeSwap(() => setView(v));
   const shown = data ? data.filter((t) => matchesAll(find, `${t.title} ${t.genres.join(' ')} ${t.year || ''}`)) : data;
-  useInitialFocus(view === 'map' ? 'MAP-canvas' : data?.length ? (data.length > 6 ? 'MYLIST-FIND' : 'MYLIST-0') : null, [!!data, view]);
+  useInitialFocus(data?.length ? (data.length > 6 ? 'MYLIST-FIND' : 'MYLIST-0') : null, [!!data]);
   return (
-    <div className={`page mylist-page list-page${view === 'map' ? ' mylist-map' : ''}`} data-testid="mylist-page">
+    <div className="page mylist-page list-page" data-testid="mylist-page">
       <ListHead title="My List">
-        <FocusSection focusKey="MYLIST-view" className="sg-seg glass-seg tm-views" row>
-          {(['list', 'map'] as const).map((v) => (
-            <Focusable key={v} focusKey={`MYLIST-view-${v}`} className={`seg${view === v ? ' on' : ''}`} selected={view === v} onEnter={() => choose(v)} testId={`mylist-view-${v}`}>
-              {v === 'list' ? 'List' : 'Map'}
-            </Focusable>
-          ))}
-        </FocusSection>
-        {view === 'list' && data && data.length > 6 && <PageFind value={find} onChange={setFind} placeholder="Find in My List" focusKey="MYLIST-FIND" testId="mylist-find" />}
+        {data && data.length > 6 && <PageFind value={find} onChange={setFind} placeholder="Find in My List" focusKey="MYLIST-FIND" testId="mylist-find" />}
       </ListHead>
-      {view === 'map' ? (
-        <MapView />
-      ) : shown ? (
+      {shown ? (
         <TitleGrid items={shown} focusPrefix="MYLIST" empty={find ? `Nothing in My List matches “${find}”.` : 'Add titles with + and they will wait for you here.'} />
       ) : error ? (
         <ErrorNote error={error} retry={reload} />
@@ -95,22 +80,6 @@ export function MyListPage() {
       )}
     </div>
   );
-}
-
-/** My List > Map: asks again while the first map of a profile is still being worked out */
-function MapView() {
-  const { source, profile } = useApp();
-  const [tries, setTries] = useState(0);
-  const { data, error, reload } = useData(() => source.getTasteMap(), [profile?.id, tries], `mylist:map:${tries}`);
-  useEffect(() => {
-    if (!data || data.ready) return;
-    const t = setTimeout(() => setTries((n) => n + 1), 3000);
-    return () => clearTimeout(t);
-  }, [data]);
-  if (error && !data) return <ErrorNote error={error} retry={reload} />;
-  if (!data || !data.ready) return <Spinner />;
-  if (!data.nodes.length) return <EmptyState title="Watch or add a few titles and your map grows here." scene="list" testId="taste-map-empty" />;
-  return <TasteMap data={data} />;
 }
 
 type View = 'home' | 'watch' | 'scores';

@@ -11,6 +11,7 @@
 import type { Candidate } from './merge';
 import type { RelatedHit, RelatedWhy } from './related';
 import { isMoodTag } from './mood';
+import type { TasteMapData } from '../types';
 
 /** how a seed title entered the map, strongest first */
 export type SeedSignal = 'favourite' | 'finished' | 'watching' | 'list' | 'started';
@@ -275,4 +276,16 @@ export function whyLabel(why: RelatedWhy, kind: 'movie' | 'tv'): string {
     case 'language': return 'Same language';
     case 'genre': return 'Same genre';
   }
+}
+
+/** Drops any node that came without its title (a map built by an older server could carry some, and one crashed the whole app)
+ *  and renumbers the lines so every line still joins two real titles. */
+export function cleanTasteMap(data: TasteMapData): TasteMapData {
+  const nodes = Array.isArray(data?.nodes) ? data.nodes : [];
+  const edges = Array.isArray(data?.edges) ? data.edges : [];
+  if (nodes.every((n) => n?.title && typeof n.title.title === 'string')) return { ...data, nodes, edges };
+  const at = new Map<number, number>();
+  const kept: TasteMapData['nodes'] = [];
+  nodes.forEach((n, i) => { if (n?.title && typeof n.title.title === 'string') { at.set(i, kept.length); kept.push(n); } });
+  return { ...data, nodes: kept, edges: edges.filter((e) => at.has(e.a) && at.has(e.b)).map((e) => ({ ...e, a: at.get(e.a)!, b: at.get(e.b)! })) };
 }

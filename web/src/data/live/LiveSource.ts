@@ -1,6 +1,8 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { clearPersistedPages } from '../pages';
 import type { DownloadView } from '../../../../shared/downloads';
+import type { Galaxy, GalaxyNode } from '../../../../shared/galaxy/types';
 import { API, GUEST_HEADER, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
@@ -423,6 +425,12 @@ export class LiveSource implements CinemaSource {
   getGameDetail(league: string, id: string, market?: { odds?: boolean; prob?: boolean }): Promise<GameDetail> {
     return this.call(API.sportsGame, { query: { league, id, odds: market?.odds ? '1' : undefined, prob: market?.prob ? '1' : undefined } });
   }
+  getReplay(league: string, id: string): Promise<ReplayState> {
+    return this.call(API.sportsReplay, { query: { league, id } });
+  }
+  requestReplay(r: ReplayRequest): Promise<ReplayState> {
+    return this.call(API.sportsReplay, { method: 'POST', body: JSON.stringify(r) });
+  }
   getPlayerPage(league: string, id: string): Promise<PlayerPage> {
     return this.call(API.sportsPlayer, { query: { league, id } });
   }
@@ -639,6 +647,16 @@ export class LiveSource implements CinemaSource {
   }
   getTasteMap(): Promise<TasteMapData> {
     return this.call(API.tasteMap);
+  }
+  async getGalaxy(): Promise<Galaxy | null> {
+    // binary, cached a day by the browser and revalidated by ETag (one shared file, rebuilt weekly)
+    const res = await fetch(this.base + API.galaxy, { headers: this.session ? { [SESSION_HEADER]: this.session } : {} });
+    if (res.status !== 200) return null;
+    const { unpackGalaxy } = await import('../../../../shared/galaxy/pack');
+    return unpackGalaxy(new Uint8Array(await res.arrayBuffer()));
+  }
+  async getGalaxyNode(key: number): Promise<GalaxyNode | null> {
+    return this.call<GalaxyNode>(API.galaxyNode(key)).catch(() => null);
   }
   async setMyList(title: TitleSummary, on: boolean): Promise<void> {
     await this.call(API.myList, { method: 'POST', body: JSON.stringify({ titleId: title.id, on }) });

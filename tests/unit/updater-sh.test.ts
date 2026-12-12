@@ -48,6 +48,7 @@ case "$1" in
     case "$*" in
       *"config --services"*) printf 'app\\nupdater\\n'; exit 0 ;;
       *"build"*) exit "$(cat "$F/build" 2>/dev/null || echo 0)" ;;
+      *"setup apply"*) cat "$F/apply-out" 2>/dev/null; exit "$(cat "$F/apply" 2>/dev/null || echo 0)" ;;
       *) exit 0 ;;
     esac ;;
 esac
@@ -153,6 +154,39 @@ beforeEach(() => {
   gh = { latest: 'v1.1.0', repo: 200 };
   box = makeBox();
   return () => rmSync(box.root, { recursive: true, force: true });
+});
+
+describe('updater.sh: Usenet provider changed on Settings › Setup', () => {
+  const pass = 'p|a&s\\s$w0rd';
+  it('writes it into .env as typed (any character), runs the setup tool for AltMount, reports back', async () => {
+    writeFileSync(join(box.status, 'provider.env'), `USENET_HOST=news.new.example\nUSENET_PASS=${pass}\nUSENET_CONNECTIONS=30\nUSENET_REPLACED_HOST=news.old.example\nGITHUB_TOKEN=nope\n`);
+    await run('provider');
+    expect(existsSync(join(box.status, 'provider.env'))).toBe(false);
+    expect(envVal('USENET_HOST')).toBe('news.new.example');
+    expect(envVal('USENET_PASS')).toBe(pass);
+    expect(envVal('USENET_CONNECTIONS')).toBe('30');
+    expect(envVal('USENET_REPLACED_HOST')).toBe(''); // done: the next apply leaves the old provider alone
+    expect(envVal('GITHUB_TOKEN')).not.toBe('nope'); // only the provider lines are taken
+    expect(envFile().match(/^USENET_HOST=/gm)).toHaveLength(1);
+    expect(calls()).toMatch(/compose --profile setup run --rm -T setup apply --only altmount/);
+    expect(calls()).not.toContain(pass);
+    expect(JSON.parse(readFileSync(join(box.status, 'provider-result.json'), 'utf8'))).toMatchObject({ ok: true, detail: 'AltMount uses it now' });
+  });
+  it('AltMount refuses: says so on Settings, keeps the values for the next try', async () => {
+    fake('apply', '1');
+    fake('apply-out', 'altmount: ALTMOUNT_ADMIN_USER / ALTMOUNT_ADMIN_PASSWORD do not match the AltMount account\n');
+    writeFileSync(join(box.status, 'provider.env'), 'USENET_USER=me\n');
+    await run('provider');
+    expect(envVal('USENET_USER')).toBe('me');
+    const r = JSON.parse(readFileSync(join(box.status, 'provider-result.json'), 'utf8')) as { ok: boolean; detail: string };
+    expect(r.ok).toBe(false);
+    expect(r.detail).toMatch(/^AltMount didn't take it: .*do not match/);
+  });
+  it('nothing saved: does nothing', async () => {
+    await run('provider');
+    expect(calls()).not.toMatch(/setup apply/);
+    expect(existsSync(join(box.status, 'provider-result.json'))).toBe(false);
+  });
 });
 
 describe.skipIf(!hasWget)('updater.sh: Update now', () => {
@@ -277,6 +311,20 @@ describe.skipIf(!hasWget)('updater.sh: Update now', () => {
     expect(envVal('EVSIU_VERSION')).toBe('v1.0.0');
     expect(envVal('JELLYFIN_TAG')).toBe('1.0');
     expect(statusJson().last?.detail).toBe('rolled back: not healthy');
+  });
+
+  it('installed from a commit after the newest release: that release (same or older) never replaces it', async () => {
+    writeFileSync(join(box.home, '.env'), envFile().replace(/^EVSIU_VERSION=.*\n/m, ''));
+    git(box.bundle, '-c', 'advice.detachedHead=false', 'checkout', '-q', 'v1.1.0');
+    writeFileSync(join(box.bundle, 'NEWER'), 'x');
+    git(box.bundle, 'add', 'NEWER');
+    git(box.bundle, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'after v1.1.0');
+    const at = git(box.bundle, 'rev-parse', 'HEAD');
+    gh.latest = 'v1.1.0';
+    await run('now');
+    expect(git(box.bundle, 'rev-parse', 'HEAD')).toBe(at);
+    expect(calls()).not.toMatch(/pull|build/);
+    expect(statusJson()).toMatchObject({ current: 'v1.1.0', latest: 'v1.1.0' });
   });
 
   it('already on the newest: nothing to do', async () => {

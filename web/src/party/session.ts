@@ -2,7 +2,7 @@
 // Watch party across homes: the one party this browser is in, outliving players (the next episode stays in it) and
 // pages. The player attaches itself as the party's player; the chat panel and the Watch together panel read from here.
 import { API, type ConfigResponse } from '../../../shared/api';
-import { encodeInvite, PARTY, sameTitle, type PartyInvite, type PartyTitle } from '../../../shared/party';
+import { encodeInvite, ownerTag, PARTY, sameTitle, type PartyInvite, type PartyTitle } from '../../../shared/party';
 import { remove } from '../data/store';
 import { newRoomId, newRoomKey, newSenderId, partyCryptoAvailable, Sealer } from './crypto';
 import { PartyEngine, type ChatLine, type Member, type PartyEvent, type PartyPlayer, type PartyStatus } from './engine';
@@ -18,6 +18,8 @@ export interface PartyView {
   unread: number;
   /** this device is a remote for a TV (it plays nothing) */
   remote: boolean;
+  /** this device started the party (it can end it for everyone) */
+  host: boolean;
 }
 
 type Listener = (v: PartyView, e?: PartyEvent) => void;
@@ -30,6 +32,11 @@ const partyConfig = () =>
 /** the relay this server allows (its CSP lets the page reach only that one); null = parties across homes are off */
 export function partyRelay(): Promise<string | null> {
   return partyConfig().then((c) => c?.partyRelay ?? null);
+}
+/** the tag a party started by this profile on this server carries (shared/party.ts ownerTag) */
+export async function myOwnerTag(room: string, profileId: string): Promise<string> {
+  const c = await partyConfig();
+  return ownerTag(room, c?.serverName ?? '', profileId);
 }
 /** GIF search in the party chat is set up on this server */
 export function partyGifsOn(): Promise<boolean> {
@@ -56,17 +63,17 @@ const TAB_KEY = 'evsiu.party';
 /** how long after its player closes a party waits for the next one (the next episode, a TV's own player) before it ends here */
 const LEFT_AFTER_MS = 1500;
 const tab = {
-  get(): PartyInvite | null {
+  get(): (PartyInvite & { host?: boolean }) | null {
     try {
       const raw = globalThis.sessionStorage?.getItem(TAB_KEY);
-      return raw ? (JSON.parse(raw) as PartyInvite) : null;
+      return raw ? (JSON.parse(raw) as PartyInvite & { host?: boolean }) : null;
     } catch {
       return null;
     }
   },
-  set(inv: PartyInvite | null) {
+  set(inv: PartyInvite | null, host = false) {
     try {
-      if (inv) globalThis.sessionStorage?.setItem(TAB_KEY, JSON.stringify(inv));
+      if (inv) globalThis.sessionStorage?.setItem(TAB_KEY, JSON.stringify(host ? { ...inv, host: true } : inv));
       else globalThis.sessionStorage?.removeItem(TAB_KEY);
     } catch {
       /* storage unavailable: a reload leaves the party */
@@ -97,7 +104,7 @@ class PartyHub {
   private engine: PartyEngine | null = null;
   private player: PartyPlayer | null = null;
   private listeners = new Set<Listener>();
-  private view: PartyView = { invite: null, code: null, status: 'off', members: [], lines: [], waiting: [], unread: 0, remote: false };
+  private view: PartyView = { invite: null, code: null, status: 'off', members: [], lines: [], waiting: [], unread: 0, remote: false, host: false };
   chatOpen = false;
 
   get current(): PartyView {
@@ -112,18 +119,25 @@ class PartyHub {
     for (const l of [...this.listeners]) l(this.view, e);
   }
 
-  /** a new party for the title playing here (or, `remote`, for a TV this phone is about to send it to): returns the code */
-  async host(title: PartyTitle, name: string, o: { remote?: boolean } = {}): Promise<string> {
+  /** a new party for the title playing here (or, `remote`, for a TV this phone is about to send it to): returns the code.
+   *  `profileId` marks the invite as this profile's (opening your own link is then recognised: PartyJoin) */
+  async host(title: PartyTitle, name: string, o: { remote?: boolean; profileId?: string } = {}): Promise<string> {
     const relay = await partyRelay();
     if (!relay) throw new Error('Parties across homes aren’t set up on this server');
     if (!partyCryptoAvailable()) throw new Error('This screen cannot make secure random numbers, so it cannot start a party');
-    const invite: PartyInvite = { v: 1, r: relay, i: newRoomId(), k: newRoomKey(), t: title, h: name.slice(0, PARTY.nameMax), x: Date.now() + PARTY.inviteMs };
-    await this.join(invite, name, o);
+    const i = newRoomId();
+    const invite: PartyInvite = { v: 1, r: relay, i, k: newRoomKey(), t: title, h: name.slice(0, PARTY.nameMax), x: Date.now() + PARTY.inviteMs, ...(o.profileId ? { o: await myOwnerTag(i, o.profileId) } : {}) };
+    await this.join(invite, name, { remote: o.remote, host: true });
     return this.view.code!;
   }
 
+  /** this profile on this server started that party */
+  async isOwn(invite: PartyInvite, profileId: string): Promise<boolean> {
+    return !!invite.o && invite.o === (await myOwnerTag(invite.i, profileId));
+  }
+
   /** join (or rejoin) a party from its invite */
-  async join(invite: PartyInvite, name: string, o: { remote?: boolean } = {}): Promise<void> {
+  async join(invite: PartyInvite, name: string, o: { remote?: boolean; host?: boolean } = {}): Promise<void> {
     if (this.view.invite?.i === invite.i && this.engine && this.view.remote === !!o.remote) return;
     if (!partyCryptoAvailable()) throw new Error('This screen cannot make secure random numbers, so it cannot join a party');
     const relay = await partyRelay();
@@ -149,11 +163,14 @@ class PartyHub {
       connect: (url) => new WebSocket(url) as unknown as import('./engine').SocketLike,
       onEvent: (e) => this.onEvent(e),
       remote: !!o.remote,
+      host: !!o.host,
     });
     this.engine = engine;
-    tab.set(invite);
-    this.set({ invite, code: encodeInvite(invite), status: 'connecting', members: [...engine.members.values()], lines: [], waiting: [], unread: 0, remote: !!o.remote });
+    tab.set(invite, !!o.host);
+    this.set({ invite, code: encodeInvite(invite), status: 'connecting', members: [...engine.members.values()], lines: [], waiting: [], unread: 0, remote: !!o.remote, host: !!o.host });
     engine.start();
+    tabs.open();
+    wakeUp.on();
   }
 
   private onEvent(e: PartyEvent) {
@@ -168,6 +185,10 @@ class PartyHub {
       }
       case 'waiting':
         return this.set({ waiting: e.names }, e);
+      case 'ended':
+        // the host ended it: this device leaves too (the listeners hear why first)
+        this.set({}, e);
+        return this.leave();
       default:
         return this.set({}, e);
     }
@@ -218,26 +239,119 @@ class PartyHub {
   markRead() {
     if (this.view.unread) this.set({ unread: 0 });
   }
+  /** the host ends the party for everyone (anyone else just leaves) */
+  async end(): Promise<void> {
+    const e = this.engine;
+    if (e && this.view.host) await e.endForAll().catch(() => undefined);
+    this.leave();
+  }
+  /** another tab of this browser is in that party (it answers within a moment) */
+  otherTabIn(room: string): Promise<boolean> {
+    return tabs.ask(room);
+  }
+  /** that party moves to this tab: the other tab of this browser that is in it leaves */
+  takeFromOtherTab(room: string): void {
+    tabs.take(room);
+  }
+  /** this device came back to the page (woke, back online): the party checks its connection now */
+  wake(): void {
+    this.engine?.wake();
+  }
   leave(): void {
     this.engine?.stop();
     this.engine = null;
     tab.set(null);
+    wakeUp.off();
     try {
       globalThis.sessionStorage?.removeItem('party.pending');
     } catch {
       /* none */
     }
     if (this.view.remote) this.player = null; // (a real player stays attached: it may be about to host or join another)
-    this.set({ invite: null, code: null, status: 'off', members: [], lines: [], waiting: [], unread: 0, remote: false });
+    this.set({ invite: null, code: null, status: 'off', members: [], lines: [], waiting: [], unread: 0, remote: false, host: false });
   }
   /** after a reload: the party this browser was in, while its invite is valid */
   saved(): PartyInvite | null {
     const inv = tab.get();
-    if (inv && inv.x > Date.now()) return inv;
+    if (inv && inv.x > Date.now()) {
+      const { host: _h, ...rest } = inv;
+      return rest;
+    }
     if (inv) tab.set(null); // expired: nothing left behind
     return null;
   }
+  /** the saved party was started by this tab (a reload keeps the right to end it) */
+  savedHost(): boolean {
+    return !!tab.get()?.host;
+  }
 }
+
+/** the tabs of this browser tell each other which party they are in (BroadcastChannel: nothing is stored), so one person
+ *  opening the same party link in a second tab is told, instead of showing up twice in the party */
+const tabs = (() => {
+  let ch: BroadcastChannel | null = null;
+  // (a tab hears its own channels too: its own questions are not answered by itself)
+  const me = Math.random().toString(36).slice(2);
+  const channel = () => {
+    if (ch || typeof BroadcastChannel === 'undefined') return ch;
+    ch = new BroadcastChannel('evsiu-party');
+    ch.onmessage = (ev: MessageEvent<{ q?: 'who' | 'take'; a?: 'here'; i?: string; tab?: string }>) => {
+      const m = ev.data;
+      const mine = partyHub.current.invite?.i;
+      if (!m || !mine || m.i !== mine || m.tab === me) return;
+      if (m.q === 'who') ch?.postMessage({ a: 'here', i: mine });
+      if (m.q === 'take') partyHub.leave();
+    };
+    return ch;
+  };
+  return {
+    open: () => void channel(),
+    ask(room: string): Promise<boolean> {
+      const c = channel();
+      if (!c) return Promise.resolve(false);
+      return new Promise((res) => {
+        const probe = new BroadcastChannel('evsiu-party');
+        const done = (v: boolean) => {
+          clearTimeout(t);
+          probe.close();
+          res(v);
+        };
+        probe.onmessage = (ev: MessageEvent<{ a?: string; i?: string }>) => ev.data?.a === 'here' && ev.data.i === room && done(true);
+        const t = setTimeout(() => done(false), 250);
+        probe.postMessage({ q: 'who', i: room, tab: me });
+      });
+    },
+    take(room: string) {
+      const probe = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('evsiu-party');
+      probe?.postMessage({ q: 'take', i: room, tab: me });
+      probe?.close();
+    },
+  };
+})();
+
+/** a phone that slept or a laptop that changed networks: the party checks its connection the moment the page is back */
+const wakeUp = (() => {
+  let on = false;
+  const poke = () => {
+    if (globalThis.document?.visibilityState !== 'hidden') partyHub.wake();
+  };
+  return {
+    on() {
+      if (on || typeof window === 'undefined') return;
+      on = true;
+      window.addEventListener('online', poke);
+      window.addEventListener('pageshow', poke);
+      document.addEventListener('visibilitychange', poke);
+    },
+    off() {
+      if (!on || typeof window === 'undefined') return;
+      on = false;
+      window.removeEventListener('online', poke);
+      window.removeEventListener('pageshow', poke);
+      document.removeEventListener('visibilitychange', poke);
+    },
+  };
+})();
 
 export const partyHub = new PartyHub();
 // tests and support: the party as this page sees it

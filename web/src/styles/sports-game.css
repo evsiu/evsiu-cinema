@@ -32,7 +32,8 @@ html.layout-tv .game-page { --gm-fs: 1.5rem; --gm-sm: 1.1rem; --gm-gap: 2.2rem; 
 .gm-clockline.big { font-size: 2.2rem; line-height: 1.1; font-weight: 500; opacity: 1; }
 .gm-nets { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; }
 .gm-nets i { font-style: normal; font-size: .85rem; font-weight: 400; padding: .15rem .65rem; border-radius: 8px; background: rgba(255,255,255,.14); }
-.gm-bar .gp-rec { margin: 0; }
+.gm-bar .gp-rec, .gm-bar .gp-replay { margin: 0; }
+.gp-replay.busy { opacity: .82; }
 
 /* ---------- body ---------- */
 .gm-body { display: grid; gap: var(--gm-gap); padding: 0 var(--gutter); max-width: 1560px; margin: 0 auto; align-content: start; }

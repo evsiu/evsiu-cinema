@@ -26,7 +26,7 @@ EVERY_H=${UPDATE_EVERY_H:-6}
 HOUR=${UPDATE_HOUR:-4}
 WINDOW_H=${UPDATE_WINDOW_H:-4}
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-180}
-SKIP_SETUP=qbittorrent,sportarr,bazarr,cleanuparr,maintainerr
+SKIP_SETUP=qbittorrent,bazarr,cleanuparr,maintainerr
 ENVF=.env
 
 # a private repository: the GitHub key signs the release check, git and the registry; a public one needs none.
@@ -52,6 +52,37 @@ log() { echo "$(date '+%Y-%m-%d %H:%M') $*"; }
 envget() { grep -E "^$1=" "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
 envset() {
   if grep -qE "^$1=" "$ENVF"; then sed -i "s|^$1=.*$|$1=$2|" "$ENVF"; else echo "$1=$2" >> "$ENVF"; fi
+}
+
+# a value written as is (any character but a newline): passwords can hold | & \\ that a sed replacement would mangle
+envput() {
+  k=$1 v=$2 awk 'BEGIN { k = ENVIRON["k"]; v = ENVIRON["v"] } index($0, k "=") == 1 { if (!d) print k "=" v; d = 1; next } { print } END { if (!d) print k "=" v }' "$ENVF" > "$ENVF.new" \
+    && cat "$ENVF.new" > "$ENVF" && rm -f "$ENVF.new"
+}
+
+# Settings > Setup saved a Usenet provider change (provider.env, mode 600): into .env (so updates and installer
+# re-runs keep it), then the setup tool brings AltMount in line. The result goes back as provider-result.json.
+apply_provider() {
+  f=$STATUS_DIR/provider.env
+  [ -f "$f" ] || return 0
+  n=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    k=${line%%=*}
+    case $k in USENET_HOST|USENET_PORT|USENET_USER|USENET_PASS|USENET_CONNECTIONS|USENET_REPLACED_HOST) envput "$k" "${line#*=}"; n=$((n + 1)) ;; esac
+  done < "$f"
+  rm -f "$f"
+  [ "$n" -gt 0 ] || return 0
+  log "Usenet provider changed on Settings > Setup: updating AltMount"
+  if out=$(docker compose --profile setup run --rm -T setup apply --only altmount < /dev/null 2>&1); then
+    envput USENET_REPLACED_HOST ""
+    ok=true detail="AltMount uses it now"
+  else
+    ok=false
+    detail=$(printf '%s\n' "$out" | grep -iE 'altmount|error|refused' | tail -1 | tr -d '"\\' | cut -c1-140)
+    detail="AltMount didn't take it: ${detail:-see docker compose logs altmount}"
+  fi
+  printf '{"at":%s,"ok":%s,"detail":"%s"}\n' "$(($(date +%s) * 1000))" "$ok" "$detail" > "$STATUS_DIR/provider-result.json"
+  log "$detail"
 }
 
 verify() { # keyless Sigstore: the certificate must name this repo's docker.yml at a v* tag
@@ -213,9 +244,13 @@ install() { # install TAG
   # 3. switch (app + every service to the versions this release lists), then make sure it all came up
   envset EVSIU_IMAGE "$ref"; envset EVSIU_VERSION "$tag"
   sync_tags "$EVSIU_BUNDLE/deploy/.env.example"
+  # a service a release adds (Sportarr, Dec 2026) needs its config folder owned by the stack's user before its first start
+  docker compose --profile setup run --rm -T --entrypoint sh setup -c 'for d in sportarr; do [ -d "/appdata/$d" ] || { mkdir -p "/appdata/$d" && chown "$PUID:$PGID" "/appdata/$d"; }; done' > /dev/null 2>&1 || true
   up_stack
   if healthy && stack_ok; then
     docker compose --profile setup run --rm setup apply --skip "$SKIP_SETUP" > /dev/null 2>&1 || true
+    # setup can write a key the app reads (SPORTARR_API_KEY on the first update with Sportarr): no-op when nothing changed
+    docker compose up -d app > /dev/null 2>&1 || true
     log "now on $tag"
     status "$tag" "$tag" true "$cur" "$tag" ""
     recreate_self
@@ -251,6 +286,12 @@ rollback() {
 check() { # check [force]
   load_token
   cur=$(envget EVSIU_VERSION)
+  # installed from a commit, not a release (EVSIU_VERSION unset): it counts as the release it was built on
+  # (v1.2.3-4-gabc → v1.2.3), so only a newer release replaces it, never the same or an older one
+  if [ -z "$cur" ]; then
+    cur=$(git -C "${EVSIU_BUNDLE:-../..}" describe --tags --match 'v[0-9]*' 2>/dev/null || true)
+    cur=${cur%%-*}
+  fi
   tag=$(latest_tag)
   if [ -z "$tag" ]; then
     # say why on Settings > Setup when it is something the owner can fix; a busy or unreachable GitHub just waits
@@ -287,6 +328,7 @@ case ${1:-loop} in
   rollback) rollback ;;
   now) command -v git > /dev/null || apk add -q --no-cache git; check force ;;
   check) command -v git > /dev/null || apk add -q --no-cache git; check ;;
+  provider) apply_provider ;;
   loop)
     command -v git > /dev/null || apk add -q --no-cache git > /dev/null
     last=0
@@ -309,10 +351,11 @@ case ${1:-loop} in
           check force || true
           last=$(date +%s)
         fi
+        apply_provider || true
         sleep "${TICK_S:-60}"; i=$((i + 1))
         if [ "$(md5sum < "$0" 2>/dev/null)" != "$self" ]; then log "updater changed: restarting it"; exec /bin/sh "$0" loop; fi
       done
     done
     ;;
-  *) echo "usage: updater.sh [loop|now|check|rollback|verify REF]" >&2; exit 2 ;;
+  *) echo "usage: updater.sh [loop|now|check|provider|rollback|verify REF]" >&2; exit 2 ;;
 esac

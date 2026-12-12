@@ -9,6 +9,8 @@ export interface Library {
   type: 'movies' | 'tvshows';
   paths: string[];
   profile: LibraryProfile;
+  /** names come from the files only (Sportarr writes the names and NFOs): internet lookups renamed "Formula 1" to "Formula 1: Drive to Survive" */
+  localOnly?: boolean;
 }
 
 export interface JellyfinUser {
@@ -100,7 +102,7 @@ export const DEFAULTS: Desired = {
       { name: 'Shows', type: 'tvshows', paths: ['/mnt/media/tv'], profile: 'ondemand' },
       { name: 'Movies · Best quality', type: 'movies', paths: ['/mnt/media/movies-4k'], profile: 'ondemand' },
       { name: 'Shows · Best quality', type: 'tvshows', paths: ['/mnt/media/tv-4k'], profile: 'ondemand' },
-      { name: 'Sports', type: 'tvshows', paths: ['/mnt/media/sports'], profile: 'ondemand' },
+      { name: 'Sports', type: 'tvshows', paths: ['/mnt/media/sports'], profile: 'ondemand', localOnly: true },
       { name: 'Kept movies', type: 'movies', paths: ['/mnt/media/keep/movies'], profile: 'keep' },
       { name: 'Kept shows', type: 'tvshows', paths: ['/mnt/media/keep/tv'], profile: 'keep' },
       { name: 'Recordings', type: 'tvshows', paths: ['/mnt/media/recordings'], profile: 'keep' },

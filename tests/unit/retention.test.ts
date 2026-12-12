@@ -36,6 +36,49 @@ describe('evict -> re-request -> resumes at the saved position', () => {
     expect(resumable(saved)).toBe(true);
   });
 
+  it('a stored film copy below 2160p, or one gone from the provider, is never pushed back blind: the 4K-first search runs (Avatar Aang, 12 Dec)', async () => {
+    const pushes: string[] = [];
+    const fetchImpl = (async (url: string, init?: { method?: string; body?: string }) => {
+      const u = new URL(url);
+      const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
+      if (u.pathname === '/api/v3/blocklist') return ok({ records: [] });
+      if (u.pathname === '/api/v3/history/movie') return ok([]);
+      if (u.pathname === '/api/v3/history') return ok({ records: [] });
+      if (u.pathname === '/api/v3/release/push') { pushes.push(String(init?.body ?? '')); return ok([{ title: 'x', approved: true, rejected: false }]); }
+      return new Response('?', { status: 404 });
+    }) as unknown as typeof fetch;
+    const cfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const req = { kind: 'radarr' as const, app: 'radarr', e: { url: 'http://r', apiKey: 'K' }, itemId: 11, label: 'Avatar Aang (2026)', ledgerScope: 'tmdb:980431' };
+    const localNzb = { urlFor: async (t: string) => `http://bff/api/hooks/nzb/${t}.nzb`, xml: async () => '<nzb/>' };
+    // 1080p stored copy: not pushed, the search runs
+    const l1 = new ReleaseLedger({ enabled: true, goodMs: 120 * 86_400_000, badMs: 10 * 86_400_000, max: 3000 } as never);
+    l1.markGood('radarr', 'tmdb:980431', 'movie', 'Avatar.Aang.The.Last.Airbender.2026.1080p.BluRay.DD+7.1.x264-playHD', { src: 'verify', verified: true });
+    const pf1 = new ReleasePrefilter(cfg, { fetchImpl, memory: new DeadReleaseMemory(cfg), ledger: l1, localNzb });
+    expect(await pf1.knownLocal('radarr', 'tmdb:980431')).toBeNull();
+    const o1 = await pf1.searchAndGrab(req);
+    expect(o1.via).not.toBe('ledger-push');
+    expect(pushes).toHaveLength(0);
+    // a 4K stored copy, 34 days old, that the provider check calls dead: not pushed, marked bad on the ledger
+    let t = Date.now();
+    const l2 = new ReleaseLedger({ enabled: true, goodMs: 120 * 86_400_000, badMs: 10 * 86_400_000, max: 3000 } as never, undefined, () => t);
+    l2.markGood('radarr', 'tmdb:980431', 'movie', 'Avatar.Aang.The.Last.Airbender.2026.2160p.WEB-DL-Kitsune', { src: 'verify', verified: true, at: t - 34 * 86_400_000 });
+    const checked: string[] = [];
+    const triage = { enabled: true, triageOne: async (c: { title: string; xml?: string }) => { checked.push(`${c.title}|${c.xml ? 'local' : 'url'}`); return { sig: 'x', verdict: 'dead', reason: '8/8 sampled articles of the main video are missing', ms: 1, cached: false, sampled: 8, missing: 8, errors: 0 }; } };
+    const pf2 = new ReleasePrefilter(cfg, { fetchImpl, memory: new DeadReleaseMemory(cfg), ledger: l2, localNzb, triage: triage as never, now: () => t });
+    const o2 = await pf2.searchAndGrab(req);
+    expect(o2.via).not.toBe('ledger-push');
+    expect(pushes).toHaveLength(0);
+    expect(checked).toEqual(['Avatar.Aang.The.Last.Airbender.2026.2160p.WEB-DL-Kitsune|local']);
+    expect(l2.goodFor('radarr', 'tmdb:980431', 'movie')).toBeUndefined();
+    // a fresh 4K stored copy (imported an hour ago) is pushed back with no check at all
+    t += 1;
+    l2.markGood('radarr', 'tmdb:1', 'movie', 'Film.2026.2160p.WEB-DL-GRP', { src: 'verify', verified: true, at: t - 3_600_000 });
+    checked.length = 0;
+    const o3 = await pf2.searchAndGrab({ ...req, ledgerScope: 'tmdb:1', itemId: 12, label: 'Film (2026)' });
+    expect(o3).toMatchObject({ handled: true, via: 'ledger-push' });
+    expect(checked).toHaveLength(0);
+  });
+
   it('re-requesting it pushes the known-good release straight back (no search), so it is Ready fast; the ledger row resumes there', async () => {
     const calls: { method: string; path: string }[] = [];
     const fetchImpl = (async (url: string, init?: { method?: string }) => {
@@ -43,14 +86,14 @@ describe('evict -> re-request -> resumes at the saved position', () => {
       calls.push({ method: init?.method ?? 'GET', path: u.pathname });
       const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
       if (u.pathname === '/api/v3/blocklist') return ok({ records: [] });
-      if (u.pathname === '/api/v3/history/movie') return ok([{ id: 1, eventType: 'grabbed', movieId: 11, sourceTitle: 'Quiet.Harbor.2025.1080p-NTb', data: { downloadUrl: 'https://nzb/get?apikey=S', publishedDate: '2026-11-04T00:00:00Z' } }]);
+      if (u.pathname === '/api/v3/history/movie') return ok([{ id: 1, eventType: 'grabbed', movieId: 11, sourceTitle: 'Quiet.Harbor.2025.2160p.WEB-DL-NTb', data: { downloadUrl: 'https://nzb/get?apikey=S', publishedDate: '2026-11-04T00:00:00Z' } }]);
       if (u.pathname === '/api/v3/history') return ok({ records: [] });
       if (u.pathname === '/api/v3/release/push') return ok([{ title: 'x', approved: true, rejected: false }]);
       return new Response('?', { status: 404 });
     }) as unknown as typeof fetch;
     const cfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
     const ledger = new ReleaseLedger({ enabled: true, ttlMs: 90 * 86_400_000, maxItems: 5000 } as never);
-    ledger.markGood('radarr', 'tmdb:7', 'movie', 'Quiet.Harbor.2025.1080p-NTb', { src: 'verify', verified: true });
+    ledger.markGood('radarr', 'tmdb:7', 'movie', 'Quiet.Harbor.2025.2160p.WEB-DL-NTb', { src: 'verify', verified: true });
     const pf = new ReleasePrefilter(cfg, { fetchImpl, memory: new DeadReleaseMemory(cfg), ledger });
     const out = await pf.searchAndGrab({ kind: 'radarr', app: 'radarr', e: { url: 'http://r', apiKey: 'K' }, itemId: 11, label: 'Quiet Harbor (2025)', ledgerScope: 'tmdb:7' });
     expect(out).toMatchObject({ handled: true, via: 'ledger-push' });

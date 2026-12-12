@@ -105,6 +105,8 @@ export interface TriageCandidate {
   publishDate?: string;
   group?: string;
   indexer?: string;
+  /** the NZB document itself, when it is stored here (local-nzb.ts): no indexer fetch, no indexer budget */
+  xml?: string;
 }
 
 export interface TriageResult {
@@ -485,21 +487,30 @@ export class ReleaseTriage {
   }
 
   private async inner(c: TriageCandidate, consumer: 'user' | 'resolve' | 'canary' | 'heal', out: (v: TriageVerdict, r: string, x?: Partial<TriageResult>) => TriageResult, capAt: number): Promise<TriageResult> {
-    if (!c.downloadUrl) return out('unknown', 'no NZB download URL on this candidate');
+    if (!c.downloadUrl && !c.xml) return out('unknown', 'no NZB download URL on this candidate');
     if (!(await this.providerUp())) return out('unknown', 'usenet provider unreachable: not triaged');
-    const b = this.d.budget ?? sharedIndexerBudget();
-    if (!b.take(consumer).ok) {
-      this.counters.budgetDenied++;
-      return out('unknown', `indexer budget refused the NZB fetch (${consumer})`);
-    }
     let nzb: Nzb;
-    try {
-      this.counters.nzbFetches++;
-      const xml = await fetchText({ fetchImpl: this.d.fetchImpl ?? fetch, prowlarr: this.d.prowlarr }, c.downloadUrl, Math.min(this.cfg.perCandidateMs, 15_000));
-      nzb = parseNzb(xml);
-      this.keepNzb(c.sig, xml);
-    } catch (e) {
-      return out('unknown', `NZB unobtainable: ${String((e as Error).message).slice(0, 80)}`);
+    if (c.xml) {
+      // stored here: no indexer asked, nothing taken from the indexer budget
+      try {
+        nzb = parseNzb(c.xml);
+      } catch (e) {
+        return out('unknown', `stored NZB unreadable: ${String((e as Error).message).slice(0, 80)}`);
+      }
+    } else {
+      const b = this.d.budget ?? sharedIndexerBudget();
+      if (!b.take(consumer).ok) {
+        this.counters.budgetDenied++;
+        return out('unknown', `indexer budget refused the NZB fetch (${consumer})`);
+      }
+      try {
+        this.counters.nzbFetches++;
+        const xml = await fetchText({ fetchImpl: this.d.fetchImpl ?? fetch, prowlarr: this.d.prowlarr }, c.downloadUrl!, Math.min(this.cfg.perCandidateMs, 15_000));
+        nzb = parseNzb(xml);
+        this.keepNzb(c.sig, xml);
+      } catch (e) {
+        return out('unknown', `NZB unobtainable: ${String((e as Error).message).slice(0, 80)}`);
+      }
     }
     const sample = sampleNzb(nzb, { maxIds: this.cfg.maxIdsPerRelease, rand: this.d.rand, rejectArchives: this.cfg.rejectArchives });
     if (sample.preVerdict) return out('dead', sample.preVerdict.reason);

@@ -1,4 +1,5 @@
 import { toggleMyList, useListed } from '../data/myList';
+import { hueVars, useArtHue, usePageHue } from '../fx/titleHue';
 import { leavesPhrase } from '../../../shared/janitor-policy';
 import { ArtWash } from '../components/ArtWash';
 import { useEffect, useRef, useState } from 'react';
@@ -162,6 +163,9 @@ function TitlePeek({ t }: { t: TitleSummary }) {
 }
 
 function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
+  // hints of colour: the title's hue lights the glow behind it, the glass rims and the top bar underline (fx/titleHue)
+  const hue = useArtHue(t.backdrop);
+  usePageHue(hue);
   const nav = useNavigate();
   const { source, toast, profile, settings, bump } = useApp();
   const [sheet, setSheet] = useState(false);
@@ -323,13 +327,14 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const popularOn = (t.providers ?? []).map((id) => ({ id, label: serviceById(id)?.label ?? id, rank: t.official?.[id] }));
   return (
     <DlProvider t={t} enabled={canDownload} season={seasonShown}>
-    <div className={`page title-page${enter ? '' : ' no-enter'}`} data-testid="title-page" data-title-id={t.id}>
+    <div className={`page title-page${enter ? '' : ' no-enter'}${hue != null ? ' hue-on' : ''}`} style={hueVars(hue)} data-testid="title-page" data-title-id={t.id}>
       <div className="title-backdrop" aria-hidden="true" ref={backdropRef}>
         <Art image={t.backdrop} eager fb="backdrop" under={peekedBackdrop.get(t.id) ? shownArt.get(peekedBackdrop.get(t.id)!) : undefined} />
         {pvStarted && <TrailerPreview key={t.id} t={t} active={pvOn} sound={pvSound.sound} volume={pvSound.volume} onSoundBlocked={pvSound.onBlocked} onPlaying={setPvPlaying} className="title-preview" testId="title-preview" />}
         <ArtWash image={t.backdrop} />
         <div className="scrim-left" />
         <div className="scrim-bottom" />
+        <div className={`hue-glow${hue != null ? ' on' : ''}`} />
       </div>
       <section className="title-hero" data-row="" data-top="" ref={heroRef}>
         {t.logo ? (
@@ -663,6 +668,7 @@ function TitleSection({ title, id, children }: { title: string; id: string; chil
 }
 
 function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; setSeason: (n: number) => void }) {
+  const hue = useArtHue(t.backdrop); // episode progress in the show's own hue (cached: the page above already read it)
   const nav = useNavigate();
   const { toast } = useApp();
   const s = t.seasons!.find((x) => x.number === season) ?? t.seasons![0];
@@ -696,7 +702,7 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
                 {ecta.kind === 'resume' && (
                   <>
                     <span className="pw-chip" data-testid={`episode-wheel-${e.season}-${e.number}`}><PlayWheel cta={ecta} /></span>
-                    <ProgressBar value={e.user!.progress!} className="on-art" />
+                    <ProgressBar value={e.user!.progress!} className="on-art" hue={hue} />
                   </>
                 )}
               </div>

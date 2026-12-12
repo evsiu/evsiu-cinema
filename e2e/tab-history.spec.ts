@@ -60,7 +60,7 @@ test('opening a page from a tab still pushes, and Back returns to that tab', asy
   await expect(page).toHaveURL(/\/$/);
 });
 
-test('an old /live/<view> link opens that view at /live, and My List Map has no address of its own', async ({ page }) => {
+test('an old /live/<view> link opens that view at /live, and Map is its own top tab', async ({ page }) => {
   await signIn(page);
   // a scrolled Guide visit first: the old link must open its own view at the top, not the remembered Guide position
   await page.goto('/live');
@@ -74,8 +74,8 @@ test('an old /live/<view> link opens that view at /live, and My List Map has no 
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await page.getByTestId('tab-mylist').click();
   const d = await depth(page);
-  await page.getByTestId('mylist-view-map').click();
-  await expect(page.getByTestId('mylist-view-map')).toHaveClass(/\bon\b/);
-  await expect(page).toHaveURL(/\/mylist$/);
+  // Map is a top tab (12 Dec): a tab hop, so it replaces rather than stacking Back
+  await page.getByTestId('tab-map').first().click();
+  await expect(page).toHaveURL(/\/map$/);
   expect(await depth(page)).toBe(d);
 });

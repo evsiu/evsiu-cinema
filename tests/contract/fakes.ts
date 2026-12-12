@@ -684,6 +684,46 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     if (req.headers.authorization !== 'Bearer tmdb-test-token') return reply.code(401).send({ success: false });
     return { logos: [{ file_path: `/logo${req.params.id}.png`, iso_639_1: 'en', vote_count: 3, width: 800 }, { file_path: `/ja${req.params.id}.png`, iso_639_1: 'ja', vote_count: 9, width: 900 }] };
   });
+  // TMDB v3 itself (TMDB_READ_TOKEN set): the same fixtures in TMDB's own names, so an install that reads its shared lists from TMDB sees
+  // exactly the lists the Seerr fakes serve (shared-rows tests compare the two paths)
+  const tmdbAuth = (req: { headers: Record<string, unknown> }) => req.headers.authorization === 'Bearer tmdb-test-token';
+  const snake = (r: Record<string, unknown>) => ({
+    id: r.id, media_type: r.mediaType, title: r.title, name: r.name, original_title: r.originalTitle, original_name: r.originalName, release_date: r.releaseDate, first_air_date: r.firstAirDate,
+    poster_path: r.posterPath ?? null, backdrop_path: r.backdropPath ?? null, genre_ids: r.genreIds ?? [], popularity: r.popularity ?? 0, vote_average: r.voteAverage ?? 0, vote_count: r.voteCount ?? 0,
+    original_language: r.originalLanguage, overview: r.overview ?? '', adult: false, origin_country: r.originCountry, profile_path: r.profilePath ?? null, known_for_department: r.knownForDepartment,
+  });
+  const tmdbPage = (p: { page?: number; totalPages?: number; totalResults?: number; results?: unknown[] }) => ({ page: p.page ?? 1, total_pages: p.totalPages ?? 1, total_results: p.totalResults ?? (p.results?.length ?? 0), results: (p.results ?? []).map((r) => snake(r as Record<string, unknown>)) });
+  se.get<{ Querystring: Record<string, string> }>('/3/trending/all/day', async (req, reply) => {
+    if (!tmdbAuth(req)) return reply.code(401).send({ success: false });
+    if (Number(req.query.page ?? 1) > 1) return { page: Number(req.query.page), total_pages: 1, total_results: 0, results: [] };
+    const t = f('trending') as { results: unknown[] };
+    return tmdbPage({ ...t, results: [...t.results, ...CERT_FIXTURES.map(certListItem)] });
+  });
+  se.get<{ Params: { kind: string }; Querystring: Record<string, string> }>('/3/discover/:kind', async (req, reply) => {
+    if (!tmdbAuth(req)) return reply.code(401).send({ success: false });
+    const q = req.query;
+    const kind = req.params.kind === 'tv' ? 'tv' : 'movie';
+    // TMDB's names back to the Seerr fake's (one pool for both paths)
+    const sq: Record<string, string> = {};
+    const names: Record<string, string> = { with_watch_providers: 'watchProviders', with_genres: 'genre', with_keywords: 'keywords', 'primary_release_date.gte': 'primaryReleaseDateGte', 'first_air_date.gte': 'firstAirDateGte', page: 'page', sort_by: 'sortBy', 'vote_count.gte': 'voteCountGte' };
+    for (const [k, v] of Object.entries(q)) if (names[k]) sq[names[k]] = v;
+    if (opts.seerrDiscover && sq.keywords) return tmdbPage((await opts.seerrDiscover(kind, sq)) as never);
+    return tmdbPage((pooled(sq) ? fakeDiscover(kind, sq) : f(kind === 'movie' ? 'discover-movies' : 'discover-tv')) as never);
+  });
+  se.get<{ Params: { kind: string } }>('/3/watch/providers/:kind', async (req, reply) => {
+    if (!tmdbAuth(req)) return reply.code(401).send({ success: false });
+    const list = req.params.kind === 'tv' ? FAKE_PROVIDERS.filter((p) => p.id !== 77) : FAKE_PROVIDERS;
+    return { results: list.map((p) => ({ provider_id: p.id, provider_name: p.name, logo_path: p.logoPath, display_priority: p.displayPriority })) };
+  });
+  se.get<{ Params: { kind: string }; Querystring: { query: string; page?: string } }>('/3/search/:kind', async (req, reply) => {
+    if (!tmdbAuth(req)) return reply.code(401).send({ success: false });
+    if (req.params.kind === 'keyword' || req.params.kind === 'company') {
+      const id = req.params.kind === 'keyword' ? opts.seerrKeywords?.[req.query.query.toLowerCase()] : undefined;
+      return { page: 1, total_pages: 1, total_results: id ? 1 : 0, results: id ? [{ id, name: req.query.query.toLowerCase() }] : [] };
+    }
+    const r = (opts.seerrSearch ? await opts.seerrSearch(req.query.query, Number(req.query.page ?? 1)) : fakeChartSearch(req.query.query) ?? (/hana/i.test(req.query.query) ? f('search-person') : f('search'))) as never;
+    return tmdbPage(r);
+  });
   se.get('/api/v1/discover/trending', async () => {
     const t = f('trending') as { results: unknown[] };
     // trending carries no certification either: adult animation / anime trend next to family titles

@@ -142,7 +142,10 @@ The "Notes" block lists the manual items of phase 7. Rollback per service: each 
   *Sync App Indexers* → they appear in all five apps. `evsiu-setup apply` then sets Minimum Seeders 3 on every torrent
   indexer (it never lowers a higher value you set).
 - **Servarr logins** (Radarr ×2, Sonarr ×2, Prowlarr, Sportarr): open each once from the LAN and create the Forms login.
-- **Sportarr**: Leagues → follow your teams/leagues.
+- **Sportarr**: nothing to follow by hand for replays: a finished game's **Watch replay** adds its league to Sportarr with nothing
+  monitored and fetches only that game (server/src/sports/replay.ts). It needs the AltMount download client with a `sports` category,
+  the Jellyfin connection, Media Management → rename events on, the Kodi metadata (NFO) on, and Jellyfin's Sports library with no
+  online metadata fetchers (otherwise "Formula 1" becomes "Drive to Survive"). Follow leagues in Sportarr only to record every game.
 - **FastChannels** (`http://<LXC_IP>:5523/admin/`): set the server URL, enable sources, build a feed; put the M3U
   and XMLTV URLs into `.env` (`FAST_M3U_URL`, `XMLTV_URL`) and re-run `setup apply`.
 - **Bazarr**: OpenSubtitles.com credentials into `.env`, re-run `setup apply` (or leave Podnapisi only).

@@ -3,7 +3,7 @@
   "info": {
     "title": "Sportarr API (derived from source)",
     "version": "4.1.10",
-    "x-derived-from": "Sportarr/Sportarr@66bbf9799a9bac170663247a5397cac6bc5eb9e4 (v4.1.10): docs/APPLICATION_API.md; src/Endpoints/{SystemStatusEndpoints,RootFolderAndNotificationEndpoints,DownloadClientEndpoints}.cs; src/Sportarr.Data/Models/{Download,Settings}.cs. JSON is camelCase (Startup/ServiceCollectionExtensions.cs ConfigureHttpJsonOptions); enums are numbers (no JsonStringEnumConverter on DownloadClientType)."
+    "x-derived-from": "Sportarr/Sportarr@66bbf9799a9bac170663247a5397cac6bc5eb9e4 (v4.1.10): docs/APPLICATION_API.md; src/Endpoints/{SystemStatusEndpoints,RootFolderAndNotificationEndpoints,DownloadClientEndpoints}.cs; src/Sportarr.Data/Models/{Download,Settings}.cs. JSON is camelCase (Startup/ServiceCollectionExtensions.cs ConfigureHttpJsonOptions); enums are numbers (no JsonStringEnumConverter on DownloadClientType). Settings (mediaManagementSettings.renameEvents) and metadata providers (Kodi NFO) from a live 4.1.13 instance, 11 Dec 2026."
   },
   "paths": {
     "/api/system/status": {
@@ -224,6 +224,87 @@
           }
         }
       }
+    },
+    "/api/settings": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Settings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/metadata": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MetadataProvider"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/metadata/{id}": {
+      "put": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetadataProvider"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -428,6 +509,34 @@
           "lastNotificationAt": {
             "type": "string",
             "nullable": true
+          }
+        }
+      },
+      "Settings": {
+        "type": "object",
+        "properties": {
+          "mediaManagementSettings": {
+            "description": "JSON text in 4.1.x (or an object)"
+          },
+          "downloadMonitorPollSeconds": {
+            "type": "integer"
+          }
+        }
+      },
+      "MetadataProvider": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
           }
         }
       }

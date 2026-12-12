@@ -16,12 +16,15 @@ python3 - <<'PY'
 import json, os, re, subprocess, urllib.request, urllib.error
 mode, state_path, appdata = os.environ["MODE"], os.environ["STATE"], os.environ["APPDATA"]
 state = json.load(open(state_path)) if os.path.exists(state_path) else {"clients": [], "indexers": [], "apps": []}
+def xml(app):
+    # our custom apps keep config in appdata/<app>; a TrueNAS catalog app (Sportarr) in its ix volume
+    for f in (f"{appdata}/{app}/config.xml", f"/mnt/.ix-apps/app_mounts/{app}/storage_entry/config.xml", f"/mnt/.ix-apps/app_mounts/{app}/config/config.xml"):
+        if os.path.exists(f): return open(f).read()
+    return ""
 def key(app):
-    try: return re.search(r"<ApiKey>(.*)</ApiKey>", open(f"{appdata}/{app}/config.xml").read()).group(1)
-    except Exception: return None
+    m = re.search(r"<ApiKey>(.*)</ApiKey>", xml(app)); return m.group(1) if m else None
 def port(app, default):
-    try: return re.search(r"<Port>(\d+)</Port>", open(f"{appdata}/{app}/config.xml").read()).group(1)
-    except Exception: return str(default)
+    m = re.search(r"<Port>(\d+)</Port>", xml(app)); return m.group(1) if m else str(default)
 def call(base, k, method, path, body=None):
     req = urllib.request.Request(base + path, method=method, headers={"X-Api-Key": k, "Content-Type": "application/json"},
                                  data=json.dumps(body).encode() if body is not None else None)
@@ -32,25 +35,30 @@ def call(base, k, method, path, body=None):
     except Exception: return 0, None
 def say(s): print(("  " if mode == "dry" else "  ") + s)
 print(f"mode: {mode}\n")
-ARRS = [("sonarr", 8989, "v3"), ("radarr", 7878, "v3"), ("sportarr", 1867, "v3")]
-for app, dp, v in ARRS:
+ARRS = [("sonarr", 8989, "/api/v3"), ("radarr", 7878, "/api/v3"), ("sportarr", 1867, "/api")]
+# Sportarr's own API: `type` (DownloadClientType: 0-4 torrent clients, 5 Sabnzbd, 6 NzbGet, 9 NZBdav, ...) and `enabled`, no `protocol`
+SPORTARR_USENET = {5, 6, 8, 9, 11, 14}
+def proto(app, c): return c.get("protocol") if app != "sportarr" else ("usenet" if c.get("type") in SPORTARR_USENET else "torrent")
+def on(app, c): return c.get("enabled" if app == "sportarr" else "enable")
+def set_on(app, c, v): c["enabled" if app == "sportarr" else "enable"] = v
+for app, dp, api in ARRS:
     k = key(app)
     if not k: continue
     base = f"http://127.0.0.1:{port(app, dp)}"
-    st, clients = call(base, k, "GET", f"/api/{v}/downloadclient")
+    st, clients = call(base, k, "GET", f"{api}/downloadclient")
     if st != 200: say(f"{app}: not answering ({st}) — skipped"); continue
-    torrent = [c for c in clients if c.get("protocol") == "torrent"]
-    usenet_on = [c for c in clients if c.get("protocol") == "usenet" and c.get("enable")]
+    torrent = [c for c in clients if proto(app, c) == "torrent"]
+    usenet_on = [c for c in clients if proto(app, c) == "usenet" and on(app, c)]
     if mode != "undo" and not usenet_on:
         say(f"{app}: NO enabled Usenet download client — refusing to disable torrents here"); continue
     for c in torrent:
         want = (mode == "undo" and c["id"] in [x["id"] for x in state["clients"] if x["app"] == app])
         if mode == "undo":
             if want:
-                c["enable"] = True; call(base, k, "PUT", f"/api/{v}/downloadclient/{c['id']}", c); say(f"{app}: re-enabled {c['name']}")
-        elif c.get("enable"):
+                set_on(app, c, True); call(base, k, "PUT", f"{api}/downloadclient/{c['id']}", c); say(f"{app}: re-enabled {c['name']}")
+        elif on(app, c):
             if mode == "apply":
-                c["enable"] = False; call(base, k, "PUT", f"/api/{v}/downloadclient/{c['id']}", c)
+                set_on(app, c, False); call(base, k, "PUT", f"{api}/downloadclient/{c['id']}", c)
                 state["clients"].append({"app": app, "id": c["id"]})
             say(f"{app}: {'disabled' if mode=='apply' else 'would disable'} torrent client {c['name']}")
 pk = key("prowlarr")

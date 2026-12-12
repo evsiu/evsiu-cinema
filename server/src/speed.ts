@@ -111,7 +111,7 @@ export class Snapshots<T> {
   misses = 0;
   constructor(
     private build: (key: string) => Promise<SnapshotValue<T>>,
-    private o: { freshMs: number; maxStaleMs: number; retryMs?: number; retries?: number; maxEntries?: number; now?: () => number } = { freshMs: 15_000, maxStaleMs: 15 * 60_000 },
+    private o: { freshMs: number; maxStaleMs: number; retryMs?: number; retries?: number; maxEntries?: number; now?: () => number; /** a snapshot built in an earlier clock window (every windowMs since 1970, UTC) is rebuilt before it is served: shared pages built from hourly lists show the current hour's lists on every server */ windowMs?: number } = { freshMs: 15_000, maxStaleMs: 15 * 60_000 },
   ) {}
 
   private get now() {
@@ -122,6 +122,12 @@ export class Snapshots<T> {
   async get(key: string): Promise<SnapshotValue<T> & { from: 'fresh' | 'stale' | 'built' }> {
     const e = this.store.get(key);
     const age = e ? this.now() - e.at : Infinity;
+    const w = this.o.windowMs;
+    if (e && w && Math.floor(e.at / w) !== Math.floor(this.now() / w)) {
+      // last window's page: never served as this window's (a failed rebuild still answers with it rather than nothing)
+      this.misses++;
+      return { ...(await this.refresh(key).catch(() => e.v)), from: 'built' };
+    }
     if (e && age < this.o.freshMs && !e.v.partial) {
       this.hits++;
       return { ...e.v, from: 'fresh' };
@@ -147,12 +153,14 @@ export class Snapshots<T> {
     if (running) return running;
     const gen = (this.gens.get(key) ?? 0) + 1;
     this.gens.set(key, gen);
+    // stamped with when the build STARTED: a build that began in the last seconds of a window read that window's lists
+    const started = this.now();
     const p = this.build(key)
       .then((v) => {
         // an invalidation while building: this result may already be outdated — keep it only if nothing newer exists
         if (this.gens.get(key) === gen) {
           if (this.store.size >= (this.o.maxEntries ?? 500) && !this.store.has(key)) this.store.delete(this.store.keys().next().value as string);
-          this.store.set(key, { v, at: this.now(), gen });
+          this.store.set(key, { v, at: started, gen });
           if (v.partial) this.scheduleRetry(key);
           else this.retriesLeft.delete(key);
         }

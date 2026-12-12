@@ -189,6 +189,15 @@ services:
     volumes: ["${EVSIU_DATA}/config/sonarr-4k:/config", *media, *remote]
     ports: ["8990:8989"]
 
+  # sports replays: the app's Watch replay asks Sportarr for one finished game, which AltMount streams like any title
+  sportarr:
+    <<: *arr
+    image: sportarr/sportarr:${SPORTARR_TAG:?run ./install.sh}
+    container_name: sportarr
+    environment: { <<: *lsio, PORT_CHECK: "1867" }
+    volumes: ["${EVSIU_DATA}/config/sportarr:/config", *media, *remote]
+    ports: ["1867:1867"]
+
   prowlarr:
     <<: *base
     image: lscr.io/linuxserver/prowlarr:${PROWLARR_TAG:?run ./install.sh}
@@ -275,6 +284,10 @@ services:
       RADARR_API_KEY: ${RADARR_API_KEY}
       SONARR_URL: http://sonarr:8989
       SONARR_API_KEY: ${SONARR_API_KEY}
+      # Watch replay on finished games (setup writes the key after Sportarr's first start; SPORTS_REPLAY=off hides it)
+      SPORTARR_URL: http://sportarr:1867
+      SPORTARR_API_KEY: ${SPORTARR_API_KEY:-}
+      SPORTS_REPLAY: ${SPORTS_REPLAY:-}
       PROWLARR_URL: http://prowlarr:9696
       PROWLARR_API_KEY: ${PROWLARR_API_KEY}
       ALTMOUNT_URL: http://altmount:8080
@@ -283,6 +296,10 @@ services:
       NNTP_PORT: ${USENET_PORT:-563}
       NNTP_USER: ${USENET_USER:-}
       NNTP_PASS: ${USENET_PASS:-}
+      USENET_CONNECTIONS: ${USENET_CONNECTIONS:-20}
+      # the indexer the installer added to Prowlarr: Settings › Setup shows it as set (and can change it)
+      USENET_INDEXER_NAME: ${USENET_INDEXER_NAME:-}
+      USENET_INDEXER_API_KEY: ${USENET_INDEXER_API_KEY:-}
       TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
       PREWARM_TAG_RADARR: ${PREWARM_TAG_RADARR:-}
       PREWARM_TAG_SONARR: ${PREWARM_TAG_SONARR:-}

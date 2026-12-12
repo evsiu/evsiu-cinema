@@ -16,7 +16,8 @@ import { planCollection, type CollectionBackend, type SeedResult } from '../../.
 import { BRANDS } from '../../../shared/catalog/brands';
 import type { ImageRef, Row } from '../../../shared/types';
 import { tmdbImg } from './map';
-import { candidateFromSeerr, seerrDiscoverParams, type MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
+import { candidateFromSeerr, seerrDiscoverParams, tmdbCatalogParams, type MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
+import type { TmdbClient } from '../upstream/tmdb';
 import type { SeerrClient, SeerrMovieDetails, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvDetails } from '../upstream/seerr';
 
 const COLLECTION_TTL = {
@@ -102,6 +103,13 @@ export class CollectionsService {
   /** Seerr lookups made (tests / bench) */
   lookups = 0;
 
+  /** TMDB itself (TMDB_READ_TOKEN): lists, names and searches read the same on every install (Seerr adds its own region / language
+   *  settings and a 6-hour cache of its own); Seerr when unset */
+  private tmdb: TmdbClient | null = null;
+  useTmdb(t: TmdbClient | null): void {
+    this.tmdb = t;
+  }
+
   constructor(private seerr: SeerrClient, private merged: MergedCatalog | null, private region = 'US', private now: () => Date = () => new Date()) {
     this.cache = new SwrCache(() => this.now().getTime(), 6000);
     this.rows = new SwrCache(() => this.now().getTime(), 1500);
@@ -159,7 +167,8 @@ export class CollectionsService {
     // v2: ids resolved before the literal-name rule below may be a punctuation twin ("mecha!" for "mecha")
     return this.cache.get(`col:${kind}:v2:${normName(name)}`, COLLECTION_TTL.resolve, async () => {
       this.lookups++;
-      const page = await this.seerr.call<SeerrPage<{ id: number; name: string }>>({ method: 'GET', path: `/search/${kind}`, query: { query: name, page: 1 } });
+      const tm = this.tmdb;
+      const page = tm ? await (kind === 'keyword' ? tm.searchKeyword(name) : tm.searchCompany(name)) : await this.seerr.call<SeerrPage<{ id: number; name: string }>>({ method: 'GET', path: `/search/${kind}`, query: { query: name, page: 1 } });
       const want = normName(name);
       const named = (page?.results ?? []).filter((r) => typeof r?.id === 'number' && typeof r.name === 'string');
       // the name exactly as written first: TMDB holds near-twins that only punctuation tells apart ("mecha!" with 2 titles, listed before "mecha")
@@ -174,7 +183,7 @@ export class CollectionsService {
   private search(title: string, page = 1): Promise<SeerrResult[]> {
     return this.cache.get(`col:search:${normTitle(title)}${page > 1 ? `:p${page}` : ''}`, COLLECTION_TTL.resolve, async () => {
       this.lookups++;
-      return (await this.seerr.search(title, undefined, page)).results ?? [];
+      return ((this.tmdb ? await this.tmdb.search('multi', title, page) : await this.seerr.search(title, undefined, page)).results ?? []) as SeerrResult[];
     });
   }
 
@@ -187,6 +196,10 @@ export class CollectionsService {
     const kind: MediaKind = k === 'm' ? 'movie' : 'tv';
     if (tmdbId) {
       this.lookups++;
+      if (this.tmdb) {
+        const r = await this.tmdb.title(kind, tmdbId);
+        if (r && isMedia(r)) return r;
+      }
       const d = kind === 'movie' ? await this.seerr.movie(tmdbId) : await this.seerr.tv(tmdbId);
       return { ...(d as object), id: tmdbId, mediaType: kind, genreIds: (d as { genres?: { id: number }[] }).genres?.map((g) => g.id) } as unknown as SeerrMedia;
     }
@@ -207,7 +220,9 @@ export class CollectionsService {
       this.cache.getAligned(`col:discover:${JSON.stringify(q)}`, COLLECTION_TTL.discover, async () => {
         this.lookups++;
         // two pages (40 titles): a collection or brand shelf that filters by language / votes still has a full row afterwards
-        const get = (page: number) => {
+        const tm = this.tmdb;
+        const get = (page: number): Promise<SeerrPage<SeerrResult>> => {
+          if (tm) return tm.discover(q.kind, tmdbCatalogParams(q), page);
           const params = { ...collectionDiscoverParams(q), page };
           return q.kind === 'movie' ? this.seerr.discoverMovies(params) : this.seerr.discoverTv(params);
         };
@@ -236,6 +251,7 @@ export class CollectionsService {
         const d = (await this.seerr.movie(hit.id)) as SeerrMovieDetails;
         if (!d.collection?.id) return null;
         this.lookups++;
+        if (this.tmdb) return { parts: ((await this.tmdb.collection(d.collection.id)).results as SeerrMovieResult[]).map((p) => candidateFromSeerr({ ...p, mediaType: 'movie' })) };
         const col = await this.seerr.call<{ id: number; name?: string; parts?: SeerrMovieResult[] }>({ method: 'GET', path: `/collection/${d.collection.id}` });
         return { parts: (col.parts ?? []).map((p) => candidateFromSeerr({ ...p, mediaType: 'movie' })) };
       }),
@@ -263,8 +279,10 @@ export class CollectionsService {
     // a collection page lists everything that fits: it asks for more ("Show more") until the list runs out, up to 1000 titles
     const limit = Math.min(COLLECTION_PAGE_MAX, Math.max(4, o.limit ?? 20));
     const key = `row:${id}|${o.kind ?? 'all'}|${o.kids ? `kids:${o.kidsMaxCert ?? 'PG'}` : 'all'}|${dayKey(localDay(at))}|${limit}`;
+    // clock-aligned (30-minute windows): a row built in an earlier window is rebuilt before it is served, so every install lists the
+    // collection from the same window's lists
     return this.rows
-      .get(key, COLLECTION_TTL.row, () => planCollection(this.backend, def, { now: at, region: this.region, kind: o.kind, kids: o.kids, kidsMaxCert: o.kidsMaxCert, limit, pages: Math.min(26, Math.ceil(limit / 40) + 1), concurrency: o.concurrency ?? 4 }))
+      .getAligned(key, COLLECTION_TTL.row, () => planCollection(this.backend, def, { now: at, region: this.region, kind: o.kind, kids: o.kids, kidsMaxCert: o.kidsMaxCert, limit, pages: Math.min(26, Math.ceil(limit / 40) + 1), concurrency: o.concurrency ?? 4 }))
       .then((r) => {
         // an empty answer isn't kept (Seerr may have been down); the lookups behind it are cached, so asking again is cheap
         if (!r) this.rows.invalidate(key);
