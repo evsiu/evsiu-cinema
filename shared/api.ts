@@ -25,6 +25,7 @@ export const API = {
   coverage: '/api/diag/catalog-coverage',
   /** Settings > Stats: library counts, on-demand reach estimate, this profile's watching */
   stats: '/api/stats',
+  cantGet: '/api/cant-get',
   sports: '/api/sports',
   sportsScoreboard: '/api/sports/scoreboard',
   sportsStandings: '/api/sports/standings',
