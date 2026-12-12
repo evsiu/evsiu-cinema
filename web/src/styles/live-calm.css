@@ -8,7 +8,7 @@
 .lv2 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---------- your starred channels, live ---------- */
-.lv2 .lps { margin: 0.2rem 0 0.9rem; padding: 0; }
+.lv2 .lps { margin: 0.2rem 0 0.4rem; padding: 0; }
 .lv2 .lps-title { font-size: 0.92rem; font-weight: 450; color: rgba(235, 240, 255, 0.55); margin: 0 0 0.6rem; }
 .lv2 .lps-title .muted { display: none; }
 .lv2 .lps-row { gap: 1rem; padding: 0.35rem 0.3rem 0.4rem; margin: -0.35rem -0.3rem 0; }
@@ -114,3 +114,33 @@ html.layout-tv .lv2 .lv-ctl .page-find:not(.is-focused):not(:focus-within) input
 .lv2 .lv-lane { font-size: max(14px, 0.92rem); }
 html:not(.layout-tv) .gpk-meta, html:not(.layout-tv) .gpk-ov, html:not(.layout-tv) .gpk-ch { font-size: max(14px, 0.9rem); }
 html.layout-tv .lv2 .lv-lane, html.layout-tv .gpk-ch { font-size: max(var(--tv-lab), 0.92rem) !important; }
+
+/* ---------- day theme: the calm styles above are light-on-dark; on the light page every second line reads in the theme's own inks ---------- */
+:root[data-theme='day'] .lv2 .lps-title, :root[data-theme='day'] .lv2 .lps-now,
+:root[data-theme='day'] .lv2 .guide2-slot, :root[data-theme='day'] .page.lv2 .gp-sub { color: var(--ink2); }
+:root[data-theme='day'] .lv2 .guide2-ch { color: var(--ink2); border-top-color: rgba(0, 0, 0, 0.07); }
+:root[data-theme='day'] .lv2 .guide2-ch.row-on { color: var(--ink); }
+:root[data-theme='day'] .lv2 .guide2-row { border-top-color: rgba(0, 0, 0, 0.07); }
+:root[data-theme='day'] .lv2 .lv-lane { color: var(--ink1); }
+:root[data-theme='day'] .lv2 .lv-lane:hover, :root[data-theme='day'] .lv2 .lv-lane.on, :root[data-theme='day'] .lv2 .lv-lane.is-focused, :root[data-theme='day'] .lv2 .lv-lane[data-focused='true'] { color: var(--ink); }
+:root[data-theme='day'] .lv2 .lv-lane.on { background: rgba(0, 0, 0, 0.07); box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12); }
+:root[data-theme='day'] .lv2 .lv-lane.is-focused, :root[data-theme='day'] .lv2 .lv-lane[data-focused='true'] { background: rgba(0, 0, 0, 0.12); }
+:root[data-theme='day'] .lv2 .guide2-times, :root[data-theme='day'] .lv2 .guide2-corner, :root[data-theme='day'] .lv2 .guide2-chans { background: var(--bg2); }
+:root[data-theme='day'] .page.lv2 .gp + .gp::before { background: rgba(0, 0, 0, 0.1); }
+:root[data-theme='day'] .page.lv2 .gp.airing { background: rgba(0, 0, 0, 0.035); }
+:root[data-theme='day'] .page.lv2 .gp-bar { background: linear-gradient(90deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.05)); box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.14); }
+:root[data-theme='day'] .page.lv2 .guide2-now { background: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.1)); }
+:root[data-theme='day'] .page.lv2 .guide2-nowchip, :root[data-theme='day'] .lv2 .guide2-nowchip { background: var(--ink); box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.08); }
+:root[data-theme='day'] .page.lv2 .gp.focused { background: linear-gradient(135deg, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.6)); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1), 0 4px 14px -6px rgba(0, 0, 0, 0.25); }
+:root[data-theme='day'] .page.lv2 .gp.focused .gp-title { color: var(--ink); }
+:root[data-theme='day'] .page.lv2 .gp.focused .gp-sub { color: var(--ink1); }
+
+/* ---------- desktop / tablet sizing: the guide's text grows with the app's rem like every other page (the 14 px floor stays the minimum) ---------- */
+@media (min-width: 761px) {
+  html:not(.layout-tv) .lv2 .gp-title { font-size: max(14px, 1rem) !important; }
+  html:not(.layout-tv) .lv2 .gp-sub, html:not(.layout-tv) .lv2 .guide2-slot, html:not(.layout-tv) .lv2 .guide2-ch .ch-num { font-size: max(14px, 0.875rem) !important; }
+  html:not(.layout-tv) .lv2 .lv-ctl .seg { font-size: max(14px, 0.92rem) !important; }
+  /* Live now tiles are the size of a Home row tile, and the strip runs to the screen's right edge like a Home row (it scrolls) */
+  html:not(.layout-tv) .lv2 .lps-row { margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); scroll-padding-right: var(--gutter); }
+  html:not(.layout-tv) .lv2 .lps-row > .lps-tile { flex: 0 0 15.25rem; }
+}
