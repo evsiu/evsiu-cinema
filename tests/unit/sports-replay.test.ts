@@ -38,6 +38,20 @@ describe('Watch replay: matching an ESPN game to a Sportarr event', () => {
       { id: 160, title: 'Qatar Grand Prix - Race', eventDate: '2026-11-29T16:00:00Z' },
     ];
     expect(pickEvent(evs, { league: 'f1', id: '9', start: '2026-12-06T13:00Z', name: 'Abu Dhabi Grand Prix' })?.id).toBe(169);
+    // what ESPN really sends (live 12 Dec): the weekend's first session and a sponsor in the name
+    expect(pickEvent(evs, { league: 'f1', id: '401839143', start: '2026-12-04T09:30Z', name: 'Etihad Airways Abu Dhabi Grand Prix' })?.id).toBe(169);
+    const sprint: SpEvent[] = [
+      { id: 1, title: 'Qatar Grand Prix - Sprint Qualifying', eventDate: '2026-11-27T17:30:00Z' },
+      { id: 2, title: 'Qatar Grand Prix - Sprint', eventDate: '2026-11-28T14:00:00Z' },
+      { id: 3, title: 'Qatar Grand Prix - Race', eventDate: '2026-11-29T16:00:00Z' },
+    ];
+    expect(pickEvent(sprint, { league: 'f1', id: '401839138', start: '2026-11-27T13:30Z', name: 'Qatar Airways Qatar Grand Prix' })?.id).toBe(3);
+    const card: SpEvent[] = [
+      { id: 7, title: 'UFC 335 Early Prelims', eventDate: '2026-12-12T22:00:00Z' },
+      { id: 8, title: 'UFC 335 Prelims', eventDate: '2026-12-13T00:00:00Z' },
+      { id: 9, title: 'UFC 335 Main Card', eventDate: '2026-12-13T02:00:00Z' },
+    ];
+    expect(pickEvent(card, { league: 'ufc', id: '600061401', start: '2026-12-12T22:00Z', name: 'UFC 335: Oliveira vs. Lopes' })?.id).toBe(9);
   });
 
   it('only approved releases, best score first', () => {
@@ -70,7 +84,7 @@ describe('Watch replay: the fetch through Sportarr', () => {
       const json = (x: unknown) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
       if (u.pathname === '/api/leagues' && method === 'GET') return json(o.leagues ?? []);
       if (u.pathname === '/api/leagues' && method === 'POST') return json({ id: 7 });
-      if (/\/seasons$/.test(u.pathname)) return json(['2025', '2026']);
+      if (/\/seasons$/.test(u.pathname)) return json({ totalEvents: 2, seasons: [{ season: '2026', eventCount: 1 }, { season: '2025', eventCount: 1 }] });
       if (/\/events$/.test(u.pathname)) return json({ records: [race] });
       if (u.pathname === '/api/event/169/search') return json({ results: o.results ?? [] });
       if (u.pathname === '/api/release/grab') return json({ success: true });

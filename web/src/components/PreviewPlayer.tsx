@@ -203,7 +203,7 @@ function NativePreviewRun(props: PreviewProps) {
     const st: PvStats = e.stats ?? {};
     sendClientLog('preview', {
       title: t.title, surface: 'native', end: e.type, code: e.code, codec: s.codec ?? 'avc1', need: s.height, played: typeof e.pos === 'number' ? Math.round(e.pos * 10) / 10 : undefined,
-      decoder: st.video, audioDecoder: st.audio, size: st.size, dropped: st.dropped, underruns: st.underruns, firstFrameMs: st.firstFrameMs, ms,
+      decoder: st.video, audioDecoder: st.audio, size: st.size, dropped: st.dropped, underruns: st.underruns, firstFrameMs: st.firstFrameMs, view: st.view, ms,
     });
   };
 

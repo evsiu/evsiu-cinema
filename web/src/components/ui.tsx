@@ -1,8 +1,9 @@
 import { Icon } from './Icon';
-import { SwarmLoader, type SwarmLoaderProps } from '../fx/SwarmLoader';
+import type { SwarmLoaderProps } from '../fx/SwarmLoader';
 import { BASE_FX, FX_MIN_PX } from '../fx/prepareFx';
+import { hueFill } from '../fx/loaderPalette';
 import { createPortal } from 'react-dom';
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { availabilityLabel } from '../../../shared/availability';
 import type { Availability } from '../../../shared/types';
@@ -78,10 +79,20 @@ export function Badge({ children, kind }: { children: ReactNode; kind?: 'outline
 /** `hue`: the title's own hue (fx/titleHue): the fill takes it (hints of colour, idea 3); without one the fill stays as it was */
 export function ProgressBar({ value, className = '', hue = null }: { value: number; className?: string; hue?: number | null }) {
   return (
-    <span className={`progress ${className}${hue != null ? ' hued' : ''}`} style={hue != null ? ({ ['--th' as string]: String(hue) } as CSSProperties) : undefined} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
+    <span className={`progress ${className}${hue != null ? ' hued' : ''}`} style={hue != null ? ({ ['--th' as string]: String(hue), ['--thc' as string]: hueFill(hue) } as CSSProperties) : undefined} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
       <span style={{ width: `${Math.max(2, Math.min(100, value * 100))}%` }} />
     </span>
   );
+}
+
+/** the swarm loader's code is its own chunk (it only shows after SPINNER_DELAY_MS, and the 250 KB first-load budget is tight): fetched at
+ *  startup once the first screen is up, so it is in memory long before any wait reaches the delay */
+const loadSwarm = () => import('../fx/SwarmLoader');
+const SwarmLoader = lazy(() => loadSwarm().then((m) => ({ default: m.SwarmLoader })));
+if (typeof window !== 'undefined') {
+  const warm = () => void loadSwarm().catch(() => {});
+  if ('requestIdleCallback' in window) (window as Window & { requestIdleCallback: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback(warm, { timeout: 1500 });
+  else setTimeout(warm, 600);
 }
 
 /** The site's ONE loader: the tightening swarm (fx/SwarmLoader). No frosted square; visible on any art. `progress` (0..1) is optional: leave it
@@ -89,7 +100,13 @@ export function ProgressBar({ value, className = '', hue = null }: { value: numb
 export function GlassLoader({ size = 48, fx, ...rest }: Omit<SwarmLoaderProps, 'size'> & { size?: number }) {
   const px = Math.round(size * 1.25);
   // loaders of 80 px and up get the livelier gradient (the fx chunk loads once); the small ones stay solid and unadorned.
-  return <SwarmLoader size={px} fx={fx ?? (px >= FX_MIN_PX ? BASE_FX : undefined)} {...rest} />;
+  // until its chunk is in (only at the very first moments of a launch): the same box, empty, so nothing moves when it arrives
+  const box = <span className={`meta-loader swarm-loader ml-run${rest.className ? ` ${rest.className}` : ''}`} role="status" aria-label={rest.label ?? 'Loading'} style={{ ['--ml' as string]: `${px}px` }} />;
+  return (
+    <Suspense fallback={box}>
+      <SwarmLoader size={px} fx={fx ?? (px >= FX_MIN_PX ? BASE_FX : undefined)} {...rest} />
+    </Suspense>
+  );
 }
 
 /** A page wait shorter than this shows no loader at all (most in-app moves on a LAN finish in 150-450 ms: the swarm used to flash up for

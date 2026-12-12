@@ -1,5 +1,5 @@
 import { toggleMyList, useListed } from '../data/myList';
-import { hueVars, useArtHue } from '../fx/titleHue';
+import { hueVars, titleColourArt, useArtHue } from '../fx/titleHue';
 import { leavesPhrase } from '../../../shared/janitor-policy';
 import { ArtWash } from '../components/ArtWash';
 import { useEffect, useRef, useState } from 'react';
@@ -53,6 +53,7 @@ import { prefetchPreview, previewPosition, previewsAllowed, TITLE_DELAY_MS, Trai
 import { VolumeControl } from '../components/Volume';
 import { pageKeys, peekTitle } from '../data/pages';
 import { usePageState } from '../nav/restore';
+import { fadeSwap } from '../nav/pageFade';
 import { useArtShade } from '../components/useArtShade';
 
 
@@ -162,8 +163,8 @@ function TitlePeek({ t }: { t: TitleSummary }) {
 }
 
 function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
-  // hints of colour: the title's hue lights the glow behind it, the glass rims and the top bar underline (fx/titleHue)
-  const hue = useArtHue(t.backdrop);
+  // hints of colour: the title's hue lights the glow behind it, and the glass rims (fx/titleHue)
+  const hue = useArtHue(titleColourArt(t));
   const nav = useNavigate();
   const { source, toast, profile, settings, bump } = useApp();
   const [sheet, setSheet] = useState(false);
@@ -329,7 +330,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
       <div className="title-backdrop" aria-hidden="true" ref={backdropRef}>
         <Art image={t.backdrop} eager fb="backdrop" under={peekedBackdrop.get(t.id) ? shownArt.get(peekedBackdrop.get(t.id)!) : undefined} />
         {pvStarted && <TrailerPreview key={t.id} t={t} active={pvOn} sound={pvSound.sound} volume={pvSound.volume} onSoundBlocked={pvSound.onBlocked} onPlaying={setPvPlaying} className="title-preview" testId="title-preview" />}
-        <ArtWash image={t.backdrop} />
+        <ArtWash hue={hue} />
         <div className="scrim-left" />
         <div className="scrim-bottom" />
         <div className={`hue-glow${hue != null ? ' on' : ''}`} />
@@ -666,7 +667,7 @@ function TitleSection({ title, id, children }: { title: string; id: string; chil
 }
 
 function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; setSeason: (n: number) => void }) {
-  const hue = useArtHue(t.backdrop); // episode progress in the show's own hue (cached: the page above already read it)
+  const hue = useArtHue(titleColourArt(t)); // episode progress in the show's own hue (cached: the page above already read it)
   const nav = useNavigate();
   const { toast } = useApp();
   const s = t.seasons!.find((x) => x.number === season) ?? t.seasons![0];
@@ -737,7 +738,7 @@ function CastRow({ cast, crew, kind }: { cast: Credit[]; crew: Credit[]; kind: '
       {groups.length > 1 && (
         <FocusSection focusKey="CAST_TABS" className="cast-tabs" row testId="cast-tabs">
           {groups.map((x) => (
-            <Focusable key={x.key} focusKey={`CAST_TAB_${x.key}`} className={`rail-chip${x.key === g.key ? ' is-selected' : ''}`} selected={x.key === g.key} onEnter={() => setPick(x.key)} testId={`cast-tab-${x.key}`}>
+            <Focusable key={x.key} focusKey={`CAST_TAB_${x.key}`} className={`rail-chip${x.key === g.key ? ' is-selected' : ''}`} selected={x.key === g.key} onEnter={() => fadeSwap(() => setPick(x.key))} testId={`cast-tab-${x.key}`}>
               {x.heading} <span className="count">{x.items.length}</span>
             </Focusable>
           ))}

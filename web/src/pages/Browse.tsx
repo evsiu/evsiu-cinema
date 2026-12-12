@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon';
 import { PageFind } from '../components/PageFind';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
+import { fadeSwap } from '../nav/pageFade';
 import { CollectionsLane } from '../components/SeasonalHub';
 import { ListHead, PillLane } from '../components/ListHead';
 import { useSubtiles } from '../components/useSubtiles';
@@ -181,7 +182,7 @@ export function BrowsePage() {
               focusKey={`FILTER-kind-${o.v}`}
               className={`seg${current('kind') === o.v ? ' on' : ''}`}
               selected={current('kind') === o.v}
-              onEnter={() => { const p = new URLSearchParams(params); if (o.v === 'all') p.delete('kind'); else p.set('kind', o.v); setParams(p, { replace: true }); }}
+              onEnter={() => fadeSwap(() => { const p = new URLSearchParams(params); if (o.v === 'all') p.delete('kind'); else p.set('kind', o.v); setParams(p, { replace: true }); })}
               testId={`filter-kind-${o.v}`}
             >
               {o.label}

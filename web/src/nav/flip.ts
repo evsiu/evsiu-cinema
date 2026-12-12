@@ -52,6 +52,11 @@ export function flipFrom(card: HTMLElement | null): void {
  * fades. Runs once the previous page has re-rendered and restored focus to that card; skipped if the card isn't on
  * screen any more, on glass-lite and with reduced motion.
  */
+/** Back from a title page will zoom its poster back into the card (that zoom is the transition: no cross-fade, nav/pageFade.ts) */
+export function zoomBackPending(): boolean {
+  return !!last?.src && !reduce?.matches && !document.documentElement.classList.contains('glass-lite');
+}
+
 /** returns true when there is a card to return to (the caller then leaves the scroll position to the focus move) */
 export function flipBack(): boolean {
   const want = last;

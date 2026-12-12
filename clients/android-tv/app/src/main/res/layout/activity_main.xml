@@ -11,11 +11,12 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
+    <!-- no android:background here: WebView.setBackgroundColor (MainActivity) sets the page's base colour but never clears a
+         View background drawable, which stayed opaque under a native preview (the Fire TV banner went dark, 11 Dec 2026) -->
     <WebView
         android:id="@+id/web"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/bg"
         android:focusable="true"
         android:focusableInTouchMode="true" />
 

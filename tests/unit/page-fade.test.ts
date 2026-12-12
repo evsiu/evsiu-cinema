@@ -1,0 +1,146 @@
+// Page and tab switches cross-fade (web/src/nav/pageFade.ts): old out while new in, with the new screen captured only once the
+// route has committed and its pictures are in (art/reveal.ts). Where View Transitions don't exist, the change applies at once.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fadeCommitted, fadeLocation, fadesBetween, fadeSwap, fadeSupported, WAIT_MS } from '../../web/src/nav/pageFade';
+import { HOLD_MS, holdReveal, navigated, revealDone, whenRevealed } from '../../web/src/art/reveal';
+
+type Cb = () => Promise<void> | void;
+let done: Promise<void>[] = [];
+let pages: { style: Record<string, string>; dataset: Record<string, string> }[] = [];
+const macro = async (n = 3) => {
+  for (let i = 0; i < n; i++) await new Promise<void>((r) => setTimeout(r, 0));
+};
+
+function fakeDoc(withVT: boolean) {
+  const d: Record<string, unknown> = {
+    hidden: false,
+    documentElement: { classList: { contains: () => false } },
+    querySelector: () => null,
+    querySelectorAll: (sel: string) => (sel.includes('.page') ? pages : pages.filter((p) => p.dataset.pfFresh)),
+  };
+  // the browser captures the old screen, then calls back (a microtask here); `finished` follows the callback
+  if (withVT)
+    d.startViewTransition = (cb: Cb) => {
+      const updateCallbackDone = Promise.resolve().then(() => cb());
+      done.push(updateCallbackDone);
+      return { finished: updateCallbackDone, updateCallbackDone, skipTransition: () => {} };
+    };
+  (globalThis as { document?: unknown }).document = d;
+}
+
+beforeEach(() => {
+  done = [];
+  pages = [];
+});
+afterEach(async () => {
+  // every transition a test started has ended before the next test
+  fadeCommitted();
+  await Promise.all(done);
+  vi.useRealTimers();
+  delete (globalThis as { document?: unknown }).document;
+});
+
+describe('which switches cross-fade', () => {
+  it('fades a page switch, not a query change, never the player, never under a poster zoom-back', () => {
+    expect(fadesBetween('/', '/movies')).toBe(true);
+    expect(fadesBetween('/live', '/live/sports')).toBe(true);
+    expect(fadesBetween('/search', '/search')).toBe(false); // typing in search updates ?q=
+    expect(fadesBetween('/', '/play/123')).toBe(false);
+    expect(fadesBetween('/play/123', '/title/movie/1')).toBe(false);
+    expect(fadesBetween('/title/movie/1', '/', true)).toBe(false);
+  });
+});
+
+describe('page cross-fade', () => {
+  it('without View Transitions the router applies the change itself (Tizen, old Safari)', () => {
+    fakeDoc(false);
+    expect(fadeSupported()).toBe(false);
+    const update = vi.fn();
+    expect(fadeLocation('/', '/movies', update)).toBe(false);
+    expect(update).not.toHaveBeenCalled();
+    fadeSwap(update);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies the change inside the transition and captures the new screen only after the route committed', async () => {
+    fakeDoc(true);
+    const update = vi.fn();
+    let captured = false;
+    expect(fadeLocation('/', '/movies', update)).toBe(true);
+    expect(update).not.toHaveBeenCalled(); // the old screen is captured first
+    void done[0]!.then(() => (captured = true));
+    await Promise.resolve();
+    expect(update).toHaveBeenCalledTimes(1);
+    const p = { style: {} as Record<string, string>, dataset: {} as Record<string, string> };
+    pages = [p];
+    await macro();
+    expect(captured).toBe(false); // still waiting for the route to commit
+    fadeCommitted();
+    expect(p.style.animation).toBe('none'); // the page doesn't fade in on its own as well
+    await done[0];
+    expect(captured).toBe(true);
+    expect(p.dataset.pfFresh).toBeUndefined(); // no mark left behind
+  });
+
+  it('a switch made while one is running applies at once (rapid presses stay live)', async () => {
+    fakeDoc(true);
+    expect(fadeLocation('/', '/movies', vi.fn())).toBe(true);
+    expect(fadeLocation('/movies', '/shows', vi.fn())).toBe(false);
+    await Promise.resolve();
+  });
+
+  it('never holds the old screen longer than WAIT_MS', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fakeDoc(true);
+    let finished = false;
+    expect(fadeLocation('/', '/sports', vi.fn())).toBe(true);
+    void done[0]!.then(() => (finished = true));
+    await vi.advanceTimersByTimeAsync(WAIT_MS - 10);
+    expect(finished).toBe(false);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(finished).toBe(true);
+  });
+
+  it('an in-page tab swap runs its update inside the transition, without waiting for a route', async () => {
+    fakeDoc(true);
+    const update = vi.fn();
+    fadeSwap(update);
+    expect(update).not.toHaveBeenCalled();
+    await done[0];
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('reveal under a cross-fade', () => {
+  it('a page that came in by the cross-fade (no entry animation) still holds for its pictures, and whenRevealed waits for them', async () => {
+    (globalThis as { document?: unknown }).document = {};
+    navigated();
+    const set = new Set(['page']);
+    const p = {
+      classList: { add: (c: string) => set.add(c), remove: (c: string) => set.delete(c), contains: (c: string) => set.has(c) },
+      getAnimations: () => [],
+      style: { animation: 'none' } as Record<string, string>,
+      dataset: { pfFresh: '1' } as Record<string, string>,
+      querySelectorAll: () => [],
+    };
+    const img = { isConnected: true, closest: () => p } as unknown as HTMLElement;
+    const a = {};
+    holdReveal(a, img);
+    let ready = false;
+    const w = whenRevealed().then(() => (ready = true));
+    await macro(1);
+    expect(set.has('rv-hold')).toBe(true);
+    expect(ready).toBe(false);
+    revealDone(a);
+    await w;
+    expect(ready).toBe(true);
+    expect(set.has('rv-hold')).toBe(false);
+    expect(HOLD_MS).toBeLessThan(WAIT_MS);
+  });
+
+  it('resolves at once when no page holds', async () => {
+    (globalThis as { document?: unknown }).document = {};
+    navigated();
+    await expect(whenRevealed()).resolves.toBeUndefined();
+  });
+});

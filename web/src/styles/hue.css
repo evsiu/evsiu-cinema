@@ -29,8 +29,9 @@ html.glass-lite .hue-glow, html[data-fx='lite'] .hue-glow { transition: none; }
   background: conic-gradient(from var(--mp-a), rgba(255,255,255,.9), hsl(var(--th) 90% 70% / .2) 14%, hsl(var(--th) 85% 68% / .62) 28%, hsl(var(--th) 90% 70% / .16) 42%, rgba(255,255,255,.85) 54%, hsl(var(--th) 90% 70% / .18) 68%, hsl(var(--th) 85% 66% / .58) 82%, rgba(255,255,255,.9));
 }
 
-/* 3. progress in the title's own hue (tiles, episodes) */
-.progress.hued > span { background: hsl(var(--th) 85% 62%); }
+/* 3. progress in the title's own hue (tiles, episodes). --thc is fx/loaderPalette hueFill: the hue at least as bright as the default
+   fill, so a blue / violet title never gets a dimmer bar than the one it replaced (a fixed 62% lightness made blue 3x darker than yellow) */
+.progress.hued > span { background: var(--thc, hsl(var(--th) 85% 62%)); }
 .progress.hued { background: hsl(var(--th) 30% 80% / 0.22); }
 
 /* 5. Live: a live favourite tile glows underneath in its channel's colour; the guide row's airing bar and the focused programme take it */

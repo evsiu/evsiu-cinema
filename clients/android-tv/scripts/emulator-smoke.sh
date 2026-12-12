@@ -57,6 +57,7 @@ dismiss_account_screen() {
 top_activity() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -oE '[a-zA-Z.]+/[a-zA-Z.]+' | head -1; }
 
 note "device: $(adb shell getprop ro.product.model | tr -d '\r') / Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $(adb shell getprop ro.build.version.sdk | tr -d '\r'))"
+note "webview: $(adb shell dumpsys webviewupdate 2>/dev/null | tr -d '\r' | grep -m1 -iE 'Current WebView package' | sed -E 's/^ *//')"
 note "features: $(adb shell pm list features | tr -d '\r' | grep -E 'leanback|google.android.tv|software.live_tv' | tr '\n' ' ')"
 adb logcat -c || true
 
@@ -103,6 +104,43 @@ adb shell input keyevent 23; sleep 4
 if screen_text | grep -q "Sign in"; then adb shell input text 1234; adb shell input keyevent 66; sleep 6; fi
 shot 4-home
 note "home screen text: $(screen_text)"
+# the Home banner's native trailer preview (PreviewLayer, "pv:1"): a SurfaceView behind the see-through page. Edison's Fire TV
+# (11 Dec 2026) reported the banner going dark while the app's own report said frames were rendered: the picture must SHOW.
+# Raw frames of the banner's right side while it plays: dark + still = the picture is hidden behind the page.
+# The runner switches animations off (disable-animations), which the WebView reports as prefers-reduced-motion, and previews
+# don't play then: animations back on for this part, and the page reloads (pv_view) so it sees that.
+for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k 1; done
+adb logcat -c || true
+adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity --es pv_view surface > /dev/null
+sleep 16
+for n in 1 2 3; do adb exec-out screencap > "$OUT/hero-$n.raw" 2>/dev/null; sleep 1.2; done
+shot 4b-home-preview
+note "home banner while the preview plays: $(python3 "$(dirname "$0")/hero-look.py" "$OUT"/hero-1.raw "$OUT"/hero-2.raw "$OUT"/hero-3.raw 2>&1)"
+note "surface layers: $(adb shell dumpsys SurfaceFlinger --list 2>/dev/null | tr -d '\r' | grep -iE 'SurfaceView|TextureView' | tr '\n' '|' | cut -c1-400)"
+note "preview log: $(adb logcat -d -s EvsiuPv:I 2>/dev/null | tr -d '\r' | grep EvsiuPv | tail -6 | sed -E 's/^.*EvsiuPv *: //' | tr '\n' '|' | cut -c1-900)"
+note "server previews: $(curl -fs http://127.0.0.1:4319/__fake/previews 2>/dev/null | cut -c1-500)"
+adb shell dumpsys SurfaceFlinger > "$OUT/surfaceflinger.txt" 2>/dev/null || true
+note "composition: $(grep -E 'SurfaceView|MainActivity' "$OUT/surfaceflinger.txt" | grep -iE 'CLIENT|DEVICE|composition|z=' | head -8 | tr -d '\r' | tr '\n' '|' | cut -c1-700)"
+# the same banner on a TextureView (inside the view tree, under the WebView), then both views with the see-through page's
+# dark colour-scheme dropped (pv_css=normal): which of these shows the picture says where it is hidden
+probe() { # <name> <am extras...>
+  local name=$1; shift
+  adb logcat -c || true
+  adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity "$@" > /dev/null
+  sleep 16
+  for n in 1 2 3; do adb exec-out screencap > "$OUT/$name-$n.raw" 2>/dev/null; sleep 1.2; done
+  shot "4-$name"
+  note "banner [$name]: $(python3 "$(dirname "$0")/hero-look.py" "$OUT/$name-1.raw" "$OUT/$name-2.raw" "$OUT/$name-3.raw" 2>&1) | $(adb logcat -d -s EvsiuPv:I 2>/dev/null | tr -d '\r' | grep EvsiuPv | grep -E 'start|frame|error' | tail -3 | sed -E 's/^.*EvsiuPv *: //' | cut -c1-60 | tr '\n' ' ')"
+}
+probe texture --es pv_view texture
+adb logcat -c || true
+adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity --es pv_dump 1 > /dev/null
+sleep 3
+note "banner layers [texture]: $(adb logcat -d -s EvsiuPv:I 2>/dev/null | tr -d '\r' | grep "dump" | tail -1 | sed -E 's/^.*EvsiuPv *: //' | cut -c1-1500)"
+probe surface --es pv_view surface
+adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity --es pv_view surface > /dev/null
+sleep 6
+for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k 0; done
 for k in 20 20 22 22 22 19; do adb shell input keyevent $k; sleep 0.7; done
 shot 5-home-dpad
 

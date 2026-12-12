@@ -63,6 +63,7 @@ export const API = {
   myList: '/api/mylist',
   /** My List > Map: the profile's titles as a graph and the picks it points at */
   tasteMap: '/api/mylist/map',
+  tasteMapFor: (basis: string) => `/api/mylist/map?basis=${encodeURIComponent(basis)}`,
   /** the Map's galaxy: binary (shared/galaxy/pack.ts), names (one a line, galaxy order), one title with its links, build status */
   galaxy: '/api/galaxy',
   galaxyNames: '/api/galaxy/names',

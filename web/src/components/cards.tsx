@@ -1,5 +1,5 @@
 import React, { memo, startTransition, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useArtHue } from '../fx/titleHue';
+import { titleColourArt, useArtHue } from '../fx/titleHue';
 import { soonLabel } from '../../../shared/facts';
 import { providerBadge } from '../../../shared/catalog/merge';
 import { serviceById } from '../../../shared/catalog/services';
@@ -128,7 +128,7 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused, managing, 
         {posterCta.kind === 'resume' && (
           <>
             <span className="pw-chip" data-testid="poster-wheel"><PlayWheel cta={posterCta} /></span>
-            <HuedProgress image={t.backdrop} value={t.user!.progress!} />
+            <HuedProgress image={titleColourArt(t)} value={t.user!.progress!} />
           </>
         )}
       </FxArt>
@@ -221,7 +221,7 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
         {resuming && (
           <>
             <span className="pw-chip" data-testid="land-wheel"><PlayWheel cta={cta} /></span>
-            <HuedProgress image={t.backdrop} value={progress} />
+            <HuedProgress image={titleColourArt(t)} value={progress} />
           </>
         )}
       </FxArt>
@@ -271,7 +271,7 @@ function EpisodeCard({ t, ep, focusKey, onEnter, onFocused }: { t: TitleSummary;
       <div className="card-art land">
         <Art image={ep.still} alt="" w={380} />
         <div className="land-scrim" />
-        {ep.user?.progress ? <HuedProgress image={t.backdrop} value={ep.user.progress} /> : null}
+        {ep.user?.progress ? <HuedProgress image={titleColourArt(t)} value={ep.user.progress} /> : null}
       </div>
       <div className="card-meta" ref={metaRef}>
         <span className="card-title">{t.title}</span>

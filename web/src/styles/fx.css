@@ -67,6 +67,11 @@ html[data-fx="full"] .fx-rise > *:nth-child(7) { --i: 6; } html[data-fx="full"] 
 
 /* ---- page enter: the existing page-in / page-push keyframes, timed from the tokens; Lite is a bare fade ---- */
 html[data-fx="lite"] .page { animation-duration: var(--fx-d-fast); }
+/* ---- page / tab switch: one cross-fade of the whole screen, old out while new in (nav/pageFade.ts; View Transitions only).
+        Root only: what is the same on both sides (top bar, backdrop) does not move. A dissolve, so Off keeps it, shorter ---- */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 260ms; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+html[data-fx="lite"]::view-transition-old(root), html[data-fx="lite"]::view-transition-new(root) { animation-duration: 220ms; }
+html[data-fx="off"]::view-transition-old(root), html[data-fx="off"]::view-transition-new(root) { animation-duration: 160ms; }
 
 /* ---- focus: ring + lift everywhere, and ONE sheen sweep per focus on desktop Full (never on TV, never a loop) ---- */
 html[data-fx="lite"] .fx-sheen, html[data-fx="off"] .fx-sheen, html.layout-tv .fx-sheen, html.native-tv .fx-sheen { display: none; }

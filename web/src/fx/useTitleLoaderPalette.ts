@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from 'react';
 import type { TitleDetail } from '../../../shared/types';
 import { artRaw, sizedUrl } from '../components/art';
 import { analysisFor, cachedAnalysis } from './artPalette';
+import { titleColourArt } from './titleHue';
 import { contentPalette, type ArtAnalysis, type Behind } from './loaderPalette';
 
-export function useTitleLoaderPalette(title: Pick<TitleDetail, 'backdrop'> | null | undefined, behind: Behind | null): string[] {
-  const raw = title ? artRaw(title.backdrop) : undefined;
+export function useTitleLoaderPalette(title: Pick<TitleDetail, 'backdrop' | 'poster'> | null | undefined, behind: Behind | null): string[] {
+  const raw = artRaw(titleColourArt(title));
   const artUrl = raw ? sizedUrl(raw, 96) : undefined;
   const [art, setArt] = useState<ArtAnalysis | null>(() => cachedAnalysis(artUrl));
   useEffect(() => {

@@ -38,9 +38,9 @@ export function bubbleSprite(color: string, solid: boolean): HTMLCanvasElement {
   const cv = document.createElement('canvas');
   cv.width = cv.height = SPRITE;
   const x = cv.getContext('2d')!;
-  // yours: the loader's bubble at full strength; a pick: the same bubble faint inside a crisp ring of its colour, so the two read
-  // apart by shape and not only by brightness (Edison, 11 Dec: the faded dots were too hard to tell from the solid ones)
-  const alpha = solid ? 1 : 0.2;
+  // yours: the loader's bubble at full strength; a pick: the very same bubble, only more see-through (Edison, 12 Dec: no rings,
+  // "more opacity for the ones we hadn't seen", the first Map's look)
+  const alpha = solid ? 1 : 0.42;
   if (bubbleRenderer === undefined) {
     bubbleCanvas = document.createElement('canvas');
     try {
@@ -60,15 +60,6 @@ export function bubbleSprite(color: string, solid: boolean): HTMLCanvasElement {
     x.beginPath();
     x.arc(SPRITE / 2, SPRITE / 2, SPRITE / 2 - 2, 0, Math.PI * 2);
     x.fill();
-  }
-  if (!solid) {
-    const c = hexToRgb(color);
-    x.globalAlpha = 1;
-    x.strokeStyle = rgba(mix(c, [255, 255, 255], 0.3), 0.95);
-    x.lineWidth = SPRITE * 0.055;
-    x.beginPath();
-    x.arc(SPRITE / 2, SPRITE / 2, SPRITE * 0.42, 0, Math.PI * 2);
-    x.stroke();
   }
   cv.dataset.look = fxMod ? 'fx' : 'flat';
   if (sprites.size > 400) sprites.delete(sprites.keys().next().value as string);

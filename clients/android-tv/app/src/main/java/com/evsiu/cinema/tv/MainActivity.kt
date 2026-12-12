@@ -46,6 +46,8 @@ class MainActivity : TvActivity() {
     private var bridge: NativeBridge? = null
     /** native trailer previews behind the page ("pv:1") */
     var preview: PreviewLayer? = null
+    /** tests: the see-through page also drops its dark colour-scheme (emulator-smoke.sh A/B) */
+    private var pvCss = false
         private set
     private var base: String = ""
     private var lastBack = 0L
@@ -91,6 +93,7 @@ class MainActivity : TvActivity() {
         updatePill.setOnClickListener { openUpdates() }
         Updater.addListener(updateState)
         preview = PreviewLayer(this, findViewById(R.id.preview_layer)) { json -> previewEvent(json) }
+        intent?.getStringExtra(EXTRA_PV_VIEW)?.let { v -> preview?.texture = v == "texture" }
         setUpWebView()
         PlayerHub.attach(events)
         registerHdmiReceiver()
@@ -126,6 +129,8 @@ class MainActivity : TvActivity() {
             // "AFT" already marks Fire TV models for the web app's TV detection; this names the app and its version
             userAgentString = "$userAgentString evsiuCinemaTV/${BuildConfig.VERSION_NAME}"
         }
+        // the page's base colour only; a View background drawable under the WebView would stay opaque over native previews
+        web.background = null
         web.setBackgroundColor(getColor(R.color.bg))
         val b = NativeBridge(this)
         bridge = b
@@ -145,6 +150,7 @@ class MainActivity : TvActivity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 view.evaluateJavascript(VIEWPORT_JS, null)
+                if (pvCss) view.evaluateJavascript(PV_CSS_JS, null)
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -180,6 +186,18 @@ class MainActivity : TvActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // tests (emulator-smoke.sh): what paints over the banner's centre while a native preview plays (logged as EvsiuPv)
+        if (intent.hasExtra("pv_dump")) {
+            if (::web.isInitialized) web.evaluateJavascript(PV_DUMP_JS) { android.util.Log.i("EvsiuPv", "dump " + it.take(1500)) }
+            return
+        }
+        // tests (emulator-smoke.sh): which view the native previews draw on; the page reloads so the banner starts a new one
+        intent.getStringExtra(EXTRA_PV_VIEW)?.let { v ->
+            preview?.texture = v == "texture"
+            pvCss = intent.getStringExtra("pv_css") == "normal"
+            if (::web.isInitialized) web.reload()
+            return
+        }
         val path = voicePath(intent) ?: return
         if (!::web.isInitialized || base.isEmpty()) return
         pendingPath = path
@@ -235,6 +253,7 @@ class MainActivity : TvActivity() {
     /** native preview event → web app (`window.__evsiuPreviewEvent`); the page is see-through only while a preview plays */
     private fun previewEvent(json: String) {
         if (!::web.isInitialized) return
+        android.util.Log.i("EvsiuPv", json.take(400))
         if (json.contains("\"frame\"")) web.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         else web.setBackgroundColor(getColor(R.color.bg))
         val lit = Json.stringify(json)
@@ -337,6 +356,14 @@ class MainActivity : TvActivity() {
     }
 
     private companion object {
+        const val EXTRA_PV_VIEW = "pv_view"
+        const val PV_DUMP_JS = "(function(){var o=[];var b=document.querySelector('[data-testid=hero-preview]');var r=b?b.getBoundingClientRect():null;" +
+            "var x=r?Math.round(r.left+r.width*0.72):1400,y=r?Math.round(r.top+r.height*0.3):300;" +
+            "o.push('html='+document.documentElement.className);o.push('pt='+x+','+y);" +
+            "document.elementsFromPoint(x,y).forEach(function(e){var c=getComputedStyle(e);if(c.backgroundColor!=='rgba(0, 0, 0, 0)'||c.backgroundImage!=='none'||c.boxShadow!=='none')o.push(e.tagName+'#'+e.id+'.'+String(e.className).split(' ').slice(0,2).join('.')+' bg='+c.backgroundColor+' img='+c.backgroundImage.slice(0,40)+' op='+c.opacity+' sh='+c.boxShadow.slice(0,30));});" +
+            "var n=document.getElementById('npv-bg');if(n){var nc=getComputedStyle(n);o.push('npv-bg '+nc.display+' '+nc.left+','+nc.top+' '+nc.width+'x'+nc.height+' sh='+nc.boxShadow.slice(0,40));}" +
+            "o.push('cs='+getComputedStyle(document.documentElement).colorScheme);return o.join(' | ');})()"
+        const val PV_CSS_JS = "(function(){var s=document.createElement('style');s.textContent='html.npv{color-scheme:normal!important}';document.head.appendChild(s);})()"
         val TOP_LEVEL = setOf("/", "/movies", "/shows", "/sports", "/live", "/mylist", "/search")
         const val VIEWPORT_JS = "(function(){var m=document.querySelector('meta[name=viewport]');" +
             "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}" +

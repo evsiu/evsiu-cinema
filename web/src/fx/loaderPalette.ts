@@ -2,8 +2,17 @@
 // Pure: sample a tiny RGBA grid (24x24 drawn from the art) -> dominant hue + average brightness -> a 4-colour palette
 // that is the art's own hue family pushed lighter (on dark art) or darker (on light art) than the backdrop, then nudged
 // until the main colour clears 3:1 contrast against the art's average colour. Greyscale art gets a cool blue tint.
+import type { ImageRef, TitleSummary } from '../../../shared/types';
+
+/**
+ * The ONE picture a title's colour comes from, on every page and device: its backdrop (the poster only when it has none). Posters and
+ * backdrops of the same title disagree on hue for about 1 title in 4 (12 Dec audit), so reading the poster on a phone hero and the
+ * backdrop on the title page gave one title two colours.
+ */
+export const titleColourArt = (t: Pick<TitleSummary, 'backdrop' | 'poster'> | null | undefined): ImageRef | undefined => t?.backdrop ?? t?.poster;
+
 export interface ArtAnalysis {
-  /** dominant hue, degrees 0..360 (centre of the strongest 30-degree bin) */
+  /** dominant hue, degrees 0..360 (weighted average inside the strongest 30-degree family) */
   hue: number;
   /** too little colour to have a hue (black and white, noir, snow) */
   gray: boolean;
@@ -39,20 +48,37 @@ export function contrast(a: string, b: string): number {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
-/** @param rgba flat RGBA bytes (any length that is a multiple of 4) */
+const hueDist = (a: number, b: number) => {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+};
+
+/**
+ * THE title colour rule (12 Dec 2026, checked on 3,542 real posters/backdrops + 1,951 logos from the live library):
+ * - hue: the strongest 30-degree family of the saturated pixels (saturated, contrasty pixels vote harder, so a little skin or haze
+ *   doesn't outvote the picture's colour), then the weighted average hue INSIDE that family (no more 15-degree rounding: pure red
+ *   used to come out orange-red)
+ * - grey (no hue): only when the picture really has no colour: little colour overall AND no vivid accent. A muted colour grade (Heat's
+ *   steel blue, Avatar's teal) has a hue; a small vivid accent on black and white (Alien's green egg) has one too.
+ * @param rgba flat RGBA bytes (any length that is a multiple of 4)
+ */
 export function analyseRgba(rgba: ArrayLike<number>): ArtAnalysis {
   const bins = new Array<number>(12).fill(0);
-  let sumR = 0, sumG = 0, sumB = 0, n = 0;
+  const voters: number[] = []; // hue, weight pairs
+  let sumR = 0, sumG = 0, sumB = 0, n = 0, chroma = 0, vivid = 0;
   for (let i = 0; i + 3 < rgba.length; i += 4) {
     if ((rgba[i + 3] ?? 255) < 16) continue; // transparent pixel: not art
     const r = rgba[i]! / 255, g = rgba[i + 1]! / 255, b = rgba[i + 2]! / 255;
     sumR += r; sumG += g; sumB += b; n++;
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+    chroma += d;
+    if (d > 0.25) vivid++;
     if (d > 0.08) {
       let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
       h = (h * 60 + 360) % 360;
-      const s = d / (1 - Math.abs(2 * l - 1) + 1e-6);
-      bins[Math.floor(h / 30) % 12]! += s * d; // saturated, contrasty pixels vote harder
+      const w = (d / (1 - Math.abs(2 * l - 1) + 1e-6)) * d; // saturated, contrasty pixels vote harder
+      bins[Math.floor(h / 30) % 12]! += w;
+      voters.push(h, w);
     }
   }
   if (!n) return { hue: 210, gray: true, avgL: 0.1, avgHex: '#000000' };
@@ -60,7 +86,17 @@ export function analyseRgba(rgba: ArrayLike<number>): ArtAnalysis {
   let best = 0;
   for (let k = 1; k < 12; k++) if (bins[k]! > bins[best]!) best = k;
   const total = bins.reduce((a, b) => a + b, 0);
-  return { hue: best * 30 + 15, gray: total < n * 0.02, avgL: luminance(avgHex), avgHex };
+  const centre = best * 30 + 15;
+  let x = 0, y = 0;
+  for (let k = 0; k < voters.length; k += 2) {
+    const h = voters[k]!, w = voters[k + 1]!;
+    if (hueDist(h, centre) > 30) continue;
+    x += Math.cos((h * Math.PI) / 180) * w;
+    y += Math.sin((h * Math.PI) / 180) * w;
+  }
+  const hue = x || y ? ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360 : centre;
+  const gray = chroma / n < 0.055 && total < n * 0.01 && vivid < n * 0.025;
+  return { hue, gray, avgL: luminance(avgHex), avgHex };
 }
 
 /** push `lightness` away from the backdrop until `colour` reaches `min` contrast, or the range ends */
@@ -149,4 +185,17 @@ export function contentPalette(art: ArtAnalysis | null, behind: Behind | null, m
     lift(a.hue - 22, s, base + (dark ? 2 : -2), bg, min),
     lift(a.hue, Math.max(20, s - 30), base + (dark ? 26 : -14), bg, min),
   ];
+}
+
+/**
+ * A title colour that has to read as a mark (a progress fill): the title's hue, as vivid as it can be while about as bright as the
+ * app's default fill (#64d2ff, 12:1 on black; this is 11:1, so a blue still looks blue, not lavender): a blue or violet title is no longer
+ * a dim bar. Cached per degree.
+ */
+const fills = new Map<number, string>();
+export function hueFill(hue: number): string {
+  const h = Math.round(((hue % 360) + 360) % 360);
+  let c = fills.get(h);
+  if (!c) fills.set(h, (c = lift(h, 90, 62, '#000000', 11)));
+  return c;
 }

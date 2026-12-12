@@ -27,6 +27,8 @@ test('swiping the hero slides to the next / previous title; a short drag springs
   const dots = hero.locator('.hero-dots button');
   await expect(dots.nth(0)).toHaveClass(/on/);
   const first = await title();
+  // the switch to Home cross-fades (nav/pageFade.ts); a touch while the fade layer is up lands on it, not the hero
+  await page.waitForFunction(() => !document.getAnimations().some((a) => (a.effect as KeyframeEffect | null)?.pseudoElement?.includes('view-transition')));
 
   // mid-drag: the card has moved with the finger and the neighbour is behind it
   const cdp = await touchDrag(page, [300, 300], [140, 304], 8, true);
@@ -46,7 +48,8 @@ test('swiping the hero slides to the next / previous title; a short drag springs
   await touchDrag(page, [220, 300], [190, 300]);
   await page.waitForTimeout(450);
   await expect(dots.nth(0)).toHaveClass(/on/);
-  expect(parseFloat(await hero.locator('.hero-img.in').evaluate((e) => getComputedStyle(e).translate || '0'))).toBeCloseTo(0, 0);
+  // (polled: the 240 ms settle can start late on a busy CI runner)
+  await expect.poll(async () => Math.round(parseFloat(await hero.locator('.hero-img.in').evaluate((e) => getComputedStyle(e).translate || '0')))).toBe(0);
 
   // a vertical drag scrolls the page and does not change the title
   await touchDrag(page, [200, 600], [200, 250], 10);

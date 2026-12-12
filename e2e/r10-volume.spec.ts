@@ -58,11 +58,13 @@ test('player volume: hover expands the slider; click, ↑/↓ and the wheel set 
   // smooth: a big jump passes through intermediate levels (no click)
   const steps = await page.evaluate(async () => {
     const v = (window as unknown as { __evsiuPlayer: { video: HTMLVideoElement } }).__evsiuPlayer.video;
+    // every level the fade sets (volumechange), not a 16 ms poll: a busy CI runner can miss the whole 400 ms fade between polls
     const seen: number[] = [];
-    const k = setInterval(() => seen.push(Math.round(v.volume * 100)), 16);
+    const rec = () => seen.push(Math.round(v.volume * 100));
+    v.addEventListener('volumechange', rec);
     (document.querySelector('[data-testid="vp-mute"]') as HTMLElement).click();
     await new Promise((r) => setTimeout(r, 400));
-    clearInterval(k);
+    v.removeEventListener('volumechange', rec);
     return seen;
   });
   expect(steps.some((x) => x > 0 && x < gain(30))).toBe(true);
