@@ -1360,9 +1360,10 @@ export class LiveCatalog {
   /** "Requested by You": the user's open requests (pending/processing), resolved to titles. */
   private async requestedRow(s: Session): Promise<Row | null> {
     if (!this.seerr || s.seerrUserId === undefined) return null;
-    // stale-while-revalidate (60 s): a slow Seerr can't hold up a Home rebuild; request() clears it
+    // stale-while-revalidate (60 s): a slow Seerr can't hold up a Home rebuild; request() clears it. Up to 50 (was 10): an open request
+    // must never be hidden behind newer ones (12 Dec 2026: the 11th, from 30 Oct, was invisible); the janitor clears ones that can't arrive.
     const uid = s.seerrUserId;
-    const r = await this.cache.get(`seerrreq:${uid}`, 60_000, () => this.seerr!.requests({ take: 10, requestedBy: uid, sort: 'added', filter: 'unavailable' }, uid)).catch(() => null);
+    const r = await this.cache.get(`seerrreq:${uid}`, 60_000, () => this.seerr!.requests({ take: 50, requestedBy: uid, sort: 'added', filter: 'unavailable' }, uid)).catch(() => null);
     const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5);
     const idx = await this.tmdbIndex().catch(() => null);
     const titles = await Promise.all(
@@ -2295,7 +2296,8 @@ export class LiveCatalog {
     )
       .flat()
       .sort((a, b) => (Date.parse(b.PremiereDate ?? b.DateCreated ?? '') || 0) - (Date.parse(a.PremiereDate ?? a.DateCreated ?? '') || 0))
-      .slice(0, 40);
+      // every replay stored on the NAS is listed (nothing downloaded is hidden); Sportarr's placeholders for future events fill up to 40
+      .filter(((virtual = 0) => (it: BaseItemDto) => it.LocationType !== 'Virtual' || ++virtual <= 40)());
     const events: SportsEvent[] = items.map((it) => {
       const at = Date.parse(it.PremiereDate ?? it.DateCreated ?? '') || Date.now();
       // Sportarr adds upcoming events as items dated in the future (no file yet); they may air on a live channel
