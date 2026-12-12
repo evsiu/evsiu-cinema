@@ -23,22 +23,23 @@ The repository is named `evsiu-cinema`; the product is **evsiu Media**.
 ## Set it up
 
 Host your own copy on any computer or NAS with Docker. One command installs everything (Jellyfin, Radarr, Sonarr,
-Prowlarr, Seerr, AltMount and the app), connects it all, and keeps it updated from signed releases:
+Prowlarr, Seerr, AltMount and the app), asks you for each account as it goes (and says where to find every value),
+connects it all, and keeps it updated from signed releases. When it says "Everything is set up", it is:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo bash
 ```
 
-1. **Before:**
-   - **Required:** a Linux computer or NAS with Docker, a Usenet provider (e.g. Newshosting), a Usenet indexer
-     (e.g. NZBgeek) and a free TMDB token. Invited to a private copy? Also a free GitHub key.
+1. **Before:** make three accounts, step by step in [SELF-HOSTING.md](SELF-HOSTING.md#1-what-you-need):
+   - a **Usenet provider** ([Newshosting](SELF-HOSTING.md#2-a-usenet-provider-paid-monthly)): you'll need its user name and password,
+   - a **Usenet indexer** ([NZBgeek](SELF-HOSTING.md#3-a-usenet-indexer-small-yearly-fee)): you'll need its API key (needs a paid membership),
+   - a free **TMDB** token ([how](SELF-HOSTING.md#4-a-tmdb-token-free)). Invited to a private copy? Also a free [GitHub key](SELF-HOSTING.md#invited-to-a-private-copy).
    - **Optional:** Intel/AMD graphics (found automatically), Tailscale for away from home, a web address, phone alerts.
    - **Not needed:** a VPN, torrents, or setting up Jellyfin or the \*arr apps yourself.
-   - [What each one is, where to get it, and where it goes](SELF-HOSTING.md#1-what-you-need), plus
-     [options, what we use and what it costs](SELF-HOSTING.md#where-to-get-them-and-what-they-cost): about $30–55 for
+   - [Options, what we use and what it costs](SELF-HOSTING.md#where-to-get-them-and-what-they-cost): about $30–55 for
      the first year with holiday deals, $60–125 at regular prices.
-2. **After:** add your Usenet indexer's API key in Prowlarr ([how](SELF-HOSTING.md#3-add-your-usenet-indexer-once)), then check **Settings › Setup** in the app (all green; a red dot says what's wrong, and [If something goes wrong](SELF-HOSTING.md#if-something-goes-wrong) says what to do).
-   Invited to a private copy? [Install with your GitHub key](SELF-HOSTING.md#invited-to-a-private-copy).
+2. **Run the command** and answer its questions. Then check **Settings › Setup** in the app (all green; a red dot says
+   what's wrong, and [If something goes wrong](SELF-HOSTING.md#if-something-goes-wrong) says what to do).
 3. **Your devices:** step-by-step guides for [Fire TV](docs/setup/fire-tv.md), [Google TV and Android TV](docs/setup/android-tv.md),
    [LG](docs/setup/lg.md) and [Samsung](docs/setup/samsung.md) TVs, [Apple TV](docs/setup/apple-tv.md),
    [iPhone and iPad](docs/setup/iphone-ipad.md), [Mac](docs/setup/mac.md), [Windows](docs/setup/windows.md) and
