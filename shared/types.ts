@@ -572,8 +572,11 @@ export interface ManageItem {
   /** stable selection id: "<arr>:<kind>:<arrId>" */
   id: string;
   titleId?: string;
-  kind: 'movie' | 'series';
+  /** 'replay': a sports replay (Watch replay) stored on the NAS */
+  kind: 'movie' | 'series' | 'replay';
   title: string;
+  /** replays: the league it belongs to */
+  league?: string;
   app: string;
   sizeBytes: number;
   files: number;
@@ -612,7 +615,7 @@ export interface ManageView {
 /** POST /api/admin/manage/delete (preview first: dryRun or no confirm token) */
 export interface ManageDeleteView {
   dryRun: boolean;
-  items: { id: string; title: string; kind: 'movie' | 'series'; sizeBytes: number; files: number }[];
+  items: { id: string; title: string; kind: 'movie' | 'series' | 'replay'; sizeBytes: number; files: number }[];
   skipped: { title: string; why: string }[];
   totalBytes: number;
   recycle: ManageView['recycle'];
