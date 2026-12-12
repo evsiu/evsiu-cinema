@@ -355,7 +355,7 @@ export class ReleasePrefilter {
   private now: () => number;
   private refreshed = new Map<string, { at: number; titles: Set<string> }>();
   private ledger = new Map<string, { at: number; sigs: Set<string> }>();
-  counters = { requests: 0, grabbed: 0, fallback: 0, skipped: 0, dropped: 0, notFound: 0 };
+  counters = { requests: 0, grabbed: 0, fallback: 0, skipped: 0, dropped: 0, notFound: 0, shared: 0 };
 
   constructor(readonly cfg: PrefilterConfig, private d: PrefilterDeps) {
     this.fetchImpl = d.fetchImpl ?? fetch;
@@ -800,7 +800,23 @@ export class ReleasePrefilter {
    * The search for one item. `handled: true` → a release was grabbed (or would have been: dry) and the caller must not search;
    * `handled: false` → run the normal automatic search (reason says why).
    */
-  async searchAndGrab(req: PrefilterRequest): Promise<PrefilterOutcome> {
+  /** searches in flight per item: a second ask while one runs shares it (12 Dec 2026, stress test: two Play presses / Play + the Researcher
+   *  at once each picked and grabbed a copy; live, Shoplifters ran twice and only Radarr's queue check kept the second from grabbing) */
+  private inflight = new Map<string, Promise<PrefilterOutcome>>();
+
+  searchAndGrab(req: PrefilterRequest): Promise<PrefilterOutcome> {
+    const key = `${req.app}:${req.kind}:${req.seriesId ?? ''}:${req.itemId}:${req.season ?? ''}:${req.episode ?? ''}`;
+    const running = this.inflight.get(key);
+    if (running) {
+      this.counters.shared++;
+      return running;
+    }
+    const p = this.searchAndGrabNow(req).finally(() => { if (this.inflight.get(key) === p) this.inflight.delete(key); });
+    this.inflight.set(key, p);
+    return p;
+  }
+
+  private async searchAndGrabNow(req: PrefilterRequest): Promise<PrefilterOutcome> {
     this.counters.requests++;
     req = { ...req, startedAt: req.startedAt ?? this.now() };
     if (req.noteKey) {

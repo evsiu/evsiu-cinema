@@ -172,7 +172,9 @@ export class SearchLadder implements SearchLadderHook {
     // 8. nothing the profile allows is alive (a really old film that only exists on DVD / in 720p): the best copy refused for its quality
     // alone, highest resolution first, checked live like every other (12 Dec 2026, Edison). Flagged lowerQuality
     if (this.cfg.bestAvailable !== false) {
-      const low = ctx.list.map((r, k) => ({ r, k })).filter(({ r }) => bestAvailable(r) && !(episode && r.fullSeason)).sort((a, b) => releaseRes(b.r) - releaseRes(a.r) || a.k - b.k).map((x) => x.r);
+      // an episode of an old show may exist only inside a season pack: single episodes first, then packs, each by resolution
+      const pack = (r: ArrRelease): number => (episode && (r.fullSeason || looksLikePack(r.title ?? '')) ? 1 : 0);
+      const low = ctx.list.map((r, k) => ({ r, k })).filter(({ r }) => bestAvailable(r)).sort((a, b) => pack(a.r) - pack(b.r) || releaseRes(b.r) - releaseRes(a.r) || a.k - b.k).map((x) => x.r);
       if (low.length && (await rungAccept('best-available', low))) return finish(true);
     }
     // copies from known low-quality groups are never fetched; noted so the answer says they were skipped instead of claiming nothing is
