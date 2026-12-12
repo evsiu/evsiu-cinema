@@ -76,6 +76,10 @@ export function pickTeam(teams: SpTeam[], name: string): SpTeam | undefined {
 }
 
 const WINDOW_MS = 36 * 3600_000;
+/** a race weekend or fight card runs up to 4 days from ESPN's start */
+const WEEKEND_MS = 4 * 24 * 3600_000;
+/** the sessions around the main event: practice, qualifying, sprint, prelims, weigh-ins */
+const SIDE_SESSION = /\b(practice|fp[123]|free practice|qualifying|quali|shootout|sprint|warm ?up|prelims?|early prelims|weigh[- ]?ins?|press conference|pre-?race|post-?race)\b/i;
 const words = (s: string) => new Set(normName(s).split(' ').filter((w) => w.length > 2));
 
 /**
@@ -92,9 +96,16 @@ export function pickEvent(events: SpEvent[], g: ReplayRequest): SpEvent | undefi
     const hit = near.filter((e) => (sameTeam(e.homeTeamName, a) && sameTeam(e.awayTeamName, b)) || (sameTeam(e.homeTeamName, b) && sameTeam(e.awayTeamName, a)) || (!e.homeTeamName && sameTeam(e.title, a) && sameTeam(e.title, b)));
     return hit.sort((x, y) => dist(x) - dist(y))[0];
   }
+  // races and fight cards: ESPN's start is the weekend's first session (Practice 1), the replay is the main event days later
+  const weekend = events.filter((e) => {
+    const t = Date.parse(e.eventDate);
+    return t >= at - WINDOW_MS && t <= at + WEEKEND_MS;
+  });
   const want = words(g.name);
-  const named = near.filter((e) => [...words(e.title ?? '')].some((w) => want.has(w)));
-  return (named.length ? named : near).sort((x, y) => dist(x) - dist(y))[0];
+  const named = weekend.filter((e) => [...words(e.title ?? '')].some((w) => want.has(w)));
+  const pool = named.length ? named : near;
+  const main = pool.filter((e) => !SIDE_SESSION.test(e.title ?? ''));
+  return (main.length ? main : pool).sort((x, y) => dist(x) - dist(y))[0];
 }
 
 /** Sportarr's own verdict: approved releases only, best score first */
@@ -265,8 +276,11 @@ export class SportsReplay {
   /** the game's event, waiting for a newly added league's first sync (about a minute) */
   private async event(leagueId: number, g: ReplayRequest): Promise<SpEvent | undefined> {
     for (let i = 0; i < 20; i++) {
-      const seasons = await this.call<({ season?: string; name?: string } | string)[]>(`/api/leagues/${leagueId}/seasons`).catch(() => [] as string[]);
-      const names = seasons.map((s) => (typeof s === 'string' ? s : (s.season ?? s.name ?? ''))).filter(Boolean);
+      // Sportarr 4.1 answers { totalEvents, seasons: [{ season: "2026", ... }] }; a bare list is accepted too
+      type Season = { season?: string; name?: string } | string;
+      const got = await this.call<Season[] | { seasons?: Season[] }>(`/api/leagues/${leagueId}/seasons`).catch(() => [] as Season[]);
+      const seasons = Array.isArray(got) ? got : Array.isArray(got?.seasons) ? got.seasons : [];
+      const names = seasons.map((s) => (typeof s === 'string' ? s : String(s.season ?? s.name ?? ''))).filter(Boolean);
       for (const season of seasonsFor(names, g.start)) {
         const page = await this.call<{ records?: SpEvent[] } | SpEvent[]>(`/api/leagues/${leagueId}/events?season=${encodeURIComponent(season)}&pageSize=2000`, { timeoutMs: 30_000 });
         const evs = Array.isArray(page) ? page : (page.records ?? []);
