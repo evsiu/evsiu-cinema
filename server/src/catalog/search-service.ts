@@ -1179,6 +1179,9 @@ export class SearchService {
       // a facet whose own TMDB tag decides it ("musicals": a story told in song, its genres are only Comedy / Drama / Family ...): a library
       // title needs that tag (its own tags, or TMDB's tag list holding it), not merely one of the genres (it listed Casablanca and The Simpsons)
       if (i.leadKeyword && !inPool?.b && !hasTag(d, i.leadKeyword)) continue;
+      // a country facet ("korean movies", "australian movies"): Jellyfin knows where a title was made, not where it is from; with several
+      // production countries (Avatar Aang: an American film animated in Korea) only TMDB's origin-country list decides
+      if (i.origins.length && (d.countries?.length ?? 0) > 1 && !inPool) continue;
       seen.add(d.id);
       // a streaming service ("netflix"): its list's own order, the library's copies in their place (not ahead of Stranger Things)
       const svcRank = svc && inPool ? 110 - (inPool.rank ?? inPool.order) / 1000 + 0.0001 : undefined;
