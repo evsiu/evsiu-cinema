@@ -44,7 +44,7 @@ import type {
 import type { Config } from '../config';
 import { JellyfinAdapter, resolveCaps, type ClientCaps } from '../upstream/jellyfin';
 import { TmdbIndex } from './tmdbindex';
-import { Findable } from './findable';
+import { Findable, textSearchable } from './findable';
 import { Warmer, warmConfigFromEnv, type WarmStatus } from '../playback/warm';
 import { loadSecret } from '../security/security';
 import { PlayTokenStore, SessionStore } from '../security/sessions';
@@ -64,12 +64,12 @@ import {
 import { candidateFromSeerr, CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
 import { classifySeasonal, CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
 import { SearchService } from './search-service';
-import { pageFromLegacy } from '../../../shared/search/page';
+import { libraryView, pageFromLegacy } from '../../../shared/search/page';
 import { Wikidata } from '../upstream/wikidata';
 import { TmdbClient } from '../upstream/tmdb';
 import { THEMES, themesInSeason } from '../../../shared/search/themes';
 import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../../shared/types';
-import { Reach } from './reach';
+import { Reach, STEADY_DAILY } from './reach';
 import { TmdbLogos } from '../images/logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from '../speed';
 import { span } from '../trace';
@@ -82,7 +82,7 @@ import { DeadReleaseMemory, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFr
 import { GrabFollower, followConfigFromEnv } from '../pipeline/grab-follow';
 import { NotFoundBook, ladderConfigFromEnv } from '../pipeline/search-ladder';
 import { AltMountQueue } from '../pipeline/altmount-queue';
-import { AltMountWatcher, StageMachine, prewarmHead, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from '../arr/arr-events';
+import { AltMountWatcher, StageMachine, prewarmHead, prewarmPlan, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from '../arr/arr-events';
 import { envNumber } from '../envparse';
 import { ReleaseLedger, ledgerConfigFromEnv } from '../pipeline/release-ledger';
 import { arrCall } from '../arr/arrhttp';
@@ -466,7 +466,7 @@ export class LiveCatalog {
     {
       const wc = altMountWatchConfigFromEnv();
       // the big parallel head read (Jellyfin's probe reads hundreds of MB) yields to a play in progress: then only the first 48 MB
-      if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), prewarm: (dir) => (this.anyStreaming() ? prewarmHead(dir, 48, envNumber(process.env.ALTMOUNT_PREWARM_TAIL_MB, 16)) : prewarmHead(dir, envNumber(process.env.ALTMOUNT_PREWARM_MB, 768), envNumber(process.env.ALTMOUNT_PREWARM_TAIL_MB, 16), envNumber(process.env.ALTMOUNT_PREWARM_PAR, 6))).then(() => undefined), onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
+      if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), prewarm: (dir, phase) => { const p = prewarmPlan(phase, this.anyStreaming(), process.env); return p ? prewarmHead(dir, p.mb, p.tailMb, p.par).then(() => undefined) : Promise.resolve(); }, fullPrewarmAfterMs: envNumber(process.env.ALTMOUNT_PREWARM_FULL_AFTER_SEC, 20) * 1000, onImported: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.imported', target: i.nzoId, ok: i.ms <= 20_000, detail: { arr: i.arr, ms: i.ms } }); }, onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
     }
     this.altQueue = AltMountQueue.fromEnv(process.env, fetchImpl);
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
@@ -505,23 +505,39 @@ export class LiveCatalog {
           return {
             totalResults: r.totalResults,
             results: r.results.map((x) => {
-              const m = x as { id: number; title?: string; name?: string; releaseDate?: string; firstAirDate?: string };
-              return { id: m.id, title: m.title ?? m.name ?? '', year: yearOf(m.releaseDate ?? m.firstAirDate) };
+              const m = x as { id: number; title?: string; name?: string; originalTitle?: string; originalName?: string; releaseDate?: string; firstAirDate?: string };
+              const title = m.title ?? m.name ?? '';
+              const original = m.originalTitle ?? m.originalName;
+              return { id: m.id, title, ...(original && original !== title ? { originalTitle: original } : {}), year: yearOf(m.releaseDate ?? m.firstAirDate) };
             }).filter((x) => x.title),
           };
         },
-        check: (kind, t, cap) => this.findable.check({ kind, tmdbId: t.id, title: t.title, year: t.year ?? 0 }, 'stats', cap),
+        // a foreign film is often released under its original title or another romanisation ("Tricky Old Dogs" only as "Les Vieux
+        // Fourneaux", "Devil Lady" as "Devilman Lady", 11 Dec): asked by the English title, then up to 3 other names (only on a miss)
+        check: async (kind, t, cap) => {
+          const alts = await tmdb.alternativeTitles(kind === 'movie' ? 'movie' : 'tv', t.id).catch(() => [] as string[]);
+          const others = [...(t.originalTitle ? [t.originalTitle] : []), ...alts].filter((n) => textSearchable(n));
+          return this.findable.check({ kind, tmdbId: t.id, title: t.title, year: t.year ?? 0 }, 'stats', cap, [...new Set(others)].slice(0, 3));
+        },
+        lookup: async (kind, id) => {
+          const r = await tmdb.title(kind === 'movie' ? 'movie' : 'tv', id).catch(() => null);
+          const m = r as { title?: string; name?: string; originalTitle?: string; originalName?: string; releaseDate?: string; firstAirDate?: string } | null;
+          const title = m?.title ?? m?.name ?? '';
+          if (!m || !title) return null;
+          const original = m.originalTitle ?? m.originalName;
+          return { id, title, ...(original && original !== title ? { originalTitle: original } : {}), year: yearOf(m.releaseDate ?? m.firstAirDate) };
+        },
         onNas: async (kind, id) => (await this.tmdbIndex()).has(`${kind === 'movie' ? 'movie' : 'tv'}:${id}`),
         store: { load: () => this.state.kvAll('reach'), save: (k, v, at) => this.state.kvPut('reach', k, v, at) },
-        dailySamples: envNum(process.env, 'INDEXER_CAP_STATS', 30),
+        dailySamples: envNum(process.env, 'INDEXER_CAP_STATS', STEADY_DAILY),
         log: (m, d) => console.info(`[${m}]`, JSON.stringify(d ?? {})),
       });
       if (process.env.NODE_ENV !== 'test' && !process.env.VITEST && process.env.STATS_REACH !== 'off') {
-        // a check a minute until the first figure (about an hour), then one every 20 minutes
+        // a check a minute until the first figure (about an hour), then the day's allowance spread evenly (100 a day: one every ~15 min)
         const tick = (): void => {
           void (this.reach?.step() ?? Promise.resolve())
             .catch(() => undefined)
-            .finally(() => setTimeout(tick, this.reach?.warm() ? 20 * 60_000 : 60_000).unref());
+            .finally(() => setTimeout(tick, this.reach?.nextDelayMs() ?? 20 * 60_000).unref());
         };
         setTimeout(tick, 60_000).unref();
       }
@@ -1905,6 +1921,10 @@ export class LiveCatalog {
   // ---------- search v2 (paged, library + obtainable, themes) ----------
   /** every match for a word / theme, a page at a time (see search-service.ts); `where=nas` is the library alone */
   async searchPage(s: Session, q: SearchQuery): Promise<SearchPage> {
+    // "In your library" is the same search with the other titles hidden: the words are read and judged exactly as for Everywhere (a page of
+    // library titles alone looked empty to the spelling, facet and "fewer words" fallbacks, which then pulled in loose matches: "k-drama"
+    // listed Casablanca for "drama", "bat man" Spider-Man)
+    if (q.where === 'nas' && ((q.q ?? '').trim() || q.theme)) return libraryView(await this.searchPage(s, { ...q, where: 'all' }));
     try {
       const text = (q.q ?? '').trim();
       if (!q.theme && text) {
@@ -3024,6 +3044,14 @@ export class LiveCatalog {
     return { handled: true };
   }
 
+  /** an episode's air date from Seerr's season page: the date, null = listed without one (not announced), undefined = unknown (fail open) */
+  private async episodeAirDate(s: Session, tmdb: number, season: number, episode: number): Promise<string | null | undefined> {
+    const sd = await this.cs?.season(tmdb, season, s.seerrUserId).catch(() => undefined);
+    const e = sd?.episodes?.find((x) => x.episodeNumber === episode);
+    if (!e) return undefined;
+    return e.airDate ? String(e.airDate) : null;
+  }
+
   /**
    * Resolve-ahead for what a person is about to play (title opened / Play focused / next episode / continue watching / My list): search and
    * verify a release on the provider, remember it in memory, grab NOTHING and write nothing to Seerr / Sonarr / Radarr. Play then grabs the
@@ -3052,6 +3080,11 @@ export class LiveCatalog {
     const seriesId = idx.get(`tv:${ep.tmdb}`);
     if (seriesId && (await this.jf.episodeBySE(s.token, s.userId, seriesId, ep.season, ep.episode).catch(() => undefined))?.Id) return skip('already in the library');
     if (await this.prefilter.knownLocal('sonarr', `tmdb:${ep.tmdb}`, ep.season, ep.episode)) return skip('the release that played before is stored here');
+    // an episode that has not aired has no copy anywhere: 11 Dec 2026 the next-episode resolve asked for Percy Jackson S03E07 every 10 min
+    // from 00:09 to 08:07 UTC (it aired 17:00), each time spending indexer queries the resolve share then lacked for real plays
+    const air = await this.episodeAirDate(s, ep.tmdb, ep.season, ep.episode);
+    if (air === null) return skip('no air date yet');
+    if (air !== undefined && Date.parse(air) > Date.now()) return skip('not aired yet');
     const tvdb = await this.tvdbFor(s, ep.tmdb);
     if (!tvdb) return skip('no TheTVDB id');
     // the show's names: an ID search must come back as this show's episode, not another show's SxxEyy

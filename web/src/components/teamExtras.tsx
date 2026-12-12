@@ -2,6 +2,7 @@
 // Depth, injuries and ranks are what ESPN publishes (rank 1 = best as ESPN ranks it). The power rating is an ESTIMATE from past results: it carries its
 // method and its caveat, says "Informational only" and is shown only when the profile turned win probability on. Chromium 85 safe.
 import { useMemo, useState } from 'react';
+import { RowLink } from './RowLink';
 import { useNavigate } from 'react-router-dom';
 import { Focusable, FocusSection } from '../nav/spatial';
 import type { EloTable, InjuryItem, LeagueTeamStats, TeamDepth } from '../../../shared/sports-data';
@@ -52,7 +53,6 @@ const SEV = (s: string): number => (/out|injured reserve|ir\b|suspend/i.test(s) 
 const fmtDay = (iso?: string): string => { if (!iso) return ''; const t = Date.parse(iso.length === 10 ? `${iso}T12:00:00` : iso); return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
 
 export function InjuryList({ league, items, limit, onMore }: { league: string; items: InjuryItem[]; limit?: number; onMore?: () => void }) {
-  const nav = useNavigate();
   const sorted = useMemo(() => [...items].sort((a, b) => SEV(a.status) - SEV(b.status)), [items]);
   const shown = limit ? sorted.slice(0, limit) : sorted;
   const out = items.filter((i) => SEV(i.status) === 0).length, q = items.length - out;
@@ -62,12 +62,12 @@ export function InjuryList({ league, items, limit, onMore }: { league: string; i
       <h3>Injury report<span className="pp-h3r">{out ? `${out} out` : ''}{out && q ? ' · ' : ''}{q ? `${q} listed` : ''}</span></h3>
       <ul className="b4-inj-list">
         {shown.map((i) => (
-          <Focusable key={`${i.name}${i.detail}`} as="li" className={`b4-inj-row s${SEV(i.status)}`} onEnter={() => i.athleteId && nav(playerPath(league, i.athleteId))} testId={`injury-${i.athleteId ?? i.name}`} label={`${i.name}${i.pos ? `, ${i.pos}` : ''}: ${i.status}${i.detail ? `, ${i.detail}` : ''}${i.returnDate ? `, expected back ${fmtDay(i.returnDate)}` : ''}`}>
+          <li key={`${i.name}${i.detail}`} className={`b4-inj-row s${SEV(i.status)}`}>
             <em className="b4-inj-chip">{i.status.replace(/^Injured Reserve$/, 'IR')}</em>
-            <span className="b4-inj-who"><b>{i.name}</b>{i.pos && <small>{i.pos}</small>}</span>
+            <span className="b4-inj-who"><b><RowLink to={i.athleteId && playerPath(league, i.athleteId)} testId={`injury-${i.athleteId ?? i.name}`} label={`${i.name}${i.pos ? `, ${i.pos}` : ''}: ${i.status}${i.detail ? `, ${i.detail}` : ''}${i.returnDate ? `, expected back ${fmtDay(i.returnDate)}` : ''}`}>{i.name}</RowLink></b>{i.pos && <small>{i.pos}</small>}</span>
             <span className="b4-inj-what">{[i.detail, i.returnDate ? `back ${fmtDay(i.returnDate)}` : ''].filter(Boolean).join(' · ')}</span>
             {!limit && i.comment && <span className="b4-inj-note">{i.comment}</span>}
-          </Focusable>
+          </li>
         ))}
       </ul>
       {limit && items.length > limit && onMore && <Focusable className="chip sm gm-more" onEnter={onMore} testId="injuries-all">All {items.length} on the report</Focusable>}

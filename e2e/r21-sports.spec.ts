@@ -159,7 +159,8 @@ test('team page: from the game page and from Standings; schedule, results, follo
   // from a Standings row
   await openLeague(page, 'nba');
   await page.getByTestId('league-tab-standings').click();
-  await page.locator('.st-row').first().click();
+  // only the team name opens the team page (the row itself is data, friend's notes 11 Dec)
+  await page.locator('.st-row .row-link').first().click();
   await expect(page.getByTestId('team-page')).toBeVisible();
 });
 

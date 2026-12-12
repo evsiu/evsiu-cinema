@@ -43,6 +43,13 @@ export interface PrefilterConfig {
   resolveWaitMs?: number;
   /** how long a running resolve is waited for alone before the own search starts alongside it (PREFILTER_RESOLVE_HEADSTART_MS, 1500) */
   resolveHeadStartMs?: number;
+  /**
+   * the "played here before" shortcut (no search, the stored release pushed straight back) is only taken for a film whose stored copy has at
+   * least this resolution (PREFILTER_KNOWN_MIN_RES, 2160; 0 = any); a lesser stored copy runs the normal 4K-first search instead
+   */
+  knownMinRes?: number;
+  /** a stored release older than this is checked on the provider before it is pushed back (PREFILTER_KNOWN_RECHECK_H, 6; 0 = always) */
+  knownRecheckMs?: number;
 }
 
 export function prefilterConfigFromEnv(env: NodeJS.ProcessEnv = process.env): PrefilterConfig {
@@ -63,6 +70,8 @@ export function prefilterConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Pr
     dvOnly: (env.LADDER_DV_ONLY ?? 'on').toLowerCase() !== 'off',
     resolveWaitMs: envNumber(env.PREFILTER_RESOLVE_WAIT_SEC, 8, 0) * 1000,
     resolveHeadStartMs: envNumber(env.PREFILTER_RESOLVE_HEADSTART_MS, 1500, 0),
+    knownMinRes: envNumber(env.PREFILTER_KNOWN_MIN_RES, 2160, 0),
+    knownRecheckMs: envNumber(env.PREFILTER_KNOWN_RECHECK_H, 6, 0) * 3_600_000,
   };
 }
 
@@ -308,7 +317,7 @@ export interface PrefilterDeps {
   /** resolve-ahead (resolve-ahead.ts): verified releases found before Play was pressed, consumed once */
   resolved?: { take(key: string): TriageCandidate[] | undefined; pending?(key: string): Promise<unknown> | undefined };
   /** releases AltMount imported before, served by the BFF itself (local-nzb.ts): the ledger push needs no indexer and no arr history */
-  localNzb?: { urlFor(release: string): Promise<string | null>; freshUrlFor?(sig: string): string | null };
+  localNzb?: { urlFor(release: string): Promise<string | null>; freshUrlFor?(sig: string): string | null; xml?(release: string): Promise<string | null> };
   /**
    * Every usenet indexer is unreachable, rate-limited or disabled right now (hedged-search.ts indexersDown): their names, else null.
    * An empty search then means "could not ask", not "not found", and the status says so.
@@ -362,6 +371,10 @@ export class ReleasePrefilter {
   async knownLocal(app: string, scope: string, season?: number, episode?: number): Promise<string | null> {
     const g = this.d.ledger?.enabled && this.cfg.mode === 'on' ? this.d.ledger.goodFor(app, scope, itemKeyOf(season, episode)) : undefined;
     if (!g || !this.d.localNzb) return null;
+    // a film's stored copy below the top resolution does not stand in for the search (knownUsable), so it does not stop resolve-ahead either
+    const minRes = this.cfg.knownMinRes ?? 0;
+    const res = app === 'radarr' && minRes > 0 ? releaseRes({ title: g.title } as Parameters<typeof releaseRes>[0]) : 0;
+    if (res > 0 && res < minRes) return null;
     return (await this.d.localNzb.urlFor(g.title).catch(() => null)) ? g.title : null;
   }
 
@@ -466,6 +479,32 @@ export class ReleasePrefilter {
    * history is gone, the arr rejects it, or anything fails: the caller then searches as usual.
    */
   /** how the last pushKnown went: 'local' = the stored NZB (no indexer), 'history' = the arr's own grab link */
+  /**
+   * May the release that played here before go straight back, with no search? Avatar Aang (12 Dec 2026): the stored copy from 34 days ago was
+   * 1080p (4K copies existed) and had since been taken down (AltMount: 8/8 sampled articles 430); the blind push cost 13 s before the
+   * failover found the 4K copy. A film's stored copy must be top resolution, and one older than knownRecheckMs is checked on the provider
+   * first from the stored NZB (no indexer query). A dead one goes on the ledger as bad; an unknown answer (provider trouble) still pushes.
+   */
+  private async knownUsable(req: PrefilterRequest, known: { title: string; at: number }, ledger: ReleaseLedger, lscope: string, item: string): Promise<boolean> {
+    const minRes = this.cfg.knownMinRes ?? 0;
+    if (req.kind === 'radarr' && minRes > 0) {
+      const res = releaseRes({ title: known.title } as Parameters<typeof releaseRes>[0]);
+      if (res > 0 && res < minRes) {
+        this.audit('release.ledger.skip', req.label, true, { app: req.app, title: known.title.slice(0, 140), why: `stored copy is ${res}p: the ${minRes}p-first search runs` });
+        return false;
+      }
+    }
+    const tri = this.d.triage?.enabled ? this.d.triage : undefined;
+    if (!tri || !this.d.localNzb?.xml || this.now() - known.at < (this.cfg.knownRecheckMs ?? 0)) return true;
+    const xml = await this.d.localNzb.xml(known.title).catch(() => null);
+    if (!xml) return true; // not stored here: the history push re-uses the indexer link (the arr's import is the check)
+    const r = await tri.triageOne({ sig: `local:${createHash('sha1').update(known.title.toLowerCase()).digest('hex').slice(0, 16)}`, guid: '', indexerId: 0, title: known.title, rank: -1, xml }, 'user').catch(() => undefined);
+    if (r?.verdict !== 'dead') return true;
+    ledger.markBad(req.app, lscope, item, known.title, 'verify');
+    this.audit('release.ledger.skip', req.label, true, { app: req.app, title: known.title.slice(0, 140), why: `stored copy is gone from the provider: ${r.reason}`.slice(0, 200) });
+    return false;
+  }
+
   private async pushKnown(req: PrefilterRequest, title: string): Promise<false | 'local' | 'history'> {
     const push = async (downloadUrl: string, publishDate?: string | null): Promise<boolean> => {
       const res = await arrCall<(Partial<ArrRelease> & { rejected?: boolean; rejections?: unknown[] })[]>(this.fetchImpl, req.e, 'POST', '/api/v3/release/push', {}, { title, downloadUrl, protocol: 'usenet', publishDate: publishDate ?? new Date().toISOString() }, 20_000);
@@ -776,7 +815,7 @@ export class ReleasePrefilter {
       // (a) this exact item imported before and that release is not blocklisted: push it straight back, no search at all
       const known = ledger && lscope ? ledger.goodFor(req.app, lscope, item) : undefined;
       const itemKey0 = `${req.app}:${req.kind}:${req.itemId}`;
-      if (known && !blocklisted.has(known.title.toLowerCase()) && !this.d.memory.match(req.app, scope, known.title) && !this.grabbedBefore(itemKey0, { title: known.title, size: known.size }) && this.cfg.mode === 'on' && !(await this.arrGrabbedSince(req))) {
+      if (known && !blocklisted.has(known.title.toLowerCase()) && !this.d.memory.match(req.app, scope, known.title) && !this.grabbedBefore(itemKey0, { title: known.title, size: known.size }) && this.cfg.mode === 'on' && (await this.knownUsable(req, known, ledger!, lscope!, item)) && !(await this.arrGrabbedSince(req))) {
         const pushed = await this.pushKnown(req, known.title);
         if (pushed && req.kind === 'radarr') void this.oneGrabAfterPush(req).catch(() => undefined);
         if (pushed) {

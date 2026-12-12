@@ -5,11 +5,13 @@
 #
 # or, from a checkout:   sudo ./deploy/home/install.sh
 #
-# It asks for four things (where to keep the files, your Usenet provider, your TMDB token, an admin name), generates every other
-# password and key, starts the stack, and wires the services together. Re-run it any time: it keeps your keys and data.
+# It asks for everything as it goes and says where to get each one (a folder, your Usenet provider and indexer, a TMDB
+# token, an admin name), generates every other password and key, starts the stack, and wires the services together.
+# Re-run it any time: it keeps your keys and data.
 #   --yes            take the defaults / the values already in .env, ask nothing
 #   --rollback       go back to the version that ran before the last update
 #   --uninstall      stop and remove the containers (your files stay)
+#   --tailscale      set up watching away from home (Tailscale) on an existing install
 # Never prints a secret. Everything private stays in deploy/home/.env (mode 600) and the data folder.
 #
 # Private repository (you were invited): your read-only GitHub key goes in GITHUB_TOKEN, e.g.
@@ -26,13 +28,15 @@ for a in "$@"; do
     --yes|-y) YES=1 ;;
     --rollback) ACTION=rollback ;;
     --uninstall) ACTION=uninstall ;;
-    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --tailscale) ACTION=tailscale ;;
+    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option $a (try --help)" >&2; exit 2 ;;
   esac
 done
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 die() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 ask() { # ask VAR "Question" default [secret]
   local var=$1 q=$2 def=${3:-} secret=${4:-} cur
@@ -115,12 +119,57 @@ envset() { # replace or append KEY=value without printing it
 }
 dc() { docker compose --env-file "$ENVF" "$@"; }
 
+# ---------------------------------------------------------------- away from home (Tailscale, optional)
+# Tailscale on this computer (not in a container: it covers the whole server and survives app updates), signed in to the
+# owner's own account with a link (no keys to paste), and `tailscale serve`: a private https address that only the owner's
+# own signed-in devices reach. Never Funnel (that would put it on the internet). Status for Settings > Setup goes in
+# $DATA/config/evsiu/updater/away.json. Run on its own: install.sh --tailscale
+away_from_home() { # away_from_home [force]
+  local want=${AWAY_FROM_HOME:-$(envget AWAY_FROM_HOME)} port dns ip url st
+  if [ "${1:-}" = force ]; then want=yes
+  elif [ -z "$want" ] && [ "$YES" = 0 ] && [ -r /dev/tty ]; then
+    printf '\n  \033[1m%s\033[0m\n' "Away from home (optional): watch on your phone over 5G, a laptop, a hotel TV"
+    echo "    Uses Tailscale (free): a private network of your own devices. Nothing is opened to the internet."
+    read -r -p "  Set it up now? [y/N]: " ans < /dev/tty
+    case $ans in [yY]*) want=yes ;; *) want=no ;; esac
+  fi
+  envset AWAY_FROM_HOME "${want:-no}"
+  [ "$want" = yes ] || return 0
+  port=$(envget APP_PORT); port=${port:-8095}
+  st=$(envget EVSIU_DATA)/config/evsiu/updater
+  if ! command -v tailscale >/dev/null; then
+    if [ -e /usr/bin/midclt ] || [ -e /etc/synoinfo.conf ] || [ -e /etc/os-release.qnap ]; then
+      warn "On this NAS, Tailscale comes from its app store:"
+      echo "    1. Install Tailscale from the NAS's apps (TrueNAS: Apps > Discover; Synology: Package Center)"
+      echo "    2. Sign in to your Tailscale account there"
+      echo "    3. Run: sudo $HERE/install.sh --tailscale"
+      return 0
+    fi
+    echo "  Installing Tailscale…"
+    curl -fsSL https://tailscale.com/install.sh | sh >/dev/null 2>&1 || { warn "Couldn't install Tailscale: see https://tailscale.com/download/linux, then run: sudo $HERE/install.sh --tailscale"; return 0; }
+  fi
+  if ! tailscale status >/dev/null 2>&1; then
+    echo "  Sign in to Tailscale: open the link below (on your phone is fine) and log in to your own account."
+    tailscale up || { warn "Tailscale sign-in didn't finish. Run: sudo $HERE/install.sh --tailscale"; return 0; }
+  fi
+  ip=$(tailscale ip -4 2>/dev/null | head -1)
+  dns=$(tailscale status --json 2>/dev/null | sed -n 's/.*"DNSName": *"\([^"]*\)\.".*/\1/p' | head -1)
+  url=http://$ip:$port
+  # the https address needs "HTTPS certificates" on in the tailnet; when it is off, tailscale prints the link to turn it on
+  if [ -n "$dns" ] && timeout 60 tailscale serve --bg --https=443 "http://127.0.0.1:$port" >/dev/null 2>&1; then url=https://$dns
+  else warn "Private https address not set up (turn on HTTPS certificates at https://login.tailscale.com/admin/dns, then run: sudo $HERE/install.sh --tailscale). The plain address works meanwhile."; fi
+  mkdir -p "$st"
+  printf '{"url":"%s","ip":"%s","at":%s}\n' "$url" "$ip" "$(date +%s)000" > "$st/away.json"
+  ok "Away from home: $url"
+  echo "    On your phone or laptop: install the Tailscale app, sign in to the same account, then open that address."
+}
+
 case $ACTION in
+  tailscale) away_from_home force; exit 0 ;;
   rollback) dc exec -T updater sh "$HERE/updater.sh" rollback; exit $? ;;
   uninstall) dc --profile setup down; echo "Stopped. Your files are still in $(envget EVSIU_DATA)."; exit 0 ;;
 esac
 
-warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 
 # ports the stack publishes (Jellyfin, Seerr, Radarr ×2, Sonarr ×2, Sportarr, Prowlarr, AltMount, the app). A port already used by
 # something else on this computer would stop that service starting, so say which one now, not as a container error later.
@@ -235,15 +284,51 @@ fi
 defdata=/opt/evsiu/data
 for pool in /mnt/*/; do [ -d "${pool}" ] && [ -w "${pool}" ] && [ "$pool" != /mnt/remote/ ] && { defdata=${pool%/}/evsiu; break; }; done
 ask EVSIU_DATA "Folder for everything (needs ~100 GB free)" "$defdata"
-echo
-echo "  Your Usenet PROVIDER (the paid account films stream from, e.g. Newshosting, Frugal, Eweka)."
-echo "  These are in its welcome email or on its account page:"
-ask USENET_HOST "Provider server address (e.g. news.newshosting.com)" "" ; ask USENET_PORT "Port (usually 563)" 563
-ask USENET_USER "Provider user name" ""; ask USENET_PASS "Provider password" "" secret
-ask USENET_CONNECTIONS "Connections your plan allows (20 if unsure)" 20
-echo
-echo "  Your TMDB token (free; gives the app its artwork). themoviedb.org > Settings > API > copy the long"
-echo "  'API Read Access Token' (not the short API Key):"
+
+interactive=0; [ "$YES" = 0 ] && [ -r /dev/tty ] && interactive=1
+# the how-to lines show only when someone is there to answer (not with --yes)
+step() { [ "$interactive" = 1 ] && printf '\n  \033[1m%s\033[0m\n' "$*"; return 0; }
+tip() { [ "$interactive" = 1 ] && printf '    %s\n' "$@"; return 0; }
+step "Account 1 of 3: your Usenet PROVIDER (paid; the films and shows stream from it)"
+if [ -z "$(envget USENET_HOST)" ]; then
+  tip "No account yet? Sign up now (any provider works; this is what we use):" \
+      "  https://www.newshosting.com  > pick a plan (Unlimited) > choose a user name and password > pay." \
+      "The welcome email (and your account page) has everything asked below."
+fi
+ask USENET_PROVIDER "Which provider? (newshosting, or type 'other')" newshosting
+case $(envget USENET_PROVIDER | tr 'A-Z' 'a-z') in
+  newshosting*) host_def=""; [ "$interactive" = 1 ] && host_def=news.newshosting.com
+    tip "Newshosting: the server and port are filled in. User name = the one you chose at sign-up," \
+        "password = your Newshosting password. Its plans allow 30 (Lite) or 100 connections: 20 is plenty." ;;
+  *) host_def=""
+    tip "Look in the provider's welcome email for: server address, SSL port, user name, password, connections." ;;
+esac
+ask USENET_HOST "Server address" "$host_def"; ask USENET_PORT "SSL port (usually 563)" 563
+ask USENET_USER "User name" ""; ask USENET_PASS "Password (not shown as you type)" "" secret
+ask USENET_CONNECTIONS "Connections to use (20 is plenty; no more than your plan allows)" 20
+
+step "Account 2 of 3: your Usenet INDEXER (the search engine that finds titles on your provider)"
+if [ -z "$(envget USENET_INDEXER_API_KEY)" ]; then
+  tip "No account yet? NZBgeek is what we use: https://nzbgeek.info > Register > confirm the email >" \
+      "buy a membership (the yearly one is enough; free accounts can't be used by apps)." \
+      "Then open your account (your user name, top right) and copy the API key."
+fi
+tip "Other indexers work too: DrunkenSlug, NZBFinder, NzbPlanet… (or paste an indexer's web address)."
+ask USENET_INDEXER_NAME "Indexer name" NZBgeek
+ask USENET_INDEXER_API_KEY "$(envget USENET_INDEXER_NAME) API key (Enter to skip and add it later)" "" secret
+if [ -n "$(envget USENET_INDEXER_API_KEY)" ]; then
+  tip "A second indexer helps when one is down or hits its daily limit (optional)."
+  ask USENET_INDEXER2_NAME "Second indexer name (Enter for none)" ""
+  if [ -n "$(envget USENET_INDEXER2_NAME)" ]; then ask USENET_INDEXER2_API_KEY "$(envget USENET_INDEXER2_NAME) API key" "" secret; fi
+fi
+
+step "Account 3 of 3: TMDB (free; every poster, logo and trailer comes from it)"
+if [ -z "$(envget TMDB_READ_TOKEN)" ]; then
+  tip "1. Sign up: https://www.themoviedb.org/signup (confirm the email)" \
+      "2. Open https://www.themoviedb.org/settings/api > create (request) an API key > Developer > accept >" \
+      "   fill in the short form (personal use; any app name, and e.g. http://localhost as the web address)." \
+      "3. Copy the LONG 'API Read Access Token' (starts with eyJ…), not the short 'API Key'."
+fi
 ask TMDB_READ_TOKEN "TMDB API Read Access Token" "" secret
 echo
 ask JELLYFIN_ADMIN_USER "Admin name" admin
@@ -363,7 +448,23 @@ done
 dc run --rm -T recyclarr sync </dev/null >/dev/null 2>&1 && ok "Quality profiles" || echo "  Quality profiles: will retry tonight"
 wired=0
 apply_out=$(dc --profile setup run --rm -T setup apply --skip "$SKIP_SETUP" </dev/null 2>&1) || wired=$?
-printf '%s\n' "$apply_out" | grep -E '✗ failed|\[blocked\]' | sed 's/^ */  /' || true
+printf '%s\n' "$apply_out" | grep -E '✗ failed|\[blocked\]|has no Usenet indexer called' | sed 's/^ */  /' || true
+# a wrong indexer key is the one answer only Prowlarr can check (it tests the key as it saves): say why and ask again
+for _ in 1 2; do
+  case $apply_out in *"indexer "*"refused the API key"*) ;; *) break ;; esac
+  [ "$YES" = 0 ] && [ -r /dev/tty ] || break
+  warn "Your indexer didn't accept the API key. Copy it again from the indexer's account page (it needs a paid membership)."
+  ask USENET_INDEXER_API_KEY "$(envget USENET_INDEXER_NAME) API key" "" secret
+  if [ -n "$(envget USENET_INDEXER2_NAME)" ]; then ask USENET_INDEXER2_API_KEY "$(envget USENET_INDEXER2_NAME) API key" "" secret; fi
+  wired=0
+  apply_out=$(dc --profile setup run --rm -T setup apply --only prowlarr </dev/null 2>&1) || wired=$?
+  printf '%s\n' "$apply_out" | grep -E '✗ failed|\[blocked\]|\[manual\]' | sed 's/^ */  /' || true
+done
+indexer_missing=0
+case $apply_out in
+  *"indexer "*"refused"*|*"has no Usenet indexer called"*|*"no indexers yet"*) indexer_missing=1 ;;
+  *) if [ -n "$(envget USENET_INDEXER_API_KEY)" ]; then ok "Usenet indexer $(envget USENET_INDEXER_NAME) is in Prowlarr"; fi ;;
+esac
 if [ "$wired" = 0 ]; then ok "Services connected"
 else warn "Some connections didn't finish (listed above). Run this again in a few minutes; it picks up where it stopped."; fi
 # AltMount starts before rclone mounts the stream folder and only sees it if the mount carries over between containers. Without it every
@@ -380,18 +481,28 @@ dc up -d app >/dev/null
 for _ in $(seq 1 36); do [ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema 2>/dev/null)" = healthy ] && break; sleep 5; done
 report_health
 
+away_from_home
+
 ip=$(hostname -I 2>/dev/null | awk '{print $1}')
 port=$(envget APP_PORT)
 cat <<EOF
 
   Open  http://${ip:-this-computer}:${port:-8095}  and pick your profile.
-
-  One thing left, by hand: add your Usenet INDEXER (e.g. NZBgeek) to Prowlarr.
+EOF
+if [ "$indexer_missing" = 0 ]; then
+  echo "  Everything is set up. Check Settings > Setup in the app: every row should be green."
+else
+  cat <<EOF
+  One thing left: your Usenet INDEXER (e.g. NZBgeek) isn't added yet. Either run this installer again and
+  paste its API key when asked, or add it by hand:
    1. Open http://${ip:-this-computer}:9696
    2. Indexers > Add Indexer > search your indexer's name > click it
-   3. Paste the API key from your indexer's website (its profile/API page) > Test > Save
+   3. Paste the API key from your indexer's account page > Test > Save
 
   Then in the app: Settings > Setup. Every row should be green.
+EOF
+fi
+cat <<EOF
 
   Updates install by themselves from new releases (Settings > Setup to turn off).
   Passwords for Jellyfin and the other tools: sudo grep PASSWORD $ENVF

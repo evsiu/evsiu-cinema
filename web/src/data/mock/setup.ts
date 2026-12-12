@@ -20,7 +20,7 @@ let key = false;
 
 const view = () => ({
   groups: SETUP_GROUPS.map((g) => ({
-    id: g.id, label: g.label, about: g.about, help: g.help, required: !!g.required, testable: g.testable,
+    id: g.id, label: g.label, about: g.about, help: g.help, required: !!g.required, testable: g.testable, steps: g.steps,
     fields: g.fields.map((f) => ({ env: f.env, label: f.label, kind: f.kind, placeholder: f.placeholder, set: vals.has(f.env), source: vals.has(f.env) ? 'saved' : null, hint: hint(f, vals.get(f.env)) })),
   })),
   restartPending: pending,

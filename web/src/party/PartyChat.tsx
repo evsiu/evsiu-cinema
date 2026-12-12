@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PARTY } from '../../../shared/party';
 import { partyHub, type PartyView } from './session';
+import { panelKey } from './keys';
 
 export function usePartyView(): PartyView {
   const [v, setV] = useState<PartyView>(partyHub.current);
@@ -50,7 +51,7 @@ export function PartyChat({ open, onClose, canType }: { open: boolean; onClose: 
     } else setNote(r === 'slow' ? 'One moment…' : r === 'offline' ? 'Reconnecting…' : '');
   };
   return (
-    <div className={`party-chat glass glass-dark${open ? ' open' : ''}`} data-testid="party-chat" aria-live="polite" onKeyDown={(e) => e.stopPropagation()}>
+    <div className={`party-chat glass glass-dark${open ? ' open' : ''}`} data-testid="party-chat" aria-live="polite" onKeyDown={panelKey}>
       {open && (
         <div className="party-chat-head">
           <span>

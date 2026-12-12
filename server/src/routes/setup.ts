@@ -129,6 +129,18 @@ function readUpdateFile(dir: string): UpdateStatus {
   }
 }
 
+/** away.json, written by `install.sh --tailscale`: the private address that works from anywhere (Tailscale) */
+export function readAway(dir: string): { url?: string; ip?: string } | undefined {
+  try {
+    const raw = JSON.parse(readFileSync(join(dir, 'away.json'), 'utf8')) as Record<string, unknown>;
+    const url = typeof raw.url === 'string' && /^https?:\/\/[^\s"<>]{1,200}$/.test(raw.url) ? raw.url : undefined;
+    const ip = typeof raw.ip === 'string' && /^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(raw.ip) ? raw.ip : undefined;
+    return url || ip ? { url, ip } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog: LiveCatalog, d: SetupDeps): void {
   let restartPending = false;
   let health: { at: number; run: Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }>; update?: string }> } | undefined;
@@ -141,6 +153,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
       help: g.help,
       required: !!g.required,
       testable: g.testable,
+      steps: g.steps,
       fields: g.fields.map((f) => {
         const saved = d.store.get(f.env);
         const server = serverValue(f.env);
@@ -152,6 +165,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     canRestart: !!d.restart,
     bootProblem: setupBootProblem(),
     updates: readUpdateStatus(d.updaterDir),
+    away: readAway(d.updaterDir),
   });
 
   app.get(SETUP_API.setup, async (req, reply) => {
@@ -182,6 +196,12 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
       }
     }
     if (!Object.keys(changes).length) throw new HttpError(400, 'Nothing to save');
+    // the indexer lives in Prowlarr: add it there first, and keep nothing here that Prowlarr refused
+    if (changes.USENET_INDEXER_NAME || changes.USENET_INDEXER_API_KEY) {
+      const get = (n: string) => (n in changes ? (changes[n] ?? undefined) : (d.store.get(n) ?? serverValue(n)));
+      const r = await runSetupTest('indexer', get, d.fetchImpl, true);
+      if (!r.ok) throw new HttpError(400, r.detail);
+    }
     d.store.update(changes);
     restartPending = true;
     health = undefined;
@@ -221,7 +241,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
       const at = now;
       const run = (async () => {
         const get = (n: string) => d.store.get(n) ?? serverValue(n);
-        const groups = SETUP_GROUPS.filter((g) => g.testable && g.id !== 'usenet' && (g.required || g.fields.some((f) => get(f.env))));
+        const groups = SETUP_GROUPS.filter((g) => g.testable && g.id !== 'usenet' && g.id !== 'indexer' && (g.required || g.fields.some((f) => get(f.env))));
         const results = await Promise.all(groups.map(async (g) => ({ g, r: await runSetupTest(g.id, get, d.fetchImpl).catch(() => ({ ok: false, detail: 'Not reachable' })) })));
         const attention = results.filter((x) => !x.r.ok).map((x) => ({ id: x.g.id, label: x.g.label, detail: x.r.detail }));
         // an update that failed (rolled back, signature, GitHub key refused) is shown until the next one works

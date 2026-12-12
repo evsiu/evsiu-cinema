@@ -61,3 +61,8 @@
 /* a tablet / iPad in a standalone window: the top bar's buttons start below the status bar inset, not under it */
 .tabbar-wrap { padding-top: env(safe-area-inset-top, 0px); }
 @media (min-width: 761px) { .tabbar-wrap { height: calc(var(--tab-h) + 1.6rem + env(safe-area-inset-top, 0px)); } }
+/* data-row names (components/RowLink.tsx): a finger-wide hit box around the underlined name; the padding and the same negative margin keep
+   the row's text exactly where it was */
+@media (pointer: coarse) {
+  html:not(.layout-tv) .row-link { box-sizing: border-box; min-height: 44px; min-width: 44px; padding-block: 11px; margin-block: -11px; vertical-align: middle; }
+}

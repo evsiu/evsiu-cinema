@@ -206,6 +206,61 @@ describe('AltMountWatcher', () => {
     expect(queueReads).toBe(3);
   });
 
+  it('warms only what the import reads at the kick; the long head waits until the arr has imported (Spirited Away, 11 Dec)', async () => {
+    const phases: string[] = [];
+    const imported: { nzoId: string; arr: string; ms: number }[] = [];
+    let queueReads = 0;
+    const fetchImpl = (async (url: string) => {
+      const u = String(url);
+      if (u.includes('/sabnzbd/api')) return new Response(JSON.stringify({ history: { slots: [{ nzo_id: 'SA1', status: 'Completed', storage: '/mnt/altmount/movies/Spirited.Away', category: 'movies', completed: doneNow() }] } }), { status: 200 });
+      if (u.includes('/api/v3/queue')) {
+        queueReads++;
+        phases.push(`queue${queueReads}`);
+        // still importing (Radarr's ffprobe is reading the head) for three reads, then gone = imported
+        return new Response(JSON.stringify({ records: queueReads <= 3 ? [{ downloadId: 'sa1', trackedDownloadState: 'importing' }] : [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 201 });
+    }) as unknown as typeof fetch;
+    const w = new AltMountWatcher({ url: 'http://am:8080', apiKey: 'K', pathMap: [['/mnt/altmount', '/mnt/remote']], timeoutMs: 2000, pollMs: 400, pathWaitMs: 0, rekickMs: [5, 5, 5, 5, 5, 5] }, {
+      fetchImpl,
+      arrs: () => ({ radarr: { url: 'http://radarr:7878', apiKey: 'RK' } }),
+      exists: async () => true,
+      prewarm: async (dir, phase) => { phases.push(`${phase}:${dir}`); },
+      fullPrewarmAfterMs: 5_000,
+      onImported: (i) => imported.push(i),
+    });
+    await w.tick();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(phases[0]).toBe('import:/mnt/remote/movies/Spirited.Away');
+    const full = phases.indexOf('full:/mnt/remote/movies/Spirited.Away');
+    expect(full).toBeGreaterThan(phases.indexOf('queue4')); // only after the queue no longer lists it
+    expect(phases.filter((p) => p.startsWith('full:'))).toHaveLength(1);
+    expect(imported).toHaveLength(1);
+    expect(imported[0]).toMatchObject({ nzoId: 'SA1', arr: 'radarr' });
+    expect(imported[0].ms).toBeGreaterThanOrEqual(0);
+  });
+
+  it('with no import report the long head still starts after fullPrewarmAfterMs; a failed import read does not block it', async () => {
+    const phases: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      if (String(url).includes('/sabnzbd/api')) return new Response(JSON.stringify({ history: { slots: [{ nzo_id: 'X9', status: 'Completed', storage: '/mnt/altmount/movies/Film', category: 'movies', completed: doneNow() }] } }), { status: 200 });
+      return new Response('{}', { status: 201 });
+    }) as unknown as typeof fetch;
+    const w = new AltMountWatcher({ url: 'http://am:8080', apiKey: 'K', pathMap: [], timeoutMs: 2000, pollMs: 400, pathWaitMs: 0, rekickMs: [] }, {
+      fetchImpl,
+      arrs: () => ({ radarr: { url: 'http://radarr:7878', apiKey: 'RK' } }),
+      exists: async () => true,
+      prewarm: async (_dir, phase) => { phases.push(phase); if (phase === 'import') throw new Error('mount gave up'); },
+      fullPrewarmAfterMs: 60,
+    });
+    await w.tick();
+    expect(phases).toEqual(['import']);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(phases).toEqual(['import']);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(phases).toEqual(['import', 'full']);
+  });
+
   it('ALTMOUNT_REKICK=off keeps the single kick', () => {
     expect(altMountWatchConfigFromEnv({ ALTMOUNT_URL: 'http://am', ALTMOUNT_API_KEY: 'k', ALTMOUNT_REKICK: 'off' })?.rekickMs).toEqual([]);
     expect(altMountWatchConfigFromEnv({ ALTMOUNT_URL: 'http://am', ALTMOUNT_API_KEY: 'k' })?.rekickMs).toBeUndefined();
@@ -228,6 +283,19 @@ describe('AltMountWatcher', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('prewarmPlan', () => {
+  it('import phase = the arr probe bytes (64 MB, 2 at a time, tail); full = the long head, 6 at a time, no tail; streaming = small import read only', async () => {
+    const { prewarmPlan } = await import('../../server/src/arr/arr-events');
+    expect(prewarmPlan('import', false, {})).toEqual({ mb: 64, tailMb: 16, par: 2 });
+    expect(prewarmPlan('full', false, {})).toEqual({ mb: 768, tailMb: 0, par: 6 });
+    expect(prewarmPlan('import', true, {})).toEqual({ mb: 48, tailMb: 16, par: 1 });
+    expect(prewarmPlan('full', true, {})).toBeNull();
+    expect(prewarmPlan('full', false, { ALTMOUNT_PREWARM_MB: '0' })).toBeNull();
+    expect(prewarmPlan('import', false, { ALTMOUNT_PREWARM_IMPORT_MB: '96', ALTMOUNT_PREWARM_TAIL_MB: '8' })).toEqual({ mb: 96, tailMb: 8, par: 2 });
+    expect(prewarmPlan('full', false, { ALTMOUNT_PREWARM_MB: 'junk', ALTMOUNT_PREWARM_PAR: '3' })).toEqual({ mb: 768, tailMb: 0, par: 3 });
   });
 });
 

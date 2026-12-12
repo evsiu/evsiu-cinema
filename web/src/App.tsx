@@ -14,6 +14,7 @@ import { SubtileHost } from './components/SubtileHost';
 import { FocusBeam } from './fx/Libs';
 import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
 import { webOsDoubleBackExit, webOsExit } from './native/webos';
+import { goTab } from './nav/tabs';
 import { commitRoute, installPositionMemory, prepareRoute, resetPositions } from './nav/restore';
 import { PartyPage, ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
@@ -100,6 +101,7 @@ const ManageProfilesPage = route(loadProfiles5, 'ManageProfilesPage');
 const InvitePage = route(loadProfiles5, 'InvitePage');
 const ChangePicturePage = route(loadProfiles5, 'ChangePicturePage');
 const LivePage = route(loadLive, 'LivePage');
+const LiveTabRedirect = route(loadLive, 'LiveTabRedirect');
 const SetupPage = route(() => import('./pages/SetupPage'), 'SetupPage');
 
 // focus / hover dwell on a sidebar item or tab (data/pages.ts prefetchPage) also warms the route's chunk
@@ -192,20 +194,22 @@ function Shell() {
       if (top) {
         if (webOsDoubleBackExit()) return;
         // TV: the top bar is the navigation; Back on a top-level page returns to Home (Home itself lets the app handle Back)
-        if (!phone && document.documentElement.classList.contains('layout-tv') && loc.pathname !== '/') nav('/');
+        if (!phone && document.documentElement.classList.contains('layout-tv') && loc.pathname !== '/') goTab(nav, loc, '/');
         return;
       }
-      if (window.history.length > 1) nav(-1);
+      // nothing of this app behind this page (it was opened from a link, or replaced the page that was): Home, never out
+      // of the app (history.length counts the pages before the app too)
+      if (typeof inApp === 'number' ? inApp > 0 : window.history.length > 1) nav(-1);
       else nav('/');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [loc.pathname, nav]);
+  }, [loc, nav]);
 
   // Back from a title page: the poster zooms back into its card (nav/flip.ts)
   const navType = useNavigationType();
   // what this visit restores (render phase, before its components render) and, once on screen, the restore itself (nav/restore.ts)
-  prepareRoute(loc.key, loc.pathname, navType);
+  prepareRoute(loc.key, loc.pathname, navType, !!(loc.state as { liveTab?: string } | null)?.liveTab);
   const restoring = useRef(false);
   useLayoutEffect(() => {
     restoring.current = commitRoute(loc.key);
@@ -277,7 +281,7 @@ function Shell() {
             <Route path="/sports/player/:league/:id" element={<AthletePage />} />
             <Route path="/sports/f1" element={<F1AnalyticsPage />} />
             <Route path="/live" element={<LivePage />} />
-            <Route path="/live/:tab" element={<LivePage />} />
+            <Route path="/live/:tab" element={<LiveTabRedirect />} />
             <Route path="/mylist" element={<MyListPage />} />
             <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/search" element={<SearchPage />} />
