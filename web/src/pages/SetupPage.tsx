@@ -11,9 +11,9 @@ import '../styles/settings-glass.css';
 import '../styles/setup.css';
 
 type Field = { env: string; label: string; kind: 'url' | 'secret' | 'text'; placeholder?: string; set: boolean; source: 'saved' | 'server' | null; hint?: string };
-type Group = { id: string; label: string; about: string; help?: string; required: boolean; testable: boolean; fields: Field[] };
+type Group = { id: string; label: string; about: string; help?: string; required: boolean; testable: boolean; fields: Field[]; steps?: string[] };
 type Updates = { auto: boolean; present: boolean; current?: string; latest?: string; checkedAt?: number; last?: { at: number; ok: boolean; to?: string; detail?: string }; requested?: boolean; stuck?: boolean; key?: boolean };
-type View = { groups: Group[]; restartPending: boolean; canRestart: boolean; bootProblem?: string; updates: Updates };
+type View = { groups: Group[]; restartPending: boolean; canRestart: boolean; bootProblem?: string; updates: Updates; away?: { url?: string; ip?: string } };
 type Api = {
   setupView: () => Promise<View>;
   setupSave: (v: Record<string, string | null>) => Promise<View>;
@@ -192,6 +192,23 @@ export function SetupPage() {
             </FocusSection>
           </section>
           <section className="settings-section">
+            <FocusSection focusKey="SETUP-away" className="settings-list">
+              <Focusable className="setting" focusKey="SETUP-away-row" testId="setup-open-away" label={`Away from home: ${v.away ? 'set up' : 'not set up'}`} onEnter={() => setOpen(open === 'away' ? null : 'away')}>
+                <i className={`setup-dot ${v.away ? 'set' : 'off'}`} aria-hidden="true" />
+                <span className="setting-label">
+                  Away from home
+                  <small>{v.away ? (v.away.url ?? `http://${v.away.ip}`) : 'Watch over 5G or on other Wi-Fi with Tailscale (free, private)'}</small>
+                </span>
+                <span className="setting-val"><Icon name={open === 'away' ? 'chevronDown' : 'chevronRight'} size={16} /></span>
+              </Focusable>
+              {open === 'away' && (
+                <div className="setup-form" data-testid="setup-form-away">
+                  <Steps steps={v.away ? AWAY_USE : AWAY_SETUP} />
+                </div>
+              )}
+            </FocusSection>
+          </section>
+          <section className="settings-section">
             <FocusSection focusKey="SETUP-more" className="settings-list">
               <Focusable className="setting" onEnter={() => nav('/settings')} testId="setup-back">
                 <span>Back to Settings</span>
@@ -263,6 +280,29 @@ function KeyForm({ saved, save, onDone }: { saved: boolean; save: (key: string) 
   );
 }
 
+const AWAY_SETUP = [
+  'On the computer running evsiu Media, run: sudo /opt/evsiu/deploy/home/install.sh --tailscale',
+  'Open the sign-in link it prints and log in to your own Tailscale account (free).',
+  'It prints your away address and shows it here.',
+  'On TrueNAS or Synology: install Tailscale from its app store first, sign in there, then run step 1.',
+];
+const AWAY_USE = [
+  'On your phone or laptop, install the Tailscale app and sign in to the same account.',
+  'Open the address above. It works over 5G and any Wi-Fi, and nothing is opened to the internet.',
+  'Fire TV or a TV away from home: install Tailscale on it too, then type the address in the app.',
+];
+
+/** short numbered steps: where each value comes from and where it goes */
+function Steps({ steps }: { steps: string[] }) {
+  return (
+    <ol className="muted setup-steps" data-testid="setup-steps">
+      {steps.map((x) => (
+        <li key={x}>{x}</li>
+      ))}
+    </ol>
+  );
+}
+
 const statusWord = (state: string, t?: { detail: string }) => t?.detail ?? (state === 'set' ? 'set' : state === 'bad' ? 'needed' : state === 'part' ? 'incomplete' : 'optional');
 
 function GroupForm({ g, api, onSaved, onTested }: { g: Group; api: Api; onSaved: (v: View) => void; onTested: (r: { ok: boolean; detail: string }) => void }) {
@@ -271,6 +311,7 @@ function GroupForm({ g, api, onSaved, onTested }: { g: Group; api: Api; onSaved:
   const typed = Object.fromEntries(Object.entries(vals).filter(([, x]) => x.trim()));
   return (
     <div className="setup-form" data-testid={`setup-form-${g.id}`}>
+      {g.steps && <Steps steps={g.steps} />}
       <FocusSection focusKey={`SETUP-form-${g.id}`} className="setup-fields">
         {g.fields.map((f) => (
           <label key={f.env} className="setup-field">

@@ -157,6 +157,82 @@ describe('Setup page: automatic updates switch', () => {
   });
 });
 
+describe('Setup page: Usenet indexer goes into Prowlarr', () => {
+  it('tests through Prowlarr, refuses a wrong key without keeping it, adds once and updates after', async () => {
+    const IKEY = 'f'.repeat(32);
+    const added: Array<{ method: string; body: { name?: string; fields?: Array<{ name: string; value?: unknown }> } }> = [];
+    let list: unknown[] = [];
+    const pr = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        if (req.headers['x-api-key'] !== 'prowlarr-key-0123456789') return void res.writeHead(401).end();
+        const json = (code: number, b: unknown) => res.writeHead(code, { 'Content-Type': 'application/json' }).end(JSON.stringify(b));
+        const b = raw ? (JSON.parse(raw) as { fields?: Array<{ name: string; value?: unknown }> }) : {};
+        const keyOk = b.fields?.find((f) => f.name === 'apiKey')?.value === IKEY;
+        if (req.url === '/api/v1/indexer/schema') return json(200, [{ name: 'NZBgeek', protocol: 'usenet', implementation: 'Newznab', fields: [{ name: 'baseUrl', value: 'https://api.nzbgeek.info' }, { name: 'apiKey' }], presets: [] }, { name: 'SomeTracker', protocol: 'torrent', fields: [] }]);
+        if (req.url === '/api/v1/appprofile') return json(200, [{ id: 1 }]);
+        if (req.url === '/api/v1/indexer' && req.method === 'GET') return json(200, list);
+        if (req.url === '/api/v1/indexer/test') return keyOk ? json(200, {}) : json(400, [{ errorMessage: `Unable to connect to indexer, apikey=${String(b.fields?.find((f) => f.name === 'apiKey')?.value)}` }]);
+        if (req.url?.startsWith('/api/v1/indexer') && (req.method === 'POST' || req.method === 'PUT')) {
+          if (!keyOk) return json(400, [{ errorMessage: 'Invalid API Key' }]);
+          added.push({ method: req.method, body: b as never });
+          list = [{ ...b, id: 7 }];
+          return json(req.method === 'POST' ? 201 : 202, { ...b, id: 7 });
+        }
+        res.writeHead(404).end();
+      });
+    });
+    await new Promise<void>((r) => pr.listen(0, '127.0.0.1', r));
+    const prUrl = `http://127.0.0.1:${(pr.address() as { port: number }).port}`;
+    try {
+      await app.inject({ method: 'PUT', url: SETUP_API.setup, headers: H(admin), payload: { values: { PROWLARR_URL: prUrl, PROWLARR_API_KEY: 'prowlarr-key-0123456789' } } });
+      const test = async (v: Record<string, string>) => (await app.inject({ method: 'POST', url: SETUP_API.test, headers: H(admin), payload: { group: 'indexer', values: v } })).json() as { ok: boolean; detail: string };
+      const bad = await test({ USENET_INDEXER_NAME: 'nzbgeek', USENET_INDEXER_API_KEY: 'wrong-key-wrong-key-123' });
+      expect(bad.ok).toBe(false);
+      expect(bad.detail).toMatch(/refused the key/);
+      expect(bad.detail).not.toContain('wrong-key-wrong-key-123');
+      expect((await test({ USENET_INDEXER_NAME: 'DogNZB', USENET_INDEXER_API_KEY: IKEY })).detail).toMatch(/no Usenet indexer called "DogNZB"/);
+      expect(await test({ USENET_INDEXER_NAME: 'NZBgeek', USENET_INDEXER_API_KEY: IKEY })).toMatchObject({ ok: true });
+      expect(added).toEqual([]);
+      const refused = await app.inject({ method: 'PUT', url: SETUP_API.setup, headers: H(admin), payload: { values: { USENET_INDEXER_NAME: 'NZBgeek', USENET_INDEXER_API_KEY: 'wrong-key-wrong-key-123' } } });
+      expect(refused.statusCode).toBe(400);
+      const save = await app.inject({ method: 'PUT', url: SETUP_API.setup, headers: H(admin), payload: { values: { USENET_INDEXER_NAME: 'NZBgeek', USENET_INDEXER_API_KEY: IKEY } } });
+      expect(save.statusCode).toBe(200);
+      expect(added.map((a) => [a.method, a.body.name])).toEqual([['POST', 'NZBgeek']]);
+      // saving again (a new key) updates the same indexer instead of adding a second
+      await app.inject({ method: 'PUT', url: SETUP_API.setup, headers: H(admin), payload: { values: { USENET_INDEXER_API_KEY: IKEY } } });
+      expect(added.map((a) => a.method)).toEqual(['POST', 'PUT']);
+      const v = (await app.inject({ method: 'GET', url: SETUP_API.setup, headers: H(admin) })).json() as { groups: Array<{ id: string; fields: Array<{ env: string; set: boolean }> }> };
+      expect(v.groups.find((g) => g.id === 'indexer')!.fields.every((f) => f.set)).toBe(true);
+    } finally {
+      await app.inject({ method: 'PUT', url: SETUP_API.setup, headers: H(admin), payload: { values: { PROWLARR_URL: null, PROWLARR_API_KEY: null, USENET_INDEXER_NAME: null, USENET_INDEXER_API_KEY: null } } });
+      pr.close();
+    }
+  });
+});
+
+describe('Setup page: away from home and steps', () => {
+  it('shows the away address install.sh --tailscale left, and refuses anything else in that file', async () => {
+    const upd = join(dir, 'updater');
+    mkdirSync(upd, { recursive: true });
+    const get = async () => (await app.inject({ method: 'GET', url: SETUP_API.setup, headers: H(admin) })).json() as { away?: { url?: string; ip?: string }; groups: Array<{ id: string; steps?: string[] }> };
+    expect((await get()).away).toBeUndefined();
+    writeFileSync(join(upd, 'away.json'), JSON.stringify({ url: 'https://box.tail1234.ts.net', ip: '100.101.102.103', at: 1 }));
+    expect((await get()).away).toEqual({ url: 'https://box.tail1234.ts.net', ip: '100.101.102.103' });
+    writeFileSync(join(upd, 'away.json'), JSON.stringify({ url: 'javascript:alert(1)', ip: '10.0.0.1' }));
+    expect((await get()).away).toBeUndefined();
+    rmSync(join(upd, 'away.json'));
+  });
+  it('every service row carries short numbered steps', async () => {
+    const v = (await app.inject({ method: 'GET', url: SETUP_API.setup, headers: H(admin) })).json() as { groups: Array<{ id: string; steps?: string[] }> };
+    for (const g of v.groups) {
+      expect(g.steps?.length, g.id).toBeGreaterThan(0);
+      for (const st of g.steps!) expect(st.length, g.id).toBeLessThan(200);
+    }
+  });
+});
+
 describe('update available', () => {
   it('only a newer release counts', () => {
     expect(updateAvailable({ auto: true, present: true, current: 'v0.18.0', latest: 'v0.18.2' })).toBe('v0.18.2');
