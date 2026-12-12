@@ -106,3 +106,29 @@ describe('page reveal', () => {
     expect(isDecoded('/api/img?u=x&w=800')).toBe(true);
   });
 });
+
+describe('page reveal: same pathname', () => {
+  it('a location change that keeps the pathname never hides the page that is showing', async () => {
+    navigated('/');
+    const first = page([]);
+    const a = {};
+    holdReveal(a, first.img());
+    await tick();
+    expect(first.p.has('rv-hold')).toBe(true);
+    revealDone(a);
+    expect(first.p.has('rv-hold')).toBe(false);
+    navigated('/'); // e.g. ?layout=tv replaced away: same page
+    const again = page([]);
+    const b = {};
+    holdReveal(b, again.img());
+    await tick();
+    expect(again.p.has('rv-hold')).toBe(false);
+    navigated('/movies'); // a real move may hold again
+    const next = page([]);
+    const c = {};
+    holdReveal(c, next.img());
+    await tick();
+    expect(next.p.has('rv-hold')).toBe(true);
+    revealDone(c);
+  });
+});

@@ -12,6 +12,10 @@
 
 /** the longest a page waits for its pictures before it shows anyway (first paint is never pushed past this) */
 export const HOLD_MS = 380;
+/** the Fire TV app (html.native-tv): pictures take longer to arrive and decode on a stick, and a page with no entry fade shows every late
+ *  piece as a pop, so it waits a little longer for them (12 Dec 2026: the Home logo landed ~200-400 ms after the 380 ms budget) */
+export const HOLD_TV_MS = 650;
+const holdMs = (): number => (typeof document !== 'undefined' && document.documentElement?.classList?.contains('native-tv') ? HOLD_TV_MS : HOLD_MS);
 
 type Group = { page: HTMLElement; pending: Set<object>; timer: ReturnType<typeof setTimeout>; open: boolean; at: number };
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -22,8 +26,15 @@ let batch: { token: object; el: HTMLElement }[] = [];
  *  while its route is showing, e.g. cached data then fresh data, must not blink out) */
 let shownSinceNav = false;
 
-/** the app navigated (App's layout effect for each location): the next new page may hold its reveal */
-export function navigated(): void {
+let lastPath: string | undefined;
+/**
+ * the app navigated (App's layout effect for each location): the next new page may hold its reveal. A location change that keeps the
+ * pathname (a query or state replace, e.g. `?layout=` tidied away) is not a new page: what is showing must not be hidden again
+ * (12 Dec 2026, Fire TV app: Home showed, went blank for half a second, then came back).
+ */
+export function navigated(pathname?: string): void {
+  if (pathname !== undefined && pathname === lastPath) return;
+  lastPath = pathname;
   shownSinceNav = false;
   if (typeof requestAnimationFrame === 'undefined' || typeof document === 'undefined') return;
   // a page that showed without holding (no art to wait for) counts as shown once it has painted
@@ -109,7 +120,7 @@ function flush(): void {
         el.style.opacity = '0';
         el.style.animationPlayState = 'paused';
       }
-      g = { page, pending: new Set(), timer: setTimeout(() => release(g!), HOLD_MS), open: false, at: now() };
+      g = { page, pending: new Set(), timer: setTimeout(() => release(g!), holdMs()), open: false, at: now() };
       groups.set(page, g);
     }
     g.pending.add(token);

@@ -422,9 +422,11 @@ html.glass-lite .page {
 .page.after-skeleton {
   animation: page-in 350ms var(--ease-out) backwards;
 }
+/* !important: `html.glass-lite .page { animation-name: page-in }` (every TV) and the Lite duration otherwise re-armed the entry fade
+   on a page that replaces its own peek: the full title page went blank and faded in a second time (12 Dec 2026) */
 .page.no-enter,
 .page.title-peek.no-enter {
-  animation: none;
+  animation: none !important;
 }
 /* the first hero slide (.h1st) comes in with its page (art/reveal.ts): its hero-in fade takes no time (Ken Burns, where it runs, is the 2nd animation); a late picture still fades */
 .hero-img.h1st { animation-duration: 0s, 12s; }

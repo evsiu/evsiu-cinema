@@ -23,9 +23,13 @@ html.native-tv *::after {
   -webkit-backdrop-filter: none !important;
   text-shadow: none !important;
 }
-html.native-tv .page,
 html.native-tv .card,
 html.native-tv .row { animation: none !important; }
+/* the page has no entry fade in the app either, only a do-nothing 1 ms marker: art/reveal.ts knows a page is new by its entry animation,
+   so without one the app never held a page for its pictures and it came in piece by piece (12 Dec 2026). Held pages appear at once. */
+html.native-tv .page { animation: rv-mark 1ms linear !important; }
+html.native-tv .page.no-enter { animation: none !important; }
+@keyframes rv-mark { from { --rv-mark: 0; } to { --rv-mark: 1; } }
 html.native-tv .card,
 html.native-tv .btn,
 html.native-tv .tab { transition-duration: 90ms !important; }
