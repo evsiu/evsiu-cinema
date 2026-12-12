@@ -4,6 +4,7 @@
 // both count; it stops when focus moves into the rows, the hero scrolls off-screen or the tab is hidden, and comes
 // back 1.2 s after you return); pressing Down slides the hero up with the backdrop at half scroll speed while the rows
 // rise over the gradient.
+import { hueVars, useArtHue, usePageHue } from '../fx/titleHue';
 import { toggleMyList, useListed } from '../data/myList';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -323,6 +324,9 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     if (!playing && getCurrentFocusKey() === `${focusKey}-sound`) setFocus(`${focusKey}-info`);
   }, [playing, focusKey]);
 
+  // hints of colour: the banner title's hue lights the glow, the glass rims and the top bar underline (fx/titleHue)
+  const hue = useArtHue(heroArt(t, pp));
+  usePageHue(hue);
   if (!n || !t) return null;
   const cta = playCta({ progress: t.user?.progress, played: t.user?.played, runtimeSec: (t.runtimeMin ?? 0) * 60 });
   const gateLabelNow = gateLabel(t);
@@ -355,7 +359,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   return (
     // The focus region is only the text/buttons block: the rows below rise into the hero's bottom scrim, and
     // spatial navigation measures regions, so a full-height region would make Down skip the first row.
-    <section className="hero" {...swipeHandlers} data-row="" data-top="" data-testid="hero" aria-label={kicker ?? 'Featured'} ref={root} data-rotated={prev !== null ? '' : undefined} data-slide={slide ?? undefined}>
+    <section className={`hero${hue != null ? ' hue-on' : ''}`} style={hueVars(hue)} {...swipeHandlers} data-row="" data-top="" data-testid="hero" aria-label={kicker ?? 'Featured'} ref={root} data-rotated={prev !== null ? '' : undefined} data-slide={slide ?? undefined}>
       <div className="hero-art" aria-hidden="true" ref={art} data-testid="hero-art" style={focalVars(heroArt(t, pp))}>
         {prev !== null && prev !== i && <Art key={`p${items[prev]?.id}`} image={heroArt(items[prev], pp)} className="hero-img out" eager />}
         {peek !== null && peek !== i && <Art key={`k${items[peek]?.id}`} image={heroArt(items[peek], pp)} className="hero-img peek" eager />}
@@ -363,6 +367,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         {pvFor === t.id && <TrailerPreview key={`v${t.id}`} t={t} active={preview} sound={sound} volume={pvVolume} onSoundBlocked={soundBlocked} onPlaying={setPlaying} onActivate={() => (noteTitle(t), nav(titlePath(t)))} className="hero-preview" testId="hero-preview" />}
         <div className="scrim-left" />
         <div className="scrim-bottom" />
+        <div className={`hue-glow${hue != null ? ' on' : ''}`} />
       </div>
       <FocusSection focusKey={focusKey} className="hero-content" key={`c${t.id}`}>
         {t.logo ? (

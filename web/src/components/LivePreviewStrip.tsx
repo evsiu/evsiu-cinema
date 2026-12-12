@@ -2,9 +2,10 @@
 // channel full screen. Streams start only while the strip is on screen and stop when it leaves or the page closes;
 // every starred channel is a tile (the row scrolls); on a TV only the focused tile streams, on a phone at most 2 and elsewhere 4 (the Multiview budget).
 // A tile shows its logo until its first frame is painted (never black), crossfades to the picture, and falls back to the logo if the stream fails.
+import { useHueMap } from '../fx/titleHue';
 import { ChannelLogo, logoMetaOf } from './ChannelLogo';
 import { LiveThumb, thumbKindFor } from './LiveThumb';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { LiveChannel } from '../../../shared/types';
 import { proc } from '../art/procedural';
@@ -105,6 +106,8 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
   }, [favs.map((c) => c.id).join(','), tvLayout]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
+  // hints of colour (idea 5): each tile glows in its channel logo's colour (a real logo only; LIVE stays red)
+  const hues = useHueMap(favs.map((c) => ({ id: c.id, image: c.logo })));
   if (!favs.length) return null;
   return (
     <section className="lps" ref={box} data-testid="live-preview-strip" data-preview={policy.mode === 'stream' ? 'stream' : `still:${policy.reason}`} data-engine={policy.engine} data-device={policy.device} aria-label="Your channels, live now">
@@ -113,7 +116,7 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
         {favs.map((c, i) => {
           const now = c.programs.find((p) => Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now());
           return (
-            <Focusable key={c.id} focusKey={`LPS-${i}`} className="lps-tile" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => (bump(), setFocusId(c.id))} onPointerMove={() => (bump(), !tvLayout && focusId !== c.id && setFocusId(c.id))} extraProps={{ 'data-cid': c.id }} label={`${c.name}${now ? `, now ${now.title}` : ''}`} testId={`lps-${c.id}`}>
+            <Focusable key={c.id} focusKey={`LPS-${i}`} className={`lps-tile${hues.has(c.id) ? ' hued' : ''}`} style={hues.has(c.id) ? ({ ['--th' as string]: String(hues.get(c.id)) } as CSSProperties) : undefined} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => (bump(), setFocusId(c.id))} onPointerMove={() => (bump(), !tvLayout && focusId !== c.id && setFocusId(c.id))} extraProps={{ 'data-cid': c.id }} label={`${c.name}${now ? `, now ${now.title}` : ''}`} testId={`lps-${c.id}`}>
               <div className="lps-pic">
                 {!c.logo && <span className="lps-fallback" aria-hidden="true">{c.name}</span>}
                 <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} className="lps-logo" />
