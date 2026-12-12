@@ -4,6 +4,7 @@
 // mirrored bars) / vs League (radar + mirrored bars from ESPN's qualified-player table) / Bio. A tab with no data is not shown.
 // Data: source.getPlayerPage (ESPN through the BFF).
 import '../styles/sports-studio-events.css';
+import { RowLink } from '../components/RowLink';
 import '../styles/look-glass-sports.css';
 import { NewsPic } from '../components/NewsPic';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -237,10 +238,10 @@ export function PlayerPage() {
             <FocusSection focusKey="PP-log" className="pp-table pp-log" style={{ ['--c' as string]: data.gamelog.columns.length }}>
               <div className="pp-tr head"><span>Game</span>{data.gamelog.columns.map((c, k) => <b key={c + k} className={k === data.gamelog!.chart ? 'hot' : undefined}>{c}</b>)}</div>
               {data.gamelog.games.map((g, i) => (
-                <Focusable key={g.id} as="div" className="pp-tr pp-lg" focusKey={`PP-log-${i}`} onEnter={() => openGame(g.id)} testId={`pp-game-${g.id}`} label={`${fmtDate(g.date)} ${g.home ? 'vs' : '@'} ${g.opp}`}>
-                  <span><i className={`pp-dot r-${g.result ?? 'x'}`} />{fmtDate(g.date)} {g.home ? 'vs' : '@'} {g.opp}{g.score ? <small>{g.result} {g.score}</small> : null}</span>
+                <div key={g.id} className="pp-tr pp-lg">
+                  <span><i className={`pp-dot r-${g.result ?? 'x'}`} /><RowLink focusKey={`PP-log-${i}`} onOpen={() => openGame(g.id)} testId={`pp-game-${g.id}`} label={`${fmtDate(g.date)} ${g.home ? 'vs' : '@'} ${g.opp}`}>{fmtDate(g.date)} {g.home ? 'vs' : '@'} {g.opp}</RowLink>{g.score ? <small>{g.result} {g.score}</small> : null}</span>
                   {g.values.map((v, k) => <em key={k} className={k === data.gamelog!.chart ? 'hot' : undefined}>{v}</em>)}
-                </Focusable>
+                </div>
               ))}
             </FocusSection>
           </section>

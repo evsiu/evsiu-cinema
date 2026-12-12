@@ -4,7 +4,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startStack, SECRETS, summarise, type Stack } from './harness.js';
+import { startStack, setEnvLine, SECRETS, summarise, type Stack } from './harness.js';
+import { GOOD_INDEXER_KEY } from './fakes/servarr.js';
 import { main } from '../src/cli.js';
 import { setSink } from '../src/log.js';
 import { parseEnv } from '../src/env.js';
@@ -222,13 +223,13 @@ describe('torrent indexer minimum seeders', () => {
   it('raises a low or unset floor, leaves a higher one and Usenet indexers alone, then settles', async () => {
     const stack = await startStack();
     try {
-      const seeders = (v: unknown) => ({ name: 'torrentBaseSettings.appMinimumSeeders', value: v });
+      const seeders = (v: unknown) => ({ name: 'torrentBaseSettings.appMinimumSeeders', value: v }) as any;
       const ix = stack.others.prowlarr.state.indexers;
       ix.push(
-        { id: 11, name: 'LowTorrent', fields: [{ name: 'baseUrl', value: 'https://a.example' }, seeders(1)] },
+        { id: 11, name: 'LowTorrent', fields: [{ name: 'baseUrl', value: 'https://a.example' } as any, seeders(1)] },
         { id: 12, name: 'UnsetTorrent', fields: [seeders(null)] },
         { id: 13, name: 'PickyTorrent', fields: [seeders(10)] },
-        { id: 14, name: 'UsenetOne', fields: [{ name: 'apiKey', value: 'x' }] },
+        { id: 14, name: 'UsenetOne', fields: [{ name: 'apiKey', value: 'x' } as any] },
       );
       await cli(stack, 'apply');
       const val = (id: number) => ix.find((i) => i.id === id)!.fields!.find((f) => f.name === 'torrentBaseSettings.appMinimumSeeders')?.value;
@@ -238,6 +239,68 @@ describe('torrent indexer minimum seeders', () => {
       expect(ix.find((i) => i.id === 14)!.fields!.some((f) => f.name === 'torrentBaseSettings.appMinimumSeeders')).toBe(false);
       const again = await cli(stack, 'plan');
       expect(again.json.reports.find((r: any) => r.service === 'prowlarr').changes).toEqual([]);
+    } finally {
+      await stack.close();
+    }
+  }, 120_000);
+});
+
+describe('Usenet indexer from the installer', () => {
+  it('adds the indexer the owner typed, from Prowlarr’s own definition, then settles', async () => {
+    const stack = await startStack();
+    try {
+      setEnvLine(stack.envPath, 'USENET_INDEXER_NAME', 'nzb geek');
+      setEnvLine(stack.envPath, 'USENET_INDEXER_API_KEY', GOOD_INDEXER_KEY);
+      setEnvLine(stack.envPath, 'USENET_INDEXER2_NAME', 'https://indexer.example.org/');
+      setEnvLine(stack.envPath, 'USENET_INDEXER2_API_KEY', GOOD_INDEXER_KEY);
+      const r = await cli(stack, 'apply');
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).not.toContain(GOOD_INDEXER_KEY);
+      expect(r.out).not.toContain('no indexers yet');
+      const ix = stack.others.prowlarr.state.indexers;
+      const geek = ix.find((i) => i.name === 'NZBgeek')!;
+      expect(geek.fields!.find((f) => f.name === 'baseUrl')!.value).toBe('https://api.nzbgeek.info');
+      expect(geek.fields!.find((f) => f.name === 'apiKey')!.value).toBe(GOOD_INDEXER_KEY);
+      expect(geek).toMatchObject({ enable: true, appProfileId: 1, protocol: 'usenet', implementation: 'Newznab' });
+      const other = ix.find((i) => i.name === 'indexer.example.org')!;
+      expect(other.fields!.find((f) => f.name === 'baseUrl')!.value).toBe('https://indexer.example.org');
+      const again = await cli(stack, 'plan');
+      expect(again.json.reports.find((x: any) => x.service === 'prowlarr').changes).toEqual([]);
+      const bad = stack.calls().filter((c) => c.service === 'prowlarr' && (!c.operation || c.requestErrors.length));
+      expect(bad).toEqual([]);
+    } finally {
+      await stack.close();
+    }
+  }, 120_000);
+
+  it('a wrong key fails with a plain reason; one added by hand under another name is not added twice', async () => {
+    const stack = await startStack();
+    try {
+      setEnvLine(stack.envPath, 'USENET_INDEXER_NAME', 'NZBgeek');
+      setEnvLine(stack.envPath, 'USENET_INDEXER_API_KEY', 'wrongkey');
+      const r = await cli(stack, 'apply');
+      expect(r.code).toBe(1);
+      expect(r.out).toContain('indexer NZBgeek: the indexer refused the API key');
+      expect(r.out).toContain('Unable to connect to indexer');
+      expect(r.out).not.toContain('wrongkey');
+      // the apps were still connected before the indexer step
+      expect(stack.others.prowlarr.state.applications.length).toBeGreaterThan(0);
+
+      stack.others.prowlarr.state.indexers.push({ id: 77, name: 'my geek', protocol: 'usenet', enable: false, appProfileId: 1, fields: [{ name: 'baseUrl', value: 'https://api.nzbgeek.info' } as any, { name: 'apiKey', value: 'old', privacy: 'apiKey' } as any] });
+      setEnvLine(stack.envPath, 'USENET_INDEXER_API_KEY', GOOD_INDEXER_KEY);
+      const fix = await cli(stack, 'apply');
+      expect(fix.code, fix.out).toBe(0);
+      const ix = stack.others.prowlarr.state.indexers.filter((i) => i.protocol === 'usenet');
+      expect(ix.length).toBe(1);
+      expect(ix[0]!.enable).toBe(true);
+      expect(ix[0]!.fields!.find((f) => f.name === 'apiKey')!.value).toBe(GOOD_INDEXER_KEY);
+
+      setEnvLine(stack.envPath, 'USENET_INDEXER2_NAME', 'NoSuchIndexer');
+      setEnvLine(stack.envPath, 'USENET_INDEXER2_API_KEY', GOOD_INDEXER_KEY);
+      const unknown = await cli(stack, 'apply');
+      expect(unknown.code).toBe(0);
+      expect(unknown.out).toContain('Prowlarr has no Usenet indexer called "NoSuchIndexer"');
+      expect(unknown.out).toContain('DrunkenSlug, NZBFinder, NZBgeek');
     } finally {
       await stack.close();
     }

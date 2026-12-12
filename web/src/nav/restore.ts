@@ -134,15 +134,12 @@ function flush(): void {
   }
   if (isTabRoot(cur.path)) {
     store.put(tabKey(cur.path), snap);
-    if (cur.path.startsWith('/live')) lastLive = cur.path;
   }
   dirtyPersist = true;
 }
 
 let timer = 0;
 let dirtyPersist = false;
-/** the Live sub-page (guide / channels / recordings) the Live tab was last left on */
-let lastLive = '';
 const idle = (fn: () => void) => {
   const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
   if (ric) ric(fn, { timeout: 800 });
@@ -195,7 +192,8 @@ export function positionRemembered(): boolean {
   return !!cur.snap;
 }
 
-export function prepareRoute(locKey: string, path: string, navType: 'POP' | 'PUSH' | 'REPLACE'): void {
+/** `fresh`: this visit asked for a particular view (an old /live/<view> link), so nothing remembered is put back over it */
+export function prepareRoute(locKey: string, path: string, navType: 'POP' | 'PUSH' | 'REPLACE', fresh = false): void {
   if (target.key === locKey && target.path === path) return;
   // (a history entry that is visited again gets a new visit record: it restores from the store, not from the earlier visit's leftovers)
   const rec = newRec(locKey, path);
@@ -207,7 +205,7 @@ export function prepareRoute(locKey: string, path: string, navType: 'POP' | 'PUS
       rec.focus = cur.focus;
       rec.snap = cur.snap;
       rec.pendingY = cur.pendingY;
-    } else {
+    } else if (!fresh) {
       const k = restoreKeyFor(navType, locKey, path, cur.key ? cur.path : null);
       const snap = k ? store.get(k) : undefined;
       if (snap && snap.path === path) {
@@ -350,10 +348,17 @@ function step(): void {
   r.timer = window.setTimeout(step, 50);
 }
 
-/** where a tab press goes: the Live tab returns to the Live sub-page it was left on (like switching apps), every other tab to its root */
-export function tabTarget(root: string): string {
-  return root === '/live' && lastLive && store.get(tabKey(lastLive)) ? lastLive : root;
+/** an exact capture of the page on screen, for a navigation that replaces its history entry (a tab switch): pushState captures by itself */
+export function captureNow(): void {
+  try {
+    clearTimeout(timer);
+    timer = 0;
+    flush();
+  } catch {
+    /* never block a navigation */
+  }
 }
+
 
 // ---------------------------------------------------------------------------------------------- page state hook
 

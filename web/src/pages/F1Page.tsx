@@ -150,7 +150,7 @@ function LastCard({ s, hide }: { s: F1Season; hide: boolean }) {
       <small className="s4-kick">Latest race · Round {l.round}</small>
       <h2>{l.name}</h2>
       <p className="f1h-sub">{l.circuit} · {shortDate(l.date)}</p>
-      {hide ? <p className="f1h-hidden"><Icon name="eye" size={16} /> Result hidden</p> : (
+      {hide ? <p className="f1h-hidden"><Icon name="eyeOff" size={16} /> Result hidden</p> : (
         <ol className="f1h-podium">
           {l.results.slice(0, 3).map((r, i) => (
             <li key={r.code + i} style={{ ['--c' as string]: r.color }}><b>{i + 1}</b><i /><span>{r.driver}</span></li>
