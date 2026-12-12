@@ -26,6 +26,11 @@ export interface FollowConfig {
   fastForMs?: number;
   maxRetries: number;
   windowMs: number;
+  /**
+   * a grab the app made that never shows in the arr's history (no grabbed / failed / imported event) after this long did not land: the arr
+   * could not fetch its NZB (an indexer's download cap answering 429). It is treated like a failed copy (GRAB_FOLLOW_LANDED_SEC, 30; 0 = off)
+   */
+  landedMs?: number;
 }
 
 export function followConfigFromEnv(env: NodeJS.ProcessEnv = process.env): FollowConfig {
@@ -36,6 +41,7 @@ export function followConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Follo
     fastForMs: Math.max(0, envNumber(env.GRAB_FOLLOW_FAST_SEC, 120) * 1000),
     maxRetries: Math.max(0, Math.floor(envNumber(env.GRAB_FOLLOW_MAX, 6))),
     windowMs: Math.max(60_000, envNumber(env.GRAB_FOLLOW_WINDOW_MIN, 15) * 60_000),
+    landedMs: Math.max(0, envNumber(env.GRAB_FOLLOW_LANDED_SEC, 30) * 1000),
   };
 }
 
@@ -47,6 +53,8 @@ export interface FollowTarget {
   e: ArrEndpoint;
   itemId: number;
   label: string;
+  /** when the app itself grabbed a copy for this item (the pre-filter said 'grabbed'): checked to have landed in the arr, see landedMs */
+  expectGrabAt?: number;
 }
 
 export interface HistoryRow {
@@ -98,6 +106,8 @@ interface Run {
   stopped: boolean;
   /** the newest failure already answered with a retry */
   handledUpTo: number;
+  /** the arr's history showed the app's grab (or anything after it) */
+  landed?: boolean;
 }
 
 export class GrabFollower {
@@ -193,7 +203,21 @@ export class GrabFollower {
       } catch {
         continue; // the arr did not answer: look again next tick, nothing is decided on an error
       }
-      const what = decide(rows, run.since, this.now(), settleMs, run.handledUpTo);
+      let what = decide(rows, run.since, this.now(), settleMs, run.handledUpTo);
+      let notLanded = false;
+      const expectAt = run.target.expectGrabAt;
+      if (expectAt !== undefined && !run.landed && (this.cfg.landedMs ?? 0) > 0) {
+        // any grab / outcome for the item after the last failure already answered (a copy the arr itself had on its way counts too)
+        const floor = Math.max(run.since - 5_000, run.handledUpTo);
+        if (rows.some((r) => t(r.date) > floor && /grabbed|downloadFailed|imported|FileRenamed/i.test(r.eventType ?? ''))) run.landed = true;
+        else if (what === 'wait' && this.now() - expectAt >= this.cfg.landedMs!) {
+          // our grab never reached the arr's history: its NZB could not be fetched (12 Dec 2026, Weathering with You: a Usenet-Crawler copy
+          // answered 429, Radarr logged nothing a failover could see, and the title sat 3 min until a re-search)
+          notLanded = true;
+          what = 'failed';
+          this.audit('grab.follow.not-landed', run, false, { waitedMs: this.now() - expectAt });
+        }
+      }
       if (what === 'wait') continue;
       if (what === 'imported') {
         this.counters.imported++;
@@ -210,8 +234,13 @@ export class GrabFollower {
         this.giveUp(run, 'exhausted', `${run.retries} other copies tried, each failed`);
         return;
       }
-      const failed = rows.filter((r) => r.eventType === 'downloadFailed').sort((a, b) => t(b.date) - t(a.date))[0];
-      run.handledUpTo = Math.max(run.handledUpTo, t(failed?.date));
+      const failed: HistoryRow | undefined = notLanded
+        ? { eventType: 'grabFailed', sourceTitle: '(the grab never reached the arr)', data: { message: 'its NZB could not be fetched' } }
+        : rows.filter((r) => r.eventType === 'downloadFailed').sort((a, b) => t(b.date) - t(a.date))[0];
+      if (!notLanded) run.handledUpTo = Math.max(run.handledUpTo, t(failed?.date));
+      // a retry that grabs is checked to have landed the same way; one the arr made by itself shows in its history anyway
+      run.target = { ...run.target, expectGrabAt: undefined };
+      run.landed = false;
       run.retries++;
       this.counters.retries++;
       run.retrying = true;
@@ -230,6 +259,7 @@ export class GrabFollower {
         return; // nothing usable left: the arr's own state ("no release") is now the truth
       }
       fastFrom = this.now(); // the new copy gets the same quick watch
+      if ((this.cfg.landedMs ?? 0) > 0) run.target = { ...run.target, expectGrabAt: this.now() };
     }
   }
 }

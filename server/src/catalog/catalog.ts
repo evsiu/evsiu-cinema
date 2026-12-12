@@ -2912,8 +2912,9 @@ export class LiveCatalog {
       // so a film is never left unsearched (10 Dec 2026: Radarr's search-on-add kept beating the language-aware, checked pick: Frankenweenie in Spanish)
       if (owns && !out.handled && this.cancelGen.get(`movie:${tmdbId}`) === gen) void this.prefilter.autoSearch(req).catch(() => undefined);
       if (out.action !== 'skipped') this.onPrepareNote?.(noteKey, { action: out.action, reason: out.reason, picked: out.picked, droppedGroups: out.dropped?.groups, droppedCount: out.dropped?.count, considered: out.considered, searchMs: out.searchMs, grabMs: out.grabMs });
-      // whoever grabbed (we, or Radarr's own search racing us), a copy that fails is replaced by the next live one at once
-      if (this.cancelGen.get(`movie:${tmdbId}`) === gen) void this.follower.follow({ key: noteKey, kind: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}` }, searchFrom - 15_000);
+      // whoever grabbed (we, or Radarr's own search racing us), a copy that fails is replaced by the next live one at once; our own grab is
+      // also checked to have reached Radarr at all (expectGrabAt: an NZB the indexer refused leaves no failed-download event)
+      if (this.cancelGen.get(`movie:${tmdbId}`) === gen) void this.follower.follow({ key: noteKey, kind: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ...(out.action === 'grabbed' ? { expectGrabAt: Date.now() } : {}) }, searchFrom - 15_000);
       return;
     }
   }
