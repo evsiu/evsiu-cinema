@@ -18,6 +18,8 @@ let logoSharp: Promise<LogoSharp | null> | undefined;
 /** sharp, loaded on first use (the BFF already depends on it for artwork); null if its native binary is missing */
 const loadLogoSharp = (): Promise<LogoSharp | null> => (logoSharp ??= import('sharp').then((m) => (m.default ?? m) as unknown as LogoSharp).catch(() => null));
 import { LiveHistory } from './livestart';
+import { fetchPluto, mergePluto, plutoUrl, plutoXmltv } from './pluto';
+import { isPrivateHost } from './livehls';
 
 export interface IptvConfig {
   enabled: boolean;
@@ -34,6 +36,8 @@ export interface IptvConfig {
   epgUrls: string[];
   /** extra M3U playlists merged in (Free-TV/IPTV by default); entries are filtered by country like iptv-org's */
   extraPlaylists: string[];
+  /** Pluto TV's own channel list + schedule (server/src/live/pluto.ts); IPTV_PLUTO=off leaves it out */
+  pluto: boolean;
   refreshHours: number;
   probe: boolean;
 }
@@ -127,13 +131,14 @@ export function iptvConfigFromEnv(env: NodeJS.ProcessEnv, port: number): IptvCon
   const list = (v: string | undefined, up = false) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean).map((s) => (up ? s.toUpperCase() : s.toLowerCase()));
   return {
     enabled: /^(1|on|true|yes)$/i.test(env.IPTV_ORG ?? ''),
-    countries: list(env.IPTV_COUNTRIES || 'US,GB,CA,INT', true),
+    countries: list(env.IPTV_COUNTRIES || 'US,GB,CA,AU,NZ,IE,INT', true),
     languages: list(env.IPTV_LANGUAGES),
     excludeCategories: list(env.IPTV_EXCLUDE || 'religious,shop,legislative'),
     maxChannels: Math.max(10, Number(env.IPTV_MAX || 2000)),
     selfUrl: (env.IPTV_SELF_URL ?? `http://evsiu-cinema:${port}`).replace(/\/$/, ''),
     epgUrls: /^(off|0|none|no)$/i.test(env.IPTV_EPG ?? '') ? [] : (env.IPTV_EPG_URL ?? '').split(',').map((u) => u.trim()).filter(Boolean).concat((env.IPTV_EPG_URL ?? '').trim() ? [] : DEFAULT_EPG),
     extraPlaylists: [...(/^(off|0|none|no)$/i.test(env.IPTV_FREETV ?? '') ? [] : [FREE_TV]), ...(env.IPTV_EXTRA ?? '').split(',').map((u) => u.trim()).filter(Boolean)],
+    pluto: !/^(off|0|none|no)$/i.test(env.IPTV_PLUTO ?? ''),
     refreshHours: Math.max(1, Number(env.IPTV_REFRESH_HOURS ?? 24)),
     probe: env.IPTV_PROBE !== 'off',
   };
@@ -218,6 +223,36 @@ export function splitChannels(pool: IptvEntry[], rules = SPLIT_CHANNELS): IptvEn
     out = [...out.slice(0, i), ...rest, own, ...out.slice(i + 1)];
   }
   return out;
+}
+/**
+ * Re-streams of paid channels (Edison, 12 Dec 2026: "drop all pirate restreams except espn"). A stream counts as one when its host is a
+ * bare IP address (nobody answers for it) or a site known for re-broadcasting cable channels. Such a stream is dropped from every
+ * channel; a channel whose only streams were re-streams leaves the lineup. ESPN's channels keep theirs (no free ESPN exists), and so do
+ * the pinned streams (the real live CNN). Measured 12 Dec: 99 raw-IP channels, 29 tvzamora, aynaott/aynascope, freem3u, antik.sk...
+ */
+const RESTREAM_HOSTS = /(^|\.)(tvzamora\.com|boldmss\.com|aynascope\.net|aynaott\.com|tvnow247\.today|iptvperu\.tv|freem3u\.xyz|antik\.sk|wonvt\.st|indevs\.in|cammonitorplus\.net|305streamhd\.com|usnlive\.com)$/i;
+export function isRestream(url: string): boolean {
+  if (/\/iptv\/pluto\/[0-9a-f]{24}\.m3u8/i.test(url)) return false; // our own Pluto address (server/src/live/pluto.ts)
+  let h = '';
+  try { h = new URL(url).hostname.replace(/^\[|\]$/g, ''); } catch { return false; }
+  // a bare public address (a private / loopback one is a test stand-in or the LAN, never a channel host)
+  return ((/^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(':')) && !isPrivateHost(h)) || RESTREAM_HOSTS.test(h);
+}
+export const RESTREAM_KEEP = /^espn/i;
+export function dropRestreams(pool: IptvEntry[], keep = RESTREAM_KEEP, pinned = PINNED_STREAMS): { pool: IptvEntry[]; dropped: number; channels: number } {
+  const pin = new Set(pinned.map((p) => p.url));
+  let dropped = 0;
+  let channels = 0;
+  const out: IptvEntry[] = [];
+  for (const e of pool) {
+    if (keep.test(e.name.trim())) { out.push(e); continue; }
+    const all = [e.url, ...(e.alts ?? [])];
+    const ok = all.filter((u) => pin.has(u) || !isRestream(u));
+    dropped += all.length - ok.length;
+    if (!ok.length) { channels++; continue; }
+    out.push(ok.length === all.length ? e : { ...e, url: ok[0]!, alts: ok.length > 1 ? ok.slice(1) : undefined });
+  }
+  return { pool: out, dropped, channels };
 }
 export function applyPinned(pool: IptvEntry[], hdrs: HostHeaders, pinned = PINNED_STREAMS): IptvEntry[] {
   let out = pool;
@@ -474,7 +509,11 @@ export class IptvOrg {
       const m = /^#EXTINF[^,]*,(.*)$/.exec(lines[i]!);
       const u = lines[i + 1]!.trim();
       const name = m?.[1]?.trim();
-      if (name && /^https?:\/\//.test(u)) out.push({ name, urls: [u, ...(this.altMap.get(name.toLowerCase()) ?? [])] });
+      if (!name || !/^https?:\/\//.test(u)) continue;
+      const urls = [u, ...(this.altMap.get(name.toLowerCase()) ?? [])];
+      // without a VPN a re-stream must not be fetched at all, so the check leaves it alone (it is not counted dead either)
+      if (this.vpnUp && !this.vpnUp() && urls.every(isRestream)) continue;
+      out.push({ name, urls });
     }
     return out;
   }
@@ -561,6 +600,13 @@ export class IptvOrg {
     // when the check promoted an alternative to lead (urlFor), the playlist's first stream takes its place among the fallbacks
     return w && first && w !== first && alts.includes(w) ? [first, ...alts.filter((u) => u !== w)] : alts;
   }
+  /** is the VPN up (egress.ts VpnCheck)? unset = no gate (tests, mock) */
+  vpnUp?: () => boolean;
+  /** every stream of this channel is a re-stream (isRestream): it plays only through a VPN */
+  vpnOnly(name: string): boolean {
+    const u = this.urlFor(name);
+    return !!u && [u, ...this.altsFor(name)].every(isRestream);
+  }
   private bad = new Map<string, number>();
   /** the channel check's tally, for /healthz */
   checkSummary?: () => unknown;
@@ -580,6 +626,8 @@ export class IptvOrg {
       let got = 0;
       // one feed at a time: each is tens of MB of XML and only the matched part is kept
       for (const u of this.cfg.epgUrls) { try { merger.add(await fetchGuide(u, this.fetchImpl)); got++; } catch (e) { this.log(`iptv: guide ${u}: ${(e as Error).message}`); } }
+      // Pluto's own schedule last: a channel another feed already matched keeps that feed, Pluto's channels get Pluto's
+      if (this.cfg.pluto) { try { merger.add(plutoXmltv(await fetchPluto(this.fetchImpl, 30))); got++; } catch (e) { this.log(`iptv: Pluto TV guide: ${(e as Error).message}`); } }
       if (!got) return;
       const g = merger.finish();
       if (g.matched < 20) { this.log(`iptv: guide matched only ${g.matched} channels; keeping the previous one`); return; }
@@ -730,7 +778,18 @@ export class IptvOrg {
           else this.log(`iptv: extra playlist ${u}: HTTP ${r.status}`);
         } catch (e) { this.log(`iptv: extra playlist ${u}: ${(e as Error).message}`); }
       }
+      if (this.cfg.pluto) {
+        try {
+          const m = mergePluto(pool, await fetchPluto(this.fetchImpl), (id) => plutoUrl(this.cfg.selfUrl, id, this.key()), norm, (r) => r as IptvEntry);
+          pool = m.pool;
+          this.log(`iptv: Pluto TV: ${m.added} channels added, ${m.joined} joined as another stream of a channel we had`);
+        } catch (e) { this.log(`iptv: Pluto TV list: ${(e as Error).message}`); }
+      }
       pool = splitChannels(mergeSameId(applyPinned(pool, this.hostHdrs)));
+      const rs = dropRestreams(pool);
+      // the ones that stay (ESPN, the live CNN) play only through a VPN: vpnOnly() below, checked before every play
+      pool = rs.pool;
+      this.log(`iptv: ${rs.dropped} re-streams dropped, ${rs.channels} channels had nothing else`);
       // curated transparent logos (tv-logo/tv-logos, ~512 px PNG) replace the database's pick only where that pick is weak (none, JPEG, or a small raster):
       // they used to replace it unconditionally, which swapped CNN's 960-px logo for a 512-px one
       try {
@@ -742,10 +801,14 @@ export class IptvOrg {
       } catch (e) { this.log(`iptv: tv-logos index unavailable: ${(e as Error).message}`); }
       // ids can repeat across sources; probe by url
       const proven = (u: string) => Date.now() - (this.healthy.get(u) ?? 0) < 3 * 3600_000;
-      const alive = this.cfg.probe ? await probeAll(pool, this.hf, undefined, undefined, proven) : new Set(pool.map((e) => e.url));
+      // without a VPN the re-streams are not probed (nothing may fetch them): they stay listed, and the play gate explains why they won't start
+      const noVpn = !!this.vpnUp && !this.vpnUp();
+      const blind = (u: string) => noVpn && isRestream(u);
+      const alive = this.cfg.probe ? await probeAll(pool.filter((e) => !blind(e.url)), this.hf, undefined, undefined, proven) : new Set(pool.map((e) => e.url));
+      for (const e of pool) for (const u of [e.url, ...(e.alts ?? [])]) if (blind(u)) alive.add(u);
       // a channel whose best stream is dead gets its other streams tried (Fox News, BBC News, Cartoon Network... often are)
       if (this.cfg.probe) {
-        const retry = pool.filter((e) => e.alts?.length).flatMap((e) => e.alts!.map((u) => ({ ...e, url: u })));
+        const retry = pool.filter((e) => e.alts?.length).flatMap((e) => e.alts!.filter((u) => !blind(u)).map((u) => ({ ...e, url: u })));
         for (const u of await probeAll(retry, this.hf, undefined, undefined, proven)) alive.add(u);
       }
       // channels with several working streams: download a segment of each and put the one that really delivers first

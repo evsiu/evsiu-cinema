@@ -107,7 +107,7 @@ import type { MediaCaps } from '../../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
 import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
-import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, markDeadChannels } from '../../../shared/channel-health';
+import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, markDeadChannels, markVpnChannels } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
 import { TranscodeKeepAlive } from '../playback/keepalive';
 
@@ -2321,10 +2321,11 @@ export class LiveCatalog {
       // left out, except a favourite, which stays greyed where the person put it. The same array is handed back while nothing changed.
       const hid = this.liveHidden;
       const dead = this.channelHealth.dead();
-      if (!dead.size && !hid?.count()) return g;
-      const version = `${this.channelHealth.version}:${hid?.version ?? 0}`;
+      const vpn = this.liveVpn;
+      if (!dead.size && !hid?.count() && !vpn) return g;
+      const version = `${this.channelHealth.version}:${hid?.version ?? 0}:${vpn?.version ?? 0}:${vpn?.up() ? 1 : 0}`;
       if (this.deadGuide && this.deadGuide.ref === g && this.deadGuide.version === version) return this.deadGuide.out;
-      const out = hideCheckedChannels(markDeadChannels(g, this.channelHealth), hid);
+      const out = markVpnChannels(hideCheckedChannels(markDeadChannels(g, this.channelHealth), hid), vpn);
       this.deadGuide = { ref: g, version, out };
       return out;
     } catch (e) {
@@ -3596,6 +3597,12 @@ export class LiveCatalog {
     // live TV: a device without HEVC (or one that just failed to show a picture) never gets an HEVC-only source: the next
     // source is used, or Jellyfin transcodes the channel to H.264 when every source is HEVC
     let liveUp = isLive ? this.liveDirect?.(item.Name ?? '') : undefined;
+    // a re-stream of a paid channel plays only through a VPN, checked right now (Edison, 12 Dec 2026). It never falls back to Jellyfin either:
+    // Jellyfin would fetch it from the home address
+    if (isLive && this.liveVpn?.only(item.Name ?? '')) {
+      if (!(await this.liveVpn.ensure(60_000).catch(() => false))) throw new HttpError(403, 'This channel plays only through a VPN, and none is on right now. Set one up in Settings › Setup to watch it.', undefined, 'vpn_required');
+      if (!liveUp) throw new HttpError(503, 'This channel is unavailable right now.', undefined, 'live_unavailable');
+    }
     // (HEVC in MPEG-TS HLS gives sound and a black picture even on devices that decode HEVC in MP4, e.g. desktop Safari — so live always prefers H.264 sources)
     if (liveUp) liveUp = (await this.liveAvc?.(item.Name ?? '', 900).catch(() => undefined)) ?? undefined;
     const askInfo = (start: number, noDirectPlay = false) =>
@@ -3918,6 +3925,8 @@ export class LiveCatalog {
   readonly liveTv: LiveTvService;
   /** channel name → its own HLS URL (set by app.ts when the iptv-org playlist is on) */
   liveDirect?: (name: string) => string | undefined;
+  /** re-streams that play only through a VPN (server/src/live/egress.ts VpnCheck + iptvorg.ts vpnOnly) */
+  liveVpn?: { only(name: string): boolean; up(): boolean; ensure(maxAgeMs?: number): Promise<boolean>; version: number };
   liveBad?: (name: string) => void;
   liveAvc?: (name: string, budgetMs?: number) => Promise<string | undefined>;
   liveAlts?: (name: string) => string[];
