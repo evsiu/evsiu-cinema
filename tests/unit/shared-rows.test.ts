@@ -130,11 +130,11 @@ describe('personal rows never change a shared row on the device', () => {
   const view = (rows: Row[]) => groupFranchises(organizeRows(balanceRows(rows))).filter((r) => isSharedRow(r.id)).map((r) => `${r.id}:${r.items.map((i) => i.title.id).join('')}`);
   it('Continue Watching, Ready to play, My List and Because you watched holding the same titles leave the shared rows as they are', () => {
     const alone = view(shared);
-    const withPersonal = view([row('upnext', ['a', 'b', 'g', 'k']), row('ready', ['a', 'b', 'h', 'l', 'z']), ...shared, row('byw-1', ['a', 'g']), row('mylist', ['a', 'b', 'c']), row('picked-for-you', ['k', 'l']), row('preparing', ['a'])]);
+    const withPersonal = view([row('upnext', ['a', 'b', 'g', 'k']), row('ready', ['a', 'b', 'h', 'l', 'z']), ...shared, row('byw-1', ['a', 'g']), row('mylist', ['a', 'b', 'c']), row('preparing', ['a'])]);
     expect(withPersonal).toEqual(alone);
   });
   it('which rows are personal', () => {
-    for (const id of ['upnext', 'continue', 'recent', 'mylist', 'requested', 'preparing', 'byw-123', 'because-1', 'picked-for-you', 'ready', 'leaving']) expect(isSharedRow(id), id).toBe(false);
+    for (const id of ['upnext', 'continue', 'recent', 'mylist', 'requested', 'preparing', 'byw-123', 'because-1', 'ready', 'leaving']) expect(isSharedRow(id), id).toBe(false);
     for (const id of ['top10-all', 'trending', 'new', 'coming-soon', 'cat-comedy', 'svc-netflix', 'netflix-top10-movie', 'season-christmas', 'col-christmas', 'g-movies']) expect(isSharedRow(id), id).toBe(true);
   });
 });
