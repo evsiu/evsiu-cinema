@@ -111,6 +111,8 @@ import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-mo
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { streamPiece } from './playback/piecestream';
+/** how long a play's first piece waits for the player's own init to arrive before it takes the buffered path */
+const PIECE_INIT_WAIT_MS = Number(process.env.PIECE_INIT_WAIT_MS ?? 3000);
 import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
 import { SubWindows } from './playback/subwindow';
@@ -1978,22 +1980,29 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       av.kind = 'fmp4';
       const initUrl = url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4');
       av.initUrl = initUrl;
+      const known = () => !!av.edits && (!pt.multi || !!pt.multi.audioIds);
       const learn = (init: Buffer) => {
         av.edits = trackEdits(init) ?? undefined;
         if (pt.multi) pt.multi.audioIds = audioIdsOfInit(init) ?? undefined;
+        if (known()) for (const f of av.onLearn?.splice(0) ?? []) f();
       };
       let out: Buffer | null = null;
       let raw0: Buffer | null = null;
       if (piece[1] !== '-1') {
-        if (!av.edits || (pt.multi && !pt.multi.audioIds)) {
-          const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
-          if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
-        }
+        // The first piece of a play arrives beside the player's own init request. Never ask Jellyfin for the init a second
+        // time while that one is still being made: on a cold title the two -1 requests plus the piece raced in Jellyfin and
+        // the player's init never came back (13 Dec 04:24Z, Wildwood: stalled 17 s, fine on the retry). Wait a moment for the
+        // player's init to teach us the layout; if it doesn't, take the buffered path, which asks for the init only after
+        // the whole piece is here (the order that always worked).
+        if (!known()) await new Promise<void>((res) => {
+          const t = setTimeout(res, PIECE_INIT_WAIT_MS);
+          (av.onLearn ??= []).push(() => (clearTimeout(t), res()));
+        });
         // Send the piece as it arrives (fmp4.ts FragmentRewriter): a 4K piece is 20-60 MB and the player can start on its
         // first frames long before the last byte is here. Anything not understood before the first byte goes out takes the
         // buffered path below; a piece that turns odd half-way is cut, and this play's later pieces go buffered.
         const opts = pt.multi ? (pt.multi.audioIds ? { audioIds: pt.multi.audioIds } : null) : { shift: av.edits ? alignToVideo(av.edits) : new Map<number, number>() };
-        if (opts && !av.noStream && upstream.body && process.env.STREAM_PIECES !== 'off') {
+        if (known() && opts && !av.noStream && upstream.body && process.env.STREAM_PIECES !== 'off') {
           const streamed = await streamPiece(upstream, opts);
           if (streamed.body) {
             const body = streamed.body;
@@ -2023,6 +2032,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         const base = pt.multi ? stripAudioInit(raw) : raw;
         out = base && (av.edits ? dropEdits(base) : base);
       } else {
+        if (!known()) {
+          const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
+          if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
+        }
         if (pt.multi) out = pt.multi.audioIds ? stripAudioSegment(raw, pt.multi.audioIds) : null;
         else {
           const shifts = av.edits ? alignToVideo(av.edits) : new Map<number, number>();
