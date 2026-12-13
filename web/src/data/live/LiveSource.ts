@@ -175,7 +175,7 @@ export class LiveSource implements CinemaSource {
     const { memo: _m, query: _q, noResume: _n, background: _b, interactive: _i, retried: _r, ...req } = init;
     let res: Response;
     // the launch's early request for exactly this (public/boot-hints.js): same path, same session, no other headers
-    let early = get && !memo && !admin && !gk && !init.query && !init.headers && !init.signal ? takeEarly(url, headers[SESSION_HEADER] ?? null) : undefined;
+    let early = get && !memo && !admin && !gk && !url.includes('?') && !init.headers && !init.signal ? takeEarly(url, headers[SESSION_HEADER] ?? null) : undefined;
     for (let i = 0; ; i++) {
       try {
         const e = early;

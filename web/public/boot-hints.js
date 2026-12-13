@@ -18,7 +18,10 @@ try {
   var sess = JSON.parse(localStorage.getItem('evsiu.cinema.live.session') || 'null');
   var guest = localStorage.getItem('evsiu.cinema.live.guestKey');
   if (location.pathname === base && p && typeof sess === 'string' && sess && !guest && window.fetch) {
-    early[base + 'api/home'] = { at: at, s: sess, p: fetch(base + 'api/home', { credentials: 'same-origin', headers: { accept: 'application/json', 'x-evsiu-session': sess } }) };
+    // Home's own rows, then the two answers its brand and holiday shelves wait for
+    ['api/home', 'api/brands', 'api/seasonal-filled'].forEach(function (u) {
+      early[base + u] = { at: at, s: sess, p: fetch(base + u, { credentials: 'same-origin', headers: { accept: 'application/json', 'x-evsiu-session': sess } }) };
+    });
   }
   if (location.pathname === base && p) {
     var h = localStorage.getItem('evsiu.cinema.hero.' + p.id);
