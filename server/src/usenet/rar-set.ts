@@ -15,9 +15,12 @@ import { fileNameFromSubject, unxml, type Nzb, type NzbFile } from './nzb';
  * unimportable entries once (no search: the next Play fetches through the app's checked pick, which hands over the repaired NZB), and the
  * pre-filter and the release ledger ignore failed imports from before IMPORT_REPAIR_SINCE (triage still checks every copy before a grab).
  */
-export const IMPORT_REPAIR_GEN = 1;
-/** when generation 1 went live (13 Dec 2026, 08:23 UTC, a4d09c8): a failed import before it is no evidence against a copy */
-export const IMPORT_REPAIR_SINCE = Date.parse('2026-12-13T08:23:00Z');
+export const IMPORT_REPAIR_GEN = 2;
+/**
+ * a failed import before this is no evidence against a copy. Generation 1 (08:23 UTC 13 Dec 2026) repaired only NZBs triage had just
+ * downloaded, so a copy with a cached verdict still went to AltMount unrepaired (The Terror, 10:17 UTC); generation 2 repairs at grab time
+ */
+export const IMPORT_REPAIR_SINCE = Date.parse('2026-12-13T10:18:00Z');
 
 const OLD_VOL_RX = /^(.*)\.r(\d{2,3})$/i;
 const PART_RX = /^(.*)\.part(\d+)\.rar$/i;

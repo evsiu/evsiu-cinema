@@ -252,6 +252,21 @@ describe('ReleaseTriage.select against the fake provider', () => {
     w.freshFetch = undefined;
   });
 
+  it('a copy grabbed on a cached verdict (no NZB held) is still fetched, repaired and handed over (The Terror, 10:17 UTC 13 Dec)', async () => {
+    const files = [{ name: 'The.Terror.1963.1080p.BluRay.x264-KaKa.part01.rar', segments: 4 }, ...Array.from({ length: 6 }, (_, i) => ({ name: `kaka-theterror1080p.r${String(i).padStart(2, '0')}`, segments: 4 }))];
+    const good = w.add(103, { title: 'Avatar.S01E03.1080p.BluRay.x264-KaKa', files });
+    const { triage } = build();
+    const pcfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const pf = new ReleasePrefilter(pcfg, { fetchImpl: w.fetchImpl, memory: new DeadReleaseMemory(pcfg), triage, localNzb: { urlFor: async () => null, freshUrlFor: (sig) => `http://bff:8473/api/hooks/nzb-fresh/${sig}.nzb?token=t` } });
+    w.freshFetch = async (url) => triage.freshNzb(/nzb-fresh\/([0-9a-f]+)\.nzb/.exec(url)![1]!);
+    const c = { sig: triageSig({ guid: good.guid }), guid: good.guid, indexerId: 1, title: good.title, rank: 0, downloadUrl: good.dl, source: 'arr' as const };
+    expect(triage.freshNzb(c.sig)).toBeUndefined();
+    expect(await pf.grabCandidate(REQ, c as never, Date.now())).toBe('ok');
+    expect(w.handoffs).toEqual([good.guid]);
+    expect(parseNzb(w.handedXml[0]!).files.map((f) => f.name)).toContain('kaka-theterror1080p.rar');
+    w.freshFetch = undefined;
+  });
+
   it('an archive set whose first volume has no RAR signature is dead, every article present or not (Burning, playHD)', async () => {
     const files = Array.from({ length: 5 }, (_, i) => ({ name: `Burning.2018.1080p.BluRay-playHD.part0${i + 1}.rar`, segments: 4 }));
     w.add(103, { title: 'Avatar.S01E03.1080p.BluRay-playHD', files, junkVolumes: (n) => /part01/.test(n) });

@@ -463,6 +463,43 @@ export class ReleaseTriage {
     return e.xml;
   }
 
+  /**
+   * Make sure the NZB of the copy about to be grabbed is held here, repaired (rar-set.ts), so the grab hands it over instead of the arr
+   * fetching the raw one from the indexer. Triage reuses cached verdicts without downloading anything, so a copy checked earlier would
+   * otherwise reach AltMount unrepaired (13 Dec 2026: The Terror's KaKa copy, "healthy" from a check made before the repair existed).
+   * Costs the one NZB download the arr would have made itself. false = not held (no URL, indexer refusing, budget spent, fetch failed).
+   */
+  async holdForGrab(c: TriageCandidate): Promise<boolean> {
+    if (this.freshNzb(c.sig) !== undefined) return true;
+    if (c.xml) {
+      try { this.keepNzb(c.sig, this.repairXml(c.xml).xml); return true; } catch { return false; }
+    }
+    if (!c.downloadUrl || this.refuses(c)) return false;
+    const b = this.d.budget ?? sharedIndexerBudget();
+    if (!b.take('user').ok) { this.counters.budgetDenied++; return false; }
+    try {
+      this.counters.nzbFetches++;
+      const xml = await fetchText({ fetchImpl: this.d.fetchImpl ?? fetch, prowlarr: this.d.prowlarr }, c.downloadUrl, 15_000);
+      const fixed = this.repairXml(xml);
+      parseNzb(fixed.xml);
+      this.keepNzb(c.sig, fixed.xml);
+      if (fixed.renamed) this.audit('release.triage.rar-renamed', c.title.slice(0, 140), true, { renamed: fixed.renamed, at: 'grab' });
+      return true;
+    } catch (e) {
+      const msg = String((e as Error).message);
+      if (isDownloadRefusal(msg)) this.parkRefusing(c, msg);
+      return false;
+    }
+  }
+
+  /** the NZB with a misnamed first RAR volume renamed (rar-set.ts), or as it was */
+  private repairXml(xml: string): { xml: string; renamed?: string } {
+    const r = rarSetRename(parseNzb(xml));
+    if (!r) return { xml };
+    this.counters.rarRenamed++;
+    return { xml: renameInNzbXml(xml, r), renamed: `${r.from} -> ${r.to}` };
+  }
+
   private keepNzb(sig: string, xml: string): void {
     this.nzbs.delete(sig);
     this.nzbs.set(sig, { xml, at: this.now() });
@@ -555,11 +592,9 @@ export class ReleaseTriage {
     // a split RAR set whose first volume was posted under another name (rar-set.ts): renamed in the NZB the arr is handed, so AltMount
     // reads one whole archive instead of two broken ones
     const repair = (xml: string): string => {
-      const r = rarSetRename(parseNzb(xml));
-      if (!r) return xml;
-      this.counters.rarRenamed++;
-      renamed = `${r.from} -> ${r.to}`;
-      return renameInNzbXml(xml, r);
+      const f = this.repairXml(xml);
+      if (f.renamed) renamed = f.renamed;
+      return f.xml;
     };
     if (c.xml) {
       // stored here: no indexer asked, nothing taken from the indexer budget

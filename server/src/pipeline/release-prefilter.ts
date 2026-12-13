@@ -683,6 +683,8 @@ export class ReleasePrefilter {
    */
   async grabCandidate(req: PrefilterRequest, c: TriageCandidate, searchedAt?: number): Promise<'ok' | 'rejected' | 'error'> {
     // the NZB triage just downloaded goes to the arr from here: no second indexer download (3-10 s, 10 Dec). Rejected or failed: the usual way.
+    // a copy whose verdict came from the cache has no NZB held: fetch it now (the download the arr would make anyway), repaired
+    if (this.d.localNzb?.freshUrlFor && this.d.triage && this.d.triage.freshNzb(c.sig) === undefined) await this.d.triage.holdForGrab(c).catch(() => false);
     const local = this.d.triage?.freshNzb(c.sig) !== undefined ? this.d.localNzb?.freshUrlFor?.(c.sig) : null;
     if (local) {
       try {
