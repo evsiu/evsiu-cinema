@@ -4,9 +4,9 @@ import { LandingScan } from '../pipeline/landing-scan';
 import type { TrackEdit } from '../playback/fmp4';
 import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit } from '../../../shared/catalog/related';
 import { candKey, ledgerSeeds, pickSeeds, rankPicks, type TasteSeed } from '../../../shared/catalog/picks';
-import { BRANDS } from '../../../shared/catalog/brands';
+import { BRANDS, seasonShelfCollections } from '../../../shared/catalog/brands';
 import { rowCountVia, TileKeeper } from './tile-keeper';
-import { dayKey, localDay, seasonalNow } from '../../../shared/catalog/collections';
+import { dayKey, daysUntilWindowOpens, localDay, type CollectionDef } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
 import { createHash, randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../../shared/facts';
@@ -337,6 +337,13 @@ export function appOwnsMovieSearch(env: NodeJS.ProcessEnv = process.env): boolea
 
 /** how long a collection's own page may wait for a cold read (TMDB lists + availability) before it answers with what it has */
 export const COLLECTION_PAGE_BUDGET_MS = 12_000;
+
+
+/** the day a seasonal collection is read for: `at` (or the caller's own date) while it is open, else the day its window next opens */
+function openingDay(d: CollectionDef, at: Date, date: Date | undefined): Date | undefined {
+  const n = d.window ? daysUntilWindowOpens(d.window, at) : 0;
+  return n > 0 && Number.isFinite(n) ? new Date(at.getTime() + n * 86_400_000) : date;
+}
 
 export class LiveCatalog {
   /** sign-in sessions, durable in the state DB (sessions.ts): a restart or an update signs nobody out */
@@ -1378,8 +1385,11 @@ export class LiveCatalog {
    * with fewer than four titles is left out.
    */
   async seasonalFilled(s: Session, date?: Date): Promise<{ ids: string[]; pending: string[] }> {
-    const defs = seasonalNow(date ?? new Date(), { kids: s.profile.isKids });
-    const res = await Promise.all(defs.map((d) => this.collectionRow(s, d.id, { limit: 20, date, budgetMs: COLLECTION_PAGE_BUDGET_MS }).then((r) => ({ n: r.row?.items.length ?? 0, partial: r.partial }), () => ({ n: 0, partial: true }))));
+    // in season now AND behind the shelf's "Coming up" cards (New Year next to Christmas): the app keeps only cards listed here
+    const at = date ?? new Date();
+    const defs = seasonShelfCollections(at, { kids: s.profile.isKids });
+    // a coming-up collection is read as on the day it opens (the planner builds a seasonal collection only inside its window)
+    const res = await Promise.all(defs.map((d) => this.collectionRow(s, d.id, { limit: 20, date: openingDay(d, at, date), budgetMs: COLLECTION_PAGE_BUDGET_MS }).then((r) => ({ n: r.row?.items.length ?? 0, partial: r.partial }), () => ({ n: 0, partial: true }))));
     return classifySeasonal(defs.map((d) => d.id), res);
   }
 
@@ -1410,8 +1420,8 @@ export class LiveCatalog {
     if (!svc) return 0;
     const now = new Date();
     const jobs = [
-      ...seasonalNow(now).map((d) => () => svc.row(d.id, { limit: 20 })),
-      ...ceilings.flatMap((c) => seasonalNow(now, { kids: true }).map((d) => () => svc.row(d.id, { kids: true, kidsMaxCert: c, limit: 20 }))),
+      ...seasonShelfCollections(now).map((d) => () => svc.row(d.id, { limit: 20, date: openingDay(d, now, undefined) })),
+      ...ceilings.flatMap((c) => seasonShelfCollections(now, { kids: true }).map((d) => () => svc.row(d.id, { kids: true, kidsMaxCert: c, limit: 20, date: openingDay(d, now, undefined) }))),
     ];
     let n = 0;
     for (let i = 0; i < jobs.length; i += 3) n += (await Promise.all(jobs.slice(i, i + 3).map((j) => j().then((r) => (r ? 1 : 0), () => 0)))).reduce<number>((a, b) => a + b, 0);

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { seasonTiles, validateBrands } from '../../shared/catalog/brands';
+import { seasonShelfCollections, seasonTiles, validateBrands } from '../../shared/catalog/brands';
 import { parseDateOverride } from '../../shared/catalog/collections';
 import { SeasonScene } from '../../web/src/components/SeasonScene';
 
@@ -36,5 +36,20 @@ describe('season cards: names and scenes', () => {
     expect(ids).toHaveLength(2);
     expect(new Set(ids).size).toBe(2);
     for (const id of ids) expect(html).toContain(`url(#${id})`);
+  });
+});
+
+describe('"Coming up" cards survive the server\'s has-titles filter', () => {
+  // live 13 Dec 2026: the server only checked in-season collections, the shelf keeps only cards whose collections it lists, so the New
+  // Year card never showed next to Christmas. The server now checks seasonShelfCollections.
+  const at = (d: string) => parseDateOverride(d, new Date());
+  it.each(['2026-12-13', '2026-11-01', '2027-01-20', '2026-10-20', '2028-03-01'])('%s: every card is still drawn when the server lists what it checked', (d) => {
+    const all = seasonTiles(at(d));
+    const only = new Set(seasonShelfCollections(at(d)).map((c) => c.id));
+    expect(seasonTiles(at(d), { only }).map((t) => t.key)).toEqual(all.map((t) => t.key));
+  });
+  it('13 Dec 2026 shows New Year coming up', () => {
+    const only = new Set(seasonShelfCollections(at('2026-12-13')).map((c) => c.id));
+    expect(seasonTiles(at('2026-12-13'), { only }).find((t) => t.key === 'season-new-year')?.line).toBe('Coming up · in 13 days');
   });
 });
