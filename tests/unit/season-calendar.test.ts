@@ -119,7 +119,7 @@ describe('seasonal calendar through the year', () => {
     expect(leadTheme(seasonalNow(at('2026-05-08')))).toBe('family'); // Mother's Day week over spring, AAPI and Cinco
     expect(leadTheme(seasonalNow(at('2026-07-04')))).toBe('patriotic');
     expect(seasonTiles(at('2026-03-17')).find((t) => t.kind === 'holiday')!.label).toBe('St. Patrick’s Day');
-    expect(seasonTiles(at('2028-01-27')).find((t) => t.kind === 'holiday')!.label).toBe('Lunar New Year');
+    expect(seasonTiles(at('2028-01-27')).map((t) => t.label)).toContain('Lunar New Year'); // after Ramadan (starts tomorrow: soonest first)
     expect(seasonalNow(at('2026-11-08')).map((c) => c.id)).toContain('diwali');
   });
   it('Kids see Easter, winter and Halloween rows but never a horror or romance-only one', () => {

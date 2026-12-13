@@ -3,7 +3,8 @@
 // and Hanukkah stayed on the shelf the day after its last night. A card now counts down to its occasion's own day, shows the count
 // whether its collections are open yet or not, and leaves once the occasion is over.
 import { describe, expect, it } from 'vitest';
-import { seasonTiles } from '../../shared/catalog/brands';
+import { SHELF_AHEAD_DAYS, SHELF_HOLIDAYS, SHELF_HOLIDAYS_MAX, seasonTiles } from '../../shared/catalog/brands';
+import { COLLECTIONS, occasionTiming } from '../../shared/catalog/collections';
 import { parseDateOverride } from '../../shared/catalog/collections';
 import { rowsForDay } from '../../shared/rows';
 
@@ -45,7 +46,7 @@ const KNOWN: Record<string, string[]> = {
 describe('season cards count to the day itself', () => {
   it('13 Dec 2026 (the live report): Christmas in 12 days, New Year in 19, MLK Day in 36, Hanukkah gone', () => {
     const t = seasonTiles(at('2026-12-13'));
-    expect(t.map((x) => [x.label, x.inDays])).toEqual([['Winter', undefined], ['Christmas', 12], ['New Year', 19], ['Martin Luther King Jr. Day', 36]]);
+    expect(t.map((x) => [x.label, x.inDays])).toEqual([['Winter', undefined], ['Christmas', 12], ['New Year', 19], ['Martin Luther King Jr. Day', 36], ['Awards Season', 38]]);
     expect(t.find((x) => x.label === 'Christmas')!.live).toBe(true);
     expect(t.find((x) => x.label === 'New Year')!.opensIn).toBe(13);
   });
@@ -112,5 +113,30 @@ describe("Home's season rows follow the viewer's own day", () => {
   it('rows with no season days are always kept', () => {
     expect(rowsForDay(rows, '2027-07-04').map((r) => r.id)).toEqual(['trending']);
     expect(rowsForDay(rows, undefined)).toHaveLength(3);
+  });
+});
+
+describe('one rule for when a card is on the shelf, every day of two years', () => {
+  it('in season = shown; coming up only within the look-ahead; never after its day; soonest first; caps hold', () => {
+    for (let n = 0; n < 731; n++) {
+      const d = plus('2027-01-01', n);
+      const day = at(d);
+      const t = seasonTiles(day);
+      expect(t[0]!.kind, d).toBe('season');
+      const h = t.slice(1);
+      expect(h.length, d).toBeGreaterThan(0);
+      expect(h.length, d).toBeLessThanOrEqual(SHELF_HOLIDAYS_MAX);
+      const live = h.filter((x) => x.live);
+      const soon = h.filter((x) => !x.live);
+      // every occasion in season (collections open, day not passed) has its card, up to the cap
+      const inSeason = new Set(COLLECTIONS.filter((c) => c.group === 'seasonal' && !c.season && c.theme && c.window).filter((c) => { const o = occasionTiming(c, day); return o?.live && !o.passed; }).map((c) => c.id));
+      const shownCols = new Set(live.flatMap((x) => x.collections));
+      if (live.length < SHELF_HOLIDAYS_MAX) for (const id of inSeason) expect(shownCols.has(id), `${d}: ${id} in season but no card`).toBe(true);
+      // coming-up cards: within the look-ahead (or the lone fallback), counted down, soonest first, only to fill the shelf
+      for (const x of soon) if (h.length > 1) expect(x.inDays!, `${d} ${x.label}`).toBeLessThanOrEqual(SHELF_AHEAD_DAYS);
+      expect(soon.map((x) => x.inDays), d).toEqual([...soon.map((x) => x.inDays)].sort((a, b) => a! - b!));
+      if (soon.length) expect(h.length, d).toBeLessThanOrEqual(SHELF_HOLIDAYS);
+      expect(new Set(h.map((x) => x.key)).size, d).toBe(h.length);
+    }
   });
 });

@@ -27,7 +27,8 @@ describe('season cards: names and scenes', () => {
   it('no card in a whole year is named after another holiday', () => {
     for (let i = 0; i < 366; i++) {
       const at = new Date(parseDateOverride('2027-01-01', new Date()).getTime() + i * 86_400_000);
-      for (const t of seasonTiles(at)) if (t.label === 'Black History Month') expect(at.getUTCMonth(), at.toISOString()).toBe(1);
+      // in season only in February; before it, at most a "Coming up" card counting down to 1 February
+      for (const t of seasonTiles(at)) if (t.label === 'Black History Month' && t.live) expect(at.getUTCMonth(), at.toISOString()).toBe(1);
     }
   });
   it('two drawings of one theme on a page get their own gradient (a shared id can paint blank)', () => {

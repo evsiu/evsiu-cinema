@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BRANDS, THEME_LABEL, brandById, familyOf, daysUntilWindow, seasonTileById, seasonTiles, shelfBrands, validateBrands } from '../../shared/catalog/brands';
+import { BRANDS, SHELF_HOLIDAYS_MAX, THEME_LABEL, brandById, familyOf, daysUntilWindow, seasonTileById, seasonTiles, shelfBrands, validateBrands } from '../../shared/catalog/brands';
 import { COLLECTIONS, collectionById } from '../../shared/catalog/collections';
 
 const at = (iso: string) => new Date(`${iso}T19:00:00Z`);
@@ -50,7 +50,7 @@ describe('the season cards: one season-wide card, then a card per holiday', () =
     expect(keys).toContain('season-diwali');
     expect(keys).toContain('season-thanksgiving');
     expect(keys).not.toContain('season-halloween');
-    expect(keys.length).toBeLessThanOrEqual(5);
+    expect(keys.length).toBeLessThanOrEqual(1 + SHELF_HOLIDAYS_MAX);
   });
   it('is Winter plus Christmas in mid-December, and on Nov 27 Christmas is on while Thanksgiving (over the day before) has left', () => {
     const t = seasonTiles(at('2026-12-15'));

@@ -688,6 +688,8 @@ export interface OccasionTiming {
   until: number;
   opensIn: number;
   passed: boolean;
+  /** how many days the occasion itself lasts (Christmas 1, Hanukkah 8, Black History Month 29) */
+  span: number;
 }
 
 /**
@@ -741,10 +743,10 @@ export function occasionTiming(c: CollectionDef, at: Date): OccasionTiming | und
   const today = dayNum(l.y, l.m, l.d);
   const all = openings(c, today);
   const cur = all.find(([s, e]) => today >= s && today <= e);
-  if (cur) return { live: true, until: Math.max(0, cur[2] - today), opensIn: 0, passed: today > cur[3] };
+  if (cur) return { live: true, until: Math.max(0, cur[2] - today), opensIn: 0, passed: today > cur[3], span: cur[3] - cur[2] + 1 };
   const next = all.find(([s]) => s > today);
   if (!next) return undefined;
-  return { live: false, until: next[2] - today, opensIn: next[0] - today, passed: false };
+  return { live: false, until: next[2] - today, opensIn: next[0] - today, passed: false, span: next[3] - next[2] + 1 };
 }
 
 /**
