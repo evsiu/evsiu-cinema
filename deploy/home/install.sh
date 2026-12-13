@@ -257,6 +257,59 @@ report_health() {
   fi
 }
 
+# ---------------------------------------------------------------- the playback storage plan
+# How much disk and memory the caches that make start, re-open, resume and jumps fast may use, worked out from this
+# computer (free disk, memory, line speed, Usenet connections). Shown with what it means; a number changes one value.
+# The same maths as Settings > Setup > Storage and speed (shared/storage-plan.ts), where it can be changed later.
+plan_js() { docker run --rm -v "$BUNDLE:/b:ro" "node:$(envget NODE_TAG)" node --no-warnings /b/deploy/home/plan.mjs "$@"; }
+line_mbps() { # four downloads side by side for ~6 s from Cloudflare's speed test (nothing about this computer is sent)
+  local f i tot=0
+  f=$(mktemp -d)
+  for i in 1 2 3 4; do curl -s -o /dev/null -m 6 -w '%{size_download}' 'https://speed.cloudflare.com/__down?bytes=200000000' > "$f/$i" 2>/dev/null & done
+  wait
+  for i in 1 2 3 4; do tot=$((tot + $(cat "$f/$i" 2>/dev/null || echo 0))); done
+  rm -rf "$f"
+  [ "$tot" -gt 1000000 ] && echo $((tot * 8 / 6 / 1000000)) || echo 0
+}
+storage_plan() {
+  local free ram line conns pins cur plan k n val
+  say "Playback storage"
+  # disk the caches may use: free now, plus what an earlier plan's caches may already hold
+  free=$(df -Pk "$DATA" | awk 'NR==2 {printf "%d", $4/1048576}')
+  cur=0; for k in STORAGE_OPENINGS_GB STORAGE_RECENT_GB VFS_CACHE_MAX_GB; do n=$(envget $k); cur=$((cur + ${n:-0})); done
+  ram=$(awk '/MemTotal/{printf "%.1f", $2/1048576}' /proc/meminfo)
+  line=$(envget LINE_MBPS)
+  if [ -z "$line" ] || [ "$YES" = 0 ]; then echo "  Measuring your internet speed (6 s)…"; line=$(line_mbps); envset LINE_MBPS "$line"; fi
+  conns=$(envget USENET_CONNECTIONS); conns=${conns:-20}
+  pins=false; case "$(envget ALTMOUNT_IMAGE):$(envget ALTMOUNT_TAG)" in *evsiu*) pins=true ;; esac
+  M="{\"freeGb\":$((free + cur)),\"ramGb\":$ram,\"lineMbps\":${line:-0},\"connections\":$conns,\"pins\":$pins}"
+  [ "${line:-0}" -gt 0 ] || M="{\"freeGb\":$((free + cur)),\"ramGb\":$ram,\"connections\":$conns,\"pins\":$pins}"
+  if [ -n "$(envget STORAGE_OPENINGS_GB)" ]; then
+    plan="{\"openingsGb\":$(envget STORAGE_OPENINGS_GB),\"recentGb\":$(envget STORAGE_RECENT_GB),\"streamGb\":$(envget VFS_CACHE_MAX_GB),\"parts\":$(envget RCLONE_STREAMS),\"keepDays\":$(envget STORAGE_KEEP_DAYS)}"
+    plan=$(plan_js set "$M" "$plan" 0 0 2>/dev/null) || plan=""
+  fi
+  [ -n "$plan" ] || plan=$(plan_js recommend "$M")
+  echo "  For this computer: ${free} GB free in $DATA, ${ram} GB memory, ${line:-?} Mbit/s, ${conns} Usenet connections"
+  echo
+  plan_js show "$M" "$plan"
+  while [ "$interactive" = 1 ]; do
+    echo
+    read -r -p "  Enter to use it, a number to change that value, r for the recommended plan: " k < /dev/tty
+    case $k in
+      '') break ;;
+      r|R) plan=$(plan_js recommend "$M") ;;
+      [1-9]) read -r -p "  New value: " val < /dev/tty
+        case $val in ''|*[!0-9]*) warn "A whole number, please"; continue ;; esac
+        plan=$(plan_js set "$M" "$plan" "$k" "$val") ;;
+      *) continue ;;
+    esac
+    echo
+    plan_js show "$M" "$plan"
+  done
+  plan_js env "$M" "$plan" | while IFS= read -r line; do envset "${line%%=*}" "${line#*=}"; done
+  ok "Storage plan saved (change it any time: Settings > Setup > Storage and speed)"
+}
+
 # ---------------------------------------------------------------- 1. this computer
 say "1/6 Checking this computer"
 command -v docker >/dev/null || die "Docker isn't installed. Install it (https://docs.docker.com/engine/install/, or the Apps screen on a NAS) and run this again."
@@ -299,6 +352,18 @@ interactive=0; [ "$YES" = 0 ] && [ -r /dev/tty ] && interactive=1
 # the how-to lines show only when someone is there to answer (not with --yes)
 step() { [ "$interactive" = 1 ] && printf '\n  \033[1m%s\033[0m\n' "$*"; return 0; }
 tip() { [ "$interactive" = 1 ] && printf '    %s\n' "$@"; return 0; }
+# accounts now, or later in Settings > Setup (every one has a row there with the same steps): a newcomer can get the
+# server running first and sign up for the accounts afterwards
+later=0
+if [ "$interactive" = 1 ] && [ -z "$(envget USENET_HOST)$(envget TMDB_READ_TOKEN)" ]; then
+  echo
+  echo "  It needs three accounts: a Usenet provider, a Usenet indexer and TMDB (free)."
+  read -r -p "  Set them up now? [Y/n] (n = start without them, finish later in the app: Settings > Setup): " ans < /dev/tty
+  case $ans in [nN]*) later=1 ;; esac
+fi
+if [ "$later" = 1 ]; then
+  ok "Accounts: later, in the app (Settings > Setup)"
+else
 step "Account 1 of 3: your Usenet PROVIDER (paid; the films and shows stream from it)"
 if [ -z "$(envget USENET_HOST)" ]; then
   tip "No account yet? Sign up now (any provider works; this is what we use):" \
@@ -340,12 +405,14 @@ if [ -z "$(envget TMDB_READ_TOKEN)" ]; then
       "3. Copy the LONG 'API Read Access Token' (starts with eyJ…), not the short 'API Key'."
 fi
 ask TMDB_READ_TOKEN "TMDB API Read Access Token" "" secret
+fi
 echo
 ask JELLYFIN_ADMIN_USER "Admin name" admin
 
 DATA=$(envget EVSIU_DATA)
 [ -n "$DATA" ] || die "No data folder."
 check_answers
+storage_plan
 tz=$(cat /etc/timezone 2>/dev/null || timedatectl show -p Timezone --value 2>/dev/null || echo UTC)
 [ -n "$(envget TZ)" ] || envset TZ "$tz"
 if [ -z "$(envget PUID)" ]; then
@@ -499,7 +566,10 @@ cat <<EOF
 
   Open  http://${ip:-this-computer}:${port:-8095}  and pick your profile.
 EOF
-if [ "$indexer_missing" = 0 ]; then
+if [ "$later" = 1 ]; then
+  echo "  Next, in the app: Settings > Setup. Add your Usenet provider, Usenet indexer and TMDB token there"
+  echo "  (each row has the steps to get one). Titles play once all three are green."
+elif [ "$indexer_missing" = 0 ]; then
   echo "  Everything is set up. Check Settings > Setup in the app: every row should be green."
 else
   cat <<EOF

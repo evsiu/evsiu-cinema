@@ -13,6 +13,7 @@ import { Badge } from './sportsHub';
 import { playerPath } from './PlayerPage';
 import { boxColumns, layoutStats, stepPath } from '../../../shared/sports-game-ui';
 import { leagueById, type BoxGroup, type GameDetail, type LeaderPair, type Matchup, type Performer, type SportSide, type TimelineItem, type WinProbMark } from '../../../shared/sports';
+import { fadeSwap } from '../nav/pageFade';
 
 // ---------- colour helpers ----------
 const rgbOf = (hex: string): [number, number, number] => [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) || 0) as [number, number, number];
@@ -382,7 +383,7 @@ export function PlaysPanel({ d, kind, onlyScoring }: { d: GameDetail; kind: stri
       {hasAll && !onlyScoring && (
         <FocusSection focusKey="GM-play-filter" className="gm-seg" row>
           {([['scoring', 'Scoring'], ['all', 'All plays']] as const).map(([id, label]) => (
-            <Focusable key={id} className={`chip sm${mode === id ? ' on' : ''}`} selected={mode === id} onEnter={() => { setMode(id); setShown(PAGE); }} testId={`plays-${id}`}>{label}</Focusable>
+            <Focusable key={id} className={`chip sm${mode === id ? ' on' : ''}`} selected={mode === id} onEnter={() => fadeSwap(() => { setMode(id); setShown(PAGE); })} testId={`plays-${id}`}>{label}</Focusable>
           ))}
         </FocusSection>
       )}

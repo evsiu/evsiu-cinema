@@ -73,7 +73,7 @@ export function warmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WarmCon
     tailBytes: Number(env.WARM_TAIL_MB ?? 2) * 1024 * 1024,
     pressureAheadSec: Number(env.WARM_PRESSURE_AHEAD_SEC ?? 120),
     fillStreams: Number(env.WARM_FILL_STREAMS ?? 2),
-    fillMaxBytes: Number(env.WARM_FILL_MAX_GB ?? 24) * 1e9,
+    fillMaxBytes: fillBudgetBytes(env),
     fillAfterSec: Number(env.WARM_FILL_AFTER_SEC ?? 90),
     fillPauseMs: Number(env.WARM_FILL_PAUSE_SEC ?? 10) * 1000,
     fillHoldMaxMs: Number(env.WARM_FILL_HOLD_MAX_SEC ?? 30) * 1000,
@@ -82,6 +82,20 @@ export function warmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WarmCon
     // starting estimate (used until the first real measurement) is capped: a too-hopeful prior starts playback early and stalls
     priorMbps: Math.min(usenetIngestMbps(Number(env.LINE_MBPS ?? 223) * 0.8, { conns: Number(env.USENET_CONNECTIONS ?? 20) }), Number(env.WARM_PRIOR_CAP_MBPS ?? 60)),
   };
+}
+
+/**
+ * The whole-title fill's window: WARM_FILL_MAX_GB, but never more than WARM_FILL_CACHE_SHARE (default a quarter) of rclone's cache
+ * (VFS_CACHE_MAX_GB). rclone evicts the least recently used FILE when its cache is full, so a fill bigger than that pushes out
+ * whole other titles: 12 Dec, The Odyssey held 35 of the 60 GB and the Lanterns pilot, evicted 90 minutes before Edison pressed
+ * Play, started cold in 14.6 s.
+ */
+export function fillBudgetBytes(env: NodeJS.ProcessEnv = process.env): number {
+  const max = Number(env.WARM_FILL_MAX_GB ?? 24) * 1e9;
+  const cache = Number(env.VFS_CACHE_MAX_GB ?? 200) * 1e9;
+  const share = Number(env.WARM_FILL_CACHE_SHARE ?? 0.25);
+  if (!(cache > 0) || !(share > 0)) return max;
+  return Math.min(max, Math.floor(cache * Math.min(1, share)));
 }
 
 /** the share of the (already capped) ingest prior a "play now" answer may rely on before anything is measured */
@@ -638,11 +652,13 @@ export class Warmer {
     j.wake?.();
     const jumped = Math.abs(j.playedByte - before) > Math.max(48 * 1024 * 1024, ((j.input.avgMbps * 1e6) / 8) * 45);
     if (jumped) {
-      j.jumpedAt = this.now();
       // the read in flight is the old stretch: stop it, and stop every fill (this play's and the others') so the new spot's
       // cold reads have the line to themselves (12 Dec: a 16 MB cold read took 4-8 s beside two fills, jumps 4-7 s)
       j.aheadRead?.abort();
       this.preempt(j);
+      // the same instant as the hold (fillWait matches the two): read apart, a clock tick between them let this play's own
+      // fill run straight through its jump (13 Dec, warm-preempt test failing about 1 run in 5)
+      j.jumpedAt = j.holdAt;
     }
     // a big file's fill window follows the playhead, and a fill that stopped while nobody reported goes on: start it again (a running one is left alone)
     void this.fill(j);

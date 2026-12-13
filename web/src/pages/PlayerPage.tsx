@@ -28,6 +28,7 @@ import { usePageStateOf } from '../nav/restore';
 import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import LiveDock from '../components/LiveDock';
+import { fadeSwap } from '../nav/pageFade';
 
 export const playerPath = (league: string, id: string) => `/sports/player/${encodeURIComponent(league)}/${encodeURIComponent(id)}`;
 export { CountUp };
@@ -310,7 +311,7 @@ export function PlayerPage() {
       {tabs.length > 1 && (
         <FocusSection focusKey="PP-tabs" className="gp-tabs pp-tabs" row testId="pp-tabs">
           {tabs.map(([k, label]) => (
-            <Focusable key={k} focusKey={`PP-tab-${k}`} className={`chip${cur === k ? ' on' : ''}`} selected={cur === k} onEnter={() => setTab(k)} testId={`pp-tab-${k}`}>{label}</Focusable>
+            <Focusable key={k} focusKey={`PP-tab-${k}`} className={`chip${cur === k ? ' on' : ''}`} selected={cur === k} onEnter={() => fadeSwap(() => setTab(k))} testId={`pp-tab-${k}`}>{label}</Focusable>
           ))}
         </FocusSection>
       )}

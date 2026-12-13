@@ -15,6 +15,7 @@ export { friendlyError };
 import { setToastAction, toastActionKey } from '../nav/toastKey';
 import { Focusable, FocusSection, getCurrentFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { isTvLayout } from '../app/layout';
+import { fadeSwap } from '../nav/pageFade';
 
 export { Art } from './art';
 
@@ -224,7 +225,9 @@ export function EmptyState({ title, body, primary, testId = 'empty-state', scene
   );
 }
 
-export function Modal({ open, onClose, children, title, className = '', focusKey = 'MODAL' }: { open: boolean; onClose: () => void; children: ReactNode; title?: string; className?: string; focusKey?: string }) {
+export function Modal({ open, onClose: close, children, title, className = '', focusKey = 'MODAL' }: { open: boolean; onClose: () => void; children: ReactNode; title?: string; className?: string; focusKey?: string }) {
+  // a sheet rises in on its own (sheet-in); closing it (Back, the scrim, the X) fades it out over the page instead of cutting (nav/pageFade.ts)
+  const onClose = () => fadeSwap(close);
   useBackHandler(() => {
     onClose();
   }, open);

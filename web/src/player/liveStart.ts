@@ -11,12 +11,15 @@ export const LAN_ESTIMATE_BPS = 20_000_000;
  *  - `downlink`: the engine's own estimate (navigator.connection.downlink); Chromium caps it at 10, so 10 means "fast", not "10"
  *  - `capMbps`: the most the NAS lets this session carry (a remote session's profile cap, `liveLinkCapMbps`)
  * The slowest of what is known wins: a start that is too ambitious costs a stall, a start that is too modest costs a few seconds of a softer picture.
+ * `downlink` counts only away from home (a session with a cap): on the home network Edge reported 1.5 on a 10 Gbit/s link (12 Dec 2026), which
+ * started CNN on its 360p rung before ABR climbed to 1080p.
  */
 export function knownLinkMbps(o: { sampled?: number | null; downlink?: number | null; capMbps?: number | null }): number | undefined {
   const xs: number[] = [];
   if (typeof o.sampled === 'number' && o.sampled > 0) xs.push(o.sampled);
-  if (typeof o.downlink === 'number' && o.downlink > 0 && o.downlink < 9.9) xs.push(o.downlink);
-  if (typeof o.capMbps === 'number' && o.capMbps > 0) xs.push(o.capMbps);
+  const remote = typeof o.capMbps === 'number' && o.capMbps > 0;
+  if (remote && typeof o.downlink === 'number' && o.downlink > 0 && o.downlink < 9.9) xs.push(o.downlink);
+  if (remote) xs.push(o.capMbps!);
   return xs.length ? Math.min(...xs) : undefined;
 }
 

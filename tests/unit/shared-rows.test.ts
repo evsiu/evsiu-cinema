@@ -193,3 +193,20 @@ describe('a failed upstream list makes the page partial, never a different answe
     expect(partial).toBe(0);
   });
 });
+
+describe('Home row order (Edison 12 Dec 2026: personal rows up)', () => {
+  const r = (id: string): Row => ({ id, title: id, layout: 'poster', items: [] });
+  it('personal rows sit together under the charts; holidays, new, genres, services follow; Coming Soon and Leaving Soon last', () => {
+    // the order the server used to send (Ready / Picked / seasons after Trending, personal rows appended at the end)
+    const sent = ['upnext', 'top10-all', 'trending', 'ready', 'picked-for-you', 'season-hanukkah', 'season-christmas', 'new', 'coming-soon', 'cat-action', 'cat-comedy', 'anime-action', 'svc-netflix', 'svc-max', 'byw-103540', 'mylist', 'preparing', 'leaving-soon'].map(r);
+    expect(organizeRows(sent).map((x) => x.id)).toEqual([
+      'upnext', 'top10-all', 'trending', 'ready', 'picked-for-you', 'byw-103540', 'mylist', 'preparing', 'season-hanukkah', 'season-christmas', 'new',
+      'cat-action', 'cat-comedy', 'anime-action', 'svc-netflix', 'svc-max', 'coming-soon', 'leaving-soon',
+    ]);
+  });
+  it('is idempotent and keeps an unknown row with the genres, in the order it came', () => {
+    const once = organizeRows(['cat-drama', 'col-x', 'trending', 'upnext', 'cat-crime'].map(r));
+    expect(once.map((x) => x.id)).toEqual(['upnext', 'trending', 'cat-drama', 'cat-crime', 'col-x']);
+    expect(organizeRows(once).map((x) => x.id)).toEqual(once.map((x) => x.id));
+  });
+});

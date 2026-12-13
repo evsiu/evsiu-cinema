@@ -32,12 +32,17 @@ describe('boot painted report', () => {
     const sent: string[] = [];
     vi.doMock('../../web/src/app/crumbs', () => ({ crumb: () => undefined, installCrumbs: () => undefined, sendClientLog: (what: string) => void sent.push(what) }));
     const d = await import('../../web/src/app/diag');
+    vi.useFakeTimers();
     localStorage.setItem('evsiu-boot-pending', '1');
     d.markPainted('home');
     expect(localStorage.getItem('evsiu-boot-pending')).toBeNull();
     d.markPainted('home');
     d.markPainted('home');
+    // the report (with its GPU name) waits until the page has settled, off the first frames of Home
+    expect(sent).toEqual([]);
+    vi.advanceTimersByTime(3000);
     expect(sent).toEqual(['boot:painted:home']);
+    vi.useRealTimers();
     vi.doUnmock('../../web/src/app/crumbs');
   });
 });

@@ -164,6 +164,10 @@ export interface ChannelCheckOptions {
   maxBackoffMs?: number;
   /** pause between two channels (keeps the NAS quiet: one decode every few seconds at most) */
   gapMs?: number;
+  /** a channel dead (or black) and hidden for this long leaves the lineup altogether (retired) */
+  retireMs?: number;
+  /** a retired channel's state is forgotten this long after it retired, so the next lineup refresh gives it one fresh chance */
+  retireForMs?: number;
   timeoutMs?: number;
 }
 
@@ -180,7 +184,7 @@ export class ChannelCheck {
   constructor(o: ChannelCheckOptions) {
     this.o = {
       run: spawnCheckRunner(), now: Date.now, log: () => undefined,
-      okEveryMs: 12 * 3600_000, confirmMs: 30 * 60_000, backoffMs: 2 * 3600_000, maxBackoffMs: 24 * 3600_000, gapMs: 3000, timeoutMs: 20_000,
+      okEveryMs: 12 * 3600_000, confirmMs: 30 * 60_000, backoffMs: 2 * 3600_000, maxBackoffMs: 24 * 3600_000, gapMs: 3000, timeoutMs: 20_000, retireMs: 7 * 24 * 3600_000, retireForMs: 30 * 24 * 3600_000,
       ...o,
     };
     try {
@@ -190,6 +194,18 @@ export class ChannelCheck {
 
   private key = (name: string) => name.trim().toLowerCase();
   isHidden(name: string): boolean { return !!this.st.get(this.key(name))?.hidden; }
+  /**
+   * Gone for good (Edison, 12 Dec 2026: "if they are just dead channels just get rid of them"): no picture (dead or black, not a still
+   * music card) on every check for `retireMs`. Measured that day: the hidden dead channels were playlists frozen days to years ago whose
+   * segments answer 403/404, and 404 playlists. The lineup drops a retired channel (iptvorg.ts), so Jellyfin and the guide never list it;
+   * after `retireForMs` its state is forgotten and it gets one fresh look.
+   */
+  retired(name: string): boolean { return this.isRetired(this.st.get(this.key(name))); }
+  private isRetired(s: ChannelState | undefined): boolean {
+    if (!s || !s.hidden || (s.verdict !== 'dead' && s.verdict !== 'black') || s.firstBadAt === undefined) return false;
+    const age = this.o.now() - s.firstBadAt;
+    return age >= this.o.retireMs && age < this.o.retireMs + this.o.retireForMs;
+  }
   /** how many channels are hidden now */
   count(): number { let n = 0; for (const s of this.st.values()) if (s.hidden) n++; return n; }
   state(name: string): ChannelState | undefined { return this.st.get(this.key(name)); }
@@ -253,7 +269,8 @@ export class ChannelCheck {
       const list = this.o.channels();
       const live = new Set(list.map((c) => this.key(c.name)));
       // forget channels that left the lineup
-      for (const k of [...this.st.keys()]) if (!live.has(k)) { if (this.st.get(k)!.hidden) this.version++; this.st.delete(k); this.dirty = true; }
+      // (a retired channel left on purpose: its state stays until its time is up, or it would come straight back)
+      for (const k of [...this.st.keys()]) if (!live.has(k) && !this.isRetired(this.st.get(k))) { if (this.st.get(k)!.hidden) this.version++; this.st.delete(k); this.dirty = true; }
       const due = list.filter((c) => c.urls.length && (this.st.get(this.key(c.name))?.next ?? 0) <= this.o.now())
         .sort((a, b) => (this.st.get(this.key(a.name))?.next ?? 0) - (this.st.get(this.key(b.name))?.next ?? 0));
       for (const c of due) {

@@ -38,3 +38,73 @@ export function splitFetch(viaVpn: typeof fetch, direct: typeof fetch, hosts: st
   };
   return ((input: unknown, init?: unknown) => (isDirect(input) ? direct : viaVpn)(input as never, init as never)) as typeof fetch;
 }
+
+/**
+ * Is a VPN really in front of the live requests? Some free channels are re-streams of paid ones (server/src/live/iptvorg.ts isRestream);
+ * Edison (12 Dec 2026): those play only through a VPN, and the app checks for it before streaming. EGRESS_PROXY must be set, and the
+ * address the world sees through it must differ from the server's own (a plain proxy with no tunnel shows the same address). gluetun's
+ * proxy fails closed when the tunnel drops, so a request that fails through it also counts as no VPN.
+ */
+export class VpnCheck {
+  private state: { up: boolean; at: number; why: string } = { up: false, at: 0, why: 'not checked yet' };
+  private busy?: Promise<boolean>;
+  private timer?: ReturnType<typeof setInterval>;
+  version = 0;
+  constructor(private o: { configured: boolean; viaVpn: typeof fetch; direct: typeof fetch; traceUrl?: string; now?: () => number; log?: (m: string) => void }) {}
+  private now(): number { return (this.o.now ?? Date.now)(); }
+  private async ip(f: typeof fetch): Promise<string> {
+    let last: unknown;
+    // two independent answers, in case one service refuses VPN exits
+    for (const u of this.o.traceUrl ? [this.o.traceUrl] : ['https://www.cloudflare.com/cdn-cgi/trace', 'https://api.ipify.org']) {
+      try {
+        const r = await f(u, { signal: AbortSignal.timeout(8_000), headers: { 'user-agent': 'evsiu-cinema/vpn-check' } });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const t = await r.text();
+        const ip = (/^ip=(.+)$/m.exec(t)?.[1] ?? (/^[0-9a-f.:]+$/i.test(t.trim()) ? t.trim() : '')).trim();
+        if (ip) return ip;
+        throw new Error('no address in the answer');
+      } catch (e) { last = e; }
+    }
+    throw last instanceof Error ? last : new Error('no answer');
+  }
+  private async run(): Promise<boolean> {
+    let up = false;
+    let why = '';
+    if (!this.o.configured) why = 'no VPN is set up (EGRESS_PROXY)';
+    else {
+      try {
+        const via = await this.ip(this.o.viaVpn);
+        const own = await this.ip(this.o.direct).catch(() => '');
+        up = via !== own;
+        why = up ? 'ok' : 'the proxy shows the server\'s own address';
+      } catch (e) { why = `the VPN does not answer (${(e as Error).message})`; }
+    }
+    if (up !== this.state.up || why !== this.state.why) { this.version++; this.o.log?.(`vpn check: ${up ? 'VPN up' : `no VPN: ${why}`}`); }
+    this.state = { up, at: this.now(), why };
+    return up;
+  }
+  /** the last answer (false until the first check) */
+  up(): boolean { return this.state.up; }
+  status(): { up: boolean; checkedAt: number; why: string } { return { up: this.state.up, checkedAt: this.state.at, why: this.state.why }; }
+  /** a fresh answer: re-checked when the last one is older than maxAgeMs (a "no" is always re-checked, so a VPN that comes back counts at once) */
+  ensure(maxAgeMs = 60_000): Promise<boolean> {
+    if (this.state.at && this.now() - this.state.at < maxAgeMs && this.state.up) return Promise.resolve(true);
+    return (this.busy ??= this.run().finally(() => { this.busy = undefined; }));
+  }
+  start(everyMs = 5 * 60_000): void {
+    void this.ensure(0);
+    this.timer = setInterval(() => void this.ensure(0), everyMs);
+    this.timer.unref?.();
+  }
+  stop(): void { if (this.timer) clearInterval(this.timer); }
+}
+
+/** refuses every request to a re-stream host while no VPN is up, so nothing (relay, probes, previews, the channel check) can fetch one
+ * from the home address. `isRestream` is iptvorg.ts's test, passed in to keep this module free of lineup code. */
+export function restreamGuard(base: typeof fetch, isRestream: (url: string) => boolean, vpnUp: () => boolean): typeof fetch {
+  return ((input: unknown, init?: unknown) => {
+    const raw = input instanceof URL ? input.toString() : typeof input === 'string' ? input : (input as Request | undefined)?.url ?? '';
+    if (!vpnUp() && isRestream(raw)) return Promise.reject(Object.assign(new Error('this stream plays only through a VPN, and none is up'), { code: 'vpn_required' }));
+    return base(input as never, init as never);
+  }) as typeof fetch;
+}

@@ -166,3 +166,16 @@ export function orderByHealth<T extends { dead?: boolean; favorite?: boolean; pr
   if (!channels.some((c) => band(c) > 0)) return channels;
   return [0, 1, 2].flatMap((b) => channels.filter((c) => band(c) === b));
 }
+
+/** marks the channels that play only through a VPN (re-streams of paid channels) with whether one is up now */
+export function markVpnChannels(channels: LiveChannel[], vpn: { only(name: string): boolean; up(): boolean } | undefined): LiveChannel[] {
+  if (!vpn) return channels;
+  const state = vpn.up() ? 'on' : 'off';
+  let any = false;
+  const out = channels.map((c) => {
+    if (c.source === 'antenna' || !vpn.only(c.name)) return c;
+    any = true;
+    return c.vpn === state ? c : { ...c, vpn: state as 'on' | 'off' };
+  });
+  return any ? out : channels;
+}
