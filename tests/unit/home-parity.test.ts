@@ -1,6 +1,6 @@
-// friends' installs (deploy/home) get the free channels with no setup: the app is started with IPTV on, and every
+// friends' installs (deploy/home) get what Edison's server has by hand, with no setup: the free channels: the app is started with IPTV on, and every
 // IPTV_* value compose passes reads back to the same defaults as an unset one (an empty IPTV_MAX would mean 10 channels)
-import { readFileSync } from 'node:fs';
+import { accessSync, constants, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { iptvConfigFromEnv } from '../../server/src/live/iptvorg';
@@ -23,5 +23,13 @@ describe('home install: free live TV out of the box', () => {
     const { enabled: _a, ...passed } = iptvConfigFromEnv(appEnv(), 8080);
     const { enabled: _b, ...unset } = iptvConfigFromEnv({}, 8080);
     expect(passed).toEqual(unset);
+  });
+});
+
+describe('home install: the faster-start ffmpeg wrapper', () => {
+  it('Jellyfin runs the wrapper from the checkout (read-only), and the file is there and executable', () => {
+    expect(compose).toMatch(/JELLYFIN_FFMPEG: \$\{JELLYFIN_FFMPEG:-\/evsiu-ffmpeg\/ffmpeg\}/);
+    expect(compose).toMatch(/- \.\.\/truenas\/jellyfin-ffmpeg:\/evsiu-ffmpeg:ro/);
+    accessSync(resolve(__dirname, '../../deploy/truenas/jellyfin-ffmpeg/ffmpeg'), constants.X_OK);
   });
 });

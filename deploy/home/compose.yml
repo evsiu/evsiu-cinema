@@ -127,9 +127,13 @@ services:
     depends_on: *after-mount
     environment:
       TZ: ${TZ:-UTC}
+      # faster play starts and jumps: a thin wrapper around Jellyfin's own ffmpeg (deploy/truenas/jellyfin-ffmpeg/ffmpeg says
+      # what it changes). Off without a restart: create the file <data>/config/jellyfin/evsiu-ffmpeg/off
+      JELLYFIN_FFMPEG: ${JELLYFIN_FFMPEG:-/evsiu-ffmpeg/ffmpeg}
     tmpfs: ["/transcode:size=2g,mode=1777"]
     volumes:
       - ${EVSIU_DATA}/config/jellyfin:/config
+      - ../truenas/jellyfin-ffmpeg:/evsiu-ffmpeg:ro
       - ${EVSIU_DATA}/cache/jellyfin:/cache
       - *media
       - *remote
