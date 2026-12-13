@@ -34,6 +34,17 @@ describe('rarSetRename', () => {
   });
 });
 
+describe('renamed subject', () => {
+  it('keeps only the quoted new name and the yEnc part count, so no other text in the subject can name the file (AltMount)', () => {
+    const xml = buildNzb('t', [{ name: 'The.Terror.1963.1080p.BluRay.x264-KaKa.part01.rar', segments: 2 }, ...old('kaka-theterror1080p', 3, 2)]).xml
+      .replace('subject="[1/1] - &quot;The.Terror', 'subject="#alt.binaries.x264: The.Terror.1963.1080p.BluRay.x264-KaKa [01/72] - &quot;The.Terror');
+    const out = renameInNzbXml(xml, rarSetRename(parseNzb(xml))!);
+    const f = parseNzb(out).files[0]!;
+    expect(f.subject).toBe('"kaka-theterror1080p.rar" yEnc (1/2)');
+    expect(f.name).toBe('kaka-theterror1080p.rar');
+  });
+});
+
 describe('first volume', () => {
   it('picks <base>.rar, the lowest partN, or .7z / .7z.001', () => {
     expect(firstArchiveVolume(nzb([...old('x', 3), { name: 'x.rar', segments: 2 }]))?.name).toBe('x.rar');
