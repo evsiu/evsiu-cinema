@@ -390,6 +390,19 @@ export class SeerrClient {
   requests(query: { take?: number; skip?: number; filter?: string; requestedBy?: number; sort?: string }, userId?: number) {
     return this.call<{ pageInfo?: unknown; results: SeerrRequest[] }>({ method: 'GET', path: '/request', query, userId });
   }
+  /** Seerr's media records (one per title it tracks), `filter`: pending / processing / available / partial / allavailable / deleted / all */
+  media(query: { take?: number; skip?: number; filter?: string; sort?: string }) {
+    return this.call<{ pageInfo?: { pages?: number; results?: number }; results: SeerrMediaInfo[] }>({ method: 'GET', path: '/media', query });
+  }
+  /** titles blocked from requests (Seerr calls it /blocklist; releases before the rename answer /blacklist) */
+  async blocklist(query: { take?: number; skip?: number }) {
+    try {
+      return await this.call<{ pageInfo?: { pages?: number }; results: { tmdbId?: number; mediaType?: 'movie' | 'tv' }[] }>({ method: 'GET', path: '/blocklist', query });
+    } catch (e) {
+      if (!(e instanceof SeerrError) || e.status !== 404) throw e;
+      return this.call<{ pageInfo?: { pages?: number }; results: { tmdbId?: number; mediaType?: 'movie' | 'tv' }[] }>({ method: 'GET', path: '/blacklist', query });
+    }
+  }
   users(q: string) {
     return this.call<{ pageInfo?: unknown; results: SeerrUser[] }>({ method: 'GET', path: '/user', query: { q, take: 50 } });
   }

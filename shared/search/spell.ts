@@ -82,7 +82,8 @@ export class SpellDict {
       const had = this.ph.get(k);
       if (!had || had[1] < p) {
         this.ph.set(k, [title.trim().slice(0, 80), p]);
-        this.ini = null;
+        // the built lookups take the title in place (rebuilding the initials from ~100k short titles cost 0.2-0.4 s of a search's own time)
+        if (this.ini) this.iniAdd(title.trim().slice(0, 80), p);
         if (this.phBy) this.phIndex([phraseKey(n.split(' ')), title.trim().slice(0, 80), p]);
       }
     }
@@ -91,7 +92,11 @@ export class SpellDict {
     if (one.length === 1 && /[a-z]\d[a-z]/.test(one[0]!)) {
       for (const d of leetReadings(one[0]!)) {
         const had = this.ph.get(d);
-        if (d !== one[0] && (!had || had[1] < p)) (this.ph.set(d, [title.trim().slice(0, 80), p]), (this.ini = null), (this.phBy = this.phSorted = null));
+        if (d !== one[0] && (!had || had[1] < p)) {
+          // one word: never initials; the near-miss lookups take it in place
+          this.ph.set(d, [title.trim().slice(0, 80), p]);
+          if (this.phBy) this.phIndex([phraseKey(words(title)), title.trim().slice(0, 80), p]);
+        }
       }
     }
     if (this.memo.size) this.memo.clear();
@@ -173,16 +178,18 @@ export class SpellDict {
     if (!/^[a-z]{3,5}$/.test(q)) return null;
     if (!this.ini) {
       this.ini = new Map();
-      for (const [t, p] of this.ph.values()) {
-        const ws = words(t);
-        if (ws.length < 3 || ws.length > 4 || ws.some((w) => !/^[a-z]/.test(w))) continue;
-        const k = ws.map((w) => w[0]).join('');
-        const had = this.ini.get(k);
-        if (!had || had[1] < p) this.ini.set(k, [t, p]);
-      }
+      for (const [t, p] of this.ph.values()) this.iniAdd(t, p);
     }
-    const e = this.ini.get(q);
+    const e = this.ini!.get(q);
     return e && e[1] >= min ? e[0] : null;
+  }
+
+  private iniAdd(t: string, p: number): void {
+    const ws = words(t);
+    if (ws.length < 3 || ws.length > 4 || ws.some((w) => !/^[a-z]/.test(w))) return;
+    const k = ws.map((w) => w[0]).join('');
+    const had = this.ini!.get(k);
+    if (!had || had[1] < p) this.ini!.set(k, [t, p]);
   }
 
   /** short titles by squashed key, for saving */
@@ -225,6 +232,8 @@ export class SpellDict {
   warm(): void {
     this.lens();
     this.sorted ??= [...this.w.keys()].sort();
+    this.phBuild();
+    this.acronym('aaa');
   }
 
   /** words and weights, for saving */
