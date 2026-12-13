@@ -13,7 +13,7 @@ import { multiviewMax } from '../../../shared/quality/caps';
 import { orderByHealth } from '../../../shared/channel-health';
 import type { LiveChannel, LiveProgram, RecordingsData } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
-import { peekPage } from '../data/pages';
+import { loadPage, peekPage } from '../data/pages';
 import { proc } from '../art/procedural';
 import { Icon } from '../components/Icon';
 import { LivePreviewStrip } from '../components/LivePreviewStrip';
@@ -95,7 +95,12 @@ export function LivePage() {
   // parse ~1.2 MB more of the same channels (speed pass, 8 Dec 2026: 1,500 channels, 1.2 MB + 2.5 MB of JSON per visit before)
   const [haveFull] = useState(() => !!peekPage<LiveChannel[]>('live:guide')?.data);
   const quick = useData(() => (haveFull ? Promise.resolve(undefined) : source.getLiveGuide({ hours: 6 })), [version, haveFull], haveFull ? undefined : 'live:guide:6');
-  const full = useData(() => source.getLiveGuide({ hours: 24 }), [version], 'live:guide');
+  // the 24 h guide is asked for once the 6 h one is in (speed pass, 13 Dec 2026): asked side by side, the two (~0.5 MB + ~1 MB brotli,
+  // 1,500+ channels) shared a Fire Stick's Wi-Fi and the 6 h stage, the one the page opens on, arrived later than it had to
+  const full = useData(async () => {
+    if (!haveFull && peekPage('live:guide:6')?.data === undefined) await loadPage('live:guide:6', () => source.getLiveGuide({ hours: 6 })).catch(() => undefined);
+    return source.getLiveGuide({ hours: 24 });
+  }, [version], 'live:guide');
   const data = full.data ?? quick.data;
   const error = data ? undefined : full.error ?? quick.error;
   const reload = full.reload;
@@ -346,6 +351,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
                   <GuideLogo c={c} />
                   <span className="ch-num mono">{c.number}</span>
                   {c.favorite && <span className="ch-fav" aria-label="Favorite">★</span>}
+                  {c.vpn && <span className={`ch-vpn${c.vpn === 'off' ? ' off' : ''}`} title={c.vpn === 'off' ? 'Plays only through a VPN, and none is on' : 'Plays only through a VPN'} data-testid={`vpn-${c.id}`}>VPN</span>}
                 </div>
               );
             })}
@@ -553,7 +559,7 @@ function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now
   const nav = useNavigate();
   const hold = useSubtiles('channel', { ch: c, p, now }, `${c.number} ${c.name}`);
   return (
-    <Focusable as="div" focusKey={`CHT-${i}`} extraProps={hold} className={`channel-tile${c.dead ? ' dead' : ''}`} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => warm.rest(c.name)} label={`${c.number} ${c.name}${c.dead ? ', unavailable right now' : p ? `, now ${p.title}` : ''}`} testId={`chtile-${c.id}`}>
+    <Focusable as="div" focusKey={`CHT-${i}`} extraProps={hold} className={`channel-tile${c.dead ? ' dead' : ''}`} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => warm.rest(c.name)} label={`${c.number} ${c.name}${c.dead ? ', unavailable right now' : c.vpn === 'off' ? ', needs a VPN to play' : p ? `, now ${p.title}` : ''}`} testId={`chtile-${c.id}`}>
       <div className="ct-art">
         <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} />
         <span className="ct-num mono">{c.number}</span>
@@ -564,6 +570,7 @@ function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now
           <span className={`src-mark ${c.source ?? 'streaming'}`} /> {c.name}
         </span>
         {c.dead && <span className="ct-off" data-testid={`ct-off-${c.id}`}>Unavailable right now</span>}
+        {!c.dead && c.vpn === 'off' && <span className="ct-off" data-testid={`ct-vpn-${c.id}`}>Needs a VPN to play</span>}
         {p && !c.dead && (
           <>
             <span className="ct-now">{p.title}</span>

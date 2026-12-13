@@ -5,7 +5,7 @@
 //   - the staggered race over a channel's candidate streams (fail-fast, quality-preferring, abortable)
 //   - the prime cache (a channel resolved ahead of the press) and the warm limiter (prewarm never competes with playback)
 // Nothing here lowers picture quality: the top-ranked stream keeps its head start, renditions are never filtered below the best.
-import { parseMaster } from './streamrank';
+import { parseMaster, usableVariants } from './streamrank';
 import { looksLikePlaylist, playlistSegments } from './livehls';
 import { pickTileRung, TILE_MAX_BW } from '../../../shared/live/previewDevice';
 
@@ -16,7 +16,8 @@ import { pickTileRung, TILE_MAX_BW } from '../../../shared/live/previewDevice';
  * ~19 Mbit/s; it never plays HEVC-only on this path (live prefers H.264). Highest bandwidth wins, H.264 before HEVC.
  */
 export function pickStartVariant(master: string, base: string, maxBw = 19_000_000): { url: string; bw: number } | undefined {
-  const vs = parseMaster(master, base);
+  // the relay serves the master without its dominated rungs (streamrank.ts pruneDominated), so the start pick never sees them either
+  const vs = usableVariants(master, base);
   if (!vs.length) return undefined;
   // a tile preview (maxBw at or under the tile cap) uses the one rule the client shares: best H.264 up to the cap, a 480p-class rung preferred
   if (maxBw <= TILE_MAX_BW) {

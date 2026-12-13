@@ -53,6 +53,7 @@ The ledger is persisted (state DB kv `indexer-budget`), so a restart does not ha
 | `BLOCKLIST_INDEXER_DAILY` | `60` | the prober's own extra allowance (`nzb-source.ts`), on top of the shared one |
 | `FINDABLE_DAILY` / `FINDABLE_DAILY_USENET` | `400` / `250` | Findable's cap (the second when only Usenet indexers exist) |
 | `INDEXER_CAP_STATS` / `STATS_REACH` | `100` / on | Settings > Stats' random availability sample (`catalog/reach.ts`), its own slice; `off` stops it |
+| `INDEXER_CAP_GAPS` / `CANT_GET` / `CANT_GET_ELSEWHERE` | `60` / on / on | Settings > Can't get re-checks (`catalog/gaps.ts`): search + NZB triage of titles nobody could supply, its own slice; binsearch.info asked about indexer gaps |
 | `FINDABLE_USENET` | `on` | `off`: never ask a Usenet indexer when no torrent indexer exists |
 | `FINDABLE_INDEXERS` / `FINDABLE_GAP_MS` | `3` / `4000` | indexers asked per check / spacing of Usenet queries |
 

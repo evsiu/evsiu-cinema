@@ -52,7 +52,8 @@ import { Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } fr
 import { MetalPill } from '../fx/Libs';
 import { prefetchPreview, previewPosition, previewsAllowed, TITLE_DELAY_MS, TrailerPreview, useFocusDwell, usePreviewSound } from '../components/Preview';
 import { VolumeControl } from '../components/Volume';
-import { pageKeys, peekTitle } from '../data/pages';
+import { loadPage, pageKeys, peekPage, peekTitle } from '../data/pages';
+import { isOnNas } from '../../../shared/filters';
 import { usePageState } from '../nav/restore';
 import { fadeSwap, fadeWaiting } from '../nav/pageFade';
 import { useArtShade } from '../components/useArtShade';
@@ -73,6 +74,16 @@ export function TitlePage() {
   const kind = (type === 'show' ? 'show' : 'movie') as TitleKind;
   const { source } = useApp();
   const { data, error, reload } = useData(() => getTitleCached(source, kind, id!), [kind, id], pageKeys.title(kind, id!));
+  // "More like this" for a title that can be got (not on the NAS) is TMDB's related lists, 0.3-1.8 s cold (live, 13 Dec 2026): asked
+  // beside the details instead of after them. Not when the card says it is in the library: those details switch to the Jellyfin id and
+  // its own, fast, similar list (library cards carry jf- ids, so a tmdb- link with no card is almost always one that can be got).
+  // TitleView's useData picks the answer up.
+  useEffect(() => {
+    if (!id?.startsWith('tmdb-')) return;
+    const card = peekTitle(kind, id);
+    const key = `more:${kind}:${id}`;
+    if (!(card && isOnNas(card)) && !peekPage(key)) void loadPage(key, () => source.getMoreLikeThis(kind, id)).catch(() => undefined);
+  }, [kind, id, source]);
   // while the title is actually being fetched (requested / preparing — never just On demand), keep the availability
   // mark live: this title only (the rest of the title cache stays), backing off 3 s → 30 s, paused while the page is
   // hidden, stopped on unmount
@@ -909,8 +920,10 @@ function SeasonSelect({ seasons, season, setSeason }: { seasons: NonNullable<Tit
     return () => document.removeEventListener('pointerdown', away);
   }, [open]);
   const pick = (n: number) => {
-    setSeason(n);
-    setOpen(false);
+    fadeSwap(() => {
+      setSeason(n);
+      setOpen(false);
+    });
     setTimeout(() => setFocus('SEASONS-btn'), 0);
   };
   if (seasons.length < 2) return <div className="season-picker"><span className="season-single" data-testid="season-single">{cur.name}</span><DlShowMenu /></div>;

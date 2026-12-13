@@ -5,6 +5,7 @@
 // (mixed content, CORS and private-network rules stay out of the player's way).
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
+import { isPlutoSelf } from './pluto';
 
 export const b64u = (s: string): string => Buffer.from(s, 'utf8').toString('base64url');
 export const unb64u = (s: string): string => Buffer.from(s, 'base64url').toString('utf8');
@@ -56,11 +57,17 @@ export function isPrivateHost(host: string): boolean {
   return false;
 }
 
+// our own /iptv/pluto/<id>.m3u8 address (server/src/live/pluto.ts): private by host, but it only ever stands for a Pluto stream and
+// the egress fetch swaps it for Pluto's stitcher before anything leaves the server
+let plutoSelfHost: string | undefined;
+export function allowPlutoSelf(host: string | undefined): void { plutoSelfHost = host?.toLowerCase(); }
+
 export function allowedUpstream(url: string): URL | null {
   try {
     const u = new URL(url);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-    if (u.username || u.password || isPrivateHost(u.hostname)) return null;
+    if (u.username || u.password) return null;
+    if (isPrivateHost(u.hostname) && !isPlutoSelf(u, plutoSelfHost)) return null;
     return u;
   } catch {
     return null;

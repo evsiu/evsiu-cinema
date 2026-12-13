@@ -38,6 +38,7 @@ import { BBBox, BBZones, FBDrives, FBField, FBLeaders, FBScoring, Later, LeadTra
 import { useLiveRefresh } from './useLiveRefresh';
 import { ModelsPanel } from './gameModels';
 import { WatchReplay } from './WatchReplay';
+import { fadeSwap } from '../nav/pageFade';
 
 /**
  * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose
@@ -226,7 +227,7 @@ export function GamePage() {
           {tabs.length > 1 && (
             <FocusSection focusKey="GP-tabs" className="gm-tabs" row testId="gp-tabs">
               {tabs.map(([k, label]) => (
-                <Focusable key={k} focusKey={`GP-tab-${k}`} className={`chip${tab === k ? ' on' : ''}`} selected={tab === k} onEnter={() => setTab(k)} testId={`gp-tab-${k}`}>{label}</Focusable>
+                <Focusable key={k} focusKey={`GP-tab-${k}`} className={`chip${tab === k ? ' on' : ''}`} selected={tab === k} onEnter={() => fadeSwap(() => setTab(k))} testId={`gp-tab-${k}`}>{label}</Focusable>
               ))}
             </FocusSection>
           )}

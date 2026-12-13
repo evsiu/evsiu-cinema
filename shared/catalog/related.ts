@@ -12,7 +12,6 @@
 //   4. gates that are never crossed: animation ↔ live action, documentary ↔ fiction, kids/family ↔ grown-up, talk /
 //      news / reality / soap ↔ scripted, no shared genre, too few votes to be anything but filler.
 // Pure and deterministic (tests/unit/related.test.ts); the BFF (catalog.similar) fetches the inputs.
-import { isMoodTag } from './mood';
 import type { Candidate } from './merge';
 
 export interface RelatedSource {
@@ -27,8 +26,6 @@ export interface RelatedSource {
 /** one keyword of the source: how many titles carry it (`total`) and the best-known of them */
 export interface KeywordList<D = unknown> {
   total: number;
-  /** the keyword itself ("heist"), shown as the reason a title is linked */
-  name?: string;
   items: Candidate<D>[];
 }
 
@@ -56,6 +53,8 @@ const FAMILY = 10751;
 const KIDS = 10762;
 /** TV News, Reality, Soap, Talk: never mixed into scripted recommendations (and the other way round) */
 const UNSCRIPTED = new Set([10763, 10764, 10766, 10767]);
+/** Action (films), Thriller, Crime, Horror, War, War & Politics: a grown-up title with one of these is never suggested from a family title */
+const NOT_FOR_FAMILY = new Set([28, 53, 80, 27, 10752, 10768]);
 
 /** a title with fewer votes than this is filler (unknown even to TMDB's own users); same-language picks of a non-English title get 40 % of it */
 export const RELATED_VOTE_FLOOR = { movie: 100, tv: 40 } as const;
@@ -70,24 +69,12 @@ interface Acc<D> {
   people: number;
   lang: number;
   franchise: boolean;
-  /** the rarest keyword this candidate shares with the source */
-  kwName?: string;
 }
-
-/** why a related title is linked to its source: the single strongest real signal, never a guess */
-export type RelatedWhy =
-  | { kind: 'franchise' }
-  | { kind: 'people' }
-  | { kind: 'keyword'; keyword: string }
-  | { kind: 'fans' }
-  | { kind: 'language'; language: string }
-  | { kind: 'genre' };
 
 export interface RelatedHit<D = unknown> {
   c: Candidate<D>;
   /** the hybrid score (franchise parts sit above every other title) */
   s: number;
-  why: RelatedWhy;
 }
 
 const yearOf = (c: Candidate) => Number((c.date ?? '').slice(0, 4)) || 0;
@@ -97,7 +84,7 @@ export function rankRelated<D>(inp: RelatedInput<D>): Candidate<D>[] {
   return rankRelatedScored(inp).map((h) => h.c);
 }
 
-/** rankRelated with each title's score and the reason it is linked (the Map draws the reason on the line) */
+/** rankRelated with each title's score */
 export function rankRelatedScored<D>(inp: RelatedInput<D>): RelatedHit<D>[] {
   const { src } = inp;
   const limit = inp.limit ?? 24;
@@ -117,16 +104,13 @@ export function rankRelatedScored<D>(inp: RelatedInput<D>): RelatedHit<D>[] {
   inp.sameLanguage.forEach((c, i) => { const a = at(c); if (a) a.lang = Math.max(a.lang, decay(i, 10)); });
   // keywords: informative ones only (carried by more than the source itself), weighted by rarity, normalised by the source's five rarest
   const N = Math.max(inp.catalogSize, 1);
-  const kws = inp.keywords.filter((k) => k.total >= 2 && k.items.length).map((k) => ({ idf: Math.log(N / Math.min(k.total, N)), items: k.items, name: k.name })).filter((k) => k.idf > 0).sort((a, b) => b.idf - a.idf);
+  const kws = inp.keywords.filter((k) => k.total >= 2 && k.items.length).map((k) => ({ idf: Math.log(N / Math.min(k.total, N)), items: k.items })).filter((k) => k.idf > 0).sort((a, b) => b.idf - a.idf);
   const norm = kws.slice(0, 5).reduce((n, k) => n + k.idf, 0) || 1;
   for (const k of kws) for (const c of k.items) {
     const a = at(c);
     if (a) {
       a.kw += k.idf / norm;
       a.kwn++;
-      // kws is rarest first: the first named keyword a candidate meets is the most telling one, but a subject ("time travel")
-      // beats a mood tag ("awestruck"), which only names the shared keyword when nothing else does
-      if (k.name && (!a.kwName || (isMoodTag(a.kwName) && !isMoodTag(k.name)))) a.kwName = k.name;
     }
   }
 
@@ -135,6 +119,7 @@ export function rankRelatedScored<D>(inp: RelatedInput<D>): RelatedHit<D>[] {
   const srcDoc = sg.has(DOCUMENTARY);
   const srcKids = sg.has(FAMILY) || sg.has(KIDS);
   const srcUnscripted = [...sg].some((g) => UNSCRIPTED.has(g));
+  const srcCore = new Set([...sg].filter((g) => g !== FAMILY && g !== KIDS));
   const lang = src.language;
   const floor = RELATED_VOTE_FLOOR[src.kind];
 
@@ -153,17 +138,27 @@ export function rankRelatedScored<D>(inp: RelatedInput<D>): RelatedHit<D>[] {
     if (srcAnim !== g.has(ANIMATION)) continue;
     if (srcDoc !== g.has(DOCUMENTARY)) continue;
     if (srcUnscripted !== [...g].some((x) => UNSCRIPTED.has(x))) continue;
-    // a grown-up title never suggests a kids' one, and a kids' title only suggests family / kids titles
+    // a grown-up title never suggests a kids' one; a kids' title suggests family / kids titles, and a grown-up one only when TMDB's
+    // own fans or a rare shared keyword point at it, it shares two real genres and it is nothing grown-up (an action film, a thriller, crime, horror, war): a family fantasy like Percy Jackson
+    // is followed by Willow and Goosebumps, not by whatever else happens to carry the Family tag (live, 12 Dec: The Rifleman, Ultraseven)
     const kids = g.has(FAMILY) || g.has(KIDS);
-    if (srcKids !== kids) continue;
+    if (!srcKids && kids) continue;
+    const grownForKids = srcKids && !kids;
+    // a children's show (Kids: Bluey, Peppa Pig) stays with kids' titles
+    if (grownForKids && sg.has(KIDS)) continue;
+    if (grownForKids && (!(a.rec > 0 || a.kw >= 0.25) || [...g].some((x) => NOT_FOR_FAMILY.has(x)) || [...g].filter((x) => srcCore.has(x)).length < Math.min(2, g.size))) continue;
     const shared = [...g].filter((x) => sg.has(x)).length;
     if (sg.size && !shared) continue;
+    // Family / Kids only says who a title is for (the gate above already matched it), not what it is: a family adventure shares a
+    // real genre with what it suggests (live, 12 Dec: Percy Jackson's row ended with The Rifleman, Full House and The Wonder Years,
+    // whose only common genre was Family)
+    if (srcCore.size && ![...g].some((x) => srcCore.has(x))) continue;
     const sameLang = !!lang && c.language === lang;
     const votes = c.voteCount ?? 0;
     if (votes < floor * (sameLang && lang !== 'en' ? 0.4 : 1) && !a.people) continue;
 
     const jaccard = shared / Math.max(1, new Set([...sg, ...g]).size);
-    let s = 1.6 * Math.min(a.kw, 1.5) + 1.0 * a.rec + 0.3 * a.sim + 0.8 * a.people + 1.2 * jaccard;
+    let s = (grownForKids ? -0.3 : 0) + 1.6 * Math.min(a.kw, 1.5) + 1.0 * a.rec + 0.3 * a.sim + 0.8 * a.people + 1.2 * jaccard;
     if (lang && lang !== 'en') s += (sameLang ? 0.6 : c.language === 'en' ? -0.35 : -0.5) + 0.4 * a.lang;
     else if (lang && !sameLang) s -= 0.6;
     s += 0.35 * Math.min(1, Math.log10(Math.max(votes, 1)) / 4) + 0.25 * Math.max(0, ((c.voteAverage ?? 6) - 6) / 3);
@@ -171,16 +166,7 @@ export function rankRelatedScored<D>(inp: RelatedInput<D>): RelatedHit<D>[] {
     if (src.year && y) s -= 0.15 * Math.min(1, Math.abs(src.year - y) / 30);
     // strong: more than one weak hint agrees (a rare shared keyword, TMDB's top recommendations, both TMDB lists, the same people or language)
     const supported = a.kw >= 0.25 || a.rec >= 0.5 || (a.kw > 0 && (a.rec > 0 || a.sim > 0)) || (a.rec > 0 && a.sim > 0) || a.people >= 0.4 || (a.lang >= 0.5 && jaccard >= 0.5);
-    // the reason shown is the largest single part of the score that is a real shared fact
-    const parts: [number, RelatedWhy][] = [
-      [0.8 * a.people, { kind: 'people' }],
-      [a.kwName ? 1.6 * Math.min(a.kw, 1.5) : 0, { kind: 'keyword', keyword: a.kwName ?? '' }],
-      [1.0 * a.rec, { kind: 'fans' }],
-      [lang && lang !== 'en' && sameLang ? 0.6 + 0.4 * a.lang : 0, { kind: 'language', language: lang ?? '' }],
-      [0.01, { kind: 'genre' }],
-    ];
-    const why = parts.reduce((b, p) => (p[0] > b[0] ? p : b))[1];
-    (supported ? strong : weak).push({ c, s, why });
+    (supported ? strong : weak).push({ c, s });
   }
   // the franchise: the nearest parts in release order (the title page links the whole collection)
   const sy = src.year ?? 0;
@@ -192,7 +178,7 @@ export function rankRelatedScored<D>(inp: RelatedInput<D>): RelatedHit<D>[] {
   const fr: RelatedHit<D>[] = franchise
     .slice(0, MAX_FRANCHISE)
     .sort((a, b) => (yearOf(a) || 9999) - (yearOf(b) || 9999))
-    .map((c) => ({ c, s: top + 0.5, why: { kind: 'franchise' } }));
+    .map((c) => ({ c, s: top + 0.5 }));
   // weak picks only top up a thin row (an obscure source), never push a supported one out
   const rest = [...strong, ...(strong.length < 12 ? weak.slice(0, 12 - strong.length) : [])];
 

@@ -44,6 +44,28 @@ describe('rankRelated', () => {
     expect(titles(kids)).toEqual(['Peter Rabbit']);
   });
 
+  it('a family title: Family alone is no shared genre, and a grown-up pick needs TMDB fans and two real genres (12 Dec live: Percy Jackson -> The Rifleman)', () => {
+    const tv = (title: string, o: Partial<Candidate> = {}) => C(title, { kind: 'tv', ...o });
+    const out = rankRelated(base({
+      src: { tmdbId: 1, kind: 'tv', genreIds: [10759, 10765, 18, 10751], language: 'en', year: 2023 },
+      recs: [
+        tv('Willow', { genreIds: [10765, 10759, 18] }),
+        tv('Western', { genreIds: [37, 10751] }),
+        tv('Teen drama', { genreIds: [18, 9648] }),
+        tv('Crime fantasy', { genreIds: [80, 10765, 10759] }),
+        tv('Skeleton Crew', { genreIds: [10759, 10765, 10751] }),
+      ],
+      keywords: [{ total: 30, items: [tv('Grown sitcom', { genreIds: [35] })] }],
+    }));
+    expect(titles(out).sort()).toEqual(['Skeleton Crew', 'Willow']);
+    // a children's show (Kids) never reaches for a grown-up one
+    const kids = rankRelated(base({
+      src: { tmdbId: 1, kind: 'tv', genreIds: [16, 35, 10751, 10762], language: 'en' },
+      recs: [tv('Adult cartoon', { genreIds: [16, 35] }), tv('Preschool', { genreIds: [16, 35, 10762] })],
+    }));
+    expect(titles(kids)).toEqual(['Preschool']);
+  });
+
   it('drops filler with too few votes and titles that share no genre', () => {
     const out = rankRelated(base({ recs: [C('Unknown', { voteCount: 12 }), C('Romcom', { genreIds: [10749, 35] }), C('Good', {})] }));
     expect(titles(out)).toEqual(['Good']);

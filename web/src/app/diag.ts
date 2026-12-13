@@ -89,11 +89,16 @@ export function markPainted(page: string): void {
   if (bootPainted) return;
   bootPainted = true;
   try { localStorage.removeItem(KEY_PENDING); } catch { /* ignore */ }
-  // the glass look in force and why (lite on a desktop is almost always a browser with hardware acceleration off): one line answers "why is it matte"
-  let glass: Record<string, unknown> = {};
-  try {
-    const h = document.documentElement;
-    glass = { glass: h.dataset.glass, glassWhy: h.dataset.glassWhy ?? null, gpu: renderer().slice(0, 80) };
-  } catch { /* no document */ }
-  post(`boot:painted:${page}`, { lite: isLite(), ...glass });
+  // the glass look in force and why (lite on a desktop is almost always a browser with hardware acceleration off): one line answers "why is it matte".
+  // Asking for the GPU name creates a WebGL context (tens of ms on a Fire Stick): it waits until the page is idle, never the first frames of Home
+  const send = () => {
+    let glass: Record<string, unknown> = {};
+    try {
+      const h = document.documentElement;
+      glass = { glass: h.dataset.glass, glassWhy: h.dataset.glassWhy ?? null, gpu: renderer().slice(0, 80) };
+    } catch { /* no document */ }
+    post(`boot:painted:${page}`, { lite: isLite(), ...glass });
+  };
+  const ric = (globalThis as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+  setTimeout(() => (ric ? ric(send, { timeout: 10_000 }) : send()), 3000);
 }
