@@ -321,11 +321,12 @@ export class SpellDict {
   }
 
   private best(wd: string, have: number, ratio = RARE_RATIO): { to: string; known: boolean } | null {
-    // a three-letter word: only a swapped pair ("teh" -> "the"), and only when the typed one is no word at all
+    // a three-letter word: only a swapped pair ("teh" -> "the"), and only when the typed one is no word at all or a far rarer one
+    // (the daily title list carries a "Teh" or two, weight 0.9 on 13 Dec, and "teh office" then found nothing)
     if (wd.length === 3) {
-      if (have) return null;
+      const need = have ? have * KNOWN_RATIO : 0;
       let best: string | null = null;
-      for (const c of [wd[1] + wd[0] + wd[2], wd[0] + wd[2] + wd[1]]) if (c !== wd && this.weight(c) > (best ? this.weight(best) : 0)) best = c;
+      for (const c of [wd[1] + wd[0] + wd[2], wd[0] + wd[2] + wd[1]]) if (c !== wd && this.weight(c) > need && this.weight(c) > (best ? this.weight(best) : 0)) best = c;
       return best ? { to: best, known: false } : null;
     }
     const k = have ? 1 : allowedTypos(wd.length);
