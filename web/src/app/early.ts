@@ -12,6 +12,8 @@ interface Early {
 const MAX_AGE_MS = 15_000;
 
 export function takeEarly(path: string, session: string | null | undefined): Promise<Response> | undefined {
+  // the app is asking for itself now: a hints script that runs later (async scripts have no order) must not send the same request again
+  (globalThis as unknown as { __evsiuBooted?: boolean }).__evsiuBooted = true;
   const all = (globalThis as unknown as { __evsiuEarly?: Record<string, Early | undefined> }).__evsiuEarly;
   const e = all?.[path];
   if (!all || !e) return undefined;

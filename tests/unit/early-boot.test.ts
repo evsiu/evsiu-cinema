@@ -35,3 +35,11 @@ describe('early launch requests', () => {
     expect(takeEarly('/api/home', 's')).toBeUndefined();
   });
 });
+
+describe('order of the launch scripts', () => {
+  it('once the app has asked, a hints script that runs late sees it and sends nothing', () => {
+    delete (globalThis as { __evsiuBooted?: boolean }).__evsiuBooted;
+    takeEarly('/api/config', null);
+    expect((globalThis as { __evsiuBooted?: boolean }).__evsiuBooted).toBe(true);
+  });
+});
