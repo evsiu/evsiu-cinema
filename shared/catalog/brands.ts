@@ -261,6 +261,16 @@ export function seasonTiles(at: Date, o: { kids?: boolean; only?: ReadonlySet<st
   return tiles;
 }
 
+/**
+ * Every collection the season shelf could draw on at `at`: today's in-season ones AND the ones behind its "Coming up" cards. The server's
+ * /api/seasonal-filled checks these (not only what is in season), or a coming-up card is never drawn on a real install: the shelf only
+ * keeps cards whose collections the server says have titles (live, 13 Dec 2026: no New Year card next to Christmas; only mock showed it).
+ */
+export function seasonShelfCollections(at: Date, o: { kids?: boolean } = {}): CollectionDef[] {
+  const ids = new Set([...seasonalNow(at, { kids: o.kids }).map((c) => c.id), ...seasonTiles(at, { kids: o.kids }).flatMap((t) => t.collections)]);
+  return COLLECTIONS.filter((c) => ids.has(c.id));
+}
+
 /** the next holiday or observance that starts (optionally a given one), as a "Coming up" card */
 function upcomingHoliday(at: Date, o: { kids?: boolean; only?: ReadonlySet<string> }, only?: string): SeasonTile | undefined {
   const pool = COLLECTIONS.filter((c) => c.group === 'seasonal' && !c.season && c.theme && c.window && (!o.kids || c.kids) && (!only || slug(holidayLabel(c)) === only));
