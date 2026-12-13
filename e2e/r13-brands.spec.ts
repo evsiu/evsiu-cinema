@@ -138,17 +138,21 @@ test('D-pad: Right walks the shelf, Enter opens the tile, Back returns to Home',
   await signIn(page);
   await page.goto('/?date=2026-10-20');
   await page.mouse.move(1, 1); // the season row is centred now: the pointer left over the profile picker would sit on one of its tiles and steal the focus (hover focuses)
-  // the remote: Down from the hero's buttons lands on the shelf's first card (the season). Each press waits for focus to actually move
-  // (event-driven) instead of sleeping a fixed time that a loaded machine can overrun.
-  // the page's own first focus (the hero's Play) comes first: a press before it lands nowhere, the engine recovers onto the first
-  // row on screen (Up next) and the walk goes down the page instead of onto the shelf (seen on a loaded machine)
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuNav?: { getCurrentFocusKey(): string | null } }).__evsiuNav?.getCurrentFocusKey() ?? null), { timeout: 10_000 }).toBeTruthy();
+  // the remote: Down from the hero's buttons lands on the shelf's first card (the season). The walk starts from the hero's Play itself:
+  // the page's own first focus can come late on a loaded machine, and a press made before it (or a recovery onto the first row on screen)
+  // sent the walk down the page instead of onto the shelf, which tested the runner's speed, not the D-pad
+  const nav = () => page.evaluate(() => (window as unknown as { __evsiuNav?: { getCurrentFocusKey(): string | null } }).__evsiuNav?.getCurrentFocusKey() ?? null);
+  await expect.poll(nav, { timeout: 10_000 }).toBeTruthy();
+  await expect(page.locator('[data-fk="HERO-play"]')).toBeVisible();
+  // and the shelf itself is laid out: a Down made while it was still arriving went on to the first row below it (CI: no tile focused)
+  await expect(page.getByTestId('brand-tile-season')).toBeVisible({ timeout: 15_000 });
+  await expect.poll(async () => {
+    await page.evaluate(() => (window as unknown as { __evsiuNav: { setFocus(k: string): void } }).__evsiuNav.setFocus('HERO-play'));
+    return nav();
+  }, { timeout: 10_000 }).toBe('HERO-play');
   const focusedTile = () => page.locator('[data-testid^="brand-tile-"][data-focused="true"]').first().getAttribute('data-testid', { timeout: 500 }).catch(() => null);
-  for (let i = 0; i < 4 && (await focusedTile()) !== 'brand-tile-season'; i++) {
-    const before = await page.evaluate(() => (window as unknown as { __evsiuNav?: { getCurrentFocusKey(): string } }).__evsiuNav?.getCurrentFocusKey());
-    await page.keyboard.press('ArrowDown');
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuNav?: { getCurrentFocusKey(): string } }).__evsiuNav?.getCurrentFocusKey()), { timeout: 3000 }).not.toBe(before).catch(() => undefined); // a press that raced the page's first focus is simply pressed again
-  }
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(focusedTile, { timeout: 5000, message: `Down from the banner's Play; focus is on ${await nav()}` }).toBe('brand-tile-season');
   await expect(page.getByTestId('brand-tile-season')).toHaveAttribute('data-focused', 'true');
   // season-wide card, then the holiday cards, then the houses
   // the season row is its own row now: Right walks it card by card (as many cards as the date has) and Left walks back; Down from its first
@@ -186,5 +190,6 @@ test('D-pad: Right walks the shelf, Enter opens the tile, Back returns to Home',
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/brand/${shelfIds[shelfIds.indexOf(below[0]!) + 1]!.replace('brand-tile-', '')}$`));
   await page.goBack();
-  await expect(page.getByTestId('brand-shelf')).toBeVisible();
+  // Home reveals as one piece (its rows' art first): on a loaded runner that took over the default 5 s
+  await expect(page.getByTestId('brand-shelf')).toBeVisible({ timeout: 15_000 });
 });
