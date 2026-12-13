@@ -223,7 +223,10 @@ export function SeasonShelf() {
   return (
     <FocusSection as="section" focusKey="SEASONS" className="row row-brands row-seasons" row testId="season-shelf" ariaLabel="Seasons and holidays" style={waiting ? { visibility: 'hidden' } : undefined} focusable={!waiting}>
       <div className="row-track brand-track">
-        {seasons.map((t, i) => <SeasonTileView key={t.key} tile={t} focusKey={`SEASONS-${i}`} />)}
+        {/* the focus key follows the tile, not its place: when the server's answer drops an empty occasion the cards move up, and a key by
+            index handed "SEASONS-0" to another card while the focus engine still held it (that card never showed the focus, and the
+            unmounted one sent the focus elsewhere a moment later) */}
+        {seasons.map((t) => <SeasonTileView key={t.key} tile={t} focusKey={`SEASONS-${t.key}`} />)}
       </div>
     </FocusSection>
   );
