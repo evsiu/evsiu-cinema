@@ -144,13 +144,15 @@ test('D-pad: Right walks the shelf, Enter opens the tile, Back returns to Home',
   const nav = () => page.evaluate(() => (window as unknown as { __evsiuNav?: { getCurrentFocusKey(): string | null } }).__evsiuNav?.getCurrentFocusKey() ?? null);
   await expect.poll(nav, { timeout: 10_000 }).toBeTruthy();
   await expect(page.locator('[data-fk="HERO-play"]')).toBeVisible();
+  // and the shelf itself is laid out: a Down made while it was still arriving went on to the first row below it (CI: no tile focused)
+  await expect(page.getByTestId('brand-tile-season')).toBeVisible({ timeout: 15_000 });
   await expect.poll(async () => {
     await page.evaluate(() => (window as unknown as { __evsiuNav: { setFocus(k: string): void } }).__evsiuNav.setFocus('HERO-play'));
     return nav();
   }, { timeout: 10_000 }).toBe('HERO-play');
   const focusedTile = () => page.locator('[data-testid^="brand-tile-"][data-focused="true"]').first().getAttribute('data-testid', { timeout: 500 }).catch(() => null);
   await page.keyboard.press('ArrowDown');
-  await expect.poll(focusedTile, { timeout: 5000 }).toBe('brand-tile-season');
+  await expect.poll(focusedTile, { timeout: 5000, message: `Down from the banner's Play; focus is on ${await nav()}` }).toBe('brand-tile-season');
   await expect(page.getByTestId('brand-tile-season')).toHaveAttribute('data-focused', 'true');
   // season-wide card, then the holiday cards, then the houses
   // the season row is its own row now: Right walks it card by card (as many cards as the date has) and Left walks back; Down from its first
