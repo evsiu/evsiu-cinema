@@ -431,7 +431,7 @@ describe('C · alive-then-failed twice is final', () => {
     await a.sweep();
     expect(arrFake.blocklist).toHaveLength(1);
     expect(probes).toBe(0);
-    expect(store.get('v|nzbgeek|the.terror.1963.1080p.bluray.x264-kaka')).toMatchObject({ unimportable: true, gen: 3 });
+    expect(store.get('v|nzbgeek|the.terror.1963.1080p.bluray.x264-kaka')).toMatchObject({ unimportable: true, gen: 4 });
   });
   it('the audit search fallback is paid from the shared budget; spent → deferred, nothing fired', async () => {
     const now = Date.parse('2026-11-02T08:00:00Z');
