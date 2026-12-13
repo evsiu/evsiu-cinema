@@ -48,8 +48,8 @@ describe('"Coming up" cards survive the server\'s has-titles filter', () => {
     const only = new Set(seasonShelfCollections(at(d)).map((c) => c.id));
     expect(seasonTiles(at(d), { only }).map((t) => t.key)).toEqual(all.map((t) => t.key));
   });
-  it('13 Dec 2026 shows New Year coming up', () => {
+  it('13 Dec 2026 shows New Year coming up, counted to 1 January', () => {
     const only = new Set(seasonShelfCollections(at('2026-12-13')).map((c) => c.id));
-    expect(seasonTiles(at('2026-12-13'), { only }).find((t) => t.key === 'season-new-year')?.line).toBe('Coming up · in 13 days');
+    expect(seasonTiles(at('2026-12-13'), { only }).find((t) => t.key === 'season-new-year')?.line).toBe('In 19 days');
   });
 });

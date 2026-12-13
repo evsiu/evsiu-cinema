@@ -4,7 +4,7 @@
 import { Icon } from './Icon';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { dayKey, hash32, localDay, parseDateOverride, type CollectionDef, type CollectionGroup, type SeasonTheme } from '../../../shared/catalog/collections';
+import { dayKey, hash32, parseDateOverride, type CollectionDef, type CollectionGroup, type SeasonTheme } from '../../../shared/catalog/collections';
 import { useApp } from '../app/context';
 import { keepFilled, keptFilled } from '../data/seasonalKept';
 import '../styles/seasonal.css';
@@ -24,18 +24,24 @@ export function useCollectionsDate(): { at: Date; override?: string } {
     } catch {
       /* storage blocked: the URL alone decides */
     }
+    // no test date: the viewer's own calendar day (their device's time zone), sent to the server too, so a card, its count and the
+    // collections behind it all turn over at the viewer's midnight wherever they are (Edison, 13 Dec: "correct no matter where you go")
+    v ??= day;
     const at = parseDateOverride(v, new Date());
     return { at, override: v };
   }, [loc.search, day]); // eslint-disable-line react-hooks/exhaustive-deps -- `day` re-reads "now" when the calendar day rolls over
 }
 
-/** the Phoenix calendar day the collections run on (the same day the server uses), re-read when it changes while the app stays open */
+/** the viewer's calendar day (YYYY-MM-DD in this device's own time zone) */
+export const viewerDay = (t: Date = new Date()): string => dayKey({ y: t.getFullYear(), m: t.getMonth() + 1, d: t.getDate() });
+
+/** the viewer's calendar day the collections run on (sent to the server as `date`), re-read when it changes while the app stays open */
 function useCollectionsDay(): string {
-  const [day, setDay] = useState(() => dayKey(localDay(new Date())));
+  const [day, setDay] = useState(() => viewerDay());
   useEffect(() => {
     // a TV left on overnight: look again every minute (cheap) so the day rolls over without a reload
     const t = setInterval(() => {
-      const d = dayKey(localDay(new Date()));
+      const d = viewerDay();
       setDay((cur) => (cur === d ? cur : d));
     }, 60_000);
     return () => clearInterval(t);

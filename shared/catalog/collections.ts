@@ -116,6 +116,11 @@ export interface CollectionDef {
   kids?: boolean;
   /** only live in this window (seasonal programming) */
   window?: Window;
+  /**
+   * the occasion's own day(s) inside a fixed window, when they differ from it (Christmas is the 25th; its collections run 25 Nov-31 Dec):
+   * the card counts down to this and leaves once it has passed. Default: an event window's event, a fixed window's whole span.
+   */
+  day?: FixedWindow;
   /** decoration theme (seasonal rows and hub tiles) */
   theme?: SeasonTheme;
   /** the season tile's name while this is live (default: the theme's own name) — a theme can serve several occasions */
@@ -234,25 +239,25 @@ const T_ANIME_ESSENTIALS: readonly TitleRef[] = [['s', 'Fullmetal Alchemist: Bro
 const T_STAR_WARS_TV: readonly TitleRef[] = [['s', 'Star Wars: The Clone Wars', 2008], ['s', 'Star Wars Rebels', 2014], ['s', 'Star Wars Resistance', 2018], ['s', 'The Mandalorian', 2019], ['s', 'Star Wars: The Bad Batch', 2021], ['s', 'Star Wars: Visions', 2021], ['s', 'The Book of Boba Fett', 2021], ['s', 'Obi-Wan Kenobi', 2022], ['s', 'Andor', 2022], ['s', 'Star Wars: Tales of the Jedi', 2022], ['s', 'Ahsoka', 2023], ['s', 'Star Wars: Young Jedi Adventures', 2023], ['s', 'The Acolyte', 2024], ['s', 'Star Wars: Tales of the Empire', 2024], ['s', 'Star Wars: Skeleton Crew', 2024], ['s', 'Star Wars: Tales of the Underworld', 2025], ['s', 'Star Wars: Maul - Shadow Lord', 2026]];
 export const COLLECTIONS: readonly CollectionDef[] = [
   // ---------- seasonal (live only in their window, America/Phoenix) ----------
-  { id: 'halloween', title: 'Halloween Haunts', subtitle: 'Costumes, candles and things in the dark', group: 'seasonal', theme: 'halloween', priority: 60, window: { from: '10-01', to: '10-31' },
+  { id: 'halloween', title: 'Halloween Haunts', subtitle: 'Costumes, candles and things in the dark', group: 'seasonal', theme: 'halloween', priority: 60, window: { from: '10-01', to: '10-31' }, day: { from: '10-31', to: '10-31' },
     source: { movie: M(), tv: M(), keywords: ['halloween'] } },
-  { id: 'halloween-family', title: 'Not-Too-Scary Halloween', subtitle: 'Spooky, silly and fine for everyone', group: 'seasonal', theme: 'halloween', kids: true, priority: 60, window: { from: '10-01', to: '10-31' },
+  { id: 'halloween-family', title: 'Not-Too-Scary Halloween', subtitle: 'Spooky, silly and fine for everyone', group: 'seasonal', theme: 'halloween', kids: true, priority: 60, window: { from: '10-01', to: '10-31' }, day: { from: '10-31', to: '10-31' },
     source: { movie: M('10751|16', { excludeGenres: [27] }), tv: M(KIDS_TV, { excludeGenres: [27] }), keywords: ['halloween', 'witch', 'ghost'], votes: { movie: 150, tv: 40 } } },
-  { id: 'halloween-supernatural', title: 'Things That Go Bump', subtitle: 'Hauntings, possessions and the supernatural', group: 'seasonal', theme: 'halloween', priority: 60, window: { from: '10-01', to: '10-31' },
+  { id: 'halloween-supernatural', title: 'Things That Go Bump', subtitle: 'Hauntings, possessions and the supernatural', group: 'seasonal', theme: 'halloween', priority: 60, window: { from: '10-01', to: '10-31' }, day: { from: '10-31', to: '10-31' },
     source: { movie: M('27'), tv: M('9648|10765|18'), keywords: ['supernatural', 'haunted house', 'ghost'] } },
   { id: 'thanksgiving', title: 'Thanksgiving Gatherings', subtitle: 'Family tables, long drives home', group: 'seasonal', theme: 'harvest', priority: 45, window: { event: 'thanksgiving', before: 14, after: 1 },
     source: { movie: M(), tv: M(), keywords: ['thanksgiving'], votes: { movie: 100, tv: 30 } } },
-  { id: 'christmas', title: 'Christmas Classics', subtitle: 'The ones you watch every December', group: 'seasonal', theme: 'christmas', priority: 60, window: { from: '11-25', to: '12-31' },
+  { id: 'christmas', title: 'Christmas Classics', subtitle: 'The ones you watch every December', group: 'seasonal', theme: 'christmas', priority: 60, window: { from: '11-25', to: '12-31' }, day: { from: '12-25', to: '12-25' },
     source: { movie: M(undefined, { excludeGenres: [27] }), tv: M(), keywords: [XMAS], votes: { movie: 400, tv: 60 } } },
-  { id: 'christmas-all', title: 'Every Christmas Movie', subtitle: 'Everything set at Christmas, most popular first', group: 'seasonal', theme: 'christmas', priority: 59, window: { from: '11-25', to: '12-31' },
+  { id: 'christmas-all', title: 'Every Christmas Movie', subtitle: 'Everything set at Christmas, most popular first', group: 'seasonal', theme: 'christmas', priority: 59, window: { from: '11-25', to: '12-31' }, day: { from: '12-25', to: '12-25' },
     source: { movie: M(), tv: M(), keywords: [XMAS], votes: { movie: 40, tv: 10 } } },
-  { id: 'christmas-family', title: 'Family Christmas', subtitle: 'Snow, elves and everyone on the sofa', group: 'seasonal', theme: 'christmas', kids: true, priority: 60, window: { from: '11-25', to: '12-31' },
+  { id: 'christmas-family', title: 'Family Christmas', subtitle: 'Snow, elves and everyone on the sofa', group: 'seasonal', theme: 'christmas', kids: true, priority: 60, window: { from: '11-25', to: '12-31' }, day: { from: '12-25', to: '12-25' },
     source: { movie: M('10751|16'), tv: M(KIDS_TV), keywords: [XMAS], votes: { movie: 150, tv: 30 } } },
-  { id: 'christmas-romance', title: 'Festive Romance', subtitle: 'Fairy lights and second chances', group: 'seasonal', theme: 'christmas', priority: 60, window: { from: '11-25', to: '12-31' },
+  { id: 'christmas-romance', title: 'Festive Romance', subtitle: 'Fairy lights and second chances', group: 'seasonal', theme: 'christmas', priority: 60, window: { from: '11-25', to: '12-31' }, day: { from: '12-25', to: '12-25' },
     source: { movie: M('10749'), keywords: [XMAS], votes: { movie: 80 } } },
-  { id: 'new-year', title: 'New Year, New Story', subtitle: 'Countdowns, resolutions and fresh starts', group: 'seasonal', theme: 'newyear', priority: 60, window: { from: '12-26', to: '01-03' },
+  { id: 'new-year', title: 'New Year, New Story', subtitle: 'Countdowns, resolutions and fresh starts', group: 'seasonal', theme: 'newyear', priority: 60, window: { from: '12-26', to: '01-03' }, day: { from: '01-01', to: '01-01' },
     source: { movie: M(), titles: T_NEW_YEAR } },
-  { id: 'valentines', title: 'Valentine’s Love Stories', subtitle: 'For the two of you', group: 'seasonal', theme: 'valentine', priority: 55, window: { from: '02-01', to: '02-15' },
+  { id: 'valentines', title: 'Valentine’s Love Stories', subtitle: 'For the two of you', group: 'seasonal', theme: 'valentine', priority: 55, window: { from: '02-01', to: '02-15' }, day: { from: '02-14', to: '02-14' },
     source: { movie: M(), titles: T_VALENTINES } },
   { id: 'black-history', title: 'Black History Month', subtitle: 'Stories of Black history, culture and resistance', group: 'seasonal', theme: 'heritage', label: 'Black History Month', window: { from: '02-01', to: '02-29' },
     source: { movie: M(), tv: M(), keywords: ['civil rights movement|civil rights', 'african american history', 'black history'], votes: { movie: 150, tv: 30 } } },
@@ -280,11 +285,11 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M(), tv: M(), keywords: ['civil rights movement|civil rights', 'martin luther king jr.|martin luther king'], votes: { movie: 100, tv: 20 } } },
   { id: 'lunar-new-year', title: 'Lunar New Year', subtitle: 'Reunion dinners, red envelopes — and the best of Chinese and Korean screens', group: 'seasonal', theme: 'lunar', label: 'Lunar New Year', window: { event: 'lunar-new-year', before: 5, after: 4 },
     source: { movie: M(), tv: M(), titles: T_LUNAR_NEW_YEAR } },
-  { id: 'anti-valentines', title: 'Anti-Valentine’s', subtitle: 'Breakups, bad dates and coming out the other side', group: 'seasonal', theme: 'valentine', label: 'Valentine’s', window: { from: '02-08', to: '02-16' },
+  { id: 'anti-valentines', title: 'Anti-Valentine’s', subtitle: 'Breakups, bad dates and coming out the other side', group: 'seasonal', theme: 'valentine', label: 'Valentine’s', window: { from: '02-08', to: '02-16' }, day: { from: '02-14', to: '02-14' },
     source: { movie: M(), tv: M(), titles: T_ANTI_VALENTINES } },
   { id: 'womens-history', title: 'Women’s History Month', subtitle: 'Trailblazers, suffragists and the women who ran the room', group: 'seasonal', theme: 'heritage', label: 'Women’s History Month', window: { from: '03-01', to: '03-31' },
     source: { movie: M(), tv: M(), keywords: ['feminism|women\'s rights|suffrage|woman director|female protagonist'], votes: { movie: 300, tv: 50 } } },
-  { id: 'st-patricks', title: 'Luck of the Irish', subtitle: 'Ireland on screen — pubs, poets and green hills', group: 'seasonal', theme: 'shamrock', label: 'St. Patrick’s Day', window: { from: '03-10', to: '03-18' },
+  { id: 'st-patricks', title: 'Luck of the Irish', subtitle: 'Ireland on screen — pubs, poets and green hills', group: 'seasonal', theme: 'shamrock', label: 'St. Patrick’s Day', window: { from: '03-10', to: '03-18' }, day: { from: '03-17', to: '03-17' },
     source: { movie: M(), tv: M(), titles: T_ST_PATRICKS } },
   { id: 'march-madness', title: 'March Madness', subtitle: 'Buzzer-beaters, long shots and basketball', group: 'seasonal', theme: 'sports', label: 'March Madness', window: { from: '03-12', to: '04-08' },
     source: { movie: M(), tv: M(), keywords: ['basketball|college basketball'], votes: { movie: 150, tv: 30 } } },
@@ -296,11 +301,11 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M(), tv: M(), keywords: ['easter|easter bunny|resurrection'], votes: { movie: 80, tv: 20 } } },
   { id: 'easter-family', title: 'Easter Family Night', subtitle: 'Egg hunts, chicks and gentle adventures', group: 'seasonal', theme: 'spring', label: 'Easter', kids: true, window: { event: 'easter', before: 10, after: 1 },
     source: { movie: M(), tv: M(), titles: T_EASTER_FAMILY } },
-  { id: 'earth-month', title: 'Earth Month', subtitle: 'Wild places, big oceans and a planet worth saving', group: 'seasonal', theme: 'earth', label: 'Earth Day', window: { from: '04-01', to: '04-30' },
+  { id: 'earth-month', title: 'Earth Month', subtitle: 'Wild places, big oceans and a planet worth saving', group: 'seasonal', theme: 'earth', label: 'Earth Day', window: { from: '04-01', to: '04-30' }, day: { from: '04-22', to: '04-22' },
     source: { movie: M('99'), tv: M('99'), keywords: ['environment|climate change|nature|ecology'], votes: { movie: 150, tv: 30 } } },
-  { id: 'cinco-de-mayo', title: 'Cinco de Mayo', subtitle: 'Mexico on screen — families, food and fiestas', group: 'seasonal', theme: 'heritage', label: 'Cinco de Mayo', window: { from: '05-01', to: '05-06' },
+  { id: 'cinco-de-mayo', title: 'Cinco de Mayo', subtitle: 'Mexico on screen — families, food and fiestas', group: 'seasonal', theme: 'heritage', label: 'Cinco de Mayo', window: { from: '05-01', to: '05-06' }, day: { from: '05-05', to: '05-05' },
     source: { movie: M(), titles: T_CINCO } },
-  { id: 'may-the-fourth', title: 'May the 4th', subtitle: 'The whole galaxy, in order', group: 'seasonal', theme: 'galaxy', label: 'May the 4th', window: { from: '05-01', to: '05-05' },
+  { id: 'may-the-fourth', title: 'May the 4th', subtitle: 'The whole galaxy, in order', group: 'seasonal', theme: 'galaxy', label: 'May the 4th', window: { from: '05-01', to: '05-05' }, day: { from: '05-04', to: '05-04' },
     source: { movie: M(), seeds: [{ kind: 'movie', title: 'Star Wars', year: 1977, take: 'collection' }], order: 'release' } },
   { id: 'aapi-heritage', title: 'Asian American & Pacific Islander Heritage', subtitle: 'Stories from the AAPI community', group: 'seasonal', theme: 'heritage', label: 'AAPI Heritage Month', window: { from: '05-01', to: '05-31' },
     source: { movie: M(), tv: M(), keywords: ['asian american|chinese american|korean american|japanese american|filipino american|pacific islander'], votes: { movie: 100, tv: 20 } } },
@@ -310,13 +315,13 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M('10752'), tv: M('10768'), keywords: ['world war ii|war veteran|soldier'], votes: { movie: 800, tv: 100 } } },
   { id: 'fathers-day', title: 'For Dad', subtitle: 'Fathers and sons, fathers and daughters', group: 'seasonal', theme: 'family', label: 'Father’s Day', window: { event: 'fathers-day', before: 7, after: 0 },
     source: { movie: M(), tv: M(), titles: T_FATHERS_DAY } },
-  { id: 'juneteenth', title: 'Juneteenth', subtitle: 'Freedom, memory and the long road since', group: 'seasonal', theme: 'heritage', label: 'Juneteenth', window: { from: '06-12', to: '06-21' },
+  { id: 'juneteenth', title: 'Juneteenth', subtitle: 'Freedom, memory and the long road since', group: 'seasonal', theme: 'heritage', label: 'Juneteenth', window: { from: '06-12', to: '06-21' }, day: { from: '06-19', to: '06-19' },
     source: { movie: M(), tv: M(), titles: T_JUNETEENTH } },
   { id: 'world-cup', title: 'World Cup Fever', subtitle: 'The beautiful game, on and off the pitch', group: 'seasonal', theme: 'sports', label: 'World Cup', priority: 40, window: { event: 'world-cup', before: 10, after: 3 },
     source: { movie: M(), tv: M(), titles: T_WORLD_CUP } },
   { id: 'olympics', title: 'Olympic Spirit', subtitle: 'Training, triumph and the podium', group: 'seasonal', theme: 'sports', label: 'The Olympics', priority: 40, window: { event: 'olympics', before: 10, after: 3 },
     source: { movie: M(), titles: T_OLYMPICS } },
-  { id: 'fourth-of-july', title: 'Fourth of July', subtitle: 'Fireworks, backyards and the American story', group: 'seasonal', theme: 'patriotic', label: 'Fourth of July', window: { from: '06-28', to: '07-05' },
+  { id: 'fourth-of-july', title: 'Fourth of July', subtitle: 'Fireworks, backyards and the American story', group: 'seasonal', theme: 'patriotic', label: 'Fourth of July', window: { from: '06-28', to: '07-05' }, day: { from: '07-04', to: '07-04' },
     source: { movie: M(), tv: M(), titles: T_FOURTH_OF_JULY } },
   { id: 'shark-week', title: 'Shark Week', subtitle: 'Bigger boat required', group: 'seasonal', theme: 'ocean', label: 'Shark Week', window: { from: '07-10', to: '07-31' },
     source: { movie: M(), tv: M(), keywords: ['shark|killer shark|great white shark'], votes: { movie: 150, tv: 20 } } },
@@ -324,15 +329,15 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { tv: M(), voteAverageGte: 8.2, votes: { tv: 1500 } } },
   { id: 'cozy-autumn', title: 'Cozy Autumn', subtitle: 'Sweaters, small towns and falling leaves', group: 'seasonal', theme: 'autumn', season: 'fall', label: 'Fall', window: { from: '09-01', to: '11-30' },
     source: { movie: M(), tv: M(), titles: T_COZY_AUTUMN } },
-  { id: 'veterans-day', title: 'Veterans Day', subtitle: 'The ones who came home, and the ones who didn’t', group: 'seasonal', theme: 'patriotic', label: 'Veterans Day', window: { from: '11-05', to: '11-12' },
+  { id: 'veterans-day', title: 'Veterans Day', subtitle: 'The ones who came home, and the ones who didn’t', group: 'seasonal', theme: 'patriotic', label: 'Veterans Day', window: { from: '11-05', to: '11-12' }, day: { from: '11-11', to: '11-11' },
     source: { movie: M('10752'), tv: M('10768'), keywords: ['war veteran|veteran|world war ii'], votes: { movie: 800, tv: 100 } } },
   { id: 'native-heritage', title: 'Native American Heritage Month', subtitle: 'Indigenous stories, told by Indigenous voices', group: 'seasonal', theme: 'heritage', label: 'Native American Heritage Month', window: { from: '11-01', to: '11-30' },
     source: { movie: M(), tv: M(), titles: T_NATIVE_HERITAGE } },
-  { id: 'dia-de-muertos', title: 'Día de Muertos', subtitle: 'Remembering the ones we love — marigolds, music and memory', group: 'seasonal', theme: 'muertos', label: 'Día de Muertos', window: { from: '10-28', to: '11-03' },
+  { id: 'dia-de-muertos', title: 'Día de Muertos', subtitle: 'Remembering the ones we love — marigolds, music and memory', group: 'seasonal', theme: 'muertos', label: 'Día de Muertos', window: { from: '10-28', to: '11-03' }, day: { from: '11-01', to: '11-02' },
     source: { movie: M(), titles: T_MUERTOS } },
-  { id: 'bastille-day', title: 'Bastille Day', subtitle: 'Paris, Provence and everything French', group: 'seasonal', theme: 'patriotic', label: 'Bastille Day', window: { from: '07-09', to: '07-14' },
+  { id: 'bastille-day', title: 'Bastille Day', subtitle: 'Paris, Provence and everything French', group: 'seasonal', theme: 'patriotic', label: 'Bastille Day', window: { from: '07-09', to: '07-14' }, day: { from: '07-14', to: '07-14' },
     source: { movie: M(), tv: M(), titles: T_BASTILLE } },
-  { id: 'canada-day', title: 'Canada Day', subtitle: 'Made in Canada — from Toronto to Schitt’s Creek', group: 'seasonal', theme: 'patriotic', label: 'Canada Day', window: { from: '06-26', to: '07-01' },
+  { id: 'canada-day', title: 'Canada Day', subtitle: 'Made in Canada — from Toronto to Schitt’s Creek', group: 'seasonal', theme: 'patriotic', label: 'Canada Day', window: { from: '06-26', to: '07-01' }, day: { from: '07-01', to: '07-01' },
     source: { movie: M(), tv: M(), titles: T_CANADA } },
   { id: 'holi', title: 'Holi', subtitle: 'The festival of colours — spring, friendship and Bollywood', group: 'seasonal', theme: 'spring', label: 'Holi', window: { event: 'holi', before: 7, after: 3 },
     source: { movie: M(), titles: T_HOLI } },
@@ -344,7 +349,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M(), titles: T_DIWALI } },
   { id: 'hanukkah', title: 'Hanukkah', subtitle: 'Eight nights, latkes and light', group: 'seasonal', theme: 'lights', label: 'Hanukkah', window: { event: 'hanukkah', before: 3, after: 1 },
     source: { movie: M(), tv: M(), titles: T_HANUKKAH } },
-  { id: 'christmas-twisted', title: 'Twisted Christmas', subtitle: 'Krampus, killer Santas and holiday horror', group: 'seasonal', theme: 'christmas', label: 'Christmas', window: { from: '12-01', to: '12-26' },
+  { id: 'christmas-twisted', title: 'Twisted Christmas', subtitle: 'Krampus, killer Santas and holiday horror', group: 'seasonal', theme: 'christmas', label: 'Christmas', window: { from: '12-01', to: '12-26' }, day: { from: '12-25', to: '12-25' },
     source: { movie: M('27|53|35'), keywords: ['christmas horror|krampus|killer santa claus|christmas'], excludeKeywords: ['christmas romance'], votes: { movie: 100 } } },
   { id: 'snow-days', title: 'Snow Days', subtitle: 'Blizzards, cabins and cold-weather comfort', group: 'seasonal', theme: 'winter', season: 'winter', label: 'Winter', window: { from: '12-01', to: '02-29' },
     source: { movie: M(), tv: M(), keywords: ['snow|winter|blizzard|ski|snowman'], votes: { movie: 300, tv: 40 } } },
@@ -400,9 +405,9 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M(), tv: M(), titles: T_HANUKKAH_FAMILY } },
   { id: 'hanukkah-voices', title: 'Jewish Voices', subtitle: 'Comedy and drama from inside the culture', group: 'seasonal', theme: 'lights', label: 'Hanukkah', window: { event: 'hanukkah', before: 3, after: 1 },
     source: { movie: M(), tv: M(), titles: T_HANUKKAH_VOICES } },
-  { id: 'veterans-docs', title: 'In Their Own Words', subtitle: 'Documentaries from the front and the homecoming', group: 'seasonal', theme: 'patriotic', label: 'Veterans Day', window: { from: '11-05', to: '11-12' },
+  { id: 'veterans-docs', title: 'In Their Own Words', subtitle: 'Documentaries from the front and the homecoming', group: 'seasonal', theme: 'patriotic', label: 'Veterans Day', window: { from: '11-05', to: '11-12' }, day: { from: '11-11', to: '11-11' },
     source: { movie: M(), tv: M(), titles: T_VETERANS_DOCS } },
-  { id: 'veterans-homecoming', title: 'Coming Home', subtitle: 'Life after the uniform', group: 'seasonal', theme: 'patriotic', label: 'Veterans Day', window: { from: '11-05', to: '11-12' },
+  { id: 'veterans-homecoming', title: 'Coming Home', subtitle: 'Life after the uniform', group: 'seasonal', theme: 'patriotic', label: 'Veterans Day', window: { from: '11-05', to: '11-12' }, day: { from: '11-11', to: '11-11' },
     source: { movie: M(), tv: M(), titles: T_VET_HOME } },
   { id: 'native-docs', title: 'Native Documentaries', subtitle: 'History and the present, in community voices', group: 'seasonal', theme: 'heritage', label: 'Native American Heritage Month', window: { from: '11-01', to: '11-30' },
     source: { movie: M(), tv: M(), titles: T_NATIVE_DOCS } },
@@ -674,6 +679,72 @@ export function daysUntilWindowOpens(w: Window, at: Date): number {
   const [m, d] = w.from.split('-').map(Number);
   const next = dayNum(l.y, m!, d!);
   return next > today ? next - today : dayNum(l.y + 1, m!, d!) - today;
+}
+
+/** Where a holiday collection stands on a day: `live` its window is open; `until` days to its occasion's own day (0 on it); `opensIn` days
+ * until the window opens (0 while open); `passed` the occasion is over but the window has not closed yet (Christmas 26-31 Dec). */
+export interface OccasionTiming {
+  live: boolean;
+  until: number;
+  opensIn: number;
+  passed: boolean;
+}
+
+/**
+ * The day an event's card counts down to, from the first day of its span (season-calendar eventSpans): Diwali's span opens with
+ * Dhanteras, two days before Diwali itself; Holi's with Holika Dahan, the evening before; Hanukkah and Passover begin at sundown
+ * the evening before their first day (what every calendar shows as "begins").
+ */
+const OCCASION_DAY: Partial<Record<EventId, number>> = { diwali: 2, holi: 1, hanukkah: -1, passover: -1 };
+
+/** the windows' openings around `today` as absolute day numbers: [window start, window end, occasion start, occasion end] */
+function openings(c: CollectionDef, today: number): [number, number, number, number][] {
+  const w = c.window!;
+  const y = fromDayNum(today).y;
+  const out: [number, number, number, number][] = [];
+  if (isEventWindow(w)) {
+    const lead = OCCASION_DAY[w.event] ?? 0;
+    for (const yy of [y - 1, y, y + 1, y + 2]) for (const [a, b] of eventSpans(w.event, yy)) out.push([a - w.before, b + w.after, a + lead, b]);
+  } else {
+    const md = (s: string): [number, number] => s.split('-').map(Number) as [number, number];
+    const [fm, fd] = md(w.from);
+    const [tm, td] = md(w.to);
+    const wraps = mmdd(w.from) > mmdd(w.to);
+    for (const yy of [y - 1, y, y + 1]) {
+      const start = dayNum(yy, fm, fd);
+      const end = dayNum(wraps ? yy + 1 : yy, tm, Math.min(td, daysIn(wraps ? yy + 1 : yy, tm)));
+      const d = c.day ?? w;
+      const [am, ad] = md(d.from);
+      const [bm, bd] = md(d.to);
+      // the occasion's day inside this opening (the 1st of January sits in the year after a window that opens on 26 Dec)
+      let occ: [number, number] | undefined;
+      for (const oy of [yy, yy + 1]) {
+        const a = dayNum(oy, am, Math.min(ad, daysIn(oy, am)));
+        let b = dayNum(oy, bm, Math.min(bd, daysIn(oy, bm)));
+        if (b < a) b = dayNum(oy + 1, bm, Math.min(bd, daysIn(oy + 1, bm)));
+        if (a >= start && b <= end) {
+          occ = [a, b];
+          break;
+        }
+      }
+      out.push([start, end, ...(occ ?? [start, end])]);
+    }
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+}
+const daysIn = (y: number, m: number): number => new Date(Date.UTC(y, m, 0)).getUTCDate();
+
+/** How far `at` (its America/Phoenix day) is from a holiday collection's occasion. Undefined for collections with no window. */
+export function occasionTiming(c: CollectionDef, at: Date): OccasionTiming | undefined {
+  if (!c.window) return undefined;
+  const l = localDay(at);
+  const today = dayNum(l.y, l.m, l.d);
+  const all = openings(c, today);
+  const cur = all.find(([s, e]) => today >= s && today <= e);
+  if (cur) return { live: true, until: Math.max(0, cur[2] - today), opensIn: 0, passed: today > cur[3] };
+  const next = all.find(([s]) => s > today);
+  if (!next) return undefined;
+  return { live: false, until: next[2] - today, opensIn: next[0] - today, passed: false };
 }
 
 /**
