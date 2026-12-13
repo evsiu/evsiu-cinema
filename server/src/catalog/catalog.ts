@@ -663,7 +663,8 @@ export class LiveCatalog {
   /** one Get of one episode per person per 3 s: a prewarm and a Play (or a double click) that arrive together make one Sonarr call, one budget unit, one audit line */
   /** which live channels are off air right now (shared/channel-health.ts): the relay and /api/play report into it, the guide reads it */
   readonly channelHealth = new ChannelHealth();
-  private deadGuide: { ref: LiveChannel[]; version: string; out: LiveChannel[] } | null = null;
+  /** per guide (each length is its own array: Live asks 6 h then 24 h, the keep-warm 36 h): one slot made them evict each other, so every ask rebuilt */
+  private deadGuide = new WeakMap<LiveChannel[], { version: string; out: LiveChannel[] }>();
   /** the channel check's verdicts (server/src/live/channelcheck.ts): channels hidden because they never show a picture */
   liveHidden?: { isHidden(name: string): boolean; count(): number; version: number };
   private readonly episodeGetOnce = new Coalescer<StatusResponse>(3_000);
@@ -2269,9 +2270,10 @@ export class LiveCatalog {
       const vpn = this.liveVpn;
       if (!dead.size && !hid?.count() && !vpn) return g;
       const version = `${this.channelHealth.version}:${hid?.version ?? 0}:${vpn?.version ?? 0}:${vpn?.up() ? 1 : 0}`;
-      if (this.deadGuide && this.deadGuide.ref === g && this.deadGuide.version === version) return this.deadGuide.out;
+      const memo = this.deadGuide.get(g);
+      if (memo && memo.version === version) return memo.out;
       const out = markVpnChannels(hideCheckedChannels(markDeadChannels(g, this.channelHealth), hid), vpn);
-      this.deadGuide = { ref: g, version, out };
+      this.deadGuide.set(g, { version, out });
       return out;
     } catch (e) {
       const status = (e as { response?: { status?: number } }).response?.status;

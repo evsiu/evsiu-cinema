@@ -1,3 +1,4 @@
+import { takeEarly } from './early';
 // Which source the SPA runs on (MockSource or LiveSource), decided from GET /api/config. Pure and injectable so it can
 // be unit-tested (tests/unit/fixes-boot.test.ts) without a browser.
 //
@@ -55,11 +56,13 @@ export interface ResolveDeps {
   maxAttempts?: number;
 }
 
-async function probeOnce(url: string, fetchImpl: typeof fetch): Promise<BootProbe> {
+async function probeOnce(url: string, fetchImpl: typeof fetch, early?: Promise<Response>): Promise<BootProbe> {
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const t = setTimeout(() => ctl?.abort(), BOOT_TIMEOUT_MS);
   try {
-    const res = await fetchImpl(url, { signal: ctl?.signal, headers: { accept: 'application/json' }, cache: 'no-store' });
+    // the launch's own early request (public/boot-hints.js), still bounded by the same timeout
+    const aborted = new Promise<never>((_, reject) => ctl?.signal.addEventListener('abort', () => reject(Object.assign(new Error('timed out'), { name: 'AbortError' }))));
+    const res = early ? await Promise.race([early, aborted]) : await fetchImpl(url, { signal: ctl?.signal, headers: { accept: 'application/json' }, cache: 'no-store' });
     const ct = res.headers.get('content-type');
     let body: unknown;
     if (isJson(ct)) body = await res.json().catch(() => undefined);
@@ -76,7 +79,7 @@ export async function resolveMode(url: string, want: BootWant, deps: ResolveDeps
   const fetchImpl = deps.fetchImpl ?? fetch;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   for (let attempt = 1; ; attempt++) {
-    const probe = await probeOnce(url, fetchImpl);
+    const probe = await probeOnce(url, fetchImpl, attempt === 1 && !deps.fetchImpl ? takeEarly(url, null) : undefined);
     const d = bootDecision(want, probe);
     if (d !== 'retry') return d;
     const why = probe.kind === 'unreachable' ? probe.reason : probe.kind === 'no-bff' ? `HTTP ${probe.status}` : 'unexpected answer';

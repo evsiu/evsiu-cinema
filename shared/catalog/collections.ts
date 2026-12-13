@@ -578,7 +578,20 @@ export interface LocalDay {
 
 let fmt: Intl.DateTimeFormat | null | undefined;
 /** the calendar day in America/Phoenix (UTC−7 all year: Arizona keeps standard time) */
+// inWindow / daysUntilWindowOpens ask this for every collection on every check (hundreds of calls for one instant), and
+// Intl.formatToParts is slow on a TV's CPU (~60 ms of a Fire Stick's cold Home): the last answers are kept per minute
+const dayMemo = new Map<number, LocalDay>();
 export function localDay(at: Date): LocalDay {
+  const minute = Math.floor(at.getTime() / 60_000);
+  if (!Number.isFinite(minute)) return computeLocalDay(at);
+  const hit = dayMemo.get(minute);
+  if (hit) return { ...hit };
+  const l = computeLocalDay(at);
+  if (dayMemo.size >= 32) dayMemo.delete(dayMemo.keys().next().value as number);
+  dayMemo.set(minute, l);
+  return { ...l };
+}
+function computeLocalDay(at: Date): LocalDay {
   if (fmt === undefined) {
     try {
       fmt = new Intl.DateTimeFormat('en-US', { timeZone: COLLECTIONS_TZ, year: 'numeric', month: 'numeric', day: 'numeric' });
