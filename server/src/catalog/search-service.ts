@@ -576,10 +576,11 @@ export class SearchService {
       return tm.discover(media, rest, Number(page ?? 1));
     };
     return {
-      // the text search reads TMDB itself, in English, like every other list (13 Dec, NAS: Seerr answered one page in ~150 ms but 0.4-2.7 s
-      // when a search asked ~20 at once; TMDB stayed at ~150 ms). Seerr's own state for each title (requested, being fetched, blocklisted)
-      // comes from the catalog's mirror of Seerr's media records (mapSeerr). Seerr answers only when TMDB fails.
-      search: (q, u, page) => tm.search('multi', q, page ?? 1).catch((e) => (shared ? Promise.reject(e) : cs.search(q, u, page))) as ReturnType<typeof cs.search>,
+      // a shared row's text search reads TMDB itself, in English (Seerr's adds its own display language and a 6-hour cache of its own).
+      // A person's search stays on Seerr: reading every text page straight from TMDB (PR 273, 13 Dec) made the live eval's cold searches
+      // slower (p50 227-269 -> 441 ms, p90 0.5-1.1 -> 1.6 s): TMDB slows uncached pages when ~20+ arrive at once from one address, and
+      // Seerr's own queue spaced them out. Seerr failing: TMDB answers.
+      search: shared ? ((q, _u, page) => tm.search('multi', q, page ?? 1) as ReturnType<typeof cs.search>) : (q, u, page) => cs.search(q, u, page).catch(() => tm.search('multi', q, page ?? 1)) as ReturnType<typeof cs.search>,
       searchKeyword: (q, u) => tm.searchKeyword(q).catch(() => cs.searchKeyword(q, u)),
       searchCompany: (q, u) => tm.searchCompany(q).catch(() => cs.searchCompany(q, u)),
       discoverMovies: (p, u) => disc('movie', p, u) as ReturnType<typeof cs.discoverMovies>,
