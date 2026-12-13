@@ -125,7 +125,7 @@
 :root:not(.glass-lite) :is(.chip, .btn):hover { --gl-def: 0.16; }
 /* READING surfaces (modals, sheets, menus, player panels, toasts): still clear glass (Edison prefers Apple's clear look to the frosted regular one), with a light
    7 px blur so the art behind turns soft rather than busy, a thin tint and the stronger tone curve, so text holds 4.5:1 over any artwork */
-:root:not(.glass-lite) :is(.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek, .toast, .vp-panel, .tmenu) {
+:root:not(.glass-lite) :is(.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek, .toast, .vp-panel, .tmenu, .ta-pop) {
   --gl-def: var(--lg-a-read);
   --gl-blur: 7px;
   --gl-dim: var(--lg-dim-read);
@@ -187,7 +187,7 @@ html.glass-lite .chip:not(.on), html.glass-lite .btn:not(.btn-primary):not(.btn-
 html.glass-lite .sg-card, html.glass-lite .sn-card, html.glass-lite .gp-panel, html.glass-lite .gp-recap, html.glass-lite .st-row, html.glass-lite .psn-card, html.glass-lite .modal, html.glass-lite .toast, html.glass-lite .tabbar,
 html.glass-lite .actions-menu, html.glass-lite .season-menu, html.glass-lite .top-search-sheet, html.glass-lite .reauth-sheet, html.glass-lite .program-sheet,
 /* the settings gear, page search pills and Back: they were a near-solid 92% plate on TV, now the same lite glass as every other button (11 Dec) */
-html.glass-lite .icon-btn.glass:not(.is-focused), html.glass-lite .page-find.glass:not(.is-focused), html.glass-lite .route-back:not(.is-focused) {
+html.glass-lite .icon-btn.glass:not(.is-focused), html.glass-lite .page-find.glass:not(.is-focused), html.glass-lite .search-box.glass, html.glass-lite .route-back:not(.is-focused) {
   /* glass-lite = opaque tinted glass: no blur, no filter; the same sheen, rim and chromatic edge as the full tiers, drawn with plain gradients and inset shadows (cheap) */
   border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--lg-sheen), var(--lg-flat-fill);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.1), var(--lg-chroma), 0 6px 16px -8px rgba(0, 0, 0, 0.5);
@@ -197,7 +197,7 @@ html.glass-lite .icon-btn.glass:not(.is-focused), html.glass-lite .page-find.gla
    the panel paints it viewport-aligned (fixed, 100vw x 100vh: upscaling a tiny image IS the blur) under a tint, the sheen and the rim. One static image per sheet: no filter, no
    backdrop-filter, nothing re-rasterised per frame; the panel itself only ever animates transform / opacity. Chromium 85 safe (no :is / :where / inset / aspect-ratio). */
 html.glass-lite .modal, html.glass-lite .tmenu, html.glass-lite .actions-menu, html.glass-lite .season-menu, html.glass-lite .top-search-sheet,
-html.glass-lite .reauth-sheet, html.glass-lite .program-sheet {
+html.glass-lite .reauth-sheet, html.glass-lite .program-sheet, html.glass-lite .ta-pop {
   background-color: #1b1d27;
   background-image: var(--lg-sheen), linear-gradient(rgba(var(--lg-rgb), 0.36), rgba(var(--lg-rgb), 0.36)), var(--pb-soft, none);
   background-size: 100% 100%, 100% 100%, 100% 100%, 100vw 100vh;
@@ -220,11 +220,3 @@ html.glass-lite .sg-day:not(.on), html.glass-lite .vol-track-wrap { background: 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root :is(.glass, .tabbar, .modal, .toast, .vp-panel, .chip:not(.on), .sg-seg, .sg-rail, .gp-seg) { background: var(--lg-solid); }
 }
-
-/* Search: stacked groups, each a single scrolling chip row (no wrapped walls of chips) */
-.search-recent { flex-direction: column !important; align-items: stretch !important; gap: 0.9rem !important; }
-.search-chips-group { min-width: 0; }
-.search-chips-group .side-h { display: flex; align-items: baseline; gap: 0.8rem; margin-bottom: 0.45rem; white-space: nowrap; }
-.search-chips-group .chips { display: flex; flex-wrap: nowrap; gap: 0.5rem; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
-.search-chips-group .chips::-webkit-scrollbar { display: none; }
-.search-chips-group .chip { flex: none; }
