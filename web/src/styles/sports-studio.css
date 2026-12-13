@@ -153,6 +153,9 @@ body .sx2 .b3-card .b3-cr b { font-weight: 500 !important; }
   .st-hd { flex-wrap: wrap; row-gap: 0.35rem; }
   .st-hd .st-clk { font-size: 1.35rem !important; white-space: normal; text-align: right; margin-left: auto; min-width: 0; max-width: 100%; }
   .st-sc { top: 6.4rem; }
+  /* two 3-digit basketball scores at 4.2rem ran past a 360px card's left edge: smaller digits, a tighter gap, kept inside the card */
+  .st-sc { gap: 0.9rem; padding: 0 1rem; }
+  .st-sc b { font-size: 3.3rem !important; }
 }
 
 /* ---------- My teams: the cutout pops out of the plate ---------- */

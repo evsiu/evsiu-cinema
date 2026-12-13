@@ -1,6 +1,6 @@
 // Shared by e2e/r47-sports-layout.spec.ts (the gate) and scripts/sports-audit/sports-layout.spec.ts (the full audit with pictures):
 // the sports pages, the viewports, and ONE in-page measurement that returns every layout defect it can find as plain data.
-import { expect, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Page } from '@playwright/test';
 
 export interface Vp { name: string; w: number; h: number; tv: boolean; touch: boolean; scale: number }
 /** scale = CSS px per 1920-wide px: a 1280x720 Fire TV viewport is the 1080p UI at DPR 1.5, so its safe zone and text floors are 2/3 of the 1080p ones */
@@ -18,6 +18,16 @@ export const VPS: Vp[] = [
  * mode (html.layout-tv + kbd + the glass mode the app picks), never a class it pasted on. `quiet` is the mock's real-shaped off day (nothing live anywhere,
  * no scripted guide event: the empty timeline, F1 between sessions); the default mock keeps a game in progress by the clock.
  */
+/**
+ * The layout gates must not depend on the hour they run. The mock derives game states from the clock (web/src/data/mock/sportsHub.ts: games from
+ * 17:00 ET, 75 min apart), so a live NHL game's "P1 6:11" kicker only existed around 23:00 UTC and the gate failed only then (12 Dec, integration
+ * 3368cdc). Pin the browser clock to 18:30 ET of the mock's current day: the busiest moment (several games in progress, the longest kickers), and
+ * the time then flows naturally from there. Call before the first page of the context opens.
+ */
+export const SPORTS_GATE_TIME = (now = Date.now()) => new Date(`${new Date(now - 5 * 3600_000).toISOString().slice(0, 10)}T23:30:00Z`);
+export async function pinSportsClock(ctx: BrowserContext) {
+  await ctx.clock.install({ time: SPORTS_GATE_TIME() });
+}
 export const entryQuery = (vp?: Vp, quiet = false) => `mockSpeed=6${quiet ? '&mockQuiet=1' : '&mockQuiet=0'}${vp ? `&layout=${vp.tv ? 'tv' : 'web'}` : ''}`;
 export async function signIn(page: Page, vp?: Vp, quiet = false) {
   await page.addInitScript(() => {
