@@ -16,11 +16,13 @@ describe('hints of colour keep the Liquid Glass material', () => {
     const material = /^(--lg-rgb|--lg-a|--lg-a-bar|--lg-a-read|--lg-flat-fill|--lg-sheen|--lg-bri|--lg-sat|--gl-blur|--gl-def|backdrop-filter|-webkit-backdrop-filter|filter)$/;
     expect(decls.filter((d) => material.test(d.prop)).map((d) => `${(d.parent as postcss.Rule).selector} { ${d.prop} }`)).toEqual([]);
   });
-  it('paints once: no animation, and only the glow fades in', () => {
+  it('paints once: no animation, no transition', () => {
     expect(decls.filter((d) => /^animation/.test(d.prop))).toEqual([]);
-    const tr = decls.filter((d) => d.prop === 'transition' && d.value !== 'none');
-    expect(tr.map((d) => (d.parent as postcss.Rule).selector)).toEqual(['.hue-glow']);
-    expect(tr[0]!.value).toMatch(/^opacity /);
+    expect(decls.filter((d) => d.prop === 'transition' && d.value !== 'none').map((d) => (d.parent as postcss.Rule).selector)).toEqual([]);
+  });
+  it('no coloured wash over the banner / title page art: the hue is on the glass only (Edison, 12 Dec 2026: "we dont want the entire corner to glow")', () => {
+    expect(decls.filter((d) => /hero|title-backdrop|hue-glow/.test((d.parent as postcss.Rule).selector ?? '') && /background/.test(d.prop))).toEqual([]);
+    for (const f of ['web/src/components/Hero.tsx', 'web/src/pages/Title.tsx']) expect(readFileSync(f, 'utf8')).not.toMatch(/hue-glow/);
   });
   it('every colour comes from the content hue (or plain white / black)', () => {
     const bad: string[] = [];

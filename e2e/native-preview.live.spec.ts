@@ -53,7 +53,7 @@ test('TV app: the banner trailer plays in the app behind a see-through box, artw
   await expect(hero.and(page.locator('[data-phase="on"]'))).toHaveCount(1, { timeout: 15_000 });
   await expect(hero).toHaveAttribute('data-kind', 'native');
   const play = (await calls(page)).find((c) => c.m === 'play')!.a!;
-  expect(play.url).toMatch(/^http:\/\/[^/]+\/api\/preview\/movie\/[^?]+\?t=[\w-]+&h=2160&v=2160(&n=1)?$/);
+  expect(play.url).toMatch(/^http:\/\/[^/]+\/api\/preview\/movie\/[^?]+\?t=[\w.-]+&h=2160&v=2160(&n=1)?$/);
   expect(play.rect).toEqual([0, 0, 1, expect.any(Number)]);
   // no <video> in the page; the page is see-through only inside the box; the artwork under the box is hidden
   await expect(page.locator('.hero video')).toHaveCount(0);
@@ -73,8 +73,15 @@ test('TV app: the banner trailer plays in the app behind a see-through box, artw
     c.height = img.height;
     const g = c.getContext('2d')!;
     g.drawImage(img, 0, 0);
-    return [g.getImageData(1400, 300, 1, 1).data[3], g.getImageData(1400, 1060, 1, 1).data[3]];
+    // the banner's bottom edge: the art's mask fade, painted over the native picture (12 Dec: "trailers have a hard line cutoff")
+    const r = document.querySelector('.hero-art')!.getBoundingClientRect();
+    const k = img.width / window.innerWidth;
+    const at = (y: number) => g.getImageData(Math.round(1400 * k / k), Math.round(y * k), 1, 1).data[3]!;
+    return [g.getImageData(1400, 300, 1, 1).data[3], g.getImageData(1400, 1060, 1, 1).data[3], at(r.top + r.height * 0.9), at(r.bottom - 3)];
   }, shot.toString('base64'));
+  expect(alpha[2]).toBeGreaterThan(60); // part-way through the fade
+  expect(alpha[2]).toBeLessThan(240);
+  expect(alpha[3]).toBeGreaterThan(220); // the page colour at the very edge, as the art fades to it
   expect(alpha[0]).toBeLessThan(16); // really see-through (an ignored hole left it the page colour: Fire TV, 11 Dec)
   expect(alpha[1]).toBe(255);
   await page.getByRole('button', { name: 'Search' }).first().click();

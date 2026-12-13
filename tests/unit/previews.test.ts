@@ -345,8 +345,8 @@ describe('the quality ladder (10 Dec: 1080p H.264 at ~1.6 Mbit/s everywhere was 
     expect(parseWant({ h: '1220', v: '2160' })).toEqual({ need: 1220, vp9: 2160 });
     // a Fire TV page loaded before the app's own rule still asks 4320 + VP9 2160: the server answers 1080 H.264 anyway
     const ft = 'Mozilla/5.0 (Linux; Android 11; AFTKRT Build/RS8186.3977N; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/152.0';
-    expect(parseWant({ h: '4320', v: '2160' }, ft)).toEqual({ need: 1080, vp9: 0 });
-    expect(parseWant({ h: '2160', v: '2160', n: '1' }, ft)).toEqual({ need: 2160, vp9: 2160, native: true }); // the app's native preview player
+    expect(parseWant({ h: '4320', v: '2160' }, ft)).toEqual({ need: 1080, vp9: 0, frameless: true });
+    expect(parseWant({ h: '2160', v: '2160', n: '1' }, ft)).toEqual({ need: 2160, vp9: 2160, native: true, frameless: true }); // the app's native preview player
     expect(parseWant({ h: '1220', v: '2160' }, 'Mozilla/5.0 (Windows NT 10.0) Chrome/158.0 Safari/537.36')).toEqual({ need: 1220, vp9: 2160 });
     expect(parseWant({ h: '99999', v: '-5' })).toEqual({ need: 4320, vp9: 0 });
     expect(parseWant({ h: 'x', v: 'y' })).toEqual({ need: 1080, vp9: 0 });
@@ -612,5 +612,24 @@ describe('pickTrailer peers', () => {
     expect(r?.key).toBe('Trailer0001');
     expect(r?.peers).toEqual(['Trailer0002', 'Trailer0003']);
     expect(pickTrailer([v('Teaser00001', 'Teaser')])?.peers).toBeUndefined();
+  });
+});
+
+describe('PreviewTokens (preview links survive a restart)', () => {
+  it('a link from before a restart still opens with the same install secret; another secret, a late or a tampered link does not', async () => {
+    const { PreviewTokens } = await import('../../server/src/playback/previews');
+    const secret = Buffer.alloc(32, 7);
+    let now = 1_000_000;
+    const a = new PreviewTokens(secret, 3600_000, () => now);
+    const t = a.issue({ sid: 's1', kind: 'movie', id: 'tmdb-movie-1' });
+    expect(t).toMatch(/^[A-Za-z0-9_.-]+$/); // URL-safe as it is
+    expect(t).not.toContain('s1'); // the session id is sealed, not readable
+    const b = new PreviewTokens(secret, 3600_000, () => now); // "after the restart"
+    expect(b.get(t)).toEqual({ sid: 's1', kind: 'movie', id: 'tmdb-movie-1' });
+    expect(new PreviewTokens(Buffer.alloc(32, 8), 3600_000, () => now).get(t)).toBeUndefined();
+    expect(b.get(t.slice(0, -2) + (t.endsWith('AA') ? 'BB' : 'AA'))).toBeUndefined();
+    expect(b.get('garbage')).toBeUndefined();
+    now += 3600_001;
+    expect(b.get(t)).toBeUndefined();
   });
 });

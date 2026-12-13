@@ -118,7 +118,7 @@ describe('GET /api/preview (server-direct trailer clips)', () => {
       if (!st.ready) await wait(100);
     }
     expect(st).toMatchObject({ ready: true, kind: 'youtube', height: 1080, startSec: 6, durationSec: 60 });
-    expect(st.url).toMatch(/^\/api\/preview\/movie\/tmdb-movie-900001\?t=[\w-]{20,}$/);
+    expect(st.url).toMatch(/^\/api\/preview\/movie\/tmdb-movie-900001\?t=[\w.-]{20,}$/);
     expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['tv_embedded Official001']);
     // no session, no token: 401; a token for another title: 401
     expect((await app.inject({ method: 'GET', url: T })).statusCode).toBe(401);
@@ -165,6 +165,22 @@ describe('GET /api/preview (server-direct trailer clips)', () => {
     expect(svc.health().muxer).toMatchObject({ clips: 1, active: 0 });
   });
 
+  it('a device that cannot read a frame (Fire TV web view / native player) is told "pending" until the bars are measured, then gets them', async () => {
+    const ua = 'Mozilla/5.0 (Linux; Android 11; AFTKRT Build/RS8101; wv) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36';
+    svc.bars.delete('Official001');
+    const first: PreviewStatus = (await app.inject({ method: 'GET', url: `${T}/status?h=1080&v=0`, headers: { ...H(sid), 'user-agent': ua } })).json();
+    expect(first).toMatchObject({ ready: false, kind: 'youtube', state: 'pending' });
+    let st: PreviewStatus = first;
+    for (let i = 0; i < 100 && !st.ready; i++) {
+      await wait(100);
+      st = (await app.inject({ method: 'GET', url: `${T}/status?h=1080&v=0`, headers: { ...H(sid), 'user-agent': ua } })).json();
+    }
+    expect(st.ready).toBe(true);
+    expect(st.bars).toBeDefined(); // the fit travels with the first "ready": nothing to zoom later
+    // a desktop browser is never held back (it fits from a frame of its own, unseen)
+    svc.bars.delete('Official001');
+    expect((await app.inject({ method: 'GET', url: `${T}/status`, headers: H(sid) })).json()).toMatchObject({ ready: true });
+  });
   it('LAN gets 1080p, a remote client (Tailscale) 720p — status and clip', async () => {
     const remote = '100.90.1.2';
     const st: PreviewStatus = (await app.inject({ method: 'GET', url: `${T}/status`, headers: H(sid), remoteAddress: remote })).json();
@@ -180,7 +196,7 @@ describe('GET /api/preview (server-direct trailer clips)', () => {
   it('whole videos (Clips shelf, Trailer button): /api/yt/:key/status hands a token URL, the video starts at 0 and is the full length', async () => {
     const st = (await app.inject({ method: 'GET', url: '/api/yt/Official001/status', headers: H(sid) })).json();
     expect(st).toMatchObject({ ready: true, height: 1080, codec: 'avc1' });
-    expect(st.url).toMatch(/^\/api\/yt\/Official001\?t=[\w-]{20,}$/);
+    expect(st.url).toMatch(/^\/api\/yt\/Official001\?t=[\w.-]{20,}$/);
     const a = await app.inject({ method: 'GET', url: st.url });
     expect(a.statusCode).toBe(200);
     expect(a.headers['content-type']).toBe('video/mp4');

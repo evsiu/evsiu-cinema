@@ -5,6 +5,7 @@
 // back 1.2 s after you return); pressing Down slides the hero up with the backdrop at half scroll speed while the rows
 // rise over the gradient.
 import { hueVars, titleColourArt, useArtHue } from '../fx/titleHue';
+import { followIndex, HERO_FOCUS_IDLE_MS, HERO_PREVIEW_HOLD_MS, HERO_SLIDE_MS } from './heroRules';
 import { toggleMyList, useListed } from '../data/myList';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -60,12 +61,6 @@ const heroArt = (x: TitleSummary | undefined, p: boolean) => (p ? x?.poster : x?
 
 let heroVisible = true;
 let lastKeyAt = 0;
-/** a playing banner preview keeps its slide this long, then the next title comes */
-const HERO_PREVIEW_HOLD_MS = 24_000;
-/** with focus on the banner's own buttons, the remote must have been idle this long before the banner moves on */
-const HERO_FOCUS_IDLE_MS = 12_000;
-/** a slide stays at least this long */
-const HERO_SLIDE_MS = 9000;
 if (typeof window !== 'undefined') window.addEventListener('keydown', () => (lastKeyAt = performance.now()), { capture: true, passive: true });
 
 
@@ -89,6 +84,20 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const onScreen = useRef(true);
   const pvStartedAt = useRef(0);
   const n = items.length;
+  // the list can change under the banner (the Home data refreshes, a title leaves): the banner stays on the title it shows,
+  // wherever that title now sits, and an index past the end can't empty the banner (followIndex). Adjusted during render, so no
+  // frame ever shows another title's picture or logo under this one's buttons (Edison, 12 Dec 2026: "the banner sometimes glitches
+  // on what it shows")
+  const idsKey = items.map((x) => x.id).join('|');
+  const shownIds = useRef(idsKey);
+  const shownId = useRef<string | undefined>(items[i]?.id);
+  if (shownIds.current !== idsKey) {
+    const at = followIndex(shownId.current, items, i);
+    shownIds.current = idsKey;
+    if (at !== i) setI(at);
+    if (prev !== null) setPrev(null);
+  }
+  shownId.current = items[Math.min(i, Math.max(0, n - 1))]?.id;
   const go = (d: number) => {
     setPreview(false);
     setPvFor(null);
@@ -389,7 +398,6 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         {pvFor === t.id && <TrailerPreview key={`v${t.id}`} t={t} active={preview} sound={sound} volume={pvVolume} onSoundBlocked={soundBlocked} onPlaying={setPlaying} onActivate={() => (noteTitle(t), nav(titlePath(t)))} className="hero-preview" testId="hero-preview" />}
         <div className="scrim-left" />
         <div className="scrim-bottom" />
-        <div className={`hue-glow${hue != null ? ' on' : ''}`} />
       </div>
       <FocusSection focusKey={focusKey} className="hero-content" key={`c${t.id}`}>
         {t.logo ? (
