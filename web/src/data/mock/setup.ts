@@ -1,6 +1,7 @@
 // The demo's Settings > Setup: same groups as the server (shared/setup-fields.ts), values kept in memory only, and
 // Test answers by shape (an address and a key of the right length work). Nothing is stored or sent anywhere.
 import { cleanValue, hint, SETUP_FIELDS, SETUP_GROUPS } from '../../../../shared/setup-fields';
+import { clampPlan, estimate, recommend, type Machine, type Plan } from '../../../../shared/storage-plan';
 
 const vals = new Map<string, string>([
   ['JELLYFIN_URL', 'http://jellyfin:8096'],
@@ -17,6 +18,14 @@ let pending = false;
 let auto = true;
 let requested = false;
 let key = false;
+// Storage and speed in the demo: a 1 TB disk, 32 GB memory, a 500 Mbit/s line, 20 Usenet connections, no pins
+const machine: Machine = { freeGb: 640, ramGb: 32, lineMbps: 500, connections: 20, pins: false };
+let storagePlan: Plan | undefined;
+let storagePending: Plan | undefined;
+const storage = () => {
+  const recommended = recommend(machine);
+  return { machine, recommended, current: storagePlan, pending: storagePending ? { plan: storagePending } : undefined, estimates: { recommended: estimate(recommended, machine), current: storagePlan ? estimate(storagePlan, machine) : undefined }, canApply: true };
+};
 
 const view = () => ({
   groups: SETUP_GROUPS.map((g) => ({
@@ -66,6 +75,17 @@ export const mockSetup = {
     requested = true;
     return view().updates;
   },
+  storage: async () => storage(),
+  storageSave: async (p: Partial<Plan>) => {
+    storagePending = clampPlan(p, storagePlan ?? recommend(machine));
+    // the demo "applies" it a moment later, like the updater at a quiet moment
+    setTimeout(() => {
+      storagePlan = storagePending;
+      storagePending = undefined;
+    }, 4000);
+    return storage();
+  },
+  storageMeasure: async () => storage(),
   updates: async (on: boolean) => {
     auto = on;
     return view().updates;

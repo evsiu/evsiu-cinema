@@ -1182,6 +1182,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     limit: r5.limit,
     store: new SetupStore(dirname(cfg.stateFile), secret),
     updaterDir: join(dirname(cfg.stateFile), 'updater'),
+    cacheDir: process.env.CACHE_DIR,
     fetchImpl,
     restart: canSelfRestart() ? () => process.kill(process.pid, 'SIGTERM') : undefined,
   });
