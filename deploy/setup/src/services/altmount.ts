@@ -37,10 +37,30 @@ function arrInstances(d: Desired, env: EnvFile, kind: 'radarr' | 'sonarr') {
 }
 
 /** the non-secret settings plan/apply owns, keyed by the PATCH /api/config/{section} section name */
+/** the segment cache from the storage plan (ALTMOUNT_SEGCACHE_GB, written by install.sh / Settings > Setup >
+ * Storage and speed; shared/storage-plan.ts). Pins (first 800 MB + last 16 MB + the resume point of opened titles) only
+ * on an AltMount build that has them (an evsiu image). No plan in .env: the section is left as it is. */
+export function altmountSegmentCache(env: EnvFile): Record<string, unknown> | undefined {
+  const gb = Number(get(env, 'ALTMOUNT_SEGCACHE_GB'));
+  if (!get(env, 'ALTMOUNT_SEGCACHE_GB') || !Number.isFinite(gb)) return undefined;
+  const pins = get(env, 'ALTMOUNT_PINS') === 'on' || /evsiu/.test(`${get(env, 'ALTMOUNT_IMAGE')}:${get(env, 'ALTMOUNT_TAG')}`);
+  const days = Number(get(env, 'STORAGE_KEEP_DAYS', '30'));
+  return {
+    enabled: gb > 0,
+    cache_path: '/config/cache',
+    max_size_gb: Math.max(1, Math.round(gb)),
+    expiry_hours: 48,
+    ...(pins ? { pin_gb: Math.max(0, Math.round(Number(get(env, 'ALTMOUNT_PIN_GB', '0')) || 0)), pin_expiry_hours: Math.max(1, Math.round(days || 30)) * 24 } : {}),
+  };
+}
+
 export function altmountDesiredSections(d: Desired, env: EnvFile): Record<string, Record<string, unknown>> {
+  const seg = altmountSegmentCache(env);
   return {
     sabnzbd: { sabnzbd: { enabled: true, complete_dir: '/', categories: altmountCategories(d) } },
-    import: { import: { import_strategy: 'SYMLINK', import_dir: d.altmount.importDir } },
+    // a finished fetch is picked up within a second (the 5 s default added up to 4 s to every new title, 12 Dec 2026)
+    import: { import: { import_strategy: 'SYMLINK', import_dir: d.altmount.importDir, queue_processing_interval_seconds: 1 } },
+    ...(seg ? { segment_cache: { segment_cache: seg } } : {}),
     mount_path: { mount_path: d.altmount.mountDir, mount_type: 'none' },
     health: { health: { enabled: true, library_dir: d.altmount.libraryDir } },
     webdav: { webdav: { user: get(env, 'ALTMOUNT_WEBDAV_USER', 'rclone') } },
@@ -64,6 +84,7 @@ export function altmountConfig(d: Desired, env: EnvFile): Record<string, unknown
     mount_type: 'none', // rclone runs in its own container (compose service "rclone"); AltMount's own mount stays off
     mount_path: d.altmount.mountDir,
     import: { ...(s.import!.import as object), max_processor_workers: 2 },
+    ...(s.segment_cache ? { segment_cache: s.segment_cache.segment_cache } : {}),
     health: s.health!.health,
     sabnzbd: s.sabnzbd!.sabnzbd,
     arrs: s.arrs!.arrs,

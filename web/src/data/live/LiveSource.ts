@@ -612,6 +612,16 @@ export class LiveSource implements CinemaSource {
   setupSend<T = unknown>(what: string, body: unknown, method = 'PUT'): Promise<T> {
     return this.call(`/api/admin/setup/${what}`, { method, body: JSON.stringify(body) });
   }
+  /** Setup › Storage and speed (server/src/setup/storage.ts): the plan for this machine, Save, measure the line */
+  setupStorage<T = unknown>(): Promise<T> {
+    return this.call('/api/admin/setup/storage');
+  }
+  setupStorageSave<T = unknown>(plan: unknown): Promise<T> {
+    return this.call('/api/admin/setup/storage', { method: 'PUT', body: JSON.stringify({ plan }) });
+  }
+  setupStorageMeasure<T = unknown>(): Promise<T> {
+    return this.call('/api/admin/setup/storage/measure', { method: 'POST', body: '{}' });
+  }
   stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> }> {
     return this.call('/api/admin/stack');
   }
