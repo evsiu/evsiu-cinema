@@ -138,6 +138,8 @@ export interface FakeOptions {
   imageFailRate?: number;
   /** Jellyfin items that report a local trailer (LocalTrailerCount 1) */
   localTrailers?: string[];
+  /** test hook: Jellyfin's fMP4 HLS picture pieces (/Videos/{id}/hls1/main/{n}.mp4) wait on this before answering 404 (stuck-jump tests) */
+  pieceGate?: (n: number) => Promise<unknown> | void;
   /** test hook: a gate every Seerr request waits on (timeouts / slow-Seerr tests) */
   seerrGate?: (path: string) => Promise<unknown> | void;
   /** search coverage tests: extra library items (Movies / Series) next to the built-in fixtures */
@@ -619,6 +621,11 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   jf.get('/videos/:id/master.m3u8', async (_req, reply) => {
     if (opts.hlsDir) return reply.type('application/vnd.apple.mpegurl').send(readFileSync(`${opts.hlsDir}/reel.m3u8`));
     return reply.type('application/vnd.apple.mpegurl').send('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000\nmain.m3u8?PlaySessionId=ps-2\n');
+  });
+  jf.get<{ Params: { id: string; n: string } }>('/Videos/:id/hls1/main/:n', async (req, reply) => {
+    const n = Number(/^(-?\d+)\.mp4$/.exec(req.params.n)?.[1] ?? NaN);
+    if (opts.pieceGate && Number.isFinite(n)) await opts.pieceGate(n);
+    return reply.code(404).send();
   });
   jf.get<{ Params: { id: string; file: string } }>('/videos/:id/:file', async (req, reply) => {
     if (!opts.hlsDir || !/^[\w.-]+\.(m4s|mp4|ts)$/.test(req.params.file)) return reply.code(404).send();
