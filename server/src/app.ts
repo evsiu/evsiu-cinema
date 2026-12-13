@@ -103,6 +103,7 @@ import { PlutoSession, plutoFetch, plutoIdOf } from './live/pluto';
 import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, trimMasterToTile, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './live/livestart';
 import { pruneDominated } from './live/streamrank';
 import { sportsOnlyGuide } from '../../shared/sports-timeline';
+import { GUIDE_WIRE, packGuide } from '../../shared/live/wire';
 import { linkLiveGame } from './live/livegame';
 import { DiskCache, RateLimiter as SportsRateLimiter } from './sports/sports-infra';
 import { HealthBook } from './sports/source-health';
@@ -871,19 +872,21 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     setTimeout(rescan, 45_000).unref();
     setInterval(rescan, 30 * 60_000).unref();
   }
-  app.get<{ Querystring: { hours?: string; sports?: string } }>(API.live, async (req, reply) => {
+  app.get<{ Querystring: { hours?: string; sports?: string; wire?: string } }>(API.live, async (req, reply) => {
     const s = session(req);
     const hours = Math.min(48, Math.max(0, Number(req.query.hours ?? 24)));
     const g = await catalog.live(s, hours);
     lastLive = { s, hours: hours > 0 ? Math.max(hours, 36) : 36, at: Date.now() };   // 36 h is the shared upstream window every guide length is cut from
     const sportsOnly = req.query.sports === '1';
-    const key = `${s.userId}:${hours}${sportsOnly ? ':sports' : ''}`;
+    // wire=2: the compact form (shared/live/wire.ts) today's app asks for; an app from before it still gets the plain array
+    const packed = req.query.wire === String(GUIDE_WIRE);
+    const key = `${s.userId}:${hours}${sportsOnly ? ':sports' : ''}${packed ? ':w' : ''}`;
     const hit = liveBody.get(key);
     if (hit && hit.ref === g && Date.now() - hit.at < 30_000) return reply.type('application/json; charset=utf-8').send(hit.body);
     const org = (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg;
     const grouped = org ? g.map((c) => { const grp = org.groupOf(c.name); const lm = org.logoMetaFor(c.name); return grp || lm ? { ...c, ...(grp ? { group: grp } : {}), ...lm } : c; }) : g;
     const out = sportsOnly ? sportsOnlyGuide(grouped) : grouped;
-    const body = JSON.stringify(out);
+    const body = JSON.stringify(packed ? packGuide(out) : out);
     if (liveBody.size >= 32) liveBody.delete(liveBody.keys().next().value as string);
     liveBody.set(key, { ref: g, at: Date.now(), body });
     return reply.type('application/json; charset=utf-8').send(body);
