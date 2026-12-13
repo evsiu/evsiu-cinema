@@ -151,7 +151,8 @@ function useHashRouter(): boolean {
 const ADMIN_SCOPE_RE = /^\/profiles\/(new|edit\/|manage)/;
 
 function Shell() {
-  const { profile, toasts, source, toast } = useApp();
+  const { profile, toasts, source, toast, settings } = useApp();
+  const favoriteTeams = settings.favoriteTeams;
   const loc = useLocation();
   // a newer build is on the server (app/updateCheck.ts): say so, with a way to take it now
   useEffect(() => {
@@ -164,9 +165,9 @@ function Shell() {
   useEffect(() => {
     // not from the profile picker / invite / party screens: a profile is being set in the same moment, and the page cache is still on the
     // previous one until it renders (readyPage fetched Home under the old profile, then Home fetched it again: a 304 the live e2e couldn't read)
-    setFadePrepare((to, from) => (/^\/(profiles|invite|party|together)(\/|$)/.test(from) ? null : readyPage(source, to)));
+    setFadePrepare((to, from) => (/^\/(profiles|invite|party|together)(\/|$)/.test(from) ? null : readyPage(source, to, { favoriteTeams })));
     return () => setFadePrepare(null);
-  }, [source]);
+  }, [source, favoriteTeams]);
   // any screen that has drawn two frames means this launch worked (the watchdog only wants launches that hang before painting)
   useEffect(() => {
     const a = requestAnimationFrame(() => requestAnimationFrame(() => { try { localStorage.removeItem('evsiu-boot-pending'); } catch { /* ignore */ } }));

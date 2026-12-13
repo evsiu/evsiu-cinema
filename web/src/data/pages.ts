@@ -246,13 +246,31 @@ export function prefetchPage(source: CinemaSource, path: string, ms = 140): void
  * error); null when nothing is missing. An answer already cached, even stale, draws at once; the page refreshes it itself once on screen
  * (refreshing it here as well brought the new answer in mid-fade: Home re-drew under the fade and showed one blank frame on a TV).
  */
-export function readyPage(source: CinemaSource, path: string): Promise<unknown> | null {
+/** what a page needs besides its first answer to draw without a loading state, registered by the page's own chunk (Sports: today's
+ *  scoreboards across the leagues it shows). Same cache keys as the page's own reads, so the page finds them in hand. */
+export interface PrepCtx {
+  favoriteTeams?: string[];
+}
+const extraPrep: Record<string, (source: CinemaSource, ctx: PrepCtx) => Promise<unknown> | null> = {};
+export function registerPagePrep(path: string, fn: (source: CinemaSource, ctx: PrepCtx) => Promise<unknown> | null): void {
+  extraPrep[path] = fn;
+}
+
+export function readyPage(source: CinemaSource, path: string, ctx: PrepCtx = {}): Promise<unknown> | null {
+  const chunks: Promise<unknown>[] = [];
+  for (const prefix of Object.keys(chunkFor)) if (chunkMatches(prefix, path) && !chunkLoaded.has(prefix)) chunks.push(loadChunk(prefix).catch(() => {}));
   const waits: Promise<unknown>[] = [];
-  for (const prefix of Object.keys(chunkFor)) if (chunkMatches(prefix, path) && !chunkLoaded.has(prefix)) waits.push(loadChunk(prefix).catch(() => {}));
   const d = pageData(source, path);
   if (d) {
     const p = peekPage(d[0]);
     if (!p) waits.push(loadPage(d[0], d[1]).catch(() => {}));
+  }
+  // the page's own extra reads are known once its code is in (it registers them as it loads)
+  const extra = () => extraPrep[path]?.(source, ctx)?.catch(() => {}) ?? null;
+  if (chunks.length) waits.push(Promise.all(chunks).then(extra));
+  else {
+    const x = extra();
+    if (x) waits.push(x);
   }
   return waits.length ? Promise.all(waits) : null;
 }
