@@ -202,7 +202,7 @@ export interface NotFoundStore {
 /** a takedown is watched for a re-post for a week (uploaders re-post popular titles within hours to days), every 6 h after the first hour */
 export const TAKEDOWN_WATCH_MS = 7 * 86_400_000;
 export const TAKEDOWN_WATCH_GAP = 6 * 3_600_000;
-const isTakedown = (r: Pick<NotFoundRecord, 'rungs'>): boolean => !!r.rungs?.includes('taken-down');
+const isTakedown = (r: Pick<NotFoundRecord, 'rungs'>): boolean => !!r.rungs?.includes('taken-down') || !!r.rungs?.includes('copies-broken');
 const keepMs = (r: Pick<NotFoundRecord, 'rungs'>): number => (isTakedown(r) ? TAKEDOWN_WATCH_MS : 86_400_000);
 
 /** items the ladder gave up on (24 h, persisted): the status says so honestly and the retry schedule decides when to look again */
@@ -221,7 +221,7 @@ export class NotFoundBook {
     const prev = this.m.get(key);
     // a retry that only saw part of the list (no arr interactive search: 12 Dec 2026, Clayface's second run) does not forget that copies from
     // known low-quality groups were skipped, while it is still a takedown
-    if (prev?.rungs.includes(LQ_SKIPPED_RUNG) && rungs.includes('taken-down') && !rungs.includes(LQ_SKIPPED_RUNG)) rungs = [...rungs, LQ_SKIPPED_RUNG];
+    if (prev?.rungs.includes(LQ_SKIPPED_RUNG) && (rungs.includes('taken-down') || rungs.includes('copies-broken')) && !rungs.includes(LQ_SKIPPED_RUNG)) rungs = [...rungs, LQ_SKIPPED_RUNG];
     const rec: NotFoundRecord = { key, since: prev?.since ?? this.now(), lastTry: this.now(), tries: (prev?.tries ?? 0) + 1, rungs };
     this.m.set(key, rec);
     if (this.m.size > 300) this.m.delete(this.m.keys().next().value as string);
