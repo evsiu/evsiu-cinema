@@ -27,6 +27,10 @@
 .season-blackfriday { --season-a: #f5c518; --season-b: #c2674a; }
 .season-family { --season-a: #f08aa0; --season-b: #f4c542; }
 .season-earth { --season-a: #5fb97a; --season-b: #5aa8d8; }
+.season-muertos { --season-a: #ffa21a; --season-b: #ff5a8a; }
+.season-shamrock { --season-a: #4fc46a; --season-b: #ffd34d; }
+.season-galaxy { --season-a: #9ab8ff; --season-b: #e8a25a; }
+.season-koinobori { --season-a: #e8483c; --season-b: #4d8ad8; }
 :root[data-theme='day'] .season-halloween { --season-a: #a85a1c; --season-b: #7a3a1c; }
 :root[data-theme='day'] .season-christmas { --season-a: #2f6b4f; --season-b: #9a7a2c; }
 :root[data-theme='day'] .season-valentine { --season-a: #a83a55; --season-b: #c97488; }

@@ -27,6 +27,7 @@ import '../styles/sports-b17.css';
 import LiveDock from '../components/LiveDock';
 import { useLiveRefresh } from './useLiveRefresh';
 import { WatchReplay } from './WatchReplay';
+import { fmtDate } from '../../../shared/date-format';
 
 /** "KO/TKO (Elbows) · R3 1:28" for a finished bout, from the core status; "" when the feed gave no method */
 const resultLine = (b: MmaBoutState | undefined): string => {
@@ -35,7 +36,7 @@ const resultLine = (b: MmaBoutState | undefined): string => {
   return `${r.method}${r.detail ? ` (${r.detail})` : ''}${r.round ? ` · R${r.round}${r.time ? ` ${r.time}` : ''}` : ''}`;
 };
 
-const when = (g: SportGame) => new Date(g.start).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const when = (g: SportGame) => fmtDate(g.start, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 function Corner({ s, red, hide, done }: { s: SportSide; red: boolean; hide: boolean; done: boolean }) {
   return (

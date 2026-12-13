@@ -7,13 +7,13 @@ import type { SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvResult } from './
 // TMDB answers a warm connection in ~45 ms but a new one costs a TLS handshake (~150-300 ms from the NAS, measured 10 Dec). Node's default
 // drops an idle connection after 4 s, so most searches paid it: keep a few connections open for a minute between searches.
 // (24, not 8: one search asks for up to ~16 lists at once; with 8 sockets the rest queued behind the slowest, a cold "fargo" waited 750 ms)
-// (48 since search's own text pages read TMDB too, 13 Dec: a typed word and its spelling twin ask ~40 pages at once)
-const keepAlive = new Agent({ keepAliveTimeout: 60_000, keepAliveMaxTimeout: 120_000, connections: 48 });
+const keepAlive = new Agent({ keepAliveTimeout: 60_000, keepAliveMaxTimeout: 120_000, connections: 24 });
 /**
- * A read TMDB has not answered in this long is asked a second time and the first answer wins (the other is cancelled). TMDB answers in
- * 140-190 ms even 20 pages at once, but one page in 20-30 took 0.6-1.4 s (NAS, 13 Dec), and a search waits for its slowest page.
+ * A read TMDB has not answered in this long is asked a second time and the first answer wins (the other is cancelled). Only for a real
+ * straggler: when TMDB is slow because many uncached pages arrived at once, a second copy is just as slow and adds to the load (NAS, 13 Dec:
+ * 36 pages at once, 4-12 took 0.6-1.7 s and copies sent at 400 ms took 0.15-1.9 s).
  */
-export const TMDB_HEDGE_MS = 450;
+export const TMDB_HEDGE_MS = 1500;
 const tmdbFetch = ((url: string | URL, init?: RequestInit) => ufetch(url, { ...(init as object), dispatcher: keepAlive } as Parameters<typeof ufetch>[1])) as unknown as typeof fetch;
 
 type Raw = Record<string, unknown>;

@@ -69,22 +69,22 @@ describe('the lookups and catalogue lists come from TMDB itself when the token i
     expect(tmdbDiscoverParams('movie', { certificationLte: 'PG', certificationCountry: 'US', certificationMode: 'range' })).toEqual({ 'certification.lte': 'PG', certification_country: 'US' });
     expect(tmdbDiscoverParams('movie', { voteCountLte: 3 })).toBeNull();
   });
-  it('a keyword word reads its keyword, its lists and the words themselves from TMDB (Seerr only when TMDB fails)', async () => {
+  it('a keyword word reads its keyword and lists from TMDB, the words themselves from Seerr (TMDB when Seerr fails)', async () => {
     const seen: string[] = [];
     const pg = (p: number, base: number) => ({ page: p, totalPages: 3, totalResults: 60, results: Array.from({ length: 20 }, (_, i) => ({ id: base + p * 100 + i, mediaType: 'movie', title: `batman ${p}-${i}`, overview: '', posterPath: '/p.jpg', voteCount: 500, popularity: 40 - p })) });
+    let seerrDown = false;
     const cs = {
-      search: async (_q: string, _u: unknown, p = 1) => (seen.push('seerr:search'), pg(p, 0)),
+      search: async (_q: string, _u: unknown, p = 1) => {
+        if (seerrDown) throw new Error('Seerr GET /search → 503');
+        return (seen.push('seerr:search'), pg(p, 0));
+      },
       searchKeyword: async () => (seen.push('seerr:keyword'), { page: 1, totalPages: 1, totalResults: 1, results: [{ id: 9, name: 'batman' }] }),
       searchCompany: async () => (seen.push('seerr:company'), { page: 1, totalPages: 1, totalResults: 0, results: [] }),
       discoverMovies: async (p: { page: number }) => (seen.push('seerr:discover'), pg(p.page, 100000)),
       discoverTv: async (p: { page: number }) => (seen.push('seerr:discover'), pg(p.page, 200000)),
     };
-    let tmdbDown = false;
     const tm = {
-      search: async (_m: string, _q: string, p = 1) => {
-        if (tmdbDown) throw new Error('TMDB /search/multi → 503');
-        return (seen.push('tmdb:search'), pg(p, 0));
-      },
+      search: async (_m: string, _q: string, p = 1) => (seen.push('tmdb:search'), pg(p, 0)),
       searchKeyword: async () => (seen.push('tmdb:keyword'), { page: 1, totalPages: 1, totalResults: 1, results: [{ id: 9, name: 'batman' }] }),
       searchCompany: async () => (seen.push('tmdb:company'), { page: 1, totalPages: 1, totalResults: 0, results: [] }),
       discover: async (media: 'movie' | 'tv', p: Record<string, unknown>, page: number) => (seen.push(`tmdb:discover:${p.with_keywords}`), pg(page, media === 'movie' ? 300000 : 400000)),
@@ -100,15 +100,15 @@ describe('the lookups and catalogue lists come from TMDB itself when the token i
     };
     const pgOut = await new SearchService(ports).search(sess, { q: 'batman', pageSize: 60, exact: true });
     expect(pgOut.items.length).toBeGreaterThan(0);
-    expect(seen).toContain('tmdb:search');
+    expect(seen).toContain('seerr:search');
     expect(seen).toContain('tmdb:keyword');
     expect(seen.some((x) => x.startsWith('tmdb:discover:9'))).toBe(true);
-    expect(seen.filter((x) => x.startsWith('seerr:'))).toEqual([]);
-    // TMDB failing: Seerr answers the words
-    tmdbDown = true;
+    expect(seen.filter((x) => x === 'seerr:keyword' || x === 'seerr:company' || x === 'seerr:discover')).toEqual([]);
+    // Seerr failing: TMDB answers the words
+    seerrDown = true;
     seen.length = 0;
     const again = await new SearchService(ports).search(sess, { q: 'batman returns', pageSize: 60, exact: true });
     expect(again.items.length).toBeGreaterThan(0);
-    expect(seen).toContain('seerr:search');
+    expect(seen).toContain('tmdb:search');
   });
 });

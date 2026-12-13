@@ -46,6 +46,20 @@ describe('season calendar', () => {
     expect(eventSpans('olympics', 2028)).toHaveLength(1);
     expect(eventSpans('olympics', 2027)).toHaveLength(0);
   });
+  it('Olympics and World Cup never run out: published dates first, then the host-year rule for every later year', () => {
+    const d = (y: number, m: number, dd: number) => dayNum(y, m, dd);
+    expect(eventSpans('olympics', 2030)).toEqual([[d(2030, 2, 1), d(2030, 2, 17)]]); // French Alps 2030: 1-17 Feb
+    expect(eventSpans('world-cup', 2030)).toEqual([[d(2030, 6, 8), d(2030, 7, 21)]]); // centenary matches 8 Jun, final 21 Jul
+    for (let y = 2041; y <= 2100; y++) {
+      expect(eventSpans('olympics', y), `olympics ${y}`).toHaveLength(y % 2 ? 0 : 1);
+      expect(eventSpans('world-cup', y), `world cup ${y}`).toHaveLength(y % 4 === 2 ? 1 : 0);
+    }
+    const [[s, e]] = eventSpans('olympics', 2044);
+    expect(fromDayNum(s!).m).toBe(7);
+    expect(e! - s!).toBe(16);
+    expect(fromDayNum(eventSpans('olympics', 2046)[0]![0]).m).toBe(2);
+    expect(fromDayNum(eventSpans('world-cup', 2042)[0]![0]).m).toBe(6);
+  });
 });
 
 describe('seasonal calendar through the year', () => {

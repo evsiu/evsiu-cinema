@@ -184,6 +184,7 @@ export const THEME_LABEL: Record<SeasonTheme, string> = {
   halloween: 'Halloween', harvest: 'Thanksgiving', christmas: 'Christmas', newyear: 'New Year', valentine: 'Valentine’s', heritage: 'Black History Month',
   awards: 'Awards Season', spring: 'Spring', pride: 'Pride', summer: 'Summer', school: 'Back to School',
   patriotic: 'Remembrance', lunar: 'Lunar New Year', lights: 'Hanukkah', diya: 'Diwali', seder: 'Passover', crescent: 'Ramadan & Eid', sports: 'Game Day', winter: 'Winter', family: 'Family', earth: 'Earth', autumn: 'Fall', blossom: 'Spring', ocean: 'Shark Week', blackfriday: 'Black Friday',
+  muertos: 'Día de Muertos', shamrock: 'St. Patrick’s Day', galaxy: 'May the 4th', koinobori: 'Golden Week',
 };
 
 export interface SeasonTile {
@@ -258,6 +259,16 @@ export function seasonTiles(at: Date, o: { kids?: boolean; only?: ReadonlySet<st
     if (next) tiles.push(next);
   }
   return tiles;
+}
+
+/**
+ * Every collection the season shelf could draw on at `at`: today's in-season ones AND the ones behind its "Coming up" cards. The server's
+ * /api/seasonal-filled checks these (not only what is in season), or a coming-up card is never drawn on a real install: the shelf only
+ * keeps cards whose collections the server says have titles (live, 13 Dec 2026: no New Year card next to Christmas; only mock showed it).
+ */
+export function seasonShelfCollections(at: Date, o: { kids?: boolean } = {}): CollectionDef[] {
+  const ids = new Set([...seasonalNow(at, { kids: o.kids }).map((c) => c.id), ...seasonTiles(at, { kids: o.kids }).flatMap((t) => t.collections)]);
+  return COLLECTIONS.filter((c) => ids.has(c.id));
 }
 
 /** the next holiday or observance that starts (optionally a given one), as a "Coming up" card */
@@ -389,6 +400,13 @@ export function validateBrands(): string[] {
   const themes = new Set<string>();
   for (const c of COLLECTIONS) if (c.theme) themes.add(c.theme);
   for (const t of themes) if (!(THEME_LABEL as Record<string, string>)[t]) errs.push(`no label for season ${t}`);
+  // a holiday with no label of its own is named after its theme; that name must not belong to another holiday of the same theme
+  // (Hispanic Heritage Month's card was titled "Black History Month" because both use the heritage look)
+  for (const c of COLLECTIONS) {
+    if (!c.theme || !c.window || c.season || c.label) continue;
+    const other = COLLECTIONS.find((o) => o.theme === c.theme && o !== c && !o.season && o.label && o.label !== THEME_LABEL[c.theme!]);
+    if (other) errs.push(`${c.id}: needs its own label (its theme ${c.theme} also covers ${other.label})`);
+  }
   return errs;
 }
 

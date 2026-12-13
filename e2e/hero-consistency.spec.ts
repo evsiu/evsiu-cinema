@@ -47,8 +47,11 @@ test('banner: every frame shows one whole title (picture or trailer, name, dot) 
   expect(samples.length).toBeGreaterThan(100);
   const bad = samples.filter((s) => !s.hero || s.ins !== 1 || !s.name || s.dots !== 1);
   expect(bad, 'a frame without exactly one titled slide and one lit dot').toEqual([]);
-  // the picture is drawn, or the trailer is on with a frame; a crossfade's first frames may still be decoding (one sample)
-  const blank = samples.filter((s, k) => !s.drawn && !(s.pvOn && s.pvFrame) && !(k > 0 && samples[k - 1]!.src !== s.src));
+  // the picture is drawn, or the trailer is on with a frame. A crossfade's new picture starts at opacity 0 (the old one fades out under it,
+  // so the screen is not blank): its first ~half second may still read 0 while the fade's first frame is decoded and painted (a loaded CI
+  // runner took two samples, 300 ms, to start it)
+  const changedAt = (k: number) => { let j = k; while (j > 0 && samples[j - 1]!.src === samples[k]!.src) j--; return j > 0 ? samples[j]!.at : -1e9; };
+  const blank = samples.filter((s, k) => !s.drawn && !(s.pvOn && s.pvFrame) && s.at - changedAt(k) > 450);
   if (blank.length) console.log('BLANK', JSON.stringify(blank.slice(0, 6)), 'of', samples.length, 'first at', blank[0]!.at, 'start', samples[0]!.at, JSON.stringify(samples.filter((s) => Math.abs(s.at - blank[0]!.at) < 700)));
   expect(blank, 'a frame with neither the picture nor the trailer').toEqual([]);
   // a trailer on screen right after the title changed would be the old title's trailer

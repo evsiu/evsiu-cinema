@@ -29,12 +29,13 @@ import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import LiveDock from '../components/LiveDock';
 import { fadeSwap } from '../nav/pageFade';
+import { fmtDate } from '../../../shared/date-format';
 
 export const playerPath = (league: string, id: string) => `/sports/player/${encodeURIComponent(league)}/${encodeURIComponent(id)}`;
 export { CountUp };
 
 type Tab = 'overview' | 'log' | 'career' | 'splits' | 'league' | 'bio';
-const fmtDate = (iso: string) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
+const shortDay = (iso: string) => (iso ? fmtDate(iso, { month: 'short', day: 'numeric' }) : '');
 const jerseyNo = (j?: string) => (j ?? '').replace(/[^0-9A-Za-z]/g, '').slice(0, 3);
 
 /** "in 2d 4h" / "in 3h 20m" / "now" */
@@ -61,7 +62,7 @@ function FormChart({ p, onOpen }: { p: PP; onOpen: (id: string) => void }) {
       <FocusSection focusKey="PP-form" className="pp-bars" row>
         <i className="pp-avg" style={{ bottom: `${(avg / max) * 100}%` }} />
         {games.map((x, i) => (
-          <Focusable key={x.id} as="div" className={`pp-bar r-${x.result ?? 'x'}${i === sel ? ' on' : ''}`} style={{ ['--h' as string]: `${Math.max(6, (x.n / max) * 100)}%`, ['--i' as string]: i }} onEnter={() => (i === sel ? onOpen(x.id) : setSel(i))} onFocused={() => setSel(i)} testId={`pp-bar-${i}`} label={`${fmtDate(x.date)} ${x.home ? 'vs' : '@'} ${x.opp}: ${x.n} ${label}`}>
+          <Focusable key={x.id} as="div" className={`pp-bar r-${x.result ?? 'x'}${i === sel ? ' on' : ''}`} style={{ ['--h' as string]: `${Math.max(6, (x.n / max) * 100)}%`, ['--i' as string]: i }} onEnter={() => (i === sel ? onOpen(x.id) : setSel(i))} onFocused={() => setSel(i)} testId={`pp-bar-${i}`} label={`${shortDay(x.date)} ${x.home ? 'vs' : '@'} ${x.opp}: ${x.n} ${label}`}>
             <b>{x.n}</b>
             <span />
             <small>{x.opp}</small>
@@ -69,7 +70,7 @@ function FormChart({ p, onOpen }: { p: PP; onOpen: (id: string) => void }) {
         ))}
       </FocusSection>
       <p className="pp-sel" data-testid="pp-sel">
-        <b>{fmtDate(g.date)} {g.home ? 'vs' : '@'} {g.opp}</b>
+        <b>{shortDay(g.date)} {g.home ? 'vs' : '@'} {g.opp}</b>
         {g.result && <span className={`pp-res r-${g.result}`}>{g.result} {g.score}</span>}
         <span className="muted">{gl.columns.map((c, i) => `${c} ${g.values[i] ?? '–'}`).join(' · ')}</span>
       </p>
@@ -88,15 +89,15 @@ function NextGame({ p, onOpen }: { p: PP; onOpen: (id: string) => void }) {
       <Focusable as="div" className="pp-nextcard" onEnter={() => onOpen(n.id)} testId="pp-next-open" label="Open the next game">
         {when && (
           <span className="pp-nx-date" aria-hidden="true">
-            <small>{when.toLocaleDateString('en-US', { weekday: 'short' })}</small>
+            <small>{fmtDate(when, { weekday: 'short' })}</small>
             <b>{when.getDate()}</b>
-            <small>{when.toLocaleDateString('en-US', { month: 'short' })}</small>
+            <small>{fmtDate(when, { month: 'short' })}</small>
           </span>
         )}
         <span className="pp-nx-body">
           <span className="pp-nx-vs">{t?.short || t?.name || ''} {n.home ? 'vs' : '@'}</span>
           <span className="pp-nx-opp">{n.opp}</span>
-          {when && <span className="pp-nx-when">{when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>}
+          {when && <span className="pp-nx-when">{fmtDate(when, { hour: 'numeric', minute: '2-digit' })}</span>}
           <span className="pp-nx-chips">{when && <em>{untilLabel(start)}</em>}<em>{n.home ? 'Home' : 'Away'}</em>{n.broadcast && <em>{n.broadcast}</em>}</span>
         </span>
         <Icon name="chevronRight" size={20} />
@@ -240,7 +241,7 @@ export function PlayerPage() {
               <div className="pp-tr head"><span>Game</span>{data.gamelog.columns.map((c, k) => <b key={c + k} className={k === data.gamelog!.chart ? 'hot' : undefined}>{c}</b>)}</div>
               {data.gamelog.games.map((g, i) => (
                 <div key={g.id} className="pp-tr pp-lg">
-                  <span><i className={`pp-dot r-${g.result ?? 'x'}`} /><RowLink focusKey={`PP-log-${i}`} onOpen={() => openGame(g.id)} testId={`pp-game-${g.id}`} label={`${fmtDate(g.date)} ${g.home ? 'vs' : '@'} ${g.opp}`}>{fmtDate(g.date)} {g.home ? 'vs' : '@'} {g.opp}</RowLink>{g.score ? <small>{g.result} {g.score}</small> : null}</span>
+                  <span><i className={`pp-dot r-${g.result ?? 'x'}`} /><RowLink focusKey={`PP-log-${i}`} onOpen={() => openGame(g.id)} testId={`pp-game-${g.id}`} label={`${shortDay(g.date)} ${g.home ? 'vs' : '@'} ${g.opp}`}>{shortDay(g.date)} {g.home ? 'vs' : '@'} {g.opp}</RowLink>{g.score ? <small>{g.result} {g.score}</small> : null}</span>
                   {g.values.map((v, k) => <em key={k} className={k === data.gamelog!.chart ? 'hot' : undefined}>{v}</em>)}
                 </div>
               ))}

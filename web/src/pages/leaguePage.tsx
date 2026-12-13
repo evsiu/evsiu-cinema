@@ -32,6 +32,7 @@ import { usePageState, usePageStateOf } from '../nav/restore';
 import { fadeSwap } from '../nav/pageFade';
 import LiveDock from '../components/LiveDock';
 import { useLiveRefresh } from './useLiveRefresh';
+import { fmtDate } from '../../../shared/date-format';
 
 // four tabs at most (the TV rule): Scores carries what used to be the Overview (featured game, today, standings, Watch)
 type Tab = 'scores' | 'standings' | 'leaders' | 'news';
@@ -264,7 +265,7 @@ function LeagueBody({ league }: { league: League }) {
               <div className="s4-ov-main">
                 {offset === 0 && feature && league.kind === 'match' && <FeaturedGame league={league} g={feature} hide={hide} channels={channels} />}
                 {!games.length ? (
-                  <p className="empty lg-empty" data-testid="sports-empty">No {league.short} {noun} on {offset === 0 ? 'today' : new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}. Try another day.</p>
+                  <p className="empty lg-empty" data-testid="sports-empty">No {league.short} {noun} on {offset === 0 ? 'today' : fmtDate(`${date}T12:00:00`, { weekday: 'long', month: 'short', day: 'numeric' })}. Try another day.</p>
                 ) : sections(offset === 0 && feature && league.kind === 'match' ? games.filter((g) => g !== feature) : games)}
               </div>
               {shown('standings') && st.data && st.data.groups.length > 0 && (
