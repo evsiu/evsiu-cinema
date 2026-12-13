@@ -1,5 +1,6 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
+import { takeEarly } from '../../app/early';
 import { clearPersistedPages } from '../pages';
 import type { DownloadView } from '../../../../shared/downloads';
 import { API, GUEST_HEADER, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
@@ -173,9 +174,13 @@ export class LiveSource implements CinemaSource {
     if (memo) headers['if-none-match'] = memo.etag;
     const { memo: _m, query: _q, noResume: _n, background: _b, interactive: _i, retried: _r, ...req } = init;
     let res: Response;
+    // the launch's early request for exactly this (public/boot-hints.js): same path, same session, no other headers
+    let early = get && !memo && !admin && !gk && !init.query && !init.headers && !init.signal ? takeEarly(url, headers[SESSION_HEADER] ?? null) : undefined;
     for (let i = 0; ; i++) {
       try {
-        res = await fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
+        const e = early;
+        early = undefined;
+        res = e ? await e : await fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
         if (res.status === 304 && memo) {
           this.memo.delete(memoKey);
           this.memo.set(memoKey, memo);
