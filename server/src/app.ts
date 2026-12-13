@@ -117,8 +117,11 @@ const PIECE_INIT_WAIT_MS = Number(process.env.PIECE_INIT_WAIT_MS ?? 15000);
 /** A jump whose first piece gets no answer from Jellyfin this long is stuck behind its own play's earlier request (13 Dec,
  * Odyssey: Jellyfin held the piece 41 s while another request of the same play waited, under its per-play lock, for an ffmpeg
  * paused by throttling; only ending that job freed it). The player is told the stream is gone (410), which every player
- * answers with a fresh play at the same spot: a new play session, a new lock, and the old job ended. JUMP_STUCK_MS (ms, 0 = off). */
-const jumpStuckMs = (): number => Number(process.env.JUMP_STUCK_MS ?? 10000);
+ * answers with a fresh play at the same spot: a new play session, a new lock, and the old job ended. JUMP_STUCK_MS (ms, 0 = off).
+ * 30 s, not 10 s: a jump into a part that is not stored yet legitimately takes 14+ s for ffmpeg's first piece (live, 13 Dec 22:25Z,
+ * Odyssey at 9:53 and 5:00), and a fresh play there throws that read away and starts it again (5:00 took 30 s that way). A true
+ * lock-up never ends on its own, so 30 s still catches it. */
+const jumpStuckMs = (): number => Number(process.env.JUMP_STUCK_MS ?? 30000);
 /** pieces further than this from the last one asked for are a jump (Jellyfin restarts its ffmpeg for them: 24 s of pieces) */
 const JUMP_PIECES = 8;
 import { keepCopyVariants } from './playback/copyvariant';
