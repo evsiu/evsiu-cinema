@@ -193,6 +193,9 @@ export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi
 }
 
 export interface PlayOptions {
+  /** set by the server only (app.ts, from the user agent): the request comes from the Fire TV / Android TV app, whose native player (Media3)
+   *  decodes HEVC in MPEG-TS HLS, so a live channel's 4K HEVC source may be played there */
+  nativeTv?: boolean;
   episodeId?: string;
   startSec?: number;
   audioIndex?: number;
@@ -3602,7 +3605,13 @@ export class LiveCatalog {
       if (!liveUp) throw new HttpError(503, 'This channel is unavailable right now.', undefined, 'live_unavailable');
     }
     // (HEVC in MPEG-TS HLS gives sound and a black picture even on devices that decode HEVC in MP4, e.g. desktop Safari — so live always prefers H.264 sources)
-    if (liveUp) liveUp = (await this.liveAvc?.(item.Name ?? '', 900).catch(() => undefined)) ?? undefined;
+    // ...except the Fire TV / Android TV app on a 4K screen with HEVC: Media3 plays HEVC in MPEG-TS, so a channel's 4K HEVC source
+    // (Bloomberg TV, Love Nature) is played there (Edison, 13 Dec 2026)
+    const uhd = liveUp && o.nativeTv && caps.video.hevc && caps.video.maxWidth >= 3840 && !o.preview
+      ? await this.liveUhd?.(item.Name ?? '', 900).catch(() => undefined)
+      : undefined;
+    if (uhd) liveUp = uhd;
+    else if (liveUp) liveUp = (await this.liveAvc?.(item.Name ?? '', 900).catch(() => undefined)) ?? undefined;
     const askInfo = (start: number, noDirectPlay = false) =>
       this.jf.playbackInfo(s.token, s.userId, itemId!, {
         noDirectPlay, live: isLive, startSec: start, audioIndex, subtitleIndex: o.subtitleIndex ?? -1, caps, maxBitrate: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? Math.round(maxBitrateMbps * 1e6) : undefined, mediaSourceId: chosenSourceId,
@@ -3932,6 +3941,8 @@ export class LiveCatalog {
   liveVpn?: { only(name: string): boolean; up(): boolean; ensure(maxAgeMs?: number): Promise<boolean>; version: number };
   liveBad?: (name: string) => void;
   liveAvc?: (name: string, budgetMs?: number) => Promise<string | undefined>;
+  /** the channel's 4K HEVC source, when it has one (iptvorg.ts uhdUrlFor) */
+  liveUhd?: (name: string, budgetMs?: number) => Promise<string | undefined>;
   liveAlts?: (name: string) => string[];
   /** the channel's best rendition was slow to its first segment last time (history): the player should start low and step up */
   liveStartSafe?: (name: string) => boolean;

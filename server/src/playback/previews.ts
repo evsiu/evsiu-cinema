@@ -22,7 +22,7 @@
 import { egressFetch } from '../live/egress';
 import { MediaRelay } from '../live/mediarelay';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -35,7 +35,8 @@ import type { Config } from '../config';
 import { parseRange } from './headstore';
 import { detectBars, type Bars } from '../../../shared/letterbox';
 import { networkOf } from '../security/ratelimit';
-import { TokenStore } from '../security/security';
+import { loadSecret } from '../security/security';
+import { TokenSeal } from '../security/sessions';
 import { envNumber } from '../envparse';
 
 const YT_KEY_RE = /^[A-Za-z0-9_-]{11}$/;
@@ -213,6 +214,9 @@ export interface PreviewWant {
   vp9: number;
   /** asked by the Fire TV app's native preview player (n=1): carried on the clip URL so the clip matches the status */
   native?: boolean;
+  /** the device can't read a video frame (the Fire TV / Android TV web view and its native player): only the server's measured
+   *  bars can fit its picture, so its clip is "ready" once they are known (Edison, 12 Dec 2026: the fit must happen unseen) */
+  frameless?: boolean;
 }
 export const DEFAULT_WANT: PreviewWant = { need: 1080, vp9: 0 };
 /** ?h=<px>&v=<px> → a want (bounded; absent = an older app: 1080p H.264, as before) */
@@ -227,7 +231,7 @@ export function parseWant(q: { h?: unknown; v?: unknown; n?: unknown }, userAgen
   // the app's own rule says so too (previewQuality.ts), but a stick still running a page loaded before that rule (its
   // cached shell, 10 Dec 23:40Z: h=4320&v=2160 an hour after the fix went live) got the 4K VP9 clip: a black banner
   // (n=1: the app's own native player asks, behind the web view: that one decodes VP9 4K in hardware)
-  if (userAgent && ANDROID_WEBVIEW_UA.test(userAgent)) return q.n === '1' ? { ...want, native: true } : { need: Math.min(want.need, 1080), vp9: 0 };
+  if (userAgent && ANDROID_WEBVIEW_UA.test(userAgent)) return q.n === '1' ? { ...want, native: true, frameless: true } : { need: Math.min(want.need, 1080), vp9: 0, frameless: true };
   return want;
 }
 /**
@@ -1161,12 +1165,38 @@ function previewConfigFromEnv(cacheDir: string, env: NodeJS.ProcessEnv = process
 
 type Deps = { session: (req: FastifyRequest) => Session; ip: (req: FastifyRequest) => string; tunnel: (req: FastifyRequest) => boolean };
 
+/**
+ * Preview / video link tokens that survive a restart: the session id, title and expiry are sealed (AES-256-GCM) under the
+ * install secret, so nothing is kept server-side. They were an in-memory TokenStore: every link a page or the Fire TV's native
+ * player held went 401 "Preview link expired" when the server restarted (12 Dec 2026, Bad Day on the stick 5 s after an update).
+ * The session itself is still checked on every request, so signing out still ends the links.
+ */
+export class PreviewTokens {
+  private seal: TokenSeal;
+  constructor(secret: Buffer, private ttlMs = 12 * 3600_000, private now: () => number = Date.now) {
+    this.seal = new TokenSeal(secret, 'preview-link-v1');
+  }
+  issue(v: { sid: string; kind: string; id: string }): string {
+    return this.seal.seal(JSON.stringify({ s: v.sid, k: v.kind, i: v.id, x: this.now() + this.ttlMs }), 'pv');
+  }
+  /** (`_touch`: kept for the TokenStore call shape; a sealed link has a fixed expiry) */
+  get(t: string, _touch = false): { sid: string; kind: string; id: string } | undefined {
+    try {
+      const o = JSON.parse(this.seal.open(t, 'pv')) as { s?: unknown; k?: unknown; i?: unknown; x?: unknown };
+      if (typeof o.s !== 'string' || typeof o.k !== 'string' || typeof o.i !== 'string' || typeof o.x !== 'number' || o.x < this.now()) return undefined;
+      return { sid: o.s, kind: o.k, id: o.i };
+    } catch {
+      return undefined;
+    }
+  }
+}
+
 export class PreviewService {
   readonly resolver: PreviewResolver;
   readonly muxer: PreviewMuxer;
   readonly binary: YtdlpBinary;
-  readonly tokens = new TokenStore<{ sid: string; kind: string; id: string }>(15 * 60_000);
-  private tokenFor = new Map<string, string>();
+  readonly tokens: PreviewTokens;
+  private tokenFor = new Map<string, { t: string; at: number }>();
   /** title → YouTube key (from the trailer lookup), so a clip request doesn't re-ask per Range request */
   private keys = new Map<string, { key: string | null; at: number }>();
   private warmQueue: { s: Session; kind: TitleKind; id: string }[] = [];
@@ -1178,8 +1208,31 @@ export class PreviewService {
    *  route answers 502 at once and the client takes the YouTube fallback, instead of a new ffmpeg + googlevideo fetch per ask
    *  (live 7 Dec: one hero trailer re-muxed every ~1.5 s while a page was open) */
   private failedMid = new Map<string, number>();
-  /** each trailer's letterbox bars, measured on the server once a clip of it is complete (null: measuring / none found) */
+  /** each trailer's letterbox bars, measured on the server once a clip of it is complete (null: measuring; all 0: none / unreadable);
+   *  kept on disk with the looks, so a restart doesn't show the Fire TV a letterboxed trailer unfitted again */
   readonly bars = new Map<string, Bars | null>();
+  private barsFile = '';
+  private saveBars() {
+    if (!this.barsFile) return;
+    try {
+      writeFileSync(`${this.barsFile}.tmp`, JSON.stringify([...this.bars].filter(([, b]) => b)));
+      renameSync(`${this.barsFile}.tmp`, this.barsFile);
+    } catch {
+      /* kept in memory */
+    }
+  }
+  /** measure a trailer's bars from one complete clip of it (once per trailer, whichever variant completes first) */
+  private measureBars(key: string, body: Buffer) {
+    if (this.bars.has(key)) return;
+    this.bars.set(key, null);
+    void clipBars(this.cfg.ffmpeg, body)
+      .then((b) => {
+        this.bars.set(key, b ?? { top: 0, bottom: 0, left: 0, right: 0 });
+        this.saveBars();
+      })
+      .catch(() => this.bars.delete(key));
+    if (this.bars.size > 3000) this.bars.delete(this.bars.keys().next().value as string);
+  }
   /** each trailer's clip look (real length, where its picture ends, burned-in subtitles), measured once a clip of it is complete; kept on
    *  disk so a restart doesn't show a subtitled trailer once more */
   readonly looks = new Map<string, ClipLook>();
@@ -1217,10 +1270,17 @@ export class PreviewService {
     this.failedMid.delete(ck);
     return false;
   }
-  constructor(readonly cfg: PreviewConfig, private catalog: Pick<LiveCatalog, 'trailer'>, private log: (msg: string, detail?: Record<string, unknown>) => void = () => undefined, run?: Runner) {
+  constructor(readonly cfg: PreviewConfig, private catalog: Pick<LiveCatalog, 'trailer'>, private log: (msg: string, detail?: Record<string, unknown>) => void = () => undefined, run?: Runner, secret: Buffer = randomBytes(32)) {
+    this.tokens = new PreviewTokens(secret);
     this.binary = new YtdlpBinary(cfg.bin, cfg.cachedBin, run);
     this.resolver = new PreviewResolver({ bin: () => this.binary.current, run, maxConcurrent: cfg.maxResolves, perHour: cfg.perHour, cacheDir: join(cfg.cachedBin, '..', '..', 'yt-dlp-cache'), log });
     this.looksFile = join(cfg.cachedBin, '..', '..', 'preview-looks.json');
+    this.barsFile = join(cfg.cachedBin, '..', '..', 'preview-bars.json');
+    try {
+      if (existsSync(this.barsFile)) for (const [k, b] of JSON.parse(readFileSync(this.barsFile, 'utf8')) as [string, Bars][]) if (isYouTubeKey(k) && b && [b.top, b.bottom, b.left, b.right].every((x) => typeof x === 'number' && x >= 0 && x < 0.5)) this.bars.set(k, b);
+    } catch {
+      /* unreadable: measured again */
+    }
     try {
       if (existsSync(this.looksFile)) for (const [k, l] of JSON.parse(readFileSync(this.looksFile, 'utf8')) as [string, ClipLook][]) if (isYouTubeKey(k) && l && typeof l.endSec === 'number' && l.v === LOOK_V) this.looks.set(k, l);
     } catch {
@@ -1228,12 +1288,8 @@ export class PreviewService {
     }
     const onComplete = (ck: string, body: Buffer) => {
       const key = ck.split(':')[0]!;
-      if (this.bars.has(key) || ck.includes(':full:')) return;
-      this.bars.set(key, null); // measuring (once per trailer, whichever variant completes first)
-      void clipBars(cfg.ffmpeg, body)
-        .then((b) => this.bars.set(key, b ?? null))
-        .catch(() => this.bars.delete(key));
-      if (this.bars.size > 3000) this.bars.delete(this.bars.keys().next().value as string);
+      if (ck.includes(':full:')) return;
+      this.measureBars(key, body);
       // where the picture ends (closing black / title card / end screen) and burned-in subtitles: all variants of a trailer share both
       if (cfg.look !== false && !this.looks.has(key))
         void clipLook(cfg.ffmpeg, body)
@@ -1351,11 +1407,12 @@ export class PreviewService {
   }
   token(s: Session, kind: string, id: string): string {
     const k = `${s.id}:${kind}:${id}`;
-    const t = this.tokenFor.get(k);
-    if (t && this.tokens.get(t, true)) return t;
+    const hit = this.tokenFor.get(k);
+    // the same link for an hour (the browser's cache and the native player's URL stay put), then a fresh one
+    if (hit && Date.now() - hit.at < 3600_000) return hit.t;
     const n = this.tokens.issue({ sid: s.id, kind, id });
     if (this.tokenFor.size > 5000) this.tokenFor.clear();
-    this.tokenFor.set(k, n);
+    this.tokenFor.set(k, { t: n, at: Date.now() });
     return n;
   }
   pickVariant(r: ResolvedPreview, maxHeight: number, want: PreviewWant = DEFAULT_WANT): PreviewVariant {
@@ -1376,6 +1433,14 @@ export class PreviewService {
     // a 360p fallback (mweb) is a blurry preview on a big screen: say "not ready" and the app shows the still / embed instead
     if (v.height < MIN_PREVIEW_HEIGHT) return { ready: false, kind: 'youtube', state: 'failed' };
     const ck = clipKey(t.key!, v);
+    // a device that can't read a frame gets its clip once the bars are known: shown plain it filled the banner with the trailer's own
+    // black bars, or (with bars that came later) visibly zoomed. Not known yet: the clip is cut now and "pending" lets the app wait
+    if (want.frameless && !this.bars.get(t.key!)) {
+      const done = this.muxer.clips.get(ck);
+      if (done && !this.bars.has(t.key!)) this.measureBars(t.key!, done.body);
+      else if (!done) this.muxer.prebuffer(ck, r, v);
+      return { ready: false, kind: 'youtube', state: 'pending' };
+    }
     if (prebuffer) this.muxer.prebuffer(ck, r, v);
     // the clip route picks the same variant from the same want (a <video> can't send headers: it rides in the URL)
     const wq = want.need !== DEFAULT_WANT.need || want.vp9 !== DEFAULT_WANT.vp9 ? `&h=${want.need}&v=${want.vp9}${want.native ? '&n=1' : ''}` : '';
@@ -1460,7 +1525,7 @@ export class PreviewService {
 /** GET /api/preview/:kind/:id(/status) — session auth (header), or the clip's preview token (?t=) for the <video> */
 export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, deps: Deps, opts: { run?: Runner; config?: PreviewConfig } = {}): PreviewService {
   const pc = opts.config ?? previewConfigFromEnv(cfg.cacheDir);
-  const svc = new PreviewService(pc, catalog, (msg, d) => app.log.warn(d ?? {}, msg), opts.run);
+  const svc = new PreviewService(pc, catalog, (msg, d) => app.log.warn(d ?? {}, msg), opts.run, loadSecret(cfg.cacheDir));
   app.addHook('onReady', async () => void svc.start());
   // tests and ops scripts reach the resolver / muxer state as app.previews
   app.decorate('previews', svc);

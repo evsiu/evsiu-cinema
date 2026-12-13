@@ -243,7 +243,8 @@ html.glass-lite .pb-layer.on {
 }
 .hero.idle .hero-img.kenburns,
 .hero.offscreen .hero-img.kenburns {
-  animation-play-state: paused;
+  /* the drift only (2nd): the slide's fade-in (1st) always finishes, or a slide that came in meanwhile stays invisible */
+  animation-play-state: running, paused;
 }
 /* round 6: no Ken Burns on glass-lite (TVs / low-end): scaling a full-screen image every frame cost two thirds of the
    frame rate on a software-composited low-core device (29 → 61 fps without it, e2e/animations.spec.ts); the hero

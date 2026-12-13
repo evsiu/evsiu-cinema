@@ -97,6 +97,12 @@ export function hevcOfMaster(text: string, base: string): boolean {
   return vs.length > 0 && vs.every((v) => v.hevc);
 }
 
+/** the tallest rendition a master playlist lists (0 for a media playlist or no RESOLUTION tags) */
+export function topHeightOfMaster(text: string, base: string): number {
+  if (!text.includes('#EXT-X-STREAM-INF')) return 0;
+  return parseMaster(text, base).reduce((m, v) => Math.max(m, v.height), 0);
+}
+
 /** some good sources answer their master slowly (CNN's CloudFront ladder took 10.7 s from the NAS): 8 s scored the best CNN stream 0 */
 const PLAYLIST_MS = 15_000;
 /** a failed measurement is retried once and trusted only briefly, so one slow or dropped answer cannot pin a channel to a worse source for 6 h */

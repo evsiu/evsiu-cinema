@@ -27,6 +27,9 @@ test('swiping the hero slides to the next / previous title; a short drag springs
   const dots = hero.locator('.hero-dots button');
   await expect(dots.nth(0)).toHaveClass(/on/);
   const first = await title();
+  // the page's entry cross-fade (View Transitions, PR 221) puts its snapshot over the page for a moment: a touch then lands on the
+  // transition layer, not the banner (a busy CI runner started the drag inside it: the card never moved). Start once the banner takes it.
+  await expect.poll(() => page.evaluate(() => !!document.elementFromPoint(300, 300)?.closest('[data-testid="hero"]')), { timeout: 5000 }).toBe(true);
   // the switch to Home cross-fades (nav/pageFade.ts); a touch while the fade layer is up lands on it, not the hero
   await page.waitForFunction(() => !document.getAnimations().some((a) => (a.effect as KeyframeEffect | null)?.pseudoElement?.includes('view-transition')));
 

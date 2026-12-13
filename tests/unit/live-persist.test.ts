@@ -38,6 +38,39 @@ describe('IptvOrg: what the relay learns survives a restart', () => {
     expect(await org.avcUrlFor('Slow', 100)).toBeUndefined();
   });
 
+  it('4K source: the channel\'s HEVC-only stream whose ladder reaches 2160p (Bloomberg TV, Love Nature); none when the HEVC one stops at 1080p', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'iptv-uhd-'));
+    const f = (async (u: string) => new Response(
+      u.includes('/uhd/') ? '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1920x1080,CODECS="hvc1.2.4.L123"\na.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=10000000,RESOLUTION=3840x2160,CODECS="hvc1.2.4.L153"\nb.m3u8\n'
+        : u.includes('/hd-hevc/') ? '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1920x1080,CODECS="hvc1.2.4.L123"\na.m3u8\n'
+          : '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1920x1080,CODECS="avc1.640028"\na.m3u8\n')) as unknown as typeof fetch;
+    const org = new IptvOrg(cfg, dir, 'k', f);
+    const o = org as unknown as { m3u: string; altMap: Map<string, string[]> };
+    o.m3u = '#EXTM3U\n#EXTINF:-1 tvg-id="b" group-title="News",Bloomberg TV\nhttps://o/avc/m.m3u8\n#EXTINF:-1 tvg-id="c" group-title="News",Plain\nhttps://o/avc2/m.m3u8\n';
+    o.altMap.set('bloomberg tv', ['https://o/hd-hevc/m.m3u8', 'https://o/uhd/m.m3u8']);
+    o.altMap.set('plain', ['https://o/hd-hevc/p.m3u8']);
+    expect(await org.uhdUrlFor('Bloomberg TV')).toBe('https://o/uhd/m.m3u8');
+    expect(await org.uhdUrlFor('Plain')).toBeUndefined();
+    // H.264 devices still get the H.264 feed first
+    expect(await org.avcUrlFor('Bloomberg TV')).toBe('https://o/avc/m.m3u8');
+  });
+
+  it('a name Jellyfin shortened (it reads a leading number as the channel number: "21 Jump Street" -> "Jump Street") still finds its streams', () => {
+    const org = new IptvOrg(cfg, mkdtempSync(join(tmpdir(), 'iptv-alias-')), 'k', (async () => new Response('')) as typeof fetch);
+    const o = org as unknown as { m3u: string; altMap: Map<string, string[]> };
+    o.m3u = '#EXTM3U\n#EXTINF:-1 tvg-id="a",21 Jump Street\nhttps://o/jump.m3u8\n#EXTINF:-1 tvg-id="b",60 Days In by A&E\nhttps://o/days.m3u8\n'
+      + '#EXTINF:-1 tvg-id="c",24 Hours\nhttps://o/h24.m3u8\n#EXTINF:-1 tvg-id="d",48 Hours\nhttps://o/h48.m3u8\n#EXTINF:-1 tvg-id="e",Bold\nhttps://o/bold.m3u8\n#EXTINF:-1 tvg-id="f",4UV Bold\nhttps://o/4uv.m3u8\n';
+    o.altMap.set('21 jump street', ['https://o/jump2.m3u8']);
+    expect(org.urlFor('Jump Street')).toBe('https://o/jump.m3u8');
+    expect(org.altsFor('Jump Street')).toEqual(['https://o/jump2.m3u8']);
+    expect(org.urlFor('Days In by A&E')).toBe('https://o/days.m3u8');
+    expect(org.urlFor('21 Jump Street')).toBe('https://o/jump.m3u8');
+    // two channels shorten to the same name: neither is guessed
+    expect(org.urlFor('Hours')).toBeUndefined();
+    // a real channel of that name wins over a shortened one
+    expect(org.urlFor('Bold')).toBe('https://o/bold.m3u8');
+  });
+
   it('the codec check and the relay share ONE master-playlist fetch (a master only; a media playlist is always read fresh)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'iptv-share-'));
     const hits: string[] = [];

@@ -34,6 +34,11 @@ describe('round 23 · more live channels', () => {
     expect(d.epgUrls).toEqual([]);
     expect(iptvConfigFromEnv({ IPTV_ORG: 'on', IPTV_EPG_URL: 'https://g/a.xml, https://g/b.xml' }, 3000).epgUrls).toEqual(['https://g/a.xml', 'https://g/b.xml']);
   });
+  it('config: re-streams are ESPN-only unless IPTV_RESTREAMS=all (a friend\'s install never gets them by default)', () => {
+    expect(iptvConfigFromEnv({ IPTV_ORG: 'on' }, 3000).restreams).toBe('espn');
+    expect(iptvConfigFromEnv({ IPTV_ORG: 'on', IPTV_RESTREAMS: 'yes' }, 3000).restreams).toBe('espn');
+    expect(iptvConfigFromEnv({ IPTV_ORG: 'on', IPTV_RESTREAMS: 'ALL' }, 3000).restreams).toBe('all');
+  });
 });
 
 describe('playlist names', () => {
