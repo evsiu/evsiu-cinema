@@ -112,7 +112,7 @@ export function LivePage() {
     const start = new Date(t.getTime() - 3600_000).toISOString();
     const end = new Date(t.getTime() + 24 * 3600_000).toISOString();
     // ordered before the placeholder blocks go in: a channel with no guide of its own sorts after the ones that have one
-    return orderByHealth(data ?? []).map((c) => (c.programs.length ? c : { ...c, programs: [{ id: `${c.id}:live`, title: 'Live', start, end }] }));
+    return orderByHealth(data ?? []).map((c) => (c.programs.length ? c : { ...c, programs: [{ id: `${c.id}:live`, title: 'Live', episode: 'No guide for this channel', start, end }] }));
   }, [data]);
   const channels = useMemo(() => (data ? withBlocks.filter((c) => (!favOnly || c.favorite) && (!group || c.group === group) && matchesAll(find, `${c.name} ${c.number} ${c.group ?? ''}`)) : []), [data, withBlocks, favOnly, group, find]);
   useInitialFocus(data ? (tab === 'guide' ? 'GUIDE' : tab === 'channels' ? 'CHT-0' : 'LIVE-TAB-recordings') : null, [!!data, tab]);
@@ -454,7 +454,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
                           {p.title}
                         </span>
                         <span className="gp-sub">{p.episode ?? `${hhmm(p.start)} – ${hhmm(p.end)}`}</span>
-                        {airing && <span className="gp-bar" style={{ transform: `scaleX(${(now - Date.parse(p.start)) / (Date.parse(p.end) - Date.parse(p.start))})` }} />}
+                        {airing && !noGuide(p) && <span className="gp-bar" style={{ transform: `scaleX(${(now - Date.parse(p.start)) / (Date.parse(p.end) - Date.parse(p.start))})` }} />}
                       </div>
                     );
                   })}
@@ -469,6 +469,9 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
     </Focusable>
   );
 });
+
+/** the stand-in block of a channel with no guide (see withBlocks): it has no real times */
+const noGuide = (p: LiveProgram) => p.id.endsWith(':live');
 
 /** how long the D-pad cursor rests on a programme before its card shows (a run of presses shows none) */
 const PEEK_REST_MS = 450;
@@ -497,8 +500,8 @@ function GuidePeek({ p, ch, row, ov, g, view, win }: { p: LiveProgram; ch?: stri
       <span className="gpk-title">{p.title}</span>
       {ch && <span className="gpk-ch">{ch}</span>}
       <span className="gpk-meta">
-        {hhmm(p.start)} – {hhmm(p.end)}
-        {p.episode ? ` · ${p.episode}` : ''}
+        {/* the no-guide placeholder spans 25 h: its clock times would read like a real (stale) listing */}
+        {noGuide(p) ? p.episode : `${hhmm(p.start)} – ${hhmm(p.end)}${p.episode ? ` · ${p.episode}` : ''}`}
       </span>
       {ov && <span className="gpk-ov">{ov}</span>}
     </div>
@@ -540,7 +543,7 @@ function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: 
   return (
     <Modal open onClose={onClose} title={p.title} focusKey="SHEET" className="program-sheet">
       <p className="muted mono" data-testid="sheet-when">
-        {ch.number} · {ch.name} · {new Date(p.start).toLocaleDateString('en-US', { weekday: 'short' })} {hhmm(p.start)} – {hhmm(p.end)}
+        {ch.number} · {ch.name}{noGuide(p) ? '' : ` · ${new Date(p.start).toLocaleDateString('en-US', { weekday: 'short' })} ${hhmm(p.start)} – ${hhmm(p.end)}`}
         {p.isNew ? ' · New' : ''}
       </p>
       {p.episode && <p>{p.episode}</p>}
