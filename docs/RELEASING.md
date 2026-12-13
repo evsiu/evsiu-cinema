@@ -10,17 +10,20 @@ merge to integration ──► CI tests ──► Edison's NAS (as today)
               every home install (deploy/home) ◄── updater: nightly, verify, install, health check, roll back
 ```
 
-## Cut a release
+## Releases happen by themselves
 
-```bash
-npm run release suggest      # what the commits since the last tag call for
-npm run release minor        # something new to see or do   (patch = fixes only)
-```
+`.github/workflows/release-weekly.yml` looks every day at 10 AM (Phoenix). Once the last release is 7 days old, if
+`integration` has any change since it and CI passed on its head, it cuts the next patch version: GitHub Release, signed app
+and AltMount images, TV apps. So every change, however small, reaches every install within about a week. Red CI waits for
+the next day. Nothing runs on your PC.
 
-That bumps the version, commits, tags `vX.Y.Z` and pushes. Nothing else to do: the workflows build, sign and publish.
-A Claude thread can do this for you after merging ("cut a release").
+**Release now** (an urgent fix): Actions › Weekly release › Run workflow (patch, or minor for something new to see or do).
+It skips the 7-day wait but still needs a change and green CI.
 
-Only tags reach friends. Merges to `integration` without a tag never do.
+The release commit (the version in `package.json`) hangs off `integration`'s head and only the tag points at it
+(`integration` is protected). Tags pushed by a workflow start nothing, so it starts the tag's workflows itself, at the tag.
+
+`npm run release patch|minor` from a PC still works (it commits the bump onto `integration` and pushes the tag).
 
 ## What CI does on a tag
 

@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+// The weekly release's decision (.github/workflows/release-weekly.yml). Prints GitHub step outputs: tag=vX.Y.Z (empty =
+// no release this time), prev, count, and why in the job summary.
+//   cut when: integration changed since the newest v* release, its CI on that commit passed, and the last release is at
+//   least RELEASE_EVERY_DAYS (default 7) old. "Run workflow" (workflow_dispatch) skips the age rule: an urgent fix ships now.
+import { execFileSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+
+const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim();
+const env = process.env;
+const say = (m) => { console.error(m); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, m + '\n'); };
+const out = (o) => { for (const [k, v] of Object.entries(o)) console.log(`${k}=${v}`); };
+
+export function newestRelease(tags) {
+  const v = tags.filter((t) => /^v\d+\.\d+\.\d+$/.test(t)).map((t) => [t, t.slice(1).split('.').map(Number)]);
+  v.sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1] || a[1][2] - b[1][2]);
+  return v.length ? v[v.length - 1][0] : '';
+}
+export function nextVersion(prev, bump) {
+  const [a, b, c] = (prev || 'v0.0.0').slice(1).split('.').map(Number);
+  return bump === 'minor' ? `v${a}.${b + 1}.0` : `v${a}.${b}.${c + 1}`;
+}
+
+async function ciPassed(sha) {
+  const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/runs?head_sha=${sha}&event=push&per_page=50`, {
+    headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/vnd.github+json' },
+  });
+  if (!r.ok) return `couldn't read CI (HTTP ${r.status})`;
+  const runs = (await r.json()).workflow_runs.filter((w) => w.name === 'CI');
+  if (!runs.length) return 'CI has not run on it yet';
+  const last = runs.sort((x, y) => Date.parse(y.created_at) - Date.parse(x.created_at))[0];
+  if (last.status !== 'completed') return 'CI is still running on it';
+  return last.conclusion === 'success' ? '' : `CI ${last.conclusion} on it`;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const head = git('rev-parse', 'HEAD');
+  const prev = newestRelease(git('tag', '-l', 'v*').split('\n'));
+  const changes = prev ? git('rev-list', '--count', `${prev}..HEAD`) : git('rev-list', '--count', 'HEAD');
+  const manual = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+  const skip = (why) => { say(`No release: ${why}.`); out({ tag: '', prev, count: changes }); process.exit(0); };
+  if (Number(changes) === 0) skip(`nothing changed since ${prev}`);
+  const ageDays = prev ? (Date.now() / 1000 - Number(git('log', '-1', '--format=%ct', prev))) / 86400 : Infinity;
+  const every = Number(env.RELEASE_EVERY_DAYS || 7);
+  if (!manual && ageDays < every) skip(`${prev} is ${ageDays.toFixed(1)} days old (a release goes out every ${every} days; "Run workflow" ships now)`);
+  const ci = await ciPassed(head);
+  if (ci) skip(`integration ${head.slice(0, 7)}: ${ci} (tried again tomorrow)`);
+  const tag = nextVersion(prev, env.BUMP === 'minor' ? 'minor' : 'patch');
+  say(`Releasing ${tag}: ${changes} change(s) since ${prev || 'the start'}, CI green on ${head.slice(0, 7)}.`);
+  out({ tag, prev, count: changes });
+}
