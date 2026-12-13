@@ -96,7 +96,7 @@ import { join } from 'node:path';
 import { withMeta } from './profiles';
 import type { PageRow } from '../../../shared/catalog/plan';
 import { ATTRIBUTION, CATEGORIES, serviceById, type ServiceId } from '../../../shared/catalog/services';
-import { SeerrClient, type SeerrMediaInfo, type SeerrPage, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError } from '../upstream/seerr';
+import { SeerrClient, type SeerrMediaInfo, type SeerrPage, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError, type SeerrRequest } from '../upstream/seerr';
 import { StateDb } from '../state';
 import { HttpError } from '../errors';
 import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from '../playback/headstore';
@@ -1391,7 +1391,13 @@ export class LiveCatalog {
     const idx = await this.tmdbIndex().catch(() => null);
     // a film the library holds is not "requested" any more, whatever Seerr still says (live, 12 Dec: Casablanca, Clayface and Shoplifters,
     // in Ready to play and partly watched, were still in this row); a show stays while a season of it is still on its way
-    const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5 && !(q.media.mediaType !== 'tv' && idx?.lib(`movie:${q.media.tmdbId}`)));
+    // a film you already played after asking for it arrived: it is in Continue Watching, not on its way (live, 12 Dec after PR 247: 9 of
+    // 13 were films started and then cleared from the library, The Odyssey, Clayface, Casablanca ...); asked again later = requested again
+    const arrived = (q: SeerrRequest): boolean => {
+      const row = this.progress.ledger.get(s.userId, `movie:tmdb:${q.media!.tmdbId}`);
+      return !!row && (row.played || row.positionSec > 0) && row.updatedAt >= (Date.parse(q.createdAt ?? '') || 0);
+    };
+    const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5 && !(q.media.mediaType !== 'tv' && (idx?.lib(`movie:${q.media.tmdbId}`) || arrived(q))));
     const titles = await Promise.all(
       open.map(async (q) => {
         const kind = q.media!.mediaType === 'tv' ? 'tv' : 'movie';
