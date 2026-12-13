@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { ReleaseLedger, itemKeyOf, ledgerConfigFromEnv } from '../../server/src/pipeline/release-ledger';
 import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv, type ArrRelease } from '../../server/src/pipeline/release-prefilter';
+import { IMPORT_REPAIR_SINCE } from '../../server/src/usenet/rar-set';
 import { checkArrRequest } from '../contract/arr-spec';
 
 const D = 86_400_000;
@@ -12,6 +13,19 @@ const mk = (now: () => number = Date.now, audit: string[] = []) => {
 };
 
 describe('ReleaseLedger', () => {
+  it('a failed import from before the misnamed-RAR repair existed is no evidence: not marked, and old rows are forgotten (13 Dec 2026)', () => {
+    const before = IMPORT_REPAIR_SINCE - 3_600_000;
+    const now = () => IMPORT_REPAIR_SINCE + 3_600_000;
+    const rows = new Map<string, string>([['b|radarr|tmdb:31655|the.terror.1963.1080p.bluray.x264-kaka|movie', JSON.stringify({ app: 'radarr', scope: 'tmdb:31655', item: 'movie', title: 'The.Terror.1963.1080p.BluRay.x264-KaKa', group: 'kaka', at: before, src: 'history' })]]);
+    const store = { load: () => [...rows].map(([key, value]) => ({ key, value, at: before })), save: (k: string, v: string) => void rows.set(k, v), remove: (k: string) => void rows.delete(k) };
+    const l = new ReleaseLedger(ledgerConfigFromEnv({}), store, now);
+    expect(l.isBad('radarr', 'tmdb:31655', 'The.Terror.1963.1080p.BluRay.x264-KaKa')).toBe(false);
+    expect(rows.size).toBe(0);
+    l.ingestHistory('radarr', 'tmdb:31655', [{ eventType: 'downloadFailed', sourceTitle: 'The.Terror.1963.1080p.BluRay.x264-KaKa', date: new Date(before).toISOString() }], () => 'movie');
+    expect(l.isBad('radarr', 'tmdb:31655', 'The.Terror.1963.1080p.BluRay.x264-KaKa')).toBe(false);
+    l.ingestHistory('radarr', 'tmdb:31655', [{ eventType: 'downloadFailed', sourceTitle: 'The.Terror.1963.1080p.BluRay.x264-KaKa', date: new Date(now()).toISOString() }], () => 'movie');
+    expect(l.isBad('radarr', 'tmdb:31655', 'The.Terror.1963.1080p.BluRay.x264-KaKa')).toBe(true);
+  });
   it('good per item, persisted; a failure removes it; bad entries expire after 10 days', () => {
     let t = Date.now();
     const audit: string[] = [];

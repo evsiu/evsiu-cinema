@@ -234,6 +234,51 @@ describe('ReleaseTriage.select against the fake provider', () => {
     w.freshFetch = undefined;
   });
 
+  it('a split RAR set with its first volume under another name: handed over renamed, so the set imports as one archive (The Terror, KaKa)', async () => {
+    // 13 Dec 2026: kaka-theterror1080p.r00..r05 and no kaka-theterror1080p.rar; the first volume was listed as The.Terror...part01.rar
+    const files = [{ name: 'The.Terror.S01E01.1080p.BluRay.x264-KaKa.part01.rar', segments: 4 }, ...Array.from({ length: 6 }, (_, i) => ({ name: `kaka-theterror1080p.r${String(i).padStart(2, '0')}`, segments: 4 })), { name: 'kaka-theterror1080p.vol0+1.par2', segments: 1, par2: true }];
+    const good = w.add(103, { title: 'Avatar.S01E03.1080p.BluRay.x264-KaKa', files });
+    const { triage } = build();
+    const pcfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const pf = new ReleasePrefilter(pcfg, { fetchImpl: w.fetchImpl, memory: new DeadReleaseMemory(pcfg), triage, localNzb: { urlFor: async () => null, freshUrlFor: (sig) => `http://bff:8473/api/hooks/nzb-fresh/${sig}.nzb?token=t` } });
+    w.freshFetch = async (url) => triage.freshNzb(/nzb-fresh\/([0-9a-f]+)\.nzb/.exec(url)![1]!);
+    const out = await pf.searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed' });
+    expect(w.handoffs).toEqual([good.guid]);
+    const names = parseNzb(w.handedXml[0]!).files.map((f) => f.name);
+    expect(names).toContain('kaka-theterror1080p.rar');
+    expect(names.some((n) => /part01\.rar$/.test(n))).toBe(false);
+    expect(triage.counters.rarRenamed).toBe(1);
+    w.freshFetch = undefined;
+  });
+
+  it('a copy grabbed on a cached verdict (no NZB held) is still fetched, repaired and handed over (The Terror, 10:17 UTC 13 Dec)', async () => {
+    const files = [{ name: 'The.Terror.1963.1080p.BluRay.x264-KaKa.part01.rar', segments: 4 }, ...Array.from({ length: 6 }, (_, i) => ({ name: `kaka-theterror1080p.r${String(i).padStart(2, '0')}`, segments: 4 }))];
+    const good = w.add(103, { title: 'Avatar.S01E03.1080p.BluRay.x264-KaKa', files });
+    const { triage } = build();
+    const pcfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const pf = new ReleasePrefilter(pcfg, { fetchImpl: w.fetchImpl, memory: new DeadReleaseMemory(pcfg), triage, localNzb: { urlFor: async () => null, freshUrlFor: (sig) => `http://bff:8473/api/hooks/nzb-fresh/${sig}.nzb?token=t` } });
+    w.freshFetch = async (url) => triage.freshNzb(/nzb-fresh\/([0-9a-f]+)\.nzb/.exec(url)![1]!);
+    const c = { sig: triageSig({ guid: good.guid }), guid: good.guid, indexerId: 1, title: good.title, rank: 0, downloadUrl: good.dl, source: 'arr' as const };
+    expect(triage.freshNzb(c.sig)).toBeUndefined();
+    expect(await pf.grabCandidate(REQ, c as never, Date.now())).toBe('ok');
+    expect(w.handoffs).toEqual([good.guid]);
+    expect(parseNzb(w.handedXml[0]!).files.map((f) => f.name)).toContain('kaka-theterror1080p.rar');
+    w.freshFetch = undefined;
+  });
+
+  it('an archive set whose first volume has no RAR signature is dead, every article present or not (Burning, playHD)', async () => {
+    const files = Array.from({ length: 5 }, (_, i) => ({ name: `Burning.2018.1080p.BluRay-playHD.part0${i + 1}.rar`, segments: 4 }));
+    w.add(103, { title: 'Avatar.S01E03.1080p.BluRay-playHD', files, junkVolumes: (n) => /part01/.test(n) });
+    const ok = w.add(103, { title: 'Avatar.S01E03.1080p.BluRay-GOOD', files: files.map((f) => ({ ...f, name: f.name.replace('playHD', 'GOOD') })) });
+    const { pf, triage } = build();
+    const out = await pf.searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed' });
+    expect(w.grabbed.map((g) => g.guid)).toEqual([ok.guid]);
+    expect(triage.counters.sigBad).toBe(1);
+    expect(triage.counters.sigChecks).toBeGreaterThanOrEqual(2);
+  });
+
   it('all releases dead: nothing is grabbed, the caller falls back (no ladder here)', async () => {
     for (const n of [1, 2]) w.add(103, { title: `Avatar.S01E03.gone${n}-G${n}`, allDead: true });
     const { pf } = build();

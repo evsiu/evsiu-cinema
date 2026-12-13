@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 import { Focusable, FocusSection, doesFocusableExist, setFocus, useBackHandler } from '../nav/spatial';
 import { Icon } from './Icon';
 import { closeLayer, useLayer, type LayerState } from './subtileStore';
-import { liftedRect, placeStack, type Placement } from './subtilePlace';
+import { liftedRect, placeNear, placeStack, type Placement } from './subtilePlace';
 import { useSubtileEnv } from './useSubtiles';
 import { GooeyFan } from '../fx/Libs';
 import type { SubtileItem } from './subtileRegistry';
@@ -76,7 +76,9 @@ function Open({ layer }: { layer: LayerState }) {
     setSpot(vis);
     // the stack is placed from the tile's rectangle brought inside the safe band (a tile half off screen on a rail)
     const anchor = sheet ? vis : liftedRect(vis, vp, safeX, safeY);
-    setPl(placeStack(anchor, size, vp, { safeX, forceSheet: sheet }));
+    // opened from the "..." button or a right-click: right next to that; a D-pad hold: beside the tile
+    const near = layer.near;
+    setPl(near && !sheet ? placeNear(near, size, vp, { safeX, safeY, tile: vis }) : placeStack(anchor, size, vp, { safeX, forceSheet: sheet }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

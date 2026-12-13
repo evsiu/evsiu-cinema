@@ -79,6 +79,7 @@ import { HedgedSearch, hedgeConfigFromEnv, type Hit } from './pipeline/hedged-se
 import type { PrefilterRequest } from './pipeline/release-prefilter';
 import { GapBook, binsearchLookup, type GapRecord, type ProbeAnswer } from './catalog/gaps';
 import { hookTokenOk } from './arr/arr-events';
+import { forwardSab, sabProxyConfigFromEnv } from './pipeline/sab-proxy';
 import { LocalNzb, localNzbConfigFromEnv, safeReleaseName } from './pipeline/local-nzb';
 import { ResolveAhead, resolveConfigFromEnv } from './pipeline/resolve-ahead';
 import { ReleaseRanker, rankConfigFromEnv, hardcodedSubs } from './pipeline/release-rank';
@@ -111,6 +112,8 @@ import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-mo
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { streamPiece } from './playback/piecestream';
+/** how long a play's first piece waits for the player's own init (the player cannot show the piece before its init anyway, so the wait costs nothing) before it takes the buffered path */
+const PIECE_INIT_WAIT_MS = Number(process.env.PIECE_INIT_WAIT_MS ?? 15000);
 import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
 import { SubWindows } from './playback/subwindow';
@@ -517,7 +520,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // per-profile (else per-IP) budget for every API call
   app.addHook('onRequest', async (req, reply) => {
     // (media: stream proxy and preview clips — a <video> makes many Range requests per play)
-    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/avatar-art/') || req.url.startsWith('/api/stream/') || req.url.startsWith('/api/livehls/') || /^\/api\/preview\/[^/]+\/[^/?]+(\?|$)/.test(req.url)) return;
+    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/hooks/sab/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/avatar-art/') || req.url.startsWith('/api/stream/') || req.url.startsWith('/api/livehls/') || /^\/api\/preview\/[^/]+\/[^/?]+(\?|$)/.test(req.url)) return;
     const sid = req.headers[SESSION_HEADER] as string | undefined;
     const who = (sid && catalog.sessions.get(sid)?.userId) || `ip:${ip(req)}`;
     const wait = limiter.take('api', who) || (req.method === 'POST' && req.url.startsWith(API.request) ? limiter.take('request', who) : 0) || (req.method === 'POST' && req.url.startsWith(API.prewarm) ? limiter.take('prewarm', who) : 0) || (req.method === 'POST' && req.url.startsWith('/api/play/') ? limiter.take('play', who) : 0);
@@ -1425,6 +1428,33 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         });
       }
     }
+    // NZB repair for every arr grab (sab-proxy.ts): the arrs' SABnzbd download client points here (URL base /api/hooks/sab) instead of at
+    // AltMount; each call is forwarded as it came and AltMount checks its own key. An uploaded NZB with a misnamed first RAR volume is
+    // repaired on the way (13 Dec 2026: Radarr's own grabs of The Terror's KaKa copy kept failing)
+    {
+      const sab = sabProxyConfigFromEnv();
+      if (sab.enabled) {
+        void app.register(async (a) => {
+          a.addContentTypeParser('multipart/form-data', { parseAs: 'buffer', bodyLimit: 64 * 1024 * 1024 }, (_req, body, done) => done(null, body));
+          a.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'buffer', bodyLimit: 1024 * 1024 }, (_req, body, done) => done(null, body));
+          a.route({
+            method: ['GET', 'POST'],
+            url: '/api/hooks/sab/api',
+            handler: async (req, reply) => {
+              const q = req.url.includes('?') ? req.url.slice(req.url.indexOf('?') + 1) : '';
+              try {
+                const r = await forwardSab(sab, fetchImpl, { method: req.method, query: q, contentType: req.headers['content-type'], body: Buffer.isBuffer(req.body) ? req.body : undefined });
+                if (r.renamed?.length) cat.state.audit.add({ actor: 'sab-proxy', actorName: 'NZB repair', action: 'sab-proxy.repaired', target: r.renamed[0]!.slice(0, 140), ok: true, detail: { renamed: r.renamed } });
+                return reply.code(r.status).header('content-type', r.contentType).send(r.body);
+              } catch (e) {
+                app.log.warn({ err: String(e).slice(0, 200) }, 'sab proxy: AltMount unreachable');
+                return reply.code(502).send({ status: false, error: 'download client unreachable' });
+              }
+            },
+          });
+        });
+      }
+    }
     // fallback ladder (search-ladder.ts, SEARCH_LADDER=off): alternate titles, year +/-1, soft-rejected, season pack, anime; honest not-found at ~30 s
     const ladder = new SearchLadder(ladderConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge });
     cat.prefilter.attach({ ladder });
@@ -2001,22 +2031,29 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       av.kind = 'fmp4';
       const initUrl = url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4');
       av.initUrl = initUrl;
+      const known = () => !!av.edits && (!pt.multi || !!pt.multi.audioIds);
       const learn = (init: Buffer) => {
         av.edits = trackEdits(init) ?? undefined;
         if (pt.multi) pt.multi.audioIds = audioIdsOfInit(init) ?? undefined;
+        if (known()) for (const f of av.onLearn?.splice(0) ?? []) f();
       };
       let out: Buffer | null = null;
       let raw0: Buffer | null = null;
       if (piece[1] !== '-1') {
-        if (!av.edits || (pt.multi && !pt.multi.audioIds)) {
-          const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
-          if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
-        }
+        // The first piece of a play arrives beside the player's own init request. Never ask Jellyfin for the init a second
+        // time while that one is still being made: on a cold title the two -1 requests plus the piece raced in Jellyfin and
+        // the player's init never came back (13 Dec 04:24Z, Wildwood: stalled 17 s, fine on the retry). Wait a moment for the
+        // player's init to teach us the layout; if it doesn't, take the buffered path, which asks for the init only after
+        // the whole piece is here (the order that always worked).
+        if (!known()) await new Promise<void>((res) => {
+          const t = setTimeout(res, PIECE_INIT_WAIT_MS);
+          (av.onLearn ??= []).push(() => (clearTimeout(t), res()));
+        });
         // Send the piece as it arrives (fmp4.ts FragmentRewriter): a 4K piece is 20-60 MB and the player can start on its
         // first frames long before the last byte is here. Anything not understood before the first byte goes out takes the
         // buffered path below; a piece that turns odd half-way is cut, and this play's later pieces go buffered.
         const opts = pt.multi ? (pt.multi.audioIds ? { audioIds: pt.multi.audioIds } : null) : { shift: av.edits ? alignToVideo(av.edits) : new Map<number, number>() };
-        if (opts && !av.noStream && upstream.body && process.env.STREAM_PIECES !== 'off') {
+        if (known() && opts && !av.noStream && upstream.body && process.env.STREAM_PIECES !== 'off') {
           const streamed = await streamPiece(upstream, opts);
           if (streamed.body) {
             const body = streamed.body;
@@ -2046,6 +2083,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         const base = pt.multi ? stripAudioInit(raw) : raw;
         out = base && (av.edits ? dropEdits(base) : base);
       } else {
+        if (!known()) {
+          const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
+          if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
+        }
         if (pt.multi) out = pt.multi.audioIds ? stripAudioSegment(raw, pt.multi.audioIds) : null;
         else {
           const shifts = av.edits ? alignToVideo(av.edits) : new Map<number, number>();

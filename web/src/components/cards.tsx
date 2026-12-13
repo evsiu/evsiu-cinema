@@ -237,7 +237,8 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
           onClick={(e) => {
             e.stopPropagation();
             const card = e.currentTarget.closest<HTMLElement>('[data-hold]');
-            if (card && !openFor(card, 'menu')) shakeTile(card);
+            const r = e.currentTarget.getBoundingClientRect();
+            if (card && !openFor(card, 'menu', { l: r.left, t: r.top, w: r.width, h: r.height })) shakeTile(card);
           }}
           onPointerDown={(e) => e.stopPropagation()}
         >

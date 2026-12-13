@@ -404,6 +404,35 @@ describe('C · alive-then-failed twice is final', () => {
     expect(arrFake.blocklist).toHaveLength(1);
     expect(store.get('v|nzbgeek|show.s01e11.alive')?.unimportable).toBe(true);
   });
+  it('an unimportable verdict from before the app could repair the copy gets one more chance: un-blocklisted once, no probe, no search', async () => {
+    let now = Date.parse('2026-12-13T09:00:00Z');
+    const arrFake = new FakeArr(() => now);
+    arrFake.movies.set(5, { id: 5, tmdbId: 31655, monitored: true, hasFile: false });
+    let probes = 0;
+    let searches = 0;
+    const audits: { action: string }[] = [];
+    const store = new MemoryRetryStore();
+    store.put('v|nzbgeek|the.terror.1963.1080p.bluray.x264-kaka', { n: 0, at: now - 3 * 3_600_000, final: true, unimportable: true, verdict: 'alive', aliveTotal: 2, until: Number.MAX_SAFE_INTEGER, reason: 'verified-alive-but-unimportable' });
+    const a = new BlocklistAuditor({ ...blocklistRetryConfigFromEnv({}), maxAlive: 99 }, {
+      instances: [{ name: 'radarr', kind: 'radarr', e: { url: 'http://r', apiKey: 'k' } }], store, fetchImpl: arrFake.fetch, now: () => now, prober: { probe: async () => (probes++, alive) }, notes: new MemoryHealNotes(),
+      research: { movie: async () => (searches++, 'searched'), episodes: async () => (searches++, 'searched') }, audit: { add: (e) => audits.push(e) }, budget: new SharedIndexerBudget({ now: () => now }),
+    });
+    const list = (id: number) => arrFake.blocklist.push({ id, sourceTitle: 'The.Terror.1963.1080p.BluRay.x264-KaKa', indexer: 'nzbgeek', message: 'fast-fail segment check failed', date: new Date(now - 3 * 3_600_000).toISOString(), movieId: 5 } as never);
+    list(163);
+    await a.sweep();
+    expect(arrFake.blocklist).toHaveLength(0);
+    expect(probes).toBe(0);
+    expect(searches).toBe(0);
+    expect(audits.map((x) => x.action)).toContain('blocklist.repair-retry');
+    // it fails again after the repair: straight back to unimportable, never another chance
+    now += 3_600_000;
+    list(164);
+    await a.sweep();
+    await a.sweep();
+    expect(arrFake.blocklist).toHaveLength(1);
+    expect(probes).toBe(0);
+    expect(store.get('v|nzbgeek|the.terror.1963.1080p.bluray.x264-kaka')).toMatchObject({ unimportable: true, gen: 4 });
+  });
   it('the audit search fallback is paid from the shared budget; spent → deferred, nothing fired', async () => {
     const now = Date.parse('2026-11-02T08:00:00Z');
     const arrFake = new FakeArr(() => now);

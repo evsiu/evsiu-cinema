@@ -3,7 +3,7 @@
 // triage (NNTP STAT against a fake provider) and the fallback ladder against a fake Radarr / Sonarr / Prowlarr.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/pipeline/hedged-search';
-import { DeadReleaseMemory, LQ_SKIPPED_RUNG, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFromEnv, type PrefilterOutcome, type PrefilterRequest } from '../../server/src/pipeline/release-prefilter';
+import { COPIES_BROKEN_RUNG, DeadReleaseMemory, LQ_SKIPPED_RUNG, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFromEnv, type PrefilterOutcome, type PrefilterRequest } from '../../server/src/pipeline/release-prefilter';
 import { NotFoundBook, SearchLadder, ladderConfigFromEnv } from '../../server/src/pipeline/search-ladder';
 import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
 import { PROWLARR, RADARR, SONARR, World, type ReleaseSpec } from '../pipeline/world';
@@ -40,7 +40,7 @@ const rarSet = (base: string, mixed: boolean) => [
   ...Array.from({ length: 6 }, (_, i) => ({ name: `${base}.part${mixed ? String(i + 10).padStart(3, '0') : String(i + 10)}.rar`, segments: 3 })),
 ];
 
-interface Row { name: string; req: PrefilterRequest; item: number; rels: (ReleaseSpec & { want?: true })[]; expect: 'grab' | 'none'; takenDown?: boolean; lqSkipped?: boolean }
+interface Row { name: string; req: PrefilterRequest; item: number; rels: (ReleaseSpec & { want?: true })[]; expect: 'grab' | 'none'; takenDown?: boolean; lqSkipped?: boolean; broken?: boolean }
 const F = (name: string, rels: Row['rels'], expectGrab: 'grab' | 'none', extra: Partial<Row> = {}): Row => ({ name, req: FILM, item: 55, rels, expect: expectGrab, ...extra });
 const E = (name: string, rels: Row['rels'], expectGrab: 'grab' | 'none', extra: Partial<Row> = {}): Row => ({ name, req: EP, item: 103, rels, expect: expectGrab, ...extra });
 
@@ -58,6 +58,9 @@ const ROWS: Row[] = [
   F('nothing on the indexers: plain not-found', [], 'none', { takenDown: false }),
   F('only a mixed-width RAR set (complete): grabbed as last resort', [{ title: 'Old.Film.1952.1080p.BluRay-OBF', files: rarSet('obf', true), want: true }], 'grab'),
   F('mixed-width RAR set beside a clean copy: the clean one', [{ title: 'Old.Film.1952.1080p.BluRay-OBF', files: rarSet('obf', true) }, { title: 'Old.Film.1952.1080p.BluRay-CLEAN', files: rarSet('cln', false), want: true }], 'grab'),
+  F('only a split RAR set whose first volume is misnamed (KaKa shape): grabbed', [{ title: 'Old.Film.1952.1080p.BluRay-KaKa', files: [{ name: 'Old.Film.1952.1080p.BluRay-KaKa.part01.rar', segments: 3 }, ...Array.from({ length: 5 }, (_, i) => ({ name: `kaka-oldfilm.r0${i}`, segments: 3 }))], want: true }], 'grab'),
+  F('a RAR set whose first volume is junk is skipped; the next copy is', [{ title: 'Old.Film.1952.2160p.BluRay-JUNK', files: rarSet('junk', false), junkVolumes: (n) => /part01\./.test(n) }, { title: 'Old.Film.1952.1080p.BluRay-OK', want: true }], 'grab'),
+  F('the only copy has a junk first volume: nothing grabbed', [{ title: 'Old.Film.1952.1080p.BluRay-JUNK', files: rarSet('junk', false), junkVolumes: (n) => /part01\./.test(n) }], 'none', { takenDown: false, broken: true }),
   F('an executable payload is never grabbed; the next copy is', [{ title: 'Old.Film.1952.2160p.WEB-DL-EXE', files: [{ name: 'Old.Film.exe', segments: 3 }] }, { title: 'Old.Film.1952.1080p.WEB-DL-OK', want: true }], 'grab'),
   F('a copy with articles missing mid-file is skipped', [{ title: 'Old.Film.1952.2160p.WEB-DL-HOLE', killed: (_n, i) => i === 4 }, { title: 'Old.Film.1952.2160p.WEB-DL-OK', want: true }], 'grab'),
   F('an indexer that refuses the NZB (429): the next copy', [{ title: 'Old.Film.1952.2160p.WEB-DL-429', nzbStatus: 429, indexerId: 2, indexer: 'Usenet-Crawler' }, { title: 'Old.Film.1952.1080p.WEB-DL-OK', want: true }], 'grab'),
@@ -94,6 +97,7 @@ describe('fetch stress matrix', () => {
         const rungs = [...(out.rungs ?? []), ...notes.flat()];
         if (r.takenDown !== undefined) expect(rungs.includes(TAKEN_DOWN_RUNG), JSON.stringify(rungs)).toBe(r.takenDown);
         if (r.lqSkipped) expect(rungs).toContain(LQ_SKIPPED_RUNG);
+        if (r.broken) expect(rungs).toContain(COPIES_BROKEN_RUNG);
       }
     });
   }
