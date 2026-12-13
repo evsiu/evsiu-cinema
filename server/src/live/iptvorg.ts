@@ -6,7 +6,7 @@
 //          channel, skip streams that need a custom user-agent or referrer (Jellyfin's M3U tuner can't send them),
 //          probe each playlist (dead links are the norm) and publish only the ones that answered.
 //   guide: optional IPTV_EPG_URL (XMLTV, e.g. your own ghcr.io/iptv-org/epg container); channels carry tvg-id so it matches.
-import { hevcOfMaster, rankStreams } from './streamrank';
+import { hevcOfMaster, rankStreams, topHeightOfMaster } from './streamrank';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,7 +18,7 @@ let logoSharp: Promise<LogoSharp | null> | undefined;
 /** sharp, loaded on first use (the BFF already depends on it for artwork); null if its native binary is missing */
 const loadLogoSharp = (): Promise<LogoSharp | null> => (logoSharp ??= import('sharp').then((m) => (m.default ?? m) as unknown as LogoSharp).catch(() => null));
 import { LiveHistory } from './livestart';
-import { fetchPluto, fetchXumo, mergePluto, mergeRows, plutoUrl, plutoXmltv, SAMSUNG_INDEX, samsungRows, type SamsungIndex } from './pluto';
+import { fetchPluto, fetchXumo, mergePluto, xumoXmltv, mergeRows, plutoUrl, plutoXmltv, SAMSUNG_INDEX, samsungRows, type SamsungIndex } from './pluto';
 import { isPrivateHost } from './livehls';
 
 export interface IptvConfig {
@@ -40,6 +40,9 @@ export interface IptvConfig {
   pluto: boolean;
   refreshHours: number;
   probe: boolean;
+  /** which re-streams stay in the lineup: 'espn' (default: ESPN's channels + the pinned live CNN) or 'all' (IPTV_RESTREAMS=all). Every one
+   * of them plays only through the VPN (vpnOnly + the play gate), and Jellyfin reaches them only through /iptv/rs (jellyfinPlaylist) */
+  restreams?: 'espn' | 'all';
 }
 
 const FREE_TV = 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8';
@@ -141,6 +144,7 @@ export function iptvConfigFromEnv(env: NodeJS.ProcessEnv, port: number): IptvCon
     pluto: !/^(off|0|none|no)$/i.test(env.IPTV_PLUTO ?? ''),
     refreshHours: Math.max(1, Number(env.IPTV_REFRESH_HOURS ?? 24)),
     probe: env.IPTV_PROBE !== 'off',
+    restreams: /^all$/i.test((env.IPTV_RESTREAMS ?? '').trim()) ? 'all' : 'espn',
   };
 }
 
@@ -437,7 +441,7 @@ export class IptvOrg {
       read: () => { try { return readFileSync(join(dir, 'live-history.json'), 'utf8'); } catch { return undefined; } },
       write: (t) => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'live-history.json'), t); },
     });
-    try { for (const [k, v] of JSON.parse(readFileSync(join(dir, 'hevc.json'), 'utf8')) as [string, { hevc: boolean; at: number }][]) this.hevcSeen.set(k, v); } catch { /* none yet */ }
+    try { for (const [k, v] of JSON.parse(readFileSync(join(dir, 'hevc.json'), 'utf8')) as [string, { hevc: boolean; at: number; top?: number }][]) this.hevcSeen.set(k, v); } catch { /* none yet */ }
     this.st = { enabled: cfg.enabled, channels: 0, candidates: 0, epg: cfg.epgUrls.length > 0, countries: cfg.countries };
     try { for (const [k, v] of JSON.parse(readFileSync(join(dir, 'rank2.json'), 'utf8')) as [string, { score: number; at: number }][]) this.rankCache.set(k, v); } catch { /* none yet */ }
     try { this.hostHdrs = new Map(JSON.parse(readFileSync(join(dir, 'headers.json'), 'utf8')) as [string, { ua?: string; referer?: string }][]); } catch { /* none yet */ }
@@ -467,6 +471,13 @@ export class IptvOrg {
   key(): string { return createHash('sha256').update('iptv:').update(this.secret).digest('hex').slice(0, 24); }
   allows(k: unknown): boolean { return typeof k === 'string' && k === this.key(); }
   playlist(): string { return this.m3u; }
+  /**
+   * the playlist as Jellyfin gets it: every re-stream address is swapped for `wrap(url)` (our /iptv/rs route), so a play or recording that
+   * Jellyfin starts on its own is fetched by this server through the VPN and refused while the VPN is down, never from the home address
+   */
+  jellyfinPlaylist(wrap: (url: string) => string): string {
+    return this.m3u.replace(/^(https?:\/\/\S+)$/gm, (u) => (isRestream(u) ? wrap(u) : u));
+  }
   /** channel name → category, read from the published playlist (Jellyfin doesn't pass the M3U group on) */
   groupOf(name: string): string | undefined {
     if (this.groups?.src !== this.m3u) {
@@ -488,15 +499,37 @@ export class IptvOrg {
         const k = m?.[1]?.trim().toLowerCase();
         if (k && /^https?:\/\//.test(u) && !map.has(k)) map.set(k, u);
       }
-      this.urls = { src: this.m3u, map };
+      // Jellyfin reads a leading number in a channel's name as its channel number and drops it from the name ("21 Jump Street" is listed
+      // as "Jump Street", "60 Days In by A&E" as "Days In by A&E"; 12 channels on 13 Dec 2026), so those names are found by the rest too.
+      // A shortened name two channels share stays unmatched.
+      const alias = new Map<string, string | null>();
+      for (const k of map.keys()) {
+        const short = k.replace(/^\d[\d./:-]*\s+/, '');
+        if (short === k || !short || map.has(short)) continue;
+        alias.set(short, alias.has(short) ? null : k);
+      }
+      this.urls = { src: this.m3u, map, alias };
     }
-    const k = name.trim().toLowerCase();
+    const k = this.keyOf(name);
     if ((this.bad.get(k) ?? 0) > Date.now()) return undefined;
     const first = this.urls.map.get(k);
     // the channel check saw the first stream blank or dead and another of the channel's streams playing: that one leads
-    const w = first ? this.preferUrl?.(name) : undefined;
+    const w = first ? this.preferUrl?.(this.nameOf(k)) : undefined;
     return w && w !== first && this.altMap.get(k)?.includes(w) ? w : first;
   }
+  /** the lineup's key (lower case) for a channel name as Jellyfin lists it (see the alias note in urlFor) */
+  private keyOf(name: string): string {
+    const k = name.trim().toLowerCase();
+    if (this.urls?.src !== this.m3u) this.urlFor('');
+    return this.urls!.map.has(k) ? k : (this.urls!.alias.get(k) ?? k);
+  }
+  /** the channel's name as the lineup (and the channel check) spell it */
+  private nameOf(key: string): string {
+    const m = new RegExp(`^#EXTINF[^,\\n]*,(.*)$`, 'gm');
+    if (this.names?.src !== this.m3u) this.names = { src: this.m3u, map: new Map([...this.m3u.matchAll(m)].map((x) => [x[1]!.trim().toLowerCase(), x[1]!.trim()])) };
+    return this.names.map.get(key) ?? key;
+  }
+  private names?: { src: string; map: Map<string, string> };
   /** set by the channel check (server/src/live/channelcheck.ts): the stream it last saw playing, when that is not the first one */
   preferUrl?: (name: string) => string | undefined;
   /** the channel check retired this channel (dead for a week): leave it out of the lineup */
@@ -520,7 +553,7 @@ export class IptvOrg {
   /** the fetch the relay uses for third-party hosts (VPN egress + each host's required headers) */
   streamFetch(): Fetch { return this.hf; }
   /** the relay couldn't read this channel's playlist: use Jellyfin for it for a few minutes */
-  private hevcSeen = new Map<string, { hevc: boolean; at: number }>();
+  private hevcSeen = new Map<string, { hevc: boolean; at: number; /** tallest rendition; absent in entries saved by an older build */ top?: number }>();
   /** is this stream HEVC-only? (master playlist CODECS, cached 6 h, kept across restarts) */
   async isHevc(url: string): Promise<boolean> {
     const hit = this.hevcSeen.get(url);
@@ -529,7 +562,7 @@ export class IptvOrg {
     // fetch the same playlist a moment later (one origin round trip, 150-1500 ms on a first tune-in)
     const m = await this.fetchMaster(url);
     const hevc = m ? hevcOfMaster(m.text, m.url) : false;
-    this.hevcSeen.set(url, { hevc, at: Date.now() });
+    this.hevcSeen.set(url, { hevc, at: Date.now(), top: m ? topHeightOfMaster(m.text, m.url) : 0 });
     if (this.hevcSeen.size > 3000) this.hevcSeen.delete(this.hevcSeen.keys().next().value as string);
     this.hevcDirty = true;
     return hevc;
@@ -588,14 +621,35 @@ export class IptvOrg {
     }
     return undefined;
   }
-  markBad(name: string, ms = 5 * 60_000): void { this.bad.set(name.trim().toLowerCase(), Date.now() + ms); }
-  private urls?: { src: string; map: Map<string, string> };
+  /**
+   * the channel's 4K stream: an HEVC-only source whose tallest rendition is 2160p or more (Bloomberg TV and Love Nature carry one beside
+   * their 1080p H.264 feed). Only for a device whose player decodes HEVC in MPEG-TS HLS at 4K (the Fire TV / Android TV app, catalog.ts);
+   * undefined when there is none or its codec check doesn't answer inside `budgetMs`.
+   */
+  async uhdUrlFor(name: string, budgetMs = 900): Promise<string | undefined> {
+    const first = this.urlFor(name);
+    const cands = [first, ...this.altsFor(name)].filter((u, i, a): u is string => !!u && a.indexOf(u) === i && !this.history.failedRecently(u));
+    for (const u of cands) {
+      const hit = this.hevcSeen.get(u);
+      if (hit && Date.now() - hit.at < 6 * 3600_000 && hit.top !== undefined) {
+        if (hit.hevc && hit.top >= 2160) return u;
+        continue;
+      }
+      // an entry saved by an older build has no height: check it again
+      if (hit && hit.top === undefined) this.hevcSeen.delete(u);
+      const hevc = await Promise.race([this.isHevc(u), new Promise<undefined>((res) => setTimeout(() => res(undefined), budgetMs).unref())]);
+      if (hevc && (this.hevcSeen.get(u)?.top ?? 0) >= 2160) return u;
+    }
+    return undefined;
+  }
+  markBad(name: string, ms = 5 * 60_000): void { this.bad.set(this.keyOf(name), Date.now() + ms); }
+  private urls?: { src: string; map: Map<string, string>; alias: Map<string, string | null> };
   private altMap = new Map<string, string[]>();
   /** other live streams of the same channel, tried by the relay when the first doesn't answer */
   altsFor(name: string): string[] {
-    const k = name.trim().toLowerCase();
+    const k = this.keyOf(name);
     const alts = this.altMap.get(k) ?? [];
-    const w = this.preferUrl?.(name);
+    const w = this.preferUrl?.(this.nameOf(k));
     const first = this.urls?.map.get(k);
     // when the check promoted an alternative to lead (urlFor), the playlist's first stream takes its place among the fallbacks
     return w && first && w !== first && alts.includes(w) ? [first, ...alts.filter((u) => u !== w)] : alts;
@@ -628,6 +682,7 @@ export class IptvOrg {
       for (const u of this.cfg.epgUrls) { try { merger.add(await fetchGuide(u, this.fetchImpl)); got++; } catch (e) { this.log(`iptv: guide ${u}: ${(e as Error).message}`); } }
       // Pluto's own schedule last: a channel another feed already matched keeps that feed, Pluto's channels get Pluto's
       if (this.cfg.pluto) { try { merger.add(plutoXmltv(await fetchPluto(this.fetchImpl, 30))); got++; } catch (e) { this.log(`iptv: Pluto TV guide: ${(e as Error).message}`); } }
+      try { merger.add(await xumoXmltv(this.fetchImpl)); got++; } catch (e) { this.log(`iptv: Xumo guide: ${(e as Error).message}`); }
       if (!got) return;
       const g = merger.finish();
       if (g.matched < 20) { this.log(`iptv: guide matched only ${g.matched} channels; keeping the previous one`); return; }
@@ -804,7 +859,7 @@ export class IptvOrg {
         } catch (e) { this.log(`iptv: Xumo list: ${(e as Error).message}`); }
       }
       pool = splitChannels(mergeSameId(applyPinned(pool, this.hostHdrs)));
-      const rs = dropRestreams(pool);
+      const rs = this.cfg.restreams === 'all' ? { pool, dropped: 0, channels: 0 } : dropRestreams(pool);
       // the ones that stay (ESPN, the live CNN) play only through a VPN: vpnOnly() below, checked before every play
       pool = rs.pool;
       this.log(`iptv: ${rs.dropped} re-streams dropped, ${rs.channels} channels had nothing else`);

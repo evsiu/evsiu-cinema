@@ -218,6 +218,29 @@ describe('live relay start-up (real BFF, fake origin)', () => {
     }
   });
 
+  it('4K: the Fire TV / Android TV app on a 4K HEVC screen gets the channel\'s 4K HEVC source; a browser with the same caps gets the H.264 one', async () => {
+    const avc = 'http://best.origin.test/master.m3u8';
+    const uhd = 'http://uhd.origin.test/master.m3u8';
+    const saved = { d: catalog.liveDirect, a: catalog.liveAlts, v: catalog.liveAvc, u: catalog.liveUhd };
+    try {
+      catalog.liveDirect = () => avc;
+      catalog.liveAlts = () => [uhd];
+      catalog.liveAvc = async () => avc;
+      catalog.liveUhd = async () => uhd;
+      const upOf = (url: string) => Buffer.from(/\/livehls\/[^/]+\/([^/.]+)\./.exec(url)![1]!, 'base64url').toString();
+      const caps = { h264: true, hevc: true, uhd: true, aac: true };
+      const play = async (ua: string, c: object) => (await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: { ...H(), 'user-agent': ua }, payload: { caps: c } })).json() as PlaybackSession;
+      const tv = 'Mozilla/5.0 (Linux; Android 9; AFTKA Build/PS7633; wv) Chrome/130 Mobile Safari/537.36 evsiuCinemaTV/0.1.0';
+      expect(upOf((await play(tv, caps)).url)).toBe(uhd);
+      // same caps in a desktop browser: HEVC in MPEG-TS HLS gives sound and no picture there, so H.264
+      expect(upOf((await play('Mozilla/5.0 (Windows NT 10.0) Chrome/130 Safari/537.36', caps)).url)).toBe(avc);
+      // the app on a 1080p screen: H.264 (plays are rate-limited per session, so the other cases stay few)
+      expect(upOf((await play(tv, { h264: true, hevc: true, uhd: false, aac: true })).url)).toBe(avc);
+    } finally {
+      catalog.liveDirect = saved.d; catalog.liveAlts = saved.a; catalog.liveAvc = saved.v; catalog.liveUhd = saved.u;
+    }
+  });
+
   it('ahead warm: the neighbour of the playing channel is resolved even though something plays, within a budget of its own; the next press finds it ready', async () => {
     const { LiveHistory } = await import('../../server/src/live/livestart');
     // its own origin: 'alt' segments fetched by the earlier tests stay in the segment cache while the live window has not moved (4 s), and a cache hit never reaches the origin

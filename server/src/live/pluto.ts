@@ -231,3 +231,54 @@ export async function fetchXumo(f: Fetch, now = Date.now(), concurrency = 8): Pr
   await Promise.all(Array.from({ length: Math.min(concurrency, want.length) }, worker));
   return out;
 }
+
+/**
+ * Xumo's own guide as XMLTV (its channels had none: 13 Dec 2026). Xumo publishes the schedule per day in four blocks
+ * (`/epg/10006/<yyyymmdd>/<0-3>.json`, 50 channels a page), with the programme titles in an `assets` map. Today's blocks and tomorrow's
+ * first are read, so the guide reaches ~30 h ahead. The channel's display name is its Xumo title: the guide merger matches by name.
+ */
+export async function xumoXmltv(f: Fetch, now = Date.now(), hours = 30): Promise<string> {
+  const j = async (u: string) => {
+    const r = await f(u, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(20_000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json() as Promise<unknown>;
+  };
+  const list = ((await j(`${XUMO}/channels/list/10006.json?f=genreId&sort=hybrid&geoId=unknown`)) as { channel?: { item?: XumoChannel[] } }).channel?.item ?? [];
+  const title = new Map(list.filter((c) => c.guid?.value && c.title).map((c) => [String(c.guid!.value), c.title!.trim()]));
+  type Page = { totalChannels?: number; channels?: { channelId?: number | string; schedule?: { assetId?: string; start?: string; end?: string }[] }[]; assets?: Record<string, { title?: string; episodeTitle?: string; descriptions?: Record<string, string> }> };
+  const day = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/-/g, '');
+  const blocks = [0, 1, 2, 3].map((b) => `${day(now)}/${b}`).concat(`${day(now + 86_400_000)}/0`);
+  const until = now + hours * 3600_000;
+  const progs = new Map<string, string>();
+  const used = new Set<string>();
+  const one = async (block: string, offset: number): Promise<number> => {
+    const p = (await j(`${XUMO}/epg/10006/${block}.json?limit=50&offset=${offset}&f=asset.title&f=asset.descriptions`)) as Page;
+    for (const c of p.channels ?? []) {
+      const cid = String(c.channelId ?? '');
+      const name = title.get(cid);
+      if (!name) continue;
+      for (const s of c.schedule ?? []) {
+        const a = p.assets?.[s.assetId ?? ''];
+        const st = Date.parse(s.start ?? ''), en = Date.parse(s.end ?? '');
+        if (!a?.title || !(en > now) || !(st < until) || !(en > st)) continue;
+        const key = `${cid}@${st}`;
+        if (progs.has(key)) continue;
+        const d = a.descriptions?.medium ?? a.descriptions?.large ?? a.descriptions?.small;
+        const sub = a.episodeTitle && a.episodeTitle !== a.title ? `<sub-title>${x(a.episodeTitle)}</sub-title>` : '';
+        progs.set(key, `<programme start="${xt(new Date(st).toISOString())}" stop="${xt(new Date(en).toISOString())}" channel="xumo-${x(cid)}"><title>${x(a.title)}</title>${sub}${d ? `<desc>${x(d)}</desc>` : ''}</programme>`);
+        used.add(cid);
+      }
+    }
+    return p.totalChannels ?? 0;
+  };
+  // the first page of each block says how many channels there are; the rest of its pages follow, four requests at a time
+  const jobs: [string, number][] = [];
+  for (const b of blocks) {
+    const total = await one(b, 0).catch(() => 0);
+    for (let o = 50; o < total; o += 50) jobs.push([b, o]);
+  }
+  let next = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => { while (next < jobs.length) { const [b, o] = jobs[next++]!; await one(b, o).catch(() => 0); } }));
+  const ch = [...used].map((cid) => `<channel id="xumo-${x(cid)}"><display-name>${x(title.get(cid)!)}</display-name></channel>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<tv>\n${ch.join('\n')}\n${[...progs.values()].join('\n')}\n</tv>\n`;
+}

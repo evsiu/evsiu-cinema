@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fetchXumo, isPlutoSelf, mergePluto, mergeRows, samsungRows, plutoFetch, plutoGroup, plutoIdOf, PlutoSession, plutoSkip, plutoUrl, plutoXmltv, type PlutoChannel } from '../../server/src/live/pluto';
+import { fetchXumo, isPlutoSelf, mergePluto, mergeRows, samsungRows, plutoFetch, plutoGroup, plutoIdOf, PlutoSession, plutoSkip, plutoUrl, plutoXmltv, xumoXmltv, type PlutoChannel } from '../../server/src/live/pluto';
 import { allowedUpstream, allowPlutoSelf } from '../../server/src/live/livehls';
 import { dropRestreams, isRestream, type IptvEntry } from '../../server/src/live/iptvorg';
 
@@ -180,5 +180,33 @@ describe('Xumo source', () => {
     }) as unknown as typeof fetch;
     const rows = await fetchXumo(f, Date.UTC(2026, 11, 12, 18));
     expect(rows).toEqual([{ id: 'xumo.99951158', name: 'ION', group: 'Series', country: 'US', url: 'https://x.cloudfront.net/10001/99951158/hls/playlist.m3u8', quality: 1080, logo: 'https://image.xumo.com/v1/channels/channel/99951158/248x140.png?type=color_onBlack' }]);
+  });
+
+  it('Xumo guide: today\'s four blocks and tomorrow\'s first, every page, titles from the assets map, past and far-future shows left out', async () => {
+    const now = Date.UTC(2026, 11, 13, 4);
+    const asked: string[] = [];
+    const f = (async (u: string) => {
+      asked.push(u);
+      if (u.includes('/channels/list/')) return Response.json({ channel: { item: [{ title: 'ION ', guid: { value: '99951158' } }, { title: 'Other', guid: { value: '7' } }] } });
+      const off = Number(/offset=(\d+)/.exec(u)![1]);
+      if (u.includes('/20261213/0.json') && off === 0) {
+        return Response.json({ totalChannels: 60, channels: [{ channelId: 99951158, schedule: [
+          { assetId: 'A', start: '2026-12-13T01:00:00+0000', end: '2026-12-13T02:00:00+0000' },
+          { assetId: 'B', start: '2026-12-13T03:30:00+0000', end: '2026-12-13T05:00:00+0000' },
+          { assetId: 'C', start: '2026-12-15T03:30:00+0000', end: '2026-12-15T05:00:00+0000' },
+        ] }], assets: { A: { title: 'Old' }, B: { title: 'Chicago P.D.', episodeTitle: 'Pilot', descriptions: { medium: 'A cop & a case.' } }, C: { title: 'Later' } } });
+      }
+      if (u.includes('/20261213/0.json') && off === 50) return Response.json({ channels: [{ channelId: 7, schedule: [{ assetId: 'D', start: '2026-12-13T04:00:00+0000', end: '2026-12-13T04:30:00+0000' }] }], assets: { D: { title: 'News' } } });
+      return Response.json({ totalChannels: 60, channels: [{ channelId: 99951158, schedule: [{ assetId: 'B', start: '2026-12-13T03:30:00+0000', end: '2026-12-13T05:00:00+0000' }] }], assets: { B: { title: 'Chicago P.D.' } } });
+    }) as unknown as typeof fetch;
+    const xml = await xumoXmltv(f, now);
+    expect(asked.filter((u) => u.includes('/epg/')).map((u) => /epg\/10006\/(\d+\/\d)\.json.*offset=(\d+)/.exec(u)!.slice(1).join('@')).sort()).toEqual(
+      ['20261213/0@0', '20261213/0@50', '20261213/1@0', '20261213/1@50', '20261213/2@0', '20261213/2@50', '20261213/3@0', '20261213/3@50', '20261214/0@0', '20261214/0@50']);
+    expect(xml).toContain('<channel id="xumo-99951158"><display-name>ION</display-name></channel>');
+    expect(xml).toContain('<channel id="xumo-7"><display-name>Other</display-name></channel>');
+    expect(xml).toContain('<programme start="20261213033000 +0000" stop="20261213050000 +0000" channel="xumo-99951158"><title>Chicago P.D.</title><sub-title>Pilot</sub-title><desc>A cop &amp; a case.</desc></programme>');
+    expect(xml.match(/channel="xumo-99951158"/g)).toHaveLength(1);
+    expect(xml).not.toContain('Old');
+    expect(xml).not.toContain('Later');
   });
 });
