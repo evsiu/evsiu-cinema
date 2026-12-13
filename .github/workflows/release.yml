@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:   # the weekly release starts it at its tag (a tag pushed by a workflow starts nothing by itself)
 permissions:
   contents: write
 jobs:
@@ -15,7 +16,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          prev=$(git describe --tags --match 'v*' --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          case $GITHUB_REF_NAME in v*) ;; *) echo "run it at a v* tag"; exit 1 ;; esac
+          # the newest older release by version (a weekly release's tag sits beside integration, so describe can't see it)
+          prev=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | awk -v t="$GITHUB_REF_NAME" '$0 == t {print p; exit} {p=$0}')
           range=${prev:+$prev..}${GITHUB_REF_NAME}
           git log --format='- %s' "$range" > notes.md
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
+          # a package workflow may have made the release first (softprops/action-gh-release): then only set its notes
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            && gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --latest \
+            || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md

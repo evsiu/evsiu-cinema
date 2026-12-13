@@ -118,11 +118,13 @@ apply_storage() {
 
 verify() { # keyless Sigstore: the certificate must name this repo's docker.yml at a v* tag
   # a private image: the registry login is handed to cosign read-only
+  # keep the image name: `set --` below empties $1 (v0.18.0-0.18.3 lost it whenever a key was set, so every keyed update failed)
+  vref=$1
   set --
   if [ -n "$TOKEN" ]; then registry_login; set -- -v "$DOCKER_CONFIG/config.json:/creds/config.json:ro" -e DOCKER_CONFIG=/creds; fi
   docker run --rm "$@" "ghcr.io/sigstore/cosign/cosign:$COSIGN" verify \
     --certificate-identity-regexp "^https://github.com/$REPO/\.github/workflows/docker\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$" \
-    --certificate-oidc-issuer https://token.actions.githubusercontent.com "$1" > /dev/null
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com "$vref" > /dev/null
 }
 
 latest_tag() {

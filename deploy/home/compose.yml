@@ -52,7 +52,9 @@ services:
   # Usenet → files you can stream (SABnzbd API for Radarr/Sonarr, WebDAV for rclone)
   altmount:
     <<: *base
-    image: ${ALTMOUNT_IMAGE:-ghcr.io/javi11/altmount}:${ALTMOUNT_TAG:?run ./install.sh}
+    # pulled with the GitHub key when it can be, else built here from deploy/altmount (compose's default for image + build)
+    image: ${ALTMOUNT_IMAGE:-ghcr.io/evsiu/evsiu-cinema-altmount}:${ALTMOUNT_TAG:?run ./install.sh}
+    build: { context: ../altmount, args: { VERSION: "${ALTMOUNT_TAG}" } }
     container_name: altmount
     environment:
       PUID: ${PUID:-1000}
@@ -127,9 +129,13 @@ services:
     depends_on: *after-mount
     environment:
       TZ: ${TZ:-UTC}
+      # faster play starts and jumps: a thin wrapper around Jellyfin's own ffmpeg (deploy/truenas/jellyfin-ffmpeg/ffmpeg says
+      # what it changes). Off without a restart: create the file <data>/config/jellyfin/evsiu-ffmpeg/off
+      JELLYFIN_FFMPEG: ${JELLYFIN_FFMPEG:-/evsiu-ffmpeg/ffmpeg}
     tmpfs: ["/transcode:size=2g,mode=1777"]
     volumes:
       - ${EVSIU_DATA}/config/jellyfin:/config
+      - ../truenas/jellyfin-ffmpeg:/evsiu-ffmpeg:ro
       - ${EVSIU_DATA}/cache/jellyfin:/cache
       - *media
       - *remote
@@ -302,6 +308,13 @@ services:
       USENET_INDEXER_NAME: ${USENET_INDEXER_NAME:-}
       USENET_INDEXER_API_KEY: ${USENET_INDEXER_API_KEY:-}
       TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
+      # free live TV out of the box (Pluto TV, Free-TV, iptv-org, with guides): the app adds its playlist to Jellyfin by itself.
+      # Re-streams (ESPN) stay hidden without a VPN. IPTV_ORG=off in .env turns it off.
+      IPTV_ORG: ${IPTV_ORG:-on}
+      IPTV_COUNTRIES: ${IPTV_COUNTRIES:-}
+      IPTV_LANGUAGES: ${IPTV_LANGUAGES:-}
+      IPTV_MAX: ${IPTV_MAX:-4000}
+      IPTV_PLUTO: ${IPTV_PLUTO:-}
       PREWARM_TAG_RADARR: ${PREWARM_TAG_RADARR:-}
       PREWARM_TAG_SONARR: ${PREWARM_TAG_SONARR:-}
       JANITOR_ROOTS: /mnt/media/movies,/mnt/media/tv,/mnt/media/movies-4k,/mnt/media/tv-4k

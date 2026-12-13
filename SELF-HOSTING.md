@@ -262,6 +262,7 @@ previous one by itself. Your keys, profiles and watch history are never touched.
 
 - Everything private is in `deploy/home/.env` (only root can read it) and your data folder. Back up both.
 - Re-run the install command any time: it keeps your keys and data.
+- Live › Channels fills by itself with free channels (Pluto TV, Free-TV, iptv-org) and their guides, shortly after the first start. Channels that need a VPN (ESPN) stay hidden. To turn it off, put `IPTV_ORG=off` in `deploy/home/.env`.
 - Passwords for the tools behind the app (Jellyfin, AltMount…): `sudo grep PASSWORD /opt/evsiu/deploy/home/.env`.
 - Remove: `sudo /opt/evsiu/deploy/home/install.sh --uninstall` (your files stay).
   To also delete everything it made: `sudo systemctl disable --now evsiu-remote 2>/dev/null; sudo umount <data folder>/remote`, then delete
@@ -288,6 +289,7 @@ The installer checks most of this before it starts, and **Settings › Setup** s
 | Search finds a title but it never starts | the indexer has no copy, or the provider lacks it | try again later; a second indexer helps |
 | Setup: "A saved value stopped the server starting" | a value saved on the page is incomplete | the app started with its own values; fix the red row, Save, Restart |
 | Setup › Updates: "Updates need your GitHub key" | the copy went private and this install has no key | [make a key](#invited-to-a-private-copy) and paste it in **Settings › Setup › GitHub key** |
+| Updates with a GitHub key fail: "signature check FAILED" (v0.18.3 or older) | a bug in those updaters dropped the image name when a key was set | run once: `sudo docker exec -e GITHUB_TOKEN= evsiu-updater sh updater.sh now` (installs the newest release; later updates work with the key) |
 | Setup › Update now: "Not started yet" | an updater from v0.18.2 or older keeps running its old script | run once: `sudo docker restart evsiu-updater` |
 | Setup › Updates: "GitHub key refused" | a private copy's key expired, or you're no longer invited | [make a new key](#invited-to-a-private-copy), put it in `GITHUB_TOKEN=` in `deploy/home/.env`, run `sudo ./deploy/home/install.sh --yes` |
 | Setup › Updates: "couldn't build the update here" | without a GitHub key the updater builds each release on your computer, and that build failed | read `<data>/config/evsiu/updater/build.log` (often: not enough free disk), then `sudo docker exec evsiu-updater sh updater.sh now` |

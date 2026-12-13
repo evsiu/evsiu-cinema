@@ -295,7 +295,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
         // an update that failed (rolled back, signature, GitHub key refused) is shown until the next one works
         const u = readUpdateStatus(d.updaterDir);
         if (u.auto && u.last && !u.last.ok) attention.push({ id: 'updates', label: 'Updates', detail: u.last.detail || 'The last update was rolled back' });
-        return { problem: setupBootProblem() ? 'A saved value stopped the server starting' : undefined, attention, update: updateAvailable(u) };
+        return { problem: setupBootProblem() ? 'A saved value stopped the server starting' : undefined, attention, update: updateAvailable(u), current: u.present ? u.current || undefined : undefined };
       })();
       health = { at, run };
       run.catch(() => { if (health?.run === run) health = undefined; });

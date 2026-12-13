@@ -60,6 +60,7 @@ export const mockSetup = {
     return { ok: true, detail: group === 'prowlarr' ? '3 indexers on' : 'Connected' };
   },
   health: async () => ({
+    current: 'v1.4.2',
     attention: SETUP_GROUPS.filter((g) => g.required && !g.fields.every((f) => vals.has(f.env))).map((g) => ({ id: g.id, label: g.label, detail: 'Add the key' })),
   }),
   restart: async () => {

@@ -1,0 +1,50 @@
+# Releases: every change reaches friends within a week, with no PC. Every day this looks at integration; once the newest
+# v* release is 7 days old (or right away on "Run workflow", for an urgent fix), if integration changed since it and its CI
+# is green, it cuts the next version (docs/RELEASING.md).
+# The release commit (version bump in package.json) is a child of integration's head that only the tag points at:
+# integration is protected and this workflow's token may not push there. Tags pushed with the workflow token start no
+# workflows, so it starts the tag's builds itself, at the tag (docker.yml's signature then still names refs/tags/vX.Y.Z,
+# which the home updater requires).
+name: Weekly release
+
+on:
+  schedule:
+    # daily look, 17:00 UTC (10 AM Phoenix): a release goes out once the last one is 7 days old, integration changed and its
+    # CI is green (red CI = tried again the next day). Installs take it in their next 4-8 AM window.
+    - cron: '0 17 * * *'
+  workflow_dispatch:
+    inputs:
+      bump: { description: 'patch = fixes, minor = something new to see or do', type: choice, options: [patch, minor], default: patch }
+
+permissions:
+  contents: write
+  actions: write
+  checks: read
+
+concurrency: { group: release-weekly, cancel-in-progress: false }
+
+jobs:
+  cut:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with: { ref: integration, fetch-depth: 0 }
+      - id: plan
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}', BUMP: '${{ github.event.inputs.bump || ''patch'' }}' }
+        run: node scripts/release-plan.mjs >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.tag != ''
+        env: { TAG: '${{ steps.plan.outputs.tag }}' }
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          npm version "${TAG#v}" --no-git-tag-version --allow-same-version >/dev/null
+          git commit -qam "release $TAG"
+          git tag -a "$TAG" -m "release $TAG"
+          git push origin "refs/tags/$TAG"
+      - if: steps.plan.outputs.tag != ''
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}', TAG: '${{ steps.plan.outputs.tag }}' }
+        run: |
+          for wf in release.yml docker.yml altmount.yml android.yml tizen-webos.yml updates.yml; do
+            gh workflow run "$wf" --ref "$TAG" && echo "started $wf at $TAG"
+          done
+          echo "Released **$TAG** (${{ steps.plan.outputs.count }} changes since ${{ steps.plan.outputs.prev }})" >> "$GITHUB_STEP_SUMMARY"

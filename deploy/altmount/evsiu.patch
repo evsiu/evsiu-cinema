@@ -1,0 +1,2972 @@
+diff --git a/cmd/altmount/cmd/setup.go b/cmd/altmount/cmd/setup.go
+index 17e8265..a1f90ef 100644
+--- a/cmd/altmount/cmd/setup.go
++++ b/cmd/altmount/cmd/setup.go
+@@ -340,6 +340,10 @@ func initializeSegmentCache(ctx context.Context, cfg *config.Config, source *seg
+ 		MaxSizeBytes:   int64(cfg.SegmentCache.MaxSizeGB) * 1024 * 1024 * 1024,
+ 		ExpiryDuration: time.Duration(expiryHours) * time.Hour,
+ 	}.WithDefaults()
++	if gb, headMB, tailMB, expH := cfg.SegmentCache.PinConfigValues(); gb > 0 {
++		mgrCfg.Pins = segcache.PinConfig{MaxBytes: int64(gb) << 30, Expiry: time.Duration(expH) * time.Hour, HeadBytes: int64(headMB) << 20, TailBytes: int64(tailMB) << 20}
++		slog.InfoContext(ctx, "Segment cache pins heads", "pin_gb", gb, "head_mb", headMB, "tail_mb", tailMB, "expiry_hours", expH)
++	}
+ 
+ 	mgr, err := segcache.NewManager(mgrCfg, slog.Default().With("component", "segcache"))
+ 	if err != nil {
+diff --git a/go.mod b/go.mod
+index 8a4f079..c166ebe 100644
+--- a/go.mod
++++ b/go.mod
+@@ -22,7 +22,7 @@ require (
+ 	github.com/hashicorp/golang-lru/v2 v2.0.7
+ 	github.com/jackc/pgx/v5 v5.8.0
+ 	github.com/javi11/gopar-turbo v0.4.0
+-	github.com/javi11/nntppool/v5 v5.0.0
++	github.com/javi11/nntppool/v5 v5.0.2
+ 	github.com/javi11/nxg v0.1.0
+ 	github.com/javi11/nzbparser v0.5.5
+ 	github.com/javi11/rardecode/v2 v2.2.4
+diff --git a/go.sum b/go.sum
+index 6f47feb..241cf29 100644
+--- a/go.sum
++++ b/go.sum
+@@ -378,8 +378,8 @@ github.com/jackc/puddle/v2 v2.2.2 h1:PR8nw+E/1w0GLuRFSmiioY6UooMp6KJv0/61nB7icHo
+ github.com/jackc/puddle/v2 v2.2.2/go.mod h1:vriiEXHvEE654aYKXXjOvZM39qJ0q+azkZFrfEOc3H4=
+ github.com/javi11/gopar-turbo v0.4.0 h1:jLDOaKhiO/8MaarLiChI/xzRE79fq92GVSnR1tyKGog=
+ github.com/javi11/gopar-turbo v0.4.0/go.mod h1:KvMZffhRYjRiV5FTMb0Z5uWh347yrQx0Q+hcU0m+7BQ=
+-github.com/javi11/nntppool/v5 v5.0.0 h1:G1OzwMEXDe9uy9OzJYoZWVCHw0YPRhIfq1naNd3es2g=
+-github.com/javi11/nntppool/v5 v5.0.0/go.mod h1:qYVg8lg4FZ43S0V6oH+jFq818zeDOM5wO4oAfoDYMuI=
++github.com/javi11/nntppool/v5 v5.0.2 h1:LN9/C28P/fdnngLF0W09NQE7zFrkFHEWdoBMWbT+YGw=
++github.com/javi11/nntppool/v5 v5.0.2/go.mod h1:qYVg8lg4FZ43S0V6oH+jFq818zeDOM5wO4oAfoDYMuI=
+ github.com/javi11/nxg v0.1.0 h1:CTThldYlaVIPIhpkrMw0HcTD0NLrW1uYMoDILjjEOtM=
+ github.com/javi11/nxg v0.1.0/go.mod h1:+GvYpp+y1oq+qBOWxFMvfTjtin/0zCeomWfjiPkiu8A=
+ github.com/javi11/nzbparser v0.5.5 h1:kMKyX0xNO7bIeIlQvSPGzdWs71MG2Krf+yojOj+FuUc=
+diff --git a/internal/api/arrs_cleanup.go b/internal/api/arrs_cleanup.go
+new file mode 100644
+index 0000000..7704442
+--- /dev/null
++++ b/internal/api/arrs_cleanup.go
+@@ -0,0 +1,320 @@
++package api
++
++import (
++	"context"
++	"io/fs"
++	"log/slog"
++	"os"
++	"path/filepath"
++	"strings"
++	"time"
++
++	"github.com/kipsilabs/altmount/internal/metadata"
++)
++
++// recycleBinName is the arr recycle-bin folder inside the library. Symlinks
++// there are not "in use": the title was removed from the library.
++const recycleBinName = ".recycle-bin"
++
++// recentImportGuard keeps a just-written entry safe from cleanup: an arr can
++// report the old file as deleted while the same entry is being re-imported.
++const recentImportGuard = 15 * time.Minute
++
++// settleDelay is how long cleanup waits between noting what an arr removed and
++// checking the library: Radarr sends MovieDelete a moment before it removes
++// the files, so an immediate check still sees them as linked.
++const settleDelay = 60 * time.Second
++
++// libraryCleanup drops AltMount entries whose library files an arr removed.
++// An entry is only touched when no symlink in the live library (recycle bin
++// excluded) still points at it, and it is moved to a dated quarantine folder,
++// never deleted.
++type libraryCleanup struct {
++	libraryDir     string
++	mountPath      string
++	quarantineRoot string
++	ms             *metadata.MetadataService
++	minAge         time.Duration
++	now            func() time.Time
++}
++
++type cleanupResult struct {
++	VirtualPath string
++	Quarantined string // quarantined .meta path when moved
++	Skipped     string // reason when left alone
++	// evsiu.9: the mount entry, and when a young entry ("imported moments ago") is worth checking again
++	Target  string
++	RetryIn time.Duration
++}
++
++func newLibraryCleanup(libraryDir, mountPath string, ms *metadata.MetadataService) *libraryCleanup {
++	if libraryDir == "" || mountPath == "" || ms == nil {
++		return nil
++	}
++	root := filepath.Clean(ms.GetMetadataDirectoryPath(""))
++	return &libraryCleanup{
++		libraryDir:     filepath.Clean(libraryDir),
++		mountPath:      filepath.Clean(mountPath),
++		quarantineRoot: filepath.Join(filepath.Dir(root), "metadata-quarantine"),
++		ms:             ms,
++		minAge:         recentImportGuard,
++		now:            time.Now,
++	}
++}
++
++// run handles removed library files and removed title folders at once.
++func (lc *libraryCleanup) run(ctx context.Context, files, folders []string) []cleanupResult {
++	return lc.settle(ctx, lc.collect(files, folders))
++}
++
++// collect notes the mount entries the removed paths link to. It runs as soon
++// as the webhook arrives, while the arr may still be moving the files.
++func (lc *libraryCleanup) collect(files, folders []string) map[string]struct{} {
++	targets := map[string]struct{}{}
++	for _, f := range files {
++		lc.collectFile(f, targets)
++	}
++	for _, d := range folders {
++		lc.collectFolder(d, targets)
++	}
++	return targets
++}
++
++// settle quarantines the collected entries nothing in the library links any more.
++func (lc *libraryCleanup) settle(ctx context.Context, targets map[string]struct{}) []cleanupResult {
++	if len(targets) == 0 {
++		return nil
++	}
++	live := lc.liveTargets()
++	dest := filepath.Join(lc.quarantineRoot, lc.now().Format("20060102"))
++
++	var results []cleanupResult
++	for t := range targets {
++		vp := strings.TrimPrefix(strings.TrimPrefix(t, lc.mountPath), "/")
++		res := cleanupResult{VirtualPath: vp, Target: t}
++		switch {
++		case vp == "":
++			res.Skipped = "mount root"
++		case hasKey(live, t):
++			res.Skipped = "still linked in the library"
++		default:
++			mod, ok := lc.ms.MetaModTime(vp)
++			if !ok {
++				res.Skipped = "no metadata"
++			} else if age := lc.now().Sub(mod); age < lc.minAge {
++				res.Skipped = "imported moments ago"
++				res.RetryIn = lc.minAge - age + 30*time.Second
++			} else if q, err := lc.ms.QuarantineFileMetadata(ctx, vp, dest); err != nil {
++				res.Skipped = "quarantine failed: " + err.Error()
++			} else {
++				res.Quarantined = q
++			}
++		}
++		results = append(results, res)
++	}
++	return results
++}
++
++// rootRel returns p relative to its arr root folder (libraryDir/<root>/...),
++// e.g. /media/movies/Title (2026)/file.mkv -> Title (2026)/file.mkv. That is
++// the layout the arr recycle bin keeps. Returns "" when p is not below a root.
++func (lc *libraryCleanup) rootRel(p string) string {
++	rel, err := filepath.Rel(lc.libraryDir, filepath.Clean(p))
++	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
++		return ""
++	}
++	parts := strings.SplitN(rel, string(filepath.Separator), 2)
++	if len(parts) < 2 || parts[0] == recycleBinName || parts[1] == "" {
++		return ""
++	}
++	return parts[1]
++}
++
++func (lc *libraryCleanup) collectFile(p string, into map[string]struct{}) {
++	if p == "" {
++		return
++	}
++	if t := lc.linkTarget(p); t != "" {
++		into[t] = struct{}{}
++	}
++	rel := lc.rootRel(p)
++	if rel == "" {
++		return
++	}
++	dir := filepath.Join(lc.libraryDir, recycleBinName, filepath.Dir(rel))
++	entries, err := os.ReadDir(dir)
++	if err != nil {
++		return
++	}
++	base := filepath.Base(rel)
++	for _, e := range entries {
++		if e.Type()&fs.ModeSymlink == 0 || !recycledNameMatches(e.Name(), base) {
++			continue
++		}
++		if t := lc.linkTarget(filepath.Join(dir, e.Name())); t != "" {
++			into[t] = struct{}{}
++		}
++	}
++}
++
++func (lc *libraryCleanup) collectFolder(d string, into map[string]struct{}) {
++	rel := lc.rootRel(d)
++	if rel == "" {
++		return // never sweep the library root or an arr root folder
++	}
++	lc.walkLinks(filepath.Clean(d), "", into)
++	lc.walkLinks(filepath.Join(lc.libraryDir, recycleBinName, rel), "", into)
++}
++
++// liveTargets maps every mount target linked from the library, recycle bin excluded.
++func (lc *libraryCleanup) liveTargets() map[string]struct{} {
++	live := map[string]struct{}{}
++	lc.walkLinks(lc.libraryDir, filepath.Join(lc.libraryDir, recycleBinName), live)
++	return live
++}
++
++func (lc *libraryCleanup) walkLinks(root, skip string, into map[string]struct{}) {
++	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
++		if err != nil {
++			return nil
++		}
++		if d.IsDir() && skip != "" && p == skip {
++			return filepath.SkipDir
++		}
++		if d.Type()&fs.ModeSymlink != 0 {
++			if t := lc.linkTarget(p); t != "" {
++				into[t] = struct{}{}
++			}
++		}
++		return nil
++	})
++}
++
++// linkTarget returns the cleaned mount path p links to, or "" when p is not a
++// symlink into the AltMount mount.
++func (lc *libraryCleanup) linkTarget(p string) string {
++	info, err := os.Lstat(p)
++	if err != nil || info.Mode()&os.ModeSymlink == 0 {
++		return ""
++	}
++	t, err := os.Readlink(p)
++	if err != nil {
++		return ""
++	}
++	if !filepath.IsAbs(t) {
++		t = filepath.Join(filepath.Dir(p), t)
++	}
++	t = filepath.Clean(t)
++	if !strings.HasPrefix(t, lc.mountPath+string(filepath.Separator)) {
++		return ""
++	}
++	return t
++}
++
++// recycledNameMatches reports whether name is base as the recycle bin stores
++// it: unchanged, or with a counter before the extension when a same-named
++// file was already there — " (N)" (Radarr) or "_N" (Sonarr).
++func recycledNameMatches(name, base string) bool {
++	if name == base {
++		return true
++	}
++	ext := filepath.Ext(base)
++	if !strings.HasSuffix(name, ext) {
++		return false
++	}
++	stem := strings.TrimSuffix(base, ext)
++	rest := strings.TrimSuffix(name, ext)
++	if !strings.HasPrefix(rest, stem) {
++		return false
++	}
++	suffix := strings.TrimPrefix(rest, stem)
++	var n string
++	switch {
++	case strings.HasPrefix(suffix, " (") && strings.HasSuffix(suffix, ")"):
++		n = strings.TrimSuffix(strings.TrimPrefix(suffix, " ("), ")")
++	case strings.HasPrefix(suffix, "_"):
++		n = strings.TrimPrefix(suffix, "_")
++	default:
++		return false
++	}
++	if n == "" {
++		return false
++	}
++	for _, r := range n {
++		if r < '0' || r > '9' {
++			return false
++		}
++	}
++	return true
++}
++
++func hasKey(m map[string]struct{}, k string) bool {
++	_, ok := m[k]
++	return ok
++}
++
++// cleanupRemovedLibraryFiles notes the entries behind removed library paths
++// now and, after settleDelay, quarantines those nothing links any more and
++// forgets their health records. Returns how many entries it noted.
++func (s *Server) cleanupRemovedLibraryFiles(ctx context.Context, eventType string, files, folders []string) int {
++	if len(files) == 0 && len(folders) == 0 || s.configManager == nil {
++		return 0
++	}
++	cfg := s.configManager.GetConfig()
++	libraryDir := ""
++	if cfg.Health.LibraryDir != nil {
++		libraryDir = *cfg.Health.LibraryDir
++	}
++	lc := newLibraryCleanup(libraryDir, cfg.MountPath, s.metadataService)
++	if lc == nil {
++		slog.WarnContext(ctx, "Library cleanup skipped: library dir, mount path or metadata service not set", "event_type", eventType)
++		return 0
++	}
++	targets := lc.collect(files, folders)
++	if len(targets) == 0 {
++		return 0
++	}
++	slog.InfoContext(ctx, "Library cleanup scheduled", "event_type", eventType, "entries", len(targets), "delay", settleDelay)
++	go func() {
++		time.Sleep(settleDelay)
++		s.finishLibraryCleanup(context.Background(), eventType, lc, targets)
++	}()
++	return len(targets)
++}
++
++func (s *Server) finishLibraryCleanup(ctx context.Context, eventType string, lc *libraryCleanup, targets map[string]struct{}) {
++	s.finishLibraryCleanupPass(ctx, eventType, lc, targets, true)
++}
++
++// finishLibraryCleanupPass: evsiu.9 checks an entry skipped as "imported moments ago" once more when the guard is over (a title
++// removed minutes after it was fetched kept its entry forever before). The second pass looks at the library again, so a re-import
++// in the meantime still keeps it.
++func (s *Server) finishLibraryCleanupPass(ctx context.Context, eventType string, lc *libraryCleanup, targets map[string]struct{}, retry bool) {
++	young := map[string]struct{}{}
++	var wait time.Duration
++	for _, r := range lc.settle(ctx, targets) {
++		if r.Quarantined == "" {
++			if retry && r.RetryIn > 0 && r.Target != "" {
++				young[r.Target] = struct{}{}
++				if r.RetryIn > wait {
++					wait = r.RetryIn
++				}
++			}
++			slog.InfoContext(ctx, "Library cleanup kept entry", "event_type", eventType, "virtual_path", r.VirtualPath, "reason", r.Skipped, "retry_in", r.RetryIn)
++			continue
++		}
++		slog.InfoContext(ctx, "Library cleanup quarantined entry of a removed library file",
++			"event_type", eventType, "virtual_path", r.VirtualPath, "quarantine", r.Quarantined)
++		if s.healthRepo != nil {
++			if err := s.healthRepo.DeleteHealthRecord(ctx, r.VirtualPath); err != nil {
++				slog.DebugContext(ctx, "No health record to drop for quarantined entry", "virtual_path", r.VirtualPath, "error", err)
++			}
++		}
++	}
++	if len(young) > 0 {
++		go func() {
++			time.Sleep(wait)
++			s.finishLibraryCleanupPass(context.Background(), eventType, lc, young, false)
++		}()
++	}
++}
+diff --git a/internal/api/arrs_cleanup_test.go b/internal/api/arrs_cleanup_test.go
+new file mode 100644
+index 0000000..ae184ea
+--- /dev/null
++++ b/internal/api/arrs_cleanup_test.go
+@@ -0,0 +1,225 @@
++package api
++
++import (
++	"context"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++
++	"github.com/kipsilabs/altmount/internal/metadata"
++	metapb "github.com/kipsilabs/altmount/internal/metadata/proto"
++	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
++)
++
++type cleanupFixture struct {
++	lib, mount, metaRoot string
++	ms                   *metadata.MetadataService
++	lc                   *libraryCleanup
++}
++
++func newCleanupFixture(t *testing.T) *cleanupFixture {
++	t.Helper()
++	base := t.TempDir()
++	f := &cleanupFixture{
++		lib:      filepath.Join(base, "media"),
++		mount:    filepath.Join(base, "mount"),
++		metaRoot: filepath.Join(base, "config", "metadata"),
++	}
++	require.NoError(t, os.MkdirAll(f.lib, 0o755))
++	require.NoError(t, os.MkdirAll(f.metaRoot, 0o755))
++	f.ms = metadata.NewMetadataService(f.metaRoot)
++	f.lc = newLibraryCleanup(f.lib, f.mount, f.ms)
++	f.lc.now = func() time.Time { return time.Now().Add(time.Hour) } // entries are old enough
++	return f
++}
++
++// entry writes AltMount metadata for vp and returns its mount path.
++func (f *cleanupFixture) entry(t *testing.T, vp string) string {
++	t.Helper()
++	require.NoError(t, os.MkdirAll(f.ms.GetMetadataDirectoryPath(filepath.Dir(vp)), 0o755))
++	m := f.ms.CreateFileMetadata(1000, "/x.nzb", metapb.FileStatus_FILE_STATUS_HEALTHY,
++		[]*metapb.SegmentData{{Id: "<a@x>"}}, metapb.Encryption_NONE, "", "", nil, nil, 0, nil, "")
++	require.NoError(t, f.ms.WriteFileMetadata(vp, m))
++	return filepath.Join(f.mount, vp)
++}
++
++func (f *cleanupFixture) link(t *testing.T, libRel, target string) string {
++	t.Helper()
++	p := filepath.Join(f.lib, libRel)
++	require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
++	require.NoError(t, os.Symlink(target, p))
++	return p
++}
++
++func (f *cleanupFixture) metaExists(vp string) bool {
++	_, ok := f.ms.MetaModTime(vp)
++	return ok
++}
++
++const (
++	oldVP = "movies/Old.Rel/Old.Rel.mkv"
++	newVP = "movies/New.Rel/New.Rel.mkv"
++)
++
++func TestCleanup_RemovedFileInRecycleBinIsQuarantined(t *testing.T) {
++	f := newCleanupFixture(t)
++	target := f.entry(t, oldVP)
++	// The arr moved the library symlink to the recycle bin (with a " (2)" rename).
++	f.link(t, ".recycle-bin/Title (2026)/Title (2026) Bluray-2160p (2).mkv", target)
++
++	res := f.lc.run(context.Background(), []string{filepath.Join(f.lib, "movies/Title (2026)/Title (2026) Bluray-2160p.mkv")}, nil)
++	require.Len(t, res, 1)
++	assert.NotEmpty(t, res[0].Quarantined, res[0].Skipped)
++	assert.False(t, f.metaExists(oldVP))
++	q := filepath.Join(filepath.Dir(f.metaRoot), "metadata-quarantine", f.lc.now().Format("20060102"), oldVP+".meta")
++	_, err := os.Stat(q)
++	assert.NoError(t, err, "quarantined .meta keeps its path under the dated folder")
++}
++
++func TestCleanup_EntryStillLinkedIsKept(t *testing.T) {
++	f := newCleanupFixture(t)
++	target := f.entry(t, oldVP)
++	f.link(t, ".recycle-bin/Title (2026)/Title (2026) WEBDL.mkv", target)
++	// Another live library file links the same entry.
++	f.link(t, "movies/Title (2026)/Title (2026) Bluray.mkv", target)
++
++	res := f.lc.run(context.Background(), []string{filepath.Join(f.lib, "movies/Title (2026)/Title (2026) WEBDL.mkv")}, nil)
++	require.Len(t, res, 1)
++	assert.Empty(t, res[0].Quarantined)
++	assert.True(t, f.metaExists(oldVP))
++}
++
++func TestCleanup_PathStillPresentIsKept(t *testing.T) {
++	f := newCleanupFixture(t)
++	target := f.entry(t, oldVP)
++	p := f.link(t, "movies/Title (2026)/Title (2026).mkv", target)
++	f.lc.run(context.Background(), []string{p}, nil)
++	assert.True(t, f.metaExists(oldVP))
++}
++
++func TestCleanup_RecentImportIsKept(t *testing.T) {
++	f := newCleanupFixture(t)
++	f.lc.now = time.Now
++	target := f.entry(t, oldVP)
++	f.link(t, ".recycle-bin/Title (2026)/Title (2026).mkv", target)
++	res := f.lc.run(context.Background(), []string{filepath.Join(f.lib, "movies/Title (2026)/Title (2026).mkv")}, nil)
++	require.Len(t, res, 1)
++	assert.Equal(t, "imported moments ago", res[0].Skipped)
++	assert.True(t, f.metaExists(oldVP))
++	// evsiu.9: checked again once the guard is over, and that pass quarantines it
++	assert.Greater(t, res[0].RetryIn, time.Duration(0))
++	assert.LessOrEqual(t, res[0].RetryIn, recentImportGuard+30*time.Second)
++	assert.Equal(t, target, res[0].Target)
++	f.lc.now = func() time.Time { return time.Now().Add(recentImportGuard + time.Minute) }
++	res = f.lc.settle(context.Background(), map[string]struct{}{target: {}})
++	require.Len(t, res, 1)
++	assert.NotEmpty(t, res[0].Quarantined)
++	assert.False(t, f.metaExists(oldVP))
++}
++
++func TestCleanup_UpgradeKeepsNewDropsOld(t *testing.T) {
++	f := newCleanupFixture(t)
++	oldT := f.entry(t, oldVP)
++	newT := f.entry(t, newVP)
++	f.link(t, ".recycle-bin/Title (2026)/Title (2026) WEBDL.mkv", oldT)
++	f.link(t, "movies/Title (2026)/Title (2026) Bluray.mkv", newT)
++	f.lc.run(context.Background(), []string{filepath.Join(f.lib, "movies/Title (2026)/Title (2026) WEBDL.mkv")}, nil)
++	assert.False(t, f.metaExists(oldVP))
++	assert.True(t, f.metaExists(newVP))
++}
++
++func TestCleanup_RemovedTitleFolder(t *testing.T) {
++	f := newCleanupFixture(t)
++	e1 := f.entry(t, "tv/Show.S01E01/Show.S01E01.mkv")
++	e2 := f.entry(t, "tv/Show.S01E02/Show.S01E02.mkv")
++	other := f.entry(t, "tv/Other.S01E01/Other.S01E01.mkv")
++	f.link(t, ".recycle-bin/Show/Season 01/Show - S01E01.mkv", e1)
++	f.link(t, ".recycle-bin/Show/Season 01/Show - S01E02.mkv", e2)
++	f.link(t, ".recycle-bin/Other/Season 01/Other - S01E01.mkv", other)
++
++	f.lc.run(context.Background(), nil, []string{filepath.Join(f.lib, "tv/Show")})
++	assert.False(t, f.metaExists("tv/Show.S01E01/Show.S01E01.mkv"))
++	assert.False(t, f.metaExists("tv/Show.S01E02/Show.S01E02.mkv"))
++	assert.True(t, f.metaExists("tv/Other.S01E01/Other.S01E01.mkv"), "other titles in the recycle bin are untouched")
++}
++
++func TestCleanup_RefusesRootFolders(t *testing.T) {
++	f := newCleanupFixture(t)
++	target := f.entry(t, oldVP)
++	f.link(t, ".recycle-bin/Title (2026)/Title (2026).mkv", target)
++	f.lc.run(context.Background(), nil, []string{f.lib, filepath.Join(f.lib, "movies"), filepath.Join(f.lib, ".recycle-bin")})
++	assert.True(t, f.metaExists(oldVP))
++}
++
++func TestCleanup_IgnoresLinksOutsideMount(t *testing.T) {
++	f := newCleanupFixture(t)
++	f.entry(t, oldVP)
++	f.link(t, ".recycle-bin/Title (2026)/Title (2026).mkv", "/elsewhere/"+oldVP)
++	res := f.lc.run(context.Background(), []string{filepath.Join(f.lib, "movies/Title (2026)/Title (2026).mkv")}, nil)
++	assert.Empty(t, res)
++	assert.True(t, f.metaExists(oldVP))
++}
++
++func TestRecycledNameMatches(t *testing.T) {
++	assert.True(t, recycledNameMatches("a b.mkv", "a b.mkv"))
++	assert.True(t, recycledNameMatches("a b (2).mkv", "a b.mkv"))
++	assert.False(t, recycledNameMatches("a b (x).mkv", "a b.mkv"))
++	assert.False(t, recycledNameMatches("a b (2).nfo", "a b.mkv"))
++	assert.False(t, recycledNameMatches("a bc.mkv", "a b.mkv"))
++	// Sonarr's recycle bin counts with "_N"
++	ep := "Percy Jackson and the Olympians - S03E06 - I Wrestle Santa's Evil Twin.mkv"
++	assert.True(t, recycledNameMatches("Percy Jackson and the Olympians - S03E06 - I Wrestle Santa's Evil Twin_2.mkv", ep))
++	assert.True(t, recycledNameMatches("Percy Jackson and the Olympians - S03E06 - I Wrestle Santa's Evil Twin_12.mkv", ep))
++	assert.False(t, recycledNameMatches("Percy Jackson and the Olympians - S03E06 - I Wrestle Santa's Evil Twin_2.nfo", ep))
++	assert.False(t, recycledNameMatches("Percy Jackson and the Olympians - S03E06 - I Wrestle Santa's Evil Twin_.mkv", ep))
++	assert.False(t, recycledNameMatches("Percy Jackson and the Olympians - S03E06 - I Wrestle Santa's Evil Twin (2)_2.mkv", ep))
++	// real files with an underscore that are not counted copies
++	assert.False(t, recycledNameMatches("Movie_featurette.mkv", "Movie.mkv"))
++	assert.False(t, recycledNameMatches("Movie_2a.mkv", "Movie.mkv"))
++	assert.False(t, recycledNameMatches("Show_Name - S01E01.mkv", "Show - S01E01.mkv"))
++	assert.False(t, recycledNameMatches("Part_2.mkv", "Part_1.mkv"))
++	assert.True(t, recycledNameMatches("Part_1_2.mkv", "Part_1.mkv"))
++	assert.True(t, recycledNameMatches("Part_1.mkv", "Part_1.mkv"))
++}
++
++// The Sonarr case of 8 Dec: the episode went to the recycle bin as "_2"
++// because an older copy already sat there under the plain name.
++func TestCleanup_SonarrUnderscoreCopyIsCollected(t *testing.T) {
++	f := newCleanupFixture(t)
++	older := f.entry(t, "tv/Ep.1080p/Ep.1080p.mkv")
++	current := f.entry(t, "tv/Ep.2160p/Ep.2160p.mkv")
++	f.link(t, ".recycle-bin/Show/Season 03/Show - S03E06.mkv", older)
++	f.link(t, ".recycle-bin/Show/Season 03/Show - S03E06_2.mkv", current)
++
++	res := f.lc.run(context.Background(), []string{filepath.Join(f.lib, "tv/Show/Season 03/Show - S03E06.mkv")}, nil)
++	require.Len(t, res, 2)
++	assert.False(t, f.metaExists("tv/Ep.2160p/Ep.2160p.mkv"), "the copy the arr just removed is set aside")
++	assert.False(t, f.metaExists("tv/Ep.1080p/Ep.1080p.mkv"))
++}
++
++func TestWebhookDeletedFiles(t *testing.T) {
++	assert.True(t, webhookDeletedFiles([]byte(`{"eventType":"MovieDelete","deletedFiles":true}`)))
++	assert.False(t, webhookDeletedFiles([]byte(`{"eventType":"MovieDelete","deletedFiles":false}`)))
++	assert.False(t, webhookDeletedFiles([]byte(`{"eventType":"MovieDelete"}`)))
++	assert.False(t, webhookDeletedFiles([]byte(`{"deletedFiles":[{"path":"/x"}]}`)))
++}
++
++// Radarr sends MovieDelete a moment before it removes the files: entries noted
++// while the link is still live are quarantined once the link is gone.
++func TestCleanup_CollectThenSettleAfterArrRemovesFiles(t *testing.T) {
++	f := newCleanupFixture(t)
++	target := f.entry(t, oldVP)
++	live := f.link(t, "movies/Title (2026)/Title (2026).mkv", target)
++
++	targets := f.lc.collect(nil, []string{filepath.Join(f.lib, "movies/Title (2026)")})
++	require.Len(t, targets, 1)
++	// The arr now deletes the symlink (its recycle-bin move failed).
++	require.NoError(t, os.Remove(live))
++
++	res := f.lc.settle(context.Background(), targets)
++	require.Len(t, res, 1)
++	assert.NotEmpty(t, res[0].Quarantined, res[0].Skipped)
++	assert.False(t, f.metaExists(oldVP))
++}
+diff --git a/internal/api/arrs_handlers.go b/internal/api/arrs_handlers.go
+index 5856867..739e460 100644
+--- a/internal/api/arrs_handlers.go
++++ b/internal/api/arrs_handlers.go
+@@ -84,6 +84,7 @@ type ArrsWebhookRequest struct {
+ 		Title         string `json:"title"`
+ 	} `json:"episodes,omitempty"`
+ 	DeletedFiles ArrsDeletedFiles `json:"deletedFiles,omitempty"`
++	DeleteReason string           `json:"deleteReason,omitempty"`
+ 	DownloadId   string           `json:"downloadId,omitempty"`
+ 	Release      *struct {
+ 		Indexer      string `json:"indexer,omitempty"`
+@@ -196,6 +197,18 @@ func (df *ArrsDeletedFiles) UnmarshalJSON(data []byte) error {
+ 	return nil
+ }
+ 
++// webhookDeletedFiles reports whether a MovieDelete/SeriesDelete payload says
++// the arr deleted the title's files ("deletedFiles": true).
++func webhookDeletedFiles(body []byte) bool {
++	var flag struct {
++		DeletedFiles json.RawMessage `json:"deletedFiles"`
++	}
++	if err := json.Unmarshal(body, &flag); err != nil {
++		return false
++	}
++	return bytes.Equal(bytes.TrimSpace(flag.DeletedFiles), []byte("true"))
++}
++
+ // handleArrsWebhook handles webhooks from Radarr/Sonarr/Lidarr/Readarr/Whisparr
+ //
+ //	@Summary		ARR webhook receiver
+@@ -255,6 +268,9 @@ func (s *Server) handleArrsWebhook(c *fiber.Ctx) error {
+ 	// Determine file path to scan/delete based on event type
+ 	var pathsToScan []string
+ 	var filesToDelete []string
++	// removedFiles are library paths an arr replaced on upgrade; their AltMount
++	// entries are quarantined once nothing in the library links them.
++	var removedFiles []string
+ 	isScanEvent := false
+ 
+ 	switch req.EventType {
+@@ -283,6 +299,12 @@ func (s *Server) handleArrsWebhook(c *fiber.Ctx) error {
+ 		return RespondMessage(c, "Grab logged successfully")
+ 	case "Download", "AlbumImport", "BookImport": // OnImport
+ 		isScanEvent = true
++		// An upgrade import lists the files it replaced.
++		for _, deleted := range req.DeletedFiles {
++			if deleted.Path != "" {
++				removedFiles = append(removedFiles, deleted.Path)
++			}
++		}
+ 		if req.EpisodeFile.Path != "" {
+ 			pathsToScan = append(pathsToScan, req.EpisodeFile.Path)
+ 		} else if req.MovieFile.Path != "" {
+@@ -338,13 +360,43 @@ func (s *Server) handleArrsWebhook(c *fiber.Ctx) error {
+ 			pathsToScan = append(pathsToScan, req.FilePath)
+ 		}
+ 
+-		// If we have deleted files information, mark for deletion
++		// The replaced files' entries go to quarantine (not hard-deleted) once
++		// nothing in the library links them any more.
+ 		for _, deleted := range req.DeletedFiles {
+ 			if deleted.Path != "" {
+-				filesToDelete = append(filesToDelete, deleted.Path)
++				removedFiles = append(removedFiles, deleted.Path)
+ 			}
+ 		}
+-	case "MovieDelete", "ArtistDelete", "AuthorDelete", "SeriesDelete", "MovieFileDelete", "EpisodeFileDelete", "BookFileDelete":
++	case "MovieFileDelete", "EpisodeFileDelete":
++		if req.DeleteReason == "missingFromDisk" {
++			// The arr could not see the file (e.g. mount briefly down): keep it.
++			slog.InfoContext(c.Context(), "Keeping entry for file reported missing from disk", "event_type", req.EventType)
++			return RespondMessage(c, "Ignored")
++		}
++		p := req.MovieFile.Path
++		if req.EventType == "EpisodeFileDelete" {
++			p = req.EpisodeFile.Path
++		}
++		if p == "" {
++			return RespondMessage(c, "Ignored")
++		}
++		n := s.cleanupRemovedLibraryFiles(c.Context(), req.EventType, []string{p}, nil)
++		return RespondMessage(c, "Removed file handled, entries to check: "+strconv.Itoa(n))
++	case "MovieDelete", "SeriesDelete":
++		if !webhookDeletedFiles(c.Body()) {
++			slog.InfoContext(c.Context(), "Title removed without deleting files; keeping entries", "event_type", req.EventType)
++			return RespondMessage(c, "Ignored")
++		}
++		folder := req.Movie.FolderPath
++		if req.EventType == "SeriesDelete" {
++			folder = req.Series.Path
++		}
++		if folder == "" {
++			return RespondMessage(c, "Ignored")
++		}
++		n := s.cleanupRemovedLibraryFiles(c.Context(), req.EventType, nil, []string{folder})
++		return RespondMessage(c, "Removed title handled, entries to check: "+strconv.Itoa(n))
++	case "ArtistDelete", "AuthorDelete", "BookFileDelete":
+ 		slog.InfoContext(c.Context(), "Ignoring ARR deletion webhook event", "event_type", req.EventType)
+ 		return RespondMessage(c, "Ignored")
+ 	default:
+@@ -424,6 +476,10 @@ func (s *Server) handleArrsWebhook(c *fiber.Ctx) error {
+ 		return normalizedPath
+ 	}
+ 
++	if len(removedFiles) > 0 {
++		s.cleanupRemovedLibraryFiles(c.Context(), req.EventType, removedFiles, nil)
++	}
++
+ 	// Process File Deletions
+ 	for _, path := range filesToDelete {
+ 		normalizedPath := normalize(path)
+diff --git a/internal/api/arrs_handlers_test.go b/internal/api/arrs_handlers_test.go
+index a23669c..431f87f 100644
+--- a/internal/api/arrs_handlers_test.go
++++ b/internal/api/arrs_handlers_test.go
+@@ -97,7 +97,9 @@ func TestHandleArrsWebhook_EpisodeFileDelete(t *testing.T) {
+ 	}
+ 
+ 	assert.Equal(t, true, result["success"])
+-	assert.Equal(t, "Ignored", result["message"])
++	// evsiu: file deletions are now handled (entries quarantined when unlinked);
++	// with no library dir configured nothing is touched.
++	assert.Equal(t, "Removed file handled, entries to check: 0", result["message"])
+ }
+ func TestHandleArrsWebhook_MovieFileDelete(t *testing.T) {
+ 	app := fiber.New()
+@@ -137,6 +139,7 @@ func TestHandleArrsWebhook_MovieFileDelete(t *testing.T) {
+ 	}
+ 
+ 	assert.Equal(t, true, result["success"])
++	// evsiu: no movieFile path in the payload, so there is nothing to clean up.
+ 	assert.Equal(t, "Ignored", result["message"])
+ }
+ 
+diff --git a/internal/api/evsiu_pin.go b/internal/api/evsiu_pin.go
+new file mode 100644
+index 0000000..f33aa90
+--- /dev/null
++++ b/internal/api/evsiu_pin.go
+@@ -0,0 +1,75 @@
++package api
++
++import (
++	"github.com/gofiber/fiber/v2"
++
++	metapb "github.com/kipsilabs/altmount/internal/metadata/proto"
++)
++
++// evsiu.11: pin a byte range of one file in the segment cache, next to the
++// automatic head/tail pins (segcache/pins.go). The app calls it when a play
++// stops, with the window around the resume point, so a title that comes back
++// after the clear-out starts its first picture from disk instead of Usenet
++// (12 Dec 2026: Spider-Man's first segment at a 5:41 resume took 14 s cold).
++// Each (path, slot) keeps one range; a new call replaces it.
++
++type evsiuPinRequest struct {
++	Path string `json:"path"`
++	From int64  `json:"from"`
++	To   int64  `json:"to"`
++	Slot string `json:"slot"`
++}
++
++// evsiuMaxPinRange bounds one call (a resume window is ~200 MB).
++const evsiuMaxPinRange = 1 << 30
++
++func (s *Server) handleEvsiuPin(c *fiber.Ctx) error {
++	var r evsiuPinRequest
++	if err := c.BodyParser(&r); err != nil || r.Path == "" || r.From < 0 || r.To <= r.From || r.To-r.From > evsiuMaxPinRange {
++		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "need path and 0 <= from < to (at most 1 GiB)"})
++	}
++	if s.cacheSource == nil || s.metadataService == nil {
++		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "segment cache not configured"})
++	}
++	pins := s.cacheSource.Pins()
++	if pins == nil {
++		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "pins are off (segment_cache.pin_gb)"})
++	}
++	meta, err := s.metadataService.ReadFileMetadata(r.Path)
++	if err != nil || meta == nil {
++		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "no such file"})
++	}
++	ids := segmentIDsInRange(meta.SegmentData, r.From, r.To)
++	if len(ids) == 0 {
++		return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"error": "no direct segments in range (archive or nested file)"})
++	}
++	slot := r.Slot
++	if slot == "" {
++		slot = "resume"
++	}
++	pins.PinFile(r.Path+"#"+slot, ids)
++	cached := 0
++	for _, id := range ids {
++		if pins.Has(id) {
++			cached++
++		}
++	}
++	return c.JSON(fiber.Map{"pinned": len(ids), "cached": cached})
++}
++
++// segmentIDsInRange returns the ids of the segments that cover [from, to).
++func segmentIDsInRange(segs []*metapb.SegmentData, from, to int64) []string {
++	var ids []string
++	var pos int64
++	for _, sg := range segs {
++		n := sg.EndOffset - sg.StartOffset + 1
++		if pos+n > from && pos < to {
++			ids = append(ids, sg.Id)
++		}
++		pos += n
++		if pos >= to {
++			break
++		}
++	}
++	return ids
++}
+diff --git a/internal/api/evsiu_pin_test.go b/internal/api/evsiu_pin_test.go
+new file mode 100644
+index 0000000..b932423
+--- /dev/null
++++ b/internal/api/evsiu_pin_test.go
+@@ -0,0 +1,31 @@
++package api
++
++import (
++	"testing"
++
++	metapb "github.com/kipsilabs/altmount/internal/metadata/proto"
++)
++
++func TestSegmentIDsInRange(t *testing.T) {
++	segs := []*metapb.SegmentData{
++		{Id: "a", StartOffset: 0, EndOffset: 99},
++		{Id: "b", StartOffset: 0, EndOffset: 99},
++		{Id: "c", StartOffset: 10, EndOffset: 109},
++		{Id: "d", StartOffset: 0, EndOffset: 99},
++	}
++	cases := []struct {
++		from, to int64
++		want     string
++	}{
++		{0, 100, "a"}, {99, 101, "ab"}, {150, 250, "bc"}, {350, 1000, "d"}, {400, 500, ""}, {0, 1 << 20, "abcd"},
++	}
++	for _, tc := range cases {
++		got := ""
++		for _, id := range segmentIDsInRange(segs, tc.from, tc.to) {
++			got += id
++		}
++		if got != tc.want {
++			t.Errorf("[%d,%d): got %q want %q", tc.from, tc.to, got, tc.want)
++		}
++	}
++}
+diff --git a/internal/api/server.go b/internal/api/server.go
+index 33790dc..ff2ea35 100644
+--- a/internal/api/server.go
++++ b/internal/api/server.go
+@@ -233,6 +233,31 @@ func (s *Server) SetupRoutes(app *fiber.App) {
+ 	// when interactive login is disabled. Register before the JWT middleware.
+ 	api.Post("/files/duplicate-lookup", s.handleDuplicateLookup)
+ 
++	// evsiu: API-key read of the health list (machine-to-machine, read-only). A request with a valid key
++	// (X-Api-Key header or ?apikey=) is answered here; anything else falls through to the JWT middleware.
++	api.Get("/health", func(c *fiber.Ctx) error {
++		key := c.Get("X-Api-Key")
++		if key == "" {
++			key = c.Query("apikey")
++		}
++		if key != "" && s.validateAPIKey(c, key) {
++			return s.handleListHealth(c)
++		}
++		return c.Next()
++	})
++
++	// evsiu.11: API-key pin of a byte range in the segment cache (the app pins resume windows; evsiu_pin.go)
++	api.Post("/evsiu/pin", func(c *fiber.Ctx) error {
++		key := c.Get("X-Api-Key")
++		if key == "" {
++			key = c.Query("apikey")
++		}
++		if key == "" || !s.validateAPIKey(c, key) {
++			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "api key required"})
++		}
++		return s.handleEvsiuPin(c)
++	})
++
+ 	// Apply JWT authentication middleware globally except for public auth routes
+ 	// Only apply if login is required (default: true)
+ 	loginRequired := true // Default to true if not set
+diff --git a/internal/config/manager.go b/internal/config/manager.go
+index c18ecab..c041690 100644
+--- a/internal/config/manager.go
++++ b/internal/config/manager.go
+@@ -228,6 +228,25 @@ type SegmentCacheConfig struct {
+ 	// front of the disk cache and is on even when the disk cache is off.
+ 	// Left unset (nil) it defaults to 256; an explicit 0 disables it.
+ 	MemoryMB *int `yaml:"memory_mb" mapstructure:"memory_mb" json:"memory_mb"`
++	// PinGB (evsiu.11) keeps the head and tail of every opened file past the
++	// size cap and the expiry, up to this many GB (inside MaxSizeGB). Unset or
++	// 0 = off. PinHeadMB / PinTailMB size the pinned ends (default 800 / 16);
++	// PinExpiryHours drops a file's pin that long after its last open (default 720).
++	PinGB          *int `yaml:"pin_gb" mapstructure:"pin_gb" json:"pin_gb,omitempty"`
++	PinHeadMB      *int `yaml:"pin_head_mb" mapstructure:"pin_head_mb" json:"pin_head_mb,omitempty"`
++	PinTailMB      *int `yaml:"pin_tail_mb" mapstructure:"pin_tail_mb" json:"pin_tail_mb,omitempty"`
++	PinExpiryHours *int `yaml:"pin_expiry_hours" mapstructure:"pin_expiry_hours" json:"pin_expiry_hours,omitempty"`
++}
++
++// PinConfigValues returns pin_gb, pin_head_mb, pin_tail_mb, pin_expiry_hours with defaults applied.
++func (c SegmentCacheConfig) PinConfigValues() (gb, headMB, tailMB, expiryH int) {
++	v := func(p *int, d int) int {
++		if p == nil {
++			return d
++		}
++		return max(*p, 0)
++	}
++	return v(c.PinGB, 0), v(c.PinHeadMB, 800), v(c.PinTailMB, 16), v(c.PinExpiryHours, 720)
+ }
+ 
+ // defaultSegmentCacheMemoryMB is the memory tier size when memory_mb is unset.
+diff --git a/internal/importer/archive/rar/kaka_group_test.go b/internal/importer/archive/rar/kaka_group_test.go
+new file mode 100644
+index 0000000..54d2128
+--- /dev/null
++++ b/internal/importer/archive/rar/kaka_group_test.go
+@@ -0,0 +1,23 @@
++package rar
++
++import (
++	"fmt"
++	"testing"
++
++	"github.com/kipsilabs/altmount/internal/importer/parser"
++)
++
++// The Terror (1963) KaKa: kaka-theterror1080p.rar + .r00..r57 is one set of 59 volumes with no gap.
++func TestKakaOldStyleSetIsOneGroup(t *testing.T) {
++	files := []parser.ParsedFile{{Filename: "kaka-theterror1080p.rar"}}
++	for i := 0; i <= 57; i++ {
++		files = append(files, parser.ParsedFile{Filename: fmt.Sprintf("kaka-theterror1080p.r%02d", i)})
++	}
++	groups := GroupArchivesByBaseName(files)
++	if len(groups) != 1 || len(groups[0]) != 59 {
++		t.Fatalf("got %d group(s), first of %d files; want 1 group of 59", len(groups), len(groups[0]))
++	}
++	if groupHasVolumeGap(groups[0]) {
++		t.Fatalf("set reported a volume gap")
++	}
++}
+diff --git a/internal/importer/filesystem/utils.go b/internal/importer/filesystem/utils.go
+index 400f510..d8f5d80 100644
+--- a/internal/importer/filesystem/utils.go
++++ b/internal/importer/filesystem/utils.go
+@@ -229,14 +229,78 @@ func DetermineFileLocation(file parser.ParsedFile, baseDir string) (parentPath,
+ // Non-healthy metadata is treated as available to overwrite, so the original
+ // path is returned unchanged.
+ func EnsureUniqueVirtualPath(virtualPath string, ms *metadata.MetadataService) string {
+-	if !isHealthyMetadata(virtualPath, ms) {
++	return EnsureUniqueVirtualPathFor(virtualPath, ms, ReleaseIdentity{})
++}
++
++// ReleaseIdentity identifies the content of a file about to be imported: its
++// size and the message-ID of its first Usenet segment. Two imports with the
++// same identity are the same post, so the second must not add a copy.
++// A zero identity (no segments) never matches anything.
++type ReleaseIdentity struct {
++	Size           int64
++	FirstMessageID string
++}
++
++// IdentityOf builds the identity of a parsed file about to be imported.
++func IdentityOf(file parser.ParsedFile) ReleaseIdentity {
++	id := ReleaseIdentity{Size: file.Size}
++	for _, seg := range file.Segments {
++		if seg != nil && seg.Id != "" {
++			id.FirstMessageID = seg.Id
++			break
++		}
++	}
++	return id
++}
++
++func (r ReleaseIdentity) valid() bool { return r.Size > 0 && r.FirstMessageID != "" }
++
++// firstMessageID returns the first segment message-ID recorded in meta,
++// looking through nested archive sources when the file has no direct segments.
++func firstMessageID(meta *metapb.FileMetadata) string {
++	for _, seg := range meta.GetSegmentData() {
++		if seg.GetId() != "" {
++			return seg.GetId()
++		}
++	}
++	for _, ns := range meta.GetNestedSources() {
++		for _, seg := range ns.GetSegments() {
++			if seg.GetId() != "" {
++				return seg.GetId()
++			}
++		}
++	}
++	return ""
++}
++
++// slotState reports whether virtualPath holds healthy metadata and, if so,
++// whether that metadata is the same release as want.
++func slotState(virtualPath string, ms *metadata.MetadataService, want ReleaseIdentity) (healthy, same bool) {
++	meta, err := ms.ReadFileMetadata(virtualPath)
++	if err != nil || meta == nil || meta.Status != metapb.FileStatus_FILE_STATUS_HEALTHY {
++		return false, false
++	}
++	if !want.valid() {
++		return true, false
++	}
++	return true, meta.FileSize == want.Size && firstMessageID(meta) == want.FirstMessageID
++}
++
++// EnsureUniqueVirtualPathFor is EnsureUniqueVirtualPath with reuse: when a
++// healthy file at virtualPath (or at one of its _N siblings) is the same
++// release as want, that path is returned so the import rewrites it in place
++// instead of adding another _N copy. Different content still gets a new _N.
++func EnsureUniqueVirtualPathFor(virtualPath string, ms *metadata.MetadataService, want ReleaseIdentity) string {
++	healthy, same := slotState(virtualPath, ms, want)
++	if !healthy || same {
+ 		return virtualPath
+ 	}
+ 	ext := filepath.Ext(virtualPath)
+ 	stem := strings.TrimSuffix(virtualPath, ext)
+ 	for i := 1; ; i++ {
+ 		candidate := fmt.Sprintf("%s_%d%s", stem, i, ext)
+-		if !isHealthyMetadata(candidate, ms) {
++		healthy, same := slotState(candidate, ms, want)
++		if !healthy || same {
+ 			return candidate
+ 		}
+ 	}
+@@ -257,19 +321,27 @@ func isHealthyMetadata(virtualPath string, ms *metadata.MetadataService) bool {
+ // serializes the whole worker pool. PathReserver keeps a per-base "next index"
+ // high-water mark so each colliding file claims the next free suffix in O(1)
+ // amortized time, behind a short-lived internal lock. Safe for concurrent use.
++//
++// evsiu: ReserveFor also reuses a healthy on-disk slot holding the same
++// release (see ReleaseIdentity) instead of adding a _N copy. The on-disk slots
++// of each base path are indexed once per batch, keeping reservation O(1).
+ type PathReserver struct {
+-	ms      *metadata.MetadataService
+-	mu      sync.Mutex
+-	claimed map[string]struct{} // final paths claimed but not yet on disk
+-	nextIdx map[string]int      // desired base path -> next suffix index to try
++	ms       *metadata.MetadataService
++	mu       sync.Mutex
++	claimed  map[string]struct{}                     // final paths claimed but not yet on disk
++	issued   map[string]struct{}                     // every path handed out by this reserver
++	nextIdx  map[string]int                          // desired base path -> next suffix index to try
++	existing map[string]map[ReleaseIdentity]string // desired base path -> identity -> healthy on-disk slot at batch start
+ }
+ 
+ // NewPathReserver creates a reserver backed by the given metadata service.
+ func NewPathReserver(ms *metadata.MetadataService) *PathReserver {
+ 	return &PathReserver{
+-		ms:      ms,
+-		claimed: make(map[string]struct{}),
+-		nextIdx: make(map[string]int),
++		ms:       ms,
++		claimed:  make(map[string]struct{}),
++		issued:   make(map[string]struct{}),
++		nextIdx:  make(map[string]int),
++		existing: make(map[string]map[ReleaseIdentity]string),
+ 	}
+ }
+ 
+@@ -277,12 +349,27 @@ func NewPathReserver(ms *metadata.MetadataService) *PathReserver {
+ // _1, _2, … only as needed. The caller must Release the returned path once it
+ // is durably written (or its write has failed).
+ func (r *PathReserver) Reserve(desired string) string {
++	return r.ReserveFor(desired, ReleaseIdentity{})
++}
++
++// ReserveFor is Reserve with reuse: a healthy on-disk file at desired (or at
++// one of its _N siblings) that was there before this batch and is the same
++// release as want is handed back so the import rewrites it in place instead
++// of adding another copy. A path this batch already handed out is never reused.
++func (r *PathReserver) ReserveFor(desired string, want ReleaseIdentity) string {
+ 	r.mu.Lock()
+ 	defer r.mu.Unlock()
+ 
++	if want.valid() {
++		if p, ok := r.existingSlots(desired)[want]; ok && !r.wasIssued(p) {
++			if _, taken := r.claimed[p]; !taken {
++				return r.claim(p)
++			}
++		}
++	}
++
+ 	if _, taken := r.claimed[desired]; !taken && !isHealthyMetadata(desired, r.ms) {
+-		r.claimed[desired] = struct{}{}
+-		return desired
++		return r.claim(desired)
+ 	}
+ 
+ 	ext := filepath.Ext(desired)
+@@ -296,7 +383,7 @@ func (r *PathReserver) Reserve(desired string) string {
+ 		if isHealthyMetadata(candidate, r.ms) {
+ 			continue
+ 		}
+-		r.claimed[candidate] = struct{}{}
++		r.claim(candidate)
+ 		// Advance the high-water mark so sibling goroutines start probing past
+ 		// this slot instead of re-scanning _1.._i. The mark is never rewound:
+ 		// a written path is caught by the on-disk check above, and a failed
+@@ -306,6 +393,47 @@ func (r *PathReserver) Reserve(desired string) string {
+ 	}
+ }
+ 
++// existingSlots indexes, once per base path, the healthy on-disk slots
++// (desired, desired_1, …) by release identity; callers hold r.mu. Reading
++// stops at the first free slot, as the suffix search does.
++func (r *PathReserver) existingSlots(desired string) map[ReleaseIdentity]string {
++	if idx, ok := r.existing[desired]; ok {
++		return idx
++	}
++	idx := map[ReleaseIdentity]string{}
++	ext := filepath.Ext(desired)
++	stem := strings.TrimSuffix(desired, ext)
++	for i := 0; ; i++ {
++		candidate := desired
++		if i > 0 {
++			candidate = fmt.Sprintf("%s_%d%s", stem, i, ext)
++		}
++		meta, err := r.ms.ReadFileMetadata(candidate)
++		if err != nil || meta == nil || meta.Status != metapb.FileStatus_FILE_STATUS_HEALTHY {
++			break
++		}
++		id := ReleaseIdentity{Size: meta.FileSize, FirstMessageID: firstMessageID(meta)}
++		if _, dup := idx[id]; !dup && id.valid() {
++			idx[id] = candidate
++		}
++	}
++	r.existing[desired] = idx
++	return idx
++}
++
++// claim records path as claimed and issued; callers hold r.mu.
++func (r *PathReserver) claim(path string) string {
++	r.claimed[path] = struct{}{}
++	r.issued[path] = struct{}{}
++	return path
++}
++
++// wasIssued reports whether this batch already handed out path.
++func (r *PathReserver) wasIssued(path string) bool {
++	_, ok := r.issued[path]
++	return ok
++}
++
+ // Release drops the in-batch claim for path once it is durably on disk.
+ func (r *PathReserver) Release(path string) {
+ 	r.mu.Lock()
+diff --git a/internal/importer/filesystem/utils_reuse_test.go b/internal/importer/filesystem/utils_reuse_test.go
+new file mode 100644
+index 0000000..dcc940f
+--- /dev/null
++++ b/internal/importer/filesystem/utils_reuse_test.go
+@@ -0,0 +1,101 @@
++package filesystem
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/kipsilabs/altmount/internal/importer/parser"
++	"github.com/kipsilabs/altmount/internal/metadata"
++	metapb "github.com/kipsilabs/altmount/internal/metadata/proto"
++	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
++)
++
++func writeReleaseMeta(t *testing.T, ms *metadata.MetadataService, virtualPath string, size int64, firstID string) {
++	t.Helper()
++	require.NoError(t, os.MkdirAll(ms.GetMetadataDirectoryPath(filepath.Dir(virtualPath)), 0755))
++	segs := []*metapb.SegmentData{{Id: firstID, SegmentSize: 700000, EndOffset: 699999}, {Id: firstID + "-2", SegmentSize: 700000, EndOffset: 699999}}
++	fileMeta := ms.CreateFileMetadata(size, "/fake/nzb.nzb.gz", metapb.FileStatus_FILE_STATUS_HEALTHY,
++		segs, metapb.Encryption_NONE, "", "", nil, nil, 0, nil, "")
++	require.NoError(t, ms.WriteFileMetadata(virtualPath, fileMeta))
++}
++
++func release(size int64, firstID string) parser.ParsedFile {
++	return parser.ParsedFile{Size: size, Segments: []*metapb.SegmentData{{Id: firstID}, {Id: firstID + "-2"}}}
++}
++
++const moviePath = "/movies/Rel.2026.2160p/Rel.2026.2160p.mkv"
++
++func TestEnsureUniqueFor_SameReleaseReusesPath(t *testing.T) {
++	ms := newTestMetadataService(t)
++	writeReleaseMeta(t, ms, moviePath, 5000, "<a@x>")
++	got := EnsureUniqueVirtualPathFor(moviePath, ms, IdentityOf(release(5000, "<a@x>")))
++	assert.Equal(t, moviePath, got)
++}
++
++func TestEnsureUniqueFor_SameReleaseFoundAtSuffix(t *testing.T) {
++	ms := newTestMetadataService(t)
++	writeReleaseMeta(t, ms, moviePath, 5000, "<other@x>")
++	writeReleaseMeta(t, ms, "/movies/Rel.2026.2160p/Rel.2026.2160p_1.mkv", 5000, "<a@x>")
++	got := EnsureUniqueVirtualPathFor(moviePath, ms, IdentityOf(release(5000, "<a@x>")))
++	assert.Equal(t, "/movies/Rel.2026.2160p/Rel.2026.2160p_1.mkv", got)
++}
++
++func TestEnsureUniqueFor_DifferentContentGetsSuffix(t *testing.T) {
++	ms := newTestMetadataService(t)
++	writeReleaseMeta(t, ms, moviePath, 5000, "<a@x>")
++	// same size, different post
++	assert.Equal(t, "/movies/Rel.2026.2160p/Rel.2026.2160p_1.mkv",
++		EnsureUniqueVirtualPathFor(moviePath, ms, IdentityOf(release(5000, "<b@x>"))))
++	// same first segment, different size
++	assert.Equal(t, "/movies/Rel.2026.2160p/Rel.2026.2160p_1.mkv",
++		EnsureUniqueVirtualPathFor(moviePath, ms, IdentityOf(release(6000, "<a@x>"))))
++}
++
++func TestEnsureUniqueFor_NoIdentityKeepsOldBehaviour(t *testing.T) {
++	ms := newTestMetadataService(t)
++	writeReleaseMeta(t, ms, moviePath, 5000, "<a@x>")
++	assert.Equal(t, "/movies/Rel.2026.2160p/Rel.2026.2160p_1.mkv",
++		EnsureUniqueVirtualPathFor(moviePath, ms, ReleaseIdentity{}))
++	assert.Equal(t, "/movies/Rel.2026.2160p/Rel.2026.2160p_1.mkv", EnsureUniqueVirtualPath(moviePath, ms))
++}
++
++func TestPathReserver_SameReleaseReused(t *testing.T) {
++	ms := newTestMetadataService(t)
++	writeReleaseMeta(t, ms, moviePath, 5000, "<a@x>")
++	r := NewPathReserver(ms)
++	assert.Equal(t, moviePath, r.ReserveFor(moviePath, IdentityOf(release(5000, "<a@x>"))))
++	// A sibling in the same batch never gets a claimed path, even if it matches.
++	assert.Equal(t, "/movies/Rel.2026.2160p/Rel.2026.2160p_1.mkv", r.ReserveFor(moviePath, IdentityOf(release(5000, "<a@x>"))))
++}
++
++func TestPathReserver_SameReleaseBelowHighWaterMark(t *testing.T) {
++	ms := newTestMetadataService(t)
++	writeReleaseMeta(t, ms, moviePath, 5000, "<base@x>")
++	writeReleaseMeta(t, ms, "/movies/Rel.2026.2160p/Rel.2026.2160p_1.mkv", 5000, "<one@x>")
++	r := NewPathReserver(ms)
++	// A different file pushes the mark past _1 and _2.
++	assert.Equal(t, "/movies/Rel.2026.2160p/Rel.2026.2160p_2.mkv", r.ReserveFor(moviePath, IdentityOf(release(1, "<new@x>"))))
++	// The release already stored at _1 is still found and reused.
++	assert.Equal(t, "/movies/Rel.2026.2160p/Rel.2026.2160p_1.mkv", r.ReserveFor(moviePath, IdentityOf(release(5000, "<one@x>"))))
++}
++
++func TestPathReserver_DifferentContentGetsSuffix(t *testing.T) {
++	ms := newTestMetadataService(t)
++	writeReleaseMeta(t, ms, moviePath, 5000, "<a@x>")
++	r := NewPathReserver(ms)
++	assert.Equal(t, "/movies/Rel.2026.2160p/Rel.2026.2160p_1.mkv", r.ReserveFor(moviePath, IdentityOf(release(5000, "<b@x>"))))
++	assert.Equal(t, "/movies/Rel.2026.2160p/Rel.2026.2160p_1.mkv", NewPathReserver(ms).Reserve(moviePath))
++}
++
++func TestPathReserver_WrittenInBatchNotReused(t *testing.T) {
++	ms := newTestMetadataService(t)
++	r := NewPathReserver(ms)
++	first := r.ReserveFor(moviePath, IdentityOf(release(5000, "<a@x>")))
++	assert.Equal(t, moviePath, first)
++	writeReleaseMeta(t, ms, first, 5000, "<a@x>")
++	r.Release(first)
++	// A later file of the same batch with identical identity still gets its own slot.
++	assert.Equal(t, "/movies/Rel.2026.2160p/Rel.2026.2160p_1.mkv", r.ReserveFor(moviePath, IdentityOf(release(5000, "<a@x>"))))
++}
+diff --git a/internal/importer/handle_failure_test.go b/internal/importer/handle_failure_test.go
+index 814c763..e70ce46 100644
+--- a/internal/importer/handle_failure_test.go
++++ b/internal/importer/handle_failure_test.go
+@@ -166,6 +166,10 @@ func TestHandleFailure_FastFailInconclusiveSkipsDefinitiveFailureHandling(t *tes
+ 	}
+ 	require.NoError(t, os.WriteFile(item.NzbPath, []byte("<nzb/>"), 0644))
+ 	require.NoError(t, svc.database.Repository.AddToQueue(ctx, item))
++	// evsiu.8: automatic retries used up, so this inconclusive result fails the item as before
++	for range inconclusiveRetryDelays {
++		svc.inconclusive.next(item.ID)
++	}
+ 
+ 	// postProcessor is deliberately nil: reaching definitive fallback/ARR
+ 	// handling would panic, while an inconclusive validation must stop before it.
+diff --git a/internal/importer/inconclusive_requeue_test.go b/internal/importer/inconclusive_requeue_test.go
+new file mode 100644
+index 0000000..6c5edd8
+--- /dev/null
++++ b/internal/importer/inconclusive_requeue_test.go
+@@ -0,0 +1,45 @@
++package importer
++
++import (
++	"context"
++	"fmt"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++
++	"github.com/kipsilabs/altmount/internal/database"
++	"github.com/kipsilabs/altmount/internal/importer/validation"
++	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
++)
++
++// evsiu.8: the first inconclusive fast-fail check puts the item back on the
++// queue after a pause; it is neither failed nor moved away.
++func TestHandleFailure_FastFailInconclusiveRequeuesAutomatically(t *testing.T) {
++	old := inconclusiveRetryDelays
++	inconclusiveRetryDelays = []time.Duration{20 * time.Millisecond, 20 * time.Millisecond}
++	t.Cleanup(func() { inconclusiveRetryDelays = old })
++
++	svc := newMoveToFailedTestService(t)
++	ctx := context.Background()
++	item := &database.ImportQueueItem{
++		NzbPath: filepath.Join(t.TempDir(), "busy.nzb"),
++		Status:  database.QueueStatusPending,
++	}
++	require.NoError(t, os.WriteFile(item.NzbPath, []byte("<nzb/>"), 0644))
++	require.NoError(t, svc.database.Repository.AddToQueue(ctx, item))
++	require.NoError(t, svc.database.Repository.UpdateQueueItemStatus(ctx, item.ID, database.QueueStatusProcessing, nil))
++
++	svc.HandleFailure(ctx, item, fmt.Errorf("fast-fail check: %w", validation.ErrFastFailInconclusive))
++
++	dbItem, err := svc.database.Repository.GetQueueItem(ctx, item.ID)
++	require.NoError(t, err)
++	assert.NotEqual(t, database.QueueStatusFailed, dbItem.Status, "a busy provider must not fail the import")
++	assert.FileExists(t, item.NzbPath)
++
++	require.Eventually(t, func() bool {
++		d, err := svc.database.Repository.GetQueueItem(ctx, item.ID)
++		return err == nil && d != nil && d.Status == database.QueueStatusPending
++	}, 2*time.Second, 10*time.Millisecond, "the item goes back to pending after the pause")
++}
+diff --git a/internal/importer/inconclusive_retry.go b/internal/importer/inconclusive_retry.go
+new file mode 100644
+index 0000000..4004fb8
+--- /dev/null
++++ b/internal/importer/inconclusive_retry.go
+@@ -0,0 +1,73 @@
++package importer
++
++import (
++	"sync"
++	"time"
++)
++
++// evsiu.8: a fast-fail sweep that ends inconclusive (the provider answered too
++// slowly inside the 15 s STAT budget, usually because the pool was busy with
++// health checks or another import) used to fail the queue item outright. The
++// arr then counted a failed download and the release was only grabbed again
++// minutes later, by which time it imported in seconds. Such an item is now put
++// back on the queue after a short pause, a bounded number of times, before it
++// is failed as before. Only ErrFastFailInconclusive qualifies: a definitive
++// 430/423 miss and every other error keep their old handling.
++
++// inconclusiveRetryDelays is the pause before each automatic retry; its
++// length is the number of retries.
++var inconclusiveRetryDelays = []time.Duration{3 * time.Second, 10 * time.Second}
++
++// inconclusiveRetryForget drops a tracked item this long after its last
++// inconclusive result, so items that later imported do not accumulate.
++const inconclusiveRetryForget = time.Hour
++
++type inconclusiveTry struct {
++	n    int
++	last time.Time
++}
++
++// inconclusiveRetries counts automatic retries per queue item id.
++type inconclusiveRetries struct {
++	mu    sync.Mutex
++	tries map[int64]inconclusiveTry
++	now   func() time.Time
++}
++
++// next records one more inconclusive result for id and returns the pause
++// before the next automatic retry, or ok=false once the retries are used up
++// (the item is then forgotten, so a manual restart starts afresh).
++func (r *inconclusiveRetries) next(id int64) (delay time.Duration, attempt int, ok bool) {
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	now := time.Now
++	if r.now != nil {
++		now = r.now
++	}
++	t := now()
++	if r.tries == nil {
++		r.tries = make(map[int64]inconclusiveTry)
++	}
++	for k, v := range r.tries {
++		if t.Sub(v.last) > inconclusiveRetryForget {
++			delete(r.tries, k)
++		}
++	}
++	cur := r.tries[id]
++	if cur.n >= len(inconclusiveRetryDelays) {
++		delete(r.tries, id)
++		return 0, cur.n, false
++	}
++	delay = inconclusiveRetryDelays[cur.n]
++	cur.n++
++	cur.last = t
++	r.tries[id] = cur
++	return delay, cur.n, true
++}
++
++// forget drops id (the item imported, or failed for another reason).
++func (r *inconclusiveRetries) forget(id int64) {
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	delete(r.tries, id)
++}
+diff --git a/internal/importer/inconclusive_retry_test.go b/internal/importer/inconclusive_retry_test.go
+new file mode 100644
+index 0000000..0ab69a9
+--- /dev/null
++++ b/internal/importer/inconclusive_retry_test.go
+@@ -0,0 +1,47 @@
++package importer
++
++import (
++	"testing"
++	"time"
++)
++
++func TestInconclusiveRetriesBoundedThenFails(t *testing.T) {
++	var r inconclusiveRetries
++	for i, want := range inconclusiveRetryDelays {
++		d, n, ok := r.next(7)
++		if !ok || d != want || n != i+1 {
++			t.Fatalf("retry %d: got (%v, %d, %v), want (%v, %d, true)", i, d, n, ok, want, i+1)
++		}
++	}
++	if _, _, ok := r.next(7); ok {
++		t.Fatal("retries past the budget must fail the item")
++	}
++	// used up -> forgotten: a manual restart gets the full budget again
++	if d, _, ok := r.next(7); !ok || d != inconclusiveRetryDelays[0] {
++		t.Fatalf("after the item failed, a new run starts afresh: got (%v, %v)", d, ok)
++	}
++}
++
++func TestInconclusiveRetriesPerItemAndForget(t *testing.T) {
++	var r inconclusiveRetries
++	r.next(1)
++	if d, _, _ := r.next(2); d != inconclusiveRetryDelays[0] {
++		t.Fatalf("items are counted separately, got %v", d)
++	}
++	r.forget(1)
++	if d, _, _ := r.next(1); d != inconclusiveRetryDelays[0] {
++		t.Fatalf("forget resets an item, got %v", d)
++	}
++}
++
++func TestInconclusiveRetriesPruneOld(t *testing.T) {
++	t0 := time.Date(2026, 12, 9, 22, 0, 0, 0, time.UTC)
++	now := t0
++	r := inconclusiveRetries{now: func() time.Time { return now }}
++	r.next(1)
++	now = t0.Add(2 * inconclusiveRetryForget)
++	r.next(2)
++	if _, ok := r.tries[1]; ok {
++		t.Fatal("an item idle past the forget window is pruned")
++	}
++}
+diff --git a/internal/importer/multifile/processor.go b/internal/importer/multifile/processor.go
+index 3cbee92..6381973 100644
+--- a/internal/importer/multifile/processor.go
++++ b/internal/importer/multifile/processor.go
+@@ -106,7 +106,7 @@ func ProcessRegularFiles(
+ 
+ 			// Atomically pick and reserve a unique path, checking both on-disk
+ 			// healthy metadata and paths already claimed by sibling goroutines.
+-			virtualPath = reserver.Reserve(virtualPath)
++			virtualPath = reserver.ReserveFor(virtualPath, filesystem.IdentityOf(file))
+ 			defer reserver.Release(virtualPath)
+ 
+ 			if !utils.IsAllowedFile(filename, file.Size, allowedFileExtensions, filterSamples) {
+diff --git a/internal/importer/parser/fileinfo/fileinfo.go b/internal/importer/parser/fileinfo/fileinfo.go
+index 0d27ac7..5e9fe9b 100644
+--- a/internal/importer/parser/fileinfo/fileinfo.go
++++ b/internal/importer/parser/fileinfo/fileinfo.go
+@@ -300,6 +300,17 @@ func isProbablyObfuscated(filename string) bool {
+ 		return true
+ 	}
+ 
++	// A RAR volume name is a naming convention, not evidence of obfuscation
++	// (evsiu.12). Old-style sets name the first volume <base>.rar next to
++	// <base>.r00..rNN; the .rNN volumes are exempt above, so a short lowercase
++	// base such as "kaka-theterror1080p.rar" used to score as obfuscated, lose to
++	// the subject's "#alt.binaries...: Release" prefix and split the set (13 Dec
++	// 2026, The Terror: "no valid first RAR part found in archive"). Hash-like
++	// .rar names were already caught by the certain patterns above.
++	if strings.EqualFold(filepath.Ext(filename), ".rar") {
++		return false
++	}
++
+ 	// ---
+ 	// Then: patterns that are NOT obfuscated (typical, clear names)
+ 
+diff --git a/internal/importer/parser/fileinfo/kaka_rar_test.go b/internal/importer/parser/fileinfo/kaka_rar_test.go
+new file mode 100644
+index 0000000..2475276
+--- /dev/null
++++ b/internal/importer/parser/fileinfo/kaka_rar_test.go
+@@ -0,0 +1,56 @@
++package fileinfo
++
++import (
++	"crypto/md5"
++	"testing"
++
++	"github.com/javi11/nntppool/v5"
++	"github.com/javi11/nzbparser"
++	"github.com/kipsilabs/altmount/internal/importer/parser/par2"
++	"github.com/kipsilabs/altmount/internal/importer/utils/nzbtrim"
++)
++
++// The Terror (1963) KaKa, 13 Dec 2026: an old-style set kaka-theterror1080p.rar + .r00..r57. The first volume's
++// name must survive (PAR2, subject and yEnc all say kaka-theterror1080p.rar) whatever the subject prefix says.
++func TestKakaFirstVolumeKeepsItsName(t *testing.T) {
++	const first = "kaka-theterror1080p.rar"
++	content := make([]byte, 16384)
++	copy(content, []byte("Rar!\x1a\x07\x00"))
++	h := md5.Sum(content)
++	par := map[[16]byte]*par2.FileDescriptor{h: {Name: first, Hash16k: h, Length: 100000000}}
++	for _, subj := range []string{
++		`#alt.binaries.x264: The.Terror.1963.1080p.BluRay.x264-KaKa "kaka-theterror1080p.rar" (1/105) (1/105)`,
++		`"kaka-theterror1080p.rar" yEnc (1/105)`,
++	} {
++		s, err := nzbparser.ParseSubject(subj)
++		if err != nil {
++			t.Fatalf("ParseSubject(%q): %v", subj, err)
++		}
++		for _, p := range []map[[16]byte]*par2.FileDescriptor{par, nil} {
++			f := &NzbFileWithFirstSegment{
++				NzbFile:       &nzbparser.NzbFile{Filename: s.Filename, Subject: subj},
++				Headers:       &nntppool.YEncMeta{FileName: first, FileSize: 100000000},
++				First16KB:     content,
++				SubjectHeader: nzbtrim.TrimSurroundingQuotes(s.Header),
++			}
++			info := getFileInfo(f, p, "The.Terror.1963.1080p.BluRay.x264-KaKa")
++			if info.Filename != first || !info.IsRar {
++				t.Errorf("subject %q par2=%v: Filename=%q IsRar=%v, want %q rar", subj, p != nil, info.Filename, info.IsRar, first)
++			}
++		}
++	}
++}
++
++func TestRarNamesObfuscation(t *testing.T) {
++	for name, want := range map[string]bool{
++		"kaka-theterror1080p.rar":                          false,
++		"movie.rar":                                        false,
++		"b082fa0beaa644d3aa01045d5b8d0b36.rar":             true, // hash names stay obfuscated
++		"0675e29e9abfd2f7d069dab0b853283cc1b069a25f82.rar": true,
++		"kaka-theterror1080p.r00":                          false,
++	} {
++		if got := isProbablyObfuscated(name); got != want {
++			t.Errorf("isProbablyObfuscated(%q) = %v, want %v", name, got, want)
++		}
++	}
++}
+diff --git a/internal/importer/service.go b/internal/importer/service.go
+index 879e928..a856672 100644
+--- a/internal/importer/service.go
++++ b/internal/importer/service.go
+@@ -280,6 +280,10 @@ type Service struct {
+ 	// Keys are item.ID (int64), values are []string.
+ 	writtenPathsCache sync.Map
+ 	grabbedIndexers   sync.Map
++
++	// inconclusive counts the automatic retries of imports whose fast-fail
++	// check was inconclusive (evsiu.8, inconclusive_retry.go).
++	inconclusive inconclusiveRetries
+ }
+ 
+ // NewService creates a new NZB import service with manual scanning and queue processing capabilities
+@@ -431,6 +435,7 @@ func (s *Service) ProcessItem(ctx context.Context, item *database.ImportQueueIte
+ 
+ // HandleSuccess implements queue.ItemProcessor - handles successful processing
+ func (s *Service) HandleSuccess(ctx context.Context, item *database.ImportQueueItem, resultingPath string) error {
++	s.inconclusive.forget(item.ID)
+ 	// The written virtual paths are carried over from ProcessItem so multi-file
+ 	// imports (season packs) can schedule a per-episode post-import health check.
+ 	var writtenPaths []string
+@@ -1573,6 +1578,33 @@ func (s *Service) handleProcessingFailure(ctx context.Context, item *database.Im
+ 	}
+ 
+ 	errorMessage := processingErr.Error()
++	if errors.Is(processingErr, validation.ErrFastFailInconclusive) && !strings.Contains(errorMessage, "context canceled") {
++		// evsiu.8: a busy provider, not a bad release. Put it back on the
++		// queue after a short pause instead of failing it (bounded).
++		if delay, attempt, ok := s.inconclusive.next(item.ID); ok {
++			s.log.WarnContext(ctx, "Import verification inconclusive, retrying automatically",
++				"queue_id", item.ID,
++				"file", item.NzbPath,
++				"attempt", attempt,
++				"delay", delay,
++				"error", processingErr)
++			id := item.ID
++			time.AfterFunc(delay, func() {
++				rctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
++				defer cancel()
++				if err := s.database.Repository.UpdateQueueItemStatus(rctx, id, database.QueueStatusPending, nil); err != nil {
++					s.log.ErrorContext(rctx, "Failed to requeue inconclusive import", "queue_id", id, "error", err)
++					return
++				}
++				if s.broadcaster != nil {
++					s.broadcaster.BroadcastQueueChanged()
++				}
++			})
++			return
++		}
++	} else {
++		s.inconclusive.forget(item.ID)
++	}
+ 	if errors.Is(processingErr, validation.ErrFastFailInconclusive) || errors.Is(processingErr, ErrContentProbeInconclusive) {
+ 		// The provider never produced a conclusive answer within the bounded
+ 		// retry budget of segment validation or of the content probe. Keep this
+diff --git a/internal/importer/singlefile/processor.go b/internal/importer/singlefile/processor.go
+index 1ced9d9..669d0c8 100644
+--- a/internal/importer/singlefile/processor.go
++++ b/internal/importer/singlefile/processor.go
+@@ -41,10 +41,11 @@ func ProcessSingleFile(
+ 	// Create virtual file path, then ensure it is unique.
+ 	// If a healthy file already exists at this path, a _1, _2, … suffix is
+ 	// appended to the stem so the new import lands alongside the existing one
+-	// rather than being silently skipped.
++	// rather than being silently skipped — unless that file is the same
++	// release (same size and first segment), which is rewritten in place.
+ 	virtualFilePath := filepath.Join(virtualDir, file.Filename)
+ 	virtualFilePath = strings.ReplaceAll(virtualFilePath, string(filepath.Separator), "/")
+-	virtualFilePath = filesystem.EnsureUniqueVirtualPath(virtualFilePath, metadataService)
++	virtualFilePath = filesystem.EnsureUniqueVirtualPathFor(virtualFilePath, metadataService, filesystem.IdentityOf(file))
+ 
+ 	// Double check if this specific file is allowed
+ 	if !utils.IsAllowedFile(file.Filename, file.Size, allowedFileExtensions, filterSamples) {
+diff --git a/internal/metadata/quarantine.go b/internal/metadata/quarantine.go
+new file mode 100644
+index 0000000..b6b11d0
+--- /dev/null
++++ b/internal/metadata/quarantine.go
+@@ -0,0 +1,89 @@
++package metadata
++
++import (
++	"context"
++	"fmt"
++	"io"
++	"log/slog"
++	"os"
++	"path/filepath"
++	"time"
++
++	"github.com/kipsilabs/altmount/internal/utils"
++)
++
++// MetaModTime returns the on-disk modification time of virtualPath's .meta
++// file, and false when there is no such file.
++func (ms *MetadataService) MetaModTime(virtualPath string) (time.Time, bool) {
++	info, err := os.Stat(ms.metaFilePath(virtualPath))
++	if err != nil {
++		return time.Time{}, false
++	}
++	return info.ModTime(), true
++}
++
++// QuarantineFileMetadata moves virtualPath's .meta (and .id sidecar) into
++// quarantineRoot, keeping the virtual directory structure, instead of
++// deleting it. The shared NzbStore reference is left untouched so the entry
++// can be put back by moving the .meta file to its old place. Returns the
++// quarantined .meta path, or "" when there was nothing to move.
++func (ms *MetadataService) QuarantineFileMetadata(ctx context.Context, virtualPath, quarantineRoot string) (string, error) {
++	virtualPath = normalizeVirtualPath(virtualPath)
++	if virtualPath == "" {
++		return "", fmt.Errorf("refusing to quarantine the metadata root")
++	}
++	src := ms.metaFilePath(virtualPath)
++	if _, err := os.Stat(src); os.IsNotExist(err) {
++		return "", nil
++	}
++	targetDir := filepath.Join(quarantineRoot, filepath.Dir(virtualPath))
++	if err := os.MkdirAll(targetDir, 0o755); err != nil {
++		return "", fmt.Errorf("create quarantine dir: %w", err)
++	}
++	dst := filepath.Join(targetDir, filepath.Base(src))
++	if _, err := os.Stat(dst); err == nil {
++		dst = fmt.Sprintf("%s.%d", dst, time.Now().UnixNano())
++	}
++	if err := moveFile(src, dst); err != nil {
++		return "", fmt.Errorf("move metadata to quarantine: %w", err)
++	}
++	if _, err := os.Stat(src + ".id"); err == nil {
++		if err := moveFile(src+".id", dst+".id"); err != nil {
++			slog.DebugContext(ctx, "Failed to quarantine .id sidecar", "path", src+".id", "error", err)
++		}
++	}
++	ms.liteCache.Remove(virtualPath)
++	utils.RemoveEmptyDirs(ms.rootPath, filepath.Dir(src))
++	return dst, nil
++}
++
++// moveFile renames src to dst, falling back to copy+remove across filesystems.
++func moveFile(src, dst string) error {
++	if err := os.Rename(src, dst); err == nil {
++		return nil
++	}
++	in, err := os.Open(src)
++	if err != nil {
++		return err
++	}
++	defer in.Close()
++	info, err := in.Stat()
++	if err != nil {
++		return err
++	}
++	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())
++	if err != nil {
++		return err
++	}
++	if _, err := io.Copy(out, in); err != nil {
++		out.Close()
++		_ = os.Remove(dst)
++		return err
++	}
++	if err := out.Close(); err != nil {
++		_ = os.Remove(dst)
++		return err
++	}
++	_ = os.Chtimes(dst, info.ModTime(), info.ModTime())
++	return os.Remove(src)
++}
+diff --git a/internal/nzbfilesystem/metadata_remote_file.go b/internal/nzbfilesystem/metadata_remote_file.go
+index ee3a4b4..4ae4ec8 100644
+--- a/internal/nzbfilesystem/metadata_remote_file.go
++++ b/internal/nzbfilesystem/metadata_remote_file.go
+@@ -145,6 +145,41 @@ func (mrf *MetadataRemoteFile) resolveSegmentStore() usenet.SegmentStore {
+ 	return mrf.cacheSource.Store()
+ }
+ 
++// resolvePins returns the disk cache when it pins heads (segcache/pins.go), else nil.
++func (mrf *MetadataRemoteFile) resolvePins() *segcache.SegmentCache {
++	if mrf.cacheSource == nil {
++		return nil
++	}
++	return mrf.cacheSource.Pins()
++}
++
++// pinEndsLocked pins the segments of this file's first HeadBytes and last
++// TailBytes in the disk cache, so a title that comes back (re-added after the
++// clear-out, opened by Radarr's probe and Jellyfin's scan) finds its start
++// cached instead of reading it from Usenet again. At most once per 10 min per
++// file. Caller holds mvf.mu; mvf.meta must still be set.
++func (mvf *MetadataVirtualFile) pinEndsLocked() {
++	p := mvf.pins
++	if p == nil || mvf.meta == nil || len(mvf.meta.SegmentData) == 0 || p.PinnedRecently(mvf.name, 10*time.Minute) {
++		return
++	}
++	cfg := p.PinConfig()
++	segs := mvf.meta.SegmentData
++	ids := make([]string, 0, 1100)
++	var n int64
++	i := 0
++	for ; i < len(segs) && n < cfg.HeadBytes; i++ {
++		ids = append(ids, segs[i].Id)
++		n += segs[i].EndOffset - segs[i].StartOffset + 1
++	}
++	var t int64
++	for j := len(segs) - 1; j >= i && t < cfg.TailBytes; j-- {
++		ids = append(ids, segs[j].Id)
++		t += segs[j].EndOffset - segs[j].StartOffset + 1
++	}
++	p.PinFile(mvf.name, ids)
++}
++
+ func (mrf *MetadataRemoteFile) getGlobalPassword() string {
+ 	return mrf.configGetter().RClone.Password
+ }
+@@ -330,6 +365,7 @@ func (mrf *MetadataRemoteFile) OpenFile(ctx context.Context, name string) (bool,
+ 		streamID:         streamID,
+ 		suppressTracking: suppressTracking,
+ 		segmentStore:     mrf.resolveSegmentStore(),
++		pins:             mrf.resolvePins(),
+ 	}
+ 
+ 	return true, virtualFile, nil
+@@ -908,6 +944,7 @@ type MetadataVirtualFile struct {
+ 	// The caller owns OUT metrics and stream lifetime; streamID still attributes NNTP downloads.
+ 	suppressTracking bool
+ 	segmentStore     usenet.SegmentStore // optional segment cache
++	pins             *segcache.SegmentCache // pins this file's head + tail in the disk cache on close (nil = off)
+ 	segmentIndexOnce sync.Once           // guards lazy init of segmentIndex
+ 
+ 	// clipSpans is the lazily-built absolute byte-range + delta table for the
+@@ -1850,6 +1887,7 @@ func (mvf *MetadataVirtualFile) Close() error {
+ 		mvf.setReader(nil)
+ 		mvf.readerInitialized = false
+ 	}
++	mvf.pinEndsLocked()
+ 	mvf.segmentIndex = nil // Release segment offset index for GC
+ 	mvf.meta = nil         // Release segment/nested-source slices for GC
+ 	if mvf.randomReadCache != nil {
+diff --git a/internal/nzbfilesystem/segcache/cache.go b/internal/nzbfilesystem/segcache/cache.go
+index 9862e6e..a7f9714 100644
+--- a/internal/nzbfilesystem/segcache/cache.go
++++ b/internal/nzbfilesystem/segcache/cache.go
+@@ -46,6 +46,11 @@ type SegmentCache struct {
+ 	evicting  atomic.Bool
+ 	ready     chan struct{}
+ 	readyOnce sync.Once
++
++	// pinned heads (pins.go), guarded by mu
++	pins      map[string]*filePin
++	pinCfg    PinConfig
++	pinsDirty atomic.Bool
+ }
+ 
+ // NewSegmentCache creates a new segment cache. It does NOT load any existing
+@@ -198,6 +203,14 @@ func (c *SegmentCache) evictTo(target int64) {
+ 	sort.Slice(sorted, func(i, j int) bool {
+ 		return sorted[i].e.LastAccess.Before(sorted[j].e.LastAccess)
+ 	})
++	// pinned heads go last: every unpinned segment is evicted before any of them (pins.go)
++	if pinned := c.pinnedSetLocked(time.Now()); len(pinned) > 0 {
++		sort.SliceStable(sorted, func(i, j int) bool {
++			_, pi := pinned[sorted[i].id]
++			_, pj := pinned[sorted[j].id]
++			return !pi && pj
++		})
++	}
+ 
+ 	victims := make([]string, 0, len(sorted))
+ 	freed := int64(0)
+@@ -234,8 +247,13 @@ func (c *SegmentCache) Cleanup() {
+ 	c.mu.Lock()
+ 	defer c.mu.Unlock()
+ 
++	c.trimPinsLocked(time.Now())
++	pinned := c.pinnedSetLocked(time.Now())
+ 	removed := false
+ 	for id, e := range c.items {
++		if _, keep := pinned[id]; keep {
++			continue
++		}
+ 		if e.LastAccess.Before(deadline) {
+ 			_ = os.Remove(e.DataPath)
+ 			c.totalSize -= e.Size
+@@ -268,6 +286,7 @@ func (c *SegmentCache) ItemCount() int {
+ // It is a no-op when the catalog has not changed since the last flush.
+ func (c *SegmentCache) SaveCatalog() error {
+ 	c.waitReady()
++	c.savePins()
+ 	if !c.dirty.Load() {
+ 		return nil
+ 	}
+@@ -310,6 +329,7 @@ func (c *SegmentCache) LoadCatalog() {
+ 		close(c.ready)
+ 	})
+ 
++	c.loadPins()
+ 	catalogPath := filepath.Join(c.config.CachePath, "catalog.json")
+ 	c.logger.Info("segcache: loading catalog", "path", catalogPath)
+ 
+diff --git a/internal/nzbfilesystem/segcache/manager.go b/internal/nzbfilesystem/segcache/manager.go
+index a02bd0c..e9ba0af 100644
+--- a/internal/nzbfilesystem/segcache/manager.go
++++ b/internal/nzbfilesystem/segcache/manager.go
+@@ -14,6 +14,8 @@ type ManagerConfig struct {
+ 	CachePath      string
+ 	MaxSizeBytes   int64
+ 	ExpiryDuration time.Duration
++	// Pins keeps opened files' heads and tails past the size cap (pins.go); zero MaxBytes = off
++	Pins PinConfig
+ }
+ 
+ // DefaultManagerConfig returns a ManagerConfig with sensible defaults.
+@@ -76,6 +78,7 @@ func NewManager(cfg ManagerConfig, logger *slog.Logger) (*Manager, error) {
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	cache.SetPinConfig(cfg.Pins)
+ 
+ 	ctx, cancel := context.WithCancel(context.Background())
+ 
+diff --git a/internal/nzbfilesystem/segcache/pins.go b/internal/nzbfilesystem/segcache/pins.go
+new file mode 100644
+index 0000000..7fbb21f
+--- /dev/null
++++ b/internal/nzbfilesystem/segcache/pins.go
+@@ -0,0 +1,204 @@
++package segcache
++
++import (
++	"encoding/json"
++	"os"
++	"path/filepath"
++	"time"
++)
++
++// Pinned heads (evsiu.11). The size cap evicts by last access, and a 4K film
++// that streams once writes 40-60 GB, so a 50 GB cache forgot every other
++// title's start within hours (evsiu 12 Dec 2026: 236 GB evicted in a day; a
++// known film re-added after the 12 h clear-out read its head cold, so Radarr's
++// probe took 15 s and Jellyfin's scan 13 s). Opening a file pins the
++// segments of its first PinConfig.HeadBytes and last TailBytes: the size cap
++// evicts every unpinned segment first, and the 48 h expiry skips pinned ones.
++// Pins are kept per file, oldest dropped first once the pinned bytes pass
++// MaxBytes, and a pin older than Expiry stops protecting anything.
++
++// PinConfig bounds the pinned heads. MaxBytes <= 0 turns pinning off.
++type PinConfig struct {
++	MaxBytes  int64
++	Expiry    time.Duration
++	HeadBytes int64
++	TailBytes int64
++}
++
++type filePin struct {
++	IDs []string  `json:"ids"`
++	At  time.Time `json:"at"`
++}
++
++// SetPinConfig installs the pin limits (call before serving reads).
++func (c *SegmentCache) SetPinConfig(p PinConfig) {
++	c.mu.Lock()
++	c.pinCfg = p
++	if c.pins == nil {
++		c.pins = make(map[string]*filePin)
++	}
++	c.mu.Unlock()
++}
++
++// PinConfig returns the pin limits.
++func (c *SegmentCache) PinConfig() PinConfig {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	return c.pinCfg
++}
++
++// PinnedRecently reports whether name was pinned within d (cheap: lets every
++// file close skip rebuilding the same id list).
++func (c *SegmentCache) PinnedRecently(name string, d time.Duration) bool {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	p := c.pins[name]
++	return p != nil && time.Since(p.At) < d
++}
++
++// PinFile replaces name's pinned segment ids.
++func (c *SegmentCache) PinFile(name string, ids []string) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if c.pinCfg.MaxBytes <= 0 || len(ids) == 0 {
++		return
++	}
++	if c.pins == nil {
++		c.pins = make(map[string]*filePin)
++	}
++	c.pins[name] = &filePin{IDs: ids, At: time.Now()}
++	c.pinsDirty.Store(true)
++	c.trimPinsLocked(time.Now())
++}
++
++// PinnedBytes is the size of the cached segments that pins protect now.
++func (c *SegmentCache) PinnedBytes() int64 {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	var n int64
++	for id := range c.pinnedSetLocked(time.Now()) {
++		if e := c.items[id]; e != nil {
++			n += e.Size
++		}
++	}
++	return n
++}
++
++func (c *SegmentCache) pinLive(p *filePin, now time.Time) bool {
++	return c.pinCfg.Expiry <= 0 || now.Sub(p.At) < c.pinCfg.Expiry
++}
++
++// pinnedSetLocked is the union of live pins' ids. Caller holds c.mu.
++func (c *SegmentCache) pinnedSetLocked(now time.Time) map[string]struct{} {
++	if c.pinCfg.MaxBytes <= 0 || len(c.pins) == 0 {
++		return nil
++	}
++	set := make(map[string]struct{})
++	for _, p := range c.pins {
++		if !c.pinLive(p, now) {
++			continue
++		}
++		for _, id := range p.IDs {
++			set[id] = struct{}{}
++		}
++	}
++	return set
++}
++
++// trimPinsLocked drops expired pins, then the oldest pins until the cached
++// bytes they protect fit MaxBytes. Caller holds c.mu.
++func (c *SegmentCache) trimPinsLocked(now time.Time) {
++	if len(c.pins) == 0 {
++		return
++	}
++	type fp struct {
++		name  string
++		at    time.Time
++		bytes int64
++	}
++	list := make([]fp, 0, len(c.pins))
++	var total int64
++	for name, p := range c.pins {
++		if !c.pinLive(p, now) || c.pinCfg.MaxBytes <= 0 {
++			delete(c.pins, name)
++			c.pinsDirty.Store(true)
++			continue
++		}
++		var b int64
++		for _, id := range p.IDs {
++			if e := c.items[id]; e != nil {
++				b += e.Size
++			}
++		}
++		list = append(list, fp{name, p.At, b})
++		total += b
++	}
++	if total <= c.pinCfg.MaxBytes {
++		return
++	}
++	// oldest first
++	for i := 1; i < len(list); i++ {
++		for j := i; j > 0 && list[j].at.Before(list[j-1].at); j-- {
++			list[j], list[j-1] = list[j-1], list[j]
++		}
++	}
++	for _, f := range list {
++		if total <= c.pinCfg.MaxBytes {
++			break
++		}
++		delete(c.pins, f.name)
++		total -= f.bytes
++		c.pinsDirty.Store(true)
++	}
++}
++
++func (c *SegmentCache) pinsPath() string { return filepath.Join(c.config.CachePath, "pins.json") }
++
++// savePins writes pins.json when the pins changed.
++func (c *SegmentCache) savePins() {
++	if !c.pinsDirty.Load() {
++		return
++	}
++	c.mu.Lock()
++	snap := make(map[string]filePin, len(c.pins))
++	for k, v := range c.pins {
++		snap[k] = *v
++	}
++	c.mu.Unlock()
++	data, err := json.Marshal(snap)
++	if err != nil {
++		return
++	}
++	tmp := c.pinsPath() + ".tmp"
++	if os.WriteFile(tmp, data, 0o644) != nil {
++		return
++	}
++	if os.Rename(tmp, c.pinsPath()) != nil {
++		_ = os.Remove(tmp)
++		return
++	}
++	c.pinsDirty.Store(false)
++}
++
++// loadPins reads pins.json (missing or corrupt: no pins).
++func (c *SegmentCache) loadPins() {
++	data, err := os.ReadFile(c.pinsPath())
++	if err != nil {
++		return
++	}
++	var snap map[string]filePin
++	if json.Unmarshal(data, &snap) != nil {
++		return
++	}
++	c.mu.Lock()
++	if c.pins == nil {
++		c.pins = make(map[string]*filePin)
++	}
++	for k, v := range snap {
++		if _, ok := c.pins[k]; !ok {
++			p := v
++			c.pins[k] = &p
++		}
++	}
++	c.mu.Unlock()
++}
+diff --git a/internal/nzbfilesystem/segcache/pins_test.go b/internal/nzbfilesystem/segcache/pins_test.go
+new file mode 100644
+index 0000000..faa9a2b
+--- /dev/null
++++ b/internal/nzbfilesystem/segcache/pins_test.go
+@@ -0,0 +1,90 @@
++package segcache_test
++
++import (
++	"fmt"
++	"log/slog"
++	"testing"
++	"time"
++
++	"github.com/kipsilabs/altmount/internal/nzbfilesystem/segcache"
++	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
++)
++
++func pinCache(t *testing.T, maxBytes, pinBytes int64, dir string) *segcache.SegmentCache {
++	t.Helper()
++	c, err := segcache.NewSegmentCache(segcache.Config{CachePath: dir, MaxSizeBytes: maxBytes, ExpiryDuration: time.Hour}, slog.Default())
++	require.NoError(t, err)
++	c.SetPinConfig(segcache.PinConfig{MaxBytes: pinBytes, Expiry: 24 * time.Hour, HeadBytes: 100, TailBytes: 10})
++	c.LoadCatalog()
++	return c
++}
++
++func seg(n int) []byte { return make([]byte, n) }
++
++// The 12 Dec 2026 regression: one long stream pushed every other title's head out of the size cap.
++func TestPinnedHeadSurvivesAStream(t *testing.T) {
++	c := pinCache(t, 1000, 400, t.TempDir())
++	for i := 0; i < 3; i++ {
++		require.NoError(t, c.Put(fmt.Sprintf("head-%d", i), seg(100)))
++	}
++	c.PinFile("/movies/a.mkv", []string{"head-0", "head-1", "head-2"})
++	time.Sleep(5 * time.Millisecond)
++	for i := 0; i < 40; i++ { // a 4 KB "film" through a 1 KB cache
++		require.NoError(t, c.Put(fmt.Sprintf("body-%d", i), seg(100)))
++	}
++	for i := 0; i < 3; i++ {
++		assert.True(t, c.Has(fmt.Sprintf("head-%d", i)), "pinned head %d evicted", i)
++	}
++	assert.False(t, c.Has("body-0"))
++	assert.LessOrEqual(t, c.TotalSize(), int64(1000))
++	assert.Equal(t, int64(300), c.PinnedBytes())
++}
++
++func TestPinsOverBudgetDropOldestFile(t *testing.T) {
++	c := pinCache(t, 10_000, 250, t.TempDir())
++	for _, f := range []string{"a", "b", "c"} {
++		ids := []string{f + "0", f + "1"}
++		for _, id := range ids {
++			require.NoError(t, c.Put(id, seg(100)))
++		}
++		c.PinFile(f, ids)
++		time.Sleep(2 * time.Millisecond)
++	}
++	// 3 files x 200 B > 250 B: only the newest file stays pinned
++	assert.False(t, c.PinnedRecently("a", time.Hour))
++	assert.False(t, c.PinnedRecently("b", time.Hour))
++	assert.True(t, c.PinnedRecently("c", time.Hour))
++	assert.Equal(t, int64(200), c.PinnedBytes())
++}
++
++func TestPinsSkipExpiryAndPersist(t *testing.T) {
++	dir := t.TempDir()
++	c, err := segcache.NewSegmentCache(segcache.Config{CachePath: dir, MaxSizeBytes: 10_000, ExpiryDuration: time.Millisecond}, slog.Default())
++	require.NoError(t, err)
++	c.SetPinConfig(segcache.PinConfig{MaxBytes: 1000, Expiry: time.Hour})
++	c.LoadCatalog()
++	require.NoError(t, c.Put("p", seg(10)))
++	require.NoError(t, c.Put("u", seg(10)))
++	c.PinFile("f", []string{"p"})
++	time.Sleep(5 * time.Millisecond)
++	c.Cleanup()
++	assert.True(t, c.Has("p"), "pinned segment expired")
++	assert.False(t, c.Has("u"))
++	require.NoError(t, c.SaveCatalog())
++
++	c2 := pinCache(t, 10_000, 1000, dir)
++	assert.True(t, c2.Has("p"))
++	assert.True(t, c2.PinnedRecently("f", time.Hour))
++}
++
++func TestPinsOffWhenNoBudget(t *testing.T) {
++	c := pinCache(t, 300, 0, t.TempDir())
++	require.NoError(t, c.Put("h", seg(100)))
++	c.PinFile("f", []string{"h"})
++	assert.False(t, c.PinnedRecently("f", time.Hour))
++	for i := 0; i < 5; i++ {
++		require.NoError(t, c.Put(fmt.Sprintf("b%d", i), seg(100)))
++	}
++	assert.False(t, c.Has("h"))
++}
+diff --git a/internal/nzbfilesystem/segcache/source.go b/internal/nzbfilesystem/segcache/source.go
+index 1a087b9..20e5635 100644
+--- a/internal/nzbfilesystem/segcache/source.go
++++ b/internal/nzbfilesystem/segcache/source.go
+@@ -83,6 +83,23 @@ func (s *Source) Swap(mgr *Manager) {
+ 	s.ptr.Store(mgr)
+ }
+ 
++// Pins returns the disk cache when it is on and pins heads (pins.go), else nil.
++func (s *Source) Pins() *SegmentCache {
++	mgr := s.ptr.Load()
++	if mgr == nil {
++		return nil
++	}
++	cfg := s.getCfg()
++	if cfg.SegmentCache.Enabled == nil || !*cfg.SegmentCache.Enabled {
++		return nil
++	}
++	c := mgr.Cache()
++	if c.PinConfig().MaxBytes <= 0 {
++		return nil
++	}
++	return c
++}
++
+ // Manager returns the current manager for stats access. May be nil.
+ func (s *Source) Manager() *Manager {
+ 	return s.ptr.Load()
+diff --git a/internal/usenet/article_len.go b/internal/usenet/article_len.go
+new file mode 100644
+index 0000000..992b60f
+--- /dev/null
++++ b/internal/usenet/article_len.go
+@@ -0,0 +1,35 @@
++package usenet
++
++import (
++	"errors"
++	"fmt"
++
++	"github.com/javi11/nntppool/v5"
++)
++
++// ErrShortArticle marks an article fetch that ended without an error but
++// delivered a body that cannot be the article: empty, or a different length
++// from the part size its own yEnc header announced. Such a body must never
++// complete a segment or reach the segment cache: a reader would take the
++// missing bytes from the next article and every later byte of the file would
++// slide (evsiu, 8 Dec 2026: Percy S03E05 articles 396-415 cached shifted in
++// rclone's VFS cache). It is a failed attempt, so the fetch retries.
++var ErrShortArticle = errors.New("usenet: article body length does not match its yEnc part size")
++
++// checkArticleLen validates n decoded bytes for segment id. body is the
++// fetch's result (nil when unknown).
++func checkArticleLen(id string, n int64, body *nntppool.ArticleBody) error {
++	if n <= 0 {
++		return fmt.Errorf("%w: %s: empty body", ErrShortArticle, id)
++	}
++	if body != nil && body.YEnc.PartSize > 0 && n != body.YEnc.PartSize {
++		return fmt.Errorf("%w: %s: decoded %d bytes, part size %d", ErrShortArticle, id, n, body.YEnc.PartSize)
++	}
++	return nil
++}
++
++// usableCachedArticle reports whether a payload from the segment cache can
++// serve seg: it must reach the last byte the segment reads.
++func usableCachedArticle(data []byte, seg *segment) bool {
++	return len(data) > 0 && int64(len(data)) > seg.End
++}
+diff --git a/internal/usenet/article_len_test.go b/internal/usenet/article_len_test.go
+new file mode 100644
+index 0000000..e269b64
+--- /dev/null
++++ b/internal/usenet/article_len_test.go
+@@ -0,0 +1,78 @@
++package usenet
++
++import (
++	"context"
++	"errors"
++	"io"
++	"testing"
++
++	"github.com/javi11/nntppool/v5"
++)
++
++func TestCheckArticleLen(t *testing.T) {
++	part := &nntppool.ArticleBody{YEnc: nntppool.YEncMeta{PartSize: 716800}}
++	cases := []struct {
++		name string
++		n    int64
++		body *nntppool.ArticleBody
++		ok   bool
++	}{
++		{"full part", 716800, part, true},
++		{"empty body", 0, part, false},
++		{"empty body, no header", 0, nil, false},
++		{"short body", 716799, part, false},
++		{"long body", 716801, part, false},
++		{"no yEnc header", 1234, &nntppool.ArticleBody{}, true},
++		{"unknown body", 1234, nil, true},
++	}
++	for _, c := range cases {
++		err := checkArticleLen("<id@x>", c.n, c.body)
++		if (err == nil) != c.ok {
++			t.Errorf("%s: err=%v, want ok=%v", c.name, err, c.ok)
++		}
++		if err != nil && !errors.Is(err, ErrShortArticle) {
++			t.Errorf("%s: %v is not ErrShortArticle", c.name, err)
++		}
++	}
++}
++
++func TestUsableCachedArticle(t *testing.T) {
++	seg := newSegment("<id@x>", 0, 99, 100, nil, 0)
++	if usableCachedArticle(nil, seg) || usableCachedArticle([]byte{}, seg) {
++		t.Fatal("an empty cached payload must not be used")
++	}
++	if usableCachedArticle(make([]byte, 99), seg) {
++		t.Fatal("a cached payload shorter than the segment must not be used")
++	}
++	if !usableCachedArticle(make([]byte, 100), seg) {
++		t.Fatal("a full cached payload must be used")
++	}
++}
++
++// A completed article that ends before the segment's last byte must fail the
++// read, not end the segment cleanly: a clean EOF makes UsenetReader move to
++// the next article and every later byte of the file slides.
++func TestSegmentReaderShortCompleteArticleFails(t *testing.T) {
++	for _, n := range []int{0, 40} {
++		seg := newSegment("<id@x>", 0, 99, 100, nil, 0)
++		seg.SetData(make([]byte, n))
++		r := seg.GetReaderContext(context.Background())
++		got, err := io.ReadAll(r)
++		var dce *DataCorruptionError
++		if !errors.Is(err, ErrShortArticle) || !errors.Is(err, io.ErrUnexpectedEOF) || !errors.As(err, &dce) || !dce.NoRetry {
++			t.Fatalf("body %d bytes: read %d bytes, err=%v, want ErrShortArticle", n, len(got), err)
++		}
++		if len(got) != n {
++			t.Fatalf("body %d bytes: read %d bytes before the error", n, len(got))
++		}
++	}
++}
++
++func TestSegmentReaderFullArticleEOF(t *testing.T) {
++	seg := newSegment("<id@x>", 10, 99, 100, nil, 0)
++	seg.SetData(make([]byte, 100))
++	got, err := io.ReadAll(seg.GetReaderContext(context.Background()))
++	if err != nil || len(got) != 90 {
++		t.Fatalf("read %d bytes, err=%v; want 90 bytes, clean EOF", len(got), err)
++	}
++}
+diff --git a/internal/usenet/dropped_article_test.go b/internal/usenet/dropped_article_test.go
+new file mode 100644
+index 0000000..8124258
+--- /dev/null
++++ b/internal/usenet/dropped_article_test.go
+@@ -0,0 +1,115 @@
++package usenet
++
++import (
++	"bytes"
++	"context"
++	"errors"
++	"fmt"
++	"io"
++	"sync/atomic"
++	"testing"
++
++	"github.com/javi11/nntppool/v5"
++	"github.com/kipsilabs/altmount/internal/testsupport/fakepool"
++	"github.com/kipsilabs/altmount/internal/testsupport/segments"
++)
++
++// droppingPool loses the connection part-way through one article: each of the
++// first drops fetches delivers cut bytes and then fails with err.
++type droppingPool struct {
++	*fakepool.Client
++	id    string
++	body  []byte
++	cut   int
++	drops int32
++	err   error
++	calls atomic.Int32
++}
++
++func (d *droppingPool) Fetch(ctx context.Context, req nntppool.Req) (*nntppool.ArticleBody, error) {
++	if req.MessageID == d.id && req.Writer != nil && d.calls.Add(1) <= d.drops {
++		_, _ = req.Writer.Write(d.body[:d.cut])
++		return nil, d.err
++	}
++	return d.Client.Fetch(ctx, req)
++}
++
++// 10 Dec 2026, Spider-Man: Brand New Day: article 2 of the file was served up
++// to byte 94,784 and followed directly by article 3, so 29 MB of the film sat
++// 622,016 bytes too early in rclone's cache. A fetch that failed because the
++// connection ended carries io.EOF, which Read took for "segment fully read".
++func TestReaderDroppedArticleNeverSplicesNext(t *testing.T) {
++	const segSize, cut, n = 716800, 94784, 4
++	for name, dropErr := range map[string]error{
++		"bare EOF":       io.EOF,
++		"wrapped EOF":    fmt.Errorf("nntp: connection lost: %w", io.EOF),
++		"EOF in a chain": errors.Join(errors.New("provider_1"), io.EOF),
++		"unexpected EOF": io.ErrUnexpectedEOF,
++	} {
++		t.Run(name, func(t *testing.T) {
++			ctx := context.Background()
++			fp := fakepool.New()
++			var want []byte
++			for i := range n {
++				p := segments.Payload(i, segSize)
++				want = append(want, p...)
++				fp.SetBehavior(segments.MessageID(i), fakepool.SegmentBehavior{Bytes: p, ChunkSize: 32 << 10})
++			}
++			dp := &droppingPool{Client: fp, id: segments.MessageID(1), body: segments.Payload(1, segSize), cut: cut, drops: 1 << 30, err: dropErr}
++			ur := newReaderForTestWithClient(t, ctx, dp, buildEagerRange(ctx, t, n, segSize), n)
++			ur.Start()
++			got, err := io.ReadAll(ur)
++			if !bytes.Equal(got, want[:len(got)]) {
++				at := 0
++				for got[at] == want[at] {
++					at++
++				}
++				t.Errorf("served %d bytes; bytes are wrong from offset %d (article 2, byte %d)", len(got), at, at-segSize)
++			}
++			if err == nil {
++				t.Fatal("the lost article was reported as a clean end")
++			}
++			if errors.Is(err, io.EOF) {
++				t.Fatalf("error still reads as a clean end of data: %v", err)
++			}
++			if len(got) != segSize+cut {
++				t.Fatalf("served %d bytes before the error, want %d", len(got), segSize+cut)
++			}
++		})
++	}
++}
++
++// One drop followed by a good retry must still give the exact file.
++func TestReaderDroppedArticleRecoversOnRetry(t *testing.T) {
++	const segSize, n = 716800, 3
++	ctx := context.Background()
++	fp := fakepool.New()
++	var want []byte
++	for i := range n {
++		p := segments.Payload(i, segSize)
++		want = append(want, p...)
++		fp.SetBehavior(segments.MessageID(i), fakepool.SegmentBehavior{Bytes: p, ChunkSize: 32 << 10})
++	}
++	dp := &droppingPool{Client: fp, id: segments.MessageID(1), body: segments.Payload(1, segSize), cut: 94784, drops: 1, err: io.EOF}
++	ur := newReaderForTestWithClient(t, ctx, dp, buildEagerRange(ctx, t, n, segSize), n)
++	ur.Start()
++	got, err := io.ReadAll(ur)
++	if err != nil || !bytes.Equal(got, want) {
++		t.Fatalf("read %d of %d bytes, equal=%v, err=%v", len(got), len(want), bytes.Equal(got, want), err)
++	}
++}
++
++// Hiding io.EOF must not hide what the health pipeline looks for.
++func TestInterruptedArticleErrorKeepsCause(t *testing.T) {
++	miss := &missError{segmentID: "<id@x>", verdict: MissUnfetchable, err: errors.Join(nntppool.ErrArticleNotFound, io.EOF)}
++	err := interruptedArticle(miss)
++	if errors.Is(err, io.EOF) || !errors.Is(err, io.ErrUnexpectedEOF) || !errors.Is(err, nntppool.ErrArticleNotFound) {
++		t.Fatalf("wrong identity: %v", err)
++	}
++	if id, verdict, ok := MissInfo(err); !ok || id != "<id@x>" || verdict != MissUnfetchable {
++		t.Fatal("miss info lost")
++	}
++	if other := errors.New("reset"); interruptedArticle(other) != other {
++		t.Fatal("an error without io.EOF must pass through unchanged")
++	}
++}
+diff --git a/internal/usenet/hedge.go b/internal/usenet/hedge.go
+index 3e9689f..c04e21a 100644
+--- a/internal/usenet/hedge.go
++++ b/internal/usenet/hedge.go
+@@ -40,6 +40,13 @@ const (
+ 	// hedgePollInterval is how often a slow speculative fetch re-checks
+ 	// whether the reader has caught up to it and it now qualifies.
+ 	hedgePollInterval = 100 * time.Millisecond
++	// hedgeStall is how long a fetch that has started receiving may go
++	// without one new byte before it counts as stuck, not slow (evsiu,
++	// 9 Dec 2026: three 700 KB articles got their first byte at 0.3 s and
++	// then nothing until 9.4 s, holding the stream for 9 s).
++	hedgeStall = 1 * time.Second
++	// hedgeStallPoll is how often a fetch that is receiving is re-checked.
++	hedgeStallPoll = 250 * time.Millisecond
+ )
+ 
+ // hedgePolicy decides when a running fetch is slow enough to hedge and bounds
+@@ -107,7 +114,8 @@ type streamResult struct {
+ 
+ // streamArticle runs one priority-lane fetch of seg into art, hedging it with
+ // a second request once it has run past the policy threshold at a demand
+-// position without receiving a byte. The returned writer is the one whose bytes stand: the
++// position without receiving a byte, or once its bytes have stopped arriving
++// for hedgeStall. The returned writer is the one whose bytes stand: the
+ // winner's on success, the last failure's otherwise. ErrArticleNotFound from
+ // either request ends the fetch at once — a 430 is never retried, and the
+ // caller's miss re-check owns what happens next.
+@@ -137,6 +145,7 @@ func (b *UsenetReader) streamArticle(ctx context.Context, cp pool.NntpClient, se
+ 	pending := 1
+ 
+ 	hedged := false
++	lastGot, lastGrow := primary.received.Load(), start
+ 	wait := time.NewTimer(b.hedger.threshold())
+ 	defer wait.Stop()
+ 
+@@ -166,13 +175,25 @@ func (b *UsenetReader) streamArticle(ctx context.Context, cp pool.NntpClient, se
+ 				lastFailed = r
+ 			}
+ 		case <-wait.C:
+-			// Once bytes are flowing the fetch is slow, not stuck, and will
+-			// finish in about its remaining time; the stragglers measured were
+-			// requests queued behind another body with nothing received yet.
+-			// Hedging a streaming 4 MiB article would only double its bytes.
+-			if hedged || primary.received.Load() > 0 {
++			// A fetch with nothing received by the threshold is queued
++			// behind another body: hedge it. One that is receiving is
++			// usually just slow and would only double its bytes, but one
++			// whose bytes stopped arriving is stuck (evsiu stall hedge):
++			// keep watching it, and hedge once it has gone hedgeStall
++			// without growing.
++			if hedged {
+ 				continue
+ 			}
++			if got := primary.received.Load(); got > 0 {
++				now := time.Now()
++				if got != lastGot {
++					lastGot, lastGrow = got, now
++				}
++				if quiet := now.Sub(lastGrow); quiet < hedgeStall {
++					wait.Reset(min(hedgeStall-quiet, hedgeStallPoll))
++					continue
++				}
++			}
+ 			if !b.isDemand(segIdx) {
+ 				wait.Reset(hedgePollInterval)
+ 				continue
+diff --git a/internal/usenet/hedge_test.go b/internal/usenet/hedge_test.go
+index 4692756..7464de2 100644
+--- a/internal/usenet/hedge_test.go
++++ b/internal/usenet/hedge_test.go
+@@ -1,6 +1,7 @@
+ package usenet
+ 
+ import (
++	"bytes"
+ 	"context"
+ 	"errors"
+ 	"io"
+@@ -310,6 +311,240 @@ func TestHedge_MetricsCountArticleOnce(t *testing.T) {
+ 	}
+ }
+ 
++// stallProbe serves chosen calls to one article by script instead of through
++// the fake, so a body can start arriving and then stop, or trickle.
++type stallProbe struct {
++	*hedgeProbe
++	id     string
++	script func(ctx context.Context, call int, w io.Writer) (n int, err error, handled bool)
++}
++
++func (p *stallProbe) Fetch(ctx context.Context, r nntppool.Req) (*nntppool.ArticleBody, error) {
++	if r.MessageID == p.id {
++		p.mu.Lock()
++		call := p.calls[p.id]
++		p.mu.Unlock()
++		if n, err, handled := p.script(ctx, call, r.Writer); handled {
++			return &nntppool.ArticleBody{MessageID: r.MessageID, BytesDecoded: n}, err
++		}
++	}
++	return p.hedgeProbe.Fetch(ctx, r)
++}
++
++// count records a scripted call, which never reaches hedgeProbe.Fetch.
++func (p *stallProbe) count() {
++	p.mu.Lock()
++	defer p.mu.Unlock()
++	p.calls[p.id]++
++}
++
++// variedSegments gives every article position-dependent bytes, so a repeated,
++// dropped or shifted run shows up in a comparison (segments.Payload repeats
++// one fill byte and would hide it).
++func variedSegments(fp *fakepool.Client, n, segSize int) (parts [][]byte, whole []byte) {
++	x := uint32(2463534242)
++	for i := range n {
++		p := make([]byte, segSize)
++		for j := range p {
++			x ^= x << 13
++			x ^= x >> 17
++			x ^= x << 5
++			p[j] = byte(x)
++		}
++		fp.SetBehavior(segments.MessageID(i), fakepool.SegmentBehavior{Bytes: p})
++		parts = append(parts, p)
++		whole = append(whole, p...)
++	}
++	return parts, whole
++}
++
++// A demand article whose body starts and then stops arriving is hedged
++// hedgeStall after its last byte, and the reader sees the article exactly once.
++func TestHedge_StalledDemandArticleIsHedged(t *testing.T) {
++	t.Parallel()
++	const nSegs, segSize, head = 3, 716800, 100 << 10
++	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
++	defer cancel()
++
++	fp := fakepool.New()
++	parts, want := variedSegments(fp, nSegs, segSize)
++	probe := &stallProbe{hedgeProbe: newHedgeProbe(fp), id: segments.MessageID(1)}
++	var lastByte, hedgeAt atomic.Int64
++	probe.script = func(ctx context.Context, call int, w io.Writer) (int, error, bool) {
++		if call > 0 {
++			hedgeAt.CompareAndSwap(0, time.Now().UnixNano())
++			return 0, nil, false
++		}
++		probe.count()
++		_, _ = w.Write(parts[1][:head])
++		lastByte.Store(time.Now().UnixNano())
++		<-ctx.Done()
++		probe.cancelled.Add(1)
++		return head, ctx.Err(), true
++	}
++
++	rg := buildEagerRange(ctx, t, nSegs, segSize)
++	ur := newHedgeReader(t, ctx, probe, rg, nSegs, noopMetrics{})
++	got, err := io.ReadAll(ur)
++	if err != nil {
++		t.Fatalf("read: %v", err)
++	}
++	if !bytes.Equal(got, want) {
++		t.Fatalf("payload mismatch: got %d bytes, want %d", len(got), len(want))
++	}
++	if n := probe.callsFor(probe.id); n != 2 {
++		t.Fatalf("stalled article issued %d body calls, want 2 (original + one hedge)", n)
++	}
++	// Growth is first noticed at the hedge floor, so the quiet period may
++	// start that much after the last byte.
++	quiet := time.Duration(hedgeAt.Load() - lastByte.Load())
++	if quiet < hedgeStall || quiet > hedgeStall+hedgeFloor+hedgeStallPoll+time.Second {
++		t.Errorf("hedged %v after the last byte, want about %v", quiet, hedgeStall)
++	}
++	if !waitFor(t, time.Second, func() bool { return probe.cancelled.Load() == 1 }) {
++		t.Errorf("stalled fetch cancelled %d times, want 1", probe.cancelled.Load())
++	}
++}
++
++// Slow but steady is not a stall: an article that keeps growing is left alone
++// even when it takes far longer than hedgeStall.
++func TestHedge_SteadySlowArticleIsNotAStall(t *testing.T) {
++	t.Parallel()
++	const nSegs, segSize, chunks = 3, 716800, 14
++	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
++	defer cancel()
++
++	fp := fakepool.New()
++	parts, want := variedSegments(fp, nSegs, segSize)
++	probe := &stallProbe{hedgeProbe: newHedgeProbe(fp), id: segments.MessageID(1)}
++	probe.script = func(ctx context.Context, _ int, w io.Writer) (int, error, bool) {
++		probe.count()
++		for i := range chunks {
++			_, _ = w.Write(parts[1][i*segSize/chunks : (i+1)*segSize/chunks])
++			select {
++			case <-ctx.Done():
++				return 0, ctx.Err(), true
++			case <-time.After(200 * time.Millisecond):
++			}
++		}
++		return segSize, nil, true
++	}
++
++	rg := buildEagerRange(ctx, t, nSegs, segSize)
++	ur := newHedgeReader(t, ctx, probe, rg, nSegs, noopMetrics{})
++	start := time.Now()
++	got, err := io.ReadAll(ur)
++	if err != nil {
++		t.Fatalf("read: %v", err)
++	}
++	if !bytes.Equal(got, want) {
++		t.Fatalf("payload mismatch: got %d bytes, want %d", len(got), len(want))
++	}
++	if elapsed := time.Since(start); elapsed < 2*hedgeStall {
++		t.Fatalf("read took %v, too short to prove anything about a %v stall", elapsed, hedgeStall)
++	}
++	if n := probe.callsFor(probe.id); n != 1 {
++		t.Errorf("steady article issued %d body calls, want 1 (no hedge)", n)
++	}
++}
++
++// A stalled read-ahead article is not hedged until the reader gets near it.
++func TestHedge_StalledSpeculativeArticleWaitsForDemand(t *testing.T) {
++	t.Parallel()
++	const nSegs, segSize = 12, 4096
++	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
++	defer cancel()
++
++	fp := fakepool.New()
++	parts, want := variedSegments(fp, nSegs, segSize)
++	const slow = demandDepth + 3
++	probe := &stallProbe{hedgeProbe: newHedgeProbe(fp), id: segments.MessageID(slow)}
++	probe.script = func(ctx context.Context, call int, w io.Writer) (int, error, bool) {
++		if call > 0 {
++			return 0, nil, false
++		}
++		probe.count()
++		_, _ = w.Write(parts[slow][:segSize/4])
++		<-ctx.Done()
++		return segSize / 4, ctx.Err(), true
++	}
++
++	rg := buildEagerRange(ctx, t, nSegs, segSize)
++	ur := newHedgeReader(t, ctx, probe, rg, nSegs, noopMetrics{})
++	ur.Start() // schedule the window without consuming: the read position stays at 0
++
++	time.Sleep(hedgeFloor + hedgeStall + 4*hedgeStallPoll)
++	if n := probe.callsFor(probe.id); n != 1 {
++		t.Fatalf("stalled speculative article issued %d body calls, want 1 (no hedge)", n)
++	}
++	start := time.Now()
++	got, err := io.ReadAll(ur)
++	if err != nil {
++		t.Fatalf("read: %v", err)
++	}
++	if !bytes.Equal(got, want) {
++		t.Fatalf("payload mismatch: got %d bytes, want %d", len(got), len(want))
++	}
++	if n := probe.callsFor(probe.id); n != 2 {
++		t.Errorf("article issued %d body calls once in demand, want 2", n)
++	}
++	// Already known to be stuck, so it does not wait out another hedgeStall.
++	if elapsed := time.Since(start); elapsed > hedgeStall {
++		t.Errorf("read took %v after the article came into demand, want about %v", elapsed, hedgePollInterval)
++	}
++}
++
++// A stalled original that comes back to life while its hedge is running
++// writes alongside it without disturbing what the reader sees.
++func TestHedge_StalledOriginalResumingKeepsBytesExact(t *testing.T) {
++	t.Parallel()
++	const nSegs, segSize, head, step = 3, 716800, 100 << 10, 16 << 10
++	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
++	defer cancel()
++
++	fp := fakepool.New()
++	parts, want := variedSegments(fp, nSegs, segSize)
++	probe := &stallProbe{hedgeProbe: newHedgeProbe(fp), id: segments.MessageID(1)}
++	resume := make(chan struct{})
++	drip := func(ctx context.Context, w io.Writer, from int) (int, error, bool) {
++		for off := from; off < segSize; off += step {
++			if ctx.Err() != nil {
++				return off, ctx.Err(), true
++			}
++			_, _ = w.Write(parts[1][off:min(off+step, segSize)])
++			time.Sleep(time.Millisecond)
++		}
++		return segSize, nil, true
++	}
++	probe.script = func(ctx context.Context, call int, w io.Writer) (int, error, bool) {
++		probe.count()
++		if call > 0 {
++			close(resume)
++			return drip(ctx, w, 0)
++		}
++		_, _ = w.Write(parts[1][:head])
++		select {
++		case <-resume:
++		case <-ctx.Done():
++			return head, ctx.Err(), true
++		}
++		return drip(ctx, w, head)
++	}
++
++	rg := buildEagerRange(ctx, t, nSegs, segSize)
++	ur := newHedgeReader(t, ctx, probe, rg, nSegs, noopMetrics{})
++	got, err := io.ReadAll(ur)
++	if err != nil {
++		t.Fatalf("read: %v", err)
++	}
++	if !bytes.Equal(got, want) {
++		t.Fatalf("payload mismatch: got %d bytes, want %d", len(got), len(want))
++	}
++	if n := probe.callsFor(probe.id); n != 2 {
++		t.Errorf("article issued %d body calls, want 2", n)
++	}
++}
++
+ // The threshold is the floor until enough fetches have been seen, then a
+ // multiple of the rolling median, which one outlier does not move.
+ func TestHedgePolicy_Threshold(t *testing.T) {
+diff --git a/internal/usenet/interrupted_article.go b/internal/usenet/interrupted_article.go
+new file mode 100644
+index 0000000..1eec112
+--- /dev/null
++++ b/internal/usenet/interrupted_article.go
+@@ -0,0 +1,33 @@
++package usenet
++
++import (
++	"errors"
++	"io"
++)
++
++// interruptedArticleError is an article failure caused by the connection
++// ending. It answers to io.ErrUnexpectedEOF and to everything its cause does
++// except io.EOF: every reader above takes io.EOF for a clean end of data, so
++// letting it through makes UsenetReader move on to the next article after a
++// partial one and slide every later byte of the file (evsiu, 10 Dec 2026).
++type interruptedArticleError struct{ cause error }
++
++// interruptedArticle wraps err when it carries io.EOF and returns it
++// unchanged otherwise.
++func interruptedArticle(err error) error {
++	if !errors.Is(err, io.EOF) {
++		return err
++	}
++	return &interruptedArticleError{cause: err}
++}
++
++func (e *interruptedArticleError) Error() string {
++	return "usenet: article interrupted: " + e.cause.Error()
++}
++
++// No Unwrap: errors.Is would walk through it to the io.EOF being hidden.
++func (e *interruptedArticleError) Is(target error) bool {
++	return target == io.ErrUnexpectedEOF || (target != io.EOF && errors.Is(e.cause, target))
++}
++
++func (e *interruptedArticleError) As(target any) bool { return errors.As(e.cause, target) }
+diff --git a/internal/usenet/segment.go b/internal/usenet/segment.go
+index f03e641..9d97fee 100644
+--- a/internal/usenet/segment.go
++++ b/internal/usenet/segment.go
+@@ -3,6 +3,7 @@ package usenet
+ import (
+ 	"context"
+ 	"errors"
++	"fmt"
+ 	"io"
+ 	"sync"
+ )
+@@ -405,7 +406,9 @@ func (r *segmentReader) Read(p []byte) (int, error) {
+ 		if a.err != nil && a.ready <= r.off && !shared {
+ 			err := a.err
+ 			a.mu.Unlock()
+-			return 0, err
++			// io.EOF from here means "segment fully read"; a failed article
++			// must never say that (evsiu dropped-article fix).
++			return 0, interruptedArticle(err)
+ 		}
+ 		// A shared article's failure is not this reader's verdict: its owner
+ 		// decides to pad or fail and detaches either way, which wakes segWait.
+@@ -417,10 +420,22 @@ func (r *segmentReader) Read(p []byte) (int, error) {
+ 			return n, nil
+ 		}
+ 		if a.done && a.err == nil {
+-			// A complete article shorter than the requested range ends the
+-			// segment, matching the previous LimitReader behaviour.
++			// A complete article that ends before this segment's last byte is
++			// not the article (evsiu lengthcheck): ending the segment cleanly
++			// would hand the next article's bytes to this position and slide
++			// every later byte of the file. Fail the read instead.
++			ready := a.ready
+ 			a.mu.Unlock()
+-			return 0, io.EOF
++			// A complete article shorter than its segment is permanent damage:
++			// report it as data corruption (still an unexpected EOF) so the
++			// health pipeline records it and hands the file to repair.
++			return 0, &DataCorruptionError{
++				UnderlyingErr: fmt.Errorf("%w: %w: %s: complete at %d bytes, segment reads to %d", ErrShortArticle, io.ErrUnexpectedEOF, s.Id, ready, s.End),
++				BytesRead:     int64(ready),
++				NoRetry:       true,
++				FileOffset:    -1,
++				SegmentID:     s.Id,
++			}
+ 		}
+ 		artWait := a.notify
+ 		a.mu.Unlock()
+diff --git a/internal/usenet/usenet_reader.go b/internal/usenet/usenet_reader.go
+index 4e7fb1d..7a91987 100644
+--- a/internal/usenet/usenet_reader.go
++++ b/internal/usenet/usenet_reader.go
+@@ -495,7 +495,9 @@ func (b *UsenetReader) Read(p []byte) (int, error) {
+ 		}
+ 
+ 		if err != nil {
+-			if errors.Is(err, io.EOF) {
++			// Only the segment reader's own io.EOF ends a segment; an error
++			// that merely wraps it is a lost connection.
++			if err == io.EOF {
+ 				// Segment fully read — move to next segment
+ 				b.mu.Lock()
+ 				rg := b.rg
+@@ -524,9 +526,18 @@ func (b *UsenetReader) Read(p []byte) (int, error) {
+ 					return n, io.EOF
+ 				}
+ 			} else {
++				var cut *interruptedArticleError
++				if errors.As(err, &cut) {
++					b.log.WarnContext(b.ctx, "article interrupted, failing the read instead of skipping its remaining bytes",
++						"segment_id", s.Id, "file_offset", rg.start+totalRead, "error", err)
++				}
+ 				if b.isArticleNotFoundError(err) {
+ 					return n, corruptionFromMiss(err, totalRead, rg.start+totalRead)
+ 				}
++				var dce *DataCorruptionError
++				if errors.As(err, &dce) && dce.FileOffset < 0 {
++					dce.FileOffset = rg.start + totalRead
++				}
+ 				return n, err
+ 			}
+ 		}
+@@ -634,7 +645,12 @@ func (b *UsenetReader) fetchContext(ctx context.Context, art *articleBuf, keepOn
+ func (b *UsenetReader) downloadSegmentWithRetry(ctx context.Context, seg *segment, segIdx int, keepOnClose bool) ([]byte, error) {
+ 	// Cache HIT: skip NNTP entirely
+ 	if b.segmentStore != nil {
+-		if data, ok := b.segmentStore.Get(seg.Id); ok {
++		if data, ok := b.segmentStore.Get(seg.Id); ok && !usableCachedArticle(data, seg) {
++			// evsiu lengthcheck: a cached payload that cannot cover the
++			// segment is not the article; fetch it again.
++			b.log.WarnContext(ctx, "segment cache entry too short, refetching",
++				"segment_id", seg.Id, "size_bytes", len(data), "segment_end", seg.End)
++		} else if ok {
+ 			b.log.DebugContext(ctx, "segment cache hit",
+ 				"segment_id", seg.Id,
+ 				"size_bytes", len(data),
+@@ -876,10 +892,25 @@ func (b *UsenetReader) fetchAttempts(ctx context.Context, cp pool.NntpClient, se
+ 				return err
+ 			}
+ 
++			// evsiu lengthcheck: an empty body, or one whose length is not
++			// the yEnc part size, is a failed attempt: never finish the
++			// article with it, never cache it.
+ 			if w != nil {
++				if lerr := checkArticleLen(seg.Id, int64(len(w.bytes())), result); lerr != nil {
++					b.log.WarnContext(ctx, "article body length mismatch, retrying", "segment_id", seg.Id, "error", lerr)
++					return lerr
++				}
+ 				art.finish(w)
+ 				resultBytes = w.bytes()
+ 			} else {
++				var n int64
++				if result != nil {
++					n = int64(len(result.Bytes))
++				}
++				if lerr := checkArticleLen(seg.Id, n, result); lerr != nil {
++					b.log.WarnContext(ctx, "article body length mismatch, retrying", "segment_id", seg.Id, "error", lerr)
++					return lerr
++				}
+ 				resultBytes = result.Bytes
+ 			}
+ 			b.metricsTracker.IncArticlesDownloaded()
+diff --git a/internal/usenet/usenet_reader_lane_test.go b/internal/usenet/usenet_reader_lane_test.go
+index 3c0c9eb..9e93e00 100644
+--- a/internal/usenet/usenet_reader_lane_test.go
++++ b/internal/usenet/usenet_reader_lane_test.go
+@@ -49,6 +49,8 @@ func TestUsenetReader_StreamingUsesPriorityLane(t *testing.T) {
+ 
+ 	const nSegs, segSize = 4, 64
+ 	fp := fakepool.New()
++	// Full-size bodies: a zero-length article is a failed fetch since the length check.
++	fp.SetDefaultBehavior(fakepool.SegmentBehavior{Bytes: make([]byte, segSize)})
+ 	rg := buildEagerRange(ctx, t, nSegs, segSize)
+ 	ur := newReaderForTest(t, ctx, fp, rg, nSegs)
+ 
+@@ -68,6 +70,8 @@ func TestUsenetReader_ImportProfileUsesNormalLaneAndBudget(t *testing.T) {
+ 
+ 	const nSegs, segSize = 4, 64
+ 	fp := fakepool.New()
++	// Full-size bodies: a zero-length article is a failed fetch since the length check.
++	fp.SetDefaultBehavior(fakepool.SegmentBehavior{Bytes: make([]byte, segSize)})
+ 	rg := buildEagerRange(ctx, t, nSegs, segSize)
+ 
+ 	budget := &recordingBudget{}
+@@ -102,6 +106,8 @@ func TestUsenetReader_ImportBudgetBoundsInFlightFetches(t *testing.T) {
+ 
+ 	const nSegs, segSize = 12, 64
+ 	fp := fakepool.New()
++	// Full-size bodies: a zero-length article is a failed fetch since the length check.
++	fp.SetDefaultBehavior(fakepool.SegmentBehavior{Bytes: make([]byte, segSize)})
+ 	rg := buildEagerRange(ctx, t, nSegs, segSize)
+ 
+ 	// Real budget with capacity 2: the reader's prefetch fan-out must never
