@@ -652,11 +652,13 @@ export class Warmer {
     j.wake?.();
     const jumped = Math.abs(j.playedByte - before) > Math.max(48 * 1024 * 1024, ((j.input.avgMbps * 1e6) / 8) * 45);
     if (jumped) {
-      j.jumpedAt = this.now();
       // the read in flight is the old stretch: stop it, and stop every fill (this play's and the others') so the new spot's
       // cold reads have the line to themselves (12 Dec: a 16 MB cold read took 4-8 s beside two fills, jumps 4-7 s)
       j.aheadRead?.abort();
       this.preempt(j);
+      // the same instant as the hold (fillWait matches the two): read apart, a clock tick between them let this play's own
+      // fill run straight through its jump (13 Dec, warm-preempt test failing about 1 run in 5)
+      j.jumpedAt = j.holdAt;
     }
     // a big file's fill window follows the playhead, and a fill that stopped while nobody reported goes on: start it again (a running one is left alone)
     void this.fill(j);
