@@ -26,12 +26,15 @@ export function rampVolume(el: HTMLMediaElement, to: number, ms = 160, done?: ()
     done?.();
     return () => {};
   }
-  const t0 = performance.now();
+  // the clock starts at the first frame, not at the call: when that frame comes late (a busy TV or a re-render right after the press)
+  // the fade still plays over `ms` instead of jumping straight to the end (the click this ramp exists to avoid)
+  let t0 = -1;
   let raf = 0;
   let live = true;
-  const step = () => {
+  const step = (now: number) => {
     if (!live) return;
-    const k = Math.min(1, (performance.now() - t0) / ms);
+    if (t0 < 0) t0 = now;
+    const k = Math.min(1, (now - t0) / ms);
     el.volume = from + (target - from) * k;
     if (k < 1) raf = requestAnimationFrame(step);
     else {
