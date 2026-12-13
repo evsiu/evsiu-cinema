@@ -29,6 +29,7 @@ import { envMode, envNumber } from '../envparse';
 import type { ArrEndpoint } from '../arr/arrstatus';
 import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
 import type { AuditSink } from '../state';
+import { IMPORT_REPAIR_GEN } from '../usenet/rar-set';
 
 export interface BlocklistArr {
   name: string;
@@ -124,6 +125,8 @@ export interface RetryRecord {
   aliveTotal?: number;
   /** verified alive by the provider, yet it failed AltMount's import again after being un-blocklisted twice: stays blocklisted for good, never probed again */
   unimportable?: boolean;
+  /** IMPORT_REPAIR_GEN when it was judged unimportable: an older verdict gets one more chance (rar-set.ts) */
+  gen?: number;
 }
 
 /** what OUR healer recorded when it marked a release failed (kv, keyed by release title) */
@@ -421,6 +424,7 @@ export class BlocklistAuditor {
         if (!classifyEntry(e, this.cfg, this.d.notes).verify) return false;
         if (this.d.holdRetry?.(a, e)) { this.counters.held++; return false; }
         const rec = this.d.store.get(this.verifyKey(e));
+        if (rec?.unimportable && (rec.gen ?? 0) < IMPORT_REPAIR_GEN) return true; // judged before the app could repair it: one more chance
         return !(rec?.unimportable || (rec?.until && rec.until > t0));
       })
       .sort((x, y) => Date.parse(y.date ?? '') - Date.parse(x.date ?? ''));
@@ -428,12 +432,27 @@ export class BlocklistAuditor {
       if (this.probesThisSweep >= this.cfg.verifyPerSweep) break;
       const key = this.verifyKey(e);
       const rec = this.d.store.get(key);
+      if (rec?.unimportable && (rec.gen ?? 0) < IMPORT_REPAIR_GEN) {
+        // unimportable under an importer that could not read it (13 Dec 2026: complete KaKa / PHOBOS / MUxHD RAR sets with a misnamed first
+        // volume): un-blocklisted once, with no search and no probe. The next Play goes through the app's checked pick, which hands the arr
+        // the repaired NZB; failing again puts it straight back to unimportable under the current number (aliveTotal stays at 2)
+        if (this.cfg.mode !== 'on') continue;
+        try {
+          await arrCall(this.fetchImpl, a.e, 'DELETE', `/api/v3/blocklist/${e.id}`);
+          this.d.store.put(key, { ...rec, at: this.now(), unimportable: false, final: false, until: 0, aliveTotal: Math.max(2, rec.aliveTotal ?? 0), gen: IMPORT_REPAIR_GEN, reason: 'unimportable before a repair existed: one more chance' });
+          res.results.push(this.record(a, e, 'alive', { reason: 'judged unimportable before the app could repair this copy shape: un-blocklisted once, no search', gen: IMPORT_REPAIR_GEN }, 'blocklist.repair-retry'));
+        } catch (err) {
+          this.counters.errors++;
+          res.results.push(this.record(a, e, 'error', { reason: String(err) }));
+        }
+        continue;
+      }
       if (rec?.unimportable) continue; // final: verified alive, still unimportable. Never probed again.
       if ((rec?.aliveTotal ?? 0) >= 2) {
         // verified alive and un-blocklisted twice, and it is back on the blocklist: the articles are fine but AltMount cannot import it.
         // A third grab buys nothing — keep it blocklisted for good, with no probe (no indexer request, no provider load)
         const now = this.now();
-        this.d.store.put(key, { ...rec, n: rec?.n ?? 0, at: now, final: true, unimportable: true, verdict: 'alive', until: Number.MAX_SAFE_INTEGER, reason: 'verified-alive-but-unimportable' });
+        this.d.store.put(key, { ...rec, n: rec?.n ?? 0, at: now, final: true, unimportable: true, verdict: 'alive', until: Number.MAX_SAFE_INTEGER, reason: 'verified-alive-but-unimportable', gen: IMPORT_REPAIR_GEN });
         this.counters.unimportable++;
         res.results.push(this.record(a, e, 'alive-unimportable', { reason: `verified alive ${rec?.aliveTotal} times, failed to import each time: kept blocklisted, never re-probed` }, 'blocklist.verified-alive-unimportable'));
         continue;

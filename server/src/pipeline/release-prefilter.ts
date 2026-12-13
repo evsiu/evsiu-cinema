@@ -12,6 +12,7 @@
 //      automatic search, exactly as before. RELEASE_PREFILTER=off disables all of it; =dry searches and audits the decision but grabs nothing.
 // The record is rebuilt from Sonarr's blocklist (the source of truth, GET /api/v3/blocklist) and kept in the state DB (kv 'dead-releases'),
 // bounded to 300 entries. Movies use the same code against Radarr (scope: all movies; PREFILTER_MIN_FAILS_MOVIES, default 3).
+import { IMPORT_REPAIR_SINCE } from '../usenet/rar-set';
 import { dvOnlyRescue, hardcodedSubs, releaseRes } from './release-rank';
 import { arrCall } from '../arr/arrhttp';
 import { envNumber, envOff } from '../envparse';
@@ -139,6 +140,8 @@ export class DeadReleaseMemory {
     try {
       for (const r of store?.load() ?? []) {
         const v = JSON.parse(r.value) as DeadRow;
+        // marked dead by an importer that could not read copies the app now repairs (rar-set.ts): forgotten, triage checks them again
+        if (v?.group && v.lastAt < IMPORT_REPAIR_SINCE) { store?.remove?.(r.key); continue; }
         if (v?.group && this.now() - v.lastAt <= cfg.ttlMs) this.rows.set(r.key, v);
       }
     } catch { /* a damaged row is simply forgotten */ }
@@ -149,7 +152,7 @@ export class DeadReleaseMemory {
 
   /** one failed release for one episode / movie (idempotent for the same id) */
   note(app: string, scope: string, group: string, id: number, title: string, at: number): void {
-    if (!group || this.now() - at > this.cfg.ttlMs) return;
+    if (!group || this.now() - at > this.cfg.ttlMs || at < IMPORT_REPAIR_SINCE) return;
     const k = this.key(app, scope, group);
     const row = this.rows.get(k) ?? { app, scope, group, ids: [], samples: [], firstAt: at, lastAt: at };
     if (!row.ids.includes(id)) row.ids.push(id);
