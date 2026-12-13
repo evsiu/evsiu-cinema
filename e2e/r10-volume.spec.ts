@@ -58,13 +58,28 @@ test('player volume: hover expands the slider; click, ↑/↓ and the wheel set 
   // smooth: a big jump passes through intermediate levels (no click)
   const steps = await page.evaluate(async () => {
     const v = (window as unknown as { __evsiuPlayer: { video: HTMLVideoElement } }).__evsiuPlayer.video;
-    // every level the fade sets (volumechange), not a 16 ms poll: a busy CI runner can miss the whole 400 ms fade between polls
+    // every level the fade sets (volumechange). The fade is time-based over animation frames (Volume.tsx rampVolume, 160 ms): on a
+    // starved CI runner the first frame came after the whole 160 ms and the fade went 30 -> 0 in one step, which says nothing about
+    // the app. So the frames are driven here, one every ~25 ms of real time: the same ramp a device runs at 40 fps.
     const seen: number[] = [];
     const rec = () => seen.push(Math.round(v.volume * 100));
     v.addEventListener('volumechange', rec);
-    (document.querySelector('[data-testid="vp-mute"]') as HTMLElement).click();
-    await new Promise((r) => setTimeout(r, 400));
-    v.removeEventListener('volumechange', rec);
+    const raf = window.requestAnimationFrame;
+    const q: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (cb) => q.push(cb);
+    try {
+      (document.querySelector('[data-testid="vp-mute"]') as HTMLElement).click();
+      for (let i = 0; i < 200 && !q.length; i++) await new Promise((r) => setTimeout(r, 5)); // React applies the mute, the ramp asks for a frame
+      for (let f = 0; f < 40 && q.length; f++) {
+        const t = performance.now();
+        while (performance.now() - t < 25) { /* one frame's worth of real time */ }
+        for (const cb of q.splice(0)) cb(performance.now());
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    } finally {
+      window.requestAnimationFrame = raf;
+      v.removeEventListener('volumechange', rec);
+    }
     return seen;
   });
   expect(steps.some((x) => x > 0 && x < gain(30))).toBe(true);
