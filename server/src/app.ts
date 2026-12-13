@@ -110,6 +110,7 @@ import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
+import { streamPiece } from './playback/piecestream';
 import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
 import { SubWindows } from './playback/subwindow';
@@ -1970,7 +1971,6 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // and picture together (fmp4.ts). Gapless audio: the picture goes out alone (its audio is cut; the BFF serves the languages).
     const piece = upstream.ok && req.method === 'GET' ? /\/hls1\/main\/(-?\d+)\.mp4$/.exec(rest) : null;
     if (piece) {
-      const raw = Buffer.from(await upstream.arrayBuffer());
       const av = (pt.av ??= {});
       av.kind = 'fmp4';
       const initUrl = url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4');
@@ -1980,15 +1980,46 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         if (pt.multi) pt.multi.audioIds = audioIdsOfInit(init) ?? undefined;
       };
       let out: Buffer | null = null;
+      let raw0: Buffer | null = null;
+      if (piece[1] !== '-1') {
+        if (!av.edits || (pt.multi && !pt.multi.audioIds)) {
+          const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
+          if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
+        }
+        // Send the piece as it arrives (fmp4.ts FragmentRewriter): a 4K piece is 20-60 MB and the player can start on its
+        // first frames long before the last byte is here. Anything not understood before the first byte goes out takes the
+        // buffered path below; a piece that turns odd half-way is cut, and this play's later pieces go buffered.
+        const opts = pt.multi ? (pt.multi.audioIds ? { audioIds: pt.multi.audioIds } : null) : { shift: av.edits ? alignToVideo(av.edits) : new Map<number, number>() };
+        if (opts && !av.noStream && upstream.body && process.env.STREAM_PIECES !== 'off') {
+          const streamed = await streamPiece(upstream, opts);
+          if (streamed.body) {
+            const body = streamed.body;
+            let done = false;
+            const finish = (err?: Error & { code?: string }) => {
+              if (done) return;
+              done = true;
+              if (!err) pt.est.add(streamed.rw.out, Math.max(1, Date.now() - started0));
+              else if (err.code === 'PIECE_LAYOUT') {
+                av.noStream = true;
+                req.log.warn({ piece: piece[1], sent: streamed.rw.out }, 'piece stream: layout changed half-way, later pieces buffered');
+              } else req.log.warn({ piece: piece[1], sent: streamed.rw.out, err: err.message }, 'piece stream cut');
+            };
+            body.on('end', () => finish());
+            body.on('error', finish);
+            reply.raw.on('close', () => {
+              if (!body.destroyed) body.destroy();
+            });
+            return reply.code(200).header('content-type', 'video/mp4').header('cache-control', upstream.headers.get('cache-control') ?? 'private, max-age=300').send(body);
+          }
+          raw0 = streamed.raw ?? null;
+        }
+      }
+      const raw = raw0 ?? Buffer.from(await upstream.arrayBuffer());
       if (piece[1] === '-1') {
         learn(raw);
         const base = pt.multi ? stripAudioInit(raw) : raw;
         out = base && (av.edits ? dropEdits(base) : base);
       } else {
-        if (!av.edits || (pt.multi && !pt.multi.audioIds)) {
-          const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
-          if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
-        }
         if (pt.multi) out = pt.multi.audioIds ? stripAudioSegment(raw, pt.multi.audioIds) : null;
         else {
           const shifts = av.edits ? alignToVideo(av.edits) : new Map<number, number>();
