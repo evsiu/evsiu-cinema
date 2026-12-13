@@ -1,6 +1,6 @@
 // Hints of colour (Edison, 11 Dec 2026: "do all that's recommended ... we really want liquid glass"). The rule is hybrid: the
 // Liquid Glass material never changes (same tint, blur, lens, sheen). Colour arrives only as LIGHT taken from what is on screen:
-//   1. a glow of the title's hue behind a banner / title page (styles/hue.css .hue-glow)
+//   1. (no glow over the banner / title page art: Edison 12 Dec 2026 did not want the corner to glow; the hue is on the glass only)
 //   2. the glass rim (the --lg-chroma / --lg-glow tokens) and the Play ring take that hue inside a .hue-on block (the top bar's page
 //      underline stays white on every page: Edison 12 Dec 2026, a colour that changed per page was not consistent)
 //   3. progress fills in each title's own hue (ProgressBar hue)

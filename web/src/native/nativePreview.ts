@@ -128,6 +128,42 @@ export function pvStop(on?: (e: PvEvent) => void): void {
   }
 }
 
+/** the box or a near ancestor that fades the art out with a single mask gradient, and the page colour it fades to */
+function maskedAncestor(box: HTMLElement): { el: HTMLElement; mask: string; color: string } | null {
+  let e: HTMLElement | null = box;
+  for (let i = 0; e && i < 4; i++, e = e.parentElement) {
+    const cs = getComputedStyle(e) as CSSStyleDeclaration & { webkitMaskImage?: string };
+    const m = cs.maskImage || cs.webkitMaskImage || '';
+    if (m && m !== 'none') {
+      const html = document.documentElement;
+      const color = [document.body, html].map((x) => getComputedStyle(x).backgroundColor).find((c) => c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c)) ?? 'rgb(0, 0, 0)';
+      return { el: e, mask: m, color };
+    }
+  }
+  return null;
+}
+
+/**
+ * A mask gradient turned into the overlay that looks the same over a picture that can't be masked: where the mask lets the
+ * picture through (alpha a), the overlay paints the page colour at 1 - a. One gradient only (several mask layers intersect, which
+ * one overlay can't copy): anything else gives null and the hole stays plain.
+ */
+export function fadeOver(mask: string, color: string): string | null {
+  if (!/^(repeating-)?(linear|radial|conic)-gradient\(/.test(mask.trim()) || /\)\s*,\s*(repeating-)?(linear|radial|conic)-gradient\(/.test(mask)) return null;
+  const c = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(color);
+  if (!c) return null;
+  const [, r, g, b] = c;
+  let any = false;
+  const out = mask.replace(/rgba?\(([^()]*)\)/g, (_m, inner: string) => {
+    const parts = inner.split(/[,\s/]+/).filter(Boolean);
+    const a = parts.length >= 4 ? Number(parts[3]) : 1;
+    if (!Number.isFinite(a)) return _m;
+    any = true;
+    return `rgba(${r}, ${g}, ${b}, ${Math.round((1 - a) * 1000) / 1000})`;
+  });
+  return any ? out : null;
+}
+
 /** the page turns see-through inside `box` only (null: opaque again) */
 export function pvHole(box: HTMLElement | null): void {
   const html = document.documentElement;
@@ -146,6 +182,18 @@ export function pvHole(box: HTMLElement | null): void {
     document.body.appendChild(bg);
   }
   const r = box.getBoundingClientRect();
+  // the banner's art fades out at its edges (a mask on .hero-art); the native picture behind the hole can't be masked, so the hole
+  // paints the same fade over it in the page colour instead (Edison, 12 Dec 2026: "the banner fades out at the edges, but the
+  // trailers have a hard line cutoff")
+  const fade = maskedAncestor(box);
+  const over = fade && fadeOver(fade.mask, fade.color);
+  if (over && fade) {
+    const fr = fade.el.getBoundingClientRect();
+    bg.style.backgroundImage = over;
+    bg.style.backgroundSize = `${Math.round(fr.width)}px ${Math.round(fr.height)}px`;
+    bg.style.backgroundPosition = `${Math.round(fr.left - r.left)}px ${Math.round(fr.top - r.top)}px`;
+    bg.style.backgroundRepeat = 'no-repeat';
+  } else bg.style.backgroundImage = '';
   // the layer sits exactly on the box and paints the page colour AROUND it with a spread shadow: every web view since
   // Chromium 1x draws that (clip-path: path() needs 88+, and where it was ignored the layer covered the box too — the banner
   // stayed the page colour while the trailer played behind it)

@@ -4,17 +4,8 @@
    change. Everything here is static paint: no blur, no filter, no animation, so it costs the same on Fire TV (glass-lite) as on a desktop.
    Loaded after zl-black-glass.css. */
 
-/* 1. a glow of the title's hue behind the banner / title page text, rising from the bottom left (over the art, under the text) */
-.hue-glow {
-  position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0;
-  background: radial-gradient(55% 48% at 16% 74%, hsl(var(--th, 230) 72% 46% / 0.3), transparent 75%),
-    radial-gradient(42% 36% at 90% 98%, hsl(var(--th, 230) 72% 46% / 0.14), transparent 72%);
-  transition: opacity 0.7s ease;
-}
-.hue-glow.on { opacity: 1; }
-html.glass-lite .hue-glow, html[data-fx='lite'] .hue-glow { transition: none; }
-/* the day theme keeps its own art wash (ArtWash) instead */
-:root[data-theme='day'] .hue-glow { display: none; }
+/* 1. (removed 12 Dec 2026) a glow of the title's hue over the banner's bottom-left corner. Edison: "we have a coloured glow in the bottom
+   left where the titles are, we dont want that ... we didnt want the entire corner to glow". The hue lives on the glass only (2 below). */
 
 /* 2. the glass rim catches the hue: the same token slots the material already reads (a 1 px lit edge top left, a deeper one bottom right,
    a faint inner glow, the 0.5 px hair). The Apple TV look sets these per .page (appletv.css), so :root raises this above it. */
