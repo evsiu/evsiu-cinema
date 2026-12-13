@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
-import { onlySport, timelineSummary, buildTimeline, liveSportCount, type TlItem, type TlScope } from '../../../shared/sports-timeline';
+import { onlySport, timelineSummary, buildTimelineCached, timelineNow, timelineScopeKey, liveSportCount, type TlItem, type TlScope } from '../../../shared/sports-timeline';
 import type { SportGroup } from '../../../shared/sports';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { Art } from './ui';
@@ -20,17 +20,18 @@ import '../styles/sports-timeline.css';
 import '../styles/sports-b3.css';
 import { hasRemembered } from '../nav/restore';
 import { isTvLayout } from '../app/layout';
+import { fmtDate } from '../../../shared/date-format';
 
 type Seg = 'past' | 'live' | 'future';
 
-const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const clock = (iso: string) => fmtDate(iso, { hour: 'numeric', minute: '2-digit' });
 const day = (iso: string) => {
   const d = new Date(iso);
   const t = new Date();
   const k = (x: Date) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
   if (k(d) === k(t)) return 'Today';
   const n = new Date(t.getTime() + 86_400_000);
-  return k(d) === k(n) ? 'Tomorrow' : d.toLocaleDateString('en-US', { weekday: 'short' });
+  return k(d) === k(n) ? 'Tomorrow' : fmtDate(d, { weekday: 'short' });
 };
 const until = (iso: string, now: number) => {
   const m = Math.round((Date.parse(iso) - now) / 60_000);
@@ -73,13 +74,13 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
   const tv = isTvLayout();
   const budget = usePreviewBudget();
   const [sport, setSport] = useState<SportGroup | 'all'>('all');
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(timelineNow);
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30_000);
+    const t = setInterval(() => setNow(timelineNow()), 30_000);
     return () => clearInterval(t);
   }, []);
-  const scopeKey = JSON.stringify([scope?.league?.id, scope?.group, scope?.words, scope?.broadcasts]);
-  const base = useMemo(() => buildTimeline(channels, rec, scope, { now }), [channels, rec, scopeKey, now]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scopeKey = timelineScopeKey(scope);
+  const base = useMemo(() => buildTimelineCached(channels, rec, scope, scopeKey, now), [channels, rec, scopeKey, now]); // eslint-disable-line react-hooks/exhaustive-deps
   const tl = useMemo(() => onlySport(base, sport), [base, sport]);
   const total = tl.past.length + tl.live.length + tl.future.length;
 

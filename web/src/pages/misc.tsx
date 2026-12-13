@@ -17,7 +17,7 @@ import { LeagueRows } from './sportsRows';
 import { aroundLeagues, HubHeadlines, SkeletonHero, SkeletonRows, useAround } from './sportsLive';
 import { LiveStage } from './sportsStage';
 import { stageItems } from '../../../shared/sports-live';
-import { isAiringSport } from '../../../shared/sports-timeline';
+import { buildTimelineCached, isAiringSport, timelineNow, timelineScopeKey } from '../../../shared/sports-timeline';
 import { SportsWatch, useSportsWatch } from './sportsWatch';
 import { SportsHome } from './sportsHome';
 import '../styles/sports-b5.css';
@@ -92,6 +92,22 @@ export function SportsPage() {
   const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [version], 'live:recordings');
   const [find, setFind] = usePageState('find', '', true);
   const watch = useSportsWatch(guide.data, rec.data, data);
+  // the Watch view's time rail, built while the hub sits idle: the first switch to Watch then only draws it (the build reads the
+  // whole sports guide: ~0.25 s of the first switch at Fire TV speed, 13 Dec 2026)
+  useEffect(() => {
+    const g = guide.data;
+    const r = rec.data;
+    if (!g || !r) return;
+    const ric = (globalThis as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    const cic = (globalThis as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback;
+    const run = () => void buildTimelineCached(g, r, undefined, timelineScopeKey(undefined), timelineNow());
+    if (ric) {
+      const h = ric(run, { timeout: 2000 });
+      return () => cic?.(h);
+    }
+    const t = setTimeout(run, 300);
+    return () => clearTimeout(t);
+  }, [guide.data, rec.data]);
   // today's games across the big leagues: one fetch shared by the stage (live scores), the hero carousel and the directory
   const leagues = useMemo(() => aroundLeagues(settings.favoriteTeams), [settings.favoriteTeams]);
   const around = useAround(leagues);

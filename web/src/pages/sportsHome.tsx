@@ -16,9 +16,10 @@ import { LeagueLogo } from '../components/sportsArt';
 import { StudioLiveCard } from '../components/studioCards';
 import { HubHeadlines, SkeletonRows, useNow } from './sportsLive';
 import '../styles/sports-b3.css';
+import { fmtDate } from '../../../shared/date-format';
 
 const gameHref = (a: AroundGame) => `/sports/game/${encodeURIComponent(a.league)}/${encodeURIComponent(a.game.id)}`;
-const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const clock = (iso: string) => fmtDate(iso, { hour: 'numeric', minute: '2-digit' });
 
 function Row({ s, g, hide, dim }: { s: SportSide; g: SportGame; hide: boolean; dim?: boolean }) {
   return (

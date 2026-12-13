@@ -100,3 +100,14 @@ html.layout-tv .slide-btn { display: none; }
 /* a frame or poster over the channel mark: while it loads or if it fails, the mark underneath shows through */
 .tl-pic .tl-shot { background: transparent; }
 .tl-pic .tl-shot.art-loading, .tl-pic .tl-shot .art-loading, .tl-pic .tl-shot .art-empty { background: transparent; }
+
+/* the rail holds every live / coming-up / recorded item (~180 tiles, ~1,700 elements on live data, 13 Dec 2026) while a screen
+   shows four to six: tiles off to the side skip layout and painting until they scroll near. Opening Sports > Watch spent
+   ~0.12 s of its switch at Fire TV speed laying out tiles nobody could see. Widths are fixed, so positions (the Now / Coming up
+   jumps, D-pad focus) stay exact; the remembered height (auto) keeps the rail from changing height as tiles come into view.
+   content-visibility also clips a tile's paint to its box: overflow-clip-margin gives the picture's shadow and focus outline
+   their room back, so it is only used where that is known to work (Chromium: Fire TV, Android TV, Chrome, Edge; not Safari or Firefox) */
+@supports (overflow-clip-margin: 1px) and (content-visibility: auto) and (not (-moz-appearance: none)) {
+  .tl-tile { content-visibility: auto; contain-intrinsic-size: auto 16.5rem auto 1px; overflow-clip-margin: 2.5rem; }
+  .tl-tile.k-live { contain-intrinsic-size: auto 19.5rem auto 1px; }
+}

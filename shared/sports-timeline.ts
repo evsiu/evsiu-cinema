@@ -3,6 +3,7 @@
 // hands in the guide + DVR it already loaded, plus a scope (everything, one sport group, one league, a team's words).
 import type { LiveChannel, LiveProgram, Recording, RecordingsData, Timer } from './types';
 import { channelForBroadcast, GROUP_WORDS, groupMention, isSportsChannel, isSportsRecording, leagueMention, leagueOwnChannel, type League, type SportGroup } from './sports';
+import { fmtDate } from './date-format';
 
 export type TlKind = 'rec' | 'live' | 'soon';
 
@@ -109,7 +110,7 @@ function scopeTest(scope: TlScope | undefined): { any: boolean; text: (t: string
   return { any: false, text: (t) => parts.some((r) => r.test(t)), chan: (n) => chans.some((r) => r.test(n)) };
 }
 
-const fmt = (iso: string) => new Date(iso).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+const fmt = (iso: string) => fmtDate(iso, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 const progressOf = (p: { start: string; end: string }, now: number) => Math.max(0, Math.min(1, (now - Date.parse(p.start)) / Math.max(1, Date.parse(p.end) - Date.parse(p.start))));
 
 export interface TimelineOpts {
@@ -240,4 +241,25 @@ export function timelineSummary(tl: Timeline): string {
   const n = liveSportCount(tl);
   const bits = [n ? `${n} live` : 'nothing live', tl.future.length ? `${tl.future.length} coming up` : '', tl.past.length ? `${tl.past.length} recorded` : ''].filter(Boolean);
   return bits.join(' · ');
+}
+
+/** the cache key of a rail's scope (what SportsTimeline passes to buildTimelineCached) */
+export const timelineScopeKey = (scope?: TlScope): string => JSON.stringify([scope?.league?.id, scope?.group, scope?.words, scope?.broadcasts]);
+
+/** the time rail's clock in 15 s steps: rails that mount within one step (a Sports subtab switch, Back, Home's live band)
+ *  share one timeline through buildTimelineCached */
+export const timelineNow = (): number => Math.floor(Date.now() / 15_000) * 15_000;
+const tlCache = new WeakMap<LiveChannel[], { rec: RecordingsData | undefined; key: string; tl: Timeline }[]>();
+/** buildTimeline remembered per guide answer (same channels array, recordings answer, scope and time step). It reads every
+ *  programme of every channel (live: 2,000 channels, ~20,000 programmes) and ran again on each Sports subtab switch and
+ *  each Home visit: 0.1-0.2 s at a Fire TV's speed (13 Dec 2026, "subtab switching is slow") */
+export function buildTimelineCached(channels: LiveChannel[] | undefined, rec: RecordingsData | undefined, scope: TlScope | undefined, scopeKey: string, now: number): Timeline {
+  if (!channels) return buildTimeline(channels, rec, scope, { now });
+  const key = `${scopeKey}|${now}`;
+  const list = tlCache.get(channels) ?? [];
+  const hit = list.find((e) => e.rec === rec && e.key === key);
+  if (hit) return hit.tl;
+  const tl = buildTimeline(channels, rec, scope, { now });
+  tlCache.set(channels, [{ rec, key, tl }, ...list].slice(0, 6));
+  return tl;
 }
