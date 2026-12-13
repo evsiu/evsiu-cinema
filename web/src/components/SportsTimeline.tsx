@@ -243,9 +243,12 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
     );
   };
 
+  // the guide is still on its way (a first visit, right after a restart): no counts yet. "0 live · 0 coming up" and "Nothing is live"
+  // showed for a moment before the real 69 / 40 (13 Dec live check)
+  const loading = channels === undefined;
   const jump = (s: Seg, label: string, count: number, go: () => void) => (
-    <Focusable key={s} focusKey={k(`J-${s}`)} className={`tl-jump${seg === s ? ' on' : ''}`} selected={seg === s} onEnter={go} testId={`tl-jump-${s}`} label={`${label}, ${count}`}>
-      {s === 'past' && <span aria-hidden="true">‹</span>} {label} <em>{count}</em> {s === 'future' && <span aria-hidden="true">›</span>}
+    <Focusable key={s} focusKey={k(`J-${s}`)} className={`tl-jump${seg === s ? ' on' : ''}`} selected={seg === s} onEnter={go} testId={`tl-jump-${s}`} label={loading ? label : `${label}, ${count}`}>
+      {s === 'past' && <span aria-hidden="true">‹</span>} {label} {!loading && <em>{count}</em>} {s === 'future' && <span aria-hidden="true">›</span>}
     </Focusable>
   );
 
@@ -253,7 +256,7 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
     <section className="tl" ref={section} data-testid="sports-timeline" data-preview={policy.mode === 'stream' ? 'stream' : `still:${policy.reason}`} data-engine={policy.engine} data-device={policy.device} data-seg={seg} aria-label={`${title}: live now, coming up and recorded`}>
       <div className="tl-head">
         <h2 className="tl-h">{tl.live.length > 0 && <i className="tl-dot" />}{title}{scope?.label ? <span className="muted"> · {scope.label}</span> : null}</h2>
-        <span className="tl-sum" data-testid="tl-summary">{timelineSummary(tl)}</span>
+        <span className="tl-sum" data-testid="tl-summary">{loading ? '' : timelineSummary(tl)}</span>
         <FocusSection focusKey={k('JUMP')} className="tl-jumps" row>
           {jump('past', 'Recorded', tl.past.length, goPast)}
           {jump('live', 'Live', liveSportCount(tl), () => goLive(true))}
@@ -269,7 +272,11 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
         </FocusSection>
       )}
       </div>
-      {total === 0 ? (
+      {loading ? (
+        <div className="sx-skel-grid" aria-hidden="true" data-testid="tl-loading">
+          {Array.from({ length: 4 }, (_, i) => <span key={i} className="sk sk-card" />)}
+        </div>
+      ) : total === 0 ? (
         <p className="empty tl-empty" data-testid="tl-empty">
           {liveGames > 0
             ? `${liveGames} ${scope?.label ?? 'sports'} game${liveGames === 1 ? ' is' : 's are'} in progress on the scoreboard, but none of your channels is carrying a live feed of ${liveGames === 1 ? 'it' : 'them'}. Add the broadcaster under Live TV, or schedule a recording from the guide.`

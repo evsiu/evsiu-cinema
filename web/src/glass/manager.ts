@@ -19,11 +19,11 @@ const GROUPS: string[] = [
   '.tabbar, .phonebar',
   // overlays: sheets, menus, modals, toasts
   // (.about-sheet is the CONTENT of the About modal, not a surface: listing it drew a second panel inside the sheet whose rim cut across the tagline)
-  '.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek, .toast, .tmenu',
+  '.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek, .toast, .tmenu, .ta-pop',
   // player chrome
   '.vp-panel, .vp-bottom, .vp-strip, .vp-back, .mv-audio, .vol-track-wrap',
   // floating buttons
-  '.route-back, .icon-btn.glass, .page-find.glass, .metal-pill .btn',
+  '.route-back, .icon-btn.glass, .page-find.glass, .search-box.glass, .metal-pill .btn',
   // segmented controls
   '.sg-rail, .sg-seg, .gp-seg, .glass-seg',
   // chips and buttons on cards

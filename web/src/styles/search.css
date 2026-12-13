@@ -10,8 +10,6 @@
   gap: 0.8rem;
   border: 0;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   margin-bottom: 0;
 }
 .search-page .search-top .search-box > svg {
@@ -217,3 +215,83 @@ html.layout-tv .search-page .search-recent .chips {
   font-family: var(--font-ui);
   font-size: 1.3rem;
 }
+
+
+/* =================== Calm pass (12 Dec): one clear field, nothing pushed around, fewer words ===================
+   Desktop / iPad / phone: the clear glass field, a single quiet chip line under it (recent searches, or a few things to try),
+   suggestions float over the page in a glass pop-over while the field is in use (the page under them no longer jumps per letter),
+   one line of filters with no numbers in it, one "Explore" chip line instead of three headed groups, theme tiles without blurbs.
+   TV keeps its keyboard column and the list beside it. Chromium 85 safe: no :is / :where / :has / inset. */
+.search-page .search-top { position: relative; z-index: 6; }
+.search-page .search-top .search-box > svg { opacity: 0.75; }
+.search-page .search-top .search-box .clear { opacity: 0.7; }
+
+/* the empty screen's chip line: no headings, the chips say what they are */
+.search-page .search-recent { display: block; padding: 0 var(--gutter); margin: 0 0 1.6rem; }
+.search-page .search-chips-group .chips { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.5rem; overflow-x: auto; scrollbar-width: none; padding: 2px 0 4px; }
+.search-page .search-chips-group .chips::-webkit-scrollbar { display: none; }
+.search-page .search-chips-group .chip { flex: none; font-weight: 400; color: var(--ink1); }
+.search-page .search-chips-group .chip > svg { opacity: 0.55; margin-right: 0.15rem; }
+.search-page .search-chips-group .sr-clear { flex: none; margin-left: 0.4rem; font-size: 0.9rem; color: var(--ink3); background: none; border: 0; box-shadow: none; padding: 0.4rem 0.6rem; }
+.search-page .search-chips-group .sr-clear:hover { color: var(--ink1); }
+@media (pointer: coarse), (max-width: 760px) { .search-page .search-chips-group .sr-clear { min-height: 44px; min-width: 44px; } }
+@media (min-width: 761px) {
+  html.layout-web .search-page .search-recent { max-width: 56rem; margin: -0.4rem auto 2.4rem; }
+  html.layout-web .search-page .search-chips-group .chips { justify-content: center; flex-wrap: wrap; overflow: visible; }
+}
+
+/* suggestions: a reading-glass pop-over under the field (material from glass.css: .ta-pop) */
+.search-page .ta-pop-wrap { position: absolute; left: var(--gutter); right: var(--gutter); top: 100%; padding-top: 0.5rem; }
+.search-page .typeahead.ta-pop { margin: 0; max-width: none; padding: 0.45rem; gap: 0.1rem; border-radius: 1.4rem; overflow: hidden; }
+.search-page .ta-pop .typeahead-item { width: 100%; padding: 0.65rem 0.9rem; border-radius: 1rem; gap: 0.85rem; }
+.search-page .ta-pop .typeahead-item > svg { opacity: 0.5; flex: none; }
+.search-page .ta-pop .ta-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-weight: 400; }
+.search-page .ta-pop .ta-sub { white-space: nowrap; color: var(--ink3); }
+.search-page .ta-pop .ta-ready { white-space: nowrap; color: var(--ink2); }
+.search-page .ta-pop .typeahead-item:hover,
+html.kbd .search-page .ta-pop .typeahead-item.is-focused { background: rgba(255, 255, 255, 0.09); }
+/* the field and its pop-over read as one piece: the field's lower corners stay round, the pop-over sits just under it */
+.search-page .search-top.ta-open .search-box { box-shadow: var(--lg-edge), 0 0 0 0.5px var(--lg-hair), 0 10px 30px -12px rgba(0, 0, 0, 0.7); }
+
+/* the results: one calm column of sections, quiet section heads */
+.search-page .search-results .row-title { font-weight: 500; }
+.search-page .row-title .count { color: var(--ink3); font-weight: 400; }
+.search-page .sm-filters { margin-bottom: 1.6rem; }
+.search-page .sm-summary { font-size: 0.95rem; color: var(--ink2); margin-bottom: 0.4rem; }
+.search-page .sm-summary strong { font-weight: 400; color: var(--ink2); }
+.sm-summary .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.search-page .top-hit { margin-bottom: 2rem; }
+.search-page .top-hit-card { max-width: 46rem; border: 0; background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09); }
+.search-page .top-hit-card .card-caption { color: var(--ink2); }
+.search-page .sr-explore { margin-bottom: 2rem; }
+.search-page .sr-explore .chips { display: flex; flex-wrap: nowrap; gap: 0.5rem; overflow-x: auto; scrollbar-width: none; padding: 2px 0 4px; }
+.search-page .sr-explore .chips::-webkit-scrollbar { display: none; }
+.search-page .sr-explore .chip { flex: none; font-weight: 400; }
+.search-page .sr-explore .chip.season { background: none; }
+
+/* theme tiles on the empty screen: the name only, a thin glass plate, no ring */
+.search-page .sm-tile { min-height: 3.6rem; padding: 0.8rem 1.1rem; justify-content: center; background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.search-page .sm-tile.season { background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+.search-page .sm-tile-name { font-weight: 400; }
+.search-page .sm-grid { grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 0.6rem; }
+
+/* phone: the filters are one swipeable line, not three stacked rows */
+@media (max-width: 760px) {
+  .search-page .sm-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+  .search-page .sm-filters::-webkit-scrollbar { display: none; }
+  .search-page .sm-filters > * { flex: 0 0 auto; }
+  .search-page .sm-filters .sg-seg { max-width: none; overflow: visible; }
+  .search-page .typeahead.ta-pop .ta-sub { display: none; }
+  /* the top result: a compact row (picture left), not a full-width poster block that fills the phone's first screen */
+  html:not(.layout-tv) .search-page .top-hit-card { flex-direction: row; align-items: center; gap: 0.9rem; padding: 0.6rem; }
+  html:not(.layout-tv) .search-page .top-hit-card .card-art.land { width: 42%; flex: none; }
+  html:not(.layout-tv) .search-page .top-hit-card .top-hit-title { font-size: 1.3rem; line-height: 1.2; }
+  html:not(.layout-tv) .search-page .top-hit-card .psn-kf-line { display: none; }
+  html:not(.layout-tv) .search-page .top-hit-card .top-hit-meta { min-width: 0; flex: 1 1 auto; }
+  html:not(.layout-tv) .search-page .top-hit-card .top-hit-meta > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  html:not(.layout-tv) .search-page .top-hit-card .card-caption { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+}
+
+/* TV: the chip lines sit in the right column, left-aligned; the list beside the keys loses its icons */
+html.layout-tv .search-page .search-recent { padding: 0; margin-bottom: 1.4rem; }
+html.layout-tv .search-page .typeahead-item > svg { display: none; }

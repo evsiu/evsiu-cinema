@@ -189,7 +189,7 @@ export function initHold(): void {
       if (layerOpen()) return;
       ptrHold?.cancel();
       // (a right-click makes no click event; only a touch long-press that is still down has one coming)
-      if (openFor(el, 'pointer')) swallowClickUntil = ptrStart ? performance.now() + 700 : 0;
+      if (openFor(el, 'pointer', { l: (e as MouseEvent).clientX, t: (e as MouseEvent).clientY, w: 0, h: 0 })) swallowClickUntil = ptrStart ? performance.now() + 700 : 0;
       else shakeTile(el);
     },
     true,

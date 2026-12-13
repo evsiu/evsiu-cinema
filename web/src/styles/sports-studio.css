@@ -137,6 +137,8 @@ body .sx2 .b3-card .b3-k { color: var(--sx-mute, #a3afc0); font-weight: 500; }
 body .sx2 .b3-card .b3-st { font-family: var(--font-ui); font-weight: 500 !important; }
 body .sx2 .b3-card .b3-cr b { font-weight: 500 !important; }
 @media (max-width: 1100px) { body .sx2 .st-plates { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* a 1280px screen (720p TV) gives each hero card ~357px: two 3-digit scores at 6rem ran 44px past the card into the TV safe zone; digits follow the width */
+@media (min-width: 901px) and (max-width: 1500px) { .st-sc b { font-size: min(6rem, 4.2vw) !important; } .st-sc { gap: 1.2rem; } }
 @media (max-width: 900px) {
   body .sx2 .st-hero-row { display: flex; gap: 1rem; overflow-x: auto; scroll-snap-type: x proximity; padding: 3.4rem 2.2rem 0.6rem; scrollbar-width: none; }
   body .sx2 .st-hero-row::-webkit-scrollbar { display: none; }

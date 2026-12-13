@@ -79,7 +79,7 @@ import { ArrTruth, type TruthIndex } from '../arr/arrtruth';
 import { isUnreleased, tmdbUnreleased, unreleasedFrom } from '../../../shared/release-gate';
 import { Researcher, queueRowFailed, researchConfigFromEnv } from '../pipeline/research';
 import { Coalescer } from '../pipeline/prepare-gate';
-import { DeadReleaseMemory, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFromEnv, type PrefilterRequest } from '../pipeline/release-prefilter';
+import { COPIES_BROKEN_RUNG, DeadReleaseMemory, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFromEnv, type PrefilterRequest } from '../pipeline/release-prefilter';
 import { GrabFollower, followConfigFromEnv } from '../pipeline/grab-follow';
 import { NotFoundBook, ladderConfigFromEnv } from '../pipeline/search-ladder';
 import { AltMountQueue } from '../pipeline/altmount-queue';
@@ -151,7 +151,7 @@ export interface PlayToken {
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/playback/audiohls.ts); memory only */
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
-  av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts'; /** a piece's layout changed half-way while streaming: send this play's pieces buffered */ noStream?: boolean };
+  av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts'; /** a piece's layout changed half-way while streaming: send this play's pieces buffered */ noStream?: boolean; /** pieces waiting for the player's init to teach the layout */ onLearn?: (() => void)[] };
   /** fast text subtitles (playback/subwindow.ts): the file as the BFF reads it, and each Jellyfin subtitle index's stream inside it ('s:N') */
   subs?: { file: string; map: Record<number, string> };
   /** translated subtitles (playback/subtranslate.ts): the real track they're made from (its window spec inside the file, its external
@@ -477,7 +477,14 @@ export class LiveCatalog {
         // the follow ran out with nothing on its way: say so instead of "Searching" for good, and let the not-found schedule (2 min, 10 min, 1 h,
         // then the takedown watch) keep looking. A record the retry's own search made (indexers down, taken down) is kept; every allowed copy
         // failing in a row is a takedown (11 Dec 2026, Clayface: four copies failed and the title sat in "Searching indexers")
-        onGiveUp: (t, why) => { if (!this.notFound.get(t.key)) this.notFound.note(t.key, why === 'exhausted' ? [TAKEN_DOWN_RUNG] : []); },
+        // A copy that failed after it was grabbed was found, not missing: when nothing else is left the answer says the copies are broken
+        // (13 Dec 2026, The Terror), unless the retry's own search already proved a takedown or every indexer down
+        onGiveUp: (t, why) => {
+          const prev = this.notFound.get(t.key);
+          if (why === 'exhausted') { if (!prev) this.notFound.note(t.key, [TAKEN_DOWN_RUNG]); return; }
+          if (prev?.rungs.some((r) => r === TAKEN_DOWN_RUNG || r === 'indexers-down')) return;
+          this.notFound.note(t.key, [...new Set([...(prev?.rungs ?? []), COPIES_BROKEN_RUNG])]);
+        },
         log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})) });
     }
     {
