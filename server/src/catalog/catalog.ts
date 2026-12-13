@@ -5,6 +5,7 @@ import type { TrackEdit } from '../playback/fmp4';
 import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit } from '../../../shared/catalog/related';
 import { candKey, ledgerSeeds, pickSeeds, rankPicks, type TasteSeed } from '../../../shared/catalog/picks';
 import { BRANDS } from '../../../shared/catalog/brands';
+import { rowCountVia, TileKeeper } from './tile-keeper';
 import { dayKey, localDay, seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
 import { createHash, randomBytes } from 'node:crypto';
@@ -1365,6 +1366,27 @@ export class LiveCatalog {
     const defs = seasonalNow(date ?? new Date(), { kids: s.profile.isKids });
     const res = await Promise.all(defs.map((d) => this.collectionRow(s, d.id, { limit: 20, date, budgetMs: COLLECTION_PAGE_BUDGET_MS }).then((r) => ({ n: r.row?.items.length ?? 0, partial: r.partial }), () => ({ n: 0, partial: true }))));
     return classifySeasonal(defs.map((d) => d.id), res);
+  }
+
+  /** tiles change on their own, once a day, only on evidence that holds over several days (catalog/tile-keeper.ts) */
+  private keeper: TileKeeper | null = null;
+  tiles(): TileKeeper {
+    if (!this.keeper) {
+      this.keeper = new TileKeeper({
+        store: this.state,
+        audit: this.state.audit,
+        tmdb: () => this.sharedTmdb,
+        region: this.cfg.catalog.region,
+        rowCount: rowCountVia((id) => this.collections ? this.collections.row(id, { limit: 20 }) : Promise.reject(new Error('no collections'))),
+        services: async () => {
+          if (!this.merged) return null;
+          const m = await this.merged.providers();
+          return new Set((Object.entries(m) as [ServiceId, number[] | undefined][]).filter(([, v]) => v?.length).map(([k]) => k));
+        },
+        companyId: (name) => this.collections?.backend.company?.(name) ?? Promise.resolve(null),
+      });
+    }
+    return this.keeper;
   }
 
   /** build today's in-season collection rows (adults and each kids ceiling) ahead of the first visit: the season tiles and lanes are then a cache hit */

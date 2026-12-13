@@ -6,6 +6,7 @@ import { fuse, type Candidate, type MediaKind, type SourceList } from './merge';
 import { kidsCertOk, limiter, type CatalogBackend, type DiscoverQuery, type PageRow } from './plan';
 import { FLOORS, WEIGHTS } from './services';
 import { certLevel } from '../filters';
+import { companiesOf } from './owners';
 import { collectionById, collectionRowId, inWindow, kindsOf, localDay, type CollectionDef, type KindQuery, type Seed, type TitleRef } from './collections';
 
 export interface SeedResult<D> {
@@ -26,7 +27,16 @@ export interface CollectionBackend<D = unknown> extends CatalogBackend<D> {
   titles?(list: readonly TitleRef[]): Promise<Candidate<D>[]>;
   /** a hand-curated list for this collection (the demo snapshot); null = build it from the recipe */
   curated?(id: string, kind?: MediaKind): Promise<Candidate<D>[] | null>;
+  /**
+   * discover takes several companies at once (OR) and filters SERIES by production company too: TMDB's own discover does,
+   * Seerr's does not (one `studio` per call, films only). Without it a studio row is films only, one list per company.
+   */
+  orCompanies?(): boolean;
 }
+
+/** a studio row from the ownership catalog lists everything with a few votes (sorted by popularity, so the best known lead);
+ * the old 1,000-vote floors left most of a big studio's films and every one of its series off its page */
+export const STUDIO_FLOORS = { movie: FLOORS.newMovie, tv: FLOORS.newTv } as const;
 
 export interface CollectionPlanOptions {
   now: Date;
@@ -92,7 +102,8 @@ export class CollectionLookupError extends Error {
 /** resolve `a|b` alias entries: the first alias that resolves, per entry. An entry none of whose aliases could even be asked throws. */
 async function resolveAll(entries: string[] | undefined, fn: ((n: string) => Promise<number | null>) | undefined): Promise<number[] | null> {
   if (!entries?.length) return [];
-  if (!fn) return null;
+  // TMDB ids ("#4242") need no lookup; a name does
+  if (!fn && !entries.every((e) => /^#\d+$/.test(e.split('|')[0]!.trim()))) return null;
   const ids: number[] = [];
   for (const e of entries) {
     let failed = 0;
@@ -105,7 +116,7 @@ async function resolveAll(entries: string[] | undefined, fn: ((n: string) => Pro
         found = true;
         break;
       }
-      const id = await fn(alias.trim()).catch(() => {
+      const id = await fn!(alias.trim()).catch(() => {
         failed++;
         return null;
       });
@@ -158,6 +169,10 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
   const kinds = kindsOf(def).filter((k) => !o.kind || k === o.kind);
   if (!kinds.length) return null;
   const s = def.source;
+  // a studio's companies on the day the row is built: its own and everything it owns then (shared/catalog/owners.ts)
+  const companyRefs = s.owner ? companiesOf(s.owner, o.now) : s.companies;
+  const orCompanies = !!b.orCompanies?.();
+  const floors = { movie: s.votes?.movie ?? (s.owner ? STUDIO_FLOORS.movie : FLOORS.movie), tv: s.votes?.tv ?? (s.owner ? STUDIO_FLOORS.tv : FLOORS.tv) };
   const lim = limiter(o.concurrency ?? 4);
   const certOk = kidsCertOk(o);
   const today = iso(o.now);
@@ -168,15 +183,15 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
   if (curated) {
     lists.push({ source: `curated:${def.id}`, weight: WEIGHTS.category, items: curated.filter((c) => kinds.includes(c.kind) && certOk(c)) });
   } else {
-    const [kw, xkw, companies] = await Promise.all([resolveAll(s.keywords, b.keyword?.bind(b)), resolveAll(s.excludeKeywords, b.keyword?.bind(b)), resolveAll(s.companies, b.company?.bind(b))]);
+    const [kw, xkw, companies] = await Promise.all([resolveAll(s.keywords, b.keyword?.bind(b)), resolveAll(s.excludeKeywords, b.keyword?.bind(b)), resolveAll(companyRefs, b.company?.bind(b))]);
     // a recipe whose keywords / companies can't be resolved is hidden, never shown as a plain genre list
     if (kw === null || companies === null || (s.keywords?.length && !kw.length)) return null;
-    let networks: number[] = [];
+    let networks: number[] = [...(s.networks ?? [])];
     let partsFound = false;
     if (s.seeds?.length) {
       if (!b.seed) return null;
       const res = await Promise.all(s.seeds.map((x) => b.seed!(x).catch(() => null)));
-      networks = [...new Set(res.flatMap((r) => r?.networks ?? (typeof r?.network === 'number' ? [r.network] : [])))];
+      networks = [...new Set([...networks, ...res.flatMap((r) => r?.networks ?? (typeof r?.network === 'number' ? [r.network] : []))])];
       res.forEach((r, i) => {
         if (!r?.parts?.length || !kinds.includes('movie')) return;
         partsFound = true;
@@ -198,9 +213,10 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
       if (kind === 'tv' && s.seeds?.some((x) => x.take === 'network') && !networks.length) continue;
       // Seerr's discover filters series by NETWORK only (a production company applies to films): a studio recipe's series query would be
       // plain popular TV (Love Boat on the National Geographic page). Series come in through a network seed or not at all.
-      if (kind === 'tv' && s.companies?.length && !networks.length && !kw.length) continue;
+      // TMDB's own discover does filter series by company (orCompanies): then a studio's series come in too.
+      if (kind === 'tv' && companyRefs?.length && !networks.length && !kw.length && !orCompanies) continue;
       const kq = (kind === 'movie' ? s.movie : s.tv)!;
-      const floor = kind === 'movie' ? s.votes?.movie ?? FLOORS.movie : s.votes?.tv ?? FLOORS.tv;
+      const floor = kind === 'movie' ? floors.movie : floors.tv;
       const lte = s.released?.lte && s.released.lte < today ? s.released.lte : today;
       const base: DiscoverQuery = {
         kind,
@@ -216,18 +232,20 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
         ...(s.votes?.lte ? { voteCountLte: s.votes.lte } : {}),
         ...(s.released?.gte ? { dateGte: s.released.gte } : {}),
         dateLte: lte,
+        ...(s.providers?.length ? { providers: s.providers } : {}),
         ...(o.kids ? { certLte: kidsCeiling(kind, o.kidsMaxCert) } : {}),
       };
       let variants: DiscoverQuery[] = [base];
-      if (kind === 'movie' && s.companies?.length) {
-        if (!companies.length) continue;
-        variants = companies.map((company) => ({ ...base, company }));
-      }
       if (kind === 'tv' && networks.length) variants = variants.flatMap((v) => networks.map((network) => ({ ...v, network })));
+      else if (companyRefs?.length && (kind === 'movie' || orCompanies)) {
+        if (!companies.length) continue;
+        // one query for every company (TMDB ORs them: one popularity order for the whole studio), or one per company (Seerr)
+        variants = orCompanies ? [{ ...base, companies: [...companies].sort((x, y) => x - y) }] : companies.map((company) => ({ ...base, company }));
+      }
       if (s.languages?.length) variants = variants.flatMap((v) => s.languages!.map((language) => ({ ...v, language })));
       for (const v of variants) for (let p = 1; p <= pages; p++) queries.push({ ...v, page: p });
       // a studio's page also carries what it has coming (no votes yet, so no floor): shown with its date, ranked after what is out
-      if (kind === 'movie' && def.group === 'studios' && s.companies?.length && !s.released?.lte) {
+      if (kind === 'movie' && def.group === 'studios' && companyRefs?.length && !s.released?.lte) {
         const tomorrow = iso(new Date(o.now.getTime() + 86_400_000));
         const horizon = iso(new Date(o.now.getTime() + 548 * 86_400_000));
         for (const v of variants) queries.push({ ...v, voteCountGte: 0, dateGte: tomorrow, dateLte: horizon, sortBy: 'popularity.desc', page: 1 });
@@ -239,7 +257,7 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
     if (queries.length && discoverFailed === queries.length && !lists.some((l) => l.items.length)) throw new CollectionLookupError('discover');
     got.forEach((items, i) => {
       const q = queries[i];
-      if (items.length) lists.push({ source: `d:${q.kind}:${q.company ?? q.network ?? ''}:${q.language ?? ''}:${q.page}`, weight: WEIGHTS.category, items });
+      if (items.length) lists.push({ source: `d:${q.kind}:${q.company ?? q.companies?.join('|') ?? q.network ?? ''}:${q.language ?? ''}:${q.page}`, weight: WEIGHTS.category, items });
     });
     // A rule discover can't express (Seerr has no "without genre": Japanese Live Action drops the anime that fills TMDB's Japanese list) is applied
     // here, after the fetch, so a full list can come back with a handful of survivors. Such a list is read further, page by page, until the row is
@@ -259,7 +277,7 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
         const res = await Promise.all(more.map((q) => lim(() => b.discover(q)).catch(() => [] as Candidate<D>[])));
         res.forEach((items, i) => {
           const q = more[i]!;
-          if (items.length) lists.push({ source: `d:${q.kind}:${q.company ?? q.network ?? ''}:${q.language ?? ''}:${q.page}`, weight: WEIGHTS.category, items });
+          if (items.length) lists.push({ source: `d:${q.kind}:${q.company ?? q.companies?.join('|') ?? q.network ?? ''}:${q.language ?? ''}:${q.page}`, weight: WEIGHTS.category, items });
         });
         last = more.map((q, i) => ({ q, n: res[i]!.length }));
         if (survivors() === before) break; // a page that adds nothing new: TMDB has run out of matching titles
@@ -270,7 +288,6 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
   // non-Christmas romances under "Festive Romance"; a row with fewer than 4 real matches is hidden instead.
   if (!lists.some((l) => l.items.length)) return null;
   const limit = o.limit ?? 20;
-  const floors = { movie: s.votes?.movie ?? FLOORS.movie, tv: s.votes?.tv ?? FLOORS.tv };
   let items = fuse(lists, { now: o.now, floors, languages: s.languages?.length ? s.languages : ['en'], filter: (c) => kinds.includes(c.kind) && fitsRecipe(def, c), limit: Math.max(limit, 40), maxPerCollection: s.order === 'release' || s.titles || def.group === 'studios' || limit > 100 ? 99 : 2 });
   if (s.order === 'release') items = items.slice().sort((a, b2) => (a.date ?? '9999') < (b2.date ?? '9999') ? -1 : (a.date ?? '9999') > (b2.date ?? '9999') ? 1 : 0);
   else if (s.titles && !curated) {

@@ -17,6 +17,8 @@ export interface DiscoverQuery {
   // ---- collections (shared/catalog/collections.ts) ----
   /** TMDB company id (films; Seerr's `studio` takes one) */
   company?: number;
+  /** several TMDB company ids, OR-ed (TMDB's own discover: films and series; never sent to Seerr) */
+  companies?: number[];
   /** TMDB network id (series) */
   network?: number;
   excludeKeywords?: string;
