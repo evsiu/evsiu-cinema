@@ -108,7 +108,7 @@ export class World {
     let xml = built.xml;
     if (spec.declaredParts) xml = xml.replace(/\(1\/\d+\)/, `(1/${spec.declaredParts})`);
     if (!spec.allDead) this.nntp.publish(built, spec.killed ?? (() => false));
-    const rel: Release = { title: spec.title, guid, indexerId: spec.indexerId ?? 1, spec, built, xml, dl: `http://prowlarr:9696/1/download?apikey=INDEXER-LEAK&link=${id}&file=x` };
+    const rel: Release = { title: spec.title, guid, indexerId: spec.indexerId ?? 1, spec, built, xml, dl: `http://prowlarr:9696/${spec.indexerId ?? 1}/download?apikey=INDEXER-LEAK&link=${id}&file=x` };
     this.releases.set(guid, rel);
     if (!spec.nameOnly) {
       const l = this.lists.get(itemId) ?? [];

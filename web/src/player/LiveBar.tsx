@@ -1,4 +1,4 @@
-// Live channel playback: the channel banner (number, name, now / next with progress), Start over (when a recording of
+// Live channel playback: the channel banner (number, name, now / next; no progress bar, it is live), Start over (when a recording of
 // the current programme exists), Record, and channel up / down (Tizen ChannelUp/Down, PageUp/PageDown, +/−).
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -35,16 +35,10 @@ export function isChannelKey(e: KeyboardEvent): -1 | 1 | 0 {
 export function LiveBar({ live, onZap, inline = false }: { live: LiveInfo; onZap: (dir: -1 | 1) => void; inline?: boolean }) {
   const { source, toast, bump } = useApp();
   const nav = useNavigate();
-  const [now, setNow] = useState(Date.now());
   const [recording, setRecording] = useState(!!live.now?.timerId);
   const [timerId, setTimerId] = useState<string | undefined>(live.now?.timerId);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 15_000);
-    return () => clearInterval(t);
-  }, []);
   const p = live.now;
-  const pct = p ? Math.min(1, Math.max(0, (now - Date.parse(p.start)) / (Date.parse(p.end) - Date.parse(p.start)))) : 0;
   return (
     <div className={inline ? 'live-bar live-inline' : 'live-bar glass glass-dark'} data-testid="live-bar">
       <div className="live-chan">
@@ -65,9 +59,6 @@ export function LiveBar({ live, onZap, inline = false }: { live: LiveInfo; onZap
           </span>
           <span className="live-time mono">
             {hhmm(p.start)} – {hhmm(p.end)}
-          </span>
-          <span className="live-progress" aria-hidden="true">
-            <span style={{ transform: `scaleX(${pct})` }} />
           </span>
         </div>
       )}
