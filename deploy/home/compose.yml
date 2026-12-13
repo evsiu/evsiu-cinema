@@ -52,7 +52,9 @@ services:
   # Usenet → files you can stream (SABnzbd API for Radarr/Sonarr, WebDAV for rclone)
   altmount:
     <<: *base
-    image: ${ALTMOUNT_IMAGE:-ghcr.io/javi11/altmount}:${ALTMOUNT_TAG:?run ./install.sh}
+    # pulled with the GitHub key when it can be, else built here from deploy/altmount (compose's default for image + build)
+    image: ${ALTMOUNT_IMAGE:-ghcr.io/evsiu/evsiu-cinema-altmount}:${ALTMOUNT_TAG:?run ./install.sh}
+    build: { context: ../altmount, args: { VERSION: "${ALTMOUNT_TAG}" } }
     container_name: altmount
     environment:
       PUID: ${PUID:-1000}

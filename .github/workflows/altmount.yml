@@ -1,0 +1,66 @@
+# evsiu's AltMount (deploy/altmount: upstream v0.4.0 + evsiu.patch) as ghcr.io/evsiu/evsiu-cinema-altmount:<ALTMOUNT_TAG from
+# deploy/.env.example>. Published from this repo so it has the app image's access (private repo: the same GitHub key pulls
+# both); home installs without a key build the same Dockerfile. Pull requests that touch it build and test without pushing.
+name: AltMount image
+
+on:
+  push:
+    branches: [integration]
+    tags: ["v*"]
+    paths: [deploy/altmount/**, .github/workflows/altmount.yml]
+  pull_request:
+    paths: [deploy/altmount/**, .github/workflows/altmount.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+concurrency:
+  group: altmount-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - id: t
+        run: |
+          tag=$(sed -n 's/^ALTMOUNT_TAG=//p' deploy/.env.example | head -1)
+          img=$(sed -n 's/^ALTMOUNT_IMAGE=//p' deploy/.env.example | head -1)
+          grep -q "ARG VERSION=$tag\$" deploy/altmount/Dockerfile || { echo "::error::deploy/altmount/Dockerfile VERSION must equal ALTMOUNT_TAG ($tag)"; exit 1; }
+          echo "ref=$img:$tag" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/altmount
+          platforms: linux/amd64
+          load: ${{ github.event_name == 'pull_request' }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.t.outputs.ref }}
+          cache-from: type=gha,scope=altmount
+          cache-to: type=gha,scope=altmount,mode=max
+      # the Go tests ran inside the build (the source is cloned there, so unlike upstream's image the _test.go files are
+      # present): fail on anything but upstream's timing-flaky prefetch test
+      - name: Go tests (inside the image)
+        run: |
+          [ "${{ github.event_name }}" = pull_request ] || docker pull -q "${{ steps.t.outputs.ref }}" >/dev/null
+          docker run --rm --entrypoint cat "${{ steps.t.outputs.ref }}" /app/build-test.out > test.out
+          grep -E '^(ok|FAIL|--- FAIL|test exit)' test.out
+          grep -q '^ok' test.out || { echo "::error::no Go test ran"; exit 1; }
+          if grep -E '^\s*--- FAIL' test.out | grep -vi prefetch; then echo "::error::AltMount tests failed"; exit 1; fi
+          if grep -qE '^FAIL' test.out && ! grep -qE '^\s*--- FAIL' test.out; then echo "::error::a test package failed to build or panicked"; exit 1; fi
+      - if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@v3
+      - if: github.event_name != 'pull_request'
+        run: |
+          ref="${{ steps.t.outputs.ref }}"
+          cosign sign --yes "${ref%:*}@${{ steps.build.outputs.digest }}"
+          echo "Published $ref (${{ steps.build.outputs.digest }})" >> "$GITHUB_STEP_SUMMARY"

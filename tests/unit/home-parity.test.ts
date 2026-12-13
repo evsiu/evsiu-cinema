@@ -33,3 +33,17 @@ describe('home install: the faster-start ffmpeg wrapper', () => {
     accessSync(resolve(__dirname, '../../deploy/truenas/jellyfin-ffmpeg/ffmpeg'), constants.X_OK);
   });
 });
+
+describe("home install: evsiu's AltMount build", () => {
+  const env = readFileSync(resolve(__dirname, '../../deploy/.env.example'), 'utf8');
+  const docker = readFileSync(resolve(__dirname, '../../deploy/altmount/Dockerfile'), 'utf8');
+  it('installs and updates take the fixed build (pulled with the key, else built from deploy/altmount)', () => {
+    expect(env).toMatch(/^ALTMOUNT_IMAGE=ghcr\.io\/evsiu\/evsiu-cinema-altmount$/m);
+    expect(compose).toMatch(/build: \{ context: \.\.\/altmount, args: \{ VERSION: "\$\{ALTMOUNT_TAG\}" \} \}/);
+    accessSync(resolve(__dirname, '../../deploy/altmount/evsiu.patch'), constants.R_OK);
+  });
+  it('the Dockerfile version is the tag installs ask for', () => {
+    const tag = /^ALTMOUNT_TAG=(\S+)$/m.exec(env)![1];
+    expect(docker).toContain(`ARG VERSION=${tag}`);
+  });
+});

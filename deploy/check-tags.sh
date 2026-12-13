@@ -27,7 +27,6 @@ images=(
   "qmcgaw/gluetun:$(val GLUETUN_TAG)"
   "lscr.io/linuxserver/qbittorrent:$(val QBITTORRENT_TAG)"
   "$(vald NZBDAV_IMAGE nzbdav/nzbdav):$(val NZBDAV_TAG)"          # also ghcr.io/nzbdav-dev/nzbdav (same release job)
-  "$(vald ALTMOUNT_IMAGE ghcr.io/javi11/altmount):$(val ALTMOUNT_TAG)"   # fallbacks: ghcr.io/kipsilabs/altmount, laris11/altmount
   "rclone/rclone:$(val RCLONE_TAG)"
   "jellyfin/jellyfin:$(val JELLYFIN_TAG)"
   "ghcr.io/seerr-team/seerr:$(val SEERR_TAG)"
@@ -48,6 +47,10 @@ images=(
 )
 # the app image CI publishes (private: needs `docker login ghcr.io` first, RUNBOOK §5)
 [ "$SKIP_APP" = 1 ] || images+=("$(vald EVSIU_IMAGE ghcr.io/evsiu/evsiu-cinema:main)")
+# AltMount: evsiu's build is published by this repo's CI next to the app (private like it: deploy/altmount, built there and
+# on any install without a key), so it is checked with the app; an upstream image named in .env is always checked
+am="$(vald ALTMOUNT_IMAGE ghcr.io/evsiu/evsiu-cinema-altmount):$(val ALTMOUNT_TAG)"
+case $am in ghcr.io/evsiu/*) [ "$SKIP_APP" = 1 ] || images+=("$am") ;; *) images+=("$am") ;; esac
 missing=0
 for img in "${images[@]}"; do
   if [ "$DRY_RUN" = 1 ]; then echo "    $img"; continue; fi
