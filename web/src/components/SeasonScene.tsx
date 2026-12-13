@@ -1,6 +1,7 @@
 // Fun, flat, cartoon-style scenes for the season tile (Halloween pumpkins and bats, a Christmas tree under snow, a
 // summer beach …). Drawn in SVG: nothing to download, nothing stored, crisp at any size. One scene per theme; the
 // tile puts its frosted label plate over the lower part, so the busy parts of every scene sit up and to the sides.
+import { useId } from 'react';
 import type { SeasonTheme } from '../../../shared/catalog/collections';
 
 const Stars = ({ pts, fill = '#fff' }: { pts: [number, number, number][]; fill?: string }) => (
@@ -19,12 +20,12 @@ const Bat = ({ x, y, s = 1 }: { x: number; y: number; s?: number }) => (
   <path transform={`translate(${x} ${y}) scale(${s})`} d="M0 0C-4-6-10-6-16-2-13-2-11 0-10 3-7 1-4 2-2 5L0 3 2 5C4 2 7 1 10 3 11 0 13-2 16-2 10-6 4-6 0 0Z" fill="#14081f" />
 );
 
-function Scene({ theme }: { theme: SeasonTheme }) {
+function Scene({ theme, g }: { theme: SeasonTheme; g: string }) {
   switch (theme) {
     case 'halloween':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-halloween)" />
+          <rect width="320" height="180" fill={g} />
           <circle cx="238" cy="58" r="34" fill="#ffe9a8" />
           <circle cx="228" cy="50" r="6" fill="#f3d37a" opacity="0.7" />
           <circle cx="248" cy="68" r="4" fill="#f3d37a" opacity="0.7" />
@@ -51,7 +52,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'harvest':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-harvest)" />
+          <rect width="320" height="180" fill={g} />
           <circle cx="250" cy="72" r="30" fill="#ffd27a" opacity="0.9" />
           <path d="M0 140C70 118 130 130 200 124S290 120 320 134V180H0Z" fill="#7a3a12" />
           <path d="M0 158C80 144 140 152 220 146S300 146 320 152V180H0Z" fill="#4f2308" />
@@ -73,7 +74,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'autumn':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-autumn)" />
+          <rect width="320" height="180" fill={g} />
           <circle cx="262" cy="44" r="22" fill="#ffe2a0" opacity="0.85" />
           <path d="M0 150C80 132 150 146 230 138S300 136 320 144V180H0Z" fill="#6b3416" />
           <path d="M0 168C90 156 160 166 240 160S300 160 320 164V180H0Z" fill="#43200c" />
@@ -89,7 +90,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'blossom':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-blossom)" />
+          <rect width="320" height="180" fill={g} />
           <path d="M-10 60C60 70 120 40 210 52S300 40 330 30" stroke="#6a4a3a" strokeWidth="6" fill="none" strokeLinecap="round" />
           <path d="M120 56l-4-26M180 50l6-24M240 48l-2-20" stroke="#6a4a3a" strokeWidth="3" fill="none" strokeLinecap="round" />
           {[[116, 28], [186, 24], [238, 26], [60, 66], [150, 52], [284, 36], [210, 56]].map(([x, y], i) => (
@@ -108,7 +109,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'ocean':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-ocean)" />
+          <rect width="320" height="180" fill={g} />
           <circle cx="258" cy="40" r="20" fill="#ffe9a8" opacity="0.9" />
           <path d="M0 100C40 92 80 108 120 100S200 92 240 100S300 108 320 100V180H0Z" fill="#12608c" />
           <path d="M150 100c8-24 22-34 34-36-4 12-2 24 4 36Z" fill="#33485a" />
@@ -120,7 +121,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'christmas':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-christmas)" />
+          <rect width="320" height="180" fill={g} />
           <Stars pts={[[28, 22, 4], [90, 40, 3], [150, 16, 5], [290, 28, 4], [248, 66, 3]]} />
           <path d="M0 150C70 134 130 146 200 138S290 134 320 144V180H0Z" fill="#f4f8ff" />
           <path d="M0 166C90 154 150 164 230 158S300 158 320 162V180H0Z" fill="#dfe9fa" />
@@ -142,7 +143,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'newyear':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-newyear)" />
+          <rect width="320" height="180" fill={g} />
           {[[80, 60, '#ffd34d'], [170, 38, '#ff6bb5'], [250, 70, '#5bd1ff'], [40, 120, '#9bff8a']].map(([x, y, c], i) => (
             <g key={i} stroke={c as string} strokeWidth="2.5" strokeLinecap="round">
               {Array.from({ length: 12 }, (_, k) => {
@@ -165,7 +166,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'valentine':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-valentine)" />
+          <rect width="320" height="180" fill={g} />
           <Heart x={70} y={60} s={5} fill="#ff5c8a" />
           <Heart x={150} y={40} s={3.4} fill="#ffb3c8" />
           <Heart x={240} y={64} s={6.4} fill="#e8265a" />
@@ -181,7 +182,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'heritage':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-heritage)" />
+          <rect width="320" height="180" fill={g} />
           <g opacity="0.35" stroke="#ffd34d" strokeWidth="3">
             {Array.from({ length: 14 }, (_, k) => {
               const a = Math.PI + (k / 13) * Math.PI;
@@ -198,7 +199,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'awards':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-awards)" />
+          <rect width="320" height="180" fill={g} />
           <path d="M60 180L100 0H130L110 180Z" fill="#ffe9a8" opacity="0.16" />
           <path d="M260 180L220 0H190L210 180Z" fill="#ffe9a8" opacity="0.16" />
           <path d="M160 180L140 0H180Z" fill="#fff" opacity="0.1" />
@@ -214,7 +215,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'spring':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-spring)" />
+          <rect width="320" height="180" fill={g} />
           <circle cx="262" cy="46" r="26" fill="#fff6b0" />
           <path d="M0 148C80 128 150 142 230 134S300 130 320 140V180H0Z" fill="#7bd36a" />
           <path d="M0 166C90 154 160 164 240 158S300 158 320 162V180H0Z" fill="#4fb04a" />
@@ -235,7 +236,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'pride':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-pride)" />
+          <rect width="320" height="180" fill={g} />
           {['#e8265a', '#ff8a1c', '#ffd34d', '#2fbf6a', '#2a8bff', '#8a4dff'].map((c, i) => (
             <path key={c} d={`M${-10 + i * 12} 160A${170 - i * 12} ${170 - i * 12} 0 0 1 ${330 - i * 12} 160`} stroke={c} strokeWidth="12" fill="none" />
           ))}
@@ -247,7 +248,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'summer':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-summer)" />
+          <rect width="320" height="180" fill={g} />
           <circle cx="258" cy="48" r="28" fill="#ffe14d" />
           <g stroke="#ffe14d" strokeWidth="4" strokeLinecap="round">{Array.from({ length: 10 }, (_, k) => {
             const a = (k / 10) * Math.PI * 2;
@@ -268,7 +269,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'patriotic':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-patriotic)" />
+          <rect width="320" height="180" fill={g} />
           <g stroke="#fff" strokeWidth="3" strokeLinecap="round" opacity="0.95">
             <path d="M70 60l0-26M70 60l-18-18M70 60l18-18M70 60l-26 0M70 60l26 0M70 60l-18 18M70 60l18 18" />
             <path d="M250 50l0-20M250 50l-14-14M250 50l14-14M250 50l-20 0M250 50l20 0M250 50l-14 14M250 50l14 14" stroke="#ffd34d" />
@@ -281,7 +282,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'lunar':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-lunar)" />
+          <rect width="320" height="180" fill={g} />
           {[[62, 52], [150, 34], [248, 56]].map(([x, y], i) => (
             <g key={i}>
               <path d={`M${x} ${y - 30}v14`} stroke="#ffd34d" strokeWidth="2" />
@@ -296,7 +297,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'lights':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-lights)" />
+          <rect width="320" height="180" fill={g} />
           <Stars pts={[[40, 34, 6], [280, 40, 7], [160, 22, 5], [90, 80, 4], [236, 88, 4]]} fill="#ffe9a8" />
           {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => {
             const x = 56 + i * 26;
@@ -314,7 +315,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'diya':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-diya)" />
+          <rect width="320" height="180" fill={g} />
           <Stars pts={[[40, 30, 5], [280, 38, 6], [160, 20, 4], [96, 62, 3], [232, 70, 4]]} fill="#ffd9a0" />
           <g fill="none" stroke="#ffd9a0" strokeWidth="1.6" opacity="0.28"><circle cx="160" cy="150" r="46" /><circle cx="160" cy="150" r="32" /><circle cx="160" cy="150" r="18" /><path d="M160 104v92M114 150h92M127 117l66 66M193 117l-66 66" /></g>
           {[0, 1, 2, 3, 4].map((i) => {
@@ -331,7 +332,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'seder':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-seder)" />
+          <rect width="320" height="180" fill={g} />
           <Stars pts={[[40, 34, 5], [282, 40, 5], [160, 24, 4]]} fill="#f4e7c8" />
           <g transform="translate(0 -24)">
           <ellipse cx="160" cy="112" rx="104" ry="34" fill="#e8dcc0" /><ellipse cx="160" cy="112" rx="88" ry="26" fill="none" stroke="#b79b5a" strokeWidth="2" />
@@ -345,7 +346,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'crescent':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-crescent)" />
+          <rect width="320" height="180" fill={g} />
           <circle cx="232" cy="64" r="36" fill="#f6e3a4" /><circle cx="248" cy="56" r="32" fill="#14305a" />
           <Stars pts={[[270, 104, 8], [60, 40, 5], [130, 76, 4], [180, 30, 5], [30, 100, 4]]} fill="#f6e3a4" />
           <g transform="translate(86 96)"><path d="M0 -6v-10" stroke="#f6e3a4" strokeWidth="3" /><path d="M-14 0q14-22 28 0v30h-28Z" fill="#e8b84a" stroke="#f6e3a4" strokeWidth="2" /><path d="M-8 6v22M0 4v26M8 6v22" stroke="#7a4a10" strokeWidth="2" /></g>
@@ -355,7 +356,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'sports':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-sports)" />
+          <rect width="320" height="180" fill={g} />
           <g stroke="#fff" strokeWidth="2" opacity="0.7"><path d="M0 120L320 120" /><path d="M160 120L160 180" /><ellipse cx="160" cy="150" rx="46" ry="14" fill="none" /></g>
           <g fill="#e9eef7"><rect x="34" y="34" width="6" height="86" /><rect x="280" y="34" width="6" height="86" /><rect x="24" y="22" width="26" height="14" rx="2" /><rect x="270" y="22" width="26" height="14" rx="2" /></g>
           <g fill="#fff6c8" opacity="0.9"><circle cx="30" cy="29" r="2.5" /><circle cx="37" cy="29" r="2.5" /><circle cx="44" cy="29" r="2.5" /><circle cx="276" cy="29" r="2.5" /><circle cx="283" cy="29" r="2.5" /><circle cx="290" cy="29" r="2.5" /></g>
@@ -365,7 +366,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'winter':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-winter)" />
+          <rect width="320" height="180" fill={g} />
           <g stroke="#fff" strokeWidth="2" strokeLinecap="round" opacity="0.95">
             {[[50, 40, 9], [150, 28, 7], [250, 52, 10], [100, 86, 6], [290, 100, 7]].map(([x, y, r], i) => (
               <path key={i} d={`M${x - r} ${y}h${r * 2}M${x} ${y - r}v${r * 2}M${x - r * 0.7} ${y - r * 0.7}l${r * 1.4} ${r * 1.4}M${x + r * 0.7} ${y - r * 0.7}l${-r * 1.4} ${r * 1.4}`} />
@@ -382,7 +383,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
       // Stay Home: the couch, a lit screen, a blanket and popcorn; a price tag crossed out in the corner (the crowds are elsewhere)
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-blackfriday)" />
+          <rect width="320" height="180" fill={g} />
           <Stars pts={[[34, 28, 4], [92, 18, 3], [262, 24, 4], [298, 60, 3]]} fill="#ffd9a0" />
           <rect x="96" y="30" width="128" height="74" rx="6" fill="#0c0b12" stroke="#5b4a63" strokeWidth="3" />
           <rect x="104" y="38" width="112" height="58" rx="3" fill="#ffb066" opacity="0.9" />
@@ -400,7 +401,7 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'family':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-family)" />
+          <rect width="320" height="180" fill={g} />
           <Heart x={60} y={50} s={3.2} fill="#ffe3ea" o={0.9} /><Heart x={260} y={40} s={2.4} fill="#fff" o={0.8} /><Heart x={230} y={96} s={1.6} fill="#ffe3ea" o={0.7} /><Heart x={100} y={100} s={1.4} fill="#fff" o={0.7} />
           <g transform="translate(160 96)">
             <circle cx="-28" cy="-8" r="13" fill="#7a4a2a" /><path d="M-48 40q4-34 20-34t20 34Z" fill="#f08a8a" />
@@ -412,17 +413,97 @@ function Scene({ theme }: { theme: SeasonTheme }) {
     case 'earth':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-earth)" />
+          <rect width="320" height="180" fill={g} />
           <circle cx="224" cy="78" r="48" fill="#2a8fd0" /><path d="M200 52q14-6 22 4t-6 18-20 4-8-14ZM232 84q16-4 22 8t-10 22-18-6Z" fill="#4fae5a" />
           <path d="M60 140c0-30 22-48 50-50-2 30-22 52-50 50Z" fill="#3aa84a" /><path d="M60 140c14-20 28-34 50-50" stroke="#1f6b2e" strokeWidth="2" fill="none" />
           <path d="M20 160q60-26 120-8t110 0 70-6v34H20Z" fill="#2f7a3a" opacity="0.8" />
           <Stars pts={[[40, 40, 4], [160, 26, 3], [290, 150, 3]]} fill="#fff" />
         </>
       );
+    case 'muertos':
+      // Día de Muertos: papel picado strung across the top, marigolds below (its own scene: not Halloween's pumpkins)
+      return (
+        <>
+          <rect width="320" height="180" fill={g} />
+          <Stars pts={[[24, 70, 3], [300, 84, 3], [160, 76, 2.5]]} fill="#ffd9a0" />
+          <path d="M-4 14Q160 34 324 14" stroke="#f4e6c8" strokeWidth="1.5" fill="none" />
+          {(['#ff5a8a', '#ffb21a', '#5bd1c8', '#b38bd1', '#ff7a3a', '#7fd08a', '#ff5a8a'] as const).map((c, i) => {
+            const x = 8 + i * 44;
+            const y = 14 + Math.sin((i / 6) * Math.PI) * 18;
+            return (
+              <g key={i} transform={`translate(${x} ${y})`}>
+                <path d="M0 0h32v30l-4-4-4 4-4-4-4 4-4-4-4 4-4-4-4 4Z" fill={c} opacity="0.92" />
+                <circle cx="16" cy="12" r="4" fill="#2a0f3a" opacity="0.55" /><path d="M7 8h4M21 8h4M9 20h14" stroke="#2a0f3a" strokeWidth="1.6" opacity="0.5" strokeLinecap="round" />
+              </g>
+            );
+          })}
+          <path d="M0 152C70 140 140 148 210 142S290 140 320 148V180H0Z" fill="#3a1238" />
+          {[[44, 140, 15], [80, 150, 11], [252, 142, 14], [288, 152, 10], [18, 158, 9]].map(([x, y, r], i) => (
+            <g key={i}>
+              {Array.from({ length: 10 }, (_, k) => <circle key={k} cx={x + Math.cos((k / 10) * Math.PI * 2) * r * 0.62} cy={y + Math.sin((k / 10) * Math.PI * 2) * r * 0.62} r={r * 0.42} fill={k % 2 ? '#ff9a1a' : '#ffb21a'} />)}
+              <circle cx={x} cy={y} r={r * 0.32} fill="#e0701a" />
+            </g>
+          ))}
+        </>
+      );
+    case 'shamrock':
+      // St. Patrick's Day: green hills, shamrocks and a rainbow ending in a little pot of gold
+      return (
+        <>
+          <rect width="320" height="180" fill={g} />
+          <g fill="none" strokeWidth="7" opacity="0.85">
+            {['#e8483c', '#f2a22a', '#f4d03f', '#5fb97a', '#4da6d8', '#8a6ad1'].map((c, i) => <path key={c} d={`M${184 + i * 7} 136A${136 - i * 7} ${100 - i * 7} 0 0 1 ${330} ${36 + i * 7}`} stroke={c} />)}
+          </g>
+          <path d="M0 138C70 118 140 132 210 124S290 122 320 130V180H0Z" fill="#3aa84a" />
+          <path d="M0 160C90 146 160 156 240 150S300 150 320 154V180H0Z" fill="#23803a" />
+          <g transform="translate(206 128)"><path d="M-12 0h24l-3 14h-18Z" fill="#1a1a1a" /><ellipse cx="0" cy="0" rx="13" ry="4" fill="#2a2a2a" /><circle cx="-5" cy="-3" r="3.4" fill="#ffd34d" /><circle cx="2" cy="-4" r="3.6" fill="#ffe27a" /><circle cx="7" cy="-2" r="3" fill="#ffd34d" /></g>
+          {[[62, 52, 1.6], [120, 30, 1], [28, 96, 0.9], [292, 26, 0.9]].map(([x, y, s], i) => (
+            <g key={i} transform={`translate(${x} ${y}) scale(${s})`} fill={i % 2 ? '#2f9a4a' : '#3fbf5c'}>
+              {[0, 120, 240].map((a) => <path key={a} transform={`rotate(${a})`} d="M0 0C-12-4-14-18-6-20-2-21 0-17 0-15 0-17 2-21 6-20 14-18 12-4 0 0Z" />)}
+              <path d="M0 0q4 10 10 16" stroke="#23803a" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+            </g>
+          ))}
+        </>
+      );
+    case 'galaxy':
+      // May the 4th: a quiet starfield, a ringed planet and a shooting star (no film's imagery: just space)
+      return (
+        <>
+          <rect width="320" height="180" fill={g} />
+          <Stars pts={[[24, 20, 3], [70, 52, 2], [118, 16, 3.5], [150, 70, 2], [196, 24, 2.5], [300, 120, 3], [40, 120, 2], [276, 18, 2]]} fill="#e6ecff" />
+          {[[90, 34], [176, 48], [230, 96], [12, 70], [310, 60], [130, 104]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="1.2" fill="#fff" opacity="0.8" />)}
+          <ellipse cx="250" cy="62" rx="52" ry="11" fill="none" stroke="#f4d8a8" strokeWidth="3" transform="rotate(-14 250 62)" opacity="0.9" />
+          <circle cx="250" cy="62" r="30" fill="#e8a25a" />
+          <path d="M226 52q24 8 48 0M222 66q28 8 56 0" stroke="#c97a3a" strokeWidth="4" fill="none" opacity="0.7" />
+          <path d="M198 62A52 11 0 0 0 302 62" fill="none" stroke="#f4d8a8" strokeWidth="3" transform="rotate(-14 250 62)" opacity="0.9" />
+          <circle cx="54" cy="34" r="12" fill="#7fb8ff" /><path d="M48 25a12 12 0 0 1 14 18a10 10 0 0 0-14-18Z" fill="#cfe4ff" opacity="0.7" />
+          <path d="M60 92L128 66" stroke="#fff" strokeWidth="2" strokeLinecap="round" opacity="0.85" /><circle cx="128" cy="66" r="2.6" fill="#fff" />
+          <path d="M0 166C80 156 160 164 240 158S300 160 320 162V180H0Z" fill="#0b0a24" />
+        </>
+      );
+    case 'koinobori':
+      // Golden Week (Japan): carp streamers flying from a pole on Children's Day, a blue May sky
+      return (
+        <>
+          <rect width="320" height="180" fill={g} />
+          <ellipse cx="250" cy="40" rx="34" ry="10" fill="#fff" opacity="0.8" /><ellipse cx="276" cy="34" rx="20" ry="9" fill="#fff" opacity="0.8" />
+          <rect x="40" y="10" width="4" height="150" rx="2" fill="#8a5a3a" />
+          <circle cx="42" cy="10" r="5" fill="#ffd34d" />
+          {([[26, '#2a4a8a', 1], [58, '#e0262a', 0.85], [88, '#ff8ab0', 0.72]] as const).map(([y, c, s], i) => (
+            <g key={i} transform={`translate(44 ${y}) scale(${s})`}>
+              <path d="M0 0h120q20 10 0 22l12 10H0Z" fill={c} transform="translate(0 -4)" />
+              <path d="M24 -4q10 14 0 28M48 -4q10 14 0 28M72 -4q10 14 0 28M96 -4q10 14 0 28" stroke="#fff" strokeWidth="2" fill="none" opacity="0.45" />
+              <circle cx="14" cy="9" r="6" fill="#fff" /><circle cx="14" cy="9" r="3" fill="#15121f" />
+            </g>
+          ))}
+          <path d="M0 150C80 134 150 146 230 138S300 136 320 144V180H0Z" fill="#7cc46a" />
+          <path d="M0 168C90 156 160 166 240 160S300 160 320 164V180H0Z" fill="#5aa84f" />
+        </>
+      );
     case 'school':
       return (
         <>
-          <rect width="320" height="180" fill="url(#ss-school)" />
+          <rect width="320" height="180" fill={g} />
           <rect x="8" y="8" width="304" height="164" rx="8" fill="none" stroke="#c99a5a" strokeWidth="6" />
           <g stroke="#f4f4ea" strokeWidth="3" strokeLinecap="round" fill="none" opacity="0.9">
             <path d="M30 40h12l-6 14zM48 40l6 14M54 40h8M70 44q6-6 10 0t10 0" />
@@ -466,20 +547,27 @@ const GRADIENTS: Record<SeasonTheme, [string, string]> = {
   blossom: ['#ffe3ef', '#cdeaff'],
   ocean: ['#0a3a6a', '#2fa8c8'],
   blackfriday: ['#15121f', '#4a2a1a'],
+  muertos: ['#1e0a2e', '#7a1f56'],
+  shamrock: ['#bfe8ff', '#dff5d0'],
+  galaxy: ['#05061a', '#1d1458'],
+  koinobori: ['#6fc0ff', '#d6efff'],
 };
 
 /** the season's scene, sized by its container (slice: it always fills the tile) */
 export function SeasonScene({ theme, className = '', onReady }: { theme: SeasonTheme; className?: string; onReady?: (svg: SVGSVGElement) => void }) {
   const [a, b] = GRADIENTS[theme];
+  // a gradient id of its own per drawing: two tiles of one theme on a page (Cinco de Mayo + AAPI Heritage) shared `ss-heritage`, and a
+  // url(#id) that resolves into a copy that is not rendered (display:none) paints nothing in Chromium and Firefox
+  const id = `ss-${theme}-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   return (
     <svg ref={onReady ? (el) => el && onReady(el) : undefined} className={`season-scene ${className}`} viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
       <defs>
-        <linearGradient id={`ss-${theme}`} x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor={a} />
           <stop offset="1" stopColor={b} />
         </linearGradient>
       </defs>
-      <Scene theme={theme} />
+      <Scene theme={theme} g={`url(#${id})`} />
     </svg>
   );
 }

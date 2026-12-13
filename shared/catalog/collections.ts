@@ -29,7 +29,8 @@ export const GROUPS: { id: CollectionGroup; title: string; blurb: string }[] = [
 /** Decoration themes (row-header ornament + accent colour); see web/src/styles/seasonal.css. */
 export type SeasonTheme =
   | 'halloween' | 'harvest' | 'christmas' | 'newyear' | 'valentine' | 'heritage' | 'awards' | 'spring' | 'pride' | 'summer' | 'school'
-  | 'patriotic' | 'lunar' | 'lights' | 'diya' | 'seder' | 'crescent' | 'sports' | 'winter' | 'family' | 'earth' | 'autumn' | 'blossom' | 'ocean' | 'blackfriday';
+  | 'patriotic' | 'lunar' | 'lights' | 'diya' | 'seder' | 'crescent' | 'sports' | 'winter' | 'family' | 'earth' | 'autumn' | 'blossom' | 'ocean' | 'blackfriday'
+  | 'muertos' | 'shamrock' | 'galaxy' | 'koinobori';
 
 /** One media kind's part of a discover recipe. */
 export interface KindQuery {
@@ -242,7 +243,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M(), titles: T_NEW_YEAR } },
   { id: 'valentines', title: 'Valentine’s Love Stories', subtitle: 'For the two of you', group: 'seasonal', theme: 'valentine', priority: 55, window: { from: '02-01', to: '02-15' },
     source: { movie: M(), titles: T_VALENTINES } },
-  { id: 'black-history', title: 'Black History Month', subtitle: 'Stories of Black history, culture and resistance', group: 'seasonal', theme: 'heritage', window: { from: '02-01', to: '02-29' },
+  { id: 'black-history', title: 'Black History Month', subtitle: 'Stories of Black history, culture and resistance', group: 'seasonal', theme: 'heritage', label: 'Black History Month', window: { from: '02-01', to: '02-29' },
     source: { movie: M(), tv: M(), keywords: ['civil rights movement|civil rights', 'african american history', 'black history'], votes: { movie: 150, tv: 30 } } },
   { id: 'awards-season', title: 'Awards Season: Best Picture Winners', subtitle: 'Every one of them won the Oscar', group: 'seasonal', theme: 'awards', window: { from: '01-20', to: '03-20' },
     source: { movie: M(), titles: BEST_PICTURE } },
@@ -256,7 +257,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M(), tv: M(), keywords: ['summer camp', 'summer|summer vacation', 'beach'], votes: { movie: 200, tv: 40 } } },
   { id: 'back-to-school', title: 'Back to School', subtitle: 'Hallways, lockers and first days', group: 'seasonal', theme: 'school', kids: true, window: { from: '08-10', to: '09-10' },
     source: { movie: M('35|18|10751'), tv: M('35|18|10751'), keywords: ['high school', 'school'], votes: { movie: 300, tv: 60 } } },
-  { id: 'hispanic-heritage', title: 'Hispanic Heritage Month', subtitle: 'Spanish-language cinema and series', group: 'seasonal', theme: 'heritage', window: { from: '09-15', to: '10-15' },
+  { id: 'hispanic-heritage', title: 'Hispanic Heritage Month', subtitle: 'Spanish-language cinema and series', group: 'seasonal', theme: 'heritage', label: 'Hispanic Heritage Month', window: { from: '09-15', to: '10-15' },
     source: { movie: M(), tv: M(), languages: ['es'], votes: { movie: 200, tv: 50 } } },
 
   // ---- the rest of the year (v34): every holiday and season, in the order they should win a crowded week ----
@@ -272,7 +273,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M(), tv: M(), titles: T_ANTI_VALENTINES } },
   { id: 'womens-history', title: 'Women’s History Month', subtitle: 'Trailblazers, suffragists and the women who ran the room', group: 'seasonal', theme: 'heritage', label: 'Women’s History Month', window: { from: '03-01', to: '03-31' },
     source: { movie: M(), tv: M(), keywords: ['feminism|women\'s rights|suffrage|woman director|female protagonist'], votes: { movie: 300, tv: 50 } } },
-  { id: 'st-patricks', title: 'Luck of the Irish', subtitle: 'Ireland on screen — pubs, poets and green hills', group: 'seasonal', theme: 'earth', label: 'St. Patrick’s Day', window: { from: '03-10', to: '03-18' },
+  { id: 'st-patricks', title: 'Luck of the Irish', subtitle: 'Ireland on screen — pubs, poets and green hills', group: 'seasonal', theme: 'shamrock', label: 'St. Patrick’s Day', window: { from: '03-10', to: '03-18' },
     source: { movie: M(), tv: M(), titles: T_ST_PATRICKS } },
   { id: 'march-madness', title: 'March Madness', subtitle: 'Buzzer-beaters, long shots and basketball', group: 'seasonal', theme: 'sports', label: 'March Madness', window: { from: '03-12', to: '04-08' },
     source: { movie: M(), tv: M(), keywords: ['basketball|college basketball'], votes: { movie: 150, tv: 30 } } },
@@ -288,7 +289,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M('99'), tv: M('99'), keywords: ['environment|climate change|nature|ecology'], votes: { movie: 150, tv: 30 } } },
   { id: 'cinco-de-mayo', title: 'Cinco de Mayo', subtitle: 'Mexico on screen — families, food and fiestas', group: 'seasonal', theme: 'heritage', label: 'Cinco de Mayo', window: { from: '05-01', to: '05-06' },
     source: { movie: M(), titles: T_CINCO } },
-  { id: 'may-the-fourth', title: 'May the 4th', subtitle: 'The whole galaxy, in order', group: 'seasonal', theme: 'sports', label: 'May the 4th', window: { from: '05-01', to: '05-05' },
+  { id: 'may-the-fourth', title: 'May the 4th', subtitle: 'The whole galaxy, in order', group: 'seasonal', theme: 'galaxy', label: 'May the 4th', window: { from: '05-01', to: '05-05' },
     source: { movie: M(), seeds: [{ kind: 'movie', title: 'Star Wars', year: 1977, take: 'collection' }], order: 'release' } },
   { id: 'aapi-heritage', title: 'Asian American & Pacific Islander Heritage', subtitle: 'Stories from the AAPI community', group: 'seasonal', theme: 'heritage', label: 'AAPI Heritage Month', window: { from: '05-01', to: '05-31' },
     source: { movie: M(), tv: M(), keywords: ['asian american|chinese american|korean american|japanese american|filipino american|pacific islander'], votes: { movie: 100, tv: 20 } } },
@@ -316,7 +317,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M('10752'), tv: M('10768'), keywords: ['war veteran|veteran|world war ii'], votes: { movie: 800, tv: 100 } } },
   { id: 'native-heritage', title: 'Native American Heritage Month', subtitle: 'Indigenous stories, told by Indigenous voices', group: 'seasonal', theme: 'heritage', label: 'Native American Heritage Month', window: { from: '11-01', to: '11-30' },
     source: { movie: M(), tv: M(), titles: T_NATIVE_HERITAGE } },
-  { id: 'dia-de-muertos', title: 'Día de Muertos', subtitle: 'Remembering the ones we love — marigolds, music and memory', group: 'seasonal', theme: 'halloween', label: 'Día de Muertos', window: { from: '10-28', to: '11-03' },
+  { id: 'dia-de-muertos', title: 'Día de Muertos', subtitle: 'Remembering the ones we love — marigolds, music and memory', group: 'seasonal', theme: 'muertos', label: 'Día de Muertos', window: { from: '10-28', to: '11-03' },
     source: { movie: M(), titles: T_MUERTOS } },
   { id: 'bastille-day', title: 'Bastille Day', subtitle: 'Paris, Provence and everything French', group: 'seasonal', theme: 'patriotic', label: 'Bastille Day', window: { from: '07-09', to: '07-14' },
     source: { movie: M(), tv: M(), titles: T_BASTILLE } },
@@ -326,7 +327,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M(), titles: T_HOLI } },
   { id: 'eid-al-adha', title: 'Eid al-Adha', subtitle: 'Family, faith and generosity', group: 'seasonal', theme: 'crescent', label: 'Eid al-Adha', window: { event: 'eid-al-adha', before: 10, after: 2 },
     source: { movie: M(), tv: M(), titles: T_EID_ADHA } },
-  { id: 'golden-week', title: 'Golden Week', subtitle: 'Japan’s week off — anime, samurai and quiet masterpieces', group: 'seasonal', theme: 'lunar', label: 'Golden Week', window: { from: '04-29', to: '05-05' },
+  { id: 'golden-week', title: 'Golden Week', subtitle: 'Japan’s week off — anime, samurai and quiet masterpieces', group: 'seasonal', theme: 'koinobori', label: 'Golden Week', window: { from: '04-29', to: '05-05' },
     source: { movie: M(), tv: M(), titles: T_GOLDEN_WEEK } },
   { id: 'diwali', title: 'Diwali', subtitle: 'The festival of lights — family, sweets and Bollywood', group: 'seasonal', theme: 'diya', label: 'Diwali', window: { event: 'diwali', before: 7, after: 3 },
     source: { movie: M(), titles: T_DIWALI } },
