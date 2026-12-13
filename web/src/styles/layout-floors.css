@@ -193,6 +193,9 @@ html.layout-tv .time-current { font-size: max(var(--tv-dat), 1em) !important; }
 html.layout-tv .setting .setting-val,
 html.layout-tv .prepare-numbers .prepare-pct,
 html.layout-tv .vp-times > span.time-current { font-size: max(var(--tv-dat), 1em) !important; }
+/* the VPN mark is a word, so it keeps the text floor (the guide gives it the room: it sits on the logo, not beside it) */
+html:not(.layout-tv) .ch-vpn { font-size: max(14px, 0.62rem) !important; }
+html.layout-tv .ch-vpn { font-size: max(var(--tv-lab), 1em) !important; }
 html.layout-tv .badge { height: auto; min-height: 1.5rem; padding-top: 0.1rem; padding-bottom: 0.1rem; }
 
 /* ---- Live guide on a TV: inside the 96 / 54 px safe zone like every other page (it ran edge to edge, its channel column at 14 px) ---- */

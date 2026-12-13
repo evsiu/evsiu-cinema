@@ -148,9 +148,9 @@ html.layout-tv .gpk-ch { font-size: max(var(--tv-lab), 0.92rem) !important; }
 /* re-streams that play only through a VPN (LiveChannel.vpn): a small solid red mark, the page's one status colour, so a channel that needs
    the VPN is plain at a glance (Edison 13 Dec: "should be more obvious like it should be in red"). It sits ON the channel's picture (the
    guide's logo, a Channels tile, a Live now tile), so it never widens the guide's narrow channel column into the programmes. */
-.ch-vpn { display: inline-block; padding: 0.12rem 0.34rem; border-radius: 0.32rem; font-size: 0.62rem; font-weight: 600; letter-spacing: 0.05em; line-height: 1.2; background: #e5332a; color: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); white-space: nowrap; pointer-events: auto; }
+.ch-vpn { display: inline-block; padding: 0.12rem 0.34rem; border-radius: 0.32rem; font-size: 0.62rem; font-weight: 500; letter-spacing: 0.04em; line-height: 1.15; background: #e5332a; color: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); white-space: nowrap; pointer-events: auto; }
 .guide2-ch .g-logo-box { position: relative; flex: none; display: flex; }
-.guide2-ch .g-logo-box .ch-vpn { position: absolute; left: 50%; bottom: -0.3rem; transform: translateX(-50%); z-index: 1; font-size: 0.55rem; padding: 0.06rem 0.3rem; }
+.guide2-ch .g-logo-box .ch-vpn { position: absolute; left: 50%; bottom: -0.3rem; transform: translateX(-50%); z-index: 1; padding: 0.04rem 0.28rem; }
 .ct-art .ch-vpn { position: absolute; right: 0.4rem; bottom: 0.35rem; z-index: 2; }
 .lps-pic .ch-vpn { position: absolute; right: 0.6rem; top: 0.6rem; z-index: 2; }
 /* the guide's star: a small mark on the logo's top corner. A favourite always shows it (gold); on a pointer device an empty star
