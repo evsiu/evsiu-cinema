@@ -267,3 +267,25 @@ describe('the app owns film searches (MOVIE_SEARCH_OWNER=app, 10 Dec 2026: Frank
     expect(commands()).toBe(1);
   });
 });
+
+describe('broken copies (13 Dec 2026 live batch: The Terror, Night Tide)', () => {
+  it('a re-post of a grabbed upload (same size to the MB, other guid and name) counts as grabbed before', () => {
+    const { pf } = build();
+    pf.noteGrab('k', { guid: 'g1', title: 'Night.Tide.1961.1080p.BluRay-PHOBOS', size: 7_044_754_620 });
+    expect(pf.grabbedBefore('k', { guid: 'g2', title: 'Night Tide 1961 1080p BluRay x264-PHOBOS', size: 7_044_900_000 })).toBe(true);
+    expect(pf.grabbedBefore('k', { guid: 'g3', title: 'Night.Tide.1961.BDRip-MARS', size: 959_000_000 })).toBe(false);
+    expect(pf.grabbedBefore('other', { guid: 'g2', size: 7_044_754_620 })).toBe(false);
+  });
+  it('"copies broken" is watched for re-posts like a takedown', async () => {
+    const { COPIES_BROKEN_RUNG } = await import('../../server/src/pipeline/release-prefilter');
+    let now = 1_000_000;
+    const book = new NotFoundBook({ retryMs: [120_000] }, undefined, () => now);
+    book.note('b', ['id-late:empty', COPIES_BROKEN_RUNG]);
+    now += 120_000;
+    expect(book.retryDue('b')).toBe(true);
+    book.note('b', [COPIES_BROKEN_RUNG]);
+    now += TAKEDOWN_WATCH_GAP;
+    expect(book.retryDue('b')).toBe(true);
+    expect(book.watched().map((r) => r.key)).toEqual(['b']);
+  });
+});
