@@ -1,7 +1,7 @@
 // The title colour rule, tested on the kinds of art that broke it (12 Dec 2026 audit of 3,542 real posters/backdrops + 1,951 logos from
 // the live library: scripts/colour-audit). Edison asked: "do we have set rules that we have tested everywhere to make sure it works all
 // the time". One rule (fx/loaderPalette analyseRgba) gives every title ONE hue, read from ONE picture (fx/titleHue titleColourArt), and
-// every colour use (bubble loader, Preparing screen, glow, glass rim, progress, day-theme wash, Map bubbles, Live tiles) takes it from there.
+// every colour use (bubble loader, Preparing screen, glow, glass rim, progress, day-theme wash, Live tiles) takes it from there.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -101,8 +101,8 @@ describe('one picture per title, one rule everywhere', () => {
   });
   const src = (f: string) => readFileSync(join('web/src', f), 'utf8');
   it('every title colour use reads the title\'s one picture', () => {
-    // useArtHue on a title, HuedProgress, the loader hook and the Map all go through titleColourArt (Live reads the channel's logo)
-    const files = ['components/Hero.tsx', 'pages/Title.tsx', 'components/cards.tsx', 'components/TasteMap.tsx', 'fx/useTitleLoaderPalette.ts'];
+    // useArtHue on a title, HuedProgress and the loader hook all go through titleColourArt (Live reads the channel's logo)
+    const files = ['components/Hero.tsx', 'pages/Title.tsx', 'components/cards.tsx', 'fx/useTitleLoaderPalette.ts'];
     for (const f of files) expect(src(f), f).toMatch(/titleColourArt\(/);
     for (const f of files) expect(src(f), `${f} reads a title's poster/backdrop for colour directly`).not.toMatch(/useArtHue\(\w+\.(poster|backdrop)\)|HuedProgress image=\{\w+\.(poster|backdrop)\}/);
     expect(src('components/LivePreviewStrip.tsx')).toMatch(/useHueMap\(favs\.map\(\(c\) => \(\{ id: c\.id, image: c\.logo \}\)\)\)/);

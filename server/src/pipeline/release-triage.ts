@@ -508,7 +508,7 @@ export class ReleaseTriage {
   }
 
   /** triage ONE candidate (cache first; concurrent callers share the work) */
-  triageOne(c: TriageCandidate, budgetConsumer: 'user' | 'resolve' | 'canary' | 'heal' = 'user'): Promise<TriageResult> {
+  triageOne(c: TriageCandidate, budgetConsumer: 'user' | 'resolve' | 'canary' | 'heal' | 'gaps' = 'user'): Promise<TriageResult> {
     const hit = this.cache.get(c.sig);
     if (hit && hit.verdict !== 'unknown') {
       this.counters.cacheHits++;
@@ -522,7 +522,7 @@ export class ReleaseTriage {
     return p;
   }
 
-  private async run(c: TriageCandidate, consumer: 'user' | 'resolve' | 'canary' | 'heal'): Promise<TriageResult> {
+  private async run(c: TriageCandidate, consumer: 'user' | 'resolve' | 'canary' | 'heal' | 'gaps'): Promise<TriageResult> {
     const t0 = this.now();
     const out = (verdict: TriageVerdict, reason: string, extra: Partial<TriageResult> = {}): TriageResult => {
       this.counters[verdict]++;
@@ -543,7 +543,7 @@ export class ReleaseTriage {
     }
   }
 
-  private async inner(c: TriageCandidate, consumer: 'user' | 'resolve' | 'canary' | 'heal', out: (v: TriageVerdict, r: string, x?: Partial<TriageResult>) => TriageResult, capAt: number): Promise<TriageResult> {
+  private async inner(c: TriageCandidate, consumer: 'user' | 'resolve' | 'canary' | 'heal' | 'gaps', out: (v: TriageVerdict, r: string, x?: Partial<TriageResult>) => TriageResult, capAt: number): Promise<TriageResult> {
     if (!c.downloadUrl && !c.xml) return out('unknown', 'no NZB download URL on this candidate');
     if (!(await this.providerUp())) return out('unknown', 'usenet provider unreachable: not triaged');
     let nzb: Nzb;
@@ -607,7 +607,7 @@ export class ReleaseTriage {
    * Walk the ranked candidates in batches of topN. Within a batch every candidate is checked in parallel; the best-ranked healthy one wins
    * (a better-ranked one still running is waited for at most graceMs). Dead candidates are skipped without any network call.
    */
-  async select(cands: TriageCandidate[], o: { itemKey?: string; consumer?: 'user' | 'resolve' | 'canary' | 'heal'; maxBatches?: number; deep?: boolean } = {}): Promise<SelectResult> {
+  async select(cands: TriageCandidate[], o: { itemKey?: string; consumer?: 'user' | 'resolve' | 'canary' | 'heal' | 'gaps'; maxBatches?: number; deep?: boolean } = {}): Promise<SelectResult> {
     const t0 = this.now();
     this.counters.selects++;
     const results = new Map<string, TriageResult>();

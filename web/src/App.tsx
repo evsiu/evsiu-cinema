@@ -2,7 +2,7 @@ import { createElement, lazy, Suspense, useEffect, useLayoutEffect, useRef, useS
 import { MemoryRouter, Navigate, Route, Routes, unstable_HistoryRouter as HistoryRouter, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { createBrowserHistory, createHashHistory, type History } from '@remix-run/router';
 import { flipBack, zoomBackPending } from './nav/flip';
-import { fadeCommitted, fadeLocation } from './nav/pageFade';
+import { fadeCommitted, fadeLocation, setFadePrepare } from './nav/pageFade';
 import { useApp } from './app/context';
 import { TabBar } from './components/TabBar';
 import { RouteBack } from './components/RouteBack';
@@ -18,10 +18,10 @@ import { FocusBeam } from './fx/Libs';
 import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
 import { webOsDoubleBackExit, webOsExit } from './native/webos';
 import { goTab } from './nav/tabs';
-import { commitRoute, installPositionMemory, prepareRoute, resetPositions } from './nav/restore';
+import { commitRoute, installPositionMemory, positionsLeaving, prepareRoute, resetPositions } from './nav/restore';
 import { PartyPage, ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
-import { registerChunk } from './data/pages';
+import { readyPage, registerChunk } from './data/pages';
 import { navigated } from './art/reveal';
 import { recoverFromStaleChunk, UPDATE_EVENT } from './app/updateCheck';
 
@@ -66,7 +66,6 @@ const loadPerson = () => import('./pages/Person');
 const loadMisc = () => import('./pages/misc');
 const loadService = () => import('./pages/Service');
 const loadBrand = () => import('./pages/Brand');
-const MapPage = route(() => import('./pages/MapPage'), 'MapPage');
 const PlayerPage = route(loadPlayer, 'default');
 const SearchPage = route(loadSearch, 'default');
 const PartyJoinPage = route(() => import('./pages/PartyJoin'), 'default');
@@ -116,7 +115,6 @@ registerChunk('/theme', ThemePage.preload);
 registerChunk('/settings', SettingsPage.preload);
 registerChunk('/live', LivePage.preload);
 registerChunk('/mylist', MyListPage.preload);
-registerChunk('/map', MapPage.preload);
 registerChunk('/sports', SportsPage.preload);
 registerChunk('/browse', BrowsePage.preload);
 registerChunk('/genre/', GenrePage.preload);
@@ -143,7 +141,7 @@ export function prefetchChunks(): void {
 // remembers where each page was left and restores it on Back / a tab return (nav/restore.ts); before the router makes its first navigation
 installPositionMemory({ exists: doesFocusableExist, focus: (k) => setFocus(k), current: getCurrentFocusKey, setRestoring });
 
-const TOP_LEVEL = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/map', '/downloads', '/search'];
+const TOP_LEVEL = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/downloads', '/search'];
 
 function useHashRouter(): boolean {
   return import.meta.env.VITE_DEMO === '1' || import.meta.env.VITE_ROUTER === 'hash' || (typeof location !== 'undefined' && location.protocol === 'file:');
@@ -153,7 +151,8 @@ function useHashRouter(): boolean {
 const ADMIN_SCOPE_RE = /^\/profiles\/(new|edit\/|manage)/;
 
 function Shell() {
-  const { profile, toasts, source, toast } = useApp();
+  const { profile, toasts, source, toast, settings } = useApp();
+  const favoriteTeams = settings.favoriteTeams;
   const loc = useLocation();
   // a newer build is on the server (app/updateCheck.ts): say so, with a way to take it now
   useEffect(() => {
@@ -162,6 +161,13 @@ function Shell() {
     return () => window.removeEventListener(UPDATE_EVENT, on);
   }, [toast]);
   const nav = useNavigate();
+  // a page switch waits (screen live, new tab marked) for the new page's code and first answer before it cross-fades (nav/pageFade.ts)
+  useEffect(() => {
+    // not from the profile picker / invite / party screens: a profile is being set in the same moment, and the page cache is still on the
+    // previous one until it renders (readyPage fetched Home under the old profile, then Home fetched it again: a 304 the live e2e couldn't read)
+    setFadePrepare((to, from) => (/^\/(profiles|invite|party|together)(\/|$)/.test(from) ? null : readyPage(source, to, { favoriteTeams })));
+    return () => setFadePrepare(null);
+  }, [source, favoriteTeams]);
   // any screen that has drawn two frames means this launch worked (the watchdog only wants launches that hang before painting)
   useEffect(() => {
     const a = requestAnimationFrame(() => requestAnimationFrame(() => { try { localStorage.removeItem('evsiu-boot-pending'); } catch { /* ignore */ } }));
@@ -221,6 +227,9 @@ function Shell() {
     navigated(loc.pathname); // a new page may hold its reveal for its pictures (art/reveal.ts)
     fadeCommitted(); // a cross-fade waiting for this page captures it once its pictures are in (nav/pageFade.ts)
   }, [loc.key]);
+  // a history entry written without the router's key (an outside pushState: a shell, an extension, a probe) keeps key "default": the
+  // fade waiting for it must still see the new page commit, or the screen stays frozen for the whole WAIT_MS (measured 440 ms per title open)
+  useLayoutEffect(() => fadeCommitted(), [loc.pathname]);
   // another profile sees its own pages: nothing of the previous one's positions is restored
   const profileId = profile?.id;
   const lastProfile = useRef(profileId);
@@ -290,7 +299,6 @@ function Shell() {
             <Route path="/live" element={<LivePage />} />
             <Route path="/live/:tab" element={<LiveTabRedirect />} />
             <Route path="/mylist" element={<MyListPage />} />
-            <Route path="/map" element={<MapPage />} />
             <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/search" element={<SearchPage />} />
             <Route path="/theme/:id" element={<ThemePage />} />
@@ -371,7 +379,8 @@ function fadingHistory(base: History, basename: string | undefined): History {
         const from = shown;
         shown = strip(update.location.pathname);
         const zoomBack = update.action === 'POP' && from.startsWith('/title/') && zoomBackPending();
-        if (!fadeLocation(from, shown, () => fn(update), zoomBack)) fn(update);
+        if (fadeLocation(from, shown, () => fn(update), zoomBack, update.location.state)) positionsLeaving();
+        else fn(update);
       }),
   };
 }

@@ -1,11 +1,32 @@
-/* Batch 9 launch hint (classic script, async, ~0.4 KB; the SPA's CSP allows no inline script).
-   Before the 230 KB app bundle has even parsed, ask for the Home hero picture the last visit ended up showing: art.tsx stores the exact
-   sized /api/img URL it requested for the first hero slide under evsiu.cinema.hero.<profile id>. Same URL => the <img> later reuses this fetch.
-   Only on "/", only for the signed-in profile, only for same-origin proxied art. */
+/* Launch hints (classic script, async, tiny; the SPA's CSP allows no inline script). They run before the ~730 KB app bundle has even parsed:
+   1) Batch 9: ask for the Home hero picture the last visit ended up showing. art.tsx stores the exact sized /api/img URL it requested for the
+      first hero slide under evsiu.cinema.hero.<profile id>. Same URL => the <img> later reuses this fetch. Only on "/", only for the signed-in
+      profile, only for same-origin proxied art.
+   2) Speed pass (13 Dec): start the two requests every launch waits on, /api/config (which mode the server runs, app/boot.ts) and, on "/",
+      the signed-in profile's /api/home. The app takes these answers instead of asking again (app/early.ts): on a Fire Stick the bundle takes
+      ~250 ms to parse, so Home's data is back before React starts instead of ~300 ms after it. Same headers as the app would send; a guest
+      device (invite key) is left alone. */
 try {
-  if (location.pathname === '/') {
-    var p = JSON.parse(localStorage.getItem('evsiu.cinema.live.profile') || 'null');
-    var h = p && localStorage.getItem('evsiu.cinema.hero.' + p.id);
+  var base = ((document.currentScript && document.currentScript.src) || '').replace(/boot-hints\.js.*$/, '') || '/';
+  base = base.replace(/^https?:\/\/[^/]+/, '');
+  var early = (window.__evsiuEarly = window.__evsiuEarly || {});
+  var at = Date.now();
+  // async scripts run in no fixed order: when the app's bundle ran first it has asked for these itself (app/early.ts)
+  var booted = !!window.__evsiuBooted;
+  if (!booted && window.fetch && location.protocol !== 'file:') {
+    early[base + 'api/config'] = { at: at, s: '', p: fetch(base + 'api/config', { cache: 'no-store', credentials: 'same-origin', headers: { accept: 'application/json' } }) };
+  }
+  var p = JSON.parse(localStorage.getItem('evsiu.cinema.live.profile') || 'null');
+  var sess = JSON.parse(localStorage.getItem('evsiu.cinema.live.session') || 'null');
+  var guest = localStorage.getItem('evsiu.cinema.live.guestKey');
+  if (!booted && location.pathname === base && p && typeof sess === 'string' && sess && !guest && window.fetch) {
+    // Home's own rows, then the two answers its brand and holiday shelves wait for
+    ['api/home', 'api/brands', 'api/seasonal-filled'].forEach(function (u) {
+      early[base + u] = { at: at, s: sess, p: fetch(base + u, { credentials: 'same-origin', headers: { accept: 'application/json', 'x-evsiu-session': sess } }) };
+    });
+  }
+  if (location.pathname === base && p) {
+    var h = localStorage.getItem('evsiu.cinema.hero.' + p.id);
     if (h && h.indexOf('/api/img?') === 0) {
       var l = document.createElement('link');
       l.rel = 'preload';

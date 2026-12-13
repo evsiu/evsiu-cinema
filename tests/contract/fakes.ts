@@ -147,6 +147,9 @@ export interface FakeOptions {
   /** search coverage tests: GET /search (query, page) and /discover/{movies,tv} (with keywords) answered by the test */
   seerrSearch?: (query: string, page: number) => unknown;
   seerrKeywords?: Record<string, number>;
+  /** more items in Jellyfin's resume / Next Up answers (sports replays, recordings, channels) */
+  extraResume?: import('@jellyfin/sdk/lib/generated-client/models/index.js').BaseItemDto[];
+  extraNextUp?: import('@jellyfin/sdk/lib/generated-client/models/index.js').BaseItemDto[];
   seerrDiscover?: (kind: 'movie' | 'tv', q: Record<string, string>) => unknown;
 }
 
@@ -345,8 +348,8 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     if (u && ((state.passwords.get(u.Id!) ?? '') === '' || state.passwords.get(u.Id!) === (req.body.Pw ?? ''))) return { ...J.authResult, AccessToken: `user-token-${u.Id}`, User: u };
     return reply.code(401).send('Invalid username or password');
   });
-  jf.get('/UserItems/Resume', async () => J.resume);
-  jf.get('/Shows/NextUp', async () => J.nextUp);
+  jf.get('/UserItems/Resume', async () => (opts.extraResume ? { ...J.resume, Items: [...(J.resume.Items ?? []), ...opts.extraResume] } : J.resume));
+  jf.get('/Shows/NextUp', async () => (opts.extraNextUp ? { ...J.nextUp, Items: [...(J.nextUp.Items ?? []), ...opts.extraNextUp] } : J.nextUp));
   jf.get('/Items/Latest', async () => J.latest);
   jf.get<{ Querystring: Record<string, string> }>('/Items', async (req) => {
     const q = new URL(req.url, 'http://x').searchParams;

@@ -6,7 +6,7 @@ import { parseEnv, loadEnv, setAndPersist, isSecretKey } from '../src/env.js';
 import { subsetDiff, fieldsDiff, applyFields, isMasked, describeDiffs } from '../src/diff.js';
 import { redact, registerSecret, clearSecretsForTest } from '../src/log.js';
 import { rcloneObscure, rcloneReveal, qbitPasswordHash, qbitVerify, qbitConf, GENERATED, addAltmountOrigins } from '../src/seed.js';
-import { altmountConfig, toYaml } from '../src/services/altmount.js';
+import { altmountConfig, altmountDesiredSections, toYaml } from '../src/services/altmount.js';
 import { deepMerge, DEFAULTS, loadDesired } from '../src/desired.js';
 import { prewarmRules, onDemandRules, APP, ACT } from '../src/services/maintainerr.js';
 import { ROLE_PERMISSIONS, P } from '../src/services/seerr.js';
@@ -103,6 +103,24 @@ describe('altmount config: CORS origins (AltMount panics at start without them)'
     expect(fixed).toBe('webdav:\n    port: 8080\napi:\n    allowed_origins:\n      - "http://localhost:3000"\n    prefix: /api\n    key_override: x\nauth:\n    login_required: true\n');
     expect(addAltmountOrigins(fixed)).toBe(fixed);
     expect(addAltmountOrigins('log:\n  level: info\n')).toBe('log:\n  level: info\n');
+  });
+});
+
+describe('altmount config: the storage plan (segment cache, pins, queue poll)', () => {
+  const env = (s: string) => ({ path: null, values: parseEnv(s), lines: [] });
+  it('no plan in .env: the segment cache is left alone; the queue is polled every second', () => {
+    const sec = altmountDesiredSections(DEFAULTS, env('ALTMOUNT_API_KEY=k\n'));
+    expect(sec.segment_cache).toBeUndefined();
+    expect((sec.import!.import as Record<string, unknown>).queue_processing_interval_seconds).toBe(1);
+  });
+  it('upstream AltMount: the recent-pieces cache only (no pin keys it would not know)', () => {
+    const seg = altmountDesiredSections(DEFAULTS, env('ALTMOUNT_SEGCACHE_GB=50\nALTMOUNT_PIN_GB=0\nALTMOUNT_TAG=v0.3.2\n')).segment_cache!.segment_cache;
+    expect(seg).toEqual({ enabled: true, cache_path: '/config/cache', max_size_gb: 50, expiry_hours: 48 });
+  });
+  it('an evsiu AltMount build: pins inside the cache, kept for the plan days', () => {
+    const seg = altmountDesiredSections(DEFAULTS, env('ALTMOUNT_SEGCACHE_GB=90\nALTMOUNT_PIN_GB=40\nSTORAGE_KEEP_DAYS=30\nALTMOUNT_TAG=v0.4.0-evsiu.11\n')).segment_cache!.segment_cache;
+    expect(seg).toMatchObject({ max_size_gb: 90, pin_gb: 40, pin_expiry_hours: 720 });
+    expect(toYaml(altmountConfig(DEFAULTS, env('ALTMOUNT_API_KEY=k\nALTMOUNT_SEGCACHE_GB=90\nALTMOUNT_PIN_GB=40\nALTMOUNT_TAG=v0.4.0-evsiu.11\n')))).toMatch(/^segment_cache:\n(  .*\n)*  pin_gb: 40/m);
   });
 });
 

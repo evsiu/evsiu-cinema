@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { IptvOrg } from '../../server/src/live/iptvorg';
 
-const cfg = { enabled: true, countries: ['US'], languages: [], excludeCategories: [], maxChannels: 10, selfUrl: 'http://c:1', refreshHours: 24, epgUrls: [], extraPlaylists: [], probe: true };
+const cfg = { enabled: true, countries: ['US'], languages: [], excludeCategories: [], maxChannels: 10, selfUrl: 'http://c:1', refreshHours: 24, epgUrls: [], extraPlaylists: [], pluto: false, probe: true };
 
 describe('IptvOrg: what the relay learns survives a restart', () => {
   it('the winning stream per channel is written and read back by a new instance', () => {

@@ -1,12 +1,12 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
+import { takeEarly } from '../../app/early';
 import { clearPersistedPages } from '../pages';
 import type { DownloadView } from '../../../../shared/downloads';
-import type { Galaxy, GalaxyNode } from '../../../../shared/galaxy/types';
 import { API, GUEST_HEADER, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
-  type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type SearchPage, type SearchQuery, type ThemeList, type CatalogCoverage, type AppStats, type Settings, type SportsEvent,
+  type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type SearchPage, type SearchQuery, type ThemeList, type CatalogCoverage, type AppStats, type CantGet, type Settings, type SportsEvent,
   type TitleDetail, type TitleKind, type TitleSummary,
 } from '../../../../shared/types';
 import { load, remove, save } from '../store';
@@ -25,7 +25,7 @@ import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsI
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type {
   AdminProfile, TrailerRef, PreviewStatus, YouTubeVideoStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, ClearMediaView, ManageView, ManageDeleteView, BreakSpanView, BreakSummaryView, RecordingsData, RedeemInput, RemoteCommand,
-  RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether, TasteMapData, MapBasis,
+  RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether,
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
 import { PARTIAL } from '../pages';
@@ -174,9 +174,13 @@ export class LiveSource implements CinemaSource {
     if (memo) headers['if-none-match'] = memo.etag;
     const { memo: _m, query: _q, noResume: _n, background: _b, interactive: _i, retried: _r, ...req } = init;
     let res: Response;
+    // the launch's early request for exactly this (public/boot-hints.js): same path, same session, no other headers
+    let early = get && !memo && !admin && !gk && !url.includes('?') && !init.headers && !init.signal ? takeEarly(url, headers[SESSION_HEADER] ?? null) : undefined;
     for (let i = 0; ; i++) {
       try {
-        res = await fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
+        const e = early;
+        early = undefined;
+        res = e ? await e : await fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
         if (res.status === 304 && memo) {
           this.memo.delete(memoKey);
           this.memo.set(memoKey, memo);
@@ -413,6 +417,9 @@ export class LiveSource implements CinemaSource {
   getStats(): Promise<AppStats> {
     return this.call(API.stats);
   }
+  getCantGet(): Promise<CantGet | null> {
+    return this.call(API.cantGet);
+  }
   getSports(): Promise<SportsEvent[]> {
     return this.call(API.sports);
   }
@@ -610,6 +617,16 @@ export class LiveSource implements CinemaSource {
   setupSend<T = unknown>(what: string, body: unknown, method = 'PUT'): Promise<T> {
     return this.call(`/api/admin/setup/${what}`, { method, body: JSON.stringify(body) });
   }
+  /** Setup › Storage and speed (server/src/setup/storage.ts): the plan for this machine, Save, measure the line */
+  setupStorage<T = unknown>(): Promise<T> {
+    return this.call('/api/admin/setup/storage');
+  }
+  setupStorageSave<T = unknown>(plan: unknown): Promise<T> {
+    return this.call('/api/admin/setup/storage', { method: 'PUT', body: JSON.stringify({ plan }) });
+  }
+  setupStorageMeasure<T = unknown>(): Promise<T> {
+    return this.call('/api/admin/setup/storage/measure', { method: 'POST', body: '{}' });
+  }
   stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> }> {
     return this.call('/api/admin/stack');
   }
@@ -644,19 +661,6 @@ export class LiveSource implements CinemaSource {
   }
   getMyList(): Promise<TitleSummary[]> {
     return this.call(API.myList);
-  }
-  getTasteMap(basis: MapBasis = 'all'): Promise<TasteMapData> {
-    return this.call(basis === 'all' ? API.tasteMap : API.tasteMapFor(basis));
-  }
-  async getGalaxy(): Promise<Galaxy | null> {
-    // binary, cached a day by the browser and revalidated by ETag (one shared file, rebuilt weekly)
-    const res = await fetch(this.base + API.galaxy, { headers: this.session ? { [SESSION_HEADER]: this.session } : {} });
-    if (res.status !== 200) return null;
-    const { unpackGalaxy } = await import('../../../../shared/galaxy/pack');
-    return unpackGalaxy(new Uint8Array(await res.arrayBuffer()));
-  }
-  async getGalaxyNode(key: number): Promise<GalaxyNode | null> {
-    return this.call<GalaxyNode>(API.galaxyNode(key)).catch(() => null);
   }
   async setMyList(title: TitleSummary, on: boolean): Promise<void> {
     await this.call(API.myList, { method: 'POST', body: JSON.stringify({ titleId: title.id, on }) });
@@ -719,7 +723,11 @@ export class LiveSource implements CinemaSource {
     (async () => {
       try {
         const epGet = !!opts.episodeId?.startsWith('tmdbep-');
-        if (epGet || (!opts.background && (title.availability.state === 'ondemand' || title.availability.state === 'partial'))) {
+        // a film already asked for (Seerr says requested / processing) is asked again on Play too: the server answers Seerr's 409 by running
+        // the checked pick at once when nothing is downloading it. Polling alone waited on the 10-minute re-search (12 Dec 2026, Spider-Man:
+        // Brand New Day sat "wanted" in Radarr for 2.5 h after a Continue Watching pre-warm asked for it and nobody searched)
+        const askAgain = title.kind === 'movie' && (title.availability.state === 'requested' || title.availability.state === 'preparing');
+        if (epGet || (!opts.background && (title.availability.state === 'ondemand' || title.availability.state === 'partial' || askAgain))) {
           emit({ step: 'requested', progress: 0.03, message: 'Sending request…' });
           // the audio language to fetch: only a title's own choice, or your language when "Play in original language" is off
           // (otherwise the arr's own order already wants the original-language audio)

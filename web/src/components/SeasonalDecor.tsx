@@ -127,13 +127,6 @@ export function useSeasonalOn(): boolean {
   return settings.seasonalDecor !== false;
 }
 
-const THEME_ICON: Record<SeasonTheme, string> = { halloween: 'moon', harvest: 'leaf', christmas: 'snowflake', newyear: 'sparkle', valentine: 'heart', heritage: 'flag', awards: 'trophy', spring: 'flower', pride: 'rainbow', summer: 'sun', school: 'cap', patriotic: 'flag', lunar: 'sparkle', lights: 'sparkle', diya: 'sparkle', seder: 'people', crescent: 'moon', sports: 'sports', winter: 'snowflake', family: 'people', earth: 'leaf', autumn: 'leaf', blossom: 'flower', ocean: 'sun', blackfriday: 'people' };
-
-/** a season's mark: one round-stroke icon in the season's colour (the same family as every other icon in the app) */
-export function SeasonOrnament({ theme, size = 30, className = '' }: { theme: SeasonTheme; size?: number; className?: string }) {
-  return <Icon name={THEME_ICON[theme]} size={size} className={`season-ornament ${className}`} />;
-}
-
 const GROUP_HUE: Record<CollectionGroup, number> = { seasonal: 32, genres: 190, moods: 14, occasions: 60, acclaim: 45, eras: 25, franchises: 210, studios: 150 };
 const GROUP_ICON: Record<CollectionGroup, string> = { seasonal: 'moon', genres: 'movies', moods: 'sparkle', occasions: 'bell', acclaim: 'trophy', eras: 'clock', franchises: 'grid', studios: 'shows' };
 
@@ -155,11 +148,12 @@ const KEYWORD_ICON: [RegExp, string][] = [
 const iconFor = (def: CollectionDef): string => KEYWORD_ICON.find(([re]) => re.test(`${def.id} ${def.title}`.toLowerCase()))?.[1] ?? GROUP_ICON[def.group];
 
 export function CollectionGlyph({ def }: { def: CollectionDef }) {
+  if (def.theme) return null; // seasons and holidays carry no symbol anywhere (Edison, 12 Dec): the name and the art say it
   const h = hash32(def.id);
   const hue = (GROUP_HUE[def.group] + (h % 50) - 25 + 360) % 360;
   return (
     <span className="collection-glyph" style={{ '--ch': hue } as React.CSSProperties} aria-hidden="true">
-      {def.theme ? <SeasonOrnament theme={def.theme} size={28} className="glyph-season" /> : <Icon name={iconFor(def)} size={28} />}
+      <Icon name={iconFor(def)} size={28} />
     </span>
   );
 }

@@ -51,7 +51,7 @@ function org(files: Record<string, () => Response>, data: Record<string, unknown
     if (hit) return hit[1]();
     return new Response('#EXTM3U');
   }) as unknown as typeof fetch;
-  return new IptvOrg({ enabled: true, countries: ['US'], languages: [], excludeCategories: [], maxChannels: 10, selfUrl: 'http://c:1', refreshHours: 24, epgUrls: [], extraPlaylists: [], probe: true }, mkdtempSync(join(tmpdir(), 'iptv-logo-cache-')), 'k', f);
+  return new IptvOrg({ enabled: true, countries: ['US'], languages: [], excludeCategories: [], maxChannels: 10, selfUrl: 'http://c:1', refreshHours: 24, epgUrls: [], extraPlaylists: [], pluto: false, probe: true }, mkdtempSync(join(tmpdir(), 'iptv-logo-cache-')), 'k', f);
 }
 const chans = (...n: string[]) => ({
   channels: n.map((x) => ({ id: `${x}.us`, name: x, country: 'US', categories: ['news'] })),
