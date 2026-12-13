@@ -22,6 +22,8 @@ import { flushSync } from 'react-dom';
 
 /** the longest the old screen is held while the new page commits and decodes its pictures (reveal's HOLD_MS + a frame) */
 export const WAIT_MS = 420;
+/** of that, the longest the fade waits for a page to leave its loading placeholders (it then fades to the placeholders) */
+export const SKELETON_WAIT_MS = 120;
 
 type VT = { finished: Promise<void>; updateCallbackDone: Promise<void>; skipTransition: () => void };
 type StartVT = (cb: () => Promise<void> | void) => VT;
@@ -121,7 +123,10 @@ function start(update: () => void, waitForPage: boolean): void {
         await Promise.race([
           committed.then(async () => {
             if (!waitForPage) return;
-            await loaded(d);
+            // a page still on placeholders gets a short look only: the screen is frozen meanwhile, and what is still loading now is slow
+            // secondary data (the code and first answer were fetched before the fade, with the screen live). Live 13 Dec: Sports'
+            // scoreboards took 1.3-2.2 s from their sources and the fade sat frozen for its whole 420 ms budget on the skeleton
+            await Promise.race([loaded(d), new Promise<void>((res) => setTimeout(res, SKELETON_WAIT_MS))]);
             await readyWaiter?.();
           }),
           new Promise<void>((res) => setTimeout(res, WAIT_MS)),
