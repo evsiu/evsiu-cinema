@@ -366,6 +366,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       app.addHook('onClose', async () => vpnCheck.stop());
       catalog.liveBad = (name) => org.markBad(name);
       catalog.liveAvc = (name, budgetMs) => org.avcUrlFor(name, budgetMs);
+      catalog.liveUhd = (name, budgetMs) => org.uhdUrlFor(name, budgetMs);
       catalog.liveAlts = (name) => org.altsFor(name);
       catalog.liveStartSafe = (name) => org.history.startSafe(name);
       catalog.liveHeaders = (u) => org.headersFor(u);
@@ -1100,7 +1101,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // the web client sends caps (with cls), not clientClass: derive the class so audio / multi-audio decisions and the [play-audio] log know it
     const body = req.body ?? {};
     const clientClass = resolveClientClass(body as { caps?: { cls?: ClientClass }; clientClass?: ClientClass }, req.headers['user-agent']);
-    return catalog.play(s, req.params.id, clientClass && !body.clientClass ? { ...body, clientClass } : body);
+    const nativeTv = /\bevsiuCinemaTV\//.test(String(req.headers['user-agent'] ?? ''));
+    return catalog.play(s, req.params.id, { ...(clientClass && !body.clientClass ? { ...body, clientClass } : body), nativeTv });
   });
   app.get<{ Params: { id: string }; Querystring: { rClient?: string } }>('/api/warm/:id', async (req) => catalog.warmStatus(session(req), req.params.id, req.query.rClient ? Number(req.query.rClient) : undefined));
   // a player that gave up tells the server why (device, address it used, the recovery steps): phones can't show a console
