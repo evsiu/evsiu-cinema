@@ -69,6 +69,15 @@ describe('SpellDict: the word that was meant, weighted by popularity', () => {
   it('leaves real words alone', () => {
     for (const q of ['frozen', 'the thing', 'interstellar', 'breaking bad', 'frieren', 'the office', 'spider-man']) expect(fix(q)).toBeNull();
   });
+  it('a swapped three-letter word still fixes when an obscure title carries it ("Teh" titles, 13 Dec live)', () => {
+    const n = dict();
+    n.add('Pure Pwnage: Teh Movie', 0.9);
+    n.add('Tow', 12);
+    n.add('Two Weeks Notice', 60);
+    expect(n.correct('teh office')?.text.toLowerCase()).toBe('the office');
+    // a real word in its own right stays ("tow" is not "two")
+    expect(n.correct('tow truck')).toBeNull();
+  });
   it('keeps short words and numbers as typed', () => {
     expect(fix('up')).toBeNull();
     expect(fix('1917')).toBeNull();
