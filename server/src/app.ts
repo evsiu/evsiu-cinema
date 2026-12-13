@@ -376,6 +376,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       const org = new IptvOrg(iptvCfg, join(cfg.cacheDir, 'iptv'), loadSecret(cfg.cacheDir), egress, undefined, (m) => app.log.info(m), fetchImpl);
       iptv = org;
       catalog.liveDirect = (name) => org.urlFor(name);
+      catalog.liveTv.realName = (listed, number) => org.realName(listed, number);
       org.vpnUp = () => vpnCheck.up();
       catalog.liveVpn = { only: (name) => org.vpnOnly(name), up: () => vpnCheck.up(), ensure: (ms) => vpnCheck.ensure(ms), get version() { return vpnCheck.version; } };
       app.addHook('onReady', async () => vpnCheck.start());

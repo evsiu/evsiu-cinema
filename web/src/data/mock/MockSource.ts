@@ -898,7 +898,12 @@ export class MockSource implements CinemaSource {
   private guide(): LiveChannel[] {
     const fav = this.profile ? this.dvr.favorites(this.profile.id) : new Set<string>();
     const g = this.dvr.annotate(buildGuide(Date.now())).map((c) => ({ ...c, favorite: fav.has(c.id), group: /kids|bolt|puzzle/i.test(c.name) ? 'Kids' : /news|weather|desert|valley|sonoran|canyon/i.test(c.name) ? 'News' : /sport|racing|football|league/i.test(c.name) ? 'Sports' : 'Entertainment' }));
-    return this.profile?.isKids ? g.filter((c) => KIDS_CHANNELS.has(c.name)) : g;
+    // like the live server: Jellyfin lists favourites first, and a re-stream of a paid channel carries the VPN mark (one sports
+    // channel each way: a VPN up, and none on)
+    let sports = 0;
+    const marked = g.map((c) => (c.group === 'Sports' && sports < 2 ? { ...c, vpn: (sports++ === 0 ? 'on' : 'off') as 'on' | 'off' } : c));
+    const ordered = [...marked.filter((c) => c.favorite), ...marked.filter((c) => !c.favorite)];
+    return this.profile?.isKids ? ordered.filter((c) => KIDS_CHANNELS.has(c.name)) : ordered;
   }
 
   async getLiveGuide(opts: { hours?: number; sports?: boolean } = {}): Promise<LiveChannel[]> {

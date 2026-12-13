@@ -145,6 +145,18 @@ html.layout-tv .gpk-ch { font-size: max(var(--tv-lab), 0.92rem) !important; }
   html:not(.layout-tv) .lv2 .lps-row { margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); scroll-padding-right: var(--gutter); }
   html:not(.layout-tv) .lv2 .lps-row > .lps-tile { flex: 0 0 20rem; }
 }
-/* re-streams that play only through a VPN (LiveChannel.vpn): a quiet tag, amber when no VPN is on */
-.guide2-ch .ch-vpn { flex: none; margin-left: 0.15rem; padding: 0.05rem 0.3rem; border-radius: 0.3rem; font-size: 0.6rem; font-weight: 500; letter-spacing: 0.04em; line-height: 1.3; background: rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.78); }
-.guide2-ch .ch-vpn.off { background: rgba(255, 170, 60, 0.2); color: #ffcf8a; }
+/* re-streams that play only through a VPN (LiveChannel.vpn): a small solid red mark, the page's one status colour, so a channel that needs
+   the VPN is plain at a glance (Edison 13 Dec: "should be more obvious like it should be in red"). It sits ON the channel's picture (the
+   guide's logo, a Channels tile, a Live now tile), so it never widens the guide's narrow channel column into the programmes. */
+.ch-vpn { display: inline-block; padding: 0.12rem 0.34rem; border-radius: 0.32rem; font-size: 0.62rem; font-weight: 500; letter-spacing: 0.04em; line-height: 1.15; background: #e5332a; color: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); white-space: nowrap; pointer-events: auto; }
+.guide2-ch .g-logo-box { position: relative; flex: none; display: flex; }
+.guide2-ch .g-logo-box .ch-vpn { position: absolute; left: 50%; bottom: -0.3rem; transform: translateX(-50%); z-index: 1; padding: 0.04rem 0.28rem; }
+.ct-art .ch-vpn { position: absolute; right: 0.4rem; bottom: 0.35rem; z-index: 2; }
+.lps-pic .ch-vpn { position: absolute; right: 0.6rem; top: 0.6rem; z-index: 2; }
+/* the guide's star: a small mark on the logo's top corner. A favourite always shows it (gold); on a pointer device an empty star
+   appears on the row under the pointer, to favourite the channel with a click (a remote holds OK on the row for the same) */
+.guide2-ch .g-logo-box .ch-fav { position: absolute; right: -0.35rem; top: -0.3rem; margin: 0; z-index: 1; font-size: 0.75rem; line-height: 1; color: #ffd66b; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+.guide2-ch .g-logo-box .ch-star.g-star { top: -0.45rem; right: -0.5rem; width: 1.4rem; height: 1.4rem; font-size: 0.8rem; color: rgba(255, 255, 255, 0.85); opacity: 0; transition: opacity 0.15s; }
+.guide2-ch .g-logo-box .ch-star.g-star.on { opacity: 1; color: #ffd66b; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html:not(.kbd) .guide2-ch:hover .ch-star.g-star, .guide2-ch .ch-star.g-star:focus-visible { opacity: 1; }
+@media (hover: none) { .guide2-ch .g-logo-box .ch-star.g-star:not(.on) { display: none; } }

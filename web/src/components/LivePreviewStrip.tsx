@@ -5,7 +5,7 @@
 import { useHueMap } from '../fx/titleHue';
 import { ChannelLogo, logoMetaOf } from './ChannelLogo';
 import { LiveThumb, thumbKindFor } from './LiveThumb';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { LiveChannel } from '../../../shared/types';
 import { proc } from '../art/procedural';
@@ -17,6 +17,8 @@ import { planPreviews, TV_DWELL_MS } from './livePreviewPlan';
 import { useApp } from '../app/context';
 import { createWarmScheduler, type WarmScheduler } from '../../../shared/live/warm';
 import { isTvLayout } from '../app/layout';
+import { VpnMark } from './VpnMark';
+import { useFocusFollowsItem } from '../nav/followFocus';
 
 export function LivePreviewStrip({ channels, heading = 'your starred channels', starredOnly = true }: { channels: LiveChannel[]; heading?: string; starredOnly?: boolean }) {
   const nav = useNavigate();
@@ -28,6 +30,9 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
   const tvLayout = isTvLayout();
   const max = usePreviewBudget();
   const favs = starredStrip(channels, starredOnly);
+  const favKeys = favs.map((c) => c.id).join(',');
+  const favIds = useMemo(() => (favKeys ? favKeys.split(',') : []), [favKeys]);
+  useFocusFollowsItem('LPS-', favIds);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [dwellId, setDwellId] = useState<string | null>(null);
   const failures = usePreviewFailures();
@@ -123,6 +128,7 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
                 {policy.mode === 'still' && policy.engine === 'none' && <LiveThumb name={c.name} kind={thumbKindFor(policy)} />}
                 {sessions[c.id] && plan.play.includes(c.id) && <PreviewVideo key={sessions[c.id]!.playSessionId} session={sessions[c.id]!} onFail={() => fail(c.id)} onFrame={() => setFramed((m) => (m[c.id] ? m : { ...m, [c.id]: true }))} />}
                 <span className="lps-badge">LIVE</span>
+                {c.vpn && <VpnMark c={c} />}
               </div>
               <div className="lps-meta">
                 <span className="lps-name">{c.name}</span>
