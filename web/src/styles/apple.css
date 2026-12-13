@@ -1699,19 +1699,6 @@ html.kbd .profile.editing.is-focused .edit-veil,
   color: var(--ink2);
   font-size: 0.9rem;
 }
-.live-progress {
-  flex-basis: 100%;
-  height: 3px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.16);
-  overflow: hidden;
-}
-.live-progress span {
-  display: block;
-  height: 100%;
-  background: var(--seal);
-  transform-origin: left;
-}
 .live-next {
   font-size: 0.92rem;
 }
@@ -1795,7 +1782,6 @@ html.kbd .profile.editing.is-focused .edit-veil,
 .live-inline .live-now { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.9rem; min-width: 0; }
 .live-inline .live-title { font-family: var(--font-ui); font-weight: 500; font-size: 1.15rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-inline .live-time { font-size: 0.85rem; white-space: nowrap; }
-.live-inline .live-progress { flex: 1 0 100%; margin-top: 0.4rem; max-width: 26rem; }
 .live-inline .live-next { grid-column: 2; grid-row: 2; font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 0.15rem; }
 .live-inline .live-actions { grid-column: 3; grid-row: 1 / span 2; margin: 0; gap: 0.5rem; }
 .live-inline .live-actions .vp-btn { width: 2.6rem; height: 2.6rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.08); }

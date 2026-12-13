@@ -14,12 +14,13 @@ import { startFakes } from './fakes';
 
 process.env.NODE_ENV = 'test';
 
-async function home(extra: BaseItemDto[]): Promise<HomeData> {
+async function home(extra: BaseItemDto[], playedAt?: number): Promise<HomeData> {
   const fakes = await startFakes({ extraJellyfinItems: extra });
   const cfg = loadConfig({ MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key', TMDB_IMAGE_BASE: `${fakes.seerrUrl}/t/p`, CACHE_DIR: mkdtempSync(join(tmpdir(), 'evsiu-req-')), WEB_DIR: '/nonexistent' });
-  const { app } = await buildApp(cfg);
+  const { app, catalog } = await buildApp(cfg);
   try {
     await app.ready();
+    if (playedAt !== undefined) catalog!.state.ledger.record(IDS.edison, { key: 'movie:tmdb:900002', kind: 'movie', tmdb: 900002, title: 'Ashfall', durationSec: 6000, positionSec: 1800, at: playedAt, source: 'report' });
     const sid = (await app.inject({ method: 'POST', url: '/api/login', payload: { profileId: IDS.edison, pin: '1234' } })).json().session as string;
     let h: HomeData | undefined;
     // Home answers partial while slow parts build; ask until whole
@@ -44,5 +45,12 @@ describe('Requested by You', () => {
   it('once the library holds the film it leaves the row (it is in Ready to play)', async () => {
     const owned: BaseItemDto = { Id: 'aaaaaaaaaaaabbbbccccdddd00900002', Name: 'Ashfall', SortName: 'ashfall', Type: 'Movie', ProductionYear: 2026, ProviderIds: { Tmdb: '900002' }, ImageTags: { Primary: 'p' }, BackdropImageTags: ['b'], DateCreated: '2026-12-01T10:00:00Z', Genres: ['Drama'] } as BaseItemDto;
     expect(requested(await home([owned]))).not.toContain(900002);
+  });
+  // live, 12 Dec 2026 after PR 247: 9 of 13 were films already started and then cleared from the library; nothing was fetching them
+  it('a film you played after asking for it arrived: it leaves the row (it is in Continue Watching)', async () => {
+    expect(requested(await home([], Date.parse('2026-11-01T00:00:00Z')))).not.toContain(900002); // request 13 Oct, play 1 Nov
+  });
+  it('a play from before the request does not hide it (asked again to watch again)', async () => {
+    expect(requested(await home([], Date.parse('2026-10-01T00:00:00Z')))).toContain(900002);
   });
 });

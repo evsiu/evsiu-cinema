@@ -44,6 +44,16 @@ export class TmdbClient {
     return v;
   }
 
+  /** an uncached read for the tile keeper's daily scout (catalog/tile-keeper.ts): null on 404 */
+  async raw(path: string, q: Record<string, string | number | undefined>): Promise<Raw | null> {
+    const url = new URL(`${this.base}${path}`);
+    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
+    const res = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`TMDB ${path} → ${res.status}`);
+    return (await res.json()) as Raw;
+  }
+
   private page(j: Raw, media?: 'movie' | 'tv'): SeerrPage<SeerrResult> {
     const results = ((j.results as Raw[]) ?? []).map((r) => tmdbToSeerr(r, media)).filter((x): x is SeerrResult => !!x);
     return { page: Number(j.page ?? 1), totalPages: Number(j.total_pages ?? 0), totalResults: Number(j.total_results ?? 0), results };

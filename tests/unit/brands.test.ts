@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BRANDS, THEME_LABEL, brandById, daysUntilWindow, seasonTileById, seasonTiles, shelfBrands, validateBrands } from '../../shared/catalog/brands';
+import { BRANDS, THEME_LABEL, brandById, familyOf, daysUntilWindow, seasonTileById, seasonTiles, shelfBrands, validateBrands } from '../../shared/catalog/brands';
 import { COLLECTIONS, collectionById } from '../../shared/catalog/collections';
 
 const at = (iso: string) => new Date(`${iso}T19:00:00Z`);
@@ -21,15 +21,12 @@ describe('brand registry', () => {
     expect(k).not.toContain('marvel');
   });
   it('houses inside another tile are not on the shelf twice, and every one stays reachable through its parent', () => {
+    for (const day of ['2015-06-01', '2019-06-01', '2026-12-12', '2030-01-01']) {
+      const shelf = shelfBrands({ at: at(day) }).map((b) => b.id);
+      const inside = new Set(BRANDS.flatMap((p) => familyOf(p.id, at(day)).map((b) => b.id)));
+      for (const b of BRANDS) expect(inside.has(b.id) !== shelf.includes(b.id), `${b.id} on ${day}: on the shelf XOR inside a tile`).toBe(true);
+    }
     const shelf = shelfBrands().map((b) => b.id);
-    for (const parent of BRANDS) for (const f of parent.family ?? []) {
-      expect(shelf).not.toContain(f);
-      expect(BRANDS.some((b) => b.id === f)).toBe(true);
-    }
-    for (const b of BRANDS) {
-      const inside = BRANDS.some((p) => p.family?.includes(b.id));
-      expect(inside || shelf.includes(b.id)).toBe(true);
-    }
     expect(shelf).toContain('disney');
     expect(shelf).not.toContain('marvel');
   });

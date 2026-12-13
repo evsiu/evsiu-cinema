@@ -5,6 +5,7 @@ import type { TrackEdit } from '../playback/fmp4';
 import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit } from '../../../shared/catalog/related';
 import { candKey, ledgerSeeds, pickSeeds, rankPicks, type TasteSeed } from '../../../shared/catalog/picks';
 import { BRANDS } from '../../../shared/catalog/brands';
+import { rowCountVia, TileKeeper } from './tile-keeper';
 import { dayKey, localDay, seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
 import { createHash, randomBytes } from 'node:crypto';
@@ -96,7 +97,7 @@ import { join } from 'node:path';
 import { withMeta } from './profiles';
 import type { PageRow } from '../../../shared/catalog/plan';
 import { ATTRIBUTION, CATEGORIES, serviceById, type ServiceId } from '../../../shared/catalog/services';
-import { SeerrClient, type SeerrMediaInfo, type SeerrPage, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError } from '../upstream/seerr';
+import { SeerrClient, type SeerrMediaInfo, type SeerrPage, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError, type SeerrRequest } from '../upstream/seerr';
 import { StateDb } from '../state';
 import { HttpError } from '../errors';
 import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from '../playback/headstore';
@@ -1367,6 +1368,27 @@ export class LiveCatalog {
     return classifySeasonal(defs.map((d) => d.id), res);
   }
 
+  /** tiles change on their own, once a day, only on evidence that holds over several days (catalog/tile-keeper.ts) */
+  private keeper: TileKeeper | null = null;
+  tiles(): TileKeeper {
+    if (!this.keeper) {
+      this.keeper = new TileKeeper({
+        store: this.state,
+        audit: this.state.audit,
+        tmdb: () => this.sharedTmdb,
+        region: this.cfg.catalog.region,
+        rowCount: rowCountVia((id) => this.collections ? this.collections.row(id, { limit: 20 }) : Promise.reject(new Error('no collections'))),
+        services: async () => {
+          if (!this.merged) return null;
+          const m = await this.merged.providers();
+          return new Set((Object.entries(m) as [ServiceId, number[] | undefined][]).filter(([, v]) => v?.length).map(([k]) => k));
+        },
+        companyId: (name) => this.collections?.backend.company?.(name) ?? Promise.resolve(null),
+      });
+    }
+    return this.keeper;
+  }
+
   /** build today's in-season collection rows (adults and each kids ceiling) ahead of the first visit: the season tiles and lanes are then a cache hit */
   async warmSeasonal(ceilings: string[] = []): Promise<number> {
     const svc = this.collections;
@@ -1391,7 +1413,13 @@ export class LiveCatalog {
     const idx = await this.tmdbIndex().catch(() => null);
     // a film the library holds is not "requested" any more, whatever Seerr still says (live, 12 Dec: Casablanca, Clayface and Shoplifters,
     // in Ready to play and partly watched, were still in this row); a show stays while a season of it is still on its way
-    const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5 && !(q.media.mediaType !== 'tv' && idx?.lib(`movie:${q.media.tmdbId}`)));
+    // a film you already played after asking for it arrived: it is in Continue Watching, not on its way (live, 12 Dec after PR 247: 9 of
+    // 13 were films started and then cleared from the library, The Odyssey, Clayface, Casablanca ...); asked again later = requested again
+    const arrived = (q: SeerrRequest): boolean => {
+      const row = this.progress.ledger.get(s.userId, `movie:tmdb:${q.media!.tmdbId}`);
+      return !!row && (row.played || row.positionSec > 0) && row.updatedAt >= (Date.parse(q.createdAt ?? '') || 0);
+    };
+    const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5 && !(q.media.mediaType !== 'tv' && (idx?.lib(`movie:${q.media.tmdbId}`) || arrived(q))));
     const titles = await Promise.all(
       open.map(async (q) => {
         const kind = q.media!.mediaType === 'tv' ? 'tv' : 'movie';
