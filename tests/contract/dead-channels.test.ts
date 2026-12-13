@@ -110,6 +110,12 @@ describe('dead channels (real BFF)', () => {
       expect(calls).toBe(0);
       // other channels are untouched
       expect((await guide()).filter((c) => c.dead).map((c) => c.name)).toEqual(['Desert 3']);
+      // with a channel marked, each guide length keeps its own marked copy: Live's 6 h and 24 h asks no longer rebuild each other's
+      const sess = catalog.sessions.get(sid)!;
+      const six = await catalog.live(sess, 6);
+      const day = await catalog.live(sess, 24);
+      expect(await catalog.live(sess, 6)).toBe(six);
+      expect(await catalog.live(sess, 24)).toBe(day);
     } finally {
       (catalog as unknown as { playOnce: unknown }).playOnce = real;
       catalog.channelHealth.ok('Desert 3');

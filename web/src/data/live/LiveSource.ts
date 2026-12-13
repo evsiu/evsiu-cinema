@@ -1,7 +1,6 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { takeEarly } from '../../app/early';
-import { GUIDE_WIRE, isPackedGuide, unpackGuide, type PackedGuide } from '../../../../shared/live/wire';
 import { clearPersistedPages } from '../pages';
 import type { DownloadView } from '../../../../shared/downloads';
 import { API, GUEST_HEADER, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
@@ -55,8 +54,6 @@ const API8 = {
 const RESTART_RETRY_MS = [250, 500, 750, 1000, 1500, 2000, 2000, 2000];
 /** how many big GET answers call({ memo }) keeps for 304s (guide variants, Home, Movies, Shows, a few service pages) */
 const MEMO_MAX = 12;
-/** packed guide (as the memo keeps it) -> its unpacked channels: a 304 or a repeat ask returns the same array, so nothing re-renders */
-const unpacked = new WeakMap<PackedGuide, LiveChannel[]>();
 
 class HttpError extends Error {
   constructor(public status: number, message: string, public code?: string) {
@@ -465,13 +462,8 @@ export class LiveSource implements CinemaSource {
   getSportsNews(league: string): Promise<SportNewsItem[]> {
     return this.call(API.sportsNews, { query: { league } });
   }
-  async getLiveGuide(opts: { hours?: number; sports?: boolean } = {}): Promise<LiveChannel[]> {
-    // the compact wire form (a third of the JSON to parse on a TV); a 304 hands back the same packed object, so the same unpacked guide
-    const got = await this.call<PackedGuide | LiveChannel[]>(API.live, { query: { hours: opts.hours, sports: opts.sports ? 1 : undefined, wire: GUIDE_WIRE }, memo: true });
-    if (!isPackedGuide(got)) return got as LiveChannel[];
-    let out = unpacked.get(got);
-    if (!out) unpacked.set(got, (out = unpackGuide(got)));
-    return out;
+  getLiveGuide(opts: { hours?: number; sports?: boolean } = {}): Promise<LiveChannel[]> {
+    return this.call(API.live, { query: { hours: opts.hours, sports: opts.sports ? 1 : undefined }, memo: true });
   }
   async getProgramOverview(programId: string): Promise<string> {
     return (await this.call<{ overview: string }>(API.liveProgram(programId))).overview;
