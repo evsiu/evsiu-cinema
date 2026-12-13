@@ -9,6 +9,16 @@
 // apart, which is what firstVolumeSignature is for.
 import { fileNameFromSubject, unxml, type Nzb, type NzbFile } from './nzb';
 
+/**
+ * Bumped whenever the app learns to repair a copy shape AltMount refused (1 = the misnamed first RAR volume above, 13 Dec 2026). Verdicts
+ * of "this copy cannot be imported" made under an older number get one more chance: the blocklist auditor un-blocklists its
+ * unimportable entries once (no search: the next Play fetches through the app's checked pick, which hands over the repaired NZB), and the
+ * pre-filter and the release ledger ignore failed imports from before IMPORT_REPAIR_SINCE (triage still checks every copy before a grab).
+ */
+export const IMPORT_REPAIR_GEN = 1;
+/** when generation 1 went live (13 Dec 2026, 08:23 UTC, a4d09c8): a failed import before it is no evidence against a copy */
+export const IMPORT_REPAIR_SINCE = Date.parse('2026-12-13T08:23:00Z');
+
 const OLD_VOL_RX = /^(.*)\.r(\d{2,3})$/i;
 const PART_RX = /^(.*)\.part(\d+)\.rar$/i;
 
