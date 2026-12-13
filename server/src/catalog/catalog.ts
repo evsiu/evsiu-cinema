@@ -82,6 +82,7 @@ import { DeadReleaseMemory, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFr
 import { GrabFollower, followConfigFromEnv } from '../pipeline/grab-follow';
 import { NotFoundBook, ladderConfigFromEnv } from '../pipeline/search-ladder';
 import { AltMountQueue } from '../pipeline/altmount-queue';
+import { ResumePinner, resumePinConfigFromEnv } from '../playback/resume-pin';
 import { AltMountWatcher, StageMachine, prewarmHead, prewarmPlan, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from '../arr/arr-events';
 import { envNumber } from '../envparse';
 import { ReleaseLedger, ledgerConfigFromEnv } from '../pipeline/release-ledger';
@@ -484,6 +485,10 @@ export class LiveCatalog {
       if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), prewarm: (dir, phase) => { const p = prewarmPlan(phase, this.anyStreaming(), process.env); return p ? prewarmHead(dir, p.mb, p.tailMb, p.par, phase === 'full' ? () => this.anyStreaming() : undefined).then(() => undefined) : Promise.resolve(); }, fullPrewarmAfterMs: envNumber(process.env.ALTMOUNT_PREWARM_FULL_AFTER_SEC, 20) * 1000, onImported: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.imported', target: i.nzoId, ok: i.ms <= 20_000, detail: { arr: i.arr, ms: i.ms } }); }, onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
     }
     this.altQueue = AltMountQueue.fromEnv(process.env, fetchImpl);
+    {
+      const rp = resumePinConfigFromEnv();
+      this.resumePinner = rp ? new ResumePinner(rp, { fetchImpl, localPath: (p) => this.warmer.localPath(p) }) : null;
+    }
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
     this.truth = new ArrTruth({ radarr: cfg.keepTag.radarr, sonarr: cfg.keepTag.sonarr }, fetchImpl, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
     this.truth.onChange = (keys) => this.onTruthChange(keys);
@@ -647,6 +652,8 @@ export class LiveCatalog {
   companions?: Companions;
   /** AltMount's own queue (position + percentage for the Preparing screen; direct clean-up on Cancel). Unset without ALTMOUNT_URL / ALTMOUNT_API_KEY or with ALTMOUNT_QUEUE=off */
   altQueue?: AltMountQueue;
+  private resumePinner: ResumePinner | null = null;
+  private readonly resumePinPlays = new Map<string, { path: string; sizeBytes: number; durationSec: number }>();
   readonly hookCounters = { received: 0, handled: 0, duplicates: 0, ignored: 0, health: 0, attention: 0 };
   private recentHooks = new Map<string, number>();
   /** the newest playback report (any profile): the restart guard keeps our own jobs away from Jellyfin / the mount for 15 min after it */
@@ -3819,6 +3826,11 @@ export class LiveCatalog {
         void this.heads.consider([...this.headCandidates.values(), { path: src.Path!, sizeBytes: src.Size!, durationSec, avgMbps, container: src.Container ?? undefined, reason: 'playing', itemId, title: item.Name ?? undefined, ...(this.proven?.isProvenPath(src.Path!) ? { proven: true } : {}) }]).catch(() => undefined);
       }
       this.warmOwners.set(info.PlaySessionId, s.id);
+      // where this play stops is pinned in AltMount's segment cache (resume-pin.ts), so a return after the clear-out starts warm
+      if (this.resumePinner && !preview) {
+        this.resumePinPlays.set(info.PlaySessionId, { path: src.Path!, sizeBytes: src.Size!, durationSec: (src.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000 });
+        if (this.resumePinPlays.size > 500) this.resumePinPlays.delete(this.resumePinPlays.keys().next().value as string);
+      }
       warm = { id: info.PlaySessionId, local: (this.warmer.status(info.PlaySessionId)?.state ?? st?.state) === 'local' };
     }
     if (this.proven && src.Path && o.extra !== 'trailer' && !o.download && !isLive && !preview) this.proven.beginPlay({ playSessionId: info.PlaySessionId, userId: s.userId, itemId, jfPath: src.Path });
@@ -5079,6 +5091,16 @@ export class LiveCatalog {
     const preview = this.previewPlays.has(b.playSessionId);
     if (b.event === 'stop') this.previewPlays.delete(b.playSessionId);
     if (b.event === 'stop') this.keepAlive.drop(b.playSessionId);
+    if (b.event === 'stop') {
+      const rp = this.resumePinPlays.get(b.playSessionId);
+      this.resumePinPlays.delete(b.playSessionId);
+      if (rp && this.resumePinner) {
+        const positionSec = outcome?.position ?? b.positionSec;
+        void this.resumePinner.pin({ ...rp, positionSec }).then((r) => {
+          if (r) this.state.audit.add({ actor: 'system', action: 'cache.resume-pin', target: rp.path, ok: r.pinned > 0, detail: { positionSec: Math.round(positionSec), ...r } });
+        }).catch(() => undefined);
+      }
+    }
     else this.keepAlive.touch(b.playSessionId);
     if (plays) {
       if (b.event === 'stop') {
