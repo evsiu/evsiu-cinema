@@ -85,6 +85,37 @@ apply_provider() {
   log "$detail"
 }
 
+# Settings > Setup > Storage and speed saved a new plan (storage.env: STORAGE_*/ALTMOUNT_*/HEADSTORE_GB/VFS_CACHE_MAX_GB/
+# RCLONE_* lines from shared/storage-plan.ts). Waits until nobody is watching (it restarts the stream services), then
+# writes .env, brings AltMount's segment cache in line and recreates rclone and the app. Result: storage-result.json.
+apply_storage() {
+  f=$STATUS_DIR/storage.env
+  [ -f "$f" ] || return 0
+  if playing; then return 0; fi
+  n=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    k=${line%%=*} v=${line#*=}
+    case $k in STORAGE_OPENINGS_GB|STORAGE_RECENT_GB|STORAGE_KEEP_DAYS|ALTMOUNT_SEGCACHE_GB|ALTMOUNT_PIN_GB|HEADSTORE_GB|VFS_CACHE_MAX_GB|RCLONE_STREAMS|RCLONE_MEM_LIMIT) ;; *) continue ;; esac
+    case $v in ''|*[!0-9g]*) continue ;; esac
+    envput "$k" "$v"; n=$((n + 1))
+  done < "$f"
+  rm -f "$f"
+  [ "$n" -gt 0 ] || return 0
+  log "storage plan changed on Settings > Setup: applying it"
+  ok=true detail="In use now"
+  if ! out=$(docker compose --profile setup run --rm -T setup apply --only altmount < /dev/null 2>&1); then
+    ok=false
+    detail=$(printf '%s\n' "$out" | grep -iE 'altmount|error' | tail -1 | tr -d '"\\' | cut -c1-140)
+    detail="AltMount didn't take it: ${detail:-see docker compose logs altmount}"
+  fi
+  # AltMount reads its segment cache at start; rclone and the app take the new values when recreated
+  docker compose restart altmount > /dev/null 2>&1 || true
+  docker compose up -d rclone app > /dev/null 2>&1 || { ok=false detail="rclone or the app didn't restart: see docker compose ps"; }
+  docker compose restart rclone > /dev/null 2>&1 || true
+  printf '{"at":%s,"ok":%s,"detail":"%s"}\n' "$(($(date +%s) * 1000))" "$ok" "$detail" > "$STATUS_DIR/storage-result.json"
+  log "storage plan: $detail"
+}
+
 verify() { # keyless Sigstore: the certificate must name this repo's docker.yml at a v* tag
   # a private image: the registry login is handed to cosign read-only
   set --
@@ -329,6 +360,7 @@ case ${1:-loop} in
   now) command -v git > /dev/null || apk add -q --no-cache git; check force ;;
   check) command -v git > /dev/null || apk add -q --no-cache git; check ;;
   provider) apply_provider ;;
+  storage) apply_storage ;;
   loop)
     command -v git > /dev/null || apk add -q --no-cache git > /dev/null
     last=0
@@ -352,10 +384,11 @@ case ${1:-loop} in
           last=$(date +%s)
         fi
         apply_provider || true
+        apply_storage || true
         sleep "${TICK_S:-60}"; i=$((i + 1))
         if [ "$(md5sum < "$0" 2>/dev/null)" != "$self" ]; then log "updater changed: restarting it"; exec /bin/sh "$0" loop; fi
       done
     done
     ;;
-  *) echo "usage: updater.sh [loop|now|check|provider|rollback|verify REF]" >&2; exit 2 ;;
+  *) echo "usage: updater.sh [loop|now|check|provider|storage|rollback|verify REF]" >&2; exit 2 ;;
 esac

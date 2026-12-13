@@ -2,9 +2,8 @@
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
 import { LandingScan } from '../pipeline/landing-scan';
 import type { TrackEdit } from '../playback/fmp4';
-import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit, type RelatedWhy } from '../../../shared/catalog/related';
-import { basisSeeds, buildTasteMap, pickSeeds, whyLabel, type TasteSeed } from '../../../shared/catalog/taste-map';
-import { parseKey } from '../../../shared/ledger';
+import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit } from '../../../shared/catalog/related';
+import { candKey, ledgerSeeds, pickSeeds, rankPicks, type TasteSeed } from '../../../shared/catalog/picks';
 import { BRANDS } from '../../../shared/catalog/brands';
 import { dayKey, localDay, seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
@@ -27,7 +26,7 @@ import { API, prepareEventFrom, type FaultBody, type PrepareCancelResult, type P
 import { availabilityFromSeerr } from '../../../shared/availability';
 import { allowedForProfile, applyFilters, certLevel, isOnNas } from '../../../shared/filters';
 import { GENRES, genreById, jellyfinGenreNames } from '../../../shared/genres';
-import { dropDismissed, filterRowsForProfile, mergeDismissed, myListRow, pickHero, readyRow } from '../../../shared/rows';
+import { dropDismissed, filterRowsForProfile, mergeDismissed, myListRow, organizeRows, pickHero, readyRow } from '../../../shared/rows';
 import { upNextRow, withoutKnownShows } from '../../../shared/upnext';
 import { correctQuery } from '../../../shared/search/fuzzy';
 import { titleKey } from '../../../shared/search/text';
@@ -39,7 +38,7 @@ import { classifyCredit, dateCredit, isNonFiction, knownFor as knownForCredits, 
 import { tmdbCombinedCredits } from '../upstream/tmdb-credits';
 import type {
   BrowseFilters, BrowseResult, Credit, Episode, Genre, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCollaborator, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
-  SportsEvent, TasteMapData, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
+  SportsEvent, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
 } from '../../../shared/types';
 import type { Config } from '../config';
 import { JellyfinAdapter, resolveCaps, type ClientCaps } from '../upstream/jellyfin';
@@ -68,9 +67,9 @@ import { libraryView, pageFromLegacy } from '../../../shared/search/page';
 import { Wikidata } from '../upstream/wikidata';
 import { TmdbClient } from '../upstream/tmdb';
 import { THEMES, themesInSeason } from '../../../shared/search/themes';
-import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList, MapBasis } from '../../../shared/types';
-import { Reach, STEADY_DAILY } from './reach';
-import { GalaxyService } from './galaxy';
+import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../../shared/types';
+import { Reach, STEADY_DAILY, type ReachKind, type ReachTitle } from './reach';
+import type { GapBook } from './gaps';
 import { TmdbLogos } from '../images/logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from '../speed';
 import { span } from '../trace';
@@ -83,6 +82,7 @@ import { DeadReleaseMemory, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFr
 import { GrabFollower, followConfigFromEnv } from '../pipeline/grab-follow';
 import { NotFoundBook, ladderConfigFromEnv } from '../pipeline/search-ladder';
 import { AltMountQueue } from '../pipeline/altmount-queue';
+import { ResumePinner, resumePinConfigFromEnv } from '../playback/resume-pin';
 import { AltMountWatcher, StageMachine, prewarmHead, prewarmPlan, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from '../arr/arr-events';
 import { envNumber } from '../envparse';
 import { ReleaseLedger, ledgerConfigFromEnv } from '../pipeline/release-ledger';
@@ -107,7 +107,7 @@ import type { MediaCaps } from '../../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
 import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
-import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, markDeadChannels } from '../../../shared/channel-health';
+import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, markDeadChannels, markVpnChannels } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
 import { TranscodeKeepAlive } from '../playback/keepalive';
 
@@ -150,7 +150,7 @@ export interface PlayToken {
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/playback/audiohls.ts); memory only */
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
-  av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts' };
+  av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts'; /** a piece's layout changed half-way while streaming: send this play's pieces buffered */ noStream?: boolean };
   /** fast text subtitles (playback/subwindow.ts): the file as the BFF reads it, and each Jellyfin subtitle index's stream inside it ('s:N') */
   subs?: { file: string; map: Record<number, string> };
   /** translated subtitles (playback/subtranslate.ts): the real track they're made from (its window spec inside the file, its external
@@ -340,8 +340,9 @@ export class LiveCatalog {
   private findable: Findable;
   /** Settings > Stats: the measured "how many can be watched" estimate (reach.ts); null without a TMDB token or Prowlarr */
   private reach: Reach | null = null;
-  /** the Map's galaxy (every title with 10+ TMDB votes); null without a TMDB token or with GALAXY=off */
-  galaxy: GalaxyService | null = null;
+  /** Settings > Can't get (gaps.ts): attached by the app once search + triage exist */
+  gaps: GapBook | null = null;
+  private reachLookup: ((kind: ReachKind, id: number) => Promise<ReachTitle | null>) | null = null;
   private statsCache: { at: number; v: Omit<AppStats, 'you'> } | null = null;
   private index: { at: number; idx: TmdbIndex } | null = null;
   private indexMap: Map<string, IndexedItem[]> | null = null;
@@ -481,9 +482,13 @@ export class LiveCatalog {
     {
       const wc = altMountWatchConfigFromEnv();
       // the big parallel head read (Jellyfin's probe reads hundreds of MB) yields to a play in progress: then only the first 48 MB
-      if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), prewarm: (dir, phase) => { const p = prewarmPlan(phase, this.anyStreaming(), process.env); return p ? prewarmHead(dir, p.mb, p.tailMb, p.par).then(() => undefined) : Promise.resolve(); }, fullPrewarmAfterMs: envNumber(process.env.ALTMOUNT_PREWARM_FULL_AFTER_SEC, 20) * 1000, onImported: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.imported', target: i.nzoId, ok: i.ms <= 20_000, detail: { arr: i.arr, ms: i.ms } }); }, onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
+      if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), prewarm: (dir, phase) => { const p = prewarmPlan(phase, this.anyStreaming(), process.env); return p ? prewarmHead(dir, p.mb, p.tailMb, p.par, phase === 'full' ? () => this.anyStreaming() : undefined).then(() => undefined) : Promise.resolve(); }, fullPrewarmAfterMs: envNumber(process.env.ALTMOUNT_PREWARM_FULL_AFTER_SEC, 20) * 1000, onImported: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.imported', target: i.nzoId, ok: i.ms <= 20_000, detail: { arr: i.arr, ms: i.ms } }); }, onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
     }
     this.altQueue = AltMountQueue.fromEnv(process.env, fetchImpl);
+    {
+      const rp = resumePinConfigFromEnv();
+      this.resumePinner = rp ? new ResumePinner(rp, { fetchImpl, localPath: (p) => this.warmer.localPath(p) }) : null;
+    }
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
     this.truth = new ArrTruth({ radarr: cfg.keepTag.radarr, sonarr: cfg.keepTag.sonarr }, fetchImpl, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
     this.truth.onChange = (keys) => this.onTruthChange(keys);
@@ -534,15 +539,16 @@ export class LiveCatalog {
           const others = [...(t.originalTitle ? [t.originalTitle] : []), ...alts].filter((n) => textSearchable(n));
           return this.findable.check({ kind, tmdbId: t.id, title: t.title, year: t.year ?? 0 }, 'stats', cap, [...new Set(others)].slice(0, 3));
         },
-        lookup: async (kind, id) => {
+        lookup: (this.reachLookup = async (kind, id) => {
           const r = await tmdb.title(kind === 'movie' ? 'movie' : 'tv', id).catch(() => null);
           const m = r as { title?: string; name?: string; originalTitle?: string; originalName?: string; releaseDate?: string; firstAirDate?: string } | null;
           const title = m?.title ?? m?.name ?? '';
           if (!m || !title) return null;
           const original = m.originalTitle ?? m.originalName;
           return { id, title, ...(original && original !== title ? { originalTitle: original } : {}), year: yearOf(m.releaseDate ?? m.firstAirDate) };
-        },
+        }),
         onNas: async (kind, id) => (await this.tmdbIndex()).has(`${kind === 'movie' ? 'movie' : 'tv'}:${id}`),
+        onAnswer: (kind, t, ok) => this.noteSample(kind, t, ok),
         store: { load: () => this.state.kvAll('reach'), save: (k, v, at) => this.state.kvPut('reach', k, v, at) },
         dailySamples: envNum(process.env, 'INDEXER_CAP_STATS', STEADY_DAILY),
         log: (m, d) => console.info(`[${m}]`, JSON.stringify(d ?? {})),
@@ -556,26 +562,6 @@ export class LiveCatalog {
         };
         setTimeout(tick, 60_000).unref();
       }
-    }
-    if (cfg.tmdbReadToken && process.env.GALAXY !== 'off' && process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
-      const tm = new TmdbClient(cfg.tmdbReadToken, cfg.tmdbApiBase, fetchImpl, 0);
-      this.galaxy = new GalaxyService({
-        dir: join(cfg.cacheDir, 'galaxy'),
-        tmdb: {
-          discover: async (kind, params, page) => {
-            const r = await tm.raw(`/discover/${kind}`, { language: 'en-US', ...params, page });
-            return { total_results: Number(r?.total_results ?? 0), total_pages: Number(r?.total_pages ?? 0), results: (r?.results as Record<string, unknown>[] | undefined) ?? [] };
-          },
-          details: (kind, id) => tm.raw(`/${kind}/${id}`, { language: 'en-US', append_to_response: 'recommendations,keywords,credits' }),
-        },
-        minVotes: envNum(process.env, 'GALAXY_MIN_VOTES', 10),
-        rps: envNum(process.env, 'GALAXY_RPS', 20),
-        log: (m, d) => console.info(`[${m}]`, JSON.stringify(d ?? {})),
-      });
-      // first run 10 minutes after start (never in the busy first minutes), then a daily look: rebuild when a week old
-      const g = this.galaxy;
-      const tick = (): void => void g.ensure().finally(() => setTimeout(tick, 24 * 3600_000).unref());
-      setTimeout(tick, 10 * 60_000).unref();
     }
     this.wanted.onNote = markWanted;
     for (const r of this.state.kvAll('seerrUser')) this.seerrUsers.set(r.key, r.value === '' ? undefined : Number(r.value));
@@ -619,6 +605,40 @@ export class LiveCatalog {
   resolver?: ResolveAhead;
   /** pipeline canary (canary.ts), set by app.ts; CANARY=off by default */
   canary?: import('../pipeline/canary').Canary;
+  /** Settings > Can't get: the book, and the Stats sample's earlier misses added to it (titles from TMDB, a few a second, no indexer asked) */
+  attachGaps(g: GapBook): void {
+    this.gaps = g;
+    const misses = this.reach?.misses() ?? [];
+    const lookup = this.reachLookup;
+    if (!misses.length || !lookup) return;
+    void (async () => {
+      for (const m of misses) {
+        if (g.has(`${m.kind}:${m.id}`)) continue;
+        const t = await lookup(m.kind, m.id).catch(() => null);
+        if (t) this.noteSample(m.kind, t, false);
+        await new Promise((r) => setTimeout(r, 300).unref?.());
+      }
+    })().catch(() => undefined);
+  }
+
+  /** a Stats sample answer: a miss joins Can't get (checked properly soon), a find takes a sampled entry off it */
+  private noteSample(kind: ReachKind, t: ReachTitle, ok: boolean): void {
+    const g = this.gaps;
+    if (!g) return;
+    const key = `${kind}:${t.id}`;
+    if (ok) return g.found(key);
+    const alt = t.originalTitle ? [t.originalTitle] : undefined;
+    g.note({
+      key,
+      kind,
+      title: t.title,
+      year: t.year,
+      tmdbId: t.id,
+      origin: 'sampled',
+      q: kind === 'movie' ? { kind: 'movie', tmdbId: t.id, title: t.title, ...(t.year ? { year: t.year } : {}), ...(alt ? { alt } : {}) } : { kind: 'tv', byName: true, title: `${t.title} S01E01`, season: 1, episode: 1, names: [t.title, ...(alt ?? [])] },
+    });
+  }
+
   attachResolver(r: ResolveAhead): void {
     this.resolver = r;
     this.prefilter.attach({ resolved: r });
@@ -632,6 +652,8 @@ export class LiveCatalog {
   companions?: Companions;
   /** AltMount's own queue (position + percentage for the Preparing screen; direct clean-up on Cancel). Unset without ALTMOUNT_URL / ALTMOUNT_API_KEY or with ALTMOUNT_QUEUE=off */
   altQueue?: AltMountQueue;
+  private resumePinner: ResumePinner | null = null;
+  private readonly resumePinPlays = new Map<string, { path: string; sizeBytes: number; durationSec: number }>();
   readonly hookCounters = { received: 0, handled: 0, duplicates: 0, ignored: 0, health: 0, attention: 0 };
   private recentHooks = new Map<string, number>();
   /** the newest playback report (any profile): the restart guard keeps our own jobs away from Jellyfin / the mount for 15 min after it */
@@ -641,7 +663,8 @@ export class LiveCatalog {
   /** one Get of one episode per person per 3 s: a prewarm and a Play (or a double click) that arrive together make one Sonarr call, one budget unit, one audit line */
   /** which live channels are off air right now (shared/channel-health.ts): the relay and /api/play report into it, the guide reads it */
   readonly channelHealth = new ChannelHealth();
-  private deadGuide: { ref: LiveChannel[]; version: string; out: LiveChannel[] } | null = null;
+  /** per guide (each length is its own array: Live asks 6 h then 24 h, the keep-warm 36 h): one slot made them evict each other, so every ask rebuilt */
+  private deadGuide = new WeakMap<LiveChannel[], { version: string; out: LiveChannel[] }>();
   /** the channel check's verdicts (server/src/live/channelcheck.ts): channels hidden because they never show a picture */
   liveHidden?: { isHidden(name: string): boolean; count(): number; version: number };
   private readonly episodeGetOnce = new Coalescer<StatusResponse>(3_000);
@@ -1080,7 +1103,8 @@ export class LiveCatalog {
     // hero titles whose trailer isn't known yet: looked up in the background (the next snapshot carries them)
     const unknown = merged.hero.filter((t) => !t.trailer && t.tmdbId);
     if (unknown.length) void Promise.all(unknown.map((t) => this.trailer(s, t.kind, t.id).catch(() => null)));
-    let value: HomeData = { hero: merged.hero, rows: filterRowsForProfile(rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution };
+    // the one Home order (shared/rows.ts organizeRows): every client gets it from here, the web app applies the same order again
+    let value: HomeData = { hero: merged.hero, rows: organizeRows(filterRowsForProfile(rows, s.profile.isKids ? s.profile : null)), attribution: merged.attribution };
     // round 8: Leaving Soon (Maintainerr) goes last
     if (extra) value = { ...value, rows: [...value.rows.filter((r) => r.id !== extra.id), extra] };
     // trailers already known (title pages, detail reads) on every row, not only the catalog rows — no upstream call
@@ -1360,11 +1384,14 @@ export class LiveCatalog {
   /** "Requested by You": the user's open requests (pending/processing), resolved to titles. */
   private async requestedRow(s: Session): Promise<Row | null> {
     if (!this.seerr || s.seerrUserId === undefined) return null;
-    // stale-while-revalidate (60 s): a slow Seerr can't hold up a Home rebuild; request() clears it
+    // stale-while-revalidate (60 s): a slow Seerr can't hold up a Home rebuild; request() clears it. Up to 50 (was 10): an open request
+    // must never be hidden behind newer ones (12 Dec 2026: the 11th, from 30 Oct, was invisible); the janitor clears ones that can't arrive.
     const uid = s.seerrUserId;
-    const r = await this.cache.get(`seerrreq:${uid}`, 60_000, () => this.seerr!.requests({ take: 10, requestedBy: uid, sort: 'added', filter: 'unavailable' }, uid)).catch(() => null);
-    const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5);
+    const r = await this.cache.get(`seerrreq:${uid}`, 60_000, () => this.seerr!.requests({ take: 50, requestedBy: uid, sort: 'added', filter: 'unavailable' }, uid)).catch(() => null);
     const idx = await this.tmdbIndex().catch(() => null);
+    // a film the library holds is not "requested" any more, whatever Seerr still says (live, 12 Dec: Casablanca, Clayface and Shoplifters,
+    // in Ready to play and partly watched, were still in this row); a show stays while a season of it is still on its way
+    const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5 && !(q.media.mediaType !== 'tv' && idx?.lib(`movie:${q.media.tmdbId}`)));
     const titles = await Promise.all(
       open.map(async (q) => {
         const kind = q.media!.mediaType === 'tv' ? 'tv' : 'movie';
@@ -1713,7 +1740,7 @@ export class LiveCatalog {
     return (await this.relatedHits(kind, tmdbId, uid)).map((h) => h.c.data!).filter(Boolean);
   }
 
-  /** the related titles with their scores and reasons (the Map uses both); cached an hour */
+  /** the related titles with their scores and reasons; cached an hour */
   private relatedHits(kind: 'movie' | 'tv', tmdbId: number, uid?: number): Promise<RelatedHit<SeerrMedia>[]> {
     return this.cache.get(`related:v3:${kind}:${tmdbId}`, 60 * 60_000, async (): Promise<RelatedHit<SeerrMedia>[]> => {
       const cs = this.cs!;
@@ -1731,7 +1758,7 @@ export class LiveCatalog {
       const det = (await capped<SeerrMovieDetails | SeerrTvDetails>(kind === 'movie' ? cs.movie(tmdbId) : cs.tv(tmdbId))) as (SeerrMovieDetails & SeerrTvDetails) | null;
       if (!det) {
         const r = await capped(cs.recommendations(kind, tmdbId, uid));
-        return asMedia(r?.results).map((m) => ({ c: candidateFromSeerr(m), s: 1, why: { kind: 'fans' } }));
+        return asMedia(r?.results).map((m) => ({ c: candidateFromSeerr(m), s: 1 }));
       }
       const genreIds = (det.genres ?? []).map((g) => g.id);
       const language = det.originalLanguage;
@@ -1752,13 +1779,12 @@ export class LiveCatalog {
       const peopleWork = peopleLists
         .flatMap((c) => (c?.crew ?? []).filter((x) => x.mediaType === kind && own.has(x.job ?? '')))
         .sort((a, b) => (b.voteCount ?? 0) - (a.voteCount ?? 0));
-      const kwDefs = (det.keywords ?? []).slice(0, 12);
       return rankRelatedScored<SeerrMedia>({
         src: { tmdbId, kind, genreIds, language, year },
         recs: cands([...(recs1?.results ?? []), ...(recs2?.results ?? [])]),
         similar: cands(sim?.results),
         franchise: cands(col?.parts),
-        keywords: kwLists.map((l, i) => ({ total: l?.totalResults ?? 0, items: cands(l?.results), name: kwDefs[i]?.name })),
+        keywords: kwLists.map((l) => ({ total: l?.totalResults ?? 0, items: cands(l?.results) })),
         catalogSize: size?.totalResults ?? 0,
         people: cands(peopleWork.slice(0, 20)),
         sameLanguage: cands(lang?.results),
@@ -1766,136 +1792,55 @@ export class LiveCatalog {
     });
   }
 
-  // ---------- My List > Map ----------
+  // ---------- Home > Picked for you ----------
+  private pickKicks = new Map<string, number>();
   /**
-   * The profile's taste map (shared/catalog/taste-map.ts): what it watched, finished and kept, and the titles those point at.
-   * Built in the background and cached 30 min per profile (served stale while a rebuild runs, and kept across restarts, so only a
-   * profile's very first map is ever waited for; Home starts that one in the background); a first build that takes longer
-   * than `waitMs` answers ready: false and the client asks again. Every pick is available to play and allowed for the profile.
+   * Home's "Picked for you" (shared/catalog/picks.ts): the titles what the profile watched and kept point at, only what can be
+   * played and what the profile may see. Built in the background and cached 30 min per profile (kept across restarts); Home never
+   * waits for it: a profile with no built list gets the row on a later Home.
    */
-  async tasteMap(s: Session, waitMs = 8000, basis: MapBasis = 'all'): Promise<TasteMapData> {
-    // 'all' keeps the plain key: Home's "Picked for you" reads that map
-    const key = basis === 'all' ? `tastemap:v3:${s.userId}` : `tastemap:v3:${s.userId}:${basis}`;
-    const p = this.cache.get(key, 30 * 60_000, () => this.buildTasteMapFor(s, basis));
-    const empty: TasteMapData = { nodes: [], edges: [], ready: false };
-    return withTimeout(p.catch(() => ({ ...empty, ready: true })), waitMs, empty);
-  }
-
-  /** the galaxy's real neighbours of a map title ('movie:<tmdb>' / 'tv:<tmdb>'), as map reasons; none until the galaxy is built */
-  private galaxyLinks(): ((key: string) => { key: string; w: number; why: RelatedWhy }[]) | undefined {
-    const g = this.galaxy;
-    if (!g || g.status().state === 'off') return undefined;
-    return (key) => {
-      const [kind, id] = key.split(':');
-      const node = g.node(Number(id) * 2 + (kind === 'tv' ? 1 : 0));
-      if (!node) return [];
-      const out: { key: string; w: number; why: RelatedWhy }[] = [];
-      for (const l of node.links) {
-        const why: RelatedWhy | null = l.why === 'franchise' ? { kind: 'franchise' } : l.why === 'fans' ? { kind: 'fans' } : l.why === 'people' ? { kind: 'people' } : l.why === 'keyword' ? (l.label ? { kind: 'keyword', keyword: l.label } : null) : { kind: 'genre' };
-        if (why) out.push({ key: `${l.key % 2 ? 'tv' : 'movie'}:${Math.floor(l.key / 2)}`, w: l.w, why });
-      }
-      return out;
-    };
-  }
-
-  private tasteKicks = new Map<string, number>();
-  /** My List was opened: have the profile's map ready (or current) by the time its Map switch is pressed */
-  primeTasteMap(s: Session): void {
-    const hit = this.cache.peek<TasteMapData>(`tastemap:v3:${s.userId}`);
-    if (hit && Date.now() - hit.at < 30 * 60_000) return;
-    setTimeout(() => void this.tasteMap(this.sessions.get(s.id) ?? s, 0).catch(() => undefined), 1500).unref?.();
-  }
-  /** Home's "Picked for you": the map's best picks, only when a map is already built (Home never waits for one) */
   private pickedForYou(s: Session): Row | null {
-    const hit = this.cache.peek<TasteMapData>(`tastemap:v3:${s.userId}`);
+    const hit = this.cache.peek<TitleSummary[]>(`picks:v1:${s.userId}`);
     if (!hit || Date.now() - hit.at > 30 * 60_000) {
-      // build (or refresh) it in the background a little later, never competing with the Home answer itself, at most once per 30 min
-      // per profile: so the map is ready before My List › Map is opened, and the copy kept across restarts stays current
-      const last = this.tasteKicks.get(s.userId) ?? 0;
+      // build (or refresh) it a little later, never competing with the Home answer itself, at most once per 30 min per profile
+      const last = this.pickKicks.get(s.userId) ?? 0;
       if (Date.now() - last > 30 * 60_000) {
-        this.tasteKicks.set(s.userId, Date.now());
-        setTimeout(() => void this.tasteMap(this.sessions.get(s.id) ?? s, 0).catch(() => undefined), 20_000).unref?.();
+        this.pickKicks.set(s.userId, Date.now());
+        setTimeout(() => void this.buildPicksNow(this.sessions.get(s.id) ?? s).catch(() => undefined), 20_000).unref?.();
       }
       if (!hit) return null;
     }
-    const picks = hit.value.nodes.filter((n) => n.role === 'pick').slice(0, 20);
-    return picks.length >= 4 ? { id: 'picked-for-you', title: 'Picked for you', layout: 'poster', items: picks.map((n) => ({ title: n.title })), seeAll: '/map' } : null;
+    const picks = hit.value.slice(0, 20);
+    return picks.length >= 4 ? { id: 'picked-for-you', title: 'Picked for you', layout: 'poster', items: picks.map((title) => ({ title })) } : null;
   }
 
-  /** what the profile has played (the ledger, two years) and kept (My List), as map seeds; everything played is never picked */
-  private async tasteSeeds(s: Session, now: number): Promise<{ seeds: TasteSeed[]; exclude: Set<string>; known: Map<string, TitleSummary> }> {
-    const seeds: TasteSeed[] = [];
-    const exclude = new Set<string>();
-    const shows = new Map<number, { played: number; at: number; title?: string }>();
-    for (const r of this.progress.ledger.list(s.userId, { since: now - 730 * 86_400_000, limit: 5000 })) {
-      if (!(r.played || r.positionSec > 0)) continue;
-      const at = r.playedAt ?? r.updatedAt;
-      if (r.kind === 'movie' && r.tmdb) {
-        exclude.add(`movie:${r.tmdb}`);
-        seeds.push({ key: `movie:${r.tmdb}`, kind: 'movie', tmdbId: r.tmdb, title: r.title ?? '', signal: r.played ? 'finished' : 'started', at });
-        continue;
-      }
-      const k = parseKey(r.key);
-      if (r.kind !== 'episode' || k?.db !== 'tmdb') continue;
-      const sh = shows.get(k.id) ?? { played: 0, at: 0, title: r.title };
-      if (r.played) sh.played++;
-      sh.at = Math.max(sh.at, at);
-      shows.set(k.id, sh);
-    }
-    for (const [id, sh] of shows) {
-      exclude.add(`tv:${id}`);
-      // three finished episodes = a show you watch, not one you sampled
-      seeds.push({ key: `tv:${id}`, kind: 'tv', tmdbId: id, title: sh.title ?? '', signal: sh.played >= 3 ? 'finished' : 'watching', at: sh.at });
-    }
-    const known = new Map<string, TitleSummary>();
-    for (const t of await this.myList(s).catch(() => [] as TitleSummary[])) {
-      if (!t.tmdbId) continue;
-      const key = `${t.kind === 'show' ? 'tv' : 'movie'}:${t.tmdbId}`;
-      known.set(key, t);
-      // kept AND watched = a favourite; kept but not watched yet = a wish
-      seeds.push({ key, kind: t.kind === 'show' ? 'tv' : 'movie', tmdbId: t.tmdbId, title: t.title, signal: exclude.has(key) ? 'favourite' : 'list' });
-      exclude.add(key);
-    }
-    return { seeds, exclude, known };
+  /** builds the profile's picks now (tests and the background kick) */
+  buildPicksNow(s: Session): Promise<TitleSummary[]> {
+    return this.cache.get(`picks:v1:${s.userId}`, 30 * 60_000, () => this.buildPicks(s));
   }
 
-  private async buildTasteMapFor(s: Session, basis: MapBasis = 'all'): Promise<TasteMapData> {
+  /** what the profile has played (the ledger, two years) and kept (My List), as pick seeds; everything played or kept is never picked */
+  private async tasteSeeds(s: Session, now: number): Promise<{ seeds: TasteSeed[]; exclude: Set<string> }> {
+    const rows = this.progress.ledger.list(s.userId, { since: now - 730 * 86_400_000, limit: 5000 });
+    const kept = await this.myList(s).catch(() => [] as TitleSummary[]);
+    return ledgerSeeds(rows, kept.map((t) => ({ kind: t.kind === 'show' ? 'show' : 'movie', tmdbId: t.tmdbId, title: t.title })));
+  }
+
+  private async buildPicks(s: Session): Promise<TitleSummary[]> {
+    if (!this.cs) return [];
     const now = Date.now();
-    const got = await this.tasteSeeds(s, now);
-    // every title of yours stays excluded from picks whatever the basis (a watched film is never recommended back)
-    const { exclude, known } = got;
-    const all = basisSeeds(got.seeds, basis);
-    if (!this.cs) return { nodes: [], edges: [], ready: true };
-    const idx = await this.tmdbIndex().catch(() => null);
-    // the seeds' own tiles: My List already has them; a played title is drawn from its (cached) detail
-    const chosen = pickSeeds(all, now);
-    const seedTitle = new Map<string, TitleSummary>();
-    await mapLimit(chosen, 6, async (sd) => {
-      let t = known.get(sd.key);
-      if (!t) {
-        const d = await this.seerrDetail(sd.kind, sd.tmdbId, s, 4000);
-        if (d) t = this.truthify(fromSeerr({ ...d, id: sd.tmdbId, mediaType: sd.kind, genreIds: d.genres?.map((g) => g.id) } as SeerrMovieResult | SeerrTvResult, idx?.lib(`${sd.kind}:${sd.tmdbId}`)));
-      }
-      if (t) seedTitle.set(sd.key, t);
-    });
-    const seeds = chosen.filter((sd) => seedTitle.has(sd.key));
+    const { seeds: all, exclude } = await this.tasteSeeds(s, now);
+    const seeds = pickSeeds(all, now);
     const related = new Map<string, RelatedHit<SeerrMedia>[]>();
     await mapLimit(seeds, 4, async (sd) => {
       related.set(sd.key, await this.relatedHits(sd.kind, sd.tmdbId, s.seerrUserId).catch(() => []));
     });
-    // a generous first cut, then only what can be played and what the profile may see; the map is rebuilt without the rest
-    const linksOf = this.galaxyLinks();
-    let map = buildTasteMap({ seeds, related, exclude, now, maxPicks: 70 });
-    const pickNodes = map.nodes.filter((n) => n.role === 'pick');
-    const mapped = await this.mapSeerr(pickNodes.map((n) => n.data!), s);
+    // a generous first cut, then only what can be played and what the profile may see, in the same order
+    const ranked = rankPicks({ seeds, related, exclude, now, max: 70 });
+    const mapped = await this.mapSeerr(ranked.map((p) => p.c.data!).filter(Boolean), s);
     const ok = await this.playableOnly(await this.kidsSafe(s, mapped));
-    const pickTitle = new Map(ok.map((t) => [`${t.kind === 'show' ? 'tv' : 'movie'}:${t.tmdbId}`, t]));
-    for (const n of pickNodes) if (!pickTitle.has(n.key)) exclude.add(n.key);
-    // the rebuild may only pick what the first cut checked: "every title gets a pick" (PR 214) reaches further down each
-    // title's list than the first cut did, and an unchecked pick had no title (12 Dec: the app crashed to a black screen on it)
-    const checked = new Map([...related].map(([k, hits]) => [k, hits.filter((h) => pickTitle.has(h.c.key) || seedTitle.has(h.c.key))]));
-    map = buildTasteMap({ seeds, related: checked, exclude, now, linksOf });
-    return taggedMap(map, (key) => seedTitle.get(key) ?? pickTitle.get(key));
+    const byKey = new Map(ok.map((t) => [`${t.kind === 'show' ? 'tv' : 'movie'}:${t.tmdbId}`, t]));
+    return ranked.map((p) => byKey.get(candKey(p.c))).filter((t): t is TitleSummary => !!t).slice(0, 40);
   }
 
   // ---------- people ----------
@@ -2295,7 +2240,8 @@ export class LiveCatalog {
     )
       .flat()
       .sort((a, b) => (Date.parse(b.PremiereDate ?? b.DateCreated ?? '') || 0) - (Date.parse(a.PremiereDate ?? a.DateCreated ?? '') || 0))
-      .slice(0, 40);
+      // every replay stored on the NAS is listed (nothing downloaded is hidden); Sportarr's placeholders for future events fill up to 40
+      .filter(((virtual = 0) => (it: BaseItemDto) => it.LocationType !== 'Virtual' || ++virtual <= 40)());
     const events: SportsEvent[] = items.map((it) => {
       const at = Date.parse(it.PremiereDate ?? it.DateCreated ?? '') || Date.now();
       // Sportarr adds upcoming events as items dated in the future (no file yet); they may air on a live channel
@@ -2321,11 +2267,13 @@ export class LiveCatalog {
       // left out, except a favourite, which stays greyed where the person put it. The same array is handed back while nothing changed.
       const hid = this.liveHidden;
       const dead = this.channelHealth.dead();
-      if (!dead.size && !hid?.count()) return g;
-      const version = `${this.channelHealth.version}:${hid?.version ?? 0}`;
-      if (this.deadGuide && this.deadGuide.ref === g && this.deadGuide.version === version) return this.deadGuide.out;
-      const out = hideCheckedChannels(markDeadChannels(g, this.channelHealth), hid);
-      this.deadGuide = { ref: g, version, out };
+      const vpn = this.liveVpn;
+      if (!dead.size && !hid?.count() && !vpn) return g;
+      const version = `${this.channelHealth.version}:${hid?.version ?? 0}:${vpn?.version ?? 0}:${vpn?.up() ? 1 : 0}`;
+      const memo = this.deadGuide.get(g);
+      if (memo && memo.version === version) return memo.out;
+      const out = markVpnChannels(hideCheckedChannels(markDeadChannels(g, this.channelHealth), hid), vpn);
+      this.deadGuide.set(g, { version, out });
       return out;
     } catch (e) {
       const status = (e as { response?: { status?: number } }).response?.status;
@@ -2705,6 +2653,9 @@ export class LiveCatalog {
       // earlier cancel (Radarr ignores it for good), or removed (nothing will ever pick it up). Neither may wait out the 3 min "just asked" window.
       if (pid.kind === 'movie') {
         const arr = await this.radarrMovieState(pid.tmdbId).catch(() => 'unknown' as const);
+        // the person pressed Play again: a fresh search runs below, so an old "not found" / "taken down" answer must not end the wait at once
+        // (12 Dec 2026, Shoplifters: the new search grabbed a copy while the screen already said "taken down")
+        if (arr === 'unmonitored' || (arr === 'wanted' && appOwnsMovieSearch())) this.notFound.forget(`${titleId}|now|`);
         // not in Radarr at all: the Preparing poll's heal resets Seerr's stale record and asks again right away
         if (arr === 'missing') return this.status(s, titleId, true);
         // un-monitored: monitored again and fetched (known-good release first) by the pre-filter
@@ -2846,7 +2797,11 @@ export class LiveCatalog {
         const start = await this.showStartEpisode(s, pid.tmdbId);
         this.showStarts.set(`${s.userId}|${titleId}|now`, { episodeId: start, at: Date.now() });
         await this.getEpisode(s, titleId, start, 'heal');
-      } else await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, is4k: false }, await this.seerrActor(s));
+      } else {
+        await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, is4k: false }, await this.seerrActor(s));
+        // nobody else searches a film the app asked for (MOVIE_SEARCH_OWNER=app), and the "just asked" mark below holds the re-search back
+        this.searchAfterAsk(pid.tmdbId, `tmdb-movie-${pid.tmdbId}|now|`);
+      }
       this.recentAsks.set(key, Date.now());
       this.noteSearchedAsk(key);
       console.warn(`[heal] ${key}: Seerr's record was stale (not on the NAS, not in the arr) — reset and requested again`);
@@ -2881,6 +2836,11 @@ export class LiveCatalog {
     if (!e) return 'unknown';
     const m = (await arrCall<{ tmdbId?: number; monitored?: boolean; hasFile?: boolean }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
     return !m ? 'missing' : m.hasFile ? 'has' : m.monitored === false ? 'unmonitored' : 'wanted';
+  }
+
+  /** after the app asked Seerr for a film outside a Play (a pre-warm, a stale-record heal): run the checked pick, as a Play's request does */
+  private searchAfterAsk(tmdbId: number, noteKey: string): void {
+    if ((process.env.RELEASE_PREFILTER_MOVIES ?? 'on').toLowerCase() !== 'off' || appOwnsMovieSearch()) void this.prefilterMovie(tmdbId, noteKey, false).catch(() => undefined);
   }
 
   /**
@@ -3535,7 +3495,9 @@ export class LiveCatalog {
     // of the profile's (kids) channels
     if (s.profile.isKids && item !== top) await this.assertKidsPlayable(s, top, item);
     // the ledger knows where this profile was even if the item is new (evicted, re-requested, re-imported)
-    const meta = o.extra === 'trailer' || o.download ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
+    // the ledger (Continue Watching, Picked for you, Because you watched) holds films and shows only: a sports replay or a recording keeps
+    // Jellyfin's own resume point on its own page (Edison, 12 Dec 2026)
+    const meta = o.extra === 'trailer' || o.download || !(await this.jf.inCatalog(item)) ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
     // the ledger check (and its write-back) runs in parallel with PlaybackInfo; Jellyfin only uses the start position
     // for transcodes, so a direct play never waits for it (a transcode whose start moved is re-asked below)
     const ledgerP = meta ? this.progress.beforePlay(s.userId, s.token, meta, item).catch(() => undefined) : Promise.resolve(undefined);
@@ -3593,6 +3555,12 @@ export class LiveCatalog {
     // live TV: a device without HEVC (or one that just failed to show a picture) never gets an HEVC-only source: the next
     // source is used, or Jellyfin transcodes the channel to H.264 when every source is HEVC
     let liveUp = isLive ? this.liveDirect?.(item.Name ?? '') : undefined;
+    // a re-stream of a paid channel plays only through a VPN, checked right now (Edison, 12 Dec 2026). It never falls back to Jellyfin either:
+    // Jellyfin would fetch it from the home address
+    if (isLive && this.liveVpn?.only(item.Name ?? '')) {
+      if (!(await this.liveVpn.ensure(60_000).catch(() => false))) throw new HttpError(403, 'This channel plays only through a VPN, and none is on right now. Set one up in Settings › Setup to watch it.', undefined, 'vpn_required');
+      if (!liveUp) throw new HttpError(503, 'This channel is unavailable right now.', undefined, 'live_unavailable');
+    }
     // (HEVC in MPEG-TS HLS gives sound and a black picture even on devices that decode HEVC in MP4, e.g. desktop Safari — so live always prefers H.264 sources)
     if (liveUp) liveUp = (await this.liveAvc?.(item.Name ?? '', 900).catch(() => undefined)) ?? undefined;
     const askInfo = (start: number, noDirectPlay = false) =>
@@ -3860,6 +3828,11 @@ export class LiveCatalog {
         void this.heads.consider([...this.headCandidates.values(), { path: src.Path!, sizeBytes: src.Size!, durationSec, avgMbps, container: src.Container ?? undefined, reason: 'playing', itemId, title: item.Name ?? undefined, ...(this.proven?.isProvenPath(src.Path!) ? { proven: true } : {}) }]).catch(() => undefined);
       }
       this.warmOwners.set(info.PlaySessionId, s.id);
+      // where this play stops is pinned in AltMount's segment cache (resume-pin.ts), so a return after the clear-out starts warm
+      if (this.resumePinner && !preview) {
+        this.resumePinPlays.set(info.PlaySessionId, { path: src.Path!, sizeBytes: src.Size!, durationSec: (src.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000 });
+        if (this.resumePinPlays.size > 500) this.resumePinPlays.delete(this.resumePinPlays.keys().next().value as string);
+      }
       warm = { id: info.PlaySessionId, local: (this.warmer.status(info.PlaySessionId)?.state ?? st?.state) === 'local' };
     }
     if (this.proven && src.Path && o.extra !== 'trailer' && !o.download && !isLive && !preview) this.proven.beginPlay({ playSessionId: info.PlaySessionId, userId: s.userId, itemId, jfPath: src.Path });
@@ -3915,6 +3888,8 @@ export class LiveCatalog {
   readonly liveTv: LiveTvService;
   /** channel name → its own HLS URL (set by app.ts when the iptv-org playlist is on) */
   liveDirect?: (name: string) => string | undefined;
+  /** re-streams that play only through a VPN (server/src/live/egress.ts VpnCheck + iptvorg.ts vpnOnly) */
+  liveVpn?: { only(name: string): boolean; up(): boolean; ensure(maxAgeMs?: number): Promise<boolean>; version: number };
   liveBad?: (name: string) => void;
   liveAvc?: (name: string, budgetMs?: number) => Promise<string | undefined>;
   liveAlts?: (name: string) => string[];
@@ -4209,6 +4184,7 @@ export class LiveCatalog {
         if (claim !== 'ok') throw Object.assign(new Error(claim), { prewarm: claim });
         // films only from here (shows returned above: never a season request from a pre-warm)
         const tags = this.cfg.prewarmTags.movie;
+        let asked = true;
         try {
           await this.seerr.createRequest({ mediaType: q.kind, mediaId: q.tmdbId, is4k: false, ...(tags.length ? { tags } : {}) }, await this.seerrActor(s));
         } catch (e) {
@@ -4216,7 +4192,12 @@ export class LiveCatalog {
             this.ledger.release(key);
             throw e;
           }
+          // Seerr already holds it: only a film Radarr wants and nobody is fetching gets the checked pick (never one a cancel un-monitored)
+          asked = (await this.radarrMovieState(q.tmdbId).catch(() => 'unknown' as const)) === 'wanted';
         }
+        // Seerr no longer makes Radarr search on add (MOVIE_SEARCH_OWNER=app): without the checked pick a pre-warmed film sat in Radarr as
+        // "wanted" and nothing fetched it (12 Dec 2026, Spider-Man: Brand New Day, asked for 21:14, still nothing when Play was pressed 23:42)
+        if (asked) this.searchAfterAsk(q.tmdbId, `${id}|now|`);
         this.cache.invalidate('seerr:movie:');
         this.cache.invalidate('seerr:tv:');
         this.cache.invalidate('seerrreq:');
@@ -4389,6 +4370,7 @@ export class LiveCatalog {
 
   /** ledger meta for a Jellyfin item (episodes need their series' provider ids) */
   async metaForItem(s: Session, it: BaseItemDto): Promise<PlayMeta | null> {
+    if (!(await this.jf.inCatalog(it))) return null;
     if (it.Type === BaseItemKind.Episode && it.SeriesId) {
       const series = await this.jf.item(s.token, s.userId, it.SeriesId).catch(() => undefined);
       return this.progress.metaFor(it, series);
@@ -4990,7 +4972,7 @@ export class LiveCatalog {
   }
 
   /** the shared catalog caches (discover lists, trending, Netflix title matches, people) as of now, for a restart */
-  private static PERSIST = ['cat:', 'seerr:discover', 'seerr:trending', 'seerr:recommendations', 'seerr:person', 'seerr:combinedCredits', 'seerr:upcomingMovies', 'seerr:collection', 'tastemap:'];
+  private static PERSIST = ['cat:', 'seerr:discover', 'seerr:trending', 'seerr:recommendations', 'seerr:person', 'seerr:combinedCredits', 'seerr:upcomingMovies', 'seerr:collection', 'picks:'];
   private get persistFile(): string {
     return join(this.cfg.cacheDir, 'catalog-cache.json');
   }
@@ -5111,6 +5093,16 @@ export class LiveCatalog {
     const preview = this.previewPlays.has(b.playSessionId);
     if (b.event === 'stop') this.previewPlays.delete(b.playSessionId);
     if (b.event === 'stop') this.keepAlive.drop(b.playSessionId);
+    if (b.event === 'stop') {
+      const rp = this.resumePinPlays.get(b.playSessionId);
+      this.resumePinPlays.delete(b.playSessionId);
+      if (rp && this.resumePinner) {
+        const positionSec = outcome?.position ?? b.positionSec;
+        void this.resumePinner.pin({ ...rp, positionSec }).then((r) => {
+          if (r) this.state.audit.add({ actor: 'system', action: 'cache.resume-pin', target: rp.path, ok: r.pinned > 0, detail: { positionSec: Math.round(positionSec), ...r } });
+        }).catch(() => undefined);
+      }
+    }
     else this.keepAlive.touch(b.playSessionId);
     if (plays) {
       if (b.event === 'stop') {
@@ -5265,23 +5257,4 @@ export function withParam(url: string, key: string, value: string | number): str
 /** a track's language for the title menu: its dialect / variant code when the tag or title names one ('zh-yue'), else the plain 2-letter code */
 function streamLang(x: { Language?: string | null; Title?: string | null; DisplayTitle?: string | null }, kind: 'audio' | 'sub'): string {
   return trackVariant(x.Language, [x.Title, x.DisplayTitle].filter(Boolean).join(' '), kind) ?? lang2(x.Language ?? undefined);
-}
-
-/** the map as the app gets it; a node without a title (never expected) is dropped with its lines, never sent half-empty */
-export function taggedMap<T extends { key: string; role: 'seed' | 'pick'; signal?: TasteMapData['nodes'][number]['signal']; score: number; pos: [number, number, number]; kind: 'movie' | 'tv' }>(
-  map: { nodes: T[]; edges: { a: number; b: number; w: number; why: Parameters<typeof whyLabel>[0] }[] },
-  title: (key: string) => TitleSummary | undefined,
-): TasteMapData {
-  const at = new Map<number, number>();
-  const nodes: TasteMapData['nodes'] = [];
-  map.nodes.forEach((n, i) => {
-    const t = title(n.key);
-    if (!t) return;
-    at.set(i, nodes.length);
-    nodes.push({ title: t, role: n.role, signal: n.signal, score: Math.round(n.score * 1000) / 1000, pos: n.pos });
-  });
-  const edges = map.edges
-    .filter((e) => at.has(e.a) && at.has(e.b))
-    .map((e) => ({ a: at.get(e.a)!, b: at.get(e.b)!, w: Math.round(e.w * 1000) / 1000, why: whyLabel(e.why, map.nodes[e.b]!.kind) }));
-  return { ready: true, nodes, edges };
 }

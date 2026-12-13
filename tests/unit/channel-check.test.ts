@@ -184,3 +184,51 @@ describe.skipIf(!hasFfmpeg)('ffmpeg judges real clips', () => {
     expect(judgeFrames(parseSignalStats((await spawnCheckRunner()(ffmpegCheckArgs(), clip(src), 20_000)) ?? ''))).toBe(want);
   });
 });
+
+describe('retired channels (dead for a week leave the lineup)', () => {
+  const H = 3600_000;
+  const mk = (t: { now: number }, list: () => { name: string; urls: string[] }[] = () => []) =>
+    new ChannelCheck({ channels: list, fetch: (async () => new Response('', { status: 404 })) as unknown as typeof fetch, run: async () => '', file: join(mkdtempSync(join(tmpdir(), 'cc-')), 'c.json'), now: () => t.now, gapMs: 0 });
+  it('dead on every check for 7 days retires; a still picture (music card) never does; it comes back for a fresh look after 30 days', () => {
+    const t = { now: 1_000 * H };
+    const c = mk(t);
+    c.record('Gone', 'dead', undefined);
+    c.record('Quiet', 'still', undefined);
+    t.now += 1 * H;
+    c.record('Gone', 'dead', undefined);
+    for (let i = 0; i < 3; i++) c.record('Quiet', 'still', undefined);
+    expect(c.isHidden('Gone')).toBe(true);
+    expect(c.retired('Gone')).toBe(false);
+    t.now += 7 * 24 * H;
+    c.record('Gone', 'dead', undefined);
+    c.record('Quiet', 'still', undefined);
+    expect(c.retired('Gone')).toBe(true);
+    expect(c.retired('Quiet')).toBe(false);
+    t.now += 31 * 24 * H;
+    expect(c.retired('Gone')).toBe(false);
+  });
+  it('a channel that plays once is never retired', () => {
+    const t = { now: 1_000 * H };
+    const c = mk(t);
+    c.record('Flaky', 'dead', undefined);
+    t.now += 1 * H;
+    c.record('Flaky', 'dead', undefined);
+    t.now += 4 * 24 * H;
+    c.record('Flaky', 'ok', undefined);
+    t.now += 4 * 24 * H;
+    c.record('Flaky', 'dead', undefined);
+    expect(c.retired('Flaky')).toBe(false);
+  });
+  it('a sweep keeps a retired channel\'s state while it is out of the lineup', async () => {
+    const t = { now: 1_000 * H };
+    const c = mk(t, () => []);
+    c.record('Gone', 'dead', undefined);
+    t.now += 8 * 24 * H;
+    c.record('Gone', 'dead', undefined);
+    c.record('Hidden only', 'dead', undefined);
+    expect(c.retired('Gone')).toBe(true);
+    await c.sweep();
+    expect(c.retired('Gone')).toBe(true);
+    expect(c.state('Hidden only')).toBeUndefined();
+  });
+});

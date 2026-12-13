@@ -49,4 +49,25 @@ describe('a jump always asks for the picture (watchSeekLoads)', () => {
     expect(startLoad).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
+  it("counts the piece hls.js asks for in its own 'seeking' handler, just before ours (12 Dec: the first piece was cut and re-asked)", () => {
+    vi.useFakeTimers();
+    const { h, v, startLoad, frag } = mk();
+    watchSeekLoads(h, { FRAG_LOADING: 'hlsFragLoading' }, v, 2500);
+    frag('main'); // hls.js's listener runs first, same task
+    v.dispatchEvent(new Event('seeking'));
+    vi.advanceTimersByTime(5000);
+    expect(startLoad).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+  it('a picture piece asked for long before the jump does not count', () => {
+    vi.useFakeTimers();
+    const { h, v, startLoad, frag } = mk();
+    watchSeekLoads(h, { FRAG_LOADING: 'hlsFragLoading' }, v, 2500);
+    frag('main');
+    vi.advanceTimersByTime(4000);
+    v.dispatchEvent(new Event('seeking'));
+    vi.advanceTimersByTime(2600);
+    expect(startLoad).toHaveBeenCalledWith(4433);
+    vi.useRealTimers();
+  });
 });

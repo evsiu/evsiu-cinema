@@ -208,6 +208,13 @@ describe('"taken down" answer and the re-post watch', () => {
     expect(w.calls.filter((c) => c.method === 'POST' && c.path === '/api/v3/command')).toHaveLength(0);
   });
 
+  it('a retry that saw only part of the list keeps "low-quality copies skipped" while it is still a takedown', () => {
+    const book = new NotFoundBook({ retryMs: [120_000] });
+    book.note('k', ['soft-rejected:empty', LQ_SKIPPED_RUNG, TAKEN_DOWN_RUNG]);
+    expect(book.note('k', ['soft-rejected:empty', TAKEN_DOWN_RUNG]).rungs).toEqual(expect.arrayContaining([LQ_SKIPPED_RUNG, TAKEN_DOWN_RUNG]));
+    expect(book.note('k', ['alt-titles:empty']).rungs).toEqual(['alt-titles:empty']);
+  });
+
   it('a takedown is re-searched every 6 h for a week after the quick retries; a plain not-found is not', () => {
     let now = 1_000_000;
     const book = new NotFoundBook({ retryMs: [120_000, 600_000, 3_600_000] }, undefined, () => now);

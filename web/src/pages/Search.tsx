@@ -18,6 +18,7 @@ import { noteTyping } from '../art/loader';
 import '../styles/search.css';
 import { labelOfDepartment, matchesSearchRole, personKicker, SEARCH_ROLES, type RoleLabel, type SearchRole } from '../../../shared/people';
 import '../styles/people.css';
+import { fadeSwap } from '../nav/pageFade';
 
 // real people and plain phrases the parser understands (the mock catalogue's made-up names showed on the live app)
 const SUGGESTIONS = ['90s sci-fi', 'short comedies', 'movies with Tom Hanks', 'directed by Christopher Nolan', '4K thrillers', 'westerns'];
@@ -415,13 +416,13 @@ export default function SearchPage() {
           )}
           {res && (res.people.length > 0 || res.top?.type === 'person' || scope === 'people') && (scope === 'people' || scope === null) && (
             <FocusSection focusKey="S-FILTER" className="search-filter psn-bar" row testId="search-filter" ariaLabel="Filter results">
-              <Focusable className={`chip${scope !== 'people' ? ' active' : ''}`} focusKey="S-FILTER-all" onEnter={() => setScopeTo(null)} selected={scope !== 'people'} testId="search-filter-all">Everything</Focusable>
-              <Focusable className={`chip${scope === 'people' && !roleF ? ' active' : ''}`} focusKey="S-FILTER-people" onEnter={() => setScopeTo('people')} selected={scope === 'people' && !roleF} testId="search-filter-people">People <span className="muted psn-n">{scope === 'people' ? res.people.length : res.people.length + (res.top?.type === 'person' ? 1 : 0)}</span></Focusable>
+              <Focusable className={`chip${scope !== 'people' ? ' active' : ''}`} focusKey="S-FILTER-all" onEnter={() => fadeSwap(() => setScopeTo(null))} selected={scope !== 'people'} testId="search-filter-all">Everything</Focusable>
+              <Focusable className={`chip${scope === 'people' && !roleF ? ' active' : ''}`} focusKey="S-FILTER-people" onEnter={() => fadeSwap(() => setScopeTo('people'))} selected={scope === 'people' && !roleF} testId="search-filter-people">People <span className="muted psn-n">{scope === 'people' ? res.people.length : res.people.length + (res.top?.type === 'person' ? 1 : 0)}</span></Focusable>
               {scope === 'people' &&
                 SEARCH_ROLES.map((r) => {
                   const n = res.people.filter((pe) => matchesSearchRole(labelsOf(pe), r.key)).length;
                   return n || roleF === r.key ? (
-                    <Focusable key={r.key} className={`chip${roleF === r.key ? ' active' : ''}`} focusKey={`S-FILTER-${r.key}`} onEnter={() => setScopeTo('people', roleF === r.key ? undefined : r.key)} selected={roleF === r.key} testId={`search-role-${r.key}`}>
+                    <Focusable key={r.key} className={`chip${roleF === r.key ? ' active' : ''}`} focusKey={`S-FILTER-${r.key}`} onEnter={() => fadeSwap(() => setScopeTo('people', roleF === r.key ? undefined : r.key))} selected={roleF === r.key} testId={`search-role-${r.key}`}>
                       {r.name} <span className="muted psn-n">{n}</span>
                     </Focusable>
                   ) : null;

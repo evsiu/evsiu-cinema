@@ -27,20 +27,17 @@ import { parseQuery } from '../../../../shared/search/parse';
 import { rankAndGroup } from '../../../../shared/search/rank';
 import {
   DEFAULT_SETTINGS, type AppNotification, type Availability, type BrowseFilters, type CinemaSource, type Episode, type Genre,
-  type BrowseResult, type CatalogCoverage, type AppStats, type SearchPage, type SearchQuery, type ThemeList, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
+  type BrowseResult, type CatalogCoverage, type AppStats, type CantGet, type SearchPage, type SearchQuery, type ThemeList, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
   type ServicePage, type Settings, type SportsEvent, type Season, type TitleDetail, type TitleKind, type TitleSummary, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
   type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
   type ClearMediaView, type JanitorRunView, type JanitorStatus, type ManageDeleteView, type ManageView,
-  type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo, type TasteMapData, type MapBasis,
+  type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo,
 } from '../../../../shared/types';
 import { MockAdmin, CodedError } from './admin';
 import { mockFollow, mockQuiet } from './quiet';
 import { buildGuide, KIDS_CHANNELS, MockDvr } from './livetv';
 import { linkSportsToGuide, programIndexAt } from '../../../../shared/live/guide';
 import { protectedTitles } from '../../../../shared/protect';
-import { basisSeeds, buildTasteMap, whyLabel, type TasteSeed } from '../../../../shared/catalog/taste-map';
-import type { Galaxy, GalaxyNode } from '../../../../shared/galaxy/types';
-import type { RelatedHit } from '../../../../shared/catalog/related';
 import { janitorPlan, type JanitorMovieInput, type JanitorPlan, type JanitorSeriesInput } from '../../../../shared/janitor-policy';
 import { episodeKey, exportRows, importEvents, movieKey, parseKey, type LedgerRow } from '../../../../shared/ledger';
 import { delay, load, save } from '../store';
@@ -189,6 +186,9 @@ export class MockSource implements CinemaSource {
   setupTest = mockSetup.test;
   setupRestart = mockSetup.restart;
   setupHealth = mockSetup.health;
+  setupStorage = mockSetup.storage;
+  setupStorageSave = mockSetup.storageSave;
+  setupStorageMeasure = mockSetup.storageMeasure;
   setupSend = (what: string, body: { auto?: boolean; key?: string }) => (what === 'updates' ? mockSetup.updates(!!body.auto) : what === 'update-now' ? mockSetup.updateNow() : mockSetup.githubKey(body.key ?? ''));
   /** the sports art switches to synthetic logos / portraits (components/artMode.ts): nothing may leave the machine in the demo */
   readonly artOn = (artMode.mock = true);
@@ -743,6 +743,28 @@ export class MockSource implements CinemaSource {
     const est = (n: number, e: number) => ({ estimate: Math.max(n, e), low: Math.max(n, Math.round(e * 0.9)), high: Math.round(e * 1.1), checked: 64, ready: true, precise: true });
     return { at: new Date().toISOString(), library: { movies, shows, episodes: shows * 8 }, reach: { movie: est(movies, 61_000), show: est(shows, 9_400) }, you: { movies: 4, episodes: 12, hours: 17 } };
   }
+  /** the demo's Can't get list: a fixed illustration of each cause (no indexer to ask) */
+  async getCantGet(): Promise<CantGet | null> {
+    await this.lat(30, 80);
+    if (this.profile?.isKids) return null;
+    const at = new Date().toISOString();
+    return {
+      at,
+      counts: { indexer: 3, provider: 2, lqOnly: 1, checking: 0, availableNow: 1 },
+      postedElsewhere: 2,
+      recommendation: { pick: 'indexer', text: 'Another indexer would fill the most: 2 titles are posted to Usenet but not listed by ours.' },
+      sources: { indexers: ['NZBgeek', 'Usenet-Crawler'], providers: ['news.newshosting.com'] },
+      entries: [
+        { key: 'movie:1', kind: 'movie', title: 'The Quiet Harbour', year: 1998, origin: 'tried', status: 'available', since: at, availableAt: at },
+        { key: 'movie:2', kind: 'movie', title: 'Paper Lanterns', year: 2024, origin: 'tried', status: 'provider', detail: '14 copies listed, all taken down', since: at },
+        { key: 'movie:3', kind: 'movie', title: 'Glass Coast', year: 2026, origin: 'tried', status: 'lq-only', since: at },
+        { key: 'ep:4:1:3', kind: 'episode', title: 'Northern Line S01E03', origin: 'tried', status: 'indexer', since: at, elsewhere: { posts: 2, complete: 2, source: 'binsearch' } },
+        { key: 'movie:5', kind: 'movie', title: 'Les Petites Heures', year: 1971, origin: 'sampled', status: 'indexer', since: at, elsewhere: { posts: 1, complete: 1, source: 'binsearch' } },
+        { key: 'show:6', kind: 'show', title: 'Morning Ferry', year: 2009, origin: 'sampled', status: 'indexer', since: at, elsewhere: { posts: 0, complete: 0, source: 'binsearch' } },
+        { key: 'movie:7', kind: 'movie', title: 'Second Winter', year: 2015, origin: 'sampled', status: 'provider', since: at },
+      ],
+    };
+  }
   async getCoverage(): Promise<CatalogCoverage> {
     await this.lat(40, 100);
     if (!this.profile?.isAdmin) throw new CodedError('Admin only', undefined, 403);
@@ -936,65 +958,6 @@ export class MockSource implements CinemaSource {
   async getMyList(): Promise<TitleSummary[]> {
     await this.lat();
     return this.st.myList.map((id) => this.catalog.get(id)).filter((t): t is TitleDetail => !!t && this.allowed(t)).map((t) => this.withUser(t));
-  }
-
-  /** My List > Map in the demo: the same map builder as the server, fed by genre / franchise overlap of the demo catalogue */
-  async getTasteMap(basis: MapBasis = 'all'): Promise<TasteMapData> {
-    await this.lat(120, 320);
-    const all = [...this.catalog.values()].filter(this.allowed);
-    const num = new Map(all.map((t, i) => [t.id, i + 1]));
-    const mk = (t: TitleSummary) => (t.kind === 'show' ? 'tv' : 'movie') as 'movie' | 'tv';
-    const key = (t: TitleSummary) => `${mk(t)}:${num.get(t.id)}`;
-    const byKey = new Map(all.map((t) => [key(t), t]));
-    const get = (id: string) => this.catalog.get(id);
-    const now = Date.now();
-    const seeds: TasteSeed[] = [];
-    const exclude = new Set<string>();
-    const add = (t: TitleDetail | undefined, signal: TasteSeed['signal'], at?: number) => {
-      if (!t || !num.has(t.id)) return;
-      seeds.push({ key: key(t), kind: mk(t), tmdbId: num.get(t.id)!, title: t.title, signal, at });
-      exclude.add(key(t));
-    };
-    for (const id of this.st.played) add(get(id), 'finished');
-    for (const r of Object.values(this.st.resume)) add(get(r.titleId), 'watching', Date.parse(r.lastPlayed) || undefined);
-    for (const id of this.st.myList) add(get(id), exclude.has(key(get(id) ?? ({ id } as TitleSummary))) ? 'favourite' : 'list');
-    const used = basisSeeds(seeds, basis);
-    const related = new Map<string, RelatedHit[]>();
-    for (const sd of used) {
-      const t = byKey.get(sd.key)!;
-      related.set(sd.key, similarTitles(t, all.filter((c) => mk(c) === sd.kind), 16).map((c, i) => ({
-        c: { key: key(c), kind: mk(c), tmdbId: num.get(c.id)!, title: c.title, hasPoster: true },
-        s: 1 / (1 + i / 6),
-        why: c.collection && c.collection === t.collection ? { kind: 'franchise' } : { kind: 'genre' },
-      })));
-    }
-    // the demo's neighbours of any title (the live server reads the galaxy's links): its closest demo titles by genre / franchise
-    const linksOf = (k: string) => {
-      const t = byKey.get(k);
-      if (!t) return [];
-      return similarTitles(t, all, 6).map((c, i) => ({ key: key(c), w: 1 / (1 + i / 3), why: c.collection && c.collection === t.collection ? { kind: 'franchise' as const } : { kind: 'genre' as const } }));
-    };
-    const map = buildTasteMap({ seeds: used, related, exclude, now, linksOf });
-    return {
-      ready: true,
-      nodes: map.nodes.map((n) => ({ title: this.withUser(byKey.get(n.key)!), role: n.role, signal: n.signal, score: n.score, pos: n.pos })),
-      edges: map.edges.map((e) => ({ a: e.a, b: e.b, w: e.w, why: whyLabel(e.why, map.nodes[e.b]!.kind) })),
-    };
-  }
-
-  private galaxyP?: Promise<import('./mockGalaxy').MockGalaxy>;
-  private mockGalaxy() {
-    this.galaxyP ??= import('./mockGalaxy').then((m) => m.buildMockGalaxy([...this.catalog.values()]));
-    return this.galaxyP;
-  }
-  async getGalaxy(): Promise<Galaxy | null> {
-    await this.lat(80, 200);
-    return (await this.mockGalaxy()).galaxy;
-  }
-  async getGalaxyNode(key: number): Promise<GalaxyNode | null> {
-    await this.lat(40, 120);
-    const m = await this.mockGalaxy();
-    return (await import('./mockGalaxy')).mockGalaxyNode(m, key);
   }
 
   async setMyList(title: TitleSummary, on: boolean): Promise<void> {

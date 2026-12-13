@@ -17,7 +17,7 @@ describe('channel logos are served from our own cache', () => {
       if (u.startsWith('https://img.test/')) { logoHits++; return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } }); }
       return new Response('#EXTM3U');
     }) as unknown as typeof fetch;
-    const org = new IptvOrg({ enabled: true, countries: ['US'], languages: [], excludeCategories: [], maxChannels: 10, selfUrl: 'http://c:1', refreshHours: 24, epgUrls: [], extraPlaylists: [], probe: true }, `/tmp/iptv-logo-${process.pid}-${Date.now()}`, 'k', f);
+    const org = new IptvOrg({ enabled: true, countries: ['US'], languages: [], excludeCategories: [], maxChannels: 10, selfUrl: 'http://c:1', refreshHours: 24, epgUrls: [], extraPlaylists: [], pluto: false, probe: true }, `/tmp/iptv-logo-${process.pid}-${Date.now()}`, 'k', f);
     await org.refresh();
     const m3u = org.playlist();
     expect(m3u).not.toContain('img.test');

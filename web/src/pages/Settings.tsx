@@ -27,6 +27,7 @@ import { ProfileAvatar } from '../components/Avatar';
 import { notificationPath } from '../../../shared/links';
 import { VoiceSettings } from '../voice/VoiceSettings';
 import { StatsSection } from './StatsSection';
+import { CantGetSection } from './CantGetSection';
 import { AdLibrary } from './AdLibrary';
 import { perfLine, perfReset } from '../nav/perfProbe';
 import { swarmBudgetLine } from '../fx/tvBudget';
@@ -572,6 +573,7 @@ export default function SettingsPage() {
         </Fragment>
       ))}
       <StatsSection source={source} />
+      <CantGetSection source={source} />
       <VoiceSettings />
       <Suspense fallback={null}>
         <Round5Sections />

@@ -1,7 +1,7 @@
 // Page and tab switches cross-fade (web/src/nav/pageFade.ts): old out while new in, with the new screen captured only once the
 // route has committed and its pictures are in (art/reveal.ts). Where View Transitions don't exist, the change applies at once.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fadeCommitted, fadeLocation, fadesBetween, fadeSwap, fadeSupported, WAIT_MS } from '../../web/src/nav/pageFade';
+import { fadeCommitted, fadeLocation, fadePending, fadesBetween, fadeSwap, fadeSupported, PREP_MS, setFadePrepare, SKELETON_WAIT_MS, subscribePending, WAIT_MS } from '../../web/src/nav/pageFade';
 import { HOLD_MS, holdReveal, navigated, revealDone, whenRevealed } from '../../web/src/art/reveal';
 
 type Cb = () => Promise<void> | void;
@@ -142,5 +142,85 @@ describe('reveal under a cross-fade', () => {
     (globalThis as { document?: unknown }).document = {};
     navigated();
     await expect(whenRevealed()).resolves.toBeUndefined();
+  });
+});
+
+describe('a switch whose page is not ready yet (code / first answer still coming)', () => {
+  afterEach(() => setFadePrepare(null));
+
+  it('marks the new tab at once, keeps the screen live, and starts the fade only when the page is ready', async () => {
+    fakeDoc(true);
+    let ready!: () => void;
+    setFadePrepare(() => new Promise<void>((r) => (ready = r)));
+    const seen: (string | null)[] = [];
+    const off = subscribePending(() => seen.push(fadePending()));
+    const update = vi.fn();
+    expect(fadeLocation('/', '/movies', update)).toBe(true);
+    expect(fadePending()).toBe('/movies');
+    await macro();
+    expect(done).toHaveLength(0); // no transition yet: nothing is frozen while the page loads
+    ready();
+    await macro();
+    expect(done).toHaveLength(1);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(fadePending()).toBe(null); // the route itself now says which tab is on
+    expect(seen).toEqual(['/movies', null]);
+    off();
+  });
+
+  it('starts anyway after PREP_MS when the page is slow', async () => {
+    vi.useFakeTimers();
+    fakeDoc(true);
+    setFadePrepare(() => new Promise<void>(() => {}));
+    const update = vi.fn();
+    fadeLocation('/', '/sports', update);
+    await vi.advanceTimersByTimeAsync(PREP_MS - 5);
+    expect(done).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(done).toHaveLength(1);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('a newer press replaces one still getting ready: only the latest is applied', async () => {
+    fakeDoc(true);
+    const waits: (() => void)[] = [];
+    setFadePrepare(() => new Promise<void>((r) => waits.push(r)));
+    const first = vi.fn();
+    const second = vi.fn();
+    fadeLocation('/', '/movies', first);
+    fadeLocation('/movies', '/shows', second);
+    expect(fadePending()).toBe('/shows');
+    waits.forEach((r) => r());
+    await macro();
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it('a page that is already in hand fades at once', async () => {
+    fakeDoc(true);
+    setFadePrepare(() => null);
+    const update = vi.fn();
+    fadeLocation('/', '/movies', update);
+    expect(fadePending()).toBe(null);
+    await Promise.resolve();
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a page still on its loading placeholders', () => {
+  it('is captured after a short look (SKELETON_WAIT_MS), not the whole budget: the screen is frozen meanwhile', async () => {
+    vi.useFakeTimers();
+    fakeDoc(true);
+    (document as unknown as { querySelector: (s: string) => unknown }).querySelector = (sel: string) => (sel.includes('aria-busy') ? {} : null);
+    let captured = false;
+    fadeLocation('/', '/sports', () => {});
+    await vi.advanceTimersByTimeAsync(0);
+    void done[0]!.then(() => (captured = true));
+    fadeCommitted();
+    await vi.advanceTimersByTimeAsync(SKELETON_WAIT_MS - 20);
+    expect(captured).toBe(false);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(captured).toBe(true);
+    expect(SKELETON_WAIT_MS).toBeLessThan(WAIT_MS);
   });
 });

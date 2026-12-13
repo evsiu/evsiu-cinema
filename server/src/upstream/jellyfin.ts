@@ -41,6 +41,9 @@ export function isNonCatalogFolder(f: { Name?: string | null; CollectionType?: s
   return isSportsFolder(f);
 }
 
+/** a film or an episode (not a channel, a programme, a recording entry or a loose video) */
+export const isCatalogKind = (i: Pick<BaseItemDto, 'Type'>): boolean => i.Type === BaseItemKind.Movie || i.Type === BaseItemKind.Episode;
+
 export function isSportsFolder(f: { Name?: string | null; Locations?: string[] | null }): boolean {
   const names = (process.env.SPORTS_LIBRARIES ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
   return names.length ? names.includes((f.Name ?? '').toLowerCase()) : /\bsports?\b/i.test(f.Name ?? '') || (f.Locations ?? []).some((l) => /(^|\/)sports?(\/|$)/i.test(l));
@@ -184,14 +187,16 @@ export class JellyfinAdapter {
   resume(token: string, userId: string, limit = 20): Promise<BaseItemDto[]> {
     return this.inflight.run(`resume:${token}:${userId}:${limit}`, async () => {
       const r = await getLibraryApi(this.api(token)).getResumeItems({ userId, limit, mediaTypes: [MediaType.Video], fields: LIST_FIELDS, enableUserData: true, imageTypeLimit: 1 });
-      return r.data.Items ?? [];
+      // films and episodes of the catalogue only: a sports replay, a live TV recording or a channel keeps its place on its own page
+      // (Edison, 12 Dec 2026: "continue watching ... should just be for movies and shows")
+      return this.catalogOnly((r.data.Items ?? []).filter(isCatalogKind));
     });
   }
 
   nextUp(token: string, userId: string, limit = 20): Promise<BaseItemDto[]> {
     return this.inflight.run(`nextUp:${token}:${userId}:${limit}`, async () => {
       const r = await getShowApi(this.api(token)).getNextUp({ userId, limit, fields: LIST_FIELDS, enableUserData: true, enableResumable: false });
-      return r.data.Items ?? [];
+      return this.catalogOnly((r.data.Items ?? []).filter(isCatalogKind));
     });
   }
 
@@ -489,6 +494,41 @@ export class JellyfinAdapter {
     return null;
   }
 
+  /**
+   * Every file in the Sports libraries (replays Sportarr imported, or files put there by hand), with the latest play by ANY Jellyfin user
+   * (server key, read per user): what the janitor and Manage storage need. Sportarr's placeholders for future events (Virtual) are left out.
+   */
+  async sportsReplayFiles(): Promise<{ id: string; path: string; name: string; league: string; created: number | null; lastPlayed: number | null }[]> {
+    const libs = await this.sportsLibraries();
+    if (!libs.length) return [];
+    const users = await this.listUsers();
+    const by = new Map<string, { id: string; path: string; name: string; league: string; created: number | null; lastPlayed: number | null }>();
+    const t = (s?: string | null) => {
+      const v = s ? Date.parse(s) : NaN;
+      return Number.isFinite(v) && v > 0 ? v : null;
+    };
+    for (const u of users) {
+      if (!u.Id) continue;
+      for (const parentId of libs) {
+        const items = (await getLibraryApi(this.serverApi()).getItems({ userId: u.Id, parentId, recursive: true, includeItemTypes: [BaseItemKind.Episode, BaseItemKind.Movie, BaseItemKind.Video], fields: [ItemFields.Path, ItemFields.DateCreated], enableUserData: true, limit: 5000 })).data.Items ?? [];
+        for (const it of items) {
+          if (!it.Id || !it.Path || it.LocationType === 'Virtual') continue;
+          const played = t(it.UserData?.LastPlayedDate);
+          const prev = by.get(it.Id);
+          if (prev) prev.lastPlayed = Math.max(prev.lastPlayed ?? 0, played ?? 0) || null;
+          else by.set(it.Id, { id: it.Id, path: it.Path, name: it.Name ?? '', league: it.SeriesName ?? 'Sports', created: t(it.DateCreated), lastPlayed: played });
+        }
+      }
+    }
+    return [...by.values()];
+  }
+
+  /** item ids that any Jellyfin session is playing (or paused on) now, server key */
+  async playingItemIds(): Promise<Set<string>> {
+    const s = (await getSessionApi(this.serverApi()).getSessions({ activeWithinSeconds: 960 })).data;
+    return new Set(s.map((x) => x.NowPlayingItem?.Id).filter((x): x is string => !!x));
+  }
+
   private sportsLibCache: { at: number; ids: string[] } | null = null;
   /**
    * Libraries that hold real sports (Sportarr's imports): a library named like "Sports" or whose folder path contains
@@ -514,6 +554,14 @@ export class JellyfinAdapter {
     const roots = folders.filter(isNonCatalogFolder).flatMap((f) => f.Locations ?? []).filter(Boolean);
     this.nonCatalogCache = { at: Date.now(), roots };
     return roots;
+  }
+
+  /** whether an item belongs to the film / series catalogue (not a recording, a sports item or a channel): only these are ledgered */
+  async inCatalog(item: BaseItemDto): Promise<boolean> {
+    if (!isCatalogKind(item)) return false;
+    if (!item.Path) return true;
+    const roots = await this.nonCatalogRoots().catch(() => [] as string[]);
+    return !underAny(item.Path, roots);
   }
 
   /** the film / series catalogue only: drops recordings and sports items (see isNonCatalogFolder) */
@@ -569,9 +617,10 @@ export class JellyfinAdapter {
   async progressItems(token: string, userId: string, filter: 'resumable' | 'played', limit = 2000): Promise<BaseItemDto[]> {
     const r = await getLibraryApi(this.api(token)).getItems({
       userId, recursive: true, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Episode], filters: [filter === 'resumable' ? ItemFilter.IsResumable : ItemFilter.IsPlayed],
-      fields: [ItemFields.ProviderIds], enableUserData: true, enableImages: false, limit, sortBy: [ItemSortBy.DatePlayed], sortOrder: [SortOrder.Descending],
+      fields: [ItemFields.ProviderIds, ItemFields.Path], enableUserData: true, enableImages: false, limit, sortBy: [ItemSortBy.DatePlayed], sortOrder: [SortOrder.Descending],
     });
-    return r.data.Items ?? [];
+    // the ledger holds the catalogue only: sports replays and recordings keep Jellyfin's own marks
+    return this.catalogOnly(r.data.Items ?? []);
   }
 
   /** provider ids for a set of items (series of the episodes above) */

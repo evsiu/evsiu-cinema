@@ -29,7 +29,7 @@ describe('a channel whose best stream is dead falls back to its other streams', 
       if (n) return new Response(JSON.stringify(data[n]));
       return u.includes('dead') ? new Response('', { status: 403 }) : new Response('#EXTM3U');
     }) as unknown as typeof fetch;
-    const org = new IptvOrg({ enabled: true, countries: ['US'], languages: [], excludeCategories: [], maxChannels: 10, selfUrl: 'http://c:1', refreshHours: 24, epgUrls: [], extraPlaylists: [], probe: true }, `/tmp/iptv-fb-${process.pid}-${Date.now()}`, 'k', f);
+    const org = new IptvOrg({ enabled: true, countries: ['US'], languages: [], excludeCategories: [], maxChannels: 10, selfUrl: 'http://c:1', refreshHours: 24, epgUrls: [], extraPlaylists: [], pluto: false, probe: true }, `/tmp/iptv-fb-${process.pid}-${Date.now()}`, 'k', f);
     await org.refresh();
     expect(org.playlist()).toContain('https://ok/720.m3u8');
     expect(org.playlist()).not.toContain('dead');

@@ -34,6 +34,8 @@ export interface ReachDeps {
   /** already on the NAS (counts as available, costs nothing) */
   onNas(kind: ReachKind, tmdbId: number): Promise<boolean>;
   store: { load(): { key: string; value: string; at: number }[]; save(key: string, value: string, at: number): void };
+  /** every recorded answer (Settings > Can't get keeps the misses: catalog/gaps.ts) */
+  onAnswer?(kind: ReachKind, t: ReachTitle, ok: boolean): void;
   now?: () => number;
   rand?: () => number;
   dailySamples?: number;
@@ -216,6 +218,7 @@ export class Reach {
         this.recheck.shift();
         const at = this.now();
         this.record(sk, o.id, ok, at);
+        if (t) this.tell(o.kind, t, ok);
         this.d.store.save(`s|${sk}|${o.id}`, ok ? '1' : 'n', at);
         return 'sampled';
       }
@@ -229,6 +232,7 @@ export class Reach {
       const at = this.now();
       this.record(sk, t.id, ok, at);
       this.d.store.save(`s|${sk}|${t.id}`, ok ? '1' : 'n', at);
+      this.tell(s.kind, t, ok);
       return 'sampled';
     } catch (err) {
       this.d.log?.('reach sample failed', String(err));
@@ -236,6 +240,17 @@ export class Reach {
     } finally {
       this.sampling = false;
     }
+  }
+
+  private tell(kind: ReachKind, t: ReachTitle, ok: boolean): void {
+    try { this.d.onAnswer?.(kind, t, ok); } catch { /* best effort */ }
+  }
+
+  /** the sampled titles no indexer had (kind + TMDB id), for Settings > Can't get */
+  misses(): { kind: ReachKind; id: number }[] {
+    const out: { kind: ReachKind; id: number }[] = [];
+    for (const [sk, m] of this.samples) for (const [id, v] of m) if (!v.ok) out.push({ kind: sk.split('|')[0] as ReachKind, id });
+    return out;
   }
 
   /** every tier of both kinds has enough answers for a figure */
