@@ -4,10 +4,57 @@ import { LANGUAGES, SUB_LANGUAGES } from '../../../shared/lang-options';
 import { variantLabel } from '../../../shared/langvariant';
 
 /**
- * The menu is one big sheet in the middle of the screen. It is sized in CSS from the viewport (vw / vh clamps inside the TV safe area,
- * 6 % across and 5 % down); this is the same maths for the code that has to know it (and for the tests): the box the sheet may use.
+ * The menu is one big sheet, sized in CSS from the viewport (vw / vh clamps inside the TV safe area, 6 % across and 5 % down). It opens next
+ * to the "..." button that opened it (Edison, 12 Dec: on a wide monitor a sheet in the middle of the screen sat far from the button):
+ * centred across on the button and clamped inside the safe area, just above the button when it fits there (the buttons sit low on the
+ * page), else just below. When neither side has room for the whole sheet, the side with more room is used and the sheet is given that
+ * height (`maxH`; the type scale then steps down to fit), as long as that side is at least half the screen; otherwise (phones, very short
+ * windows) it falls back to the centred sheet.
  */
 export type SafeBox = { left: number; top: number; width: number; height: number };
+export type Rect = { left: number; top: number; right: number; bottom: number };
+/** above: the sheet's bottom edge sits at `edge` (so it stays glued to the button whatever height the fit ends at); below: its top edge */
+export type Placement = { side: 'above' | 'below'; left: number; edge: number; maxH?: number; originX: number } | { side: 'center' };
+
+export function safeBox(vw: number, vh: number): SafeBox {
+  return { left: vw * 0.06, top: vh * 0.05, width: vw * 0.88, height: vh * 0.9 };
+}
+
+export function placeMenu(vw: number, vh: number, btn: Rect, w: number, h: number): Placement {
+  if (vw <= 700 || btn.bottom <= 0 || btn.top >= vh) return { side: 'center' }; // phones: a full-width sheet; button off screen: centre
+  const safe = safeBox(vw, vh);
+  const gap = Math.max(10, Math.round(vh * 0.012));
+  const cx = (btn.left + btn.right) / 2;
+  const left = Math.max(Math.ceil(safe.left), Math.min(Math.round(cx - w / 2), Math.floor(safe.left + safe.width - w)));
+  const originX = Math.round(cx - left);
+  const above = btn.top - gap - safe.top;
+  const below = safe.top + safe.height - btn.bottom - gap;
+  const up = Math.round(btn.top - gap);
+  const down = Math.round(btn.bottom + gap);
+  if (h <= above) return { side: 'above', left, edge: up, originX };
+  if (h <= below) return { side: 'below', left, edge: down, originX };
+  const room = Math.max(above, below);
+  if (room < vh * 0.5) return { side: 'center' };
+  const maxH = Math.floor(room);
+  return above >= below ? { side: 'above', left, edge: up, maxH, originX } : { side: 'below', left, edge: down, maxH, originX };
+}
+
+/**
+ * How far to scroll the page before placing (positive = down): the page was scrolled so the "..." button sits mid-screen, where the sheet
+ * fits neither above nor below it. Scrolling up brings the button low enough for the whole sheet to fit above it (never past the safe
+ * bottom); a button under the safe bottom is scrolled into view. 0 when it already fits, and on phones (the centred sheet).
+ */
+export function scrollToFit(vw: number, vh: number, btn: Rect, h: number): number {
+  if (vw <= 700) return 0;
+  const safe = safeBox(vw, vh);
+  const gap = Math.max(10, Math.round(vh * 0.012));
+  const floor = safe.top + safe.height; // the button's bottom may go down to here
+  if (btn.bottom > floor) return Math.ceil(btn.bottom - floor);
+  const need = safe.top + h + gap - btn.top; // how far the button has to come down for the sheet to fit above it
+  if (need <= 0) return 0;
+  if (safe.top + safe.height - btn.bottom - gap >= h) return 0; // fits below already
+  return -Math.ceil(Math.min(need, floor - btn.bottom));
+}
 
 /**
  * No scrolling: when the content is taller than the room (very many languages, a small viewport) the sheet's type scale is stepped down

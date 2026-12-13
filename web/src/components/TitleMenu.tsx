@@ -1,4 +1,5 @@
-// The title page "..." menu: ONE big Liquid Glass sheet in the middle of the screen, three columns, nothing scrolls: Audio language
+// The title page "..." menu: ONE big Liquid Glass sheet that opens right next to the "..." button (placeMenu: centred on it, just above or
+// below it, always inside the TV safe area; phones get the centred full-width sheet), three columns, nothing scrolls: Audio language
 // (wrapping chips), Subtitles (wrapping chips) and Options (the title's actions, passed as children, as a grid of big tiles). It is sized
 // from the viewport inside the TV safe area; if a very long language list still would not fit, the type scale steps down (nextScale) until it
 // does. D-pad focus is trapped inside (boundary section), first focus is the current audio language, Back / Escape / a tap outside / the
@@ -10,11 +11,11 @@ import type { TitlePrefs } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection, setFocus, useBackHandler } from '../nav/spatial';
 import { Icon } from './Icon';
-import { audioRows, nextScale, subtitleRows, type LangRow } from './titleMenuLogic';
+import { audioRows, nextScale, placeMenu, scrollToFit, subtitleRows, type LangRow } from './titleMenuLogic';
 
 export const MORE_KEY = 'TITLE-more-actions';
 
-export function TitleMenu({ open, onClose, titleId, audioCodes, subtitleCodes, original, children }: { open: boolean; onClose: () => void; titleId: string; audioCodes?: string[]; subtitleCodes?: string[]; original?: string; children: ReactNode }) {
+export function TitleMenu({ open, onClose, titleId, audioCodes, subtitleCodes, original, anchor, children }: { open: boolean; onClose: () => void; anchor?: () => Element | null; titleId: string; audioCodes?: string[]; subtitleCodes?: string[]; original?: string; children: ReactNode }) {
   const { settings, setSettings } = useApp();
   const panel = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -40,15 +41,51 @@ export function TitleMenu({ open, onClose, titleId, audioCodes, subtitleCodes, o
       el.style.setProperty('--tm-k', String(k));
     }
   }, []);
+  // layout: size the sheet in the middle first (its natural size), then move it next to the "..." button; when it only fits there at a
+  // smaller height, give it that height and fit again. Runs again on resize and on scroll (the button moves with the page).
+  const layout = useCallback(() => {
+    const el = panel.current;
+    if (!el) return;
+    const st = el.style;
+    el.classList.remove('anchored', 'below');
+    st.left = st.top = st.bottom = st.maxHeight = '';
+    fit();
+    const btn = anchor?.();
+    if (!btn) return;
+    // the page is scrolled so the button sits mid-screen: scroll it (instantly) to where the sheet fits next to it, then place
+    const dy = scrollToFit(window.innerWidth, window.innerHeight, btn.getBoundingClientRect(), el.offsetHeight);
+    if (dy) window.scrollTo(0, Math.max(0, window.scrollY + dy));
+    const p = placeMenu(window.innerWidth, window.innerHeight, btn.getBoundingClientRect(), el.offsetWidth, el.offsetHeight);
+    if (p.side === 'center') return;
+    el.classList.add('anchored');
+    if (p.side === 'below') el.classList.add('below');
+    st.left = `${p.left}px`;
+    if (p.side === 'above') st.bottom = `${window.innerHeight - p.edge}px`;
+    else st.top = `${p.edge}px`;
+    st.setProperty('--tm-ox', `${p.originX}px`);
+    if (p.maxH) {
+      st.maxHeight = `${p.maxH}px`;
+      fit();
+    }
+  }, [fit, anchor]);
   useLayoutEffect(() => {
     if (!open) return;
-    fit();
-  }, [open, fit, settings, children]);
+    layout();
+  }, [open, layout, settings, children]);
   useEffect(() => {
     if (!open) return;
-    window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
-  }, [open, fit]);
+    let raf = 0;
+    const later = () => {
+      if (!raf) raf = requestAnimationFrame(() => ((raf = 0), layout()));
+    };
+    window.addEventListener('resize', later);
+    window.addEventListener('scroll', later, true);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', later);
+      window.removeEventListener('scroll', later, true);
+    };
+  }, [open, layout]);
   // the menu opens on the current audio language (the thing most often changed)
   useEffect(() => {
     if (!open) return;
