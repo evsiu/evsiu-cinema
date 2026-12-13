@@ -708,7 +708,11 @@ export class LiveSource implements CinemaSource {
     (async () => {
       try {
         const epGet = !!opts.episodeId?.startsWith('tmdbep-');
-        if (epGet || (!opts.background && (title.availability.state === 'ondemand' || title.availability.state === 'partial'))) {
+        // a film already asked for (Seerr says requested / processing) is asked again on Play too: the server answers Seerr's 409 by running
+        // the checked pick at once when nothing is downloading it. Polling alone waited on the 10-minute re-search (12 Dec 2026, Spider-Man:
+        // Brand New Day sat "wanted" in Radarr for 2.5 h after a Continue Watching pre-warm asked for it and nobody searched)
+        const askAgain = title.kind === 'movie' && (title.availability.state === 'requested' || title.availability.state === 'preparing');
+        if (epGet || (!opts.background && (title.availability.state === 'ondemand' || title.availability.state === 'partial' || askAgain))) {
           emit({ step: 'requested', progress: 0.03, message: 'Sending request…' });
           // the audio language to fetch: only a title's own choice, or your language when "Play in original language" is off
           // (otherwise the arr's own order already wants the original-language audio)

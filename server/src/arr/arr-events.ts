@@ -269,8 +269,12 @@ const VIDEO_EXT = /\.(mkv|mp4|m4v|ts|m2ts|avi|mov|webm)$/i;
  * Terrifier 3 after the scan; Jellyfin took 16 s and 4 s to list them, 10 Dec 2026). Read ahead of it in `par` parallel 32 MB pieces,
  * nearest the start first, the probe's sequential read lands on bytes rclone already holds. The bytes are the ones the probe reads anyway.
  * The tail matters too: Radarr's and Jellyfin's ffprobe read an MKV's Cues/Tags at the end.
+ *
+ * `stop`: asked before every 4 MB read; true ends the read at once. The home line is the limit (12 Dec 2026: about 10 MB/s, so a
+ * 768 MB head takes over a minute), and a play that starts meanwhile needs every byte of it: Spider-Man: Brand New Day's full head
+ * warm started when Radarr imported it at 23:43:19 and was still reading when Play's first segment took 14 s at 23:43:38.
  */
-export async function prewarmHead(dir: string, mb: number, tailMb = 0, par = 1): Promise<number> {
+export async function prewarmHead(dir: string, mb: number, tailMb = 0, par = 1, stop?: () => boolean): Promise<number> {
   if (mb <= 0 && tailMb <= 0) return 0;
   let best: { path: string; size: number } | undefined;
   const look = async (d: string, depth: number): Promise<void> => {
@@ -297,6 +301,7 @@ export async function prewarmHead(dir: string, mb: number, tailMb = 0, par = 1):
     let pos = from;
     try {
       while (pos < to) {
+        if (stop?.()) break;
         const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, to - pos), pos);
         if (!bytesRead) break;
         pos += bytesRead;
