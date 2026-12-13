@@ -19,8 +19,8 @@ import { Icon } from '../components/Icon';
 import { LivePreviewStrip } from '../components/LivePreviewStrip';
 import { matchesAll, PageFind } from '../components/PageFind';
 import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
-import { Art, EmptyState, ErrorNote, Modal, ProgressBar, Spinner } from '../components/ui';
-import { arrowPressFresh, Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
+import { Art, EmptyState, ErrorNote, Modal, Spinner } from '../components/ui';
+import { arrowPressFresh, Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { useSubtiles } from '../components/useSubtiles';
 import '../styles/round5.css';
 import '../styles/live-peek.css';
@@ -112,7 +112,7 @@ export function LivePage() {
     const start = new Date(t.getTime() - 3600_000).toISOString();
     const end = new Date(t.getTime() + 24 * 3600_000).toISOString();
     // ordered before the placeholder blocks go in: a channel with no guide of its own sorts after the ones that have one
-    return orderByHealth(data ?? []).map((c) => (c.programs.length ? c : { ...c, programs: [{ id: `${c.id}:live`, title: 'Live', start, end }] }));
+    return orderByHealth(data ?? []).map((c) => (c.programs.length ? c : { ...c, programs: [{ id: `${c.id}:live`, title: 'Live', episode: 'No guide for this channel', start, end }] }));
   }, [data]);
   const channels = useMemo(() => (data ? withBlocks.filter((c) => (!favOnly || c.favorite) && (!group || c.group === group) && matchesAll(find, `${c.name} ${c.number} ${c.group ?? ''}`)) : []), [data, withBlocks, favOnly, group, find]);
   useInitialFocus(data ? (tab === 'guide' ? 'GUIDE' : tab === 'channels' ? 'CHT-0' : 'LIVE-TAB-recordings') : null, [!!data, tab]);
@@ -139,15 +139,7 @@ export function LivePage() {
           ))}
         </FocusSection>
         <span className="lv-sp" />
-        {tab !== 'recordings' && (
-          <FocusSection focusKey="LIVE-GROUPS" className="lv-lanes" row>
-            {lanes.map((g) => (
-              <Focusable key={g || 'all'} className={`lv-lane${laneOn(g) ? ' on' : ''}`} selected={laneOn(g)} onEnter={() => fadeSwap(() => pickLane(g))} testId={g === '★' ? 'live-fav-only' : `live-group-${g || 'all'}`} label={g === '★' ? 'Favorites only' : g || 'All channels'}>
-                {g === '★' ? '★ Favorites' : g || 'All'}
-              </Focusable>
-            ))}
-          </FocusSection>
-        )}
+        {tab !== 'recordings' && <LaneSelect lanes={lanes} on={laneOn} pick={(g) => fadeSwap(() => pickLane(g))} />}
         {tab !== 'recordings' && <PageFind value={find} onChange={setFind} placeholder="Find a channel" focusKey="LIVE-FIND" testId="live-find" />}
         {/* holds Multiview's place until the channels arrive, so the row does not jump when it appears */}
         {!data && <span className="icon-btn glass lv-mv" aria-hidden="true" style={{ visibility: 'hidden' }} />}
@@ -174,6 +166,65 @@ export function LivePage() {
           setSheet(null);
         }}
       />
+    </div>
+  );
+}
+
+/** "All channels ▾": one glass button that opens the filters (All, Favorites, the channel groups) in a menu, the same menu as a
+ *  show's seasons (12 Dec 2026, Edison: the row of filter pills "still looks too much") */
+function LaneSelect({ lanes, on, pick }: { lanes: string[]; on: (g: string) => boolean; pick: (g: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const cur = lanes.find(on) ?? '';
+  const name = (g: string) => (g === '★' ? 'Favorites' : g || 'All channels');
+  const key = (g: string) => (g === '★' ? 'fav' : g || 'all');
+  useBackHandler(() => (setOpen(false), setFocus('LIVE-GROUPS-btn'), true), open);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+  const choose = (g: string) => {
+    setOpen(false);
+    if (!on(g)) pick(g);
+    setTimeout(() => setFocus('LIVE-GROUPS-btn'), 0);
+  };
+  return (
+    <div className="season-picker lv-groups" ref={wrap}>
+      <FocusSection focusKey="LIVE-GROUPS" className="season-select" row>
+        <Focusable
+          className={`btn btn-pill season-btn lv-groups-btn${open ? ' open' : ''}${cur ? ' filtered' : ''}`}
+          focusKey="LIVE-GROUPS-btn"
+          onEnter={() => {
+            setOpen((o) => !o);
+            setTimeout(() => setFocus(`LIVE-GROUP-${key(cur)}`), 30);
+          }}
+          onArrow={(dir) => {
+            if (dir === 'down' && open) {
+              setFocus(`LIVE-GROUP-${key(cur)}`);
+              return false;
+            }
+            return true;
+          }}
+          testId="live-groups"
+          label={`Showing ${name(cur)}, choose channels`}
+        >
+          {cur === '★' && <span className="lv-groups-star">★</span>}
+          {name(cur)}
+          <Icon name="chevronDown" size={18} />
+        </Focusable>
+      </FocusSection>
+      {open && (
+        <FocusSection focusKey="LIVE-GROUPMENU" className="season-menu glass lv-groups-menu" testId="live-groups-menu" boundary>
+          {lanes.map((g) => (
+            <Focusable key={key(g)} focusKey={`LIVE-GROUP-${key(g)}`} className={`season-opt${on(g) ? ' on' : ''}`} onEnter={() => choose(g)} testId={g === '★' ? 'live-fav-only' : `live-group-${g || 'all'}`} selected={on(g)} label={g === '★' ? 'Favorites only' : name(g)}>
+              <span>{g === '★' ? '★ Favorites' : name(g)}</span>
+              {on(g) ? <Icon name="check" size={16} /> : null}
+            </Focusable>
+          ))}
+        </FocusSection>
+      )}
     </div>
   );
 }
@@ -403,7 +454,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
                           {p.title}
                         </span>
                         <span className="gp-sub">{p.episode ?? `${hhmm(p.start)} – ${hhmm(p.end)}`}</span>
-                        {airing && <span className="gp-bar" style={{ transform: `scaleX(${(now - Date.parse(p.start)) / (Date.parse(p.end) - Date.parse(p.start))})` }} />}
+                        {airing && !noGuide(p) && <span className="gp-bar" style={{ transform: `scaleX(${(now - Date.parse(p.start)) / (Date.parse(p.end) - Date.parse(p.start))})` }} />}
                       </div>
                     );
                   })}
@@ -418,6 +469,9 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
     </Focusable>
   );
 });
+
+/** the stand-in block of a channel with no guide (see withBlocks): it has no real times */
+const noGuide = (p: LiveProgram) => p.id.endsWith(':live');
 
 /** how long the D-pad cursor rests on a programme before its card shows (a run of presses shows none) */
 const PEEK_REST_MS = 450;
@@ -446,8 +500,8 @@ function GuidePeek({ p, ch, row, ov, g, view, win }: { p: LiveProgram; ch?: stri
       <span className="gpk-title">{p.title}</span>
       {ch && <span className="gpk-ch">{ch}</span>}
       <span className="gpk-meta">
-        {hhmm(p.start)} – {hhmm(p.end)}
-        {p.episode ? ` · ${p.episode}` : ''}
+        {/* the no-guide placeholder spans 25 h: its clock times would read like a real (stale) listing */}
+        {noGuide(p) ? p.episode : `${hhmm(p.start)} – ${hhmm(p.end)}${p.episode ? ` · ${p.episode}` : ''}`}
       </span>
       {ov && <span className="gpk-ov">{ov}</span>}
     </div>
@@ -489,7 +543,7 @@ function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: 
   return (
     <Modal open onClose={onClose} title={p.title} focusKey="SHEET" className="program-sheet">
       <p className="muted mono" data-testid="sheet-when">
-        {ch.number} · {ch.name} · {new Date(p.start).toLocaleDateString('en-US', { weekday: 'short' })} {hhmm(p.start)} – {hhmm(p.end)}
+        {ch.number} · {ch.name}{noGuide(p) ? '' : ` · ${new Date(p.start).toLocaleDateString('en-US', { weekday: 'short' })} ${hhmm(p.start)} – ${hhmm(p.end)}`}
         {p.isNew ? ' · New' : ''}
       </p>
       {p.episode && <p>{p.episode}</p>}
@@ -571,12 +625,8 @@ function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now
         </span>
         {c.dead && <span className="ct-off" data-testid={`ct-off-${c.id}`}>Unavailable right now</span>}
         {!c.dead && c.vpn === 'off' && <span className="ct-off" data-testid={`ct-vpn-${c.id}`}>Needs a VPN to play</span>}
-        {p && !c.dead && (
-          <>
-            <span className="ct-now">{p.title}</span>
-            <ProgressBar value={(now - Date.parse(p.start)) / (Date.parse(p.end) - Date.parse(p.start))} />
-          </>
-        )}
+        {/* live: no progress bar (Edison 12 Dec); the guide's now line shows where a programme is */}
+        {p && !c.dead && <span className="ct-now">{p.title}</span>}
         {n && (
           <span className="ct-next muted">
             {hhmm(n.start)} {n.title}

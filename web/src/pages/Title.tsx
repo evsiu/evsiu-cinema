@@ -61,6 +61,9 @@ import { useArtShade } from '../components/useArtShade';
 
 const LANG_CODE: Record<string, string> = { english: 'EN', spanish: 'ES', french: 'FR', german: 'DE', italian: 'IT', japanese: 'JA', korean: 'KO', mandarin: 'ZH', chinese: 'ZH', cantonese: 'ZH', portuguese: 'PT', russian: 'RU', hindi: 'HI', arabic: 'AR', dutch: 'NL', swedish: 'SV', danish: 'DA', norwegian: 'NO', finnish: 'FI', polish: 'PL', turkish: 'TR', thai: 'TH', hebrew: 'HE', greek: 'EL', czech: 'CS', ukrainian: 'UK' };
 /** "EN · ES": the spoken languages as two-letter badges (first three) */
+/** the "..." button the title menu opens next to */
+const menuAnchor = () => document.querySelector('[data-testid="title-actions-more"]');
+
 export function langBadge(names?: string[]): string {
   const codes = [...new Set((names ?? []).map((n) => LANG_CODE[n.trim().toLowerCase()] ?? (/^[A-Za-z]{2}$/.test(n.trim()) ? n.trim().toUpperCase() : n.trim().slice(0, 2).toUpperCase())).filter(Boolean))];
   return codes.slice(0, 3).join(' · ');
@@ -497,7 +500,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
               onChange={pvSound.setVolume}
             />
           )}
-          <TitleMenu open={actionsOpen} onClose={() => setActionsOpen(false)} titleId={t.id} audioCodes={langs.audio} subtitleCodes={langs.subtitle} original={t.facts?.originalLang ?? (t.language !== 'xx' ? t.language : undefined)}>
+          <TitleMenu open={actionsOpen} onClose={() => setActionsOpen(false)} anchor={menuAnchor} titleId={t.id} audioCodes={langs.audio} subtitleCodes={langs.subtitle} original={t.facts?.originalLang ?? (t.language !== 'xx' ? t.language : undefined)}>
             {resumable && (
               <Focusable className="tmenu-row" onEnter={() => (setActionsOpen(false), nav(playPath(t, nextEp?.id, { restart: true })))} testId="title-restart">
                 <span>Play from beginning</span>

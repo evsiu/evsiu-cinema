@@ -11,6 +11,7 @@
 //                       quality tier), one with bad entries for >= 2 items is "distrusted" (skipped by the pre-filter, ledger-wide, for the bad TTL).
 // RELEASE_LEDGER=off disables reads, writes and the pre-filter's use of it. Nothing here chooses a quality: it only orders / skips releases
 // the arr's own decision engine already approved.
+import { IMPORT_REPAIR_SINCE } from '../usenet/rar-set';
 import { releaseGroupOf } from './release-prefilter';
 import { envNumber, envOff } from '../envparse';
 
@@ -79,7 +80,12 @@ export class ReleaseLedger {
     try {
       for (const r of store?.load() ?? []) {
         if (r.key.startsWith('g|')) { const v = JSON.parse(r.value) as GoodRelease; if (this.now() - v.at <= cfg.goodMs) this.good.set(r.key, v); }
-        else if (r.key.startsWith('b|')) { const v = JSON.parse(r.value) as BadRelease; if (this.now() - v.at <= cfg.badMs) this.bad.set(r.key, v); }
+        else if (r.key.startsWith('b|')) {
+          const v = JSON.parse(r.value) as BadRelease;
+          // failed before the app could repair copies AltMount misread (rar-set.ts): no evidence, forgotten
+          if (v.at < IMPORT_REPAIR_SINCE) { try { store?.remove?.(r.key); } catch { /* ignore */ } continue; }
+          if (this.now() - v.at <= cfg.badMs) this.bad.set(r.key, v);
+        }
       }
     } catch { /* a damaged row is skipped */ }
   }
@@ -113,7 +119,7 @@ export class ReleaseLedger {
 
   /** this release failed (arr history / blocklist / the verifier) */
   markBad(app: string, scope: string, item: string, title: string, src: BadRelease['src'], at = this.now()): void {
-    if (!this.cfg.enabled || !title || !scope || this.now() - at > this.cfg.badMs) return;
+    if (!this.cfg.enabled || !title || !scope || this.now() - at > this.cfg.badMs || at < IMPORT_REPAIR_SINCE) return;
     const key = bk(app, scope, title + (item ? `` : ''));
     const prev = this.bad.get(key);
     // one row per release title and item: the same release failing for two items counts for both

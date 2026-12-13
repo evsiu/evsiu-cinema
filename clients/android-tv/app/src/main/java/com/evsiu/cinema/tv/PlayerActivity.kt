@@ -247,7 +247,6 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private lateinit var liveBarPill: TextView
     private lateinit var liveBarNow: TextView
     private lateinit var liveBarNext: TextView
-    private lateinit var liveBarProgress: ProgressBar
     private lateinit var seekHint: TextView
     private lateinit var panelScroll: ScrollView
     private lateinit var liveActions: View
@@ -548,7 +547,6 @@ class PlayerActivity : TvActivity(), Player.Listener {
         liveBarPill = findViewById(R.id.livebar_pill)
         liveBarNow = findViewById(R.id.livebar_now)
         liveBarNext = findViewById(R.id.livebar_next)
-        liveBarProgress = findViewById(R.id.livebar_progress)
         seekHint = findViewById(R.id.seek_hint)
         panelScroll = findViewById(R.id.panel_scroll)
         liveActions = findViewById(R.id.live_actions)
@@ -1564,7 +1562,6 @@ class PlayerActivity : TvActivity(), Player.Listener {
             livebarLogo.visibility = View.GONE
             liveBarPill.visibility = View.GONE
             setLine(liveBarNow, if (tuning) getString(if (target == null) R.string.starting_over else R.string.tuning) else "")
-            liveBarProgress.visibility = View.GONE
             setLine(liveBarNext, "")
             return
         }
@@ -1586,8 +1583,6 @@ class PlayerActivity : TvActivity(), Player.Listener {
         }
         liveBarPill.visibility = View.VISIBLE
         setLine(liveBarNow, np?.let { "${it.title}  ${LiveGuide.clock(it.startMs)} \u2013 ${LiveGuide.clock(it.endMs)}" } ?: "")
-        liveBarProgress.visibility = if (np != null) View.VISIBLE else View.GONE
-        liveBarProgress.progress = (LiveGuide.progress(np, wall) * 1000).toInt()
         setLine(liveBarNext, nx?.let { getString(R.string.next_programme, LiveGuide.clock(it.startMs), it.title) } ?: "")
     }
 

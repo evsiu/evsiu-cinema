@@ -403,6 +403,10 @@ interface Pool {
   shown?: { lib: Map<string, number>; remote: Map<string, number> };
   /** per filter set: the order its pages were shown in */
   pageOrder?: Map<string, Map<string, number>>;
+  /** the search that built the pool, and the credits of the people its first page named, asked for as soon as that page landed
+   *  (a person who leads the answer no longer waits for the rest of the lists first: "the bear", "moana" spent ~250 ms after them) */
+  s?: SearchSession;
+  people0?: Map<number, { user: string; titles: Promise<TitleSummary[]> }>;
 }
 
 /** what was answered before keeps its place, in that order; titles read since come after, in their own (score) order */
@@ -572,8 +576,10 @@ export class SearchService {
       return tm.discover(media, rest, Number(page ?? 1));
     };
     return {
-      // a shared row's text search reads TMDB itself, in English (Seerr's adds its own display language and a 6-hour cache of its own)
-      search: shared ? ((q, _u, page) => tm.search('multi', q, page ?? 1) as ReturnType<typeof cs.search>) : (q, u, page) => cs.search(q, u, page),
+      // the text search reads TMDB itself, in English, like every other list (13 Dec, NAS: Seerr answered one page in ~150 ms but 0.4-2.7 s
+      // when a search asked ~20 at once; TMDB stayed at ~150 ms). Seerr's own state for each title (requested, being fetched, blocklisted)
+      // comes from the catalog's mirror of Seerr's media records (mapSeerr). Seerr answers only when TMDB fails.
+      search: (q, u, page) => tm.search('multi', q, page ?? 1).catch((e) => (shared ? Promise.reject(e) : cs.search(q, u, page))) as ReturnType<typeof cs.search>,
       searchKeyword: (q, u) => tm.searchKeyword(q).catch(() => cs.searchKeyword(q, u)),
       searchCompany: (q, u) => tm.searchCompany(q).catch(() => cs.searchCompany(q, u)),
       discoverMovies: (p, u) => disc('movie', p, u) as ReturnType<typeof cs.discoverMovies>,
@@ -832,6 +838,28 @@ export class SearchService {
     return Math.max(this.pagesPerStep, Math.min(MAX_STEP_PAGES, Math.ceil(missing / perPage / live)));
   }
 
+  /**
+   * The credits of a person the typed words' first page names (TMDB's first answer, or someone called exactly that), started now: the
+   * answer asks for them only if that person leads (searchOnceNow decides, with the same rules as before), and then takes this read.
+   */
+  private personEarly(pool: Pool, query: string, results: SeerrResult[]): void {
+    const pt = this.p.personTitles;
+    const s = pool.s;
+    if (!pt || !s || !query.trim()) return;
+    const q = fold(query);
+    for (const r of results.slice(0, 3)) {
+      if (r.mediaType !== 'person') continue;
+      const pop = (r as { popularity?: number }).popularity ?? 0;
+      const near = r.id === pool.firstPerson && pop >= 2 && namesPerson(query, r.name);
+      if (!near && fold(r.name) !== q) continue;
+      pool.people0 ??= new Map();
+      if (pool.people0.has(r.id)) continue;
+      const titles = pt(s, r.id);
+      titles.catch(() => undefined);
+      pool.people0.set(r.id, { user: s.userId, titles });
+    }
+  }
+
   /** reads the next `n` upstream pages of every source that has more; true when anything was added */
   private async readPages(pool: Pool, n: number, only?: Set<Source>): Promise<boolean> {
     let added = false;
@@ -881,6 +909,7 @@ export class SearchService {
               // Mr. Scorsese first) one of its first three
               const fp = g.results[0]?.mediaType === 'person' ? g.results[0] : (src.query ?? '').trim().length >= 4 ? g.results.slice(0, 3).find((r) => r.mediaType === 'person') : undefined;
               if (src.typed && src.key === `search:${src.query}` && fp) pool.firstPerson ??= fp.id;
+              if (src.typed && src.key === `search:${src.query}`) this.personEarly(pool, src.query ?? '', g.results);
               for (const r of g.results) {
                 if (r.mediaType !== 'person') continue;
                 if (pool.people.some((x) => x.tmdbId === r.id)) continue;
@@ -920,7 +949,7 @@ export class SearchService {
       const mk = (async () => {
         const started = this.now();
         const { sources, unresolved, incomplete } = await span('pool.sources', make);
-        const p: Pool = { at: shared ? started : this.now(), sources, titles: new Map(), people: [], pagesRead: 0, unresolved, ...(incomplete ? { incomplete } : {}) };
+        const p: Pool = { at: shared ? started : this.now(), sources, titles: new Map(), people: [], pagesRead: 0, unresolved, ...(incomplete ? { incomplete } : {}), ...(shared ? {} : { s }) };
         await Promise.all([span('pool.read', () => this.readPages(p, this.stepPages(p, need))), after ? span('pool.after', () => after(p)).catch(() => undefined) : undefined]);
         // a list whose first page failed is asked once more now: its best titles lead, so the page must not be built without them
         const lost = () => p.sources.filter((x) => !x.done && x.next === 1 && x.fails);
@@ -1553,7 +1582,8 @@ export class SearchService {
       if (who?.tmdbId && !pool.unresolved.includes(pk)) {
         const pt = this.p.personTitles;
         const tid = who.tmdbId;
-        const ts = await withTimeout(span('person', () => pt(s, tid)), 6000, [] as TitleSummary[]);
+        const early = pool.people0?.get(tid);
+        const ts = await withTimeout(span('person', () => (early && early.user === s.userId ? early.titles : pt(s, tid))), 6000, [] as TitleSummary[]);
         if (ts.length) {
           SearchService.lead(pool, ts);
           pool.unresolved.push(pk); // marks the pool as enriched (kept with it for ten minutes)

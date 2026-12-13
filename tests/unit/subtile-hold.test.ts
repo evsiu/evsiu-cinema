@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createHold, HOLD_WATCHDOG_MS, SHAKE_MS, type HoldClock, type HoldPhase } from '../../web/src/nav/hold';
 import { buildSubtiles, filterItems, registeredKinds, type SubtileEnv, type SubtileItem } from '../../web/src/components/subtileRegistry';
 import '../../web/src/components/subtileSports';
-import { liftedRect, placeStack } from '../../web/src/components/subtilePlace';
+import { liftedRect, placeNear, placeStack } from '../../web/src/components/subtilePlace';
 import { T, title } from './fixtures';
 import type { Episode, Genre, LiveChannel, LiveProgram, Profile } from '../../shared/types';
 import type { SportGame } from '../../shared/sports';
@@ -383,5 +383,29 @@ describe('subtilePlace: a tile off the screen vertically is brought in', () => {
   it('clamps the lifted tile into the safe band', () => {
     expect(liftedRect({ l: 300, t: 1200, w: 240, h: 300 }, { w: 1920, h: 1080 }, 76, 54).t).toBe(1080 - 54 - 300);
     expect(liftedRect({ l: 300, t: -90, w: 240, h: 300 }, { w: 1920, h: 1080 }, 76, 54).t).toBe(54);
+  });
+});
+
+describe('subtilePlace: opened from the "..." button (or a right-click) it lines up with what was clicked', () => {
+  const panel = { w: 572, h: 366 };
+  it('3440x1440: top level with the button, left edge right next to it', () => {
+    const p = placeNear({ l: 605, t: 549, w: 44, h: 44 }, panel, { w: 3440, h: 1440 });
+    expect(p).toMatchObject({ variant: 'stack', side: 'right', y: 549 });
+    expect(p.x - 649).toBeGreaterThanOrEqual(0);
+    expect(p.x - 649).toBeLessThanOrEqual(12);
+  });
+  it('a tile at the right edge: left of the tile (never over it), same height', () => {
+    const tile = { l: 1500, t: 400, w: 380, h: 270 };
+    const p = placeNear({ l: 1840, t: 410, w: 32, h: 32 }, panel, { w: 1920, h: 1080 }, { tile });
+    expect(p.side).toBe('left');
+    expect(p.x + panel.w).toBeLessThanOrEqual(1500);
+    expect(p.y).toBe(410);
+  });
+  it('near the bottom it is nudged up just enough to stay in the safe area', () => {
+    const p = placeNear({ l: 400, t: 1000, w: 32, h: 32 }, panel, { w: 1920, h: 1080 });
+    expect(p.y + panel.h).toBeLessThanOrEqual(1080 - 54);
+  });
+  it('no room either side: the bottom sheet', () => {
+    expect(placeNear({ l: 300, t: 100, w: 30, h: 30 }, panel, { w: 700, h: 600 }, { tile: { l: 100, t: 90, w: 240, h: 150 } }).variant).toBe('sheet');
   });
 });

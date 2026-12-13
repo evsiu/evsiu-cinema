@@ -33,6 +33,8 @@ export interface ReleaseSpec {
   declaredParts?: number;
   /** do not publish any article */
   allDead?: boolean;
+  /** the first article of these archive volumes carries no RAR / 7z signature (a junk upload under an archive name) */
+  junkVolumes?: (name: string) => boolean;
   qualityWeight?: number;
   /** soft/hard rejection texts */
   rejections?: string[];
@@ -79,6 +81,8 @@ export class World {
   indexers = new Map<number, { name: string; delayMs: number; status: number; protocol?: string }>();
   /** how the fake arr fetches a BFF-served NZB (set by a test that wires the hand-off) */
   freshFetch?: (url: string) => Promise<string | undefined>;
+  /** the NZB documents handed over that way */
+  handedXml: string[] = [];
   /** releases that reached the arr as a hand-off of the NZB triage already held */
   handoffs: string[] = [];
   prowlarrSearches: { id: number; query: string }[] = [];
@@ -107,8 +111,8 @@ export class World {
     const built = buildNzb(`r${id}`, files);
     let xml = built.xml;
     if (spec.declaredParts) xml = xml.replace(/\(1\/\d+\)/, `(1/${spec.declaredParts})`);
-    if (!spec.allDead) this.nntp.publish(built, spec.killed ?? (() => false));
-    const rel: Release = { title: spec.title, guid, indexerId: spec.indexerId ?? 1, spec, built, xml, dl: `http://prowlarr:9696/1/download?apikey=INDEXER-LEAK&link=${id}&file=x` };
+    if (!spec.allDead) this.nntp.publish(built, spec.killed ?? (() => false), spec.junkVolumes ? { noSignature: spec.junkVolumes } : {});
+    const rel: Release = { title: spec.title, guid, indexerId: spec.indexerId ?? 1, spec, built, xml, dl: `http://prowlarr:9696/${spec.indexerId ?? 1}/download?apikey=INDEXER-LEAK&link=${id}&file=x` };
     this.releases.set(guid, rel);
     if (!spec.nameOnly) {
       const l = this.lists.get(itemId) ?? [];
@@ -122,7 +126,7 @@ export class World {
 
   private row(r: Release) {
     const s = r.spec;
-    return { guid: r.guid, indexerId: r.indexerId, indexer: s.indexer ?? 'NZBgeek', title: r.title, size: s.size ?? 1_500_000_000, protocol: s.protocol ?? 'usenet', approved: s.approved ?? !s.rejected, rejected: s.rejected ?? false, downloadAllowed: true, rejections: s.rejections ?? (s.rejected ? ['Quality not wanted'] : []), releaseGroup: s.group ?? null, fullSeason: s.fullSeason ?? false, qualityWeight: s.qualityWeight ?? 10, downloadUrl: r.dl, publishDate: new Date(Date.now() - (s.ageHours ?? 5) * 3_600_000).toISOString(), ageHours: s.ageHours ?? 5, ...(s.customFormats ? { customFormats: s.customFormats } : {}) };
+    return { guid: r.guid, indexerId: r.indexerId, indexer: s.indexer ?? 'NZBgeek', title: r.title, size: s.size ?? 1_500_000_000 + Number(/(\d+)$/.exec(r.guid)?.[1] ?? 0) * 7_340_032, protocol: s.protocol ?? 'usenet', approved: s.approved ?? !s.rejected, rejected: s.rejected ?? false, downloadAllowed: true, rejections: s.rejections ?? (s.rejected ? ['Quality not wanted'] : []), releaseGroup: s.group ?? null, fullSeason: s.fullSeason ?? false, qualityWeight: s.qualityWeight ?? 10, downloadUrl: r.dl, publishDate: new Date(Date.now() - (s.ageHours ?? 5) * 3_600_000).toISOString(), ageHours: s.ageHours ?? 5, ...(s.customFormats ? { customFormats: s.customFormats } : {}) };
   }
 
   fetchImpl = (async (url: string, init?: { method?: string; body?: string; headers?: Record<string, string> }) => {
@@ -170,8 +174,10 @@ export class World {
       let rel = [...this.releases.values()].find((r) => r.dl === body.downloadUrl);
       if (!rel && this.freshFetch && /\/api\/hooks\/nzb-fresh\//.test(String(body.downloadUrl))) {
         const xml = await this.freshFetch(String(body.downloadUrl));
-        rel = [...this.releases.values()].find((r) => r.xml === xml);
-        if (rel) this.handoffs.push(rel.guid);
+        // the same release when its articles are the same (the BFF may have repaired a file name in it: rar-set.ts)
+        const firstId = xml ? /<segment\b[^>]*>([^<]+)<\/segment>/.exec(xml)?.[1] : undefined;
+        rel = [...this.releases.values()].find((r) => r.xml === xml || (firstId !== undefined && r.xml.includes(`>${firstId}</segment>`)));
+        if (rel && xml) { this.handoffs.push(rel.guid); this.handedXml.push(xml); }
       }
       if (!rel) return new Response('unknown', { status: 400 });
       if (this.pushRejects.has(rel.guid)) return json([{ ...this.row(rel), approved: false, rejected: true }]);

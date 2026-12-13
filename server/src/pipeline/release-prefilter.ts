@@ -12,6 +12,7 @@
 //      automatic search, exactly as before. RELEASE_PREFILTER=off disables all of it; =dry searches and audits the decision but grabs nothing.
 // The record is rebuilt from Sonarr's blocklist (the source of truth, GET /api/v3/blocklist) and kept in the state DB (kv 'dead-releases'),
 // bounded to 300 entries. Movies use the same code against Radarr (scope: all movies; PREFILTER_MIN_FAILS_MOVIES, default 3).
+import { IMPORT_REPAIR_SINCE } from '../usenet/rar-set';
 import { dvOnlyRescue, hardcodedSubs, releaseRes } from './release-rank';
 import { arrCall } from '../arr/arrhttp';
 import { envNumber, envOff } from '../envparse';
@@ -99,6 +100,9 @@ export const releaseSig = (r: { guid?: string; title?: string | null; size?: num
   const out: string[] = [];
   if (r.guid) out.push(`g:${createHash('sha1').update(r.guid).digest('hex').slice(0, 16)}`);
   if (r.title) out.push(`t:${r.title.trim().toLowerCase()}|${r.size ?? 0}`);
+  // a re-post of the same upload (another guid, often another name) has the same size to the megabyte: once one copy was grabbed (and
+  // failed), its re-posts are not grabbed again (13 Dec 2026, Night Tide: the second PHOBOS copy was the same broken upload)
+  if (r.size && r.size > 300 * 1_048_576) out.push(`z:${Math.round(r.size / 1_048_576)}`);
   return out;
 };
 
@@ -136,6 +140,8 @@ export class DeadReleaseMemory {
     try {
       for (const r of store?.load() ?? []) {
         const v = JSON.parse(r.value) as DeadRow;
+        // marked dead by an importer that could not read copies the app now repairs (rar-set.ts): forgotten, triage checks them again
+        if (v?.group && v.lastAt < IMPORT_REPAIR_SINCE) { store?.remove?.(r.key); continue; }
         if (v?.group && this.now() - v.lastAt <= cfg.ttlMs) this.rows.set(r.key, v);
       }
     } catch { /* a damaged row is simply forgotten */ }
@@ -146,7 +152,7 @@ export class DeadReleaseMemory {
 
   /** one failed release for one episode / movie (idempotent for the same id) */
   note(app: string, scope: string, group: string, id: number, title: string, at: number): void {
-    if (!group || this.now() - at > this.cfg.ttlMs) return;
+    if (!group || this.now() - at > this.cfg.ttlMs || at < IMPORT_REPAIR_SINCE) return;
     const k = this.key(app, scope, group);
     const row = this.rows.get(k) ?? { app, scope, group, ids: [], samples: [], firstAt: at, lastAt: at };
     if (!row.ids.includes(id)) row.ids.push(id);
@@ -347,6 +353,9 @@ export const INDEXERS_DOWN_RUNG = 'indexers-down';
 export const TAKEN_DOWN_RUNG = 'taken-down';
 /** noted by the ladder when the search also found copies from known low-quality groups (skipped on purpose, never fetched) */
 export const LQ_SKIPPED_RUNG = 'lq-skipped';
+/** a copy was found and grabbed but failed to download / unpack, and nothing else usable is left (13 Dec 2026, The Terror: its one copy is
+ *  a broken RAR set and the person was told "not found") */
+export const COPIES_BROKEN_RUNG = 'copies-broken';
 function pubMs(c: { publishDate?: string }): number {
   const t = c.publishDate ? Date.parse(c.publishDate) : NaN;
   return Number.isFinite(t) ? t : 0;
@@ -357,7 +366,7 @@ export class ReleasePrefilter {
   private now: () => number;
   private refreshed = new Map<string, { at: number; titles: Set<string> }>();
   private ledger = new Map<string, { at: number; sigs: Set<string> }>();
-  counters = { requests: 0, grabbed: 0, fallback: 0, skipped: 0, dropped: 0, notFound: 0 };
+  counters = { requests: 0, grabbed: 0, fallback: 0, skipped: 0, dropped: 0, notFound: 0, shared: 0 };
 
   constructor(readonly cfg: PrefilterConfig, private d: PrefilterDeps) {
     this.fetchImpl = d.fetchImpl ?? fetch;
@@ -405,7 +414,11 @@ export class ReleasePrefilter {
   grabbedBefore(itemKey: string, rel: { guid?: string; title?: string | null; size?: number }): boolean {
     const l = this.ledger.get(itemKey);
     if (!l || this.now() - l.at > LEDGER_MS) return false;
-    return releaseSig(rel).some((s) => l.sigs.has(s));
+    return releaseSig(rel).some((s) => {
+      if (l.sigs.has(s)) return true;
+      const z = /^z:(\d+)$/.exec(s);
+      return !!z && (l.sigs.has(`z:${Number(z[1]) - 1}`) || l.sigs.has(`z:${Number(z[1]) + 1}`));
+    });
   }
 
   noteGrab(itemKey: string, rel: { guid?: string; title?: string | null; size?: number }): void {
@@ -646,7 +659,7 @@ export class ReleasePrefilter {
     const o = await this.searchAndGrab({ ...req, background: false, noRetryMark: true, startedAt: undefined, grabbedAfter: at });
     if (o.action === 'grabbed' || (o.action === 'skipped' && o.handled)) return { grabbed: true, reason: o.reason };
     // after a takedown (every copy triage saw is gone) the arr's own search would only grab one of the dead copies again
-    if ((o.action === 'fallback' || o.action === 'not-found') && this.cfg.mode === 'on' && !o.rungs?.includes(TAKEN_DOWN_RUNG)) {
+    if ((o.action === 'fallback' || o.action === 'not-found') && this.cfg.mode === 'on' && !o.rungs?.includes(TAKEN_DOWN_RUNG) && !o.rungs?.includes(COPIES_BROKEN_RUNG)) {
       // the arr's own automatic search, once: it may hold a release our search did not get in time. Wait for its grab (at most ~60 s)
       await this.arrAutoSearch(req).catch(() => undefined);
       for (let i = 0; i < 30; i++) {
@@ -802,7 +815,23 @@ export class ReleasePrefilter {
    * The search for one item. `handled: true` → a release was grabbed (or would have been: dry) and the caller must not search;
    * `handled: false` → run the normal automatic search (reason says why).
    */
-  async searchAndGrab(req: PrefilterRequest): Promise<PrefilterOutcome> {
+  /** searches in flight per item: a second ask while one runs shares it (12 Dec 2026, stress test: two Play presses / Play + the Researcher
+   *  at once each picked and grabbed a copy; live, Shoplifters ran twice and only Radarr's queue check kept the second from grabbing) */
+  private inflight = new Map<string, Promise<PrefilterOutcome>>();
+
+  searchAndGrab(req: PrefilterRequest): Promise<PrefilterOutcome> {
+    const key = `${req.app}:${req.kind}:${req.seriesId ?? ''}:${req.itemId}:${req.season ?? ''}:${req.episode ?? ''}`;
+    const running = this.inflight.get(key);
+    if (running) {
+      this.counters.shared++;
+      return running;
+    }
+    const p = this.searchAndGrabNow(req).finally(() => { if (this.inflight.get(key) === p) this.inflight.delete(key); });
+    this.inflight.set(key, p);
+    return p;
+  }
+
+  private async searchAndGrabNow(req: PrefilterRequest): Promise<PrefilterOutcome> {
     this.counters.requests++;
     req = { ...req, startedAt: req.startedAt ?? this.now() };
     if (req.noteKey) {
@@ -996,9 +1025,11 @@ export class ReleasePrefilter {
       let triInfo: PrefilterOutcome['triage'];
       let rungs: string[] | undefined;
       const st: { won?: { c: TriageCandidate; grabMs: number }; superseded?: boolean } = {};
+      let broken = 0;
       const attempt = async (cands: TriageCandidate[]): Promise<{ c: TriageCandidate; grabMs: number } | undefined> => {
         const r = await this.chooseAndGrab(req, itemKey, cands);
-        if (r.sel) triInfo = { ms: (triInfo?.ms ?? 0) + r.sel.ms, triaged: (triInfo?.triaged ?? 0) + r.sel.triaged, dead: (triInfo?.dead ?? 0) + r.sel.deadCount, unknown: (triInfo?.unknown ?? 0) + r.sel.unknownCount, ...(r.sel.pick ? { pickedRank: r.sel.pick.rank } : {}) };
+        // "dead" without missing articles (junk first volume, executable, a declared gap): the copy is damaged, not taken down
+        if (r.sel) { const brokenNow = [...r.sel.results.values()].filter((x) => x.verdict === 'dead' && !/are missing/.test(x.reason)).length; broken += brokenNow; triInfo = { ms: (triInfo?.ms ?? 0) + r.sel.ms, triaged: (triInfo?.triaged ?? 0) + r.sel.triaged, dead: (triInfo?.dead ?? 0) + r.sel.deadCount, unknown: (triInfo?.unknown ?? 0) + r.sel.unknownCount, ...(r.sel.pick ? { pickedRank: r.sel.pick.rank } : {}) }; }
         for (const c of cands) tried.add(c.sig);
         if (r.grabbed) st.won = r.grabbed;
         if (r.lastErr === 'superseded') st.superseded = true;
@@ -1022,12 +1053,16 @@ export class ReleasePrefilter {
         // every indexer was down: nothing was really searched; the status tells the person that, not "not found" (9 Dec, Wildwood)
         // every copy triage looked at was gone (none unknown): a takedown. The status says so and the watch keeps looking for a re-post
         const takenDown = !down?.length && isTakenDown();
-        const rungsNoted = down?.length ? [...lr.rungs, INDEXERS_DOWN_RUNG] : takenDown ? [...lr.rungs, TAKEN_DOWN_RUNG] : lr.rungs;
+        // every dead copy was damaged rather than gone: "damaged", never "taken down" (13 Dec 2026, Burning's junk first volume)
+        const allBroken = takenDown && broken >= (triInfo?.dead ?? 0);
+        const rungsNoted = down?.length ? [...lr.rungs, INDEXERS_DOWN_RUNG] : allBroken ? [...lr.rungs, COPIES_BROKEN_RUNG] : takenDown ? [...lr.rungs, TAKEN_DOWN_RUNG] : lr.rungs;
         this.d.notFound?.note(nfKey, rungsNoted);
         if (!down?.length) {
           // why, as far as this search can tell: nothing listed (indexer), every copy gone (provider), only low-quality groups left
           const lq = rungsNoted.includes(LQ_SKIPPED_RUNG);
-          const why: { cause?: 'indexer' | 'provider' | 'lq-only'; detail?: string } = takenDown
+          const why: { cause?: 'indexer' | 'provider' | 'lq-only'; detail?: string } = allBroken
+            ? { cause: 'provider', detail: `${triInfo?.dead ?? 0} ${triInfo?.dead === 1 ? 'copy' : 'copies'} listed, all damaged` }
+            : takenDown
             ? lq ? { cause: 'lq-only', detail: 'Every good copy was taken down; only low-quality copies are left' } : { cause: 'provider', detail: `${triInfo?.dead ?? 0} ${triInfo?.dead === 1 ? 'copy' : 'copies'} listed, all taken down` }
             : !list.length && !triInfo ? { cause: 'indexer', detail: 'No indexer lists a copy' } : lq && !triInfo ? { cause: 'lq-only', detail: 'Only low-quality copies are listed' } : {};
           try { this.d.gaps?.notFound(req, why); } catch { /* best effort */ }
@@ -1052,7 +1087,7 @@ export class ReleasePrefilter {
           searchMs,
           grabMs: won.grabMs,
           ...(triInfo ? { triage: triInfo } : {}),
-          ...(usedRung ? { rungs: [...(rungs ?? []), usedRung], lowerQuality: usedRung === 'soft-rejected' } : {}),
+          ...(usedRung ? { rungs: [...(rungs ?? []), usedRung], lowerQuality: usedRung === 'soft-rejected' || usedRung === 'best-available' } : {}),
         };
         this.audit('release.prefilter.grab', req.label, true, { app: req.app, via, picked, dropped: dropInfo, considered: list.length, searchMs, grabMs: o.grabMs, triage: triInfo, rungs: o.rungs, ...(langPromoted ? { langPromoted, langWon: langPromoted === won.c.title.slice(0, 140) } : {}) });
         return o;

@@ -11,6 +11,8 @@ export interface LayerState {
   items: SubtileItem[];
   title: string;
   how: 'hold' | 'menu' | 'pointer';
+  /** the "..." button that was clicked, or the point that was right-clicked / long-pressed: the list opens right next to it */
+  near?: { l: number; t: number; w: number; h: number };
   at: number;
 }
 
@@ -21,8 +23,9 @@ const emit = () => subs.forEach((f) => f());
 export const layerState = (): LayerState | null => state;
 export const layerOpen = (): boolean => state !== null;
 
+let pendingNear: LayerState['near'];
 export function openLayer(s: Omit<LayerState, 'at'>): void {
-  state = { ...s, at: typeof performance !== 'undefined' ? performance.now() : 0 };
+  state = { ...(pendingNear ? { near: pendingNear } : {}), ...s, at: typeof performance !== 'undefined' ? performance.now() : 0 };
   emit();
 }
 export function closeLayer(): void {
@@ -55,10 +58,16 @@ export function registerHold(id: string, fn: (how: LayerState['how']) => boolean
     if (handlers.get(id) === fn) handlers.delete(id);
   };
 }
-export function openFor(el: HTMLElement, how: LayerState['how']): boolean {
+/** `near`: the "..." button or the pointer position the layer should open next to (D-pad holds have none: the list goes beside the tile) */
+export function openFor(el: HTMLElement, how: LayerState['how'], near?: LayerState['near']): boolean {
   const id = el.getAttribute('data-hold');
   const fn = id ? handlers.get(id) : undefined;
-  return fn ? fn(how) : false;
+  pendingNear = near;
+  try {
+    return fn ? fn(how) : false;
+  } finally {
+    pendingNear = undefined;
+  }
 }
 
 /** "No options": the tile shakes sideways (a class for 360 ms) and says so (a caption; reduced motion: an outline pulse and the caption) */

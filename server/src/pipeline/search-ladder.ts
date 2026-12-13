@@ -7,10 +7,12 @@
 //   alt-titles    the show's / film's alternate titles, by name + S01E03 (regional renames: "A Bug's Life" / "A.Bugs.Life")
 //   year          title + year -1 / +1 (films whose year differs by one between TMDB and the indexers)
 //   soft-rejected releases the arr rejected only for a SOFT reason (size window, retention): grabbed through the interactive path and flagged
-//                 `lowerQuality`; a profile / quality rejection is never overridden, 4K is never silently swapped for SD
+//                 `lowerQuality`; a profile / quality rejection is not overridden here, 4K is never swapped for SD while a 4K / 1080p copy is alive
 //   season-pack   a pack that contains the episode (LADDER_PACKS=off disables): one NZB, virtual files, the janitor clears it with the show
 //   dv-only       a takedown left only a Dolby Vision copy without an HDR fallback, which the profile scores below its minimum: grabbed at full
 //                 resolution (Edison, 10 Dec 2026, after Dune: Part Two); TVs without Dolby Vision get the picture converted. LADDER_DV_ONLY=off disables
+//   best-available nothing the profile allows is alive (an old film only on DVD / in 720p): the best copy refused for its quality alone,
+//                 highest resolution first, never a disc image, upscale or LQ group; flagged `lowerQuality` (LADDER_BEST_AVAILABLE=off disables)
 //   anime         absolute numbering ("Title 023") for anime series; specials (season 0) never use absolute numbers
 // Nothing is downloaded speculatively: a rung only SEARCHES and triages; the one accepted release is the one the person asked for.
 // If every rung is empty the answer is honest: `not-found` at about 30 s (the Preparing screen says so and offers "notify me"), the item stays
@@ -20,7 +22,7 @@ import { looksLikePack, type HedgedSearch, type Hit, titleMatchesEpisode } from 
 import { LQ_SKIPPED_RUNG, type ArrRelease, type PrefilterRequest, type SearchLadderHook } from './release-prefilter';
 import { triageSig, type TriageCandidate } from './release-triage';
 import { envNumber, envOff } from '../envparse';
-import { dvOnlyRescue, lqSkipped } from './release-rank';
+import { bestAvailable, dvOnlyRescue, lqSkipped, releaseRes } from './release-rank';
 
 export interface LadderConfig {
   enabled: boolean;
@@ -33,6 +35,8 @@ export interface LadderConfig {
   retryMs: number[];
   /** the dv-only rung (a Dolby Vision copy without HDR fallback, when nothing else is alive) */
   dvOnly: boolean;
+  /** the best-available rung: a copy the profile refuses for its quality alone (old film only on DVD / 720p), when nothing allowed is alive */
+  bestAvailable?: boolean;
 }
 
 
@@ -45,6 +49,7 @@ export function ladderConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Ladde
     packs: (env.LADDER_PACKS ?? 'on').toLowerCase() !== 'off',
     maxAltTitles: Math.max(0, Math.floor(envNumber(env.LADDER_ALT_TITLES, 3))),
     dvOnly: (env.LADDER_DV_ONLY ?? 'on').toLowerCase() !== 'off',
+    bestAvailable: (env.LADDER_BEST_AVAILABLE ?? 'on').toLowerCase() !== 'off',
     retryMs: (env.LADDER_RETRY_SEC ?? '120,600,3600').split(',').map((x) => Number(x) * 1000).filter((x) => Number.isFinite(x) && x > 0),
   };
 }
@@ -164,6 +169,14 @@ export class SearchLadder implements SearchLadderHook {
       const dv = ctx.list.filter((r) => dvOnlyRescue(r, ctx.list));
       if (dv.length && (await rungAccept('dv-only', dv))) return finish(true);
     }
+    // 8. nothing the profile allows is alive (a really old film that only exists on DVD / in 720p): the best copy refused for its quality
+    // alone, highest resolution first, checked live like every other (12 Dec 2026, Edison). Flagged lowerQuality
+    if (this.cfg.bestAvailable !== false) {
+      // an episode of an old show may exist only inside a season pack: single episodes first, then packs, each by resolution
+      const pack = (r: ArrRelease): number => (episode && (r.fullSeason || looksLikePack(r.title ?? '')) ? 1 : 0);
+      const low = ctx.list.map((r, k) => ({ r, k })).filter(({ r }) => bestAvailable(r)).sort((a, b) => pack(a.r) - pack(b.r) || releaseRes(b.r) - releaseRes(a.r) || a.k - b.k).map((x) => x.r);
+      if (low.length && (await rungAccept('best-available', low))) return finish(true);
+    }
     // copies from known low-quality groups are never fetched; noted so the answer says they were skipped instead of claiming nothing is
     // left at all (12 Dec 2026, Clayface: the one live 4K copy was from a group on the LQ list)
     if (ctx.list.some(lqSkipped)) rungs.push(LQ_SKIPPED_RUNG);
@@ -189,7 +202,7 @@ export interface NotFoundStore {
 /** a takedown is watched for a re-post for a week (uploaders re-post popular titles within hours to days), every 6 h after the first hour */
 export const TAKEDOWN_WATCH_MS = 7 * 86_400_000;
 export const TAKEDOWN_WATCH_GAP = 6 * 3_600_000;
-const isTakedown = (r: Pick<NotFoundRecord, 'rungs'>): boolean => !!r.rungs?.includes('taken-down');
+const isTakedown = (r: Pick<NotFoundRecord, 'rungs'>): boolean => !!r.rungs?.includes('taken-down') || !!r.rungs?.includes('copies-broken');
 const keepMs = (r: Pick<NotFoundRecord, 'rungs'>): number => (isTakedown(r) ? TAKEDOWN_WATCH_MS : 86_400_000);
 
 /** items the ladder gave up on (24 h, persisted): the status says so honestly and the retry schedule decides when to look again */
@@ -208,7 +221,7 @@ export class NotFoundBook {
     const prev = this.m.get(key);
     // a retry that only saw part of the list (no arr interactive search: 12 Dec 2026, Clayface's second run) does not forget that copies from
     // known low-quality groups were skipped, while it is still a takedown
-    if (prev?.rungs.includes(LQ_SKIPPED_RUNG) && rungs.includes('taken-down') && !rungs.includes(LQ_SKIPPED_RUNG)) rungs = [...rungs, LQ_SKIPPED_RUNG];
+    if (prev?.rungs.includes(LQ_SKIPPED_RUNG) && (rungs.includes('taken-down') || rungs.includes('copies-broken')) && !rungs.includes(LQ_SKIPPED_RUNG)) rungs = [...rungs, LQ_SKIPPED_RUNG];
     const rec: NotFoundRecord = { key, since: prev?.since ?? this.now(), lastTry: this.now(), tries: (prev?.tries ?? 0) + 1, rungs };
     this.m.set(key, rec);
     if (this.m.size > 300) this.m.delete(this.m.keys().next().value as string);

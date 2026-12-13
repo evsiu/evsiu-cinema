@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { facetRows, poolOf } from '../../../shared/catalog/facets';
+import { parseTileId } from '../../../shared/catalog/tile-scout';
 import { brandById, seasonTileById, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
 import type { BrandArt, HomeData, Row, TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
@@ -154,9 +155,11 @@ export function BrandPageView() {
   const filled = useSeasonalFilled();
   const tile = useMemo(() => (isSeasonId(id) ? seasonTileById(id, at, { kids, only: filled }) : undefined), [id, at, kids, filled]);
   const brand = isSeasonId(id) ? undefined : brandById(id);
-  const known = isSeasonId(id) ? !!tile : !!brand;
+  // a tile the server added on its own is known once /api/brands has answered: until then the page waits instead of saying "Unknown"
+  const waiting = !isSeasonId(id) && !brand && !art && !!parseTileId(id);
+  const known = isSeasonId(id) ? !!tile : !!brand || waiting;
   const blocked = !!brand && kids && !brand.kids;
-  const { data, error, reload } = useBrandPage(known && !blocked ? id : '', tile, brand);
+  const { data, error, reload } = useBrandPage(known && !blocked && !waiting ? id : '', tile, brand);
   const [find, setFind] = usePageState('find', '', true);
   const rootRef = useRef<HTMLDivElement>(null);
   useStageClearance(rootRef, data);
@@ -179,7 +182,7 @@ export function BrandPageView() {
     <div ref={rootRef} className={rootClass} style={brand ? styleOf(brand) : undefined} data-testid="brand-page" data-brand={id} data-motif={brand?.look.motif ?? 'season'}>
       {!brand && decor && tile && <SeasonalBackdrop theme={tile.theme} />}
       {data.home.rows.length ? (
-        <CatalogView data={narrowRows(data.home, find)} shelf={brand?.family && !find.trim() ? <BrandFamily brand={brand} /> : undefined} kicker={brand ? `On ${brand.label}` : tile?.label} heroKey="HERO-brand" testId={`brand-${id}`} enter>
+        <CatalogView data={narrowRows(data.home, find)} shelf={brand && !find.trim() ? <BrandFamily brand={brand} /> : undefined} kicker={brand ? `On ${brand.label}` : tile?.label} heroKey="HERO-brand" testId={`brand-${id}`} enter>
           <Stage brand={brand} tile={tile} art={art} />
           <FindBand value={find} onChange={setFind} placeholder={`Search ${brand ? brand.label : tile?.label ?? ''}`} focusKey="BRAND-find" testId="brand-find" global={!!find.trim() && !narrowRows(data.home, find).rows.length} />
         </CatalogView>

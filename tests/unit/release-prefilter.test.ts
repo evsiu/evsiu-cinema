@@ -1,4 +1,5 @@
 // Dead release-group memory + release pre-filter (server/src/pipeline/release-prefilter.ts); Sonarr is faked.
+import { IMPORT_REPAIR_SINCE } from '../../server/src/usenet/rar-set';
 import { describe, expect, it } from 'vitest';
 import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv, releaseGroupOf, releaseSig, type ArrRelease, type PrefilterConfig } from '../../server/src/pipeline/release-prefilter';
 import { checkArrRequest } from '../contract/arr-spec';
@@ -20,7 +21,7 @@ describe('releaseGroupOf', () => {
 describe('DeadReleaseMemory', () => {
   const c = { ttlMs: 24 * H, minFails: 2, minFailsMovies: 3, maxEntries: 3 };
   it('a group is dead only after failing for 2 distinct episodes of the same series', () => {
-    let t = 1_000_000_000_000;
+    let t = IMPORT_REPAIR_SINCE + H;
     const m = new DeadReleaseMemory(c, undefined, () => t);
     m.note('sonarr', 'series:1', 'playweb', 10, 'x-playWEB', t);
     m.note('sonarr', 'series:1', 'playweb', 10, 'x-playWEB', t); // same episode twice (the double grab) counts once
@@ -43,6 +44,16 @@ describe('DeadReleaseMemory', () => {
     for (const g of ['a1', 'b2', 'c3', 'd4']) m.note('sonarr', 's', g, 1, g, t);
     expect(m.size).toBeLessThanOrEqual(3);
     expect(rows.size).toBeLessThanOrEqual(3);
+  });
+  it('failed imports from before the misnamed-RAR repair existed are no evidence: ignored, and old rows are forgotten (13 Dec 2026)', () => {
+    const before = IMPORT_REPAIR_SINCE - H;
+    const rows = new Map<string, string>([['radarr|movies|kaka', JSON.stringify({ app: 'radarr', scope: 'movies', group: 'kaka', ids: [1, 2, 3], samples: [], firstAt: before, lastAt: before })]]);
+    const store = { load: () => [...rows].map(([key, value]) => ({ key, value, at: before })), save: (k: string, v: string) => void rows.set(k, v), remove: (k: string) => void rows.delete(k) };
+    const m = new DeadReleaseMemory(c, store, () => IMPORT_REPAIR_SINCE + 2 * H);
+    expect(m.hasDead('radarr', 'movies')).toBe(false);
+    expect(rows.size).toBe(0);
+    for (const id of [1, 2, 3]) m.note('radarr', 'movies', 'kaka', id, 'x-KaKa', before + 2 * H - 3 * H);
+    expect(m.hasDead('radarr', 'movies')).toBe(false);
   });
   it('movies need 3 distinct movies', () => {
     const t = Date.now();

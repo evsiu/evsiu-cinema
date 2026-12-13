@@ -438,6 +438,26 @@ export const releaseRes = (r: Pick<ArrRelease, 'quality' | 'title'>): number => 
  * A copy the profile refuses because its release group is on the LQ (known low-quality groups) list. Such copies are never fetched
  * (Edison, 12 Dec 2026: "if it's a known bad release group we shouldn't trust it"); the not-found answer only says they were skipped.
  */
+/**
+ * Best available (12 Dec 2026, Edison: "what if a really old movie only has bad quality available?"): the profile allows 1080p / 2160p only,
+ * so a film or show that exists only as DVD / 720p / an un-allowed 1080p source had every copy refused and the person was told "not found"
+ * (or "taken down" once the few allowed copies were gone). A copy refused for its quality alone may be taken, but only as the ladder's last
+ * rung (nothing allowed is alive) and never a disc image, an upscale or a known low-quality group. Highest resolution first.
+ */
+export function bestAvailable(r: ArrRelease): boolean {
+  if (r.rejected !== true || r.downloadAllowed === false) return false;
+  if (String(r.protocol ?? 'usenet').toLowerCase() !== 'usenet') return false;
+  const rej = r.rejections ?? [];
+  if (!rej.length || !rej.some((x) => /not wanted in profile/i.test(x))) return false;
+  if (!rej.every((x) => /not wanted in profile/i.test(x) || CF_REJECT.test(x))) return false;
+  if ((r.customFormats ?? []).some((f) => BAD_FORMAT.test(f.name ?? ''))) return false;
+  const q = r.quality?.quality?.name ?? '';
+  const t = r.title ?? '';
+  if (/BR-?DISK|DVD-?R\b|Raw-HD|Unknown/i.test(q) || /\b(DVD[59]|ISO|VIDEO_TS|BDMV|COMPLETE[ .]BLU-?RAY|DVDR)\b/i.test(t)) return false;
+  if (/upscal|\bAI[ .-]?(enhanced|upscale)|\b(HC|HARDSUB)\b/i.test(t)) return false;
+  return true;
+}
+
 export function lqSkipped(r: ArrRelease): boolean {
   return r.rejected === true && (r.customFormats ?? []).some((f) => /^\s*LQ\b/i.test(f.name ?? ''));
 }
