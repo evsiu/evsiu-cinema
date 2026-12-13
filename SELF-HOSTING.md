@@ -262,6 +262,7 @@ previous one by itself. Your keys, profiles and watch history are never touched.
 
 - Everything private is in `deploy/home/.env` (only root can read it) and your data folder. Back up both.
 - Re-run the install command any time: it keeps your keys and data.
+- Live › Channels fills by itself with free channels (Pluto TV, Free-TV, iptv-org) and their guides, shortly after the first start. Channels that need a VPN (ESPN) stay hidden. To turn it off, put `IPTV_ORG=off` in `deploy/home/.env`.
 - Passwords for the tools behind the app (Jellyfin, AltMount…): `sudo grep PASSWORD /opt/evsiu/deploy/home/.env`.
 - Remove: `sudo /opt/evsiu/deploy/home/install.sh --uninstall` (your files stay).
   To also delete everything it made: `sudo systemctl disable --now evsiu-remote 2>/dev/null; sudo umount <data folder>/remote`, then delete
