@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from '../../server/src/playback/fmp4';
+import { streamPiece } from '../../server/src/playback/piecestream';
+import { FragmentRewriter, alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from '../../server/src/playback/fmp4';
 
 const hasFfmpeg = (() => {
   try {
@@ -107,5 +108,112 @@ describe.skipIf(!hasFfmpeg)('fMP4 timeline: edit lists baked in', () => {
     const below = shiftTracks(seg0, new Map([[a.id, -10_000_000]]))!;
     expect(below).not.toBeNull();
     expect(shiftTracks(below, new Map([[a.id, 10_000_000]]))!.equals(seg0)).toBe(true);
+  });
+});
+
+// Streaming rewrite (FragmentRewriter): the proxy sends each piece as it arrives; the bytes must equal the buffered edit
+describe.skipIf(!hasFfmpeg)('fMP4 streaming rewrite', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fmp4s-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  // a seeded random split, so a failure repeats
+  const splits = (b: Buffer, seed: number) => {
+    const out: Buffer[] = [];
+    let s = seed;
+    for (let i = 0; i < b.length; ) {
+      s = (s * 1103515245 + 12345) >>> 0;
+      const n = 1 + (s % (seed % 3 === 0 ? 7 : 4000));
+      out.push(b.subarray(i, i + n));
+      i += n;
+    }
+    return out;
+  };
+  const stream = (b: Buffer, opts: ConstructorParameters<typeof FragmentRewriter>[0], seed: number) => {
+    const r = new FragmentRewriter(opts);
+    const out: Buffer[] = [];
+    for (const c of splits(b, seed)) {
+      const o = r.push(c);
+      if (!o) return null;
+      out.push(...o);
+    }
+    const all = Buffer.concat(out);
+    expect(r.end()).toBe(true);
+    expect(r.out).toBe(all.length);
+    return all;
+  };
+  const cases: [string, string][] = [
+    ['hls', `-f hls -hls_time 3 -hls_playlist_type vod -hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4 -hls_segment_filename DIR/%d.m4s DIR/p.m3u8`],
+    // many moof+mdat pairs in one piece (what Jellyfin's longer pieces look like), default-base-is-moof
+    ['frags', `-movflags frag_keyframe+empty_moov+default_base_moof -frag_duration 300000 DIR/f.mp4`],
+    // an absolute base-data-offset in every tfhd (no default-base-is-moof)
+    ['absolute', `-movflags frag_keyframe+empty_moov -frag_duration 300000 DIR/f.mp4`],
+  ];
+  for (const [name, out] of cases) {
+    it(`streams the same bytes as the buffered edit, split anywhere (${name})`, () => {
+      const d = join(dir, name);
+      execFileSync('sh', ['-c', `mkdir -p ${d} && ffmpeg -v error -f lavfi -i testsrc=size=160x90:rate=24:duration=6 -f lavfi -i sine=frequency=440:sample_rate=48000:duration=6 -c:v libx264 -bf 2 -g 24 -c:a aac ${out.replaceAll('DIR', d)}`]);
+      const files = readdirSync(d).filter((x) => x.endsWith('.m4s') || x === 'f.mp4');
+      const init = readFileSync(join(d, name === 'hls' ? 'init.mp4' : 'f.mp4'));
+      const ids = audioIdsOfInit(init)!;
+      const shift = alignToVideo(trackEdits(init)!);
+      shift.set([...ids][0], 1234); // a move that shows, whatever ffmpeg wrote
+      for (const f of files) {
+        const seg = readFileSync(join(d, f));
+        for (const seed of [1, 2, 3, 7, 99]) {
+          expect(stream(seg, { audioIds: ids }, seed)!.equals(stripAudioSegment(seg, ids)!)).toBe(true);
+          expect(stream(seg, { shift }, seed)!.equals(shiftTracks(seg, shift)!)).toBe(true);
+          expect(stream(seg, { audioIds: ids, shift }, seed)!.equals(stripAudioSegment(shiftTracks(seg, shift)!, ids)!)).toBe(true);
+          expect(stream(seg, {}, seed)!.equals(seg)).toBe(true);
+        }
+      }
+    });
+  }
+  it('says when a piece was cut off, and refuses what it does not understand', () => {
+    const r = new FragmentRewriter({ audioIds: new Set([2]) });
+    expect(r.push(Buffer.from([0, 0, 0, 16, 0x66, 0x72, 0x65, 0x65, 1, 2]))).toEqual([]);
+    expect(r.end()).toBe(false);
+    expect(new FragmentRewriter({}).push(Buffer.from([0, 0, 0, 16, 0x6d, 0x64, 0x61, 0x74, 0, 0, 0, 0, 0, 0, 0, 0]))).toBeNull(); // mdat with no moof
+    expect(new FragmentRewriter({}).push(Buffer.from([0, 0, 0, 3, 0x66, 0x72, 0x65, 0x65]))).toBeNull();
+  });
+});
+
+describe.skipIf(!hasFfmpeg)('piece streaming through the proxy (streamPiece)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fmp4p-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  let init = Buffer.alloc(0);
+  let seg = Buffer.alloc(0);
+  beforeAll(() => {
+    execFileSync('sh', ['-c', `ffmpeg -v error -f lavfi -i testsrc=size=160x90:rate=24:duration=6 -f lavfi -i sine=frequency=440:sample_rate=48000:duration=6 -c:v libx264 -g 24 -c:a aac -f hls -hls_time 3 -hls_playlist_type vod -hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4 -hls_segment_filename ${dir}/%d.m4s ${dir}/p.m3u8`]);
+    init = readFileSync(join(dir, 'init.mp4'));
+    seg = readFileSync(join(dir, '1.m4s'));
+  });
+  const res = (b: Buffer, step = 1000, cutAt = Infinity) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          for (let i = 0; i < Math.min(b.length, cutAt); i += step) c.enqueue(new Uint8Array(b.subarray(i, Math.min(i + step, b.length, cutAt))));
+          c.close();
+        },
+      }),
+    );
+  const drain = async (r: NodeJS.ReadableStream) => {
+    const out: Buffer[] = [];
+    for await (const c of r) out.push(c as Buffer);
+    return Buffer.concat(out);
+  };
+  it('sends the same bytes as the buffered edit', async () => {
+    const ids = audioIdsOfInit(init)!;
+    const p = await streamPiece(res(seg), { audioIds: ids });
+    expect(p.body).toBeTruthy();
+    expect((await drain(p.body!)).equals(stripAudioSegment(seg, ids)!)).toBe(true);
+  });
+  it('hands back the whole piece when the layout is not understood', async () => {
+    const odd = Buffer.concat([Buffer.from([0, 0, 0, 16, 0x6d, 0x64, 0x61, 0x74]), Buffer.alloc(8), seg]);
+    const p = await streamPiece(res(odd, 7), { audioIds: new Set([2]) });
+    expect(p.body).toBeUndefined();
+    expect(p.raw!.equals(odd)).toBe(true);
+  });
+  it('errors a piece cut off inside a box', async () => {
+    const p = await streamPiece(res(seg, 1000, seg.length - 100), { audioIds: audioIdsOfInit(init)! });
+    await expect(drain(p.body!)).rejects.toThrow(/inside a box/);
   });
 });

@@ -164,10 +164,14 @@ curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/depl
 It asks, in this order, and says where to find each one as it goes:
 
 1. Where to keep the files (press Enter for the folder it suggests; it needs about 100 GB free).
-2. Your Usenet provider ([what to type](#2-a-usenet-provider-paid-monthly)).
-3. Your Usenet indexer and its API key ([what to type](#3-a-usenet-indexer-small-yearly-fee)).
-4. Your TMDB token ([what to type](#4-a-tmdb-token-free)).
-5. An admin name (press Enter for `admin`).
+2. Whether to set up your accounts now. Answer `n` to start without them and add them later in the app
+   (**Settings › Setup**, each row has the same steps).
+3. Your Usenet provider ([what to type](#2-a-usenet-provider-paid-monthly)).
+4. Your Usenet indexer and its API key ([what to type](#3-a-usenet-indexer-small-yearly-fee)).
+5. Your TMDB token ([what to type](#4-a-tmdb-token-free)).
+6. An admin name (press Enter for `admin`).
+7. The playback storage plan: worked out from your free disk, memory, internet speed (measured, 6 s) and Usenet
+   connections, shown with the times it gives. Enter keeps it; a number changes one value and the times update.
 
 Then it does everything else by itself: generates every other password and key, starts the services, adds your
 indexer, connects it all, and prints the address to open. When it ends with "Everything is set up", it is.
@@ -225,6 +229,22 @@ green dot. A red one says what's wrong; tap it, fix the value, **Test**, **Save*
 The admin profile's page for every key and address the app uses. Each service has a dot (green = connected), a **Test**
 button and **Save**. Keys are write-only: once saved you only ever see `•••• last4`. They're stored encrypted on your
 server, never in the browser, and take effect after **Restart**.
+
+### Storage and speed
+
+How much disk and memory the caches that make playing fast may use. The installer picks it for your machine; change it
+any time in **Settings › Setup › Storage and speed**: the start, re-open, resume and jump times and the disk and memory
+used follow each change at once. **Save** switches over the next time nothing is playing (it restarts the stream
+services). What each value does:
+
+| Value | What it buys | Costs |
+|---|---|---|
+| Title openings | titles you opened before start at once (their first minutes are kept) | disk |
+| Recent pieces | rewinding and re-watching never fetch again | disk |
+| Streaming cache | what plays now, and titles you're part-way through | disk |
+| Parallel parts | how fast anything not kept arrives (start of a new title, far jumps) | memory (~0.4 GB each) and Usenet connections (~2.5 each) |
+
+Fixed at the values measured best: 4 MB pieces, 256 MB read-ahead, new fetches picked up within a second.
 
 ## Updates
 

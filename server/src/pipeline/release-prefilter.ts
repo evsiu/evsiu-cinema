@@ -314,6 +314,8 @@ export interface PrefilterDeps {
   ladder?: SearchLadderHook;
   /** items the ladder gave up on (search-ladder.ts) */
   notFound?: { note(key: string, rungs: string[]): unknown; forget(key: string): void };
+  /** Settings > Can't get (catalog/gaps.ts): told when a search ends with nothing usable, and when one later finds a copy */
+  gaps?: { notFound(req: PrefilterRequest, why: { cause?: 'indexer' | 'provider' | 'lq-only'; detail?: string }): void; found(req: PrefilterRequest): void };
   /** resolve-ahead (resolve-ahead.ts): verified releases found before Play was pressed, consumed once */
   resolved?: { take(key: string): TriageCandidate[] | undefined; pending?(key: string): Promise<unknown> | undefined };
   /** releases AltMount imported before, served by the BFF itself (local-nzb.ts): the ledger push needs no indexer and no arr history */
@@ -381,7 +383,7 @@ export class ReleasePrefilter {
   }
 
   /** the later-built parts (app.ts builds the NNTP client after the catalog): triage, hedged search, fallback ladder */
-  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone' | 'resolved' | 'localNzb' | 'indexersDown' | 'ranker'>>): void {
+  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone' | 'resolved' | 'localNzb' | 'indexersDown' | 'ranker' | 'gaps'>>): void {
     Object.assign(this.d, parts);
   }
 
@@ -1038,6 +1040,14 @@ export class ReleasePrefilter {
         const takenDown = !down?.length && isTakenDown();
         const rungsNoted = down?.length ? [...lr.rungs, INDEXERS_DOWN_RUNG] : takenDown ? [...lr.rungs, TAKEN_DOWN_RUNG] : lr.rungs;
         this.d.notFound?.note(nfKey, rungsNoted);
+        if (!down?.length) {
+          // why, as far as this search can tell: nothing listed (indexer), every copy gone (provider), only low-quality groups left
+          const lq = rungsNoted.includes(LQ_SKIPPED_RUNG);
+          const why: { cause?: 'indexer' | 'provider' | 'lq-only'; detail?: string } = takenDown
+            ? lq ? { cause: 'lq-only', detail: 'Every good copy was taken down; only low-quality copies are left' } : { cause: 'provider', detail: `${triInfo?.dead ?? 0} ${triInfo?.dead === 1 ? 'copy' : 'copies'} listed, all taken down` }
+            : !list.length && !triInfo ? { cause: 'indexer', detail: 'No indexer lists a copy' } : lq && !triInfo ? { cause: 'lq-only', detail: 'Only low-quality copies are listed' } : {};
+          try { this.d.gaps?.notFound(req, why); } catch { /* best effort */ }
+        }
         this.audit('release.prefilter.not-found', req.label, false, { app: req.app, considered: list.length, rungs: rungsNoted, ladderMs: lr.ms, searchMs, afterMs: this.now() - t0, ...(down?.length ? { indexersDown: down } : {}) });
         return { handled: true, action: 'not-found', reason: down?.length ? `every indexer is unreachable right now (${down.join(', ')})` : `nothing usable after ${lr.rungs.length} search step(s) in ${Math.round((this.now() - t0) / 100) / 10} s`, considered: list.length, dropped: dropInfo, searchMs, rungs: rungsNoted, ...(triInfo ? { triage: triInfo } : {}) };
       };
@@ -1046,6 +1056,7 @@ export class ReleasePrefilter {
         const picked = pickedOf(won.c);
         const viaTri = triInfo && triInfo.pickedRank !== undefined;
         this.d.notFound?.forget(nfKey);
+        try { this.d.gaps?.found(req); } catch { /* best effort */ }
         const o: PrefilterOutcome = {
           handled: true,
           action: 'grabbed',

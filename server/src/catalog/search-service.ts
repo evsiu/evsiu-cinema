@@ -212,7 +212,7 @@ export class KeywordStore {
   }
 }
 
-function addTitle(pool: Pool, t: TitleSummary, src: { themeId?: string; lead?: boolean; qualifies: boolean; typed?: boolean; side?: boolean; boost?: boolean; extra?: boolean; saga?: boolean }, rank?: number): void {
+function addTitle(pool: Pool, t: TitleSummary, src: { themeId?: string; lead?: boolean; qualifies: boolean; typed?: boolean; side?: boolean; boost?: boolean; central?: boolean; extra?: boolean; saga?: boolean }, rank?: number): void {
   const cur = pool.titles.get(t.id);
   const tq = src.typed && !src.side && rank !== undefined ? rank : undefined;
   const ts = src.typed && src.side && rank !== undefined ? rank : undefined;
@@ -224,9 +224,10 @@ function addTitle(pool: Pool, t: TitleSummary, src: { themeId?: string; lead?: b
     if (tq !== undefined) cur.tq = Math.min(cur.tq ?? Infinity, tq);
     if (ts !== undefined) cur.ts = Math.min(cur.ts ?? Infinity, ts);
     if (src.boost) cur.b = true;
+    if (src.central) cur.c = true;
     if (!src.extra) delete cur.x;
     if (src.saga) cur.sg = true;
-  } else pool.titles.set(t.id, { t, themes: new Set(src.themeId ? [src.themeId] : []), order: pool.titles.size, lead: !!src.lead, q: src.qualifies, ...(rank !== undefined ? { rank } : {}), ...(tq !== undefined ? { tq } : {}), ...(ts !== undefined ? { ts } : {}), ...(src.boost ? { b: true } : {}), ...(src.extra ? { x: true } : {}), ...(src.saga ? { sg: true } : {}) });
+  } else pool.titles.set(t.id, { t, themes: new Set(src.themeId ? [src.themeId] : []), order: pool.titles.size, lead: !!src.lead, q: src.qualifies, ...(rank !== undefined ? { rank } : {}), ...(tq !== undefined ? { tq } : {}), ...(ts !== undefined ? { ts } : {}), ...(src.boost ? { b: true } : {}), ...(src.central ? { c: true } : {}), ...(src.extra ? { x: true } : {}), ...(src.saga ? { sg: true } : {}) });
 }
 
 // ---------- the library index ----------
@@ -330,6 +331,8 @@ interface Source {
   side?: boolean;
   /** a list whose titles rank first among the facet's (TMDB's "romantic comedy" tag inside "romcom") */
   boost?: boolean;
+  /** a holiday's own tag AND TMDB's "holiday" tag: films about the holiday, ranked before films that only pass through it (Home Alone before Harry Potter) */
+  central?: boolean;
   /** a text search's words */
   query?: string;
   done: boolean;
@@ -388,7 +391,7 @@ interface Pool {
   /** rank: the best position a title had in any one list (0 = first of a list): lists of different media / sort orders interleave by it */
   /** tq: the title's place in TMDB's own text search for the words as typed (it reads alternative and foreign titles too) */
   /** ts: its place in TMDB's films-only or series-only search for the words (a side list: it may keep a title, never lifts one) */
-  titles: Map<string, { t: TitleSummary; themes: Set<string>; order: number; lead: boolean; q: boolean; rank?: number; tq?: number; ts?: number; b?: boolean; x?: boolean; sg?: boolean }>;
+  titles: Map<string, { t: TitleSummary; themes: Set<string>; order: number; lead: boolean; q: boolean; rank?: number; tq?: number; ts?: number; b?: boolean; c?: boolean; x?: boolean; sg?: boolean }>;
   people: Person[];
   /** TMDB's own first answer to the typed words was this person ("nolan", "denzel", "leo dicaprio", "tom han") */
   firstPerson?: number;
@@ -632,6 +635,21 @@ export class SearchService {
         // the theme's own name as a tag ("halloween"), apart from its broader ones (witch, ghost): Hocus Pocus is a Halloween film, The Vampire
         // Diaries only has a witch in it. Its best-known titles lead the theme's page.
         const core = [...new Set(names.map((n, i) => ((th.strong ?? []).includes(n) ? got[i] : null)).filter((x): x is number => !!x))];
+        // a holiday: films ABOUT it carry TMDB's "holiday" tag beside the holiday's own (Home Alone, Elf, Klaus); a film that only passes
+        // through it does not (Harry Potter's Christmas feast, Little Women): those lead the page and the Home row, by how widely seen
+        // (live, 12 Dec: Harry Potter and the Philosopher's Stone was first in Home's Christmas row)
+        if (themes.length === 1 && th.group === 'holidays' && th.id !== 'holiday' && core.length) {
+          const hid = await withTimeout(this.keywords.resolve('holiday', (x) => this.lookupKeyword(x, s, shared), failed), lookupMs, null as number | null, failed);
+          if (hid && !core.includes(hid)) {
+            for (const media of ['movie', 'tv'] as const) {
+              const q: Record<string, string | number> = { keywords: `${core[0]},${hid}`, sortBy: 'vote_count.desc' };
+              sources.push({
+                key: `kw:${th.id}:${media}:central`, kind: 'discover', media, themeId: th.id, lead: true, qualifies: true, central: true, perStep: 2, firstStep: 5, next: 1, total: 0, done: false,
+                fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }) : cs.discoverTv({ ...q, page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
+              });
+            }
+          }
+        }
         if (themes.length === 1 && core.length && core.length < ids.size) {
           for (const media of ['movie', 'tv'] as const) {
             const q: Record<string, string | number> = { keywords: core.join('|'), sortBy: 'vote_count.desc' };
@@ -1653,7 +1671,7 @@ export class SearchService {
         const pop = h.doc.popularity ?? t?.popularity ?? 0;
         const known = t?.votes !== undefined ? 3 + Math.log10(1 + t.votes) + 0.6 * Math.log10(1 + pop) : Math.log10(1 + pop);
         // tagged with the theme's own name first (Hocus Pocus before Harry Potter's witches), and "movies" / "shows" puts that kind first
-        h.score = 100 + Math.min(0.99, known / 12) + (pool?.titles.get(h.doc.id)?.b || nw ? 1 : 0) + (kindWord && h.doc.kind === kindWord ? 2 : 0);
+        h.score = 100 + Math.min(0.99, known / 12) + (pool?.titles.get(h.doc.id)?.b || nw ? 1 : 0) + (pool?.titles.get(h.doc.id)?.c ? 1 : 0) + (kindWord && h.doc.kind === kindWord ? 2 : 0);
       }
     }
     // a title named exactly what was typed ("severance", "breaking bad", "batman") comes first, most popular first: TMDB also files the word as a

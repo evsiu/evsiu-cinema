@@ -275,7 +275,7 @@ export function preferLanguage<T extends { title?: string | null }>(rows: RankRo
 // ---------------------------------------------------------------- the ranker
 
 type Kind = 'radarr' | 'sonarr';
-interface Parsed { qualityId?: number; qualityName?: string; formatIds: number[]; langs: string[] }
+interface Parsed { qualityId?: number; qualityName?: string; formatIds: number[]; langs: string[]; formatNames?: string[] }
 
 /** the fields of an arr release resource this reads (GET /api/v3/release) */
 export interface ArrRankable {
@@ -329,10 +329,10 @@ export class ReleaseRanker {
     if (this.parsed.has(key)) return this.parsed.get(key)!;
     let out: Parsed | null = null;
     try {
-      const r = await arrCall<{ parsedMovieInfo?: { quality?: { quality?: { id?: number; name?: string } }; languages?: { name?: string }[] }; parsedEpisodeInfo?: { quality?: { quality?: { id?: number; name?: string } }; languages?: { name?: string }[] }; customFormats?: { id: number }[]; languages?: { name?: string }[] }>(this.f, e, 'GET', '/api/v3/parse', { title }, undefined, 5_000);
+      const r = await arrCall<{ parsedMovieInfo?: { quality?: { quality?: { id?: number; name?: string } }; languages?: { name?: string }[] }; parsedEpisodeInfo?: { quality?: { quality?: { id?: number; name?: string } }; languages?: { name?: string }[] }; customFormats?: { id: number; name?: string }[]; languages?: { name?: string }[] }>(this.f, e, 'GET', '/api/v3/parse', { title }, undefined, 5_000);
       const info = r?.parsedMovieInfo ?? r?.parsedEpisodeInfo;
       const q = info?.quality?.quality;
-      out = { qualityId: q?.id, qualityName: q?.name, formatIds: (r?.customFormats ?? []).map((c) => c.id), langs: (r?.languages ?? info?.languages ?? []).map((l) => l.name ?? '').filter((n) => n && !/^(?:unknown|original|any)$/i.test(n)) };
+      out = { qualityId: q?.id, qualityName: q?.name, formatIds: (r?.customFormats ?? []).map((c) => c.id), formatNames: (r?.customFormats ?? []).map((c) => c.name ?? '').filter(Boolean), langs: (r?.languages ?? info?.languages ?? []).map((l) => l.name ?? '').filter((n) => n && !/^(?:unknown|original|any)$/i.test(n)) };
       this.counters.parsed++;
     } catch {
       this.counters.parseErrors++;
@@ -341,6 +341,17 @@ export class ReleaseRanker {
     this.parsed.set(key, out);
     if (this.parsed.size > 4000) this.parsed.delete(this.parsed.keys().next().value as string);
     return out;
+  }
+
+  /**
+   * Is this release from a group on the arr's low-quality list (TRaSH "LQ" custom formats)? Those are never fetched (Edison, 12 Dec 2026).
+   * undefined when the arr can't be asked (unknown, not "good").
+   */
+  async lowQuality(kind: Kind, title: string): Promise<boolean | undefined> {
+    const e = this.d.arrs()[kind];
+    if (!e || !title.trim()) return undefined;
+    const p = await this.parse(e, kind, title.trim());
+    return p ? (p.formatNames ?? []).some((n) => /^\s*LQ\b/i.test(n)) : undefined;
   }
 
   /**

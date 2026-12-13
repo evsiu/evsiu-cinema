@@ -15,6 +15,7 @@ import {
 } from '../../../shared/people';
 import type { Person, PersonCollaborator, PersonCredit, TitleSummary } from '../../../shared/types';
 import '../styles/people.css';
+import { fadeSwap } from '../nav/pageFade';
 
 type Cred = PersonCredit & { cls: CreditClass };
 const SORTS: { key: CreditSort; name: string }[] = [
@@ -233,19 +234,19 @@ function PersonView({ p }: { p: Person }) {
         <div className="row-head"><h2 className="row-title">Filmography <span className="count">{shown.length}</span></h2></div>
         {!lib.length && <p className="muted psn-note" data-testid="person-nolib">None of {p.name}’s work is in your library yet. Open a title to get it.</p>}
         <FocusSection focusKey="PS-SCOPE" className="psn-bar" row testId="person-scope">
-          <Focusable className={`chip${everything ? ' active' : ''}`} focusKey="PS-SCOPE-all" onEnter={() => pickScope(true)} selected={everything} testId="person-scope-all">
+          <Focusable className={`chip${everything ? ' active' : ''}`} focusKey="PS-SCOPE-all" onEnter={() => fadeSwap(() => pickScope(true))} selected={everything} testId="person-scope-all">
             Everything they’ve done <span className="muted psn-n">{new Set(all.map((c) => c.title.id)).size}</span>
           </Focusable>
-          <Focusable className={`chip${!everything ? ' active' : ''}`} focusKey="PS-SCOPE-lib" onEnter={() => pickScope(false)} disabled={!lib.length} selected={!everything} testId="person-scope-lib">
+          <Focusable className={`chip${!everything ? ' active' : ''}`} focusKey="PS-SCOPE-lib" onEnter={() => fadeSwap(() => pickScope(false))} disabled={!lib.length} selected={!everything} testId="person-scope-lib">
             In your library <span className="muted psn-n">{new Set(lib.map((c) => c.title.id)).size}</span>
           </Focusable>
         </FocusSection>
         <FocusSection focusKey="PS-ROLES" className="psn-bar" row testId="person-role-chips" ariaLabel="Roles">
-          <Focusable className={`chip${chip === 'all' ? ' active' : ''}`} focusKey="PS-ROLE-all" onEnter={() => pickChip('all')} selected={chip === 'all'} testId="role-chip-all">
+          <Focusable className={`chip${chip === 'all' ? ' active' : ''}`} focusKey="PS-ROLE-all" onEnter={() => fadeSwap(() => pickChip('all'))} selected={chip === 'all'} testId="role-chip-all">
             All <span className="muted psn-n">{new Set(scope.map((c) => c.title.id)).size}</span>
           </Focusable>
           {chips.map((c) => (
-            <Focusable key={c.key} className={`chip${chip === c.key ? ' active' : ''}`} focusKey={`PS-ROLE-${c.key}`} onEnter={() => pickChip(c.key)} selected={chip === c.key} testId={`role-chip-${c.key}`}>
+            <Focusable key={c.key} className={`chip${chip === c.key ? ' active' : ''}`} focusKey={`PS-ROLE-${c.key}`} onEnter={() => fadeSwap(() => pickChip(c.key))} selected={chip === c.key} testId={`role-chip-${c.key}`}>
               {CHIP_NAME[c.key]} <span className="muted psn-n">{c.count}</span>
             </Focusable>
           ))}
@@ -254,7 +255,7 @@ function PersonView({ p }: { p: Person }) {
           <Focusable className="chip" focusKey="PS-SORT" onEnter={() => setSort(SORTS[(SORTS.findIndex((s) => s.key === sort) + 1) % SORTS.length]!.key)} testId="person-sort">
             <span className="muted">Sort</span> {sortName}
           </Focusable>
-          <Focusable className={`chip${kind ? ' active' : ''}`} focusKey="PS-KIND" onEnter={() => (setKind(kind === undefined ? 'movie' : kind === 'movie' ? 'show' : undefined), setLimit(PAGE))} testId="person-kind">
+          <Focusable className={`chip${kind ? ' active' : ''}`} focusKey="PS-KIND" onEnter={() => fadeSwap(() => (setKind(kind === undefined ? 'movie' : kind === 'movie' ? 'show' : undefined), setLimit(PAGE)))} testId="person-kind">
             <span className="muted">Type</span> {kind === 'movie' ? 'Movies' : kind === 'show' ? 'Shows' : 'Movies & shows'}
           </Focusable>
           {decades.length > 1 && (

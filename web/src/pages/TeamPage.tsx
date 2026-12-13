@@ -28,6 +28,7 @@ import { usePageState, usePageStateOf } from '../nav/restore';
 import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import LiveDock from '../components/LiveDock';
+import { fadeSwap } from '../nav/pageFade';
 
 type Mine = (g: SportGame) => SportSide | undefined;
 type Tab = 'overview' | 'schedule' | 'roster' | 'depth' | 'injuries' | 'stats' | 'news';
@@ -212,7 +213,7 @@ export function TeamPage() {
       {tabs.length > 1 && (
         <FocusSection focusKey="TP-tabs" className="gp-tabs pp-tabs" row testId="tp-tabs">
           {tabs.map(([k, label]) => (
-            <Focusable key={k} focusKey={`TP-tab-${k}`} className={`chip${cur === k ? ' on' : ''}`} selected={cur === k} onEnter={() => setTab(k)} testId={`tp-tab-${k}`}>{label}</Focusable>
+            <Focusable key={k} focusKey={`TP-tab-${k}`} className={`chip${cur === k ? ' on' : ''}`} selected={cur === k} onEnter={() => fadeSwap(() => setTab(k))} testId={`tp-tab-${k}`}>{label}</Focusable>
           ))}
         </FocusSection>
       )}

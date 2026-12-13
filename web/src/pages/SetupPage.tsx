@@ -9,6 +9,7 @@ import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import '../styles/settings-calm.css';
 import '../styles/settings-glass.css';
 import '../styles/setup.css';
+import { StorageForm, storageWord, type StorageApi, type StorageView } from './StorageSection';
 
 type Field = { env: string; label: string; kind: 'url' | 'secret' | 'text'; placeholder?: string; set: boolean; source: 'saved' | 'server' | null; hint?: string };
 type Group = { id: string; label: string; about: string; help?: string; required: boolean; testable: boolean; fields: Field[]; steps?: string[] };
@@ -20,7 +21,7 @@ type Api = {
   setupTest: (g: string, v: Record<string, string>) => Promise<{ ok: boolean; detail: string }>;
   setupRestart: () => Promise<{ ok: boolean }>;
   setupSend: <T>(what: string, body: unknown, method?: string) => Promise<T>;
-};
+} & Partial<StorageApi>;
 
 const complete = (g: Group) => g.fields.every((f) => f.set || f.env === 'NNTP_PORT' || f.env === 'NTFY_TOKEN' || f.env === 'KLIPY_API_KEY');
 const anySet = (g: Group) => g.fields.some((f) => f.set);
@@ -34,12 +35,20 @@ export function SetupPage() {
   const [open, setOpen] = useState<string | null>(null);
   const [tests, setTests] = useState<Record<string, { ok: boolean; detail: string }>>({});
   const [restarting, setRestarting] = useState(false);
+  const [storage, setStorage] = useState<StorageView | null>(null);
   useInitialFocus('SETUP-updates', [!!v]);
 
   useEffect(() => {
     if (!api.setupView) return;
     api.setupView().then(setV, (e: Error) => setErr(e.message));
+    api.setupStorage?.().then(setStorage, () => undefined);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // a saved storage plan: follow it until the updater has switched over
+  useEffect(() => {
+    if (!storage?.pending || !api.setupStorage) return;
+    const t = setInterval(() => api.setupStorage!().then(setStorage, () => undefined), 20_000);
+    return () => clearInterval(t);
+  }, [!!storage?.pending]); // eslint-disable-line react-hooks/exhaustive-deps
   // after "Update now": follow it until the updater has picked it up (the app may restart under us: errors just wait)
   const waiting = !!v?.updates?.requested || !!v?.provider?.pending;
   useEffect(() => {
@@ -192,6 +201,21 @@ export function SetupPage() {
               })}
             </FocusSection>
           </section>
+          {storage && api.setupStorage && (
+            <section className="settings-section">
+              <FocusSection focusKey="SETUP-storage" className="settings-list">
+                <Focusable className="setting" focusKey="SETUP-storage-row" testId="setup-open-storage" label={`Storage and speed: ${storageWord(storage)}`} onEnter={() => setOpen(open === 'storage' ? null : 'storage')}>
+                  <i className={`setup-dot ${storage.result && !storage.result.ok ? 'bad' : storage.pending ? 'part' : 'set'}`} aria-hidden="true" />
+                  <span className="setting-label">
+                    Storage and speed
+                    <small>{storageWord(storage)}</small>
+                  </span>
+                  <span className="setting-val"><Icon name={open === 'storage' ? 'chevronDown' : 'chevronRight'} size={16} /></span>
+                </Focusable>
+                {open === 'storage' && <StorageForm v={storage} api={api as StorageApi} onView={setStorage} toast={toast} />}
+              </FocusSection>
+            </section>
+          )}
           <section className="settings-section">
             <FocusSection focusKey="SETUP-away" className="settings-list">
               <Focusable className="setting" focusKey="SETUP-away-row" testId="setup-open-away" label={`Away from home: ${v.away ? 'set up' : 'not set up'}`} onEnter={() => setOpen(open === 'away' ? null : 'away')}>

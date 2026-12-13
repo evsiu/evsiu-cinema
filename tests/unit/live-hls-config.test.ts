@@ -18,9 +18,13 @@ describe('live hls.js start settings', () => {
   it('the slowest signal wins; the engine\'s downlink of 10 (its ceiling) means fast, not 10', () => {
     expect(knownLinkMbps({ sampled: 40, downlink: 10 })).toBe(40);
     expect(knownLinkMbps({ sampled: 40, downlink: 10, capMbps: 8 })).toBe(8);
-    expect(knownLinkMbps({ sampled: null, downlink: 3.5 })).toBe(3.5);
+    expect(knownLinkMbps({ sampled: null, downlink: 3.5, capMbps: 8 })).toBe(3.5);
     expect(knownLinkMbps({ sampled: 2, downlink: 9 })).toBe(2);
     expect(knownLinkMbps({ downlink: 10 })).toBeUndefined();
+  });
+  it('on the home network (no cap) the engine downlink is ignored: Edge said 1.5 on a 10 Gbit/s LAN', () => {
+    expect(knownLinkMbps({ downlink: 1.5 })).toBeUndefined();
+    expect(knownLinkMbps({ sampled: 40, downlink: 1.5 })).toBe(40);
   });
   it('keeps the settings that make a channel stable and starts the picture from the first bytes', () => {
     const c = liveHlsConfig({}) as Record<string, unknown>;
