@@ -42,3 +42,18 @@ describe('studio tile art (drop-in files)', () => {
     await app.close();
   });
 });
+
+describe('GET /api/brands: tiles that changed on their own', () => {
+  it('lists retired tiles and added tiles (with their TMDB logo) from the tile keeper', async () => {
+    const app = Fastify();
+    const added = [{ id: 'co-99999', label: 'Brand New Pictures', kind: 'studio' as const, tmdbId: 99999, logo: '/new.png', at: 1 }];
+    registerBrandRoutes(app, undefined, undefined, { retired: () => ['bluesky'], added: () => added });
+    const res = await app.inject({ method: 'GET', url: '/api/brands' });
+    const j = res.json();
+    expect(j.retired).toEqual(['bluesky']);
+    expect(j.added).toEqual(added);
+    expect(j.logos['co-99999'].url).toBe(`/api/img?src=${encodeURIComponent('tmdb:w500:/new.png')}`);
+    expect(res.headers['cache-control']).toMatch(/max-age=3600/);
+    await app.close();
+  });
+});

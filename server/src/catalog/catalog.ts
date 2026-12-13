@@ -5,6 +5,7 @@ import type { TrackEdit } from '../playback/fmp4';
 import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit } from '../../../shared/catalog/related';
 import { candKey, ledgerSeeds, pickSeeds, rankPicks, type TasteSeed } from '../../../shared/catalog/picks';
 import { BRANDS } from '../../../shared/catalog/brands';
+import { rowCountVia, TileKeeper } from './tile-keeper';
 import { dayKey, localDay, seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
 import { createHash, randomBytes } from 'node:crypto';
@@ -1316,19 +1317,24 @@ export class LiveCatalog {
   }
 
   /**
-   * This server's Seerr requests (title → its Seerr media record: requested / processing / available), read once a minute: the badge a title
-   * read straight from TMDB would otherwise lack. Waits at most 800 ms (no badges then; the list itself never waits on it).
+   * Seerr's own state for each title it tracks (requested, being fetched, blocklisted, a declined or failed request): the badge a title read
+   * straight from TMDB would otherwise lack. Every search list reads TMDB itself, so this mirror is all of what Seerr's own search used to
+   * add: its media records in the states a list shows (pending, processing; available / partial matter only before the library index is
+   * read, which mapSeerr always waits for), its blocklist, and its latest requests (a declined or failed request's note). Read once a minute
+   * in the background; a search never waits on a refresh, only on the very first read (at most 800 ms, no badges then).
    */
+  private reqStates: { at: number; map: Map<string, SeerrMediaInfo> } | null = null;
+  private reqLoading: Promise<Map<string, SeerrMediaInfo>> | null = null;
   private requestStates(): Promise<Map<string, SeerrMediaInfo>> {
     const empty = new Map<string, SeerrMediaInfo>();
     if (!this.seerr || !this.sharedTmdb) return Promise.resolve(empty);
-    const seerr = this.seerr;
-    const load = this.cache.get('reqstates:all', 60_000, async () => {
-      const r = await seerr.requests({ take: 200, filter: 'all', sort: 'modified' });
-      const m = new Map<string, SeerrMediaInfo>();
-      for (const q of r.results ?? []) if (q.media?.tmdbId && q.media.mediaType) m.set(`${q.media.mediaType}:${q.media.tmdbId}`, q.media);
-      return m;
-    });
+    const cur = this.reqStates;
+    if (cur && Date.now() - cur.at < 60_000) return Promise.resolve(cur.map);
+    const load = (this.reqLoading ??= readSeerrStates(this.seerr)
+      .then((map) => ((this.reqStates = { at: Date.now(), map }), map))
+      .finally(() => (this.reqLoading = null)));
+    // a stale mirror answers at once while the next read runs
+    if (cur) return (void load.catch(() => undefined), Promise.resolve(cur.map));
     return withTimeout(load.catch(() => empty), 800, empty);
   }
 
@@ -1365,6 +1371,27 @@ export class LiveCatalog {
     const defs = seasonalNow(date ?? new Date(), { kids: s.profile.isKids });
     const res = await Promise.all(defs.map((d) => this.collectionRow(s, d.id, { limit: 20, date, budgetMs: COLLECTION_PAGE_BUDGET_MS }).then((r) => ({ n: r.row?.items.length ?? 0, partial: r.partial }), () => ({ n: 0, partial: true }))));
     return classifySeasonal(defs.map((d) => d.id), res);
+  }
+
+  /** tiles change on their own, once a day, only on evidence that holds over several days (catalog/tile-keeper.ts) */
+  private keeper: TileKeeper | null = null;
+  tiles(): TileKeeper {
+    if (!this.keeper) {
+      this.keeper = new TileKeeper({
+        store: this.state,
+        audit: this.state.audit,
+        tmdb: () => this.sharedTmdb,
+        region: this.cfg.catalog.region,
+        rowCount: rowCountVia((id) => this.collections ? this.collections.row(id, { limit: 20 }) : Promise.reject(new Error('no collections'))),
+        services: async () => {
+          if (!this.merged) return null;
+          const m = await this.merged.providers();
+          return new Set((Object.entries(m) as [ServiceId, number[] | undefined][]).filter(([, v]) => v?.length).map(([k]) => k));
+        },
+        companyId: (name) => this.collections?.backend.company?.(name) ?? Promise.resolve(null),
+      });
+    }
+    return this.keeper;
   }
 
   /** build today's in-season collection rows (adults and each kids ceiling) ahead of the first visit: the season tiles and lanes are then a cache hit */
@@ -5263,4 +5290,43 @@ export function withParam(url: string, key: string, value: string | number): str
 /** a track's language for the title menu: its dialect / variant code when the tag or title names one ('zh-yue'), else the plain 2-letter code */
 function streamLang(x: { Language?: string | null; Title?: string | null; DisplayTitle?: string | null }, kind: 'audio' | 'sub'): string {
   return trackVariant(x.Language, [x.Title, x.DisplayTitle].filter(Boolean).join(' '), kind) ?? lang2(x.Language ?? undefined);
+}
+
+/** Seerr's state per title ("movie:603" -> its media record with its requests), read in full: every pending / processing record, the
+ *  blocklist and the latest 200 requests (Seerr pages; at most 10 pages of each, a page is 100 records) */
+export async function readSeerrStates(seerr: Pick<SeerrClient, 'media' | 'requests' | 'blocklist'>): Promise<Map<string, SeerrMediaInfo>> {
+  const m = new Map<string, SeerrMediaInfo>();
+  const key = (x: { mediaType?: string; tmdbId?: number }) => (x.tmdbId && x.mediaType ? `${x.mediaType}:${x.tmdbId}` : null);
+  const all = async <T,>(read: (skip: number) => Promise<{ pageInfo?: { pages?: number }; results: T[] }>): Promise<T[]> => {
+    const out: T[] = [];
+    for (let pg = 0; pg < 10; pg++) {
+      const r = await read(pg * 100);
+      out.push(...(r.results ?? []));
+      if ((r.results ?? []).length < 100 || (r.pageInfo?.pages ?? 0) <= pg + 1) break;
+    }
+    return out;
+  };
+  const [reqs, pending, processing, blocked] = await Promise.all([
+    seerr.requests({ take: 200, filter: 'all', sort: 'modified' }).then((r) => r.results ?? []),
+    all((skip) => seerr.media({ take: 100, skip, filter: 'pending', sort: 'modified' })),
+    all((skip) => seerr.media({ take: 100, skip, filter: 'processing', sort: 'modified' })),
+    // an older Seerr without a blocklist simply has none
+    all((skip) => seerr.blocklist({ take: 100, skip })).catch(() => [] as { tmdbId?: number; mediaType?: 'movie' | 'tv' }[]),
+  ]);
+  for (const q of reqs) {
+    const k = q.media ? key(q.media) : null;
+    if (!k || !q.media) continue;
+    const had = m.get(k) ?? { ...q.media, requests: [] };
+    had.requests = [...(had.requests ?? []), { status: q.status, createdAt: q.createdAt }];
+    m.set(k, had);
+  }
+  for (const x of [...pending, ...processing]) {
+    const k = key(x);
+    if (k) m.set(k, { ...(m.get(k) ?? {}), ...x, requests: m.get(k)?.requests ?? x.requests ?? [] });
+  }
+  for (const b of blocked) {
+    const k = key(b);
+    if (k) m.set(k, { ...(m.get(k) ?? { tmdbId: b.tmdbId, mediaType: b.mediaType }), status: 6 });
+  }
+  return m;
 }
