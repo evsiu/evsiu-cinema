@@ -621,11 +621,13 @@ describe('PreviewTokens (preview links survive a restart)', () => {
     const secret = Buffer.alloc(32, 7);
     let now = 1_000_000;
     const a = new PreviewTokens(secret, 3600_000, () => now);
-    const t = a.issue({ sid: 's1', kind: 'movie', id: 'tmdb-movie-1' });
+    // a session id long enough that the random sealed token can't contain it by chance (a 2-letter 's1' turned up in ~1 run in 50)
+    const sid = 'session-sealed-7f3c9a';
+    const t = a.issue({ sid, kind: 'movie', id: 'tmdb-movie-1' });
     expect(t).toMatch(/^[A-Za-z0-9_.-]+$/); // URL-safe as it is
-    expect(t).not.toContain('s1'); // the session id is sealed, not readable
+    expect(t).not.toContain(sid); // the session id is sealed, not readable
     const b = new PreviewTokens(secret, 3600_000, () => now); // "after the restart"
-    expect(b.get(t)).toEqual({ sid: 's1', kind: 'movie', id: 'tmdb-movie-1' });
+    expect(b.get(t)).toEqual({ sid, kind: 'movie', id: 'tmdb-movie-1' });
     expect(new PreviewTokens(Buffer.alloc(32, 8), 3600_000, () => now).get(t)).toBeUndefined();
     expect(b.get(t.slice(0, -2) + (t.endsWith('AA') ? 'BB' : 'AA'))).toBeUndefined();
     expect(b.get('garbage')).toBeUndefined();

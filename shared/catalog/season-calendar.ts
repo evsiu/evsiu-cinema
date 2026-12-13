@@ -158,14 +158,30 @@ export function eidAlAdha(y: number): number[] {
 // ---------- quadrennial events (host-year schedules) ----------
 const OLYMPICS: Record<number, [number, number]> = {
   2026: [dayNum(2026, 2, 6), dayNum(2026, 2, 22)], 2028: [dayNum(2028, 7, 14), dayNum(2028, 7, 30)],
-  2030: [dayNum(2030, 2, 8), dayNum(2030, 2, 24)], 2032: [dayNum(2032, 7, 23), dayNum(2032, 8, 8)],
+  2030: [dayNum(2030, 2, 1), dayNum(2030, 2, 17)], 2032: [dayNum(2032, 7, 23), dayNum(2032, 8, 8)],
   2034: [dayNum(2034, 2, 10), dayNum(2034, 2, 26)], 2036: [dayNum(2036, 7, 17), dayNum(2036, 8, 2)],
   2038: [dayNum(2038, 2, 5), dayNum(2038, 2, 21)], 2040: [dayNum(2040, 7, 24), dayNum(2040, 8, 9)],
 };
 const WORLD_CUP: Record<number, [number, number]> = {
-  2026: [dayNum(2026, 6, 11), dayNum(2026, 7, 19)], 2030: [dayNum(2030, 6, 13), dayNum(2030, 7, 21)],
+  2026: [dayNum(2026, 6, 11), dayNum(2026, 7, 19)], 2030: [dayNum(2030, 6, 8), dayNum(2030, 7, 21)],
   2034: [dayNum(2034, 6, 12), dayNum(2034, 7, 20)], 2038: [dayNum(2038, 6, 11), dayNum(2038, 7, 19)],
 };
+
+// past the last published schedule the events still come round (nothing here may go stale): the Summer Games in years divisible by
+// 4 (a Friday in late July, 17 days), the Winter Games two years later (a Friday in early February, 17 days), the World Cup in the
+// Winter Games' years (a Thursday in mid-June to a Sunday five and a half weeks later). Real dates replace these as they are announced.
+const LAST_OLYMPICS = Math.max(...Object.keys(OLYMPICS).map(Number));
+const LAST_WORLD_CUP = Math.max(...Object.keys(WORLD_CUP).map(Number));
+function olympicsRule(y: number): [number, number][] {
+  if (y % 2) return [];
+  const open = y % 4 === 0 ? nthWeekday(y, 7, 5, 4) : nthWeekday(y, 2, 5, 1);
+  return [[open, open + 16]];
+}
+function worldCupRule(y: number): [number, number][] {
+  if (y % 4 !== 2) return [];
+  const open = nthWeekday(y, 6, 4, 2);
+  return [[open, open + 38]];
+}
 
 /** the spans [first day, last day] an event occupies in Gregorian year `y` (most have one; Ramadan can fall twice in a year) */
 export function eventSpans(id: EventId, y: number): [number, number][] {
@@ -197,7 +213,7 @@ export function eventSpans(id: EventId, y: number): [number, number][] {
     }
     case 'eid-al-adha': return eidAlAdha(y).map((n): [number, number] => [n, n + 3]); // the day of sacrifice and the three days after it
     case 'holi': { const n = holiFullMoon(y); return [[n, n + 1]]; } // Holika Dahan (full-moon evening) and Rangwali Holi
-    case 'olympics': return OLYMPICS[y] ? [OLYMPICS[y]!] : [];
-    case 'world-cup': return WORLD_CUP[y] ? [WORLD_CUP[y]!] : [];
+    case 'olympics': return OLYMPICS[y] ? [OLYMPICS[y]!] : y > LAST_OLYMPICS ? olympicsRule(y) : [];
+    case 'world-cup': return WORLD_CUP[y] ? [WORLD_CUP[y]!] : y > LAST_WORLD_CUP ? worldCupRule(y) : [];
   }
 }
