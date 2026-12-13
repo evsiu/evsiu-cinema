@@ -335,24 +335,32 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
   const [near, setNear] = useState(index < 3);
   // the number of mounted cards is remembered with the page: Back must find the card the cursor was on (and the scroll offset it needs)
   const [limit, setLimit] = usePageState(`lim:${key}`, CARD_MIN, true);
+  // the pending unmount of a row that went away (one per row): a row the D-pad builds on the spot, or one that holds the focus, cancels it
+  const drop = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof IntersectionObserver === 'undefined') return setNear(true);
     // mount within one screen of the viewport; unmount only after the row has stayed away for a few seconds, so
-    // moving up and down through rows never mounts/unmounts the same row on consecutive key presses
-    let drop: ReturnType<typeof setTimeout> | undefined;
+    // moving up and down through rows never mounts/unmounts the same row on consecutive key presses.
+    // Never the row that holds the focus: the observer reports a row the D-pad just built (below the screen while the scroll catches up)
+    // only once it comes into view, and on a slow screen (Fire TV, a loaded runner) the 4 s timer from the row's earlier "away" fired
+    // first and unmounted the focused card: the engine put the focus back on the row above and Up no longer retraced the way down
+    const away = () => {
+      if (el.querySelector('[data-focused="true"]')) drop.current = setTimeout(away, 4000);
+      else setNear(false);
+    };
     const io = new IntersectionObserver(([e]) => {
-      clearTimeout(drop);
+      clearTimeout(drop.current);
       // a transition: React builds the row in small slices and lets the next key press in between (a whole row of cards
       // in one task was a 100-360 ms stall at TV speed)
       if (e.isIntersecting) startTransition(() => setNear(true));
-      else drop = setTimeout(() => setNear(false), 4000);
+      else drop.current = setTimeout(away, 4000);
     }, { rootMargin: '100% 0px 100% 0px' });
     io.observe(el);
     // the built row's height, kept up to date while it is laid out (a hidden page measures 0 and is ignored)
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => noteRowHeight(row.id, el));
     ro?.observe(el);
-    return () => (io.disconnect(), ro?.disconnect(), clearTimeout(drop));
+    return () => (io.disconnect(), ro?.disconnect(), clearTimeout(drop.current));
   }, []);
   const knownH = near ? undefined : rowHeights.get(rowHeightKey(row.id));
   // a row that is not built yet still counts as a row for Up / Down: the press builds it on the spot (nav/spatial.tsx), so a held key can
@@ -361,7 +369,10 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
   useEffect(() => {
     const el = phRef.current;
     if (near || !el) return;
-    return registerPlaceholder(el, () => flushSync(() => setNear(true)));
+    return registerPlaceholder(el, () => {
+      clearTimeout(drop.current); // built for a key press: an "away" from before must not take it down again
+      flushSync(() => setNear(true));
+    });
   }, [near]);
   const total = row.items.length + (row.genres?.length ?? 0);
   // the next-row prefetch (art/rowPrefetch.ts) reads this row's pictures while its cards are not mounted yet

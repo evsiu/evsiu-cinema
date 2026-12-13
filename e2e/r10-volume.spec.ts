@@ -24,6 +24,10 @@ const play = async (page: Page) => {
 test('player volume: hover expands the slider; click, ↑/↓ and the wheel set the volume; it persists after a reload', async ({ page }) => {
   await signIn(page);
   await play(page);
+  // past the mock intro (4-16 s): its Skip Intro button takes the focus once the keys go quiet (Apple-TV rule, nav/okPress.ts), and on a
+  // slow runner it came up mid-test and took the arrows away from the slider (↑ landed on Skip: 20 stayed 20). 20 s leaves ~30 s before the credits.
+  await page.evaluate(() => { (window as unknown as { __evsiuPlayer: { video: HTMLVideoElement } }).__evsiuPlayer.video.currentTime = 20; });
+  await expect.poll(async () => (await media(page))?.t ?? 0, { timeout: 5000 }).toBeGreaterThan(19);
   const vol = page.getByTestId('vp-volume');
   await page.mouse.move(500, 500);
   await expect(vol).toBeVisible();
