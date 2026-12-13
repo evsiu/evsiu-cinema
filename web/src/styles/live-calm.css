@@ -24,12 +24,6 @@
 /* ---------- one control row ---------- */
 .lv2 .lv-ctl { display: flex; align-items: center; gap: 0.8rem; margin: 0 0 1.4rem; position: relative; z-index: 4; }
 .lv2 .lv-sp { flex: 1; }
-.lv2 .lv-lanes { display: flex; gap: 0.15rem; overflow-x: auto; scrollbar-width: none; min-width: 0; }
-.lv2 .lv-lanes::-webkit-scrollbar { display: none; }
-.lv2 .lv-lane { flex: none; padding: 0.5rem 1rem; border-radius: 999px; font-size: 0.92rem; color: rgba(255, 255, 255, 0.78); cursor: pointer; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
-.lv2 .lv-lane:hover { color: #fff; }
-.lv2 .lv-lane.on { color: #fff; background: rgba(255, 255, 255, 0.14); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22); }
-.lv2 .lv-lane.is-focused, .lv2 .lv-lane[data-focused='true'] { color: #fff; background: rgba(255, 255, 255, 0.24); outline: none; }
 .lv2 .lv-ctl .page-find { flex: 0 1 15rem; margin: 0; }
 .lv2 .lv-mv { flex: none; width: 2.75rem; height: 2.75rem; border-radius: 50%; display: grid; place-items: center; }
 
@@ -81,19 +75,30 @@ html.layout-tv .lv2 .lv-ctl { margin: 0 0 0.6rem; }
 html.layout-tv .lv2 .lv-ctl .page-find { flex-basis: 12rem; }
 html.layout-tv .lv2 .lps { margin: 0 0 0.5rem; }
 html.layout-tv .lv2 .lps-title { display: none; }
-html.layout-tv .lv2 .lps-row > .lps-tile { flex-basis: 11rem; }
+html.layout-tv .lv2 .lps-row > .lps-tile { flex-basis: 13rem; }
 html.layout-tv .lv2 .lps-meta { display: none; }
 html.layout-tv .lv2 .guide2-ch .g-logo { width: 4rem; }
 html.glass-lite .page.lv2 .gp.focused { background: rgba(255, 255, 255, 0.17); }
+
+/* ---------- the channel filter: one glass "All channels ▾" button with the season menu (no row of pills) ---------- */
+.lv2 .lv-groups { flex: none; padding: 0; margin: 0; display: block; }
+.lv2 .lv-groups .season-btn { height: 2.4rem; padding: 0 0.9rem 0 1.1rem; font-weight: 400; white-space: nowrap; }
+html:not(.layout-tv) .lv2 .lv-groups .season-btn, html:not(.layout-tv) .lv2 .lv-groups-menu .season-opt { font-size: max(14px, 0.92rem) !important; }
+.lv2 .lv-groups-star { color: #ffd66b; margin-right: -0.15rem; }
+.lv2 .lv-groups-menu { left: auto; right: 0; min-width: 14rem; }
+.lv2 .lv-groups-menu .season-opt { white-space: nowrap; }
+html.layout-tv .lv2 .lv-groups .season-btn, html.layout-tv .lv2 .lv-groups-menu .season-opt { font-size: max(var(--tv-lab), 0.95rem) !important; }
+html.layout-tv .lv2 .lv-groups .season-btn { height: 3.1rem; }
 
 /* ---------- phone ---------- */
 @media (max-width: 760px) {
   .page.live-page.lv2 { padding-top: calc(env(safe-area-inset-top, 0px) + 6.4rem); }
   .lv2 .lv-ctl { flex-wrap: wrap; gap: 0.6rem; }
   .lv2 .lv-sp { display: none; }
-  .lv2 .lv-lanes { order: 3; flex-basis: 100%; }
-  .lv2 .lv-ctl .page-find { flex: 1 1 8rem; }
-  .lv2 .lps-row > .lps-tile { flex-basis: 10.5rem; }
+  .lv2 .lv-ctl .page-find { flex: 1 1 6rem; min-width: 3.4rem; }
+  .lv2 .lv-ctl .page-find input { min-width: 44px; }
+  .lv2 .lv-groups-menu { left: 0; right: auto; }
+  .lv2 .lps-row > .lps-tile { flex-basis: 13.5rem; }
   .lv2 .guide2-ch { gap: 0.45rem; }
   .lv2 .guide2-ch .g-logo { width: 3.4rem; }
   .lv2 .guide2-ch .ch-num { display: none; }
@@ -106,14 +111,14 @@ html.layout-tv .lv2 .lv-ctl .page-find:not(.is-focused):not(:focus-within) { fle
 html.layout-tv .lv2 .lv-ctl .page-find:not(.is-focused):not(:focus-within) input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 /* touch: a finger needs 44 px (phone-touch.css rule, e2e/r45-phone-tablet.spec.ts measures it) */
 @media (pointer: coarse) {
-  html:not(.layout-tv) .lv2 .lv-lane { min-height: 44px; min-width: 44px; }
   html:not(.layout-tv) .lv2 .lv-ctl .lv-mv { width: 44px; height: 44px; min-height: 44px; }
+  html:not(.layout-tv) .lv2 .lv-groups .season-btn { min-height: 44px; }
+  html:not(.layout-tv) .lv2 .lv-groups-menu .season-opt { min-height: 44px; }
 }
 
 /* text floors: 14 px on phones/tablets/desktop, the TV label floor on TVs (b5 layout audit) */
-.lv2 .lv-lane { font-size: max(14px, 0.92rem); }
 html:not(.layout-tv) .gpk-meta, html:not(.layout-tv) .gpk-ov, html:not(.layout-tv) .gpk-ch { font-size: max(14px, 0.9rem); }
-html.layout-tv .lv2 .lv-lane, html.layout-tv .gpk-ch { font-size: max(var(--tv-lab), 0.92rem) !important; }
+html.layout-tv .gpk-ch { font-size: max(var(--tv-lab), 0.92rem) !important; }
 
 /* ---------- day theme: the calm styles above are light-on-dark; on the light page every second line reads in the theme's own inks ---------- */
 :root[data-theme='day'] .lv2 .lps-title, :root[data-theme='day'] .lv2 .lps-now,
@@ -121,10 +126,6 @@ html.layout-tv .lv2 .lv-lane, html.layout-tv .gpk-ch { font-size: max(var(--tv-l
 :root[data-theme='day'] .lv2 .guide2-ch { color: var(--ink2); border-top-color: rgba(0, 0, 0, 0.07); }
 :root[data-theme='day'] .lv2 .guide2-ch.row-on { color: var(--ink); }
 :root[data-theme='day'] .lv2 .guide2-row { border-top-color: rgba(0, 0, 0, 0.07); }
-:root[data-theme='day'] .lv2 .lv-lane { color: var(--ink1); }
-:root[data-theme='day'] .lv2 .lv-lane:hover, :root[data-theme='day'] .lv2 .lv-lane.on, :root[data-theme='day'] .lv2 .lv-lane.is-focused, :root[data-theme='day'] .lv2 .lv-lane[data-focused='true'] { color: var(--ink); }
-:root[data-theme='day'] .lv2 .lv-lane.on { background: rgba(0, 0, 0, 0.07); box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12); }
-:root[data-theme='day'] .lv2 .lv-lane.is-focused, :root[data-theme='day'] .lv2 .lv-lane[data-focused='true'] { background: rgba(0, 0, 0, 0.12); }
 :root[data-theme='day'] .lv2 .guide2-times, :root[data-theme='day'] .lv2 .guide2-corner, :root[data-theme='day'] .lv2 .guide2-chans { background: var(--bg2); }
 :root[data-theme='day'] .page.lv2 .gp + .gp::before { background: rgba(0, 0, 0, 0.1); }
 :root[data-theme='day'] .page.lv2 .gp.airing { background: rgba(0, 0, 0, 0.035); }
@@ -140,9 +141,9 @@ html.layout-tv .lv2 .lv-lane, html.layout-tv .gpk-ch { font-size: max(var(--tv-l
   html:not(.layout-tv) .lv2 .gp-title { font-size: max(14px, 1rem) !important; }
   html:not(.layout-tv) .lv2 .gp-sub, html:not(.layout-tv) .lv2 .guide2-slot, html:not(.layout-tv) .lv2 .guide2-ch .ch-num { font-size: max(14px, 0.875rem) !important; }
   html:not(.layout-tv) .lv2 .lv-ctl .seg { font-size: max(14px, 0.92rem) !important; }
-  /* Live now tiles are the size of a Home row tile, and the strip runs to the screen's right edge like a Home row (it scrolls) */
+  /* Live now tiles are bigger than a Home row tile (live pictures; Edison 12 Dec: "pretty small" at Home size), and the strip runs to the screen's right edge like a Home row (it scrolls) */
   html:not(.layout-tv) .lv2 .lps-row { margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); scroll-padding-right: var(--gutter); }
-  html:not(.layout-tv) .lv2 .lps-row > .lps-tile { flex: 0 0 15.25rem; }
+  html:not(.layout-tv) .lv2 .lps-row > .lps-tile { flex: 0 0 20rem; }
 }
 /* re-streams that play only through a VPN (LiveChannel.vpn): a quiet tag, amber when no VPN is on */
 .guide2-ch .ch-vpn { flex: none; margin-left: 0.15rem; padding: 0.05rem 0.3rem; border-radius: 0.3rem; font-size: 0.6rem; font-weight: 500; letter-spacing: 0.04em; line-height: 1.3; background: rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.78); }

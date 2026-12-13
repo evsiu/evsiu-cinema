@@ -158,3 +158,44 @@ describe('known low-quality groups (12 Dec 2026, Clayface)', () => {
     expect(out.rungs).toEqual(expect.arrayContaining(['lq-skipped']));
   });
 });
+
+describe('best available (12 Dec 2026, Edison: an old film that only exists in bad quality)', () => {
+  const NW = (q: string) => [`${q} is not wanted in profile`];
+  it('only DVD / 720p copies: the 720p one is checked live and grabbed, flagged lowerQuality', async () => {
+    w.add(55, { arrOnly: true, title: 'Old.Film.2019.DVDRip.x264-OLD', rejected: true, rejections: NW('DVD') });
+    const hd = w.add(55, { arrOnly: true, title: 'Old.Film.2019.720p.BluRay.x264-OLD', rejected: true, rejections: NW('Bluray-720p') });
+    const { pf } = build();
+    const out = await pf.searchAndGrab(MOVIE);
+    expect(out).toMatchObject({ action: 'grabbed', lowerQuality: true, rungs: expect.arrayContaining(['best-available']) });
+    expect(w.grabbed.map((g) => g.guid)).toEqual([hd.guid]);
+  });
+
+  it('a dead 720p is skipped for the live DVD copy; a live allowed 1080p always wins', async () => {
+    w.add(55, { arrOnly: true, title: 'Old.Film.2019.720p.BluRay.x264-OLD', rejected: true, rejections: NW('Bluray-720p'), allDead: true });
+    const sd = w.add(55, { arrOnly: true, title: 'Old.Film.2019.DVDRip.x264-OLD', rejected: true, rejections: NW('DVD') });
+    const { pf } = build();
+    await pf.searchAndGrab(MOVIE);
+    expect(w.grabbed.map((g) => g.guid)).toEqual([sd.guid]);
+  });
+
+  it('never a disc image, an LQ group or another hard rejection; LADDER_BEST_AVAILABLE=off turns it off', async () => {
+    w.add(55, { arrOnly: true, title: 'Old.Film.2019.NTSC.DVD9-OLD', rejected: true, rejections: NW('DVD') });
+    w.add(55, { arrOnly: true, title: 'Old.Film.2019.720p.WEB-AOC', rejected: true, rejections: NW('WEBDL-720p'), customFormats: [{ id: 40, name: 'LQ' }] });
+    w.add(55, { arrOnly: true, title: 'Old.Film.2019.720p.WEB-X', rejected: true, rejections: [...NW('WEBDL-720p'), 'Language is not wanted'] });
+    const { pf } = build();
+    await pf.searchAndGrab(MOVIE);
+    expect(w.grabbed).toHaveLength(0);
+    expect(ladderConfigFromEnv({ LADDER_BEST_AVAILABLE: 'off' }).bestAvailable).toBe(false);
+    expect(ladderConfigFromEnv({}).bestAvailable).toBe(true);
+  });
+});
+
+describe('best available beside allowed copies', () => {
+  it('a live allowed 1080p wins over a 720p refused for quality', async () => {
+    w.add(55, { arrOnly: true, title: 'Old.Film.2019.720p.BluRay.x264-OLD', rejected: true, rejections: ['Bluray-720p is not wanted in profile'] });
+    const ok = w.add(55, { arrOnly: true, title: 'Old.Film.2019.1080p.BluRay.x264-GOOD' });
+    const { pf } = build();
+    await pf.searchAndGrab(MOVIE);
+    expect(w.grabbed.map((g) => g.guid)).toEqual([ok.guid]);
+  });
+});

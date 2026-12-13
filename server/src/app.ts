@@ -676,7 +676,30 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   app.get(API.genres, async (req) => (session(req), catalog.genres()));
   registerCollectionRoutes(app, catalog, session);
-  registerBrandRoutes(app, catalog.logos, join(cfg.cacheDir, 'brand-art'));
+  registerBrandRoutes(app, catalog.logos, join(cfg.cacheDir, 'brand-art'), catalog.seerr ? catalog.tiles() : undefined);
+  // tiles that change on their own (catalog/tile-keeper.ts): a daily check; Settings › Tiles lists what changed and can undo it
+  if (catalog.seerr) {
+    const keeper = catalog.tiles();
+    if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => keeper.start());
+    app.addHook('onClose', async () => keeper.stop());
+  }
+  const tilesAdmin = (req: Parameters<typeof session>[0]) => {
+    if (!session(req).profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    if (!catalog.seerr) throw new HttpError(503, 'Catalog not configured', undefined, 'unavailable');
+    return catalog.tiles();
+  };
+  app.get('/api/admin/tiles', async (req) => tilesAdmin(req).state());
+  app.post<{ Body: { id?: string } }>('/api/admin/tiles/undo', { bodyLimit: 1024 }, async (req) => {
+    const k = tilesAdmin(req);
+    const id = typeof req.body?.id === 'string' ? req.body.id.slice(0, 64) : '';
+    if (!k.undo(id)) throw new HttpError(404, 'Nothing to undo for that tile', undefined, 'not-found');
+    return k.state();
+  });
+  app.post('/api/admin/tiles/check', async (req) => {
+    const k = tilesAdmin(req);
+    await k.check();
+    return k.state();
+  });
   app.get<{ Params: { id: string } }>('/api/genre/:id', async (req) => catalog.genre(session(req), req.params.id));
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id', async (req) => {
     const s = session(req);
