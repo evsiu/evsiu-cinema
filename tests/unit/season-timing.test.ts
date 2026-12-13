@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { seasonTiles } from '../../shared/catalog/brands';
 import { parseDateOverride } from '../../shared/catalog/collections';
+import { rowsForDay } from '../../shared/rows';
 
 const at = (d: string) => parseDateOverride(d, new Date());
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -94,5 +95,22 @@ describe('season cards count to the day itself', () => {
       const d = plus('2027-01-01', n);
       for (const t of seasonTiles(at(d))) if (t.inDays !== undefined) expect(t.inDays, `${d} ${t.label}`).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("Home's season rows follow the viewer's own day", () => {
+  // the server builds the season rows for the Phoenix day and the days either side; each viewer keeps the ones for their own date
+  const rows = [
+    { id: 'trending' },
+    { id: 'season-hanukkah', seasonDays: ['2026-12-11', '2026-12-12'] },
+    { id: 'season-christmas', seasonDays: ['2026-12-11', '2026-12-12', '2026-12-13'] },
+  ];
+  it('a viewer already on the 13th (Auckland) no longer sees Hanukkah; one still on the 12th (Hawaii) does', () => {
+    expect(rowsForDay(rows, '2026-12-13').map((r) => r.id)).toEqual(['trending', 'season-christmas']);
+    expect(rowsForDay(rows, '2026-12-12').map((r) => r.id)).toEqual(['trending', 'season-hanukkah', 'season-christmas']);
+  });
+  it('rows with no season days are always kept', () => {
+    expect(rowsForDay(rows, '2027-07-04').map((r) => r.id)).toEqual(['trending']);
+    expect(rowsForDay(rows, undefined)).toHaveLength(3);
   });
 });

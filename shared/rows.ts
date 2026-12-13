@@ -303,3 +303,8 @@ export function dropDismissed(row: Row | null, dismissed: Map<string, number>, a
   });
   return items.length ? { ...row, items } : null;
 }
+
+/** the rows this viewer sees on their own calendar day (YYYY-MM-DD): a season row only on the days it is in season (Row.seasonDays) */
+export function rowsForDay<R extends { seasonDays?: string[] }>(rows: R[], day: string | undefined): R[] {
+  return day ? rows.filter((r) => !r.seasonDays || r.seasonDays.includes(day)) : rows;
+}

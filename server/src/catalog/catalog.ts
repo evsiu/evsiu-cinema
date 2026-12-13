@@ -2187,23 +2187,45 @@ export class LiveCatalog {
   }
 
   private async buildSeasonalRows(s: Session): Promise<{ rows: Row[]; complete: boolean }> {
-    const live = themesInSeason(phoenixNow(), { kids: s.profile.isKids }).slice(0, 5);
-    const rows: Row[] = [];
-    // one theme at a time, in order, until two rows are found: the same themes win on every install (a theme search reads many TMDB
-    // lists; all five at once on a cold server slowed Home's own lists behind them)
-    for (const th of live) {
-      if (rows.length >= 2) break;
-      // shared: the theme's TMDB lists alone, in their own order (no library-first order, no indexer filter, no library-only answer when the
-      // catalogue fails: that would be this server's list, not the shared one)
-      const q: SearchQuery = { q: '', theme: th.id, pageSize: 40, sort: 'relevance', shared: true };
-      // a search that fails or is still not back after 6 s leaves the answer incomplete (not kept, asked again) rather than letting a later
-      // theme take its place or showing a shorter row
-      const res = await withTimeout(this.searchSvc.search(s, q).catch(() => undefined), 6000, undefined as SearchPage | undefined);
-      if (res === undefined || res.incomplete) return { rows, complete: false };
-      if (res.items.length < 4) continue;
-      rows.push({ id: `season-${th.id}`, title: th.label, layout: 'poster', items: res.items.map((title) => ({ title })), seeAll: `/theme/${th.id}`, note: 'In season' });
+    // the viewer's calendar day can be the Phoenix day before or after (Auckland is a day ahead, Hawaii still on yesterday): the rows for
+    // all three days are built (one search per theme, shared), each tagged with the days it belongs to, and the app keeps the ones for its
+    // own day (Edison 13 Dec: right wherever you are), so Home's season rows always agree with the season cards
+    const now = phoenixNow();
+    const searched = new Map<string, Promise<SearchPage | undefined>>();
+    const search = (id: string): Promise<SearchPage | undefined> => {
+      let p = searched.get(id);
+      if (!p) {
+        // shared: the theme's TMDB lists alone, in their own order (no library-first order, no indexer filter, no library-only answer when
+        // the catalogue fails: that would be this server's list, not the shared one)
+        const q: SearchQuery = { q: '', theme: id, pageSize: 40, sort: 'relevance', shared: true };
+        // a search that fails or is still not back after 6 s leaves the answer incomplete (not kept, asked again) rather than letting a
+        // later theme take its place or showing a shorter row
+        p = withTimeout(this.searchSvc.search(s, q).catch(() => undefined), 6000, undefined as SearchPage | undefined);
+        searched.set(id, p);
+      }
+      return p;
+    };
+    const byId = new Map<string, Row>();
+    for (const off of [0, -1, 1]) {
+      const at = new Date(now.getTime() + off * 86_400_000);
+      const day = dayKey(localDay(at));
+      const live = themesInSeason(at, { kids: s.profile.isKids }).slice(0, 5);
+      let found = 0;
+      // one theme at a time, in order, until two rows are found: the same themes win on every install (a theme search reads many TMDB
+      // lists; all five at once on a cold server slowed Home's own lists behind them)
+      for (const th of live) {
+        if (found >= 2) break;
+        const res = await search(th.id);
+        if (res === undefined || res.incomplete) return { rows: [...byId.values()], complete: false };
+        if (res.items.length < 4) continue;
+        found++;
+        const id = `season-${th.id}`;
+        const row: Row = byId.get(id) ?? { id, title: th.label, layout: 'poster' as const, items: res.items.map((title) => ({ title })), seeAll: `/theme/${th.id}`, note: 'In season', seasonDays: [] };
+        row.seasonDays!.push(day);
+        byId.set(id, row);
+      }
     }
-    return { rows, complete: true };
+    return { rows: [...byId.values()], complete: true };
   }
 
   /**
