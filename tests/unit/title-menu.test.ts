@@ -1,7 +1,7 @@
 // The title page "..." menu: one glass sheet that opens next to its button (safe box, no-scroll type scale), language rows, no quality UI, and My List is never greyed.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { audioRows, langOpts, menuLangs, nextScale, placeMenu, subtitleRows } from '../../web/src/components/titleMenuLogic';
+import { audioRows, langOpts, menuLangs, nextScale, placeMenu, scrollToFit, subtitleRows } from '../../web/src/components/titleMenuLogic';
 import { ORIGINAL_AUDIO } from '../../shared/title-prefs';
 
 describe('safeBox / nextScale (the sheet never scrolls and never leaves the safe area)', () => {
@@ -56,6 +56,24 @@ describe('placeMenu (the sheet opens next to the "..." button and never leaves t
   it('phones, and a side under half the screen, fall back to the centred sheet', () => {
     expect(placeMenu(390, 664, btn(204, 544, 44), 366, 604).side).toBe('center');
     expect(placeMenu(1280, 600, btn(600, 280, 50), 1100, 560).side).toBe('center');
+  });
+});
+
+describe('scrollToFit (a scrolled page brings the button down so the sheet fits above it)', () => {
+  const b = (t: number) => ({ left: 800, top: t, right: 857, bottom: t + 58 });
+  it('button mid-screen on 1080p: scrolls up until the sheet fits above, then placeMenu puts it there', () => {
+    const dy = scrollToFit(1920, 1080, b(476), 708);
+    expect(dy).toBeLessThan(0);
+    const after = b(476 - dy);
+    expect(after.bottom).toBeLessThanOrEqual(1080 * 0.95 + 1);
+    expect(placeMenu(1920, 1080, after, 1684, 708).side).toBe('above');
+  });
+  it('nothing to do when it already fits, or on phones', () => {
+    expect(scrollToFit(1920, 1080, b(776), 708)).toBe(0);
+    expect(scrollToFit(390, 664, b(300), 600)).toBe(0);
+  });
+  it('a button under the safe bottom is scrolled into view', () => {
+    expect(scrollToFit(1920, 1080, b(1100), 708)).toBeGreaterThan(0);
   });
 });
 

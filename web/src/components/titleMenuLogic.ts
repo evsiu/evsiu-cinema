@@ -40,6 +40,23 @@ export function placeMenu(vw: number, vh: number, btn: Rect, w: number, h: numbe
 }
 
 /**
+ * How far to scroll the page before placing (positive = down): the page was scrolled so the "..." button sits mid-screen, where the sheet
+ * fits neither above nor below it. Scrolling up brings the button low enough for the whole sheet to fit above it (never past the safe
+ * bottom); a button under the safe bottom is scrolled into view. 0 when it already fits, and on phones (the centred sheet).
+ */
+export function scrollToFit(vw: number, vh: number, btn: Rect, h: number): number {
+  if (vw <= 700) return 0;
+  const safe = safeBox(vw, vh);
+  const gap = Math.max(10, Math.round(vh * 0.012));
+  const floor = safe.top + safe.height; // the button's bottom may go down to here
+  if (btn.bottom > floor) return Math.ceil(btn.bottom - floor);
+  const need = safe.top + h + gap - btn.top; // how far the button has to come down for the sheet to fit above it
+  if (need <= 0) return 0;
+  if (safe.top + safe.height - btn.bottom - gap >= h) return 0; // fits below already
+  return -Math.ceil(Math.min(need, floor - btn.bottom));
+}
+
+/**
  * No scrolling: when the content is taller than the room (very many languages, a small viewport) the sheet's type scale is stepped down
  * (x0.92 a time, never under `floor`) until it fits; at the floor it falls back to scrolling. Returns the next scale, or the same one when done.
  */

@@ -11,7 +11,7 @@ import type { TitlePrefs } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection, setFocus, useBackHandler } from '../nav/spatial';
 import { Icon } from './Icon';
-import { audioRows, nextScale, placeMenu, subtitleRows, type LangRow } from './titleMenuLogic';
+import { audioRows, nextScale, placeMenu, scrollToFit, subtitleRows, type LangRow } from './titleMenuLogic';
 
 export const MORE_KEY = 'TITLE-more-actions';
 
@@ -52,6 +52,9 @@ export function TitleMenu({ open, onClose, titleId, audioCodes, subtitleCodes, o
     fit();
     const btn = anchor?.();
     if (!btn) return;
+    // the page is scrolled so the button sits mid-screen: scroll it (instantly) to where the sheet fits next to it, then place
+    const dy = scrollToFit(window.innerWidth, window.innerHeight, btn.getBoundingClientRect(), el.offsetHeight);
+    if (dy) window.scrollTo(0, Math.max(0, window.scrollY + dy));
     const p = placeMenu(window.innerWidth, window.innerHeight, btn.getBoundingClientRect(), el.offsetWidth, el.offsetHeight);
     if (p.side === 'center') return;
     el.classList.add('anchored');
