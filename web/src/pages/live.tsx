@@ -13,7 +13,7 @@ import { multiviewMax } from '../../../shared/quality/caps';
 import { orderByHealth } from '../../../shared/channel-health';
 import type { LiveChannel, LiveProgram, RecordingsData } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
-import { peekPage } from '../data/pages';
+import { loadPage, peekPage } from '../data/pages';
 import { proc } from '../art/procedural';
 import { Icon } from '../components/Icon';
 import { LivePreviewStrip } from '../components/LivePreviewStrip';
@@ -95,7 +95,12 @@ export function LivePage() {
   // parse ~1.2 MB more of the same channels (speed pass, 8 Dec 2026: 1,500 channels, 1.2 MB + 2.5 MB of JSON per visit before)
   const [haveFull] = useState(() => !!peekPage<LiveChannel[]>('live:guide')?.data);
   const quick = useData(() => (haveFull ? Promise.resolve(undefined) : source.getLiveGuide({ hours: 6 })), [version, haveFull], haveFull ? undefined : 'live:guide:6');
-  const full = useData(() => source.getLiveGuide({ hours: 24 }), [version], 'live:guide');
+  // the 24 h guide is asked for once the 6 h one is in (speed pass, 13 Dec 2026): asked side by side, the two (~0.5 MB + ~1 MB brotli,
+  // 1,500+ channels) shared a Fire Stick's Wi-Fi and the 6 h stage, the one the page opens on, arrived later than it had to
+  const full = useData(async () => {
+    if (!haveFull && peekPage('live:guide:6')?.data === undefined) await loadPage('live:guide:6', () => source.getLiveGuide({ hours: 6 })).catch(() => undefined);
+    return source.getLiveGuide({ hours: 24 });
+  }, [version], 'live:guide');
   const data = full.data ?? quick.data;
   const error = data ? undefined : full.error ?? quick.error;
   const reload = full.reload;

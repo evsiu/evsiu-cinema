@@ -1,5 +1,6 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
+import { takeEarly } from '../../app/early';
 import { clearPersistedPages } from '../pages';
 import type { DownloadView } from '../../../../shared/downloads';
 import { API, GUEST_HEADER, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
@@ -173,9 +174,13 @@ export class LiveSource implements CinemaSource {
     if (memo) headers['if-none-match'] = memo.etag;
     const { memo: _m, query: _q, noResume: _n, background: _b, interactive: _i, retried: _r, ...req } = init;
     let res: Response;
+    // the launch's early request for exactly this (public/boot-hints.js): same path, same session, no other headers
+    let early = get && !memo && !admin && !gk && !url.includes('?') && !init.headers && !init.signal ? takeEarly(url, headers[SESSION_HEADER] ?? null) : undefined;
     for (let i = 0; ; i++) {
       try {
-        res = await fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
+        const e = early;
+        early = undefined;
+        res = e ? await e : await fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
         if (res.status === 304 && memo) {
           this.memo.delete(memoKey);
           this.memo.set(memoKey, memo);
@@ -612,6 +617,16 @@ export class LiveSource implements CinemaSource {
   setupSend<T = unknown>(what: string, body: unknown, method = 'PUT'): Promise<T> {
     return this.call(`/api/admin/setup/${what}`, { method, body: JSON.stringify(body) });
   }
+  /** Setup › Storage and speed (server/src/setup/storage.ts): the plan for this machine, Save, measure the line */
+  setupStorage<T = unknown>(): Promise<T> {
+    return this.call('/api/admin/setup/storage');
+  }
+  setupStorageSave<T = unknown>(plan: unknown): Promise<T> {
+    return this.call('/api/admin/setup/storage', { method: 'PUT', body: JSON.stringify({ plan }) });
+  }
+  setupStorageMeasure<T = unknown>(): Promise<T> {
+    return this.call('/api/admin/setup/storage/measure', { method: 'POST', body: '{}' });
+  }
   stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> }> {
     return this.call('/api/admin/stack');
   }
@@ -708,7 +723,11 @@ export class LiveSource implements CinemaSource {
     (async () => {
       try {
         const epGet = !!opts.episodeId?.startsWith('tmdbep-');
-        if (epGet || (!opts.background && (title.availability.state === 'ondemand' || title.availability.state === 'partial'))) {
+        // a film already asked for (Seerr says requested / processing) is asked again on Play too: the server answers Seerr's 409 by running
+        // the checked pick at once when nothing is downloading it. Polling alone waited on the 10-minute re-search (12 Dec 2026, Spider-Man:
+        // Brand New Day sat "wanted" in Radarr for 2.5 h after a Continue Watching pre-warm asked for it and nobody searched)
+        const askAgain = title.kind === 'movie' && (title.availability.state === 'requested' || title.availability.state === 'preparing');
+        if (epGet || (!opts.background && (title.availability.state === 'ondemand' || title.availability.state === 'partial' || askAgain))) {
           emit({ step: 'requested', progress: 0.03, message: 'Sending request…' });
           // the audio language to fetch: only a title's own choice, or your language when "Play in original language" is off
           // (otherwise the arr's own order already wants the original-language audio)

@@ -14,7 +14,7 @@ import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
-import type { BrowseFilters, Rating, SearchQuery, TitleKind } from '../../shared/types';
+import type { BrowseFilters, LiveChannel, Rating, SearchQuery, TitleKind } from '../../shared/types';
 import { Companions, companionConfigFromEnv } from './pipeline/companions';
 import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalog/catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security/security';
@@ -110,6 +110,7 @@ import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
+import { streamPiece } from './playback/piecestream';
 import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
 import { SubWindows } from './playback/subwindow';
@@ -118,6 +119,9 @@ import { envNum } from './speed';
 import { traced } from './trace';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './security/hardening';
 import { buildReport, serverBuild } from './buildinfo';
+
+/** per app: compress an API body now into the ETag-keyed cache that the onSend hook answers from */
+const precompress = new WeakMap<FastifyInstance, (body: string) => void>();
 
 /** a route's own step timings (search), added to Server-Timing after app;dur */
 const steps = new WeakMap<object, string>();
@@ -423,11 +427,14 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   // round 9: the compressed body is cached by ETag, so a snapshot served to many requests is compressed once
   const packed = new CompressedCache(cfg.mode === 'live' ? 64 : 0);
   const tagOf = new BigMemo<string>();
+  const etagOf = (payload: string) => tagOf.get(payload) ?? tagOf.set(payload, `W/"${createHash('sha1').update(payload).digest('base64url').slice(0, 27)}"`);
+  // (the Live keep-warm compresses a rebuilt guide ahead of its first request: same ETag, same cache entries as the hook below)
+  precompress.set(app, (body) => { const tag = etagOf(body); for (const enc of ['br', 'gzip'] as const) packed.get(tag, enc, body); });
   app.addHook('onSend', async (req, reply, payload) => {
     if (req.method !== 'GET' || typeof payload !== 'string' || !req.url.startsWith('/api/') || reply.statusCode !== 200) return payload;
     // a route that said no-store (Settings > Setup) is neither tagged nor kept in the compressed cache
     if (String(reply.getHeader('cache-control') ?? '').includes('no-store')) return payload;
-    const tag = tagOf.get(payload) ?? tagOf.set(payload, `W/"${createHash('sha1').update(payload).digest('base64url').slice(0, 27)}"`);
+    const tag = etagOf(payload);
     reply.header('ETag', tag).header('Cache-Control', 'private, no-cache');
     if (req.headers['if-none-match'] === tag) {
       reply.code(304);
@@ -858,7 +865,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     void catalog.live(s, 36).catch(() => undefined);
   };
   const liveKeep = setInterval(() => {
-    if (lastLive && Date.now() - lastLive.at < 3 * 3600_000) void catalog.live(lastLive.s, lastLive.hours).catch(() => undefined);
+    if (lastLive && Date.now() - lastLive.at < 3 * 3600_000) { const s = lastLive.s; void catalog.live(s, lastLive.hours).then(() => prewarmLiveBody(s)).catch(() => undefined); }
   }, 25_000);
   liveKeep.unref();
   // Jellyfin only notices library changes on its own schedule; a rescan every 30 min (first one 45 s after start) keeps the
@@ -871,22 +878,42 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     setTimeout(rescan, 45_000).unref();
     setInterval(rescan, 30 * 60_000).unref();
   }
-  app.get<{ Querystring: { hours?: string; sports?: string } }>(API.live, async (req, reply) => {
-    const s = session(req);
-    const hours = Math.min(48, Math.max(0, Number(req.query.hours ?? 24)));
-    const g = await catalog.live(s, hours);
-    lastLive = { s, hours: hours > 0 ? Math.max(hours, 36) : 36, at: Date.now() };   // 36 h is the shared upstream window every guide length is cut from
-    const sportsOnly = req.query.sports === '1';
+  /** the serialised guide for one profile / length (see liveBody above); null when it was already built from this same guide */
+  const liveBodyFor = (s: Session, hours: number, sportsOnly: boolean, g: LiveChannel[], fresh: boolean): string => {
     const key = `${s.userId}:${hours}${sportsOnly ? ':sports' : ''}`;
     const hit = liveBody.get(key);
-    if (hit && hit.ref === g && Date.now() - hit.at < 30_000) return reply.type('application/json; charset=utf-8').send(hit.body);
+    if (hit && hit.ref === g && (!fresh || Date.now() - hit.at < 30_000)) return hit.body;
     const org = (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg;
     const grouped = org ? g.map((c) => { const grp = org.groupOf(c.name); const lm = org.logoMetaFor(c.name); return grp || lm ? { ...c, ...(grp ? { group: grp } : {}), ...lm } : c; }) : g;
     const out = sportsOnly ? sportsOnlyGuide(grouped) : grouped;
     const body = JSON.stringify(out);
     if (liveBody.size >= 32) liveBody.delete(liveBody.keys().next().value as string);
     liveBody.set(key, { ref: g, at: Date.now(), body });
-    return reply.type('application/json; charset=utf-8').send(body);
+    return body;
+  };
+  /**
+   * The keep-warm rebuilds the guide when its half-hour window moves; the first Live open after that then paid for the JSON text,
+   * its ETag and its compression (13 Dec 2026, live: 24 h guide 4.4 MB, brotli ~180 ms on the NAS). Done here instead, once per new
+   * guide, for the two lengths the Live page asks (6 h, then 24 h) in both encodings, so that open is answered from the caches.
+   */
+  const liveWarmed = new Map<string, unknown>();
+  const prewarmLiveBody = async (s: Session): Promise<void> => {
+    for (const h of [6, 24]) {
+      const g = await catalog.live(s, h);
+      const key = `${s.userId}:${h}`;
+      // (a guide a request already serialised still gets compressed here once: the request path compresses only what it is asked for)
+      if (liveWarmed.get(key) === g) continue;
+      precompress.get(app)?.(liveBodyFor(s, h, false, g, false));
+      liveWarmed.set(key, g);
+      await new Promise((r) => setImmediate(r));
+    }
+  };
+  app.get<{ Querystring: { hours?: string; sports?: string } }>(API.live, async (req, reply) => {
+    const s = session(req);
+    const hours = Math.min(48, Math.max(0, Number(req.query.hours ?? 24)));
+    const g = await catalog.live(s, hours);
+    lastLive = { s, hours: hours > 0 ? Math.max(hours, 36) : 36, at: Date.now() };   // 36 h is the shared upstream window every guide length is cut from
+    return reply.type('application/json; charset=utf-8').send(liveBodyFor(s, hours, req.query.sports === '1', g, true));
   });
   /** one programme's synopsis, on demand (the guide omits them) */
   app.get<{ Params: { id: string } }>('/api/live/program/:id', async (req) => ({ overview: await catalog.liveOverview(session(req), req.params.id) }));
@@ -1159,6 +1186,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     limit: r5.limit,
     store: new SetupStore(dirname(cfg.stateFile), secret),
     updaterDir: join(dirname(cfg.stateFile), 'updater'),
+    cacheDir: process.env.CACHE_DIR,
     fetchImpl,
     restart: canSelfRestart() ? () => process.kill(process.pid, 'SIGTERM') : undefined,
   });
@@ -1946,7 +1974,6 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // and picture together (fmp4.ts). Gapless audio: the picture goes out alone (its audio is cut; the BFF serves the languages).
     const piece = upstream.ok && req.method === 'GET' ? /\/hls1\/main\/(-?\d+)\.mp4$/.exec(rest) : null;
     if (piece) {
-      const raw = Buffer.from(await upstream.arrayBuffer());
       const av = (pt.av ??= {});
       av.kind = 'fmp4';
       const initUrl = url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4');
@@ -1956,15 +1983,46 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         if (pt.multi) pt.multi.audioIds = audioIdsOfInit(init) ?? undefined;
       };
       let out: Buffer | null = null;
+      let raw0: Buffer | null = null;
+      if (piece[1] !== '-1') {
+        if (!av.edits || (pt.multi && !pt.multi.audioIds)) {
+          const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
+          if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
+        }
+        // Send the piece as it arrives (fmp4.ts FragmentRewriter): a 4K piece is 20-60 MB and the player can start on its
+        // first frames long before the last byte is here. Anything not understood before the first byte goes out takes the
+        // buffered path below; a piece that turns odd half-way is cut, and this play's later pieces go buffered.
+        const opts = pt.multi ? (pt.multi.audioIds ? { audioIds: pt.multi.audioIds } : null) : { shift: av.edits ? alignToVideo(av.edits) : new Map<number, number>() };
+        if (opts && !av.noStream && upstream.body && process.env.STREAM_PIECES !== 'off') {
+          const streamed = await streamPiece(upstream, opts);
+          if (streamed.body) {
+            const body = streamed.body;
+            let done = false;
+            const finish = (err?: Error & { code?: string }) => {
+              if (done) return;
+              done = true;
+              if (!err) pt.est.add(streamed.rw.out, Math.max(1, Date.now() - started0));
+              else if (err.code === 'PIECE_LAYOUT') {
+                av.noStream = true;
+                req.log.warn({ piece: piece[1], sent: streamed.rw.out }, 'piece stream: layout changed half-way, later pieces buffered');
+              } else req.log.warn({ piece: piece[1], sent: streamed.rw.out, err: err.message }, 'piece stream cut');
+            };
+            body.on('end', () => finish());
+            body.on('error', finish);
+            reply.raw.on('close', () => {
+              if (!body.destroyed) body.destroy();
+            });
+            return reply.code(200).header('content-type', 'video/mp4').header('cache-control', upstream.headers.get('cache-control') ?? 'private, max-age=300').send(body);
+          }
+          raw0 = streamed.raw ?? null;
+        }
+      }
+      const raw = raw0 ?? Buffer.from(await upstream.arrayBuffer());
       if (piece[1] === '-1') {
         learn(raw);
         const base = pt.multi ? stripAudioInit(raw) : raw;
         out = base && (av.edits ? dropEdits(base) : base);
       } else {
-        if (!av.edits || (pt.multi && !pt.multi.audioIds)) {
-          const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
-          if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
-        }
         if (pt.multi) out = pt.multi.audioIds ? stripAudioSegment(raw, pt.multi.audioIds) : null;
         else {
           const shifts = av.edits ? alignToVideo(av.edits) : new Map<number, number>();

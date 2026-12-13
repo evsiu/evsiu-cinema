@@ -9,7 +9,7 @@ import { Warmer, type WarmConfig } from '../../server/src/playback/warm';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const MB = 1_000_000;
 
-const mk = (cfg: Partial<WarmConfig> = {}) => {
+const mk = (cfg: Partial<WarmConfig> = {}, now?: () => number) => {
   const root = mkdtempSync(join(tmpdir(), 'pre-'));
   writeFileSync(join(root, 'a.mkv'), 'x');
   writeFileSync(join(root, 'b.mkv'), 'x');
@@ -25,7 +25,7 @@ const mk = (cfg: Partial<WarmConfig> = {}) => {
     reads.push({ path, off, n, cut: signal.aborted });
     return n;
   };
-  const w = new Warmer({ roots: [root], pathMap: [['/media', root]], maxJobs: 2, chunkBytes: 4 * MB, cacheMaxBytes: 10_000 * MB, ffprobe: null, binSec: 2, fillStreams: 2, fillAfterSec: 0, fillPauseMs: 400, fillHoldMaxMs: 400, ...cfg }, { read });
+  const w = new Warmer({ roots: [root], pathMap: [['/media', root]], maxJobs: 2, chunkBytes: 4 * MB, cacheMaxBytes: 10_000 * MB, ffprobe: null, binSec: 2, fillStreams: 2, fillAfterSec: 0, fillPauseMs: 400, fillHoldMaxMs: 400, ...cfg }, { read, now });
   return { w, reads };
 };
 const input = (p: string) => ({ path: `/media/${p}`, sizeBytes: 40_000 * MB, durationSec: 4000, startSec: 2000, avgMbps: 0.8 });
@@ -46,6 +46,20 @@ describe('plays come before whole-title fills', () => {
     expect(w.filledBytes('p')).toBe(at); // held
     await sleep(1600);
     expect(w.filledBytes('p')).toBeGreaterThan(at); // and back after the quiet
+    w.stop('p');
+  });
+
+  it('holds its own fill even when the clock ticks inside the jump (13 Dec flake: jumpedAt and holdAt read 1 ms apart)', async () => {
+    let tick = 0;
+    const { w } = mk({ fillPauseMs: 1500, fillHoldMaxMs: 1500 }, () => Date.now() + tick++); // every reading of the clock is 1 ms later
+    await w.start('p', input('a.mkv'));
+    await sleep(1900);
+    expect(w.filledBytes('p')).toBeGreaterThan(0);
+    w.position('p', 500);
+    await sleep(30);
+    const at = w.filledBytes('p');
+    await sleep(250);
+    expect(w.filledBytes('p')).toBe(at);
     w.stop('p');
   });
 
