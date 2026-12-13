@@ -895,12 +895,15 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
    * its ETag and its compression (13 Dec 2026, live: 24 h guide 4.4 MB, brotli ~180 ms on the NAS). Done here instead, once per new
    * guide, for the two lengths the Live page asks (6 h, then 24 h) in both encodings, so that open is answered from the caches.
    */
+  const liveWarmed = new Map<string, unknown>();
   const prewarmLiveBody = async (s: Session): Promise<void> => {
     for (const h of [6, 24]) {
       const g = await catalog.live(s, h);
       const key = `${s.userId}:${h}`;
-      if (liveBody.get(key)?.ref === g) continue;
+      // (a guide a request already serialised still gets compressed here once: the request path compresses only what it is asked for)
+      if (liveWarmed.get(key) === g) continue;
       precompress.get(app)?.(liveBodyFor(s, h, false, g, false));
+      liveWarmed.set(key, g);
       await new Promise((r) => setImmediate(r));
     }
   };

@@ -72,13 +72,14 @@ export function TitlePage() {
   const { source } = useApp();
   const { data, error, reload } = useData(() => getTitleCached(source, kind, id!), [kind, id], pageKeys.title(kind, id!));
   // "More like this" for a title that can be got (not on the NAS) is TMDB's related lists, 0.3-1.8 s cold (live, 13 Dec 2026): asked
-  // beside the details instead of after them. Only when the card says it is not in the library, so the details keep this same id
-  // (a library title's details switch to its Jellyfin id and its own, fast, similar list). TitleView's useData picks the answer up.
+  // beside the details instead of after them. Not when the card says it is in the library: those details switch to the Jellyfin id and
+  // its own, fast, similar list (library cards carry jf- ids, so a tmdb- link with no card is almost always one that can be got).
+  // TitleView's useData picks the answer up.
   useEffect(() => {
     if (!id?.startsWith('tmdb-')) return;
     const card = peekTitle(kind, id);
     const key = `more:${kind}:${id}`;
-    if (card && !isOnNas(card) && !peekPage(key)) void loadPage(key, () => source.getMoreLikeThis(kind, id)).catch(() => undefined);
+    if (!(card && isOnNas(card)) && !peekPage(key)) void loadPage(key, () => source.getMoreLikeThis(kind, id)).catch(() => undefined);
   }, [kind, id, source]);
   // while the title is actually being fetched (requested / preparing — never just On demand), keep the availability
   // mark live: this title only (the rest of the title cache stays), backing off 3 s → 30 s, paused while the page is
