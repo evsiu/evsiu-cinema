@@ -226,10 +226,24 @@ def playing():
     return who
 
 
+DEPLOY_QUIET_S = int(os.environ.get('SVC_DEPLOY_QUIET_S', '600'))
+
+
+def recent_deploy():
+    """An app deploy in the last DEPLOY_QUIET_S seconds (last-deploy.txt is written by every deploy): let it settle first."""
+    try:
+        age = time.time() - os.path.getmtime(f'{APPDATA}/evsiu-cinema/last-deploy.txt')
+    except OSError:
+        return []
+    if age < DEPLOY_QUIET_S:
+        return [f'evsiu-cinema deployed {int(age)} s ago (quiet for {DEPLOY_QUIET_S} s)']
+    return []
+
+
 def wait_idle():
     deadline = time.time() + IDLE_WAIT_MIN * 60
     while True:
-        who = playing()
+        who = playing() + recent_deploy()
         if not who:
             return True
         if time.time() > deadline:
