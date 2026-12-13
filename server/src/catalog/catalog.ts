@@ -3607,10 +3607,13 @@ export class LiveCatalog {
     const liveP = isLive ? this.liveTv.liveInfo({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, item.Id!).then((info) => this.withLiveGame(info, s.profile.isKids)).catch(() => undefined) : undefined;
     // live TV: a device without HEVC (or one that just failed to show a picture) never gets an HEVC-only source: the next
     // source is used, or Jellyfin transcodes the channel to H.264 when every source is HEVC
-    let liveUp = isLive ? this.liveDirect?.(item.Name ?? '') : undefined;
+    // the lineup's own name for the channel (Jellyfin drops a leading number: "48 Hours" is listed as "Hours", and "5 Cops" as "Cops",
+    // the same as another channel): every lookup below is by name
+    const chName = isLive ? this.liveTv.realName?.(item.Name ?? '', item.ChannelNumber) ?? item.Name ?? '' : '';
+    let liveUp = isLive ? this.liveDirect?.(chName) : undefined;
     // a re-stream of a paid channel plays only through a VPN, checked right now (Edison, 12 Dec 2026). It never falls back to Jellyfin either:
     // Jellyfin would fetch it from the home address
-    if (isLive && this.liveVpn?.only(item.Name ?? '')) {
+    if (isLive && this.liveVpn?.only(chName)) {
       if (!(await this.liveVpn.ensure(60_000).catch(() => false))) throw new HttpError(403, 'This channel plays only through a VPN, and none is on right now. Set one up in Settings › Setup to watch it.', undefined, 'vpn_required');
       if (!liveUp) throw new HttpError(503, 'This channel is unavailable right now.', undefined, 'live_unavailable');
     }
@@ -3618,10 +3621,10 @@ export class LiveCatalog {
     // ...except the Fire TV / Android TV app on a 4K screen with HEVC: Media3 plays HEVC in MPEG-TS, so a channel's 4K HEVC source
     // (Bloomberg TV, Love Nature) is played there (Edison, 13 Dec 2026)
     const uhd = liveUp && o.nativeTv && caps.video.hevc && caps.video.maxWidth >= 3840 && !o.preview
-      ? await this.liveUhd?.(item.Name ?? '', 900).catch(() => undefined)
+      ? await this.liveUhd?.(chName, 900).catch(() => undefined)
       : undefined;
     if (uhd) liveUp = uhd;
-    else if (liveUp) liveUp = (await this.liveAvc?.(item.Name ?? '', 900).catch(() => undefined)) ?? undefined;
+    else if (liveUp) liveUp = (await this.liveAvc?.(chName, 900).catch(() => undefined)) ?? undefined;
     const askInfo = (start: number, noDirectPlay = false) =>
       this.jf.playbackInfo(s.token, s.userId, itemId!, {
         noDirectPlay, live: isLive, startSec: start, audioIndex, subtitleIndex: o.subtitleIndex ?? -1, caps, maxBitrate: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? Math.round(maxBitrateMbps * 1e6) : undefined, mediaSourceId: chosenSourceId,
@@ -3709,7 +3712,7 @@ export class LiveCatalog {
     const direct = src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl);
     // the RAM head store: a direct play from its head/tail is spliced by the stream proxy
     const head = direct && src.Path && src.Size && !isLive ? this.heads?.lookup(src.Path, src.Size) : undefined;
-    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? item.Name ?? undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}) });
+    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}) });
     if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta, { startSec, resumed: o.startSec === undefined && startSec > 0 });
     if (!preview) this.streamStarted(s, info.PlaySessionId);
     else this.notePreviewPlay(info.PlaySessionId);
@@ -3719,7 +3722,7 @@ export class LiveCatalog {
     let url: string;
     let protocol: 'hls' | 'direct';
     if (liveUp) {
-      this.liveBegin?.(token, item.Name ?? '', liveUp, !!(isLive && o.preview));
+      this.liveBegin?.(token, chName, liveUp, !!(isLive && o.preview));
       url = relayPath(API.liveHls, token, liveUp, 'm3u8');
       protocol = 'hls';
     } else if (src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)) {
@@ -3928,7 +3931,7 @@ export class LiveCatalog {
       headCached: !!head,
       audioChoice: compAsk ? { index: COMPANION_BASE + comps.indexOf(compAsk), reason: 'picked (second copy)', mode: 'decode' } : audioChoice ? { index: audioChoice.index, reason: audioChoice.reason, mode: audioChoice.mode } : undefined,
       ...(original ? { originalLanguage: original } : {}),
-      ...(isLive ? { ephemeral: true, live: await liveP, ...(liveUp && this.liveStartSafe?.(item.Name ?? '') ? { liveSafeStart: true } : {}), ...(liveUp && remoteCap && Number.isFinite(remoteCap) ? { liveLinkCapMbps: remoteCap } : {}) } : {}),
+      ...(isLive ? { ephemeral: true, live: await liveP, ...(liveUp && this.liveStartSafe?.(chName) ? { liveSafeStart: true } : {}), ...(liveUp && remoteCap && Number.isFinite(remoteCap) ? { liveLinkCapMbps: remoteCap } : {}) } : {}),
     };
   }
 

@@ -120,7 +120,10 @@ export class LiveTvService {
 
   /** a channel's stable identity for favourites: its name, lower-cased, letters and digits only (Jellyfin's channel ids change when the list is rebuilt) */
   private chNames = new Map<string, Map<string, string>>();
-  private favKey = (name: string | null | undefined) => (name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  // ("+" counts: "News12+ New York" is another channel than "News12 New York", 13 Dec 2026; they were merged into one row)
+  private favKey = (name: string | null | undefined) => (name ?? '').toLowerCase().replace(/[^a-z0-9+]+/g, '');
+  /** the channel's real name from the lineup (IptvOrg.realName): Jellyfin drops a leading number from a name. Set by app.ts. */
+  realName?: (listed: string, number?: string | null) => string | undefined;
 
   /** the synopsis of one guide programme (the guide itself ships without them); '' when unknown */
   async overview(s: LiveSession, programId: string): Promise<string> {
@@ -140,7 +143,7 @@ export class LiveTvService {
     const end = start + (want <= 36 ? 36 : 48) * 3600_000;
     const cut = start + want * 3600_000;
     // hours <= 0: just the channel list (search, the channel picker): no programme query at all
-    const channels = await this.cache.get(`live:ch:${s.userId}`, CHANNELS_TTL_MS, async () =>
+    let channels = await this.cache.get(`live:ch:${s.userId}`, CHANNELS_TTL_MS, async () =>
       (await api.getLiveTvChannels({ userId: s.userId, enableUserData: true, enableImages: true, imageTypeLimit: 1, enableFavoriteSorting: true, sortBy: [ItemSortBy.SortName], sortOrder: SortOrder.Ascending, isKids: s.isKids || undefined, limit: 5000 })).data.Items ?? [],
     );
     const pgKey = `live:pg:${s.userId}:${start}:${end}`;
@@ -182,6 +185,9 @@ export class LiveTvService {
     const memoKey = `${s.userId}:${hours <= 0 ? 0 : `${start}:${cut}`}`;
     const memo = this.assembled.get(memoKey);
     if (memo && memo.channels === channels && memo.progs === progs) return memo.out;
+    const raw = channels;
+    const rn = this.realName;
+    channels = rn ? raw.map((c) => { const n = rn(c.Name ?? '', c.ChannelNumber); return n && n !== c.Name ? { ...c, Name: n } : c; }) : raw;
     const byChannel = new Map<string, LiveProgram[]>();
     if (this.overviews.size > 60_000) this.overviews.clear();
     for (const p of progs) {
@@ -214,7 +220,7 @@ export class LiveTvService {
       ...(alts.length ? { altIds: alts.map((a) => `jf-${a}`) } : {}),
     }));
     if (this.assembled.size >= 24) this.assembled.delete(this.assembled.keys().next().value as string);
-    this.assembled.set(memoKey, { channels, progs, out });
+    this.assembled.set(memoKey, { channels: raw, progs, out });
     return out;
   }
 

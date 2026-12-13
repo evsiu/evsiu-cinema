@@ -22,6 +22,8 @@ import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
 import { Art, EmptyState, ErrorNote, Modal, Spinner } from '../components/ui';
 import { arrowPressFresh, Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { useSubtiles } from '../components/useSubtiles';
+import { VpnMark } from '../components/VpnMark';
+import { useFocusFollowsItem } from '../nav/followFocus';
 import '../styles/round5.css';
 import '../styles/live-peek.css';
 import '../styles/live-calm.css';
@@ -254,6 +256,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
     return () => window.removeEventListener('resize', on);
   }, []);
   const g = useMemo(() => geo(k), [k]);
+  const tvLayout = isTvLayout();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -262,18 +265,25 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
   const win = useMemo(() => guideWindow(now, 24), [Math.floor(now / SLOT_MS)]); // eslint-disable-line react-hooks/exhaustive-deps
   const scroller = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, left: 0, w: 1400, h: 700 });
-  // the guide's cursor (channel row + time) is remembered with the page; clamped to the guide as it is now
-  const [focus, setFocusState] = useState<GuideFocus>(() => {
+  // the guide's cursor (channel + time) is remembered with the page. It follows the CHANNEL, not the row: the list reorders under it
+  // (the 24 h guide replacing the 6 h one, a background refresh, a favourite moving to the top, a channel going dead), and a cursor
+  // kept as a row number then sat on, and opened, a different channel than the one it was put on (13 Dec 2026, Edison: "sometimes
+  // clicking a live channel opens a different one")
+  const [cur, setCur] = useState<GuideFocus & { id?: string }>(() => {
     const row = Math.min(Math.max(0, Math.round(rememberedUi('gRow', 0))), Math.max(0, channels.length - 1));
     const t = rememberedUi('gT', now);
-    return { row, t: t >= win.start && t < win.end ? t : now };
+    const id = rememberedUi('gId', '') || channels[row]?.id;
+    return { row, t: t >= win.start && t < win.end ? t : now, id };
   });
+  const rowOf = useMemo(() => new Map(channels.map((c, i) => [c.id, i])), [channels]);
+  const focusRow = (cur.id !== undefined ? rowOf.get(cur.id) : undefined) ?? Math.min(cur.row, Math.max(0, channels.length - 1));
+  const focus = useMemo<GuideFocus>(() => ({ row: focusRow, t: cur.t }), [focusRow, cur.t]);
+  const chRef = useRef(channels);
+  chRef.current = channels;
+  const setFocusState = useCallback((f: GuideFocus) => setCur({ ...f, id: chRef.current[f.row]?.id }), []);
   useUiEcho('gRow', focus.row);
   useUiEcho('gT', focus.t);
-  // a filter (or a dead channel hidden) can shorten the list under the cursor: keep it on a real row
-  useEffect(() => {
-    if (channels.length && focus.row > channels.length - 1) setFocusState((f) => ({ ...f, row: channels.length - 1 }));
-  }, [channels.length, focus.row]);
+  useUiEcho('gId', cur.id ?? '');
   const [active, setActive] = useState(false);
   const warm = useWarmScheduler();
   const warmName = active ? channels[focus.row]?.name : undefined;
@@ -346,6 +356,10 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
     },
     [channels, g, win.start, measure], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  // the list reordered under the cursor (it follows its channel): keep that channel in view
+  useEffect(() => {
+    if (active) reveal(focus);
+  }, [focus.row]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows = visibleRows(view.top, view.h, g.rowH, channels.length, 2);
   // hints of colour (idea 5): each visible row's channel colour, from its real logo (a procedural placeholder logo has none)
@@ -400,10 +414,14 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
               const r = rows.first + i;
               return (
                 <div key={c.id} className={`guide2-ch${r === focus.row && active ? ' row-on' : ''}${c.dead ? ' dead' : ''}`} title={c.dead ? `${c.name}: unavailable right now` : c.name} style={{ transform: `translateY(${r * g.rowH}px)` }} data-testid={`guide-ch-${c.id}`}>
-                  <GuideLogo c={c} />
+                  {/* the marks sit ON the logo (VPN along its foot, the star in its corner), so the narrow column never grows past the
+                      programmes (13 Dec 2026, Edison: the VPN tag overlapped the guide) */}
+                  <span className="g-logo-box">
+                    <GuideLogo c={c} />
+                    {c.vpn && <VpnMark c={c} />}
+                    {tvLayout ? c.favorite && <span className="ch-fav" aria-label="Favorite">★</span> : <FavStar c={c} small />}
+                  </span>
                   <span className="ch-num mono">{c.number}</span>
-                  {c.favorite && <span className="ch-fav" aria-label="Favorite">★</span>}
-                  {c.vpn && <span className={`ch-vpn${c.vpn === 'off' ? ' off' : ''}`} title={c.vpn === 'off' ? 'Plays only through a VPN, and none is on' : 'Plays only through a VPN'} data-testid={`vpn-${c.id}`}>VPN</span>}
                 </div>
               );
             })}
@@ -585,13 +603,13 @@ function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: 
 
 /** a star on a channel: tap / click to favorite (a remote holds Enter on the channel for the same in its sheet). Memoised: the guide
  *  re-renders on every D-pad move, and each visible row's star used to re-render with it (about 15 per press) for an unchanged star. */
-const FavStar = memo(function FavStar({ c }: { c: LiveChannel }) {
+const FavStar = memo(function FavStar({ c, small = false }: { c: LiveChannel; /** the guide's column: a small star on the logo's corner (an empty one shows on a pointer hover only) */ small?: boolean }) {
   const { source, bump, toast } = useApp();
   return (
     <button
       type="button"
       tabIndex={-1}
-      className={`ch-star${c.favorite ? ' on' : ''}`}
+      className={`ch-star${small ? ' g-star' : ''}${c.favorite ? ' on' : ''}`}
       aria-label={c.favorite ? `Remove ${c.name} from favorites` : `Add ${c.name} to favorites`}
       aria-pressed={!!c.favorite}
       data-testid={`fav-${c.id}`}
@@ -607,7 +625,7 @@ const FavStar = memo(function FavStar({ c }: { c: LiveChannel }) {
       {c.favorite ? '★' : '☆'}
     </button>
   );
-}, (a, b) => a.c.id === b.c.id && a.c.favorite === b.c.favorite && a.c.name === b.c.name);
+}, (a, b) => a.c.id === b.c.id && a.c.favorite === b.c.favorite && a.c.name === b.c.name && a.small === b.small);
 
 // ---------- channels: now / next ----------
 function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now: number; p?: LiveProgram; n?: LiveProgram; warm: WarmScheduler }) {
@@ -618,6 +636,7 @@ function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now
       <div className="ct-art">
         <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} />
         <span className="ct-num mono">{c.number}</span>
+        {c.vpn && <VpnMark c={c} />}
         <FavStar c={c} />
       </div>
       <div className="ct-meta">
@@ -653,6 +672,8 @@ function ChannelsView({ channels }: { channels: LiveChannel[] }) {
   const [cap, setCap] = usePageState('chCap', CH_FIRST, true);
   const end = useRef<HTMLDivElement>(null);
   const shown = Math.min(cap, channels.length);
+  const shownIds = useMemo(() => channels.slice(0, shown).map((c) => c.id), [channels, shown]);
+  useFocusFollowsItem('CHT-', shownIds);
   useEffect(() => {
     const el = end.current;
     if (!el || shown >= channels.length || typeof IntersectionObserver === 'undefined') return;

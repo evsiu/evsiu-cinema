@@ -517,6 +517,23 @@ export class IptvOrg {
     const w = first ? this.preferUrl?.(this.nameOf(k)) : undefined;
     return w && w !== first && this.altMap.get(k)?.includes(w) ? w : first;
   }
+  /**
+   * The channel's name as the lineup spells it, from the name Jellyfin lists and the number it was given (tvg-chno = its place in the
+   * lineup). Jellyfin drops a leading number from a name ("48 Hours" is listed as "Hours"), and two lineup channels can then share the
+   * shortened name ("5 Cops" and "Cops" were both "Cops" on 13 Dec 2026: both rows played Cops). The entry at that place is trusted only
+   * when its name is the listed one or shortens to it (Jellyfin's copy of the lineup can be a sweep older, with the places shifted).
+   */
+  realName(listed: string, number?: string | null): string | undefined {
+    const n = Number(number);
+    if (!Number.isInteger(n) || n < 1) return undefined;
+    if (this.entries?.src !== this.m3u) this.entries = { src: this.m3u, names: [...this.m3u.matchAll(/^#EXTINF[^,\n]*,(.*)$/gm)].map((m) => m[1]!.trim()) };
+    const e = this.entries.names[n - 1];
+    if (!e) return undefined;
+    const want = listed.trim().toLowerCase();
+    const k = e.toLowerCase();
+    return k === want || k.replace(/^\d[\d./:-]*\s+/, '') === want ? e : undefined;
+  }
+  private entries?: { src: string; names: string[] };
   /** the lineup's key (lower case) for a channel name as Jellyfin lists it (see the alias note in urlFor) */
   private keyOf(name: string): string {
     const k = name.trim().toLowerCase();

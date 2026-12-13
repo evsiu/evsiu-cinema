@@ -50,6 +50,12 @@ describe('duplicate channels', () => {
     const g = await service([{ Id: 'x', Name: 'ABC', ChannelNumber: '7.1' }, { Id: 'y', Name: 'ABC', ChannelNumber: '60' }, { Id: 'z', Name: 'CNN', ChannelNumber: '60' }]).svc.guide(s, 24);
     expect(g).toHaveLength(3);
   });
+  it('"News12+ New York" is not "News12 New York", and two channels Jellyfin lists as "Cops" stay two once the lineup names them', async () => {
+    const { svc } = service([{ Id: 'n1', Name: 'News12 New York', ChannelNumber: '1524' }, { Id: 'n2', Name: 'News12+ New York', ChannelNumber: '1528' }, { Id: 'c1', Name: 'Cops', ChannelNumber: '1642' }, { Id: 'c2', Name: 'Cops', ChannelNumber: '1683' }]);
+    svc.realName = (listed, n) => (listed === 'Cops' && n === '1642' ? '5 Cops' : undefined);
+    const g = await svc.guide(s, 24);
+    expect(g.map((c) => [c.id, c.name])).toEqual([['jf-n1', 'News12 New York'], ['jf-n2', 'News12+ New York'], ['jf-c1', '5 Cops'], ['jf-c2', 'Cops']]);
+  });
 });
 
 describe('starred strip', () => {

@@ -71,6 +71,21 @@ describe('IptvOrg: what the relay learns survives a restart', () => {
     expect(org.urlFor('Bold')).toBe('https://o/bold.m3u8');
   });
 
+  it('the real name comes from the listed name + its place in the lineup ("5 Cops" listed as "Cops" beside a real "Cops")', () => {
+    const org = new IptvOrg(cfg, mkdtempSync(join(tmpdir(), 'iptv-real-')), 'k', (async () => new Response('')) as typeof fetch);
+    const o = org as unknown as { m3u: string };
+    o.m3u = '#EXTM3U\n#EXTINF:-1 tvg-id="a" tvg-chno="1",5 Cops\nhttps://o/5cops.m3u8\n#EXTINF:-1 tvg-id="b" tvg-chno="2",Cops\nhttps://o/cops.m3u8\n'
+      + '#EXTINF:-1 tvg-id="c" tvg-chno="3",48 Hours\nhttps://o/h48.m3u8\n';
+    expect(org.realName('Cops', '1')).toBe('5 Cops');
+    expect(org.realName('Cops', '2')).toBe('Cops');
+    expect(org.realName('Hours', '3')).toBe('48 Hours');
+    expect(org.urlFor(org.realName('Cops', '1')!)).toBe('https://o/5cops.m3u8');
+    // Jellyfin's copy is a sweep older (places shifted): the entry there is another channel, so nothing is guessed
+    expect(org.realName('Cops', '3')).toBeUndefined();
+    expect(org.realName('Cops', '3.1')).toBeUndefined();
+    expect(org.realName('Cops', undefined)).toBeUndefined();
+  });
+
   it('the codec check and the relay share ONE master-playlist fetch (a master only; a media playlist is always read fresh)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'iptv-share-'));
     const hits: string[] = [];
