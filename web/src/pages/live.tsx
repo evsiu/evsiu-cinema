@@ -4,7 +4,7 @@
 // from an M3U playlist — with its XMLTV / Schedules Direct guide and DVR timers.
 import { useHueMap } from '../fx/titleHue';
 import '../styles/sports.css';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { keepHop } from '../nav/tabs';
 import { createWarmScheduler, type WarmScheduler } from '../../../shared/live/warm';
@@ -29,6 +29,7 @@ import { hasRemembered, rememberedUi, usePageState, useUiEcho } from '../nav/res
 import { fadeSwap } from '../nav/pageFade';
 import { isPhone, isTvLayout } from '../app/layout';
 import { MetalPill } from '../fx/Libs';
+import { fmtDate } from '../../../shared/date-format';
 
 /** synopses fetched so far (the guide payload omits them); a programme's text never changes */
 const overviews = new Map<string, string>();
@@ -57,7 +58,7 @@ function useWarmScheduler(): WarmScheduler {
   return ref.current;
 }
 
-const hhmm = (t: number | string) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const hhmm = (t: number | string) => fmtDate(t, { hour: 'numeric', minute: '2-digit' });
 
 const TABS = [
   { id: 'guide', label: 'Guide' },
@@ -384,7 +385,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
       <div className="guide2-scroll" data-rk="live-guide" ref={scroller} onScroll={measure} style={{ ['--row-h' as string]: `${g.rowH}px`, ['--ch-w' as string]: `${g.chW}px`, ['--head-h' as string]: `${g.headH}px`, ['--slot-h' as string]: `${g.slotH}px` }}>
         <div className="guide2-canvas" style={{ width: width + g.chW, height: height + g.headH }}>
           <div className="guide2-times" style={{ width: width + g.chW }}>
-            <span className="guide2-corner">{new Date(Math.max(win.start, tFrom)).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+            <span className="guide2-corner">{fmtDate(Math.max(win.start, tFrom), { weekday: 'short', month: 'short', day: 'numeric' })}</span>
             {slots.map((t) => (
               <span key={t} className="guide2-slot mono" style={{ transform: `translateX(${g.chW + xOf(t)}px)`, width: g.slotPx }}>
                 {hhmm(t)}
@@ -543,7 +544,7 @@ function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: 
   return (
     <Modal open onClose={onClose} title={p.title} focusKey="SHEET" className="program-sheet">
       <p className="muted mono" data-testid="sheet-when">
-        {ch.number} · {ch.name}{noGuide(p) ? '' : ` · ${new Date(p.start).toLocaleDateString('en-US', { weekday: 'short' })} ${hhmm(p.start)} – ${hhmm(p.end)}`}
+        {ch.number} · {ch.name}{noGuide(p) ? '' : ` · ${fmtDate(p.start, { weekday: 'short' })} ${hhmm(p.start)} – ${hhmm(p.end)}`}
         {p.isNew ? ' · New' : ''}
       </p>
       {p.episode && <p>{p.episode}</p>}
@@ -637,18 +638,45 @@ function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now
   );
 }
 
+/** channel tiles drawn at first: a screenful and a bit on any layout (5 columns x 8 rows on a wide desktop, 3 x 13 on a TV) */
+const CH_FIRST = 40;
+/** tiles added each time the end comes within reach (about two screens' worth) */
+const CH_MORE = 60;
+
+/** Channels: the tiles are drawn a screenful at a time and more are added as the list scrolls toward its end. Drawing all of them
+ *  (2,000 channels, 13 Dec 2026, Edison: "switching between subtabs in live is slow") froze the screen 0.2-0.3 s on a PC and
+ *  1.3-2.4 s on a Fire TV (x4 CPU) when Channels opened, and the old screen took 0.2 s / 0.7-1 s to capture when leaving it.
+ *  How far the list was drawn is page state, so Back and a return to the Live tab come back to a focused tile far down. */
 function ChannelsView({ channels }: { channels: LiveChannel[] }) {
   const warm = useWarmScheduler();
   const now = Date.now();
+  const [cap, setCap] = usePageState('chCap', CH_FIRST, true);
+  const end = useRef<HTMLDivElement>(null);
+  const shown = Math.min(cap, channels.length);
+  useEffect(() => {
+    const el = end.current;
+    if (!el || shown >= channels.length || typeof IntersectionObserver === 'undefined') return;
+    // the end marker comes within about a screen and a half: add the next batch (a new observer per batch, so a marker still in
+    // reach after one batch fires again at once)
+    const io = new IntersectionObserver((es) => {
+      // as a transition: React draws the batch in slices, so a D-pad press or a scroll frame is never held up by it
+      if (es.some((e) => e.isIntersecting)) startTransition(() => setCap((c) => Math.max(c, shown) + CH_MORE));
+    }, { rootMargin: '0px 0px 150% 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shown, channels.length, setCap]);
   return (
-    <FocusSection focusKey="CHT" className="channel-tiles" testId="channel-tiles">
-      {channels.map((c, i) => {
-        const k = programIndexAt(c.programs, now);
-        const p = k >= 0 ? c.programs[k] : undefined;
-        const n = k >= 0 ? c.programs[k + 1] : undefined;
-        return <ChannelTile key={c.id} c={c} i={i} now={now} p={p} n={n} warm={warm} />;
-      })}
-    </FocusSection>
+    <>
+      <FocusSection focusKey="CHT" className="channel-tiles" testId="channel-tiles">
+        {channels.slice(0, shown).map((c, i) => {
+          const k = programIndexAt(c.programs, now);
+          const p = k >= 0 ? c.programs[k] : undefined;
+          const n = k >= 0 ? c.programs[k + 1] : undefined;
+          return <ChannelTile key={c.id} c={c} i={i} now={now} p={p} n={n} warm={warm} />;
+        })}
+      </FocusSection>
+      {shown < channels.length && <div ref={end} className="ct-more" aria-hidden="true" data-testid="channel-tiles-more" />}
+    </>
   );
 }
 
@@ -709,7 +737,7 @@ function RecordingsView({ version, onChanged }: { version: number; onChanged: ()
                 <div className="card-meta">
                   <span className="card-title">{r.title}</span>
                   <span className="card-caption">
-                    {r.channelName} · {new Date(r.start).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}
+                    {r.channelName} · {fmtDate(r.start, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}
                     {r.status === 'recording' ? ' · recording' : ''}
                   </span>
 <span className="rec-del-wrap" onClick={(e) => e.stopPropagation()}>
@@ -729,7 +757,7 @@ function RecordingsView({ version, onChanged }: { version: number; onChanged: ()
           <FocusSection focusKey="SCHED">
             {data.scheduled.map((t) => (
               <div key={t.id} className="rec-item" data-testid={`sched-${t.programId}`}>
-                <span className="mono">{new Date(t.start).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+                <span className="mono">{fmtDate(t.start, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
                 <span>{t.title}</span>
                 <span className="muted">{t.channelName}</span>
                 {!t.id.startsWith('auto-') && (

@@ -29,6 +29,7 @@ import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import LiveDock from '../components/LiveDock';
 import { fadeSwap } from '../nav/pageFade';
+import { fmtDate } from '../../../shared/date-format';
 
 type Mine = (g: SportGame) => SportSide | undefined;
 type Tab = 'overview' | 'schedule' | 'roster' | 'depth' | 'injuries' | 'stats' | 'news';
@@ -134,11 +135,11 @@ export function TeamPage() {
     return m.winner ? 'W' : m.winner === false ? 'L' : 'T';
   };
   // the source sometimes puts the date in `detail`; the row already shows it on the left, so show the kick-off time instead
-  const isDateText = (d: string | undefined, start: string) => !d || d === new Date(start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) || /^[A-Z][a-z]{2} \d{1,2}$/.test(d);
+  const isDateText = (d: string | undefined, start: string) => !d || d === fmtDate(start, { month: 'short', day: 'numeric' }) || /^[A-Z][a-z]{2} \d{1,2}$/.test(d);
   const open = (g: SportGame) => nav(`/sports/game/${encodeURIComponent(lid)}/${g.id}`);
   const row = (g: SportGame, i: number, prefix: string) => (
     <Focusable key={g.id} as="div" focusKey={`${prefix}-${i}`} className={`tm-game k-${g.state}`} onEnter={() => open(g)} testId={`tp-game-${g.id}`} label={g.name}>
-      <span className="tm-date">{new Date(g.start).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+      <span className="tm-date">{fmtDate(g.start, { weekday: 'short', month: 'short', day: 'numeric' })}</span>
       <span className="tm-ha">{isHome(g) ? 'vs' : '@'}</span>
       <span className="tm-teams">
         {g.sides?.map((s, k) => (
@@ -149,7 +150,7 @@ export function TeamPage() {
           </span>
         ))}
       </span>
-      <span className={`tm-res r-${g.state === 'post' ? result(g) : 'pre'}`}>{g.state === 'post' ? result(g) : g.state === 'pre' && isDateText(g.detail, g.start) ? new Date(g.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : g.detail}</span>
+      <span className={`tm-res r-${g.state === 'post' ? result(g) : 'pre'}`}>{g.state === 'post' ? result(g) : g.state === 'pre' && isDateText(g.detail, g.start) ? fmtDate(g.start, { hour: 'numeric', minute: '2-digit' }) : g.detail}</span>
     </Focusable>
   );
   const hasStats = !!data.teamStats?.length;
@@ -204,7 +205,7 @@ export function TeamPage() {
                 {upNext.sides.map((s, k) => <Badge key={k} s={s} size={54} league={lid} />)}
               </span>
               <b>{isHome(upNext) ? 'vs' : '@'} {upNext.sides.find((s) => s !== mine(upNext))?.name ?? upNext.name}</b>
-              <span className="tm-nx-when">{upNext.state === 'in' ? (hide ? 'In progress' : upNext.detail) : `${new Date(upNext.start).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · ${new Date(upNext.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`}</span>
+              <span className="tm-nx-when">{upNext.state === 'in' ? (hide ? 'In progress' : upNext.detail) : `${fmtDate(upNext.start, { weekday: 'short', month: 'short', day: 'numeric' })} · ${fmtDate(upNext.start, { hour: 'numeric', minute: '2-digit' })}`}</span>
               {upNext.state !== 'in' && <em>{untilLabel(Date.parse(upNext.start))}</em>}
             </Focusable>
           )}

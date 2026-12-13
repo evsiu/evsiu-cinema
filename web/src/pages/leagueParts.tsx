@@ -18,6 +18,7 @@ import { barFills, barKey } from '../../../shared/sports-ui';
 import { playerPath } from './PlayerPage';
 import { addDays, Badge } from './sportsHub';
 import { BoardInner, studioVars } from '../components/studioCards';
+import { fmtDate } from '../../../shared/date-format';
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
@@ -38,8 +39,8 @@ export function DayStrip({ offset, setOffset }: { offset: number; setOffset: (d:
       {[-3, -2, -1, 0, 1, 2, 3].map((d) => {
         const dt = addDays(d);
         return (
-          <Focusable key={d} className={`sg-day${d === offset ? ' on' : ''}${d === 0 ? ' today' : ''}`} onEnter={() => setOffset(d)} testId={`day-${d}`} selected={d === offset} label={dt.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}>
-            <small>{d === 0 ? 'Today' : dt.toLocaleDateString('en-US', { weekday: 'short' })}</small>
+          <Focusable key={d} className={`sg-day${d === offset ? ' on' : ''}${d === 0 ? ' today' : ''}`} onEnter={() => setOffset(d)} testId={`day-${d}`} selected={d === offset} label={fmtDate(dt, { weekday: 'long', month: 'long', day: 'numeric' })}>
+            <small>{d === 0 ? 'Today' : fmtDate(dt, { weekday: 'short' })}</small>
             <b>{dt.getDate()}</b>
           </Focusable>
         );
@@ -165,7 +166,7 @@ export function NewsBlock({ items, prefix, variant }: { items: SportNewsItem[]; 
   const [lead, ...rest] = list;
   if (!lead) return null;
   const go = (n: SportNewsItem) => n.url && window.open(n.url, '_blank', 'noopener,noreferrer');
-  const when = (n: SportNewsItem) => [n.byline, n.published && new Date(n.published).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })].filter(Boolean).join(' · ');
+  const when = (n: SportNewsItem) => [n.byline, n.published && fmtDate(n.published, { month: 'short', day: 'numeric' })].filter(Boolean).join(' · ');
   return (
     <FocusSection focusKey={`LG-${prefix}`} className={`s4-news ${variant}`} testId="sports-news">
       <Focusable as="div" focusKey={`${prefix}-0`} className="s4-news-lead" onEnter={() => go(lead)} testId="news-0" label={lead.headline}>

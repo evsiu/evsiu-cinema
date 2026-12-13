@@ -4,7 +4,7 @@
 // Scores never appear here (titles and channels only), so hide-scores needs no special case.
 import { useEffect, useMemo, useState } from 'react';
 import { useApp, useData } from '../app/context';
-import { buildTimeline, liveSportCount, type TlItem } from '../../../shared/sports-timeline';
+import { buildTimelineCached, liveSportCount, timelineNow, type TlItem } from '../../../shared/sports-timeline';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { Icon } from './Icon';
 import { useNavigate } from 'react-router-dom';
@@ -55,13 +55,26 @@ export function useDockItems(): { items: Record<Seg, TlItem[]>; loaded: boolean 
   const { source, version } = useApp();
   const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [version], 'live:guide:sports');
   const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [version], 'live:recordings');
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(timelineNow);
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 60_000);
+    const t = setInterval(() => setNow(timelineNow()), 60_000);
     return () => clearInterval(t);
   }, []);
-  const tl = useMemo(() => buildTimeline(guide.data?.filter((c) => !c.dead), rec.data, undefined, { now }), [guide.data, rec.data, now]);
+  // remembered per guide answer: the dock and Home's live band mount on every visit, and the build reads the whole guide
+  const tl = useMemo(() => buildTimelineCached(working(guide.data), rec.data, undefined, 'dock', now), [guide.data, rec.data, now]);
   return { items: { live: tl.live, rec: tl.past, soon: tl.future }, loaded: guide.data !== undefined || rec.data !== undefined };
+}
+
+const workingOf = new WeakMap<LiveChannel[], LiveChannel[]>();
+/** the guide without its dead channels, one array per guide answer (so the timeline cache sees the same channels each time) */
+function working(g: LiveChannel[] | undefined): LiveChannel[] | undefined {
+  if (!g) return g;
+  let w = workingOf.get(g);
+  if (!w) {
+    w = g.filter((c) => !c.dead);
+    workingOf.set(g, w);
+  }
+  return w;
 }
 
 /** Home's Live band: the dock's three counts as a line under the heading (same numbers as the capsule in the top bar) */

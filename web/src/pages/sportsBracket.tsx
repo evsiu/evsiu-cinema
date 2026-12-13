@@ -7,6 +7,7 @@ import { accent } from '../../../shared/sports-live';
 import type { SportGame } from '../../../shared/sports';
 import type { BracketRound } from '../../../shared/sports-game-ui';
 import { Badge } from './sportsHub';
+import { fmtDate } from '../../../shared/date-format';
 
 export function BracketView({ rounds, leagueId, hide }: { rounds: BracketRound[]; leagueId: string; hide: boolean }) {
   const nav = useNavigate();
@@ -33,7 +34,7 @@ export function BracketView({ rounds, leagueId, hide }: { rounds: BracketRound[]
                       </span>
                     ))}
                     {g.state === 'in' && <i className="bk-live"><i className="sg-dot" />{hide ? 'Live' : g.detail}</i>}
-                    {g.state === 'pre' && <small className="bk-when">{new Date(g.start).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</small>}
+                    {g.state === 'pre' && <small className="bk-when">{fmtDate(g.start, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</small>}
                   </Focusable>
                 );
               })}

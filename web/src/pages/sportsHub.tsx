@@ -27,6 +27,7 @@ import { useSubtiles } from '../components/useSubtiles';
 import { Later, PlayoffPicture } from '../components/b4Lazy';
 import { logoUrl, teamLogoFor } from '../components/sportsLogo';
 import { fadeSwap } from '../nav/pageFade';
+import { fmtDate } from '../../../shared/date-format';
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const addDays = (n: number) => {
@@ -107,7 +108,7 @@ function SideRow({ s, hide, state, followed }: { s: SportSide; hide: boolean; st
 }
 
 const clockParts = (iso: string) => {
-  const t = new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).split(' ');
+  const t = fmtDate(iso, { hour: 'numeric', minute: '2-digit' }).split(' ');
   return { t: t[0] ?? '', ap: t[1] ?? '' };
 };
 
@@ -200,7 +201,7 @@ export function Detail({ g, league, hide, favs, toggle, onClose }: { g: SportGam
             <span>{stateLabel(g, hide)}</span>
             {g.venue && <span>{g.venue}</span>}
             {g.broadcast && <span>{g.broadcast}</span>}
-            <span>{new Date(g.start).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+            <span>{fmtDate(g.start, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
           </div>
           {g.sides && (
             <div className="sg-vs">

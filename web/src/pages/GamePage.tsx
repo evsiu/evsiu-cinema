@@ -39,6 +39,7 @@ import { useLiveRefresh } from './useLiveRefresh';
 import { ModelsPanel } from './gameModels';
 import { WatchReplay } from './WatchReplay';
 import { fadeSwap } from '../nav/pageFade';
+import { fmtDate } from '../../../shared/date-format';
 
 /**
  * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose
@@ -145,7 +146,7 @@ export function GamePage() {
   };
   const sport = league.sport;
   const cd = g.state === 'pre' ? countdown(g.start, now) : null;
-  const when = new Date(g.start).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const when = fmtDate(g.start, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const side = (s: SportSide, align: 'l' | 'r', c: string) => {
     const on = favs.has(teamKey(lid, s.teamId) ?? '-');
     const win = !hide && s.winner;

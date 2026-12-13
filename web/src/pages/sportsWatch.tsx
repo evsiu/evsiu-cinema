@@ -13,28 +13,43 @@ import { isSportsChannel, isSportsRecording } from '../../../shared/sports';
 import { sportsEventAction } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData, SportsEvent } from '../../../shared/types';
 import '../styles/sports.css';
+import { fmtDate } from '../../../shared/date-format';
 
-const time = (iso: string) => new Date(iso).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+const time = (iso: string) => fmtDate(iso, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
-export function useSportsWatch(guide: LiveChannel[] | undefined, rec: RecordingsData | undefined, events: SportsEvent[] | undefined) {
+type Watch = ReturnType<typeof buildWatch>;
+const watchCache = new WeakMap<LiveChannel[], { rec: RecordingsData | undefined; events: SportsEvent[] | undefined; at: number; w: Watch }>();
+/** the hub and its Watch view read the same answer: built once per guide / recordings / library answer (and at most every 15 s),
+ *  not again on every switch to Watch (it tests every channel and programme: ~0.1 s at a Fire TV's speed, 13 Dec 2026) */
+export function useSportsWatch(guide: LiveChannel[] | undefined, rec: RecordingsData | undefined, events: SportsEvent[] | undefined): Watch {
   return useMemo(() => {
-    const now = Date.now();
-    const chans = (guide ?? []).filter((c) => isSportsChannel(c, now));
-    const group = new Map((guide ?? []).map((c) => [c.id, isSportsChannel(c, now)]));
-    const onNow = chans.map((c) => {
-      const p = c.programs.find((x) => Date.parse(x.start) <= now && Date.parse(x.end) > now);
-      return { c, p, ev: (events ?? []).find((e) => e.status === 'live' && e.channel?.id === c.id) };
-    }).sort((a, b) => Number(!!b.p?.isSports) - Number(!!a.p?.isSports) || Number(!!b.c.favorite) - Number(!!a.c.favorite));
-    const soon = chans
-      .flatMap((c) => c.programs.filter((p) => Date.parse(p.start) > now && Date.parse(p.start) < now + 12 * 3600_000).map((p) => ({ c, p })))
-      .sort((a, b) => Date.parse(a.p.start) - Date.parse(b.p.start))
-      .slice(0, 30);
-    const recordings = (rec?.recordings ?? []).filter((r) => isSportsRecording(r, group.get(r.channelId)));
-    const timers = (rec?.scheduled ?? []).filter((t) => isSportsRecording(t, group.get(t.channelId)));
-    const shown = new Set(onNow.map((x) => x.c.id));
-    const library = (events ?? []).filter((e) => !(e.status === 'live' && e.channel && shown.has(e.channel.id)));
-    return { onNow, soon, recordings, timers, library, empty: !onNow.length && !soon.length && !recordings.length && !timers.length && !(events ?? []).length };
+    if (!guide) return buildWatch(guide, rec, events);
+    const at = Math.floor(Date.now() / 15_000);
+    const hit = watchCache.get(guide);
+    if (hit && hit.rec === rec && hit.events === events && hit.at === at) return hit.w;
+    const w = buildWatch(guide, rec, events);
+    watchCache.set(guide, { rec, events, at, w });
+    return w;
   }, [guide, rec, events]);
+}
+
+function buildWatch(guide: LiveChannel[] | undefined, rec: RecordingsData | undefined, events: SportsEvent[] | undefined) {
+  const now = Date.now();
+  const group = new Map((guide ?? []).map((c) => [c.id, isSportsChannel(c, now)]));
+  const chans = (guide ?? []).filter((c) => group.get(c.id));
+  const onNow = chans.map((c) => {
+    const p = c.programs.find((x) => Date.parse(x.start) <= now && Date.parse(x.end) > now);
+    return { c, p, ev: (events ?? []).find((e) => e.status === 'live' && e.channel?.id === c.id) };
+  }).sort((a, b) => Number(!!b.p?.isSports) - Number(!!a.p?.isSports) || Number(!!b.c.favorite) - Number(!!a.c.favorite));
+  const soon = chans
+    .flatMap((c) => c.programs.filter((p) => Date.parse(p.start) > now && Date.parse(p.start) < now + 12 * 3600_000).map((p) => ({ c, p })))
+    .sort((a, b) => Date.parse(a.p.start) - Date.parse(b.p.start))
+    .slice(0, 30);
+  const recordings = (rec?.recordings ?? []).filter((r) => isSportsRecording(r, group.get(r.channelId)));
+  const timers = (rec?.scheduled ?? []).filter((t) => isSportsRecording(t, group.get(t.channelId)));
+  const shown = new Set(onNow.map((x) => x.c.id));
+  const library = (events ?? []).filter((e) => !(e.status === 'live' && e.channel && shown.has(e.channel.id)));
+  return { onNow, soon, recordings, timers, library, empty: !onNow.length && !soon.length && !recordings.length && !timers.length && !(events ?? []).length };
 }
 
 export function SportsWatch({ guide, rec, events }: { guide?: LiveChannel[]; rec?: RecordingsData; events?: SportsEvent[] }) {

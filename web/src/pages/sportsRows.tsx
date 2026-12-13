@@ -13,6 +13,7 @@ import { liveByLeague } from './sportsLive';
 import { SportReel } from './sportsReel';
 import { moveRow, orderRows } from '../../../shared/league-order';
 import '../styles/sports-rows.css';
+import { fmtDate } from '../../../shared/date-format';
 
 /** the two rows that are not ESPN leagues: they open their own pages */
 const EXTRA = [
@@ -24,7 +25,7 @@ type RowItem = { id: string; short: string; name: string; path: string; note?: s
 const rowOf = (l: League): RowItem => ({ id: l.id, short: l.short, name: l.name, path: `/sports/league/${encodeURIComponent(l.id)}`, reel: l.id });
 const ALL: RowItem[] = [...LEAGUES.map(rowOf), ...EXTRA.map((e) => ({ ...e }))];
 
-const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const clock = (iso: string) => fmtDate(iso, { hour: 'numeric', minute: '2-digit' });
 
 /** `editing` lives on the page: its Reorder switch sits with the page's other tools (pages/misc.tsx) */
 export function LeagueRows({ around, hide, editing, setEditing }: { around: AroundGame[] | undefined; hide: boolean; editing: boolean; setEditing: (on: boolean) => void }) {

@@ -2,6 +2,7 @@
 // in tests/unit/sports-live.test.ts.
 import { channelForBroadcast, teamKey, type SportGame, type SportSide } from './sports';
 import type { LiveChannel } from './types';
+import { fmtDate } from './date-format';
 
 export interface AroundGame { league: string; game: SportGame }
 
@@ -21,11 +22,11 @@ export function countdownLabel(startMs: number, now: number): string {
   const n = new Date(now);
   const day = new Date(s.getFullYear(), s.getMonth(), s.getDate()).getTime();
   const today = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
-  const t = s.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const t = fmtDate(s, { hour: 'numeric', minute: '2-digit' });
   const diff = Math.round((day - today) / 86_400_000);
   if (diff === 0) return `Today ${t}`;
   if (diff === 1) return `Tomorrow ${t}`;
-  return `${s.toLocaleDateString('en-US', { weekday: 'short' })} ${t}`;
+  return `${fmtDate(s, { weekday: 'short' })} ${t}`;
 }
 
 const num = (s?: string) => {

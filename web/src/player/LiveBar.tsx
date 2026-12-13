@@ -8,6 +8,7 @@ import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
 import { Art } from '../components/ui';
 import { Focusable, FocusSection } from '../nav/spatial';
+import { fmtDate } from '../../../shared/date-format';
 
 let lineup: { at: number; p: Promise<LiveChannel[]> } | null = null;
 /** the channel list for zapping (refreshed every 5 min) */
@@ -24,7 +25,7 @@ export function liveLineup(load: () => Promise<LiveChannel[]>): Promise<LiveChan
   return lineup.p;
 }
 
-const hhmm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '');
+const hhmm = (iso?: string) => (iso ? fmtDate(iso, { hour: 'numeric', minute: '2-digit' }) : '');
 
 export function isChannelKey(e: KeyboardEvent): -1 | 1 | 0 {
   if (e.key === 'ChannelUp' || e.keyCode === 427 || e.key === 'PageUp' || e.key === '+') return -1;
