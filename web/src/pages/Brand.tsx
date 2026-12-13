@@ -10,7 +10,7 @@ import type { BrandArt, HomeData, Row, TitleSummary } from '../../../shared/type
 import { useApp } from '../app/context';
 import { BrandFamily, BrandMark, styleOf, useBrandArt } from '../components/Brands';
 import { focusBackdrop } from '../components/PageBackdrop';
-import { SeasonOrnament, SeasonalBackdrop, useCollectionsDate, useSeasonalFilled, useSeasonalOn } from '../components/SeasonalDecor';
+import { SeasonalBackdrop, useCollectionsDate, useSeasonalFilled, useSeasonalOn } from '../components/SeasonalDecor';
 import { SeasonScene } from '../components/SeasonSceneLazy';
 import { FindBand, narrowRows } from '../components/FindBand';
 import { ErrorNote } from '../components/ui';
@@ -122,13 +122,11 @@ function useStageClearance(root: RefObject<HTMLDivElement | null>, key: unknown)
 }
 
 function Stage({ brand, tile, art }: { brand?: BrandDef; tile?: SeasonTile; art: BrandArt | null }) {
-  const decor = useSeasonalOn();
   if (!brand && tile) {
     return (
       <header className="brand-stage season-stage" data-testid="brand-stage">
           <span className="bs-badge">
           <SeasonScene theme={tile.theme} className="bs-scene" />
-          {decor && <SeasonOrnament theme={tile.theme} size={44} />}
           <span className="bs-word brand-lt-jost">{tile.label}</span>
         </span>
         <p className="bs-tag">{tile.kind === 'season' ? `${tile.label} picks — everything for the season` : tile.live ? 'In season now — only while it lasts' : tile.line}</p>

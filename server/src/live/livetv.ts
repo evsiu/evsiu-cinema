@@ -93,11 +93,28 @@ export function mergeDuplicateChannels(channels: BaseItemDto[], byChannel: Map<s
 // a favourite toggled here invalidates it at once.
 export const PROGRAMMES_TTL_MS = 30 * 60_000;
 export const CHANNELS_TTL_MS = 5 * 60_000;
+/** at a half-hour rollover the new window gets this long before the last window's programmes answer instead */
+export const ROLLOVER_WAIT_MS = 1500;
 
 export class LiveTvService {
   /** programme id -> overview, filled as the guide loads (ids are global; bounded) so the lazy endpoint costs no upstream call */
   private overviews = new Map<string, string>();
   private assembled = new Map<string, { channels: unknown; progs: unknown; out: LiveChannel[] }>();
+  /** per user: the newest window's programmes that loaded, and a programme query still running (see guide(): the half-hour rollover) */
+  private progsLast = new Map<string, { start: number; end: number; items: BaseItemDto[] }>();
+  private progsPending = new Map<string, { start: number; end: number; p: Promise<BaseItemDto[]> }>();
+
+  private loadProgs(uid: string, start: number, end: number, load: () => Promise<BaseItemDto[]>): Promise<BaseItemDto[]> {
+    const pend = this.progsPending.get(uid);
+    if (pend && pend.start === start && pend.end === end) return pend.p;
+    const p = load().then((items) => {
+      const l = this.progsLast.get(uid);
+      if (!l || l.start <= start) this.progsLast.set(uid, { start, end, items });
+      return items;
+    }).finally(() => { if (this.progsPending.get(uid)?.p === p) this.progsPending.delete(uid); });
+    this.progsPending.set(uid, { start, end, p });
+    return p;
+  }
 
   constructor(private jf: JellyfinAdapter, private cache: SwrCache, private now: () => number = Date.now, private favs?: { get(user: string): Map<string, string>; set(user: string, key: string, name: string, on: boolean): void }) {}
 
@@ -129,7 +146,7 @@ export class LiveTvService {
     const pgKey = `live:pg:${s.userId}:${start}:${end}`;
     // a new half-hour window: the user's older windows (16 MB of programmes each on the NAS) are dropped, not left to age out of the cache
     if (hours > 0 && !this.cache.peek(pgKey)) this.cache.invalidateWhere((k) => k.startsWith(`live:pg:${s.userId}:`) && !k.startsWith(`live:pg:${s.userId}:${start}:`));
-    const progs = hours <= 0 ? [] : await this.cache.get(pgKey, PROGRAMMES_TTL_MS, async () =>
+    const load = () => this.cache.get(pgKey, PROGRAMMES_TTL_MS, async () =>
       // POST /LiveTv/Programs: hundreds of channel ids would make a GET query string too long
       (await api.getPrograms({
         getProgramsDto: {
@@ -138,6 +155,28 @@ export class LiveTvService {
         },
       })).data.Items ?? [],
     );
+    let progs: BaseItemDto[];
+    if (hours <= 0) progs = [];
+    else {
+      // The half hour moved: the new window's programme query is ~10 s and 16 MB in Jellyfin. The last window's programmes cover this
+      // one (it starts 30 min earlier and runs 36 h), so they answer at once while the new query runs, and a query still running for the
+      // last window is waited on instead of a second one started beside it (13 Dec 2026: right after a restart, at the half hour, a
+      // guide asked during the first build failed with "Live TV unavailable" four times in 20 s).
+      const uid = s.userId;
+      const last = this.progsLast.get(uid);
+      const pend = this.progsPending.get(uid);
+      const older = this.cache.peek(pgKey) ? null
+        : last && last.start < start && last.end >= cut ? Promise.resolve<BaseItemDto[] | null>(last.items)
+          : pend && pend.start < start && pend.end >= cut ? pend.p.catch(() => null) : null;
+      if (!older) progs = await this.loadProgs(uid, start, end, load);
+      else {
+        const before = pend && pend.start < start ? pend.p.catch(() => undefined) : Promise.resolve(undefined);
+        const fresh = before.then(() => this.loadProgs(uid, start, end, load));
+        void fresh.catch(() => undefined);
+        const quick = await Promise.race([fresh.catch(() => null), older.then(() => new Promise<null>((r) => setTimeout(() => r(null), ROLLOVER_WAIT_MS)))]);
+        progs = quick ?? (await older) ?? (await fresh);
+      }
+    }
     // same inputs (the SWR cache hands back the same arrays) -> the same assembled guide, so everything downstream that
     // keys on its identity (the serialised /api/live body, its ETag, its brotli) is reused instead of rebuilt per request
     const memoKey = `${s.userId}:${hours <= 0 ? 0 : `${start}:${cut}`}`;
@@ -149,6 +188,8 @@ export class LiveTvService {
       if (!p.ChannelId) continue;
       if (p.Id && p.Overview) this.overviews.set(p.Id, p.Overview);
       if (p.StartDate && new Date(p.StartDate).getTime() >= cut) continue;
+      // (the last window's list, answering at a rollover, starts 30 min earlier: what ended before this window is left out)
+      if (p.EndDate && new Date(p.EndDate).getTime() < start) continue;
       const list = byChannel.get(p.ChannelId);
       if (list) list.push(programFrom(p));
       else byChannel.set(p.ChannelId, [programFrom(p)]);
@@ -244,10 +285,16 @@ export class LiveTvService {
     try {
       await this.jf.deleteItem(id);
     } catch (e) {
-      // nothing to remove through the library (already gone): fall back to the Live TV call
-      await this.jf.liveTv(s.token).deleteRecording({ recordingId: id });
+      // only "not in the library" (404) falls back to the Live TV call; any other failure is reported, never a silent success that
+      // leaves the file on the NAS (12 Dec 2026: recordings "deleted" on 9 Dec were still there)
+      const st = (e as { response?: { status?: number } }).response?.status;
+      if (st !== 404) throw new HttpError(502, `The recording couldn’t be deleted (${(e as Error).message.slice(0, 120)})`);
+      await this.jf.liveTv(s.token).deleteRecording({ recordingId: id }).catch((x: { response?: { status?: number } }) => (x.response?.status === 404 ? undefined : Promise.reject(x)));
     }
     this.invalidate(s);
+    // read it back: a recording that is still listed was not deleted
+    const still = await this.jf.item(s.token, s.userId, id).catch(() => null);
+    if (still?.Id) throw new HttpError(502, 'The recording is still there. Try again.');
   }
 
   private invalidate(s: LiveSession) {

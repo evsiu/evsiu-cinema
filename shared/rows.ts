@@ -197,17 +197,29 @@ export function balanceRows(rows: Row[], max = 2, minLeft = 0.5): Row[] {
 }
 
 /**
- * Smart row order for every page (the same idea as the season shelf: what is personal or in season first, then related things
- * together). Tiers: 0 personal (Up Next, Continue, Recent, My List …), 1 ranked / fresh (Top 10, Trending, New), 2 in season now
- * (ids starting "season"/"holiday"), 3 everything else. Inside the tail, rows of one family (the id up to its first "-", so
- * anime-action sits with anime-fantasy, svc-netflix-* together) stay together, families in the order they first appeared, so a
- * page reads as groups instead of a shuffle. Stable: rows inside a family and within a tier keep their order.
+ * Home's row order (Edison picked it, 12 Dec 2026: "move personal rows up"): what you are watching, the charts, then everything made for
+ * you together (Ready to play, Picked for you, Because you watched, My List, Requested by You), what is in season, what is new, the
+ * genres, the services (a "Popular on" row is built to add titles the genre rows above it do not show), and Coming Soon (the only row of things not out yet) and Leaving Soon last. Before, the client's tiers left
+ * Because you watched and Requested by You under 21 genre and service rows. Rows of one family (the id up to its first "-": every
+ * cat-*, every svc-*) keep their own order; an unknown row goes with the genres, in the order it came. Stable.
  */
-const TIER0 = /^(upnext|continue|recent|nextup|mylist|my-list|requested|because)/;
-const TIER1 = /^(top10|top-10|toptv|trending|new|leaving|hero)/;
-const TIER2 = /^(season|holiday|seasonal)/;
+const ORDER: [RegExp, number][] = [
+  [/^(upnext|continue|recent|nextup)/, 0],
+  [/^(top10|top-10|toptv)/, 1],
+  [/^(trending|hero)/, 2],
+  [/^ready/, 3],
+  [/^picked/, 4],
+  [/^(byw-|because)/, 5],
+  [/^(mylist|my-list)/, 6],
+  [/^(requested|preparing)/, 7],
+  [/^(season|holiday|seasonal)/, 8],
+  [/^new/, 9],
+  [/^svc-/, 12],
+  [/^coming/, 13],
+  [/^leaving/, 14],
+];
 export function organizeRows(rows: Row[]): Row[] {
-  const tier = (r: Row): number => (TIER0.test(r.id) ? 0 : TIER1.test(r.id) ? 1 : TIER2.test(r.id) ? 2 : 3);
+  const tier = (r: Row): number => ORDER.find(([re]) => re.test(r.id))?.[1] ?? 10;
   const fam = (r: Row): string => r.id.split('-')[0]!;
   const firstSeen = new Map<string, number>();
   rows.forEach((r, i) => { const k = `${tier(r)}:${fam(r)}`; if (!firstSeen.has(k)) firstSeen.set(k, i); });
@@ -216,8 +228,7 @@ export function organizeRows(rows: Row[]): Row[] {
     .sort((a, b) => {
       const ta = tier(a.r), tb = tier(b.r);
       if (ta !== tb) return ta - tb;
-      if (ta < 3) return a.i - b.i;
-      return (firstSeen.get(`3:${fam(a.r)}`)! - firstSeen.get(`3:${fam(b.r)}`)!) || a.i - b.i;
+      return (firstSeen.get(`${ta}:${fam(a.r)}`)! - firstSeen.get(`${tb}:${fam(b.r)}`)!) || a.i - b.i;
     })
     .map((x) => x.r);
 }

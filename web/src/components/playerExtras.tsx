@@ -7,6 +7,7 @@ import { useApp, useData } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { isNum, num } from './athlete';
 import '../styles/sports-b4.css';
+import { fadeSwap } from '../nav/pageFade';
 
 const fmtDate = (iso: string) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : iso; };
 const NON_STAT = /^(gp|gs|min|g|games|season|yr|year)$/i;
@@ -118,7 +119,7 @@ export function SeasonLog({ league, id, fallback }: { league: string; id: string
       <div className="b4-glog-ctl">
         {data.seasons.length > 1 && (
           <FocusSection focusKey="PP-glog-seasons" className="gp-tabs tm-groups" row>
-            {data.seasons.slice(0, 6).map((s) => <Focusable key={s} className={`chip sm b4-yr${s === data.season ? ' on' : ''}`} selected={s === data.season} onEnter={() => { setSeason(s); setTy(0); setCi(undefined); }} testId={`glog-season-${s}`}>{s}</Focusable>)}
+            {data.seasons.slice(0, 6).map((s) => <Focusable key={s} className={`chip sm b4-yr${s === data.season ? ' on' : ''}`} selected={s === data.season} onEnter={() => fadeSwap(() => { setSeason(s); setTy(0); setCi(undefined); })} testId={`glog-season-${s}`}>{s}</Focusable>)}
           </FocusSection>
         )}
         {types.length > 1 && (

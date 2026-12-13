@@ -29,6 +29,7 @@ import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import '../styles/sports-b17.css';
 import LiveDock from '../components/LiveDock';
+import { fadeSwap } from '../nav/pageFade';
 
 const SUMMER = ['Athletics', 'Swimming', 'Gymnastics', 'Basketball', 'Football', 'Tennis', 'Cycling', 'Rowing', 'Boxing', 'Judo', 'Volleyball', 'Surfing', 'Skateboarding', 'Sailing', 'Fencing', 'Diving', 'Archery', 'Weightlifting', 'Rugby sevens', 'Flag football', 'Cricket', 'Lacrosse', 'Squash', 'Baseball & softball'];
 const WINTER = ['Alpine skiing', 'Biathlon', 'Bobsled', 'Curling', 'Figure skating', 'Freestyle skiing', 'Ice hockey', 'Luge', 'Short track', 'Ski jumping', 'Snowboard', 'Speed skating'];
@@ -203,7 +204,7 @@ export function OlympicsPage() {
           <h2 className="lg-h">On the programme <small>{showKind === 'winter' ? `${WINTER.length} sports` : `${SUMMER.length} sports`}</small></h2>
           <FocusSection focusKey="OLY-kind" className="oly-seg" row>
             {(['summer', 'winter'] as const).map((k) => (
-              <Focusable key={k} className={`chip${showKind === k ? ' on' : ''}`} onEnter={() => setKind(k)} testId={`oly-kind-${k}`} selected={showKind === k}>{k === 'summer' ? 'Summer sports' : 'Winter sports'}</Focusable>
+              <Focusable key={k} className={`chip${showKind === k ? ' on' : ''}`} onEnter={() => fadeSwap(() => setKind(k))} testId={`oly-kind-${k}`} selected={showKind === k}>{k === 'summer' ? 'Summer sports' : 'Winter sports'}</Focusable>
             ))}
           </FocusSection>
           <div className="oly-tags" data-testid="oly-tags">{(showKind === 'winter' ? WINTER : SUMMER).map((s) => <span key={s}>{s}</span>)}</div>

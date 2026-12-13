@@ -14,7 +14,7 @@ import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { useSubtiles } from './useSubtiles';
 import { Art, sizedUrl } from './art';
-import { SeasonOrnament, useCollectionsDate, useSeasonalFilledWait, useSeasonalOn } from './SeasonalDecor';
+import { useCollectionsDate, useSeasonalFilledWait } from './SeasonalDecor';
 import { SeasonScene } from './SeasonSceneLazy';
 import { BrandScene } from './BrandSceneLazy';
 import { fitLabel } from './seasonFit';
@@ -129,7 +129,6 @@ export const styleOf = (b: BrandDef) => ({ ['--b-accent' as string]: b.look.acce
 
 function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string }) {
   const nav = useNavigate();
-  const decor = useSeasonalOn();
   const hold = useSubtiles('season', { key: tile.key, label: tile.label }, tile.label);
   const fit = fitLabel(tile.label); // font-size as a share of the tile's width, by the name's length and words (seasonal-tiles.css multiplies it by the tile width)
   const soon = tile.live ? '' : tile.inDays === 1 ? 'Tomorrow' : tile.inDays ? `In ${tile.inDays} days` : 'Soon';
@@ -153,7 +152,6 @@ function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string
       testId={tile.key === 'season' ? 'brand-tile-season' : `brand-tile-${tile.key}`}
     >
       <SeasonScene theme={tile.theme} className="bt-photo" onReady={readTone} />
-      {decor && <SeasonOrnament theme={tile.theme} size={22} className="bt-orn" />}
       <span className="bt-text">
         <span className="bt-title" data-lines={fit.lines}>{tile.label}</span>
         {tile.live && <span className="bt-sub visually-hidden" data-testid="season-line">{tile.line}</span>}

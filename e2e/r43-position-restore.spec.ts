@@ -338,6 +338,8 @@ test('settings: a lower setting focused (page scrolled), leave and come back wit
 test('a forward navigation to a new page starts fresh (top of the page, its own initial focus)', async ({ page }) => {
   await signIn(page);
   await page.waitForTimeout(800);
+  await page.getByTestId('row-mylist').scrollIntoViewIfNeeded(); // My List sits below the charts (row order, 12 Dec 2026): mount it first
+  await expect(page.locator('[data-fk="ROW-mylist-0"]')).toHaveCount(1);
   await focusTo(page, 'ROW-mylist-0'); // Home opens on Up Next, whose tiles play; My List tiles open the title page
   await press(page, 'ArrowRight', 1, 80);
   await page.waitForTimeout(600);

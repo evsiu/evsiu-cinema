@@ -9,7 +9,7 @@ export interface StreamMeasure { ok: boolean; kbps: number; ratio: number; hevc:
 
 const abs = (rel: string, base: string) => new URL(rel, base).toString();
 
-interface Variant { url: string; bw: number; hevc: boolean; height: number }
+interface Variant { url: string; bw: number; hevc: boolean; height: number; /** FRAME-RATE, 0 when the master does not say */ fps: number }
 export function parseMaster(text: string, base: string): Variant[] {
   const out: Variant[] = [];
   const lines = text.split(/\r?\n/);
@@ -21,9 +21,55 @@ export function parseMaster(text: string, base: string): Variant[] {
     const bw = Number(/BANDWIDTH=(\d+)/.exec(l)?.[1] ?? 0);
     const codecs = /CODECS="([^"]*)"/.exec(l)?.[1] ?? '';
     const height = Number(/RESOLUTION=\d+x(\d+)/.exec(l)?.[1] ?? 0);
-    out.push({ url: abs(next, base), bw, hevc: /hvc1|hev1|dvh1/i.test(codecs), height });
+    const fps = Number(/FRAME-RATE=([\d.]+)/.exec(l)?.[1] ?? 0);
+    out.push({ url: abs(next, base), bw, hevc: /hvc1|hev1|dvh1/i.test(codecs), height, fps });
   }
   return out;
+}
+
+/**
+ * Rungs a player should never pick: a SMALLER picture that claims as much bandwidth as (or more than) a taller rung of the same codec, at no
+ * higher frame rate. Some FAST masters carry one (Love Pets, 12 Dec 2026: 480p at 11.5 Mbit/s beside 1080p at 4.7); hls.js, ExoPlayer and
+ * the start-rendition pick all rank by bandwidth, so that 480p rung became the "best" one and a full screen played 480p. A taller rung's
+ * higher frame rate keeps the smaller one (720p60 beside 1080p30 is a real choice). Indexes into `vs`.
+ */
+export function dominatedRungs(vs: Pick<Variant, 'bw' | 'hevc' | 'height' | 'fps'>[]): Set<number> {
+  const out = new Set<number>();
+  vs.forEach((a, i) => {
+    if (!(a.height > 0) || !(a.bw > 0)) return;
+    if (vs.some((b, j) => j !== i && b.height > a.height && b.hevc === a.hevc && b.bw > 0 && b.bw <= a.bw && (b.fps || 0) >= (a.fps || 0))) out.add(i);
+  });
+  return out;
+}
+
+/** a master's renditions without the dominated ones (dominatedRungs); a media playlist, or a master where nothing is dominated, comes back as is */
+export function usableVariants(text: string, base: string): Variant[] {
+  const vs = parseMaster(text, base);
+  const bad = dominatedRungs(vs);
+  return bad.size ? vs.filter((_, i) => !bad.has(i)) : vs;
+}
+
+/** the master playlist text without its dominated renditions (the STREAM-INF line and its URI); anything else comes back untouched */
+export function pruneDominated(text: string, base: string): string {
+  if (!text.includes('#EXT-X-STREAM-INF')) return text;
+  const bad = dominatedRungs(parseMaster(text, base));
+  if (!bad.size) return text;
+  const lines = text.split(/\r?\n/);
+  const out: string[] = [];
+  let n = -1;
+  for (let k = 0; k < lines.length; k++) {
+    const l = lines[k]!;
+    if (l.startsWith('#EXT-X-STREAM-INF')) {
+      const uriIdx = lines.findIndex((x, j) => j > k && x && !x.startsWith('#'));
+      if (uriIdx < 0) { out.push(l); continue; }
+      n++;
+      if (!bad.has(n)) out.push(...lines.slice(k, uriIdx + 1));
+      k = uriIdx;
+      continue;
+    }
+    out.push(l);
+  }
+  return out.join('\n');
 }
 
 function parseMedia(text: string, base: string): { segs: { url: string; dur: number }[]; ended: boolean } {
@@ -68,7 +114,7 @@ export async function measureStream(url: string, f: Fetch = fetch, now: () => nu
     let height = 0;
     let surround = false;
     if (text.includes('#EXT-X-STREAM-INF')) {
-      const vs = parseMaster(text, base).filter((v) => v.bw > 0).sort((a, b) => b.bw - a.bw);
+      const vs = usableVariants(text, base).filter((v) => v.bw > 0).sort((a, b) => b.bw - a.bw);
       // the picture we would really play: the best H.264 rendition up to 25 Mbps (live always plays H.264), else the best of any codec
       const v = vs.find((x) => !x.hevc && x.bw <= 25_000_000) ?? vs.find((x) => x.bw <= 25_000_000) ?? vs[vs.length - 1];
       surround = hasSurround(text);

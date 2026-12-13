@@ -53,15 +53,18 @@ export interface SeekWatchHls {
  */
 export function watchSeekLoads(h: SeekWatchHls, events: { FRAG_LOADING: string }, v: HTMLVideoElement, afterMs = 2500, onKick?: (t: number) => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let asked = false;
+  // when the last main piece was asked for. hls.js hears 'seeking' first (its listener was added at attachMedia) and may ask
+  // for the new spot's piece in that same task, before ours runs: a piece asked for just before our 'seeking' counts too
+  // (12 Dec live: the watchdog cut a jump's first piece in flight after 2.5 s and asked for it again)
+  let mainAt = -Infinity;
   const onFrag = (_e: string, d: { frag?: { type?: string } }) => {
-    if (d.frag?.type === 'main') asked = true;
+    if (d.frag?.type === 'main') mainAt = performance.now();
   };
   const onSeeking = () => {
-    asked = false;
+    const seekAt = performance.now();
     clearTimeout(timer);
     timer = setTimeout(() => {
-      if (asked || v.readyState >= 3) return;
+      if (mainAt >= seekAt - 50 || v.readyState >= 3) return;
       const sc = h.streamController;
       if (typeof sc?.startLoad !== 'function') return;
       onKick?.(v.currentTime);

@@ -6,7 +6,6 @@ import type { QualityPath, SourceInfo } from './quality/path';
 import type { LineProfile } from './quality/smartstart';
 import type { PrewarmReason, PrewarmResult } from './prewarm';
 import type { IndexEntry } from './search/local-index';
-import type { Galaxy, GalaxyNode } from './galaxy/types';
 
 export type TitleKind = 'movie' | 'show';
 export interface RemoteDevice {
@@ -573,8 +572,11 @@ export interface ManageItem {
   /** stable selection id: "<arr>:<kind>:<arrId>" */
   id: string;
   titleId?: string;
-  kind: 'movie' | 'series';
+  /** 'replay': a sports replay (Watch replay) stored on the NAS */
+  kind: 'movie' | 'series' | 'replay';
   title: string;
+  /** replays: the league it belongs to */
+  league?: string;
   app: string;
   sizeBytes: number;
   files: number;
@@ -613,7 +615,7 @@ export interface ManageView {
 /** POST /api/admin/manage/delete (preview first: dryRun or no confirm token) */
 export interface ManageDeleteView {
   dryRun: boolean;
-  items: { id: string; title: string; kind: 'movie' | 'series'; sizeBytes: number; files: number }[];
+  items: { id: string; title: string; kind: 'movie' | 'series' | 'replay'; sizeBytes: number; files: number }[];
   skipped: { title: string; why: string }[];
   totalBytes: number;
   recycle: ManageView['recycle'];
@@ -837,6 +839,42 @@ export interface AppStats {
   you: { movies: number; episodes: number; hours: number };
 }
 
+/** why a title can't be got (Settings > Can't get, server/src/catalog/gaps.ts) */
+export type CantGetCause = 'indexer' | 'provider' | 'lq-only';
+
+export interface CantGetEntry {
+  key: string;
+  kind: 'movie' | 'show' | 'episode';
+  title: string;
+  year?: number;
+  tmdbId?: number;
+  /** a person tried it, or the Stats sample asked about it */
+  origin: 'tried' | 'sampled';
+  /** indexer: no indexer we use lists it · provider: listed, every good copy taken down · lq-only: only low-quality groups have it ·
+   * checking: not classified yet · available: a re-check found a usable copy */
+  status: CantGetCause | 'checking' | 'available';
+  detail?: string;
+  since: string;
+  checkedAt?: string;
+  availableAt?: string;
+  /** a public Usenet search engine's answer (indexer gaps): posts of this title and how many are complete there */
+  elsewhere?: { posts: number; complete: number; source: string; sample?: string };
+}
+
+/** GET /api/cant-get */
+export interface CantGet {
+  at: string;
+  counts: { indexer: number; provider: number; lqOnly: number; checking: number; availableNow: number };
+  /** indexer gaps with a complete post on a public Usenet search engine (an indexer would fill these) */
+  postedElsewhere: number;
+  recommendation: { pick: 'indexer' | 'provider' | 'none'; text: string };
+  /** what the list was checked against: enabled indexers and Usenet provider(s) */
+  sources: { indexers: string[]; providers: string[] } | null;
+  /** the last time an indexer or provider was added / changed (every entry was re-checked after it) */
+  sourcesChangedAt?: string;
+  entries: CantGetEntry[];
+}
+
 /** GET /api/diag/catalog-coverage (admin): what each rail returned, what was eligible and why items were dropped */
 export interface CatalogCoverage {
   at: string;
@@ -927,6 +965,8 @@ export interface LiveChannel {
   hd?: boolean;
   /** a category (News, Sports, Movies …): from the iptv-org playlist's group, when the channel comes from it */
   group?: string;
+  /** a re-stream of a paid channel that plays only through a VPN: 'on' = the VPN is up, 'off' = none, so it won't play (Settings › Setup) */
+  vpn?: 'on' | 'off';
   programs: LiveProgram[];
 }
 
@@ -1349,6 +1389,8 @@ export interface CinemaSource {
   /** Settings › Tiles (admin): what the tile keeper changed on its own, and owner changes it only flags */
   getTiles?(): Promise<import('./catalog/tile-scout').TileState>;
   undoTile?(id: string): Promise<import('./catalog/tile-scout').TileState>;
+  /** Settings > Can't get (null = not available on this server) */
+  getCantGet?(): Promise<CantGet | null>;
   getSports(): Promise<SportsEvent[]>;
   /** Sports hub (round 21): a league's games / race / card on a day (YYYY-MM-DD, default today), its table, its headlines */
   getScoreboard(league: string, date?: string): Promise<Scoreboard>;
@@ -1445,13 +1487,6 @@ export interface CinemaSource {
   readonly streamOrigin?: string;
 
   getMyList(): Promise<TitleSummary[]>;
-  /** My List > Map: your titles as a graph and the picks it points at */
-  /** basis: which of yours the map grows from (default everything) */
-  getTasteMap(basis?: MapBasis): Promise<TasteMapData>;
-  /** the Map's galaxy (every title with 10+ TMDB votes, shared/galaxy); null while it is first being built */
-  getGalaxy(): Promise<Galaxy | null>;
-  /** one galaxy title with its links (the focused dot) */
-  getGalaxyNode(key: number): Promise<GalaxyNode | null>;
   setMyList(title: TitleSummary, on: boolean): Promise<void>;
   rate(title: TitleSummary, rating: Rating | null): Promise<void>;
   removeFromContinue(titleId: string): Promise<void>;
@@ -1603,30 +1638,3 @@ export interface BreakSummaryView {
   autoDisable: { n: number; windowH: number };
 }
 
-/** My List > Map (shared/catalog/taste-map.ts): your titles and the picks they point at, laid out in 3D by the server */
-export interface TasteMapNode {
-  title: TitleSummary;
-  /** seed = one of yours (watched, favourite, My List); pick = recommended */
-  role: 'seed' | 'pick';
-  signal?: 'favourite' | 'finished' | 'watching' | 'list' | 'started';
-  /** 0..1 */
-  score: number;
-  /** position inside the unit sphere */
-  pos: [number, number, number];
-}
-export interface TasteMapEdge {
-  a: number;
-  b: number;
-  /** 0..1 */
-  w: number;
-  /** the real shared fact behind the line ("Same director", "Heist", "Fans also loved") */
-  why: string;
-}
-/** what the Map grows from: everything of yours, only what you watched, or only My List (with favourites) */
-export type MapBasis = 'all' | 'watched' | 'list';
-export interface TasteMapData {
-  nodes: TasteMapNode[];
-  edges: TasteMapEdge[];
-  /** false while the first map of this profile is still being worked out (the client asks again shortly) */
-  ready: boolean;
-}

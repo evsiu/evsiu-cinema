@@ -346,7 +346,7 @@ export class HedgedSearch {
   }
 
   /** ask every usenet indexer, in parallel, by ID; settle at the deadline with what arrived */
-  async search(q: HedgeQuery, consumer: 'user' | 'resolve' | 'canary' = 'user'): Promise<HedgeResult> {
+  async search(q: HedgeQuery, consumer: 'user' | 'resolve' | 'canary' | 'gaps' = 'user'): Promise<HedgeResult> {
     this.counters.searches++;
     const t0 = this.now();
     const all = await this.indexers();

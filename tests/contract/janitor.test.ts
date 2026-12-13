@@ -162,7 +162,8 @@ describe('SIMULATION: Get → import → 95 % watched → idle window → delete
     const n = arrs.calls.length;
     const sn = fakes.calls.length;
     const r = await runApi();
-    expect(r).toMatchObject({ mode: 'dry', done: 0, freedBytes: 0, errors: [], actions: [{ action: 'delete-movie', dry: true }] });
+    // (the fake Seerr's 3-day-old Ashfall request that no fake arr holds is the dead-request sweep's: tests/unit/replay-storage.test.ts)
+    expect({ ...r, actions: r.actions.filter((x) => x.action !== 'clear-request') }).toMatchObject({ mode: 'dry', done: 0, freedBytes: 0, errors: [], actions: [{ action: 'delete-movie', dry: true }] });
     expect(writes(n)).toEqual([]);
     expect(seerrSince(sn).filter((c) => c.method === 'DELETE')).toEqual([]);
     expect(audit('janitor.delete-movie')[0]).toMatchObject({ target: 'tmdb-movie-900033', ok: true, detail: expect.objectContaining({ dryRun: true, reason: 'idle' }) });
@@ -392,7 +393,7 @@ describe('safety', () => {
     expect((await status()).plan).toEqual([expect.objectContaining({ titleId: 'tmdb-movie-900001', reason: 'idle' })]);
     let n = arrs.calls.length;
     const r = await run();
-    expect(r.actions).toEqual([expect.objectContaining({ title: 'The Long Meridian', reason: 'kept: someone is watching it' })]);
+    expect(r.actions.filter((x) => x.action !== 'clear-request')).toEqual([expect.objectContaining({ title: 'The Long Meridian', reason: 'kept: someone is watching it' })]);
     expect(writes(n)).toEqual([]);
     expect(audit('janitor.keep-guard')[0]).toMatchObject({ target: 'tmdb-movie-900001', detail: expect.objectContaining({ ledger: 'playing' }) });
     // the play stops: the next run removes it

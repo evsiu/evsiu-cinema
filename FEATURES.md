@@ -27,7 +27,6 @@ Coverage is counted at the bottom.
 | 1.12 | Movies / Shows / Sports / Live pages | e2e cinema › "other screens render: shows, live guide, sports, settings"; c round4 › "/api/home/movie" | ✔ |
 | 1.13 | Browse with filters (genre, decade, rating, runtime, 4K, language, where, sort) | u rows › "combines kind, genre, decade…"; e2e cinema › "browse with filters" | ✔ |
 | 1.14 | My List from anywhere (owned → Jellyfin favourite, else Seerr watchlist) | c bff › 3 My List tests; e2e cinema › "My List add/remove"; e2e live › Seerr watchlist | ✔ |
-| 1.14b | Map tab (/map): what you watch and keep as a full-screen 3D bubble graph (yours solid, picks as rings, the focused title turns into its poster; a click selects, a second click opens); the titles it points at are your picks (also Home's "Picked for you"). Math chosen by an offline test (co-likes + rare shared keywords/people beat plot embeddings), every line shows its real reason | u taste-map › 8 tests (200 random maps); c bff › "GET /api/mylist/map"; e2e taste-map › tab, full screen, click selects then opens, D-pad, Fire TV frame budget | ✔ |
 | 1.15 | Kids profile: rating limit everywhere, kids rows only | u rows › "kids (PG) profile hides…"; u catalog › "kids: certification ceiling…"; c round4 › kids; e2e cinema › "kids profile hides R-rated titles everywhere" | ✔ |
 | 1.16 | Demo: real Netflix chart titles, generated art; Connect TMDB from the browser | u tmdb › 10 tests; e2e round4 › "Settings → Connect TMDB…" | ✔ |
 
@@ -178,6 +177,7 @@ Coverage is counted at the bottom.
 | 11.9 | Expanded-tile preview survives the scroll that D-pad focus causes, and a resting mouse's synthetic pointermove no longer cancels it | e2e r10-preview › tile test; flow audit | ✔ |
 | 11.10 | People without a photo get a procedural portrait (search, person page, cast) | flow audit screenshots | ◐ visual only |
 | 11.11 | Settings > Stats: movies and shows that can be watched (on the NAS now + on demand, estimated from a stratified random sample of TMDB titles checked against the indexers by English and original title, 100 a day from its own budget slice; the 95 % range is shown until it is within ±10 %), library episodes, and this profile's hours / titles watched; cached, never waits on an indexer | u reach (4), stats-accuracy (7); c zk-search › Settings > Stats; visual check web / TV D-pad / phone | ◐ live estimate fills in over the first days |
+| 11.12 | Settings > Can't get: every title a person tried or the Stats sample asked about that has no usable copy, by cause (not listed by our indexers / every good copy taken down on our provider / only low-quality groups), a public Usenet search (binsearch, free, no account) for whether an unlisted title was posted at all, one line on whether another indexer or a second provider would fill the most; re-checked by search + NZB check (nothing grabbed) every 6 h for a tried title's first week then daily, weekly for samples, and at once when an indexer or provider changes, so entries flip to Available now | u cant-get (12); visual check web / phone | ◐ fills in from searches and the Stats sample |
 
 ## Coverage
 
