@@ -7,7 +7,13 @@ import type { SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvResult } from './
 // TMDB answers a warm connection in ~45 ms but a new one costs a TLS handshake (~150-300 ms from the NAS, measured 10 Dec). Node's default
 // drops an idle connection after 4 s, so most searches paid it: keep a few connections open for a minute between searches.
 // (24, not 8: one search asks for up to ~16 lists at once; with 8 sockets the rest queued behind the slowest, a cold "fargo" waited 750 ms)
-const keepAlive = new Agent({ keepAliveTimeout: 60_000, keepAliveMaxTimeout: 120_000, connections: 24 });
+// (48 since search's own text pages read TMDB too, 13 Dec: a typed word and its spelling twin ask ~40 pages at once)
+const keepAlive = new Agent({ keepAliveTimeout: 60_000, keepAliveMaxTimeout: 120_000, connections: 48 });
+/**
+ * A read TMDB has not answered in this long is asked a second time and the first answer wins (the other is cancelled). TMDB answers in
+ * 140-190 ms even 20 pages at once, but one page in 20-30 took 0.6-1.4 s (NAS, 13 Dec), and a search waits for its slowest page.
+ */
+export const TMDB_HEDGE_MS = 450;
 const tmdbFetch = ((url: string | URL, init?: RequestInit) => ufetch(url, { ...(init as object), dispatcher: keepAlive } as Parameters<typeof ufetch>[1])) as unknown as typeof fetch;
 
 type Raw = Record<string, unknown>;
@@ -27,7 +33,9 @@ export function tmdbToSeerr(r: Raw, media?: 'movie' | 'tv'): SeerrResult | null 
 
 export class TmdbClient {
   private cache = new Map<string, { at: number; v: unknown }>();
-  constructor(private token: string, private base = 'https://api.themoviedb.org/3', private fetchImpl: typeof fetch = tmdbFetch, private ttlMs = 10 * 60_000) {}
+  /** reads under way: the same page asked twice at once (a search and its spelling twin, a list and the saga lookup) goes out once */
+  private inflight = new Map<string, Promise<unknown>>();
+  constructor(private token: string, private base = 'https://api.themoviedb.org/3', private fetchImpl: typeof fetch = tmdbFetch, private ttlMs = 10 * 60_000, private hedgeMs = TMDB_HEDGE_MS) {}
 
   private async get<T>(path: string, q: Record<string, string | number | undefined>): Promise<T> {
     const url = new URL(`${this.base}${path}`);
@@ -35,13 +43,64 @@ export class TmdbClient {
     const key = url.toString();
     const hit = this.ttlMs > 0 ? this.cache.get(key) : undefined;
     if (hit && Date.now() - hit.at < this.ttlMs) return hit.v as T;
-    const res = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
-    if (!res.ok) throw new Error(`TMDB ${path} → ${res.status}`);
-    const v = (await res.json()) as T;
-    if (this.ttlMs <= 0) return v; // the caller keeps its own (clock-aligned) cache
-    this.cache.set(key, { at: Date.now(), v });
-    if (this.cache.size > 800) this.cache.delete(this.cache.keys().next().value as string);
-    return v;
+    const running = this.inflight.get(key);
+    if (running) return running as Promise<T>;
+    const p = this.read<T>(url, path)
+      .then((v) => {
+        if (this.ttlMs > 0) {
+          // (the caller keeps its own clock-aligned cache when ttlMs is 0)
+          this.cache.set(key, { at: Date.now(), v });
+          if (this.cache.size > 2000) this.cache.delete(this.cache.keys().next().value as string);
+        }
+        return v;
+      })
+      .finally(() => this.inflight.delete(key));
+    this.inflight.set(key, p);
+    return p;
+  }
+
+  /** one read, asked again once if the first is slow (see TMDB_HEDGE_MS): whichever answers first, the other is cancelled */
+  private read<T>(url: URL, path: string): Promise<T> {
+    const one = (ctl: AbortController) =>
+      this.fetchImpl(url, { headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/json' }, signal: AbortSignal.any([ctl.signal, AbortSignal.timeout(6000)]) }).then(async (res) => {
+        if (!res.ok) throw new Error(`TMDB ${path} → ${res.status}`);
+        return (await res.json()) as T;
+      });
+    const a = new AbortController();
+    if (!(this.hedgeMs > 0)) return one(a);
+    const b = new AbortController();
+    return new Promise<T>((resolve, reject) => {
+      let left = 1;
+      let done = false;
+      let lastErr: unknown;
+      const settle = (mine: AbortController, other: AbortController) => (p: Promise<T>) =>
+        p.then(
+          (v) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            other.abort();
+            resolve(v);
+          },
+          (e) => {
+            lastErr = e;
+            if (done || mine.signal.aborted) return;
+            // a refusal (4xx) is TMDB's answer, not a slow moment: never asked twice
+            if (--left > 0 && !/→ 4\d\d/.test(String((e as Error)?.message))) return;
+            done = true;
+            clearTimeout(timer);
+            other.abort();
+            reject(lastErr);
+          },
+        );
+      const timer = setTimeout(() => {
+        if (done) return;
+        left++;
+        settle(b, a)(one(b));
+      }, this.hedgeMs);
+      (timer as { unref?: () => void }).unref?.();
+      settle(a, b)(one(a));
+    });
   }
 
   /** an uncached read for the tile keeper's daily scout (catalog/tile-keeper.ts): null on 404 */

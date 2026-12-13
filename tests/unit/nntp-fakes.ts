@@ -84,11 +84,13 @@ export class FakeNntp {
   private server!: net.Server;
   port = 0;
 
-  publish(built: BuiltNzb, killed: (name: string, idx: number) => boolean = () => false, opts: { corrupt?: (name: string, idx: number) => Parameters<typeof yencEncode>[1] | null } = {}): void {
+  publish(built: BuiltNzb, killed: (name: string, idx: number) => boolean = () => false, opts: { corrupt?: (name: string, idx: number) => Parameters<typeof yencEncode>[1] | null; noSignature?: (name: string) => boolean } = {}): void {
     for (const [name, ids] of Object.entries(built.ids)) {
       ids.forEach((id, i) => {
         if (killed(name, i)) return;
-        const data = Buffer.from(`${id}:${'x'.repeat(40)}`);
+        // the first article of an archive volume starts with its signature, as a real upload does (unless the test wants a junk volume)
+        const sig = i === 0 && !opts.noSignature?.(name) ? (/\.rar$/i.test(name) ? Buffer.from([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00]) : /\.7z(\.0*1)?$/i.test(name) ? Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]) : null) : null;
+        const data = sig ? Buffer.concat([sig, Buffer.from(`${id}:${'x'.repeat(40)}`)]) : Buffer.from(`${id}:${'x'.repeat(40)}`);
         const bad = opts.corrupt?.(name, i);
         this.articles.set(id, yencEncode(data, { name, part: i + 1, total: ids.length, begin: 1, ...bad }));
       });
