@@ -54,7 +54,10 @@ case $am in ghcr.io/evsiu/*) [ "$SKIP_APP" = 1 ] || images+=("$am") ;; *) images
 missing=0
 for img in "${images[@]}"; do
   if [ "$DRY_RUN" = 1 ]; then echo "    $img"; continue; fi
-  if docker manifest inspect "$img" >/dev/null 2>&1; then
+  # lscr.io is a redirect service in front of ghcr.io/linuxserver and refuses lookups now and then (13 Dec: a different
+  # 1-4 linuxserver tags "missing" on each run while ghcr.io had them all): ask ghcr.io directly, and try twice
+  look=$img; case $img in lscr.io/linuxserver/*) look=ghcr.io/${img#lscr.io/} ;; esac
+  if docker manifest inspect "$look" >/dev/null 2>&1 || { sleep 3; docker manifest inspect "$look" >/dev/null 2>&1; }; then
     echo "    ok       $img"
   else
     echo "    MISSING  $img   (try the tag with/without a leading v; update .env)"
