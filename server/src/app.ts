@@ -111,8 +111,8 @@ import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-mo
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { streamPiece } from './playback/piecestream';
-/** how long a play's first piece waits for the player's own init to arrive before it takes the buffered path */
-const PIECE_INIT_WAIT_MS = Number(process.env.PIECE_INIT_WAIT_MS ?? 3000);
+/** how long a play's first piece waits for the player's own init (the player cannot show the piece before its init anyway, so the wait costs nothing) before it takes the buffered path */
+const PIECE_INIT_WAIT_MS = Number(process.env.PIECE_INIT_WAIT_MS ?? 15000);
 import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
 import { SubWindows } from './playback/subwindow';
