@@ -132,14 +132,16 @@ test('Live: category rail filters the guide and channels; segmented tabs still s
   await page.goto('/live/channels');
   await expect(page.getByTestId('channel-tiles')).toBeVisible();
   const all = await page.locator('.channel-tile').count();
+  await page.getByTestId('live-groups').click(); // the filters live in one "All channels ▾" menu
   await page.getByTestId('live-group-Kids').click();
   // the filter applies inside the tab cross-fade (nav/pageFade.ts fadeSwap): a frame after the click, not in it
   await expect.poll(() => page.locator('.channel-tile').count()).toBeLessThan(all);
   expect(await page.locator('.channel-tile').count()).toBeGreaterThan(0);
+  await page.getByTestId('live-groups').click();
   await page.getByTestId('live-group-all').click();
   await expect(page.locator('.channel-tile')).toHaveCount(all);
   await page.getByTestId('live-tab-recordings').click();
-  await expect(page.getByTestId('live-group-all')).toHaveCount(0);
+  await expect(page.getByTestId('live-groups')).toHaveCount(0);
 });
 
 test('team page: from the game page and from Standings; schedule, results, follow', async ({ page }) => {
