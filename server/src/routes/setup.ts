@@ -11,6 +11,7 @@ import { HttpError } from '../errors';
 import { cleanValue, hint, SETUP_FIELDS, SETUP_GROUPS } from '../../../shared/setup-fields';
 import { serverValue, setupBootProblem, type SetupStore } from '../setup/store';
 import { runSetupTest } from '../setup/tests';
+import { measureLine, queueStorage, storageView, type StorageDeps } from '../setup/storage';
 
 export const SETUP_API = {
   setup: '/api/admin/setup',
@@ -20,6 +21,8 @@ export const SETUP_API = {
   health: '/api/admin/setup/health',
   updateNow: '/api/admin/setup/update-now',
   githubKey: '/api/admin/setup/github-key',
+  storage: '/api/admin/setup/storage',
+  storageMeasure: '/api/admin/setup/storage/measure',
 } as const;
 
 const RELEASE_REPO = /^[\w.-]+\/[\w.-]+$/.test(process.env.GITHUB_RELEASE_REPO ?? '') ? process.env.GITHUB_RELEASE_REPO! : 'evsiu/evsiu-cinema';
@@ -53,6 +56,8 @@ export interface SetupDeps {
   fetchImpl?: typeof fetch;
   /** restarts the server (the container's restart policy brings it back); undefined = can't here */
   restart?: () => void;
+  /** the disk the caches share (the app's own cache folder sits beside them) */
+  cacheDir?: string;
 }
 
 export interface UpdateStatus {
@@ -296,6 +301,35 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
       run.catch(() => { if (health?.run === run) health = undefined; });
     }
     return health.run;
+  });
+
+  // Storage and speed: the playback storage plan for this machine, its estimates, and Save (handed to the updater)
+  const storage: StorageDeps = {
+    updaterDir: d.updaterDir,
+    cacheDir: d.cacheDir ?? d.updaterDir,
+    canApply: () => readUpdateStatus(d.updaterDir).present,
+    connections: () => Number(d.store.get('USENET_CONNECTIONS') ?? serverValue('USENET_CONNECTIONS') ?? 20) || 20,
+  };
+  app.get(SETUP_API.storage, async (req, reply) => {
+    d.adminSession(req);
+    void reply.header('Cache-Control', 'no-store');
+    return storageView(storage);
+  });
+  app.put<{ Body: { plan?: unknown } }>(SETUP_API.storage, async (req, reply) => {
+    const s = d.adminSession(req);
+    if (!storage.canApply()) throw new HttpError(409, 'This server was set up by hand: change these values in its own settings');
+    const plan = queueStorage(storage, req.body?.plan);
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.storage', target: 'server', ip: d.ip(req), ok: true, detail: { ...plan } });
+    void reply.header('Cache-Control', 'no-store');
+    return storageView(storage);
+  });
+  app.post(SETUP_API.storageMeasure, async (req, reply) => {
+    const s = d.adminSession(req);
+    d.limit('admin', s.userId);
+    const mbps = await measureLine(storage, d.fetchImpl ?? fetch);
+    if (!mbps) throw new HttpError(502, "Couldn't measure the line (no internet?)");
+    void reply.header('Cache-Control', 'no-store');
+    return storageView(storage);
   });
 
   app.post(SETUP_API.restart, async (req) => {

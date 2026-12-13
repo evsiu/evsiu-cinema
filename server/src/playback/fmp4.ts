@@ -339,3 +339,142 @@ export function alignToVideo(edits: TrackEdit[]): Map<number, number> {
   }
   return out;
 }
+
+/**
+ * The same edits as stripAudioSegment / shiftTracks, made while the piece streams through: each `moof` is rewritten as soon as it
+ * and its `mdat` header have arrived, then the `mdat` payload flows on with the dropped tracks' sample bytes skipped. A 4K piece
+ * is 20-60 MB; holding all of it before sending the first byte cost ~0.4 s on the LAN and seconds on a TV over Wi-Fi, while the
+ * player could already have been decoding its first frames (13 Dec, The Odyssey: a jump's piece 49 MB).
+ *
+ * push() takes the next bytes and returns what can go out now; end() says whether the piece ended on a box boundary. Any layout it
+ * does not understand makes push() return null: the caller then stops (before the first output: falls back to the buffered path).
+ * The kept tracks' samples are written in their order in the file, so output = input minus the cut bytes, never reordered.
+ */
+export class FragmentRewriter {
+  private buf: Buffer = Buffer.alloc(0);
+  /** payload bytes of the current mdat still to pass (or skip) */
+  private left = 0;
+  /** where in the current mdat payload we are, and the kept [from, to) ranges of that payload, in order */
+  private at = 0;
+  private keep: [number, number][] | null = null;
+  /** bytes out so far, and the input offset of buf[0] (a traf may give an absolute base-data-offset) */
+  out = 0;
+  private pos = 0;
+  /** moof+mdat pairs rewritten so far (once one is, the layout is known to be understood) */
+  fragments = 0;
+
+  constructor(private readonly opts: { audioIds?: Set<number>; shift?: Map<number, number> }) {}
+
+  push(chunk: Buffer): Buffer[] | null {
+    const outs: Buffer[] = [];
+    this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
+    for (;;) {
+      if (this.left > 0) {
+        if (!this.buf.length) break;
+        const n = Math.min(this.left, this.buf.length);
+        const piece = this.buf.subarray(0, n);
+        if (this.keep) {
+          for (const [a, b] of this.keep) {
+            const s = Math.max(a, this.at);
+            const e = Math.min(b, this.at + n);
+            if (e > s) outs.push(piece.subarray(s - this.at, e - this.at));
+          }
+        } else outs.push(piece);
+        this.at += n;
+        this.left -= n;
+        this.pos += n;
+        this.buf = this.buf.subarray(n);
+        continue;
+      }
+      if (this.buf.length < 8) break;
+      let size = this.buf.readUInt32BE(0);
+      const type = this.buf.toString('latin1', 4, 8);
+      let header = 8;
+      if (size === 1) {
+        if (this.buf.length < 16) break;
+        const big = this.buf.readBigUInt64BE(8);
+        if (big > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+        size = Number(big);
+        header = 16;
+      }
+      if (size === 0 || size < header) return null;
+      if (type === 'mdat') return null; // an mdat without its moof just before it
+      if (type !== 'moof') {
+        if (this.buf.length < size) break;
+        outs.push(this.buf.subarray(0, size));
+        this.pos += size;
+        this.buf = this.buf.subarray(size);
+        continue;
+      }
+      // a moof: wait for it and the header of the mdat after it
+      if (this.buf.length < size + 16) {
+        if (this.buf.length < size + 8) break;
+        if (this.buf.readUInt32BE(size) === 1) break; // 64-bit mdat size still incomplete
+      }
+      const mSize32 = this.buf.readUInt32BE(size);
+      if (this.buf.toString('latin1', size + 4, size + 8) !== 'mdat') return null;
+      const mHeader = mSize32 === 1 ? 16 : 8;
+      const mSize = mSize32 === 1 ? Number(this.buf.readBigUInt64BE(size + 8)) : mSize32;
+      if (mSize < mHeader) return null;
+      const r = this.rewrite(this.buf.subarray(0, size + mHeader), size, mHeader, mSize - mHeader);
+      if (!r) return null;
+      this.fragments++;
+      outs.push(r.head);
+      this.keep = r.keep;
+      this.at = 0;
+      this.left = mSize - mHeader;
+      this.pos += size + mHeader;
+      this.buf = this.buf.subarray(size + mHeader);
+    }
+    for (const o of outs) this.out += o.length;
+    return outs;
+  }
+
+  /** the piece ended where a box ends (anything else: a cut-off download) */
+  end(): boolean {
+    return this.left === 0 && this.buf.length === 0;
+  }
+
+  /** the new moof + mdat header, and which payload ranges stay */
+  private rewrite(b: Buffer, moofSize: number, mdatHeader: number, payload: number): { head: Buffer; keep: [number, number][] | null } | null {
+    const moof: Box = { type: 'moof', start: 0, size: moofSize, headerSize: b.readUInt32BE(0) === 1 ? 16 : 8 };
+    if (moof.headerSize !== 8) return null;
+    let mo = b.subarray(0, moofSize);
+    if (this.opts.shift?.size) {
+      const shifted = shiftTracks(Buffer.from(mo), this.opts.shift);
+      if (!shifted) return null;
+      mo = shifted;
+    }
+    const ids = this.opts.audioIds;
+    const mk = kids(mo, moof);
+    if (!mk) return null;
+    if (!ids?.size) return { head: Buffer.concat([mo, b.subarray(moofSize, moofSize + mdatHeader)]), keep: null };
+    const trafs: Traf[] = [];
+    for (const c of mk.filter((x) => x.type === 'traf')) {
+      const tr = parseTraf(mo, c, this.pos);
+      if (!tr) return null;
+      trafs.push(tr);
+    }
+    const payloadStart = this.pos + moofSize + mdatHeader;
+    for (const tr of trafs) if (tr.dataStart < payloadStart || tr.dataStart + tr.dataLen > payloadStart + payload) return null;
+    const kept = trafs.filter((x) => !ids.has(x.trackId));
+    if (kept.length === trafs.length) return { head: Buffer.concat([mo, b.subarray(moofSize, moofSize + mdatHeader)]), keep: null };
+    // the kept samples, in file order (the output never reorders bytes)
+    const order = [...kept].sort((a, c) => a.dataStart - c.dataStart);
+    for (let i = 1; i < order.length; i++) if (order[i].dataStart < order[i - 1].dataStart + order[i - 1].dataLen) return null;
+    const children = mk.filter((x) => x.type !== 'traf' || kept.some((y) => y.box === x));
+    const parts = children.map((x) => Buffer.from(mo.subarray(x.start, x.start + x.size)));
+    const newMoofSize = 8 + parts.reduce((n, x) => n + x.length, 0);
+    let cursor = newMoofSize + 8;
+    for (const tr of order) {
+      const p = parts[children.indexOf(tr.box)];
+      p.writeInt32BE(cursor, tr.offsetField - tr.box.start);
+      cursor += tr.dataLen;
+    }
+    const dataLen = order.reduce((n, x) => n + x.dataLen, 0);
+    const mdatHead = Buffer.alloc(8);
+    mdatHead.writeUInt32BE(8 + dataLen, 0);
+    mdatHead.write('mdat', 4, 'latin1');
+    return { head: Buffer.concat([wrap('moof', parts), mdatHead]), keep: order.map((x) => [x.dataStart - payloadStart, x.dataStart - payloadStart + x.dataLen]) };
+  }
+}

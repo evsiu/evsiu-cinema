@@ -79,7 +79,8 @@ html.layout-tv .toast { font-size: max(1.4rem, var(--tv-lab)); }
 @media (max-width: 1500px) {
   html.layout-tv .sx2 .s4-ov { grid-template-columns: minmax(0, 1fr); }
   html.layout-tv .sx2 .s4-ov-side { position: static; }
-  html.layout-tv .sx2 .s4-stage-info .s4-kick { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .06em; }
+  /* a long kicker ("National Hockey League · P1 6:11") wraps to a second line rather than ending in an ellipsis (the layout gate forbids cut text) */
+  html.layout-tv .sx2 .s4-stage-info .s4-kick { white-space: normal; overflow: visible; text-overflow: clip; letter-spacing: .06em; }
   html.layout-tv .sx2 .bk-round { flex-basis: 26rem; min-width: 26rem; }
 }
 

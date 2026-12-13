@@ -52,7 +52,8 @@ import { Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } fr
 import { MetalPill } from '../fx/Libs';
 import { prefetchPreview, previewPosition, previewsAllowed, TITLE_DELAY_MS, TrailerPreview, useFocusDwell, usePreviewSound } from '../components/Preview';
 import { VolumeControl } from '../components/Volume';
-import { pageKeys, peekTitle } from '../data/pages';
+import { loadPage, pageKeys, peekPage, peekTitle } from '../data/pages';
+import { isOnNas } from '../../../shared/filters';
 import { usePageState } from '../nav/restore';
 import { fadeSwap, fadeWaiting } from '../nav/pageFade';
 import { useArtShade } from '../components/useArtShade';
@@ -60,6 +61,9 @@ import { useArtShade } from '../components/useArtShade';
 
 const LANG_CODE: Record<string, string> = { english: 'EN', spanish: 'ES', french: 'FR', german: 'DE', italian: 'IT', japanese: 'JA', korean: 'KO', mandarin: 'ZH', chinese: 'ZH', cantonese: 'ZH', portuguese: 'PT', russian: 'RU', hindi: 'HI', arabic: 'AR', dutch: 'NL', swedish: 'SV', danish: 'DA', norwegian: 'NO', finnish: 'FI', polish: 'PL', turkish: 'TR', thai: 'TH', hebrew: 'HE', greek: 'EL', czech: 'CS', ukrainian: 'UK' };
 /** "EN · ES": the spoken languages as two-letter badges (first three) */
+/** the "..." button the title menu opens next to */
+const menuAnchor = () => document.querySelector('[data-testid="title-actions-more"]');
+
 export function langBadge(names?: string[]): string {
   const codes = [...new Set((names ?? []).map((n) => LANG_CODE[n.trim().toLowerCase()] ?? (/^[A-Za-z]{2}$/.test(n.trim()) ? n.trim().toUpperCase() : n.trim().slice(0, 2).toUpperCase())).filter(Boolean))];
   return codes.slice(0, 3).join(' · ');
@@ -70,6 +74,16 @@ export function TitlePage() {
   const kind = (type === 'show' ? 'show' : 'movie') as TitleKind;
   const { source } = useApp();
   const { data, error, reload } = useData(() => getTitleCached(source, kind, id!), [kind, id], pageKeys.title(kind, id!));
+  // "More like this" for a title that can be got (not on the NAS) is TMDB's related lists, 0.3-1.8 s cold (live, 13 Dec 2026): asked
+  // beside the details instead of after them. Not when the card says it is in the library: those details switch to the Jellyfin id and
+  // its own, fast, similar list (library cards carry jf- ids, so a tmdb- link with no card is almost always one that can be got).
+  // TitleView's useData picks the answer up.
+  useEffect(() => {
+    if (!id?.startsWith('tmdb-')) return;
+    const card = peekTitle(kind, id);
+    const key = `more:${kind}:${id}`;
+    if (!(card && isOnNas(card)) && !peekPage(key)) void loadPage(key, () => source.getMoreLikeThis(kind, id)).catch(() => undefined);
+  }, [kind, id, source]);
   // while the title is actually being fetched (requested / preparing — never just On demand), keep the availability
   // mark live: this title only (the rest of the title cache stays), backing off 3 s → 30 s, paused while the page is
   // hidden, stopped on unmount
@@ -486,7 +500,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
               onChange={pvSound.setVolume}
             />
           )}
-          <TitleMenu open={actionsOpen} onClose={() => setActionsOpen(false)} titleId={t.id} audioCodes={langs.audio} subtitleCodes={langs.subtitle} original={t.facts?.originalLang ?? (t.language !== 'xx' ? t.language : undefined)}>
+          <TitleMenu open={actionsOpen} onClose={() => setActionsOpen(false)} anchor={menuAnchor} titleId={t.id} audioCodes={langs.audio} subtitleCodes={langs.subtitle} original={t.facts?.originalLang ?? (t.language !== 'xx' ? t.language : undefined)}>
             {resumable && (
               <Focusable className="tmenu-row" onEnter={() => (setActionsOpen(false), nav(playPath(t, nextEp?.id, { restart: true })))} testId="title-restart">
                 <span>Play from beginning</span>

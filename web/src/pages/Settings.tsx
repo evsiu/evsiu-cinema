@@ -27,6 +27,7 @@ import { ProfileAvatar } from '../components/Avatar';
 import { notificationPath } from '../../../shared/links';
 import { VoiceSettings } from '../voice/VoiceSettings';
 import { StatsSection } from './StatsSection';
+import { TilesSection } from './TilesSection';
 import { CantGetSection } from './CantGetSection';
 import { AdLibrary } from './AdLibrary';
 import { perfLine, perfReset } from '../nav/perfProbe';
@@ -584,6 +585,11 @@ export default function SettingsPage() {
           <FocusSection focusKey="SETTINGS-setup" className="settings-list">
               <SetupRow source={source} onOpen={() => nav('/settings/setup')} />
             </FocusSection>
+          {source.getTiles && (
+            <Disclosure id="tile-changes" label="Tile changes">
+              <TilesSection source={source} />
+            </Disclosure>
+          )}
           <Disclosure id="server-tools" label="Health, catalog and ad-break tools">
             <StackHealth source={source} />
             <CoverageAbout source={source} />

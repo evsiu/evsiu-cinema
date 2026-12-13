@@ -1,7 +1,7 @@
 // Page and tab switches cross-fade (web/src/nav/pageFade.ts): old out while new in, with the new screen captured only once the
 // route has committed and its pictures are in (art/reveal.ts). Where View Transitions don't exist, the change applies at once.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fadeCommitted, fadeLocation, fadePending, fadesBetween, fadeSwap, fadeSupported, PREP_MS, setFadePrepare, subscribePending, WAIT_MS } from '../../web/src/nav/pageFade';
+import { fadeCommitted, fadeLocation, fadePending, fadesBetween, fadeSwap, fadeSupported, PREP_MS, setFadePrepare, SKELETON_WAIT_MS, subscribePending, WAIT_MS } from '../../web/src/nav/pageFade';
 import { HOLD_MS, holdReveal, navigated, revealDone, whenRevealed } from '../../web/src/art/reveal';
 
 type Cb = () => Promise<void> | void;
@@ -204,5 +204,23 @@ describe('a switch whose page is not ready yet (code / first answer still coming
     expect(fadePending()).toBe(null);
     await Promise.resolve();
     expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a page still on its loading placeholders', () => {
+  it('is captured after a short look (SKELETON_WAIT_MS), not the whole budget: the screen is frozen meanwhile', async () => {
+    vi.useFakeTimers();
+    fakeDoc(true);
+    (document as unknown as { querySelector: (s: string) => unknown }).querySelector = (sel: string) => (sel.includes('aria-busy') ? {} : null);
+    let captured = false;
+    fadeLocation('/', '/sports', () => {});
+    await vi.advanceTimersByTimeAsync(0);
+    void done[0]!.then(() => (captured = true));
+    fadeCommitted();
+    await vi.advanceTimersByTimeAsync(SKELETON_WAIT_MS - 20);
+    expect(captured).toBe(false);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(captured).toBe(true);
+    expect(SKELETON_WAIT_MS).toBeLessThan(WAIT_MS);
   });
 });

@@ -110,6 +110,7 @@ export function tmdbCatalogParams(q: DiscoverQuery): Record<string, string | num
   if (q.runtimeGte !== undefined) p['with_runtime.gte'] = q.runtimeGte;
   if (q.runtimeLte !== undefined) p['with_runtime.lte'] = q.runtimeLte;
   if (q.language) p.with_original_language = q.language;
+  if (q.companies?.length) p.with_companies = q.companies.join('|');
   if (q.kind === 'movie') {
     if (q.company !== undefined) p.with_companies = q.company;
     if (q.dateGte) p['primary_release_date.gte'] = q.dateGte;

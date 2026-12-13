@@ -189,6 +189,31 @@ describe('updater.sh: Usenet provider changed on Settings › Setup', () => {
   });
 });
 
+describe('updater.sh: storage plan saved on Settings › Setup', () => {
+  const plan = 'STORAGE_OPENINGS_GB=40\nSTORAGE_RECENT_GB=50\nALTMOUNT_SEGCACHE_GB=90\nALTMOUNT_PIN_GB=40\nVFS_CACHE_MAX_GB=60\nRCLONE_STREAMS=8\nRCLONE_MEM_LIMIT=4g\nGITHUB_TOKEN=nope\nHEADSTORE_GB=20; rm -rf /\n';
+  it('waits while someone is watching', async () => {
+    fake('logs', 'GET /api/stream/abc/seg-1.mp4 200\n');
+    writeFileSync(join(box.status, 'storage.env'), plan);
+    await run('storage');
+    expect(existsSync(join(box.status, 'storage.env'))).toBe(true);
+    expect(calls()).not.toMatch(/setup apply/);
+  });
+  it('nobody watching: writes the plan lines only, brings AltMount in line, restarts the stream services, reports back', async () => {
+    writeFileSync(join(box.status, 'storage.env'), plan);
+    await run('storage');
+    expect(existsSync(join(box.status, 'storage.env'))).toBe(false);
+    expect(envVal('VFS_CACHE_MAX_GB')).toBe('60');
+    expect(envVal('RCLONE_MEM_LIMIT')).toBe('4g');
+    expect(envVal('ALTMOUNT_PIN_GB')).toBe('40');
+    expect(envVal('GITHUB_TOKEN')).not.toBe('nope'); // only the plan's own lines
+    expect(envFile()).not.toContain('rm -rf'); // numbers only
+    expect(calls()).toMatch(/setup apply --only altmount/);
+    expect(calls()).toMatch(/compose restart altmount/);
+    expect(calls()).toMatch(/compose up -d rclone app/);
+    expect(JSON.parse(readFileSync(join(box.status, 'storage-result.json'), 'utf8'))).toMatchObject({ ok: true, detail: 'In use now' });
+  });
+});
+
 describe.skipIf(!hasWget)('updater.sh: Update now', () => {
   it('no key, public copy: builds the release here, keeps the old build to roll back to, moves the services along', async () => {
     fake('pull', 'Error response from daemon: Head "https://ghcr.io/v2/x/manifests/1.1.0": unauthorized');

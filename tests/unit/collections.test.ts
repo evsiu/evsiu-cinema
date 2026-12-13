@@ -1,6 +1,7 @@
 // Collections (shared/catalog/collections.ts + collections-plan.ts): the registry, seasonal windows in
 // America/Phoenix (timezone edges, the New Year wrap), the daily rotation, page-level dedupe, kids safety, and the
 // planner's fail-closed resolution — plus the demo snapshot behind every collection.
+import { entityById } from '../../shared/catalog/owners';
 import { describe, expect, it } from 'vitest';
 import {
   availableCollections, capForPage, COLLECTIONS, sampleDayInWindow, collectionById, GROUPS, hubGroups, inWindow, localDay, parseDateOverride, rotation, seasonalNow, themeNow, validateRegistry,
@@ -192,7 +193,8 @@ describe('planCollection', () => {
     for (const b of BRANDS) for (const id of b.collections) expect(collectionById(id), `${b.id} -> ${id}`).toBeDefined();
   });
   it('houses whose name search fails use verified TMDB company ids (live check 2026-10-31: NEON 90733, not 90333)', () => {
-    const co = (id: string) => collectionById(id)?.source.companies?.[0];
+    // studio rows take their companies from the ownership catalog (shared/catalog/owners.ts)
+    const co = (id: string) => entityById(collectionById(id)!.source.owner!)?.companies?.[0];
     expect(co('neon')).toBe('#90733|NEON|Neon');
     expect(co('disney-animation')).toBe('#6125');
     expect(BRANDS.find((b) => b.id === 'neon')?.tmdb?.id).toBe(90733);

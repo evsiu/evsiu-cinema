@@ -21,7 +21,7 @@ import { SEED_BASIS, weightsFromTimings } from '../../../shared/prepare-progress
 import type { AppNotification, HomeData, Rating, Row, SportsEvent, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
 import { ArrReadError, ArrStatus, arrStatusConfigFromEnv } from '../arr/arrstatus';
 import { hookTokenOk, parseHook } from '../arr/arr-events';
-import { INDEXERS_DOWN_RUNG, LQ_SKIPPED_RUNG, TAKEN_DOWN_RUNG } from '../pipeline/release-prefilter';
+import { COPIES_BROKEN_RUNG, INDEXERS_DOWN_RUNG, LQ_SKIPPED_RUNG, TAKEN_DOWN_RUNG } from '../pipeline/release-prefilter';
 import { parseTmdbEpisode } from '../pipeline/episodeget';
 import type { LiveCatalog, Session } from '../catalog/catalog';
 import type { Config } from '../config';
@@ -356,6 +356,8 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       ? 'Every good copy of this was taken down by the provider. The only others come from release groups known for poor quality, so they were skipped. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
       : nf.rungs?.includes(TAKEN_DOWN_RUNG)
       ? 'Every copy of this was taken down by the provider. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
+      : nf.rungs?.includes(COPIES_BROKEN_RUNG)
+      ? 'The only copies of this on your indexers are damaged and can’t be played. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
       : 'Not found on your indexers right now. It stays on the list and is searched again; tap Notify me to hear when it is ready.';
     return { ...r, availability: { state: 'unavailable', note: message }, event: { step: 'failed', progress: 0, message }, notFound: { since: nf.since, tried: nf.tries, message } };
   };

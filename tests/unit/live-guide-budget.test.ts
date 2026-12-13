@@ -93,3 +93,71 @@ describe('BigMemo', () => {
     expect(m.get('c'.repeat(10))).toBe(3);
   });
 });
+
+// 13 Dec 2026 (live, right after a restart at the half hour): a guide asked while the first programme query was still running started a
+// second one for the new window beside it and failed ("Live TV unavailable", 4x in 20 s). At a rollover the last window answers.
+describe('the half-hour rollover answers from the last window', () => {
+  const slow = () => {
+    let t = Date.parse('2026-10-29T15:29:50Z');
+    const channels = [{ Id: 'c1', Name: 'One', ChannelNumber: '1' }];
+    const mk = (id: string, start: string, end: string) => ({ Id: id, ChannelId: 'c1', Name: id, StartDate: start, EndDate: end });
+    const items = [mk('old', '2026-10-29T14:00:00Z', '2026-10-29T14:45:00Z'), mk('now', '2026-10-29T15:00:00Z', '2026-10-29T16:00:00Z')];
+    const gates: Array<{ go: () => void; fail: () => void }> = [];
+    let active = 0;
+    let maxActive = 0;
+    const getPrograms = vi.fn(() => new Promise((res, rej) => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      gates.push({ go: () => { active--; res({ data: { Items: items } }); }, fail: () => { active--; rej(new Error('boom')); } });
+    }));
+    const getLiveTvChannels = vi.fn(async () => ({ data: { Items: channels } }));
+    const svc = new LiveTvService({ liveTv: () => ({ getPrograms, getLiveTvChannels }) } as never, new SwrCache(() => t), () => t);
+    return { svc, gates, getPrograms, setNow: (x: string) => (t = Date.parse(x)), maxActive: () => maxActive };
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it('a loaded last window answers at once while the new one loads; then the new one is used', async () => {
+    const { svc, gates, getPrograms, setNow } = slow();
+    const first = svc.guide(s, 6);
+    await tick();
+    gates[0]!.go();
+    const a = await first;
+    expect(a[0]!.programs.map((p) => p.id)).toEqual(['old', 'now']);
+    setNow('2026-10-29T15:30:10Z');
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      const next = svc.guide(s, 6);
+      await vi.advanceTimersByTimeAsync(1600);
+      const b = await next;
+      expect(getPrograms).toHaveBeenCalledTimes(2);
+      // the last window's list, minus what ended before this window (14:45 < 15:00)
+      expect(b[0]!.programs.map((p) => p.id)).toEqual(['now']);
+    } finally {
+      vi.useRealTimers();
+    }
+    gates[1]!.go();
+    await tick();
+    const c = await svc.guide(s, 6);
+    expect(getPrograms).toHaveBeenCalledTimes(2);
+    expect(c[0]!.programs.map((p) => p.id)).toEqual(['now']);
+  });
+
+  it('a first query still running is waited on, never a second beside it; a failing new window still answers', async () => {
+    const { svc, gates, getPrograms, setNow, maxActive } = slow();
+    const first = svc.guide(s, 6);
+    await tick();
+    setNow('2026-10-29T15:30:10Z');
+    const second = svc.guide(s, 6);
+    await tick();
+    expect(getPrograms).toHaveBeenCalledTimes(1);
+    gates[0]!.go();
+    await first;
+    await tick();
+    await tick();
+    expect(getPrograms).toHaveBeenCalledTimes(2);
+    gates[1]!.fail();
+    const b = await second;
+    expect(b[0]!.programs.map((p) => p.id)).toEqual(['now']);
+    expect(maxActive()).toBe(1);
+  });
+});

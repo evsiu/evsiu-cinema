@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { Warmer, warmConfigFromEnv } from '../../server/src/playback/warm';
+import { Warmer, fillBudgetBytes, warmConfigFromEnv } from '../../server/src/playback/warm';
 
 const root = mkdtempSync(join(tmpdir(), 'evsiu-win-'));
 const file = join(root, 'Movie.mkv');
@@ -79,5 +79,15 @@ describe('ingest prior', () => {
   it('is capped at 60 Mbps by default (measured cold stream: 48-67), and WARM_PRIOR_CAP_MBPS moves the cap', () => {
     expect(warmConfigFromEnv({}).priorMbps).toBeLessThanOrEqual(60);
     expect(warmConfigFromEnv({ WARM_PRIOR_CAP_MBPS: '25' }).priorMbps).toBeLessThanOrEqual(25);
+  });
+});
+
+describe('whole-title fill budget', () => {
+  it('never takes more than a quarter of the mount cache, so one fill cannot push other titles out (13 Dec: 60 GB cache)', () => {
+    expect(fillBudgetBytes({ VFS_CACHE_MAX_GB: '60' })).toBe(15e9);
+    expect(fillBudgetBytes({ VFS_CACHE_MAX_GB: '200' })).toBe(24e9); // the old 24 GB cap still holds on a big cache
+    expect(fillBudgetBytes({ VFS_CACHE_MAX_GB: '60', WARM_FILL_CACHE_SHARE: '0.5' })).toBe(24e9);
+    expect(fillBudgetBytes({ VFS_CACHE_MAX_GB: '60', WARM_FILL_MAX_GB: '10' })).toBe(10e9);
+    expect(warmConfigFromEnv({ VFS_CACHE_MAX_GB: '60' }).fillMaxBytes).toBe(15e9);
   });
 });

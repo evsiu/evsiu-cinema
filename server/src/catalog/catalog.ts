@@ -5,6 +5,7 @@ import type { TrackEdit } from '../playback/fmp4';
 import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit } from '../../../shared/catalog/related';
 import { candKey, ledgerSeeds, pickSeeds, rankPicks, type TasteSeed } from '../../../shared/catalog/picks';
 import { BRANDS } from '../../../shared/catalog/brands';
+import { rowCountVia, TileKeeper } from './tile-keeper';
 import { dayKey, localDay, seasonalNow } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
 import { createHash, randomBytes } from 'node:crypto';
@@ -78,10 +79,11 @@ import { ArrTruth, type TruthIndex } from '../arr/arrtruth';
 import { isUnreleased, tmdbUnreleased, unreleasedFrom } from '../../../shared/release-gate';
 import { Researcher, queueRowFailed, researchConfigFromEnv } from '../pipeline/research';
 import { Coalescer } from '../pipeline/prepare-gate';
-import { DeadReleaseMemory, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFromEnv, type PrefilterRequest } from '../pipeline/release-prefilter';
+import { COPIES_BROKEN_RUNG, DeadReleaseMemory, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFromEnv, type PrefilterRequest } from '../pipeline/release-prefilter';
 import { GrabFollower, followConfigFromEnv } from '../pipeline/grab-follow';
 import { NotFoundBook, ladderConfigFromEnv } from '../pipeline/search-ladder';
 import { AltMountQueue } from '../pipeline/altmount-queue';
+import { ResumePinner, resumePinConfigFromEnv } from '../playback/resume-pin';
 import { AltMountWatcher, StageMachine, prewarmHead, prewarmPlan, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from '../arr/arr-events';
 import { envNumber } from '../envparse';
 import { ReleaseLedger, ledgerConfigFromEnv } from '../pipeline/release-ledger';
@@ -95,7 +97,7 @@ import { join } from 'node:path';
 import { withMeta } from './profiles';
 import type { PageRow } from '../../../shared/catalog/plan';
 import { ATTRIBUTION, CATEGORIES, serviceById, type ServiceId } from '../../../shared/catalog/services';
-import { SeerrClient, type SeerrMediaInfo, type SeerrPage, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError } from '../upstream/seerr';
+import { SeerrClient, type SeerrMediaInfo, type SeerrPage, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError, type SeerrRequest } from '../upstream/seerr';
 import { StateDb } from '../state';
 import { HttpError } from '../errors';
 import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from '../playback/headstore';
@@ -149,7 +151,7 @@ export interface PlayToken {
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/playback/audiohls.ts); memory only */
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
-  av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts' };
+  av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts'; /** a piece's layout changed half-way while streaming: send this play's pieces buffered */ noStream?: boolean; /** pieces waiting for the player's init to teach the layout */ onLearn?: (() => void)[] };
   /** fast text subtitles (playback/subwindow.ts): the file as the BFF reads it, and each Jellyfin subtitle index's stream inside it ('s:N') */
   subs?: { file: string; map: Record<number, string> };
   /** translated subtitles (playback/subtranslate.ts): the real track they're made from (its window spec inside the file, its external
@@ -478,15 +480,26 @@ export class LiveCatalog {
         // the follow ran out with nothing on its way: say so instead of "Searching" for good, and let the not-found schedule (2 min, 10 min, 1 h,
         // then the takedown watch) keep looking. A record the retry's own search made (indexers down, taken down) is kept; every allowed copy
         // failing in a row is a takedown (11 Dec 2026, Clayface: four copies failed and the title sat in "Searching indexers")
-        onGiveUp: (t, why) => { if (!this.notFound.get(t.key)) this.notFound.note(t.key, why === 'exhausted' ? [TAKEN_DOWN_RUNG] : []); },
+        // A copy that failed after it was grabbed was found, not missing: when nothing else is left the answer says the copies are broken
+        // (13 Dec 2026, The Terror), unless the retry's own search already proved a takedown or every indexer down
+        onGiveUp: (t, why) => {
+          const prev = this.notFound.get(t.key);
+          if (why === 'exhausted') { if (!prev) this.notFound.note(t.key, [TAKEN_DOWN_RUNG]); return; }
+          if (prev?.rungs.some((r) => r === TAKEN_DOWN_RUNG || r === 'indexers-down')) return;
+          this.notFound.note(t.key, [...new Set([...(prev?.rungs ?? []), COPIES_BROKEN_RUNG])]);
+        },
         log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})) });
     }
     {
       const wc = altMountWatchConfigFromEnv();
       // the big parallel head read (Jellyfin's probe reads hundreds of MB) yields to a play in progress: then only the first 48 MB
-      if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), prewarm: (dir, phase) => { const p = prewarmPlan(phase, this.anyStreaming(), process.env); return p ? prewarmHead(dir, p.mb, p.tailMb, p.par).then(() => undefined) : Promise.resolve(); }, fullPrewarmAfterMs: envNumber(process.env.ALTMOUNT_PREWARM_FULL_AFTER_SEC, 20) * 1000, onImported: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.imported', target: i.nzoId, ok: i.ms <= 20_000, detail: { arr: i.arr, ms: i.ms } }); }, onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
+      if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), prewarm: (dir, phase) => { const p = prewarmPlan(phase, this.anyStreaming(), process.env); return p ? prewarmHead(dir, p.mb, p.tailMb, p.par, phase === 'full' ? () => this.anyStreaming() : undefined).then(() => undefined) : Promise.resolve(); }, fullPrewarmAfterMs: envNumber(process.env.ALTMOUNT_PREWARM_FULL_AFTER_SEC, 20) * 1000, onImported: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.imported', target: i.nzoId, ok: i.ms <= 20_000, detail: { arr: i.arr, ms: i.ms } }); }, onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
     }
     this.altQueue = AltMountQueue.fromEnv(process.env, fetchImpl);
+    {
+      const rp = resumePinConfigFromEnv();
+      this.resumePinner = rp ? new ResumePinner(rp, { fetchImpl, localPath: (p) => this.warmer.localPath(p) }) : null;
+    }
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
     this.truth = new ArrTruth({ radarr: cfg.keepTag.radarr, sonarr: cfg.keepTag.sonarr }, fetchImpl, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
     this.truth.onChange = (keys) => this.onTruthChange(keys);
@@ -650,6 +663,8 @@ export class LiveCatalog {
   companions?: Companions;
   /** AltMount's own queue (position + percentage for the Preparing screen; direct clean-up on Cancel). Unset without ALTMOUNT_URL / ALTMOUNT_API_KEY or with ALTMOUNT_QUEUE=off */
   altQueue?: AltMountQueue;
+  private resumePinner: ResumePinner | null = null;
+  private readonly resumePinPlays = new Map<string, { path: string; sizeBytes: number; durationSec: number }>();
   readonly hookCounters = { received: 0, handled: 0, duplicates: 0, ignored: 0, health: 0, attention: 0 };
   private recentHooks = new Map<string, number>();
   /** the newest playback report (any profile): the restart guard keeps our own jobs away from Jellyfin / the mount for 15 min after it */
@@ -659,7 +674,8 @@ export class LiveCatalog {
   /** one Get of one episode per person per 3 s: a prewarm and a Play (or a double click) that arrive together make one Sonarr call, one budget unit, one audit line */
   /** which live channels are off air right now (shared/channel-health.ts): the relay and /api/play report into it, the guide reads it */
   readonly channelHealth = new ChannelHealth();
-  private deadGuide: { ref: LiveChannel[]; version: string; out: LiveChannel[] } | null = null;
+  /** per guide (each length is its own array: Live asks 6 h then 24 h, the keep-warm 36 h): one slot made them evict each other, so every ask rebuilt */
+  private deadGuide = new WeakMap<LiveChannel[], { version: string; out: LiveChannel[] }>();
   /** the channel check's verdicts (server/src/live/channelcheck.ts): channels hidden because they never show a picture */
   liveHidden?: { isHidden(name: string): boolean; count(): number; version: number };
   private readonly episodeGetOnce = new Coalescer<StatusResponse>(3_000);
@@ -1311,19 +1327,24 @@ export class LiveCatalog {
   }
 
   /**
-   * This server's Seerr requests (title → its Seerr media record: requested / processing / available), read once a minute: the badge a title
-   * read straight from TMDB would otherwise lack. Waits at most 800 ms (no badges then; the list itself never waits on it).
+   * Seerr's own state for each title it tracks (requested, being fetched, blocklisted, a declined or failed request): the badge a title read
+   * straight from TMDB would otherwise lack. Every search list reads TMDB itself, so this mirror is all of what Seerr's own search used to
+   * add: its media records in the states a list shows (pending, processing; available / partial matter only before the library index is
+   * read, which mapSeerr always waits for), its blocklist, and its latest requests (a declined or failed request's note). Read once a minute
+   * in the background; a search never waits on a refresh, only on the very first read (at most 800 ms, no badges then).
    */
+  private reqStates: { at: number; map: Map<string, SeerrMediaInfo> } | null = null;
+  private reqLoading: Promise<Map<string, SeerrMediaInfo>> | null = null;
   private requestStates(): Promise<Map<string, SeerrMediaInfo>> {
     const empty = new Map<string, SeerrMediaInfo>();
     if (!this.seerr || !this.sharedTmdb) return Promise.resolve(empty);
-    const seerr = this.seerr;
-    const load = this.cache.get('reqstates:all', 60_000, async () => {
-      const r = await seerr.requests({ take: 200, filter: 'all', sort: 'modified' });
-      const m = new Map<string, SeerrMediaInfo>();
-      for (const q of r.results ?? []) if (q.media?.tmdbId && q.media.mediaType) m.set(`${q.media.mediaType}:${q.media.tmdbId}`, q.media);
-      return m;
-    });
+    const cur = this.reqStates;
+    if (cur && Date.now() - cur.at < 60_000) return Promise.resolve(cur.map);
+    const load = (this.reqLoading ??= readSeerrStates(this.seerr)
+      .then((map) => ((this.reqStates = { at: Date.now(), map }), map))
+      .finally(() => (this.reqLoading = null)));
+    // a stale mirror answers at once while the next read runs
+    if (cur) return (void load.catch(() => undefined), Promise.resolve(cur.map));
     return withTimeout(load.catch(() => empty), 800, empty);
   }
 
@@ -1362,6 +1383,27 @@ export class LiveCatalog {
     return classifySeasonal(defs.map((d) => d.id), res);
   }
 
+  /** tiles change on their own, once a day, only on evidence that holds over several days (catalog/tile-keeper.ts) */
+  private keeper: TileKeeper | null = null;
+  tiles(): TileKeeper {
+    if (!this.keeper) {
+      this.keeper = new TileKeeper({
+        store: this.state,
+        audit: this.state.audit,
+        tmdb: () => this.sharedTmdb,
+        region: this.cfg.catalog.region,
+        rowCount: rowCountVia((id) => this.collections ? this.collections.row(id, { limit: 20 }) : Promise.reject(new Error('no collections'))),
+        services: async () => {
+          if (!this.merged) return null;
+          const m = await this.merged.providers();
+          return new Set((Object.entries(m) as [ServiceId, number[] | undefined][]).filter(([, v]) => v?.length).map(([k]) => k));
+        },
+        companyId: (name) => this.collections?.backend.company?.(name) ?? Promise.resolve(null),
+      });
+    }
+    return this.keeper;
+  }
+
   /** build today's in-season collection rows (adults and each kids ceiling) ahead of the first visit: the season tiles and lanes are then a cache hit */
   async warmSeasonal(ceilings: string[] = []): Promise<number> {
     const svc = this.collections;
@@ -1386,7 +1428,13 @@ export class LiveCatalog {
     const idx = await this.tmdbIndex().catch(() => null);
     // a film the library holds is not "requested" any more, whatever Seerr still says (live, 12 Dec: Casablanca, Clayface and Shoplifters,
     // in Ready to play and partly watched, were still in this row); a show stays while a season of it is still on its way
-    const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5 && !(q.media.mediaType !== 'tv' && idx?.lib(`movie:${q.media.tmdbId}`)));
+    // a film you already played after asking for it arrived: it is in Continue Watching, not on its way (live, 12 Dec after PR 247: 9 of
+    // 13 were films started and then cleared from the library, The Odyssey, Clayface, Casablanca ...); asked again later = requested again
+    const arrived = (q: SeerrRequest): boolean => {
+      const row = this.progress.ledger.get(s.userId, `movie:tmdb:${q.media!.tmdbId}`);
+      return !!row && (row.played || row.positionSec > 0) && row.updatedAt >= (Date.parse(q.createdAt ?? '') || 0);
+    };
+    const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5 && !(q.media.mediaType !== 'tv' && (idx?.lib(`movie:${q.media.tmdbId}`) || arrived(q))));
     const titles = await Promise.all(
       open.map(async (q) => {
         const kind = q.media!.mediaType === 'tv' ? 'tv' : 'movie';
@@ -2265,9 +2313,10 @@ export class LiveCatalog {
       const vpn = this.liveVpn;
       if (!dead.size && !hid?.count() && !vpn) return g;
       const version = `${this.channelHealth.version}:${hid?.version ?? 0}:${vpn?.version ?? 0}:${vpn?.up() ? 1 : 0}`;
-      if (this.deadGuide && this.deadGuide.ref === g && this.deadGuide.version === version) return this.deadGuide.out;
+      const memo = this.deadGuide.get(g);
+      if (memo && memo.version === version) return memo.out;
       const out = markVpnChannels(hideCheckedChannels(markDeadChannels(g, this.channelHealth), hid), vpn);
-      this.deadGuide = { ref: g, version, out };
+      this.deadGuide.set(g, { version, out });
       return out;
     } catch (e) {
       const status = (e as { response?: { status?: number } }).response?.status;
@@ -2791,7 +2840,11 @@ export class LiveCatalog {
         const start = await this.showStartEpisode(s, pid.tmdbId);
         this.showStarts.set(`${s.userId}|${titleId}|now`, { episodeId: start, at: Date.now() });
         await this.getEpisode(s, titleId, start, 'heal');
-      } else await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, is4k: false }, await this.seerrActor(s));
+      } else {
+        await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, is4k: false }, await this.seerrActor(s));
+        // nobody else searches a film the app asked for (MOVIE_SEARCH_OWNER=app), and the "just asked" mark below holds the re-search back
+        this.searchAfterAsk(pid.tmdbId, `tmdb-movie-${pid.tmdbId}|now|`);
+      }
       this.recentAsks.set(key, Date.now());
       this.noteSearchedAsk(key);
       console.warn(`[heal] ${key}: Seerr's record was stale (not on the NAS, not in the arr) — reset and requested again`);
@@ -2826,6 +2879,11 @@ export class LiveCatalog {
     if (!e) return 'unknown';
     const m = (await arrCall<{ tmdbId?: number; monitored?: boolean; hasFile?: boolean }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
     return !m ? 'missing' : m.hasFile ? 'has' : m.monitored === false ? 'unmonitored' : 'wanted';
+  }
+
+  /** after the app asked Seerr for a film outside a Play (a pre-warm, a stale-record heal): run the checked pick, as a Play's request does */
+  private searchAfterAsk(tmdbId: number, noteKey: string): void {
+    if ((process.env.RELEASE_PREFILTER_MOVIES ?? 'on').toLowerCase() !== 'off' || appOwnsMovieSearch()) void this.prefilterMovie(tmdbId, noteKey, false).catch(() => undefined);
   }
 
   /**
@@ -3819,6 +3877,11 @@ export class LiveCatalog {
         void this.heads.consider([...this.headCandidates.values(), { path: src.Path!, sizeBytes: src.Size!, durationSec, avgMbps, container: src.Container ?? undefined, reason: 'playing', itemId, title: item.Name ?? undefined, ...(this.proven?.isProvenPath(src.Path!) ? { proven: true } : {}) }]).catch(() => undefined);
       }
       this.warmOwners.set(info.PlaySessionId, s.id);
+      // where this play stops is pinned in AltMount's segment cache (resume-pin.ts), so a return after the clear-out starts warm
+      if (this.resumePinner && !preview) {
+        this.resumePinPlays.set(info.PlaySessionId, { path: src.Path!, sizeBytes: src.Size!, durationSec: (src.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000 });
+        if (this.resumePinPlays.size > 500) this.resumePinPlays.delete(this.resumePinPlays.keys().next().value as string);
+      }
       warm = { id: info.PlaySessionId, local: (this.warmer.status(info.PlaySessionId)?.state ?? st?.state) === 'local' };
     }
     if (this.proven && src.Path && o.extra !== 'trailer' && !o.download && !isLive && !preview) this.proven.beginPlay({ playSessionId: info.PlaySessionId, userId: s.userId, itemId, jfPath: src.Path });
@@ -4172,6 +4235,7 @@ export class LiveCatalog {
         if (claim !== 'ok') throw Object.assign(new Error(claim), { prewarm: claim });
         // films only from here (shows returned above: never a season request from a pre-warm)
         const tags = this.cfg.prewarmTags.movie;
+        let asked = true;
         try {
           await this.seerr.createRequest({ mediaType: q.kind, mediaId: q.tmdbId, is4k: false, ...(tags.length ? { tags } : {}) }, await this.seerrActor(s));
         } catch (e) {
@@ -4179,7 +4243,12 @@ export class LiveCatalog {
             this.ledger.release(key);
             throw e;
           }
+          // Seerr already holds it: only a film Radarr wants and nobody is fetching gets the checked pick (never one a cancel un-monitored)
+          asked = (await this.radarrMovieState(q.tmdbId).catch(() => 'unknown' as const)) === 'wanted';
         }
+        // Seerr no longer makes Radarr search on add (MOVIE_SEARCH_OWNER=app): without the checked pick a pre-warmed film sat in Radarr as
+        // "wanted" and nothing fetched it (12 Dec 2026, Spider-Man: Brand New Day, asked for 21:14, still nothing when Play was pressed 23:42)
+        if (asked) this.searchAfterAsk(q.tmdbId, `${id}|now|`);
         this.cache.invalidate('seerr:movie:');
         this.cache.invalidate('seerr:tv:');
         this.cache.invalidate('seerrreq:');
@@ -5075,6 +5144,16 @@ export class LiveCatalog {
     const preview = this.previewPlays.has(b.playSessionId);
     if (b.event === 'stop') this.previewPlays.delete(b.playSessionId);
     if (b.event === 'stop') this.keepAlive.drop(b.playSessionId);
+    if (b.event === 'stop') {
+      const rp = this.resumePinPlays.get(b.playSessionId);
+      this.resumePinPlays.delete(b.playSessionId);
+      if (rp && this.resumePinner) {
+        const positionSec = outcome?.position ?? b.positionSec;
+        void this.resumePinner.pin({ ...rp, positionSec }).then((r) => {
+          if (r) this.state.audit.add({ actor: 'system', action: 'cache.resume-pin', target: rp.path, ok: r.pinned > 0, detail: { positionSec: Math.round(positionSec), ...r } });
+        }).catch(() => undefined);
+      }
+    }
     else this.keepAlive.touch(b.playSessionId);
     if (plays) {
       if (b.event === 'stop') {
@@ -5229,4 +5308,43 @@ export function withParam(url: string, key: string, value: string | number): str
 /** a track's language for the title menu: its dialect / variant code when the tag or title names one ('zh-yue'), else the plain 2-letter code */
 function streamLang(x: { Language?: string | null; Title?: string | null; DisplayTitle?: string | null }, kind: 'audio' | 'sub'): string {
   return trackVariant(x.Language, [x.Title, x.DisplayTitle].filter(Boolean).join(' '), kind) ?? lang2(x.Language ?? undefined);
+}
+
+/** Seerr's state per title ("movie:603" -> its media record with its requests), read in full: every pending / processing record, the
+ *  blocklist and the latest 200 requests (Seerr pages; at most 10 pages of each, a page is 100 records) */
+export async function readSeerrStates(seerr: Pick<SeerrClient, 'media' | 'requests' | 'blocklist'>): Promise<Map<string, SeerrMediaInfo>> {
+  const m = new Map<string, SeerrMediaInfo>();
+  const key = (x: { mediaType?: string; tmdbId?: number }) => (x.tmdbId && x.mediaType ? `${x.mediaType}:${x.tmdbId}` : null);
+  const all = async <T,>(read: (skip: number) => Promise<{ pageInfo?: { pages?: number }; results: T[] }>): Promise<T[]> => {
+    const out: T[] = [];
+    for (let pg = 0; pg < 10; pg++) {
+      const r = await read(pg * 100);
+      out.push(...(r.results ?? []));
+      if ((r.results ?? []).length < 100 || (r.pageInfo?.pages ?? 0) <= pg + 1) break;
+    }
+    return out;
+  };
+  const [reqs, pending, processing, blocked] = await Promise.all([
+    seerr.requests({ take: 200, filter: 'all', sort: 'modified' }).then((r) => r.results ?? []),
+    all((skip) => seerr.media({ take: 100, skip, filter: 'pending', sort: 'modified' })),
+    all((skip) => seerr.media({ take: 100, skip, filter: 'processing', sort: 'modified' })),
+    // an older Seerr without a blocklist simply has none
+    all((skip) => seerr.blocklist({ take: 100, skip })).catch(() => [] as { tmdbId?: number; mediaType?: 'movie' | 'tv' }[]),
+  ]);
+  for (const q of reqs) {
+    const k = q.media ? key(q.media) : null;
+    if (!k || !q.media) continue;
+    const had = m.get(k) ?? { ...q.media, requests: [] };
+    had.requests = [...(had.requests ?? []), { status: q.status, createdAt: q.createdAt }];
+    m.set(k, had);
+  }
+  for (const x of [...pending, ...processing]) {
+    const k = key(x);
+    if (k) m.set(k, { ...(m.get(k) ?? {}), ...x, requests: m.get(k)?.requests ?? x.requests ?? [] });
+  }
+  for (const b of blocked) {
+    const k = key(b);
+    if (k) m.set(k, { ...(m.get(k) ?? { tmdbId: b.tmdbId, mediaType: b.mediaType }), status: 6 });
+  }
+  return m;
 }

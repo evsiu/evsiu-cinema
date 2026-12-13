@@ -14,7 +14,7 @@ import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
-import type { BrowseFilters, Rating, SearchQuery, TitleKind } from '../../shared/types';
+import type { BrowseFilters, LiveChannel, Rating, SearchQuery, TitleKind } from '../../shared/types';
 import { Companions, companionConfigFromEnv } from './pipeline/companions';
 import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalog/catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security/security';
@@ -79,6 +79,7 @@ import { HedgedSearch, hedgeConfigFromEnv, type Hit } from './pipeline/hedged-se
 import type { PrefilterRequest } from './pipeline/release-prefilter';
 import { GapBook, binsearchLookup, type GapRecord, type ProbeAnswer } from './catalog/gaps';
 import { hookTokenOk } from './arr/arr-events';
+import { forwardSab, sabProxyConfigFromEnv } from './pipeline/sab-proxy';
 import { LocalNzb, localNzbConfigFromEnv, safeReleaseName } from './pipeline/local-nzb';
 import { ResolveAhead, resolveConfigFromEnv } from './pipeline/resolve-ahead';
 import { ReleaseRanker, rankConfigFromEnv, hardcodedSubs } from './pipeline/release-rank';
@@ -110,6 +111,9 @@ import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
+import { streamPiece } from './playback/piecestream';
+/** how long a play's first piece waits for the player's own init (the player cannot show the piece before its init anyway, so the wait costs nothing) before it takes the buffered path */
+const PIECE_INIT_WAIT_MS = Number(process.env.PIECE_INIT_WAIT_MS ?? 15000);
 import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
 import { SubWindows } from './playback/subwindow';
@@ -118,6 +122,9 @@ import { envNum } from './speed';
 import { traced } from './trace';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './security/hardening';
 import { buildReport, serverBuild } from './buildinfo';
+
+/** per app: compress an API body now into the ETag-keyed cache that the onSend hook answers from */
+const precompress = new WeakMap<FastifyInstance, (body: string) => void>();
 
 /** a route's own step timings (search), added to Server-Timing after app;dur */
 const steps = new WeakMap<object, string>();
@@ -424,11 +431,14 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   // round 9: the compressed body is cached by ETag, so a snapshot served to many requests is compressed once
   const packed = new CompressedCache(cfg.mode === 'live' ? 64 : 0);
   const tagOf = new BigMemo<string>();
+  const etagOf = (payload: string) => tagOf.get(payload) ?? tagOf.set(payload, `W/"${createHash('sha1').update(payload).digest('base64url').slice(0, 27)}"`);
+  // (the Live keep-warm compresses a rebuilt guide ahead of its first request: same ETag, same cache entries as the hook below)
+  precompress.set(app, (body) => { const tag = etagOf(body); for (const enc of ['br', 'gzip'] as const) packed.get(tag, enc, body); });
   app.addHook('onSend', async (req, reply, payload) => {
     if (req.method !== 'GET' || typeof payload !== 'string' || !req.url.startsWith('/api/') || reply.statusCode !== 200) return payload;
     // a route that said no-store (Settings > Setup) is neither tagged nor kept in the compressed cache
     if (String(reply.getHeader('cache-control') ?? '').includes('no-store')) return payload;
-    const tag = tagOf.get(payload) ?? tagOf.set(payload, `W/"${createHash('sha1').update(payload).digest('base64url').slice(0, 27)}"`);
+    const tag = etagOf(payload);
     reply.header('ETag', tag).header('Cache-Control', 'private, no-cache');
     if (req.headers['if-none-match'] === tag) {
       reply.code(304);
@@ -511,7 +521,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // per-profile (else per-IP) budget for every API call
   app.addHook('onRequest', async (req, reply) => {
     // (media: stream proxy and preview clips — a <video> makes many Range requests per play)
-    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/avatar-art/') || req.url.startsWith('/api/stream/') || req.url.startsWith('/api/livehls/') || /^\/api\/preview\/[^/]+\/[^/?]+(\?|$)/.test(req.url)) return;
+    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/hooks/sab/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/avatar-art/') || req.url.startsWith('/api/stream/') || req.url.startsWith('/api/livehls/') || /^\/api\/preview\/[^/]+\/[^/?]+(\?|$)/.test(req.url)) return;
     const sid = req.headers[SESSION_HEADER] as string | undefined;
     const who = (sid && catalog.sessions.get(sid)?.userId) || `ip:${ip(req)}`;
     const wait = limiter.take('api', who) || (req.method === 'POST' && req.url.startsWith(API.request) ? limiter.take('request', who) : 0) || (req.method === 'POST' && req.url.startsWith(API.prewarm) ? limiter.take('prewarm', who) : 0) || (req.method === 'POST' && req.url.startsWith('/api/play/') ? limiter.take('play', who) : 0);
@@ -668,7 +678,30 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   app.get(API.genres, async (req) => (session(req), catalog.genres()));
   registerCollectionRoutes(app, catalog, session);
-  registerBrandRoutes(app, catalog.logos, join(cfg.cacheDir, 'brand-art'));
+  registerBrandRoutes(app, catalog.logos, join(cfg.cacheDir, 'brand-art'), catalog.seerr ? catalog.tiles() : undefined);
+  // tiles that change on their own (catalog/tile-keeper.ts): a daily check; Settings › Tiles lists what changed and can undo it
+  if (catalog.seerr) {
+    const keeper = catalog.tiles();
+    if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => keeper.start());
+    app.addHook('onClose', async () => keeper.stop());
+  }
+  const tilesAdmin = (req: Parameters<typeof session>[0]) => {
+    if (!session(req).profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    if (!catalog.seerr) throw new HttpError(503, 'Catalog not configured', undefined, 'unavailable');
+    return catalog.tiles();
+  };
+  app.get('/api/admin/tiles', async (req) => tilesAdmin(req).state());
+  app.post<{ Body: { id?: string } }>('/api/admin/tiles/undo', { bodyLimit: 1024 }, async (req) => {
+    const k = tilesAdmin(req);
+    const id = typeof req.body?.id === 'string' ? req.body.id.slice(0, 64) : '';
+    if (!k.undo(id)) throw new HttpError(404, 'Nothing to undo for that tile', undefined, 'not-found');
+    return k.state();
+  });
+  app.post('/api/admin/tiles/check', async (req) => {
+    const k = tilesAdmin(req);
+    await k.check();
+    return k.state();
+  });
   app.get<{ Params: { id: string } }>('/api/genre/:id', async (req) => catalog.genre(session(req), req.params.id));
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id', async (req) => {
     const s = session(req);
@@ -859,7 +892,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     void catalog.live(s, 36).catch(() => undefined);
   };
   const liveKeep = setInterval(() => {
-    if (lastLive && Date.now() - lastLive.at < 3 * 3600_000) void catalog.live(lastLive.s, lastLive.hours).catch(() => undefined);
+    if (lastLive && Date.now() - lastLive.at < 3 * 3600_000) { const s = lastLive.s; void catalog.live(s, lastLive.hours).then(() => prewarmLiveBody(s)).catch(() => undefined); }
   }, 25_000);
   liveKeep.unref();
   // Jellyfin only notices library changes on its own schedule; a rescan every 30 min (first one 45 s after start) keeps the
@@ -872,22 +905,42 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     setTimeout(rescan, 45_000).unref();
     setInterval(rescan, 30 * 60_000).unref();
   }
-  app.get<{ Querystring: { hours?: string; sports?: string } }>(API.live, async (req, reply) => {
-    const s = session(req);
-    const hours = Math.min(48, Math.max(0, Number(req.query.hours ?? 24)));
-    const g = await catalog.live(s, hours);
-    lastLive = { s, hours: hours > 0 ? Math.max(hours, 36) : 36, at: Date.now() };   // 36 h is the shared upstream window every guide length is cut from
-    const sportsOnly = req.query.sports === '1';
+  /** the serialised guide for one profile / length (see liveBody above); null when it was already built from this same guide */
+  const liveBodyFor = (s: Session, hours: number, sportsOnly: boolean, g: LiveChannel[], fresh: boolean): string => {
     const key = `${s.userId}:${hours}${sportsOnly ? ':sports' : ''}`;
     const hit = liveBody.get(key);
-    if (hit && hit.ref === g && Date.now() - hit.at < 30_000) return reply.type('application/json; charset=utf-8').send(hit.body);
+    if (hit && hit.ref === g && (!fresh || Date.now() - hit.at < 30_000)) return hit.body;
     const org = (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg;
     const grouped = org ? g.map((c) => { const grp = org.groupOf(c.name); const lm = org.logoMetaFor(c.name); return grp || lm ? { ...c, ...(grp ? { group: grp } : {}), ...lm } : c; }) : g;
     const out = sportsOnly ? sportsOnlyGuide(grouped) : grouped;
     const body = JSON.stringify(out);
     if (liveBody.size >= 32) liveBody.delete(liveBody.keys().next().value as string);
     liveBody.set(key, { ref: g, at: Date.now(), body });
-    return reply.type('application/json; charset=utf-8').send(body);
+    return body;
+  };
+  /**
+   * The keep-warm rebuilds the guide when its half-hour window moves; the first Live open after that then paid for the JSON text,
+   * its ETag and its compression (13 Dec 2026, live: 24 h guide 4.4 MB, brotli ~180 ms on the NAS). Done here instead, once per new
+   * guide, for the two lengths the Live page asks (6 h, then 24 h) in both encodings, so that open is answered from the caches.
+   */
+  const liveWarmed = new Map<string, unknown>();
+  const prewarmLiveBody = async (s: Session): Promise<void> => {
+    for (const h of [6, 24]) {
+      const g = await catalog.live(s, h);
+      const key = `${s.userId}:${h}`;
+      // (a guide a request already serialised still gets compressed here once: the request path compresses only what it is asked for)
+      if (liveWarmed.get(key) === g) continue;
+      precompress.get(app)?.(liveBodyFor(s, h, false, g, false));
+      liveWarmed.set(key, g);
+      await new Promise((r) => setImmediate(r));
+    }
+  };
+  app.get<{ Querystring: { hours?: string; sports?: string } }>(API.live, async (req, reply) => {
+    const s = session(req);
+    const hours = Math.min(48, Math.max(0, Number(req.query.hours ?? 24)));
+    const g = await catalog.live(s, hours);
+    lastLive = { s, hours: hours > 0 ? Math.max(hours, 36) : 36, at: Date.now() };   // 36 h is the shared upstream window every guide length is cut from
+    return reply.type('application/json; charset=utf-8').send(liveBodyFor(s, hours, req.query.sports === '1', g, true));
   });
   /** one programme's synopsis, on demand (the guide omits them) */
   app.get<{ Params: { id: string } }>('/api/live/program/:id', async (req) => ({ overview: await catalog.liveOverview(session(req), req.params.id) }));
@@ -1161,6 +1214,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     limit: r5.limit,
     store: new SetupStore(dirname(cfg.stateFile), secret),
     updaterDir: join(dirname(cfg.stateFile), 'updater'),
+    cacheDir: process.env.CACHE_DIR,
     fetchImpl,
     restart: canSelfRestart() ? () => process.kill(process.pid, 'SIGTERM') : undefined,
   });
@@ -1373,6 +1427,33 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
           if (!xml) return reply.code(404).send({ error: 'not found' });
           cat.state.audit.add({ actor: 'local-nzb', actorName: 'Local NZB', action: 'local-nzb.serve-fresh', target: m![1]!, ok: true });
           return reply.header('content-type', 'application/x-nzb; charset=utf-8').header('content-disposition', `attachment; filename="${m![1]}.nzb"`).send(xml);
+        });
+      }
+    }
+    // NZB repair for every arr grab (sab-proxy.ts): the arrs' SABnzbd download client points here (URL base /api/hooks/sab) instead of at
+    // AltMount; each call is forwarded as it came and AltMount checks its own key. An uploaded NZB with a misnamed first RAR volume is
+    // repaired on the way (13 Dec 2026: Radarr's own grabs of The Terror's KaKa copy kept failing)
+    {
+      const sab = sabProxyConfigFromEnv();
+      if (sab.enabled) {
+        void app.register(async (a) => {
+          a.addContentTypeParser('multipart/form-data', { parseAs: 'buffer', bodyLimit: 64 * 1024 * 1024 }, (_req, body, done) => done(null, body));
+          a.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'buffer', bodyLimit: 1024 * 1024 }, (_req, body, done) => done(null, body));
+          a.route({
+            method: ['GET', 'POST'],
+            url: '/api/hooks/sab/api',
+            handler: async (req, reply) => {
+              const q = req.url.includes('?') ? req.url.slice(req.url.indexOf('?') + 1) : '';
+              try {
+                const r = await forwardSab(sab, fetchImpl, { method: req.method, query: q, contentType: req.headers['content-type'], body: Buffer.isBuffer(req.body) ? req.body : undefined });
+                if (r.renamed?.length) cat.state.audit.add({ actor: 'sab-proxy', actorName: 'NZB repair', action: 'sab-proxy.repaired', target: r.renamed[0]!.slice(0, 140), ok: true, detail: { renamed: r.renamed } });
+                return reply.code(r.status).header('content-type', r.contentType).send(r.body);
+              } catch (e) {
+                app.log.warn({ err: String(e).slice(0, 200) }, 'sab proxy: AltMount unreachable');
+                return reply.code(502).send({ status: false, error: 'download client unreachable' });
+              }
+            },
+          });
         });
       }
     }
@@ -1948,22 +2029,63 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // and picture together (fmp4.ts). Gapless audio: the picture goes out alone (its audio is cut; the BFF serves the languages).
     const piece = upstream.ok && req.method === 'GET' ? /\/hls1\/main\/(-?\d+)\.mp4$/.exec(rest) : null;
     if (piece) {
-      const raw = Buffer.from(await upstream.arrayBuffer());
       const av = (pt.av ??= {});
       av.kind = 'fmp4';
       const initUrl = url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4');
       av.initUrl = initUrl;
+      const known = () => !!av.edits && (!pt.multi || !!pt.multi.audioIds);
       const learn = (init: Buffer) => {
         av.edits = trackEdits(init) ?? undefined;
         if (pt.multi) pt.multi.audioIds = audioIdsOfInit(init) ?? undefined;
+        if (known()) for (const f of av.onLearn?.splice(0) ?? []) f();
       };
       let out: Buffer | null = null;
+      let raw0: Buffer | null = null;
+      if (piece[1] !== '-1') {
+        // The first piece of a play arrives beside the player's own init request. Never ask Jellyfin for the init a second
+        // time while that one is still being made: on a cold title the two -1 requests plus the piece raced in Jellyfin and
+        // the player's init never came back (13 Dec 04:24Z, Wildwood: stalled 17 s, fine on the retry). Wait a moment for the
+        // player's init to teach us the layout; if it doesn't, take the buffered path, which asks for the init only after
+        // the whole piece is here (the order that always worked).
+        if (!known()) await new Promise<void>((res) => {
+          const t = setTimeout(res, PIECE_INIT_WAIT_MS);
+          (av.onLearn ??= []).push(() => (clearTimeout(t), res()));
+        });
+        // Send the piece as it arrives (fmp4.ts FragmentRewriter): a 4K piece is 20-60 MB and the player can start on its
+        // first frames long before the last byte is here. Anything not understood before the first byte goes out takes the
+        // buffered path below; a piece that turns odd half-way is cut, and this play's later pieces go buffered.
+        const opts = pt.multi ? (pt.multi.audioIds ? { audioIds: pt.multi.audioIds } : null) : { shift: av.edits ? alignToVideo(av.edits) : new Map<number, number>() };
+        if (known() && opts && !av.noStream && upstream.body && process.env.STREAM_PIECES !== 'off') {
+          const streamed = await streamPiece(upstream, opts);
+          if (streamed.body) {
+            const body = streamed.body;
+            let done = false;
+            const finish = (err?: Error & { code?: string }) => {
+              if (done) return;
+              done = true;
+              if (!err) pt.est.add(streamed.rw.out, Math.max(1, Date.now() - started0));
+              else if (err.code === 'PIECE_LAYOUT') {
+                av.noStream = true;
+                req.log.warn({ piece: piece[1], sent: streamed.rw.out }, 'piece stream: layout changed half-way, later pieces buffered');
+              } else req.log.warn({ piece: piece[1], sent: streamed.rw.out, err: err.message }, 'piece stream cut');
+            };
+            body.on('end', () => finish());
+            body.on('error', finish);
+            reply.raw.on('close', () => {
+              if (!body.destroyed) body.destroy();
+            });
+            return reply.code(200).header('content-type', 'video/mp4').header('cache-control', upstream.headers.get('cache-control') ?? 'private, max-age=300').send(body);
+          }
+          raw0 = streamed.raw ?? null;
+        }
+      }
+      const raw = raw0 ?? Buffer.from(await upstream.arrayBuffer());
       if (piece[1] === '-1') {
         learn(raw);
         const base = pt.multi ? stripAudioInit(raw) : raw;
         out = base && (av.edits ? dropEdits(base) : base);
       } else {
-        if (!av.edits || (pt.multi && !pt.multi.audioIds)) {
+        if (!known()) {
           const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
           if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
         }

@@ -19,6 +19,8 @@ import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget'
 import type { ArticleSource } from '../usenet/nntp';
 import { EXEC_RX, parseNzb, type Nzb, type NzbFile } from '../usenet/nzb';
 import { fetchText, type ProwlarrEndpoint } from '../usenet/nzb-source';
+import { firstArchiveVolume, firstVolumeSignature, rarSetRename, renameInNzbXml } from '../usenet/rar-set';
+import { decodeYenc } from '../usenet/yenc';
 import { envNumber, envOff } from '../envparse';
 import type { AuditSink } from '../state';
 
@@ -126,6 +128,8 @@ export interface TriageResult {
   errors: number;
   /** the indexer refused to hand out this NZB (429 / 403) or is parked for doing so: an arr grab of it would fail too */
   refused?: boolean;
+  /** the NZB's misnamed first RAR volume was renamed (rar-set.ts): "from -> to" */
+  renamed?: string;
 }
 
 /** an NZB fetch error that means "this indexer will not give you NZBs right now", not a passing fault */
@@ -419,7 +423,7 @@ export interface SelectResult {
 export class ReleaseTriage {
   readonly cache: VerdictCache;
   readonly book: CandidateBook;
-  counters = { selects: 0, candidates: 0, cacheHits: 0, healthy: 0, dead: 0, unknown: 0, nzbFetches: 0, stats: 0, budgetDenied: 0, providerDown: 0 };
+  counters = { selects: 0, candidates: 0, cacheHits: 0, healthy: 0, dead: 0, unknown: 0, nzbFetches: 0, stats: 0, budgetDenied: 0, providerDown: 0, rarRenamed: 0, sigChecks: 0, sigBad: 0 };
   private now: () => number;
   private inflight = new Map<string, Promise<TriageResult>>();
   private provider: { at: number; ok: boolean } | null = null;
@@ -457,6 +461,43 @@ export class ReleaseTriage {
     if (!e) return undefined;
     if (this.now() - e.at > ReleaseTriage.NZB_KEEP_MS) { this.nzbs.delete(sig); return undefined; }
     return e.xml;
+  }
+
+  /**
+   * Make sure the NZB of the copy about to be grabbed is held here, repaired (rar-set.ts), so the grab hands it over instead of the arr
+   * fetching the raw one from the indexer. Triage reuses cached verdicts without downloading anything, so a copy checked earlier would
+   * otherwise reach AltMount unrepaired (13 Dec 2026: The Terror's KaKa copy, "healthy" from a check made before the repair existed).
+   * Costs the one NZB download the arr would have made itself. false = not held (no URL, indexer refusing, budget spent, fetch failed).
+   */
+  async holdForGrab(c: TriageCandidate): Promise<boolean> {
+    if (this.freshNzb(c.sig) !== undefined) return true;
+    if (c.xml) {
+      try { this.keepNzb(c.sig, this.repairXml(c.xml).xml); return true; } catch { return false; }
+    }
+    if (!c.downloadUrl || this.refuses(c)) return false;
+    const b = this.d.budget ?? sharedIndexerBudget();
+    if (!b.take('user').ok) { this.counters.budgetDenied++; return false; }
+    try {
+      this.counters.nzbFetches++;
+      const xml = await fetchText({ fetchImpl: this.d.fetchImpl ?? fetch, prowlarr: this.d.prowlarr }, c.downloadUrl, 15_000);
+      const fixed = this.repairXml(xml);
+      parseNzb(fixed.xml);
+      this.keepNzb(c.sig, fixed.xml);
+      if (fixed.renamed) this.audit('release.triage.rar-renamed', c.title.slice(0, 140), true, { renamed: fixed.renamed, at: 'grab' });
+      return true;
+    } catch (e) {
+      const msg = String((e as Error).message);
+      if (isDownloadRefusal(msg)) this.parkRefusing(c, msg);
+      return false;
+    }
+  }
+
+  /** the NZB with a misnamed first RAR volume renamed (rar-set.ts), or as it was */
+  private repairXml(xml: string): { xml: string; renamed?: string } {
+    const r = rarSetRename(parseNzb(xml));
+    if (!r) return { xml };
+    this.counters.rarRenamed++;
+    return { xml: renameInNzbXml(xml, r), renamed: `${r.from} -> ${r.to}` };
   }
 
   private keepNzb(sig: string, xml: string): void {
@@ -547,10 +588,18 @@ export class ReleaseTriage {
     if (!c.downloadUrl && !c.xml) return out('unknown', 'no NZB download URL on this candidate');
     if (!(await this.providerUp())) return out('unknown', 'usenet provider unreachable: not triaged');
     let nzb: Nzb;
+    let renamed: string | undefined;
+    // a split RAR set whose first volume was posted under another name (rar-set.ts): renamed in the NZB the arr is handed, so AltMount
+    // reads one whole archive instead of two broken ones
+    const repair = (xml: string): string => {
+      const f = this.repairXml(xml);
+      if (f.renamed) renamed = f.renamed;
+      return f.xml;
+    };
     if (c.xml) {
       // stored here: no indexer asked, nothing taken from the indexer budget
       try {
-        nzb = parseNzb(c.xml);
+        nzb = parseNzb(repair(c.xml));
       } catch (e) {
         return out('unknown', `stored NZB unreadable: ${String((e as Error).message).slice(0, 80)}`);
       }
@@ -563,7 +612,7 @@ export class ReleaseTriage {
       }
       try {
         this.counters.nzbFetches++;
-        const xml = await fetchText({ fetchImpl: this.d.fetchImpl ?? fetch, prowlarr: this.d.prowlarr }, c.downloadUrl!, Math.min(this.cfg.perCandidateMs, 15_000));
+        const xml = repair(await fetchText({ fetchImpl: this.d.fetchImpl ?? fetch, prowlarr: this.d.prowlarr }, c.downloadUrl!, Math.min(this.cfg.perCandidateMs, 15_000)));
         nzb = parseNzb(xml);
         this.keepNzb(c.sig, xml);
       } catch (e) {
@@ -583,6 +632,19 @@ export class ReleaseTriage {
     // the STAT deadline ends just before the candidate's cap, counted from the start (the NZB download already used part of it): what was
     // answered by then still decides, a missing article = dead, instead of the cap turning everything into "unknown" (10 Dec: 4-6 of 9 Wonka
     // copies came back "timed out after 4500 ms" and a dead one was grabbed blind)
+    // an archive set's first volume must start with its archive's signature: every article can be present and the set still be junk
+    // (13 Dec 2026, Burning playHD: part01.rar pointed at unrelated posts, AltMount "RAR signature not found"). One BODY, read beside the STATs
+    const first = sample.archiveSet ? firstArchiveVolume(nzb) : undefined;
+    const firstId = first?.segments[0]?.id;
+    const sig = firstId && this.d.src.body
+      ? this.d.src.body(firstId).then((b) => {
+        if (b.state !== 'present' || !b.data) return undefined;
+        const y = decodeYenc(b.data);
+        if (!y.data.length) return undefined;
+        this.counters.sigChecks++;
+        return firstVolumeSignature(first!.name, y.data);
+      }, () => undefined)
+      : Promise.resolve(undefined);
     const res = await this.d.src.statMany(sample.ids, { deadline: Math.max(this.now() + 300, capAt), stopWhen: (r) => r.state === 'missing' && sample.primaryIds.has(r.id) });
     let missing = 0;
     let errors = 0;
@@ -594,8 +656,14 @@ export class ReleaseTriage {
         if (sample.primaryIds.has(r.id)) primaryMissing++;
       } else if (r.state === 'error') errors++;
     }
-    const extra = { sampled: res.length, missing, errors };
+    const extra = { sampled: res.length, missing, errors, ...(renamed ? { renamed } : {}) };
     if (primaryMissing > 0) return out('dead', `${primaryMissing}/${sample.primaryIds.size} sampled articles of the main video are missing`, extra);
+    const sigLeft = Math.max(0, capAt - this.now());
+    const sigVerdict = sigLeft > 0 ? await Promise.race([sig, new Promise<undefined>((r) => { const t = setTimeout(() => r(undefined), sigLeft); t.unref?.(); })]) : undefined;
+    if (sigVerdict === 'bad') {
+      this.counters.sigBad++;
+      return out('dead', `first archive volume ${first!.name.slice(0, 80)} has no archive signature: damaged upload`, extra);
+    }
     if (errors > 0) return out('unknown', `${errors}/${res.length} sampled articles could not be checked (provider trouble, not counted as missing)`, extra);
     // complete but numbered so AltMount may chain it wrong: not a pick, only a fallback (grabbed when no clean copy is alive; grab-follow
     // moves on if the import fails). Never "dead", so it never counts toward "taken down"

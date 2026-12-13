@@ -176,23 +176,23 @@ export function FilterBar({ f, set, page, people, prefix = 'SRF' }: { f: Filters
       <FocusSection focusKey={`${prefix}-BAR`} className="filter-bar sm-filters" row testId="search-filters">
         <div className="sg-seg glass-seg" role="group" aria-label="Type">
           {kinds.map((o) => (
-            <Focusable key={o.v} focusKey={`${prefix}-kind-${o.v}`} className={`seg${f.kind === o.v ? ' on' : ''}`} selected={f.kind === o.v} onEnter={() => fadeSwap(() => set({ ...f, kind: o.v }))} testId={`sf-kind-${o.v}`}>
-              {o.label}{n(o.count)}
+            <Focusable key={o.v} focusKey={`${prefix}-kind-${o.v}`} className={`seg${f.kind === o.v ? ' on' : ''}`} selected={f.kind === o.v} onEnter={() => fadeSwap(() => set({ ...f, kind: o.v }))} testId={`sf-kind-${o.v}`} label={`${o.label}${n(o.count)}`}>
+              {o.label}
             </Focusable>
           ))}
         </div>
         <div className="sg-seg glass-seg" role="group" aria-label="Where">
           {places.map((o) => (
-            <Focusable key={o.v} focusKey={`${prefix}-where-${o.v}`} className={`seg${f.where === o.v ? ' on' : ''}`} selected={f.where === o.v} onEnter={() => fadeSwap(() => set({ ...f, where: o.v }))} testId={`sf-where-${o.v}`}>
-              {o.label}{n(o.count)}
+            <Focusable key={o.v} focusKey={`${prefix}-where-${o.v}`} className={`seg${f.where === o.v ? ' on' : ''}`} selected={f.where === o.v} onEnter={() => fadeSwap(() => set({ ...f, where: o.v }))} testId={`sf-where-${o.v}`} label={`${o.label}${n(o.count)}`}>
+              {o.label}
             </Focusable>
           ))}
         </div>
         <Focusable focusKey={`${prefix}-sort`} className="chip" onEnter={nextSort} testId="sf-sort" label={`Sort: ${SORTS.find((s) => s.v === f.sort)?.label}. Press to change`}>
-          Sort: {SORTS.find((s) => s.v === f.sort)?.label}
+          <Icon name="reorder" size={15} /> {SORTS.find((s) => s.v === f.sort)?.label}
         </Focusable>
         <Focusable focusKey={`${prefix}-more`} className={`chip${hidden ? ' active' : ''}`} onEnter={() => setMore(!more)} testId="sf-more" label="More filters">
-          <Icon name="filter" size={16} /> Filters{hidden ? ` · ${hidden}` : ''} <Icon name="chevronDown" size={14} />
+          <Icon name="filter" size={16} /> Filters{hidden ? ` · ${hidden}` : ''}
         </Focusable>
         {(hidden > 0 || f.kind !== 'all' || f.where !== 'all' || f.sort !== 'relevance') && (
           <Focusable focusKey={`${prefix}-reset`} className="chip" onEnter={() => set(NO_FILTERS)} testId="sf-reset">
@@ -266,10 +266,12 @@ export function ResultsList({ st, prefix = 'SR', storeKey, emptyText }: { st: Pa
     <div className="sm-results" data-testid="search-results-list">
       <p className="result-count sm-summary" data-testid="result-summary" role="status">
         <strong data-testid="result-total">{s.total}</strong>
-        <span className="sm-sep"> · </span>
-        <span data-testid="result-library">{s.library}</span>
-        <span className="sm-sep"> · </span>
-        <span data-testid="result-available">{s.available}</span>
+        <span className="sr-only">
+          <span className="sm-sep"> · </span>
+          <span data-testid="result-library">{s.library}</span>
+          <span className="sm-sep"> · </span>
+          <span data-testid="result-available">{s.available}</span>
+        </span>
       </p>
       {s.note && <p className="result-count sm-note" data-testid="result-note">{s.note}</p>}
       {lib.length > 0 && (
@@ -363,7 +365,6 @@ export function ThemeShelves({ onSettled }: { onSettled?: () => void } = {}) {
           {active.themes.map((t) => (
             <Focusable key={t.id} focusKey={`TS-${active.id}-${t.id}`} className={`sm-tile${t.inSeason ? ' season' : ''}`} onEnter={() => nav(`/theme/${t.id}`)} testId={`theme-tile-${t.id}`} label={`${t.label}${t.blurb ? `. ${t.blurb}` : ''}`}>
               <span className="sm-tile-name">{t.label}</span>
-              {t.blurb && <span className="sm-tile-blurb">{t.blurb}</span>}
             </Focusable>
           ))}
         </FocusSection>

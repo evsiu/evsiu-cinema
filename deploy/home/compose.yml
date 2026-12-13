@@ -106,7 +106,7 @@ services:
         --uid ${PUID:-1000} --gid ${PGID:-1000} --umask 002
         --vfs-cache-mode full --cache-dir /cache
         --vfs-cache-max-size ${VFS_CACHE_MAX_GB:-50}G --vfs-cache-max-age 48h --vfs-cache-min-free-space 10G
-        --vfs-read-chunk-size 32M --vfs-read-chunk-size-limit 32M
+        --vfs-read-chunk-size 4M --vfs-read-chunk-streams ${RCLONE_STREAMS:-8}
         --buffer-size 64M --vfs-read-ahead 256M
         --dir-cache-time 30s --poll-interval 0 --log-level INFO
     healthcheck:
@@ -116,7 +116,8 @@ services:
       retries: 3
       start_period: 20s
     stop_grace_period: 30s
-    mem_limit: 2g
+    # the storage plan (Settings > Setup > Storage and speed): ~0.4 GB a parallel part
+    mem_limit: ${RCLONE_MEM_LIMIT:-4g}
 
   jellyfin:
     <<: *base
@@ -308,6 +309,15 @@ services:
       RCLONE_MOUNT_ROOT: /mnt/remote/altmount
       HEADSTORE_DIR: /heads
       HEADSTORE_GB: ${HEADSTORE_GB:-20}
+      # the storage plan (install.sh / Settings > Setup > Storage and speed; shared/storage-plan.ts)
+      VFS_CACHE_MAX_GB: ${VFS_CACHE_MAX_GB:-50}
+      STORAGE_OPENINGS_GB: ${STORAGE_OPENINGS_GB:-}
+      STORAGE_RECENT_GB: ${STORAGE_RECENT_GB:-}
+      STORAGE_KEEP_DAYS: ${STORAGE_KEEP_DAYS:-}
+      RCLONE_STREAMS: ${RCLONE_STREAMS:-8}
+      LINE_MBPS: ${LINE_MBPS:-}
+      ALTMOUNT_IMAGE: ${ALTMOUNT_IMAGE:-}
+      ALTMOUNT_TAG: ${ALTMOUNT_TAG:-}
       MEM_FLOOR_GB: ${MEM_FLOOR_GB:-2}
       STATE_DIR: /config
       STATE_BACKUP_DIR: /config/backups

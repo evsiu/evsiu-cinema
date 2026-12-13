@@ -242,3 +242,23 @@
   .tmenu-rate { min-height: 2.9em; }
   .tmenu-note { margin-top: 0.6em; }
 }
+
+/* ---- opened next to the "..." button (TitleMenu layout / placeMenu): left + top or bottom are set inline, inside the safe area. It grows
+   out of the button: the opening animation's origin is the button (--tm-ox across, the edge nearest the button down). ---- */
+.tmenu.anchored {
+  position: absolute;
+  max-width: 88vw;
+  max-height: 90vh;
+  transform-origin: var(--tm-ox, 50%) 100%;
+  animation-name: tmenu-in-up;
+}
+.tmenu.anchored.below { transform-origin: var(--tm-ox, 50%) 0; animation-name: tmenu-in-down; }
+@keyframes tmenu-in-up {
+  from { opacity: 0; transform: translateY(0.6em) scale(0.97); }
+}
+@keyframes tmenu-in-down {
+  from { opacity: 0; transform: translateY(-0.6em) scale(0.97); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tmenu.anchored { animation: none; }
+}
