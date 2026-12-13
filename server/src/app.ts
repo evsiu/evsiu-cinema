@@ -114,6 +114,13 @@ import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, s
 import { streamPiece } from './playback/piecestream';
 /** how long a play's first piece waits for the player's own init (the player cannot show the piece before its init anyway, so the wait costs nothing) before it takes the buffered path */
 const PIECE_INIT_WAIT_MS = Number(process.env.PIECE_INIT_WAIT_MS ?? 15000);
+/** A jump whose first piece gets no answer from Jellyfin this long is stuck behind its own play's earlier request (13 Dec,
+ * Odyssey: Jellyfin held the piece 41 s while another request of the same play waited, under its per-play lock, for an ffmpeg
+ * paused by throttling; only ending that job freed it). The player is told the stream is gone (410), which every player
+ * answers with a fresh play at the same spot: a new play session, a new lock, and the old job ended. JUMP_STUCK_MS (ms, 0 = off). */
+const jumpStuckMs = (): number => Number(process.env.JUMP_STUCK_MS ?? 10000);
+/** pieces further than this from the last one asked for are a jump (Jellyfin restarts its ffmpeg for them: 24 s of pieces) */
+const JUMP_PIECES = 8;
 import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
 import { SubWindows } from './playback/subwindow';
@@ -2055,15 +2062,32 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const ticks = Number(/[?&]runtimeTicks=(\d+)/i.exec(qs)?.[1]);
       if (Number.isFinite(ticks) && ticks > 0) catalog.warmer.requestAt(pt.playSessionId, ticks / 1e7, true);
     }
+    // a jump within this play (not its first piece): see jumpStuckMs
+    const pieceNo = req.method === 'GET' ? Number(/\/hls1\/main\/(\d+)\.mp4$/.exec(rest)?.[1] ?? NaN) : NaN;
+    let jumpStuck: AbortController | undefined;
+    if (Number.isFinite(pieceNo)) {
+      const av = (pt.av ??= {});
+      const last = av.lastPiece;
+      av.lastPiece = pieceNo;
+      if (jumpStuckMs() > 0 && last !== undefined && (pieceNo < last || pieceNo - last > JUMP_PIECES)) jumpStuck = new AbortController();
+    }
     const started0 = Date.now();
     let upstream: Response;
+    const stuckTimer = jumpStuck ? setTimeout(() => jumpStuck!.abort(), jumpStuckMs()) : undefined;
     try {
-      upstream = await fetchImpl(url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: split ? { ...headers, Range: `bytes=0-${N - 1}` } : headers, ...(isHls ? { signal: AbortSignal.timeout(45_000) } : {}) });
+      const timeout = AbortSignal.timeout(45_000);
+      upstream = await fetchImpl(url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: split ? { ...headers, Range: `bytes=0-${N - 1}` } : headers, ...(isHls ? { signal: jumpStuck ? AbortSignal.any([timeout, jumpStuck.signal]) : timeout } : {}) });
     } catch (e) {
+      if (jumpStuck?.signal.aborted) {
+        req.log.warn({ piece: pieceNo, waitedMs: Date.now() - started0 }, 'jump stuck in Jellyfin: the player starts a fresh play here');
+        return reply.code(410).send({ error: 'This part of the video is stuck; starting it again', code: 'jump_stuck' });
+      }
       req.log.warn({ err: (e as Error).name }, 'stream upstream unreachable');
       // a stalled playlist/segment usually means a file whose Usenet copy has holes: have the healer look right away
       if (isHls) (app as unknown as { healer?: Healer }).healer?.kick();
       return reply.code(504).send({ error: 'The server didn’t answer for this part of the video', code: 'upstream_timeout' });
+    } finally {
+      clearTimeout(stuckTimer);
     }
     if (req.method === 'GET' && /\/hls1\/main\/-?\d+\.ts$/.test(rest)) (pt.av ??= {}).kind = 'ts';
     // Jellyfin's fMP4 HLS pieces. A/V sync: every track's edit list (video B-frame delay, AAC priming) is baked into the
