@@ -37,7 +37,10 @@ case "$1" in
   login) cat > "$F/login-secret"; exit 0 ;;
   pull) out=$(cat "$F/pull" 2>/dev/null || echo ok); [ "$out" = ok ] && exit 0; echo "$out" >&2; exit 1 ;;
   image) echo "ghcr.io/${REPO}@sha256:feedface"; exit 0 ;;
-  run) exit "$(cat "$F/verify" 2>/dev/null || echo 0)" ;;
+  run) # cosign verify: like the real one, refuses anything but an image reference as its last argument
+    for last in "$@"; do :; done
+    case $last in ghcr.io/*@sha256:*) ;; *) echo "Error: not an image: $last" >&2; exit 1 ;; esac
+    exit "$(cat "$F/verify" 2>/dev/null || echo 0)" ;;
   tag) exit 0 ;;
   logs) cat "$F/logs" 2>/dev/null; exit 0 ;;
   inspect)

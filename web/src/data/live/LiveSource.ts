@@ -613,7 +613,7 @@ export class LiveSource implements CinemaSource {
     return this.call('/api/admin/setup/test', { method: 'POST', body: JSON.stringify({ group, values }) });
   }
   /** what needs the admin's attention (the Settings row): cached on the server for 10 min */
-  setupHealth(): Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }>; update?: string }> {
+  setupHealth(): Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }>; update?: string; current?: string }> {
     return this.call('/api/admin/setup/health', { background: true });
   }
   setupRestart(): Promise<{ ok: boolean }> {

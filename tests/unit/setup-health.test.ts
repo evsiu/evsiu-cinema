@@ -72,6 +72,20 @@ describe('Settings › Setup row: needs attention', () => {
     expect(body.attention).toContainEqual({ id: 'updates', label: 'Updates', detail: 'GitHub key refused: make a new one (SELF-HOSTING.md)' });
     await app.close();
   });
+  it('says which version runs and whether a newer release is out (the row reads "Version 1.0.0 · Up to date" or "Update available")', async () => {
+    const { app, dir } = await build((async () => new Response('{}')) as typeof fetch);
+    mkdirSync(join(dir, 'updater'), { recursive: true });
+    writeFileSync(join(dir, 'updater', 'status.json'), JSON.stringify({ current: 'v1.0.0', latest: 'v1.0.0', checkedAt: 1, last: null }));
+    const same = (await app.inject({ method: 'GET', url: SETUP_API.health })).json() as { current?: string; update?: string };
+    expect(same).toMatchObject({ current: 'v1.0.0' });
+    expect(same.update).toBeUndefined();
+    await app.close();
+    const b = await build((async () => new Response('{}')) as typeof fetch);
+    mkdirSync(join(b.dir, 'updater'), { recursive: true });
+    writeFileSync(join(b.dir, 'updater', 'status.json'), JSON.stringify({ current: 'v1.0.0', latest: 'v1.1.0', checkedAt: 1, last: null }));
+    expect((await b.app.inject({ method: 'GET', url: SETUP_API.health })).json()).toMatchObject({ current: 'v1.0.0', update: 'v1.1.0' });
+    await b.app.close();
+  });
 });
 
 describe('a saved value that would stop the server starting', () => {
