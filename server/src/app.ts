@@ -186,6 +186,8 @@ export class BigMemo<V> {
 
 export interface AppDeps {
   fetchImpl?: typeof fetch;
+  /** tests: is the VPN up, for the Jellyfin re-stream route /iptv/rs (default: the real VpnCheck; no gate when fetchImpl is injected) */
+  vpnUp?: () => boolean;
   warmer?: Warmer;
   /** the janitor's Radarr / Sonarr (default: RADARR_* / SONARR_* and the optional 4K ones) — the live-fake stack injects its fakes */
   janitorArrs?: ArrInstance[];
@@ -380,7 +382,47 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg = org;
       app.get('/iptv/playlist.m3u', async (req, reply) => {
         if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');
-        return reply.header('content-type', 'audio/x-mpegurl; charset=utf-8').header('cache-control', 'no-store').send(org.playlist());
+        return reply.header('content-type', 'audio/x-mpegurl; charset=utf-8').header('cache-control', 'no-store').send(org.jellyfinPlaylist((u) => rsUrl(u)));
+      });
+      // Re-streams (ESPN, the live CNN, and every other one with IPTV_RESTREAMS=all) reach Jellyfin only through this route: its own plays and
+      // RECORDINGS are fetched here through the VPN egress, and refused (503) while the VPN is down, so nothing ever reads them from the home
+      // address. Every address in a playlist it answers comes back through here too.
+      const rsBase = `${iptvCfg.selfUrl}/iptv/rs`;
+      const rsUrl = (u: string, kind: 'm3u8' | 'seg' = 'm3u8'): string => {
+        const plain = Buffer.from(u, 'utf8').toString('base64url');
+        // the lineup's own entries must survive a restart (Jellyfin keeps its copy of the playlist): plain base64 when it fits the path limit
+        const id = kind === 'm3u8' && plain.length <= 900 ? plain : relayPath('', '', u, kind).split('/').pop()!.replace(/\.[a-z0-9]{1,5}$/i, '');
+        const ext = kind === 'm3u8' ? '.m3u8' : /\.(ts|m4s|mp4|aac|vtt|key)$/i.exec(new URL(u).pathname)?.[0] ?? '.ts';
+        return `${rsBase}/${id}${ext}?k=${org.key()}`;
+      };
+      const rsVpnUp = async (): Promise<boolean> => (deps.vpnUp ? deps.vpnUp() : deps.fetchImpl ? true : vpnCheck.ensure(60_000));
+      app.get('/iptv/rs/:file', async (req, reply) => {
+        if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');
+        const target = allowedUpstream(decodeUpstream((req.params as { file: string }).file.replace(/\.[a-z0-9]{1,5}$/i, '')));
+        if (!target) return reply.code(404).send('not found');
+        if (!(await rsVpnUp())) return reply.code(503).header('retry-after', '60').send('this channel plays only through a VPN, and none is up');
+        let up: Response;
+        try {
+          up = await org.streamFetch()(target.toString(), { headers: { 'user-agent': 'Mozilla/5.0 (evsiu-cinema live relay)', accept: '*/*', ...org.headersFor(target.toString()), ...(typeof req.headers.range === 'string' && /^bytes=[\d,\s-]+$/.test(req.headers.range) ? { range: req.headers.range } : {}) }, redirect: 'follow', signal: AbortSignal.timeout(15_000) });
+        } catch (e) {
+          return (e as { code?: string }).code === 'vpn_required' ? reply.code(503).send('this channel plays only through a VPN, and none is up') : reply.code(504).send('the channel did not answer');
+        }
+        if (!up.ok && up.status !== 206) return reply.code(up.status === 404 || up.status === 410 ? 404 : 502).send(`the channel answered ${up.status}`);
+        const ct = up.headers.get('content-type');
+        if (isPlaylistResponse(target.pathname, ct)) {
+          const raw = await up.text().catch(() => '');
+          if (!looksLikePlaylist(ct, raw)) return reply.code(502).send('not a playlist');
+          const out = rewritePlaylist(raw, up.url || target.toString(), (abs, isPl) => rsUrl(abs, isPl ? 'm3u8' : 'seg'));
+          return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(out);
+        }
+        reply.code(up.status);
+        const encoded = !!up.headers.get('content-encoding');
+        for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+          const v = h === 'content-type' ? mediaContentType(target.pathname, ct) : up.headers.get(h);
+          if (v && !(encoded && (h === 'content-length' || h === 'content-range' || h === 'accept-ranges'))) reply.header(h, v);
+        }
+        if (!up.body) return reply.send();
+        return reply.send(Readable.fromWeb(up.body as import('node:stream/web').ReadableStream));
       });
       app.get('/iptv/guide.xml', async (req, reply) => {
         if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');

@@ -40,6 +40,9 @@ export interface IptvConfig {
   pluto: boolean;
   refreshHours: number;
   probe: boolean;
+  /** which re-streams stay in the lineup: 'espn' (default: ESPN's channels + the pinned live CNN) or 'all' (IPTV_RESTREAMS=all). Every one
+   * of them plays only through the VPN (vpnOnly + the play gate), and Jellyfin reaches them only through /iptv/rs (jellyfinPlaylist) */
+  restreams?: 'espn' | 'all';
 }
 
 const FREE_TV = 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8';
@@ -141,6 +144,7 @@ export function iptvConfigFromEnv(env: NodeJS.ProcessEnv, port: number): IptvCon
     pluto: !/^(off|0|none|no)$/i.test(env.IPTV_PLUTO ?? ''),
     refreshHours: Math.max(1, Number(env.IPTV_REFRESH_HOURS ?? 24)),
     probe: env.IPTV_PROBE !== 'off',
+    restreams: /^all$/i.test((env.IPTV_RESTREAMS ?? '').trim()) ? 'all' : 'espn',
   };
 }
 
@@ -467,6 +471,13 @@ export class IptvOrg {
   key(): string { return createHash('sha256').update('iptv:').update(this.secret).digest('hex').slice(0, 24); }
   allows(k: unknown): boolean { return typeof k === 'string' && k === this.key(); }
   playlist(): string { return this.m3u; }
+  /**
+   * the playlist as Jellyfin gets it: every re-stream address is swapped for `wrap(url)` (our /iptv/rs route), so a play or recording that
+   * Jellyfin starts on its own is fetched by this server through the VPN and refused while the VPN is down, never from the home address
+   */
+  jellyfinPlaylist(wrap: (url: string) => string): string {
+    return this.m3u.replace(/^(https?:\/\/\S+)$/gm, (u) => (isRestream(u) ? wrap(u) : u));
+  }
   /** channel name → category, read from the published playlist (Jellyfin doesn't pass the M3U group on) */
   groupOf(name: string): string | undefined {
     if (this.groups?.src !== this.m3u) {
@@ -848,7 +859,7 @@ export class IptvOrg {
         } catch (e) { this.log(`iptv: Xumo list: ${(e as Error).message}`); }
       }
       pool = splitChannels(mergeSameId(applyPinned(pool, this.hostHdrs)));
-      const rs = dropRestreams(pool);
+      const rs = this.cfg.restreams === 'all' ? { pool, dropped: 0, channels: 0 } : dropRestreams(pool);
       // the ones that stay (ESPN, the live CNN) play only through a VPN: vpnOnly() below, checked before every play
       pool = rs.pool;
       this.log(`iptv: ${rs.dropped} re-streams dropped, ${rs.channels} channels had nothing else`);
