@@ -26,7 +26,7 @@
 @keyframes ls-reveal { from { opacity: 1; } to { opacity: 0; } }
 
 /* what the photo is, and the credit its licence asks for: small, bottom right, over the vignette */
-.ls-cap { position: absolute; right: max(var(--gutter, 2rem), 1.5rem); bottom: 1.6rem; z-index: 3; display: grid; justify-items: end; gap: .15rem; max-width: 70%; text-align: right; font-size: max(12px, .78rem); line-height: 1.3; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); margin: 0; animation: ls-cap-in 1.2s ease .5s both; }
+.ls-cap { position: absolute; right: max(var(--gutter, 2rem), 1.5rem); bottom: 1.6rem; z-index: 3; display: grid; justify-items: end; gap: .15rem; max-width: 70%; text-align: right; font-size: max(12px, .78rem); line-height: 1.3; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); margin: 0; animation: ls-cap-in 1.2s ease .9s both; }
 @keyframes ls-cap-in { from { opacity: 0; } to { opacity: 1; } }
 .ls-cap b { font-weight: 400; opacity: .82; }
 .ls-cap span { opacity: .55; }
@@ -36,7 +36,7 @@
 html.layout-tv .ls-cap { font-size: max(1rem, var(--tv-lab, 1rem)); bottom: 2.4rem; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ls-layer { transition: none; }
+  .ls-layer, .ls-layer.on { transition: none; }
   .ls-cap { animation: none; }
   .ls-in.ready .ls-img, .ls-out.ready .ls-img, .ls-in.ready .ls-spot, .ls-out.ready .ls-spot { animation: none; }
   .ls-out .ls-spot { opacity: 0; }
