@@ -608,7 +608,7 @@ export class MockSource implements CinemaSource {
     rememberOriginal(out.id, out.facts?.originalLang ?? out.facts?.originalLanguage);
     const nasLeaves = this.nasLeavesFor(out);
     // a copy on the server has an item id (the "..." menu's More languages asks for it)
-    if (out.audioLangCodes && !out.jellyfinId) out.jellyfinId = `jf-${t.id}`;
+    if (out.audioLangCodes && !out.jellyfinId) Object.assign(out, { jellyfinId: `jf-${t.id}`, canAddAudio: true });
     return nasLeaves ? { ...out, nasLeaves } : out;
   }
 

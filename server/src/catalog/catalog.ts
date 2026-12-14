@@ -1802,6 +1802,9 @@ export class LiveCatalog {
       audioLanguages: audio.map((a) => a.DisplayTitle ?? a.Language ?? '').filter(Boolean),
       subtitleLanguages: langStreams.filter((x) => x.Type === 'Subtitle').map((a) => a.DisplayTitle ?? a.Language ?? '').filter(Boolean),
       // a dialect / variant the track names stays itself (Mandarin and Cantonese are two choices, never one "Chinese")
+      // "..." menu > More audio languages: only while asking is switched on (AUDIO_REQUESTS=on: kept off until a lined-up language has been
+      // played live on desktop and Fire TV, Edison's 13 Dec rule) and the server can fetch a second copy
+      ...(langStreams.length && this.companions?.cfg.enabled && /^(on|1|true)$/i.test(process.env.AUDIO_REQUESTS ?? '') ? { canAddAudio: true } : {}),
       ...(langStreams.length ? { audioLangCodes: [...new Set(audio.map((a) => streamLang(a, 'audio')).filter((c) => c && c !== 'und'))], subtitleLangCodes: [...new Set(langStreams.filter((x) => x.Type === 'Subtitle').map((a) => streamLang(a, 'sub')).filter((c) => c && c !== 'und'))] } : {}),
       source: src ? { container: (src.Container ?? '').toUpperCase(), video: video?.DisplayTitle ?? '', audio: audio[0]?.DisplayTitle ?? '', sizeGb: src.Size ? Math.round(src.Size / 1e8) / 10 : undefined, bitrateMbps: src.Bitrate ? Math.round(src.Bitrate / 1e5) / 10 : undefined, path: src.Path ?? undefined } : undefined,
       extras: (jfItem?.LocalTrailerCount ?? 0) > 0 ? [{ id: `${base.id}-trailer`, title: 'Trailer', kind: 'Trailer', runtimeMin: 2 }] : [],
@@ -3154,7 +3157,7 @@ export class LiveCatalog {
    */
   async requestAudio(itemId: string, lang: string): Promise<ReturnType<Companions['status']> & { has?: boolean }> {
     const c = this.companions;
-    if (!c?.cfg.enabled) throw new HttpError(503, 'Getting other languages is off on this server');
+    if (!c?.cfg.enabled || !/^(on|1|true)$/i.test(process.env.AUDIO_REQUESTS ?? '')) throw new HttpError(503, 'Adding audio languages is off on this server');
     const key = this.cfg.jellyfinApiKey;
     const get = async (qs: Record<string, string>) => {
       const q = new URLSearchParams({ Recursive: 'true', Fields: 'Path,MediaStreams,ProductionYear,RunTimeTicks', IsMissing: 'false', ...qs });

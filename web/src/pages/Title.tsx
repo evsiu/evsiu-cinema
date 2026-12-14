@@ -499,7 +499,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
               onChange={pvSound.setVolume}
             />
           )}
-          <TitleMenu open={actionsOpen} onClose={() => setActionsOpen(false)} anchor={menuAnchor} titleId={t.id} itemId={t.audioLangCodes ? (nextEp?.jellyfinId ?? t.jellyfinId) : undefined} audioCodes={langs.audio} subtitleCodes={langs.subtitle} original={t.facts?.originalLang ?? (t.language !== 'xx' ? t.language : undefined)}>
+          <TitleMenu open={actionsOpen} onClose={() => setActionsOpen(false)} anchor={menuAnchor} titleId={t.id} itemId={t.canAddAudio && t.audioLangCodes ? (nextEp?.jellyfinId ?? t.jellyfinId) : undefined} audioCodes={langs.audio} subtitleCodes={langs.subtitle} original={t.facts?.originalLang ?? (t.language !== 'xx' ? t.language : undefined)}>
             {resumable && (
               <Focusable className="tmenu-row" onEnter={() => (setActionsOpen(false), nav(playPath(t, nextEp?.id, { restart: true })))} testId="title-restart">
                 <span>Play from beginning</span>

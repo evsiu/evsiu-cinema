@@ -297,6 +297,8 @@ export interface TitleDetail extends TitleSummary {
   subtitleLanguages: string[];
   /** 2-letter codes of the audio / subtitle tracks the library file really carries (absent when unknown, e.g. a show) */
   audioLangCodes?: string[];
+  /** the server can add an audio language this copy lacks ("..." menu > More; AUDIO_REQUESTS=on) */
+  canAddAudio?: boolean;
   subtitleLangCodes?: string[];
   source?: { container: string; video: string; audio: string; sizeGb?: number; bitrateMbps?: number; path?: string };
   extras: { id: string; title: string; kind: 'Trailer' | 'Featurette' | 'Behind the scenes' | 'Version'; runtimeMin: number }[];
