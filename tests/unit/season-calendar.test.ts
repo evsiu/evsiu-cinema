@@ -70,8 +70,8 @@ describe('seasonal calendar through the year', () => {
     expect(inWindow(easterDef, at('2026-03-25'))).toBe(false); // opens 10 days ahead (Mar 26)
     expect(inWindow(easterDef, at('2026-03-26'))).toBe(true);
     expect(inWindow(easterDef, at('2026-03-20'))).toBe(false);
-    expect(inWindow(easterDef, at('2026-04-06'))).toBe(true);
-    expect(inWindow(easterDef, at('2026-04-07'))).toBe(false);
+    expect(inWindow(easterDef, at('2026-04-05'))).toBe(true); // Easter Sunday
+    expect(inWindow(easterDef, at('2026-04-06'))).toBe(false); // gone the day after, with its card
     const hanukkahDef = COLLECTIONS.find((c) => c.id === 'hanukkah')!.window!;
     expect(inWindow(hanukkahDef, at('2026-12-03'))).toBe(true);
     expect(inWindow(hanukkahDef, at('2027-01-04'))).toBe(false);
