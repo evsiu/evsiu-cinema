@@ -156,7 +156,7 @@ html.layout-tv .gpk-ch { font-size: max(var(--tv-lab), 0.92rem) !important; }
 /* the guide's star: a round glass button after the channel number (where the star always was), in the row's flow so it never
    covers the logo. Click / tap toggles the favourite: an empty star on a channel, a gold one on a favourite (14 Dec 2026, Edison).
    A remote holds OK on the row for the same, so the TV layout shows the gold star on favourites only, in the same round chip. */
-.guide2-ch .ch-star.g-star, .guide2-ch .ch-fav.g-fav { position: relative; inset: auto; transform: none; flex: none; margin: 0 0 0 -0.2rem; width: 1.75rem; height: 1.75rem; border-radius: 50%; display: grid; place-items: center; font-size: 0.95rem; line-height: 1; }
+.guide2-ch .ch-star.g-star, .guide2-ch .ch-fav.g-fav { position: relative; inset: auto; transform: none; flex: none; margin: 0 0 0 -0.2rem; width: 1.75rem; height: 1.75rem; border-radius: 50%; display: grid; place-items: center; font-size: max(0.95rem, 14px); line-height: 1; }
 .guide2-ch .ch-star.g-star { color: rgba(255, 255, 255, 0.72); transition: color 0.15s, filter 0.15s; }
 .guide2-ch .ch-star.g-star.on, .guide2-ch .ch-fav.g-fav { color: #ffd66b; }
 .guide2-ch .ch-fav.g-fav { background: var(--lg-body); box-shadow: var(--lg-spec); text-shadow: var(--lg-text-shadow); }
