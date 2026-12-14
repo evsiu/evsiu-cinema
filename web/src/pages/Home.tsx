@@ -1,5 +1,5 @@
 import { withoutRemoved } from '../data/removed';
-import { balanceRows, groupFranchises, organizeRows } from '../../../shared/rows';
+import { balanceRows, groupFranchises, organizeRows, rowsForDay } from '../../../shared/rows';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HomeData } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
@@ -10,6 +10,7 @@ import { ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
 import { CollectionLanes, SeasonalAmbient } from '../components/SeasonalRows';
+import { useCollectionsDate } from '../components/SeasonalDecor';
 import { BrandShelf } from '../components/Brands';
 import { isLite, markPainted, report, setLite } from '../app/diag';
 import { resolveRowsAhead } from '../data/resolve';
@@ -17,19 +18,22 @@ import { resolveRowsAhead } from '../data/resolve';
 /** Hero + rows + data attribution: Home, Movies, TV Shows and the service pages share it. */
 export function CatalogView({ data, kicker, heroKey = 'HERO', testId, onChanged, children, enter = true, slot, slotAt = 2, tail, shelf }: { data: HomeData; kicker?: string; heroKey?: string; testId: string; onChanged?: () => void; children?: React.ReactNode; enter?: boolean; /** rendered before row `slotAt` (Home's seasonal rows) */ slot?: React.ReactNode; slotAt?: number; /** rendered after the rows (lazy collection rows) */ tail?: React.ReactNode; /** rendered above the first row, under the hero (Home's brand shelf) */ shelf?: React.ReactNode }) {
   useEffect(() => focusBackdrop(undefined, true), []);
+  // season rows come for the days around the server's; this viewer sees the ones in season on their own calendar day
+  const { override: day } = useCollectionsDate();
+  const rows = rowsForDay(data.rows, day);
   return (
     <div className={`page catalog${enter ? '' : ' after-skeleton'}`} data-testid={testId}>
       <Hero items={data.hero} kicker={kicker} focusKey={heroKey} />
       {children}
       <div className="rows">
         {shelf}
-        {groupFranchises(organizeRows(balanceRows(withoutRemoved(data.rows)))).map((r, i) => (
+        {groupFranchises(organizeRows(balanceRows(withoutRemoved(rows)))).map((r, i) => (
           <Fragment key={r.id}>
             {i === slotAt && slot}
             <RowView row={r} index={i} onChanged={onChanged} />
           </Fragment>
         ))}
-        {slotAt >= data.rows.length && slot}
+        {slotAt >= rows.length && slot}
         {tail}
       </div>
       {data.attribution?.length ? (

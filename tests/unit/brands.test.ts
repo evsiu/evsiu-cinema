@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BRANDS, THEME_LABEL, brandById, familyOf, daysUntilWindow, seasonTileById, seasonTiles, shelfBrands, validateBrands } from '../../shared/catalog/brands';
+import { BRANDS, SHELF_HOLIDAYS_MAX, THEME_LABEL, brandById, familyOf, daysUntilWindow, seasonTileById, seasonTiles, shelfBrands, validateBrands } from '../../shared/catalog/brands';
 import { COLLECTIONS, collectionById } from '../../shared/catalog/collections';
 
 const at = (iso: string) => new Date(`${iso}T19:00:00Z`);
@@ -50,15 +50,15 @@ describe('the season cards: one season-wide card, then a card per holiday', () =
     expect(keys).toContain('season-diwali');
     expect(keys).toContain('season-thanksgiving');
     expect(keys).not.toContain('season-halloween');
-    expect(keys.length).toBeLessThanOrEqual(5);
+    expect(keys.length).toBeLessThanOrEqual(1 + SHELF_HOLIDAYS_MAX);
   });
-  it('is Winter plus Christmas in mid-December, and Christmas leads the holidays over Thanksgiving on Nov 27', () => {
+  it('is Winter plus Christmas in mid-December, and on Nov 27 Christmas is on while Thanksgiving (over the day before) has left', () => {
     const t = seasonTiles(at('2026-12-15'));
     expect(t[0]).toMatchObject({ key: 'season', theme: 'winter', label: 'Winter' });
     expect(t.find((x) => x.key === 'season-christmas')!.collections).toContain('christmas');
     const n27 = seasonTiles(at('2026-11-27')).filter((x) => x.kind === 'holiday').map((x) => x.key);
     expect(n27.indexOf('season-christmas')).toBeGreaterThanOrEqual(0);
-    expect(n27.indexOf('season-christmas')).toBeLessThan(n27.indexOf('season-thanksgiving'));
+    expect(n27).not.toContain('season-thanksgiving');
   });
   it('every day of the year has a season-wide card, with its collections live that day', () => {
     for (let d = 0; d < 366; d++) {
@@ -83,7 +83,7 @@ describe('the season cards: one season-wide card, then a card per holiday', () =
       for (const t of seasonTiles(day)) if (!t.live) {
         seen++;
         expect(t.inDays).toBeGreaterThan(0);
-        expect(t.line).toMatch(/Coming up|tomorrow/);
+        expect(t.line).toMatch(/^(In \d+ days|Tomorrow)$/);
       }
     }
     expect(seen).toBeGreaterThanOrEqual(0);
@@ -138,12 +138,15 @@ describe('season card rules (Nov 2026)', () => {
     expect(keys).toContain('season-dia-de-muertos');
     expect(keys.every((k) => /^[a-z0-9-]+$/.test(k))).toBe(true);
   });
-  it('Thanksgiving is "coming up" until two weeks before, then in season until the day after', () => {
+  it('Thanksgiving is "coming up" until two weeks before, then in season through the day itself', () => {
     const t = (d: string) => seasonTiles(new Date(`${d}T12:00:00-07:00`), {}).find((x) => x.key === 'season-thanksgiving');
     expect(t('2026-11-01')?.live).toBe(false);
-    expect(t('2026-11-01')?.line).toMatch(/Coming up/);
+    expect(t('2026-11-01')?.line).toBe('In 25 days');
     expect(t('2026-11-15')?.live).toBe(true);
-    expect(t('2026-11-27')?.live).toBe(true);
+    expect(t('2026-11-15')?.inDays).toBe(11);
+    expect(t('2026-11-26')?.live).toBe(true);
+    expect(t('2026-11-26')?.inDays).toBeUndefined();
+    expect(t('2026-11-27')).toBeUndefined();
     expect(t('2026-11-29')?.live).not.toBe(true);
   });
 });

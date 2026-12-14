@@ -668,6 +668,8 @@ export interface Row {
   note?: string;
   /** the service a row speaks for */
   service?: string;
+  /** a season row: the calendar days (YYYY-MM-DD) it is in season; the app shows it only when its viewer's own day is one of them */
+  seasonDays?: string[];
 }
 
 export interface HomeData {
