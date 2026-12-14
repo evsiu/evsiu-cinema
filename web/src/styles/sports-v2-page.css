@@ -22,7 +22,11 @@
 
 /* Edit: a removed league stays in the list, dimmed, with Add on its right */
 .sports-v2 .lr-slot { display: flex; align-items: center; gap: 1rem; }
-.sports-v2 .lr-slot > .lr-row { flex: 1 1 auto; min-width: 0; }
+.sports-v2 .lr-slot > .lr-row { flex: 1 1 auto; min-width: 0; margin-right: 0; }
+/* while editing the rows hold still (no grow on hover / focus), so a row's grip never slides under its Remove button;
+   the held row still lifts (brighter wash) and nudges right a little */
+.sports-v2 .lr.editing .lr-row:hover, .sports-v2 .lr.editing .lr-row[data-focused='true'], .sports-v2 .lr.editing .lr-row.is-focused { transform: none; }
+.sports-v2 .lr.editing .lr-row.held { transform: translateX(.6rem); }
 .sports-v2 .lr-slot.off > .lr-row { opacity: .4; }
 .sports-v2 .lr-toggle { flex: none; }
 @media (max-width: 700px) { .sports-v2 .lr-toggle .sp-tool-label { display: none; } }
