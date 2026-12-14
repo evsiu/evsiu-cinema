@@ -23,6 +23,7 @@ import { Art, EmptyState, ErrorNote, Modal, Spinner } from '../components/ui';
 import { arrowPressFresh, Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { useSubtiles } from '../components/useSubtiles';
 import { VpnMark } from '../components/VpnMark';
+import { useChannelFav } from '../components/useChannelFav';
 import { useFocusFollowsItem } from '../nav/followFocus';
 import '../styles/round5.css';
 import '../styles/live-peek.css';
@@ -414,14 +415,16 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
               const r = rows.first + i;
               return (
                 <div key={c.id} className={`guide2-ch${r === focus.row && active ? ' row-on' : ''}${c.dead ? ' dead' : ''}`} title={c.dead ? `${c.name}: unavailable right now` : c.name} style={{ transform: `translateY(${r * g.rowH}px)` }} data-testid={`guide-ch-${c.id}`}>
-                  {/* the marks sit ON the logo (VPN along its foot, the star in its corner), so the narrow column never grows past the
-                      programmes (13 Dec 2026, Edison: the VPN tag overlapped the guide) */}
+                  {/* the VPN mark sits ON the logo (along its foot), so the narrow column never grows past the programmes (13 Dec 2026,
+                      Edison: the VPN tag overlapped the guide). The star sits after the channel number, where it was, as a round button
+                      that favourites / un-favourites the channel (14 Dec 2026, Edison: "i liked the star where it was before but it should
+                      be in a circle as a button"); a remote holds OK on the row for the same, so TV shows it on favourites only */}
                   <span className="g-logo-box">
                     <GuideLogo c={c} />
                     {c.vpn && <VpnMark c={c} />}
-                    {tvLayout ? c.favorite && <span className="ch-fav" aria-label="Favorite">★</span> : <FavStar c={c} small />}
                   </span>
                   <span className="ch-num mono">{c.number}</span>
+                  {tvLayout ? c.favorite && <span className="ch-fav g-fav" aria-label="Favorite">★</span> : <FavStar c={c} small />}
                 </div>
               );
             })}
@@ -603,26 +606,23 @@ function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: 
 
 /** a star on a channel: tap / click to favorite (a remote holds Enter on the channel for the same in its sheet). Memoised: the guide
  *  re-renders on every D-pad move, and each visible row's star used to re-render with it (about 15 per press) for an unchanged star. */
-const FavStar = memo(function FavStar({ c, small = false }: { c: LiveChannel; /** the guide's column: a small star on the logo's corner (an empty one shows on a pointer hover only) */ small?: boolean }) {
-  const { source, bump, toast } = useApp();
+const FavStar = memo(function FavStar({ c, small = false }: { c: LiveChannel; /** the guide's column: a round star button after the channel number */ small?: boolean }) {
+  const { on, toggle } = useChannelFav(c.id, c.name, c.favorite);
   return (
     <button
       type="button"
       tabIndex={-1}
-      className={`ch-star${small ? ' g-star' : ''}${c.favorite ? ' on' : ''}`}
-      aria-label={c.favorite ? `Remove ${c.name} from favorites` : `Add ${c.name} to favorites`}
-      aria-pressed={!!c.favorite}
+      className={`ch-star${small ? ' g-star' : ''}${on ? ' on' : ''}`}
+      aria-label={on ? `Remove ${c.name} from favorites` : `Add ${c.name} to favorites`}
+      aria-pressed={on}
       data-testid={`fav-${c.id}`}
       onClick={(e) => {
         e.stopPropagation();
-        void source
-          .setChannelFavorite(c.id, !c.favorite)
-          .then(bump)
-          .catch(() => toast('Couldn’t change favorites', 'err'));
+        toggle();
       }}
       onKeyDown={(e) => e.stopPropagation()}
     >
-      {c.favorite ? '★' : '☆'}
+      {on ? '★' : '☆'}
     </button>
   );
 }, (a, b) => a.c.id === b.c.id && a.c.favorite === b.c.favorite && a.c.name === b.c.name && a.small === b.small);

@@ -225,6 +225,10 @@ export class LiveTvService {
   }
 
   async favorite(s: LiveSession, channelId: string, on: boolean): Promise<void> {
+    // the channel's name is the stored favourite's key. It is learnt from this user's guide, which may not have been read since the
+    // server started (a star pressed on the play bar, straight from a link): read it now, or un-starring left the name-keyed favourite
+    // behind and the next guide put the star back on (14 Dec 2026, Edison: "the favorite system needs to work every time")
+    if (!this.chNames.get(s.userId)?.has(jfId(channelId))) await this.guide(s, 0).catch(() => undefined);
     const names = this.chNames.get(s.userId);
     const name = names?.get(jfId(channelId)) ?? '';
     if (this.favs && name) this.favs.set(s.userId, this.favKey(name), name, on);
@@ -327,12 +331,13 @@ export class LiveTvService {
   /** what the player overlay needs for a channel: now / next, and a recording of the current programme (Start over) */
   async liveInfo(s: LiveSession, channelItemId: string): Promise<LiveInfo> {
     const [guide, rec] = await Promise.all([this.guide(s, 4).catch(() => [] as LiveChannel[]), this.recordings(s).catch(() => null)]);
-    const ch = guide.find((c) => c.id === `jf-${channelItemId}`);
+    // (a channel listed twice plays from either copy: its other ids are altIds)
+    const ch = guide.find((c) => c.id === `jf-${channelItemId}` || !!c.altIds?.includes(`jf-${channelItemId}`));
     const t = this.now();
     const idx = ch ? ch.programs.findIndex((p) => Date.parse(p.start) <= t && Date.parse(p.end) > t) : -1;
     const now = idx >= 0 ? ch!.programs[idx] : undefined;
     const startOver = now && rec ? rec.recordings.find((r) => r.channelId === `jf-${channelItemId}` && (r.programId === now.id || (Date.parse(r.start) <= Date.parse(now.start) + 60_000 && Date.parse(r.end) >= Date.parse(now.end) - 60_000))) : undefined;
-    return { channelId: `jf-${channelItemId}`, number: ch?.number ?? '', name: ch?.name ?? '', ...(ch?.logo ? { logo: ch.logo } : {}), now, next: idx >= 0 ? ch!.programs[idx + 1] : undefined, startOverId: startOver?.id };
+    return { channelId: `jf-${channelItemId}`, number: ch?.number ?? '', name: ch?.name ?? '', ...(ch?.favorite ? { favorite: true } : {}), ...(ch?.logo ? { logo: ch.logo } : {}), now, next: idx >= 0 ? ch!.programs[idx + 1] : undefined, startOverId: startOver?.id };
   }
 
   /** Sportarr events (library) → the live channel airing them */

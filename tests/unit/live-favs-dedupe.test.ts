@@ -46,6 +46,14 @@ describe('duplicate channels', () => {
     expect(map.size).toBe(0);
     expect(setFavorite.mock.calls.filter((c) => (c as unknown[])[3] === false).map((c) => (c as unknown[])[2]).sort()).toEqual(['a1', 'b2']);
   });
+  it('un-starring works before the guide was ever read (a star on the play bar after a restart): the stored favourite goes too', async () => {
+    const { svc, map, setFavorite } = service([{ ...bloomA, UserData: { IsFavorite: true } }], [], [['bloombergtv', 'Bloomberg TV']]);
+    await svc.favorite(s, 'jf-a1', false);
+    expect(map.size).toBe(0);
+    expect(setFavorite).toHaveBeenCalledWith('t', 'u1', 'a1', false);
+    await svc.favorite(s, 'jf-a1', true);
+    expect([...map.values()]).toEqual(['Bloomberg TV']);
+  });
   it('channels with different names or sources stay separate', async () => {
     const g = await service([{ Id: 'x', Name: 'ABC', ChannelNumber: '7.1' }, { Id: 'y', Name: 'ABC', ChannelNumber: '60' }, { Id: 'z', Name: 'CNN', ChannelNumber: '60' }]).svc.guide(s, 24);
     expect(g).toHaveLength(3);

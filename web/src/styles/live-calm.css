@@ -153,10 +153,12 @@ html.layout-tv .gpk-ch { font-size: max(var(--tv-lab), 0.92rem) !important; }
 .guide2-ch .g-logo-box .ch-vpn { position: absolute; left: 50%; bottom: -0.3rem; transform: translateX(-50%); z-index: 1; padding: 0.04rem 0.28rem; }
 .ct-art .ch-vpn { position: absolute; right: 0.4rem; bottom: 0.35rem; z-index: 2; }
 .lps-pic .ch-vpn { position: absolute; right: 0.6rem; top: 0.6rem; z-index: 2; }
-/* the guide's star: a small mark on the logo's top corner. A favourite always shows it (gold); on a pointer device an empty star
-   appears on the row under the pointer, to favourite the channel with a click (a remote holds OK on the row for the same) */
-.guide2-ch .g-logo-box .ch-fav { position: absolute; right: -0.35rem; top: -0.3rem; margin: 0; z-index: 1; font-size: 0.75rem; line-height: 1; color: #ffd66b; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
-.guide2-ch .g-logo-box .ch-star.g-star { top: -0.45rem; right: -0.5rem; width: 1.4rem; height: 1.4rem; font-size: 0.8rem; color: rgba(255, 255, 255, 0.85); opacity: 0; transition: opacity 0.15s; }
-.guide2-ch .g-logo-box .ch-star.g-star.on { opacity: 1; color: #ffd66b; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
-html:not(.kbd) .guide2-ch:hover .ch-star.g-star, .guide2-ch .ch-star.g-star:focus-visible { opacity: 1; }
-@media (hover: none) { .guide2-ch .g-logo-box .ch-star.g-star:not(.on) { display: none; } }
+/* the guide's star: a round glass button after the channel number (where the star always was), in the row's flow so it never
+   covers the logo. Click / tap toggles the favourite: an empty star on a channel, a gold one on a favourite (14 Dec 2026, Edison).
+   A remote holds OK on the row for the same, so the TV layout shows the gold star on favourites only, in the same round chip. */
+.guide2-ch .ch-star.g-star, .guide2-ch .ch-fav.g-fav { position: relative; inset: auto; transform: none; flex: none; margin: 0 0 0 -0.2rem; width: 1.75rem; height: 1.75rem; border-radius: 50%; display: grid; place-items: center; font-size: 0.95rem; line-height: 1; }
+.guide2-ch .ch-star.g-star { color: rgba(255, 255, 255, 0.72); transition: color 0.15s, filter 0.15s; }
+.guide2-ch .ch-star.g-star.on, .guide2-ch .ch-fav.g-fav { color: #ffd66b; }
+.guide2-ch .ch-fav.g-fav { background: var(--lg-body); box-shadow: var(--lg-spec); text-shadow: var(--lg-text-shadow); }
+html:not(.kbd) .guide2-ch .ch-star.g-star:hover { color: #fff; filter: brightness(1.2); }
+html:not(.kbd) .guide2-ch .ch-star.g-star.on:hover { color: #ffe08a; }
