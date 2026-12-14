@@ -17,6 +17,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
 import type { BrowseFilters, LiveChannel, Rating, SearchQuery, TitleKind } from '../../shared/types';
 import { Companions, companionConfigFromEnv } from './pipeline/companions';
+import { SubtitleRequests, subReqConfigFromEnv } from './pipeline/subrequests';
 import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalog/catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security/security';
 import type { Config } from './config';
@@ -246,7 +247,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   // security headers: CSP / frame-ancestors on the app shell, nosniff + referrer policy everywhere, HSTS behind HTTPS
   app.addHook('onSend', async (req, reply, payload) => {
     const type = String(reply.getHeader('content-type') ?? '');
-    const h = securityHeaders({ https: req.protocol === 'https', html: /^text\/html/.test(type), api: req.url.startsWith('/api/') && !req.url.startsWith('/api/img') && !req.url.startsWith('/api/stream/') && !req.url.startsWith('/api/livehls/'), csp: process.env.CSP, connect: cfg.partyRelay ? [new URL(cfg.partyRelay).origin.replace(/^http/, 'ws')] : undefined });
+    const h = securityHeaders({ https: req.protocol === 'https', html: /^text\/html/.test(type), api: req.url.startsWith('/api/') && !req.url.startsWith('/api/img') && !req.url.startsWith('/api/stream/') && !req.url.startsWith('/api/livehls/'), csp: process.env.CSP, connect: cfg.partyRelay ? partyConnect(cfg.partyRelay) : undefined });
     for (const [k, v] of Object.entries(h)) if (!reply.hasHeader(k)) reply.header(k, v);
     return payload;
   });
@@ -269,7 +270,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'], customTypes: /^(application\/json|text\/|application\/javascript)/ });
   app.get(API.config, async (req): Promise<ConfigResponse> => {
     const viaT = viaTunnel(req.headers, cfg.tunnelHosts);
-    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay } : {}), ...(cfg.partyRelay && cfg.klipyKey ? { partyGifs: true } : {}) };
+    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay, ...(cfg.partyLink ? { partyLink: cfg.partyLink } : {}) } : {}), ...(cfg.partyRelay && cfg.klipyKey ? { partyGifs: true } : {}) };
   });
   // round 8: memory status (warm/pinned bytes, controller budget, PSI) when the head store runs
   // round 9: the image pipeline (sharp on the alpine image) is checked once at startup and reported here
@@ -312,6 +313,17 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     const headTick = setInterval(() => void cat.refreshHeads().catch(() => 0), 5 * 60_000);
     headTick.unref();
     // extra audio languages set ahead in Settings: a second copy's audio is fetched and lined up in the background (pipeline/companions.ts)
+    // subtitles in any language from the title menu (pipeline/subrequests.ts): Bazarr searches the subtitle sites
+    const subCfg = subReqConfigFromEnv();
+    if (subCfg.bazarr && process.env.NODE_ENV !== 'test') {
+      cat.subRequests = new SubtitleRequests(subCfg, {
+        fetchImpl,
+        refresh: async (id) => {
+          await fetchImpl(`${cfg.jellyfinUrl}/Items/${encodeURIComponent(id)}/Refresh?MetadataRefreshMode=Default&ImageRefreshMode=None&ReplaceAllMetadata=false&ReplaceAllImages=false`, { method: 'POST', headers: { Authorization: `MediaBrowser Token="${cfg.jellyfinApiKey}"` }, signal: AbortSignal.timeout(20_000) });
+        },
+        log: (msg, d) => app.log.info({ ...d }, `[subtitles] ${msg}`),
+      });
+    }
     const compCfg = companionConfigFromEnv();
     if (compCfg.enabled && process.env.NODE_ENV !== 'test') {
       cat.companions = new Companions(compCfg, {
@@ -1250,6 +1262,23 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     session(req);
     return catalog.companions?.status(req.params.id, audioLang(req.query.lang)) ?? { status: 'none' };
   });
+  // "..." menu > subtitles in a language the file doesn't have: a real track from the subtitle sites (pipeline/subrequests.ts)
+  app.post<{ Params: { id: string }; Body: { lang?: string } }>('/api/subtitle-request/:id', async (req) => {
+    session(req);
+    return catalog.requestSubtitle(req.params.id, audioLang(req.body?.lang).split('-')[0]!);
+  });
+  app.get<{ Params: { id: string }; Querystring: { lang?: string } }>('/api/subtitle-request/:id', async (req) => {
+    session(req);
+    return catalog.subtitleRequestState(req.params.id, audioLang(req.query.lang).split('-')[0]!);
+  });
+  // "..." menu > More languages: what copies / subtitle sites of this title really carry (an indexer search + Bazarr, cached a day)
+  app.get<{ Querystring: { q?: string; kind?: string; year?: string; item?: string; part?: string } }>('/api/languages-found', async (req) => {
+    session(req);
+    const query = String(req.query.q ?? '').trim().slice(0, 200);
+    if (!query) throw new HttpError(400, 'q required');
+    const year = Number(req.query.year);
+    return catalog.languagesFound({ query, kind: req.query.kind === 'tv' ? 'tv' : 'movie', ...(year > 1800 && year < 3000 ? { year } : {}), ...(req.query.item ? { itemId: String(req.query.item).slice(0, 64) } : {}), ...(req.query.part === 'audio' || req.query.part === 'subtitles' ? { part: req.query.part } : {}) });
+  });
   app.get<{ Params: { id: string } }>('/api/playback/position/:id', async (req) => catalog.positionInfo(session(req), req.params.id));
   app.post<{ Body: ReportBody }>(API.report, async (req) => {
     const body = typeof req.body === 'string' ? (JSON.parse(req.body) as ReportBody) : req.body;
@@ -1480,7 +1509,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // every indexer down = "could not ask", not "not found" (9 Dec 2026, Wildwood): the not-found status words it that way
     {
       const hedge = (app as unknown as { hedge?: HedgedSearch }).hedge;
-      if (hedge) cat.prefilter.attach({ indexersDown: () => hedge.indexersDown() });
+      if (hedge) cat.prefilter.attach({ indexersDown: () => hedge.indexersDown(), indexersPaused: () => hedge.indexersPaused() });
     }
     // local NZBs (local-nzb.ts, LOCAL_NZB=off): a release AltMount imported once goes back to the arr from its stored NZB, no indexer asked
     {
@@ -2706,4 +2735,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
 /** origins Google Cast receiver apps run on (the Default Media Receiver and CAF receivers are served from Google) */
 function castReceiverOrigin(origin: string): boolean {
   return /^https:\/\/([a-z0-9-]+\.)*(gstatic\.com|googleusercontent\.com|google\.com|googleapis\.com)$/i.test(origin);
+}
+
+/** the relay origins pages may reach: its WebSocket (the party) and its https side (short party links) */
+export function partyConnect(relay: string): string[] {
+  const u = new URL(relay);
+  return [`${u.protocol === 'ws:' ? 'ws:' : 'wss:'}//${u.host}`, `${u.protocol === 'ws:' ? 'http:' : 'https:'}//${u.host}`];
 }

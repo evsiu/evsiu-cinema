@@ -281,6 +281,21 @@ export class HedgedSearch {
    * null when at least one can answer or the status cannot be read (fail open: then it is an honest "not found").
    */
   async indexersDown(): Promise<string[] | null> {
+    const o = await this.indexersOut();
+    return o && o.out.length === o.all ? o.out : null;
+  }
+
+  /**
+   * Some usenet indexers are out right now (disabled by Prowlarr, e.g. its daily API limit, or parked here) while at least one answers: their
+   * names, else null. A search then only saw part of what exists, so "every copy was taken down" is not known (14 Dec 2026, Clayface: the live
+   * re-posts sat on Usenet-Crawler, out for its daily limit, while every NZBgeek copy was gone).
+   */
+  async indexersPaused(): Promise<string[] | null> {
+    const o = await this.indexersOut();
+    return o && o.out.length && o.out.length < o.all ? o.out : null;
+  }
+
+  private async indexersOut(): Promise<{ out: string[]; all: number } | null> {
     try {
       const all = await this.indexers();
       const r = await this.f(`${this.d.prowlarr.url}/api/v1/indexerstatus`, { headers: this.headers(), signal: AbortSignal.timeout(5000) });
@@ -288,8 +303,7 @@ export class HedgedSearch {
       const rows = (await r.json()) as { indexerId?: number; disabledTill?: string }[];
       const now = this.now();
       const disabled = new Set((Array.isArray(rows) ? rows : []).filter((x) => typeof x.indexerId === 'number' && Date.parse(x.disabledTill ?? '') > now).map((x) => x.indexerId!));
-      const out = all.filter((ix) => disabled.has(ix.id) || (this.parked.get(ix.id) ?? 0) > now);
-      return out.length === all.length ? out.map((ix) => ix.name) : null;
+      return { out: all.filter((ix) => disabled.has(ix.id) || (this.parked.get(ix.id) ?? 0) > now).map((ix) => ix.name), all: all.length };
     } catch {
       return null;
     }

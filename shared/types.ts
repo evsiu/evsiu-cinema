@@ -1375,6 +1375,12 @@ export interface CinemaSource {
   requestAudio?(itemId: string, lang: string): Promise<AudioRequestState>;
   /** where that request stands (GET /api/audio-request/:id?lang=) */
   audioRequest?(itemId: string, lang: string): Promise<AudioRequestState>;
+  /** "..." menu > subtitles in a language the file doesn't have: a real track from the subtitle sites (POST /api/subtitle-request/:id) */
+  requestSubtitle?(itemId: string, lang: string): Promise<AudioRequestState>;
+  /** where that request stands (GET /api/subtitle-request/:id?lang=) */
+  subtitleRequest?(itemId: string, lang: string): Promise<AudioRequestState>;
+  /** "..." menu > More languages: the audio / subtitle languages copies of the title really carry (GET /api/languages-found) */
+  languagesFound?(q: { query: string; kind: 'movie' | 'tv'; year?: number; itemId?: string; part?: 'audio' | 'subtitles' }): Promise<LanguagesFound>;
   /** round 9 (UI): the title's trailer for previews (GET /api/trailer/:kind/:id); optional — absent = none */
   getTrailer?(kind: TitleKind, id: string): Promise<TrailerRef | null>;
   /** round 11 (UI): is the server-direct preview clip ready? (GET /api/preview/:kind/:id/status; asking kicks its resolution) */
@@ -1649,6 +1655,12 @@ export interface BreakSummaryView {
 }
 
 /** a request for an audio language the copy doesn't have (server/src/pipeline/companions.ts) */
+/** the languages copies / subtitle sites of a title really carry (2-letter codes, most copies first) */
+export interface LanguagesFound {
+  audio: string[];
+  subtitles: string[];
+}
+
 export interface AudioRequestState {
   status: 'queued' | 'working' | 'ready' | 'failed' | 'none';
   why?: string;

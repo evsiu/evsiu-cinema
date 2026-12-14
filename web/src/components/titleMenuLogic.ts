@@ -1,7 +1,10 @@
 // The title page "..." menu: pure logic (placement next to its button, language rows), kept apart from the React so vitest (no jsdom) can test it.
 import { ORIGINAL_AUDIO } from '../../../shared/title-prefs';
 import { LANGUAGES, SUB_LANGUAGES } from '../../../shared/lang-options';
-import { BASE_LANGS, variantLabel } from '../../../shared/langvariant';
+import { variantLabel } from '../../../shared/langvariant';
+import { ALL_CODES, LANG_REGIONS } from '../../../shared/lang-catalog';
+import { langName, langSearchText } from '../../../shared/lang-names';
+import { lang2 } from '../../../shared/lang-codes';
 
 /**
  * The menu is one big sheet, sized in CSS from the viewport (vw / vh clamps inside the TV safe area, 6 % across and 5 % down). It opens next
@@ -68,11 +71,7 @@ export function nextScale(scale: number, contentH: number, roomH: number, floor:
 export function langLabel(code: string): string {
   const known = variantLabel(code) ?? [...LANGUAGES, ...SUB_LANGUAGES].find((l) => l.code === code)?.label;
   if (known) return known;
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code.toUpperCase();
-  } catch {
-    return code.toUpperCase();
-  }
+  return langName(code);
 }
 
 /** only the languages the file carries (plus the one currently chosen, so it never vanishes); every language when the title's tracks are unknown */
@@ -106,20 +105,6 @@ export function menuLangs(t: { audioLangCodes?: string[]; subtitleLangCodes?: st
   return { audio: uniq([orig, mine.audio]), subtitle: uniq([mine.subtitle === 'off' ? mine.audio : mine.subtitle]) };
 }
 
-/**
- * "More languages" in the Audio column: every common language the copy doesn't carry (Edison, 14 Dec: reach ANY language that exists out
- * there). Picking one asks the server to add that audio from another copy, lined up with ours (server/src/pipeline/companions.ts).
- */
-export function moreAudioLangs(have: string[] | undefined): { v: string; label: string }[] {
-  const base = (c: string) => c.toLowerCase().split('-')[0]!;
-  const got = new Set((have ?? []).map((c) => base(langCode3to1(c))));
-  return BASE_LANGS.filter(([c]) => !got.has(c)).map(([v, label]) => ({ v, label }));
-}
-const THREE: Record<string, string> = { eng: 'en', spa: 'es', fre: 'fr', fra: 'fr', ger: 'de', deu: 'de', ita: 'it', por: 'pt', jpn: 'ja', kor: 'ko', chi: 'zh', zho: 'zh' };
-function langCode3to1(c: string): string {
-  return THREE[c.toLowerCase()] ?? c;
-}
-
 /** the line under the Audio column while a language is being added */
 export function audioRequestNote(lang: string, st: { status: string; why?: string } | undefined): string | undefined {
   if (!st) return undefined;
@@ -127,5 +112,41 @@ export function audioRequestNote(lang: string, st: { status: string; why?: strin
   if (st.status === 'queued' || st.status === 'working') return `Adding ${name} audio from another copy. It lines up with this one, picture unchanged.`;
   if (st.status === 'ready') return `${name} audio is ready. Play uses it.`;
   if (st.status === 'failed') return /line|probes|points|cut/.test(st.why ?? '') ? `No copy with ${name} audio lined up perfectly with this one, so none was added.` : `No copy with ${name} audio at full quality was found.`;
+  return undefined;
+}
+
+/**
+ * "More languages" picker (Edison's card, 14 Dec: found first, then regions; any language in the world, audio and subtitles). `top` = the
+ * languages copies / subtitle sites of THIS title really carry (live check, most copies first), then the original and your language;
+ * `list` = one region's languages A-Z, or, while typing, every language whose name (or code) matches. Languages the file already has are
+ * left out (they are chips of the menu itself).
+ */
+export function pickerLists(o: { have?: string[]; found?: string[]; original?: string; yours?: string; region: string; query: string }): { top: { v: string; label: string }[]; list: { v: string; label: string }[] } {
+  const base = (c: string) => lang2(c.toLowerCase()).split('-')[0]!;
+  const have = new Set((o.have ?? []).map(base));
+  const opt = (c: string) => ({ v: c, label: langName(c) });
+  const ok = (c: string) => /^[a-z]{2}$/.test(c) && !have.has(c);
+  const top = [...new Set([...(o.found ?? []), o.original, o.yours].filter((c): c is string => !!c && c !== 'off' && c !== ORIGINAL_AUDIO).map(base))].filter(ok).slice(0, 12).map(opt);
+  const q = o.query.trim().toLowerCase();
+  const byName = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label);
+  if (q) {
+    const all = ALL_CODES.filter(ok).map(opt);
+    const fq = q.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const words = (x: { v: string }) => langSearchText(x.v).split(/[\s()-]+/);
+    const starts = all.filter((x) => x.v === q || words(x).some((w) => w.startsWith(fq))).sort(byName);
+    const inside = all.filter((x) => !starts.includes(x) && langSearchText(x.v).includes(fq)).sort(byName);
+    return { top, list: [...starts, ...inside].slice(0, 30) };
+  }
+  const reg = LANG_REGIONS.find((r) => r.id === o.region) ?? LANG_REGIONS[0]!;
+  return { top, list: reg.codes.filter(ok).map(opt).sort(byName) };
+}
+
+/** the line under the picker while a subtitle language is being looked for */
+export function subtitleRequestNote(lang: string, st: { status: string; why?: string; has?: boolean } | undefined): string | undefined {
+  if (!st) return undefined;
+  const name = langLabel(lang);
+  if (st.status === 'working' || st.status === 'queued') return `Looking for ${name} subtitles on subtitle sites. Until one is found, Play shows a translated track.`;
+  if (st.status === 'ready') return `${name} subtitles are ready. Play uses them.`;
+  if (st.status === 'failed') return `No subtitle site has ${name} for this title yet. Play shows a translated track.`;
   return undefined;
 }

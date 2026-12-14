@@ -7,10 +7,8 @@ import { createPortal } from 'react-dom';
 import { load, save } from '../data/store';
 import { ChatLineView, Composer } from './ChatBits';
 import { usePartyView } from './PartyChat';
-import { partyHub } from './session';
+import { partyHub, usePartyShareLink } from './session';
 import { panelKey } from './keys';
-
-export const partyLink = (code: string, origin = location.origin) => `${origin}/together/join#${code}`;
 const initials = (n: string) => (n.trim().split(/\s+/).slice(0, 2).map((w) => [...w][0] ?? '').join('') || '?').toUpperCase();
 /** a steady colour per name, so each person keeps theirs in every home */
 export const hueOf = (n: string) => [...n].reduce((h, c) => (h * 31 + c.codePointAt(0)!) % 360, 17);
@@ -184,7 +182,8 @@ function usePopout(on: boolean, onClosed: () => void): Window | null {
 function InviteSheet({ code }: { code: string | null }) {
   const [qr, setQr] = useState('');
   const [copied, setCopied] = useState(false);
-  const link = code ? partyLink(code) : '';
+  // the short link (https://party…/Ab3dE9xYz12Q) a friend opens without signing in to this server
+  const link = usePartyShareLink(code);
   // a phone shares through its own share sheet (Messages, WhatsApp...); a computer copies the link
   const canShare = typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches;
   useEffect(() => {

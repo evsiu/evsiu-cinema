@@ -88,3 +88,29 @@ export class Sealer {
     }
   }
 }
+
+/** a short link's sealed invite (shared/partyLink.ts): the same AES-256-GCM, bound to the link's id */
+export async function sealLinkText(keyB64u: string, id: string, text: string): Promise<string> {
+  const raw = fromB64u(keyB64u);
+  const aad = new TextEncoder().encode(`evsiu-link-1:${id}`);
+  const aead = subtleAvailable() ? await subtleAead(raw, aad) : await nobleAead(raw, aad);
+  const iv = new Uint8Array(12);
+  crypto.getRandomValues(iv);
+  const ct = await aead.seal(iv, new TextEncoder().encode(text));
+  const out = new Uint8Array(iv.length + ct.length);
+  out.set(iv);
+  out.set(ct, iv.length);
+  return toB64u(out);
+}
+/** null when the blob isn't sealed under that key and id */
+export async function openLinkText(keyB64u: string, id: string, blob: string): Promise<string | null> {
+  try {
+    const raw = fromB64u(keyB64u);
+    const aad = new TextEncoder().encode(`evsiu-link-1:${id}`);
+    const aead = subtleAvailable() ? await subtleAead(raw, aad) : await nobleAead(raw, aad);
+    const b = fromB64u(blob);
+    return new TextDecoder().decode(await aead.open(b.subarray(0, 12), b.subarray(12)));
+  } catch {
+    return null;
+  }
+}

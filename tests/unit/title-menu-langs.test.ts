@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { audioRequestNote, moreAudioLangs } from '../../web/src/components/titleMenuLogic';
+import { audioRequestNote, pickerLists } from '../../web/src/components/titleMenuLogic';
 
 describe('"..." menu: languages the copy does not have', () => {
-  it('offers every common language the copy lacks (3-letter file codes too)', () => {
-    expect(moreAudioLangs(['eng', 'jpn']).map((o) => o.v)).toEqual(['es', 'fr', 'de', 'it', 'pt', 'ko', 'zh']);
-    expect(moreAudioLangs(['en', 'es-419']).map((o) => o.v)).not.toContain('es');
+  it('offers every language the copy lacks (3-letter file codes and variants too)', () => {
+    const west = pickerLists({ have: ['eng', 'jpn'], region: 'ew', query: '' }).list.map((o) => o.v);
+    expect(west).toEqual(expect.arrayContaining(['es', 'fr', 'de', 'it', 'pt']));
+    expect(west).not.toContain('en');
+    expect(pickerLists({ have: ['en', 'es-419'], region: 'ew', query: '' }).list.map((o) => o.v)).not.toContain('es');
   });
   it('says plainly where an added language stands (no time estimates)', () => {
     expect(audioRequestNote('es', { status: 'queued' })).toMatch(/^Adding Spanish audio/);

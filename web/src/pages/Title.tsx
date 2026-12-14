@@ -2,7 +2,7 @@ import { toggleMyList, useListed } from '../data/myList';
 import { hueVars, titleColourArt, useArtHue } from '../fx/titleHue';
 import { leavesPhrase } from '../../../shared/janitor-policy';
 import { ArtWash } from '../components/ArtWash';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { handOver, holdReveal, isHeld } from '../art/reveal';
 import { getTitleCached, invalidateTitle, invalidateTitles } from '../data/prefetch';
 import { titlePollActive, titlePollDelayMs } from '../../../shared/prepare-budget';
@@ -207,6 +207,8 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const more = useData(() => source.getMoreLikeThis(t.kind, t.id), [t.id], `more:${t.kind}:${t.id}`);
 
   const nextEp = t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
+  // "..." menu > More languages: what copies of this title carry (a film by name + year; a show by its name)
+  const langLookup = useMemo(() => (t.kind === 'movie' ? { query: `${t.title} ${t.year ?? ''}`.trim(), kind: 'movie' as const, ...(t.year ? { year: t.year } : {}) } : { query: t.title, kind: 'tv' as const }), [t.kind, t.title, t.year]);
   // resolve-ahead: opening a title that is not on the NAS finds and verifies its release now (nothing is fetched); Play then grabs it at once
   useEffect(() => { resolveTitleAhead(source, t); }, [t.id, t.nextEpisodeId, t.availability.state]); // eslint-disable-line react-hooks/exhaustive-deps
   // Edison (11 Dec 2026): visiting a page never fetches a film (no clutter on the NAS); only Play / Get does
@@ -499,7 +501,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
               onChange={pvSound.setVolume}
             />
           )}
-          <TitleMenu open={actionsOpen} onClose={() => setActionsOpen(false)} anchor={menuAnchor} titleId={t.id} itemId={t.canAddAudio && t.audioLangCodes ? (nextEp?.jellyfinId ?? t.jellyfinId) : undefined} audioCodes={langs.audio} subtitleCodes={langs.subtitle} original={t.facts?.originalLang ?? (t.language !== 'xx' ? t.language : undefined)}>
+          <TitleMenu open={actionsOpen} onClose={() => setActionsOpen(false)} anchor={menuAnchor} titleId={t.id} itemId={t.audioLangCodes ? (nextEp?.jellyfinId ?? t.jellyfinId) : undefined} canAddAudio={!!t.canAddAudio} lookup={langLookup} audioCodes={langs.audio} subtitleCodes={langs.subtitle} original={t.facts?.originalLang ?? (t.language !== 'xx' ? t.language : undefined)}>
             {resumable && (
               <Focusable className="tmenu-row" onEnter={() => (setActionsOpen(false), nav(playPath(t, nextEp?.id, { restart: true })))} testId="title-restart">
                 <span>Play from beginning</span>

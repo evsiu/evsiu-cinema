@@ -4,6 +4,8 @@ import { createServer, type Server } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { ROOM_ID, type RelayFrame } from '../shared/party';
 import { admit, farewell, receive, welcome, type Peer, type RoomHost } from './room';
+import { handleLink, isLandingPath, LANDING_CSP_HEADERS, linkCors, linkPath, type LinkEntry } from './links';
+import { landingHtml } from './landing';
 
 export interface NodeRelay {
   port: number;
@@ -15,7 +17,22 @@ export interface NodeRelay {
 
 export async function startRelay(port = 0, host = '127.0.0.1', now: () => number = Date.now): Promise<NodeRelay> {
   const rooms = new Map<string, { peers: Map<WebSocket, Peer>; seq: number }>();
-  const http: Server = createServer((_req, res) => {
+  const links = new Map<string, LinkEntry>();
+  const http: Server = createServer((req, res) => {
+    const path = (req.url ?? '/').split('?')[0];
+    const id = linkPath(path);
+    if (id) {
+      if (req.method === 'OPTIONS') return void res.writeHead(204, linkCors).end();
+      let body = '';
+      req.on('data', (c: Buffer) => void (body.length < 8192 && (body += c.toString())));
+      req.on('end', () => {
+        for (const [k, e] of links) if (e.x < now()) links.delete(k);
+        const store = { get: async () => links.get(id), put: async (e: LinkEntry) => void links.set(id, e) };
+        void handleLink(req.method ?? 'GET', body, store, now()).then((r) => res.writeHead(r.status, { ...linkCors, 'content-type': r.type ?? 'text/plain', 'cache-control': 'no-store' }).end(r.body));
+      });
+      return;
+    }
+    if (req.method === 'GET' && isLandingPath(path)) return void res.writeHead(200, LANDING_CSP_HEADERS).end(landingHtml);
     res.writeHead(200, { 'content-type': 'text/plain' }).end('evsiu party relay');
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
