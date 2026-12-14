@@ -220,13 +220,27 @@ export function LeagueGames({ league, today, hide, open, onNow, guide }: {
       el.removeEventListener('touchmove', back);
     };
   }, [free, el]);
-  // an open row near the bottom: the list moves up just enough to show its controls
+  // a double-click in the list is one click: its second click lands where the first did, and by then a row near the bottom has moved up
+  // to show its controls, so it would press one of them or open the next row (the browser counts a quick second click on the same spot:
+  // event.detail 2)
+  useEffect(() => {
+    if (!el) return;
+    const once = (e: MouseEvent) => {
+      if (e.detail > 1) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    };
+    el.addEventListener('click', once, true);
+    return () => el.removeEventListener('click', once, true);
+  }, [el]);
+  // an open row near the bottom: the list moves up just enough to show its controls (with the remote the row is on the line, well clear)
   useEffect(() => {
     if (!openId || !el) return;
     const t = requestAnimationFrame(() => {
       const p = el.querySelector(`[data-testid="lgg-panel-${CSS.escape(openId)}"]`);
       if (!p) return;
-      const over = p.getBoundingClientRect().bottom - (el.getBoundingClientRect().bottom - el.clientHeight * 0.12);
+      const over = p.getBoundingClientRect().bottom - (el.getBoundingClientRect().bottom - 12);
       if (over > 0) el.scrollBy({ top: over, behavior: document.documentElement.dataset.fx === 'off' ? 'auto' : 'smooth' });
     });
     return () => cancelAnimationFrame(t);
@@ -288,7 +302,7 @@ export function LeagueGames({ league, today, hide, open, onNow, guide }: {
                     {r.g.id === list.nowId && r.g.state !== 'post' && list.earlier > 0 && <div className="gl-now" aria-hidden="true"><span>Now</span></div>}
                     <Row r={r} hide={hide && !shown.has(r.g.id)} now={now} open={r.g.id === openId} onEnter={() => toggle(r)} onFocused={() => focused(r.g.id)} />
                     {r.g.id === openId && (() => {
-                      const { actions, note } = gameActions(r.g, { carriers: r.carriers ?? [], rec: r.rec, dvr: dvr.data, canRecord, hidden: hide && !shown.has(r.g.id), now });
+                      const { actions, note } = gameActions(r.g, { carriers: r.carriers ?? [], rec: r.rec, dvr: dvr.data, canRecord, hidden: hide && !shown.has(r.g.id), now, sport: league.sport });
                       return <Panel r={r} league={league} acts={actions} note={note} onAct={(a) => act(r, a)} onDown={() => downFrom(r.g.id)} />;
                     })()}
                   </div>

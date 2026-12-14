@@ -179,7 +179,7 @@ export type GameAction =
   /** the game / event page */
   | { kind: 'details'; label: string };
 
-export function gameActions(g: SportGame, o: { carriers: readonly GameCarrier[]; rec?: GameRec; dvr?: RecordingsData; canRecord: boolean; hidden: boolean; now: number }): { actions: GameAction[]; note?: string } {
+export function gameActions(g: SportGame, o: { carriers: readonly GameCarrier[]; rec?: GameRec; dvr?: RecordingsData; canRecord: boolean; hidden: boolean; now: number; sport?: string }): { actions: GameAction[]; note?: string } {
   const ours = o.carriers.filter((c) => c.channel);
   const others = o.carriers.filter((c) => !c.channel);
   const r = o.rec;
@@ -205,7 +205,7 @@ export function gameActions(g: SportGame, o: { carriers: readonly GameCarrier[];
   }
   if (g.state === 'post' && !completed && !running) actions.push({ kind: 'replay' });
   if (o.hidden && g.state !== 'pre') actions.push({ kind: 'reveal' });
-  actions.push({ kind: 'details', label: g.field ? 'Leaderboard' : g.bouts ? 'Fight card' : g.state === 'pre' ? 'Preview' : g.state === 'in' ? 'Live stats' : 'Box score' });
+  actions.push({ kind: 'details', label: g.field ? 'Leaderboard' : g.bouts ? (o.sport === 'tennis' ? 'Matches' : 'Fight card') : g.state === 'pre' ? 'Preview' : g.state === 'in' ? 'Live stats' : 'Box score' });
   // the networks none of our channels carry (a game is still worth knowing about where it airs)
   const away = g.state === 'post' ? [] : others.map((c) => c.net);
   const note = away.length ? `${ours.length ? 'Also on' : 'On'} ${away.join(', ')} · not in your channels` : undefined;

@@ -226,6 +226,23 @@ test('mouse: opening a row leaves it under the pointer, so a second click closes
   }
 });
 
+test('mouse: the bottom row moves up just enough to show its controls, and a double-click on it presses nothing else', async ({ page }) => {
+  await openGames(page);
+  const list = (await page.getByTestId('league-games').boundingBox())!;
+  const bottom = list.y + list.height;
+  const id = await page.evaluate((b) => ([...document.querySelectorAll('.gl-row')] as HTMLElement[]).filter((r) => { const q = r.getBoundingClientRect(); return q.top + q.height / 2 < b - 4; }).pop()!.dataset.testid!, bottom);
+  const r0 = (await page.getByTestId(id).boundingBox())!;
+  await page.mouse.dblclick(r0.x + r0.width / 2, r0.y + r0.height / 2);
+  await page.waitForTimeout(800);
+  await expect(page).toHaveURL(/\/sports\/league\/nba/);
+  await expect(page.locator('.gl-panel')).toHaveCount(1);
+  await expect(page.getByTestId(`lgg-panel-${id.replace('lgg-', '')}`)).toBeVisible();
+  const p = (await page.getByTestId(`lgg-panel-${id.replace('lgg-', '')}`).boundingBox())!;
+  expect(p.y + p.height).toBeLessThanOrEqual(bottom + 1);
+  const r1 = (await page.getByTestId(id).boundingBox())!;
+  expect(r0.y - r1.y).toBeLessThan(p.height + 24);
+});
+
 test('the controls play: a channel, and a game being recorded from its start', async ({ page }) => {
   await openGames(page);
   await page.locator('.gl-row.in').first().click();

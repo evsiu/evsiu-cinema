@@ -163,5 +163,8 @@ describe('what an open row offers', () => {
   it('an event page is named for what it shows', () => {
     const race: SportGame = { id: 'r', name: 'Grand Prix', start: at(0, 13), state: 'pre', detail: '', field: [] };
     expect(gameActions(race, { ...base, carriers: [] }).actions).toEqual([{ kind: 'details', label: 'Leaderboard' }]);
+    const card: SportGame = { id: 'c', name: 'Fight Night', start: at(0, 13), state: 'pre', detail: '', bouts: [] };
+    expect(gameActions(card, { ...base, carriers: [] }).actions).toEqual([{ kind: 'details', label: 'Fight card' }]);
+    expect(gameActions(card, { ...base, carriers: [], sport: 'tennis' }).actions).toEqual([{ kind: 'details', label: 'Matches' }]);
   });
 });

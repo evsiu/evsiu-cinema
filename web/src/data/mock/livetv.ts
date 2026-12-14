@@ -144,7 +144,8 @@ function airIn(programs: LiveProgram[], p: LiveProgram): LiveProgram[] {
 /**
  * with the sample sports recordings on (?mockSportsRec=1, the dev server): the NBA's games air on the demo's networks the way a real guide
  * lists them ("NBA Basketball", "Away at Home"), each on the networks its scoreboard names (withMockBroadcasts), so a game's open row on the
- * Sports v2 Games list can record its own airing. Off (the built demo, every e2e): the guide is unchanged.
+ * Sports v2 Games list can record its own airing. The NBA only: every demo league plays at the same times on the same four networks, and a
+ * network shows one game at a time. Off (the built demo, every e2e): the guide is unchanged.
  */
 function injectGames(c: ChannelSeed, ci: number, programs: LiveProgram[], from: number, end: number): LiveProgram[] {
   if (!mockSportsRec() || !['ESPN', 'ABC', 'TNT', 'NBC'].includes(c.name)) return programs;
