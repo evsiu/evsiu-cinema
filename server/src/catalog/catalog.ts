@@ -56,6 +56,7 @@ import { fileSubSpec, WINDOW_CODECS } from '../playback/subwindow';
 import { plannedTranslations } from '../../../shared/subs/translated';
 import { translationOn } from '../playback/subtranslate';
 import { COMPANION_BASE, companionLabel, wantedLanguages, type CompanionTarget, type Companions } from '../pipeline/companions';
+import type { SubReqState, SubTarget, SubtitleRequests } from '../pipeline/subrequests';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
@@ -204,6 +205,8 @@ export interface PlayOptions {
   /** the profile's / title's audio language (ISO 639-1); the best track in it is chosen when no audioIndex is given.
    *  'orig' = the title's original language (TMDB original_language; the file's default track when TMDB doesn't say) */
   audioLang?: string;
+  /** the profile's / title's subtitle language: a language the title has no real track in gets a translated one (any language in the world) */
+  subtitleLang?: string;
   subtitleIndex?: number;
   /** explicit choice: burn the selected subtitle into the picture (re-encodes video) */
   burnInSubtitles?: boolean;
@@ -677,6 +680,8 @@ export class LiveCatalog {
   watcher?: AltMountWatcher;
   /** extra audio languages from a second copy (server/src/pipeline/companions.ts); set by app.ts */
   companions?: Companions;
+  /** subtitles in any language from the title menu (pipeline/subrequests.ts: Bazarr); undefined without BAZARR_URL / BAZARR_API_KEY */
+  subRequests?: SubtitleRequests;
   /** AltMount's own queue (position + percentage for the Preparing screen; direct clean-up on Cancel). Unset without ALTMOUNT_URL / ALTMOUNT_API_KEY or with ALTMOUNT_QUEUE=off */
   altQueue?: AltMountQueue;
   private resumePinner: ResumePinner | null = null;
@@ -3189,6 +3194,55 @@ export class LiveCatalog {
     return c.status(itemId, lang);
   }
 
+  /** one Jellyfin item with what the language requests need (the subtitle downloader's ids, the companion's file) */
+  private async langItem(itemId: string): Promise<BaseItemDto | undefined> {
+    const q = new URLSearchParams({ Ids: itemId, Recursive: 'true', Fields: 'Path,MediaStreams,ProductionYear,RunTimeTicks,ProviderIds', IsMissing: 'false' });
+    const r = await this.fetchImpl(`${this.cfg.jellyfinUrl}/Items?${q}`, { headers: { Authorization: `MediaBrowser Token="${this.cfg.jellyfinApiKey}"` }, signal: AbortSignal.timeout(20_000) });
+    if (!r.ok) throw new HttpError(502, `jellyfin ${r.status}`);
+    return ((await r.json()) as { Items?: BaseItemDto[] }).Items?.[0];
+  }
+
+  private async subTarget(it: BaseItemDto): Promise<SubTarget | undefined> {
+    if (it.Type === BaseItemKind.Movie) return { itemId: it.Id!, kind: 'movie', ...(it.ProviderIds?.Tmdb ? { tmdbId: it.ProviderIds.Tmdb } : {}) };
+    if (it.Type !== BaseItemKind.Episode || !it.SeriesId) return undefined;
+    const show = await this.langItem(it.SeriesId).catch(() => undefined);
+    return { itemId: it.Id!, kind: 'tv', ...(show?.ProviderIds?.Tvdb ? { tvdbId: show.ProviderIds.Tvdb } : {}), ...(typeof it.ParentIndexNumber === 'number' ? { season: it.ParentIndexNumber } : {}), ...(typeof it.IndexNumber === 'number' ? { episode: it.IndexNumber } : {}) };
+  }
+
+  /** the title menu's subtitle pick in a language the file lacks: a real track from the subtitle sites (Bazarr); a translated one plays meanwhile */
+  async requestSubtitle(itemId: string, lang: string): Promise<SubReqState & { has?: boolean }> {
+    const sr = this.subRequests;
+    if (!sr?.enabled) return { status: 'failed', why: 'no subtitle downloader' };
+    const cur = sr.status(itemId, lang);
+    if (cur.status === 'working' || cur.status === 'ready') return cur;
+    const it = await this.langItem(itemId);
+    if (!it) throw new HttpError(404, 'Not on this server yet');
+    if ((it.MediaStreams ?? []).some((x) => x.Type === 'Subtitle' && lang3(x.Language ?? '') === lang3(lang))) return { status: 'ready', has: true };
+    const t = await this.subTarget(it);
+    if (!t) throw new HttpError(404, 'Not a film or an episode');
+    return sr.request(t, lang);
+  }
+
+  subtitleRequestState(itemId: string, lang: string): SubReqState {
+    return this.subRequests?.status(itemId, lang) ?? { status: 'none' };
+  }
+
+  /**
+   * "Found for this title" (title menu > More languages): audio languages copies of the title are named with (an indexer search) and, for a
+   * file on the server, subtitle languages the subtitle sites hold (Bazarr). Each is cached a day; each answers [] when it can't tell.
+   */
+  async languagesFound(o: { query: string; kind: 'movie' | 'tv'; year?: number; itemId?: string }): Promise<{ audio: string[]; subtitles: string[] }> {
+    const audioP = this.companions?.languagesFound(o.query, o.kind, o.year) ?? Promise.resolve([]);
+    const subsP = (async () => {
+      if (!o.itemId || !this.subRequests?.enabled) return [] as string[];
+      const it = await this.langItem(o.itemId).catch(() => undefined);
+      const t = it && (await this.subTarget(it));
+      return t ? this.subRequests.languagesFound(t) : [];
+    })();
+    const [audio, subtitles] = await Promise.all([audioP, subsP]);
+    return { audio, subtitles };
+  }
+
   /**
    * One Radarr / Sonarr webhook, already parsed and authenticated (routes8.ts). Only ids are used; whatever the arr knows about the item is
    * re-read from its API (truth.index) — never taken from the payload. Idempotent: the same event inside 2 s is a no-op.
@@ -3672,6 +3726,15 @@ export class LiveCatalog {
     const askIndex = o.audioIndex !== undefined && o.audioIndex >= COMPANION_BASE ? undefined : o.audioIndex;
     let audioChoice = askIndex === undefined && item.Type !== BaseItemKind.TvChannel ? pickAudioTrack(audioTracksFromStreams(chosenSource?.MediaStreams ?? item.MediaStreams ?? []), caps, { languages: audioLangs }) : undefined;
     let audioIndex = askIndex ?? audioChoice?.index;
+    // a language the file lacks, chosen for this title ahead (title menu > More, before the copy came in): start adding it from another copy
+    // now, so the next play has it (pipeline/companions.ts; the gate AUDIO_REQUESTS=on is the menu's own)
+    if (wantLang && o.audioLang !== ORIGINAL_AUDIO && /^[a-z]{2}(-[a-z0-9]{2,4})?$/i.test(wantLang) && item.Type !== BaseItemKind.TvChannel && !o.extra && this.companions?.cfg.enabled && /^(on|1|true)$/i.test(process.env.AUDIO_REQUESTS ?? '')) {
+      const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
+      if (!auds.some((x) => lang3(x.Language ?? '') === lang3(wantLang)) && !comps.some((c) => lang3(c.lang) === lang3(wantLang))) {
+        const t = companionTarget({ ...item, MediaStreams: chosenSource?.MediaStreams ?? item.MediaStreams, Path: chosenSource?.Path ?? item.Path });
+        if (t) this.companions.want(t, [wantLang.toLowerCase()], true);
+      }
+    }
     // subtitles: none unless the person picked a track (-1), so Jellyfin never burns in a default image track and
     // turns a direct play into a full 4K video transcode; burning in is only ever an explicit choice
     const isLive = item.Type === BaseItemKind.TvChannel;
@@ -3883,7 +3946,7 @@ export class LiveCatalog {
     // Subtitles in any language (server/src/playback/subtranslate.ts): every app language the title has no real track in gets a
     // "Translated" track, made window by window from its best real text track (English first). SUB_TRANSLATE=off: none.
     if (!isLive && !preview && !o.extra && translationOn(process.env)) {
-      const plan = plannedTranslations(tracks.subs, { original: original ?? undefined });
+      const plan = plannedTranslations(tracks.subs, { original: original ?? undefined, ...(typeof o.subtitleLang === 'string' && /^[a-z]{2,3}(-[a-z0-9]{2,4})?$/i.test(o.subtitleLang) ? { yours: o.subtitleLang.toLowerCase() } : {}) });
       const ptok = this.playTokens.get(token);
       if (plan && ptok) {
         const st = streams.find((x) => x.Type === 'Subtitle' && x.Index === plan.source.index);

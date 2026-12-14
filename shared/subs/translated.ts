@@ -1,5 +1,6 @@
 // Which translated subtitle tracks a play offers, and which real track each is made from (server/src/playback/subtranslate.ts makes them).
 // Pure; tests in tests/unit/translated-subs.test.ts.
+import { langName } from '../lang-names';
 import { BASE_LANGS, variantLabel } from '../langvariant';
 import { lang3 } from '../lang-codes';
 import type { Track } from '../types';
@@ -16,6 +17,8 @@ export function translationTargets(yours?: string): string[] {
   if (!y || y === 'orig' || y === 'off') return list;
   const base = y.split('-')[0]!;
   if (base === 'zh') return y === 'zh-yue' ? [...list, 'zh-yue'] : list;
+  // any other language in the world (Edison, 14 Dec): the one you picked joins the list
+  if (!list.includes(base)) return /^[a-z]{2}$/.test(base) ? [...list, base] : list;
   return list.map((c) => (c === base ? y : c));
 }
 
@@ -42,7 +45,7 @@ export function plannedTranslations(subs: Track[], o: { yours?: string; original
   const tracks: Track[] = [];
   translationTargets(o.yours).forEach((code, i) => {
     if (hasReal(real, code) || lang3(code) === lang3(source.language)) return;
-    const name = (code === 'zh-yue' ? variantLabel(code, 'sub') : variantLabel(code)) ?? BASE_LANGS.find(([c]) => c === code)?.[1] ?? code;
+    const name = (code === 'zh-yue' ? variantLabel(code, 'sub') : variantLabel(code)) ?? BASE_LANGS.find(([c]) => c === code)?.[1] ?? langName(code);
     tracks.push({ index: TRANSLATED_BASE + i, label: `${name} · Translated`, language: code, format: 'vtt', translated: { from: source.index }, ...(code.includes('-') ? { variant: code } : {}) });
   });
   return tracks.length ? { source, tracks } : null;

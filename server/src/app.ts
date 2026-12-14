@@ -16,6 +16,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
 import type { BrowseFilters, LiveChannel, Rating, SearchQuery, TitleKind } from '../../shared/types';
 import { Companions, companionConfigFromEnv } from './pipeline/companions';
+import { SubtitleRequests, subReqConfigFromEnv } from './pipeline/subrequests';
 import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalog/catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security/security';
 import type { Config } from './config';
@@ -303,6 +304,17 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     const headTick = setInterval(() => void cat.refreshHeads().catch(() => 0), 5 * 60_000);
     headTick.unref();
     // extra audio languages set ahead in Settings: a second copy's audio is fetched and lined up in the background (pipeline/companions.ts)
+    // subtitles in any language from the title menu (pipeline/subrequests.ts): Bazarr searches the subtitle sites
+    const subCfg = subReqConfigFromEnv();
+    if (subCfg.bazarr && process.env.NODE_ENV !== 'test') {
+      cat.subRequests = new SubtitleRequests(subCfg, {
+        fetchImpl,
+        refresh: async (id) => {
+          await fetchImpl(`${cfg.jellyfinUrl}/Items/${encodeURIComponent(id)}/Refresh?MetadataRefreshMode=Default&ImageRefreshMode=None&ReplaceAllMetadata=false&ReplaceAllImages=false`, { method: 'POST', headers: { Authorization: `MediaBrowser Token="${cfg.jellyfinApiKey}"` }, signal: AbortSignal.timeout(20_000) });
+        },
+        log: (msg, d) => app.log.info({ ...d }, `[subtitles] ${msg}`),
+      });
+    }
     const compCfg = companionConfigFromEnv();
     if (compCfg.enabled && process.env.NODE_ENV !== 'test') {
       cat.companions = new Companions(compCfg, {
@@ -1240,6 +1252,23 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Params: { id: string }; Querystring: { lang?: string } }>('/api/audio-request/:id', async (req) => {
     session(req);
     return catalog.companions?.status(req.params.id, audioLang(req.query.lang)) ?? { status: 'none' };
+  });
+  // "..." menu > subtitles in a language the file doesn't have: a real track from the subtitle sites (pipeline/subrequests.ts)
+  app.post<{ Params: { id: string }; Body: { lang?: string } }>('/api/subtitle-request/:id', async (req) => {
+    session(req);
+    return catalog.requestSubtitle(req.params.id, audioLang(req.body?.lang).split('-')[0]!);
+  });
+  app.get<{ Params: { id: string }; Querystring: { lang?: string } }>('/api/subtitle-request/:id', async (req) => {
+    session(req);
+    return catalog.subtitleRequestState(req.params.id, audioLang(req.query.lang).split('-')[0]!);
+  });
+  // "..." menu > More languages: what copies / subtitle sites of this title really carry (an indexer search + Bazarr, cached a day)
+  app.get<{ Querystring: { q?: string; kind?: string; year?: string; item?: string } }>('/api/languages-found', async (req) => {
+    session(req);
+    const query = String(req.query.q ?? '').trim().slice(0, 200);
+    if (!query) throw new HttpError(400, 'q required');
+    const year = Number(req.query.year);
+    return catalog.languagesFound({ query, kind: req.query.kind === 'tv' ? 'tv' : 'movie', ...(year > 1800 && year < 3000 ? { year } : {}), ...(req.query.item ? { itemId: String(req.query.item).slice(0, 64) } : {}) });
   });
   app.get<{ Params: { id: string } }>('/api/playback/position/:id', async (req) => catalog.positionInfo(session(req), req.params.id));
   app.post<{ Body: ReportBody }>(API.report, async (req) => {

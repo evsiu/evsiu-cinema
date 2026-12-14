@@ -16,7 +16,9 @@ import { spawn } from 'node:child_process';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { lang3 } from '../../../shared/lang-codes';
+import { langName } from '../../../shared/lang-names';
 import { BASE_LANGS, variantLabel } from '../../../shared/langvariant';
+import { audioLanguages } from './release-rank';
 import { fetchText } from '../usenet/nzb-source';
 import { findSync, type SyncResult } from '../playback/audiosync';
 
@@ -32,7 +34,7 @@ export const COMPANION_BASE = 800_000;
 
 /** a companion's menu name: just the language, as the file's own tracks read ('French', 'Spanish (Latin America)') */
 export function companionLabel(lang: string): string {
-  return variantLabel(lang) ?? BASE_LANGS.find(([c]) => c === lang.split('-')[0])?.[1] ?? lang;
+  return variantLabel(lang) ?? BASE_LANGS.find(([c]) => c === lang.split('-')[0])?.[1] ?? langName(lang.split('-')[0]!);
 }
 
 export interface CompanionRecord {
@@ -103,6 +105,8 @@ export function releaseLanguages(title: string): { langs: string[]; multi: boole
   if (has(/ CHINESE | MANDARIN | CANTONESE | CHS | CHT /)) langs.add('zh');
   if (has(/ RUSSIAN | RUS /)) langs.add('ru');
   if (has(/ HINDI /)) langs.add('hi');
+  // every other language a name can say (release-rank's word list: all ISO 639-1 languages by name, after the year / SxxEyy marker)
+  for (const c of audioLanguages(title).named) langs.add(c);
   return { langs: [...langs], multi: has(/ MULTI | MULTI\d* | DUAL /), ...(has(/ MULTI | MULTI\d* /) ? {} : has(/ DUAL /) ? { dual: true } : {}) };
 }
 
@@ -267,7 +271,16 @@ export class Companions {
     const rec = (x: Partial<CompanionRecord>): CompanionRecord => ({ itemId: t.itemId, lang, status: 'working', tries, at: (this.d.now ?? Date.now)(), ...x });
     this.save(rec({}));
     const tried = new Set([...(prev?.tried ?? []), ...(prev?.release ? [prev.release] : [])]);
-    let cands = rankCandidates(await this.search(t), lang, t.year).filter((c) => !tried.has(c.title));
+    let found = await this.search(t);
+    // a language no name in the first page says (most results of a popular title are English or MULTi): ask again WITH the language's
+    // name ("Spider-Man Into the Spider-Verse 2018 Hindi"), which reaches the dubbed uploads further down
+    const base = lang.split('-')[0]!;
+    if (!found.some((c) => releaseLanguages(c.title).langs.includes(base))) {
+      const more = await this.search({ ...t, query: `${t.query} ${langName(base)}` }).catch(() => []);
+      const seen = new Set(found.map((c) => c.title));
+      found = [...found, ...more.filter((c) => !seen.has(c.title))];
+    }
+    let cands = rankCandidates(found, lang, t.year).filter((c) => !tried.has(c.title));
     if (this.d.lowQuality) {
       const lq = await Promise.all(cands.map((c) => this.d.lowQuality!(t.kind, c.title).catch(() => undefined)));
       cands = cands.filter((_, i) => lq[i] !== true);
@@ -343,6 +356,33 @@ export class Companions {
     });
     this.save(failed);
     return failed;
+  }
+
+  private foundCache = new Map<string, { at: number; langs: Promise<string[]> }>();
+  /**
+   * "Found for this title" in the title menu: the audio languages release NAMES of this title say they carry (one indexer search, cached a
+   * day). Only what names say: a MULTi copy's languages show up once a copy is opened, so the menu keeps every other language reachable.
+   */
+  languagesFound(query: string, kind: 'movie' | 'tv', year?: number): Promise<string[]> {
+    if (!this.cfg.prowlarr) return Promise.resolve([]);
+    const now = (this.d.now ?? Date.now)();
+    const key = `${kind}|${query.toLowerCase()}`;
+    const hit = this.foundCache.get(key);
+    if (hit && now - hit.at < 86_400_000) return hit.langs;
+    const langs = this.search({ itemId: '', query, kind, file: '', stream: '', durationSec: 0, has: [], ...(year ? { year } : {}) })
+      .then((list) => {
+        const out = new Map<string, number>();
+        for (const c of list) {
+          if (hardsub(c.title) || theatreCopy(c.title) || otherYear(c.title, year)) continue;
+          for (const l of releaseLanguages(c.title).langs) out.set(l, (out.get(l) ?? 0) + 1);
+        }
+        // most copies first
+        return [...out.entries()].sort((a, b) => b[1] - a[1]).map(([l]) => l);
+      })
+      .catch(() => [] as string[]);
+    this.foundCache.set(key, { at: now, langs });
+    if (this.foundCache.size > 500) for (const k of [...this.foundCache.keys()].slice(0, 100)) this.foundCache.delete(k);
+    return langs;
   }
 
   private async search(t: CompanionTarget): Promise<Candidate[]> {
