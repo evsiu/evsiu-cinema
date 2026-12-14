@@ -40,7 +40,8 @@ export function ProfilesPage() {
   // a watch-party link opened before signing in comes back here afterwards (only that page: never an outside address)
   const after = new URLSearchParams(useLocation().search).get('next');
   const backTo = after && (/^\/party\/[A-Za-z0-9._%-]+$/.test(after) || /^\/together\/join(\?remote=1)?$/.test(after) || after === '/together/tv' || /^\/together\/pair(\?c=[A-Za-z]{6})?$/.test(after)) ? after : null;
-  useInitialFocus(data ? `PROFILE-${current?.id ?? data[0]?.id}` : null, [data]);
+  // the profile last used, while it is still on the list (one removed since has no tile): else the first
+  useInitialFocus(data ? `PROFILE-${data.find((p) => p.id === current?.id)?.id ?? data[0]?.id ?? 'add'}` : null, [data]);
 
   const enter = async (p: Profile, code?: string, then: string | null = next) => {
     if (p.hasPin && code === undefined && current?.id !== p.id) {

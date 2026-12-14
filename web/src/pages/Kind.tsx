@@ -18,7 +18,8 @@ export function KindPage({ kind }: { kind: TitleKind }) {
   const { source, profile } = useApp();
   const nav = useNavigate();
   const { data, error, reload } = useData(() => source.getKindHome(kind), [kind, profile?.id], pageKeys.kind(kind));
-  useInitialFocus(data ? `HERO-${kind}-play` : null, [kind, data === undefined]);
+  // no hero (an empty catalog draws none): the page's first control
+  useInitialFocus(data ? (data.hero.length ? `HERO-${kind}-play` : `KIND-${kind}-browse`) : null, [kind, data === undefined]);
   const [find, setFind] = usePageState('find', '', true);
   const skel = useSkeleton(!data && !error);
   // this page's own search covers ALL of this category (every movie / every show, not only the rows on screen) and nothing else — the

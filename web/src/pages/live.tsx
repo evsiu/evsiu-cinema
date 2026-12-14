@@ -119,7 +119,10 @@ export function LivePage() {
     return orderByHealth(data ?? []).map((c) => (c.programs.length ? c : { ...c, programs: [{ id: `${c.id}:live`, title: 'Live', episode: 'No guide for this channel', start, end }] }));
   }, [data]);
   const channels = useMemo(() => (data ? withBlocks.filter((c) => (!favOnly || c.favorite) && (!group || c.group === group) && matchesAll(find, `${c.name} ${c.number} ${c.group ?? ''}`)) : []), [data, withBlocks, favOnly, group, find]);
-  useInitialFocus(data ? (tab === 'guide' ? 'GUIDE' : tab === 'channels' ? 'CHT-0' : 'LIVE-TAB-recordings') : null, [!!data, tab]);
+  // a remembered filter or find that matches nothing (back on Live from another tab) draws no guide and no tiles: the view's own tab
+  // takes the focus then, so the remote never starts on a control that is not there
+  const none = channels.length === 0;
+  useInitialFocus(data ? (tab === 'guide' && !none ? 'GUIDE' : tab === 'channels' && !none ? 'CHT-0' : `LIVE-TAB-${tab}`) : null, [!!data, tab]);
   const max = multiviewMax(source.caps().cls);
   const mvIds = (data ?? []).filter((c) => c.favorite).slice(0, max);
   const mvList = (mvIds.length >= 2 ? mvIds : (data ?? []).filter((c) => c.programs.some((p) => p.isSports && Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now())).concat(data ?? []).filter((c, i, a) => a.indexOf(c) === i).slice(0, max)).map((c) => c.id);
