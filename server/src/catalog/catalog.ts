@@ -111,7 +111,7 @@ import type { MediaCaps } from '../../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
 import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
-import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, hideUnplayable, markDeadChannels, markVpnChannels } from '../../../shared/channel-health';
+import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, hideUnplayable, markDeadChannels, markVpnChannels, offAirMessage } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
 import { TranscodeKeepAlive } from '../playback/keepalive';
 
@@ -703,7 +703,7 @@ export class LiveCatalog {
   /** the HEVC stream of a channel with no H.264 one, for the TV app (IptvOrg.hevcUrlFor) */
   liveHevc?: (name: string) => string | undefined;
   /** the channel check's verdicts (server/src/live/channelcheck.ts): channels hidden because they never show a picture */
-  liveHidden?: { isHidden(name: string): boolean; count(): number; version: number };
+  liveHidden?: { isHidden(name: string): boolean; count(): number; version: number; recheck?(name: string): void };
   private readonly episodeGetOnce = new Coalescer<StatusResponse>(3_000);
   /** the pipeline timings sink (routes8.ts): one note per release decision, keyed like the PrepareTracker */
   onPrepareNote?: (key: string, note: { action: string; reason: string; picked?: { title: string; group: string; indexer: string; sizeMb: number; rank: number }; droppedGroups?: string[]; droppedCount?: number; considered?: number; searchMs?: number; grabMs?: number }) => void;
@@ -3625,6 +3625,13 @@ export class LiveCatalog {
   async play(s: Session, titleId: string, o: PlayOptions): Promise<PlaybackSession> {
     const pid = parseTitleId(titleId);
     const ch = pid?.src === 'jf' ? await this.jf.itemCached(s.token, s.userId, pid.itemId).then((it) => (it?.Type === BaseItemKind.TvChannel ? it : undefined), () => undefined) : undefined;
+    // a channel the picture check hid (no picture: a dead feed, or the source's own "not available" card, 14 Dec 2026 ESPN) still sits in
+    // the guide when it is a favourite, greyed: a press says it is off air instead of playing that card, and asks the check to look again
+    // now, so a channel that came back plays on the next press
+    if (ch && this.liveHidden?.isHidden(ch.Name ?? '')) {
+      if (!o.preview) this.liveHidden.recheck?.(ch.Name ?? '');
+      throw new HttpError(503, offAirMessage(ch.Name ?? ''), undefined, 'channel_unavailable');
+    }
     if (!ch || o.preview) return this.playOnce(s, titleId, o);
     const name = ch.Name ?? '';
     const status = (e: unknown): number => (e as { status?: number; response?: { status?: number } }).status ?? (e as { response?: { status?: number } }).response?.status ?? 500;

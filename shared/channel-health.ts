@@ -16,6 +16,9 @@ import type { LiveChannel } from './types';
 /** what the player shows for a channel that is down (play answered 5xx twice, or its first segment was 404 twice) */
 export const CHANNEL_DOWN_MESSAGE = 'This channel is unavailable right now. Try another channel, or try again in a few minutes.';
 
+/** what the player shows for a channel the picture check hid (its source shows no picture, or only a "not available" card) */
+export const offAirMessage = (name: string): string => `${name.trim() || 'This channel'} isn’t on air right now. Try another channel, or try again later.`;
+
 export type ChannelFault = 'play-500' | 'segment-404' | 'all-down';
 
 export interface ChannelHealthOptions {

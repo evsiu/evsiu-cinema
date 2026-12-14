@@ -251,3 +251,39 @@ describe('retired channels (dead for a week leave the lineup)', () => {
     expect(c.state('Hidden only')).toBeUndefined();
   });
 });
+
+describe('a press on a hidden channel looks at it again (14 Dec 2026: ESPN showed its source\'s "not available" card)', () => {
+  const H = 3600_000;
+  it('re-checks at once, at most every 10 minutes, and a channel that plays again is shown', async () => {
+    const t = { now: 1_000 * H };
+    let picture: 'black' | 'ok' = 'black';
+    const files: Record<string, string | Buffer> = { 'http://espn.test/i.m3u8': '#EXTM3U\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n', 'http://espn.test/a.ts': Buffer.alloc(5000, 1) };
+    const f = (async (u: string) => (files[u] === undefined ? new Response('', { status: 404 }) : new Response(files[u]! as BodyInit, { status: 200 }))) as unknown as typeof fetch;
+    let runs = 0;
+    const run = async () => { runs++; return stats(Array.from({ length: 16 }, () => (picture === 'ok' ? { ydif: 3 } : { yhigh: 16 }))); };
+    const c = new ChannelCheck({ channels: () => [{ name: 'ESPN', urls: ['http://espn.test/i.m3u8'] }], fetch: f, run, file: join(mkdtempSync(join(tmpdir(), 'cc-')), 'c.json'), now: () => t.now, gapMs: 0 });
+    c.record('ESPN', 'black', undefined);
+    t.now += H;
+    c.record('ESPN', 'black', undefined);
+    expect(c.isHidden('ESPN')).toBe(true);
+    c.recheck('ESPN');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(runs).toBe(1);
+    expect(c.isHidden('ESPN')).toBe(true); // still the card
+    picture = 'ok';
+    c.recheck('ESPN'); // a second press a moment later: not again so soon
+    await new Promise((r) => setTimeout(r, 20));
+    expect(runs).toBe(1);
+    t.now += 11 * 60_000;
+    c.recheck('ESPN');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(runs).toBe(2);
+    expect(c.isHidden('ESPN')).toBe(false);
+    c.recheck('ESPN'); // a shown channel is never re-checked by a press
+    await new Promise((r) => setTimeout(r, 20));
+    expect(runs).toBe(2);
+  });
+  it('a "not available" card (white words on black, under a tenth of the picture) reads as no picture', () => {
+    expect(judgeFrames(Array.from({ length: 16 }, () => ({ yavg: 22, yhigh: 18, ydif: 0 })))).toBe('black');
+  });
+});
