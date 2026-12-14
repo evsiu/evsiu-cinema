@@ -88,9 +88,22 @@ describe('the recording rules runner', () => {
       const { rec, calls, kv } = rig({ recordings: [mine, byHand], playingFail });
       kv.set('sports-autorec/made', ledger);
       rec.setRules({ teams: [], playoffs: ['nba'], keepDays: 7 });
-      await rec.run(true);
+      await rec.run();
       expect(calls.del).toEqual(playingFail ? [] : ['jf-auto']);
     }
+  });
+
+  it('a rules change only schedules: a shorter keep deletes nothing until the next timed pass (a mis-tap can be undone)', async () => {
+    const ended = NOW - 8 * 24 * H;
+    const mine: Recording = { id: 'jf-auto', title: 'NBA Basketball', channelId: 'jf-espn', channelName: 'ESPN', start: iso(ended - 2.5 * H), end: iso(ended), status: 'completed', programId: 'old-p' };
+    const { rec, calls, kv } = rig({ recordings: [mine] });
+    kv.set('sports-autorec/made', JSON.stringify([{ league: 'nba', gameId: 'old', programId: 'old-p', title: 'Old', channelName: 'ESPN', start: mine.start, end: mine.end, why: 'team', at: 0 }]));
+    rec.setRules({ teams: [], playoffs: [], keepDays: 3 });
+    await rec.run(true);
+    expect(calls.del).toEqual([]);
+    rec.setRules({ teams: [], playoffs: [], keepDays: 0 });
+    await rec.run();
+    expect(calls.del).toEqual([]);
   });
 
   it('keeps everything when set to keep until deleted', async () => {
@@ -99,7 +112,7 @@ describe('the recording rules runner', () => {
     const { rec, calls, kv } = rig({ recordings: [mine] });
     kv.set('sports-autorec/made', JSON.stringify([{ league: 'nba', gameId: 'old', programId: 'old-p', title: 'Old', channelName: 'ESPN', start: mine.start, end: mine.end, why: 'team', at: 0 }]));
     rec.setRules({ teams: [], playoffs: [], keepDays: 0 });
-    await rec.run(true);
+    await rec.run();
     expect(calls.del).toEqual([]);
   });
 });

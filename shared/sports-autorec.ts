@@ -41,11 +41,15 @@ export const TEAM_LEAGUES = LEAGUES.filter((l) => l.kind === 'match' && l.sport 
 const DAY = 86_400_000;
 const str = (x: unknown, max: number): string | undefined => (typeof x === 'string' && x.trim() ? x.trim().slice(0, max) : undefined);
 
-/** the rules from a request body or a stored copy: unknown leagues, duplicates and bad values dropped */
-export function cleanAutoRecRules(x: unknown): AutoRecRules {
-  const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+/**
+ * the rules from a request body or a stored copy: unknown leagues, duplicates and bad values dropped. A team's logo is kept only from the
+ * feed's own CDN (ESPN) or the app's image proxy, since every profile's browser loads it; `inlineLogos`: the demo's inline SVG crests too
+ */
+export function cleanAutoRecRules(x: unknown, o: { inlineLogos?: boolean } = {}): AutoRecRules {
+  const src = (x ?? {}) as unknown;
+  const b = (src && typeof src === 'object' ? src : {}) as Record<string, unknown>;
   const teams: AutoRecTeam[] = [];
-  for (const t of Array.isArray(o.teams) ? o.teams : []) {
+  for (const t of Array.isArray(b.teams) ? b.teams : []) {
     const r = (t && typeof t === 'object' ? t : {}) as Record<string, unknown>;
     const league = str(r.league, 40);
     const teamId = str(r.teamId, 40);
@@ -53,14 +57,13 @@ export function cleanAutoRecRules(x: unknown): AutoRecRules {
     if (!league || !teamId || !name || !TEAM_LEAGUES.includes(league)) continue;
     if (teams.some((y) => y.league === league && y.teamId === teamId)) continue;
     const short = str(r.short, 24);
-    // a feed logo (https, or the app's /api/img proxy), or an inline SVG (drawn as an <img>: no script runs), within a size cap
-    const logo = typeof r.logo === 'string' && (/^(https:\/\/|\/api\/)/.test(r.logo) ? r.logo.length <= 600 : r.logo.startsWith('data:image/svg+xml,') && r.logo.length <= 4000) ? r.logo : undefined;
+    const logo = typeof r.logo === 'string' && (/^(https:\/\/[a-z0-9.-]*espncdn\.com\/|\/api\/img\/)/i.test(r.logo) ? r.logo.length <= 600 : !!o.inlineLogos && r.logo.startsWith('data:image/svg+xml,') && r.logo.length <= 4000) ? r.logo : undefined;
     const color = typeof r.color === 'string' && /^[0-9a-f]{6}$/i.test(r.color) ? r.color : undefined;
     teams.push({ league, teamId, name, ...(short ? { short } : {}), ...(logo ? { logo } : {}), ...(color ? { color } : {}) });
     if (teams.length >= AUTOREC_MAX_TEAMS) break;
   }
-  const playoffs = [...new Set((Array.isArray(o.playoffs) ? o.playoffs : []).filter((p): p is string => typeof p === 'string' && PLAYOFF_LEAGUES.includes(p)))];
-  const k = Number(o.keepDays);
+  const playoffs = [...new Set((Array.isArray(b.playoffs) ? b.playoffs : []).filter((p): p is string => typeof p === 'string' && PLAYOFF_LEAGUES.includes(p)))];
+  const k = Number(b.keepDays);
   const keepDays = (KEEP_DAYS as readonly number[]).includes(k) ? k : AUTOREC_DEFAULT.keepDays;
   return { teams, playoffs, keepDays };
 }

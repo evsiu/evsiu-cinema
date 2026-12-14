@@ -60,11 +60,11 @@ test('Recording: pick teams league by league; their games on our channels are sc
 
 test('Recording: every playoff game of a league, and the days kept', async ({ page }) => {
   await openRecording(page);
-  // the demo's college tournament is a playoff; none of our channels carries it, so the page says where it is on
+  // the demo's college tournament is a playoff; our guide doesn't list it, so the page says where it airs
   await page.getByTestId('rx-playoffs-mens-college-basketball').click();
   await expect(page.getByTestId('rx-playoffs-mens-college-basketball')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('rx-missing').first()).toBeVisible();
-  await expect(page.getByTestId('rx-missing').first()).toContainText(/On |No broadcast/);
+  await expect(page.getByTestId('rx-missing').first()).toContainText(/Airs on |No broadcast/);
   // the days kept: one choice at a time, remembered
   await page.getByTestId('rx-keep-14').click();
   await expect(page.getByTestId('rx-keep-14')).toHaveAttribute('aria-pressed', 'true');
@@ -89,6 +89,17 @@ test('Recording with the remote: Down from the switch goes into the page', async
   await page.evaluate(() => (window as unknown as { __evsiuNav: { setFocus: (k: string) => void } }).__evsiuNav.setFocus('SPORTS-view-recording'));
   await page.keyboard.press('ArrowDown');
   await expect.poll(() => fk(page)).toMatch(/^RX-/);
+  // OK on a chosen team's chip stops it; the focus goes to its league (it was the only one), not into nothing
+  await page.getByTestId('rx-league-nba').click();
+  await page.locator('[data-testid^="rx-team-nba-"]').first().click();
+  const chip = page.locator('[data-testid^="rx-mine-nba-"]');
+  await expect(chip).toHaveCount(1);
+  await expect(page.locator('.rx.saving')).toHaveCount(0);
+  const key = (await chip.getAttribute('data-fk'))!;
+  await page.evaluate((k) => (window as unknown as { __evsiuNav: { setFocus: (k: string) => void } }).__evsiuNav.setFocus(k), key);
+  await page.keyboard.press('Enter');
+  await expect(chip).toHaveCount(0);
+  await expect.poll(() => fk(page)).toBe('RX-lg-nba');
 });
 
 test('a kids profile has no Recording view', async ({ page }) => {

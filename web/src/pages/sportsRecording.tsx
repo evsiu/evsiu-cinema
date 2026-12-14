@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
 import { ErrorNote } from '../components/ui';
-import { Focusable, FocusSection } from '../nav/spatial';
+import { Focusable, FocusSection, setFocus } from '../nav/spatial';
 import { orderRows } from '../../../shared/league-order';
 import { hasTable, leagueById, type SportSide } from '../../../shared/sports';
 import { KEEP_DAYS, PLAYOFF_LEAGUES, TEAM_LEAGUES, type AutoRecRules, type AutoRecStatus, type AutoRecTeam } from '../../../shared/sports-autorec';
@@ -89,6 +89,13 @@ export function SportsRecording() {
   const has = (t: Pick<AutoRecTeam, 'league' | 'teamId'>) => rules.teams.some((x) => x.league === t.league && x.teamId === t.teamId);
   const toggleTeam = (t: AutoRecTeam) =>
     void save({ ...rules, teams: has(t) ? rules.teams.filter((x) => !(x.league === t.league && x.teamId === t.teamId)) : [...rules.teams, t] });
+  // a chip's × with the remote: the focus goes to the chip beside it, or to the team's league when it was the last (not into nothing)
+  const stopTeam = (t: AutoRecTeam) => {
+    const i = rules.teams.findIndex((x) => x.league === t.league && x.teamId === t.teamId);
+    const next = rules.teams[i + 1] ?? rules.teams[i - 1];
+    toggleTeam(t);
+    requestAnimationFrame(() => setFocus(next ? `RX-mine-${next.league}-${next.teamId}` : leagues.includes(t.league) ? `RX-lg-${t.league}` : 'RX-leagues'));
+  };
   const playoffLeagues = PLAYOFF_LEAGUES.filter((id) => leagues.includes(id) || rules.playoffs.includes(id));
   const togglePlayoffs = (id: string) =>
     void save({ ...rules, playoffs: rules.playoffs.includes(id) ? rules.playoffs.filter((x) => x !== id) : [...rules.playoffs, id] });
@@ -107,7 +114,7 @@ export function SportsRecording() {
             {rules.teams.length > 0 ? (
               <FocusSection focusKey="RX-mine" className="rx-mine" row>
                 {rules.teams.map((t) => (
-                  <Focusable key={`${t.league}:${t.teamId}`} focusKey={`RX-mine-${t.league}-${t.teamId}`} className="chip rx-team" onEnter={() => toggleTeam(t)} testId={`rx-mine-${t.league}-${t.teamId}`} label={`Stop recording ${t.name}`} title={`Stop recording ${t.name}`}>
+                  <Focusable key={`${t.league}:${t.teamId}`} focusKey={`RX-mine-${t.league}-${t.teamId}`} className="chip rx-team" onEnter={() => stopTeam(t)} testId={`rx-mine-${t.league}-${t.teamId}`} label={`Stop recording ${t.name}`} title={`Stop recording ${t.name}`}>
                     <Badge s={sideOf(t)} size={24} league={t.league} />
                     <span>{t.name}</span>
                     <small>{short(t.league)}</small>
@@ -192,13 +199,14 @@ export function SportsRecording() {
           )}
           {st.missing.length > 0 && (
             <>
-              <h3 className="rx-sub">Not on your channels</h3>
+              {/* (the games the rules want that no guide programme matches: a channel we lack, or a guide that doesn't list the game) */}
+              <h3 className="rx-sub">Not in your TV guide</h3>
               <ol className="rx-list off">
                 {st.missing.slice(0, 8).map((m) => (
                   <li key={`${m.league}:${m.gameId}`} data-testid="rx-missing">
                     <span className="rx-when">{when(m.start)}</span>
                     <b>{m.title}</b>
-                    <small>{m.nets.length ? `On ${m.nets.join(', ')}` : 'No broadcast listed yet'}</small>
+                    <small>{m.nets.length ? `Airs on ${m.nets.join(', ')}` : 'No broadcast listed yet'}</small>
                   </li>
                 ))}
               </ol>

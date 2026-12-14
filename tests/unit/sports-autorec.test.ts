@@ -30,11 +30,15 @@ describe('the rules from a request', () => {
     expect(r.keepDays).toBe(7);
     expect(cleanAutoRecRules({ keepDays: 0 }).keepDays).toBe(0); // until deleted
     expect(cleanAutoRecRules(null)).toEqual({ teams: [], playoffs: [], keepDays: 7 });
-    const logo = (l: string) => cleanAutoRecRules({ teams: [{ league: 'nba', teamId: '18', name: 'Knicks', logo: l }] }).teams[0]!.logo;
+    // a logo every profile's browser loads: only the feed's CDN or the app's image proxy (inline SVG only in the demo)
+    const logo = (l: string, inlineLogos = false) => cleanAutoRecRules({ teams: [{ league: 'nba', teamId: '18', name: 'Knicks', logo: l }] }, { inlineLogos }).teams[0]!.logo;
     expect(logo('https://a.espncdn.com/i/teamlogos/nba/500/ny.png')).toBeTruthy();
-    expect(logo('data:image/svg+xml,%3Csvg%3E%3C%2Fsvg%3E')).toBeTruthy();
-    expect(logo('javascript:alert(1)')).toBeUndefined();
-    expect(logo('data:text/html,<script>')).toBeUndefined();
+    expect(logo('/api/img/logo?u=x')).toBeTruthy();
+    expect(logo('https://tracker.example.com/pixel.png')).toBeUndefined();
+    expect(logo('data:image/svg+xml,%3Csvg%3E%3C%2Fsvg%3E')).toBeUndefined();
+    expect(logo('data:image/svg+xml,%3Csvg%3E%3C%2Fsvg%3E', true)).toBeTruthy();
+    expect(logo('javascript:alert(1)', true)).toBeUndefined();
+    expect(logo('data:text/html,<script>', true)).toBeUndefined();
   });
 });
 

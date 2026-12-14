@@ -976,7 +976,7 @@ export class MockSource implements CinemaSource {
   }
   private async autoRecPass(): Promise<AutoRecStatus> {
     const now = Date.now();
-    const rules = cleanAutoRecRules(this.autoRecRead<unknown>('evsiu.mockAutoRec', AUTOREC_DEFAULT));
+    const rules = cleanAutoRecRules(this.autoRecRead<unknown>('evsiu.mockAutoRec', AUTOREC_DEFAULT), { inlineLogos: true });
     const made = this.autoRecRead<AutoRecMade[]>('evsiu.mockAutoRecMade', []);
     const guide = buildGuide(now);
     const dvr = await this.getRecordings();
@@ -1004,7 +1004,7 @@ export class MockSource implements CinemaSource {
   async setAutoRec(rules: AutoRecRules): Promise<AutoRecStatus> {
     if (this.profile?.isKids) throw new Error('Kids profiles can’t manage recordings');
     // stored at once, as the server does (it stores, then runs a pass before answering)
-    const r = cleanAutoRecRules(rules);
+    const r = cleanAutoRecRules(rules, { inlineLogos: true });
     try { localStorage.setItem('evsiu.mockAutoRec', JSON.stringify(r)); } catch { /* no storage */ }
     await this.lat(80, 160);
     this.admin.log(this.profile, 'sports.autorec.rules', `${r.teams.length} teams`);

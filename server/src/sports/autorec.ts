@@ -101,21 +101,22 @@ export class AutoRecorder {
   }
 
   /** one pass; a pass already under way is joined, not doubled. `fresh` (the rules just changed): a pass that started before reads the old
-   *  rules, so one more follows it */
+   *  rules, so one more follows it, and it only schedules: a shorter "keep" takes effect at the next timed pass (up to 30 min later), so
+   *  a mis-tap on "3 days" deletes nothing before it can be undone */
   run(fresh = false): Promise<void> {
     if (this.running) {
       if (!fresh) return this.running;
       this.queued ??= this.running.then(() => {
         this.queued = undefined;
-        return this.run();
+        return this.run(true);
       });
       return this.queued;
     }
-    this.running = this.pass().finally(() => (this.running = undefined));
+    this.running = this.pass(!fresh).finally(() => (this.running = undefined));
     return this.running;
   }
 
-  private async pass(): Promise<void> {
+  private async pass(retention: boolean): Promise<void> {
     const s = await this.d.session().catch(() => undefined);
     if (!s) {
       this.lastError = undefined;
@@ -142,6 +143,8 @@ export class AutoRecorder {
             await this.d.live.record(s, a.programId);
             made.push(m);
             added++;
+            // the ledger at once: a pass cut short must not leave a scheduled game unremembered (it would never be let go)
+            this.d.store.setMade(made);
             this.d.audit('sports.autorec.record', m.title, true, { league: a.league, game: a.game.id, why: a.why, channel: a.channelName, start: a.start });
           } catch (e) {
             this.d.audit('sports.autorec.record', m.title, false, { league: a.league, game: a.game.id, error: (e as Error).message.slice(0, 200) });
@@ -151,7 +154,7 @@ export class AutoRecorder {
       } else this.missing = [];
       // the rules' own recordings whose days are up
       let removed = 0;
-      if (rules.keepDays > 0 && made.length) {
+      if (retention && rules.keepDays > 0 && made.length) {
         const playing = this.d.playingNow ? await this.d.playingNow().catch(() => undefined) : new Set<string>();
         // who is playing what could not be read: delete nothing this time
         if (playing) {

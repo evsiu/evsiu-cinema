@@ -56,6 +56,20 @@ export function athleteHeadshot(league: League, c: J): string | undefined {
   return id && dir ? `https://a.espncdn.com/i/headshots/${dir}/players/full/${id}.png` : undefined;
 }
 
+/**
+ * a playoff game, by the feed's season: ESPN's postseason (type 3), the NBA / WNBA play-in ("play-in-season"), and MLS's playoff rounds
+ * (their own season types, slugged "…-playoffs-…" and "mls-cup"). A college postseason is many tournaments: only the College Football
+ * Playoff and the NCAA tournaments count, not every bowl or the NIT (read off past boards, 14 Dec 2026). Soccer leagues send no such season.
+ */
+export function isPlayoff(e: J, comp: J, league: Pick<League, 'id'>): boolean {
+  const slug = String(e.season?.slug ?? '');
+  if (!(e.season?.type === 3 || slug === 'post-season' || slug === 'play-in-season' || /playoffs|mls-cup/.test(slug))) return false;
+  const note = String(arr(comp.notes)[0]?.headline ?? '');
+  if (league.id === 'college-football') return /college football playoff/i.test(note);
+  if (league.id === 'mens-college-basketball' || league.id === 'womens-college-basketball') return /men's basketball championship|ncaa women's championship/i.test(note);
+  return true;
+}
+
 function gameFrom(e: J, comp: J, league: League, name?: string): SportGame | null {
   const st = comp.status ?? e.status ?? {};
   const type = st.type ?? {};
@@ -67,7 +81,7 @@ function gameFrom(e: J, comp: J, league: League, name?: string): SportGame | nul
     id: String(comp.id ?? e.id), name: name ?? e.name ?? '', start: comp.startDate ?? comp.date ?? e.date ?? '', state: stateOf(type.state),
     detail: str(type.shortDetail) ?? str(type.detail) ?? str(type.description) ?? '', venue, broadcast, headline: head, note: str(e.week?.number ? `Week ${e.week.number}` : arr(comp.notes)[0]?.headline),
   };
-  if (e.season?.slug === 'post-season' || e.season?.type === 3) g.postseason = true;
+  if (isPlayoff(e, comp, league)) g.postseason = true;
   const bcs = broadcastsOf(comp);
   if (bcs.length) g.broadcasts = bcs;
   const kind = cs[0]?.type === 'athlete' ? 'athlete' : 'team';
