@@ -149,24 +149,42 @@ export interface SyncResult {
 export async function findSync(a: { file: string; stream: string; durationSec: number }, b: { file: string; stream: string }, decode: Decode = ffmpegDecode(), now = Date.now): Promise<SyncResult> {
   const t0 = now();
   const points = [0.08, 0.2, 0.32, 0.44, 0.56, 0.68, 0.8, 0.92].map((f) => Math.round(a.durationSec * f));
-  const probe = async (tA: number, r: number) => {
+  /** B searched ±`near` s around where it should be (±SEARCH while nothing is known yet) */
+  const probe = async (tA: number, r: number, at = tA * r, near = SEARCH) => {
     const A = await decode(a.file, a.stream, tA, WIN, 1);
-    const startB = tA * r - SEARCH;
-    const B = await decode(b.file, b.stream, startB, 2 * SEARCH + WIN, r);
+    const startB = at - near * r;
+    const B = await decode(b.file, b.stream, startB, 2 * near + WIN, r);
     const { lag, score } = xcorr(diff(A), diff(B));
     return { tA, tB: Math.max(0, startB) + (lag / SYNC_FS) * r, score };
   };
-  let best: { r: number; score: number } | null = null;
-  // one ratio per speed family is enough to place the windows (the line fit finds the exact speed, and 24/23.976 is within the 0.2 % the
-  // fit allows of 1): 3 families instead of 7 ratios reads less than half as much of the second copy (it streams from Usenet)
-  for (const r of SEARCH_RATIOS) {
+  /** 3 wide probes at one speed: how well they score, and whether they already agree on one offset */
+  const family = async (r: number) => {
     const ps = await Promise.all([points[1]!, points[3]!, points[5]!].map((tA) => probe(tA, r)));
     const score = ps.reduce((s, p) => s + Math.min(p.score, 40), 0);
-    if (!best || score > best.score) best = { r, score };
-  }
-  const r = best!.r;
+    const conf = ps.filter((p) => p.score >= 6);
+    const offs = conf.map((p) => p.tB - r * p.tA);
+    const agree = conf.length >= 2 && Math.max(...offs) - Math.min(...offs) <= 0.08 * 2;
+    return { r, ps, score, agree };
+  };
+  // the second copy streams from Usenet, so read as little of it as possible: same speed first (most copies), the PAL families only
+  // when the 3 wide probes at 1x don't already agree on one offset (live 14 Dec, Spider-Verse 4K vs a Castellano 1080p: 3 families x 3
+  // + 8 wide probes + the dense pass read 92 windows; this order reads 3 wide + 5 narrow + the dense pass)
+  let best = await family(SEARCH_RATIOS[0]!);
+  if (!best.agree)
+    for (const r of SEARCH_RATIOS.slice(1)) {
+      const f = await family(r);
+      if (f.score > best.score) best = f;
+      if (f.agree) break;
+    }
+  const r = best.r;
+  // with an offset known, the other 5 probes only search ±3 s around it (an independent check: each must still find its own match)
+  const seed = best.agree ? best.ps.filter((p) => p.score >= 6) : [];
+  const c0 = seed.length ? seed.reduce((s, p) => s + (p.tB - r * p.tA), 0) / seed.length : undefined;
   const probes: { tA: number; tB: number; score: number }[] = [];
-  for (const tA of points) probes.push(await probe(tA, r));
+  for (const tA of points) {
+    const done = best.ps.find((p) => p.tA === tA);
+    probes.push(done ?? (c0 !== undefined ? await probe(tA, r, r * tA + c0, 3) : await probe(tA, r)));
+  }
   const conf = probes.filter((p) => p.score >= 6);
   let inl: typeof probes = [];
   for (let i = 0; i < conf.length; i++)

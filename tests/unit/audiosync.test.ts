@@ -54,7 +54,11 @@ function source(pad: number, speed: number, cut?: { at: number; extra: number })
 
 describe('companion audio sync', () => {
   it('a shifted French copy: k 1, the shift found', async () => {
-    const r = await findSync({ file: 'A', stream: 'a:0', durationSec: DUR }, { file: 'B', stream: 'a:0' }, source(7.821, 1));
+    const src = source(7.821, 1);
+    let readB = 0;
+    const r = await findSync({ file: 'A', stream: 'a:0', durationSec: DUR }, { file: 'B', stream: 'a:0' }, (f, st, at, len, ratio) => ((readB += f === 'B' ? len : 0), src(f, st, at, len, ratio)));
+    // reads little of the second copy (it streams from Usenet): 3 wide windows + 5 narrow ones + the dense pass, not 17 wide windows
+    expect(readB).toBeLessThan(3 * 140 + 5 * 26 + 30 * 26 + 1);
     expect(r.ok).toBe(true);
     expect(r.k).toBeCloseTo(1, 4);
     expect(r.c).toBeCloseTo(7.821, 2);
