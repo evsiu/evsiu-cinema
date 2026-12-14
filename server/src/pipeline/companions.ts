@@ -20,6 +20,9 @@ import { BASE_LANGS, variantLabel } from '../../../shared/langvariant';
 import { fetchText } from '../usenet/nzb-source';
 import { findSync, type SyncResult } from '../playback/audiosync';
 
+/** taken-down / broken uploads skipped per request before giving up (each costs one indexer grab, no line-up) */
+export const BROKEN_MAX = 6;
+
 /** companion audio tracks are numbered from here (Jellyfin's own stream indexes are small; translated subtitles use 900000) */
 export const COMPANION_BASE = 800_000;
 
@@ -40,6 +43,8 @@ export interface CompanionRecord {
   k?: number;
   c?: number;
   release?: string;
+  /** releases already tried for this title and language (not tried again) */
+  tried?: string[];
   why?: string;
   tries: number;
   at: number;
@@ -237,13 +242,19 @@ export class Companions {
     let tries = prev?.tries ?? 0;
     const rec = (x: Partial<CompanionRecord>): CompanionRecord => ({ itemId: t.itemId, lang, status: 'working', tries, at: (this.d.now ?? Date.now)(), ...x });
     this.save(rec({}));
-    const cands = rankCandidates(await this.search(t), lang).filter((c) => c.title !== prev?.release);
+    const tried = new Set([...(prev?.tried ?? []), ...(prev?.release ? [prev.release] : [])]);
+    const cands = rankCandidates(await this.search(t), lang).filter((c) => !tried.has(c.title));
     let ref: AudioStreamInfo | null | undefined;
+    // an upload that was taken down costs one indexer grab and seconds (AltMount rejects it at once), not a line-up: those don't use up
+    // the title's tries, up to BROKEN_MAX of them per request (live 14 Dec, The Penguin 1x1 Latino: 2 of 3 copies taken down, 1 empty NZB)
+    let broken = 0;
+    const last: string[] = [];
     for (const c of cands) {
-      if (tries >= this.cfg.maxTries) break;
+      if (tries >= this.cfg.maxTries || broken >= BROKEN_MAX) break;
       tries++;
       this.today.n++;
-      const name = `evsiu-companion-${t.itemId.slice(0, 12)}-${lang}-${tries}`;
+      tried.add(c.title);
+      const name = `evsiu-companion-${t.itemId.slice(0, 12)}-${lang}-${tried.size}`;
       try {
         const nzb = await fetchText({ fetchImpl: this.d.fetchImpl, prowlarr: this.cfg.prowlarr }, c.downloadUrl, 60_000);
         await this.addNzb(nzb, name);
@@ -262,11 +273,21 @@ export class Companions {
         this.d.log?.('companion ready', { item: t.itemId, lang, release: c.title, codec: track.codec, channels: track.channels, k: s.k, c: s.c, ms: s.ms, verify: s.verify });
         return done;
       } catch (e) {
-        this.d.log?.('companion candidate failed', { item: t.itemId, lang, release: c.title, why: (e as Error).message });
-        this.save(rec({ status: 'failed', release: c.title, why: (e as Error).message }));
+        const why = (e as Error).message;
+        if (/^altmount: /.test(why) && !/not ready/.test(why)) {
+          broken++;
+          tries--;
+        }
+        this.d.log?.('companion candidate failed', { item: t.itemId, lang, release: c.title, why });
+        this.save(rec({ status: 'failed', release: c.title, why, tried: [...tried].slice(-40) }));
+        last.push(why);
       }
     }
-    const failed = rec({ status: 'failed', why: cands.length ? 'no candidate lined up' : 'no release in that language' });
+    const failed = rec({
+      status: 'failed',
+      tried: [...tried].slice(-40),
+      why: !cands.length ? (tried.size ? 'every copy in that language was already tried' : 'no release in that language') : broken && broken === last.length ? 'every copy found was taken down or broken' : `no copy passed (${last.at(-1) ?? 'none tried'})`,
+    });
     this.save(failed);
     return failed;
   }

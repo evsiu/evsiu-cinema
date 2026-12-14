@@ -84,7 +84,7 @@ describe('fetching a companion', () => {
     const c = new Companions(cfg, x.d);
     const r = await c.run(target, 'fr');
     expect(x.added).toEqual(['evsiu-companion-abcdef012345-fr-1', 'evsiu-companion-abcdef012345-fr-2']);
-    expect(r).toMatchObject({ status: 'ready', stream: 'a:0', k: 1, c: 0.925, release: 'Frankenweenie.2012.MULTi.1080p.BluRay-LOST' });
+    expect(r).toMatchObject({ status: 'ready', stream: 'a:0', k: 1, c: 0.925, release: 'Frankenweenie.2012.MULTi.1080p.BluRay-LOST', tries: 1 }); // the taken-down copy used no try
     expect(r.path).toBe(join(mount, 'complete', 'evsiu-companion-abcdef012345-fr-2', 'movie.mkv'));
     // kept across restarts
     expect(new Companions(cfg, x.d).of('abcdef0123456789')).toHaveLength(1);
