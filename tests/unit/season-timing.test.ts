@@ -7,6 +7,7 @@ import { SHELF_AHEAD_DAYS, SHELF_HOLIDAYS, SHELF_HOLIDAYS_MAX, seasonTiles } fro
 import { COLLECTIONS, occasionTiming } from '../../shared/catalog/collections';
 import { parseDateOverride } from '../../shared/catalog/collections';
 import { rowsForDay } from '../../shared/rows';
+import { THEMES, themesInSeason } from '../../shared/search/themes';
 
 const at = (d: string) => parseDateOverride(d, new Date());
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -138,5 +139,28 @@ describe('one rule for when a card is on the shelf, every day of two years', () 
       if (soon.length) expect(h.length, d).toBeLessThanOrEqual(SHELF_HOLIDAYS);
       expect(new Set(h.map((x) => x.key)).size, d).toBe(h.length);
     }
+  });
+});
+
+describe('a holiday\'s rows leave with its card', () => {
+  // Edison 13 Dec: one rule. Live after PR 293 showed a Hanukkah row the day after Hanukkah (its window ran a day past the holiday)
+  it('no holiday collection is still open after its occasion has passed, any day of 2027-2028', () => {
+    for (let n = 0; n < 731; n++) {
+      const d = plus('2027-01-01', n);
+      for (const c of COLLECTIONS) {
+        if (c.group !== 'seasonal' || c.season || !c.window) continue;
+        expect(occasionTiming(c, at(d))?.passed, `${d} ${c.id}`).not.toBe(true);
+      }
+    }
+  });
+  it('the holiday title rows (search themes) end on the holiday too', () => {
+    for (const t of THEMES) {
+      if (t.group !== 'holidays' || !t.season || t.id === 'holiday') continue;
+      if ('event' in t.season) expect(t.season.after, t.id).toBe(0);
+    }
+    expect(themesInSeason(at('2026-12-13')).map((t) => t.id)).not.toContain('hanukkah');
+    expect(themesInSeason(at('2026-12-12')).map((t) => t.id)).toContain('hanukkah');
+    expect(themesInSeason(at('2026-12-26')).map((t) => t.id)).not.toContain('christmas');
+    expect(themesInSeason(at('2027-01-02')).map((t) => t.id)).not.toContain('new-year');
   });
 });

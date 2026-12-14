@@ -71,10 +71,11 @@ describe('seasonal windows (America/Phoenix, UTC−7 all year)', () => {
     expect(inWindow(newYear, utc('2026-12-26T20:00:00Z'))).toBe(true);
     expect(inWindow(newYear, utc('2026-12-31T23:30:00Z'))).toBe(true);
     expect(inWindow(newYear, utc('2027-01-01T05:00:00Z'))).toBe(true); // Dec 31 22:00 Phoenix
-    expect(inWindow(newYear, utc('2027-01-03T20:00:00Z'))).toBe(true);
-    expect(inWindow(newYear, utc('2027-01-04T07:00:00Z'))).toBe(false);
-    expect(inWindow(christmas, utc('2027-01-01T06:59:00Z'))).toBe(true); // still Dec 31 in Phoenix
-    expect(inWindow(christmas, utc('2027-01-01T07:00:00Z'))).toBe(false);
+    // a holiday's rows leave with its card, the day after it (Edison, 14 Dec): New Year ends on 1 January, Christmas on the 25th
+    expect(inWindow(newYear, utc('2027-01-02T06:59:00Z'))).toBe(true); // still 1 Jan in Phoenix
+    expect(inWindow(newYear, utc('2027-01-02T07:00:00Z'))).toBe(false);
+    expect(inWindow(christmas, utc('2026-12-26T06:59:00Z'))).toBe(true); // still the 25th in Phoenix
+    expect(inWindow(christmas, utc('2026-12-26T07:00:00Z'))).toBe(false);
   });
   it('Feb 29 windows work in leap and common years', () => {
     const bhm = collectionById('black-history')!.window!;
@@ -320,7 +321,7 @@ describe('seasonal collections never come up thin (every season, not just today)
 });
 
 describe('festival dates are the published ones (not a day off)', () => {
-  it('Diwali 2026 is Sunday 8 Nov: the five days run 6-10 Nov and every Diwali collection is open from 30 Oct to 13 Nov', async () => {
+  it('Diwali 2026 is Sunday 8 Nov: the five days run 6-10 Nov and every Diwali collection is open from 30 Oct through Diwali\'s last day, 10 Nov', async () => {
     const { diwali, eventSpans, fromDayNum } = await import('../../shared/catalog/season-calendar');
     const { COLLECTIONS, inWindow } = await import('../../shared/catalog/collections');
     expect(fromDayNum(diwali(2026))).toEqual({ y: 2026, m: 11, d: 8 });
@@ -328,7 +329,10 @@ describe('festival dates are the published ones (not a day off)', () => {
     expect([fromDayNum(a).d, fromDayNum(b).d]).toEqual([6, 10]);
     const diwaliTiles = COLLECTIONS.filter((c) => c.window && 'event' in c.window && c.window.event === 'diwali');
     expect(diwaliTiles.length).toBeGreaterThanOrEqual(4);
-    for (const c of diwaliTiles) for (const day of ['2026-10-31', '2026-11-06', '2026-11-10', '2026-11-12']) expect(inWindow(c.window!, new Date(`${day}T19:00:00Z`)), `${c.id} on ${day}`).toBe(true);
+    for (const c of diwaliTiles) {
+      for (const day of ['2026-10-31', '2026-11-06', '2026-11-10']) expect(inWindow(c.window!, new Date(`${day}T19:00:00Z`)), `${c.id} on ${day}`).toBe(true);
+      expect(inWindow(c.window!, new Date('2026-11-11T19:00:00Z')), `${c.id} on 11 Nov`).toBe(false);
+    }
   });
   it('Lunar New Year 2028 is 26 Jan', async () => {
     const { lunarNewYear, fromDayNum } = await import('../../shared/catalog/season-calendar');

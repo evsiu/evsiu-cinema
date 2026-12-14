@@ -56,7 +56,7 @@
    ],
    "season": {
     "from": "11-25",
-    "to": "12-31"
+    "to": "12-25"
    },
    "blurb": "Trees, snow, Santa and everything in between.",
    "related": [
@@ -177,7 +177,7 @@
    "season": {
     "event": "thanksgiving",
     "before": 14,
-    "after": 1
+    "after": 0
    },
    "blurb": "Family dinners, travel chaos and gratitude.",
    "related": [
@@ -216,7 +216,7 @@
    ],
    "season": {
     "from": "02-01",
-    "to": "02-15"
+    "to": "02-14"
    },
    "blurb": "Love stories for February.",
    "related": [
@@ -246,7 +246,7 @@
    "season": {
     "event": "easter",
     "before": 10,
-    "after": 1
+    "after": 0
    },
    "blurb": "Spring, family and faith.",
    "related": [
@@ -282,7 +282,7 @@
    ],
    "season": {
     "from": "12-26",
-    "to": "01-03"
+    "to": "01-01"
    },
    "blurb": "Countdowns, resolutions and fresh starts.",
    "related": [
@@ -319,7 +319,7 @@
    "season": {
     "event": "hanukkah",
     "before": 3,
-    "after": 1
+    "after": 0
    },
    "blurb": "Eight nights of light.",
    "related": [
@@ -350,7 +350,7 @@
    "season": {
     "event": "diwali",
     "before": 7,
-    "after": 3
+    "after": 0
    },
    "blurb": "The festival of lights, on screen.",
    "related": [
@@ -387,7 +387,7 @@
    "season": {
     "event": "lunar-new-year",
     "before": 5,
-    "after": 4
+    "after": 0
    },
    "blurb": "Reunion dinners, red envelopes and dragon dances.",
    "related": [
@@ -426,7 +426,7 @@
    ],
    "season": {
     "from": "06-28",
-    "to": "07-05"
+    "to": "07-04"
    },
    "blurb": "Fireworks, flags and founding stories.",
    "related": [
@@ -520,7 +520,7 @@
    ],
    "season": {
     "from": "03-10",
-    "to": "03-18"
+    "to": "03-17"
    },
    "blurb": "Ireland, leprechauns and pints.",
    "related": [
