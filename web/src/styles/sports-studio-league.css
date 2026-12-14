@@ -14,10 +14,18 @@ body .sx2 .lm-id { display: flex; align-items: center; gap: 1.4rem; flex: 1 1 24
 body .sx2 .lm-tile { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 6.2rem; height: 6.2rem; padding: 0 0.8rem; border-radius: 16px; background: linear-gradient(160deg, var(--la, #3b6fe0), var(--lb, #1d3b8a)); border: 1px solid rgba(255, 255, 255, 0.25); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 14px 30px rgba(0, 0, 0, 0.5); font: 500 2.2rem/1 var(--font-display); letter-spacing: 0.02em; color: #fff; white-space: nowrap; }
 body .sx2 .lm-title h1 { font-size: 4.6rem; line-height: 0.95; letter-spacing: 0.01em; }
 html.layout-tv body .sx2 .lm-title h1 { font-size: 5rem; }
+/* Sports v2 (14 Dec 2026): the name in a league / Olympics / cricket header about a fifth smaller than v1's (4 / 4.4 rem on a league,
+   5.4 / 5.6 rem on the Olympics and cricket: sports-studio-pages.css, sports-studio-events.css). `.lm-v2.lm` outranks those rules
+   wherever they load; the Olympics / cricket lines come after the league ones, so they win on those pages. */
+body .sx2.lm-v2.lm .lm-title h1 { font-size: 3.2rem; }
+html.layout-tv body .sx2.lm-v2.lm .lm-title h1 { font-size: 3.5rem; }
+body .sx2.lm-v2.olympics .lm-title h1, body .sx2.lm-v2.cricket-page .lm-title h1 { font-size: 4.3rem; }
+html.layout-tv body .sx2.lm-v2.olympics .lm-title h1, html.layout-tv body .sx2.lm-v2.cricket-page .lm-title h1 { font-size: 4.5rem; }
+@media (max-width: 960px) { body .sx2.lm-v2.olympics .lm-title h1, body .sx2.lm-v2.cricket-page .lm-title h1 { font-size: 2.6rem; } }
 body .sx2 .lm-title .lg-kicker { color: var(--st-accent); letter-spacing: 0.24em; opacity: 1; font-weight: 500; }
 body .sx2.lm .lg-pill, body .sx2.lm .chip { background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)); border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2); font-weight: 500; }
 body .sx2.lm .lg-pill.live { background: linear-gradient(180deg, #ff7377, #e0393e); color: #fff; font-weight: 500; border-color: rgba(255, 255, 255, 0.3); }
-@media (max-width: 760px) { body .sx2 .lm-title h1 { font-size: 2.8rem; } body .sx2 .lm-tile { min-width: 4.4rem; height: 4.4rem; font-size: 1.5rem; } }
+@media (max-width: 760px) { body .sx2 .lm-title h1 { font-size: 2.8rem; } body .sx2.lm-v2.lm .lm-title h1 { font-size: 2.4rem; } body .sx2 .lm-tile { min-width: 4.4rem; height: 4.4rem; font-size: 1.5rem; } }
 /* tabs + day pills */
 body .sx2 .s4-nav { background: none; border: 0; box-shadow: none; }
 body .sx2 .s4-days .sg-day { display: inline-flex; flex-direction: row; gap: 0.45rem; min-width: 0; padding: 0.55rem 1.1rem; border-radius: 999px; min-height: 44px; align-items: center; background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)); border: 1px solid rgba(255, 255, 255, 0.14); }

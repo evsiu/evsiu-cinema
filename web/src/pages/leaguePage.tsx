@@ -193,7 +193,8 @@ function LeagueBody({ league }: { league: League }) {
   const leadStat = (g: SportGame) => (g.sides ? `${g.sides[0].short} · ${g.sides[1].short}` : g.name);
 
   return (
-    <div className="page league-page lm sx2" data-testid="league-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
+    // Sports v2 (14 Dec 2026): no tagline under the name, and a smaller name (sports-studio-league.css .lm-v2)
+    <div className={`page league-page lm sx2${settings.sportsV2 ? ' lm-v2' : ''}`} data-testid="league-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
       <LiveDock shortcut={false} />
       <header className="lm-head">
         <span className="lm-mark" aria-hidden="true">{leagueMark(league.short)}</span>
@@ -204,7 +205,7 @@ function LeagueBody({ league }: { league: League }) {
           <div className="lm-id">
             <LeagueLogo league={league.id} size={96} className="lm-tile" />
             <div className="lm-title">
-              <LeagueKicker group={league.group} tagline={theme.tagline} />
+              <LeagueKicker group={league.group} tagline={settings.sportsV2 ? undefined : theme.tagline} />
               <h1>{league.name}</h1>
             </div>
           </div>
