@@ -300,11 +300,14 @@ export function LeagueGames({ league, today, hide, open, onNow, guide }: {
                   <div key={r.g.id} className={`gl-slot${r.g.id === openId ? ' open' : ''}`} ref={r.g.id === firstId ? first : undefined} data-line>
                     {/* the line between what was played and what is on / next */}
                     {r.g.id === list.nowId && r.g.state !== 'post' && list.earlier > 0 && <div className="gl-now" aria-hidden="true"><span>Now</span></div>}
-                    <Row r={r} hide={hide && !shown.has(r.g.id)} now={now} open={r.g.id === openId} onEnter={() => toggle(r)} onFocused={() => focused(r.g.id)} />
-                    {r.g.id === openId && (() => {
-                      const { actions, note } = gameActions(r.g, { carriers: r.carriers ?? [], rec: r.rec, dvr: dvr.data, canRecord, hidden: hide && !shown.has(r.g.id), now, sport: league.sport });
-                      return <Panel r={r} league={league} acts={actions} note={note} onAct={(a) => act(r, a)} onDown={() => downFrom(r.g.id)} />;
-                    })()}
+                    {/* the row and, open, its controls: one card (below the Now line, never over it) */}
+                    <div className="gl-card">
+                      <Row r={r} hide={hide && !shown.has(r.g.id)} now={now} open={r.g.id === openId} onEnter={() => toggle(r)} onFocused={() => focused(r.g.id)} />
+                      {r.g.id === openId && (() => {
+                        const { actions, note } = gameActions(r.g, { carriers: r.carriers ?? [], rec: r.rec, dvr: dvr.data, canRecord, hidden: hide && !shown.has(r.g.id), now, sport: league.sport });
+                        return <Panel r={r} league={league} acts={actions} note={note} onAct={(a) => act(r, a)} onDown={() => downFrom(r.g.id)} />;
+                      })()}
+                    </div>
                   </div>
                 ))}
               </div>

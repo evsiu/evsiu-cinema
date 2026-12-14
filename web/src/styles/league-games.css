@@ -63,13 +63,19 @@ html[data-fx='full'] .gl-row.in .gl-live-dot { animation: gl-pulse 1.8s ease-in-
 @keyframes gl-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 
 /* the open row (a press opens it): a quiet card round the row and its controls; the row stops growing and leaning while it is open */
-.gl-slot.open { margin: .2rem 0 .35rem; border-radius: 16px; background: linear-gradient(90deg, rgba(255, 255, 255, .075), rgba(255, 255, 255, .03) 60%, rgba(255, 255, 255, 0)); max-width: min(74rem, calc(100% - 2rem)); }
+/* an open row: a card (the row and its controls) with air around it; the Now line, if it is this row's, stays above the card */
+/* (little above, so a clicked row barely moves; more below, before the next game) */
+.gl-slot.open { margin: .25rem 0 .8rem; }
+/* (the card sits where the row does, .4rem out to the left, so the row's hover wash fits it exactly) */
+.gl-slot.open .gl-card { margin-left: -.4rem; border-radius: 16px; background: linear-gradient(90deg, rgba(255, 255, 255, .075), rgba(255, 255, 255, .03) 60%, rgba(255, 255, 255, 0)); max-width: min(74rem, calc(100% - 2rem)); }
+.gl-slot.open .gl-now { margin-bottom: 1rem; }
+.gl-slot.open .gl-row { margin-left: 0; max-width: none; padding-top: .45rem; padding-bottom: .45rem; border-radius: 16px; }
 .gl-row.open, .gl-row.open:hover, html.kbd .gl-row.open[data-focused='true'] { transform: none; animation: none; opacity: 1; }
 .gl-row.open::before { opacity: 0; }
 html.kbd .gl-row.open[data-focused='true']::before { opacity: 1; }
 /* (it does not grow while open, so the remote's focus on it is a ring, as on its controls) */
 html.kbd .gl-row.open[data-focused='true'], html.layout-tv .gl-row.open[data-focused='true'] { box-shadow: inset 0 0 0 2px rgba(142, 193, 255, .55); }
-.gl-panel { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .6rem; box-sizing: border-box; padding: .1rem 1rem .8rem 8.4rem; }
+.gl-panel { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem .85rem; box-sizing: border-box; padding: .55rem 1rem .95rem 8.8rem; }
 /* (the controls fade down into place: opacity and transform only, the row below moves at once) */
 html:not([data-fx='off']) .gl-panel { animation: gl-panel-in .26s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes gl-panel-in { from { opacity: 0; transform: translateY(-.35rem); } to { opacity: 1; transform: none; } }
@@ -84,7 +90,7 @@ html body .sx2 .gl-panel .gl-act.first { background: #fff; color: #0b1017; borde
 html body .sx2 .gl-panel .gl-act.first small { color: rgba(11, 16, 23, .62); }
 html body .sx2 .gl-panel .gl-act:hover { background: rgba(255, 255, 255, .16); }
 html body .sx2 .gl-panel .gl-act.first:hover { background: #e6ebf2; }
-html.kbd body .sx2 .gl-panel .gl-act[data-focused='true'] { transform: scale(1.06); outline: none; box-shadow: 0 0 0 3px rgba(142, 193, 255, .6); }
+html.kbd body .sx2 .gl-panel .gl-act[data-focused='true'] { transform: scale(1.04); outline: none; box-shadow: 0 0 0 3px rgba(142, 193, 255, .6); }
 .gl-rec-dot { display: inline-block; width: .62rem; height: .62rem; border-radius: 50%; background: #ff453a; }
 .gl-stop { display: inline-block; width: .58rem; height: .58rem; border-radius: 2px; background: currentColor; }
 .gl-note { font-size: max(14px, .85rem); color: rgba(255, 255, 255, .5); }
@@ -99,7 +105,7 @@ html.kbd body .sx2 .gl-panel .gl-act[data-focused='true'] { transform: scale(1.0
 
 /* (fixed score and state columns: a live row's longer state line does not push its score out of line with the rows around it; it wraps under its tag) */
 .gl-score { justify-self: end; font-variant-numeric: tabular-nums; font-size: 1.05rem; color: rgba(255, 255, 255, .85); white-space: nowrap; }
-.gl-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .15rem .6rem; min-width: 0; white-space: nowrap; text-align: right; font-size: max(14px, .875rem); color: rgba(255, 255, 255, .55); }
+.gl-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem .6rem; min-width: 0; white-space: nowrap; text-align: right; font-size: max(14px, .875rem); color: rgba(255, 255, 255, .55); }
 .gl-sub { overflow: hidden; text-overflow: ellipsis; }
 .gl-tag { font-style: normal; font-size: max(14px, .72rem); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; padding: .2rem .55rem; border-radius: 999px; }
 .gl-tag.rec { color: #fff; background: rgba(255, 255, 255, .14); }
@@ -125,8 +131,10 @@ html.layout-tv .gl-match, html.layout-tv .gl-score { font-size: max(1.5rem, var(
 html.layout-tv .gl-row .gl-time, html.layout-tv .gl-state, html.layout-tv .gl-dlabel, html.layout-tv .gl-earlier, html.layout-tv .gl-tag, html.layout-tv .gl-now span, html.layout-tv .gl-at { font-size: max(1.1rem, var(--tv-lab, 1.1rem)); }
 html.layout-tv .gl-day { grid-template-columns: 4.6rem minmax(0, 1fr); min-height: 7rem; }
 html.layout-tv .gl-earlier { margin-left: 4.6rem; height: 2rem; }
-html.layout-tv .gl-slot.open { max-width: min(92rem, calc(100% - 2rem)); }
-html.layout-tv .gl-panel { padding-left: 9.2rem; gap: .7rem .8rem; }
+html.layout-tv .gl-slot.open { margin: .35rem 0 1.05rem; }
+html.layout-tv .gl-slot.open .gl-card { max-width: min(92rem, calc(100% - 2rem)); }
+html.layout-tv .gl-slot.open .gl-now { margin-bottom: 1.5rem; }
+html.layout-tv .gl-panel { padding: .75rem 1.2rem 1.15rem 9.2rem; gap: .9rem 1.15rem; }
 html.layout-tv body .sx2 .gl-panel .gl-act { min-height: 3.4rem; padding: .5rem 1.4rem; font-size: max(1.1rem, var(--tv-lab, 1.1rem)); }
 html.layout-tv body .sx2 .gl-panel .gl-act small, html.layout-tv .gl-note { font-size: max(1.1rem, var(--tv-lab, 1.1rem)); }
 
@@ -148,8 +156,8 @@ html.layout-tv body .sx2 .gl-panel .gl-act small, html.layout-tv .gl-note { font
   .gl-match { font-size: max(15px, .98rem); gap: .45rem; }
   .gl-state .gl-sub { display: none; }
   .gl-earlier { margin-left: 2.4rem; }
-  .gl-slot.open { max-width: none; }
-  .gl-panel { padding: .1rem .6rem .7rem; gap: .4rem; }
+  .gl-slot.open .gl-card { max-width: none; }
+  .gl-panel { padding: .5rem .6rem .8rem; gap: .5rem; }
   html body .sx2 .gl-panel .gl-act { padding: .35rem .8rem; }
   html body .sx2 .gl-panel .gl-act small { display: none; }
   .gl-panel .gl-long { display: none; }
