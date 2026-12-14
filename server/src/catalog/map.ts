@@ -84,7 +84,8 @@ export function pickTrailer(videos: TrailerVideo[] | undefined, title?: string, 
       // with a wanted language (shared/trailer-lang.ts, Edison 14 Dec: previews follow the language rule), a trailer or teaser heard in
       // it comes first, then one in the original language, before any main-trailer rule: an anime's Japanese PV (often typed Teaser)
       // beats the English-market "Official Trailer [Subtitled]" (burned-in text) and the English dub
-      ...(lang ? [type <= 1 ? 0 : type, langRank(v, lang.want, lang.original)] : []),
+      // a known sub-720p upload never wins on language alone (One Piece's only Japanese PV is 480p, 14 Dec): no quality loss for language
+      ...(lang ? [type <= 1 ? 0 : type, v.size && v.size < 720 ? 1 : 0, langRank(v, lang.want, lang.original)] : []),
       type,
       v.official === false ? 1 : 0, // TMDB's own flag (only its /videos list has it)
       !lang && v.iso_639_1 && v.iso_639_1 !== 'en' ? 1 : 0,

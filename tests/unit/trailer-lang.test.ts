@@ -78,4 +78,13 @@ describe('pickTrailer with a wanted language (real TMDB lists)', () => {
     expect(pick('movie:693134', 'orig')?.name).toBe('Official Trailer');
     expect(pick('movie:1011985', 'orig')?.name).toBe(pick('movie:1011985')?.name);
   });
+  it('a known sub-720p upload never wins on language alone', () => {
+    const vids: TrailerVideo[] = [
+      { key: 'aaaaaaaa1', name: 'PV', type: 'Trailer', site: 'YouTube', size: 480, iso_639_1: 'ja' },
+      { key: 'bbbbbbbb2', name: 'Official Trailer', type: 'Trailer', site: 'YouTube', size: 1080, iso_639_1: 'en' },
+      { key: 'cccccccc3', name: 'PV2', type: 'Teaser', site: 'YouTube', size: 1080, iso_639_1: 'ja' },
+    ];
+    expect(pickTrailer(vids, 'x', { want: 'ja', original: 'ja' })?.key).toBe('cccccccc3');
+    expect(pickTrailer(vids.slice(0, 2), 'x', { want: 'ja', original: 'ja' })?.key).toBe('bbbbbbbb2');
+  });
 });
