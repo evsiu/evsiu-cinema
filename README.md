@@ -4,7 +4,7 @@
 [![Docker image](https://github.com/evsiu/evsiu-cinema/actions/workflows/docker.yml/badge.svg?branch=integration)](https://github.com/evsiu/evsiu-cinema/actions/workflows/docker.yml)
 
 A private, Apple TV–style streaming app for a home media server. It is a web app, a small Node backend and native TV
-clients that sit in front of **Jellyfin**, **Seerr** and the **\*arr** stack on a home NAS, and make the whole thing
+clients that sit in front of **Jellyfin**, **Seerr** and the **\*arr** stack on a home server, and make the whole thing
 feel like one polished streaming service for a household and a few invited guests.
 
 The repository is named `evsiu-cinema`; the product is **evsiu Media**.
@@ -22,8 +22,8 @@ The repository is named `evsiu-cinema`; the product is **evsiu Media**.
 
 ## Set it up
 
-Host your own copy on any computer or NAS with Docker. One command installs everything (Jellyfin, Radarr, Sonarr,
-Prowlarr, Seerr, AltMount and the app), asks you for each account as it goes (and says where to find every value),
+Host your own copy on any computer with Docker. One command installs everything (Jellyfin, Radarr, Sonarr, Prowlarr,
+Seerr, Bazarr, Sportarr, AltMount and the app), asks for each account as it goes (and says where to find every value),
 connects it all, and keeps it updated from signed releases. When it says "Everything is set up", it is:
 
 ```bash
@@ -34,7 +34,8 @@ curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/depl
    - a **Usenet provider** ([Newshosting](SELF-HOSTING.md#2-a-usenet-provider-paid-monthly)): you'll need its user name and password,
    - a **Usenet indexer** ([NZBgeek](SELF-HOSTING.md#3-a-usenet-indexer-small-yearly-fee)): you'll need its API key (needs a paid membership),
    - a free **TMDB** token ([how](SELF-HOSTING.md#4-a-tmdb-token-free)). Invited to a private copy? Also a free [GitHub key](SELF-HOSTING.md#invited-to-a-private-copy).
-   - **Optional:** Intel/AMD graphics (found automatically), Tailscale for away from home, a web address, phone alerts.
+   - **Optional:** Intel/AMD graphics (found automatically), [Tailscale](docs/setup/away-from-home.md) for away from
+     home (the installer offers it), a web address, phone alerts.
    - **Not needed:** a VPN, torrents, or setting up Jellyfin or the \*arr apps yourself.
    - [Options, what we use and what it costs](SELF-HOSTING.md#where-to-get-them-and-what-they-cost): about $30–55 for
      the first year with holiday deals, $60–125 at regular prices.
@@ -45,7 +46,16 @@ curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/depl
    [iPhone and iPad](docs/setup/iphone-ipad.md), [Mac](docs/setup/mac.md), [Windows](docs/setup/windows.md) and
    [any browser](docs/setup/browsers.md), plus [soundbar settings](docs/setup/README.md#soundbar).
 
-Updates install by themselves from signed releases ([latest](https://github.com/evsiu/evsiu-cinema/releases/latest)); turn them off in Settings › Setup.
+Every install comes with free live channels, sports replays, audio and subtitles in any language, and watch parties
+with other homes. Nothing extra to set up.
+
+**Updates** install by themselves from signed releases ([latest](https://github.com/evsiu/evsiu-cinema/releases/latest)),
+cut automatically each week. After each one, the updater connects anything new by itself. Turn them off, or update now,
+in **Settings › Setup**. Still on 0.18.3? Run this once, then updates work on their own again:
+
+```bash
+sudo docker exec -e GITHUB_TOKEN= evsiu-updater sh updater.sh now
+```
 
 Full guide: [SELF-HOSTING.md](SELF-HOSTING.md) · releases and updates: [docs/RELEASING.md](docs/RELEASING.md)
 
@@ -67,12 +77,11 @@ Full guide: [SELF-HOSTING.md](SELF-HOSTING.md) · releases and updates: [docs/RE
 
 ## What it does
 
-**The whole catalogue is the library.** Every film and show TMDB knows about can be browsed. Titles already on the NAS
-are marked **Ready** and play at once. Everything else is **On demand**: pressing Play asks Seerr for it, shows the real
-progress (searching indexers, release found, mounted, added to Jellyfin) and starts playing when it lands. Files are
-streamed from Usenet through AltMount and an rclone mount, so very little is stored on the NAS, and eviction is short
-and time-based. Watch history and resume points are kept in the app's own ledger and are never lost when a file is
-evicted.
+**The whole catalogue is the library.** Every film and show TMDB knows about can be browsed. Titles already in your
+library play at once. Everything else is **On demand**: pressing Play asks for it, shows the real progress and starts
+playing when it lands. Files stream from Usenet through AltMount and an rclone mount, so very little is stored on the
+server, and titles leave after a short, time-based window. Watch history and resume points live in the app's own
+ledger and are never lost when a title leaves.
 
 **Highlights**
 
@@ -81,20 +90,24 @@ evicted.
   D-pad-driven TV layout first, down to phones with touch.
 - **What's popular, really.** Rows are merged from what is popular on the major streaming services (TMDB watch-provider
   data via Seerr) and Netflix's official weekly Top 10, fused by reciprocal-rank fusion and badged ("#3 on Netflix").
-- **Smart search.** Natural-language queries ("90s sci-fi with Keanu", "feel-good under 90 minutes"), typo tolerance,
-  and results across the NAS and the full catalogue.
+- **Smart search.** Natural-language queries ("90s sci-fi with Keanu", "korean thrillers"), typo tolerance, and
+  results across your library and the full catalogue.
 - **The best picture and sound each device can take.** Every play sends what the device can really decode, and the
   backend builds a matching Jellyfin device profile: direct play wherever possible, passthrough of Dolby Atmos where the
   device allows it, and a plain-words explanation of any conversion. One version per title: the best release the
   quality profile finds (4K first).
+- **Any language.** A title's **...** menu › **More** offers every audio and subtitle language. Missing audio is added
+  to your copy from another release, lined up with yours; subtitles come from Bazarr.
 - **Fast starts.** Server-side warming of the Usenet mount, a measured "smart start" plan, and a RAM head store that
   starts recently relevant titles in well under a second.
-- **Live TV and DVR.** Antenna (HDHomeRun) and free streaming channels through Jellyfin Live TV, a 24-hour guide,
-  recordings, series recordings and channel zapping.
+- **Live TV and DVR.** Free channels (Pluto TV, Free-TV, iptv-org) out of the box, plus an antenna (HDHomeRun) if you
+  have one: a guide with favourites, recordings, series recordings and channel zapping.
 - **Sports.** A dedicated sports hub with live and upcoming games, league, team, player, F1 and Olympics pages,
-  spoiler-free scores and Multiview, all from free data sources.
+  spoiler-free scores, replays of finished games and Multiview, all from free data sources.
+- **Watch together.** Watch parties in sync with people in other homes, joined from a short link, with chat, GIFs and
+  a phone remote.
 - **Profiles for the household.** Open profiles (one tap, no PINs), invite links with a QR code for guests, kids limits,
-  avatars, per-profile My List, Up Next and Continue Watching.
+  avatars, per-profile My List and Continue Watching, and downloads for offline viewing.
 - **Every screen in the house.** The web app and installable PWA, plus packaged or native clients for Samsung (Tizen),
   LG (webOS), Android TV / Google TV / Fire TV / Shield, and Apple TV.
 
@@ -144,12 +157,14 @@ Details, including the Jellyfin and Seerr calls behind every screen: [docs/archi
 | [`shared/`](shared) | Domain model, the `CinemaSource` interface and pure logic used by both sides (search, catalogue, quality, subtitles, sports) |
 | [`clients/`](clients/README.md) | TV clients: Android TV / Fire TV (Kotlin, Media3), Apple TV (SwiftUI), LG webOS, and the APK download routes |
 | [`tizen/`](tizen) | Samsung Tizen packaging (`config.xml`, icons) for the classic, Chromium 85-compatible build |
-| [`deploy/`](deploy/README.md) | Turnkey NAS stack: `compose.yml` (26 pinned services), runbook, setup CLI, update / rollback and backup scripts |
+| [`deploy/home/`](deploy/home/compose.yml) | The home install: one-command installer, lean stack and the self-updater |
+| [`deploy/`](deploy/README.md) | The creator's full stack: pinned `compose.yml`, runbook, setup CLI, update / rollback and backup scripts, the patched AltMount build |
+| [`relay/`](relay) | The watch party relay and short-link landing page (Cloudflare Worker) |
 | [`config/`](config) | Server-side settings: Jellyfin, Seerr, Recyclarr and custom formats for Radarr / Sonarr |
 | [`contracts/`](contracts) | Upstream API specs (Seerr, Radarr, Sonarr, Jellyfin enums) that the contract tests check against |
 | [`tests/`](tests) | Vitest unit, contract and pipeline tests, fixtures, and the live-fake upstream servers |
 | [`e2e/`](e2e) | Playwright end-to-end specs (mock, live-fake, Tizen build, cross-browser, visual baselines) |
-| [`scripts/`](scripts) | Build helpers, benchmarks, the start-path simulator, release tooling and NAS / sports audit scripts |
+| [`scripts/`](scripts) | Build helpers, benchmarks, the start-path simulator, release tooling and server / sports audit scripts |
 | [`docs/`](docs/README.md) | Guides, design notes, audits and status logs ([index](docs/README.md)) |
 
 ## Develop
@@ -162,7 +177,7 @@ npm install
 npm run dev          # Vite on http://localhost:5173, demo data unless a BFF answers /api/config
 ```
 
-`npm run dev` needs no NAS: with no backend reachable the app runs on `MockSource`, a fictional library plus real
+`npm run dev` needs no server: with no backend reachable the app runs on `MockSource`, a fictional library plus real
 Netflix Top 10 titles with generated artwork, and a simulated request pipeline. Append `?mockSpeed=6` to any URL to
 speed the pipeline up, or `?layout=tv` to preview the TV layout in a desktop browser.
 
@@ -208,7 +223,7 @@ their real specs and SDKs (kept in [`contracts/`](contracts)), so no real servic
 | Compatibility | eslint-plugin-compat for Chromium 85 and a CSS audit of the Tizen build | `npm run lint:compat` |
 | Performance | key-press latency, time to first frame, bundle size, start-path simulation | `npm run bench`, `npm run sim` |
 
-What each test proves and what can only be verified on the real NAS and TVs is in [TESTING.md](TESTING.md); open
+What each test proves and what can only be verified on a real server and TVs is in [TESTING.md](TESTING.md); open
 items are in [docs/known-gaps.md](docs/known-gaps.md).
 
 ## CI and releases
@@ -222,7 +237,10 @@ GitHub Actions runs on pushes to the default branch, `integration`, and on versi
 | [Android TV app](.github/workflows/android.yml) | Kotlin unit tests, lint, debug and release APKs, published as a rolling prerelease and on version tags |
 | [Tizen + webOS packages](.github/workflows/tizen-webos.yml) | Builds the Samsung `.wgt` and LG `.ipk` with checksums |
 | [Apple TV app](.github/workflows/apple-tv.yml) | Compiles the SwiftUI client on macOS |
-| [Release](.github/workflows/release.yml) | Turns a `vX.Y.Z` tag (cut by `npm run release`) into a GitHub Release with the changes since the last tag |
+| [AltMount image](.github/workflows/altmount.yml) | Builds the patched AltMount image the home install uses |
+| [Weekly release](.github/workflows/release-weekly.yml) | Cuts the next patch release by itself once a week when `integration` changed and CI is green; run it by hand to release now |
+| [Release](.github/workflows/release.yml) | Turns a `vX.Y.Z` tag into a GitHub Release with the changes since the last tag |
+| [Updates](.github/workflows/updates.yml) | Runs the real updater in Docker (install, update, roll back) on each release |
 
 Images are signed with Sigstore; home installs take only signed `v*` releases ([docs/RELEASING.md](docs/RELEASING.md)).
 
@@ -233,7 +251,7 @@ non-root user and exposes `/healthz`. There are three ways to run it.
 
 - **Home install (simplest).** [SELF-HOSTING.md](SELF-HOSTING.md): one command, the lean stack in
   [`deploy/home/`](deploy/home/compose.yml), automatic signed updates.
-- **The full stack (Edison's NAS).** [`deploy/`](deploy/README.md) stands up the whole media stack (Jellyfin, Seerr,
+- **The full stack (the creator's own server).** [`deploy/`](deploy/README.md) stands up the whole media stack (Jellyfin, Seerr,
   Radarr / Sonarr, Prowlarr, AltMount, rclone, Bazarr, Maintainerr, the app and more) from one pinned `compose.yml`,
   then configures it end to end with the idempotent `evsiu-setup` CLI. Follow [deploy/RUNBOOK.md](deploy/RUNBOOK.md)
   phase by phase. Check [deploy/MEMORY.md](deploy/MEMORY.md) before adding services.
@@ -280,7 +298,7 @@ Details: [SECURITY.md](SECURITY.md) and [ACCESS.md](ACCESS.md).
 
 These are the owner's standing rules for the product, and they shape most design decisions in the code:
 
-- Store as little as possible on the NAS. Retention is short and time-based, not tied to finishing a title. Playback
+- Store as little as possible on the server. Retention is short and time-based, not tied to finishing a title. Playback
   state (watched, resume position) is never wiped.
 - Carousels load and offload titles; there is no "Get" or download wording on them. A Download button exists only on
   show and movie pages, for long-term downloads.
@@ -302,7 +320,9 @@ The [docs index](docs/README.md) lists every guide, design note and audit by top
 | [docs/playback.md](docs/playback.md) | Quality, warming, smart start, subtitles, pre-warming, the progress ledger |
 | [docs/pipeline.md](docs/pipeline.md) | Request to playable, and every variable that changes it |
 | [docs/configuration.md](docs/configuration.md) | All environment variables |
-| [deploy/RUNBOOK.md](deploy/RUNBOOK.md) | Setting up the NAS stack |
+| [SELF-HOSTING.md](SELF-HOSTING.md) · [docs/setup](docs/setup/README.md) | Home install and every device |
+| [docs/RELEASING.md](docs/RELEASING.md) | How a change reaches every install |
+| [deploy/RUNBOOK.md](deploy/RUNBOOK.md) | Setting up the full stack |
 | [clients/README.md](clients/README.md) | TV and streaming-box clients |
 | [TESTING.md](TESTING.md) · [FEATURES.md](FEATURES.md) | Test coverage and feature traceability |
 | [docs/known-gaps.md](docs/known-gaps.md) | What is not built or not yet verified |
