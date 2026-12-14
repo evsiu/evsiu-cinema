@@ -604,14 +604,37 @@ describe('the sharpest Trailer of a title', () => {
   });
 });
 
-describe('pickTrailer peers', () => {
-  it('lists the other videos of the chosen type only', async () => {
+describe('pickTrailer: the main trailer, stable, and only its own uploads as peers', () => {
+  const v = (key: string, type: string, name = '', extra: Record<string, unknown> = {}) => ({ key, type, name, site: 'YouTube', size: 1080, ...extra });
+  it('lists only other uploads of the chosen trailer as peers (a different trailer is never swapped in for being sharper)', async () => {
     const { pickTrailer } = await import('../../server/src/catalog/map');
-    const v = (key: string, type: string, name = '') => ({ key, type, name, site: 'YouTube', size: 1080 });
-    const r = pickTrailer([v('Clip0000001', 'Clip'), v('Trailer0001', 'Trailer', 'Official Trailer'), v('Teaser00001', 'Teaser'), v('Trailer0002', 'Trailer', 'Final Trailer'), v('Trailer0003', 'Trailer')]);
+    const r = pickTrailer([v('Clip0000001', 'Clip'), v('Trailer0001', 'Trailer', 'Official Trailer'), v('Teaser00001', 'Teaser'), v('Trailer0002', 'Trailer', 'Final Trailer', { size: 2160 }), v('Trailer0003', 'Trailer', 'Official 4K Trailer', { size: 2160 })]);
     expect(r?.key).toBe('Trailer0001');
-    expect(r?.peers).toEqual(['Trailer0002', 'Trailer0003']);
+    expect(r?.peers).toEqual(['Trailer0003']);
+    expect(r?.alts?.[0]).toBe('Trailer0003');
     expect(pickTrailer([v('Teaser00001', 'Teaser')])?.peers).toBeUndefined();
+  });
+  it('the plain official trailer before later cuts, spots, dubs, format versions and unofficial uploads (title words ignored)', async () => {
+    const { pickTrailer } = await import('../../server/src/catalog/map');
+    const T = 'Spider-Man: Brand New Day';
+    const list = [
+      v('TvSpot00001', 'Trailer', 'Big Game TV Spot', { official: true }),
+      v('Hindi000001', 'Trailer', 'Official Hindi Trailer', { official: true }),
+      v('Imax0000001', 'Trailer', 'Official IMAX Trailer', { official: true, size: 2160 }),
+      v('Final000001', 'Trailer', 'Final Trailer', { official: true, size: 2160, published_at: '2026-11-20T00:00:00Z' }),
+      v('Fan00000001', 'Trailer', 'Official Trailer', { official: false, size: 2160 }),
+      v('Spanish0001', 'Trailer', 'Tráiler Oficial', { official: true, iso_639_1: 'es' }),
+      v('Main0000001', 'Trailer', 'SPIDER-MAN: BRAND NEW DAY - Official Trailer', { official: true, published_at: '2026-09-01T00:00:00Z' }),
+      v('Teaser00001', 'Teaser', 'Official Teaser', { official: true }),
+    ];
+    expect(pickTrailer(list, T)?.key).toBe('Main0000001');
+    // the same pick in any order (TMDB reorders as uploads come in), and after a newer cut is added
+    expect(pickTrailer([...list].reverse(), T)?.key).toBe('Main0000001');
+    expect(pickTrailer([v('Newer000001', 'Trailer', 'Official Trailer 2', { official: true, size: 2160 }), ...list], T)?.key).toBe('Main0000001');
+    // no plain one: the final / numbered cut, still before a spot or a dub
+    expect(pickTrailer(list.filter((x) => x.key !== 'Main0000001' && x.key !== 'Fan00000001'), T)?.key).toBe('Final000001');
+    // a re-upload of the main trailer: the original (oldest) one
+    expect(pickTrailer([v('ReUpload001', 'Trailer', 'Official Trailer', { official: true, published_at: '2026-10-01T00:00:00Z' }), v('Original001', 'Trailer', 'Official Trailer', { official: true, published_at: '2026-09-01T00:00:00Z' })], T)?.key).toBe('Original001');
   });
 });
 
