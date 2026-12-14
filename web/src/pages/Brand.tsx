@@ -76,8 +76,8 @@ function useBrandPage(id: string, tile: SeasonTile | undefined, brand: BrandDef 
       }
       if (live) rows.push(...(await loadCollections(source, cols, override)));
       if (!rows.length && brand?.service) rows.push(...(await source.getService(brand.service)).rows);
-      // only the seasonal page says "returns in N days" (it is the one page that is closed between seasons)
-      if (seasonPage && !live && tile?.opensIn !== undefined) note = `${tile.label} collections open ${tile.opensIn === 1 ? 'tomorrow' : `in ${tile.opensIn} days`}.`;
+      // an old link to a holiday that is not in season (its card is only up while its collections are open)
+      if (seasonPage && !tile) note = 'This holiday isn’t in season right now.';
       // depth: re-cut everything the page has into shelves (kind, rating, newest, genres, decades…)
       if (rows.length) rows.push(...facetRows(poolOf(rows), rows));
       if (!hero.length) hero = heroFrom(rows);
