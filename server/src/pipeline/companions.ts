@@ -279,7 +279,8 @@ export class Companions {
         const probe = this.d.probeAudio ?? ffprobeAudio;
         const tracks = await probe(file);
         // the best track in that language (a release can carry a stereo commentary and the 5.1 dub)
-        const track = tracks.filter((x) => lang3(x.lang) === lang3(lang)).sort((a, b) => audioClass(b.codec) - audioClass(a.codec) || (b.channels ?? 0) - (a.channels ?? 0))[0];
+        // never a commentary or an audio-description track (live 14 Dec, Hard Boiled remux: four English commentaries next to the mono dub)
+        const track = tracks.filter((x) => lang3(x.lang) === lang3(lang) && !/comment|descri|\bAD\b|narrat|isolated|score/i.test(x.title ?? '')).sort((a, b) => audioClass(b.codec) - audioClass(a.codec) || (b.channels ?? 0) - (a.channels ?? 0))[0];
         if (!track) throw new Error('no audio track in that language');
         ref ??= (await probe(t.file)).find((x) => x.stream === t.stream) ?? null;
         if (ref && !goodEnough(track, ref)) throw new Error(`audio below the library's (${track.codec ?? '?'} ${track.channels ?? '?'}ch vs ${ref.codec ?? '?'} ${ref.channels ?? '?'}ch)`);
@@ -425,6 +426,8 @@ export function audioClass(codec: string | undefined): number {
 }
 export function goodEnough(track: { codec?: string; channels?: number }, ref: { codec?: string; channels?: number }): boolean {
   if (!ref.codec && !ref.channels) return true; // nothing known to compare against
+  // lossless is the dub exactly as it was mixed, whatever its channels (an 80s/90s dub often exists only in mono)
+  if (audioClass(track.codec) === 3) return true;
   const need = Math.min(ref.channels ?? 2, 6);
   if ((track.channels ?? 0) < need) return false;
   return audioClass(track.codec) >= Math.min(audioClass(ref.codec), 2);

@@ -215,5 +215,8 @@ describe('audio stream facts without ffprobe (the app image has ffmpeg only)', (
     expect(goodEnough({ codec: 'aac', channels: 6 }, { codec: 'eac3', channels: 6 })).toBe(false);
     expect(goodEnough({ codec: 'ac3', channels: 6 }, { codec: 'eac3', channels: 6 })).toBe(true);
     expect(goodEnough({ codec: 'aac', channels: 2 }, { codec: 'aac', channels: 2 })).toBe(true);
+    // Hard Boiled (live 14 Dec): the English dub exists only as a lossless mono mix; a 2.0 AAC copy is not enough against a DTS track
+    expect(goodEnough({ codec: 'flac', channels: 1 }, { codec: 'dts', channels: 2 })).toBe(true);
+    expect(goodEnough({ codec: 'aac', channels: 2 }, { codec: 'dts', channels: 2 })).toBe(false);
   });
 });
