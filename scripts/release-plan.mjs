@@ -36,7 +36,8 @@ async function ciPassed(sha) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const head = git('rev-parse', 'HEAD');
   const prev = newestRelease(git('tag', '-l', 'v*').split('\n'));
-  const changes = prev ? git('rev-list', '--count', `${prev}..HEAD`) : git('rev-list', '--count', 'HEAD');
+  // --no-merges: the merge that brings a release's version bump back into integration is not a change to ship
+  const changes = prev ? git('rev-list', '--no-merges', '--count', `${prev}..HEAD`) : git('rev-list', '--count', 'HEAD');
   const manual = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
   const skip = (why) => { say(`No release: ${why}.`); out({ tag: '', prev, count: changes }); process.exit(0); };
   if (Number(changes) === 0) skip(`nothing changed since ${prev}`);
