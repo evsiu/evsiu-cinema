@@ -2089,12 +2089,23 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (jumpStuckMs() > 0 && last !== undefined && (pieceNo < last || pieceNo - last > JUMP_PIECES)) jumpStuck = new AbortController();
     }
     const started0 = Date.now();
+    // The player left (a jump aborts the piece it was loading, a stop ends the file): stop asking Jellyfin at once. Before,
+    // a piece the player dropped while Jellyfin was still making it stayed open until the 45 s timeout (its 'close'
+    // listener was added too late to fire), and Jellyfin kept serving it into a socket nobody read (14 Dec 01:01Z,
+    // Spider-Man jump to 6300: piece 941 "finished serving" 42 s after the player dropped it; the jump's piece waited 40 s).
+    const gone = new AbortController();
+    reply.raw.once('close', () => {
+      if (!reply.raw.writableFinished) gone.abort();
+    });
     let upstream: Response;
     const stuckTimer = jumpStuck ? setTimeout(() => jumpStuck!.abort(), jumpStuckMs()) : undefined;
     try {
       const timeout = AbortSignal.timeout(45_000);
-      upstream = await fetchImpl(url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: split ? { ...headers, Range: `bytes=0-${N - 1}` } : headers, ...(isHls ? { signal: jumpStuck ? AbortSignal.any([timeout, jumpStuck.signal]) : timeout } : {}) });
+      const signal = isHls ? AbortSignal.any(jumpStuck ? [timeout, jumpStuck.signal, gone.signal] : [timeout, gone.signal]) : gone.signal;
+      upstream = await fetchImpl(url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: split ? { ...headers, Range: `bytes=0-${N - 1}` } : headers, signal });
     } catch (e) {
+      // the player left before Jellyfin answered: nothing to send, and nothing is wrong upstream
+      if (gone.signal.aborted) return reply.code(499).send();
       if (jumpStuck?.signal.aborted) {
         req.log.warn({ piece: pieceNo, waitedMs: Date.now() - started0 }, 'jump stuck in Jellyfin: the player starts a fresh play here');
         return reply.code(410).send({ error: 'This part of the video is stuck; starting it again', code: 'jump_stuck' });
@@ -2112,79 +2123,85 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // and picture together (fmp4.ts). Gapless audio: the picture goes out alone (its audio is cut; the BFF serves the languages).
     const piece = upstream.ok && req.method === 'GET' ? /\/hls1\/main\/(-?\d+)\.mp4$/.exec(rest) : null;
     if (piece) {
-      const av = (pt.av ??= {});
-      av.kind = 'fmp4';
-      const initUrl = url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4');
-      av.initUrl = initUrl;
-      const known = () => !!av.edits && (!pt.multi || !!pt.multi.audioIds);
-      const learn = (init: Buffer) => {
-        av.edits = trackEdits(init) ?? undefined;
-        if (pt.multi) pt.multi.audioIds = audioIdsOfInit(init) ?? undefined;
-        if (known()) for (const f of av.onLearn?.splice(0) ?? []) f();
-      };
-      let out: Buffer | null = null;
-      let raw0: Buffer | null = null;
-      if (piece[1] !== '-1') {
-        // The first piece of a play arrives beside the player's own init request. Never ask Jellyfin for the init a second
-        // time while that one is still being made: on a cold title the two -1 requests plus the piece raced in Jellyfin and
-        // the player's init never came back (13 Dec 04:24Z, Wildwood: stalled 17 s, fine on the retry). Wait a moment for the
-        // player's init to teach us the layout; if it doesn't, take the buffered path, which asks for the init only after
-        // the whole piece is here (the order that always worked).
-        if (!known()) await new Promise<void>((res) => {
-          const t = setTimeout(res, PIECE_INIT_WAIT_MS);
-          (av.onLearn ??= []).push(() => (clearTimeout(t), res()));
-        });
-        // Send the piece as it arrives (fmp4.ts FragmentRewriter): a 4K piece is 20-60 MB and the player can start on its
-        // first frames long before the last byte is here. Anything not understood before the first byte goes out takes the
-        // buffered path below; a piece that turns odd half-way is cut, and this play's later pieces go buffered.
-        const opts = pt.multi ? (pt.multi.audioIds ? { audioIds: pt.multi.audioIds } : null) : { shift: av.edits ? alignToVideo(av.edits) : new Map<number, number>() };
-        if (known() && opts && !av.noStream && upstream.body && process.env.STREAM_PIECES !== 'off') {
-          const streamed = await streamPiece(upstream, opts);
-          if (streamed.body) {
-            const body = streamed.body;
-            let done = false;
-            const finish = (err?: Error & { code?: string }) => {
-              if (done) return;
-              done = true;
-              if (!err) pt.est.add(streamed.rw.out, Math.max(1, Date.now() - started0));
-              else if (err.code === 'PIECE_LAYOUT') {
-                av.noStream = true;
-                req.log.warn({ piece: piece[1], sent: streamed.rw.out }, 'piece stream: layout changed half-way, later pieces buffered');
-              } else req.log.warn({ piece: piece[1], sent: streamed.rw.out, err: err.message }, 'piece stream cut');
-            };
-            body.on('end', () => finish());
-            body.on('error', finish);
-            reply.raw.on('close', () => {
-              if (!body.destroyed) body.destroy();
-            });
-            return reply.code(200).header('content-type', 'video/mp4').header('cache-control', upstream.headers.get('cache-control') ?? 'private, max-age=300').send(body);
-          }
-          raw0 = streamed.raw ?? null;
-        }
-      }
-      const raw = raw0 ?? Buffer.from(await upstream.arrayBuffer());
-      if (piece[1] === '-1') {
-        learn(raw);
-        const base = pt.multi ? stripAudioInit(raw) : raw;
-        out = base && (av.edits ? dropEdits(base) : base);
-      } else {
-        if (!known()) {
-          const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
-          if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
-        }
-        if (pt.multi) out = pt.multi.audioIds ? stripAudioSegment(raw, pt.multi.audioIds) : null;
-        else {
-          const shifts = av.edits ? alignToVideo(av.edits) : new Map<number, number>();
-          out = shifts.size ? shiftTracks(raw, shifts) : raw;
-          if (!out) {
-            req.log.warn({ piece: piece[1] }, 'a/v sync: fragment times not understood, served as is');
-            out = raw;
+      try {
+        const av = (pt.av ??= {});
+        av.kind = 'fmp4';
+        const initUrl = url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4');
+        av.initUrl = initUrl;
+        const known = () => !!av.edits && (!pt.multi || !!pt.multi.audioIds);
+        const learn = (init: Buffer) => {
+          av.edits = trackEdits(init) ?? undefined;
+          if (pt.multi) pt.multi.audioIds = audioIdsOfInit(init) ?? undefined;
+          if (known()) for (const f of av.onLearn?.splice(0) ?? []) f();
+        };
+        let out: Buffer | null = null;
+        let raw0: Buffer | null = null;
+        if (piece[1] !== '-1') {
+          // The first piece of a play arrives beside the player's own init request. Never ask Jellyfin for the init a second
+          // time while that one is still being made: on a cold title the two -1 requests plus the piece raced in Jellyfin and
+          // the player's init never came back (13 Dec 04:24Z, Wildwood: stalled 17 s, fine on the retry). Wait a moment for the
+          // player's init to teach us the layout; if it doesn't, take the buffered path, which asks for the init only after
+          // the whole piece is here (the order that always worked).
+          if (!known()) await new Promise<void>((res) => {
+            const t = setTimeout(res, PIECE_INIT_WAIT_MS);
+            (av.onLearn ??= []).push(() => (clearTimeout(t), res()));
+          });
+          // Send the piece as it arrives (fmp4.ts FragmentRewriter): a 4K piece is 20-60 MB and the player can start on its
+          // first frames long before the last byte is here. Anything not understood before the first byte goes out takes the
+          // buffered path below; a piece that turns odd half-way is cut, and this play's later pieces go buffered.
+          const opts = pt.multi ? (pt.multi.audioIds ? { audioIds: pt.multi.audioIds } : null) : { shift: av.edits ? alignToVideo(av.edits) : new Map<number, number>() };
+          if (known() && opts && !av.noStream && upstream.body && process.env.STREAM_PIECES !== 'off') {
+            const streamed = await streamPiece(upstream, opts);
+            if (streamed.body) {
+              const body = streamed.body;
+              let done = false;
+              const finish = (err?: Error & { code?: string }) => {
+                if (done) return;
+                done = true;
+                if (!err) pt.est.add(streamed.rw.out, Math.max(1, Date.now() - started0));
+                else if (err.code === 'PIECE_LAYOUT') {
+                  av.noStream = true;
+                  req.log.warn({ piece: piece[1], sent: streamed.rw.out }, 'piece stream: layout changed half-way, later pieces buffered');
+                } else req.log.warn({ piece: piece[1], sent: streamed.rw.out, err: err.message }, 'piece stream cut');
+              };
+              body.on('end', () => finish());
+              body.on('error', finish);
+              reply.raw.on('close', () => {
+                if (!body.destroyed) body.destroy();
+              });
+              return reply.code(200).header('content-type', 'video/mp4').header('cache-control', upstream.headers.get('cache-control') ?? 'private, max-age=300').send(body);
+            }
+            raw0 = streamed.raw ?? null;
           }
         }
+        const raw = raw0 ?? Buffer.from(await upstream.arrayBuffer());
+        if (piece[1] === '-1') {
+          learn(raw);
+          const base = pt.multi ? stripAudioInit(raw) : raw;
+          out = base && (av.edits ? dropEdits(base) : base);
+        } else {
+          if (!known()) {
+            const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
+            if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
+          }
+          if (pt.multi) out = pt.multi.audioIds ? stripAudioSegment(raw, pt.multi.audioIds) : null;
+          else {
+            const shifts = av.edits ? alignToVideo(av.edits) : new Map<number, number>();
+            out = shifts.size ? shiftTracks(raw, shifts) : raw;
+            if (!out) {
+              req.log.warn({ piece: piece[1] }, 'a/v sync: fragment times not understood, served as is');
+              out = raw;
+            }
+          }
+        }
+        if (!out) return reply.code(502).send({ error: 'Unexpected video segment layout', code: 'segment_layout' });
+        pt.est.add(out.length, Math.max(1, Date.now() - started0));
+        return reply.code(200).header('content-type', 'video/mp4').header('cache-control', upstream.headers.get('cache-control') ?? 'private, max-age=300').header('content-length', String(out.length)).send(out);
+      } catch (e) {
+        // the player dropped the piece while it was still arriving (a jump): stop, nothing is wrong upstream
+        if (gone.signal.aborted) return reply.code(499).send();
+        throw e;
       }
-      if (!out) return reply.code(502).send({ error: 'Unexpected video segment layout', code: 'segment_layout' });
-      pt.est.add(out.length, Math.max(1, Date.now() - started0));
-      return reply.code(200).header('content-type', 'video/mp4').header('cache-control', upstream.headers.get('cache-control') ?? 'private, max-age=300').header('content-length', String(out.length)).send(out);
     }
     // Jellyfin's own master (a single-audio title): never offer a re-encode next to the copied picture (playback/copyvariant.ts)
     if (upstream.ok && req.method === 'GET' && /(^|\/)master\.m3u8$/i.test(rest)) {
