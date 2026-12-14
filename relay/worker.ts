@@ -4,6 +4,8 @@
 // controls pass through end-to-end encrypted and are never stored. Deploy: relay/README.md.
 import { ROOM_ID, type RelayFrame } from '../shared/party';
 import { admit, farewell, receive, welcome, type Peer, type PeerState, type RoomHost } from './room';
+import { handleLink, isLandingPath, LANDING_CSP_HEADERS, linkCors, linkPath, type LinkEntry } from './links';
+import { landingHtml } from './landing';
 
 /* minimal ambient types, so this file type-checks without @cloudflare/workers-types */
 interface CfWebSocket {
@@ -15,7 +17,7 @@ interface CfWebSocket {
 interface DoState {
   acceptWebSocket(ws: CfWebSocket): void;
   getWebSockets(): CfWebSocket[];
-  storage: { get<T>(k: string): Promise<T | undefined>; put(k: string, v: unknown): Promise<void>; deleteAll(): Promise<void> };
+  storage: { get<T>(k: string): Promise<T | undefined>; put(k: string, v: unknown): Promise<void>; deleteAll(): Promise<void>; setAlarm(at: number): Promise<void> };
   blockConcurrencyWhile<T>(fn: () => Promise<T>): Promise<T>;
 }
 interface DoNamespace {
@@ -24,6 +26,7 @@ interface DoNamespace {
 }
 interface Env {
   ROOMS: DoNamespace;
+  LINKS: DoNamespace;
 }
 declare const WebSocketPair: { new (): { 0: CfWebSocket; 1: CfWebSocket } };
 
@@ -32,6 +35,14 @@ export default {
     const url = new URL(req.url);
     const m = /^\/room\/([^/]+)$/.exec(url.pathname);
     if (url.pathname === '/' || url.pathname === '/healthz') return new Response('evsiu party relay', { status: 200 });
+    // short party links: the sealed invite (one Durable Object per link, gone when it expires) and the page a link opens
+    const link = linkPath(url.pathname);
+    if (link) {
+      if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: linkCors });
+      const r = await env.LINKS.get(env.LINKS.idFromName(link)).fetch(req);
+      return new Response(await r.text(), { status: r.status, headers: { 'content-type': r.headers.get('content-type') ?? 'text/plain', ...linkCors, 'cache-control': 'no-store' } });
+    }
+    if (req.method === 'GET' && isLandingPath(url.pathname)) return new Response(landingHtml, { status: 200, headers: LANDING_CSP_HEADERS });
     if (!m || !ROOM_ID.test(m[1])) return new Response('not found', { status: 404 });
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('websocket only', { status: 426 });
     return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(req);
@@ -111,6 +122,25 @@ export class PartyRoom {
   private async emptied(gone: CfWebSocket) {
     if (this.state.getWebSockets().some((w) => w !== gone)) return;
     this.seq = 0;
+    await this.state.storage.deleteAll();
+  }
+}
+
+/** one short link: its sealed invite, kept until the invite expires (an alarm then deletes it) */
+export class PartyLink {
+  constructor(private state: DoState) {}
+  async fetch(req: Request): Promise<Response> {
+    const store = {
+      get: () => this.state.storage.get<LinkEntry>('e'),
+      put: async (e: LinkEntry) => {
+        await this.state.storage.put('e', e);
+        await this.state.storage.setAlarm(e.x);
+      },
+    };
+    const r = await handleLink(req.method, req.method === 'PUT' ? await req.text() : '', store);
+    return new Response(r.body, { status: r.status, headers: { 'content-type': r.type ?? 'text/plain' } });
+  }
+  async alarm(): Promise<void> {
     await this.state.storage.deleteAll();
   }
 }
