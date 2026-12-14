@@ -154,7 +154,7 @@ export interface CompanionDeps {
 export class Companions {
   private recs = new Map<string, CompanionRecord>();
   private busy = false;
-  private queue: { t: CompanionTarget; lang: string }[] = [];
+  private queue: { t: CompanionTarget; lang: string; first?: boolean }[] = [];
   private today: { day: string; n: number } = { day: '', n: 0 };
   constructor(
     readonly cfg: CompanionConfig,
@@ -179,17 +179,32 @@ export class Companions {
     return [...this.recs.values()];
   }
 
-  /** queue the missing languages of a title (no-op when off, already done, or out of tries) */
-  want(t: CompanionTarget, langs: string[]): void {
+  /**
+   * queue the missing languages of a title (no-op when off, already done, or out of tries). `first`: someone asked for it from the title's
+   * "..." menu, so it goes ahead of the background sweep (and moves up if the sweep had already queued it).
+   */
+  want(t: CompanionTarget, langs: string[], first = false): void {
     if (!this.cfg.enabled) return;
     for (const lang of langs) {
       if (t.has.some((h) => lang3(h) === lang3(lang))) continue;
       const r = this.recs.get(`${t.itemId}|${lang}`);
       if (r && (r.status !== 'failed' || r.tries >= this.cfg.maxTries)) continue;
-      if (this.queue.some((q) => q.t.itemId === t.itemId && q.lang === lang)) continue;
-      this.queue.push({ t, lang });
+      const i = this.queue.findIndex((q) => q.t.itemId === t.itemId && q.lang === lang);
+      if (i >= 0 && !first) continue;
+      const job = i >= 0 ? this.queue.splice(i, 1)[0]! : { t, lang };
+      if (first) this.queue.splice(this.queue.filter((q) => q.first).length, 0, { ...job, first: true });
+      else this.queue.push(job);
     }
     void this.pump();
+  }
+
+  /** where a title's language stands: on its way (queued / working), ready, failed (why, and whether another try is left), or none */
+  status(itemId: string, lang: string): { status: CompanionRecord['status'] | 'queued' | 'none'; why?: string; canRetry?: boolean } {
+    const r = this.recs.get(`${itemId}|${lang}`);
+    if (r?.status === 'working' || r?.status === 'ready') return { status: r.status };
+    if (this.queue.some((q) => q.t.itemId === itemId && q.lang === lang)) return { status: 'queued' };
+    if (r) return { status: 'failed', ...(r.why ? { why: r.why } : {}), canRetry: r.tries < this.cfg.maxTries };
+    return { status: 'none' };
   }
 
   private save(r: CompanionRecord): void {

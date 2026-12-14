@@ -120,6 +120,19 @@ describe('fetching a companion', () => {
     expect(nameAudioClass('Dune.2021.FRENCH.BDRip-X')).toBe(2);
   });
 
+  it('a request from the "..." menu goes ahead of the sweep, and its state can be read', async () => {
+    const x = deps();
+    const c = new Companions({ ...cfg, perDay: 0 }, x.d); // nothing runs: only the queue order is checked
+    expect(c.status('a1', 'fr')).toEqual({ status: 'none' });
+    c.want({ ...target, itemId: 'a1' }, ['fr']);
+    c.want({ ...target, itemId: 'a2' }, ['fr']);
+    c.want({ ...target, itemId: 'a3' }, ['es'], true);
+    c.want({ ...target, itemId: 'a2' }, ['fr'], true);
+    await new Promise((r) => setTimeout(r, 10));
+    expect((c as unknown as { queue: { t: { itemId: string } }[] }).queue.map((q) => q.t.itemId)).toEqual(['a3', 'a2', 'a1']);
+    expect(c.status('a2', 'fr')).toEqual({ status: 'queued' });
+  });
+
   it('a language the file already has is never fetched', async () => {
     const x = deps();
     const c = new Companions(cfg, x.d);

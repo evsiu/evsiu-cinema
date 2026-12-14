@@ -55,7 +55,7 @@ import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback
 import { fileSubSpec, WINDOW_CODECS } from '../playback/subwindow';
 import { plannedTranslations } from '../../../shared/subs/translated';
 import { translationOn } from '../playback/subtranslate';
-import { COMPANION_BASE, companionLabel, wantedLanguages, type Companions } from '../pipeline/companions';
+import { COMPANION_BASE, companionLabel, wantedLanguages, type CompanionTarget, type Companions } from '../pipeline/companions';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
@@ -101,6 +101,7 @@ import { ATTRIBUTION, CATEGORIES, serviceById, type ServiceId } from '../../../s
 import { SeerrClient, type SeerrMediaInfo, type SeerrPage, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError, type SeerrRequest } from '../upstream/seerr';
 import { StateDb } from '../state';
 import { HttpError } from '../errors';
+import { lang3 } from '../../../shared/lang-codes';
 import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from '../playback/headstore';
 import { LiveTvService } from '../live/livetv';
 import type { PlaybackInfoResponse, UserDto } from '../upstream/jellyfin';
@@ -3137,18 +3138,45 @@ export class LiveCatalog {
     if (!r?.ok) return 0;
     const items = ((await r.json()) as { Items?: BaseItemDto[] }).Items ?? [];
     let n = 0;
-    const pad = (x: number | null | undefined) => String(x ?? 0).padStart(2, '0');
     for (const it of items) {
-      const streams = it.MediaStreams ?? [];
-      const audio = streams.filter((x) => x.Type === 'Audio' && !x.IsExternal);
-      const ref = audio.find((x) => (x.Language ?? '').toLowerCase().startsWith('en')) ?? audio.find((x) => x.IsDefault) ?? audio[0];
-      const stream = ref && typeof ref.Index === 'number' ? fileAudioSpec(streams, ref.Index) : undefined;
-      if (!it.Id || !it.Path || !stream || !it.RunTimeTicks) continue;
-      const query = it.Type === BaseItemKind.Episode ? `${it.SeriesName ?? ''} S${pad(it.ParentIndexNumber)}E${pad(it.IndexNumber)}` : `${it.Name ?? ''} ${it.ProductionYear ?? ''}`.trim();
-      c.want({ itemId: it.Id, query, kind: it.Type === BaseItemKind.Episode ? 'tv' : 'movie', file: it.Path, stream, durationSec: it.RunTimeTicks / 10_000_000, has: audio.map((x) => x.Language ?? 'und') }, langs);
+      const t = companionTarget(it);
+      if (!t) continue;
+      c.want(t, langs);
       n++;
     }
     return n;
+  }
+
+  /**
+   * "..." menu > a language the file doesn't have: get that audio from another copy and line it up with ours (Edison, 14 Dec: "add the
+   * audio to our copy"). Goes ahead of the background sweep; for an episode the next two episodes of its season follow, so the language
+   * keeps going when Next plays. Same indexer budget and tries as the sweep.
+   */
+  async requestAudio(itemId: string, lang: string): Promise<ReturnType<Companions['status']> & { has?: boolean }> {
+    const c = this.companions;
+    if (!c?.cfg.enabled) throw new HttpError(503, 'Getting other languages is off on this server');
+    const key = this.cfg.jellyfinApiKey;
+    const get = async (qs: Record<string, string>) => {
+      const q = new URLSearchParams({ Recursive: 'true', Fields: 'Path,MediaStreams,ProductionYear,RunTimeTicks', IsMissing: 'false', ...qs });
+      const r = await this.fetchImpl(`${this.cfg.jellyfinUrl}/Items?${q}`, { headers: { Authorization: `MediaBrowser Token="${key}"` }, signal: AbortSignal.timeout(20_000) });
+      if (!r.ok) throw new HttpError(502, `jellyfin ${r.status}`);
+      return ((await r.json()) as { Items?: BaseItemDto[] }).Items ?? [];
+    };
+    const it = (await get({ Ids: itemId }))[0];
+    const t = it && companionTarget(it);
+    if (!t) throw new HttpError(404, 'Not on this server yet');
+    if (t.has.some((h) => lang3(h) === lang3(lang))) return { status: 'ready', has: true };
+    c.want(t, [lang], true);
+    if (it.Type === BaseItemKind.Episode && it.ParentId && typeof it.IndexNumber === 'number') {
+      const next = (await get({ ParentId: it.ParentId, IncludeItemTypes: 'Episode', SortBy: 'IndexNumber', Recursive: 'false' }).catch(() => []))
+        .filter((e) => (e.IndexNumber ?? 0) > it.IndexNumber!)
+        .slice(0, 2);
+      for (const e of next) {
+        const te = companionTarget(e);
+        if (te) c.want(te, [lang]);
+      }
+    }
+    return c.status(itemId, lang);
   }
 
   /**
@@ -5556,4 +5584,16 @@ export async function readSeerrStates(seerr: Pick<SeerrClient, 'media' | 'reques
     if (k) m.set(k, { ...(m.get(k) ?? { tmdbId: b.tmdbId, mediaType: b.mediaType }), status: 6 });
   }
   return m;
+}
+
+/** the companion job for a film or episode on the server: lined up against its English track (else the default, else the first) */
+export function companionTarget(it: BaseItemDto): CompanionTarget | undefined {
+  const pad = (x: number | null | undefined) => String(x ?? 0).padStart(2, '0');
+  const streams = it.MediaStreams ?? [];
+  const audio = streams.filter((x) => x.Type === 'Audio' && !x.IsExternal);
+  const ref = audio.find((x) => (x.Language ?? '').toLowerCase().startsWith('en')) ?? audio.find((x) => x.IsDefault) ?? audio[0];
+  const stream = ref && typeof ref.Index === 'number' ? fileAudioSpec(streams, ref.Index) : undefined;
+  if (!it.Id || !it.Path || !stream || !it.RunTimeTicks) return undefined;
+  const query = it.Type === BaseItemKind.Episode ? `${it.SeriesName ?? ''} S${pad(it.ParentIndexNumber)}E${pad(it.IndexNumber)}` : `${it.Name ?? ''} ${it.ProductionYear ?? ''}`.trim();
+  return { itemId: it.Id, query, kind: it.Type === BaseItemKind.Episode ? 'tv' : 'movie', file: it.Path, stream, durationSec: it.RunTimeTicks / 10_000_000, has: audio.map((x) => x.Language ?? 'und') };
 }
