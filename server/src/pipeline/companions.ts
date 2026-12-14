@@ -284,7 +284,7 @@ export class Companions {
     };
     // 1) shortlist: grab and look inside (seconds each: AltMount checks the upload, the header says the tracks), keeping copies that carry
     // the language at full quality. Taken-down / empty uploads, missing languages and weaker audio cost one indexer grab and no line-up.
-    const short: { c: Candidate; file: string; track: AudioStreamInfo }[] = [];
+    const short: { c: Candidate; file: string; track: AudioStreamInfo; via?: string }[] = [];
     for (const c of cands) {
       if (short.length >= SHORTLIST || grabs >= GRAB_MAX) break;
       grabs++;
@@ -306,7 +306,11 @@ export class Companions {
         // commentaries) after it, and a commentary lines up too (it carries the film underneath: live 14 Dec, Hard Boiled 29/30 within 27 ms)
         const track = inLang.find((x) => !ref || goodEnough(x, ref));
         if (!track) throw new Error(`audio below the library's (${inLang.map((x) => `${x.codec ?? '?'} ${x.channels ?? '?'}ch`).join(', ')} vs ${ref?.codec ?? '?'} ${ref?.channels ?? '?'}ch)`);
-        short.push({ c, file, track });
+        // line up on the SAME language when the copy carries it (MULTi / DUAL copies nearly always keep the original): same mix, same
+        // words, a near-exact match; the wanted track sits on the same timeline in the same file, so its line is the same. A dub against
+        // another language only shares music and effects (live 14 Dec, Hard Boiled's English dub vs our Cantonese: 5/8 probes, 75 ms).
+        const same = ref?.lang && ref.lang !== 'und' ? tracks.find((x) => x !== track && lang3(x.lang) === lang3(ref!.lang) && !/comment|descri|\bAD\b|narrat|isolated|score/i.test(x.title ?? '')) : undefined;
+        short.push({ c, file, track, via: same?.stream });
       } catch (e) {
         if (!/not ready/.test((e as Error).message)) broken++;
         miss(c, (e as Error).message);
@@ -315,15 +319,18 @@ export class Companions {
     // 2) line up the SMALLEST good copy first: its audio is all that's used, and playing the language streams that copy (live 14 Dec: Hard
     // Boiled's English took a 2160p remux when the name order alone decided)
     short.sort((x, y) => x.c.size - y.c.size);
-    for (const { c, file, track } of short) {
+    for (const { c, file, track, via } of short) {
       if (tries >= this.cfg.maxTries) break;
       tries++;
       try {
-        const s = await (this.d.sync ?? ((a, b) => findSync(a, b)))({ file: t.file, stream: t.stream, durationSec: t.durationSec }, { file, stream: track.stream });
+        const sync = this.d.sync ?? ((a, b) => findSync(a, b));
+        const A = { file: t.file, stream: t.stream, durationSec: t.durationSec };
+        let s = await sync(A, { file, stream: via ?? track.stream });
+        if (!s.ok && via) s = await sync(A, { file, stream: track.stream });
         if (!s.ok) throw new Error(s.why ?? `does not line up (${s.agree}/8 agree, ${s.maxResidualMs ?? '-'} ms)`);
         const done = rec({ status: 'ready', path: file, stream: track.stream, k: s.k, c: s.c, release: c.title, tried: [...tried].slice(-40) });
         this.save(done);
-        this.d.log?.('companion ready', { item: t.itemId, lang, release: c.title, size: c.size, codec: track.codec, channels: track.channels, k: s.k, c: s.c, ms: s.ms, verify: s.verify });
+        this.d.log?.('companion ready', { item: t.itemId, lang, release: c.title, size: c.size, codec: track.codec, channels: track.channels, via, k: s.k, c: s.c, ms: s.ms, verify: s.verify });
         return done;
       } catch (e) {
         miss(c, (e as Error).message);

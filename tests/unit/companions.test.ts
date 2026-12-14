@@ -153,6 +153,16 @@ describe('fetching a companion', () => {
     ], 'fr').map((c) => c.title)).toEqual(['Tokyo.Godfathers.2003.MULTi.1080p.BluRay.x264-AC3', 'Tokyo.Godfathers.2003.1080p.HMAX.WEB-DL.DD2.0.H.264.DUAL-alfaHD']);
   });
 
+  it('lines up on the copy\'s track in our language when it has one (same mix), and keeps the wanted track', async () => {
+    const x = deps();
+    const asked: string[] = [];
+    x.d.sync = (async (_a: unknown, b: { stream: string }) => (asked.push(b.stream), { ok: true, k: 1, c: 0.5, maxResidualMs: 1, agree: 8, probes: [], ms: 1 })) as unknown as typeof x.d.sync;
+    x.d.probeAudio = (async (f: string) => (f === target.file ? [{ stream: 'a:0', lang: 'fre' }, { stream: 'a:1', lang: 'eng', codec: 'eac3', channels: 6 }] : [{ stream: 'a:0', lang: 'fre', codec: 'ac3', channels: 6 }, { stream: 'a:1', lang: 'eng', codec: 'ac3', channels: 6 }])) as typeof x.d.probeAudio;
+    const r = await new Companions(cfg, x.d).run({ ...target, itemId: 'vvvv00000000eeee' }, 'fr');
+    expect(asked).toEqual(['a:1']);
+    expect(r).toMatchObject({ status: 'ready', stream: 'a:0', c: 0.5 });
+  });
+
   it('names: the audio a release claims', async () => {
     const { nameAudioClass } = await import('../../server/src/pipeline/companions');
     expect(nameAudioClass('Dune.2021.SPANISH.2160p.UHD.BluRay.TrueHD.Atmos-X')).toBe(3);
