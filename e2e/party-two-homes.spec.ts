@@ -10,6 +10,9 @@ import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
 const RELAY_PORT = 4341;
+/** a short party link on the test relay, and the code in one (or in a long link's fragment) */
+const SHORT = /^http:\/\/127\.0\.0\.1:\d+\/[A-Za-z0-9_-]{12}$/;
+const codeOf = (link: string) => (link.includes('#') ? link.split('#')[1] : (link.split('/').pop() ?? ''));
 const HOMES = [4342, 4343];
 // a stand-in KLIPY (GIF search) for both homes: its files are on a KLIPY host name, which the browsers' requests for
 // /api/party/gif are answered for by the test (nothing reaches the real KLIPY)
@@ -101,12 +104,16 @@ test('two homes, one party: join by link, everyone controls, chat, and the relay
   await a.getByTestId('vp-together').click();
   await a.getByTestId('party-start').click();
   const link = ((await a.getByTestId('party-link').textContent()) ?? '').trim();
-  expect(link).toMatch(/\/together\/join#evsiu-party-1\./);
-  // the secret part never goes to a server: it's the fragment
-  const fragment = link.split('#')[1];
+  // a short link on the relay (no sign-in to home A anywhere): https://<relay>/<12 characters>
+  expect(link).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/[A-Za-z0-9_-]{12}$/);
 
-  // home B opens it on ITS OWN server
-  await b.goto(`/together/join#${fragment}`);
+  // home B opens it like a friend would: the relay's page asks once for B's own server and sends them there
+  const homeB = new URL(b.url()).origin;
+  await b.goto(link);
+  await expect(b.locator('#who')).toHaveText(/watch party/);
+  await b.locator('#home').fill(homeB);
+  await b.locator('#go').click();
+  await expect(b).toHaveURL(new RegExp(`^${homeB.replace(/[.]/g, '\\.')}/together/join`));
   await expect(b.getByTestId('party-join-what')).toContainText('The Long Meridian');
   await b.getByTestId('party-join-go').click();
   await expect(b).toHaveURL(/\/play\/m-meridian/);
@@ -218,7 +225,7 @@ test('a TV joins the party: its own player follows, it controls the others, sees
   await a.getByTestId('party-start').click();
   const link = ((await a.getByTestId('party-link').textContent()) ?? '').trim();
 
-  await tv.goto(`/together/join#${link.split('#')[1]}`);
+  await tv.goto(`/together/join#${codeOf(link)}`);
   await tv.getByTestId('party-join-go').click();
   // the title goes to the TV's own player, marked as a party
   await expect.poll(() => tv.evaluate(() => (window as unknown as { __specs: string[] }).__specs.length), { timeout: 20_000 }).toBeGreaterThan(0);
@@ -332,7 +339,7 @@ test('Watch party on a title page: the party screen with the chat beside the pic
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await expect(a.getByTestId('party-invite-sheet').locator('img.party-invite-qr')).toBeVisible({ timeout: 10_000 });
   const sheet = a.getByTestId('party-invite-sheet');
-  await expect(sheet).toHaveAttribute('data-link', /\/together\/join#evsiu-party-1\./);
+  await expect(sheet).toHaveAttribute('data-link', SHORT);
   const link = (await sheet.getAttribute('data-link')) ?? '';
   // only the QR and one button: no long link text, no "Add a TV"
   await expect(a.getByTestId('party-copy')).toHaveText('Copy invite link');
@@ -354,7 +361,7 @@ test('Watch party on a title page: the party screen with the chat beside the pic
   await expect(a.getByTestId('party-popout')).toBeVisible();
 
   // home B: the join card, then the same party screen
-  await b.goto(`/together/join#${link.split('#')[1]}`);
+  await b.goto(`/together/join#${codeOf(link)}`);
   await expect(b.getByTestId('party-join-other')).toHaveText('Just chat');
   await expect(b.getByTestId('party-join-go')).toHaveText('Watch here');
   await b.getByTestId('party-join-go').click();
@@ -435,9 +442,9 @@ test('your own party: another tab hands it over, another screen of yours is its 
   const a = await home(browser, HOMES[0]);
   await a.goto('/title/movie/m-meridian');
   await a.getByTestId('title-party').click();
-  await expect(a.getByTestId('party-invite-sheet')).toHaveAttribute('data-link', /evsiu-party-1\./, { timeout: 30_000 });
+  await expect(a.getByTestId('party-invite-sheet')).toHaveAttribute('data-link', SHORT, { timeout: 30_000 });
   const link = (await a.getByTestId('party-invite-sheet').getAttribute('data-link')) ?? '';
-  const frag = link.split('#')[1];
+  const frag = codeOf(link);
 
   // (a second tab of the same browser: it says so, and Move it here takes the party over from the first tab)
   const tab2 = await a.context().newPage();
@@ -451,8 +458,8 @@ test('your own party: another tab hands it over, another screen of yours is its 
   // start again (the first tab ended it by handing it over)
   await a.goto('/title/movie/m-meridian');
   await a.getByTestId('title-party').click();
-  await expect(a.getByTestId('party-invite-sheet')).toHaveAttribute('data-link', /evsiu-party-1\./, { timeout: 30_000 });
-  const frag2 = ((await a.getByTestId('party-invite-sheet').getAttribute('data-link')) ?? '').split('#')[1];
+  await expect(a.getByTestId('party-invite-sheet')).toHaveAttribute('data-link', SHORT, { timeout: 30_000 });
+  const frag2 = codeOf((await a.getByTestId('party-invite-sheet').getAttribute('data-link')) ?? '');
   expect(frag2).not.toBe(frag);
 
   // another screen of the same profile on the same server (a phone): only the chat and remote, no "Watch here"
@@ -477,8 +484,8 @@ test('Back always leaves a party player: from the chat box, and when the party l
   const a = await home(browser, HOMES[0]);
   await a.goto('/title/movie/m-meridian');
   await a.getByTestId('title-party').click();
-  await expect(a.getByTestId('party-invite-sheet')).toHaveAttribute('data-link', /evsiu-party-1\./, { timeout: 30_000 });
-  const frag = ((await a.getByTestId('party-invite-sheet').getAttribute('data-link')) ?? '').split('#')[1];
+  await expect(a.getByTestId('party-invite-sheet')).toHaveAttribute('data-link', SHORT, { timeout: 30_000 });
+  const frag = codeOf((await a.getByTestId('party-invite-sheet').getAttribute('data-link')) ?? '');
 
   // a friend opens the link in a fresh tab: the player is the first page of the app in it
   const ctx = await browser.newContext({ baseURL: `http://127.0.0.1:${HOMES[1]}`, viewport: { width: 1600, height: 900 } });

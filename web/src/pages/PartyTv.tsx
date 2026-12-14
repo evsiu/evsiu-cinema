@@ -15,6 +15,8 @@ import { usePartyView } from '../party/PartyChat';
 import { ChatLineView, Composer } from '../party/ChatBits';
 import { panelKey } from '../party/keys';
 import { partyHub } from '../party/session';
+import { longPartyLink, openShortLink, shortPartyLink } from '../party/shortLink';
+import { linkCodeOf } from '../../../shared/partyLink';
 import { PartyScene, PartyTitleMark, usePartyArt } from '../party/PartyScene';
 import { Art } from '../components/art';
 import { Icon } from '../components/Icon';
@@ -146,7 +148,16 @@ export function PartyPairPage() {
     };
   }, [profile?.id, sent]); // eslint-disable-line react-hooks/exhaustive-deps
   // the party this phone is in (as a viewer) goes by default; otherwise a pasted link
-  const invite = view.code ? view.code : link.trim().replace(/^.*#/, '');
+  // (a short link is opened first: its invite waits sealed on the relay)
+  const [opened, setOpened] = useState<{ link: string; long: string | null } | null>(null);
+  const shortCode = view.code ? null : linkCodeOf(link);
+  useEffect(() => {
+    if (!shortCode) return;
+    let alive = true;
+    void openShortLink(shortCode).then((long) => alive && setOpened({ link, long }));
+    return () => void (alive = false);
+  }, [shortCode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const invite = view.code ? view.code : shortCode ? (opened?.link === link ? (opened.long ?? '') : '') : link.trim().replace(/^.*#/, '');
   const inv = invite ? decodeInvite(invite) : null;
   const art = usePartyArt(inv?.t);
   const send = async (to: string) => {
@@ -273,10 +284,12 @@ export function PartyRemotePage() {
   const [chat, setChat] = useState(true);
   const [copied, setCopied] = useState(false);
   const art = usePartyArt(view.invite?.t);
-  // friends in other homes: the phone's share sheet (or the clipboard) carries the party link
+  // friends in other homes: the phone's share sheet (or the clipboard) carries the party link (made ahead, so the share
+  // sheet still opens inside the tap)
+  useEffect(() => void (view.code && shortPartyLink(view.code)), [view.code]);
   const invite = async () => {
     if (!view.code) return;
-    const url = `${location.origin}/together/join#${view.code}`;
+    const url = (await shortPartyLink(view.code)) ?? longPartyLink(view.code);
     try {
       if (typeof navigator.share === 'function') return void (await navigator.share({ title: 'Watch party', url }));
       await navigator.clipboard.writeText(url);

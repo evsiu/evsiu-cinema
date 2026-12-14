@@ -34,6 +34,10 @@ const partyConfig = () =>
 export function partyRelay(): Promise<string | null> {
   return partyConfig().then((c) => c?.partyRelay ?? null);
 }
+/** the address short party links start with (the relay's landing page, or PARTY_LINK_URL pointing at it) */
+export function partyLinkBase(): Promise<string | null> {
+  return partyConfig().then((c) => c?.partyLink ?? null);
+}
 /** the tag a party started by this profile on this server carries (shared/party.ts ownerTag) */
 export async function myOwnerTag(room: string, profileId: string): Promise<string> {
   const c = await partyConfig();

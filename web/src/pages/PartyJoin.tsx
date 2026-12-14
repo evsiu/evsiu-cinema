@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { decodeInvite, type PartyInvite } from '../../../shared/party';
+import { linkCodeOf } from '../../../shared/partyLink';
 import { partyHub, partyRelay } from '../party/session';
+import { openShortLink } from '../party/shortLink';
 import { useApp } from '../app/context';
 import { isTvClient } from '../art/loader';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -19,7 +21,22 @@ export default function PartyJoinPage() {
   const [code, setCode] = useState(() => (loc.hash.length > 1 ? loc.hash.slice(1) : sessionStorage.getItem('party.pending') ?? ''));
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const inv: PartyInvite | null = code ? decodeInvite(code) : null;
+  // a short link (pasted, or /together/join#<code>): its invite comes from the relay, sealed under the link's code
+  const short = code ? linkCodeOf(code) : null;
+  const [opening, setOpening] = useState(false);
+  useEffect(() => {
+    if (!short) return;
+    let alive = true;
+    setOpening(true);
+    void openShortLink(short).then((long) => {
+      if (!alive) return;
+      setOpening(false);
+      if (long) setCode(long);
+      else setErr('This party link has ended. Ask for a new one.');
+    });
+    return () => void (alive = false);
+  }, [short]);
+  const inv: PartyInvite | null = code && !short ? decodeInvite(code) : null;
   const art = usePartyArt(inv?.t);
   // handed over by a phone (TV pairing): join straight away
   const qs = new URLSearchParams(loc.search);
@@ -126,8 +143,8 @@ export default function PartyJoinPage() {
       ) : (
         <form className="party-join-form" onSubmit={(e) => e.preventDefault()}>
           <p className="party-eyebrow">Join a watch party</p>
-          <p className="party-lead">{code ? 'This party link has expired or isn’t complete. Ask for a new one.' : 'Paste the party link you were sent.'}</p>
-          <input value={code} onChange={(e) => setCode(e.target.value.trim())} aria-label="Party link" placeholder="https://…/together/join#evsiu-party-1…" data-testid="party-join-code" />
+          <p className="party-lead">{opening ? 'Opening the party link…' : short ? '' : code ? 'This party link has expired or isn’t complete. Ask for a new one.' : 'Paste the party link you were sent.'}</p>
+          <input value={code} onChange={(e) => (setErr(''), setCode(e.target.value.trim()))} aria-label="Party link" placeholder="https://party…/Ab3dE9xYz12Q" data-testid="party-join-code" />
         </form>
       )}
       {relayOff && (

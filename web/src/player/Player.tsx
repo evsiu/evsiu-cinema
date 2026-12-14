@@ -50,6 +50,7 @@ import { partyHub } from '../party/session';
 import { isTvClient } from '../art/loader';
 import { usePartyView } from '../party/PartyChat';
 import { PartyBubble, PartyNotes, PartyPanel, PartyQr, savedPanelW } from '../party/PartyPanel';
+import { longPartyLink, shortPartyLink, usePartyShareLink } from '../party/shortLink';
 import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
@@ -928,6 +929,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // ---- watch party across homes (party/*): this player is the party's player while it is open ----
   const party = usePartyView();
   const [partyCode, setPartyCode] = useState<string | null>(null);
+  const shareLink = usePartyShareLink(partyCode ?? party.code);
   // the party screen: a side panel (computers, tablets) or the lower half (phones); TVs keep the overlay chat
   const [partyPanelHidden, setPartyPanelHidden] = useState(false);
   const [partyFocus, setPartyFocus] = useState(0);
@@ -1054,7 +1056,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       setPartyPanelHidden(false);
       if (quiet && !isTvClient()) return; // the panel opens on its invite sheet
       if (isTvClient()) return void setPanel('together'); // the TV shows its QR code there
-      const link = `${location.origin}/together/join#${code}`;
+      // the short link a friend opens without signing in here (the long one if the relay can't take it)
+      const link = (await shortPartyLink(code)) ?? longPartyLink(code);
       try {
         if (!navigator.clipboard) throw new Error('no clipboard');
         await navigator.clipboard.writeText(link);
@@ -3600,9 +3603,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                 <p className="vp-note" data-testid="party-members">
                   {party.members.map((m) => m.name).join(', ')}. Everyone can play, pause and seek.
                 </p>
-                {(partyCode ?? party.code) && (
+                {shareLink && (
                   <p className="vp-note mono small" data-testid="party-link" style={{ wordBreak: 'break-all', userSelect: 'all' }}>
-                    {`${location.origin}/together/join#${partyCode ?? party.code}`}
+                    {shareLink}
                   </p>
                 )}
                 {isTvClient() && (partyCode ?? party.code) && (
