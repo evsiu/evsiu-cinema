@@ -693,7 +693,9 @@ function ChannelsView({ channels }: { channels: LiveChannel[] }) {
           const k = programIndexAt(c.programs, now);
           const p = k >= 0 ? c.programs[k] : undefined;
           const n = k >= 0 ? c.programs[k + 1] : undefined;
-          return <ChannelTile key={c.id} c={c} i={i} now={now} p={p} n={n} warm={warm} />;
+          // keyed by place, like its focus key: a reorder (a star moves a channel to the top) must not hand the focused instance a new
+          // key while another instance takes CHT-i over with a stale ring (two tiles showed the ring after a Hold star, 14 Dec 2026)
+          return <ChannelTile key={`slot-${i}`} c={c} i={i} now={now} p={p} n={n} warm={warm} />;
         })}
       </FocusSection>
       {shown < channels.length && <div ref={end} className="ct-more" aria-hidden="true" data-testid="channel-tiles-more" />}

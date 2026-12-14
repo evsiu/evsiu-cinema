@@ -295,6 +295,17 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
+                    <!-- round star: add / remove this channel from favourites (the web bar's live-fav button) -->
+                    <ImageButton
+                        android:id="@+id/btn_fav"
+                        style="@style/Evsiu.IconButton"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="4dp"
+                        android:nextFocusUp="@id/scrub"
+                        android:contentDescription="@string/favorite_add"
+                        android:src="@drawable/ic_star_outline"
+                        android:visibility="gone" />
                     <ImageButton
                         android:id="@+id/btn_chdown"
                         style="@style/Evsiu.IconButton"

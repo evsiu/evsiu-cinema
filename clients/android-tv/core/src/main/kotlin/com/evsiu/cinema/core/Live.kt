@@ -243,6 +243,7 @@ class GuideRefresh(private val everyMs: Long = 60_000L, private val minGapMs: Lo
 sealed class LiveUpdate {
     data class Guide(val channelId: String, val now: LiveProgramSpec?, val next: LiveProgramSpec?) : LiveUpdate()
     data class RecordResult(val programId: String, val ok: Boolean, val recording: Boolean, val timerId: String?, val message: String?) : LiveUpdate()
+    data class FavoriteResult(val channelId: String, val ok: Boolean, val favorite: Boolean, val message: String?) : LiveUpdate()
 
     companion object {
         fun parse(json: String): LiveUpdate? {
@@ -254,6 +255,7 @@ sealed class LiveUpdate {
             return when (o.str("type")) {
                 "guide" -> Guide(o.str("channelId") ?: return null, LiveSpec.program(o["now"].obj()), LiveSpec.program(o["next"].obj()))
                 "record" -> RecordResult(o.str("programId") ?: return null, o.bool("ok") ?: false, o.bool("recording") ?: false, o.str("timerId"), o.str("message"))
+                "favorite" -> FavoriteResult(o.str("channelId") ?: return null, o.bool("ok") ?: false, o.bool("favorite") ?: false, o.str("message"))
                 else -> null
             }
         }
