@@ -7,9 +7,8 @@ import { createPortal } from 'react-dom';
 import { load, save } from '../data/store';
 import { ChatLineView, Composer } from './ChatBits';
 import { usePartyView } from './PartyChat';
-import { partyHub } from './session';
+import { partyHub, usePartyShareLink } from './session';
 import { panelKey } from './keys';
-import { usePartyShareLink } from './shortLink';
 const initials = (n: string) => (n.trim().split(/\s+/).slice(0, 2).map((w) => [...w][0] ?? '').join('') || '?').toUpperCase();
 /** a steady colour per name, so each person keeps theirs in every home */
 export const hueOf = (n: string) => [...n].reduce((h, c) => (h * 31 + c.codePointAt(0)!) % 360, 17);
