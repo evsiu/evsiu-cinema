@@ -289,3 +289,65 @@ describe('broken copies (13 Dec 2026 live batch: The Terror, Night Tide)', () =>
     expect(book.watched().map((r) => r.key)).toEqual(['b']);
   });
 });
+
+describe('Clayface, 14 Dec 2026: live copies the Play search could not see, unknowns mixed with dead ones', () => {
+  it('some copies dead and the rest unknown: the deep scan runs and grabs a live copy further down, never an unknown one blind', async () => {
+    // the normal pass: 4 dead + 5 whose NZB download fails (unknown); the live copy is 15th
+    for (let n = 0; n < 4; n++) w.add(103, { title: `Show.S01E03.2160p.dead${n}-G${n}`, allDead: true, ageHours: 500 + n });
+    for (let n = 0; n < 5; n++) w.add(103, { title: `Show.S01E03.2160p.flaky${n}-F${n}`, nzbStatus: 500, ageHours: 400 + n });
+    for (let n = 0; n < 5; n++) w.add(103, { title: `Show.S01E03.2160p.gone${n}-H${n}`, allDead: true, ageHours: 300 + n });
+    const live = w.add(103, { title: 'Show.S01E03.2160p.repost-NEW', ageHours: 3 });
+    const { pf, audits } = build();
+    const out = await pf.searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed' });
+    expect(w.grabbed.map((g) => g.guid)).toEqual([live.guid]);
+    expect(audits.find((a) => a.action === 'release.prefilter.deep-scan')).toMatchObject({ ok: true });
+  });
+
+  it('dead + unknown and nothing live further down: the unknown copy is still the last resort (as before)', async () => {
+    for (let n = 0; n < 3; n++) w.add(103, { title: `Show.S01E03.2160p.dead${n}-G${n}`, allDead: true });
+    const flaky = w.add(103, { title: 'Show.S01E03.2160p.flaky-F', nzbStatus: 500 });
+    const { pf } = build();
+    await pf.searchAndGrab(REQ);
+    expect(w.grabbed.map((g) => g.guid)).toEqual([flaky.guid]);
+  });
+
+  it('a copy checked healthy earlier for the title is grabbed at Play even when the arr\'s list lacks it and its indexer now refuses downloads', async () => {
+    // the arr only lists taken-down copies (its other indexer is disabled); the live re-post sits on the other indexer only
+    for (let n = 0; n < 4; n++) w.add(103, { title: `Show.S01E03.2160p.dead${n}-G${n}`, allDead: true });
+    const other = w.add(999, { title: 'Show.S01E03.2160p.WEB-DL-XEBEC', indexerId: 2 });
+    const { triage, audits } = build();
+    // checked healthy earlier (resolve-ahead / the Can't get re-check) under the title's key
+    const c = { sig: triageSig({ guid: other.guid }), guid: other.guid, indexerId: 2, title: other.title, rank: 0, downloadUrl: other.dl, source: 'prowlarr' as const, indexer: 'Usenet-Crawler' };
+    const first = await triage.select([c], { shelfKey: 'tv:77:1:3' });
+    expect(first.pick?.sig).toBe(c.sig);
+    expect(triage.shelved('tv:77:1:3').map((x) => x.guid)).toEqual([other.guid]);
+    // since then: the indexer answers 429 (its download cap), and the NZB triage held has passed its 15 min
+    other.spec.nzbStatus = 429;
+    const pcfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const pf2 = new ReleasePrefilter(pcfg, { fetchImpl: w.fetchImpl, memory: new DeadReleaseMemory(pcfg), triage, audit: { add: (e) => void audits.push(e) }, localNzb: { urlFor: async () => null, freshUrlFor: (sig) => `http://bff:8473/api/hooks/nzb-fresh/${sig}.nzb?token=t` } });
+    w.freshFetch = async (url) => triage.freshNzb(/nzb-fresh\/([0-9a-f]+)\.nzb/.exec(url)![1]!);
+    (triage as unknown as { nzbs: Map<string, unknown> }).nzbs.clear();
+    const out = await pf2.searchAndGrab({ ...REQ, resolveKey: 'tv:77:1:3' });
+    expect(out).toMatchObject({ handled: true, action: 'grabbed' });
+    expect(w.grabbed.map((g) => g.guid)).toEqual([other.guid]);
+    // handed over from the shelf: no download from the refusing indexer
+    expect(w.handoffs).toEqual([other.guid]);
+    expect(audits.find((a) => a.action === 'release.prefilter.shelf')).toMatchObject({ ok: true, detail: expect.objectContaining({ added: 1 }) });
+    w.freshFetch = undefined;
+  });
+
+  it('the shelf keeps quality order: a known live 2160p goes after the list\'s 2160p copies and before its 1080p ones; dead marks drop it', async () => {
+    const hd = w.add(103, { title: 'Show.S01E03.1080p.WEB-DL-NTb' });
+    w.add(103, { title: 'Show.S01E03.2160p.dead-G', allDead: true });
+    const uhd = w.add(999, { title: 'Show.S01E03.2160p.WEB-DL-XEBEC', indexerId: 2 });
+    const { pf, triage } = build();
+    const c = { sig: triageSig({ guid: uhd.guid }), guid: uhd.guid, indexerId: 2, title: uhd.title, rank: 0, downloadUrl: uhd.dl, source: 'prowlarr' as const };
+    await triage.select([c], { shelfKey: 'tv:77:1:3' });
+    await pf.searchAndGrab({ ...REQ, resolveKey: 'tv:77:1:3' });
+    expect(w.grabbed.map((g) => g.guid)).toEqual([uhd.guid]);
+    expect(w.grabbed.map((g) => g.guid)).not.toContain(hd.guid);
+    triage.markDead(c.sig, 'AltMount: total size is zero');
+    expect(triage.shelved('tv:77:1:3')).toEqual([]);
+  });
+});

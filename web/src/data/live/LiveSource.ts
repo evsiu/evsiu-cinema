@@ -20,7 +20,7 @@ import { reauth } from '../../app/reauth';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import type { MediaCaps } from '../../../../shared/quality/caps';
-import type { AdInfo } from '../../../../shared/types';
+import type { AdInfo, AudioRequestState } from '../../../../shared/types';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type {
@@ -373,6 +373,12 @@ export class LiveSource implements CinemaSource {
   }
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]> {
     return this.call(API.similar(kind, id));
+  }
+  requestAudio(itemId: string, lang: string): Promise<AudioRequestState> {
+    return this.call<AudioRequestState>(`/api/audio-request/${encodeURIComponent(itemId)}`, { method: 'POST', body: JSON.stringify({ lang }) });
+  }
+  audioRequest(itemId: string, lang: string): Promise<AudioRequestState> {
+    return this.call<AudioRequestState>(`/api/audio-request/${encodeURIComponent(itemId)}?lang=${encodeURIComponent(lang)}`);
   }
   /** round 9: trailer for a preview (cached 7 days by the BFF) */
   async getTrailer(kind: TitleKind, id: string): Promise<TrailerRef | null> {

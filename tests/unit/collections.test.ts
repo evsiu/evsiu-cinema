@@ -67,8 +67,9 @@ describe('seasonal windows (America/Phoenix, UTC−7 all year)', () => {
     expect(localDay(utc('2026-07-01T06:30:00Z'))).toEqual({ y: 2026, m: 6, d: 30 });
   });
   it('New Year wraps the year', () => {
-    expect(inWindow(newYear, utc('2026-12-25T20:00:00Z'))).toBe(false);
-    expect(inWindow(newYear, utc('2026-12-26T20:00:00Z'))).toBe(true);
+    // opens 14 days before New Year's Day (Edison, 14 Dec): 18 December
+    expect(inWindow(newYear, utc('2026-12-17T20:00:00Z'))).toBe(false);
+    expect(inWindow(newYear, utc('2026-12-18T20:00:00Z'))).toBe(true);
     expect(inWindow(newYear, utc('2026-12-31T23:30:00Z'))).toBe(true);
     expect(inWindow(newYear, utc('2027-01-01T05:00:00Z'))).toBe(true); // Dec 31 22:00 Phoenix
     // a holiday's rows leave with its card, the day after it (Edison, 14 Dec): New Year ends on 1 January, Christmas on the 25th

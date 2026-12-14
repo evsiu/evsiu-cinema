@@ -15,7 +15,7 @@ import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/fil
 import { classifyJob, personKicker } from '../../../../shared/people';
 import { mockCricket, mockLeagueTeamStats, mockPlayerCareer, mockPlayerGameLog, mockPlayerSplits, mockRatings, mockTeamDepth, mockTeamInjuries } from './sportsB4';
 import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings, mockFollowedTeams } from './sportsHub';
-import type { AdInfo, AdItem, AdJob, AdLibraryApi } from '../../../../shared/types';
+import type { AdInfo, AdItem, AdJob, AdLibraryApi, AudioRequestState } from '../../../../shared/types';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
 import { leagueById } from '../../../../shared/sports';
@@ -607,7 +607,24 @@ export class MockSource implements CinemaSource {
     const out: TitleDetail = { ...t, ...withUser, seasons, nextEpisodeId, ...mockFacts(t, seasons), ...(t.id === 'm-meridian' ? { audioLangCodes: ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'pl', 'sv'], subtitleLangCodes: ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'pl', 'sv', 'nl', 'da', 'fi', 'no', 'tr', 'ar'] } : {}), collectionId: t.collection ? `col-${t.collection}` : undefined };
     rememberOriginal(out.id, out.facts?.originalLang ?? out.facts?.originalLanguage);
     const nasLeaves = this.nasLeavesFor(out);
+    // a copy on the server has an item id (the "..." menu's More languages asks for it)
+    if (out.audioLangCodes && !out.jellyfinId) Object.assign(out, { jellyfinId: `jf-${t.id}`, canAddAudio: true });
     return nasLeaves ? { ...out, nasLeaves } : out;
+  }
+
+  /** "..." menu > More: a language request is queued, then ready on the next read (the real one lines up another copy's audio) */
+  private audioReqs = new Map<string, number>();
+  async requestAudio(itemId: string, lang: string): Promise<AudioRequestState> {
+    await this.lat();
+    this.audioReqs.set(`${itemId}|${lang}`, 0);
+    return { status: 'queued' };
+  }
+  async audioRequest(itemId: string, lang: string): Promise<AudioRequestState> {
+    const k = `${itemId}|${lang}`;
+    const n = this.audioReqs.get(k);
+    if (n === undefined) return { status: 'none' };
+    this.audioReqs.set(k, n + 1);
+    return { status: n >= 1 ? 'ready' : 'working' };
   }
 
   async getMoreLikeThis(_kind: TitleKind, id: string): Promise<TitleSummary[]> {

@@ -386,6 +386,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       catalog.liveBad = (name) => org.markBad(name);
       catalog.liveAvc = (name, budgetMs) => org.avcUrlFor(name, budgetMs);
       catalog.liveUhd = (name, budgetMs) => org.uhdUrlFor(name, budgetMs);
+      catalog.liveHevc = (name) => org.hevcUrlFor(name);
+      catalog.livePlayable = { hevcOnly: (name) => org.hevcOnly(name), get version() { return org.playVersion; } };
       catalog.liveAlts = (name) => org.altsFor(name);
       catalog.liveStartSafe = (name) => org.history.startSafe(name);
       catalog.liveHeaders = (u) => org.headersFor(u);
@@ -958,8 +960,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     setInterval(rescan, 30 * 60_000).unref();
   }
   /** the serialised guide for one profile / length (see liveBody above); null when it was already built from this same guide */
-  const liveBodyFor = (s: Session, hours: number, sportsOnly: boolean, g: LiveChannel[], fresh: boolean): string => {
-    const key = `${s.userId}:${hours}${sportsOnly ? ':sports' : ''}`;
+  const liveBodyFor = (s: Session, hours: number, sportsOnly: boolean, g: LiveChannel[], fresh: boolean, tvApp = false): string => {
+    const key = `${s.userId}:${hours}${sportsOnly ? ':sports' : ''}${tvApp ? ':tv' : ''}`;
     const hit = liveBody.get(key);
     if (hit && hit.ref === g && (!fresh || Date.now() - hit.at < 30_000)) return hit.body;
     const org = (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg;
@@ -990,9 +992,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Querystring: { hours?: string; sports?: string } }>(API.live, async (req, reply) => {
     const s = session(req);
     const hours = Math.min(48, Math.max(0, Number(req.query.hours ?? 24)));
-    const g = await catalog.live(s, hours);
+    // the TV app (Media3) plays HEVC-only channels; every browser would show no picture, so they are left out there (shared/channel-health.ts)
+    const tvApp = /\bevsiuCinemaTV\//.test(String(req.headers['user-agent'] ?? ''));
+    const g = await catalog.live(s, hours, tvApp);
     lastLive = { s, hours: hours > 0 ? Math.max(hours, 36) : 36, at: Date.now() };   // 36 h is the shared upstream window every guide length is cut from
-    return reply.type('application/json; charset=utf-8').send(liveBodyFor(s, hours, req.query.sports === '1', g, true));
+    return reply.type('application/json; charset=utf-8').send(liveBodyFor(s, hours, req.query.sports === '1', g, true, tvApp));
   });
   /** one programme's synopsis, on demand (the guide omits them) */
   app.get<{ Params: { id: string } }>('/api/live/program/:id', async (req) => ({ overview: await catalog.liveOverview(session(req), req.params.id) }));
@@ -1222,6 +1226,20 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       : undefined;
     req.log.warn({ clientLog: JSON.stringify(rest).slice(0, 3000), ...(trail ? { trail } : {}), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player breadcrumb');
     return { ok: true };
+  });
+  // "..." menu > a language the file doesn't have: get its audio from another copy, lined up with ours (pipeline/companions.ts)
+  const audioLang = (l: unknown) => {
+    const v = String(l ?? '').trim().toLowerCase();
+    if (!/^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(v)) throw new HttpError(400, 'bad language');
+    return v;
+  };
+  app.post<{ Params: { id: string }; Body: { lang?: string } }>('/api/audio-request/:id', async (req) => {
+    session(req);
+    return catalog.requestAudio(req.params.id, audioLang(req.body?.lang));
+  });
+  app.get<{ Params: { id: string }; Querystring: { lang?: string } }>('/api/audio-request/:id', async (req) => {
+    session(req);
+    return catalog.companions?.status(req.params.id, audioLang(req.query.lang)) ?? { status: 'none' };
   });
   app.get<{ Params: { id: string } }>('/api/playback/position/:id', async (req) => catalog.positionInfo(session(req), req.params.id));
   app.post<{ Body: ReportBody }>(API.report, async (req) => {
@@ -1517,6 +1535,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // and more audio languages first when picture and sound are equal or better
     const ranker = new ReleaseRanker(rankConfigFromEnv(), { fetchImpl, arrs: () => ({ radarr: arrs.find((a) => a.name === 'radarr')?.e, sonarr: arrs.find((a) => a.name === 'sonarr')?.e }), log: (msg, detail) => app.log.info(detail ?? {}, msg) });
     cat.prefilter.attach({ ranker });
+    cat.companions?.setLowQuality((kind, title) => ranker.lowQuality(kind === 'movie' ? 'radarr' : 'sonarr', title));
     app.decorate('ranker', ranker);
     // resolve-ahead (resolve-ahead.ts, RESOLVE_AHEAD=off|dry|on): search + triage only, for what a person is about to play; Play then grabs the verified release at once
     {
@@ -1546,7 +1565,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         if (!good.length) return lqN ? { result: 'lq-only', detail: `Only low-quality copies are listed (${lqN})` } : { result: 'indexer', detail: 'No indexer lists a usable copy' };
         const ranked = ranker.enabled && good.length > 1 ? (await ranker.rank(kind, good).catch(() => undefined))?.list ?? good : good;
         const cands: TriageCandidate[] = ranked.slice(0, 12).map((h, rank) => ({ sig: triageSig(h), guid: h.guid, indexerId: h.indexerId, title: (h.title ?? '').trim(), size: h.size, downloadUrl: h.downloadUrl, rank, source: 'prowlarr', publishDate: h.publishDate, indexer: h.indexer ?? undefined }));
-        const sel = await triage.select(cands, { itemKey: `cant-get ${r.title}`, consumer: 'gaps', deep: true });
+        // a copy found live here is remembered for the title, so the next Play gets it even if the arr's search can't see it (Clayface, 14 Dec 2026)
+        const sel = await triage.select(cands, { itemKey: `cant-get ${r.title}`, consumer: 'gaps', deep: true, ...(r.kind === 'movie' && r.tmdbId ? { shelfKey: `movie:${r.tmdbId}` } : {}) });
         if (sel.pick) return { result: 'available', detail: sel.pick.title.slice(0, 120) };
         if (sel.allDead) return lqN ? { result: 'lq-only', detail: 'Every good copy was taken down; only low-quality copies are left' } : { result: 'provider', detail: `${sel.deadCount} ${sel.deadCount === 1 ? 'copy' : 'copies'} listed, all taken down` };
         return undefined; // provider trouble or budget: no verdict

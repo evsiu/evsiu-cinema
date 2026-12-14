@@ -215,7 +215,7 @@
     "valentine's day"
    ],
    "season": {
-    "from": "02-01",
+    "from": "01-31",
     "to": "02-14"
    },
    "blurb": "Love stories for February.",
@@ -245,7 +245,7 @@
    ],
    "season": {
     "event": "easter",
-    "before": 10,
+    "before": 14,
     "after": 0
    },
    "blurb": "Spring, family and faith.",
@@ -281,7 +281,7 @@
     "new year"
    ],
    "season": {
-    "from": "12-26",
+    "from": "12-18",
     "to": "01-01"
    },
    "blurb": "Countdowns, resolutions and fresh starts.",
@@ -318,7 +318,7 @@
    ],
    "season": {
     "event": "hanukkah",
-    "before": 3,
+    "before": 15,
     "after": 0
    },
    "blurb": "Eight nights of light.",
@@ -349,7 +349,7 @@
    ],
    "season": {
     "event": "diwali",
-    "before": 7,
+    "before": 12,
     "after": 0
    },
    "blurb": "The festival of lights, on screen.",
@@ -386,7 +386,7 @@
    ],
    "season": {
     "event": "lunar-new-year",
-    "before": 5,
+    "before": 14,
     "after": 0
    },
    "blurb": "Reunion dinners, red envelopes and dragon dances.",
@@ -425,7 +425,7 @@
     "american revolution"
    ],
    "season": {
-    "from": "06-28",
+    "from": "06-20",
     "to": "07-04"
    },
    "blurb": "Fireworks, flags and founding stories.",
@@ -456,7 +456,7 @@
    ],
    "season": {
     "event": "mothers-day",
-    "before": 7,
+    "before": 14,
     "after": 0
    },
    "blurb": "For mums, grandmas and the mothers we choose.",
@@ -487,7 +487,7 @@
    ],
    "season": {
     "event": "fathers-day",
-    "before": 7,
+    "before": 14,
     "after": 0
    },
    "blurb": "Dads on screen: tough, tender and terrible at directions.",
@@ -519,7 +519,7 @@
     "st. patrick's day"
    ],
    "season": {
-    "from": "03-10",
+    "from": "03-03",
     "to": "03-17"
    },
    "blurb": "Ireland, leprechauns and pints.",
@@ -550,7 +550,7 @@
    ],
    "season": {
     "event": "black-friday",
-    "before": 7,
+    "before": 14,
     "after": 0
    },
    "blurb": "Retail chaos.",

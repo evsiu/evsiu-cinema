@@ -10,7 +10,7 @@ const T = (label: string, theme: SeasonTile['theme'], live = true): SeasonTile =
   label,
   collections: [],
   line: live ? 'In season now' : 'In 11 days',
-  ...(live ? {} : { inDays: 11, opensIn: 4 }),
+  ...(live ? {} : { inDays: 11 }),
 });
 
 export const SEASON_FIXTURES: SeasonTile[] = [

@@ -55,6 +55,42 @@ describe('IptvOrg: what the relay learns survives a restart', () => {
     expect(await org.avcUrlFor('Bloomberg TV')).toBe('https://o/avc/m.m3u8');
   });
 
+  it('HEVC-only: marked once every stream of the channel was seen HEVC; the TV app gets its HEVC stream; a version moves when that changes', async () => {
+    const f = (async (u: string) => new Response(u.includes('/hevc/')
+      ? '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1920x1080,CODECS="hev1.1.6.L120.B0,mp4a.40.2"\na.m3u8\n'
+      : '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1920x1080,CODECS="avc1.640028"\na.m3u8\n')) as unknown as typeof fetch;
+    const org = new IptvOrg(cfg, mkdtempSync(join(tmpdir(), 'iptv-hevconly-')), 'k', f);
+    const o = org as unknown as { m3u: string; altMap: Map<string, string[]> };
+    o.m3u = '#EXTM3U\n#EXTINF:-1 tvg-id="a",Try Guys\nhttps://o/hevc/t.m3u8\n#EXTINF:-1 tvg-id="b",Mixed\nhttps://o/hevc/m.m3u8\n';
+    o.altMap.set('mixed', ['https://o/avc/m.m3u8']);
+    // nothing checked yet: not marked (shown; the play path checks)
+    expect(org.hevcOnly('Try Guys')).toBe(false);
+    const v0 = org.playVersion;
+    await org.isHevc('https://o/hevc/t.m3u8');
+    await org.isHevc('https://o/hevc/m.m3u8');
+    await org.isHevc('https://o/avc/m.m3u8');
+    expect(org.playVersion).toBeGreaterThan(v0);
+    expect(org.hevcOnly('Try Guys')).toBe(true);
+    expect(org.hevcOnly('Mixed')).toBe(false);
+    expect(org.hevcOnly('Unknown')).toBe(false);
+    expect(org.hevcUrlFor('Try Guys')).toBe('https://o/hevc/t.m3u8');
+    expect(await org.avcUrlFor('Try Guys')).toBeUndefined();
+    expect(await org.avcUrlFor('Mixed')).toBe('https://o/avc/m.m3u8');
+  });
+
+  it('checkCodecs: every published stream not yet checked gets its codec, once', async () => {
+    let n = 0;
+    const f = (async (u: string) => { n++; return new Response(u.includes('/hevc/') ? '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="hvc1.2.4.L123"\na.m3u8\n' : '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="avc1.640028"\na.m3u8\n'); }) as unknown as typeof fetch;
+    const org = new IptvOrg(cfg, mkdtempSync(join(tmpdir(), 'iptv-codecs-')), 'k', f);
+    (org as unknown as { m3u: string }).m3u = '#EXTM3U\n#EXTINF:-1 tvg-id="a",A\nhttps://o/hevc/a.m3u8\n#EXTINF:-1 tvg-id="b",B\nhttps://o/avc/b.m3u8\n';
+    expect(await org.checkCodecs()).toBe(2);
+    expect(org.hevcOnly('A')).toBe(true);
+    expect(org.hevcOnly('B')).toBe(false);
+    const before = n;
+    expect(await org.checkCodecs()).toBe(0);
+    expect(n).toBe(before);
+  });
+
   it('a name Jellyfin shortened (it reads a leading number as the channel number: "21 Jump Street" -> "Jump Street") still finds its streams', () => {
     const org = new IptvOrg(cfg, mkdtempSync(join(tmpdir(), 'iptv-alias-')), 'k', (async () => new Response('')) as typeof fetch);
     const o = org as unknown as { m3u: string; altMap: Map<string, string[]> };
