@@ -43,7 +43,7 @@ import type { Stamped } from '../../../shared/prepare-budget';
 import { LiveBar, liveLineup, useZap } from './LiveBar';
 import { fastLoad, preloadHls } from './warmup';
 import { resolveEpisodeAhead, resolveItemAhead } from '../data/resolve';
-import { currentLinkMbps, liveHlsConfig } from './liveStart';
+import { currentLinkMbps, liveHlsConfig, progressiveOffForEncrypted } from './liveStart';
 import { linkSampler } from '../data/link';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { partyHub } from '../party/session';
@@ -1225,6 +1225,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           : {}),
         onHls: (h, Ctor) => {
           hls.current = h;
+          // an AES-128 channel (Pluto TV) loads whole segments: hls.js decrypts progressive chunks wrongly (liveStart.ts)
+          if (session.live) progressiveOffForEncrypted(h as unknown as Parameters<typeof progressiveOffForEncrypted>[0], Ctor.Events);
           // start on the best sound the channel offers and this device decodes (5.1 / Dolby Digital Plus over stereo)
           h.on(Ctor.Events.AUDIO_TRACKS_UPDATED, () => {
             if (session.audioTracks.length) return;
