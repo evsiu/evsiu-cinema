@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { legendById } from '../../../shared/sports-legends';
+import { commonsThumb, legendById } from '../../../shared/sports-legends';
 import { Inflight } from '../speed';
 import { IMAGE_WIDTHS, snapWidth } from '../images/images';
 import { sniff } from './portraits';
@@ -68,13 +68,14 @@ export class Legends {
 
   async get(id: string, w?: number): Promise<LegendResult> {
     const l = legendById(id);
-    if (!l || !WIKI_IMG.test(l.src)) return { miss: true, reason: 'missing' };
+    const src = l && commonsThumb(l);
+    if (!src || !WIKI_IMG.test(src)) return { miss: true, reason: 'missing' };
     const width = Math.min(snapWidth(w ?? 1280) ?? 1280, MAX_W);
     const vf = this.file(`v-${id}-${width}.webp`);
     const tag = (b: Buffer) => `"${createHash('sha1').update(b).digest('hex').slice(0, 20)}"`;
     try { const b = await readFile(vf); if (b.length) { this.stats.served++; return { body: b, contentType: 'image/webp', etag: tag(b) }; } } catch { /* render */ }
     return this.inflight.run(`${id}:${width}`, async () => {
-      const o = await this.original(id, l.src);
+      const o = await this.original(id, src);
       if (o === 'error') { this.stats.misses++; return { miss: true as const, reason: 'error' as const }; }
       try {
         const sharp = this.d.sharp ?? (await import('sharp')).default;

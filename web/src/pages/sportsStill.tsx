@@ -1,31 +1,60 @@
-// Sports v2: the photo behind the league rows, in place of v1's ESPN clip (pages/sportsReel.tsx). One free-licensed photo per sport
-// (shared/sports-legends.ts), served by the hive (/api/img/legend/:id). It changes after the lit row has stayed lit for DWELL_MS and
-// cross-fades in once loaded. Each photo moves slowly around its subject: "in" pushes in on the subject while the scene around it dims,
-// "out" starts close on the subject in the dark and pulls back as the scene comes up. Transform and opacity only (Fire TV); the shade
-// around the subject is drawn once and only its opacity changes. No photo on phones (the rows take the width); still, without the
-// movement, with reduced motion.
+// Sports v2: the photos behind the league rows, in place of v1's ESPN clip (pages/sportsReel.tsx). Every league row has its own set of
+// free-licensed photos (shared/sports-legends.ts), served by the hive (/api/img/legend/:id). When a row has stayed lit for DWELL_MS one of its
+// photos cross-fades in (at random, never the one just seen), and while the row stays lit the next one follows every ROTATE_MS (the next is
+// loaded ahead). Each photo moves slowly around its subject: "in" pushes in on the subject while the scene around it dims, "out" starts close
+// on the subject in the dark and pulls back as the scene comes up. The photo is shifted so its subject lands in the clear middle of the
+// vignette (placeSubject). Transform and opacity only (Fire TV): the shade around the subject is drawn once and only its opacity changes. No
+// photos on phones (the rows take the width); still, without the movement, with reduced motion.
 import { useEffect, useRef, useState } from 'react';
-import { legendCredit, legendForRow, type Legend } from '../../../shared/sports-legends';
+import { commonsThumb, legendById, legendCredit, legendsForRow, placeSubject, shuffleDeck, type Legend } from '../../../shared/sports-legends';
 import { DWELL_MS } from './sportsReel';
 import { artMode } from '../components/artMode';
 import '../styles/sports-still.css';
 
 const FADE_MS = 1200;
+/** how long a photo stays while its row stays lit (its movement runs 20 s, so the next one comes while it is still moving) */
+export const ROTATE_MS = 15_000;
 const onPhone = () => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 700px)').matches;
+/** the demo's stand-in for a photo: no network, a soft light where the subject would be (so the movement and the caption still show) */
+const drawn = (l: Legend) => {
+  const h = Math.round((1280 * l.h) / l.w);
+  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="${h}"><radialGradient id="g" cx="${l.focus[0]}%" cy="${l.focus[1]}%" r="55%"><stop offset="0" stop-color="#7d8ca3"/><stop offset="1" stop-color="#141a22"/></radialGradient><rect width="1280" height="${h}" fill="url(#g)"/></svg>`)}`;
+};
 /**
  * Where the browser loads a photo: from the hive on a real install. The demo (MockSource) has no /api/img routes and its builds must not touch
- * the network (tests), so it shows no photo, except on the Vite dev server (`npm run dev`), which loads the Commons thumbnail directly so the
+ * the network (tests), so it draws a stand-in, except on the Vite dev server (`npm run dev`), which loads the Commons thumbnail directly so the
  * look can be judged while working on it.
  */
-export const legendSrc = (l: Legend): string | undefined =>
-  !artMode.mock ? `/api/img/legend/${encodeURIComponent(l.id)}?w=1280` : import.meta.env.DEV ? l.src : undefined;
+export const legendSrc = (l: Legend): string =>
+  !artMode.mock ? `/api/img/legend/${encodeURIComponent(l.id)}?w=1280` : import.meta.env.DEV ? commonsThumb(l) : drawn(l);
 
-function Layer({ l, ready, shown, onReady, onFail }: { l: Legend; ready: boolean; shown: boolean; onReady: () => void; onFail: () => void }) {
-  const style = { ['--fx' as string]: `${l.focus[0]}%`, ['--fy' as string]: `${l.focus[1]}%` };
+// each row's current round through its photos, kept for the session (coming back to a row goes on with its round, so it shows another photo)
+const decks = new Map<string, string[]>();
+function nextFor(row: string, onScreen: string | undefined): Legend | undefined {
+  const set = legendsForRow(row);
+  if (!set.length) return undefined;
+  let d = decks.get(row);
+  if (!d?.length) d = shuffleDeck(set.map((l) => l.id), onScreen);
+  const id = d.shift()!;
+  decks.set(row, d);
+  return legendById(id);
+}
+const preloaded = new Set<string>();
+function preloadNext(row: string) {
+  const id = decks.get(row)?.[0];
+  const l = id ? legendById(id) : undefined;
+  if (!l || preloaded.has(l.id) || typeof Image === 'undefined') return;
+  preloaded.add(l.id);
+  new Image().src = legendSrc(l);
+}
+
+function Layer({ l, panel, loaded, shown, onLoad, onFail }: { l: Legend; panel: { w: number; h: number }; loaded: boolean; shown: boolean; onLoad: () => void; onFail: () => void }) {
+  const { objectPosition: o, subject: s } = placeSubject(l.focus, l, panel);
+  const style = { ['--ox' as string]: `${o[0].toFixed(1)}%`, ['--oy' as string]: `${o[1].toFixed(1)}%`, ['--fx' as string]: `${s[0].toFixed(1)}%`, ['--fy' as string]: `${s[1].toFixed(1)}%` };
   return (
-    // `ready` starts the movement and keeps it running while the photo fades out (no snap back); `on` is its opacity
-    <figure className={`ls-layer ls-${l.move}${ready ? ' ready' : ''}${shown ? ' on' : ''}`} style={style} data-testid="ls-layer" data-legend={l.id}>
-      <img className="ls-img" src={legendSrc(l)} referrerPolicy="no-referrer" alt="" decoding="async" onLoad={onReady} onError={onFail} draggable={false} />
+    // `ready` (loaded) starts the movement and keeps it running while the photo fades out, so it never snaps back; `on` is its opacity
+    <figure className={`ls-layer ls-${l.move}${loaded ? ' ready' : ''}${shown ? ' on' : ''}`} style={style} data-testid="ls-layer" data-legend={l.id} data-shown={shown || undefined}>
+      <img className="ls-img" src={legendSrc(l)} alt="" decoding="async" referrerPolicy="no-referrer" onLoad={onLoad} onError={onFail} draggable={false} />
       <i className="ls-spot" />
     </figure>
   );
@@ -33,58 +62,80 @@ function Layer({ l, ready, shown, onReady, onFail }: { l: Legend; ready: boolean
 
 export function SportStill({ row }: { row: string | undefined }) {
   const [on] = useState(() => !onPhone());
-  // the photo on top, and the one under it while the new one fades in
-  const [layers, setLayers] = useState<{ l: Legend; ready: boolean }[]>([]);
-  const want = useRef<string | undefined>(undefined);
+  // the photos mounted: the one on screen, the one fading out, the one loading (each id once)
+  const [layers, setLayers] = useState<{ l: Legend; loaded: boolean }[]>([]);
+  // the photo the lit row asks for (undefined: a row without photos)
+  const [want, setWant] = useState<string | undefined>(undefined);
+  const wantRef = useRef<string | undefined>(undefined);
+  // the photo on screen: the wanted one once it has loaded; until then the one before stays
+  const [shown, setShown] = useState<string | undefined>(undefined);
+  // the panel's size (where a photo's subject lands depends on it)
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [panel, setPanel] = useState(() => ({ w: typeof window === 'undefined' ? 1152 : Math.min(window.innerWidth * 0.6, 1200), h: typeof window === 'undefined' ? 1080 : window.innerHeight }));
+  useEffect(() => {
+    const measure = () => {
+      const r = panelRef.current?.getBoundingClientRect();
+      if (r?.width && r.height) setPanel((p) => (Math.abs(p.w - r.width) < 1 && Math.abs(p.h - r.height) < 1 ? p : { w: r.width, h: r.height }));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [on]);
   useEffect(() => {
     if (!on || !row) return;
-    const l = legendForRow(row);
-    const usable = l && legendSrc(l) ? l : undefined;
-    want.current = usable?.id;
+    const show = () => {
+      const l = nextFor(row, wantRef.current);
+      wantRef.current = l?.id;
+      setWant(l?.id);
+      if (l) setLayers((ls) => (ls.some((x) => x.l.id === l.id) ? ls : [...ls, { l, loaded: false }]));
+      preloadNext(row);
+    };
+    let rotate: ReturnType<typeof setInterval> | undefined;
     const t = setTimeout(() => {
-      setLayers((ls) => {
-        const top = ls[ls.length - 1];
-        if (!usable) return top ? [{ ...top, ready: false }] : []; // a sport without a photo: the last one fades away
-        if (top?.l.id === usable.id) return top.ready ? ls : [...ls.slice(0, -1), { ...top, ready: true }]; // back to a photo that was fading out
-        return [...ls.filter((x) => x.ready).slice(-1), { l: usable, ready: false }];
-      });
+      // back on the row whose photo is on screen (a quick pass over another row): it stays, and the round goes on from there
+      const cur = wantRef.current ? legendById(wantRef.current) : undefined;
+      if (!cur?.rows.includes(row)) show();
+      else preloadNext(row);
+      if (legendsForRow(row).length > 1) rotate = setInterval(show, ROTATE_MS);
     }, DWELL_MS);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      if (rotate) clearInterval(rotate);
+    };
   }, [row, on]);
-  const top = layers[layers.length - 1];
-  // once the newest photo shows, the one under it goes after the fade
+  const wantReady = want === undefined || layers.some((x) => x.l.id === want && x.loaded);
   useEffect(() => {
-    if (!top?.ready || layers.length < 2) return;
-    const t = setTimeout(() => setLayers((ls) => ls.slice(-1)), FADE_MS + 50);
-    return () => clearTimeout(t);
-  }, [top?.ready, layers.length]);
-  // a lone faded-out photo (a sport without one) is removed after its fade
+    if (wantReady) setShown(want);
+  }, [want, wantReady]);
+  // a photo neither on screen nor wanted leaves once its fade is over (coming back to it later starts its movement again)
   useEffect(() => {
-    if (layers.length !== 1 || layers[0]!.ready || want.current === layers[0]!.l.id) return;
-    const id = layers[0]!.l.id;
-    const t = setTimeout(() => setLayers((ls) => (ls.length === 1 && ls[0]!.l.id === id && !ls[0]!.ready ? [] : ls)), FADE_MS + 200);
+    const t = setTimeout(() => setLayers((ls) => {
+      const keep = ls.filter((x) => x.l.id === shown || x.l.id === want);
+      return keep.length === ls.length ? ls : keep;
+    }), FADE_MS + 100);
     return () => clearTimeout(t);
-  }, [layers]);
+  }, [shown, want]);
   if (!on) return null;
-  // the caption + credit of the photo on screen (over the vignette, so outside the faded layers)
-  const cur = [...layers].reverse().find((x) => x.ready);
+  const cur = layers.find((x) => x.l.id === shown)?.l;
   return (
-    <div className="lr-reel ls-panel" aria-hidden="true" data-testid="ls-panel">
-      {layers.map((x, i) => (
+    <div ref={panelRef} className="lr-reel ls-panel" aria-hidden="true" data-testid="ls-panel">
+      {layers.map((x) => (
         <Layer
           key={x.l.id}
           l={x.l}
-          ready={x.ready}
-          shown={x.ready && (i === layers.length - 1 || !layers[layers.length - 1]!.ready)}
-          onReady={() => setLayers((ls) => ls.map((y) => (y.l.id === x.l.id ? { ...y, ready: want.current === y.l.id || y.ready } : y)))}
+          panel={panel}
+          loaded={x.loaded}
+          shown={x.loaded && x.l.id === shown}
+          onLoad={() => setLayers((ls) => ls.map((y) => (y.l.id === x.l.id ? { ...y, loaded: true } : y)))}
           onFail={() => setLayers((ls) => ls.filter((y) => y.l.id !== x.l.id))}
         />
       ))}
       <i className="lr-reel-shade" />
+      {/* the caption + credit of the photo on screen (over the vignette, so outside the faded layers) */}
       {cur && (
-        <p key={cur.l.id} className="ls-cap" data-testid="ls-cap">
-          <b>{cur.l.caption}</b>
-          <span>{legendCredit(cur.l)}</span>
+        <p key={cur.id} className="ls-cap" data-testid="ls-cap">
+          <b>{cur.caption}</b>
+          <span>{legendCredit(cur)}</span>
         </p>
       )}
     </div>

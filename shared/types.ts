@@ -1600,6 +1600,8 @@ export const DEFAULT_SETTINGS: Settings = {
   holdMs: 450,
   sportsOdds: false,
   sportsWinProb: false,
+  // (a default, so the first press of Settings › Use Sports v2 turns it on: an unset value read as "not an option" and the press set Off)
+  sportsV2: false,
   sportsView: DEFAULT_SPORTS_VIEW,
   mockLine: 'median',
   seasonalDecor: true,

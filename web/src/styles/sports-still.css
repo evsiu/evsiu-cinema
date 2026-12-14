@@ -1,24 +1,25 @@
 /* Sports v2: the photo behind the league rows (pages/sportsStill.tsx). The panel reuses the clip's box (.lr-reel: fixed to the right of the
    screen, behind the page) and its vignette (.lr-reel-shade, shaped in sports-v2-page.css).
-   The photo is `cover`-fitted with object-position at its subject (--fx / --fy), so the subject sits at the same % of the panel; the zoom's
-   origin and the spotlight's centre use the same point. Transform and opacity only: the spotlight is one pre-drawn gradient that only fades. */
+   The photo is `cover`-fitted and shifted (--ox / --oy, from placeSubject in shared/sports-legends.ts) so its subject lands as near the clear
+   middle of the vignette as the crop allows; --fx / --fy is where the subject lands, the zoom's origin and the spotlight's centre. Transform and opacity only: the spotlight is one pre-drawn gradient that only fades. */
 
 .ls-layer { position: absolute; inset: 0; margin: 0; opacity: 0; transition: opacity 1.2s ease; }
 .ls-layer.on { opacity: .74; }
-.ls-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--fx) var(--fy); transform-origin: var(--fx) var(--fy); transform: scale(1.05); user-select: none; }
+.ls-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--ox, 50%) var(--oy, 50%); transform-origin: var(--fx, 50%) var(--fy, 50%); transform: scale(1.04); user-select: none; }
 /* the scene around the subject in shadow; the subject itself clear */
-.ls-spot { position: absolute; inset: 0; background: radial-gradient(circle at var(--fx) var(--fy), rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) 14%, rgba(0, 0, 0, .35) 34%, rgba(0, 0, 0, .7) 62%); opacity: 0; }
+.ls-spot { position: absolute; inset: 0; background: radial-gradient(circle at var(--fx, 50%) var(--fy, 50%), rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) 17%, rgba(0, 0, 0, .5) 38%, rgba(0, 0, 0, .84) 70%); opacity: 0; }
 
 /* "in": the whole scene, then a slow push in on the subject while the scene around it dims */
-.ls-in.ready .ls-img { animation: ls-push 22s cubic-bezier(.25, .1, .25, 1) forwards; }
-.ls-in.ready .ls-spot { animation: ls-dim 14s ease-in-out 1.5s forwards; }
+.ls-in.ready .ls-img { animation: ls-push 20s cubic-bezier(.25, .1, .25, 1) forwards; }
+.ls-in.ready .ls-spot { animation: ls-dim 11s ease-in-out 1.2s forwards; }
 /* "out": close on the subject with the scene dark, then a slow pull back as the scene comes up */
-.ls-out.ready .ls-img { animation: ls-pull 22s cubic-bezier(.25, .1, .25, 1) forwards; }
+.ls-out.ready .ls-img { animation: ls-pull 20s cubic-bezier(.25, .1, .25, 1) forwards; }
 .ls-out .ls-spot { opacity: 1; }
-.ls-out.ready .ls-spot { animation: ls-reveal 14s ease-in-out 1.5s forwards; }
+.ls-out.ready .ls-spot { animation: ls-reveal 11s ease-in-out 1.2s forwards; }
 
-@keyframes ls-push { from { transform: scale(1.05); } to { transform: scale(1.32); } }
-@keyframes ls-pull { from { transform: scale(1.38); } to { transform: scale(1.05); } }
+/* gentle: the panel is about square and most photos are wide, so a deep zoom crops a wide subject (a car, two golfers) */
+@keyframes ls-push { from { transform: scale(1.04); } to { transform: scale(1.2); } }
+@keyframes ls-pull { from { transform: scale(1.26); } to { transform: scale(1.04); } }
 @keyframes ls-dim { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ls-reveal { from { opacity: 1; } to { opacity: 0; } }
 

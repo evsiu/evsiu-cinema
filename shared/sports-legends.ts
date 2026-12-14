@@ -1,66 +1,87 @@
-// One photo per sport for the Sports v2 league rows (web/src/pages/sportsStill.tsx), in place of v1's ESPN clips: a still with a slow
-// push in on its subject ("in") or a slow pull back from it to the scene around it ("out"). Mostly recent, all from Wikimedia Commons under a
-// free licence (CC BY / CC BY-SA / CC0 / public domain), each checked by hand on 14 Dec 2026: the file shows what the caption says, the licence
-// allows it, and the credit is the author Commons lists. The credit is shown with the photo (CC BY needs it).
+// Sports v2: the photos behind the league rows (web/src/pages/sportsStill.tsx), in place of v1's ESPN clips. Every league row has its own set,
+// shown in a random order that rotates while the row stays lit. Each photo moves slowly around its subject: "in" pushes in on the subject while
+// the scene around it dims; "out" starts close on the subject in the dark and pulls back as the scene comes up.
+// All from Wikimedia Commons under a free licence (CC BY / CC BY-SA / CC0 / public domain), honoured photos first (Commons Picture of the Year,
+// Featured Pictures, Quality Images), each checked by eye in Dec 2026: the league's own games, no watermark, the subject clear of the vignette,
+// the caption from the file's own description. The credit is shown with the photo (CC BY needs it). The list is sports-legends-data.ts.
 // The hive fetches a photo once and serves it resized (server/src/sports/legends.ts); a browser never calls Commons.
 // To swap a photo, give it a NEW id (the served image is cached forever per id).
-import { leagueById } from './sports';
+import { LEGEND_DATA } from './sports-legends-data';
 
 export interface Legend {
   id: string;
-  /** League.sport values this photo stands for (plus the two non-ESPN rows: 'olympics', 'cricket') */
-  sports: string[];
-  /** the Commons thumbnail the hive fetches (1280 px wide) */
-  src: string;
-  /** the file's Commons page (licence and full credit) */
-  page: string;
+  /** the league rows whose set it is in (league ids, plus the two rows that are not ESPN leagues: 'olympics', 'cricket') */
+  rows: string[];
+  /** the Commons thumbnail path: "<hash dir>/<file name, URL-encoded>" (see commonsThumb / commonsPage) */
+  t: string;
+  /** the photo's size in pixels (its shape decides how it sits in the panel) */
+  w: number;
+  h: number;
   caption: string;
   /** author as Commons lists it */
   credit: string;
   license: string;
-  /** the subject, in % of the photo's width and height: the zoom centres on it */
+  /**
+   * the subject, in % of the photo's width and height: the zoom centres on it, and the photo is shifted so the subject lands as near the clear
+   * middle of the panel as the crop allows (placeSubject). It must land where the v2 vignette is clear (CLEAR): a subject near an edge would
+   * be in the dark.
+   */
   focus: [number, number];
   /** 'in' = start on the whole scene and push in on the subject; 'out' = start close on the subject and pull back to the scene */
   move: 'in' | 'out';
+  /** a Commons honour: Picture of the Year, Featured Picture, Quality Image, Valued Image */
+  award?: 'poty' | 'featured' | 'quality' | 'valued';
 }
 
-const C = 'https://thumb.wikimedia.org/wikipedia/commons/thumb/';
-const P = 'https://commons.wikimedia.org/wiki/File:';
+const THUMB = 'https://thumb.wikimedia.org/wikipedia/commons/thumb/';
+const fileOf = (l: Legend) => l.t.split('/').slice(2).join('/');
+/** the 1280 px Commons thumbnail the hive fetches */
+export const commonsThumb = (l: Legend): string => `${THUMB}${l.t}/1280px-${fileOf(l)}`;
+/** the file's Commons page (licence and full credit) */
+export const commonsPage = (l: Legend): string => `https://commons.wikimedia.org/wiki/File:${fileOf(l)}`;
 
-export const LEGENDS: Legend[] = [
-  { id: 'football-mahomes-2021', sports: ['football'], src: `${C}b/b6/Patrick_Mahomes_gets_ready_to_snap_the_ball.jpg/1280px-Patrick_Mahomes_gets_ready_to_snap_the_ball.jpg`, page: `${P}Patrick_Mahomes_gets_ready_to_snap_the_ball.jpg`,
-    caption: 'Patrick Mahomes, Chiefs at Washington, 2021', credit: 'All-Pro Reels', license: 'CC BY-SA 2.0', focus: [56, 24], move: 'in' },
-  { id: 'basketball-lebron-2018', sports: ['basketball'], src: `${C}4/43/LeBron_James_dunk_nets.jpg/1280px-LeBron_James_dunk_nets.jpg`, page: `${P}LeBron_James_dunk_nets.jpg`,
-    caption: 'LeBron James, Cavaliers v Nets, 2018', credit: 'Erik Drost', license: 'CC BY 2.0', focus: [50, 28], move: 'in' },
-  { id: 'baseball-ohtani-2022', sports: ['baseball'], src: `${C}6/63/Shohei_Ohtani_vs_Orioles_2022.jpg/1280px-Shohei_Ohtani_vs_Orioles_2022.jpg`, page: `${P}Shohei_Ohtani_vs_Orioles_2022.jpg`,
-    caption: 'Shohei Ohtani, Angels at Orioles, 2022', credit: 'Mogami Kariya', license: 'CC BY-SA 2.0', focus: [45, 38], move: 'out' },
-  { id: 'hockey-ovechkin-cup-2018', sports: ['hockey'], src: `${C}b/b9/Alex_Ovechkin_with_Stanley_Cup.jpg/1280px-Alex_Ovechkin_with_Stanley_Cup.jpg`, page: `${P}Alex_Ovechkin_with_Stanley_Cup.jpg`,
-    caption: 'Alex Ovechkin and the Stanley Cup, 2018', credit: 'AlexanderJonesi', license: 'CC BY-SA 2.0', focus: [53, 62], move: 'out' },
-  { id: 'soccer-messi-2018', sports: ['soccer'], src: `${C}e/e6/FWC_2018_-_Group_D_-_ARG_v_ISL_-_Messi_penalty_kick.jpg/1280px-FWC_2018_-_Group_D_-_ARG_v_ISL_-_Messi_penalty_kick.jpg`, page: `${P}FWC_2018_-_Group_D_-_ARG_v_ISL_-_Messi_penalty_kick.jpg`,
-    caption: 'Lionel Messi’s penalty, Argentina v Iceland, 2018 World Cup', credit: 'Voltmetro', license: 'CC BY-SA 4.0', focus: [54, 64], move: 'in' },
-  { id: 'tennis-serena-2013', sports: ['tennis'], src: `${C}b/b0/Serena_Williams_serves_at_the_US_Open_%289665931630%29.jpg/1280px-Serena_Williams_serves_at_the_US_Open_%289665931630%29.jpg`, page: `${P}Serena_Williams_serves_at_the_US_Open_(9665931630).jpg`,
-    caption: 'Serena Williams, US Open, 2013', credit: 'Boss Tweed from New York', license: 'CC BY 2.0', focus: [67, 26], move: 'in' },
-  { id: 'golf-tiger-rory-2015', sports: ['golf'], src: `${C}8/86/Tigers_Woods_%26_Rory_McIlroy_%2817070607190%29.jpg/1280px-Tigers_Woods_%26_Rory_McIlroy_%2817070607190%29.jpg`, page: `${P}Tigers_Woods_%26_Rory_McIlroy_(17070607190).jpg`,
-    caption: 'Tiger Woods and Rory McIlroy, Augusta National, 2015', credit: 'Ryan Schreiber', license: 'CC BY 2.0', focus: [50, 55], move: 'in' },
-  { id: 'racing-hamilton-2014', sports: ['racing'], src: `${C}6/65/Lewis_Hamilton_2014_China_Race.jpg/1280px-Lewis_Hamilton_2014_China_Race.jpg`, page: `${P}Lewis_Hamilton_2014_China_Race.jpg`,
-    caption: 'Lewis Hamilton, Chinese Grand Prix, 2014', credit: 'emperornie', license: 'CC BY-SA 2.0', focus: [50, 38], move: 'in' },
-  { id: 'mma-aldo-mcgregor-2015', sports: ['mma'], src: `${C}e/e6/Jos%C3%A9_Aldo_vs._Conor_McGregor%2C_UFC_189_World_Tour_London.jpg/1280px-Jos%C3%A9_Aldo_vs._Conor_McGregor%2C_UFC_189_World_Tour_London.jpg`, page: `${P}Jos%C3%A9_Aldo_vs._Conor_McGregor,_UFC_189_World_Tour_London.jpg`,
-    caption: 'José Aldo and Conor McGregor, UFC 189 world tour, 2015', credit: 'Andrius Petrucenia', license: 'CC BY-SA 2.0', focus: [74, 26], move: 'out' },
-  { id: 'rugby-springboks-2022', sports: ['rugby', 'rugby-league'], src: `${C}a/a7/Autumn_Nations_Series_%2722-_Italia_vs_Sudafrica-300_%2852519606230%29.jpg/1280px-Autumn_Nations_Series_%2722-_Italia_vs_Sudafrica-300_%2852519606230%29.jpg`, page: `${P}Autumn_Nations_Series_%2722-_Italia_vs_Sudafrica-300_(52519606230).jpg`,
-    caption: 'Italy v South Africa, Autumn Nations Series, 2022', credit: 'Stefano Delfrate', license: 'CC BY-SA 2.0', focus: [52, 36], move: 'in' },
-  { id: 'cricket-kohli-2015', sports: ['cricket'], src: `${C}9/9d/2015_CWC_I_v_UAE_02-28_Kohli_%2803%29.JPG/1280px-2015_CWC_I_v_UAE_02-28_Kohli_%2803%29.JPG`, page: `${P}2015_CWC_I_v_UAE_02-28_Kohli_(03).JPG`,
-    caption: 'Virat Kohli, India v UAE, 2015 World Cup', credit: 'Bahnfrend', license: 'CC BY-SA 4.0', focus: [72, 64], move: 'in' },
-  { id: 'olympics-bolt-2016', sports: ['olympics'], src: `${C}8/88/Usain_Bolt_Rio_100m_final_2016.jpg/1280px-Usain_Bolt_Rio_100m_final_2016.jpg`, page: `${P}Usain_Bolt_Rio_100m_final_2016.jpg`,
-    caption: 'Usain Bolt, Rio 2016', credit: 'Fernando Frazão / Agência Brasil', license: 'CC BY 3.0 BR', focus: [18, 22], move: 'out' },
-];
+export const LEGENDS: Legend[] = LEGEND_DATA;
+
+/** the clear middle of the v2 vignette (.sports-v2 .lr-reel-shade in web/src/styles/sports-v2-page.css: centre and radii, % of the panel) */
+export const CLEAR = { x: 64, y: 52, rx: 64, ry: 74 };
+/** how far a point sits out from the vignette's centre: 0 = centre, 1 = its edge (fully dark). Under ~0.45 the shade is light. */
+export const clearDistance = ([x, y]: [number, number]): number => Math.hypot((x - CLEAR.x) / CLEAR.rx, (y - CLEAR.y) / CLEAR.ry);
 
 const BY_ID = new Map(LEGENDS.map((l) => [l.id, l]));
 export const legendById = (id: string): Legend | undefined => BY_ID.get(id);
 
-/** the photo for a league row: by the league's sport; the two rows that are not ESPN leagues ('olympics', 'cricket') by their own id */
-export function legendForRow(rowId: string): Legend | undefined {
-  const sport = leagueById(rowId)?.sport ?? rowId;
-  return LEGENDS.find((l) => l.sports.includes(sport));
+const BY_ROW = new Map<string, Legend[]>();
+for (const l of LEGENDS) for (const r of l.rows) BY_ROW.set(r, [...(BY_ROW.get(r) ?? []), l]);
+/** a league row's own photos (league id, or 'olympics' / 'cricket') */
+export const legendsForRow = (rowId: string): Legend[] => BY_ROW.get(rowId) ?? [];
+
+/**
+ * Where the photo sits in the panel. It covers the panel (object-fit: cover); on the axis where it is larger than the panel it is shifted so its
+ * subject lands as near `target` (% of the panel) as the crop allows. Returns the CSS object-position and where the subject lands (the origin of
+ * the zoom and the centre of the shade around the subject), both in %.
+ */
+export function placeSubject(focus: [number, number], img: { w: number; h: number }, panel: { w: number; h: number }, target: [number, number] = [64, 50]) {
+  const scale = Math.max(panel.w / img.w, panel.h / img.h);
+  const axis = (f: number, iw: number, pw: number, t: number): [number, number] => {
+    const S = (iw * scale) / pw; // the photo's size over the panel's on this axis (>= 1)
+    if (!(S > 1.0001)) return [f, f];
+    const p = Math.min(1, Math.max(0, ((f / 100) * S - t / 100) / (S - 1)));
+    return [p * 100, ((f / 100) * S - p * (S - 1)) * 100];
+  };
+  const [ox, sx] = axis(focus[0], img.w, panel.w, target[0]);
+  const [oy, sy] = axis(focus[1], img.h, panel.h, target[1]);
+  return { objectPosition: [ox, oy] as [number, number], subject: [sx, sy] as [number, number] };
+}
+
+/** a new random round through a row's photos, never starting with the one on screen */
+export function shuffleDeck(ids: string[], avoid: string | undefined, rand: () => number = Math.random): string[] {
+  const d = [...ids];
+  for (let i = d.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [d[i], d[j]] = [d[j]!, d[i]!];
+  }
+  if (d.length > 1 && d[0] === avoid) [d[0], d[d.length - 1]] = [d[d.length - 1]!, d[0]!];
+  return d;
 }
 
 /** "Photo: Erik Drost · CC BY 2.0" (public-domain photos need no author) */
