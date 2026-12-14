@@ -121,6 +121,21 @@ describe('fetching a companion', () => {
     expect(r).toMatchObject({ status: 'ready', tries: 1 });
   });
 
+  it('cinema recordings, screeners and TRaSH low-quality groups are never candidates', async () => {
+    expect(rankCandidates([
+      { title: 'wildwood.2026.1080p.multi.cam.x264-dks', size: 2e9, downloadUrl: 'x' },
+      { title: 'Film.2026.FRENCH.HDTS.x264-A', size: 2e9, downloadUrl: 'x' },
+      { title: 'Film.2026.FRENCH.DVDSCR.x264-A', size: 2e9, downloadUrl: 'x' },
+      { title: 'Film.2026.FRENCH.1080p.WEB.DDP5.1-OK', size: 3e9, downloadUrl: 'x' },
+    ], 'fr').map((c) => c.title)).toEqual(['Film.2026.FRENCH.1080p.WEB.DDP5.1-OK']);
+    const x = deps();
+    const c = new Companions(cfg, x.d);
+    c.setLowQuality(async (_k: string, title: string) => title.endsWith('-TMB'));
+    const r = await c.run({ ...target, itemId: 'llll00000000dddd' }, 'fr');
+    expect(x.added).toEqual(['evsiu-companion-llll00000000-fr-1']);
+    expect(r).toMatchObject({ status: 'ready', release: 'Frankenweenie.2012.MULTi.1080p.BluRay-LOST' });
+  });
+
   it('names: the audio a release claims', async () => {
     const { nameAudioClass } = await import('../../server/src/pipeline/companions');
     expect(nameAudioClass('Dune.2021.SPANISH.2160p.UHD.BluRay.TrueHD.Atmos-X')).toBe(3);

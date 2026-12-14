@@ -1531,6 +1531,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // and more audio languages first when picture and sound are equal or better
     const ranker = new ReleaseRanker(rankConfigFromEnv(), { fetchImpl, arrs: () => ({ radarr: arrs.find((a) => a.name === 'radarr')?.e, sonarr: arrs.find((a) => a.name === 'sonarr')?.e }), log: (msg, detail) => app.log.info(detail ?? {}, msg) });
     cat.prefilter.attach({ ranker });
+    cat.companions?.setLowQuality((kind, title) => ranker.lowQuality(kind === 'movie' ? 'radarr' : 'sonarr', title));
     app.decorate('ranker', ranker);
     // resolve-ahead (resolve-ahead.ts, RESOLVE_AHEAD=off|dry|on): search + triage only, for what a person is about to play; Play then grabs the verified release at once
     {

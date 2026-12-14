@@ -100,6 +100,9 @@ export function releaseLanguages(title: string): { langs: string[]; multi: boole
   return { langs: [...langs], multi: has(/ MULTI | MULTI\d* | DUAL /) };
 }
 
+/** recorded in a cinema or a pre-release screener (live 14 Dec: Wildwood's only French copy was a "multi cam"): never full-quality sound */
+const theatreCopy = (t: string) => /\b(HD)?CAM(RIP)?\b|\b(HD)?TS\b|TELESYNC|\bTC\b|TELECINE|\b(DVD)?SCR(EENER)?\b|\bPDVD\b|\bHQCAM\b/i.test(t.replace(/[._-]/g, ' '));
+
 /** hardcoded subtitles: never a companion (the picture isn't used, but such releases are often re-cut fansubs) */
 const hardsub = (t: string) => /\b(HC|HARDSUBS?|[A-Z]{2,3}SUBS?)\b/i.test(t.replace(/[._-]/g, ' ')) && !/\bMULTI ?SUBS?\b/i.test(t.replace(/[._-]/g, ' '));
 
@@ -123,7 +126,7 @@ export function nameAudioClass(title: string): number {
 export function rankCandidates(results: Candidate[], lang: string): Candidate[] {
   const base = lang.split('-')[0]!;
   return results
-    .filter((r) => r.downloadUrl && r.size > 200e6 && !hardsub(r.title))
+    .filter((r) => r.downloadUrl && r.size > 200e6 && !hardsub(r.title) && !theatreCopy(r.title))
     .map((r) => ({ r, l: releaseLanguages(r.title) }))
     .filter((x) => x.l.langs.includes(base) || x.l.multi)
     .sort((a, b) => Number(b.l.langs.includes(base)) - Number(a.l.langs.includes(base)) || Math.min(nameAudioClass(b.r.title), 2) - Math.min(nameAudioClass(a.r.title), 2) || a.r.size - b.r.size)
@@ -154,6 +157,8 @@ export interface CompanionDeps {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   log?: (msg: string, d?: Record<string, unknown>) => void;
+  /** the arr's TRaSH "LQ" group check (release-rank.ts): those copies are never fetched (Edison, 12 Dec); set by app.ts once it exists */
+  lowQuality?: (kind: 'movie' | 'tv', title: string) => Promise<boolean | undefined>;
 }
 
 export class Companions {
@@ -174,6 +179,10 @@ export class Companions {
         /* skip */
       }
     }
+  }
+
+  setLowQuality(fn: CompanionDeps['lowQuality']): void {
+    this.d.lowQuality = fn;
   }
 
   /** ready companions of an item */
@@ -243,7 +252,11 @@ export class Companions {
     const rec = (x: Partial<CompanionRecord>): CompanionRecord => ({ itemId: t.itemId, lang, status: 'working', tries, at: (this.d.now ?? Date.now)(), ...x });
     this.save(rec({}));
     const tried = new Set([...(prev?.tried ?? []), ...(prev?.release ? [prev.release] : [])]);
-    const cands = rankCandidates(await this.search(t), lang).filter((c) => !tried.has(c.title));
+    let cands = rankCandidates(await this.search(t), lang).filter((c) => !tried.has(c.title));
+    if (this.d.lowQuality) {
+      const lq = await Promise.all(cands.map((c) => this.d.lowQuality!(t.kind, c.title).catch(() => undefined)));
+      cands = cands.filter((_, i) => lq[i] !== true);
+    }
     let ref: AudioStreamInfo | null | undefined;
     // an upload that was taken down costs one indexer grab and seconds (AltMount rejects it at once), not a line-up: those don't use up
     // the title's tries, up to BROKEN_MAX of them per request (live 14 Dec, The Penguin 1x1 Latino: 2 of 3 copies taken down, 1 empty NZB)
