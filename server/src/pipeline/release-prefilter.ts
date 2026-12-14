@@ -20,7 +20,7 @@ import type { ArrEndpoint } from '../arr/arrstatus';
 import { createHash } from 'node:crypto';
 import { itemKeyOf, type LedgerHistoryRow, type ReleaseLedger } from './release-ledger';
 import { sharedIndexerBudget } from './indexer-budget';
-import { triageSig, type ReleaseTriage, type SelectResult, type TriageCandidate } from './release-triage';
+import { titleRes, triageSig, type ReleaseTriage, type SelectResult, type TriageCandidate } from './release-triage';
 import type { AuditSink } from '../state';
 import type { ReleaseRanker } from './release-rank';
 
@@ -349,6 +349,15 @@ export interface SearchLadderHook {
 const LEDGER_MS = 15 * 60_000;
 /** the rung a not-found record carries when every indexer was down during the search (status-notify.ts words it differently) */
 export const INDEXERS_DOWN_RUNG = 'indexers-down';
+/** the triage shelf's key for a request: `movie:<tmdb>` / `tv:<tmdb>:<s>:<e>` (the resolve-ahead key), undefined when the title has no TMDB id */
+export function shelfKeyOf(req: Pick<PrefilterRequest, 'kind' | 'resolveKey' | 'ids' | 'season' | 'episode'>): string | undefined {
+  if (req.resolveKey) return req.resolveKey;
+  const tmdb = req.ids?.tmdbId;
+  if (!tmdb) return undefined;
+  if (req.kind === 'radarr') return `movie:${tmdb}`;
+  return req.season !== undefined && req.episode !== undefined ? `tv:${tmdb}:${req.season}:${req.episode}` : undefined;
+}
+
 /** every copy that was looked at (the normal pass and the deep scan) is gone from the provider: a takedown, not a missing title */
 export const TAKEN_DOWN_RUNG = 'taken-down';
 /** noted by the ladder when the search also found copies from known low-quality groups (skipped on purpose, never fetched) */
@@ -722,29 +731,55 @@ export class ReleasePrefilter {
     const tri = this.d.triage?.enabled ? this.d.triage : undefined;
     let order = cands;
     let sel: SelectResult | undefined;
+    const shelfKey = shelfKeyOf(req);
+    if (tri && shelfKey) {
+      // copies of this title checked healthy earlier (resolve-ahead, Can't get re-check, an earlier round) that this list lacks: the arr's
+      // own search may not see their indexer at all (14 Dec 2026, Clayface). Each goes at the end of its own resolution, so the arr's
+      // ranking still decides within a resolution and a known-live copy is never passed over for a lower resolution or an unchecked one
+      const known = tri.shelved(shelfKey).filter((k) => !cands.some((c) => c.sig === k.sig) && !this.grabbedBefore(itemKey, { guid: k.guid, title: k.title, size: k.size }));
+      if (known.length) {
+        const merged = [...cands];
+        for (const k of known) {
+          const r = titleRes(k.title);
+          const at = merged.findIndex((c) => titleRes(c.title) < r);
+          const pos = at < 0 ? merged.length : at;
+          const rank = (merged[pos]?.rank ?? (merged.length ? merged[merged.length - 1]!.rank + 1 : 0)) - 0.5;
+          merged.splice(pos, 0, { ...k, rank, source: 'prowlarr' });
+        }
+        cands = merged;
+        this.audit('release.prefilter.shelf', req.label, true, { app: req.app, added: known.length, titles: known.slice(0, 4).map((k) => k.title.slice(0, 100)) });
+      }
+    }
     if (tri) {
       // copies from an indexer that is refusing NZB downloads right now (its cap: Usenet-Crawler 429, 12 Dec 2026) go last: the window spends
       // its slots on copies the arr can actually fetch, in the same rank order otherwise
       if (cands.some((c) => tri.refuses(c))) cands = [...cands.filter((c) => !tri.refuses(c)), ...cands.filter((c) => tri.refuses(c))];
       tri.book.put(itemKey, cands.slice(0, 12));
-      try { sel = await tri.select(cands, { itemKey: req.label, consumer: req.consumer ?? 'user' }); } catch { sel = undefined; }
+      try { sel = await tri.select(cands, { itemKey: req.label, consumer: req.consumer ?? 'user', ...(shelfKey ? { shelfKey } : {}) }); } catch { sel = undefined; }
       // a takedown: every candidate the normal pass looked at is gone. Look further down the list, newest upload first (re-posts come after
-      // the DMCA notices), before calling it not found (Dune: Part Two, 10 Dec 2026: the live copy was the 41st of 61)
-      if (sel && tri.cfg.mode === 'on' && sel.allDead && tri.cfg.deepMax > 0) {
+      // the DMCA notices), before calling it not found (Dune: Part Two, 10 Dec 2026: the live copy was the 41st of 61).
+      // Also when nothing was healthy, some copies were dead and the rest only unknown (an indexer answering 429, a parked indexer, timeouts):
+      // the unknowns are probably gone too, so look for a live one before grabbing one blind (14 Dec 2026, Clayface: 4 dead + 5 unknown in
+      // each round, the deep scan never ran, 4 unchecked copies grabbed one after another, all taken down)
+      if (sel && tri.cfg.mode === 'on' && !sel.pick && sel.deadCount > 0 && tri.cfg.deepMax > 0) {
         const seen = sel.results;
         const rest = cands.filter((c) => !seen.has(c.sig)).sort((a, b) => pubMs(b) - pubMs(a)).slice(0, tri.cfg.deepMax)
           // within the scanned set, higher resolution first (newest first within one resolution): the window then waits for a live 2160p
           // instead of racing it against a live 1080p, so the result never depends on which NZB download answered first
           .map((c, i) => ({ c, i, res: releaseRes({ title: c.title }) })).sort((a, b) => b.res - a.res || a.i - b.i).map((x) => x.c);
         if (rest.length) {
-          const deep = await tri.select(rest, { itemKey: req.label, consumer: req.consumer ?? 'user', deep: true }).catch(() => undefined);
+          const deep = await tri.select(rest, { itemKey: req.label, consumer: req.consumer ?? 'user', deep: true, ...(shelfKey ? { shelfKey } : {}) }).catch(() => undefined);
           if (deep) {
             for (const [k, v] of deep.results) seen.set(k, v);
             // the best healthy one in the candidates' own order (quality first), not in the newest-first scan order
             const pos = new Map(cands.map((c, i) => [c.sig, i]));
             const healthy = rest.filter((c) => deep.results.get(c.sig)?.verdict === 'healthy').sort((a, b) => pos.get(a.sig)! - pos.get(b.sig)!);
             const pick = healthy[0] ?? deep.pick;
-            sel = { ...sel, ...(pick ? { pick } : {}), ...(!pick && deep.fallback ? { fallback: deep.fallback } : {}), triaged: sel.triaged + deep.triaged, deadCount: sel.deadCount + deep.deadCount, unknownCount: sel.unknownCount + deep.unknownCount, ms: sel.ms + deep.ms, allDead: !pick && !deep.fallback, deep: { scanned: deep.triaged, dead: deep.deadCount } };
+            // nothing live found: the normal pass's unknown copy (best ranked) stays the fallback, else the deep scan's
+            const fb = pick ? undefined : sel.fallback ?? deep.fallback;
+            const { fallback: _f, ...base } = sel;
+            void _f;
+            sel = { ...base, ...(pick ? { pick } : {}), ...(fb ? { fallback: fb } : {}), triaged: sel.triaged + deep.triaged, deadCount: sel.deadCount + deep.deadCount, unknownCount: sel.unknownCount + deep.unknownCount, ms: sel.ms + deep.ms, allDead: !pick && !fb, deep: { scanned: deep.triaged, dead: deep.deadCount } };
             this.audit('release.prefilter.deep-scan', req.label, !!(pick ?? deep.fallback), { app: req.app, scanned: deep.triaged, dead: deep.deadCount, ...(pick ? { picked: pick.title.slice(0, 140), rank: pick.rank } : {}) });
           }
         }
@@ -765,7 +800,7 @@ export class ReleasePrefilter {
       // a copy the check never looked at is checked before it is grabbed, never grabbed blind (10 Dec 2026, Gladiator II: the takedown scan
       // verified a 1080p, its grab was refused, and an unchecked 2160p that turned out empty went next, costing a 38 s failover)
       if (tri && tri.cfg.mode === 'on' && sel && !sel.results.has(c.sig)) {
-        const one = await tri.select([c], { itemKey: req.label, consumer: req.consumer ?? 'user' }).catch(() => undefined);
+        const one = await tri.select([c], { itemKey: req.label, consumer: req.consumer ?? 'user', ...(shelfKey ? { shelfKey } : {}) }).catch(() => undefined);
         const v = one?.results.get(c.sig);
         if (v) sel.results.set(c.sig, v);
         if (v?.verdict === 'dead') { lastErr = 'gone from the provider'; continue; }
