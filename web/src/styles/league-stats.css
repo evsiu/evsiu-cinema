@@ -4,6 +4,8 @@
 /* the selected chip: older .chip.on rules fight (liquid.css: dark ink; the sports glass: a dark well), which left it dark on dark in Chrome
    with full glass, and the same as its neighbours without it. One explicit look, as the game page's tabs: a white pill, dark ink */
 html body .lm-v2.sx2 .chip.on { background: linear-gradient(180deg, #fff, #dfe5ee); color: #0b1017; border-color: transparent; box-shadow: none; }
+/* (and focused: the remote's ring, which the line above would otherwise take away) */
+html.kbd body .lm-v2.sx2 .chip.on[data-focused='true'], html.layout-tv body .lm-v2.sx2 .chip.on[data-focused='true'] { box-shadow: 0 0 0 3px rgba(142, 193, 255, .85); }
 
 /* ---------- the page: side by side when there is room (the table, then a column of leader cards); one column on a tablet / phone ---------- */
 .lm-v2 .stx { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.8rem; align-items: start; }

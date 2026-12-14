@@ -1433,6 +1433,9 @@ export interface CinemaSource {
   /** delete a finished recording (and its file) */
   deleteRecording(recordingId: string): Promise<void>;
   getRecordings(): Promise<RecordingsData>;
+  /** Sports v2 › Recording: the household's recording rules and what they scheduled (shared/sports-autorec.ts) */
+  getAutoRec?(): Promise<import('./sports-autorec').AutoRecStatus>;
+  setAutoRec?(rules: import('./sports-autorec').AutoRecRules): Promise<import('./sports-autorec').AutoRecStatus>;
 
   // ---------- round 5: profiles, sharing, progress, security ----------
   adminProfiles(): Promise<AdminProfile[]>;

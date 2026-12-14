@@ -124,6 +124,9 @@ export interface SportGame {
   headline?: string;
   /** round / week / group label */
   note?: string;
+  /** a playoff game: ESPN's season type 3 ("post-season"), which the NFL, NBA, NHL, MLB, MLS and college feeds send; soccer's own season
+   *  types carry no such flag (sports-autorec.ts: "record every playoff game") */
+  postseason?: boolean;
 }
 
 export interface Scoreboard {

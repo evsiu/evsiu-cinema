@@ -22,6 +22,12 @@ describe('sports hub: ESPN → shared shapes', () => {
     expect(['pre', 'in', 'post']).toContain(g.state);
     expect(g.name).toMatch(/ at /);
   });
+  it('a playoff game is flagged from ESPN season type 3 ("post-season"), a regular-season one is not (NFL playoff notes read "Week 1")', () => {
+    const j = fx('nba');
+    expect(normalizeScoreboard(j, L('nba'), '2026-10-26').games.some((g) => g.postseason)).toBe(false);
+    for (const e of j.events) e.season = { year: 2027, type: 3, slug: 'post-season' };
+    expect(normalizeScoreboard(j, L('nba'), '2026-10-26').games.every((g) => g.postseason)).toBe(true);
+  });
   it('live games sort first, then upcoming, then final', () => {
     const sb = normalizeScoreboard(fx('epl'), L('eng.1'), '2026-10-25');
     const order = sb.games.map((g) => ({ in: 0, pre: 1, post: 2 })[g.state]);

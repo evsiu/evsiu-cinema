@@ -85,7 +85,7 @@ export function mockScoreboard(leagueId: string, date: string | undefined, now =
         id: `${l.id}-${d}-${i}`, name: `${a[0]} at ${h[0]}`, start: new Date(start).toISOString(), state: st, detail: clockDetail(l.sport, st, start, now, r), venue: `${h[0].split(' ')[0]} Arena`, broadcast: ['ESPN', 'ABC', 'TNT', 'NBC', 'Peacock'][i % 5],
         sides: [side(a, st === 'pre' ? undefined : sa, rec(), st === 'post' ? sa > sh : undefined), side(h, st === 'pre' ? undefined : sh, rec(), st === 'post' ? sh >= sa : undefined)],
         headline: st === 'post' ? `${sh >= sa ? h[0] : a[0]} close it out ${Math.max(sa, sh)}–${Math.min(sa, sh)}` : undefined,
-        ...(round ? { note: round[0] } : {}),
+        ...(round ? { note: round[0], postseason: true } : {}),
       });
     }
   } else if (l.kind === 'field') {

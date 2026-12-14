@@ -1,0 +1,85 @@
+/* Sports v2 › Recording (pages/sportsRecording.tsx): the recording rules. Scoped to .sports-v2 .rx. Motion: transform / opacity only. */
+
+.sports-v2 .sp-views { margin-left: 1.4rem; }
+/* the selected chip: a white pill with dark ink (older .chip.on rules leave it dark on dark in Chrome's full glass) */
+html body .sports-v2.sx2 .rx .chip.on { background: linear-gradient(180deg, #fff, #dfe5ee); color: #0b1017; border-color: transparent; box-shadow: none; }
+html.kbd body .sports-v2.sx2 .rx .chip.on[data-focused='true'], html.layout-tv body .sports-v2.sx2 .rx .chip.on[data-focused='true'] { box-shadow: 0 0 0 3px rgba(142, 193, 255, .85); }
+
+.sports-v2 .rx { padding: 0 var(--gutter) 4rem; }
+.sports-v2 .rx-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; align-items: start; }
+@media (min-width: 1100px) {
+  .sports-v2 .rx-cols { grid-template-columns: minmax(0, 1fr) clamp(22rem, 30vw, 30rem); gap: 2.6rem; }
+  /* (a pointer screen: what is scheduled stays in sight while the teams scroll) */
+  html:not(.layout-tv) .sports-v2 .rx-side { position: sticky; top: calc(var(--tab-h, 64px) + 1.5rem); }
+}
+html.layout-tv .sports-v2 .rx-cols { grid-template-columns: minmax(0, 1fr) clamp(24rem, 32vw, 34rem); gap: 2.6rem; }
+.sports-v2 .rx-main { min-width: 0; display: flex; flex-direction: column; gap: 2.2rem; }
+.sports-v2 .rx-sec { min-width: 0; }
+.sports-v2 .rx-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .2rem 1rem; margin-bottom: .8rem; }
+.sports-v2 .rx-head h2 { margin: 0; font-size: 1.3rem; font-weight: 500; color: var(--sx-ink, #eef2f7); }
+.sports-v2 .rx-head p { flex: 1 1 100%; margin: 0; font-size: max(14px, .95rem); line-height: 1.4; color: var(--sx-mute, #a3afc0); }
+.sports-v2 .rx-empty { margin: .2rem 0 .6rem; color: var(--sx-mute, #a3afc0); line-height: 1.45; }
+.sports-v2 .rx-note { margin: 0 0 1.4rem; padding: .8rem 1rem; border-radius: 14px; background: rgba(255, 190, 80, .1); border: 1px solid rgba(255, 190, 80, .28); color: #ffd99a; line-height: 1.45; }
+
+/* the teams being recorded: a chip each (badge, name, league, ×) */
+.sports-v2 .rx-mine { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.sports-v2 .rx-team { display: inline-flex; align-items: center; gap: .55rem; padding: .3rem .75rem .3rem .35rem; }
+.sports-v2 .rx-team small { font-size: max(14px, .78rem); opacity: .6; }
+.sports-v2 .rx-team svg { opacity: .55; }
+
+/* the league switch above the teams, the playoff leagues, the days kept */
+.sports-v2 .rx-leagues { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: 1rem; }
+.sports-v2 .rx-leagues .chip svg { margin-right: .3rem; vertical-align: -2px; }
+
+/* a league's teams: a tile each, picked ones with a filled tick */
+.sports-v2 .rx-roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); gap: .5rem; }
+.sports-v2 .rx-pick { display: flex; align-items: center; gap: .7rem; min-height: 48px; padding: .4rem .6rem .4rem .5rem; border-radius: 14px; cursor: pointer;
+  background: var(--sx-g2, rgba(18, 24, 34, .86)); border: 1px solid var(--sx-line, rgba(150, 180, 230, .09)); color: var(--sx-ink, #eef2f7); transition: transform .15s ease; }
+.sports-v2 .rx-pick, .sports-v2 .rx-team { text-align: left; justify-content: flex-start; }
+.sports-v2 .rx-pick .rx-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sports-v2 .rx-pick .tb, .sports-v2 .rx-team .tb { flex: none; }
+.sports-v2 .rx-pick:hover { background: rgba(32, 40, 54, .92); }
+.sports-v2 .rx-pick.on { background: rgba(120, 170, 255, .14); border-color: rgba(140, 185, 255, .45); }
+.sports-v2 .rx-tick { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, .28); color: #0b1017; }
+.sports-v2 .rx-pick.on .rx-tick { background: #fff; border-color: #fff; }
+html.kbd .sports-v2 .rx-pick[data-focused='true'], html.layout-tv .sports-v2 .rx-pick[data-focused='true'] { outline: none; box-shadow: inset 0 0 0 2px rgba(142, 193, 255, .75); transform: scale(1.02); }
+
+/* coming up: when, the game, the channel */
+.sports-v2 .rx-side { padding: 1rem 1.1rem 1.1rem; border-radius: 20px; background: var(--sx-g2, rgba(18, 24, 34, .86)); border: 1px solid var(--sx-line, rgba(150, 180, 230, .09)); }
+.sports-v2 .rx-side .rx-head { align-items: center; }
+.sports-v2 .rx-links { display: flex; }
+.sports-v2 .rx-links .chip svg { margin-left: .25rem; vertical-align: -2px; }
+.sports-v2 .rx-list { list-style: none; margin: 0; padding: 0; }
+.sports-v2 .rx-list li { display: grid; grid-template-columns: .6rem minmax(0, 1fr); column-gap: .7rem; row-gap: .1rem; padding: .6rem 0; border-top: 1px solid rgba(255, 255, 255, .06); }
+.sports-v2 .rx-list li:first-child { border-top: 0; }
+.sports-v2 .rx-list .rx-when { grid-column: 2; font-size: max(14px, .8rem); letter-spacing: .02em; color: var(--sx-mute, #a3afc0); }
+.sports-v2 .rx-list b { grid-column: 2; font-weight: 500; line-height: 1.3; }
+.sports-v2 .rx-list small { grid-column: 2; font-size: max(14px, .82rem); color: var(--sx-mute, #a3afc0); }
+.sports-v2 .rx-dot { grid-row: 1 / span 3; align-self: center; width: .55rem; height: .55rem; border-radius: 50%; background: var(--sx-live, #ff5a5f); }
+.sports-v2 .rx-list.off li { grid-template-columns: minmax(0, 1fr); }
+.sports-v2 .rx-list.off .rx-when, .sports-v2 .rx-list.off b, .sports-v2 .rx-list.off small { grid-column: 1; }
+.sports-v2 .rx-list.off b { color: var(--sx-mute, #a3afc0); }
+.sports-v2 .rx-sub { margin: 1.2rem 0 .2rem; font-size: max(14px, .78rem); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--sx-mute, #a3afc0); }
+
+/* TV: the label floor for words (layout-floors.css) */
+html.layout-tv .sports-v2 .rx-head h2 { font-size: 1.7rem; }
+html.layout-tv .sports-v2 .rx-head p, html.layout-tv .sports-v2 .rx-empty, html.layout-tv .sports-v2 .rx-note,
+html.layout-tv .sports-v2 .rx-team small, html.layout-tv .sports-v2 .rx-list .rx-when, html.layout-tv .sports-v2 .rx-list small,
+html.layout-tv .sports-v2 .rx-sub { font-size: max(1.05rem, var(--tv-lab, 22px)); }
+html.layout-tv .sports-v2 .rx-pick, html.layout-tv .sports-v2 .rx-list b { font-size: max(1.3rem, var(--tv-lab, 22px)); }
+html.layout-tv .sports-v2 .rx-roster { grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: .7rem; }
+html.layout-tv .sports-v2 .rx-pick { min-height: 3.6rem; padding: .5rem .8rem .5rem .6rem; }
+html.layout-tv .sports-v2 .rx-tick { width: 28px; height: 28px; }
+
+/* a phone */
+@media (max-width: 760px) {
+  .sports-v2 .sp-views { margin-left: 0; }
+  .sports-v2 .rx { padding-inline: 16px; }
+  .sports-v2 .rx-roster { grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); }
+  .sports-v2 .rx-pick .rx-name { white-space: normal; overflow: visible; line-height: 1.2; }
+  /* the league switch: one row that scrolls sideways, not eight rows of chips above the teams */
+  .sports-v2 .rx-lgpick { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 2px 16px; scrollbar-width: none; }
+  .sports-v2 .rx-lgpick::-webkit-scrollbar { display: none; }
+  .sports-v2 .rx-lgpick .chip { flex: none; }
+  .sports-v2 .rx-side { padding: .9rem; }
+}

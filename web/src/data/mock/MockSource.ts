@@ -35,6 +35,7 @@ import {
 } from '../../../../shared/types';
 import { MockAdmin, CodedError } from './admin';
 import { mockFollow, mockQuiet, mockSportsRec } from './quiet';
+import { AUTOREC_DEFAULT, autoRecUpcoming, cleanAutoRecRules, madeFrom, missingView, planAutoRec, pruneMade, type AutoRecMade, type AutoRecRules, type AutoRecStatus } from '../../../../shared/sports-autorec';
 import { buildGuide, KIDS_CHANNELS, MockDvr } from './livetv';
 import { linkSportsToGuide, programIndexAt } from '../../../../shared/live/guide';
 import { protectedTitles } from '../../../../shared/protect';
@@ -961,6 +962,53 @@ export class MockSource implements CinemaSource {
     const sx = mockSportsRec() ? mockSportsDvr(Date.now(), buildGuide(Date.now())) : { recordings: [], scheduled: [] };
     const d = { ...d0, recordings: [...d0.recordings, ...sx.recordings].filter((r) => !this.deletedRecs.has(r.id)), scheduled: [...d0.scheduled, ...sx.scheduled] };
     return this.profile?.isKids ? { recordings: d.recordings.filter((r) => KIDS_CHANNELS.has(r.channelName)), scheduled: [], series: [] } : d;
+  }
+
+  // ---------- Sports v2 › Recording: the server's runner (server/src/sports/autorec.ts), in the browser on the demo's boards and guide.
+  // It schedules when the page is opened or the rules change (the server does it every 30 min); the demo's recordings are not deleted.
+  private autoRecRead<T>(key: string, fallback: T): T {
+    try {
+      const v = localStorage.getItem(key);
+      return v ? (JSON.parse(v) as T) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  private async autoRecPass(): Promise<AutoRecStatus> {
+    const now = Date.now();
+    const rules = cleanAutoRecRules(this.autoRecRead<unknown>('evsiu.mockAutoRec', AUTOREC_DEFAULT));
+    const made = this.autoRecRead<AutoRecMade[]>('evsiu.mockAutoRecMade', []);
+    const guide = buildGuide(now);
+    const dvr = await this.getRecordings();
+    const leagues = [...new Set([...rules.teams.map((t) => t.league), ...rules.playoffs])];
+    const d0 = Date.parse(new Date(now - 5 * 3600_000).toISOString().slice(0, 10));
+    const dates = [-1, 0, 1, 2].map((k) => new Date(d0 + k * 86_400_000).toISOString().slice(0, 10));
+    const boards = leagues.flatMap((league) => dates.map((date) => {
+      const games = mockScoreboard(league, date, now).games;
+      return { league, games: mockSportsRec() ? withMockBroadcasts(games) : games };
+    }));
+    const plan = planAutoRec(rules, boards, guide, dvr, made, now);
+    for (const a of plan.add) {
+      this.dvr.record(this.profile?.id ?? 'anon', guide, a.programId, false);
+      made.push(madeFrom(a, now));
+    }
+    try { localStorage.setItem('evsiu.mockAutoRecMade', JSON.stringify(pruneMade(made, now))); } catch { /* no storage */ }
+    const after = plan.add.length ? await this.getRecordings() : dvr;
+    return { rules, available: true, upcoming: autoRecUpcoming(made, after, now), missing: missingView(plan.missing), lastRun: now };
+  }
+  async getAutoRec(): Promise<AutoRecStatus> {
+    await this.lat(60, 140);
+    if (this.profile?.isKids) throw new Error('Not available on this profile');
+    return this.autoRecPass();
+  }
+  async setAutoRec(rules: AutoRecRules): Promise<AutoRecStatus> {
+    if (this.profile?.isKids) throw new Error('Kids profiles can’t manage recordings');
+    // stored at once, as the server does (it stores, then runs a pass before answering)
+    const r = cleanAutoRecRules(rules);
+    try { localStorage.setItem('evsiu.mockAutoRec', JSON.stringify(r)); } catch { /* no storage */ }
+    await this.lat(80, 160);
+    this.admin.log(this.profile, 'sports.autorec.rules', `${r.teams.length} teams`);
+    return this.autoRecPass();
   }
 
   /** now / next and Start over for a channel */
