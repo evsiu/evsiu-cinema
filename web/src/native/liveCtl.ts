@@ -58,6 +58,25 @@ export async function recordToggle(
   }
 }
 
+export interface FavoriteAnswer {
+  ok: boolean;
+  favorite: boolean;
+  message: string;
+}
+
+/** star / unstar the channel on the native bar (the same call and messages as LiveBar.tsx's round star) */
+export async function favoriteToggle(
+  source: Pick<CinemaSource, 'setChannelFavorite'>,
+  req: { channelId: string; name: string; on: boolean },
+): Promise<FavoriteAnswer> {
+  try {
+    await source.setChannelFavorite(req.channelId, req.on);
+    return { ok: true, favorite: req.on, message: req.on ? `${req.name} added to favorites` : `${req.name} removed from favorites` };
+  } catch {
+    return { ok: false, favorite: !req.on, message: 'Couldn’t change favorites' };
+  }
+}
+
 /** the logo as an absolute URL of the image proxy at a small width; none for printed (procedural) logos, the app then shows the name */
 export function logoUrl(logo: ImageRef | undefined, abs: (u: string) => string): string | undefined {
   if (!logo || logo.kind !== 'url') return undefined;

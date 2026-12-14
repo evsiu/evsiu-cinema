@@ -16,6 +16,8 @@
   html:not(.layout-tv) :is(.btn-text, .link, .row-title-link, .about-credits a, [data-testid="collection-link"], [data-testid="title-more"]) { padding: 15px 6px; margin: -15px -6px; }
   html:not(.layout-tv) .ch-star { position: absolute; }
   html:not(.layout-tv) :is(.ch-star, .card-more)::after { content: ''; position: absolute; inset: -9px; }
+  /* the guide's round star is rem-sized (about 25 px on a phone): stretch its hit box to 44 px whatever its size */
+  html:not(.layout-tv) .ch-star::after { top: 50%; left: 50%; right: auto; bottom: auto; width: 44px; height: 44px; transform: translate(-50%, -50%); }
 }
 
 /* Live guide on a phone: the channel column (a number and a star) is 100 px: the number must not run under the star */

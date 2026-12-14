@@ -57,7 +57,8 @@ test.describe('Live favourites follow the channel (TV layout, D-pad)', () => {
     await holdOk(page);
     await page.getByTestId('subtile-fav').evaluate((e) => (e as HTMLElement).click());
     await expect(page.getByTestId('subtile-layer')).toHaveCount(0);
-    await expect.poll(() => page.locator('[data-focused="true"].channel-tile').getAttribute('data-testid')).toBe(was);
+    // (focus hand-over can mark two tiles for a frame: read the list, never a strict locator)
+    await expect.poll(() => page.locator('[data-focused="true"].channel-tile').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')).join(','))).toBe(was);
     await expect.poll(() => key(page)).toBe('CHT-0');
   });
 });
@@ -98,5 +99,67 @@ test.describe('Live on a desktop', () => {
       expect(m.x + m.width, `${w}x${h}: VPN mark runs into the programmes`).toBeLessThanOrEqual(prog.x);
       if (num && num.width > 0) expect(num.x + num.width, `${w}x${h}: number runs into the programmes`).toBeLessThanOrEqual(prog.x);
     }
+  });
+
+  // 14 Dec 2026, Edison: "i liked the star where it was before but it should be in a circle as a button", "the favorite system needs
+  // to work every time", and the same button on the play bar of a live channel
+  test('the star is a round button after the channel number, inside the channel column, and quick presses end on the last one', async ({ page }) => {
+    for (const [w, h] of [[1920, 1080], [1280, 720]] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await signIn(page, '&layout=web');
+      await page.goto('/live?mockSpeed=6&layout=web');
+      const row = page.locator('.guide2-ch').nth(2);
+      await expect(row).toBeVisible({ timeout: 15_000 });
+      const id = (await row.getAttribute('data-testid'))!.replace('guide-ch-', '');
+      const star = page.getByTestId(`fav-${id}`);
+      await expect(star).toBeVisible(); // always there, not only on hover
+      const sb = (await star.boundingBox())!;
+      const nb = (await row.locator('.ch-num').boundingBox())!;
+      const cb = (await row.boundingBox())!;
+      expect(sb.x, `${w}: the star follows the number`).toBeGreaterThanOrEqual(nb.x + nb.width - 1);
+      expect(sb.x + sb.width, `${w}: the star stays in the channel column`).toBeLessThanOrEqual(cb.x + cb.width);
+      expect(Math.abs(sb.width - sb.height), `${w}: round`).toBeLessThanOrEqual(1);
+      expect(await star.evaluate((e) => getComputedStyle(e).borderRadius)).toBe('50%');
+      // three quick clicks: on, off, on, and it stays on after the list refreshes
+      await star.click(); await star.click(); await star.click();
+      await expect(page.getByTestId(`fav-${id}`)).toHaveAttribute('aria-pressed', 'true');
+      await page.waitForTimeout(1200);
+      await expect(page.getByTestId(`fav-${id}`)).toHaveAttribute('aria-pressed', 'true');
+      await page.reload();
+      await expect(page.getByTestId(`fav-${id}`)).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
+      // and off again, for good
+      await page.getByTestId(`fav-${id}`).click();
+      await expect(page.getByTestId(`fav-${id}`)).toHaveAttribute('aria-pressed', 'false');
+      await page.waitForTimeout(1200);
+      await page.reload();
+      await expect(page.getByTestId(`fav-${id}`)).toHaveAttribute('aria-pressed', 'false', { timeout: 15_000 });
+    }
+  });
+
+  test('the play bar of a live channel has the same star: it favourites the channel the guide then shows starred', async ({ page }) => {
+    await signIn(page, '&layout=web');
+    await page.goto('/live?mockSpeed=6&layout=web');
+    const row = page.locator('.guide2-ch').nth(4);
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    const id = (await row.getAttribute('data-testid'))!.replace('guide-ch-', '');
+    await expect(page.getByTestId(`fav-${id}`)).toHaveAttribute('aria-pressed', 'false');
+    await page.goto(`/play/${encodeURIComponent(id)}?channel=1&mockSpeed=6&layout=web`);
+    const fav = page.getByTestId('live-fav');
+    await expect(fav).toBeAttached({ timeout: 15_000 });
+    await expect(fav).toHaveAttribute('aria-label', /^Add .* to favorites$/);
+    await fav.evaluate((e) => (e as HTMLElement).click());
+    await expect(fav).toHaveAttribute('aria-label', /^Remove .* from favorites$/);
+    await expect(fav).toHaveClass(/\bon\b/);
+    await page.waitForTimeout(800);
+    await page.goto('/live?mockSpeed=6&layout=web');
+    await expect(page.getByTestId(`fav-${id}`)).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
+    // and from the bar again, off
+    await page.goto(`/play/${encodeURIComponent(id)}?channel=1&mockSpeed=6&layout=web`);
+    await expect(page.getByTestId('live-fav')).toHaveAttribute('aria-label', /^Remove .* from favorites$/, { timeout: 15_000 });
+    await page.getByTestId('live-fav').evaluate((e) => (e as HTMLElement).click());
+    await expect(page.getByTestId('live-fav')).toHaveAttribute('aria-label', /^Add .* to favorites$/);
+    await page.waitForTimeout(800);
+    await page.goto('/live?mockSpeed=6&layout=web');
+    await expect(page.getByTestId(`fav-${id}`)).toHaveAttribute('aria-pressed', 'false', { timeout: 15_000 });
   });
 });

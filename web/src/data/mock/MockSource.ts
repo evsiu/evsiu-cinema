@@ -956,7 +956,7 @@ export class MockSource implements CinemaSource {
     const i = programIndexAt(ch.programs, Date.now());
     const now = i >= 0 ? ch.programs[i] : undefined;
     const rec = now ? this.dvr.recordings(buildGuide(Date.now()), Date.now()).recordings.find((r) => r.programId === now.id) : undefined;
-    return { channelId: ch.id, number: ch.number, name: ch.name, now, next: i >= 0 ? ch.programs[i + 1] : undefined, startOverId: rec?.id };
+    return { channelId: ch.id, number: ch.number, name: ch.name, ...(ch.favorite ? { favorite: true } : {}), now, next: i >= 0 ? ch.programs[i + 1] : undefined, startOverId: rec?.id };
   }
 
   // ---------- my list, ratings ----------

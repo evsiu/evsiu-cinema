@@ -224,6 +224,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private lateinit var titleBlock: View
     private lateinit var goLive: Button
     private lateinit var btnChUp: ImageButton
+    private lateinit var btnFav: ImageButton
     private lateinit var btnChDown: ImageButton
     private lateinit var btnChapters: View
     private lateinit var btnParty: View
@@ -313,6 +314,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private var recordTimerId: String? = null
     private var recordProgramId: String? = null
     private var recordBusyUntil = 0L
+    private var favorite = false
+    private var favBusyUntil = 0L
     private var guideRefresh = GuideRefresh()
     private var logoLoader: LogoLoader? = null
     private var shownLogo: Bitmap? = null
@@ -503,6 +506,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         recording = live?.now?.timerId != null
         recordTimerId = live?.now?.timerId
         recordBusyUntil = 0L
+        favorite = live?.favorite == true
+        favBusyUntil = 0L
         guideRefresh = GuideRefresh()
         guideRefresh.start(SystemClock.elapsedRealtime())
     }
@@ -533,6 +538,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         titleBlock = findViewById(R.id.titleblock)
         goLive = findViewById(R.id.golive)
         btnChUp = findViewById(R.id.btn_chup)
+        btnFav = findViewById(R.id.btn_fav)
         btnChDown = findViewById(R.id.btn_chdown)
         btnChapters = findViewById(R.id.btn_chapters)
         btnParty = findViewById(R.id.btn_party)
@@ -590,6 +596,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         btnNext.setOnClickListener { advanceToNext(auto = false) }
         btnPrev.setOnClickListener { goPrevious() }
         btnChUp.setOnClickListener { zapPress(-1) }
+        btnFav.setOnClickListener { toggleFavorite() }
         btnChDown.setOnClickListener { zapPress(1) }
         btnChapters.setOnClickListener { showChaptersPanel() }
         btnParty.setOnClickListener { showReactions() }
@@ -640,6 +647,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         btnSubs.visibility = if (live != null) View.GONE else View.VISIBLE // live: shown once the channel carries captions (onTracksChanged)
         btnStartOver.visibility = View.GONE
         btnRecord.visibility = View.GONE
+        btnFav.visibility = if (live?.ctl == true) View.VISIBLE else View.GONE
+        showFavorite()
         updateSubsButton()
         btnChUp.visibility = if (zap != null) View.VISIBLE else View.GONE
         btnChDown.visibility = if (zap != null) View.VISIBLE else View.GONE
@@ -1481,6 +1490,14 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 updateSessionMetadata()
                 updateLiveBar(SystemClock.elapsedRealtime())
             }
+            is LiveUpdate.FavoriteResult -> {
+                if (u.channelId != live.channelId) return
+                favBusyUntil = 0L
+                if (u.ok) favorite = u.favorite
+                showFavorite()
+                val msg = u.message ?: if (u.ok) null else getString(R.string.favorite_failed)
+                if (msg != null) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
             is LiveUpdate.RecordResult -> {
                 recordBusyUntil = 0L
                 if (u.ok) {
@@ -1492,6 +1509,25 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 if (msg != null) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    /** the round star: filled gold = a favourite; the label says what pressing does */
+    private fun showFavorite() {
+        btnFav.setImageResource(if (favorite) R.drawable.ic_star else R.drawable.ic_star_outline)
+        btnFav.contentDescription = getString(if (favorite) R.string.favorite_remove else R.string.favorite_add)
+        btnFav.alpha = if (SystemClock.elapsedRealtime() < favBusyUntil) 0.5f else 1f
+    }
+
+    /** star / unstar the channel on screen through the web app (it holds the sign-in); the star flips at once and the answer confirms it */
+    private fun toggleFavorite() {
+        val live = spec.live ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!live.ctl || now < favBusyUntil) return
+        favBusyUntil = now + 8_000L
+        val on = !favorite
+        favorite = on
+        showFavorite()
+        emit(PlayerEvents.FAVORITE, linkedMapOf("channelId" to live.channelId, "name" to live.name, "on" to on))
     }
 
     private fun toggleRecord() {

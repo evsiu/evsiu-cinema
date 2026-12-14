@@ -14,7 +14,8 @@ import type { NativeParty, NativePartyEvent } from '../party/native';
 import type { MediaCaps } from '../../../shared/quality/caps';
 import type { AdInfo, CinemaSource, LiveChannel, PlaybackSession, Settings, Track } from '../../../shared/types';
 import { liveAdsActive, liveNativeBlock } from './liveGate';
-import { guideSnapshot, logoUrl, nativeProgram, recordToggle } from './liveCtl';
+import { favoriteToggle, guideSnapshot, logoUrl, nativeProgram, recordToggle } from './liveCtl';
+import { forgetLineup } from '../player/lineup';
 import { isSportsLive } from '../../../shared/sports-ads';
 import { crumb, sendClientLog } from '../app/crumbs';
 import { nativeNextAhead } from './nextAhead';
@@ -49,7 +50,7 @@ interface EvsiuNative {
 }
 
 interface NativeEvent {
-  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap' | 'startover' | 'record' | 'guide' | 'party';
+  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap' | 'startover' | 'record' | 'guide' | 'favorite' | 'party';
   /** on `party` ("party:1"): what the viewer did or how playback goes (party/native.ts) */
   act?: NativePartyEvent['act'];
   playing?: boolean;
@@ -69,7 +70,7 @@ interface NativeEvent {
   channelId?: string;
   /** on `startover` (live): the recording of the programme on air; play it from the beginning */
   startOverId?: string;
-  /** on `record` (live): the airing, whether to start (`on`) or stop recording, and the timer when known */
+  /** on `record` (live): the airing, whether to start (`on`) or stop recording, and the timer when known; on `favorite`: star (`on`) or unstar `channelId` */
   programId?: string;
   title?: string;
   on?: boolean;
@@ -103,6 +104,8 @@ export interface NativeHandoffOpts {
   ads?: AdInfo[];
   /** native playback failed past its own retries: carry on at `pos` with a fresh session (handed back to the native player) or in the web player */
   onFault?: (f: { pos: number; reason: string; recover: 'resession' | 'remux' | 'web'; audioIndex?: number }) => void;
+  /** live: the native bar changed something the pages show (a favourite): they must not keep the cached state */
+  onLiveChange?: () => void;
 }
 
 /** consecutive autoplayed episodes, for "Still watching?" (the web player keeps its own count for its own plays) */
@@ -371,7 +374,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
           // a game is linked or the programme is sports: the app draws the broadcast-style ad parts (icon, lower-third, banner) over the ads
           sports: isSportsLive(s.live),
           // only for apps that answer them (livectl:1): an older app ignores unknown fields anyway, but then it has nothing to ask with
-          ...(hasNativeLiveCtl() ? { ctl: true, logoUrl: logoUrl(s.live.logo, abs), startOverId: s.live.startOverId } : {}),
+          ...(hasNativeLiveCtl() ? { ctl: true, logoUrl: logoUrl(s.live.logo, abs), startOverId: s.live.startOverId, favorite: !!s.live.favorite } : {}),
         }
       : undefined,
     ads,
@@ -509,6 +512,20 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         if (e.programId) {
           const programId = e.programId;
           void recordToggle(source, { programId, title: e.title ?? 'this programme', on: !!e.on, timerId: e.timerId }).then((r) => answer({ type: 'record', programId, ...r }));
+        }
+        break;
+      case 'favorite':
+        // live (ctl): the native bar's round star; the answer flips it there and shows the message
+        if (e.channelId) {
+          const channelId = e.channelId;
+          const name = s.live?.channelId === channelId ? s.live.name : (e.title ?? 'This channel');
+          void favoriteToggle(source, { channelId, name, on: !!e.on }).then((r) => {
+            if (r.ok) {
+              forgetLineup();
+              opts?.onLiveChange?.();
+            }
+            answer({ type: 'favorite', channelId, ...r });
+          });
         }
         break;
       case 'closed':

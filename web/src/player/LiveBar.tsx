@@ -5,26 +5,15 @@ import { useNavigate } from 'react-router-dom';
 import type { LiveChannel, LiveInfo } from '../../../shared/types';
 import { aheadSchedule, neighbourNames } from '../../../shared/live/warm';
 import { useApp } from '../app/context';
+import { useChannelFav } from '../components/useChannelFav';
 import { Icon } from '../components/Icon';
 import { Art } from '../components/ui';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { fmtDate } from '../../../shared/date-format';
 import { orderByHealth } from '../../../shared/channel-health';
+import { liveLineup } from './lineup';
 
-let lineup: { at: number; p: Promise<LiveChannel[]> } | null = null;
-/** the channel list for zapping (refreshed every 5 min) */
-export function liveLineup(load: () => Promise<LiveChannel[]>): Promise<LiveChannel[]> {
-  // a failed guide isn't cached for 5 minutes as "no channels": the next zap asks again
-  if (!lineup || Date.now() - lineup.at > 5 * 60_000)
-    lineup = {
-      at: Date.now(),
-      p: load().catch(() => {
-        lineup = null;
-        return [];
-      }),
-    };
-  return lineup.p;
-}
+export { forgetLineup, liveLineup } from './lineup';
 
 const hhmm = (iso?: string) => (iso ? fmtDate(iso, { hour: 'numeric', minute: '2-digit' }) : '');
 
@@ -41,6 +30,8 @@ export function LiveBar({ live, onZap, inline = false }: { live: LiveInfo; onZap
   const [timerId, setTimerId] = useState<string | undefined>(live.now?.timerId);
   const [busy, setBusy] = useState(false);
   const p = live.now;
+  // the channel's star, here too: favourite (or un-favourite) the channel you are watching (14 Dec 2026, Edison)
+  const fav = useChannelFav(live.channelId, live.name, live.favorite);
   return (
     <div className={inline ? 'live-bar live-inline' : 'live-bar glass glass-dark'} data-testid="live-bar">
       <div className="live-chan">
@@ -75,6 +66,15 @@ export function LiveBar({ live, onZap, inline = false }: { live: LiveInfo; onZap
         </Focusable>
         <Focusable className="vp-btn" label="Channel down" onEnter={() => onZap(1)} testId="live-chdown">
           <Icon name="chevronDown" size={18} />
+        </Focusable>
+        <Focusable
+          focusKey="LIVE-FAV"
+          className={`vp-btn live-fav${fav.on ? ' on' : ''}`}
+          label={fav.on ? `Remove ${live.name || 'this channel'} from favorites` : `Add ${live.name || 'this channel'} to favorites`}
+          onEnter={fav.toggle}
+          testId="live-fav"
+        >
+          <span className="live-fav-star" aria-hidden="true">{fav.on ? '★' : '☆'}</span>
         </Focusable>
         {live.startOverId && (
           <Focusable className="btn btn-pill" onEnter={() => nav(`/play/${encodeURIComponent(live.startOverId!)}?restart=1`, { replace: true })} testId="live-startover">

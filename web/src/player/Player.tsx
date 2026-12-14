@@ -112,7 +112,9 @@ export default function PlayerPage() {
     if (!flow) autoplayStreak = 0;
   }, [id, episodeId, flow]);
   const extra = qs.get('extra') ?? (qs.get('event') ? 'event' : qs.get('channel') ? 'live' : undefined);
-  const { source, settings, setSettings, toast } = useApp();
+  const { source, settings, setSettings, toast, bump } = useApp();
+  const bumpRef = useRef(bump);
+  bumpRef.current = bump;
   const outerSettings = useRef(settings);
   outerSettings.current = settings;
   const nav = dock ? dock.nav : rnav;
@@ -188,6 +190,7 @@ export default function PlayerPage() {
         return startSubtitleTrack(x.subtitleTracks, subtitleLangFor(effectivePrefs(st, x.titleId), st, spoken, x.originalLanguage), spoken);
       },
       onFault: (f) => nativeFault.current?.(f),
+      onLiveChange: () => bumpRef.current(),
     };
     nativeOpts.current = opts;
     // a live channel: the native player takes it when the app advertises live:1 and the channel needs neither your ads (unless the app
