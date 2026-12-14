@@ -196,7 +196,7 @@ export function mockStandings(leagueId: string): Standings {
     const recs = ts.map((t) => {
       const g = played + (l.sport === 'basketball' || l.sport === 'hockey' ? Math.floor(r() * 2) : 0);
       const skill = 0.18 + r() * 0.64;
-      const tie = l.sport === 'soccer' ? Math.floor(r() * 5) : l.sport === 'football' && r() < 0.15 ? 1 : 0;
+      const tie = l.sport === 'soccer' ? Math.floor(r() * 5) : l.id === 'nfl' && r() < 0.15 ? 1 : 0; // (college football has had no ties since 1996)
       const otl = l.sport === 'hockey' ? Math.floor(r() * 5) : 0;
       const w = Math.max(0, Math.min(g - tie - otl, Math.round((g - tie - otl) * skill + (r() - 0.5) * 2)));
       const lo = g - tie - otl - w;
