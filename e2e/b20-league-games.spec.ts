@@ -2,7 +2,7 @@
 // they start (past, recorded ones marked, above; live and next below), opening on "now" with the games before it in sight above. With the
 // remote, Down from the tabs lands on "now" and every press rests a row on the list's line. A press opens a row a little: watch it on each of
 // our channels carrying it, record it (or stop / cancel), its recording or replay, its game page. The day strip, Watch rail, cards, standings,
-// channels and Customize are hidden; Leaders is a view of Standings. v1 keeps its tabs. (pages/leagueGames.tsx, shared/sports-games.ts)
+// channels and Customize are hidden; the Stats tab holds the standings and the stat leaders together. v1 keeps its tabs. (pages/leagueGames.tsx, shared/sports-games.ts)
 // The clock is pinned to the gate's evening (a game is on in every league): the same list whatever time the suite runs.
 import { expect, test, type Page } from '@playwright/test';
 import { go, pinSportsClock, signIn, VPS } from './support/sportsLayout';
@@ -268,11 +268,51 @@ test('Scores hidden: an open finished game offers its score, for that game only'
   expect(await page.$$eval('.gl-score', (els) => els.filter((e) => e.textContent).length)).toBe(1);
 });
 
-test('Standings takes in the stat leaders (one tab, a Leaders view)', async ({ page }) => {
-  await openGames(page);
-  expect(await page.$$eval('[data-testid^="league-tab-"]', (els) => els.map((e) => e.textContent))).toEqual(['Games', 'Standings', 'News']);
+test('Stats: the standings and the stat leaders on one tab, side by side when there is room', async ({ page }) => {
+  await openGames(page, 'nfl');
+  expect(await page.$$eval('[data-testid^="league-tab-"]', (els) => els.map((e) => e.textContent))).toEqual(['Games', 'Stats', 'News']);
   await page.getByTestId('league-tab-standings').click();
-  await expect(page.getByTestId('stview-table')).toHaveText('Standings');
-  await page.getByTestId('stview-leaders').click();
-  await expect(page.getByTestId('leaders')).toBeVisible();
+  const standings = page.getByTestId('stats-standings');
+  const leaders = page.getByTestId('stats-leaders');
+  await expect(standings.locator('.st-row').first()).toBeVisible();
+  await expect(leaders.getByTestId('leaders')).toBeVisible();
+  await expect(leaders.locator('.stx-card')).not.toHaveCount(0);
+  // the leaders to the right of the table, their tops level
+  const [s, l] = [(await standings.boundingBox())!, (await leaders.boundingBox())!];
+  expect(l.x).toBeGreaterThan(s.x + s.width - 1);
+  expect(Math.abs(l.y - s.y)).toBeLessThan(4);
+  // one switch, beside the heading: the table or the playoff picture (no Standings / Leaders switch now)
+  expect(await page.$$eval('[data-testid^="strep-"]', (els) => els.map((e) => e.textContent))).toEqual(['Table', 'Playoff picture']);
+  await expect(page.locator('[data-testid^="stview-"]')).toHaveCount(0);
+  // the chosen one reads: dark ink on a light pill, in Chrome's full glass too
+  await page.evaluate(() => { const h = document.documentElement; h.classList.remove('glass-lite'); h.dataset.glass = 'full'; h.dataset.fx = 'full'; });
+  const ink = () => page.getByTestId('strep-table').evaluate((e) => {
+    const c = getComputedStyle(e);
+    const lum = (rgb: string) => { const [r, g, b] = rgb.match(/[\d.]+/g)!.map(Number); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
+    const bg = c.backgroundImage.match(/rgba?\([^)]+\)/)?.[0] ?? c.backgroundColor;
+    return { text: lum(c.color), pill: lum(bg) };
+  });
+  const on = await ink();
+  expect(on.pill - on.text).toBeGreaterThan(120);
+  await page.getByTestId('strep-picture').click();
+  await expect(page.getByTestId('playoff-picture')).toBeVisible();
+  await expect(leaders.getByTestId('leaders')).toBeVisible();
+  // a leader opens the player
+  await leaders.locator('.stx-lr').first().click();
+  await expect(page).toHaveURL(/\/sports\/player\/nfl\//);
+});
+
+test('Stats with the remote: Down from the tabs reaches the switch, then the table; Right crosses to the leaders', async ({ page }) => {
+  await openGames(page, 'nfl', VPS[0]!);
+  await page.evaluate(() => (window as unknown as { __evsiuNav: { setFocus: (k: string) => void } }).__evsiuNav.setFocus('LG-tab-standings'));
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('stats-leaders')).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => fk(page)).toBe('LG-strep-table');
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => fk(page)).toBe('ST-0');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => fk(page)).toMatch(/^LGS-\d+-\d$/);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => fk(page)).toMatch(/^ST-\d+$/);
 });

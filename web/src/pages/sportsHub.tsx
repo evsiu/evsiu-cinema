@@ -264,14 +264,23 @@ export function Detail({ g, league, hide, favs, toggle, onClose }: { g: SportGam
 
 const teamHref = (league: League, r: StandingRow) => `/sports/team/${encodeURIComponent(league.id)}/${encodeURIComponent(r.teamId ?? '')}`;
 
-/** the table: sticky column heads, a relative bar under each team, qualification bands from ESPN, streak and last-ten chips */
-export function StandingsView({ data, league, favs, toggle }: { data: Standings; league: League; favs: Set<string>; toggle: (s: SportSide) => void }) {
+/** the NFL / NBA tables carry playoff seeds: the Playoff picture can be drawn */
+export const hasPlayoffPicture = (data: Standings | undefined, league: League): boolean => (league.id === 'nfl' || league.id === 'nba') && !!data?.groups.some((g) => g.rows.some((r) => r.seed !== undefined));
+
+/**
+ * the table: sticky column heads, a relative bar under each team, qualification bands from ESPN, streak and last-ten chips.
+ * `pick` (Sports v2's Stats tab): the page chooses table or playoff picture (one switch for the section), and the table is plain: no bars
+ * under the names, no hint line
+ */
+export function StandingsView({ data, league, favs, toggle, pick }: { data: Standings; league: League; favs: Set<string>; toggle: (s: SportSide) => void; pick?: 'table' | 'picture' }) {
   const nav = useNavigate();
   const isFav = (r: StandingRow) => favs.has(teamKey(league.id, r.teamId) ?? '-');
   const def = useMemo(() => defaultGroup(data.groups, isFav), [data, favs]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState<number | null>(null);
-  const [view, setView] = useState<'table' | 'picture'>('table');
-  const seeded = (league.id === 'nfl' || league.id === 'nba') && data.groups.some((g) => g.rows.some((r) => r.seed !== undefined));
+  const [own, setView] = useState<'table' | 'picture'>('table');
+  const seeded = hasPlayoffPicture(data, league);
+  const view = pick ?? own;
+  const plain = pick !== undefined;
   const cur = sel !== null && sel < data.groups.length ? sel : def;
   if (!data.groups.length) return <p className="empty">No table for this league right now.</p>;
   const shown = cur < 0 ? data.groups : [data.groups[cur]!];
@@ -285,8 +294,8 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
   const tplm = lens.map((l) => `${Math.max(2.1, l * 0.62 + 0.4).toFixed(1)}rem`).join(' ');
   let n = 0;
   return (
-    <div className="st-wrap" data-testid="standings">
-      {seeded && (
+    <div className={`st-wrap${plain ? ' st-v2' : ''}`} data-testid="standings">
+      {seeded && !plain && (
         <FocusSection focusKey="ST-view" className="st-groups" row>
           <Focusable className={`chip sm${view === 'table' ? ' on' : ''}`} selected={view === 'table'} onEnter={() => fadeSwap(() => setView('table'))} testId="st-pic-table">Table</Focusable>
           <Focusable className={`chip sm${view === 'picture' ? ' on' : ''}`} selected={view === 'picture'} onEnter={() => fadeSwap(() => setView('picture'))} testId="st-pic-picture">Playoff picture</Focusable>
@@ -304,7 +313,7 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
       )}
       {(!seeded || view === 'table') && <div className={`st-cols${shown.length > 1 ? ' multi' : data.columns.length <= 4 ? ' few' : ''}`} style={{ ['--tpl' as string]: tpl, ['--tplm' as string]: tplm }}>
         {shown.map((g) => {
-          const fills = bk ? barFills(g.rows, bk) : undefined;
+          const fills = bk && !plain ? barFills(g.rows, bk) : undefined;
           const legend = noteLegend(g.rows);
           return (
             <section key={g.name} className="st-group">
@@ -360,7 +369,7 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
           );
         })}
       </div>}
-      <p className="muted st-hint">{rankingKind(league) ? 'Select a player to open their page.' : `Select a team to open it${league.kind === 'match' ? '' : ' or follow it'}. Bars show each team against the others in its table.`}</p>
+      {!plain && <p className="muted st-hint">{rankingKind(league) ? 'Select a player to open their page.' : `Select a team to open it${league.kind === 'match' ? '' : ' or follow it'}. Bars show each team against the others in its table.`}</p>}
     </div>
   );
 }
