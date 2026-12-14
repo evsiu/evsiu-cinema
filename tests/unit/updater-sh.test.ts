@@ -50,6 +50,8 @@ case "$1" in
     shift
     case "$*" in
       *"config --services"*) printf 'app\\nupdater\\n'; exit 0 ;;
+      *"ps -q"*) echo c0ffee; exit 0 ;;
+      *"ps -a"*) cat "$F/ps" 2>/dev/null || echo 'app running healthy'; exit 0 ;;
       *"build"*) exit "$(cat "$F/build" 2>/dev/null || echo 0)" ;;
       *"setup apply"*) cat "$F/apply-out" 2>/dev/null; exit "$(cat "$F/apply" 2>/dev/null || echo 0)" ;;
       *) exit 0 ;;
@@ -214,6 +216,36 @@ describe('updater.sh: storage plan saved on Settings › Setup', () => {
     expect(calls()).toMatch(/compose restart altmount/);
     expect(calls()).toMatch(/compose up -d rclone app/);
     expect(JSON.parse(readFileSync(join(box.status, 'storage-result.json'), 'utf8'))).toMatchObject({ ok: true, detail: 'In use now' });
+  });
+});
+
+describe('updater.sh: after an update, the release\'s own updater connects the services once', () => {
+  // the update itself ran in the previous updater, which skipped what it didn't know (Bazarr until 0.18.5)
+  it('runs setup with its own list (Bazarr included), brings the app in line, then never again for that version', async () => {
+    await run('finish');
+    expect(calls()).toMatch(/setup apply --skip qbittorrent,cleanuparr,maintainerr/);
+    expect(calls()).not.toMatch(/--skip [^ ]*bazarr/);
+    expect(calls()).toMatch(/compose up -d app/);
+    expect(readFileSync(join(box.status, 'setup-done'), 'utf8').trim()).toBe('v1.0.0');
+    writeFileSync(join(box.fake, 'calls'), '');
+    await run('finish');
+    expect(calls()).not.toMatch(/setup apply/);
+  });
+  it('waits while someone is watching, or while a service is still starting', async () => {
+    fake('logs', 'GET /api/stream/abc/seg-1.mp4 200\n');
+    await run('finish');
+    expect(calls()).not.toMatch(/setup apply/);
+    fake('logs', '');
+    fake('ps', 'app running healthy\nbazarr running starting\n');
+    await run('finish');
+    expect(calls()).not.toMatch(/setup apply/);
+    expect(existsSync(join(box.status, 'setup-done'))).toBe(false);
+  });
+  it('a step that keeps failing is tried a few times, then left to Settings', async () => {
+    fake('apply', '1');
+    for (let i = 0; i < 8; i++) await run('finish');
+    expect(calls().match(/setup apply/g)).toHaveLength(6);
+    expect(existsSync(join(box.status, 'setup-done'))).toBe(false);
   });
 });
 
@@ -392,6 +424,10 @@ describe.skipIf(!hasWget)('updater.sh: the automatic run', () => {
     expect(head()).toBe('v1.0.0');
   });
 
+  it('a finished update marks its services connected, so the new updater has nothing left to do', async () => {
+    expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/now on v1\.1\.0/);
+    expect(readFileSync(join(box.status, 'setup-done'), 'utf8').trim()).toBe('v1.1.0');
+  });
   it('"Update now" installs even while the switch is off', async () => {
     writeFileSync(join(box.status, 'auto'), 'off\n');
     expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/now on v1\.1\.0/);
