@@ -108,7 +108,7 @@ import type { MediaCaps } from '../../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
 import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
-import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, markDeadChannels, markVpnChannels } from '../../../shared/channel-health';
+import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, hideUnplayable, markDeadChannels, markVpnChannels } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
 import { TranscodeKeepAlive } from '../playback/keepalive';
 
@@ -683,6 +683,11 @@ export class LiveCatalog {
   readonly channelHealth = new ChannelHealth();
   /** per guide (each length is its own array: Live asks 6 h then 24 h, the keep-warm 36 h): one slot made them evict each other, so every ask rebuilt */
   private deadGuide = new WeakMap<LiveChannel[], { version: string; out: LiveChannel[] }>();
+  private deadGuideHevc = new WeakMap<LiveChannel[], { version: string; out: LiveChannel[] }>();
+  /** which channels this device can play (IptvOrg: HEVC-only ones only on the TV app); set by app.ts */
+  livePlayable?: { hevcOnly(name: string): boolean; readonly version: number };
+  /** the HEVC stream of a channel with no H.264 one, for the TV app (IptvOrg.hevcUrlFor) */
+  liveHevc?: (name: string) => string | undefined;
   /** the channel check's verdicts (server/src/live/channelcheck.ts): channels hidden because they never show a picture */
   liveHidden?: { isHidden(name: string): boolean; count(): number; version: number };
   private readonly episodeGetOnce = new Coalescer<StatusResponse>(3_000);
@@ -2335,7 +2340,7 @@ export class LiveCatalog {
   }
 
   /** the guide; Jellyfin's Live TV failing is a 502 "Live TV unavailable", not an empty list ("no channels") */
-  async live(s: Session, hours = 24): Promise<LiveChannel[]> {
+  async live(s: Session, hours = 24, playsHevc = false): Promise<LiveChannel[]> {
     try {
       const g = await this.liveTv.guide({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, hours);
       // channels that are off air carry `dead` (the guide greys them); the channel check's hidden ones (blank or dead on every recent check) are
@@ -2343,12 +2348,14 @@ export class LiveCatalog {
       const hid = this.liveHidden;
       const dead = this.channelHealth.dead();
       const vpn = this.liveVpn;
-      if (!dead.size && !hid?.count() && !vpn) return g;
-      const version = `${this.channelHealth.version}:${hid?.version ?? 0}:${vpn?.version ?? 0}:${vpn?.up() ? 1 : 0}`;
-      const memo = this.deadGuide.get(g);
+      const pl = this.livePlayable;
+      if (!dead.size && !hid?.count() && !vpn && !pl) return g;
+      const version = `${this.channelHealth.version}:${hid?.version ?? 0}:${vpn?.version ?? 0}:${vpn?.up() ? 1 : 0}:${pl?.version ?? 0}`;
+      const memos = playsHevc ? this.deadGuideHevc : this.deadGuide;
+      const memo = memos.get(g);
       if (memo && memo.version === version) return memo.out;
-      const out = markVpnChannels(hideCheckedChannels(markDeadChannels(g, this.channelHealth), hid), vpn);
-      this.deadGuide.set(g, { version, out });
+      const out = hideUnplayable(markVpnChannels(hideCheckedChannels(markDeadChannels(g, this.channelHealth), hid), vpn), pl, playsHevc);
+      memos.set(g, { version, out });
       return out;
     } catch (e) {
       const status = (e as { response?: { status?: number } }).response?.status;
@@ -3646,7 +3653,11 @@ export class LiveCatalog {
       ? await this.liveUhd?.(chName, 900).catch(() => undefined)
       : undefined;
     if (uhd) liveUp = uhd;
-    else if (liveUp) liveUp = (await this.liveAvc?.(chName, 900).catch(() => undefined)) ?? undefined;
+    else if (liveUp) {
+      const avc = (await this.liveAvc?.(chName, 900).catch(() => undefined)) ?? undefined;
+      // no H.264 stream at all: the TV app (Media3 decodes HEVC in MPEG-TS) plays the HEVC one directly; elsewhere Jellyfin transcodes
+      liveUp = avc ?? (o.nativeTv && caps.video.hevc && !o.preview ? this.liveHevc?.(chName) : undefined);
+    }
     const askInfo = (start: number, noDirectPlay = false) =>
       this.jf.playbackInfo(s.token, s.userId, itemId!, {
         noDirectPlay, live: isLive, startSec: start, audioIndex, subtitleIndex: o.subtitleIndex ?? -1, caps, maxBitrate: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? Math.round(maxBitrateMbps * 1e6) : undefined, mediaSourceId: chosenSourceId,
@@ -3953,7 +3964,7 @@ export class LiveCatalog {
       headCached: !!head,
       audioChoice: compAsk ? { index: COMPANION_BASE + comps.indexOf(compAsk), reason: 'picked (second copy)', mode: 'decode' } : audioChoice ? { index: audioChoice.index, reason: audioChoice.reason, mode: audioChoice.mode } : undefined,
       ...(original ? { originalLanguage: original } : {}),
-      ...(isLive ? { ephemeral: true, live: await liveP, ...(liveUp && this.liveStartSafe?.(chName) ? { liveSafeStart: true } : {}), ...(liveUp && remoteCap && Number.isFinite(remoteCap) ? { liveLinkCapMbps: remoteCap } : {}) } : {}),
+      ...(isLive ? { ephemeral: true, live: await liveInfoSoon(liveP, { channelId: `jf-${item.Id}`, number: item.ChannelNumber ?? '', name: chName || item.Name || '' }), ...(liveUp && this.liveStartSafe?.(chName) ? { liveSafeStart: true } : {}), ...(liveUp && remoteCap && Number.isFinite(remoteCap) ? { liveLinkCapMbps: remoteCap } : {}) } : {}),
     };
   }
 
@@ -5382,4 +5393,19 @@ export async function readSeerrStates(seerr: Pick<SeerrClient, 'media' | 'reques
     if (k) m.set(k, { ...(m.get(k) ?? { tmdbId: b.tmdbId, mediaType: b.mediaType }), status: 6 });
   }
   return m;
+}
+
+/**
+ * The channel's now / next for the play answer, without making the picture wait for it: the guide behind it is one programme query for every
+ * channel (~10 s and 16 MB in Jellyfin when a new half-hour window starts), and a play used to wait for all of it (14 Dec 2026: 8 of ~350 plays
+ * took 9-11 s). After LIVE_INFO_WAIT_MS the play answers with the channel alone; the query goes on and the next play has it. A failed guide
+ * also answers with the channel, never with nothing (the player tells live from on-demand by this field).
+ */
+export async function liveInfoSoon(p: Promise<LiveInfo | undefined> | undefined, base: LiveInfo, waitMs = Number(process.env.LIVE_INFO_WAIT_MS ?? 700)): Promise<LiveInfo> {
+  if (!p) return base;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((ok) => { timer = setTimeout(() => ok(undefined), waitMs); });
+  const got = await Promise.race([p.catch(() => undefined), late]);
+  if (timer) clearTimeout(timer);
+  return got ?? base;
 }

@@ -579,8 +579,10 @@ export class IptvOrg {
     // fetch the same playlist a moment later (one origin round trip, 150-1500 ms on a first tune-in)
     const m = await this.fetchMaster(url);
     const hevc = m ? hevcOfMaster(m.text, m.url) : false;
+    if (hit?.hevc !== hevc) this.playVersion++;
     this.hevcSeen.set(url, { hevc, at: Date.now(), top: m ? topHeightOfMaster(m.text, m.url) : 0 });
-    if (this.hevcSeen.size > 3000) this.hevcSeen.delete(this.hevcSeen.keys().next().value as string);
+    // (every stream of a 2,000+ channel lineup with its alternatives: the hevcOnly() mark below needs them all)
+    if (this.hevcSeen.size > 10_000) this.hevcSeen.delete(this.hevcSeen.keys().next().value as string);
     this.hevcDirty = true;
     return hevc;
   }
@@ -658,6 +660,24 @@ export class IptvOrg {
       if (hevc && (this.hevcSeen.get(u)?.top ?? 0) >= 2160) return u;
     }
     return undefined;
+  }
+  /** bumped whenever what hevcOnly() answers may have changed (a codec check flipped, a new lineup): callers cache against it */
+  playVersion = 0;
+  /**
+   * every stream of this channel is HEVC-only (a codec check saw it; the answer is kept however old, a channel's codec rarely changes). No
+   * browser shows a picture for HEVC in MPEG-TS HLS, so such a channel cannot play on the web app (it used to fall to a Jellyfin transcode
+   * that failed: "This channel is unavailable right now", 14 Dec 2026: Samsung TV Plus channels such as The Try Guys and Mark Rober TV);
+   * the Fire TV / Android TV app plays it (hevcUrlFor)
+   */
+  hevcOnly(name: string): boolean {
+    const u = this.urlFor(name);
+    return !!u && [u, ...this.altsFor(name)].every((x) => this.hevcSeen.get(x)?.hevc === true);
+  }
+  /** the channel's HEVC stream for a player that decodes HEVC in MPEG-TS (the TV app), when it has no H.264 one: the first that didn't fail lately */
+  hevcUrlFor(name: string): string | undefined {
+    const u = this.urlFor(name);
+    const all = [u, ...this.altsFor(name)].filter((x): x is string => !!x);
+    return all.find((x) => this.hevcSeen.get(x)?.hevc === true && !this.history.failedRecently(x)) ?? all.find((x) => this.hevcSeen.get(x)?.hevc === true);
   }
   markBad(name: string, ms = 5 * 60_000): void { this.bad.set(this.keyOf(name), Date.now() + ms); }
   private urls?: { src: string; map: Map<string, string>; alias: Map<string, string | null> };
@@ -927,6 +947,7 @@ export class IptvOrg {
       );
       if (live.length === 0 && this.m3u) throw new Error('no stream answered; keeping the previous playlist');
       this.altMap = new Map(live.filter((e) => e.alts?.length).map((e) => [e.name.trim().toLowerCase(), e.alts!]));
+      this.playVersion++;
       this.m3u = buildM3u(live.map((e) => ({ ...e, logo: e.logo ? this.proxyLogo(e.logo, e.logoAlt) : undefined })));
       mkdirSync(this.dir, { recursive: true });
       writeFileSync(join(this.dir, 'playlist.m3u'), this.m3u);
@@ -944,13 +965,13 @@ export class IptvOrg {
   }
   start(after?: () => Promise<void>): void {
     if (!this.cfg.enabled) return;
-    const run = () => void this.refresh().then(() => this.buildGuide()).then(() => after?.()).catch(() => undefined);
+    const run = () => void this.refresh().then(() => this.buildGuide()).then(() => after?.()).then(() => this.checkCodecs()).catch(() => undefined);
     // A sweep probes ~3,600 stream URLs, measures segments of multi-stream channels for up to 8 minutes, downloads tens of MB of
     // guide XML and (through `after`) has Jellyfin re-read the lineup. It used to run 20 s after EVERY restart, i.e. after every
     // deploy, several times a day, competing with playback. Now a restart within refreshHours of the last sweep keeps the saved
     // playlist, guide and alternative streams and only re-checks the Jellyfin registration (which kicks nothing when unchanged).
     const due = Math.max(20_000, this.dueIn());
-    if (due > 20_000) setTimeout(() => void after?.().catch(() => undefined), 20_000).unref();
+    if (due > 20_000) setTimeout(() => void after?.().catch(() => undefined).then(() => new Promise((r) => setTimeout(r, 120_000).unref())).then(() => this.checkCodecs()).catch(() => undefined), 20_000).unref();
     this.first = setTimeout(() => {
       run();
       this.timer = setInterval(run, this.cfg.refreshHours * 3600_000);
@@ -962,6 +983,27 @@ export class IptvOrg {
   }
   private first?: NodeJS.Timeout;
   private learnTimer?: NodeJS.Timeout;
+  private codecRun?: Promise<number>;
+  /**
+   * the codec of every published stream not checked yet (one master playlist each, 2-3 KB, four at a time, through the same egress as
+   * every stream request, so a re-stream waits for the VPN like everything else). hevcOnly() can then leave the HEVC-only channels out
+   * of a browser's list before anyone presses one (14 Dec 2026: only the channels someone had tried were known). Runs after each sweep.
+   */
+  checkCodecs(concurrency = 4): Promise<number> {
+    return (this.codecRun ??= (async () => {
+      const todo = [...new Set(this.channelStreams().flatMap((c) => c.urls))].filter((u) => !this.hevcSeen.has(u));
+      let i = 0;
+      const work = async () => {
+        while (i < todo.length) {
+          const u = todo[i++]!;
+          await this.isHevc(u).catch(() => false);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.max(1, concurrency) }, work));
+      if (todo.length) this.log(`iptv: codecs checked for ${todo.length} streams, ${this.channelStreams().filter((c) => this.hevcOnly(c.name)).length} channels are HEVC-only`);
+      return todo.length;
+    })().finally(() => { this.codecRun = undefined; }));
+  }
   stop(): void { if (this.first) clearTimeout(this.first); if (this.timer) clearInterval(this.timer); if (this.learnTimer) clearInterval(this.learnTimer); this.saveLearned(); }
 
   /** make Jellyfin read the playlist (and the guide): idempotent, by URL */
