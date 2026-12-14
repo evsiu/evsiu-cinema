@@ -140,6 +140,8 @@ export interface FakeOptions {
   localTrailers?: string[];
   /** test hook: Jellyfin's fMP4 HLS picture pieces (/Videos/{id}/hls1/main/{n}.mp4) wait on this before answering 404 (stuck-jump tests) */
   pieceGate?: (n: number) => Promise<unknown> | void;
+  /** test hook: a picture piece request's connection closed; answered = Jellyfin had sent its reply */
+  pieceClosed?: (n: number, answered: boolean) => void;
   /** test hook: a gate every Seerr request waits on (timeouts / slow-Seerr tests) */
   seerrGate?: (path: string) => Promise<unknown> | void;
   /** search coverage tests: extra library items (Movies / Series) next to the built-in fixtures */
@@ -624,6 +626,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   });
   jf.get<{ Params: { id: string; n: string } }>('/Videos/:id/hls1/main/:n', async (req, reply) => {
     const n = Number(/^(-?\d+)\.mp4$/.exec(req.params.n)?.[1] ?? NaN);
+    if (opts.pieceClosed && Number.isFinite(n)) reply.raw.once('close', () => opts.pieceClosed?.(n, reply.raw.writableFinished));
     if (opts.pieceGate && Number.isFinite(n)) await opts.pieceGate(n);
     return reply.code(404).send();
   });
