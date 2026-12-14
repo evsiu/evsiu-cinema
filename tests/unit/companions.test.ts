@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { Companions, rankCandidates, releaseLanguages, wantedLanguages, type CompanionConfig } from '../../server/src/pipeline/companions';
+import { Companions, rankCandidates, releaseLanguages, wantedLanguages, type AudioStreamInfo, type CompanionConfig } from '../../server/src/pipeline/companions';
 
 describe('which releases can give a language', () => {
   it('languages from release names', () => {
@@ -72,7 +72,7 @@ describe('fetching a companion', () => {
         fetchImpl,
         kvAll: () => [...kv].map(([key, value]) => ({ key, value })),
         kvPut: (k: string, v: string) => void kv.set(k, v),
-        probeAudio: async () => [{ stream: 'a:0', lang: 'fre' }, { stream: 'a:1', lang: 'eng' }],
+        probeAudio: async (_f: string): Promise<AudioStreamInfo[]> => [{ stream: 'a:0', lang: 'fre' }, { stream: 'a:1', lang: 'eng' }],
         sync: async (_a: unknown, b: { file: string }) => ({ ok: o.syncOk ? o.syncOk(b.file) : true, k: 1, c: 0.925, maxResidualMs: 1, agree: 7, probes: [], ms: 1 }),
         sleep: async () => {},
       },
@@ -95,6 +95,29 @@ describe('fetching a companion', () => {
     const r = await new Companions(cfg, x.d).run({ ...target, itemId: 'zzzz00000000aaaa' }, 'fr');
     expect(r.status).toBe('failed');
     expect(r.tries).toBe(2);
+  });
+
+  it('a copy whose dub is weaker than the library track is refused (no quality loss); the best track in that language is used', async () => {
+    const x = deps();
+    let synced = 0;
+    x.d.sync = (async () => (synced++, { ok: true, k: 1, c: 0, maxResidualMs: 1, agree: 8, probes: [], ms: 1 })) as typeof x.d.sync;
+    x.d.probeAudio = (async (f: string) =>
+      f === target.file
+        ? [{ stream: 'a:0', lang: 'eng', codec: 'truehd', channels: 8 }, { stream: 'a:1', lang: 'eng', codec: 'eac3', channels: 6 }]
+        : f.includes('-fr-1')
+          ? [{ stream: 'a:0', lang: 'fre', codec: 'aac', channels: 2 }]
+          : [{ stream: 'a:0', lang: 'fre', codec: 'aac', channels: 2 }, { stream: 'a:1', lang: 'fre', codec: 'eac3', channels: 6 }]) as typeof x.d.probeAudio;
+    const r = await new Companions(cfg, x.d).run({ ...target, itemId: 'qqqq00000000bbbb' }, 'fr');
+    expect(r).toMatchObject({ status: 'ready', stream: 'a:1' });
+    expect(synced).toBe(1); // the stereo-AAC-only copy never got to the line-up step
+  });
+
+  it('names: the audio a release claims', async () => {
+    const { nameAudioClass } = await import('../../server/src/pipeline/companions');
+    expect(nameAudioClass('Dune.2021.SPANISH.2160p.UHD.BluRay.TrueHD.Atmos-X')).toBe(3);
+    expect(nameAudioClass('Dune.2021.FRENCH.1080p.WEB-DL.DDP5.1-X')).toBe(2);
+    expect(nameAudioClass('Dune.2021.FRENCH.720p.WEBRip.AAC2.0-X')).toBe(1);
+    expect(nameAudioClass('Dune.2021.FRENCH.BDRip-X')).toBe(2);
   });
 
   it('a language the file already has is never fetched', async () => {
@@ -123,5 +146,30 @@ describe('companion read on the sidecar', () => {
   it('reads the one-language setting and the list', async () => {
     const { wantedLanguages } = await import('../../server/src/pipeline/companions');
     expect(wantedLanguages([JSON.stringify({ extraAudioLang: 'fr' }), JSON.stringify({ extraAudioLang: 'off' }), JSON.stringify({ extraAudioLangs: ['zh-yue', 'fr'] })]).sort()).toEqual(['fr', 'zh-yue']);
+  });
+});
+
+describe('audio stream facts without ffprobe (the app image has ffmpeg only)', () => {
+  it('reads language, codec and channels from ffmpeg -i', async () => {
+    const { parseFfmpegAudio } = await import('../../server/src/pipeline/companions');
+    const e = `Input #0, matroska,webm, from 'x.mkv':
+  Stream #0:0: Video: hevc (Main 10), yuv420p10le(tv, bt2020nc/bt2020/smpte2084), 3840x2160, SAR 1:1 DAR 16:9, 23.98 fps (default)
+  Stream #0:1(eng): Audio: truehd, 48000 Hz, 7.1, s32 (24 bit) (default)
+  Stream #0:2(spa): Audio: eac3, 48000 Hz, 5.1(side), fltp, 640 kb/s
+  Stream #0:3[0x1100](fre): Audio: ac3 (AC-3 / 0x332D4341), 48000 Hz, stereo, fltp, 192 kb/s
+  Stream #0:4(eng): Subtitle: subrip`;
+    expect(parseFfmpegAudio(e)).toEqual([
+      { stream: 'a:0', lang: 'eng', codec: 'truehd', channels: 8 },
+      { stream: 'a:1', lang: 'spa', codec: 'eac3', channels: 6 },
+      { stream: 'a:2', lang: 'fre', codec: 'ac3', channels: 2 },
+    ]);
+  });
+  it('a companion track must be as good as the one it stands in for', async () => {
+    const { goodEnough } = await import('../../server/src/pipeline/companions');
+    expect(goodEnough({ codec: 'eac3', channels: 6 }, { codec: 'truehd', channels: 8 })).toBe(true);
+    expect(goodEnough({ codec: 'aac', channels: 2 }, { codec: 'eac3', channels: 6 })).toBe(false);
+    expect(goodEnough({ codec: 'aac', channels: 6 }, { codec: 'eac3', channels: 6 })).toBe(false);
+    expect(goodEnough({ codec: 'ac3', channels: 6 }, { codec: 'eac3', channels: 6 })).toBe(true);
+    expect(goodEnough({ codec: 'aac', channels: 2 }, { codec: 'aac', channels: 2 })).toBe(true);
   });
 });

@@ -105,14 +105,23 @@ export interface Candidate {
   guid?: string;
 }
 
-/** candidates for `lang`, most likely first: the name says the language (not just MULTi), then smaller first (its audio is all we use) */
+/** audio quality a release NAME claims (same scale as audioClass; 2 when it says nothing: most WEB-DL/BluRay names carry DD5.1 or better) */
+export function nameAudioClass(title: string): number {
+  const t = title.replace(/[._]/g, ' ').toUpperCase();
+  if (/TRUEHD|ATMOS|DTS ?-?HD|DTS ?-?MA|FLAC|LPCM|PCM/.test(t)) return 3;
+  if (/DDP|DD\+|EAC3|E-AC-3|\bDD ?[2-7]|\bAC3|\bDTS/.test(t)) return 2;
+  if (/\bAAC|\bOPUS|\bMP3/.test(t)) return 1;
+  return 2;
+}
+
+/** candidates for `lang`, most likely first: the name says the language (not just MULTi), then the audio the name claims (at least DD5.1), then smaller first (its audio is all we use) */
 export function rankCandidates(results: Candidate[], lang: string): Candidate[] {
   const base = lang.split('-')[0]!;
   return results
     .filter((r) => r.downloadUrl && r.size > 200e6 && !hardsub(r.title))
     .map((r) => ({ r, l: releaseLanguages(r.title) }))
     .filter((x) => x.l.langs.includes(base) || x.l.multi)
-    .sort((a, b) => Number(b.l.langs.includes(base)) - Number(a.l.langs.includes(base)) || a.r.size - b.r.size)
+    .sort((a, b) => Number(b.l.langs.includes(base)) - Number(a.l.langs.includes(base)) || Math.min(nameAudioClass(b.r.title), 2) - Math.min(nameAudioClass(a.r.title), 2) || a.r.size - b.r.size)
     .map((x) => x.r);
 }
 
@@ -135,7 +144,7 @@ export interface CompanionDeps {
   fetchImpl: typeof fetch;
   kvAll: () => { key: string; value: string }[];
   kvPut: (key: string, value: string) => void;
-  probeAudio?: (file: string) => Promise<{ stream: string; lang: string }[]>;
+  probeAudio?: (file: string) => Promise<AudioStreamInfo[]>;
   sync?: (a: { file: string; stream: string; durationSec: number }, b: { file: string; stream: string }) => Promise<SyncResult>;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -214,6 +223,7 @@ export class Companions {
     const rec = (x: Partial<CompanionRecord>): CompanionRecord => ({ itemId: t.itemId, lang, status: 'working', tries, at: (this.d.now ?? Date.now)(), ...x });
     this.save(rec({}));
     const cands = rankCandidates(await this.search(t), lang).filter((c) => c.title !== prev?.release);
+    let ref: AudioStreamInfo | null | undefined;
     for (const c of cands) {
       if (tries >= this.cfg.maxTries) break;
       tries++;
@@ -223,14 +233,18 @@ export class Companions {
         const nzb = await fetchText({ fetchImpl: this.d.fetchImpl, prowlarr: this.cfg.prowlarr }, c.downloadUrl, 60_000);
         await this.addNzb(nzb, name);
         const file = await this.waitFile(name);
-        const tracks = await (this.d.probeAudio ?? ffprobeAudio)(file);
-        const track = tracks.find((x) => lang3(x.lang) === lang3(lang));
+        const probe = this.d.probeAudio ?? ffprobeAudio;
+        const tracks = await probe(file);
+        // the best track in that language (a release can carry a stereo commentary and the 5.1 dub)
+        const track = tracks.filter((x) => lang3(x.lang) === lang3(lang)).sort((a, b) => audioClass(b.codec) - audioClass(a.codec) || (b.channels ?? 0) - (a.channels ?? 0))[0];
         if (!track) throw new Error('no audio track in that language');
+        ref ??= (await probe(t.file)).find((x) => x.stream === t.stream) ?? null;
+        if (ref && !goodEnough(track, ref)) throw new Error(`audio below the library's (${track.codec ?? '?'} ${track.channels ?? '?'}ch vs ${ref.codec ?? '?'} ${ref.channels ?? '?'}ch)`);
         const s = await (this.d.sync ?? ((a, b) => findSync(a, b)))({ file: t.file, stream: t.stream, durationSec: t.durationSec }, { file, stream: track.stream });
-        if (!s.ok) throw new Error(`does not line up (${s.agree}/8 agree, ${s.maxResidualMs ?? '-'} ms)`);
+        if (!s.ok) throw new Error(s.why ?? `does not line up (${s.agree}/8 agree, ${s.maxResidualMs ?? '-'} ms)`);
         const done = rec({ status: 'ready', path: file, stream: track.stream, k: s.k, c: s.c, release: c.title });
         this.save(done);
-        this.d.log?.('companion ready', { item: t.itemId, lang, release: c.title, k: s.k, c: s.c, ms: s.ms });
+        this.d.log?.('companion ready', { item: t.itemId, lang, release: c.title, codec: track.codec, channels: track.channels, k: s.k, c: s.c, ms: s.ms, verify: s.verify });
         return done;
       } catch (e) {
         this.d.log?.('companion candidate failed', { item: t.itemId, lang, release: c.title, why: (e as Error).message });
@@ -292,20 +306,72 @@ async function biggestVideo(dir: string): Promise<string | null> {
   return best?.f ?? null;
 }
 
-/** the audio streams of a file with their languages ('a:0' = the file's first audio stream) */
-export function ffprobeAudio(file: string, bin = process.env.FFPROBE ?? 'ffprobe'): Promise<{ stream: string; lang: string }[]> {
+/** the audio streams of a file with their languages ('a:0' = the file's first audio stream), codec and channel count */
+export type AudioStreamInfo = { stream: string; lang: string; codec?: string; channels?: number; title?: string };
+
+/**
+ * ffprobe when the image has it; else `ffmpeg -i` (the app image ships ffmpeg only: live check 14 Dec, `command -v ffprobe` empty, so the
+ * companion's language check could never pass there).
+ */
+export function ffprobeAudio(file: string, bin = process.env.FFPROBE ?? 'ffprobe', ffmpegBin = process.env.FFMPEG ?? 'ffmpeg'): Promise<AudioStreamInfo[]> {
   return new Promise((res) => {
-    const p = spawn(bin, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream_tags=language,title', '-of', 'json', file], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const p = spawn(bin, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=codec_name,channels:stream_tags=language,title', '-of', 'json', file], { stdio: ['ignore', 'pipe', 'ignore'] });
     let o = '';
+    let failed = false;
     p.stdout.on('data', (c: Buffer) => (o += c.toString()));
-    p.on('error', () => res([]));
+    p.on('error', () => {
+      failed = true;
+      void ffmpegAudio(file, ffmpegBin).then(res);
+    });
     p.on('close', () => {
+      if (failed) return;
       try {
-        const j = JSON.parse(o) as { streams?: { tags?: { language?: string; title?: string } }[] };
-        res((j.streams ?? []).map((s, i) => ({ stream: `a:${i}`, lang: s.tags?.language ?? 'und' })));
+        const j = JSON.parse(o) as { streams?: { codec_name?: string; channels?: number; tags?: { language?: string; title?: string } }[] };
+        res((j.streams ?? []).map((x, i) => ({ stream: `a:${i}`, lang: x.tags?.language ?? 'und', codec: x.codec_name, channels: x.channels, title: x.tags?.title })));
       } catch {
         res([]);
       }
     });
   });
+}
+
+/** the same from `ffmpeg -hide_banner -i <file>` (its stream list on stderr) */
+export function ffmpegAudio(file: string, bin = 'ffmpeg'): Promise<AudioStreamInfo[]> {
+  return new Promise((res) => {
+    const p = spawn(bin, ['-hide_banner', '-nostdin', '-i', file], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let e = '';
+    p.stderr.on('data', (c: Buffer) => (e += c.toString()));
+    p.on('error', () => res([]));
+    p.on('close', () => res(parseFfmpegAudio(e)));
+  });
+}
+
+/** "Stream #0:1(spa): Audio: eac3, 48000 Hz, 5.1(side), fltp, 640 kb/s (default)" → { lang 'spa', codec 'eac3', channels 6 } */
+export function parseFfmpegAudio(stderr: string): AudioStreamInfo[] {
+  const out: AudioStreamInfo[] = [];
+  for (const m of stderr.matchAll(/Stream #\d+:\d+(?:\[[^\]]*\])?(?:\(([a-z]{2,3})\))?[^:]*: Audio: ([a-z0-9_]+)[^,\n]*(?:, \d+ Hz)?(?:, ([^,\n]+))?/gi)) {
+    const layout = (m[3] ?? '').trim();
+    const ch = /^(\d+)\.(\d)/.exec(layout);
+    const channels = ch ? Number(ch[1]) + Number(ch[2]) : /^stereo/.test(layout) ? 2 : /^mono/.test(layout) ? 1 : /^(\d+) channels/.test(layout) ? Number(/^(\d+)/.exec(layout)![1]) : undefined;
+    out.push({ stream: `a:${out.length}`, lang: (m[1] ?? 'und').toLowerCase(), codec: m[2]!.toLowerCase(), ...(channels ? { channels } : {}) });
+  }
+  return out;
+}
+
+/**
+ * How good an audio track is, for "no quality loss": lossless (TrueHD, DTS-HD MA, FLAC, PCM) 3, high-rate surround lossy (E-AC-3, DTS,
+ * AC-3) 2, AAC / Opus / other lossy 1; then channels. A companion is kept only when its track is at least as good as the one it stands
+ * in for: the same class or better, and as many channels (up to 5.1: a 7.1 library track accepts a 5.1 dub, which is how dubs ship).
+ */
+export function audioClass(codec: string | undefined): number {
+  const c = (codec ?? '').toLowerCase();
+  if (/truehd|mlp|flac|pcm|alac|dts.?hd|dtshd/.test(c)) return 3;
+  if (/eac3|e-ac-3|ac3|ac-3|^dts/.test(c)) return 2;
+  return c ? 1 : 0;
+}
+export function goodEnough(track: { codec?: string; channels?: number }, ref: { codec?: string; channels?: number }): boolean {
+  if (!ref.codec && !ref.channels) return true; // nothing known to compare against
+  const need = Math.min(ref.channels ?? 2, 6);
+  if ((track.channels ?? 0) < need) return false;
+  return audioClass(track.codec) >= Math.min(audioClass(ref.codec), 2);
 }
