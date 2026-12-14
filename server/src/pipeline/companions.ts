@@ -280,10 +280,13 @@ export class Companions {
         const tracks = await probe(file);
         // the best track in that language (a release can carry a stereo commentary and the 5.1 dub)
         // never a commentary or an audio-description track (live 14 Dec, Hard Boiled remux: four English commentaries next to the mono dub)
-        const track = tracks.filter((x) => lang3(x.lang) === lang3(lang) && !/comment|descri|\bAD\b|narrat|isolated|score/i.test(x.title ?? '')).sort((a, b) => audioClass(b.codec) - audioClass(a.codec) || (b.channels ?? 0) - (a.channels ?? 0))[0];
-        if (!track) throw new Error('no audio track in that language');
+        const inLang = tracks.filter((x) => lang3(x.lang) === lang3(lang) && !/comment|descri|\bAD\b|narrat|isolated|score/i.test(x.title ?? ''));
+        if (!inLang.length) throw new Error('no audio track in that language');
         ref ??= (await probe(t.file)).find((x) => x.stream === t.stream) ?? null;
-        if (ref && !goodEnough(track, ref)) throw new Error(`audio below the library's (${track.codec ?? '?'} ${track.channels ?? '?'}ch vs ${ref.codec ?? '?'} ${ref.channels ?? '?'}ch)`);
+        // the FIRST good-enough track in that language, in the file's own order: releases put the main dub first and extras (unlabelled
+        // commentaries) after it, and a commentary lines up too (it carries the film underneath)
+        const track = inLang.find((x) => !ref || goodEnough(x, ref));
+        if (!track) throw new Error(`audio below the library's (${inLang.map((x) => `${x.codec ?? '?'} ${x.channels ?? '?'}ch`).join(', ')} vs ${ref?.codec ?? '?'} ${ref?.channels ?? '?'}ch)`);
         const s = await (this.d.sync ?? ((a, b) => findSync(a, b)))({ file: t.file, stream: t.stream, durationSec: t.durationSec }, { file, stream: track.stream });
         if (!s.ok) throw new Error(s.why ?? `does not line up (${s.agree}/8 agree, ${s.maxResidualMs ?? '-'} ms)`);
         const done = rec({ status: 'ready', path: file, stream: track.stream, k: s.k, c: s.c, release: c.title });
