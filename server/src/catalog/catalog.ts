@@ -11,6 +11,7 @@ import { relayPath } from '../live/livehls';
 import { createHash, randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../../shared/facts';
 import { langCode, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
+import { baseLang, resolveWant, trailerWant, type TrailerLangSettings } from '../../../shared/trailer-lang';
 import { trackVariant } from '../../../shared/langdetect';
 import { SwrCache, TTL } from '../../../shared/swr';
 import { resolveNext } from '../../../shared/next-episode';
@@ -54,7 +55,7 @@ import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback
 import { fileSubSpec, WINDOW_CODECS } from '../playback/subwindow';
 import { plannedTranslations } from '../../../shared/subs/translated';
 import { translationOn } from '../playback/subtranslate';
-import { COMPANION_BASE, companionLabel, wantedLanguages, type Companions } from '../pipeline/companions';
+import { COMPANION_BASE, companionLabel, wantedLanguages, type CompanionTarget, type Companions } from '../pipeline/companions';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
@@ -100,6 +101,7 @@ import { ATTRIBUTION, CATEGORIES, serviceById, type ServiceId } from '../../../s
 import { SeerrClient, type SeerrMediaInfo, type SeerrPage, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError, type SeerrRequest } from '../upstream/seerr';
 import { StateDb } from '../state';
 import { HttpError } from '../errors';
+import { lang3 } from '../../../shared/lang-codes';
 import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from '../playback/headstore';
 import { LiveTvService } from '../live/livetv';
 import type { PlaybackInfoResponse, UserDto } from '../upstream/jellyfin';
@@ -345,6 +347,10 @@ function openingDay(d: CollectionDef, at: Date, date: Date | undefined): Date | 
   return n > 0 && Number.isFinite(n) ? new Date(at.getTime() + n * 86_400_000) : date;
 }
 
+/** a trailer pick for a wanted language (shared/trailer-lang.ts) */
+type TrailerLang = { want: string; original?: string };
+const langKey = (kind: 'movie' | 'tv', id: number, l: TrailerLang): string => `${kind}:${id}|${l.want}|${l.original ?? ''}`;
+
 export class LiveCatalog {
   /** sign-in sessions, durable in the state DB (sessions.ts): a restart or an update signs nobody out */
   readonly sessions: SessionStore<Session>;
@@ -463,7 +469,10 @@ export class LiveCatalog {
     // round 9: certifications and Seerr user ids survive a restart (state DB kv_cache)
     if (this.merged) {
       // every movie / TV detail the catalog reads (kids certifications too) carries its videos: remember the trailer
-      this.merged.onDetail = (kind, id, d) => this.noteTrailer(kind, id, d.relatedVideos, ('title' in d && d.title) || ('name' in d && d.name) || undefined);
+      this.merged.onDetail = (kind, id, d) => {
+        this.noteOriginal(kind, id, d.originalLanguage);
+        this.noteTrailer(kind, id, d.relatedVideos, ('title' in d && d.title) || ('name' in d && d.name) || undefined);
+      };
       const st = this.state;
       this.merged.useCertStore({ load: () => st.kvAll('cert'), save: (k, v, at) => st.kvPut('cert', k, v, at) });
     }
@@ -1017,7 +1026,7 @@ export class LiveCatalog {
     this.snapSessions.set(`home:${s.userId}`, s);
     const r = await this.homeSnaps.get(`home:${s.userId}`);
     this.scheduleHeads();
-    return r;
+    return { ...r, value: this.localizeTrailers(s, r.value) };
   }
 
   /** build this profile's Home now (after sign-in: the picker → Home transition finds it ready) */
@@ -1183,7 +1192,8 @@ export class LiveCatalog {
   async pageWithMeta(s: Session, page: string): Promise<SnapshotValue<HomeData | ServicePage> & { from: 'fresh' | 'stale' | 'built' }> {
     const key = `${page}|${s.profile.isKids ? `kids:${s.profile.maxCert ?? 'PG'}` : 'all'}`;
     this.snapSessions.set(key, s);
-    return this.pageSnaps.get(key);
+    const r = await this.pageSnaps.get(key);
+    return { ...r, value: this.localizeTrailers(s, r.value) };
   }
 
   private async buildPage(key: string): Promise<SnapshotValue<HomeData | ServicePage>> {
@@ -1378,7 +1388,7 @@ export class LiveCatalog {
     // Home-sized budget answered "0 titles" and the Christmas page and seasonal list came back empty); Home lanes keep the short budget
     const deadline = Date.now() + Math.max(this.speed.homeBudgetMs, o.budgetMs ?? 0);
     const r = await this.mergedRows(s, (b) => svc.row(id, { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, kind: o.kind, date: o.date, limit: o.limit, ...b }).then((x) => (x ? [x] : [])), deadline);
-    const row = r.rows[0];
+    const row = r.rows[0] ? this.localizeTrailers(s, { hero: [], rows: [r.rows[0]] }).rows[0] : undefined;
     return { row: row ? { ...row, seeAll: `/collections/${id}` } : null, partial: r.partial };
   }
 
@@ -1622,8 +1632,18 @@ export class LiveCatalog {
         // TMDB's own list first (official flag, language, date: the main trailer), Seerr's when there is no token / no answer
         const tv = await videosP;
         const fromTmdb = !!tv?.length && !!pickTrailer(tv);
-        const rv = fromTmdb ? tv : (d.relatedVideos ?? tv);
+        let rv = fromTmdb ? tv : (d.relatedVideos ?? tv);
         trailerFromDetail = this.noteTrailer('movie', pid.tmdbId, rv, d.title, fromTmdb ? 'tmdb' : 'seerr') ?? undefined;
+        // the trailer in this profile's language (original language by default: an anime's Japanese PV, not the English dub)
+        this.noteOriginal('movie', pid.tmdbId, d.originalLanguage);
+        const tl = this.trailerLang(s, 'movie', pid.tmdbId, [id]);
+        if (tl) {
+          const lv = await this.tmdbVideosIn('movie', pid.tmdbId, tl);
+          if (lv?.length) {
+            rv = lv;
+            trailerFromDetail = this.noteTrailer('movie', pid.tmdbId, lv, d.title, 'tmdb', tl) ?? trailerFromDetail;
+          }
+        }
         facts = titleFacts('movie', d);
         videos = extraVideos({ ...d, relatedVideos: rv }, trailerFromDetail?.key);
         const cert = d.releases?.results?.find((r) => r.iso_3166_1 === 'US')?.release_dates?.find((x) => x.certification)?.certification;
@@ -1642,8 +1662,18 @@ export class LiveCatalog {
         // TMDB's own list first (official flag, language, date: the main trailer), Seerr's when there is no token / no answer
         const tv = await videosP;
         const fromTmdb = !!tv?.length && !!pickTrailer(tv);
-        const rv = fromTmdb ? tv : (d.relatedVideos ?? tv);
+        let rv = fromTmdb ? tv : (d.relatedVideos ?? tv);
         trailerFromDetail = this.noteTrailer('tv', pid.tmdbId, rv, d.name, fromTmdb ? 'tmdb' : 'seerr') ?? undefined;
+        // the trailer in this profile's language (original language by default: an anime's Japanese PV, not the English dub)
+        this.noteOriginal('tv', pid.tmdbId, d.originalLanguage);
+        const tl = this.trailerLang(s, 'tv', pid.tmdbId, [id]);
+        if (tl) {
+          const lv = await this.tmdbVideosIn('tv', pid.tmdbId, tl);
+          if (lv?.length) {
+            rv = lv;
+            trailerFromDetail = this.noteTrailer('tv', pid.tmdbId, lv, d.name, 'tmdb', tl) ?? trailerFromDetail;
+          }
+        }
         facts = titleFacts('show', d);
         videos = extraVideos({ ...d, relatedVideos: rv }, trailerFromDetail?.key);
         const cert = d.contentRatings?.results?.find((r) => r.iso_3166_1 === 'US')?.rating;
@@ -1777,6 +1807,9 @@ export class LiveCatalog {
       audioLanguages: audio.map((a) => a.DisplayTitle ?? a.Language ?? '').filter(Boolean),
       subtitleLanguages: langStreams.filter((x) => x.Type === 'Subtitle').map((a) => a.DisplayTitle ?? a.Language ?? '').filter(Boolean),
       // a dialect / variant the track names stays itself (Mandarin and Cantonese are two choices, never one "Chinese")
+      // "..." menu > More audio languages: only while asking is switched on (AUDIO_REQUESTS=on: kept off until a lined-up language has been
+      // played live on desktop and Fire TV, Edison's 13 Dec rule) and the server can fetch a second copy
+      ...(langStreams.length && this.companions?.cfg.enabled && /^(on|1|true)$/i.test(process.env.AUDIO_REQUESTS ?? '') ? { canAddAudio: true } : {}),
       ...(langStreams.length ? { audioLangCodes: [...new Set(audio.map((a) => streamLang(a, 'audio')).filter((c) => c && c !== 'und'))], subtitleLangCodes: [...new Set(langStreams.filter((x) => x.Type === 'Subtitle').map((a) => streamLang(a, 'sub')).filter((c) => c && c !== 'und'))] } : {}),
       source: src ? { container: (src.Container ?? '').toUpperCase(), video: video?.DisplayTitle ?? '', audio: audio[0]?.DisplayTitle ?? '', sizeGb: src.Size ? Math.round(src.Size / 1e8) / 10 : undefined, bitrateMbps: src.Bitrate ? Math.round(src.Bitrate / 1e5) / 10 : undefined, path: src.Path ?? undefined } : undefined,
       extras: (jfItem?.LocalTrailerCount ?? 0) > 0 ? [{ id: `${base.id}-trailer`, title: 'Trailer', kind: 'Trailer', runtimeMin: 2 }] : [],
@@ -3115,18 +3148,45 @@ export class LiveCatalog {
     if (!r?.ok) return 0;
     const items = ((await r.json()) as { Items?: BaseItemDto[] }).Items ?? [];
     let n = 0;
-    const pad = (x: number | null | undefined) => String(x ?? 0).padStart(2, '0');
     for (const it of items) {
-      const streams = it.MediaStreams ?? [];
-      const audio = streams.filter((x) => x.Type === 'Audio' && !x.IsExternal);
-      const ref = audio.find((x) => (x.Language ?? '').toLowerCase().startsWith('en')) ?? audio.find((x) => x.IsDefault) ?? audio[0];
-      const stream = ref && typeof ref.Index === 'number' ? fileAudioSpec(streams, ref.Index) : undefined;
-      if (!it.Id || !it.Path || !stream || !it.RunTimeTicks) continue;
-      const query = it.Type === BaseItemKind.Episode ? `${it.SeriesName ?? ''} S${pad(it.ParentIndexNumber)}E${pad(it.IndexNumber)}` : `${it.Name ?? ''} ${it.ProductionYear ?? ''}`.trim();
-      c.want({ itemId: it.Id, query, kind: it.Type === BaseItemKind.Episode ? 'tv' : 'movie', file: it.Path, stream, durationSec: it.RunTimeTicks / 10_000_000, has: audio.map((x) => x.Language ?? 'und') }, langs);
+      const t = companionTarget(it);
+      if (!t) continue;
+      c.want(t, langs);
       n++;
     }
     return n;
+  }
+
+  /**
+   * "..." menu > a language the file doesn't have: get that audio from another copy and line it up with ours (Edison, 14 Dec: "add the
+   * audio to our copy"). Goes ahead of the background sweep; for an episode the next two episodes of its season follow, so the language
+   * keeps going when Next plays. Same indexer budget and tries as the sweep.
+   */
+  async requestAudio(itemId: string, lang: string): Promise<ReturnType<Companions['status']> & { has?: boolean }> {
+    const c = this.companions;
+    if (!c?.cfg.enabled || !/^(on|1|true)$/i.test(process.env.AUDIO_REQUESTS ?? '')) throw new HttpError(503, 'Adding audio languages is off on this server');
+    const key = this.cfg.jellyfinApiKey;
+    const get = async (qs: Record<string, string>) => {
+      const q = new URLSearchParams({ Recursive: 'true', Fields: 'Path,MediaStreams,ProductionYear,RunTimeTicks', IsMissing: 'false', ...qs });
+      const r = await this.fetchImpl(`${this.cfg.jellyfinUrl}/Items?${q}`, { headers: { Authorization: `MediaBrowser Token="${key}"` }, signal: AbortSignal.timeout(20_000) });
+      if (!r.ok) throw new HttpError(502, `jellyfin ${r.status}`);
+      return ((await r.json()) as { Items?: BaseItemDto[] }).Items ?? [];
+    };
+    const it = (await get({ Ids: itemId }))[0];
+    const t = it && companionTarget(it);
+    if (!t) throw new HttpError(404, 'Not on this server yet');
+    if (t.has.some((h) => lang3(h) === lang3(lang))) return { status: 'ready', has: true };
+    c.want(t, [lang], true);
+    if (it.Type === BaseItemKind.Episode && it.ParentId && typeof it.IndexNumber === 'number') {
+      const next = (await get({ ParentId: it.ParentId, IncludeItemTypes: 'Episode', SortBy: 'IndexNumber', Recursive: 'false' }).catch(() => []))
+        .filter((e) => (e.IndexNumber ?? 0) > it.IndexNumber!)
+        .slice(0, 2);
+      for (const e of next) {
+        const te = companionTarget(e);
+        if (te) c.want(te, [lang]);
+      }
+    }
+    return c.status(itemId, lang);
   }
 
   /**
@@ -4884,12 +4944,12 @@ export class LiveCatalog {
    * from it is not replaced by one from Seerr's thinner list (Seerr drops those fields), so the trailer a title shows doesn't change with
    * whichever page read the title last.
    */
-  private noteTrailer(kind: 'movie' | 'tv', tmdbId: number, videos: TrailerVideo[] | undefined, title?: string, src: 'tmdb' | 'seerr' = 'seerr'): TrailerRef | null {
-    const k = `${kind}:${tmdbId}`;
+  private noteTrailer(kind: 'movie' | 'tv', tmdbId: number, videos: TrailerVideo[] | undefined, title?: string, src: 'tmdb' | 'seerr' = 'seerr', lang?: TrailerLang): TrailerRef | null {
+    const k = lang ? langKey(kind, tmdbId, lang) : `${kind}:${tmdbId}`;
     const had = this.trailers.get(k);
     if (videos === undefined) return had?.ref ?? null;
     if (src === 'seerr' && had?.src === 'tmdb' && Date.now() - had.at < (had.ref ? 7 * 86_400_000 : 3_600_000)) return had.ref;
-    const ref = pickTrailer(videos, title) ?? null;
+    const ref = pickTrailer(videos, title, lang) ?? null;
     if (this.trailers.size >= 20_000) this.trailers.delete(this.trailers.keys().next().value as string);
     this.trailers.set(k, { ref, at: Date.now(), src });
     return ref;
@@ -4910,17 +4970,102 @@ export class LiveCatalog {
     void p.then((r) => { if (!r) e.ttl = 600_000; });
     return p;
   }
-  private async tmdbVideosFetch(kind: 'movie' | 'tv', id: number): Promise<TrailerVideo[] | undefined> {
+  private async tmdbVideosFetch(kind: 'movie' | 'tv', id: number, langs: string[] = ['en', 'null']): Promise<TrailerVideo[] | undefined> {
     const token = this.cfg.tmdbReadToken;
     if (!token) return undefined;
     try {
-      const r = await fetch(`${this.cfg.tmdbApiBase}/${kind}/${id}/videos?include_video_language=en,null`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+      const r = await fetch(`${this.cfg.tmdbApiBase}/${kind}/${id}/videos?include_video_language=${langs.map(encodeURIComponent).join(',')}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
       if (!r.ok) return undefined;
       const j = (await r.json()) as { results?: TrailerVideo[] };
       return (j.results ?? []).map((v) => ({ key: v.key, name: v.name, type: v.type, site: v.site, size: v.size, official: v.official, iso_639_1: v.iso_639_1, published_at: v.published_at }));
     } catch {
       return undefined;
     }
+  }
+
+  // ---------- trailer language (Edison, 14 Dec 2026: previews follow the language rule; shared/trailer-lang.ts) ----------
+  /** TMDB original_language per title, from every detail read (the language rule needs it before any video list is read) */
+  private originals = new Map<string, string>();
+  private noteOriginal(kind: 'movie' | 'tv', tmdbId: number, lang: string | undefined | null): void {
+    const b = baseLang(lang ?? undefined);
+    if (!b) return;
+    const k = `${kind}:${tmdbId}`;
+    if (this.originals.get(k) === b) return;
+    if (this.originals.size >= 50_000) this.originals.delete(this.originals.keys().next().value as string);
+    this.originals.set(k, b);
+  }
+  /** each profile's synced settings, parsed once per change */
+  private settingsMemo = new Map<string, { at: number; v: TrailerLangSettings | null }>();
+  private langSettings(s: Session): TrailerLangSettings | null {
+    const r = this.state.getSettings(s.userId);
+    if (!r) return null;
+    const m = this.settingsMemo.get(s.userId);
+    if (m && m.at === r.at) return m.v;
+    let v: TrailerLangSettings | null = null;
+    try { v = JSON.parse(r.json) as TrailerLangSettings; } catch { v = null; }
+    if (this.settingsMemo.size > 500) this.settingsMemo.clear();
+    this.settingsMemo.set(s.userId, { at: r.at, v });
+    return v;
+  }
+  /**
+   * The language this profile's preview of a title is picked for, or undefined when the plain pick (English-market main trailer)
+   * already is it: an English title watched in English, or a title whose original language isn't known yet.
+   */
+  private trailerLang(s: Session, kind: 'movie' | 'tv', tmdbId: number, ids: (string | undefined)[], original?: string): TrailerLang | undefined {
+    const orig = baseLang(original) ?? this.originals.get(`${kind}:${tmdbId}`);
+    const want = resolveWant(trailerWant(this.langSettings(s), [...ids, tmdbTitleId(kind, tmdbId)]), orig);
+    if (!want || !orig) return want && want !== 'en' ? { want, ...(orig ? { original: orig } : {}) } : undefined;
+    if (want === 'en' && orig === 'en') return undefined;
+    return { want, original: orig };
+  }
+  /** what this profile's preview language for a title is decided by ('orig' or a language), for caches keyed per title */
+  trailerLangTag(s: Session, id: string): string {
+    return trailerWant(this.langSettings(s), [id]);
+  }
+  /** TMDB's videos in the wanted and original languages together with the English / untagged list (TMDB cuts long language lists:
+   *  measured 14 Dec, past ~5 codes it drops the rest, so the extra languages are a second, short ask); cached a day per language set */
+  private tmdbVideosIn(kind: 'movie' | 'tv', id: number, lang: TrailerLang): Promise<TrailerVideo[] | undefined> {
+    const extra = [...new Set([lang.want, lang.original].filter((x): x is string => !!x && x !== 'en'))];
+    if (!extra.length) return this.tmdbVideos(kind, id);
+    const k = `${kind}:${id}|${extra.join(',')}`;
+    const hit = this.videoLists.get(k);
+    if (hit && Date.now() - hit.at < hit.ttl) return hit.p;
+    const p = Promise.all([this.tmdbVideos(kind, id), this.tmdbVideosFetch(kind, id, extra)]).then(([a, b]) => {
+      if (!a && !b) return undefined;
+      const seen = new Set<string>();
+      return [...(b ?? []), ...(a ?? [])].filter((v) => !!v.key && (seen.has(v.key) ? false : (seen.add(v.key), true)));
+    });
+    if (this.videoLists.size >= 5000) this.videoLists.delete(this.videoLists.keys().next().value as string);
+    const e = { at: Date.now(), ttl: 86_400_000, p };
+    this.videoLists.set(k, e);
+    void p.then((r) => { if (!r) e.ttl = 600_000; });
+    return p;
+  }
+  /**
+   * A page's titles with this profile's trailer language: page snapshots are shared by every profile and carry the plain pick, so a
+   * title whose preview this profile wants in another language gets that pick when it is known, else none (the app then asks
+   * GET /api/trailer on focus, which picks it). Hero titles without one are looked up in the background for the next read.
+   */
+  private localizeTrailers<T extends { hero: TitleSummary[]; rows: Row[] }>(s: Session, v: T): T {
+    if (!this.cfg.tmdbReadToken) return v;
+    const missing: TitleSummary[] = [];
+    const fix = (t: TitleSummary): TitleSummary => {
+      if (!t.trailer || t.trailer.kind !== 'youtube' || !t.tmdbId) return t;
+      const kind = t.kind === 'show' ? 'tv' : 'movie';
+      if (t.language) this.noteOriginal(kind, t.tmdbId, t.language);
+      const tl = this.trailerLang(s, kind, t.tmdbId, [t.id, t.jellyfinId], t.language);
+      if (!tl) return t;
+      const e = this.trailers.get(langKey(kind, t.tmdbId, tl));
+      const ref = e && Date.now() - e.at < (e.ref ? 7 * 86_400_000 : 3_600_000) ? e.ref ?? undefined : undefined;
+      if (!ref) missing.push(t);
+      const { trailer: _plain, ...rest } = t;
+      return ref ? { ...t, trailer: ref } : rest;
+    };
+    const hero = v.hero.map(fix);
+    const rows = v.rows.map((r) => ({ ...r, items: r.items.map((i) => ({ ...i, title: fix(i.title) })) }));
+    const heroIds = new Set(v.hero.map((t) => t.id));
+    for (const t of missing.filter((x) => heroIds.has(x.id)).slice(0, 8)) void this.trailer(s, t.kind, t.id).catch(() => null);
+    return { ...v, hero, rows };
   }
 
   /** what is known without asking anyone (Home rows / hero): a local trailer first, else TMDB's */
@@ -4956,7 +5101,37 @@ export class LiveCatalog {
       const t = Number(it?.ProviderIds?.Tmdb);
       if (!tmdb && t) tmdb = { kind: it?.Type === BaseItemKind.Series || kind === 'show' || kind === 'tv' ? 'tv' : 'movie', id: t };
     }
-    if (!ref && tmdb && this.seerr) {
+    // this profile's trailer language (needs the title's original language: known from any earlier read, else from the detail below)
+    const ids = [id, jfId];
+    let tl = tmdb ? this.trailerLang(s, tmdb.kind, tmdb.id, ids) : undefined;
+    if (!ref && tmdb && this.seerr && tl) {
+      const e = this.trailers.get(langKey(tmdb.kind, tmdb.id, tl));
+      if (e && Date.now() - e.at < (e.ref ? 7 * 86_400_000 : 3_600_000)) ref = e.ref;
+      else {
+        const { kind: k, id: n } = tmdb;
+        const sr = this.cs ?? this.seerr!;
+        const d = k === 'movie' ? await sr.movie(n) : await sr.tv(n);
+        this.noteOriginal(k, n, d.originalLanguage);
+        tl = this.trailerLang(s, k, n, ids) ?? tl;
+        const title = ('title' in d && d.title) || ('name' in d && d.name) || undefined;
+        const lv = await this.tmdbVideosIn(k, n, tl);
+        ref = lv?.length ? this.noteTrailer(k, n, lv, title, 'tmdb', tl) : this.noteTrailer(k, n, d.relatedVideos ?? [], title, 'seerr', tl);
+      }
+    }
+    if (!ref && tmdb && this.seerr && !tl && !this.originals.has(`${tmdb.kind}:${tmdb.id}`) && this.cfg.tmdbReadToken) {
+      // original language not known yet: read the detail first, so an anime's first preview is already its Japanese one
+      const sr = this.cs ?? this.seerr!;
+      const d = tmdb.kind === 'movie' ? await sr.movie(tmdb.id).catch(() => undefined) : await sr.tv(tmdb.id).catch(() => undefined);
+      this.noteOriginal(tmdb.kind, tmdb.id, d?.originalLanguage);
+      const tl2 = this.trailerLang(s, tmdb.kind, tmdb.id, ids);
+      if (tl2 && d) {
+        const title = ('title' in d && d.title) || ('name' in d && d.name) || undefined;
+        const lv = await this.tmdbVideosIn(tmdb.kind, tmdb.id, tl2);
+        ref = lv?.length ? this.noteTrailer(tmdb.kind, tmdb.id, lv, title, 'tmdb', tl2) : this.noteTrailer(tmdb.kind, tmdb.id, d.relatedVideos ?? [], title, 'seerr', tl2);
+        tl = tl2;
+      }
+    }
+    if (!ref && tmdb && this.seerr && !tl) {
       const known = this.trailers.get(`${tmdb.kind}:${tmdb.id}`);
       // a pick from Seerr's thin list (a Home / detail read) is redone from TMDB's own list when there is a token to ask it
       if (known && Date.now() - known.at < (known.ref ? 7 * 86_400_000 : 3_600_000) && (known.src === 'tmdb' || !this.cfg.tmdbReadToken)) ref = known.ref;
@@ -5423,6 +5598,18 @@ export async function readSeerrStates(seerr: Pick<SeerrClient, 'media' | 'reques
     if (k) m.set(k, { ...(m.get(k) ?? { tmdbId: b.tmdbId, mediaType: b.mediaType }), status: 6 });
   }
   return m;
+}
+
+/** the companion job for a film or episode on the server: lined up against its English track (else the default, else the first) */
+export function companionTarget(it: BaseItemDto): CompanionTarget | undefined {
+  const pad = (x: number | null | undefined) => String(x ?? 0).padStart(2, '0');
+  const streams = it.MediaStreams ?? [];
+  const audio = streams.filter((x) => x.Type === 'Audio' && !x.IsExternal);
+  const ref = audio.find((x) => (x.Language ?? '').toLowerCase().startsWith('en')) ?? audio.find((x) => x.IsDefault) ?? audio[0];
+  const stream = ref && typeof ref.Index === 'number' ? fileAudioSpec(streams, ref.Index) : undefined;
+  if (!it.Id || !it.Path || !stream || !it.RunTimeTicks) return undefined;
+  const query = it.Type === BaseItemKind.Episode ? `${it.SeriesName ?? ''} S${pad(it.ParentIndexNumber)}E${pad(it.IndexNumber)}` : `${it.Name ?? ''} ${it.ProductionYear ?? ''}`.trim();
+  return { itemId: it.Id, query, kind: it.Type === BaseItemKind.Episode ? 'tv' : 'movie', file: it.Path, stream, durationSec: it.RunTimeTicks / 10_000_000, has: audio.map((x) => x.Language ?? 'und'), ...(it.ProductionYear ? { year: it.ProductionYear } : {}) };
 }
 
 /**
