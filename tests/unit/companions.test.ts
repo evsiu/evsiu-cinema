@@ -136,6 +136,16 @@ describe('fetching a companion', () => {
     expect(r).toMatchObject({ status: 'ready', release: 'Frankenweenie.2012.MULTi.1080p.BluRay-LOST' });
   });
 
+  it('a copy named with another year is another title', () => {
+    const l = [
+      { title: 'The.Twilight.Zone.2019.S01E01.MULTi.720p.WEB.H264-CiELOS', size: 1e9, downloadUrl: 'x' },
+      { title: 'The.Twilight.Zone.S01E01.SPANISH.DVDRip.x264-A', size: 1e9, downloadUrl: 'x' },
+      { title: 'The.Twilight.Zone.1959.S01E01.SPANISH.1080p.BluRay-B', size: 3e9, downloadUrl: 'x' },
+    ];
+    expect(rankCandidates(l, 'es', 1959).map((c) => c.title)).toEqual(['The.Twilight.Zone.S01E01.SPANISH.DVDRip.x264-A', 'The.Twilight.Zone.1959.S01E01.SPANISH.1080p.BluRay-B']);
+    expect(rankCandidates(l, 'es')).toHaveLength(3);
+  });
+
   it('DUAL (two tracks, language unnamed) is tried after MULTi', () => {
     expect(rankCandidates([
       { title: 'Tokyo.Godfathers.2003.1080p.HMAX.WEB-DL.DD2.0.H.264.DUAL-alfaHD', size: 2e9, downloadUrl: 'x' },

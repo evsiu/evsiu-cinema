@@ -65,6 +65,8 @@ export interface CompanionTarget {
   durationSec: number;
   /** languages the file already has */
   has: string[];
+  /** release year (an episode: the year it aired); a copy named with another year is another title */
+  year?: number;
 }
 
 export interface CompanionConfig {
@@ -107,6 +109,13 @@ export function releaseLanguages(title: string): { langs: string[]; multi: boole
 /** recorded in a cinema or a pre-release screener (live 14 Dec: Wildwood's only French copy was a "multi cam"): never full-quality sound */
 const theatreCopy = (t: string) => /\b(HD)?CAM(RIP)?\b|\b(HD)?TS\b|TELESYNC|\bTC\b|TELECINE|\b(DVD)?SCR(EENER)?\b|\bPDVD\b|\bHQCAM\b/i.test(t.replace(/[._-]/g, ' '));
 
+/** a name that carries another year is another title (live 14 Dec: The Twilight Zone 1959 S01E01 found the 2019 series) */
+function otherYear(t: string, year: number | undefined): boolean {
+  if (!year) return false;
+  const ys = [...t.replace(/[._()[\]-]/g, ' ').matchAll(/(?:^| )((?:19|20)\d\d)(?= |$)/g)].map((m) => Number(m[1]));
+  return ys.length > 0 && !ys.some((y) => Math.abs(y - year) <= 1);
+}
+
 /** hardcoded subtitles: never a companion (the picture isn't used, but such releases are often re-cut fansubs) */
 const hardsub = (t: string) => /\b(HC|HARDSUBS?|[A-Z]{2,3}SUBS?)\b/i.test(t.replace(/[._-]/g, ' ')) && !/\bMULTI ?SUBS?\b/i.test(t.replace(/[._-]/g, ' '));
 
@@ -127,10 +136,10 @@ export function nameAudioClass(title: string): number {
 }
 
 /** candidates for `lang`, most likely first: the name says the language (not just MULTi), then the audio the name claims (at least DD5.1), then smaller first (its audio is all we use) */
-export function rankCandidates(results: Candidate[], lang: string): Candidate[] {
+export function rankCandidates(results: Candidate[], lang: string, year?: number): Candidate[] {
   const base = lang.split('-')[0]!;
   return results
-    .filter((r) => r.downloadUrl && r.size > 200e6 && !hardsub(r.title) && !theatreCopy(r.title))
+    .filter((r) => r.downloadUrl && r.size > 200e6 && !hardsub(r.title) && !theatreCopy(r.title) && !otherYear(r.title, year))
     .map((r) => ({ r, l: releaseLanguages(r.title) }))
     .filter((x) => x.l.langs.includes(base) || x.l.multi)
     // the name says the language > MULTi (scene: the local language + the original) > DUAL (two tracks, often another market's dub:
@@ -258,7 +267,7 @@ export class Companions {
     const rec = (x: Partial<CompanionRecord>): CompanionRecord => ({ itemId: t.itemId, lang, status: 'working', tries, at: (this.d.now ?? Date.now)(), ...x });
     this.save(rec({}));
     const tried = new Set([...(prev?.tried ?? []), ...(prev?.release ? [prev.release] : [])]);
-    let cands = rankCandidates(await this.search(t), lang).filter((c) => !tried.has(c.title));
+    let cands = rankCandidates(await this.search(t), lang, t.year).filter((c) => !tried.has(c.title));
     if (this.d.lowQuality) {
       const lq = await Promise.all(cands.map((c) => this.d.lowQuality!(t.kind, c.title).catch(() => undefined)));
       cands = cands.filter((_, i) => lq[i] !== true);
