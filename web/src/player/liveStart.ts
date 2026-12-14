@@ -72,3 +72,29 @@ export function currentLinkMbps(sampled: number | null | undefined, capMbps?: nu
   try { downlink = (navigator as unknown as { connection?: { downlink?: number } }).connection?.downlink; } catch { /* no Network Information API */ }
   return knownLinkMbps({ sampled, downlink, capMbps });
 }
+
+/** the parts of hls.js `progressiveOffForEncrypted` needs */
+export interface ProgressiveHls {
+  config: { progressive?: boolean };
+  on(ev: string, fn: (ev: string, data: { frag?: { encrypted?: boolean }; details?: { encryptedFragments?: unknown[] } }) => void): void;
+}
+
+/**
+ * `progressive` hands hls.js each network chunk as it arrives. For an AES-128 segment that means decrypting chunk by chunk, and hls.js 1.7.3
+ * gets that wrong: measured 14 Dec 2026 on Pluto TV channels (387 of the lineup, Edge on the home network, where the page is not a secure
+ * context and hls.js decrypts in software), "Found 1639 TS packets that do not start with 0x47" on the first piece of every rung, the player
+ * hopped rungs and showed no picture; the same channel, same relay, same settings with `progressive: false` played 720p with no error.
+ * So the first sign of encryption (a key being fetched, or a playlist that lists encrypted segments) turns progressive off for the rest of
+ * the play. Clear streams keep the early first picture.
+ */
+export function progressiveOffForEncrypted(h: ProgressiveHls, events: { KEY_LOADING: string; LEVEL_LOADED: string; AUDIO_TRACK_LOADED: string }): void {
+  const off = () => {
+    if (h.config.progressive) h.config.progressive = false;
+  };
+  h.on(events.KEY_LOADING, off);
+  const onPlaylist = (_e: string, d: { details?: { encryptedFragments?: unknown[] } }) => {
+    if (d.details?.encryptedFragments?.length) off();
+  };
+  h.on(events.LEVEL_LOADED, onPlaylist);
+  h.on(events.AUDIO_TRACK_LOADED, onPlaylist);
+}

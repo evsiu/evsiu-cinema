@@ -43,7 +43,7 @@ import type { Stamped } from '../../../shared/prepare-budget';
 import { LiveBar, liveLineup, useZap } from './LiveBar';
 import { fastLoad, preloadHls } from './warmup';
 import { resolveEpisodeAhead, resolveItemAhead } from '../data/resolve';
-import { currentLinkMbps, liveHlsConfig } from './liveStart';
+import { currentLinkMbps, liveHlsConfig, progressiveOffForEncrypted } from './liveStart';
 import { linkSampler } from '../data/link';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { partyHub } from '../party/session';
@@ -112,7 +112,9 @@ export default function PlayerPage() {
     if (!flow) autoplayStreak = 0;
   }, [id, episodeId, flow]);
   const extra = qs.get('extra') ?? (qs.get('event') ? 'event' : qs.get('channel') ? 'live' : undefined);
-  const { source, settings, setSettings, toast } = useApp();
+  const { source, settings, setSettings, toast, bump } = useApp();
+  const bumpRef = useRef(bump);
+  bumpRef.current = bump;
   const outerSettings = useRef(settings);
   outerSettings.current = settings;
   const nav = dock ? dock.nav : rnav;
@@ -188,6 +190,7 @@ export default function PlayerPage() {
         return startSubtitleTrack(x.subtitleTracks, subtitleLangFor(effectivePrefs(st, x.titleId), st, spoken, x.originalLanguage), spoken);
       },
       onFault: (f) => nativeFault.current?.(f),
+      onLiveChange: () => bumpRef.current(),
     };
     nativeOpts.current = opts;
     // a live channel: the native player takes it when the app advertises live:1 and the channel needs neither your ads (unless the app
@@ -1225,6 +1228,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           : {}),
         onHls: (h, Ctor) => {
           hls.current = h;
+          // an AES-128 channel (Pluto TV) loads whole segments: hls.js decrypts progressive chunks wrongly (liveStart.ts)
+          if (session.live) progressiveOffForEncrypted(h as unknown as Parameters<typeof progressiveOffForEncrypted>[0], Ctor.Events);
           // start on the best sound the channel offers and this device decodes (5.1 / Dolby Digital Plus over stereo)
           h.on(Ctor.Events.AUDIO_TRACKS_UPDATED, () => {
             if (session.audioTracks.length) return;

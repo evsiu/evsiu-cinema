@@ -121,7 +121,7 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
         {favs.map((c, i) => {
           const now = c.programs.find((p) => Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now());
           return (
-            <Focusable key={c.id} focusKey={`LPS-${i}`} className={`lps-tile${hues.has(c.id) ? ' hued' : ''}`} style={hues.has(c.id) ? ({ ['--th' as string]: String(hues.get(c.id)) } as CSSProperties) : undefined} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => (bump(), setFocusId(c.id))} onPointerMove={() => (bump(), !tvLayout && focusId !== c.id && setFocusId(c.id))} extraProps={{ 'data-cid': c.id }} label={`${c.name}${now ? `, now ${now.title}` : ''}`} testId={`lps-${c.id}`}>
+            <Focusable key={`slot-${i}`} focusKey={`LPS-${i}`} className={`lps-tile${hues.has(c.id) ? ' hued' : ''}`} style={hues.has(c.id) ? ({ ['--th' as string]: String(hues.get(c.id)) } as CSSProperties) : undefined} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => (bump(), setFocusId(c.id))} onPointerMove={() => (bump(), !tvLayout && focusId !== c.id && setFocusId(c.id))} extraProps={{ 'data-cid': c.id }} label={`${c.name}${now ? `, now ${now.title}` : ''}`} testId={`lps-${c.id}`}>
               <div className="lps-pic">
                 {!c.logo && <span className="lps-fallback" aria-hidden="true">{c.name}</span>}
                 <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} className="lps-logo" />

@@ -1712,6 +1712,10 @@ html.kbd .profile.editing.is-focused .edit-veil,
 .live-actions [data-testid='live-chup'] svg {
   transform: rotate(180deg);
 }
+/* the channel's star on the play bar: a round button beside channel up / down, gold when the channel is a favourite (14 Dec 2026) */
+.live-actions .live-fav { border-radius: 50%; }
+.live-actions .live-fav .live-fav-star { font-size: 1.2rem; line-height: 1; color: rgba(255, 255, 255, 0.85); }
+.live-actions .live-fav.on .live-fav-star { color: #ffd66b; }
 .rec-dot {
   display: inline-block;
   width: 0.62em;
