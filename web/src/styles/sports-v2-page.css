@@ -1,0 +1,28 @@
+/* Sports v2 (pages/sportsV2.tsx): only the league list. Everything here is scoped to .sports-v2 so the v1 hub keeps its look.
+   No backdrop-filter and no mask-image (a masked ancestor turns a glass lens black); motion is transform / opacity only (Fire TV). */
+
+/* a little more room under the word "Sports" */
+.sports-v2 .sp-titlebar { margin-bottom: 1.1rem; }
+
+/* the clip's shade: a soft, slightly curved vignette (an ellipse) instead of straight left / top / bottom fades. Black at the
+   reel's left edge so it melts into the page, lightest a little right of centre where the picture is */
+.sports-v2 .lr-reel-shade { background: radial-gradient(ellipse 64% 74% at 64% 52%, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, .08) 36%, rgba(0, 0, 0, .5) 66%, rgba(0, 0, 0, .9) 88%, #000 100%); }
+
+/* the "3 live" dot is solid, not pulsing */
+.sports-v2 .lr-dot { animation: none; }
+
+/* the whole live list shows: it wraps instead of ending in an ellipsis */
+.sports-v2 .lr-next { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; }
+.sports-v2 .lr-sub { flex-wrap: wrap; row-gap: .2rem; }
+
+/* the lit row's wash fades into the clip: square on the right, no glass edge highlight running up to a corner */
+.sports-v2 .lr-row::before { border-radius: 22px 0 0 22px; box-shadow: none;
+  background: linear-gradient(90deg, rgba(255, 255, 255, .12) 0%, rgba(255, 255, 255, .06) 40%, rgba(255, 255, 255, .02) 72%, rgba(255, 255, 255, 0) 100%); }
+.sports-v2 .lr-row.held::before { background: linear-gradient(90deg, rgba(255, 255, 255, .2) 0%, rgba(255, 255, 255, .09) 50%, rgba(255, 255, 255, 0) 100%); }
+
+/* Edit: a removed league stays in the list, dimmed, with Add on its right */
+.sports-v2 .lr-slot { display: flex; align-items: center; gap: 1rem; }
+.sports-v2 .lr-slot > .lr-row { flex: 1 1 auto; min-width: 0; }
+.sports-v2 .lr-slot.off > .lr-row { opacity: .4; }
+.sports-v2 .lr-toggle { flex: none; }
+@media (max-width: 700px) { .sports-v2 .lr-toggle .sp-tool-label { display: none; } }

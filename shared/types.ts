@@ -1307,6 +1307,8 @@ export interface Settings {
   sportsV2?: boolean;
   /** Sports › Leagues: the profile's own order of the league rows (league ids; a league missing from it goes after, in the default order) */
   sportsLeagueOrder?: string[];
+  /** Sports v2 › Edit: leagues the profile removed from its list (league ids); missing = all shown */
+  sportsLeaguesHidden?: string[];
   /** Settings › Downloads: a saved copy expires this many days after it is saved (7 / 14 / 30; unwatched ones renew when online) */
   downloadKeepDays?: number;
   /** … or this many hours after you first press Play (48 / 168), whichever comes first */

@@ -7,26 +7,28 @@ import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { LeagueRows } from './sportsRows';
 import { aroundLeagues, useAround } from './sportsLive';
 import '../styles/sports-b5.css';
+import '../styles/sports-v2-page.css';
 
 export function SportsPageV2() {
   const { settings } = useApp();
   // today's games across the big leagues: the rows' live counts and next games (the same fetch v1's Leagues view reads)
   const leagues = useMemo(() => aroundLeagues(settings.favoriteTeams), [settings.favoriteTeams]);
   const around = useAround(leagues);
-  const [reorder, setReorder] = useState(false);
+  // Edit: reorder the rows, and remove or add leagues
+  const [editing, setEditing] = useState(false);
   useInitialFocus('LR-list');
   return (
     <div className="page sports-page sx2 sports-v2" data-testid="sports-page">
       <div className="sp-titlebar">
         <h1 className="page-title">Sports</h1>
         <FocusSection focusKey="SPORTS-tools" className="sp-tools" row>
-          <Focusable className={`chip icon lr-reorder-chip${reorder ? ' on' : ''}`} onEnter={() => setReorder(!reorder)} testId="lr-reorder" selected={reorder} label={reorder ? 'Done reordering' : 'Reorder leagues'} title={reorder ? 'Done' : 'Reorder leagues'}>
-            <Icon name={reorder ? 'check' : 'reorder'} size={18} />
-            <span className="sp-tool-label">{reorder ? 'Done' : 'Reorder'}</span>
+          <Focusable className={`chip icon lr-reorder-chip${editing ? ' on' : ''}`} onEnter={() => setEditing(!editing)} testId="lr-edit" selected={editing} label={editing ? 'Done editing' : 'Edit leagues'} title={editing ? 'Done' : 'Edit leagues'}>
+            <Icon name={editing ? 'check' : 'edit'} size={18} />
+            <span className="sp-tool-label">{editing ? 'Done' : 'Edit'}</span>
           </Focusable>
         </FocusSection>
       </div>
-      <LeagueRows around={around.data} hide={settings.spoilerFree} editing={reorder} setEditing={setReorder} />
+      <LeagueRows around={around.data} hide={settings.spoilerFree} editing={editing} setEditing={setEditing} v2 />
     </div>
   );
 }
