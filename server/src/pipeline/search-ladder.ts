@@ -255,7 +255,7 @@ export class NotFoundBook {
 
   /** the items being watched: taken down everywhere, or searched while every indexer was down */
   watched(): NotFoundRecord[] {
-    return [...this.m.values()].filter((r) => isTakedown(r) || r.rungs.includes('indexers-down'));
+    return [...this.m.values()].filter((r) => isTakedown(r) || r.rungs.includes('indexers-down') || r.rungs.includes('indexers-paused'));
   }
 
   /** the Researcher may search this item again (every retry step has run) */
