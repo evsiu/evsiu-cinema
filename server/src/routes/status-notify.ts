@@ -21,7 +21,7 @@ import { SEED_BASIS, weightsFromTimings } from '../../../shared/prepare-progress
 import type { AppNotification, HomeData, Rating, Row, SportsEvent, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
 import { ArrReadError, ArrStatus, arrStatusConfigFromEnv } from '../arr/arrstatus';
 import { hookTokenOk, parseHook } from '../arr/arr-events';
-import { COPIES_BROKEN_RUNG, INDEXERS_DOWN_RUNG, LQ_SKIPPED_RUNG, TAKEN_DOWN_RUNG } from '../pipeline/release-prefilter';
+import { COPIES_BROKEN_RUNG, INDEXERS_DOWN_RUNG, INDEXERS_PAUSED_RUNG, LQ_SKIPPED_RUNG, TAKEN_DOWN_RUNG } from '../pipeline/release-prefilter';
 import { parseTmdbEpisode } from '../pipeline/episodeget';
 import type { LiveCatalog, Session } from '../catalog/catalog';
 import type { Config } from '../config';
@@ -352,6 +352,9 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     // every indexer was unreachable / over its limit during the search: nothing was really looked for, so do not say "not found"
     const message = nf.rungs?.includes(INDEXERS_DOWN_RUNG)
       ? 'Your indexers aren’t answering right now, so this can’t be fetched yet. It is tried again automatically; tap Notify me to hear when it is ready.'
+      // 14 Dec 2026, Clayface: "taken down" while live copies sat on an indexer out for its daily limit
+      : nf.rungs?.includes(INDEXERS_PAUSED_RUNG)
+      ? 'One of your indexers is paused right now (it reached its daily limit), and no working copy was found on the others. It is searched again automatically as soon as that indexer is back; tap Notify me to hear when it is ready.'
       : nf.rungs?.includes(TAKEN_DOWN_RUNG) && nf.rungs?.includes(LQ_SKIPPED_RUNG)
       ? 'Every good copy of this was taken down by the provider. The only others come from release groups known for poor quality, so they were skipped. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
       : nf.rungs?.includes(TAKEN_DOWN_RUNG)
@@ -443,8 +446,10 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     const recs = catalog.notFound.watched?.() ?? [];
     if (!recs.length) return 0;
     const down = recs.some((r) => r.rungs.includes(INDEXERS_DOWN_RUNG)) ? await catalog.prefilter.indexersDownNow().catch(() => true) : true;
+    // a not-found from while an indexer was paused: searched again as soon as no indexer is paused (and on the usual schedule meanwhile)
+    const paused = recs.some((r) => r.rungs.includes(INDEXERS_PAUSED_RUNG)) ? await catalog.prefilter.indexersPausedNow().catch(() => true) : true;
     for (const r of recs) {
-      const due = r.rungs.includes(INDEXERS_DOWN_RUNG) ? !down : catalog.notFound.retryDue(r.key);
+      const due = r.rungs.includes(INDEXERS_DOWN_RUNG) ? !down : r.rungs.includes(INDEXERS_PAUSED_RUNG) ? !paused || catalog.notFound.retryDue(r.key) : catalog.notFound.retryDue(r.key);
       if (due && catalog.prefilter.retry(r.key)) {
         n++;
         // a copy it grabs is followed like a request: a dead one is replaced at once

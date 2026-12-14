@@ -331,6 +331,8 @@ export interface PrefilterDeps {
    * An empty search then means "could not ask", not "not found", and the status says so.
    */
   indexersDown?: () => Promise<string[] | null>;
+  /** some usenet indexers are out right now while others answer (hedged-search.ts indexersPaused): their names, else null */
+  indexersPaused?: () => Promise<string[] | null>;
   /** a background ladder finished */
   onLadderDone?: (req: PrefilterRequest, out: PrefilterOutcome) => void;
   /** the arr's ranking for Prowlarr hits + more audio languages at equal quality (release-rank.ts); unset = the order as found */
@@ -360,6 +362,8 @@ export function shelfKeyOf(req: Pick<PrefilterRequest, 'kind' | 'resolveKey' | '
 
 /** every copy that was looked at (the normal pass and the deep scan) is gone from the provider: a takedown, not a missing title */
 export const TAKEN_DOWN_RUNG = 'taken-down';
+/** some indexers were out (daily limit, disabled) during the search: what the others listed may be gone, but that is not "taken down" */
+export const INDEXERS_PAUSED_RUNG = 'indexers-paused';
 /** noted by the ladder when the search also found copies from known low-quality groups (skipped on purpose, never fetched) */
 export const LQ_SKIPPED_RUNG = 'lq-skipped';
 /** a copy was found and grabbed but failed to download / unpack, and nothing else usable is left (13 Dec 2026, The Terror: its one copy is
@@ -401,7 +405,7 @@ export class ReleasePrefilter {
   }
 
   /** the later-built parts (app.ts builds the NNTP client after the catalog): triage, hedged search, fallback ladder */
-  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone' | 'resolved' | 'localNzb' | 'indexersDown' | 'ranker' | 'gaps'>>): void {
+  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone' | 'resolved' | 'localNzb' | 'indexersDown' | 'indexersPaused' | 'ranker' | 'gaps'>>): void {
     Object.assign(this.d, parts);
   }
 
@@ -656,6 +660,12 @@ export class ReleasePrefilter {
   wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms));
 
   /** every usenet indexer is unreachable / over its limit right now (the takedown watch waits for them before searching again) */
+  /** some indexer is paused right now (the watch re-searches a paused-indexer not-found as soon as none is) */
+  async indexersPausedNow(): Promise<boolean> {
+    const p = await this.d.indexersPaused?.().catch(() => null);
+    return !!p?.length;
+  }
+
   async indexersDownNow(): Promise<boolean> {
     const down = await this.d.indexersDown?.().catch(() => null);
     return !!down?.length;
@@ -1085,26 +1095,28 @@ export class ReleasePrefilter {
       let usedRung: string | undefined;
       const nfKey = req.noteKey ?? `${req.app}:${req.kind}:${req.itemId}`;
       const isTakenDown = (): boolean => !!triInfo && triInfo.dead > 0 && triInfo.unknown === 0;
-      const notFoundOutcome = (lr: { rungs: string[]; ms: number }, down?: string[] | null): PrefilterOutcome => {
+      const notFoundOutcome = (lr: { rungs: string[]; ms: number }, down?: string[] | null, paused?: string[] | null): PrefilterOutcome => {
         this.counters.notFound++;
         // every indexer was down: nothing was really searched; the status tells the person that, not "not found" (9 Dec, Wildwood)
         // every copy triage looked at was gone (none unknown): a takedown. The status says so and the watch keeps looking for a re-post
         const takenDown = !down?.length && isTakenDown();
         // every dead copy was damaged rather than gone: "damaged", never "taken down" (13 Dec 2026, Burning's junk first volume)
         const allBroken = takenDown && broken >= (triInfo?.dead ?? 0);
-        const rungsNoted = down?.length ? [...lr.rungs, INDEXERS_DOWN_RUNG] : allBroken ? [...lr.rungs, COPIES_BROKEN_RUNG] : takenDown ? [...lr.rungs, TAKEN_DOWN_RUNG] : lr.rungs;
+        const base = down?.length ? [...lr.rungs, INDEXERS_DOWN_RUNG] : allBroken ? [...lr.rungs, COPIES_BROKEN_RUNG] : takenDown ? [...lr.rungs, TAKEN_DOWN_RUNG] : lr.rungs;
+        // an indexer was out: the status says so (not "taken down") and the watch searches again as soon as it is back
+        const rungsNoted = !down?.length && paused?.length ? [...base, INDEXERS_PAUSED_RUNG] : base;
         this.d.notFound?.note(nfKey, rungsNoted);
         if (!down?.length) {
           // why, as far as this search can tell: nothing listed (indexer), every copy gone (provider), only low-quality groups left
           const lq = rungsNoted.includes(LQ_SKIPPED_RUNG);
-          const why: { cause?: 'indexer' | 'provider' | 'lq-only'; detail?: string } = allBroken
+          const why: { cause?: 'indexer' | 'provider' | 'lq-only'; detail?: string } = paused?.length ? {} : allBroken
             ? { cause: 'provider', detail: `${triInfo?.dead ?? 0} ${triInfo?.dead === 1 ? 'copy' : 'copies'} listed, all damaged` }
             : takenDown
             ? lq ? { cause: 'lq-only', detail: 'Every good copy was taken down; only low-quality copies are left' } : { cause: 'provider', detail: `${triInfo?.dead ?? 0} ${triInfo?.dead === 1 ? 'copy' : 'copies'} listed, all taken down` }
             : !list.length && !triInfo ? { cause: 'indexer', detail: 'No indexer lists a copy' } : lq && !triInfo ? { cause: 'lq-only', detail: 'Only low-quality copies are listed' } : {};
           try { this.d.gaps?.notFound(req, why); } catch { /* best effort */ }
         }
-        this.audit('release.prefilter.not-found', req.label, false, { app: req.app, considered: list.length, rungs: rungsNoted, ladderMs: lr.ms, searchMs, afterMs: this.now() - t0, ...(down?.length ? { indexersDown: down } : {}) });
+        this.audit('release.prefilter.not-found', req.label, false, { app: req.app, considered: list.length, rungs: rungsNoted, ladderMs: lr.ms, searchMs, afterMs: this.now() - t0, ...(down?.length ? { indexersDown: down } : {}), ...(paused?.length ? { indexersPaused: paused } : {}) });
         return { handled: true, action: 'not-found', reason: down?.length ? `every indexer is unreachable right now (${down.join(', ')})` : `nothing usable after ${lr.rungs.length} search step(s) in ${Math.round((this.now() - t0) / 100) / 10} s`, considered: list.length, dropped: dropInfo, searchMs, rungs: rungsNoted, ...(triInfo ? { triage: triInfo } : {}) };
       };
       const grabbedOutcome = (): PrefilterOutcome => {
@@ -1152,7 +1164,8 @@ export class ReleasePrefilter {
           // three good Frieren releases a minute after our "not found"; nothing was grabbed). With every indexer down there is nothing to ask.
           // Not after a takedown: every copy triage saw is gone, and the arr's own search would only grab one of them again (Dune, 10 Dec 2026)
           if (req.background && !down?.length && !isTakenDown() && this.cfg.mode === 'on') void this.arrAutoSearch(req).catch(() => undefined);
-          return notFoundOutcome(lr, down);
+          const paused = down?.length ? null : await this.d.indexersPaused?.().catch(() => null);
+          return notFoundOutcome(lr, down, paused);
         };
         if (req.background) {
           // the person's request returns now; the ladder keeps going inside its 30 s and reports through onLadderDone (status shows "searching" until then)

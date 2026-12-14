@@ -1500,7 +1500,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // every indexer down = "could not ask", not "not found" (9 Dec 2026, Wildwood): the not-found status words it that way
     {
       const hedge = (app as unknown as { hedge?: HedgedSearch }).hedge;
-      if (hedge) cat.prefilter.attach({ indexersDown: () => hedge.indexersDown() });
+      if (hedge) cat.prefilter.attach({ indexersDown: () => hedge.indexersDown(), indexersPaused: () => hedge.indexersPaused() });
     }
     // local NZBs (local-nzb.ts, LOCAL_NZB=off): a release AltMount imported once goes back to the arr from its stored NZB, no indexer asked
     {
