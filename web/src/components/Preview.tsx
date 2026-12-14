@@ -26,6 +26,7 @@ import { DWELL_POLL_MS } from './focusDwell';
 import { constrainedNetwork } from '../app/netinfo';
 import { pageVolumeControl, previewLevel, soundTogglePatch, TV_VOLUME_SCALE } from './previewGain';
 import { type Bars } from '../../../shared/letterbox';
+import { trailerWant } from '../../../shared/trailer-lang';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../../../shared/types';
 import { useApp } from '../app/context';
@@ -88,12 +89,21 @@ export const nativeTv = (): boolean => typeof document !== 'undefined' && (docum
 export { TV_VOLUME_SCALE, previewLevel };
 
 // ---------- lookups (cached; failures retried after 60 s) ----------
+/** the language a preview is picked for (the BFF picks by the same rule, shared/trailer-lang.ts): a change of the rule or of this title's
+ *  audio choice asks again instead of reusing the other language's answer */
+function langTag(source: CinemaSource, t: TitleSummary): string {
+  try {
+    return trailerWant(source.getSettings(), [t.id, t.jellyfinId]);
+  } catch {
+    return '';
+  }
+}
 const trailerCache = new Map<string, { p: Promise<TrailerRef | null>; at: number; failed: boolean; empty?: boolean }>();
 /** the trailer for a title: on the summary already, or asked from the BFF (GET /api/trailer; an error is retried after 60 s) */
 export function trailerFor(source: CinemaSource, t: TitleSummary): Promise<TrailerRef | null> {
   if (t.trailer) return Promise.resolve(t.trailer);
   if (!source.getTrailer) return Promise.resolve(null);
-  const k = `${t.kind}:${t.id}`;
+  const k = `${t.kind}:${t.id}:${langTag(source, t)}`;
   const hit = trailerCache.get(k);
   // "none yet" is asked again after 10 minutes: an unreleased film's trailer can land any day
   if (hit && !(hit.failed && Date.now() - hit.at > TRAILER_RETRY_MS) && !(hit.empty && Date.now() - hit.at > 600_000)) return hit.p;
@@ -113,7 +123,7 @@ export const statusCache = new Map<string, { p: Promise<PreviewStatus | null>; a
 export function previewStatusFor(source: CinemaSource, t: TitleSummary, prebuffer = false, surface: PreviewSurface = 'full'): Promise<PreviewStatus | null> {
   if (!source.getPreviewStatus) return Promise.resolve(null);
   const ask = source.getPreviewStatus.bind(source);
-  const k = `${t.kind}:${t.id}:${surface}`;
+  const k = `${t.kind}:${t.id}:${surface}:${langTag(source, t)}`;
   const hit = statusCache.get(k);
   const age = hit ? Date.now() - hit.at : Infinity;
   if (hit && (hit.ready === undefined || (hit.ready ? age < 60_000 : age < 3000)) && (!prebuffer || hit.prebuffer || hit.ready === false)) return hit.p;

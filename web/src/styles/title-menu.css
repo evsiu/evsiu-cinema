@@ -262,3 +262,6 @@
 @media (prefers-reduced-motion: reduce) {
   .tmenu.anchored { animation: none; }
 }
+/* "More" and the languages it opens: languages this copy doesn't have yet (added from another copy); quieter than the file's own */
+.tmenu-more, .tmenu-add { opacity: 0.78; }
+.tmenu-more.is-focused, .tmenu-add.is-focused, .tmenu-more:hover, .tmenu-add:hover { opacity: 1; }
