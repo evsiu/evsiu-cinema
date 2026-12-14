@@ -115,12 +115,13 @@ test('title menu offers only languages we can get: the file\'s tracks on the NAS
   // any other language is behind "More": it adds that audio from another copy (14 Dec), so it is never offered as if the file had it
   await expect(page.getByTestId('audio-more')).toBeVisible();
   await expect(page.getByTestId('audio-add-fr')).toHaveCount(0);
-  await expect(page.getByTestId('pref-subtitleLang').locator('.tmenu-chip')).toHaveCount(3); // Off, English, Spanish
+  await expect(page.getByTestId('pref-subtitleLang').locator('.tmenu-chip:not(.tmenu-more)')).toHaveCount(3); // Off, English, Spanish
+  await expect(page.getByTestId('sub-more')).toBeVisible(); // every other subtitle language is behind "More" (14 Dec)
   // not on the NAS yet: no release has been picked, so only what the fetch aims for (an English original: just English + Original)
   await page.goto('/title/movie/m-ashfall');
   await page.getByTestId('title-actions-more').click();
-  await expect(page.getByTestId('pref-audioLang').locator('.tmenu-chip')).toHaveCount(2);
+  await expect(page.getByTestId('pref-audioLang').locator('.tmenu-chip:not(.tmenu-more)')).toHaveCount(2);
   await expect(page.getByTestId('title-audioLang-en')).toBeVisible();
   await expect(page.getByTestId('title-audioLang-es')).toHaveCount(0);
-  await expect(page.getByTestId('pref-subtitleLang').locator('.tmenu-chip')).toHaveCount(2); // Off, English
+  await expect(page.getByTestId('pref-subtitleLang').locator('.tmenu-chip:not(.tmenu-more)')).toHaveCount(2); // Off, English
 });

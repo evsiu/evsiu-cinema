@@ -20,7 +20,7 @@ import { reauth } from '../../app/reauth';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import type { MediaCaps } from '../../../../shared/quality/caps';
-import type { AdInfo, AudioRequestState } from '../../../../shared/types';
+import type { AdInfo, AudioRequestState, LanguagesFound } from '../../../../shared/types';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type {
@@ -379,6 +379,16 @@ export class LiveSource implements CinemaSource {
   }
   audioRequest(itemId: string, lang: string): Promise<AudioRequestState> {
     return this.call<AudioRequestState>(`/api/audio-request/${encodeURIComponent(itemId)}?lang=${encodeURIComponent(lang)}`);
+  }
+  requestSubtitle(itemId: string, lang: string): Promise<AudioRequestState> {
+    return this.call<AudioRequestState>(`/api/subtitle-request/${encodeURIComponent(itemId)}`, { method: 'POST', body: JSON.stringify({ lang }) });
+  }
+  subtitleRequest(itemId: string, lang: string): Promise<AudioRequestState> {
+    return this.call<AudioRequestState>(`/api/subtitle-request/${encodeURIComponent(itemId)}?lang=${encodeURIComponent(lang)}`);
+  }
+  languagesFound(q: { query: string; kind: 'movie' | 'tv'; year?: number; itemId?: string; part?: 'audio' | 'subtitles' }): Promise<LanguagesFound> {
+    const qs = new URLSearchParams({ q: q.query, kind: q.kind, ...(q.year ? { year: String(q.year) } : {}), ...(q.itemId ? { item: q.itemId } : {}), ...(q.part ? { part: q.part } : {}) });
+    return this.call<LanguagesFound>(`/api/languages-found?${qs}`);
   }
   /** round 9: trailer for a preview (cached 7 days by the BFF) */
   async getTrailer(kind: TitleKind, id: string): Promise<TrailerRef | null> {
@@ -866,7 +876,7 @@ export class LiveSource implements CinemaSource {
       // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
       const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
       const { webEngine: _w, ...rest } = opts;
-      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }).then((s) => {
+      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, audioLang, ...(eff.subtitleLang && eff.subtitleLang !== 'off' ? { subtitleLang: eff.subtitleLang } : {}), maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }).then((s) => {
         // remembered under both ids, so the title sheet and the next Play know it without the title page
         for (const id of new Set([titleId, s.titleId])) rememberOriginal(id, s.originalLanguage);
         return s;

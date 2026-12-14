@@ -15,7 +15,7 @@ import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/fil
 import { classifyJob, personKicker } from '../../../../shared/people';
 import { mockCricket, mockLeagueTeamStats, mockPlayerCareer, mockPlayerGameLog, mockPlayerSplits, mockRatings, mockTeamDepth, mockTeamInjuries } from './sportsB4';
 import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings, mockFollowedTeams } from './sportsHub';
-import type { AdInfo, AdItem, AdJob, AdLibraryApi, AudioRequestState } from '../../../../shared/types';
+import type { AdInfo, AdItem, AdJob, AdLibraryApi, AudioRequestState, LanguagesFound } from '../../../../shared/types';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
 import { leagueById } from '../../../../shared/sports';
@@ -625,6 +625,20 @@ export class MockSource implements CinemaSource {
     if (n === undefined) return { status: 'none' };
     this.audioReqs.set(k, n + 1);
     return { status: n >= 1 ? 'ready' : 'working' };
+  }
+
+  async requestSubtitle(itemId: string, lang: string): Promise<AudioRequestState> {
+    await this.lat();
+    this.audioReqs.set(`sub|${itemId}|${lang}`, 0);
+    return { status: 'working' };
+  }
+  async subtitleRequest(itemId: string, lang: string): Promise<AudioRequestState> {
+    return this.audioRequest(`sub|${itemId}`, lang);
+  }
+  /** mock: what copies of a title carry (Spanish, French, Hindi, plus the original) */
+  async languagesFound(): Promise<LanguagesFound> {
+    await this.lat();
+    return { audio: ['es', 'fr', 'hi', 'de'], subtitles: ['es', 'fr', 'ar', 'pl', 'tr'] };
   }
 
   async getMoreLikeThis(_kind: TitleKind, id: string): Promise<TitleSummary[]> {
