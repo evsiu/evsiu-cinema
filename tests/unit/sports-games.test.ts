@@ -1,9 +1,9 @@
 // Sports v2 Games list (shared/sports-games.ts): one chronological list over a window of days, grouped by the viewer's day, each game
 // matched to its recording or timer.
 import { describe, expect, it } from 'vitest';
-import { buildGameList, dayLabel, gamesWindow, localDay, matchesGame, recForGame } from '../../shared/sports-games';
+import { buildGameList, carrierLabel, dayLabel, gameActions, gameCarriers, gamesWindow, localDay, matchesGame, recForGame, type GameAction } from '../../shared/sports-games';
 import type { SportGame } from '../../shared/sports';
-import type { Recording, RecordingsData, Timer } from '../../shared/types';
+import type { LiveChannel, LiveProgram, Recording, RecordingsData, Timer } from '../../shared/types';
 
 const NOW = new Date(2026, 11, 14, 20, 0).getTime(); // Mon 14 Dec 2026, 8 PM local
 const at = (dayOff: number, h: number, m = 0) => new Date(2026, 11, 14 + dayOff, h, m).toISOString();
@@ -80,5 +80,84 @@ describe('the list', () => {
     expect(rows.map((r) => [r.g.id, r.board])).toEqual([[past.id, '2026-12-12'], [yday.id, '2026-12-13'], [late.id, '2026-12-13']]);
     expect(buildGameList([[past, yday]], undefined, NOW)).toMatchObject({ nowId: 'b', earlier: 1 });
     expect(buildGameList([], undefined, NOW)).toMatchObject({ days: [], nowId: undefined, earlier: 0 });
+  });
+});
+
+// ---------- the open row: where a game airs, and what it offers ----------
+const prog = (id: string, start: string, end: string, title = 'NBA Basketball', episode?: string): LiveProgram => ({ id, title, start, end, ...(episode ? { episode } : {}) });
+const chan = (id: string, name: string, programs: LiveProgram[] = []): LiveChannel => ({ id, number: id, name, logoSeed: id, programs });
+const kinds = (a: GameAction[]) => a.map((x) => x.kind);
+
+describe('where a game airs', () => {
+  const g: SportGame = { ...game('g', at(0, 19, 30), 'pre', 'New York Knicks', 'Brooklyn Nets', 'FOX'), broadcasts: [{ market: 'national', names: ['FOX'] }, { market: 'home', names: ['YES'] }, { market: 'away', names: ['MSG'] }, { market: 'national', names: ['ESPN+'] }] };
+  const guide = [
+    chan('fox', 'FOX', [prog('p-pre', at(0, 18), at(0, 19, 30), 'NFL Pregame'), prog('p-fox', at(0, 19, 30), at(0, 22))]),
+    chan('yes', 'YES Network', [prog('p-yes', at(0, 19), at(0, 22), 'Nets Basketball', 'Knicks at Nets')]),
+    chan('espn', 'ESPN', [prog('p-espn', at(0, 19), at(0, 22))]),
+  ];
+  const cs = gameCarriers(g, guide);
+  it('pairs each network the feed lists with our channel carrying it, and the airing there', () => {
+    expect(cs.map((c) => [c.net, c.market, c.channel?.id, c.program?.id])).toEqual([
+      ['FOX', 'national', 'fox', 'p-fox'], // the slot on air five minutes in (not the pre-game show before it)
+      ['YES', 'home', 'yes', 'p-yes'], // the airing that names the game
+      ['MSG', 'away', undefined, undefined], // not one of our channels
+      ['ESPN+', 'national', undefined, undefined], // a streaming service is not the channel it is named after
+    ]);
+  });
+  it('names a team\'s own broadcast for the team, a national one for its network', () => {
+    expect(carrierLabel(g, cs[0]!)).toBe('on FOX');
+    expect(carrierLabel(g, cs[1]!)).toBe('Nets broadcast');
+    expect(carrierLabel(g, cs[2]!)).toBe('Knicks broadcast');
+  });
+  it('falls back to the one broadcast string when the feed has no list', () => {
+    const plain = game('h', at(0, 19, 30), 'pre', 'A Team', 'B Team', 'ESPN, ABC');
+    expect(gameCarriers(plain, guide).map((c) => [c.net, c.channel?.id])).toEqual([['ESPN', 'espn'], ['ABC', undefined]]);
+  });
+  it('a recording / timer of one of the game\'s airings is the game\'s, whatever it is titled', () => {
+    const t: Timer = { id: 't', programId: 'p-fox', channelId: 'fox', channelName: 'FOX', title: 'Sunday Night Live', start: at(0, 19, 30), end: at(0, 22), status: 'scheduled' };
+    expect(recForGame(g, dvr([], [t]))).toBeUndefined();
+    expect(recForGame(g, dvr([], [t]), ['p-fox'])).toEqual({ kind: 'timer', timer: t });
+  });
+});
+
+describe('what an open row offers', () => {
+  const base = { dvr: dvr(), canRecord: true, hidden: false, now: NOW };
+  const live: SportGame = { ...game('l', at(0, 19, 30), 'in', 'New York Knicks', 'Brooklyn Nets', 'FOX'), broadcasts: [{ market: 'national', names: ['FOX'] }, { market: 'home', names: ['YES'] }, { market: 'away', names: ['MSG'] }] };
+  const guide = [chan('fox', 'FOX', [prog('p-fox', at(0, 19, 30), at(0, 22))]), chan('yes', 'YES Network', [prog('p-yes', at(0, 19, 30), at(0, 22))])];
+  it('live: each of our channels carrying it, Record, then the game; the rest named as not ours', () => {
+    const o = gameActions(live, { ...base, carriers: gameCarriers(live, guide) });
+    expect(o.actions.slice(0, 2)).toEqual([{ kind: 'watch', label: 'Watch on FOX', channelId: 'fox' }, { kind: 'watch', label: 'Watch Nets broadcast', sub: 'YES Network', channelId: 'yes' }]);
+    expect(kinds(o.actions)).toEqual(['watch', 'watch', 'record', 'details']);
+    expect(o.note).toBe('Also on MSG · not in your channels');
+  });
+  it('live and recording: from the start, and Stop (the timer behind it)', () => {
+    const r = rec({ id: 'r-live', status: 'recording', programId: 'p-fox', start: at(0, 19, 30), end: at(0, 22) });
+    const t: Timer = { id: 't-live', programId: 'p-fox', channelId: 'fox', channelName: 'FOX', title: 'x', start: r.start, end: r.end, status: 'recording' };
+    const o = gameActions(live, { ...base, dvr: dvr([r], [t]), carriers: gameCarriers(live, guide), rec: { kind: 'rec', rec: r } });
+    expect(kinds(o.actions)).toEqual(['watch', 'watch', 'from-start', 'cancel', 'details']);
+    expect(o.actions[3]).toEqual({ kind: 'cancel', timerId: 't-live', stop: true });
+  });
+  it('later today: Record on the channel (Cancel once set); Watch only in the last 15 minutes', () => {
+    const pre = { ...live, state: 'pre' as const, start: new Date(NOW + 3 * 3600_000).toISOString() };
+    const g2 = { ...pre, broadcasts: [{ market: 'national', names: ['FOX'] }] };
+    const gd = [chan('fox', 'FOX', [prog('p-late', pre.start, new Date(NOW + 6 * 3600_000).toISOString())])];
+    expect(gameActions(g2, { ...base, carriers: gameCarriers(g2, gd) }).actions).toEqual([{ kind: 'record', programId: 'p-late', sub: 'on FOX' }, { kind: 'details', label: 'Preview' }]);
+    const t: Timer = { id: 't9', programId: 'p-late', channelId: 'fox', channelName: 'FOX', title: 'x', start: pre.start, end: pre.start, status: 'scheduled' };
+    expect(kinds(gameActions(g2, { ...base, carriers: gameCarriers(g2, gd), rec: { kind: 'timer', timer: t } }).actions)).toEqual(['cancel', 'details']);
+    const soon = { ...g2, start: new Date(NOW + 10 * 60_000).toISOString() };
+    expect(kinds(gameActions(soon, { ...base, carriers: gameCarriers(soon, gd) }).actions)[0]).toBe('watch');
+  });
+  it('a kids profile is not offered recording', () => {
+    expect(kinds(gameActions(live, { ...base, canRecord: false, carriers: gameCarriers(live, guide) }).actions)).toEqual(['watch', 'watch', 'details']);
+  });
+  it('finished: the recording, else the replay; Show score when scores are hidden; no channels', () => {
+    const post = { ...live, state: 'post' as const };
+    const r = rec({ id: 'r-done', status: 'completed' });
+    expect(gameActions(post, { ...base, carriers: [], rec: { kind: 'rec', rec: r } }).actions).toEqual([{ kind: 'play', recId: 'r-done' }, { kind: 'details', label: 'Box score' }]);
+    expect(kinds(gameActions(post, { ...base, carriers: [], hidden: true }).actions)).toEqual(['replay', 'reveal', 'details']);
+  });
+  it('an event page is named for what it shows', () => {
+    const race: SportGame = { id: 'r', name: 'Grand Prix', start: at(0, 13), state: 'pre', detail: '', field: [] };
+    expect(gameActions(race, { ...base, carriers: [] }).actions).toEqual([{ kind: 'details', label: 'Leaderboard' }]);
   });
 });

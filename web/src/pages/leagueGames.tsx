@@ -6,14 +6,20 @@
 // (the focus engine's eased scroll, `data-scroll-line`) and the row settles into place with a small spring from the side it came from; with a
 // mouse or a finger the list snaps to rows. Transform and opacity only, nothing listens to scrolling.
 // Data: the scoreboards of the window of days (shared/sports-games.ts gamesWindow; today's comes from the page, which keeps it live) and the
-// DVR, whose recordings and timers are matched to the games.
+// DVR, whose recordings and timers are matched to the games, and the page's guide (where each game airs on our channels).
+// A press (OK, a click, a tap) opens a row a little: the ways to watch it (each of our channels carrying it, live), record it or stop / cancel
+// that, the recording or the full replay of a finished game, its score when scores are hidden, and its game page (shared gameActions).
+// One row is open at a time; Back, a second press, or moving to another row with the remote closes it.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { ErrorNote } from '../components/ui';
-import { Focusable, FocusSection } from '../nav/spatial';
-import { buildGameList, gamesWindow, localDay, type GameRow } from '../../../shared/sports-games';
+import { Icon } from '../components/Icon';
+import { Focusable, FocusSection, setFocus, useBackHandler } from '../nav/spatial';
+import { buildGameList, gameActions, gamesWindow, localDay, type GameAction, type GameRow } from '../../../shared/sports-games';
 import type { League, SportGame } from '../../../shared/sports';
+import type { LiveChannel } from '../../../shared/types';
+import { WatchReplay } from './WatchReplay';
 import { fmtDate } from '../../../shared/date-format';
 import { addDays, Badge, ymd } from './sportsHub';
 import { SkeletonRows } from './sportsLive';
@@ -27,16 +33,17 @@ export const gameKey = (id: string) => `LGG-${id}`;
 const time = (iso: string) => fmtDate(iso, { hour: 'numeric', minute: '2-digit' });
 const score = (g: SportGame) => (g.sides && g.sides[0].score != null && g.sides[1].score != null ? `${g.sides[0].score}–${g.sides[1].score}` : '');
 
-function Row({ r, hide, now, onEnter, onFocused }: { r: GameRow; hide: boolean; now: number; onEnter: () => void; onFocused: () => void }) {
+function Row({ r, hide, now, open, onEnter, onFocused }: { r: GameRow; hide: boolean; now: number; open: boolean; onEnter: () => void; onFocused: () => void }) {
   const { g, rec } = r;
   const s = g.sides;
   const recorded = rec?.kind === 'rec' && rec.rec.status === 'completed';
-  const recording = rec?.kind === 'rec' && rec.rec.status === 'recording';
+  // (a timer that has started is a recording too, before the DVR lists the file)
+  const recording = (rec?.kind === 'rec' && rec.rec.status === 'recording') || (rec?.kind === 'timer' && rec.timer.status === 'recording');
   const win = (i: 0 | 1) => !hide && g.state === 'post' && s?.[i].winner === true;
   const soon = g.state === 'pre' ? Math.round((Date.parse(g.start) - now) / 60_000) : Infinity;
   const label = `${s ? `${s[0].name} at ${s[1].name}` : g.name}, ${g.state === 'in' ? 'live now' : g.state === 'post' ? (recorded ? 'recorded' : 'final') : time(g.start)}`;
   return (
-    <Focusable as="div" focusKey={gameKey(g.id)} className={`gl-row ${g.state}${recorded ? ' rec' : ''}`} onEnter={onEnter} onFocused={onFocused} testId={`lgg-${g.id}`} label={label}>
+    <Focusable as="div" focusKey={gameKey(g.id)} className={`gl-row ${g.state}${recorded ? ' rec' : ''}${open ? ' open' : ''}`} onEnter={onEnter} onFocused={onFocused} testId={`lgg-${g.id}`} label={label} extraProps={{ 'aria-expanded': open ? 'true' : 'false', 'data-line-at': '' }}>
       <span className="gl-time">{g.state === 'in' ? <><i className="gl-live-dot" />Live</> : time(g.start)}</span>
       <span className="gl-match">
         {s ? (
@@ -59,7 +66,32 @@ function Row({ r, hide, now, onEnter, onFocused }: { r: GameRow; hide: boolean; 
   );
 }
 
-export function LeagueGames({ league, today, hide, open, onNow }: {
+const actKey = (id: string, i: number) => `LGA-${id}-${i}`;
+const actText = (a: GameAction): string =>
+  a.kind === 'watch' ? a.label : a.kind === 'from-start' ? 'Watch from the start' : a.kind === 'play' ? 'Watch recording' : a.kind === 'record' ? 'Record'
+    : a.kind === 'cancel' ? (a.stop ? 'Stop recording' : 'Cancel recording') : a.kind === 'reveal' ? 'Show score' : a.kind === 'details' ? a.label : 'Watch replay';
+const actIcon = (a: GameAction) =>
+  a.kind === 'watch' || a.kind === 'play' ? <Icon name="play" size={16} /> : a.kind === 'from-start' ? <Icon name="restart" size={16} /> : a.kind === 'record' ? <i className="gl-rec-dot" />
+    : a.kind === 'cancel' ? (a.stop ? <i className="gl-stop" /> : <Icon name="close" size={16} />) : a.kind === 'reveal' ? <Icon name="eye" size={16} /> : <Icon name="info" size={16} />;
+
+/** the open row's controls: one line under the row (they wrap on a phone) and a note of where else it airs */
+function Panel({ r, league, acts, note, onAct }: { r: GameRow; league: League; acts: GameAction[]; note?: string; onAct: (a: GameAction) => void }) {
+  const { g } = r;
+  return (
+    <FocusSection focusKey={`LGA-${g.id}`} className="gl-panel" row testId={`lgg-panel-${g.id}`}>
+      {acts.map((a, i) => a.kind === 'replay' ? (
+        <WatchReplay key="replay" className="gl-act" req={{ league: league.id, id: g.id, start: g.start, name: g.name, ...(g.sides ? { sides: [g.sides[0].name, g.sides[1].name] as [string, string] } : {}) }} />
+      ) : (
+        <Focusable key={`${a.kind}-${i}`} focusKey={actKey(g.id, i)} className={`gl-act k-${a.kind}${i === 0 ? ' first' : ''}`} onEnter={() => onAct(a)} testId={`lgg-act-${a.kind}`} label={a.kind === 'watch' && a.sub ? `${a.label}, on ${a.sub}` : a.kind === 'record' && a.sub ? `Record ${a.sub}` : actText(a)}>
+          {actIcon(a)}<span>{actText(a)}</span>{(a.kind === 'watch' || a.kind === 'record') && a.sub && <small>{a.sub}</small>}
+        </Focusable>
+      ))}
+      {note && <span className="gl-note" data-testid="lgg-note">{note}</span>}
+    </FocusSection>
+  );
+}
+
+export function LeagueGames({ league, today, hide, open, onNow, guide }: {
   league: League;
   /** today's board (the page keeps it current while a game is live); undefined while it loads ([] if it failed) */
   today: SportGame[] | undefined;
@@ -68,8 +100,10 @@ export function LeagueGames({ league, today, hide, open, onNow }: {
   open: (g: SportGame, day?: string) => void;
   /** the focus key of the row the list opens on (Down from the tabs goes there, not to the game above it) */
   onNow?: (key: string | undefined) => void;
+  /** the page's live guide (sports channels): which of our channels carries each game, and the airing Record schedules */
+  guide?: LiveChannel[];
 }) {
-  const { source, profile } = useApp();
+  const { source, profile, toast } = useApp();
   const nav = useNavigate();
   const now = useNow();
   const win = gamesWindow(league);
@@ -79,7 +113,7 @@ export function LeagueGames({ league, today, hide, open, onNow }: {
   const dvr = useData(() => source.getRecordings().catch(() => undefined), [], 'live:recordings:games');
   // the minute is enough for the day labels and "in 20 min"
   const minute = Math.floor(now / 60_000);
-  const list = useMemo(() => buildGameList([...(boards.data ?? []), today], dvr.data, minute * 60_000, [...days, ymd(addDays(0))]), [boards.data, today, dvr.data, minute, days]);
+  const list = useMemo(() => buildGameList([...(boards.data ?? []), today], dvr.data, minute * 60_000, [...days, ymd(addDays(0))], guide), [boards.data, today, dvr.data, minute, days, guide]);
   const nowKey = list.nowId ? gameKey(list.nowId) : undefined;
   useEffect(() => onNow?.(nowKey), [nowKey, onNow]);
 
@@ -132,15 +166,66 @@ export function LeagueGames({ league, today, hide, open, onNow }: {
   // which way the last press went: the row that takes the focus settles in from that side (no re-render: a data attribute on the box)
   const lastIx = useRef(-1);
   const order = useMemo(() => new Map(list.days.flatMap((d) => d.rows).map((r, i) => [r.g.id, i])), [list]);
+  // the open row (one at a time), and the games whose score was shown with scores hidden
+  const [openId, setOpenId] = useState<string | undefined>(undefined);
+  const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set());
+  const wantFocus = useRef<string | undefined>(undefined);
+  const kbd = () => document.documentElement.classList.contains('kbd');
   const focused = useCallback((id: string) => {
+    // the remote moving on to another row closes the open one (a pointer passing over rows does not)
+    if (kbd()) setOpenId((o) => (o && o !== id ? undefined : o));
     const i = order.get(id) ?? -1;
     if (box.current && lastIx.current >= 0 && i !== lastIx.current) box.current.dataset.dir = i > lastIx.current ? 'down' : 'up';
     lastIx.current = i;
   }, [order]);
 
-  const play = (r: GameRow) => {
-    if (r.rec?.kind === 'rec' && r.rec.rec.status === 'completed') nav(`/play/${encodeURIComponent(r.rec.rec.id)}?restart=1`);
-    else open(r.g, r.board);
+  // a press opens the row (a second one closes it); with the remote the focus goes to its first control, so OK, OK does the obvious thing
+  const toggle = (r: GameRow) => {
+    if (openId === r.g.id) return setOpenId(undefined);
+    setOpenId(r.g.id);
+    wantFocus.current = kbd() ? r.g.id : undefined;
+  };
+  useEffect(() => {
+    const id = wantFocus.current;
+    if (!id || id !== openId || !el) return;
+    wantFocus.current = undefined;
+    // (the first control that drew: the replay chip draws once the server answers)
+    const fk = el.querySelector(`[data-testid="lgg-panel-${CSS.escape(id)}"] [data-fk]`)?.getAttribute('data-fk');
+    if (fk) setFocus(fk);
+  }, [openId, el]);
+  // Back closes the open row and puts the focus on it
+  useBackHandler(() => {
+    if (!openId) return false;
+    const id = openId;
+    setOpenId(undefined);
+    if (kbd()) setFocus(gameKey(id));
+    return true;
+  }, !!openId);
+  // an open row near the bottom: the list moves up just enough to show its controls
+  useEffect(() => {
+    if (!openId || !el) return;
+    const t = requestAnimationFrame(() => {
+      const p = el.querySelector(`[data-testid="lgg-panel-${CSS.escape(openId)}"]`);
+      if (!p) return;
+      const over = p.getBoundingClientRect().bottom - (el.getBoundingClientRect().bottom - el.clientHeight * 0.12);
+      if (over > 0) el.scrollBy({ top: over, behavior: document.documentElement.dataset.fx === 'off' ? 'auto' : 'smooth' });
+    });
+    return () => cancelAnimationFrame(t);
+  }, [openId, el]);
+
+  const canRecord = !profile?.isKids;
+  const nameOf = (g: SportGame) => (g.sides ? `${g.sides[0].short} @ ${g.sides[1].short}` : g.name);
+  const act = (r: GameRow, a: GameAction) => {
+    const { g } = r;
+    if (a.kind === 'watch') nav(`/play/${encodeURIComponent(a.channelId)}?channel=1`);
+    else if (a.kind === 'play' || a.kind === 'from-start') nav(`/play/${encodeURIComponent(a.recId)}?restart=1`);
+    else if (a.kind === 'details') open(g, r.board);
+    else if (a.kind === 'reveal') setShown((x) => new Set([...x, g.id]));
+    else if (a.kind === 'record') {
+      void source.record(a.programId).then(() => { toast(`Recording ${nameOf(g)}`); dvr.reload(); }, (e: Error) => toast(`Couldn’t schedule that — ${e.message || 'try again'}`, 'err'));
+    } else if (a.kind === 'cancel') {
+      void source.cancelRecording(a.timerId).then(() => { toast(a.stop ? `Stopped recording ${nameOf(g)}` : `Cancelled the recording of ${nameOf(g)}`); dvr.reload(); }, (e: Error) => toast(`Couldn’t do that — ${e.message || 'try again'}`, 'err'));
+    }
   };
 
   if (boards.error && !boards.data && !today?.length) return <ErrorNote error={boards.error} retry={boards.reload} />;
@@ -168,10 +253,14 @@ export function LeagueGames({ league, today, hide, open, onNow }: {
               <div className="gl-gutter" aria-hidden="true"><span className="gl-dlabel">{d.label}</span></div>
               <div className="gl-rows">
                 {d.rows.map((r) => (
-                  <div key={r.g.id} className="gl-slot" ref={r.g.id === firstId ? first : undefined}>
+                  <div key={r.g.id} className={`gl-slot${r.g.id === openId ? ' open' : ''}`} ref={r.g.id === firstId ? first : undefined} data-line>
                     {/* the line between what was played and what is on / next */}
                     {r.g.id === list.nowId && r.g.state !== 'post' && list.earlier > 0 && <div className="gl-now" aria-hidden="true"><span>Now</span></div>}
-                    <Row r={r} hide={hide} now={now} onEnter={() => play(r)} onFocused={() => focused(r.g.id)} />
+                    <Row r={r} hide={hide && !shown.has(r.g.id)} now={now} open={r.g.id === openId} onEnter={() => toggle(r)} onFocused={() => focused(r.g.id)} />
+                    {r.g.id === openId && (() => {
+                      const { actions, note } = gameActions(r.g, { carriers: r.carriers ?? [], rec: r.rec, dvr: dvr.data, canRecord, hidden: hide && !shown.has(r.g.id), now });
+                      return <Panel r={r} league={league} acts={actions} note={note} onAct={(a) => act(r, a)} />;
+                    })()}
                   </div>
                 ))}
               </div>

@@ -14,7 +14,7 @@ import assEn from '../../assets/media/reel.en.ass?url';
 import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/filters';
 import { classifyJob, personKicker } from '../../../../shared/people';
 import { mockCricket, mockLeagueTeamStats, mockPlayerCareer, mockPlayerGameLog, mockPlayerSplits, mockRatings, mockTeamDepth, mockTeamInjuries } from './sportsB4';
-import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings, mockFollowedTeams, mockSportsDvr } from './sportsHub';
+import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings, mockFollowedTeams, mockSportsDvr, withMockBroadcasts } from './sportsHub';
 import type { AdInfo, AdItem, AdJob, AdLibraryApi } from '../../../../shared/types';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
@@ -773,7 +773,10 @@ export class MockSource implements CinemaSource {
 
   async getScoreboard(league: string, date?: string): Promise<Scoreboard> {
     await this.lat();
-    return this.profile?.isKids ? { league, date: date ?? '', games: [] } : mockScoreboard(league, date);
+    if (this.profile?.isKids) return { league, date: date ?? '', games: [] };
+    const sb = mockScoreboard(league, date);
+    // the sample networks behind the Games list's open row ride with the sample recordings (?mockSportsRec=1): v1 pages never see them
+    return mockSportsRec() ? { ...sb, games: withMockBroadcasts(sb.games) } : sb;
   }
   async getStandings(league: string): Promise<Standings> {
     await this.lat();

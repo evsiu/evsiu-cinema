@@ -105,8 +105,13 @@ function LeagueBody({ league }: { league: League }) {
   const [custom, setCustom] = useState(false);
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   const [tabRaw, setTab] = usePageStateOf<Tab | 'overview'>('tab', 'scores');
-  const tab: Tab = tabRaw === 'overview' ? 'scores' : tabRaw;
-  const [stView, setStView] = usePageStateOf<'table' | 'bracket'>('stview', 'table', true);
+  const v2On = !!settings.sportsV2;
+  // (Sports v2 folds Leaders into Standings: a Leaders tab remembered from before opens there, on its stat leaders)
+  const tab: Tab = tabRaw === 'overview' ? 'scores' : v2On && tabRaw === 'leaders' ? 'standings' : tabRaw;
+  const [stView, setStView] = usePageStateOf<'table' | 'bracket' | 'leaders'>('stview', 'table', true);
+  useEffect(() => {
+    if (v2On && tabRaw === 'leaders') { setTab('standings'); setStView('leaders'); }
+  }, [v2On, tabRaw]); // eslint-disable-line react-hooks/exhaustive-deps
   const [offset, setOffset] = usePageState('offset', 0, true);
   const [cap, setCap] = useState(CARD_CAP);
   const [leaderIx, setLeaderIx] = usePageState('leaderIx', 0, true);
@@ -130,7 +135,11 @@ function LeagueBody({ league }: { league: League }) {
   // a tournament league (a game carries a round note) gets a Bracket view; its rounds are read from the days around today, only when it is opened
   const dayBracket = useMemo(() => buildBracket([...games, ...(todayBoard.data?.games ?? [])]), [games, todayBoard.data]);
   const bracketOn = league.kind === 'match' && dayBracket.length > 0;
-  const wantBracket = bracketOn && tab === 'standings' && (stView === 'bracket' || !hasTable(league));
+  // the Standings tab's view (v2: also its stat leaders). The table is there when the league has one with rows; a league with only leaders shows them
+  const hasStandings = (hasTable(league) && !(st.data && !st.data.groups.length) && !(st.error && !st.data && !league.standings)) || bracketOn;
+  const hasLeaders = (leaders.data?.boards.length ?? 0) > 0;
+  const view: 'table' | 'bracket' | 'leaders' = v2On && hasLeaders && (stView === 'leaders' || !hasStandings) ? 'leaders' : stView === 'leaders' ? 'table' : stView;
+  const wantBracket = bracketOn && tab === 'standings' && view !== 'leaders' && (view === 'bracket' || !hasTable(league));
   const wide = useData(() => (wantBracket ? Promise.all(Array.from({ length: BRACKET_DAYS * 2 + 1 }, (_, k) => source.getScoreboard(league.id, ymd(addDays(k - BRACKET_DAYS))).catch(() => undefined))) : Promise.resolve(undefined)), [wantBracket, league.id, profile?.id], wantBracket ? `bk:${league.id}:${today}` : undefined);
   const rounds = useMemo(() => wide.data ? buildBracket(wide.data.flatMap((b) => b?.games ?? [])) : dayBracket, [wide.data, dayBracket]);
   const todays = useMemo(() => (date === today ? sb.data : todayBoard.data)?.games ?? [], [date, today, sb.data, todayBoard.data]);
@@ -163,8 +172,10 @@ function LeagueBody({ league }: { league: League }) {
   // (`d`: the day of the board the game came from; the Games list passes each game's own)
   const open = useCallback((g: SportGame, d: string = date) => (g.sides && league.kind === 'match' ? nav(`/sports/game/${encodeURIComponent(league.id)}/${encodeURIComponent(g.id)}`) : g.field || g.bouts ? nav(`/sports/event/${encodeURIComponent(league.id)}/${encodeURIComponent(g.id)}?d=${d}`) : setGame(g)), [league, nav, date]);
   const boards = leaders.data?.boards ?? [];
-  const tabs: Tab[] = ['scores', ...((hasTable(league) && !(st.data && !st.data.groups.length) && !(st.error && !st.data && !league.standings)) || bracketOn ? (['standings'] as Tab[]) : []), ...(boards.length ? (['leaders'] as Tab[]) : []), 'news'];
-  const label: Record<Tab, string> = { scores: v2 ? 'Games' : league.kind === 'field' ? 'Results' : 'Scores', standings: rankingKind(league) ? 'Rankings' : 'Standings', leaders: 'Leaders', news: 'News' };
+  const tabs: Tab[] = v2
+    ? ['scores', ...(hasStandings || boards.length ? (['standings'] as Tab[]) : []), 'news']
+    : ['scores', ...(hasStandings ? (['standings'] as Tab[]) : []), ...(boards.length ? (['leaders'] as Tab[]) : []), 'news'];
+  const label: Record<Tab, string> = { scores: v2 ? 'Games' : league.kind === 'field' ? 'Results' : 'Scores', standings: v2 && !hasStandings ? 'Stats' : rankingKind(league) ? 'Rankings' : 'Standings', leaders: 'Leaders', news: 'News' };
   const noun = league.kind === 'field' ? 'events' : 'games';
   const pick = (t: Tab) => fadeSwap(() => { setTab(t); setCap(CARD_CAP); });
 
@@ -208,6 +219,19 @@ function LeagueBody({ league }: { league: League }) {
       ))}
     </FocusSection>
   );
+
+  const leadersEl = boards.length > 0 ? (
+    <div className="s4-lead" data-testid="leaders">
+      <FocusSection focusKey="LG-leaders-cats" className="s4-cats" row>
+        {boards.map((b, i) => (
+          <Focusable key={b.key} focusKey={`LG-cat-${i}`} className={`chip${i === Math.min(leaderIx, boards.length - 1) ? ' on' : ''}`} selected={i === Math.min(leaderIx, boards.length - 1)} onEnter={() => setLeaderIx(i)} testId={`leader-cat-${b.key}`}>
+            {b.label}
+          </Focusable>
+        ))}
+      </FocusSection>
+      <LeaderBoardPanel key={boards[Math.min(leaderIx, boards.length - 1)]!.key} b={boards[Math.min(leaderIx, boards.length - 1)]!} lid={league.id} prefix="LG-LB" />
+    </div>
+  ) : null;
 
   return (
     // Sports v2 (14 Dec 2026): no tagline under the name, and a smaller name (sports-studio-league.css .lm-v2); the header is one line with the
@@ -275,7 +299,7 @@ function LeagueBody({ league }: { league: League }) {
         </div>
       )}
       <div className="lg-body s4-body">
-        {tab === 'scores' && v2 && <LeagueGames league={league} today={sb.data?.games ?? (sb.error ? [] : undefined)} hide={hide} open={open} onNow={setGamesNow} />}
+        {tab === 'scores' && v2 && <LeagueGames league={league} today={sb.data?.games ?? (sb.error ? [] : undefined)} hide={hide} open={open} onNow={setGamesNow} guide={guide.data} />}
         {tab === 'scores' && !v2 && (sb.error && !sb.data ? <ErrorNote error={sb.error} retry={sb.reload} /> : !sb.data ? <SkeletonRows n={6} tall /> : (
           <>
             {offset === 0 && shown('timeline') && <div className="s4-bleed"><SportsTimeline channels={guide.data} rec={rec.data} scope={{ label: league.short, league, broadcasts: todays.map((g) => g.broadcast) }} title="Watch" liveGames={live.length} reload={() => { guide.reload(); rec.reload(); }} idPrefix="LGT" /></div>}
@@ -297,31 +321,26 @@ function LeagueBody({ league }: { league: League }) {
             {offset === 0 && shown('channels') && carriers.length > 0 && <ChannelChips league={league} items={carriers} onAir={onAir} />}
           </>
         ))}
-        {tab === 'standings' && (
-          <>
-            {bracketOn && hasTable(league) && (
-              <FocusSection focusKey="LG-stview" className="s4-cats" row>
-                {(['table', 'bracket'] as const).map((v) => (
-                  <Focusable key={v} focusKey={`LG-stview-${v}`} className={`chip${stView === v ? ' on' : ''}`} selected={stView === v} onEnter={() => setStView(v)} testId={`stview-${v}`}>{v === 'table' ? label.standings : 'Bracket'}</Focusable>
-                ))}
-              </FocusSection>
-            )}
-            {wantBracket ? (wide.loading && !wide.data ? <SkeletonRows n={4} tall /> : <BracketView rounds={rounds} leagueId={league.id} hide={hide} />)
-              : st.error && !st.data ? <ErrorNote error={st.error} retry={st.reload} /> : st.data ? <StandingsView data={st.data} league={league} favs={favs} toggle={toggle} /> : <SkeletonRows n={6} />}
-          </>
-        )}
-        {tab === 'leaders' && boards.length > 0 && (
-          <div className="s4-lead" data-testid="leaders">
-            <FocusSection focusKey="LG-leaders-cats" className="s4-cats" row>
-              {boards.map((b, i) => (
-                <Focusable key={b.key} focusKey={`LG-cat-${i}`} className={`chip${i === Math.min(leaderIx, boards.length - 1) ? ' on' : ''}`} selected={i === Math.min(leaderIx, boards.length - 1)} onEnter={() => setLeaderIx(i)} testId={`leader-cat-${b.key}`}>
-                  {b.label}
-                </Focusable>
-              ))}
-            </FocusSection>
-            <LeaderBoardPanel key={boards[Math.min(leaderIx, boards.length - 1)]!.key} b={boards[Math.min(leaderIx, boards.length - 1)]!} lid={league.id} prefix="LG-LB" />
-          </div>
-        )}
+        {tab === 'standings' && (() => {
+          // the views the tab offers: the table, the bracket (a knockout stage), and in v2 the stat leaders
+          const views = ([...(hasTable(league) && hasStandings ? ['table'] : []), ...(bracketOn ? ['bracket'] : []), ...(v2 && hasLeaders ? ['leaders'] : [])] as const) as readonly ('table' | 'bracket' | 'leaders')[];
+          const vLabel = (v: 'table' | 'bracket' | 'leaders') => (v === 'table' ? (rankingKind(league) ? 'Rankings' : 'Standings') : v === 'bracket' ? 'Bracket' : 'Leaders');
+          return (
+            <>
+              {views.length > 1 && (
+                <FocusSection focusKey="LG-stview" className="s4-cats" row>
+                  {views.map((v) => (
+                    <Focusable key={v} focusKey={`LG-stview-${v}`} className={`chip${view === v ? ' on' : ''}`} selected={view === v} onEnter={() => setStView(v)} testId={`stview-${v}`}>{v2 ? vLabel(v) : v === 'table' ? label.standings : 'Bracket'}</Focusable>
+                  ))}
+                </FocusSection>
+              )}
+              {view === 'leaders' && hasLeaders ? leadersEl
+                : wantBracket ? (wide.loading && !wide.data ? <SkeletonRows n={4} tall /> : <BracketView rounds={rounds} leagueId={league.id} hide={hide} />)
+                : st.error && !st.data ? <ErrorNote error={st.error} retry={st.reload} /> : st.data ? <StandingsView data={st.data} league={league} favs={favs} toggle={toggle} /> : <SkeletonRows n={6} />}
+            </>
+          );
+        })()}
+        {tab === 'leaders' && boards.length > 0 && leadersEl}
         {tab === 'news' && (news.data?.length ? <NewsBlock items={news.data} prefix="NEWS" variant="full" /> : <p className="empty lg-empty">No headlines right now.</p>)}
       </div>
       <Detail g={game} league={league} hide={hide} favs={favs} toggle={toggle} onClose={() => setGame(null)} />

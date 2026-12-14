@@ -137,6 +137,21 @@ export function mockSportsDvr(now: number, channels: readonly { id: string; name
   return { recordings, scheduled };
 }
 
+/**
+ * the demo's networks per game (with mockSportsRec on, the Sports v2 Games list's open row): ESPN's feed names a national broadcast and,
+ * for many games, each team's own (its home market). Sample markets on the demo guide's ESPN / ABC / TNT / NBC, and the networks no channel
+ * of the demo carries (Peacock, ESPN+), so every kind of choice shows: "Watch on ESPN", "Watch <team> broadcast", "not in your channels".
+ */
+export function withMockBroadcasts(games: SportGame[]): SportGame[] {
+  return games.map((g) => {
+    if (!g.sides || !g.broadcast || g.broadcasts) return g;
+    const i = Number(g.id.split('-').pop()) || 0;
+    const extra: { market: string; names: string[] }[] =
+      i % 5 === 0 ? [{ market: 'home', names: ['NBC'] }] : i % 5 === 1 ? [{ market: 'national', names: ['ESPN+'] }] : i % 5 === 4 ? [{ market: 'away', names: ['ABC'] }] : [];
+    return { ...g, broadcasts: [{ market: 'national', names: [g.broadcast] }, ...extra] };
+  });
+}
+
 /** a ranking table for the leagues ESPN publishes rankings for (golf FedExCup, tennis, UFC divisions) */
 function mockRankings(l: League, kind: RankingKind): Standings {
   const columns = rankingColumns(kind);

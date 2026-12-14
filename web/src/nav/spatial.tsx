@@ -490,7 +490,10 @@ function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false):
       // the focused row a little above the middle so what came before stays in sight above it): every arrow press rests the row on it
       const box = scroller.getBoundingClientRect();
       const want = box.top + box.height * ownLine;
-      if (Math.abs(rect.top - want) > 3) pageTop = cur + rect.top - want;
+      // (a row's own controls, opened under it, keep the row on the line: `data-line` marks the block, `data-line-at` the part that rests there)
+      const at = (el.closest('[data-line]')?.querySelector('[data-line-at]') as HTMLElement | null) ?? null;
+      const top = at ? at.getBoundingClientRect().top : rect.top;
+      if (Math.abs(top - want) > 3) pageTop = cur + top - want;
     } else {
       const vh = window.innerHeight;
       const line = vh * 0.3;

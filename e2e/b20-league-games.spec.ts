@@ -1,7 +1,8 @@
 // Sports v2 league page, Games tab (14 Dec 2026): the first tab is "Games", one list of the league's games read top to bottom in the order
 // they start (past, recorded ones marked, above; live and next below), opening on "now" with the games before it in sight above. With the
-// remote, Down from the tabs lands on "now" and every press rests a row on the list's line; OK on a recorded game plays it. The day strip,
-// Watch rail, cards, standings, channels and Customize are hidden. v1 keeps its Scores tab. (pages/leagueGames.tsx, shared/sports-games.ts)
+// remote, Down from the tabs lands on "now" and every press rests a row on the list's line. A press opens a row a little: watch it on each of
+// our channels carrying it, record it (or stop / cancel), its recording or replay, its game page. The day strip, Watch rail, cards, standings,
+// channels and Customize are hidden; Leaders is a view of Standings. v1 keeps its tabs. (pages/leagueGames.tsx, shared/sports-games.ts)
 // The clock is pinned to the gate's evening (a game is on in every league): the same list whatever time the suite runs.
 import { expect, test, type Page } from '@playwright/test';
 import { go, pinSportsClock, signIn, VPS } from './support/sportsLayout';
@@ -52,7 +53,7 @@ test('v2: the first tab is Games, one list oldest to newest that opens on now; t
   await expect.poll(past).toBeGreaterThan(1);
 });
 
-test('remote: Down from the tabs lands on now, each press rests a row on the line, OK on a recorded game plays it', async ({ page }) => {
+test('remote: Down from the tabs lands on now, each press rests a row on the line; OK opens a recorded game, OK again plays it', async ({ page }) => {
   await openGames(page);
   expect(await fk(page)).toBe('LG-tab-scores');
   await page.keyboard.press('ArrowDown');
@@ -72,6 +73,12 @@ test('remote: Down from the tabs lands on now, each press rests a row on the lin
   expect(await page.locator(row(k)).getAttribute('class')).toMatch(/\brec\b/);
   const line = await at(page, row(k));
   expect(Math.abs(line - 0.4)).toBeLessThan(0.03);
+  // OK opens the row with the focus on its first control (Watch recording); the row stays on the line; OK plays
+  await page.keyboard.press('Enter');
+  await expect(page.locator(`[data-testid="lgg-panel-${k.slice(4)}"]`)).toBeVisible();
+  await expect.poll(() => fk(page)).toBe(`LGA-${k.slice(4)}-0`);
+  await expect(page.locator('.gl-act.first')).toHaveText(/Watch recording/);
+  expect(Math.abs((await at(page, row(k))) - 0.4)).toBeLessThan(0.03);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/play\/rec-sx-nba-/);
 });
@@ -140,7 +147,56 @@ test.describe('far from the league', () => {
     const id = (await row.getAttribute('data-testid'))!.replace('lgg-', '');
     const board = id.match(/\d{4}-\d{2}-\d{2}/)![0];
     await row.click();
+    await page.getByTestId(`lgg-panel-${id}`).getByTestId('lgg-act-details').click();
     await expect(page).toHaveURL(new RegExp(`/sports/event/f1/${id}\\?d=${board}$`));
     await expect(page.locator('main')).toContainText('Grand Prix');
   });
+});
+
+test('a press opens a row: a live game\'s channels; Record, then Cancel, on a later one; one row open at a time; Back closes it', async ({ page }) => {
+  await openGames(page);
+  const live = page.locator('.gl-row.in').first();
+  const liveId = (await live.getAttribute('data-testid'))!.replace('lgg-', '');
+  await live.click();
+  const panel = page.getByTestId(`lgg-panel-${liveId}`);
+  await expect(panel).toBeVisible();
+  // the demo's first game of the day: on ESPN nationally, and the home team's own broadcast on NBC
+  await expect(panel.locator('.gl-act').first()).toHaveText(/Watch on ESPN/);
+  await expect(panel).toContainText(/Watch \w+ broadcast\s*NBC/);
+  await expect(panel.getByTestId('lgg-act-details')).toHaveText(/Live stats/);
+  // another row: it opens, the first closes
+  const later = page.locator('.gl-row.pre').nth(2);
+  const laterId = (await later.getAttribute('data-testid'))!.replace('lgg-', '');
+  await later.click();
+  await expect(page.locator('.gl-panel')).toHaveCount(1);
+  const lp = page.getByTestId(`lgg-panel-${laterId}`);
+  await lp.getByTestId('lgg-act-record').click();
+  await expect(later.locator('.gl-tag.set')).toHaveText(/Set to record/);
+  await lp.getByTestId('lgg-act-cancel').click();
+  await expect(later.locator('.gl-tag')).toHaveCount(0);
+  await expect(lp.getByTestId('lgg-act-record')).toBeVisible();
+  // Back (Escape) closes it and stays on the page
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.gl-panel')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/sports\/league\/nba/);
+});
+
+test('Scores hidden: an open finished game offers its score, for that game only', async ({ page }) => {
+  await openGames(page);
+  await page.getByTestId('spoiler-toggle').click();
+  const post = page.locator('.gl-row.post').last();
+  await post.click();
+  await expect(post.locator('.gl-score')).toHaveText('');
+  await page.locator('.gl-panel').getByTestId('lgg-act-reveal').click();
+  await expect(post.locator('.gl-score')).toHaveText(/\d+–\d+/);
+  expect(await page.$$eval('.gl-score', (els) => els.filter((e) => e.textContent).length)).toBe(1);
+});
+
+test('Standings takes in the stat leaders (one tab, a Leaders view)', async ({ page }) => {
+  await openGames(page);
+  expect(await page.$$eval('[data-testid^="league-tab-"]', (els) => els.map((e) => e.textContent))).toEqual(['Games', 'Standings', 'News']);
+  await page.getByTestId('league-tab-standings').click();
+  await expect(page.getByTestId('stview-table')).toHaveText('Standings');
+  await page.getByTestId('stview-leaders').click();
+  await expect(page.getByTestId('leaders')).toBeVisible();
 });
