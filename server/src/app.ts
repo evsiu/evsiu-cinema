@@ -31,6 +31,7 @@ import { resolveVenue, wantsWeather } from './sports/venues';
 import { Portraits, proxyHeadshots, registerPortraitRoute, soccerLike, wikiPortraitUrl } from './sports/portraits';
 import { WikiPhotos } from './sports/wikiPhoto';
 import { Logos, registerLogoRoute } from './sports/sports-logos';
+import { Legends, registerLegendRoute } from './sports/legends';
 import { annotateBlurhash, ImageCache, imageSelfTest, imageSrcs, pickFormat, type ImageSelfTest } from './images/images';
 import { resolveClientClass, type ClientClass } from '../../shared/quality/caps';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
@@ -826,6 +827,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   registerPortraitRoute(app, portraits, signer, portraitsOn);
   // league / team logos: same idea, a closed list of ESPN logo folders (shared/sports-art.ts), WebP with alpha, immutable + ETag
   registerLogoRoute(app, new Logos({ dir: join(cfg.cacheDir, 'logos'), fetchImpl: sportsFetch, log: (l) => app.log.warn(l) }), portraitsOn);
+  // Sports v2: one free-licensed photo per sport behind the league rows (closed list in shared/sports-legends.ts; fetched once, resized, cached)
+  registerLegendRoute(app, new Legends({ dir: join(cfg.cacheDir, 'legends'), fetchImpl: sportsFetch, log: (l) => app.log.warn(l) }));
   const px = <T,>(league: string, data: T): T => (portraitsOn() ? proxyHeadshots(data, league, signer) : data);
   // which live game the playing channel is airing (play-location overlay): strict, unique matches only (shared/venue-link.ts)
   catalog.liveGameLink = (info) => linkLiveGame({ id: info.channelId, name: info.name, programs: [info.now].filter((p): p is NonNullable<typeof p> => !!p), now: info.now }, (l) => espn.scoreboard(l));

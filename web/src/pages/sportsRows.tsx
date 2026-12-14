@@ -12,6 +12,7 @@ import type { AroundGame } from '../../../shared/sports-live';
 import { LeagueLogo } from '../components/sportsArt';
 import { liveByLeague } from './sportsLive';
 import { SportReel } from './sportsReel';
+import { SportStill } from './sportsStill';
 import { moveRow, orderRows } from '../../../shared/league-order';
 import '../styles/sports-rows.css';
 import { fmtDate } from '../../../shared/date-format';
@@ -153,7 +154,8 @@ export function LeagueRows({ around, hide, editing, setEditing, v2 = false }: { 
   const litRow = lit ? byId.get(lit) : undefined;
   return (
     <div className={`lr${editing ? ' editing' : ''}`} data-testid="sports-leagues">
-      <SportReel league={litRow?.reel} settled={hide} />
+      {/* v2: a photo of the lit row's sport instead of a clip (pages/sportsStill.tsx) */}
+      {v2 ? <SportStill row={litRow?.id} /> : <SportReel league={litRow?.reel} settled={hide} />}
       {editing && (
         <FocusSection focusKey="LR-head" className="lr-head" row>
           <span className="lr-hint" aria-live="polite">{held ? 'Move it up or down, then press again to drop it' : v2 ? 'Drag a league to move it (or press it, then Up and Down); remove or add one on its right' : 'Drag a league, or press it and move it with Up and Down'}</span>

@@ -1,0 +1,40 @@
+/* Sports v2: the photo behind the league rows (pages/sportsStill.tsx). The panel reuses the clip's box (.lr-reel: fixed to the right of the
+   screen, behind the page) and its vignette (.lr-reel-shade, shaped in sports-v2-page.css).
+   The photo is `cover`-fitted with object-position at its subject (--fx / --fy), so the subject sits at the same % of the panel; the zoom's
+   origin and the spotlight's centre use the same point. Transform and opacity only: the spotlight is one pre-drawn gradient that only fades. */
+
+.ls-layer { position: absolute; inset: 0; margin: 0; opacity: 0; transition: opacity 1.2s ease; }
+.ls-layer.on { opacity: .74; }
+.ls-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--fx) var(--fy); transform-origin: var(--fx) var(--fy); transform: scale(1.05); user-select: none; }
+/* the scene around the subject in shadow; the subject itself clear */
+.ls-spot { position: absolute; inset: 0; background: radial-gradient(circle at var(--fx) var(--fy), rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) 14%, rgba(0, 0, 0, .35) 34%, rgba(0, 0, 0, .7) 62%); opacity: 0; }
+
+/* "in": the whole scene, then a slow push in on the subject while the scene around it dims */
+.ls-in.ready .ls-img { animation: ls-push 22s cubic-bezier(.25, .1, .25, 1) forwards; }
+.ls-in.ready .ls-spot { animation: ls-dim 14s ease-in-out 1.5s forwards; }
+/* "out": close on the subject with the scene dark, then a slow pull back as the scene comes up */
+.ls-out.ready .ls-img { animation: ls-pull 22s cubic-bezier(.25, .1, .25, 1) forwards; }
+.ls-out .ls-spot { opacity: 1; }
+.ls-out.ready .ls-spot { animation: ls-reveal 14s ease-in-out 1.5s forwards; }
+
+@keyframes ls-push { from { transform: scale(1.05); } to { transform: scale(1.32); } }
+@keyframes ls-pull { from { transform: scale(1.38); } to { transform: scale(1.05); } }
+@keyframes ls-dim { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ls-reveal { from { opacity: 1; } to { opacity: 0; } }
+
+/* what the photo is, and the credit its licence asks for: small, bottom right, over the vignette */
+.ls-cap { position: absolute; right: max(var(--gutter, 2rem), 1.5rem); bottom: 1.6rem; z-index: 2; display: grid; justify-items: end; gap: .15rem; max-width: 70%; text-align: right; font-size: max(12px, .78rem); line-height: 1.3; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); margin: 0; animation: ls-cap-in 1.2s ease both; }
+@keyframes ls-cap-in { from { opacity: 0; } to { opacity: 1; } }
+.ls-cap b { font-weight: 400; opacity: .82; }
+.ls-cap span { opacity: .55; }
+/* the panel's vignette sits over the photo but under the caption */
+.ls-panel .lr-reel-shade { z-index: 1; }
+
+html.layout-tv .ls-cap { font-size: max(1rem, var(--tv-lab, 1rem)); bottom: 2.4rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ls-layer { transition: none; }
+  .ls-cap { animation: none; }
+  .ls-in.ready .ls-img, .ls-out.ready .ls-img, .ls-in.ready .ls-spot, .ls-out.ready .ls-spot { animation: none; }
+  .ls-out .ls-spot { opacity: 0; }
+}
