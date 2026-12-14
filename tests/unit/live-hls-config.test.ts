@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { knownLinkMbps, LAN_ESTIMATE_BPS, liveHlsConfig, startEstimateBps } from '../../web/src/player/liveStart';
+import { knownLinkMbps, LAN_ESTIMATE_BPS, liveHlsConfig, progressiveOffForEncrypted, startEstimateBps } from '../../web/src/player/liveStart';
 
 describe('live hls.js start settings', () => {
   it('knows nothing -> the LAN: the best rendition the LAN carries', () => {
@@ -40,5 +40,31 @@ describe('live hls.js start settings', () => {
   it('a slow-starting channel starts low (as before); a known thin line lowers the start estimate', () => {
     expect((liveHlsConfig({ safeStart: true }) as Record<string, unknown>).startLevel).toBe(0);
     expect((liveHlsConfig({ linkMbps: 4 }) as Record<string, unknown>).abrEwmaDefaultEstimate).toBe(3_400_000);
+  });
+});
+
+describe('progressiveOffForEncrypted', () => {
+  const EV = { KEY_LOADING: 'k', LEVEL_LOADED: 'l', AUDIO_TRACK_LOADED: 'a' };
+  const fake = () => {
+    const fns = new Map<string, ((e: string, d: object) => void)[]>();
+    const h = { config: { progressive: true }, on: (e: string, f: (e: string, d: object) => void) => void fns.set(e, [...(fns.get(e) ?? []), f]) };
+    const fire = (e: string, d: object = {}) => fns.get(e)?.forEach((f) => f(e, d));
+    return { h, fire };
+  };
+  it('a key fetch turns progressive off for the rest of the play', () => {
+    const { h, fire } = fake();
+    progressiveOffForEncrypted(h, EV);
+    fire('k', { frag: { encrypted: true } });
+    expect(h.config.progressive).toBe(false);
+  });
+  it('a picture or sound playlist that lists encrypted segments turns it off; a clear one leaves it on', () => {
+    for (const ev of ['l', 'a']) {
+      const { h, fire } = fake();
+      progressiveOffForEncrypted(h, EV);
+      fire(ev, { details: { encryptedFragments: [] } });
+      expect(h.config.progressive).toBe(true);
+      fire(ev, { details: { encryptedFragments: [{}] } });
+      expect(h.config.progressive).toBe(false);
+    }
   });
 });
