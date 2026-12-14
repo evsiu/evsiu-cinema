@@ -12,8 +12,8 @@ import '../styles/sports-still.css';
 
 /** a short wait before the photo follows the lit row (a remote held down skips the rows it passes; a photo is cheaper to switch than v1's clip, which waits 700 ms) */
 export const DWELL_MS = 300;
-/** the cross-fade (sports-still.css .ls-layer) */
-const FADE_MS = 500;
+/** the whole dissolve: the old photo holds 0.4 s, then fades out over 1.8 s (sports-still.css .ls-layer) */
+const FADE_MS = 2200;
 /** rows each side of the lit one whose next photo is loaded ahead */
 const AHEAD = 2;
 /** how long a photo stays while its row stays lit (its movement runs 20 s, so the next one comes while it is still moving) */
@@ -68,13 +68,17 @@ function preloadAround(row: string, rows: string[], onScreen: string | undefined
   for (let k = 1; k <= AHEAD; k++) for (const r of [rows[i - k], rows[i + k]]) if (i >= 0 && r) preload(upcoming(r));
 }
 
+/** run fn once the browser has drawn a frame: a photo loaded ahead (cached) loads before its layer was ever drawn at opacity 0, and a browser
+ *  does not run a transition for an element it never drew, so it would cut in at full strength instead of fading */
+const afterPaint = (fn: () => void) => requestAnimationFrame(() => requestAnimationFrame(fn));
+
 function Layer({ l, panel, loaded, shown, onLoad, onFail }: { l: Legend; panel: { w: number; h: number }; loaded: boolean; shown: boolean; onLoad: () => void; onFail: () => void }) {
   const { objectPosition: o, subject: s } = placeSubject(l.focus, l, panel);
   const style = { ['--ox' as string]: `${o[0].toFixed(1)}%`, ['--oy' as string]: `${o[1].toFixed(1)}%`, ['--fx' as string]: `${s[0].toFixed(1)}%`, ['--fy' as string]: `${s[1].toFixed(1)}%` };
   return (
     // `ready` (loaded) starts the movement and keeps it running while the photo fades out, so it never snaps back; `on` is its opacity
     <figure className={`ls-layer ls-${l.move}${loaded ? ' ready' : ''}${shown ? ' on' : ''}`} style={style} data-testid="ls-layer" data-legend={l.id} data-shown={shown || undefined}>
-      <img className="ls-img" src={legendSrc(l)} alt="" decoding="async" referrerPolicy="no-referrer" onLoad={onLoad} onError={onFail} draggable={false} />
+      <img className="ls-img" src={legendSrc(l)} alt="" decoding="async" referrerPolicy="no-referrer" onLoad={() => afterPaint(onLoad)} onError={onFail} draggable={false} />
       <i className="ls-spot" />
     </figure>
   );
@@ -129,14 +133,38 @@ export function SportStill({ row, rows = [] }: { row: string | undefined; rows?:
   useEffect(() => {
     if (wantReady) setShown(want);
   }, [want, wantReady]);
-  // a photo neither on screen nor wanted leaves once its fade is over (coming back to it later starts its movement again)
+  // photos that left the screen and are still fading out (each for FADE_MS; at most two, so moving down the rows does not pile up photos).
+  // Noted while rendering the change (not in an effect), so the clean-up below never sees the new photo shown without the old one leaving.
+  const [leaving, setLeaving] = useState<string[]>([]);
+  const [lastShown, setLastShown] = useState(shown);
+  if (lastShown !== shown) {
+    setLastShown(shown);
+    // (the photo back on screen is no longer leaving)
+    setLeaving((ls) => [...ls.filter((i) => i !== lastShown && i !== shown), ...(lastShown ? [lastShown] : [])].slice(-2));
+  }
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   useEffect(() => {
-    const t = setTimeout(() => setLayers((ls) => {
-      const keep = ls.filter((x) => x.l.id === shown || x.l.id === want);
+    for (const [id, t] of timers.current) {
+      if (leaving.includes(id)) continue;
+      clearTimeout(t);
+      timers.current.delete(id);
+    }
+    for (const id of leaving) {
+      if (timers.current.has(id)) continue;
+      timers.current.set(id, setTimeout(() => {
+        timers.current.delete(id);
+        setLeaving((ls) => ls.filter((i) => i !== id));
+      }, FADE_MS + 100));
+    }
+  }, [leaving]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  // the rest leave at once: a photo neither on screen, wanted nor fading out (coming back to it later starts its movement again)
+  useEffect(() => {
+    setLayers((ls) => {
+      const keep = ls.filter((x) => x.l.id === shown || x.l.id === want || leaving.includes(x.l.id));
       return keep.length === ls.length ? ls : keep;
-    }), FADE_MS + 100);
-    return () => clearTimeout(t);
-  }, [shown, want]);
+    });
+  }, [shown, want, leaving]);
   if (!on) return null;
   const cur = layers.find((x) => x.l.id === shown)?.l;
   return (

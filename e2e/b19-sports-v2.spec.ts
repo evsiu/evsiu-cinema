@@ -80,6 +80,8 @@ test('each row shows its own photos: one after a dwell, the next while it stays 
   const anim = await page.$eval('[data-testid="ls-layer"].on img', (e) => getComputedStyle(e).animationName);
   expect(anim).toMatch(/ls-(push|pull)/);
   // passing over a row quickly does not switch the photo (the dwell), and coming back keeps the one on screen
+  // (first the photo before it finishes its 2.2 s fade out and leaves)
+  await expect.poll(() => page.$$eval('[data-testid="ls-layer"]', (els) => els.length), { timeout: 5_000 }).toBe(1);
   // (the mouse is moved directly: hover() first waits for the row it targets to stop animating, which outlasts the 300 ms dwell)
   const centre = async (id: string) => { const r = (await page.getByTestId(`league-${id}`).boundingBox())!; return [r.x + r.width / 3, r.y + r.height / 2] as const; };
   const [nbaX, nbaY] = await centre('nba');
@@ -94,8 +96,23 @@ test('each row shows its own photos: one after a dwell, the next while it stays 
   await expect.poll(() => page.$$eval('[data-testid="ls-layer"]', (els) => els.length), { timeout: 5_000 }).toBe(1);
   // another league: its own set
   const epl = legendsForRow('eng.1').map((l) => l.id);
+  // ...and the change is a dissolve, never a cut: the incoming photo is seen part-way (a photo loaded ahead used to cut in at full strength,
+  // as the browser skipped the fade of a layer it had never drawn)
+  await page.evaluate(() => {
+    const w = window as unknown as { __mid: boolean };
+    w.__mid = false;
+    const t0 = performance.now();
+    const f = () => {
+      for (const e of document.querySelectorAll('[data-testid="ls-layer"].on')) { const o = +getComputedStyle(e).opacity; if (o > 0.05 && o < 0.65) w.__mid = true; }
+      if (performance.now() - t0 < 5000) requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+  });
   await page.getByTestId('league-eng.1').hover();
   await expect.poll(async () => epl.includes((await shownPhoto(page))[0] ?? ''), { timeout: 15_000 }).toBe(true);
+  if ((await page.evaluate(() => document.documentElement.dataset.fx)) !== 'off') {
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __mid: boolean }).__mid), { timeout: 3_000 }).toBe(true);
+  }
   // the non-ESPN rows have theirs
   await page.getByTestId('league-olympics').scrollIntoViewIfNeeded();
   await page.getByTestId('league-olympics').hover();
