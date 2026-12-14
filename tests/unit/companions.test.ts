@@ -136,6 +136,13 @@ describe('fetching a companion', () => {
     expect(r).toMatchObject({ status: 'ready', release: 'Frankenweenie.2012.MULTi.1080p.BluRay-LOST' });
   });
 
+  it('DUAL (two tracks, language unnamed) is tried after MULTi', () => {
+    expect(rankCandidates([
+      { title: 'Tokyo.Godfathers.2003.1080p.HMAX.WEB-DL.DD2.0.H.264.DUAL-alfaHD', size: 2e9, downloadUrl: 'x' },
+      { title: 'Tokyo.Godfathers.2003.MULTi.1080p.BluRay.x264-AC3', size: 8e9, downloadUrl: 'x' },
+    ], 'fr').map((c) => c.title)).toEqual(['Tokyo.Godfathers.2003.MULTi.1080p.BluRay.x264-AC3', 'Tokyo.Godfathers.2003.1080p.HMAX.WEB-DL.DD2.0.H.264.DUAL-alfaHD']);
+  });
+
   it('names: the audio a release claims', async () => {
     const { nameAudioClass } = await import('../../server/src/pipeline/companions');
     expect(nameAudioClass('Dune.2021.SPANISH.2160p.UHD.BluRay.TrueHD.Atmos-X')).toBe(3);

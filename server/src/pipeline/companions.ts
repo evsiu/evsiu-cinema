@@ -83,7 +83,7 @@ export function companionConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Co
 }
 
 /** languages a release NAME says it carries (only what the name says; ffprobe confirms) */
-export function releaseLanguages(title: string): { langs: string[]; multi: boolean } {
+export function releaseLanguages(title: string): { langs: string[]; multi: boolean; dual?: boolean } {
   const t = ` ${title.replace(/[._\-[\]()]+/g, ' ')} `.toUpperCase();
   const has = (re: RegExp) => re.test(t);
   const langs = new Set<string>();
@@ -97,7 +97,7 @@ export function releaseLanguages(title: string): { langs: string[]; multi: boole
   if (has(/ CHINESE | MANDARIN | CANTONESE | CHS | CHT /)) langs.add('zh');
   if (has(/ RUSSIAN | RUS /)) langs.add('ru');
   if (has(/ HINDI /)) langs.add('hi');
-  return { langs: [...langs], multi: has(/ MULTI | MULTI\d* | DUAL /) };
+  return { langs: [...langs], multi: has(/ MULTI | MULTI\d* | DUAL /), ...(has(/ MULTI | MULTI\d* /) ? {} : has(/ DUAL /) ? { dual: true } : {}) };
 }
 
 /** recorded in a cinema or a pre-release screener (live 14 Dec: Wildwood's only French copy was a "multi cam"): never full-quality sound */
@@ -129,7 +129,9 @@ export function rankCandidates(results: Candidate[], lang: string): Candidate[] 
     .filter((r) => r.downloadUrl && r.size > 200e6 && !hardsub(r.title) && !theatreCopy(r.title))
     .map((r) => ({ r, l: releaseLanguages(r.title) }))
     .filter((x) => x.l.langs.includes(base) || x.l.multi)
-    .sort((a, b) => Number(b.l.langs.includes(base)) - Number(a.l.langs.includes(base)) || Math.min(nameAudioClass(b.r.title), 2) - Math.min(nameAudioClass(a.r.title), 2) || a.r.size - b.r.size)
+    // the name says the language > MULTi (scene: the local language + the original) > DUAL (two tracks, often another market's dub:
+    // live 14 Dec, Tokyo Godfathers "DUAL" for French was Portuguese + Japanese)
+    .sort((a, b) => Number(b.l.langs.includes(base)) - Number(a.l.langs.includes(base)) || Number(!!a.l.dual) - Number(!!b.l.dual) || Math.min(nameAudioClass(b.r.title), 2) - Math.min(nameAudioClass(a.r.title), 2) || a.r.size - b.r.size)
     .map((x) => x.r);
 }
 
@@ -289,7 +291,8 @@ export class Companions {
         return done;
       } catch (e) {
         const why = (e as Error).message;
-        if (/^(altmount|nzb): /.test(why) && !/not ready/.test(why)) {
+        // cheap misses (seconds, no line-up): a taken-down or empty upload, or a copy whose name promised a language it doesn't carry
+        if ((/^(altmount|nzb): /.test(why) && !/not ready/.test(why)) || why === 'no audio track in that language') {
           broken++;
           tries--;
         }
@@ -301,7 +304,7 @@ export class Companions {
     const failed = rec({
       status: 'failed',
       tried: [...tried].slice(-40),
-      why: !cands.length ? (tried.size ? 'every copy in that language was already tried' : 'no release in that language') : broken && broken === last.length ? 'every copy found was taken down or broken' : `no copy passed (${last.at(-1) ?? 'none tried'})`,
+      why: !cands.length ? (tried.size ? 'every copy in that language was already tried' : 'no release in that language') : broken && broken === last.length ? 'every copy found was taken down, broken or without that language' : `no copy passed (${last.at(-1) ?? 'none tried'})`,
     });
     this.save(failed);
     return failed;
