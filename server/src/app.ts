@@ -129,7 +129,8 @@ const JUMP_PIECES = 8;
  * play start) goes out from the wrapper's side file as ffmpeg writes it, ~1 s at a time, instead of after Jellyfin has the whole
  * piece AND the next one (playback/firstpiece.ts). FIRST_PIECE=off turns it off without a redeploy of the wrapper.
  */
-const firstPieceDir = () => (process.env.FIRST_PIECE === 'off' ? '' : (process.env.JF_TRANSCODES ?? ''));
+// the wrapper writes side files to <transcodes>/evsiu-first (never beside Jellyfin's pieces: Jellyfin reads those names as piece numbers)
+const firstPieceDir = () => (process.env.FIRST_PIECE === 'off' || !process.env.JF_TRANSCODES ? '' : `${process.env.JF_TRANSCODES.replace(/\/+$/, '')}/evsiu-first`);
 import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
 import { SubWindows } from './playback/subwindow';
@@ -2107,13 +2108,15 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const sideDir = firstPieceDir();
       const vid = pt.av?.edits?.find((e) => e.handler === 'vide')?.id;
       // Picture-only plays (the languages come from the BFF) whose layout is known: the side file is the piece exactly
+      if (sideDir && newJob && !(pt.multi?.file && pt.multi.audioIds && vid !== undefined))
+        req.log.info({ piece: pieceNo, multi: !!pt.multi, audioIds: !!pt.multi?.audioIds, vid: vid ?? null }, 'side file not tried: play layout not known');
       if (sideDir && newJob && pt.multi?.file && pt.multi.audioIds && vid !== undefined) {
         const headersIn = new AbortController();
         upP.then(
           () => headersIn.abort(),
           () => headersIn.abort(),
         );
-        const got = await openSidePiece({ dir: sideDir, piece: pieceNo, file: pt.multi.file, sinceMs: started0 - 60_000, until: headersIn.signal, signal: gone.signal, trackId: vid });
+        const got = await openSidePiece({ dir: sideDir, piece: pieceNo, file: pt.multi.file, sinceMs: started0 - 60_000, until: headersIn.signal, signal: gone.signal, trackId: vid, why: (reason) => req.log.info({ piece: pieceNo, waitedMs: Date.now() - started0, reason }, 'piece from Jellyfin, not the side file') });
         if (got) {
           clearTimeout(stuckTimer);
           const av = (pt.av ??= {});

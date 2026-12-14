@@ -255,17 +255,20 @@ describe('openSidePiece (the app waits for the side file or Jellyfin, whichever 
   it('Jellyfin answers first, or the player leaves: null, and nothing is left reading', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'side-'));
     const until = new AbortController();
-    const opening = openSidePiece({ dir, piece: 40, file: '/m/a.mkv', sinceMs: 0, until: until.signal, signal: new AbortController().signal });
+    const why: string[] = [];
+    const opening = openSidePiece({ dir, piece: 40, file: '/m/a.mkv', sinceMs: 0, until: until.signal, signal: new AbortController().signal, why: (r) => why.push(r) });
     setTimeout(() => until.abort(), 50);
     expect(await opening).toBeNull();
+    expect(why).toEqual(['jellyfin first (no side file yet)']);
 
     const gone = new AbortController();
     const p = sideName(dir, '/m/b.mkv');
     const all2 = sideFile(14, 10);
     writeFileSync(p, all2.subarray(0, all2.indexOf(moofs(all2)[0]) + 60)); // the first fragment never completes
-    const opening2 = openSidePiece({ dir, piece: 40, file: '/m/b.mkv', sinceMs: 0, until: new AbortController().signal, signal: gone.signal });
+    const opening2 = openSidePiece({ dir, piece: 40, file: '/m/b.mkv', sinceMs: 0, until: new AbortController().signal, signal: gone.signal, why: (r) => why.push(r) });
     setTimeout(() => gone.abort(), 80);
     expect(await opening2).toBeNull();
+    expect(why[1]).toBe('player gone (side file had no whole fragment yet)');
   });
 
   it('a side file it does not understand before the first byte: null (the app serves the Jellyfin piece)', async () => {
@@ -277,6 +280,8 @@ describe('openSidePiece (the app waits for the side file or Jellyfin, whichever 
     const firstMoofAt = all.indexOf(ms[0]);
     const secondMoofAt = all.indexOf(ms[1]);
     writeFileSync(p, Buffer.concat([all.subarray(0, firstMoofAt), all.subarray(secondMoofAt)]));
-    expect(await openSidePiece({ dir, piece: 40, file: '/m/c.mkv', sinceMs: 0, until: new AbortController().signal, signal: new AbortController().signal, waitMs: 500 })).toBeNull();
+    const why: string[] = [];
+    expect(await openSidePiece({ dir, piece: 40, file: '/m/c.mkv', sinceMs: 0, until: new AbortController().signal, signal: new AbortController().signal, waitMs: 500, why: (r) => why.push(r) })).toBeNull();
+    expect(why[0]).toMatch(/^side file not usable: /);
   });
 });

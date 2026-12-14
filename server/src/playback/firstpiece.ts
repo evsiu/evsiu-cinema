@@ -8,7 +8,8 @@ import { join } from 'node:path';
  * Jellyfin's hls muxer keeps a whole piece in memory and writes it at once (one moof+mdat: 20-75 MB for a 4K Blu-ray, 3-10 s of
  * picture between keyframes), and Jellyfin hands it out only once the NEXT piece exists. After a jump into a part not stored yet
  * that is 10-23 s of waiting (13 Dec, ~10 MB/s from Usenet) before the player has a single frame. The wrapper writes the same
- * piece a second time beside Jellyfin's, with the same ffmpeg and input options, video only, as ~1 s fragments:
+ * piece a second time, with the same ffmpeg and input options, video only, as ~1 s fragments, into `<transcodes>/evsiu-first/`
+ * (never beside Jellyfin's pieces: Jellyfin parses every `<job>*.mp4` there as a piece number and fails with 500s and stuck jumps):
  * `<job>.evsiu-first-<piece>-<md5(input path) 12 hex>-h<hls_time>-t<start ms>.mp4` (then `<that>.done`: ffmpeg's exit code). Every
  * sample is byte-identical to Jellyfin's piece (local/pl/ff6.sh, ff9.sh: 10 of 10 titles and spots). This module finds that file
  * and turns it into the piece Jellyfin will make, fragment by fragment, as ffmpeg writes it:
@@ -459,18 +460,26 @@ export interface OpenedSide {
  * player leaves (`signal`), the file never shows up, or anything in it is not understood before a byte went out: the caller then
  * serves Jellyfin's piece as before. Once this returns a piece, `until` no longer matters.
  */
-export async function openSidePiece(o: { dir: string; piece: number; file: string; sinceMs: number; until: AbortSignal; signal: AbortSignal; trackId?: number; waitMs?: number }): Promise<OpenedSide | null> {
+export async function openSidePiece(o: { dir: string; piece: number; file: string; sinceMs: number; until: AbortSignal; signal: AbortSignal; trackId?: number; waitMs?: number; why?: (reason: string) => void }): Promise<OpenedSide | null> {
   const stop = AbortSignal.any([o.until, o.signal]);
+  const stopWhy = () => (o.signal.aborted ? 'player gone' : 'jellyfin first');
   const side = await waitForSide(o.dir, o.piece, o.file, o.sinceMs, o.waitMs ?? 45_000, stop);
-  if (!side || stop.aborted) return null;
+  if (!side || stop.aborted) {
+    o.why?.(stop.aborted ? `${stopWhy()} (no side file yet)` : 'no side file');
+    return null;
+  }
   const giveUp = new AbortController();
   const rest = readSidePiece(side, AbortSignal.any([o.signal, giveUp.signal]), { trackId: o.trackId });
   const next = rest.next();
   next.catch(() => {});
+  let err = '';
   const first = await Promise.race([
     next.then(
       (r) => (r.done ? null : r.value),
-      () => null,
+      (e) => {
+        err = (e as Error)?.message ?? String(e);
+        return null;
+      },
     ),
     new Promise<null>((res) => {
       if (stop.aborted) return res(null);
@@ -478,6 +487,7 @@ export async function openSidePiece(o: { dir: string; piece: number; file: strin
     }),
   ]);
   if (!first || stop.aborted) {
+    o.why?.(err ? `side file not usable: ${err}` : stop.aborted ? `${stopWhy()} (side file had no whole fragment yet)` : 'side file ended empty');
     giveUp.abort();
     void rest.return(undefined).catch(() => {});
     return null;

@@ -13,13 +13,14 @@
 #      4K, cached: first piece 0.95-1.03 s at 20 s vs 0.33 s at 5 s; identical segments). Audio and video parameters come from the
 #      container header; a picked subtitle (burn-in) keeps the full probe.
 #   3. writes the job's FIRST piece a second time, beside Jellyfin's, as a file of ~1 s fragments (EVSIU_FF_FIRST=0 turns it off):
-#      "<job>.evsiu-first-<piece>-<md5 of the input path, 12 hex>-h<hls_time>-t<start, epoch ms>.mp4", then "<that>.done" (its
-#      exit code). Jellyfin's hls muxer holds a whole piece in memory and writes it at once (one moof+mdat, 20-75 MB for 4K), and Jellyfin sends it only once the next piece exists; a jump
+#      "evsiu-first/<job>.evsiu-first-<piece>-<md5 of the input path, 12 hex>-h<hls_time>-t<start, epoch ms>.mp4" under the
+#      transcode folder, then "<that>.done" (its exit code). Jellyfin's hls muxer holds a whole piece in memory and writes it at once (one moof+mdat, 20-75 MB for 4K), and Jellyfin sends it only once the next piece exists; a jump
 #      into a part not stored yet waited 10-23 s for that (13 Dec, ~10 MB/s from Usenet). The app streams this file to the player
 #      fragment by fragment instead, so the picture starts after ~1 s of video. Same ffmpeg, same input options, video only, stream
 #      copy: every sample is byte-identical to Jellyfin's piece (local/pl/ff6.sh: 250 of 250). Only for stream-copy video into fMP4.
 #      It reads what Jellyfin's own job reads in the same seconds (one shared file cache), and stops when Jellyfin's job ends.
-#      Jellyfin removes it with the job's other files (same name prefix).
+#      It is NOT beside Jellyfin's pieces: Jellyfin parses every "<job>*.mp4" there as a piece number. Removed 2 min after the job
+#      ends (and anything over 10 min old at each new job).
 # Everything else (live TV, transcodes without -readrate, trickplay, subtitle extraction, -version checks) is passed through untouched.
 # EVSIU_FF_OFF=1 (or the file /config/evsiu-ffmpeg/off) turns it into a plain pass-through.
 REAL=${EVSIU_FF_REAL:-/usr/lib/jellyfin-ffmpeg/ffmpeg}
@@ -66,7 +67,12 @@ if [ "$FIRST" = 1 ] && [ "$vcopy" = 1 ] && [ "$fmp4" = 1 ] && [ -n "$inpath" ] &
   case "$segpat" in
     *%d.mp4)
       sum=$(printf %s "$inpath" | md5sum | cut -c1-12)
-      out="${segpat%\%d.mp4}.evsiu-first-$startno-$sum-h$hlstime-t$(date +%s%3N).mp4"
+      # in a folder of its own: Jellyfin reads every "<job>*.mp4" beside its pieces as a piece number (GetCurrentTranscodingIndex)
+      # and fails on any other name (14 Dec: FormatException 500s, and far jumps that never got their piece until a 41 s kill)
+      sdir="$(dirname "$segpat")/evsiu-first"
+      mkdir -p "$sdir" 2>/dev/null
+      find "$sdir" -maxdepth 1 -type f -mmin +10 -delete 2>/dev/null
+      out="$sdir/$(basename "${segpat%\%d.mp4}").evsiu-first-$startno-$sum-h$hlstime-t$(date +%s%3N).mp4"
       args="${out}.args"
       # the job's own arguments, minus: reading at 10x (this one reads what the job reads, at once), audio (the app sends audio
       # from its own track), and the hls output; plus: 30 s of input (the job's own first burst), video only, 1 s fragments
@@ -105,6 +111,10 @@ if [ "$FIRST" = 1 ] && [ "$vcopy" = 1 ] && [ "$fmp4" = 1 ] && [ -n "$inpath" ] &
             sleep 0.5
           done
           wait "$s"; echo $? > "$out.done"; rm -f "$args"
+          # Jellyfin does not clean this folder: drop the file 2 min after the job ends (the app has read it long before; an open
+          # read keeps its data until it closes)
+          while kill -0 "$main" 2>/dev/null; do sleep 2; done
+          sleep "${EVSIU_FF_FIRST_KEEP:-120}"; rm -f "$out" "$out.done"
         ) &
       fi
       ;;
