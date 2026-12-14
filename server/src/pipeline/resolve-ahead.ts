@@ -182,7 +182,7 @@ export class ResolveAhead {
       if (!hits.length && res.perIndexer.length && res.perIndexer.every((x) => x.status === 'budget')) { this.counters.budgetDenied++; return { action: 'skipped', why: 'indexer budget', ms: this.now() - t0 }; }
       const cands = hits.slice(0, 12).map((h, rank) => toCand(h, rank));
       if (!cands.length) return this.none(req, 'nothing found by ID', t0);
-      const sel = await this.d.triage!.select(cands, { itemKey: req.label, consumer: req.consumer ?? 'resolve' });
+      const sel = await this.d.triage!.select(cands, { itemKey: req.label, consumer: req.consumer ?? 'resolve', shelfKey: req.key });
       const dead = (c: TriageCandidate) => sel.results.get(c.sig)?.verdict === 'dead';
       const first = sel.pick;
       if (!first) return this.none(req, sel.allDead ? 'every candidate is gone from the provider' : 'nothing verified', t0);

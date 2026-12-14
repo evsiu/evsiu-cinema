@@ -452,6 +452,54 @@ export class ReleaseTriage {
     for (const k of keys) this.refusedUntil.set(k, this.now() + ms);
     if (fresh) this.audit('release.triage.indexer-refuses', c.indexer ?? '', false, { why: why.slice(0, 80), parkedMin: Math.round(ms / 60_000) });
   }
+  /**
+   * Copies checked healthy, per title (shelf key `movie:<tmdb>` / `tv:<tmdb>:<s>:<e>`), with the NZB itself when it was downloaded, kept as
+   * long as a healthy verdict lives (TRIAGE_TTL_HEALTHY_H). A later Play for the same title gets them back as candidates even when the arr's
+   * own search can't see them (14 Dec 2026, Clayface: Usenet-Crawler's live XEBEC 2160p was checked healthy at 05:00, Radarr had that
+   * indexer disabled, so Play at 05:16 only saw NZBgeek's taken-down copies and grabbed 4 dead ones). With the NZB held here the grab hands
+   * it over locally, so an indexer that is refusing downloads right now doesn't matter.
+   */
+  private shelf = new Map<string, Map<string, { c: TriageCandidate; at: number }>>();
+  private static readonly SHELF_KEYS = 300;
+  private static readonly SHELF_PER_KEY = 8;
+  private static readonly SHELF_XML_BYTES = 64 * 1024 * 1024;
+
+  /** remember a copy checked healthy for this title */
+  shelve(key: string, c: TriageCandidate): void {
+    if (!key) return;
+    const xml = c.xml ?? this.freshNzb(c.sig);
+    let m = this.shelf.get(key);
+    if (!m) {
+      m = new Map();
+      this.shelf.set(key, m);
+      if (this.shelf.size > ReleaseTriage.SHELF_KEYS) this.shelf.delete(this.shelf.keys().next().value as string);
+    }
+    m.delete(c.sig);
+    m.set(c.sig, { c: { ...c, ...(xml ? { xml } : {}) }, at: this.now() });
+    while (m.size > ReleaseTriage.SHELF_PER_KEY) m.delete(m.keys().next().value as string);
+    // the held NZBs stay under a byte cap: the oldest entries give up their NZB first (the candidate itself stays)
+    const all = [...this.shelf.values()].flatMap((x) => [...x.values()]).sort((a, b) => a.at - b.at);
+    let bytes = all.reduce((n, e) => n + (e.c.xml?.length ?? 0), 0);
+    for (const e of all) {
+      if (bytes <= ReleaseTriage.SHELF_XML_BYTES) break;
+      if (!e.c.xml) continue;
+      bytes -= e.c.xml.length;
+      delete e.c.xml;
+    }
+  }
+
+  /** copies of this title checked healthy within the healthy TTL and not dead since, highest resolution first, newest check first */
+  shelved(key: string): TriageCandidate[] {
+    const m = this.shelf.get(key);
+    if (!m) return [];
+    const out: { c: TriageCandidate; at: number }[] = [];
+    for (const [sig, e] of m) {
+      if (this.now() - e.at > this.cfg.ttlHealthyMs || this.cache.get(sig)?.verdict === 'dead') { m.delete(sig); continue; }
+      out.push(e);
+    }
+    return out.sort((a, b) => titleRes(b.c.title) - titleRes(a.c.title) || b.at - a.at).map((e) => e.c);
+  }
+
   private static readonly NZB_KEEP_MS = 15 * 60_000;
   private static readonly NZB_KEEP_BYTES = 96 * 1024 * 1024;
 
@@ -675,7 +723,7 @@ export class ReleaseTriage {
    * Walk the ranked candidates in batches of topN. Within a batch every candidate is checked in parallel; the best-ranked healthy one wins
    * (a better-ranked one still running is waited for at most graceMs). Dead candidates are skipped without any network call.
    */
-  async select(cands: TriageCandidate[], o: { itemKey?: string; consumer?: 'user' | 'resolve' | 'canary' | 'heal' | 'gaps'; maxBatches?: number; deep?: boolean } = {}): Promise<SelectResult> {
+  async select(cands: TriageCandidate[], o: { itemKey?: string; consumer?: 'user' | 'resolve' | 'canary' | 'heal' | 'gaps'; maxBatches?: number; deep?: boolean; shelfKey?: string } = {}): Promise<SelectResult> {
     const t0 = this.now();
     this.counters.selects++;
     const results = new Map<string, TriageResult>();
@@ -762,6 +810,8 @@ export class ReleaseTriage {
       const ui = started.findIndex((x) => (x.r ? x.r.verdict === 'unknown' && !x.r.refused : !this.refuses(x.c)));
       if (ui >= 0) fallback = started[ui]!.c;
     }
+    // healthy copies are remembered for this title (a later Play gets them even if the arr can't see them)
+    if (o.shelfKey) for (const x of started) if (x.r?.verdict === 'healthy') this.shelve(o.shelfKey, x.c);
     const all = [...results.values()];
     const deadCount = all.filter((r) => r.verdict === 'dead').length;
     const unknownCount = all.filter((r) => r.verdict === 'unknown').length;
