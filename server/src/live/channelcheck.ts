@@ -171,6 +171,8 @@ export interface ChannelCheckOptions {
   timeoutMs?: number;
   /** a stream whose playlist -> rendition -> one segment took longer than this is too slow to start (verdict 'slow'); 0 = off */
   slowMs?: number;
+  /** a press on a hidden channel re-checks it at most this often */
+  recheckEveryMs?: number;
 }
 
 export class ChannelCheck {
@@ -186,7 +188,7 @@ export class ChannelCheck {
   constructor(o: ChannelCheckOptions) {
     this.o = {
       run: spawnCheckRunner(), now: Date.now, log: () => undefined,
-      okEveryMs: 12 * 3600_000, confirmMs: 30 * 60_000, backoffMs: 2 * 3600_000, maxBackoffMs: 24 * 3600_000, gapMs: 3000, timeoutMs: 20_000, slowMs: Number(process.env.LIVE_CHECK_SLOW_MS ?? 12_000), retireMs: 7 * 24 * 3600_000, retireForMs: 30 * 24 * 3600_000,
+      okEveryMs: 12 * 3600_000, confirmMs: 30 * 60_000, backoffMs: 2 * 3600_000, maxBackoffMs: 24 * 3600_000, gapMs: 3000, timeoutMs: 20_000, slowMs: Number(process.env.LIVE_CHECK_SLOW_MS ?? 12_000), retireMs: 7 * 24 * 3600_000, retireForMs: 30 * 24 * 3600_000, recheckEveryMs: 10 * 60_000,
       ...o,
     };
     try {
@@ -269,6 +271,26 @@ export class ChannelCheck {
       if (worst === 'dead' || (worst === 'slow' && v !== 'ok')) worst = v === 'ok' ? 'slow' : v;
     }
     return this.record(name, worst, undefined);
+  }
+
+  private rechecked = new Map<string, number>();
+  /**
+   * Somebody pressed a hidden channel: look at it again now (in the background, at most once per `recheckEveryMs` per channel), so a
+   * channel whose source came back plays on the next press instead of waiting hours for its backed-off check. During a sweep it is only
+   * moved to the front of the queue (one ffmpeg at a time).
+   */
+  recheck(name: string): void {
+    const k = this.key(name);
+    const s = this.st.get(k);
+    const t = this.o.now();
+    if (!s?.hidden || t - (this.rechecked.get(k) ?? 0) < this.o.recheckEveryMs) return;
+    this.rechecked.set(k, t);
+    if (this.rechecked.size > 500) this.rechecked.delete(this.rechecked.keys().next().value as string);
+    if (this.running) { s.next = t; this.dirty = true; return; }
+    const c = this.o.channels().find((x) => this.key(x.name) === k);
+    if (!c?.urls.length) return;
+    this.running = true;
+    void this.checkOne(c.name, c.urls).catch(() => undefined).finally(() => { this.running = false; this.save(); });
   }
 
   /** one pass over the channels that are due (never-checked first), stopping when `budgetMs` is spent */
