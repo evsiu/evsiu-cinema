@@ -40,7 +40,7 @@ describe('season cards: names and scenes', () => {
   });
 });
 
-describe('"Coming up" cards survive the server\'s has-titles filter', () => {
+describe('every card survives the server\'s has-titles filter', () => {
   // live 13 Dec 2026: the server only checked in-season collections, the shelf keeps only cards whose collections it lists, so the New
   // Year card never showed next to Christmas. The server now checks seasonShelfCollections.
   const at = (d: string) => parseDateOverride(d, new Date());
@@ -49,8 +49,9 @@ describe('"Coming up" cards survive the server\'s has-titles filter', () => {
     const only = new Set(seasonShelfCollections(at(d)).map((c) => c.id));
     expect(seasonTiles(at(d), { only }).map((t) => t.key)).toEqual(all.map((t) => t.key));
   });
-  it('13 Dec 2026 shows New Year coming up, counted to 1 January', () => {
-    const only = new Set(seasonShelfCollections(at('2026-12-13')).map((c) => c.id));
-    expect(seasonTiles(at('2026-12-13'), { only }).find((t) => t.key === 'season-new-year')?.line).toBe('In 19 days');
+  it('26 Dec 2026: New Year is on the shelf the day its collections open, counted to 1 January', () => {
+    const only = new Set(seasonShelfCollections(at('2026-12-26')).map((c) => c.id));
+    expect(seasonTiles(at('2026-12-26'), { only }).find((t) => t.key === 'season-new-year')?.line).toBe('In 6 days');
   });
+
 });

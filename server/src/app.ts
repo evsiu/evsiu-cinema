@@ -1594,7 +1594,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         if (!good.length) return lqN ? { result: 'lq-only', detail: `Only low-quality copies are listed (${lqN})` } : { result: 'indexer', detail: 'No indexer lists a usable copy' };
         const ranked = ranker.enabled && good.length > 1 ? (await ranker.rank(kind, good).catch(() => undefined))?.list ?? good : good;
         const cands: TriageCandidate[] = ranked.slice(0, 12).map((h, rank) => ({ sig: triageSig(h), guid: h.guid, indexerId: h.indexerId, title: (h.title ?? '').trim(), size: h.size, downloadUrl: h.downloadUrl, rank, source: 'prowlarr', publishDate: h.publishDate, indexer: h.indexer ?? undefined }));
-        const sel = await triage.select(cands, { itemKey: `cant-get ${r.title}`, consumer: 'gaps', deep: true });
+        // a copy found live here is remembered for the title, so the next Play gets it even if the arr's search can't see it (Clayface, 14 Dec 2026)
+        const sel = await triage.select(cands, { itemKey: `cant-get ${r.title}`, consumer: 'gaps', deep: true, ...(r.kind === 'movie' && r.tmdbId ? { shelfKey: `movie:${r.tmdbId}` } : {}) });
         if (sel.pick) return { result: 'available', detail: sel.pick.title.slice(0, 120) };
         if (sel.allDead) return lqN ? { result: 'lq-only', detail: 'Every good copy was taken down; only low-quality copies are left' } : { result: 'provider', detail: `${sel.deadCount} ${sel.deadCount === 1 ? 'copy' : 'copies'} listed, all taken down` };
         return undefined; // provider trouble or budget: no verdict
