@@ -20,8 +20,12 @@ import { BASE_LANGS, variantLabel } from '../../../shared/langvariant';
 import { fetchText } from '../usenet/nzb-source';
 import { findSync, type SyncResult } from '../playback/audiosync';
 
-/** taken-down / broken uploads skipped per request before giving up (each costs one indexer grab, no line-up) */
-export const BROKEN_MAX = 6;
+/**
+ * Per request: at most GRAB_MAX copies are looked inside (one indexer grab each, seconds, no line-up: live 14 Dec, The Penguin 1x1 Latino
+ * had 6 copies, all taken down or empty) and the SHORTLIST good ones are lined up smallest first (a line-up uses a try).
+ */
+export const GRAB_MAX = 8;
+export const SHORTLIST = 2;
 
 /** companion audio tracks are numbered from here (Jellyfin's own stream indexes are small; translated subtitles use 900000) */
 export const COMPANION_BASE = 800_000;
@@ -79,7 +83,7 @@ export function companionConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Co
   const altmount = u('ALTMOUNT_URL') && u('ALTMOUNT_API_KEY') ? { url: u('ALTMOUNT_URL'), apiKey: (env.ALTMOUNT_API_KEY ?? '').trim() } : undefined;
   const mount = u('COMPANION_MOUNT') || '/mnt/apps/appdata/evsiu-ondemand/mount';
   const off = /^(off|0|false|no)$/i.test((env.COMPANIONS ?? '').trim());
-  return { enabled: !off && !!prowlarr && !!altmount, prowlarr, altmount, mount, maxTries: Number(env.COMPANION_TRIES ?? 3) || 3, perDay: Number(env.COMPANION_PER_DAY ?? 20) || 20 };
+  return { enabled: !off && !!prowlarr && !!altmount, prowlarr, altmount, mount, maxTries: Number(env.COMPANION_TRIES ?? 3) || 3, perDay: Number(env.COMPANION_PER_DAY ?? 40) || 40 };
 }
 
 /** languages a release NAME says it carries (only what the name says; ffprobe confirms) */
@@ -260,13 +264,21 @@ export class Companions {
       cands = cands.filter((_, i) => lq[i] !== true);
     }
     let ref: AudioStreamInfo | null | undefined;
-    // an upload that was taken down costs one indexer grab and seconds (AltMount rejects it at once), not a line-up: those don't use up
-    // the title's tries, up to BROKEN_MAX of them per request (live 14 Dec, The Penguin 1x1 Latino: 2 of 3 copies taken down, 1 empty NZB)
     let broken = 0;
+    let grabs = 0;
     const last: string[] = [];
+    const probe = this.d.probeAudio ?? ffprobeAudio;
+    const miss = (c: Candidate, why: string) => {
+      this.d.log?.('companion candidate failed', { item: t.itemId, lang, release: c.title, why });
+      this.save(rec({ status: 'failed', release: c.title, why, tried: [...tried].slice(-40) }));
+      last.push(why);
+    };
+    // 1) shortlist: grab and look inside (seconds each: AltMount checks the upload, the header says the tracks), keeping copies that carry
+    // the language at full quality. Taken-down / empty uploads, missing languages and weaker audio cost one indexer grab and no line-up.
+    const short: { c: Candidate; file: string; track: AudioStreamInfo }[] = [];
     for (const c of cands) {
-      if (tries >= this.cfg.maxTries || broken >= BROKEN_MAX) break;
-      tries++;
+      if (short.length >= SHORTLIST || grabs >= GRAB_MAX) break;
+      grabs++;
       this.today.n++;
       tried.add(c.title);
       const name = `evsiu-companion-${t.itemId.slice(0, 12)}-${lang}-${tried.size}`;
@@ -276,39 +288,42 @@ export class Companions {
         if (!/<segment\b[^>]*\bbytes="[1-9]/i.test(nzb)) throw new Error(`nzb: not a usable NZB (${nzb.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || nzb.trim().slice(0, 120) || 'empty'})`);
         await this.addNzb(nzb, name);
         const file = await this.waitFile(name);
-        const probe = this.d.probeAudio ?? ffprobeAudio;
         const tracks = await probe(file);
-        // the best track in that language (a release can carry a stereo commentary and the 5.1 dub)
         // never a commentary or an audio-description track (live 14 Dec, Hard Boiled remux: four English commentaries next to the mono dub)
         const inLang = tracks.filter((x) => lang3(x.lang) === lang3(lang) && !/comment|descri|\bAD\b|narrat|isolated|score/i.test(x.title ?? ''));
         if (!inLang.length) throw new Error('no audio track in that language');
         ref ??= (await probe(t.file)).find((x) => x.stream === t.stream) ?? null;
         // the FIRST good-enough track in that language, in the file's own order: releases put the main dub first and extras (unlabelled
-        // commentaries) after it, and a commentary lines up too (it carries the film underneath)
+        // commentaries) after it, and a commentary lines up too (it carries the film underneath: live 14 Dec, Hard Boiled 29/30 within 27 ms)
         const track = inLang.find((x) => !ref || goodEnough(x, ref));
         if (!track) throw new Error(`audio below the library's (${inLang.map((x) => `${x.codec ?? '?'} ${x.channels ?? '?'}ch`).join(', ')} vs ${ref?.codec ?? '?'} ${ref?.channels ?? '?'}ch)`);
+        short.push({ c, file, track });
+      } catch (e) {
+        if (!/not ready/.test((e as Error).message)) broken++;
+        miss(c, (e as Error).message);
+      }
+    }
+    // 2) line up the SMALLEST good copy first: its audio is all that's used, and playing the language streams that copy (live 14 Dec: Hard
+    // Boiled's English took a 2160p remux when the name order alone decided)
+    short.sort((x, y) => x.c.size - y.c.size);
+    for (const { c, file, track } of short) {
+      if (tries >= this.cfg.maxTries) break;
+      tries++;
+      try {
         const s = await (this.d.sync ?? ((a, b) => findSync(a, b)))({ file: t.file, stream: t.stream, durationSec: t.durationSec }, { file, stream: track.stream });
         if (!s.ok) throw new Error(s.why ?? `does not line up (${s.agree}/8 agree, ${s.maxResidualMs ?? '-'} ms)`);
-        const done = rec({ status: 'ready', path: file, stream: track.stream, k: s.k, c: s.c, release: c.title });
+        const done = rec({ status: 'ready', path: file, stream: track.stream, k: s.k, c: s.c, release: c.title, tried: [...tried].slice(-40) });
         this.save(done);
-        this.d.log?.('companion ready', { item: t.itemId, lang, release: c.title, codec: track.codec, channels: track.channels, k: s.k, c: s.c, ms: s.ms, verify: s.verify });
+        this.d.log?.('companion ready', { item: t.itemId, lang, release: c.title, size: c.size, codec: track.codec, channels: track.channels, k: s.k, c: s.c, ms: s.ms, verify: s.verify });
         return done;
       } catch (e) {
-        const why = (e as Error).message;
-        // cheap misses (seconds, no line-up): a taken-down or empty upload, or a copy whose name promised a language it doesn't carry
-        if ((/^(altmount|nzb): /.test(why) && !/not ready/.test(why)) || why === 'no audio track in that language') {
-          broken++;
-          tries--;
-        }
-        this.d.log?.('companion candidate failed', { item: t.itemId, lang, release: c.title, why });
-        this.save(rec({ status: 'failed', release: c.title, why, tried: [...tried].slice(-40) }));
-        last.push(why);
+        miss(c, (e as Error).message);
       }
     }
     const failed = rec({
       status: 'failed',
       tried: [...tried].slice(-40),
-      why: !cands.length ? (tried.size ? 'every copy in that language was already tried' : 'no release in that language') : broken && broken === last.length ? 'every copy found was taken down, broken or without that language' : `no copy passed (${last.at(-1) ?? 'none tried'})`,
+      why: !cands.length ? (tried.size ? 'every copy in that language was already tried' : 'no release in that language') : broken && !short.length ? 'every copy found was taken down, broken, without that language or with weaker audio' : `no copy passed (${last.at(-1) ?? 'none tried'})`,
     });
     this.save(failed);
     return failed;
