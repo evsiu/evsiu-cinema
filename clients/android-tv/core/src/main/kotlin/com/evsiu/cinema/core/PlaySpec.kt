@@ -66,6 +66,8 @@ data class LiveSpec(
     val startOverId: String? = null,
     /** the web app can serve guide refreshes, Record and the recording Start over (it advertised support); false = those stay hidden */
     val ctl: Boolean = false,
+    /** the channel is one of the profile's favourites (ctl): the bar's round star shows filled and toggles it */
+    val favorite: Boolean = false,
     /** a game is linked or the programme is flagged sports (`isSportsLive`): the ads get broadcast-style parts (corner icon, lower-third, banner) */
     val sports: Boolean = false,
 ) {
@@ -97,6 +99,7 @@ data class LiveSpec(
                 logoUrl = o.str("logoUrl"),
                 startOverId = o.str("startOverId"),
                 ctl = o.bool("ctl") ?: false,
+                favorite = o.bool("favorite") ?: false,
                 sports = o.bool("sports") ?: false,
             )
         }
@@ -242,6 +245,9 @@ object PlayerEvents {
 
     /** live (ctl): Record / Stop recording (`programId`, `on`, `timerId`); the answer comes back through `evsiuNative.liveUpdate` */
     const val RECORD = "record"
+
+    /** live (ctl): star / unstar this channel (`channelId`, `on`); the answer comes back through `evsiuNative.liveUpdate` (type "favorite") */
+    const val FAVORITE = "favorite"
 
     /** live (ctl): please send the current guide for this channel (answer: `liveUpdate` type "guide") */
     const val GUIDE = "guide"

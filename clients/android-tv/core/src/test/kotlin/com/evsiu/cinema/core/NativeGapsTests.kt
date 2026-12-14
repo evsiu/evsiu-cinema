@@ -197,6 +197,13 @@ class LiveUpdateTest {
         val r = LiveUpdate.parse("""{"type":"record","programId":"p1","ok":true,"recording":true,"timerId":"t9","message":"Recording News"}""") as LiveUpdate.RecordResult
         assertTrue(r.recording)
         assertEquals("Recording News", r.message)
+        val f = LiveUpdate.parse("""{"type":"favorite","channelId":"jf-c1","ok":true,"favorite":true,"message":"Added to favorites"}""") as LiveUpdate.FavoriteResult
+        assertEquals("jf-c1", f.channelId)
+        assertTrue(f.favorite)
+        val off = LiveUpdate.parse("""{"type":"favorite","channelId":"jf-c1","ok":false}""") as LiveUpdate.FavoriteResult
+        assertFalse(off.ok)
+        assertFalse(off.favorite)
+        assertNull(LiveUpdate.parse("""{"type":"favorite"}"""))
         assertNull(LiveUpdate.parse("not json"))
         assertNull(LiveUpdate.parse("""{"type":"other"}"""))
     }
