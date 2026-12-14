@@ -40,6 +40,11 @@ const until = (iso: string, now: number) => {
   const h = Math.floor(m / 60);
   return h < 24 ? `in ${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `in ${Math.floor(h / 24)} d`;
 };
+/**
+ * The second line of an upcoming tile: the countdown within a day ("in 1 h 58 min"), the day beyond it ("Wed"). One of the two, never both:
+ * "Tomorrow · in 1 h 58 min" wrapped to a second line on a 720p TV and ran into the Record pill (14 Dec 2026, r47 gate).
+ */
+const soonLine = (iso: string, now: number): string => (Date.parse(iso) - now < 86_400_000 ? until(iso, now) : day(iso));
 const ago = (iso: string, now: number) => {
   if (!Number.isFinite(Date.parse(iso))) return 'Recorded';
   const m = Math.round((now - Date.parse(iso)) / 60_000);
@@ -223,7 +228,7 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
           {it.kind === 'live' && sessions[it.channelId] && <PreviewVideo key={sessions[it.channelId]!.playSessionId} session={sessions[it.channelId]!} onFail={() => fail(it.channelId)} />}
           {it.kind === 'live' && <span className="tl-badge live"><i />LIVE</span>}
           {it.kind === 'rec' && <span className={`tl-badge ${it.status === 'recording' ? 'rec' : 'done'}`}>{it.status === 'recording' ? 'REC' : 'RECORDED'}</span>}
-          {it.kind === 'soon' && <span className="tl-when"><b>{clock(it.start)}</b><small>{day(it.start)} · {until(it.start, now)}</small></span>}
+          {it.kind === 'soon' && <span className="tl-when"><b>{clock(it.start)}</b><small>{soonLine(it.start, now)}</small></span>}
           {it.kind === 'soon' && (
             <span className={`tl-act${it.status ? ' on' : ''}`}>
               <i className="rec-dot" /> {it.status === 'conflict' ? 'Conflict · cancel' : it.status === 'scheduled' ? 'Scheduled · cancel' : 'Record'}

@@ -92,10 +92,13 @@ test.describe('Live on a desktop', () => {
       await expect(mark).toBeVisible();
       expect(await mark.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(229, 51, 42)');
       const m = (await mark.boundingBox())!;
-      // the channel column's own right edge (the programmes start there)
-      const col = (await page.locator('.guide2-ch').first().boundingBox())!;
+      // the channel column's own right edge (the programmes start there): the column that holds THIS mark. The first .guide2-ch of the page can
+      // be a row the group switch is still taking out (no box: "Cannot read properties of null", 14 Dec 2026 CI)
+      const cell = mark.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " guide2-ch ")][1]');
+      await expect(cell).toBeVisible();
+      const col = (await cell.boundingBox())!;
       const prog = { x: col.x + col.width };
-      const num = await page.locator('.guide2-ch .ch-num').first().boundingBox();
+      const num = await cell.locator('.ch-num').first().boundingBox();
       expect(m.x + m.width, `${w}x${h}: VPN mark runs into the programmes`).toBeLessThanOrEqual(prog.x);
       if (num && num.width > 0) expect(num.x + num.width, `${w}x${h}: number runs into the programmes`).toBeLessThanOrEqual(prog.x);
     }
