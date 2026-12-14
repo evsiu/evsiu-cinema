@@ -28,7 +28,7 @@ import { rankAndGroup } from '../../../../shared/search/rank';
 import {
   DEFAULT_SETTINGS, type AppNotification, type Availability, type BrowseFilters, type CinemaSource, type Episode, type Genre,
   type BrowseResult, type CatalogCoverage, type AppStats, type CantGet, type SearchPage, type SearchQuery, type ThemeList, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
-  type ServicePage, type Settings, type SportsEvent, type Season, type TitleDetail, type TitleKind, type TitleSummary, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
+  type ServicePage, type Settings, type SportsEvent, type Season, type TitleDetail, type TitleKind, type ImageRef, type TitleSummary, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
   type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
   type ClearMediaView, type JanitorRunView, type JanitorStatus, type ManageDeleteView, type ManageView,
   type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo,
@@ -587,6 +587,15 @@ export class MockSource implements CinemaSource {
       const d = await this.tmdb.title(id);
       const prev = this.catalog.get(id);
       this.catalog.set(id, { ...d, availability: prev?.availability ?? d.availability, providers: prev?.providers ?? d.providers });
+    }
+    // a DVR recording (the live server's are Jellyfin items, which it serves as titles): the player reads it as a ready film, and
+    // plays it from adHocSession
+    if (id.startsWith('rec-') && !this.catalog.has(id)) {
+      const now = Date.now();
+      const r = (id.startsWith('rec-sx-') ? mockSportsDvr(now, buildGuide(now)) : this.dvr.recordings(buildGuide(now), now)).recordings.find((x) => x.id === id);
+      if (!r) throw new Error('That recording is no longer on the DVR');
+      const art = (variant: 'poster' | 'backdrop'): ImageRef => (r.image ?? { kind: 'proc', seed: `rec-${r.title}`, label: r.title, variant });
+      return { id, kind: 'movie', title: r.episode ? `${r.title} · ${r.episode}` : r.title, year: new Date(r.start).getFullYear(), genres: [], overview: '', poster: art('poster'), backdrop: art('backdrop'), availability: { state: 'ready' }, cast: [], crew: [], audioLanguages: [], subtitleLanguages: [], extras: [] } as TitleDetail;
     }
     const t = this.get(id);
     if (!this.allowed(t)) throw new Error('This title is not available on this profile');

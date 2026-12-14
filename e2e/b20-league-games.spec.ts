@@ -162,7 +162,7 @@ test('a press opens a row: a live game\'s channels; Record, then Cancel, on a la
   await expect(panel).toBeVisible();
   // the demo's first game of the day: on ESPN nationally, and the home team's own broadcast on NBC
   await expect(panel.locator('.gl-act').first()).toHaveText(/Watch on ESPN/);
-  await expect(panel).toContainText(/Watch \w+ broadcast\s*NBC/);
+  await expect(panel).toContainText(/Watch \w+ broadcast\s*NBC/, { useInnerText: true });
   await expect(panel.getByTestId('lgg-act-details')).toHaveText(/Live stats/);
   // another row: it opens, the first closes
   const later = page.locator('.gl-row.pre').nth(2);
@@ -170,8 +170,20 @@ test('a press opens a row: a live game\'s channels; Record, then Cancel, on a la
   await later.click();
   await expect(page.locator('.gl-panel')).toHaveCount(1);
   const lp = page.getByTestId(`lgg-panel-${laterId}`);
+  await expect(lp.getByTestId('lgg-act-record')).toContainText(/Record/);
   await lp.getByTestId('lgg-act-record').click();
   await expect(later.locator('.gl-tag.set')).toHaveText(/Set to record/);
+  // the timer is the game's own airing in the guide ("NBA Basketball", Away at Home), never whatever fills the slot
+  const timer = await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) {
+      let v: { timers?: { title: string; programId: string }[] } | null = null;
+      try { v = JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { continue; }
+      if (v && Array.isArray(v.timers) && v.timers.length) return v.timers[v.timers.length - 1];
+    }
+    return null;
+  });
+  expect(timer?.title).toBe('NBA Basketball');
+  expect(timer?.programId).toContain(laterId);
   await lp.getByTestId('lgg-act-cancel').click();
   await expect(later.locator('.gl-tag')).toHaveCount(0);
   await expect(lp.getByTestId('lgg-act-record')).toBeVisible();
@@ -179,6 +191,53 @@ test('a press opens a row: a live game\'s channels; Record, then Cancel, on a la
   await page.keyboard.press('Escape');
   await expect(page.locator('.gl-panel')).toHaveCount(0);
   await expect(page).toHaveURL(/\/sports\/league\/nba/);
+});
+
+test('remote: Down from an open row closes it and rests the next game on the line', async ({ page }) => {
+  await openGames(page);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => fk(page)).toMatch(/^LGG-/);
+  for (let n = 0; n < 3; n++) {
+    const row = (await fk(page)).replace(/^LGG-/, '');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => fk(page)).toBe(`LGA-${row}-0`);
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('.gl-panel')).toHaveCount(0);
+    const next = (await fk(page)).replace(/^LGG-/, '');
+    expect(next).not.toBe(row);
+    await expect.poll(() => at(page, `[data-testid="lgg-${next}"]`), { timeout: 3000 }).toBeCloseTo(0.4, 1);
+  }
+});
+
+test('mouse: opening a row leaves it under the pointer, so a second click closes it rather than pressing a control', async ({ page }) => {
+  await openGames(page);
+  for (const pick of ['.gl-row.post >> nth=-2', '.gl-row.pre >> nth=1']) {
+    const row = page.locator(pick);
+    const id = (await row.getAttribute('data-testid'))!;
+    const r0 = (await row.boundingBox())!;
+    await page.mouse.click(r0.x + r0.width / 2, r0.y + r0.height / 2);
+    await expect(page.locator('.gl-panel')).toHaveCount(1);
+    await page.waitForTimeout(500);
+    const r1 = (await page.getByTestId(id).boundingBox())!;
+    expect(Math.abs(r1.y - r0.y)).toBeLessThan(8);
+    await page.mouse.click(r0.x + r0.width / 2, r0.y + r0.height / 2);
+    await expect(page.locator('.gl-panel')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/sports\/league\/nba/);
+  }
+});
+
+test('the controls play: a channel, and a game being recorded from its start', async ({ page }) => {
+  await openGames(page);
+  await page.locator('.gl-row.in').first().click();
+  await page.getByTestId('lgg-act-watch').first().click();
+  await expect(page).toHaveURL(/\/play\/ch-[^?]+\?channel=1/);
+  await openGames(page);
+  await page.locator('.gl-row.in').first().click();
+  await page.getByTestId('lgg-act-from-start').click();
+  await expect(page).toHaveURL(/\/play\/rec-[^?]+\?restart=1/);
+  // it stays in the player (a recording the player can't open goes back with a notice)
+  await page.waitForTimeout(1500);
+  await expect(page).toHaveURL(/\/play\/rec-/);
 });
 
 test('Scores hidden: an open finished game offers its score, for that game only', async ({ page }) => {

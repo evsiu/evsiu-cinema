@@ -116,12 +116,13 @@ export interface GameCarrier {
   program?: { id: string; start: string; end: string; timerId?: string };
 }
 
-/** the game's airing on a channel: the guide programme that names it, else the one on air five minutes in (the network's game slot) */
+/**
+ * the game's airing on a channel: the guide programme that names it (matchesGame: "NBA Basketball" with "Celtics at Knicks"). Only that: a
+ * programme that merely fills the slot may be a studio show or another game, and Record must never schedule the wrong thing (no airing, no
+ * Record button; the Live guide can still record the slot)
+ */
 export function airingOn(g: SportGame, c: Pick<LiveChannel, 'name' | 'programs'>): LiveProgram | undefined {
-  const s = Date.parse(g.start);
-  const progs = c.programs ?? [];
-  return progs.find((p) => matchesGame(g, { title: p.title, episode: p.episode, channelName: c.name, start: p.start, end: p.end }))
-    ?? progs.find((p) => Date.parse(p.start) <= s + 5 * 60_000 && Date.parse(p.end) > s + 5 * 60_000 && Date.parse(p.start) >= s - 60 * 60_000);
+  return (c.programs ?? []).find((p) => matchesGame(g, { title: p.title, episode: p.episode, channelName: c.name, start: p.start, end: p.end }));
 }
 
 /** every network the feed lists for a game, each with the channel of ours that carries it (by name) and the airing there */

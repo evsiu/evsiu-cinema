@@ -11,6 +11,7 @@
 // that, the recording or the full replay of a finished game, its score when scores are hidden, and its game page (shared gameActions).
 // One row is open at a time; Back, a second press, or moving to another row with the remote closes it.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { ErrorNote } from '../components/ui';
@@ -70,20 +71,23 @@ const actKey = (id: string, i: number) => `LGA-${id}-${i}`;
 const actText = (a: GameAction): string =>
   a.kind === 'watch' ? a.label : a.kind === 'from-start' ? 'Watch from the start' : a.kind === 'play' ? 'Watch recording' : a.kind === 'record' ? 'Record'
     : a.kind === 'cancel' ? (a.stop ? 'Stop recording' : 'Cancel recording') : a.kind === 'reveal' ? 'Show score' : a.kind === 'details' ? a.label : 'Watch replay';
+/** a phone's shorter wording, where the play icon already says "watch" ("ESPN", "Nets broadcast", "From the start"): two to a line */
+const actBrief = (a: GameAction): string | undefined =>
+  a.kind === 'watch' ? a.label.replace(/^Watch (on )?/, '').replace(/^./, (c) => c.toUpperCase()) : a.kind === 'from-start' ? 'From the start' : undefined;
 const actIcon = (a: GameAction) =>
   a.kind === 'watch' || a.kind === 'play' ? <Icon name="play" size={16} /> : a.kind === 'from-start' ? <Icon name="restart" size={16} /> : a.kind === 'record' ? <i className="gl-rec-dot" />
     : a.kind === 'cancel' ? (a.stop ? <i className="gl-stop" /> : <Icon name="close" size={16} />) : a.kind === 'reveal' ? <Icon name="eye" size={16} /> : <Icon name="info" size={16} />;
 
 /** the open row's controls: one line under the row (they wrap on a phone) and a note of where else it airs */
-function Panel({ r, league, acts, note, onAct }: { r: GameRow; league: League; acts: GameAction[]; note?: string; onAct: (a: GameAction) => void }) {
+function Panel({ r, league, acts, note, onAct, onDown }: { r: GameRow; league: League; acts: GameAction[]; note?: string; onAct: (a: GameAction) => void; onDown: () => boolean }) {
   const { g } = r;
   return (
     <FocusSection focusKey={`LGA-${g.id}`} className="gl-panel" row testId={`lgg-panel-${g.id}`}>
       {acts.map((a, i) => a.kind === 'replay' ? (
         <WatchReplay key="replay" className="gl-act" req={{ league: league.id, id: g.id, start: g.start, name: g.name, ...(g.sides ? { sides: [g.sides[0].name, g.sides[1].name] as [string, string] } : {}) }} />
       ) : (
-        <Focusable key={`${a.kind}-${i}`} focusKey={actKey(g.id, i)} className={`gl-act k-${a.kind}${i === 0 ? ' first' : ''}`} onEnter={() => onAct(a)} testId={`lgg-act-${a.kind}`} label={a.kind === 'watch' && a.sub ? `${a.label}, on ${a.sub}` : a.kind === 'record' && a.sub ? `Record ${a.sub}` : actText(a)}>
-          {actIcon(a)}<span>{actText(a)}</span>{(a.kind === 'watch' || a.kind === 'record') && a.sub && <small>{a.sub}</small>}
+        <Focusable key={`${a.kind}-${i}`} focusKey={actKey(g.id, i)} className={`gl-act k-${a.kind}${i === 0 ? ' first' : ''}`} onEnter={() => onAct(a)} onArrow={(dir) => (dir === 'down' ? onDown() : true)} testId={`lgg-act-${a.kind}`} label={a.kind === 'watch' && a.sub ? `${a.label}, on ${a.sub}` : a.kind === 'record' && a.sub ? `Record ${a.sub}` : actText(a)}>
+          {actIcon(a)}{actBrief(a) ? <><span className="gl-long">{actText(a)}</span><span className="gl-brief">{actBrief(a)}</span></> : <span>{actText(a)}</span>}{(a.kind === 'watch' || a.kind === 'record') && a.sub && <small>{a.sub}</small>}
         </Focusable>
       ))}
       {note && <span className="gl-note" data-testid="lgg-note">{note}</span>}
@@ -181,6 +185,7 @@ export function LeagueGames({ league, today, hide, open, onNow, guide }: {
 
   // a press opens the row (a second one closes it); with the remote the focus goes to its first control, so OK, OK does the obvious thing
   const toggle = (r: GameRow) => {
+    setFree(true);
     if (openId === r.g.id) return setOpenId(undefined);
     setOpenId(r.g.id);
     wantFocus.current = kbd() ? r.g.id : undefined;
@@ -201,6 +206,20 @@ export function LeagueGames({ league, today, hide, open, onNow, guide }: {
     if (kbd()) setFocus(gameKey(id));
     return true;
   }, !!openId);
+  // the wheel / finger snap (CSS) is off from a press on a row until the wheel turns or a finger scrolls: a row opening or closing changes the height
+  // above the row the list is snapped to, and the re-snap that follows would slide the pressed row away from the pointer (a second click
+  // would land on a control)
+  const [free, setFree] = useState(false);
+  useEffect(() => {
+    if (!free || !el) return;
+    const back = () => setFree(false);
+    el.addEventListener('wheel', back, { passive: true, once: true });
+    el.addEventListener('touchmove', back, { passive: true, once: true });
+    return () => {
+      el.removeEventListener('wheel', back);
+      el.removeEventListener('touchmove', back);
+    };
+  }, [free, el]);
   // an open row near the bottom: the list moves up just enough to show its controls
   useEffect(() => {
     if (!openId || !el) return;
@@ -212,6 +231,17 @@ export function LeagueGames({ league, today, hide, open, onNow, guide }: {
     });
     return () => cancelAnimationFrame(t);
   }, [openId, el]);
+
+  // Down from the controls: the row closes first, then the next game takes the focus (so its glide onto the line is measured without the
+  // controls above it, which would leave it a panel's height too high)
+  const flat = useMemo(() => list.days.flatMap((d) => d.rows), [list]);
+  const downFrom = (id: string): boolean => {
+    const next = flat[(order.get(id) ?? -2) + 1];
+    if (!next) return true;
+    flushSync(() => setOpenId(undefined));
+    setFocus(gameKey(next.g.id));
+    return false;
+  };
 
   const canRecord = !profile?.isKids;
   const nameOf = (g: SportGame) => (g.sides ? `${g.sides[0].short} @ ${g.sides[1].short}` : g.name);
@@ -247,7 +277,7 @@ export function LeagueGames({ league, today, hide, open, onNow, guide }: {
         </p>
       )}
       <FocusSection focusKey="LG-games" className="gl-section">
-        <div ref={setEl} className="gl" data-scroll data-scroll-line={GAMES_LINE} style={{ height: h || undefined, ['--gl-h' as string]: `${h}px` }} data-testid="league-games">
+        <div ref={setEl} className={`gl${free ? ' free' : ''}`} data-scroll data-scroll-line={GAMES_LINE} style={{ height: h || undefined, ['--gl-h' as string]: `${h}px` }} data-testid="league-games">
           {list.days.map((d, i) => (
             <section key={d.key} className={`gl-day${i % 2 ? ' alt' : ''}${d.key === todayKey ? ' today' : d.offset < 0 ? ' past' : ''}`} data-day={d.key}>
               <div className="gl-gutter" aria-hidden="true"><span className="gl-dlabel">{d.label}</span></div>
@@ -259,7 +289,7 @@ export function LeagueGames({ league, today, hide, open, onNow, guide }: {
                     <Row r={r} hide={hide && !shown.has(r.g.id)} now={now} open={r.g.id === openId} onEnter={() => toggle(r)} onFocused={() => focused(r.g.id)} />
                     {r.g.id === openId && (() => {
                       const { actions, note } = gameActions(r.g, { carriers: r.carriers ?? [], rec: r.rec, dvr: dvr.data, canRecord, hidden: hide && !shown.has(r.g.id), now });
-                      return <Panel r={r} league={league} acts={actions} note={note} onAct={(a) => act(r, a)} />;
+                      return <Panel r={r} league={league} acts={actions} note={note} onAct={(a) => act(r, a)} onDown={() => downFrom(r.g.id)} />;
                     })()}
                   </div>
                 ))}

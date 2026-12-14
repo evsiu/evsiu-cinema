@@ -14,6 +14,8 @@
 /* a mouse wheel or a finger: the list comes to rest on a row (with the remote the focus engine moves it, and a snap would fight its glide) */
 html:not(.kbd) .gl { scroll-snap-type: y proximity; scroll-padding-top: 40%; }
 .gl-slot { position: relative; scroll-snap-align: start; }
+/* (not from a press on a row until the wheel turns or a finger scrolls: pages/leagueGames.tsx) */
+html:not(.kbd) .gl.free { scroll-snap-type: none; }
 
 /* a day: the label down the left edge, the games beside it; alternate days a faint band that fades out to the right like the rows */
 .gl-day { position: relative; display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); min-height: 4.8rem; }
@@ -74,9 +76,10 @@ html:not([data-fx='off']) .gl-panel { animation: gl-panel-in .26s cubic-bezier(.
 html body .sx2 .gl-panel .gl-act {
   display: inline-flex; align-items: center; gap: .45rem; min-height: 44px; box-sizing: border-box; padding: .4rem 1rem; border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .08); box-shadow: none; color: #fff;
-  font-size: max(14px, .9rem); font-weight: 500; letter-spacing: 0; white-space: nowrap; cursor: pointer; transition: transform .22s cubic-bezier(.34, 1.56, .64, 1), background-color .15s ease;
+  font-size: max(14px, .9rem); font-weight: 500; letter-spacing: 0; white-space: nowrap; cursor: pointer; transition: transform .22s cubic-bezier(.34, 1.56, .64, 1);
 }
 html body .sx2 .gl-panel .gl-act small { font-size: max(14px, .82rem); font-weight: 400; color: rgba(255, 255, 255, .62); }
+.gl-panel .gl-brief { display: none; }
 html body .sx2 .gl-panel .gl-act.first { background: #fff; color: #0b1017; border-color: transparent; }
 html body .sx2 .gl-panel .gl-act.first small { color: rgba(11, 16, 23, .62); }
 html body .sx2 .gl-panel .gl-act:hover { background: rgba(255, 255, 255, .16); }
@@ -146,7 +149,11 @@ html.layout-tv body .sx2 .gl-panel .gl-act small, html.layout-tv .gl-note { font
   .gl-state .gl-sub { display: none; }
   .gl-earlier { margin-left: 2.4rem; }
   .gl-slot.open { max-width: none; }
-  .gl-panel { padding: .1rem .6rem .7rem; }
+  .gl-panel { padding: .1rem .6rem .7rem; gap: .4rem; }
+  html body .sx2 .gl-panel .gl-act { padding: .35rem .8rem; }
+  html body .sx2 .gl-panel .gl-act small { display: none; }
+  .gl-panel .gl-long { display: none; }
+  .gl-panel .gl-brief { display: inline; }
   /* the tag is its dot alone (filled: recorded / recording, a ring: set to record) */
   .gl-tag { padding: .3rem; }
   .gl-tag span { display: none; }
