@@ -483,8 +483,15 @@ function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false):
     const cur = scroller ? scroller.scrollTop : window.scrollY;
     // the top bar (fixed) and any `data-top` block: the page goes back to its top. (Focus on a tab while the page was scrolled left the page where
     // it was, so the bar overlapped a rail's cards and Left / Right / Up / Down from a tab measured against them.)
+    const ownLine = scroller ? Number(scroller.getAttribute('data-scroll-line')) : NaN;
     if (anchor.hasAttribute('data-top') || el.closest('.tabbar-wrap')) pageTop = 0;
-    else {
+    else if (scroller && ownLine > 0 && ownLine < 1) {
+      // a list with its own resting line (`data-scroll-line`, a fraction of the scroller's height from its top: Sports v2's Games list keeps
+      // the focused row a little above the middle so what came before stays in sight above it): every arrow press rests the row on it
+      const box = scroller.getBoundingClientRect();
+      const want = box.top + box.height * ownLine;
+      if (Math.abs(rect.top - want) > 3) pageTop = cur + rect.top - want;
+    } else {
       const vh = window.innerHeight;
       const line = vh * 0.3;
       if (byArrow && anchor.hasAttribute('data-row') && rect.height < vh * 0.62) {

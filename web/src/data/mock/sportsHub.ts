@@ -4,7 +4,8 @@ import { fromMoneylines } from '../../../../shared/odds';
 import { mockBasketBox, mockFootballBox, mockScoringPlays, mockTeamInjuries, mockTeamStatGroups, mockTrack } from './sportsB4';
 import { mockQuiet } from './quiet';
 import { mockCutout } from '../../components/sportsArtMock';
-import { teamKey as keyOf, leagueById, rankingColumns, rankingKind, type RankingKind, type League, leaderDefs, type PlayerPage, type RosterPlayer, standingColumns, type LeagueLeaders, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type TeamPage } from '../../../../shared/sports';
+import type { Recording, Timer } from '../../../../shared/types';
+import { channelForBroadcast, teamKey as keyOf, leagueById, rankingColumns, rankingKind, type RankingKind, type League, leaderDefs, type PlayerPage, type RosterPlayer, standingColumns, type LeagueLeaders, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type TeamPage } from '../../../../shared/sports';
 
 export const hash = (s: string) => {
   let h = 2166136261;
@@ -108,6 +109,32 @@ export function mockScoreboard(leagueId: string, date: string | undefined, now =
   }
   const rank = (g: SportGame) => (g.state === 'in' ? 0 : g.state === 'pre' ? 1 : 2);
   return { league: l.id, date: d, games: games.sort((a, b) => rank(a) - rank(b) || a.start.localeCompare(b.start)) };
+}
+
+/**
+ * Demo recordings of games (quiet.ts mockSportsRec): in five leagues, three games of the last two days recorded, today's first live game being
+ * recorded and tomorrow's first game set to record, on the channel that carries each (the mock guide's ESPN / ABC / TNT / NBC). Titled the way a
+ * guide lists a game: "NBA Basketball", episode "Chicago Gales at Brooklyn Wardens".
+ */
+export function mockSportsDvr(now: number, channels: readonly { id: string; name: string }[]): { recordings: Recording[]; scheduled: Timer[] } {
+  const recordings: Recording[] = [];
+  const scheduled: Timer[] = [];
+  const board = (k: number) => new Date(now - 5 * 3600_000 + k * 86_400_000).toISOString().slice(0, 10);
+  const WORD: Record<string, string> = { basketball: 'Basketball', hockey: 'Hockey', football: 'Football', baseball: 'Baseball', soccer: 'Soccer' };
+  for (const id of ['nba', 'nhl', 'nfl', 'mlb', 'eng.1']) {
+    const l = leagueById(id)!;
+    const title = `${l.short} ${WORD[l.sport] ?? ''}`.trim();
+    const on = (g: SportGame) => channelForBroadcast(g.broadcast, [...channels]);
+    const air = (g: SportGame) => ({ start: g.start, end: new Date(Date.parse(g.start) + (DUR[l.sport] ?? 2.5) * 3600_000).toISOString(), episode: g.name });
+    const carried = (k: number) => mockScoreboard(id, board(k), now).games.filter((g) => g.sides && on(g));
+    const past = [...carried(-1).filter((g) => g.state === 'post').slice(0, 2), ...carried(-2).filter((g) => g.state === 'post').slice(0, 1)];
+    for (const g of past) recordings.push({ id: `rec-sx-${g.id}`, title, ...air(g), channelId: on(g)!.id, channelName: on(g)!.name, status: 'completed' });
+    const live = carried(0).find((g) => g.state === 'in');
+    if (live) recordings.push({ id: `rec-sx-${live.id}`, title, ...air(live), channelId: on(live)!.id, channelName: on(live)!.name, status: 'recording' });
+    const next = carried(1).find((g) => g.state === 'pre');
+    if (next) scheduled.push({ id: `tm-sx-${next.id}`, programId: `sx-${next.id}`, channelId: on(next)!.id, channelName: on(next)!.name, title: `${title}: ${next.name}`, start: next.start, end: air(next).end, status: 'scheduled' });
+  }
+  return { recordings, scheduled };
 }
 
 /** a ranking table for the leagues ESPN publishes rankings for (golf FedExCup, tennis, UFC divisions) */

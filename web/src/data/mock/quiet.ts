@@ -47,3 +47,22 @@ export function mockOpenDown(): boolean {
   }
   return load<boolean>('mockOpenDown', false) === true;
 }
+
+/**
+ * Mock-only switch: sample recordings of games (Sports v2's Games list marks recorded, recording and set-to-record games). On by default in
+ * the dev server (import.meta.env.DEV), off in the built demo and its e2e runs, whose specs count the DVR's recordings. `?mockSportsRec=1` turns
+ * it on (remembered), `=0` off.
+ */
+export function mockSportsRec(): boolean {
+  try {
+    const q = new URLSearchParams(globalThis.location?.search ?? '').get('mockSportsRec');
+    if (q === '1' || q === '0') {
+      save('mockSportsRec', q === '1');
+      return q === '1';
+    }
+  } catch {
+    /* no location */
+  }
+  const v = load<boolean | null>('mockSportsRec', null);
+  return v === null ? !!import.meta.env?.DEV : v === true;
+}

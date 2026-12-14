@@ -14,7 +14,7 @@ import assEn from '../../assets/media/reel.en.ass?url';
 import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/filters';
 import { classifyJob, personKicker } from '../../../../shared/people';
 import { mockCricket, mockLeagueTeamStats, mockPlayerCareer, mockPlayerGameLog, mockPlayerSplits, mockRatings, mockTeamDepth, mockTeamInjuries } from './sportsB4';
-import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings, mockFollowedTeams } from './sportsHub';
+import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings, mockFollowedTeams, mockSportsDvr } from './sportsHub';
 import type { AdInfo, AdItem, AdJob, AdLibraryApi } from '../../../../shared/types';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
@@ -34,7 +34,7 @@ import {
   type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo,
 } from '../../../../shared/types';
 import { MockAdmin, CodedError } from './admin';
-import { mockFollow, mockQuiet } from './quiet';
+import { mockFollow, mockQuiet, mockSportsRec } from './quiet';
 import { buildGuide, KIDS_CHANNELS, MockDvr } from './livetv';
 import { linkSportsToGuide, programIndexAt } from '../../../../shared/live/guide';
 import { protectedTitles } from '../../../../shared/protect';
@@ -945,7 +945,9 @@ export class MockSource implements CinemaSource {
   async getRecordings(): Promise<RecordingsData> {
     await this.lat();
     const d0 = this.dvr.recordings(buildGuide(Date.now()), Date.now());
-    const d = { ...d0, recordings: d0.recordings.filter((r) => !this.deletedRecs.has(r.id)) };
+    // the sample recordings of games (dev server / ?mockSportsRec=1): after the DVR's own, oldest first like a guide's
+    const sx = mockSportsRec() ? mockSportsDvr(Date.now(), buildGuide(Date.now())) : { recordings: [], scheduled: [] };
+    const d = { ...d0, recordings: [...d0.recordings, ...sx.recordings].filter((r) => !this.deletedRecs.has(r.id)), scheduled: [...d0.scheduled, ...sx.scheduled] };
     return this.profile?.isKids ? { recordings: d.recordings.filter((r) => KIDS_CHANNELS.has(r.channelName)), scheduled: [], series: [] } : d;
   }
 
@@ -1281,7 +1283,8 @@ export class MockSource implements CinemaSource {
     const t = this.catalog.get(id);
     const ev = buildSports().find((e) => e.id === id);
     const live = id.startsWith('ch-') ? this.liveInfo(id) : undefined;
-    const rec = id.startsWith('rec-') ? this.dvr.recordings(buildGuide(Date.now()), Date.now()).recordings.find((r) => r.id === id) : undefined;
+    const rec = id.startsWith('rec-sx-') ? mockSportsDvr(Date.now(), buildGuide(Date.now())).recordings.find((r) => r.id === id)
+      : id.startsWith('rec-') ? this.dvr.recordings(buildGuide(Date.now()), Date.now()).recordings.find((r) => r.id === id) : undefined;
     if (!t && !ev && !live && !rec) throw new Error('Not found');
     if (live) {
       // a live channel joins "now": the reel loops, offset by how far into the programme we are
