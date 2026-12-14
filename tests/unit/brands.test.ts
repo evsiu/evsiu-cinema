@@ -100,7 +100,7 @@ describe('the season cards: one season-wide card, then a card per holiday', () =
   });
   it('daysUntilWindow counts across the new year', () => {
     expect(daysUntilWindow(collectionById('christmas')!, at('2026-12-20'))).toBe(0);
-    expect(daysUntilWindow(collectionById('new-year')!, at('2026-12-20'))).toBe(6);
+    expect(daysUntilWindow(collectionById('new-year')!, at('2026-12-12'))).toBe(6);
     expect(daysUntilWindow(collectionById('halloween')!, at('2026-09-30'))).toBe(1);
   });
   it('only lets a collection with titles behind it into a card; Diwali and Passover have their own art, not the menorah', () => {
@@ -149,9 +149,11 @@ describe('season card rules (Nov 2026)', () => {
 
 describe('Black Friday stay-home tile', () => {
   const bf = (d: string) => seasonTiles(new Date(`${d}T12:00:00-07:00`), {}).find((x) => x.key === 'season-black-friday');
-  it('is live Friday through Cyber Monday (2026-11-27..30) with its collection, and not on Thanksgiving or after', () => {
-    expect(bf('2026-11-26')?.live).not.toBe(true);
-    for (const d of ['2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30']) {
+  // Edison 14 Dec: like every dated holiday it shows up 14 days before its day, and stays through Cyber Monday
+  it('is live from 14 days before Black Friday through Cyber Monday (2026-11-13..30) with its collection, and not after', () => {
+    expect(bf('2026-11-12')).toBeUndefined();
+    expect(bf('2026-11-13')?.inDays).toBe(14);
+    for (const d of ['2026-11-13', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30']) {
       expect(bf(d)?.live, d).toBe(true);
       expect(bf(d)?.collections).toContain('black-friday-stay-home');
     }

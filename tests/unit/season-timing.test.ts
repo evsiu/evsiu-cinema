@@ -47,10 +47,12 @@ const KNOWN: Record<string, string[]> = {
 describe('season cards count to the day itself', () => {
   it('13 Dec 2026 (the live report): Christmas in 12 days, New Year in 19, MLK Day in 36, Hanukkah gone', () => {
     const t = seasonTiles(at('2026-12-13'));
-    // Edison 14 Dec: no card before its collections open (New Year's open 26 Dec, MLK Day's 13 Jan)
+    // Edison 14 Dec: no card before its collections open, and they open 14 days before the day (New Year 18 Dec, MLK Day 4 Jan)
     expect(t.map((x) => [x.label, x.inDays])).toEqual([['Winter', undefined], ['Christmas', 12]]);
-    expect(card('2026-12-26', 'New Year')?.inDays).toBe(6);
-    expect(card('2027-01-13', 'Martin Luther King Jr. Day')?.inDays).toBe(5);
+    expect(card('2026-12-17', 'New Year')).toBeUndefined();
+    expect(card('2026-12-18', 'New Year')?.inDays).toBe(14);
+    expect(card('2027-01-03', 'Martin Luther King Jr. Day')).toBeUndefined();
+    expect(card('2027-01-04', 'Martin Luther King Jr. Day')?.inDays).toBe(14);
   });
   it('every count, every day from Dec 2026 to Dec 2028, lands on the real date', () => {
     let checked = 0;
@@ -162,5 +164,54 @@ describe('a holiday\'s rows leave with its card', () => {
     expect(themesInSeason(at('2026-12-12')).map((t) => t.id)).toContain('hanukkah');
     expect(themesInSeason(at('2026-12-26')).map((t) => t.id)).not.toContain('christmas');
     expect(themesInSeason(at('2027-01-02')).map((t) => t.id)).not.toContain('new-year');
+  });
+});
+
+// Edison 14 Dec (decision card "Month for big two, else 14 days"): Halloween from 1 Oct, Christmas from 25 Nov, every other dated
+// holiday 14 days before its day, observances that last weeks (heritage months, Ramadan, the Olympics) from their first day.
+const BIG_TWO_LEAD: Record<string, number> = { Halloween: 30, Christmas: 30 };
+const HOLIDAY_LEAD_DAYS = 14;
+const LONG_SPAN = 16;
+describe('every holiday shows up the same number of days ahead', () => {
+  it('each card first appears 30 days ahead (Halloween, Christmas), 14 (dated holidays) or on day one (long observances), 2027-2030', () => {
+    const seen = new Map<string, string>();
+    let checked = 0;
+    let prev = new Set<string>();
+    for (let n = 0; n < 4 * 366; n++) {
+      const d = plus('2026-12-31', n);
+      const t = seasonTiles(at(d)).slice(1);
+      for (const x of t) {
+        if (prev.has(x.label)) continue;
+        // the first day of this card's run
+        const span = Math.max(...x.collections.map((id) => occasionTiming(COLLECTIONS.find((c) => c.id === id)!, at(d))!.span));
+        const want = BIG_TWO_LEAD[x.label] ?? (span >= LONG_SPAN ? 0 : HOLIDAY_LEAD_DAYS);
+        if (n > 0) {
+          expect(x.inDays ?? 0, `${d}: ${x.label} first shows ${x.inDays ?? 0} days ahead (span ${span})`).toBe(want);
+          seen.set(x.label, d);
+          checked++;
+        }
+      }
+      prev = new Set(t.map((x) => x.label));
+    }
+    for (const label of Object.keys(KNOWN)) expect(seen.has(label), label).toBe(true);
+    expect(checked).toBeGreaterThan(150);
+  });
+  it('the holiday title rows (search themes) open the same day as their card', () => {
+    const themeLabel: Record<string, string> = { christmas: 'Christmas', halloween: 'Halloween', thanksgiving: 'Thanksgiving', valentines: 'Valentine’s', easter: 'Easter', 'new-year': 'New Year', hanukkah: 'Hanukkah', diwali: 'Diwali', 'lunar-new-year': 'Lunar New Year', 'fourth-of-july': 'Fourth of July', 'mothers-day': 'Mother’s Day', 'fathers-day': 'Father’s Day', 'st-patricks': 'St. Patrick’s Day', 'black-friday': 'Black Friday' };
+    for (const th of THEMES) {
+      if (th.group !== 'holidays' || !th.season || th.id === 'holiday') continue;
+      const label = themeLabel[th.id];
+      expect(label, `theme ${th.id} has a card`).toBeDefined();
+      for (const day of KNOWN[label!]!) {
+        if (day < '2027-02-01' || day > '2028-12-25') continue;
+        const lead = BIG_TWO_LEAD[label!] ?? HOLIDAY_LEAD_DAYS;
+        // Hanukkah / Diwali count to a day other than their span's first; the card's lead is what matters
+        const first = plus(day, -lead);
+        expect(card(first, label!), `${label} card on ${first}`).toBeDefined();
+        expect(card(plus(first, -1), label!), `${label} card on ${plus(first, -1)}`).toBeUndefined();
+        expect(themesInSeason(at(first)).map((x) => x.id), `${th.id} rows on ${first}`).toContain(th.id);
+        expect(themesInSeason(at(plus(first, -1))).map((x) => x.id), `${th.id} rows on ${plus(first, -1)}`).not.toContain(th.id);
+      }
+    }
   });
 });
