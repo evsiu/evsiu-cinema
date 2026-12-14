@@ -135,6 +135,25 @@ describe('ChannelCheck', () => {
     expect(s.verdict).toBe('ok');
     expect(c.workingUrl('News')).toBe('https://b.test/2.m3u8');
   });
+  it('a stream that plays but takes too long to deliver one segment is slow: a faster stream of the channel wins; slow everywhere hides after three looks', async () => {
+    const t = { now: 0 };
+    const files: Record<string, string | Buffer> = {};
+    for (const u of ['https://slow.test/1.m3u8', 'https://fast.test/2.m3u8']) { files[u] = '#EXTM3U\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n'; files[new URL('a.ts', u).toString()] = Buffer.alloc(5000, 1); }
+    const f = (async (u: string) => {
+      if (u.startsWith('https://slow.test/')) await new Promise((r) => setTimeout(r, 700));
+      return files[u] === undefined ? new Response('', { status: 404 }) : new Response(files[u]! as BodyInit, { status: 200 });
+    }) as unknown as typeof fetch;
+    const run = async () => stats(Array.from({ length: 16 }, () => ({ ydif: 3 })));
+    const c = new ChannelCheck({ channels: () => [], fetch: f, run, file: join(mkdtempSync(join(tmpdir(), 'cc-')), 'c.json'), now: () => t.now, gapMs: 0, slowMs: 500 });
+    const s = await c.checkOne('Mixed', ['https://slow.test/1.m3u8', 'https://fast.test/2.m3u8']);
+    expect(s.verdict).toBe('ok');
+    expect(c.workingUrl('Mixed')).toBe('https://fast.test/2.m3u8');
+    for (let i = 0; i < 3; i++) {
+      expect((await c.checkOne('30A', ['https://slow.test/1.m3u8'])).verdict).toBe('slow');
+      expect(c.isHidden('30A')).toBe(i === 2);
+      t.now += 31 * 60_000;
+    }
+  });
   it('a channel whose streams do not answer is dead', async () => {
     const c = make({}, { now: 0 });
     expect((await c.checkOne('Gone', ['https://nowhere.test/x.m3u8'])).verdict).toBe('dead');

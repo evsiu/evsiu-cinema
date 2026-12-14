@@ -158,6 +158,22 @@ export function hideCheckedChannels(channels: LiveChannel[], hidden: { isHidden(
 }
 
 /**
+ * Channels this device cannot play leave the list (a favourite stays, greyed, where the person put it): today the HEVC-only ones on a device
+ * whose player shows no picture for HEVC in MPEG-TS (every browser; the TV app plays them). Antenna channels are never touched.
+ */
+export function hideUnplayable(channels: LiveChannel[], p: { hevcOnly(name: string): boolean } | undefined, playsHevc: boolean): LiveChannel[] {
+  if (!p || playsHevc) return channels;
+  let any = false;
+  const out: LiveChannel[] = [];
+  for (const c of channels) {
+    if (c.source === 'antenna' || !p.hevcOnly(c.name)) { out.push(c); continue; }
+    any = true;
+    if (c.favorite) out.push(c.dead ? c : { ...c, dead: true });
+  }
+  return any ? out : channels;
+}
+
+/**
  * Playing channels with a guide first, then playing channels with no guide (nothing to show but "Live"), then dead ones. A favourite
  * stays where it is (the person put it there); the original order is kept inside each band.
  */

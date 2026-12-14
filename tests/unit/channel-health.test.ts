@@ -66,3 +66,17 @@ describe('prepareNotice', () => {
     expect(prepareNotice('downloading')).toBeNull();
   });
 });
+
+describe('hideUnplayable: HEVC-only channels leave the list where the player cannot show them', () => {
+  it('browser: hidden (a favourite stays greyed); TV app: kept; antenna: never touched', async () => {
+    const { hideUnplayable } = await import('../../shared/channel-health');
+    const ch = (name: string, extra: object = {}) => ({ id: name, number: '1', name, programs: [], ...extra }) as never;
+    const list = [ch('A'), ch('H'), ch('HF', { favorite: true }), ch('HA', { source: 'antenna' })];
+    const p = { hevcOnly: (n: string) => n.startsWith('H') };
+    const web = hideUnplayable(list, p, false) as { name: string; dead?: boolean }[];
+    expect(web.map((c) => c.name)).toEqual(['A', 'HF', 'HA']);
+    expect(web.find((c) => c.name === 'HF')!.dead).toBe(true);
+    expect(hideUnplayable(list, p, true)).toBe(list);
+    expect(hideUnplayable(list, undefined, false)).toBe(list);
+  });
+});

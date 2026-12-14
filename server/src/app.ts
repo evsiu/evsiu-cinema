@@ -393,6 +393,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       catalog.liveBad = (name) => org.markBad(name);
       catalog.liveAvc = (name, budgetMs) => org.avcUrlFor(name, budgetMs);
       catalog.liveUhd = (name, budgetMs) => org.uhdUrlFor(name, budgetMs);
+      catalog.liveHevc = (name) => org.hevcUrlFor(name);
+      catalog.livePlayable = { hevcOnly: (name) => org.hevcOnly(name), get version() { return org.playVersion; } };
       catalog.liveAlts = (name) => org.altsFor(name);
       catalog.liveStartSafe = (name) => org.history.startSafe(name);
       catalog.liveHeaders = (u) => org.headersFor(u);
@@ -965,8 +967,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     setInterval(rescan, 30 * 60_000).unref();
   }
   /** the serialised guide for one profile / length (see liveBody above); null when it was already built from this same guide */
-  const liveBodyFor = (s: Session, hours: number, sportsOnly: boolean, g: LiveChannel[], fresh: boolean): string => {
-    const key = `${s.userId}:${hours}${sportsOnly ? ':sports' : ''}`;
+  const liveBodyFor = (s: Session, hours: number, sportsOnly: boolean, g: LiveChannel[], fresh: boolean, tvApp = false): string => {
+    const key = `${s.userId}:${hours}${sportsOnly ? ':sports' : ''}${tvApp ? ':tv' : ''}`;
     const hit = liveBody.get(key);
     if (hit && hit.ref === g && (!fresh || Date.now() - hit.at < 30_000)) return hit.body;
     const org = (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg;
@@ -997,9 +999,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Querystring: { hours?: string; sports?: string } }>(API.live, async (req, reply) => {
     const s = session(req);
     const hours = Math.min(48, Math.max(0, Number(req.query.hours ?? 24)));
-    const g = await catalog.live(s, hours);
+    // the TV app (Media3) plays HEVC-only channels; every browser would show no picture, so they are left out there (shared/channel-health.ts)
+    const tvApp = /\bevsiuCinemaTV\//.test(String(req.headers['user-agent'] ?? ''));
+    const g = await catalog.live(s, hours, tvApp);
     lastLive = { s, hours: hours > 0 ? Math.max(hours, 36) : 36, at: Date.now() };   // 36 h is the shared upstream window every guide length is cut from
-    return reply.type('application/json; charset=utf-8').send(liveBodyFor(s, hours, req.query.sports === '1', g, true));
+    return reply.type('application/json; charset=utf-8').send(liveBodyFor(s, hours, req.query.sports === '1', g, true, tvApp));
   });
   /** one programme's synopsis, on demand (the guide omits them) */
   app.get<{ Params: { id: string } }>('/api/live/program/:id', async (req) => ({ overview: await catalog.liveOverview(session(req), req.params.id) }));
