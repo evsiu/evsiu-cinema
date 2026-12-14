@@ -27,11 +27,13 @@
 }
 /* a hairline between rows that fades out to the right, like the rows themselves */
 .lr-row::after { content: ''; position: absolute; left: 1.2rem; right: 0; bottom: 0; height: 1px; background: linear-gradient(90deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, 0) 85%); pointer-events: none; }
-/* the wash: clear glass, strongest at the logo, gone by the right edge; it fades in on hover / focus */
+/* the wash: clear glass, strongest at the logo, gone by the right edge; it fades in on hover / focus.
+   One lit row at a time: the remote's focus lights a row only in remote / keyboard mode (html.kbd), the mouse's hover only outside it
+   (postcss-compat gateHover). Before, the row the page focuses on open (the top one) stayed lit while the mouse lit another. */
 .lr-row::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, rgba(255, 255, 255, .13) 0%, rgba(255, 255, 255, .07) 45%, rgba(255, 255, 255, 0) 100%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, .10); opacity: 0; transition: opacity .25s ease; pointer-events: none; }
-.lr-row:hover, .lr-row[data-focused='true'], .lr-row.is-focused { transform: scale(1.045); z-index: 2; }
-.lr-row:hover::before, .lr-row[data-focused='true']::before, .lr-row.is-focused::before, .lr-row.held::before { opacity: 1; }
-.lr-row:hover::after, .lr-row[data-focused='true']::after, .lr-row.is-focused::after { opacity: 0; }
+.lr-row:hover, html.kbd .lr-row[data-focused='true'], html.kbd .lr-row.is-focused { transform: scale(1.045); z-index: 2; }
+.lr-row:hover::before, html.kbd .lr-row[data-focused='true']::before, html.kbd .lr-row.is-focused::before, .lr-row.held::before { opacity: 1; }
+.lr-row:hover::after, html.kbd .lr-row[data-focused='true']::after, html.kbd .lr-row.is-focused::after { opacity: 0; }
 .lr-row[data-focused='true'], .lr-row.is-focused { outline: none; box-shadow: none; }
 
 .lr-logo .pe-lt { width: 4rem; height: 4rem; }
@@ -68,7 +70,7 @@ html.layout-tv .lr-sub, html.layout-tv .lr-hint { font-size: max(1.5rem, var(--t
   /* a phone shows the whole line (the layout gate forbids cut text): it wraps instead of ending in an ellipsis */
   .lr-sub { flex-wrap: wrap; row-gap: .15rem; }
   .lr-next { white-space: normal; overflow: visible; }
-  .lr-row:hover, .lr-row[data-focused='true'] { transform: scale(1.02); }
+  .lr-row:hover, html.kbd .lr-row[data-focused='true'] { transform: scale(1.02); }
 }
 @media (prefers-reduced-motion: reduce) {
   .lr-row, .lr-vid { transition: none; }

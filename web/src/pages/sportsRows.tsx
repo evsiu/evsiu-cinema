@@ -155,7 +155,7 @@ export function LeagueRows({ around, hide, editing, setEditing, v2 = false }: { 
   return (
     <div className={`lr${editing ? ' editing' : ''}`} data-testid="sports-leagues">
       {/* v2: a photo of the lit row's sport instead of a clip (pages/sportsStill.tsx) */}
-      {v2 ? <SportStill row={litRow?.id} /> : <SportReel league={litRow?.reel} settled={hide} />}
+      {v2 ? <SportStill row={litRow?.id} rows={rows.map((r) => r.id)} /> : <SportReel league={litRow?.reel} settled={hide} />}
       {editing && (
         <FocusSection focusKey="LR-head" className="lr-head" row>
           <span className="lr-hint" aria-live="polite">{held ? 'Move it up or down, then press again to drop it' : v2 ? 'Drag a league to move it (or press it, then Up and Down); remove or add one on its right' : 'Drag a league, or press it and move it with Up and Down'}</span>

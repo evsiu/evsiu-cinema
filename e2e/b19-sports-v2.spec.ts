@@ -27,6 +27,25 @@ test('v2 is the league list alone: no Home / Watch / Leagues switch, every leagu
   await expect(page.getByTestId('lr-edit')).toContainText('Edit');
 });
 
+test('one lit row at a time: with a mouse only the hovered row, with the remote only the focused one', async ({ page }) => {
+  await openV2(page);
+  const top = (await page.$$eval('.lr-row', (els) => els.map((e) => (e as HTMLElement).dataset.row)))[0]!;
+  const lit = (id: string) => page.getByTestId(`league-${id}`).evaluate((e) => ({ t: getComputedStyle(e).transform, wash: getComputedStyle(e, '::before').opacity }));
+  // the page puts the remote's focus on the top row when it opens; a mouse over another row lights that one only
+  const other = top === 'nhl' ? 'nba' : 'nhl';
+  await page.getByTestId(`league-${other}`).hover();
+  await page.waitForTimeout(450);
+  expect((await lit(other)).t).toMatch(/matrix\(1\.0[2-9]/);
+  expect(await lit(top)).toEqual({ t: 'none', wash: '0' });
+  // the remote: the focused row lights, the one under the resting mouse does not
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(450);
+  const focused = await page.evaluate(() => (window as any).__evsiuNav.getCurrentFocusKey() as string);
+  const fid = focused.replace(/^LR-/, '');
+  expect((await lit(fid)).t).toMatch(/matrix\(1\.0[2-9]/);
+  if (fid !== other) expect((await lit(other)).t).toBe('none');
+});
+
 test('Edit removes a league (kept after a reload) and adds it back', async ({ page }) => {
   await openV2(page);
   await page.getByTestId('lr-edit').click();
@@ -61,9 +80,13 @@ test('each row shows its own photos: one after a dwell, the next while it stays 
   const anim = await page.$eval('[data-testid="ls-layer"].on img', (e) => getComputedStyle(e).animationName);
   expect(anim).toMatch(/ls-(push|pull)/);
   // passing over a row quickly does not switch the photo (the dwell), and coming back keeps the one on screen
-  await page.getByTestId('league-nba').hover();
-  await page.waitForTimeout(200);
-  await page.getByTestId('league-nhl').hover();
+  // (the mouse is moved directly: hover() first waits for the row it targets to stop animating, which outlasts the 300 ms dwell)
+  const centre = async (id: string) => { const r = (await page.getByTestId(`league-${id}`).boundingBox())!; return [r.x + r.width / 3, r.y + r.height / 2] as const; };
+  const [nbaX, nbaY] = await centre('nba');
+  const [nhlX, nhlY] = await centre('nhl');
+  await page.mouse.move(nbaX, nbaY);
+  await page.waitForTimeout(60);
+  await page.mouse.move(nhlX, nhlY);
   await page.waitForTimeout(1500);
   expect(await page.$$eval('[data-testid="ls-layer"]', (els) => els.map((e) => (e as HTMLElement).dataset.legend))).toEqual([first]);
   // staying on a row: after a while the next of its photos follows, and the old one leaves after the cross-fade

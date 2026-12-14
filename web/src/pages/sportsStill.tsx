@@ -1,17 +1,21 @@
 // Sports v2: the photos behind the league rows, in place of v1's ESPN clip (pages/sportsReel.tsx). Every league row has its own set of
 // free-licensed photos (shared/sports-legends.ts), served by the hive (/api/img/legend/:id). When a row has stayed lit for DWELL_MS one of its
-// photos cross-fades in (at random, never the one just seen), and while the row stays lit the next one follows every ROTATE_MS (the next is
-// loaded ahead). Each photo moves slowly around its subject: "in" pushes in on the subject while the scene around it dims, "out" starts close
+// photos cross-fades in (at random, never the one just seen), and while the row stays lit the next one follows every ROTATE_MS. The next photo
+// of the lit row and of the rows around it is loaded ahead, so moving to a neighbour switches at once. Each photo moves slowly around its subject: "in" pushes in on the subject while the scene around it dims, "out" starts close
 // on the subject in the dark and pulls back as the scene comes up. The photo is shifted so its subject lands in the clear middle of the
 // vignette (placeSubject). Transform and opacity only (Fire TV): the shade around the subject is drawn once and only its opacity changes. No
 // photos on phones (the rows take the width); still, without the movement, with reduced motion.
 import { useEffect, useRef, useState } from 'react';
 import { commonsThumb, legendById, legendCredit, legendsForRow, placeSubject, shuffleDeck, type Legend } from '../../../shared/sports-legends';
-import { DWELL_MS } from './sportsReel';
 import { artMode } from '../components/artMode';
 import '../styles/sports-still.css';
 
-const FADE_MS = 1200;
+/** a short wait before the photo follows the lit row (a remote held down skips the rows it passes; a photo is cheaper to switch than v1's clip, which waits 700 ms) */
+export const DWELL_MS = 300;
+/** the cross-fade (sports-still.css .ls-layer) */
+const FADE_MS = 500;
+/** rows each side of the lit one whose next photo is loaded ahead */
+const AHEAD = 2;
 /** how long a photo stays while its row stays lit (its movement runs 20 s, so the next one comes while it is still moving) */
 export const ROTATE_MS = 15_000;
 const onPhone = () => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 700px)').matches;
@@ -40,13 +44,28 @@ function nextFor(row: string, onScreen: string | undefined): Legend | undefined 
   decks.set(row, d);
   return legendById(id);
 }
+/** the photo a row shows next (its round is dealt now if it has none, so what is loaded ahead is what it will show) */
+function upcoming(row: string, onScreen?: string): Legend | undefined {
+  let d = decks.get(row);
+  if (!d?.length) {
+    const set = legendsForRow(row);
+    if (!set.length) return undefined;
+    d = shuffleDeck(set.map((l) => l.id), onScreen);
+    decks.set(row, d);
+  }
+  return legendById(d[0]!);
+}
 const preloaded = new Set<string>();
-function preloadNext(row: string) {
-  const id = decks.get(row)?.[0];
-  const l = id ? legendById(id) : undefined;
+function preload(l: Legend | undefined) {
   if (!l || preloaded.has(l.id) || typeof Image === 'undefined') return;
   preloaded.add(l.id);
-  new Image().src = legendSrc(l);
+  new Image().src = legendSrc(l); // (the hive caches the file forever, so the <img> later comes from the browser's cache; it also warms the hive's own)
+}
+/** load ahead: the lit row's next photo and the next photo of the rows around it */
+function preloadAround(row: string, rows: string[], onScreen: string | undefined) {
+  const i = rows.indexOf(row);
+  preload(upcoming(row, onScreen));
+  for (let k = 1; k <= AHEAD; k++) for (const r of [rows[i - k], rows[i + k]]) if (i >= 0 && r) preload(upcoming(r));
 }
 
 function Layer({ l, panel, loaded, shown, onLoad, onFail }: { l: Legend; panel: { w: number; h: number }; loaded: boolean; shown: boolean; onLoad: () => void; onFail: () => void }) {
@@ -61,7 +80,9 @@ function Layer({ l, panel, loaded, shown, onLoad, onFail }: { l: Legend; panel: 
   );
 }
 
-export function SportStill({ row }: { row: string | undefined }) {
+export function SportStill({ row, rows = [] }: { row: string | undefined; rows?: string[] }) {
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
   const [on] = useState(() => !onPhone());
   // the photos mounted: the one on screen, the one fading out, the one loading (each id once)
   const [layers, setLayers] = useState<{ l: Legend; loaded: boolean }[]>([]);
@@ -89,14 +110,14 @@ export function SportStill({ row }: { row: string | undefined }) {
       wantRef.current = l?.id;
       setWant(l?.id);
       if (l) setLayers((ls) => (ls.some((x) => x.l.id === l.id) ? ls : [...ls, { l, loaded: false }]));
-      preloadNext(row);
+      preloadAround(row, rowsRef.current, wantRef.current);
     };
     let rotate: ReturnType<typeof setInterval> | undefined;
     const t = setTimeout(() => {
       // back on the row whose photo is on screen (a quick pass over another row): it stays, and the round goes on from there
       const cur = wantRef.current ? legendById(wantRef.current) : undefined;
       if (!cur?.rows.includes(row)) show();
-      else preloadNext(row);
+      else preloadAround(row, rowsRef.current, wantRef.current);
       if (legendsForRow(row).length > 1) rotate = setInterval(show, ROTATE_MS);
     }, DWELL_MS);
     return () => {
