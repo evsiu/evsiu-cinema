@@ -26,6 +26,12 @@ export function TitleMenu({ open, onClose, titleId, itemId, canAddAudio, lookup,
   const findRef = useRef<HTMLInputElement>(null);
   const [found, setFound] = useState<{ audio?: string[] | 'checking'; sub?: string[] | 'checking' }>({});
   const [req, setReq] = useState<{ kind: 'audio' | 'sub'; lang: string; st?: AudioRequestState; pref?: boolean }>();
+  // the picker never shrinks while open (a short region or a few Find hits would pull the menu up and down): it keeps its tallest height
+  const pickRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = pickRef.current;
+    if (el) el.style.minHeight = `${Math.max(parseFloat(el.style.minHeight) || 0, el.offsetHeight)}px`;
+  }, [pick, region, query, typing, found]);
   useEffect(() => {
     if (!open) (setPick(null), setQuery(''), setTyping(false));
   }, [open]);
@@ -169,7 +175,7 @@ export function TitleMenu({ open, onClose, titleId, itemId, canAddAudio, lookup,
               <Icon name="close" size={20} />
             </Focusable>
             {pick ? (
-              <section className="tmenu-pick" aria-label={pick === 'audio' ? 'Audio in any language' : 'Subtitles in any language'} data-testid="lang-picker">
+              <section key={pick} ref={pickRef} className="tmenu-pick" aria-label={pick === 'audio' ? 'Audio in any language' : 'Subtitles in any language'} data-testid="lang-picker">
                 <div className="tmenu-pick-head">
                   <Focusable className="tmenu-chip tmenu-back" focusKey="TMENU-pick-back" onEnter={() => (setPick(null), setQuery(''), setTimeout(() => setFocus(pick === 'audio' ? 'TMENU-first' : 'TMENU-sub-more'), 40))} testId="lang-picker-back" label="Back">
                     <Icon name="back" size={16} />

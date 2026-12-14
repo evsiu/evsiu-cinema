@@ -3,7 +3,7 @@ import { ORIGINAL_AUDIO } from '../../../shared/title-prefs';
 import { LANGUAGES, SUB_LANGUAGES } from '../../../shared/lang-options';
 import { variantLabel } from '../../../shared/langvariant';
 import { ALL_CODES, LANG_REGIONS } from '../../../shared/lang-catalog';
-import { langName } from '../../../shared/lang-names';
+import { langName, langSearchText } from '../../../shared/lang-names';
 import { lang2 } from '../../../shared/lang-codes';
 
 /**
@@ -131,8 +131,10 @@ export function pickerLists(o: { have?: string[]; found?: string[]; original?: s
   const byName = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label);
   if (q) {
     const all = ALL_CODES.filter(ok).map(opt);
-    const starts = all.filter((x) => x.label.toLowerCase().startsWith(q) || x.v === q).sort(byName);
-    const inside = all.filter((x) => !starts.includes(x) && x.label.toLowerCase().includes(q)).sort(byName);
+    const fq = q.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const words = (x: { v: string }) => langSearchText(x.v).split(/[\s()-]+/);
+    const starts = all.filter((x) => x.v === q || words(x).some((w) => w.startsWith(fq))).sort(byName);
+    const inside = all.filter((x) => !starts.includes(x) && langSearchText(x.v).includes(fq)).sort(byName);
     return { top, list: [...starts, ...inside].slice(0, 30) };
   }
   const reg = LANG_REGIONS.find((r) => r.id === o.region) ?? LANG_REGIONS[0]!;

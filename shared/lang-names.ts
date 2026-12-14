@@ -26,3 +26,18 @@ export function langName(code: string): string {
   table ??= new Map(NAMES.split('|').map((x) => x.split(':') as [string, string]));
   return table.get(c) ?? code.toUpperCase();
 }
+
+// other names people type for a language (platforms differ: Chrome calls tl "Filipino", bn "Bangla"; live check 14 Dec)
+const ALSO: Record<string, string> = {
+  bn: 'Bangla', ca: 'Valencian', dv: 'Maldivian', el: 'Hellenic', es: 'Castilian', fa: 'Farsi', gd: 'Gaelic', ht: 'Creole',
+  km: 'Cambodian', ky: 'Kirghiz', my: 'Myanmar', nb: 'Bokmal', nn: 'Nynorsk', ny: 'Chewa Nyanja', or: 'Oriya', pa: 'Panjabi',
+  ps: 'Pushto', si: 'Sinhalese', sl: 'Slovene', tl: 'Filipino Pilipino', ug: 'Uighur', zh: 'Mandarin Cantonese',
+};
+
+/** every name a language is known by, lower case without accents, for the picker's Find */
+export function langSearchText(code: string): string {
+  const c = code.toLowerCase();
+  table ??= new Map(NAMES.split('|').map((x) => x.split(':') as [string, string]));
+  const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return fold([langName(c), table.get(c) ?? '', ALSO[c] ?? ''].join(' '));
+}

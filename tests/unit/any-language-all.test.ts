@@ -73,6 +73,10 @@ describe('"More languages" picker (found first, then regions)', () => {
     expect(pickerLists({ have: [], region: 'ew', query: 'zzzz' }).list).toEqual([]);
     expect(pickerLists({ have: ['vie'], region: 'ew', query: 'viet' }).list).toEqual([]);
   });
+  it('finds a language by any name people use for it, whatever the platform calls it (live: Chrome names tl "Filipino")', () => {
+    for (const [q, code] of [['tag', 'tl'], ['filip', 'tl'], ['farsi', 'fa'], ['bengali', 'bn'], ['bangla', 'bn'], ['mandarin', 'zh'], ['cantonese', 'zh'], ['frisian', 'fy'], ['bokmal', 'nb'], ['volapuk', 'vo']] as const)
+      expect(pickerLists({ have: [], region: 'ew', query: q }).list.map((x) => x.v), q).toContain(code);
+  });
   it('says plainly where a subtitle request stands (no time estimates)', () => {
     expect(subtitleRequestNote('ar', { status: 'working' })).toMatch(/^Looking for Arabic subtitles/);
     expect(subtitleRequestNote('ar', { status: 'ready' })).toBe('Arabic subtitles are ready. Play uses them.');
