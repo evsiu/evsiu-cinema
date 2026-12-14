@@ -83,6 +83,7 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'adsPerBreak', label: 'Ads per break', opts: [1, 2, 3].map((v) => ({ v, label: String(v) })) },
   { key: 'seasonalDecor', label: 'Seasonal decorations', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'glass', label: 'Glass effects', opts: [{ v: 'auto', label: 'Automatic' }, { v: 'full', label: 'Full' }, { v: 'lite', label: 'Lite' }] },
+  { key: 'sportsV2', label: 'Use Sports v2', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'spoilerFree', label: 'Scores', opts: [{ v: true, label: 'Hidden' }, { v: false, label: 'Shown' }] },
   { key: 'sportsOdds', label: 'Betting odds', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'sportsWinProb', label: 'Win probability', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
@@ -102,6 +103,7 @@ const HINTS: Record<string, string> = {
   ads: 'Plays the videos in Your ads',
   adsOverLive: 'Only on channels that mark their breaks',
   adsEvery: 'Films and episodes only',
+  sportsV2: 'Just the leagues and their live games',
   spoilerFree: 'Reveal them on each game',
   sportsOdds: 'Hidden while scores are hidden',
   sportsWinProb: 'Hidden while scores are hidden',
@@ -113,7 +115,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolumeMode', 'previewVolume'] },
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor'] },
   { title: 'Downloads', keys: ['downloadKeepDays', 'downloadAfterPlayHours'] },
-  { title: 'Sports', keys: ['spoilerFree', 'sportsOdds', 'sportsWinProb'] },
+  { title: 'Sports', keys: ['sportsV2', 'spoilerFree', 'sportsOdds', 'sportsWinProb'] },
   { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery', 'adsPerBreak'] },
 ];
 /** the options in titled groups; anything not named above lands in a last group so a new setting is never hidden */

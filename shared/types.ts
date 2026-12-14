@@ -1303,6 +1303,8 @@ export interface Settings {
    * and odds. `perSport` overrides `liveOverlay` for one league ("nba" → "events"). Hide-by-exclusion: a stat group added later shows by default.
    */
   sportsView?: SportsViewPrefs;
+  /** Sports v2 (Settings › Sports › Use Sports v2): the Sports tab is only the league list with live counts, no Home / Watch / Leagues switch. Off by default. */
+  sportsV2?: boolean;
   /** Sports › Leagues: the profile's own order of the league rows (league ids; a league missing from it goes after, in the default order) */
   sportsLeagueOrder?: string[];
   /** Settings › Downloads: a saved copy expires this many days after it is saved (7 / 14 / 30; unwatched ones renew when online) */
