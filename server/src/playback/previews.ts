@@ -1236,8 +1236,6 @@ export class PreviewService {
   /** each trailer's clip look (real length, where its picture ends, burned-in subtitles), measured once a clip of it is complete; kept on
    *  disk so a restart doesn't show a subtitled trailer once more */
   readonly looks = new Map<string, ClipLook>();
-  /** each video's tallest rung, kept past its resolution (sharpest) */
-  private readonly topOf = new Map<string, number>();
   /** the title's other YouTube videos, per main trailer key (the trailer lookup's alts) */
   private altsOf = new Map<string, string[]>();
   private looksFile = '';
@@ -1366,33 +1364,10 @@ export class PreviewService {
       else if (subbed(key)) return { kind: 'none' };
       else if (ok[0]) key = ok[0];
     }
-    return { kind: 'youtube', key: this.sharpest(key, t.peers, bad, subbed) };
-  }
-  /**
-   * The sharpest usable video among the key and its peers (the title's other Trailers): Edison, 11 Dec, "they don't seem 4k" — the
-   * Spider-Man banner played its 1080p "Official Trailer" while TMDB also lists two 4K Trailers of it. Only resolved videos are
-   * compared (no wait here); a key under 2160 sends its unresolved peers to the background resolver so the next ask can pick them.
-   */
-  private sharpest(key: string, peers: string[] | undefined, bad: (k: string) => boolean, subbed: (k: string) => boolean): string {
-    const ps = (peers ?? []).filter((k) => isYouTubeKey(k) && k !== key);
-    if (!ps.length) return key;
-    // tallest rung per video, remembered past its resolution (YouTube links expire; the pick must not flip back meanwhile)
-    const top = (k: string) => {
-      const h = this.resolver.get(k)?.variants[0]?.height;
-      if (h) {
-        if (this.topOf.size > 5000) this.topOf.delete(this.topOf.keys().next().value as string);
-        this.topOf.set(k, h);
-      }
-      return h ?? this.topOf.get(k) ?? 0;
-    };
-    if (top(key) >= 2160 || !top(key)) return key;
-    let best = key;
-    for (const k of ps) {
-      if (bad(k) || subbed(k)) continue;
-      if (!this.resolver.get(k) && this.resolver.state(k) !== 'failed') void this.resolver.resolve(k, 'low').catch(() => null);
-      if (top(k) > top(best)) best = k;
-    }
-    return best;
+    // always the title's own main trailer (or, when it can't be used, the next video TMDB lists), at the best quality THAT video has
+    // (Edison, 14 Dec: "it should be showing main trailer best quality ... for all titles"). It no longer swaps to a sharper Trailer of
+    // the same title: that put Spider-Man: Brand New Day's 4K "Final Trailer" on the banner in place of its 1080p "Official Trailer".
+    return { kind: 'youtube', key };
   }
   keyOf(s: Session, kind: string, id: string): Promise<{ kind: 'youtube' | 'local' | 'none'; key?: string }> {
     // per profile kind (kids rules differ); the trailer lookup itself is cached 7 days in the catalog

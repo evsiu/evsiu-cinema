@@ -575,43 +575,35 @@ describe('a trailer with burned-in subtitles', () => {
   });
 });
 
-describe('the sharpest Trailer of a title', () => {
-  it('a 4K peer Trailer replaces a 1080p one once resolved; unresolved peers are resolved in the background', async () => {
+describe('the main trailer, never a sharper other Trailer', () => {
+  it("Spider-Man: Brand New Day's 1080p Official Trailer stays on the banner next to its 4K Final and New Trailers", async () => {
     const { PreviewService } = await import('../../server/src/playback/previews');
     const main = '8TZMtslA3UY', fin = 'P3uI5sLosKU', neu = '62bIsvRcPv0';
-    const svc = new PreviewService({ bin: 'yt-dlp', cachedBin: join(mkdtempSync(join(tmpdir(), 'evsiu-peers-')), 'bin', 'yt-dlp'), ffmpeg: 'ffmpeg', ramBytes: 1 << 20, maxMuxes: 1, maxResolves: 1, perHour: 1, autoUpdate: false, clipSec: 60, enabled: true },
-      { trailer: async () => ({ trailer: { kind: 'youtube', key: main, alts: [fin, neu], peers: [fin, neu] } }) } as never);
+    const svc = new PreviewService({ bin: 'yt-dlp', cachedBin: join(mkdtempSync(join(tmpdir(), 'evsiu-main-')), 'bin', 'yt-dlp'), ffmpeg: 'ffmpeg', ramBytes: 1 << 20, maxMuxes: 1, maxResolves: 1, perHour: 1, autoUpdate: false, clipSec: 60, enabled: true },
+      { trailer: async () => ({ trailer: { kind: 'youtube', key: main, alts: [fin, neu] } }) } as never);
     const asked: string[] = [];
     const cache = (svc.resolver as unknown as { cache: Map<string, unknown> }).cache;
     (svc.resolver as unknown as { resolve: (k: string) => Promise<null> }).resolve = async (k: string) => (asked.push(k), null);
     const put = (key: string, h: number) => cache.set(key, { key, client: 'tv_embedded', durationSec: 150, expiresAt: Date.now() + 3600_000, variants: [{ height: h, videoUrl: 'http://x/v' }] });
     const s = { profile: { isKids: false } } as never;
     put(main, 1080);
-    expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'youtube', key: main });
-    expect(asked).toEqual([fin, neu]);
+    put(fin, 2160);
     put(neu, 2160);
-    expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'youtube', key: neu });
-    // its resolution expires (YouTube links do): the pick stays, and it is resolved again in the background
-    cache.delete(neu);
-    cache.delete(main);
-    asked.length = 0;
-    expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'youtube', key: neu });
-    expect(asked).toContain(neu);
-    put(main, 1080);
-    put(neu, 2160);
-    svc.looks.set(neu, { lengthSec: 60, endSec: 60, subtitles: true }); // a subtitled 4K one is skipped
-    expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-1')).toEqual({ kind: 'youtube', key: main });
+    expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-969681')).toEqual({ kind: 'youtube', key: main });
+    expect(asked).toEqual([]); // no background resolves of other Trailers to compare sharpness
+    // only when the main trailer can't be used does the next video take its place
+    svc.looks.set(main, { lengthSec: 63, endSec: 63, subtitles: true });
+    expect(await svc.trailerOf(s, 'movie', 'tmdb-movie-969681')).toEqual({ kind: 'youtube', key: fin });
   });
 });
 
-describe('pickTrailer peers', () => {
-  it('lists the other videos of the chosen type only', async () => {
+describe('pickTrailer: the official main trailer', () => {
+  it('"Official Trailer" over newer, sharper Trailers; the rest are fallbacks only', async () => {
     const { pickTrailer } = await import('../../server/src/catalog/map');
-    const v = (key: string, type: string, name = '') => ({ key, type, name, site: 'YouTube', size: 1080 });
-    const r = pickTrailer([v('Clip0000001', 'Clip'), v('Trailer0001', 'Trailer', 'Official Trailer'), v('Teaser00001', 'Teaser'), v('Trailer0002', 'Trailer', 'Final Trailer'), v('Trailer0003', 'Trailer')]);
-    expect(r?.key).toBe('Trailer0001');
-    expect(r?.peers).toEqual(['Trailer0002', 'Trailer0003']);
-    expect(pickTrailer([v('Teaser00001', 'Teaser')])?.peers).toBeUndefined();
+    const v = (key: string, type: string, name = '', size = 1080) => ({ key, type, name, site: 'YouTube', size });
+    // TMDB's order for Spider-Man: Brand New Day (newest first), 14 Dec 2026
+    const r = pickTrailer([v('c_n9f1W_-eQ', 'Teaser', 'Feeling brand new all over again.'), v('P3uI5sLosKU', 'Trailer', 'Final Trailer (Peter’s Journey)', 2160), v('62bIsvRcPv0', 'Trailer', 'New Trailer', 2160), v('8TZMtslA3UY', 'Trailer', 'Official Trailer')]);
+    expect(r).toEqual({ kind: 'youtube', key: '8TZMtslA3UY', name: 'Official Trailer', alts: ['P3uI5sLosKU', '62bIsvRcPv0', 'c_n9f1W_-eQ'] });
   });
 });
 
