@@ -93,6 +93,8 @@ export function mergeDuplicateChannels(channels: BaseItemDto[], byChannel: Map<s
 // a favourite toggled here invalidates it at once.
 export const PROGRAMMES_TTL_MS = 30 * 60_000;
 export const CHANNELS_TTL_MS = 5 * 60_000;
+/** how long a star / unstar press outranks what Jellyfin's channel list says (a list fetched before the press can land after it) */
+export const FAV_INTENT_MS = 2 * CHANNELS_TTL_MS;
 /** at a half-hour rollover the new window gets this long before the last window's programmes answer instead */
 export const ROLLOVER_WAIT_MS = 1500;
 
@@ -120,6 +122,8 @@ export class LiveTvService {
 
   /** a channel's stable identity for favourites: its name, lower-cased, letters and digits only (Jellyfin's channel ids change when the list is rebuilt) */
   private chNames = new Map<string, Map<string, string>>();
+  /** the profile's latest star / unstar presses by favKey: they win over a channel list that was read before them */
+  private favIntent = new Map<string, Map<string, { on: boolean; at: number }>>();
   // ("+" counts: "News12+ New York" is another channel than "News12 New York", 13 Dec 2026; they were merged into one row)
   private favKey = (name: string | null | undefined) => (name ?? '').toLowerCase().replace(/[^a-z0-9+]+/g, '');
   /** the channel's real name from the lineup (IptvOrg.realName): Jellyfin drops a leading number from a name. Set by app.ts. */
@@ -205,10 +209,11 @@ export class LiveTvService {
     // favourites survive a rebuilt channel list: ours (by stable name) OR Jellyfin's; Jellyfin-only ones are copied here, ours missing on Jellyfin are re-applied there
     this.chNames.set(s.userId, new Map(channels.filter((c) => c.Id).map((c) => [c.Id!, c.Name ?? ''])));
     const mine = this.favs?.get(s.userId);
+    const intent = this.freshIntents(s.userId);
     if (this.favs && mine) {
       for (const c of channels) {
         const k = this.favKey(c.Name);
-        if (!k) continue;
+        if (!k || intent?.has(k)) continue;
         const jfFav = !!c.UserData?.IsFavorite;
         if (jfFav && !mine.has(k)) { this.favs.set(s.userId, k, c.Name ?? '', true); mine.set(k, c.Name ?? ''); }
         else if (!jfFav && mine.has(k) && c.Id) void this.jf.setFavorite(s.token, s.userId, c.Id, true).catch(() => {});
@@ -216,7 +221,7 @@ export class LiveTvService {
     }
     const out = mergeDuplicateChannels(channels, byChannel, this.favKey).map(({ c, number, alts, programs }) => ({
       id: `jf-${c.Id}`, number, name: c.Name ?? '', logoSeed: c.Id ?? '', logo: jfChannelLogo(c.Id, c.ImageTags?.Primary),
-      source: channelSource(c.ChannelNumber), favorite: !!c.UserData?.IsFavorite || (!!mine && mine.has(this.favKey(c.Name))), hd: !!c.IsHD, programs,
+      source: channelSource(c.ChannelNumber), favorite: intent?.get(this.favKey(c.Name))?.on ?? (!!c.UserData?.IsFavorite || (!!mine && mine.has(this.favKey(c.Name)))), hd: !!c.IsHD, programs,
       ...(alts.length ? { altIds: alts.map((a) => `jf-${a}`) } : {}),
     }));
     if (this.assembled.size >= 24) this.assembled.delete(this.assembled.keys().next().value as string);
@@ -224,23 +229,55 @@ export class LiveTvService {
     return out;
   }
 
+  /** the presses still inside FAV_INTENT_MS (older ones are dropped); undefined when there are none */
+  private freshIntents(user: string): Map<string, { on: boolean; at: number }> | undefined {
+    const m = this.favIntent.get(user);
+    if (!m) return undefined;
+    const t = this.now();
+    for (const [k, v] of m) if (t - v.at > FAV_INTENT_MS) m.delete(k);
+    if (!m.size) this.favIntent.delete(user);
+    return m.size ? m : undefined;
+  }
+
+  /** the user's assembled guides: rebuilt on the next ask (a star changes them even when Jellyfin's arrays are the same objects) */
+  private dropAssembled(user: string): void {
+    for (const k of [...this.assembled.keys()]) if (k.startsWith(`${user}:`)) this.assembled.delete(k);
+  }
+
+  /**
+   * Star / unstar a channel, so that it holds every time (Edison, 14 Dec 2026: "the favorite system needs to work every time"):
+   *  - the channel's name is looked up even when no guide was built since a restart (the press came from the player first),
+   *  - the press is remembered for FAV_INTENT_MS and wins over a channel list read before it (an in-flight Jellyfin read that lands
+   *    after the press used to re-star an unstarred channel through the "Jellyfin-only favourite" copy below),
+   *  - our stored favourite is the truth: when it was written, a Jellyfin write that fails is put right by the next guide build.
+   */
   async favorite(s: LiveSession, channelId: string, on: boolean): Promise<void> {
-    // the channel's name is the stored favourite's key. It is learnt from this user's guide, which may not have been read since the
-    // server started (a star pressed on the play bar, straight from a link): read it now, or un-starring left the name-keyed favourite
-    // behind and the next guide put the star back on (14 Dec 2026, Edison: "the favorite system needs to work every time")
-    if (!this.chNames.get(s.userId)?.has(jfId(channelId))) await this.guide(s, 0).catch(() => undefined);
+    const jid = jfId(channelId);
+    if (!this.chNames.get(s.userId)?.has(jid)) await this.guide(s, 0).catch(() => []);
     const names = this.chNames.get(s.userId);
-    const name = names?.get(jfId(channelId)) ?? '';
-    if (this.favs && name) this.favs.set(s.userId, this.favKey(name), name, on);
-    // a channel listed twice (same name) is one channel: star / unstar every copy, so none of them contradicts the stored favourite
+    const name = names?.get(jid) ?? '';
     const key = this.favKey(name);
-    const ids = new Set<string>([jfId(channelId)]);
-    if (key && names) for (const [id, n] of names) if (this.favKey(n) === key) ids.add(id);
-    for (const id of ids) {
-      if (id === jfId(channelId)) await this.jf.setFavorite(s.token, s.userId, id, on);
-      else await this.jf.setFavorite(s.token, s.userId, id, on).catch(() => undefined);
+    if (key) {
+      const m = this.favIntent.get(s.userId) ?? new Map<string, { on: boolean; at: number }>();
+      m.set(key, { on, at: this.now() });
+      this.favIntent.set(s.userId, m);
     }
+    const stored = !!(this.favs && name);
+    if (stored) this.favs!.set(s.userId, key, name, on);
     this.cache.invalidate(`live:ch:${s.userId}`);
+    this.dropAssembled(s.userId);
+    // a channel listed twice (same name) is one channel: star / unstar every copy, so none of them contradicts the stored favourite
+    const ids = new Set<string>([jid]);
+    if (key && names) for (const [id, n] of names) if (this.favKey(n) === key) ids.add(id);
+    try {
+      for (const id of ids) {
+        if (id === jid && !stored) await this.jf.setFavorite(s.token, s.userId, id, on);
+        else await this.jf.setFavorite(s.token, s.userId, id, on).catch(() => undefined);
+      }
+    } finally {
+      this.cache.invalidate(`live:ch:${s.userId}`);
+      this.dropAssembled(s.userId);
+    }
   }
 
   /** Record one airing (POST /LiveTv/Timers) or its series (POST /LiveTv/SeriesTimers), from Jellyfin's defaults. */
@@ -337,7 +374,7 @@ export class LiveTvService {
     const idx = ch ? ch.programs.findIndex((p) => Date.parse(p.start) <= t && Date.parse(p.end) > t) : -1;
     const now = idx >= 0 ? ch!.programs[idx] : undefined;
     const startOver = now && rec ? rec.recordings.find((r) => r.channelId === `jf-${channelItemId}` && (r.programId === now.id || (Date.parse(r.start) <= Date.parse(now.start) + 60_000 && Date.parse(r.end) >= Date.parse(now.end) - 60_000))) : undefined;
-    return { channelId: `jf-${channelItemId}`, number: ch?.number ?? '', name: ch?.name ?? '', ...(ch?.favorite ? { favorite: true } : {}), ...(ch?.logo ? { logo: ch.logo } : {}), now, next: idx >= 0 ? ch!.programs[idx + 1] : undefined, startOverId: startOver?.id };
+    return { channelId: `jf-${channelItemId}`, number: ch?.number ?? '', name: ch?.name ?? '', ...(ch?.logo ? { logo: ch.logo } : {}), now, next: idx >= 0 ? ch!.programs[idx + 1] : undefined, startOverId: startOver?.id, ...(ch?.favorite ? { favorite: true } : {}) };
   }
 
   /** Sportarr events (library) → the live channel airing them */

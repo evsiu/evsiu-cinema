@@ -124,6 +124,28 @@ describe('bridge: live controls', () => {
     expect(answers[0]).toMatchObject({ type: 'record', programId: 'p1', ok: true, recording: true, timerId: 'tNew' });
   });
 
+  it('sends the channel\'s favourite state, stars / unstars it from the native round star and answers (14 Dec 2026)', async () => {
+    install('live:1,livectl:1');
+    const s0 = live();
+    bridge.handOffToNative({ ...s0, live: { ...s0.live!, favorite: true } }, source(), vi.fn() as never, opts);
+    expect(sent.live).toMatchObject({ favorite: true });
+    const setChannelFavorite = vi.fn(async () => {});
+    const onLiveChange = vi.fn();
+    bridge.handOffToNative(live(), source({ setChannelFavorite }), vi.fn() as never, { ...opts, onLiveChange });
+    expect(sent.live).toMatchObject({ favorite: false });
+    emit({ type: 'favorite', channelId: 'ch1', on: true });
+    await vi.waitFor(() => expect(answers.length).toBe(1));
+    expect(setChannelFavorite).toHaveBeenCalledWith('ch1', true);
+    expect(answers[0]).toEqual({ type: 'favorite', channelId: 'ch1', ok: true, favorite: true, message: 'News 7 added to favorites' });
+    expect(onLiveChange).toHaveBeenCalledTimes(1);
+    // the server says no: the star goes back and the bar says so; the pages are not refreshed
+    setChannelFavorite.mockRejectedValueOnce(new Error('503'));
+    emit({ type: 'favorite', channelId: 'ch1', on: false });
+    await vi.waitFor(() => expect(answers.length).toBe(2));
+    expect(answers[1]).toEqual({ type: 'favorite', channelId: 'ch1', ok: false, favorite: true, message: 'Couldn’t change favorites' });
+    expect(onLiveChange).toHaveBeenCalledTimes(1);
+  });
+
   it('start over navigates to the recording like the web button and waits for the hand-back', () => {
     install('live:1,livectl:1');
     const nav = vi.fn();

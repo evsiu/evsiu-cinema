@@ -77,3 +77,33 @@ describe('starred strip', () => {
     expect(starredStrip(all).map((c) => c.id)).toEqual(['a', 'e']);
   });
 });
+
+describe('a star / unstar holds every time (14 Dec 2026)', () => {
+  it('unstar wins over a Jellyfin list read before it (it still says IsFavorite), and the old star is not copied back', async () => {
+    const espn = { Id: 'e1', Name: 'ESPN', ChannelNumber: '1384', UserData: { IsFavorite: true } };
+    const { svc, map } = service([espn], [], [['espn', 'ESPN']]);
+    expect((await svc.guide(s, 24))[0]!.favorite).toBe(true);
+    await svc.favorite(s, 'jf-e1', false);
+    // the stale list (IsFavorite still true) comes back on every read here
+    const g = await svc.guide(s, 24);
+    expect(g[0]!.favorite).toBe(false);
+    expect(map.has('espn')).toBe(false);
+    expect((await svc.liveInfo(s as never, 'e1')).favorite).toBeUndefined();
+    await svc.favorite(s, 'jf-e1', true);
+    expect((await svc.guide(s, 24))[0]!.favorite).toBe(true);
+    expect((await svc.liveInfo(s as never, 'e1')).favorite).toBe(true);
+  });
+  it('a press before any guide was built (straight from the player after a restart) still stores the favourite', async () => {
+    const { svc, map, setFavorite } = service([{ Id: 'c9', Name: 'CNN', ChannelNumber: '60' }]);
+    await svc.favorite(s, 'jf-c9', true);
+    expect(map.get('cnn')).toBe('CNN');
+    expect(setFavorite).toHaveBeenCalledWith('t', 'u1', 'c9', true);
+  });
+  it('a failed Jellyfin write does not fail the press once our own store has it', async () => {
+    const { svc, map, setFavorite } = service([{ Id: 'c9', Name: 'CNN', ChannelNumber: '60' }]);
+    setFavorite.mockRejectedValue(new Error('jf down'));
+    await expect(svc.favorite(s, 'jf-c9', true)).resolves.toBeUndefined();
+    expect(map.has('cnn')).toBe(true);
+    expect((await svc.guide(s, 24))[0]!.favorite).toBe(true);
+  });
+});

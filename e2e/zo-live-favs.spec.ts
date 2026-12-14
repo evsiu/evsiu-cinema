@@ -57,7 +57,8 @@ test.describe('Live favourites follow the channel (TV layout, D-pad)', () => {
     await holdOk(page);
     await page.getByTestId('subtile-fav').evaluate((e) => (e as HTMLElement).click());
     await expect(page.getByTestId('subtile-layer')).toHaveCount(0);
-    await expect.poll(() => page.locator('[data-focused="true"].channel-tile').getAttribute('data-testid')).toBe(was);
+    // (focus hand-over can mark two tiles for a frame: read the list, never a strict locator)
+    await expect.poll(() => page.locator('[data-focused="true"].channel-tile').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')).join(','))).toBe(was);
     await expect.poll(() => key(page)).toBe('CHT-0');
   });
 });
