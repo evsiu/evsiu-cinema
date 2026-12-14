@@ -150,8 +150,22 @@ export function iptvConfigFromEnv(env: NodeJS.ProcessEnv, port: number): IptvCon
 
 export interface IptvChannelRow { id: string; name: string; country: string; categories?: string[]; is_nsfw?: boolean; closed?: string | null; replaced_by?: unknown; network?: string | null }
 export interface IptvStreamRow { channel: string | null; feed?: string | null; title?: string; url: string; quality?: string | null; user_agent?: string | null; referrer?: string | null }
-export interface IptvFeedRow { channel: string; id: string; is_main?: boolean; languages?: string[] }
-export interface IptvLogoRow { channel: string; url: string; in_use?: boolean; tags?: string[]; width?: number; height?: number; format?: string | null }
+export interface IptvFeedRow { channel: string; id: string; is_main?: boolean; languages?: string[]; alt_names?: string[]; format?: string | null }
+export interface IptvLogoRow { channel: string; feed?: string | null; url: string; in_use?: boolean; tags?: string[]; width?: number; height?: number; format?: string | null }
+
+/** a 4K feed (iptv-org feeds.json: format 2160p, or named / also called 4K or UHD) */
+export const isUhdFeed = (f: Pick<IptvFeedRow, 'id' | 'alt_names' | 'format'> | undefined): boolean =>
+  !!f && (/^(2160|4320)p?$/i.test(f.format ?? '') || [f.id, ...(f.alt_names ?? [])].some((n) => /^(4k|uhd|8k)$/i.test(n.trim())));
+
+/**
+ * The logos that fit the stream we publish. iptv-org files a 4K feed's own logo under the channel (ESPN.us has a feed "UHD" whose logo
+ * reads "ESPN 4K", and it is the largest file, so the size ranking picked it): the tile then promised 4K for a 1080p stream (14 Dec 2026,
+ * Edison: "ESPN 4K live channel"). A logo of a 4K feed is used only when the stream is that feed; when nothing else is listed the channel
+ * shows its name rather than a wrong badge.
+ */
+export function logosForStream(rows: IptvLogoRow[], feeds: Map<string, IptvFeedRow>, streamFeed: string | null | undefined): IptvLogoRow[] {
+  return rows.filter((r) => !r.feed || r.feed === streamFeed || !isUhdFeed(feeds.get(`${r.channel}@${r.feed}`) ?? { id: r.feed }));
+}
 
 /** index of the tv-logo/tv-logos repository (transparent PNG per channel): normalised name -> raw url */
 export function indexTvLogos(paths: string[]): Map<string, string> {
@@ -310,6 +324,7 @@ export function misfiledStreams(streams: Pick<IptvStreamRow, 'channel' | 'url'>[
 export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRow[], feeds: IptvFeedRow[], logos: IptvLogoRow[], cfg: Pick<IptvConfig, 'countries' | 'languages' | 'excludeCategories' | 'maxChannels'>, hostHdrs?: HostHeaders): IptvEntry[] {
   const logosOf = new Map<string, IptvLogoRow[]>();
   for (const l of logos) { const a = logosOf.get(l.channel); if (a) a.push(l); else logosOf.set(l.channel, [l]); }
+  const feedOf = new Map(feeds.map((f) => [`${f.channel}@${f.id}`, f]));
   const langsOf = new Map<string, Set<string>>();
   for (const f of feeds) for (const l of f.languages ?? []) langsOf.set(f.channel, (langsOf.get(f.channel) ?? new Set()).add(l.toLowerCase()));
   // every usable stream per channel, best first (higher quality, https before http): the first that answers is published
@@ -347,7 +362,7 @@ export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRo
     const s = list?.[0];
     if (!list || !s) continue;
     const group = titleCase(GROUP_ORDER.find((g) => cats.includes(g)) ?? 'general');
-    const rows = logosOf.get(c.id) ?? [];
+    const rows = logosForStream(logosOf.get(c.id) ?? [], feedOf, s.feed);
     const lg = pickBestLogo(rows);
     const alt = lg && /svg/i.test(lg.format ?? '') ? bestRaster(rows)?.url : undefined;
     out.push({ id: c.id, name: c.name, group, country: c.country, url: s.url, quality: QUALITY_RANK(s.quality), ...(lg ? { logo: lg.url, logoWeak: logoIsWeak(lg), ...(alt ? { logoAlt: alt } : {}) } : {}), ...(list.length > 1 ? { alts: list.slice(1).map((x) => x.url) } : {}) });
