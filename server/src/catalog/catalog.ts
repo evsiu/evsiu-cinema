@@ -58,7 +58,7 @@ import { COMPANION_BASE, companionLabel, wantedLanguages, type Companions } from
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
-  creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
+  creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, type TrailerVideo, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
   tmdbTitleId, tracksFrom, sourceInfoFrom,
 } from './map';
 import { candidateFromSeerr, CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
@@ -463,7 +463,7 @@ export class LiveCatalog {
     // round 9: certifications and Seerr user ids survive a restart (state DB kv_cache)
     if (this.merged) {
       // every movie / TV detail the catalog reads (kids certifications too) carries its videos: remember the trailer
-      this.merged.onDetail = (kind, id, d) => this.noteTrailer(kind, id, d.relatedVideos);
+      this.merged.onDetail = (kind, id, d) => this.noteTrailer(kind, id, d.relatedVideos, ('title' in d && d.title) || ('name' in d && d.name) || undefined);
       const st = this.state;
       this.merged.useCertStore({ load: () => st.kvAll('cert'), save: (k, v, at) => st.kvPut('cert', k, v, at) });
     }
@@ -1607,13 +1607,18 @@ export class LiveCatalog {
       // the Seerr detail and the library index together (they were one after the other)
       const detailP: Promise<SeerrMovieDetails | SeerrTvDetails> = pid.kind === 'movie' ? this.cs!.movie(pid.tmdbId, s.seerrUserId) : this.cs!.tv(pid.tmdbId, s.seerrUserId);
       void detailP.catch(() => undefined);
+      // the trailer list from TMDB itself, asked alongside the detail (not after it)
+      const videosP = this.tmdbVideos(pid.kind, pid.tmdbId);
       const idx = await this.tmdbIndex();
       let jfId = idx.get(`${pid.kind}:${pid.tmdbId}`);
       if (pid.kind === 'movie') {
         const d = (await detailP) as SeerrMovieDetails;
         // Seerr asks TMDB in one language: when it found nothing to show, ask TMDB itself (every clip the title has)
-        const rv = pickTrailer(d.relatedVideos ?? []) ? d.relatedVideos : ((await this.tmdbVideos('movie', pid.tmdbId)) ?? d.relatedVideos);
-        trailerFromDetail = this.noteTrailer('movie', pid.tmdbId, rv) ?? undefined;
+        // TMDB's own list first (official flag, language, date: the main trailer), Seerr's when there is no token / no answer
+        const tv = await videosP;
+        const fromTmdb = !!tv?.length && !!pickTrailer(tv);
+        const rv = fromTmdb ? tv : (d.relatedVideos ?? tv);
+        trailerFromDetail = this.noteTrailer('movie', pid.tmdbId, rv, d.title, fromTmdb ? 'tmdb' : 'seerr') ?? undefined;
         facts = titleFacts('movie', d);
         videos = extraVideos({ ...d, relatedVideos: rv }, trailerFromDetail?.key);
         const cert = d.releases?.results?.find((r) => r.iso_3166_1 === 'US')?.release_dates?.find((x) => x.certification)?.certification;
@@ -1629,8 +1634,11 @@ export class LiveCatalog {
       } else {
         const d = (await detailP) as SeerrTvDetails;
         // Seerr asks TMDB in one language: when it found nothing to show, ask TMDB itself (every clip the title has)
-        const rv = pickTrailer(d.relatedVideos ?? []) ? d.relatedVideos : ((await this.tmdbVideos('tv', pid.tmdbId)) ?? d.relatedVideos);
-        trailerFromDetail = this.noteTrailer('tv', pid.tmdbId, rv) ?? undefined;
+        // TMDB's own list first (official flag, language, date: the main trailer), Seerr's when there is no token / no answer
+        const tv = await videosP;
+        const fromTmdb = !!tv?.length && !!pickTrailer(tv);
+        const rv = fromTmdb ? tv : (d.relatedVideos ?? tv);
+        trailerFromDetail = this.noteTrailer('tv', pid.tmdbId, rv, d.name, fromTmdb ? 'tmdb' : 'seerr') ?? undefined;
         facts = titleFacts('show', d);
         videos = extraVideos({ ...d, relatedVideos: rv }, trailerFromDetail?.key);
         const cert = d.contentRatings?.results?.find((r) => r.iso_3166_1 === 'US')?.rating;
@@ -4855,28 +4863,50 @@ export class LiveCatalog {
   }
 
   // ---------- round 9: trailers ----------
-  /** TMDB trailer per title (null = it has none), from every detail read; 7 days */
-  private trailers = new Map<string, { ref: TrailerRef | null; at: number }>();
+  /** TMDB trailer per title (null = it has none), from every detail read; 7 days. `src`: whose list it was picked from */
+  private trailers = new Map<string, { ref: TrailerRef | null; at: number; src?: 'tmdb' | 'seerr' }>();
   /** Jellyfin items known to have a local trailer */
   private localTrailers = new Set<string>();
 
-  private noteTrailer(kind: 'movie' | 'tv', tmdbId: number, videos: SeerrMovieDetails['relatedVideos']): TrailerRef | null {
-    if (videos === undefined) return this.trailers.get(`${kind}:${tmdbId}`)?.ref ?? null;
-    const ref = pickTrailer(videos) ?? null;
+  /**
+   * Picks and remembers the title's trailer. TMDB's own /videos list (official flag, language, upload date) is the better source; a pick
+   * from it is not replaced by one from Seerr's thinner list (Seerr drops those fields), so the trailer a title shows doesn't change with
+   * whichever page read the title last.
+   */
+  private noteTrailer(kind: 'movie' | 'tv', tmdbId: number, videos: TrailerVideo[] | undefined, title?: string, src: 'tmdb' | 'seerr' = 'seerr'): TrailerRef | null {
+    const k = `${kind}:${tmdbId}`;
+    const had = this.trailers.get(k);
+    if (videos === undefined) return had?.ref ?? null;
+    if (src === 'seerr' && had?.src === 'tmdb' && Date.now() - had.at < (had.ref ? 7 * 86_400_000 : 3_600_000)) return had.ref;
+    const ref = pickTrailer(videos, title) ?? null;
     if (this.trailers.size >= 20_000) this.trailers.delete(this.trailers.keys().next().value as string);
-    this.trailers.set(`${kind}:${tmdbId}`, { ref, at: Date.now() });
+    this.trailers.set(k, { ref, at: Date.now(), src });
     return ref;
   }
 
   /** TMDB's own /videos list (every language that matters); undefined without a read token or when TMDB doesn't answer */
-  private async tmdbVideos(kind: 'movie' | 'tv', id: number): Promise<SeerrMovieDetails['relatedVideos'] | undefined> {
+  private videoLists = new Map<string, { at: number; ttl: number; p: Promise<TrailerVideo[] | undefined> }>();
+  private tmdbVideos(kind: 'movie' | 'tv', id: number): Promise<TrailerVideo[] | undefined> {
+    if (!this.cfg.tmdbReadToken) return Promise.resolve(undefined);
+    // one ask per title a day (a title page opened again, the trailer route after it); no answer is asked again after 10 minutes
+    const k = `${kind}:${id}`;
+    const hit = this.videoLists.get(k);
+    if (hit && Date.now() - hit.at < hit.ttl) return hit.p;
+    const p = this.tmdbVideosFetch(kind, id);
+    if (this.videoLists.size >= 5000) this.videoLists.delete(this.videoLists.keys().next().value as string);
+    const e = { at: Date.now(), ttl: 86_400_000, p };
+    this.videoLists.set(k, e);
+    void p.then((r) => { if (!r) e.ttl = 600_000; });
+    return p;
+  }
+  private async tmdbVideosFetch(kind: 'movie' | 'tv', id: number): Promise<TrailerVideo[] | undefined> {
     const token = this.cfg.tmdbReadToken;
     if (!token) return undefined;
     try {
       const r = await fetch(`${this.cfg.tmdbApiBase}/${kind}/${id}/videos?include_video_language=en,null`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
       if (!r.ok) return undefined;
-      const j = (await r.json()) as { results?: { key?: string; name?: string; type?: string; site?: string; size?: number }[] };
-      return (j.results ?? []).map((v) => ({ key: v.key, name: v.name, type: v.type, site: v.site, size: v.size }));
+      const j = (await r.json()) as { results?: TrailerVideo[] };
+      return (j.results ?? []).map((v) => ({ key: v.key, name: v.name, type: v.type, site: v.site, size: v.size, official: v.official, iso_639_1: v.iso_639_1, published_at: v.published_at }));
     } catch {
       return undefined;
     }
@@ -4917,16 +4947,16 @@ export class LiveCatalog {
     }
     if (!ref && tmdb && this.seerr) {
       const known = this.trailers.get(`${tmdb.kind}:${tmdb.id}`);
-      if (known && Date.now() - known.at < (known.ref ? 7 * 86_400_000 : 3_600_000)) ref = known.ref;
+      // a pick from Seerr's thin list (a Home / detail read) is redone from TMDB's own list when there is a token to ask it
+      if (known && Date.now() - known.at < (known.ref ? 7 * 86_400_000 : 3_600_000) && (known.src === 'tmdb' || !this.cfg.tmdbReadToken)) ref = known.ref;
       else {
         const { kind: k, id: n } = tmdb;
         // (noteTrailer keeps a found trailer 7 days and "none yet" only 1 hour: an unreleased film's trailer lands any day)
-        const d = k === 'movie' ? await this.seerr!.movie(n) : await this.seerr!.tv(n);
-        let vids = d.relatedVideos ?? [];
-        // Seerr asks TMDB in one language, so a title whose clips are tagged otherwise comes back empty: ask TMDB itself
-        // (English, untagged and the server's language) before concluding there is nothing to preview
-        if (!pickTrailer(vids)) vids = (await this.tmdbVideos(k, n)) ?? vids;
-        ref = this.noteTrailer(k, n, vids);
+        // TMDB's own list first (it says which uploads are official, their language and date: the main trailer is picked from that);
+        // Seerr's list (no such fields, one language) when there is no TMDB token or TMDB doesn't answer
+        const [d, tv] = await Promise.all([k === 'movie' ? this.seerr!.movie(n) : this.seerr!.tv(n), this.tmdbVideos(k, n)]);
+        const title = ('title' in d && d.title) || ('name' in d && d.name) || undefined;
+        ref = tv?.length && pickTrailer(tv) ? this.noteTrailer(k, n, tv, title, 'tmdb') : this.noteTrailer(k, n, d.relatedVideos ?? tv ?? [], title);
       }
     }
     // a kid only gets trailers of titles their profile may see (known US certification within the ceiling)
