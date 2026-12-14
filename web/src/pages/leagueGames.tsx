@@ -37,7 +37,7 @@ function Row({ r, hide, now, onEnter, onFocused }: { r: GameRow; hide: boolean; 
   const label = `${s ? `${s[0].name} at ${s[1].name}` : g.name}, ${g.state === 'in' ? 'live now' : g.state === 'post' ? (recorded ? 'recorded' : 'final') : time(g.start)}`;
   return (
     <Focusable as="div" focusKey={gameKey(g.id)} className={`gl-row ${g.state}${recorded ? ' rec' : ''}`} onEnter={onEnter} onFocused={onFocused} testId={`lgg-${g.id}`} label={label}>
-      <span className="gl-time">{g.state === 'in' ? <><i className="gl-dot" />Live</> : time(g.start)}</span>
+      <span className="gl-time">{g.state === 'in' ? <><i className="gl-live-dot" />Live</> : time(g.start)}</span>
       <span className="gl-match">
         {s ? (
           <>
@@ -64,8 +64,8 @@ export function LeagueGames({ league, today, hide, open, onNow }: {
   /** today's board (the page keeps it current while a game is live); undefined while it loads ([] if it failed) */
   today: SportGame[] | undefined;
   hide: boolean;
-  /** what a game opens when it has no recording to play: its game / event page */
-  open: (g: SportGame) => void;
+  /** what a game opens when it has no recording to play: its game / event page (`day`: the board it came from) */
+  open: (g: SportGame, day?: string) => void;
   /** the focus key of the row the list opens on (Down from the tabs goes there, not to the game above it) */
   onNow?: (key: string | undefined) => void;
 }) {
@@ -79,7 +79,7 @@ export function LeagueGames({ league, today, hide, open, onNow }: {
   const dvr = useData(() => source.getRecordings().catch(() => undefined), [], 'live:recordings:games');
   // the minute is enough for the day labels and "in 20 min"
   const minute = Math.floor(now / 60_000);
-  const list = useMemo(() => buildGameList([...(boards.data ?? []), today], dvr.data, minute * 60_000), [boards.data, today, dvr.data, minute]);
+  const list = useMemo(() => buildGameList([...(boards.data ?? []), today], dvr.data, minute * 60_000, [...days, ymd(addDays(0))]), [boards.data, today, dvr.data, minute, days]);
   const nowKey = list.nowId ? gameKey(list.nowId) : undefined;
   useEffect(() => onNow?.(nowKey), [nowKey, onNow]);
 
@@ -91,7 +91,21 @@ export function LeagueGames({ league, today, hide, open, onNow }: {
   const [h, setH] = useState(0);
   useLayoutEffect(() => {
     if (!el) return;
-    const fit = () => setH(Math.max(260, Math.round(window.innerHeight - (el.getBoundingClientRect().top + window.scrollY))));
+    const fit = () => {
+      el.style.marginBottom = '';
+      const r = el.getBoundingClientRect();
+      const top = r.top + window.scrollY;
+      // (on a phone the list ends above the tab bar floating at the bottom, not under it)
+      const bar = document.querySelector('.phonebar');
+      const bt = bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect().top : window.innerHeight;
+      const under = bt < window.innerHeight ? window.innerHeight - bt + 8 : 0;
+      const hh = Math.max(260, Math.round(window.innerHeight - under - top));
+      // the page itself does not scroll (only the list): the padding the page keeps below its content is taken back with a negative margin
+      const below = Math.max(0, document.documentElement.scrollHeight - (r.bottom + window.scrollY));
+      const spare = window.innerHeight - (top + hh);
+      if (below > spare) el.style.marginBottom = `${-(below - spare)}px`;
+      setH(hh);
+    };
     fit();
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
@@ -126,7 +140,7 @@ export function LeagueGames({ league, today, hide, open, onNow }: {
 
   const play = (r: GameRow) => {
     if (r.rec?.kind === 'rec' && r.rec.rec.status === 'completed') nav(`/play/${encodeURIComponent(r.rec.rec.id)}?restart=1`);
-    else open(r.g);
+    else open(r.g, r.board);
   };
 
   if (boards.error && !boards.data && !today?.length) return <ErrorNote error={boards.error} retry={boards.reload} />;

@@ -26,6 +26,35 @@ body .sx2 .lm-title .lg-kicker { color: var(--st-accent); letter-spacing: 0.24em
 body .sx2.lm .lg-pill, body .sx2.lm .chip { background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)); border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2); font-weight: 500; }
 body .sx2.lm .lg-pill.live { background: linear-gradient(180deg, #ff7377, #e0393e); color: #fff; font-weight: 500; border-color: rgba(255, 255, 255, 0.3); }
 @media (max-width: 760px) { body .sx2 .lm-title h1 { font-size: 2.8rem; } body .sx2.lm-v2.lm .lm-title h1 { font-size: 2.4rem; } body .sx2 .lm-tile { min-width: 4.4rem; height: 4.4rem; font-size: 1.5rem; } }
+/* Sports v2 (14 Dec 2026), a league page: one header line (back arrow, logo, name, then the tabs and the score switch at the right) in
+   place of four (back link, logo and name, pills, tabs), so the Games list gets the height. A narrow screen puts the tabs on a second line. */
+body .sx2.lm-compact .lm-head { padding-top: calc(var(--tab-h) + .7rem); padding-bottom: .5rem; }
+body .sx2.lm-compact .lm-row { flex-wrap: nowrap; gap: .8rem 1.2rem; }
+body .sx2.lm-compact.lm .lm-row::before { display: none; } /* (the line break that puts the back link on a line of its own: sports-studio-events.css) */
+body .sx2.lm-compact.lm .lg-back { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; border-radius: 50%; letter-spacing: 0; }
+body .sx2.lm-compact .lm-id { flex: 0 1 auto; gap: 1rem; }
+html body .sx2.lm-compact .lm-tile.pe-lt { width: 3.6rem; height: 3.6rem; min-width: 0; padding: .5rem; border-radius: 14px; }
+body .sx2.lm-compact .lm-title { padding-right: 0; flex: 0 1 auto; }
+body .sx2.lm-v2.lm-compact.lm .lm-title h1 { font-size: 2.3rem; line-height: 1.05; }
+html.layout-tv body .sx2.lm-v2.lm-compact.lm .lm-title h1 { font-size: 2.6rem; }
+body .sx2.lm-compact .lm-tabs { flex: none; margin-left: auto; }
+body .sx2.lm-compact .lm-tools { flex: none; flex-wrap: nowrap; }
+@media (max-width: 1100px) {
+  body .sx2.lm-compact .lm-row { flex-wrap: wrap; }
+  body .sx2.lm-compact .lm-id { flex: 1 1 0; }
+  body .sx2.lm-compact .lm-tabs { order: 5; flex: 1 0 100%; margin-left: 0; }
+}
+@media (max-width: 760px) {
+  body .sx2.lm-compact .lm-head { padding-top: 4.2rem; } /* (under the app's top bar: sports-v2.css keeps 4.6rem) */
+  body .sx2.lm-compact .lm-row { gap: .6rem .7rem; }
+  body .sx2.lm-compact .lm .lg-back, body .sx2.lm-compact.lm .lg-back { order: 0; }
+  body .sx2.lm-compact .lm-title { flex-basis: auto; order: 0; }
+  body .sx2.lm-compact .lm-tools { order: 0; width: auto; }
+  html body .sx2.lm-compact .lm-tile.pe-lt { width: 2.8rem; height: 2.8rem; padding: .4rem; border-radius: 11px; }
+  body .sx2.lm-v2.lm-compact.lm .lm-title h1 { font-size: 1.5rem; }
+  body .sx2.lm-compact .lm-tabs .s4-tabs { width: 100%; }
+  body .sx2.lm-compact .lg-spoil .sp-tool-label { display: none; }
+}
 /* tabs + day pills */
 body .sx2 .s4-nav { background: none; border: 0; box-shadow: none; }
 body .sx2 .s4-days .sg-day { display: inline-flex; flex-direction: row; gap: 0.45rem; min-width: 0; padding: 0.55rem 1.1rem; border-radius: 999px; min-height: 44px; align-items: center; background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)); border: 1px solid rgba(255, 255, 255, 0.14); }

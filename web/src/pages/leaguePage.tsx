@@ -12,7 +12,6 @@ import { SportsTimeline } from '../components/SportsTimeline';
 import { EmptyState, ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import { LeagueGames } from './leagueGames';
-import { localDay } from '../../../shared/sports-games';
 import { channelsForLeague, hasTable, leagueById, rankingKind, leagueTheme, teamKey, type League, type LeagueLeaders, type SportGame, type SportNewsItem, type SportSide } from '../../../shared/sports';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { DEFAULT_SPORTS_VIEW } from '../../../shared/types';
@@ -163,7 +162,6 @@ function LeagueBody({ league }: { league: League }) {
   }, [league.id, favs, settings, setSettings]);
   // (`d`: the day of the board the game came from; the Games list passes each game's own)
   const open = useCallback((g: SportGame, d: string = date) => (g.sides && league.kind === 'match' ? nav(`/sports/game/${encodeURIComponent(league.id)}/${encodeURIComponent(g.id)}`) : g.field || g.bouts ? nav(`/sports/event/${encodeURIComponent(league.id)}/${encodeURIComponent(g.id)}?d=${d}`) : setGame(g)), [league, nav, date]);
-  const openOwnDay = useCallback((g: SportGame) => open(g, localDay(Date.parse(g.start))), [open]);
   const boards = leaders.data?.boards ?? [];
   const tabs: Tab[] = ['scores', ...((hasTable(league) && !(st.data && !st.data.groups.length) && !(st.error && !st.data && !league.standings)) || bracketOn ? (['standings'] as Tab[]) : []), ...(boards.length ? (['leaders'] as Tab[]) : []), 'news'];
   const label: Record<Tab, string> = { scores: v2 ? 'Games' : league.kind === 'field' ? 'Results' : 'Scores', standings: rankingKind(league) ? 'Rankings' : 'Standings', leaders: 'Leaders', news: 'News' };
@@ -200,26 +198,40 @@ function LeagueBody({ league }: { league: League }) {
   };
   const leadStat = (g: SportGame) => (g.sides ? `${g.sides[0].short} · ${g.sides[1].short}` : g.name);
 
+  const tabsEl = (
+    <FocusSection focusKey="LG-tabs" className="sg-seg glass-seg s4-tabs" row>
+      {tabs.map((t) => (
+        <Focusable key={t} focusKey={`LG-tab-${t}`} className={`seg${t === tab ? ' on' : ''}`} onEnter={() => pick(t)} testId={`league-tab-${t}`} selected={t === tab}
+          onArrow={(dir) => (v2 && tab === 'scores' && dir === 'down' && gamesNow ? (setFocus(gamesNow), false) : true)}>
+          {label[t]}
+        </Focusable>
+      ))}
+    </FocusSection>
+  );
+
   return (
-    // Sports v2 (14 Dec 2026): no tagline under the name, and a smaller name (sports-studio-league.css .lm-v2)
-    <div className={`page league-page lm sx2${settings.sportsV2 ? ' lm-v2' : ''}`} data-testid="league-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
+    // Sports v2 (14 Dec 2026): no tagline under the name, and a smaller name (sports-studio-league.css .lm-v2); the header is one line with the
+    // tabs in it (.lm-compact), so the Games list below gets the height
+    <div className={`page league-page lm sx2${settings.sportsV2 ? ' lm-v2 lm-compact' : ''}`} data-testid="league-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
       <LiveDock shortcut={false} />
       <header className="lm-head">
         <span className="lm-mark" aria-hidden="true">{leagueMark(league.short)}</span>
         <div className="lm-row">
           <Focusable className="chip sm lg-back" onEnter={() => nav('/sports')} testId="league-back" label="All sports">
-            <Icon name="back" size={16} /> All sports
+            <Icon name="back" size={v2 ? 20 : 16} />{!v2 && ' All sports'}
           </Focusable>
           <div className="lm-id">
-            <LeagueLogo league={league.id} size={96} className="lm-tile" />
+            <LeagueLogo league={league.id} size={v2 ? 56 : 96} className="lm-tile" />
             <div className="lm-title">
               <LeagueKicker group={league.group} tagline={settings.sportsV2 ? undefined : theme.tagline} />
               <h1>{league.name}</h1>
             </div>
           </div>
+          {v2 && <div className="lm-tabs">{tabsEl}</div>}
           <FocusSection focusKey="LG-tools" className="lm-tools" row>
-            {live.length > 0 && <Focusable className="lg-pill live" onEnter={() => setPill(pill === 'live' ? null : 'live')} testId="pill-live" selected={pill === 'live'} label={`${live.length} live now. Show which`}><i className="sg-dot" /> {live.length} live now</Focusable>}
-            {todays.length > 0 && <Focusable className="lg-pill" onEnter={() => setPill(pill === 'today' ? null : 'today')} testId="pill-today" selected={pill === 'today'} label={`${todays.length} ${noun} today. Show which`}>{todays.length} {todays.length === 1 ? noun.replace(/s$/, '') : noun} today</Focusable>}
+            {/* (v2: the Games list itself shows what is live and today) */}
+            {!v2 && live.length > 0 && <Focusable className="lg-pill live" onEnter={() => setPill(pill === 'live' ? null : 'live')} testId="pill-live" selected={pill === 'live'} label={`${live.length} live now. Show which`}><i className="sg-dot" /> {live.length} live now</Focusable>}
+            {!v2 && todays.length > 0 && <Focusable className="lg-pill" onEnter={() => setPill(pill === 'today' ? null : 'today')} testId="pill-today" selected={pill === 'today'} label={`${todays.length} ${noun} today. Show which`}>{todays.length} {todays.length === 1 ? noun.replace(/s$/, '') : noun} today</Focusable>}
             {league.id === 'f1' && (
               <Focusable className="chip lg-f1" onEnter={() => nav('/sports/f1')} testId="league-f1" label="Season analytics">
                 <Icon name="sports" size={16} /> Season analytics
@@ -256,19 +268,14 @@ function LeagueBody({ league }: { league: League }) {
           ))}
         </FocusSection>
       )}
-      <div className="s4-nav">
-        <FocusSection focusKey="LG-tabs" className="sg-seg glass-seg s4-tabs" row>
-          {tabs.map((t) => (
-            <Focusable key={t} focusKey={`LG-tab-${t}`} className={`seg${t === tab ? ' on' : ''}`} onEnter={() => pick(t)} testId={`league-tab-${t}`} selected={t === tab}
-              onArrow={(dir) => (v2 && tab === 'scores' && dir === 'down' && gamesNow ? (setFocus(gamesNow), false) : true)}>
-              {label[t]}
-            </Focusable>
-          ))}
-        </FocusSection>
-        {tab === 'scores' && !v2 && <DayStrip offset={offset} setOffset={(d) => { setOffset(d); setCap(CARD_CAP); }} />}
-      </div>
+      {!v2 && (
+        <div className="s4-nav">
+          {tabsEl}
+          {tab === 'scores' && <DayStrip offset={offset} setOffset={(d) => { setOffset(d); setCap(CARD_CAP); }} />}
+        </div>
+      )}
       <div className="lg-body s4-body">
-        {tab === 'scores' && v2 && <LeagueGames league={league} today={sb.data?.games ?? (sb.error ? [] : undefined)} hide={hide} open={openOwnDay} onNow={setGamesNow} />}
+        {tab === 'scores' && v2 && <LeagueGames league={league} today={sb.data?.games ?? (sb.error ? [] : undefined)} hide={hide} open={open} onNow={setGamesNow} />}
         {tab === 'scores' && !v2 && (sb.error && !sb.data ? <ErrorNote error={sb.error} retry={sb.reload} /> : !sb.data ? <SkeletonRows n={6} tall /> : (
           <>
             {offset === 0 && shown('timeline') && <div className="s4-bleed"><SportsTimeline channels={guide.data} rec={rec.data} scope={{ label: league.short, league, broadcasts: todays.map((g) => g.broadcast) }} title="Watch" liveGames={live.length} reload={() => { guide.reload(); rec.reload(); }} idPrefix="LGT" /></div>}

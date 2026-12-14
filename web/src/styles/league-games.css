@@ -33,8 +33,9 @@ html:not(.kbd) .gl { scroll-snap-type: y proximity; scroll-padding-top: 40%; }
 
 /* a game */
 .gl-row {
-  position: relative; display: grid; grid-template-columns: 6.4rem minmax(0, 1fr) auto minmax(9rem, auto); align-items: center; column-gap: 1.4rem;
-  min-height: 3.4rem; max-width: 74rem; padding: .3rem 1rem; margin-left: -.4rem; border-radius: 14px; color: inherit; cursor: pointer; text-align: left;
+  position: relative; display: grid; grid-template-columns: 6.4rem minmax(0, 1fr) 5.6rem 11rem; align-items: center; column-gap: 1.4rem;
+  /* (2rem short of the list's edge: the lit row grows and leans right, and the list clips sideways) */
+  min-height: 3.4rem; max-width: min(74rem, calc(100% - 2rem)); padding: .3rem 1rem; margin-left: -.4rem; border-radius: 14px; color: inherit; cursor: pointer; text-align: left;
   transform-origin: 0 50%; transition: transform .34s cubic-bezier(.34, 1.56, .64, 1), opacity .25s ease;
 }
 /* the wash on the lit row: strongest at the left, gone by the right edge (as the league rows) */
@@ -54,7 +55,7 @@ html.kbd .gl[data-dir='up'] .gl-row[data-focused='true'] { animation: gl-in-up .
 
 .gl-time { font-variant-numeric: tabular-nums; font-size: max(14px, .92rem); color: rgba(255, 255, 255, .62); white-space: nowrap; }
 .gl-row.in .gl-time { color: #ff6a60; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-size: max(14px, .82rem); }
-.gl-dot { display: inline-block; width: .5rem; height: .5rem; margin-right: .45rem; border-radius: 50%; background: #ff453a; vertical-align: .08em; }
+.gl-live-dot { display: inline-block; width: .5rem; height: .5rem; margin-right: .45rem; border-radius: 50%; background: #ff453a; vertical-align: .08em; }
 
 .gl-match { display: flex; align-items: center; gap: .7rem; min-width: 0; font-size: max(15px, 1.05rem); }
 .gl-side { display: inline-flex; align-items: center; gap: .55rem; min-width: 0; }
@@ -64,8 +65,9 @@ html.kbd .gl[data-dir='up'] .gl-row[data-focused='true'] { animation: gl-in-up .
 .gl-short { display: none; }
 .gl-at { flex: none; color: rgba(255, 255, 255, .4); font-size: max(14px, .9rem); }
 
-.gl-score { font-variant-numeric: tabular-nums; font-size: 1.05rem; color: rgba(255, 255, 255, .85); white-space: nowrap; }
-.gl-state { display: flex; align-items: center; justify-content: flex-end; gap: .6rem; min-width: 0; white-space: nowrap; font-size: max(14px, .875rem); color: rgba(255, 255, 255, .55); }
+/* (fixed score and state columns: a live row's longer state line does not push its score out of line with the rows around it; it wraps under its tag) */
+.gl-score { justify-self: end; font-variant-numeric: tabular-nums; font-size: 1.05rem; color: rgba(255, 255, 255, .85); white-space: nowrap; }
+.gl-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .15rem .6rem; min-width: 0; white-space: nowrap; text-align: right; font-size: max(14px, .875rem); color: rgba(255, 255, 255, .55); }
 .gl-sub { overflow: hidden; text-overflow: ellipsis; }
 .gl-tag { font-style: normal; font-size: max(14px, .72rem); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; padding: .2rem .55rem; border-radius: 999px; }
 .gl-tag.rec { color: #fff; background: rgba(255, 255, 255, .14); }
@@ -73,7 +75,7 @@ html.kbd .gl[data-dir='up'] .gl-row[data-focused='true'] { animation: gl-in-up .
 .gl-tag.set { color: rgba(255, 255, 255, .75); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
 
 /* the line between what was played and what is on / next */
-.gl-now { position: relative; height: 0; margin: .3rem 0 .3rem -.4rem; max-width: 74rem; border-top: 1px solid rgba(255, 69, 58, .55); }
+.gl-now { position: relative; height: 0; margin: .3rem 0 .3rem -.4rem; max-width: min(74rem, calc(100% - 2rem)); border-top: 1px solid rgba(255, 69, 58, .55); }
 .gl-now span { position: absolute; left: .6rem; top: -.66rem; padding: 0 .4rem; font-size: max(14px, .64rem); line-height: 1.2; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: #ff6a60; background: #0b0b0d; border-radius: 4px; }
 
 /* the hint: there are games above (on its own line over the list; it goes once the first game is in sight) */
@@ -85,16 +87,24 @@ html.kbd .gl[data-dir='up'] .gl-row[data-focused='true'] { animation: gl-in-up .
 .gl-up { width: .5rem; height: .5rem; border-left: 1.5px solid currentColor; border-top: 1.5px solid currentColor; transform: translateY(.12rem) rotate(45deg); }
 
 /* TV: the label and data floors (layout-floors.css), and rows a little taller to carry them */
-html.layout-tv .gl-row { min-height: 4.4rem; grid-template-columns: 8.4rem minmax(0, 1fr) auto minmax(12rem, auto); }
+html.layout-tv .gl-row { min-height: 4.4rem; grid-template-columns: 7.2rem minmax(0, 1fr) 7.8rem 15rem; }
+html.layout-tv .gl-row, html.layout-tv .gl-now { max-width: min(92rem, calc(100% - 2rem)); }
 html.layout-tv .gl-match, html.layout-tv .gl-score { font-size: max(1.5rem, var(--tv-dat, 1.5rem)); }
 html.layout-tv .gl-row .gl-time, html.layout-tv .gl-state, html.layout-tv .gl-dlabel, html.layout-tv .gl-earlier, html.layout-tv .gl-tag, html.layout-tv .gl-now span, html.layout-tv .gl-at { font-size: max(1.1rem, var(--tv-lab, 1.1rem)); }
 html.layout-tv .gl-day { grid-template-columns: 4.6rem minmax(0, 1fr); min-height: 7rem; }
 html.layout-tv .gl-earlier { margin-left: 4.6rem; height: 2rem; }
 
 /* phone: short names, no score column of its own (it joins the state), a narrower day edge */
+/* a tablet: the teams' short names (the full ones would be cut) */
+@media (max-width: 1100px) {
+  .gl-full { display: none; }
+  .gl-short { display: inline; }
+  .gl-ev.gl-full { display: inline; }
+}
 @media (max-width: 760px) {
   .gl-day { grid-template-columns: 2.4rem minmax(0, 1fr); }
-  .gl-row { grid-template-columns: 4.4rem minmax(0, 1fr) auto; column-gap: .8rem; padding: .3rem .6rem; min-height: 3.2rem; }
+  .gl-row { grid-template-columns: 4.4rem minmax(0, 1fr) auto; column-gap: .8rem; padding: .3rem .6rem; min-height: 3.2rem; max-width: none; }
+  .gl-now { max-width: none; }
   .gl-full { display: none; }
   .gl-short { display: inline; }
   .gl-ev.gl-full { display: inline; }

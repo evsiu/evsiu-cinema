@@ -16,6 +16,8 @@ export type GameRec = { kind: 'rec'; rec: Recording } | { kind: 'timer'; timer: 
 export interface GameRow {
   g: SportGame;
   rec?: GameRec;
+  /** the day of the board the game came from (the league's own day, which an event page is opened with: not always the viewer's local day) */
+  board?: string;
 }
 
 export interface GameDay {
@@ -98,18 +100,20 @@ export function recForGame(g: SportGame, dvr: RecordingsData | undefined): GameR
 
 /**
  * one list from the boards of the window: each game once (the fresher board wins: pass today's last), in start order, grouped by local day.
- * Days without a game are left out.
+ * Days without a game are left out. `boardDays[i]` is the day boards[i] was asked for (kept on its rows).
  */
-export function buildGameList(boards: (readonly SportGame[] | undefined)[], dvr: RecordingsData | undefined, now: number): GameList {
+export function buildGameList(boards: (readonly SportGame[] | undefined)[], dvr: RecordingsData | undefined, now: number, boardDays: (string | undefined)[] = []): GameList {
   const byId = new Map<string, SportGame>();
-  for (const b of boards) for (const g of b ?? []) byId.set(g.id, g);
+  const from = new Map<string, string | undefined>();
+  boards.forEach((b, i) => { for (const g of b ?? []) { byId.set(g.id, g); from.set(g.id, boardDays[i]); } });
   const games = [...byId.values()].sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || a.id.localeCompare(b.id));
   const days: GameDay[] = [];
   for (const g of games) {
     const key = localDay(Date.parse(g.start));
     let d = days[days.length - 1];
     if (!d || d.key !== key) days.push((d = { key, label: dayLabel(key, now), offset: dayOffset(key, now), rows: [] }));
-    d.rows.push({ g, rec: recForGame(g, dvr) });
+    const board = from.get(g.id);
+    d.rows.push(board ? { g, rec: recForGame(g, dvr), board } : { g, rec: recForGame(g, dvr) });
   }
   const flat = days.flatMap((d) => d.rows);
   const at = flat.findIndex((r) => r.g.state === 'in') >= 0 ? flat.findIndex((r) => r.g.state === 'in') : flat.findIndex((r) => r.g.state === 'pre');

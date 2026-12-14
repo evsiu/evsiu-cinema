@@ -75,6 +75,9 @@ describe('the list', () => {
   it('opens on the first live game, else the next to start, else the last played; counts what is above', () => {
     expect(buildGameList([[past, yday, live, late]], dvr([rec({})]), NOW)).toMatchObject({ nowId: 'c', earlier: 2, earlierRecorded: 1 });
     expect(buildGameList([[past, yday, late]], undefined, NOW)).toMatchObject({ nowId: 'd', earlier: 2, earlierRecorded: 0 });
+    // each row keeps the day of the board it came from (the later board wins, as for the game itself)
+    const rows = buildGameList([[past, yday], [yday, late]], undefined, NOW, ['2026-12-12', '2026-12-13']).days.flatMap((d) => d.rows);
+    expect(rows.map((r) => [r.g.id, r.board])).toEqual([[past.id, '2026-12-12'], [yday.id, '2026-12-13'], [late.id, '2026-12-13']]);
     expect(buildGameList([[past, yday]], undefined, NOW)).toMatchObject({ nowId: 'b', earlier: 1 });
     expect(buildGameList([], undefined, NOW)).toMatchObject({ days: [], nowId: undefined, earlier: 0 });
   });
