@@ -57,6 +57,9 @@
     <string name="live_pill_dot">\u25CF LIVE</string>
     <string name="go_live">Go live</string>
     <string name="channel_up">Channel up</string>
+    <string name="favorite_add">Add to favorites</string>
+    <string name="favorite_remove">Remove from favorites</string>
+    <string name="favorite_failed">Couldn’t change favorites</string>
     <string name="channel_down">Channel down</string>
     <string name="tuning">Tuning…</string>
     <string name="next_programme">Next %1$s · %2$s</string>
