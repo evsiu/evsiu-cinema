@@ -32,6 +32,8 @@ export function pathKey(file: string): string {
 export interface SideFile {
   path: string;
   hlsTime: number;
+  /** seconds of input the side ffmpeg reads (its -t); SIDE_READ_SEC when the name doesn't say */
+  limitSec?: number;
 }
 
 /** The side file of piece `piece` of `file` written by a job that started at or after `sinceMs` (epoch ms, same host clock), newest. */
@@ -45,19 +47,21 @@ export async function findSide(dir: string, piece: number, file: string | string
   } catch {
     return null;
   }
-  let best: { path: string; hlsTime: number; at: number } | null = null;
+  let best: { path: string; hlsTime: number; limitSec: number; at: number } | null = null;
   for (const n of names) {
     if (!n.endsWith('.mp4')) continue;
     const want = wants.find((w) => n.includes(w));
     if (!want) continue;
-    const m = /^(\d+(?:\.\d+)?)-t(\d+)\.mp4$/.exec(n.slice(n.indexOf(want) + want.length));
+    // -h<hls_time>[-l<seconds read>]-t<start ms>.mp4 (no -l: the first wrappers read 30 s)
+    const m = /^(\d+(?:\.\d+)?)(?:-l(\d+))?-t(\d+)\.mp4$/.exec(n.slice(n.indexOf(want) + want.length));
     if (!m) continue;
     const hlsTime = Number(m[1]);
-    const at = Number(m[2]);
-    if (!(hlsTime > 0) || at < sinceMs) continue;
-    if (!best || at > best.at) best = { path: join(dir, n), hlsTime, at };
+    const limitSec = m[2] ? Number(m[2]) : SIDE_READ_SEC;
+    const at = Number(m[3]);
+    if (!(hlsTime > 0) || !(limitSec > hlsTime) || at < sinceMs) continue;
+    if (!best || at > best.at) best = { path: join(dir, n), hlsTime, limitSec, at };
   }
-  return best && { path: best.path, hlsTime: best.hlsTime };
+  return best && { path: best.path, hlsTime: best.hlsTime, ...(best.limitSec !== SIDE_READ_SEC ? { limitSec: best.limitSec } : {}) };
 }
 
 /** Poll for the side file until it shows up, `waitMs` passes, or `signal` aborts. */
@@ -305,6 +309,7 @@ export class PieceCutter {
   constructor(
     private readonly hlsTime: number,
     private readonly trackId?: number,
+    private readonly limitSec = SIDE_READ_SEC,
   ) {}
 
   push(chunk: Buffer): CutterOut {
@@ -377,8 +382,8 @@ export class PieceCutter {
     if (this.cur || this.buf.length) throw new Error('side file ends inside a fragment');
     if (!ok) throw new Error('side ffmpeg stopped before the piece was complete');
     // ffmpeg reached the end of its input (the title's last piece): the held fragment is the last one. Unless it stopped at
-    // the wrapper's read limit (-t 30): then the piece is longer than that and Jellyfin's copy is the one to send.
-    if (this.held && this.ts !== null && this.firstPts !== null && this.held.info.pts + this.held.info.dur - this.firstPts >= (SIDE_READ_SEC - 1) * this.ts)
+    // the wrapper's read limit (-t, `limitSec`): then the piece is longer than that and Jellyfin's copy is the one to send.
+    if (this.held && this.ts !== null && this.firstPts !== null && this.held.info.pts + this.held.info.dur - this.firstPts >= (this.limitSec - 1) * this.ts)
       throw new Error('side file stopped at its read limit');
     this.finished = true;
     return { out: this.held ? this.close(this.held) : [], done: true };
@@ -418,7 +423,7 @@ export async function* readSidePiece(side: SideFile, signal: AbortSignal, opts: 
   const stallMs = opts.stallMs ?? 30_000;
   const fh = await fsp.open(side.path, 'r');
   try {
-    const cutter = new PieceCutter(side.hlsTime, opts.trackId);
+    const cutter = new PieceCutter(side.hlsTime, opts.trackId, side.limitSec);
     const buf = Buffer.alloc(opts.chunk ?? 1 << 20);
     let pos = 0;
     let lastGrowth = Date.now();

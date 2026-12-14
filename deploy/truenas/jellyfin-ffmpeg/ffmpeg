@@ -13,7 +13,7 @@
 #      4K, cached: first piece 0.95-1.03 s at 20 s vs 0.33 s at 5 s; identical segments). Audio and video parameters come from the
 #      container header; a picked subtitle (burn-in) keeps the full probe.
 #   3. writes the job's FIRST piece a second time, beside Jellyfin's, as a file of ~1 s fragments (EVSIU_FF_FIRST=0 turns it off):
-#      "evsiu-first/<job>.evsiu-first-<piece>-<md5 of the input path, 12 hex>-h<hls_time>-t<start, epoch ms>.mp4" under the
+#      "evsiu-first/<job>.evsiu-first-<piece>-<md5 of the input path, 12 hex>-h<hls_time>-l<seconds read>-t<start, epoch ms>.mp4" under the
 #      transcode folder, then "<that>.done" (its exit code). Jellyfin's hls muxer holds a whole piece in memory and writes it at once (one moof+mdat, 20-75 MB for 4K), and Jellyfin sends it only once the next piece exists; a jump
 #      into a part not stored yet waited 10-23 s for that (13 Dec, ~10 MB/s from Usenet). The app streams this file to the player
 #      fragment by fragment instead, so the picture starts after ~1 s of video. Same ffmpeg, same input options, video only, stream
@@ -63,6 +63,11 @@ while [ "$n" -gt 0 ]; do
 done
 
 FIRST=${EVSIU_FF_FIRST:-1}
+# switch part 3 off without touching Jellyfin (A/B rounds): the file /config/evsiu-ffmpeg/first-off
+[ -e "${EVSIU_FF_FIRSTOFF:-/config/evsiu-ffmpeg/first-off}" ] && FIRST=0
+# seconds of input the side copy reads: enough for any first piece (a piece ends at the first keyframe >= hls_time), and no
+# more, so it never competes with Jellyfin's own job for long. The app reads the limit from the name (-l).
+FIRST_SEC=${EVSIU_FF_FIRST_SEC:-12}
 if [ "$FIRST" = 1 ] && [ "$vcopy" = 1 ] && [ "$fmp4" = 1 ] && [ -n "$inpath" ] && [ -n "$startno" ] && [ -n "$hlstime" ]; then
   case "$segpat" in
     *%d.mp4)
@@ -72,10 +77,10 @@ if [ "$FIRST" = 1 ] && [ "$vcopy" = 1 ] && [ "$fmp4" = 1 ] && [ -n "$inpath" ] &
       sdir="$(dirname "$segpat")/evsiu-first"
       mkdir -p "$sdir" 2>/dev/null
       find "$sdir" -maxdepth 1 -type f -mmin +10 -delete 2>/dev/null
-      out="$sdir/$(basename "${segpat%\%d.mp4}").evsiu-first-$startno-$sum-h$hlstime-t$(date +%s%3N).mp4"
+      out="$sdir/$(basename "${segpat%\%d.mp4}").evsiu-first-$startno-$sum-h$hlstime-l$FIRST_SEC-t$(date +%s%3N).mp4"
       args="${out}.args"
       # the job's own arguments, minus: reading at 10x (this one reads what the job reads, at once), audio (the app sends audio
-      # from its own track), and the hls output; plus: 30 s of input (the job's own first burst), video only, 1 s fragments
+      # from its own track), and the hls output; plus: FIRST_SEC of input, video only, 1 s fragments
       : > "$args" || args=""
       if [ -n "$args" ]; then
         part=in; prev=""; skip=0; nmap=0
@@ -83,7 +88,7 @@ if [ "$FIRST" = 1 ] && [ "$vcopy" = 1 ] && [ "$fmp4" = 1 ] && [ -n "$inpath" ] &
           if [ "$skip" = 1 ]; then skip=0; prev=$a; continue; fi
           if [ "$part" = in ]; then
             case "$a" in -readrate|-readrate_initial_burst|-readrate_catchup) skip=1; prev=$a; continue ;; esac
-            [ "$a" = -i ] && printf '%s\0' -t 30 >> "$args"
+            [ "$a" = -i ] && printf '%s\0' -t "$FIRST_SEC" >> "$args"
             printf '%s\0' "$a" >> "$args"
             [ "$prev" = -i ] && part=out
           else

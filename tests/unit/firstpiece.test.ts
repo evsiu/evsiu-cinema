@@ -129,6 +129,23 @@ describe('PieceCutter', () => {
     expect(() => c.end(true)).toThrow(/read limit/);
   });
 
+  it('a shorter side read (-l12 in the name): the limit moves with it', async () => {
+    const short = new PieceCutter(3, undefined, 12);
+    short.push(sideFile(12, 40));
+    expect(() => short.end(true)).toThrow(/read limit/);
+    const title = new PieceCutter(3, undefined, 12);
+    title.push(sideFile(8, 40)); // the title ends 8 s in: that is the last piece
+    expect(moofs(Buffer.concat(title.end(true).out)).length).toBeGreaterThan(0);
+    const dir = mkdtempSync(join(tmpdir(), 'side-'));
+    const now = Date.now();
+    const p = join(dir, `j.evsiu-first-5-${pathKey('/x.mkv')}-h3-l12-t${now}.mp4`);
+    writeFileSync(p, 'x');
+    expect(await findSide(dir, 5, '/x.mkv', now - 1000)).toEqual({ path: p, hlsTime: 3, limitSec: 12 });
+    // a limit not above hls_time can't hold a piece: ignored
+    writeFileSync(join(dir, `j.evsiu-first-6-${pathKey('/x.mkv')}-h3-l3-t${now}.mp4`), 'x');
+    expect(await findSide(dir, 6, '/x.mkv', now - 1000)).toBeNull();
+  });
+
   it('refuses a piece that does not start on a keyframe, and bytes after the first fragment that are not fragments', () => {
     const file = sideFile(6, 10);
     const ms = moofs(file);
