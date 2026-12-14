@@ -44,10 +44,10 @@ describe('the season cards: one season-wide card, then a card per holiday', () =
     expect(h).toMatchObject({ kind: 'holiday', live: true, theme: 'halloween' });
     expect(h!.collections).toContain('halloween');
   });
-  it('shows the holidays on now, and only those (Nov 4: Thanksgiving, Diwali, Native Heritage — not Halloween)', () => {
-    const keys = seasonTiles(at('2026-11-04')).map((t) => t.key);
+  it('shows the holidays on now, and only those (Nov 14: Thanksgiving, Native Heritage — not Halloween, Diwali over)', () => {
+    const keys = seasonTiles(at('2026-11-14')).map((t) => t.key);
     expect(keys[0]).toBe('season');
-    expect(keys).toContain('season-diwali');
+    expect(keys).not.toContain('season-diwali');
     expect(keys).toContain('season-thanksgiving');
     expect(keys).not.toContain('season-halloween');
     expect(keys.length).toBeLessThanOrEqual(1 + SHELF_HOLIDAYS_MAX);
@@ -76,23 +76,18 @@ describe('the season cards: one season-wide card, then a card per holiday', () =
       expect(cols.some((c) => c.kids), `${s} family`).toBe(true);
     }
   });
-  it('between holidays the next one follows as "Coming up", with a day count', () => {
-    let seen = 0;
+  it('no "Coming up" cards: every card on the shelf is in season, with its count if its day is ahead', () => {
     for (let d = 0; d < 366; d++) {
       const day = new Date(Date.UTC(2026, 0, 1 + d, 19));
-      for (const t of seasonTiles(day)) if (!t.live) {
-        seen++;
-        expect(t.inDays).toBeGreaterThan(0);
-        expect(t.line).toMatch(/^(In \d+ days|Tomorrow)$/);
+      for (const t of seasonTiles(day)) {
+        expect(t.live).toBe(true);
+        if (t.inDays !== undefined) expect(t.line).toMatch(/^(In \d+ days|Tomorrow)$/);
       }
     }
-    expect(seen).toBeGreaterThanOrEqual(0);
   });
-  it('a closed holiday still has a page: its card comes back "Coming up"', () => {
-    const t = seasonTileById('season-halloween', at('2026-11-04'))!;
-    expect(t.live).toBe(false);
-    expect(t.inDays).toBeGreaterThan(300);
-    expect(t.collections).toContain('halloween');
+  it('an out-of-season holiday has no card and no page (Edison 14 Dec: too early = no tile)', () => {
+    expect(seasonTileById('season-halloween', at('2026-11-04'))).toBeUndefined();
+    expect(seasonTileById('season-diwali', at('2026-11-04'))!.collections).toContain('diwali');
     expect(seasonTileById('season-nonsense', at('2026-11-04'))).toBeUndefined();
   });
   it('Kids get a family season-wide card all year, and only kid collections in every card', () => {
@@ -138,10 +133,11 @@ describe('season card rules (Nov 2026)', () => {
     expect(keys).toContain('season-dia-de-muertos');
     expect(keys.every((k) => /^[a-z0-9-]+$/.test(k))).toBe(true);
   });
-  it('Thanksgiving is "coming up" until two weeks before, then in season through the day itself', () => {
+  it('Thanksgiving has no card until its collections open two weeks before, then counts down to the day', () => {
     const t = (d: string) => seasonTiles(new Date(`${d}T12:00:00-07:00`), {}).find((x) => x.key === 'season-thanksgiving');
-    expect(t('2026-11-01')?.live).toBe(false);
-    expect(t('2026-11-01')?.line).toBe('In 25 days');
+    expect(t('2026-11-01')).toBeUndefined();
+    expect(t('2026-11-11')).toBeUndefined();
+    expect(t('2026-11-12')?.inDays).toBe(14);
     expect(t('2026-11-15')?.live).toBe(true);
     expect(t('2026-11-15')?.inDays).toBe(11);
     expect(t('2026-11-26')?.live).toBe(true);

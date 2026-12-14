@@ -201,8 +201,6 @@ export interface SeasonTile {
   line: string;
   /** days until the occasion's own day (Christmas: the 25th), on a live card too; absent on the day itself and on season / month-long cards */
   inDays?: number;
-  /** days until its collections open (a "Coming up" card; 0 or absent once open) */
-  opensIn?: number;
 }
 
 /** Days from `at` to the next start of this collection's window (0 when it is on today). */
@@ -213,26 +211,20 @@ export function daysUntilWindow(def: CollectionDef, at: Date): number {
 const slug = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const holidayLabel = (c: CollectionDef): string => c.label ?? THEME_LABEL[c.theme!];
 
-/** a holiday's card comes onto the shelf this many days before its day (as "Coming up" until its collections open) */
-export const SHELF_AHEAD_DAYS = 45;
-/** coming-up cards fill the shelf to this many holiday cards (the soonest win) */
-export const SHELF_HOLIDAYS = 5;
-/** at most this many holiday cards in season at once (a busy week: Valentine's, Game Day, Lunar New Year, Black History Month ...) */
+/** at most this many holiday cards at once (a busy week: Valentine's, Game Day, Lunar New Year, Black History Month ...) */
 export const SHELF_HOLIDAYS_MAX = 6;
 /** an occasion this many days long or more is a long one (it ranks after the dated holidays once under way) */
 const LONG_OCCASION_DAYS = 7;
 
 /**
- * The season cards, in shelf order. One rule for every holiday and observance (Edison, 13 Dec: "rules for when things should show up
- * and that they are consistent"):
+ * The season cards, in shelf order. One rule for every holiday and observance (Edison, 13-14 Dec: consistent rules; "if the tile is up it
+ * should be showing the content, if it's too early then it shouldn't be showing the tile at all"):
  * 1. The season card (Fall, Winter, Spring or Summer) is always first.
- * 2. A holiday's card is on the shelf from SHELF_AHEAD_DAYS before its own day (Christmas: the 25th) through its last day, and leaves
- *    the day after, even while its collections run on. It is "Coming up" until its collections open, then in season.
- * 3. Every card counts down to its own day ("In 12 days", "Tomorrow"); no count on the day itself or while a month-long one is on.
- * 4. Everything in season gets its card (at most SHELF_HOLIDAYS_MAX), soonest day first, a long observance already under way (a
- *    heritage month, Pride, Ramadan, Hanukkah's eight days) after the dated ones; then the next ones coming up, soonest first, fill the
- *    shelf to SHELF_HOLIDAYS cards.
- * 5. With nothing within SHELF_AHEAD_DAYS, the next one still shows, so the shelf is never empty or stale.
+ * 2. A holiday's card is on the shelf exactly while its collections are open: from the day they open (Christmas: 25 Nov) through the
+ *    holiday's last day (the 25th). Opening a card always shows its titles. No "coming up" cards.
+ * 3. A card counts down to its own day ("In 12 days", "Tomorrow"); no count on the day itself or while a long one is on.
+ * 4. Soonest day first; a long observance already under way (a heritage month, Pride, Ramadan, Hanukkah's eight days) after the dated
+ *    ones. At most SHELF_HOLIDAYS_MAX.
  * All on the viewer's own calendar day. A Kids profile only gets what has a family collection; `only` is what the server says has titles.
  */
 export function seasonTiles(at: Date, o: { kids?: boolean; only?: ReadonlySet<string> } = {}): SeasonTile[] {
@@ -246,28 +238,22 @@ export function seasonTiles(at: Date, o: { kids?: boolean; only?: ReadonlySet<st
   for (const c of COLLECTIONS) {
     if (c.group !== 'seasonal' || c.season || !c.theme || !c.window || (o.kids && !c.kids) || (o.only && !o.only.has(c.id))) continue;
     const t = occasionTiming(c, at);
-    if (!t || t.passed) continue;
+    // only collections open today (a card is only up while it has something to open), and never once the occasion is over
+    if (!t || !t.live || t.passed) continue;
     groups.set(holidayLabel(c), [...(groups.get(holidayLabel(c)) ?? []), { c, t }]);
   }
   const cards = [...groups.entries()].map(([label, xs]) => {
-    // the collections with this occasion's nearest opening (a holiday's collections can open on different days: Christmas Twisted on 1 Dec)
     const until = Math.min(...xs.map((x) => x.t.until));
-    const live = xs.some((x) => x.t.live);
-    const opensIn = Math.min(...xs.map((x) => x.t.opensIn));
     const cols = xs.map((x) => x.c);
     const card: SeasonTile = {
-      key: `season-${slug(label)}`, kind: 'holiday', live, theme: leadTheme(cols) ?? cols[0]!.theme!, label, collections: cols.map((c) => c.id),
-      line: untilLine(until, 'In season now'), ...(until > 0 ? { inDays: until } : {}), ...(!live ? { opensIn } : {}),
+      key: `season-${slug(label)}`, kind: 'holiday', live: true, theme: leadTheme(cols) ?? cols[0]!.theme!, label, collections: cols.map((c) => c.id),
+      line: untilLine(until, 'In season now'), ...(until > 0 ? { inDays: until } : {}),
     };
     // a long occasion already under way ranks after the dated ones (it has been on for days and stays on for days)
     const underway = until === 0 && Math.max(...xs.map((x) => x.t.span)) >= LONG_OCCASION_DAYS;
-    return { card, until, rank: underway ? SHELF_AHEAD_DAYS + 1 : until, p: Math.max(...cols.map(seasonPriority)) };
+    return { card, rank: underway ? Infinity : until, p: Math.max(...cols.map(seasonPriority)) };
   }).sort((a, b) => a.rank - b.rank || b.p - a.p || a.card.label.localeCompare(b.card.label));
-  // everything in season now has its card (up to SHELF_HOLIDAYS_MAX); the next ones coming up fill the shelf to SHELF_HOLIDAYS
-  const on = cards.filter((x) => x.card.live).slice(0, SHELF_HOLIDAYS_MAX);
-  const soon = cards.filter((x) => !x.card.live && x.until <= SHELF_AHEAD_DAYS).slice(0, Math.max(0, SHELF_HOLIDAYS - on.length));
-  const shown = [...on, ...soon];
-  tiles.push(...(shown.length ? shown : cards.slice(0, 1)).map((x) => x.card));
+  tiles.push(...cards.slice(0, SHELF_HOLIDAYS_MAX).map((x) => x.card));
   return tiles;
 }
 
@@ -284,28 +270,9 @@ export function seasonShelfCollections(at: Date, o: { kids?: boolean } = {}): Co
 /** the card's line: how far its occasion's day is ("In 12 days", "Tomorrow"), or `on` on the day itself */
 const untilLine = (n: number, on: string): string => (n <= 0 ? on : n === 1 ? 'Tomorrow' : `In ${n} days`);
 
-/** the next holiday or observance that starts (optionally a given one), as a "Coming up" card */
-function upcomingHoliday(at: Date, o: { kids?: boolean; only?: ReadonlySet<string> }, only?: string): SeasonTile | undefined {
-  const pool = COLLECTIONS.filter((c) => c.group === 'seasonal' && !c.season && c.theme && c.window && (!o.kids || c.kids) && (!only || slug(holidayLabel(c)) === only) && (!!only || !occasionTiming(c, at)?.passed));
-  const up = pool.map((c) => ({ c, in: daysUntilWindow(c, at) })).filter((x) => only || !o.only || x.in > 0 || o.only.has(x.c.id)).sort((a, b) => a.in - b.in || COLLECTIONS.indexOf(a.c) - COLLECTIONS.indexOf(b.c))[0];
-  if (!up) return undefined;
-  const label = holidayLabel(up.c);
-  const cols = pool.filter((c) => holidayLabel(c) === label && (!o.only || o.only.has(c.id)));
-  if (!cols.length) return undefined; // nothing behind it yet (the server says which collections have titles)
-  const until = occasionTiming(up.c, at)?.until ?? up.in;
-  return {
-    key: `season-${slug(label)}`, kind: 'holiday', live: up.in === 0, theme: leadTheme(cols) ?? up.c.theme!, label, collections: cols.map((c) => c.id),
-    line: untilLine(until, 'In season now'), ...(until > 0 ? { inDays: until } : {}), ...(up.in > 0 ? { opensIn: up.in } : {}),
-  };
-}
-
-/** one card by its route id ("season", "season-diwali" …): live, or coming up when its window is closed */
+/** one card by its route id ("season", "season-diwali" …): only a card that is on the shelf that day (an out-of-season holiday has no page) */
 export function seasonTileById(id: string, at: Date, o: { kids?: boolean; only?: ReadonlySet<string> } = {}): SeasonTile | undefined {
-  const hit = seasonTiles(at, o).find((t) => t.key === id);
-  if (hit) return hit;
-  if (id === 'season') return undefined;
-  const m = /^season-(.+)$/.exec(id);
-  return m ? upcomingHoliday(at, o, m[1]) : undefined;
+  return seasonTiles(at, o).find((t) => t.key === id);
 }
 
 
