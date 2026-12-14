@@ -143,6 +143,20 @@ describe('PieceCutter', () => {
 });
 
 describe('side file lookup and reading', () => {
+  it('matches the real path Jellyfin hands ffmpeg (a resolved library symlink) as well as the library path', async () => {
+    // 14 Dec live: /media/movies/x.mkv is a symlink into the mount; the side file was named by the mount path, the app looked
+    // for the library path and never found it
+    const dir = mkdtempSync(join(tmpdir(), 'side-'));
+    const lib = '/media/movies/The Odyssey (2026)/The Odyssey (2026) Bluray-2160p.mkv';
+    const real = '/mnt/apps/appdata/evsiu-ondemand/mount/movies/The.Odyssey.2026/The.Odyssey.2026.mkv';
+    const now = Date.now();
+    const p = join(dir, `job.evsiu-first-12-${pathKey(real)}-h3-t${now}.mp4`);
+    writeFileSync(p, 'x');
+    expect(await findSide(dir, 12, lib, now - 1000)).toBeNull();
+    expect(await findSide(dir, 12, [lib, real], now - 1000)).toEqual({ path: p, hlsTime: 3 });
+    expect(await findSide(dir, 12, [lib, lib], now - 1000)).toBeNull();
+  });
+
   it('finds the newest side file of this piece and title written after the request, and reads it as ffmpeg writes it', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'side-'));
     const file = '/mnt/m/movies/A b\'c/A.mkv';

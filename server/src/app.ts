@@ -8,6 +8,7 @@ import { configureResume } from '../../shared/ledger';
 import { registerBrandRoutes, registerCollectionRoutes } from './catalog/collections';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import fastifyCompress from '@fastify/compress';
 import { Readable } from 'node:stream';
@@ -2131,7 +2132,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
           () => headersIn.abort(),
           () => headersIn.abort(),
         );
-        const got = await openSidePiece({ dir: sideDir, piece: pieceNo, file: pt.multi.file, sinceMs: started0 - 60_000, until: headersIn.signal, signal: gone.signal, trackId: vid, why: (reason) => req.log.info({ piece: pieceNo, waitedMs: Date.now() - started0, reason }, 'piece from Jellyfin, not the side file') });
+        const av0 = (pt.av ??= {});
+        av0.realFile ??= await realpath(pt.multi.file).catch(() => pt.multi!.file);
+        const got = await openSidePiece({ dir: sideDir, piece: pieceNo, file: [pt.multi.file, av0.realFile], sinceMs: started0 - 60_000, until: headersIn.signal, signal: gone.signal, trackId: vid, why: (reason) => req.log.info({ piece: pieceNo, waitedMs: Date.now() - started0, reason }, 'piece from Jellyfin, not the side file') });
         if (got) {
           clearTimeout(stuckTimer);
           const av = (pt.av ??= {});

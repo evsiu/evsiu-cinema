@@ -35,8 +35,10 @@ export interface SideFile {
 }
 
 /** The side file of piece `piece` of `file` written by a job that started at or after `sinceMs` (epoch ms, same host clock), newest. */
-export async function findSide(dir: string, piece: number, file: string, sinceMs: number): Promise<SideFile | null> {
-  const want = `${SIDE_TAG}${piece}-${pathKey(file)}-h`;
+export async function findSide(dir: string, piece: number, file: string | string[], sinceMs: number): Promise<SideFile | null> {
+  // Jellyfin hands ffmpeg the file's real path (a library symlink resolved: /media/movies/x.mkv -> the mount), so the caller
+  // passes both the path it knows and its real path
+  const wants = [...new Set(Array.isArray(file) ? file : [file])].map((f) => `${SIDE_TAG}${piece}-${pathKey(f)}-h`);
   let names: string[];
   try {
     names = await fsp.readdir(dir);
@@ -45,9 +47,10 @@ export async function findSide(dir: string, piece: number, file: string, sinceMs
   }
   let best: { path: string; hlsTime: number; at: number } | null = null;
   for (const n of names) {
-    const i = n.indexOf(want);
-    if (i < 0 || !n.endsWith('.mp4')) continue;
-    const m = /^(\d+(?:\.\d+)?)-t(\d+)\.mp4$/.exec(n.slice(i + want.length));
+    if (!n.endsWith('.mp4')) continue;
+    const want = wants.find((w) => n.includes(w));
+    if (!want) continue;
+    const m = /^(\d+(?:\.\d+)?)-t(\d+)\.mp4$/.exec(n.slice(n.indexOf(want) + want.length));
     if (!m) continue;
     const hlsTime = Number(m[1]);
     const at = Number(m[2]);
@@ -58,7 +61,7 @@ export async function findSide(dir: string, piece: number, file: string, sinceMs
 }
 
 /** Poll for the side file until it shows up, `waitMs` passes, or `signal` aborts. */
-export async function waitForSide(dir: string, piece: number, file: string, sinceMs: number, waitMs: number, signal: AbortSignal, everyMs = 40): Promise<SideFile | null> {
+export async function waitForSide(dir: string, piece: number, file: string | string[], sinceMs: number, waitMs: number, signal: AbortSignal, everyMs = 40): Promise<SideFile | null> {
   const end = Date.now() + waitMs;
   for (;;) {
     if (signal.aborted) return null;
@@ -460,7 +463,7 @@ export interface OpenedSide {
  * player leaves (`signal`), the file never shows up, or anything in it is not understood before a byte went out: the caller then
  * serves Jellyfin's piece as before. Once this returns a piece, `until` no longer matters.
  */
-export async function openSidePiece(o: { dir: string; piece: number; file: string; sinceMs: number; until: AbortSignal; signal: AbortSignal; trackId?: number; waitMs?: number; why?: (reason: string) => void }): Promise<OpenedSide | null> {
+export async function openSidePiece(o: { dir: string; piece: number; file: string | string[]; sinceMs: number; until: AbortSignal; signal: AbortSignal; trackId?: number; waitMs?: number; why?: (reason: string) => void }): Promise<OpenedSide | null> {
   const stop = AbortSignal.any([o.until, o.signal]);
   const stopWhy = () => (o.signal.aborted ? 'player gone' : 'jellyfin first');
   const side = await waitForSide(o.dir, o.piece, o.file, o.sinceMs, o.waitMs ?? 45_000, stop);

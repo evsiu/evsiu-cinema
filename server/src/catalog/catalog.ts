@@ -153,7 +153,7 @@ export interface PlayToken {
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/playback/audiohls.ts); memory only */
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
-  av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts'; /** a piece's layout changed half-way while streaming: send this play's pieces buffered */ noStream?: boolean; /** pieces waiting for the player's init to teach the layout */ onLearn?: (() => void)[]; /** the last picture piece asked for (a jump: see app.ts jumpStuckMs) */ lastPiece?: number };
+  av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts'; /** a piece's layout changed half-way while streaming: send this play's pieces buffered */ noStream?: boolean; /** pieces waiting for the player's init to teach the layout */ onLearn?: (() => void)[]; /** the last picture piece asked for (a jump: see app.ts jumpStuckMs) */ lastPiece?: number; /** the played file's real path (Jellyfin gives ffmpeg the resolved library symlink): names the side files */ realFile?: string };
   /** fast text subtitles (playback/subwindow.ts): the file as the BFF reads it, and each Jellyfin subtitle index's stream inside it ('s:N') */
   subs?: { file: string; map: Record<number, string> };
   /** translated subtitles (playback/subtranslate.ts): the real track they're made from (its window spec inside the file, its external
