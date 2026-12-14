@@ -1235,6 +1235,20 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     req.log.warn({ clientLog: JSON.stringify(rest).slice(0, 3000), ...(trail ? { trail } : {}), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player breadcrumb');
     return { ok: true };
   });
+  // "..." menu > a language the file doesn't have: get its audio from another copy, lined up with ours (pipeline/companions.ts)
+  const audioLang = (l: unknown) => {
+    const v = String(l ?? '').trim().toLowerCase();
+    if (!/^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(v)) throw new HttpError(400, 'bad language');
+    return v;
+  };
+  app.post<{ Params: { id: string }; Body: { lang?: string } }>('/api/audio-request/:id', async (req) => {
+    session(req);
+    return catalog.requestAudio(req.params.id, audioLang(req.body?.lang));
+  });
+  app.get<{ Params: { id: string }; Querystring: { lang?: string } }>('/api/audio-request/:id', async (req) => {
+    session(req);
+    return catalog.companions?.status(req.params.id, audioLang(req.query.lang)) ?? { status: 'none' };
+  });
   app.get<{ Params: { id: string } }>('/api/playback/position/:id', async (req) => catalog.positionInfo(session(req), req.params.id));
   app.post<{ Body: ReportBody }>(API.report, async (req) => {
     const body = typeof req.body === 'string' ? (JSON.parse(req.body) as ReportBody) : req.body;
@@ -1529,6 +1543,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // and more audio languages first when picture and sound are equal or better
     const ranker = new ReleaseRanker(rankConfigFromEnv(), { fetchImpl, arrs: () => ({ radarr: arrs.find((a) => a.name === 'radarr')?.e, sonarr: arrs.find((a) => a.name === 'sonarr')?.e }), log: (msg, detail) => app.log.info(detail ?? {}, msg) });
     cat.prefilter.attach({ ranker });
+    cat.companions?.setLowQuality((kind, title) => ranker.lowQuality(kind === 'movie' ? 'radarr' : 'sonarr', title));
     app.decorate('ranker', ranker);
     // resolve-ahead (resolve-ahead.ts, RESOLVE_AHEAD=off|dry|on): search + triage only, for what a person is about to play; Play then grabs the verified release at once
     {

@@ -297,6 +297,8 @@ export interface TitleDetail extends TitleSummary {
   subtitleLanguages: string[];
   /** 2-letter codes of the audio / subtitle tracks the library file really carries (absent when unknown, e.g. a show) */
   audioLangCodes?: string[];
+  /** the server can add an audio language this copy lacks ("..." menu > More; AUDIO_REQUESTS=on) */
+  canAddAudio?: boolean;
   subtitleLangCodes?: string[];
   source?: { container: string; video: string; audio: string; sizeGb?: number; bitrateMbps?: number; path?: string };
   extras: { id: string; title: string; kind: 'Trailer' | 'Featurette' | 'Behind the scenes' | 'Version'; runtimeMin: number }[];
@@ -1369,6 +1371,10 @@ export interface CinemaSource {
   getGenre(id: string): Promise<{ genre: Genre; rows: Row[] }>;
   getTitle(kind: TitleKind, id: string): Promise<TitleDetail>;
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]>;
+  /** "..." menu > a language the copy doesn't have: get its audio from another copy, lined up with ours (POST /api/audio-request/:id) */
+  requestAudio?(itemId: string, lang: string): Promise<AudioRequestState>;
+  /** where that request stands (GET /api/audio-request/:id?lang=) */
+  audioRequest?(itemId: string, lang: string): Promise<AudioRequestState>;
   /** round 9 (UI): the title's trailer for previews (GET /api/trailer/:kind/:id); optional — absent = none */
   getTrailer?(kind: TitleKind, id: string): Promise<TrailerRef | null>;
   /** round 11 (UI): is the server-direct preview clip ready? (GET /api/preview/:kind/:id/status; asking kicks its resolution) */
@@ -1642,3 +1648,11 @@ export interface BreakSummaryView {
   autoDisable: { n: number; windowH: number };
 }
 
+/** a request for an audio language the copy doesn't have (server/src/pipeline/companions.ts) */
+export interface AudioRequestState {
+  status: 'queued' | 'working' | 'ready' | 'failed' | 'none';
+  why?: string;
+  canRetry?: boolean;
+  /** the copy already had it */
+  has?: boolean;
+}

@@ -6,6 +6,7 @@ import { ticksToSec } from '../../../shared/resume';
 import { soundName } from '../../../shared/quality/audio';
 import { variantLabel } from '../../../shared/langvariant';
 import { trackVariant } from '../../../shared/langdetect';
+import { langRank } from '../../../shared/trailer-lang';
 import type { Credit, Episode, ImageRef, MediaSegment, Profile, TitleKind, TitleSummary, Track } from '../../../shared/types';
 import type { SeerrCredit, SeerrMediaInfo, SeerrMovieResult, SeerrTvResult } from '../upstream/seerr';
 import { recSource } from '../live/recstills';
@@ -70,7 +71,7 @@ const mainness = (core: string) => (/^(trailer|us trailer|international trailer)
  * Quality never changes WHICH trailer: `peers` are only other uploads of that same trailer (same name once "official / 4K / HD" are
  * dropped), from which the preview takes the sharpest. `alts` are the next picks, used only when the main one can't be played.
  */
-export function pickTrailer(videos: TrailerVideo[] | undefined, title?: string): { kind: 'youtube'; key: string; name?: string; alts?: string[]; peers?: string[] } | undefined {
+export function pickTrailer(videos: TrailerVideo[] | undefined, title?: string, lang?: { want?: string; original?: string }): { kind: 'youtube'; key: string; name?: string; alts?: string[]; peers?: string[] } | undefined {
   const yt = (videos ?? []).filter((v) => v.site === 'YouTube' && !!v.key && /^[A-Za-z0-9_-]{6,20}$/.test(v.key));
   // a Trailer, else a Teaser, else whatever TMDB has (Clip, Featurette, Behind the Scenes, Opening Credits, Bloopers, untyped)
   const TYPE: Record<string, number> = { Trailer: 0, Teaser: 1, Clip: 2, Featurette: 3, 'Behind the Scenes': 4, 'Opening Credits': 5, Bloopers: 6 };
@@ -78,10 +79,16 @@ export function pickTrailer(videos: TrailerVideo[] | undefined, title?: string):
   const rank = (v: TrailerVideo): number[] => {
     const nm = ownName(v.name, title);
     const c = trailerCore(nm);
+    const type = TYPE[v.type ?? ''] ?? 7;
     return [
-      TYPE[v.type ?? ''] ?? 7,
+      // with a wanted language (shared/trailer-lang.ts, Edison 14 Dec: previews follow the language rule), a trailer or teaser heard in
+      // it comes first, then one in the original language, before any main-trailer rule: an anime's Japanese PV (often typed Teaser)
+      // beats the English-market "Official Trailer [Subtitled]" (burned-in text) and the English dub
+      // a known sub-720p upload never wins on language alone (One Piece's only Japanese PV is 480p, 14 Dec): no quality loss for language
+      ...(lang ? [type <= 1 ? 0 : type, v.size && v.size < 720 ? 1 : 0, langRank(v, lang.want, lang.original)] : []),
+      type,
       v.official === false ? 1 : 0, // TMDB's own flag (only its /videos list has it)
-      v.iso_639_1 && v.iso_639_1 !== 'en' ? 1 : 0,
+      !lang && v.iso_639_1 && v.iso_639_1 !== 'en' ? 1 : 0,
       NOT_MAIN.test(nm) ? 3 : mainness(c),
       v.official === true || /official/i.test(v.name ?? '') ? 0 : 1, // Seerr's list has no flag: the name says it
       (v.size ?? 0) >= 1080 ? 0 : 1,

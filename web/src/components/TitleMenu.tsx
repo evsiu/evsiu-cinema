@@ -4,19 +4,27 @@
 // from the viewport inside the TV safe area; if a very long language list still would not fit, the type scale steps down (nextScale) until it
 // does. D-pad focus is trapped inside (boundary section), first focus is the current audio language, Back / Escape / a tap outside / the
 // round Close button close it and focus returns to the "..." button. Quality is not offered here (the app picks the best version itself).
-import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { effectivePrefs, originalOf, withTitlePref, withoutTitlePref } from '../../../shared/title-prefs';
-import type { TitlePrefs } from '../../../shared/types';
+import type { AudioRequestState, TitlePrefs } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection, setFocus, useBackHandler } from '../nav/spatial';
 import { Icon } from './Icon';
-import { audioRows, nextScale, placeMenu, scrollToFit, subtitleRows, type LangRow } from './titleMenuLogic';
+import { audioRequestNote, audioRows, moreAudioLangs, nextScale, placeMenu, scrollToFit, subtitleRows, type LangRow } from './titleMenuLogic';
 
 export const MORE_KEY = 'TITLE-more-actions';
 
-export function TitleMenu({ open, onClose, titleId, audioCodes, subtitleCodes, original, anchor, children }: { open: boolean; onClose: () => void; anchor?: () => Element | null; titleId: string; audioCodes?: string[]; subtitleCodes?: string[]; original?: string; children: ReactNode }) {
-  const { settings, setSettings } = useApp();
+export function TitleMenu({ open, onClose, titleId, itemId, audioCodes, subtitleCodes, original, anchor, children }: { open: boolean; onClose: () => void; anchor?: () => Element | null; titleId: string; /** the copy Play starts (on the server): languages it lacks can be added */ itemId?: string; audioCodes?: string[]; subtitleCodes?: string[]; original?: string; children: ReactNode }) {
+  const { settings, setSettings, source } = useApp();
+  const [more, setMore] = useState(false);
+  const [req, setReq] = useState<{ lang: string; st?: AudioRequestState }>();
+  // a language being added: its state, again every 10 s while the menu is open
+  useEffect(() => {
+    if (!open || !itemId || !req || !source.audioRequest || (req.st && !['queued', 'working'].includes(req.st.status))) return;
+    const k = setInterval(() => void source.audioRequest!(itemId, req.lang).then((st) => setReq((r) => (r?.lang === req.lang ? { ...r, st } : r))).catch(() => 0), 10_000);
+    return () => clearInterval(k);
+  }, [open, itemId, req, source]);
   const panel = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
 
@@ -100,6 +108,15 @@ export function TitleMenu({ open, onClose, titleId, audioCodes, subtitleCodes, o
   const aud = audioRows(audioCodes, eff.audioLang, originalOf(titleId) ?? original);
   const sub = subtitleRows(subtitleCodes, eff.subtitleLang);
   const firstAud = Math.max(0, aud.findIndex((o) => o.on));
+  const canAdd = !!itemId && !!source.requestAudio && !!audioCodes;
+  // the one being added is already a chip of its own (the chosen language is always listed), so it leaves this list
+  const extra = canAdd ? moreAudioLangs(audioCodes).filter((o) => o.v !== eff.audioLang) : [];
+  const add = (lang: string) => {
+    set({ audioLang: lang });
+    setReq({ lang });
+    void source.requestAudio!(itemId!, lang).then((st) => setReq({ lang, st })).catch(() => setReq({ lang, st: { status: 'failed' } }));
+  };
+  const note = req ? audioRequestNote(req.lang, req.st ?? { status: 'queued' }) : undefined;
   const why =
     eff.source === 'title'
       ? 'Just for this title.'
@@ -124,7 +141,22 @@ export function TitleMenu({ open, onClose, titleId, audioCodes, subtitleCodes, o
               <h3 className="tmenu-h">Audio language</h3>
               <div className="tmenu-chips" data-testid="pref-audioLang">
                 {aud.map((o, i) => chip(o, 'audioLang', 'Audio', i === firstAud ? 'TMENU-first' : undefined))}
+                {canAdd && !more && extra.length > 0 && (
+                  <Focusable className="tmenu-chip tmenu-more" onEnter={() => setMore(true)} testId="audio-more" label="More audio languages">
+                    <Icon name="plus" size={16} />
+                    <span>More</span>
+                  </Focusable>
+                )}
+                {canAdd &&
+                  more &&
+                  extra.map((o) => (
+                    <Focusable key={o.v} className="tmenu-chip tmenu-add" label={`Add ${o.label} audio`} onEnter={() => add(o.v)} testId={`audio-add-${o.v}`}>
+                      <Icon name="plus" size={16} />
+                      <span>{o.label}</span>
+                    </Focusable>
+                  ))}
               </div>
+              {note && <p className="tmenu-note" data-testid="audio-add-note">{note}</p>}
             </section>
             <section className="tmenu-col tmenu-col-sub" aria-label="Subtitles">
               <h3 className="tmenu-h">Subtitles</h3>

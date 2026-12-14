@@ -1,7 +1,7 @@
 // The title page "..." menu: pure logic (placement next to its button, language rows), kept apart from the React so vitest (no jsdom) can test it.
 import { ORIGINAL_AUDIO } from '../../../shared/title-prefs';
 import { LANGUAGES, SUB_LANGUAGES } from '../../../shared/lang-options';
-import { variantLabel } from '../../../shared/langvariant';
+import { BASE_LANGS, variantLabel } from '../../../shared/langvariant';
 
 /**
  * The menu is one big sheet, sized in CSS from the viewport (vw / vh clamps inside the TV safe area, 6 % across and 5 % down). It opens next
@@ -104,4 +104,28 @@ export function menuLangs(t: { audioLangCodes?: string[]; subtitleLangCodes?: st
   const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x && x !== 'off' && x !== ORIGINAL_AUDIO))];
   const orig = original ?? t.facts?.originalLang ?? (t.language && t.language !== 'xx' ? t.language : undefined);
   return { audio: uniq([orig, mine.audio]), subtitle: uniq([mine.subtitle === 'off' ? mine.audio : mine.subtitle]) };
+}
+
+/**
+ * "More languages" in the Audio column: every common language the copy doesn't carry (Edison, 14 Dec: reach ANY language that exists out
+ * there). Picking one asks the server to add that audio from another copy, lined up with ours (server/src/pipeline/companions.ts).
+ */
+export function moreAudioLangs(have: string[] | undefined): { v: string; label: string }[] {
+  const base = (c: string) => c.toLowerCase().split('-')[0]!;
+  const got = new Set((have ?? []).map((c) => base(langCode3to1(c))));
+  return BASE_LANGS.filter(([c]) => !got.has(c)).map(([v, label]) => ({ v, label }));
+}
+const THREE: Record<string, string> = { eng: 'en', spa: 'es', fre: 'fr', fra: 'fr', ger: 'de', deu: 'de', ita: 'it', por: 'pt', jpn: 'ja', kor: 'ko', chi: 'zh', zho: 'zh' };
+function langCode3to1(c: string): string {
+  return THREE[c.toLowerCase()] ?? c;
+}
+
+/** the line under the Audio column while a language is being added */
+export function audioRequestNote(lang: string, st: { status: string; why?: string } | undefined): string | undefined {
+  if (!st) return undefined;
+  const name = langLabel(lang);
+  if (st.status === 'queued' || st.status === 'working') return `Adding ${name} audio from another copy. It lines up with this one, picture unchanged.`;
+  if (st.status === 'ready') return `${name} audio is ready. Play uses it.`;
+  if (st.status === 'failed') return /line|probes|points|cut/.test(st.why ?? '') ? `No copy with ${name} audio lined up perfectly with this one, so none was added.` : `No copy with ${name} audio at full quality was found.`;
+  return undefined;
 }
