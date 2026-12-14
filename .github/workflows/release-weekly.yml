@@ -48,3 +48,12 @@ jobs:
             gh workflow run "$wf" --ref "$TAG" && echo "started $wf at $TAG"
           done
           echo "Released **$TAG** (${{ steps.plan.outputs.count }} changes since ${{ steps.plan.outputs.prev }})" >> "$GITHUB_STEP_SUMMARY"
+      # integration is protected, so the version bump lives only on the tag: offer it back as a pull request, or the next
+      # deploy of integration would report the older version (needs "Allow GitHub Actions to create pull requests")
+      - if: steps.plan.outputs.tag != ''
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}', TAG: '${{ steps.plan.outputs.tag }}' }
+        run: |
+          git push origin "refs/tags/$TAG^{commit}:refs/heads/release/$TAG" || exit 0
+          gh api "repos/$GITHUB_REPOSITORY/pulls" -f base=integration -f head="release/$TAG" -f title="Release $TAG: version bump back into integration" \
+            -f body="Brings the $TAG version bump (package.json/package-lock only) back into integration. Merge with a merge commit." --jq .html_url \
+            || echo "::warning::Could not open the version-bump PR for $TAG; merge the tag into integration by hand"
