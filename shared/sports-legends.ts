@@ -14,7 +14,7 @@ export interface Legend {
   rows: string[];
   /** the Commons thumbnail path: "<hash dir>/<file name, URL-encoded>" (see commonsThumb / commonsPage) */
   t: string;
-  /** the photo's size in pixels (its shape decides how it sits in the panel) */
+  /** the photo's size in pixels (its shape decides how it sits in the panel; at least 1920 wide) */
   w: number;
   h: number;
   caption: string;
@@ -35,8 +35,8 @@ export interface Legend {
 
 const THUMB = 'https://thumb.wikimedia.org/wikipedia/commons/thumb/';
 const fileOf = (l: Legend) => l.t.split('/').slice(2).join('/');
-/** the 1280 px Commons thumbnail the hive fetches */
-export const commonsThumb = (l: Legend): string => `${THUMB}${l.t}/1280px-${fileOf(l)}`;
+/** a Commons thumbnail of the photo (1920 and 1280 are standard Commons sizes; every photo here is at least 1920 px wide). The hive fetches the 1920. */
+export const commonsThumb = (l: Legend, width: 1280 | 1920 = 1920): string => `${THUMB}${l.t}/${width}px-${fileOf(l)}`;
 /** the file's Commons page (licence and full credit) */
 export const commonsPage = (l: Legend): string => `https://commons.wikimedia.org/wiki/File:${fileOf(l)}`;
 

@@ -26,13 +26,13 @@ describe('Sports v2 photos (shared/sports-legends.ts)', () => {
       ids.add(l.id);
       expect(l.id, l.id).toMatch(/^[a-z0-9-]{3,64}$/);
       expect(commonsThumb(l), l.id).toMatch(WIKI_IMG);
-      expect(commonsThumb(l), l.id).toMatch(/^https:\/\/thumb\.wikimedia\.org\/wikipedia\/commons\/thumb\/[0-9a-f]\/[0-9a-f]{2}\/[^/]+\/1280px-[^/]+$/);
+      expect(commonsThumb(l), l.id).toMatch(/^https:\/\/thumb\.wikimedia\.org\/wikipedia\/commons\/thumb\/[0-9a-f]\/[0-9a-f]{2}\/[^/]+\/1920px-[^/]+$/);
       expect(commonsPage(l), l.id).toMatch(/^https:\/\/commons\.wikimedia\.org\/wiki\/File:/);
       expect(l.license, l.id).toMatch(FREE);
       expect(l.caption.trim().length, l.id).toBeGreaterThan(5);
       expect(l.caption.length, l.id).toBeLessThanOrEqual(80);
       expect(l.credit.trim().length, l.id).toBeGreaterThan(1);
-      expect(l.w >= 1600 && l.h >= 600, `${l.id} size`).toBe(true);
+      expect(l.w >= 1920 && l.h >= 600, `${l.id} size (the hive fetches the 1920 px thumbnail)`).toBe(true);
       for (const v of l.focus) expect(v >= 0 && v <= 100, `${l.id} focus`).toBe(true);
       expect(['in', 'out']).toContain(l.move);
       for (const r of l.rows) expect(ROWS, `${l.id} row ${r}`).toContain(r);

@@ -25,8 +25,9 @@ const drawn = (l: Legend) => {
  * the network (tests), so it draws a stand-in, except on the Vite dev server (`npm run dev`), which loads the Commons thumbnail directly so the
  * look can be judged while working on it.
  */
+// (1920 wide: the panel is ~1080 px tall on a TV and the photo zooms up to 1.26x, so a 3:2 photo is drawn ~2000 px wide at its closest)
 export const legendSrc = (l: Legend): string =>
-  !artMode.mock ? `/api/img/legend/${encodeURIComponent(l.id)}?w=1280` : import.meta.env.DEV ? commonsThumb(l) : drawn(l);
+  !artMode.mock ? `/api/img/legend/${encodeURIComponent(l.id)}?w=1920` : import.meta.env.DEV ? commonsThumb(l) : drawn(l);
 
 // each row's current round through its photos, kept for the session (coming back to a row goes on with its round, so it shows another photo)
 const decks = new Map<string, string[]>();
@@ -127,7 +128,14 @@ export function SportStill({ row }: { row: string | undefined }) {
           loaded={x.loaded}
           shown={x.loaded && x.l.id === shown}
           onLoad={() => setLayers((ls) => ls.map((y) => (y.l.id === x.l.id ? { ...y, loaded: true } : y)))}
-          onFail={() => setLayers((ls) => ls.filter((y) => y.l.id !== x.l.id))}
+          onFail={() => {
+            setLayers((ls) => ls.filter((y) => y.l.id !== x.l.id));
+            // the lit row's photo did not come: the one on screen (maybe another league's) fades out rather than stay with its caption
+            if (wantRef.current === x.l.id) {
+              wantRef.current = undefined;
+              setWant(undefined);
+            }
+          }}
         />
       ))}
       <i className="lr-reel-shade" />

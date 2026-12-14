@@ -18,7 +18,7 @@ const UA = 'evsiu-media/1.0 (private home media app; sports photos)';
 const MIN_BYTES = 2048;
 const MAX_BYTES = 16 * 1024 * 1024;
 /** the widest photo ever rendered: the panel is at most 60 % of a 4K screen */
-const MAX_W = 2560;
+const MAX_W = 1920; // (the original fetched is Commons' 1920 px thumbnail)
 
 export type LegendResult = { body: Buffer; contentType: 'image/webp'; etag: string } | { miss: true; reason: 'missing' | 'error' };
 export interface LegendDeps {
