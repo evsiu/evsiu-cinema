@@ -1380,7 +1380,7 @@ export interface CinemaSource {
   /** where that request stands (GET /api/subtitle-request/:id?lang=) */
   subtitleRequest?(itemId: string, lang: string): Promise<AudioRequestState>;
   /** "..." menu > More languages: the audio / subtitle languages copies of the title really carry (GET /api/languages-found) */
-  languagesFound?(q: { query: string; kind: 'movie' | 'tv'; year?: number; itemId?: string }): Promise<LanguagesFound>;
+  languagesFound?(q: { query: string; kind: 'movie' | 'tv'; year?: number; itemId?: string; part?: 'audio' | 'subtitles' }): Promise<LanguagesFound>;
   /** round 9 (UI): the title's trailer for previews (GET /api/trailer/:kind/:id); optional — absent = none */
   getTrailer?(kind: TitleKind, id: string): Promise<TrailerRef | null>;
   /** round 11 (UI): is the server-direct preview clip ready? (GET /api/preview/:kind/:id/status; asking kicks its resolution) */

@@ -386,8 +386,8 @@ export class LiveSource implements CinemaSource {
   subtitleRequest(itemId: string, lang: string): Promise<AudioRequestState> {
     return this.call<AudioRequestState>(`/api/subtitle-request/${encodeURIComponent(itemId)}?lang=${encodeURIComponent(lang)}`);
   }
-  languagesFound(q: { query: string; kind: 'movie' | 'tv'; year?: number; itemId?: string }): Promise<LanguagesFound> {
-    const qs = new URLSearchParams({ q: q.query, kind: q.kind, ...(q.year ? { year: String(q.year) } : {}), ...(q.itemId ? { item: q.itemId } : {}) });
+  languagesFound(q: { query: string; kind: 'movie' | 'tv'; year?: number; itemId?: string; part?: 'audio' | 'subtitles' }): Promise<LanguagesFound> {
+    const qs = new URLSearchParams({ q: q.query, kind: q.kind, ...(q.year ? { year: String(q.year) } : {}), ...(q.itemId ? { item: q.itemId } : {}), ...(q.part ? { part: q.part } : {}) });
     return this.call<LanguagesFound>(`/api/languages-found?${qs}`);
   }
   /** round 9: trailer for a preview (cached 7 days by the BFF) */

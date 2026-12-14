@@ -85,14 +85,16 @@ describe('subtitle requests through Bazarr', () => {
   const cfg = { bazarr: { url: 'http://bz', apiKey: 'k' }, radarr: { url: 'http://rd', apiKey: 'r' } };
   it('finds the Radarr id, asks Bazarr for the language, then asks Jellyfin to re-read the item', async () => {
     const calls: string[] = [];
+    let patched = false;
     const fetchImpl = vi.fn(async (u: string, init?: RequestInit) => {
       calls.push(`${init?.method ?? 'GET'} ${u}`);
       if (u.startsWith('http://rd/api/v3/movie')) return new Response(JSON.stringify([{ id: 42 }]));
-      if (u.startsWith('http://bz/api/movies?')) return new Response(JSON.stringify({ data: [{ subtitles: [{ code2: 'en', path: '/m/a.en.srt' }, { code2: 'hi', path: '/m/a.hi.srt' }] }] }));
+      if (u.startsWith('http://bz/api/movies?')) return new Response(JSON.stringify({ data: [{ subtitles: [{ code2: 'en', path: '/m/a.en.srt' }, ...(patched ? [{ code2: 'hi', path: '/m/a.hi.srt' }] : [])] }] }));
+      if (init?.method === 'PATCH') patched = true;
       return new Response(null, { status: 204 });
     }) as unknown as typeof fetch;
     const refresh = vi.fn(async () => undefined);
-    const sr = new SubtitleRequests(cfg, { fetchImpl, refresh });
+    const sr = new SubtitleRequests(cfg, { fetchImpl, refresh, sleep: async () => undefined });
     expect(sr.request({ itemId: 'jf1', kind: 'movie', tmdbId: '324857' }, 'hi')).toEqual({ status: 'working' });
     await vi.waitFor(() => expect(sr.status('jf1', 'hi').status).toBe('ready'));
     expect(calls).toContain('PATCH http://bz/api/movies/subtitles?radarrid=42&language=hi&forced=False&hi=False');
@@ -100,6 +102,30 @@ describe('subtitle requests through Bazarr', () => {
     // the same language again the same day: no second search
     sr.request({ itemId: 'jf1', kind: 'movie', tmdbId: '324857' }, 'hi');
     expect(calls.filter((c) => c.startsWith('PATCH'))).toHaveLength(1);
+  });
+  it("downloads the best offer itself when Bazarr's automatic pick skips a low-score language (live: Bengali 56 < 70)", async () => {
+    const calls: string[] = [];
+    let got = false;
+    const fetchImpl = vi.fn(async (u: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${u}`);
+      if (u.startsWith('http://rd/')) return new Response(JSON.stringify([{ id: 160 }]));
+      if (u.includes('/api/providers/movies') && (init?.method ?? 'GET') === 'GET')
+        return new Response(JSON.stringify({ data: [
+          { language: 'bn', forced: 'False', hearing_impaired: 'False', provider: 'subf2m', subtitle: 'low', score: 40, original_format: 'False' },
+          { language: 'bn', forced: 'False', hearing_impaired: 'False', provider: 'subf2m', subtitle: 'best', score: 56, original_format: 'False' },
+          { language: 'bn', forced: 'True', hearing_impaired: 'False', provider: 'x', subtitle: 'forced', score: 90 },
+          { language: 'fr', forced: 'False', hearing_impaired: 'False', provider: 'x', subtitle: 'fr', score: 90 },
+        ] }));
+      if (u.includes('/api/providers/movies') && init?.method === 'POST') { got = u.includes('subtitle=best'); return new Response(null, { status: 204 }); }
+      if (u.startsWith('http://bz/api/movies?')) return new Response(JSON.stringify({ data: [{ subtitles: got ? [{ code2: 'bn', path: '/m/a.bn.srt' }] : [] }] }));
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch;
+    const sr = new SubtitleRequests(cfg, { fetchImpl, sleep: async () => undefined });
+    sr.request({ itemId: 'jf3', kind: 'movie', tmdbId: '324857' }, 'bn');
+    await vi.waitFor(() => expect(sr.status('jf3', 'bn').status).toBe('ready'));
+    const posts = calls.filter((c) => c.startsWith('POST'));
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain('radarrid=160&hi=False&forced=False&original_format=False&provider=subf2m&subtitle=best');
   });
   it('says so when no subtitle site has it, and lists what the sites do hold', async () => {
     const fetchImpl = vi.fn(async (u: string) => {
@@ -109,7 +135,7 @@ describe('subtitle requests through Bazarr', () => {
       if (u.includes('/api/movies/subtitles')) return new Response(null, { status: 204 });
       return new Response('nope', { status: 500 });
     }) as unknown as typeof fetch;
-    const sr = new SubtitleRequests(cfg, { fetchImpl });
+    const sr = new SubtitleRequests(cfg, { fetchImpl, sleep: async () => undefined });
     sr.request({ itemId: 'jf2', kind: 'movie', tmdbId: '1' }, 'sw');
     await vi.waitFor(() => expect(sr.status('jf2', 'sw')).toEqual({ status: 'failed', why: 'no subtitle site has it' }));
     expect(await sr.languagesFound({ itemId: 'jf2', kind: 'movie', tmdbId: '1' })).toEqual(['en', 'pt', 'ar']);

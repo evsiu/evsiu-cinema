@@ -1263,12 +1263,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return catalog.subtitleRequestState(req.params.id, audioLang(req.query.lang).split('-')[0]!);
   });
   // "..." menu > More languages: what copies / subtitle sites of this title really carry (an indexer search + Bazarr, cached a day)
-  app.get<{ Querystring: { q?: string; kind?: string; year?: string; item?: string } }>('/api/languages-found', async (req) => {
+  app.get<{ Querystring: { q?: string; kind?: string; year?: string; item?: string; part?: string } }>('/api/languages-found', async (req) => {
     session(req);
     const query = String(req.query.q ?? '').trim().slice(0, 200);
     if (!query) throw new HttpError(400, 'q required');
     const year = Number(req.query.year);
-    return catalog.languagesFound({ query, kind: req.query.kind === 'tv' ? 'tv' : 'movie', ...(year > 1800 && year < 3000 ? { year } : {}), ...(req.query.item ? { itemId: String(req.query.item).slice(0, 64) } : {}) });
+    return catalog.languagesFound({ query, kind: req.query.kind === 'tv' ? 'tv' : 'movie', ...(year > 1800 && year < 3000 ? { year } : {}), ...(req.query.item ? { itemId: String(req.query.item).slice(0, 64) } : {}), ...(req.query.part === 'audio' || req.query.part === 'subtitles' ? { part: req.query.part } : {}) });
   });
   app.get<{ Params: { id: string } }>('/api/playback/position/:id', async (req) => catalog.positionInfo(session(req), req.params.id));
   app.post<{ Body: ReportBody }>(API.report, async (req) => {

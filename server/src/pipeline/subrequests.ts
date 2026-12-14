@@ -35,14 +35,25 @@ interface Deps {
   /** ask Jellyfin to re-read the item (new external subtitle on disk) */
   refresh?: (itemId: string) => Promise<void>;
   now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
   log?: (msg: string, d?: Record<string, unknown>) => void;
 }
 
 const DAY = 86_400_000;
 
+interface Offer {
+  lang: string;
+  forced: boolean;
+  hi: boolean;
+  provider: string;
+  subtitle: string;
+  originalFormat: string;
+  score: number;
+}
+
 export class SubtitleRequests {
   private state = new Map<string, SubReqState & { at: number }>();
-  private found = new Map<string, { at: number; langs: Promise<string[]> }>();
+  private found = new Map<string, { at: number; rows: Promise<Offer[]> }>();
   private ids = new Map<string, Promise<{ movie?: number; series?: number; episode?: number } | null>>();
   constructor(
     readonly cfg: SubReqConfig,
@@ -78,34 +89,76 @@ export class SubtitleRequests {
   }
 
   /** the subtitle languages Bazarr's providers hold for this file (2-letter codes), cached a day; [] when it can't tell */
-  languagesFound(t: SubTarget): Promise<string[]> {
+  async languagesFound(t: SubTarget): Promise<string[]> {
+    const rows = await this.offers(t);
+    return [...new Set(rows.map((x) => x.lang))];
+  }
+
+  /** every subtitle the providers offer for the file (Bazarr's manual search, 20-40 s), cached a day */
+  private offers(t: SubTarget): Promise<Offer[]> {
     if (!this.enabled) return Promise.resolve([]);
     const now = (this.d.now ?? Date.now)();
     const hit = this.found.get(t.itemId);
-    if (hit && now - hit.at < DAY) return hit.langs;
-    const langs = (async () => {
+    if (hit && now - hit.at < DAY) return hit.rows;
+    const rows = (async () => {
       const id = await this.arrIds(t);
       if (!id) return [];
       const path = t.kind === 'movie' ? `/api/providers/movies?radarrid=${id.movie}` : `/api/providers/episodes?episodeid=${id.episode}`;
-      const r = await this.bazarr('GET', path, 90_000);
-      const rows = ((r as { data?: { language?: string }[] } | null)?.data ?? []) as { language?: string }[];
-      return [...new Set(rows.map((x) => (x.language ?? '').toLowerCase().split(/[:_-]/)[0]!).filter((c) => /^[a-z]{2}$/.test(c)))];
-    })().catch(() => [] as string[]);
-    this.found.set(t.itemId, { at: now, langs });
+      const r = (await this.bazarr('GET', path, 90_000)) as { data?: Record<string, unknown>[] } | null;
+      return (r?.data ?? [])
+        .map((x) => ({
+          lang: String(x.language ?? '').toLowerCase().split(/[:_-]/)[0]!,
+          forced: /^true$/i.test(String(x.forced ?? '')) || /:forced/i.test(String(x.language ?? '')),
+          hi: /^true$/i.test(String(x.hearing_impaired ?? '')) || /:hi/i.test(String(x.language ?? '')),
+          provider: String(x.provider ?? ''),
+          subtitle: String(x.subtitle ?? ''),
+          originalFormat: String(x.original_format ?? 'False'),
+          score: Number(x.score_without_hash ?? x.score ?? 0) || 0,
+        }))
+        .filter((x) => /^[a-z]{2}$/.test(x.lang));
+    })().catch(() => [] as Offer[]);
+    this.found.set(t.itemId, { at: now, rows });
     if (this.found.size > 500) for (const k of [...this.found.keys()].slice(0, 100)) this.found.delete(k);
-    return langs;
+    return rows;
   }
 
+  /**
+   * Bazarr's own pick first (PATCH: its best provider match above the profile's minimum score). Its job runs in the background, so the
+   * file is checked for the language afterwards. Nothing yet: the providers' offers in that language, best match first, are downloaded one
+   * by one (a manual download, as Bazarr's own "search" button does; live 14 Dec, Spider-Verse Bengali scored 56 against a minimum of 70
+   * and the automatic pick skipped it) until the file has it.
+   */
   private async run(t: SubTarget, lang: string): Promise<boolean> {
     const id = await this.arrIds(t);
     if (!id) throw new Error('not in Radarr / Sonarr');
-    const qs = new URLSearchParams({ language: lang, forced: 'False', hi: 'False' });
-    const path = t.kind === 'movie' ? `/api/movies/subtitles?radarrid=${id.movie}&${qs}` : `/api/episodes/subtitles?seriesid=${id.series}&episodeid=${id.episode}&${qs}`;
-    await this.bazarr('PATCH', path, 180_000).catch((e: Error) => (/\b(404|500)\b/.test(e.message) ? undefined : Promise.reject(e)));
-    // Bazarr answers the same whether a provider had one or not: what the file has afterwards decides
-    const after = t.kind === 'movie' ? `/api/movies?radarrid%5B%5D=${id.movie}` : `/api/episodes?episodeid%5B%5D=${id.episode}`;
-    const rows = ((await this.bazarr('GET', after, 30_000)) as { data?: { subtitles?: { code2?: string; path?: string | null }[] }[] } | null)?.data ?? [];
-    const ok = rows.some((r) => (r.subtitles ?? []).some((x) => (x.code2 ?? '').toLowerCase() === lang && !!x.path));
+    const sleep = this.d.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+    const has = async () => {
+      const after = t.kind === 'movie' ? `/api/movies?radarrid%5B%5D=${id.movie}` : `/api/episodes?episodeid%5B%5D=${id.episode}`;
+      const rows = ((await this.bazarr('GET', after, 30_000)) as { data?: { subtitles?: { code2?: string; path?: string | null }[] }[] } | null)?.data ?? [];
+      return rows.some((r) => (r.subtitles ?? []).some((x) => (x.code2 ?? '').toLowerCase() === lang && !!x.path));
+    };
+    const waitHas = async (ms: number) => {
+      for (let w = 0; w <= ms; w += 3000) {
+        if (await has()) return true;
+        if (w < ms) await sleep(3000);
+      }
+      return false;
+    };
+    const ids = t.kind === 'movie' ? `radarrid=${id.movie}` : `seriesid=${id.series}&episodeid=${id.episode}`;
+    const kind = t.kind === 'movie' ? 'movies' : 'episodes';
+    let ok = await has();
+    if (!ok) {
+      await this.bazarr('PATCH', `/api/${kind}/subtitles?${ids}&${new URLSearchParams({ language: lang, forced: 'False', hi: 'False' })}`, 60_000).catch(() => undefined);
+      ok = await waitHas(15_000);
+    }
+    if (!ok) {
+      const offers = (await this.offers(t)).filter((x) => x.lang === lang && !x.forced && x.provider && x.subtitle).sort((a, b) => Number(a.hi) - Number(b.hi) || b.score - a.score);
+      for (const o of offers.slice(0, 3)) {
+        const qs = new URLSearchParams({ hi: o.hi ? 'True' : 'False', forced: 'False', original_format: o.originalFormat, provider: o.provider, subtitle: o.subtitle });
+        const sent = await this.bazarr('POST', `/api/providers/${kind}?${ids}&${qs}`, 90_000).then(() => true, () => false);
+        if (sent && (ok = await waitHas(30_000))) break;
+      }
+    }
     if (ok) await this.d.refresh?.(t.itemId).catch(() => undefined);
     this.d.log?.('subtitle request', { item: t.itemId, lang, ok });
     return ok;
@@ -140,7 +193,7 @@ export class SubtitleRequests {
     return r.json();
   }
 
-  private async bazarr(method: 'GET' | 'PATCH', path: string, ms: number): Promise<unknown> {
+  private async bazarr(method: 'GET' | 'PATCH' | 'POST', path: string, ms: number): Promise<unknown> {
     const b = this.cfg.bazarr!;
     const r = await this.d.fetchImpl(`${b.url}${path}`, { method, headers: { 'X-API-KEY': b.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(ms) });
     if (!r.ok) throw new Error(`bazarr ${r.status}`);

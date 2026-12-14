@@ -24,16 +24,20 @@ export function TitleMenu({ open, onClose, titleId, itemId, canAddAudio, lookup,
   const [query, setQuery] = useState('');
   const [typing, setTyping] = useState(false);
   const findRef = useRef<HTMLInputElement>(null);
-  const [found, setFound] = useState<LanguagesFound | 'checking' | null>(null);
+  const [found, setFound] = useState<{ audio?: string[] | 'checking'; sub?: string[] | 'checking' }>({});
   const [req, setReq] = useState<{ kind: 'audio' | 'sub'; lang: string; st?: AudioRequestState; pref?: boolean }>();
   useEffect(() => {
     if (!open) (setPick(null), setQuery(''), setTyping(false));
   }, [open]);
   // what copies of THIS title really carry: asked once the picker opens (an indexer search + the subtitle sites; the server caches a day)
   useEffect(() => {
-    if (!open || !pick || found || !lookup || !source.languagesFound) return;
-    setFound('checking');
-    source.languagesFound({ ...lookup, ...(itemId ? { itemId } : {}) }).then(setFound, () => setFound({ audio: [], subtitles: [] }));
+    if (!open || !pick || found[pick] || !lookup || !source.languagesFound) return;
+    const k = pick;
+    setFound((f) => ({ ...f, [k]: 'checking' }));
+    source
+      .languagesFound({ ...lookup, ...(itemId ? { itemId } : {}), part: k === 'audio' ? 'audio' : 'subtitles' })
+      .then((r: LanguagesFound) => (k === 'audio' ? r.audio : r.subtitles), () => [] as string[])
+      .then((v) => setFound((f) => ({ ...f, [k]: v })));
   }, [open, pick, found, lookup, itemId, source]);
   // a language being added: its state, again every 10 s while the menu is open
   useEffect(() => {
@@ -201,7 +205,8 @@ export function TitleMenu({ open, onClose, titleId, itemId, canAddAudio, lookup,
                   </Focusable>
                 </div>
                 {(() => {
-                  const f = found && found !== 'checking' ? (pick === 'audio' ? found.audio : found.subtitles) : undefined;
+                  const fp = found[pick];
+                  const f = Array.isArray(fp) ? fp : undefined;
                   const L = pickerLists({ have: pick === 'audio' ? audioCodes : subtitleCodes, found: f, original: originalOf(titleId) ?? original, yours: pick === 'audio' ? settings.defaultAudioLang : settings.defaultSubtitleLang, region, query });
                   const opt = (o: { v: string; label: string }, i: number, first?: boolean) => (
                     <Focusable key={o.v} focusKey={first && i === 0 ? 'TMENU-pick-first' : undefined} className="tmenu-chip tmenu-add" label={`${pick === 'audio' ? 'Audio' : 'Subtitles'}: ${o.label}`} onEnter={() => choose(pick, o.v)} testId={`lang-pick-${o.v}`}>
@@ -212,7 +217,7 @@ export function TitleMenu({ open, onClose, titleId, itemId, canAddAudio, lookup,
                     <>
                       {!query && (
                         <div className="tmenu-pick-sec" data-testid="lang-picker-found">
-                          <p className="tmenu-sub">{found === 'checking' ? 'For this title · checking what copies carry…' : 'For this title'}</p>
+                          <p className="tmenu-sub">{found[pick] === 'checking' ? 'For this title · checking what copies carry…' : 'For this title'}</p>
                           <div className="tmenu-chips">{L.top.map((o, i) => opt(o, i, true))}</div>
                         </div>
                       )}

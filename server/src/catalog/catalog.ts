@@ -3231,10 +3231,11 @@ export class LiveCatalog {
    * "Found for this title" (title menu > More languages): audio languages copies of the title are named with (an indexer search) and, for a
    * file on the server, subtitle languages the subtitle sites hold (Bazarr). Each is cached a day; each answers [] when it can't tell.
    */
-  async languagesFound(o: { query: string; kind: 'movie' | 'tv'; year?: number; itemId?: string }): Promise<{ audio: string[]; subtitles: string[] }> {
-    const audioP = this.companions?.languagesFound(o.query, o.kind, o.year) ?? Promise.resolve([]);
+  async languagesFound(o: { query: string; kind: 'movie' | 'tv'; year?: number; itemId?: string; part?: 'audio' | 'subtitles' }): Promise<{ audio: string[]; subtitles: string[] }> {
+    // one part at a time when asked: the audio search answers in seconds, the subtitle sites take ~40 s (live 14 Dec)
+    const audioP = o.part === 'subtitles' ? Promise.resolve([]) : (this.companions?.languagesFound(o.query, o.kind, o.year) ?? Promise.resolve([]));
     const subsP = (async () => {
-      if (!o.itemId || !this.subRequests?.enabled) return [] as string[];
+      if (o.part === 'audio' || !o.itemId || !this.subRequests?.enabled) return [] as string[];
       const it = await this.langItem(o.itemId).catch(() => undefined);
       const t = it && (await this.subTarget(it));
       return t ? this.subRequests.languagesFound(t) : [];
