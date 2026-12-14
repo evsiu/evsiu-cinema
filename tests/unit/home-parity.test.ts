@@ -4,6 +4,8 @@ import { accessSync, constants, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { iptvConfigFromEnv } from '../../server/src/live/iptvorg';
+import { companionConfigFromEnv } from '../../server/src/pipeline/companions';
+import { loadConfig } from '../../server/src/config';
 
 const compose = readFileSync(resolve(__dirname, '../../deploy/home/compose.yml'), 'utf8');
 
@@ -45,5 +47,37 @@ describe("home install: evsiu's AltMount build", () => {
   it('the Dockerfile version is the tag installs ask for', () => {
     const tag = /^ALTMOUNT_TAG=(\S+)$/m.exec(env)![1];
     expect(docker).toContain(`ARG VERSION=${tag}`);
+  });
+});
+
+// 14 Dec: the features Edison's server switched on by hand that day reach friends by default
+describe('home install: add audio and subtitle languages from the "..." menu', () => {
+  const env = readFileSync(resolve(__dirname, '../../deploy/.env.example'), 'utf8');
+  const updater = readFileSync(resolve(__dirname, '../../deploy/home/updater.sh'), 'utf8');
+  const installer = readFileSync(resolve(__dirname, '../../deploy/home/install.sh'), 'utf8');
+  it('add-audio is on, and second copies are looked for where this stack mounts the stream folder', () => {
+    expect(compose).toMatch(/^ {6}AUDIO_REQUESTS: \$\{AUDIO_REQUESTS:-on\}$/m);
+    const mount = /^ {6}COMPANION_MOUNT: (\S+)$/m.exec(compose)?.[1];
+    expect(mount).toBe('/mnt/remote/altmount');
+    // the same folder rclone mounts AltMount at, seen by the app through its /mnt/remote volume
+    expect(compose).toContain(`exec rclone mount usenet: ${mount}`);
+    expect(companionConfigFromEnv({ PROWLARR_URL: 'http://p', PROWLARR_API_KEY: 'k', ALTMOUNT_URL: 'http://a', ALTMOUNT_API_KEY: 'k', COMPANION_MOUNT: mount }).mount).toBe(mount);
+  });
+  it('Bazarr runs, the app is pointed at it, and setup connects it on installs and updates', () => {
+    expect(compose).toMatch(/^ {2}bazarr:$/m);
+    expect(compose).toMatch(/image: lscr\.io\/linuxserver\/bazarr:\$\{BAZARR_TAG:\?run \.\/install\.sh\}/);
+    expect(env).toMatch(/^BAZARR_TAG=\S+$/m);
+    expect(compose).toMatch(/^ {6}BAZARR_URL: http:\/\/bazarr:6767$/m);
+    expect(compose).toMatch(/^ {6}BAZARR_API_KEY: \$\{BAZARR_API_KEY:-\}$/m);
+    for (const f of [updater, installer]) expect(/^SKIP_SETUP=(.*)$/m.exec(f)?.[1]).not.toMatch(/bazarr/);
+    expect(installer).toMatch(/config\/\{[^}]*\bbazarr\b/);
+  });
+});
+
+describe('home install: watch parties across homes', () => {
+  it('uses evsiu\'s relay unless the owner sets another one', () => {
+    const relay = /PARTY_RELAY_URL: \$\{PARTY_RELAY_URL:-([^}]*)\}/.exec(compose)?.[1];
+    expect(relay).toBe('wss://party.evsiu.com');
+    expect(loadConfig({ PARTY_RELAY_URL: relay } as NodeJS.ProcessEnv).partyRelay).toBe(relay);
   });
 });

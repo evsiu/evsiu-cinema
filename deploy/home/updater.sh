@@ -13,6 +13,7 @@
 #   updater.sh now         check and install right away
 #   updater.sh check       one automatic check (install only in the install window, nobody watching, updates on)
 #   updater.sh rollback    back to the version before the last update
+#   updater.sh finish      connect the services for the installed version (the loop does it once per version by itself)
 #   updater.sh verify REF  exit 0 if REF (repo@sha256:…) is signed by the release workflow
 # Off: Settings > Setup > Automatic updates (writes $STATUS_DIR/auto), or AUTO_UPDATE=off in .env.
 set -eu
@@ -26,7 +27,7 @@ EVERY_H=${UPDATE_EVERY_H:-6}
 HOUR=${UPDATE_HOUR:-4}
 WINDOW_H=${UPDATE_WINDOW_H:-4}
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-180}
-SKIP_SETUP=qbittorrent,bazarr,cleanuparr,maintainerr
+SKIP_SETUP=qbittorrent,cleanuparr,maintainerr
 ENVF=.env
 
 # a private repository: the GitHub key signs the release check, git and the registry; a public one needs none.
@@ -277,11 +278,10 @@ install() { # install TAG
   # 3. switch (app + every service to the versions this release lists), then make sure it all came up
   envset EVSIU_IMAGE "$ref"; envset EVSIU_VERSION "$tag"
   sync_tags "$EVSIU_BUNDLE/deploy/.env.example"
-  # a service a release adds (Sportarr, Dec 2026) needs its config folder owned by the stack's user before its first start
-  docker compose --profile setup run --rm -T --entrypoint sh setup -c 'for d in sportarr; do [ -d "/appdata/$d" ] || { mkdir -p "/appdata/$d" && chown "$PUID:$PGID" "/appdata/$d"; }; done' > /dev/null 2>&1 || true
+  new_dirs
   up_stack
   if healthy && stack_ok; then
-    docker compose --profile setup run --rm setup apply --skip "$SKIP_SETUP" > /dev/null 2>&1 || true
+    if docker compose --profile setup run --rm setup apply --skip "$SKIP_SETUP" > /dev/null 2>&1; then echo "$tag" > "$STATUS_DIR/setup-done"; fi
     # setup can write a key the app reads (SPORTARR_API_KEY on the first update with Sportarr): no-op when nothing changed
     docker compose up -d app > /dev/null 2>&1 || true
     log "now on $tag"
@@ -293,6 +293,39 @@ install() { # install TAG
   rollback
   status "$cur" "$tag" false "$cur" "$tag" "rolled back: not healthy"
   return 1
+}
+
+# a service a release adds needs its config folder owned by the stack's user before its first start (Sportarr, Dec 2026:
+# not a linuxserver image, so it can't fix the owner itself)
+new_dirs() {
+  docker compose --profile setup run --rm -T --entrypoint sh setup -c 'for d in sportarr bazarr; do [ -d "/appdata/$d" ] || { mkdir -p "/appdata/$d" && chown "$PUID:$PGID" "/appdata/$d"; }; done' > /dev/null 2>&1 || true
+}
+
+# After an update the release's own updater finishes the job. The update itself ran in the PREVIOUS updater (a running shell keeps
+# the script it started with), which can't know what the new release wires up (Bazarr for subtitle requests: 0.18.4's updater
+# skipped it). So once per version, when the stack is up and nobody is watching, this script runs
+# setup again with its own list and brings the app in line with any key setup wrote. Tried every half hour until it works.
+post_update() {
+  v=$(envget EVSIU_VERSION)
+  [ -n "$v" ] || return 0
+  [ "$(cat "$STATUS_DIR/setup-done" 2>/dev/null)" = "$v" ] && return 0
+  [ -n "$(docker compose ps -q app 2>/dev/null)" ] || return 0
+  bad=$(docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null | awk '$1 != "setup" && $1 != "apk-fetch" && ($2 != "running" || $3 == "unhealthy" || $3 == "starting") {print $1}')
+  [ -z "$bad" ] || return 0
+  if playing; then return 0; fi
+  # a step that keeps failing (an indexer key the owner must fix) is left to Settings > Setup after a few tries
+  n=$(cat "$STATUS_DIR/setup-tries" 2>/dev/null || true)
+  case $n in "$v "*) n=${n#"$v "} ;; *) n=0 ;; esac
+  [ "$n" -lt 6 ] || return 0
+  echo "$v $((n + 1))" > "$STATUS_DIR/setup-tries"
+  log "finishing $v: connecting the services"
+  if docker compose --profile setup run --rm -T setup apply --skip "$SKIP_SETUP" < /dev/null > "$STATUS_DIR/setup.log" 2>&1; then
+    docker compose up -d app > /dev/null 2>&1 || true
+    echo "$v" > "$STATUS_DIR/setup-done"
+    log "$v: services connected"
+  else
+    log "$v: some connections didn't finish (see updater/setup.log): trying again later"
+  fi
 }
 
 # bring the updater itself in line with the release's compose file. It can't do that itself: compose stops the old
@@ -362,6 +395,7 @@ case ${1:-loop} in
   now) command -v git > /dev/null || apk add -q --no-cache git; check force ;;
   check) command -v git > /dev/null || apk add -q --no-cache git; check ;;
   provider) apply_provider ;;
+  finish) post_update ;;
   storage) apply_storage ;;
   loop)
     command -v git > /dev/null || apk add -q --no-cache git > /dev/null
@@ -370,6 +404,7 @@ case ${1:-loop} in
     # start again from the new one once it changes (the same process, so the container keeps running)
     self=$(md5sum < "$0")   # busybox in the docker:cli image has md5sum, not cksum
     while true; do
+      post_update || true
       now=$(date +%s)
       # look every EVERY_H hours, and every half hour in the install window (a found release waits there for no one watching)
       if [ $((now - last)) -ge $((EVERY_H * 3600)) ] || in_window; then
@@ -392,5 +427,5 @@ case ${1:-loop} in
       done
     done
     ;;
-  *) echo "usage: updater.sh [loop|now|check|provider|storage|rollback|verify REF]" >&2; exit 2 ;;
+  *) echo "usage: updater.sh [loop|now|check|provider|storage|finish|rollback|verify REF]" >&2; exit 2 ;;
 esac

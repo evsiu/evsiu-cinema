@@ -182,6 +182,12 @@ command again later and it asks only for what's missing (Enter keeps everything 
 Sports replays come with it: Sportarr is set up too, so finished games on the Sports tab show **Watch replay**
 (it fetches that one game when you press it; nothing to follow or record by hand).
 
+So do the other languages: a title's **...** menu can add an audio language your copy lacks (a second copy's sound,
+lined up with yours) and subtitles in any language (Bazarr, set up for you, finds a real track; until then you get a
+translated one). Watch parties with other homes work right away too: every install uses evsiu's party relay unless
+you set another one on Settings › Setup › Watch party. Installs that update from an older version get all of this
+with the update: after it, the updater connects anything new by itself.
+
 ### Invited to a private copy
 
 The repository is private, so the installer needs a GitHub key once:
