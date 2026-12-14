@@ -81,8 +81,11 @@ export function watchSeekLoads(h: SeekWatchHls, events: { FRAG_LOADING: string }
 }
 
 /** VOD only: a cold Usenet article fetch + an ffmpeg start can take well over hls.js's default 10 s to first byte, which aborted
- *  and retried the first segment / playlist. Same retry counts as the hls.js 1.7 defaults; live keeps its own settings. */
+ *  and retried the first segment / playlist. Same retry counts as the hls.js 1.7 defaults; live keeps its own settings.
+ *  `progressive`: a piece is appended as it arrives, so the picture after a jump shows from the piece's first ~1 s fragment
+ *  (the BFF sends a new job's first piece fragment by fragment, server/src/playback/firstpiece.ts), not after all 20-75 MB. */
 const VOD_LOAD_POLICIES = {
+  progressive: true,
   fragLoadPolicy: {
     default: { maxTimeToFirstByteMs: 30000, maxLoadTimeMs: 120000, timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 } },
   },

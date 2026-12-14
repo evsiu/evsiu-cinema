@@ -12,6 +12,14 @@
 #      are dropped anyway). 200 s read up to ~400 MB (Usenet, cold); 20 s still cost 0.6-0.7 s of every start and jump (11 Dec, Spider-Man
 #      4K, cached: first piece 0.95-1.03 s at 20 s vs 0.33 s at 5 s; identical segments). Audio and video parameters come from the
 #      container header; a picked subtitle (burn-in) keeps the full probe.
+#   3. writes the job's FIRST piece a second time, beside Jellyfin's, as a file of ~1 s fragments (EVSIU_FF_FIRST=0 turns it off):
+#      "<job>.evsiu-first-<piece>-<md5 of the input path, 12 hex>-h<hls_time>-t<start, epoch ms>.mp4", then "<that>.done" (its
+#      exit code). Jellyfin's hls muxer holds a whole piece in memory and writes it at once (one moof+mdat, 20-75 MB for 4K), and Jellyfin sends it only once the next piece exists; a jump
+#      into a part not stored yet waited 10-23 s for that (13 Dec, ~10 MB/s from Usenet). The app streams this file to the player
+#      fragment by fragment instead, so the picture starts after ~1 s of video. Same ffmpeg, same input options, video only, stream
+#      copy: every sample is byte-identical to Jellyfin's piece (local/pl/ff6.sh: 250 of 250). Only for stream-copy video into fMP4.
+#      It reads what Jellyfin's own job reads in the same seconds (one shared file cache), and stops when Jellyfin's job ends.
+#      Jellyfin removes it with the job's other files (same name prefix).
 # Everything else (live TV, transcodes without -readrate, trickplay, subtitle extraction, -version checks) is passed through untouched.
 # EVSIU_FF_OFF=1 (or the file /config/evsiu-ffmpeg/off) turns it into a plain pass-through.
 REAL=${EVSIU_FF_REAL:-/usr/lib/jellyfin-ffmpeg/ffmpeg}
@@ -20,8 +28,16 @@ REAL=${EVSIU_FF_REAL:-/usr/lib/jellyfin-ffmpeg/ffmpeg}
 BURST=${EVSIU_FF_BURST:-30}
 ANALYZE=${EVSIU_FF_ANALYZE:-5M}
 
-hls=0; filein=0; burst=0; nosubs=0; fmt=""; prev=""
+hls=0; filein=0; burst=0; nosubs=0; fmt=""; prev=""; vcopy=0; fmp4=0; segpat=""; startno=""; inpath=""; hlstime=""
 for a in "$@"; do
+  case "$prev" in
+    -codec:v:0|-c:v:0|-codec:v|-c:v|-vcodec) [ "$a" = copy ] && vcopy=1 ;;
+    -hls_segment_type) [ "$a" = fmp4 ] && fmp4=1 ;;
+    -hls_segment_filename) segpat=$a ;;
+    -start_number) startno=$a ;;
+    -hls_time) hlstime=$a ;;
+    -i) case "$a" in file:*) inpath=${a#file:} ;; esac ;;
+  esac
   case "$a" in
     -readrate_initial_burst) burst=1 ;;
     file:*) [ "$prev" = "-i" ] && filein=1 ;;
@@ -44,4 +60,54 @@ while [ "$n" -gt 0 ]; do
   if [ "$prev" = "-readrate" ] && [ "$burst" = 0 ] && [ "$BURST" != 0 ]; then set -- "$@" -readrate_initial_burst "$BURST"; burst=1; fi
   prev=$a
 done
+
+FIRST=${EVSIU_FF_FIRST:-1}
+if [ "$FIRST" = 1 ] && [ "$vcopy" = 1 ] && [ "$fmp4" = 1 ] && [ -n "$inpath" ] && [ -n "$startno" ] && [ -n "$hlstime" ]; then
+  case "$segpat" in
+    *%d.mp4)
+      sum=$(printf %s "$inpath" | md5sum | cut -c1-12)
+      out="${segpat%\%d.mp4}.evsiu-first-$startno-$sum-h$hlstime-t$(date +%s%3N).mp4"
+      args="${out}.args"
+      # the job's own arguments, minus: reading at 10x (this one reads what the job reads, at once), audio (the app sends audio
+      # from its own track), and the hls output; plus: 30 s of input (the job's own first burst), video only, 1 s fragments
+      : > "$args" || args=""
+      if [ -n "$args" ]; then
+        part=in; prev=""; skip=0; nmap=0
+        for a in "$@"; do
+          if [ "$skip" = 1 ]; then skip=0; prev=$a; continue; fi
+          if [ "$part" = in ]; then
+            case "$a" in -readrate|-readrate_initial_burst|-readrate_catchup) skip=1; prev=$a; continue ;; esac
+            [ "$a" = -i ] && printf '%s\0' -t 30 >> "$args"
+            printf '%s\0' "$a" >> "$args"
+            [ "$prev" = -i ] && part=out
+          else
+            [ "$a" = -f ] && break
+            case "$a" in
+              -ac|-ab|-ar|-af|-acodec|-channel_layout|-codec:a*|-c:a*|-b:a*|-filter:a*|-profile:a*|-disposition:a*|-metadata:s:a*) skip=1; prev=$a; continue ;;
+              -map) prev=$a; continue ;;
+            esac
+            if [ "$prev" = -map ]; then
+              case "$a" in -*) printf '%s\0' -map "$a" >> "$args" ;; *) nmap=$((nmap + 1)); [ "$nmap" = 1 ] && printf '%s\0' -map "$a" >> "$args" ;; esac
+            else
+              printf '%s\0' "$a" >> "$args"
+            fi
+          fi
+          prev=$a
+        done
+        printf '%s\0' -an -sn -dn -f mp4 -movflags +frag_keyframe+empty_moov+default_base_moof+frag_discont+skip_sidx -frag_duration 1000000 -y "$out" >> "$args"
+        main=$$
+        (
+          exec </dev/null >/dev/null 2>&1
+          setsid xargs -0 "$REAL" -hide_banner -loglevel error -nostdin < "$args" &
+          s=$!
+          while kill -0 "$s" 2>/dev/null; do
+            kill -0 "$main" 2>/dev/null || { kill -TERM -"$s" 2>/dev/null || kill "$s"; break; }
+            sleep 0.5
+          done
+          wait "$s"; echo $? > "$out.done"; rm -f "$args"
+        ) &
+      fi
+      ;;
+  esac
+fi
 exec "$REAL" "$@"
