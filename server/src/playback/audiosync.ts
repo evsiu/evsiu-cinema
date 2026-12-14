@@ -229,6 +229,9 @@ export async function findSync(a: { file: string; stream: string; durationSec: n
 export const SEARCH_RATIOS = [1, 25 / 23.976, 23.976 / 25];
 /** a confident dense point farther than this from the line refuses the copy (lip sync is noticed from about 45 ms of audio lead) */
 export const VERIFY_TOL_MS = 40;
+/** seconds of each side per dense point: shorter than the 20 s search windows (the place is known to ±3 s), so both copies, which
+ * stream from Usenet, are read less; override with SYNC_VERIFY_WIN for measurements */
+export const VERIFY_WIN = Number(process.env.SYNC_VERIFY_WIN) || 12;
 /** at least this share of the dense points must be confident, and they must cover the film from start to end */
 export const VERIFY_MIN_CONFIDENT = 0.6;
 
@@ -247,13 +250,13 @@ export async function verifySync(a: { file: string; stream: string; durationSec:
   const D = a.durationSec;
   const edge = Math.min(60, D * 0.05);
   const n = Math.max(8, Math.min(30, Math.round((D - 2 * edge) / 240)));
-  const pts = Array.from({ length: n }, (_, i) => edge + ((D - 2 * edge - WIN) * i) / (n - 1));
+  const pts = Array.from({ length: n }, (_, i) => edge + ((D - 2 * edge - VERIFY_WIN) * i) / (n - 1));
   const NEAR = 3;
   const out: { tA: number; off: number; score: number }[] = [];
   for (const tA of pts) {
-    const A = await decode(a.file, a.stream, tA, WIN, 1);
+    const A = await decode(a.file, a.stream, tA, VERIFY_WIN, 1);
     const at = k * tA + c - NEAR * k;
-    const B = await decode(b.file, b.stream, at, WIN + 2 * NEAR, k);
+    const B = await decode(b.file, b.stream, at, VERIFY_WIN + 2 * NEAR, k);
     const { lag, score } = xcorr(diff(A), diff(B));
     const tB = Math.max(0, at) + (lag / SYNC_FS) * k;
     out.push({ tA, off: tB - (k * tA + c), score });
@@ -267,6 +270,6 @@ export async function verifySync(a: { file: string; stream: string; durationSec:
     maxMs: errs.length ? Math.round(errs[errs.length - 1]!) : null,
     p95Ms: errs.length ? Math.round(errs[Math.min(errs.length - 1, Math.floor(errs.length * 0.95))]!) : null,
     ...(off ? { offAt: off.tA } : {}),
-    span: conf.length ? [conf[0]!.tA / D, (conf[conf.length - 1]!.tA + WIN) / D] : [1, 0],
+    span: conf.length ? [conf[0]!.tA / D, (conf[conf.length - 1]!.tA + VERIFY_WIN) / D] : [1, 0],
   };
 }
