@@ -257,6 +257,8 @@ export class Companions {
       const name = `evsiu-companion-${t.itemId.slice(0, 12)}-${lang}-${tried.size}`;
       try {
         const nzb = await fetchText({ fetchImpl: this.d.fetchImpl, prowlarr: this.cfg.prowlarr }, c.downloadUrl, 60_000);
+        // an indexer error page or an empty NZB is not worth an AltMount import (and says why: a limit, a takedown)
+        if (!/<segment\b[^>]*\bbytes="[1-9]/i.test(nzb)) throw new Error(`nzb: not a usable NZB (${nzb.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || nzb.trim().slice(0, 120) || 'empty'})`);
         await this.addNzb(nzb, name);
         const file = await this.waitFile(name);
         const probe = this.d.probeAudio ?? ffprobeAudio;
@@ -274,7 +276,7 @@ export class Companions {
         return done;
       } catch (e) {
         const why = (e as Error).message;
-        if (/^altmount: /.test(why) && !/not ready/.test(why)) {
+        if (/^(altmount|nzb): /.test(why) && !/not ready/.test(why)) {
           broken++;
           tries--;
         }

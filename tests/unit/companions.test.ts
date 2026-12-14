@@ -49,7 +49,7 @@ describe('fetching a companion', () => {
           { title: 'Frankenweenie.2012.MULTi.1080p.BluRay-LOST', size: 8e9, downloadUrl: 'http://127.0.0.1:9696/1/download?apikey=x&link=b', protocol: 'usenet' },
           { title: 'Frankenweenie.2012.FRENCH.1080p-T', size: 2e9, downloadUrl: 'magnet:?x', protocol: 'torrent' },
         ]);
-      if (u.pathname.endsWith('/download')) return new Response('<nzb/>');
+      if (u.pathname.endsWith('/download')) return new Response('<nzb><file><segments><segment bytes="768000" number="1">a@b</segment></segments></file></nzb>');
       if (u.searchParams.get('mode') === 'addfile') {
         const name = u.searchParams.get('nzbname')!;
         added.push(name);
@@ -110,6 +110,15 @@ describe('fetching a companion', () => {
     const r = await new Companions(cfg, x.d).run({ ...target, itemId: 'qqqq00000000bbbb' }, 'fr');
     expect(r).toMatchObject({ status: 'ready', stream: 'a:1' });
     expect(synced).toBe(1); // the stereo-AAC-only copy never got to the line-up step
+  });
+
+  it('an indexer error page instead of an NZB is skipped without an import or a try', async () => {
+    const x = deps();
+    const f = x.d.fetchImpl;
+    x.d.fetchImpl = (async (url: string, init?: RequestInit) => (String(url).includes('link=a') ? new Response('<error code="429" description="Request limit reached"/>') : f(url, init as never))) as typeof fetch;
+    const r = await new Companions(cfg, x.d).run({ ...target, itemId: 'nnnn00000000cccc' }, 'fr');
+    expect(x.added).toEqual(['evsiu-companion-nnnn00000000-fr-2']);
+    expect(r).toMatchObject({ status: 'ready', tries: 1 });
   });
 
   it('names: the audio a release claims', async () => {
