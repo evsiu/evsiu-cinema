@@ -42,6 +42,8 @@ export async function signIn(page: Page, vp?: Vp, quiet = false) {
   // scores shown: spoiler-free hides the numerals, which are the widest things on the page
   await page.goto('/settings/sports');
   await page.getByTestId('setting-spoilerFree').click();
+  // park the pointer: the Sports pane's row sits where the Watch timeline's tiles open next, and a hovered tile lifts 2 px
+  await page.mouse.move(0, 0);
 }
 export async function setVp(page: Page, vp: Vp) {
   await page.setViewportSize({ width: vp.w, height: vp.h });
