@@ -189,6 +189,34 @@ export function prefilterWords(names: string[]): string[] {
 
 // ---------------------------------------------------------------- the index
 
+/**
+ * the releases among `rows` that are this film / this episode, newest (last) first: a cheap word prefilter, then the hedged search's own
+ * title rules (films: name + year, never an episode or pack; episodes: SxxEyy of a matching series name, never a pack). Shared by the Spotnet
+ * index and the indexer feed watch (repost-feed.ts).
+ */
+export function matchReleaseTitles<T extends { title: string }>(q: HedgeQuery, rows: readonly T[]): T[] {
+  const tv = q.kind === 'tv';
+  let names: string[];
+  if (tv) names = q.names?.length ? q.names : q.title ? [q.title.replace(/\s*\bS\d{1,2}E\d{1,3}\b.*$/i, '').trim()] : [];
+  else names = q.title ? [q.title, ...(q.alt ?? [])] : [];
+  names = names.filter(Boolean);
+  if (!names.length) return [];
+  if (tv && (q.season === undefined || q.episode === undefined)) return [];
+  const words = prefilterWords(names);
+  if (!words.length) return [];
+  const out: T[] = [];
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    const t = /[^\x00-\x7f]/.test(r.title) ? lowerAscii(r.title) : r.title.toLowerCase();
+    if (!words.some((w) => t.includes(w))) continue;
+    const ok = tv
+      ? titleMatchesEpisode(r.title, q.season!, q.episode!) && !looksLikePack(r.title) && seriesNameMatches(r.title, names)
+      : !looksLikeTv(r.title) && movieTitleMatches(r.title, names, q.year);
+    if (ok) out.push(r);
+  }
+  return out;
+}
+
 export interface SpotSource {
   overview(group: string, from?: number, to?: number): Promise<{ low: number; high: number; lines: string[] }>;
   head(id: string): Promise<FetchResult>;
@@ -318,27 +346,7 @@ export class SpotnetIndex {
 
   /** the spot rows whose title matches the query (newest first) */
   matches(q: HedgeQuery, among?: SpotRow[]): SpotRow[] {
-    const src = among ?? this.rows;
-    const tv = q.kind === 'tv';
-    let names: string[];
-    if (tv) names = q.names?.length ? q.names : q.title ? [q.title.replace(/\s*\bS\d{1,2}E\d{1,3}\b.*$/i, '').trim()] : [];
-    else names = q.title ? [q.title, ...(q.alt ?? [])] : [];
-    names = names.filter(Boolean);
-    if (!names.length) return [];
-    if (tv && (q.season === undefined || q.episode === undefined)) return [];
-    const words = prefilterWords(names);
-    if (!words.length) return [];
-    const out: SpotRow[] = [];
-    for (let i = src.length - 1; i >= 0; i--) {
-      const r = src[i];
-      const t = /[^\x00-\x7f]/.test(r.title) ? lowerAscii(r.title) : r.title.toLowerCase();
-      if (!words.some((w) => t.includes(w))) continue;
-      const ok = tv
-        ? titleMatchesEpisode(r.title, q.season!, q.episode!) && !looksLikePack(r.title) && seriesNameMatches(r.title, names)
-        : !looksLikeTv(r.title) && movieTitleMatches(r.title, names, q.year);
-      if (ok) out.push(r);
-    }
-    return out;
+    return matchReleaseTitles(q, among ?? this.rows);
   }
 
   /** the spot's listing (cached 6 h; null = gone or not a spot) */
