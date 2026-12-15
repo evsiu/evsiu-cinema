@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import '../styles/sports.css';
-import type { HomeData, Row, TitleKind, TitleSummary } from '../../../shared/types';
-import { cachedSearch, SEARCH_DEBOUNCE_MS } from '../data/typeahead';
+import type { HomeData, Row, TitleKind } from '../../../shared/types';
+import { SEARCH_DEBOUNCE_MS } from '../data/typeahead';
+import { ResultsList, usePagedSearch } from './SearchMore';
 import { useApp, useData } from '../app/context';
 import { ErrorNote } from '../components/ui';
 import { useInitialFocus } from '../nav/spatial';
@@ -21,39 +22,24 @@ export function KindPage({ kind }: { kind: TitleKind }) {
   const [find, setFind] = usePageState('find', '', true);
   const skel = useSkeleton(!data && !error);
   // this page's own search covers ALL of this category (every movie / every show, not only the rows on screen) and nothing else — the
-  // big Search page is the way to look across everything. Same engine and ranking as that page, limited to this kind.
+  // big Search page is the way to look across everything. Same engine, ranking and paging as that page, limited to this kind: the
+  // best match first (it used to be left out: the old answer carried it apart from the lists, 15 of 15 live searches missed it on
+  // 15 Dec 2026) and every match a page at a time (it stopped at 120 films and shows together).
   const q = find.trim();
-  const [hits, setHits] = useState<TitleSummary[] | null>(null);
-  useEffect(() => {
-    setHits(null);
-    if (!q) return;
-    let on = true;
-    const t = setTimeout(() => {
-      cachedSearch(source, q).then(
-        (r) => on && setHits(kind === 'movie' ? r.movies : r.shows),
-        () => undefined, // the rows on this page that match stay shown
-      );
-    }, SEARCH_DEBOUNCE_MS);
-    return () => {
-      on = false;
-      clearTimeout(t);
-    };
-  }, [q, kind, source]);
+  const st = usePagedSearch(source, q ? { q, kind } : null, { debounce: SEARCH_DEBOUNCE_MS });
   const shown = useMemo<HomeData | undefined>(() => {
     if (!data || !q) return data;
-    const label = kind === 'movie' ? 'movies' : 'TV shows';
-    // until the search answers (or if it fails) the rows already on this page that match are shown
+    // until the search answers the rows already on this page that match are shown; then the full list below takes their place
+    if (st.pg) return { ...data, rows: [] };
     const local: Row[] = data.rows.map((r) => ({ ...r, items: r.items.filter((i) => matchesAll(q, i.title.title)) })).filter((r) => r.items.length);
-    if (hits === null) return { ...data, rows: local };
-    const found: Row = { id: 'find', title: `${hits.length ? hits.length : 'No'} ${label} for “${q}”`, layout: 'poster', items: hits.map((title) => ({ title })) };
-    return { ...data, rows: hits.length ? [found] : [] };
-  }, [data, q, hits, kind]);
-  const noMatches = !!q && hits !== null && hits.length === 0;
+    return { ...data, rows: local };
+  }, [data, q, st.pg]);
+  const noMatches = !!q && !!st.pg && st.items.length === 0;
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <CatalogSkeleton />;
   const label = kind === 'movie' ? 'Movies' : 'TV Shows';
   return (
-    <CatalogView data={shown ?? data} kicker={label} heroKey={`HERO-${kind}`} testId={`page-${kind}`} enter={!skel} tail={q ? undefined : <CollectionLanes page={kind} pageRows={data.rows} />}>
+    <CatalogView data={shown ?? data} kicker={label} heroKey={`HERO-${kind}`} testId={`page-${kind}`} enter={!skel} tail={q ? (st.pg ? <ResultsList st={st} prefix={`KIND-${kind}-SR`} storeKey={`kind-${kind}:${q}`} emptyText={`No ${kind === 'movie' ? 'movies' : 'TV shows'} for “${q}”`} /> : undefined) : <CollectionLanes page={kind} pageRows={data.rows} />}>
       <CatalogActions
         keyBase={`KIND-${kind}`}
         browse={`/browse?kind=${kind}`}

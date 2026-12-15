@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { GENRES } from '../../../shared/genres';
 import type { BrowseFilters, Genre, TitleSummary } from '../../../shared/types';
@@ -134,7 +134,8 @@ export function BrowsePage() {
   }, [list, loadMore, moreError]);
   const [pick, setPick] = useState(params.get('pick') === 'language');
   useInitialFocus(pick ? null : `FILTER-kind-${params.get('kind') ?? 'all'}`, []);
-  // the language list: a row of every language to choose from (Enter on the chip opens it; Back closes it)
+  // the language list: a drop-down list under the Language chip that scrolls (Enter on the chip opens it; Back, a tap outside
+  // or a pick closes it). It used to be a row of every language as its own button (Edison, 15 Dec 2026: "shouldn't it be a scroll down list")
   useBackHandler(() => {
     if (!pick) return false;
     setPick(false);
@@ -143,6 +144,35 @@ export function BrowsePage() {
   useEffect(() => {
     if (pick) setTimeout(() => setFocus(`LANG-${params.get('language') ?? ''}`), 0);
   }, [pick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const langAnchor = useRef<HTMLDivElement>(null);
+  const [langAt, setLangAt] = useState<{ left: number; top: number } | null>(null);
+  // the list hangs from the chip itself; it lives outside the filter rows so a phone's sideways-scrolling row can't clip it
+  useLayoutEffect(() => {
+    if (!pick) return setLangAt(null);
+    const place = () => {
+      const a = langAnchor.current?.getBoundingClientRect();
+      const c = document.querySelector('[data-testid="filter-language"]')?.getBoundingClientRect();
+      if (!a || !c) return;
+      const w = (langAnchor.current?.querySelector('.lang-menu') as HTMLElement | null)?.offsetWidth ?? 0;
+      const left = Math.max(0, Math.min(c.left - a.left, a.width - w));
+      setLangAt({ left, top: c.bottom - a.top + 6 });
+    };
+    // on a phone the chip can sit past the edge of its sideways-scrolling row: bring it in first so the list hangs from it
+    (document.querySelector('[data-testid="filter-language"]') as HTMLElement | null)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [pick]);
+  useEffect(() => {
+    if (!pick) return;
+    const away = (e: PointerEvent) => {
+      const t = e.target as Element;
+      if (langAnchor.current?.contains(t) || t.closest?.('[data-testid="filter-language"]')) return;
+      setPick(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [pick]);
   const lang = scope ? LANG_SCOPED : LANG;
   const defOf = (k: string) => (k === 'language' ? lang : FILTERS.find((x) => x.key === k)!);
   const chooseLanguage = (v: string) => {
@@ -229,15 +259,21 @@ export function BrowsePage() {
           {FILTERS.filter((x) => !primaryKeys.includes(x.key as string) && x.key !== 'kind').map((x) => chip(x))}
         </FocusSection>
       )}
-      {pick && (
-        <FocusSection focusKey="LANGS" className="filter-bar filter-more lang-pick" row testId="language-picker">
-          {lang.opts.map((o) => (
-            <Focusable key={o.v} focusKey={`LANG-${o.v}`} className={`chip${current('language') === o.v ? ' active' : ''}`} selected={current('language') === o.v} onEnter={() => chooseLanguage(o.v)} label={`Language: ${o.label}`} testId={`lang-${o.v || (scope ? 'all' : 'en')}`}>
-              {o.label}
-            </Focusable>
-          ))}
-        </FocusSection>
-      )}
+      <div className="lang-anchor" ref={langAnchor}>
+        {pick && (
+          <FocusSection focusKey="LANGS" className="season-menu glass lang-menu" testId="language-picker" boundary style={langAt ? { left: langAt.left, top: langAt.top } : { visibility: 'hidden' }}>
+            {lang.opts.map((o) => {
+              const on = current('language') === o.v;
+              return (
+                <Focusable key={o.v} focusKey={`LANG-${o.v}`} className={`season-opt${on ? ' on' : ''}`} selected={on} onEnter={() => chooseLanguage(o.v)} label={`Language: ${o.label}`} testId={`lang-${o.v || (scope ? 'all' : 'en')}`}>
+                  <span>{o.label}</span>
+                  {on ? <Icon name="check" size={16} /> : null}
+                </Focusable>
+              );
+            })}
+          </FocusSection>
+        )}
+      </div>
       <p className="result-count sr-only" data-testid="result-count" aria-live="polite">
         {list ? `${Math.max(data?.total ?? 0, list.items.length)} titles` : ' '}
       </p>

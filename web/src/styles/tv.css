@@ -118,7 +118,7 @@ html.layout-tv .vgrid .fx:not(.is-focused) .fx-shadow,
 html.glass-lite .vgrid .fx:not(.is-focused) .fx-sheen,
 html.glass-lite .vgrid .fx:not(.is-focused) .fx-edge,
 html.glass-lite .vgrid .fx:not(.is-focused) .fx-shadow { display: none; }
-.lang-pick { flex-wrap: wrap; }
+/* the language list is a drop-down (Browse.tsx .lang-menu): nothing to wrap */
 
 /* Batch 7: the low-power path draws a card's focus pieces (sheen, edge highlight, drop shadow) only while it has the focus: three fewer paint
    chunks and stacking contexts per mounted card (a Home page mounts ~100 cards), which is what the compositor's layerize step pays for on every

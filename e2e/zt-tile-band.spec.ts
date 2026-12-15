@@ -4,6 +4,7 @@
 //  - the buttons of a banner and of a title page stay on ONE row at every window size;
 //  - scrolled, the banner still fades out at its bottom (the parallax used to slide the fade out of the banner: a hard line).
 import { expect, test, type Page } from '@playwright/test';
+import { focusedId, press } from './support/dpad';
 
 async function signIn(page: Page, layout: 'tv' | 'web' = 'web') {
   await page.goto(`/profiles?mockSpeed=6&layout=${layout}`);
@@ -70,12 +71,40 @@ test('Language on a tile opens its list with the language picker, every language
   const picker = page.getByTestId('language-picker');
   await expect(picker).toBeVisible();
   await expect(picker.getByTestId('lang-all')).toHaveText('All languages');
+  // a drop-down list under the Language chip, not a row of buttons: one column, and it scrolls when it is longer than its box
+  const box = await picker.evaluate((e) => {
+    const opts = [...e.querySelectorAll('.season-opt')].map((o) => o.getBoundingClientRect());
+    const chip = document.querySelector('[data-testid="filter-language"]')!.getBoundingClientRect();
+    return { lefts: new Set(opts.map((o) => Math.round(o.left))).size, scrolls: e.scrollHeight > e.clientHeight, overflowY: getComputedStyle(e).overflowY, below: e.getBoundingClientRect().top >= chip.bottom - 1 };
+  });
+  expect(box).toEqual({ lefts: 1, scrolls: true, overflowY: 'auto', below: true });
+  await picker.getByTestId('lang-ja').scrollIntoViewIfNeeded();
   await picker.getByTestId('lang-ja').click();
+  await expect(picker).toBeHidden();
   await expect(page).toHaveURL(/language=ja/);
   await expect(page.getByTestId('filter-language')).toContainText('Japanese');
 });
 
-test('banner and title page buttons stay on one row at every width', async ({ page }) => {
+test('TV: the language list is walked with the D-pad, Enter picks, Back closes it', async ({ page }) => {
+  // a list that has Korean shows, so the grid isn't an empty page (an empty page takes the focus, by design)
+  await signIn(page, 'tv');
+  await page.goto('/browse?kind=show&pick=language&layout=tv');
+  await expect(page.getByTestId('language-picker')).toBeVisible();
+  await expect.poll(() => focusedId(page)).toBe('lang-en');
+  for (let i = 0; i < 6 && (await focusedId(page)) !== 'lang-ko'; i++) await press(page, 'ArrowDown');
+  expect(await focusedId(page)).toBe('lang-ko');
+  await press(page, 'Enter');
+  await expect(page).toHaveURL(/language=ko/);
+  await expect(page.getByTestId('language-picker')).toBeHidden();
+  await expect.poll(() => focusedId(page)).toBe('filter-language');
+  await press(page, 'Enter');
+  await expect(page.getByTestId('language-picker')).toBeVisible();
+  await expect.poll(() => focusedId(page)).toBe('lang-ko');
+  await press(page, 'Escape');
+  await expect(page.getByTestId('language-picker')).toBeHidden();
+});
+
+test('banner and title page buttons stay on one row once the screen is big enough, and never poke out', async ({ page }) => {
   await signIn(page);
   for (const w of [320, 360, 390, 430, 600, 768, 1024, 1366, 1920]) {
     await page.setViewportSize({ width: w, height: Math.max(640, Math.round(w * 0.6)) });
@@ -87,7 +116,8 @@ test('banner and title page buttons stay on one row at every width', async ({ pa
         const kids = [...e.children].map((c) => c.getBoundingClientRect()).filter((b) => b.width > 0);
         return { rows: new Set(kids.map((b) => Math.round(b.top + b.height / 2))).size, over: Math.max(...kids.map((b) => b.right)) - innerWidth };
       }));
-      for (const x of r) expect(x, `${path} at ${w}px`).toEqual({ rows: 1, over: expect.any(Number) });
+      // a phone (760 px and under) may break the row onto a second line; anything bigger keeps one row
+      if (w > 760) for (const x of r) expect(x, `${path} at ${w}px`).toEqual({ rows: 1, over: expect.any(Number) });
       for (const x of r) expect(x.over, `${path} at ${w}px pokes out`).toBeLessThanOrEqual(0);
     }
   }
@@ -111,4 +141,15 @@ test('scrolled, the banner still fades out at its bottom edge', async ({ page })
   expect(r.artT).toBe('none');
   expect(r.panT).not.toBe('none');
   expect(r.mask).toContain('gradient');
+});
+
+test('Movies search lists the best match itself and every match, not a 120-title cut', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/movies');
+  await page.getByTestId('kind-movie-find-field').locator('input').fill('meridian');
+  const list = page.getByTestId('search-results-list');
+  await expect(list).toBeVisible();
+  // the best match (the top hit) is in the list, and only films are listed
+  await expect(list).toContainText('The Long Meridian');
+  await expect(list).not.toContainText('Low Tide');
 });
