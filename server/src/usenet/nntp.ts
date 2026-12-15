@@ -440,6 +440,46 @@ export class NntpClient {
   }
 
   /**
+   * GROUP then XOVER from..to on one connection (spotnet.ts reads the Spotnet listing group this way). `from`/`to` are clamped to the group's
+   * range; with no range given only the group's numbers come back. Overview lines are tab-separated, decoded as UTF-8.
+   */
+  async overview(group: string, from?: number, to?: number, maxBytes = 32 * 1024 * 1024): Promise<{ low: number; high: number; lines: string[] }> {
+    if (!/^[\w.+-]+$/.test(group)) throw new NntpError('invalid group name', false);
+    let detail = 'not attempted';
+    for (let attempt = 0; attempt <= this.cfg.retries; attempt++) {
+      if (attempt > 0) await this.backoff(attempt - 1);
+      let conn: NntpConn | null = null;
+      try {
+        conn = await this.pool.acquire();
+        conn.write(`GROUP ${group}\r\n`);
+        const g = await conn.status();
+        if (g.code !== 211) throw new NntpError(`GROUP ${g.code}`, g.code !== 411, g.code);
+        const [, lowS, highS] = g.text.split(/\s+/);
+        const low = Number(lowS);
+        const high = Number(highS);
+        let lines: string[] = [];
+        if (from !== undefined && to !== undefined) {
+          const a = Math.max(low, Math.floor(from));
+          const b = Math.min(high, Math.floor(to));
+          if (a <= b) {
+            conn.write(`XOVER ${a}-${b}\r\n`);
+            const x = await conn.status();
+            if (x.code === 224) lines = (await conn.multiline(maxBytes)).toString('utf8').split('\n').filter(Boolean);
+            else if (x.code !== 420 && x.code !== 423) throw new NntpError(`XOVER ${x.code}`, true, x.code);
+          }
+        }
+        this.pool.release(conn, true);
+        return { low, high, lines };
+      } catch (e) {
+        if (conn) this.pool.release(conn, false);
+        detail = this.redact((e as Error).message);
+        if (e instanceof NntpError && !e.transient) break;
+      }
+    }
+    throw new NntpError(detail, true);
+  }
+
+  /**
    * Cheap provider precheck: log in (a pooled connection) and STAT a message-id that cannot exist. Any answer from the server
    * (223 or 430) means the provider is reachable and the login works; only connect / auth / protocol errors are `ok: false`.
    * Costs no indexer request: the prober runs it BEFORE it fetches an NZB.

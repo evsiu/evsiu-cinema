@@ -439,7 +439,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
 
   // ---------- takedown / indexer watch (10 Dec 2026, Dune: Part Two) ----------
   // A title whose every copy was taken down, or that was searched while every indexer was down, is looked for again without anyone polling:
-  // a takedown every 6 h for a week (re-posts), an indexer outage as soon as an indexer answers again. The search is the vetted one (triage,
+  // a takedown every 6 h for 30 days (re-posts; new Spotnet listings at once), an indexer outage as soon as an indexer answers again. The search is the vetted one (triage,
   // deep scan, the Dolby Vision fallback), never the arr's blind search. A grab is followed like any request; "Notify me" hears when it is ready.
   const watchTakedowns = async (): Promise<number> => {
     let n = 0;

@@ -4,6 +4,7 @@
 // "Searching" the whole time. Now, inside the first LADDER_DEADLINE_SEC (30) seconds of a request, when the arr's list (plus the hedged ID
 // search) gives nothing that passes triage, these rungs run in order and stop at the first release triage accepts:
 //   id-late       the hedged search's late indexers (answers that missed the 2.5 s deadline)
+//   spotnet       Spotnet listings read from Usenet (spotnet.ts): no indexer query
 //   alt-titles    the show's / film's alternate titles, by name + S01E03 (regional renames: "A Bug's Life" / "A.Bugs.Life")
 //   year          title + year -1 / +1 (films whose year differs by one between TMDB and the indexers)
 //   soft-rejected releases the arr rejected only for a SOFT reason (size window, retention): grabbed through the interactive path and flagged
@@ -18,7 +19,7 @@
 // If every rung is empty the answer is honest: `not-found` at about 30 s (the Preparing screen says so and offers "notify me"), the item stays
 // monitored and a retry schedule (2 min, 10 min, 1 h, then the Researcher's own 10 min gap) replaces the old single 10-minute wait.
 import { sharedIndexerBudget } from './indexer-budget';
-import { looksLikePack, type HedgedSearch, type Hit, titleMatchesEpisode } from './hedged-search';
+import { looksLikePack, queryOf, type HedgedSearch, type Hit, titleMatchesEpisode } from './hedged-search';
 import { LQ_SKIPPED_RUNG, type ArrRelease, type PrefilterRequest, type SearchLadderHook } from './release-prefilter';
 import { triageSig, type TriageCandidate } from './release-triage';
 import { envNumber, envOff } from '../envparse';
@@ -131,6 +132,12 @@ export class SearchLadder implements SearchLadderHook {
       const q = episode ? { kind: 'tv' as const, tvdbId: i.tvdbId, imdbId: i.imdbId, season, episode: ep } : { kind: 'movie' as const, tmdbId: i.tmdbId, imdbId: i.imdbId };
       if (await rungAccept('id-late', hedge.lateFor(q))) return finish(true);
     }
+    // 1b. Spotnet (spotnet.ts): listings read from Usenet itself, no indexer query. Re-posts of taken-down films often live only there
+    // (15 Dec 2026, Clayface: every NZBgeek copy gone, a working 2160p KyoGo re-post listed on Spotnet)
+    if (hedge?.hasExtras && left() > 0) {
+      const q = queryOf(req);
+      if (q && (await rungAccept('spotnet', (await hedge.extraSearch(q).catch(() => [] as Hit[])).filter(okTitle)))) return finish(true);
+    }
     // 2. alternate titles (by name)
     if (left() > 800 && i.title) {
       const names = [...new Set([...(i.alt ?? [])].map((x) => x.trim()).filter((x) => x && x.toLowerCase() !== i.title!.toLowerCase()))].slice(0, this.cfg.maxAltTitles);
@@ -199,8 +206,12 @@ export interface NotFoundStore {
   remove?(key: string): void;
 }
 
-/** a takedown is watched for a re-post for a week (uploaders re-post popular titles within hours to days), every 6 h after the first hour */
-export const TAKEDOWN_WATCH_MS = 7 * 86_400_000;
+/**
+ * a takedown is watched for a re-post for 30 days, every 6 h after the first hour. A week was too short: Clayface's copies died within days of
+ * the 8 Dec digital release and the working KyoGo re-post came on 13 Dec; Street Fighter (digital 1 Dec) still had no live copy on 15 Dec.
+ * Spotnet listings are also checked against these titles as they arrive (spotnet.ts onNew), so a re-post there is grabbed within minutes.
+ */
+export const TAKEDOWN_WATCH_MS = 30 * 86_400_000;
 export const TAKEDOWN_WATCH_GAP = 6 * 3_600_000;
 const isTakedown = (r: Pick<NotFoundRecord, 'rungs'>): boolean => !!r.rungs?.includes('taken-down') || !!r.rungs?.includes('copies-broken');
 const keepMs = (r: Pick<NotFoundRecord, 'rungs'>): number => (isTakedown(r) ? TAKEDOWN_WATCH_MS : 86_400_000);
@@ -245,7 +256,7 @@ export class NotFoundBook {
   }
 
   /** is another ladder run due? (after 2 min, then 10 min, then 1 h; then it is the Researcher's turn). A takedown keeps being watched for a
-   *  re-post: every TAKEDOWN_WATCH_GAP (6 h) for TAKEDOWN_WATCH_MS (7 days) */
+   *  re-post: every TAKEDOWN_WATCH_GAP (6 h) for TAKEDOWN_WATCH_MS (30 days) */
   retryDue(key: string): boolean {
     const r = this.m.get(key);
     if (!r) return false;
